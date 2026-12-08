@@ -26,7 +26,7 @@ static func add_recoil(actor: Node3D,direction: Vector3,amount: float,heavy: boo
 # Existing overlaps are released gradually and can always move apart.
 static func project_positions(prior: Array,wanted: Array,movable: Array,collidable: Array,center: Vector3,radius: float,dt: float) -> Array:
 	var result: Array=wanted.duplicate()
-	for pass_index in range(6):
+	for pass_index in range(10):
 		var changed: bool=false
 		var corrections: Array=[]
 		for i in range(result.size()):

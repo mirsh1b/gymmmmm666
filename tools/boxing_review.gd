@@ -5,6 +5,7 @@ const P=preload("res://combat_animation.gd")
 const KO=preload("res://combat_knockout.gd")
 const FaceDamage=preload("res://face_damage.gd")
 var output: String
+var capture_failed: bool=false
 func _initialize() -> void:
 	call_deferred("_run")
 func capture(name: String) -> void:
@@ -13,9 +14,9 @@ func capture(name: String) -> void:
 	var im: Image=root.get_texture().get_image()
 	if im==null or im.is_empty() or im.save_png(output.path_join(name+".png"))!=OK:
 		push_error("Cannot save "+name)
-		quit(1)
+		capture_failed=true
 # Short, actual rendering pass for native PC review of the revised solver.
-func polish_review(actor: Athlete,f: F,shape: Array) -> void:
+func polish_review(actor: Athlete,f: F,shape: Array) -> bool:
 	for id in range(5):
 		f.configure({})
 		f.configure_visual({},id)
@@ -40,8 +41,7 @@ func polish_review(actor: Athlete,f: F,shape: Array) -> void:
 	var rag=actor.get_meta("combat_ragdoll",null)
 	if rag==null or rag.points.size()!=15:
 		push_error("Active rig unavailable for native polish review")
-		quit(1)
-		return
+		return false
 	f.ko_source=actor.last_pose.duplicate(true)
 	f.knockdown(true)
 	rag.impact(Vector3(0.65,0,1).normalized(),25.0,true,false,Vector3(actor.last_pose.head))
@@ -58,6 +58,7 @@ func polish_review(actor: Athlete,f: F,shape: Array) -> void:
 		if frame in [20,62]:
 			await capture("physical_recovery_%02d"%frame)
 	print("Native combat polish review complete")
+	return not capture_failed
 
 func _run() -> void:
 	output=ProjectSettings.globalize_path("user://boxing-review")
@@ -105,8 +106,8 @@ func _run() -> void:
 	var f:=F.new()
 	var shape: Array=[0.7,0.7,0.7,0.7,0.7,0.7]
 	if "--polish-only" in OS.get_cmdline_user_args():
-		await polish_review(actor,f,shape)
-		quit(0)
+		var ok: bool=await polish_review(actor,f,shape)
+		quit(0 if ok else 1)
 		return
 	for action in [F.QUICK,F.HEAVY,F.DODGE,F.STAGGER]:
 		f.configure({})
@@ -153,4 +154,4 @@ func _run() -> void:
 	actor.anatomical_model.set_face_damage(FaceDamage.recover(damaged,140.0))
 	await capture("face_4_recovered")
 	print("Boxing review complete")
-	quit(0)
+	quit(1 if capture_failed else 0)

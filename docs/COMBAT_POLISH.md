@@ -29,3 +29,5 @@ godot --path . --rendering-method forward_plus --script res://tools/boxing_revie
 ```
 
 The review captures five personal styles, fresh versus exhausted posture, physical fall and recovery. No screenshots were produced in the editing container; actual engine checks remain pending.
+
+The existing combat CI now includes a separate Forward+ Vulkan review job (12 PNGs with failure checks). The reference numerical calculation was also exercised independently of Godot: 10,000 random two-body cases, including 3,334 fixed-body cases, and 600 ten-body cases. No arena-boundary violations or increases in the squared-velocity sum were observed. One two-body case retained a 4.6 mm overlap at six passes, so the final solver allows up to ten passes with early exit. This is a mathematical reference, not a GDScript execution or a game benchmark.
