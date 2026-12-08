@@ -51,8 +51,9 @@ var effort_controls: Control
 var free_controls: Control
 var weight_row: Control
 var preview_button: Button
-var preview_full := false
-const PREVIEW_GROWTH = [1.0,1.0,1.0,1.0,1.0,1.0]
+var preview_stage: int = -1
+var last_f2 := false
+const PREVIEW_STAGES = [0.0, 0.5, 1.0]
 var growth: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var grip := 0
 var mounted := false
@@ -219,6 +220,7 @@ func start_floor() -> void:
 	mount_here()
 
 func mount_here() -> void:
+	preview_stage = -1
 	mounted = true
 	mount_blend = 0.0
 	mount_from = athlete.position
@@ -275,17 +277,21 @@ func walk_step(dt: float) -> void:
 		else:
 			speed = 0.0
 		athlete.rotation.y = lerp_angle(athlete.rotation.y, atan2(-direction.x, -direction.z), minf(dt * 14.0, 1.0))
-	athlete.walk(dt, speed, PREVIEW_GROWTH if preview_full and athlete.position.distance_to(yard.scale_position) < 0.28 else growth)
+	if speed > 0.0:
+		preview_stage = -1
+	var display_growth: Array = growth
+	if preview_stage >= 0:
+		var value: float = float(PREVIEW_STAGES[preview_stage])
+		display_growth = [value,value,value,value,value,value]
+	athlete.walk(dt, speed, display_growth)
 	yard.target = athlete.position + Vector3(0, 1.14, 0)
 	scale_active = athlete.position.distance_to(yard.scale_position) < 0.28
-	if not scale_active:
-		preview_full = false
 	var near := nearest_station()
 	if toast_time > 0.0:
 		toast_time = maxf(0.0, toast_time - dt)
 		message = toast
 	else:
-		message = "Весы · твои показатели" if scale_active else ("E — " + ("Турник" if near == 0 else NAMES[near]) if near >= 0 else "WASD — ходьба · F — отжимания")
+		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (50+25*preview_stage)) if preview_stage >= 0 else ("Весы · твои показатели" if scale_active else ("E — " + ("Турник" if near == 0 else NAMES[near]) if near >= 0 else "WASD — ходьба · F — отжимания · F2 — осмотр тела"))
 
 func _physics_process(delta: float) -> void:
 	if death_time > 0.0:
@@ -294,6 +300,10 @@ func _physics_process(delta: float) -> void:
 	if slip_time > 0.0:
 		slip_step(delta)
 		return
+	var f2 := Input.is_physical_key_pressed(KEY_F2)
+	if f2 and not last_f2 and not mounted:
+		toggle_model_preview()
+	last_f2 = f2
 	var f := Input.is_physical_key_pressed(KEY_F)
 	if f and not last_f and not mounted:
 		start_floor()
@@ -697,7 +707,7 @@ func build_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var left := panel(root, Vector4(0, 0, 0, 0), Vector4(16, 16, 260, 16))
 	left_panel = left.get_parent() as Control
-	label(left, "ТРЕНИРОВКА / 0.3", 19)
+	label(left, "ТРЕНИРОВКА / 0.4", 19)
 	
 	for i in range(10):
 		exercise_buttons.append(button(left, NAMES[i], choose.bind(i)))
@@ -717,7 +727,7 @@ func build_hud() -> void:
 	right_panel = right.get_parent() as Control
 	label(right, "СТАТИСТИКА / ВЕСЫ", 19)
 	body_label = label(right, "", 21)
-	preview_button = button(right, "Примерка модели 100 кг", toggle_model_preview)
+	preview_button = button(right, "Осмотр 50 / 75 / 100 кг [F2]", toggle_model_preview)
 	label(right, "Сила / выносливость · рост %\nПолосы — усталость", 12)
 	for i in range(6):
 		stats.append(label(right, "", 14))
@@ -773,10 +783,10 @@ func refresh_hud() -> void:
 	else:
 		counter.text = "%s  ·  %.1f с  /  рекорд %.1f с" % [NAMES[exercise], hold_time, record]
 	status.text = message
-	hint.text = HINTS[exercise] if mounted else "Подойди к снаряду и нажми E. Весы показывают массу и мышцы."
+	hint.text = HINTS[exercise] if mounted else "F2 — осмотр тела (не меняет прокачку). E — снаряд. Весы — статистика."
 	goal.text = ("Цель: чистый выход силой" if not mastered[2] else "Выход силой освоен!") + "\nТренировка: %.1f мин" % (total_training / 60.0)
-	body_label.text = ("ПРЕВЬЮ · 178 см / 100 кг\nТвой вес: %.1f кг" % body_mass()) if preview_full else ("178 см  /  %.1f кг\nПадения: %d" % [body_mass(), deaths])
-	preview_button.text = "Вернуть текущую модель" if preview_full else "Примерка модели 100 кг"
+	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [50+25*preview_stage,body_mass()]) if preview_stage >= 0 else ("178 см  /  %.1f кг\nПадения: %d" % [body_mass(), deaths])
+	preview_button.text = "Следующая стадия [F2]" if preview_stage >= 0 else "Осмотр 50 / 75 / 100 кг [F2]"
 	left_panel.visible = mounted and death_time <= 0.0
 	right_panel.visible = scale_active and not mounted and death_time <= 0.0
 	counter.visible = mounted
@@ -908,6 +918,8 @@ func slip_step(dt: float) -> void:
 	refresh_hud()
 
 func toggle_model_preview() -> void:
-	if scale_active and not mounted:
-		preview_full = not preview_full
+	if not mounted and death_time <= 0.0 and slip_time <= 0.0:
+		preview_stage = (preview_stage + 2) % 4 - 1
+		if preview_stage >= 0:
+			athlete.rotation.y = yard.yaw + PI
 		refresh_hud()
