@@ -83,6 +83,7 @@ var return_source: Dictionary = {}
 var return_arm_state: Dictionary = {}
 var airborne_source: Dictionary = {}
 var airborne_catch: Dictionary = {}
+var airborne_progress: float = -1.0
 var fall_source: Dictionary = {}
 var return_time: float = 0.0
 var return_mode: int = -1
@@ -1453,13 +1454,17 @@ func layout_plates(total: float) -> void:
 # Cache both launch and catch from the actual pose solver.
 func airborne_pose(progress: float, muscles: Array, full_turn: bool = true) -> void:
 	var p: float = clampf(progress,0.0,1.0)
-	if motion_mode!=7 or airborne_catch.is_empty():
-		airborne_source = last_pose.duplicate(true) if motion_mode==0 else {}
+	# A remote peer may miss the intermediate hang packet between attempts.
+	# Rebuild the catch on a genuine progress wrap, not on normal updates.
+	if motion_mode!=7 or airborne_catch.is_empty() or p+0.15<airborne_progress:
+		airborne_source = last_pose.duplicate(true) if motion_mode in [0,7] else {}
+		switch_source.clear()
 		pose(0,0.0,0.0,1.0,0.0,muscles,last_grip)
 		airborne_catch = last_pose.duplicate(true)
 		if airborne_source.is_empty():
 			airborne_source = airborne_catch.duplicate(true)
 	motion_mode = 7
+	airborne_progress=p
 	var tuck: float = pow(maxf(0.0,sin(p*PI)),1.25)
 	var turn_drive: float=sin(PI*p)*sin(PI*p)
 	var lead: float=0.10*turn_drive if full_turn else 0.16*turn_drive
@@ -1500,7 +1505,9 @@ func physical_fall_pose(progress: float,muscles: Array,dt: float) -> void:
 	turn_motion.reset()
 	var advance: float=maxf(0.0,p*0.72-physical_fall.elapsed)
 	if p>=0.999 and physical_fall_progress>=0.999:
-		advance=maxf(advance,maxf(dt,0.0))
+		# A paused window or long frame must not run seconds of ragdoll
+		# simulation synchronously on the first frame back.
+		advance=maxf(advance,clampf(dt,0.0,0.15))
 	while advance>0.00001:
 		var part: float=minf(0.10,advance)
 		physical_fall.advance(part)

@@ -1,6 +1,7 @@
 extends SceneTree
 const Athlete=preload("res://athlete.gd")
 const Motion=preload("res://exercise_motion.gd")
+const Remote=preload("res://remote_athlete.gd")
 const Balance=preload("res://training_balance.gd")
 var failures:=0
 var max_contact:=0.0
@@ -90,6 +91,7 @@ func _run() -> void:
 	check(absf(motion.weight_angle)<0.005,"Pendulum settles without perpetual motion")
 	check_strength_styles(a)
 	check_phase_motion()
+	check_transition_endpoints(a)
 	print("Exercise motion: samples=",total," max contact=",max_contact," max hip step=",max_step," failures=",failures)
 	quit(0 if failures==0 else 1)
 
@@ -151,3 +153,24 @@ func check_phase_motion() -> void:
 	for i in range(60):
 		m.step(6,float(i)/59.0,1.0/60.0,1.0,0.0,20.0,1.0,false)
 	check(m.shake_gain<0.00001,"Clean press has no artificial bar tremor")
+
+func check_transition_endpoints(a: Athlete) -> void:
+	var mount:=0.0
+	for i in range(60):
+		mount=Remote.settle_channel(mount,1.0,0.15)
+	check(mount==1.0,"Remote mount reaches exact endpoint")
+	var release:=1.0
+	for i in range(60):
+		release=Remote.settle_channel(release,0.0,0.15)
+	check(release==0.0,"Remote release reaches exact endpoint")
+	var growth: Array=[0.0,0.0,0.0,0.0,0.0,0.0]
+	a.walk(0.0,0.0,growth)
+	a.pose(0,0.4,0.0,1.0,0.0,growth)
+	a.airborne_pose(1.0,growth)
+	a.airborne_pose(0.0,growth)
+	check(a.airborne_progress==0.0,"Repeated flight resets progress")
+	var first: Dictionary=a.last_pose.duplicate(true)
+	a.airborne_pose(0.01,growth)
+	check(Vector3(a.last_pose.hip).distance_to(Vector3(first.hip))<0.05,"Repeated flight starts smoothly")
+	a.airborne_pose(1.0,growth)
+	check(Vector3(a.last_pose.hip).distance_to(Vector3(a.airborne_catch.hip))<0.001,"Repeated flight returns to catch")
