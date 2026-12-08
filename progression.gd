@@ -54,14 +54,18 @@ static func completed(records: Dictionary) -> Dictionary:
 
 static func recommended(records: Dictionary) -> String:
 	var done := completed(records)
-	for path in PATHS:
-		for node in path[1]:
-			if done[node[0]]:
-				continue
-			var ready := true
-			for dep in node[5]:
-				if not done.get(dep, false):
-					ready = false
-			if ready:
-				return str(node[1])
+	# Guide the beginner toward a first clean muscle-up before optional
+	# weighted or high-repetition milestones.
+	var priority := ["hang", "push", "pull", "dip", "mu", "lsit", "front", "pull10", "dip10", "pullw", "pushw", "dipw", "bench", "spin180", "spin360", "lsit15", "front10", "muw", "bench100", "bench200"]
+	for id in priority:
+		for path in PATHS:
+			for node in path[1]:
+				if node[0] != id or done[id]:
+					continue
+				var ready := true
+				for dep in node[5]:
+					if not done.get(dep, false):
+						ready = false
+				if ready:
+					return str(node[1])
 	return "Все цели освоены!"
