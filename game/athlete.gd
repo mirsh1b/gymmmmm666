@@ -1351,7 +1351,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	if hanging.visible:
 		var anchor: Vector3=hip+Vector3(0,-0.025,-0.20)
 		var angle: float=exercise_motion.pendulum(anchor,visual_dt,mass)
-		hanging.rotation=Vector3(angle,0,0)
+		hanging.rotation=Vector3(angle,0,exercise_motion.lateral_weight_angle)
 		var top: Vector3=chain.position+Vector3.UP*0.115
 		hanging.position=anchor-hanging.quaternion*(top/stature_scale)
 		weight_label.position=hanging.position+Vector3(0,-0.18,0)

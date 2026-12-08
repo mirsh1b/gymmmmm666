@@ -2,6 +2,7 @@ extends SceneTree
 const D=preload("res://body_dynamics.gd")
 const A=preload("res://athlete.gd")
 const R=preload("res://combat_ragdoll.gd")
+const Motion=preload("res://exercise_motion.gd")
 var failures:=0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -39,6 +40,15 @@ func _run() -> void:
 	for i in range(360):
 		d.gait_response(1.0/120.0,0.0,0.0,0.0,0.0,0.0)
 	check(d.angle.length()<0.0001,"Inertia settles after stopping")
+	var motion:=Motion.new()
+	var peak:=0.0
+	for i in range(120):
+		motion.pendulum(Vector3(0.12*sin(float(i)*TAU/120.0),1.0,0.0),1.0/60.0,30.0)
+		peak=maxf(peak,absf(motion.lateral_weight_angle))
+	check(peak>0.005,"Side acceleration drives the suspended weight")
+	for i in range(240):
+		motion.pendulum(Vector3(0,1,0),1.0/60.0,30.0)
+	check(absf(motion.lateral_weight_angle)<0.005,"Lateral weight swing settles")
 	var actor:=A.new()
 	root.add_child(actor)
 	actor.walk(0.0,0.0,heavy)

@@ -17,6 +17,13 @@ func _run() -> void:
 	check(model.activation[46]==0.0 and model.radius[46]==1.0,"Contralateral tissue remains independent")
 	check(model.tendon[19]>0.0 and model.force[19]>0.0,"Series tendon stretch and force")
 	check(model.radius[19]>1.05 and model.fatigue[19]>0.0,"Volume expansion and fatigue")
+	check(absf(model.surface_radius[19]-model.radius[19])<0.015,"Elastic surface converges on physical radius")
+	var skin:=T.new()
+	skin.step_surface(19,1.0/120.0,1.15,0.2)
+	check(skin.surface_radius[19]<1.15 and skin.surface_radius[19]>1.0,"Surface has finite response to sudden contraction")
+	for i in range(120):
+		skin.step_surface(19,1.0/120.0,1.15,0.2)
+	check(absf(skin.surface_radius[19]-1.15)<0.0001 and absf(skin.surface_velocity[19])<0.001,"Surface settles without oscillation")
 	check(absf(pow(T.radius_for_length(0.8),2.0)*0.8-1.0)<0.0001,"Approximate constant fiber volume")
 	for i in range(120):
 		model.step_bundle(22,1.0/60.0,0.0,1.28,0.0)
@@ -82,7 +89,7 @@ func _run() -> void:
 			WorkerThreadPool.wait_for_task_completion(job)
 	var parallel_usec: float=float(Time.get_ticks_usec()-threaded_start)/60.0
 	for i in range(30):
-		for field in ["activation","fiber","path_length","path_velocity","velocity","tendon","force","passive","fatigue","radius","pump"]:
+		for field in ["activation","fiber","path_length","path_velocity","velocity","tendon","force","passive","fatigue","radius","surface_radius","surface_velocity","pump"]:
 			check(samples[i].get(field)==parallel[i].get(field),"Threaded tissue parity: "+field)
 	print("54 bundles x 30 athletes; serial usec/tick: ",serial_usec," parallel usec/tick: ",parallel_usec)
 	# Actual pose path, including synchronization before GPU parameter reads.

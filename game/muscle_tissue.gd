@@ -50,6 +50,8 @@ var force:=PackedFloat32Array()
 var passive:=PackedFloat32Array()
 var fatigue:=PackedFloat32Array()
 var radius:=PackedFloat32Array()
+var surface_radius:=PackedFloat32Array()
+var surface_velocity:=PackedFloat32Array()
 var pump:=PackedFloat32Array()
 
 func _init() -> void:
@@ -67,6 +69,8 @@ func _init() -> void:
 	passive.resize(COUNT)
 	fatigue.resize(COUNT)
 	radius.resize(COUNT); radius.fill(1.0)
+	surface_radius.resize(COUNT); surface_radius.fill(1.0)
+	surface_velocity.resize(COUNT)
 	pump.resize(COUNT)
 
 static func channel(bundle: int,side: int) -> int:
@@ -124,6 +128,21 @@ func step_bundle(index: int,dt: float,excitation: float,geometry: float,local_pu
 	pump[index]=lerpf(pump[index],blood_goal,1.0-exp(-dt/(1.6 if blood_goal>pump[index] else 32.0)))
 	# Preserve fiber volume before transient blood volume is added.
 	radius[index]=radius_for_length(fiber[index])*sqrt(1.0+0.12*float(pump[index]))
+	step_surface(index,dt,float(radius[index]),act)
+
+# A second elastic layer models the visible tissue/fascia response.
+# Closed-form critically damped integration is stable for large render
+# intervals and does not inject energy or generate permanent jiggle.
+func step_surface(index: int,dt: float,goal: float,activation_level: float) -> void:
+	var omega:=TAU*lerpf(4.0,9.0,clampf(activation_level,0.0,1.0))
+	var error: float=float(surface_radius[index])-goal
+	var old_speed: float=surface_velocity[index]
+	var blend: float=old_speed+omega*error
+	var decay: float=exp(-omega*dt)
+	var offset: float=(error+blend*dt)*decay
+	var next: float=goal+offset
+	surface_radius[index]=clampf(next,maxf(0.65,goal-0.09),minf(1.48,goal+0.09))
+	surface_velocity[index]=clampf((old_speed-omega*blend*dt)*decay,-4.0,4.0) if is_equal_approx(next,float(surface_radius[index])) else 0.0
 
 func step(dt: float,drives: PackedFloat32Array,motions: Array,groups_pump: Array,sources: Array,grip_contact: float,relaxed: bool) -> void:
 	for side in range(2):
@@ -161,7 +180,7 @@ func displacement(side: int,bundle: int,growth: float,density: float) -> float:
 	var idx:=side*PER_SIDE+bundle
 	# Radius of a representative belly, not the athlete's full limb radius.
 	var base:=0.019+clampf(growth,0.0,1.6)*0.024*density
-	return clampf(base*(float(radius[idx])-1.0)+float(activation[idx])*0.0015,-0.009,0.022)
+	return clampf(base*(float(surface_radius[idx])-1.0)+float(activation[idx])*0.0015,-0.009,0.022)
 
 func packed_side(side: int,groups: Array,density: float) -> PackedVector4Array:
 	var values:=PackedFloat32Array()

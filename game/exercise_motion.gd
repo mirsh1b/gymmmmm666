@@ -10,6 +10,9 @@ var brace: float=0.0
 var clock: float=0.0
 var weight_angle: float=0.0
 var weight_velocity: float=0.0
+var lateral_weight_angle:=0.0
+var lateral_weight_velocity:=0.0
+var lateral_anchor_velocity:=0.0
 var anchor_velocity: float=0.0
 var prior_anchor: Vector3=Vector3.ZERO
 var weight_ready:=false
@@ -120,6 +123,9 @@ func reset(ex: int,p: float) -> void:
 	clock=0.0
 	weight_angle=0.0
 	weight_velocity=0.0
+	lateral_weight_angle=0.0
+	lateral_weight_velocity=0.0
+	lateral_anchor_velocity=0.0
 	anchor_velocity=0.0
 	weight_ready=false
 
@@ -257,12 +263,19 @@ func pendulum(anchor: Vector3,dt: float,mass: float) -> float:
 		anchor_velocity=0.0
 		weight_angle=0.0
 		weight_velocity=0.0
+		lateral_weight_angle=0.0
+		lateral_weight_velocity=0.0
+		lateral_anchor_velocity=0.0
 		return 0.0
 	dt=clampf(dt,0.001,0.125)
 	var raw:=clampf((anchor.z-prior_anchor.z)/dt,-3.0,3.0)
 	var old:=anchor_velocity
 	anchor_velocity=lerpf(old,raw,1.0-exp(-dt*14.0))
 	var force:=clampf((anchor_velocity-old)/dt,-12.0,12.0)
+	var lateral_raw:=clampf((anchor.x-prior_anchor.x)/dt,-3.0,3.0)
+	var old_lateral:=lateral_anchor_velocity
+	lateral_anchor_velocity=lerpf(old_lateral,lateral_raw,1.0-exp(-dt*14.0))
+	var lateral_force:=clampf((lateral_anchor_velocity-old_lateral)/dt,-12.0,12.0)
 	prior_anchor=anchor
 	# Damped driven pendulum; length and damping are visual approximations.
 	# Fixed small substeps prevent instability at a low or variable FPS.
@@ -273,4 +286,11 @@ func pendulum(anchor: Vector3,dt: float,mass: float) -> float:
 		var torque: float=-9.81/length*sin(weight_angle)-force*cos(weight_angle)/length-4.1*weight_velocity
 		weight_velocity=clampf(weight_velocity+torque*h,-2.5,2.5)
 		weight_angle=clampf(weight_angle+weight_velocity*h,-0.36,0.36)
+		var side_torque: float=-9.81/length*sin(lateral_weight_angle)+lateral_force*cos(lateral_weight_angle)/length-4.1*lateral_weight_velocity
+		lateral_weight_velocity=clampf(lateral_weight_velocity+side_torque*h,-2.5,2.5)
+		lateral_weight_angle=clampf(lateral_weight_angle+lateral_weight_velocity*h,-0.20,0.20)
+		# Limit combined swing so a diagonal impulse cannot exceed the belt envelope.
+		var combined:=Vector2(weight_angle,lateral_weight_angle).limit_length(0.36)
+		weight_angle=combined.x
+		lateral_weight_angle=combined.y
 	return weight_angle
