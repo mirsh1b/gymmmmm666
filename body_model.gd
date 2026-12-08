@@ -46,6 +46,8 @@ var last_growth: Array = []
 var frame_breadth: float = 0.0
 var stature: float=1.0
 var radius_density: float=1.0
+const Tissue=preload("res://muscle_tissue.gd")
+var tissue:=Tissue.new()
 var muscle_activation:=PackedFloat32Array()
 var muscle_velocity:=PackedFloat32Array()
 var contraction_dt:=1.0/60.0
@@ -347,13 +349,17 @@ func refresh_muscle_uniforms(force: bool=false) -> void:
 		var group: float=float(physique.groups[i])
 		var size:=group*0.015*density_radius()
 		var pump_value:=float(local_pump[Physique.SOURCE[i]])
-		values.append(size+float(muscle_activation[i])*(0.004+size*0.75)+pump_value*(0.003+size*0.28))
+		values.append(size+float(muscle_activation[i])*(0.0015+size*0.20)+pump_value*(0.002+size*0.15))
 	var packed: Array=[]
 	for i in range(4):
 		packed.append(Vector4(values[i*4],values[i*4+1],values[i*4+2],values[i*4+3]))
 	packed.append(sweat)
 	for i in range(4):
 		packed.append(Vector4(muscle_activation[i*4],muscle_activation[i*4+1],muscle_activation[i*4+2],muscle_activation[i*4+3]))
+	var left_tissue:=tissue.packed_side(0,physique.groups,density_radius())
+	var right_tissue:=tissue.packed_side(1,physique.groups,density_radius())
+	packed.append(left_tissue)
+	packed.append(right_tissue)
 	if not force and packed==last_muscle_uniforms:
 		return
 	last_muscle_uniforms=packed
@@ -362,6 +368,9 @@ func refresh_muscle_uniforms(force: bool=false) -> void:
 		mat.set_shader_parameter("muscle_%d"%i,packed[i])
 		mat.set_shader_parameter("activation_%d"%i,packed[5+i])
 	mat.set_shader_parameter("sweat",sweat)
+	for i in range(7):
+		mat.set_shader_parameter("tissue_l%d"%i,left_tissue[i])
+		mat.set_shader_parameter("tissue_r%d"%i,right_tissue[i])
 
 func set_visual_pump(value: float) -> void:
 	var next: float = clampf(value,0.0,1.0)
@@ -906,6 +915,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	var exertion:=contact*clampf(0.75+external_load*0.35,0.0,1.0) if exercise>=0 else (0.82 if float(gait.get("curl",0.0))>0.8 else clampf(0.12+external_load*0.55,0.12,0.65))
 	for i in range(16):
 		muscle_flex[i]=clampf(float(effort[Physique.SOURCE[i]])*exertion*1.65,0.0,1.0)
+	var tissue_motion: Array=[]
 	var wrist_goals: Array[Vector3] = []
 	var directions: Array[Vector3] = []
 	var palms: Array[Vector3] = []
@@ -1101,7 +1111,18 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var knee_bend:=0.5*(1.0-(leg[0]-thigh).normalized().dot((leg[1]-leg[0]).normalized()))
 		muscle_flex[6]=maxf(muscle_flex[6],knee_bend*exertion*0.85)
 		muscle_flex[7]=maxf(muscle_flex[7],knee_bend*exertion*0.65)
+		var upper_leg: Vector3=(leg[0]-thigh).normalized()
+		var shin: Vector3=(leg[1]-leg[0]).normalized()
+		var elbow_angle:=acos(clampf(upper_axis.dot(fore_axis_flex),-1.0,1.0))/PI
+		var knee_angle:=acos(clampf(upper_leg.dot(shin),-1.0,1.0))/PI
+		var elevation:=clampf((upper_axis.dot(up)+1.0)*0.5,0.0,1.0)
+		var hip_forward:=clampf(upper_leg.dot(-pelvis_back),-1.0,1.0)
+		var ankle_pitch:=clampf(float(foot_pitch[i]),-1.0,1.0) if foot_pitch.size()==2 else 0.0
+		var torso_flex:=clampf(up.dot(-Vector3.BACK),-1.0,1.0)
+		tissue_motion.append([elbow_angle,elevation,upper_axis.dot(-back),absf(upper_axis.dot(right)),knee_angle,hip_forward,ankle_pitch,torso_flex,clampf(twist*side,-1.0,1.0)])
 	integrate_contraction(contraction_dt)
+	var held:=contact if exercise>=0 else clampf(float(gait.get("curl",0.0))*0.4,0.0,0.4)
+	tissue.step(contraction_dt,muscle_flex,tissue_motion,local_pump,Physique.SOURCE,held,gait.has("ragdoll_right") and exercise<0)
 	contraction_dt=1.0/60.0
 	external_load=0.0
 	refresh_muscle_uniforms()
