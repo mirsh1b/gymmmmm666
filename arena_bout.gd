@@ -36,6 +36,7 @@ func setup(parent: Node, slot: int,pair: Array,roster: Array,seed_value: int,exp
 		profiles.append(p)
 		var f:=Fighter.new()
 		f.configure(p)
+		f.configure_visual(p,int(ids[i]))
 		fighters.append(f)
 		var brain:=AI.new()
 		brain.configure(p,seed_value+i*913,int(ids[i]))
@@ -104,6 +105,9 @@ func resolve(side: int,info: Dictionary,contacts: Array,dt: float) -> void:
 			continue
 		f.physical_hits|=bit
 		contact_count+=1
+		var attacking_rig=actor.get_meta("combat_ragdoll",null)
+		if attacking_rig!=null and collision.has("center"):
+			attacking_rig.resist_hand(actor,int(collision.side),Vector3(collision.center),Vector3(collision.normal),Contact.fist(actor.anatomical_model,int(collision.side)),collision)
 		var out: String=other.receive_finish(f.attack_damage(action),true) if action==Fighter.FINISH else other.receive(f.attack_damage(action),action==Fighter.HEAVY,bool(collision.guard),true)
 		FaceDamage.apply_contact(target,collision,f.attack_damage(action),out)
 		if out in ["hit","down","ko","block","ground_hit"]:
@@ -124,7 +128,7 @@ func resolve(side: int,info: Dictionary,contacts: Array,dt: float) -> void:
 				else:
 					rig.impact(direction,f.attack_damage(action),action==Fighter.HEAVY,out=="block",target.to_local(Vector3(collision.point)))
 			if out in ["hit","block"]:
-				Pose.react(target,float(f.side),action==Fighter.HEAVY,out=="block")
+				Pose.react(target,float(f.side),action==Fighter.HEAVY,out=="block",collision)
 		if action!=Fighter.FINISH:
 			f.physical_resolved=true
 			return
@@ -185,7 +189,21 @@ func step(dt: float) -> void:
 		Pose.pose(actors[i],fighters[i],profiles[i].growth,clock,float(speed[i]),dt,1.0,result_time,aims[i])
 	if winner>=0:
 		return
+	for i in range(2):
+		var rig=actors[i].get_meta("combat_ragdoll",null)
+		if rig!=null and rig.try_support_fall(actors[i],fighters[i]):
+			event=maxi(event,2)
 	var after: Array=[Contact.snapshot(actors[0],fighters[0].guarding),Contact.snapshot(actors[1],fighters[1].guarding)]
+	# Same contact-resistance and body spacing as player bouts.
+	for i in range(2):
+		var rig=actors[i].get_meta("combat_ragdoll",null)
+		if rig!=null and rig.has_active_contacts():
+			rig.follow_contacts(after[1-i])
+	if fighters[0].state in [Fighter.IDLE,Fighter.DODGE] and fighters[1].state in [Fighter.IDLE,Fighter.DODGE]:
+		var correction: Vector3=Contact.trunk_separation(after[0],after[1]).limit_length(dt*1.8)
+		for i in range(2):
+			var actor: Node3D=actors[i]
+			actor.position=center+(actor.position-center+correction*(0.5 if i==0 else -0.5)).limit_length(2.27)
 	var contacts: Array=[Contact.contacts(info[0],before[0],after[0],before[1],after[1],dt),Contact.contacts(info[1],before[1],after[1],before[0],after[0],dt)]
 	for i in range(2):
 		resolve(i,info[i],contacts[i],dt)

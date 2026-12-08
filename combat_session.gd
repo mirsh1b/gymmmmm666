@@ -167,6 +167,7 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	enemy_stats.mass = Train.mass(enemy_profile)
 	enemy_stats.combat_skill=ArenaRelations.merged(enemy_stats,game.fight_league.skill_for(id))
 	enemy.configure(enemy_stats)
+	enemy.configure_visual(enemy_profile,id)
 	enemy_ai.configure(enemy_profile,rng.randi(),id)
 	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"power_fatigue":game.power_fatigue,"mass":game.body_mass(),"combat_skill":game.fight_league.skill_for(-1)})
 	return_position = game.athlete.position
@@ -481,7 +482,7 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 				var velocity: Vector3=to.get_meta("boxing_root_velocity",Vector3.ZERO)
 				var kick:=clampf(attacker.attack_damage(action)/22.0,0.3,1.8)*(0.85 if action==Fighter.HEAVY else 0.38)*(0.30 if outcome=="block" else 1.0)
 				to.set_meta("boxing_root_velocity",(velocity+Vector3(impulse_direction.x,0,impulse_direction.z)*kick*transfer).limit_length(2.0))
-				CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block")
+				CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block",collision)
 		if outcome in ["hit","ko","down"]:
 			attacker.hits += 1
 			attacker.clean_hits+=1

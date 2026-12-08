@@ -36,6 +36,7 @@ func setup(parent:Node,roster:Array,selected:Array,c:Vector3,seed_value:int)->vo
 		profiles.append(p)
 		var f:=F.new()
 		f.configure(p)
+		f.configure_visual(p,id)
 		fighters.append(f)
 		var brain:=AI.new()
 		brain.configure(p,seed_value+i*913,id)
@@ -104,6 +105,9 @@ func resolve(i:int,j:int,info:Dictionary,contacts:Array,dt:float)->void:
 	if action not in [F.QUICK,F.HEAVY] or f.physical_resolved: return
 	for collision in contacts:
 		f.physical_resolved=true
+		var attacking_rig=actors[i].get_meta("combat_ragdoll",null)
+		if attacking_rig!=null and collision.has("center"):
+			attacking_rig.resist_hand(actors[i],int(collision.side),Vector3(collision.center),Vector3(collision.normal),Contact.fist(actors[i].anatomical_model,int(collision.side)),collision)
 		var amount:=f.attack_damage(action)
 		var out:=other.receive(amount,action==F.HEAVY,bool(collision.guard),true)
 		if out in ["hit","down","ko","block"]:
@@ -123,7 +127,7 @@ func resolve(i:int,j:int,info:Dictionary,contacts:Array,dt:float)->void:
 					rig.release(direction,action==F.HEAVY)
 				else:
 					rig.impact(direction,amount,action==F.HEAVY,out=="block",target.to_local(Vector3(collision.point)))
-			if out in ["hit","block"]: Pose.react(target,float(f.side),action==F.HEAVY,out=="block")
+			if out in ["hit","block"]: Pose.react(target,float(f.side),action==F.HEAVY,out=="block",collision)
 		break
 	if float(info.age)+dt>=Contact.active_window(action,float(info.contact),float(info.duration)).y: f.physical_resolved=true
 func step(dt:float)->void:
@@ -176,8 +180,17 @@ func step(dt:float)->void:
 		f.tick(dt)
 	for i in range(10):
 		Pose.pose(actors[i],fighters[i],profiles[i].growth,clock,float(speed[i]),dt,1.0,0.0,aim(i,int(targets[i])))
+	for i in range(10):
+		var rig=actors[i].get_meta("combat_ragdoll",null)
+		if rig!=null:
+			rig.try_support_fall(actors[i],fighters[i])
 	var after:Array=[]
 	for i in range(10): after.append(Contact.snapshot(actors[i],fighters[i].guarding))
+	for i in range(10):
+		var j:int=targets[i]
+		var rig=actors[i].get_meta("combat_ragdoll",null)
+		if j>=0 and rig!=null and rig.has_active_contacts():
+			rig.follow_contacts(after[j])
 	for i in range(10):
 		var j:int=targets[i]
 		if j>=0 and not info[i].is_empty() and fighters[i].state!=F.KO:

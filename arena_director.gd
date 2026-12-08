@@ -373,9 +373,12 @@ func update_audience() -> void:
 						var event:=int(slots[slot].event)
 						if event==1 and float(a.get("arena_emote_left",0.0))>0.6:
 							continue
-						var choice: int=(i+pulse)%4
-						a.arena_emote= "surprise" if event==2 else ("clap" if event==3 else ["cheer","clap","raise","tense"][choice])
-						a.arena_emote_left=2.2
+						var choice: int=(i*7+pulse*3)%4
+						# Ordinary exchanges do not make every spectator shout.
+						if event==1 and (i*13+pulse*7)%5<2:
+							continue
+						a.arena_emote= ["surprise","tense","raise","clap"][choice] if event==2 else (["clap","cheer","raise","clap"][choice] if event==3 else ["cheer","clap","raise","tense"][choice])
+						a.arena_emote_left=1.65+0.11*float((i+pulse)%5)
 						var ids: Array=slots[slot].get("ids",[])
 						var favorite: int=-1
 						var best: float=-1.0
@@ -387,7 +390,8 @@ func update_audience() -> void:
 						var line: String="Вот это бой!" if event==2 else ("Браво!" if event==3 else ["Давай!","Хорошо!","Вперёд!","Ох!"][choice])
 						if event==1 and favorite>=0 and best>0.0:
 							line="Давай, %s!"%Origins.display_name(crowd.profiles[favorite],favorite)
-						crowd.say(i,line)
+						if event==3 or (i*11+pulse*3)%4==0:
+							crowd.say(i,line)
 	for slot in range(CAPACITY):
 		if slots[slot].is_empty():
 			continue

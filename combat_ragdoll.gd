@@ -26,6 +26,7 @@ var step_count:=0
 var impulse_count:=0
 var impact_heat:=0.0
 var fallen:=false
+var support_loss_time: float=0.0
 # The desktop profile spends extra solver passes on passive bodies only.
 # Keep the standing motor/contact timing identical across clients.
 var premium:=OS.has_feature("pc_premium") or (not OS.has_feature("web") and DisplayServer.get_name()!="headless")
@@ -414,6 +415,9 @@ func substep() -> void:
 		if driven:
 			for i in range(points.size()):
 				var strength:=motor*(0.24 if i in [7,8,9,10] else 0.29)*(1.0-impact_heat*0.68)
+				# Grounded feet resist a recoil more than airborne limbs.
+				if i in [13,14] and goals[i].y<=0.115:
+					strength=maxf(strength,motor*0.38)
 				points[i]=points[i].lerp(goals[i],strength)
 		for link in links:
 			solve_link(link)
@@ -454,6 +458,10 @@ func substep() -> void:
 		for i in range(points.size()):
 			ring_contact(i)
 			floor_contact(i)
+	if driven:
+		support_loss_time=support_loss_time+STEP if support_unstable() else maxf(0.0,support_loss_time-STEP*2.0)
+	else:
+		support_loss_time=0.0
 	if premium and not driven and landed:
 		var maximum:=0.0
 		for i in range(points.size()):
@@ -549,14 +557,37 @@ static func fit_output(p: Dictionary,m) -> void:
 
 # Detect a body whose center of mass has moved beyond the current support
 # segment. Use both pelvis height and tilt; never fall merely for stepping.
-func lost_support() -> bool:
+func support_unstable() -> bool:
 	if points.size()!=15 or not driven:
 		return false
 	var body: Vector3=points[0].lerp(points[1],0.42)
+	var prior: Vector3=old[0].lerp(old[1],0.42)
+	var drift: Vector3=((body-prior)/STEP).limit_length(2.0)*0.075
 	var foot_a:=Vector2(points[13].x,points[13].z)
 	var foot_b:=Vector2(points[14].x,points[14].z)
-	var flat:=Vector2(body.x,body.z)
+	# A lifted foot cannot provide the same support as a planted one.
+	if points[13].y>0.15 and points[14].y<=0.15:
+		foot_a=foot_b
+	elif points[14].y>0.15 and points[13].y<=0.15:
+		foot_b=foot_a
+	var flat:=Vector2(body.x+drift.x,body.z+drift.z)
 	var delta:=foot_b-foot_a
 	var nearest:=foot_a+delta*clampf((flat-foot_a).dot(delta)/maxf(delta.length_squared(),0.0001),0.0,1.0)
 	var up: Vector3=(points[1]-points[0]).normalized()
 	return points[0].y<0.44 or (flat.distance_to(nearest)>0.26 and up.y<0.76)
+
+func lost_support() -> bool:
+	# Require several consecutive solver samples, rather than one noisy frame.
+	return driven and support_loss_time>=0.05
+
+func try_support_fall(actor,fighter) -> bool:
+	if fighter.state!=fighter.STAGGER or fighter.balance>0.60 or not lost_support():
+		return false
+	fighter.ko_source=actor.last_pose.duplicate(true)
+	fighter.knockdown(true)
+	var direction: Vector3=points[1]-points[0]
+	direction.y=0.0
+	if direction.length_squared()<0.01:
+		direction=Vector3.BACK
+	release(direction,true)
+	return true
