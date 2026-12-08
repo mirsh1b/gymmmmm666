@@ -210,7 +210,9 @@ func ask(topic: String) -> void:
 		var contacts: Array=data.get("contacts",[])
 		var names:=PackedStringArray()
 		for j in range(mini(4,contacts.size())):
-			names.append("%s (%d встреч)"%[str(contacts[j].name),int(contacts[j].meetings)])
+			var rivalry: Dictionary=contacts[j].get("arena",{})
+			var extra: String="" if rivalry.is_empty() else " · бои %d:%d · соперничество %.0f/100"%[int(rivalry.get("wins",0)),int(rivalry.get("losses",0)),float(rivalry.get("rivalry",0.0))]
+			names.append("%s (%d встреч)%s"%[str(contacts[j].name),int(contacts[j].meetings),extra])
 		response.text="Пока ещё мало с кем познакомился." if names.is_empty() else "Чаще всего общаюсь с этими ребятами:\n"+"\n".join(names)+"."
 	elif topic=="together":
 		response.text="Давай по очереди сделаем подход без победителя. Я попробую 5 повторений или 6 секунд виса. Выбери совместный подход справа."

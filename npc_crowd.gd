@@ -295,7 +295,7 @@ func can_chat(i: int) -> bool:
 	var a: Dictionary=agents[i]
 	if world_duel_active() and int(world_duel.id)==i:
 		return false
-	if bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0:
+	if bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0 or str(a.get("social_kind",""))=="arena_prepare":
 		return false
 	var available:=str(a.phase)=="rest" or (str(a.phase)=="social" and str(a.social_kind) in ["lookaround","stroll","patrol","breathe"])
 	return available and not bool(a.away) and int(a.station)<0 and float(a.life.look_left)<=0.0 and float(a.speech_left)<=0.0
@@ -880,6 +880,8 @@ func simulate(dt: float, humans: Array) -> void:
 	for i in range(agents.size()):
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
+		if float(a.get("arena_cooldown",0.0))>0.0:
+			a.arena_cooldown=maxf(0.0,float(a.arena_cooldown)-dt)
 		if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena):
 			var slot: int=owner_game.arena.npc_slot(i)
 			if slot>=0:
@@ -1254,7 +1256,7 @@ func conversation_data(id: int) -> Dictionary:
 	for key in memory:
 		var j:=int(key)
 		if j>=0 and j<roster.size() and j!=id:
-			contacts.append({"name":str(roster[j].name),"meetings":int(memory[key])})
+			contacts.append({"name":str(roster[j].name),"meetings":int(memory[key]),"arena":roster[id].get("arena_relations",{}).get(str(j),{})})
 	contacts.sort_custom(func(x,y): return x.meetings>y.meetings)
 	return {"id":id,"profile":roster[id],"state":state,"social":a,"relation":Social.relationship(roster[id],role_key()),"goal":Social.goal_text(roster[id]),"contacts":contacts}
 
@@ -1310,7 +1312,7 @@ func start_world_duel(i: int,ex: int,kg: float,humans: Array,shared: bool,partic
 	if ex!=6 and kg!=0.0:
 		return "В этом соревновании используется собственный вес."
 	var a: Dictionary=agents[i]
-	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","")=="sit":
+	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","") in ["sit","arena_prepare"]:
 		return "Я сейчас в подходе. Давай после него!"
 	var id := pick_station(ex,i,humans)
 	if id<0:

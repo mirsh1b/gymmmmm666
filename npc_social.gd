@@ -59,6 +59,8 @@ static func planned_exercise(p: Dictionary) -> int:
 	return Train.next_exercise(p)
 
 static func activity_label(kind: String) -> String:
+	if kind=="arena_prepare":
+		return "Идёт на бой / ждёт соперника"
 	const EXTRA = {"stroll":"Гуляет","patrol":"Обходит квартал","stretch":"Растягивается","shadowbox":"Бой с тенью","coach":"Следит за техникой","spectate":"Наблюдает за подходом","lookaround":"Осматривается","chat_wait":"Ждёт собеседника","greet":"Здоровается","breathe":"Восстанавливает дыхание"}
 	return str(LABELS.get(kind,EXTRA.get(kind,"Отдыхает")))
 
