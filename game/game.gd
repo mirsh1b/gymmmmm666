@@ -1775,10 +1775,11 @@ func leave_to_menu() -> void:
 		if not await save_store.wait_for_saves(error_revision):
 			returning_to_menu = false
 			set_physics_process(true)
-			message = "Сохранение не подтверждено. Повтори выход после восстановления связи."
+			message = "Не удалось сохранить ни на сервере, ни в локальную копию."
 			refresh_hud()
 			pause_exit_failed(message)
 			return
+		message = "Локальная копия сохранена. Синхронизация ожидает подключения." if save_store.has_pending_local_backups() else "Прогресс сохранён локально и подтверждён сервером."
 	if is_instance_valid(npc_crowd):
 		npc_crowd.persist()
 	set_physics_process(false)
@@ -2737,7 +2738,7 @@ func save_from_pause() -> void:
 	elif is_instance_valid(online_connection):
 		pause_notice.text="Ожидаем подтверждения сохранения…"
 		if await save_store.wait_for_saves(revision):
-			pause_notice.text="Прогресс сохранён локально и отправлен на сервер."
+			pause_notice.text="Локальная копия сохранена. Синхронизация ожидает подключения." if save_store.has_pending_local_backups() else "Прогресс сохранён локально и подтверждён сервером."
 		else:
 			pause_notice.text="Не удалось сохранить локальную копию."
 	else:

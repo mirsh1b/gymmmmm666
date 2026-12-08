@@ -257,14 +257,14 @@ func online_ready() -> void:
 		await store.call("reconcile")
 	if is_instance_valid(game):
 		connection_screen.hide()
-		game.message="Связь восстановлена. Локальная копия сверена с сервером."
+		game.message=store.sync_warning if store.has_method("sync_warning") and not str(store.get("sync_warning")).is_empty() else "Связь восстановлена. Локальная копия сверена с сервером."
 		game.refresh_hud()
 		return
 	if is_instance_valid(menu) and menu.desktop_online:
 		connection_screen.hide()
 		menu.cards.process_mode=Node.PROCESS_MODE_INHERIT
 		menu.refresh()
-		menu.notice.text="Связь восстановлена. Локальная копия сверена с сервером."
+		menu.notice.text=str(store.get("sync_warning")) if store.has_method("sync_warning") and not str(store.get("sync_warning")).is_empty() else "Связь восстановлена. Локальная копия сверена с сервером."
 		return
 	var remote_store := OnlineSlots.new()
 	var storage_error:=remote_store.configure(online)
@@ -278,6 +278,8 @@ func online_ready() -> void:
 		remove_child(menu)
 		menu.queue_free()
 	build_menu()
+	if not remote_store.sync_warning.is_empty():
+		menu.notice.text=remote_store.sync_warning
 
 func online_failed(reason: String) -> void:
 	if not OS.has_feature("web") and not is_instance_valid(game) and is_instance_valid(menu) and not menu.desktop_online:
@@ -303,12 +305,15 @@ func online_failed(reason: String) -> void:
 		menu.cards.process_mode = Node.PROCESS_MODE_DISABLED
 
 func online_save_failed(reason: String) -> void:
+	var visible_reason:=reason
+	if store.has_pending_local_backups():
+		visible_reason="Сервер не подтвердил сохранение. Локальная копия сохранена и будет отправлена при восстановлении связи."
 	if is_instance_valid(game):
-		game.message = reason
+		game.message = visible_reason
 		game.refresh_hud()
 	if is_instance_valid(menu):
 		menu.refresh()
-		menu.notice.text = reason
+		menu.notice.text = visible_reason
 
 func online_saves_confirmed() -> void:
 	if is_instance_valid(menu) and menu.visible:
@@ -414,6 +419,6 @@ func end_game() -> void:
 	if quitting:
 		return
 	menu.refresh()
-	menu.notice.text = "Сохранение отправлено на сервер…" if is_instance_valid(online) and not online.pending_operations.is_empty() else "Прогресс сохранён."
+	menu.notice.text = "Локальная копия сохранена. Синхронизация ожидает подключения." if store.has_pending_local_backups() else ("Сохранение отправлено на сервер…" if is_instance_valid(online) and not online.pending_operations.is_empty() else "Прогресс сохранён локально и на сервере.")
 	menu.show()
 	menu.suspend_showcase(false)

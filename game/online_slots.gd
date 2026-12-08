@@ -72,6 +72,9 @@ func write_meta(slot: int, data: Dictionary) -> Error:
 		err=mirror.write_document(path+".bak",data)
 		if err!=OK:
 			return err
+	err=mirror.remove_file(path)
+	if err!=OK:
+		return err
 	return mirror.rename_file(tmp,path)
 
 func profile_revision(data: Dictionary) -> int:
