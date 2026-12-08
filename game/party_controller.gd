@@ -132,7 +132,7 @@ func in_bout()->bool:
 	return match_slot>=0
 
 func available()->bool:
-	return game.session_ready and not game.returning_to_menu and not game.mounted and not game.combat.active and game.watch_id<0 and game.death_time<=0.0 and game.slip_time<=0.0 and not game.npc_crowd.duel_active() and not game.wardrobe_open
+	return game.session_ready and not game.returning_to_menu and not game.mounted and not game.combat.active and game.watch_id<0 and game.death_time<=0.0 and game.slip_time<=0.0 and not game.npc_crowd.duel_active() and not game.wardrobe_open and game.arena.pending.is_empty()
 
 func open_menu()->void:
 	if not available() or game.modal_ui_open():
@@ -150,6 +150,7 @@ func close_menu()->void:
 	if role() in state().get("ready",[]):
 		command("ready",{"value":false})
 	menu.hide()
+	game.sync_menu_keys()
 	game.sync_hud_visibility()
 
 func command(action:String,extra:Dictionary={})->void:
@@ -274,9 +275,9 @@ func player_profile(member:String,s:Dictionary)->Dictionary:
 func enter_bout(slot:int,s:Dictionary)->void:
 	if in_bout():
 		return
-	if not available():
+	if not available() or (online() and not menu_visible()):
 		if online():
-			command("leave")
+			command("cancel_bout",{"token":str(s.get("token",""))})
 		return
 	match_slot=slot
 	token=str(s.token)
@@ -352,7 +353,7 @@ func input_packet()->Dictionary:
 
 func request_exit()->void:
 	if online():
-		command("leave")
+		command("cancel_bout",{"token":token})
 	else:
 		game.arena.release(match_slot)
 		end_bout("Бой завершён.")
@@ -381,8 +382,10 @@ func publish()->void:
 	if battle==null:
 		return
 	var frame:Array=battle.frame()
+	var status:Array=battle.status_frame()
 	var s:Dictionary=game.arena.slots[match_slot]
 	s.frame=frame
+	s.status=status
 	s.winner=battle.winner
 	var event:int=1 if battle.hits>last_hits else 0
 	if battle.winner!=-2 and last_result.is_empty():
@@ -391,7 +394,7 @@ func publish()->void:
 	last_hits=battle.hits
 	if online():
 		frame_seq+=1
-		game.online_connection.send({"type":"arena_frame","slot":match_slot,"token":token,"seq":frame_seq,"winner":battle.winner,"frame":frame,"event":event})
+		game.online_connection.send({"type":"arena_frame","slot":match_slot,"token":token,"seq":frame_seq,"winner":battle.winner,"frame":frame,"status":status,"event":event})
 	elif event>0:
 		s.event=event
 		s.pulse=int(s.get("pulse",0))+1
@@ -401,7 +404,13 @@ func result_text(winner:int)->String:
 
 func render_status(s:Dictionary)->void:
 	var frame:Array=s.get("frame",[])
+	var status:Array=s.get("status",[])
+	if battle!=null:
+		# Local authority uses its live targets, never a delayed echo.
+		frame=battle.frame()
+		status=battle.status_frame()
 	var parts:Array=["",""]
+	var own_index:int=-1
 	var own:int=-2 if role()=="guest" else -1
 	var split:int=int(s.get("split",1))
 	for i in range(frame.size()):
@@ -411,13 +420,26 @@ func render_status(s:Dictionary)->void:
 		var team:int=0 if i<split else 1
 		parts[team]+=("%s · %d%%  "%[label_text,roundi(float(f[4])*100.0)])
 		if id==own:
+			own_index=i
 			var position:=Vector3(float(f[1]),0,float(f[2]))
+			if battle==null:
+				var proxy_key:String="%d:%d:%s"%[match_slot,i,token]
+				if game.arena.proxies.has(proxy_key):
+					position=game.arena.proxies[proxy_key].position
 			game.athlete.position=position
 			game.athlete.rotation.y=float(f[3])
 			game.yard.target=position+Vector3.UP*1.15
 	var winner:int=int(s.get("winner",-2))
 	var line:String=result_text(winner) if winner!=-2 else str(s.get("mode","")).replace("v"," × ")
-	board_text.text=line+"\n"+str(parts[0])+"\n"+str(parts[1])
+	board_text.text=line+"\nСВОИ: "+str(parts[0])+"\nСОПЕРНИКИ: "+str(parts[1])
+	if own_index>=0 and status.size()==frame.size() and winner==-2:
+		var target:int=int(status[own_index][1])
+		var target_name:String="—"
+		if target>=0 and target<frame.size():
+			var target_id:int=int(frame[target][0])
+			if target_id>=0:
+				target_name=Origins.display_name(game.combat.roster()[target_id],target_id)
+		board_text.text+="\nВыносливость %d%% · Цель: %s"%[roundi(float(status[own_index][0])*100.0),target_name]
 	if winner!=-2:
 		last_result=result_text(winner)
 	if exit_pending:
@@ -458,7 +480,7 @@ func tick(dt:float)->void:
 		exit_clock+=dt
 		if exit_clock>=2.0 and online():
 			exit_clock=0.0
-			command("leave")
+			command("cancel_bout",{"token":token})
 	input_clock+=dt
 	if input_clock>=0.05:
 		input_clock=0.0
@@ -485,7 +507,6 @@ func tick(dt:float)->void:
 			send_clock=0.0
 			publish()
 		if battle.finished:
-			publish()
 			game.arena.release(match_slot)
 			end_bout(last_result)
 			return
@@ -496,5 +517,7 @@ func shutdown()->void:
 		request_exit()
 		if in_bout():
 			end_bout("Бой прерван.")
+		if online():
+			command("leave")
 	elif role() in state().get("members",[]) or state().get("invite","")==role():
 		command("leave")

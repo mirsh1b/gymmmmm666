@@ -69,7 +69,7 @@ func roster() -> Array:
 	return game.npc_crowd.profiles
 
 func can_start() -> bool:
-	return is_instance_valid(game) and game.session_ready and not active and not game.mounted and not game.wardrobe_open and game.watch_id<0 and game.death_time<=0.0 and game.slip_time<=0.0 and not game.tree_panel.visible and not game.record_book.visible and not game.visual_settings.visible and not game.npc_dialogue.visible and not game.npc_crowd.duel_active() and not (is_instance_valid(game.league_menu) and game.league_menu.visible) and game.npc_crowd.valid_profiles(roster())
+	return is_instance_valid(game) and game.session_ready and not active and not (is_instance_valid(game.party) and (game.party.in_bout() or game.party.menu_visible())) and not game.mounted and not game.wardrobe_open and game.watch_id<0 and game.death_time<=0.0 and game.slip_time<=0.0 and not game.tree_panel.visible and not game.record_book.visible and not game.visual_settings.visible and not game.npc_dialogue.visible and not game.npc_crowd.duel_active() and not (is_instance_valid(game.league_menu) and game.league_menu.visible) and game.npc_crowd.valid_profiles(roster())
 
 func tell(value: String) -> void:
 	game.toast = value

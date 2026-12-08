@@ -592,6 +592,11 @@ class World:
     def arena_packet(self) -> dict:
         return {"type":"arena_state","revision":self.arena_revision,"slots":[{k:v for k,v in s.items() if k not in ("seen","input_marks")} for s in self.arena_slots]}
 
+    def prune_party_inputs(self) -> None:
+        tokens={s["token"] for s in self.arena_slots if s and s["kind"]=="party"}
+        self.party_input_marks={k:v for k,v in self.party_input_marks.items() if k[0] in tokens}
+        self.party_input_times={k:v for k,v in self.party_input_times.items() if k[0] in tokens}
+
     def arena_expire(self, now: float) -> bool:
         changed=False
         for i,s in enumerate(self.arena_slots):
@@ -600,6 +605,7 @@ class World:
                 changed=True
         if changed:
             self.arena_revision += 1
+            self.prune_party_inputs()
         return changed
 
     def arena_claim(self, role: str, kind: object, ids: object, now: float, mode: object = "practice") -> int:
@@ -639,6 +645,16 @@ class World:
         if s["kind"]=="party":
             seq=data.get("seq")
             result=data.get("winner",-2)
+            status=data.get("status",[])
+            if s.get("seq",-1)>=0 and now-s["seen"]<0.025:
+                return False
+            if not isinstance(status,list) or len(status)!=len(expected):
+                return False
+            for i,entry in enumerate(status):
+                if not isinstance(entry,list) or len(entry)!=3 or not number(entry[0],0,1) or type(entry[1]) is not int or not -1<=entry[1]<len(expected) or type(entry[2]) is not int or not 0<=entry[2]<=8:
+                    return False
+                if entry[1]>=0 and (i<s["split"])==(entry[1]<s["split"]):
+                    return False
             if type(seq) is not int or not s.get("seq",-1)<seq<=2147483647 or type(result) is not int or result not in (-2,-1,0,1) or (s.get("winner",-2)!=-2 and result!=s["winner"]):
                 return False
         for f,id in zip(frame,expected):
@@ -651,6 +667,7 @@ class World:
         if s["kind"]=="party":
             s["seq"]=seq
             s["winner"]=result
+            s["status"]=status
         self.arena_revision += 1
         if event:
             s["event"]=event
@@ -665,6 +682,7 @@ class World:
             return False
         self.arena_slots[slot]={}
         self.arena_revision += 1
+        self.prune_party_inputs()
         return True
 
     def party_packet(self) -> dict:
@@ -675,7 +693,9 @@ class World:
 
     def party_available(self, role: str) -> bool:
         state=self.states.get(role)
+        motion=self.player_motion.get(role,{})
         return (role in self.npc_members and state is not None and not state[4]
+                and motion.get("fall",-1)<0 and motion.get("slip",-1)<0
                 and state[15] < 0 and not any(s and (
                     s["kind"]=="player" and s["owner"]==role or
                     s["kind"]=="party" and role in s["members"]) for s in self.arena_slots))
@@ -685,7 +705,17 @@ class World:
         p=self.party
         if role not in self.npc_members:
             return False,"Сначала войди во двор."
-        if action=="leave":
+        if action=="cancel_bout":
+            match=self.party_match(role)
+            if not match or data.get("token")!=match["token"]:
+                return False,"Бой уже завершён."
+            for i,s in enumerate(self.arena_slots):
+                if s is match:
+                    self.arena_slots[i]={}
+                    self.arena_revision+=1
+                    break
+            p["ready"]=[]
+        elif action=="leave":
             if role in p["members"] or role==p["invite"]:
                 for i,s in enumerate(self.arena_slots):
                     if s and s["kind"]=="party" and role in s["members"]:
@@ -732,7 +762,7 @@ class World:
         elif action=="start":
             mode=data.get("mode")
             sizes={"1v2":(1,2),"2v2":(2,2),"2v3":(2,3)}
-            if mode not in sizes or not self.party_available(role):
+            if not isinstance(mode,str) or mode not in sizes or not self.party_available(role):
                 return False,"Режим недоступен."
             members=[role]
             if role in p["members"]:
@@ -767,14 +797,14 @@ class World:
             for r in members:
                 snap=self.states[r]
                 motion=self.player_motion.get(r,{})
-                profiles[r]={"growth":snap[13],"hair":snap[14],"outfit":self.outfits.get(r,[0,0,0,0]),"height_cm":motion.get("height_cm",178),"physique":motion.get("physique",{})}
+                profiles[r]={"growth":snap[13],"hair":snap[14],"outfit":self.outfits.get(r,[0,0,0,0]),"height_cm":motion.get("height_cm",178),"physique":motion.get("physique",[]),"face_damage":motion.get("face_damage",[])}
             self.arena_slots[slot]={"owner":role,"kind":"party","mode":mode,"ids":ids.copy(),"members":members,"participants":participants,"split":west,"profiles":profiles,"token":secrets.token_hex(8),"frame":[],"event":0,"pulse":0,"seen":now,"seq":-1,"winner":-2}
             self.arena_revision+=1
-            self.party_input_marks.clear()
-            self.party_input_times.clear()
+            self.prune_party_inputs()
             p["ready"]=[]
         else:
             return False,"Неизвестная команда."
+        self.prune_party_inputs()
         self.party_revision+=1
         return True,""
 

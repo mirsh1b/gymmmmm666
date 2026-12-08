@@ -65,6 +65,8 @@ func setup(parent:Node,roster:Array,selected:Array,c:Vector3,seed_value:int,west
 		var side_size:int=team_split if i<team_split else ids.size()-team_split
 		var spacing:float=1.05 if practice else 1.5
 		var flank:float=1.40 if practice else 2.2
+		if practice:
+			actor.set_meta("boxing_arena_center",center)
 		actor.position=center+Vector3(-flank if i<team_split else flank,0,(float(side_index)-float(side_size-1)*0.5)*spacing)
 		actor.rotation.y=-PI*0.5 if i<team_split else PI*0.5
 		actor.anatomical_model.set_hairstyle(int(p.hair))
@@ -156,6 +158,13 @@ func frame()->Array:
 	for i in range(ids.size()):
 		result.append(Wire.pack(actors[i],int(ids[i]),fighters[i],profiles[i]))
 	return result
+func status_frame()->Array:
+	var result:Array=[]
+	for i in range(fighters.size()):
+		var f:F=fighters[i]
+		result.append([clampf(f.stamina/maxf(1.0,f.max_stamina),0.0,1.0),int(targets[i]),f.state])
+	return result
+
 func dispose()->void:
 	for a in actors:
 		if is_instance_valid(a):
