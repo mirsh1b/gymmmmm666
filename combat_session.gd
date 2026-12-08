@@ -120,7 +120,7 @@ func start() -> bool:
 	enemy_stats.mass = Train.mass(enemy_profile)
 	enemy.configure(enemy_stats)
 	enemy_ai.configure(enemy_profile,rng.randi(),id)
-	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"mass":game.body_mass()})
+	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"power_fatigue":game.power_fatigue,"mass":game.body_mass()})
 	return_position = game.athlete.position
 	return_yaw = game.athlete.rotation.y
 	game.preview_stage = -1

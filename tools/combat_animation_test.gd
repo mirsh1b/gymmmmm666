@@ -111,6 +111,30 @@ func _run() -> void:
 	fighter.receive(4.0,false)
 	Pose.pose(actor,fighter,muscles,2.116,0.0,0.016,1.0,0.0)
 	check(float(actor.get_meta("combat_pose_time"))<0.02,"Repeated stagger restarts blend")
+	# Resting weight transfers keep feet planted and hands near the chin.
+	var idle_start:=Pose.stance(0.0,0.0,Vector3.ZERO,0.0)
+	var idle_later:=Pose.stance(1.0,0.0,Vector3.ZERO,0.0)
+	check(Vector3(idle_start.hip).distance_to(Vector3(idle_later.hip))>0.008,"Idle transfers weight")
+	check(idle_start.ankles==idle_later.ankles,"Idle feet planted")
+	fighter.configure({})
+	for i in range(40):
+		Pose.pose(actor,fighter,muscles,float(i)/60.0,0.0,1.0/60.0,1.0,0.0)
+	var previous_hand: Vector3=actor.last_pose.hands[0]
+	var before_time: float=actor.get_meta("combat_pose_time")
+	fighter.set_guard(true)
+	Pose.pose(actor,fighter,muscles,0.68,0.0,1.0/60.0,1.0,0.0)
+	check(float(actor.get_meta("combat_pose_time"))>before_time,"Guard does not restart locomotion transition")
+	check(float(actor.get_meta("boxing_guard_weight"))>0.0 and float(actor.get_meta("boxing_guard_weight"))<0.5,"Guard rises gradually")
+	check(Vector3(actor.last_pose.hands[0]).distance_to(previous_hand)<0.06,"No sudden hand jump entering guard")
+	for i in range(30):
+		Pose.pose(actor,fighter,muscles,0.7+float(i)/60.0,0.0,1.0/60.0,1.0,0.0)
+	check(float(actor.get_meta("boxing_guard_weight"))>0.95,"Guard settles")
+	fighter.set_guard(false)
+	Pose.pose(actor,fighter,muscles,1.21,0.0,1.0/60.0,1.0,0.0)
+	check(float(actor.get_meta("boxing_guard_weight"))>0.6,"Guard release is smooth")
+	for i in range(40):
+		Pose.pose(actor,fighter,muscles,1.22+float(i)/60.0,0.0,1.0/60.0,1.0,0.0)
+	check(float(actor.get_meta("boxing_guard_weight"))<0.01,"Guard returns to neutral")
 	# Defensive poses must preserve the guard and distinguish the direction.
 	fighter.configure({})
 	fighter.set_guard(true)

@@ -1,6 +1,7 @@
 extends RefCounted
 # Combat-only runtime state. No changes to workout saves or permanent stats.
 # Both NPCs and players pass through this same deterministic simulation.
+const Balance = preload("res://training_balance.gd")
 const IDLE = 0
 const QUICK = 1
 const HEAVY = 2
@@ -24,6 +25,9 @@ var max_stamina := 100.0
 var damage_scale := 1.0
 var speed_scale := 1.0
 var guard_scale := 1.0
+var stability_scale := 1.0
+var efficiency_scale := 1.0
+var mobility_scale := 1.0
 var recovery := 13.0
 var regen_delay := 0.0
 var guarding := false
@@ -49,24 +53,51 @@ func configure(p: Dictionary) -> void:
 	var s: Array = p.get("strength",[])
 	var e: Array = p.get("endurance",[])
 	var f: Array = p.get("fatigue",[])
+	# All six muscle groups contribute, but the pressing chain matters most
+	# for punches; the back and core matter more for guard and stability.
+	var strike_weights: Array = [0.12,0.30,0.18,0.06,0.22,0.12]
+	var guard_weights: Array = [0.30,0.12,0.25,0.05,0.08,0.20]
+	var endurance_weights: Array = [0.14,0.18,0.20,0.08,0.18,0.22]
+	var strike_ratio := 0.0
+	var guard_ratio := 0.0
+	var endurance_ratio := 0.0
+	var strike_tired := 0.0
+	var guard_tired := 0.0
 	var tired := 0.0
-	var endurance := 0.0
-	for i in range(6):
-		tired += clampf(channel(f,i,0.0),0.0,100.0)/600.0
-		endurance += clampf(channel(e,i,32.0),10.0,240.0)/6.0
-	var power := clampf(float(p.get("power",32.0)),10.0,240.0)
-	var mass := clampf(float(p.get("mass",50.0)),50.0,100.0)
-	var core := clampf(channel(s,5,30.0),10.0,240.0)
-	var arms := clampf(channel(s,1,30.0)*0.45+channel(s,4,28.0)*0.35+channel(s,2,28.0)*0.20,10.0,240.0)
-	# Diminishing returns preserve a chance for the lighter, skilled player.
-	damage_scale = clampf((0.72+0.28*sqrt(arms/29.0)+0.20*(sqrt(power/32.0)-1.0))*(1.0-0.42*tired),0.55,1.9)
-	speed_scale = clampf((0.86+0.14*sqrt(power/32.0))*(1.0-0.24*tired)*(1.0-0.0015*(mass-50.0)),0.70,1.28)
-	guard_scale = clampf(0.85+0.15*sqrt((core+channel(s,0,32.0))/62.0),0.75,1.30)
-	max_health = clampf(100.0+0.42*(mass-50.0)+8.0*(sqrt(core/30.0)-1.0),90.0,140.0)
-	max_stamina = clampf(100.0+16.0*(sqrt(endurance/34.0)-1.0),85.0,145.0)
-	recovery = clampf(12.0+5.0*(sqrt(endurance/34.0)-1.0),8.0,20.0)
+	for k in range(6):
+		var base_s: float = float(Balance.BASE_STRENGTH[k])
+		var base_e: float = float(Balance.BASE_ENDURANCE[k])
+		var muscle: float = clampf(channel(s,k,base_s),10.0,240.0)/base_s
+		var engine: float = clampf(channel(e,k,base_e),10.0,240.0)/base_e
+		var local_tired: float = clampf(channel(f,k,0.0),0.0,100.0)/100.0
+		strike_ratio += muscle*float(strike_weights[k])
+		guard_ratio += muscle*float(guard_weights[k])
+		endurance_ratio += engine*float(endurance_weights[k])
+		strike_tired += local_tired*float(strike_weights[k])
+		guard_tired += local_tired*float(guard_weights[k])
+		tired += local_tired*float(endurance_weights[k])
+	var power: float = clampf(float(p.get("power",32.0)),10.0,240.0)
+	var mass: float = clampf(float(p.get("mass",50.0)),50.0,100.0)
+	var core: float = clampf(channel(s,5,30.0),10.0,240.0)
+	var back: float = clampf(channel(s,0,32.0),10.0,240.0)
+	var power_tired: float = maxf(tired,clampf(float(p.get("power_fatigue",0.0)),0.0,100.0)/100.0)
+	var power_root: float = sqrt(power/32.0)
+	var endurance_root: float = sqrt(endurance_ratio)
+	var mass_root: float = sqrt(mass/50.0)
+	var posture_root: float = sqrt(0.65*core/30.0+0.35*back/32.0)
+	# Square-root curves and caps keep training valuable without unlimited
+	# damage, instant attacks, invulnerable guards or free action spam.
+	damage_scale = clampf((0.15+0.62*sqrt(strike_ratio)+0.23*power_root+0.15*(mass_root-1.0))*(1.0-0.40*strike_tired-0.12*power_tired),0.48,2.35)
+	speed_scale = clampf((0.70+0.30*power_root)*(1.0-0.26*power_tired)*(1.0-0.0018*(mass-50.0)),0.65,1.42)
+	guard_scale = clampf((0.45+0.55*sqrt(guard_ratio))*(1.0-0.22*guard_tired),0.65,1.70)
+	stability_scale = clampf((0.50+0.32*posture_root+0.18*mass_root)*(1.0-0.20*guard_tired),0.70,1.55)
+	max_health = clampf(100.0+0.65*(mass-50.0)+14.0*(sqrt(core/30.0)-1.0),85.0,165.0)
+	max_stamina = clampf(100.0+36.0*(endurance_root-1.0),80.0,165.0)
+	recovery = clampf((12.0+8.0*(endurance_root-1.0))*(1.0-0.20*tired),6.0,24.0)
+	efficiency_scale = clampf(1.0/(0.65+0.35*endurance_root)*(1.0+0.15*tired),0.65,1.30)
+	mobility_scale = clampf((0.84+0.16*power_root)*(1.0-0.003*(mass-50.0))*(1.0-0.18*tired),0.70,1.15)
 	health = max_health
-	stamina = max_stamina*(1.0-0.50*tired)
+	stamina = max_stamina*(1.0-0.55*tired)
 	state = IDLE
 	age = 0.0
 	duration = 0.0
@@ -92,13 +123,19 @@ func spend(cost: float) -> bool:
 	regen_delay = 0.68
 	return true
 
+func action_cost(action: int) -> float:
+	var base: float = 9.0 if action==QUICK else (20.0 if action==HEAVY else 16.0 if action==FINISH else 15.0)
+	return base*efficiency_scale
+
+func block_cost(amount: float) -> float:
+	return amount*0.82/guard_scale
+
 func begin(action: int) -> bool:
 	if state!=IDLE or guarding:
 		return false
 	if action not in [QUICK,HEAVY,DODGE,FINISH]:
 		return false
-	var cost := 9.0 if action==QUICK else (20.0 if action==HEAVY else 16.0 if action==FINISH else 15.0)
-	if not spend(cost):
+	if not spend(action_cost(action)):
 		return false
 	state = action
 	age = 0.0
@@ -119,10 +156,10 @@ func evading() -> bool:
 
 func movement_factor() -> float:
 	match state:
-		IDLE: return 0.52 if guarding else 1.0
+		IDLE: return (0.52 if guarding else 1.0)*mobility_scale
 		QUICK: return 0.20
 		HEAVY: return 0.12
-		DODGE: return 1.55 if age<duration*0.70 else 0.35
+		DODGE: return (1.55 if age<duration*0.70 else 0.35)*mobility_scale
 		_: return 0.0
 
 # Returns the attack exactly once at its contact frame. Recovery is mandatory.
@@ -132,7 +169,7 @@ func tick(dt: float) -> int:
 	regen_delay = maxf(0.0,regen_delay-dt)
 	balance_delay=maxf(0.0,balance_delay-dt)
 	if balance_delay<=0.0 and state==IDLE:
-		balance=minf(1.0,balance+dt*0.28)
+		balance=minf(1.0,balance+dt*0.28*stability_scale)
 	if state==IDLE:
 		if regen_delay<=0.0:
 			stamina = minf(max_stamina,stamina+recovery*dt*(0.30 if guarding else 1.0))
@@ -173,7 +210,7 @@ func receive(amount: float, heavy: bool, facing: bool = true) -> String:
 	var blocked := guarding and facing
 	var was_guarded:=blocked
 	if blocked:
-		var cost := amount*0.82/guard_scale
+		var cost := block_cost(amount)
 		if spend(cost):
 			health = maxf(0.0,health-amount*0.13)
 		else:
@@ -185,7 +222,7 @@ func receive(amount: float, heavy: bool, facing: bool = true) -> String:
 		guarding = false
 		state = STAGGER
 		age = 0.0
-		duration = 0.34 if heavy else 0.20
+		duration = (0.34 if heavy else 0.20)/clampf(stability_scale,0.80,1.25)
 		emitted = true
 		regen_delay = maxf(regen_delay,0.48)
 	if health<=0.0:
@@ -196,9 +233,9 @@ func receive(amount: float, heavy: bool, facing: bool = true) -> String:
 		return "ko"
 	if not blocked:
 		var tired:=1.0-clampf(stamina/maxf(max_stamina,1.0),0.0,1.0)
-		balance=maxf(0.0,balance-amount/max_health*(1.9 if heavy else 1.35)*(1.0+tired*0.6))
+		balance=maxf(0.0,balance-amount/(max_health*stability_scale)*(1.9 if heavy else 1.35)*(1.0+tired*0.6))
 		balance_delay=1.1
-		if not was_guarded and (balance<=0.14 or (heavy and amount>=max_health*0.16 and (health<=max_health*0.72 or amount>=max_health*0.26 or stamina<=max_stamina*0.24))):
+		if not was_guarded and (balance<=0.14 or (heavy and amount>=max_health*0.16*stability_scale and (health<=max_health*0.72 or amount>=max_health*0.26*stability_scale or stamina<=max_stamina*0.24))):
 			knockdown(heavy)
 			return "down"
 	return "block" if blocked else "hit"
