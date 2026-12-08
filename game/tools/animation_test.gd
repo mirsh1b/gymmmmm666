@@ -559,9 +559,9 @@ func _run() -> void:
 		check(a.last_gait_world[foot].distance_to(a.to_global(ankle))<0.0001,"Corrected pivot cached a stale foot position")
 	var corrected_prior: Array=a.last_pose.ankles.duplicate()
 	for frame in range(90):
-		var pace: float=1.6 if frame<24 else (Athlete.WALK_SPEED if frame<52 else 0.0)
-		a.position+=Vector3.FORWARD.rotated(Vector3.UP,a.rotation.y)*pace*dt
-		a.walk(dt,pace,growth)
+		var recovery_pace: float=1.6 if frame<24 else (Athlete.WALK_SPEED if frame<52 else 0.0)
+		a.position+=Vector3.FORWARD.rotated(Vector3.UP,a.rotation.y)*recovery_pace*dt
+		a.walk(dt,recovery_pace,growth)
 		check_rig(a)
 		for foot in range(2):
 			var jump: float=Vector3(a.last_pose.ankles[foot]).distance_to(Vector3(corrected_prior[foot]))
