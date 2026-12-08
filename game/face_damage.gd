@@ -40,16 +40,16 @@ static func hit(raw: Array,region: int,amount: float,outcome: String) -> Array:
 		return next
 	var force:=clampf(amount/22.0,0.1,2.0)
 	next[region]=minf(1.0,float(next[region])+0.39*force)
-	next[region+4]=minf(1.0,float(next[region+4])+maxf(0.0,force-0.20)*0.44)
+	next[region+4]=minf(1.0,float(next[region+4])+maxf(0.0,force-0.16)*0.56)
 	if outcome in ["down","ko"]:
-		var minimum:=0.72 if outcome=="ko" else 0.30
+		var minimum:=0.84 if outcome=="ko" else 0.40
 		next[region]=maxf(float(next[region]),minimum+0.22)
 		next[region+4]=maxf(float(next[region+4]),minimum)
 		# Nearby bruises accumulate from a major facial impact, not body hits.
 		var adjacent:=2 if region<2 else (0 if region==3 else 3)
 		next[adjacent]=maxf(float(next[adjacent]),minimum*0.85)
 		if outcome=="ko":
-			next[adjacent+4]=maxf(float(next[adjacent+4]),minimum*0.48)
+			next[adjacent+4]=maxf(float(next[adjacent+4]),minimum*0.58)
 			# Severe impact darkens the surrounding complexion without creating wounds.
 			for i in range(4):
 				next[i]=maxf(float(next[i]),0.25)
