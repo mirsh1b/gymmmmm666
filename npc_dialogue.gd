@@ -11,6 +11,9 @@ const TOPICS = [
 	["training","Что сегодня качаешь?"],
 	["stats","Как твои успехи?"],
 	["goal","Какая у тебя следующая цель?"],
+	["personality","Расскажи о себе"],
+	["relationship","Как мы с тобой ладим?"],
+	["together","Потренируемся вместе?"],
 	["advice","Дай совет по тренировкам"],
 	["chat","Как дела?"]
 ]
@@ -184,6 +187,19 @@ func ask(topic: String) -> void:
 	subtitle.text=str(Train.STYLES[role])+" · "+activity(state)
 	current_topic=topic
 	response.text=answer(p,state,player_records,topic,chat_index)
+	var social=preload("res://npc_social.gd")
+	if topic=="goal":
+		response.text="Моя цель: "+str(data.get("goal",social.goal_text(p)))+". Тренируюсь под неё, когда хватает сил."
+	elif topic=="personality":
+		response.text=str(social.CHARACTERS[role])+". "+str(social.HABITS[role])+"."
+	elif topic=="relationship":
+		var rel: Dictionary=data.get("relation",{})
+		response.text="Доверие: %d/100 · Уважение: %d/100 · Соперничество: %d/100\nВстреч: %d · Совместных подходов: %d\nТвои победы: %d · Поражения: %d · Ничьи: %d" % [int(rel.get("trust",0)),int(rel.get("respect",0)),int(rel.get("rivalry",0)),int(rel.get("meetings",0)),int(rel.get("shared",0)),int(rel.get("wins",0)),int(rel.get("losses",0)),int(rel.get("draws",0))]
+	elif topic=="together":
+		response.text="Давай по очереди сделаем настоящий подход. Выбери упражнение в разделе соревнований."
+	var activity_data: Dictionary=data.get("social",{})
+	if str(activity_data.get("phase","")) in ["social","social_walk"]:
+		subtitle.text=str(Train.STYLES[role])+" · "+social.activity_label(str(activity_data.get("social_kind","")))
 	if topic=="chat":
 		chat_index+=1
 	scroll.scroll_vertical=0

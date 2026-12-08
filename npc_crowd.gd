@@ -1,6 +1,7 @@
 extends Node3D
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Train = preload("res://npc_training.gd")
+const Social = preload("res://npc_social.gd")
 const Layout = preload("res://station_layout.gd")
 const Remote = preload("res://remote_athlete.gd")
 const PATH = "user://park_npcs.json"
@@ -24,6 +25,10 @@ var join_clock := 0.0
 var local_storage := true
 # A duel is a real sequential pair of sets, not a predicted or stored record.
 var duel: Dictionary = {}
+var social_event_cursor := 0
+var local_event_clock := 0.0
+const BENCHES = [Vector3(-3.42,0,-2.95),Vector3(-2.58,0,-2.95),Vector3(2.58,0,-2.95),Vector3(3.42,0,-2.95)]
+const GATE = Vector3(0,0,8.5)
 
 func setup(game: Node) -> void:
 	owner_game = game
@@ -69,10 +74,12 @@ func become_authority(saved: Array, checkpoint: Array = []) -> void:
 	profiles = saved.duplicate(true) if valid_profiles(saved) else Train.create_roster()
 	for p in profiles:
 		Train.migrate(p)
+		Social.migrate(p)
 	agents.clear()
 	for i in range(5):
 		agents.append({"pos":SPAWNS[i],"yaw":0.0,"phase":"rest","timer":1.0+float(i)*1.2,"station":-1,"ex":1,"kg":0.0,"reps":0,"hold":0.0,"unit":0.0,"duration":2.0,"target":5,"path":[],"speed":0.0,"height":0.0,"air":-1.0,"blend":0.0,"mount_yaw":0.0,"exit_from":Vector3.ZERO,"exit_to":Vector3.ZERO,"intensity":1,"grip":0})
 		Train.reset_set(agents[i])
+		init_social(agents[i],i)
 	if valid_profiles(saved) and checkpoint.size()==5:
 		restore_checkpoint(checkpoint)
 	authority = true
@@ -120,6 +127,174 @@ func restore_checkpoint(value: Array) -> void:
 		if int(a.target)>=100000:
 			a.target=maxi(1,int(a.reps)+1)
 	agents=restored
+	for i in range(agents.size()):
+		init_social(agents[i],i)
+
+func init_social(a: Dictionary,i: int) -> void:
+	var defaults: Dictionary={"visit_left":180.0+float(i)*35.0,"social_kind":"","social_time":0.0,"social_duration":0.0,"social_target":-1,"seat":-1,"speech":"","speech_left":0.0,"invite_left":45.0+float(i)*12.0,"rest_count":0,"away":false,"social_next":"","social_cooldown":0.0}
+	for key in defaults:
+		if not a.has(key):
+			a[key]=defaults[key]
+
+func role_key() -> String:
+	return str(owner_game.online_connection.role) if online and is_instance_valid(owner_game) and is_instance_valid(owner_game.online_connection) else "solo"
+
+func say(i: int,words: String) -> void:
+	if words.is_empty() or i<0 or i>=agents.size():
+		return
+	agents[i].speech=words
+	agents[i].speech_left=5.0
+
+func event_for(role: String,kind: String,point: Vector3,id: int=-1,ex: int=0,kg: float=0.0,grip: int=0,value: float=0.0) -> void:
+	if not authority:
+		return
+	var nearest: int=-1
+	var distance: float=5.0
+	for i in range(agents.size()):
+		if bool(agents[i].get("away",false)) or (id>=0 and i!=id):
+			continue
+		var dist: float=Vector3(agents[i].pos).distance_to(point)
+		if dist<distance:
+			distance=dist
+			nearest=i
+	if nearest<0:
+		return
+	var a: Dictionary=agents[nearest]
+	if float(a.social_cooldown)>0.0 and kind in ["hello","record","fall"]:
+		return
+	a.social_cooldown=12.0 if kind=="hello" else 6.0
+	say(nearest,Social.apply_event(profiles[nearest],role,kind,ex,kg,grip,value))
+
+func player_event(kind: String,point: Vector3,id: int=-1,ex: int=0,kg: float=0.0,grip: int=0,value: float=0.0) -> void:
+	if authority:
+		event_for(role_key(),kind,point,id,ex,kg,grip,value)
+	elif online:
+		owner_game.online_connection.send({"type":"npc_social_event","kind":kind,"id":id,"ex":ex,"kg":kg,"grip":grip,"value":value})
+
+func social_route(i: int,destination: Vector3,kind: String,duration: float) -> bool:
+	var a: Dictionary=agents[i]
+	var points: Array=route(a.pos,destination)
+	if points.is_empty():
+		return false
+	a.station=-1
+	a.path=points
+	a.phase="social_walk"
+	a.social_kind=kind
+	a.social_duration=duration
+	a.social_time=0.0
+	a.speed=0.0
+	return true
+
+func begin_social(i: int) -> bool:
+	var a: Dictionary=agents[i]
+	var p: Dictionary=profiles[i]
+	if float(a.visit_left)<=0.0:
+		return social_route(i,GATE,"leave",0.0)
+	if duel_active() and int(duel.id)!=i and str(duel.phase) in ["npc","player"]:
+		var pos: Vector3=Layout.center(int(duel.station))+Vector3(-1.6+float(i)*0.7,0,2.1)
+		if social_route(i,pos,"watch",10.0):
+			return true
+	a.rest_count=int(a.rest_count)+1
+	var style: int=int(p.style)
+	if int(a.rest_count)==1:
+		a.social_kind="warmup"
+		a.social_duration=4.5
+	elif int(a.rest_count)%3==0:
+		for j in range(agents.size()):
+			if j==i or str(agents[j].phase)!="rest" or bool(agents[j].away):
+				continue
+			var other: Vector3=agents[j].pos
+			if Vector3(a.pos).distance_to(other)>5.0:
+				continue
+			if social_route(i,other+Vector3(0.65,0,0.25),"chat",7.0):
+				a.social_target=j
+				agents[j].phase="social"
+				agents[j].social_kind="chat"
+				agents[j].social_target=i
+				agents[j].social_duration=9.0
+				agents[j].social_time=0.0
+				return true
+		a.social_kind="water"
+		a.social_duration=4.0
+	elif style in [2,3] and int(a.rest_count)%2==0:
+		for seat in range(BENCHES.size()):
+			var taken: bool=false
+			for other in agents:
+				if int(other.get("seat",-1))==seat:
+					taken=true
+			if not taken and social_route(i,BENCHES[seat]+Vector3(0,0,0.52),"sit",12.0 if style==2 else 7.0):
+				a.seat=seat
+				return true
+		a.social_kind="phone"
+		a.social_duration=5.0
+	else:
+		a.social_kind="water" if style==3 else "phone"
+		a.social_duration=3.0+float(style)*0.5
+	a.phase="social"
+	a.social_time=0.0
+	return true
+
+func social_tick(i: int,dt: float,humans: Array) -> void:
+	var a: Dictionary=agents[i]
+	var p: Dictionary=profiles[i]
+	Train.recover(p,dt,str(a.phase)!="social_walk")
+	if str(a.phase)=="away":
+		a.timer=float(a.timer)-dt
+		if float(a.timer)<=0.0:
+			a.away=false
+			a.pos=GATE
+			a.visit_left=180.0+float(i)*35.0
+			a.rest_count=0
+			p.visits=int(p.visits)+1
+			social_route(i,SPAWNS[i],"arrive",1.0)
+		return
+	if str(a.phase)=="social_walk":
+		var path: Array=a.path
+		var pos: Vector3=a.pos
+		while not path.is_empty() and pos.distance_to(Vector3(path[0]))<0.03:
+			path.pop_front()
+		if path.is_empty():
+			a.speed=0.0
+			a.phase="social"
+			a.social_time=0.0
+			if a.social_kind=="leave":
+				a.away=true
+				a.phase="away"
+				a.timer=35.0+float(i)*12.0
+				a.seat=-1
+			elif a.social_kind=="sit":
+				a.pos=BENCHES[int(a.seat)]
+				a.yaw=PI
+			elif a.social_kind=="chat":
+				say(i,"Как тренировка? "+Social.goal_text(p))
+				var j: int=int(a.social_target)
+				if j>=0 and j<agents.size():
+					say(j,"Нормально, работаю над своей целью!")
+			return
+		var diff: Vector3=Vector3(path[0])-pos
+		a.yaw=lerp_angle(float(a.yaw),atan2(-diff.x,-diff.z),1.0-exp(-dt*12.0))
+		a.speed=move_toward(float(a.speed),1.35,dt*4.0)
+		a.pos=pos.move_toward(Vector3(path[0]),float(a.speed)*dt)
+		return
+	a.social_time=float(a.social_time)+dt
+	if a.social_kind=="chat" and int(a.social_target)>=0:
+		var other: Vector3=agents[int(a.social_target)].pos
+		var diff: Vector3=other-Vector3(a.pos)
+		a.yaw=lerp_angle(float(a.yaw),atan2(-diff.x,-diff.z),1.0-exp(-dt*6.0))
+	if a.social_kind=="watch" and duel_active():
+		var diff: Vector3=Layout.center(int(duel.station))-Vector3(a.pos)
+		a.yaw=lerp_angle(float(a.yaw),atan2(-diff.x,-diff.z),1.0-exp(-dt*6.0))
+		a.social_time=minf(float(a.social_time),float(a.social_duration)-0.1)
+	if float(a.social_time)>=float(a.social_duration):
+		if a.social_kind=="sit":
+			a.pos=BENCHES[int(a.seat)]+Vector3(0,0,0.52)
+		a.seat=-1
+		a.social_target=-1
+		a.social_kind=""
+		a.phase="rest"
+		a.timer=0.5
+		if float(a.visit_left)>0.0:
+			begin_plan(i,humans)
 
 func cell(p: Vector3) -> Vector2i:
 	return Vector2i(roundi(p.x*2.0),roundi(p.z*2.0))
@@ -167,8 +342,7 @@ func pick_station(ex: int, i: int, humans: Array) -> int:
 		var id := int(agents[j].station)
 		if id>=0:
 			taken.append(id)
-			if Layout.station_type(id)==kind:
-				return -1
+
 	var best := -1
 	var dist := INF
 	var pos: Vector3 = agents[i].pos
@@ -184,10 +358,14 @@ func pick_station(ex: int, i: int, humans: Array) -> int:
 func begin_plan(i: int, humans: Array) -> void:
 	var p: Dictionary = profiles[i]
 	var a: Dictionary = agents[i]
-	var ex := Train.next_exercise(p)
+	var ex := Social.planned_exercise(p)
 	var id := -1 if Train.is_floor(ex) else pick_station(ex,i,humans)
 	if not Train.is_floor(ex) and id<0:
-		ex=1
+		a.phase="social"
+		a.social_kind="wait"
+		a.social_time=0.0
+		a.social_duration=5.0
+		return
 	var intensity := Train.choose_intensity(int(p.style),randf())
 	var grip := randi_range(0,2) if ex==0 and int(p.style)!=0 else 0
 	var kg := Train.load_for(p,ex,intensity,grip)
@@ -249,6 +427,14 @@ func simulate(dt: float, humans: Array) -> void:
 	for i in range(5):
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
+		a.speech_left=maxf(0.0,float(a.speech_left)-dt)
+		a.social_cooldown=maxf(0.0,float(a.social_cooldown)-dt)
+		a.invite_left=maxf(0.0,float(a.invite_left)-dt)
+		if not bool(a.away):
+			a.visit_left=maxf(0.0,float(a.visit_left)-dt)
+		if str(a.phase) in ["social","social_walk","away"]:
+			social_tick(i,dt,humans)
+			continue
 		var id := int(a.station)
 		if id>=0 and humans.has(id) and str(a.phase) in ["walk","mount","train"]:
 			if str(duel.get("phase",""))=="npc" and int(duel.id)==i:
@@ -296,7 +482,7 @@ func simulate(dt: float, humans: Array) -> void:
 					if str(duel.get("phase","")) in ["ready","player"] and int(duel.id)==i:
 						a.timer=1.0
 					else:
-						begin_plan(i,humans)
+						begin_social(i)
 			"walk":
 				Train.recover(p,dt,false)
 				var points: Array = a.path
@@ -388,6 +574,8 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = []) -> void:
 		var p: Dictionary = ps[i]
 		var state: Array = states[i]
 		actors[i].set_npc_snapshot(state,str(p.name),str(Train.STYLES[i]),authority)
+		var social_state: Dictionary=agents[i] if authority else (checkpoint[i] if checkpoint.size()==5 and checkpoint[i] is Dictionary else {})
+		actors[i].set_social(social_state)
 		if not authority and checkpoint.size()==5 and checkpoint[i] is Dictionary:
 			var motion: Variant=checkpoint[i].get("motion",{})
 			if motion is Dictionary:
@@ -436,6 +624,12 @@ func step(dt: float, humans: Array) -> void:
 				render_roster(net.npc_profiles,net.npc_states,net.npc_checkpoint)
 	if not authority:
 		return
+	if online:
+		for event in owner_game.online_connection.npc_social_events:
+			var pos: Array=event.get("pos",[])
+			if pos.size()==3:
+				event_for(str(event.role),str(event.kind),decode_vector(pos),int(event.id),int(event.ex),float(event.kg),int(event.grip),float(event.value))
+		owner_game.online_connection.npc_social_events.clear()
 	# Update motion at display cadence, integrating long frames in small steps.
 	var remaining := minf(dt,0.20)
 	while remaining>0.000001:
@@ -443,6 +637,17 @@ func step(dt: float, humans: Array) -> void:
 		simulate(tick,humans)
 		remaining-=tick
 	render_roster(profiles,snapshots())
+	if is_instance_valid(owner_game) and not duel_active() and not owner_game.mounted and not owner_game.modal_ui_open():
+		for i in range(agents.size()):
+			var a: Dictionary=agents[i]
+			if str(a.phase)=="rest" and float(a.invite_left)<=0.0 and Vector3(a.pos).distance_to(owner_game.athlete.position)<3.0:
+				a.invite_left=120.0
+				a.social_kind="invite"
+				a.social_time=0.0
+				a.social_duration=9.0
+				a.phase="social"
+				say(i,"Давай потренируемся вместе? Вызови меня через G.")
+				break
 	network_clock+=dt
 	save_clock+=dt
 	if online and network_clock>=NETWORK_INTERVAL:
@@ -465,9 +670,10 @@ func conversation_data(id: int) -> Dictionary:
 	if not valid_profiles(roster) or id>=roster.size():
 		return {}
 	var state: Array=actors[id].snapshot
-	if state.size()!=19:
+	if state.size()!=19 or not actors[id].visible:
 		return {}
-	return {"profile":roster[id],"state":state}
+	var a: Dictionary=agents[id] if authority else (owner_game.online_connection.npc_checkpoint[id] if online and owner_game.online_connection.npc_checkpoint.size()==5 else {})
+	return {"profile":roster[id],"state":state,"social":a,"relation":Social.relationship(roster[id],role_key()),"goal":Social.goal_text(roster[id])}
 
 func can_converse(id: int,point: Vector3,radius: float=2.4) -> bool:
 	return not conversation_data(id).is_empty() and actors[id].position.distance_to(point)<=radius
@@ -502,7 +708,7 @@ func start_duel(i: int,ex: int,kg: float,humans: Array) -> String:
 	if ex!=6 and kg!=0.0:
 		return "В этом соревновании используется собственный вес."
 	var a: Dictionary=agents[i]
-	if str(a.phase) not in ["rest","walk"]:
+	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","")=="sit":
 		return "Я сейчас в подходе. Давай после него!"
 	var id := pick_station(ex,i,humans)
 	if id<0:
@@ -538,6 +744,8 @@ func submit_duel_player(ex: int,kg: float,grip: int,reps: int,hold: float) -> bo
 		return false
 	duel.player_score=score(ex,reps,hold)
 	duel.phase="done"
+	var result: String="draw" if is_equal_approx(float(duel.player_score),float(duel.npc_score)) else ("win" if float(duel.player_score)>float(duel.npc_score) else "loss")
+	say(int(duel.id),Social.apply_event(profiles[int(duel.id)],role_key(),result))
 	return true
 
 func cancel_duel() -> void:

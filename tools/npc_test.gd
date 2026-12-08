@@ -26,6 +26,11 @@ func run_unit(p: Dictionary,a: Dictionary,seconds: float) -> String:
 func _run() -> void:
 	seed(9876)
 	var roster := Train.create_roster()
+	var social=preload("res://npc_social.gd")
+	var relation: Dictionary=social.relationship(roster[0],"host")
+	social.apply_event(roster[0],"host","win")
+	check(float(relation.wins)==1.0 and float(social.relationship(roster[0],"guest").wins)==0.0,"Independent co-op relationships")
+	check(not social.goal_text(roster[0]).is_empty(),"Actual record-based goal")
 	check(roster.size()==5,"Five specialists")
 	var names := {}
 	for p in roster:
