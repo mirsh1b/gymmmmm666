@@ -32,6 +32,8 @@ var heading: Label
 var subtitle: Label
 var response: Label
 var scroll: ScrollContainer
+var action_scroll: ScrollContainer
+var dialogue_shell: PanelContainer
 var current_topic := "hello"
 var chat_index := 0
 
@@ -47,7 +49,8 @@ func make_label(parent: Node,value: String,size: int,color: Color=Color.WHITE) -
 func make_button(parent: Node,value: String,callback: Callable) -> Button:
 	var item := Button.new()
 	item.text=value
-	item.custom_minimum_size.y=38
+	item.custom_minimum_size.y=36
+	item.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	item.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	item.focus_mode=Control.FOCUS_NONE
 	item.pressed.connect(callback)
@@ -63,12 +66,17 @@ func _ready() -> void:
 	shade.color=Color(0,0,0,0.65)
 	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var shell := PanelContainer.new()
+	dialogue_shell = shell
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shell.anchor_left=0.15
-	shell.anchor_right=0.85
-	shell.anchor_top=0.09
-	shell.anchor_bottom=0.91
+	shell.anchor_left=0.10
+	shell.anchor_right=0.90
+	shell.anchor_top=0.075
+	shell.anchor_bottom=0.925
+	shell.offset_left=0
+	shell.offset_right=0
+	shell.offset_top=0
+	shell.offset_bottom=0
 	var style := StyleBoxFlat.new()
 	style.bg_color=Color("#101010")
 	style.border_color=Color("#505050")
@@ -93,27 +101,45 @@ func _ready() -> void:
 	var close := make_button(header,"Пока [G / Esc]",close_dialogue)
 	close.size_flags_horizontal=Control.SIZE_SHRINK_END
 	body.add_child(HSeparator.new())
+	var columns := HBoxContainer.new()
+	columns.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	columns.add_theme_constant_override("separation",18)
+	body.add_child(columns)
+	var reply := VBoxContainer.new()
+	reply.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	reply.size_flags_stretch_ratio=1.65
+	columns.add_child(reply)
+	make_label(reply,"ОТВЕТ",12,Color("#a3a3a3"))
 	scroll=ScrollContainer.new()
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	body.add_child(scroll)
+	reply.add_child(scroll)
 	response=make_label(scroll,"",17,Color("#eeeeee"))
 	response.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var choices := GridContainer.new()
-	choices.columns=2
-	choices.add_theme_constant_override("h_separation",8)
-	choices.add_theme_constant_override("v_separation",6)
-	body.add_child(choices)
+	columns.add_child(VSeparator.new())
+	var actions := VBoxContainer.new()
+	actions.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	columns.add_child(actions)
+	make_label(actions,"ДЕЙСТВИЯ",12,Color("#a3a3a3"))
+	action_scroll=ScrollContainer.new()
+	action_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	action_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	actions.add_child(action_scroll)
+	var choices := VBoxContainer.new()
+	choices.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	choices.add_theme_constant_override("separation",6)
+	action_scroll.add_child(choices)
 	for topic in TOPICS:
 		make_button(choices,str(topic[1]),ask.bind(str(topic[0])))
-	make_button(choices,"Посмотреть тренировку [V]",func(): watch_requested.emit(target_id))
-	var duel_row := HBoxContainer.new()
-	body.add_child(duel_row)
-	make_button(duel_row,"Дуэль: подтягивания",func(): duel_requested.emit(target_id,0,0.0))
-	make_button(duel_row,"Дуэль: передний вис",func(): duel_requested.emit(target_id,4,0.0))
+	make_button(choices,"Смотреть тренировку [V]",func(): watch_requested.emit(target_id))
+	choices.add_child(HSeparator.new())
+	make_label(choices,"СОРЕВНОВАНИЯ",12,Color("#a3a3a3"))
+	make_button(choices,"Подтягивания",func(): duel_requested.emit(target_id,0,0.0))
+	make_button(choices,"Передний вис",func(): duel_requested.emit(target_id,4,0.0))
 	var bench_row := HBoxContainer.new()
-	body.add_child(bench_row)
-	make_label(bench_row,"Общий вес жима, кг",14)
+	choices.add_child(bench_row)
+	var bench_caption := make_label(bench_row,"Вес жима, кг",14)
+	bench_caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	bench_input=SpinBox.new()
 	bench_input.min_value=20.0
 	bench_input.max_value=300.0
@@ -121,8 +147,9 @@ func _ready() -> void:
 	bench_input.value=50.0
 	bench_input.custom_minimum_size.x=96.0
 	bench_row.add_child(bench_input)
-	make_button(bench_row,"Дуэль: жим на повторы",func(): duel_requested.emit(target_id,6,bench_input.value))
-	make_label(body,"Ответы основаны на настоящих данных NPC. Парк продолжает жить во время разговора.",12,Color("#999999"))
+	make_button(choices,"Жим на повторы",func(): duel_requested.emit(target_id,6,bench_input.value))
+	body.add_child(HSeparator.new())
+	make_label(body,"Парк продолжает жить во время разговора. Результаты основаны на данных NPC.",12,Color("#999999"))
 	hide()
 
 func open_for(id: int,provider: Callable,own_records: Dictionary) -> void:
@@ -130,6 +157,7 @@ func open_for(id: int,provider: Callable,own_records: Dictionary) -> void:
 	source=provider
 	player_records=own_records
 	chat_index=0
+	action_scroll.scroll_vertical=0
 	show()
 	ask("hello")
 

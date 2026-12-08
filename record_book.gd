@@ -107,6 +107,7 @@ func style(bg: String, edge: String, radius: int = 12) -> StyleBoxFlat:
 func text_label(parent: Node, value: String, size: int, color: String = "#f4f4f4") -> Label:
 	var item := Label.new()
 	item.text = value
+	item.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	item.add_theme_font_size_override("font_size", size)
 	item.add_theme_color_override("font_color", Color(color))
 	parent.add_child(item)
@@ -123,18 +124,21 @@ func _ready() -> void:
 	var panel := PanelContainer.new()
 	add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	panel.offset_left = 100
-	panel.offset_right = -100
-	panel.offset_top = 38
-	panel.offset_bottom = -38
+	panel.offset_left = 32
+	panel.offset_right = -32
+	panel.offset_top = 24
+	panel.offset_bottom = -24
 	panel.add_theme_stylebox_override("panel", style("#101010", "#343434"))
 	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 13)
+	content.add_theme_constant_override("separation", 8)
 	panel.add_child(content)
 	var top := HBoxContainer.new()
 	content.add_child(top)
 	var heading := text_label(top, "ДНЕВНИК / ЛИЧНЫЕ РЕКОРДЫ", 26)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var filters := HFlowContainer.new()
+	filters.add_theme_constant_override("h_separation",8)
+	filters.add_theme_constant_override("v_separation",6)
 	var close := Button.new()
 	close.text = "Закрыть [J]"
 	close.custom_minimum_size = Vector2(135, 40)
@@ -148,7 +152,8 @@ func _ready() -> void:
 	for title in ["Рекорды по весам","Детальные рекорды","Соревнования двора","История прогресса"]:
 		mode.add_item(title)
 	mode.item_selected.connect(func(_index: int): rebuild_loads())
-	content.add_child(mode)
+	content.add_child(filters)
+	filters.add_child(mode)
 	filter = OptionButton.new()
 	filter.custom_minimum_size.y = 42
 	filter.add_item("Все упражнения")
@@ -157,28 +162,27 @@ func _ready() -> void:
 	filter.add_theme_stylebox_override("normal", style("#191919", "#444444", 8))
 	filter.add_theme_stylebox_override("hover", style("#303030", "#aaaaaa", 8))
 	filter.item_selected.connect(func(_index: int): rebuild_loads())
-	content.add_child(filter)
+	filters.add_child(filter)
 	metric = OptionButton.new()
 	metric.add_item("Повторы / секунды на одинаковом весе")
 	metric.add_item("Максимальный вес")
 	metric.item_selected.connect(func(_index: int): rebuild_loads())
-	content.add_child(metric)
+	filters.add_child(metric)
 	load_filter = OptionButton.new()
 	load_filter.item_selected.connect(func(_index: int): render_rows())
-	content.add_child(load_filter)
+	filters.add_child(load_filter)
 	history_metric=OptionButton.new()
 	for title in ["Масса тела","Сила мышц","Выносливость мышц","Сила хвата","Взрывная сила","Мастерство","История личных рекордов"]:
 		history_metric.add_item(title)
-	history_metric.item_selected.connect(func(_index: int): render_rows())
-	content.add_child(history_metric)
+	history_metric.item_selected.connect(func(_index: int): rebuild_loads())
+	filters.add_child(history_metric)
 	history_metric.hide()
 	metric.hide()
 	load_filter.hide()
-	var header := HBoxContainer.new()
-	content.add_child(header)
-	var h := text_label(header, "УПРАЖНЕНИЕ / ВАРИАНТ", 12, "#9a9a9a")
-	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text_label(header, "ЛИЧНЫЙ РЕКОРД", 12, "#9a9a9a")
+	for choice in [mode,filter,metric,load_filter,history_metric]:
+		choice.fit_to_longest_item = false
+		choice.custom_minimum_size = Vector2(220,36)
+		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -209,6 +213,7 @@ func set_competitors(people: Array) -> void:
 func rebuild_loads() -> void:
 	var board: bool = mode.selected == 2
 	history_metric.visible=mode.selected==3
+	filter.visible=mode.selected!=3 or history_metric.selected in [5,6]
 	metric.visible = board
 	load_filter.visible = board
 	if board:
@@ -275,7 +280,8 @@ func render_rows() -> void:
 			detail += " / " + GRIPS[int(row["grip"])]
 		text_label(left, detail, 13, "#b5b5b5")
 		var value := float(row["value"])
-		text_label(line, "%.1f с" % value if (ex in Balance.STATICS or ex == 9) else "%d повт." % roundi(value), 24)
+		var result_label := text_label(line, "%.1f с" % value if (ex in Balance.STATICS or ex == 9) else "%d повт." % roundi(value), 24)
+		result_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	summary.text = "%d рекордов · показано %d" % [rows.size(), shown]
 	if shown == 0:
 		text_label(list, "Пока нет рекордов. Выполни чистый повтор или удержание.", 18, "#aaaaaa")

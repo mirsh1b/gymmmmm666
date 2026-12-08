@@ -22,6 +22,7 @@ func style(bg: String, edge: String, radius: int = 12) -> StyleBoxFlat:
 func text_label(parent: Node, value: String, font_size: int, color: String = "#f4f4f4") -> Label:
 	var item := Label.new()
 	item.text = value
+	item.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	item.add_theme_font_size_override("font_size", font_size)
 	item.add_theme_color_override("font_color", Color(color))
 	parent.add_child(item)
@@ -53,7 +54,7 @@ func _ready() -> void:
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + side, 90)
+		margin.add_theme_constant_override("margin_" + side, 48)
 	for side in ["top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 36)
 	var content := VBoxContainer.new()
@@ -117,6 +118,7 @@ func refresh() -> void:
 		card.add_child(row)
 		var number := text_label(row, "%02d" % (slot + 1), 32, "#777777")
 		number.custom_minimum_size.x = 62
+		number.autowrap_mode = TextServer.AUTOWRAP_OFF
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(info)
