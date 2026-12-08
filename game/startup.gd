@@ -16,8 +16,13 @@ var connection_screen: Label
 const LocalHost=preload("res://pc_local_host.gd")
 var local_host: LocalHost
 var quitting := false
+var smoke_save := false
 
 func _ready() -> void:
+	smoke_save=OS.get_cmdline_user_args().has("--smoke-save") and not OS.has_feature("web")
+	if smoke_save:
+		var directory: String="user://native_save_smoke_%d_%d" % [OS.get_process_id(),Time.get_ticks_usec()]
+		store=Slots.new(directory,directory.path_join("legacy.json"))
 	if Desktop.native_display():
 		get_tree().auto_accept_quit=false
 		add_child(Desktop.new())
@@ -31,6 +36,44 @@ func _ready() -> void:
 		online.connect_browser()
 	else:
 		build_menu()
+		if smoke_save:
+			run_save_smoke.call_deferred()
+
+func run_save_smoke() -> void:
+	print("SAVE_SMOKE create")
+	await start_slot(0)
+	if not is_instance_valid(game) or not game.session_ready:
+		get_tree().quit(1)
+		return
+	for frame in range(90):
+		await get_tree().process_frame
+	game.strength[0]=45.0
+	await game.leave_to_menu()
+	for frame in range(5):
+		await get_tree().process_frame
+	if is_instance_valid(game) or not is_equal_approx(float(store.read_slot(0).get("strength",[0.0])[0]),45.0):
+		push_error("SAVE_SMOKE save failed")
+		get_tree().quit(1)
+		return
+	print("SAVE_SMOKE reload")
+	await start_slot(0)
+	if not is_instance_valid(game) or not game.session_ready or not is_equal_approx(float(game.strength[0]),45.0):
+		push_error("SAVE_SMOKE reload failed")
+		get_tree().quit(1)
+		return
+	for frame in range(180):
+		await get_tree().process_frame
+	await game.leave_to_menu()
+	for frame in range(5):
+		await get_tree().process_frame
+	if is_instance_valid(game):
+		get_tree().quit(1)
+		return
+	store.delete_slot(0)
+	store.remove_file(store.directory.path_join("legacy_migrated.json"))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(store.directory))
+	print("SAVE_SMOKE PASS")
+	get_tree().quit(0)
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and Desktop.native_display():
