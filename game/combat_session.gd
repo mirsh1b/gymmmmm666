@@ -38,6 +38,7 @@ var workload_applied := false
 var arena_slot := -1
 var arena_event := 0
 var arena_last_hits := 0
+var arena_last_impact: Array=[]
 var center := Vector3.ZERO
 var return_position := Vector3.ZERO
 var return_yaw := 0.0
@@ -158,6 +159,7 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	arena_slot=reserved_slot
 	arena_event=0
 	arena_last_hits=0
+	arena_last_impact.clear()
 	match_mode=mode
 	opponent_id=id
 	match_recorded=false
@@ -357,7 +359,17 @@ func publish_arena() -> void:
 		event=2 if player.state==Fighter.DOWN or enemy.state==Fighter.DOWN else 1
 	arena_last_hits=total
 	arena_event=0
-	game.arena.publish(arena_slot,[ArenaWire.pack(game.athlete,-1,player,p),ArenaWire.pack(opponent,opponent_id,enemy,e)],event)
+	var impact: Array=arena_last_impact.duplicate()
+	arena_last_impact.clear()
+	game.arena.publish(arena_slot,[ArenaWire.pack(game.athlete,-1,player,p),ArenaWire.pack(opponent,opponent_id,enemy,e)],event,impact)
+
+func record_arena_impact(collision: Dictionary,is_finish: bool,heavy: bool,knockout: bool) -> void:
+	var point: Vector3=Vector3(collision.get("point",Vector3.ZERO))
+	var normal: Vector3=Vector3(collision.get("normal",Vector3.UP)).normalized()
+	if normal.length_squared()<0.001:
+		normal=Vector3.UP
+	var strike_index: int=clampi(int(collision.get("index",0)),0,4)
+	arena_last_impact=[point.x,point.y,point.z,normal.x,normal.y,normal.z,1 if is_finish else 0,1 if heavy else 0,1 if knockout else 0,strike_index]
 
 func movement() -> Vector3:
 	if game.pause_interface_active():
@@ -469,6 +481,7 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 		outcome=defender.receive_finish(attacker.attack_damage(action),attacker.state==Fighter.FINISH)
 		if outcome!="miss":
 			attacker.hits+=1
+			record_arena_impact(collision,true,false,outcome=="ko")
 			finish_impact(attacker,to,yours,outcome=="ko",collision.point,Vector3(collision.get("normal",Vector3.UP)),int(collision.get("index",0)))
 	else:
 		var direction: Vector3 = -Vector3(collision.direction)
@@ -492,6 +505,7 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 			attacker.hits += 1
 			attacker.clean_hits+=1
 			var heavy := action==Fighter.HEAVY
+			record_arena_impact(collision,false,heavy,outcome=="ko")
 			var hit_point: Vector3=collision.point
 			fight_audio.play("ko" if outcome=="ko" else ("heavy" if heavy else "quick"),hit_point,-3.0 if outcome=="ko" else (-5.0 if heavy else -9.0),3 if outcome=="ko" else 2)
 			var impact_weight: float=clampf(attacker.attack_damage(action)/22.0,0.55,1.65)
