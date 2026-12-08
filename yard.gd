@@ -6,6 +6,7 @@ var target := Vector3(0, 1.65, 0)
 var focus := Vector3(0, 1.65, 0)
 var rack_bar: Node3D
 var zoom := 4.2
+var scale_position := Vector3(4.5, 0, 3.0)
 
 func material(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -41,14 +42,15 @@ func _ready() -> void:
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color("#99b9c9")
+	e.background_color = Color("#acc9df")
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color("#d6e4ef")
 	e.ambient_light_energy = 0.72
 	env.environment = e
 	add_child(env)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48, -32, 0)
+	sun.rotation_degrees = Vector3(-35, -38, 0)
+	sun.light_color = Color("#ffe4c5")
 	sun.light_energy = 1.35
 	sun.shadow_enabled = true
 	add_child(sun)
@@ -124,6 +126,7 @@ func _ready() -> void:
 		crown.material_override = material(Color("#4b7255"))
 		add_child(crown)
 		crown.position = Vector3(x, 2.7, -2.0)
+	decorate_yard()
 	camera = Camera3D.new()
 	camera.fov = 52
 	add_child(camera)
@@ -163,3 +166,78 @@ func _input(event: InputEvent) -> void:
 			zoom = maxf(2.5, zoom - 0.4)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			zoom = minf(6.5, zoom + 0.4)
+
+func decorate_yard() -> void:
+	var concrete := Color("#a2a19a")
+	var steel := Color("#43515b")
+	var wood := Color("#946b45")
+	var rubber := Color("#333b3d")
+	# Tiled perimeter paths, curbs and rubber workout lanes.
+	for i in range(-9, 10):
+		for z in [-3.35, 4.65]:
+			box_at(Vector3(i * 0.75, 0.015, z), Vector3(0.73, 0.04, 0.64), concrete if i % 3 != 0 else Color("#8d918f"))
+	for i in range(-5, 6):
+		box_at(Vector3(i, 0.041, 4.1), Vector3(0.96, 0.06, 0.08), Color("#b7b6ac"))
+		box_at(Vector3(i, 0.041, -2.55), Vector3(0.96, 0.06, 0.08), Color("#b7b6ac"))
+	for x in [-5.0, 5.0]:
+		for z in [-1.4, 1.6]:
+			box_at(Vector3(x, 0.035, z), Vector3(0.08, 0.04, 2.5), Color("#b7b6ac"))
+	# Scale with glass display, feet and a marked standing zone.
+	box_at(scale_position + Vector3(0, 0.035, 0), Vector3(0.57, 0.07, 0.57), Color("#171d22"))
+	box_at(scale_position + Vector3(0, 0.078, -0.17), Vector3(0.25, 0.012, 0.10), Color("#79cbb2"))
+	for x in [-0.15, 0.15]:
+		box_at(scale_position + Vector3(x, 0.077, 0.055), Vector3(0.12, 0.013, 0.25), Color("#65727a"))
+	station_label("ВЕСЫ", scale_position + Vector3(0, 1.1, 0))
+	# Wooden benches, bins and lights around the courtyard.
+	for x in [-3.0, 3.0]:
+		var origin := Vector3(x,0,-2.95)
+		for a in [-0.66, 0.66]:
+			box_at(origin + Vector3(a,0.22,0), Vector3(0.09,0.44,0.36), steel)
+		for k in range(4):
+			box_at(origin + Vector3(0,0.45,-0.17+k*0.11),Vector3(1.65,0.07,0.09),wood)
+		for k in range(3):
+			box_at(origin + Vector3(0,0.67+k*0.12,-0.21),Vector3(1.65,0.09,0.06),wood)
+		box_at(origin + Vector3(1.08,0.33,0), Vector3(0.32,0.66,0.32), steel)
+		box_at(origin + Vector3(1.08,0.69,0), Vector3(0.35,0.07,0.35), rubber)
+	for x in [-6.0, 6.0]:
+		tube(Vector3(x,0,-3.0),Vector3(x,3.8,-3.0),0.05,steel)
+		box_at(Vector3(x,3.8,-2.78),Vector3(0.34,0.09,0.46),steel)
+		box_at(Vector3(x,3.74,-2.78),Vector3(0.26,0.025,0.35),Color("#fff0be"))
+	# Ladder, low bars, plate storage and a water bottle.
+	for x in [-5.9,-4.9]:
+		tube(Vector3(x,0,-1.0),Vector3(x,2.2,-1.0),0.045,steel)
+	for i in range(7):
+		tube(Vector3(-5.9,0.35+i*0.27,-1.0),Vector3(-4.9,0.35+i*0.27,-1.0),0.026,Color("#d4ad65"))
+	for x in [4.1,5.1]:
+		for z in [-1.0,0.5]:
+			tube(Vector3(x,0,z),Vector3(x,0.42,z),0.045,steel)
+		tube(Vector3(x,0.42,-1.0),Vector3(x,0.42,0.5),0.03,Color("#d4ad65"))
+	box_at(Vector3(-5.2,0.05,2.7),Vector3(0.9,0.1,0.5),steel)
+	for i in range(5):
+		tube(Vector3(-5.5+i*0.14,0.22,2.7),Vector3(-5.43+i*0.14,0.22,2.7),0.19,Color("#343940") if i%2==0 else Color("#405e83"))
+	tube(Vector3(-4.6,0.04,2.9),Vector3(-4.6,0.25,2.9),0.035,Color("#669eab"))
+	# Planters, clusters of shrubs and additional greenery outside paths.
+	for x in [-6.7,6.7]:
+		for z in [-1.8,1.3,4.0]:
+			box_at(Vector3(x,0.20,z),Vector3(0.85,0.4,0.85),Color("#837e70"))
+			for j in range(3):
+				var bush := MeshInstance3D.new()
+				var mesh := SphereMesh.new()
+				mesh.radius = 0.32
+				mesh.height = 0.64
+				bush.mesh = mesh
+				bush.material_override = material(Color("#4b7550") if j%2==0 else Color("#6a8a4c"))
+				add_child(bush)
+				bush.position = Vector3(x+(j-1)*0.20,0.59,z+sin(float(j)*2.0)*0.16)
+	# Window frames and balconies add depth to the residential backdrop.
+	for i in range(-2,3):
+		var x := float(i)*5.4
+		for floor_index in range(4):
+			var y := 0.85 + floor_index*1.3
+			for j in range(3):
+				var wx := x-1.4+j*1.4
+				box_at(Vector3(wx,y,-6.79),Vector3(0.035,0.85,0.045),Color("#b9c3c4"))
+				box_at(Vector3(wx,y-0.42,-6.76),Vector3(0.83,0.06,0.13),Color("#cbc6b8"))
+			if floor_index > 0:
+				box_at(Vector3(x,y-0.48,-6.55),Vector3(1.2,0.13,0.65),concrete)
+				box_at(Vector3(x,y-0.20,-6.23),Vector3(1.2,0.43,0.045),Color("#777e80"))
