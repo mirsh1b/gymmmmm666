@@ -82,12 +82,13 @@ func _run() -> void:
 	check(loaded.strength==before,"Uncredited work never improves strength")
 	# Verify backup recovery and bounded old visual data.
 	var legacy: Dictionary=store.read_slot(0)
-	legacy.growth=[4.0,0.0,0.5,0.0,0.0,0.0]
+	legacy.growth=[4.0,Balance.MAX_GROWTH*0.9,0.5,0.0,0.0,0.0]
 	legacy.fatigue=[150.0,0.0,0.0,0.0,0.0,0.0]
 	check(store.write_slot(0,legacy)==OK,"Legacy save fixture")
 	loaded.slot_index=0
 	loaded.load_game()
-	check(float(loaded.growth[0])==1.0 and float(loaded.fatigue[0])==100.0,"Old out-of-range values clamp on load")
+	check(is_equal_approx(float(loaded.growth[0]),Balance.MAX_GROWTH) and float(loaded.fatigue[0])==100.0,"Old out-of-range values clamp to current progression bounds")
+	check(is_equal_approx(float(loaded.growth[1]),Balance.MAX_GROWTH*0.9),"Valid advanced muscle growth survives reload")
 	var file:=FileAccess.open(store.path_for(0),FileAccess.WRITE)
 	file.store_string("truncated")
 	file.close()
