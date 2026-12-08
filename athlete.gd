@@ -50,6 +50,9 @@ var previous_gait_origin := Vector3.ZERO
 var previous_gait_yaw: float = 0.0
 var gait_turn: float = 0.0
 var gait_accel: float = 0.0
+var gait_turn_bank: float=0.0
+var gait_head_lead: float=0.0
+var gait_pelvis_height: float=-1.0
 var previous_requested_speed: float = 0.0
 var gait_settle: float = 1.0
 var settle_source: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
@@ -417,6 +420,9 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		gait_accel = 0.0
 		gait_history = true
 		gait_settle = 1.0
+		gait_turn_bank=0.0
+		gait_head_lead=0.0
+		gait_pelvis_height=-1.0
 	var origin: Vector3 = global_position if is_inside_tree() else position
 	var yaw: float = global_rotation.y if is_inside_tree() else rotation.y
 	if dt>0.0:
@@ -428,6 +434,9 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			gait_settle = 1.0
 			gait_turn = 0.0
 			gait_accel = 0.0
+			gait_turn_bank=0.0
+			gait_head_lead=0.0
+			gait_pelvis_height=-1.0
 		else:
 			var response: float = 1.0-exp(-dt*9.0)
 			gait_turn = lerpf(gait_turn,clampf(wrapf(yaw-previous_gait_yaw,-PI,PI)/dt,-8.0,8.0),response)
@@ -503,7 +512,13 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hand_length = anatomical_model.bone_length(4)
 	var standing_height: float = ankle_height+leg_reach-0.002
 	# Move the centre of mass toward the supporting leg, not the swing leg.
-	var turn_lean: float = clampf(gait_turn*0.012,-0.07,0.07)*amount
+	# Lateral acceleration drives body banking; the head anticipates
+	# the bend without following every oscillation of the pelvis.
+	var desired_bank: float=clampf(atan(gait_speed*gait_turn/9.81)*0.46,-0.16,0.16)*moving
+	var desired_head: float=clampf(gait_turn*0.052,-0.24,0.24)*moving
+	gait_turn_bank=lerpf(gait_turn_bank,desired_bank,1.0-exp(-maxf(dt,0.0)*9.0))
+	gait_head_lead=lerpf(gait_head_lead,desired_head,1.0-exp(-maxf(dt,0.0)*13.0))
+	var turn_lean: float = gait_turn_bank
 	var braking: float = clampf(gait_accel/12.0,-1.0,1.0)*amount
 	var brake_drive: float = smoothstep(0.15,3.8,-gait_accel)*smoothstep(0.0,1.1,gait_speed)
 	var walk_lateral: float=WalkStyle.channel(style.body,walk_phase,1)*0.86
@@ -529,6 +544,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var hand_palms: Array = []
 	var hand_curls: Array = []
 	var shoulder_offsets: Array = []
+	var reach_ceiling: float=INF
 	for n in range(2):
 		var side: float = -1.0 if n==0 else 1.0
 		var phase: float = fposmod(walk_phase+float(n)*0.5,1.0)
@@ -573,7 +589,15 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		# Preserve the contact patch and shoe heading through stance.
 		if support_phase and speed>0.10 and amount>0.28 and is_inside_tree():
 			if not planted[n]:
-				sole_anchors[n] = to_global(ankle)
+				# Keep touchdown continuous with the last airborne sample.
+				# Limit the correction to avoid pulling the leg out of reach.
+				var landing: Vector3=ankle
+				if moving>0.4 and last_gait_world[n]!=Vector3.ZERO and not gait_was_support[n]:
+					var prior: Vector3=to_local(last_gait_world[n])-roll
+					var adjust: Vector3=(prior-ankle).limit_length(0.045)
+					landing.x+=adjust.x
+					landing.z+=adjust.z
+				sole_anchors[n] = to_global(landing)
 				sole_yaws[n] = yaw+foot_yaw
 				planted[n] = true
 			var locked: Vector3 = to_local(sole_anchors[n])
@@ -595,9 +619,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		if not support_phase and gait_was_support[n] and moving>0.4:
 			var previous: Vector3 = to_local(last_gait_world[n]) if is_inside_tree() else last_gait_ankles[n]
 			swing_offsets[n] = (previous-ankle).limit_length(0.16)
-			swing_offsets[n].y = 0.0
+			swing_offsets[n].y = clampf(swing_offsets[n].y,-0.025,0.035)
 		if not support_phase:
 			ankle += swing_offsets[n]*(1.0-smoothstep(0.0,0.40,swing))*moving
+			ankle.y=maxf(ankle.y,ankle_height+roll.y)
 		if gait_settle<1.0:
 			var end: Vector3 = Vector3(side*(hip_width+0.030),ankle_height,0)
 			var delay: float = 0.0 if n==settle_first else 0.50
@@ -620,8 +645,16 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var socket: Vector3 = pelvis_right*side*hip_width
 		var horizontal: float = Vector2(ankle.x-hip.x-socket.x,ankle.z-hip.z-socket.z).length()
 		var max_height: float = ankle.y+sqrt(maxf(0.0,leg_reach*leg_reach-horizontal*horizontal))-socket.y
-		var gap: float = maxf(0.0,0.018-absf(hip.y-max_height))/0.018
-		hip.y = minf(hip.y,max_height)-gap*gap*0.0045
+		reach_ceiling=minf(reach_ceiling,max_height)
+	# Solve both leg constraints together instead of lowering the pelvis twice.
+	var gap: float=maxf(0.0,0.018-absf(hip.y-reach_ceiling))/0.018
+	var preferred_height: float=minf(hip.y,reach_ceiling)-gap*gap*0.0045
+	if gait_pelvis_height<0.0 or dt<=0.0:
+		gait_pelvis_height=preferred_height
+	else:
+		var response: float=1.0-exp(-dt*(34.0 if preferred_height<gait_pelvis_height else 24.0))
+		gait_pelvis_height=minf(lerpf(gait_pelvis_height,preferred_height,response),reach_ceiling)
+	hip.y=gait_pelvis_height
 	# At very low translational speed, a heading change uses actual
 	# alternating pivot steps rather than rotating both planted shoes.
 	var pivot: Dictionary = turn_motion.sample(self,dt,maxf(speed,gait_speed),ankles,pitches,foot_yaws,ankle_height,hip_width+0.030)
@@ -706,7 +739,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
-	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_turn*0.015-float(pivot.get("lag",0.0))*0.40,-0.16,0.16)}
+	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40,-0.26,0.26),"turn_bank":gait_turn_bank}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
 	var ex: int = -1
 	var contact: float = 0.0

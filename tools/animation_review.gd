@@ -1,6 +1,7 @@
 extends SceneTree
 # Render the real skinned athlete without modifying gameplay or save files.
 const Athlete = preload("res://athlete.gd")
+const Steering = preload("res://locomotion_steering.gd")
 const NAMES = ["pullup","pushup","muscleup","l_sit","front_lever","dips","bench","180","360","dead_hang","tuck_lever","advanced_tuck","one_leg_lever","straddle_lever","tuck_planche","planche","handstand","asymmetric_muscleup","kip_muscleup","one_arm_muscleup","human_flag","front_lever_pullup"]
 var athlete: Athlete
 var camera: Camera3D
@@ -143,6 +144,28 @@ func _run() -> void:
 				athlete.walk(1.0/60.0,Athlete.RUN_SPEED,growth)
 			camera.position=offset+athlete.position
 			await capture("arms_%03d"%frame)
+		# Full locomotion demonstration: walk, run, arc turn, release.
+		athlete.position=Vector3.ZERO
+		athlete.rotation=Vector3.ZERO
+		athlete.walk(0.0,0.0,growth)
+		camera.size=2.65
+		offset=Vector3(3.3,1.65,-2.7)
+		camera.position=offset
+		camera.look_at(Vector3(0,0.95,0))
+		pace=0.0
+		var angular: float=0.0
+		for frame in range(210):
+			for sub in range(2):
+				var desired: float=Athlete.WALK_SPEED if frame<60 else (Athlete.RUN_SPEED if frame<155 else 0.0)
+				var heading: float=0.0 if frame<100 else PI*0.5
+				var steering: Dictionary=Steering.step(athlete.rotation.y,angular,heading,pace,desired,1.0/60.0)
+				athlete.rotation.y=float(steering.yaw)
+				angular=float(steering.angular)
+				pace=Athlete.locomotion_speed(pace,float(steering.speed),1.0/60.0)
+				athlete.position+=Vector3.FORWARD.rotated(Vector3.UP,athlete.rotation.y)*pace/60.0
+				athlete.walk(1.0/60.0,pace,growth)
+			camera.position=offset+athlete.position
+			await capture("motion_%03d"%frame)
 		print("Sprint preview frames saved: ",output)
 		quit(0)
 		return

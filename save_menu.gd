@@ -2,6 +2,15 @@ extends Control
 signal slot_selected(slot: int)
 signal connect_requested(link: String)
 signal offline_requested
+signal quit_requested
+signal host_requested(address: String,port: int)
+var local_hosting:=false
+var guest_invitation:=""
+var host_available:=false
+var host_dialog: ConfirmationDialog
+var host_address: OptionButton
+var host_port: SpinBox
+const LocalHost=preload("res://pc_local_host.gd")
 var desktop_online:=false
 var connection_dialog: ConfirmationDialog
 var connection_link: LineEdit
@@ -73,10 +82,16 @@ func _ready() -> void:
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if not OS.has_feature("web"):
 		if desktop_online:
-			action(head,"Одиночная игра",func(): offline_requested.emit())
+			if local_hosting:
+				action(head,"Копировать приглашение",copy_invitation)
+				action(head,"Остановить сервер",func(): offline_requested.emit())
+			else:
+				action(head,"Одиночная игра",func(): offline_requested.emit())
 		else:
-			action(head,"Кооператив",open_connection)
-	action(head, "Выйти из игры", func(): get_tree().quit())
+			if host_available:
+				action(head,"Создать сервер",open_host,true)
+			action(head,"Подключиться",open_connection)
+	action(head, "Выйти из игры", func(): quit_requested.emit())
 	text_label(content, "Выбери сохранение", 24)
 	text_label(content, "Три независимых спортсмена. Прогресс сохраняется автоматически.  Клавиши 1–3 — выбор слота.", 15, "#aaaaaa")
 	var scroll := ScrollContainer.new()
@@ -99,6 +114,8 @@ func _ready() -> void:
 	refresh()
 	if err != OK:
 		notice.text = "Старый сейв оставлен без изменений: перенос не выполнен (%s)." % error_string(err)
+	elif local_hosting:
+		notice.text="Сервер запущен. Скопируй приглашение для друга и выбери сетевой слот. Сетевые сохранения отдельны от одиночных."
 
 func body_mass(data: Dictionary) -> float:
 	var weights := [0.23,0.20,0.15,0.11,0.13,0.18]
@@ -183,6 +200,8 @@ func delete_confirmed() -> void:
 	refresh()
 
 func open_connection() -> void:
+	if cards.process_mode==Node.PROCESS_MODE_DISABLED:
+		return
 	if is_instance_valid(connection_dialog):
 		connection_dialog.popup_centered(Vector2i(640,180))
 		return
@@ -192,9 +211,9 @@ func open_connection() -> void:
 	connection_dialog.cancel_button_text="Отмена"
 	var content:=VBoxContainer.new()
 	connection_dialog.add_child(content)
-	text_label(content,"Вставь свою приватную ссылку от хозяина сервера. Сохранения остаются на сервере.",14)
+	text_label(content,"Вставь приватное приглашение от хозяина (в том числе Radmin VPN). Оба компьютера должны быть в одной VPN или локальной сети. Сохранения остаются на сервере.",14)
 	connection_link=LineEdit.new()
-	connection_link.placeholder_text="https://.../#key=..."
+	connection_link.placeholder_text="http://26.x.x.x:8765/#key=..."
 	connection_link.secret=true
 	content.add_child(connection_link)
 	connection_dialog.confirmed.connect(func():
@@ -204,3 +223,36 @@ func open_connection() -> void:
 	connection_dialog.canceled.connect(func(): connection_link.clear())
 	add_child(connection_dialog)
 	connection_dialog.popup_centered(Vector2i(640,180))
+
+func copy_invitation() -> void:
+	if not guest_invitation.is_empty():
+		DisplayServer.clipboard_set(guest_invitation)
+		notice.text="Приглашение гостя скопировано. Отправь только его другу; ключ хозяина не передаётся."
+
+func open_host() -> void:
+	if cards.process_mode==Node.PROCESS_MODE_DISABLED:
+		return
+	if is_instance_valid(host_dialog):
+		host_dialog.queue_free()
+	host_dialog=ConfirmationDialog.new()
+	host_dialog.title="Создать сервер · LAN / Radmin VPN"
+	host_dialog.ok_button_text="Запустить"
+	host_dialog.cancel_button_text="Отмена"
+	var content:=VBoxContainer.new()
+	host_dialog.add_child(content)
+	text_label(content,"Открой Radmin VPN и подключись к общей сети. Выбери свой IPv4 (обычно 26.x.x.x). Для обычной домашней сети выбери её адрес.",15)
+	host_address=OptionButton.new()
+	for address in LocalHost.addresses():
+		host_address.add_item(address+(" · Radmin VPN" if address.begins_with("26.") else (" · только этот ПК" if address=="127.0.0.1" else " · LAN / VPN")))
+		host_address.set_item_metadata(host_address.item_count-1,address)
+	content.add_child(host_address)
+	text_label(content,"TCP-порт",14)
+	host_port=SpinBox.new()
+	host_port.min_value=1024
+	host_port.max_value=65535
+	host_port.value=LocalHost.PORT
+	content.add_child(host_port)
+	text_label(content,"Один сервер, два приватных профиля. При запросе Windows разреши DvorServer.exe только для нужной сети. Не открывай порт в Интернет.",14,"#aaaaaa")
+	host_dialog.confirmed.connect(func(): host_requested.emit(str(host_address.get_item_metadata(host_address.selected)),int(host_port.value)))
+	add_child(host_dialog)
+	host_dialog.popup_centered(Vector2i(640,320))
