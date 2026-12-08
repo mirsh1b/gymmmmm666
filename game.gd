@@ -3,6 +3,7 @@ extends Node3D
 const Yard = preload("res://yard.gd")
 const Athlete = preload("res://athlete.gd")
 const Progression = preload("res://progression.gd")
+const Performance = preload("res://performance.gd")
 const PASSIVE_RECOVERY = 1.5
 const REST_RECOVERY = 5.0
 const CONTROL_INTERVAL = 0.65
@@ -70,6 +71,17 @@ var last_f2 := false
 const PREVIEW_STAGES = [0.0, 0.5, 1.0]
 var growth: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var grip := 0
+var grip_strength := Performance.BASE_GRIP
+var grip_endurance := Performance.BASE_GRIP_ENDURANCE
+var grip_fatigue := 0.0
+var explosive_power := Performance.BASE_POWER
+var power_fatigue := 0.0
+var pending_grip := 0.0
+var earned_grip := 0.0
+var pending_power := 0.0
+var earned_power := 0.0
+var performance_label: Label
+var motion_label: Label
 var mounted := false
 var mount_blend := 0.0
 var mount_from := Vector3.ZERO
@@ -184,6 +196,55 @@ func demand() -> float:
 		9: required = 33.0
 	return required * (1.0 + (body_mass() - 50.0) / 105.0 + mass / 50.0)
 
+# Grip is independent of the six muscle channels used by the body model.
+func uses_grip() -> bool:
+	return exercise in [0,2,3,4,7,8,9]
+
+func grip_load() -> float:
+	var multiplier := 1.0
+	match exercise:
+		0: multiplier = 1.08 + 0.08 * maxf(velocity, 0.0) + (0.06 if grip == 1 else 0.0)
+		2: multiplier = 0.80 if transitioned else 1.20 + 0.10 * maxf(velocity, 0.0)
+		3: multiplier = 1.06
+		4: multiplier = 1.17
+		7,8: multiplier = 1.05 + absf(sway) * 0.22
+	return (body_mass() + mass) * multiplier
+
+func grip_step(dt: float, productive: bool) -> bool:
+	var load := grip_load()
+	var relative := load / maxf(grip_strength, 1.0)
+	grip_fatigue = minf(100.0, grip_fatigue + Performance.grip_cost(grip_strength, grip_endurance, load) * dt)
+	if Performance.grip_ratio(grip_strength, grip_fatigue, load) < 1.0:
+		return false
+	if productive:
+		pending_grip += dt * clampf((relative - 0.25) / 0.65, 0.0, 1.0)
+	return true
+
+func grip_slip() -> void:
+	fail("Хват разжался — сорвался с перекладины.")
+	finish_set()
+	mounted = false
+	slip_time = 0.60
+	toast = "Хват разжался — предплечьям нужен отдых."
+	toast_time = 2.8
+	message = toast
+	station = -1
+	save_game()
+
+func local_power_fatigue(w: Array) -> float:
+	var local := 0.0
+	for i in range(6):
+		local = maxf(local, float(fatigue[i]) * float(w[i]))
+	return maxf(power_fatigue, local * 0.70)
+
+func power_work(dt: float, ratio: float, speed: float) -> void:
+	# Fast clean contractions train rate of force development; slow heavy
+	# reps still train strength through the normal muscle stimulus.
+	var speed_factor := clampf((speed - 0.55) / 1.05, 0.0, 1.0)
+	var intensity := clampf(1.0 / maxf(ratio, 0.1), 0.0, 1.4)
+	pending_power += dt * speed_factor * clampf((intensity - 0.22) / 0.50, 0.0, 1.0)
+	power_fatigue = minf(100.0, power_fatigue + dt * (1.3 + 3.2 * speed_factor) * intensity)
+
 func consume(delta: float, w: Array, factor: float, productive: bool = false) -> void:
 	for i in range(6):
 		var load := float(w[i]) * factor * delta
@@ -192,7 +253,8 @@ func consume(delta: float, w: Array, factor: float, productive: bool = false) ->
 			var intensity := demand() * float(w[i]) / maxf(float(strength[i]), 1.0)
 			var stimulus := clampf((intensity - 0.20) / 0.60, 0.0, 1.0)
 			pending_work[i] += load * stimulus
-		var cost := load * 145.0 / maxf(float(endurance[i]), 1.0)
+		var relative_load := demand() * float(w[i]) / maxf(float(strength[i]), 1.0)
+		var cost := load * 145.0 / maxf(float(endurance[i]), 1.0) * Performance.fatigue_factor(relative_load)
 		if exercise == 0:
 			cost *= 2.35
 		elif exercise == 1:
@@ -211,6 +273,10 @@ func credit_work(cap_per_unit: float) -> void:
 	for i in range(6):
 		earned_work[i] += minf(float(pending_work[i]), cap_per_unit)
 	pending_work.fill(0.0)
+	earned_grip += minf(pending_grip, cap_per_unit)
+	earned_power += minf(pending_power, cap_per_unit * 0.65)
+	pending_grip = 0.0
+	pending_power = 0.0
 
 func credit_hold() -> void:
 	# Two continuous valid seconds are needed before any static stimulus.
@@ -230,7 +296,7 @@ func max_fatigue() -> float:
 	var result := 0.0
 	for value in fatigue:
 		result = maxf(result, float(value))
-	return result
+	return maxf(result, maxf(grip_fatigue, power_fatigue))
 
 func recover_step(dt: float) -> void:
 	if max_fatigue() <= 0.0:
@@ -239,6 +305,8 @@ func recover_step(dt: float) -> void:
 	var rate := REST_RECOVERY if resting else PASSIVE_RECOVERY
 	for i in range(6):
 		fatigue[i] = move_toward(float(fatigue[i]), 0.0, rate * dt)
+	grip_fatigue = move_toward(grip_fatigue, 0.0, rate * dt)
+	power_fatigue = move_toward(power_fatigue, 0.0, rate * dt)
 	recovery_save_timer += dt
 	if recovery_save_timer >= 5.0 or max_fatigue() <= 0.0:
 		recovery_save_timer = 0.0
@@ -413,6 +481,14 @@ func _physics_process(delta: float) -> void:
 				message = "Подход начат"
 			if exercise == 5 and not active and not failed:
 				message = "Ты в упоре. Пробел — начать, отпусти для опускания."
+			# Grip is loaded even between reps, before a set, and after failure.
+			# During an airborne trick the hands are off the bar.
+			if uses_grip() and not (exercise in [7,8] and trick_phase == 1):
+				var productive_grip := active and not failed and (exercise == 9 or effort or height > 0.0) and not reached_top and not hold_broken and not (exercise in [7,8] and trick_phase == 2)
+				if not grip_step(delta, productive_grip):
+					grip_slip()
+					refresh_hud()
+					return
 			if active and not failed:
 				if effort or height > 0.0 or exercise == 9 or (exercise in [7,8] and trick_phase == 1):
 					total_training += delta
@@ -458,12 +534,12 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 				dip_lowered = true
 				message = "Нижняя точка. Пробел — дожим."
 		return
-	var ratio := (bench_limit() if exercise == 6 else capacity(w)) / demand()
+	var ratio := (bench_limit() if exercise == 6 else capacity(w)) / maxf(demand(), 1.0)
 	if exercise == 2 and not transitioned and tap:
 		if height < 0.43:
 			fail("Слишком рано: грудь упёрлась в перекладину.")
 			return
-		if height > 0.61 or velocity <= 0.0:
+		if height > 0.61 or velocity < 0.32:
 			fail("Опоздал с переходом.")
 			return
 		if not effort:
@@ -497,12 +573,19 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 				else:
 					fail("Не хватило силы трицепсов для дожима." if exercise == 2 and transitioned else "Не хватило высоты / силы.")
 				return
-		var speed := clampf((ratio - 0.64) * 1.35, 0.13, 1.1) / (1.0 + (mass / 200.0 if exercise == 6 else mass / 40.0))
+		var tired := local_power_fatigue(w)
+		var speed := Performance.concentric_speed(ratio, explosive_power, tired, height, maxf(mass - 20.0, 0.0) / 200.0 if exercise == 6 else mass / 70.0)
+		# Preserve a readable transition window in the muscle-up.
+		if exercise == 2 and not transitioned and height >= 0.35:
+			speed = minf(speed, 1.30)
 		if ratio < 0.87:
 			speed *= maxf(0.35, 1.0 - height * 1.4)
-		velocity = move_toward(velocity, speed, dt * 3.8)
+		velocity = move_toward(velocity, speed, dt * Performance.acceleration(explosive_power, tired))
 		height += velocity * dt
-		sway = clampf(sway + dt * (0.20 + velocity * 0.15), 0.0, 1.0)
+		power_work(dt, ratio, maxf(velocity, 0.0))
+		# A strong athlete moves quickly without automatically losing form.
+		var strain := clampf(1.35 - ratio, 0.0, 0.65)
+		sway = clampf(sway + dt * (0.12 + strain * 0.60 + maxf(velocity - 1.6, 0.0) * 0.10), 0.0, 1.0)
 		consume(dt, w, (1.0 + (mass / 150.0 if exercise == 6 else mass / 65.0)) * (1.0 + sway * 0.40), true)
 		if exercise == 2 and not transitioned and height >= 0.43:
 			message = "Перекладина у груди — переход!"
@@ -516,12 +599,15 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 					update_record(float(reps))
 				else:
 					pending_work.fill(0.0)
+					pending_grip = 0.0
+					pending_power = 0.0
 				dip_lowered = false
 				reached_top = false
 				velocity = 0.0
 				sway = 0.0
 				message = "Чистый повтор! Отпусти пробел для следующего."
 				return
+			velocity = 0.0
 			if sway > 0.78:
 				technique = 0.65
 			message = "Верхняя точка. Плавно опускайся."
@@ -544,6 +630,8 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 			elif exercise == 2 and transitioned:
 				message = "Незавершённый дожим."
 			pending_work.fill(0.0)
+			pending_grip = 0.0
+			pending_power = 0.0
 			reached_top = false
 			transitioned = false
 			sway = 0.0
@@ -560,6 +648,8 @@ func static_step(dt: float, effort: bool, tap: bool) -> void:
 		if height <= 0.0:
 			hold_time = 0.0
 			credited_hold = 0.0
+			pending_grip = 0.0
+			pending_power = 0.0
 			pending_work.fill(0.0)
 			hold_broken = false
 			form = 1.0
@@ -630,7 +720,12 @@ func finish_set() -> void:
 				if float(fatigue[i]) > highest:
 					highest = float(fatigue[i])
 					first_tired = i
-		load_label.text = "Последний подход · лимит: " + (MUSCLES[first_tired] if first_tired >= 0 else "нет")
+		# Only credited repetitions / valid holds can improve these attributes.
+		grip_strength += minf(earned_grip, 36.0) * 0.15 / (1.0 + maxf(0.0, grip_strength - Performance.BASE_GRIP) / 65.0)
+		grip_endurance += minf(earned_grip, 36.0) * 0.13 / (1.0 + maxf(0.0, grip_endurance - Performance.BASE_GRIP_ENDURANCE) / 80.0)
+		explosive_power += minf(earned_power, 24.0) * 0.16 / (1.0 + maxf(0.0, explosive_power - Performance.BASE_POWER) / 55.0)
+		var limiting := "Хват" if uses_grip() and Performance.grip_ratio(grip_strength, grip_fatigue, grip_load()) < 1.05 else (MUSCLES[first_tired] if first_tired >= 0 else "нет")
+		load_label.text = "Последний подход · лимит: " + limiting
 		message = "Подход завершён. Прогресс сохранён." if reps > 0 or best_hold >= 2.0 else "Нет чистых повторов / удержания 2 с — только усталость."
 	reset_set()
 	save_game()
@@ -658,6 +753,10 @@ func reset_set() -> void:
 	work.fill(0.0)
 	pending_work.fill(0.0)
 	earned_work.fill(0.0)
+	pending_grip = 0.0
+	earned_grip = 0.0
+	pending_power = 0.0
+	earned_power = 0.0
 	credited_hold = 0.0
 
 func rest() -> void:
@@ -710,7 +809,7 @@ func change_weight(direction: int) -> void:
 func save_game() -> void:
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file:
-		file.store_string(JSON.stringify({"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 3, "deaths": deaths}))
+		file.store_string(JSON.stringify({"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 4, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}))
 
 func load_game() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
@@ -727,6 +826,14 @@ func load_game() -> void:
 			records = data.get("records", {})
 		total_training = float(data.get("training", 0.0))
 		deaths = int(data.get("deaths", 0))
+		# Migrate existing athletes from their actual strength/endurance.
+		var old_pull_gain := maxf(0.0, minf(float(strength[0]) - 32.0, float(strength[3]) - 30.0))
+		var old_push_gain := maxf(0.0, minf(float(strength[1]) - 30.0, float(strength[4]) - 28.0))
+		grip_strength = clampf(float(data.get("grip_strength", Performance.BASE_GRIP + old_pull_gain * 1.45)), 1.0, 1000.0)
+		grip_endurance = clampf(float(data.get("grip_endurance", Performance.BASE_GRIP_ENDURANCE + maxf(0.0, float(endurance[3]) - 32.0) * 0.8)), 1.0, 1000.0)
+		explosive_power = clampf(float(data.get("explosive_power", Performance.BASE_POWER + maxf(old_pull_gain, old_push_gain) * 0.55)), 1.0, 1000.0)
+		grip_fatigue = clampf(float(data.get("grip_fatigue", 0.0)), 0.0, 100.0)
+		power_fatigue = clampf(float(data.get("power_fatigue", 0.0)), 0.0, 100.0)
 		bench_weight = clampf(float(data.get("bench_weight", 50.0)), 20.0, 220.0)
 		if data.get("mastered", []) is Array:
 			for i in range(mini(10, data.get("mastered", []).size())):
@@ -825,6 +932,7 @@ func build_hud() -> void:
 	right_panel = right.get_parent() as Control
 	label(right, "СТАТИСТИКА / ВЕСЫ", 19)
 	body_label = label(right, "", 21)
+	performance_label = label(right, "", 13)
 	preview_button = button(right, "Осмотр 50 / 75 / 100 кг [F2]", toggle_model_preview)
 	label(right, "Сила / выносливость · рост %\nПолосы — усталость", 12)
 	for i in range(6):
@@ -854,6 +962,7 @@ func build_hud() -> void:
 	respawn_text = label(bottom, "", 23)
 	status = label(bottom, "", 17)
 	recovery_label = label(bottom, "", 13)
+	motion_label = label(bottom, "", 13)
 	hint = label(bottom, "", 14)
 	var controls := HBoxContainer.new()
 	bottom.add_child(controls)
@@ -939,6 +1048,12 @@ func refresh_hud() -> void:
 		counter.text = "%s  ·  %.1f с  /  рекорд %.1f с" % [NAMES[exercise], hold_time, record]
 	status.text = message
 	recovery_label.text = ("Контроль: %.1f с до готовности" % control_cooldown if control_cooldown > 0.0 else "Контроль готов · гаси раскачку в нужный момент") if mounted else ("Усталость: %.0f%% · отдых ещё %.0f с" % [max_fatigue(), ceilf(max_fatigue() / REST_RECOVERY)] if resting else "Усталость: %.0f%% · пассивное восстановление" % max_fatigue())
+	performance_label.text = "Хват: %.1f / выносливость %.1f\nВзрывная сила: %.1f" % [grip_strength, grip_endurance, explosive_power]
+	motion_label.visible = mounted
+	var grip_text := "Хват: %.0f%% свободно" % (100.0 - grip_fatigue) if uses_grip() else "Мышцы: %.0f%% усталость" % max_fatigue()
+	if uses_grip() and Performance.grip_ratio(grip_strength, grip_fatigue, grip_load()) < 1.12:
+		grip_text = "ХВАТ НА ПРЕДЕЛЕ!"
+	motion_label.text = grip_text + " · Скорость: %.2f · Взрывной запас: %.0f%%" % [maxf(velocity, 0.0), 100.0 - power_fatigue]
 	rest_button.text = "Прервать отдых" if resting else "Отдых"
 	hint.text = HINTS[exercise] if mounted else "F2 — осмотр тела (не меняет прокачку). E — снаряд. Весы — статистика."
 	goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
@@ -974,17 +1089,9 @@ func refresh_hud() -> void:
 
 func hang_step(dt: float, effort: bool) -> void:
 	var w := weights()
-	consume(dt, w, 0.62 if effort else 0.48, true)
-	if capacity(w) / demand() < 0.92:
-		fail("Хват не выдержал — сорвался с перекладины.")
-		finish_set()
-		mounted = false
-		slip_time = 0.60
-		toast = "Хват не выдержал — сорвался с перекладины."
-		toast_time = 2.8
-		message = toast
-		station = -1
-		return
+	# Dead hang is primarily a grip-endurance exercise, not a biceps hold.
+	# Shoulder/back support still has a small cost.
+	consume(dt, w, 0.16 if effort else 0.10, true)
 	hold_time += dt
 	credit_hold()
 	best_hold = maxf(best_hold, hold_time)
@@ -1001,7 +1108,9 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 		return
 	if trick_phase == 0:
 		if effort:
-			trick_power = minf(1.0, trick_power + dt * 0.55)
+			var power_drive := Performance.power_factor(explosive_power, local_power_fatigue(w))
+			trick_power = minf(1.0, trick_power + dt * 0.55 * power_drive)
+			power_work(dt, capacity(w) / maxf(demand(), 1.0), power_drive)
 			height = absf(sin(trick_power * PI * 2.0)) * 0.7
 			sway = sin(trick_power * PI * 2.0)
 			consume(dt, w, 0.85, true)
@@ -1010,7 +1119,7 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 			var ratio := capacity(w) / demand()
 			trick_phase = 1
 			trick_time = 0.0
-			if ratio < 0.92 or trick_power < 0.72:
+			if ratio < 0.92 or trick_power < 0.72 or Performance.power_factor(explosive_power, local_power_fatigue(w)) < (0.82 if exercise == 7 else 1.02):
 				die("Не хватило силы или разгона для трюка.")
 			else:
 				message = "Поймай перекладину вторым Shift!"
@@ -1018,8 +1127,9 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 	trick_time += dt
 	var p := trick_time / trick_duration()
 	if tap:
-		if p >= 0.79 and p <= 1.04 and capacity(w) / demand() >= 0.80:
+		if p >= 0.79 and p <= 1.04 and capacity(w) / demand() >= 0.80 and Performance.grip_ratio(grip_strength, grip_fatigue, (body_mass() + mass) * 1.38) >= 1.0:
 			trick_phase = 2
+			grip_fatigue = minf(100.0, grip_fatigue + 5.0)
 			height = 0.0
 			sway = 0.0
 			reps += 1
