@@ -518,8 +518,11 @@ class World:
             return -1
         if kind=="npc" and role!=self.npc_owner:
             return -1
-        if len(self.npc_checkpoint)==NPC_COUNT and any(self.npc_checkpoint[id].get("talk_role","") for id in ids):
-            return -1
+        if len(self.npc_checkpoint)==NPC_COUNT:
+            gang=self.npc_checkpoint[0].get("gang_state",{})
+            reserved=gang.get("ids",[]) if gang.get("kind") in ("gather","battle") else []
+            if any(self.npc_checkpoint[id].get("talk_role","") or self.npc_checkpoint[id].get("gang_fighting",False) or id in reserved for id in ids):
+                return -1
         if any(s and (set(ids).intersection(s["ids"]) or (kind=="player" and s["kind"]=="player" and s["owner"]==role)) for s in self.arena_slots):
             return -1
         for i,s in enumerate(self.arena_slots):
@@ -545,7 +548,7 @@ class World:
         for f,id in zip(frame,expected):
             if not isinstance(f,list) or len(f) not in (9,10,11,12) or (len(f)>=10 and not valid_face_damage(f[9])) or (len(f)>=11 and not valid_height(f[10])) or (len(f)==12 and not valid_physique_packet(f[11])) or type(f[0]) is not int or f[0]!=id or not number(f[1],-3,3) or not number(f[2],ARENA_CENTERS[i]-3,ARENA_CENTERS[i]+3) or not number(f[3],-3.15,3.15) or not number(f[4],0,1):
                 return False
-            if not isinstance(f[5],list) or len(f[5]) not in (30,54,63) or not all(number(v,-4,4) for v in f[5]) or not isinstance(f[6],list) or len(f[6])!=6 or not all(number(v,0,1) for v in f[6]) or not number(f[7],0,20) or type(f[8]) is not list or clean_outfit(f[8])!=f[8]:
+            if not isinstance(f[5],list) or len(f[5]) not in (30,54,63) or not all(number(v,-4,4) for v in f[5]) or not isinstance(f[6],list) or len(f[6])!=6 or not all(number(v,0,1.6) for v in f[6]) or not number(f[7],0,20) or type(f[8]) is not list or clean_outfit(f[8])!=f[8]:
                 return False
         s["frame"]=frame
         s["seen"]=now
