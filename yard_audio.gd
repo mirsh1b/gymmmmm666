@@ -14,6 +14,9 @@ var environment_zone: String="workout"
 var previous_support: Array[bool]=[false,false]
 var step_initialized: bool=false
 var contact_count: int=0
+var resident_contact_count: int=0
+var resident_contacts: Dictionary={}
+var resident_voice_start:=8
 var emitters: Array[AudioStreamPlayer3D] = []
 var bird_timer := 2.0
 var traffic_timer := 5.0
@@ -41,7 +44,8 @@ func _ready() -> void:
 	ambience.play()
 	rain_bed=loop_player(rain_stream,-70.0)
 	city_bed=loop_player(city_stream,-28.0)
-	for i in range(12):
+	var native_audio:=not OS.has_feature("web") and DisplayServer.get_name()!="headless"
+	for i in range(24 if native_audio else 12):
 		var player := AudioStreamPlayer3D.new()
 		player.unit_size = 3.0
 		player.max_distance = 55.0
@@ -187,13 +191,14 @@ func make_sample(kind: String, variant: int) -> AudioStreamWAV:
 	stream.data = pcm
 	return stream
 
-func play_at(kind: String, point: Vector3, volume: float = -12.0, pitch: float = 1.0) -> void:
+func play_at(kind: String, point: Vector3, volume: float = -12.0, pitch: float = 1.0, resident: bool=false) -> void:
 	if muted or not samples.has(kind):
 		return
 	# Ambient calls cannot consume the final four reserved foley voices.
 	var background: bool=kind in ["bird","traffic","night_insects"]
-	var limit: int=8 if background else emitters.size()
-	for i in range(limit):
+	var limit: int=8 if background else (emitters.size()-4 if resident else emitters.size())
+	var start: int=resident_voice_start if resident and emitters.size()>12 else 0
+	for i in range(start,limit):
 		var player: AudioStreamPlayer3D=emitters[i]
 		if player.playing:
 			continue
@@ -253,6 +258,35 @@ func walk_pose(actor,speed: float,park) -> void:
 			var kind: String=footstep_kind(park.surface_at(point))
 			play_at(kind,point,-14.0+clampf(speed/4.0,0.0,1.0)*5.0)
 		previous_support[i]=on_floor
+
+# Each resident has its own support latch. Unlike a distance-based
+# step timer, this uses the same solved foot contacts as the player.
+func resident_walk_pose(actor,id: int,speed: float,park) -> void:
+	var position: Vector3=actor.global_position
+	if speed<0.20 or actor.motion_mode!=-1 or position.distance_to(listener)>22.0 or actor.last_pose.is_empty():
+		resident_contacts.erase(id)
+		return
+	var supports: Array=actor.gait_was_support
+	var prior: Dictionary=resident_contacts.get(id,{})
+	resident_contacts[id]={"position":position,"supports":supports.duplicate()}
+	if prior.is_empty() or position.distance_to(Vector3(prior.position))>1.5:
+		return
+	for side in range(2):
+		if bool(supports[side]) and not bool(prior.supports[side]):
+			var point: Vector3=actor.to_global(Vector3(actor.last_pose.ankles[side]))
+			resident_contact_count+=1
+			play_at(footstep_kind(park.surface_at(point)),point,-20.0+clampf(speed/4.0,0.0,1.0)*5.0,1.0,true)
+
+func update_residents(actors: Array,park) -> void:
+	for i in range(actors.size()):
+		var resident=actors[i]
+		if not is_instance_valid(resident) or not resident.visible or not is_instance_valid(resident.actor) or resident.snapshot.size()!=19 or int(resident.snapshot[4])==1:
+			resident_contacts.erase(i)
+			continue
+		resident_walk_pose(resident.actor,i,resident.visual_speed,park)
+	for id in resident_contacts.keys():
+		if int(id)>=actors.size():
+			resident_contacts.erase(id)
 
 func exert(dt: float, position: Vector3, effort: bool, fatigue: float) -> void:
 	breath_timer = maxf(0.0, breath_timer - dt)

@@ -11,8 +11,8 @@ func check(ok: bool,msg: String) -> void:
 		push_error(msg)
 
 func _run() -> void:
-	var link:=Desktop.parse_link("https://example.com/build/123/#key=abcdefghijklmnopqrstuvwxyz")
-	check(str(link.get("url",""))=="wss://example.com/ws","HTTPS endpoint")
+	var parsed_link:=Desktop.parse_link("https://example.com/build/123/#key=abcdefghijklmnopqrstuvwxyz")
+	check(str(parsed_link.get("url",""))=="wss://example.com/ws","HTTPS endpoint")
 	check(Desktop.parse_link("file:///tmp/").is_empty(),"invalid endpoint")
 	var actor:=Athlete.new()
 	root.add_child(actor)

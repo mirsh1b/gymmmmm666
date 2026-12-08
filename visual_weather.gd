@@ -32,6 +32,10 @@ var aa_quality := 2
 # 0 portable, 1 AO, 2 HDR/AO, 3 additional indirect light and rain reflections.
 var effects_quality := 2
 var native_advanced := false
+# Visual skeleton frequency only; world simulation remains authoritative at 60 Hz.
+var npc_pose_quality := 0
+var rain_gpu: GPUParticles3D
+var snow_gpu: GPUParticles3D
 var scale_index := 2
 var show_veins := true
 var custom_quality := false
@@ -70,6 +74,9 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	register_surface(court, Color("#414a47"), 1.0,1)
 	rain = make_particles(false)
 	snow = make_particles(true)
+	if native_advanced:
+		rain_gpu=make_gpu_precipitation(false,rain.mesh)
+		snow_gpu=make_gpu_precipitation(true,snow.mesh)
 	apply_visuals()
 
 func register_surface(node: MeshInstance3D, color: Color, pavement: float, surface_kind: int=0) -> void:
@@ -122,6 +129,55 @@ func make_particles(is_snow: bool) -> CPUParticles3D:
 	p.hide()
 	return p
 
+# World-space GPU precipitation: a larger volume with many independent
+# trajectories, without turning every droplet into a CPU physics body.
+func make_gpu_precipitation(is_snow: bool,mesh: Mesh) -> GPUParticles3D:
+	var p:=GPUParticles3D.new()
+	p.name="DesktopSnow" if is_snow else "DesktopRain"
+	p.emitting=false
+	p.amount=1
+	p.lifetime=5.8 if is_snow else 1.15
+	p.preprocess=p.lifetime
+	p.fixed_fps=60
+	p.local_coords=false
+	p.visibility_aabb=AABB(Vector3(-18,-12,-18),Vector3(36,25,36))
+	p.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m:=ParticleProcessMaterial.new()
+	m.emission_shape=ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	m.emission_box_extents=Vector3(12.0,0.2,12.0)
+	m.direction=Vector3(0.18,-1.0,0.12)
+	m.spread=18.0 if is_snow else 3.0
+	m.gravity=Vector3(0,-0.10,0) if is_snow else Vector3(0,-3.0,0)
+	m.initial_velocity_min=1.35 if is_snow else 8.0
+	m.initial_velocity_max=1.65 if is_snow else 9.0
+	m.scale_min=0.50 if is_snow else 0.60
+	m.scale_max=1.35
+	if is_snow:
+		m.angular_velocity_min=-45.0
+		m.angular_velocity_max=45.0
+	p.process_material=m
+	p.draw_pass_1=mesh
+	add_child(p)
+	p.position=Vector3(0,8.0,0)
+	p.hide()
+	return p
+
+func configure_gpu(p: GPUParticles3D,enabled: bool,count: int) -> void:
+	if not is_instance_valid(p):
+		return
+	var restart_needed:=p.amount!=count or not p.emitting
+	if p.amount!=count:
+		p.amount=count
+	p.visible=enabled
+	p.emitting=enabled
+	if enabled and restart_needed:
+		p.restart()
+
+static func pose_interval_for(distance: float,full_quality: bool) -> float:
+	if full_quality or distance<12.0:
+		return 0.0
+	return 1.0/20.0 if distance<30.0 else 1.0/8.0
+
 func load_preferences() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
@@ -143,6 +199,7 @@ func load_preferences() -> void:
 			effects_quality = clampi(int(cfg.get_value("graphics","effects",effects_quality)),0,3)
 			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,SCALE_VALUES.size()-1 if native_advanced else 3)
 			show_veins = bool(cfg.get_value("graphics","veins",show_veins))
+			npc_pose_quality=clampi(int(cfg.get_value("graphics","npc_pose",npc_pose_quality)),0,1)
 	if not OS.has_feature("web"):
 		window_mode=clampi(int(cfg.get_value("desktop","window",0)),0,2)
 		vsync_mode=clampi(int(cfg.get_value("desktop","vsync",0)),0,1)
@@ -163,6 +220,7 @@ func save_preferences() -> Error:
 	cfg.set_value("graphics","effects",effects_quality)
 	cfg.set_value("graphics","scale",scale_index)
 	cfg.set_value("graphics","veins",show_veins)
+	cfg.set_value("graphics","npc_pose",npc_pose_quality)
 	cfg.set_value("desktop","window",window_mode)
 	cfg.set_value("desktop","vsync",vsync_mode)
 	cfg.set_value("desktop","fps",fps_index)
@@ -179,6 +237,7 @@ func apply_preset_values(value: int) -> void:
 	shadow_quality = int(settings[1])
 	aa_quality = 3 if native_advanced and quality>=2 else int(settings[2])
 	effects_quality=quality
+	npc_pose_quality=1 if native_advanced and quality>=2 else 0
 	scale_index = int(settings[3])
 	show_veins = bool(settings[4])
 	custom_quality = false
@@ -207,6 +266,7 @@ func set_graphics_option(option: String, value: int) -> void:
 			apply_display()
 			return
 		"veins": show_veins = value!=0
+		"npc_pose": npc_pose_quality=clampi(value,0,1)
 		_: return
 	custom_quality = true
 	apply_visuals()
@@ -367,8 +427,11 @@ func apply_visuals() -> void:
 	for mat in surfaces:
 		mat.set_shader_parameter("weather", float(mode))
 		mat.set_shader_parameter("detail", 0.0 if quality == 0 else (0.45 if quality==1 else 1.0))
-	configure_particles(rain, mode == 1, [220, 520, 900, 2200 if advanced else 1200][quality])
-	configure_particles(snow, mode == 2, [160, 360, 600, 1500 if advanced else 800][quality])
+	var gpu_weather:=native_advanced and quality>=2 and is_instance_valid(rain_gpu)
+	configure_particles(rain, mode == 1 and not gpu_weather, [220, 520, 900, 2200 if advanced else 1200][quality])
+	configure_particles(snow, mode == 2 and not gpu_weather, [160, 360, 600, 1500 if advanced else 800][quality])
+	configure_gpu(rain_gpu,gpu_weather and mode==1,10000 if quality==3 else 5200)
+	configure_gpu(snow_gpu,gpu_weather and mode==2,7000 if quality==3 else 3600)
 
 # Called with the actual renderer, never the project setting: the engine
 # can fall back to Compatibility on older GPUs. Explicitly reset every
@@ -422,3 +485,6 @@ func follow(point: Vector3) -> void:
 	var center := Vector3(point.x, 6.0, point.z)
 	rain.position = center
 	snow.position = center
+	if is_instance_valid(rain_gpu):
+		rain_gpu.position=Vector3(point.x,8.0,point.z)
+		snow_gpu.position=rain_gpu.position
