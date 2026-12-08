@@ -23,19 +23,44 @@ const ROUTINES = {
 static func home(p: Dictionary) -> String:
 	return str(p.get("home","workout"))
 
+static func temperament(p: Dictionary) -> int:
+	# Quiet, outgoing, determined, relaxed; traits change behaviour, not stats.
+	var name:=str(p.get("personality",""))
+	if name in ["Молчаливый","Сдержанный","Осторожный","Хладнокровный"]:
+		return 0
+	if name in ["Разговорчивый","Общительный","Весёлый","Дружелюбный","Любопытный"]:
+		return 1
+	if name in ["Упорный","Амбициозный","Требовательный","Упрямый","Напористый","Самоуверенный","Суровый"]:
+		return 2
+	return 3 if name!="" else int(p.style)%4
+
+static func leisure_count(p: Dictionary,l: Dictionary) -> int:
+	if home(p) in CIVIL:
+		return 2+(1 if roll(l)<0.40 else 0)
+	if home(p) in GANG or home(p)=="arena":
+		return 2
+	if home(p)=="boxing":
+		return 1+(1 if roll(l)<0.35 else 0)
+	return 1
+
+static func walk_speed(p: Dictionary,i: int,social: bool) -> float:
+	var variation:=float((i*7)%9)*0.065
+	var trait:=temperament(p)
+	return (1.03 if social else 1.26)+variation+(0.13 if trait==2 else -0.07 if trait==3 else 0.0)
+
 static func quota(p: Dictionary,i: int) -> int:
 	var h := home(p)
 	if h in CIVIL or h=="arena":
 		return 1
 	if h in GANG or h=="boxing":
 		return 1+i%2
-	return 2+i%2
+	return 2+i%2+(1 if temperament(p)==2 else 0)
 
 static func migrate(a: Dictionary,i: int,p: Dictionary) -> void:
 	if not a.get("life") is Dictionary:
 		a.life={}
 	var l: Dictionary=a.life
-	var defaults := {"rng":(i+1)*7919+113,"attempts":quota(p,i) if i%3!=0 else 0,"breaks":0,"last_kind":"","last_partner":-1,"chat_turn":0,"chat_count":0,"notice_left":4.0+float(i%9)*1.3,"look_left":0.0,"look_role":"","elapsed":0.0,"observed":-1,"next_comment":0.0}
+	var defaults := {"rng":(i+1)*7919+113,"attempts":quota(p,i) if i%3!=0 else 0,"breaks":0,"last_kind":"","last_partner":-1,"chat_turn":0,"chat_count":0,"notice_left":4.0+float(i%9)*1.3,"look_left":0.0,"look_role":"","elapsed":0.0,"observed":-1,"next_comment":0.0,"leisure_left":0}
 	for key in defaults:
 		if not l.has(key):
 			l[key]=defaults[key]
@@ -60,9 +85,14 @@ static func fatigue(p: Dictionary) -> float:
 static func next_break(p: Dictionary,l: Dictionary) -> String:
 	if fatigue(p)>50.0:
 		return "breathe"
-	var choices: Array=ROUTINES.get(home(p),ROUTINES.workout)
+	var choices: Array=ROUTINES.get(home(p),ROUTINES.workout).duplicate()
 	if str(p.get("role","")).begins_with("Тренер"):
 		choices=["coach","spectate","chat","stretch","water"]
+	if temperament(p)==1:
+		choices.append_array(["chat","chat"])
+	elif temperament(p)==0:
+		choices.erase("chat")
+		choices.append("lookaround")
 	var kind:=str(choose(l,choices))
 	if kind==str(l.last_kind):
 		kind=str(choices[(choices.find(kind)+1)%choices.size()])
@@ -72,7 +102,7 @@ static func next_break(p: Dictionary,l: Dictionary) -> String:
 
 static func duration(kind: String,l: Dictionary,p: Dictionary) -> float:
 	var base:=float({"stroll":4.0,"patrol":5.0,"stretch":9.0,"shadowbox":15.0,"coach":13.0,"spectate":11.0,"lookaround":9.0,"chat":12.0,"phone":7.0,"water":5.0,"breathe":12.0,"greet":3.5}.get(kind,6.0))
-	return base*(0.78+roll(l)*0.55)+minf(fatigue(p)*0.06,5.0)
+	return base*(0.78+roll(l)*0.55)*(1.20 if temperament(p)==3 else 0.92 if temperament(p)==2 else 1.0)+minf(fatigue(p)*0.06,5.0)
 
 static func rest_seconds(p: Dictionary,l: Dictionary) -> float:
 	var home_delay:=12.0 if home(p) in CIVIL else 4.0 if home(p) in GANG else 0.0

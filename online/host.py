@@ -19,7 +19,7 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
-WORLD_SYNC = 5
+WORLD_SYNC = 6
 NPC_LEASE_SECONDS = 12.0
 PLAYER_LEASE_SECONDS = 20.0
 MAX_WIRE_BYTES = 2_097_152
@@ -234,7 +234,7 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         life=a.get("life",{})
         if not isinstance(life,dict) or len(life)>16:
             return False
-        for key,lo,hi in (("rng",1,2147483646),("attempts",0,1e9),("breaks",0,1e9),("last_partner",-1,NPC_COUNT-1),("chat_turn",-1,4),("chat_count",0,1e9),("notice_left",0,10000),("look_left",0,10),("elapsed",0,100000),("observed",-1,NPC_COUNT-1),("next_comment",0,10000)):
+        for key,lo,hi in (("rng",1,2147483646),("attempts",0,1e9),("breaks",0,1e9),("last_partner",-1,NPC_COUNT-1),("chat_turn",-1,4),("chat_count",0,1e9),("notice_left",0,10000),("look_left",0,10),("elapsed",0,100000),("observed",-1,NPC_COUNT-1),("next_comment",0,10000),("leisure_left",0,3)):
             if key in life and not number(life[key],lo,hi):
                 return False
         if life.get("look_role","") not in ("","solo","host","guest") or not isinstance(life.get("last_kind",""),str) or len(life.get("last_kind",""))>32:

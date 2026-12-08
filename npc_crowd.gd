@@ -190,11 +190,11 @@ func init_social(a: Dictionary,i: int) -> void:
 func role_key() -> String:
 	return str(owner_game.online_connection.role) if online and is_instance_valid(owner_game) and is_instance_valid(owner_game.online_connection) else "solo"
 
-func say(i: int,words: String) -> void:
+func say(i: int,words: String,duration: float=4.5) -> void:
 	if words.is_empty() or i<0 or i>=agents.size():
 		return
 	agents[i].speech=words
-	agents[i].speech_left=5.0
+	agents[i].speech_left=duration
 
 func event_for(role: String,kind: String,point: Vector3,id: int=-1,ex: int=0,kg: float=0.0,grip: int=0,value: float=0.0) -> void:
 	if not authority:
@@ -214,8 +214,10 @@ func event_for(role: String,kind: String,point: Vector3,id: int=-1,ex: int=0,kg:
 	if float(a.social_cooldown)>0.0 and kind in ["hello","record","fall"]:
 		return
 	a.social_cooldown=12.0 if kind=="hello" else 6.0
-	if str(a.phase) in ["rest","social"] and str(a.social_kind) not in ["sit","chat","chat_wait"]:
-		a.life.look_left=4.0
+	if str(a.phase) in ["rest","social","walk","social_walk"] and not bool(a.get("challenge",false)) and str(a.social_kind) not in ["sit","chat","chat_wait"]:
+		a.life.look_left=7.0 if kind=="hello" else 3.0
+		if str(a.phase)=="rest":
+			a.timer=maxf(float(a.timer),float(a.life.look_left))
 		a.life.look_role=role
 	say(nearest,Social.apply_event(profiles[nearest],role,kind,ex,kg,grip,value))
 
@@ -353,7 +355,7 @@ func arrive_chat(i: int) -> bool:
 	other.life.chat_count=int(other.life.chat_count)+1
 	Life.remember(profiles[i],j)
 	Life.remember(profiles[j],i)
-	say(i,Life.conversation(profiles[i],profiles[j],a.life,0))
+	say(i,Life.conversation(profiles[i],profiles[j],a.life,0),3.0)
 	return true
 
 func seek_observation(i: int,kind: String,duration: float) -> bool:
@@ -395,10 +397,13 @@ func begin_social(i: int,humans: Array=[]) -> bool:
 		var pos: Vector3=Layout.center(int(world_duel.station))+Vector3(-1.6+float(i%5)*0.7,0,2.1)
 		if social_route(i,pos,"watch",10.0):
 			return true
-	if int(l.attempts)<Life.quota(p,i) and Life.fatigue(p)<48.0:
+	if int(l.leisure_left)<=0 and int(l.attempts)<Life.quota(p,i) and Life.fatigue(p)<48.0:
 		begin_plan(i,humans)
 		return true
-	l.attempts=0
+	if int(l.leisure_left)<=0:
+		l.attempts=0
+		l.leisure_left=Life.leisure_count(p,l)
+	l.leisure_left=maxi(0,int(l.leisure_left)-1)
 	a.rest_count=int(a.rest_count)+1
 	var kind:=Life.next_break(p,l)
 	var duration:=Life.duration(kind,l,p)
@@ -452,7 +457,7 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 			a.timer=1.0
 			a.speed=0.0
 			return
-		if not advance_path(i,dt,1.10+float(i%6)*0.09):
+		if not advance_path(i,dt,Life.walk_speed(p,i,true)):
 			return
 		a.speed=0.0
 		a.phase="social"
@@ -464,7 +469,6 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 			a.seat=-1
 		elif a.social_kind=="sit":
 			if int(a.seat)>=0 and int(a.seat)<BENCHES.size():
-				a.pos=BENCHES[int(a.seat)]
 				a.yaw=PI
 			else:
 				a.social_kind="phone"
@@ -474,6 +478,10 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 		return
 	a.social_time=float(a.social_time)+dt
 	var kind:=str(a.social_kind)
+	if kind=="sit" and int(a.seat)>=0 and int(a.seat)<BENCHES.size():
+		var bench: Vector3=BENCHES[int(a.seat)]
+		var seated:=smoothstep(0.0,0.9,float(a.social_time))*(1.0-smoothstep(float(a.social_duration)-0.9,float(a.social_duration),float(a.social_time)))
+		a.pos=(bench+Vector3(0,0,0.52)).lerp(bench,seated)
 	if kind in ["chat","chat_wait"]:
 		var j:=int(a.social_target)
 		if not pair_valid(i,j):
@@ -487,7 +495,8 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 					var turn:=int(l.chat_turn)
 					var speaker:=i if turn%2==0 else j
 					var listener:=j if speaker==i else i
-					say(speaker,Life.conversation(profiles[speaker],profiles[listener],agents[speaker].life,turn))
+					agents[listener].speech_left=0.0
+					say(speaker,Life.conversation(profiles[speaker],profiles[listener],agents[speaker].life,turn),3.0)
 					l.chat_turn=turn+1
 	elif kind in ["coach","spectate"]:
 		var j:=int(l.observed)
@@ -510,7 +519,10 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 		a.timer=0.5
 		l.observed=-1
 		if float(a.visit_left)>0.0:
-			begin_plan(i,humans)
+			if int(l.leisure_left)>0:
+				begin_social(i,humans)
+			else:
+				begin_plan(i,humans)
 
 # Traffic steering is bounded and does not change training or station reservations.
 func advance_path(i: int,dt: float,limit: float) -> bool:
@@ -603,6 +615,7 @@ func notice_players() -> void:
 			var a: Dictionary=agents[best]
 			a.life.notice_left=45.0+Life.roll(a.life)*45.0
 			a.life.look_left=3.5
+			a.timer=maxf(float(a.timer),3.5)
 			a.life.look_role=str(role)
 			say(best,Life.greeting(profiles[best],Social.relationship(profiles[best],str(role)),a.life))
 			player_notice[role]=18.0
@@ -665,8 +678,17 @@ func route(from: Vector3,to: Vector3) -> Array:
 		if route_cache.size()>=256:
 			route_cache.clear()
 		var path: Array = []
+		var last_direction:=Vector2i.ZERO
+		var previous:=start
 		for id in grid.get_id_path(start,end):
-			path.append(Vector3(float(id.x)*0.5,0,float(id.y)*0.5))
+			var point:=Vector3(float(id.x)*0.5,0,float(id.y)*0.5)
+			var direction: Vector2i=id-previous
+			if path.size()>1 and direction==last_direction:
+				path[path.size()-1]=point
+			else:
+				path.append(point)
+			last_direction=direction
+			previous=id
 		route_cache[key]=path
 	var result: Array = route_cache[key].duplicate()
 	if not result.is_empty():
@@ -792,13 +814,23 @@ func simulate(dt: float, humans: Array) -> void:
 		l.elapsed=fposmod(float(l.elapsed)+dt,100000.0)
 		l.notice_left=maxf(0.0,float(l.notice_left)-dt)
 		l.look_left=maxf(0.0,float(l.look_left)-dt)
-		if float(l.look_left)>0.0 and str(a.phase) in ["rest","social"] and str(a.social_kind) not in ["sit","chat","chat_wait"] and human_points.has(l.look_role):
-			face_point(a,human_points[l.look_role],dt)
+		var attending:=false
+		if float(l.look_left)>0.0 and str(a.phase) in ["rest","social","walk","social_walk"] and str(a.social_kind) not in ["sit","chat","chat_wait"] and human_points.has(l.look_role):
+			var person: Vector3=human_points[l.look_role]
+			if Vector3(a.pos).distance_to(person)<4.0:
+				face_point(a,person,dt)
+				attending=true
+			else:
+				l.look_left=0.0
 		a.speech_left=maxf(0.0,float(a.speech_left)-dt)
 		a.social_cooldown=maxf(0.0,float(a.social_cooldown)-dt)
 		a.invite_left=maxf(0.0,float(a.invite_left)-dt)
 		if not bool(a.away):
 			a.visit_left=maxf(0.0,float(a.visit_left)-dt)
+		if attending and str(a.phase) in ["walk","social_walk"] and not bool(a.get("challenge",false)):
+			a.speed=move_toward(float(a.speed),0.0,dt*6.0)
+			Train.recover(p,dt)
+			continue
 		if str(a.phase) in ["social","social_walk","away"]:
 			social_tick(i,dt,humans)
 			continue
@@ -852,7 +884,7 @@ func simulate(dt: float, humans: Array) -> void:
 						begin_social(i,humans)
 			"walk":
 				Train.recover(p,dt,false)
-				if advance_path(i,dt,1.35+float(i%6)*0.09):
+				if advance_path(i,dt,Life.walk_speed(p,i,false)):
 					a.phase="mount"
 					a.speed=0.0
 					a.height=1.0 if int(a.ex)==5 else 0.0
@@ -1108,7 +1140,14 @@ func conversation_data(id: int) -> Dictionary:
 	if state.size()!=19 or not actors[id].visible:
 		return {}
 	var a: Dictionary=agents[id] if authority else (owner_game.online_connection.npc_checkpoint[id] if online and owner_game.online_connection.npc_checkpoint.size()==COUNT else {})
-	return {"id":id,"profile":roster[id],"state":state,"social":a,"relation":Social.relationship(roster[id],role_key()),"goal":Social.goal_text(roster[id])}
+	var contacts: Array=[]
+	var memory: Dictionary=roster[id].get("neighbors",{})
+	for key in memory:
+		var j:=int(key)
+		if j>=0 and j<roster.size() and j!=id:
+			contacts.append({"name":str(roster[j].name),"meetings":int(memory[key])})
+	contacts.sort_custom(func(x,y): return x.meetings>y.meetings)
+	return {"id":id,"profile":roster[id],"state":state,"social":a,"relation":Social.relationship(roster[id],role_key()),"goal":Social.goal_text(roster[id]),"contacts":contacts}
 
 func can_converse(id: int,point: Vector3,radius: float=2.4) -> bool:
 	return not conversation_data(id).is_empty() and actors[id].position.distance_to(point)<=radius

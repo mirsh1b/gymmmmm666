@@ -15,6 +15,7 @@ const TOPICS = [
 	["personality","Расскажи о себе"],
 	["fight_style","Какой у тебя стиль боя?"],
 	["relationship","Как мы с тобой ладим?"],
+	["neighbors","Кого ты знаешь в районе?"],
 	["together","Потренируемся вместе?"],
 	["advice","Дай совет по тренировкам"],
 	["chat","Как дела?"]
@@ -205,9 +206,17 @@ func ask(topic: String) -> void:
 	elif topic=="relationship":
 		var rel: Dictionary=data.get("relation",{})
 		response.text="Доверие: %d/100 · Уважение: %d/100 · Соперничество: %d/100\nВстреч: %d · Совместных подходов: %d\nТвои победы: %d · Поражения: %d · Ничьи: %d" % [int(rel.get("trust",0)),int(rel.get("respect",0)),int(rel.get("rivalry",0)),int(rel.get("meetings",0)),int(rel.get("shared",0)),int(rel.get("wins",0)),int(rel.get("losses",0)),int(rel.get("draws",0))]
+	elif topic=="neighbors":
+		var contacts: Array=data.get("contacts",[])
+		var names:=PackedStringArray()
+		for j in range(mini(4,contacts.size())):
+			names.append("%s (%d встреч)"%[str(contacts[j].name),int(contacts[j].meetings)])
+		response.text="Пока ещё мало с кем познакомился." if names.is_empty() else "Чаще всего общаюсь с этими ребятами:\n"+"\n".join(names)+"."
 	elif topic=="together":
 		response.text="Давай по очереди сделаем подход без победителя. Я попробую 5 повторений или 6 секунд виса. Выбери совместный подход справа."
 	var activity_data: Dictionary=data.get("social",{})
+	if topic=="training" and str(activity_data.get("phase","")) in ["social","social_walk"]:
+		response.text="Сейчас: "+social.activity_label(str(activity_data.get("social_kind",""))).to_lower()+". Потом продолжу свои подходы. Моя цель — "+str(data.get("goal",social.goal_text(p)))+". "
 	if str(activity_data.get("phase","")) in ["social","social_walk"]:
 		subtitle.text=str(p.get("role",Train.STYLES[role]))+" · "+social.activity_label(str(activity_data.get("social_kind","")))
 	if topic=="chat":
