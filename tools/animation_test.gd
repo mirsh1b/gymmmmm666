@@ -115,6 +115,34 @@ func _run() -> void:
 				for frame in range(22):
 					a.walk(dt,0.0,growth)
 					check_rig(a)
+		# Dynamic exercise endpoints, including maximum physique and added load.
+		for grip in range(3):
+			a.pose(0,0.0,0.0,1.0,20.0,growth,grip)
+			for first in [2,8]:
+				var upper: Vector3 = model.rig.get_bone_pose_position(first+1)-model.rig.get_bone_pose_position(first)
+				var lower: Vector3 = model.rig.get_bone_pose_position(first+2)-model.rig.get_bone_pose_position(first+1)
+				check(upper.normalized().dot(lower.normalized())>0.94,"Pull-up dead hang has bent arms: "+str(grip))
+			a.pose(0,1.0,0.5,1.0,20.0,growth,grip)
+			check(Vector3(a.last_pose["head"]).y>2.76,"Pull-up did not clear bar")
+			check(a.hanging.visible,"Pull-up weight missing")
+		a.pose(5,1.0,0.5,1.0,20.0,growth)
+		for first in [2,8]:
+			var upper: Vector3 = model.rig.get_bone_pose_position(first+1)-model.rig.get_bone_pose_position(first)
+			var lower: Vector3 = model.rig.get_bone_pose_position(first+2)-model.rig.get_bone_pose_position(first+1)
+			check(upper.normalized().dot(lower.normalized())>0.94,"Dip top has bent arms")
+		check(absf(Vector3(a.last_pose["hands"][0]).y-1.20)<0.0001,"Dip hand is not on rail")
+		var bench_feet: Array = []
+		for failed in [false,true]:
+			for frame in range(21):
+				a.pose(6,float(frame)/20.0,0.7,1.0,100.0,growth,0,failed)
+				check_rig(a)
+				check(absf(a.bar.rotation.z)<0.0001,"Bench bar rotated away from hands")
+				for hand in range(2):
+					check(model.last_target_errors[hand]<0.008,"Bench palm lost bar on failed/loaded rep")
+				if bench_feet.is_empty():
+					bench_feet = a.last_pose["ankles"].duplicate()
+				check(a.last_pose["ankles"]==bench_feet,"Bench foot targets moved")
+				await process_frame
 		for full_turn in [false,true]:
 			a.pose(0,0.0,0.0,1.0,0.0,growth)
 			var hang: Dictionary = a.last_pose.duplicate(true)

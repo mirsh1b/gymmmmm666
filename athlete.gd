@@ -353,8 +353,37 @@ func hold_shoulder_y(hand_width: float, shoulder_z: float, muscles: Array) -> fl
 		palm_length = anatomical_model.bone_length(4)
 	var direction: Vector3 = Vector3(0,0.86,-0.51).normalized()
 	var normal: Vector3 = Vector3(0,direction.z,-direction.y)
-	var wrist: Vector3 = Vector3(hand_width,2.65,0)-direction*palm_length*0.52-normal*0.030
+	var wrist: Vector3 = Vector3(hand_width,2.65,0)-direction*palm_length*0.52-normal*0.034
 	return wrist.y-sqrt(maxf(0.0,pow(reach-0.002,2.0)-pow(wrist.x-width,2.0)-pow(wrist.z-shoulder_z,2.0)))
+
+# Solve a symmetric shoulder height at a desired wrist-to-shoulder distance.
+# Use the same hand direction and palm reference as BodyModel.
+func exercise_shoulder_y(ex: int, grip: int, hand: Vector3, width: float, z: float, extension: float, above: bool, muscles: Array) -> float:
+	var shoulder_width: float = 0.192
+	var reach: float = 0.526
+	var palm_length: float = 0.153
+	var direction: Vector3 = Vector3(0,0.86,0.51 if grip==2 else -0.51).normalized()
+	var normal: Vector3 = Vector3(0,direction.z,-direction.y)
+	if grip==2:
+		normal = -normal
+	var radius: float = 0.034
+	if ex==5:
+		direction = Vector3(0,-0.60,-0.80).normalized()
+		normal = (Vector3.DOWN-direction*Vector3.DOWN.dot(direction)).normalized()
+		radius = 0.035
+	elif ex==6:
+		direction = Vector3(0,0.90,-0.43).normalized()
+		normal = Vector3(0,0.45,0.89)
+		normal = (normal-direction*normal.dot(direction)).normalized()
+		radius = 0.014
+	if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+		anatomical_model.update_growth(muscles)
+		shoulder_width = absf(anatomical_model.rest_a[2].x)
+		reach = anatomical_model.bone_length(2)+anatomical_model.bone_length(3)
+		palm_length = anatomical_model.bone_length(4)
+	var wrist: Vector3 = hand+Vector3(width,0,0)-direction*palm_length*0.52-normal*radius
+	var vertical: float = sqrt(maxf(0.0,pow(reach*extension,2.0)-pow(width-shoulder_width,2.0)-pow(wrist.z-z,2.0)))
+	return wrist.y+vertical*(1.0 if above else -1.0)
 
 func hold_leg_lengths(muscles: Array) -> Vector2:
 	if is_instance_valid(anatomical_model) and anatomical_model.loaded:
@@ -382,7 +411,25 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	var head := shoulder + Vector3(0, 0.22, 0)
 	var hand := Vector3(0, 2.65, 0)
 	var hand_width := float([0.31, 0.50, 0.23][grip])
-	if exercise == 1:
+	if exercise == 0:
+		# Reach-based dead hang: wide grip raises the shoulder slightly;
+		# at the top the torso leans back so the chin clears the bar.
+		var q: float = smoothstep(0.0,1.0,p)
+		var strain: float = clampf(absf(sway),0.0,1.0)
+		var shoulder_z: float = lerpf(0.10,0.22,q)+0.022*strain*sin(p*PI)
+		var bottom_y: float = exercise_shoulder_y(0,grip,hand,hand_width,shoulder_z,0.994,false,muscles)
+		var top_y: float = 2.53 if grip!=1 else 2.50
+		shoulder = Vector3(0,lerpf(bottom_y,top_y,q),shoulder_z)
+		var lean: float = lerpf(0.025,0.18,q)+strain*0.055*sin(p*PI)
+		var torso_axis := Vector3(0,cos(lean),sin(lean))
+		hip = shoulder-torso_axis*0.475486
+		var links: Vector2 = hold_leg_lengths(muscles)
+		var thigh_angle: float = lerpf(0.015,0.12,q)+strain*0.12*sin(p*PI)
+		var shin_angle: float = lerpf(0.10,0.24,q)+strain*0.16*sin(p*PI)
+		knee = hip+Vector3(0,-cos(thigh_angle),-sin(thigh_angle))*links.x
+		ankle = knee+Vector3(0,-cos(shin_angle),sin(shin_angle))*links.y
+		head = shoulder+Vector3(0,0.275,-0.045-0.045*q)
+	elif exercise == 1:
 		# Fixed floor contact and nearly straight shoulder-to-ankle chain.
 		ankle = Vector3(0,0.10,1.54)
 		var shoulder_y: float = 0.23+p*0.34
@@ -417,23 +464,50 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		ankle = hip+axis*(links.x+links.y-knee_bend)
 		head = shoulder-torso_axis*0.275
 	elif exercise == 5:
-		hip = Vector3(0, 0.72 + p * 0.46, 0.10)
-		shoulder = hip + Vector3(0, 0.52, -0.20 * (1.0 - p))
-		knee = hip + Vector3(0, -0.35, 0.20)
-		ankle = knee + Vector3(0, -0.30, 0.25)
-		head = shoulder + Vector3(0, 0.22, 0)
-		hand = Vector3(0, 1.23, 0)
+		# Hands stay on the actual 1.20m rails; shoulder leads the descent.
+		var q: float = smoothstep(0.0,1.0,p)
+		hand = Vector3(0,1.20,0)
 		hand_width = 0.35
+		var shoulder_z: float = lerpf(-0.19,-0.015,q)
+		var top_y: float = exercise_shoulder_y(5,grip,hand,hand_width,shoulder_z,0.994,true,muscles)
+		shoulder = Vector3(0,lerpf(1.40,top_y,q),shoulder_z)
+		var tilt: float = lerpf(0.34,0.055,q)+clampf(absf(sway),0.0,1.0)*0.035
+		hip = shoulder-Vector3(0,cos(tilt),-sin(tilt))*0.475486
+		var links: Vector2 = hold_leg_lengths(muscles)
+		var thigh_angle: float = lerpf(0.08,0.02,q)
+		knee = hip+Vector3(0,-cos(thigh_angle),-sin(thigh_angle))*links.x
+		ankle = knee+Vector3(0,-0.72,0.694)*links.y
+		head = shoulder+Vector3(0,0.275,-0.045)
 	elif exercise == 6:
-		hip = Vector3(0, 0.62, 0.42)
-		shoulder = Vector3(0, 0.68, -0.10)
-		knee = Vector3(0, 0.47, 0.83)
-		ankle = Vector3(0, 0.09, 0.87)
-		head = Vector3(0, 0.68, -0.35)
-		hand = Vector3(0, 0.83 + p * 0.405, -0.02 - p * 0.10)
-		if failed:
-			hand.y -= 0.09 * (1.0 - p)
+		# Pad top is 0.52m. Keep pelvis and shoulder fixed, with feet on
+		# the floor, and move only the bar along a chest-to-shoulder path.
+		var q: float = smoothstep(0.0,1.0,p)
+		var chest: float = clampf(float(muscles[1]),0.0,1.0)
+		var back_growth: float = clampf(float(muscles[0]),0.0,1.0)
+		shoulder = Vector3(0,0.635+0.026*back_growth,-0.10)
+		hip = shoulder+Vector3(0,-0.020,0.475).normalized()*0.475486
+		knee = Vector3(0,0.43,0.78)
+		ankle = Vector3(0,0.074,0.88)
+		head = shoulder+Vector3(0,-0.008,-0.275)
 		hand_width = 0.38
+		var bottom_y: float = 0.82+0.066*chest+0.022*back_growth
+		var bar_z: float = lerpf(0.105,-0.12,q)
+		# Compute the exact highest reachable bar position for this physique.
+		var top_reach: float = 0.526
+		var shoulder_width: float = 0.192
+		var palm_length: float = 0.153
+		if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+			anatomical_model.update_growth(muscles)
+			top_reach = anatomical_model.bone_length(2)+anatomical_model.bone_length(3)-0.002
+			shoulder_width = absf(anatomical_model.rest_a[2].x)
+			palm_length = anatomical_model.bone_length(4)
+		var direction: Vector3 = Vector3(0,0.90,-0.43).normalized()
+		var palm: Vector3 = (Vector3(0,0.45,0.89)-direction*Vector3(0,0.45,0.89).dot(direction)).normalized()
+		var wrist_offset: Vector3 = -direction*palm_length*0.52-palm*0.014
+		var top_y: float = shoulder.y-wrist_offset.y+sqrt(maxf(0.0,top_reach*top_reach-pow(hand_width-shoulder_width,2.0)-pow(-0.12+wrist_offset.z-shoulder.z,2.0)))
+		hand = Vector3(0,lerpf(bottom_y,top_y,q),bar_z)
+		if failed:
+			hand.y -= 0.025*(1.0-q)
 	if exercise in [0,2,3,4,5]:
 		var fixed_hip: Vector3 = shoulder-(shoulder-hip).normalized()*0.475486
 		var shift: Vector3 = fixed_hip-hip
@@ -463,6 +537,9 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	shoulder = target["shoulder"]
 	# Hide loose weights until the pose has reached the equipment.
 	show_weights(exercise if mount>=0.98 else -1,mass,hip,hand,failed)
+	if hanging.visible:
+		hanging.rotation.x = 0.12*sin(p*TAU)+0.10*clampf(sway,-1.0,1.0)
+		parts["belt"].quaternion = Quaternion(Vector3.UP,(shoulder-hip).normalized())
 	if vest.visible:
 		vest.position = hip.lerp(shoulder, 0.66)
 		vest.scale = Vector3(1.0 + float(muscles[0]) * 0.33, 1.0, 1.0 + float(muscles[1]) * 0.35)
@@ -563,7 +640,8 @@ func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: boo
 	weight_label.visible = false
 	if bar.visible:
 		bar.position = hand
-		bar.rotation_degrees.z = 7.0 if failed else 0.0
+		# Both hand targets are on this same horizontal bar axis.
+		bar.rotation_degrees.z = 0.0
 		if absf(plate_signature - mass) > 0.01:
 			plate_signature = mass
 			layout_plates(mass)

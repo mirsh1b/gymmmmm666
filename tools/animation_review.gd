@@ -42,7 +42,7 @@ func apparatus(ex: int) -> void:
 		equipment.remove_child(child)
 		child.queue_free()
 	if ex in [0,2,3,4,7,8,9]:
-		rod(Vector3(-0.95,2.65,0),Vector3(0.95,2.65,0),0.030)
+		rod(Vector3(-0.95,2.65,0),Vector3(0.95,2.65,0),0.034)
 		for x in [-0.95,0.95]:
 			rod(Vector3(x,0,0),Vector3(x,2.65,0),0.035)
 	elif ex==5:
@@ -133,8 +133,14 @@ func _run() -> void:
 					athlete.walk(0.0,0.0,growth)
 					for frame in range(9):
 						var p: float = float(frame)/8.0
-						athlete.pose(ex,p,0.0,1.0,40.0 if ex==6 else 0.0,growth,grip)
+						athlete.pose(ex,p,0.0,1.0,60.0 if ex==6 else (15.0 if ex in [0,5] else 0.0),growth,grip)
 						await capture(label+str(NAMES[ex])+"_"+str(grip)+"_%02d"%frame)
+			apparatus(6)
+			camera.size = 2.50
+			camera.look_at(Vector3(0,0.70,0.45))
+			for frame in range(5):
+				athlete.pose(6,1.0-float(frame)/4.0,0.8,1.0,100.0,growth,0,true)
+				await capture(label+"bench_fail_%02d"%frame)
 			camera.size = 3.65
 			camera.look_at(Vector3(0,1.75,0))
 			apparatus(7)
