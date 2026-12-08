@@ -50,6 +50,29 @@ func _run()->void:
 	c.agents[id].social_kind="chat"
 	check(not G.available(c,id),"Conversation cannot be interrupted for a gang battle")
 	c.agents[id].social_kind=old_kind
+	var a: Dictionary=c.agents[id]
+	var old_pos: Vector3=a.pos
+	var old_phase: String=a.phase
+	var old_duration: float=a.social_duration
+	var old_path: Array=a.path.duplicate()
+	var center:=Vector3(-22,0,48)
+	var target:=preload("res://gang_battle.gd").start_point(center,0)
+	a.pos=target
+	a.phase="rest"
+	check(G.gather_member(c,id,target,center,false),"Arrived member is ready")
+	check(a.phase=="social" and a.social_duration>G.GATHER_LIMIT and a.path.is_empty(),"Early arrival waits without entering a workout")
+	a.phase="train"
+	check(not G.gather_member(c,id,target,center,true) and a.phase=="train","Gathering never interrupts unrelated training")
+	a.pos=old_pos
+	a.phase=old_phase
+	a.social_kind=old_kind
+	a.social_duration=old_duration
+	a.path=old_path
+	check(G.patrol_point(c,id) is Vector3,"Patrol searches all owned districts")
+	G.finish(s,"Result preview")
+	check(not G.banner(s).is_empty(),"Result remains visible after completion")
+	G.tick(c,G.RESULT_TIME+0.1)
+	check(G.banner(s).is_empty(),"Result banner expires")
 	G.action(c,"solo","gang_contest",id,point)
 	check(s.request=="contest" and float(s.left)==G.REQUEST_LIMIT,"Leader schedules bounded territory match")
 	s.kind="battle"
