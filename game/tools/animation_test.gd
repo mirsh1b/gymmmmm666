@@ -47,13 +47,13 @@ func _run() -> void:
 	# Camera/body yaw conversion must preserve the same local gait direction.
 	for yaw in [0.0,PI*0.5,-PI*0.5,PI]:
 		var forward_intent: Dictionary=Steering.intent(Vector2(0.0,-1.0),yaw,yaw)
-		var forward_local: Vector2=Vector2(forward_intent.world.x,forward_intent.world.z).rotated(-yaw)
+		var forward_local: Vector2=forward_intent.local
 		check(forward_local.distance_to(Vector2(0.0,-1.0))<0.0001,"Forward gait changed under body yaw")
 		var backward_intent: Dictionary=Steering.intent(Vector2(0.0,1.0),yaw,yaw)
-		var backward_local: Vector2=Vector2(backward_intent.world.x,backward_intent.world.z).rotated(-yaw)
+		var backward_local: Vector2=backward_intent.local
 		check(backward_local.distance_to(Vector2(0.0,1.0))<0.0001,"Backward gait changed under body yaw")
 		var side_intent: Dictionary=Steering.intent(Vector2(1.0,0.0),yaw,yaw)
-		var side_local: Vector2=Vector2(side_intent.world.x,side_intent.world.z).rotated(-yaw)
+		var side_local: Vector2=side_intent.local
 		check(side_local.distance_to(Vector2(1.0,0.0))<0.0001,"Strafe gait changed under body yaw")
 	var a: Athlete = Athlete.new()
 	root.add_child(a)
