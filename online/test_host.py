@@ -115,13 +115,49 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
                      "growth":[0]*6,"fatigue":[0]*6,"recent":[0]*6,"grip":78,"grip_endurance":32,
                      "grip_fatigue":0,"power":32,"training":0,"cursor":0,"sets":0,"records":{}} for i in range(5)]
         state = [1,0,2,0,0,1,0,0,1,0,0,0,0,[0]*6,2,-1,0,0,0]
-        await guest.send_json({"type":"npc_update","profiles":profiles,"states":[state]*5})
-        self.assertEqual((await until(host,"npc_roster"))["profiles"],profiles)
+        epoch = self.world.npc_epoch
+        checkpoint = [{"pos":[1,0,2],"exit_from":[0,0,0],"exit_to":[0,0,0],"path":[[2,0,3]],"phase":"walk","yaw":0,"timer":4,"station":0,"ex":1,"kg":0,"reps":3,"hold":0,"height":0,"air":-1,"blend":0,"speed":1,"intensity":1,"grip":0,"target":8,**{k:[0]*6 for k in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g")}} for _ in range(5)]
+        update = {"type":"npc_update","epoch":epoch,"sequence":1,"profiles":profiles,"states":[state]*5,"checkpoint":checkpoint}
+        await guest.send_json(update)
+        packet = await until(host,"npc_roster")
+        self.assertEqual(packet["profiles"],profiles)
+        self.assertEqual(packet["checkpoint"],checkpoint)
+        self.assertEqual((await until(guest,"npc_roster"))["states"],packet["states"])
+        await host.send_json({**update,"sequence":99}) # follower cannot publish
+        await guest.send_json({**update,"sequence":1,"states":[[0,0,*state[2:]]]*5}) # stale frame
+        await guest.send_json({"type":"weather","mode":2})
+        self.assertEqual((await until(host,"weather"))["mode"],2)
+        self.assertEqual((await until(guest,"weather"))["mode"],2)
+        self.assertEqual(self.world.npc_sequence,1)
+        self.assertEqual(self.world.npc_states,[state]*5)
         await guest.send_json({"type":"leave_world"})
         packet = await until(host,"npc_roster")
         self.assertEqual(packet["owner"],"host")
         self.assertEqual(packet["profiles"],profiles)
+        self.assertEqual(packet["checkpoint"],checkpoint)
+        self.assertGreater(packet["epoch"],epoch)
         self.assertEqual(json.loads((self.world.data/"npc_profiles.json").read_text()),profiles)
+        restored=World(self.world.data,self.world.builds)
+        self.assertEqual(restored.npc_checkpoint,checkpoint)
+        self.assertEqual(restored.weather,2)
+        await host.close()
+        await guest.close()
+
+    async def test_exclusive_station_and_motion(self):
+        host, hello = await self.join("host")
+        self.assertEqual(hello["world_sync"],2)
+        guest, _ = await self.join("guest")
+        state = [0,0,0,0,1,0,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,3,0]
+        await host.send_json({"type":"state","state":state,"station":0,"motion":{"walk_phase":.3}})
+        packet=await until(guest,"state")
+        self.assertEqual(packet["station"],0)
+        self.assertEqual(packet["motion"]["walk_phase"],.3)
+        await guest.send_json({"type":"state","state":state,"station":0})
+        self.assertEqual((await until(guest,"station_denied"))["station"],0)
+        await host.send_json({"type":"leave_world"})
+        await until(guest,"left")
+        await guest.send_json({"type":"state","state":state,"station":0})
+        self.assertEqual((await until(host,"state"))["station"],0)
         await host.close()
         await guest.close()
 
