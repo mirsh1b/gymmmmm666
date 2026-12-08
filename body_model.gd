@@ -97,7 +97,7 @@ func _ready() -> void:
 	var skin_mat: StandardMaterial3D = StandardMaterial3D.new()
 	skin_mat.albedo_color = Color.WHITE
 	skin_mat.vertex_color_use_as_albedo = true
-	skin_mat.roughness = 0.60
+	skin_mat.roughness = 0.54
 	skin_mat.metallic_specular = 0.35
 	skin_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material_slots.append(skin_mat)
@@ -175,6 +175,44 @@ func region_mask(row: Array, p: Vector3) -> PackedFloat32Array:
 		# Legs and head are not inflated by an unrelated upper-body workout.
 	return out
 
+# Additional athletic sculpt. These are continuous surface displacements,
+# not separate visible muscle meshes.
+func bell(x: float, center: float, width: float) -> float:
+	var t: float = (x-center)/width
+	return exp(-t*t)
+
+func sculpt_delta(p: Vector3, mask: PackedFloat32Array, g: Array) -> Vector3:
+	var d: Vector3 = Vector3.ZERO
+	var x: float = absf(p.x)
+	var side: float = signf(p.x)
+	var front: float = 1.0-smoothstep(-0.09,-0.01,p.z)
+	var back: float = smoothstep(-0.04,0.04,p.z)
+	var pec: float = bell(x,0.083,0.076)*bell(p.y,1.30,0.087)*front*mask[1]*float(g[1])
+	d.z -= pec*0.058
+	d.x += side*pec*0.018
+	var lats: float = bell(p.y,1.22,0.20)*bell(x,0.13,0.10)*mask[0]*float(g[0])
+	d.x += side*lats*0.081
+	d.z += back*lats*0.030
+	var traps: float = bell(p.y,1.40,0.10)*bell(x,0.075,0.09)*back*mask[0]*float(g[0])
+	d.z += traps*0.026
+	var abs_shape: float = 0.0
+	for center in [1.035,1.108,1.181]:
+		abs_shape += bell(p.y,float(center),0.030)
+	var core_shape: float = bell(x,0.045,0.026)*front*abs_shape*mask[5]*float(g[5])
+	d.z -= core_shape*0.025
+	# Upper arm and delt expand around the actual bone axis.
+	var upper: int = 2 if p.x<0.0 else 8
+	var a: Vector3 = rest_a[upper]
+	var axis: Vector3 = rest_b[upper]-a
+	var u: float = clampf((p-a).dot(axis)/maxf(axis.length_squared(),0.00001),0.0,1.0)
+	var radial: Vector3 = p-(a+axis*u)
+	if radial.length_squared()>0.0000001:
+		var biceps: float = mask[3]*float(g[3])*bell(u,0.49,0.31)
+		var triceps: float = mask[4]*float(g[4])*bell(u,0.40,0.38)
+		var delt: float = mask[2]*float(g[2])*bell(u,0.11,0.38)
+		d += radial.normalized()*(biceps*0.052+triceps*0.050+delt*0.047)
+	return d
+
 func skin_tint(p: Vector3) -> Color:
 	var warm: float = sin(p.y*11.0+p.x*13.0)*0.018
 	var c: Color = Color(0.68+warm,0.42+warm*0.7,0.30+warm*0.5)
@@ -212,7 +250,7 @@ func update_growth(g: Array) -> void:
 		d.x *= 1.28
 		d.z *= 1.28
 		d.y *= 0.35
-		vertices[i] = p+d*amount
+		vertices[i] = p+d*amount+sculpt_delta(p,mask,g)
 	for ix in faces:
 		for i in range(0,ix.size(),3):
 			var a: int = ix[i]
