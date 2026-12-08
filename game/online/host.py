@@ -734,10 +734,10 @@ class World:
                 return False
             if not isinstance(status,list) or len(status)!=len(expected):
                 return False
-            for i,entry in enumerate(status):
+            for fighter_index,entry in enumerate(status):
                 if not isinstance(entry,list) or len(entry)!=3 or not number(entry[0],0,1) or type(entry[1]) is not int or not -1<=entry[1]<len(expected) or type(entry[2]) is not int or not 0<=entry[2]<=8:
                     return False
-                if entry[1]>=0 and (i<s["split"])==(entry[1]<s["split"]):
+                if entry[1]>=0 and (fighter_index<s["split"])==(entry[1]<s["split"]):
                     return False
             if type(seq) is not int or not s.get("seq",-1)<seq<=2147483647 or type(result) is not int or result not in (-2,-1,0,1) or (s.get("winner",-2)!=-2 and result!=s["winner"]):
                 return False
