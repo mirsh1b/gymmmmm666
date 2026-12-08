@@ -1326,6 +1326,35 @@ func snapshots() -> Array:
 		result.append([pos.x,pos.y,pos.z,float(a.yaw),int(mounted),int(a.ex),float(a.height),clampf(float(a.sway),0.0,1.0),clampf(float(a.form),0.0,1.0),float(a.kg),int(a.grip),int(str(a.phase) in ["fall","failed"]),smoothstep(0.0,1.0,float(a.blend)),p.growth,int(p.hair),float(a.fall) if str(a.phase)=="fall" else float(a.air),float(a.speed),int(a.reps),float(a.hold)])
 	return result
 
+func refresh_world_tags() -> void:
+	if not is_instance_valid(owner_game) or not is_instance_valid(owner_game.athlete):
+		return
+	var clean: bool=bool(owner_game.get("world_clean")) if "world_clean" in owner_game else false
+	var point: Vector3=owner_game.athlete.position
+	var nearby: Array=[]
+	var speaking: Array=[]
+	for i in range(actors.size()):
+		var actor=actors[i]
+		var distance: float=actor.position.distance_to(point)
+		if clean or not actor.visible:
+			continue
+		if distance<7.0 and float(actor.social_state.get("speech_left",0.0))>0.0:
+			speaking.append([distance,i])
+		elif distance<3.0:
+			nearby.append([distance,i])
+	speaking.sort_custom(func(x,y): return x[0]<y[0])
+	nearby.sort_custom(func(x,y): return x[0]<y[0])
+	var shown: Array[int]=[]
+	for j in range(mini(2,speaking.size())):
+		shown.append(int(speaking[j][1]))
+	if speaking.size()<2 and not nearby.is_empty():
+		# The nearest NPC is already named in the interaction HUD; avoid repeating it.
+		var nearest:=int(nearby[0][1])
+		if nearby[0][0]>2.4:
+			shown.append(nearest)
+	for i in range(actors.size()):
+		actors[i].tag.visible=i in shown
+
 func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_metadata: bool = true) -> void:
 	if not valid_profiles(ps) or states.size()!=COUNT:
 		return
@@ -1366,7 +1395,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			# Only visual skeleton work is throttled. All 30 agents simulate at MAX_STEP.
 			var full_pose: bool=is_instance_valid(owner_game.yard) and is_instance_valid(owner_game.yard.weather) and owner_game.yard.weather.npc_pose_quality==1
 			actors[i].pose_interval = preload("res://visual_weather.gd").pose_interval_for(distance,full_pose)
-			actors[i].tag.visible=distance<5.5 or (distance<9.0 and float(social_state.get("speech_left",0.0))>0.0)
+	refresh_world_tags()
 
 func persist() -> void:
 	if not authority or profiles.size()!=COUNT:

@@ -71,6 +71,22 @@ func _run() -> void:
 		quit(1)
 		return
 	print("Native grass instances: ",yard.desktop_landscape.instance_total())
+	for target in [[Vector3(-22,0,25),"park"],[Vector3(23,0,25),"boxing"],[Vector3(0,0,-12),"gym"]]:
+		var focus: Vector3=target[0]
+		w.set_weather(0)
+		w.set_time_mode(2)
+		yard.sync_time_visuals()
+		yard.camera.position=focus+Vector3(5,3.2,6)
+		yard.camera.look_at(focus+Vector3(0,1.1,0))
+		w.follow(focus)
+		for frame in range(5):
+			await process_frame
+			await RenderingServer.frame_post_draw
+		var img: Image=root.get_texture().get_image()
+		if img==null or img.is_empty() or img.save_png(output.path_join(str(target[1])+".png"))!=OK:
+			push_error("District render capture failed")
+			quit(1)
+			return
 	w.set_weather(2)
 	if not w.snow_gpu.emitting or w.snow.emitting or w.snow_gpu.amount!=7000:
 		push_error("Native Ultra snow must use GPU particles")

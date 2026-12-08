@@ -1,0 +1,5 @@
+# Desktop district upgrade
+
+The native Forward+ preset starts at Ultra for new preferences; existing graphics settings remain intact. Ultra enables an additional detailed scenery layer: club trusses, warehouse shutters, rubber floor seams, ring corner markings, flower beds, plaza paving, crossings and road drains. Low through High hide the layer. The web build does not allocate it. All existing collision geometry, routes, zone bounds, roster IDs and network protocol remain unchanged. Ultra native also updates all 30 resident skeletons at full render cadence. The compact HUD from PR #32 is included, with the unified journal and F11 native fullscreen. Windows PC export preset targets x86_64 with an embedded PCK; export requires matching Godot templates. No FPS or visual quality claims without native rendering tests.
+
+K opens a live district atlas with real actor positions and local waypoint selection. F11 toggles fullscreen. Windows native build CI exports and validates the executable header; this is not a Windows runtime smoke test.

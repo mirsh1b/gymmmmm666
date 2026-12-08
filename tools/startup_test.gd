@@ -51,11 +51,36 @@ func test_ui_layout(game: Node) -> void:
 		game.mounted = false
 		game.station = -1
 		game.refresh_hud()
+		for i in range(4):
+			await process_frame
+		check(game.world_context.visible and not game.world_menu.visible,"Compact free-world context and collapsed menu")
+		check(game.bottom_panel.size.x<=425.0 and game.hud_tools.size.x<=220.0,"Free-world HUD occupies less screen")
+		check(inside(game.world_context,bounds) and disjoint(game.world_context,game.hud_tools),"Location and tools do not overlap")
+		check(not game.recovery_label.visible,"No duplicate fatigue text")
+		game.toggle_world_clean()
+		check(game.world_clean and not game.world_context.visible and not game.hud_tools.visible,"Clean mode hides exploration chrome")
+		game.toggle_world_clean()
+		check(game.world_context.visible and game.hud_tools.visible,"Clean mode restores exploration controls")
+		game.toggle_district_atlas()
+		check(game.district_atlas.visible and not game.hud_tools.visible and game.yard.camera_input_blocked,"District atlas owns modal input")
+		var original: Vector3=game.athlete.position
+		var mapped: Vector2=game.district_atlas.project_point(original)
+		check(game.district_atlas.unproject_point(mapped).distance_to(Vector3(original.x,0,original.z))<0.01,"Atlas coordinates round-trip")
+		game.district_atlas.route_zone="boxing"
+		game.toggle_district_atlas()
+		game.refresh_hud()
+		check(game.world_waypoint.visible,"Waypoint appears on compact HUD")
+		game.district_atlas.route_zone=""
+		game.refresh_hud()
+		game.world_menu_toggle.pressed.emit()
+		for i in range(3):
+			await process_frame
+		check(game.world_menu.visible and inside(game.hud_tools,bounds),"All tool buttons accessible from compact menu")
 		game.npc_dialogue.open_for(0,provider,{})
 		game.npc_dialogue.response.text = "Длинный ответ NPC с результатами тренировок.\n".repeat(90)
 		for i in range(4):
 			await process_frame
-		check(not game.bottom_panel.visible and not game.hud_tools.visible and not game.npc_info.visible,"Dialogue must hide world HUD immediately")
+		check(not game.bottom_panel.visible and not game.hud_tools.visible and not game.npc_info.visible and not game.world_context.visible and not game.world_menu.visible,"Dialogue must hide all world HUD immediately")
 		var dialogue = game.npc_dialogue
 		check(inside(dialogue.dialogue_shell,bounds),"Dialogue shell must fit viewport")
 		check(inside(dialogue.scroll,dialogue.dialogue_shell.get_global_rect()) and inside(dialogue.action_scroll,dialogue.dialogue_shell.get_global_rect()),"Both dialogue columns must remain within shell")

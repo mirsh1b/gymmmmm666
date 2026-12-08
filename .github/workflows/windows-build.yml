@@ -1,12 +1,12 @@
 name: Windows native game
 on:
   push:
-    branches: [main]
+    branches: [main, "mapping/desktop-district"]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: windows-native-main
+  group: windows-native-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   export:
@@ -44,6 +44,7 @@ jobs:
           mkdir -p build/windows
           timeout 120s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --export-release "Windows PC" build/windows/Dvor.exe 2>&1 | tee /tmp/export.log
           test -s build/windows/Dvor.exe
+          file build/windows/Dvor.exe | grep -E 'PE32\+.*x86-64'
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/export.log; then exit 1; fi
           cp desktop_version.txt build/windows/version.txt
       - uses: actions/upload-artifact@v4
