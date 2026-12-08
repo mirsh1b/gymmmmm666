@@ -91,6 +91,9 @@ func _run() -> void:
 			check(book.get_global_rect().grow(2).encloses(book.shell.get_global_rect()),"Journal fits viewport %s shell=%s bounds=%s"%[str(resolution),str(book.shell.get_global_rect()),str(book.get_global_rect())])
 			check(book.shell.get_global_rect().grow(2).encloses(book.scroll.get_global_rect()),"Scroll fits shell")
 			check(book.scroll.size.y>100.0,"Readable content region %s page=%d scroll=%s"%[str(resolution),page,str(book.scroll.size)])
+			if page==Book.RANKING:
+				for cell in book.list.find_children("RankingValue","Label",true,false):
+					check(cell.size.x>=155.0 and cell.get_parent().size.y<=64.0,"Compact ranking at %s"%str(resolution))
 	book.hide()
 	check(is_equal_approx(book.modulate.a,1.0),"Closing during fade restores opacity immediately")
 	check(records==before,"Journal never mutates records")

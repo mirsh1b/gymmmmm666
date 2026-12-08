@@ -165,6 +165,8 @@ func rebuild() -> void:
 			rival.configure(stats)
 			name.text+="\n"+fighter_text(rival)
 			var challenge:=make_button(row,"Вызов",start_ranked.bind(id))
+			challenge.custom_minimum_size.x=124
+			challenge.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 			challenge.disabled=game.arena.npc_slot(id)>=0 or game.arena.free_slot()<0
 	make_label(bracket,"8 участников · 3 победы до кубка. Ничья — повтор. Остальные пары проходят на двух настоящих рингах, следи за ними на арене.",14)
 	if l.active_cup():

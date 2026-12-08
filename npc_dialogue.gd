@@ -119,6 +119,8 @@ func _ready() -> void:
 	subtitle=make_label(identity,"",14,Color("#bdbdbd"))
 	var close := make_button(header,"Пока [G / Esc]",close_dialogue)
 	close.size_flags_horizontal=Control.SIZE_SHRINK_END
+	close.custom_minimum_size.x=146
+	close.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	body.add_child(HSeparator.new())
 	var columns := HBoxContainer.new()
 	columns.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -173,6 +175,8 @@ func _ready() -> void:
 	choices.add_child(bench_row)
 	var bench_caption := make_label(bench_row,"Вес жима, кг",14)
 	bench_caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	bench_caption.autowrap_mode=TextServer.AUTOWRAP_OFF
+	bench_caption.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	bench_input=SpinBox.new()
 	bench_input.min_value=20.0
 	bench_input.max_value=300.0

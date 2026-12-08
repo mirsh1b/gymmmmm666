@@ -2231,6 +2231,8 @@ func build_hud() -> void:
 	minus = button(row, "−", change_weight.bind(-1))
 	weight_text = label(row, "0 кг", 17)
 	weight_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	weight_text.autowrap_mode=TextServer.AUTOWRAP_OFF
+	weight_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	plus = button(row, "+", change_weight.bind(1))
 	bench_plate_panel=VBoxContainer.new()
 	left.add_child(bench_plate_panel)
@@ -2448,7 +2450,9 @@ func add_graphics_option(parent: VBoxContainer, title: String, key: String, item
 	var caption := label(row,title,14)
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var choice := OptionButton.new()
-	choice.custom_minimum_size.x = 175
+	choice.fit_to_longest_item=false
+	choice.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	choice.custom_minimum_size.x = 220
 	for item in items:
 		choice.add_item(str(item))
 	row.add_child(choice)

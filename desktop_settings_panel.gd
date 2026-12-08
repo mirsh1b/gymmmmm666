@@ -47,6 +47,7 @@ func add_option(title: String,key: String,items: Array) -> void:
 	row.add_child(caption)
 	var choice:=OptionButton.new()
 	choice.fit_to_longest_item=false
+	choice.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	choice.custom_minimum_size=Vector2(210,34)
 	for item in items:
 		choice.add_item(str(item))

@@ -247,10 +247,12 @@ func _ready() -> void:
 	shell=PanelContainer.new()
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shell.offset_left=34
-	shell.offset_right=-34
-	shell.offset_top=22
-	shell.offset_bottom=-22
+	shell.anchor_left=0.5
+	shell.anchor_right=0.5
+	shell.anchor_top=0.5
+	shell.anchor_bottom=0.5
+	resize_shell()
+	resized.connect(resize_shell)
 	shell.add_theme_stylebox_override("panel",style("#101010","#303030",12,16))
 	var content:=stack(shell,8)
 	var top:=HBoxContainer.new()
@@ -311,6 +313,18 @@ func _ready() -> void:
 	text_label(content,"Tab — навигация   ·   Ctrl+F — поиск   ·   Esc — закрыть",12,"#858585")
 	hide()
 	UI.attach(self)
+
+func resize_shell() -> void:
+	if not is_instance_valid(shell):
+		return
+	# Full HD is a roomy canvas, not a reason to stretch a five-row table
+	# across the entire monitor. At small sizes keep the viewport margins.
+	var w: float=minf(1360.0,maxf(0.0,size.x-68.0))
+	var h: float=minf(920.0,maxf(0.0,size.y-44.0))
+	shell.offset_left=-w*0.5
+	shell.offset_right=w*0.5
+	shell.offset_top=-h*0.5
+	shell.offset_bottom=h*0.5
 
 static func goal_rows(records: Dictionary) -> Array:
 	var done: Dictionary=Progress.completed(records)
@@ -480,9 +494,9 @@ func set_competitors(people: Array) -> void:
 		return
 	compact_board=updated
 	if visible and page==RANKING:
-		render_rows(false)
+		rebuild_loads(false)
 
-func rebuild_loads() -> void:
+func rebuild_loads(reset_scroll: bool=true) -> void:
 	var board: bool=page==RANKING
 	category.visible=page==ACHIEVEMENTS or (page==RECORDS and detail_ex<0)
 	search.visible=page==RECORDS and detail_ex<0
@@ -500,7 +514,7 @@ func rebuild_loads() -> void:
 		if compact_board.has(ex):
 			load_options.append([0.0,0])
 			load_filter.add_item("Максимальный вес" if ex==6 else "Свой вес")
-	render_rows()
+	render_rows(reset_scroll)
 
 func render_rows(reset_scroll: bool=true) -> void:
 	var old_scroll: int=scroll.scroll_vertical
@@ -672,8 +686,7 @@ func pager(total: int,offset: int,callback: Callable) -> void:
 	list.add_child(nav)
 	var prev:=action(nav,"‹ Назад",callback.bind(maxi(0,offset-PAGE_SIZE)))
 	prev.disabled=offset==0
-	var caption:=text_label(nav,"%d–%d из %d"%[offset+1,mini(total,offset+PAGE_SIZE),total],14,MUTED)
-	caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var caption:=table_cell(nav,"%d–%d из %d"%[offset+1,mini(total,offset+PAGE_SIZE),total],14,96.0,true,MUTED)
 	caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	var next:=action(nav,"Далее ›",callback.bind(mini(total-1,offset+PAGE_SIZE)))
 	next.disabled=offset+PAGE_SIZE>=total
@@ -771,6 +784,13 @@ func render_board() -> void:
 		empty_state("Пока нет результатов","Здесь появятся сопоставимые рекорды.")
 		return
 	var table:=card(list)
+	var header:=table_row(table)
+	header.custom_minimum_size.y=30
+	var place_header:=table_cell(header,"№",13,48.0,false,MUTED)
+	place_header.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	table_cell(header,"Спортсмен",13,0.0,true,MUTED)
+	table_cell(header,"Результат",13,156.0,false,MUTED)
+	table.add_child(HSeparator.new())
 	var place: int=0
 	var last: float=-1.0
 	for i in range(ranked.size()):
