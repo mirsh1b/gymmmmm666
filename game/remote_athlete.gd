@@ -122,6 +122,10 @@ func set_motion(value: Dictionary) -> void:
 		actor.set_walk_style(Athlete.WalkStyle.clean(value.walk_style))
 	if not npc and value.has("run_style"):
 		actor.set_run_style(Athlete.RunStyle.clean(value.run_style))
+	if not npc and value.has("gait_direction"):
+		var direction_value: Variant=value.gait_direction
+		if direction_value is Array and direction_value.size()>=2:
+			actor.set_gait_direction(Vector2(float(direction_value[0]),float(direction_value[1])))
 	# The host selects an entry path once per mount; remote players replay that
 	# exact style instead of silently falling back to variant zero.
 	if not npc and value.has("equipment_entry_style"):

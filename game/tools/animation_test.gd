@@ -1,6 +1,7 @@
 extends SceneTree
 const Athlete = preload("res://athlete.gd")
 const Steering = preload("res://locomotion_steering.gd")
+const MovementGuard = preload("res://movement_guard.gd")
 const NpcCrowd = preload("res://npc_crowd.gd")
 const RemoteAthlete = preload("res://remote_athlete.gd")
 var failures: int = 0
@@ -14,6 +15,12 @@ var max_ground_penetration: float = 0.0
 
 func _initialize() -> void:
 	call_deferred("_run")
+
+func test_walk_blocked(point: Vector3) -> bool:
+	return point.z < -0.24 and absf(point.x)<0.30
+
+func test_walk_constrain(point: Vector3) -> Vector3:
+	return point
 
 func check(condition: bool, message: String) -> void:
 	if not condition:
@@ -330,9 +337,82 @@ func _run() -> void:
 	check(absf(a.gait_turn_bank)<0.01,"Stopped body returns upright")
 	var reversal: Dictionary=Steering.step(0.0,0.0,PI,3.9,3.9,dt)
 	check(absf(float(reversal.yaw))<0.025 and float(reversal.speed)<1.0,"Reversal brakes before rotating")
+	var retreat_intent: Dictionary=Steering.intent(Vector2(0.0,1.0),0.0,0.0)
+	var strafe_intent: Dictionary=Steering.intent(Vector2(1.0,0.0),0.0,0.0)
+	var forward_intent: Dictionary=Steering.intent(Vector2(0.0,-1.0),PI*0.5,0.0)
+	check(not bool(retreat_intent.rotate) and Vector3(retreat_intent.world).dot(Vector3.BACK)>0.999,"S retreats without turning the body")
+	check(not bool(strafe_intent.rotate) and Vector3(strafe_intent.world).dot(Vector3.RIGHT)>0.999,"D strafes while preserving facing")
+	check(bool(forward_intent.rotate) and Vector3(forward_intent.world).dot(Vector3.LEFT)>0.999,"W follows the camera heading")
+	check(Vector2(retreat_intent.local).is_equal_approx(Vector2(0.0,1.0)),"Retreat direction remains local to the facing")
+	check(Steering.reversing(Vector3.FORWARD,Vector3.BACK,2.0),"Full reversal requests braking")
+	check(not Steering.reversing(Vector3.FORWARD,Vector3.RIGHT,2.0),"Quarter turn blends without a full stop")
+	var blended_direction: Vector3=Steering.blend_direction(Vector3.FORWARD,Vector3.RIGHT,2.0,dt)
+	check(blended_direction.is_finite() and blended_direction.x>0.0 and blended_direction.z<0.0,"Lateral direction blends without snapping")
+	var blocked_forward: Vector3=MovementGuard.move(Vector3.ZERO,Vector3.FORWARD*0.45,Callable(self,"test_walk_blocked"),Callable(self,"test_walk_constrain"))
+	var clear_retreat: Vector3=MovementGuard.move(Vector3.ZERO,Vector3.BACK*0.45,Callable(self,"test_walk_blocked"),Callable(self,"test_walk_constrain"))
+	var clear_side: Vector3=MovementGuard.move(Vector3.ZERO,Vector3.RIGHT*0.45,Callable(self,"test_walk_blocked"),Callable(self,"test_walk_constrain"))
+	check(blocked_forward.z>-0.30 and clear_retreat.z>0.40 and clear_side.x>0.40,"Collision guard still allows backing away and sidestepping")
 	print("Turn bank=",max_bank," reversal target=",reversal.speed)
 	check(a.gait_settle>=0.999 and a.gait_speed<0.001,"Stopping must finish in stable stance")
 	print("Locomotion: sole error=",max_sole_error," max turn ankle delta=",max_joint_jump)
+	# Backpedal and lateral gait use their own foot paths, keep both soles
+	# grounded, and never feed forward-only captured motion into the matcher.
+	var directional_growth: Array=[0.6,0.8,0.7,0.5,0.8,0.6]
+	a.position=Vector3.ZERO
+	a.rotation=Vector3.ZERO
+	a.set_gait_direction(Vector2(0.0,1.0))
+	a.walk(0.0,0.0,directional_growth)
+	var retreat_speed: float=0.0
+	var max_retreat_ankle_step: float=0.0
+	var prior_retreat_ankles: Array=a.last_pose["ankles"].duplicate()
+	for frame in range(120):
+		retreat_speed=Athlete.locomotion_speed(retreat_speed,1.72,dt)
+		a.position+=Vector3.BACK*retreat_speed*dt
+		a.walk(dt,retreat_speed,directional_growth)
+		check_rig(a)
+		var gait: Dictionary=a.last_pose.get("gait",{})
+		if frame>30:
+			check(float(gait.get("backward",0.0))>0.65,"Backpedal pose does not face the travel direction")
+		for foot in range(2):
+			var ankle_now: Vector3=a.last_pose["ankles"][foot]
+			max_retreat_ankle_step=maxf(max_retreat_ankle_step,ankle_now.distance_to(Vector3(prior_retreat_ankles[foot])))
+			prior_retreat_ankles[foot]=ankle_now
+			var bone: int=7+foot*6
+			var deform: Transform3D=model.rig.get_bone_pose(bone)*model.rig.get_bone_rest(bone).affine_inverse()
+			for sample in Athlete.SOLE_PROFILE:
+				var point: Vector3=deform*(model.rest_a[bone]+Vector3(0,sample.y,sample.x))
+				check(point.y>=-0.012,"Backpedal shoe penetrates ground")
+		await process_frame
+	check(max_retreat_ankle_step<0.50,"Backpedal foot trajectory snaps")
+	check(a.motion_matching.current_id<0,"Backpedal must not use forward-only capture clips")
+	a.position=Vector3.ZERO
+	a.rotation=Vector3.ZERO
+	a.set_gait_direction(Vector2(1.0,0.0))
+	a.walk(0.0,0.0,directional_growth)
+	var strafe_speed: float=0.0
+	var max_strafe_ankle_step: float=0.0
+	var prior_strafe_ankles: Array=a.last_pose["ankles"].duplicate()
+	for frame in range(120):
+		strafe_speed=Athlete.locomotion_speed(strafe_speed,1.88,dt)
+		a.position+=Vector3.RIGHT*strafe_speed*dt
+		a.walk(dt,strafe_speed,directional_growth)
+		check_rig(a)
+		var gait: Dictionary=a.last_pose.get("gait",{})
+		if frame>30:
+			check(float(gait.get("strafe",0.0))>0.65,"Side-step pose does not preserve forward facing")
+		check(Vector2(Vector3(a.last_pose["ankles"][0]).x-Vector3(a.last_pose["ankles"][1]).x,Vector3(a.last_pose["ankles"][0]).z-Vector3(a.last_pose["ankles"][1]).z).length()>0.12,"Side-step feet collapse into one another")
+		for foot in range(2):
+			var ankle_now: Vector3=a.last_pose["ankles"][foot]
+			max_strafe_ankle_step=maxf(max_strafe_ankle_step,ankle_now.distance_to(Vector3(prior_strafe_ankles[foot])))
+			prior_strafe_ankles[foot]=ankle_now
+			var bone: int=7+foot*6
+			var deform: Transform3D=model.rig.get_bone_pose(bone)*model.rig.get_bone_rest(bone).affine_inverse()
+			for sample in Athlete.SOLE_PROFILE:
+				var point: Vector3=deform*(model.rest_a[bone]+Vector3(0,sample.y,sample.x))
+				check(point.y>=-0.012,"Side-step shoe penetrates ground")
+		await process_frame
+	check(max_strafe_ankle_step<0.50,"Side-step foot trajectory snaps")
+	check(a.motion_matching.current_id<0,"Side-step must not use forward-only capture clips")
 	# Returning from apparatus poses must preserve the real hand frame until
 	# the gait solver takes over. Check the last blend frame and first stride.
 	var max_return_jump: float = 0.0

@@ -29,6 +29,7 @@ var moving_gate := false
 var stop_armed := false
 var transition_abort_age := -1.0
 var pending_transition := ""
+var directional_mode: bool=false
 const TRANSITION_ABORT_SECONDS := 0.12
 
 static func feature(profile: Dictionary,side: int) -> PackedFloat32Array:
@@ -92,6 +93,7 @@ func reset(clear_history: bool=false) -> void:
 	stop_armed=false
 	transition_abort_age=-1.0
 	pending_transition=""
+	directional_mode=false
 	if clear_history:
 		base_descriptors.clear()
 		last_transition_id=-1
@@ -199,16 +201,23 @@ func start_transition(kind: String,phase: float,speed: float,base: Dictionary,id
 		transition_abort_age=-1.0
 		pending_transition=""
 
-func update_transition(dt: float,phase: float,speed: float,accel: float,base: Dictionary,identity: int,running: float) -> void:
+func update_transition(dt: float,phase: float,speed: float,accel: float,base: Dictionary,identity: int,running: float,directional: float=0.0) -> void:
 	transition_scale=1.0-smoothstep(0.20,0.85,running)
 	if transition_id>=0:
 		transition_age+=dt
+		if directional>0.12 and transition_abort_age<0.0:
+			transition_abort_age=0.0
 		if transition_abort_age>=0.0:
 			transition_abort_age+=dt
 		if transition_age>=float(Transitions.CLIPS[transition_id].duration) or transition_abort_age>=TRANSITION_ABORT_SECONDS:
 			transition_id=-1
 			transition_age=0.0
 			transition_abort_age=-1.0
+	if directional>0.12:
+		pending_transition=""
+		moving_gate=false
+		stop_armed=false
+		return
 	# Handle the brake before clearing the armed flag at zero speed.
 	# At low frame rates an actor can cross both thresholds in one tick.
 	if speed>0.95:
@@ -248,10 +257,16 @@ func transition_channel(kind: String,index: int,fallback: float) -> float:
 	var sample: float=lerpf(float(rows[i][index]),float(rows[i+1][index]),t-float(i))
 	return lerpf(fallback,sample,transition_weight())
 
-func update(dt: float,phase: float,speed: float,turn: float,accel: float,fatigue: float,style: int,identity: int,base: Dictionary,running: float) -> void:
+func update(dt: float,phase: float,speed: float,turn: float,accel: float,fatigue: float,style: int,identity: int,base: Dictionary,running: float,directional: float=0.0) -> void:
 	if dt<=0.0:
 		return
-	update_transition(dt,phase,speed,accel,base,identity,running)
+	var use_directional: bool=directional>0.12
+	if use_directional and not directional_mode:
+		reset_stride()
+	directional_mode=use_directional
+	update_transition(dt,phase,speed,accel,base,identity,running,directional)
+	if directional_mode:
+		return
 	if speed<MIN_SPEED:
 		if current_id>=0:
 			reset_stride()
