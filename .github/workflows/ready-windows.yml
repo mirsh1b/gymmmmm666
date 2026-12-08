@@ -6,7 +6,9 @@ on:
     paths:
       - '.github/workflows/ready-windows.yml'
       - 'game/export_presets.cfg'
-      - 'tools/sign_windows.ps1'
+      - 'game/tools/sign_windows.ps1'
+      - 'game/tools/build_windows.py'
+      - 'BUILD_GAME.cmd'
 permissions:
   contents: read
 defaults:
