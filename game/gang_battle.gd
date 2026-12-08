@@ -13,6 +13,13 @@ const RADIUS=4.5
 const LIMIT=90.0
 var ids:Array=[]
 var team_split:int=5
+var field_radius:float=RADIUS
+var human_inputs:Dictionary={}
+var human_roles:Dictionary={}
+var human_marks:Dictionary={}
+var human_attacks:Dictionary={}
+var human_targets:Dictionary={}
+var practice:=false
 func team_of(i:int)->int:
 	return 0 if i<team_split else 1
 var profiles:Array=[]
@@ -28,33 +35,43 @@ var result_time:=0.0
 var hits:=0
 static func start_point(c:Vector3,i:int)->Vector3:
 	return c+Vector3(-2.2 if i<5 else 2.2,0,float(i%5-2)*1.5)
-func setup(parent:Node,roster:Array,selected:Array,c:Vector3,seed_value:int,west_size:int=5)->void:
+func setup(parent:Node,roster:Array,selected:Array,c:Vector3,seed_value:int,west_size:int=5,players:Dictionary={},radius:float=RADIUS)->void:
 	assert(west_size>0 and west_size<selected.size() and west_size<=5 and selected.size()-west_size<=5)
 	team_split=west_size
+	field_radius=radius
+	practice=not players.is_empty()
 	ids=selected.duplicate()
 	center=c
 	for i in range(ids.size()):
 		var id:int=ids[i]
-		var p:Dictionary=roster[id].duplicate(true)
+		var p:Dictionary=players[id].duplicate(true) if players.has(id) else roster[id].duplicate(true)
 		p.mass=Train.mass(p)
-		p.outfit=Cosmetics.npc_outfit(p)
+		if players.has(id):
+			human_roles[i]=str(p.get("role","local"))
+		else:
+			p.outfit=Cosmetics.npc_outfit(p)
 		profiles.append(p)
 		var f:=F.new()
 		f.configure(p)
 		fighters.append(f)
 		var brain:=AI.new()
-		brain.configure(p,seed_value+i*913,id)
+		if not players.has(id):
+			brain.configure(p,seed_value+i*913,id)
 		brains.append(brain)
 		var actor:=Athlete.new()
 		parent.add_child(actor)
 		actor.set_height_cm(p.get("height_cm",178))
 		var side_index:int=i if i<team_split else i-team_split
 		var side_size:int=team_split if i<team_split else ids.size()-team_split
-		actor.position=center+Vector3(-2.2 if i<team_split else 2.2,0,(float(side_index)-float(side_size-1)*0.5)*1.5)
+		var spacing:float=1.05 if practice else 1.5
+		var flank:float=1.40 if practice else 2.2
+		actor.position=center+Vector3(-flank if i<team_split else flank,0,(float(side_index)-float(side_size-1)*0.5)*spacing)
 		actor.rotation.y=-PI*0.5 if i<team_split else PI*0.5
 		actor.anatomical_model.set_hairstyle(int(p.hair))
 		actor.anatomical_model.set_outfit(p.outfit)
 		actor.anatomical_model.set_physique(p.get("physique",{}),p.growth,id)
+		if p.get("physique_packet",[]) is Array and not p.get("physique_packet",[]).is_empty():
+			actor.anatomical_model.set_physique_packet(p.physique_packet,p.growth)
 		actor.anatomical_model.set_face_damage(p.get("face_damage",[]))
 		actor.walk(0.0,0.0,p.growth)
 		actors.append(actor)
@@ -67,11 +84,57 @@ func alive(t:int)->int:
 	return count
 # Retain a viable opponent between actions. Prefer an unoccupied rival
 # when a previous matchup ends, rather than stacking the entire team on one.
+func accept_input(role:String,data:Dictionary)->void:
+	var i:int=-1
+	for key in human_roles:
+		if human_roles[key]==role:
+			i=int(key)
+			break
+	if i<0 or winner!=-2 or int(data.get("seq",-1))<=int(human_marks.get(i,-1)):
+		return
+	human_marks[i]=int(data.seq)
+	var move:Array=data.get("move",[0,0])
+	if move.size()!=2:
+		return
+	human_inputs[i]={"move":Vector2(float(move[0]),float(move[1])).limit_length(1.0),"guard":bool(data.get("guard",false)),"seen":clock}
+	var attack:int=int(data.get("attack",0))
+	if attack in [F.QUICK,F.HEAVY,F.DODGE]:
+		human_attacks[i]=attack
+	if int(data.get("target",0))==1:
+		human_targets[i]=true
+
+func human_move(i:int,j:int)->Vector3:
+	var f:F=fighters[i]
+	var input:Dictionary=human_inputs.get(i,{})
+	if input.is_empty() or clock-float(input.get("seen",-10.0))>0.40:
+		f.set_guard(false)
+		human_attacks.erase(i)
+		return Vector3.ZERO
+	var move:Vector2=input.move
+	f.set_guard(bool(input.guard))
+	var attack:int=int(human_attacks.get(i,0))
+	human_attacks.erase(i)
+	if attack>0 and j>=0:
+		f.begin(attack)
+	if j<0 or f.state in [F.DOWN,F.KO,F.GETUP]:
+		return Vector3.ZERO
+	var forward:Vector3=(actors[j].position-actors[i].position).normalized()
+	var lateral:Vector3=forward.cross(Vector3.UP).normalized()
+	return (lateral*move.x+forward*move.y).limit_length(1.0)*2.30*f.movement_factor()
+
 func target_for(i:int)->int:
 	var f:F=fighters[i]
 	if f.state in [F.KO,F.DOWN,F.GETUP]:
 		return -1
 	var previous:int=targets[i]
+	if human_targets.has(i) and f.state==F.IDLE:
+		human_targets.erase(i)
+		var first:int=team_split if i<team_split else 0
+		var last:int=ids.size() if i<team_split else team_split
+		for k in range(last-first):
+			var candidate:int=first+posmod(previous-first+1+k,last-first)
+			if fighters[candidate].state not in [F.KO,F.DOWN,F.GETUP]:
+				return candidate
 	if previous>=0 and previous<ids.size() and team_of(i)!=team_of(previous) and fighters[previous].state not in [F.KO,F.DOWN,F.GETUP]:
 		if f.state in [F.QUICK,F.HEAVY,F.DODGE] or actors[i].position.distance_to(actors[previous].position)<5.5:
 			return previous
@@ -154,9 +217,11 @@ func step(dt:float)->void:
 		var j:=target_for(i)
 		targets[i]=j
 		var m:=Vector3.ZERO
-		if j>=0 and f.state!=F.KO:
+		if human_roles.has(i):
+			m=human_move(i,j)
+		elif j>=0 and f.state!=F.KO:
 			var b:Node3D=actors[j]
-			m=brains[i].step(dt,f,fighters[j],a.position,b.position,center,RADIUS,a.position.distance_to(b.position))*2.05*f.movement_factor()
+			m=brains[i].step(dt,f,fighters[j],a.position,b.position,center,field_radius,a.position.distance_to(b.position))*2.05*f.movement_factor()
 		moves.append(m)
 		before.append(Contact.snapshot(a,f.guarding))
 		info.append(Contact.action_info(f))
@@ -168,14 +233,14 @@ func step(dt:float)->void:
 		if j>=0 and f.state not in [F.DOWN,F.KO,F.GETUP]:
 			var direction:Vector3=actors[j].position-old
 			a.rotation.y=rotate_toward(a.rotation.y,atan2(-direction.x,-direction.z),dt*10.0)
-			var next:Vector3=center+(old+Vector3(moves[i])*dt-center).limit_length(RADIUS)
+			var next:Vector3=center+(old+Vector3(moves[i])*dt-center).limit_length(field_radius)
 			for k in range(ids.size()):
 				if k==i or fighters[k].state==F.KO: continue
 				var gap:Vector3=next-actors[k].position
 				if gap.length()<0.73:
 					var away:=gap.normalized() if gap.length_squared()>0.0001 else Vector3(1 if i%2==0 else -1,0,0)
 					next+=away*minf(0.73-gap.length(),dt*2.5)
-			a.position=center+(next-center).limit_length(RADIUS)
+			a.position=center+(next-center).limit_length(field_radius)
 		speed.append(old.distance_to(a.position)/maxf(dt,0.0001))
 		if f.state==F.DOWN and f.age>=0.76:
 			var rag=a.get_meta("combat_ragdoll",null)
@@ -192,8 +257,12 @@ func step(dt:float)->void:
 	var west:=alive(0)
 	var east:=alive(1)
 	if west==0 or east==0 or clock>=LIMIT:
-		if west==east:
+		if west==0 or east==0:
+			winner=-1 if west==east else (0 if west>east else 1)
+		else:
 			var score:Array=[0.0,0.0]
 			for i in range(ids.size()): score[team_of(i)]+=fighters[i].health/maxf(1.0,fighters[i].max_health)
+			if practice:
+				score[0]/=float(team_split)
+				score[1]/=float(ids.size()-team_split)
 			winner=-1 if absf(float(score[0])-float(score[1]))<0.001 else (0 if score[0]>score[1] else 1)
-		else: winner=0 if west>east else 1
