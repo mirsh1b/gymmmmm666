@@ -55,8 +55,10 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	var sky := Sky.new()
 	native_advanced=RenderingServer.get_current_rendering_method()=="forward_plus" and DisplayServer.get_name()!="headless"
 	if native_advanced:
+		apply_preset_values(3)
+	if native_advanced:
 		sky.process_mode=Sky.PROCESS_MODE_INCREMENTAL
-		sky.radiance_size=Sky.RADIANCE_SIZE_128
+		sky.radiance_size=Sky.RADIANCE_SIZE_256
 	sky.sky_material = sky_material
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
@@ -120,7 +122,7 @@ func load_preferences() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
 		var w: Variant = cfg.get_value("visual", "weather", 0)
-		var q: Variant = cfg.get_value("visual", "quality", 2)
+		var q: Variant = cfg.get_value("visual", "quality", 3 if native_advanced else 2)
 		mode = clampi(int(w),0,2) if w is int else 0
 		quality = clampi(int(q),0,3) if q is int else 2
 		time_mode = clampi(int(cfg.get_value("visual","time_mode",0)),0,4)
@@ -220,11 +222,12 @@ func refresh_lamps() -> void:
 			candidates.append({"lamp":lamp,"distance":distance})
 	candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
 	var selected: Dictionary={}
-	for i in range(mini(LIGHT_BUDGET,candidates.size())):
+	var budget:=16 if native_advanced and effects_quality==3 else LIGHT_BUDGET
+	for i in range(mini(budget,candidates.size())):
 		selected[candidates[i].lamp]=true
 	var shadowed: Dictionary={}
 	if native_advanced and shadow_quality>=2 and effects_quality>=2:
-		for i in range(mini(2 if shadow_quality==3 else 1,candidates.size())):
+		for i in range(mini(4 if shadow_quality==3 else 1,candidates.size())):
 			shadowed[candidates[i].lamp]=true
 	for lamp in night_lights:
 		var enabled: bool=selected.has(lamp)
@@ -321,7 +324,7 @@ func apply_visuals() -> void:
 	viewport.use_taa=advanced and aa_quality==3
 	viewport.scaling_3d_mode=Viewport.SCALING_3D_MODE_FSR if advanced and scale_index<2 else Viewport.SCALING_3D_MODE_BILINEAR
 	viewport.scaling_3d_scale=float(SCALE_VALUES[scale_index])
-	viewport.positional_shadow_atlas_size=4096 if advanced and shadow_quality==3 else 2048
+	viewport.positional_shadow_atlas_size=8192 if advanced and shadow_quality==3 else 2048
 	apply_desktop_effects(advanced)
 	refresh_lamps()
 	BodyModel.preferred_skin_detail = skin_detail
@@ -330,8 +333,8 @@ func apply_visuals() -> void:
 	for mat in surfaces:
 		mat.set_shader_parameter("weather", float(mode))
 		mat.set_shader_parameter("detail", 0.0 if quality == 0 else (0.45 if quality==1 else 1.0))
-	configure_particles(rain, mode == 1, [220, 520, 900, 1200][quality])
-	configure_particles(snow, mode == 2, [160, 360, 600, 800][quality])
+	configure_particles(rain, mode == 1, [220, 520, 900, 2200 if advanced else 1200][quality])
+	configure_particles(snow, mode == 2, [160, 360, 600, 1500 if advanced else 800][quality])
 
 # Called with the actual renderer, never the project setting: the engine
 # can fall back to Compatibility on older GPUs. Explicitly reset every
@@ -349,7 +352,7 @@ func apply_desktop_effects(advanced: bool) -> void:
 	environment.ssil_radius=2.2
 	environment.ssil_intensity=0.48
 	environment.ssr_enabled=ultra and mode==1
-	environment.ssr_max_steps=48
+	environment.ssr_max_steps=96 if ultra else 48
 	environment.ssr_fade_in=0.12
 	environment.ssr_fade_out=1.4
 	environment.glow_enabled=hdr

@@ -1340,7 +1340,8 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 		if is_instance_valid(owner_game) and is_instance_valid(owner_game.athlete):
 			var distance: float = actors[i].position.distance_to(owner_game.athlete.position)
 			# Only visual skeleton work is throttled. All 30 agents simulate at MAX_STEP.
-			actors[i].pose_interval = 0.0 if distance<12.0 else (1.0/20.0 if distance<30.0 else 1.0/8.0)
+			var full_pose: bool=not OS.has_feature("web") and DisplayServer.get_name()!="headless" and owner_game.yard.weather.quality==3
+			actors[i].pose_interval = 0.0 if full_pose or distance<12.0 else (1.0/20.0 if distance<30.0 else 1.0/8.0)
 			actors[i].tag.visible=distance<5.5 or (distance<9.0 and float(social_state.get("speech_left",0.0))>0.0)
 
 func persist() -> void:

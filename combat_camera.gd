@@ -22,6 +22,9 @@ var shake := 0.0
 var kick := Vector3.ZERO
 var punch_zoom := 0.0
 var last_fov := 49.0
+var premium := OS.has_feature("pc_premium") or (not OS.has_feature("web") and DisplayServer.get_name()!="headless")
+var impact_velocity := Vector3.ZERO
+var cinematic_side := 0.0
 var saved: Dictionary = {}
 
 func setup(owner_game: Node) -> void:
@@ -39,6 +42,8 @@ func begin(p: Vector3, e: Vector3) -> void:
 	shake = 0.0
 	kick = Vector3.ZERO
 	punch_zoom = 0.0
+	impact_velocity=Vector3.ZERO
+	cinematic_side=0.0
 	focus = (p+e)*0.5+Vector3.UP*0.94
 	var line := (p-e).normalized()
 	var back := atan2(line.x,line.z)
@@ -91,6 +96,7 @@ func set_shake(value: bool) -> void:
 		shake = 0.0
 		kick = Vector3.ZERO
 		punch_zoom = 0.0
+		impact_velocity=Vector3.ZERO
 
 func input_event(event: InputEvent) -> bool:
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
@@ -113,6 +119,8 @@ func impact(strength: float, direction: Vector3, yours: bool) -> void:
 	shake = maxf(shake,clampf(strength,0.0,1.0))
 	kick = (kick+direction.normalized()*strength*(0.11 if yours else 0.15)).limit_length(0.20)
 	punch_zoom = maxf(punch_zoom,strength*0.31)
+	if premium:
+		impact_velocity=(impact_velocity+direction.normalized()*strength*0.72).limit_length(1.0)
 
 static func offset(yaw: float, pitch: float) -> Vector3:
 	return Vector3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))
@@ -140,7 +148,12 @@ func update_view(p: Vector3, e: Vector3, down: Vector3, knockout: bool, result_t
 	clock += dt
 	manual_left = maxf(0.0,manual_left-dt)
 	shake = move_toward(shake,0.0,dt*3.5)
-	kick = kick.lerp(Vector3.ZERO,1.0-exp(-dt*12.0))
+	if premium:
+		# Critically damped camera translation; no time dilation or view roll.
+		impact_velocity+=(-kick*145.0-impact_velocity*24.0)*minf(dt,0.05)
+		kick=(kick+impact_velocity*minf(dt,0.05)).limit_length(0.20)
+	else:
+		kick = kick.lerp(Vector3.ZERO,1.0-exp(-dt*12.0))
 	punch_zoom = move_toward(punch_zoom,0.0,dt*1.4)
 	var gap := p.distance_to(e)
 	var ko_blend := smoothstep(0.12,1.18,result_time) if knockout else 0.0
@@ -154,6 +167,12 @@ func update_view(p: Vector3, e: Vector3, down: Vector3, knockout: bool, result_t
 	var wanted_zoom := clampf(3.75+gap*0.48+user_zoom,3.55,7.15)
 	wanted_zoom = lerpf(wanted_zoom,maxf(3.5,wanted_zoom-0.52),ko_blend)
 	var wanted_fov := lerpf(49.0,46.0,ko_blend)
+	if premium:
+		# A measured arc toward a fallen fighter, not a cut or teleport.
+		cinematic_side=lerpf(cinematic_side,ko_blend*side*0.23,1.0-exp(-dt*3.0))
+		wanted_yaw+=cinematic_side
+		wanted_pitch+=ko_blend*0.07
+		wanted_fov-=ko_blend*1.5
 	var manual := mode==ORBIT or manual_left>0.0
 	if manual:
 		wanted_yaw = orbit_yaw

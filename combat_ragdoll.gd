@@ -26,6 +26,17 @@ var step_count:=0
 var impulse_count:=0
 var impact_heat:=0.0
 var fallen:=false
+# The desktop profile spends extra solver passes on passive bodies only.
+# Keep the standing motor/contact timing identical across clients.
+var premium:=OS.has_feature("pc_premium") or (not OS.has_feature("web") and DisplayServer.get_name()!="headless")
+const MASS=[7.0,12.0,4.0,2.0,2.0,3.8,3.8,1.8,1.8,0.8,0.8,3.0,3.0,1.5,1.5]
+var recent_impulse:=Vector3.ZERO
+var recent_point:=Vector3(INF,INF,INF)
+var ground_impacts:=0
+var peak_ground_speed:=0.0
+var settle_time:=0.0
+var sleeping:=false
+
 # Temporary contact plane for the striking hand, in world coordinates.
 var hand_contacts: Array[Dictionary]=[{},{}]
 var contact_count:=0
@@ -124,6 +135,7 @@ func set_target(actor,target: Dictionary,strength: float) -> void:
 	rebase(actor)
 	driven=true
 	fallen=false
+	sleeping=false
 	motor=clampf(strength,0.08,1.0)
 	goal_gait=target.get("gait",{}).duplicate(true)
 	goal_pitch=target.pitch.duplicate()
@@ -134,6 +146,8 @@ func set_target(actor,target: Dictionary,strength: float) -> void:
 func impact(direction: Vector3,amount: float,heavy: bool,blocked: bool=false,location: Vector3=Vector3(INF,INF,INF)) -> void:
 	if points.size()!=15:
 		return
+	sleeping=false
+	settle_time=0.0
 	var d:=direction.normalized()
 	if d.length_squared()<0.001:
 		d=Vector3.BACK
@@ -149,6 +163,8 @@ func impact(direction: Vector3,amount: float,heavy: bool,blocked: bool=false,loc
 		if i in [7,8,9,10]:
 			velocity+=Vector3.UP*force*0.12
 		old[i]-=velocity*STEP
+	recent_impulse=d*force
+	recent_point=location
 	impact_heat=minf(1.0,impact_heat+force*0.40)
 	impulse_count+=1
 
@@ -222,6 +238,10 @@ func release(direction: Vector3,heavy: bool) -> void:
 	driven=false
 	hand_contacts=[{},{}]
 	fallen=true
+	sleeping=false
+	settle_time=0.0
+	ground_impacts=0
+	peak_ground_speed=0.0
 	landed=false
 	elapsed=0.0
 	var d:=Vector3(direction.x,0,direction.z).normalized()
@@ -233,6 +253,13 @@ func release(direction: Vector3,heavy: bool) -> void:
 		velocity.y=0.11 if i==CHEST else -0.10
 		if i in [7,8,9,10]:
 			velocity+=Vector3(-0.45 if i%2==1 else 0.45,0.15,0)
+		if premium:
+			# Retain a fraction of the incoming motion and torque; a side hit
+			# rotates the upper body instead of duplicating a canned fall.
+			var lever: Vector3=points[i]-points[HIP]
+			var arm: Vector3=recent_point-points[HIP] if recent_point.is_finite() else Vector3(0,0.4,0)
+			var spin:=arm.cross(recent_impulse).limit_length(2.4)
+			velocity+=spin.cross(lever)*0.46+recent_impulse*0.16
 		old[i]-=velocity*STEP
 	impulse_count+=1
 
@@ -244,8 +271,14 @@ func solve_link(link: Array) -> void:
 	if length<0.00001:
 		return
 	var correction:=delta*((length-float(link[2]))/length*0.5*float(link[3]))
-	points[a]+=correction
-	points[b]-=correction
+	if premium and not driven:
+		var wa:=1.0/float(MASS[a])
+		var wb:=1.0/float(MASS[b])
+		points[a]+=correction*2.0*wa/(wa+wb)
+		points[b]-=correction*2.0*wb/(wa+wb)
+	else:
+		points[a]+=correction
+		points[b]-=correction
 
 func floor_contact(i: int) -> void:
 	var floor_y:=float(RADII[i])+0.025
@@ -257,7 +290,16 @@ func floor_contact(i: int) -> void:
 		landed=true
 	var velocity:=points[i]-old[i]
 	points[i].y=floor_y
-	old[i]=points[i]-Vector3(velocity.x*0.62,maxf(0.0,-velocity.y)*0.07,velocity.z*0.62)
+	if premium and not driven:
+		var speed:=maxf(0.0,-velocity.y/STEP)
+		if speed>0.85:
+			ground_impacts+=1
+			peak_ground_speed=maxf(peak_ground_speed,speed)
+		# Soft ground restitution and stronger friction on trunk than hands.
+		var friction:=0.48 if i in [HIP,CHEST,HEAD] else 0.72
+		old[i]=points[i]-Vector3(velocity.x*friction,maxf(0.0,-velocity.y)*0.035,velocity.z*friction)
+	else:
+		old[i]=points[i]-Vector3(velocity.x*0.62,maxf(0.0,-velocity.y)*0.07,velocity.z*0.62)
 
 # Rings are built from boxes, not Godot collision bodies. Reproduce the
 # visible ropes/posts as world-space capsules for the physical particles.
@@ -306,7 +348,56 @@ func ring_contact(i: int) -> void:
 	points[i]=frame.affine_inverse()*world
 	old[i]=frame.affine_inverse()*prior
 
+# Passive joint limits avoid limbs folding through their own proximal bone.
+# Distance bounds implement a broad anatomically plausible flexion range.
+func hinge(a: int,b: int,c: int,minimum_angle: float) -> void:
+	var l1:=points[a].distance_to(points[b])
+	var l2:=points[b].distance_to(points[c])
+	var minimum:=sqrt(maxf(0.0,l1*l1+l2*l2-2.0*l1*l2*cos(minimum_angle)))
+	var delta:=points[c]-points[a]
+	var length:=delta.length()
+	if length<0.00001 or length>=minimum:
+		return
+	var correction:=delta/length*(minimum-length)*0.48
+	var wa:=1.0/float(MASS[a])
+	var wc:=1.0/float(MASS[c])
+	points[a]-=correction*wa/(wa+wc)
+	points[c]+=correction*wc/(wa+wc)
+
+func capsule_contact(i: int,a: int,b: int,radius: float) -> void:
+	var start:=points[a]
+	var end:=points[b]
+	var axis:=end-start
+	var t:=clampf((points[i]-start).dot(axis)/maxf(0.00001,axis.length_squared()),0.0,1.0)
+	var closest:=start+axis*t
+	var delta:=points[i]-closest
+	var distance:=delta.length()
+	var limit:=float(RADII[i])+radius
+	if distance>=limit:
+		return
+	var normal:=delta/distance if distance>0.00001 else Vector3.RIGHT if i%2==0 else Vector3.LEFT
+	var wi:=1.0/float(MASS[i])
+	var wa:=(1.0-t)/float(MASS[a])
+	var wb:=t/float(MASS[b])
+	var correction:=normal*(limit-distance)*0.72/maxf(0.0001,wi+wa+wb)
+	points[i]+=correction*wi
+	points[a]-=correction*wa
+	points[b]-=correction*wb
+
+func passive_contacts() -> void:
+	for i in range(2):
+		hinge(3+i,7+i,9+i,0.36)
+		hinge(5+i,11+i,13+i,0.48)
+		capsule_contact(9+i,HIP,CHEST,0.15)
+		capsule_contact(7+i,HIP,CHEST,0.12)
+		capsule_contact(13+i,HIP,CHEST,0.13)
+		capsule_contact(9+i,5+(1-i),11+(1-i),0.075)
+		capsule_contact(13+i,5+(1-i),11+(1-i),0.075)
+
 func substep() -> void:
+	if sleeping and not driven:
+		return
+
 	step_count+=1
 	for side in range(2):
 		if not hand_contacts[side].is_empty():
@@ -319,7 +410,7 @@ func substep() -> void:
 		var velocity: Vector3=(pos-old[i])*(0.82 if driven else 0.993)
 		points[i]=pos+velocity.limit_length(0.12)+Vector3.DOWN*9.81*STEP*STEP
 		old[i]=pos
-	for iteration in range(12):
+	for iteration in range(20 if premium and not driven else 12):
 		if driven:
 			for i in range(points.size()):
 				var strength:=motor*(0.24 if i in [7,8,9,10] else 0.29)*(1.0-impact_heat*0.68)
@@ -341,6 +432,8 @@ func substep() -> void:
 				var correction:=delta*((limit-d)/d*0.35)
 				points[a]-=correction
 				points[b]+=correction
+		if premium and not driven:
+			passive_contacts()
 		# Bound horizontal drift to the clear sparring area around the actor.
 		var flat:=Vector3(points[HIP].x,0,points[HIP].z)
 		var correction:=flat.limit_length(1.05)-flat
@@ -361,6 +454,14 @@ func substep() -> void:
 		for i in range(points.size()):
 			ring_contact(i)
 			floor_contact(i)
+	if premium and not driven and landed:
+		var maximum:=0.0
+		for i in range(points.size()):
+			maximum=maxf(maximum,points[i].distance_to(old[i])/STEP)
+		settle_time=settle_time+STEP if maximum<0.13 else 0.0
+		if settle_time>0.32:
+			sleeping=true
+			old=points.duplicate()
 
 func advance(dt: float) -> void:
 	if points.size()!=15:
