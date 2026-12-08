@@ -22,7 +22,7 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
-WORLD_SYNC = 11
+WORLD_SYNC = 12
 SAVE_SLOT_COUNT = 4
 WEATHER_TIME_HOURS = (12.0, 6.25, 12.0, 17.80, 23.0)
 WEATHER_SECONDS_PER_HOUR = 60.0
@@ -96,6 +96,19 @@ def write_profile(path: Path, data: dict) -> None:
     atomic_json(path,data)
 
 
+def same_profile(a: dict | None, b: dict | None) -> bool:
+    if not isinstance(a,dict) or not isinstance(b,dict):
+        return a is b
+    left=dict(a)
+    right=dict(b)
+    left.pop("saved_at",None)
+    return left==right
+
+
+def valid_save_state(value: object) -> bool:
+    return isinstance(value,dict) and type(value.get("revision")) is int and 0 <= value["revision"] <= 2**53-1 and type(value.get("deleted")) is bool
+
+
 def number(value: object, low: float, high: float) -> bool:
     return type(value) in (int, float) and low <= value <= high and math.isfinite(value)
 
@@ -154,6 +167,8 @@ def valid_physique_packet(p: object) -> bool:
 
 def valid_save(data: object) -> bool:
     if not isinstance(data, dict):
+        return False
+    if "_coop_revision" in data and (type(data["_coop_revision"]) is not int or not 0 <= data["_coop_revision"] <= 2**53-1):
         return False
     if "height_cm" in data and not valid_height(data["height_cm"]):
         return False
@@ -583,10 +598,51 @@ class World:
     def profile_path(self, role: str, slot: int) -> Path:
         return self.data / role / f"slot_{slot+1}.json"
 
+    def save_state_path(self, role: str, slot: int) -> Path:
+        return self.data / role / f"slot_{slot+1}.state.json"
+
+    def save_state(self, role: str, slot: int) -> dict:
+        path=self.save_state_path(role,slot)
+        for candidate in (path,path.with_suffix(path.suffix+".bak")):
+            try:
+                value=load_json(candidate,None)
+            except (OSError,ValueError):
+                continue
+            if valid_save_state(value):
+                return value
+        # Migrate old server profiles that predate the durable revision ledger.
+        try:
+            profile=read_profile(self.profile_path(role,slot))
+        except (OSError,ValueError):
+            profile=None
+        revision=profile.get("_coop_revision",0) if isinstance(profile,dict) else 0
+        if type(revision) is not int or revision<0:
+            revision=0
+        return {"revision":revision,"deleted":False}
+
+    def save_states(self, role: str) -> list:
+        return [self.save_state(role,slot) for slot in range(SAVE_SLOT_COUNT)]
+
+    def write_save_state(self, role: str, slot: int, revision: int, deleted: bool) -> None:
+        path=self.save_state_path(role,slot)
+        state={"revision":revision,"deleted":deleted}
+        # Write the recovery copy first so deletion tombstones survive damage.
+        atomic_json(path.with_suffix(path.suffix+".bak"),state)
+        atomic_json(path,state)
+
     def profiles(self, role: str) -> list:
         result = []
         for slot in range(SAVE_SLOT_COUNT):
-            result.append(read_profile(self.profile_path(role,slot)))
+            state=self.save_state(role,slot)
+            if state["deleted"]:
+                result.append(None)
+                continue
+            try:
+                result.append(read_profile(self.profile_path(role,slot)))
+            except (OSError,ValueError) as exc:
+                # One damaged profile must not prevent other slots or local recovery.
+                print("Preserving unreadable profile:",role,slot+1,type(exc).__name__,flush=True)
+                result.append(None)
         return result
 
     async def deliver(self, role: str, ws: web.WebSocketResponse, payload: str, replaceable: bool = False) -> None:
@@ -1130,7 +1186,7 @@ class World:
             if request.transport is not None:
                 self.peer_transports[role] = request.transport
             claimed = True
-            await ws.send_json({"type": "welcome", "role": role, "saves": profiles,
+            await ws.send_json({"type": "welcome", "role": role, "saves": profiles, "save_states": self.save_states(role),
                                 "players": self.states, "outfits": self.outfits, "player_plates": self.player_plates,
                                 "player_stations":self.player_stations,"player_motion":self.player_motion,"player_sample_ms":self.player_sample_ms,
                                 "world_sync":WORLD_SYNC,"heartbeat":True,"compressed_world":True,"npc_ack":role in self.npc_ack_peers,"party_supported":True,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
@@ -1219,11 +1275,11 @@ class World:
                         # Only the partner\'s public competition records, never their save or keys.
                         entries = []
                         other = "guest" if role == "host" else "host"
-                        for slot in range(SAVE_SLOT_COUNT):
-                            try:
-                                saved = read_profile(self.profile_path(other,slot))
-                            except (OSError,ValueError):
-                                continue
+                        try:
+                            other_profiles=self.profiles(other)
+                        except (OSError,ValueError):
+                            other_profiles=[]
+                        for slot,saved in enumerate(other_profiles):
                             if valid_save(saved):
                                 label = "Друг" if other == "guest" else "Хозяин"
                                 entries.append({"name": f"{label} · слот {slot+1}", "records": saved.get("records", {})})
@@ -1379,20 +1435,51 @@ class World:
                             await ws.send_json({"type":"saved","slot":slot,"op":op})
                             continue
                         path = self.profile_path(role, slot)
+                        state = self.save_state(role,slot)
+                        try:
+                            current = None if state["deleted"] else read_profile(path)
+                        except (OSError,ValueError):
+                            current = None
                         if kind == "save":
                             snapshot = data.get("data")
                             if len(msg.data.encode("utf-8")) > MAX_SAVE_BYTES or not valid_save(snapshot):
                                 print("Rejected save:", role, "slot", slot, "bytes", len(msg.data.encode("utf-8")), flush=True)
-                                await ws.send_json({"type": "save_error", "op":data.get("op"),"slot":slot,"message": "Сейв отклонён сервером: неверные данные или размер."})
+                                await ws.send_json({"type": "save_error", "op":data.get("op"),"slot":slot,"save_state":state,"save":current,"message": "Сейв отклонён сервером: неверные данные или размер."})
                                 continue
-                            await asyncio.to_thread(write_profile, path, snapshot)
+                            requested = snapshot.get("_coop_revision")
+                            if requested is not None and (type(requested) is not int or not 0 <= requested <= 2**53-1):
+                                await ws.send_json({"type":"save_error","op":op,"slot":slot,"save_state":state,"save":current,"message":"Неверная версия локального сохранения."})
+                                continue
+                            if same_profile(current,snapshot) and not state["deleted"]:
+                                revision = state["revision"]
+                            else:
+                                if requested is not None and requested <= state["revision"]:
+                                    await ws.send_json({"type":"save_error","op":op,"slot":slot,"save_state":state,"save":current,"message":"На сервере уже есть более новая версия. Локальная копия оставлена на этом компьютере."})
+                                    continue
+                                revision = requested if requested is not None else state["revision"]+1
+                                if path.exists() and current is None:
+                                    damaged=path.with_name(f"{path.stem}.corrupt-{time.time_ns()}.json")
+                                    shutil.copy2(path,damaged)
+                                await asyncio.to_thread(write_profile, path, snapshot)
+                                await asyncio.to_thread(self.write_save_state, role, slot, revision, False)
                         else:
-                            # Remove backup before primary so a failed deletion cannot resurrect it.
+                            requested = data.get("revision")
+                            if requested is not None and (type(requested) is not int or not 0 <= requested <= 2**53-1):
+                                await ws.send_json({"type":"save_error","op":op,"slot":slot,"save_state":state,"save":current,"message":"Неверная версия удаления."})
+                                continue
+                            revision = requested if requested is not None else state["revision"]+1
+                            if revision < state["revision"] or (revision == state["revision"] and not state["deleted"]):
+                                await ws.send_json({"type":"save_error","op":op,"slot":slot,"save_state":state,"save":current,"message":"На сервере уже есть более новая версия. Локальная копия оставлена на этом компьютере."})
+                                continue
+                            if revision > state["revision"]:
+                                await asyncio.to_thread(self.write_save_state, role, slot, revision, True)
+                            # Tombstone is durable before removing both profile copies.
                             path.with_suffix(".json.bak").unlink(missing_ok=True)
                             path.unlink(missing_ok=True)
+                            path.with_suffix(".json.tmp").unlink(missing_ok=True)
                         if op is not None:
                             save_marks[slot] = op
-                        await ws.send_json({"type": "saved", "slot": slot, "op": op})
+                        await ws.send_json({"type": "saved", "slot": slot, "op": op, "revision":revision, "deleted":kind=="delete"})
                 except (ValueError, TypeError, OSError, OverflowError) as exc:
                     print("Rejected message:",role,type(exc).__name__,flush=True)
                     if isinstance(data,dict) and data.get("type") in ("save","delete"):
