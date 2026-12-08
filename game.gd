@@ -177,6 +177,8 @@ var readiness_timing: Label
 var readiness_timing_bar: ProgressBar
 var bottom_panel: Control
 var hud_tools: Control
+var hud_visual_row: Control
+var hud_expanded: bool=false
 var hud_root: Control
 var hud_top: VBoxContainer
 var readiness_details: VBoxContainer
@@ -808,7 +810,7 @@ func _process(delta: float) -> void:
 			humans.append(station_id)
 		npc_crowd.step(delta,humans)
 		if not OS.has_feature("web") and is_instance_valid(courtyard_audio):
-			courtyard_audio.update_residents(npc_crowd.actors,yard.park)
+			courtyard_audio.update_residents(npc_crowd.actors,yard.park,delta)
 		arena.tick(delta)
 		update_racks()
 		if not combat.active:
@@ -1754,6 +1756,10 @@ func _input(event: InputEvent) -> void:
 	if visual_settings.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_H and is_instance_valid(hud_visual_row):
+			toggle_hud_tools()
+			get_viewport().set_input_as_handled()
+			return
 		if event.physical_keycode == KEY_C and not wardrobe_open and not record_book.visible:
 			cycle_camera()
 			get_viewport().set_input_as_handled()
@@ -1783,6 +1789,11 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		if is_instance_valid(load_label) and not returning_to_menu:
 			finish_set()
+
+func toggle_hud_tools() -> void:
+	hud_expanded=not hud_expanded
+	if is_instance_valid(hud_visual_row):
+		hud_visual_row.visible=hud_expanded
 
 func cycle_camera() -> void:
 	var mode := yard.cycle_camera()
@@ -2233,7 +2244,10 @@ func build_hud() -> void:
 	hud_tools = tool_content.get_parent() as Control
 	wallet_label=label(tool_content,"",14)
 	wallet_label.tooltip_text="Доход: чистые подходы, достижения, рейтинговые победы и кубки."
+	button(tool_content,"Камера / звук / настройки [H]",toggle_hud_tools)
 	var visual_row := HFlowContainer.new()
+	hud_visual_row=visual_row
+	visual_row.visible=hud_expanded
 	visual_row.add_theme_constant_override("h_separation",5)
 	visual_row.add_theme_constant_override("v_separation",5)
 	tool_content.add_child(visual_row)

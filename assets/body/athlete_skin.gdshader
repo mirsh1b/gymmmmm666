@@ -524,10 +524,16 @@ void fragment() {
 	ROUGHNESS=mix(ROUGHNESS,0.90,beard*0.85);
 	ROUGHNESS=mix(ROUGHNESS,0.42,injury_wet*0.55);
 	float wetness=clamp(sweat*(0.28+0.72*region_bell(y,1.36,0.32))*(0.86+0.14*mottling),0.0,1.0);
-	ROUGHNESS=mix(ROUGHNESS,0.30,wetness*0.72);
+	// Vary the oil film by anatomical region; keep broad soft highlights
+	// on muscle and a drier surface on limbs rather than uniform plastic.
+	float oil_zone=clamp(region_bell(y,1.66,0.11)*0.7+region_bell(y,1.34,0.19)*0.36,0.0,1.0);
+	ROUGHNESS=clamp(ROUGHNESS-oil_zone*0.055,0.38,0.88);
+	ROUGHNESS=mix(ROUGHNESS,0.33,wetness*0.68);
 	// Sweat forms a separate dielectric clearcoat and tiny irregular droplets.
 	float drop_cell=sin((p.x+p.z*0.43)*480.0)*sin(p.y*370.0+sin(p.x*97.0));
-	float drop=smoothstep(0.88,0.99,drop_cell)*wetness;
+	// Subpixel droplets disappear smoothly instead of sparkling at distance.
+	float drop_fade=1.0-smoothstep(0.25,0.95,max(fwidth((p.x+p.z*0.43)*480.0),fwidth(p.y*370.0+sin(p.x*97.0))));
+	float drop=smoothstep(0.88,0.99,drop_cell)*wetness*drop_fade;
 	ROUGHNESS=mix(ROUGHNESS,0.22,drop*0.65);
 	SPECULAR = 0.27+0.10*visible_pump+0.13*wetness;
 	CLEARCOAT=wetness*0.30+drop*0.32;
@@ -535,7 +541,7 @@ void fragment() {
 	#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	SSS_STRENGTH=detail_level>=2 ? (0.10+0.065*smoothstep(9.0,28.0,body_fat))*(1.0-0.18*beard) : 0.0;
 	SSS_TRANSMITTANCE_COLOR=vec4(skin*vec3(1.0,0.48,0.36),1.0);
-	SSS_TRANSMITTANCE_DEPTH=0.012;
+	SSS_TRANSMITTANCE_DEPTH=mix(0.009,0.014,smoothstep(9.0,28.0,body_fat));
 	SSS_TRANSMITTANCE_BOOST=0.02;
 	#endif
 	if (pants && y < 0.80 && y > 0.085) {

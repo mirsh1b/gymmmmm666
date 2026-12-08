@@ -16,6 +16,9 @@ var step_initialized: bool=false
 var contact_count: int=0
 var resident_contact_count: int=0
 var resident_contacts: Dictionary={}
+var resident_foley: Dictionary={}
+var resident_breath_count: int=0
+var resident_equipment_count: int=0
 var resident_voice_start:=8
 var emitters: Array[AudioStreamPlayer3D] = []
 var bird_timer := 2.0
@@ -204,6 +207,10 @@ func play_at(kind: String, point: Vector3, volume: float = -12.0, pitch: float =
 			continue
 		var variants: Array = samples[kind]
 		player.stream = variants[rng.randi_range(0, variants.size() - 1)]
+		# Every pooled voice gets fresh spatial parameters on reuse.
+		player.unit_size = 1.5 if kind=="breath" else (2.4 if resident else 3.0)
+		player.max_distance = 13.0 if kind=="breath" else (24.0 if resident else 55.0)
+		player.attenuation_filter_cutoff_hz=4500.0 if resident else 10000.0
 		player.global_position = point
 		player.volume_db = volume
 		player.pitch_scale = pitch * rng.randf_range(0.92, 1.08)
@@ -277,16 +284,59 @@ func resident_walk_pose(actor,id: int,speed: float,park) -> void:
 			resident_contact_count+=1
 			play_at(footstep_kind(park.surface_at(point)),point,-20.0+clampf(speed/4.0,0.0,1.0)*5.0,1.0,true)
 
-func update_residents(actors: Array,park) -> void:
+# Local presentation only: snapshot-derived equipment contacts and recovery
+# breaths. No network fields, progression, or NPC decisions are changed.
+func resident_training_foley(id: int,state: Array,phase: String,point: Vector3,head: Vector3,dt: float) -> void:
+	var mounted: bool=int(state[4])==1 and float(state[12])>=0.95
+	var exercise: int=int(state[5])
+	var reps: int=int(state[17])
+	var prev: Dictionary=resident_foley.get(id,{})
+	var was_mounted: bool=bool(prev.get("mounted",false))
+	var same: bool=was_mounted and mounted and int(prev.get("exercise",-1))==exercise
+	var recovery: float=maxf(0.0,float(prev.get("recovery",0.0))-dt)
+	var breath: float=maxf(0.0,float(prev.get("breath",0.2+float(id%7)*0.13))-dt)
+	if mounted and phase=="train" and int(state[11])==0:
+		recovery=8.0
+	if not prev.is_empty() and mounted and not was_mounted:
+		play_at("grip" if exercise not in [1,6,14,15,16] else "cloth",point,-21.0,1.0,true)
+		resident_equipment_count+=1
+	elif same and reps>int(prev.get("reps",reps)):
+		play_at("plate_clink" if exercise==6 or float(state[9])>0.0 else "cloth",point,-20.0,1.0,true)
+		resident_equipment_count+=1
+	if breath<=0.0 and (recovery>0.0 or phase=="train"):
+		breath=rng.randf_range(1.2,2.1) if mounted else rng.randf_range(2.0,3.0)
+		play_at("breath",head,-18.0 if mounted else -23.0,0.94+float(id%5)*0.035,true)
+		resident_breath_count+=1
+	resident_foley[id]={"mounted":mounted,"exercise":exercise,"reps":reps,"recovery":recovery,"breath":breath}
+
+func update_residents(actors: Array,park,dt: float=0.016667) -> void:
 	for i in range(actors.size()):
 		var resident=actors[i]
-		if not is_instance_valid(resident) or not resident.visible or not is_instance_valid(resident.actor) or resident.snapshot.size()!=19 or int(resident.snapshot[4])==1:
+		if not is_instance_valid(resident) or not resident.visible or not is_instance_valid(resident.actor) or resident.snapshot.size()!=19:
 			resident_contacts.erase(i)
+			resident_foley.erase(i)
 			continue
-		resident_walk_pose(resident.actor,i,resident.visual_speed,park)
+		var point: Vector3=resident.actor.global_position
+		if point.distance_to(listener)<=22.0:
+			var head: Vector3=point+Vector3(0,1.6,0)
+			var equipment: Vector3=point+Vector3(0,1.1,0)
+			var pose: Dictionary=resident.actor.last_pose
+			if not pose.is_empty():
+				head=resident.actor.to_global(Vector3(pose.head))
+				equipment=resident.actor.to_global((Vector3(pose.hands[0])+Vector3(pose.hands[1]))*0.5)
+			resident_training_foley(i,resident.snapshot,str(resident.social_state.get("phase","")),equipment,head,dt)
+		else:
+			resident_foley.erase(i)
+		if int(resident.snapshot[4])==1:
+			resident_contacts.erase(i)
+		else:
+			resident_walk_pose(resident.actor,i,resident.visual_speed,park)
 	for id in resident_contacts.keys():
 		if int(id)>=actors.size():
 			resident_contacts.erase(id)
+	for id in resident_foley.keys():
+		if int(id)>=actors.size():
+			resident_foley.erase(id)
 
 func exert(dt: float, position: Vector3, effort: bool, fatigue: float) -> void:
 	breath_timer = maxf(0.0, breath_timer - dt)

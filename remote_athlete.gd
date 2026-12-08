@@ -136,6 +136,7 @@ var social_prop: MeshInstance3D
 var social_pose_blend := 0.0
 var social_key := ""
 var social_clock := 0.0
+var recovery_visual_clock: float=0.0
 var social_source: Dictionary = {}
 var social_visual_kind := ""
 var social_prop_kind := ""
@@ -200,7 +201,9 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 	var speaking:=float(social_state.get("speech_left",0.0))>0.0
 	if phase in ["rest","walk","social_walk"] and speaking:
 		kind="greet"
-	var active:=speed<0.18 and ((phase=="social" and kind in ["warmup","stretch","water","phone","sit","chat","chat_wait","watch","invite","shadowbox","coach","spectate","arena_watch","lookaround","breathe","stroll","patrol","argument"]) or (phase in ["rest","walk","social_walk"] and speaking))
+	elif phase=="rest":
+		kind="recovery_idle"
+	var active:=speed<0.18 and ((phase=="social" and kind in ["warmup","stretch","water","phone","sit","chat","chat_wait","watch","invite","shadowbox","coach","spectate","arena_watch","lookaround","breathe","stroll","patrol","argument"]) or (phase in ["rest","walk","social_walk"] and speaking) or phase=="rest")
 	if not active:
 		if is_instance_valid(social_prop):
 			social_prop.hide()
@@ -211,6 +214,8 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 		social_source=actor.last_pose.duplicate(true)
 		social_visual_kind=kind
 		social_pose_blend=0.0
+		recovery_visual_clock=0.0
+	recovery_visual_clock+=dt
 	social_clock+=dt
 	social_pose_blend=minf(1.0,social_pose_blend+dt/0.32)
 	var elapsed:=social_clock
@@ -301,6 +306,19 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 			target.hands=[Vector3(-0.16,1.45,-0.23),Vector3(0.16,1.45,-0.23)]
 			target.hands[arm]=Vector3(side*0.11,1.44,-0.23-0.26*strike)
 			target.twist=side*0.27*strike
+		"recovery_idle":
+			# Individual weight shifts and a short recovery lean. No root
+			# translation: feet stay planted on the existing navigation point.
+			var age: float=recovery_visual_clock
+			var settle: float=smoothstep(0.0,0.8,age)*(1.0-smoothstep(4.0,9.0,age))
+			var lean: float=settle*(0.55+0.12*float(npc_identity%4))
+			var sigh: float=sin(age*(2.5+0.12*float(npc_identity%5))+mood)*0.013
+			target.hip.y-=0.025*lean
+			target.shoulder+=Vector3(shift*0.25,-0.035*lean+sigh*settle,-0.095*lean)
+			target.head+=Vector3(0,-0.045*lean+sigh*settle,-0.09*lean)
+			target.hands[0]=Vector3(target.hands[0]).lerp(Vector3(-0.19,0.89,-0.10),lean)
+			target.hands[1]=Vector3(target.hands[1]).lerp(Vector3(0.19,0.89,-0.10),lean)
+			head_turn=sin(age*0.42+mood)*0.12*(1.0-settle)
 		"breathe":
 			var deep:=sin(elapsed*2.35)*0.012
 			target.hip.y-=0.025
