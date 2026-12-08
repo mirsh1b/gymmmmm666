@@ -55,7 +55,7 @@ static func wall(p, x: float, z: float, w: float, d: float, h: float, color: Col
 	p.box(pos+Vector3(0,h+0.07,0),Vector3(w+0.08,0.14,d+0.08),color.darkened(0.23))
 	p.obstacle(pos,Vector2(w,d))
 
-static func sign(p, value: String, pos: Vector3, color: Color = Color("#f0e2c7")) -> void:
+static func landmark_sign(p, value: String, pos: Vector3, color: Color = Color("#f0e2c7")) -> void:
 	var label := Label3D.new()
 	label.text = value
 	label.font_size = 56
@@ -134,7 +134,7 @@ static func gym(p) -> void:
 			p.box(Vector3(float(x)+float(dx),1.55,-15.52),Vector3(1.0,0.85,0.07),Color("#567887"),0.0,1)
 	p.box(Vector3(0,2.95,-15.75),Vector3(13.2,0.52,0.4),DARK)
 	p.box(Vector3(0,2.85,-6.95),Vector3(13.2,0.35,0.42),DARK)
-	sign(p,"IRON / КАЧАЛКА",Vector3(0,3.3,-7.0))
+	landmark_sign(p,"IRON / КАЧАЛКА",Vector3(0,3.3,-7.0))
 	for x in [-4.8,4.8]:
 		p.bench(Vector3(float(x),0,-13.8))
 		for z in [-12.6,-11.6]:
@@ -150,7 +150,7 @@ static func north_square(p) -> void:
 			tree(p,float(x),float(z),4.6)
 		p.bench(Vector3(float(x)*0.65,0,-25.5))
 		p.lamp(Vector3(float(x),0,-23))
-	sign(p,"СЕВЕРНЫЙ СКВЕР",Vector3(0,2.7,-27))
+	landmark_sign(p,"СЕВЕРНЫЙ СКВЕР",Vector3(0,2.7,-27))
 
 static func peace_park(p) -> void:
 	surface(p,-22,26,24,20,Color("#718868"))
@@ -169,7 +169,7 @@ static func peace_park(p) -> void:
 			p.obstacle(Vector3(float(x),0,float(z)),Vector2(2.4,1.4))
 			for i in range(5):
 				p.leaf(Vector3(float(x)-0.8+float(i)*0.4,0.62,float(z)),Vector3(0.55,0.55,0.55),Color("#50724d"),1)
-	sign(p,"ПАРК / МИРНАЯ ЗОНА",Vector3(-22,2.7,18))
+	landmark_sign(p,"ПАРК / МИРНАЯ ЗОНА",Vector3(-22,2.7,18))
 
 static func boxing(p) -> void:
 	surface(p,23,26,22,20,Color("#7b746a"))
@@ -181,7 +181,7 @@ static func boxing(p) -> void:
 	for x in [17.0,29.0]:
 		wall(p,float(x),17.5,7.0,0.4,2.4,Color("#925d4c"))
 		wall(p,float(x),34.5,7.0,0.4,2.4,Color("#925d4c"))
-	sign(p,"ROUND 01 / БОКС",Vector3(23,3.0,17.7))
+	landmark_sign(p,"ROUND 01 / БОКС",Vector3(23,3.0,17.7))
 	ring(p,23,25,6.0,Color("#476b84"))
 	for x in [16.5,29.5]:
 		p.bench(Vector3(float(x),0,32))
@@ -218,7 +218,7 @@ static func plaza(p) -> void:
 			p.bench(Vector3(float(x),0,float(z)))
 			tree(p,float(x),float(z)+1.5,3.7)
 		p.lamp(Vector3(float(x),0,27))
-	sign(p,"ЦЕНТРАЛЬНАЯ ПЛОЩАДЬ",Vector3(0,2.65,20))
+	landmark_sign(p,"ЦЕНТРАЛЬНАЯ ПЛОЩАДЬ",Vector3(0,2.65,20))
 
 static func gang(p, x: float, title: String, color: Color) -> void:
 	surface(p,x,48,25,16,Color("#665f59"))
@@ -236,7 +236,7 @@ static func gang(p, x: float, title: String, color: Color) -> void:
 		p.obstacle(pos,Vector2(2.1,1.3))
 		p.bench(Vector3(x+float(dx),0,44))
 		p.lamp(Vector3(x+float(dx),0,42))
-	sign(p,title,Vector3(x,3.7,54.4),color.lightened(0.65))
+	landmark_sign(p,title,Vector3(x,3.7,54.4),color.lightened(0.65))
 
 static func arena(p) -> void:
 	surface(p,0,48,14,16,Color("#77756d"))
@@ -245,4 +245,4 @@ static func arena(p) -> void:
 		for z in [43.0,53.0]:
 			p.lamp(Vector3(float(x),0,float(z)))
 		p.bench(Vector3(float(x),0,51))
-	sign(p,"АРЕНА / ТУРНИРЫ",Vector3(0,2.8,42))
+	landmark_sign(p,"АРЕНА / ТУРНИРЫ",Vector3(0,2.8,42))
