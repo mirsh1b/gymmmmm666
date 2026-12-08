@@ -1793,6 +1793,31 @@ func snapshots() -> Array:
 		result.append([pos.x,pos.y,pos.z,float(a.yaw),int(mounted),int(a.ex),float(a.height),clampf(float(a.sway),0.0,1.0),clampf(float(a.form),0.0,1.0),float(a.kg),int(a.grip),int(str(a.phase) in ["fall","failed"]),smoothstep(0.0,1.0,float(a.blend)),p.growth,int(p.hair),float(a.fall) if str(a.phase)=="fall" else float(a.air),float(a.speed),int(a.reps),float(a.hold)])
 	return result
 
+# Short path lookahead only affects head/torso anticipation and clip matching.
+# Host uses Vector3 waypoints; guests receive the existing encoded arrays.
+func visual_gait_intent(state: Array,a: Dictionary) -> float:
+	if state.size()!=19 or str(a.get("phase","")) not in ["walk","social_walk"] or float(state[16])<0.15:
+		return 0.0
+	var points: Variant=a.get("path",[])
+	if not points is Array or points.is_empty():
+		return 0.0
+	var origin:=Vector3(float(state[0]),float(state[1]),float(state[2]))
+	for i in range(mini(4,points.size())):
+		var raw: Variant=points[i]
+		var goal: Vector3
+		if raw is Vector3:
+			goal=raw
+		elif raw is Array and raw.size()==3:
+			goal=decode_vector(raw)
+		else:
+			continue
+		var delta: Vector3=goal-origin
+		delta.y=0.0
+		if delta.length_squared()<0.16:
+			continue
+		return wrapf(atan2(-delta.x,-delta.z)-float(state[3]),-PI,PI)
+	return 0.0
+
 func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_metadata: bool = true) -> void:
 	if not valid_profiles(ps) or states.size()!=COUNT:
 		return
@@ -1837,6 +1862,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			actors[i].actor.anatomical_model.set_face_damage(p.get("face_damage",[]))
 			actors[i].actor.anatomical_model.set_physique(p.get("physique",{}),p.growth,i)
 			actors[i].actor.set_gait_fatigue(Life.fatigue(p)/100.0)
+			actors[i].actor.set_gait_intent(visual_gait_intent(state,social_state))
 			var pump: Array=Physique.clean_pump(p.get("local_pump",[]))
 			actors[i].actor.anatomical_model.set_physiology(pump,clampf(float(p.fatigue.max())/100.0,0.0,1.0))
 			actors[i].actor.anatomical_model.set_visual_pump(float(pump.max()))

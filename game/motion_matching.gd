@@ -20,6 +20,7 @@ var serial := 0
 var recent: Array[int] = []
 var mix := 0.64
 var scans := 0
+var base_descriptors: Array[PackedFloat32Array] = []
 var transition_id := -1
 var transition_age := 0.0
 var transition_scale := 0.0
@@ -87,26 +88,39 @@ func reset(clear_history: bool=false) -> void:
 	moving_gate=false
 	stop_armed=false
 	if clear_history:
+		base_descriptors.clear()
 		last_transition_id=-1
 		recent.clear()
 		serial=0
 
+static func blended_distance(candidate: PackedFloat32Array,base: PackedFloat32Array,actual: PackedFloat32Array,amount: float) -> float:
+	var total:=0.0
+	for i in range(candidate.size()):
+		var d: float=lerpf(base[i],candidate[i],amount)-actual[i]
+		total+=d*d
+	return total/maxf(1.0,float(candidate.size()))
+
 func choose(base: Dictionary,side: int,speed: float,turn: float,accel: float,fatigue: float,style: int,identity: int) -> int:
 	prepare_database()
-	var base_feature:=feature(base,side)
+	if base_descriptors.is_empty():
+		base_descriptors.append(feature(base,0))
+		base_descriptors.append(feature(base,1))
+	var base_feature: PackedFloat32Array=base_descriptors[side]
 	var prior: PackedFloat32Array=base_feature
 	if current_id>=0:
-		prior=descriptors[current_id*2+side].duplicate()
-		if previous_id>=0 and blend<1.0:
-			var before: PackedFloat32Array=descriptors[previous_id*2+side]
-			for i in range(prior.size()):
-				prior[i]=lerpf(before[i],prior[i],smoothstep(0.0,1.0,blend))
+		var current: PackedFloat32Array=descriptors[current_id*2+side]
+		var before: PackedFloat32Array=descriptors[previous_id*2+side] if previous_id>=0 else base_feature
+		prior=base_feature.duplicate()
+		var w: float=weight()
+		for i in range(prior.size()):
+			prior[i]=lerpf(base_feature[i],lerpf(before[i],current[i],w),mix)
 	# Source actor walked much more slowly than the playable game character.
 	# Compare normalized pace, never apply capture root motion to gameplay.
 	var wanted_speed: float=clampf(speed/2.6*1.48,0.38,1.55)
 	var wanted_turn: float=clampf(turn*0.52,-1.7,1.7)
 	var wanted_accel: float=clampf(accel*0.40,-1.8,1.8)
 	var family:=family_for_style(style)
+	var target_mix: float=0.66 if family==0 else 0.44
 	var best: float=INF
 	var selected: int=-1
 	for id in range(Bank.CLIPS.size()):
@@ -121,7 +135,7 @@ func choose(base: Dictionary,side: int,speed: float,turn: float,accel: float,fat
 		var preferred_stance: float=clampf(float(base.stance)+fatigue*0.025,0.55,0.65)
 		var stance_error: float=(float(clip.stance)-preferred_stance)/0.10
 		var cost: float=0.42*speed_error*speed_error+0.52*turn_error*turn_error+0.16*accel_error*accel_error+0.11*stance_error*stance_error
-		cost+=distance(d,prior)*1.25+distance(d,base_feature)*0.30
+		cost+=blended_distance(d,base_feature,prior,target_mix)*1.25+distance(d,base_feature)*0.30
 		if clip_family!=family:
 			cost+=0.54
 		if id==current_id:

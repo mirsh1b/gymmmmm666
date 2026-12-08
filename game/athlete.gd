@@ -186,6 +186,9 @@ func set_height_cm(value: Variant) -> void:
 		hanging.scale=Vector3.ONE/stature_scale
 
 func _ready() -> void:
+	# One shared read-only database, initialized on the scene thread before
+	# any NPC body-model worker jobs. No first-stride initialization spike.
+	MotionMatching.prepare_database()
 	anatomical_model = BodyModel.new()
 	anatomical_model.name = "AthleteBody"
 	add_child(anatomical_model)
