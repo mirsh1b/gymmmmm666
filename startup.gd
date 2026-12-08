@@ -13,10 +13,17 @@ var starting := false
 var store: Slots = Slots.new()
 var online: OnlineClient
 var connection_screen: Label
+const LocalHost=preload("res://pc_local_host.gd")
+var local_host: LocalHost
 
 func _ready() -> void:
 	if Desktop.native_display():
 		add_child(Desktop.new())
+		local_host=LocalHost.new()
+		add_child(local_host)
+		local_host.ready_to_connect.connect(local_host_ready)
+		local_host.failed.connect(local_host_failed)
+		local_host.stopped.connect(local_host_stopped)
 	if OS.has_feature("web"):
 		setup_connection()
 		online.connect_browser()
@@ -38,8 +45,33 @@ func setup_connection() -> void:
 	online.save_failed.connect(online_save_failed)
 	online.saves_confirmed.connect(online_saves_confirmed)
 
+func start_local_host(address: String,port: int) -> void:
+	if not is_instance_valid(local_host) or is_instance_valid(online) or starting or is_instance_valid(game):
+		return
+	var error:=local_host.launch(address,port)
+	if not error.is_empty():
+		menu.notice.text=error
+		return
+	menu.cards.process_mode=Node.PROCESS_MODE_DISABLED
+	menu.notice.text="Запуск локального сервера…"
+
+func local_host_ready(host_link: String,_guest_link: String) -> void:
+	connect_desktop(host_link)
+
+func local_host_failed(reason: String) -> void:
+	if is_instance_valid(menu) and not is_instance_valid(game) and not is_instance_valid(online):
+		menu.cards.process_mode=Node.PROCESS_MODE_INHERIT
+		menu.notice.text=reason
+
+func local_host_stopped() -> void:
+	if is_instance_valid(menu) and not is_instance_valid(online) and not is_instance_valid(game):
+		menu.cards.process_mode=Node.PROCESS_MODE_INHERIT
+		menu.notice.text="Сервер остановлен. Сетевые сохранения сохранены отдельно."
+
 func connect_desktop(link: String) -> void:
 	if OS.has_feature("web") or starting or is_instance_valid(game) or is_instance_valid(online):
+		return
+	if is_instance_valid(local_host) and local_host.state in ["starting","stopping"]:
 		return
 	var parsed:=DesktopConnection.parse_link(link)
 	var build:=DesktopConnection.revision()
@@ -60,8 +92,11 @@ func offline_menu() -> void:
 		if not online.pending_operations.is_empty():
 			menu.notice.text="Дождись подтверждения сохранения сервером."
 			return
+		online.peer.close()
 		online.queue_free()
 		online=null
+	if is_instance_valid(local_host):
+		local_host.request_stop()
 	if is_instance_valid(connection_screen):
 		connection_screen.queue_free()
 		connection_screen=null
@@ -89,6 +124,8 @@ func online_failed(reason: String) -> void:
 		if is_instance_valid(connection_screen):
 			connection_screen.queue_free()
 			connection_screen=null
+		if is_instance_valid(local_host):
+			local_host.request_stop()
 		menu.cards.process_mode=Node.PROCESS_MODE_INHERIT
 		menu.notice.text=reason+" Проверь версию ПК-сборки и сервер."
 		return
@@ -118,13 +155,18 @@ func build_menu() -> void:
 	menu = SaveMenu.new()
 	menu.store = store
 	menu.desktop_online=is_instance_valid(online) and online.ready_online
+	menu.host_available=is_instance_valid(local_host) and local_host.available()
+	menu.local_hosting=menu.desktop_online and is_instance_valid(local_host) and local_host.state=="running"
+	if menu.local_hosting:
+		menu.guest_invitation=local_host.invitation
+	menu.host_requested.connect(start_local_host)
 	menu.connect_requested.connect(connect_desktop)
 	menu.offline_requested.connect(offline_menu)
 	menu.slot_selected.connect(start_slot)
 	add_child(menu)
 
 func start_slot(slot: int) -> void:
-	if starting or is_instance_valid(game) or not menu.store.valid_slot(slot):
+	if starting or is_instance_valid(game) or menu.cards.process_mode==Node.PROCESS_MODE_DISABLED or not menu.store.valid_slot(slot):
 		return
 	starting = true
 	menu.notice.text = "Загрузка спортсмена %02d…" % (slot + 1)

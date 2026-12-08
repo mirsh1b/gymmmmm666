@@ -1,9 +1,10 @@
 name: Windows PC build and premium combat regression
 on:
   push:
-    branches: [main, pc-combat-premium]
+    branches: [main, pc-combat-premium, pc-integrated-host]
     paths:
       - '**.gd'
+      - 'online/**'
       - 'project.godot'
       - 'export_presets.cfg'
       - '.github/workflows/pc-build.yml'
@@ -11,7 +12,33 @@ on:
 permissions:
   contents: read
 jobs:
+  host:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r online/requirements.txt "pyinstaller>=6.10,<7"
+      - name: Test server protocol
+        run: |
+          cd online
+          python -m unittest -v test_host test_arena test_embedded_host
+      - name: Build self-contained Windows server
+        run: pyinstaller --noconfirm --clean --onefile --noconsole --name DvorServer --paths online online/embedded_host.py
+      - name: Test the actual packaged server
+        shell: pwsh
+        run: |
+          $env:DVOR_TEST_HELPER = (Resolve-Path dist/DvorServer.exe).Path
+          cd online
+          python -m unittest -v test_embedded_host
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DvorServer-Windows-x64
+          path: dist/DvorServer.exe
   desktop:
+    needs: host
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -32,7 +59,7 @@ jobs:
           set -o pipefail
           Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
-          for test in pc_combat_test desktop_connection_test combat_contact_rig_test combat_animation_test startup_test; do
+          for test in pc_local_host_test pc_combat_test desktop_connection_test combat_contact_rig_test combat_animation_test startup_test; do
             timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/$test.gd 2>&1 | tee /tmp/$test.log
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/$test.log; then exit 1; fi
           done
@@ -46,6 +73,10 @@ jobs:
           test -s pc-dist/Dvor.exe
           echo "$GITHUB_SHA" > pc-dist/version.txt
           cp docs/PC_EDITION.md pc-dist/README.md
+      - uses: actions/download-artifact@v4
+        with:
+          name: DvorServer-Windows-x64
+          path: pc-dist/
       - uses: actions/upload-artifact@v4
         with:
           name: Dvor-Windows-x64
