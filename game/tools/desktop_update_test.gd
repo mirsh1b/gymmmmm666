@@ -8,6 +8,7 @@ func check(ok: bool,reason: String) -> void:
 		failures+=1
 		push_error(reason)
 func feed(updater: Node,data: Dictionary) -> void:
+	updater.request_state="release"
 	updater.checked(HTTPRequest.RESULT_SUCCESS,200,PackedStringArray(),JSON.stringify(data).to_utf8_buffer())
 func _run() -> void:
 	var updater:=Update.new()
@@ -54,7 +55,11 @@ func _run() -> void:
 	damaged.store_string("damaged")
 	damaged.close()
 	check(updater.needs_update(manifest),"Corrupted PCK triggers repair at same build")
-	check(updater.evaluate_manifest(manifest) and updater.pending_tag=="dvor-win-11-"+sha,"Same build can repair damaged files")
+	var manifest_body: PackedByteArray=JSON.stringify(manifest).to_utf8_buffer()
+	updater.release_assets["update.json"]=manifest_body.size()
+	updater.request_state="manifest"
+	updater.checked(HTTPRequest.RESULT_SUCCESS,200,PackedStringArray(),manifest_body)
+	check(updater.update_ready and updater.pending_tag=="dvor-win-11-"+sha,"Same build can repair damaged files")
 	var cleanup_dir: String=updater.root_dir
 	updater.queue_free()
 	await process_frame
