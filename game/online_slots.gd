@@ -66,15 +66,11 @@ func write_meta(slot: int, data: Dictionary) -> Error:
 	var err:=mirror.write_document(tmp,data)
 	if err!=OK:
 		return err
-	if FileAccess.file_exists(path):
-		var previous:=read_meta(slot)
-		err=mirror.write_document(path+".bak",previous)
-		if err!=OK:
-			return err
-	else:
-		err=mirror.write_document(path+".bak",data)
-		if err!=OK:
-			return err
+	# Keep the latest journal state in the recovery copy. In particular, a
+	# pending deletion tombstone must survive a damaged primary metadata file.
+	err=mirror.write_document(path+".bak",data)
+	if err!=OK:
+		return err
 	err=mirror.remove_file(path)
 	if err!=OK:
 		return err
