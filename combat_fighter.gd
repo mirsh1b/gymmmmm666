@@ -24,6 +24,11 @@ var regen_delay := 0.0
 var guarding := false
 var side := 1
 var hits := 0
+# Presentation only: capture the actual contact pose for each KO.
+var ko_source: Dictionary = {}
+var ko_side := 1.0
+var ko_heavy := false
+var ko_landed := false
 
 static func channel(values: Array, i: int, fallback: float) -> float:
 	if i>=values.size() or not (values[i] is float or values[i] is int):
@@ -62,6 +67,10 @@ func configure(p: Dictionary) -> void:
 	regen_delay = 0.0
 	side = 1
 	hits = 0
+	ko_source.clear()
+	ko_side = 1.0
+	ko_heavy = false
+	ko_landed = false
 
 func spend(cost: float) -> bool:
 	if stamina+0.0001<cost:
@@ -156,6 +165,7 @@ func receive(amount: float, heavy: bool, facing: bool = true) -> String:
 		emitted = true
 		regen_delay = maxf(regen_delay,0.48)
 	if health<=0.0:
+		ko_heavy = heavy
 		state = KO
 		age = 0.0
 		guarding = false

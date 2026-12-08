@@ -1,11 +1,12 @@
 extends RefCounted
 const Fighter = preload("res://combat_fighter.gd")
+const Knockout = preload("res://combat_knockout.gd")
 
 # Uses the existing procedural skeleton and all six muscle morph channels.
 # No changes to the walk/exercise animator are required.
 static func pose(actor, fighter, muscles: Array, clock: float, movement: float, dt: float, blend: float, fall: float) -> void:
 	if fighter.state==Fighter.KO:
-		actor.fall_pose(clampf(fall/0.75,0.0,1.0),muscles)
+		Knockout.pose(actor,fighter,muscles,fall)
 		return
 	actor.motion_mode = -4
 	var b := sin(clock*3.1)*0.012

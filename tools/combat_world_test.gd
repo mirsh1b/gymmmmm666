@@ -41,12 +41,25 @@ func _run() -> void:
 			for i in range(120):
 				g.combat.step(1.0/60.0)
 			check(g.combat.opponent.position.distance_to(g.athlete.position)>=0.70,"fighters do not overlap")
-			g.combat.enemy.receive(10000.0,true)
+			g.athlete.position = g.combat.center+Vector3(-0.5,0,0)
+			g.combat.opponent.position = g.combat.center+Vector3(0.5,0,0)
+			g.athlete.rotation.y = -PI*0.5
+			g.combat.opponent.rotation.y = PI*0.5
+			g.combat.enemy.state = Fighter.IDLE
+			g.combat.enemy.guarding = false
+			g.combat.enemy.health = 1.0
+			g.combat.attack(g.combat.player,g.combat.enemy,g.athlete,g.combat.opponent,Fighter.HEAVY,true)
+			check(g.combat.effects.droplets.size()>0,"KO contact creates bounded cosmetic droplets")
+			check(not g.combat.enemy.ko_source.is_empty(),"KO captures the exact contact pose")
 			g.combat.step(1.0/60.0)
 			check(not g.combat.result.is_empty(),"KO ends fight")
-			for i in range(65):
+			for i in range(100):
 				g.combat.step(1.0/60.0)
+			check(g.combat.enemy.ko_landed,"ground contact fires once")
+			check(g.combat.opponent.last_pose.head.y<0.35,"KO ends on the ground")
+			check(g.combat.effects.droplets.size()<=56 and g.combat.effects.marks.size()<=24,"FX limits")
 			g.combat.stop()
+			check(not is_instance_valid(g.combat.effects),"FX detached on exit")
 			check(not g.combat.active and g.hud_root.visible and not g.combat.hud.visible,"exit restores UI")
 			check(g.athlete.position.is_equal_approx(old),"exit restores position")
 			check(g.strength==strength and g.fatigue==old_fatigue,"practice leaves workout stats unchanged")

@@ -1,7 +1,7 @@
 name: Combat foundation tests
 on:
   push:
-    branches: [main, combat-foundation-1-0]
+    branches: [main, combat-foundation-1-0, combat-knockout-fx]
     paths:
       - '**.gd'
       - '**.tscn'
