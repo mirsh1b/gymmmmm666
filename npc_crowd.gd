@@ -965,13 +965,14 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 		return true
 	var goal: Vector3=points[0]
 	# Replan saved paths and paths made before the ring was reserved.
-	if ring_segment_blocked(pos,goal):
+	if ring_segment_blocked(pos,goal) or not clear_view(pos,goal):
 		a.path=route(pos,Vector3(points[-1]))
 		points=a.path
 		a.speed=0.0
 		while not points.is_empty() and pos.distance_to(Vector3(points[0]))<0.035:
 			points.pop_front()
-		if points.is_empty() or ring_segment_blocked(pos,Vector3(points[0])):
+		if points.is_empty() or ring_segment_blocked(pos,Vector3(points[0])) or not clear_view(pos,Vector3(points[0])):
+			clear_arena_spectator(i)
 			a.path=[]
 			a.phase="rest"
 			a.station=-1
@@ -1004,7 +1005,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 	while not points.is_empty() and budget>0.0:
 		goal=points[0]
 		var distance:=pos.distance_to(goal)
-		if ring_segment_blocked(pos,goal):
+		if ring_segment_blocked(pos,goal) or not clear_view(pos,goal):
 			# Stop at a safe corner; replan on the next simulation step.
 			break
 		if distance<=budget:
@@ -1016,7 +1017,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 			budget=0.0
 	if i<traffic.size() and remaining>1.1 and not points.is_empty() and is_instance_valid(owner_game):
 		var adjusted:=pos+traffic[i]*dt
-		if not owner_game.walk_blocked(adjusted) and not ring_segment_blocked(pos,adjusted):
+		if not owner_game.walk_blocked(adjusted) and not ring_segment_blocked(pos,adjusted) and clear_view(pos,adjusted):
 			pos=adjusted
 	var moved:=pos-Vector3(a.pos)
 	if moved.length_squared()>0.0000001:
@@ -1117,7 +1118,7 @@ func open_cell(p: Vector3) -> Vector2i:
 	var id := cell(p)
 	if cell_available(id):
 		return id
-	var best:=Vector2i.ZERO
+	var best:=id
 	var distance:=INF
 	# Nearest valid cell rather than the first corner of a search square.
 	# Eight cells also suffice to relocate an old checkpoint at ring centre.
@@ -1134,11 +1135,40 @@ func open_cell(p: Vector3) -> Vector2i:
 
 # Repair legacy checkpoints and release fighters to the nearest free
 # walkway when their bout ends. An active bout bypasses this function.
+func arena_exit_point(i: int,origin: Vector3) -> Vector3:
+	# Spread released fighters and legacy residents across reachable walkways.
+	# Two occupants of the same ring centre must never be ejected to one cell.
+	var center: Vector3=ArenaWire.CENTERS[0] if origin.distance_squared_to(ArenaWire.CENTERS[0])<origin.distance_squared_to(ArenaWire.CENTERS[1]) else ArenaWire.CENTERS[1]
+	var best:=origin
+	var best_score:=INF
+	for shell in range(3):
+		for step in range(24):
+			var angle:=TAU*float((step+i*7)%24)/24.0
+			var raw: Vector3=center+Vector3(cos(angle),0,sin(angle))*(RING_NAV_CLEARANCE+0.45+float(shell)*0.65)
+			var c:=cell(raw)
+			if not cell_available(c): continue
+			var candidate:=Vector3(float(c.x)*0.5,0,float(c.y)*0.5)
+			if ring_blocked(candidate,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and owner_game.walk_blocked(candidate)): continue
+			var score:=origin.distance_squared_to(candidate)
+			for j in range(agents.size()):
+				if j==i: continue
+				var other: Dictionary=agents[j]
+				var gap:=candidate.distance_to(Vector3(other.pos))
+				if gap<1.10: score+=100.0+(1.10-gap)*100.0
+				if int(other.get("arena_ring",-1))>=0 and not other.path.is_empty() and candidate.distance_to(Vector3(other.path[-1]))<1.10:
+					score+=100.0
+			for point in human_points.values():
+				if candidate.distance_to(Vector3(point))<1.10: score+=100.0
+			if score<best_score:
+				best_score=score
+				best=candidate
+	return best
+
 func evacuate_ring(i: int) -> void:
 	var a: Dictionary=agents[i]
 	if not ring_blocked(a.pos):
 		return
-	var destination: Vector3=safe_destination(a.pos)
+	var destination:=arena_exit_point(i,Vector3(a.pos))
 	if ring_blocked(destination):
 		return
 	var moving: bool=str(a.phase) in ["walk","social_walk"] and not a.path.is_empty()
@@ -1147,6 +1177,7 @@ func evacuate_ring(i: int) -> void:
 	a.speed=0.0
 	a.path=route(destination,goal) if moving else []
 	if moving and a.path.is_empty():
+		clear_arena_spectator(i)
 		a.phase="rest"
 		a.station=-1
 		a.social_kind=""
@@ -1202,6 +1233,21 @@ func route(from: Vector3,to: Vector3) -> Array:
 	var forbidden: bool=ring_blocked(to,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and owner_game.walk_blocked(to))
 	var start:=open_cell(from)
 	var end:=open_cell(to)
+	if not cell_available(start) or not cell_available(end): return []
+	var start_point:=Vector3(float(start.x)*0.5,0,float(start.y)*0.5)
+	if not ring_blocked(from) and (ring_segment_blocked(from,start_point) or not clear_view(from,start_point)):
+		var origin:=cell(from)
+		var best_distance:=INF
+		for x in range(-4,5):
+			for z in range(-4,5):
+				var candidate:=origin+Vector2i(x,z)
+				if not cell_available(candidate): continue
+				var p:=Vector3(float(candidate.x)*0.5,0,float(candidate.y)*0.5)
+				var d:=from.distance_squared_to(p)
+				if d<best_distance and not ring_segment_blocked(from,p) and clear_view(from,p):
+					best_distance=d
+					start=candidate
+		if best_distance==INF: return []
 	var result: Array=cached_route(start,end)
 	if result.is_empty() and forbidden:
 		var candidates: Array=[]
@@ -1279,6 +1325,9 @@ func pick_station(ex: int, i: int, humans: Array) -> int:
 func begin_plan(i: int, humans: Array) -> void:
 	var p: Dictionary = profiles[i]
 	var a: Dictionary = agents[i]
+	if Gangs.reserved(self,i) or int(a.get("arena_ring",-1))>=0 or bool(a.get("arena_fighting",false)) or talk_busy(i) or str(a.social_kind)=="arena_prepare":
+		a.timer=2.0
+		return
 	var ex := Social.planned_exercise(p)
 	var id := -1 if Train.is_floor(ex) else pick_station(ex,i,humans)
 	if not Train.is_floor(ex) and id<0:
@@ -1424,10 +1473,17 @@ func simulate(dt: float, humans: Array) -> void:
 						if f.size()>=10:
 							p.face_damage=FaceDamage.clean(f[9])
 				continue
-			elif bool(a.get("arena_fighting",false)):
-				a.erase("arena_fighting")
-				a.phase="rest"
-				a.timer=8.0
+		if bool(a.get("arena_fighting",false)):
+			a.erase("arena_fighting")
+			a.phase="rest"
+			a.social_kind=""
+			a.station=-1
+			a.path=[]
+			a.speed=0.0
+			a.height=0.0
+			a.blend=0.0
+			a.timer=8.0
+			a.arena_cooldown=maxf(20.0,float(a.get("arena_cooldown",0.0)))
 		# Only the live arena slot above may occupy a ring. Includes old saves,
 		# post-fight residents, and non-participating spectators.
 		if navigation_ready:
