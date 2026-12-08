@@ -754,7 +754,9 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 			a.timer=1.0
 			return false
 		goal=points[0]
-	var remaining:=pos.distance_to(Vector3(points[-1]))
+	var remaining: float=pos.distance_to(Vector3(points[0]))
+	for k in range(1,points.size()):
+		remaining+=Vector3(points[k-1]).distance_to(Vector3(points[k]))
 	var desired:=minf(limit,sqrt(2.0*4.0*remaining))
 	# Only the authoritative simulation decides when to jog: open long
 	# routes, sufficient recovery, and a straight next segment. Slow down
@@ -954,32 +956,53 @@ func build_home_points() -> void:
 		rest_points.append(Vector3(float(c.x)*0.5,0,float(c.y)*0.5))
 
 func route(from: Vector3,to: Vector3) -> Array:
-	# Do not append the original forbidden destination after A* found a
-	# safe end cell (the old code did exactly that for blocked points).
-	if ring_blocked(to,RING_NAV_CLEARANCE):
-		to=safe_destination(to)
-	var start := open_cell(from)
-	var end := open_cell(to)
-	var key := "%s:%s"%[str(start),str(end)]
+	# Blocked targets (including rings) must resolve to a reachable cell,
+	# not simply the nearest free cell, which may be on an isolated island.
+	var forbidden: bool=ring_blocked(to,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and owner_game.walk_blocked(to))
+	var start:=open_cell(from)
+	var end:=open_cell(to)
+	var key: String="%s:%s"%[str(start),str(end)]
 	if not route_cache.has(key):
 		if route_cache.size()>=256:
 			route_cache.clear()
-		var path: Array = []
-		var last_direction:=Vector2i.ZERO
-		var previous:=start
-		for id in grid.get_id_path(start,end):
-			var point:=Vector3(float(id.x)*0.5,0,float(id.y)*0.5)
-			var direction: Vector2i=id-previous
-			if path.size()>1 and direction==last_direction:
-				path[path.size()-1]=point
-			else:
-				path.append(point)
-			last_direction=direction
-			previous=id
-		route_cache[key]=path
-	var result: Array = route_cache[key].duplicate()
-	if not result.is_empty() and not ring_segment_blocked(Vector3(result[-1]),to):
+		route_cache[key]=compress_route(grid.get_id_path(start,end))
+	var result: Array=route_cache[key].duplicate()
+	if result.is_empty() and forbidden:
+		var candidates: Array=[]
+		var goal:=cell(to)
+		for x in range(-10,11):
+			for z in range(-10,11):
+				var candidate:=goal+Vector2i(x,z)
+				if candidate!=end and cell_available(candidate):
+					var score:=Vector2(float(candidate.x)*0.5-to.x,float(candidate.y)*0.5-to.z).length_squared()
+					candidates.append([score,candidate])
+		candidates.sort_custom(func(a,b): return float(a[0])<float(b[0]))
+		for item in candidates.slice(0,32):
+			var candidate: Vector2i=item[1]
+			var candidate_key: String="%s:%s"%[str(start),str(candidate)]
+			if not route_cache.has(candidate_key):
+				route_cache[candidate_key]=compress_route(grid.get_id_path(start,candidate))
+			result=route_cache[candidate_key].duplicate()
+			if not result.is_empty():
+				break
+	# Never append a physical obstacle or an original forbidden goal.
+	if not forbidden and not result.is_empty() and not ring_segment_blocked(Vector3(result[-1]),to) and clear_view(Vector3(result[-1]),to):
 		result.append(to)
+	return result
+
+func compress_route(ids: Array[Vector2i]) -> Array:
+	var result: Array=[]
+	var last_direction:=Vector2i.ZERO
+	var previous:=Vector2i.ZERO
+	for id in ids:
+		var point:=Vector3(float(id.x)*0.5,0,float(id.y)*0.5)
+		var direction: Vector2i=id-previous
+		if result.size()>1 and direction==last_direction:
+			result[result.size()-1]=point
+		else:
+			result.append(point)
+		last_direction=direction
+		previous=id
 	return result
 
 func occupied() -> Array:
