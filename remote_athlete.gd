@@ -119,6 +119,24 @@ func _process(dt: float) -> void:
 			actor.pose(pose_ex, h, float(snapshot[7]), float(snapshot[8]), float(snapshot[9]), muscles, int(snapshot[10]), bool(int(snapshot[11])), blend_value, dt)
 	else:
 		actor.walk(dt, speed_value, muscles)
+		if npc:
+			apply_social_pose(dt,muscles)
+
+var social_state: Dictionary = {}
+var social_prop: MeshInstance3D
+var social_pose_blend := 0.0
+
+func set_social(data: Dictionary) -> void:
+	social_state=data
+	visible=not bool(data.get("away",false))
+	var kind: String=str(data.get("social_kind",""))
+	if not kind.is_empty() and str(data.get("phase","")) in ["social","social_walk"]:
+		var caption: String=preload("res://npc_social.gd").activity_label(kind)
+		if float(data.get("speech_left",0.0))>0.0:
+			caption=str(data.get("speech",""))
+		tag.text=tag.text.split("\n")[0]+"\n"+caption
+	elif float(data.get("speech_left",0.0))>0.0:
+		tag.text=tag.text.split("\n")[0]+"\n"+str(data.get("speech",""))
 
 func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false) -> void:
 	npc=true
@@ -144,3 +162,47 @@ func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, dir
 		tag.font_size = 34
 	var label_y := 2.95 if int(value[4])==1 and int(value[5]) in [0,2,3,4,7,8,9] else 2.1
 	tag.position.y = label_y
+
+func apply_social_pose(dt: float,muscles: Array) -> void:
+	var kind: String=str(social_state.get("social_kind",""))
+	var active: bool=str(social_state.get("phase",""))=="social" and kind in ["warmup","water","phone","sit","chat","watch","invite"]
+	social_pose_blend=move_toward(social_pose_blend,1.0 if active else 0.0,dt*4.0)
+	if not active:
+		if is_instance_valid(social_prop):
+			social_prop.hide()
+		return
+	var target: Dictionary=actor.standing_targets()
+	var elapsed: float=float(social_state.get("social_time",0.0))
+	var wave: float=sin(elapsed*3.0)
+	match kind:
+		"warmup":
+			target.hands=[Vector3(-0.49,1.28+0.28*wave,-0.05),Vector3(0.49,1.28+0.28*wave,-0.05)]
+		"phone":
+			target.hands=[Vector3(-0.15,1.20,-0.35),Vector3(0.10,1.18,-0.35)]
+			target.head=Vector3(0,1.64,-0.10)
+		"water":
+			target.hands[1]=Vector3(0.13,lerpf(1.0,1.62,smoothstep(0.0,0.7,elapsed)*(1.0-smoothstep(2.6,3.8,elapsed))),-0.18)
+		"sit":
+			target.hip=Vector3(0,0.49,0)
+			target.shoulder=Vector3(0,0.965,0)
+			target.head=Vector3(0,1.24,0)
+			target.knees=[Vector3(-0.13,0.48,-0.41),Vector3(0.13,0.48,-0.41)]
+			target.ankles=[Vector3(-0.13,0.08,-0.44),Vector3(0.13,0.08,-0.44)]
+			target.hands=[Vector3(-0.18,0.53,-0.29),Vector3(0.18,0.53,-0.29)]
+		"chat","invite":
+			target.hands[1]=Vector3(0.34,1.08+0.09*wave,-0.27)
+		"watch":
+			target.hands=[Vector3(-0.13,1.14,-0.18),Vector3(0.13,1.12,-0.18)]
+	var pose: Dictionary=actor.blend_targets(actor.last_pose,target,social_pose_blend)
+	actor.draw_targets(pose,muscles,-1,0,0.0)
+	if not is_instance_valid(social_prop):
+		social_prop=MeshInstance3D.new()
+		actor.add_child(social_prop)
+		social_prop.mesh=BoxMesh.new()
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color=Color("#34404b")
+		social_prop.material_override=mat
+	social_prop.visible=kind in ["phone","water"]
+	if social_prop.visible:
+		social_prop.position=Vector3(pose.hands[1])
+		social_prop.scale=Vector3(0.07,0.14,0.025) if kind=="phone" else Vector3(0.07,0.19,0.07)

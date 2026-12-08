@@ -1,10 +1,25 @@
 extends Node3D
 const Surface = preload("res://weather_surface.gdshader")
 const WEATHER_NAMES = ["Ясно", "Дождь", "Снег"]
-const QUALITY_NAMES = ["Низкая", "Средняя", "Высокая"]
+const BodyModel = preload("res://body_model.gd")
+const QUALITY_NAMES = ["Низкая", "Средняя", "Высокая", "Ультра"]
+const SCALE_VALUES = [0.75,0.85,1.0,1.15]
+const SHADOW_DISTANCES = [0.0,23.0,42.0,56.0]
+const PRESETS = [
+	[0,0,0,0,false],
+	[1,1,1,1,true],
+	[2,2,2,2,true],
+	[3,3,2,3,true]
+]
 const SETTINGS_PATH = "user://visual_settings.cfg"
 var mode := 0
-var quality := 1
+var quality := 2
+var skin_detail := 2
+var shadow_quality := 2
+var aa_quality := 2
+var scale_index := 2
+var show_veins := true
+var custom_quality := false
 var environment: Environment
 var sun: DirectionalLight3D
 var sky_material: ProceduralSkyMaterial
@@ -79,23 +94,59 @@ func load_preferences() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
 		var w: Variant = cfg.get_value("visual", "weather", 0)
-		var q: Variant = cfg.get_value("visual", "quality", 1)
-		mode = clampi(int(w), 0, 2) if w is int else 0
-		quality = clampi(int(q), 0, 2) if q is int else 1
+		var q: Variant = cfg.get_value("visual", "quality", 2)
+		mode = clampi(int(w),0,2) if w is int else 0
+		quality = clampi(int(q),0,3) if q is int else 2
+	apply_preset_values(quality)
+	if cfg.has_section("graphics"):
+		custom_quality = bool(cfg.get_value("graphics","custom",false))
+		if custom_quality:
+			skin_detail = clampi(int(cfg.get_value("graphics","skin",skin_detail)),0,3)
+			shadow_quality = clampi(int(cfg.get_value("graphics","shadows",shadow_quality)),0,3)
+			aa_quality = clampi(int(cfg.get_value("graphics","aa",aa_quality)),0,2)
+			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,3)
+			show_veins = bool(cfg.get_value("graphics","veins",show_veins))
 	apply_visuals()
 
 func save_preferences() -> Error:
 	var cfg := ConfigFile.new()
 	cfg.set_value("visual", "weather", mode)
 	cfg.set_value("visual", "quality", quality)
+	cfg.set_value("graphics","custom",custom_quality)
+	cfg.set_value("graphics","skin",skin_detail)
+	cfg.set_value("graphics","shadows",shadow_quality)
+	cfg.set_value("graphics","aa",aa_quality)
+	cfg.set_value("graphics","scale",scale_index)
+	cfg.set_value("graphics","veins",show_veins)
 	return cfg.save(SETTINGS_PATH)
 
 func set_weather(value: int) -> void:
 	mode = clampi(value, 0, 2)
 	apply_visuals()
 
+func apply_preset_values(value: int) -> void:
+	quality = clampi(value,0,3)
+	var settings: Array = PRESETS[quality]
+	skin_detail = int(settings[0])
+	shadow_quality = int(settings[1])
+	aa_quality = int(settings[2])
+	scale_index = int(settings[3])
+	show_veins = bool(settings[4])
+	custom_quality = false
+
 func set_quality(value: int) -> void:
-	quality = clampi(value, 0, 2)
+	apply_preset_values(value)
+	apply_visuals()
+
+func set_graphics_option(option: String, value: int) -> void:
+	match option:
+		"skin": skin_detail = clampi(value,0,3)
+		"shadows": shadow_quality = clampi(value,0,3)
+		"aa": aa_quality = clampi(value,0,2)
+		"scale": scale_index = clampi(value,0,3)
+		"veins": show_veins = value!=0
+		_: return
+	custom_quality = true
 	apply_visuals()
 
 func apply_visuals() -> void:
@@ -105,22 +156,22 @@ func apply_visuals() -> void:
 	var horizon := Color("#d3e2ed")
 	var ambient := Color("#d6e4ef")
 	var light_color := Color("#ffe4c5")
-	var energy := 1.32
-	var fill := 0.70
+	var energy := 1.44
+	var fill := 0.54
 	if mode == 1:
 		sky_top = Color("#515d6b")
 		horizon = Color("#a0a9b0")
 		ambient = Color("#b7c8db")
 		light_color = Color("#d4e0ed")
-		energy = 0.48
-		fill = 0.88
+		energy = 0.63
+		fill = 0.73
 	elif mode == 2:
 		sky_top = Color("#879bac")
 		horizon = Color("#e0e6ea")
 		ambient = Color("#d9e8f4")
 		light_color = Color("#e4ecff")
-		energy = 0.70
-		fill = 0.90
+		energy = 0.82
+		fill = 0.73
 	sky_material.sky_top_color = sky_top
 	sky_material.sky_horizon_color = horizon
 	sky_material.ground_bottom_color = horizon.darkened(0.35)
@@ -132,14 +183,28 @@ func apply_visuals() -> void:
 	environment.ambient_light_energy = fill
 	sun.light_color = light_color
 	sun.light_energy = energy
-	sun.shadow_enabled = quality > 0
-	sun.directional_shadow_max_distance = 42.0 if quality == 2 else 23.0
-	get_viewport().msaa_3d = Viewport.MSAA_DISABLED if quality == 0 else (Viewport.MSAA_2X if quality == 1 else Viewport.MSAA_4X)
+	sun.shadow_enabled = shadow_quality>0
+	sun.directional_shadow_max_distance = maxf(10.0,float(SHADOW_DISTANCES[shadow_quality]))
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if shadow_quality>=2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.shadow_bias = 0.045
+	sun.shadow_normal_bias = 0.55
+	var viewport: Viewport = get_viewport()
+	viewport.msaa_3d = aa_quality as Viewport.MSAA
+	viewport.scaling_3d_scale = float(SCALE_VALUES[scale_index])
+	# Compatibility/Web keeps the portable material/lighting path; native
+	# Forward+ additionally gets AO and tone mapping when available.
+	var advanced: bool = RenderingServer.get_current_rendering_method()=="forward_plus"
+	environment.ssao_enabled = advanced and shadow_quality>=2
+	environment.ssao_intensity = 1.65 if shadow_quality==3 else 1.15
+	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC if advanced and quality>=2 else Environment.TONE_MAPPER_LINEAR
+	BodyModel.preferred_skin_detail = skin_detail
+	BodyModel.preferred_veins = show_veins
+	get_tree().call_group("body_visuals","apply_skin_quality",skin_detail,show_veins)
 	for mat in surfaces:
 		mat.set_shader_parameter("weather", float(mode))
 		mat.set_shader_parameter("detail", 0.0 if quality == 0 else 1.0)
-	configure_particles(rain, mode == 1, [220, 520, 900][quality])
-	configure_particles(snow, mode == 2, [160, 360, 600][quality])
+	configure_particles(rain, mode == 1, [220, 520, 900, 1200][quality])
+	configure_particles(snow, mode == 2, [160, 360, 600, 800][quality])
 
 func configure_particles(p: CPUParticles3D, enabled: bool, count: int) -> void:
 	var restart_needed := p.amount != count or not p.emitting

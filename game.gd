@@ -94,6 +94,9 @@ var recovery_label: Label
 var visual_settings: Control
 var weather_select: OptionButton
 var quality_select: OptionButton
+var graphics_options: Dictionary = {}
+var graphics_info: Label
+var skin_pump: float = 0.0
 var visual_notice: Label
 var tree_panel: Control
 var tree_columns: HBoxContainer
@@ -669,6 +672,10 @@ func _process(delta: float) -> void:
 			record_popup.modulate.a=minf(1.0,record_popup_time/0.5)
 	if not session_ready:
 		return
+	# Short-lived cosmetic pump only; no effect on strength or save data.
+	var exertion: float = clampf(max_fatigue()/85.0,0.0,1.0) if mounted and active and not failed else 0.0
+	skin_pump = move_toward(skin_pump,exertion,delta*(0.6 if exertion>skin_pump else 0.025))
+	athlete.anatomical_model.set_visual_pump(skin_pump)
 	if is_instance_valid(online_connection):
 		if world_weather_revision!=online_connection.weather_revision:
 			world_weather_revision=online_connection.weather_revision
@@ -1183,6 +1190,8 @@ func commit_record_notice() -> void:
 	# Avoid notifications for tiny fractional improvements and unfinished holds.
 	if hold and (set_record_after<1.0 or floori(set_record_after*10.0)<=floori(set_record_before*10.0)):
 		return
+	if is_instance_valid(npc_crowd):
+		npc_crowd.player_event("record",athlete.position,-1,exercise,mass,grip,set_record_after)
 	record_history.append([snappedf(total_training,0.1),exercise,mass,grip if exercise==0 else 0,snappedf(set_record_after,0.01)])
 	while record_history.size()>300:
 		record_history.pop_front()
@@ -1454,6 +1463,7 @@ func toggle_npc_dialogue() -> void:
 		return
 	preview_stage=-1
 	net_walk_speed=0.0
+	npc_crowd.player_event("hello",athlete.position,id)
 	npc_dialogue.open_for(id,npc_crowd.conversation_data.bind(id),records)
 
 func _input(event: InputEvent) -> void:
@@ -2008,32 +2018,72 @@ func build_hud() -> void:
 	for modal in [npc_dialogue,tree_panel,record_book,visual_settings,wardrobe_panel]:
 		modal.visibility_changed.connect(sync_hud_visibility)
 
+func add_graphics_option(parent: VBoxContainer, title: String, key: String, items: Array) -> void:
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	var caption := label(row,title,14)
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var choice := OptionButton.new()
+	choice.custom_minimum_size.x = 175
+	for item in items:
+		choice.add_item(str(item))
+	row.add_child(choice)
+	graphics_options[key] = choice
+	choice.item_selected.connect(change_graphics_option.bind(key))
+
+func sync_graphics_ui() -> void:
+	var w = yard.weather
+	quality_select.select(4 if w.custom_quality else w.quality)
+	for key in graphics_options:
+		var selected: int = 0
+		match key:
+			"skin": selected = w.skin_detail
+			"shadows": selected = w.shadow_quality
+			"aa": selected = w.aa_quality
+			"scale": selected = w.scale_index
+			"veins": selected = int(w.show_veins)
+		(graphics_options[key] as OptionButton).select(selected)
+	graphics_info.text = "Рендер: "+("Forward+ · AO доступно" if RenderingServer.get_current_rendering_method()=="forward_plus" else "Compatibility · веб и ПК") + " · %d%% 3D" % roundi(float(w.SCALE_VALUES[w.scale_index])*100.0)
+
 func build_visual_settings(root: Control) -> void:
 	visual_settings = ColorRect.new()
 	root.add_child(visual_settings)
 	visual_settings.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	(visual_settings as ColorRect).color = Color(0.0, 0.0, 0.0, 0.45)
+	(visual_settings as ColorRect).color = Color(0.0,0.0,0.0,0.55)
 	visual_settings.mouse_filter = Control.MOUSE_FILTER_STOP
-	var content := panel(visual_settings, Vector4(0.5, 0.5, 0.5, 0.5), Vector4(-220, -158, 220, 158))
-	label(content, "НАСТРОЙКИ · ГРАФИКА", 24)
-	label(content, "Погода", 16)
+	var content := panel(visual_settings,Vector4(0.5,0.5,0.5,0.5),Vector4(-260,-255,260,255))
+	label(content,"НАСТРОЙКИ · ГРАФИКА",24)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroll)
+	var options := VBoxContainer.new()
+	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	options.add_theme_constant_override("separation",10)
+	scroll.add_child(options)
+	label(options,"ПРЕСЕТ КАЧЕСТВА",14)
+	quality_select = OptionButton.new()
+	for name_value in ["Низкая · FPS","Средняя · баланс","Высокая · качество","Ультра · максимум","Пользовательская"]:
+		quality_select.add_item(name_value)
+	quality_select.set_item_disabled(4,true)
+	options.add_child(quality_select)
+	quality_select.item_selected.connect(change_visual_quality)
+	add_graphics_option(options,"Рельеф тела","skin",["Без деталей","Базовый","Рельеф + нормали","Максимум + микрокожа"])
+	add_graphics_option(options,"Сосудистость","veins",["Выключена","Включена"])
+	add_graphics_option(options,"Тени","shadows",["Выкл.","Средние","Высокие","Ультра"])
+	add_graphics_option(options,"Сглаживание","aa",["Выкл.","MSAA 2×","MSAA 4×"])
+	add_graphics_option(options,"Разрешение 3D","scale",["75%","85%","100%","115%"])
+	label(options,"ПОГОДА",14)
 	weather_select = OptionButton.new()
-	for name_value in ["Ясно", "Дождь", "Снег"]:
+	for name_value in ["Ясно","Дождь","Снег"]:
 		weather_select.add_item(name_value)
-	content.add_child(weather_select)
+	options.add_child(weather_select)
 	weather_select.select(yard.weather.mode)
 	weather_select.item_selected.connect(change_weather)
-	label(content, "Качество графики", 16)
-	quality_select = OptionButton.new()
-	for name_value in ["Низкая", "Средняя", "Высокая"]:
-		quality_select.add_item(name_value)
-	content.add_child(quality_select)
-	quality_select.select(yard.weather.quality)
-	quality_select.item_selected.connect(change_visual_quality)
-	var note := label(content, "Погода локальная: не влияет на тренировку и других игроков.", 13)
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	visual_notice = label(content, "Изменения применяются сразу.", 13)
-	button(content, "Закрыть [F3 / Esc]", toggle_visual_settings)
+	graphics_info = label(content,"",13)
+	visual_notice = label(content,"Графика локальная. Настройки применяются сразу.",13)
+	button(content,"Закрыть [F3 / Esc]",toggle_visual_settings)
+	sync_graphics_ui()
 	visual_settings.hide()
 
 func toggle_visual_settings() -> void:
@@ -2060,7 +2110,15 @@ func change_weather(value: int) -> void:
 	save_visual_preferences()
 
 func change_visual_quality(value: int) -> void:
+	if value>=4:
+		return
 	yard.weather.set_quality(value)
+	sync_graphics_ui()
+	save_visual_preferences()
+
+func change_graphics_option(value: int, key: String) -> void:
+	yard.weather.set_graphics_option(key,value)
+	sync_graphics_ui()
 	save_visual_preferences()
 
 func save_visual_preferences() -> void:
@@ -2311,6 +2369,8 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 		message = "СЕЙЧАС! Shift — захват."
 
 func die(reason: String) -> void:
+	if is_instance_valid(npc_crowd):
+		npc_crowd.player_event("fall",athlete.position)
 	if is_instance_valid(courtyard_audio):
 		courtyard_audio.play_at("landing", athlete.position + Vector3(0,0.1,0), -3.0)
 	death_origin = athlete.position

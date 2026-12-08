@@ -38,15 +38,64 @@ func _run() -> void:
 		if started:
 			check(g.combat.active and not g.hud_root.visible and g.combat.hud.visible,"combat HUD isolation")
 			check(g.combat.network_position().is_equal_approx(old),"network position anchored")
+			check(g.yard.combat_camera_active and g.combat.fight_camera.active,"camera owns match view")
+			check(g.combat.fight_audio.samples.size()==10 and g.combat.fight_audio.pool.size()==12,"cached sound bank and bounded pool")
+			for kind in g.combat.fight_audio.samples:
+				var variants: Array = g.combat.fight_audio.samples[kind]
+				check(variants.size()>=3,"multiple samples per kind")
+				check(variants[0].data!=variants[1].data,"distinct samples")
+				for sample in variants:
+					check(sample.mix_rate==32000 and sample.data.size()>3000,"valid PCM sample")
+					check(sample.data.decode_s16(0)==0 and sample.data.decode_s16(sample.data.size()-2)==0,"click-free endpoints")
+			var vp := g.yard.camera.get_viewport().get_visible_rect()
+			for actor in [g.athlete,g.combat.opponent]:
+				var body_point: Vector3 = actor.position+Vector3.UP*0.9
+				check(not g.yard.camera.is_position_behind(body_point) and vp.has_point(g.yard.camera.unproject_position(body_point)),"both fighters initially in frame")
+			check(g.combat.fight_camera.cycle()=="Свободная","free camera")
+			g.combat.fight_camera.reset()
+			g.combat.fight_camera.set_shake(false)
+			g.combat.fight_camera.impact(1.0,Vector3.RIGHT,true)
+			check(g.combat.fight_camera.shake==0.0,"camera shake toggle")
+			g.combat.fight_camera.set_shake(true)
+			g.combat.fight_audio.set_muted(true)
+			var before: int = int(g.combat.fight_audio.events.get("heavy",0))
+			g.combat.fight_audio.play("heavy",g.athlete.position)
+			check(int(g.combat.fight_audio.events.get("heavy",0))==before,"mute suppresses sound")
+			g.combat.fight_audio.set_muted(false)
 			for i in range(120):
 				g.combat.step(1.0/60.0)
 			check(g.combat.opponent.position.distance_to(g.athlete.position)>=0.70,"fighters do not overlap")
-			g.combat.enemy.receive(10000.0,true)
+			g.athlete.position = g.combat.center+Vector3(-0.5,0,0)
+			g.combat.opponent.position = g.combat.center+Vector3(0.5,0,0)
+			g.athlete.rotation.y = -PI*0.5
+			g.combat.opponent.rotation.y = PI*0.5
+			g.combat.enemy.state = Fighter.IDLE
+			g.combat.enemy.guarding = false
+			g.combat.enemy.health = 1.0
+			g.combat.attack(g.combat.player,g.combat.enemy,g.athlete,g.combat.opponent,Fighter.HEAVY,true)
+			check(g.combat.effects.droplets.size()>0,"KO contact creates bounded cosmetic droplets")
+			check(int(g.combat.fight_audio.events.get("ko",0))==1,"KO sound emitted at contact")
+			check(g.combat.fight_camera.shake>0.0,"KO camera impulse")
+			g.combat.effects.set_blood(false)
+			check(g.combat.effects.droplets.is_empty() and g.combat.effects.marks.is_empty(),"blood off clears active effects")
+			g.combat.effects.hit(g.combat.opponent.position+Vector3.UP,Vector3.RIGHT,true,true)
+			check(g.combat.effects.droplets.is_empty(),"blood off suppresses new drops")
+			g.combat.effects.set_blood(true)
+			g.combat.effects.hit(g.combat.opponent.position+Vector3.UP,Vector3.RIGHT,true,true)
+			check(g.combat.effects.droplets.size()>0,"blood on restores new effects")
+			check(not g.combat.enemy.ko_source.is_empty(),"KO captures the exact contact pose")
 			g.combat.step(1.0/60.0)
 			check(not g.combat.result.is_empty(),"KO ends fight")
-			for i in range(65):
+			for i in range(100):
 				g.combat.step(1.0/60.0)
+			check(g.combat.enemy.ko_landed,"ground contact fires once")
+			check(int(g.combat.fight_audio.events.get("fall",0))==1,"single landing sound")
+			check(g.yard.camera.position.is_finite() and g.yard.camera.fov>=44.0 and g.yard.camera.fov<=72.0,"finite bounded camera")
+			check(g.combat.opponent.last_pose.head.y<0.35,"KO ends on the ground")
+			check(g.combat.effects.droplets.size()<=56 and g.combat.effects.marks.size()<=24,"FX limits")
 			g.combat.stop()
+			check(not is_instance_valid(g.combat.effects),"FX detached on exit")
+			check(not g.yard.combat_camera_active and not g.combat.fight_camera.active,"ordinary camera restored")
 			check(not g.combat.active and g.hud_root.visible and not g.combat.hud.visible,"exit restores UI")
 			check(g.athlete.position.is_equal_approx(old),"exit restores position")
 			check(g.strength==strength and g.fatigue==old_fatigue,"practice leaves workout stats unchanged")

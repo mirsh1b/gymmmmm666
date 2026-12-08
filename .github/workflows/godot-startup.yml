@@ -64,3 +64,8 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/npc_test.gd 2>&1 | tee /tmp/npc.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/npc.log; then exit 1; fi
+      - name: Test combat animation timing and poses
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_animation_test.gd 2>&1 | tee /tmp/combat-animation.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/combat-animation.log; then exit 1; fi

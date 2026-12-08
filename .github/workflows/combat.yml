@@ -1,7 +1,7 @@
 name: Combat foundation tests
 on:
   push:
-    branches: [main, combat-foundation-1-0]
+    branches: [main, combat-foundation-1-0, combat-knockout-fx, combat-audio-camera]
     paths:
       - '**.gd'
       - '**.tscn'
@@ -37,6 +37,11 @@ jobs:
           set -o pipefail
           Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_world_test.gd 2>&1 | tee /tmp/combat-world.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/combat-world.log; then exit 1; fi
+      - name: Boxing animation rig tests
+        run: |
+          set -o pipefail
+          Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_animation_test.gd 2>&1 | tee /tmp/boxing.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/boxing.log; then exit 1; fi
       - name: Startup regression
         run: |
           set -o pipefail

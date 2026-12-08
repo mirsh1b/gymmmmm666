@@ -126,7 +126,7 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
     if not isinstance(value, list) or len(value) not in ((5, NPC_COUNT) if legacy else (NPC_COUNT,)):
         return False
     for i, p in enumerate(value):
-        if not isinstance(p, dict) or type(p.get("style")) is not int or not 0 <= p["style"] < 5 or (i < 5 and p["style"] != i) or not isinstance(p.get("name"), str) or not 1 <= len(p["name"]) <= 32:
+        if not isinstance(p, dict) or not number(p.get("style"),0,4) or int(p["style"]) != p["style"] or (i < 5 and p["style"] != i) or not isinstance(p.get("name"), str) or not 1 <= len(p["name"]) <= 32:
             return False
         for key in ("strength", "endurance", "growth", "fatigue", "recent"):
             a = p.get(key)
@@ -195,7 +195,7 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
     for a in value:
         if not isinstance(a,dict) or len(a)>100:
             return False
-        if a.get("phase") not in ("rest","walk","mount","train","exit","failed","fall"):
+        if a.get("phase") not in ("rest","walk","mount","train","exit","failed","fall","social","social_walk","away"):
             return False
         if not all(vec(a.get(k)) for k in ("pos","exit_from","exit_to")):
             return False
@@ -403,6 +403,14 @@ class World:
                                 label = "Друг" if other == "guest" else "Хозяин"
                                 entries.append({"name": f"{label} · слот {slot+1}", "records": saved.get("records", {})})
                         await ws.send_json({"type": "record_board", "entries": entries})
+                    elif kind == "npc_social_event" and role in self.npc_members:
+                        event_kind=data.get("kind")
+                        state=self.states.get(role)
+                        fields=[data.get(k) for k in ("id","ex","kg","grip","value")]
+                        if event_kind in ("hello","record","fall") and state and all(number(v,lo,hi) for v,(lo,hi) in zip(fields,((-1,NPC_COUNT-1),(0,21),(0,300),(0,2),(0,1e7)))):
+                            leader=self.peers.get(self.npc_owner)
+                            if leader and not leader.closed:
+                                await leader.send_json({"type":"npc_social_event","role":role,"kind":event_kind,"pos":state[:3],**dict(zip(("id","ex","kg","grip","value"),fields))})
                     elif kind == "npc_join":
                         await self.npc_join(role)
                     elif kind == "npc_update" and role == self.npc_owner and role in self.npc_members:
