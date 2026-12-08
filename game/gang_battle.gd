@@ -12,6 +12,9 @@ const Damage=preload("res://face_damage.gd")
 const RADIUS=4.5
 const LIMIT=90.0
 var ids:Array=[]
+var team_split:int=5
+func team_of(i:int)->int:
+	return 0 if i<team_split else 1
 var profiles:Array=[]
 var actors:Array=[]
 var fighters:Array=[]
@@ -25,10 +28,12 @@ var result_time:=0.0
 var hits:=0
 static func start_point(c:Vector3,i:int)->Vector3:
 	return c+Vector3(-2.2 if i<5 else 2.2,0,float(i%5-2)*1.5)
-func setup(parent:Node,roster:Array,selected:Array,c:Vector3,seed_value:int)->void:
+func setup(parent:Node,roster:Array,selected:Array,c:Vector3,seed_value:int,west_size:int=5)->void:
+	assert(west_size>0 and west_size<selected.size() and west_size<=5 and selected.size()-west_size<=5)
+	team_split=west_size
 	ids=selected.duplicate()
 	center=c
-	for i in range(10):
+	for i in range(ids.size()):
 		var id:int=ids[i]
 		var p:Dictionary=roster[id].duplicate(true)
 		p.mass=Train.mass(p)
@@ -43,19 +48,21 @@ func setup(parent:Node,roster:Array,selected:Array,c:Vector3,seed_value:int)->vo
 		var actor:=Athlete.new()
 		parent.add_child(actor)
 		actor.set_height_cm(p.get("height_cm",178))
-		actor.position=start_point(center,i)
-		actor.rotation.y=-PI*0.5 if i<5 else PI*0.5
+		var side_index:int=i if i<team_split else i-team_split
+		var side_size:int=team_split if i<team_split else ids.size()-team_split
+		actor.position=center+Vector3(-2.2 if i<team_split else 2.2,0,(float(side_index)-float(side_size-1)*0.5)*1.5)
+		actor.rotation.y=-PI*0.5 if i<team_split else PI*0.5
 		actor.anatomical_model.set_hairstyle(int(p.hair))
 		actor.anatomical_model.set_outfit(p.outfit)
 		actor.anatomical_model.set_physique(p.get("physique",{}),p.growth,id)
 		actor.anatomical_model.set_face_damage(p.get("face_damage",[]))
 		actor.walk(0.0,0.0,p.growth)
 		actors.append(actor)
-		targets.append(i+5 if i<5 else i-5)
+		targets.append(team_split+(i%(ids.size()-team_split)) if i<team_split else (i-team_split)%team_split)
 		Pose.pose(actor,f,p.growth,0.0,0.0,1.0/60.0,1.0,0.0)
 func alive(t:int)->int:
 	var count:=0
-	for i in range(t*5,t*5+5):
+	for i in range(0 if t==0 else team_split,team_split if t==0 else ids.size()):
 		if fighters[i].state!=F.KO: count+=1
 	return count
 # Retain a viable opponent between actions. Prefer an unoccupied rival
@@ -65,15 +72,15 @@ func target_for(i:int)->int:
 	if f.state in [F.KO,F.DOWN,F.GETUP]:
 		return -1
 	var previous:int=targets[i]
-	if previous>=0 and previous<10 and (i<5)!=(previous<5) and fighters[previous].state not in [F.KO,F.DOWN,F.GETUP]:
+	if previous>=0 and previous<ids.size() and team_of(i)!=team_of(previous) and fighters[previous].state not in [F.KO,F.DOWN,F.GETUP]:
 		if f.state in [F.QUICK,F.HEAVY,F.DODGE] or actors[i].position.distance_to(actors[previous].position)<5.5:
 			return previous
 	var best:=-1
 	var score:=INF
-	for j in range(5 if i<5 else 0,10 if i<5 else 5):
+	for j in range(team_split if i<team_split else 0,ids.size() if i<team_split else team_split):
 		if fighters[j].state in [F.KO,F.DOWN,F.GETUP]: continue
 		var assigned:=0
-		for k in range(0 if i<5 else 5,5 if i<5 else 10):
+		for k in range(0 if i<team_split else team_split,team_split if i<team_split else ids.size()):
 			if k!=i and fighters[k].state not in [F.KO,F.DOWN,F.GETUP] and int(targets[k])==j:
 				assigned+=1
 		var cost:float=actors[i].position.distance_to(actors[j].position)+float(assigned)*2.0
@@ -83,7 +90,7 @@ func target_for(i:int)->int:
 	return best
 func frame()->Array:
 	var result:Array=[]
-	for i in range(10):
+	for i in range(ids.size()):
 		result.append(Wire.pack(actors[i],int(ids[i]),fighters[i],profiles[i]))
 	return result
 func dispose()->void:
@@ -97,7 +104,7 @@ func aim(i:int,j:int)->Vector3:
 	var b:Node3D=actors[j]
 	return actors[i].to_local(b.to_global(Vector3(b.last_pose.shoulder).lerp(Vector3(b.last_pose.head),0.50)+Vector3(0,0,-0.10)))
 func resolve(i:int,j:int,info:Dictionary,contacts:Array,dt:float)->void:
-	if info.is_empty() or j<0 or (i<5)==(j<5): return
+	if info.is_empty() or j<0 or team_of(i)==team_of(j): return
 	var f:F=fighters[i]
 	var other:F=fighters[j]
 	var action:int=info.action
@@ -131,7 +138,7 @@ func step(dt:float)->void:
 	clock+=dt
 	if winner!=-2:
 		result_time+=dt
-		for i in range(10):
+		for i in range(ids.size()):
 			var f:F=fighters[i]
 			if f.state in [F.DOWN,F.GETUP]: f.tick(dt)
 			Pose.pose(actors[i],f,profiles[i].growth,clock,0.0,dt,1.0,result_time)
@@ -141,7 +148,7 @@ func step(dt:float)->void:
 	var info:Array=[]
 	var speed:Array=[]
 	var moves:Array=[]
-	for i in range(10):
+	for i in range(ids.size()):
 		var a:Node3D=actors[i]
 		var f:F=fighters[i]
 		var j:=target_for(i)
@@ -153,7 +160,7 @@ func step(dt:float)->void:
 		moves.append(m)
 		before.append(Contact.snapshot(a,f.guarding))
 		info.append(Contact.action_info(f))
-	for i in range(10):
+	for i in range(ids.size()):
 		var a:Node3D=actors[i]
 		var f:F=fighters[i]
 		var j:int=targets[i]
@@ -162,7 +169,7 @@ func step(dt:float)->void:
 			var direction:Vector3=actors[j].position-old
 			a.rotation.y=rotate_toward(a.rotation.y,atan2(-direction.x,-direction.z),dt*10.0)
 			var next:Vector3=center+(old+Vector3(moves[i])*dt-center).limit_length(RADIUS)
-			for k in range(10):
+			for k in range(ids.size()):
 				if k==i or fighters[k].state==F.KO: continue
 				var gap:Vector3=next-actors[k].position
 				if gap.length()<0.73:
@@ -174,11 +181,11 @@ func step(dt:float)->void:
 			var rag=a.get_meta("combat_ragdoll",null)
 			f.ko_landed=rag!=null and rag.landed
 		f.tick(dt)
-	for i in range(10):
+	for i in range(ids.size()):
 		Pose.pose(actors[i],fighters[i],profiles[i].growth,clock,float(speed[i]),dt,1.0,0.0,aim(i,int(targets[i])))
 	var after:Array=[]
-	for i in range(10): after.append(Contact.snapshot(actors[i],fighters[i].guarding))
-	for i in range(10):
+	for i in range(ids.size()): after.append(Contact.snapshot(actors[i],fighters[i].guarding))
+	for i in range(ids.size()):
 		var j:int=targets[i]
 		if j>=0 and not info[i].is_empty() and fighters[i].state!=F.KO:
 			resolve(i,j,info[i],Contact.contacts(info[i],before[i],after[i],before[j],after[j],dt),dt)
@@ -187,6 +194,6 @@ func step(dt:float)->void:
 	if west==0 or east==0 or clock>=LIMIT:
 		if west==east:
 			var score:Array=[0.0,0.0]
-			for i in range(10): score[0 if i<5 else 1]+=fighters[i].health/maxf(1.0,fighters[i].max_health)
+			for i in range(ids.size()): score[team_of(i)]+=fighters[i].health/maxf(1.0,fighters[i].max_health)
 			winner=-1 if absf(float(score[0])-float(score[1]))<0.001 else (0 if score[0]>score[1] else 1)
 		else: winner=0 if west>east else 1
