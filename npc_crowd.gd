@@ -281,6 +281,18 @@ func begin_social(i: int) -> bool:
 	a.social_time=0.0
 	return true
 
+func clear_arena_spectator(i: int) -> void:
+	var a: Dictionary=agents[i]
+	if int(a.get("arena_ring",-1))<0:
+		return
+	for key in ["arena_ring","arena_seat","arena_emote","arena_emote_left","arena_pulse"]:
+		a.erase(key)
+	a.path=[]
+	a.phase="rest"
+	a.social_kind=""
+	a.speed=0.0
+	a.timer=3.0
+
 func social_tick(i: int,dt: float,humans: Array) -> void:
 	var a: Dictionary=agents[i]
 	var p: Dictionary=profiles[i]
@@ -322,6 +334,16 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 		a.pos=pos.move_toward(Vector3(path[0]),float(a.speed)*dt)
 		return
 	a.social_time=float(a.social_time)+dt
+	if int(a.get("arena_ring",-1))>=0:
+		var slot: int=int(a.arena_ring)
+		if not is_instance_valid(owner_game.arena) or slot>=2 or owner_game.arena.slots[slot].is_empty():
+			clear_arena_spectator(i)
+			return
+		var diff: Vector3=owner_game.arena.CENTERS[slot]-Vector3(a.pos)
+		a.yaw=lerp_angle(float(a.yaw),atan2(-diff.x,-diff.z),1.0-exp(-dt*6.0))
+		a.social_time=fposmod(float(a.social_time),30.0)
+		a.arena_emote_left=maxf(0.0,float(a.get("arena_emote_left",0.0))-dt)
+		return
 	if a.social_kind=="chat" and int(a.social_target)>=0 and int(a.social_target)<agents.size():
 		var other: Vector3=agents[int(a.social_target)].pos
 		var diff: Vector3=other-Vector3(a.pos)
@@ -517,6 +539,28 @@ func simulate(dt: float, humans: Array) -> void:
 	for i in range(agents.size()):
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
+		if is_instance_valid(owner_game.arena):
+			var slot: int=owner_game.arena.npc_slot(i)
+			if slot>=0:
+				var frame: Array=owner_game.arena.slots[slot].get("frame",[])
+				if not bool(a.get("arena_fighting",false)):
+					if str(a.phase) in ["mount","train","failed","fall"]:
+						finish(i)
+					clear_arena_spectator(i)
+					a.arena_fighting=true
+					a.station=-1
+					a.path=[]
+					a.phase="rest"
+					a.speed=0.0
+				for f in frame:
+					if int(f[0])==i:
+						a.pos=Vector3(float(f[1]),0,float(f[2]))
+						a.yaw=float(f[3])
+				continue
+			elif bool(a.get("arena_fighting",false)):
+				a.erase("arena_fighting")
+				a.phase="rest"
+				a.timer=8.0
 		a.speech_left=maxf(0.0,float(a.speech_left)-dt)
 		a.social_cooldown=maxf(0.0,float(a.social_cooldown)-dt)
 		a.invite_left=maxf(0.0,float(a.invite_left)-dt)
@@ -667,6 +711,8 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = []) -> void:
 		var state: Array = states[i]
 		var social_state: Dictionary=agents[i] if authority else (checkpoint[i] if checkpoint.size()==COUNT and checkpoint[i] is Dictionary else {})
 		actors[i].set_social(social_state)
+		if is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(i)>=0:
+			actors[i].hide()
 		actors[i].set_npc_snapshot(state,str(p.name),str(p.get("role",Train.STYLES[int(p.style)])),authority)
 		if not authority and checkpoint.size()==COUNT and checkpoint[i] is Dictionary:
 			var motion: Variant=checkpoint[i].get("motion",{})
@@ -844,6 +890,8 @@ func conversation_data(id: int) -> Dictionary:
 		if not authority:
 			roster=owner_game.online_connection.npc_profiles
 	if not valid_profiles(roster) or id>=roster.size():
+		return {}
+	if is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(id)>=0:
 		return {}
 	var state: Array=actors[id].snapshot
 	if state.size()!=19 or not actors[id].visible:

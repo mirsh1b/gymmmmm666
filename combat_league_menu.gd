@@ -113,7 +113,7 @@ func new_cup() -> void:
 func rebuild() -> void:
 	var l: League=game.fight_league
 	var roster: Array=game.combat.roster()
-	heading.text="%s  ·  ELO %d  ·  %d побед / %d поражений / %d ничьих  ·  Кубки: %d" % [l.title(),l.rating,l.wins,l.losses,l.draws,l.cups]
+	heading.text="%s  ·  ELO %d  ·  %d побед / %d поражений / %d ничьих  ·  Кубки: %d  ·  Ринги %d/2" % [l.title(),l.rating,l.wins,l.losses,l.draws,l.cups,game.arena.occupied()]
 	for col in [ranking,bracket,history,rewards]:
 		clear(col)
 	make_label(ranking,"Личный рейтинг против 30 NPC. Рейтинговые бои и турниры учитываются; спарринги — нет.",13)
@@ -130,7 +130,8 @@ func rebuild() -> void:
 		var name:=make_label(row,"%02d  ·  %s  ·  %d%s" % [i+1,League.names(roster,id),l.rating if id==-1 else int(l.ratings[id]),"" if id==-1 else "  /  "+Personalities.title(roster[id],id)],15)
 		name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		if id>=0:
-			make_button(row,"Вызов",start_ranked.bind(id))
+			var challenge:=make_button(row,"Вызов",start_ranked.bind(id))
+			challenge.disabled=game.arena.npc_slot(id)>=0 or game.arena.free_slot()<0
 	make_label(bracket,"8 участников · 3 победы до кубка. Ничья — повтор. Остальные пары рассчитываются по реальным характеристикам и тактике NPC.",14)
 	if l.active_cup():
 		make_label(bracket,l.stage_name().to_upper(),20)
