@@ -92,10 +92,20 @@ func launch(address: String,port: int) -> String:
 	var root:=persistent_host_root()
 	var old_world:=ProjectSettings.globalize_path("user://local_host").path_join("world")
 	var new_world:=root.path_join("world")
-	if DirAccess.dir_exists_absolute(old_world) and not DirAccess.dir_exists_absolute(new_world):
-		var migration_error:=copy_directory(ProjectSettings.localize_path(old_world),ProjectSettings.localize_path(new_world))
-		if migration_error!=OK:
-			return "Не удалось перенести старые данные кооператива: "+error_string(migration_error)
+	var migration_marker:=root.path_join("old_world_migrated.json")
+	if not FileAccess.file_exists(migration_marker):
+		if DirAccess.dir_exists_absolute(old_world):
+			# Merge missing files without overwriting newer destination data. This
+			# is safe to retry after an interrupted first migration.
+			var migration_error:=copy_directory(ProjectSettings.localize_path(old_world),ProjectSettings.localize_path(new_world))
+			if migration_error!=OK:
+				return "Не удалось перенести старые данные кооператива: "+error_string(migration_error)
+		var marker:=FileAccess.open(migration_marker,FileAccess.WRITE)
+		if marker==null:
+			return "Не удалось завершить перенос старых данных кооператива."
+		marker.store_string("{\"migrated\":true}")
+		marker.flush()
+		marker.close()
 	control=root.path_join("run_"+Crypto.new().generate_random_bytes(16).hex_encode())
 	if DirAccess.make_dir_recursive_absolute(control)!=OK:
 		return "Не удалось создать папку сервера."
