@@ -161,6 +161,8 @@ func set_height_cm(value: Variant) -> void:
 	height_cm=next
 	stature_scale=Genetics.body_scale(next)
 	scale=Vector3.ONE*stature_scale
+	if is_instance_valid(anatomical_model):
+		anatomical_model.set_frame_breadth(Genetics.frame_breadth(next))
 	gait_history=false
 	planted=[false,false]
 	gait_was_support=[false,false]
@@ -174,6 +176,7 @@ func _ready() -> void:
 	anatomical_model = BodyModel.new()
 	anatomical_model.name = "AthleteBody"
 	add_child(anatomical_model)
+	anatomical_model.set_frame_breadth(Genetics.frame_breadth(height_cm))
 	make_part("belt",Color("#191e22"))
 	if not anatomical_model.loaded:
 		build_fallback_body()
@@ -355,10 +358,11 @@ func run_arm_clearance(point: Vector3, shoulder: Vector3, up: Vector3, right: Ve
 	var mid: Vector3 = ARM_TORSO_MID[i].lerp(ARM_TORSO_MID[i+1],h-float(i))
 	var full: Vector3 = ARM_TORSO_FULL[i].lerp(ARM_TORSO_FULL[i+1],h-float(i))
 	var size: Vector3 = slim.lerp(mid,growth*2.0) if growth<0.5 else mid.lerp(full,growth*2.0-1.0)
+	var breadth: float=Genetics.frame_breadth(height_cm)
 	var z: float = delta.dot(back)
-	var depth: float = (size.y if z<0.0 else size.z)+radius
+	var depth: float = (size.y if z<0.0 else size.z)*(1.0+breadth*0.46)+radius
 	var ratio: float = clampf(absf(z)/depth,0.0,1.0)
-	var edge: float = (size.x+radius)*sqrt(maxf(0.0,1.0-ratio*ratio))
+	var edge: float = (size.x*(1.0+breadth)+radius)*sqrt(maxf(0.0,1.0-ratio*ratio))
 	return maxf(0.0,edge-delta.dot(right)*side) if ratio<1.0 else 0.0
 
 func set_walk_style(value: int,identity: int=-1) -> void:

@@ -5,6 +5,8 @@ on:
     paths:
       - 'genetics.gd'
       - 'athlete.gd'
+      - 'body_model.gd'
+      - 'tools/npc_origins_review.gd'
       - 'startup.gd'
       - 'game.gd'
       - 'npc_origins.gd'
@@ -51,6 +53,7 @@ jobs:
           timeout 90s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/npc_origins_review.gd -- --output=/tmp/genetic-height 2>&1 | tee /tmp/height-review.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/height-review.log; then exit 1; fi
           test -f /tmp/genetic-height/npc_29.png
+          test -f /tmp/genetic-height/frame_1_2.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:

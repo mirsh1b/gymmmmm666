@@ -20,3 +20,9 @@ static func npc_height(slot: int) -> int:
 
 static func body_scale(value: Variant) -> float:
 	return float(clean(value))/float(REFERENCE_HEIGHT)
+
+# Taller frames have modestly greater shoulder breadth relative to height.
+# This is skeletal breadth, not earned muscle mass. The reference stays intact.
+static func frame_breadth(value: Variant) -> float:
+	var cm: float=float(clean(value))
+	return (cm-178.0)*(0.13/17.0 if cm>=178.0 else 0.045/11.0)

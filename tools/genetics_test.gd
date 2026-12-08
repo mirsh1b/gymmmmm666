@@ -49,6 +49,25 @@ func _run() -> void:
 	root.add_child(athlete)
 	var model=athlete.anatomical_model
 	var max_contact: float=0.0
+	# Same training, different frames; no height or arm-length distortion.
+	var identical: Array=[0.35,0.35,0.35,0.35,0.35,0.35]
+	var widths: Array=[]
+	var lengths: Array=[]
+	var meshes: Array=[]
+	for cm in [167,178,195]:
+		athlete.set_height_cm(cm)
+		athlete.walk(0.0,0.0,identical)
+		widths.append(absf(model.rest_a[2].x)*2.0)
+		lengths.append([model.bone_length(2),model.bone_length(3),model.bone_length(4),model.bone_length(0),model.bone_length(1)])
+		meshes.append(model.body.mesh)
+	check(float(widths[0])<float(widths[1]) and float(widths[2])>float(widths[1])*1.10,"Tall frame is broader relative to height")
+	for i in range(5):
+		check(is_equal_approx(float(lengths[0][i]),float(lengths[2][i])),"Frame preserves normalized bone lengths")
+	check(meshes[0]!=meshes[1] and meshes[1]!=meshes[2],"Frame-specific meshes")
+	athlete.set_height_cm(167)
+	athlete.walk(0.0,0.0,identical)
+	check(model.body.mesh==meshes[0],"Correct shared mesh after switching stature")
+	print("Normalized shoulder breadths: ",widths)
 	for cm in [167,178,195]:
 		athlete.set_height_cm(cm)
 		var factor: float=float(cm)/178.0

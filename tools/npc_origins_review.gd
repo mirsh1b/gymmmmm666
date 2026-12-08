@@ -78,6 +78,29 @@ func _run() -> void:
 			quit(1)
 			return
 		metadata.append({"slot":i,"name":p.name,"role":p.get("role",Train.STYLES[int(p.style)]),"mass":Train.mass(p),"height_cm":p.get("height_cm",178),"growth":p.growth,"bio":Origins.biography(p)})
+	# Controlled same-height before/after, with the same muscles and lighting.
+	camera.position=Vector3(0,1.42,-4.0)
+	camera.look_at(Vector3(0,0.90,0))
+	athlete.anatomical_model.set_hairstyle(2)
+	athlete.anatomical_model.set_outfit([0,0,0,0])
+	var comparison: Array=[0.40,0.40,0.40,0.40,0.40,0.40]
+	athlete.anatomical_model.set_physique({},comparison)
+	for view in range(2):
+		if view==1:
+			camera.position=Vector3(2.6,1.42,-3.3)
+			camera.look_at(Vector3(0,0.90,0))
+		for sample in range(3):
+			athlete.set_height_cm(167 if sample==0 else 195)
+			athlete.anatomical_model.set_frame_breadth(0.0 if sample==1 else Athlete.Genetics.frame_breadth(athlete.height_cm))
+			athlete.idle_clock=0.0
+			athlete.walk(0.0,0.0,comparison)
+			await process_frame
+			await RenderingServer.frame_post_draw
+			var shot: Image=root.get_texture().get_image()
+			if shot==null or shot.is_empty() or shot.save_png(output.path_join("frame_%d_%d.png"%[view,sample]))!=OK:
+				push_error("Cannot capture frame comparison")
+				quit(1)
+				return
 	var file:=FileAccess.open(output.path_join("roster.json"),FileAccess.WRITE)
 	if file==null:
 		quit(1)

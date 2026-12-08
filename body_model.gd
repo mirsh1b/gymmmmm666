@@ -43,6 +43,7 @@ var muscle_flex:=PackedFloat32Array()
 var last_muscle_uniforms: Array=[]
 var physiology_time: int=0
 var last_growth: Array = []
+var frame_breadth: float = 0.0
 # Immutable topology is decoded once; bind anchors and materials are local.
 static var shared_asset: Dictionary = {}
 static var asset_decode_count: int = 0
@@ -427,11 +428,40 @@ func channel_for_bone(index: int,g: Array) -> float:
 		return float(g[0])*0.45+float(g[2])*0.55
 	return float(g[5])*0.70+mean*0.30
 
+# Broaden the rib cage and shoulder girdle in rest space. Translate each
+# entire arm as a unit (including fingers); limb lengths, neck and feet
+# remain unchanged. Mesh and bind anchors share the same displacement.
+func set_frame_breadth(value: float) -> void:
+	var next: float=clampf(value,-0.045,0.13)
+	if is_equal_approx(frame_breadth,next):
+		return
+	frame_breadth=next
+	last_growth.clear()
+
+func frame_offset(point: Vector3,bone: int) -> Vector3:
+	if bone==0:
+		# Wider upper chest, tapered waist; fade out at neck and pelvis.
+		var chest: float=smoothstep(0.94,1.30,point.y)*(1.0-smoothstep(1.43,1.56,point.y))
+		var waist: float=0.25*smoothstep(0.84,1.03,point.y)*(1.0-smoothstep(1.13,1.30,point.y))
+		var envelope: float=maxf(chest,waist)
+		return Vector3(clampf(point.x,-0.24,0.24)*frame_breadth*envelope,0,point.z*frame_breadth*0.46*envelope)
+	if bone in [2,3,4] or (bone>=14 and bone<29):
+		return Vector3(-0.1916056*frame_breadth,0,0)
+	if bone in [8,9,10] or bone>=29:
+		return Vector3(0.1916056*frame_breadth,0,0)
+	return Vector3.ZERO
+
 func update_bind_anchors(g: Array) -> void:
 	for i in range(BONES.size()):
 		var t: float = channel_for_bone(i,g)
 		rest_a[i] = shape_at(vector_from(shape_anchors[0][i][0]),vector_from(shape_anchors[1][i][0]),vector_from(shape_anchors[2][i][0]),t)
 		rest_b[i] = shape_at(vector_from(shape_anchors[0][i][1]),vector_from(shape_anchors[1][i][1]),vector_from(shape_anchors[2][i][1]),t)
+		# Central spine/head and leg anchors do not move. The clavicle offset
+		# is identical at shoulder, elbow and wrist, so IK reach is preserved.
+		if i in [2,3,4,8,9,10]:
+			var offset: Vector3=frame_offset(rest_a[i],i)
+			rest_a[i]+=offset
+			rest_b[i]+=offset
 		var rest: Transform3D = Transform3D(basis_along(rest_a[i],rest_b[i],Vector3.BACK),rest_a[i])
 		rig.set_bone_rest(i,rest)
 		binds.set_bind_pose(i,rest.affine_inverse())
@@ -529,6 +559,8 @@ func update_growth(g: Array) -> void:
 	var key: Array = []
 	for k in range(6):
 		key.append(clampf(float(g[k]),0.0,1.0))
+	# Shared meshes are keyed by both training growth and skeletal breadth.
+	key.append(frame_breadth)
 	if shape_cache.has(key):
 		shape_cache_order.erase(key)
 		shape_cache_order.append(key)
@@ -549,6 +581,13 @@ func update_growth(g: Array) -> void:
 		vertices[i] = shape_at(p,mid_vertices[i],full_vertices[i],amount)
 		# Keep facial proportions and scalp contact stable at all body weights.
 		vertices[i] = vertices[i].lerp(p,face_blends[i])
+		if absf(frame_breadth)>0.00001:
+			var displacement:=Vector3.ZERO
+			for j in range(4):
+				var weight: float=bone_weights[i*4+j]
+				if weight>0.0:
+					displacement+=frame_offset(vertices[i],bone_indices[i*4+j])*weight
+			vertices[i]+=displacement*(1.0-face_blends[i])
 		detail_uv[i] = Vector2(p.z,amount)
 	for ix in faces:
 		for i in range(0,ix.size(),3):
