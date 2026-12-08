@@ -1,6 +1,6 @@
 extends SceneTree
 # godot --headless --path . --script res://tools/startup_test.gd
-const App = preload("res://startup.gd")
+const APP_PATH = "res://startup.gd"
 const Slots = preload("res://save_slots.gd")
 const Catalog = preload("res://cosmetic_catalog.gd")
 var failures := 0
@@ -71,8 +71,12 @@ func test_ui_layout(game: Node) -> void:
 		game.toggle_tree()
 		for i in range(3):
 			await process_frame
-		check(game.tree_panel.visible and inside(game.tree_panel,bounds) and not game.bottom_panel.visible,"Achievement tree must fit and hide HUD")
+		check(game.record_book.visible and game.record_book.page==2 and inside(game.record_book.shell,bounds) and not game.bottom_panel.visible,"Achievement shortcut opens unified journal")
+		game.record_book.select_page(1)
 		game.toggle_tree()
+		check(game.record_book.visible and game.record_book.page==2,"T switches to achievements without closing journal")
+		game.toggle_tree()
+		check(not game.record_book.visible,"T closes achievement tab")
 		game.net_walk_speed=5.0
 		game.toggle_visual_settings()
 		check(game.visual_settings.visible and not game.hud_tools.visible,"Settings must hide world controls")
@@ -100,12 +104,17 @@ func test_ui_layout(game: Node) -> void:
 func _run() -> void:
 	var directory := "user://startup_test_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	var store := Slots.new(directory, directory.path_join("legacy.json"))
-	var app := App.new()
+	var app_script: Script=load(APP_PATH)
+	if app_script==null or not app_script.can_instantiate():
+		push_error("Startup script must be instantiable")
+		quit(1)
+		return
+	var app=app_script.new()
 	app.store = store
 	root.add_child(app)
 	await process_frame
 	check(app.menu.visible and app.menu.cards.get_child_count() == 3, "Startup must display three slots")
-	var buttons := app.menu.cards.find_children("*", "Button", true, false)
+	var buttons: Array[Node] = app.menu.cards.find_children("*", "Button", true, false)
 	var create: Button
 	for button in buttons:
 		if button.text == "Создать":

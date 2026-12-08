@@ -1,0 +1,76 @@
+extends SceneTree
+const Book=preload("res://record_book.gd")
+const Progress=preload("res://progression.gd")
+var failures: int=0
+func _initialize() -> void:
+	call_deferred("_run")
+func check(ok: bool,msg: String) -> void:
+	if not ok:
+		failures+=1
+		push_error(msg)
+func _run() -> void:
+	var book:=Book.new()
+	root.add_child(book)
+	var records: Dictionary={"0:0:0":8.0,"0:0:2":12.0,"0:20:0":4.0,"5:0":12.0,"6:120":5.0,"6:160":2.0,"9:0":20.0,"1:0":24.0,"4:0":3.0}
+	for i in range(20):
+		records["6:%d"%(40+i*5)]=float(1+i%6)
+	var advanced: Dictionary={"0":{"sets":14,"quality":0.95,"reps":90,"fastest":0.8},"6":{"sets":8,"relative":1.5}}
+	var before: Dictionary=records.duplicate(true)
+	var goals: Array=Book.goal_rows(records)
+	check(goals.size()==52,"All original achievements retained")
+	for entry in goals:
+		check(bool(entry.done)==bool(Progress.completed(records)[entry.id]),"Achievement eligibility unchanged")
+	check(Book.next_goals(goals).size()<=3,"Overview limits recommendations")
+	book.open_book(records,advanced,[{"name":"Ты","records":records}],[],[],{"mass":64.5,"training":5400.0})
+	check(book.page==Book.OVERVIEW and book.completed_count>0,"Overview initial")
+	check(book.by_ex.size()==6,"One group per exercise")
+	book.select_page(Book.RECORDS)
+	check(book.list.get_child_count()==6,"One row per exercise")
+	book.change_search("жим")
+	check(book.list.get_child_count()==2,"Substring search finds bench and push-ups")
+	book.change_search("жим лёжа")
+	check(book.list.get_child_count()==1,"Specific exercise search")
+	book.change_search("")
+	for row_button in book.list.get_children():
+		if row_button is Button and row_button.tooltip_text.begins_with("Жим лёжа"):
+			row_button.pressed.emit()
+			break
+	check(book.detail_ex==6,"Whole record row opens bench details")
+	book.open_exercise(6)
+	check(book.detail_ex==6 and book.by_ex[6].size()>12,"All weight variants retained")
+	var featured: Dictionary=Book.featured_row(book.by_ex[6],6)
+	check(float(featured.kg)==80.0 and float(featured.value)==2.0,"Bench summary preserves weight and reps")
+	book.page_offset=12
+	book.render_rows()
+	check(book.page_offset==12,"Record paging")
+	book.select_page(Book.ACHIEVEMENTS)
+	book.change_status(2)
+	book.page_offset=36
+	book.render_rows()
+	check(book.page_offset==36,"All achievement pages accessible")
+	book.toggle_goal("bench180")
+	check(bool(book.expanded_goals.get("bench180",false)),"Goal detail toggles")
+	check(not book.reward_names("bench180").is_empty(),"Clothing reward retained")
+	book.change_status(1)
+	check(book.page_offset==0,"Filter resets pagination")
+	book.select_page(Book.RANKING)
+	check(book.load_options.size()>0,"Ranking retained")
+	book.select_page(Book.HISTORY)
+	check(book.history_metric.visible,"History controls retained")
+	for resolution in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080)]:
+		root.size=resolution
+		for page in range(5):
+			book.select_page(page)
+			for i in range(3):
+				await process_frame
+			check(book.get_global_rect().grow(2).encloses(book.shell.get_global_rect()),"Journal fits viewport %s shell=%s bounds=%s"%[str(resolution),str(book.shell.get_global_rect()),str(book.get_global_rect())])
+			check(book.shell.get_global_rect().grow(2).encloses(book.scroll.get_global_rect()),"Scroll fits shell")
+			check(book.scroll.size.y>100.0,"Readable content region %s page=%d scroll=%s"%[str(resolution),page,str(book.scroll.size)])
+	book.hide()
+	check(records==before,"Journal never mutates records")
+	book.open_book({}, {}, [], [], [])
+	check(book.page==Book.OVERVIEW and book.completed_count==0,"Empty save state")
+	book.queue_free()
+	await process_frame
+	print("Journal regression failures=",failures)
+	quit(0 if failures==0 else 1)

@@ -1,0 +1,50 @@
+name: Journal UI regression
+on:
+  pull_request:
+    paths:
+      - 'record_book.gd'
+      - 'game.gd'
+      - 'tools/journal*.gd'
+      - 'tools/startup_test.gd'
+      - '.github/workflows/journal-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  journal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.4.1
+        run: |
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          echo /tmp/godot >> "$GITHUB_PATH"
+      - name: Import
+        run: |
+          set -o pipefail
+          Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
+          Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://startup.gd --check-only
+      - name: Journal and startup tests
+        run: |
+          set -o pipefail
+          for script in journal_test startup_test progression_test training_balance_test station_test release_soak_test; do
+            timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/$script.gd 2>&1 | tee /tmp/$script.log
+            if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/$script.log; then exit 1; fi
+          done
+      - name: Render journal UI
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/journal-review
+          timeout 90s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/journal_review.gd -- --output=/tmp/journal-review 2>&1 | tee /tmp/journal-render.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/journal-render.log; then exit 1; fi
+          test "$(find /tmp/journal-review -name '*.png' | wc -l)" -eq 10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: journal-review
+          path: /tmp/journal-review/*.png
+          retention-days: 7
