@@ -134,7 +134,11 @@ func _process(dt: float) -> void:
 	var buffered_speed: float=float(snapshot[16])
 	var desired := Vector3(float(snapshot[0]), float(snapshot[1]), float(snapshot[2]))
 	if npc and local_npc:
-		position = desired
+		var phase:=str(social_state.get("phase",""))
+		if visual_ready and phase in ["mount","exit"]:
+			position=position.move_toward(desired,maxf(0.0,minf(dt,0.10))*8.0)
+		else:
+			position=desired
 		actor.rotation.y = float(snapshot[3])
 	else:
 		var pose: Dictionary=motion_buffer.sample_pose(dt,Time.get_ticks_msec())
