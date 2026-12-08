@@ -93,6 +93,8 @@ func checked_release(result: int,code: int,body: PackedByteArray) -> void:
 		return
 	request_state="manifest"
 	var url: String="https://github.com/mirsh1b/gymmmmm666/releases/download/"+release_tag+"/"+MANIFEST
+	if not is_instance_valid(request_node):
+		return
 	var error:=request_node.request(url,PackedStringArray(["User-Agent: DVOR-Windows-Updater/2"]))
 	if error!=OK:
 		request_state="idle"
@@ -104,7 +106,8 @@ func checked_manifest(result: int,code: int,body: PackedByteArray) -> void:
 		print("DVOR update manifest unavailable; continuing with installed build: ",code)
 		return
 	var data: Variant=JSON.parse_string(body.get_string_from_utf8())
-	if not data is Dictionary:
+	if not data is Dictionary or not validate_manifest(data):
+		push_warning("DVOR update manifest is invalid; continuing with installed build.")
 		return
 	if evaluate_manifest(data):
 		print("DVOR update found: ",pending_tag)
@@ -167,12 +170,11 @@ func file_matches(name: String,item: Dictionary) -> bool:
 func needs_update(data: Dictionary) -> bool:
 	if release_build<build_number:
 		return false
-	if release_build>build_number:
-		return true
+	var damaged:=false
 	for item in data.files:
 		if not file_matches(str(item.name),item):
-			return true
-	return false
+			damaged=true
+	return release_build>build_number or damaged
 
 func evaluate_manifest(data: Dictionary) -> bool:
 	if not validate_manifest(data) or not needs_update(data):

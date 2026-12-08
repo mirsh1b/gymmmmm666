@@ -99,6 +99,11 @@ def build() -> None:
              "--specpath", str(work), str(ROOT / "online" / "embedded_host.py")], cwd=work)
         env = os.environ.copy()
         env["DVOR_TEST_HELPER"] = str(stage / "DvorServer.exe")
+        run([sys.executable, "-m", "unittest", "-v", "test_windows_updater"], cwd=ROOT / "tools", timeout=120)
+        run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
+             "--console", "--name", "DvorUpdater", "--distpath", str(stage),
+             "--workpath", str(work / "pyi-updater"), "--specpath", str(work),
+             str(ROOT / "tools" / "windows_updater.py")], cwd=work)
         run([sys.executable, "-m", "unittest", "-v", "test_embedded_host", "test_native_mode", "test_arena"],
             cwd=ROOT / "online", env=env, timeout=240)
         version = ROOT / "desktop_version.txt"
@@ -114,14 +119,20 @@ def build() -> None:
                 version.unlink(missing_ok=True)
             else:
                 version.write_bytes(previous)
-        for name in ("Dvor.exe", "Dvor.pck", "DvorServer.exe"):
+        for name in ("Dvor.exe", "Dvor.pck", "DvorServer.exe", "DvorUpdater.exe"):
             if not (stage / name).is_file() or not (stage / name).stat().st_size:
                 raise RuntimeError(f"Missing output: {name}")
         # Godot may export a console wrapper too; it is not needed to play.
         for console in stage.glob("*.console.exe"):
             console.unlink()
         (stage / "version.txt").write_text(sha + "\n", encoding="ascii")
+        (stage / "build_number.txt").write_text("0\n", encoding="ascii")
         shutil.copy2(ROOT.parent / "START_GAME.cmd", stage)
+        shutil.copy2(ROOT.parent / "SAFE_GAME.cmd", stage)
+        shutil.copy2(ROOT.parent / "Host.bat", stage)
+        (stage / "online").mkdir(exist_ok=True)
+        shutil.copy2(ROOT / "online" / "host.py", stage / "online" / "host.py")
+        shutil.copy2(ROOT / "online" / "requirements.txt", stage / "online" / "requirements.txt")
         shutil.copy2(ROOT / "docs" / "PC_EDITION.md", stage / "README.md")
         run([str(stage / "Dvor.exe"), "--headless", "--quit-after", "90",
              "--log-file", str(OUT / "startup.log")], cwd=stage, timeout=60)
