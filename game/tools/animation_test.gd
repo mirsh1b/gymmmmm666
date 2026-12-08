@@ -574,7 +574,7 @@ func _run() -> void:
 		check(points[0].is_finite() and points[1].is_finite(),"Degenerate IK")
 		check(absf(points[0].length()-0.26)<0.0001,"First link length")
 		check(absf(points[0].distance_to(points[1])-0.27)<0.0001,"Second link length")
-	# Bench entry styles must have distinct mid-poses and exact reversible endpoints.
+	# Bench entries: four distinct ways to sit, reach and lie back.
 	var bench_midpoints: Array[Dictionary]=[]
 	for style in range(4):
 		var bench_actor: Athlete=Athlete.new()
@@ -583,29 +583,65 @@ func _run() -> void:
 		bench_actor.walk(0.0,0.0,growth)
 		var previous_hip: Vector3=bench_actor.last_pose["hip"]
 		var max_mount_step:=0.0
-		for frame in range(31):
-			var progress:=float(frame)/30.0
+		for frame in range(37):
+			var progress:=float(frame)/36.0
 			bench_actor.pose(6,0.0,0.0,1.0,60.0,growth,0,false,progress,dt,6)
 			check_rig(bench_actor)
 			var current_hip: Vector3=bench_actor.last_pose["hip"]
 			max_mount_step=maxf(max_mount_step,current_hip.distance_to(previous_hip))
 			previous_hip=current_hip
-			if frame==15:
+			if frame==18:
 				bench_midpoints.append(bench_actor.last_pose.duplicate(true))
 		check(max_mount_step<0.16,"Bench entry has a visible pose snap: style "+str(style))
-		for frame in range(1,31):
-			var progress:=1.0-float(frame)/30.0
+		for frame in range(1,37):
+			var progress:=1.0-float(frame)/36.0
 			bench_actor.pose(6,0.0,0.0,1.0,60.0,growth,0,false,progress,dt,6)
 			check_rig(bench_actor)
 		check(Vector3(bench_actor.last_pose["hip"]).distance_to(Vector3(bench_actor.standing_targets()["hip"]))<0.002,"Bench dismount must return to standing: style "+str(style))
 		bench_actor.queue_free()
 	await process_frame
 	for style in range(1,bench_midpoints.size()):
-		var difference:=Vector3(bench_midpoints[0]["hip"]).distance_to(Vector3(bench_midpoints[style]["hip"]))+Vector3(bench_midpoints[0]["shoulder"]).distance_to(Vector3(bench_midpoints[style]["shoulder"]))
-		check(difference>0.025,"Bench entry styles look identical: "+str(style))
+		var difference:=Vector3(bench_midpoints[0]["hip"]).distance_to(Vector3(bench_midpoints[style]["hip"]))+Vector3(bench_midpoints[0]["shoulder"]).distance_to(Vector3(bench_midpoints[style]["shoulder"]))+Vector3(bench_midpoints[0]["hands"][0]).distance_to(Vector3(bench_midpoints[style]["hands"][0]))
+		check(difference>0.045,"Bench entry styles look too similar: "+str(style))
+	# Pull-up bars and parallel bars use staged hand-first entries. Each path
+	# must stay continuous, finish on the real apparatus anchors, and reverse.
+	for ex in [0,5]:
+		var entry_midpoints: Array[Dictionary]=[]
+		for style in range(4):
+			var bar_actor: Athlete=Athlete.new()
+			root.add_child(bar_actor)
+			bar_actor.equipment_entry_style=style
+			bar_actor.walk(0.0,0.0,growth)
+			var previous_hip: Vector3=bar_actor.last_pose["hip"]
+			var max_step:=0.0
+			for frame in range(37):
+				var progress:=float(frame)/36.0
+				bar_actor.pose(ex,0.0,0.0,1.0,0.0,growth,0,false,progress,dt,ex)
+				check_rig(bar_actor)
+				var current_hip: Vector3=bar_actor.last_pose["hip"]
+				max_step=maxf(max_step,current_hip.distance_to(previous_hip))
+				previous_hip=current_hip
+				if frame==18:
+					entry_midpoints.append(bar_actor.last_pose.duplicate(true))
+			check(max_step<0.16,"Equipment mount snaps: ex="+str(ex)+" style="+str(style))
+			var anchor_y: float=2.65 if ex==0 else 1.20
+			for side in range(2):
+				check(absf(Vector3(bar_actor.last_pose["hands"][side]).y-anchor_y)<0.001,"Equipment hand misses final anchor ex="+str(ex))
+				check(bar_actor.anatomical_model.last_target_errors[side]<0.008,"Equipment hand IK loses contact ex="+str(ex))
+			for frame in range(1,37):
+				var progress:=1.0-float(frame)/36.0
+				bar_actor.pose(ex,0.0,0.0,1.0,0.0,growth,0,false,progress,dt,ex)
+				check_rig(bar_actor)
+			check(Vector3(bar_actor.last_pose["hip"]).distance_to(Vector3(bar_actor.standing_targets()["hip"]))<0.002,"Equipment dismount does not return to standing ex="+str(ex))
+			bar_actor.queue_free()
+		await process_frame
+		for style in range(1,entry_midpoints.size()):
+			var difference:=Vector3(entry_midpoints[0]["hip"]).distance_to(Vector3(entry_midpoints[style]["hip"]))+Vector3(entry_midpoints[0]["shoulder"]).distance_to(Vector3(entry_midpoints[style]["shoulder"]))+Vector3(entry_midpoints[0]["hands"][0]).distance_to(Vector3(entry_midpoints[style]["hands"][0]))
+			check(difference>0.035,"Equipment entry styles look too similar ex="+str(ex)+" style="+str(style))
+	check(is_equal_approx(NpcCrowd.EQUIPMENT_MOUNT_DURATION,0.62),"NPC mount duration matches the player")
 	check(is_equal_approx(NpcCrowd.equipment_exit_blend(0.0),1.0),"NPC exit starts fully mounted")
-	check(is_equal_approx(NpcCrowd.equipment_exit_blend(0.23),0.5),"NPC exit uses a smooth half-way release")
-	check(is_equal_approx(NpcCrowd.equipment_exit_blend(0.46),0.0),"NPC exit reaches standing endpoint")
+	check(is_equal_approx(NpcCrowd.equipment_exit_blend(0.31),0.5),"NPC exit uses a smooth half-way release")
+	check(is_equal_approx(NpcCrowd.equipment_exit_blend(0.62),0.0),"NPC exit reaches standing endpoint")
 	check(NpcCrowd.snapshot_mounted("exit",0.5),"NPC remains in equipment pose during exit")
 	check(not NpcCrowd.snapshot_mounted("exit",0.0),"NPC releases station after exit")
 	print("Animation regression: length error=",max_length_error," grip error=",max_grip_error," stance error=",max_stance_error," failures=",failures)
