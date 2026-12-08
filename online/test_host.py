@@ -156,6 +156,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await until(guest,"station_denied"))["station"],0)
         await host.send_json({"type":"leave_world"})
         await until(guest,"left")
+        await asyncio.sleep(.06)
         await guest.send_json({"type":"state","state":state,"station":0})
         self.assertEqual((await until(host,"state"))["station"],0)
         await host.close()
