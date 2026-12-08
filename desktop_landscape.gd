@@ -108,15 +108,19 @@ func update_detail(quality: int,mode: int,focus: Vector3) -> void:
 	active_quality=quality
 	active_weather=mode
 	last_focus=focus
-	grass_material.set_shader_parameter("weather",float(mode))
-	grass_material.set_shader_parameter("wind",0.7 if mode==1 else 0.26)
+	if changed:
+		grass_material.set_shader_parameter("weather",float(mode))
+		grass_material.set_shader_parameter("wind",0.7 if mode==1 else 0.26)
 	for chunk in chunks:
 		var distance: float=chunk.position.distance_to(focus)
 		var visible_now: bool=quality>=2 and distance<(MAX_DISTANCE if quality==3 else 21.0)
-		chunk.visible=visible_now
+		if chunk.visible!=visible_now:
+			chunk.visible=visible_now
 		if visible_now:
 			var density: float=(1.0 if quality==3 else 0.55)*lerpf(1.0,0.45,smoothstep(12.0,MAX_DISTANCE,distance))
-			chunk.multimesh.visible_instance_count=maxi(1,int(float(chunk.multimesh.instance_count)*density))
+			var count: int=maxi(1,int(float(chunk.multimesh.instance_count)*density))
+			if chunk.multimesh.visible_instance_count!=count:
+				chunk.multimesh.visible_instance_count=count
 
 func instance_total() -> int:
 	var total: int=0

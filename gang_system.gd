@@ -214,6 +214,8 @@ static func choose_zone(s: Dictionary,t: int=-1) -> int:
 
 static func available(crowd: Node,id: int) -> bool:
 	var a: Dictionary=crowd.agents[id]
+	if crowd.talk_busy(id):
+		return false
 	if bool(a.get("away",false)) or bool(a.get("arena_fighting",false)) or bool(a.get("gang_fighting",false)) or bool(a.get("challenge",false)):
 		return false
 	if int(a.get("station",-1))>=0 or int(a.get("arena_ring",-1))>=0 or float(a.life.get("look_left",0.0))>0.0:
