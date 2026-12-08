@@ -282,7 +282,8 @@ func can_chat(i: int) -> bool:
 	var a: Dictionary=agents[i]
 	if world_duel_active() and int(world_duel.id)==i:
 		return false
-	return str(a.phase)=="rest" and not bool(a.away) and int(a.station)<0 and float(a.life.look_left)<=0.0
+	var available:=str(a.phase)=="rest" or (str(a.phase)=="social" and str(a.social_kind) in ["lookaround","stroll","patrol","breathe"])
+	return available and not bool(a.away) and int(a.station)<0 and float(a.life.look_left)<=0.0 and float(a.speech_left)<=0.0
 
 func seek_chat(i: int) -> bool:
 	var a: Dictionary=agents[i]
@@ -355,7 +356,7 @@ func arrive_chat(i: int) -> bool:
 	other.life.chat_count=int(other.life.chat_count)+1
 	Life.remember(profiles[i],j)
 	Life.remember(profiles[j],i)
-	say(i,Life.conversation(profiles[i],profiles[j],a.life,0),3.0)
+	say(i,Life.conversation(profiles[i],profiles[j],a.life,0,Life.familiar(profiles[i],j)>1),3.0)
 	return true
 
 func seek_observation(i: int,kind: String,duration: float) -> bool:
@@ -605,7 +606,7 @@ func notice_players() -> void:
 		var point: Vector3=human_points[role]
 		for i in range(agents.size()):
 			var a: Dictionary=agents[i]
-			if not can_chat(i) or float(a.life.notice_left)>0.0:
+			if not can_chat(i) or float(a.life.notice_left)>0.0 or str(a.phase)!="rest":
 				continue
 			var d:=Vector3(a.pos).distance_to(point)
 			if d<distance and clear_view(a.pos,point):
@@ -766,6 +767,7 @@ func begin_plan(i: int, humans: Array) -> void:
 	a.hold=0.0
 	a.blend=0.0
 	Train.reset_set(a)
+	a.life.record_before=record_value(p,a)
 	a.challenge=false
 	a.bad_unit=randf()<Train.risk(p,a)
 	# Rep ranges are goals only, never guaranteed completions.
@@ -783,11 +785,42 @@ func begin_plan(i: int, humans: Array) -> void:
 		a.target=randi_range(1,3)
 	a.duration=Train.duration(p,ex,kg)
 
+func record_value(p: Dictionary,a: Dictionary) -> float:
+	var ex:=int(a.ex)
+	var key: String="%d:%d"%[ex,roundi(float(a.kg)*2.0)]
+	if ex==0:
+		key+=":"+str(int(a.grip))
+	return float(p.records.get(key,0.0))
+
+func react_to_set(i: int,failed: bool) -> void:
+	var a: Dictionary=agents[i]
+	var p: Dictionary=profiles[i]
+	var best:=-1
+	var distance:=5.0
+	for j in range(agents.size()):
+		if j==i or not can_chat(j):
+			continue
+		var d:=Vector3(a.pos).distance_to(Vector3(agents[j].pos))
+		if d<distance and d>0.6 and clear_view(agents[j].pos,a.pos):
+			best=j
+			distance=d
+	if best<0:
+		return
+	var other: Dictionary=agents[best]
+	other.life.notice_left=maxf(float(other.life.notice_left),15.0)
+	if failed:
+		say(best,str(p.name)+", всё нормально? Восстановись.")
+	else:
+		say(best,str(p.name)+", новый личный рекорд! Отлично.")
+	face_point(other,a.pos,0.10)
+
 func finish(i: int) -> void:
 	var a: Dictionary = agents[i]
 	var p: Dictionary = profiles[i]
 	Train.apply_earned(p,a)
 	a.life.attempts=int(a.life.attempts)+1
+	if record_value(p,a)>float(a.life.get("record_before",0.0))+0.01 and not bool(a.failed):
+		react_to_set(i,false)
 	if str(world_duel.get("phase",""))=="npc" and int(world_duel.id)==i and bool(a.get("challenge",false)):
 		world_duel.npc_score=score(int(a.ex),int(a.reps),float(a.hold))
 		world_duel.phase="exit"
@@ -917,6 +950,7 @@ func start_failure(i: int,fall: bool) -> void:
 	Train.discard(a)
 	p.failures=int(p.failures)+1
 	a.failed=true
+	react_to_set(i,true)
 	a.timer=0.0
 	a.air=-1.0
 	a.speed=0.0
@@ -946,6 +980,8 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = []) -> void:
 		if actors.size()<=i:
 			var actor := Remote.new()
 			add_child(actor)
+			actor.npc_identity=i
+			actor.actor.idle_clock=float(i)*1.71
 			actors.append(actor)
 		var p: Dictionary = ps[i]
 		var state: Array = states[i]
@@ -1224,6 +1260,7 @@ func start_world_duel(i: int,ex: int,kg: float,humans: Array,shared: bool,partic
 	a.hold=0.0
 	a.blend=0.0
 	Train.reset_set(a)
+	a.life.record_before=record_value(profiles[i],a)
 	a.challenge=true
 	a.bad_unit=randf()<Train.risk(profiles[i],a)
 	# No planned repetition cap: stop on actual strength, form or grip failure.

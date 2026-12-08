@@ -65,7 +65,7 @@ static func migrate(a: Dictionary,i: int,p: Dictionary) -> void:
 	if not a.get("life") is Dictionary:
 		a.life={}
 	var l: Dictionary=a.life
-	var defaults := {"rng":(i+1)*7919+113,"attempts":quota(p,i) if i%3!=0 else 0,"breaks":0,"last_kind":"","last_partner":-1,"chat_turn":0,"chat_count":0,"notice_left":4.0+float(i%9)*1.3,"look_left":0.0,"look_role":"","elapsed":0.0,"observed":-1,"next_comment":0.0,"leisure_left":0}
+	var defaults := {"rng":(i+1)*7919+113,"attempts":quota(p,i) if i%3!=0 else 0,"breaks":0,"last_kind":"","last_partner":-1,"chat_turn":0,"chat_count":0,"notice_left":4.0+float(i%9)*1.3,"look_left":0.0,"look_role":"","elapsed":0.0,"observed":-1,"next_comment":0.0,"leisure_left":0,"record_before":0.0}
 	for key in defaults:
 		if not l.has(key):
 			l[key]=defaults[key]
@@ -146,11 +146,11 @@ static func greeting(p: Dictionary,relation: Dictionary,l: Dictionary) -> String
 		"west_gang","east_gang": return str(choose(l,["Здорово. Как дела?","Привет. Осваиваешься в районе?"]))
 		_: return str(choose(l,["Привет!","Здорово! Как дела?","Хорошей тренировки!"]))
 
-static func conversation(p: Dictionary,other: Dictionary,l: Dictionary,turn: int) -> String:
+static func conversation(p: Dictionary,other: Dictionary,l: Dictionary,turn: int,known: bool=false) -> String:
 	var name:=str(other.name)
 	var tired:=fatigue(p)
 	if turn==0:
-		if int(l.chat_count)>1:
+		if known:
 			return str(choose(l,["%s, как сегодня форма?"%name,"%s, давно не виделись!"%name,"%s, как продвигается тренировка?"%name]))
 		return str(choose(l,["%s, привет! Как дела?"%name,"%s, как тренировка?"%name,"%s, есть минутка?"%name]))
 	if turn==1:
