@@ -638,18 +638,9 @@ func boxing_aim(from: Node3D,to: Node3D) -> Vector3:
 	return from.to_local(to.to_global(local_point))
 
 func check_physical_support(fighter: Fighter,actor: Node3D) -> void:
-	if fighter.state!=Fighter.STAGGER or fighter.balance>0.60:
-		return
 	var rag=actor.get_meta("combat_ragdoll") if actor.has_meta("combat_ragdoll") else null
-	if rag==null or not rag.driven or not rag.lost_support():
+	if rag==null or not rag.try_support_fall(actor,fighter):
 		return
-	fighter.ko_source=actor.last_pose.duplicate(true)
-	fighter.knockdown(true)
-	var direction: Vector3=rag.points[1]-rag.points[0]
-	direction.y=0.0
-	if direction.length_squared()<0.01:
-		direction=Vector3.BACK
-	begin_ragdoll(fighter,actor,direction.rotated(Vector3.UP,actor.global_rotation.y))
 	note="Потеря равновесия · нокдаун"
 	note_time=1.0
 

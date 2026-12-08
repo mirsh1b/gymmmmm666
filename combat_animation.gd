@@ -407,9 +407,11 @@ static func individual_layer(p: Dictionary,fighter,clock: float,guard: float) ->
 	p.gait.pelvis_yaw+=signature.z*0.5*w
 	for i in range(2):
 		var side: float=-1.0 if i==0 else 1.0
-		p.ankles[i].x=side*maxf(0.095,absf(float(p.ankles[i].x))+signature.x*w)
-		p.knees[i].x+=side*signature.x*0.6*w
-		p.hands[i].y+=signature.y*w*(0.6+guard*0.4)
+		var ankle: Vector3=p.ankles[i]
+		ankle.x=side*maxf(0.095,absf(ankle.x)+signature.x*w)
+		p.ankles[i]=ankle
+		p.knees[i]=Vector3(p.knees[i])+Vector3(side*signature.x*0.6*w,0,0)
+		p.hands[i]=Vector3(p.hands[i])+Vector3(0,signature.y*w*(0.6+guard*0.4),0)
 
 static func reaction_layer(p: Dictionary,direction: Vector3,zone: String,amount: float) -> void:
 	# Presentation-only recoil distributed by actual collision zone.

@@ -107,6 +107,7 @@ func resolve(i:int,j:int,info:Dictionary,contacts:Array,dt:float)->void:
 		f.physical_resolved=true
 		var attacking_rig=actors[i].get_meta("combat_ragdoll",null)
 		if attacking_rig!=null and collision.has("center"):
+			actors[i].set_meta("boxing_contact_target",j)
 			attacking_rig.resist_hand(actors[i],int(collision.side),Vector3(collision.center),Vector3(collision.normal),Contact.fist(actors[i].anatomical_model,int(collision.side)),collision)
 		var amount:=f.attack_damage(action)
 		var out:=other.receive(amount,action==F.HEAVY,bool(collision.guard),true)
@@ -187,9 +188,9 @@ func step(dt:float)->void:
 	var after:Array=[]
 	for i in range(10): after.append(Contact.snapshot(actors[i],fighters[i].guarding))
 	for i in range(10):
-		var j:int=targets[i]
+		var j:int=int(actors[i].get_meta("boxing_contact_target",-1))
 		var rig=actors[i].get_meta("combat_ragdoll",null)
-		if j>=0 and rig!=null and rig.has_active_contacts():
+		if j>=0 and j<10 and rig!=null and rig.has_active_contacts():
 			rig.follow_contacts(after[j])
 	for i in range(10):
 		var j:int=targets[i]

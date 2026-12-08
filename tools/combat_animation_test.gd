@@ -230,6 +230,12 @@ func _run() -> void:
 		Pose.pose(actor,fighter,muscles,3.0+float(i)/60.0,0.0,1.0/60.0,1.0,0.0)
 	var physical=actor.get_meta("combat_ragdoll")
 	check(physical!=null and physical.driven and physical.step_count>10,"Active physics in standing guard")
+	check(not physical.lost_support(),"Stable stance does not lose support")
+	physical.support_loss_time=0.025
+	check(not physical.lost_support(),"One transient instability cannot trigger a fall")
+	physical.support_loss_time=0.06
+	check(physical.lost_support(),"Sustained instability is recognized")
+	physical.support_loss_time=0.0
 	var velocity: Vector3=physical.points[1]-physical.old[1]
 	physical.impact(Vector3.BACK,22.0,true)
 	check((physical.points[1]-physical.old[1]).distance_to(velocity)>0.005,"All impacts change physical velocity")

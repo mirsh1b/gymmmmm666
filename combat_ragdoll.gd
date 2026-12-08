@@ -3,6 +3,7 @@ extends RefCounted
 # rendered geometry, so explicitly solve floor contacts rather than relying
 # on absent scene colliders. Fixed substeps work identically in web/headless.
 const STEP=1.0/120.0
+const Fighter=preload("res://combat_fighter.gd")
 const HIP=0
 const CHEST=1
 const HEAD=2
@@ -581,7 +582,7 @@ func lost_support() -> bool:
 	return driven and support_loss_time>=0.05
 
 func try_support_fall(actor,fighter) -> bool:
-	if fighter.state!=fighter.STAGGER or fighter.balance>0.60 or not lost_support():
+	if fighter.state!=Fighter.STAGGER or fighter.balance>0.60 or not lost_support():
 		return false
 	fighter.ko_source=actor.last_pose.duplicate(true)
 	fighter.knockdown(true)
