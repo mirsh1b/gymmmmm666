@@ -85,6 +85,7 @@ func fail_connection(reason: String) -> void:
 	npc_profiles.clear()
 	npc_states.clear()
 	npc_checkpoint.clear()
+	npc_social_events.clear()
 	npc_stations.clear()
 	npc_epoch = -1
 	npc_sequence = -1
