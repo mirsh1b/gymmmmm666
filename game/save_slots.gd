@@ -190,10 +190,11 @@ func migrate_legacy() -> Error:
 	if err != OK:
 		return err
 	# One-time, non-destructive migration from the old Godot user:// folder.
-	# Keep the original bytes as a second recovery copy; never overwrite a
-	# destination slot that has already been created in the new location.
+	# A separate marker prevents deleted profiles from being copied back on
+	# every launch (the old directory is intentionally retained as recovery).
 	var old_dir:=LEGACY_DIR
-	if ProjectSettings.globalize_path(old_dir)!=ProjectSettings.globalize_path(directory):
+	var relocation_marker:=directory.path_join("old_directory_migrated.json")
+	if not FileAccess.file_exists(relocation_marker) and ProjectSettings.globalize_path(old_dir)!=ProjectSettings.globalize_path(directory):
 		for slot in range(SLOT_COUNT):
 			for suffix in ["", ".bak"]:
 				var source:=old_dir.path_join("slot_%d.json" % (slot+1))+suffix
@@ -202,10 +203,9 @@ func migrate_legacy() -> Error:
 					var copy_error:=DirAccess.copy_absolute(ProjectSettings.globalize_path(source),ProjectSettings.globalize_path(destination))
 					if copy_error!=OK:
 						return copy_error
-			if occupied(slot) and read_slot(slot).is_empty():
-				# Preserve corrupt originals for manual recovery; do not silently
-				# replace them with a fresh character.
-				continue
+		var relocation_error:=write_document(relocation_marker,{"migrated":true,"source":ProjectSettings.globalize_path(old_dir)})
+		if relocation_error!=OK:
+			return relocation_error
 	var marker := directory.path_join("legacy_migrated.json")
 	if FileAccess.file_exists(marker):
 		return OK

@@ -22,18 +22,22 @@ func configure(client: OnlineClient, root_path: String = "") -> Error:
 	var selected_root:=root_path if not root_path.is_empty() else SaveSlots.persistent_directory().get_base_dir().path_join("CoopProfiles")
 	directory=selected_root.path_join(fingerprint).path_join(client.role)
 	legacy=directory.path_join("legacy.json")
-	# Preserve previous co-op journals from the old user:// location. The
-	# invitation fingerprint and role remain unchanged, so host and guest
-	# can never merge their private character slots.
-	var old_directory:=LEGACY_MIRROR_ROOT.path_join(fingerprint).path_join(client.role)
-	if root_path.is_empty() and ProjectSettings.globalize_path(old_directory)!=ProjectSettings.globalize_path(directory) and DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(old_directory)) and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(directory)):
-		var copy_error:=copy_directory(old_directory,directory)
-		if copy_error!=OK:
-			return copy_error
 	mirror=SaveSlots.new(directory,legacy)
 	err=mirror.ensure_directory()
 	if err!=OK:
 		return err
+	# Preserve previous co-op journals from the old user:// location. A
+	# one-time marker prevents an old deleted slot being copied back later.
+	var old_directory:=LEGACY_MIRROR_ROOT.path_join(fingerprint).path_join(client.role)
+	var relocation_marker:=directory.path_join("old_directory_migrated.json")
+	if root_path.is_empty() and not FileAccess.file_exists(relocation_marker) and ProjectSettings.globalize_path(old_directory)!=ProjectSettings.globalize_path(directory):
+		if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(old_directory)):
+			var copy_error:=copy_directory(old_directory,directory)
+			if copy_error!=OK:
+				return copy_error
+		var marker_error:=mirror.write_document(relocation_marker,{"migrated":true,"source":ProjectSettings.globalize_path(old_directory)})
+		if marker_error!=OK:
+			return marker_error
 	if not connection.saves_confirmed.is_connected(confirm_server_saves):
 		connection.saves_confirmed.connect(confirm_server_saves)
 	if not connection.save_acknowledged.is_connected(on_server_save_ack):
