@@ -6,6 +6,7 @@ const Slots = preload("res://save_slots.gd")
 const OnlineClient = preload("res://online_client.gd")
 const OnlineSlots = preload("res://online_slots.gd")
 const DesktopConnection = preload("res://desktop_connection.gd")
+const Desktop = preload("res://pc_desktop.gd")
 var menu: SaveMenu
 var game: Game
 var starting := false
@@ -14,6 +15,8 @@ var online: OnlineClient
 var connection_screen: Label
 
 func _ready() -> void:
+	if Desktop.native_display():
+		add_child(Desktop.new())
 	if OS.has_feature("web"):
 		setup_connection()
 		online.connect_browser()

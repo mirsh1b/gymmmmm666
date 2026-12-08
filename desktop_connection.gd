@@ -21,5 +21,9 @@ static func parse_link(raw: String) -> Dictionary:
 	var port:=match_result.get_string(3)
 	if not port.is_empty() and (int(port.substr(1))<1 or int(port.substr(1))>65535):
 		return {}
-	var scheme: String="wss" if match_result.get_string(1)=="https" else "ws"
+	var hostname: String=match_result.get_string(2).to_lower()
+	var secure: bool=match_result.get_string(1)=="https"
+	if not secure and hostname not in ["localhost","127.0.0.1","[::1]"]:
+		return {}
+	var scheme: String="wss" if secure else "ws"
 	return {"url":scheme+"://"+match_result.get_string(2)+port+"/ws","key":match_result.get_string(4)}

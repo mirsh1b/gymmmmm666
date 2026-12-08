@@ -1,0 +1,88 @@
+extends Node
+# The desktop options use the same local ConfigFile as graphics. The
+# main menu and the in-game panel share this implementation.
+const SETTINGS="user://visual_settings.cfg"
+const FPS=[0,60,120,144,165,240]
+const RESOLUTIONS=[Vector2i(1280,720),Vector2i(1600,900),Vector2i(1920,1080),Vector2i(2560,1440),Vector2i(3840,2160)]
+const SENSITIVITY=[0.45,0.70,1.0,1.35,1.8,2.4]
+const FOV=[48.0,52.0,60.0,68.0,76.0]
+const DEFAULTS={"window":0,"vsync":0,"fps":0,"resolution":2,"sensitivity":2,"fov":1,"invert":0,"volume":100}
+static func native_display() -> bool:
+	return not OS.has_feature("web") and DisplayServer.get_name()!="headless"
+
+static func clean(raw: Dictionary) -> Dictionary:
+	var result: Dictionary=DEFAULTS.duplicate()
+	for key in result:
+		var value: Variant=raw.get(key,result[key])
+		if not (value is int or value is float) or not is_finite(float(value)):
+			continue
+		var upper: int=1
+		match key:
+			"window": upper=3
+			"fps": upper=FPS.size()-1
+			"resolution": upper=RESOLUTIONS.size()-1
+			"sensitivity": upper=SENSITIVITY.size()-1
+			"fov": upper=FOV.size()-1
+			"volume": upper=100
+		result[key]=clampi(int(value),0,upper)
+	return result
+
+static func load_values(path: String=SETTINGS) -> Dictionary:
+	var cfg:=ConfigFile.new()
+	cfg.load(path)
+	var raw: Dictionary={}
+	for key in DEFAULTS:
+		raw[key]=cfg.get_value("desktop",key,DEFAULTS[key])
+	return clean(raw)
+
+static func save_values(data: Dictionary,path: String=SETTINGS) -> Error:
+	var cfg:=ConfigFile.new()
+	cfg.load(path)
+	var safe: Dictionary=clean(data)
+	for key in safe:
+		cfg.set_value("desktop",key,safe[key])
+	return cfg.save(path)
+
+static func apply_values(data: Dictionary,resize: bool=true) -> void:
+	if not native_display():
+		return
+	var safe: Dictionary=clean(data)
+	var modes: Array=[DisplayServer.WINDOW_MODE_WINDOWED,DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN,DisplayServer.WINDOW_MODE_MAXIMIZED]
+	if resize:
+		DisplayServer.window_set_mode(int(modes[int(safe.window)]) as DisplayServer.WindowMode)
+		if int(safe.window)==0:
+			var screen: Rect2i=DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+			var wanted: Vector2i=RESOLUTIONS[int(safe.resolution)]
+			wanted.x=mini(wanted.x,maxi(320,screen.size.x-32))
+			wanted.y=mini(wanted.y,maxi(240,screen.size.y-64))
+			DisplayServer.window_set_size(wanted)
+			DisplayServer.window_set_position(screen.position+(screen.size-wanted)/2)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if int(safe.vsync)==1 else DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps=int(FPS[int(safe.fps)])
+	AudioServer.set_bus_volume_db(0,linear_to_db(maxf(0.0001,float(safe.volume)/100.0)))
+	AudioServer.set_bus_mute(0,int(safe.volume)==0)
+
+func _ready() -> void:
+	if not native_display():
+		set_process_input(false)
+		return
+	apply_values(load_values())
+
+func _input(event: InputEvent) -> void:
+	if not native_display() or not event is InputEventKey or not event.pressed or event.echo:
+		return
+	var values: Dictionary=load_values()
+	if event.physical_keycode==KEY_F11:
+		var mode:=DisplayServer.window_get_mode()
+		values.window=0 if mode in [DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN] else 1
+	elif event.physical_keycode==KEY_F10:
+		values.vsync=1 if DisplayServer.window_get_vsync_mode()==DisplayServer.VSYNC_DISABLED else 0
+	else:
+		return
+	apply_values(values,event.physical_keycode==KEY_F11)
+	save_values(values)
+	get_tree().call_group("desktop_settings_panels","refresh")
+	var world: Node=get_parent().get("game")
+	if is_instance_valid(world):
+		world.apply_desktop_settings(values)
+	get_viewport().set_input_as_handled()

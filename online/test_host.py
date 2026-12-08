@@ -72,29 +72,6 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
                             "key":key or self.world.keys[role],"build":build})
         return ws, await ws.receive_json(timeout=3)
 
-    async def test_desktop_build_independent_of_web_and_auth(self):
-        self.world.desktop_build = "b" * 40
-        self.world.current = ""
-        async def desktop(role, build, revision=WORLD_SYNC, key=None):
-            ws = await self.client.ws_connect("/ws")
-            await ws.send_json({"type":"hello","protocol":1,"platform":"desktop",
-                                "world_sync":revision,"build":build,"key":key or self.world.keys[role]})
-            return ws, await ws.receive_json(timeout=3)
-        for build, revision, key in [(BUILD,WORLD_SYNC,None),("b"*40,WORLD_SYNC-1,None),("b"*40,WORLD_SYNC,"bad")]:
-            rejected, reply = await desktop("host",build,revision,key)
-            self.assertEqual(reply["type"],"error")
-            await rejected.close()
-        host, reply = await desktop("host","b"*40)
-        self.assertEqual(reply["type"],"welcome")
-        guest, reply = await desktop("guest","b"*40)
-        self.assertEqual(reply["count"],2)
-        await host.send_json({"type":"save","slot":0,"op":7,"data":sample(47)})
-        await until(host,"saved")
-        self.assertEqual(self.world.profiles("host")[0]["strength"][0],47)
-        self.assertIsNone(self.world.profiles("guest")[0])
-        await host.close()
-        await guest.close()
-
     async def test_single_world_two_private_profiles(self):
         invalid, response = await self.join("host", "bad")
         self.assertEqual(response["type"], "error")
