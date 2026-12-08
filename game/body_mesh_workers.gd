@@ -63,6 +63,7 @@ func morph_chunk(chunk: int) -> void:
 		vertices[dst] = flesh_at(p,mid_vertices[i],full_vertices[i],amount)
 		if amount>1.0:
 			vertices[dst]+=heavy_offsets[i]
+		vertices[dst]+=surface_sculpt_offsets[i]
 		# Keep facial proportions and scalp contact stable at all body weights.
 		vertices[dst] = vertices[dst].lerp(p,face_blends[i])
 		if absf(frame_breadth)>0.00001:
@@ -131,7 +132,7 @@ func prepare_morph_inputs() -> void:
 	amounts.resize(count)
 	face_offsets.resize(count if face_identity>=0 else 0)
 	heavy_offsets.resize(count)
-\tsurface_sculpt_offsets.resize(count)
+	surface_sculpt_offsets.resize(count)
 	for i in range(count):
 		var mask: PackedFloat32Array=masks[i]
 		var amount: float=0.0
