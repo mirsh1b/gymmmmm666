@@ -2,6 +2,7 @@ extends "res://save_slots.gd"
 # Each coop participant keeps an independent, durable copy of their own role.
 # The directory is keyed by a one-way hash of the private invite token.
 const OnlineClient = preload("res://online_client.gd")
+const SaveSlots = preload("res://save_slots.gd")
 const MIRROR_ROOT = "user://persistent_data/coop_profiles"
 var connection: OnlineClient
 var mirror: SaveSlots

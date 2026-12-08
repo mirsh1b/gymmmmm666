@@ -46,18 +46,18 @@ func _run() -> void:
 	check(store.write_slot(3,profile)==OK,"Fourth co-op profile writes locally while disconnected")
 	check(store.read_slot(3).get("strength",[0])[0]==41,"Offline outbox immediately exposes local progress")
 	check(store.has_pending_local_backups(),"Unsent profile is marked durable in the local outbox")
-	var revision:=store.read_meta(3).revision
+	var revision: int=int(store.read_meta(3).get("revision",0))
 	check(revision==1 and store.read_meta(3).pending,"Local profile has a durable revision marker")
 	profile["strength"]=[52,52,52,52,52,52]
 	check(store.write_slot(3,profile)==OK,"Second local write succeeds")
-	var primary:=store.mirror.path_for(3)
+	var primary: String=store.local_directory().path_join("slot_4.json")
 	var damaged:=FileAccess.open(primary,FileAccess.WRITE)
 	if damaged!=null:
 		damaged.store_string("{broken")
 		damaged.close()
 	check(store.read_slot(3).get("strength",[0])[0]==41,"Damaged local primary recovers the previous verified backup")
-	# Restore a valid newer copy before simulating a fresh application process.
-	store.mirror.write_slot(3,profile)
+	# Restore a valid newer copy through the public durable write path.
+	check(store.write_slot(3,profile)==OK,"Local mirror can recover from a damaged primary using its backup")
 	var restarted:=Slots.new()
 	check(restarted.configure(net,root_path)==OK,"A new store instance reopens the same machine-local profile")
 	check(restarted.read_slot(3).get("strength",[0])[0]==52,"Local progress survives app restart")
