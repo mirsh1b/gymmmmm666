@@ -1,0 +1,140 @@
+extends SceneTree
+# Separate OS processes, actual World WebSocket, actual Game/PartyController.
+const Game=preload("res://game.gd")
+const Net=preload("res://online_client.gd")
+const Slots=preload("res://online_slots.gd")
+const F=preload("res://combat_fighter.gd")
+var net: Net
+var game: Game
+var role:String=""
+var failures:=0
+func _initialize()->void:
+	call_deferred("_run")
+func arg(prefix:String)->String:
+	for item in OS.get_cmdline_user_args():
+		if item.begins_with(prefix):
+			return item.trim_prefix(prefix)
+	return ""
+func wait_for(predicate:Callable,description:String,seconds:float=35.0)->bool:
+	var deadline:int=Time.get_ticks_msec()+int(seconds*1000.0)
+	while Time.get_ticks_msec()<deadline:
+		if bool(predicate.call()):
+			return true
+		await create_timer(0.10).timeout
+	failures+=1
+	push_error(role+": "+description)
+	return false
+func check(condition:bool,description:String)->void:
+	if not condition:
+		failures+=1
+		push_error(role+": "+description)
+func finish()->void:
+	print("Party co-op ",role," failures: ",failures)
+	if is_instance_valid(game):
+		game.queue_free()
+	if is_instance_valid(net):
+		net.queue_free()
+	await process_frame
+	quit(0 if failures==0 else 1)
+func _run()->void:
+	role=arg("--role=")
+	net=Net.new()
+	root.add_child(net)
+	net.connect_to_world(arg("--url="),arg("--key="),"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	if not await wait_for(func():return net.ready_online,"connect"):
+		await finish()
+		return
+	check(net.role==role and net.party_supported,"native capability handshake")
+	var store:=Slots.new()
+	store.connection=net
+	game=Game.new()
+	game.slot_index=0
+	game.save_store=store
+	game.online_connection=net
+	if not game.save_game():
+		failures+=1
+		await finish()
+		return
+	if not await net.wait_for_saves(net.save_error_revision):
+		failures+=1
+		await finish()
+		return
+	root.add_child(game)
+	if not game.session_ready:
+		failures+=1
+		await finish()
+		return
+	game.arena.automatic=false
+	# Wait for the actual NPC authority and the other player's world snapshot.
+	var other:String="guest" if role=="host" else "host"
+	if not await wait_for(func():return net.count==2 and net.players.has(other) and net.npc_profiles.size()==30 and game.npc_crowd.profiles.size()==30 and net.npc_checkpoint.size()==30,"world and remote roster",50.0):
+		await finish()
+		return
+	game.party.open_menu()
+	check(game.party.menu_visible(),"party lobby visible")
+	if role=="host":
+		game.party.command("invite")
+		if not await wait_for(func():return net.party_state.get("members",[]).size()==2,"guest joins"):
+			await finish()
+			return
+		game.party.command("mode",{"mode":"2v3"})
+		if not await wait_for(func():return net.party_state.get("mode","")=="2v3","mode confirmed"):
+			await finish()
+			return
+		game.party.command("ready",{"value":true})
+		if not await wait_for(func():return net.party_state.get("ready",[]).size()==2,"both ready"):
+			await finish()
+			return
+		# Other NPC activities may temporarily reserve candidates. Retry a
+		# bounded request rather than mutating the production roster.
+		for attempt in range(10):
+			if game.party.in_bout():
+				break
+			game.party.start_selected()
+			await create_timer(0.60).timeout
+		if not await wait_for(func():return game.party.in_bout() and game.party.battle!=null,"authority starts bout"):
+			await finish()
+			return
+		var b=game.party.battle
+		check(b.ids.size()==5 and b.team_split==2 and b.human_roles.size()==2,"five fighters, two controlled humans")
+		var guest_index:int=b.ids.find(-2)
+		if not await wait_for(func():return b.human_marks.has(guest_index) and b.fighters[guest_index].attacks_started>0,"guest input starts real fighter attack",25.0):
+			await finish()
+			return
+		# Deterministically finish through the existing team-elimination logic.
+		# This is test-only fixture mutation, never a gameplay network message.
+		for i in range(b.team_split,b.ids.size()):
+			b.fighters[i].state=F.KO
+			b.fighters[i].health=0.0
+		if not await wait_for(func():return not game.party.in_bout(),"authority releases result",20.0):
+			await finish()
+			return
+		check(game.party.last_result.contains("Победа"),"authority displays victory")
+	else:
+		if not await wait_for(func():return net.party_state.get("invite","")=="guest","incoming invitation"):
+			await finish()
+			return
+		game.party.command("accept")
+		if not await wait_for(func():return net.party_state.get("mode","")=="2v3" and "host" in net.party_state.get("ready",[]),"leader mode and readiness"):
+			await finish()
+			return
+		game.party.command("ready",{"value":true})
+		if not await wait_for(func():return game.party.in_bout(),"guest enters same bout"):
+			await finish()
+			return
+		if not await wait_for(func():return net.arena_slots[game.party.match_slot].get("frame",[]).size()==5,"five real synchronized actor frames"):
+			await finish()
+			return
+		check(game.party.battle==null,"guest does not simulate duplicate damage")
+		check(not game.athlete.visible,"guest replaces world player with combat proxy")
+		game.party.requested_target=1
+		game.party.requested_attack=F.QUICK
+		if not await wait_for(func():return game.party.last_result.contains("Победа"),"guest receives identical winner",30.0):
+			await finish()
+			return
+		if not await wait_for(func():return not game.party.in_bout(),"guest sees lease release",20.0):
+			await finish()
+			return
+	check(game.athlete.visible and game.arena.occupied()==0,"no ghost fighters or ring lease")
+	check(net.party_state.get("members",[]).size()==2,"party persists after normal match")
+	await finish()
