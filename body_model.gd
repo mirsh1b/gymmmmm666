@@ -18,6 +18,7 @@ var shape_anchors: Array = []
 var shape_eyes: Array = []
 var binds: Skin
 var last_target_errors: PackedFloat32Array = PackedFloat32Array([0.0,0.0])
+var last_shoulder_corrections: PackedFloat32Array = PackedFloat32Array([0.0,0.0])
 var bone_indices: PackedInt32Array = PackedInt32Array()
 var bone_weights: PackedFloat32Array = PackedFloat32Array()
 var masks: Array[PackedFloat32Array] = []
@@ -335,7 +336,11 @@ func solve_elbow(s: Vector3,wrist: Vector3,pole: Vector3,l1: float,l2: float) ->
 	return s+axis*projection+direction.normalized()*bend
 
 func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> Vector3:
-	if exercise in [0,2,3,4,7]:
+	if exercise == 2:
+		var turnover: float = smoothstep(h.y-0.09,h.y+0.24,s.y)
+		var angle: float = lerpf(0.36,PI-0.30,turnover)
+		return Vector3(0,cos(angle),-sin(angle))
+	if exercise in [0,3,4]:
 		return Vector3(0,0.86,-0.51).normalized()
 	if exercise == 1:
 		return Vector3(0,-0.26,-0.97).normalized()
@@ -383,13 +388,14 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		# reach. Move the shoulder toward the locked grip rather than stretch
 		# the hand away from the bar. Remaining correction is exposed in tests.
 		var reach: float = s.distance_to(wrist)
+		last_shoulder_corrections[i] = maxf(0.0,reach-(l1+l2-0.003))
 		if reach > l1+l2-0.003:
-			s = s.move_toward(wrist,reach-(l1+l2-0.003))
+			s = s.move_toward(wrist,last_shoulder_corrections[i])
 		var e: Vector3 = solve_elbow(s,wrist,pole,l1,l2)
 		drive_bone(offset,s,e,back)
 		drive_bone(offset+1,e,wrist,back)
 		var hand_back: Vector3 = -back if exercise==0 and grip==2 else back
-		if exercise in [0,2,3,4,7,5,6,1]:
+		if exercise in [0,2,3,4,5,6,1]:
 			hand_back = Vector3.BACK if exercise != 1 and exercise != 5 else Vector3.UP
 			if exercise==0 and grip==2:
 				hand_back = -hand_back
