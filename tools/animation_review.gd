@@ -10,6 +10,7 @@ var equipment: Node3D
 var output: String
 var growth: Array = [0.0,0.0,0.0,0.0,0.0,0.0]
 var sprint_only: bool = false
+var native_motion: bool=false
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -72,6 +73,9 @@ func _run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg=="--sprint-only":
 			sprint_only=true
+		if arg=="--native-motion":
+			native_motion=true
+			sprint_only=true
 		if arg.begins_with("--output="):
 			output = arg.trim_prefix("--output=")
 	if DirAccess.make_dir_recursive_absolute(output)!=OK:
@@ -80,7 +84,7 @@ func _run() -> void:
 		return
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 	root.min_size = Vector2i(0,0)
-	root.size = Vector2i(448,448) if sprint_only else Vector2i(640,640)
+	root.size = Vector2i(384,384) if native_motion else (Vector2i(448,448) if sprint_only else Vector2i(640,640))
 	stage = Node3D.new()
 	root.add_child(stage)
 	var world := WorldEnvironment.new()
@@ -89,13 +93,18 @@ func _run() -> void:
 	env.background_color = Color("#dae0e5")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color.WHITE
-	env.ambient_light_energy = 0.7
+	env.ambient_light_energy = 0.48 if native_motion else 0.7
+	if native_motion:
+		env.tonemap_mode=Environment.TONE_MAPPER_ACES
+		env.ssao_enabled=true
+		env.ssao_radius=0.55
+		root.msaa_3d=Viewport.MSAA_2X
 	world.environment = env
 	stage.add_child(world)
 	var sun := DirectionalLight3D.new()
 	stage.add_child(sun)
 	sun.rotation_degrees = Vector3(-45,-35,0)
-	sun.light_energy = 1.2
+	sun.light_energy = 0.95 if native_motion else 1.2
 	sun.shadow_enabled = true
 	block(stage,Vector3(0,-0.055,0),Vector3(30,0.10,30) if sprint_only else Vector3(14,0.10,14),Color("#adb7bd"))
 	equipment = Node3D.new()
@@ -111,6 +120,41 @@ func _run() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 3.65
 	camera.current = true
+	if native_motion:
+		if RenderingServer.get_current_rendering_method()!="forward_plus":
+			push_error("Desktop preview requires Forward+")
+			quit(1)
+			return
+		growth=[0.6,0.6,0.6,0.6,0.6,0.6]
+		athlete.anatomical_model.apply_skin_quality(3,true)
+		athlete.set_height_cm(185)
+		camera.size=2.65
+		var offset:=Vector3(3.2,1.52,-2.5)
+		camera.position=offset
+		camera.look_at(Vector3(0,0.98,0))
+		for x in range(-14,15,2):
+			for z in range(-14,15,2):
+				block(stage,Vector3(x,-0.004,z),Vector3(0.13,0.008,0.13),Color("#8b969d"))
+		athlete.walk(0.0,0.0,growth)
+		var pace: float=0.0
+		var angular: float=0.0
+		# 15 fps capture, simulated at 60 Hz. The camera follows the root;
+		# world markers show the actual foot contact and movement speed.
+		for frame in range(108):
+			for sub in range(4):
+				var desired: float=Athlete.WALK_SPEED if frame<30 else (Athlete.RUN_SPEED if frame<80 else 0.0)
+				var heading: float=0.0 if frame<54 else PI*0.5
+				var steering: Dictionary=Steering.step(athlete.rotation.y,angular,heading,pace,desired,1.0/60.0)
+				athlete.rotation.y=float(steering.yaw)
+				angular=float(steering.angular)
+				pace=Athlete.locomotion_speed(pace,float(steering.speed),1.0/60.0)
+				athlete.position+=Vector3.FORWARD.rotated(Vector3.UP,athlete.rotation.y)*pace/60.0
+				athlete.walk(1.0/60.0,pace,growth)
+			camera.position=athlete.position+offset
+			await capture("desktop_motion_%03d"%frame)
+		print("Native locomotion preview complete")
+		quit(0)
+		return
 	if sprint_only:
 		growth = [0.7,0.7,0.7,0.7,0.7,0.7]
 		camera.size=2.55

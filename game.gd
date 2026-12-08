@@ -680,6 +680,8 @@ func walk_step(dt: float) -> void:
 	local.x = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 	local.z = float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
 	var speed: float = net_walk_speed
+	if athlete.motion_mode!=-1:
+		walk_angular_velocity=0.0
 	var target_speed: float = 0.0
 	if local.length()>0.01:
 		resting = false
@@ -694,6 +696,7 @@ func walk_step(dt: float) -> void:
 		target_speed=float(steering.speed)
 	else:
 		walk_angular_velocity=LocomotionSteering.release(walk_angular_velocity,dt)
+		athlete.rotation.y+=walk_angular_velocity*dt
 	speed = Athlete.locomotion_speed(speed,target_speed,dt)
 	if speed>0.001:
 		var direction: Vector3 = Vector3.FORWARD.rotated(Vector3.UP,athlete.rotation.y)
