@@ -325,7 +325,7 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 	if fighter.state in [Fighter.DOWN,Fighter.KO]:
 		if actor.has_meta("boxing_getup_source"):
 			actor.remove_meta("boxing_getup_source")
-		var rag=actor.get_meta("combat_ragdoll",null)
+		var rag=actor.get_meta("combat_ragdoll") if actor.has_meta("combat_ragdoll") else null
 		if rag==null:
 			rag=Ragdoll.new()
 			rag.setup(actor,muscles,Vector3(0.12*float(fighter.ko_side),0,1),fighter.ko_heavy)
@@ -339,7 +339,7 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)
 		return
 	if fighter.state==Fighter.GETUP:
-		var rag=actor.get_meta("combat_ragdoll",null)
+		var rag=actor.get_meta("combat_ragdoll") if actor.has_meta("combat_ragdoll") else null
 		# Freeze the actual settled pose on first get-up frame. Even the
 		# fallback path must not use a moving source each frame.
 		if not actor.has_meta("boxing_getup_source"):
