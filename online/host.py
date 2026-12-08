@@ -106,6 +106,12 @@ def valid_npcs(value: object) -> bool:
         for key in ("grip", "grip_endurance", "grip_fatigue", "power", "training", "cursor", "sets", "hair"):
             if not number(p.get(key), 0, 100 if key == "grip_fatigue" else 10 if key == "hair" else 1e9):
                 return False
+        for key in ("power_fatigue", "recent_grip", "recent_power", "failures", "deaths"):
+            if key in p and not number(p[key], 0, 100 if key == "power_fatigue" else 48 if key.startswith("recent") else 1e9):
+                return False
+        mastery = p.get("mastery")
+        if mastery is not None and (not isinstance(mastery, list) or len(mastery) != 17 or not all(number(v, 0, 100) for v in mastery)):
+            return False
         records = p.get("records")
         if not isinstance(records, dict) or len(records) > 1500 or not all(isinstance(k, str) and len(k) <= 40 and number(v, 0, 1e7) for k,v in records.items()):
             return False

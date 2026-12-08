@@ -2,6 +2,7 @@ extends SceneTree
 const Train = preload("res://npc_training.gd")
 const Crowd = preload("res://npc_crowd.gd")
 const Remote = preload("res://remote_athlete.gd")
+const Balance = preload("res://training_balance.gd")
 var failures := 0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -9,7 +10,18 @@ func check(condition: bool, message: String) -> void:
 	if not condition:
 		failures+=1
 		push_error(message)
+func athlete_set(ex: int,kg: float,intensity: int=1) -> Dictionary:
+	var a := {"ex":ex,"kg":kg,"intensity":intensity,"grip":0,"height":1.0 if ex==5 else 0.0,"reps":0,"hold":0.0,"air":-1.0,"target":12}
+	Train.reset_set(a)
+	return a
+func run_unit(p: Dictionary,a: Dictionary,seconds: float) -> String:
+	for i in range(roundi(seconds*60.0)):
+		var status := Train.tick(p,a,1.0/60.0)
+		if status!="continue":
+			return status
+	return "continue"
 func _run() -> void:
+	seed(9876)
 	var roster := Train.create_roster()
 	check(roster.size()==5,"Five specialists")
 	var names := {}
@@ -18,34 +30,54 @@ func _run() -> void:
 	check(names.size()==5,"Unique names")
 	var p: Dictionary = roster[0]
 	check(p.growth==[0.0,0.0,0.0,0.0,0.0,0.0],"Beginner starts untrained")
-	check(Train.train_unit(p,1,0.0,1.5,1.0),"Clean pushup")
-	check(float(p.growth[1])>float(p.growth[0]) and float(p.growth[4])>0.0,"Local muscle growth")
-	check(float(p.records["1:0"])==1.0,"Record stored")
+	check(p.mastery.size()==Balance.EXERCISE_COUNT,"Mastery covers new exercises")
+	var a := athlete_set(1,0.0)
+	Train.tick(p,a,0.1)
+	check(float(p.fatigue[1])>0.0,"Partial effort spends stamina immediately")
+	check(float(p.growth[1])==0.0 and p.records.is_empty(),"Partial rep cannot train")
+	run_unit(p,a,20.0)
+	Train.apply_earned(p,a)
+	check(int(a.reps)>0 and float(p.growth[1])>float(p.growth[0]) and float(p.growth[4])>0.0,"Clean work grows specific muscles")
+	check(float(p.mastery[1])>0.0 and float(p.mastery[0])==0.0,"Local mastery")
 	var before := float(p.fatigue[1])
 	Train.recover(p,2.0)
 	check(float(p.fatigue[1])<before,"Rest restores reserve")
-	check(not Train.train_unit(p,6,220.0,2.0,1.0),"Impossible lift rejected")
-	check(not p.records.has("6:440"),"Failed lift has no record")
+	var strong: Dictionary = roster[2]
+	check(Train.load_for(strong,6,0)<Train.load_for(strong,6,2),"Light and heavy bench differ")
+	check(Train.load_for(strong,6,2)>Train.load_for(roster[0],6,2),"Strength affects load")
+	var fresh: Dictionary = Train.create_roster()[0]
+	var impossible := athlete_set(6,300.0,3)
+	check(run_unit(fresh,impossible,12.0)=="failed","Overload fails during ascent")
+	Train.apply_earned(fresh,impossible)
+	check(fresh.records.is_empty() and float(fresh.growth[1])==0.0,"Failed lift earns no gains")
+	fresh.grip_fatigue=99.0
+	var hang := athlete_set(9,0.0)
+	check(Train.tick(fresh,hang,0.02)=="fall","Exhausted grip releases bar")
 	var crowd := Crowd.new()
 	crowd.become_authority([])
-	var a: Dictionary = crowd.agents[0]
-	a.phase="train"
-	a.ex=1
-	a.duration=2.0
-	a.target=8
-	a.blend=1.0
-	a.station=-1
-	a.unit=0.4
+	var agent: Dictionary = crowd.agents[0]
+	agent.phase="train"
+	agent.ex=1
+	agent.target=8
+	agent.blend=1.0
+	agent.station=-1
+	Train.reset_set(agent)
+	agent.height=0.4
 	crowd.simulate(1.0/60.0,[])
-	var first := float(a.height)
+	var first := float(agent.height)
 	crowd.simulate(1.0/60.0,[])
-	check(float(a.height)>first and float(a.height)-first<0.06,"Pose advances smoothly at 60 Hz")
-	a.station=0
-	a.pos=Vector3.ZERO
-	crowd.finish(0)
-	check(Vector3(a.pos).is_equal_approx(Vector3.ZERO),"Dismount does not teleport")
+	check(float(agent.height)>first and float(agent.height)-first<0.06,"Smooth physical ascent")
+	agent.station=0
+	agent.pos=Vector3.ZERO
+	crowd.start_failure(0,true)
+	check(agent.phase=="fall" and float(crowd.profiles[0].deaths)==1.0,"Grip failure triggers fall")
 	crowd.simulate(0.1,[])
-	check(float(Vector3(a.pos).z)>0.0 and float(Vector3(a.pos).z)<1.25,"Dismount interpolates")
+	check(float(agent.fall)>0.0 and float(agent.fall)<1.0,"Fall progresses")
+	crowd.finish(0)
+	var pos: Vector3 = agent.pos
+	check(Vector3(agent.pos).is_equal_approx(pos),"Dismount does not teleport")
+	crowd.simulate(0.1,[])
+	check(float(Vector3(agent.pos).z)>pos.z and float(Vector3(agent.pos).z)<1.25,"Dismount interpolates")
 	crowd.free()
 	var remote := Remote.new()
 	root.add_child(remote)

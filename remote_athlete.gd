@@ -73,6 +73,9 @@ func _process(dt: float) -> void:
 		blend_value=visual_mount
 		airborne=visual_air
 		speed_value=visual_speed
+	if npc and not mounted and int(snapshot[11])==1 and airborne>=0.0:
+		actor.fall_pose(airborne,muscles)
+		return
 	if mounted:
 		if airborne >= 0.0:
 			actor.airborne_pose(airborne, muscles,ex==8)
@@ -88,8 +91,12 @@ func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, dir
 	local_npc=direct
 	set_snapshot(value,"npc")
 	var activity := ""
-	if int(value[4])==1:
+	if int(value[11])==1:
+		activity = " · срыв" if int(value[4])==0 else " · отказ"
+	elif int(value[4])==1:
 		activity = " · %d повт." % int(value[17]) if int(value[17])>0 else (" · %.0f с" % float(value[18]) if float(value[18])>0.0 else " · подход")
+		if float(value[9])>0.0:
+			activity += " · %.1f кг" % float(value[9])
 	else:
 		activity = " · отдых" if float(value[16])<0.1 else ""
 	var title := athlete_name + "\n" + specialty + activity

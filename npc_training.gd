@@ -6,7 +6,7 @@ const WorkoutPerformance = preload("res://performance.gd")
 const Progression = preload("res://progression.gd")
 const STYLES = ["Новичок","Турникмен","Пауэрлифтер","Бодибилдер","Универсал"]
 const NAMES = ["Артём","Максим","Кирилл","Илья","Данил","Роман","Никита","Денис","Саша","Влад","Матвей","Егор","Антон","Миша","Лев","Тимур","Павел","Вадим","Олег","Дима"]
-const PLANS = [[1,9,0,1,5,3],[0,2,9,4,7,0,8,3],[6,1,6,5,6],[1,0,5,6,3,1],[0,5,1,6,3,9,2,4,7,8]]
+const PLANS = [[1,9,0,1,5,3,10],[0,2,9,10,11,12,13,4,7,0,8,3],[6,1,6,5,6],[1,0,5,6,3,1,14],[0,5,1,6,3,9,2,10,11,12,13,4,14,15,16,7,8]]
 const LOADS = [
 	[0.90,0.02,0.22,0.83,0.02,0.22],
 	[0.02,0.77,0.26,0.02,0.75,0.30],
@@ -17,8 +17,10 @@ const LOADS = [
 	[0.04,1.0,0.50,0.02,0.85,0.12],
 	[1.0,0.04,0.72,0.80,0.10,0.85],
 	[1.0,0.04,0.72,0.80,0.10,0.85],
-	[0.82,0.01,0.40,0.88,0.01,0.22]]
-const DEMAND = [25.0,18.0,42.0,24.0,67.0,27.0,0.0,48.0,65.0,33.0]
+	[0.82,0.01,0.40,0.88,0.01,0.22],
+	[1.0,0.05,0.60,0.35,0.10,0.86],[1.0,0.05,0.60,0.35,0.10,0.86],[1.0,0.05,0.60,0.35,0.10,0.86],[1.0,0.05,0.60,0.35,0.10,0.86],
+	[0.16,0.77,1.0,0.30,0.75,0.90],[0.16,0.77,1.0,0.30,0.75,0.90],[0.24,0.34,1.0,0.10,0.85,0.60]]
+const DEMAND = [25.0,18.0,42.0,24.0,67.0,27.0,0.0,48.0,65.0,33.0,23.0,35.0,46.0,55.0,25.0,59.0,25.0]
 
 static func create_roster() -> Array:
 	var pool := NAMES.duplicate()
@@ -34,6 +36,8 @@ static func create_roster() -> Array:
 			e[k] += float(bonuses[k])*0.65
 			g[k] = float(bonuses[k])*0.007
 		result.append({"name":pool[i],"style":i,"hair":randi_range(0,9),"strength":s,"endurance":e,"growth":g,"fatigue":[0.0,0.0,0.0,0.0,0.0,0.0],"recent":[0.0,0.0,0.0,0.0,0.0,0.0],"grip":78.0+float(bonuses[0])*1.1,"grip_endurance":32.0+float(bonuses[3])*0.8,"grip_fatigue":0.0,"power":32.0+float(bonuses[0])*0.7,"training":0.0,"cursor":0,"sets":0,"records":{}})
+	for profile in result:
+		migrate(profile)
 	return result
 
 static func mass(p: Dictionary) -> float:
@@ -43,121 +47,419 @@ static func mass(p: Dictionary) -> float:
 		sum += float(p.growth[i])*float(fractions[i])
 	return 50.0+50.0*clampf(sum,0.0,1.0)
 
-static func demand(p: Dictionary, ex: int, kg: float) -> float:
-	return kg if ex==6 else float(DEMAND[ex])*(1.0+(mass(p)-50.0)/105.0+kg/50.0)
+# Legacy NPC saves keep all earned statistics. New fields start at zero.
+static func migrate(p: Dictionary) -> void:
+	var skill: Array = p.get("mastery",[]).duplicate()
+	skill.resize(Balance.EXERCISE_COUNT)
+	for i in range(skill.size()):
+		skill[i] = clampf(float(skill[i]) if skill[i] is int or skill[i] is float else 0.0,0.0,100.0)
+	p.mastery=skill
+	for field in ["power_fatigue","recent_grip","recent_power","failures","deaths"]:
+		if not p.has(field):
+			p[field]=0.0
 
-static func capacity(p: Dictionary,ex: int) -> float:
+static func skill(p: Dictionary,ex: int) -> float:
+	return Balance.mastery_ratio(float(p.mastery[ex]))
+
+static func is_hold(ex: int) -> bool:
+	return ex==9 or ex in Balance.STATICS
+
+static func is_floor(ex: int) -> bool:
+	return ex==1 or ex in Balance.FLOOR_STATICS
+
+static func uses_grip(ex: int) -> bool:
+	return ex in [0,2,3,4,7,8,9,10,11,12,13]
+
+static func weights(ex: int,grip: int=0,transition: bool=false) -> Array:
+	if ex==0 and grip==1:
+		return [1.0,0.01,0.37,0.57,0.01,0.20]
+	if ex==0 and grip==2:
+		return [0.69,0.04,0.16,1.0,0.01,0.18]
+	if ex==2 and transition:
+		return [0.10,0.55,0.48,0.12,0.98,0.38]
+	return LOADS[ex]
+
+static func demand(p: Dictionary,ex: int,kg: float,transition: bool=false) -> float:
+	return kg if ex==6 else (40.0 if ex==2 and transition else float(DEMAND[ex]))*(1.0+(mass(p)-50.0)/105.0+kg/50.0)
+
+static func capacity(p: Dictionary,ex: int,grip: int=0,transition: bool=false) -> float:
 	if ex==6:
 		return 57.0*minf(float(p.strength[1])/30.0,minf(float(p.strength[4])/28.0*1.08,float(p.strength[2])/28.0*1.40))*(1.0-maxf(float(p.fatigue[1]),maxf(float(p.fatigue[4])*0.85,float(p.fatigue[2])*0.5))*0.0065)
 	var result := 1000.0
-	for k in range(6):
-		var w := float(LOADS[ex][k])
-		if w>=0.48:
-			result = minf(result,float(p.strength[k])*(1.0-float(p.fatigue[k])*0.0065)/w)
-	if ex==2:
-		result = minf(result,float(p.strength[4])*(1.0-float(p.fatigue[4])*0.0065)/0.98)
+	var w := weights(ex,grip,transition)
+	for i in range(6):
+		if float(w[i])>=0.48:
+			result=minf(result,float(p.strength[i])*(1.0-float(p.fatigue[i])*0.0065)/float(w[i]))
 	return result
 
-static func uses_grip(ex: int) -> bool:
-	return ex in [0,2,3,4,7,8,9]
+static func ratio(p: Dictionary,ex: int,kg: float,grip: int=0,transition: bool=false) -> float:
+	return capacity(p,ex,grip,transition)/maxf(demand(p,ex,kg,transition),1.0)
 
-static func grip_load(p: Dictionary,ex: int,kg: float) -> float:
-	var factor := 1.2 if ex in [2,4,7,8] else 1.08 if ex in [0,3] else 1.0
-	return (mass(p)+kg)*factor
+static func grip_load(p: Dictionary,ex: int,kg: float,grip: int=0,velocity: float=0.0,transition: bool=false,sway: float=0.0) -> float:
+	var multiplier := 1.0
+	match ex:
+		0: multiplier=1.08+0.08*maxf(velocity,0.0)+(0.06 if grip==1 else 0.0)
+		2: multiplier=0.80 if transition else 1.20+0.10*maxf(velocity,0.0)
+		3: multiplier=1.06
+		4,13: multiplier=1.17
+		10,11: multiplier=1.08
+		12: multiplier=1.13
+		7,8: multiplier=1.05+absf(sway)*0.22
+	return (mass(p)+kg)*multiplier
+
+static func local_power(p: Dictionary,w: Array) -> float:
+	var tired := 0.0
+	for i in range(6):
+		tired=maxf(tired,float(p.fatigue[i])*float(w[i]))
+	return maxf(float(p.power_fatigue),tired*0.70)
+
+static func reserve(p: Dictionary,ex: int,kg: float,grip: int=0) -> float:
+	var r := ratio(p,ex,kg,grip)
+	if ex==2:
+		r=minf(r,ratio(p,ex,kg,grip,true))
+	if ex==9:
+		r=10.0
+	if uses_grip(ex):
+		r=minf(r,WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue),grip_load(p,ex,kg,grip)))
+		if ex in [7,8]:
+			r=minf(r,WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue)+5.0,mass(p)*1.38))
+			r=minf(r,WorkoutPerformance.power_factor(float(p.power),local_power(p,weights(ex)))/(0.82 if ex==7 else 1.02))
+	return r
 
 static func can_train(p: Dictionary,ex: int,kg: float) -> bool:
-	if ex!=9 and capacity(p,ex)<demand(p,ex,kg)*1.03:
-		return false
-	if uses_grip(ex) and WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue),grip_load(p,ex,kg))<1.04:
-		return false
-	if ex in [7,8] and float(p.power)<(38.0 if ex==7 else 50.0):
-		return false
-	return true
+	return reserve(p,ex,kg)>=1.03
 
 static func next_exercise(p: Dictionary) -> int:
 	var plan: Array = PLANS[int(p.style)]
 	var ex := int(plan[int(p.cursor)%plan.size()])
-	p.cursor = int(p.cursor)+1
-	if ex!=6 and not can_train(p,ex,0.0):
-		return 0 if ex in [2,4,7,8] and can_train(p,0,0.0) else 1
+	p.cursor=int(p.cursor)+1
+	# Progressions are genuinely strength-limited, not unlocked by a timer.
+	if ex in Balance.FRONT_VARIANTS:
+		var index := Balance.FRONT_VARIANTS.find(ex)
+		while index>0 and (not can_train(p,int(Balance.FRONT_VARIANTS[index]),0.0) or Progression.best(p.records,int(Balance.FRONT_VARIANTS[index-1]),0.0)<5.0):
+			index-=1
+		ex=int(Balance.FRONT_VARIANTS[index])
+	if ex!=6 and reserve(p,ex,0.0)<0.95:
+		if ex in [7,8,2,3,4,10,11,12,13] and can_train(p,0,0.0):
+			return 0
+		return 1
 	return ex
 
-static func load_for(p: Dictionary,ex: int) -> float:
-	if ex==6:
-		return clampf(floorf(capacity(p,ex)*(0.86 if int(p.style)==2 else 0.72)/2.5)*2.5,20.0,220.0)
-	if ex not in [0,1,2,3,4,5]:
-		return 0.0
-	var target := 5.0 if ex in [0,3,5] else 10.0 if ex==1 else 1.0 if ex==2 else 3.0
-	if Progression.best(p.records,ex,0.0)<target:
-		return 0.0
-	for kg in [30.0,25.0,20.0,15.0,10.0,5.0,2.5]:
-		if capacity(p,ex)>=demand(p,ex,kg)*1.30 and can_train(p,ex,kg):
-			return float(kg)
-	return 0.0
+# Select intensity, not a fixed number of kilograms. Beginners test less often.
+static func choose_intensity(style: int,roll: float) -> int:
+	if roll<0.24:
+		return 0 # light technique
+	if roll<0.70:
+		return 1 # volume
+	if roll< (0.985 if style==0 else 0.95 if style==2 or style==1 else 0.97):
+		return 2 # heavy
+	return 3 # limit attempt
+
+static func weight_unlocked(p: Dictionary,ex: int) -> bool:
+	if ex in [1,5,6]:
+		return true
+	if ex>=7:
+		return false
+	var thresholds := [5.0,10.0,1.0,5.0,3.0,5.0,1.0]
+	return Progression.best(p.records,ex,0.0)>=float(thresholds[ex])
+
+static func load_for(p: Dictionary,ex: int,intensity: int=1,grip: int=0) -> float:
+	var minimum := 20.0 if ex==6 else 0.0
+	if not weight_unlocked(p,ex):
+		return minimum
+	var desired := float([1.60,1.33,1.13,0.99][intensity])
+	var chosen := minimum
+	var best_error := INF
+	var limit := Balance.max_weight(ex)
+	for step in range(roundi(minimum/2.5),roundi(limit/2.5)+1):
+		var kg := float(step)*2.5
+		var r := reserve(p,ex,kg,grip)
+		if r<(0.94 if intensity==3 else 1.05):
+			continue
+		var error := absf(r-desired)
+		if error<best_error:
+			best_error=error
+			chosen=kg
+	return chosen
 
 static func duration(p: Dictionary,ex: int,kg: float) -> float:
-	if ex in [3,4,9]:
+	if is_hold(ex):
 		return 2.0
 	if ex in [7,8]:
 		return 3.2
-	var ratio := capacity(p,ex)/maxf(demand(p,ex,kg),1.0)
-	return clampf(1.0/WorkoutPerformance.concentric_speed(ratio,float(p.power),0.0,0.5,kg/220.0)+0.85,1.25,5.0)
+	return clampf(1.0/WorkoutPerformance.concentric_speed(ratio(p,ex,kg),float(p.power),float(p.power_fatigue),0.5,kg/220.0)+0.85,1.25,8.0)
 
-static func recover(p: Dictionary,dt: float) -> void:
+static func decay(p: Dictionary,dt: float) -> void:
 	for i in range(6):
-		p.fatigue[i] = maxf(0.0,float(p.fatigue[i])-5.0*dt)
-		p.recent[i] = Balance.dose_decay(float(p.recent[i]),dt)
-	p.grip_fatigue = maxf(0.0,float(p.grip_fatigue)-5.0*dt)
+		p.recent[i]=Balance.dose_decay(float(p.recent[i]),dt)
+	p.recent_grip=Balance.dose_decay(float(p.recent_grip),dt)
+	p.recent_power=Balance.dose_decay(float(p.recent_power),dt)
 
-static func train_unit(p: Dictionary,ex: int,kg: float,seconds: float,record: float) -> bool:
-	# A complete simulated repetition or uninterrupted two-second hold.
-	if not can_train(p,ex,kg):
-		return false
-	var loads: Array = LOADS[ex].duplicate()
-	if ex==2:
-		loads = [0.75,0.32,0.45,0.55,0.65,0.42]
-	var demand_value := demand(p,ex,kg)
-	var costs: Array = []
+static func recover(p: Dictionary,dt: float,resting: bool=true) -> void:
+	var rate := 5.0 if resting else 1.5
 	for i in range(6):
-		var w := float(loads[i])
-		var relative := demand_value*w/maxf(float(p.strength[i]),1.0)
-		var work := w*seconds*(0.16 if ex==9 else 0.73 if ex in [3,4] else 0.85)
-		var cost := work*145.0/maxf(float(p.endurance[i]),1.0)*WorkoutPerformance.fatigue_factor(relative)
+		p.fatigue[i]=maxf(0.0,float(p.fatigue[i])-rate*dt)
+	p.grip_fatigue=maxf(0.0,float(p.grip_fatigue)-rate*dt)
+	p.power_fatigue=maxf(0.0,float(p.power_fatigue)-rate*dt)
+	decay(p,dt)
+
+static func zero_six() -> Array:
+	return [0.0,0.0,0.0,0.0,0.0,0.0]
+
+static func reset_set(a: Dictionary) -> void:
+	a.pending_s=zero_six()
+	a.pending_e=zero_six()
+	a.pending_g=zero_six()
+	a.earned_s=zero_six()
+	a.earned_e=zero_six()
+	a.earned_g=zero_six()
+	a.pending_grip=0.0
+	a.pending_power=0.0
+	a.earned_grip=0.0
+	a.earned_power=0.0
+	a.velocity=0.0
+	a.sway=0.0
+	a.form=1.0
+	a.transition=false
+	a.down=int(a.ex)==5
+	a.control=0.0
+	a.unit=0.0
+	a.trick_power=0.0
+	a.trick_phase=0
+	a.credited_hold=0.0
+	a.failed=false
+	a.fall=0.0
+	a.stop=false
+	a.bad_unit=false
+	a.work_time=0.0
+
+static func discard(a: Dictionary) -> void:
+	a.pending_s=zero_six()
+	a.pending_e=zero_six()
+	a.pending_g=zero_six()
+	a.pending_grip=0.0
+	a.pending_power=0.0
+
+# The same local fatigue, intensity and stimulus equations as game.gd.
+static func consume(p: Dictionary,a: Dictionary,dt: float,factor: float,productive: bool) -> void:
+	var ex := int(a.ex)
+	var kg := float(a.kg)
+	var w := weights(ex,int(a.grip),bool(a.transition))
+	var load_required := demand(p,ex,kg,bool(a.transition))
+	for i in range(6):
+		var load := float(w[i])*factor*dt
+		var relative := load_required*float(w[i])/maxf(float(p.strength[i]),1.0)
+		if productive:
+			a.pending_s[i]+=load*Balance.strength_stimulus(relative)
+			a.pending_e[i]+=load*Balance.endurance_stimulus(relative)
+			a.pending_g[i]+=load*Balance.growth_stimulus(relative)
+		var cost := load*145.0/maxf(float(p.endurance[i]),1.0)*WorkoutPerformance.fatigue_factor(relative)
 		if ex==0:
-			cost *= 2.35
-		costs.append(cost)
-	var grip_cost := 0.0
-	if uses_grip(ex):
-		grip_cost = WorkoutPerformance.grip_cost(float(p.grip),float(p.grip_endurance),grip_load(p,ex,kg))*seconds
-		if WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue)+grip_cost,grip_load(p,ex,kg))<1.0:
-			p.grip_fatigue = minf(100.0,float(p.grip_fatigue)+grip_cost)
-			return false
-	for i in range(6):
-		if float(p.fatigue[i])+float(costs[i])>95.0:
-			return false
-	for i in range(6):
-		var w := float(loads[i])
-		var relative := demand_value*w/maxf(float(p.strength[i]),1.0)
-		var work := w*seconds*(0.16 if ex==9 else 0.73 if ex in [3,4] else 0.85)
-		var sd := minf(3.2,work*Balance.strength_stimulus(relative))
-		var ed := minf(3.2,work*Balance.endurance_stimulus(relative))
-		var gd := minf(3.2,work*Balance.growth_stimulus(relative))
-		var reserve := Balance.reserve_factor(float(p.recent[i]))
-		p.strength[i] += Balance.strength_gain(float(p.strength[i]),float(Balance.BASE_STRENGTH[i]),sd*reserve)
-		p.endurance[i] += Balance.endurance_gain(float(p.endurance[i]),float(Balance.BASE_ENDURANCE[i]),ed*reserve)
-		p.growth[i] = minf(1.0,float(p.growth[i])+Balance.muscle_gain(float(p.growth[i]),gd*reserve))
-		p.fatigue[i] = minf(100.0,float(p.fatigue[i])+float(costs[i]))
-		p.recent[i] = minf(48.0,float(p.recent[i])+maxf(sd,maxf(ed,gd)))
-	if uses_grip(ex):
-		p.grip_fatigue = minf(100.0,float(p.grip_fatigue)+grip_cost)
-		var dose := minf(3.2,seconds*clampf((grip_load(p,ex,kg)/float(p.grip)-0.25)/0.65,0.0,1.0))
-		p.grip += Balance.attribute_gain(float(p.grip),78.0,dose,0.14,50.0)
-		p.grip_endurance += Balance.attribute_gain(float(p.grip_endurance),32.0,dose,0.12,45.0)
-	if ex not in [3,4,9]:
-		p.power += Balance.attribute_gain(float(p.power),32.0,minf(2.0,seconds*0.25),0.13,35.0)
-	p.training += seconds
-	var key := "%d:%d" % [ex,roundi(kg*2.0)]
-	if ex==0:
-		key += ":0"
-	p.records[key] = maxf(float(p.records.get(key,0.0)),record)
+			cost*=2.35
+		elif ex==1:
+			cost*=0.85
+		elif ex==6:
+			cost*=clampf(kg/maxf(capacity(p,ex),1.0),0.45,1.8)
+		p.fatigue[i]=minf(100.0,float(p.fatigue[i])+cost*(1.0-0.12*skill(p,ex)))
+
+static func grip_step(p: Dictionary,a: Dictionary,dt: float,productive: bool) -> bool:
+	var ex := int(a.ex)
+	if not uses_grip(ex):
+		return true
+	var load := grip_load(p,ex,float(a.kg),int(a.grip),float(a.velocity),bool(a.transition),float(a.sway))
+	p.grip_fatigue=minf(100.0,float(p.grip_fatigue)+WorkoutPerformance.grip_cost(float(p.grip),float(p.grip_endurance),load)*dt*(1.0-0.12*skill(p,ex)))
+	if WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue),load)<1.0:
+		return false
+	if productive:
+		a.pending_grip+=dt*clampf((load/maxf(float(p.grip),1.0)-0.25)/0.65,0.0,1.0)
 	return true
+
+static func power_work(p: Dictionary,a: Dictionary,dt: float,r: float,speed: float) -> void:
+	var speed_factor := clampf((speed-0.55)/1.05,0.0,1.0)
+	var intensity := clampf(1.0/maxf(r,0.1),0.0,1.4)
+	a.pending_power+=dt*speed_factor*clampf((intensity-0.22)/0.50,0.0,1.0)
+	p.power_fatigue=minf(100.0,float(p.power_fatigue)+dt*(1.3+3.2*speed_factor)*intensity)
+
+static func credit(p: Dictionary,a: Dictionary,cap: float,value: float) -> void:
+	for i in range(6):
+		var sd := minf(float(a.pending_s[i]),cap)
+		var ed := minf(float(a.pending_e[i]),cap)
+		var gd := minf(float(a.pending_g[i]),cap)
+		var f := Balance.reserve_factor(float(p.recent[i]))
+		a.earned_s[i]+=sd*f
+		a.earned_e[i]+=ed*f
+		a.earned_g[i]+=gd*f
+		p.recent[i]=minf(48.0,float(p.recent[i])+maxf(sd,maxf(ed,gd)))
+	var grip := minf(float(a.pending_grip),cap)
+	var power := minf(float(a.pending_power),cap*0.65)
+	a.earned_grip+=grip*Balance.reserve_factor(float(p.recent_grip))
+	a.earned_power+=power*Balance.reserve_factor(float(p.recent_power))
+	p.recent_grip=minf(48.0,float(p.recent_grip)+grip)
+	p.recent_power=minf(48.0,float(p.recent_power)+power)
+	var ex := int(a.ex)
+	p.mastery[ex]=minf(100.0,float(p.mastery[ex])+Balance.mastery_gain(ex))
+	record(p,a,value)
+	discard(a)
+
+static func record(p: Dictionary,a: Dictionary,value: float) -> void:
+	var ex := int(a.ex)
+	var key := "%d:%d" % [ex,roundi(float(a.kg)*2.0)]
+	if ex==0:
+		key+=":"+str(int(a.grip))
+	p.records[key]=maxf(float(p.records.get(key,0.0)),value)
+
+static func apply_earned(p: Dictionary,a: Dictionary) -> void:
+	for i in range(6):
+		p.strength[i]+=Balance.strength_gain(float(p.strength[i]),float(Balance.BASE_STRENGTH[i]),float(a.earned_s[i]))
+		p.endurance[i]+=Balance.endurance_gain(float(p.endurance[i]),float(Balance.BASE_ENDURANCE[i]),float(a.earned_e[i]))
+		p.growth[i]=minf(1.0,float(p.growth[i])+Balance.muscle_gain(float(p.growth[i]),float(a.earned_g[i])))
+	p.grip+=Balance.attribute_gain(float(p.grip),WorkoutPerformance.BASE_GRIP,float(a.earned_grip),0.14,50.0)
+	p.grip_endurance+=Balance.attribute_gain(float(p.grip_endurance),WorkoutPerformance.BASE_GRIP_ENDURANCE,float(a.earned_grip),0.12,45.0)
+	p.power+=Balance.attribute_gain(float(p.power),WorkoutPerformance.BASE_POWER,float(a.earned_power),0.13,35.0)
+	a.earned_s=zero_six()
+	a.earned_e=zero_six()
+	a.earned_g=zero_six()
+	a.earned_grip=0.0
+	a.earned_power=0.0
+	discard(a)
+
+static func risk(p: Dictionary,a: Dictionary) -> float:
+	# Decision error is sampled once per attempt, not every frame.
+	var ex := int(a.ex)
+	var margin := reserve(p,ex,float(a.kg),int(a.grip))
+	return clampf((0.008+0.065*clampf((1.22-margin)/0.35,0.0,1.0)+(0.045 if int(a.intensity)==3 else 0.0))*(1.0-0.65*skill(p,ex)),0.003,0.15)
+
+static func should_stop(p: Dictionary,a: Dictionary) -> bool:
+	var ex := int(a.ex)
+	var margin := reserve(p,ex,float(a.kg),int(a.grip))
+	var threshold := float([1.35,1.16,1.05,0.91][int(a.intensity)])
+	if ex==9:
+		threshold=maxf(threshold,1.12)
+	return margin<threshold or float(a.work_time)>110.0
+
+# Result: continue, completed set, ordinary failed rep, or fall.
+# All effort is charged immediately; only clean units are credited.
+static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
+	var ex := int(a.ex)
+	var kg := float(a.kg)
+	var w := weights(ex,int(a.grip),bool(a.transition))
+	var r := ratio(p,ex,kg,int(a.grip),bool(a.transition))
+	var tired := local_power(p,w)
+	a.control=maxf(0.0,float(a.control)-dt)
+	a.work_time+=dt
+	p.training+=dt
+	decay(p,dt)
+	if int(a.trick_phase)!=1 and not grip_step(p,a,dt,true):
+		return "fall"
+	if ex in [7,8]:
+		if int(a.trick_phase)==0:
+			var drive := WorkoutPerformance.power_factor(float(p.power),tired)
+			a.trick_power=minf(1.0,float(a.trick_power)+dt*0.55*drive)
+			a.height=absf(sin(float(a.trick_power)*TAU))*0.7
+			a.sway=absf(sin(float(a.trick_power)*TAU))
+			consume(p,a,dt,0.85,true)
+			power_work(p,a,dt,r,drive)
+			if float(a.trick_power)>=0.76:
+				if r<0.92 or drive<(0.82 if ex==7 else 1.02):
+					return "fall"
+				a.trick_phase=1
+				a.unit=0.0
+			return "continue"
+		a.unit+=dt
+		a.air=clampf(float(a.unit)/((0.94 if ex==7 else 1.18)*0.79),0.0,1.0)
+		if float(a.air)>=1.0:
+			if bool(a.bad_unit) or r<0.80 or WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue)+5.0,mass(p)*1.38)<1.0:
+				return "fall"
+			p.grip_fatigue=minf(100.0,float(p.grip_fatigue)+5.0)
+			a.reps=int(a.reps)+1
+			credit(p,a,3.2,float(a.reps))
+			return "done"
+		return "continue"
+	if is_hold(ex):
+		if ex!=9 and float(a.height)<0.99:
+			if r<1.0 and float(a.height)>=clampf(r*0.68,0.06,0.68):
+				return "failed"
+			a.height=minf(1.0,float(a.height)+dt*clampf(r*0.75,0.16,1.1))
+			consume(p,a,dt,0.8,false)
+			return "continue"
+		if ex!=9:
+			a.height=1.0
+			a.form=float(a.form)-dt*(0.035+tired*0.0025+maxf(0.0,1.0-r)*0.12)*(1.0-0.20*skill(p,ex))
+			var trigger := 0.943 if bool(a.bad_unit) else 0.965
+			if float(a.form)<trigger and float(a.control)<=0.0:
+				a.form=minf(1.0,float(a.form)+0.12)
+				a.control=0.65*(1.0-0.15*skill(p,ex))
+				consume(p,a,0.18,1.0,false)
+			if float(a.form)<0.90:
+				consume(p,a,dt,0.73,false)
+				return "fall" if float(a.form)<0.65 and ex in Balance.FLOOR_STATICS else "failed"
+		consume(p,a,dt,0.16 if ex==9 else 0.73*(1.0+kg/65.0),true)
+		a.hold+=dt
+		record(p,a,float(a.hold))
+		if float(a.hold)-float(a.credited_hold)>=2.0:
+			a.credited_hold=float(a.hold)
+			credit(p,a,1.6,float(a.hold))
+			if float(a.hold)>=float(a.target)*2.0 or should_stop(p,a):
+				return "done"
+		return "continue"
+	# Dynamic ascent uses the same acceleration, sticking point, demand and
+	# fatigue-dependent speed as the human player's repetitions.
+	if float(a.sway)>=0.27 and float(a.control)<=0.0 and not bool(a.bad_unit):
+		a.sway*=0.30 if float(a.sway)<=0.70 else 0.65
+		a.control=0.65*(1.0-0.15*skill(p,ex))
+		consume(p,a,0.10,0.55,false)
+	if bool(a.down):
+		var descent := 0.72 if ex==5 else 0.75
+		a.velocity=move_toward(float(a.velocity),-descent,dt*2.8)
+		a.height=maxf(0.0,float(a.height)+float(a.velocity)*dt)
+		consume(p,a,dt,0.28 if ex==5 else 0.16+float(a.sway)*0.16,ex!=5)
+		if float(a.height)<=0.0:
+			if ex!=5:
+				if float(a.sway)<=0.84 and not bool(a.bad_unit):
+					a.reps=int(a.reps)+1
+					credit(p,a,3.2,float(a.reps))
+				else:
+					return "failed"
+				if int(a.reps)>=int(a.target) or should_stop(p,a):
+					return "done"
+			a.down=false
+			a.transition=false
+			a.velocity=0.0
+			a.sway=0.0
+			a.bad_unit=randf()<risk(p,a)
+		return "continue"
+	if ex==2 and not bool(a.transition):
+		if float(a.height)>=0.48 and float(a.velocity)>=0.32 and not bool(a.bad_unit):
+			a.transition=true
+		elif float(a.height)>=0.62:
+			consume(p,a,dt,1.0,false)
+			return "failed"
+	if r<(0.97 if ex==6 else 0.87):
+		var limit := clampf(r*(0.52 if ex==6 else 0.61),0.06,0.48 if ex==6 else 0.52)
+		if ex==2 and bool(a.transition):
+			limit=0.66
+		if float(a.height)>=limit or r<0.28:
+			consume(p,a,dt,1.0,false)
+			return "failed"
+	var extra := maxf(kg-20.0,0.0)/200.0 if ex==6 else kg/70.0
+	var speed := WorkoutPerformance.concentric_speed(r,float(p.power),tired,float(a.height),extra)
+	if ex==2 and not bool(a.transition) and float(a.height)>=0.35:
+		speed=minf(speed,1.30)
+	if r<0.87:
+		speed*=maxf(0.35,1.0-float(a.height)*1.4)
+	a.velocity=move_toward(float(a.velocity),speed,dt*WorkoutPerformance.acceleration(float(p.power),tired))
+	a.height=minf(1.0,float(a.height)+float(a.velocity)*dt)
+	power_work(p,a,dt,r,maxf(0.0,float(a.velocity)))
+	a.sway=clampf(float(a.sway)+dt*(0.12+clampf(1.35-r,0.0,0.65)*0.60+maxf(float(a.velocity)-1.6,0.0)*0.10)*(1.0-0.20*skill(p,ex)),0.0,1.0)
+	consume(p,a,dt,(1.0+kg/(150.0 if ex==6 else 65.0))*(1.0+float(a.sway)*0.40),true)
+	if float(a.height)>=1.0:
+		a.velocity=0.0
+		a.down=true
+		if ex==5:
+			if float(a.sway)>0.84 or bool(a.bad_unit):
+				return "failed"
+			a.reps=int(a.reps)+1
+			credit(p,a,3.2,float(a.reps))
+			if int(a.reps)>=int(a.target) or should_stop(p,a):
+				return "done"
+	return "continue"

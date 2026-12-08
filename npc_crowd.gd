@@ -60,9 +60,12 @@ func valid_profiles(value: Array) -> bool:
 
 func become_authority(saved: Array) -> void:
 	profiles = saved.duplicate(true) if valid_profiles(saved) else Train.create_roster()
+	for p in profiles:
+		Train.migrate(p)
 	agents.clear()
 	for i in range(5):
-		agents.append({"pos":SPAWNS[i],"yaw":0.0,"phase":"rest","timer":1.0+float(i)*1.2,"station":-1,"ex":1,"kg":0.0,"reps":0,"hold":0.0,"unit":0.0,"duration":2.0,"target":5,"path":[],"speed":0.0,"height":0.0,"air":-1.0,"blend":0.0,"mount_yaw":0.0,"exit_from":Vector3.ZERO,"exit_to":Vector3.ZERO})
+		agents.append({"pos":SPAWNS[i],"yaw":0.0,"phase":"rest","timer":1.0+float(i)*1.2,"station":-1,"ex":1,"kg":0.0,"reps":0,"hold":0.0,"unit":0.0,"duration":2.0,"target":5,"path":[],"speed":0.0,"height":0.0,"air":-1.0,"blend":0.0,"mount_yaw":0.0,"exit_from":Vector3.ZERO,"exit_to":Vector3.ZERO,"intensity":1,"grip":0})
+		Train.reset_set(agents[i])
 	authority = true
 	network_clock = 1.0
 
@@ -94,7 +97,7 @@ func occupied() -> Array:
 	var result: Array = []
 	if authority:
 		for a in agents:
-			if int(a.station)>=0 and str(a.phase) in ["mount","train","exit"]:
+			if int(a.station)>=0 and str(a.phase) in ["mount","train","exit","failed","fall"]:
 				result.append(int(a.station))
 	else:
 		for actor in actors:
@@ -105,7 +108,7 @@ func occupied() -> Array:
 	return result
 
 func pick_station(ex: int, i: int, humans: Array) -> int:
-	var kind := 0 if ex in [0,2,3,4,7,8,9] else ex
+	var kind := 0 if Train.uses_grip(ex) else ex
 	var taken := humans.duplicate()
 	for j in range(agents.size()):
 		if j==i:
@@ -131,35 +134,51 @@ func begin_plan(i: int, humans: Array) -> void:
 	var p: Dictionary = profiles[i]
 	var a: Dictionary = agents[i]
 	var ex := Train.next_exercise(p)
-	var id := -1 if ex==1 else pick_station(ex,i,humans)
-	if ex!=1 and id<0:
+	var id := -1 if Train.is_floor(ex) else pick_station(ex,i,humans)
+	if not Train.is_floor(ex) and id<0:
 		ex=1
-	var kg := Train.load_for(p,ex)
-	if not Train.can_train(p,ex,kg):
+	var intensity := Train.choose_intensity(int(p.style),randf())
+	var grip := randi_range(0,2) if ex==0 and int(p.style)!=0 else 0
+	var kg := Train.load_for(p,ex,intensity,grip)
+	if Train.reserve(p,ex,kg,grip)<(0.94 if intensity==3 else 1.05):
 		a.timer=4.0
 		return
-	var destination: Vector3 = FLOOR[i] if ex==1 else Layout.center(id)+Vector3(0,0,1.25)
+	var destination: Vector3 = FLOOR[i] if Train.is_floor(ex) else Layout.center(id)+Vector3(0,0,1.25)
 	var points := route(a.pos,destination)
 	if points.is_empty():
 		a.timer=3.0
 		return
 	a.ex=ex
 	a.kg=kg
+	a.grip=grip
+	a.intensity=intensity
 	a.station=id
 	a.path=points
 	a.phase="walk"
 	a.reps=0
 	a.hold=0.0
-	a.unit=0.0
 	a.blend=0.0
-	a.target=1 if ex in [7,8] else 5 if int(p.style)==2 else 8 if int(p.style)==3 else 4 if int(p.style)==0 else 6
-	if ex in [3,4,9]:
-		a.target=5 if int(p.style)==0 else 8
+	Train.reset_set(a)
+	a.bad_unit=randf()<Train.risk(p,a)
+	# Rep ranges are goals only, never guaranteed completions.
+	if Train.is_hold(ex):
+		a.target=randi_range(6,14) if intensity==0 else randi_range(4,10) if intensity==1 else randi_range(2,7)
+	elif ex in [7,8]:
+		a.target=1
+	elif intensity==0:
+		a.target=randi_range(12,20)
+	elif intensity==1:
+		a.target=randi_range(8,15) if int(p.style)==3 else randi_range(6,12)
+	elif intensity==2:
+		a.target=randi_range(3,6)
+	else:
+		a.target=randi_range(1,3)
 	a.duration=Train.duration(p,ex,kg)
 
 func finish(i: int) -> void:
 	var a: Dictionary = agents[i]
 	var p: Dictionary = profiles[i]
+	Train.apply_earned(p,a)
 	if int(a.reps)>0 or float(a.hold)>=2.0:
 		p.sets=int(p.sets)+1
 	a.exit_from=a.pos
@@ -175,7 +194,7 @@ func simulate(dt: float, humans: Array) -> void:
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
 		var id := int(a.station)
-		if id>=0 and humans.has(id) and str(a.phase)!="exit":
+		if id>=0 and humans.has(id) and str(a.phase) in ["walk","mount","train"]:
 			if str(a.phase)=="walk":
 				a.station=-1
 				a.phase="rest"
@@ -185,6 +204,18 @@ func simulate(dt: float, humans: Array) -> void:
 				finish(i)
 			continue
 		match str(a.phase):
+			"fall":
+				a.timer+=dt
+				a.fall=clampf(float(a.timer)/0.72,0.0,1.0)
+				var origin: Vector3 = a.exit_from
+				a.pos=origin+Vector3(0,-origin.y*smoothstep(0.0,0.65,float(a.fall)),0.90*smoothstep(0.0,1.0,float(a.fall))).rotated(Vector3.UP,float(a.yaw))
+				if float(a.timer)>=2.2:
+					finish(i)
+			"failed":
+				a.timer+=dt
+				a.height=move_toward(float(a.height),0.0,dt*(3.4 if int(a.ex)==6 else 1.4))
+				if float(a.timer)>=0.8:
+					finish(i)
 			"exit":
 				a.timer=minf(0.42,float(a.timer)+dt)
 				var from: Vector3 = a.exit_from
@@ -193,7 +224,8 @@ func simulate(dt: float, humans: Array) -> void:
 				if float(a.timer)>=0.42:
 					a.station=-1
 					a.phase="rest"
-					a.timer=randf_range(8.0,15.0)
+					a.timer=randf_range(10.0,20.0) if int(a.intensity)>=2 or bool(a.failed) else randf_range(6.0,12.0)
+					a.failed=false
 					a.height=0.0
 			"rest":
 				Train.recover(p,dt)
@@ -201,7 +233,7 @@ func simulate(dt: float, humans: Array) -> void:
 				if float(a.timer)<=0.0:
 					begin_plan(i,humans)
 			"walk":
-				Train.recover(p,dt*0.3)
+				Train.recover(p,dt,false)
 				var points: Array = a.path
 				var pos: Vector3 = a.pos
 				# Consume short grid waypoints without pausing for a frame.
@@ -239,38 +271,36 @@ func simulate(dt: float, humans: Array) -> void:
 				a.yaw=lerp_angle(float(a.mount_yaw),0.0,blend)
 				if float(a.blend)>=1.0:
 					a.phase="train"
+					if Train.uses_grip(int(a.ex)) and not Train.grip_step(p,a,dt,false):
+						start_failure(i,true)
 			"train":
-				var ex := int(a.ex)
-				var sec := float(a.duration)
-				a.unit=float(a.unit)+dt
-				var fraction := clampf(float(a.unit)/sec,0.0,1.0)
-				if ex in [3,4,9]:
-					a.height=0.0 if ex==9 else smoothstep(0.0,0.7,float(a.hold)+float(a.unit))
-				elif ex in [7,8]:
-					a.air=clampf((fraction-0.4)/0.6,0.0,1.0) if fraction>=0.4 else -1.0
-					a.height=sin(minf(fraction/0.4,1.0)*PI)*0.7
-					if float(a.air)>=0.0:
-						var flight := float(a.air)
-						a.pos=Layout.center(id)+Vector3(0,sin(flight*PI)*(0.62 if ex==8 else 0.46),sin(flight*PI)*0.32)
-						a.yaw=wrapf(smoothstep(0.0,1.0,flight)*(TAU if ex==8 else PI),-PI,PI)
-				else:
-					a.height=0.5-0.5*cos(fraction*TAU)
-					if ex==5:
-						a.height=1.0-float(a.height)
-				if fraction>=1.0:
-					var record := float(a.hold)+sec if ex in [3,4,9] else float(a.reps)+1.0
-					if not Train.train_unit(p,ex,float(a.kg),sec,record):
-						finish(i)
-						continue
-					a.unit=maxf(0.0,float(a.unit)-sec)
-					if ex in [3,4,9]:
-						a.hold=record
-					else:
-						a.reps=int(a.reps)+1
-					if int(a.reps)>=int(a.target) or float(a.hold)>=float(a.target)*2.0:
-						finish(i)
-					else:
-						a.duration=Train.duration(p,ex,float(a.kg))
+				var outcome := Train.tick(p,a,dt)
+				if float(a.air)>=0.0 and int(a.ex) in [7,8]:
+					var flight := float(a.air)
+					a.pos=Layout.center(id)+Vector3(0,sin(flight*PI)*(0.62 if int(a.ex)==8 else 0.46),sin(flight*PI)*0.32)
+					a.yaw=wrapf(smoothstep(0.0,1.0,flight)*(TAU if int(a.ex)==8 else PI),-PI,PI)
+				match outcome:
+					"done": finish(i)
+					"failed": start_failure(i,false)
+					"fall": start_failure(i,true)
+
+func start_failure(i: int,fall: bool) -> void:
+	var a: Dictionary = agents[i]
+	var p: Dictionary = profiles[i]
+	Train.discard(a)
+	p.failures=int(p.failures)+1
+	a.failed=true
+	a.timer=0.0
+	a.air=-1.0
+	a.speed=0.0
+	if fall:
+		p.deaths=int(p.deaths)+1
+		a.phase="fall"
+		a.fall=0.0
+		a.exit_from=a.pos
+	else:
+		a.phase="failed"
+
 
 func snapshots() -> Array:
 	var result: Array = []
@@ -278,8 +308,8 @@ func snapshots() -> Array:
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
 		var pos: Vector3 = a.pos
-		var mounted := str(a.phase) in ["mount","train"]
-		result.append([pos.x,pos.y,pos.z,float(a.yaw),int(mounted),int(a.ex),float(a.height),0.0,1.0,float(a.kg),0,0,smoothstep(0.0,1.0,float(a.blend)),p.growth,int(p.hair),float(a.air),float(a.speed),int(a.reps),float(a.hold)])
+		var mounted := str(a.phase) in ["mount","train","failed"]
+		result.append([pos.x,pos.y,pos.z,float(a.yaw),int(mounted),int(a.ex),float(a.height),clampf(float(a.sway),0.0,1.0),clampf(float(a.form),0.0,1.0),float(a.kg),int(a.grip),int(str(a.phase) in ["fall","failed"]),smoothstep(0.0,1.0,float(a.blend)),p.growth,int(p.hair),float(a.fall) if str(a.phase)=="fall" else float(a.air),float(a.speed),int(a.reps),float(a.hold)])
 	return result
 
 func render_roster(ps: Array, states: Array) -> void:
