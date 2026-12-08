@@ -824,8 +824,10 @@ func begin_social(i: int,humans: Array=[]) -> bool:
 		kind="shadowbox" if zone=="boxing" else "lookaround"
 	if kind in ["stroll","patrol"]:
 		var turf: Variant=Gangs.patrol_point(self,i) if kind=="patrol" else null
-		if turf is Vector3 and social_route(i,turf,"stroll",duration):
-			return true
+		if turf is Vector3:
+			var patrol_kind: String="patrol" if District.zone_at(safe_destination(turf)) in Life.GANG else "stroll"
+			if social_route(i,turf,patrol_kind,duration):
+				return true
 		if social_route(i,stroll_point(i),kind,duration):
 			return true
 		kind="lookaround"
