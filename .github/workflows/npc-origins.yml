@@ -33,6 +33,7 @@ jobs:
       - name: Import project
         run: |
           set -o pipefail
+          timeout 30s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --check-only --script res://startup.gd
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/origins-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/origins-import.log; then exit 1; fi
       - name: Validate every origin, model and migration
