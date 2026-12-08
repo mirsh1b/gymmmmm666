@@ -1190,6 +1190,8 @@ func commit_record_notice() -> void:
 	# Avoid notifications for tiny fractional improvements and unfinished holds.
 	if hold and (set_record_after<1.0 or floori(set_record_after*10.0)<=floori(set_record_before*10.0)):
 		return
+	if is_instance_valid(npc_crowd):
+		npc_crowd.player_event("record",athlete.position,-1,exercise,mass,grip,set_record_after)
 	record_history.append([snappedf(total_training,0.1),exercise,mass,grip if exercise==0 else 0,snappedf(set_record_after,0.01)])
 	while record_history.size()>300:
 		record_history.pop_front()
@@ -1461,6 +1463,7 @@ func toggle_npc_dialogue() -> void:
 		return
 	preview_stage=-1
 	net_walk_speed=0.0
+	npc_crowd.player_event("hello",athlete.position,id)
 	npc_dialogue.open_for(id,npc_crowd.conversation_data.bind(id),records)
 
 func _input(event: InputEvent) -> void:
@@ -2366,6 +2369,8 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 		message = "СЕЙЧАС! Shift — захват."
 
 func die(reason: String) -> void:
+	if is_instance_valid(npc_crowd):
+		npc_crowd.player_event("fall",athlete.position)
 	if is_instance_valid(courtyard_audio):
 		courtyard_audio.play_at("landing", athlete.position + Vector3(0,0.1,0), -3.0)
 	death_origin = athlete.position

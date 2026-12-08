@@ -20,6 +20,7 @@ var npc_revision := 0
 var npc_epoch := -1
 var npc_sequence := -1
 var npc_checkpoint: Array = []
+var npc_social_events: Array = []
 var npc_stations: Array = []
 var player_stations: Dictionary = {}
 var player_motion: Dictionary = {}
@@ -143,6 +144,9 @@ func handle_packet(data: Dictionary) -> void:
 			if entries is Array:
 				record_board = entries
 				record_board_changed.emit()
+		"npc_social_event":
+			if npc_social_events.size()<32:
+				npc_social_events.append(data)
 		"npc_roster":
 			var epoch := int(data.get("epoch",-1))
 			var sequence := int(data.get("sequence",-1))
