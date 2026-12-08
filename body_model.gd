@@ -970,6 +970,12 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 			pelvis_back=pelvis_right.cross(up).normalized()
 	var effort: Array=Physique.Balance.exercise_weights(exercise,grip,false) if exercise>=0 else [0.10,0.10,0.10,0.10,0.10,0.10]
 	var exertion:=contact*clampf(0.75+external_load*0.35,0.0,1.0) if exercise>=0 else (0.82 if float(gait.get("curl",0.0))>0.8 else clampf(0.12+external_load*0.55,0.12,0.65))
+	# The isolated physique studio can request visual co-contraction.
+	# Gameplay actors never set this channel; it cannot grant training.
+	var studio_flex:=clampf(float(gait.get("physique_flex",0.0)),0.0,1.0)
+	if studio_flex>0.0:
+		effort=[0.78,0.80,0.90,0.92,0.75,0.78]
+		exertion=maxf(exertion,studio_flex)
 	for i in range(16):
 		muscle_flex[i]=clampf(float(effort[Physique.SOURCE[i]])*exertion*1.65,0.0,1.0)
 	var tissue_motion: Array=[]
