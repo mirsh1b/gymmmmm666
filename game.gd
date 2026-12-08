@@ -427,7 +427,7 @@ func update_racks() -> void:
 	yard.update_bench_racks(occupied)
 
 func nearby_station_hint(id: int) -> String:
-	var name_value := "Турник" if Stations.station_type(id) == 0 else NAMES[Stations.station_type(id)]
+	var name_value: String = "Турник" if Stations.station_type(id) == 0 else str(NAMES[Stations.station_type(id)])
 	return "%s %d · %s" % [name_value, Stations.number(id), "занят" if remote_occupied_stations().has(id) else "E — занять"]
 
 func station_options() -> Array:
