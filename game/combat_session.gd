@@ -511,7 +511,10 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 			var impact_weight: float=clampf(attacker.attack_damage(action)/22.0,0.55,1.65)
 			fight_camera.impact(1.0 if outcome=="ko" else (0.88 if outcome=="down" else clampf((0.63 if heavy else 0.22)*impact_weight,0.12,0.86)),-direction,yours)
 			if is_instance_valid(effects):
-				effects.hit(hit_point,-direction,heavy,outcome=="ko")
+				var blood_direction: Vector3=Vector3(collision.get("normal",-direction)).normalized()
+				if blood_direction.length_squared()<0.001:
+					blood_direction=-direction
+				effects.hit(hit_point,blood_direction,heavy,outcome=="ko")
 			if outcome in ["ko","down"]:
 				defender.ko_source = to.last_pose.duplicate(true)
 				defender.ko_side = float(attacker.side)
