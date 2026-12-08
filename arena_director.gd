@@ -95,7 +95,7 @@ func request(kind: String,ids: Array,mode: String="practice") -> int:
 	if not pending.is_empty() or free_slot()<0:
 		return -1
 	for id in ids:
-		if npc_slot(int(id))>=0:
+		if npc_slot(int(id))>=0 or game.npc_crowd.talk_busy(int(id)):
 			return -1
 	if kind=="player" and player_slot(role())>=0:
 		return -1
@@ -204,7 +204,7 @@ func npc_candidates() -> Array:
 	for i in range(crowd.agents.size()):
 		var a: Dictionary=crowd.agents[i]
 		var p: Dictionary=crowd.profiles[i]
-		if Events.reserved(crowd,i) or npc_slot(i)>=0 or bool(a.get("away",false)) or int(a.get("station",-1))>=0 or int(a.get("arena_ring",-1))>=0 or str(a.phase) not in ["rest","social","social_walk"] or str(a.social_kind) in ["sit","chat","chat_wait"]:
+		if Events.reserved(crowd,i) or npc_slot(i)>=0 or game.npc_crowd.talk_busy(i) or bool(a.get("away",false)) or int(a.get("station",-1))>=0 or int(a.get("arena_ring",-1))>=0 or str(a.phase) not in ["rest","social","social_walk"] or str(a.social_kind) in ["sit","chat","chat_wait"]:
 			continue
 		if crowd.world_duel_active() and int(crowd.world_duel.id)==i:
 			continue
@@ -220,7 +220,7 @@ func schedule() -> void:
 		return
 	if game.fight_league.waiting_for_pairs():
 		for pair in game.fight_league.live_pairs():
-			if npc_slot(int(pair[0]))>=0 or npc_slot(int(pair[1]))>=0:
+			if npc_slot(int(pair[0]))>=0 or npc_slot(int(pair[1]))>=0 or game.npc_crowd.talk_busy(int(pair[0])) or game.npc_crowd.talk_busy(int(pair[1])):
 				continue
 			var slot:=request("cup",pair)
 			if slot>=0:
@@ -267,7 +267,7 @@ func plan_travel(pair: Array,reason: int=-1) -> bool:
 		return false
 	var crowd=game.npc_crowd
 	for id in pair:
-		if int(id)<0 or int(id)>=crowd.agents.size() or npc_slot(int(id))>=0:
+		if int(id)<0 or int(id)>=crowd.agents.size() or npc_slot(int(id))>=0 or crowd.talk_busy(int(id)):
 			return false
 	var targets: Array=[Vector3(-4.3,0,48),Vector3(-5.4,0,48)]
 	var paths: Array=[]
@@ -386,7 +386,7 @@ func update_audience() -> void:
 			if taken[slot].size()>=10:
 				break
 			var a: Dictionary=crowd.agents[i]
-			if Events.reserved(crowd,i) or Events.cup_member(crowd,i) or int(a.get("arena_ring",-1))>=0 or npc_slot(i)>=0 or int(a.station)>=0 or bool(a.away) or str(a.phase) not in ["rest","social"] or str(a.social_kind) in ["sit","chat","chat_wait","arena_prepare","argument"] or not interested(crowd.profiles[i],i):
+			if Events.reserved(crowd,i) or Events.cup_member(crowd,i) or int(a.get("arena_ring",-1))>=0 or npc_slot(i)>=0 or game.npc_crowd.talk_busy(i) or int(a.station)>=0 or bool(a.away) or str(a.phase) not in ["rest","social"] or str(a.social_kind) in ["sit","chat","chat_wait","arena_prepare","argument"] or not interested(crowd.profiles[i],i):
 				continue
 			if crowd.world_duel_active() and int(crowd.world_duel.id)==i:
 				continue
