@@ -159,6 +159,8 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await until(host,"npc_duel_reply"))["duel"],{"phase":"npc"})
         await host.send_json({**update,"sequence":99}) # follower cannot publish
         await guest.send_json({**update,"sequence":1,"states":[[0,0,*state[2:]]]*30}) # stale frame
+        await guest.send_json({**update,"sequence":2,"checkpoint":[]})
+        self.assertEqual((await until(guest,"world_error"))["type"],"world_error")
         await guest.send_json({"type":"weather","mode":2})
         self.assertEqual((await until(host,"weather"))["mode"],2)
         self.assertEqual((await until(guest,"weather"))["mode"],2)
@@ -177,9 +179,42 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await host.close()
         await guest.close()
 
+    async def test_stalled_leader_handoff(self):
+        host, _ = await self.join("host")
+        guest, _ = await self.join("guest")
+        await host.send_json({"type":"npc_join"})
+        await until(host,"npc_roster")
+        await until(guest,"npc_roster")
+        await guest.send_json({"type":"npc_join"})
+        await until(host,"npc_roster")
+        await until(guest,"npc_roster")
+        previous=self.world.npc_epoch
+        self.world.npc_last_update-=20
+        state=[1,0,2,0,0,1,0,0,1,0,0,0,0,[0]*6,2,-1,0,0,0]
+        await guest.send_json({"type":"state","state":state})
+        packet=await until(host,"npc_roster")
+        self.assertEqual(packet["owner"],"guest")
+        self.assertGreater(packet["epoch"],previous)
+        self.assertEqual((await until(guest,"npc_roster"))["owner"],"guest")
+        await host.close()
+        await guest.close()
+
+    async def test_large_save_and_rejected_operation(self):
+        host, _ = await self.join("host")
+        data=sample(45)
+        data["progress_history"]=[[i+0.123456789012345 for i in range(38)] for _ in range(180)]
+        self.assertGreater(len(json.dumps(data)),90000)
+        await host.send_json({"type":"save","slot":0,"data":data,"op":1})
+        self.assertEqual((await until(host,"saved"))["op"],1)
+        await host.send_json({"type":"save","slot":0,"data":{"strength":[]},"op":2})
+        error=await until(host,"save_error")
+        self.assertEqual((error["op"],error["slot"]),(2,0))
+        self.assertEqual(self.world.profiles("host")[0],data)
+        await host.close()
+
     async def test_exclusive_station_and_motion(self):
         host, hello = await self.join("host")
-        self.assertEqual(hello["world_sync"],4)
+        self.assertEqual(hello["world_sync"],5)
         guest, _ = await self.join("guest")
         state = [0,0,0,0,1,0,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,3,0]
         await host.send_json({"type":"state","state":state,"station":0,"motion":{"walk_phase":.3}})
