@@ -63,13 +63,13 @@ float beard_mask(vec3 p) {
 	float front=1.0-smoothstep(-0.113,-0.071,p.z);
 	float center_front=1.0-smoothstep(-0.147,-0.125,p.z);
 	float lip=1.0-(1.0-smoothstep(0.022,0.033,x))*region_bell(y,1.604,0.008);
-	float upper=1.0-smoothstep(0.0025,0.0075,abs(y-(1.617-0.23*x)));
+	float upper=1.0-smoothstep(0.0038,0.0085,abs(y-(1.617-0.17*x)));
 	upper*=center_front*(1.0-smoothstep(0.029,0.040,x))*smoothstep(0.001,0.006,x);
 	float chin=region_bell(x,0.0,0.032)*smoothstep(1.551,1.568,y)*(1.0-smoothstep(1.593,1.601,y))*front;
 	float neckline=smoothstep(1.548,1.567,y);
-	float cheeks=1.0-smoothstep(0.003,0.010,y-(1.596+0.69*x));
+	float cheeks=1.0-smoothstep(-0.002,0.010,y-(1.598+0.48*x+3.0*x*x));
 	float jaw=front*neckline*cheeks*lip;
-	float sideburn=smoothstep(0.050,0.067,x)*smoothstep(1.601,1.623,y)*(1.0-smoothstep(1.669,1.680,y))*front;
+	float sideburn=smoothstep(0.049,0.063,x)*smoothstep(1.601,1.623,y)*(1.0-smoothstep(1.658,1.677,y))*front;
 	float strap=jaw*(1.0-smoothstep(0.009,0.020,y-(1.57+0.46*x)));
 	if (beard_style==1) return max(max(jaw,upper),sideburn)*0.55;
 	if (beard_style==2) return upper;
@@ -295,12 +295,12 @@ void fragment() {
 	if (beard>0.001) {
 		// Irregular short strands, distance-filtered to avoid moire.
 		vec2 uv=vec2(p.x+p.z*0.41,p.y);
-		float phase=uv.x*3500.0+sin(uv.y*930.0)*1.6;
+		float phase=uv.x*1700.0+sin(uv.y*480.0)*1.6;
 		float fade=1.0-smoothstep(0.6,2.4,fwidth(phase));
 		float strand=0.5+0.5*sin(phase);
-		float grain=0.5+0.5*sin(uv.y*1950.0+sin(uv.x*2800.0));
+		float grain=0.5+0.5*sin(uv.y*1050.0+sin(uv.x*1380.0));
 		float fiber=mix(0.5,strand*0.7+grain*0.3,fade);
-		float density=beard_style==1?0.68:0.96;
+		float density=beard_style==1?0.68:0.94;
 		skin=mix(skin,beard_color.rgb*(0.62+0.72*fiber),beard*density);
 		height_field+=beard*(fiber-0.5)*(beard_style==1?0.00014:0.00055)*fade;
 	}

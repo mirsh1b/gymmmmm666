@@ -83,7 +83,10 @@ func set_face_identity(id: int) -> void:
 	for strip in face_data.get("brows",[]):
 		make_brow(strip)
 	var tint: Color=NpcFaces.HAIR_COLORS[int(row[8])]
-	hair_material.albedo_color=Color.WHITE if face_identity<0 else Color(clampf(tint.r/0.28,0.28,1.75),clampf(tint.g/0.20,0.28,1.75),clampf(tint.b/0.15,0.28,1.75))
+	hair_material.vertex_color_is_srgb=face_identity>=0
+	# The vertex colors already include natural scalp fade. Use a restrained
+	# tint multiplier in linear lighting rather than brightening to white.
+	hair_material.albedo_color=Color.WHITE if face_identity<0 else Color(clampf(tint.r/0.28,0.28,1.0),clampf(tint.g/0.20,0.28,1.0),clampf(tint.b/0.15,0.28,1.0))
 	brow_material.albedo_color=Color("#392a24") if face_identity<0 else tint
 	eye_material.set_shader_parameter("iris_color",NpcFaces.IRIS_COLORS[int(row[9])])
 

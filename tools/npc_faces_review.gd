@@ -27,18 +27,19 @@ func _run()->void:
 	env.background_color=Color("#b9c3ca")
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color=Color("#e4e9f2")
-	env.ambient_light_energy=0.82
+	env.ambient_light_energy=0.36
 	env.tonemap_mode=Environment.TONE_MAPPER_ACES if native_only else Environment.TONE_MAPPER_LINEAR
+	env.tonemap_exposure=0.78 if native_only else 1.0
 	world.environment=env
 	root.add_child(world)
 	var sun:=DirectionalLight3D.new()
 	root.add_child(sun)
 	sun.rotation_degrees=Vector3(-28,155,0)
-	sun.light_energy=1.35
+	sun.light_energy=0.66
 	var fill:=DirectionalLight3D.new()
 	root.add_child(fill)
 	fill.rotation_degrees=Vector3(-15,-130,0)
-	fill.light_energy=0.50
+	fill.light_energy=0.22
 	var a:=Athlete.new()
 	root.add_child(a)
 	var camera:=Camera3D.new()
