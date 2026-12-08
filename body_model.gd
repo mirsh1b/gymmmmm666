@@ -12,7 +12,12 @@ var faces: Array[PackedInt32Array] = []
 var rest_a: PackedVector3Array = PackedVector3Array()
 var rest_b: PackedVector3Array = PackedVector3Array()
 var base_vertices: PackedVector3Array = PackedVector3Array()
-var deltas: PackedVector3Array = PackedVector3Array()
+var mid_vertices: PackedVector3Array = PackedVector3Array()
+var full_vertices: PackedVector3Array = PackedVector3Array()
+var shape_anchors: Array = []
+var shape_eyes: Array = []
+var binds: Skin
+var last_target_errors: PackedFloat32Array = PackedFloat32Array([0.0,0.0])
 var bone_indices: PackedInt32Array = PackedInt32Array()
 var bone_weights: PackedFloat32Array = PackedFloat32Array()
 var masks: Array[PackedFloat32Array] = []
@@ -59,16 +64,32 @@ func _ready() -> void:
 				return
 			ix.append(index)
 		faces.append(ix)
-	for anchor in meta["anchors"]:
+	var shape_meta: Variant = read_data("shape_meta.json")
+	if not shape_meta is Dictionary:
+		push_warning("Missing v0.5 shape anchors.")
+		return
+	shape_anchors = shape_meta["anchors"]
+	shape_eyes = shape_meta["eyes"]
+	var shape_rows: Array = []
+	for i in range(3):
+		var data: Variant = read_data("shape_%d.json" % i)
+		if not data is Array:
+			return
+		shape_rows.append_array(data)
+	if shape_rows.size() != rows.size():
+		return
+	for anchor in shape_anchors[0]:
 		rest_a.append(vector_from(anchor[0]))
 		rest_b.append(vector_from(anchor[1]))
 	if rest_a.size() != BONES.size():
 		return
-	for row in rows:
-		var p: Vector3 = Vector3(float(row[0]), float(row[1]), float(row[2])) / 100000.0
-		var d: Vector3 = Vector3(float(row[3]), float(row[4]), float(row[5])) / 100000.0
+	for i in range(rows.size()):
+		var row: Array = rows[i]
+		var shape: Array = shape_rows[i]
+		var p: Vector3 = Vector3(float(shape[0]),float(shape[1]),float(shape[2])) / 100000.0
 		base_vertices.append(p)
-		deltas.append(d)
+		mid_vertices.append(Vector3(float(shape[3]),float(shape[4]),float(shape[5])) / 100000.0)
+		full_vertices.append(Vector3(float(shape[6]),float(shape[7]),float(shape[8])) / 100000.0)
 		var total: float = 0.0
 		for j in range(4):
 			bone_indices.append(int(row[6 + j]))
@@ -80,7 +101,7 @@ func _ready() -> void:
 	rig = Skeleton3D.new()
 	rig.name = "AnatomicalRig"
 	add_child(rig)
-	var binds: Skin = Skin.new()
+	binds = Skin.new()
 	for i in range(BONES.size()):
 		rig.add_bone(BONES[i])
 		var rest: Transform3D = Transform3D(basis_along(rest_a[i],rest_b[i],Vector3.BACK),rest_a[i])
@@ -97,9 +118,9 @@ func _ready() -> void:
 	var skin_mat: StandardMaterial3D = StandardMaterial3D.new()
 	skin_mat.albedo_color = Color.WHITE
 	skin_mat.vertex_color_use_as_albedo = true
-	skin_mat.roughness = 0.54
-	skin_mat.metallic_specular = 0.35
-	skin_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	skin_mat.roughness = 0.72
+	skin_mat.metallic_specular = 0.22
+	skin_mat.cull_mode = BaseMaterial3D.CULL_BACK
 	material_slots.append(skin_mat)
 	var cloth: StandardMaterial3D = StandardMaterial3D.new()
 	cloth.albedo_color = Color("#19232d")
@@ -111,8 +132,8 @@ func _ready() -> void:
 	shoe.roughness = 0.86
 	shoe.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material_slots.append(shoe)
-	for e in meta.get("eyes", []):
-		var c: Vector3 = vector_from(e[0])
+	for e in shape_eyes[0]:
+		var c: Vector3 = vector_from(e)
 		eye_centers.append(c)
 		var root: Node3D = Node3D.new()
 		add_child(root)
@@ -148,70 +169,76 @@ func make_eye(root: Node3D) -> void:
 # Six local channels: lats/back, pecs, delts, biceps, triceps, core.
 # Official weights identify limbs; spatial masks split the continuous torso
 # and opposite sides of the upper arm. Head and hand proportions stay stable.
-func region_mask(row: Array, p: Vector3) -> PackedFloat32Array:
+# Continuous convex region weights. Full growth always reproduces
+# the approved 100 kg control mesh, without procedural bump functions.
+func region_mask(row: Array,p: Vector3) -> PackedFloat32Array:
 	var out: PackedFloat32Array = PackedFloat32Array([0.0,0.0,0.0,0.0,0.0,0.0])
 	for j in range(4):
 		var id: int = int(row[6+j])
-		var w: float = float(row[10+j]) / 10000.0
-		if w <= 0.0 or id == 1:
+		var w: float = float(row[10+j])/10000.0
+		if w <= 0.0:
 			continue
 		if id == 0:
-			var upper: float = smoothstep(1.09,1.30,p.y)
-			var front: float = 1.0 - smoothstep(-0.085,0.015,p.z)
-			var shoulder: float = smoothstep(0.11,0.23,absf(p.x)) * smoothstep(1.25,1.44,p.y)
-			out[0] += w * upper * (1.0-front) * (1.0-shoulder)
-			out[1] += w * upper * front * (1.0-shoulder)
-			out[2] += w * shoulder
-			out[5] += w * (1.0-upper) * (1.0-shoulder)
+			var upper: float = smoothstep(1.02,1.30,p.y)
+			var front: float = 1.0-smoothstep(-0.085,0.015,p.z)
+			var delt: float = smoothstep(0.13,0.22,absf(p.x))*smoothstep(1.26,1.44,p.y)*0.45
+			out[0] += w*upper*(1.0-front)*(1.0-delt)
+			out[1] += w*upper*front*(1.0-delt)
+			out[2] += w*delt
+			out[5] += w*(1.0-upper)*(1.0-delt)
 		elif id in [2,8]:
-			var shoulder: float = smoothstep(1.22,1.43,p.y)
-			var front: float = 1.0-smoothstep(-0.045,0.035,p.z)
-			out[2] += w * shoulder
-			out[3] += w * (1.0-shoulder) * front
-			out[4] += w * (1.0-shoulder) * (1.0-front)
-		elif id in [3,9]:
-			out[3] += w * 0.70
-			out[4] += w * 0.30
-		# Legs and head are not inflated by an unrelated upper-body workout.
+			var shoulder: float = smoothstep(1.24,1.46,p.y)*0.75
+			var front: float = 1.0-smoothstep(-0.055,0.025,p.z)
+			out[2] += w*shoulder
+			out[3] += w*(1.0-shoulder)*front
+			out[4] += w*(1.0-shoulder)*(1.0-front)
+		elif id in [3,4,9,10]:
+			out[3] += w*0.65
+			out[4] += w*0.35
+		elif id == 1:
+			# Neck blends with traps, facial shape stays close to the source.
+			out[0] += w*0.55
+			out[2] += w*0.45
+		else:
+			# No leg-specific exercise stat in v0.4: lower body follows core
+			# and whole-body conditioning rather than unrelated arm-only work.
+			out[5] += w*0.70
+			for k in range(5):
+				out[k] += w*0.06
+	var total: float = 0.0
+	for k in range(6):
+		total += out[k]
+	for k in range(6):
+		out[k] /= maxf(total,0.00001)
 	return out
 
-# Additional athletic sculpt. These are continuous surface displacements,
-# not separate visible muscle meshes.
-func bell(x: float, center: float, width: float) -> float:
-	var t: float = (x-center)/width
-	return exp(-t*t)
+func shape_at(a: Vector3,b: Vector3,c: Vector3,t: float) -> Vector3:
+	t = clampf(t,0.0,1.0)
+	return a.lerp(b,t*2.0) if t <= 0.5 else b.lerp(c,(t-0.5)*2.0)
 
-func sculpt_delta(p: Vector3, mask: PackedFloat32Array, g: Array) -> Vector3:
-	var d: Vector3 = Vector3.ZERO
-	var x: float = absf(p.x)
-	var side: float = signf(p.x)
-	var front: float = 1.0-smoothstep(-0.09,-0.01,p.z)
-	var back: float = smoothstep(-0.04,0.04,p.z)
-	var pec: float = bell(x,0.083,0.076)*bell(p.y,1.30,0.087)*front*mask[1]*float(g[1])
-	d.z -= pec*0.058
-	d.x += side*pec*0.018
-	var lats: float = bell(p.y,1.22,0.20)*bell(x,0.13,0.10)*mask[0]*float(g[0])
-	d.x += side*lats*0.081
-	d.z += back*lats*0.030
-	var traps: float = bell(p.y,1.40,0.10)*bell(x,0.075,0.09)*back*mask[0]*float(g[0])
-	d.z += traps*0.026
-	var abs_shape: float = 0.0
-	for center in [1.035,1.108,1.181]:
-		abs_shape += bell(p.y,float(center),0.030)
-	var core_shape: float = bell(x,0.045,0.026)*front*abs_shape*mask[5]*float(g[5])
-	d.z -= core_shape*0.025
-	# Upper arm and delt expand around the actual bone axis.
-	var upper: int = 2 if p.x<0.0 else 8
-	var a: Vector3 = rest_a[upper]
-	var axis: Vector3 = rest_b[upper]-a
-	var u: float = clampf((p-a).dot(axis)/maxf(axis.length_squared(),0.00001),0.0,1.0)
-	var radial: Vector3 = p-(a+axis*u)
-	if radial.length_squared()>0.0000001:
-		var biceps: float = mask[3]*float(g[3])*bell(u,0.49,0.31)
-		var triceps: float = mask[4]*float(g[4])*bell(u,0.40,0.38)
-		var delt: float = mask[2]*float(g[2])*bell(u,0.11,0.38)
-		d += radial.normalized()*(biceps*0.052+triceps*0.050+delt*0.047)
-	return d
+func channel_for_bone(index: int,g: Array) -> float:
+	var mean: float = 0.0
+	for value in g:
+		mean += float(value)/6.0
+	if index == 0:
+		return float(g[0])*0.45+float(g[1])*0.35+float(g[5])*0.20
+	if index == 1:
+		return (float(g[0])+float(g[2]))*0.5
+	var segment: int = (index-2)%6
+	if segment <= 2:
+		return float(g[0])*0.45+float(g[2])*0.55
+	return float(g[5])*0.70+mean*0.30
+
+func update_bind_anchors(g: Array) -> void:
+	for i in range(BONES.size()):
+		var t: float = channel_for_bone(i,g)
+		rest_a[i] = shape_at(vector_from(shape_anchors[0][i][0]),vector_from(shape_anchors[1][i][0]),vector_from(shape_anchors[2][i][0]),t)
+		rest_b[i] = shape_at(vector_from(shape_anchors[0][i][1]),vector_from(shape_anchors[1][i][1]),vector_from(shape_anchors[2][i][1]),t)
+		var rest: Transform3D = Transform3D(basis_along(rest_a[i],rest_b[i],Vector3.BACK),rest_a[i])
+		rig.set_bone_rest(i,rest)
+		binds.set_bind_pose(i,rest.affine_inverse())
+	for i in range(eye_centers.size()):
+		eye_centers[i] = shape_at(vector_from(shape_eyes[0][i]),vector_from(shape_eyes[1][i]),vector_from(shape_eyes[2][i]),channel_for_bone(1,g))
 
 func skin_tint(p: Vector3) -> Color:
 	var warm: float = sin(p.y*11.0+p.x*13.0)*0.018
@@ -234,6 +261,7 @@ func update_growth(g: Array) -> void:
 	if not loaded or not growth_changed(g):
 		return
 	last_growth = g.duplicate()
+	update_bind_anchors(g)
 	var vertices: PackedVector3Array = PackedVector3Array()
 	vertices.resize(base_vertices.size())
 	var normals: PackedVector3Array = PackedVector3Array()
@@ -244,13 +272,7 @@ func update_growth(g: Array) -> void:
 		var amount: float = 0.0
 		for k in range(6):
 			amount += mask[k]*clampf(float(g[k]),0.0,1.0)
-		var d: Vector3 = deltas[i]
-		# Keep growth clearly readable at third-person distance. Use a stronger
-		# transverse deformation, not longer bones or a bigger head.
-		d.x *= 1.28
-		d.z *= 1.28
-		d.y *= 0.35
-		vertices[i] = p+d*amount+sculpt_delta(p,mask,g)
+		vertices[i] = shape_at(p,mid_vertices[i],full_vertices[i],amount)
 	for ix in faces:
 		for i in range(0,ix.size(),3):
 			var a: int = ix[i]
@@ -300,15 +322,28 @@ func drive_bone(index: int, a: Vector3, b: Vector3, back: Vector3, stretch: bool
 	var deformation: Basis = target*Basis.from_scale(Vector3(1.0,length_ratio,1.0))*source.transposed()
 	return Transform3D(deformation,a-deformation*rest_a[index])
 
-func elbow(s: Vector3,h: Vector3,pole: Vector3) -> Vector3:
-	var d: Vector3 = h-s
-	var length: float = maxf(0.001,d.length())
-	var axis: Vector3 = d/length
+func solve_elbow(s: Vector3,wrist: Vector3,pole: Vector3,l1: float,l2: float) -> Vector3:
+	var d: Vector3 = wrist-s
+	var raw: float = maxf(0.0001,d.length())
+	var axis: Vector3 = d/raw
+	var length: float = clampf(raw,absf(l1-l2)+0.001,l1+l2-0.001)
+	var projection: float = (l1*l1-l2*l2+length*length)/(2.0*length)
+	var bend: float = sqrt(maxf(0.0,l1*l1-projection*projection))
 	var direction: Vector3 = pole-axis*pole.dot(axis)
 	if direction.length_squared()<0.0001:
 		direction = Vector3.RIGHT-axis*axis.x
-	var bend: float = sqrt(maxf(0.0,0.280*0.280-length*length*0.25))
-	return (s+h)*0.5+direction.normalized()*bend
+	return s+axis*projection+direction.normalized()*bend
+
+func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> Vector3:
+	if exercise in [0,2,3,4,7]:
+		return Vector3(0,0.86,-0.51).normalized()
+	if exercise == 1:
+		return Vector3(0,-0.26,-0.97).normalized()
+	if exercise == 5:
+		return Vector3(0,-0.60,-0.80).normalized()
+	if exercise == 6:
+		return Vector3(0,0.90,-0.43).normalized()
+	return (h-s).normalized()
 
 func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, exercise: int, grip: int) -> void:
 	if not loaded:
@@ -327,7 +362,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var side: float = -1.0 if i==0 else 1.0
 		var x: Vector3 = Vector3.RIGHT*side
 		var offset: int = 2+i*6
-		var upper_width: float = 0.187 + float(g[0])*0.028 + float(g[2])*0.016
+		var upper_width: float = absf(rest_a[offset].x)
 		var s: Vector3 = shoulder+x*upper_width
 		var h: Vector3 = hands[i]
 		var pole: Vector3 = x*(0.9 if grip==1 or exercise==6 else 0.30)+back*0.7
@@ -339,14 +374,29 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 			pole = back*0.8-x*0.1
 		elif exercise==1 or exercise==5:
 			pole = x*0.25+back
-		var e: Vector3 = elbow(s,h,pole)
-		var direction: Vector3 = (h-e).normalized()
-		var wrist: Vector3 = h-direction*0.045
+		var direction: Vector3 = hand_axis(exercise,grip,back,s,h)
+		var palm_offset: float = rest_a[offset+2].distance_to(rest_b[offset+2])*0.52
+		var wrist: Vector3 = h-direction*palm_offset
+		var l1: float = rest_a[offset].distance_to(rest_b[offset])
+		var l2: float = rest_a[offset+1].distance_to(rest_b[offset+1])
+		# Existing animation controller sometimes puts the shoulder outside
+		# reach. Move the shoulder toward the locked grip rather than stretch
+		# the hand away from the bar. Remaining correction is exposed in tests.
+		var reach: float = s.distance_to(wrist)
+		if reach > l1+l2-0.003:
+			s = s.move_toward(wrist,reach-(l1+l2-0.003))
+		var e: Vector3 = solve_elbow(s,wrist,pole,l1,l2)
 		drive_bone(offset,s,e,back)
 		drive_bone(offset+1,e,wrist,back)
 		var hand_back: Vector3 = -back if exercise==0 and grip==2 else back
-		drive_bone(offset+2,wrist,h+direction*0.06,hand_back)
-		var thigh: Vector3 = hip+x*0.105
+		if exercise in [0,2,3,4,7,5,6,1]:
+			hand_back = Vector3.BACK if exercise != 1 and exercise != 5 else Vector3.UP
+			if exercise==0 and grip==2:
+				hand_back = -hand_back
+		var hand_t: Transform3D = drive_bone(offset+2,wrist,wrist+direction*rest_a[offset+2].distance_to(rest_b[offset+2]),hand_back,false)
+		var rest_palm: Vector3 = rest_a[offset+2].lerp(rest_b[offset+2],0.52)
+		last_target_errors[i] = (hand_t*rest_palm).distance_to(h)
+		var thigh: Vector3 = hip+x*absf(rest_a[offset+3].x)
 		var k: Vector3 = knees[i]
 		var a: Vector3 = ankles[i]
 		drive_bone(offset+3,thigh,k,back)
