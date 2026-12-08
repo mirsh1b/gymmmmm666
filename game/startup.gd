@@ -7,6 +7,7 @@ const OnlineClient = preload("res://online_client.gd")
 const OnlineSlots = preload("res://online_slots.gd")
 const DesktopConnection = preload("res://desktop_connection.gd")
 const Desktop = preload("res://pc_desktop.gd")
+const DesktopUpdate = preload("res://desktop_update.gd")
 var menu: SaveMenu
 var game: Game
 var starting := false
@@ -40,6 +41,13 @@ func _ready() -> void:
 		build_menu()
 		if smoke_save:
 			run_save_smoke.call_deferred()
+		elif Desktop.native_display():
+			var updater:=DesktopUpdate.new()
+			add_child(updater)
+			updater.setup(can_install_update,request_quit)
+
+func can_install_update() -> bool:
+	return not quitting and not starting and not is_instance_valid(game) and not is_instance_valid(online) and is_instance_valid(menu) and menu.visible and (not is_instance_valid(local_host) or local_host.state=="idle")
 
 func run_save_smoke() -> void:
 	print("SAVE_SMOKE create")
