@@ -76,11 +76,12 @@ static func stance(clock: float,movement: float,travel: Vector3,phase: float) ->
 		var side := -1.0 if i==0 else 1.0
 		var cycle := fposmod(phase+float(i)*0.5,1.0)
 		var swing := clampf((cycle-0.61)/0.39,0.0,1.0)
-		var stride := lerpf(0.14,0.25,moving)*moving
+		var stride := lerpf(0.14,0.25,moving)*moving*(1.0-0.58*absf(direction.x))
 		var displacement := lerpf(stride,-stride,cycle/0.61) if cycle<0.61 else lerpf(-stride,stride,smoothstep(0.0,1.0,swing))
 		var lift := sin(PI*swing)*0.065*moving
 		var pitch := (-0.19*sin(PI*clampf(cycle/0.61,0.0,1.0)) if cycle<0.61 else 0.12*sin(PI*swing))*moving
 		var foot := Vector3(side*0.165,0.074+lift,-0.23 if i==0 else 0.18)+direction*displacement
+		foot.x=side*maxf(0.095,foot.x*side)
 		ankles.append(foot)
 		knees.append(Vector3(side*0.145,0.47,-0.19 if i==0 else -0.015)+direction*displacement*0.42)
 		pitches.append(pitch+(-0.08 if i==1 else 0.0))
@@ -149,7 +150,67 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 		p.twist+=0.19*recoil
 		p.hands[0]=Vector3(p.hands[0]).lerp(Vector3(-0.23,1.28,-0.13),recoil)
 		p.hands[1]=Vector3(p.hands[1]).lerp(Vector3(0.23,1.27,-0.13),recoil)
+	# A tired guard settles slightly, without changing any strike timing.
+	var tired:=1.0-smoothstep(0.12,0.68,float(fighter.stamina)/maxf(float(fighter.max_stamina),1.0))
+	if action==Fighter.IDLE and not fighter.guarding:
+		var slump:=tired*(0.78+0.22*sin(clock*4.2))
+		p.shoulder.y-=0.025*slump
+		p.head.y-=0.022*slump
+		for i in range(2):
+			p.hands[i]=Vector3(p.hands[i])+Vector3(0,-0.085*slump,0.035*slump)
 	return p
+
+# Limit presentation-only targeting to an anatomically plausible adjustment.
+# It never changes the collision test, range, damage, or fighter position.
+static func aim_strike(p: Dictionary,fighter,target: Vector3) -> void:
+	if not target.is_finite() or fighter.state not in [Fighter.QUICK,Fighter.HEAVY]:
+		return
+	var t:=clip_time(fighter)
+	var w:=smoothstep(0.18,0.45,t)*(1.0-smoothstep(0.49,0.76,t))
+	var arm:=0 if fighter.state==Fighter.QUICK and fighter.side<0 else 1
+	var fist: Vector3=p.hands[arm]
+	var adjustment: Vector3=(target-fist).limit_length(0.16)*w
+	p.hands[arm]=fist+adjustment
+	# Keep the torso response small enough not to overreach the planted feet.
+	var follow:=Vector3(adjustment.x*0.18,adjustment.y*0.10,adjustment.z*0.25)
+	p.shoulder+=follow
+	p.head+=follow*0.55
+
+static func separate_feet(p: Dictionary) -> void:
+	var l: Vector3=p.ankles[0]
+	var r: Vector3=p.ankles[1]
+	var overlap:=maxf(0.0,0.18-(r.x-l.x))*0.5
+	l.x-=overlap
+	r.x+=overlap
+	p.ankles=[l,r]
+
+# World-space stance anchors with bounded release on quick turns/reversals.
+# Swing feet stay on the authored path. No root-motion/gameplay changes.
+static func lock_steps(actor,p: Dictionary,phase: float,speed: float,entering: bool) -> void:
+	var anchors: Array=actor.get_meta("boxing_step_anchors",[Vector3.ZERO,Vector3.ZERO])
+	var active: Array=actor.get_meta("boxing_step_active",[false,false])
+	var last: Array=actor.get_meta("boxing_last_feet",[])
+	if entering or speed<0.12:
+		active=[false,false]
+	for i in range(2):
+		var cycle:=fposmod(phase+float(i)*0.5,1.0)
+		var support:=cycle<0.61 and speed>=0.12
+		var nominal: Vector3=p.ankles[i]
+		if support:
+			if not active[i]:
+				anchors[i]=last[i] if last.size()==2 and not entering else actor.to_global(nominal)
+			var locked: Vector3=actor.to_local(Vector3(anchors[i]))
+			var delta:=Vector3(locked.x-nominal.x,0,locked.z-nominal.z)
+			var fade:=smoothstep(0.10,0.24,delta.length())
+			var onset:=smoothstep(0.0,0.14,cycle)
+			var release:=1.0-smoothstep(0.48,0.61,cycle)
+			p.ankles[i]=nominal+delta.limit_length(0.20)*(1.0-fade)*onset*release
+			if fade>0.85:
+				anchors[i]=actor.to_global(nominal)
+		active[i]=support
+	actor.set_meta("boxing_step_anchors",anchors)
+	actor.set_meta("boxing_step_active",active)
+	separate_feet(p)
 
 static func blend_gait(from: Dictionary,to: Dictionary,w: float) -> Dictionary:
 	var g:=to.duplicate(true)
@@ -221,7 +282,7 @@ static func fit_rig(p: Dictionary,model) -> void:
 static func react(actor,side: float,heavy: bool,blocked: bool) -> void:
 	actor.set_meta("boxing_reaction",Vector3(0.0,side,0.7 if blocked else 1.0 if heavy else 0.82))
 
-static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: float,blend: float,fall: float) -> void:
+static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: float,blend: float,fall: float,aim: Vector3=Vector3(INF,INF,INF)) -> void:
 	if fighter.state==Fighter.KO:
 		if actor.has_meta("combat_pose_state"):
 			actor.remove_meta("combat_pose_state")
@@ -229,7 +290,10 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		return
 	var entering: bool=actor.motion_mode!=-4
 	var key: int=int(fighter.state)*4+int(fighter.guarding)*2+(1 if fighter.side>0 and fighter.state==Fighter.QUICK else 0)
-	var changed: bool=entering or int(actor.get_meta("combat_pose_state",-1))!=key
+	var previous_age: float=float(actor.get_meta("boxing_age",-1.0))
+	var restarted: bool=fighter.state!=Fighter.IDLE and float(fighter.age)+0.0001<previous_age
+	var changed: bool=entering or restarted or int(actor.get_meta("combat_pose_state",-1))!=key
+	actor.set_meta("boxing_age",float(fighter.age))
 	var origin: Vector3=actor.global_position
 	var previous: Vector3=actor.get_meta("boxing_origin",origin)
 	var displacement: Vector3=Vector3.ZERO if entering else origin-previous
@@ -253,14 +317,15 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		actor.set_meta("combat_pose_from",actor.last_pose.duplicate(true))
 		actor.set_meta("combat_pose_time",0.0)
 		var anchors: Array=[]
-		if attacking and not actor.last_pose.is_empty():
-			for ankle in actor.last_pose.ankles:
-				anchors.append(actor.to_global(Vector3(ankle)))
+		if attacking and not entering:
+			anchors=actor.get_meta("boxing_last_feet",[]).duplicate()
+		actor.set_meta("boxing_step_active",[false,false])
 		actor.set_meta("boxing_anchors",anchors)
 		if entering:
 			actor.set_meta("boxing_reaction",Vector3.ZERO)
 	actor.motion_mode=-4
 	var target:=targets(fighter,clock,speed,direction,phase)
+	aim_strike(target,fighter,aim)
 	var reaction: Vector3=actor.get_meta("boxing_reaction",Vector3.ZERO)
 	if reaction.z>0.0:
 		reaction.x+=maxf(dt,0.0)
@@ -285,10 +350,13 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 					var locked: Vector3=actor.to_local(Vector3(anchors[i]))
 					var offset:=Vector3(locked.x-nominal.x,0,locked.z-nominal.z).limit_length(0.14)
 					target.ankles[i]=nominal+offset*(1.0-smoothstep(0.74,1.0,clip_time(fighter)))
+		elif fighter.state in [Fighter.IDLE,Fighter.DODGE]:
+			lock_steps(actor,target,phase,speed,entering)
+		separate_feet(target)
 		ground_feet(actor,target,model)
 	var elapsed: float=float(actor.get_meta("combat_pose_time",0.0))+maxf(dt,0.0)
 	actor.set_meta("combat_pose_time",elapsed)
-	var transition: float=0.10 if entering else 0.045 if attacking else 0.085
+	var transition: float=0.10 if entering else 0.045 if attacking else 0.055 if fighter.state==Fighter.STAGGER else 0.10
 	if elapsed<transition:
 		var start: Dictionary=actor.get_meta("combat_pose_from",{})
 		var w:=smoothstep(0.0,transition,elapsed)*clampf(blend,0.0,1.0)
@@ -298,4 +366,8 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 	if loaded:
 		fit_rig(target,model)
 	actor.draw_targets(target,muscles,-1,0,0.0)
+	var feet: Array=[]
+	for ankle in target.ankles:
+		feet.append(actor.to_global(Vector3(ankle)))
+	actor.set_meta("boxing_last_feet",feet)
 	actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)

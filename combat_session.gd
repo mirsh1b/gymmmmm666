@@ -386,6 +386,14 @@ func finish_round() -> void:
 		enemy.state = Fighter.IDLE
 	note = "Чистые попадания: %d / %d · B или Esc — вернуться" % [player.hits,enemy.hits]
 
+func boxing_aim(from: Node3D,to: Node3D) -> Vector3:
+	# Aim at the near surface, not the centre of the opponent's mesh.
+	var local_point:=Vector3(0,1.48,-0.12)
+	var last: Dictionary=to.last_pose
+	if not last.is_empty():
+		local_point=Vector3(last.shoulder).lerp(Vector3(last.head),0.50)+Vector3(0,0,-0.10)
+	return from.to_local(to.to_global(local_point))
+
 func step(dt: float) -> void:
 	if not active:
 		return
@@ -421,8 +429,12 @@ func step(dt: float) -> void:
 			finish_round()
 	else:
 		result_clock += dt
-	CombatPose.pose(game.athlete,player,game.growth,clock,p_speed,dt,1.0,result_clock)
-	CombatPose.pose(opponent,enemy,enemy_profile.growth,clock+0.7,e_speed,dt,1.0,result_clock)
+	# Sample both targets before drawing either athlete so render order does
+	# not influence the opponent's visual strike.
+	var player_aim:=boxing_aim(game.athlete,opponent)
+	var enemy_aim:=boxing_aim(opponent,game.athlete)
+	CombatPose.pose(game.athlete,player,game.growth,clock,p_speed,dt,1.0,result_clock,player_aim)
+	CombatPose.pose(opponent,enemy,enemy_profile.growth,clock+0.7,e_speed,dt,1.0,result_clock,enemy_aim)
 	if fight_audio.muted!=game.courtyard_audio.muted:
 		fight_audio.set_muted(game.courtyard_audio.muted)
 	fight_audio.movement(0,game.athlete.position,p_speed,player.stamina/player.max_stamina,dt,player.state!=Fighter.KO)

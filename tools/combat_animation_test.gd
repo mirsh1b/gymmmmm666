@@ -80,6 +80,37 @@ func _run() -> void:
 	var left_step:=Pose.stance(0.0,1.6,Vector3.LEFT,0.0)
 	var right_step:=Pose.stance(0.0,1.6,Vector3.RIGHT,0.0)
 	check(Vector3(left_step.ankles[0]).x<Vector3(right_step.ankles[0]).x,"Directional footwork")
+	# No crossed feet in a sideways shuffle, including a direction reversal.
+	for direction in [Vector3.LEFT,Vector3.RIGHT,Vector3.FORWARD,Vector3.BACK]:
+		for frame in range(61):
+			var p:=Pose.stance(0.0,2.25,direction,float(frame)/60.0)
+			check(Vector3(p.ankles[1]).x-Vector3(p.ankles[0]).x>=0.18-0.0001,"Lateral steps preserve stance width")
+	fighter.configure({})
+	fighter.begin(F.QUICK)
+	fighter.age=fighter.contact
+	var aim_pose:=Pose.targets(fighter,0.0,0.0)
+	var original: Vector3=aim_pose.hands[0]
+	Pose.aim_strike(aim_pose,fighter,original+Vector3(0.08,0.04,0.10))
+	check(Vector3(aim_pose.hands[0]).distance_to(original)>0.08,"Contact pose adapts to target")
+	var far_pose:=Pose.targets(fighter,0.0,0.0)
+	Pose.aim_strike(far_pose,fighter,Vector3(0,1.5,-100))
+	check(Vector3(far_pose.hands[0]).distance_to(original)<=0.1601,"Visual reach adjustment bounded")
+	fighter.configure({})
+	for frame in range(120):
+		var movement:=Vector3.RIGHT if frame<60 else Vector3.LEFT
+		actor.position+=movement*(1.6/60.0)
+		Pose.pose(actor,fighter,muscles,float(frame)/60.0,1.6,1.0/60.0,1.0,0.0)
+		var p: Dictionary=actor.last_pose
+		check(Vector3(p.ankles[1]).x-Vector3(p.ankles[0]).x>=0.17,"World step anchors do not cross feet")
+		if actor.anatomical_model.loaded:
+			for error in actor.anatomical_model.last_foot_errors:
+				check(float(error)<0.012,"Moving feet remain reachable")
+	fighter.receive(4.0,false)
+	fighter.tick(0.12)
+	Pose.pose(actor,fighter,muscles,2.1,0.0,0.016,1.0,0.0)
+	fighter.receive(4.0,false)
+	Pose.pose(actor,fighter,muscles,2.116,0.0,0.016,1.0,0.0)
+	check(float(actor.get_meta("combat_pose_time"))<0.02,"Repeated stagger restarts blend")
 	actor.queue_free()
 	await process_frame
 	print("Combat animation tests: ",failures," failures")
