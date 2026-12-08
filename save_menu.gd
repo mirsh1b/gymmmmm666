@@ -16,6 +16,8 @@ var connection_dialog: ConfirmationDialog
 var connection_link: LineEdit
 const Slots = preload("res://save_slots.gd")
 const Genetics = preload("res://genetics.gd")
+const PCPanel=preload("res://desktop_settings_panel.gd")
+var settings_dialog: AcceptDialog
 var store: Slots = Slots.new()
 var cards: VBoxContainer
 var notice: Label
@@ -81,6 +83,7 @@ func _ready() -> void:
 	var brand := text_label(head, "ДВОР", 44)
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if not OS.has_feature("web"):
+		action(head,"Настройки ПК",open_pc_settings)
 		if desktop_online:
 			if local_hosting:
 				action(head,"Копировать приглашение",copy_invitation)
@@ -92,7 +95,7 @@ func _ready() -> void:
 				action(head,"Создать сервер",open_host,true)
 			action(head,"Подключиться",open_connection)
 	action(head, "Выйти из игры", func(): quit_requested.emit())
-	text_label(content, "Выбери сохранение", 24)
+	text_label(content, "Серверные сохранения" if desktop_online or OS.has_feature("web") else "Локальные сохранения", 24)
 	text_label(content, "Три независимых спортсмена. Прогресс сохраняется автоматически.  Клавиши 1–3 — выбор слота.", 15, "#aaaaaa")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -116,6 +119,18 @@ func _ready() -> void:
 		notice.text = "Старый сейв оставлен без изменений: перенос не выполнен (%s)." % error_string(err)
 	elif local_hosting:
 		notice.text="Сервер запущен. Скопируй приглашение для друга и выбери сетевой слот. Сетевые сохранения отдельны от одиночных."
+
+func open_pc_settings() -> void:
+	if not is_instance_valid(settings_dialog):
+		settings_dialog=AcceptDialog.new()
+		settings_dialog.title="Настройки ПК"
+		settings_dialog.ok_button_text="Готово"
+		add_child(settings_dialog)
+		var options:=PCPanel.new()
+		settings_dialog.add_child(options)
+		options.custom_minimum_size=Vector2(470,0)
+		options.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	settings_dialog.popup_centered(Vector2i(530,530))
 
 func body_mass(data: Dictionary) -> float:
 	var weights := [0.23,0.20,0.15,0.11,0.13,0.18]
@@ -170,7 +185,7 @@ func refresh() -> void:
 			action(row, "Создать", select_slot.bind(slot), true)
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not visible or not is_instance_valid(cards) or cards.process_mode==Node.PROCESS_MODE_DISABLED or (is_instance_valid(confirm) and confirm.visible):
+	if not visible or not is_instance_valid(cards) or cards.process_mode==Node.PROCESS_MODE_DISABLED or (is_instance_valid(confirm) and confirm.visible) or (is_instance_valid(connection_dialog) and connection_dialog.visible) or (is_instance_valid(host_dialog) and host_dialog.visible) or (is_instance_valid(settings_dialog) and settings_dialog.visible):
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var code: int = event.physical_keycode

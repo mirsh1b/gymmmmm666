@@ -2,11 +2,21 @@ name: Windows native game
 on:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - 'pc_desktop.gd'
+      - 'desktop*.gd'
+      - 'save_menu.gd'
+      - 'game.gd'
+      - 'yard.gd'
+      - 'visual_weather.gd'
+      - 'tools/desktop*.gd'
+      - '.github/workflows/windows-build.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: windows-native-main
+  group: windows-native-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   host:
@@ -51,7 +61,7 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > desktop_version.txt
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
-          for script in pc_local_host_test desktop_connection_test startup_test graphics_test desktop_physics_test visual_audio_test; do
+          for script in pc_local_host_test desktop_connection_test desktop_test startup_test graphics_test desktop_physics_test visual_audio_test; do
             timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log" || exit 1
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$script.log"; then exit 1; fi
           done
@@ -81,3 +91,24 @@ jobs:
           name: DVOR-Windows-x64
           path: build/windows/
           retention-days: 14
+
+  windows_smoke:
+    needs: export
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DVOR-Windows-x64
+          path: windows-dist
+      - name: Boot packaged Windows executable
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD "windows-start.log"
+          $exe = Join-Path $PWD "windows-dist/Dvor.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList "--headless","--quit-after","90","--log-file", $log -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Windows boot timed out" }
+          if ($p.ExitCode -ne 0) { throw "Windows exit code $($p.ExitCode)" }
+          if (-not (Test-Path $log)) { throw "Missing native startup log" }
+          Get-Content $log
+          if (Select-String -Path $log -Pattern "SCRIPT ERROR:|Parse Error:|ERROR:") { throw "Native startup error" }

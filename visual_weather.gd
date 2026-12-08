@@ -1,5 +1,6 @@
 extends Node3D
 const Surface = preload("res://weather_surface.gdshader")
+const PC=preload("res://pc_desktop.gd")
 const SkyShader = preload("res://yard_sky.gdshader")
 const WEATHER_NAMES = ["Ясно", "Дождь", "Снег"]
 const BodyModel = preload("res://body_model.gd")
@@ -203,16 +204,16 @@ func load_preferences() -> void:
 			show_veins = bool(cfg.get_value("graphics","veins",show_veins))
 			npc_pose_quality=clampi(int(cfg.get_value("graphics","npc_pose",npc_pose_quality)),0,1)
 	if not OS.has_feature("web"):
-		window_mode=clampi(int(cfg.get_value("desktop","window",0)),0,2)
+		window_mode=clampi(int(cfg.get_value("desktop","window",0)),0,3)
 		vsync_mode=clampi(int(cfg.get_value("desktop","vsync",0)),0,1)
 		fps_index=clampi(int(cfg.get_value("desktop","fps",0)),0,FPS_VALUES.size()-1)
 		physics_index=clampi(int(cfg.get_value("desktop","physics",1 if native_advanced else 0)),0,1)
 		apply_physics_rate()
-		apply_display()
 	apply_visuals()
 
 func save_preferences() -> Error:
 	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
 	cfg.set_value("visual", "weather", mode)
 	cfg.set_value("visual", "quality", quality)
 	cfg.set_value("visual","time_mode",time_mode)
@@ -259,7 +260,7 @@ func set_graphics_option(option: String, value: int) -> void:
 		"effects": effects_quality=clampi(value,0,3)
 		"scale": scale_index = clampi(value,0,SCALE_VALUES.size()-1 if native_advanced else 3)
 		"window":
-			window_mode=clampi(value,0,2)
+			window_mode=clampi(value,0,3)
 			apply_display()
 			return
 		"vsync":
@@ -289,12 +290,15 @@ func apply_physics_rate() -> void:
 	Engine.max_physics_steps_per_frame=8 if physics_index==0 else 16
 
 func apply_display() -> void:
-	if OS.has_feature("web") or DisplayServer.get_name()=="headless":
+	if not PC.native_display():
 		return
-	var modes: Array=[DisplayServer.WINDOW_MODE_WINDOWED,DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
-	DisplayServer.window_set_mode(int(modes[window_mode]) as DisplayServer.WindowMode)
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync_mode==1 else DisplayServer.VSYNC_DISABLED)
-	Engine.max_fps=int(FPS_VALUES[fps_index])
+	var values: Dictionary=PC.load_values()
+	values.window=window_mode
+	values.vsync=vsync_mode
+	values.fps=fps_index
+	PC.apply_values(values)
+	PC.save_values(values)
+
 
 func set_time_mode(value: int) -> void:
 	time_mode=clampi(value,0,4)
@@ -469,10 +473,10 @@ func apply_desktop_effects(advanced: bool) -> void:
 	environment.ssr_max_steps=128 if ultra else 48
 	environment.ssr_fade_in=0.12
 	environment.ssr_fade_out=1.4
-	environment.volumetric_fog_enabled=ultra and mode==1
-	environment.volumetric_fog_density=0.009 if mode==1 else 0.0
+	environment.volumetric_fog_enabled=ultra
+	environment.volumetric_fog_density=0.004 if mode==0 else (0.012 if mode==1 else 0.008)
 	environment.volumetric_fog_albedo=Color("#b9c9d8")
-	environment.volumetric_fog_length=46.0
+	environment.volumetric_fog_length=64.0
 	environment.volumetric_fog_anisotropy=0.40
 	environment.glow_enabled=hdr
 	environment.glow_intensity=0.42

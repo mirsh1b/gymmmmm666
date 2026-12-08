@@ -1,0 +1,38 @@
+extends SceneTree
+const PC=preload("res://pc_desktop.gd")
+const Invite=preload("res://desktop_connection.gd")
+const SettingsPanel=preload("res://desktop_settings_panel.gd")
+var failures: int=0
+func _initialize() -> void:
+	call_deferred("_run")
+func check(ok: bool,msg: String) -> void:
+	if not ok:
+		failures+=1
+		push_error(msg)
+func _run() -> void:
+	var path: String="user://desktop_test_%d.cfg"%OS.get_process_id()
+	var cleaned: Dictionary=PC.clean({"window":99,"fps":-20,"sensitivity":99,"volume":-3,"fov":"bad"})
+	check(cleaned.window==3 and cleaned.fps==0 and cleaned.volume==0 and cleaned.sensitivity==5 and cleaned.fov==1,"Desktop settings clamp invalid data")
+	var cfg:=ConfigFile.new()
+	cfg.set_value("graphics","skin",3)
+	cfg.set_value("desktop","physics",1)
+	check(cfg.save(path)==OK,"Fixture save")
+	check(PC.save_values(cleaned,path)==OK and PC.load_values(path)==cleaned,"Desktop settings round trip")
+	cfg.load(path)
+	check(cfg.get_value("graphics","skin",0)==3 and cfg.get_value("desktop","physics",0)==1,"PC settings preserve graphics and physics")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var token: String="a".repeat(32)
+	check(Invite.parse_link("https://example.trycloudflare.com/#key="+token).get("url")=="wss://example.trycloudflare.com/ws","External private invitation")
+	check(Invite.parse_link("http://127.0.0.1:8765/#key="+token).get("url")=="ws://127.0.0.1:8765/ws","Host invitation")
+	for address in ["26.12.1.2","192.168.1.5","10.0.0.2","100.64.1.2","172.31.0.9"]:
+		check(not Invite.parse_link("http://"+address+":8765/#key="+token).is_empty(),"Trusted LAN/VPN invitation")
+	check(Invite.parse_link("http://8.8.8.8/#key="+token).is_empty(),"Public plaintext rejected")
+	for link in ["http://example.com/#key="+token,"https://a.com/#key=short","https://a.com@bad.com/#key="+token]:
+		check(Invite.parse_link(link).is_empty(),"Reject unsafe or malformed invitation")
+	var panel:=SettingsPanel.new()
+	root.add_child(panel)
+	check(panel.fields.size()==7,"All native controls exist")
+	panel.queue_free()
+	await process_frame
+	print("PC settings and invitations failures=",failures)
+	quit(0 if failures==0 else 1)

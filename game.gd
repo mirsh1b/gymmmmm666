@@ -50,6 +50,8 @@ const Progression = preload("res://progression.gd")
 const WorkoutPerformance = preload("res://performance.gd")
 const Balance = preload("res://training_balance.gd")
 const RecordBook = preload("res://record_book.gd")
+const PCSettings=preload("res://pc_desktop.gd")
+const PCPanel=preload("res://desktop_settings_panel.gd")
 const SaveSlots = preload("res://save_slots.gd")
 const PASSIVE_RECOVERY = 1.5
 const REST_RECOVERY = 5.0
@@ -124,6 +126,8 @@ var quality_select: OptionButton
 var time_select: OptionButton
 var graphics_options: Dictionary = {}
 var graphics_info: Label
+var pc_panel: PCPanel
+var pc_stats_clock: float=0.0
 const FaceDamage=preload("res://face_damage.gd")
 var face_damage: Array=[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
 var injury_save_clock:=0.0
@@ -295,6 +299,7 @@ func _ready() -> void:
 	yard = Yard.new()
 	add_child(yard)
 	yard.weather.load_preferences()
+	apply_desktop_settings(PCSettings.load_values())
 	if is_instance_valid(online_connection):
 		yard.weather.set_weather(online_connection.weather_mode)
 		world_weather_revision=online_connection.weather_revision
@@ -733,6 +738,11 @@ func walk_step(dt: float) -> void:
 func _process(delta: float) -> void:
 	if is_instance_valid(yard) and is_instance_valid(yard.weather) and is_instance_valid(courtyard_audio):
 		courtyard_audio.set_environment(yard.weather.daylight,yard.weather.mode,athlete.position if is_instance_valid(athlete) else Vector3.ZERO,yard.park.zone_at(athlete.position) if is_instance_valid(athlete) else "workout")
+	if is_instance_valid(visual_settings) and visual_settings.visible:
+		pc_stats_clock+=delta
+		if pc_stats_clock>=0.5:
+			pc_stats_clock=0.0
+			sync_graphics_ui()
 	if record_popup_time>0.0:
 		record_popup_time=maxf(0.0,record_popup_time-delta)
 		if is_instance_valid(record_popup):
@@ -1696,6 +1706,10 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
+	if what==NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		effort_touch=false
+		control_touch=false
+		net_walk_speed=0.0
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		if is_instance_valid(load_label) and not returning_to_menu:
 			finish_set()
@@ -2204,6 +2218,16 @@ func add_graphics_option(parent: VBoxContainer, title: String, key: String, item
 	graphics_options[key] = choice
 	choice.item_selected.connect(change_graphics_option.bind(key))
 
+func apply_desktop_settings(values: Dictionary) -> void:
+	if not is_instance_valid(yard):
+		return
+	yard.mouse_sensitivity=float(PCSettings.SENSITIVITY[int(values.sensitivity)])
+	yard.camera_fov=float(PCSettings.FOV[int(values.fov)])
+	yard.invert_vertical=int(values.invert)!=0
+	yard.weather.window_mode=int(values.window)
+	yard.weather.vsync_mode=int(values.vsync)
+	yard.weather.fps_index=int(values.fps)
+
 func sync_graphics_ui() -> void:
 	var w = yard.weather
 	quality_select.select(4 if w.custom_quality else w.quality)
@@ -2217,9 +2241,6 @@ func sync_graphics_ui() -> void:
 			"scale": selected = w.scale_index
 			"veins": selected = int(w.show_veins)
 			"npc_pose": selected=w.npc_pose_quality
-			"window": selected=w.window_mode
-			"vsync": selected=w.vsync_mode
-			"fps": selected=w.fps_index
 			"physics": selected=w.physics_index
 		(graphics_options[key] as OptionButton).select(selected)
 	graphics_info.text = "Рендер: "+("Forward+ · ПК" if w.native_advanced else "Compatibility · резерв / веб") + " · %d%% 3D · %d FPS" % [roundi(float(w.SCALE_VALUES[w.scale_index])*100.0),Engine.get_frames_per_second()]
@@ -2231,7 +2252,7 @@ func build_visual_settings(root: Control) -> void:
 	visual_settings.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	(visual_settings as ColorRect).color = Color(0.0,0.0,0.0,0.55)
 	visual_settings.mouse_filter = Control.MOUSE_FILTER_STOP
-	var content := panel(visual_settings,Vector4(0.5,0.5,0.5,0.5),Vector4(-260,-255,260,255))
+	var content := panel(visual_settings,Vector4(0.5,0.5,0.5,0.5),Vector4(-330,-310,330,310))
 	label(content,"НАСТРОЙКИ",24)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2241,6 +2262,11 @@ func build_visual_settings(root: Control) -> void:
 	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	options.add_theme_constant_override("separation",10)
 	scroll.add_child(options)
+	if not OS.has_feature("web"):
+		label(options,"ЭКРАН, УПРАВЛЕНИЕ И ЗВУК · ПК",14)
+		pc_panel=PCPanel.new()
+		options.add_child(pc_panel)
+		pc_panel.changed.connect(apply_desktop_settings)
 	label(options,"ПОХОДКА ПЕРСОНАЖА",14)
 	walk_style_select=OptionButton.new()
 	for name_value in WalkStyle.NAMES:
@@ -2288,10 +2314,7 @@ func build_visual_settings(root: Control) -> void:
 		label(options,"Расширенное освещение доступно в Forward+ на ПК.",12)
 	add_graphics_option(options,"Разрешение 3D","scale",["75%","85%","100%","115%","150% · ПК","200% · ПК"] if yard.weather.native_advanced else ["75%","85%","100%","115%"])
 	if not OS.has_feature("web"):
-		label(options,"ЭКРАН И ЧАСТОТА КАДРОВ",14)
-		add_graphics_option(options,"Режим окна","window",["Оконный","Безрамочный полный экран","Эксклюзивный полный экран"])
-		add_graphics_option(options,"Вертикальная синхронизация","vsync",["Выкл.","Вкл."])
-		add_graphics_option(options,"Лимит FPS","fps",["Без ограничения","60","120","144","165","240"])
+		label(options,"ЧАСТОТА СИМУЛЯЦИИ",14)
 		add_graphics_option(options,"Частота управления и физики","physics",["60 Гц","120 Гц · ПК"])
 	label(options,"ВРЕМЯ СУТОК · локальное",14)
 	time_select=OptionButton.new()
@@ -2351,6 +2374,8 @@ func toggle_visual_settings() -> void:
 	net_walk_speed=0.0
 	athlete.walk(0.0,0.0,growth)
 	visual_settings.show()
+	if is_instance_valid(pc_panel):
+		pc_panel.refresh()
 	var slot: Node=visual_settings.find_child("WalkPreviewSlot",true,false)
 	if slot!=null and not is_instance_valid(walk_style_preview):
 		walk_style_preview=WalkPreview.new()

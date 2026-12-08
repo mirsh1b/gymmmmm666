@@ -42,6 +42,9 @@ var previous_locker := false
 var combat_camera_active := false
 var camera_input_blocked: bool=false
 var camera_clearance: float=-1.0
+var mouse_sensitivity: float=1.0
+var camera_fov: float=52.0
+var invert_vertical: bool=false
 
 func material(color: Color,metal: float=0.0,rough: float=0.88) -> StandardMaterial3D:
 	var key: String="%s:%.2f:%.2f" % [color.to_html(),metal,rough]
@@ -242,7 +245,7 @@ func _update_camera(blend: float) -> void:
 	var desired_yaw := yaw
 	var desired_pitch := pitch
 	var desired_zoom := zoom
-	var desired_fov := 52.0
+	var desired_fov := camera_fov
 	if locker_view:
 		desired_pitch = 0.08
 		desired_fov = 46.0
@@ -251,7 +254,7 @@ func _update_camera(blend: float) -> void:
 		desired_yaw = PI * 0.5 if camera_mode == 2 else (1.25 if camera_exercise in [1,3,4,6,10,11,12,13,14,15,16] else 0.93)
 		desired_pitch = 0.13 if camera_exercise in [1,6,14,15,16] else 0.20
 		desired_zoom = zoom
-		desired_fov = 49.0
+		desired_fov = clampf(camera_fov-3.0,46.0,72.0)
 	var snap := locker_view != previous_locker
 	previous_locker = locker_view
 	var factor := 1.0 if snap else blend
@@ -291,9 +294,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not locker_view and camera_mode == 0 and camera_time >= manual_until:
 			yaw = rendered_yaw
 			pitch = rendered_pitch
-		yaw = wrapf(yaw - event.relative.x * 0.006, -PI, PI)
+		yaw = wrapf(yaw - event.screen_relative.x * 0.006 * mouse_sensitivity, -PI, PI)
 		# Mouse up looks up: lowering the orbit eye raises the view direction.
-		pitch = clampf(pitch + event.relative.y * 0.005, -0.10, 0.85)
+		pitch = clampf(pitch + event.screen_relative.y * 0.005 * mouse_sensitivity * (-1.0 if invert_vertical else 1.0), -0.10, 0.85)
 		manual_until = camera_time + 8.0
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
