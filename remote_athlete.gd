@@ -211,7 +211,7 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 	var speaking:=float(social_state.get("speech_left",0.0))>0.0
 	if phase in ["rest","walk","social_walk"] and speaking:
 		kind="greet"
-	var active:=speed<0.18 and ((phase=="social" and kind in ["warmup","stretch","water","phone","sit","chat","chat_wait","player_chat","watch","invite","shadowbox","coach","spectate","lookaround","breathe","stroll","patrol"]) or (phase in ["rest","walk","social_walk"] and speaking))
+	var active:=speed<0.18 and ((phase=="social" and kind in ["warmup","stretch","water","phone","sit","chat","chat_wait","player_chat","watch","invite","shadowbox","coach","spectate","arena_watch","lookaround","breathe","stroll","patrol"]) or (phase in ["rest","walk","social_walk"] and speaking))
 	if not active:
 		if is_instance_valid(social_prop):
 			social_prop.hide()
@@ -273,7 +273,7 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 				target.head.z-=0.018*beat
 			else:
 				target.head.y+=0.010*wave
-		"watch","spectate":
+		"watch","spectate","arena_watch":
 			target.hands=[Vector3(-0.15,1.08,-0.13),Vector3(0.15,1.06,-0.13)]
 			head_turn=0.08*wave
 			if int(social_state.get("arena_ring",-1))>=0 and float(social_state.get("arena_emote_left",0.0))>0.0:
