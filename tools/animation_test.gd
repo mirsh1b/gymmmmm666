@@ -109,6 +109,9 @@ func _run() -> void:
 			var bend_min: float = 1.0
 			var bend_max: float = -1.0
 			var twist_correlation: float = 0.0
+			var relative_twist_correlation: float = 0.0
+			var relative_twist_min: float = INF
+			var relative_twist_max: float = -INF
 			var largest_rotation_step: float = 0.0
 			var largest_rotation_bone: int = -1
 			var largest_rotation_frame: int = -1
@@ -134,7 +137,13 @@ func _run() -> void:
 					var pelvis: Vector3 = model.rig.get_bone_pose_position(0)
 					min_walk_hip = minf(min_walk_hip,pelvis.y)
 					max_walk_hip = maxf(max_walk_hip,pelvis.y)
-				twist_correlation += float(gait["pelvis_yaw"])*float(a.last_pose["twist"])
+				var yaw: float = float(gait["pelvis_yaw"])
+				var chest_yaw: float = float(a.last_pose["twist"])
+				var relative_twist: float = chest_yaw-yaw
+				twist_correlation += yaw*chest_yaw
+				relative_twist_correlation += yaw*relative_twist
+				relative_twist_min = minf(relative_twist_min,relative_twist)
+				relative_twist_max = maxf(relative_twist_max,relative_twist)
 				if frame>0:
 					largest_pelvis_step = maxf(largest_pelvis_step,absf(hip.y-prior_pelvis.y))
 					for bone in range(14):
@@ -175,12 +184,17 @@ func _run() -> void:
 				bend_min = minf(bend_min,bend)
 				bend_max = maxf(bend_max,bend)
 				await process_frame
-			check(twist_correlation<0.0,"Torso must counter-rotate over the full stride, with natural phase lag")
 			if pace==Athlete.WALK_SPEED:
+				check(twist_correlation<0.0,"Walking torso must counter-rotate over the full stride")
 				check(double_support>0 and flight_frames==0,"Walking must have double support")
 				check(bend_max>0.86,"Walking arms never relax")
 			else:
 				check(flight_frames>0 and double_support==0,"Running needs a flight phase")
+				# In the recorded gait, absolute shoulder and pelvic yaw may
+				# have the same sign. The spine twists RELATIVE to the pelvis.
+				check(relative_twist_correlation<0.0,"Captured spine must counter-rotate relative to pelvis")
+				check(relative_twist_max-relative_twist_min>0.14,"Captured spine must articulate")
+				check(relative_twist_max-relative_twist_min<0.5,"Excessive spinal twist")
 				check(peak_lift>0.29 and peak_lift<0.66,"Captured running heel recovery out of bounds")
 				check(peak_knee_drive>0.25,"Sprint lacks forward knee drive")
 				check(min_torso_lean>0.07 and min_torso_lean<0.22,"Captured running torso lean out of bounds")

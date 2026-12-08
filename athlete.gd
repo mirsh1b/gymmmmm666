@@ -277,8 +277,6 @@ func shoe_roll_offset(pitch: float, yaw: float, ankle_height: float) -> Vector3:
 	delta.y = maxf(0.0,-lowest-ankle_height)
 	return delta.rotated(Vector3.UP,yaw)
 
-# Authored nonuniform sprint keyframes (time, value, derivative). The
-# tangents are continuous across segments, unlike a series of eased poses.
 # Shared ground-motion envelope, used by gameplay and the rendered review.
 # Ease out of rest, build momentum, then taper into the requested speed.
 static func locomotion_speed(current: float, desired: float, dt: float) -> float:
