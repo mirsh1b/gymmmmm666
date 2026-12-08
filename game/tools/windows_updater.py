@@ -273,7 +273,7 @@ def main():
                 print("All managed files already match this release.", flush=True)
         except Exception as exc:
             print(f"Update failed: {exc}. Recovery folder: {work}", flush=True)
-            if not any(backup.iterdir()):
+            if not any(path.is_file() for path in backup.rglob("*")):
                 shutil.rmtree(work, ignore_errors=True)
                 launch(root)
             ctypes.windll.user32.MessageBoxW(0, f"Update failed: {exc}\nRecovery: {work}", "DVOR Update", 0x10)

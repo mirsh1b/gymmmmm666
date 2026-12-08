@@ -85,7 +85,7 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual((self.root / "save.json").read_text(), "progress")
         self.assertEqual((self.root / "online" / "host.py").read_bytes(), self.payloads["online/host.py"])
         self.assertEqual((self.root / "online" / "requirements.txt").read_bytes(), self.payloads["online/requirements.txt"])
-        self.assertFalse(list(self.backup.iterdir()))
+        self.assertFalse(any(path.is_file() for path in self.backup.rglob("*")))
 
     def test_failed_install_restores_every_original(self):
         with patch.object(updater, "download_file", side_effect=self.fake_download):
@@ -106,7 +106,7 @@ class UpdaterTest(unittest.TestCase):
                 updater.install(self.stage, self.root, self.backup)
         for name in self.payloads:
             self.assertEqual((self.root / name).read_text(), "original " + name)
-        self.assertFalse(list(self.backup.iterdir()))
+        self.assertFalse(any(path.is_file() for path in self.backup.rglob("*")))
 
     def test_release_manifest_and_same_build_repair(self):
         release = {"tag_name": TAG, "draft": False, "prerelease": False, "assets": list(self.assets().values())}
