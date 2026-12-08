@@ -17,7 +17,11 @@ func path_for(slot: int) -> String:
 	return directory.path_join("slot_%d.json" % (slot + 1))
 
 func ensure_directory() -> Error:
-	return DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory))
+	var absolute := ProjectSettings.globalize_path(directory)
+	if DirAccess.dir_exists_absolute(absolute):
+		return OK
+	var err := DirAccess.make_dir_recursive_absolute(absolute)
+	return OK if DirAccess.dir_exists_absolute(absolute) else err
 
 func read_document(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
@@ -25,7 +29,9 @@ func read_document(path: String) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return {}
-	var data = JSON.parse_string(file.get_as_text())
+	var raw := file.get_as_text()
+	file.close()
+	var data = JSON.parse_string(raw)
 	if not data is Dictionary:
 		return {}
 	# Reject a truncated or unrelated document, while accepting old saves.
@@ -88,11 +94,17 @@ func write_document(path: String, data: Dictionary) -> Error:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
-	file.store_string(JSON.stringify(data))
+	var payload := JSON.stringify(data)
+	file.store_string(payload)
 	file.flush()
 	var err := file.get_error()
 	file.close()
-	return err
+	# Verify the persisted bytes instead of rejecting an otherwise valid
+	# write because of platform-dependent end-of-file status.
+	var written := FileAccess.get_file_as_string(path)
+	if written == payload:
+		return OK
+	return err if err != OK else ERR_FILE_CANT_WRITE
 
 func write_slot(slot: int, data: Dictionary) -> Error:
 	if not valid_slot(slot):
