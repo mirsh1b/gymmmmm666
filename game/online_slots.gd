@@ -2,9 +2,10 @@ extends "res://save_slots.gd"
 # Each coop participant keeps an independent, durable copy of their own role.
 # The directory is keyed by a one-way hash of the private invite token.
 const OnlineClient = preload("res://online_client.gd")
+const SaveSlotScript = preload("res://save_slots.gd")
 const MIRROR_ROOT = "user://persistent_data/coop_profiles"
 var connection: OnlineClient
-var mirror: SaveSlots
+var mirror: Variant
 var sync_warning := ""
 var recovery_files: Array[String] = []
 
@@ -20,7 +21,7 @@ func configure(client: OnlineClient, root_path: String = MIRROR_ROOT) -> Error:
 	var fingerprint:=context.finish().hex_encode().substr(0,24)
 	directory=root_path.path_join(fingerprint).path_join(client.role)
 	legacy=directory.path_join("legacy.json")
-	mirror=SaveSlots.new(directory,legacy)
+	mirror=SaveSlotScript.new(directory,legacy)
 	err=mirror.ensure_directory()
 	if err!=OK:
 		return err
