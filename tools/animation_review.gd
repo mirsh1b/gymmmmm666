@@ -11,6 +11,7 @@ var output: String
 var growth: Array = [0.0,0.0,0.0,0.0,0.0,0.0]
 var sprint_only: bool = false
 var native_motion: bool=false
+var exercise_only: bool=false
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -73,6 +74,8 @@ func _run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg=="--sprint-only":
 			sprint_only=true
+		if arg=="--exercise-only":
+			exercise_only=true
 		if arg=="--native-motion":
 			native_motion=true
 			sprint_only=true
@@ -120,6 +123,10 @@ func _run() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 3.65
 	camera.current = true
+	if exercise_only:
+		await exercise_review()
+		quit(0)
+		return
 	if native_motion:
 		if RenderingServer.get_current_rendering_method()!="forward_plus":
 			push_error("Desktop preview requires Forward+")
@@ -309,3 +316,37 @@ func _run() -> void:
 				await capture(label+"fall_%02d"%frame)
 	print("Animation review frames saved: ",output)
 	quit(0)
+
+# Native visual samples of a complete ascent and eccentric return, not
+# isolated static targets. The underlying real mesh and weights are rendered.
+func exercise_review() -> void:
+	root.size=Vector2i(448,448)
+	growth=[0.78,0.78,0.78,0.78,0.78,0.78]
+	athlete.anatomical_model.apply_skin_quality(3,true)
+	for ex in range(NAMES.size()):
+		athlete.position=Vector3.ZERO
+		athlete.rotation=Vector3.ZERO
+		athlete.walk(0.0,0.0,growth)
+		apparatus(ex)
+		var bar_ex: bool=ex in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21]
+		camera.size=3.65 if bar_ex else (2.65 if ex==16 else 2.45)
+		camera.position=Vector3(4.0,2.0,-3.0)
+		var focus:=Vector3(0,1.8 if bar_ex else (1.0 if ex==16 else 0.7),0.35 if ex in [1,6,14,15] else 0.0)
+		if ex==20:
+			focus=Vector3(-1.22,1.6,0.65)
+		camera.look_at(focus)
+		for frame in range(61):
+			var t: float=float(frame)/60.0
+			var p: float=0.5-0.5*cos(t*TAU) if ex not in [3,4,10,11,12,13,14,15,16,20] else smoothstep(0.0,0.65,t)
+			if ex in [7,8]:
+				if frame==0:
+					athlete.pose(0,0.0,0.0,1.0,0.0,growth)
+				athlete.position=Vector3(0,sin(t*PI)*0.46,sin(t*PI)*0.32)
+				athlete.rotation.y=smoothstep(0.0,1.0,t)*(TAU if ex==8 else PI)
+				athlete.airborne_pose(t,growth,ex==8)
+			else:
+				var kind: int=0 if ex==9 else ex
+				athlete.pose(kind,0.0 if ex==9 else p,0.18*sin(t*TAU),0.97,65.0 if ex==6 else (15.0 if ex in [0,5] else 0.0),growth,0,false,1.0,1.0/60.0,ex)
+			if frame in [0,15,30,45,60]:
+				await capture("pc_%02d_%s_%02d"%[ex,NAMES[ex],frame])
+	print("Native exercise review: 22 exercises, 110 samples")

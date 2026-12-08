@@ -105,6 +105,8 @@ func pose_overlay(target: Dictionary,p: float,form: float,sway: float) -> Dictio
 			foot=0.04*breathe
 		14,15,16: # fixed palms; only correct balance once feet are airborne
 			var hold:=smoothstep(0.70,0.98,p)
+			if minf(Vector3(out.ankles[0]).y,Vector3(out.ankles[1]).y)<0.14:
+				hold=0.0
 			tilt=(0.007*breathe+0.006*shake)*hold
 			foot=0.022*breathe*hold
 		20: # flag: no extra twist on the two opposite hand grips
