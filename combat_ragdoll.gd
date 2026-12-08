@@ -16,45 +16,31 @@ var landed:=false
 var model
 var source: Dictionary={}
 var final_pose: Dictionary={}
+var goals: Array[Vector3]=[]
+var driven:=false
+var motor:=1.0
+var frame: Transform3D=Transform3D.IDENTITY
+var goal_gait: Dictionary={}
+var goal_pitch: Array=[0.0,0.0]
+var step_count:=0
+var impulse_count:=0
+var impact_heat:=0.0
+var fallen:=false
 
 func add_link(a: int,b: int,stiffness: float=1.0) -> void:
 	links.append([a,b,points[a].distance_to(points[b]),stiffness])
 
-func setup(actor,muscles: Array,impulse: Vector3,heavy: bool) -> void:
+func setup(actor,muscles: Array,impulse: Vector3=Vector3.ZERO,heavy: bool=false) -> void:
 	model=actor.anatomical_model
 	source=actor.last_pose.duplicate(true) if not actor.last_pose.is_empty() else actor.standing_targets()
 	if not is_instance_valid(model) or not model.loaded:
 		return
 	model.update_growth(muscles)
-	var hip: Vector3=source.hip
-	var up: Vector3=(Vector3(source.shoulder)-hip).normalized()
-	var chest: Vector3=hip+up*float(model.bone_length(0))
-	var hd: Vector3=(Vector3(source.head)-Vector3(source.shoulder)).normalized()
-	var right:=Vector3.RIGHT.rotated(up,float(source.twist))
-	var back:=right.cross(up).normalized()
-	right=up.cross(back).normalized()
-	var g: Dictionary=source.get("gait",{})
-	var pelvis_right:=right
-	if not g.is_empty():
-		pelvis_right=Vector3.RIGHT.rotated(Vector3.UP,float(g.get("pelvis_yaw",0.0))).rotated(Vector3.BACK,float(g.get("pelvis_roll",0.0)))
-	points.resize(15)
-	points[HIP]=hip
-	points[CHEST]=chest
-	points[HEAD]=chest+hd*float(model.bone_length(1))
-	for i in range(2):
-		var side: float=-1.0 if i==0 else 1.0
-		var n:=2+i*6
-		points[3+i]=chest+right*side*absf(float(model.rest_a[n].x))
-		points[5+i]=hip+pelvis_right*side*absf(float(model.rest_a[n+3].x))
-		var hand: Vector3=source.hands[i]
-		var axis: Vector3=(hand-points[3+i]).normalized() if g.is_empty() else Vector3(g.hand_axes[i]).normalized()
-		var pole: Vector3=back*0.4+right*side*0.2 if g.is_empty() else Vector3(g.arm_poles[i])
-		var arm: PackedVector3Array=model.solve_limb(points[3+i],hand-axis*float(model.bone_length(n+2))*0.52,pole,model.bone_length(n),model.bone_length(n+1))
-		points[7+i]=arm[0]
-		points[9+i]=arm[1]
-		var leg: PackedVector3Array=model.solve_limb(points[5+i],Vector3(source.ankles[i]),Vector3(source.knees[i])-points[5+i],model.bone_length(n+3),model.bone_length(n+4))
-		points[11+i]=leg[0]
-		points[13+i]=leg[1]
+	frame=actor.global_transform
+	points=sample(source)
+	old=points.duplicate()
+	goals=points.duplicate()
+	links.clear()
 	for i in [0,1,3,4,5,6]:
 		for j in [0,1,3,4,5,6]:
 			if j>i:
@@ -67,17 +53,109 @@ func setup(actor,muscles: Array,impulse: Vector3,heavy: bool) -> void:
 		add_link(7+i,9+i)
 		add_link(5+i,11+i)
 		add_link(11+i,13+i)
-	var direction:=Vector3(impulse.x,0,impulse.z).normalized()
-	if direction.length_squared()<0.01:
-		direction=Vector3.BACK
+	driven=true
+	if impulse.length_squared()>0.0001:
+		release(impulse,heavy)
+
+# Motor targets are sampled into real anatomical joint positions. The
+# persistent particle system, not the animation track, drives the skin.
+func sample(target: Dictionary) -> Array[Vector3]:
+	var hip: Vector3=target.hip
+	var up: Vector3=(Vector3(target.shoulder)-hip).normalized()
+	var chest: Vector3=hip+up*float(model.bone_length(0))
+	var hd: Vector3=(Vector3(target.head)-Vector3(target.shoulder)).normalized()
+	var right:=Vector3.RIGHT.rotated(up,float(target.twist))
+	var back:=right.cross(up).normalized()
+	right=up.cross(back).normalized()
+	var g: Dictionary=target.get("gait",{})
+	if g.has("ragdoll_right"):
+		right=Vector3(g.ragdoll_right).normalized()
+		back=right.cross(up).normalized()
+		right=up.cross(back).normalized()
+	var pelvis_right:=right
+	if not g.is_empty():
+		pelvis_right=Vector3.RIGHT.rotated(Vector3.UP,float(g.get("pelvis_yaw",0.0))).rotated(Vector3.BACK,float(g.get("pelvis_roll",0.0)))
+	var q: Array[Vector3]=[]
+	q.resize(15)
+	if g.has("ragdoll_pelvis"):
+		pelvis_right=Vector3(g.ragdoll_pelvis).normalized()
+	q[HIP]=hip
+	q[CHEST]=chest
+	q[HEAD]=chest+hd*float(model.bone_length(1))
+	for i in range(2):
+		var side: float=-1.0 if i==0 else 1.0
+		var n:=2+i*6
+		q[3+i]=chest+right*side*absf(float(model.rest_a[n].x))
+		q[5+i]=hip+pelvis_right*side*absf(float(model.rest_a[n+3].x))
+		var hand: Vector3=target.hands[i]
+		var axis: Vector3=(hand-q[3+i]).normalized() if g.is_empty() else Vector3(g.hand_axes[i]).normalized()
+		var pole: Vector3=back*0.4+right*side*0.2 if g.is_empty() else Vector3(g.arm_poles[i])
+		var arm: PackedVector3Array=model.solve_limb(q[3+i],hand-axis*float(model.bone_length(n+2))*0.52,pole,model.bone_length(n),model.bone_length(n+1))
+		q[7+i]=arm[0]
+		q[9+i]=arm[1]
+		var leg: PackedVector3Array=model.solve_limb(q[5+i],Vector3(target.ankles[i]),Vector3(target.knees[i])-q[5+i],model.bone_length(n+3),model.bone_length(n+4))
+		q[11+i]=leg[0]
+		q[13+i]=leg[1]
+	return q
+
+func rebase(actor) -> void:
+	var next: Transform3D=actor.global_transform
+	if next.is_equal_approx(frame):
+		return
+	var change: Transform3D=next.affine_inverse()*frame
+	if frame.origin.distance_to(next.origin)<=0.65:
+		for i in range(points.size()):
+			points[i]=change*points[i]
+			old[i]=change*old[i]
+	frame=next
+
+func set_target(actor,target: Dictionary,strength: float) -> void:
+	if points.size()!=15:
+		return
+	rebase(actor)
+	driven=true
+	fallen=false
+	motor=clampf(strength,0.08,1.0)
+	goal_gait=target.get("gait",{}).duplicate(true)
+	goal_pitch=target.pitch.duplicate()
+	goals=sample(target)
+	for link in links:
+		link[2]=goals[int(link[0])].distance_to(goals[int(link[1])])
+
+func impact(direction: Vector3,amount: float,heavy: bool,blocked: bool=false) -> void:
+	if points.size()!=15:
+		return
+	var d:=direction.normalized()
+	if d.length_squared()<0.001:
+		d=Vector3.BACK
+	var force:=clampf(amount/22.0,0.15,2.0)*(1.7 if heavy else 1.05)*(0.35 if blocked else 1.0)
+	for i in range(15):
+		var weight:=0.18 if i in [13,14] else 0.35 if i in [5,6,11,12] else 0.65 if i==HIP else 1.0
+		var velocity:=d*force*weight
+		if i in [7,8,9,10]:
+			velocity+=Vector3.UP*force*0.12
+		old[i]-=velocity*STEP
+	impact_heat=minf(1.0,impact_heat+force*0.40)
+	impulse_count+=1
+
+func release(direction: Vector3,heavy: bool) -> void:
+	if points.size()!=15 or fallen:
+		return
+	driven=false
+	fallen=true
+	landed=false
+	elapsed=0.0
+	var d:=Vector3(direction.x,0,direction.z).normalized()
+	if d.length_squared()<0.01:
+		d=Vector3.BACK
 	for i in range(points.size()):
-		# A distributed impulse transfers momentum to the torso; feet lag.
-		var height: float=points[i].y
-		var velocity:=direction*(0.25+height*(2.15 if heavy else 1.65))
+		var h:=clampf(points[i].y,0.0,1.8)
+		var velocity:=d*(0.25+h*(2.15 if heavy else 1.65))
 		velocity.y=0.11 if i==CHEST else -0.10
 		if i in [7,8,9,10]:
 			velocity+=Vector3(-0.45 if i%2==1 else 0.45,0.15,0)
-		old.append(points[i]-velocity*STEP)
+		old[i]-=velocity*STEP
+	impulse_count+=1
 
 func solve_link(link: Array) -> void:
 	var a:=int(link[0])
@@ -92,26 +170,34 @@ func solve_link(link: Array) -> void:
 
 func floor_contact(i: int) -> void:
 	var floor_y:=float(RADII[i])+0.025
+	if driven and i in [13,14]:
+		floor_y=minf(floor_y,float(model.rest_a[7+(i-13)*6].y))
 	if points[i].y>=floor_y:
 		return
-	if i==CHEST or i==HIP or i==HEAD:
+	if not driven and i in [CHEST,HIP,HEAD]:
 		landed=true
 	var velocity:=points[i]-old[i]
 	points[i].y=floor_y
 	old[i]=points[i]-Vector3(velocity.x*0.62,maxf(0.0,-velocity.y)*0.07,velocity.z*0.62)
 
 func substep() -> void:
+	step_count+=1
+	impact_heat=maxf(0.0,impact_heat-STEP*2.7)
 	for i in range(points.size()):
 		var pos:=points[i]
-		var velocity: Vector3=(pos-old[i])*0.993
-		points[i]=pos+velocity+Vector3.DOWN*9.81*STEP*STEP
+		var velocity: Vector3=(pos-old[i])*(0.82 if driven else 0.993)
+		points[i]=pos+velocity.limit_length(0.12)+Vector3.DOWN*9.81*STEP*STEP
 		old[i]=pos
 	for iteration in range(12):
+		if driven:
+			for i in range(points.size()):
+				var strength:=motor*(0.24 if i in [7,8,9,10] else 0.29)*(1.0-impact_heat*0.68)
+				points[i]=points[i].lerp(goals[i],strength)
 		for link in links:
 			solve_link(link)
 		# Resist interpenetration of opposite limbs and torso. Structural
 		# links preserve all bone lengths; collision response is damped.
-		for pair in [[7,8],[9,10],[11,12],[13,14],[9,1],[10,1],[9,0],[10,0],[2,0]]:
+		for pair in [[7,8],[9,10],[11,12],[13,14],[9,1],[10,1],[9,0],[10,0],[2,0]] if not driven else [[13,14],[11,12]]:
 			var a:=int(pair[0])
 			var b:=int(pair[1])
 			var delta:=points[b]-points[a]
@@ -127,6 +213,12 @@ func substep() -> void:
 		for i in range(points.size()):
 			points[i]+=correction
 			floor_contact(i)
+	if driven:
+		for iteration in range(6):
+			for link in links:
+				solve_link(link)
+			for i in range(points.size()):
+				floor_contact(i)
 
 func advance(dt: float) -> void:
 	if points.size()!=15:
@@ -151,15 +243,77 @@ func pose() -> Dictionary:
 	for i in range(2):
 		var n:=2+i*6
 		var axis: Vector3=(points[9+i]-points[7+i]).normalized()
+		if driven and goal_gait.has("hand_axes"):
+			axis=Vector3(goal_gait.hand_axes[i]).normalized()
 		hands.append(points[9+i]+axis*float(model.bone_length(n+2))*0.52)
 		axes.append(axis)
 		poles.append(points[7+i]-points[3+i])
-		palms.append(back)
+		palms.append(Vector3(goal_gait.hand_palms[i]) if driven and goal_gait.has("hand_palms") else back)
 	var p: Dictionary={"hip":points[HIP],"shoulder":points[CHEST],"head":points[HEAD],
 		"knees":[points[11],points[12]],"ankles":[points[13],points[14]],"hands":hands,
-		"pitch":[-0.18,-0.18],"twist":0.0,
-		"gait":{"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":[0.0,0.0],
-		"arm_poles":poles,"hand_axes":axes,"hand_palms":palms,"curl":0.15,"head_yaw":0.0,
+		"pitch":goal_pitch.duplicate() if driven else [-0.18,-0.18],"twist":0.0,
+		"gait":{"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":goal_gait.get("foot_yaws",[0.0,0.0]).duplicate() if driven else [0.0,0.0],
+		"arm_poles":poles,"hand_axes":axes,"hand_palms":palms,"curl":float(goal_gait.get("curl",0.98)) if driven else 0.15,"head_yaw":0.0,
 		"ragdoll_right":right,"ragdoll_pelvis":pelvis,"ragdoll_back":back}}
 	final_pose=p
 	return p
+
+func drive(actor,target: Dictionary,dt: float,strength: float) -> Dictionary:
+	if points.size()!=15:
+		return target
+	set_target(actor,target,strength)
+	advance(dt)
+	var p:=pose()
+	fit_output(p,model)
+	return p
+
+# Exact skin-length projection of the simulated joint positions; retains
+# the body's physical orientation and prevents tiny residual IK stretching.
+static func fit_output(p: Dictionary,m) -> void:
+	var g: Dictionary=p.gait
+	var up: Vector3=(Vector3(p.shoulder)-Vector3(p.hip)).normalized()
+	var pelvis: Vector3=Vector3(g.ragdoll_pelvis).normalized()
+	var right: Vector3=Vector3(g.ragdoll_right).normalized()
+	var back: Vector3=right.cross(up).normalized()
+	right=up.cross(back).normalized()
+	var hip: Vector3=p.hip
+	for i in range(2):
+		var n:=2+i*6
+		var side: float=-1.0 if i==0 else 1.0
+		var socket:=pelvis*side*absf(float(m.rest_a[n+3].x))
+		var ankle: Vector3=p.ankles[i]
+		var reach: float=m.bone_length(n+3)+m.bone_length(n+4)-0.002
+		var horizontal:=Vector2(ankle.x-hip.x-socket.x,ankle.z-hip.z-socket.z).length()
+		hip.y=minf(hip.y,ankle.y+sqrt(maxf(0.0,reach*reach-horizontal*horizontal))-socket.y)
+	var shift:=hip-Vector3(p.hip)
+	p.hip=hip
+	p.shoulder=Vector3(p.shoulder)+shift
+	p.head=Vector3(p.head)+shift
+	var shoulder:=hip+up*float(m.bone_length(0))
+	for i in range(2):
+		var n:=2+i*6
+		var side: float=-1.0 if i==0 else 1.0
+		var socket:=shoulder+right*side*absf(float(m.rest_a[n].x))
+		var axis: Vector3=Vector3(g.hand_axes[i]).normalized()
+		var palm: float=m.bone_length(n+2)*0.52
+		var wrist: Vector3=Vector3(p.hands[i])-axis*palm
+		var solved: PackedVector3Array=m.solve_limb(socket,wrist,Vector3(g.arm_poles[i]),m.bone_length(n),m.bone_length(n+1))
+		p.hands[i]=solved[1]+axis*palm
+		var thigh:=hip+pelvis*side*absf(float(m.rest_a[n+3].x))
+		var leg: PackedVector3Array=m.solve_limb(thigh,Vector3(p.ankles[i]),Vector3(p.knees[i])-thigh,m.bone_length(n+3),m.bone_length(n+4))
+		p.ankles[i]=leg[1]
+		p.knees[i]=leg[0]
+
+# Detect a body whose center of mass has moved beyond the current support
+# segment. Use both pelvis height and tilt; never fall merely for stepping.
+func lost_support() -> bool:
+	if points.size()!=15 or not driven:
+		return false
+	var body: Vector3=points[0].lerp(points[1],0.42)
+	var foot_a:=Vector2(points[13].x,points[13].z)
+	var foot_b:=Vector2(points[14].x,points[14].z)
+	var flat:=Vector2(body.x,body.z)
+	var delta:=foot_b-foot_a
+	var nearest:=foot_a+delta*clampf((flat-foot_a).dot(delta)/maxf(delta.length_squared(),0.0001),0.0,1.0)
+	var up: Vector3=(points[1]-points[0]).normalized()
+	return points[0].y<0.44 or (flat.distance_to(nearest)>0.26 and up.y<0.76)

@@ -141,10 +141,14 @@ func start() -> bool:
 	opponent.position = center+Vector3(0.88,0,0)
 	game.athlete.rotation.y = -PI*0.5
 	opponent.rotation.y = PI*0.5
+	game.athlete.set_meta("boxing_root_velocity",Vector3.ZERO)
+	opponent.set_meta("boxing_root_velocity",Vector3.ZERO)
 	if game.athlete.has_meta("combat_ragdoll"):
 		game.athlete.remove_meta("combat_ragdoll")
 	game.athlete.walk(0.0,0.0,game.growth)
 	opponent.walk(0.0,0.0,enemy_profile.growth)
+	CombatPose.pose(game.athlete,player,game.growth,0.0,0.0,1.0/60.0,1.0,0.0)
+	CombatPose.pose(opponent,enemy,enemy_profile.growth,0.0,0.0,1.0/60.0,1.0,0.0)
 	draw_ring()
 	effects = FightFX.new()
 	game.add_child(effects)
@@ -270,23 +274,38 @@ func movement() -> Vector3:
 	var d := Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	return d.normalized().rotated(Vector3.UP,game.yard.rendered_yaw)
 
+# The locomotion controller requests a velocity; inertia, impulses and the
+# arena constraints determine the actual translation. Fallen bodies retain
+# their fixed reference frame while their free joints continue to simulate.
 func move_actor(actor: Node3D, other: Node3D, vector: Vector3, speed: float, dt: float) -> float:
-	var old := actor.position
-	var next := old+vector*speed*dt
-	var radius := next-center
-	radius.y = 0.0
-	next = center+radius.limit_length(RADIUS-0.18)
+	var old:=actor.position
+	var fighter: Fighter=player if actor==game.athlete else enemy
+	if fighter.state in [Fighter.DOWN,Fighter.GETUP,Fighter.KO]:
+		actor.set_meta("boxing_root_velocity",Vector3.ZERO)
+		return 0.0
+	var velocity: Vector3=actor.get_meta("boxing_root_velocity",Vector3.ZERO)
+	var desired:=vector.limit_length(1.0)*speed
+	var acceleration:=15.0 if desired.length_squared()>0.01 else 21.0
+	if fighter.state==Fighter.STAGGER:
+		acceleration=5.0
+	velocity=velocity.move_toward(desired,acceleration*dt)
+	velocity=velocity.limit_length(3.75)
+	var next:=old+velocity*dt
+	var radius:=next-center
+	radius.y=0.0
+	next=center+radius.limit_length(RADIUS-0.18)
 	if next.distance_to(other.position)<BODY_GAP:
-		var separation := old-other.position
-		separation.y = 0.0
+		var separation:=old-other.position
+		separation.y=0.0
 		if separation.length_squared()>0.0001:
-			var outward := separation.normalized()
-			next = old+vector.slide(outward)*speed*dt
-			next = center+(next-center).limit_length(RADIUS-0.18)
+			var outward:=separation.normalized()
+			next=old+velocity.slide(outward)*dt
+			next=center+(next-center).limit_length(RADIUS-0.18)
 		if next.distance_to(other.position)<BODY_GAP:
-			next = old
+			next=old
 	if not game.walk_blocked(next):
-		actor.position = next
+		actor.position=next
+	actor.set_meta("boxing_root_velocity",(actor.position-old)/maxf(dt,0.0001))
 	return old.distance_to(actor.position)/maxf(dt,0.0001)
 
 func face(actor: Node3D, other: Node3D, dt: float) -> void:
@@ -305,12 +324,14 @@ func ground_distance(from: Node3D,to: Node3D) -> float:
 	return delta.length()
 
 func begin_ragdoll(fighter: Fighter,actor: Node3D,impulse: Vector3) -> void:
-	if actor.has_meta("combat_ragdoll"):
-		return
-	var rag:=Ragdoll.new()
-	var muscles: Array=game.growth if actor==game.athlete else enemy_profile.growth
-	rag.setup(actor,muscles,impulse.rotated(Vector3.UP,-actor.global_rotation.y),fighter.ko_heavy)
-	actor.set_meta("combat_ragdoll",rag)
+	var rag=actor.get_meta("combat_ragdoll") if actor.has_meta("combat_ragdoll") else null
+	if rag==null:
+		rag=Ragdoll.new()
+		var muscles: Array=game.growth if actor==game.athlete else enemy_profile.growth
+		rag.setup(actor,muscles)
+		actor.set_meta("combat_ragdoll",rag)
+	rag.rebase(actor)
+	rag.release(impulse.rotated(Vector3.UP,-actor.global_rotation.y),fighter.ko_heavy)
 
 func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, action: int, yours: bool) -> void:
 	if action==Fighter.IDLE:
@@ -320,6 +341,9 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 		if ground_distance(from,to)<=1.05:
 			outcome=defender.receive_finish(attacker.attack_damage(action))
 			if outcome!="miss":
+				var rag=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
+				if rag!=null:
+					rag.impact(Vector3.DOWN,attacker.attack_damage(action),true)
 				attacker.hits+=1
 				var hit_point:=to.to_global(Vector3(to.last_pose.get("shoulder",Vector3(0,0.25,0))))
 				fight_audio.play("ko" if outcome=="ko" else "heavy",hit_point,-7.0,2)
@@ -328,8 +352,16 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 		var direction := (from.position-to.position).normalized()
 		var facing := Vector3.FORWARD.rotated(Vector3.UP,to.rotation.y).dot(direction)>0.35
 		outcome = defender.receive(attacker.attack_damage(action),action==Fighter.HEAVY,facing)
-		if outcome in ["hit","block"]:
-			CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block")
+		if outcome in ["hit","block","down","ko"]:
+			var rig=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
+			if rig!=null:
+				rig.rebase(to)
+				rig.impact((-direction).rotated(Vector3.UP,-to.global_rotation.y),attacker.attack_damage(action),action==Fighter.HEAVY,outcome=="block")
+			if outcome in ["hit","block"]:
+				var velocity: Vector3=to.get_meta("boxing_root_velocity",Vector3.ZERO)
+				var kick:=clampf(attacker.attack_damage(action)/22.0,0.3,1.8)*(0.85 if action==Fighter.HEAVY else 0.38)*(0.30 if outcome=="block" else 1.0)
+				to.set_meta("boxing_root_velocity",(velocity-direction*kick).limit_length(2.0))
+				CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block")
 		if outcome in ["hit","ko","down"]:
 			attacker.hits += 1
 			var heavy := action==Fighter.HEAVY
@@ -359,10 +391,10 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 func knockout_landing(fighter: Fighter, actor: Node3D) -> void:
 	if fighter.state not in [Fighter.KO,Fighter.DOWN] or fighter.ko_landed:
 		return
-	var rag=actor.get_meta("combat_ragdoll",null)
+	var rag=actor.get_meta("combat_ragdoll") if actor.has_meta("combat_ragdoll") else null
 	var elapsed: float=result_clock if fighter.state==Fighter.KO else fighter.age
 	if rag!=null and rag.points.size()==15:
-		if not rag.landed and elapsed<1.3:
+		if not rag.landed:
 			return
 	elif elapsed<Knockout.LANDING:
 		return
@@ -395,9 +427,9 @@ func finish_round() -> void:
 		result = "ПОРАЖЕНИЕ · "+("НОКАУТ" if player.state==Fighter.KO else "ПО ОЧКАМ")
 	player.guarding = false
 	enemy.guarding = false
-	if player.state!=Fighter.KO:
+	if player.state not in [Fighter.KO,Fighter.DOWN,Fighter.GETUP]:
 		player.state = Fighter.IDLE
-	if enemy.state!=Fighter.KO:
+	if enemy.state not in [Fighter.KO,Fighter.DOWN,Fighter.GETUP]:
 		enemy.state = Fighter.IDLE
 	note = "Чистые попадания: %d / %d · B или Esc — вернуться" % [player.hits,enemy.hits]
 
@@ -408,6 +440,22 @@ func boxing_aim(from: Node3D,to: Node3D) -> Vector3:
 	if not last.is_empty():
 		local_point=Vector3(last.shoulder).lerp(Vector3(last.head),0.50)+Vector3(0,0,-0.10)
 	return from.to_local(to.to_global(local_point))
+
+func check_physical_support(fighter: Fighter,actor: Node3D) -> void:
+	if fighter.state!=Fighter.STAGGER or fighter.balance>0.60:
+		return
+	var rag=actor.get_meta("combat_ragdoll") if actor.has_meta("combat_ragdoll") else null
+	if rag==null or not rag.driven or not rag.lost_support():
+		return
+	fighter.ko_source=actor.last_pose.duplicate(true)
+	fighter.knockdown(true)
+	var direction: Vector3=rag.points[1]-rag.points[0]
+	direction.y=0.0
+	if direction.length_squared()<0.01:
+		direction=Vector3.BACK
+	begin_ragdoll(fighter,actor,direction.rotated(Vector3.UP,actor.global_rotation.y))
+	note="Потеря равновесия · нокдаун"
+	note_time=1.0
 
 func step(dt: float) -> void:
 	if not active:
@@ -450,6 +498,10 @@ func step(dt: float) -> void:
 			finish_round()
 	else:
 		result_clock += dt
+		if player.state in [Fighter.DOWN,Fighter.GETUP]:
+			player.tick(dt)
+		if enemy.state in [Fighter.DOWN,Fighter.GETUP]:
+			enemy.tick(dt)
 	# Sample both targets before drawing either athlete so render order does
 	# not influence the opponent's visual strike.
 	var player_aim:=boxing_aim(game.athlete,opponent)
@@ -460,6 +512,9 @@ func step(dt: float) -> void:
 		enemy_aim=opponent.to_local(game.athlete.to_global(Vector3(game.athlete.last_pose.get("shoulder",Vector3(0,0.25,0)))))
 	CombatPose.pose(game.athlete,player,game.growth,clock,p_speed,dt,1.0,result_clock,player_aim)
 	CombatPose.pose(opponent,enemy,enemy_profile.growth,clock+0.7,e_speed,dt,1.0,result_clock,enemy_aim)
+	if result.is_empty():
+		check_physical_support(player,game.athlete)
+		check_physical_support(enemy,opponent)
 	if fight_audio.muted!=game.courtyard_audio.muted:
 		fight_audio.set_muted(game.courtyard_audio.muted)
 	fight_audio.movement(0,game.athlete.position,p_speed,player.stamina/player.max_stamina,dt,player.state!=Fighter.KO)
@@ -469,8 +524,12 @@ func step(dt: float) -> void:
 	if is_instance_valid(effects):
 		effects.step(dt)
 	var knockout := player.state==Fighter.KO or enemy.state==Fighter.KO
-	var down: Vector3 = game.athlete.position if player.state==Fighter.KO else opponent.position
-	fight_camera.update_view(game.athlete.position,opponent.position,down,knockout,result_clock,dt)
+	var downed_player:=player.state in [Fighter.KO,Fighter.DOWN]
+	var downed_enemy:=enemy.state in [Fighter.KO,Fighter.DOWN]
+	var down_actor: Node3D=game.athlete if downed_player else opponent
+	var down: Vector3=down_actor.to_global(Vector3(down_actor.last_pose.get("hip",Vector3.ZERO)))
+	var down_time:=result_clock if knockout else player.age if downed_player else enemy.age
+	fight_camera.update_view(game.athlete.position,opponent.position,down,downed_player or downed_enemy,down_time,dt)
 	var hint:=note if note_time>0.0 or not result.is_empty() else "Держи дистанцию · восстанавливай выносливость"
 	if result.is_empty() and enemy.can_finish():
 		hint="НОКДАУН · F — добивание" if ground_distance(game.athlete,opponent)<=1.05 else "НОКДАУН · подойди ближе или дай сопернику встать"
