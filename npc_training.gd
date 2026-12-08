@@ -2,6 +2,7 @@ extends RefCounted
 # NPCs use the player's adaptation and performance functions; decisions and
 # clean-unit simulation are separate from human input and failure timing.
 const Balance = preload("res://training_balance.gd")
+const ExerciseMotion = preload("res://exercise_motion.gd")
 const WorkoutPerformance = preload("res://performance.gd")
 const Progression = preload("res://progression.gd")
 const Origins = preload("res://npc_origins.gd")
@@ -414,6 +415,10 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 		consume(p,a,0.10,0.55,false)
 	if bool(a.down):
 		var descent := 0.72 if ex==5 else 0.75
+		# Small eccentric tempo differences in ordinary training only. Do not
+		# change advanced transition windows, challenge pacing or rep criteria.
+		if ex in [0,1,5,6] and not bool(a.get("challenge",false)):
+			descent*=ExerciseMotion.descent_scale(int(p.get("physique_id",-1)))
 		a.velocity=move_toward(float(a.velocity),-descent,dt*2.8)
 		a.height=maxf(0.0,float(a.height)+float(a.velocity)*dt)
 		consume(p,a,dt,0.28 if ex==5 else 0.16+float(a.sway)*0.16,ex!=5)

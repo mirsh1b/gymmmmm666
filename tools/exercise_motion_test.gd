@@ -88,5 +88,41 @@ func _run() -> void:
 	for i in range(300):
 		motion.pendulum(Vector3(0,1.0,0),1.0/60.0,20.0)
 	check(absf(motion.weight_angle)<0.005,"Pendulum settles without perpetual motion")
+	check_npc_styles(a)
 	print("Exercise motion: samples=",total," max contact=",max_contact," max hip step=",max_step," failures=",failures)
 	quit(0 if failures==0 else 1)
+
+# Test all 30 identities without depending on random generation, plus live IK.
+func check_npc_styles(a: Athlete) -> void:
+	var tempos: Dictionary={}
+	for identity in range(30):
+		var tempo: float=Motion.descent_scale(identity)
+		check(tempo>=0.88 and tempo<=1.12,"NPC eccentric tempo bounded")
+		tempos[tempo]=true
+		check(is_equal_approx(tempo,Motion.descent_scale(identity)),"Stable NPC tempo")
+	check(tempos.size()==30,"Every roster slot has its own tempo")
+	check(is_equal_approx(Motion.descent_scale(-1),1.0),"Human tempo stays unchanged")
+	a.set_height_cm(178)
+	var growth: Array=[0.0,0.0,0.0,0.0,0.0,0.0]
+	var motion:=a.exercise_motion
+	for ex in [0,1,5,6]:
+		var poses: Array=[]
+		for identity in [-1,0,29]:
+			motion.npc_identity=identity
+			a.walk(0.0,0.0,growth)
+			a.pose(ex,0.5,0.0,1.0,40.0 if ex==6 else 0.0,growth,0,false,1.0,1.0/60.0,ex)
+			var pose: Dictionary=a.last_pose.duplicate(true)
+			poses.append(pose)
+			for side in range(2):
+				check(a.anatomical_model.last_target_errors[side]*a.stature_scale<0.035,"Styled NPC grip error ex=%d"%ex)
+				if ex==6:
+					check(absf(Vector3(pose.hands[side]).y-a.bar.position.y)<0.001,"Styled bench follows bar")
+				elif identity>=0:
+					check(Vector3(pose.hands[side]).distance_to(Vector3(poses[0].hands[side]))<0.0001,"NPC style keeps hands anchored")
+				if identity>=0 and ex in [1,6]:
+					check(Vector3(pose.ankles[side]).distance_to(Vector3(poses[0].ankles[side]))<0.0001,"NPC style keeps planted feet")
+		if ex==6:
+			check(absf(Vector3(poses[1].hands[0]).z-Vector3(poses[2].hands[0]).z)>0.001,"Distinct bench bar paths")
+		else:
+			check(Vector3(poses[1].hip).distance_to(Vector3(poses[2].hip))>0.001,"Distinct exercise body pose ex=%d"%ex)
+	motion.npc_identity=-1

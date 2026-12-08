@@ -159,6 +159,7 @@ func set_social(data: Dictionary) -> void:
 
 func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false, refresh_metadata: bool = true) -> void:
 	npc=true
+	actor.exercise_motion.npc_identity=npc_identity
 	local_npc=direct
 	var weight := float(value[9])
 	if not is_equal_approx(last_bench_weight,weight):

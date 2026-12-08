@@ -12,6 +12,81 @@ var weight_velocity: float=0.0
 var anchor_velocity: float=0.0
 var prior_anchor: Vector3=Vector3.ZERO
 var weight_ready:=false
+# Roster identity is stable across saves and network peers. -1 is a human.
+var npc_identity: int=-1
+
+# Independent, deterministic axes (31 is prime; all 30 roster slots differ).
+# No random calls, allocations or per-frame noise; player motion is unchanged.
+static func style_axis(identity: int, multiplier: int, offset: int) -> float:
+	if identity<0:
+		return 0.0
+	return float(posmod(identity*multiplier+offset,31))/15.0-1.0
+
+static func descent_scale(identity: int) -> float:
+	return 1.0+0.12*style_axis(identity,7,3)
+
+func bench_path(p: float) -> float:
+	# Mid-range bar path only: the chest and lockout endpoints stay identical.
+	return 0.018*style_axis(npc_identity,11,8)*sin(PI*clampf(p,0.0,1.0))
+
+func apply_npc_style(out: Dictionary,p: float,form: float) -> void:
+	if npc_identity<0:
+		return
+	var envelope:=sin(PI*clampf(p,0.0,1.0))
+	var lean:=style_axis(npc_identity,13,5)
+	var knee_bias:=style_axis(npc_identity,17,9)
+	var head_bias:=style_axis(npc_identity,19,12)
+	var shoulder: Vector3=out.shoulder
+	var hip: Vector3=out.hip
+	var angle:=0.0
+	var knee_angle:=0.0
+	match kind:
+		0,5:
+			# Strict full range with individual torso lean and tucked/trailing legs.
+			angle=lean*(0.075+0.035*envelope)*envelope
+			knee_angle=knee_bias*0.13*envelope
+		2,17,18,19:
+			# Preserve the prescribed turnover, grip and one-arm balance.
+			angle=lean*0.045*envelope
+			knee_angle=knee_bias*0.07*envelope
+		1:
+			# Different chest travel over the palms, but no sliding toes or hands.
+			var shift:=Vector3(0,0,lean*0.018*envelope)
+			shoulder+=shift
+			var support: Vector3=(Vector3(out.ankles[0])+Vector3(out.ankles[1]))*0.5
+			hip=shoulder+(support-shoulder).normalized()*0.475486
+			out.head=Vector3(out.head)+shift
+			for i in range(2):
+				var side: float=-1.0 if i==0 else 1.0
+				out.knees[i]=hip.lerp(Vector3(out.ankles[i]),0.5)+Vector3(side*0.056,-0.01,0)
+		3,4,10,11,12,13,20,21:
+			# Holds stay recognisable; only small individual balance adjustments.
+			angle=lean*0.018*smoothstep(0.7,1.0,p)*clampf(form,0.0,1.0)
+		9:
+			angle=lean*0.018
+			knee_angle=knee_bias*0.04
+		7,8:
+			# Never alter the airborne trick/catch; only its preparation pose.
+			angle=lean*0.035*envelope
+		14,15,16,6:
+			# Planted feet and bench supports are not moved by the style layer.
+			pass
+	if absf(angle)>0.00001:
+		var rotation:=Quaternion(Vector3.RIGHT,angle)
+		hip=shoulder+rotation*(hip-shoulder)
+		for i in range(2):
+			out.knees[i]=shoulder+rotation*(Vector3(out.knees[i])-shoulder)
+			out.ankles[i]=shoulder+rotation*(Vector3(out.ankles[i])-shoulder)
+	if absf(knee_angle)>0.00001:
+		var flex:=Quaternion(Vector3.RIGHT,knee_angle)
+		for i in range(2):
+			var knee: Vector3=out.knees[i]
+			out.ankles[i]=knee+flex*(Vector3(out.ankles[i])-knee)
+	# Mild, constant personal gaze habit; no head translation or neck scaling.
+	var gaze: float=head_bias*0.045*(0.3+0.7*envelope)
+	out.head=shoulder+Quaternion(Vector3.RIGHT,gaze)*(Vector3(out.head)-shoulder)
+	out.hip=hip
+	out.shoulder=shoulder
 
 func reset(ex: int,p: float) -> void:
 	kind=ex
@@ -122,6 +197,7 @@ func pose_overlay(target: Dictionary,p: float,form: float,sway: float) -> Dictio
 	out.hip=hip
 	out.shoulder=shoulder
 	out.pitch=[foot,foot]
+	apply_npc_style(out,p,form)
 	# The IK solver still owns all limb lengths and palm contact constraints.
 	out.gait={"exercise_drive":brace,"exercise_speed":speed,"exercise_phase":p}
 	return out

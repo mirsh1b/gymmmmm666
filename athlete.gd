@@ -1128,7 +1128,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		head = shoulder+Vector3(0,-0.008,-0.275)
 		hand_width = 0.38
 		var bottom_y: float = 0.82+0.066*chest+0.022*back_growth
-		var bar_z: float = lerpf(0.105,-0.12,q)
+		var bar_z: float = lerpf(0.105,-0.12,q)+exercise_motion.bench_path(q)
 		# Compute the exact highest reachable bar position for this physique.
 		var top_reach: float = 0.526
 		var shoulder_width: float = 0.192
