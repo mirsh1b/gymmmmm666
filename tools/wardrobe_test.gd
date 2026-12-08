@@ -16,6 +16,10 @@ func check(ok: bool, message: String) -> void:
 func test_economy() -> void:
 	var e := Economy.new()
 	check(e.balance==200,"Starter balance")
+	for category in range(Catalog.ITEMS.size()):
+		for item in range(Catalog.item_count(category)):
+			if not str(Catalog.REQUIREMENTS[category][item]).is_empty():
+				check(e.item_price(category,item)==0,"Achievement cosmetics must remain free")
 	check(e.award_training(59.0,3.0,false)==0,"No early training payout")
 	check(e.award_training(60.0,2.0,false)==0,"No incomplete training payout")
 	check(e.award_training(60.0,3.0,false)==12,"Clean training payout")
@@ -38,7 +42,7 @@ func test_economy() -> void:
 	loaded.restore(e.snapshot(),rec,outfit,120.0)
 	check(loaded.balance==e.balance and loaded.outfit_cost(outfit)==0 and loaded.award_achievements(rec)==0,"Economy save roundtrip")
 	loaded.balance=1
-	check(not loaded.purchase_outfit([0,7,0,8]) and loaded.balance==1 and loaded.item_price(1,7)==180,"Insufficient funds atomic")
+	check(not loaded.purchase_outfit([0,4,0,8]) and loaded.balance==1 and loaded.item_price(1,4)==180,"Insufficient funds atomic")
 	loaded.restore(null,{},[5,0,0,0],500.0)
 	check(loaded.balance==200 and loaded.item_price(0,5)==0 and loaded.award_training(501.0,8.0,true)==0,"Legacy equipped item and training migration")
 

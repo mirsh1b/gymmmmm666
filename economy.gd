@@ -8,7 +8,7 @@ const TRAINING_INTERVAL := 60.0
 const TRAINING_REWARD := 12
 const RECOVERY_PRICE := 25
 const RECOVERY_POINTS := 60.0
-const PRICES = {"0:5": 90, "1:5": 150, "1:7": 180, "2:4": 70, "2:7": 95, "3:7": 180, "3:8": 240}
+const PRICES = {"0:5": 90, "1:5": 150, "1:4": 180, "2:4": 70, "2:8": 95, "3:7": 180, "3:8": 240}
 
 var balance := START_BALANCE
 var claimed: Dictionary = {}
