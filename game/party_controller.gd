@@ -112,7 +112,7 @@ func setup(owner:Node)->void:
 	board.add_child(info)
 	board_text=make_label(info,"",14)
 	board_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var hints:=make_label(info,"WASD — движение · ЛКМ / Q — удар · Shift — блок · Space — уклонение · Tab — смена цели · B / Esc — выход",12)
+	var hints:=make_label(info,"WASD — движение · ЛКМ / Q — удар · Shift — блок · Space — уклонение · Tab — фиксация цели до нокаута · B / Esc — выход",12)
 	hints.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	board.hide()
 	refresh_menu()
