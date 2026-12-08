@@ -95,6 +95,10 @@ var readiness_tip: Label
 var readiness_timing: Label
 var readiness_timing_bar: ProgressBar
 var bottom_panel: Control
+var hud_tools: Control
+var readiness_details: VBoxContainer
+var readiness_toggle: Button
+var readiness_expanded := false
 var floor_button: Button
 var front_select: OptionButton
 var rest_button: Button
@@ -1191,7 +1195,7 @@ func label(parent: Node, value: String, size: int = 16) -> Label:
 	var l := Label.new()
 	l.text = value
 	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", Color("#e5edf0"))
+	l.add_theme_color_override("font_color", Color("#eeeeee"))
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(l)
 	return l
@@ -1201,14 +1205,7 @@ func button(parent: Node, value: String, callback: Callable) -> Button:
 	b.text = value
 	b.custom_minimum_size = Vector2(0, 29)
 	b.focus_mode = Control.FOCUS_NONE
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color("#202329")
-	normal.set_corner_radius_all(7)
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = Color("#39434b")
-	b.add_theme_stylebox_override("normal", normal)
-	b.add_theme_stylebox_override("hover", hover)
-	b.add_theme_stylebox_override("pressed", hover)
+	b.add_theme_font_size_override("font_size", 14)
 	b.pressed.connect(callback)
 	parent.add_child(b)
 	return b
@@ -1225,14 +1222,14 @@ func panel(root: Control, anchor: Vector4, offsets: Vector4) -> VBoxContainer:
 	p.offset_right = offsets.z
 	p.offset_bottom = offsets.w
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.018, 0.020, 0.024, 0.96)
-	style.border_color = Color("#353a40")
+	style.bg_color = Color(0.045, 0.045, 0.045, 0.94)
+	style.border_color = Color("#363636")
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(12)
-	style.content_margin_left = 14
-	style.content_margin_right = 14
-	style.content_margin_top = 12
-	style.content_margin_bottom = 12
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 10
+	style.content_margin_bottom = 10
 	p.add_theme_stylebox_override("panel", style)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
@@ -1295,6 +1292,8 @@ func readiness_rows() -> Array:
 
 func refresh_readiness() -> void:
 	readiness_panel.visible = mounted and death_time <= 0.0 and not wardrobe_open
+	if not mounted and readiness_expanded:
+		toggle_readiness_details()
 	if not readiness_panel.visible:
 		return
 	var rows: Array = readiness_rows()
@@ -1324,7 +1323,7 @@ func refresh_readiness() -> void:
 		line.text = "%s: %.1f / %.1f%s" % [str(row["name"]),current,target,extra]
 		line.modulate = Color("#82d6a0") if current >= target else (Color("#f0cf88") if fresh >= target else Color("#ffaaa1"))
 	readiness_meter.value = clampf(score*100.0,0.0,100.0)
-	readiness_title.text = "ГОТОВНОСТЬ · " + str(NAMES[exercise])
+	readiness_title.text = "ГОТОВНОСТЬ"
 	readiness_summary.text = "%d%% сейчас · %d%% после отдыха" % [floori(clampf(score,0.0,1.0)*100.0),floori(clampf(fresh_score,0.0,1.0)*100.0)]
 	if not weakest.is_empty():
 		readiness_tip.text = "Прокачать: %s. %s." % [str(weakest["name"]),str(weakest["tip"])]
@@ -1351,6 +1350,60 @@ func refresh_readiness() -> void:
 		readiness_timing.text = "Форма: %d%% · держи выше 90%%" % floori(clampf(form,0.0,1.0)*100.0)
 		readiness_timing_bar.value = clampf(form*100.0,0.0,100.0)
 
+# One monochrome theme for in-world controls; only functional warnings use color.
+func hud_style(bg: Color, edge: Color, radius: int = 5, padding: float = 6.0) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = edge
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(radius)
+	s.content_margin_left = padding
+	s.content_margin_right = padding
+	s.content_margin_top = padding
+	s.content_margin_bottom = padding
+	return s
+
+func make_hud_theme() -> Theme:
+	var theme := Theme.new()
+	theme.default_font_size = 14
+	for kind in ["Button", "OptionButton"]:
+		theme.set_stylebox("normal", kind, hud_style(Color("#202020"), Color("#383838")))
+		theme.set_stylebox("hover", kind, hud_style(Color("#363636"), Color("#777777")))
+		theme.set_stylebox("pressed", kind, hud_style(Color("#eeeeee"), Color("#eeeeee")))
+		theme.set_stylebox("disabled", kind, hud_style(Color("#141414"), Color("#292929")))
+		theme.set_stylebox("focus", kind, hud_style(Color(0,0,0,0), Color("#aaaaaa")))
+		theme.set_color("font_color", kind, Color("#eeeeee"))
+		theme.set_color("font_hover_color", kind, Color.WHITE)
+		theme.set_color("font_pressed_color", kind, Color("#111111"))
+		theme.set_color("font_disabled_color", kind, Color("#888888"))
+	theme.set_stylebox("background", "ProgressBar", hud_style(Color("#292929"), Color("#292929"), 3, 0.0))
+	theme.set_stylebox("fill", "ProgressBar", hud_style(Color("#d9d9d9"), Color("#d9d9d9"), 3, 0.0))
+	theme.set_stylebox("panel", "PopupMenu", hud_style(Color("#151515"), Color("#414141")))
+	theme.set_stylebox("hover", "PopupMenu", hud_style(Color("#343434"), Color("#343434"), 3, 0.0))
+	theme.set_color("font_color", "PopupMenu", Color("#eeeeee"))
+	return theme
+
+# A dock sizes its panel to visible content rather than leaving an empty rectangle.
+func hud_dock(root: Control, anchor: Vector4, offsets: Vector4, at_bottom: bool) -> VBoxContainer:
+	var dock := VBoxContainer.new()
+	root.add_child(dock)
+	dock.anchor_left = anchor.x
+	dock.anchor_top = anchor.y
+	dock.anchor_right = anchor.z
+	dock.anchor_bottom = anchor.w
+	dock.offset_left = offsets.x
+	dock.offset_top = offsets.y
+	dock.offset_right = offsets.z
+	dock.offset_bottom = offsets.w
+	dock.alignment = BoxContainer.ALIGNMENT_END if at_bottom else BoxContainer.ALIGNMENT_BEGIN
+	dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return dock
+
+func toggle_readiness_details() -> void:
+	readiness_expanded = not readiness_expanded
+	readiness_details.visible = readiness_expanded
+	readiness_toggle.text = "Свернуть показатели" if readiness_expanded else "Подробнее · что прокачать"
+
 func build_hud() -> void:
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
@@ -1358,9 +1411,10 @@ func build_hud() -> void:
 	canvas.add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = make_hud_theme()
 	var left := panel(root, Vector4(0, 0, 0, 0), Vector4(16, 16, 260, 16))
 	left_panel = left.get_parent() as Control
-	label(left, "ТРЕНИРОВКА", 19)
+	label(left, "УПРАЖНЕНИЯ", 16)
 	
 	for i in range(Balance.EXERCISE_COUNT):
 		exercise_buttons.append(button(left, NAMES[i], choose.bind(i)))
@@ -1413,7 +1467,8 @@ func build_hud() -> void:
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(bar)
 		load_bars.append(bar)
-	var readiness := panel(root, Vector4(1,0,1,0), Vector4(-310,16,-16,16))
+	var readiness_dock := hud_dock(root, Vector4(1,0,1,0), Vector4(-300,16,-16,540), false)
+	var readiness := panel(readiness_dock, Vector4.ZERO, Vector4.ZERO)
 	readiness_panel = readiness.get_parent() as Control
 	readiness_title = label(readiness,"ГОТОВНОСТЬ",17)
 	readiness_summary = label(readiness,"",14)
@@ -1422,26 +1477,39 @@ func build_hud() -> void:
 	readiness_meter.show_percentage = false
 	readiness_meter.custom_minimum_size.y = 8.0
 	readiness.add_child(readiness_meter)
-	label(readiness,"Сейчас / ориентир · + сколько качать",12)
-	for i in range(8):
-		readiness_lines.append(label(readiness,"",13))
 	readiness_tip = label(readiness,"",13)
+	readiness_toggle = button(readiness, "Подробнее · что прокачать", toggle_readiness_details)
+	readiness_details = VBoxContainer.new()
+	readiness.add_child(readiness_details)
+	label(readiness_details,"Сейчас / ориентир · + сколько качать",12)
+	for i in range(8):
+		readiness_lines.append(label(readiness_details,"",13))
+	label(readiness_details,"Оценка на одну попытку с запасом, не обязательное условие.",11)
+	readiness_details.hide()
 	readiness_timing = label(readiness,"",14)
 	readiness_timing_bar = ProgressBar.new()
 	readiness_timing_bar.max_value = 100.0
 	readiness_timing_bar.show_percentage = false
 	readiness_timing_bar.custom_minimum_size.y = 8.0
 	readiness.add_child(readiness_timing_bar)
-	label(readiness,"Оценка на одну попытку с запасом. Не обязательное условие.",11)
 	readiness_panel.hide()
-	var bottom := panel(root, Vector4(0.5, 1, 0.5, 1), Vector4(-365, -212, 365, -16))
+	var bottom_dock := hud_dock(root, Vector4(0.5,1,0.5,1), Vector4(-350,-310,350,-16), true)
+	var bottom := panel(bottom_dock, Vector4.ZERO, Vector4.ZERO)
 	bottom_panel = bottom.get_parent() as Control
-	counter = label(bottom, "", 23)
+	counter = label(bottom, "", 26)
+	counter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	respawn_text = label(bottom, "", 23)
-	status = label(bottom, "", 17)
+	status = label(bottom, "", 15)
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	recovery_label = label(bottom, "", 13)
+	recovery_label.modulate = Color("#bcbcbc")
+	recovery_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	motion_label = label(bottom, "", 13)
-	hint = label(bottom, "", 14)
+	motion_label.modulate = Color("#bcbcbc")
+	motion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint = label(bottom, "", 13)
+	hint.modulate = Color("#bcbcbc")
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var controls := HBoxContainer.new()
 	bottom.add_child(controls)
 	effort_controls = controls
@@ -1456,23 +1524,24 @@ func build_hud() -> void:
 	var free_row := HBoxContainer.new()
 	bottom.add_child(free_row)
 	free_controls = free_row
-	floor_button = button(free_row, "Упражнения на полу [F]", start_floor)
+	floor_button = button(free_row, "[F] Пол", start_floor)
 	rest_button = button(free_row, "Отдых", rest)
 	wardrobe_open_button = button(free_row,"Шкафчик [E]",open_wardrobe)
-	var tree_button := button(free_row, "Прогресс [T]", toggle_tree)
-	var book_button := button(free_row, "Дневник [J]", toggle_record_book)
-	var menu_button := button(free_row, "Меню [Esc]", leave_to_menu)
+	var tree_button := button(free_row, "[T] Прогресс", toggle_tree)
+	var book_button := button(free_row, "[J] Дневник", toggle_record_book)
+	var menu_button := button(free_row, "[Esc] Меню", leave_to_menu)
 	menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	book_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tree_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	floor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label(bottom, "Слот %02d · WASD · Shift — бег · E — снаряд / шкафчик · F — отжимания · Esc — меню" % (slot_index + 1), 12)
 	build_wardrobe(root)
 	if is_instance_valid(online_connection):
 		online_label = label(bottom, "ОНЛАЙН • Подключение", 13)
+	var tool_content := panel(root, Vector4(0.5,0,0.5,0), Vector4(-245,16,245,16))
+	hud_tools = tool_content.get_parent() as Control
 	var visual_row := HBoxContainer.new()
-	bottom.add_child(visual_row)
+	tool_content.add_child(visual_row)
 	camera_button = button(visual_row, "Камера [C]: Авто", cycle_camera)
 	audio_button = button(visual_row, "Звук [M]: вкл.", toggle_audio)
 	camera_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1628,7 +1697,10 @@ func refresh_hud() -> void:
 	var tempo := " · Подъём: %.2f с" % last_ascent_time if last_ascent_time > 0.0 else ""
 	motion_label.text = grip_text + " · Взрывной запас: %.0f%%" % (100.0 - power_fatigue) + tempo + " · Мастерство: %d%%" % roundi(float(mastery[exercise]))
 	rest_button.text = "Прервать отдых" if resting else "Отдых"
-	hint.text = HINTS[exercise] if mounted else "F — упражнения на полу. E — снаряд. J — дневник. T — прогресс. F2 — тело."
+	hint.text = HINTS[exercise] if mounted else ""
+	hint.visible = mounted
+	recovery_label.visible = mounted or resting or max_fatigue() >= 1.0
+	hud_tools.visible = not wardrobe_open and death_time <= 0.0 and not record_book.visible and not tree_panel.visible and not visual_settings.visible
 	goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
 	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [50+25*preview_stage,body_mass()]) if preview_stage >= 0 else ("178 см  /  %.1f кг\nПадения: %d" % [body_mass(), deaths])
 	preview_button.text = "Следующая стадия [F2]" if preview_stage >= 0 else "Осмотр 50 / 75 / 100 кг [F2]"

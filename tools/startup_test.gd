@@ -36,6 +36,19 @@ func _run() -> void:
 		check(not app.menu.visible, "Menu must hide after successful start")
 		if is_instance_valid(app.game):
 			check(app.game.session_ready, "World and HUD must be initialized")
+			var game = app.game
+			game.refresh_hud()
+			check(not game.hint.visible and not game.readiness_panel.visible, "Free walk HUD must hide exercise guidance")
+			check(game.hud_tools.visible and game.free_controls.visible, "Free walk must retain tools and navigation")
+			game.mounted = true
+			game.refresh_hud()
+			check(game.hint.visible and game.readiness_panel.visible and game.effort_controls.visible, "Mounted HUD must retain exercise guidance and touch controls")
+			check(not game.readiness_details.visible, "Readiness details should start collapsed")
+			game.readiness_toggle.pressed.emit()
+			check(game.readiness_details.visible, "Readiness details must be available on demand")
+			game.mounted = false
+			game.refresh_hud()
+			check(not game.readiness_details.visible and not game.readiness_panel.visible, "Leaving the station must reset readiness details")
 			app.game.strength[0] = 45.0
 			app.game.leave_to_menu()
 			for i in range(4):
