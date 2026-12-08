@@ -882,7 +882,8 @@ func build_tree(root: Control) -> void:
 	var content := panel(root, Vector4(0.5, 0.5, 0.5, 0.5), Vector4(-565, -320, 565, 320))
 	tree_panel = content.get_parent() as Control
 	label(content, "ПУТЬ ВОРКАУТЕРА", 24)
-	label(content, "Цели по личным рекордам. Стрелки показывают рекомендуемую подготовку, а не запрет на попытку.", 14)
+	label(content, "✓ освоено   → следующая доступная цель   ○ рекомендуется подготовка. Все упражнения можно пробовать сразу.", 14)
+	label(content, "Вес открывается: 5 подтягиваний, 1 выход силой, уголок 5 с, передний вис 3 с. Брусья, отжимания и жим — с весом сразу.", 13)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(scroll)
