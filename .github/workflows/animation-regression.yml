@@ -5,6 +5,7 @@ on:
     paths:
       - 'athlete.gd'
       - 'run_capture.gd'
+      - 'remote_athlete.gd'
       - 'body_model.gd'
       - 'assets/body/**'
       - 'tools/animation_test.gd'
@@ -14,6 +15,7 @@ on:
     paths:
       - 'athlete.gd'
       - 'run_capture.gd'
+      - 'remote_athlete.gd'
       - 'body_model.gd'
       - 'tools/animation_test.gd'
       - 'tools/animation_review.gd'
@@ -45,10 +47,11 @@ jobs:
           timeout 120s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/animation_review.gd -- --sprint-only --output=/tmp/sprint-preview 2>&1 | tee /tmp/sprint.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/sprint.log; then exit 1; fi
           test -f /tmp/sprint-preview/sprint_179.png
+          test -f /tmp/sprint-preview/arms_039.png
       - uses: actions/upload-artifact@v4
         with:
           name: sprint-preview
-          path: /tmp/sprint-preview/sprint_*.png
+          path: /tmp/sprint-preview/*.png
           retention-days: 7
   animation:
     runs-on: ubuntu-latest

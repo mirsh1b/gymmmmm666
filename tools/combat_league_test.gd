@@ -40,13 +40,20 @@ func _run() -> void:
 	learner.configure({})
 	partner.configure({})
 	check(l.learn_bout(0,learner,partner,90.0)==[0.0,0.0,0.0],"Idle bout earns nothing")
+	learner.energy_spent=80.0
+	partner.clean_hits=3
+	check(l.learn_bout(1,learner,partner,90.0)==[0.0,0.0,0.0],"Whiffing and taking hits cannot farm skill")
 	learner.clean_hits=6
 	learner.blocks=3
 	learner.energy_spent=70.0
 	partner.clean_hits=3
 	var gain: Array=l.learn_bout(0,learner,partner,35.0)
 	check(float(gain[0])>0.0 and float(gain[1])>0.0 and float(gain[2])>0.0,"Earned skills split by action")
-	check(float(l.rival_skills[0][0])>0.0 and float(l.rival_skills[1][0])==0.0,"Opponent learns independently")
+	check(float(l.rival_skills[0][0])>0.0 and float(l.rival_skills[1][0])>0.0,"Opponents learn from their own contacts")
+	check(float(l.rival_skills[2][0])==0.0,"Unplayed NPC remains unchanged")
+	learner.attacks_started=8
+	l.attach_bout_details(learner,partner,gain)
+	check(float(l.history[-1].details.clean)==6.0 and float(l.history[-1].details.attempts)==8.0,"Bout telemetry retains true attempts and hits")
 	var simulated:=Fighter.new()
 	var fallen:=Fighter.new()
 	simulated.configure({})
@@ -64,7 +71,11 @@ func _run() -> void:
 	var restored:=League.new()
 	restored.restore(JSON.parse_string(JSON.stringify(l.snapshot())))
 	check(restored.rating==l.rating and restored.cups==1 and restored.history.size()==l.history.size(),"JSON persistence")
-	check(restored.skills==l.skills and restored.rival_skills==l.rival_skills,"Experience survives save/load")
+	for channel in range(3):
+		check(is_equal_approx(float(restored.skills[channel]),float(l.skills[channel])),"Experience survives JSON save/load")
+		for rival in range(League.COUNT):
+			check(is_equal_approx(float(restored.rival_skills[rival][channel]),float(l.rival_skills[rival][channel])),"Rival skill survives JSON save/load")
+	check(restored.history[-1].details.clean==6.0,"Bout telemetry survives JSON roundtrip")
 	check(restored.start_cup(roster),"next tournament")
 	id=restored.next_opponent()
 	restored.begin("cup",id,"NPC")
@@ -75,6 +86,21 @@ func _run() -> void:
 	loaded.restore({"ratings":[null,"bad"],"history":[null,{}],"tournament":{"status":"active","ids":[0]}})
 	check(loaded.ratings.size()==30 and loaded.history.is_empty() and not loaded.active_cup(),"corrupt optional data sanitized")
 	check(loaded.skills==[0.0,0.0,0.0] and loaded.rival_skills.size()==30,"Legacy save starts with no skill")
+	var live:=League.new()
+	check(live.start_cup(roster),"Live tournament starts")
+	var rival_id:=live.next_opponent()
+	live.begin("cup",rival_id,"NPC")
+	live.record("cup",rival_id,"NPC","win","points",4,1,90,roster,true)
+	check(live.waiting_for_pairs() and live.next_opponent()==-1 and live.live_pairs().size()==3,"Next round waits for real NPC matches")
+	var pairs:=live.live_pairs()
+	check(live.resolve_live_pair(pairs[0],int(pairs[0][0]),roster),"First live result")
+	check(not live.resolve_live_pair(pairs[0],int(pairs[0][0]),roster),"Duplicate result rejected")
+	var resumed:=League.new()
+	resumed.restore(JSON.parse_string(JSON.stringify(live.snapshot())))
+	check(resumed.waiting_for_pairs() and resumed.live_pairs().size()==2,"Queue persists")
+	for pair in resumed.live_pairs():
+		resumed.resolve_live_pair(pair,int(pair[1]),roster)
+	check(not resumed.waiting_for_pairs() and resumed.tournament.stage==1 and resumed.next_opponent()>=0,"Real results advance bracket")
 	var dir:="user://league_test_%d" % OS.get_process_id()
 	var store:=Slots.new(dir,dir.path_join("legacy.json"))
 	var g:=Game.new()
