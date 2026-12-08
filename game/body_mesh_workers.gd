@@ -27,6 +27,7 @@ var colors: PackedColorArray
 var uv: PackedVector2Array
 var n: int
 var results: Array=[]
+var result_lock := Mutex.new()
 static func enabled() -> bool:
 	return OS.get_cmdline_user_args().has("--experimental-workers") and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-geometry")
 
@@ -81,7 +82,11 @@ func morph_chunk(chunk: int) -> void:
 		if face_identity>=0 and p.y>1.545 and p.y<1.715:
 			vertices[dst]+=NpcFaces.sculpt(p,face_profile)-p
 		detail_uv[dst] = Vector2(p.z,amount)
+	# Serialize publication of the Variant arrays; all heavy numeric work
+	# remains outside the lock and each chunk owns its buffers.
+	result_lock.lock()
 	results[chunk]=[vertices,detail_uv]
+	result_lock.unlock()
 
 func subdivision_chunk(chunk: int) -> void:
 	var start: int=chunk*CHUNK
@@ -114,7 +119,9 @@ func subdivision_chunk(chunk: int) -> void:
 		out_vertices[dst]=p+rounding*safe*0.65
 		out_normals[dst]=normal
 		out_uv[dst]=uv2[a].lerp(uv2[b],0.5)
+	result_lock.lock()
 	results[chunk]=[out_vertices,out_normals,out_uv]
+	result_lock.unlock()
 
 func morph(threaded: bool) -> Array:
 	dispatch(morph_chunk,base_vertices.size(),threaded,"Body vertex morph")

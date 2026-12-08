@@ -8,6 +8,36 @@ func check(ok: bool, msg: String) -> void:
 	if not ok:
 		failures += 1
 		push_error(msg)
+# Array equality can compare nested packed-array Variants by identity.
+# Check every numeric coordinate instead: exact equality, no tolerance.
+func equal_morph(a: Array,b: Array) -> bool:
+	if a.size()!=2 or b.size()!=2:
+		return false
+	var av: PackedVector3Array=a[0]
+	var bv: PackedVector3Array=b[0]
+	var au: PackedVector2Array=a[1]
+	var bu: PackedVector2Array=b[1]
+	if av.size()!=bv.size() or au.size()!=bu.size():
+		print("Morph lengths: ",av.size(),"/",bv.size()," UV ",au.size(),"/",bu.size())
+		return false
+	for i in range(av.size()):
+		if av[i]!=bv[i] or not av[i].is_finite() or not bv[i].is_finite():
+			print("First vertex mismatch ",i,": ",av[i]," != ",bv[i])
+			return false
+	for i in range(au.size()):
+		if au[i]!=bu[i] or not au[i].is_finite() or not bu[i].is_finite():
+			print("First UV mismatch ",i,": ",au[i]," != ",bu[i])
+			return false
+	return true
+
+# JSON is the save format and parses numeric tokens as floats. Compare
+# normalized JSON on both sides, not an int-filled in-memory dictionary.
+func checkpoint_matches(actual: Variant,expected: Dictionary) -> bool:
+	if not actual is Dictionary:
+		return false
+	var normalized: Variant=JSON.parse_string(JSON.stringify(expected))
+	return JSON.stringify(actual)==JSON.stringify(normalized)
+
 func _run() -> void:
 	var start: int = Time.get_ticks_usec()
 	var a := Athlete.new()
@@ -95,23 +125,23 @@ func _run() -> void:
 	var parallel_start:=Time.get_ticks_usec()
 	var parallel: Array=m.build_morph_vertices(key,true)
 	print("Morph serial usec=",serial_usec," parallel usec=",Time.get_ticks_usec()-parallel_start)
-	check(serial==parallel,"Threaded morph must exactly match serial vertex and UV results")
+	check(equal_morph(serial,parallel),"Threaded morph must exactly match serial vertex and UV results")
 	var save_path: String=ProjectSettings.globalize_path("user://worker_save_test_%d.json"%OS.get_process_id())
 	var save_data: Dictionary={"profiles":[{"name":"Test","records":{"0":12}}],"checkpoint":[{"position":[1,2,3]}]}
 	var disk=preload("res://npc_disk_save.gd")
 	var task: int=WorkerThreadPool.add_task(disk.write.bind(save_path,save_data.duplicate(true)))
 	WorkerThreadPool.wait_for_task_completion(task)
-	check(disk.read(save_path)==save_data,"Worker checkpoint contents")
+	check(checkpoint_matches(disk.read(save_path),save_data),"Worker checkpoint contents")
 	var changed_save: Dictionary=save_data.duplicate(true)
 	changed_save.profiles[0].records["0"]=14
-	check(disk.write(save_path,changed_save)==OK,"Second checkpoint write")
-	check(disk.read(save_path+".bak")==save_data,"Previous NPC checkpoint retained")
+	check(disk.write(save_path,changed_save)==OK and checkpoint_matches(disk.read(save_path),changed_save),"Second checkpoint write")
+	check(checkpoint_matches(disk.read(save_path+".bak"),save_data),"Previous NPC checkpoint retained")
 	var corrupt:=FileAccess.open(save_path,FileAccess.WRITE)
 	if corrupt!=null:
 		corrupt.store_string("{truncated")
 		corrupt.close()
-	check(disk.read(save_path)==null and disk.read(save_path+".bak")==save_data,"Corrupt primary does not prevent backup recovery")
-	check(disk.write(save_path,changed_save)==OK and disk.read(save_path+".bak")==save_data,"Corrupt primary cannot replace readable backup")
+	check(disk.read(save_path)==null and checkpoint_matches(disk.read(save_path+".bak"),save_data),"Corrupt primary does not prevent backup recovery")
+	check(disk.write(save_path,changed_save)==OK and checkpoint_matches(disk.read(save_path+".bak"),save_data),"Corrupt primary cannot replace readable backup")
 	for suffix in ["",".bak",".tmp",".bak.tmp"]:
 		if FileAccess.file_exists(save_path+suffix):
 			DirAccess.remove_absolute(save_path+suffix)
