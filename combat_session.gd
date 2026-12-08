@@ -180,6 +180,7 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	# The shared arena remains visible; only the leased opponent is replaced.
 	opponent = Athlete.new()
 	game.add_child(opponent)
+	opponent.anatomical_model.set_npc_face(opponent_id)
 	opponent.anatomical_model.set_hairstyle(int(enemy_profile.get("hair",2)))
 	opponent.anatomical_model.set_outfit(Cosmetics.npc_outfit(enemy_profile))
 	opponent.anatomical_model.set_face_damage(enemy_profile.get("face_damage",[]))

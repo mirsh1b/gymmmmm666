@@ -1306,6 +1306,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			var actor := Remote.new()
 			add_child(actor)
 			actor.npc_identity=i
+			actor.actor.anatomical_model.set_npc_face(i)
 			actor.actor.set_walk_style(AthleteWalkStyle.npc_style(i),i)
 			actor.actor.set_run_style(AthleteRunStyle.npc_style(i),i)
 			actor.actor.idle_clock=float(i)*1.71

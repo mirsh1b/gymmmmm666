@@ -1,9 +1,13 @@
 name: NPC origin regression
 on:
   push:
-    branches: [main]
+    branches: [main, "visual/npc-faces"]
     paths:
       - 'npc_origins.gd'
+      - 'npc_faces.gd'
+      - 'body_model.gd'
+      - 'head_accessories.gd'
+      - 'assets/body/*.gdshader'
       - 'npc_training.gd'
       - 'npc_crowd.gd'
       - 'npc_social.gd'
@@ -51,6 +55,7 @@ jobs:
           timeout 90s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/npc_origins_review.gd -- --output=/tmp/npc-origins 2>&1 | tee /tmp/origins-review.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/origins-review.log; then exit 1; fi
           test -f /tmp/npc-origins/npc_29.png
+          test -f /tmp/npc-origins/face_29.png
           test -f /tmp/npc-origins/roster.json
       - uses: actions/upload-artifact@v4
         if: always()

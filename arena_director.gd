@@ -556,6 +556,7 @@ func update_proxies(dt: float) -> void:
 				add_child(a)
 				a.position=Vector3(float(f[1]),0,float(f[2]))
 				a.rotation.y=float(f[3])
+				a.anatomical_model.set_npc_face(int(f[0]))
 				a.anatomical_model.set_hairstyle(int(f[7]))
 				a.anatomical_model.set_outfit(f[8])
 				proxies[key]=a

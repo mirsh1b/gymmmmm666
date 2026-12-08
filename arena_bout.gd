@@ -44,6 +44,7 @@ func setup(parent: Node, slot: int,pair: Array,roster: Array,seed_value: int,exp
 		parent.add_child(actor)
 		actor.position=center+Vector3(-0.88 if i==0 else 0.88,0,0)
 		actor.rotation.y=-PI*0.5 if i==0 else PI*0.5
+		actor.anatomical_model.set_npc_face(int(ids[i]))
 		actor.anatomical_model.set_hairstyle(int(p.hair))
 		actor.anatomical_model.set_outfit(p.outfit)
 		actor.anatomical_model.set_face_damage(p.get("face_damage",[]))

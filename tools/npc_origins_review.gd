@@ -65,6 +65,7 @@ func _run() -> void:
 	var metadata: Array=[]
 	for i in range(crowd.profiles.size()):
 		var p: Dictionary=crowd.profiles[i]
+		athlete.anatomical_model.set_npc_face(i)
 		athlete.anatomical_model.set_hairstyle(int(p.hair))
 		athlete.anatomical_model.set_outfit(Cosmetics.npc_outfit(p))
 		athlete.idle_clock=0.0
@@ -76,6 +77,19 @@ func _run() -> void:
 			push_error("Cannot capture NPC %d"%i)
 			quit(1)
 			return
+		camera.size=0.36
+		camera.position=Vector3(0.19,1.68,-1.0)
+		camera.look_at(Vector3(0,1.66,-0.05))
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var face_image: Image=root.get_texture().get_image()
+		if face_image==null or face_image.is_empty() or face_image.save_png(output.path_join("face_%02d.png"%i))!=OK:
+			push_error("Cannot capture face %d"%i)
+			quit(1)
+			return
+		camera.size=2.06
+		camera.position=Vector3(1.55,1.42,-4.0)
+		camera.look_at(Vector3(0,0.90,0))
 		metadata.append({"slot":i,"name":p.name,"role":p.get("role",Train.STYLES[int(p.style)]),"mass":Train.mass(p),"growth":p.growth,"bio":Origins.biography(p)})
 	var file:=FileAccess.open(output.path_join("roster.json"),FileAccess.WRITE)
 	if file==null:
