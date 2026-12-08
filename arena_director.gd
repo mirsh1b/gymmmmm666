@@ -2,6 +2,8 @@ extends Node3D
 const Wire=preload("res://arena_wire.gd")
 const Relations=preload("res://arena_relationships.gd")
 const Life=preload("res://npc_life.gd")
+const Conflict=preload("res://npc_conflict.gd")
+const Events=preload("res://district_events.gd")
 const Bout=preload("res://arena_bout.gd")
 const Athlete=preload("res://athlete.gd")
 const Cosmetics=preload("res://cosmetic_catalog.gd")
@@ -28,6 +30,9 @@ var automatic:=true
 var previous_authority:=false
 var travel_pair: Array=[]
 var travel_left:=0.0
+var travel_reason:=-1
+var argument: Dictionary={}
+var conflict_clock:=12.0
 
 func setup(owner: Node) -> void:
 	game=owner
@@ -131,6 +136,7 @@ func publish(slot: int,frame: Array,event: int) -> void:
 		game.online_connection.send({"type":"arena_frame","slot":slot,"token":str(state.token),"frame":frame,"event":event})
 
 func begin_npc(slot: int,pair: Array,kind: String="npc") -> void:
+	var reason: int=travel_reason if kind=="npc" and pair==travel_pair else -1
 	if kind=="npc":
 		clear_travel()
 	var roster: Array=game.combat.roster()
@@ -139,6 +145,7 @@ func begin_npc(slot: int,pair: Array,kind: String="npc") -> void:
 		return
 	var bout:=Bout.new()
 	bout.setup(self,slot,pair,roster,rng.randi(),game.fight_league.rival_skills if kind=="cup" else [])
+	bout.dispute_reason=reason
 	bouts[slot]=bout
 	if kind=="cup":
 		cup_slots[slot]=true
@@ -196,12 +203,12 @@ func npc_candidates() -> Array:
 	for i in range(crowd.agents.size()):
 		var a: Dictionary=crowd.agents[i]
 		var p: Dictionary=crowd.profiles[i]
-		if npc_slot(i)>=0 or bool(a.get("away",false)) or int(a.get("station",-1))>=0 or int(a.get("arena_ring",-1))>=0 or str(a.phase) not in ["rest","social","social_walk"] or str(a.social_kind) in ["sit","chat","chat_wait"]:
+		if Events.reserved(crowd,i) or npc_slot(i)>=0 or bool(a.get("away",false)) or int(a.get("station",-1))>=0 or int(a.get("arena_ring",-1))>=0 or str(a.phase) not in ["rest","social","social_walk"] or str(a.social_kind) in ["sit","chat","chat_wait"]:
 			continue
 		if crowd.world_duel_active() and int(crowd.world_duel.id)==i:
 			continue
 		var interested: bool=str(p.get("home","")) in ["boxing","west_gang","east_gang","arena"] or i in [1,2,4]
-		if interested and Life.fatigue(p)<42.0 and float(a.get("arena_cooldown",0.0))<=0.0 and str(a.social_kind)!="arena_prepare" and Vector3(a.pos).distance_to(Vector3(0,0,48))<38.0:
+		if interested and Life.fatigue(p)<42.0 and float(a.get("arena_cooldown",0.0))<=0.0 and str(a.social_kind) not in ["arena_prepare","argument"] and Vector3(a.pos).distance_to(Vector3(0,0,48))<38.0:
 			pool.append(i)
 	pool.sort_custom(func(a,b):
 		return Vector3(crowd.agents[int(a)].pos).distance_to(Vector3(0,0,48))<Vector3(crowd.agents[int(b)].pos).distance_to(Vector3(0,0,48)))
@@ -219,12 +226,12 @@ func schedule() -> void:
 				begin_npc(slot,pair,"cup")
 			return
 		return
-	if not automatic or not game.npc_crowd.authority:
+	if not automatic or not game.npc_crowd.authority or Events.cup_active(game.npc_crowd):
 		return
 	var pool:=npc_candidates()
 	if pool.size()<2:
 		return
-	if not travel_pair.is_empty():
+	if not travel_pair.is_empty() or not argument.is_empty():
 		return
 	var first: int=int(pool[0])
 	var rival: int=-1
@@ -252,8 +259,9 @@ func clear_travel() -> void:
 			a.timer=2.0
 	travel_pair.clear()
 	travel_left=0.0
+	travel_reason=-1
 
-func plan_travel(pair: Array) -> bool:
+func plan_travel(pair: Array,reason: int=-1) -> bool:
 	if pair.size()!=2 or pair[0]==pair[1] or not travel_pair.is_empty():
 		return false
 	var crowd=game.npc_crowd
@@ -270,7 +278,8 @@ func plan_travel(pair: Array) -> bool:
 			return false
 		paths.append(path)
 	travel_pair=pair.duplicate()
-	travel_left=55.0
+	travel_reason=reason
+	travel_left=85.0 if reason>=0 else 55.0
 	for i in range(2):
 		var id:=int(pair[i])
 		var a: Dictionary=crowd.agents[id]
@@ -279,11 +288,11 @@ func plan_travel(pair: Array) -> bool:
 		a.path=paths[i]
 		a.phase="social_walk"
 		a.social_kind="arena_prepare"
-		a.social_duration=60.0
+		a.social_duration=90.0 if reason>=0 else 60.0
 		a.social_time=0.0
 		a.speed=0.0
 		a.life.look_left=0.0
-		crowd.say(id,"Встречаемся на арене!")
+		crowd.say(id,"На ринге разберёмся!" if reason>=0 else "Встречаемся на арене!")
 	return true
 
 func advance_travel(dt: float) -> void:
@@ -314,6 +323,13 @@ func record_bout(b: Bout) -> void:
 	b.recorded=true
 	var crowd=game.npc_crowd
 	Relations.remember_result(crowd.profiles,b.ids,b.fighters,b.winner)
+	if b.dispute_reason>=0:
+		for id in b.ids:
+			var other: int=int(b.ids[1] if id==b.ids[0] else b.ids[0])
+			var relation:=Relations.relation(crowd.profiles[int(id)],other)
+			relation.grudge=clampf(float(relation.get("grudge",0.0))+(-8.0 if int(id)==b.winner else 3.0),0.0,100.0)
+			crowd.say(int(id),"Ладно, всё, разобрались." if int(id)==b.winner else "Ещё увидимся.",4.0)
+	Events.record_arena(crowd,b.ids,b.winner)
 	for id in b.ids:
 		crowd.agents[int(id)].arena_cooldown=75.0+float(int(id)%5)*8.0
 	crowd.persist()
@@ -367,7 +383,7 @@ func update_audience() -> void:
 			if taken[slot].size()>=10:
 				break
 			var a: Dictionary=crowd.agents[i]
-			if int(a.get("arena_ring",-1))>=0 or npc_slot(i)>=0 or int(a.station)>=0 or bool(a.away) or str(a.phase) not in ["rest","social"] or str(a.social_kind) in ["sit","chat","chat_wait","arena_prepare"] or not interested(crowd.profiles[i],i):
+			if Events.reserved(crowd,i) or Events.cup_member(crowd,i) or int(a.get("arena_ring",-1))>=0 or npc_slot(i)>=0 or int(a.station)>=0 or bool(a.away) or str(a.phase) not in ["rest","social"] or str(a.social_kind) in ["sit","chat","chat_wait","arena_prepare","argument"] or not interested(crowd.profiles[i],i):
 				continue
 			if crowd.world_duel_active() and int(crowd.world_duel.id)==i:
 				continue
@@ -388,6 +404,106 @@ func update_audience() -> void:
 					taken[slot].append(seat)
 				break
 	audience_counts=[taken[0].size(),taken[1].size()]
+
+func begin_argument(pair: Array,reason: int,roll: float=-1.0) -> bool:
+	if not game.npc_crowd.authority or not argument.is_empty() or pair.size()!=2 or pair[0]==pair[1] or reason<0 or reason>=Conflict.CAUSES.size():
+		return false
+	var crowd=game.npc_crowd
+	var i:=int(pair[0])
+	var j:=int(pair[1])
+	if not Conflict.available(crowd,i) or not Conflict.available(crowd,j) or npc_slot(i)>=0 or npc_slot(j)>=0 or i in travel_pair or j in travel_pair:
+		return false
+	if Vector3(crowd.agents[i].pos).distance_to(Vector3(crowd.agents[j].pos))>2.6 or not crowd.clear_view(crowd.agents[i].pos,crowd.agents[j].pos):
+		return false
+	var sample: float=rng.randf() if roll<0.0 else roll
+	argument={"ids":[i,j],"reason":reason,"elapsed":0.0,"replied":false,"escalates":sample<Conflict.chance(crowd.profiles[i],crowd.profiles[j],i,j,reason)}
+	for id in [i,j]:
+		crowd.release_pair(id)
+	for id in [i,j]:
+		var a: Dictionary=crowd.agents[id]
+		a.phase="social"
+		a.social_kind="argument"
+		a.social_duration=12.0
+		a.social_time=0.0
+		a.social_target=j if id==i else i
+		a.path=[]
+		a.speed=0.0
+		a.speech_left=0.0
+		a.life.look_left=0.0
+		a.conflict_cooldown=95.0+float(id%5)*12.0
+	crowd.say(i,Conflict.OPENERS[reason],2.7)
+	return true
+
+func clear_argument() -> void:
+	if not is_instance_valid(game) or not is_instance_valid(game.npc_crowd):
+		argument.clear()
+		return
+	for id in argument.get("ids",[]):
+		var a: Dictionary=game.npc_crowd.agents[int(id)]
+		if str(a.social_kind)=="argument":
+			a.phase="rest"
+			a.social_kind=""
+			a.social_target=-1
+			a.path=[]
+			a.speed=0.0
+			a.timer=4.0
+	argument.clear()
+
+func advance_argument(dt: float) -> void:
+	if argument.is_empty():
+		return
+	var crowd=game.npc_crowd
+	if not crowd.authority:
+		clear_argument()
+		return
+	var ids: Array=argument.ids
+	var i:=int(ids[0])
+	var j:=int(ids[1])
+	for id in ids:
+		if npc_slot(int(id))>=0 or str(crowd.agents[int(id)].social_kind)!="argument":
+			clear_argument()
+			return
+	var a: Dictionary=crowd.agents[i]
+	var b: Dictionary=crowd.agents[j]
+	if Vector3(a.pos).distance_to(Vector3(b.pos))>3.0:
+		clear_argument()
+		return
+	crowd.face_point(a,b.pos,dt)
+	crowd.face_point(b,a.pos,dt)
+	argument.elapsed=float(argument.elapsed)+dt
+	if float(argument.elapsed)>=2.3 and not bool(argument.replied):
+		argument.replied=true
+		a.speech_left=0.0
+		crowd.say(j,Conflict.REPLIES[int(argument.reason)],2.8)
+	if float(argument.elapsed)<5.4:
+		return
+	var reason:=int(argument.reason)
+	var escalates: bool=bool(argument.escalates) and travel_pair.is_empty() and not game.fight_league.waiting_for_pairs() and Life.fatigue(crowd.profiles[i])<45.0 and Life.fatigue(crowd.profiles[j])<45.0
+	clear_argument()
+	var booked: bool=escalates and plan_travel(ids,reason)
+	Relations.remember_dispute(crowd.profiles,ids,reason,booked)
+	if not booked:
+		crowd.say(i,"Ладно, проехали.",3.5)
+		crowd.say(j,"Вот и всё, без драмы.",3.5)
+	crowd.persist()
+
+func conflict_tick(dt: float) -> void:
+	if not game.npc_crowd.authority:
+		if not argument.is_empty():
+			clear_argument()
+		return
+	advance_argument(dt)
+	if not automatic or not argument.is_empty():
+		return
+	conflict_clock-=dt
+	if conflict_clock>0.0:
+		return
+	conflict_clock=rng.randf_range(11.0,19.0)
+	if rng.randf()>0.58:
+		return
+	var pair: Array=Conflict.pick(game.npc_crowd,rng)
+	if pair.size()==3:
+		begin_argument(pair.slice(0,2),int(pair[2]))
 
 func upcoming_pair(roster: Array) -> Array:
 	var result: Array=[]
@@ -471,8 +587,17 @@ func tick(dt: float) -> void:
 			if str(game.npc_crowd.agents[i].get("social_kind",""))=="arena_prepare" and i not in travel_pair:
 				travel_pair.append(i)
 		clear_travel()
+		# An argument from the previous authority must not strand either resident.
+		for a in game.npc_crowd.agents:
+			if str(a.social_kind)=="argument":
+				a.phase="rest"
+				a.social_kind=""
+				a.social_target=-1
+				a.timer=2.0
+		argument.clear()
 	previous_authority=game.npc_crowd.authority
 	advance_travel(dt)
+	conflict_tick(dt)
 	audio.set_muted(game.courtyard_audio.muted)
 	for key in bouts.keys():
 		var b: Bout=bouts[key]
@@ -510,6 +635,7 @@ func tick(dt: float) -> void:
 	update_proxies(dt)
 
 func shutdown() -> void:
+	clear_argument()
 	clear_travel()
 	for i in range(CAPACITY):
 		if not slots[i].is_empty() and str(slots[i].get("owner",""))==role():

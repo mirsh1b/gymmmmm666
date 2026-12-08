@@ -8,6 +8,7 @@ var ground: MeshInstance3D
 var bars: Array[MeshInstance3D]=[]
 var distance: float=0.0
 var pace: float=1.65
+var running:=false
 
 func _ready() -> void:
 	custom_minimum_size=Vector2(0,186)
@@ -77,6 +78,7 @@ func _process(dt: float) -> void:
 	if not is_visible_in_tree() or not is_instance_valid(athlete):
 		return
 	dt=minf(dt,0.05)
+	pace=Athlete.locomotion_speed(pace,Athlete.RUN_SPEED if running else 1.65,dt)
 	distance=fposmod(distance+pace*dt,100.0)
 	athlete.position.z=-distance
 	athlete.walk(dt,pace,growth)

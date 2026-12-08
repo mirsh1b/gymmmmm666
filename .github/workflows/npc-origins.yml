@@ -48,7 +48,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p /tmp/npc-origins
-          timeout 90s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/npc_origins_review.gd -- --output=/tmp/npc-origins 2>&1 | tee /tmp/origins-review.log
+          timeout 90s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/npc_origins_review.gd -- --output=/tmp/npc-origins 2>&1 | tee /tmp/origins-review.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/origins-review.log; then exit 1; fi
           test -f /tmp/npc-origins/npc_29.png
           test -f /tmp/npc-origins/roster.json

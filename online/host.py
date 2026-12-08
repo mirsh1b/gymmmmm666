@@ -203,7 +203,7 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
         if not isinstance(arena_relations,dict) or len(arena_relations)>NPC_COUNT:
             return False
         for k,v in arena_relations.items():
-            if k not in {str(i) for i in range(NPC_COUNT)} or not isinstance(v,dict) or not set(v).issubset({"wins","losses","draws","respect","rivalry"}) or not all(number(n,0,100 if field in ("respect","rivalry") else 100000) for field,n in v.items()):
+            if k not in {str(i) for i in range(NPC_COUNT)} or not isinstance(v,dict) or not set(v).issubset({"wins","losses","draws","respect","rivalry","arguments","grudge","last_dispute"}) or not all(number(n,0,100 if field in ("respect","rivalry","grudge") else 4 if field=="last_dispute" else 100000) for field,n in v.items()):
                 return False
         neighbors=p.get("neighbors",{})
         if not isinstance(neighbors,dict) or len(neighbors)>NPC_COUNT or any(k not in {str(i) for i in range(NPC_COUNT)} or not number(v,0,10000) or int(v)!=v for k,v in neighbors.items()):
@@ -244,10 +244,10 @@ def clean_motion(value: object) -> dict:
     if not isinstance(value, dict):
         return {}
     result = {}
-    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("walk_phase", 0, 1), ("idle_clock", 0, 60)):
+    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("walk_phase", 0, 1), ("idle_clock", 0, 60), ("walk_style", 0, 7), ("run_style", 0, 4)):
         v = value.get(key)
         if number(v, low, high):
-            result[key] = v
+            result[key] = int(v) if key in ("walk_style", "run_style") else v
     return result
 
 
@@ -274,11 +274,13 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         for key,lo,hi in (("visit_left",0,10000),("social_time",0,10000),("social_duration",0,10000),("social_target",-1,NPC_COUNT-1),("seat",-1,21),("speech_left",0,10),("invite_left",0,10000),("rest_count",0,1e9),("social_cooldown",0,10000)):
             if key in a and not number(a[key],lo,hi):
                 return False
-        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","shadowbox","coach","spectate","lookaround","chat_wait","greet","breathe","arena_prepare","arena_watch"):
+        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","shadowbox","coach","spectate","lookaround","chat_wait","greet","breathe","arena_prepare","arena_watch","argument"):
             return False
         if "speech" in a and (not isinstance(a["speech"],str) or len(a["speech"])>180):
             return False
         if "away" in a and type(a["away"]) is not bool:
+            return False
+        if "conflict_cooldown" in a and not number(a["conflict_cooldown"],0,300):
             return False
         if "arena_cooldown" in a and not number(a["arena_cooldown"],0,300):
             return False
@@ -297,6 +299,23 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
                 return False
         if life.get("look_role","") not in ("","solo","host","guest") or not isinstance(life.get("last_kind",""),str) or len(life.get("last_kind",""))>32:
             return False
+        event=a.get("district_event")
+        if event is not None:
+            if not isinstance(event,dict) or set(event)!={"serial","kind","stage","left","ids","scores","line"}:
+                return False
+            if event["kind"] not in ("","cup","strong","rivalry","shared","record","district") or event["stage"] not in ("idle","sets","arena","invite","result","cup"):
+                return False
+            if not number(event["serial"],0,1e9) or not number(event["left"],0,600) or not isinstance(event["line"],str) or len(event["line"])>220:
+                return False
+            ids,scores=event["ids"],event["scores"]
+            if not isinstance(ids,list) or len(ids)>4 or not all(number(i,0,NPC_COUNT-1) and int(i)==i for i in ids) or len(set(ids))!=len(ids):
+                return False
+            if not isinstance(scores,list) or len(scores)>4 or not all(number(s,-1,1000) for s in scores):
+                return False
+            if event["stage"]=="sets" and (not ids or len(scores)!=len(ids)):
+                return False
+            if event["stage"]=="cup" and (event["kind"]!="cup" or len(ids)!=4 or len(scores)!=3 or any(s!=-1 and s not in ids for s in scores)):
+                return False
         duel=a.get("duel_state",{})
         if not isinstance(duel,dict) or len(json.dumps(duel))>2000:
             return False

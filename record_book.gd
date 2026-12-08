@@ -22,7 +22,6 @@ var history: Array = []
 var history_records: Array = []
 var details: Dictionary = {}
 var competitors: Array = []
-var raw_records: Dictionary = {}
 var goals: Array = []
 var goal_titles: Dictionary = {}
 var completed_count: int = 0
@@ -53,8 +52,6 @@ var page_offset: int = 0
 var history_offset: int = 0
 var ranking_offset: int = 0
 var search_query: String = ""
-var last_rank_key: Array = []
-var scroll_reset: bool = true
 
 static func record_rows(records: Dictionary) -> Array:
 	var unique := {}
@@ -308,7 +305,6 @@ static func featured_row(exercise_rows: Array,ex: int) -> Dictionary:
 	return best
 
 func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samples: Array=[],events: Array=[],profile: Dictionary={},initial_page: int=OVERVIEW) -> void:
-	raw_records=records.duplicate()
 	history=clean_history(samples,false)
 	history_records=clean_history(events,true)
 	rows=record_rows(records)
@@ -339,13 +335,15 @@ func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samp
 	filter.select(0)
 	history_metric.select(0)
 	metric.select(0)
-	last_rank_key=[]
 	load_options.clear()
 	select_page(initial_page)
 	show()
 
 func select_page(value: int) -> void:
+	var prior_page: int=page
 	page=clampi(value,OVERVIEW,RANKING)
+	if page==HISTORY and prior_page!=HISTORY:
+		filter.select(0)
 	detail_ex=-1
 	page_offset=0
 	history_offset=0

@@ -6,6 +6,7 @@ on:
     paths:
       - 'tools/combat_mocap_audit.py'
       - '.github/workflows/combat-mocap-audit.yml'
+      - 'tools/combat_mocap_convert.py'
 permissions:
   contents: read
 jobs:
@@ -20,9 +21,13 @@ jobs:
           sha256sum /tmp/accad.zip
       - name: Audit distinct BVH clips and skeleton
         run: python3 tools/combat_mocap_audit.py /tmp/accad.zip /tmp/combat-mocap-manifest.json
+      - name: Retarget joint tracks
+        run: python3 tools/combat_mocap_convert.py /tmp/accad.zip /tmp/combat-mocap-manifest.json /tmp/combat-mocap.json --emit
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: combat-mocap-manifest
-          path: /tmp/combat-mocap-manifest.json
+          path: |
+            /tmp/combat-mocap-manifest.json
+            /tmp/combat-mocap.json
           if-no-files-found: ignore
