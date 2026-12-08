@@ -27,7 +27,7 @@ var held: float=0.0
 var limp: bool=false
 
 static func enabled() -> bool:
-	return not OS.has_feature("web") and DisplayServer.get_name()!="headless" and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-pose")
+	return OS.get_cmdline_user_args().has("--experimental-workers") and not OS.has_feature("web") and DisplayServer.get_name()!="headless" and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-pose")
 
 func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, exercise: int, grip: int, contact: float, foot_pitch: Array, twist: float, gait: Dictionary) -> void:
 	positions.resize(rest_a.size())
