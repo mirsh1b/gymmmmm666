@@ -67,7 +67,7 @@ func _ready() -> void:
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	action(head, "Выйти из игры", func(): get_tree().quit())
 	text_label(content, "Выбери сохранение", 24)
-	text_label(content, "Три независимых спортсмена. Прогресс сохраняется автоматически.", 15, "#aaaaaa")
+	text_label(content, "Три независимых спортсмена. Прогресс сохраняется автоматически.  Клавиши 1–3 — выбор слота.", 15, "#aaaaaa")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -140,6 +140,15 @@ func refresh() -> void:
 			text_label(info, "Свободный слот", 21, "#bdbdbd")
 			text_label(info, "Новый спортсмен · 50 кг · без рекордов", 14, "#777777")
 			action(row, "Создать", select_slot.bind(slot), true)
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not visible or not is_instance_valid(cards) or cards.process_mode==Node.PROCESS_MODE_DISABLED or (is_instance_valid(confirm) and confirm.visible):
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var code: int = event.physical_keycode
+		if code>=KEY_1 and code<=KEY_3:
+			get_viewport().set_input_as_handled()
+			select_slot(code-KEY_1)
 
 func select_slot(slot: int) -> void:
 	if store.occupied(slot) and store.read_slot(slot).is_empty():

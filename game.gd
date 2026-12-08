@@ -1668,15 +1668,11 @@ func readiness_rows() -> Array:
 			var fresh: float = float(strength[i])
 			result.append({"name":names[i],"now":fresh*(1.0-tired*0.0065),"fresh":fresh,"target":float(targets[i]),"tip":practice[i]})
 	if uses_grip():
-		var load: float = grip_load()
+		var load: float = maxf(grip_load(),Balance.planned_grip_load(exercise,mass,body_mass(),grip))
 		var tired: float = grip_fatigue
 		if exercise in [7,8]:
-			# Catch uses 1.38x body + external load and adds five fatigue points.
-			load = maxf(load,(body_mass()+mass)*1.38)
+			# Catch adds five fatigue points; both NPC and player planning use its load.
 			tired = minf(100.0,tired+5.0)
-		elif exercise in Balance.MUSCLE_UPS:
-			var grip_multiplier: float = 1.95 if exercise == 19 else (1.35 if exercise == 18 else 1.30)
-			load = maxf(load,(body_mass()+mass)*grip_multiplier)
 		var fresh_grip: float = grip_strength * (0.9625 if exercise in [7,8] else 1.0)
 		result.append({"name":"Хват","now":grip_strength*(1.0-tired*0.0075),"fresh":fresh_grip,"target":load*1.10,"tip":"Обычный вис и подтягивания"})
 	if exercise in [7,8]:
