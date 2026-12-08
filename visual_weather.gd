@@ -20,6 +20,9 @@ var hour: float = 12.0
 var light_clock: float = 0.0
 var daylight: float = 1.0
 var night_lights: Array[OmniLight3D] = []
+var lamp_focus: Vector3 = Vector3.ZERO
+var lamp_clock: float = 0.0
+const LIGHT_BUDGET: int = 8
 var mode := 0
 var quality := 2
 var skin_detail := 2
@@ -195,6 +198,22 @@ func register_lamp(point: Vector3) -> void:
 	add_child(lamp)
 	night_lights.append(lamp)
 
+func refresh_lamps() -> void:
+	# Keep only the nearest lights active; their visible fixtures remain
+	# emissive across the whole district. This avoids overloading WebGL's
+	# per-object light limit and never removes geometry or shadow detail.
+	var candidates: Array[Dictionary]=[]
+	for lamp in night_lights:
+		var distance: float=lamp.position.distance_squared_to(lamp_focus)
+		if daylight<0.92 and distance<32.0*32.0:
+			candidates.append({"lamp":lamp,"distance":distance})
+		lamp.visible=false
+	candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
+	for i in range(mini(LIGHT_BUDGET,candidates.size())):
+		var lamp: OmniLight3D=candidates[i].lamp
+		lamp.visible=true
+		lamp.light_energy=(1.0-daylight)*1.65
+
 func apply_lighting() -> void:
 	if not is_instance_valid(sun):
 		return
@@ -236,9 +255,7 @@ func apply_lighting() -> void:
 	cloud_color=Color("#35435b").lerp(cloud_color,daylight).lerp(Color("#dc9c80"),twilight*0.50)
 	sun.rotation_degrees=Vector3(-maxf(8.0,absf(elevation)*57.0),wrapf((hour-12.0)*15.0-38.0,-180.0,180.0),0)
 	sky_material.set_shader_parameter("night",1.0-daylight)
-	for lamp in night_lights:
-		lamp.visible=daylight<0.92
-		lamp.light_energy=(1.0-daylight)*1.45
+	refresh_lamps()
 	sky_material.set_shader_parameter("top_color",sky_top)
 	sky_material.set_shader_parameter("horizon_color",horizon)
 	sky_material.set_shader_parameter("cloud_color",cloud_color)
@@ -296,6 +313,9 @@ func configure_particles(p: CPUParticles3D, enabled: bool, count: int) -> void:
 		p.restart()
 
 func follow(point: Vector3) -> void:
+	if lamp_focus.distance_squared_to(point)>4.0:
+		lamp_focus=point
+		refresh_lamps()
 	var center := Vector3(point.x, 6.0, point.z)
 	rain.position = center
 	snow.position = center

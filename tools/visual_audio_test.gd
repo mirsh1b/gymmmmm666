@@ -15,7 +15,7 @@ func check(condition: bool, message: String) -> void:
 func _run() -> void:
 	var sound := YardAudio.new()
 	root.add_child(sound)
-	check(sound.samples.size() == 12 and sound.emitters.size() == 12, "All foley families and spatial emitters must exist")
+	check(sound.samples.size() == 16 and sound.emitters.size() == 12, "All foley families and spatial emitters must exist")
 	for kind in sound.samples:
 		for stream in sound.samples[kind]:
 			var wav := stream as AudioStreamWAV
@@ -27,13 +27,32 @@ func _run() -> void:
 	check(sound.ambience.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD, "Wind bed should loop")
 	check(sound.samples.has("bar_creak") and sound.samples.has("plate_clink"),"Separate equipment foley")
 	sound.set_environment(0.0,0)
+	sound._process(2.0)
 	check(sound.daylight==0.0 and sound.ambience.volume_db< -25.0,"Night ambience")
+	sound.set_environment(0.6,1,Vector3(20,0,20),"peace_park")
+	sound._process(2.0)
+	check(sound.rain_bed.volume_db>-25.0 and sound.city_bed.volume_db< -32.0,"Rain and quiet park mix")
+	check(sound.footstep_kind("rubber")=="step_wet","Wet footsteps")
+	sound.set_environment(1.0,2)
+	check(sound.footstep_kind("asphalt")=="step_snow","Snow footsteps")
+	for bed in [sound.ambience,sound.rain_bed,sound.city_bed]:
+		var stream: AudioStreamWAV=bed.stream
+		check(stream.loop_end==stream.data.size()/2 and stream.loop_mode==AudioStreamWAV.LOOP_FORWARD,"Seamless loop boundaries")
 	sound.play_at("plate_clink", Vector3(1,1,1))
 	sound.set_muted(true)
-	check(sound.muted and sound.ambience.stream_paused, "Mute must pause ambience")
+	check(sound.muted and sound.ambience.stream_paused and sound.rain_bed.stream_paused and sound.city_bed.stream_paused, "Mute must pause every ambience bed")
 	sound.set_muted(false)
 	var yard := Yard.new()
 	root.add_child(yard)
+	var actor:=preload("res://athlete.gd").new()
+	root.add_child(actor)
+	var growth: Array=[0,0,0,0,0,0]
+	for i in range(180):
+		actor.position.z-=2.0/60.0
+		actor.walk(1.0/60.0,2.0,growth)
+		sound.walk_pose(actor,2.0,yard.park)
+	check(sound.contact_count>=5 and sound.contact_count<=13,"Footfalls follow gait contacts")
+	actor.queue_free()
 	yard.target = Vector3(0,1.5,0)
 	yard.set_camera_context(true, 0)
 	yard._update_camera(1.0)

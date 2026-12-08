@@ -43,6 +43,8 @@ func _run() -> void:
 	yard.camera.look_at(Vector3(0,1.3,0))
 	for time in range(1,5):
 		yard.weather.set_time_mode(time)
+		yard.park.set_night(1.0-yard.weather.daylight)
+		yard.weather.follow(Vector3(0,1.3,0))
 		for frame in range(4):
 			await process_frame
 			await RenderingServer.frame_post_draw
