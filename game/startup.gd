@@ -38,13 +38,23 @@ func _ready() -> void:
 		setup_connection()
 		online.connect_browser()
 	else:
-		build_menu()
-		if smoke_save:
-			run_save_smoke.call_deferred()
-		elif Desktop.native_display():
+		if Desktop.native_display() and OS.has_feature("windows") and not smoke_save:
 			var updater:=DesktopUpdate.new()
 			add_child(updater)
 			updater.setup(can_install_update,request_quit)
+			var update_status:=Label.new()
+			add_child(update_status)
+			update_status.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			update_status.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+			update_status.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+			update_status.text="ДВОР / Проверка обновлений..."
+			update_status.add_theme_font_size_override("font_size",22)
+			if await updater.check_before_launch():
+				return
+			update_status.queue_free()
+		build_menu()
+		if smoke_save:
+			run_save_smoke.call_deferred()
 
 func can_install_update() -> bool:
 	return not quitting and not starting and not is_instance_valid(game) and not is_instance_valid(online) and is_instance_valid(menu) and menu.visible and (not is_instance_valid(local_host) or local_host.state=="idle")
