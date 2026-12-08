@@ -21,6 +21,10 @@ var talk_button: Button
 const CombatSession = preload("res://combat_session.gd")
 var combat: CombatSession
 var combat_button: Button
+const FightLeague = preload("res://combat_league.gd")
+const LeagueMenu = preload("res://combat_league_menu.gd")
+var fight_league := FightLeague.new()
+var league_menu: LeagueMenu
 const Athlete = preload("res://athlete.gd")
 const HeadAccessories = preload("res://head_accessories.gd")
 const Cosmetics = preload("res://cosmetic_catalog.gd")
@@ -278,6 +282,12 @@ func _ready() -> void:
 	combat = CombatSession.new()
 	add_child(combat)
 	combat.setup(self)
+	league_menu = LeagueMenu.new()
+	hud_root.add_child(league_menu)
+	league_menu.setup(self)
+	if not fight_league.pending.is_empty():
+		fight_league.recover_interrupted(combat.roster())
+		save_game()
 	refresh_hud()
 	session_ready = is_instance_valid(record_book) and is_instance_valid(status) and is_instance_valid(athlete) and is_instance_valid(yard.camera)
 	combat_button.visible = combat.can_start()
@@ -782,7 +792,7 @@ func _physics_process(delta: float) -> void:
 			athlete.walk(delta,0.0,growth)
 			recover_step(delta)
 		return
-	if watch_id>=0 or npc_dialogue.visible:
+	if watch_id>=0 or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible):
 		last_e=Input.is_physical_key_pressed(KEY_E)
 		last_f=Input.is_physical_key_pressed(KEY_F)
 		last_f2=Input.is_physical_key_pressed(KEY_F2)
@@ -1382,7 +1392,7 @@ func edit_bench_plates(action: int) -> void:
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
+	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue, "fight_league": fight_league.snapshot()}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1391,6 +1401,7 @@ func save_game() -> bool:
 
 func load_game() -> void:
 	var data := save_store.read_slot(slot_index)
+	fight_league.restore(data.get("fight_league",{}))
 	if not data.is_empty():
 		for key in ["strength", "endurance", "fatigue", "growth"]:
 			if data.has(key) and data[key] is Array and data[key].size() == 6:
@@ -1472,7 +1483,7 @@ func leave_to_menu() -> void:
 	return_to_menu.emit()
 
 func nearby_npc() -> int:
-	if not is_instance_valid(npc_crowd) or watch_id>=0 or mounted or wardrobe_open or death_time>0.0 or slip_time>0.0 or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible:
+	if not is_instance_valid(npc_crowd) or watch_id>=0 or mounted or wardrobe_open or death_time>0.0 or slip_time>0.0 or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible):
 		return -1
 	return npc_crowd.nearest_conversation(athlete.position)
 
@@ -1493,6 +1504,15 @@ func toggle_npc_dialogue() -> void:
 
 func _input(event: InputEvent) -> void:
 	if not session_ready:
+		return
+	if is_instance_valid(league_menu) and league_menu.visible:
+		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_U or event.keycode==KEY_ESCAPE):
+			league_menu.close()
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_U and not combat.active:
+		open_league()
+		get_viewport().set_input_as_handled()
 		return
 	if is_instance_valid(combat) and combat.handle_input(event):
 		get_viewport().set_input_as_handled()
@@ -1802,7 +1822,7 @@ func hud_scroll(parent: VBoxContainer) -> VBoxContainer:
 	return content
 
 func modal_ui_open() -> bool:
-	return wardrobe_open or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible
+	return wardrobe_open or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
 
 # One visibility owner for the world HUD. Modal screens must never leak world
 # controls or steal clicks from a dialogue, journal, or settings screen.
@@ -1986,6 +2006,7 @@ func build_hud() -> void:
 	wardrobe_open_button = button(free_row,"Шкафчик [E]",open_wardrobe)
 	var tree_button := button(free_row, "[T] Прогресс", toggle_tree)
 	var book_button := button(free_row, "[J] Дневник", toggle_record_book)
+	button(free_row,"Арена [U]",open_league)
 	var menu_button := button(free_row, "[Esc] Меню", leave_to_menu)
 	menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	book_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2179,6 +2200,10 @@ func yard_competitors() -> Array:
 func refresh_yard_board() -> void:
 	if is_instance_valid(record_book) and record_book.visible:
 		record_book.set_competitors(yard_competitors())
+
+func open_league() -> void:
+	if is_instance_valid(league_menu) and is_instance_valid(combat) and combat.can_start():
+		league_menu.open()
 
 func toggle_record_book() -> void:
 	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0 or npc_dialogue.visible or visual_settings.visible or watch_id >= 0:

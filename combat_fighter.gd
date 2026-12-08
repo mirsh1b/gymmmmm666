@@ -13,7 +13,9 @@ const GETUP = 7
 const FINISH = 8
 const DOWN_TIME = 3.8
 const GETUP_TIME = 1.05
-const FINISH_CUES = [0.42,0.56,0.70]
+const FINISH_CUES = [0.36,0.465,0.57,0.675,0.78]
+const FINISH_DAMAGE = 10.0
+const FINISH_LENGTH = 3.8
 var state := IDLE
 var age := 0.0
 var duration := 0.0
@@ -40,6 +42,7 @@ var ko_side := 1.0
 var ko_heavy := false
 var ko_landed := false
 var ground_used := false
+var ground_hits := 0
 var knockdowns := 0
 var balance := 1.0
 var balance_delay := 0.0
@@ -113,6 +116,7 @@ func configure(p: Dictionary) -> void:
 	ko_heavy = false
 	ko_landed = false
 	ground_used = false
+	ground_hits = 0
 	knockdowns = 0
 	balance=1.0
 	balance_delay=0.0
@@ -125,7 +129,7 @@ func spend(cost: float) -> bool:
 	return true
 
 func action_cost(action: int) -> float:
-	var base: float = 9.0 if action==QUICK else (20.0 if action==HEAVY else 16.0 if action==FINISH else 15.0)
+	var base: float = 9.0 if action==QUICK else (20.0 if action==HEAVY else 30.0 if action==FINISH else 15.0)
 	return base*efficiency_scale
 
 func block_cost(amount: float) -> float:
@@ -141,8 +145,8 @@ func begin(action: int) -> bool:
 	state = action
 	age = 0.0
 	emitted = false
-	duration = (0.50 if action==QUICK else (0.88 if action==HEAVY else 2.40 if action==FINISH else 0.48))/speed_scale
-	contact = duration*float(FINISH_CUES[2]) if action==FINISH else (0.19 if action==QUICK else 0.38)/speed_scale
+	duration = (0.50 if action==QUICK else (0.88 if action==HEAVY else FINISH_LENGTH if action==FINISH else 0.48))/speed_scale
+	contact = duration*float(FINISH_CUES[-1]) if action==FINISH else (0.19 if action==QUICK else 0.38)/speed_scale
 	if action==QUICK:
 		side = -side
 	elif action in [HEAVY,FINISH]:
@@ -193,7 +197,7 @@ func tick(dt: float) -> int:
 	return event
 
 func attack_damage(action: int) -> float:
-	return (11.0 if action==QUICK else 18.0 if action==FINISH else 22.0)*damage_scale
+	return (11.0 if action==QUICK else FINISH_DAMAGE if action==FINISH else 22.0)*damage_scale
 
 # Geometry is evaluated separately at the actual contact frame.
 static func in_range(origin: Vector3, yaw: float, target: Vector3, action: int) -> bool:
@@ -248,6 +252,7 @@ func knockdown(heavy: bool) -> void:
 	age=0.0
 	duration=DOWN_TIME
 	ground_used=false
+	ground_hits=0
 	ko_landed=false
 	knockdowns+=1
 	guarding=false
@@ -257,10 +262,15 @@ func knockdown(heavy: bool) -> void:
 func can_finish() -> bool:
 	return state==DOWN and ko_landed and age>=0.65 and age<duration-0.30 and not ground_used
 
-func receive_finish(amount: float) -> String:
-	if not can_finish() or amount<=0.0:
+func receive_finish(amount: float,series: bool=false) -> String:
+	# Only the authored sequence can continue an already used follow-up.
+	# A new action cannot consume another series in the same knockdown.
+	if amount<=0.0 or state!=DOWN or not ko_landed or ground_hits>=FINISH_CUES.size():
+		return "miss"
+	if not can_finish() and not (series and ground_used and ground_hits>0):
 		return "miss"
 	ground_used=true
+	ground_hits+=1
 	health=maxf(0.0,health-amount)
 	if health<=0.0:
 		state=KO

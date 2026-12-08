@@ -90,32 +90,33 @@ func _run() -> void:
 			for point in rag.points:
 				check(Vector3(point).is_finite() and Vector3(point).y>=0.025,"Ragdoll stays above floor")
 			check(g.combat.opponent.last_pose.head.y<0.45,"Knockdown collapses")
-			# Play the actual F sequence, including approach, cosmetic contacts,
-			# single damage event and recovery. Position the player within the
-			# pre-existing follow-up range using the actual fallen hip.
+			# Start from the far side of the arena using the real C input.
 			var grounded: Vector3=g.combat.opponent.to_global(Vector3(g.combat.opponent.last_pose.hip))
-			var start: Vector3=grounded+Vector3(-0.65,0,0)
-			start.y=g.combat.center.y
-			g.athlete.position=start
+			var direction: Vector3=grounded-g.combat.center
+			direction.y=0.0
+			if direction.length_squared()<0.01:
+				direction=Vector3.RIGHT
+			g.athlete.position=g.combat.center-direction.normalized()*2.1
+			check(g.combat.ground_distance(g.athlete,g.combat.opponent)>1.05,"Finisher starts outside old range")
 			g.combat.player.configure({})
-			g.combat.enemy.health=10.0
-			g.combat.requested=Fighter.FINISH
-			var contact_count: int=int(g.combat.fight_audio.events.get("heavy",0))
+			g.combat.enemy.health=60.0
+			var key:=InputEventKey.new()
+			key.physical_keycode=KEY_C
+			key.pressed=true
+			check(g.combat.handle_input(key),"C is consumed by combat")
 			var hit_count: int=g.combat.player.hits
 			var lowest: float=INF
-			var blood_seen: bool=false
-			for i in range(210):
+			var started: bool=false
+			for i in range(330):
 				g.combat.step(1.0/60.0)
+				started=started or g.combat.player.state==Fighter.FINISH
 				lowest=minf(lowest,float(g.athlete.last_pose.hip.y))
-				for droplet in g.combat.effects.droplets:
-					blood_seen=blood_seen or bool(droplet.blood)
-				if not g.combat.result.is_empty():
+				if started and g.combat.player.state==Fighter.IDLE:
 					break
-			check(g.combat.enemy.state==Fighter.KO,"F sequence resolves downed opponent")
-			check(g.combat.player.hits==hit_count+1,"Finisher damage emitted exactly once")
-			check(int(g.combat.fight_audio.events.get("heavy",0))>=contact_count+2,"Two additional cosmetic contacts")
-			check(lowest<0.65 and blood_seen,"Mount and blood burst rendered")
-			check(g.combat.player.state==Fighter.IDLE,"Sequence recovers before round result")
+			check(started and g.combat.player.hits==hit_count+5,"Remote C sequence lands five actual contacts")
+			check(is_equal_approx(g.combat.enemy.health,10.0),"Finisher deals fifty base damage")
+			check(lowest<0.65,"Mount pose is rendered")
+			check(not g.combat.enemy.can_finish(),"One sequence per knockdown")
 			# Reset the fixture for the existing standing KO regression.
 			g.combat.player.configure({})
 			g.combat.opponent.remove_meta("combat_ragdoll")

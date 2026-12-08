@@ -176,7 +176,8 @@ func build_equipment_row(offset: Vector3, row: int) -> void:
 			cylinder.radial_segments=32
 			plate.mesh=cylinder
 			plate.rotation_degrees.z=90
-			plate.material_override=material(Color("#30383d"))
+			# PlateLoad.layout changes each plate color independently.
+			plate.material_override=material(Color("#30383d")).duplicate()
 			bar_rack.add_child(plate)
 			stack_nodes.append(plate)
 	rack_plates.append(stack_nodes)

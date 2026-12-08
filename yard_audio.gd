@@ -99,7 +99,7 @@ func make_sample(kind: String, variant: int) -> AudioStreamWAV:
 				sample=(sin(phase)*0.095+sin(phase*2.43)*0.045+mid*0.25+high*0.035)*envelope*(0.65+0.35*sin(TAU_F*16.0*t))
 			"plate_clink":
 				var t2: float=maxf(0.0,t-0.065)
-				var attack: float=exp(-t*75.0)+(exp(-t2*90.0)*step(0.065,t)*0.46)
+				var attack: float=exp(-t*75.0)+(exp(-t2*90.0)*(1.0 if t>=0.065 else 0.0)*0.46)
 				sample=(sin(TAU_F*(310.0+variant*17.0)*t)*0.19+sin(TAU_F*(811.0+variant*41.0)*t)*0.13+sin(TAU_F*1627.0*t)*0.075)*exp(-t*8.0)+(mid*0.33+high*0.16)*attack
 			"night_insects":
 				var pulse: float=pow(maxf(0.0,sin(TAU_F*6.0*t)),5.0)*sin(PI*u)
