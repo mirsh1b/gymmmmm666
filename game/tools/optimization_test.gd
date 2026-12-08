@@ -126,6 +126,8 @@ func _run() -> void:
 	var parallel: Array=m.build_morph_vertices(key,true)
 	print("Morph serial usec=",serial_usec," parallel usec=",Time.get_ticks_usec()-parallel_start)
 	check(equal_morph(serial,parallel),"Threaded morph must exactly match serial vertex and UV results")
+	var heavy_key: Array=[1.6,1.35,1.5,1.1,1.6,1.45]
+	check(equal_morph(m.build_morph_vertices(heavy_key,false),m.build_morph_vertices(heavy_key,true)),"Advanced heavy morph must also match worker result")
 	var save_path: String=ProjectSettings.globalize_path("user://worker_save_test_%d.json"%OS.get_process_id())
 	var save_data: Dictionary={"profiles":[{"name":"Test","records":{"0":12}}],"checkpoint":[{"position":[1,2,3]}]}
 	var disk=preload("res://npc_disk_save.gd")

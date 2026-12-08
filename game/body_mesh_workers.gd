@@ -19,6 +19,11 @@ var frame_breadth: float
 var stature: float
 var radius_density: float
 var key: Array
+# These coefficients are evaluated on the owning thread before dispatch;
+# worker chunks never invoke the shared face/heavy-body script helpers.
+var amounts := PackedFloat64Array()
+var face_offsets := PackedVector3Array()
+var heavy_offsets := PackedVector3Array()
 var positions: PackedVector3Array
 var normals: PackedVector3Array
 var uv2: PackedVector2Array
@@ -51,18 +56,10 @@ func morph_chunk(chunk: int) -> void:
 	for i in range(start,end):
 		var dst: int=i-start
 		var p: Vector3 = base_vertices[i]
-		var mask: PackedFloat32Array = masks[i]
-		var amount: float = 0.0
-		for k in range(6):
-			amount += mask[k]*float(key[k])
+		var amount: float=amounts[i]
 		vertices[dst] = flesh_at(p,mid_vertices[i],full_vertices[i],amount)
 		if amount>1.0:
-			var extra:=Vector3.ZERO
-			for j in range(4):
-				var weight: float=bone_weights[i*4+j]
-				if weight>0.0:
-					extra+=Heavy.offset(p,mid_vertices[i],full_vertices[i],bone_indices[i*4+j],amount)*weight
-			vertices[dst]+=extra
+			vertices[dst]+=heavy_offsets[i]
 		# Keep facial proportions and scalp contact stable at all body weights.
 		vertices[dst] = vertices[dst].lerp(p,face_blends[i])
 		if absf(frame_breadth)>0.00001:
@@ -79,8 +76,8 @@ func morph_chunk(chunk: int) -> void:
 				if weight>0.0:
 					radial+=flesh_radial(vertices[dst],bone_indices[i*4+j])*weight
 			vertices[dst]+=radial*(1.0-face_blends[i])
-		if face_identity>=0 and p.y>1.545 and p.y<1.715:
-			vertices[dst]+=NpcFaces.sculpt(p,face_profile)-p
+		if face_identity>=0:
+			vertices[dst]+=face_offsets[i]
 		detail_uv[dst] = Vector2(p.z,amount)
 	# Serialize publication of the Variant arrays; all heavy numeric work
 	# remains outside the lock and each chunk owns its buffers.
@@ -123,7 +120,33 @@ func subdivision_chunk(chunk: int) -> void:
 	results[chunk]=[out_vertices,out_normals,out_uv]
 	result_lock.unlock()
 
+# A worker previously produced a visibly different facial vertex from the
+# serial path. Precompute nested Variant coefficients and calls into shared
+# script helpers on the main thread. Both paths use identical packed inputs.
+func prepare_morph_inputs() -> void:
+	var count: int=base_vertices.size()
+	amounts.resize(count)
+	face_offsets.resize(count if face_identity>=0 else 0)
+	heavy_offsets.resize(count)
+	for i in range(count):
+		var mask: PackedFloat32Array=masks[i]
+		var amount: float=0.0
+		for k in range(6):
+			amount+=mask[k]*float(key[k])
+		amounts[i]=amount
+		var p: Vector3=base_vertices[i]
+		if face_identity>=0:
+			face_offsets[i]=NpcFaces.sculpt(p,face_profile)-p if p.y>1.545 and p.y<1.715 else Vector3.ZERO
+		if amount>1.0:
+			var extra:=Vector3.ZERO
+			for j in range(4):
+				var weight: float=bone_weights[i*4+j]
+				if weight>0.0:
+					extra+=Heavy.offset(p,mid_vertices[i],full_vertices[i],bone_indices[i*4+j],amount)*weight
+			heavy_offsets[i]=extra
+
 func morph(threaded: bool) -> Array:
+	prepare_morph_inputs()
 	dispatch(morph_chunk,base_vertices.size(),threaded,"Body vertex morph")
 	var vertices:=PackedVector3Array()
 	var detail_uv:=PackedVector2Array()
