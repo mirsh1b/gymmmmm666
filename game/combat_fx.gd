@@ -1,8 +1,8 @@
 extends Node3D
-# Small stylized blood droplets, dark floor marks and dust. All are local
-# presentation state, bounded and destroyed with the private sparring session.
-const MAX_DROPS = 56
-const MAX_MARKS = 24
+# Bounded stylized blood droplets, directional splashes and persistent floor
+# marks. Effects are presentation-only and die with the private fight session.
+const MAX_DROPS = 180
+const MAX_MARKS = 48
 var droplets: Array[Dictionary] = []
 var marks: Array[MeshInstance3D] = []
 var rng := RandomNumberGenerator.new()
@@ -18,15 +18,17 @@ func _ready() -> void:
 	drop_mesh = SphereMesh.new()
 	drop_mesh.radius = 0.5
 	drop_mesh.height = 1.0
-	drop_mesh.radial_segments = 6
-	drop_mesh.rings = 3
+	drop_mesh.radial_segments = 8
+	drop_mesh.rings = 4
 	mark_mesh = CylinderMesh.new()
 	mark_mesh.top_radius = 0.5
 	mark_mesh.bottom_radius = 0.5
 	mark_mesh.height = 0.002
-	mark_mesh.radial_segments = 9
-	red = material(Color("#9f2429"))
-	dark = material(Color("#62232a"))
+	mark_mesh.radial_segments = 12
+	red = material(Color("#b52a35"))
+	red.roughness = 0.48
+	dark = material(Color("#701820"))
+	dark.roughness = 0.72
 	dust = material(Color("#a69c88"))
 
 func material(c: Color) -> StandardMaterial3D:
@@ -47,8 +49,13 @@ func add_drop(point: Vector3, velocity: Vector3, size: float, is_blood: bool) ->
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
 	node.global_position = point
-	node.scale = Vector3(size,size,size)
-	droplets.append({"node":node,"v":velocity,"life":rng.randf_range(0.48,0.88),"size":size,"blood":is_blood})
+	node.scale = Vector3(size*0.78,size*0.78,size*(1.35 if is_blood else 1.0))
+	if is_blood and velocity.length_squared()>0.001:
+		var axis: Vector3=velocity.normalized()
+		var up: Vector3=Vector3.FORWARD if absf(axis.dot(Vector3.UP))>0.92 else Vector3.UP
+		node.look_at(point+axis,up)
+	var life: float=rng.randf_range(0.58,1.08) if is_blood else rng.randf_range(0.28,0.44)
+	droplets.append({"node":node,"v":velocity,"life":life,"size":size,"blood":is_blood})
 
 func set_blood(value: bool) -> void:
 	enabled = value
@@ -67,20 +74,41 @@ func set_blood(value: bool) -> void:
 func hit(point: Vector3, direction: Vector3, heavy: bool, knockout: bool) -> void:
 	if not enabled:
 		return
-	var n := 20 if knockout else (12 if heavy else 4)
-	for i in range(n):
-		var velocity := direction*rng.randf_range(0.75,2.1)+Vector3(rng.randf_range(-0.65,0.65),rng.randf_range(0.15,1.10),rng.randf_range(-0.65,0.65))
-		add_drop(point,velocity,rng.randf_range(0.013,0.028)*(1.2 if knockout else 1.0),true)
+	var axis: Vector3=direction.normalized()
+	if axis.length_squared()<0.001:
+		axis=Vector3.UP
+	var count: int=30 if knockout else (18 if heavy else 7)
+	for i in range(count):
+		var velocity:=axis*rng.randf_range(0.90,2.55)+Vector3(rng.randf_range(-0.82,0.82),rng.randf_range(0.18,1.35),rng.randf_range(-0.82,0.82))
+		add_drop(point,velocity,rng.randf_range(0.017,0.036)*(1.12 if knockout else 1.0),true)
+	if knockout:
+		splatter(point,0.18)
+	elif heavy:
+		splatter(point,0.12)
 
-func finish_burst(point: Vector3,knockout: bool) -> void:
+func finish_burst(point: Vector3,knockout: bool,direction: Vector3=Vector3.UP,hit_index: int=0) -> void:
 	if not enabled:
 		return
-	# Dense stylized bursts reuse the existing bounded effect budget.
-	var count: int=24 if knockout else 16
+	# A finisher hit gets a fuller outward cone and a visible ground splatter.
+	var axis: Vector3=direction.normalized()
+	if axis.length_squared()<0.001:
+		axis=Vector3.UP
+	axis=(axis+Vector3.UP*0.52).normalized()
+	var count: int=54 if knockout else 34
 	for i in range(count):
-		var angle: float=rng.randf_range(0.0,TAU)
-		var velocity:=Vector3(cos(angle)*rng.randf_range(0.5,1.8),rng.randf_range(0.35,1.5),sin(angle)*rng.randf_range(0.5,1.8))
-		add_drop(point,velocity,rng.randf_range(0.018,0.035),true)
+		var spread:=Vector3(rng.randf_range(-0.95,0.95),rng.randf_range(-0.32,1.05),rng.randf_range(-0.95,0.95))
+		var velocity: Vector3=(axis*0.82+spread*0.62).normalized()*rng.randf_range(1.0,3.2)
+		add_drop(point,velocity,rng.randf_range(0.018,0.042)*(1.12 if knockout else 1.0),true)
+	var stain_size: float=0.19 if knockout else (0.15 if hit_index==0 or hit_index==4 else 0.105)
+	splatter(point,stain_size)
+
+func splatter(point: Vector3,size: float) -> void:
+	if not enabled:
+		return
+	mark(point,size)
+	for i in range(3):
+		var offset:=Vector3(rng.randf_range(-size*0.82,size*0.82),0.0,rng.randf_range(-size*0.82,size*0.82))
+		mark(point+offset,size*rng.randf_range(0.20,0.38))
 
 func landing(point: Vector3) -> void:
 	for i in range(10):
@@ -101,7 +129,8 @@ func mark(point: Vector3, size: float) -> void:
 	add_child(node)
 	node.global_position = Vector3(point.x,0.044+float(marks.size()%4)*0.0007,point.z)
 	node.rotation.y = rng.randf_range(0.0,TAU)
-	node.scale = Vector3(size*1.25,1.0,size*rng.randf_range(0.75,1.15))
+	var bounded: float=clampf(size,0.018,0.24)
+	node.scale = Vector3(bounded*1.35,1.0,bounded*rng.randf_range(0.78,1.22))
 	marks.append(node)
 
 func step(dt: float) -> void:
@@ -115,9 +144,13 @@ func step(dt: float) -> void:
 		node.global_position += v*dt
 		if node.global_position.y<=0.05 or float(d.life)<=0.0:
 			if d.blood and node.global_position.y<=0.05:
-				mark(node.global_position,float(d.size)*rng.randf_range(1.7,3.0))
+				mark(node.global_position,float(d.size)*rng.randf_range(2.2,4.2))
 			node.hide()
 			node.queue_free()
 			droplets.remove_at(i)
-		elif not d.blood:
+		elif d.blood:
+			var fade: float=clampf(float(d.life)/0.18,0.0,1.0)
+			var stretch: float=clampf(v.length()/2.0,1.0,2.2)
+			node.scale=Vector3(float(d.size)*0.78,float(d.size)*0.78,float(d.size)*stretch)*lerpf(0.62,1.0,fade)
+		else:
 			node.scale = Vector3.ONE*float(d.size)*clampf(float(d.life)/0.35,0.0,1.0)
