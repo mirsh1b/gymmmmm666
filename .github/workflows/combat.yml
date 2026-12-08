@@ -32,6 +32,11 @@ jobs:
           set -o pipefail
           Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_test.gd 2>&1 | tee /tmp/combat.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/combat.log; then exit 1; fi
+      - name: Combat world integration
+        run: |
+          set -o pipefail
+          Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_world_test.gd 2>&1 | tee /tmp/combat-world.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/combat-world.log; then exit 1; fi
       - name: Startup regression
         run: |
           set -o pipefail

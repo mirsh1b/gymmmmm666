@@ -1,20 +1,20 @@
 extends Node
 const Fighter = preload("res://combat_fighter.gd")
-const Animation = preload("res://combat_animation.gd")
+const CombatPose = preload("res://combat_animation.gd")
 const HUD = preload("res://combat_hud.gd")
 const Athlete = preload("res://athlete.gd")
 const Train = preload("res://npc_training.gd")
+const Cosmetics = preload("res://cosmetic_catalog.gd")
 const RADIUS = 2.45
 const ROUND_TIME = 90.0
 const BODY_GAP = 0.72
 var game: Node
-var hud: CanvasLayer
+var hud: HUD
 var active := false
 var player := Fighter.new()
 var enemy := Fighter.new()
 var opponent: Athlete
 var ring: MeshInstance3D
-var hidden_npc: Node3D
 var enemy_profile: Dictionary = {}
 var center := Vector3.ZERO
 var return_position := Vector3.ZERO
@@ -39,8 +39,13 @@ func setup(owner_game: Node) -> void:
 	add_child(hud)
 	rng.randomize()
 
+func roster() -> Array:
+	if is_instance_valid(game.online_connection):
+		return game.online_connection.npc_profiles if game.online_connection.ready_online and not game.npc_crowd.authority else (game.npc_crowd.profiles if game.online_connection.ready_online else [])
+	return game.npc_crowd.profiles
+
 func can_start() -> bool:
-	return is_instance_valid(game) and game.session_ready and not active and not is_instance_valid(game.online_connection) and not game.mounted and not game.wardrobe_open and game.watch_id<0 and game.death_time<=0.0 and game.slip_time<=0.0 and not game.tree_panel.visible and not game.record_book.visible and not game.visual_settings.visible and not game.npc_dialogue.visible and not game.npc_crowd.duel_active() and not game.npc_crowd.profiles.is_empty()
+	return is_instance_valid(game) and game.session_ready and not active and not game.mounted and not game.wardrobe_open and game.watch_id<0 and game.death_time<=0.0 and game.slip_time<=0.0 and not game.tree_panel.visible and not game.record_book.visible and not game.visual_settings.visible and not game.npc_dialogue.visible and not game.npc_crowd.duel_active() and game.npc_crowd.valid_profiles(roster())
 
 func tell(value: String) -> void:
 	game.toast = value
@@ -88,8 +93,8 @@ func draw_ring() -> void:
 
 func start() -> bool:
 	if not can_start():
-		if is_instance_valid(game.online_connection):
-			tell("Спарринг 1.0 доступен в одиночной игре.")
+		if is_instance_valid(game.online_connection) and not game.online_connection.ready_online:
+			tell("Сначала дождись подключения к общему двору.")
 		return false
 	var arena: Variant = find_arena()
 	if arena==null:
@@ -99,7 +104,7 @@ func start() -> bool:
 	var id: int = game.npc_crowd.nearest_conversation(game.athlete.position,3.0)
 	if id<0:
 		id = 0
-	enemy_profile = game.npc_crowd.profiles[id].duplicate(true)
+	enemy_profile = roster()[id].duplicate(true)
 	var enemy_stats: Dictionary = enemy_profile.duplicate(true)
 	enemy_stats.mass = Train.mass(enemy_profile)
 	enemy.configure(enemy_stats)
@@ -113,14 +118,14 @@ func start() -> bool:
 	game.net_walk_speed = 0.0
 	game.effort_touch = false
 	game.control_touch = false
-	if id<game.npc_crowd.actors.size():
-		hidden_npc = game.npc_crowd.actors[id]
-		hidden_npc.hide()
+	# A private practice instance: shared NPCs keep simulating and syncing.
+	game.npc_crowd.hide()
+	for remote in game.remote_players.values():
+		remote.hide()
 	opponent = Athlete.new()
 	game.add_child(opponent)
 	opponent.anatomical_model.set_hairstyle(int(enemy_profile.get("hair",2)))
-	if is_instance_valid(hidden_npc):
-		opponent.anatomical_model.set_outfit(hidden_npc.get("current_outfit"))
+	opponent.anatomical_model.set_outfit(Cosmetics.npc_outfit(enemy_profile))
 	game.athlete.position = center+Vector3(-0.88,0,0)
 	opponent.position = center+Vector3(0.88,0,0)
 	game.athlete.rotation.y = -PI*0.5
@@ -132,7 +137,7 @@ func start() -> bool:
 	result_clock = 0.0
 	round_left = ROUND_TIME
 	result = ""
-	note = "Соперник: реальные показатели спортсмена"
+	note = "Личная тренировка · реальные показатели NPC"
 	note_time = 2.0
 	ai_wait = 0.65
 	ai_guard = 0.0
@@ -164,9 +169,9 @@ func stop() -> void:
 	if is_instance_valid(ring):
 		ring.hide()
 		ring.queue_free()
-	if is_instance_valid(hidden_npc):
-		hidden_npc.show()
-	hidden_npc = null
+	game.npc_crowd.show()
+	for remote in game.remote_players.values():
+		remote.show()
 	game.athlete.position = return_position
 	game.athlete.rotation.y = return_yaw
 	game.athlete.walk(0.0,0.0,game.growth)
@@ -211,6 +216,12 @@ func handle_input(event: InputEvent) -> bool:
 			requested = Fighter.QUICK
 		return true
 	return false
+
+func network_position() -> Vector3:
+	return return_position if active else game.athlete.position
+
+func network_yaw() -> float:
+	return return_yaw if active else game.athlete.rotation.y
 
 func movement() -> Vector3:
 	var d := Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
@@ -304,6 +315,9 @@ func finish_round() -> void:
 func step(dt: float) -> void:
 	if not active:
 		return
+	if is_instance_valid(game.online_connection) and not game.online_connection.ready_online:
+		stop()
+		return
 	clock += dt
 	var p_speed := 0.0
 	var e_speed := 0.0
@@ -331,8 +345,8 @@ func step(dt: float) -> void:
 			finish_round()
 	else:
 		result_clock += dt
-	Animation.pose(game.athlete,player,game.growth,clock,p_speed,dt,1.0,result_clock)
-	Animation.pose(opponent,enemy,enemy_profile.growth,clock+0.7,e_speed,dt,1.0,result_clock)
+	CombatPose.pose(game.athlete,player,game.growth,clock,p_speed,dt,1.0,result_clock)
+	CombatPose.pose(opponent,enemy,enemy_profile.growth,clock+0.7,e_speed,dt,1.0,result_clock)
 	game.courtyard_audio.walk(dt,p_speed,game.athlete.position)
 	game.courtyard_audio.exert(dt,game.athlete.position+Vector3(0,1.3,0),false,0.0)
 	game.yard.target = (game.athlete.position+opponent.position)*0.5+Vector3(0,1.05,0)

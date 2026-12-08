@@ -653,8 +653,6 @@ func walk_step(dt: float) -> void:
 
 # Network updates stay independent of physics/menu early returns.
 func _process(delta: float) -> void:
-	if is_instance_valid(combat) and combat.active:
-		return
 	if record_popup_time>0.0:
 		record_popup_time=maxf(0.0,record_popup_time-delta)
 		if is_instance_valid(record_popup):
@@ -681,7 +679,8 @@ func _process(delta: float) -> void:
 			humans.append(station_id)
 		npc_crowd.step(delta,humans)
 		update_racks()
-		update_npc_features(delta)
+		if not combat.active:
+			update_npc_features(delta)
 		if npc_dialogue.visible and not npc_crowd.can_converse(npc_dialogue.target_id,athlete.position,3.8):
 			npc_dialogue.close_dialogue()
 			toast="Спортсмен отошёл. Подойди снова, чтобы поговорить."
@@ -708,17 +707,19 @@ func _process(delta: float) -> void:
 			var remote := RemoteAthlete.new()
 			add_child(remote)
 			remote_players[id] = remote
+		remote_players[id].visible = not combat.active
 		remote_players[id].set_snapshot(online_connection.players[id], str(id))
 		remote_players[id].set_outfit(online_connection.outfits.get(id,[]))
 		remote_players[id].set_motion(online_connection.player_motion.get(id,{}))
 		remote_players[id].actor.set_bench_stack(online_connection.player_plates.get(id,null),float(online_connection.players[id][9]))
-	var p := athlete.position
+	# Private practice never publishes the arena position or fight animation.
+	var p := combat.network_position()
 	var airborne := -1.0
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
-	var walking := net_walk_speed if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not visual_settings.visible and not npc_dialogue.visible and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
+	var walking := net_walk_speed if not combat.active and not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not visual_settings.visible and not npc_dialogue.visible and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
 	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock}, "state": [
-		p.x, p.y, p.z, wrapf(athlete.rotation.y, -PI, PI), int(mounted), exercise,
+		p.x, p.y, p.z, wrapf(combat.network_yaw(), -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
 		mass, grip, int(bench_failed), clampf(mount_blend, 0.0, 1.0), growth,
 		hairstyle, airborne, walking, reps, hold_time

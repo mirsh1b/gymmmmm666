@@ -80,7 +80,7 @@ func _ready() -> void:
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(middle)
-	var title := make_label(middle,"СПАРРИНГ",18)
+	var title := make_label(middle,"ЛИЧНЫЙ СПАРРИНГ",18)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	verdict = make_label(middle,"",23)
 	verdict.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -105,5 +105,5 @@ func render(p, e, enemy: String, note: String, result: String, seconds: float) -
 	enemy_health.value = e.health
 	enemy_stamina.max_value = e.max_stamina
 	enemy_stamina.value = e.stamina
-	verdict.text = result if not result.is_empty() else "%02d:%02d" % [int(seconds)/60,int(seconds)%60]
+	verdict.text = result if not result.is_empty() else "%02d:%02d" % [floori(seconds/60.0),int(seconds)%60]
 	details.text = note
