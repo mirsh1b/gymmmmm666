@@ -1393,7 +1393,12 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	else:
 		exercise_dynamics.reset()
 	if mount<1.0:
-		target = blend_targets(mount_source if not mount_source.is_empty() else standing_targets(),target,mount,PI if exercise==6 and is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0)
+		var source: Dictionary=mount_source if not mount_source.is_empty() else standing_targets()
+		if exercise==6:
+			var turn: float=PI if is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0
+			target=bench_mount_targets(source,target,mount,bench_entry_style,turn)
+		else:
+			target=blend_targets(source,target,mount)
 	var render_ex: int = exercise
 	var render_grip: int = grip
 	var render_contact: float = mount
