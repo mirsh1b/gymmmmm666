@@ -27,16 +27,16 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp/godot
           chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
-      - name: Import project
-        run: |
-          set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
       - name: Test automatic update manifest and file integrity
         run: |
           set -o pipefail
           timeout 60s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/desktop_update_test.gd 2>&1 | tee /tmp/desktop-update.log
           if grep -E "SCRIPT ERROR:|Parse Error:|ERROR:" /tmp/desktop-update.log; then exit 1; fi
+      - name: Import project
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
       - name: Test animated startup showcase
         run: |
           set -o pipefail
