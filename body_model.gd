@@ -1035,6 +1035,13 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 			var motion: float=clampf(float(gait["exercise_speed"])/2.0,-1.0,1.0)
 			var mid: float=sin(PI*clampf(float(gait.get("exercise_phase",0.0)),0.0,1.0))
 			pole+=x*motion*mid*0.08+back*absf(motion)*mid*0.055
+			# Near-limit repetitions subtly recruit shoulder/elbow drive during
+			# ascent only. The existing IK still enforces the wrist and arm lengths.
+			var strain: float=clampf(float(gait.get("exercise_strain",0.0)),0.0,1.0)
+			var ascent: float=clampf(float(gait.get("exercise_ascent",0.0)),0.0,1.0)
+			var grind: float=strain*ascent*mid*mid
+			if exercise in [0,1,5,6]:
+				pole+=x*grind*(0.14 if exercise==6 else 0.10)+back*grind*0.04
 		var relaxed_pole: Vector3 = back*0.4+x*0.18
 		if use_gait_arms:
 			relaxed_pole = gait["arm_poles"][i]

@@ -17,12 +17,26 @@ var weight_ready:=false
 # absolute strength or body size. This channel never changes rep physics.
 var strength_ratio: float=1.65
 var strain_blend: float=0.0
+var breath_phase: float=0.0
+var breath_level: float=0.0
+var drive_blend: float=0.0
+var shake_gain: float=0.0
 
 static func clean_ratio(value: float) -> float:
 	return clampf(value,0.0,4.0) if is_finite(value) else 1.65
 
 static func strain_for_ratio(value: float) -> float:
 	return 1.0-smoothstep(0.90,1.65,clean_ratio(value))
+
+static func sticking_window(p: float) -> float:
+	return smoothstep(0.08,0.36,p)*(1.0-smoothstep(0.48,0.92,p))
+
+func bench_shake(p: float) -> Vector2:
+	# One common displacement for the bar and both hands. Never rotate or
+	# independently jitter the hands, and leave the chest/lockout exact.
+	var envelope:=sin(PI*clampf(p,0.0,1.0))
+	var amount:=shake_gain*envelope*envelope*0.0035
+	return Vector2(sin(clock*TAU*4.3),sin(clock*TAU*5.7+0.4))*amount
 
 func bench_path(p: float) -> float:
 	# A near-limit press drifts slightly toward the rack through the sticking
@@ -34,11 +48,11 @@ func apply_strength_style(out: Dictionary,p: float) -> void:
 	if strain_blend<=0.00001:
 		return
 	var envelope:=sin(PI*clampf(p,0.0,1.0))
-	var sticking:=smoothstep(0.08,0.36,p)*(1.0-smoothstep(0.48,0.92,p))
+	var sticking:=sticking_window(p)
 	var grind:=strain_blend*envelope
 	# Visible effort builds around the sticking point, settles at lockout,
 	# and is deterministic even when pose updates are throttled.
-	var drive:=strain_blend*sticking
+	var drive:=strain_blend*sticking*lerpf(0.30,1.0,drive_blend)
 	var shoulder: Vector3=out.shoulder
 	var hip: Vector3=out.hip
 	var angle:=0.0
@@ -96,6 +110,10 @@ func reset(ex: int,p: float) -> void:
 	acceleration=0.0
 	brace=0.0
 	strain_blend=strain_for_ratio(strength_ratio)
+	breath_phase=0.0
+	breath_level=0.0
+	drive_blend=0.0
+	shake_gain=0.0
 	clock=0.0
 	weight_angle=0.0
 	weight_velocity=0.0
@@ -116,6 +134,22 @@ func step(ex: int,p: float,dt: float,form: float,sway: float,mass: float,mounted
 	previous=p
 	var difficulty:=clampf((1.0-form)*0.75+absf(sway)*0.32+mass/180.0+strain_blend*0.45,0.0,1.0)
 	var moving:=smoothstep(0.01,0.65,absf(speed))
+	# Smooth phase direction through pauses/reversals. Ascending effort braces
+	# the trunk, eccentric motion restores breath; statics breathe continuously.
+	var ascent:=smoothstep(0.025,0.30,speed)
+	var descent:=smoothstep(0.025,0.30,-speed)
+	drive_blend=lerpf(drive_blend,ascent,1.0-exp(-dt*9.0))
+	breath_phase=fposmod(breath_phase+dt*TAU*lerpf(0.26,0.47,strain_blend),TAU)
+	var breathing:=sin(breath_phase)
+	if ex in [0,1,2,5,6,17,18,19,21]:
+		var inhale:=sin(PI*clampf(p,0.0,1.0))
+		breathing=lerpf(breathing,inhale,descent*0.82)
+		breathing*=1.0-ascent*lerpf(0.40,0.82,strain_blend)
+	breath_level=lerpf(breath_level,breathing,1.0-exp(-dt*8.0))
+	var tension:=strain_blend*maxf(sticking_window(p)*drive_blend,0.16*moving)
+	if ex in [3,4,10,11,12,13,14,15,16,20,21]:
+		tension=maxf(tension,strain_blend*smoothstep(0.72,1.0,p)*0.55)
+	shake_gain=lerpf(shake_gain,tension,1.0-exp(-dt*10.0))
 	var effort:=clampf(0.34+0.34*moving+0.23*difficulty+0.16*smoothstep(0.05,0.75,speed),0.0,1.0)
 	if ex in [3,4,10,11,12,13,14,15,16,20,21]:
 		effort=maxf(effort,0.30+0.59*p+0.10*difficulty)
@@ -126,13 +160,13 @@ func step(ex: int,p: float,dt: float,form: float,sway: float,mass: float,mounted
 	brace=lerpf(brace,effort,1.0-exp(-dt*(13.0 if effort>brace else 6.0)))
 
 func breath() -> float:
-	return sin(clock*TAU/3.5)*(1.0-brace*0.62)
+	return breath_level*(1.0-brace*0.62)
 
 func lag() -> float:
 	return clampf(speed/2.0+acceleration/32.0,-1.0,1.0)
 
 func tremor(form: float,sway: float) -> float:
-	var strain:=clampf((1.0-form)*1.3+absf(sway)*0.42+strain_blend*0.50,0.0,1.0)
+	var strain:=clampf((1.0-form)*1.3+absf(sway)*0.42+shake_gain*0.50,0.0,1.0)
 	# Two low-amplitude oscillations, no arbitrary per-frame random noise.
 	return (0.65*sin(clock*TAU*4.3)+0.35*sin(clock*TAU*6.7+0.6))*strain
 
@@ -204,7 +238,7 @@ func pose_overlay(target: Dictionary,p: float,form: float,sway: float) -> Dictio
 	out.pitch=[foot,foot]
 	apply_strength_style(out,p)
 	# The IK solver still owns all limb lengths and palm contact constraints.
-	out.gait={"exercise_drive":brace,"exercise_speed":speed,"exercise_phase":p}
+	out.gait={"exercise_drive":brace,"exercise_speed":speed,"exercise_phase":p,"exercise_strain":strain_blend,"exercise_ascent":drive_blend}
 	return out
 
 func pendulum(anchor: Vector3,dt: float,mass: float) -> float:
