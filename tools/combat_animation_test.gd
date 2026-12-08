@@ -231,6 +231,14 @@ func _run() -> void:
 	contact_rig.resist_hand(actor,1,wrist+Vector3.BACK*0.055,Vector3.BACK,wrist)
 	check(contact_rig.contact_count==prior_count+1,"Hand contact constraint created")
 	check((contact_rig.frame*contact_rig.points[10]).z>=wrist.z+0.05,"Hand is projected outside contact plane")
+	var anchor:=wrist+Vector3.BACK*0.055
+	contact_rig.resist_hand(actor,1,anchor,Vector3.BACK,wrist,{"shape":0,"along":0.5,"anchor":anchor,"target_basis":Basis.IDENTITY})
+	var plane_before: Vector3=contact_rig.hand_contacts[1].point
+	var shift:=Vector3(0.03,0,0.04)
+	contact_rig.follow_contacts({"basis":Basis.IDENTITY,"shapes":[{"a":anchor+shift-Vector3.UP*0.1,"b":anchor+shift+Vector3.UP*0.1}]})
+	check(Vector3(contact_rig.hand_contacts[1].point).is_equal_approx(plane_before+shift),"Contact plane follows moving anatomical anchor")
+	contact_rig.follow_contacts({"basis":Basis.IDENTITY,"shapes":[{"a":anchor+Vector3.RIGHT,"b":anchor+Vector3.RIGHT}]})
+	check(contact_rig.hand_contacts[1].is_empty(),"Large target departure releases contact")
 	var prior_impulse: int=contact_rig.impulse_count
 	contact_rig.impact(Vector3.BACK,11.0,false,false,contact_rig.points[10])
 	check(contact_rig.impulse_count==prior_impulse+1,"Localized impact reaches rig")
