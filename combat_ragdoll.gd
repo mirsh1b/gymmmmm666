@@ -29,6 +29,10 @@ var fallen:=false
 # Temporary contact plane for the striking hand, in world coordinates.
 var hand_contacts: Array[Dictionary]=[{},{}]
 var contact_count:=0
+var ring_center:=Vector3.ZERO
+var ring_half:=0.0
+var ring_contact_count:=0
+var ring_segments: Array=[]
 
 func add_link(a: int,b: int,stiffness: float=1.0) -> void:
 	links.append([a,b,points[a].distance_to(points[b]),stiffness])
@@ -40,6 +44,8 @@ func setup(actor,muscles: Array,impulse: Vector3=Vector3.ZERO,heavy: bool=false)
 		return
 	model.update_growth(muscles)
 	frame=actor.global_transform
+	if actor.has_meta("boxing_arena_center"):
+		set_ring(Vector3(actor.get_meta("boxing_arena_center")),3.2)
 	points=sample(source)
 	old=points.duplicate()
 	goals=points.duplicate()
@@ -253,6 +259,53 @@ func floor_contact(i: int) -> void:
 	points[i].y=floor_y
 	old[i]=points[i]-Vector3(velocity.x*0.62,maxf(0.0,-velocity.y)*0.07,velocity.z*0.62)
 
+# Rings are built from boxes, not Godot collision bodies. Reproduce the
+# visible ropes/posts as world-space capsules for the physical particles.
+# The two-meter entrances remain open; only fighters get these constraints.
+func set_ring(center: Vector3,half: float) -> void:
+	ring_center=center
+	ring_half=half
+	ring_segments.clear()
+	for x in [-half,half]:
+		for z in [-half,half]:
+			var p:=center+Vector3(x,0,z)
+			ring_segments.append([p,p+Vector3.UP*1.52,0.12])
+		for h in [0.42,0.85,1.25]:
+			ring_segments.append([center+Vector3(x,h,-half),center+Vector3(x,h,half),0.032])
+	for z in [-half,half]:
+		for sign_value in [-1.0,1.0]:
+			for h in [0.42,0.85,1.25]:
+				ring_segments.append([center+Vector3(sign_value,h,z),center+Vector3(sign_value*half,h,z),0.032])
+
+func ring_contact(i: int) -> void:
+	if ring_segments.is_empty():
+		return
+	var world: Vector3=frame*points[i]
+	var prior: Vector3=frame*old[i]
+	var relative:=world-ring_center
+	if maxf(absf(relative.x),absf(relative.z))<ring_half-0.31 or world.y>1.82:
+		return
+	var radius: float=float(RADII[i])
+	for segment in ring_segments:
+		var a: Vector3=segment[0]
+		var b: Vector3=segment[1]
+		var limit: float=radius+float(segment[2])
+		var nearest:=Geometry3D.get_closest_point_to_segment(world,a,b)
+		var offset:=world-nearest
+		var distance:=offset.length()
+		if distance>=limit:
+			continue
+		var normal:=offset/distance if distance>0.00001 else (prior-nearest).normalized()
+		if normal.length_squared()<0.001:
+			normal=(ring_center-world).normalized()
+		var velocity:=world-prior
+		world=nearest+normal*limit
+		var inward:=minf(0.0,velocity.dot(normal))
+		prior=world-(velocity-normal*inward)*0.68
+		ring_contact_count+=1
+	points[i]=frame.affine_inverse()*world
+	old[i]=frame.affine_inverse()*prior
+
 func substep() -> void:
 	step_count+=1
 	for side in range(2):
@@ -302,6 +355,12 @@ func substep() -> void:
 				project_hand(side,0.35)
 			for i in range(points.size()):
 				floor_contact(i)
+
+	# One cheap broad-phase contact pass after structural constraints.
+	if not ring_segments.is_empty():
+		for i in range(points.size()):
+			ring_contact(i)
+			floor_contact(i)
 
 func advance(dt: float) -> void:
 	if points.size()!=15:

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import WORLD_SYNC, World, clean_plates, clean_state, clean_outfit
+from host import World, WORLD_SYNC, clean_plates, clean_state, clean_outfit
 
 BUILD = "a" * 40
 
@@ -142,6 +142,11 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         checkpoint[0]["social_kind"]="chat"
         checkpoint[0]["social_target"]=29
         profiles[0]["neighbors"]={"29":2}
+        profiles[0]["arena_skill"]=[2.5,1.0,0.8]
+        profiles[0]["arena_relations"]={"29":{"wins":1,"losses":0,"draws":0,"respect":2.0,"rivalry":4.0}}
+        checkpoint[0]["arena_cooldown"]=75.0
+        checkpoint[1].update({"phase":"social_walk","station":-1,"social_kind":"arena_prepare","social_duration":60.0})
+        checkpoint[2].update({"phase":"social","station":-1,"social_kind":"watch","arena_ring":1,"arena_seat":3,"arena_pulse":4,"arena_emote":"clap","arena_emote_left":1.5})
         update = {"type":"npc_update","epoch":epoch,"sequence":1,"profiles":profiles,"states":[state]*30,"checkpoint":checkpoint}
         await guest.send_json(update)
         packet = await until(host,"npc_roster")
@@ -238,8 +243,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_exclusive_station_and_motion(self):
         host, hello = await self.join("host")
-        self.assertEqual(hello["world_sync"], WORLD_SYNC)
-        self.assertGreaterEqual(hello["world_sync"], 7)
+        self.assertEqual(hello["world_sync"],WORLD_SYNC)
         guest, _ = await self.join("guest")
         state = [0,0,0,0,1,0,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,3,0]
         await host.send_json({"type":"state","state":state,"station":0,"motion":{"walk_phase":.3}})

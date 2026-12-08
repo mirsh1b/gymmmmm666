@@ -190,6 +190,8 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	opponent.set_meta("boxing_root_velocity",Vector3.ZERO)
 	if game.athlete.has_meta("combat_ragdoll"):
 		game.athlete.remove_meta("combat_ragdoll")
+	game.athlete.set_meta("boxing_arena_center",center)
+	opponent.set_meta("boxing_arena_center",center)
 	game.athlete.walk(0.0,0.0,game.growth)
 	opponent.walk(0.0,0.0,enemy_profile.growth)
 	CombatPose.pose(game.athlete,player,game.growth,0.0,0.0,1.0/60.0,1.0,0.0)
@@ -248,6 +250,8 @@ func stop() -> void:
 	arena_slot=-1
 	if game.athlete.has_meta("combat_ragdoll"):
 		game.athlete.remove_meta("combat_ragdoll")
+	if game.athlete.has_meta("boxing_arena_center"):
+		game.athlete.remove_meta("boxing_arena_center")
 	game.athlete.position = return_position
 	game.athlete.rotation.y = return_yaw
 	game.athlete.walk(0.0,0.0,game.growth)
