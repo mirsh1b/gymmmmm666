@@ -2,6 +2,7 @@ extends Control
 signal slot_selected(slot: int)
 signal connect_requested(link: String)
 signal offline_requested
+signal quit_requested
 signal host_requested(address: String,port: int)
 var local_hosting:=false
 var guest_invitation:=""
@@ -90,7 +91,7 @@ func _ready() -> void:
 			if host_available:
 				action(head,"Создать сервер",open_host,true)
 			action(head,"Подключиться",open_connection)
-	action(head, "Выйти из игры", func(): get_tree().quit())
+	action(head, "Выйти из игры", func(): quit_requested.emit())
 	text_label(content, "Выбери сохранение", 24)
 	text_label(content, "Три независимых спортсмена. Прогресс сохраняется автоматически.  Клавиши 1–3 — выбор слота.", 15, "#aaaaaa")
 	var scroll := ScrollContainer.new()
@@ -199,6 +200,8 @@ func delete_confirmed() -> void:
 	refresh()
 
 func open_connection() -> void:
+	if cards.process_mode==Node.PROCESS_MODE_DISABLED:
+		return
 	if is_instance_valid(connection_dialog):
 		connection_dialog.popup_centered(Vector2i(640,180))
 		return

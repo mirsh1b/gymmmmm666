@@ -15,9 +15,11 @@ var online: OnlineClient
 var connection_screen: Label
 const LocalHost=preload("res://pc_local_host.gd")
 var local_host: LocalHost
+var quitting := false
 
 func _ready() -> void:
 	if Desktop.native_display():
+		get_tree().auto_accept_quit=false
 		add_child(Desktop.new())
 		local_host=LocalHost.new()
 		add_child(local_host)
@@ -29,6 +31,34 @@ func _ready() -> void:
 		online.connect_browser()
 	else:
 		build_menu()
+
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and Desktop.native_display():
+		request_quit()
+
+func request_quit() -> void:
+	if quitting or starting:
+		return
+	quitting=true
+	if is_instance_valid(game):
+		await game.leave_to_menu()
+		await get_tree().process_frame
+		if is_instance_valid(game):
+			quitting=false
+			return
+	if is_instance_valid(online) and not online.pending_operations.is_empty():
+		if not await online.wait_for_saves(online.save_error_revision):
+			if is_instance_valid(menu):
+				menu.notice.text="Сохранение не подтверждено. Восстанови связь перед выходом."
+			quitting=false
+			return
+	if is_instance_valid(local_host):
+		local_host.request_stop()
+		# Let the server flush its world and close peer sessions; bounded wait.
+		var deadline:=Time.get_ticks_msec()+8000
+		while local_host.state!="idle" and Time.get_ticks_msec()<deadline:
+			await get_tree().process_frame
+	get_tree().quit()
 
 func setup_connection() -> void:
 	connection_screen = Label.new()
@@ -46,7 +76,7 @@ func setup_connection() -> void:
 	online.saves_confirmed.connect(online_saves_confirmed)
 
 func start_local_host(address: String,port: int) -> void:
-	if not is_instance_valid(local_host) or is_instance_valid(online) or starting or is_instance_valid(game):
+	if quitting or not is_instance_valid(local_host) or is_instance_valid(online) or starting or is_instance_valid(game):
 		return
 	var error:=local_host.launch(address,port)
 	if not error.is_empty():
@@ -69,7 +99,7 @@ func local_host_stopped() -> void:
 		menu.notice.text="Сервер остановлен. Сетевые сохранения сохранены отдельно."
 
 func connect_desktop(link: String) -> void:
-	if OS.has_feature("web") or starting or is_instance_valid(game) or is_instance_valid(online):
+	if quitting or OS.has_feature("web") or starting or is_instance_valid(game) or is_instance_valid(online):
 		return
 	if is_instance_valid(local_host) and local_host.state in ["starting","stopping"]:
 		return
@@ -85,7 +115,7 @@ func connect_desktop(link: String) -> void:
 	online.connect_to_world(str(parsed.url),str(parsed.key),build)
 
 func offline_menu() -> void:
-	if is_instance_valid(game) or starting:
+	if quitting or is_instance_valid(game) or starting:
 		return
 	if is_instance_valid(online):
 		# Do not leave while a save acknowledgment is outstanding.
@@ -160,13 +190,14 @@ func build_menu() -> void:
 	if menu.local_hosting:
 		menu.guest_invitation=local_host.invitation
 	menu.host_requested.connect(start_local_host)
+	menu.quit_requested.connect(request_quit)
 	menu.connect_requested.connect(connect_desktop)
 	menu.offline_requested.connect(offline_menu)
 	menu.slot_selected.connect(start_slot)
 	add_child(menu)
 
 func start_slot(slot: int) -> void:
-	if starting or is_instance_valid(game) or menu.cards.process_mode==Node.PROCESS_MODE_DISABLED or not menu.store.valid_slot(slot):
+	if quitting or starting or is_instance_valid(game) or menu.cards.process_mode==Node.PROCESS_MODE_DISABLED or not menu.store.valid_slot(slot):
 		return
 	starting = true
 	menu.notice.text = "Загрузка спортсмена %02d…" % (slot + 1)

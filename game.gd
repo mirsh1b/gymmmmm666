@@ -297,6 +297,8 @@ func _ready() -> void:
 	athlete = Athlete.new()
 	add_child(athlete)
 	athlete.set_height_cm(height_cm)
+	# The owner inspects this athlete up close; Ultra uses the dense mesh.
+	athlete.anatomical_model.set_high_geometry(true)
 	athlete.anatomical_model.set_physique(physique,growth)
 	if is_instance_valid(online_connection) and online_connection.role == "guest":
 		walk_pos.x = 1.6

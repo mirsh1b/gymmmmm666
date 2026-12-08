@@ -7,6 +7,13 @@ const BONES = ["torso", "head", "upper_r", "fore_r", "hand_r", "thigh_r", "shin_
 var loaded: bool = false
 var rig: Skeleton3D
 var body: MeshInstance3D
+const Subdivision=preload("res://physique_subdivision.gd")
+const Traits=preload("res://physique_traits.gd")
+static var shared_skin_microdetail: Texture2D
+var source_body_mesh: ArrayMesh
+var high_geometry:=false
+var skin_quality:=2
+var joint_bends:=Vector4.ZERO
 var rows: Array = []
 var faces: Array[PackedInt32Array] = []
 var rest_a: PackedVector3Array = PackedVector3Array()
@@ -270,6 +277,13 @@ func apply_skin_quality(detail: int, veins: bool) -> void:
 	var mat: ShaderMaterial = material_slots[0] as ShaderMaterial
 	mat.set_shader_parameter("detail_level",clampi(detail,0,3))
 	mat.set_shader_parameter("veins_enabled",veins)
+	skin_quality=clampi(detail,0,3)
+	if skin_quality>=3:
+		if shared_skin_microdetail==null:
+			shared_skin_microdetail=load("res://assets/body/skin_microdetail.tres") as Texture2D
+		mat.set_shader_parameter("skin_micro_map",shared_skin_microdetail)
+	if is_instance_valid(source_body_mesh):
+		assign_body_mesh(source_body_mesh)
 
 func set_injury_blood_visible(value: bool) -> void:
 	preferred_blood_visible=value
@@ -303,12 +317,18 @@ func set_face_identity(id: int) -> void:
 	face_identity=next
 	face_profile=NpcFaces.profile(next)
 	last_growth.clear()
+	refresh_shape_traits()
 	if not material_slots.is_empty():
 		var mat: ShaderMaterial=material_slots[0]
 		mat.set_shader_parameter("beard_style",int(face_profile[7]))
 		mat.set_shader_parameter("beard_color",NpcFaces.HAIR_COLORS[int(face_profile[8])])
 	if is_instance_valid(head_accessories):
 		head_accessories.set_face_identity(next)
+
+func refresh_shape_traits() -> void:
+	if not material_slots.is_empty():
+		var mat: ShaderMaterial=material_slots[0]
+		mat.set_shader_parameter("shape_traits",Traits.for_identity(face_identity,stature))
 
 func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	if identity>=0:
@@ -317,6 +337,7 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	if next==physique:
 		return
 	physique=next
+	refresh_shape_traits()
 	if not material_slots.is_empty():
 		var mat: ShaderMaterial=material_slots[0]
 		mat.set_shader_parameter("skin_filter",Physique.TONES[int(physique.tone)])
@@ -379,6 +400,7 @@ func refresh_muscle_uniforms(force: bool=false) -> void:
 	var right_tissue:=tissue.packed_side(1,physique.groups,density_radius())
 	packed.append(left_tissue)
 	packed.append(right_tissue)
+	packed.append(joint_bends)
 	if not force and packed==last_muscle_uniforms:
 		return
 	last_muscle_uniforms=packed
@@ -387,6 +409,7 @@ func refresh_muscle_uniforms(force: bool=false) -> void:
 		mat.set_shader_parameter("muscle_%d"%i,packed[i])
 		mat.set_shader_parameter("activation_%d"%i,packed[5+i])
 	mat.set_shader_parameter("sweat",sweat)
+	mat.set_shader_parameter("joint_bends",joint_bends)
 	for i in range(7):
 		mat.set_shader_parameter("tissue_l%d"%i,left_tissue[i])
 		mat.set_shader_parameter("tissue_r%d"%i,right_tissue[i])
@@ -493,6 +516,7 @@ func set_stature(value: float) -> void:
 		stature=next
 		radius_density=pow(stature,-1.5)
 		last_growth.clear()
+		refresh_shape_traits()
 
 # At fixed mass and similar body composition the cross-sectional area
 # varies inversely with height; local coordinates are also scaled by height.
@@ -721,10 +745,21 @@ func update_growth(g: Array) -> void:
 		shape_cache.erase(oldest)
 	assign_body_mesh(mesh)
 
+func set_high_geometry(value: bool) -> void:
+	if high_geometry==value:
+		return
+	high_geometry=value
+	if is_instance_valid(source_body_mesh):
+		assign_body_mesh(source_body_mesh)
+
 func assign_body_mesh(mesh: ArrayMesh) -> void:
-	body.mesh = mesh
+	source_body_mesh=mesh
+	var chosen: ArrayMesh=Subdivision.refined(mesh) if high_geometry and skin_quality>=3 else mesh
+	if body.mesh==chosen:
+		return
+	body.mesh = chosen
 	# All clothing, pump and detail settings remain per-instance.
-	for surface in range(mesh.get_surface_count()):
+	for surface in range(chosen.get_surface_count()):
 		body.set_surface_override_material(surface,material_slots[surface])
 
 func basis_along(a: Vector3,b: Vector3,reference: Vector3) -> Basis:
@@ -938,6 +973,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	for i in range(16):
 		muscle_flex[i]=clampf(float(effort[Physique.SOURCE[i]])*exertion*1.65,0.0,1.0)
 	var tissue_motion: Array=[]
+	var bends:=Vector4.ZERO
 	var wrist_goals: Array[Vector3] = []
 	var directions: Array[Vector3] = []
 	var palms: Array[Vector3] = []
@@ -1137,11 +1173,14 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var shin: Vector3=(leg[1]-leg[0]).normalized()
 		var elbow_angle:=acos(clampf(upper_axis.dot(fore_axis_flex),-1.0,1.0))/PI
 		var knee_angle:=acos(clampf(upper_leg.dot(shin),-1.0,1.0))/PI
+		bends[i]=elbow_angle
+		bends[i+2]=knee_angle
 		var elevation:=clampf((upper_axis.dot(up)+1.0)*0.5,0.0,1.0)
 		var hip_forward:=clampf(upper_leg.dot(-pelvis_back),-1.0,1.0)
 		var ankle_pitch:=clampf(float(foot_pitch[i]),-1.0,1.0) if foot_pitch.size()==2 else 0.0
 		var torso_flex:=clampf(up.dot(-Vector3.BACK),-1.0,1.0)
 		tissue_motion.append([elbow_angle,elevation,upper_axis.dot(-back),absf(upper_axis.dot(right)),knee_angle,hip_forward,ankle_pitch,torso_flex,clampf(twist*side,-1.0,1.0)])
+	joint_bends=bends
 	integrate_contraction(contraction_dt)
 	var held:=contact if exercise>=0 else clampf(float(gait.get("curl",0.0))*0.4,0.0,0.4)
 	# The active fighter uses the same physical axes as a KO, but keeps

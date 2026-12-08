@@ -21,6 +21,36 @@ class EmbeddedHostTest(unittest.IsolatedAsyncioTestCase):
         for addr in ("0.0.0.0","8.8.8.8","::1","192.168.300.2"):
             self.assertFalse(allowed_address(addr))
 
+    async def test_parent_exit_stops_host(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            control=root/"control"
+            control.mkdir()
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1",0))
+                port=sock.getsockname()[1]
+            parent=subprocess.Popen([sys.executable,"-c","import time; time.sleep(120)"])
+            helper=os.environ.get("DVOR_TEST_HELPER")
+            command=[helper] if helper else [sys.executable,str(Path(__file__).with_name("embedded_host.py"))]
+            proc=subprocess.Popen(command+["--bind","127.0.0.1","--port",str(port),
+                "--revision",BUILD,"--data",str(root/"world"),"--control",str(control),"--parent",str(parent.pid)])
+            try:
+                for _ in range(300):
+                    if (control/"status.json").exists():
+                        break
+                    if proc.poll() is not None:
+                        self.fail("Server quit before parent")
+                    await asyncio.sleep(.1)
+                self.assertEqual(json.loads((control/"status.json").read_text())["state"],"ready")
+                parent.terminate()
+                await asyncio.to_thread(parent.wait,10)
+                self.assertEqual(await asyncio.to_thread(proc.wait,20),0)
+            finally:
+                for process in (parent,proc):
+                    if process.poll() is None:
+                        process.kill()
+                        await asyncio.to_thread(process.wait,10)
+
     async def test_real_process_lifecycle(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
