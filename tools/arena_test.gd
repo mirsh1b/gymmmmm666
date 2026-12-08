@@ -111,7 +111,9 @@ func _run() -> void:
 	model.set_injury_blood_visible(false)
 	check(model.material_slots[0].get_shader_parameter("injury_blood_visible")==false and model.face_damage==bruises,"Blood toggle preserves injury state")
 	model.set_injury_blood_visible(true)
-	check(bout.frame()[0].size()==10 and bout.frame()[0][9]==model.face_damage,"Arena wire carries injuries")
+	var packed: Array=bout.frame()[0]
+	check(packed.size()>=11 and packed[9]==model.face_damage,"Arena wire carries injuries")
+	check(int(packed[10])==bout.actors[0].height_cm,"Arena wire carries actual genetic height")
 	check(FaceDamage.severity(FaceDamage.recover(model.face_damage,30.0))<FaceDamage.severity(model.face_damage),"Injuries heal gradually")
 	# Complete the actual simulation rather than injecting a winner.
 	for step in range(60*100):
