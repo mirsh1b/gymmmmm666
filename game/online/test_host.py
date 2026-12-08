@@ -67,10 +67,12 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         self.temp.cleanup()
 
-    async def join(self, role, key=None, build=BUILD):
+    async def join(self, role, key=None, build=BUILD, session=None):
         ws = await self.client.ws_connect("/ws")
-        await ws.send_json({"type":"hello","protocol":1,
-                            "key":key or self.world.keys[role],"build":build})
+        hello = {"type":"hello","protocol":1,"key":key or self.world.keys[role],"build":build}
+        if session is not None:
+            hello["save_session"] = session
+        await ws.send_json(hello)
         return ws, await ws.receive_json(timeout=3)
 
     async def test_heartbeat_releases_idle_world_leases(self):
@@ -113,6 +115,42 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         left = await until(guest,"left")
         self.assertGreater(left["revision"],second["revision"])
         await guest.close()
+
+    async def test_out_of_order_save_replay_and_delete(self):
+        session = "b" * 32
+        host, _ = await self.join("host", session=session)
+        for op, slot, value in ((1,0,40),(2,0,55),(3,1,42)):
+            await host.send_json({"type":"save","slot":slot,"op":op,"data":sample(value)})
+            await until(host,"saved")
+        await host.send_json({"type":"save","slot":0,"op":1,"data":sample(40)})
+        await until(host,"saved")
+        self.assertEqual(self.world.profiles("host")[:2], [sample(55),sample(42)])
+        await host.send_json({"type":"delete","slot":0,"op":4})
+        await until(host,"saved")
+        await host.close()
+        for _ in range(100):
+            if "host" not in self.world.peers:
+                break
+            await asyncio.sleep(.01)
+        host, welcome = await self.join("host", session=session)
+        self.assertEqual(welcome["type"],"welcome")
+        await host.send_json({"type":"save","slot":0,"op":2,"data":sample(55)})
+        await until(host,"saved")
+        self.assertIsNone(self.world.profiles("host")[0])
+        await host.send_json({"type":"save","slot":0,"op":5,"data":sample(60)})
+        await until(host,"saved")
+        self.assertEqual(self.world.profiles("host")[0],sample(60))
+        await host.close()
+        for _ in range(100):
+            if "host" not in self.world.peers:
+                break
+            await asyncio.sleep(.01)
+        host, welcome = await self.join("host", session="c"*32)
+        self.assertEqual(welcome["type"],"welcome")
+        await host.send_json({"type":"save","slot":0,"op":1,"data":sample(65)})
+        await until(host,"saved")
+        self.assertEqual(self.world.profiles("host")[0],sample(65))
+        await host.close()
 
     async def test_heartbeat_roundtrip(self):
         host, response = await self.join("host")

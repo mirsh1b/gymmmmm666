@@ -38,6 +38,17 @@ func _run() -> void:
 	check(net.saves[0]==newest,"Rejected old operation must not overwrite newer pending save")
 	net.handle_packet({"type":"saved","op":4,"slot":0})
 	check(await net.wait_for_saves(net.save_error_revision),"Completed operations unblock the caller")
+	net.pending_operations[10]={"slot":0,"data":old}
+	net.pending_operations[11]={"slot":1,"data":old}
+	net.pending_operations[12]={"slot":0,"data":newest}
+	net.handle_packet({"type":"saved","op":12,"slot":0})
+	check(not net.pending_operations.has(10) and net.pending_operations.has(11),"New ack supersedes only older operations on the same slot")
+	net.handle_packet({"type":"saved","op":10,"slot":0})
+	check(net.confirmed_saves[0]==newest and net.saves[0]==newest,"Late ack cannot roll back confirmed progress")
+	var errors_before: int=net.save_error_revision
+	net.handle_packet({"type":"save_error","op":10,"slot":0})
+	check(net.save_error_revision==errors_before,"Superseded rejection cannot report a false save failure")
+	net.handle_packet({"type":"saved","op":11,"slot":1})
 	net.handle_packet({"type":"npc_roster","owner":"host","epoch":1,"sequence":5})
 	net.handle_packet({"type":"npc_duel_action","action":"request"})
 	net.handle_packet({"type":"npc_roster","owner":"guest","epoch":2,"sequence":0})

@@ -49,6 +49,7 @@ var hello_sent := false
 var connecting := false
 var elapsed := 0.0
 var operation := 0
+var save_session := ""
 var pending_operations: Dictionary = {}
 var confirmed_saves: Array = [null,null,null]
 var save_error_revision := 0
@@ -88,6 +89,14 @@ func connect_browser() -> void:
 	connect_to_world(url, key, build)
 
 func connect_to_world(url: String, token: String, version: String) -> void:
+	# Explicit new connection creates a new save stream. Automatic retries
+	# call open_socket() instead and keep this identifier and pending writes.
+	if not pending_operations.is_empty() and (url!=world_url or token!=key or version!=build):
+		connection_failed.emit("Есть неподтверждённые сохранения другого профиля.")
+		return
+	if save_session.is_empty() or pending_operations.is_empty():
+		save_session=Crypto.new().generate_random_bytes(16).hex_encode()
+		operation=0
 	key = token
 	build = version
 	world_url = url
@@ -194,7 +203,7 @@ func _process(dt: float) -> void:
 	if state == WebSocketPeer.STATE_OPEN:
 		if not hello_sent:
 			hello_sent = true
-			send({"type": "hello", "protocol": PROTOCOL, "key": key, "build": build})
+			send({"type": "hello", "protocol": PROTOCOL, "key": key, "build": build, "save_session":save_session})
 		var processed:=0
 		while peer.get_available_packet_count() > 0 and processed<PACKETS_PER_FRAME:
 			processed+=1
@@ -267,6 +276,31 @@ func apply_racks(data: Dictionary) -> void:
 		return
 	rack_revision=revision
 	rack_stacks=racks
+
+func refresh_optimistic_slot(slot: int) -> void:
+	saves[slot]=confirmed_saves[slot]
+	var newest: int=-1
+	for id in pending_operations:
+		var entry: Dictionary=pending_operations[id]
+		if int(entry.slot)==slot and int(id)>newest:
+			newest=int(id)
+			saves[slot]=entry.data
+
+func acknowledge_save(op: int,reported_slot: int) -> bool:
+	if not pending_operations.has(op):
+		return false
+	var entry: Dictionary=pending_operations[op]
+	var slot: int=int(entry.slot)
+	if slot!=reported_slot or slot<0 or slot>=3:
+		return false
+	confirmed_saves[slot]=entry.data
+	# Every operation contains a full slot (or deletion). Once a newer
+	# version is committed, older pending writes must never be replayed.
+	for id in pending_operations.keys():
+		if int(id)<=op and int(pending_operations[id].slot)==slot:
+			pending_operations.erase(id)
+	refresh_optimistic_slot(slot)
+	return true
 
 func handle_packet(data: Dictionary) -> void:
 	var kind:=str(data.get("type",""))
@@ -413,22 +447,18 @@ func handle_packet(data: Dictionary) -> void:
 			roster_changed.emit()
 		"saved":
 			var op := int(data.get("op",-1))
-			if pending_operations.has(op):
-				var entry: Dictionary = pending_operations[op]
-				confirmed_saves[int(entry.slot)] = entry.data
-				pending_operations.erase(op)
+			if not acknowledge_save(op,int(data.get("slot",-1))):
+				return
 			if pending_operations.is_empty():
 				retries=0
 				saves_confirmed.emit()
 		"save_error":
 			var op := int(data.get("op",-1))
-			if pending_operations.has(op):
-				var slot := int(pending_operations[op].slot)
-				pending_operations.erase(op)
-				saves[slot] = confirmed_saves[slot]
-				for pending in pending_operations.values():
-					if int(pending.slot)==slot:
-						saves[slot]=pending.data
+			if not pending_operations.has(op):
+				return
+			var slot := int(pending_operations[op].slot)
+			pending_operations.erase(op)
+			refresh_optimistic_slot(slot)
 			if pending_operations.is_empty():
 				retries=0
 			save_error_revision += 1

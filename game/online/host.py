@@ -440,6 +440,9 @@ class World:
         ) or self.keys["host"] == self.keys["guest"]:
             raise RuntimeError("Invalid keys.json; restore it rather than overwriting profiles")
         self.peers: dict[str, web.WebSocketResponse] = {}
+        # One bounded save ledger per private role, retained across reconnects.
+        # A fresh client session may restart its operation counter at one.
+        self.save_sessions: dict[str, tuple[str, dict[int, int]]] = {}
         self.peer_transports: dict[str, asyncio.Transport] = {}
         self.states: dict[str, list] = {}
         self.outfits: dict[str, list] = {}
@@ -760,6 +763,16 @@ class World:
             except (OSError, ValueError):
                 await ws.send_json({"type": "error", "message": "Ошибка чтения серверного сохранения. Обратись к хозяину."})
                 return ws
+            session = hello.get("save_session")
+            if session is not None and (not isinstance(session, str) or not re.fullmatch(r"[a-f0-9]{32}", session)):
+                await ws.send_json({"type":"error","message":"Неверный идентификатор сессии сохранения."})
+                return ws
+            if session is None:
+                # Legacy clients get ordering for their current socket only.
+                session = secrets.token_hex(16)
+            if role not in self.save_sessions or self.save_sessions[role][0] != session:
+                self.save_sessions[role] = (session, {})
+            save_marks = self.save_sessions[role][1]
             self.peers[role] = ws
             if request.transport is not None:
                 self.peer_transports[role] = request.transport
@@ -968,6 +981,15 @@ class World:
                         if type(slot) is not int or not 0 <= slot < 3:
                             await ws.send_json({"type":"save_error","op":data.get("op"),"slot":slot,"message":"Неверный слот."})
                             continue
+                        op = data.get("op")
+                        if op is not None and (type(op) is not int or not 1 <= op <= 2**53-1):
+                            await ws.send_json({"type":"save_error","op":op,"slot":slot,"message":"Неверный номер операции."})
+                            continue
+                        if op is not None and op <= save_marks.get(slot, 0):
+                            # A later full-slot write/delete already supersedes this one.
+                            # Acknowledge without touching either primary or backup.
+                            await ws.send_json({"type":"saved","slot":slot,"op":op})
+                            continue
                         path = self.profile_path(role, slot)
                         if kind == "save":
                             snapshot = data.get("data")
@@ -980,7 +1002,9 @@ class World:
                             # Remove backup before primary so a failed deletion cannot resurrect it.
                             path.with_suffix(".json.bak").unlink(missing_ok=True)
                             path.unlink(missing_ok=True)
-                        await ws.send_json({"type": "saved", "slot": slot, "op": data.get("op")})
+                        if op is not None:
+                            save_marks[slot] = op
+                        await ws.send_json({"type": "saved", "slot": slot, "op": op})
                 except (ValueError, TypeError, OSError, OverflowError) as exc:
                     print("Rejected message:",role,type(exc).__name__,flush=True)
                     if isinstance(data,dict) and data.get("type") in ("save","delete"):
