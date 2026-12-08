@@ -2186,8 +2186,10 @@ func sync_graphics_ui() -> void:
 			"window": selected=w.window_mode
 			"vsync": selected=w.vsync_mode
 			"fps": selected=w.fps_index
+			"physics": selected=w.physics_index
 		(graphics_options[key] as OptionButton).select(selected)
 	graphics_info.text = "Рендер: "+("Forward+ · ПК" if w.native_advanced else "Compatibility · резерв / веб") + " · %d%% 3D · %d FPS" % [roundi(float(w.SCALE_VALUES[w.scale_index])*100.0),Engine.get_frames_per_second()]
+	graphics_info.text+=" · физика %d Гц" % Engine.physics_ticks_per_second
 
 func build_visual_settings(root: Control) -> void:
 	visual_settings = ColorRect.new()
@@ -2256,6 +2258,7 @@ func build_visual_settings(root: Control) -> void:
 		add_graphics_option(options,"Режим окна","window",["Оконный","Безрамочный полный экран","Эксклюзивный полный экран"])
 		add_graphics_option(options,"Вертикальная синхронизация","vsync",["Выкл.","Вкл."])
 		add_graphics_option(options,"Лимит FPS","fps",["Без ограничения","60","120","144","165","240"])
+		add_graphics_option(options,"Частота управления и физики","physics",["60 Гц","120 Гц · ПК"])
 	label(options,"ВРЕМЯ СУТОК · локальное",14)
 	time_select=OptionButton.new()
 	for name_value in yard.weather.TIME_NAMES:
