@@ -1,9 +1,19 @@
 name: Journal UI regression
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'record_book.gd'
+      - 'ui_theme.tres'
+      - 'project.godot'
+      - 'tools/journal*.gd'
+      - '.github/workflows/journal-regression.yml'
   pull_request:
     paths:
       - 'record_book.gd'
       - 'game.gd'
+      - 'ui_theme.tres'
+      - 'project.godot'
       - 'tools/journal*.gd'
       - 'tools/startup_test.gd'
       - '.github/workflows/journal-regression.yml'
