@@ -48,6 +48,22 @@ func _run() -> void:
 	check(park.scenery_materials.size()>=6,"Distinct batched surface types")
 	for mat in park.scenery_materials:
 		check(float(mat.get_shader_parameter("weather"))==2.0,"District materials follow snow")
+	var art=yard.district_architecture
+	check(is_instance_valid(art),"Native architecture exists")
+	check(art.count>=1000 and art.nodes.size()>=5,"Detailed native facade and interior geometry")
+	var actual:=0
+	for node in art.nodes:
+		actual+=node.multimesh.instance_count
+	check(actual==art.count,"All architecture entries become real instances")
+	var obstacles: Array=park.obstacles.duplicate()
+	art.update_visuals(3,1,1.0)
+	check(art.visible and art.lights[0].visible,"Ultra includes club lighting")
+	for mat in art.materials:
+		check(float(mat.get_shader_parameter("wetness"))==1.0 and float(mat.get_shader_parameter("night"))==1.0,"Architecture rain and night response")
+	art.update_visuals(0,0,0.0)
+	check(not art.visible and not art.lights[0].visible,"Low disables native architecture and lights")
+	check(park.obstacles==obstacles,"Quality changes never affect collision")
+	print("Architecture instances: ",actual," lights: ",art.lights.size())
 	park.set_quality(0)
 	for mat in park.scenery_materials:
 		check(float(mat.get_shader_parameter("detail"))==0.0,"Low quality disables fine scenery shader")

@@ -2,6 +2,8 @@ extends Node3D
 const VisualWeather = preload("res://visual_weather.gd")
 const DesktopLandscape = preload("res://desktop_landscape.gd")
 var desktop_landscape: DesktopLandscape
+const DistrictArchitecture = preload("res://district_architecture.gd")
+var district_architecture: DistrictArchitecture
 var weather: VisualWeather
 const WorkoutPark = preload("res://workout_park.gd")
 var park: WorkoutPark
@@ -138,6 +140,11 @@ func _ready() -> void:
 		add_child(desktop_landscape)
 		desktop_landscape.build(park)
 		desktop_landscape.update_detail(weather.quality,weather.mode,target)
+	if not OS.has_feature("web"):
+		district_architecture=DistrictArchitecture.new()
+		add_child(district_architecture)
+		district_architecture.build()
+		district_architecture.update_visuals(weather.quality,weather.mode,1.0-weather.daylight)
 
 func build_equipment_row(offset: Vector3, row: int) -> void:
 	var steel := Color("#d1ac61")
@@ -215,6 +222,8 @@ func _process(delta: float) -> void:
 				mat.set_shader_parameter("detail",0.0 if last_park_quality==0 else 1.0)
 
 func sync_time_visuals() -> void:
+	if is_instance_valid(district_architecture):
+		district_architecture.update_visuals(weather.quality,weather.mode,1.0-weather.daylight)
 	park.set_night(1.0-weather.daylight)
 	if is_instance_valid(desktop_landscape):
 		desktop_landscape.update_detail(weather.quality,weather.mode,weather.lamp_focus)
