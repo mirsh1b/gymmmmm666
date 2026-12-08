@@ -208,7 +208,6 @@ func handle_packet(data: Dictionary) -> void:
 			connecting = false
 			status = "В сети"
 			reconnecting=false
-			retries=0
 			if resumed:
 				# Retrying identical save/delete operations is idempotent. Replay in order.
 				var ids:=pending_operations.keys()
@@ -221,6 +220,7 @@ func handle_packet(data: Dictionary) -> void:
 						schedule_retry("Не удалось отправить сохранения после восстановления связи.")
 						return
 					saves[int(entry.slot)]=entry.data
+			retries=0
 			connected.emit()
 			roster_changed.emit()
 		"arena_state":
