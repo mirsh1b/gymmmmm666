@@ -404,7 +404,7 @@ func update_proxies(dt: float) -> void:
 			continue
 		for i in range(frame.size()):
 			var f: Array=frame[i]
-			if f.size()!=9 or not f[5] is Array or f[5].size()!=30:
+			if f.size()!=9 or not f[5] is Array or not f[5].size() in Wire.POSE_SIZES:
 				continue
 			var key: String="%d:%d:%s" % [slot,i,str(s.get("token",""))]
 			wanted[key]=true
@@ -421,7 +421,9 @@ func update_proxies(dt: float) -> void:
 			actor.position=actor.position.lerp(Vector3(float(f[1]),0,float(f[2])),k)
 			actor.rotation.y=lerp_angle(actor.rotation.y,float(f[3]),k)
 			var pose:=Wire.unpack(f[5])
-			actor.draw_targets(actor.blend_targets(actor.last_pose,pose,k),f[6],-1,0,0.0)
+			var blended: Dictionary=actor.blend_targets(actor.last_pose,pose,k)
+			blended.gait=Wire.blend_gait(actor.last_pose.get("gait",{}),pose.get("gait",{}),k)
+			actor.draw_targets(blended,f[6],-1,0,0.0)
 			actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)
 		var pulse:=int(s.get("pulse",0))
 		var key:=str(s.get("token",""))

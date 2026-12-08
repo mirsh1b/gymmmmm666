@@ -22,6 +22,13 @@ class ArenaTest(unittest.TestCase):
             self.assertFalse(w.arena_frame("host",data,now))
             self.assertTrue(w.arena_frame("guest",data,now))
             self.assertEqual(w.arena_packet()["slots"][1]["pulse"],1)
+            for size in (54,63):
+                frame[0][5]=[0.1]*size
+                frame[1][5]=[0.2]*size
+                self.assertTrue(w.arena_frame("guest",data,now))
+                self.assertEqual(w.arena_packet()["slots"][1]["frame"][0][5],[0.1]*size)
+            frame[0][5]=[0]*62
+            self.assertFalse(w.arena_frame("guest",data,now))
             self.assertFalse(w.arena_release("host",1,s["token"]))
             self.assertTrue(w.arena_release("guest",1,s["token"]))
             self.assertTrue(w.arena_expire(now+ARENA_LEASE+1))
