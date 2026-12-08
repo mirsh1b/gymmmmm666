@@ -22,7 +22,7 @@ func vector_from(p: Array) -> Vector3:
 
 func _ready() -> void:
 	hair_material = StandardMaterial3D.new()
-	hair_material.albedo_color = Color("#49362c")
+	hair_material.albedo_color = Color.WHITE
 	hair_material.vertex_color_use_as_albedo = true
 	hair_material.roughness = 0.82
 	hair_material.metallic_specular = 0.24
@@ -97,7 +97,10 @@ func load_hair(style: int) -> ArrayMesh:
 		var n: Vector3 = Vector3(float(row[3]),float(row[4]),float(row[5]))/10000.0
 		normals.append(n.normalized() if n.length_squared()>0.00001 else Vector3.UP)
 		var shade: float = float(row[6])/255.0
-		colors.append(Color(shade,shade,shade,1.0))
+		var fade: float = float(row[7])/255.0 if row.size()>7 else 0.0
+		var dark: Color = Color("#49362c")*Color(shade,shade,shade,1.0)
+		var scalp: Color = Color("#986e54")
+		colors.append(dark.lerp(scalp,fade))
 	for value in entry["indices"]:
 		var index: int = int(value)
 		if index<0 or index>=vertices.size():
