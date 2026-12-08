@@ -66,7 +66,7 @@ static func unlocked_outfit(value: Variant, records: Dictionary) -> Array:
 
 static func npc_outfit(profile: Dictionary) -> Array:
 	var style := clampi(int(profile.get("style",0)),0,4)
-	var result: Array = [[0,1,0,0],[4,5,5,4],[2,4,4,1],[5,4,8,7],[2,5,1,5]][style].duplicate()
+	var result: Array = clean(profile.outfit) if profile.has("outfit") else [[0,1,0,0],[4,5,5,4],[2,4,4,1],[5,4,8,7],[2,5,1,5]][style].duplicate()
 	var done := Progress.completed(profile.get("records",{}))
 	for i in range(ITEMS.size()):
 		for item in range(item_count(i)-1,1,-1):

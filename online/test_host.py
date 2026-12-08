@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import World, clean_plates, clean_outfit
+from host import World, clean_plates, clean_state, clean_outfit
 
 BUILD = "a" * 40
 
@@ -37,6 +37,17 @@ class PlateTest(unittest.TestCase):
         self.assertIsNone(clean_plates([10, 5], 60))
         self.assertIsNone(clean_plates([5]*6, 80))
         self.assertIsNone(clean_plates([True], 22))
+
+
+class DistrictBoundsTest(unittest.TestCase):
+    def test_expanded_district_bounds(self):
+        state = [0,0,0,0,0,1,0,0,1,0,0,0,0,[0]*6,0,-1,0,0,0]
+        for x,z in [(-38,-32),(38,60),(23,25),(-22,48)]:
+            state[0], state[2] = x,z
+            self.assertEqual(clean_state(state), state)
+        for x,z in [(-38.1,0),(38.1,0),(0,-32.1),(0,60.1)]:
+            state[0], state[2] = x,z
+            self.assertIsNone(clean_state(state))
 
 
 class CoopTest(unittest.IsolatedAsyncioTestCase):
@@ -81,7 +92,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(received["role"], "host")
         # Respect the server 35 ms packet rate limit.
         await asyncio.sleep(.06)
-        state[0], state[2] = 12.5, -9.5
+        state[0], state[2] = 23.0, 25.0
         await host.send_json({"type":"state","state":state})
         self.assertEqual((await until(guest, "state"))["state"], state)
         await asyncio.sleep(.06)
@@ -119,15 +130,15 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await host.send_json({"type":"npc_join"})
         await until(host,"npc_roster")
         await until(guest,"npc_roster")
-        profiles = [{"name":f"NPC {i}","style":i,"hair":i,"strength":[32]*6,"endurance":[32]*6,
+        profiles = [{"name":f"NPC {i}","style":i%5,"hair":i%10,"strength":[32]*6,"endurance":[32]*6,
                      "growth":[0]*6,"fatigue":[0]*6,"recent":[0]*6,"grip":78,"grip_endurance":32,
-                     "grip_fatigue":0,"power":32,"training":0,"cursor":0,"sets":0,"records":{}} for i in range(5)]
+                     "grip_fatigue":0,"power":32,"training":0,"cursor":0,"sets":0,"records":{}} for i in range(30)]
         state = [1,0,2,0,0,1,0,0,1,0,0,0,0,[0]*6,2,-1,0,0,0]
         epoch = self.world.npc_epoch
-        checkpoint = [{"pos":[1,0,2],"exit_from":[0,0,0],"exit_to":[0,0,0],"path":[[2,0,3]],"phase":"walk","yaw":0,"timer":4,"station":0,"ex":1,"kg":0,"reps":3,"hold":0,"height":0,"air":-1,"blend":0,"speed":1,"intensity":1,"grip":0,"target":8,**{k:[0]*6 for k in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g")}} for _ in range(5)]
+        checkpoint = [{"pos":[1,0,2],"exit_from":[0,0,0],"exit_to":[0,0,0],"path":[[2,0,3]],"phase":"walk","yaw":0,"timer":4,"station":0,"ex":1,"kg":0,"reps":3,"hold":0,"height":0,"air":-1,"blend":0,"speed":1,"intensity":1,"grip":0,"target":8,**{k:[0]*6 for k in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g")}} for _ in range(30)]
         checkpoint[0].update({"phase":"social","station":-1,"social_kind":"water","social_time":1.0,"social_duration":4.0,"visit_left":140.0,"away":False,"speech":"Привет!","speech_left":3.0})
         profiles[0]["relations"]={"host":{"trust":2.0},"guest":{"trust":5.0}}
-        update = {"type":"npc_update","epoch":epoch,"sequence":1,"profiles":profiles,"states":[state]*5,"checkpoint":checkpoint}
+        update = {"type":"npc_update","epoch":epoch,"sequence":1,"profiles":profiles,"states":[state]*30,"checkpoint":checkpoint}
         await guest.send_json(update)
         packet = await until(host,"npc_roster")
         self.assertEqual(packet["profiles"],profiles)
@@ -139,19 +150,20 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         event=await until(guest,"npc_social_event")
         self.assertEqual(event["role"],"host")
         self.assertEqual(event["pos"],state[:3])
-        await host.send_json({"type":"npc_duel_action","action":"request","id":0,"ex":0,"kg":0,"shared":True})
+        await host.send_json({"type":"npc_duel_action","action":"request","id":29,"ex":0,"kg":0,"shared":True})
         action=await until(guest,"npc_duel_action")
         self.assertEqual(action["role"],"host")
+        self.assertEqual(action["id"],29)
         self.assertTrue(action["shared"])
         await guest.send_json({"type":"npc_duel_reply","recipient":"host","error":"","duel":{"phase":"npc"}})
         self.assertEqual((await until(host,"npc_duel_reply"))["duel"],{"phase":"npc"})
         await host.send_json({**update,"sequence":99}) # follower cannot publish
-        await guest.send_json({**update,"sequence":1,"states":[[0,0,*state[2:]]]*5}) # stale frame
+        await guest.send_json({**update,"sequence":1,"states":[[0,0,*state[2:]]]*30}) # stale frame
         await guest.send_json({"type":"weather","mode":2})
         self.assertEqual((await until(host,"weather"))["mode"],2)
         self.assertEqual((await until(guest,"weather"))["mode"],2)
         self.assertEqual(self.world.npc_sequence,1)
-        self.assertEqual(self.world.npc_states,[state]*5)
+        self.assertEqual(self.world.npc_states,[state]*30)
         await guest.send_json({"type":"leave_world"})
         packet = await until(host,"npc_roster")
         self.assertEqual(packet["owner"],"host")
@@ -167,7 +179,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_exclusive_station_and_motion(self):
         host, hello = await self.join("host")
-        self.assertEqual(hello["world_sync"],2)
+        self.assertEqual(hello["world_sync"],4)
         guest, _ = await self.join("guest")
         state = [0,0,0,0,1,0,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,3,0]
         await host.send_json({"type":"state","state":state,"station":0,"motion":{"walk_phase":.3}})

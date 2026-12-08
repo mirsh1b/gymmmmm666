@@ -119,7 +119,7 @@ func _run() -> void:
 	var checkpoint: Array = JSON.parse_string(JSON.stringify(crowd.checkpoint_data()))
 	var successor := Crowd.new()
 	successor.become_authority(crowd.profiles,checkpoint)
-	check(successor.agents.size()==5 and successor.profiles==crowd.profiles,"Handoff retains NPC roster")
+	check(successor.agents.size()==30 and successor.profiles==crowd.profiles,"Handoff retains NPC roster")
 	check(Vector3(successor.agents[0].pos).is_equal_approx(crowd.agents[0].pos),"Handoff retains exact location")
 	check(successor.agents[0].phase==crowd.agents[0].phase and is_equal_approx(float(successor.agents[0].timer),float(crowd.agents[0].timer)),"Handoff retains current phase and timer")
 	check(successor.agents[0].earned_s==crowd.agents[0].earned_s,"Handoff retains earned training")
@@ -195,13 +195,10 @@ func _run() -> void:
 	var visitor: Dictionary=match_crowd.agents[1]
 	visitor.phase="rest"
 	visitor.visit_left=0.0
-	check(match_crowd.begin_social(1) and visitor.social_kind=="leave","Visit expiry routes NPC home")
+	check(match_crowd.begin_social(1) and visitor.social_kind=="water","Visit expiry routes NPC to an on-map break")
 	visitor.path=[]
 	match_crowd.social_tick(1,0.02,[])
-	check(visitor.away and visitor.phase=="away","NPC leaves courtyard")
-	visitor.timer=0.0
-	match_crowd.social_tick(1,0.02,[])
-	check(not visitor.away and visitor.social_kind=="arrive","NPC returns after absence")
+	check(not visitor.away and visitor.phase=="social","NPC stays active on map during break")
 	visitor.phase="social"
 	visitor.social_kind="water"
 	visitor.social_time=1.0

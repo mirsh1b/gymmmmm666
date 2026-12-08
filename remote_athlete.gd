@@ -16,6 +16,9 @@ var visual_ex := -1
 var visual_mounted := false
 var visual_ready := false
 var motion: Dictionary = {}
+var pose_interval := 0.0
+var pose_elapsed := 0.0
+var last_bench_weight := -1.0
 
 func _ready() -> void:
 	actor = Athlete.new()
@@ -92,6 +95,12 @@ func _process(dt: float) -> void:
 		blend_value=visual_mount
 		airborne=visual_air
 		speed_value=visual_speed
+	# Presentation only; simulation and positions never pause.
+	pose_elapsed+=dt
+	if pose_interval>0.0 and pose_elapsed<pose_interval:
+		return
+	dt=pose_elapsed
+	pose_elapsed=0.0
 	if not npc and float(motion.get("fall",-1.0))>=0.0:
 		actor.fall_pose(float(motion.fall),muscles)
 		return
@@ -126,7 +135,10 @@ func set_social(data: Dictionary) -> void:
 func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false) -> void:
 	npc=true
 	local_npc=direct
-	actor.set_bench_stack(null,float(value[9]))
+	var weight := float(value[9])
+	if not is_equal_approx(last_bench_weight,weight):
+		last_bench_weight=weight
+		actor.set_bench_stack(null,weight)
 	set_snapshot(value,"npc")
 	var activity := ""
 	if int(value[11])==1:
