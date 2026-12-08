@@ -63,7 +63,7 @@ const NETWORK_INTERVAL = 0.35
 const EQUIPMENT_EXIT_DURATION := 0.46
 
 static func equipment_exit_blend(elapsed: float) -> float:
-	return 1.0-smoothstep(0.0,EQUIPMENT_EXIT_DURATION,clampf(elapsed,0.0,EQUIPMENT_EXIT_DURATION))
+	return clampf(1.0-clampf(elapsed,0.0,EQUIPMENT_EXIT_DURATION)/EQUIPMENT_EXIT_DURATION,0.0,1.0)
 
 static func snapshot_mounted(phase: String,blend: float) -> bool:
 	return phase in ["mount","train","failed"] or (phase=="exit" and blend>0.001)
@@ -1774,7 +1774,7 @@ func simulate(dt: float, humans: Array) -> void:
 					finish(i)
 			"exit":
 				a.timer=minf(EQUIPMENT_EXIT_DURATION,float(a.timer)+dt)
-				a.blend=clampf(1.0-float(a.timer)/EQUIPMENT_EXIT_DURATION,0.0,1.0) if a.blend>0.0 else 0.0
+				a.blend=equipment_exit_blend(float(a.timer)) if a.blend>0.0 else 0.0
 				var from: Vector3 = a.exit_from
 				var to: Vector3 = a.exit_to
 				a.pos=from.lerp(to,smoothstep(0.0,EQUIPMENT_EXIT_DURATION,float(a.timer)))
