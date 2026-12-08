@@ -19,12 +19,14 @@ var hits:=0
 var event:=0
 var finished:=false
 
-func setup(parent: Node, slot: int,pair: Array,roster: Array,seed_value: int) -> void:
+func setup(parent: Node, slot: int,pair: Array,roster: Array,seed_value: int,experience: Array=[]) -> void:
 	ids=pair.duplicate()
 	center=Wire.CENTERS[slot]
 	for i in range(2):
 		var p: Dictionary=roster[int(ids[i])].duplicate(true)
 		p.mass=Train.mass(p)
+		if int(ids[i])<experience.size():
+			p.combat_skill=experience[int(ids[i])]
 		p.outfit=Cosmetics.npc_outfit(p)
 		profiles.append(p)
 		var f:=Fighter.new()
@@ -76,6 +78,7 @@ func step(dt: float) -> void:
 				speed[i]=a.position.distance_to(next)/maxf(dt,0.0001)
 				a.position=next
 		var actions: Array=[]
+		var ages: Array=[fighters[0].age,fighters[1].age]
 		for i in range(2):
 			var f: Fighter=fighters[i]
 			var other: Fighter=fighters[1-i]
@@ -84,16 +87,17 @@ func step(dt: float) -> void:
 			actions.append(Fighter.IDLE if other.state==Fighter.FINISH and f.state==Fighter.DOWN else f.tick(dt))
 		for i in range(2):
 			var action:=int(actions[i])
-			if action==Fighter.IDLE:
-				continue
 			var a: Node3D=actors[i]
 			var b: Node3D=actors[1-i]
 			var f: Fighter=fighters[i]
 			var other: Fighter=fighters[1-i]
 			var out: String="miss"
-			if action==Fighter.FINISH and a.position.distance_to(b.position)<=1.05:
-				out=other.receive_finish(f.attack_damage(action))
-			elif action!=Fighter.FINISH and Fighter.in_range(a.position,a.rotation.y,b.position,action):
+			if f.state==Fighter.FINISH and a.position.distance_to(b.position)<=1.05:
+				for cue in Fighter.FINISH_CUES:
+					var moment: float=float(cue)*f.duration
+					if float(ages[i])<moment and f.age>=moment:
+						out=other.receive_finish(f.attack_damage(Fighter.FINISH)/float(Fighter.FINISH_CUES.size()),true)
+			elif action in [Fighter.QUICK,Fighter.HEAVY] and Fighter.in_range(a.position,a.rotation.y,b.position,action):
 				out=other.receive(f.attack_damage(action),action==Fighter.HEAVY)
 			if out in ["hit","down","ko","block","ground_hit"]:
 				event=2 if out in ["down","ko"] else 1

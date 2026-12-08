@@ -9,6 +9,7 @@ const CAPACITY=2
 var game: Node
 var slots: Array=[{},{}]
 var bouts: Dictionary={}
+var cup_slots: Dictionary={}
 var proxies: Dictionary={}
 var pending: Dictionary={}
 var serial:=0
@@ -112,6 +113,7 @@ func release(slot: int) -> void:
 	if bouts.has(slot):
 		bouts[slot].dispose()
 		bouts.erase(slot)
+	cup_slots.erase(slot)
 
 func publish(slot: int,frame: Array,event: int) -> void:
 	if slot<0 or slot>=CAPACITY or slots[slot].is_empty():
@@ -124,14 +126,16 @@ func publish(slot: int,frame: Array,event: int) -> void:
 	if online():
 		game.online_connection.send({"type":"arena_frame","slot":slot,"token":str(state.token),"frame":frame,"event":event})
 
-func begin_npc(slot: int,pair: Array) -> void:
+func begin_npc(slot: int,pair: Array,kind: String="npc") -> void:
 	var roster: Array=game.combat.roster()
 	if roster.size()!=30:
 		release(slot)
 		return
 	var bout:=Bout.new()
-	bout.setup(self,slot,pair,roster,rng.randi())
+	bout.setup(self,slot,pair,roster,rng.randi(),game.fight_league.rival_skills if kind=="cup" else [])
 	bouts[slot]=bout
+	if kind=="cup":
+		cup_slots[slot]=true
 	publish(slot,bout.frame(),0)
 
 func process_replies(dt: float) -> void:
@@ -142,6 +146,7 @@ func process_replies(dt: float) -> void:
 		for key in bouts.keys():
 			bouts[key].dispose()
 		bouts.clear()
+		cup_slots.clear()
 		slots=[{},{}]
 		pending.clear()
 		return
@@ -162,7 +167,7 @@ func process_replies(dt: float) -> void:
 			if not game.combat.start(int(action.ids[0]),str(action.mode),slot):
 				release(slot)
 		else:
-			begin_npc(slot,action.ids)
+			begin_npc(slot,action.ids,str(action.kind))
 	net.arena_replies.clear()
 	if not pending.is_empty():
 		request_clock-=dt
@@ -173,6 +178,7 @@ func process_replies(dt: float) -> void:
 		if slots[int(key)].is_empty() or str(slots[int(key)].get("owner"))!=role():
 			bouts[key].dispose()
 			bouts.erase(key)
+			cup_slots.erase(key)
 
 func npc_candidates() -> Array:
 	var crowd=game.npc_crowd
@@ -191,7 +197,18 @@ func npc_candidates() -> Array:
 	return pool
 
 func schedule() -> void:
-	if not automatic or not game.npc_crowd.authority or not pending.is_empty() or free_slot()<0:
+	if not pending.is_empty() or free_slot()<0:
+		return
+	if game.fight_league.waiting_for_pairs():
+		for pair in game.fight_league.live_pairs():
+			if npc_slot(int(pair[0]))>=0 or npc_slot(int(pair[1]))>=0:
+				continue
+			var slot:=request("cup",pair)
+			if slot>=0:
+				begin_npc(slot,pair,"cup")
+			return
+		return
+	if not automatic or not game.npc_crowd.authority:
 		return
 	var pool:=npc_candidates()
 	if pool.size()<2:
@@ -325,6 +342,9 @@ func tick(dt: float) -> void:
 			b.step(t)
 			remaining-=t
 		if b.finished:
+			if cup_slots.has(key) and game.fight_league.resolve_live_pair(b.ids,b.winner,game.combat.roster()):
+				game.save_game()
+				schedule_clock=0.1
 			release(int(key))
 			continue
 	network_clock+=dt
@@ -344,7 +364,7 @@ func tick(dt: float) -> void:
 		update_audience()
 	schedule_clock-=dt
 	if schedule_clock<=0.0:
-		schedule_clock=7.0 if occupied()==0 else 15.0
+		schedule_clock=1.0 if game.fight_league.waiting_for_pairs() else (7.0 if occupied()==0 else 15.0)
 		schedule()
 	update_proxies(dt)
 

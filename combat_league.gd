@@ -1,6 +1,6 @@
 extends RefCounted
 # Per-save district league. All official bouts share the existing combat rules.
-# NPC-vs-NPC results are simulated without rendering, not decided by a rating coin toss.
+# Real tournament pairs are played in the arena; legacy unit simulations remain available.
 const Fighter = preload("res://combat_fighter.gd")
 const AI = preload("res://combat_ai.gd")
 const Train = preload("res://npc_training.gd")
@@ -60,9 +60,9 @@ static func learn_skill(current: Array, fighter: Fighter, other: Fighter, second
 	var next: Array=clean_skill(current)
 	# No points for waiting, whiffing, farming ground contacts or leaving.
 	# A short clean win can count; conditioning requires active exchanges.
-	if seconds<3.0 or fighter.clean_hits+fighter.blocks+other.clean_hits<2:
+	if seconds<3.0 or fighter.clean_hits+fighter.blocks<1 or fighter.clean_hits+fighter.blocks+other.clean_hits<2:
 		return next
-	var meaningful: float=minf(1.0,float(fighter.clean_hits+fighter.blocks+other.clean_hits)/8.0)
+	var meaningful: float=minf(1.0,float(fighter.clean_hits+fighter.blocks)/8.0)
 	var gains: Array=[minf(4.0,float(fighter.clean_hits)*0.45),minf(4.0,float(fighter.blocks)*0.55),minf(3.0,fighter.energy_spent*0.018)*meaningful]
 	for i in range(3):
 		next[i]=minf(100.0,float(next[i])+float(gains[i])*(1.0-0.75*float(next[i])/100.0))
@@ -120,7 +120,10 @@ func restore(raw: Variant) -> void:
 			var r: Variant=h[i]
 			if not r is Dictionary or str(r.get("mode")) not in ["practice","ranked","cup"] or str(r.get("outcome")) not in ["win","loss","draw"]:
 				continue
-			history.append({"time":str(r.get("time","")).left(25),"name":str(r.get("name","NPC")).left(40),"mode":str(r.mode),"outcome":str(r.outcome),"method":str(r.get("method","points")).left(16),"delta":integer(r.get("delta"),0,-32,32),"hits":integer(r.get("hits"),0,0,1000),"against":integer(r.get("against"),0,0,1000),"seconds":integer(r.get("seconds"),0,0,90)})
+			var entry: Dictionary={"time":str(r.get("time","")).left(25),"name":str(r.get("name","NPC")).left(40),"mode":str(r.mode),"outcome":str(r.outcome),"method":str(r.get("method","points")).left(16),"delta":integer(r.get("delta"),0,-32,32),"hits":integer(r.get("hits"),0,0,1000),"against":integer(r.get("against"),0,0,1000),"seconds":integer(r.get("seconds"),0,0,90)}
+			if r.get("details") is Dictionary:
+				entry.details=clean_bout_details(r.details)
+			history.append(entry)
 	tournament={}
 	var t: Variant=raw.get("tournament",{})
 	if t is Dictionary and str(t.get("status")) in ["active","champion","eliminated"]:
@@ -141,6 +144,19 @@ func restore(raw: Variant) -> void:
 				for entry in t.log.slice(0,20):
 					log_rows.append(str(entry).left(160))
 			tournament={"stage":stage,"ids":ids.duplicate(),"status":str(t.status),"log":log_rows}
+			# Store completed pairs, not live fighter state. Interrupted NPC matches replay.
+			if bool(t.get("live_wait",false)) and stage<2 and str(t.status)=="active":
+				var resolved: Dictionary={}
+				var saved: Variant=t.get("live_results",{})
+				if saved is Dictionary:
+					for j in range(2,ids.size(),2):
+						var key:=str(j)
+						var win:=integer(saved.get(key),-1,-1,COUNT-1)
+						if win in [int(ids[j]),int(ids[j+1])]:
+							resolved[key]=win
+				tournament.live_wait=true
+				tournament.live_results=resolved
+				complete_live_stage()
 	pending={}
 	var p: Variant=raw.get("pending",{})
 	if p is Dictionary and str(p.get("mode")) in ["ranked","cup"]:
@@ -149,11 +165,28 @@ func restore(raw: Variant) -> void:
 			pending={"id":id,"name":str(p.get("name","NPC")).left(40),"mode":str(p.mode)}
 	refresh_awards()
 
+static func clean_bout_details(raw: Dictionary) -> Dictionary:
+	var result: Dictionary={}
+	for field in ["attempts","clean","blocks","spent","damage","received","knockdowns"]:
+		var value: Variant=raw.get(field)
+		if (value is int or value is float) and is_finite(float(value)):
+			result[field]=clampf(float(value),0.0,10000.0)
+	if result.has("attempts") and result.has("clean"):
+		result.clean=minf(float(result.clean),float(result.attempts))
+	if raw.get("gains") is Array:
+		result.gains=clean_skill(raw.gains)
+	return result
+
+func attach_bout_details(player: Fighter,enemy: Fighter,gains: Array) -> void:
+	if history.is_empty():
+		return
+	history[-1].details=clean_bout_details({"attempts":player.attacks_started,"clean":player.clean_hits,"blocks":player.blocks,"spent":player.energy_spent,"damage":enemy.max_health-enemy.health,"received":player.max_health-player.health,"knockdowns":enemy.knockdowns,"gains":gains})
+
 func active_cup() -> bool:
 	return str(tournament.get("status",""))=="active"
 
 func next_opponent() -> int:
-	return int(tournament.ids[1]) if active_cup() else -1
+	return int(tournament.ids[1]) if active_cup() and not waiting_for_pairs() else -1
 
 func stage_name() -> String:
 	return STAGES[int(tournament.get("stage",0))]
@@ -272,7 +305,45 @@ static func simulated_ground_contacts(attacker: Fighter,defender: Fighter,previo
 			if outcome in ["ground_hit","ko"]:
 				attacker.hits+=1
 
-func advance_cup(outcome: String, roster: Array) -> void:
+func waiting_for_pairs() -> bool:
+	return active_cup() and bool(tournament.get("live_wait",false))
+
+func live_pairs() -> Array:
+	var pairs: Array=[]
+	if waiting_for_pairs():
+		for j in range(2,tournament.ids.size(),2):
+			if not tournament.live_results.has(str(j)):
+				pairs.append([int(tournament.ids[j]),int(tournament.ids[j+1])])
+	return pairs
+
+func resolve_live_pair(pair: Array,winner: int,roster: Array) -> bool:
+	if not waiting_for_pairs() or pair.size()!=2 or winner not in pair:
+		return false
+	for j in range(2,tournament.ids.size(),2):
+		if int(tournament.ids[j])==int(pair[0]) and int(tournament.ids[j+1])==int(pair[1]) and not tournament.live_results.has(str(j)):
+			tournament.live_results[str(j)]=winner
+			tournament.log.append("%s · %s — %s: %s" % [stage_name(),names(roster,int(pair[0])),names(roster,int(pair[1])),names(roster,winner)])
+			while tournament.log.size()>20:
+				tournament.log.pop_front()
+			complete_live_stage()
+			refresh_awards()
+			return true
+	return false
+
+func complete_live_stage() -> void:
+	if not waiting_for_pairs() or not live_pairs().is_empty():
+		return
+	var next: Array=[-1]
+	for j in range(2,tournament.ids.size(),2):
+		next.append(int(tournament.live_results[str(j)]))
+	tournament.ids=next
+	tournament.stage=int(tournament.stage)+1
+	tournament.erase("live_wait")
+	tournament.erase("live_results")
+	if int(tournament.stage)==2:
+		finals+=1
+
+func advance_cup(outcome: String, roster: Array, live: bool=false) -> void:
 	if not active_cup():
 		return
 	var ids: Array=tournament.ids
@@ -289,6 +360,10 @@ func advance_cup(outcome: String, roster: Array) -> void:
 		tournament.status="champion"
 		cups+=1
 		return
+	if live:
+		tournament.live_wait=true
+		tournament.live_results={}
+		return
 	var next: Array=[-1]
 	for i in range(2,ids.size(),2):
 		var a:=int(ids[i])
@@ -303,7 +378,7 @@ func advance_cup(outcome: String, roster: Array) -> void:
 	if int(tournament.stage)==2:
 		finals+=1
 
-func record(mode: String,id: int,name: String,outcome: String,method: String,hits: int,against: int,seconds: float,roster: Array) -> Dictionary:
+func record(mode: String,id: int,name: String,outcome: String,method: String,hits: int,against: int,seconds: float,roster: Array,live: bool=false) -> Dictionary:
 	if outcome not in ["win","loss","draw"]:
 		return {}
 	var change:=0
@@ -333,7 +408,7 @@ func record(mode: String,id: int,name: String,outcome: String,method: String,hit
 				draws+=1
 				streak=0
 		if mode=="cup":
-			advance_cup(outcome,roster)
+			advance_cup(outcome,roster,live)
 	history.append({"time":Time.get_datetime_string_from_system(false,true),"name":name.left(40),"mode":mode,"outcome":outcome,"method":method,"delta":change,"hits":hits,"against":against,"seconds":clampi(roundi(seconds),0,90)})
 	while history.size()>MAX_HISTORY:
 		history.pop_front()
