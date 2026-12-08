@@ -6,6 +6,7 @@ const Social = preload("res://npc_social.gd")
 const Dialogue = preload("res://npc_dialogue.gd")
 const Remote = preload("res://remote_athlete.gd")
 const Balance = preload("res://training_balance.gd")
+const Faces = preload("res://npc_faces.gd")
 var failures: int = 0
 
 func _initialize() -> void:
@@ -25,6 +26,9 @@ func _run() -> void:
 	var bios: Dictionary={}
 	var plans: Dictionary={}
 	var names: Dictionary={}
+	var faces: Dictionary={}
+	var beards: Dictionary={}
+	var face_shapes: Dictionary={}
 	var aliases: Dictionary={}
 	var initial_profiles: Array=crowd.profiles.duplicate(true)
 	var initial_states: Array=crowd.snapshots()
@@ -66,6 +70,19 @@ func _run() -> void:
 			check(int(item[0])>=0 and int(item[0])<Balance.EXERCISE_COUNT and float(item[1])>=0.0 and float(item[1])<=Balance.max_weight(int(item[0])) and float(item[2])>0.0,"Valid goal")
 		# The actual remote actor consumes the normal 19-channel pose packet.
 		var packet: Array=JSON.parse_string(JSON.stringify(initial_states[i]))
+		var identity: Dictionary=Faces.identity(i)
+		faces[JSON.stringify(identity)]=true
+		beards[int(identity.beard)]=true
+		remote.actor.anatomical_model.set_npc_face(i)
+		var model=remote.actor.anatomical_model
+		var shape: PackedVector3Array=model.face_offsets
+		face_shapes[hash(shape)]=true
+		check(model.face_slot==i and int(model.material_slots[0].get_shader_parameter("beard_style"))==int(identity.beard),"Actual face and beard applied %d"%i)
+		var changed: int=0
+		for offset in shape:
+			if offset.length_squared()>0.00000001:
+				changed+=1
+		check(changed>100,"Actual facial geometry differs %d"%i)
 		remote.set_npc_snapshot(packet,str(resident.name),"NPC",true)
 		remote._process(1.0/60.0)
 		var actual: Array=remote.actor.anatomical_model.last_growth
@@ -76,6 +93,9 @@ func _run() -> void:
 		check(remote.actor.anatomical_model.loaded,"Real anatomical mesh loaded")
 		await process_frame
 	check(aliases.size()==30,"Thirty unique nicknames")
+	check(faces.size()==30 and face_shapes.size()==30 and beards.size()==10,"30 distinct morphs and 10 beard styles")
+	remote.actor.anatomical_model.set_npc_face(-1)
+	check(remote.actor.anatomical_model.face_offsets.is_empty() and int(remote.actor.anatomical_model.material_slots[0].get_shader_parameter("beard_style"))==0,"Human face is unchanged")
 	check(physiques.size()==30 and bios.size()==30 and plans.size()==30 and names.size()==30,"All 30 residents have distinct bodies, stories, programs and names")
 	check(Train.mass(crowd.profiles[9])>Train.mass(crowd.profiles[17])+20.0,"Experienced coach differs visibly from newcomer")
 	# Goal advancement uses actual records, not biography claims.

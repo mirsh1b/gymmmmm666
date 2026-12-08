@@ -181,6 +181,7 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	opponent = Athlete.new()
 	game.add_child(opponent)
 	opponent.set_height_cm(enemy_profile.get("height_cm",178))
+	opponent.anatomical_model.set_npc_face(opponent_id)
 	opponent.anatomical_model.set_hairstyle(int(enemy_profile.get("hair",2)))
 	opponent.anatomical_model.set_outfit(Cosmetics.npc_outfit(enemy_profile))
 	opponent.anatomical_model.set_face_damage(enemy_profile.get("face_damage",[]))

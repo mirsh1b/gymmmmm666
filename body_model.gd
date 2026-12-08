@@ -66,6 +66,9 @@ var palm_frames: Array[Basis] = []
 var palm_normals: PackedVector3Array = PackedVector3Array()
 const HeadAccessories = preload("res://head_accessories.gd")
 var head_accessories: HeadAccessories
+const NPCFaces = preload("res://npc_faces.gd")
+var face_slot: int = -1
+var face_offsets: PackedVector3Array = PackedVector3Array()
 var hairstyle: int = 2
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const CosmeticHead = preload("res://cosmetic_head.gd")
@@ -370,6 +373,29 @@ func set_visual_pump(value: float) -> void:
 	visual_pump = next
 	(material_slots[0] as ShaderMaterial).set_shader_parameter("pump",visual_pump)
 
+func set_npc_face(slot: int) -> void:
+	var next:=slot if slot>=0 and slot<30 else -1
+	if next==face_slot or not loaded:
+		return
+	face_slot=next
+	var f: Dictionary=NPCFaces.identity(next)
+	face_offsets.clear()
+	if not f.is_empty():
+		face_offsets.resize(base_vertices.size())
+		for i in range(base_vertices.size()):
+			var p: Vector3=base_vertices[i]
+			if p.y>=1.535 and p.y<=1.705:
+				face_offsets[i]=NPCFaces.deform(p,f)
+	var mat: ShaderMaterial=material_slots[0] as ShaderMaterial
+	mat.set_shader_parameter("npc_skin",f.get("skin",Color.WHITE))
+	mat.set_shader_parameter("beard_style",int(f.get("beard",0)))
+	mat.set_shader_parameter("beard_color",f.get("hair",Color("#342922")))
+	mat.set_shader_parameter("beard_density",float(f.get("density",1.0)))
+	head_accessories.set_face(f)
+	var current: Array=last_growth.duplicate()
+	last_growth.clear()
+	update_growth(current if current.size()==6 else [0.0,0.0,0.0,0.0,0.0,0.0])
+
 func set_hairstyle(value: int) -> void:
 	hairstyle = clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
 	if is_instance_valid(head_accessories):
@@ -621,6 +647,8 @@ func update_growth(g: Array) -> void:
 	# Shared meshes are keyed by both training growth and skeletal breadth.
 	key.append(frame_breadth)
 	key.append(stature)
+	if face_slot>=0:
+		key.append(face_slot)
 	if shape_cache.has(key):
 		shape_cache_order.erase(key)
 		shape_cache_order.append(key)
@@ -641,6 +669,8 @@ func update_growth(g: Array) -> void:
 		vertices[i] = flesh_at(p,mid_vertices[i],full_vertices[i],amount)
 		# Keep facial proportions and scalp contact stable at all body weights.
 		vertices[i] = vertices[i].lerp(p,face_blends[i])
+		if not face_offsets.is_empty():
+			vertices[i] += face_offsets[i]
 		if absf(frame_breadth)>0.00001:
 			var displacement:=Vector3.ZERO
 			for j in range(4):
