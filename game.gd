@@ -121,6 +121,14 @@ const FaceDamage=preload("res://face_damage.gd")
 var face_damage: Array=[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
 var injury_save_clock:=0.0
 var skin_pump: float = 0.0
+const Physique=preload("res://anatomical_physique.gd")
+var physique: Dictionary={}
+var physique_preview: Dictionary={}
+var local_pump: Array=Physique.zero6()
+var skin_sweat:=0.0
+var tone_select: OptionButton
+var fat_select: HSlider
+var fat_caption: Label
 var visual_notice: Label
 var tree_panel: Control
 var tree_columns: HBoxContainer
@@ -287,6 +295,7 @@ func _ready() -> void:
 	athlete = Athlete.new()
 	add_child(athlete)
 	athlete.set_height_cm(height_cm)
+	athlete.anatomical_model.set_physique(physique,growth)
 	if is_instance_valid(online_connection) and online_connection.role == "guest":
 		walk_pos.x = 1.6
 	athlete.position = walk_pos
@@ -403,6 +412,7 @@ func credit_mastery() -> void:
 	mastery[exercise] = minf(100.0, float(mastery[exercise]) + Balance.mastery_gain(exercise))
 
 func consume(delta: float, w: Array, factor: float, productive: bool = false) -> void:
+	Physique.charge(local_pump,w,maxf(0.0,factor*delta))
 	for i in range(6):
 		var load := float(w[i]) * factor * delta
 		work[i] += load
@@ -716,10 +726,14 @@ func _process(delta: float) -> void:
 			record_popup.modulate.a=minf(1.0,record_popup_time/0.5)
 	if not session_ready or returning_to_menu:
 		return
-	# Short-lived cosmetic pump only; no effect on strength or save data.
+	# Local muscle pump persists after sets; visual only, not a strength bonus.
+	Physique.decay(local_pump,delta)
+	var sweating: float=clampf(max_fatigue()/85.0,0.0,1.0) if (mounted and active) or combat.active else 0.0
+	skin_sweat=move_toward(skin_sweat,sweating,delta*(0.14 if sweating>skin_sweat else 0.008))
+	athlete.anatomical_model.set_physiology(local_pump,skin_sweat)
 	var exertion: float = clampf(max_fatigue()/85.0,0.0,1.0) if mounted and active and not failed else 0.0
 	skin_pump = move_toward(skin_pump,exertion,delta*(0.6 if exertion>skin_pump else 0.025))
-	athlete.anatomical_model.set_visual_pump(skin_pump)
+	athlete.anatomical_model.set_visual_pump(maxf(skin_pump,float(local_pump.max())))
 	if is_instance_valid(online_connection):
 		if world_weather_revision!=online_connection.weather_revision:
 			world_weather_revision=online_connection.weather_revision
@@ -782,7 +796,7 @@ func _process(delta: float) -> void:
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
 	var walking := net_walk_speed if not combat.active and not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not visual_settings.visible and not npc_dialogue.visible and not (is_instance_valid(league_menu) and league_menu.visible) and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
-	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock,"walk_style":walk_style_id,"run_style":run_style_id,"height_cm":height_cm,"face_damage":face_damage.duplicate()}, "state": [
+	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock,"walk_style":walk_style_id,"run_style":run_style_id,"height_cm":height_cm,"physique":Physique.packet(physique,local_pump,skin_sweat),"face_damage":face_damage.duplicate()}, "state": [
 		p.x, p.y, p.z, wrapf(combat.network_yaw(), -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
 		mass, grip, int(bench_failed), clampf(mount_blend, 0.0, 1.0), growth,
@@ -1304,6 +1318,9 @@ func finish_set() -> void:
 			strength[i] += Balance.strength_gain(float(strength[i]), float(Balance.BASE_STRENGTH[i]), float(earned_work[i]))
 			endurance[i] += Balance.endurance_gain(float(endurance[i]), float(Balance.BASE_ENDURANCE[i]), float(earned_endurance[i]))
 			growth[i] = minf(1.0, float(growth[i]) + Balance.muscle_gain(float(growth[i]), float(earned_growth[i])))
+		physique=Physique.clean(physique,growth)
+		Physique.growth_step(physique,earned_growth,exercise,grip,transitioned)
+		athlete.anatomical_model.set_physique(physique,growth)
 		if first_tired < 0 and total > 0.0:
 			var highest := 0.0
 			for i in range(6):
@@ -1434,7 +1451,8 @@ func edit_bench_plates(action: int) -> void:
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"height_cm":height_cm,"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "walk_style":walk_style_id,"run_style":run_style_id, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue, "fight_league": fight_league.snapshot(),"face_damage":face_damage.duplicate()}
+	physique=Physique.clean(physique,growth)
+	var snapshot := {"physique":physique,"height_cm":height_cm,"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "walk_style":walk_style_id,"run_style":run_style_id, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue, "fight_league": fight_league.snapshot(),"face_damage":face_damage.duplicate()}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1500,6 +1518,7 @@ func load_game() -> void:
 		for key in records.keys():
 			if str(key).begins_with("0:") and str(key).split(":").size() == 2 and not records.has(str(key) + ":0"):
 				records[str(key) + ":0"] = records[key]
+	physique=Physique.clean(data.get("physique",{}),growth)
 
 func leave_to_menu() -> void:
 	if is_instance_valid(combat) and combat.active:
@@ -2640,6 +2659,20 @@ func build_wardrobe(root: Control) -> void:
 		hair_select.add_item(str(title))
 	hair_select.item_selected.connect(select_hairstyle)
 	menu.add_child(hair_select)
+	label(menu,"Тон кожи",14)
+	tone_select=OptionButton.new()
+	for name in Physique.TONE_NAMES:
+		tone_select.add_item(name)
+	tone_select.item_selected.connect(preview_skin_tone)
+	menu.add_child(tone_select)
+	fat_caption=label(menu,"Рельеф · условный процент жира",13)
+	fat_select=HSlider.new()
+	fat_select.min_value=9.0
+	fat_select.max_value=28.0
+	fat_select.step=1.0
+	fat_select.value_changed.connect(preview_body_fat)
+	menu.add_child(fat_select)
+	label(menu,"Внешний вид; без изменения силы и массы.",12)
 	for i in range(4):
 		label(menu,str(Cosmetics.CATEGORIES[i]),14)
 		var choice := OptionButton.new()
@@ -2691,6 +2724,10 @@ func open_wardrobe() -> void:
 	resting = false
 	wardrobe_selection = hairstyle
 	outfit_preview = outfit.duplicate()
+	physique_preview=physique.duplicate(true)
+	tone_select.select(int(physique.tone))
+	fat_select.set_value_no_signal(float(physique.fat))
+	fat_caption.text="Рельеф · %.0f%% жира (визуально)"%float(physique.fat)
 	refresh_outfit_options()
 	outfit_note.text = "Закрытые предметы показывают нужный рекорд."
 	preview_stage = -1
@@ -2707,6 +2744,19 @@ func open_wardrobe() -> void:
 	select_hairstyle(hairstyle)
 	refresh_hud()
 
+func preview_skin_tone(value: int) -> void:
+	if not wardrobe_open:
+		return
+	physique_preview.tone=clampi(value,0,7)
+	athlete.anatomical_model.set_physique(physique_preview,growth)
+
+func preview_body_fat(value: float) -> void:
+	if not wardrobe_open:
+		return
+	physique_preview.fat=clampf(value,9.0,28.0)
+	fat_caption.text="Рельеф · %.0f%% жира (визуально)"%value
+	athlete.anatomical_model.set_physique(physique_preview,growth)
+
 func select_hairstyle(value: int) -> void:
 	if not wardrobe_open:
 		return
@@ -2721,11 +2771,14 @@ func close_wardrobe(apply: bool) -> void:
 	if apply:
 		var previous_style: int = hairstyle
 		var previous_outfit := outfit.duplicate()
+		var previous_physique:=physique.duplicate(true)
+		physique=Physique.clean(physique_preview,growth)
 		hairstyle = wardrobe_selection
 		outfit = Cosmetics.unlocked_outfit(outfit_preview,records)
 		if not save_game():
 			hairstyle = previous_style
 			outfit = previous_outfit
+			physique=previous_physique
 			wardrobe_title.text = "Ошибка сохранения. Повтори попытку."
 			return
 		toast = "Образ сохранён."
@@ -2733,6 +2786,7 @@ func close_wardrobe(apply: bool) -> void:
 		toast = "Примерка отменена."
 	athlete.anatomical_model.set_hairstyle(hairstyle)
 	athlete.anatomical_model.set_outfit(outfit)
+	athlete.anatomical_model.set_physique(physique,growth)
 	wardrobe_open = false
 	yard.locker_view = false
 	yard.yaw = wardrobe_yaw

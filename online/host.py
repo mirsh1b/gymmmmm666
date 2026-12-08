@@ -19,7 +19,7 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
-WORLD_SYNC = 9
+WORLD_SYNC = 10
 ARENA_CENTERS = (44.5, 51.5)
 ARENA_LEASE = 12.0
 NPC_LEASE_SECONDS = 12.0
@@ -102,6 +102,14 @@ def valid_height(value: object) -> bool:
     return number(value, 167, 195) and int(value) == value
 
 
+def valid_physique(p: object) -> bool:
+    return isinstance(p,dict) and set(p)=={"tone","fat","groups"} and number(p["tone"],0,7) and int(p["tone"])==p["tone"] and number(p["fat"],9,28) and isinstance(p["groups"],list) and len(p["groups"])==16 and all(number(v,0,1) for v in p["groups"])
+
+
+def valid_physique_packet(p: object) -> bool:
+    return isinstance(p,list) and len(p)==25 and valid_physique({"tone":p[0],"fat":p[1],"groups":p[2:18]}) and all(number(v,0,1) for v in p[18:])
+
+
 def valid_save(data: object) -> bool:
     if not isinstance(data, dict):
         return False
@@ -136,6 +144,8 @@ def valid_save(data: object) -> bool:
     if "skills" in league and not valid_skill(league["skills"]):
         return False
     if "rival_skills" in league and (not isinstance(league["rival_skills"], list) or len(league["rival_skills"]) != NPC_COUNT or not all(valid_skill(v) for v in league["rival_skills"])):
+        return False
+    if "physique" in data and not valid_physique(data["physique"]):
         return False
     if "face_damage" in data and not valid_face_damage(data["face_damage"]):
         return False
@@ -209,6 +219,10 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
         for rel in relations.values():
             if not isinstance(rel,dict) or not set(rel).issubset({"trust","respect","rivalry","meetings","wins","losses","draws","shared"}) or not all(number(v,0,100 if k in ("trust","respect","rivalry") else 100000) for k,v in rel.items()):
                 return False
+        if "physique" in p and not valid_physique(p["physique"]):
+            return False
+        if "local_pump" in p and (not isinstance(p["local_pump"],list) or len(p["local_pump"])!=6 or not all(number(v,0,1) for v in p["local_pump"])):
+            return False
         if "face_damage" in p and not valid_face_damage(p["face_damage"]):
             return False
         arena_skill=p.get("arena_skill",[0,0,0])
@@ -270,6 +284,8 @@ def clean_motion(value: object) -> dict:
     result=_clean_motion_base(value)
     if isinstance(value,dict) and valid_face_damage(value.get("face_damage")):
         result["face_damage"]=value["face_damage"]
+    if isinstance(value,dict) and valid_physique_packet(value.get("physique")):
+        result["physique"]=value["physique"]
     return result
 
 def valid_checkpoint(value: object, legacy: bool = False) -> bool:
@@ -477,7 +493,7 @@ class World:
             return False
         expected=([-1]+s["ids"]) if s["kind"]=="player" else s["ids"]
         for f,id in zip(frame,expected):
-            if not isinstance(f,list) or len(f) not in (9,10,11) or (len(f)>=10 and not valid_face_damage(f[9])) or (len(f)==11 and not valid_height(f[10])) or type(f[0]) is not int or f[0]!=id or not number(f[1],-3,3) or not number(f[2],ARENA_CENTERS[i]-3,ARENA_CENTERS[i]+3) or not number(f[3],-3.15,3.15) or not number(f[4],0,1):
+            if not isinstance(f,list) or len(f) not in (9,10,11,12) or (len(f)>=10 and not valid_face_damage(f[9])) or (len(f)>=11 and not valid_height(f[10])) or (len(f)==12 and not valid_physique_packet(f[11])) or type(f[0]) is not int or f[0]!=id or not number(f[1],-3,3) or not number(f[2],ARENA_CENTERS[i]-3,ARENA_CENTERS[i]+3) or not number(f[3],-3.15,3.15) or not number(f[4],0,1):
                 return False
             if not isinstance(f[5],list) or len(f[5]) not in (30,54,63) or not all(number(v,-4,4) for v in f[5]) or not isinstance(f[6],list) or len(f[6])!=6 or not all(number(v,0,1) for v in f[6]) or not number(f[7],0,20) or type(f[8]) is not list or clean_outfit(f[8])!=f[8]:
                 return False

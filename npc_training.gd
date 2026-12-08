@@ -5,6 +5,7 @@ const Balance = preload("res://training_balance.gd")
 const WorkoutPerformance = preload("res://performance.gd")
 const Progression = preload("res://progression.gd")
 const Origins = preload("res://npc_origins.gd")
+const Physique=preload("res://anatomical_physique.gd")
 const STYLES = ["Новичок","Турникмен","Пауэрлифтер","Бодибилдер","Универсал"]
 const NAMES = ["Артём","Максим","Кирилл","Илья","Данил","Роман","Никита","Денис","Саша","Влад","Матвей","Егор","Антон","Миша","Лев","Тимур","Павел","Вадим","Олег","Дима"]
 const PLANS = [[1,9,0,1,5,3,10,17],[0,17,18,2,9,10,11,12,13,4,7,0,8,3,20,21,19],[6,1,6,5,6],[1,0,5,6,3,1,14],[0,5,1,6,3,9,17,18,2,10,11,12,13,4,14,15,16,7,8,20,21,19]]
@@ -164,6 +165,8 @@ static func duration(p: Dictionary,ex: int,kg: float) -> float:
 	return clampf(1.0/WorkoutPerformance.concentric_speed(ratio(p,ex,kg),float(p.power),float(p.power_fatigue),0.5,kg/220.0)+0.85,1.25,8.0)
 
 static func decay(p: Dictionary,dt: float) -> void:
+	if p.has("local_pump"):
+		Physique.decay(p.local_pump,dt)
 	for i in range(6):
 		p.recent[i]=Balance.dose_decay(float(p.recent[i]),dt)
 	p.recent_grip=Balance.dose_decay(float(p.recent_grip),dt)
@@ -222,6 +225,9 @@ static func consume(p: Dictionary,a: Dictionary,dt: float,factor: float,producti
 	var kg := float(a.kg)
 	var w := weights(ex,int(a.grip),bool(a.transition))
 	var load_required := demand(p,ex,kg,bool(a.transition))
+	if not p.has("local_pump"):
+		p.local_pump=Physique.zero6()
+	Physique.charge(p.local_pump,w,maxf(0.0,dt*factor))
 	for i in range(6):
 		var load := float(w[i])*factor*dt
 		var relative := load_required*float(w[i])/maxf(float(p.strength[i]),1.0)
@@ -285,6 +291,8 @@ static func record(p: Dictionary,a: Dictionary,value: float) -> void:
 	p.records[key]=maxf(float(p.records.get(key,0.0)),value)
 
 static func apply_earned(p: Dictionary,a: Dictionary) -> void:
+	p.physique=Physique.clean(p.get("physique",{}),p.growth,int(p.get("physique_id",-1)))
+	Physique.growth_step(p.physique,a.earned_g,int(a.ex),int(a.grip),bool(a.transition),int(p.get("physique_id",-1)))
 	for i in range(6):
 		p.strength[i]+=Balance.strength_gain(float(p.strength[i]),float(Balance.BASE_STRENGTH[i]),float(a.earned_s[i]))
 		p.endurance[i]+=Balance.endurance_gain(float(p.endurance[i]),float(Balance.BASE_ENDURANCE[i]),float(a.earned_e[i]))

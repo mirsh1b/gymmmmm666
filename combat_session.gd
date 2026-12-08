@@ -184,6 +184,8 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	opponent.anatomical_model.set_hairstyle(int(enemy_profile.get("hair",2)))
 	opponent.anatomical_model.set_outfit(Cosmetics.npc_outfit(enemy_profile))
 	opponent.anatomical_model.set_face_damage(enemy_profile.get("face_damage",[]))
+	opponent.anatomical_model.set_physique(enemy_profile.get("physique",{}),enemy_profile.growth,id)
+	opponent.anatomical_model.set_physiology(enemy_profile.get("local_pump",[]),0.0)
 	game.athlete.anatomical_model.set_face_damage(game.face_damage)
 	game.athlete.position = center+Vector3(-0.88,0,0)
 	opponent.position = center+Vector3(0.88,0,0)
