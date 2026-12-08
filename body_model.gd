@@ -485,6 +485,15 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		elif exercise==0:
 			var flare: float = 0.85 if grip==1 else (0.12 if grip==2 else 0.36)
 			pole = x*flare+back*(0.62 if grip==2 else 0.43)-up*0.90
+		elif exercise in [2,17,18,19]:
+			var turnover: float = smoothstep(2.56,2.91,s.y)
+			pole = (x*0.30+Vector3.BACK*0.60-Vector3.UP*0.90).lerp(x*0.20+Vector3.BACK*0.95-Vector3.UP*0.22,turnover)
+			if exercise==17:
+				pole += x*0.30*(1.0-absf(turnover*2.0-1.0))
+			elif exercise==19 and i==0:
+				pole = x*0.80+Vector3.BACK*0.30
+		elif exercise in [14,15,16]:
+			pole = x*0.08+Vector3.BACK*0.90
 		elif exercise==5:
 			pole = x*0.10+back*0.95-up*0.35
 		elif exercise==1:

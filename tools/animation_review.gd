@@ -1,7 +1,7 @@
 extends SceneTree
 # Render the real skinned athlete without modifying gameplay or save files.
 const Athlete = preload("res://athlete.gd")
-const NAMES = ["pullup","pushup","muscleup","l_sit","front_lever","dips","bench"]
+const NAMES = ["pullup","pushup","muscleup","l_sit","front_lever","dips","bench","180","360","dead_hang","tuck_lever","advanced_tuck","one_leg_lever","straddle_lever","tuck_planche","planche","handstand","asymmetric_muscleup","kip_muscleup","one_arm_muscleup"]
 var athlete: Athlete
 var camera: Camera3D
 var stage: Node3D
@@ -41,7 +41,7 @@ func apparatus(ex: int) -> void:
 	for child in equipment.get_children():
 		equipment.remove_child(child)
 		child.queue_free()
-	if ex in [0,2,3,4,7,8,9]:
+	if ex in [0,2,3,4,7,8,9,10,11,12,13,17,18,19]:
 		rod(Vector3(-0.95,2.65,0),Vector3(0.95,2.65,0),0.034)
 		for x in [-0.95,0.95]:
 			rod(Vector3(x,0,0),Vector3(x,2.65,0),0.035)
@@ -129,14 +129,16 @@ func _run() -> void:
 					await capture(label+name+"_%02d"%frame)
 				athlete.position = Vector3.ZERO
 				camera.position.z = 0.0 if view==0 else -3.0
-			for ex in range(7):
-				camera.size = 3.60 if ex in [0,2,3,4] else 2.50
-				camera.look_at(Vector3(0,1.80 if ex in [0,2,3,4] else 0.70,0.45 if ex in [1,6] else 0.0))
+			for ex in [0,1,2,3,4,5,6,10,11,12,13,14,15,16,17,18,19]:
+				var bar_ex: bool = ex in [0,2,3,4,10,11,12,13,17,18,19]
+				camera.size = 3.80 if bar_ex else (2.65 if ex==16 else 2.50)
+				camera.look_at(Vector3(0,1.85 if bar_ex else (1.05 if ex==16 else 0.70),0.45 if ex in [1,6,14,15] else 0.0))
 				apparatus(ex)
 				for grip in range(3 if ex==0 else 1):
 					athlete.walk(0.0,0.0,growth)
-					for frame in range(9):
-						var p: float = float(frame)/8.0
+					var count: int = 13 if ex>=10 or ex==2 else 9
+					for frame in range(count):
+						var p: float = float(frame)/float(count-1)
 						athlete.pose(ex,p,0.0,1.0,60.0 if ex==6 else (15.0 if ex in [0,5] else 0.0),growth,grip)
 						await capture(label+str(NAMES[ex])+"_"+str(grip)+"_%02d"%frame)
 			apparatus(6)

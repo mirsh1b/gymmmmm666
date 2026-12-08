@@ -132,7 +132,7 @@ func _run() -> void:
 	# Sample all exercises, all pull-up grips and the three physique stages.
 	for stage in [0.0,0.5,1.0]:
 		growth = [stage,stage,stage,stage,stage,stage]
-		for exercise in range(7):
+		for exercise in [0,1,2,3,4,5,6,10,11,12,13,14,15,16,17,18,19]:
 			for grip in range(3 if exercise==0 else 1):
 				a.walk(0.0,0.0,growth)
 				for frame in range(13):
@@ -143,7 +143,8 @@ func _run() -> void:
 					check_rig(a)
 					for hand in range(2):
 						max_grip_error = maxf(max_grip_error,model.last_target_errors[hand])
-						check(model.last_target_errors[hand]<0.008,"Apparatus grip error: "+str(exercise)+"/"+str(grip)+": "+str(model.last_target_errors[hand]))
+						if exercise!=19 or hand==1:
+							check(model.last_target_errors[hand]<0.008,"Apparatus grip error: "+str(exercise)+"/"+str(grip)+": "+str(model.last_target_errors[hand]))
 					await process_frame
 				if exercise in [3,4]:
 					for side in range(2):
@@ -153,6 +154,34 @@ func _run() -> void:
 							var mid: Vector3 = model.rig.get_bone_pose_position(first+1)
 							var end: Vector3 = model.rig.get_bone_pose_position(first+2)
 							check((mid-start).normalized().dot((end-mid).normalized())>0.96,"Full hold has bent limbs: "+str(exercise)+"/"+str(first))
+				if exercise in [10,11,12,13,14,15,16,17,18,19,2]:
+					for first in [2,8]:
+						if exercise==19 and first==2:
+							continue
+						var upper: Vector3 = model.rig.get_bone_pose_position(first+1)-model.rig.get_bone_pose_position(first)
+						var lower: Vector3 = model.rig.get_bone_pose_position(first+2)-model.rig.get_bone_pose_position(first+1)
+						check(upper.normalized().dot(lower.normalized())>0.90,"Advanced exercise lockout: "+str(exercise)+"/"+str(first))
+					if exercise in [14,15,16]:
+						check(Vector3(a.last_pose["hip"]).y>0.40,"Floor hold hip collapsed")
+						for foot in [7,13]:
+							check(model.rig.get_bone_pose_position(foot).y>0.05,"Floor hold foot underground")
+					if exercise==16:
+						check(Vector3(a.last_pose["hip"]).y>Vector3(a.last_pose["shoulder"]).y+0.46,"Handstand not inverted")
+					if exercise in [13,15,16]:
+						for first in [5,11]:
+							var upper: Vector3 = model.rig.get_bone_pose_position(first+1)-model.rig.get_bone_pose_position(first)
+							var lower: Vector3 = model.rig.get_bone_pose_position(first+2)-model.rig.get_bone_pose_position(first+1)
+							check(upper.normalized().dot(lower.normalized())>0.96,"Straight leg hold bent: "+str(exercise))
+					if exercise==13:
+						check(Vector3(a.last_pose["ankles"][0]).distance_to(Vector3(a.last_pose["ankles"][1]))>1.0,"Straddle is too narrow")
+					if exercise in [2,17,18,19]:
+						check(Vector3(a.last_pose["shoulder"]).y>3.10,"Muscle-up support too low")
+					for frame in range(20,-1,-1):
+						a.pose(exercise,float(frame)/20.0,0.0,1.0,0.0,growth,grip)
+						check_rig(a)
+						for hand in range(2):
+							if exercise!=19 or hand==1:
+								check(model.last_target_errors[hand]<0.008,"Return lost grip: "+str(exercise))
 				for frame in range(22):
 					a.walk(dt,0.0,growth)
 					check_rig(a)
