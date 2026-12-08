@@ -101,6 +101,7 @@ func _run() -> void:
 			g.combat.enemy.health = 73.0
 			var active_rig=g.combat.opponent.get_meta("combat_ragdoll")
 			check(strike(g,Fighter.HEAVY),"Actual fist makes contact")
+			check(g.athlete.get_meta("combat_ragdoll").contact_count>0,"Attacking hand receives physical contact response")
 			check(g.combat.enemy.state==Fighter.DOWN,"Heavy hit triggers physical knockdown")
 			var rag=g.combat.opponent.get_meta("combat_ragdoll",null)
 			check(rag==active_rig and rag.points.size()==15 and not rag.driven,"Active rig becomes a free ragdoll")

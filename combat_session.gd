@@ -403,6 +403,9 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 	if action==Fighter.IDLE or collision.is_empty():
 		return
 	var outcome := "miss"
+	var attacking_rig=from.get_meta("combat_ragdoll") if from.has_meta("combat_ragdoll") else null
+	if attacking_rig!=null and collision.has("center"):
+		attacking_rig.resist_hand(from,int(collision.side),Vector3(collision.center),Vector3(collision.normal),Contact.fist(from.anatomical_model,int(collision.side)))
 	if action==Fighter.FINISH:
 		outcome=defender.receive_finish(attacker.attack_damage(action),attacker.state==Fighter.FINISH)
 		if outcome!="miss":
@@ -415,7 +418,7 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 			var rig=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
 			if rig!=null:
 				rig.rebase(to)
-				rig.impact((-direction).rotated(Vector3.UP,-to.global_rotation.y),attacker.attack_damage(action),action==Fighter.HEAVY,outcome=="block")
+				rig.impact((-direction).rotated(Vector3.UP,-to.global_rotation.y),attacker.attack_damage(action),action==Fighter.HEAVY,outcome=="block",to.to_local(Vector3(collision.point)))
 			if outcome in ["hit","block"]:
 				var velocity: Vector3=to.get_meta("boxing_root_velocity",Vector3.ZERO)
 				var kick:=clampf(attacker.attack_damage(action)/22.0,0.3,1.8)*(0.85 if action==Fighter.HEAVY else 0.38)*(0.30 if outcome=="block" else 1.0)
@@ -450,14 +453,14 @@ func finish_contact_point(actor: Node3D) -> Vector3:
 func finish_impact(attacker: Fighter,to: Node3D,yours: bool,knockout: bool,point: Vector3) -> void:
 	var rag=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
 	if rag!=null:
-		rag.impact(Vector3.DOWN,attacker.attack_damage(Fighter.FINISH),true)
+		rag.impact(Vector3.DOWN,attacker.attack_damage(Fighter.FINISH),true,false,to.to_local(point))
 	fight_audio.play("ko" if knockout else "heavy",point,-5.0,3 if knockout else 2)
 	fight_camera.impact(0.38,Vector3.DOWN,yours)
 	if is_instance_valid(effects):
 		effects.finish_burst(point,knockout)
 
-# The first four contacts are real hits; the final contact is emitted by
-# Fighter.tick. KO immediately prevents any further damage.
+# Damage is resolved exclusively by the swept collision results.
+# Each strike window is latched once; KO prevents further damage.
 func resolve_contacts(attacker: Fighter,defender: Fighter,from: Node3D,to: Node3D,info: Dictionary,hits: Array,dt: float,yours: bool) -> void:
 	if info.is_empty():
 		return
@@ -654,8 +657,15 @@ func step_frame(dt: float) -> void:
 		var current_enemy:=Contact.snapshot(opponent,enemy.guarding)
 		var p_hits:=Contact.contacts(player_action,old_player,current_player,old_enemy,current_enemy,dt)
 		var e_hits:=Contact.contacts(enemy_action,old_enemy,current_enemy,old_player,current_player,dt)
-		resolve_contacts(player,enemy,game.athlete,opponent,player_action,p_hits,dt,true)
-		resolve_contacts(enemy,player,opponent,game.athlete,enemy_action,e_hits,dt,false)
+		# Order genuinely different collision times; preserve close trades.
+		if not p_hits.is_empty() and not e_hits.is_empty() and float(e_hits[0].t)+0.08<float(p_hits[0].t):
+			resolve_contacts(enemy,player,opponent,game.athlete,enemy_action,e_hits,dt,false)
+			if player.state not in [Fighter.STAGGER,Fighter.DOWN,Fighter.KO]:
+				resolve_contacts(player,enemy,game.athlete,opponent,player_action,p_hits,dt,true)
+		else:
+			resolve_contacts(player,enemy,game.athlete,opponent,player_action,p_hits,dt,true)
+			if p_hits.is_empty() or e_hits.is_empty() or absf(float(p_hits[0].t)-float(e_hits[0].t))<=0.08 or enemy.state not in [Fighter.STAGGER,Fighter.DOWN,Fighter.KO]:
+				resolve_contacts(enemy,player,opponent,game.athlete,enemy_action,e_hits,dt,false)
 		if (player.state==Fighter.KO or enemy.state==Fighter.KO or round_left<=0.0) and player.state!=Fighter.FINISH and enemy.state!=Fighter.FINISH:
 			finish_round()
 	if result.is_empty():
