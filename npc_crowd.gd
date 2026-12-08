@@ -81,7 +81,10 @@ func become_authority(saved: Array, checkpoint: Array = []) -> void:
 # JSON does not preserve Vector3; serialize the actual simulation, not just poses.
 func checkpoint_data() -> Array:
 	var result := agents.duplicate(true)
-	for a in result:
+	for i in range(result.size()):
+		var a: Dictionary=result[i]
+		if i<actors.size() and is_instance_valid(actors[i]):
+			a.motion={"walk_phase":actors[i].actor.walk_phase,"idle_clock":actors[i].actor.idle_clock}
 		for field in ["pos","exit_from","exit_to"]:
 			var v: Vector3 = a[field]
 			a[field]=[v.x,v.y,v.z]
@@ -374,7 +377,7 @@ func snapshots() -> Array:
 		result.append([pos.x,pos.y,pos.z,float(a.yaw),int(mounted),int(a.ex),float(a.height),clampf(float(a.sway),0.0,1.0),clampf(float(a.form),0.0,1.0),float(a.kg),int(a.grip),int(str(a.phase) in ["fall","failed"]),smoothstep(0.0,1.0,float(a.blend)),p.growth,int(p.hair),float(a.fall) if str(a.phase)=="fall" else float(a.air),float(a.speed),int(a.reps),float(a.hold)])
 	return result
 
-func render_roster(ps: Array, states: Array) -> void:
+func render_roster(ps: Array, states: Array, checkpoint: Array = []) -> void:
 	if not valid_profiles(ps) or states.size()!=5:
 		return
 	for i in range(5):
@@ -385,6 +388,10 @@ func render_roster(ps: Array, states: Array) -> void:
 		var p: Dictionary = ps[i]
 		var state: Array = states[i]
 		actors[i].set_npc_snapshot(state,str(p.name),str(Train.STYLES[i]),authority)
+		if not authority and checkpoint.size()==5 and checkpoint[i] is Dictionary:
+			var motion: Variant=checkpoint[i].get("motion",{})
+			if motion is Dictionary:
+				actors[i].set_motion(motion)
 		var signature := hash(p.get("records",{}))
 		if not actors[i].has_meta("cosmetic_records") or int(actors[i].get_meta("cosmetic_records")) != signature:
 			actors[i].set_meta("cosmetic_records",signature)
@@ -426,7 +433,7 @@ func step(dt: float, humans: Array) -> void:
 				become_authority(net.npc_profiles,net.npc_checkpoint)
 			elif not should_lead:
 				authority=false
-				render_roster(net.npc_profiles,net.npc_states)
+				render_roster(net.npc_profiles,net.npc_states,net.npc_checkpoint)
 	if not authority:
 		return
 	# Update motion at display cadence, integrating long frames in small steps.
