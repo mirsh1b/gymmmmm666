@@ -58,6 +58,16 @@ func _initialize() -> void:
 	check(p.can_finish(),"Ground window opens")
 	check(p.receive_finish(18.0)=="ground_hit" and p.health>0.0,"One follow-up uses remaining health")
 	check(p.receive_finish(18.0)=="miss","Cannot spam ground strikes")
+	var series=F.new()
+	series.configure({})
+	series.knockdown(true)
+	series.ko_landed=true
+	series.age=0.8
+	var start_hp: float=series.health
+	for i in range(F.FINISH_CUES.size()):
+		check(series.receive_finish(F.FINISH_DAMAGE,true)=="ground_hit","Each authored contact deals damage")
+	check(is_equal_approx(series.health,start_hp-50.0),"Five hits deal fifty base damage")
+	check(series.receive_finish(10.0,true)=="miss" and not series.can_finish(),"No sixth hit or second sequence")
 	p.tick(F.DOWN_TIME)
 	check(p.state==F.GETUP,"Knockdown transitions to get-up")
 	p.tick(F.GETUP_TIME)

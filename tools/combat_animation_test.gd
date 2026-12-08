@@ -191,7 +191,7 @@ func _run() -> void:
 	fighter.age=fighter.contact
 	var finish:=Pose.targets(fighter,0.0,0.0)
 	check(Vector3(finish.hands[1]).y<0.55,"Ground follow-up pose preserved")
-	for strike in range(3):
+	for strike in range(F.FINISH_CUES.size()):
 		fighter.age=fighter.duration*float(F.FINISH_CUES[strike])
 		var sample:=Pose.targets(fighter,0.0,0.0)
 		var arm: int=1 if strike%2==0 else 0
