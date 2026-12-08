@@ -5,7 +5,11 @@ fiber length and velocity, passive force, elastic tendon strain, fatigue and
 local fluid volume. The original skeleton supplies solved joint angles; a
 muscle-specific moment-arm approximation maps those angles to musculotendon
 length. A stable damped series-compliance model integrates force-length,
-force-velocity and passive stretch. The visible cross-section uses approximate
+force-velocity and passive stretch. Slow/fast fiber mixtures change activation,
+fatigue and recovery rates; fiber velocity is measured independently from the
+joint path. Tendon slack ratios distribute total path length between tendon
+extension and fiber contraction. Active ragdoll keeps tension while limp
+ragdoll reduces activation but preserves passive stretch. The visible cross-section uses approximate
 constant fiber volume (radius proportional to inverse square root of length),
 plus transient fluid volume. GPU masks split the former 16 regions into
 bilateral muscle subregions. Existing 16 persistent growth channels and six
