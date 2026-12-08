@@ -52,6 +52,16 @@ func _run() -> void:
 		actor.walk(1.0/60.0,2.0,growth)
 		sound.walk_pose(actor,2.0,yard.park)
 	check(sound.contact_count>=5 and sound.contact_count<=13,"Footfalls follow gait contacts")
+	var player_contacts:=sound.contact_count
+	for i in range(180):
+		actor.position.z-=2.0/60.0
+		actor.walk(1.0/60.0,2.0,growth)
+		sound.resident_walk_pose(actor,3,2.0,yard.park)
+		sound.resident_walk_pose(actor,7,2.0,yard.park)
+	check(sound.resident_contact_count>=10 and sound.resident_contact_count<=26,"Independent residents have real gait contact audio")
+	check(sound.contact_count==player_contacts,"NPC contacts do not overwrite player latch")
+	sound.resident_walk_pose(actor,3,0.0,yard.park)
+	check(not sound.resident_contacts.has(3) and sound.resident_contacts.has(7),"Stopping one resident resets only its own latch")
 	actor.queue_free()
 	yard.target = Vector3(0,1.5,0)
 	yard.set_camera_context(true, 0)

@@ -754,6 +754,8 @@ func _process(delta: float) -> void:
 		if mounted and station_id >= 0:
 			humans.append(station_id)
 		npc_crowd.step(delta,humans)
+		if not OS.has_feature("web") and is_instance_valid(courtyard_audio):
+			courtyard_audio.update_residents(npc_crowd.actors,yard.park)
 		arena.tick(delta)
 		update_racks()
 		if not combat.active:
@@ -2180,6 +2182,7 @@ func sync_graphics_ui() -> void:
 			"effects": selected = w.effects_quality
 			"scale": selected = w.scale_index
 			"veins": selected = int(w.show_veins)
+			"npc_pose": selected=w.npc_pose_quality
 			"window": selected=w.window_mode
 			"vsync": selected=w.vsync_mode
 			"fps": selected=w.fps_index
@@ -2234,6 +2237,8 @@ func build_visual_settings(root: Control) -> void:
 	quality_select.item_selected.connect(change_visual_quality)
 	add_graphics_option(options,"Рельеф тела","skin",["Без деталей","Базовый","Рельеф + нормали","Максимум + микрокожа"])
 	add_graphics_option(options,"Сосудистость","veins",["Выключена","Включена"])
+	if not OS.has_feature("web"):
+		add_graphics_option(options,"Анимации всех NPC","npc_pose",["Дистанционное качество","Полная частота · 30 NPC"])
 	add_graphics_option(options,"Тени","shadows",["Выкл.","Средние","Высокие","Ультра"])
 	add_graphics_option(options,"Сглаживание","aa",["Выкл.","MSAA 2×","MSAA 4×","TAA · ПК","MSAA 8× · ПК"])
 	add_graphics_option(options,"Освещение и отражения","effects",["Базовое","Контактные тени","HDR + AO","Ультра · SSIL / SSR"])
