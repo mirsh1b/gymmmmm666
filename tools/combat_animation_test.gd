@@ -221,6 +221,22 @@ func _run() -> void:
 		fighter.tick(1.0/60.0)
 		Pose.pose(actor,fighter,muscles,6.6+float(i)/60.0,0.0,1.0/60.0,1.0,0.0)
 	check(actor.get_meta("combat_ragdoll")==physical and physical.driven,"Get-up restores same motors")
+	# Verify the impulse and contact constraints on a live physical rig.
+	fighter.configure({})
+	for i in range(30):
+		Pose.pose(actor,fighter,muscles,0.0,0.0,1.0/60.0,1.0,0.0)
+	var contact_rig=actor.get_meta("combat_ragdoll")
+	var wrist: Vector3=contact_rig.frame*contact_rig.points[10]
+	var prior_count: int=contact_rig.contact_count
+	contact_rig.resist_hand(actor,1,wrist+Vector3.BACK*0.055,Vector3.BACK,wrist)
+	check(contact_rig.contact_count==prior_count+1,"Hand contact constraint created")
+	check((contact_rig.frame*contact_rig.points[10]).z>=wrist.z+0.05,"Hand is projected outside contact plane")
+	var prior_impulse: int=contact_rig.impulse_count
+	contact_rig.impact(Vector3.BACK,11.0,false,false,contact_rig.points[10])
+	check(contact_rig.impulse_count==prior_impulse+1,"Localized impact reaches rig")
+	for i in range(12):
+		Pose.pose(actor,fighter,muscles,0.0,0.0,1.0/60.0,1.0,0.0)
+	check(contact_rig.hand_contacts[1].is_empty(),"Contact constraint releases automatically")
 	actor.queue_free()
 	await process_frame
 	print("Combat animation tests: ",failures," failures")

@@ -32,10 +32,49 @@ var history: Array = []
 var tournament: Dictionary = {}
 var pending: Dictionary = {}
 var awards: Array = []
+var skills: Array=[0.0,0.0,0.0]
+var rival_skills: Array=[]
 
 func _init() -> void:
 	ratings.resize(COUNT)
 	ratings.fill(1000)
+	reset_rival_skills()
+
+func reset_rival_skills() -> void:
+	rival_skills.clear()
+	for i in range(COUNT):
+		rival_skills.append([0.0,0.0,0.0])
+
+static func clean_skill(raw: Variant) -> Array:
+	var values: Array=[0.0,0.0,0.0]
+	if raw is Array:
+		for i in range(mini(3,raw.size())):
+			if (raw[i] is int or raw[i] is float) and is_finite(float(raw[i])):
+				values[i]=clampf(float(raw[i]),0.0,100.0)
+	return values
+
+func skill_for(id: int) -> Array:
+	return skills.duplicate() if id<0 else (rival_skills[id].duplicate() if id<COUNT else [0.0,0.0,0.0])
+
+static func learn_skill(current: Array, fighter: Fighter, other: Fighter, seconds: float) -> Array:
+	var next: Array=clean_skill(current)
+	# No points for waiting, whiffing, farming ground contacts or leaving.
+	# A short clean win can count; conditioning requires active exchanges.
+	if seconds<3.0 or fighter.clean_hits+fighter.blocks+other.clean_hits<2:
+		return next
+	var meaningful: float=minf(1.0,float(fighter.clean_hits+fighter.blocks+other.clean_hits)/8.0)
+	var gains: Array=[minf(4.0,float(fighter.clean_hits)*0.45),minf(4.0,float(fighter.blocks)*0.55),minf(3.0,fighter.energy_spent*0.018)*meaningful]
+	for i in range(3):
+		next[i]=minf(100.0,float(next[i])+float(gains[i])*(1.0-0.75*float(next[i])/100.0))
+	return next
+
+func learn_bout(id: int,player: Fighter,enemy: Fighter,seconds: float) -> Array:
+	if id<0 or id>=COUNT:
+		return [0.0,0.0,0.0]
+	var before: Array=skills.duplicate()
+	skills=learn_skill(skills,player,enemy,seconds)
+	rival_skills[id]=learn_skill(rival_skills[id],enemy,player,seconds)
+	return [float(skills[0])-float(before[0]),float(skills[1])-float(before[1]),float(skills[2])-float(before[2])]
 
 static func integer(v: Variant, fallback: int, lo: int, hi: int) -> int:
 	if not (v is int or v is float) or not is_finite(float(v)):
@@ -46,11 +85,17 @@ static func names(roster: Array, id: int) -> String:
 	return "Ты" if id==-1 else (str(roster[id].get("name","NPC")).left(40) if id>=0 and id<roster.size() and roster[id] is Dictionary else "NPC %d" % (id+1))
 
 func snapshot() -> Dictionary:
-	return {"rating":rating,"ratings":ratings.duplicate(),"wins":wins,"losses":losses,"draws":draws,"kos":kos,"streak":streak,"best_streak":best_streak,"peak":peak,"cups":cups,"finals":finals,"serial":serial,"history":history.duplicate(true),"tournament":tournament.duplicate(true),"pending":pending.duplicate(true)}
+	return {"rating":rating,"ratings":ratings.duplicate(),"wins":wins,"losses":losses,"draws":draws,"kos":kos,"streak":streak,"best_streak":best_streak,"peak":peak,"cups":cups,"finals":finals,"serial":serial,"history":history.duplicate(true),"tournament":tournament.duplicate(true),"pending":pending.duplicate(true),"skills":skills.duplicate(),"rival_skills":rival_skills.duplicate(true)}
 
 func restore(raw: Variant) -> void:
 	if not raw is Dictionary:
 		raw = {}
+	skills=clean_skill(raw.get("skills",[]))
+	reset_rival_skills()
+	var raw_skills: Variant=raw.get("rival_skills",[])
+	if raw_skills is Array:
+		for i in range(mini(COUNT,raw_skills.size())):
+			rival_skills[i]=clean_skill(raw_skills[i])
 	rating=integer(raw.get("rating"),1000,100,3000)
 	ratings.resize(COUNT)
 	ratings.fill(1000)
@@ -155,7 +200,7 @@ func begin(mode: String, id: int, name: String) -> bool:
 	pending={"mode":mode,"id":id,"name":name.left(40)}
 	return true
 
-static func npc_result(a: int,b: int,roster: Array,seed_value: int) -> int:
+static func npc_result(a: int,b: int,roster: Array,seed_value: int,experience: Array=[]) -> int:
 	# Fast fixed-step tactical simulation; same action costs, reach, guard,
 	# damage and recovery, but no rendered ragdoll or collision geometry.
 	if a<0 or b<0 or a>=roster.size() or b>=roster.size():
@@ -166,6 +211,10 @@ static func npc_result(a: int,b: int,roster: Array,seed_value: int) -> int:
 	var pb: Dictionary=roster[b].duplicate(true)
 	pa.mass=Train.mass(pa)
 	pb.mass=Train.mass(pb)
+	if a<experience.size():
+		pa.combat_skill=clean_skill(experience[a])
+	if b<experience.size():
+		pb.combat_skill=clean_skill(experience[b])
 	fa.configure(pa)
 	fb.configure(pb)
 	var aa:=AI.new()
@@ -189,14 +238,20 @@ static func npc_result(a: int,b: int,roster: Array,seed_value: int) -> int:
 			fb.ko_landed=true
 		var hold_a:=fb.state==Fighter.FINISH and fa.state==Fighter.DOWN
 		var hold_b:=fa.state==Fighter.FINISH and fb.state==Fighter.DOWN
+		var old_a: float=fa.age
+		var old_b: float=fb.age
 		var sa:=Fighter.IDLE if hold_a else fa.tick(dt)
 		var sb:=Fighter.IDLE if hold_b else fb.tick(dt)
-		if sa!=Fighter.IDLE and x.distance_to(y)<=(1.05 if sa==Fighter.FINISH else 1.30 if sa==Fighter.QUICK else 1.42):
-			var out:=fb.receive_finish(fa.attack_damage(sa)) if sa==Fighter.FINISH else fb.receive(fa.attack_damage(sa),sa==Fighter.HEAVY)
+		if fa.state==Fighter.FINISH and x.distance_to(y)<=1.05:
+			simulated_ground_contacts(fa,fb,old_a)
+		if fb.state==Fighter.FINISH and x.distance_to(y)<=1.05:
+			simulated_ground_contacts(fb,fa,old_b)
+		if sa in [Fighter.QUICK,Fighter.HEAVY] and x.distance_to(y)<=(1.30 if sa==Fighter.QUICK else 1.42):
+			var out:=fb.receive(fa.attack_damage(sa),sa==Fighter.HEAVY)
 			if out in ["hit","ko","down","ground_hit"]:
 				fa.hits+=1
-		if sb!=Fighter.IDLE and x.distance_to(y)<=(1.05 if sb==Fighter.FINISH else 1.30 if sb==Fighter.QUICK else 1.42):
-			var out:=fa.receive_finish(fb.attack_damage(sb)) if sb==Fighter.FINISH else fa.receive(fb.attack_damage(sb),sb==Fighter.HEAVY)
+		if sb in [Fighter.QUICK,Fighter.HEAVY] and x.distance_to(y)<=(1.30 if sb==Fighter.QUICK else 1.42):
+			var out:=fa.receive(fb.attack_damage(sb),sb==Fighter.HEAVY)
 			if out in ["hit","ko","down","ground_hit"]:
 				fb.hits+=1
 		if fa.state==Fighter.KO or fb.state==Fighter.KO:
@@ -208,6 +263,14 @@ static func npc_result(a: int,b: int,roster: Array,seed_value: int) -> int:
 	if fa.hits!=fb.hits:
 		return a if fa.hits>fb.hits else b
 	return a if seed_value%2==0 else b
+
+static func simulated_ground_contacts(attacker: Fighter,defender: Fighter,previous_age: float) -> void:
+	for cue in Fighter.FINISH_CUES:
+		var moment: float=float(cue)*attacker.duration
+		if previous_age<moment and attacker.age>=moment:
+			var outcome: String=defender.receive_finish(attacker.attack_damage(Fighter.FINISH),true)
+			if outcome in ["ground_hit","ko"]:
+				attacker.hits+=1
 
 func advance_cup(outcome: String, roster: Array) -> void:
 	if not active_cup():
@@ -230,7 +293,7 @@ func advance_cup(outcome: String, roster: Array) -> void:
 	for i in range(2,ids.size(),2):
 		var a:=int(ids[i])
 		var b:=int(ids[i+1])
-		var winner:=npc_result(a,b,roster,serial*1009+int(tournament.stage)*71+i)
+		var winner:=npc_result(a,b,roster,serial*1009+int(tournament.stage)*71+i,rival_skills)
 		next.append(winner)
 		tournament.log.append("%s · %s — %s: %s" % [stage_name(),names(roster,a),names(roster,b),names(roster,winner)])
 	while tournament.log.size()>20:

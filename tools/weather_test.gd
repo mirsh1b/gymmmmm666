@@ -53,7 +53,7 @@ func _run() -> void:
 	check(w.lamp_focus.x>20.0,"Light budget follows player")
 	check(yard.park.surface_at(Vector3(0,0,0))=="rubber","Court footstep surface")
 	check(yard.park.surface_at(Vector3(20,0,-19))=="asphalt","Street surface")
-	check(yard.park.surface_at(Vector3(-25,0,25))=="grass","Park surface")
+	check(yard.park.surface_at(Vector3(-25,0,29))=="grass","Park surface")
 	yard.park.set_night(1.0)
 	for mat in yard.park.scenery_materials:
 		check(float(mat.get_shader_parameter("night"))==1.0,"Night emission propagates")

@@ -1,6 +1,8 @@
 extends Control
 const League = preload("res://combat_league.gd")
 const Personalities = preload("res://combat_personalities.gd")
+const Fighter = preload("res://combat_fighter.gd")
+const Train = preload("res://npc_training.gd")
 var game: Node
 var heading: Label
 var tabs: TabContainer
@@ -8,6 +10,7 @@ var ranking: VBoxContainer
 var bracket: VBoxContainer
 var history: VBoxContainer
 var rewards: VBoxContainer
+var career: VBoxContainer
 var selected := 0
 
 func make_label(parent: Node,value: String,size: int=15) -> Label:
@@ -78,6 +81,7 @@ func setup(owner_game: Node) -> void:
 	bracket=tab("Турнир")
 	history=tab("История")
 	rewards=tab("Награды")
+	career=tab("Мастерство")
 	hide()
 
 func clear(col: VBoxContainer) -> void:
@@ -114,9 +118,12 @@ func rebuild() -> void:
 	var l: League=game.fight_league
 	var roster: Array=game.combat.roster()
 	heading.text="%s  ·  ELO %d  ·  %d побед / %d поражений / %d ничьих  ·  Кубки: %d" % [l.title(),l.rating,l.wins,l.losses,l.draws,l.cups]
-	for col in [ranking,bracket,history,rewards]:
+	for col in [ranking,bracket,history,rewards,career]:
 		clear(col)
 	make_label(ranking,"Личный рейтинг против 30 NPC. Рейтинговые бои и турниры учитываются; спарринги — нет.",13)
+	var own:=Fighter.new()
+	own.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"power_fatigue":game.power_fatigue,"mass":game.body_mass(),"combat_skill":l.skill_for(-1)})
+	make_label(ranking,"Твоя форма: "+fighter_text(own),14)
 	var ids: Array=range(roster.size())
 	ids.append(-1)
 	ids.sort_custom(func(a,b):
@@ -130,6 +137,12 @@ func rebuild() -> void:
 		var name:=make_label(row,"%02d  ·  %s  ·  %d%s" % [i+1,League.names(roster,id),l.rating if id==-1 else int(l.ratings[id]),"" if id==-1 else "  /  "+Personalities.title(roster[id],id)],15)
 		name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		if id>=0:
+			var rival:=Fighter.new()
+			var stats: Dictionary=roster[id].duplicate(true)
+			stats.mass=Train.mass(stats)
+			stats.combat_skill=l.skill_for(id)
+			rival.configure(stats)
+			name.text+="\n"+fighter_text(rival)
 			make_button(row,"Вызов",start_ranked.bind(id))
 	make_label(bracket,"8 участников · 3 победы до кубка. Ничья — повтор. Остальные пары рассчитываются по реальным характеристикам и тактике NPC.",14)
 	if l.active_cup():
@@ -158,3 +171,21 @@ func rebuild() -> void:
 	make_label(rewards,"Кубки: %d  ·  Финалы: %d  ·  Лучший рейтинг: %d  ·  Серия: %d  ·  KO: %d" % [l.cups,l.finals,l.peak,l.best_streak,l.kos],14)
 	for award in League.AWARDS:
 		make_label(rewards,("✓ " if award[0] in l.awards else "○ ")+str(award[1])+"  —  "+str(award[2]),16)
+
+	make_label(career,"БОЕВОЕ МАСТЕРСТВО",20)
+	make_label(career,"Мастерство развивается за настоящие попадания, успешную защиту и активные завершённые поединки. У NPC, с которыми ты сражаешься, опыт тоже сохраняется. Пустое ожидание, добивание и выход из боя очков не дают.",14)
+	var labels: Array=["Атака · скорость до +10%","Защита · эффективность блока до +15%","Темп · расход энергии до −10%, восстановление до +10%"]
+	for i in range(3):
+		make_label(career,"%s · %.1f / 100" % [labels[i],float(l.skills[i])],16)
+		var bar:=ProgressBar.new()
+		bar.max_value=100.0
+		bar.value=float(l.skills[i])
+		bar.show_percentage=false
+		bar.custom_minimum_size.y=12
+		career.add_child(bar)
+	make_label(career,"ТЕКУЩАЯ ФОРМА",18)
+	make_label(career,fighter_text(own),16)
+	make_label(career,"Усталость после боя переносится на тренировки. Перед следующим поединком восстановись на лавке или просто отдохни.",14)
+
+func fighter_text(fighter: Fighter) -> String:
+	return "HP %.0f · SP %.0f/%.0f · удар %.1f / %.1f · темп %.0f%%" % [fighter.max_health,fighter.stamina,fighter.max_stamina,fighter.attack_damage(Fighter.QUICK),fighter.attack_damage(Fighter.HEAVY),fighter.speed_scale*100.0]

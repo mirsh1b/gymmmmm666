@@ -3,6 +3,7 @@ extends RefCounted
 const F = preload("res://combat_fighter.gd")
 const FIST_RADIUS = 0.065
 const EPS = 0.0004
+const MIN_SWING_SPEED = 0.24
 
 static func joint(model,index: int) -> Vector3:
 	return model.rig.to_global(model.rig.get_bone_pose_position(index))
@@ -19,6 +20,9 @@ static func capsule(a: Vector3,b: Vector3,r: float,zone: String,guard: bool=fals
 
 static func snapshot(actor: Node3D,guarding: bool) -> Dictionary:
 	var model=actor.anatomical_model
+	# The old pose can still be raising its hands. Do not grant a block
+	# before the animated guard has actually arrived.
+	guarding=guarding and float(actor.get_meta("boxing_guard_weight",0.0))>=0.45
 	if not is_instance_valid(model) or not model.loaded or not is_instance_valid(model.rig):
 		return {}
 	var hip:=joint(model,0)
@@ -63,7 +67,7 @@ static func sweep(p0: Vector3,p1: Vector3,a0: Vector3,a1: Vector3,b0: Vector3,b1
 			var normal:=delta.normalized()
 			if normal.length_squared()<0.001:
 				normal=-velocity.normalized()
-			return {"t":t,"point":p-normal*FIST_RADIUS,"normal":normal}
+			return {"t":t,"point":p-normal*FIST_RADIUS,"center":p,"normal":normal}
 		if bound<=0.000001:
 			return {}
 		t+=maxf((d-radius-EPS*0.5)/bound,0.000001)
@@ -89,7 +93,7 @@ static func query(before: Dictionary,after: Dictionary,def_before: Dictionary,de
 	var first: Vector3=before.fists[side]
 	var last: Vector3=after.fists[side]
 	var arm_travel:=last-first-(Vector3(after.origin)-Vector3(before.origin))
-	if arm_travel.length()/dt<0.24:
+	if arm_travel.length()/dt<MIN_SWING_SPEED:
 		return {}
 	var p0:=first.lerp(last,lo)
 	var p1:=first.lerp(last,hi)
@@ -97,13 +101,19 @@ static func query(before: Dictionary,after: Dictionary,def_before: Dictionary,de
 	for i in range(def_after.shapes.size()):
 		var end: Dictionary=def_after.shapes[i]
 		var start: Dictionary=def_before.shapes[i]
-		if action==F.FINISH and str(end.zone) in ["arm","guard"]:
-			continue
 		var a0:=Vector3(start.a).lerp(Vector3(end.a),lo)
 		var a1:=Vector3(start.a).lerp(Vector3(end.a),hi)
 		var b0:=Vector3(start.b).lerp(Vector3(end.b),lo)
 		var b1:=Vector3(start.b).lerp(Vector3(end.b),hi)
-		var found:=sweep(p0,p1,a0,a1,b0,b1,FIST_RADIUS+float(end.r))
+		var radius:=FIST_RADIUS+maxf(float(start.r),float(end.r))
+		# Broad phase over the entire interval, including target motion.
+		var low:=a0.min(a1).min(b0).min(b1)-Vector3.ONE*radius
+		var high:=a0.max(a1).max(b0).max(b1)+Vector3.ONE*radius
+		var p_low:=p0.min(p1)
+		var p_high:=p0.max(p1)
+		if p_high.x<low.x or p_low.x>high.x or p_high.y<low.y or p_low.y>high.y or p_high.z<low.z or p_low.z>high.z:
+			continue
+		var found:=sweep(p0,p1,a0,a1,b0,b1,radius)
 		if found.is_empty():
 			continue
 		var normal: Vector3=found.normal
@@ -112,8 +122,10 @@ static func query(before: Dictionary,after: Dictionary,def_before: Dictionary,de
 			continue
 		found.t=lerpf(lo,hi,float(found.t))
 		found.zone=end.zone
-		found.guard=bool(end.guard)
+		found.guard=bool(start.guard) if float(found.t)<0.5 else bool(end.guard)
 		found.direction=arm_travel.normalized()
+		found.side=side
+		found.speed=arm_travel.length()/dt
 		if best.is_empty() or float(found.t)<float(best.t)-0.002 or (absf(float(found.t)-float(best.t))<=0.002 and bool(found.guard) and not bool(best.guard)):
 			best=found
 	return best

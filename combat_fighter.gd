@@ -38,6 +38,10 @@ var regen_delay := 0.0
 var guarding := false
 var side := 1
 var hits := 0
+var clean_hits := 0
+var blocks := 0
+var attacks_started := 0
+var energy_spent := 0.0
 # Presentation only: capture the actual contact pose for each KO.
 var ko_source: Dictionary = {}
 var ko_side := 1.0
@@ -102,6 +106,16 @@ func configure(p: Dictionary) -> void:
 	recovery = clampf((12.0+8.0*(endurance_root-1.0))*(1.0-0.20*tired),6.0,24.0)
 	efficiency_scale = clampf(1.0/(0.65+0.35*endurance_root)*(1.0+0.15*tired),0.65,1.30)
 	mobility_scale = clampf((0.84+0.16*power_root)*(1.0-0.003*(mass-50.0))*(1.0-0.18*tired),0.70,1.15)
+	# Skill is learned by both sides in actual completed fights, independently
+	# of strength. It improves execution, not raw punching power or HP.
+	var skill: Array = p.get("combat_skill",[]) if p.get("combat_skill",[]) is Array else []
+	var offense: float=clampf(channel(skill,0,0.0)/100.0,0.0,1.0)
+	var defense: float=clampf(channel(skill,1,0.0)/100.0,0.0,1.0)
+	var pacing: float=clampf(channel(skill,2,0.0)/100.0,0.0,1.0)
+	speed_scale=clampf(speed_scale*(1.0+0.10*offense),0.65,1.42)
+	guard_scale=clampf(guard_scale*(1.0+0.15*defense),0.65,1.70)
+	efficiency_scale=clampf(efficiency_scale*(1.0-0.10*pacing),0.65,1.30)
+	recovery=clampf(recovery*(1.0+0.10*pacing),6.0,24.0)
 	health = max_health
 	stamina = max_stamina*(1.0-0.55*tired)
 	state = IDLE
@@ -115,6 +129,10 @@ func configure(p: Dictionary) -> void:
 	regen_delay = 0.0
 	side = 1
 	hits = 0
+	clean_hits=0
+	blocks=0
+	attacks_started=0
+	energy_spent=0.0
 	ko_source.clear()
 	ko_side = 1.0
 	ko_heavy = false
@@ -129,6 +147,7 @@ func spend(cost: float) -> bool:
 	if stamina+0.0001<cost:
 		return false
 	stamina = maxf(0.0,stamina-cost)
+	energy_spent+=cost
 	regen_delay = 0.68
 	return true
 
@@ -147,6 +166,8 @@ func begin(action: int) -> bool:
 	if not spend(action_cost(action)):
 		return false
 	state = action
+	if action in [QUICK,HEAVY]:
+		attacks_started+=1
 	age = 0.0
 	emitted = false
 	physical_hits=0
@@ -223,8 +244,10 @@ func receive(amount: float, heavy: bool, facing: bool = true, physical: bool = f
 	if blocked:
 		var cost := block_cost(amount)
 		if spend(cost):
+			blocks+=1
 			health = maxf(0.0,health-amount*0.13)
 		else:
+			energy_spent+=stamina
 			stamina = 0.0
 			guarding = false
 			blocked = false
@@ -284,3 +307,13 @@ func receive_finish(amount: float,series: bool=false) -> String:
 		ko_heavy=true
 		return "ko"
 	return "ground_hit"
+
+# Temporary workload is transferred back to the athlete exactly once.
+func workout_fatigue() -> Array:
+	var lost_hp: float=maxf(0.0,max_health-health)
+	var load: float=clampf(energy_spent*0.055+lost_hp*0.13+float(knockdowns)*1.5,0.0,32.0)
+	var result: Array=[]
+	for weight in [0.65,0.85,1.0,0.50,0.85,0.90]:
+		result.append(load*float(weight))
+	result.append(clampf(energy_spent*0.035+lost_hp*0.035,0.0,24.0))
+	return result
