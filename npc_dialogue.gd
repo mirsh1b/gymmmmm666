@@ -2,6 +2,7 @@ extends Control
 # Stateful conversation presentation; the NPC world authority manages the lease.
 const Conversation = preload("res://npc_conversation_bank.gd")
 const Train = preload("res://npc_training.gd")
+const Origins = preload("res://npc_origins.gd")
 const FightPersonalities = preload("res://combat_personalities.gd")
 const Book = preload("res://record_book.gd")
 const Balance = preload("res://training_balance.gd")
@@ -249,7 +250,8 @@ func ask(topic: String) -> void:
 	elif topic=="goal":
 		response.text="Моя цель: "+str(data.get("goal",social.goal_text(p)))+". Тренируюсь под неё, когда хватает сил."
 	elif topic=="personality":
-		response.text=str(p.get("personality",social.CHARACTERS[role]))+". "+str(social.HABITS[role])+"."
+		var bio: String = Origins.biography(p)
+		response.text=bio if not bio.is_empty() else str(p.get("personality",social.CHARACTERS[role]))+". "+str(social.HABITS[role])+"."
 	elif topic=="fight_style":
 		response.text="Мой стиль — «"+FightPersonalities.title(p,target_id)+"».\n"+FightPersonalities.description(p,target_id)
 	elif topic=="relationship":
@@ -259,7 +261,9 @@ func ask(topic: String) -> void:
 		var contacts: Array=data.get("contacts",[])
 		var names:=PackedStringArray()
 		for j in range(mini(4,contacts.size())):
-			names.append("%s (%d встреч)"%[str(contacts[j].name),int(contacts[j].meetings)])
+			var rivalry: Dictionary=contacts[j].get("arena",{})
+			var extra: String="" if rivalry.is_empty() else " · бои %d:%d · соперничество %.0f/100"%[int(rivalry.get("wins",0)),int(rivalry.get("losses",0)),float(rivalry.get("rivalry",0.0))]
+			names.append("%s (%d встреч)%s"%[str(contacts[j].name),int(contacts[j].meetings),extra])
 		response.text="Пока ещё мало с кем познакомился." if names.is_empty() else "Чаще всего общаюсь с этими ребятами:\n"+"\n".join(names)+"."
 	elif topic=="together":
 		response.text="Давай по очереди сделаем подход без победителя. Я попробую 5 повторений или 6 секунд виса. Выбери совместный подход справа."
@@ -360,6 +364,9 @@ static func stats_answer(p: Dictionary) -> String:
 			amount=float(mastery[i])
 	if best>=0:
 		lines.append("\nЛучше всего освоено: %s (%.0f%%)" % [Book.EXERCISES[best],amount])
+	var experience: String = Origins.experience_text(p)
+	if not experience.is_empty():
+		lines.append("\n"+experience+" · прошлый опыт не входит в текущие рекорды.")
 	return "\n".join(lines)
 
 static func next_goal(p: Dictionary) -> String:
@@ -387,7 +394,10 @@ static func answer(p: Dictionary,state: Array,own: Dictionary,topic: String,chat
 		"compare": return compare_answer(p,own)
 		"stats": return stats_answer(p)
 		"goal": return next_goal(p)
-		"advice": return str(ADVICE[role])
+		"personality": return Origins.biography(p)
+		"advice":
+			var personal: String = Origins.advice(p)
+			return personal if not personal.is_empty() else str(ADVICE[role])
 		"training":
 			if state.size()==19 and int(state[4])==1 and int(state[11])==0:
 				var ex := clampi(int(state[5]),0,Book.EXERCISES.size()-1)
@@ -395,6 +405,9 @@ static func answer(p: Dictionary,state: Array,own: Dictionary,topic: String,chat
 				return "Сейчас делаю: %s. Уже %s. Смотрю на запас сил, а не только на число повторений." % [activity(state),result_text(ex,value)]
 			if state.size()==19 and int(state[11])==1:
 				return "Неудачный подход. Сначала восстановлюсь, потом попробую снова."
+			var habit: String = Origins.habit(p)
+			if not habit.is_empty():
+				return "Сейчас %s. %s" % [activity(state),habit]
 			return "Сейчас %s. В моей программе в основном: %s." % [activity(state),["базовые движения","турник, статика и трюки","жим и силовые подходы","объёмные подходы на разные мышцы","разные упражнения, без перекоса"][role]]
 		"chat":
 			var tired := float(p.get("grip_fatigue",0.0))
@@ -402,6 +415,9 @@ static func answer(p: Dictionary,state: Array,own: Dictionary,topic: String,chat
 				tired=maxf(tired,float(f))
 			if tired>=55.0:
 				return "Подзабился сегодня. Сейчас бы восстановиться, а потом продолжить."
+			var personal: String = Origins.habit(p)
+			if chat_turn%3==0 and not personal.is_empty():
+				return personal
 			return Conversation.player_reply(p,chat_turn)
 		_:
 			return "Привет! Я %s, %s. %s" % [str(p.get("name","спортсмен")),str(p.get("role",Train.STYLES[role])).to_lower(),"Я сейчас в подходе, но можешь посмотреть мои результаты." if state.size()==19 and int(state[4])==1 else "Что хочешь узнать?"]
