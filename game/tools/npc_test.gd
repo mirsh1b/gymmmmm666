@@ -244,7 +244,7 @@ func _run() -> void:
 	match_crowd.agents[0].reps=3
 	match_crowd.finish(0)
 	check(match_crowd.duel.phase=="exit" and match_crowd.duel.npc_score==3.0,"Actual completed score retained")
-	match_crowd.simulate(0.43,[])
+	match_crowd.simulate(Crowd.EQUIPMENT_EXIT_DURATION + 0.02,[])
 	check(match_crowd.duel.phase=="ready","Wait for NPC to release apparatus")
 	check(match_crowd.begin_duel_player(int(match_crowd.duel.station)),"Exact contest station starts player turn")
 	check(match_crowd.submit_duel_player(6,50.0,0,4,0.0),"Player submits same exercise and weight")
