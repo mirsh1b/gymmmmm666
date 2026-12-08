@@ -184,6 +184,8 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	opponent.anatomical_model.set_hairstyle(int(enemy_profile.get("hair",2)))
 	opponent.anatomical_model.set_outfit(Cosmetics.npc_outfit(enemy_profile))
 	opponent.anatomical_model.set_face_damage(enemy_profile.get("face_damage",[]))
+	opponent.anatomical_model.set_physique(enemy_profile.get("physique",{}),enemy_profile.growth,id)
+	opponent.anatomical_model.set_physiology(enemy_profile.get("local_pump",[]),0.0)
 	game.athlete.anatomical_model.set_face_damage(game.face_damage)
 	game.athlete.position = center+Vector3(-0.88,0,0)
 	opponent.position = center+Vector3(0.88,0,0)
@@ -486,7 +488,8 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 			var heavy := action==Fighter.HEAVY
 			var hit_point: Vector3=collision.point
 			fight_audio.play("ko" if outcome=="ko" else ("heavy" if heavy else "quick"),hit_point,-3.0 if outcome=="ko" else (-5.0 if heavy else -9.0),3 if outcome=="ko" else 2)
-			fight_camera.impact(0.95 if outcome=="ko" else (0.53 if heavy else 0.19),-direction,yours)
+			var impact_weight: float=clampf(attacker.attack_damage(action)/22.0,0.55,1.65)
+			fight_camera.impact(1.0 if outcome=="ko" else (0.88 if outcome=="down" else clampf((0.63 if heavy else 0.22)*impact_weight,0.12,0.86)),-direction,yours)
 			if is_instance_valid(effects) and (heavy or outcome=="ko" or defender.health<defender.max_health*0.52):
 				effects.hit(hit_point,-direction,heavy,outcome=="ko")
 			if outcome in ["ko","down"]:
@@ -517,7 +520,7 @@ func finish_impact(attacker: Fighter,to: Node3D,yours: bool,knockout: bool,point
 	if rag!=null:
 		rag.impact(Vector3.DOWN,attacker.attack_damage(Fighter.FINISH),true,false,to.to_local(point))
 	fight_audio.play("ko" if knockout else "heavy",point,-5.0,3 if knockout else 2)
-	fight_camera.impact(0.38,Vector3.DOWN,yours)
+	fight_camera.impact(1.0 if knockout else 0.57,Vector3.DOWN,yours)
 	if is_instance_valid(effects):
 		effects.finish_burst(point,knockout)
 
@@ -560,7 +563,7 @@ func knockout_landing(fighter: Fighter, actor: Node3D) -> void:
 	fight_audio.play("fall",point,-4.0,3)
 	if is_instance_valid(effects):
 		effects.landing(point)
-	fight_camera.impact(0.58,Vector3.DOWN,false)
+	fight_camera.impact(0.75,Vector3.DOWN,false)
 
 func swing_audio(f: Fighter, actor: Node3D, dt: float) -> void:
 	if f.state in [Fighter.QUICK,Fighter.HEAVY] and not f.emitted:

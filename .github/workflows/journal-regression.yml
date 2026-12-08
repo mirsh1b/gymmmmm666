@@ -27,10 +27,11 @@ jobs:
           set -o pipefail
           Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
+          Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://startup.gd --check-only
       - name: Journal and startup tests
         run: |
           set -o pipefail
-          for script in journal_test startup_test progression_test; do
+          for script in journal_test startup_test progression_test training_balance_test station_test; do
             timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/$script.gd 2>&1 | tee /tmp/$script.log
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/$script.log; then exit 1; fi
           done

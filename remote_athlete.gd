@@ -54,6 +54,8 @@ func set_motion(value: Dictionary) -> void:
 		return
 	if not npc and value.has("height_cm"):
 		actor.set_height_cm(value.height_cm)
+	if not npc and value.has("physique") and snapshot.size()==19:
+		actor.anatomical_model.set_physique_packet(value.physique,snapshot[13])
 	if value.has("walk_phase"):
 		var phase := float(value.walk_phase)
 		if prior_phase==null or not is_equal_approx(float(prior_phase),phase):

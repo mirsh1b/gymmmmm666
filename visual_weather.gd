@@ -28,6 +28,9 @@ var quality := 2
 var skin_detail := 2
 var shadow_quality := 2
 var aa_quality := 2
+# 0 portable, 1 AO, 2 HDR/AO, 3 additional indirect light and rain reflections.
+var effects_quality := 2
+var native_advanced := false
 var scale_index := 2
 var show_veins := true
 var custom_quality := false
@@ -50,6 +53,10 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	bounce.shadow_enabled = false
 	add_child(bounce)
 	var sky := Sky.new()
+	native_advanced=RenderingServer.get_current_rendering_method()=="forward_plus" and DisplayServer.get_name()!="headless"
+	if native_advanced:
+		sky.process_mode=Sky.PROCESS_MODE_INCREMENTAL
+		sky.radiance_size=Sky.RADIANCE_SIZE_128
 	sky.sky_material = sky_material
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
@@ -124,7 +131,8 @@ func load_preferences() -> void:
 		if custom_quality:
 			skin_detail = clampi(int(cfg.get_value("graphics","skin",skin_detail)),0,3)
 			shadow_quality = clampi(int(cfg.get_value("graphics","shadows",shadow_quality)),0,3)
-			aa_quality = clampi(int(cfg.get_value("graphics","aa",aa_quality)),0,2)
+			aa_quality = clampi(int(cfg.get_value("graphics","aa",aa_quality)),0,4)
+			effects_quality = clampi(int(cfg.get_value("graphics","effects",effects_quality)),0,3)
 			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,3)
 			show_veins = bool(cfg.get_value("graphics","veins",show_veins))
 	apply_visuals()
@@ -139,6 +147,7 @@ func save_preferences() -> Error:
 	cfg.set_value("graphics","skin",skin_detail)
 	cfg.set_value("graphics","shadows",shadow_quality)
 	cfg.set_value("graphics","aa",aa_quality)
+	cfg.set_value("graphics","effects",effects_quality)
 	cfg.set_value("graphics","scale",scale_index)
 	cfg.set_value("graphics","veins",show_veins)
 	return cfg.save(SETTINGS_PATH)
@@ -152,7 +161,8 @@ func apply_preset_values(value: int) -> void:
 	var settings: Array = PRESETS[quality]
 	skin_detail = int(settings[0])
 	shadow_quality = int(settings[1])
-	aa_quality = int(settings[2])
+	aa_quality = 3 if native_advanced and quality>=2 else int(settings[2])
+	effects_quality=quality
 	scale_index = int(settings[3])
 	show_veins = bool(settings[4])
 	custom_quality = false
@@ -165,7 +175,8 @@ func set_graphics_option(option: String, value: int) -> void:
 	match option:
 		"skin": skin_detail = clampi(value,0,3)
 		"shadows": shadow_quality = clampi(value,0,3)
-		"aa": aa_quality = clampi(value,0,2)
+		"aa": aa_quality = clampi(value,0,4)
+		"effects": effects_quality=clampi(value,0,3)
 		"scale": scale_index = clampi(value,0,3)
 		"veins": show_veins = value!=0
 		_: return
@@ -211,12 +222,17 @@ func refresh_lamps() -> void:
 	var selected: Dictionary={}
 	for i in range(mini(LIGHT_BUDGET,candidates.size())):
 		selected[candidates[i].lamp]=true
+	var shadowed: Dictionary={}
+	if native_advanced and shadow_quality>=2 and effects_quality>=2:
+		for i in range(mini(2 if shadow_quality==3 else 1,candidates.size())):
+			shadowed[candidates[i].lamp]=true
 	for lamp in night_lights:
 		var enabled: bool=selected.has(lamp)
+		lamp.shadow_enabled=shadowed.has(lamp)
 		if lamp.visible!=enabled:
 			lamp.visible=enabled
 		if enabled:
-			lamp.light_energy=(1.0-daylight)*1.65
+			lamp.light_energy=(1.0-daylight)*(2.1 if native_advanced and effects_quality>=2 else 1.65)
 
 func apply_lighting() -> void:
 	if not is_instance_valid(sun):
@@ -273,6 +289,13 @@ func apply_lighting() -> void:
 	environment.fog_density = 0.009 if mode == 0 else (0.023 if mode == 1 else 0.017)
 	environment.ambient_light_color = ambient
 	environment.ambient_light_energy = fill
+	if native_advanced and effects_quality>=1:
+		# Retain a readable body silhouette at night. Sky radiance provides
+		# material reflections, while direct sunlight defines muscle relief.
+		environment.ambient_light_energy=fill*0.92
+		environment.ambient_light_sky_contribution=0.25
+	else:
+		environment.ambient_light_sky_contribution=0.0
 	sun.light_color = light_color
 	sun.light_energy = energy
 
@@ -283,21 +306,24 @@ func apply_visuals() -> void:
 	sun.shadow_enabled = shadow_quality>0
 	sun.directional_shadow_max_distance = maxf(10.0,float(SHADOW_DISTANCES[shadow_quality]))
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if shadow_quality>=2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.shadow_bias = 0.045
-	sun.shadow_normal_bias = 0.45
+	sun.shadow_bias = 0.032 if native_advanced else 0.045
+	sun.shadow_normal_bias = 0.36 if native_advanced else 0.45
+	sun.light_angular_distance=0.65 if native_advanced and shadow_quality>=2 else 0.0
 	sun.directional_shadow_split_1 = 0.12
 	sun.directional_shadow_split_2 = 0.32
 	sun.directional_shadow_split_3 = 0.62
 	sun.directional_shadow_blend_splits = shadow_quality>=2
 	var viewport: Viewport = get_viewport()
-	viewport.msaa_3d = aa_quality as Viewport.MSAA
-	viewport.scaling_3d_scale = float(SCALE_VALUES[scale_index])
-	# Compatibility/Web keeps the portable material/lighting path; native
-	# Forward+ additionally gets AO and tone mapping when available.
-	var advanced: bool = RenderingServer.get_current_rendering_method()=="forward_plus"
-	environment.ssao_enabled = advanced and shadow_quality>=2
-	environment.ssao_intensity = 1.65 if shadow_quality==3 else 1.15
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC if advanced and quality>=2 else Environment.TONE_MAPPER_LINEAR
+	# TAA for native high quality; MSAA remains available in either renderer.
+	var advanced: bool=native_advanced
+	var msaa: int=aa_quality if aa_quality<=2 else (3 if aa_quality==4 and advanced else (0 if aa_quality==3 and advanced else 2))
+	viewport.msaa_3d=msaa as Viewport.MSAA
+	viewport.use_taa=advanced and aa_quality==3
+	viewport.scaling_3d_mode=Viewport.SCALING_3D_MODE_FSR if advanced and scale_index<2 else Viewport.SCALING_3D_MODE_BILINEAR
+	viewport.scaling_3d_scale=float(SCALE_VALUES[scale_index])
+	viewport.positional_shadow_atlas_size=4096 if advanced and shadow_quality==3 else 2048
+	apply_desktop_effects(advanced)
+	refresh_lamps()
 	BodyModel.preferred_skin_detail = skin_detail
 	BodyModel.preferred_veins = show_veins
 	get_tree().call_group("body_visuals","apply_skin_quality",skin_detail,show_veins)
@@ -306,6 +332,37 @@ func apply_visuals() -> void:
 		mat.set_shader_parameter("detail", 0.0 if quality == 0 else (0.45 if quality==1 else 1.0))
 	configure_particles(rain, mode == 1, [220, 520, 900, 1200][quality])
 	configure_particles(snow, mode == 2, [160, 360, 600, 800][quality])
+
+# Called with the actual renderer, never the project setting: the engine
+# can fall back to Compatibility on older GPUs. Explicitly reset every
+# effect when switching presets to avoid stale expensive passes.
+func apply_desktop_effects(advanced: bool) -> void:
+	var ao:=advanced and effects_quality>=1
+	var hdr:=advanced and effects_quality>=2
+	var ultra:=advanced and effects_quality>=3
+	environment.ssao_enabled=ao
+	environment.ssao_radius=0.65
+	environment.ssao_intensity=1.35 if ultra else 1.05
+	environment.ssao_detail=0.65
+	environment.ssao_sharpness=0.88
+	environment.ssil_enabled=ultra
+	environment.ssil_radius=2.2
+	environment.ssil_intensity=0.48
+	environment.ssr_enabled=ultra and mode==1
+	environment.ssr_max_steps=48
+	environment.ssr_fade_in=0.12
+	environment.ssr_fade_out=1.4
+	environment.glow_enabled=hdr
+	environment.glow_intensity=0.42
+	environment.glow_strength=0.72
+	environment.glow_bloom=0.0
+	environment.glow_hdr_threshold=1.1
+	environment.tonemap_mode=Environment.TONE_MAPPER_ACES if hdr else Environment.TONE_MAPPER_LINEAR
+	environment.tonemap_exposure=1.12 if hdr else 1.0
+	environment.adjustment_enabled=hdr
+	environment.adjustment_brightness=1.02
+	environment.adjustment_contrast=1.035
+	environment.adjustment_saturation=1.04
 
 func configure_particles(p: CPUParticles3D, enabled: bool, count: int) -> void:
 	var restart_needed := p.amount != count or not p.emitting

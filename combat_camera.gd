@@ -112,7 +112,7 @@ func impact(strength: float, direction: Vector3, yours: bool) -> void:
 		return
 	shake = maxf(shake,clampf(strength,0.0,1.0))
 	kick = (kick+direction.normalized()*strength*(0.11 if yours else 0.15)).limit_length(0.20)
-	punch_zoom = maxf(punch_zoom,strength*0.21)
+	punch_zoom = maxf(punch_zoom,strength*0.31)
 
 static func offset(yaw: float, pitch: float) -> Vector3:
 	return Vector3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))
@@ -139,7 +139,7 @@ func update_view(p: Vector3, e: Vector3, down: Vector3, knockout: bool, result_t
 		return
 	clock += dt
 	manual_left = maxf(0.0,manual_left-dt)
-	shake = move_toward(shake,0.0,dt*4.2)
+	shake = move_toward(shake,0.0,dt*3.5)
 	kick = kick.lerp(Vector3.ZERO,1.0-exp(-dt*12.0))
 	punch_zoom = move_toward(punch_zoom,0.0,dt*1.4)
 	var gap := p.distance_to(e)
@@ -184,7 +184,7 @@ func update_view(p: Vector3, e: Vector3, down: Vector3, knockout: bool, result_t
 	last_fov = lerpf(last_fov,final_fov,k)
 	var dir := offset(camera_yaw,camera_pitch)
 	var lateral := Vector3(cos(camera_yaw),0,-sin(camera_yaw))
-	var jitter := (lateral*sin(clock*71.0)+Vector3.UP*cos(clock*53.0)*0.43)*shake*0.036 if shake_enabled else Vector3.ZERO
+	var jitter := (lateral*sin(clock*71.0)+Vector3.UP*cos(clock*53.0)*0.43)*shake*0.045 if shake_enabled else Vector3.ZERO
 	var eye := focus+dir*maxf(1.20,distance-punch_zoom)+jitter+kick
 	eye.y = maxf(0.30,eye.y)
 	yard.camera.position = eye

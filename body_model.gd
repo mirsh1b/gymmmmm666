@@ -35,6 +35,13 @@ static var preferred_blood_visible: bool=true
 var face_damage: Array=[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
 var rendered_face_damage: Array=[]
 var visual_pump: float = 0.0
+const Physique=preload("res://anatomical_physique.gd")
+var physique: Dictionary={}
+var local_pump: Array=Physique.zero6()
+var sweat:=0.0
+var muscle_flex:=PackedFloat32Array()
+var last_muscle_uniforms: Array=[]
+var physiology_time: int=0
 var last_growth: Array = []
 # Immutable topology is decoded once; bind anchors and materials are local.
 static var shared_asset: Dictionary = {}
@@ -239,6 +246,8 @@ func _ready() -> void:
 	update_face_uniforms()
 	set_outfit(outfit)
 	update_growth([0.0,0.0,0.0,0.0,0.0,0.0])
+	muscle_flex.resize(16)
+	set_physique({},[0,0,0,0,0,0])
 
 func apply_skin_quality(detail: int, veins: bool) -> void:
 	if material_slots.is_empty():
@@ -271,6 +280,58 @@ func update_face_uniforms() -> void:
 	var mat: ShaderMaterial=material_slots[0] as ShaderMaterial
 	mat.set_shader_parameter("face_bruise",Vector4(float(face_damage[0]),float(face_damage[1]),float(face_damage[2]),float(face_damage[3])))
 	mat.set_shader_parameter("face_blood",Vector4(float(face_damage[4]),float(face_damage[5]),float(face_damage[6]),float(face_damage[7])))
+
+func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
+	var next:=Physique.clean(value,g,identity)
+	if next==physique:
+		return
+	physique=next
+	if not material_slots.is_empty():
+		var mat: ShaderMaterial=material_slots[0]
+		mat.set_shader_parameter("skin_filter",Physique.TONES[int(physique.tone)])
+		mat.set_shader_parameter("body_fat",float(physique.fat))
+		refresh_muscle_uniforms(true)
+
+func set_physiology(value: Array,wet: float) -> void:
+	local_pump=Physique.clean_pump(value)
+	set_visual_pump(float(local_pump.max()))
+	sweat=clampf(wet,0.0,1.0)
+	refresh_muscle_uniforms()
+
+func physique_packet() -> Array:
+	return Physique.packet(physique,local_pump,sweat) if not physique.is_empty() else Physique.packet(Physique.clean({},last_growth),local_pump,sweat)
+
+func set_physique_packet(value: Variant,g: Array,identity: int=-1) -> void:
+	if value is Array and value.size()==25:
+		set_physique(Physique.unpack(value,g,identity),g,identity)
+		set_physiology(value.slice(18,24),Physique.numeric(value[24],0,0,1))
+	else:
+		set_physique({},g,identity)
+
+func refresh_muscle_uniforms(force: bool=false) -> void:
+	if material_slots.is_empty() or physique.is_empty() or muscle_flex.size()!=16:
+		return
+	var now:=Time.get_ticks_msec()
+	if not force and now-physiology_time<50:
+		return
+	physiology_time=now
+	var values: Array=[]
+	for i in range(16):
+		# Millimetre-scale GPU displacement; joints remain fixed.
+		var size:=float(physique.groups[i])*0.014
+		var pump_value:=float(local_pump[Physique.SOURCE[i]])
+		values.append(size+float(muscle_flex[i])*(0.004+size*0.42)+pump_value*(0.003+size*0.20))
+	var packed: Array=[]
+	for i in range(4):
+		packed.append(Vector4(values[i*4],values[i*4+1],values[i*4+2],values[i*4+3]))
+	packed.append(sweat)
+	if not force and packed==last_muscle_uniforms:
+		return
+	last_muscle_uniforms=packed
+	var mat: ShaderMaterial=material_slots[0]
+	for i in range(4):
+		mat.set_shader_parameter("muscle_%d"%i,packed[i])
+	mat.set_shader_parameter("sweat",sweat)
 
 func set_visual_pump(value: float) -> void:
 	var next: float = clampf(value,0.0,1.0)
@@ -702,6 +763,10 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		if gait.has("ragdoll_pelvis"):
 			pelvis_right=Vector3(gait["ragdoll_pelvis"]).normalized()
 			pelvis_back=pelvis_right.cross(up).normalized()
+	var effort: Array=Physique.Balance.exercise_weights(exercise,grip,false) if exercise>=0 else [0.10,0.10,0.10,0.10,0.10,0.10]
+	var exertion:=contact if exercise>=0 else (0.50 if float(gait.get("curl",0.0))>0.8 else 0.12)
+	for i in range(16):
+		muscle_flex[i]=float(effort[Physique.SOURCE[i]])*exertion
 	var wrist_goals: Array[Vector3] = []
 	var directions: Array[Vector3] = []
 	var palms: Array[Vector3] = []
@@ -817,6 +882,14 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var s: Vector3 = shoulders[i]+correction
 		last_shoulder_corrections[i] = correction.length()
 		var arm: PackedVector3Array = solve_limb(s,wrist_goals[i],poles[i],bone_length(offset),bone_length(offset+1))
+		var upper_axis: Vector3=(arm[0]-s).normalized()
+		var fore_axis_flex: Vector3=(arm[1]-arm[0]).normalized()
+		var bend:=0.5*(1.0-upper_axis.dot(fore_axis_flex))
+		var arm_load:=exertion*maxf(0.22,float(effort[3]))
+		muscle_flex[11+i]=smoothstep(0.08,0.82,bend)*arm_load
+		muscle_flex[13+i]=(1.0-smoothstep(0.10,0.72,bend))*exertion*maxf(0.18,float(effort[4]))
+		muscle_flex[9+i]=clampf(absf(upper_axis.dot(right))*exertion,0.0,1.0)
+		muscle_flex[1]=maxf(muscle_flex[1],exertion*float(effort[0])*smoothstep(0.12,0.7,bend))
 		if returning:
 			drive_return_arm(offset,s,arm[0],right,return_arms["rotations"][i][0],return_weight)
 			drive_return_arm(offset+1,arm[0],arm[1],right,return_arms["rotations"][i][1],return_weight)
@@ -886,3 +959,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 			toe_direction = roll*toe_direction
 			foot_reference = roll*foot_reference
 		drive_bone(offset+5,leg[1],leg[1]+toe_direction,foot_reference)
+		var knee_bend:=0.5*(1.0-(leg[0]-thigh).normalized().dot((leg[1]-leg[0]).normalized()))
+		muscle_flex[6]=maxf(muscle_flex[6],knee_bend*exertion*0.45)
+		muscle_flex[7]=maxf(muscle_flex[7],knee_bend*exertion*0.35)
+	refresh_muscle_uniforms()
