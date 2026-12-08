@@ -24,7 +24,9 @@ uniform vec4 joint_bends=vec4(0.0);
 uniform sampler2D skin_pigment_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D skin_normal_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D skin_surface_map : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D skin_microdetail_map : filter_linear_mipmap, repeat_enable;
+// Keep sampler hints identical across skin_sample() calls; Godot requires
+// matching sampler state when a sampler2D is passed through a function.
+uniform sampler2D skin_microdetail_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec4 muscle_0 = vec4(0.0);
 uniform vec4 muscle_1 = vec4(0.0);
 uniform vec4 muscle_2 = vec4(0.0);
