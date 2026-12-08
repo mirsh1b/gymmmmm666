@@ -1,6 +1,7 @@
 extends Node3D
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Train = preload("res://npc_training.gd")
+const Origins = preload("res://npc_origins.gd")
 const Social = preload("res://npc_social.gd")
 const Life = preload("res://npc_life.gd")
 var human_points: Dictionary = {}
@@ -110,11 +111,15 @@ func become_authority(saved: Array, checkpoint: Array = []) -> void:
 	world_duel.clear()
 	guest_duel.clear()
 	duel_pending=0.0
-	profiles = saved.duplicate(true) if valid_profiles(saved,true) else Train.create_roster()
+	var has_saved: bool = valid_profiles(saved,true)
+	profiles = saved.duplicate(true) if has_saved else Train.create_roster()
+	var saved_count: int = profiles.size() if has_saved else 0
 	if profiles.size()==5:
 		profiles.append_array(DistrictPopulation.make_profiles())
-	for p in profiles:
+	for i in range(profiles.size()):
+		var p: Dictionary = profiles[i]
 		Train.migrate(p)
+		Origins.initialize(p,i,i>=saved_count)
 		Social.migrate(p)
 	agents.clear()
 	for i in range(COUNT):

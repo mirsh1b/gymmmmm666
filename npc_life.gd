@@ -2,6 +2,7 @@ extends RefCounted
 # Simulation-only daily life. All decisions are made by NPCCrowd's world owner.
 # Independent random streams keep each resident's routine stable across handoff.
 const Train = preload("res://npc_training.gd")
+const Origins = preload("res://npc_origins.gd")
 const Social = preload("res://npc_social.gd")
 const Book = preload("res://record_book.gd")
 const SPORT = ["workout","gym","boxing"]
@@ -166,6 +167,9 @@ static func conversation(p: Dictionary,other: Dictionary,l: Dictionary,turn: int
 			return "Неплохо. За всё время уже %d подходов."%int(p.sets)
 		return str(choose(l,["Только разогреваюсь, посмотрим.","Пока набираю форму."]))
 	if turn==2:
+		var habit: String=Origins.habit(p)
+		if not habit.is_empty() and habit.length()<=80:
+			return habit
 		if home(p)=="boxing":
 			return str(choose(l,["Поработаю над движением и стойкой.","Сегодня хочу хорошо размяться."]))
 		if home(p) in GANG:

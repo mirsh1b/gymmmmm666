@@ -1,5 +1,6 @@
 extends RefCounted
 const Train = preload("res://npc_training.gd")
+const Origins = preload("res://npc_origins.gd")
 const Progress = preload("res://progression.gd")
 const Book = preload("res://record_book.gd")
 const CHARACTERS = ["Скромный и любознательный","Азартный и уверенный","Спокойный и методичный","Дисциплинированный и общительный","Дружелюбный и соревновательный"]
@@ -28,7 +29,9 @@ static func relationship(p: Dictionary,role: String) -> Dictionary:
 	return p.relations.get(role,p.relations["solo"])
 
 static func goal(p: Dictionary) -> Array:
-	var goals: Array=GOALS[int(p.style)]
+	var goals: Array=Origins.goals(p)
+	if goals.is_empty():
+		goals=GOALS[int(p.style)]
 	for item in goals:
 		if Progress.best(p.records,int(item[0]),float(item[1]))<float(item[2]):
 			return item
