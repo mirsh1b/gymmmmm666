@@ -274,7 +274,11 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 			target.head.x+=sin(elapsed*0.95+mood)*0.015
 	var weight:=smoothstep(0.0,1.0,social_pose_blend)
 	var pose: Dictionary=actor.blend_targets(social_source,target,weight)
-	pose.gait={"head_yaw":head_turn*weight}
+	pose.gait={"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":[0.0,0.0],"arm_poles":[Vector3(-0.4,-0.8,0.25),Vector3(0.4,-0.8,0.25)],"hand_axes":[Vector3.DOWN,Vector3.DOWN],"curl":0.95 if kind=="shadowbox" else 0.15,"head_yaw":head_turn*weight}
+	if kind=="shadowbox":
+		pose.gait.hand_axes=[Vector3(0,0.85,-0.52),Vector3(0,0.85,-0.52)]
+	elif kind in ["phone","water"]:
+		pose.gait.hand_axes=[Vector3(0,0.65,-0.76),Vector3(0,0.65,-0.76)]
 	actor.motion_mode=-9
 	actor.draw_targets(pose,muscles,-1,0,0.0)
 	actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)
