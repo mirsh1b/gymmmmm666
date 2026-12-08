@@ -86,6 +86,7 @@ jobs:
           cp docs/PC_EDITION.md build/windows/README.txt
           cp '../Запустить игру.bat' 'build/windows/Запустить игру.bat'
           cp ../START_GAME.cmd build/windows/START_GAME.cmd
+          cp ../SAFE_GAME.cmd build/windows/SAFE_GAME.cmd
           cp ../Host.bat build/windows/Host.bat
           mkdir -p build/windows/online
           cp online/host.py online/requirements.txt build/windows/online/
