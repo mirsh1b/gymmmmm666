@@ -1,0 +1,350 @@
+"""Single private two-player world. Run only on the host's computer."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import hmac
+import json
+import math
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import sys
+import time
+
+from aiohttp import web, WSMsgType
+
+ROOT = Path(__file__).resolve().parent
+PROTOCOL = 1
+ROLES = ("host", "guest")
+MAX_SAVE_BYTES = 90_000
+SHA = re.compile(r"[a-f0-9]{40}")
+ASSET = re.compile(r"[A-Za-z0-9_.-]+")
+VERSION_FILE = "version.txt"
+
+
+def atomic_json(path: Path, data: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def load_json(path: Path, default: object) -> object:
+    if not path.exists():
+        return default
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def number(value: object, low: float, high: float) -> bool:
+    return type(value) in (int, float) and math.isfinite(value) and low <= value <= high
+
+
+def valid_save(data: object) -> bool:
+    if not isinstance(data, dict):
+        return False
+    for field in ("strength", "endurance"):
+        a = data.get(field)
+        if not isinstance(a, list) or len(a) != 6 or not all(number(v, 0.001, 1e6) for v in a):
+            return False
+    for field in ("fatigue", "growth", "recent_dose"):
+        if field in data:
+            a = data[field]
+            if not isinstance(a, list) or len(a) != 6 or not all(number(v, 0, 1e6) for v in a):
+                return False
+    for field in ("training", "deaths", "bench_weight", "grip_strength", "grip_endurance",
+                  "grip_fatigue", "explosive_power", "power_fatigue", "recent_grip", "recent_power"):
+        if field in data and not number(data[field], 0, 1e9):
+            return False
+    records = data.get("records", {})
+    return isinstance(records, dict) and len(records) <= 1500 and all(
+        isinstance(k, str) and len(k) <= 40 and number(v, 0, 1e7) for k, v in records.items())
+
+
+def clean_state(s: object) -> list | None:
+    # x,y,z,yaw,mounted,exercise,height,sway,form,mass,grip,failed,mount,
+    # growth,hairstyle,airborne,walk_speed,reps,hold_time
+    if not isinstance(s, list) or len(s) != 19:
+        return None
+    bounds = {0: (-7, 7), 1: (-3, 5), 2: (-4, 6), 3: (-20, 20),
+              4: (0, 1), 5: (0, 9), 6: (0, 1), 7: (0, 1),
+              8: (0, 1), 9: (0, 220), 10: (0, 2), 11: (0, 1),
+              12: (0, 1), 14: (0, 100), 15: (-1, 1), 16: (0, 4),
+              17: (0, 100000), 18: (0, 100000)}
+    if not all(number(s[i], *bound) for i, bound in bounds.items()):
+        return None
+    for i in (4, 5, 10, 11, 14, 17):
+        if int(s[i]) != s[i]:
+            return None
+    growth = s[13]
+    if not isinstance(growth, list) or len(growth) != 6 or not all(number(v, 0, 1) for v in growth):
+        return None
+    return s
+
+
+class World:
+    def __init__(self, data: Path, builds: Path):
+        self.data = data
+        self.builds = builds
+        self.data.mkdir(parents=True, exist_ok=True)
+        self.builds.mkdir(parents=True, exist_ok=True)
+        key_path = data / "keys.json"
+        if not key_path.exists():
+            atomic_json(key_path, {role: secrets.token_urlsafe(24) for role in ROLES})
+        self.keys = load_json(key_path, {})
+        if not isinstance(self.keys, dict) or set(self.keys) != set(ROLES) or not all(
+            isinstance(k, str) and len(k) >= 24 for k in self.keys.values()
+        ) or self.keys["host"] == self.keys["guest"]:
+            raise RuntimeError("Invalid keys.json; restore it rather than overwriting profiles")
+        self.peers: dict[str, web.WebSocketResponse] = {}
+        self.states: dict[str, list] = {}
+        self.current = ""
+        pointer = builds / "current.txt"
+        if pointer.exists():
+            candidate = pointer.read_text().strip()
+            if self.build_ok(candidate):
+                self.current = candidate
+        self.last_http = 0.0
+
+    def build_ok(self, sha: str) -> bool:
+        return bool(SHA.fullmatch(sha)) and all((self.builds / sha / n).is_file()
+            for n in ("index.html", "index.js", "index.wasm", "index.pck", VERSION_FILE))
+
+    def role_for(self, key: object) -> str | None:
+        if not isinstance(key, str) or len(key) > 128:
+            return None
+        return next((role for role in ROLES if hmac.compare_digest(key, self.keys[role])), None)
+
+    def profile_path(self, role: str, slot: int) -> Path:
+        return self.data / role / f"slot_{slot+1}.json"
+
+    def profiles(self, role: str) -> list:
+        result = []
+        for slot in range(3):
+            data = load_json(self.profile_path(role, slot), None)
+            if data is not None and not valid_save(data):
+                raise ValueError(f"Corrupt {role} slot {slot+1}; restore it before joining")
+            result.append(data)
+        return result
+
+    async def broadcast(self, data: dict, skip: str = "") -> None:
+        for role, ws in list(self.peers.items()):
+            if role != skip and not ws.closed:
+                with contextlib.suppress(ConnectionError, RuntimeError, asyncio.TimeoutError):
+                    await asyncio.wait_for(ws.send_json(data), 2.0)
+
+    async def socket(self, request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=128_000, compress=False)
+        await ws.prepare(request)
+        role = None
+        claimed = False
+        try:
+            first = await asyncio.wait_for(ws.receive(), 8)
+            if first.type != WSMsgType.TEXT:
+                return ws
+            hello = json.loads(first.data)
+            if not isinstance(hello, dict):
+                return ws
+            role = self.role_for(hello.get("key"))
+            if not role or hello.get("type") != "hello" or hello.get("protocol") != PROTOCOL:
+                await ws.send_json({"type": "error", "message": "Неверная ссылка или версия клиента."})
+                return ws
+            if role in self.peers:
+                await ws.send_json({"type": "error", "message": "Этот профиль уже подключён. Закрой предыдущую вкладку."})
+                return ws
+            if hello.get("build") != self.current:
+                await ws.send_json({"type": "error", "message": "Обновление игры. Открой исходную ссылку снова."})
+                return ws
+            try:
+                profiles = self.profiles(role)
+            except (OSError, ValueError):
+                await ws.send_json({"type": "error", "message": "Ошибка чтения серверного сохранения. Обратись к хозяину."})
+                return ws
+            self.peers[role] = ws
+            claimed = True
+            await ws.send_json({"type": "welcome", "role": role, "saves": profiles,
+                                "players": self.states, "count": len(self.peers)})
+            await self.broadcast({"type": "count", "count": len(self.peers)})
+            last_state = 0.0
+            async for msg in ws:
+                if msg.type != WSMsgType.TEXT:
+                    if msg.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
+                        break
+                    continue
+                try:
+                    data = json.loads(msg.data)
+                    if not isinstance(data, dict):
+                        continue
+                    kind = data.get("type")
+                    if kind == "state":
+                        now = time.monotonic()
+                        if now - last_state < 0.035:
+                            continue
+                        state = clean_state(data.get("state"))
+                        if state is not None:
+                            last_state = now
+                            self.states[role] = state
+                            await self.broadcast({"type": "state", "role": role, "state": state}, role)
+                    elif kind == "leave_world":
+                        self.states.pop(role, None)
+                        await self.broadcast({"type": "left", "role": role}, role)
+                    elif kind in ("save", "delete"):
+                        slot = data.get("slot")
+                        if type(slot) is not int or not 0 <= slot < 3:
+                            continue
+                        path = self.profile_path(role, slot)
+                        if kind == "save":
+                            snapshot = data.get("data")
+                            if len(msg.data.encode("utf-8")) > MAX_SAVE_BYTES or not valid_save(snapshot):
+                                await ws.send_json({"type": "save_error", "message": "Сейв отклонён сервером."})
+                                continue
+                            atomic_json(path, snapshot)
+                        else:
+                            path.unlink(missing_ok=True)
+                        await ws.send_json({"type": "saved", "slot": slot, "op": data.get("op")})
+                except (ValueError, TypeError, OSError, OverflowError):
+                    await ws.send_json({"type": "save_error", "message": "Сервер не смог обработать запрос."})
+        except (asyncio.TimeoutError, ValueError, ConnectionError):
+            pass
+        finally:
+            if claimed:
+                self.peers.pop(role, None)
+                self.states.pop(role, None)
+                await self.broadcast({"type": "left", "role": role})
+                await self.broadcast({"type": "count", "count": len(self.peers)})
+            await ws.close()
+        return ws
+
+    async def home(self, request: web.Request) -> web.StreamResponse:
+        self.last_http = time.monotonic()
+        if not self.current:
+            return web.Response(text="Web build is not ready. Ask the host to check the console.", status=503)
+        # Browsers preserve the invitation fragment when redirect has none.
+        raise web.HTTPFound(f"/build/{self.current}/index.html", headers={"Cache-Control": "no-store"})
+
+    async def asset(self, request: web.Request) -> web.StreamResponse:
+        version, name = request.match_info["version"], request.match_info["name"]
+        if not SHA.fullmatch(version) or not ASSET.fullmatch(name) or name in (".", ".."):
+            raise web.HTTPNotFound()
+        path = self.builds / version / name
+        if not path.is_file() or path.is_symlink():
+            raise web.HTTPNotFound()
+        self.last_http = time.monotonic()
+        return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+    async def command(self, *args: str) -> str:
+        proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
+                                                     stderr=asyncio.subprocess.PIPE)
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), 180)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            raise RuntimeError("GitHub download timed out")
+        if proc.returncode:
+            raise RuntimeError(stderr.decode(errors="replace").strip())
+        return stdout.decode(errors="replace")
+
+    async def update(self, repo: str) -> None:
+        raw = await self.command("gh", "run", "list", "--repo", repo, "--workflow", "web-build.yml",
+                                 "--branch", "main", "--status", "success", "--limit", "1",
+                                 "--json", "databaseId,headSha")
+        runs = json.loads(raw)
+        if not runs:
+            return
+        sha = runs[0]["headSha"]
+        if not SHA.fullmatch(sha) or sha == self.current:
+            return
+        if not self.build_ok(sha):
+            temp = self.builds / (sha + ".partial")
+            shutil.rmtree(temp, ignore_errors=True)
+            temp.mkdir()
+            await self.command("gh", "run", "download", str(runs[0]["databaseId"]), "--repo", repo,
+                               "--name", "workout-web", "--dir", str(temp))
+            if (temp / VERSION_FILE).read_text().strip() != sha or not all(
+                (temp / n).is_file() for n in ("index.html", "index.js", "index.wasm", "index.pck")
+            ):
+                raise RuntimeError("Incomplete web artifact")
+            shutil.rmtree(self.builds / sha, ignore_errors=True)
+            temp.rename(self.builds / sha)
+        if self.peers or time.monotonic() - self.last_http < 15:
+            return
+        pointer = self.builds / "current.txt"
+        tmp = pointer.with_suffix(".tmp")
+        tmp.write_text(sha)
+        os.replace(tmp, pointer)
+        self.current = sha
+        print("Web game updated:", sha[:12], flush=True)
+
+    async def updater(self, repo: str) -> None:
+        while True:
+            try:
+                await self.update(repo)
+            except Exception as exc:
+                print("Update unavailable; keeping current build:", exc, flush=True)
+            await asyncio.sleep(60)
+
+    def app(self) -> web.Application:
+        app = web.Application(client_max_size=128_000)
+        app.router.add_get("/", self.home)
+        app.router.add_get("/ws", self.socket)
+        app.router.add_get("/build/{version}/{name}", self.asset)
+        return app
+
+
+async def run(args: argparse.Namespace) -> None:
+    world = World(Path(args.data).resolve(), Path(args.builds).resolve())
+    runner = web.AppRunner(world.app(), access_log=None)
+    await runner.setup()
+    try:
+        # Binding first ensures only one local server owns this port.
+        await web.TCPSite(runner, "127.0.0.1", args.port).start()
+    except OSError:
+        await runner.cleanup()
+        raise SystemExit("Port already occupied: a server may already be running.")
+    local = f"http://127.0.0.1:{args.port}"
+    print(f"HOST: {local}/#key={world.keys['host']}", flush=True)
+    print("Keep this window open. Only share the GUEST link.", flush=True)
+    update = asyncio.create_task(world.updater(args.repo))
+    tunnel = None
+    try:
+        if not args.local_only and shutil.which("cloudflared"):
+            tunnel = await asyncio.create_subprocess_exec("cloudflared", "tunnel", "--url", local,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            async def tunnel_output():
+                async for line in tunnel.stdout:
+                    text = line.decode(errors="replace").strip()
+                    url = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", text)
+                    if url:
+                        print(f"GUEST: {url.group(0)}/#key={world.keys['guest']}", flush=True)
+            asyncio.create_task(tunnel_output())
+        else:
+            print("Local only. Install cloudflared for a free external link.", flush=True)
+        await asyncio.Event().wait()
+    finally:
+        update.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await update
+        if tunnel and tunnel.returncode is None:
+            tunnel.terminate()
+            await tunnel.wait()
+        await runner.cleanup()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--repo", default="mirsh1b/gymmmmm666")
+    parser.add_argument("--data", default=str(ROOT / "data"))
+    parser.add_argument("--builds", default=str(ROOT / "builds"))
+    parser.add_argument("--local-only", action="store_true")
+    try:
+        asyncio.run(run(parser.parse_args()))
+    except KeyboardInterrupt:
+        pass
