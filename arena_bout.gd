@@ -8,6 +8,7 @@ const Cosmetics=preload("res://cosmetic_catalog.gd")
 const Wire=preload("res://arena_wire.gd")
 const Contact=preload("res://combat_contact.gd")
 const Relations=preload("res://arena_relationships.gd")
+const FaceDamage=preload("res://face_damage.gd")
 var ids: Array=[]
 var profiles: Array=[]
 var actors: Array=[]
@@ -45,6 +46,7 @@ func setup(parent: Node, slot: int,pair: Array,roster: Array,seed_value: int,exp
 		actor.rotation.y=-PI*0.5 if i==0 else PI*0.5
 		actor.anatomical_model.set_hairstyle(int(p.hair))
 		actor.anatomical_model.set_outfit(p.outfit)
+		actor.anatomical_model.set_face_damage(p.get("face_damage",[]))
 		actor.set_meta("boxing_arena_center",center)
 		actor.walk(0.0,0.0,p.growth)
 		actors.append(actor)
@@ -100,6 +102,7 @@ func resolve(side: int,info: Dictionary,contacts: Array,dt: float) -> void:
 		f.physical_hits|=bit
 		contact_count+=1
 		var out: String=other.receive_finish(f.attack_damage(action),true) if action==Fighter.FINISH else other.receive(f.attack_damage(action),action==Fighter.HEAVY,bool(collision.guard),true)
+		FaceDamage.apply_contact(target,collision,f.attack_damage(action),out)
 		if out in ["hit","down","ko","block","ground_hit"]:
 			event=maxi(event,2 if out in ["down","ko"] else 1)
 			hits+=1

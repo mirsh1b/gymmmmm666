@@ -3,6 +3,7 @@ const Origins = preload("res://npc_origins.gd")
 const Fighter = preload("res://combat_fighter.gd")
 const ArenaWire = preload("res://arena_wire.gd")
 const ArenaRelations = preload("res://arena_relationships.gd")
+const FaceDamage = preload("res://face_damage.gd")
 const FightAI = preload("res://combat_ai.gd")
 const CombatPose = preload("res://combat_animation.gd")
 const Knockout = preload("res://combat_knockout.gd")
@@ -181,6 +182,8 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	game.add_child(opponent)
 	opponent.anatomical_model.set_hairstyle(int(enemy_profile.get("hair",2)))
 	opponent.anatomical_model.set_outfit(Cosmetics.npc_outfit(enemy_profile))
+	opponent.anatomical_model.set_face_damage(enemy_profile.get("face_damage",[]))
+	game.athlete.anatomical_model.set_face_damage(game.face_damage)
 	game.athlete.position = center+Vector3(-0.88,0,0)
 	opponent.position = center+Vector3(0.88,0,0)
 	game.athlete.rotation.y = -PI*0.5
@@ -303,6 +306,7 @@ func handle_input(event: InputEvent) -> bool:
 				note_time = 1.4
 			elif event.physical_keycode==KEY_F4:
 				blood_enabled = not blood_enabled
+				get_tree().call_group("body_visuals","set_injury_blood_visible",blood_enabled)
 				if is_instance_valid(effects):
 					effects.set_blood(blood_enabled)
 				note = "Кровь: " + ("вкл." if blood_enabled else "выкл.")
@@ -485,6 +489,11 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 		elif outcome=="block":
 			fight_audio.play("guard",collision.point,-11.0,2)
 			fight_camera.impact(0.12,-direction,yours)
+	FaceDamage.apply_contact(to,collision,attacker.attack_damage(action),outcome)
+	if to==game.athlete:
+		game.face_damage=game.athlete.anatomical_model.face_damage.duplicate()
+	elif game.npc_crowd.authority and opponent_id>=0 and opponent_id<game.npc_crowd.profiles.size():
+		game.npc_crowd.profiles[opponent_id].face_damage=opponent.anatomical_model.face_damage.duplicate()
 	# Swing foley already occurs just before contact, including misses.
 	var labels := {"miss":"мимо","dodge":"уклонение","block":"блок","hit":"попадание","ko":"нокаут","down":"нокдаун","ground_hit":"добивание"}
 	note = ("Ты: " if yours else Origins.display_name(enemy_profile,opponent_id)+": ")+str(labels[outcome])

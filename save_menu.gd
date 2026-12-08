@@ -1,6 +1,7 @@
 extends Control
 signal slot_selected(slot: int)
 const Slots = preload("res://save_slots.gd")
+const Genetics = preload("res://genetics.gd")
 var store: Slots = Slots.new()
 var cards: VBoxContainer
 var notice: Label
@@ -128,7 +129,7 @@ func refresh() -> void:
 			var duration := "%d ч %02d мин" % [floori(seconds / 3600.0), floori(seconds / 60.0) % 60]
 			var records = data.get("records", {})
 			var count: int = records.size() if records is Dictionary else 0
-			text_label(info, "%.1f кг  ·  %s тренировок  ·  %d рекордов" % [body_mass(data), duration, count], 14, "#bbbbbb")
+			text_label(info, "%d см  ·  %.1f кг  ·  %s тренировок  ·  %d рекордов" % [Genetics.clean(data.get("height_cm")),body_mass(data), duration, count], 14, "#bbbbbb")
 			text_label(info, "Сохранено: " + str(data.get("saved_at", "ранее")), 12, "#888888")
 			action(row, "Продолжить", select_slot.bind(slot), true)
 			action(row, "Удалить", request_delete.bind(slot))
@@ -138,7 +139,7 @@ func refresh() -> void:
 			action(row, "Удалить", request_delete.bind(slot))
 		else:
 			text_label(info, "Свободный слот", 21, "#bdbdbd")
-			text_label(info, "Новый спортсмен · 50 кг · без рекордов", 14, "#777777")
+			text_label(info, "Новый спортсмен · 50 кг · случайный рост (167–195 см)", 14, "#777777")
 			action(row, "Создать", select_slot.bind(slot), true)
 
 func _unhandled_key_input(event: InputEvent) -> void:

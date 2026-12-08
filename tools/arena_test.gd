@@ -4,6 +4,7 @@ const Slots=preload("res://save_slots.gd")
 const Wire=preload("res://arena_wire.gd")
 const Relations=preload("res://arena_relationships.gd")
 const Fighter=preload("res://combat_fighter.gd")
+const FaceDamage=preload("res://face_damage.gd")
 var failures:=0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -91,6 +92,16 @@ func _run() -> void:
 		if g.arena.npc_slot(id)<0:
 			check(not crowd.ring_blocked(crowd.agents[id].pos),"Nonfighters remain outside both active rings")
 	var bout=g.arena.bouts[1]
+	var model=bout.actors[0].anatomical_model
+	var untouched: Array=model.face_damage.duplicate()
+	FaceDamage.apply_contact(bout.actors[0],{"zone":"body","point":bout.actors[0].global_position+Vector3.UP},22.0,"hit")
+	check(model.face_damage==untouched,"Body impacts cannot bruise face")
+	FaceDamage.apply_contact(bout.actors[0],{"zone":"head","guard":true,"point":bout.actors[0].global_position+Vector3.UP*1.65},22.0,"block")
+	check(model.face_damage==untouched,"Blocks do not create face marks")
+	FaceDamage.apply_contact(bout.actors[0],{"zone":"head","point":bout.actors[0].global_position+Vector3.UP*1.65},22.0,"ko")
+	check(FaceDamage.severity(model.face_damage)>=0.66,"Head knockout leaves persistent visible marks")
+	check(bout.frame()[0].size()==10 and bout.frame()[0][9]==model.face_damage,"Arena wire carries injuries")
+	check(FaceDamage.severity(FaceDamage.recover(model.face_damage,30.0))<FaceDamage.severity(model.face_damage),"Injuries heal gradually")
 	# Complete the actual simulation rather than injecting a winner.
 	for step in range(60*100):
 		bout.step(1.0/60.0)
@@ -110,6 +121,12 @@ func _run() -> void:
 	check(float(first_skill[0])+float(first_skill[1])+float(second_skill[0])+float(second_skill[1])>0.0,"Public fight develops skill")
 	check(float(g.npc_crowd.profiles[a_id].fatigue[2])+float(g.npc_crowd.profiles[b_id].fatigue[2])>0.0,"Public fight causes fatigue")
 	check(g.npc_crowd.agents[a_id].arena_cooldown>0.0,"Cooldown prevents immediate repeat")
+	check(g.npc_crowd.profiles[10].face_damage==bout.actors[0].anatomical_model.face_damage,"NPC retains damage after combat")
+	g.face_damage=FaceDamage.hit([],2,22.0,"ko")
+	g.save_game()
+	g.face_damage=FaceDamage.clean([])
+	g.load_game()
+	check(FaceDamage.severity(g.face_damage)>=0.66,"Face injuries survive save and load")
 	g.combat.stop()
 	g.arena.release(1)
 	g.npc_crowd.simulate(1.0/60.0,[])
