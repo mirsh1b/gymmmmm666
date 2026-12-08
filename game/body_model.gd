@@ -256,11 +256,12 @@ func _ready() -> void:
 	skin_mat.shader = preload("res://assets/body/athlete_skin.gdshader")
 	skin_mat.set_shader_parameter("pump",0.0)
 	material_slots.append(skin_mat)
-	var cloth := ShaderMaterial.new()
-	cloth.shader = preload("res://assets/body/cosmetic_fabric.gdshader")
-	material_slots.append(cloth)
+	# The original shorts and skin are adjacent triangles of one indexed
+	# body, not separate garments. Use one material across both surfaces:
+	# the waistband is a continuous rest-space curve, never a triangle edge.
+	material_slots.append(skin_mat)
 	var shoe := ShaderMaterial.new()
-	shoe.shader = cloth.shader
+	shoe.shader = preload("res://assets/body/cosmetic_fabric.gdshader")
 	shoe.set_shader_parameter("footwear",true)
 	material_slots.append(shoe)
 	head_accessories = HeadAccessories.new()
@@ -503,8 +504,6 @@ func set_outfit(value: Variant) -> void:
 	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants",int(outfit[0]) in Cosmetics.LONG_BOTTOMS)
 	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants_pattern",Cosmetics.BOTTOM_PATTERNS[int(outfit[0])])
 	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants_color",cloth_color)
-	(material_slots[1] as ShaderMaterial).set_shader_parameter("fabric_color",cloth_color)
-	(material_slots[1] as ShaderMaterial).set_shader_parameter("pattern",Cosmetics.BOTTOM_PATTERNS[int(outfit[0])])
 	(material_slots[2] as ShaderMaterial).set_shader_parameter("fabric_color",Cosmetics.COLORS[1][int(outfit[1])])
 	(material_slots[2] as ShaderMaterial).set_shader_parameter("accent",int(outfit[1]) >= 2)
 	(material_slots[2] as ShaderMaterial).set_shader_parameter("pattern",Cosmetics.SHOE_PATTERNS[int(outfit[1])])

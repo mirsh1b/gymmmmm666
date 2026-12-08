@@ -53,6 +53,12 @@ uniform vec4 beard_color : source_color=vec4(0.20,0.12,0.08,1.0);
 uniform bool pants = false;
 uniform int pants_pattern = 0;
 uniform vec4 pants_color : source_color = vec4(0.1,0.1,0.1,1.0);
+// Neutral mesh has a jagged authored shorts boundary at y=0.969..1.003.
+// Skin and shorts share this material, so neither surface owns the seam.
+uniform float bottom_waist = 1.005;
+uniform float shorts_hem = 0.625;
+uniform float pants_hem = 0.085;
+uniform float bottom_half_width = 0.30;
 varying vec3 rest_point;
 varying float local_growth;
 varying float local_tension;
@@ -200,6 +206,12 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	value+=glute*rear*0.006*region_bell(x,0.12,0.078)*region_bell(y,0.925,0.065);
 	return clamp(value*tone,-0.007,0.023);
 }
+// Signed rest-space garment mask. The 30 cm lateral gate includes every
+// leg vertex but excludes hands (neutral hand x exceeds 0.51 m here).
+float bottom_distance(vec3 p) {
+	float hem = pants ? pants_hem : shorts_hem;
+	return min(min(bottom_waist-p.y,p.y-hem),bottom_half_width-abs(p.x));
+}
 void vertex() {
 	rest_point = vec3(UV.x, UV.y, UV2.x);
 	local_growth = UV2.y;
@@ -300,7 +312,9 @@ void vertex() {
 	volume+=correction;
 	skin_strain=clamp(local_tension*0.65+elbow*eb*0.75+knee*kb*0.8,0.0,1.0);
 	float exposed=1.0-smoothstep(1.50,1.56,y);
-	if (pants && y<0.80) exposed=0.0;
+	// Keep muscle relief out of fabric and fade it near the true waistband.
+	// Both adjacent material surfaces now deform identically at the seam.
+	exposed*=smoothstep(0.0,0.035,-bottom_distance(rest_point));
 	VERTEX+=NORMAL*clamp(volume+soft,-0.012,0.060)*exposed*COLOR.a;
 	float beard=beard_mask(rest_point);
 	float length_hair=beard_style==9?0.015:(beard_style==5?0.008:(beard_style==4?0.004:(beard_style==1?0.0007:0.0025)));
@@ -599,22 +613,37 @@ void fragment() {
 	SSS_TRANSMITTANCE_DEPTH=mix(0.006,0.021,transmission);
 	SSS_TRANSMITTANCE_BOOST=0.08*transmission;
 	#endif
-	if (pants && y < 0.80 && y > 0.085) {
+	float garment_distance=bottom_distance(rest_point);
+	// Antialias in rest-space, independently of mesh resolution and pose.
+	float edge_aa=clamp(fwidth(garment_distance),0.0004,0.003);
+	float coverage=smoothstep(-edge_aa,edge_aa,garment_distance);
+	if (coverage>0.0) {
 		float seam = 1.0-smoothstep(0.003,0.010,abs(x-0.155));
-		NORMAL = n;
-		vec3 cloth = pants_color.rgb * (1.0-0.13*seam);
 		float side_line = stripe(x-(0.207+0.07*(0.6-y)),0.010);
-		float cuff = 1.0-smoothstep(0.11,0.16,y);
+		float hem=pants ? pants_hem : shorts_hem;
+		float cuff = 1.0-smoothstep(0.009,0.026,y-hem);
+		float band = 1.0-smoothstep(0.026,0.031,bottom_waist-y);
+		float top_stitch = stripe(y-(bottom_waist-0.006),0.0014);
+		float bottom_stitch = stripe(y-(bottom_waist-0.027),0.0015);
+		vec3 cloth = pants_color.rgb * (1.0-0.13*seam);
 		if (pants_pattern==1) cloth = mix(cloth,vec3(0.73),side_line*0.85);
+		if (pants_pattern==2) cloth *= 0.91+0.09*sin(p.x*95.0+p.y*80.0)*sin(p.z*92.0-p.y*47.0);
+		if (pants_pattern==3) cloth = mix(cloth,vec3(0.20),max(side_line,cuff)*0.78);
 		if (pants_pattern==4) cloth *= 0.88+0.12*sin(y*76.0+x*42.0);
 		if (pants_pattern==5) cloth = mix(cloth,vec3(0.61,0.42,0.17),side_line*0.9);
-		ALBEDO = mix(cloth,cloth*0.67,cuff*0.75);
-		ROUGHNESS = 0.94;
-		SPECULAR = 0.12;
-		CLEARCOAT=0.0;
-		AO=1.0;
+		cloth=mix(cloth,cloth*0.81,band);
+		cloth=mix(cloth,cloth*1.16,clamp(top_stitch+bottom_stitch,0.0,1.0)*0.45);
+		cloth=mix(cloth,cloth*0.67,cuff*0.75);
+		NORMAL=normalize(mix(NORMAL,n,coverage));
+		ALBEDO=mix(ALBEDO,cloth,coverage);
+		ROUGHNESS=mix(ROUGHNESS,0.94,coverage);
+		SPECULAR=mix(SPECULAR,0.12,coverage);
+		CLEARCOAT*=1.0-coverage;
+		AO=mix(AO,1.0,coverage);
 		#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
-		SSS_STRENGTH=0.0;
+		SSS_STRENGTH*=1.0-coverage;
+		SSS_TRANSMITTANCE_COLOR.a*=1.0-coverage;
+		SSS_TRANSMITTANCE_BOOST*=1.0-coverage;
 		#endif
 	}
 }

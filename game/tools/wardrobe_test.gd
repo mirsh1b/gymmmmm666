@@ -69,10 +69,25 @@ func _run() -> void:
 		check(a.anatomical_model.outfit==value and remote.actor.anatomical_model.outfit==value,"local and remote variants")
 		var m: ShaderMaterial = a.anatomical_model.material_slots[0]
 		check(bool(m.get_shader_parameter("pants"))==(i in Catalog.LONG_BOTTOMS),"correct shorts/pants classification")
+		var outfit_model=a.anatomical_model
+		check(outfit_model.material_slots[0]==outfit_model.material_slots[1],"Skin and bottom surfaces use identical continuous waistband material")
+		check(outfit_model.body.get_surface_override_material(0)==outfit_model.body.get_surface_override_material(1),"No triangle-defined material edge at waist")
+		check(outfit_model.material_slots[0]!=remote.actor.anatomical_model.material_slots[0],"Garment material stays per athlete")
 		var h = a.anatomical_model.cosmetic_head
 		check(int(h.cap.visible)+int(h.beanie.visible)+int(h.band.visible)+int(h.visor.visible)+int(h.bucket.visible)==(0 if i==0 else 1),"exactly one headwear model")
 		check(int(h.headphones.visible)+int(h.buds.visible)==(0 if i==0 else 1),"exactly one audio accessory")
 		a.walk(0.016,1.4,[0.65,0.65,0.65,0.65,0.65,0.65])
+	# The rest-space garment gate must include the complete authored shorts
+	# boundary and must not accidentally color hanging hands or fingers.
+	var model=a.anatomical_model
+	var old_cloth: PackedInt32Array=model.faces[1]
+	for id in old_cloth:
+		var v: Vector3=model.base_vertices[id]
+		check(v.y<=1.005 and absf(v.x)<0.30,"Original waistband lies inside new continuous coverage")
+	for id in range(model.base_vertices.size()):
+		var p: Vector3=model.base_vertices[id]
+		if p.y>=0.085 and p.y<=1.005:
+			check(absf(p.x)<0.30 or absf(p.x)>0.45,"Rest-space garment gate separates body from hands")
 	a.anatomical_model.set_outfit([0,0,0,0])
 	check(not a.anatomical_model.cosmetic_head.cap.visible and not a.anatomical_model.cosmetic_head.buds.visible,"reset legacy outfit")
 	for i in range(5):
