@@ -1,4 +1,7 @@
 extends Node3D
+
+const BodyModel = preload("res://body_model.gd")
+var anatomical_model: BodyModel
 # A layered procedural character. All dimensions in metres.
 var parts: Dictionary = {}
 var skin := Color("#b98260")
@@ -145,6 +148,13 @@ func _ready() -> void:
 	add_child(weight_label)
 	bar.visible = false
 	hanging.visible = false
+	anatomical_model = BodyModel.new()
+	anatomical_model.name = "AthleteBody"
+	add_child(anatomical_model)
+	if anatomical_model.loaded:
+		for key in parts:
+			if key != "belt":
+				parts[key].visible = false
 
 func joint(n: String, p: Vector3, size: Vector3, orientation := Quaternion.IDENTITY) -> void:
 	var mesh: MeshInstance3D = parts[n]
@@ -268,6 +278,9 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		vest.quaternion = Quaternion(Vector3.UP, (shoulder - hip).normalized())
 
 func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, ex: int, grip: int) -> void:
+	if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+		anatomical_model.apply_pose(hip,shoulder,head,knees,ankles,hands,g,ex,grip)
+		return
 	var up := (shoulder - hip).normalized()
 	var front := Vector3.RIGHT.cross(up).normalized() * -1.0
 	if ex == 6:
