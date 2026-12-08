@@ -154,6 +154,8 @@ func impact(direction: Vector3,amount: float,heavy: bool,blocked: bool=false,loc
 	if d.length_squared()<0.001:
 		d=Vector3.BACK
 	var force:=clampf(amount/22.0,0.15,2.0)*(1.7 if heavy else 1.05)*(0.35 if blocked else 1.0)
+	if impact_heat<=0.05:
+		support_loss_time=0.0
 	for i in range(15):
 		var weight:=0.18 if i in [13,14] else 0.35 if i in [5,6,11,12] else 0.65 if i==HIP else 1.0
 		# Concentrate the visual impulse near the actual contact; distant
@@ -428,7 +430,11 @@ func substep() -> void:
 	impact_heat=maxf(0.0,impact_heat-STEP*2.7)
 	for i in range(points.size()):
 		var pos:=points[i]
-		var velocity: Vector3=(pos-old[i])*(0.82 if driven else 0.993)
+		# Preserve upper-body recoil briefly while planted ankles stay damped.
+		var damping: float=0.993 if not driven else lerpf(0.82,0.93,impact_heat)
+		if driven and i in [13,14] and goals[i].y<=0.115:
+			damping=0.78
+		var velocity: Vector3=(pos-old[i])*damping
 		points[i]=pos+velocity.limit_length(0.12)+Vector3.DOWN*9.81*STEP*STEP
 		old[i]=pos
 	for iteration in range(20 if premium and not driven else 12):
@@ -591,6 +597,14 @@ func center_of_mass(use_prior: bool=false) -> Vector3:
 func support_unstable() -> bool:
 	if points.size()!=15 or not driven:
 		return false
+	var up: Vector3=(points[1]-points[0]).normalized()
+	return points[0].y<0.44 or (support_offset().length()>0.26 and up.y<0.76)
+
+# Predict the horizontal center-of-mass offset from the planted support.
+# Used by both the fall decision and the visual recovery step.
+func support_offset() -> Vector3:
+	if points.size()!=15 or not driven:
+		return Vector3.ZERO
 	var body: Vector3=center_of_mass()
 	var prior: Vector3=center_of_mass(true)
 	var drift: Vector3=((body-prior)/STEP).limit_length(2.0)*0.075
@@ -604,8 +618,8 @@ func support_unstable() -> bool:
 	var flat:=Vector2(body.x+drift.x,body.z+drift.z)
 	var delta:=foot_b-foot_a
 	var nearest:=foot_a+delta*clampf((flat-foot_a).dot(delta)/maxf(delta.length_squared(),0.0001),0.0,1.0)
-	var up: Vector3=(points[1]-points[0]).normalized()
-	return points[0].y<0.44 or (flat.distance_to(nearest)>0.26 and up.y<0.76)
+	var offset: Vector2=flat-nearest
+	return Vector3(offset.x,0,offset.y)
 
 func lost_support() -> bool:
 	# Require several consecutive solver samples, rather than one noisy frame.

@@ -84,5 +84,13 @@ func _initialize() -> void:
 	check(Vector3(fixed[1]).is_equal_approx(Vector3(wanted[1])),"Root projection never moves fixed actors")
 	check(Motion.next_velocity(Vector3.ZERO,Vector3.RIGHT*2.0,false,1.0/60.0).length()<0.30,"Acceleration is gradual")
 	check(Motion.next_velocity(Vector3.RIGHT,Vector3.ZERO,true,1.0/60.0).length()>0.90,"Stagger retains bounded inertia")
+	var incoming: Array=[Vector3.RIGHT,Vector3.LEFT]
+	var resolved:=Motion.project_velocities(projected,incoming,[true,true],[true,true],Vector3.ZERO,3.0)
+	check(Vector3(resolved[0]).length()<0.001 and Vector3(resolved[1]).length()<0.001,"Equal inward velocities stop at contact")
+	var outgoing: Array=[Vector3.LEFT,Vector3.RIGHT]
+	var separate:=Motion.project_velocities(projected,outgoing,[true,true],[true,true],Vector3.ZERO,3.0)
+	check(Vector3(separate[0]).is_equal_approx(Vector3.LEFT),"Separating velocity remains free")
+	var edge:=Motion.project_velocities([Vector3.RIGHT*3.0],[Vector3(1,0,0.5)],[true],[true],Vector3.ZERO,3.0)
+	check(absf(Vector3(edge[0]).x)<0.001 and absf(Vector3(edge[0]).z-0.5)<0.001,"Wall cancels radial motion but preserves tangential travel")
 	print("Physical combat contact tests: ",failures," failures")
 	quit(0 if failures==0 else 1)

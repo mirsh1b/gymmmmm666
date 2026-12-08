@@ -45,6 +45,16 @@ func _run() -> void:
 	check(AudiencePose.duration(0)!=AudiencePose.duration(4),"Spectators have individual gesture durations")
 	check(AudiencePose.focus([[0,1.0,2.0,0.0],[1,1.0,0.0,0.0]],Vector3.ZERO).is_equal_approx(Vector3(1,0,1)),"Spectator follows the actual fight midpoint")
 	check(AudiencePose.focus([[0,50.0,50.0,0.0]],Vector3.ZERO)==Vector3.ZERO,"Invalid spectator focus falls back to ring center")
+	var signatures: Dictionary={}
+	for id in range(30):
+		var sample_fighter:=F.new()
+		sample_fighter.configure({})
+		sample_fighter.configure_visual({},id)
+		signatures[str(sample_fighter.visual_style)+str(sample_fighter.visual_motion)]=true
+		check(sample_fighter.visual_family>=0 and sample_fighter.visual_family<=4,"All roster slots resolve a valid motion family")
+		var sample_pose:=Pose.targets(sample_fighter,0.4,0.8)
+		check(Vector3(sample_pose.head).is_finite(),"Every personal pose is finite")
+	check(signatures.size()==30,"All thirty residents retain unique visual signatures")
 	var actor := Athlete.new()
 	root.add_child(actor)
 	var fighter := F.new()

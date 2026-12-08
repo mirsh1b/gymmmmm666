@@ -236,7 +236,7 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 	var tired:=1.0-smoothstep(0.12,0.68,float(fighter.stamina)/maxf(float(fighter.max_stamina),1.0))
 	if action==Fighter.IDLE:
 		var breath: float=sin(clock*3.7+fighter.visual_style.w)*0.016*tired
-		var slump:=tired*(0.78+0.22*sin(clock*4.2))*(1.0-guard)
+		var slump:=tired*(0.78+0.22*sin(clock*4.2))*(1.0-guard*0.80)
 		p.shoulder+=Vector3(0,-0.035*slump+breath,-0.025*slump)
 		p.head+=Vector3(0,-0.030*slump+breath*0.5,-0.015*slump)
 		for i in range(2):
@@ -399,19 +399,54 @@ static func individual_layer(p: Dictionary,fighter,clock: float,guard: float) ->
 	var w: float=1.0
 	if state in [Fighter.QUICK,Fighter.HEAVY]:
 		w=1.0-smoothstep(0.05,0.24,clip_time(fighter))*(1.0-smoothstep(0.72,0.96,clip_time(fighter)))
-	var sway: float=sin(clock*1.6+signature.w)*0.009*w
-	p.hip.x+=sway
-	p.shoulder.x+=sway*0.5
-	p.head.x+=sway*0.25
+	var motion: Vector4=fighter.visual_motion
+	var family: int=fighter.visual_family
+	var sway: float=sin(clock*(1.6+float(family%3)*0.21)+signature.w)*0.012*w
+	var bounce: float=sin(clock*3.2+signature.w)*motion.x*w
+	p.hip+=Vector3(sway,bounce*0.45,0)
+	p.shoulder+=Vector3(sway*0.5,bounce,motion.z*w)
+	p.head+=Vector3(sway*0.25,bounce*0.8,motion.z*w*0.5)
 	p.twist+=signature.z*w
 	p.gait.pelvis_yaw+=signature.z*0.5*w
+	p.gait.head_yaw+=motion.w*w*0.5
 	for i in range(2):
 		var side: float=-1.0 if i==0 else 1.0
 		var ankle: Vector3=p.ankles[i]
 		ankle.x=side*maxf(0.095,absf(ankle.x)+signature.x*w)
 		p.ankles[i]=ankle
 		p.knees[i]=Vector3(p.knees[i])+Vector3(side*signature.x*0.6*w,0,0)
-		p.hands[i]=Vector3(p.hands[i])+Vector3(0,signature.y*w*(0.6+guard*0.4),0)
+		p.hands[i]=Vector3(p.hands[i])+Vector3(side*motion.y*w,signature.y*w*(0.6+guard*0.4),motion.z*w*0.55)
+		var pole: Vector3=p.gait.arm_poles[i]
+		p.gait.arm_poles[i]=(pole+Vector3(side*motion.w*w*2.5,0,0)).normalized()
+	if state in [Fighter.QUICK,Fighter.HEAVY]:
+		var t: float=clip_time(fighter)
+		var preparation: float=smoothstep(0.0,0.11,t)*(1.0-smoothstep(0.11,0.27,t))
+		var return_weight: float=smoothstep(0.67,0.84,t)*(1.0-smoothstep(0.84,1.0,t))
+		var offset: float=preparation+return_weight*0.65
+		var arm: int=0 if fighter.state==Fighter.QUICK and fighter.side<0 else 1
+		# Contact timing and authored fist arc remain unchanged at contact.
+		p.hands[1-arm]=Vector3(p.hands[1-arm])+Vector3(0,motion.y*offset*1.5,motion.w*offset)
+		p.shoulder+=Vector3(motion.w*offset*0.5,0,motion.z*offset)
+		p.twist+=motion.w*offset
+
+static func brace_step(actor,p: Dictionary,fighter) -> void:
+	if fighter.state!=Fighter.STAGGER or fighter.balance>0.72:
+		return
+	var rig=actor.get_meta("combat_ragdoll",null)
+	if rig==null or not rig.driven:
+		return
+	var offset: Vector3=rig.support_offset()
+	if offset.length()<0.065:
+		return
+	var t: float=clampf(float(fighter.age)/maxf(float(fighter.duration),0.001),0.0,1.0)
+	var w: float=smoothstep(0.0,0.23,t)*(1.0-smoothstep(0.64,1.0,t))
+	w*=1.0-smoothstep(0.32,0.72,float(fighter.balance))
+	var side: int=0 if offset.x<0.0 else 1
+	var ankle: Vector3=p.ankles[side]
+	var step: Vector3=offset.limit_length(0.12)*w
+	step.y=0.035*sin(PI*t)*w
+	p.ankles[side]=ankle+step
+	p.knees[side]=Vector3(p.knees[side])+step*0.40
 
 static func reaction_layer(p: Dictionary,direction: Vector3,zone: String,amount: float) -> void:
 	# Presentation-only recoil distributed by actual collision zone.
@@ -578,6 +613,7 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		if reaction.x>=0.25:
 			reaction=Vector3.ZERO
 		actor.set_meta("boxing_reaction",reaction)
+	brace_step(actor,target,fighter)
 	var model=actor.anatomical_model
 	var loaded: bool=is_instance_valid(model) and model.loaded
 	if loaded:

@@ -94,5 +94,13 @@ static func apply(p: Dictionary,fighter,travel: Vector3,speed: float,guard: floa
 		t=0.45 if guard>0.05 else fposmod(clock*0.65,1.0)
 		w=0.18*guard if guard>0.05 else 0.13
 		upper_only=true
+	# Vary the residual motion by style without moving the timed contact.
+	# Neutral player/reference poses retain the original weight.
+	if fighter.visual_family>=0:
+		var factor: float=0.90+float(fighter.visual_family)*0.05
+		if fighter.state in [Fighter.QUICK,Fighter.HEAVY]:
+			var contact_fade: float=1.0-smoothstep(0.12,0.34,t)*(1.0-smoothstep(0.59,0.82,t))
+			factor=lerpf(1.0,factor,contact_fade)
+		w*=factor
 	apply_track(p,name,t,w,upper_only)
 	return name
