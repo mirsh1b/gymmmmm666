@@ -149,7 +149,7 @@ func impact(direction: Vector3,amount: float,heavy: bool,blocked: bool=false,loc
 # Contact constraint prevents the powered hand from continuing through
 # the other mesh after a confirmed collision. Bounded and short-lived;
 # it cannot attach actors or pull either root around.
-func resist_hand(actor,side: int,center: Vector3,normal: Vector3,fist_world: Vector3) -> void:
+func resist_hand(actor,side: int,center: Vector3,normal: Vector3,fist_world: Vector3,hit: Dictionary={}) -> void:
 	if not driven or points.size()!=15 or side<0 or side>1 or not center.is_finite() or not normal.is_finite():
 		return
 	if normal.length_squared()<0.001:
@@ -158,8 +158,40 @@ func resist_hand(actor,side: int,center: Vector3,normal: Vector3,fist_world: Vec
 	var n:=normal.normalized()
 	var wrist_world:=frame*points[9+side]
 	hand_contacts[side]={"point":center-(fist_world-wrist_world),"normal":n,"remaining":0.095}
+	if hit.has("shape") and hit.has("anchor"):
+		hand_contacts[side].shape=int(hit.shape)
+		hand_contacts[side].along=float(hit.along)
+		hand_contacts[side].anchor=Vector3(hit.anchor)
+		hand_contacts[side].basis=hit.target_basis
 	contact_count+=1
 	project_hand(side,1.0)
+
+func has_active_contacts() -> bool:
+	return not hand_contacts[0].is_empty() or not hand_contacts[1].is_empty()
+
+# Track the original anatomical capsule rather than a fixed world point.
+func follow_contacts(target: Dictionary) -> void:
+	for side in range(2):
+		var contact: Dictionary=hand_contacts[side]
+		if contact.is_empty() or not contact.has("shape"):
+			continue
+		var index:=int(contact.shape)
+		if target.is_empty() or index<0 or index>=target.shapes.size():
+			hand_contacts[side]={}
+			continue
+		var shape: Dictionary=target.shapes[index]
+		var anchor:=Vector3(shape.a).lerp(Vector3(shape.b),float(contact.along))
+		var old_anchor: Vector3=contact.anchor
+		if anchor.distance_to(old_anchor)>0.20:
+			hand_contacts[side]={}
+			continue
+		var next_basis: Basis=target.get("basis",Basis.IDENTITY)
+		var old_basis: Basis=contact.basis
+		var rotation:=next_basis*old_basis.inverse()
+		contact.point=anchor+rotation*(Vector3(contact.point)-old_anchor)
+		contact.normal=(rotation*Vector3(contact.normal)).normalized()
+		contact.anchor=anchor
+		contact.basis=next_basis
 
 func project_hand(side: int,strength: float) -> void:
 	var contact: Dictionary=hand_contacts[side]

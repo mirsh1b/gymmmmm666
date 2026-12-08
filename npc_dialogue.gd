@@ -15,6 +15,7 @@ const TOPICS = [
 	["personality","Расскажи о себе"],
 	["fight_style","Какой у тебя стиль боя?"],
 	["relationship","Как мы с тобой ладим?"],
+	["neighbors","Кого ты знаешь в районе?"],
 	["together","Потренируемся вместе?"],
 	["advice","Дай совет по тренировкам"],
 	["chat","Как дела?"]
@@ -199,15 +200,23 @@ func ask(topic: String) -> void:
 	elif topic=="goal":
 		response.text="Моя цель: "+str(data.get("goal",social.goal_text(p)))+". Тренируюсь под неё, когда хватает сил."
 	elif topic=="personality":
-		response.text=str(social.CHARACTERS[role])+". "+str(social.HABITS[role])+"."
+		response.text=str(p.get("personality",social.CHARACTERS[role]))+". "+str(social.HABITS[role])+"."
 	elif topic=="fight_style":
 		response.text="Мой стиль — «"+FightPersonalities.title(p,target_id)+"».\n"+FightPersonalities.description(p,target_id)
 	elif topic=="relationship":
 		var rel: Dictionary=data.get("relation",{})
 		response.text="Доверие: %d/100 · Уважение: %d/100 · Соперничество: %d/100\nВстреч: %d · Совместных подходов: %d\nТвои победы: %d · Поражения: %d · Ничьи: %d" % [int(rel.get("trust",0)),int(rel.get("respect",0)),int(rel.get("rivalry",0)),int(rel.get("meetings",0)),int(rel.get("shared",0)),int(rel.get("wins",0)),int(rel.get("losses",0)),int(rel.get("draws",0))]
+	elif topic=="neighbors":
+		var contacts: Array=data.get("contacts",[])
+		var names:=PackedStringArray()
+		for j in range(mini(4,contacts.size())):
+			names.append("%s (%d встреч)"%[str(contacts[j].name),int(contacts[j].meetings)])
+		response.text="Пока ещё мало с кем познакомился." if names.is_empty() else "Чаще всего общаюсь с этими ребятами:\n"+"\n".join(names)+"."
 	elif topic=="together":
 		response.text="Давай по очереди сделаем подход без победителя. Я попробую 5 повторений или 6 секунд виса. Выбери совместный подход справа."
 	var activity_data: Dictionary=data.get("social",{})
+	if topic=="training" and str(activity_data.get("phase","")) in ["social","social_walk"]:
+		response.text="Сейчас: "+social.activity_label(str(activity_data.get("social_kind",""))).to_lower()+". Потом продолжу свои подходы. Моя цель — "+str(data.get("goal",social.goal_text(p)))+". "
 	if str(activity_data.get("phase","")) in ["social","social_walk"]:
 		subtitle.text=str(p.get("role",Train.STYLES[role]))+" · "+social.activity_label(str(activity_data.get("social_kind","")))
 	if topic=="chat":
@@ -331,6 +340,12 @@ static func answer(p: Dictionary,state: Array,own: Dictionary,topic: String,chat
 			if tired>=55.0:
 				return "Подзабился сегодня. Сейчас бы восстановиться, а потом продолжить."
 			var replies := ["Нормально, тренировку продолжаю. Удачи тебе с подходами!","В этом дворе хорошо заниматься. Интересно, кто из нас первым поставит следующий рекорд.","Не спешу. Главное — чистые повторения и регулярность."]
+			match str(p.get("home","workout")):
+				"boxing": replies=["В клубе сегодня работаю над движением.","Сначала разминка, потом силовые. Не всё решает сила.","После тренировки ещё немного пройдусь."]
+				"gym": replies=["Сегодня хочу качественно поработать на силу.","Между тяжёлыми подходами отдыхаю подольше.","Слежу за техникой, а не только за весом."]
+				"west_gang","east_gang": replies=["Пройдусь по кварталу, потом вернусь к тренировке.","С ребятами часто встречаемся здесь.","Держу себя в форме, но не гонюсь за каждым рекордом."]
+				"peace_park","north_square","central_square","street": replies=["Люблю гулять по району. Иногда захожу потренироваться.","Сегодня без спешки, ещё немного прогуляюсь.","Здесь всегда есть с кем поговорить."]
+				"arena": replies=["Интересно посмотреть, кто сегодня в форме.","Слежу за честными поединками.","После прогулки тоже потренируюсь."]
 			return str(replies[chat_turn%replies.size()])
 		_:
 			return "Привет! Я %s, %s. %s" % [str(p.get("name","спортсмен")),str(p.get("role",Train.STYLES[role])).to_lower(),"Я сейчас в подходе, но можешь посмотреть мои результаты." if state.size()==19 and int(state[4])==1 else "Что хочешь узнать?"]

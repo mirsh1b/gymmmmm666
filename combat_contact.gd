@@ -22,7 +22,8 @@ static func snapshot(actor: Node3D,guarding: bool) -> Dictionary:
 	var model=actor.anatomical_model
 	# The old pose can still be raising its hands. Do not grant a block
 	# before the animated guard has actually arrived.
-	guarding=guarding and float(actor.get_meta("boxing_guard_weight",0.0))>=0.45
+	var guard_weight: float=float(actor.get_meta("boxing_guard_weight",0.0)) if guarding else 0.0
+	guarding=guard_weight>=0.45
 	if not is_instance_valid(model) or not model.loaded or not is_instance_valid(model.rig):
 		return {}
 	var hip:=joint(model,0)
@@ -47,7 +48,9 @@ static func snapshot(actor: Node3D,guarding: bool) -> Dictionary:
 		shapes.append(capsule(joint(model,n),elbow,radius+0.013,"arm"))
 		shapes.append(capsule(elbow,wrist,radius,"guard" if guarding else "arm",guarding))
 		shapes.append(capsule(wrist,hands[side],FIST_RADIUS,"guard" if guarding else "arm",guarding))
-	return {"origin":actor.global_position,"fists":hands,"shapes":shapes}
+		shapes[-2].guardable=true
+		shapes[-1].guardable=true
+	return {"origin":actor.global_position,"basis":actor.global_basis.orthonormalized(),"guard_weight":guard_weight,"fists":hands,"shapes":shapes}
 
 static func closest(p: Vector3,a: Vector3,b: Vector3) -> Vector3:
 	var delta:=b-a
@@ -120,10 +123,26 @@ static func query(before: Dictionary,after: Dictionary,def_before: Dictionary,de
 		var relative: Vector3=(p1-p0)-(closest(p1,a1,b1)-closest(p0,a0,b0))
 		if float(found.t)<=0.00001 and relative.dot(normal)>=-0.0001:
 			continue
-		found.t=lerpf(lo,hi,float(found.t))
+		var fraction:=float(found.t)
+		var segment_a:=a0.lerp(a1,fraction)
+		var segment_b:=b0.lerp(b1,fraction)
+		var axis:=segment_b-segment_a
+		var along:=clampf((Vector3(found.center)-segment_a).dot(axis)/maxf(axis.length_squared(),0.0000001),0.0,1.0)
+		found.t=lerpf(lo,hi,fraction)
 		found.zone=end.zone
 		found.guard=bool(start.guard) if float(found.t)<0.5 else bool(end.guard)
+		if end.get("guardable",false) and def_after.has("guard_weight"):
+			var weight:=lerpf(float(def_before.get("guard_weight",0.0)),float(def_after.guard_weight),float(found.t))
+			found.guard=weight>=0.45
+			found.zone="guard" if found.guard else "arm"
+		found.shape=i
+		found.along=along
+		found.anchor=segment_a.lerp(segment_b,along)
+		var basis_before: Basis=def_before.get("basis",Basis.IDENTITY)
+		var basis_after: Basis=def_after.get("basis",Basis.IDENTITY)
+		found.target_basis=basis_before.slerp(basis_after,float(found.t))
 		found.direction=arm_travel.normalized()
+		found.closing_speed=maxf(0.0,-relative.dot(normal)/maxf(dt*(hi-lo),0.00001))
 		found.side=side
 		found.speed=arm_travel.length()/dt
 		if best.is_empty() or float(found.t)<float(best.t)-0.002 or (absf(float(found.t)-float(best.t))<=0.002 and bool(found.guard) and not bool(best.guard)):
@@ -151,3 +170,28 @@ static func contacts(info: Dictionary,old: Dictionary,current: Dictionary,target
 			found.index=i
 			result.append(found)
 	return result
+
+# Small symmetric correction for overlapping upright trunks, not damage.
+static func trunk_separation(a: Dictionary,b: Dictionary) -> Vector3:
+	if a.is_empty() or b.is_empty() or a.shapes.size()<5 or b.shapes.size()<5:
+		return Vector3.ZERO
+	var best:=Vector3.ZERO
+	for i in [2,3,4]:
+		for j in [2,3,4]:
+			var x: Dictionary=a.shapes[i]
+			var y: Dictionary=b.shapes[j]
+			var pair:=Geometry3D.get_closest_points_between_segments(x.a,x.b,y.a,y.b)
+			var delta: Vector3=pair[0]-pair[1]
+			var depth:=float(x.r)+float(y.r)-delta.length()
+			if depth<=0.012:
+				continue
+			delta.y=0.0
+			if delta.length_squared()<0.000001:
+				delta=Vector3(a.origin)-Vector3(b.origin)
+				delta.y=0.0
+			if delta.length_squared()<0.000001:
+				delta=Vector3.RIGHT
+			var correction:=delta.normalized()*(depth-0.012)
+			if correction.length_squared()>best.length_squared():
+				best=correction
+	return best.limit_length(0.10)
