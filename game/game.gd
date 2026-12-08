@@ -254,6 +254,14 @@ var motion_label: Label
 var mounted := false
 var mount_blend := 0.0
 var mount_from := Vector3.ZERO
+var dismounting := false
+var dismount_elapsed := 0.0
+var dismount_start_blend := 0.0
+var dismount_from := Vector3.ZERO
+var dismount_to := Vector3.ZERO
+var dismount_yaw := 0.0
+const EQUIPMENT_DISMOUNT_DURATION := 0.46
+var bench_entry_variant := 0
 var last_e := false
 const PlateLoad = preload("res://plate_load.gd")
 var bench_weight := 50.0
@@ -634,7 +642,12 @@ func mount_here() -> void:
 	resting = false
 	preview_stage = -1
 	mounted = true
+	dismounting = false
+	dismount_elapsed = 0.0
 	mount_blend = 0.0
+	if exercise==6:
+		athlete.bench_entry_style=bench_entry_variant
+		bench_entry_variant=(bench_entry_variant+1)%4
 	mount_from = athlete.position
 	net_walk_speed = 0.0
 	athlete.rotation = Vector3.ZERO
@@ -647,7 +660,7 @@ func mount_here() -> void:
 	message = "Занимаешь исходное положение."
 
 func toggle_mount() -> void:
-	if watch_id>=0:
+	if watch_id>=0 or dismounting:
 		return
 	if not mounted and str(npc_crowd.duel.get("phase","")) in ["npc","exit"]:
 		message="Сначала заверши попытку соперника."
@@ -659,16 +672,16 @@ func toggle_mount() -> void:
 		return
 	if mounted:
 		finish_set()
-		mounted = false
-		net_walk_speed = 0.0
-		walk_pos = floor_position if station == 1 else Stations.center(station_id) + Vector3(0,0,1.25)
-		athlete.position = walk_pos
-		athlete.rotation = Vector3.ZERO
-		station = -1
-		station_id = -1
-		update_racks()
-		courtyard_audio.play_at("landing", athlete.position + Vector3(0,0.1,0), -15.0)
-		message = "Отошёл от снаряда."
+		dismounting=true
+		dismount_elapsed=0.0
+		dismount_start_blend=clampf(mount_blend,0.0,1.0)
+		dismount_from=athlete.position
+		dismount_to=floor_position if station==1 else Stations.center(station_id)+Vector3(0,0,1.25)
+		dismount_yaw=athlete.rotation.y
+		walk_pos=dismount_to
+		net_walk_speed=0.0
+		walk_angular_velocity=0.0
+		message="Слезаешь со снаряда..."
 		return
 	if locker_near():
 		open_wardrobe()
@@ -709,6 +722,33 @@ func toggle_mount() -> void:
 	exercise = 9 if station == 0 else station
 	mass = bench_weight if exercise == 6 else 0.0
 	mount_here()
+
+func dismount_step(dt: float) -> void:
+	# Keep the station reserved and the exercise pose active until the body
+	# has actually released the apparatus. Movement and pose share one short arc.
+	dismount_elapsed=minf(EQUIPMENT_DISMOUNT_DURATION,dismount_elapsed+clampf(dt,0.0,0.10))
+	var progress:=clampf(dismount_elapsed/EQUIPMENT_DISMOUNT_DURATION,0.0,1.0)
+	var move:=smoothstep(0.0,1.0,progress)
+	mount_blend=dismount_start_blend*(1.0-progress)
+	athlete.position=dismount_from.lerp(dismount_to,move)
+	athlete.rotation.y=lerp_angle(dismount_yaw,0.0,move)
+	var pose_ex:=0 if exercise in [7,8,9] else exercise
+	var pose_height:=height*0.40 if exercise in [7,8] else (0.0 if exercise==9 else height)
+	athlete.pose(pose_ex,pose_height,sway,form,mass,growth,grip,bench_failed,smoothstep(0.0,1.0,mount_blend),dt,exercise,visual_strength_ratio())
+	yard.target=athlete.position+Vector3(0,0.95 if exercise in [1,6,14,15,16] else 1.65,0)
+	if progress>=1.0:
+		athlete.position=dismount_to
+		athlete.rotation=Vector3.ZERO
+		mounted=false
+		dismounting=false
+		mount_blend=0.0
+		dismount_elapsed=0.0
+		station=-1
+		station_id=-1
+		net_walk_speed=0.0
+		update_racks()
+		courtyard_audio.play_at("landing",athlete.position+Vector3(0,0.1,0),-15.0)
+		message="Отошёл от снаряда."
 
 func walk_blocked(candidate: Vector3) -> bool:
 	var blocked := yard.park.blocked(candidate) or Stations.blocked(candidate)
@@ -918,7 +958,7 @@ func _process(delta: float) -> void:
 	online_connection.send({"type": "state", "sample_ms":Time.get_ticks_msec(), "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"strength_ratio":visual_strength_ratio(),"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock,"gait_fatigue":clampf(max_fatigue()/100.0,0.0,1.0),"walk_style":walk_style_id,"run_style":run_style_id,"height_cm":height_cm,"physique":Physique.packet(physique,local_pump,skin_sweat),"face_damage":face_damage.duplicate()}, "state": [
 		p.x, p.y, p.z, wrapf(combat.network_yaw(), -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
-		mass, grip, int(bench_failed), clampf(mount_blend, 0.0, 1.0), growth,
+		mass, grip, int(bench_failed), smoothstep(0.0,1.0,mount_blend), growth,
 		hairstyle, airborne, walking, reps, hold_time
 	], "plates": bench_stack if mounted and exercise==6 else []})
 
@@ -1048,7 +1088,9 @@ func _physics_process(delta: float) -> void:
 	var control := Input.is_physical_key_pressed(KEY_SHIFT) or control_touch
 	var tap := control and not previous_control
 	previous_control = control
-	if not mounted:
+	if dismounting:
+		dismount_step(delta)
+	elif not mounted:
 		walk_step(delta)
 		recover_step(delta)
 	else:
