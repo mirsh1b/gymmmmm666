@@ -39,6 +39,7 @@ const EXCURSION=[
 	[0.27,0,0,0,0,0,0,0,0],
 	[-0.08,0,0,0,0,0,0,0,0],
 	[0.06,0,0,0,0,0,0,0,0]]
+var excursion_coefficients:=PackedFloat32Array()
 var activation:=PackedFloat32Array()
 var fiber:=PackedFloat32Array()
 var path_length:=PackedFloat32Array()
@@ -52,6 +53,10 @@ var radius:=PackedFloat32Array()
 var pump:=PackedFloat32Array()
 
 func _init() -> void:
+	# Flatten nested constant arrays on the owning thread before worker tasks.
+	for row in EXCURSION:
+		for coefficient in row:
+			excursion_coefficients.append(float(coefficient))
 	activation.resize(COUNT)
 	fiber.resize(COUNT); fiber.fill(1.0)
 	path_length.resize(COUNT); path_length.fill(1.0)
@@ -126,10 +131,9 @@ func step(dt: float,drives: PackedFloat32Array,motions: Array,groups_pump: Array
 		for b in range(PER_SIDE):
 			var idx:=side*PER_SIDE+b
 			var g:=channel(b,side)
-			var coeff: Array=EXCURSION[b]
 			var length:=1.0
 			for axis in range(9):
-				length+=float(coeff[axis])*float(m[axis])
+				length+=float(excursion_coefficients[b*9+axis])*float(m[axis])
 			var excitation: float=drives[g]
 			match b:
 				0,1: excitation*=0.65+0.35*maxf(0.0,float(m[2]))
