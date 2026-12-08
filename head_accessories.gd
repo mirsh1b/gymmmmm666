@@ -5,7 +5,9 @@ const DATA_DIR = "res://assets/body/"
 const STYLE_NAMES = ["Без волос", "Buzz cut", "Crew cut", "French crop", "Боковой пробор", "Slick back", "Quiff", "Undercut", "Кудри", "Ирокез", "Пучок"]
 var hairstyle: int = 2
 var hair: MeshInstance3D
-var hair_meshes: Dictionary = {}
+static var hair_meshes: Dictionary = {}
+static var face_data: Dictionary = {}
+static var eye_mesh: SphereMesh
 var hair_material: StandardMaterial3D
 var brow_material: StandardMaterial3D
 var eye_material: ShaderMaterial
@@ -37,8 +39,12 @@ func _ready() -> void:
 	hair.name = "Hair"
 	hair.material_override = hair_material
 	add_child(hair)
-	var face: Variant = read_json("face_features.json")
-	if face is Dictionary:
+	if face_data.is_empty():
+		var parsed: Variant = read_json("face_features.json")
+		if parsed is Dictionary:
+			face_data = parsed
+	var face: Dictionary = face_data
+	if not face.is_empty():
 		for center in face["eye_centers"]:
 			make_eye(vector_from(center),vector_from(face["eye_radius"]))
 		for strip in face["brows"]:
@@ -48,12 +54,13 @@ func _ready() -> void:
 
 func make_eye(center: Vector3,radii: Vector3) -> void:
 	var eye: MeshInstance3D = MeshInstance3D.new()
-	var globe: SphereMesh = SphereMesh.new()
-	globe.radius = 0.0151
-	globe.height = 0.0302
-	globe.radial_segments = 48
-	globe.rings = 24
-	eye.mesh = globe
+	if eye_mesh==null:
+		eye_mesh = SphereMesh.new()
+		eye_mesh.radius = 0.0151
+		eye_mesh.height = 0.0302
+		eye_mesh.radial_segments = 48
+		eye_mesh.rings = 24
+	eye.mesh = eye_mesh
 	eye.material_override = eye_material
 	add_child(eye)
 	eye.position = center

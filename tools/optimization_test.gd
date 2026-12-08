@@ -1,0 +1,67 @@
+extends SceneTree
+const Athlete = preload("res://athlete.gd")
+const BodyModel = preload("res://body_model.gd")
+var failures: int = 0
+func _initialize() -> void:
+	call_deferred("_run")
+func check(ok: bool, msg: String) -> void:
+	if not ok:
+		failures += 1
+		push_error(msg)
+func _run() -> void:
+	var start: int = Time.get_ticks_usec()
+	var a := Athlete.new()
+	root.add_child(a)
+	var first_time: int = Time.get_ticks_usec()-start
+	start = Time.get_ticks_usec()
+	var actors: Array[Athlete] = [a]
+	for i in range(5):
+		var next := Athlete.new()
+		root.add_child(next)
+		actors.append(next)
+	var cached_time: int = Time.get_ticks_usec()-start
+	var m: BodyModel = a.anatomical_model
+	var n: BodyModel = actors[1].anatomical_model
+	check(m.loaded and n.loaded,"Both bodies loaded")
+	check(BodyModel.asset_decode_count==1,"Anatomy decoded more than once")
+	check(BodyModel.mesh_build_count==1,"Identical initial mesh rebuilt")
+	check(m.body.mesh==n.body.mesh,"Equal growth should share mesh")
+	check(m.rig!=n.rig and m.binds!=n.binds,"Mutable skeleton/binds cannot be shared")
+	check(m.material_slots[0]!=n.material_slots[0],"Material overrides must be independent")
+	check(m.body.get_surface_override_material(0)==m.material_slots[0],"Per-instance material override")
+	check(a.parts.size()==1 and a.parts.has("belt"),"Loaded body created hidden fallback geometry")
+	check(m.head_accessories.hair.mesh==n.head_accessories.hair.mesh,"Identical hair should share mesh")
+	var growth: Array = [0.71,0.3,0.65,0.4,0.2,0.92]
+	var neutral: ArrayMesh = n.body.mesh
+	var old_anchors: PackedVector3Array = n.rest_a.duplicate()
+	a.walk(0.0,0.0,growth)
+	check(n.body.mesh==neutral and n.rest_a==old_anchors,"Growth mutated another athlete")
+	var changed: ArrayMesh = m.body.mesh
+	actors[1].walk(0.0,0.0,growth)
+	check(n.body.mesh==changed,"Exact growth cache miss")
+	check(BodyModel.mesh_build_count==2,"Mesh unnecessarily rebuilt")
+	var arrays: Array = changed.surface_get_arrays(0)
+	check(arrays[Mesh.ARRAY_VERTEX].size()==13380 and changed.get_surface_count()==3,"Geometry lost")
+	var before: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var detail: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var max_error: float = 0.0
+	for i in range(before.size()):
+		var amount: float = 0.0
+		for k in range(6):
+			amount += m.masks[i][k]*float(growth[k])
+		var p: Vector3 = m.base_vertices[i]
+		var expected: Vector3 = m.shape_at(p,m.mid_vertices[i],m.full_vertices[i],amount).lerp(p,smoothstep(1.54,1.60,p.y))
+		max_error = maxf(max_error,expected.distance_to(before[i]))
+		check(absf(detail[i].y-amount)<0.000002,"Local shader growth changed")
+	check(max_error<0.000002,"Cached morph changed vertices")
+	m.set_visual_pump(0.8)
+	check(float(n.material_slots[0].get_shader_parameter("pump"))==0.0,"Shared mesh leaked pump")
+	m.set_outfit([2,0,0,0])
+	check(not bool(n.material_slots[0].get_shader_parameter("pants")),"Shared mesh leaked outfit")
+	for i in range(15):
+		var v: float = float(i)/15.0
+		a.walk(0.0,0.0,[v,v,v,v,v,v])
+	check(BodyModel.shape_cache.size()<=BodyModel.MESH_CACHE_LIMIT,"Unbounded cache")
+	check(n.body.mesh==changed and n.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]==before,"Eviction corrupted live mesh")
+	print("Optimization: first actor usec=",first_time," five cached actors usec=",cached_time," assets=",BodyModel.asset_decode_count," max vertex error=",max_error," cache entries=",BodyModel.shape_cache.size()," failures=",failures)
+	quit(0 if failures==0 else 1)

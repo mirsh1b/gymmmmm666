@@ -150,6 +150,13 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         event=await until(guest,"npc_social_event")
         self.assertEqual(event["role"],"host")
         self.assertEqual(event["pos"],state[:3])
+        await host.send_json({"type":"npc_duel_action","action":"request","id":29,"ex":0,"kg":0,"shared":True})
+        action=await until(guest,"npc_duel_action")
+        self.assertEqual(action["role"],"host")
+        self.assertEqual(action["id"],29)
+        self.assertTrue(action["shared"])
+        await guest.send_json({"type":"npc_duel_reply","recipient":"host","error":"","duel":{"phase":"npc"}})
+        self.assertEqual((await until(host,"npc_duel_reply"))["duel"],{"phase":"npc"})
         await host.send_json({**update,"sequence":99}) # follower cannot publish
         await guest.send_json({**update,"sequence":1,"states":[[0,0,*state[2:]]]*30}) # stale frame
         await guest.send_json({"type":"weather","mode":2})

@@ -29,8 +29,16 @@ var world_epoch := -1
 var world_sequence := 0
 var join_clock := 0.0
 var local_storage := true
-# A duel is a real sequential pair of sets, not a predicted or stored record.
-var duel: Dictionary = {}
+# A world_duel is a real sequential pair of sets, not a predicted or stored record.
+var world_duel: Dictionary = {}
+var guest_duel: Dictionary = {}
+var duel_pending := 0.0
+var duel_lease := 0.0
+var duel: Dictionary:
+	get:
+		if not authority:
+			return guest_duel
+		return world_duel if str(world_duel.get("role",role_key()))==role_key() else {}
 var local_event_clock := 0.0
 const BENCHES = [Vector3(-3.42,0,-2.95),Vector3(-2.58,0,-2.95),Vector3(2.58,0,-2.95),Vector3(3.42,0,-2.95)]
 const GATE = Vector3(0,0,8.5)
@@ -80,7 +88,9 @@ func valid_profiles(value: Array, legacy: bool = false) -> bool:
 	return true
 
 func become_authority(saved: Array, checkpoint: Array = []) -> void:
-	duel.clear()
+	world_duel.clear()
+	guest_duel.clear()
+	duel_pending=0.0
 	profiles = saved.duplicate(true) if valid_profiles(saved,true) else Train.create_roster()
 	if profiles.size()==5:
 		profiles.append_array(DistrictPopulation.make_profiles())
@@ -112,6 +122,8 @@ func checkpoint_data() -> Array:
 		for v in a.path:
 			path.append([v.x,v.y,v.z])
 		a.path=path
+	if not result.is_empty():
+		result[0]["duel_state"]=world_duel.duplicate(true)
 	return result
 
 func decode_vector(v: Array) -> Vector3:
@@ -134,8 +146,9 @@ func restore_checkpoint(value: Array) -> void:
 				return
 			path.append(decode_vector(v))
 		a.path=path
-		# A disconnected player's private duel ends, but the NPC's set
+		# A disconnected player's private world_duel ends, but the NPC's set
 		# and earned work continue without teleporting or resetting stats.
+		a.erase("duel_state")
 		a.challenge=false
 		if int(a.target)>=100000:
 			a.target=maxi(1,int(a.reps)+1)
@@ -221,8 +234,8 @@ func begin_social(i: int) -> bool:
 			return true
 		a.timer=3.0
 		return false
-	if duel_active() and int(duel.id)!=i and str(duel.phase) in ["npc","player"] and Vector3(a.pos).distance_to(Layout.center(int(duel.station)))<10.0:
-		var pos: Vector3=Layout.center(int(duel.station))+Vector3(-1.6+float(i%5)*0.7,0,2.1)
+	if world_duel_active() and int(world_duel.id)!=i and str(world_duel.phase) in ["npc","player"] and Vector3(a.pos).distance_to(Layout.center(int(world_duel.station)))<10.0:
+		var pos: Vector3=Layout.center(int(world_duel.station))+Vector3(-1.6+float(i%5)*0.7,0,2.1)
 		if social_route(i,pos,"watch",10.0):
 			return true
 	a.rest_count=int(a.rest_count)+1
@@ -313,8 +326,8 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 		var other: Vector3=agents[int(a.social_target)].pos
 		var diff: Vector3=other-Vector3(a.pos)
 		a.yaw=lerp_angle(float(a.yaw),atan2(-diff.x,-diff.z),1.0-exp(-dt*6.0))
-	if a.social_kind=="watch" and duel_active():
-		var diff: Vector3=Layout.center(int(duel.station))-Vector3(a.pos)
+	if a.social_kind=="watch" and world_duel_active():
+		var diff: Vector3=Layout.center(int(world_duel.station))-Vector3(a.pos)
 		a.yaw=lerp_angle(float(a.yaw),atan2(-diff.x,-diff.z),1.0-exp(-dt*6.0))
 		a.social_time=minf(float(a.social_time),float(a.social_duration)-0.1)
 	if float(a.social_time)>=float(a.social_duration):
@@ -403,13 +416,16 @@ func occupied() -> Array:
 	elif online and is_instance_valid(owner_game.online_connection):
 		for id in owner_game.online_connection.npc_stations:
 			result.append(int(id))
+	var reservation: Dictionary=world_duel if authority else (owner_game.online_connection.npc_checkpoint[0].get("duel_state",{}) if online and owner_game.online_connection.npc_checkpoint.size()==COUNT else {})
+	if str(reservation.get("phase","")) in ["ready","player"] and str(reservation.get("role",role_key()))!=role_key():
+		result.append(int(reservation.station))
 	return result
 
 func pick_station(ex: int, i: int, humans: Array) -> int:
 	var kind := 0 if Train.uses_grip(ex) else ex
 	var taken := humans.duplicate()
-	if str(duel.get("phase","")) in ["ready","player"]:
-		taken.append(int(duel.station))
+	if str(world_duel.get("phase","")) in ["ready","player"]:
+		taken.append(int(world_duel.station))
 	for j in range(agents.size()):
 		if j==i:
 			continue
@@ -483,9 +499,9 @@ func finish(i: int) -> void:
 	var a: Dictionary = agents[i]
 	var p: Dictionary = profiles[i]
 	Train.apply_earned(p,a)
-	if str(duel.get("phase",""))=="npc" and int(duel.id)==i and bool(a.get("challenge",false)):
-		duel.npc_score=score(int(a.ex),int(a.reps),float(a.hold))
-		duel.phase="exit"
+	if str(world_duel.get("phase",""))=="npc" and int(world_duel.id)==i and bool(a.get("challenge",false)):
+		world_duel.npc_score=score(int(a.ex),int(a.reps),float(a.hold))
+		world_duel.phase="exit"
 	a.challenge=false
 	if int(a.reps)>0 or float(a.hold)>=2.0:
 		p.sets=int(p.sets)+1
@@ -511,9 +527,9 @@ func simulate(dt: float, humans: Array) -> void:
 			continue
 		var id := int(a.station)
 		if id>=0 and humans.has(id) and str(a.phase) in ["walk","mount","train"]:
-			if str(duel.get("phase",""))=="npc" and int(duel.id)==i:
-				duel.phase="cancelled"
-				duel.reason="Снаряд занял другой игрок."
+			if str(world_duel.get("phase",""))=="npc" and int(world_duel.id)==i:
+				world_duel.phase="cancelled"
+				world_duel.reason="Снаряд занял другой игрок."
 				a.challenge=false
 			if str(a.phase)=="walk":
 				a.station=-1
@@ -542,8 +558,8 @@ func simulate(dt: float, humans: Array) -> void:
 				var to: Vector3 = a.exit_to
 				a.pos=from.lerp(to,smoothstep(0.0,0.42,float(a.timer)))
 				if float(a.timer)>=0.42:
-					if str(duel.get("phase",""))=="exit" and int(duel.id)==i:
-						duel.phase="ready"
+					if str(world_duel.get("phase",""))=="exit" and int(world_duel.id)==i:
+						world_duel.phase="ready"
 					a.station=-1
 					a.phase="rest"
 					a.timer=randf_range(10.0,20.0) if int(a.intensity)>=2 or bool(a.failed) else randf_range(6.0,12.0)
@@ -555,7 +571,7 @@ func simulate(dt: float, humans: Array) -> void:
 				Train.recover(p,dt)
 				a.timer=float(a.timer)-dt
 				if float(a.timer)<=0.0:
-					if str(duel.get("phase","")) in ["ready","player"] and int(duel.id)==i:
+					if str(world_duel.get("phase","")) in ["ready","player"] and int(world_duel.id)==i:
 						a.timer=1.0
 					else:
 						begin_social(i)
@@ -678,6 +694,39 @@ func persist() -> void:
 			f.close()
 			DirAccess.rename_absolute(ProjectSettings.globalize_path(PATH+".tmp"),ProjectSettings.globalize_path(PATH))
 
+func handle_duel_action(data: Dictionary,humans: Array) -> void:
+	var role: String=str(data.get("role",""))
+	if role not in ["host","guest"] or role==role_key():
+		return
+	var action: String=str(data.get("action",""))
+	var error: String=""
+	if action=="request":
+		var id: int=int(data.get("id",-1))
+		var pos: Array=data.get("pos",[])
+		if id<0 or id>=agents.size() or pos.size()!=3 or bool(agents[id].away) or Vector3(agents[id].pos).distance_to(decode_vector(pos))>4.0:
+			error="Подойди ближе к спортсмену."
+		else:
+			error=start_world_duel(id,int(data.ex),float(data.kg),humans,bool(data.get("shared",false)),role)
+	elif str(world_duel.get("role",""))!=role:
+		error="Соревнование уже завершено или отменено."
+	else:
+		match action:
+			"begin":
+				if str(world_duel.phase)=="ready" and int(data.station)==int(world_duel.station):
+					world_duel.phase="player"
+					duel_lease=180.0
+				else:
+					error="Снаряд для соревнования ещё не готов."
+			"submit":
+				if not submit_world_duel(int(data.ex),float(data.kg),int(data.grip),int(data.reps),float(data.hold)):
+					error="Попытка не засчитана."
+			"cancel": cancel_world_duel()
+			"dismiss":
+				if not world_duel_active():
+					world_duel.clear()
+	var state: Dictionary=world_duel if str(world_duel.get("role",""))==role else {}
+	owner_game.online_connection.send({"type":"npc_duel_reply","recipient":role,"error":error,"duel":state})
+
 func nearby_player_for_invite(a: Dictionary) -> bool:
 	if Vector3(a.pos).distance_to(owner_game.athlete.position)<3.0:
 		return true
@@ -689,6 +738,7 @@ func nearby_player_for_invite(a: Dictionary) -> bool:
 
 func step(dt: float, humans: Array) -> void:
 	if online:
+		duel_pending=maxf(0.0,duel_pending-dt)
 		var net = owner_game.online_connection
 		if not net.ready_online:
 			authority=false
@@ -711,9 +761,31 @@ func step(dt: float, humans: Array) -> void:
 			elif not should_lead:
 				authority=false
 				render_roster(net.npc_profiles,net.npc_states,net.npc_checkpoint)
+				if duel_pending<=0.0:
+					var state: Dictionary=net.npc_checkpoint[0].get("duel_state",{}) if net.npc_checkpoint.size()==COUNT else {}
+					guest_duel=state.duplicate(true) if str(state.get("role",""))==role_key() else {}
+		for reply in net.npc_duel_replies:
+			duel_pending=0.0
+			var state: Dictionary=reply.get("duel",{})
+			if not str(reply.get("error","")).is_empty():
+				if not guest_duel.is_empty():
+					guest_duel.phase="cancelled"
+					guest_duel.reason=str(reply.error)
+				owner_game.toast=str(reply.error)
+				owner_game.toast_time=3.0
+			else:
+				guest_duel=state.duplicate(true)
+		net.npc_duel_replies.clear()
 	if not authority:
 		return
 	if online:
+		for action in owner_game.online_connection.npc_duel_actions:
+			handle_duel_action(action,humans)
+		owner_game.online_connection.npc_duel_actions.clear()
+		if world_duel_active() and str(world_duel.get("role",role_key()))!=role_key():
+			duel_lease-=dt
+			if duel_lease<=0.0 or not owner_game.online_connection.players.has(str(world_duel.role)):
+				cancel_world_duel()
 		for event in owner_game.online_connection.npc_social_events:
 			var pos: Array=event.get("pos",[])
 			if pos.size()==3:
@@ -726,7 +798,7 @@ func step(dt: float, humans: Array) -> void:
 		simulate(tick,humans)
 		remaining-=tick
 	render_roster(profiles,snapshots())
-	if is_instance_valid(owner_game) and not duel_active() and not owner_game.mounted and not owner_game.modal_ui_open():
+	if is_instance_valid(owner_game) and not world_duel_active() and not owner_game.mounted and not owner_game.modal_ui_open():
 		for i in range(agents.size()):
 			var a: Dictionary=agents[i]
 			if str(a.phase)=="rest" and float(a.invite_left)<=0.0 and nearby_player_for_invite(a):
@@ -784,13 +856,30 @@ func nearest_conversation(point: Vector3,radius: float=2.4) -> int:
 static func score(ex: int,reps: int,hold: float) -> float:
 	return floorf(maxf(hold,0.0)*10.0)/10.0 if ex==4 else float(maxi(reps,0))
 
+func world_duel_active() -> bool:
+	return str(world_duel.get("phase","")) in ["npc","exit","ready","player"]
+
 func duel_active() -> bool:
 	return str(duel.get("phase","")) in ["npc","exit","ready","player"]
 
 func start_duel(i: int,ex: int,kg: float,humans: Array,shared: bool=false) -> String:
 	if not authority:
-		return "В коопе вызов отправляет ведущий симуляции NPC."
-	if duel_active():
+		if not online or not owner_game.online_connection.ready_online or duel_pending>0.0 or duel_active():
+			return "Соревнование сейчас недоступно."
+		var data: Dictionary=conversation_data(i)
+		if data.is_empty():
+			return "Спортсмен недоступен."
+		guest_duel={"id":i,"name":str(data.profile.name),"ex":ex,"kg":kg,"station":-1,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared,"role":role_key()}
+		duel_pending=5.0
+		if owner_game.online_connection.send({"type":"npc_duel_action","action":"request","id":i,"ex":ex,"kg":kg,"shared":shared})!=OK:
+			guest_duel.clear()
+			duel_pending=0.0
+			return "Не удалось отправить вызов."
+		return ""
+	return start_world_duel(i,ex,kg,humans,shared,role_key())
+
+func start_world_duel(i: int,ex: int,kg: float,humans: Array,shared: bool,participant: String) -> String:
+	if world_duel_active():
 		return "Сначала закончи текущее соревнование."
 	if i<0 or i>=agents.size() or ex not in [0,4,6]:
 		return "Недоступное соревнование."
@@ -808,7 +897,8 @@ func start_duel(i: int,ex: int,kg: float,humans: Array,shared: bool=false) -> St
 	var points := route(a.pos,destination)
 	if points.is_empty():
 		return "Не могу добраться до снаряда."
-	duel={"id":i,"name":str(profiles[i].name),"ex":ex,"kg":kg,"station":id,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared}
+	world_duel={"id":i,"name":str(profiles[i].name),"ex":ex,"kg":kg,"station":id,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared,"role":participant}
+	duel_lease=180.0
 	a.ex=ex
 	a.kg=kg
 	a.grip=0
@@ -826,26 +916,68 @@ func start_duel(i: int,ex: int,kg: float,humans: Array,shared: bool=false) -> St
 	a.target=5 if shared and ex!=4 else (3 if shared else 100000)
 	return ""
 
+func begin_duel_player(station: int) -> bool:
+	var current: Dictionary=duel
+	if str(current.get("phase",""))!="ready" or station!=int(current.get("station",-1)):
+		return false
+	if not authority:
+		if owner_game.online_connection.send({"type":"npc_duel_action","action":"begin","station":station})!=OK:
+			return false
+		duel_pending=5.0
+	current.phase="player"
+	return true
+
 func submit_duel_player(ex: int,kg: float,grip: int,reps: int,hold: float) -> bool:
 	if str(duel.get("phase",""))!="player":
 		return false
-	if ex!=int(duel.ex) or not is_equal_approx(kg,float(duel.kg)) or (ex==0 and grip!=0):
-		duel.phase="cancelled"
-		duel.reason="Условия подхода изменились."
+	if not authority:
+		if owner_game.online_connection.send({"type":"npc_duel_action","action":"submit","ex":ex,"kg":kg,"grip":grip,"reps":reps,"hold":hold})!=OK:
+			return false
+		guest_duel.player_score=score(ex,reps,hold)
+		guest_duel.phase="done"
+		duel_pending=5.0
+		return true
+	return submit_world_duel(ex,kg,grip,reps,hold)
+
+func submit_world_duel(ex: int,kg: float,grip: int,reps: int,hold: float) -> bool:
+	if str(world_duel.get("phase",""))!="player":
 		return false
-	duel.player_score=score(ex,reps,hold)
-	duel.phase="done"
-	var result: String="draw" if is_equal_approx(float(duel.player_score),float(duel.npc_score)) else ("win" if float(duel.player_score)>float(duel.npc_score) else "loss")
-	say(int(duel.id),Social.apply_event(profiles[int(duel.id)],role_key(),"shared" if bool(duel.get("shared",false)) else result))
+	if ex!=int(world_duel.ex) or not is_equal_approx(kg,float(world_duel.kg)) or (ex==0 and grip!=0):
+		world_duel.phase="cancelled"
+		world_duel.reason="Условия подхода изменились."
+		return false
+	world_duel.player_score=score(ex,reps,hold)
+	world_duel.phase="done"
+	var result: String="draw" if is_equal_approx(float(world_duel.player_score),float(world_duel.npc_score)) else ("win" if float(world_duel.player_score)>float(world_duel.npc_score) else "loss")
+	say(int(world_duel.id),Social.apply_event(profiles[int(world_duel.id)],str(world_duel.get("role",role_key())),"shared" if bool(world_duel.get("shared",false)) else result))
 	return true
 
 func cancel_duel() -> void:
 	if not duel_active():
 		return
-	var i := int(duel.id)
-	var was_npc := str(duel.phase)=="npc"
-	duel.phase="cancelled"
-	duel.reason="Соревнование отменено."
+	if not authority:
+		owner_game.online_connection.send({"type":"npc_duel_action","action":"cancel"})
+		guest_duel.phase="cancelled"
+		guest_duel.reason="Соревнование отменено."
+		duel_pending=5.0
+		return
+	cancel_world_duel()
+
+func dismiss_duel() -> void:
+	if not authority:
+		owner_game.online_connection.send({"type":"npc_duel_action","action":"dismiss"})
+		guest_duel.clear()
+		duel_pending=5.0
+	elif not duel.is_empty():
+		world_duel.clear()
+
+func cancel_world_duel() -> void:
+	if not world_duel_active():
+		return
+	var i := int(world_duel.id)
+	var was_npc := str(world_duel.phase)=="npc"
+	world_duel.phase="cancelled"
+	world_duel.reason="Соревнование отменено."
 	if was_npc and i>=0 and i<agents.size():
 		var a: Dictionary=agents[i]
 		a.challenge=false
