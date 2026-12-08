@@ -129,6 +129,24 @@ func _run() -> void:
 					await capture(label+name+"_%02d"%frame)
 				athlete.position = Vector3.ZERO
 				camera.position.z = 0.0 if view==0 else -3.0
+			# One continuous start, acceleration, turn, and stop preview.
+			if shape==0.5:
+				athlete.walk(0.0,0.0,growth)
+				var pace: float = 0.0
+				var camera_offset: Vector3 = camera.position
+				for frame in range(90):
+					for sub in range(2):
+						var desired: float = 2.6 if frame<24 else (3.9 if frame<62 else 0.0)
+						var heading: float = 0.0 if frame<36 else PI*0.5
+						pace = move_toward(pace,desired,(9.0 if pace<desired else 13.0)/60.0)
+						athlete.rotation.y = rotate_toward(athlete.rotation.y,heading,8.0/60.0)
+						athlete.position += Vector3.FORWARD.rotated(Vector3.UP,athlete.rotation.y)*pace/60.0
+						athlete.walk(1.0/60.0,pace,growth)
+					camera.position = camera_offset+athlete.position
+					await capture(label+"locomotion_%02d"%frame)
+				athlete.position = Vector3.ZERO
+				athlete.rotation = Vector3.ZERO
+				camera.position = camera_offset
 			for ex in [0,1,2,3,4,5,6,10,11,12,13,14,15,16,17,18,19,20,21]:
 				var bar_ex: bool = ex in [0,2,3,4,10,11,12,13,17,18,19,20,21]
 				camera.size = 3.80 if bar_ex else (2.65 if ex==16 else 2.50)
