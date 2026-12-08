@@ -25,6 +25,9 @@ ARENA_LEASE = 12.0
 NPC_LEASE_SECONDS = 12.0
 PLAYER_LEASE_SECONDS = 20.0
 MAX_WIRE_BYTES = 2_097_152
+SNAPSHOT_BACKLOG_BYTES = 262_144
+SNAPSHOT_SEND_TIMEOUT = 0.20
+CONTROL_SEND_TIMEOUT = 2.0
 NPC_COUNT = 30
 STATION_CENTERS = ((0,0),(2.75,0),(-3.7,.6),(0,-8.5),(2.75,-8.5),(-3.7,-7.9),(0,-13),(2.75,-13),(-3.7,-12.4))
 STATION_TYPES = (0,5,6,0,5,6,0,5,6)
@@ -434,6 +437,7 @@ class World:
         ) or self.keys["host"] == self.keys["guest"]:
             raise RuntimeError("Invalid keys.json; restore it rather than overwriting profiles")
         self.peers: dict[str, web.WebSocketResponse] = {}
+        self.peer_transports: dict[str, asyncio.Transport] = {}
         self.states: dict[str, list] = {}
         self.outfits: dict[str, list] = {}
         self.player_plates: dict[str, list] = {}
@@ -500,12 +504,35 @@ class World:
             result.append(read_profile(self.profile_path(role,slot)))
         return result
 
-    async def broadcast(self, data: dict, skip: str = "") -> None:
+    async def deliver(self, role: str, ws: web.WebSocketResponse, payload: str, replaceable: bool = False) -> None:
+        # Never build up a queue of obsolete world/pose frames for a slow peer.
+        # Reliable events (leases, authority changes, replies) are not dropped.
+        if ws.closed or self.peers.get(role) is not ws:
+            return
+        transport = self.peer_transports.get(role)
+        if transport is not None:
+            if transport.is_closing():
+                return
+            if replaceable and transport.get_write_buffer_size() >= SNAPSHOT_BACKLOG_BYTES:
+                return
+        try:
+            await asyncio.wait_for(ws.send_str(payload),
+                                   SNAPSHOT_SEND_TIMEOUT if replaceable else CONTROL_SEND_TIMEOUT)
+        except (ConnectionError, RuntimeError, asyncio.TimeoutError, OSError):
+            # A send may already have written a partial frame before timing out.
+            # Terminate this connection rather than queue further control traffic.
+            if transport is not None and not transport.is_closing():
+                transport.abort()
+
+    async def broadcast(self, data: dict, skip: str = "", *, replaceable: bool = False) -> None:
         payload = compact_json(data)
-        async def deliver(ws):
-            with contextlib.suppress(ConnectionError, RuntimeError, asyncio.TimeoutError):
-                await asyncio.wait_for(ws.send_str(payload), 2.0)
-        await asyncio.gather(*(deliver(ws) for role, ws in list(self.peers.items()) if role != skip and not ws.closed))
+        await asyncio.gather(*(self.deliver(role, ws, payload, replaceable)
+                               for role, ws in list(self.peers.items()) if role != skip))
+
+    async def send_to(self, role: str, data: dict) -> None:
+        ws = self.peers.get(role)
+        if ws is not None:
+            await self.deliver(role, ws, compact_json(data))
 
     def arena_packet(self) -> dict:
         return {"type":"arena_state","slots":[{k:v for k,v in s.items() if k != "seen"} for s in self.arena_slots]}
@@ -673,6 +700,8 @@ class World:
                 await ws.send_json({"type": "error", "message": "Ошибка чтения серверного сохранения. Обратись к хозяину."})
                 return ws
             self.peers[role] = ws
+            if request.transport is not None:
+                self.peer_transports[role] = request.transport
             claimed = True
             await ws.send_json({"type": "welcome", "role": role, "saves": profiles,
                                 "players": self.states, "outfits": self.outfits, "player_plates": self.player_plates,
@@ -684,6 +713,7 @@ class World:
             last_duel = 0.0
             last_talk = 0.0
             last_world_error = 0.0
+            last_ping = 0.0
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
                     if msg.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
@@ -695,7 +725,12 @@ class World:
                     if not isinstance(data, dict):
                         continue
                     kind = data.get("type")
-                    if kind == "state":
+                    if kind == "ping":
+                        now = time.monotonic()
+                        if now - last_ping >= 0.5:
+                            last_ping = now
+                            await ws.send_json({"type":"pong"})
+                    elif kind == "state":
                         now = time.monotonic()
                         if now - last_state < 0.035:
                             continue
@@ -724,7 +759,7 @@ class World:
                                 if station in (2,5,8):
                                     self.rack_stacks[station//3]=plates
                             self.outfits[role] = clean_outfit(data.get("outfit"))
-                            await self.broadcast({"type": "state", "role": role, "state": state, "plates": plates, "outfit": self.outfits[role], "station":station,"motion":self.player_motion[role],"racks":self.rack_stacks})
+                            await self.broadcast({"type": "state", "role": role, "state": state, "plates": plates, "outfit": self.outfits[role], "station":station,"motion":self.player_motion[role],"racks":self.rack_stacks}, replaceable=True)
                     elif kind == "record_board":
                         # Only the partner\'s public competition records, never their save or keys.
                         entries = []
@@ -762,7 +797,7 @@ class World:
                             last_duel=now
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:
-                                await leader.send_json(packet)
+                                await self.send_to(self.npc_owner, packet)
                     elif kind == "npc_duel_reply" and role == self.npc_owner:
                         recipient=data.get("recipient")
                         error=data.get("error")
@@ -770,7 +805,7 @@ class World:
                         if recipient in self.npc_members and recipient!=role and isinstance(error,str) and len(error)<=240 and isinstance(duel,dict) and len(json.dumps(duel))<2000:
                             peer=self.peers.get(recipient)
                             if peer and not peer.closed:
-                                await peer.send_json({"type":"npc_duel_reply","error":error,"duel":duel})
+                                await self.send_to(recipient, {"type":"npc_duel_reply","error":error,"duel":duel})
                     elif kind == "npc_talk_action" and role in self.npc_members and role != self.npc_owner:
                         action,ident,line=data.get("action"),data.get("id"),data.get("line","")
                         now=time.monotonic()
@@ -782,13 +817,13 @@ class World:
                                 last_talk=now
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:
-                                await leader.send_json({"type":"npc_talk_action","role":role,"action":action,"id":ident,"pos":state[:3],"line":line})
+                                await self.send_to(self.npc_owner, {"type":"npc_talk_action","role":role,"action":action,"id":ident,"pos":state[:3],"line":line})
                     elif kind == "npc_talk_reply" and role == self.npc_owner:
                         recipient,ident,error=data.get("recipient"),data.get("id"),data.get("error")
                         if recipient in self.npc_members and recipient!=role and type(ident) is int and 0<=ident<NPC_COUNT and isinstance(error,str) and len(error)<=240:
                             target=self.peers.get(recipient)
                             if target and not target.closed:
-                                await target.send_json({"type":"npc_talk_reply","id":ident,"error":error})
+                                await self.send_to(recipient, {"type":"npc_talk_reply","id":ident,"error":error})
                     elif kind == "npc_social_event" and role in self.npc_members:
                         event_kind=data.get("kind")
                         state=self.states.get(role)
@@ -798,7 +833,7 @@ class World:
                             last_social=now
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:
-                                await leader.send_json({"type":"npc_social_event","role":role,"kind":event_kind,"pos":state[:3],**dict(zip(("id","ex","kg","grip","value"),fields))})
+                                await self.send_to(self.npc_owner, {"type":"npc_social_event","role":role,"kind":event_kind,"pos":state[:3],**dict(zip(("id","ex","kg","grip","value"),fields))})
                     elif kind == "arena_claim":
                         slot=self.arena_claim(role,data.get("kind"),data.get("ids"),time.monotonic(),data.get("mode","practice"))
                         state=self.arena_packet()["slots"][slot] if slot>=0 else {}
@@ -806,7 +841,7 @@ class World:
                         await self.broadcast(self.arena_packet())
                     elif kind == "arena_frame":
                         if self.arena_frame(role,data,time.monotonic()):
-                            await self.broadcast(self.arena_packet())
+                            await self.broadcast(self.arena_packet(), replaceable=True)
                     elif kind == "arena_release":
                         if self.arena_release(role,data.get("slot"),data.get("token")):
                             await self.broadcast(self.arena_packet())
@@ -832,8 +867,13 @@ class World:
                                 if sid in (2,5,8) and sid in self.npc_stations and sid not in self.player_stations.values() and int(state[5])==6:
                                     self.rack_stacks[sid//3]=plates_for(state[9])
                             if time.monotonic() - self.npc_saved_at >= 5.0:
-                                self.save_npcs()
-                            await self.broadcast(self.npc_packet())
+                                try:
+                                    self.save_npcs()
+                                except OSError as exc:
+                                    # Storage failure must not stop live world delivery.
+                                    self.npc_saved_at = time.monotonic()
+                                    print("World checkpoint save failed:", exc, flush=True)
+                            await self.broadcast(self.npc_packet(), replaceable=True)
                         elif time.monotonic()-last_world_error>=5.0:
                             last_world_error=time.monotonic()
                             parts = ", ".join(label for label, ok in (("profiles", profiles_ok), ("states", states_ok), ("checkpoint", checkpoint_ok)) if not ok)
@@ -880,6 +920,7 @@ class World:
         finally:
             if claimed:
                 self.peers.pop(role, None)
+                self.peer_transports.pop(role, None)
                 self.states.pop(role, None)
                 self.outfits.pop(role, None)
                 self.player_plates.pop(role, None)

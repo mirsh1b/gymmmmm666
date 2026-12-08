@@ -42,6 +42,15 @@ func _run() -> void:
 	check(net.npc_owner=="guest","Stale authority cannot reclaim the world")
 	net.arena_slots=[{"token":"stale"},{}]
 	net.arena_replies.append({"slot":0})
+	var now:=Time.get_ticks_msec()
+	net.pending_operations[5]={"slot":0,"data":newest,"sent_ms":now}
+	check(not net.save_ack_expired(now),"Fresh save is not considered lost")
+	check(net.save_ack_expired(now+Client.SAVE_ACK_TIMEOUT_MS+1),"Unacknowledged save triggers reconnect")
+	net.retries=2
+	net.handle_packet({"type":"pong"})
+	check(net.last_pong_ms>=now,"Heartbeat updates connection liveness")
+	net.handle_packet({"type":"saved","op":5,"slot":0})
+	check(net.retries==0,"Acknowledged replay restores reconnect budget")
 	net.pending_operations[5]={"slot":0,"data":newest}
 	net.clear_world()
 	check(net.arena_slots==[{},{}] and net.arena_replies.is_empty(),"Disconnected client discards arena leases")

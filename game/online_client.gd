@@ -56,6 +56,12 @@ var reconnecting := false
 var retries := 0
 var retry_delay := 0.0
 const MAX_RETRIES = 4
+const PACKETS_PER_FRAME = 64
+const PING_INTERVAL = 3.0
+const PONG_TIMEOUT_MS = 20000
+const SAVE_ACK_TIMEOUT_MS = 12000
+var ping_clock := 0.0
+var last_pong_ms := 0
 
 func connect_browser() -> void:
 	if not OS.has_feature("web"):
@@ -128,6 +134,8 @@ func clear_world() -> void:
 	arena_replies.clear()
 	denied_station=-1
 	last_world_frame_ms=0
+	last_pong_ms=0
+	ping_clock=0.0
 	world_warning=""
 	npc_epoch = -1
 	npc_sequence = -1
@@ -166,7 +174,9 @@ func _process(dt: float) -> void:
 		if not hello_sent:
 			hello_sent = true
 			send({"type": "hello", "protocol": PROTOCOL, "key": key, "build": build})
-		while peer.get_available_packet_count() > 0:
+		var processed:=0
+		while peer.get_available_packet_count() > 0 and processed<PACKETS_PER_FRAME:
+			processed+=1
 			var data = JSON.parse_string(peer.get_packet().get_string_from_utf8())
 			if data is Dictionary:
 				handle_packet(data)
@@ -175,13 +185,33 @@ func _process(dt: float) -> void:
 	elif state == WebSocketPeer.STATE_CLOSED:
 		schedule_retry("Связь с сервером потеряна. Перезайди по исходной ссылке.")
 		return
+	if ready_online:
+		ping_clock+=dt
+		if ping_clock>=PING_INTERVAL:
+			ping_clock=0.0
+			send({"type":"ping"})
+		var now:=Time.get_ticks_msec()
+		if last_pong_ms>0 and now-last_pong_ms>PONG_TIMEOUT_MS:
+			schedule_retry("Сервер перестал отвечать на проверку связи.")
+			return
+		if save_ack_expired(now):
+			schedule_retry("Сервер не подтвердил сохранение. Повторяем подключение.")
+			return
 	if connecting:
 		elapsed += dt
 		if elapsed > 15.0:
 			schedule_retry("Сервер не отвечает. Проверь, запущен ли он у хозяина.")
 
+func save_ack_expired(now: int) -> bool:
+	for entry in pending_operations.values():
+		if entry.has("sent_ms") and now-int(entry.sent_ms)>SAVE_ACK_TIMEOUT_MS:
+			return true
+	return false
+
 func handle_packet(data: Dictionary) -> void:
 	match str(data.get("type", "")):
+		"pong":
+			last_pong_ms=Time.get_ticks_msec()
 		"welcome":
 			if int(data.get("world_sync",0)) < WORLD_SYNC:
 				fail_connection("Обнови online/host.py на компьютере хозяина и перезапусти сервер. Эта версия требует синхронизацию мира %d." % WORLD_SYNC)
@@ -205,6 +235,8 @@ func handle_packet(data: Dictionary) -> void:
 			player_plates=data.get("player_plates",{})
 			count = int(data.get("count", 1))
 			ready_online = true
+			last_pong_ms=Time.get_ticks_msec()
+			ping_clock=PING_INTERVAL
 			connecting = false
 			status = "В сети"
 			reconnecting=false
@@ -219,8 +251,11 @@ func handle_packet(data: Dictionary) -> void:
 					if send(packet)!=OK:
 						schedule_retry("Не удалось отправить сохранения после восстановления связи.")
 						return
+					entry.sent_ms=Time.get_ticks_msec()
 					saves[int(entry.slot)]=entry.data
-			retries=0
+			# Do not reset the retry budget until the replayed writes are acknowledged.
+			if pending_operations.is_empty():
+				retries=0
 			connected.emit()
 			roster_changed.emit()
 		"arena_state":
@@ -305,6 +340,7 @@ func handle_packet(data: Dictionary) -> void:
 				confirmed_saves[int(entry.slot)] = entry.data
 				pending_operations.erase(op)
 			if pending_operations.is_empty():
+				retries=0
 				saves_confirmed.emit()
 		"save_error":
 			var op := int(data.get("op",-1))
@@ -315,6 +351,8 @@ func handle_packet(data: Dictionary) -> void:
 				for pending in pending_operations.values():
 					if int(pending.slot)==slot:
 						saves[slot]=pending.data
+			if pending_operations.is_empty():
+				retries=0
 			save_error_revision += 1
 			save_failed.emit(str(data.get("message", "Ошибка сохранения на сервере.")))
 		"error":
@@ -335,7 +373,7 @@ func write_slot(slot: int, data: Dictionary) -> Error:
 	var err := send({"type": "save", "slot": slot, "op": operation, "data": snapshot})
 	if err == OK:
 		saves[slot] = snapshot
-		pending_operations[operation] = {"slot":slot,"data":snapshot}
+		pending_operations[operation] = {"slot":slot,"data":snapshot,"sent_ms":Time.get_ticks_msec()}
 	return err
 
 func delete_slot(slot: int) -> Error:
@@ -347,7 +385,7 @@ func delete_slot(slot: int) -> Error:
 	var err := send({"type": "delete", "slot": slot, "op": operation})
 	if err == OK:
 		saves[slot] = null
-		pending_operations[operation] = {"slot":slot,"data":null}
+		pending_operations[operation] = {"slot":slot,"data":null,"sent_ms":Time.get_ticks_msec()}
 	return err
 
 func wait_for_saves(error_revision: int, timeout_ms: int = 10000) -> bool:

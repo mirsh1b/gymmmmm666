@@ -3,9 +3,10 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import AsyncMock, Mock
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, valid_save
+from host import SNAPSHOT_BACKLOG_BYTES, World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, valid_save
 
 BUILD = "a" * 40
 
@@ -71,6 +72,33 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await ws.send_json({"type":"hello","protocol":1,
                             "key":key or self.world.keys[role],"build":build})
         return ws, await ws.receive_json(timeout=3)
+
+    async def test_heartbeat_roundtrip(self):
+        host, response = await self.join("host")
+        self.assertEqual(response["type"], "welcome")
+        await host.send_json({"type":"ping"})
+        self.assertEqual((await until(host, "pong"))["type"], "pong")
+        await host.close()
+
+    async def test_slow_peer_drops_only_replaceable_frames(self):
+        slow, fast = Mock(closed=False), Mock(closed=False)
+        slow.send_str, fast.send_str = AsyncMock(), AsyncMock()
+        congested, clear = Mock(), Mock()
+        congested.is_closing.return_value = clear.is_closing.return_value = False
+        congested.get_write_buffer_size.return_value = SNAPSHOT_BACKLOG_BYTES
+        clear.get_write_buffer_size.return_value = 0
+        self.world.peers.update(host=slow, guest=fast)
+        self.world.peer_transports.update(host=congested, guest=clear)
+        try:
+            await self.world.broadcast({"type":"state"}, replaceable=True)
+            slow.send_str.assert_not_awaited()
+            fast.send_str.assert_awaited_once()
+            await self.world.broadcast({"type":"arena_state"})
+            slow.send_str.assert_awaited_once()
+            self.assertEqual(fast.send_str.await_count, 2)
+        finally:
+            self.world.peers.clear()
+            self.world.peer_transports.clear()
 
     async def test_gang_checkpoint_validation(self):
         from host import valid_gang
