@@ -725,7 +725,8 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if not session_ready:
 		return
-	yard.set_camera_context(mounted, exercise)
+	if watch_id<0:
+		yard.set_camera_context(mounted, exercise)
 	control_cooldown = maxf(0.0, control_cooldown - delta)
 	decay_training_dose(delta)
 	if death_time > 0.0:
