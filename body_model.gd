@@ -31,6 +31,9 @@ var material_slots: Array[Material] = []
 static var preferred_skin_detail: int = 2
 static var preferred_veins: bool = true
 const FaceDamage=preload("res://face_damage.gd")
+const NpcFaces=preload("res://npc_faces.gd")
+var face_identity: int=-1
+var face_profile: Array=NpcFaces.DEFAULT
 static var preferred_blood_visible: bool=true
 var face_damage: Array=[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
 var rendered_face_damage: Array=[]
@@ -293,7 +296,23 @@ func update_face_uniforms() -> void:
 	mat.set_shader_parameter("face_bruise",Vector4(float(face_damage[0]),float(face_damage[1]),float(face_damage[2]),float(face_damage[3])))
 	mat.set_shader_parameter("face_blood",Vector4(float(face_damage[4]),float(face_damage[5]),float(face_damage[6]),float(face_damage[7])))
 
+func set_face_identity(id: int) -> void:
+	var next: int=NpcFaces.clean_id(id)
+	if face_identity==next:
+		return
+	face_identity=next
+	face_profile=NpcFaces.profile(next)
+	last_growth.clear()
+	if not material_slots.is_empty():
+		var mat: ShaderMaterial=material_slots[0]
+		mat.set_shader_parameter("beard_style",int(face_profile[7]))
+		mat.set_shader_parameter("beard_color",NpcFaces.HAIR_COLORS[int(face_profile[8])])
+	if is_instance_valid(head_accessories):
+		head_accessories.set_face_identity(next)
+
 func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
+	if identity>=0:
+		set_face_identity(identity)
 	var next:=Physique.clean(value,g,identity)
 	if next==physique:
 		return
@@ -630,6 +649,7 @@ func update_growth(g: Array) -> void:
 	# Shared meshes are keyed by both training growth and skeletal breadth.
 	key.append(frame_breadth)
 	key.append(stature)
+	key.append(face_identity)
 	if shape_cache.has(key):
 		shape_cache_order.erase(key)
 		shape_cache_order.append(key)
@@ -664,6 +684,8 @@ func update_growth(g: Array) -> void:
 				if weight>0.0:
 					radial+=flesh_radial(vertices[i],bone_indices[i*4+j])*weight
 			vertices[i]+=radial*(1.0-face_blends[i])
+		if face_identity>=0 and p.y>1.545 and p.y<1.715:
+			vertices[i]+=NpcFaces.sculpt(p,face_profile)-p
 		detail_uv[i] = Vector2(p.z,amount)
 	for ix in faces:
 		for i in range(0,ix.size(),3):

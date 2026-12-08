@@ -34,6 +34,8 @@ uniform vec4 tissue_r6 = vec4(0.0);
 uniform vec4 face_bruise = vec4(0.0);
 uniform vec4 face_blood = vec4(0.0);
 uniform bool injury_blood_visible = true;
+uniform int beard_style=0;
+uniform vec4 beard_color : source_color=vec4(0.20,0.12,0.08,1.0);
 uniform bool pants = false;
 uniform int pants_pattern = 0;
 uniform vec4 pants_color : source_color = vec4(0.1,0.1,0.1,1.0);
@@ -53,6 +55,28 @@ vec2 limb_region(vec3 p,vec3 a,vec3 b,float radius) {
 	float d=length(p-a-axis*t);
 	float envelope=smoothstep(0.06,0.23,t)*(1.0-smoothstep(0.76,0.96,t));
 	return vec2(envelope*(1.0-smoothstep(radius,radius+0.035,d)),t);
+}
+// Rest-space beard masks preserve lips, nostrils, neck and eyes.
+float beard_mask(vec3 p) {
+	if (beard_style==0 || p.y<1.545 || p.y>1.685) return 0.0;
+	float x=abs(p.x), y=p.y;
+	float front=1.0-smoothstep(-0.113,-0.071,p.z);
+	float center_front=1.0-smoothstep(-0.147,-0.125,p.z);
+	float lip=1.0-(1.0-smoothstep(0.022,0.033,x))*region_bell(y,1.604,0.008);
+	float upper=1.0-smoothstep(0.0025,0.0075,abs(y-(1.617-0.23*x)));
+	upper*=center_front*(1.0-smoothstep(0.029,0.040,x))*smoothstep(0.001,0.006,x);
+	float chin=region_bell(x,0.0,0.032)*smoothstep(1.551,1.568,y)*(1.0-smoothstep(1.593,1.601,y))*front;
+	float neckline=smoothstep(1.548,1.567,y);
+	float cheeks=1.0-smoothstep(0.003,0.010,y-(1.596+0.69*x));
+	float jaw=front*neckline*cheeks*lip;
+	float sideburn=smoothstep(0.050,0.067,x)*smoothstep(1.601,1.623,y)*(1.0-smoothstep(1.669,1.680,y))*front;
+	float strap=jaw*(1.0-smoothstep(0.009,0.020,y-(1.57+0.46*x)));
+	if (beard_style==1) return max(max(jaw,upper),sideburn)*0.55;
+	if (beard_style==2) return upper;
+	if (beard_style==3) return max(upper,max(chin,region_bell(x,0.029,0.009)*region_bell(y,1.597,0.020)*front))*lip;
+	if (beard_style==4 || beard_style==5) return max(max(jaw,upper),sideburn)*lip;
+	if (beard_style==6) return max(strap,sideburn)*lip;
+	return max(chin,upper)*lip;
 }
 void vertex() {
 	rest_point = vec3(UV.x, UV.y, UV2.x);
@@ -123,6 +147,9 @@ void vertex() {
 	float exposed=1.0-smoothstep(1.50,1.56,y);
 	if (pants && y<0.80) exposed=0.0;
 	VERTEX+=NORMAL*clamp(volume+soft,-0.006,0.040)*exposed*COLOR.a;
+	float beard=beard_mask(rest_point);
+	float length_hair=beard_style==5?0.008:(beard_style==4?0.004:(beard_style==1?0.0007:0.0025));
+	VERTEX+=NORMAL*beard*beard*length_hair*COLOR.a;
 }
 
 float bell(float x, float center, float width) {
@@ -264,6 +291,19 @@ void fragment() {
 		height_field += micro*0.00013;
 		skin *= 1.0+micro*0.022;
 	}
+	float beard=beard_mask(p);
+	if (beard>0.001) {
+		// Irregular short strands, distance-filtered to avoid moire.
+		vec2 uv=vec2(p.x+p.z*0.41,p.y);
+		float phase=uv.x*3500.0+sin(uv.y*930.0)*1.6;
+		float fade=1.0-smoothstep(0.6,2.4,fwidth(phase));
+		float strand=0.5+0.5*sin(phase);
+		float grain=0.5+0.5*sin(uv.y*1950.0+sin(uv.x*2800.0));
+		float fiber=mix(0.5,strand*0.7+grain*0.3,fade);
+		float density=beard_style==1?0.68:0.96;
+		skin=mix(skin,beard_color.rgb*(0.62+0.72*fiber),beard*density);
+		height_field+=beard*(fiber-0.5)*(beard_style==1?0.00014:0.00055)*fade;
+	}
 	// Screen derivatives of the scalar height field produce a true surface
 	// gradient in the deformed view-space mesh, even during skinning.
 	vec3 dx = dFdx(VERTEX);
@@ -300,6 +340,7 @@ void fragment() {
 	}
 	ALBEDO = skin;
 	ROUGHNESS = clamp(0.75-0.13*maturity-0.17*visible_pump-0.04*vein_core+micro*0.025,0.43,0.85);
+	ROUGHNESS=mix(ROUGHNESS,0.90,beard*0.85);
 	ROUGHNESS=mix(ROUGHNESS,0.42,injury_wet*0.55);
 	float wetness=clamp(sweat*(0.28+0.72*region_bell(y,1.36,0.32))*(0.86+0.14*mottling),0.0,1.0);
 	ROUGHNESS=mix(ROUGHNESS,0.30,wetness*0.72);
