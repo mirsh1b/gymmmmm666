@@ -24,6 +24,9 @@ func _run() -> void:
 	var token: String="a".repeat(32)
 	check(Invite.parse_link("https://example.trycloudflare.com/#key="+token).get("url")=="wss://example.trycloudflare.com/ws","External private invitation")
 	check(Invite.parse_link("http://127.0.0.1:8765/#key="+token).get("url")=="ws://127.0.0.1:8765/ws","Host invitation")
+	for address in ["26.12.1.2","192.168.1.5","10.0.0.2","100.64.1.2","172.31.0.9"]:
+		check(not Invite.parse_link("http://"+address+":8765/#key="+token).is_empty(),"Trusted LAN/VPN invitation")
+	check(Invite.parse_link("http://8.8.8.8/#key="+token).is_empty(),"Public plaintext rejected")
 	for link in ["http://example.com/#key="+token,"https://a.com/#key=short","https://a.com@bad.com/#key="+token]:
 		check(Invite.parse_link(link).is_empty(),"Reject unsafe or malformed invitation")
 	var panel:=SettingsPanel.new()

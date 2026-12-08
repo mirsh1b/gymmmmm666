@@ -1,5 +1,6 @@
 extends SceneTree
 const Athlete = preload("res://athlete.gd")
+const Steering = preload("res://locomotion_steering.gd")
 var failures: int = 0
 var max_length_error: float = 0.0
 var max_grip_error: float = 0.0
@@ -304,13 +305,18 @@ func _run() -> void:
 	var current_speed: float = 0.0
 	var max_joint_jump: float = 0.0
 	var previous_ankles: Array = a.last_pose["ankles"].duplicate()
+	var angular: float=0.0
+	var max_bank: float=0.0
 	for frame in range(270):
 		var desired_speed: float = 2.6 if frame<60 else (3.9 if frame<150 else 0.0)
 		var heading: float = 0.0 if frame<75 else (PI*0.5 if frame<112 else PI)
-		a.rotation.y = rotate_toward(a.rotation.y,heading,dt*8.0)
-		current_speed = Athlete.locomotion_speed(current_speed,desired_speed,dt)
+		var steering: Dictionary=Steering.step(a.rotation.y,angular,heading,current_speed,desired_speed,dt)
+		a.rotation.y=float(steering.yaw)
+		angular=float(steering.angular)
+		current_speed = Athlete.locomotion_speed(current_speed,float(steering.speed),dt)
 		a.position += Vector3.FORWARD.rotated(Vector3.UP,a.rotation.y)*current_speed*dt
 		a.walk(dt,current_speed,growth)
+		max_bank=maxf(max_bank,absf(a.gait_turn_bank))
 		check_rig(a)
 		for foot in range(2):
 			var jump: float = Vector3(a.last_pose["ankles"][foot]).distance_to(Vector3(previous_ankles[foot]))
@@ -318,6 +324,11 @@ func _run() -> void:
 		previous_ankles = a.last_pose["ankles"].duplicate()
 		await process_frame
 	check(max_joint_jump<0.50,"Turn produced an excessive ankle jump: "+str(max_joint_jump))
+	check(max_bank>0.04 and max_bank<=0.161,"Moving turns bank naturally")
+	check(absf(a.gait_turn_bank)<0.01,"Stopped body returns upright")
+	var reversal: Dictionary=Steering.step(0.0,0.0,PI,3.9,3.9,dt)
+	check(absf(float(reversal.yaw))<0.025 and float(reversal.speed)<1.0,"Reversal brakes before rotating")
+	print("Turn bank=",max_bank," reversal target=",reversal.speed)
 	check(a.gait_settle>=0.999 and a.gait_speed<0.001,"Stopping must finish in stable stance")
 	print("Locomotion: sole error=",max_sole_error," max turn ankle delta=",max_joint_jump)
 	# Returning from apparatus poses must preserve the real hand frame until

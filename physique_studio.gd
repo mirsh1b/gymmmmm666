@@ -1,0 +1,314 @@
+extends Control
+# A private inspection scene. Never modifies the actual athlete, workout
+# inputs, world state or saved growth. The photo archive is local to this PC.
+const Athlete=preload("res://athlete.gd")
+const POSES=["Расслабленная","Двойной бицепс спереди","Двойной бицепс сзади","Грудь сбоку","Широчайшие","Пресс и бедро"]
+const ARCHIVE="user://physique_photos/"
+var viewport: SubViewport
+var scene: Node3D
+var camera: Camera3D
+var athlete: Athlete
+var pose_select: OptionButton
+var rotation_slider: HSlider
+var zoom_slider: HSlider
+var flex_slider: HSlider
+var archive_select: OptionButton
+var archive_image: TextureRect
+var info: Label
+var photo_button: Button
+var current_growth: Array=[]
+var current_mass:=0.0
+var folder: String=""
+var photos: Array[String]=[]
+var pose_index:=0
+var transition:=1.0
+var source: Dictionary={}
+var target: Dictionary={}
+var pending_photo:=false
+
+static func profile_folder(slot: int,role: String) -> String:
+	var safe_role:=role if role in ["host","guest"] else "local"
+	return ARCHIVE+safe_role+"/slot_%d/"%clampi(slot,0,2)
+
+func caption(parent: Control,value: String,size: int=16) -> Label:
+	var l:=Label.new()
+	l.text=value
+	l.add_theme_font_size_override("font_size",size)
+	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(l)
+	return l
+
+func action(parent: Control,value: String,callback: Callable) -> Button:
+	var b:=Button.new()
+	b.text=value
+	b.custom_minimum_size.y=34
+	b.pressed.connect(callback)
+	parent.add_child(b)
+	return b
+
+func slider(parent: Control,title_value: String,lo: float,hi: float,value: float,callback: Callable) -> HSlider:
+	caption(parent,title_value,14)
+	var control:=HSlider.new()
+	control.min_value=lo
+	control.max_value=hi
+	control.step=0.01
+	control.value=value
+	control.value_changed.connect(callback)
+	parent.add_child(control)
+	return control
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter=Control.MOUSE_FILTER_STOP
+	var background:=ColorRect.new()
+	background.color=Color("#101317")
+	background.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	add_child(background)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var margin:=MarginContainer.new()
+	add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for edge in ["left","right","top","bottom"]:
+		margin.add_theme_constant_override("margin_"+edge,16)
+	var layout:=HBoxContainer.new()
+	layout.add_theme_constant_override("separation",18)
+	margin.add_child(layout)
+	var view_column:=VBoxContainer.new()
+	view_column.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	layout.add_child(view_column)
+	caption(view_column,"ULTIMATE PHYSIQUE · ВИРТУАЛЬНОЕ ЗЕРКАЛО",24)
+	var screen:=SubViewportContainer.new()
+	screen.stretch=true
+	screen.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	screen.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	screen.custom_minimum_size=Vector2(360,320)
+	view_column.add_child(screen)
+	viewport=SubViewport.new()
+	viewport.size=Vector2i(850,850)
+	viewport.own_world_3d=true
+	viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	viewport.msaa_3d=Viewport.MSAA_4X
+	screen.add_child(viewport)
+	scene=Node3D.new()
+	viewport.add_child(scene)
+	var env:=WorldEnvironment.new()
+	var environment:=Environment.new()
+	environment.background_mode=Environment.BG_COLOR
+	environment.background_color=Color("#242a31")
+	environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color=Color("#d4e0ef")
+	environment.ambient_light_energy=0.43
+	environment.tonemap_mode=Environment.TONE_MAPPER_FILMIC
+	env.environment=environment
+	scene.add_child(env)
+	for i in range(3):
+		var light:=DirectionalLight3D.new()
+		light.rotation_degrees=[Vector3(-32,-32,0),Vector3(-24,135,0),Vector3(-18,50,0)][i]
+		light.light_energy=[1.6,0.9,0.40][i]
+		light.light_color=[Color("#fff0df"),Color("#c1d9ff"),Color("#f9e3cb")][i]
+		scene.add_child(light)
+	camera=Camera3D.new()
+	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+	camera.size=2.15
+	scene.add_child(camera)
+	camera.current=true
+	var scroll:=ScrollContainer.new()
+	scroll.custom_minimum_size.x=318
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	layout.add_child(scroll)
+	var sidebar:=VBoxContainer.new()
+	sidebar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	sidebar.add_theme_constant_override("separation",7)
+	scroll.add_child(sidebar)
+	info=caption(sidebar,"",17)
+	pose_select=OptionButton.new()
+	for name_value in POSES:
+		pose_select.add_item(name_value)
+	pose_select.item_selected.connect(select_pose)
+	sidebar.add_child(pose_select)
+	rotation_slider=slider(sidebar,"Поворот",0.0,TAU,0.0,func(_v): update_camera())
+	zoom_slider=slider(sidebar,"Приближение",1.20,2.50,2.15,func(_v): update_camera())
+	flex_slider=slider(sidebar,"Напряжение мышц",0.0,1.0,0.9,func(_v): pass)
+	photo_button=action(sidebar,"Сделать фото",take_photo)
+	caption(sidebar,"ФОТОДНЕВНИК",19)
+	caption(sidebar,"Снимки хранятся на этом ПК отдельно для каждого профиля.",13)
+	archive_select=OptionButton.new()
+	archive_select.fit_to_longest_item=false
+	archive_select.item_selected.connect(show_photo)
+	sidebar.add_child(archive_select)
+	archive_image=TextureRect.new()
+	archive_image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	archive_image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	archive_image.custom_minimum_size=Vector2(260,220)
+	sidebar.add_child(archive_image)
+	action(sidebar,"Вернуться [F4 / Esc]",close_studio)
+	hide()
+
+func open_studio(game) -> void:
+	if visible:
+		return
+	if is_instance_valid(athlete):
+		athlete.queue_free()
+	athlete=Athlete.new()
+	scene.add_child(athlete)
+	current_growth=game.growth.duplicate()
+	current_mass=float(game.body_mass())
+	athlete.set_height_cm(game.height_cm)
+	athlete.anatomical_model.set_physique(game.physique,current_growth)
+	athlete.anatomical_model.set_outfit(game.outfit)
+	athlete.anatomical_model.set_hairstyle(game.hairstyle)
+	athlete.anatomical_model.set_face_damage(game.face_damage)
+	athlete.anatomical_model.set_physiology(game.local_pump,game.skin_sweat)
+	athlete.anatomical_model.apply_skin_quality(3,true)
+	athlete.anatomical_model.set_high_geometry(true)
+	athlete.walk(0.0,0.0,current_growth)
+	folder=profile_folder(game.slot_index,str(game.online_connection.role) if is_instance_valid(game.online_connection) else "local")
+	pose_index=0
+	pose_select.select(0)
+	source=athlete.last_pose.duplicate(true)
+	target=make_pose(0)
+	transition=1.0
+	rotation_slider.set_value_no_signal(0.0)
+	zoom_slider.set_value_no_signal(2.15)
+	flex_slider.set_value_no_signal(0.9)
+	update_camera()
+	info.text="%.1f кг · %d см · жир %.0f%%"%[current_mass,game.height_cm,float(game.physique.get("fat",14.0))]
+	refresh_gallery()
+	viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	show()
+
+func close_studio() -> void:
+	viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	hide()
+	if is_instance_valid(athlete):
+		athlete.queue_free()
+		athlete=null
+
+func update_camera() -> void:
+	if not is_instance_valid(camera) or not is_instance_valid(rotation_slider) or not is_instance_valid(zoom_slider):
+		return
+	var angle: float=rotation_slider.value
+	var h:=0.93*athlete.stature_scale if is_instance_valid(athlete) else 0.93
+	camera.position=Vector3(sin(angle)*4.0,h,-cos(angle)*4.0)
+	camera.look_at(Vector3(0,h,0))
+	camera.size=zoom_slider.value
+
+func select_pose(index: int) -> void:
+	if not is_instance_valid(athlete):
+		return
+	pose_index=clampi(index,0,POSES.size()-1)
+	source=athlete.last_pose.duplicate(true)
+	target=make_pose(pose_index)
+	transition=0.0
+	rotation_slider.value=PI if pose_index==2 else (PI*0.36 if pose_index==3 else 0.0)
+
+func make_pose(index: int) -> Dictionary:
+	var p:=athlete.standing_targets()
+	var g: Dictionary={"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":[-0.09,0.09],"arm_poles":[Vector3(-1,0,0.2),Vector3(1,0,0.2)],"hand_axes":[Vector3.DOWN,Vector3.DOWN],"hand_palms":[Vector3.RIGHT,Vector3.LEFT],"curl":0.15,"head_yaw":0.0}
+	match index:
+		1,2:
+			p.hands=[Vector3(-0.43,1.59,-0.035),Vector3(0.43,1.59,-0.035)]
+			g.arm_poles=[Vector3(-1.0,-0.10,0.18),Vector3(1.0,-0.10,0.18)]
+			g.hand_axes=[Vector3(0.13,0.98,-0.12).normalized(),Vector3(-0.13,0.98,-0.12).normalized()]
+			g.hand_palms=[Vector3.BACK,Vector3.BACK]
+			g.curl=0.98
+		3:
+			p.hands=[Vector3(-0.06,1.11,-0.26),Vector3(0.08,1.10,-0.26)]
+			g.arm_poles=[Vector3(-1.0,-0.7,0.3),Vector3(1.0,-0.7,0.3)]
+			g.hand_axes=[Vector3.RIGHT,Vector3.LEFT]
+			g.hand_palms=[Vector3.UP,Vector3.DOWN]
+			g.curl=0.96
+			p.twist=0.24
+		4:
+			p.hands=[Vector3(-0.19,1.05,-0.08),Vector3(0.19,1.05,-0.08)]
+			g.arm_poles=[Vector3(-1.0,0.10,-0.30),Vector3(1.0,0.10,-0.30)]
+			g.hand_axes=[Vector3(0.50,-0.84,0.18).normalized(),Vector3(-0.50,-0.84,0.18).normalized()]
+			g.hand_palms=[Vector3.RIGHT,Vector3.LEFT]
+			g.curl=0.84
+		5:
+			p.hands=[Vector3(-0.075,1.72,0.025),Vector3(0.075,1.72,0.025)]
+			g.arm_poles=[Vector3(-1.0,-0.10,0.20),Vector3(1.0,-0.10,0.20)]
+			g.hand_axes=[Vector3.RIGHT,Vector3.LEFT]
+			g.hand_palms=[Vector3.BACK,Vector3.BACK]
+			p.shoulder=Vector3(0,1.40,-0.035)
+			p.knees[0]=Vector3(-0.14,0.51,-0.14)
+			p.ankles[0]=Vector3(-0.14,0.085,-0.07)
+			g.curl=0.50
+	p.gait=g
+	return p
+
+func _process(dt: float) -> void:
+	if not visible or not is_instance_valid(athlete) or target.is_empty():
+		return
+	transition=minf(1.0,transition+dt/0.32)
+	var p:=athlete.blend_targets(source,target,smoothstep(0.0,1.0,transition))
+	var g: Dictionary=target.gait.duplicate(true)
+	var flex: float=flex_slider.value if pose_index>0 else 0.0
+	g.physique_flex=flex*smoothstep(0.0,1.0,transition)
+	p.gait=g
+	athlete.anatomical_model.contraction_dt=dt
+	athlete.draw_targets(p,current_growth,-1,0,0.0)
+
+func take_photo() -> void:
+	if pending_photo or not visible or DisplayServer.get_name()=="headless":
+		return
+	pending_photo=true
+	photo_button.disabled=true
+	var metadata: Dictionary={"date":Time.get_datetime_string_from_system(),"mass":current_mass,"pose":POSES[pose_index],"growth":current_growth.duplicate()}
+	var destination:=folder
+	await RenderingServer.frame_post_draw
+	if visible:
+		var frame:=viewport.get_texture().get_image()
+		if not frame.is_empty():
+			var result:=write_photo(destination,frame,metadata)
+			photo_button.text="Фото сохранено" if result==OK else "Ошибка записи фото"
+			refresh_gallery()
+	pending_photo=false
+	photo_button.disabled=false
+
+static func write_photo(destination: String,frame: Image,metadata: Dictionary) -> Error:
+	var absolute:=ProjectSettings.globalize_path(destination)
+	var status:=DirAccess.make_dir_recursive_absolute(absolute)
+	if status!=OK:
+		return status
+	var name_value:=Time.get_datetime_string_from_system().replace(":","-")+"_"+str(Time.get_ticks_usec())
+	var path:=destination+name_value
+	status=frame.save_png(path+".png")
+	if status!=OK:
+		return status
+	var file:=FileAccess.open(path+".json",FileAccess.WRITE)
+	if file==null:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path+".png"))
+		return FileAccess.get_open_error()
+	file.store_string(JSON.stringify(metadata))
+	file.close()
+	return OK
+
+func refresh_gallery() -> void:
+	photos.clear()
+	archive_select.clear()
+	archive_image.texture=null
+	var directory:=DirAccess.open(folder)
+	if directory!=null:
+		for name_value in directory.get_files():
+			if name_value.ends_with(".png") and FileAccess.file_exists(folder+name_value.get_basename()+".json"):
+				photos.append(name_value)
+	photos.sort()
+	photos.reverse()
+	for i in range(mini(photos.size(),100)):
+		var data: Variant=JSON.parse_string(FileAccess.get_file_as_string(folder+photos[i].get_basename()+".json"))
+		archive_select.add_item("%s · %.1f кг"%[str(data.get("date","")).replace("T"," ").substr(0,16),float(data.get("mass",0.0))] if data is Dictionary else photos[i])
+	if photos.is_empty():
+		archive_select.add_item("Снимков пока нет")
+		archive_select.disabled=true
+	else:
+		archive_select.disabled=false
+		archive_select.select(0)
+		show_photo(0)
+
+func show_photo(index: int) -> void:
+	if index<0 or index>=photos.size():
+		return
+	var frame:=Image.load_from_file(folder+photos[index])
+	if frame!=null and not frame.is_empty():
+		archive_image.texture=ImageTexture.create_from_image(frame)

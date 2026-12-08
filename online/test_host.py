@@ -72,6 +72,20 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
                             "key":key or self.world.keys[role],"build":build})
         return ws, await ws.receive_json(timeout=3)
 
+    async def test_gang_checkpoint_validation(self):
+        from host import valid_gang
+        state={"control":[-60,0,60],"members":{"host":{"team":0,"rep":80,"sessions":4,"wins":2}},"leaders":["host",""],"next":35,"serial":0,"kind":"","left":0,"zone":1,"ids":[],"scores":[],"line":"","request":"","request_team":-1}
+        self.assertTrue(valid_gang(state))
+        state["leaders"]=["","host"]
+        self.assertFalse(valid_gang(state))
+        state["leaders"]=["host",""]
+        state["kind"]="contest"
+        state["ids"]=[21,22,24,25]
+        state["scores"]=[0,-1]
+        self.assertTrue(valid_gang(state))
+        state["ids"]=[21,21,24,25]
+        self.assertFalse(valid_gang(state))
+
     async def test_single_world_two_private_profiles(self):
         invalid, response = await self.join("host", "bad")
         self.assertEqual(response["type"], "error")

@@ -19,6 +19,8 @@ var turn_motion := TurnMotion.new()
 var physical_fall: FallPhysics
 var physical_fall_progress: float = -1.0
 const Balance = preload("res://training_balance.gd")
+const ExerciseMotion = preload("res://exercise_motion.gd")
+var exercise_motion:=ExerciseMotion.new()
 var anatomical_model: BodyModel
 # A layered procedural character. All dimensions in metres.
 var parts: Dictionary = {}
@@ -50,6 +52,9 @@ var previous_gait_origin := Vector3.ZERO
 var previous_gait_yaw: float = 0.0
 var gait_turn: float = 0.0
 var gait_accel: float = 0.0
+var gait_turn_bank: float=0.0
+var gait_head_lead: float=0.0
+var gait_pelvis_height: float=-1.0
 var previous_requested_speed: float = 0.0
 var gait_settle: float = 1.0
 var settle_source: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
@@ -417,6 +422,9 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		gait_accel = 0.0
 		gait_history = true
 		gait_settle = 1.0
+		gait_turn_bank=0.0
+		gait_head_lead=0.0
+		gait_pelvis_height=-1.0
 	var origin: Vector3 = global_position if is_inside_tree() else position
 	var yaw: float = global_rotation.y if is_inside_tree() else rotation.y
 	if dt>0.0:
@@ -428,6 +436,9 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			gait_settle = 1.0
 			gait_turn = 0.0
 			gait_accel = 0.0
+			gait_turn_bank=0.0
+			gait_head_lead=0.0
+			gait_pelvis_height=-1.0
 		else:
 			var response: float = 1.0-exp(-dt*9.0)
 			gait_turn = lerpf(gait_turn,clampf(wrapf(yaw-previous_gait_yaw,-PI,PI)/dt,-8.0,8.0),response)
@@ -503,7 +514,13 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hand_length = anatomical_model.bone_length(4)
 	var standing_height: float = ankle_height+leg_reach-0.002
 	# Move the centre of mass toward the supporting leg, not the swing leg.
-	var turn_lean: float = clampf(gait_turn*0.012,-0.07,0.07)*amount
+	# Lateral acceleration drives body banking; the head anticipates
+	# the bend without following every oscillation of the pelvis.
+	var desired_bank: float=clampf(atan(gait_speed*gait_turn/9.81)*0.46,-0.16,0.16)*moving
+	var desired_head: float=clampf(gait_turn*0.052,-0.24,0.24)*moving
+	gait_turn_bank=lerpf(gait_turn_bank,desired_bank,1.0-exp(-maxf(dt,0.0)*9.0))
+	gait_head_lead=lerpf(gait_head_lead,desired_head,1.0-exp(-maxf(dt,0.0)*13.0))
+	var turn_lean: float = gait_turn_bank
 	var braking: float = clampf(gait_accel/12.0,-1.0,1.0)*amount
 	var brake_drive: float = smoothstep(0.15,3.8,-gait_accel)*smoothstep(0.0,1.1,gait_speed)
 	var walk_lateral: float=WalkStyle.channel(style.body,walk_phase,1)*0.86
@@ -529,6 +546,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var hand_palms: Array = []
 	var hand_curls: Array = []
 	var shoulder_offsets: Array = []
+	var reach_ceiling: float=INF
 	for n in range(2):
 		var side: float = -1.0 if n==0 else 1.0
 		var phase: float = fposmod(walk_phase+float(n)*0.5,1.0)
@@ -573,7 +591,15 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		# Preserve the contact patch and shoe heading through stance.
 		if support_phase and speed>0.10 and amount>0.28 and is_inside_tree():
 			if not planted[n]:
-				sole_anchors[n] = to_global(ankle)
+				# Keep touchdown continuous with the last airborne sample.
+				# Limit the correction to avoid pulling the leg out of reach.
+				var landing: Vector3=ankle
+				if moving>0.4 and last_gait_world[n]!=Vector3.ZERO and not gait_was_support[n]:
+					var prior: Vector3=to_local(last_gait_world[n])-roll
+					var adjust: Vector3=(prior-ankle).limit_length(0.045)
+					landing.x+=adjust.x
+					landing.z+=adjust.z
+				sole_anchors[n] = to_global(landing)
 				sole_yaws[n] = yaw+foot_yaw
 				planted[n] = true
 			var locked: Vector3 = to_local(sole_anchors[n])
@@ -595,9 +621,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		if not support_phase and gait_was_support[n] and moving>0.4:
 			var previous: Vector3 = to_local(last_gait_world[n]) if is_inside_tree() else last_gait_ankles[n]
 			swing_offsets[n] = (previous-ankle).limit_length(0.16)
-			swing_offsets[n].y = 0.0
+			swing_offsets[n].y = clampf(swing_offsets[n].y,-0.025,0.035)
 		if not support_phase:
 			ankle += swing_offsets[n]*(1.0-smoothstep(0.0,0.40,swing))*moving
+			ankle.y=maxf(ankle.y,ankle_height+roll.y)
 		if gait_settle<1.0:
 			var end: Vector3 = Vector3(side*(hip_width+0.030),ankle_height,0)
 			var delay: float = 0.0 if n==settle_first else 0.50
@@ -620,8 +647,16 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var socket: Vector3 = pelvis_right*side*hip_width
 		var horizontal: float = Vector2(ankle.x-hip.x-socket.x,ankle.z-hip.z-socket.z).length()
 		var max_height: float = ankle.y+sqrt(maxf(0.0,leg_reach*leg_reach-horizontal*horizontal))-socket.y
-		var gap: float = maxf(0.0,0.018-absf(hip.y-max_height))/0.018
-		hip.y = minf(hip.y,max_height)-gap*gap*0.0045
+		reach_ceiling=minf(reach_ceiling,max_height)
+	# Solve both leg constraints together instead of lowering the pelvis twice.
+	var gap: float=maxf(0.0,0.018-absf(hip.y-reach_ceiling))/0.018
+	var preferred_height: float=minf(hip.y,reach_ceiling)-gap*gap*0.0045
+	if gait_pelvis_height<0.0 or dt<=0.0:
+		gait_pelvis_height=preferred_height
+	else:
+		var response: float=1.0-exp(-dt*(34.0 if preferred_height<gait_pelvis_height else 24.0))
+		gait_pelvis_height=minf(lerpf(gait_pelvis_height,preferred_height,response),reach_ceiling)
+	hip.y=gait_pelvis_height
 	# At very low translational speed, a heading change uses actual
 	# alternating pivot steps rather than rotating both planted shoes.
 	var pivot: Dictionary = turn_motion.sample(self,dt,maxf(speed,gait_speed),ankles,pitches,foot_yaws,ankle_height,hip_width+0.030)
@@ -706,7 +741,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
-	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_turn*0.015-float(pivot.get("lag",0.0))*0.40,-0.16,0.16)}
+	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40,-0.26,0.26),"turn_bank":gait_turn_bank}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
 	var ex: int = -1
 	var contact: float = 0.0
@@ -829,12 +864,16 @@ func muscle_up_endpoint_y(width: float, z: float, above: bool, one_arm: bool, mu
 	var vertical: float = sqrt(maxf(0.0,pow(reach-0.002,2.0)-dx*dx-pow(wrist.z-z,2.0)))
 	return wrist.y+vertical*(1.0 if above else -1.0)
 
-func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0, visual_dt: float = 0.0) -> void:
+func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0, visual_dt: float = 0.0, visual_kind: int = -1) -> void:
 	if is_instance_valid(anatomical_model):
 		anatomical_model.contraction_dt=visual_dt if visual_dt>0.0 else 1.0/60.0
 		anatomical_model.external_load=clampf(mass/100.0+0.35,0.0,1.0)
 	var p := clampf(height, 0, 1)
 	mount = clampf(mount,0.0,1.0)
+	var kind: int=exercise if visual_kind<0 else visual_kind
+	if motion_mode<0 or motion_mode!=exercise or last_grip!=grip:
+		exercise_motion.reset(kind,p)
+	exercise_motion.step(kind,p,visual_dt,form,sway,mass,mount,failed)
 	var changed: bool = motion_mode!=exercise or last_grip!=grip
 	if changed:
 		pose_clock = 0.0
@@ -1213,6 +1252,8 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if exercise!=6:
 			ankles[i]=Vector3(ankles[i])+anchor_shift
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":pose_twist}
+	if visual_dt>0.0 and mount>=0.999:
+		target=exercise_motion.pose_overlay(target,p,form,sway)
 	if mount<1.0:
 		target = blend_targets(mount_source if not mount_source.is_empty() else standing_targets(),target,mount,PI if exercise==6 and is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0)
 	var render_ex: int = exercise
@@ -1236,8 +1277,15 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	# Hide loose weights until the pose has reached the equipment.
 	show_weights(exercise if mount>=0.98 else -1,mass,hip,hand,failed)
 	if hanging.visible:
-		hanging.rotation.x = 0.12*sin(p*TAU)+0.10*clampf(sway,-1.0,1.0)
+		var anchor: Vector3=hip+Vector3(0,-0.025,-0.20)
+		var angle: float=exercise_motion.pendulum(anchor,visual_dt,mass)
+		hanging.rotation=Vector3(angle,0,0)
+		var top: Vector3=chain.position+Vector3.UP*0.115
+		hanging.position=anchor-hanging.quaternion*(top/stature_scale)
+		weight_label.position=hanging.position+Vector3(0,-0.18,0)
 		parts["belt"].quaternion = Quaternion(Vector3.UP,(shoulder-hip).normalized())
+	else:
+		exercise_motion.weight_ready=false
 	if vest.visible:
 		vest.position = hip.lerp(shoulder, 0.66)
 		vest.scale = Vector3(1.0 + float(muscles[0]) * 0.33, 1.0, 1.0 + float(muscles[1]) * 0.35)
@@ -1407,6 +1455,8 @@ func airborne_pose(progress: float, muscles: Array, full_turn: bool = true) -> v
 			airborne_source = airborne_catch.duplicate(true)
 	motion_mode = 7
 	var tuck: float = pow(maxf(0.0,sin(p*PI)),1.25)
+	var turn_drive: float=sin(PI*p)*sin(PI*p)
+	var lead: float=0.10*turn_drive if full_turn else 0.16*turn_drive
 	var release: float = smoothstep(0.0,0.17,p)*(1.0-smoothstep(0.70,1.0,p))
 	var hip: Vector3 = Vector3(airborne_catch["hip"])+Vector3(0,-0.10*tuck,-0.06*tuck)
 	var shoulder: Vector3 = Vector3(airborne_catch["shoulder"])+Vector3(0,-0.10*tuck,-0.06*tuck)
@@ -1418,9 +1468,10 @@ func airborne_pose(progress: float, muscles: Array, full_turn: bool = true) -> v
 		var side: float = -1.0 if i==0 else 1.0
 		knees.append(Vector3(airborne_catch["knees"][i]).lerp(hip+Vector3(side*0.14,-0.19,-0.32),tuck))
 		ankles.append(Vector3(airborne_catch["ankles"][i]).lerp(hip+Vector3(side*0.14,-0.51,-0.15),tuck))
-		var open_hand := shoulder+Vector3(side*(0.24 if full_turn else 0.39),-0.07,-0.25)
+		var open_hand := shoulder+Vector3(side*(0.24 if full_turn else 0.39),-0.07+side*lead*0.35,-0.25+side*lead)
+		open_hand.z-=0.08*turn_drive if full_turn else 0.0
 		hands.append(Vector3(airborne_catch["hands"][i]).lerp(open_hand,release))
-	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":0.0}
+	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.12*turn_drive,0.12*turn_drive],"twist":lead}
 	target = blend_targets(airborne_source,target,smoothstep(0.0,0.23,p))
 	draw_targets(target,muscles,0,last_grip,1.0-release)
 	show_weights(-1,0,target["hip"],Vector3.ZERO,false)
