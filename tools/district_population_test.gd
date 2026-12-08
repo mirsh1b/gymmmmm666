@@ -43,6 +43,7 @@ func _run() -> void:
 		var a: Dictionary = crowd.agents[i]
 		var p: Dictionary = crowd.profiles[i]
 		a.phase="train"
+		a.pos=crowd.training_spots[(i-5)%crowd.training_spots.size()]
 		a.ex=1
 		a.kg=0.0
 		a.target=8
