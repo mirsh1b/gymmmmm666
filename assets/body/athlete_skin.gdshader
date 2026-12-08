@@ -74,8 +74,9 @@ float beard_mask(vec3 p) {
 	if (beard_style==1) return max(max(jaw,upper),sideburn)*0.55;
 	if (beard_style==2) return upper;
 	if (beard_style==3) return max(upper,max(chin,region_bell(x,0.029,0.009)*region_bell(y,1.597,0.020)*front))*lip;
-	if (beard_style==4 || beard_style==5) return max(max(jaw,upper),sideburn)*lip;
+	if (beard_style==4 || beard_style==5 || beard_style==9) return max(max(jaw,upper),sideburn)*lip;
 	if (beard_style==6) return max(strap,sideburn)*lip;
+	if (beard_style==8) return max(upper,max(chin*(1.0-smoothstep(0.019,0.032,x)),strap*(1.0-smoothstep(0.035,0.058,x))))*lip;
 	return max(chin,upper)*lip;
 }
 void vertex() {
@@ -148,7 +149,7 @@ void vertex() {
 	if (pants && y<0.80) exposed=0.0;
 	VERTEX+=NORMAL*clamp(volume+soft,-0.006,0.040)*exposed*COLOR.a;
 	float beard=beard_mask(rest_point);
-	float length_hair=beard_style==5?0.008:(beard_style==4?0.004:(beard_style==1?0.0007:0.0025));
+	float length_hair=beard_style==9?0.015:(beard_style==5?0.008:(beard_style==4?0.004:(beard_style==1?0.0007:0.0025)));
 	VERTEX+=NORMAL*beard*beard*length_hair*COLOR.a;
 }
 

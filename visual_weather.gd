@@ -330,21 +330,19 @@ func refresh_lamps() -> void:
 	# Keep only the nearest lights active; their visible fixtures remain
 	# emissive across the whole district. The budget limits redundant light
 	# processing; desktop lighting quality is controlled by the local preset.
-	var pc_ultra: bool=native_advanced and quality==3 and effects_quality>=3
-	var radius: float=64.0 if pc_ultra else 32.0
 	var candidates: Array[Dictionary]=[]
 	for lamp in night_lights:
 		var distance: float=lamp.position.distance_squared_to(lamp_focus)
-		if daylight<0.92 and distance<radius*radius:
+		if daylight<0.92 and ((native_advanced and quality==3) or distance<32.0*32.0):
 			candidates.append({"lamp":lamp,"distance":distance})
 	candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
 	var selected: Dictionary={}
-	var budget: int=LIGHT_BUDGET if not native_advanced or quality<2 else (24 if pc_ultra else (16 if quality==3 else 12))
+	var budget: int=LIGHT_BUDGET if not native_advanced or quality<2 else (candidates.size() if quality==3 else 12)
 	for i in range(mini(budget,candidates.size())):
 		selected[candidates[i].lamp]=true
 	var shadowed: Dictionary={}
 	if native_advanced and shadow_quality>=2 and effects_quality>=2:
-		for i in range(mini(6 if pc_ultra and shadow_quality==3 else (4 if shadow_quality==3 else 2),candidates.size())):
+		for i in range(mini(12 if quality==3 and shadow_quality==3 else (4 if shadow_quality==3 else 2),candidates.size())):
 			shadowed[candidates[i].lamp]=true
 	for lamp in night_lights:
 		var enabled: bool=selected.has(lamp)
@@ -424,7 +422,7 @@ func apply_visuals() -> void:
 		return
 	apply_lighting()
 	sun.shadow_enabled = shadow_quality>0
-	sun.directional_shadow_max_distance = maxf(10.0,float(SHADOW_DISTANCES[shadow_quality]))
+	sun.directional_shadow_max_distance = 105.0 if native_advanced and quality==3 and shadow_quality==3 else maxf(10.0,float(SHADOW_DISTANCES[shadow_quality]))
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if shadow_quality>=2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.shadow_bias = 0.032 if native_advanced else 0.045
 	sun.shadow_normal_bias = 0.36 if native_advanced else 0.45
@@ -472,7 +470,7 @@ func apply_desktop_effects(advanced: bool) -> void:
 	environment.ssil_radius=2.2
 	environment.ssil_intensity=0.62
 	environment.ssr_enabled=ultra and mode==1
-	environment.ssr_max_steps=96 if ultra else 48
+	environment.ssr_max_steps=128 if ultra else 48
 	environment.ssr_fade_in=0.12
 	environment.ssr_fade_out=1.4
 	environment.volumetric_fog_enabled=ultra

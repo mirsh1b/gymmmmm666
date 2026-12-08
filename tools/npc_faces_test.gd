@@ -50,7 +50,7 @@ func _run()->void:
 		athlete.pose(0,0.5,0.0,1.0,0.0,growth)
 		check(model.body.mesh==mesh and int(mat.get_shader_parameter("beard_style"))==int(row[7]),"Pose and injury preserve face")
 		await process_frame
-	check(seen.size()==30 and beards.size()==8 and eye_colors.size()==4,"30 unique meshes, eight beard styles, four iris colors")
+	check(seen.size()==30 and beards.size()==10 and eye_colors.size()==4,"30 unique meshes, ten beard styles, four iris colors")
 	model.set_face_identity(28)
 	athlete.walk(0.0,0.0,growth)
 	check(model.body.mesh==meshes[28],"Face identity included in bounded mesh cache")
