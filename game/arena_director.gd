@@ -11,6 +11,7 @@ const Bout=preload("res://arena_bout.gd")
 const Athlete=preload("res://athlete.gd")
 const Cosmetics=preload("res://cosmetic_catalog.gd")
 const Audio=preload("res://combat_audio.gd")
+const FightFX=preload("res://combat_fx.gd")
 const CENTERS=Wire.CENTERS
 const CAPACITY=2
 const SEATS=10
@@ -20,6 +21,7 @@ var slots: Array=[{},{}]
 var bouts: Dictionary={}
 var cup_slots: Dictionary={}
 var proxies: Dictionary={}
+var proxy_effects: Array=[null,null]
 var pending: Dictionary={}
 # Ignore obsolete server echoes of a lease we have already released.
 var released_tokens: Dictionary={}
@@ -137,6 +139,9 @@ func release(slot: int) -> void:
 		released_tokens[token]=true
 		game.online_connection.send({"type":"arena_release","slot":slot,"token":token})
 	slots[slot]={}
+	if is_instance_valid(proxy_effects[slot]):
+		proxy_effects[slot].queue_free()
+	proxy_effects[slot]=null
 	if game.npc_crowd.authority:
 		for id in range(game.npc_crowd.agents.size()):
 			if int(game.npc_crowd.agents[id].get("arena_ring",-1))==slot:
@@ -147,16 +152,20 @@ func release(slot: int) -> void:
 	bout_tokens.erase(slot)
 	cup_slots.erase(slot)
 
-func publish(slot: int,frame: Array,event: int) -> void:
+func publish(slot: int,frame: Array,event: int,impact: Array=[]) -> void:
 	if slot<0 or slot>=CAPACITY or slots[slot].is_empty():
 		return
 	var state: Dictionary=slots[slot]
 	state.frame=frame
+	state.impact=impact.duplicate()
 	if event>0:
 		state.event=event
 		state.pulse=int(state.get("pulse",0))+1
 	if online():
-		game.online_connection.send({"type":"arena_frame","slot":slot,"token":str(state.token),"frame":frame,"event":event})
+		var packet: Dictionary={"type":"arena_frame","slot":slot,"token":str(state.token),"frame":frame,"event":event}
+		if event>0 and not impact.is_empty():
+			packet.impact=impact
+		game.online_connection.send(packet)
 
 func begin_npc(slot: int,pair: Array,kind: String="npc") -> void:
 	var reason: int=travel_reason if kind=="npc" and pair==travel_pair else -1
@@ -645,6 +654,9 @@ func update_proxies(dt: float) -> void:
 		var frame: Array=s.get("frame",[])
 		var local: bool=str(s.get("owner",""))==role()
 		if s.is_empty():
+			if is_instance_valid(proxy_effects[slot]):
+				proxy_effects[slot].queue_free()
+			proxy_effects[slot]=null
 			signs[slot].text="РИНГ %d · СВОБОДЕН" % (slot+1)
 			if slot==free_slot():
 				var upcoming:=upcoming_pair(roster)
@@ -667,6 +679,9 @@ func update_proxies(dt: float) -> void:
 		if frame.size()==2:
 			signs[slot].text+="\n%d%%  /  %d%%" % [roundi(float(frame[0][4])*100.0),roundi(float(frame[1][4])*100.0)]
 		if local:
+			if is_instance_valid(proxy_effects[slot]):
+				proxy_effects[slot].queue_free()
+			proxy_effects[slot]=null
 			continue
 		for i in range(frame.size()):
 			var f: Array=frame[i]
@@ -701,6 +716,23 @@ func update_proxies(dt: float) -> void:
 		if pulse>int(last_events.get(key,0)):
 			last_events[key]=pulse
 			audio.play("ko" if int(s.event)>=2 else "quick",CENTERS[slot]+Vector3.UP,-12.0,1)
+			var impact: Array=s.get("impact",[])
+			if impact.size()==10:
+				if not is_instance_valid(proxy_effects[slot]):
+					proxy_effects[slot]=FightFX.new()
+					add_child(proxy_effects[slot])
+				var point:=Vector3(float(impact[0]),float(impact[1]),float(impact[2]))
+				var normal:=Vector3(float(impact[3]),float(impact[4]),float(impact[5])).normalized()
+				var is_finish: bool=int(impact[6])==1
+				var heavy: bool=int(impact[7])==1
+				var knockout: bool=int(impact[8])==1
+				var strike_index: int=int(impact[9])
+				if is_finish:
+					proxy_effects[slot].finish_burst(point,knockout,normal,strike_index)
+				else:
+					proxy_effects[slot].hit(point,normal,heavy,knockout)
+		if is_instance_valid(proxy_effects[slot]):
+			proxy_effects[slot].step(dt)
 	for key in proxies.keys():
 		if not wanted.has(key):
 			proxies[key].hide()
@@ -763,8 +795,9 @@ func tick(dt: float) -> void:
 			var b: Bout=bouts[key]
 			if b.event>0:
 				audio.play("ko" if b.event>=2 else "quick",CENTERS[int(key)]+Vector3.UP,-11.0,1)
-			publish(int(key),b.frame(),b.event)
+			publish(int(key),b.frame(),b.event,b.last_impact)
 			b.event=0
+			b.last_impact.clear()
 		if game.combat.active and game.combat.arena_slot>=0:
 			game.combat.publish_arena()
 	audience_clock+=dt
