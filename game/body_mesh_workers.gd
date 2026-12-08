@@ -27,7 +27,7 @@ var uv: PackedVector2Array
 var n: int
 var results: Array=[]
 static func enabled() -> bool:
-	return not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-geometry")
+	return OS.get_cmdline_user_args().has("--experimental-workers") and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-geometry")
 
 func dispatch(action: Callable,count: int,threaded: bool,description: String) -> void:
 	var chunks: int=ceili(float(count)/float(CHUNK))
