@@ -85,11 +85,13 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         self.temp.cleanup()
 
-    async def join(self, role, key=None, build=BUILD, session=None):
+    async def join(self, role, key=None, build=BUILD, session=None, npc_ack=False):
         ws = await self.client.ws_connect("/ws")
         hello = {"type":"hello","protocol":1,"key":key or self.world.keys[role],"build":build}
         if session is not None:
             hello["save_session"] = session
+        if npc_ack:
+            hello["npc_ack"] = True
         await ws.send_json(hello)
         return ws, await ws.receive_json(timeout=3)
 
@@ -489,6 +491,32 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         profile_path.write_text("{broken", encoding="utf-8")
         with self.assertRaises(ValueError):
             World(self.world.data, self.world.builds)
+        await host.close()
+        await guest.close()
+
+    async def test_congested_live_owner_keeps_lease_but_stalled_owner_expires(self):
+        import time
+        host, welcome = await self.join("host", npc_ack=True)
+        guest, _ = await self.join("guest")
+        self.assertTrue(welcome["npc_ack"])
+        await host.send_json({"type":"npc_join"})
+        await until(host,"npc_roster")
+        await until(guest,"npc_roster")
+        await guest.send_json({"type":"npc_join"})
+        await until(host,"npc_roster")
+        await until(guest,"npc_roster")
+        epoch = self.world.npc_epoch
+        await host.send_json({"type":"npc_alive","epoch":epoch})
+        await host.send_json({"type":"ping"})
+        await until(host,"pong")
+        self.world.npc_last_update = time.monotonic()-15
+        await self.world.refresh_authority("guest",time.monotonic())
+        self.assertEqual(self.world.npc_owner,"host")
+        self.assertEqual(self.world.npc_epoch,epoch)
+        self.world.npc_last_update = time.monotonic()-41
+        await self.world.refresh_authority("guest",time.monotonic())
+        self.assertEqual(self.world.npc_owner,"guest")
+        self.assertGreater(self.world.npc_epoch,epoch)
         await host.close()
         await guest.close()
 

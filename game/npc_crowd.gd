@@ -61,6 +61,7 @@ var grid := AStarGrid2D.new()
 const MAX_STEP = 1.0 / 60.0
 const NETWORK_INTERVAL = 0.35
 var network_clock := 0.0
+var npc_alive_clock := 0.0
 var save_clock := 0.0
 var last_packet := -1
 var world_epoch := -1
@@ -228,6 +229,7 @@ func become_authority(saved: Array, checkpoint: Array = []) -> void:
 		restore_checkpoint(checkpoint)
 	authority = true
 	network_clock = 1.0
+	npc_alive_clock=2.0
 
 # JSON does not preserve Vector3; serialize the actual simulation, not just poses.
 func checkpoint_data() -> Array:
@@ -2214,6 +2216,20 @@ func step(dt: float, humans: Array) -> void:
 			authority=false
 			guest_duel.clear()
 			duel_pending=0.0
+			# Preserve visual actors while reconnecting. Never continue the
+			# authoritative simulation without a server lease.
+			if net.reconnecting:
+				for actor in actors:
+					if is_instance_valid(actor):
+						actor.local_npc=false
+						actor.motion_buffer.reset()
+						if actor.snapshot.size()==19:
+							actor.snapshot=actor.snapshot.duplicate()
+							actor.snapshot[0]=actor.position.x
+							actor.snapshot[1]=actor.position.y
+							actor.snapshot[2]=actor.position.z
+							actor.snapshot[16]=0.0
+				return
 			for actor in actors:
 				actor.queue_free()
 			actors.clear()
@@ -2297,9 +2313,21 @@ func step(dt: float, humans: Array) -> void:
 	render_roster(profiles,snapshots(),[],refresh_metadata)
 	network_clock+=dt
 	save_clock+=dt
-	if online and network_clock>=NETWORK_INTERVAL:
-		network_clock=fposmod(network_clock,NETWORK_INTERVAL)
-		persist()
+	if online:
+		var net = owner_game.online_connection
+		npc_alive_clock+=dt
+		if net.npc_ack_supported and npc_alive_clock>=2.0:
+			npc_alive_clock=fposmod(npc_alive_clock,2.0)
+			net.send({"type":"npc_alive","epoch":world_epoch})
+		# Never serialize another large checkpoint while the last ones
+		# remain unacknowledged. Local NPC simulation still runs each tick.
+		var outstanding: int=world_sequence-int(net.npc_sequence)
+		var interval: float=NETWORK_INTERVAL
+		if net.npc_ack_supported and outstanding>=2:
+			interval=0.8 if outstanding<5 else 1.5
+		if network_clock>=interval:
+			network_clock=fposmod(network_clock,interval)
+			persist()
 	elif not online and save_clock>=10.0:
 		save_clock=0.0
 		persist(true)

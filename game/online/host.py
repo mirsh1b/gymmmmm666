@@ -28,6 +28,8 @@ WEATHER_SECONDS_PER_HOUR = 60.0
 ARENA_CENTERS = (44.5, 51.5)
 ARENA_LEASE = 12.0
 NPC_LEASE_SECONDS = 12.0
+NPC_CONGESTION_GRACE = 40.0
+NPC_ALIVE_WINDOW = 7.0
 PLAYER_LEASE_SECONDS = 20.0
 MAX_WIRE_BYTES = 2_097_152
 SNAPSHOT_BACKLOG_BYTES = 262_144
@@ -477,6 +479,8 @@ class World:
         self.peer_transports: dict[str, asyncio.Transport] = {}
         self.snapshot_pending: dict[str, dict[str, str]] = {}
         self.compressed_peers: set[str] = set()
+        self.npc_ack_peers: set[str] = set()
+        self.npc_alive_at = -1e9
         self.snapshot_tasks: dict[str, asyncio.Task] = {}
         self.player_sample_ms: dict[str, int] = {}
         self.npc_sample_ms = -1
@@ -1011,6 +1015,10 @@ class World:
             return
         if now-self.npc_last_update < NPC_LEASE_SECONDS:
             return
+        # A live simulator with a congested checkpoint channel gets a bounded
+        # grace period, not an immediate world-authority migration.
+        if self.npc_owner in self.npc_ack_peers and now-self.npc_alive_at < NPC_ALIVE_WINDOW and now-self.npc_last_update < NPC_CONGESTION_GRACE:
+            return
         # The other tab is active but the leader stopped sending valid frames.
         # Preserve its last checkpoint; old epoch packets can never resume it.
         old = self.npc_owner
@@ -1020,6 +1028,7 @@ class World:
                 self.arena_slots[i]={}
                 self.arena_revision += 1
         self.npc_epoch += 1
+        self.npc_alive_at = -1e9
         self.npc_sequence = 0
         self.npc_sample_ms = -1
         self.npc_last_update = now
@@ -1032,6 +1041,7 @@ class World:
         if not self.npc_owner:
             self.npc_owner = role
             self.npc_epoch += 1
+            self.npc_alive_at = -1e9
             self.npc_sequence = 0
             self.npc_sample_ms = -1
             self.npc_last_update = time.monotonic()
@@ -1052,6 +1062,7 @@ class World:
                 print("World checkpoint save failed:",exc,flush=True)
             self.npc_owner = next((r for r in ROLES if r in self.npc_members), "")
             self.npc_epoch += 1
+            self.npc_alive_at = -1e9
             self.npc_sequence = 0
             self.npc_sample_ms = -1
             self.npc_last_update = time.monotonic()
@@ -1101,13 +1112,15 @@ class World:
             self.peers[role] = ws
             if hello.get("compressed_world") is True:
                 self.compressed_peers.add(role)
+            if hello.get("npc_ack") is True:
+                self.npc_ack_peers.add(role)
             if request.transport is not None:
                 self.peer_transports[role] = request.transport
             claimed = True
             await ws.send_json({"type": "welcome", "role": role, "saves": profiles,
                                 "players": self.states, "outfits": self.outfits, "player_plates": self.player_plates,
                                 "player_stations":self.player_stations,"player_motion":self.player_motion,"player_sample_ms":self.player_sample_ms,
-                                "world_sync":WORLD_SYNC,"heartbeat":True,"compressed_world":True,"party_supported":True,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
+                                "world_sync":WORLD_SYNC,"heartbeat":True,"compressed_world":True,"npc_ack":role in self.npc_ack_peers,"party_supported":True,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
                                 "player_revision":self.player_revision,"rack_revision":self.rack_revision,
                                 "weather_revision":self.weather_revision,"weather_state":self.weather_state()})
             await self.broadcast({"type": "count", "count": len(self.peers)})
@@ -1146,6 +1159,9 @@ class World:
                                 pong["echo_ms"] = int(echo)
                             await ws.send_json(pong)
                             await self.maintain_world(role, now)
+                    elif kind == "npc_alive":
+                        if role in self.npc_ack_peers and role == self.npc_owner and role in self.npc_members and data.get("epoch")==self.npc_epoch:
+                            self.npc_alive_at = time.monotonic()
                     elif kind == "state":
                         now = time.monotonic()
                         if now - last_state < 0.035:
@@ -1317,7 +1333,13 @@ class World:
                                     # Storage failure must not stop live world delivery.
                                     self.npc_saved_at = time.monotonic()
                                     print("World checkpoint save failed:", exc, flush=True)
-                            self.queue_snapshot(self.npc_packet())
+                            # The simulator already has the full world locally. Echo only
+                            # an acknowledgement and authoritative equipment revisions.
+                            if role in self.npc_ack_peers:
+                                self.queue_snapshot(self.npc_packet(), skip=role)
+                                self.queue_snapshot({"type":"npc_ack","epoch":self.npc_epoch,"sequence":self.npc_sequence,"rack_revision":self.rack_revision,"racks":self.rack_stacks}, skip="guest" if role=="host" else "host")
+                            else:
+                                self.queue_snapshot(self.npc_packet())
                         elif time.monotonic()-last_world_error>=5.0:
                             last_world_error=time.monotonic()
                             parts = ", ".join(label for label, ok in (("profiles", profiles_ok), ("states", states_ok), ("checkpoint", checkpoint_ok)) if not ok)
@@ -1368,6 +1390,7 @@ class World:
             if claimed and self.peers.get(role) is ws:
                 await self.stop_snapshots(role)
                 self.compressed_peers.discard(role)
+                self.npc_ack_peers.discard(role)
                 # Reserve the role until its old socket has released all leases.
                 left = self.forget_player(role)
                 try:

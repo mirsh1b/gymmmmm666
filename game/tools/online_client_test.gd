@@ -76,6 +76,9 @@ func _run() -> void:
 	check(net.npc_duel_actions.is_empty() and net.npc_owner=="guest","Authority change drops stale requests")
 	net.handle_packet({"type":"npc_roster","owner":"host","epoch":1,"sequence":99})
 	check(net.npc_owner=="guest","Stale authority cannot reclaim the world")
+	net.npc_ack_supported=true
+	net.handle_packet({"type":"npc_ack","epoch":1,"sequence":99})
+	check(net.npc_sequence==0,"Stale checkpoint ack cannot change authority")
 	var accepted_revision:=net.npc_revision
 	net.handle_packet({"type":"npc_roster","owner":"host","epoch":2,"sequence":0})
 	check(net.npc_revision==accepted_revision and net.npc_owner=="guest","Duplicate world frame cannot overwrite authority")
@@ -102,7 +105,7 @@ func _run() -> void:
 	resident.set_process(false)
 	resident.npc=true
 	resident.set_snapshot([0,0,0,0,0,0,0,0,1,0,0,0,0,[0,0,0,0,0,0],0,-1,1.5,0,0],"npc")
-	check(is_equal_approx(resident.remote_blend_duration,0.35),"NPC interpolates over actual full checkpoint interval")
+	check(is_equal_approx(resident.motion_buffer.nominal,0.35),"NPC interpolates over actual full checkpoint interval")
 	resident.set_motion({"idle_clock":20.0,"walk_phase":0.2})
 	resident.actor.idle_clock=20.15
 	resident.set_motion({"idle_clock":20.0,"walk_phase":0.2})
@@ -111,6 +114,10 @@ func _run() -> void:
 	resident.set_motion({"gait_fatigue":0.8})
 	check(is_equal_approx(resident.actor.gait_fatigue_target,0.8),"Remote player receives visual fatigue")
 	resident.queue_free()
+	net.handle_packet({"type":"npc_roster","owner":"host","epoch":3,"sequence":0})
+	var ack_revision:=net.npc_revision
+	net.handle_packet({"type":"npc_ack","epoch":3,"sequence":7,"rack_revision":5,"racks":[[10],[15],[15]]})
+	check(net.npc_sequence==7 and net.npc_revision==ack_revision and net.rack_stacks[0]==[10],"Owner acknowledgement updates lease progress without replaying the world")
 	net.arena_slots=[{"token":"stale"},{}]
 	net.arena_replies.append({"slot":0})
 	var now:=Time.get_ticks_msec()

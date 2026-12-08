@@ -21,6 +21,8 @@ var server_weather_revision := -1
 const SNAPSHOT_BACKLOG = 262144
 const MAX_WORLD_BYTES = 2097152
 var compressed_world:=false
+var npc_ack_supported:=false
+var npc_ack_ms: int=-1
 var peer: WebSocketPeer = WebSocketPeer.new()
 var ready_online := false
 var role := ""
@@ -227,6 +229,8 @@ func clear_world() -> void:
 	ping_clock=0.0
 	heartbeat_supported=false
 	compressed_world=false
+	npc_ack_supported=false
+	npc_ack_ms=-1
 	world_warning=""
 	npc_epoch = -1
 	npc_sequence = -1
@@ -266,7 +270,7 @@ func _process(dt: float) -> void:
 	if state == WebSocketPeer.STATE_OPEN:
 		if not hello_sent:
 			hello_sent = true
-			send({"type": "hello", "protocol": PROTOCOL, "key": key, "build": build, "save_session":save_session,"compressed_world":true})
+			send({"type": "hello", "protocol": PROTOCOL, "key": key, "build": build, "save_session":save_session,"compressed_world":true,"npc_ack":true})
 		var processed:=0
 		while peer.get_available_packet_count() > 0 and processed<PACKETS_PER_FRAME:
 			processed+=1
@@ -458,6 +462,7 @@ func handle_packet(data: Dictionary) -> void:
 			party_supported=bool(data.get("party_supported",false))
 			heartbeat_supported=bool(data.get("heartbeat",false))
 			compressed_world=bool(data.get("compressed_world",false))
+			npc_ack_supported=bool(data.get("npc_ack",false))
 			last_pong_ms=Time.get_ticks_msec()
 			last_packet_ms=last_pong_ms
 			ping_clock=PING_INTERVAL
@@ -526,6 +531,15 @@ func handle_packet(data: Dictionary) -> void:
 		"npc_social_event":
 			if npc_social_events.size()<32:
 				npc_social_events.append(data)
+		"npc_ack":
+			if npc_ack_supported and npc_owner==role and int(data.get("epoch",-1))==npc_epoch:
+				var seq:=int(data.get("sequence",-1))
+				if seq>npc_sequence:
+					npc_sequence=seq
+					npc_ack_ms=Time.get_ticks_msec()
+					last_world_frame_ms=npc_ack_ms
+					world_warning=""
+					apply_racks(data)
 		"npc_roster":
 			var epoch := int(data.get("epoch",-1))
 			var sequence := int(data.get("sequence",-1))
