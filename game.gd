@@ -30,6 +30,7 @@ const HINTS = [
 var slot_index := -1
 var save_store: SaveSlots = SaveSlots.new()
 var returning_to_menu := false
+var session_ready := false
 
 var strength: Array = [32.0, 30.0, 28.0, 30.0, 28.0, 30.0]
 var endurance: Array = [32.0, 42.0, 32.0, 32.0, 42.0, 26.0]
@@ -156,6 +157,7 @@ func _ready() -> void:
 	athlete.position = walk_pos
 	build_hud()
 	refresh_hud()
+	session_ready = is_instance_valid(record_book) and is_instance_valid(status) and is_instance_valid(athlete) and is_instance_valid(yard.camera)
 
 func weights() -> Array:
 	match exercise:
@@ -469,6 +471,8 @@ func walk_step(dt: float) -> void:
 		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (50+25*preview_stage)) if preview_stage >= 0 else ("Весы · твои показатели" if scale_active else ("E — " + ("Турник" if near == 0 else NAMES[near]) if near >= 0 else "WASD — ходьба · F — отжимания · F2 — осмотр тела"))
 
 func _physics_process(delta: float) -> void:
+	if not session_ready:
+		return
 	control_cooldown = maxf(0.0, control_cooldown - delta)
 	decay_training_dose(delta)
 	if death_time > 0.0:
@@ -901,6 +905,8 @@ func leave_to_menu() -> void:
 	return_to_menu.emit()
 
 func _input(event: InputEvent) -> void:
+	if not session_ready:
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		if record_book.visible:
 			record_book.hide()
