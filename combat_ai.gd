@@ -168,7 +168,7 @@ func step(dt: float, own: Fighter, other: Fighter, pos: Vector3, target: Vector3
 		guard_until = 0.0
 		burst_left = 0
 		intent = "Пауза"
-		if attacks_allowed and style in [2,3] and not resting and other.can_finish() and own.stamina>=30.0:
+		if attacks_allowed and style in [2,3] and not resting and other.can_finish() and own.stamina>=own.action_cost(Fighter.FINISH)+own.action_cost(Fighter.QUICK):
 			if ground_gap>0.88:
 				return safe_move(forward*0.65,pos,center,radius)
 			if clock>=decision_at:
@@ -185,11 +185,11 @@ func step(dt: float, own: Fighter, other: Fighter, pos: Vector3, target: Vector3
 		var chance := clampf(float(config[4])+heavy_habit*0.12+quick_habit*0.07,0.0,0.88)
 		if threat and rng.randf()<chance:
 			var heavy: bool = int(seen.state)==Fighter.HEAVY
-			var block_cost := (22.0 if heavy else 11.0)*other.damage_scale*0.82/own.guard_scale
+			var block_cost := own.block_cost(other.attack_damage(Fighter.HEAVY if heavy else Fighter.QUICK))
 			var dodge_chance := float(config[5])
 			if heavy_habit>0.45:
 				dodge_chance = minf(0.87,dodge_chance+0.12)
-			if attacks_allowed and own.stamina>=15.0 and remaining>=0.075 and rng.randf()<dodge_chance:
+			if attacks_allowed and own.stamina>=own.action_cost(Fighter.DODGE) and remaining>=0.075 and rng.randf()<dodge_chance:
 				own.set_guard(false)
 				if own.begin(Fighter.DODGE):
 					dodge_vector = safe_move((lateral*0.76-forward*0.64).normalized(),pos,center,radius)
@@ -246,9 +246,9 @@ func step(dt: float, own: Fighter, other: Fighter, pos: Vector3, target: Vector3
 		heavy_chance *= 0.42
 	if energy<reserve+0.19:
 		heavy_chance *= 0.28
-	var action := Fighter.HEAVY if own.stamina>=20.0+own.max_stamina*reserve*0.50 and rng.randf()<heavy_chance else Fighter.QUICK
+	var action := Fighter.HEAVY if own.stamina>=own.action_cost(Fighter.HEAVY)+own.max_stamina*reserve*0.50 and rng.randf()<heavy_chance else Fighter.QUICK
 	var reach := 1.38 if action==Fighter.HEAVY else 1.26
-	if distance<=reach and own.stamina>=9.0+own.max_stamina*reserve*0.30:
+	if distance<=reach and own.stamina>=own.action_cost(action)+own.max_stamina*reserve*0.30:
 		if start_attack(own,action,counter):
 			return forward*0.30
 	return move
