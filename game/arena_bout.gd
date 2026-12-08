@@ -9,6 +9,7 @@ const Wire=preload("res://arena_wire.gd")
 const Contact=preload("res://combat_contact.gd")
 const Relations=preload("res://arena_relationships.gd")
 const FaceDamage=preload("res://face_damage.gd")
+const FightFX=preload("res://combat_fx.gd")
 var ids: Array=[]
 var profiles: Array=[]
 var actors: Array=[]
@@ -25,9 +26,13 @@ var recorded:=false
 var dispute_reason:=-1
 var ranked:=false
 var contact_count:=0
+var effects: Node3D
+var last_impact: Array=[]
 
 func setup(parent: Node, slot: int,pair: Array,roster: Array,seed_value: int,experience: Array=[]) -> void:
 	ids=pair.duplicate()
+	effects=FightFX.new()
+	parent.add_child(effects)
 	center=Wire.CENTERS[slot]
 	for i in range(2):
 		var p: Dictionary=roster[int(ids[i])].duplicate(true)
@@ -61,6 +66,10 @@ func frame() -> Array:
 	return [Wire.pack(actors[0],int(ids[0]),fighters[0],profiles[0]),Wire.pack(actors[1],int(ids[1]),fighters[1],profiles[1])]
 
 func dispose() -> void:
+	if is_instance_valid(effects):
+		effects.queue_free()
+	effects=null
+	last_impact.clear()
 	for a in actors:
 		if is_instance_valid(a):
 			a.hide()
@@ -110,6 +119,18 @@ func resolve(side: int,info: Dictionary,contacts: Array,dt: float) -> void:
 		if out in ["hit","down","ko","block","ground_hit"]:
 			event=maxi(event,2 if out in ["down","ko"] else 1)
 			hits+=1
+			if out in ["hit","down","ko","ground_hit"]:
+				var impact_point: Vector3=Vector3(collision.point)
+				var impact_normal: Vector3=Vector3(collision.get("normal",Vector3.UP)).normalized()
+				var is_finish: bool=action==Fighter.FINISH
+				var heavy: bool=action==Fighter.HEAVY
+				var is_ko: bool=out=="ko"
+				if is_instance_valid(effects):
+					if is_finish:
+						effects.finish_burst(impact_point,is_ko,impact_normal,int(collision.index))
+					else:
+						effects.hit(impact_point,impact_normal,heavy,is_ko)
+				last_impact=[impact_point.x,impact_point.y,impact_point.z,impact_normal.x,impact_normal.y,impact_normal.z,1 if is_finish else 0,1 if heavy else 0,1 if is_ko else 0,int(collision.index)]
 			if out!="block":
 				f.hits+=1
 				if action!=Fighter.FINISH:
@@ -157,6 +178,8 @@ func repair_upright_overlap(dt: float) -> void:
 		b.position=next_b
 
 func step(dt: float) -> void:
+	if is_instance_valid(effects):
+		effects.step(dt)
 	if finished:
 		return
 	clock+=dt
