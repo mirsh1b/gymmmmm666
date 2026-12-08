@@ -193,6 +193,45 @@ func _run() -> void:
 	check(max_walk_hip-min_walk_hip<0.145,"Walking pelvis sinks too far: "+str(max_walk_hip-min_walk_hip))
 	check(min_walk_hip>0.78,"Walking pelvis crouches too low: "+str(min_walk_hip))
 	print("Ground penetration=",max_ground_penetration," walk hip range=",min_walk_hip,"..",max_walk_hip)
+	# Real gameplay acceleration, not an instant change of desired animation.
+	a.position = Vector3.ZERO
+	a.rotation = Vector3.ZERO
+	a.walk(0.0,0.0,growth)
+	var pace: float = 0.0
+	var max_launch: float = 0.0
+	var first_full: int = -1
+	var prior_speed: float = 0.0
+	for frame in range(210):
+		var desired: float = Athlete.RUN_SPEED if frame<120 else 0.0
+		pace = Athlete.locomotion_speed(pace,desired,dt)
+		check(absf(pace-prior_speed)<=7.1*dt,"Movement speed snaps")
+		if frame<120:
+			check(pace>=prior_speed,"Acceleration must be monotonic")
+		else:
+			check(pace<=prior_speed,"Braking must be monotonic")
+		if frame==11:
+			check(pace>0.25 and pace<0.9,"Initial launch is too abrupt")
+		if frame==35:
+			check(pace>1.5 and pace<3.0,"Launch must pass through intermediate paces")
+		if first_full<0 and is_equal_approx(pace,Athlete.RUN_SPEED):
+			first_full=frame
+		a.position += Vector3.FORWARD*pace*dt
+		a.walk(dt,pace,growth)
+		check_rig(a)
+		var gait: Dictionary = a.last_pose.get("gait",{})
+		max_launch = maxf(max_launch,float(gait.get("launch",0.0)))
+		for foot in range(2):
+			var bone: int = 7+foot*6
+			var deform: Transform3D = model.rig.get_bone_pose(bone)*model.rig.get_bone_rest(bone).affine_inverse()
+			for sample in Athlete.SOLE_PROFILE:
+				var point: Vector3 = deform*(model.rest_a[bone]+Vector3(0,sample.y,sample.x))
+				check(point.y>=-0.008,"Launch/stop sole penetrates ground")
+		prior_speed=pace
+		await process_frame
+	check(first_full>=54 and first_full<=90,"Sprint should take about one second to reach full speed")
+	check(max_launch>0.6,"Acceleration-specific body drive did not engage")
+	check(pace<0.001 and a.gait_settle>=0.999,"Braking must return to a stable idle")
+	print("Launch: full speed at ",float(first_full+1)*dt," s, drive=",max_launch)
 	# Actual turning and deceleration rather than stationary walk sampling.
 	a.position = Vector3.ZERO
 	a.rotation = Vector3.ZERO
@@ -204,7 +243,7 @@ func _run() -> void:
 		var desired_speed: float = 2.6 if frame<60 else (3.9 if frame<150 else 0.0)
 		var heading: float = 0.0 if frame<75 else (PI*0.5 if frame<112 else PI)
 		a.rotation.y = rotate_toward(a.rotation.y,heading,dt*8.0)
-		current_speed = move_toward(current_speed,desired_speed,dt*(9.0 if current_speed<desired_speed else 13.0))
+		current_speed = Athlete.locomotion_speed(current_speed,desired_speed,dt)
 		a.position += Vector3.FORWARD.rotated(Vector3.UP,a.rotation.y)*current_speed*dt
 		a.walk(dt,current_speed,growth)
 		check_rig(a)

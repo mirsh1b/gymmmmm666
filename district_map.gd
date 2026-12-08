@@ -1,0 +1,248 @@
+extends RefCounted
+# Map coordinates are shared by all peers. No random layout or network state.
+const MIN_X = -38.0
+const MAX_X = 38.0
+const MIN_Z = -32.0
+const MAX_Z = 60.0
+const ZONES = {
+	"workout": Rect2(-13.7,-6.5,27.4,20.15),
+	"gym": Rect2(-7,-16,14,9.5),
+	"north_square": Rect2(-16,-29,32,12),
+	"peace_park": Rect2(-34,16,24,20),
+	"boxing": Rect2(12,16,22,20),
+	"central_square": Rect2(-9,18,18,19),
+	"west_gang": Rect2(-34,40,25,16),
+	"east_gang": Rect2(9,40,25,16),
+	"arena": Rect2(-7,40,14,16)
+}
+const ANCHORS = {
+	"workout": Vector3(0,0,6), "gym": Vector3(0,0,-12),
+	"north_square": Vector3(0,0,-23), "peace_park": Vector3(-22,0,25),
+	"boxing": Vector3(23,0,25), "central_square": Vector3(0,0,27),
+	"west_gang": Vector3(-22,0,48), "east_gang": Vector3(22,0,48),
+	"arena": Vector3(0,0,48)
+}
+const SAFE_ZONES = ["workout","gym","north_square","peace_park","central_square"]
+const SPORT_ZONES = ["boxing","arena"]
+const GANG_ZONES = ["west_gang","east_gang"]
+const STONE = Color("#a7a69a")
+const DARK = Color("#3d4949")
+const STEEL = Color("#46585b")
+const WOOD = Color("#986f4e")
+
+static func zone_at(point: Vector3) -> String:
+	for id in ZONES:
+		if ZONES[id].has_point(Vector2(point.x,point.z)):
+			return str(id)
+	return "street"
+
+static func zone_kind(point: Vector3) -> String:
+	var id := zone_at(point)
+	if id in SAFE_ZONES:
+		return "safe"
+	if id in SPORT_ZONES:
+		return "sport"
+	if id in GANG_ZONES:
+		return "gang"
+	return "neutral"
+
+static func surface(p, x: float, z: float, w: float, d: float, color: Color, level: float = 0.008) -> void:
+	p.box(Vector3(x,level,z),Vector3(w,0.025,d),color,0.0,2)
+
+static func wall(p, x: float, z: float, w: float, d: float, h: float, color: Color) -> void:
+	var pos := Vector3(x,0,z)
+	p.box(pos+Vector3(0,h*0.5,0),Vector3(w,h,d),color)
+	p.box(pos+Vector3(0,h+0.07,0),Vector3(w+0.08,0.14,d+0.08),color.darkened(0.23))
+	p.obstacle(pos,Vector2(w,d))
+
+static func landmark_sign(p, value: String, pos: Vector3, color: Color = Color("#f0e2c7")) -> void:
+	var label := Label3D.new()
+	label.text = value
+	label.font_size = 56
+	label.pixel_size = 0.006
+	label.outline_size = 6
+	label.modulate = color
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.position = pos
+	p.add_child(label)
+
+static func tree(p, x: float, z: float, h: float = 4.5) -> void:
+	var pos := Vector3(x,0,z)
+	p.tree(pos,h)
+	p.obstacle(pos,Vector2(0.4,0.4))
+
+static func build(p) -> void:
+	# Two connected north/south spines with transversal streets; no loading portals.
+	for x in [-35.5,35.5]:
+		surface(p,float(x),13.5,3.8,92,DARK)
+	for z in [-19.0,15.8,38.2,57.5]:
+		surface(p,0,float(z),70,3.4,DARK,0.012)
+	for x in [-8.0,8.0]:
+		surface(p,float(x),37.2,2.2,43.6,STONE,0.018)
+	p.path(Vector3(0,-0.002,16.0),Vector3(3.2,0.035,5.0))
+	p.path(Vector3(0,-0.002,38.5),Vector3(3.2,0.035,4.0))
+	for x in [-22.0,23.0]:
+		p.path(Vector3(float(x),-0.002,15.8),Vector3(3.2,0.035,5.0))
+		p.path(Vector3(float(x),-0.002,38.2),Vector3(3.2,0.035,5.0))
+	for x in range(-32,33,4):
+		for z in [-19.0,38.2,57.5]:
+			p.box(Vector3(float(x),0.032,float(z)),Vector3(1.7,0.012,0.08),Color("#c6baa0"),0.0,2)
+	for x in [-35.5,35.5]:
+		for z in range(-27,57,4):
+			p.box(Vector3(float(x),0.031,float(z)),Vector3(0.08,0.012,1.7),Color("#c6baa0"),0.0,2)
+	gym(p)
+	north_square(p)
+	peace_park(p)
+	boxing(p)
+	plaza(p)
+	gang(p,-22.0,"ЗАПАДНЫЙ КВАРТАЛ",Color("#81705c"))
+	gang(p,22.0,"ВОСТОЧНЫЙ КВАРТАЛ",Color("#586d78"))
+	arena(p)
+	for x in [-32.0,32.0]:
+		for z in [-13.0,-5.0,5.0,11.0]:
+			tree(p,float(x),float(z))
+	for x in [-21.0,21.0]:
+		for z in [-12.0,0.0,10.0]:
+			p.building(Vector3(float(x),0,float(z)),0.0 if x<0 else PI,3+int(absf(float(z)))%3,9.0,6.0,false)
+			p.obstacle(Vector3(float(x),0,float(z)),Vector2(9.0,6.0))
+	# Skyline outside the playable boundary, inexpensive distant meshes.
+	for x in range(-40,41,13):
+		p.building(Vector3(float(x),0,-40),0.0,4+abs(x)%3,10,7,true)
+		p.building(Vector3(float(x),0,68),PI,3+abs(x)%4,10,7,true)
+	for z in range(-22,57,13):
+		p.building(Vector3(-46,0,float(z)),PI*0.5,4,10,7,true)
+		p.building(Vector3(46,0,float(z)),-PI*0.5,5,10,7,true)
+	# Visual district perimeter, movement is clamped just inside it.
+	for z in [-32.6,60.6]:
+		p.fence_run(Vector3(0,0,float(z)),77.2,0.0)
+	for x in [-38.6,38.6]:
+		p.fence_run(Vector3(float(x),0,14),93.2,PI*0.5)
+	for x in [-8.0,8.0]:
+		for z in [17.0,36.0,58.0]:
+			p.lamp(Vector3(float(x),0,float(z)))
+
+static func gym(p) -> void:
+	# The original second station row remains at z=-8.5, now inside an open-front club.
+	surface(p,0,-13.1,13,5.1,Color("#434b4c"))
+	for x in [-6.4,6.4]:
+		wall(p,float(x),-11.4,0.38,8.6,2.4,Color("#b2a08a"))
+		p.box(Vector3(float(x),2.65,-11.4),Vector3(0.55,0.25,8.8),DARK)
+	# Back wall has a 3.6 m exit to the northern square.
+	for x in [-4.25,4.25]:
+		wall(p,float(x),-15.75,4.9,0.38,2.45,Color("#a99b88"))
+		for dx in [-1.4,0.0,1.4]:
+			p.box(Vector3(float(x)+float(dx),1.55,-15.52),Vector3(1.0,0.85,0.07),Color("#567887"),0.0,1)
+	p.box(Vector3(0,2.95,-15.75),Vector3(13.2,0.52,0.4),DARK)
+	p.box(Vector3(0,2.85,-6.95),Vector3(13.2,0.35,0.42),DARK)
+	landmark_sign(p,"IRON / КАЧАЛКА",Vector3(0,3.3,-7.0))
+	for x in [-4.8,4.8]:
+		p.bench(Vector3(float(x),0,-13.8))
+		for z in [-12.6,-11.6]:
+			p.box(Vector3(float(x),0.27,float(z)),Vector3(0.80,0.30,0.15),STEEL)
+			for dx in [-0.38,0.38]:
+				p.column(Vector3(float(x)+float(dx),0.24,float(z)),Vector3(0.24,0.4,0.24),DARK)
+			p.obstacle(Vector3(float(x),0,float(z)),Vector2(1.05,0.55))
+
+static func north_square(p) -> void:
+	surface(p,0,-23,30,10,STONE)
+	for x in [-12.0,12.0]:
+		for z in [-26.0,-21.0]:
+			tree(p,float(x),float(z),4.6)
+		p.bench(Vector3(float(x)*0.65,0,-25.5))
+		p.lamp(Vector3(float(x),0,-23))
+	landmark_sign(p,"СЕВЕРНЫЙ СКВЕР",Vector3(0,2.7,-27))
+
+static func peace_park(p) -> void:
+	surface(p,-22,26,24,20,Color("#718868"))
+	p.path(Vector3(-22,-0.002,26),Vector3(3,0.035,20))
+	p.path(Vector3(-22,-0.001,26),Vector3(24,0.035,2.6))
+	for x in [-31.0,-13.0]:
+		for z in [20.0,32.0]:
+			tree(p,float(x),float(z),5.0)
+			p.bench(Vector3(float(x)*0.82-4,0,float(z)))
+	for x in [-28.0,-16.0]:
+		p.lamp(Vector3(float(x),0,24))
+	# Low garden planters leave the center and cross paths unobstructed.
+	for z in [21.0,31.0]:
+		for x in [-26.0,-18.0]:
+			p.box(Vector3(float(x),0.2,float(z)),Vector3(2.4,0.4,1.4),Color("#858779"))
+			p.obstacle(Vector3(float(x),0,float(z)),Vector2(2.4,1.4))
+			for i in range(5):
+				p.leaf(Vector3(float(x)-0.8+float(i)*0.4,0.62,float(z)),Vector3(0.55,0.55,0.55),Color("#50724d"),1)
+	landmark_sign(p,"ПАРК / МИРНАЯ ЗОНА",Vector3(-22,2.7,18))
+
+static func boxing(p) -> void:
+	surface(p,23,26,22,20,Color("#7b746a"))
+	# Open-roof hall for the existing orbit camera; entrances at both ends.
+	for x in [13.0,33.0]:
+		wall(p,float(x),26,0.5,17,2.4,Color("#925d4c"))
+		for z in [20.0,25.0,30.0]:
+			p.box(Vector3(float(x),2.65,float(z)),Vector3(0.8,0.28,1.0),DARK)
+	for x in [17.0,29.0]:
+		wall(p,float(x),17.5,7.0,0.4,2.4,Color("#925d4c"))
+		wall(p,float(x),34.5,7.0,0.4,2.4,Color("#925d4c"))
+	landmark_sign(p,"ROUND 01 / БОКС",Vector3(23,3.0,17.7))
+	ring(p,23,25,6.0,Color("#476b84"))
+	for x in [16.5,29.5]:
+		p.bench(Vector3(float(x),0,32))
+		for z in [21.0,25.0]:
+			var pos := Vector3(float(x),0,float(z))
+			p.box(pos+Vector3(0,2.6,0),Vector3(0.12,0.12,1.5),STEEL)
+			p.column(pos+Vector3(0,1.35,0),Vector3(0.48,1.25,0.48),Color("#343337"))
+			p.obstacle(pos,Vector2(0.65,0.65))
+
+static func ring(p, x: float, z: float, width: float, color: Color) -> void:
+	surface(p,x,z,width,width,color,0.025)
+	var half := width*0.5
+	for dx in [-half,half]:
+		for dz in [-half,half]:
+			var pos := Vector3(x+float(dx),0,z+float(dz))
+			p.box(pos+Vector3(0,0.76,0),Vector3(0.18,1.52,0.18),Color("#d9d4c8"))
+			p.obstacle(pos,Vector2(0.18,0.18))
+		for h in [0.42,0.85,1.25]:
+			p.box(Vector3(x+float(dx),float(h),z),Vector3(0.045,0.045,width),Color("#d9d4c8"))
+		p.obstacle(Vector3(x+float(dx),0,z),Vector2(0.07,width))
+	# North and south have open 2 m passages so the player can enter without jumping.
+	for dz in [-half,half]:
+		for dx in [-1.0,1.0]:
+			var span := half-1.0
+			var px := x+float(dx)*(1.0+span*0.5)
+			for h in [0.42,0.85,1.25]:
+				p.box(Vector3(px,float(h),z+float(dz)),Vector3(span,0.045,0.045),Color("#d9d4c8"))
+			p.obstacle(Vector3(px,0,z+float(dz)),Vector2(span,0.07))
+
+static func plaza(p) -> void:
+	surface(p,0,27,18,19,Color("#b3aa97"))
+	for x in [-6.0,6.0]:
+		for z in [22.0,32.0]:
+			p.bench(Vector3(float(x),0,float(z)))
+			tree(p,float(x),float(z)+1.5,3.7)
+		p.lamp(Vector3(float(x),0,27))
+	landmark_sign(p,"ЦЕНТРАЛЬНАЯ ПЛОЩАДЬ",Vector3(0,2.65,20))
+
+static func gang(p, x: float, title: String, color: Color) -> void:
+	surface(p,x,48,25,16,Color("#665f59"))
+	# Warehouse facade and courtyard; no faction behavior is authored here.
+	wall(p,x,55,22,0.55,3.3,color)
+	for dx in [-10.8,10.8]:
+		wall(p,x+float(dx),50.8,0.45,8,2.45,color)
+	for dx in [-8.0,0.0,8.0]:
+		p.box(Vector3(x+float(dx),1.35,54.67),Vector3(3.5,2.5,0.08),DARK)
+		for i in range(7):
+			p.box(Vector3(x+float(dx),0.3+float(i)*0.32,54.60),Vector3(3.45,0.035,0.08),color,0.0,1)
+	for dx in [-7.0,7.0]:
+		var pos := Vector3(x+float(dx),0,50.5)
+		p.box(pos+Vector3(0,0.55,0),Vector3(2.1,1.1,1.3),color.darkened(0.3))
+		p.obstacle(pos,Vector2(2.1,1.3))
+		p.bench(Vector3(x+float(dx),0,44))
+		p.lamp(Vector3(x+float(dx),0,42))
+	landmark_sign(p,title,Vector3(x,3.7,54.4),color.lightened(0.65))
+
+static func arena(p) -> void:
+	surface(p,0,48,14,16,Color("#77756d"))
+	ring(p,0,48,8.0,Color("#555d62"))
+	for x in [-5.7,5.7]:
+		for z in [43.0,53.0]:
+			p.lamp(Vector3(float(x),0,float(z)))
+		p.bench(Vector3(float(x),0,51))
+	landmark_sign(p,"АРЕНА / ТУРНИРЫ",Vector3(0,2.8,42))

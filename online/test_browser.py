@@ -37,7 +37,7 @@ async def main():
                 def on_frame(role, payload):
                     try:
                         msg=json.loads(payload)
-                        if msg.get("type")=="npc_roster" and msg.get("sequence",0)>0 and len(msg.get("states",[]))==5:
+                        if msg.get("type")=="npc_roster" and msg.get("sequence",0)>0 and len(msg.get("states",[]))==30:
                             key=(msg["epoch"],msg["sequence"])
                             observed[role][key]=(msg["profiles"],msg["states"],msg["stations"])
                             while len(observed[role])>180:
@@ -82,7 +82,7 @@ async def main():
                 await pages[0 if owner=="host" else 1].context.close()
                 await wait_until(lambda: world.npc_owner==follower and world.npc_epoch>old_epoch and world.npc_sequence>0,45)
                 assert [p["name"] for p in world.npc_profiles]==old_profiles
-                assert len(world.npc_checkpoint)==5
+                assert len(world.npc_checkpoint)==30
                 print("NPC simulation continued on remaining browser without changing identities",flush=True)
                 assert not errors, errors
                 await browser.close()

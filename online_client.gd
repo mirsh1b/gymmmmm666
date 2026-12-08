@@ -57,8 +57,8 @@ func connect_to_world(url: String, token: String, version: String) -> void:
 	key = token
 	build = version
 	peer = WebSocketPeer.new()
-	peer.inbound_buffer_size = 524288
-	peer.outbound_buffer_size = 524288
+	peer.inbound_buffer_size = 2097152
+	peer.outbound_buffer_size = 2097152
 	hello_sent = false
 	var err := peer.connect_to_url(url)
 	if err != OK:
@@ -125,8 +125,8 @@ func _process(dt: float) -> void:
 func handle_packet(data: Dictionary) -> void:
 	match str(data.get("type", "")):
 		"welcome":
-			if int(data.get("world_sync",0)) < 2:
-				fail_connection("Обнови online/host.py на компьютере хозяина и перезапусти сервер. Эта версия требует синхронизацию мира 2.")
+			if int(data.get("world_sync",0)) < 4:
+				fail_connection("Обнови online/host.py на компьютере хозяина и перезапусти сервер. Эта версия требует синхронизацию мира 4.")
 				return
 			rack_stacks = data.get("racks",[[15],[15]])
 			weather_mode = clampi(int(data.get("weather",0)),0,2)
