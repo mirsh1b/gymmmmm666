@@ -255,16 +255,17 @@ func online_ready() -> void:
 	# On every reconnect, compare the durable local journal with the server.
 	if store.has_method("reconcile"):
 		await store.call("reconcile")
+	var sync_message:=str(store.get("sync_warning")) if store.has_method("local_directory") else ""
 	if is_instance_valid(game):
 		connection_screen.hide()
-		game.message=store.sync_warning if store.has_method("sync_warning") and not str(store.get("sync_warning")).is_empty() else "Связь восстановлена. Локальная копия сверена с сервером."
+		game.message=sync_message if not sync_message.is_empty() else "Связь восстановлена. Локальная копия сверена с сервером."
 		game.refresh_hud()
 		return
 	if is_instance_valid(menu) and menu.desktop_online:
 		connection_screen.hide()
 		menu.cards.process_mode=Node.PROCESS_MODE_INHERIT
 		menu.refresh()
-		menu.notice.text=str(store.get("sync_warning")) if store.has_method("sync_warning") and not str(store.get("sync_warning")).is_empty() else "Связь восстановлена. Локальная копия сверена с сервером."
+		menu.notice.text=sync_message if not sync_message.is_empty() else "Связь восстановлена. Локальная копия сверена с сервером."
 		return
 	var remote_store := OnlineSlots.new()
 	var storage_error:=remote_store.configure(online)

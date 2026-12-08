@@ -266,7 +266,7 @@ func open_connection() -> void:
 	connection_dialog.cancel_button_text="Отмена"
 	var content:=VBoxContainer.new()
 	connection_dialog.add_child(content)
-	text_label(content,"Вставь приглашение от хозяина.\\nОба компьютера должны быть в одной сети Radmin VPN.\\nСохранения хранятся на сервере и локально на обоих ПК.",14).autowrap_mode=TextServer.AUTOWRAP_OFF
+	text_label(content,"Вставь приглашение от хозяина.\nОба компьютера должны быть в одной сети Radmin VPN.\nСохранения хранятся на сервере и локально на обоих ПК.",14).autowrap_mode=TextServer.AUTOWRAP_OFF
 	connection_link=LineEdit.new()
 	connection_link.placeholder_text="http://26.x.x.x:8765/#key=..."
 	connection_link.secret=true
