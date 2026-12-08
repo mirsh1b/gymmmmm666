@@ -66,6 +66,7 @@ var remote_players: Dictionary = {}
 var online_label: Label
 var net_timer := 0.0
 var net_walk_speed := 0.0
+var world_weather_revision := -1
 
 var strength: Array = [32.0, 30.0, 28.0, 30.0, 28.0, 30.0]
 var endurance: Array = [32.0, 42.0, 32.0, 32.0, 42.0, 26.0]
@@ -248,6 +249,9 @@ func _ready() -> void:
 	yard = Yard.new()
 	add_child(yard)
 	yard.weather.load_preferences()
+	if is_instance_valid(online_connection):
+		yard.weather.set_weather(online_connection.weather_mode)
+		world_weather_revision=online_connection.weather_revision
 	athlete = Athlete.new()
 	add_child(athlete)
 	if is_instance_valid(online_connection) and online_connection.role == "guest":
@@ -459,7 +463,7 @@ func remote_occupied_stations() -> Array:
 			continue
 		var snapshot: Variant = online_connection.players[id]
 		if snapshot is Array:
-			var remote_id := Stations.remote_station(snapshot)
+			var remote_id := int(online_connection.player_stations.get(id, Stations.remote_station(snapshot)))
 			if remote_id >= 0 and not occupied.has(remote_id):
 				occupied.append(remote_id)
 	return occupied
@@ -644,6 +648,19 @@ func _process(delta: float) -> void:
 			record_popup.modulate.a=minf(1.0,record_popup_time/0.5)
 	if not session_ready:
 		return
+	if is_instance_valid(online_connection):
+		if world_weather_revision!=online_connection.weather_revision:
+			world_weather_revision=online_connection.weather_revision
+			yard.weather.set_weather(online_connection.weather_mode)
+			if is_instance_valid(weather_select):
+				weather_select.select(yard.weather.mode)
+		if online_connection.denied_station>=0:
+			var denied := online_connection.denied_station
+			online_connection.denied_station=-1
+			if mounted and station_id==denied:
+				toggle_mount()
+				toast="Снаряд уже занят другим игроком."
+				toast_time=3.0
 	if is_instance_valid(npc_crowd):
 		var humans := remote_occupied_stations()
 		if mounted and station_id >= 0:
@@ -670,10 +687,6 @@ func _process(delta: float) -> void:
 	update_racks()
 	if not online_connection.ready_online:
 		return
-	if mounted and station_id >= 0 and online_connection.role == "guest" and remote_occupied_stations().has(station_id) and not active:
-		toggle_mount()
-		toast = "Снаряд занят другим игроком. Выбери второй."
-		toast_time = 3.0
 	for id in online_connection.players:
 		if id == online_connection.role:
 			continue
@@ -683,13 +696,14 @@ func _process(delta: float) -> void:
 			remote_players[id] = remote
 		remote_players[id].set_snapshot(online_connection.players[id], str(id))
 		remote_players[id].set_outfit(online_connection.outfits.get(id,[]))
+		remote_players[id].set_motion(online_connection.player_motion.get(id,{}))
 		remote_players[id].actor.set_bench_stack(online_connection.player_plates.get(id,null),float(online_connection.players[id][9]))
 	var p := athlete.position
 	var airborne := -1.0
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
 	var walking := net_walk_speed if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not npc_dialogue.visible and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
-	online_connection.send({"type": "state", "outfit": outfit, "state": [
+	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":clampf(1.0-slip_time/0.60,0.0,1.0) if slip_time>0.0 else -1.0,"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock}, "state": [
 		p.x, p.y, p.z, wrapf(athlete.rotation.y, -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
 		mass, grip, int(bench_failed), clampf(mount_blend, 0.0, 1.0), growth,
@@ -1949,6 +1963,13 @@ func toggle_visual_settings() -> void:
 	visual_settings.show()
 
 func change_weather(value: int) -> void:
+	if is_instance_valid(online_connection):
+		if online_connection.send({"type":"weather","mode":value})!=OK:
+			weather_select.select(yard.weather.mode)
+			visual_notice.text="Сервер недоступен."
+		else:
+			visual_notice.text="Общая погода отправлена на сервер."
+		return
 	yard.weather.set_weather(value)
 	save_visual_preferences()
 
