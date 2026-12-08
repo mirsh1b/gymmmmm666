@@ -1,0 +1,57 @@
+extends SceneTree
+const Book=preload("res://record_book.gd")
+var output: String
+var book: Book
+func _initialize() -> void:
+	call_deferred("_run")
+func shot(name: String) -> void:
+	for i in range(3):
+		await process_frame
+		await RenderingServer.frame_post_draw
+	var img: Image=root.get_texture().get_image()
+	if img==null or img.is_empty() or img.save_png(output.path_join(name+".png"))!=OK:
+		push_error("Cannot capture "+name)
+		quit(1)
+func _run() -> void:
+	output=ProjectSettings.globalize_path("user://journal-review")
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--output="):
+			output=arg.trim_prefix("--output=")
+	DirAccess.make_dir_recursive_absolute(output)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_DISABLED
+	root.size=Vector2i(1280,720)
+	root.min_size=Vector2i.ZERO
+	book=Book.new()
+	root.add_child(book)
+	var records: Dictionary={"0:0:0":12.0,"0:20:1":6.0,"0:0:2":15.0,"1:0":30.0,"5:0":18.0,"6:120":8.0,"6:160":5.0,"6:180":1.0,"9:0":30.0,"3:0":12.0,"4:0":4.0,"2:0":2.0}
+	var events: Array=[[1200,0,0,0,12],[2000,6,80,0,5],[3500,4,0,0,4]]
+	var advanced: Dictionary={"6":{"sets":32,"quality":0.96,"reps":170,"volume":8200.0,"relative":1.4,"fastest":0.81,"fastest_kg":60.0}}
+	var samples: Array=[]
+	for i in range(10):
+		var sample: Array=[]
+		sample.resize(16+Book.Balance.EXERCISE_COUNT)
+		sample.fill(0.0)
+		sample[0]=float(i)*400.0
+		sample[1]=50.0+1.6*float(i)
+		samples.append(sample)
+	var people: Array=[{"name":"Ты","records":records},{"name":"Макс","records":{"0:0:0":18.0}},{"name":"Илья","records":{"0:0:0":9.0}}]
+	book.open_book(records,advanced,people,samples,events,{"mass":64.4,"training":3600.0})
+	for page in range(5):
+		book.select_page(page)
+		await shot("page_%d"%page)
+	book.open_exercise(6)
+	await shot("bench_detail")
+	book.select_page(Book.ACHIEVEMENTS)
+	book.change_status(1)
+	await shot("completed")
+	book.select_page(Book.HISTORY)
+	book.history_metric.select(1)
+	book.rebuild_loads()
+	await shot("history_chart")
+	root.size=Vector2i(1024,768)
+	book.select_page(Book.OVERVIEW)
+	await shot("compact")
+	book.open_book({}, {}, [], [], [])
+	await shot("empty")
+	print("Journal render complete")
+	quit(0)

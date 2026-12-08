@@ -106,8 +106,6 @@ var graphics_options: Dictionary = {}
 var graphics_info: Label
 var skin_pump: float = 0.0
 var visual_notice: Label
-var tree_panel: Control
-var tree_columns: HBoxContainer
 var last_t := false
 var records: Dictionary = {}
 var record_details: Dictionary = {}
@@ -533,7 +531,7 @@ func station_options() -> Array:
 func start_floor() -> void:
 	if watch_id>=0 or npc_crowd.duel_active():
 		return
-	if wardrobe_open or tree_panel.visible or record_book.visible or death_time > 0.0 or slip_time > 0.0:
+	if wardrobe_open or record_book.visible or death_time > 0.0 or slip_time > 0.0:
 		return
 	if mounted:
 		toggle_mount()
@@ -571,7 +569,7 @@ func toggle_mount() -> void:
 	if wardrobe_open:
 		close_wardrobe(false)
 		return
-	if tree_panel.visible or record_book.visible or death_time > 0.0 or slip_time > 0.0:
+	if record_book.visible or death_time > 0.0 or slip_time > 0.0:
 		return
 	if mounted:
 		finish_set()
@@ -760,7 +758,7 @@ func _process(delta: float) -> void:
 	var airborne := -1.0
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
-	var walking := net_walk_speed if not combat.active and not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not visual_settings.visible and not npc_dialogue.visible and not (is_instance_valid(league_menu) and league_menu.visible) and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
+	var walking := net_walk_speed if not combat.active and not mounted and not wardrobe_open and not record_book.visible and not visual_settings.visible and not npc_dialogue.visible and not (is_instance_valid(league_menu) and league_menu.visible) and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
 	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock}, "state": [
 		p.x, p.y, p.z, wrapf(combat.network_yaw(), -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
@@ -828,7 +826,7 @@ func _physics_process(delta: float) -> void:
 	if t and not last_t and not mounted:
 		toggle_tree()
 	last_t = t
-	if tree_panel.visible or record_book.visible:
+	if record_book.visible:
 		net_walk_speed=0.0
 		previous_control=Input.is_physical_key_pressed(KEY_SHIFT)
 		athlete.walk(delta,0.0,growth)
@@ -1331,7 +1329,7 @@ func reset_set() -> void:
 	credited_hold = 0.0
 
 func rest() -> void:
-	if wardrobe_open or tree_panel.visible or record_book.visible or death_time > 0.0 or slip_time > 0.0:
+	if wardrobe_open or record_book.visible or death_time > 0.0 or slip_time > 0.0:
 		return
 	if mounted:
 		toggle_mount()
@@ -1503,7 +1501,7 @@ func leave_to_menu() -> void:
 	return_to_menu.emit()
 
 func nearby_npc() -> int:
-	if not is_instance_valid(npc_crowd) or watch_id>=0 or mounted or wardrobe_open or death_time>0.0 or slip_time>0.0 or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible):
+	if not is_instance_valid(npc_crowd) or watch_id>=0 or mounted or wardrobe_open or death_time>0.0 or slip_time>0.0 or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible):
 		return -1
 	return npc_crowd.nearest_conversation(athlete.position)
 
@@ -1513,7 +1511,7 @@ func toggle_npc_dialogue() -> void:
 		return
 	var id := nearby_npc()
 	if id<0:
-		if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not visual_settings.visible:
+		if not mounted and not wardrobe_open and not record_book.visible and not visual_settings.visible:
 			toast="Подойди ближе к спортсмену, чтобы поговорить [G]."
 			toast_time=2.5
 		return
@@ -1530,7 +1528,7 @@ func _input(event: InputEvent) -> void:
 			league_menu.close()
 			get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_U and not combat.active:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_U and not combat.active and not modal_ui_open():
 		open_league()
 		get_viewport().set_input_as_handled()
 		return
@@ -1541,7 +1539,7 @@ func _input(event: InputEvent) -> void:
 			toggle_visual_settings()
 			get_viewport().set_input_as_handled()
 		return
-	if record_book.visible or tree_panel.visible:
+	if record_book.visible:
 		if event is InputEventKey and event.pressed and not event.echo:
 			match event.physical_keycode:
 				KEY_J: toggle_record_book()
@@ -1550,7 +1548,6 @@ func _input(event: InputEvent) -> void:
 				_:
 					if event.keycode==KEY_ESCAPE:
 						record_book.hide()
-						tree_panel.hide()
 			last_j=event.physical_keycode==KEY_J or Input.is_physical_key_pressed(KEY_J)
 			last_t=event.physical_keycode==KEY_T or Input.is_physical_key_pressed(KEY_T)
 			# Consume handled keyboard shortcuts but allow focused UI keys.
@@ -1587,7 +1584,7 @@ func _input(event: InputEvent) -> void:
 	if visual_settings.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_C and not wardrobe_open and not record_book.visible and not tree_panel.visible:
+		if event.physical_keycode == KEY_C and not wardrobe_open and not record_book.visible:
 			cycle_camera()
 			get_viewport().set_input_as_handled()
 			return
@@ -1604,8 +1601,6 @@ func _input(event: InputEvent) -> void:
 			close_wardrobe(false)
 		elif record_book.visible:
 			record_book.hide()
-		elif tree_panel.visible:
-			tree_panel.hide()
 		else:
 			leave_to_menu()
 		get_viewport().set_input_as_handled()
@@ -1861,7 +1856,7 @@ func hud_scroll(parent: VBoxContainer) -> VBoxContainer:
 	return content
 
 func modal_ui_open() -> bool:
-	return wardrobe_open or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
+	return wardrobe_open or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
 
 # One visibility owner for the world HUD. Modal screens must never leak world
 # controls or steal clicks from a dialogue, journal, or settings screen.
@@ -2046,13 +2041,11 @@ func build_hud() -> void:
 	floor_button = button(free_row, "[F] Пол", start_floor)
 	rest_button = button(free_row, "Отдых", rest)
 	wardrobe_open_button = button(free_row,"Шкафчик [E]",open_wardrobe)
-	var tree_button := button(free_row, "[T] Прогресс", toggle_tree)
 	var book_button := button(free_row, "[J] Дневник", toggle_record_book)
 	button(free_row,"Арена [U]",open_league)
 	var menu_button := button(free_row, "[Esc] Меню", leave_to_menu)
 	menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	book_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tree_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	floor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	build_wardrobe(root)
@@ -2085,7 +2078,6 @@ func build_hud() -> void:
 	record_sound.stream=make_record_chime()
 	record_sound.volume_db=-15.0
 	add_child(record_sound)
-	build_tree(root)
 	record_book = RecordBook.new()
 	root.add_child(record_book)
 	if is_instance_valid(online_connection):
@@ -2104,7 +2096,7 @@ func build_hud() -> void:
 	npc_dialogue.duel_requested.connect(request_npc_duel)
 	npc_dialogue.shared_requested.connect(func(id: int,ex: int,kg: float): request_npc_duel(id,ex,kg,true))
 	npc_dialogue.watch_requested.connect(start_npc_watch)
-	for modal in [npc_dialogue,tree_panel,record_book,visual_settings,wardrobe_panel]:
+	for modal in [npc_dialogue,record_book,visual_settings,wardrobe_panel]:
 		modal.visibility_changed.connect(sync_hud_visibility)
 
 func add_graphics_option(parent: VBoxContainer, title: String, key: String, items: Array) -> void:
@@ -2191,7 +2183,6 @@ func toggle_visual_settings() -> void:
 		refresh_hud()
 		return
 	record_book.hide()
-	tree_panel.hide()
 	visual_settings.show()
 
 func change_time_mode(value: int) -> void:
@@ -2247,83 +2238,33 @@ func open_league() -> void:
 	if is_instance_valid(league_menu) and is_instance_valid(combat) and combat.can_start():
 		league_menu.open()
 
+func journal_available() -> bool:
+	return not wardrobe_open and not mounted and death_time<=0.0 and slip_time<=0.0 and not npc_dialogue.visible and not visual_settings.visible and watch_id<0 and not combat.active and not (is_instance_valid(league_menu) and league_menu.visible)
+
+func open_journal(page: int) -> void:
+	record_book.open_book(records,record_details,yard_competitors(),progress_history,record_history,{"mass":body_mass(),"training":total_training},page)
+	if is_instance_valid(online_connection) and online_connection.ready_online:
+		online_connection.send({"type":"record_board"})
+
 func toggle_record_book() -> void:
-	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0 or npc_dialogue.visible or visual_settings.visible or watch_id >= 0:
+	if not journal_available():
 		return
 	if record_book.visible:
 		record_book.hide()
 	else:
-		tree_panel.hide()
-		record_book.open_book(records,record_details,yard_competitors(),progress_history,record_history)
-		if is_instance_valid(online_connection) and online_connection.ready_online:
-			online_connection.send({"type":"record_board"})
-
-func build_tree(root: Control) -> void:
-	var content := panel(root, Vector4(0, 0, 1, 1), Vector4(24, 24, -24, -24))
-	tree_panel = content.get_parent() as Control
-	label(content, "ДОСТИЖЕНИЯ · ПУТЬ ВОРКАУТЕРА", 24)
-	label(content, "✓ выполнено   → можно стремиться   ○ сначала рекомендуется подготовка. Рекорды засчитываются сразу.", 14)
-	label(content, "Вес открывается: 5 подтягиваний, 1 выход силой, уголок 5 с, передний вис 3 с. Брусья, отжимания и жим — с весом сразу.", 13)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(scroll)
-	tree_columns = HBoxContainer.new()
-	tree_columns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tree_columns.add_theme_constant_override("separation", 20)
-	scroll.add_child(tree_columns)
-	button(content, "Закрыть [T]", toggle_tree)
-	tree_panel.hide()
+		open_journal(RecordBook.OVERVIEW)
 
 func toggle_tree() -> void:
-	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0 or npc_dialogue.visible or visual_settings.visible or watch_id >= 0:
+	if not journal_available():
 		return
 	if record_book.visible:
-		record_book.hide()
-	tree_panel.visible = not tree_panel.visible
-	if not tree_panel.visible:
-		return
-	for child in tree_columns.get_children():
-		tree_columns.remove_child(child)
-		child.queue_free()
-	var done := Progression.completed(records)
-	var titles := {}
-	for path in Progression.PATHS:
-		for node in path[1]:
-			titles[node[0]] = node[1]
-	for path in Progression.PATHS:
-		var column := VBoxContainer.new()
-		column.custom_minimum_size.x = 290
-		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tree_columns.add_child(column)
-		var completed_count := 0
-		for node in path[1]:
-			if bool(done[node[0]]):
-				completed_count += 1
-		label(column, "%s · %d/%d" % [path[0], completed_count, path[1].size()], 19)
-		var branch_progress := ProgressBar.new()
-		branch_progress.max_value = float(path[1].size())
-		branch_progress.value = float(completed_count)
-		branch_progress.show_percentage = false
-		branch_progress.custom_minimum_size.y = 5
-		column.add_child(branch_progress)
-		for node in path[1]:
-			var ready := true
-			var deps := PackedStringArray()
-			for dep in node[5]:
-				deps.append(str(titles[dep]))
-				if not done.get(dep, false):
-					ready = false
-			var completed: bool = bool(done[node[0]])
-			var state := "✓ " if completed else "→ " if ready else "○ "
-			var best := Progression.best(records, int(node[2]), float(node[3]))
-			var node_label := label(column, state + str(node[1]) + "  ·  %s/%s" % [str(floorf(best * 10.0) / 10.0), str(node[4])], 14)
-			node_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			node_label.modulate = Color("#82d6a0") if completed else Color("#f0cf88") if ready else Color("#a3abb4")
-			if not deps.is_empty():
-				var prep := label(column, "    ↑ " + ", ".join(deps), 11)
-				prep.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			var line := HSeparator.new()
-			column.add_child(line)
+		if record_book.page==RecordBook.ACHIEVEMENTS:
+			record_book.hide()
+		else:
+			record_book.select_page(RecordBook.ACHIEVEMENTS)
+	else:
+		open_journal(RecordBook.ACHIEVEMENTS)
+
 
 func refresh_hud() -> void:
 	var record := float(records.get(record_key(), 0.0))
@@ -2585,7 +2526,7 @@ func toggle_wardrobe_camera() -> void:
 	yard.zoom = 0.80 if face else 2.85
 
 func open_wardrobe() -> void:
-	if wardrobe_open or mounted or tree_panel.visible or record_book.visible or death_time>0.0 or slip_time>0.0 or not locker_near():
+	if wardrobe_open or mounted or record_book.visible or death_time>0.0 or slip_time>0.0 or not locker_near():
 		return
 	if not athlete.anatomical_model.loaded:
 		message = "Модель персонажа не загружена."

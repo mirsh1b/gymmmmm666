@@ -3,19 +3,58 @@ const Balance = preload("res://training_balance.gd")
 # A read-only view over the existing record dictionary. No separate save.
 const EXERCISES = ["Подтягивания", "Отжимания", "Выход на две силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках", "Выход через одну", "Выход с раскачкой", "Выход на одной руке", "Флажок", "Подтягивания в переднем висе"]
 const GRIPS = ["Обычный хват", "Широкий хват", "Обратный хват"]
+const Progress = preload("res://progression.gd")
+const Catalog = preload("res://cosmetic_catalog.gd")
+const OVERVIEW = 0
+const RECORDS = 1
+const ACHIEVEMENTS = 2
+const HISTORY = 3
+const RANKING = 4
+const PAGE_SIZE = 12
+const TAB_NAMES = ["Обзор","Рекорды","Достижения","История","Рейтинг"]
+const GROUP_NAMES = ["Все","Тяга","Жим","Статика","Трюки"]
+const EX_GROUPS = [[0,2,9,17,18,19,21],[1,5,6],[3,4,10,11,12,13,14,15,16,20],[7,8]]
+const MUTED = "#a3a3a3"
+const GOLD = "#e5c777"
 var rows: Array = []
+var by_ex: Dictionary = {}
 var history: Array = []
 var history_records: Array = []
-var history_metric: OptionButton
 var details: Dictionary = {}
 var competitors: Array = []
-var mode: OptionButton
+var raw_records: Dictionary = {}
+var goals: Array = []
+var goal_titles: Dictionary = {}
+var completed_count: int = 0
+var body_kg: float = 0.0
+var training_seconds: float = 0.0
+var page: int = OVERVIEW
+var tabs: Array[Button] = []
+var page_title: Label
+var summary: Label
+var shell: PanelContainer
+var list: VBoxContainer
+var scroll: ScrollContainer
+var toolbar: HFlowContainer
+var search: LineEdit
+var category: OptionButton
+var goal_status: OptionButton
+var history_metric: OptionButton
+var filter: OptionButton
 var metric: OptionButton
 var load_filter: OptionButton
 var load_options: Array = []
-var filter: OptionButton
-var list: VBoxContainer
-var summary: Label
+var detail_ex: int = -1
+var expanded_goals: Dictionary = {}
+var record_group: int = 0
+var achievement_group: int = 0
+var status_filter: int = 0
+var page_offset: int = 0
+var history_offset: int = 0
+var ranking_offset: int = 0
+var search_query: String = ""
+var last_rank_key: Array = []
+var scroll_reset: bool = true
 
 static func record_rows(records: Dictionary) -> Array:
 	var unique := {}
@@ -92,250 +131,551 @@ static func rank_records(people: Array, ex: int, kg: float, grip_id: int, by_wei
 		return float(a["value"])>float(b["value"]))
 	return ranked
 
-func style(bg: String, edge: String, radius: int = 12) -> StyleBoxFlat:
+func style(bg: String, edge: String, radius: int = 8, padding: int = 12) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color(bg)
 	box.border_color = Color(edge)
 	box.set_border_width_all(1)
 	box.set_corner_radius_all(radius)
-	box.content_margin_left = 16
-	box.content_margin_right = 16
-	box.content_margin_top = 12
-	box.content_margin_bottom = 12
+	box.content_margin_left = padding
+	box.content_margin_right = padding
+	box.content_margin_top = padding
+	box.content_margin_bottom = padding
 	return box
 
-func text_label(parent: Node, value: String, size: int, color: String = "#f4f4f4") -> Label:
+func text_label(parent: Node, value: String, size: int = 16, color: String = "#f4f4f4") -> Label:
 	var item := Label.new()
 	item.text = value
 	item.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	item.add_theme_font_size_override("font_size", size)
-	item.add_theme_color_override("font_color", Color(color))
+	item.add_theme_font_size_override("font_size",size)
+	item.add_theme_color_override("font_color",Color(color))
+	item.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	parent.add_child(item)
 	return item
 
+func action(parent: Node,title: String,callback: Callable,primary: bool=false) -> Button:
+	var btn:=Button.new()
+	btn.text=title
+	btn.custom_minimum_size.y=36
+	btn.add_theme_stylebox_override("normal",style("#eeeeee" if primary else "#202020","#eeeeee" if primary else "#373737",7,8))
+	btn.add_theme_stylebox_override("hover",style("#dddddd" if primary else "#303030","#858585",7,8))
+	btn.add_theme_stylebox_override("pressed",style("#bcbcbc","#bbbbbb",7,8))
+	btn.add_theme_stylebox_override("focus",style("#24242400","#aaaaaa",7,8))
+	btn.add_theme_color_override("font_color",Color("#111111" if primary else "#f0f0f0"))
+	btn.add_theme_color_override("font_hover_color",Color("#111111" if primary else "#ffffff"))
+	btn.add_theme_color_override("font_pressed_color",Color("#111111"))
+	btn.pressed.connect(callback)
+	parent.add_child(btn)
+	return btn
+
+func stack(parent: Node,spacing: int=6) -> VBoxContainer:
+	var v:=VBoxContainer.new()
+	v.add_theme_constant_override("separation",spacing)
+	v.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	parent.add_child(v)
+	return v
+
+func card(parent: Node,bg: String="#181818") -> VBoxContainer:
+	var panel:=PanelContainer.new()
+	panel.add_theme_stylebox_override("panel",style(bg,"#2c2c2c",9,12))
+	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	parent.add_child(panel)
+	return stack(panel)
+
+func choice(parent: Node,items: Array,callback: Callable) -> OptionButton:
+	var option:=OptionButton.new()
+	option.fit_to_longest_item=false
+	option.custom_minimum_size=Vector2(185,36)
+	option.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	for title in items:
+		option.add_item(str(title))
+	option.item_selected.connect(callback)
+	parent.add_child(option)
+	return option
+
+func section(title: String,subtitle: String="") -> void:
+	text_label(list,title,20)
+	if not subtitle.is_empty():
+		text_label(list,subtitle,13,MUTED)
+
+func empty_state(title: String,description: String) -> void:
+	var v:=card(list)
+	text_label(v,title,20)
+	text_label(v,description,15,MUTED)
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	var shade := ColorRect.new()
+	mouse_filter=Control.MOUSE_FILTER_STOP
+	var shade:=ColorRect.new()
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.color = Color(0.0, 0.0, 0.0, 0.76)
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var panel := PanelContainer.new()
-	add_child(panel)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	panel.offset_left = 32
-	panel.offset_right = -32
-	panel.offset_top = 24
-	panel.offset_bottom = -24
-	panel.add_theme_stylebox_override("panel", style("#101010", "#343434"))
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 8)
-	panel.add_child(content)
-	var top := HBoxContainer.new()
+	shade.color=Color(0,0,0,0.82)
+	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	shell=PanelContainer.new()
+	add_child(shell)
+	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shell.offset_left=34
+	shell.offset_right=-34
+	shell.offset_top=22
+	shell.offset_bottom=-22
+	shell.add_theme_stylebox_override("panel",style("#101010","#303030",12,20))
+	var content:=stack(shell,12)
+	var top:=HBoxContainer.new()
 	content.add_child(top)
-	var heading := text_label(top, "ДНЕВНИК / ЛИЧНЫЕ РЕКОРДЫ", 26)
-	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var filters := HFlowContainer.new()
-	filters.add_theme_constant_override("h_separation",8)
-	filters.add_theme_constant_override("v_separation",6)
-	var close := Button.new()
-	close.text = "Закрыть [J]"
-	close.custom_minimum_size = Vector2(135, 40)
-	close.add_theme_stylebox_override("normal", style("#202020", "#555555", 8))
-	close.add_theme_stylebox_override("hover", style("#383838", "#cccccc", 8))
-	close.add_theme_stylebox_override("pressed", style("#171717", "#aaaaaa", 8))
-	close.pressed.connect(hide)
-	top.add_child(close)
-	summary = text_label(content, "", 15, "#bdbdbd")
-	mode = OptionButton.new()
-	for title in ["Рекорды по весам","Детальные рекорды","Соревнования двора","История прогресса"]:
-		mode.add_item(title)
-	mode.item_selected.connect(func(_index: int): rebuild_loads())
-	content.add_child(filters)
-	filters.add_child(mode)
-	filter = OptionButton.new()
-	filter.custom_minimum_size.y = 42
-	filter.add_item("Все упражнения")
-	for title in EXERCISES:
-		filter.add_item(title)
-	filter.add_theme_stylebox_override("normal", style("#191919", "#444444", 8))
-	filter.add_theme_stylebox_override("hover", style("#303030", "#aaaaaa", 8))
-	filter.item_selected.connect(func(_index: int): rebuild_loads())
-	filters.add_child(filter)
-	metric = OptionButton.new()
-	metric.add_item("Повторы / секунды на одинаковом весе")
-	metric.add_item("Максимальный вес")
-	metric.item_selected.connect(func(_index: int): rebuild_loads())
-	filters.add_child(metric)
-	load_filter = OptionButton.new()
-	load_filter.item_selected.connect(func(_index: int): render_rows())
-	filters.add_child(load_filter)
-	history_metric=OptionButton.new()
-	for title in ["Масса тела","Сила мышц","Выносливость мышц","Сила хвата","Взрывная сила","Мастерство","История личных рекордов"]:
-		history_metric.add_item(title)
-	history_metric.item_selected.connect(func(_index: int): rebuild_loads())
-	filters.add_child(history_metric)
-	history_metric.hide()
-	metric.hide()
-	load_filter.hide()
-	for choice in [mode,filter,metric,load_filter,history_metric]:
-		choice.fit_to_longest_item = false
-		choice.custom_minimum_size = Vector2(220,36)
-		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var heading:=stack(top,2)
+	text_label(heading,"ДНЕВНИК СПОРТСМЕНА",26)
+	text_label(heading,"Тренировки / личный прогресс",13,MUTED)
+	action(top,"Закрыть  [J / Esc]",hide)
+	var nav:=HBoxContainer.new()
+	nav.add_theme_constant_override("separation",5)
+	content.add_child(nav)
+	for i in range(TAB_NAMES.size()):
+		var btn:=action(nav,TAB_NAMES[i],select_page.bind(i))
+		btn.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size.y=42
+		tabs.append(btn)
+	var divider:=HSeparator.new()
+	content.add_child(divider)
+	page_title=text_label(content,"",22)
+	summary=text_label(content,"",14,MUTED)
+	toolbar=HFlowContainer.new()
+	toolbar.add_theme_constant_override("h_separation",8)
+	toolbar.add_theme_constant_override("v_separation",6)
+	content.add_child(toolbar)
+	category=choice(toolbar,GROUP_NAMES,change_category)
+	search=LineEdit.new()
+	search.placeholder_text="Поиск упражнения…"
+	search.clear_button_enabled=true
+	search.custom_minimum_size=Vector2(245,36)
+	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	search.text_changed.connect(change_search)
+	toolbar.add_child(search)
+	goal_status=choice(toolbar,["Ближайшие цели","Выполненные","Все достижения"],change_status)
+	filter=choice(toolbar,["Все упражнения"]+EXERCISES,func(_i: int): history_offset=0; ranking_offset=0; rebuild_loads())
+	metric=choice(toolbar,["Повторы / секунды","Максимальный вес"],func(_i: int): ranking_offset=0; rebuild_loads())
+	load_filter=choice(toolbar,[],func(_i: int): ranking_offset=0; render_rows())
+	history_metric=choice(toolbar,["История рекордов","Масса тела","Сила мышц","Выносливость мышц","Сила хвата","Взрывная сила","Мастерство"],func(_i: int): history_offset=0; rebuild_loads())
+	scroll=ScrollContainer.new()
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	content.add_child(scroll)
-	list = VBoxContainer.new()
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 7)
-	scroll.add_child(list)
-	text_label(content, "Засчитанные повторы и чистые удержания. Каждый вес и хват — отдельный рекорд.", 13, "#999999")
+	list=stack(scroll,8)
+	text_label(content,"J — дневник   ·   T — достижения   ·   Esc — закрыть",12,"#858585")
 	hide()
 
-func open_book(records: Dictionary, advanced: Dictionary = {}, people: Array = [], samples: Array = [], events: Array = []) -> void:
+static func goal_rows(records: Dictionary) -> Array:
+	var done: Dictionary=Progress.completed(records)
+	var nodes: Dictionary={}
+	for group in range(Progress.PATHS.size()):
+		for node in Progress.PATHS[group][1]:
+			var ready: bool=true
+			for dep in node[5]:
+				if not bool(done.get(dep,false)):
+					ready=false
+			nodes[node[0]]={"id":str(node[0]),"title":str(node[1]),"ex":int(node[2]),"kg":float(node[3]),"target":float(node[4]),"deps":node[5],"group":group,"done":bool(done.get(node[0],false)),"ready":ready,"best":Progress.best(records,int(node[2]),float(node[3]))}
+	var result: Array=[]
+	for id in Progress.PRIORITY:
+		if nodes.has(id):
+			result.append(nodes[id])
+	return result
+
+static func next_goals(all_goals: Array,limit: int=3) -> Array:
+	var result: Array=[]
+	for entry in all_goals:
+		if not entry.done and entry.ready:
+			result.append(entry)
+			if result.size()>=limit:
+				break
+	return result
+
+# Best displayed record is meaningful, not the greatest numerical value
+# across incomparable weights. Bench shows heaviest clean set; bodyweight
+# movements show reps/time with their actual load.
+static func featured_row(exercise_rows: Array,ex: int) -> Dictionary:
+	if exercise_rows.is_empty():
+		return {}
+	var best: Dictionary=exercise_rows[0]
+	for row in exercise_rows:
+		var prefer: bool=false
+		if ex==6:
+			prefer=float(row.kg)>float(best.kg) or (float(row.kg)==float(best.kg) and float(row.value)>float(best.value))
+		elif float(row.kg)==0.0 and float(best.kg)>0.0:
+			prefer=true
+		elif (float(row.kg)==0.0)==(float(best.kg)==0.0):
+			prefer=float(row.value)>float(best.value) or (float(row.value)==float(best.value) and float(row.kg)>float(best.kg))
+		if prefer:
+			best=row
+	return best
+
+func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samples: Array=[],events: Array=[],profile: Dictionary={},initial_page: int=OVERVIEW) -> void:
+	raw_records=records.duplicate()
 	history=clean_history(samples,false)
 	history_records=clean_history(events,true)
-	rows = record_rows(records)
-	details = clean_details(advanced)
-	competitors = people
-	mode.select(0)
+	rows=record_rows(records)
+	by_ex.clear()
+	for row in rows:
+		var ex: int=int(row.ex)
+		if not by_ex.has(ex):
+			by_ex[ex]=[]
+		by_ex[ex].append(row)
+	details=clean_details(advanced)
+	competitors=people
+	goals=goal_rows(records)
+	goal_titles.clear()
+	completed_count=0
+	for entry in goals:
+		goal_titles[entry.id]=entry.title
+		if entry.done:
+			completed_count+=1
+	body_kg=float(profile.get("mass",float(history[-1][1]) if not history.is_empty() else 0.0))
+	training_seconds=float(profile.get("training",float(history[-1][0]) if not history.is_empty() else 0.0))
+	record_group=0
+	achievement_group=0
+	status_filter=0
+	detail_ex=-1
+	expanded_goals.clear()
+	search_query=""
+	search.text=""
 	filter.select(0)
-	rebuild_loads()
+	history_metric.select(0)
+	metric.select(0)
+	last_rank_key=[]
+	load_options.clear()
+	select_page(initial_page)
 	show()
 
+func select_page(value: int) -> void:
+	page=clampi(value,OVERVIEW,RANKING)
+	detail_ex=-1
+	page_offset=0
+	history_offset=0
+	ranking_offset=0
+	for i in range(tabs.size()):
+		var active: bool=i==page
+		tabs[i].add_theme_stylebox_override("normal",style("#eeeeee" if active else "#202020","#eeeeee" if active else "#303030",7,8))
+		tabs[i].add_theme_stylebox_override("hover",style("#dddddd" if active else "#303030","#888888",7,8))
+		tabs[i].add_theme_color_override("font_color",Color("#151515" if active else "#dddddd"))
+		tabs[i].add_theme_color_override("font_hover_color",Color("#151515" if active else "#ffffff"))
+	category.clear()
+	var categories: Array=["Все","Тяга","Жим","Статика и трюки"] if page==ACHIEVEMENTS else GROUP_NAMES
+	for title in categories:
+		category.add_item(title)
+	category.select(achievement_group if page==ACHIEVEMENTS else record_group)
+	goal_status.select(status_filter)
+	if page==RANKING and filter.selected<=0:
+		filter.select(1)
+	rebuild_loads()
+
+func change_category(value: int) -> void:
+	if page==ACHIEVEMENTS:
+		achievement_group=value
+	else:
+		record_group=value
+	page_offset=0
+	render_rows()
+
+func change_status(value: int) -> void:
+	status_filter=value
+	page_offset=0
+	render_rows()
+
+func change_search(value: String) -> void:
+	search_query=value.strip_edges().to_lower()
+	page_offset=0
+	render_rows(false)
+
 func set_competitors(people: Array) -> void:
-	competitors = people
-	if visible and mode.selected == 2:
+	competitors=people
+	if visible and page==RANKING:
 		rebuild_loads()
 
 func rebuild_loads() -> void:
-	var board: bool = mode.selected == 2
-	history_metric.visible=mode.selected==3
-	filter.visible=mode.selected!=3 or history_metric.selected in [5,6]
-	metric.visible = board
-	load_filter.visible = board
+	var board: bool=page==RANKING
+	category.visible=page==ACHIEVEMENTS or (page==RECORDS and detail_ex<0)
+	search.visible=page==RECORDS and detail_ex<0
+	goal_status.visible=page==ACHIEVEMENTS
+	history_metric.visible=page==HISTORY
+	filter.visible=board or (page==HISTORY and history_metric.selected in [0,6])
+	metric.visible=board
+	load_filter.visible=board
+	toolbar.visible=page!=OVERVIEW and not (page==RECORDS and detail_ex>=0)
 	if board:
-		if filter.selected == 0:
+		if filter.selected<=0:
 			filter.select(1)
-		var ex: int = filter.selected-1
-		var prior: Array = load_options[load_filter.selected] if load_filter.selected>=0 and load_filter.selected<load_options.size() else []
+		var ex: int=filter.selected-1
+		var prior: Array=load_options[load_filter.selected] if load_filter.selected>=0 and load_filter.selected<load_options.size() else []
 		load_options.clear()
 		load_filter.clear()
-		var pairs: Dictionary = {}
-		var by_weight: bool = metric.selected==1
+		var pairs: Dictionary={}
+		var by_weight: bool=metric.selected==1
 		for person in competitors:
 			if not person is Dictionary or not person.get("records") is Dictionary:
 				continue
-			for row in record_rows(person["records"]):
-				if int(row["ex"])!=ex:
+			for row in record_rows(person.records):
+				if int(row.ex)!=ex:
 					continue
-				var kg: float = 0.0 if by_weight else float(row["kg"])
-				var gi: int = int(row["grip"])
-				pairs["%d:%d" % [roundi(kg*2.0),gi]] = [kg,gi]
-		load_options = pairs.values()
+				var kg: float=0.0 if by_weight else float(row.kg)
+				var gi: int=int(row.grip)
+				pairs["%d:%d"%[roundi(kg*2.0),gi]]=[kg,gi]
+		load_options=pairs.values()
 		load_options.sort_custom(func(a,b): return float(a[0])<float(b[0]) if a[0]!=b[0] else int(a[1])<int(b[1]))
 		for pair in load_options:
-			var caption: String = "Все веса" if by_weight else ("%.1f кг" % float(pair[0]) if ex==6 or float(pair[0])>0.0 else "Свой вес")
-			if ex==0:
-				caption += " · "+GRIPS[int(pair[1])]
-			load_filter.add_item(caption)
+			var title: String="Все веса" if by_weight else load_caption(ex,float(pair[0]),int(pair[1]))
+			if by_weight and ex==0:
+				title+=" · "+GRIPS[int(pair[1])]
+			load_filter.add_item(title)
 		if not load_options.is_empty():
 			load_filter.select(maxi(0,load_options.find(prior)))
 	render_rows()
 
-func render_rows() -> void:
+func render_rows(reset_scroll: bool=true) -> void:
+	var old_scroll: int=scroll.scroll_vertical
 	for child in list.get_children():
 		list.remove_child(child)
 		child.queue_free()
-	if mode.selected == 3:
-		render_history()
-		return
-	if mode.selected == 1:
-		render_details()
-		return
-	if mode.selected == 2:
-		render_board()
-		return
-	var shown := 0
-	var selected := filter.selected - 1
-	for row in rows:
-		var ex := int(row["ex"])
-		if selected >= 0 and selected != ex:
-			continue
-		shown += 1
-		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", style("#191919", "#303030", 8))
-		list.add_child(card)
-		var line := HBoxContainer.new()
-		card.add_child(line)
-		var left := VBoxContainer.new()
-		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_child(left)
-		text_label(left, EXERCISES[ex], 18)
-		var kg := float(row["kg"])
-		var detail := "%.1f кг · штанга" % kg if ex == 6 else ("Свой вес" if kg == 0.0 else "+%.1f кг" % kg)
-		if ex == 0:
-			detail += " / " + GRIPS[int(row["grip"])]
-		text_label(left, detail, 13, "#b5b5b5")
-		var value := float(row["value"])
-		var result_label := text_label(line, "%.1f с" % value if (ex in Balance.STATICS or ex == 9) else "%d повт." % roundi(value), 24)
-		result_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	summary.text = "%d рекордов · показано %d" % [rows.size(), shown]
-	if shown == 0:
-		text_label(list, "Пока нет рекордов. Выполни чистый повтор или удержание.", 18, "#aaaaaa")
+	page_title.text=TAB_NAMES[page]
+	match page:
+		OVERVIEW: render_overview()
+		RECORDS: render_records()
+		ACHIEVEMENTS: render_achievements()
+		HISTORY: render_history()
+		RANKING: render_board()
+	if reset_scroll:
+		scroll.scroll_vertical=0
+	else:
+		scroll.set_deferred("scroll_vertical",old_scroll)
 
-func detail_card(title: String, description: String) -> void:
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel",style("#191919","#303030",8))
-	list.add_child(card)
-	var v := VBoxContainer.new()
-	card.add_child(v)
-	text_label(v,title,18)
-	var info := text_label(v,description,14,"#d4d4d4")
-	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+func value_caption(ex: int,value: float) -> String:
+	return "%.1f с"%value if ex in Balance.STATICS or ex==9 else "%d повт."%roundi(value)
 
-func render_details() -> void:
-	var selected: int = filter.selected-1
-	var count: int = 0
-	for ex in range(EXERCISES.size()):
-		if selected>=0 and ex!=selected:
-			continue
-		var max_kg: float = -1.0
-		var best: float = 0.0
-		for row in rows:
-			if int(row["ex"])==ex:
-				max_kg = maxf(max_kg,float(row["kg"]))
-				best = maxf(best,float(row["value"]))
-		var d: Dictionary = details.get(str(ex),{})
-		if max_kg<0.0 and d.is_empty():
-			continue
-		count+=1
-		var hold: bool = ex==9 or ex in Balance.STATICS
-		var lines: PackedStringArray = []
-		if max_kg>=0.0:
-			lines.append("Лучший подход: %.1f с" % best if hold else "Лучший подход: %d повт." % roundi(best))
-			if Balance.max_weight(ex)>0.0:
-				lines.append("Макс. вес: %.1f кг" % max_kg)
-		if d.has("fastest"):
-			lines.append("Самый быстрый чистый подъём: %.2f с · %.1f кг" % [float(d["fastest"]),float(d.get("fastest_kg",0.0))])
-		if d.has("quality"):
-			lines.append("Лучшая техника подхода: %.1f%%" % (float(d["quality"])*100.0))
-		if d.has("relative"):
-			lines.append("Вес / масса тела: %.2f×" % float(d["relative"]))
-		if d.has("reps"):
-			lines.append("Всего чистых повторов: %d · тоннаж: %.1f кг" % [roundi(float(d["reps"])),float(d.get("volume",0.0))])
-		if d.has("hold"):
-			lines.append("Суммарное чистое удержание: %.1f с" % float(d["hold"]))
-		if d.has("sets"):
-			lines.append("Зачтённых подходов: %d" % roundi(float(d["sets"])))
-		if d.has("attempts"):
-			lines.append("Трюки подряд: %d · лучший ряд: %d · попыток: %d" % [roundi(float(d.get("streak",0.0))),roundi(float(d.get("best_streak",0.0))),roundi(float(d["attempts"]))])
-		detail_card(EXERCISES[ex],"\n".join(lines))
-	summary.text = "Детальная статистика · %d упражнений. Новые метрики считаются с обновления; тоннаж — внешний вес × повторы." % count
+func load_caption(ex: int,kg: float,grip_id: int,include_grip: bool=true) -> String:
+	var title: String="%.1f кг"%kg if ex==6 else ("Свой вес" if kg==0.0 else "+%.1f кг"%kg)
+	if ex==0 and include_grip:
+		title+=" · "+GRIPS[grip_id]
+	return title
+
+func stat(parent: Node,title: String,value: String,subtitle: String="") -> void:
+	var v:=card(parent)
+	text_label(v,title,13,MUTED)
+	text_label(v,value,26)
+	if not subtitle.is_empty():
+		text_label(v,subtitle,12,MUTED)
+
+func render_overview() -> void:
+	summary.text="Твой прогресс в одном месте. Подробности — во вкладках."
+	var stats:=HBoxContainer.new()
+	stats.add_theme_constant_override("separation",8)
+	list.add_child(stats)
+	stat(stats,"МАССА ТЕЛА","%.1f кг"%body_kg if body_kg>0.0 else "—")
+	stat(stats,"ТРЕНИРОВКИ","%.1f ч"%(training_seconds/3600.0) if training_seconds>=3600.0 else "%.0f мин"%(training_seconds/60.0))
+	stat(stats,"ДОСТИЖЕНИЯ","%d / %d"%[completed_count,goals.size()])
+	var cols:=HBoxContainer.new()
+	cols.add_theme_constant_override("separation",12)
+	list.add_child(cols)
+	var left:=stack(cols,8)
+	var right:=stack(cols,8)
+	text_label(left,"Ближайшие цели",20)
+	var upcoming: Array=next_goals(goals,3)
+	for entry in upcoming:
+		goal_card(left,entry,false)
+	if upcoming.is_empty():
+		text_label(left,"Все доступные цели выполнены.",16,MUTED)
+	action(left,"Все достижения",select_page.bind(ACHIEVEMENTS))
+	text_label(right,"Личные рекорды",20)
+	var count: int=0
+	for ex in [0,6,5,4,1,2,9]:
+		if by_ex.has(ex) and count<4:
+			record_line(right,ex,featured_row(by_ex[ex],ex))
+			count+=1
 	if count==0:
-		text_label(list,"Пока нет результатов.",18,"#aaaaaa")
+		text_label(right,"Здесь появятся твои первые рекорды.",16,MUTED)
+	action(right,"Все рекорды",select_page.bind(RECORDS))
+	if not history_records.is_empty():
+		var last: Array=history_records[-1]
+		var ex: int=int(last[1])
+		text_label(list,"Последний рекорд · "+EXERCISES[ex]+" — "+value_caption(ex,float(last[4])),15,GOLD)
+
+func record_line(parent: Node,ex: int,best: Dictionary) -> void:
+	var v:=card(parent)
+	var line:=HBoxContainer.new()
+	v.add_child(line)
+	var left:=stack(line,2)
+	text_label(left,EXERCISES[ex],17)
+	if not best.is_empty():
+		text_label(left,value_caption(ex,float(best.value)) if ex==6 else load_caption(ex,float(best.kg),int(best.grip)),13,MUTED)
+	else:
+		text_label(left,"Подробная статистика",13,MUTED)
+	var value: String="—"
+	if not best.is_empty():
+		value="%.1f кг"%float(best.kg) if ex==6 else value_caption(ex,float(best.value))
+	var result:=text_label(line,value,22)
+	result.autowrap_mode=TextServer.AUTOWRAP_OFF
+	action(line,"›",open_exercise.bind(ex)).custom_minimum_size.x=38
+
+func open_exercise(ex: int) -> void:
+	if page!=RECORDS:
+		select_page(RECORDS)
+	detail_ex=ex
+	page_offset=0
+	rebuild_loads()
+
+func render_records() -> void:
+	if detail_ex>=0:
+		render_exercise()
+		return
+	summary.text="%d упражнений с результатами · детали по нажатию"%by_ex.size()
+	var visible_ex: Array=[]
+	for ex in range(EXERCISES.size()):
+		if not by_ex.has(ex) and not details.has(str(ex)):
+			continue
+		if record_group>0 and ex not in EX_GROUPS[record_group-1]:
+			continue
+		if not search_query.is_empty() and not EXERCISES[ex].to_lower().contains(search_query):
+			continue
+		visible_ex.append(ex)
+	if visible_ex.is_empty():
+		empty_state("Пока нет результатов" if by_ex.is_empty() else "Ничего не найдено","Выполни чистый подход или измени фильтр.")
+		return
+	for ex in visible_ex:
+		record_line(list,ex,featured_row(by_ex.get(ex,[]),ex))
+
+func render_exercise() -> void:
+	var ex: int=detail_ex
+	page_title.text=EXERCISES[ex]
+	summary.text="Личные результаты · каждый вес и хват учитывается отдельно"
+	action(list,"‹ Все упражнения",select_page.bind(RECORDS))
+	var exercise_rows: Array=by_ex.get(ex,[])
+	var best: Dictionary=featured_row(exercise_rows,ex)
+	var d: Dictionary=details.get(str(ex),{})
+	var headline:=HBoxContainer.new()
+	list.add_child(headline)
+	var best_value: String="—" if best.is_empty() else ("%.1f кг"%float(best.kg) if ex==6 else value_caption(ex,float(best.value)))
+	stat(headline,"ЛИЧНЫЙ РЕКОРД",best_value,"" if best.is_empty() else (value_caption(ex,float(best.value)) if ex==6 else load_caption(ex,float(best.kg),int(best.grip))))
+	stat(headline,"ЗАЧТЁННЫЕ ПОДХОДЫ","%d"%int(d.sets) if d.has("sets") else "—")
+	stat(headline,"ЛУЧШАЯ ТЕХНИКА","%.0f%%"%(float(d.quality)*100.0) if d.has("quality") else "—")
+	section("Веса и хваты","%d отдельных результатов"%exercise_rows.size())
+	var begin: int=clampi(page_offset,0,maxi(0,exercise_rows.size()-1))
+	for row in exercise_rows.slice(begin,begin+PAGE_SIZE):
+		var line:=HBoxContainer.new()
+		list.add_child(line)
+		var caption:=text_label(line,load_caption(ex,float(row.kg),int(row.grip)),16)
+		caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		text_label(line,value_caption(ex,float(row.value)),18)
+		list.add_child(HSeparator.new())
+	pager(exercise_rows.size(),begin,func(value: int): page_offset=value; render_rows())
+	if exercise_rows.is_empty():
+		text_label(list,"Нет отдельных рекордов по весам.",14,MUTED)
+	if not d.is_empty():
+		section("Подробная статистика")
+		var descriptions: PackedStringArray=[]
+		if d.has("fastest"):
+			descriptions.append("Быстрейший подъём: %.2f с · %.1f кг"%[float(d.fastest),float(d.get("fastest_kg",0.0))])
+		if d.has("relative"):
+			descriptions.append("Вес / масса тела: %.2f×"%float(d.relative))
+		if d.has("reps"):
+			descriptions.append("Чистые повторы: %d · тоннаж: %.1f кг"%[int(d.reps),float(d.get("volume",0.0))])
+		if d.has("hold"):
+			descriptions.append("Суммарное удержание: %.1f с"%float(d.hold))
+		if d.has("attempts"):
+			descriptions.append("Трюки подряд: %d · лучшая серия: %d · попыток: %d"%[int(d.get("streak",0)),int(d.get("best_streak",0)),int(d.attempts)])
+		for line in descriptions:
+			text_label(list,line,15,MUTED)
+
+func pager(total: int,offset: int,callback: Callable) -> void:
+	if total<=PAGE_SIZE:
+		return
+	var nav:=HBoxContainer.new()
+	list.add_child(nav)
+	var prev:=action(nav,"‹ Назад",callback.bind(maxi(0,offset-PAGE_SIZE)))
+	prev.disabled=offset==0
+	var caption:=text_label(nav,"%d–%d из %d"%[offset+1,mini(total,offset+PAGE_SIZE),total],14,MUTED)
+	caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	var next:=action(nav,"Далее ›",callback.bind(mini(total-1,offset+PAGE_SIZE)))
+	next.disabled=offset+PAGE_SIZE>=total
+
+func progress_bar(parent: Node,value: float,target: float,done: bool=false) -> void:
+	var progress:=ProgressBar.new()
+	progress.custom_minimum_size.y=5
+	progress.max_value=maxf(1.0,target)
+	progress.value=clampf(value,0.0,progress.max_value)
+	progress.show_percentage=false
+	progress.add_theme_stylebox_override("background",style("#303030","#303030",3,0))
+	progress.add_theme_stylebox_override("fill",style(GOLD if done else "#d7d7d7",GOLD if done else "#d7d7d7",3,0))
+	parent.add_child(progress)
+
+func reward_names(id: String) -> Array:
+	var result: Array=[]
+	for group in range(Catalog.REQUIREMENTS.size()):
+		for item in range(Catalog.REQUIREMENTS[group].size()):
+			if str(Catalog.REQUIREMENTS[group][item])==id:
+				result.append(Catalog.ITEMS[group][item])
+	return result
+
+func toggle_goal(id: String) -> void:
+	expanded_goals[id]=not bool(expanded_goals.get(id,false))
+	render_rows(false)
+
+func goal_card(parent: Node,entry: Dictionary,expandable: bool=true) -> void:
+	var v:=card(parent)
+	var line:=HBoxContainer.new()
+	v.add_child(line)
+	var left:=stack(line,2)
+	text_label(left,("✓  " if entry.done else "")+str(entry.title),17,GOLD if entry.done else "#f4f4f4")
+	var unit: String="с" if int(entry.ex) in Balance.STATICS or int(entry.ex)==9 else "повт."
+	var current: float=minf(float(entry.best),float(entry.target))
+	text_label(left,"%s / %s %s"%[str(roundf(current*10.0)/10.0),str(entry.target),unit],13,MUTED)
+	if expandable:
+		action(line,"−" if bool(expanded_goals.get(entry.id,false)) else "+",toggle_goal.bind(str(entry.id))).custom_minimum_size.x=36
+	progress_bar(v,current,float(entry.target),bool(entry.done))
+	if expandable and bool(expanded_goals.get(entry.id,false)):
+		var preparation: PackedStringArray=[]
+		for dep in entry.deps:
+			preparation.append(str(goal_titles.get(dep,dep)))
+		if not preparation.is_empty():
+			text_label(v,"Подготовка: "+", ".join(preparation),13,MUTED)
+		var rewards: Array=reward_names(entry.id)
+		if not rewards.is_empty():
+			text_label(v,"Награда: "+", ".join(PackedStringArray(rewards)),13,GOLD if entry.done else MUTED)
+		text_label(v,"Выполнено" if entry.done else ("Можно выполнить сейчас" if entry.ready else "Подготовка рекомендуется, но не обязательна"),13,MUTED)
+
+func render_achievements() -> void:
+	summary.text="%d из %d выполнено · цели засчитываются автоматически"%[completed_count,goals.size()]
+	var stats:=HBoxContainer.new()
+	list.add_child(stats)
+	for group in range(Progress.PATHS.size()):
+		var count: int=0
+		for entry in goals:
+			if int(entry.group)==group and entry.done:
+				count+=1
+		var v:=card(stats)
+		text_label(v,str(Progress.PATHS[group][0]),14,MUTED)
+		text_label(v,"%d / %d"%[count,Progress.PATHS[group][1].size()],20)
+		progress_bar(v,float(count),float(Progress.PATHS[group][1].size()))
+	var visible_goals: Array=[]
+	for entry in goals:
+		if achievement_group>0 and int(entry.group)!=achievement_group-1:
+			continue
+		if status_filter==0 and (entry.done or not entry.ready):
+			continue
+		if status_filter==1 and not entry.done:
+			continue
+		visible_goals.append(entry)
+	if visible_goals.is_empty():
+		empty_state("Здесь пока пусто","Выбери другую категорию или посмотри все достижения.")
+		return
+	var start: int=clampi(page_offset,0,maxi(0,visible_goals.size()-1))
+	for entry in visible_goals.slice(start,start+PAGE_SIZE):
+		goal_card(list,entry)
+	pager(visible_goals.size(),start,func(value: int): page_offset=value; render_rows())
+
+func detail_card(title: String,description: String) -> void:
+	var v:=card(list)
+	var line:=HBoxContainer.new()
+	v.add_child(line)
+	var caption:=text_label(line,title,16)
+	caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	text_label(line,description,15,MUTED)
 
 func render_board() -> void:
 	var ex: int = maxi(0,filter.selected-1)
@@ -352,6 +692,7 @@ func render_board() -> void:
 	var place: int = 0
 	var last: float = -1.0
 	var my_result: float = -1.0
+	var ranking_start: int=clampi(ranking_offset,0,maxi(0,ranked.size()-1))
 	for i in range(ranked.size()):
 		var row: Dictionary = ranked[i]
 		var value: float = float(row["value"])
@@ -361,11 +702,13 @@ func render_board() -> void:
 		if row["name"]=="Ты":
 			my_result=value
 		var units: String = "%.1f кг" % value if by_weight else ("%.1f с" % value if ex==9 or ex in Balance.STATICS else "%d повт." % roundi(value))
-		detail_card("%d. %s" % [place,str(row["name"])],units)
+		if i>=ranking_start and i<ranking_start+PAGE_SIZE:
+			detail_card("%d. %s" % [place,str(row["name"])],units)
 	if not ranked.is_empty() and my_result>=0.0 and my_result<float(ranked[0]["value"]):
 		var difference: float = float(ranked[0]["value"])-my_result
 		var suffix: String = " кг" if by_weight else (" с" if ex==9 or ex in Balance.STATICS else " повт.")
 		detail_card("До лидера","%.1f%s до равенства" % [difference,suffix])
+	pager(ranked.size(),ranking_start,func(value: int): ranking_offset=value; render_rows())
 	if ranked.is_empty():
 		text_label(list,"Нет сопоставимых результатов.",18,"#aaaaaa")
 
@@ -435,10 +778,11 @@ class HistoryPlot extends Control:
 				draw_circle(coords[-1],3.5,colors[j%colors.size()])
 
 func render_history() -> void:
-	var metric_id: int = history_metric.selected
+	var metric_id: int = 6 if history_metric.selected==0 else history_metric.selected-1
 	var ex: int = filter.selected-1
 	summary.text="История с момента обновления · горизонтальная ось: минуты чистого игрового времени"
 	if metric_id==6:
+		summary.text="Последние личные рекорды · сначала новые"
 		var recent: Array = history_records.duplicate()
 		recent.reverse()
 		var count: int = 0
@@ -450,8 +794,10 @@ func render_history() -> void:
 			var variant: String = " · %.1f кг" % float(row[2]) if float(row[2])>0.0 else " · свой вес"
 			if id==0:
 				variant+=" · "+GRIPS[int(row[3])]
-			detail_card(EXERCISES[id]+variant,"%.1f мин тренировки · %s" % [float(row[0])/60.0,unit])
+			if count>=history_offset and count<history_offset+PAGE_SIZE:
+				detail_card(EXERCISES[id]+variant,"%.1f мин · %s" % [float(row[0])/60.0,unit])
 			count+=1
+		pager(count,history_offset,func(value: int): history_offset=value; render_rows())
 		if count==0:
 			text_label(list,"Новых рекордов пока нет.",18,"#aaaaaa")
 		return
