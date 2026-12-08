@@ -7,6 +7,9 @@ const OnlineClient = preload("res://online_client.gd")
 const RemoteAthlete = preload("res://remote_athlete.gd")
 const NPCCrowd = preload("res://npc_crowd.gd")
 var npc_crowd: NPCCrowd
+const NPCDialogue = preload("res://npc_dialogue.gd")
+var npc_dialogue: NPCDialogue
+var talk_button: Button
 const Athlete = preload("res://athlete.gd")
 const HeadAccessories = preload("res://head_accessories.gd")
 const Progression = preload("res://progression.gd")
@@ -632,6 +635,10 @@ func _process(delta: float) -> void:
 			humans.append(station_id)
 		npc_crowd.step(delta,humans)
 		update_racks()
+		if npc_dialogue.visible and not npc_crowd.can_converse(npc_dialogue.target_id,athlete.position,3.8):
+			npc_dialogue.close_dialogue()
+			toast="Спортсмен отошёл. Подойди снова, чтобы поговорить."
+			toast_time=3.0
 	if not is_instance_valid(online_connection):
 		return
 	if is_instance_valid(online_label):
@@ -663,7 +670,7 @@ func _process(delta: float) -> void:
 	var airborne := -1.0
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
-	var walking := net_walk_speed if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and death_time <= 0.0 and slip_time <= 0.0 else 0.0
+	var walking := net_walk_speed if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not npc_dialogue.visible and death_time <= 0.0 and slip_time <= 0.0 else 0.0
 	online_connection.send({"type": "state", "state": [
 		p.x, p.y, p.z, wrapf(athlete.rotation.y, -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
@@ -695,6 +702,16 @@ func _physics_process(delta: float) -> void:
 		if wardrobe_open:
 			athlete.walk(delta,0.0,growth)
 			recover_step(delta)
+		return
+	if npc_dialogue.visible:
+		last_e=Input.is_physical_key_pressed(KEY_E)
+		last_f=Input.is_physical_key_pressed(KEY_F)
+		last_f2=Input.is_physical_key_pressed(KEY_F2)
+		last_j=Input.is_physical_key_pressed(KEY_J)
+		last_t=Input.is_physical_key_pressed(KEY_T)
+		net_walk_speed=0.0
+		athlete.walk(delta,0.0,growth)
+		recover_step(delta)
 		return
 	if visual_settings.visible:
 		last_e = Input.is_physical_key_pressed(KEY_E)
@@ -1195,8 +1212,36 @@ func leave_to_menu() -> void:
 	set_physics_process(false)
 	return_to_menu.emit()
 
+func nearby_npc() -> int:
+	if not is_instance_valid(npc_crowd) or mounted or wardrobe_open or death_time>0.0 or slip_time>0.0 or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible:
+		return -1
+	return npc_crowd.nearest_conversation(athlete.position)
+
+func toggle_npc_dialogue() -> void:
+	if npc_dialogue.visible:
+		npc_dialogue.close_dialogue()
+		return
+	var id := nearby_npc()
+	if id<0:
+		if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not visual_settings.visible:
+			toast="Подойди ближе к спортсмену, чтобы поговорить [G]."
+			toast_time=2.5
+		return
+	preview_stage=-1
+	net_walk_speed=0.0
+	npc_dialogue.open_for(id,npc_crowd.conversation_data.bind(id),records)
+
 func _input(event: InputEvent) -> void:
 	if not session_ready:
+		return
+	if npc_dialogue.visible:
+		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_G or event.keycode==KEY_ESCAPE):
+			npc_dialogue.close_dialogue()
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_G:
+		toggle_npc_dialogue()
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_F3 or (visual_settings.visible and event.keycode == KEY_ESCAPE):
@@ -1593,6 +1638,8 @@ func build_hud() -> void:
 	e.button_up.connect(func(): effort_touch = false)
 	c.button_down.connect(func(): control_touch = true)
 	c.button_up.connect(func(): control_touch = false)
+	talk_button=button(bottom,"Поговорить [G]",toggle_npc_dialogue)
+	talk_button.hide()
 	var free_row := HBoxContainer.new()
 	bottom.add_child(free_row)
 	free_controls = free_row
@@ -1624,6 +1671,8 @@ func build_hud() -> void:
 	record_book = RecordBook.new()
 	root.add_child(record_book)
 	build_visual_settings(root)
+	npc_dialogue=NPCDialogue.new()
+	root.add_child(npc_dialogue)
 
 func build_visual_settings(root: Control) -> void:
 	visual_settings = ColorRect.new()
@@ -1760,6 +1809,11 @@ func refresh_hud() -> void:
 	else:
 		counter.text = "%s  ·  %.1f с  /  рекорд %.1f с" % [NAMES[exercise], hold_time, record]
 	status.text = message
+	var talk_id := nearby_npc()
+	talk_button.visible=talk_id>=0
+	if talk_id>=0:
+		var data: Dictionary=npc_crowd.conversation_data(talk_id)
+		talk_button.text="Поговорить: %s [G]" % str(data.profile.name)
 	recovery_label.text = ("Контроль: %.1f с до готовности" % control_cooldown if control_cooldown > 0.0 else "Контроль готов · гаси раскачку в нужный момент") if mounted else ("Усталость: %.0f%% · отдых ещё %.0f с" % [max_fatigue(), ceilf(max_fatigue() / REST_RECOVERY)] if resting else "Усталость: %.0f%% · пассивное восстановление" % max_fatigue())
 	performance_label.text = "Хват: %.1f / выносливость %.1f\nВзрывная сила: %.1f" % [grip_strength, grip_endurance, explosive_power]
 	motion_label.visible = mounted
