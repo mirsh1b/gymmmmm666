@@ -1375,10 +1375,12 @@ func arena_exit_point(i: int,origin: Vector3) -> Vector3:
 
 func evacuate_ring(i: int) -> void:
 	var a: Dictionary=agents[i]
-	if not ring_blocked(a.pos):
+	# Match the navigation grid's full body-clearance envelope. The smaller
+	# legacy threshold left idle residents in the 22 cm band beside the ropes.
+	if not ring_blocked(a.pos,RING_NAV_CLEARANCE):
 		return
 	var destination:=arena_exit_point(i,Vector3(a.pos))
-	if ring_blocked(destination):
+	if ring_blocked(destination,RING_NAV_CLEARANCE):
 		return
 	var moving: bool=str(a.phase) in ["walk","social_walk"] and not a.path.is_empty()
 	var goal: Vector3=a.path[-1] if moving else destination

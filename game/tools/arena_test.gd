@@ -84,6 +84,19 @@ func _run() -> void:
 		crowd.evacuate_ring(id)
 	check(not crowd.ring_blocked(stuck_a.pos) and not crowd.ring_blocked(stuck_b.pos),"Both overlapping legacy residents are evacuated")
 	check(Vector3(stuck_a.pos).distance_to(Vector3(stuck_b.pos))>=1.0,"Ring egress assigns distinct positions")
+	# A stationary legacy resident can sit outside the old fence threshold but
+	# still inside the larger navigation/body clearance, visibly clipping ropes.
+	var edge_saved: Dictionary=crowd.agents[29].duplicate(true)
+	for center in Wire.CENTERS:
+		var edge_npc: Dictionary=crowd.agents[29]
+		edge_npc.pos=Vector3(center)+Vector3(3.5,0,0)
+		edge_npc.phase="rest"
+		edge_npc.social_kind=""
+		edge_npc.station=-1
+		edge_npc.path=[]
+		crowd.evacuate_ring(29)
+		check(not crowd.ring_blocked(Vector3(edge_npc.pos),Wire.RADIUS+0.60),"Idle NPC inside navigation-only fence margin is evacuated")
+	crowd.agents[29]=edge_saved
 	# The corners of the square fence are outside the combat disk, but are
 	# still forbidden to walking NPCs.
 	var corner: Vector3=Wire.CENTERS[0]+Vector3(2.9,0,2.9)
