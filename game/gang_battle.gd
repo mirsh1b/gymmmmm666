@@ -67,8 +67,8 @@ func setup(parent:Node,roster:Array,selected:Array,c:Vector3,seed_value:int,west
 		actor.set_height_cm(p.get("height_cm",178))
 		var side_index:int=i if i<team_split else i-team_split
 		var side_size:int=team_split if i<team_split else ids.size()-team_split
-		var spacing:float=1.05 if practice else 1.5
-		var flank:float=1.40 if practice else 2.2
+		var spacing:float=0.88 if practice else 1.5
+		var flank:float=1.15 if practice else 2.2
 		if practice:
 			actor.set_meta("boxing_arena_center",center)
 		actor.position=center+Vector3(-flank if i<team_split else flank,0,(float(side_index)-float(side_size-1)*0.5)*spacing)
@@ -107,8 +107,9 @@ func accept_input(role:String,data:Dictionary)->void:
 	var attack:int=int(data.get("attack",0))
 	if attack in [F.QUICK,F.HEAVY,F.DODGE]:
 		human_attacks[i]=attack
-	if int(data.get("target",0))==1:
-		human_targets[i]=true
+	var target_steps:int=clampi(int(data.get("target",0)),0,5)
+	if target_steps>0:
+		human_targets[i]=mini(5,int(human_targets.get(i,0))+target_steps)
 
 func human_move(i:int,j:int)->Vector3:
 	var f:F=fighters[i]
@@ -134,31 +135,53 @@ func human_move(i:int,j:int)->Vector3:
 		dodge_directions.erase(i)
 	return direction*2.30*f.movement_factor()
 
+func next_enemy(i:int,previous:int)->int:
+	var first:int=team_split if i<team_split else 0
+	var last:int=ids.size() if i<team_split else team_split
+	var count:int=last-first
+	if count<=0:
+		return -1
+	for k in range(count):
+		var candidate:int=first+posmod(previous-first+1+k,count)
+		if fighters[candidate].state not in [F.KO,F.DOWN,F.GETUP]:
+			return candidate
+	return -1
+
 func target_for(i:int)->int:
 	var f:F=fighters[i]
 	if f.state in [F.KO,F.DOWN,F.GETUP]:
 		return -1
 	var previous:int=targets[i]
+	# Keep every Tab press queued, so a quick sequence can cycle through
+	# several opponents instead of collapsing into a single boolean.
 	if human_targets.has(i) and f.state==F.IDLE:
+		var steps:int=clampi(int(human_targets[i]),1,5)
 		human_targets.erase(i)
-		var first:int=team_split if i<team_split else 0
-		var last:int=ids.size() if i<team_split else team_split
-		for k in range(last-first):
-			var candidate:int=first+posmod(previous-first+1+k,last-first)
-			if fighters[candidate].state not in [F.KO,F.DOWN,F.GETUP]:
-				return candidate
+		var cursor:int=previous
+		for _step in range(steps):
+			var candidate:=next_enemy(i,cursor)
+			if candidate<0:
+				break
+			cursor=candidate
+		if cursor>=0 and cursor!=previous:
+			return cursor
 	if previous>=0 and previous<ids.size() and team_of(i)!=team_of(previous) and fighters[previous].state not in [F.KO,F.DOWN,F.GETUP]:
 		if f.state in [F.QUICK,F.HEAVY,F.DODGE] or actors[i].position.distance_to(actors[previous].position)<5.5:
 			return previous
 	var best:=-1
 	var score:=INF
-	for j in range(team_split if i<team_split else 0,ids.size() if i<team_split else team_split):
-		if fighters[j].state in [F.KO,F.DOWN,F.GETUP]: continue
+	var first:int=team_split if i<team_split else 0
+	var last:int=ids.size() if i<team_split else team_split
+	var team_size:int=team_split if i<team_split else ids.size()-team_split
+	var focus_pressure:float=2.25+float(team_size)*0.35
+	for j in range(first,last):
+		if fighters[j].state in [F.KO,F.DOWN,F.GETUP]:
+			continue
 		var assigned:=0
 		for k in range(0 if i<team_split else team_split,team_split if i<team_split else ids.size()):
 			if k!=i and fighters[k].state not in [F.KO,F.DOWN,F.GETUP] and int(targets[k])==j:
 				assigned+=1
-		var cost:float=actors[i].position.distance_to(actors[j].position)+float(assigned)*2.0
+		var cost:float=actors[i].position.distance_to(actors[j].position)+float(assigned)*focus_pressure
 		if cost<score:
 			score=cost
 			best=j
@@ -245,7 +268,7 @@ func coordinated_move(i:int,j:int,m:Vector3)->Vector3:
 func separate_group(dt:float)->void:
 	# Symmetric Jacobi correction removes update-order bias and allows
 	# backing away even when surrounded. Never push a downed body upright.
-	for iteration in range(2):
+	for iteration in range(4):
 		var corrections:Array[Vector3]=[]
 		corrections.resize(ids.size())
 		corrections.fill(Vector3.ZERO)
@@ -258,10 +281,10 @@ func separate_group(dt:float)->void:
 				var delta:Vector3=actors[i].position-actors[j].position
 				delta.y=0.0
 				var length:float=delta.length()
-				if length>=0.76:
+				if length>=0.78:
 					continue
 				var normal:Vector3=delta/length if length>0.0001 else Vector3.RIGHT.rotated(Vector3.UP,float(i+j))
-				var correction:Vector3=normal*minf(0.76-length,dt*4.0)*0.5
+				var correction:Vector3=normal*minf(0.78-length,0.36)*0.5
 				corrections[i]+=correction
 				corrections[j]-=correction
 		for i in range(ids.size()):

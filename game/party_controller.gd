@@ -6,7 +6,7 @@ const Wire=preload("res://arena_wire.gd")
 const Gangs=preload("res://gang_system.gd")
 const Origins=preload("res://npc_origins.gd")
 const F=preload("res://combat_fighter.gd")
-const MODES=["1v2","2v2","2v3"]
+const MODES=["1v2","2v2","2v3","3v3","3v4","4v4","4v5","5v5"]
 var game: Node
 var menu: PanelContainer
 var mode_select: OptionButton
@@ -76,8 +76,8 @@ func setup(owner:Node)->void:
 	menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	menu.offset_left=-245
 	menu.offset_right=245
-	menu.offset_top=-215
-	menu.offset_bottom=215
+	menu.offset_top=-240
+	menu.offset_bottom=240
 	var col:=VBoxContainer.new()
 	col.add_theme_constant_override("separation",8)
 	menu.add_child(col)
@@ -97,22 +97,22 @@ func setup(owner:Node)->void:
 	ready_button=make_button(col,"Готов",toggle_ready)
 	start_button=make_button(col,"Начать бой",start_selected)
 	leave_button=make_button(col,"Покинуть пати",func(): command("leave"))
-	make_label(col,"Тренировочные бои · без рейтинга и наград",13)
+	make_label(col,"Тренировочные бои · до 10 бойцов · пати: 2 игрока + NPC",13)
 	notice=make_label(col,"",13)
 	make_button(col,"Закрыть [P / Esc]",close_menu)
 	menu.hide()
 	board=PanelContainer.new()
 	add_child(board)
 	board.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	board.offset_left=-290
-	board.offset_right=290
+	board.offset_left=-390
+	board.offset_right=390
 	board.offset_top=14
-	board.offset_bottom=122
+	board.offset_bottom=158
 	var info:=VBoxContainer.new()
 	board.add_child(info)
-	board_text=make_label(info,"",17)
+	board_text=make_label(info,"",14)
 	board_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var hints:=make_label(info,"WASD — движение · ЛКМ / Q — удар · Shift — блок · Space — уклонение · Tab — цель · B / Esc — выход",13)
+	var hints:=make_label(info,"WASD — движение · ЛКМ / Q — удар · Shift — блок · Space — уклонение · Tab — смена цели · B / Esc — выход",12)
 	hints.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	board.hide()
 	refresh_menu()
@@ -198,13 +198,17 @@ func refresh_menu()->void:
 	if incoming:
 		status_label.text="Друг приглашает в пати."
 	elif joined:
-		status_label.text="Пати: 2 игрока · готово %d/2\n%s"%[ready.size(),"Ты — лидер" if is_leader else "Друг — лидер"]
+		var partner:String="guest" if role()=="host" else "host"
+		var own_ready:String="готов" if role() in ready else "не готов"
+		var partner_ready:String="готов" if partner in ready else "ожидает"
+		var selected_mode:String=MODES[clampi(mode_select.selected,0,MODES.size()-1)]
+		status_label.text="Пати: 2/2 · ты: %s · друг: %s\n%s · режим %s · до 10 бойцов"%[own_ready,partner_ready,"Ты — лидер" if is_leader else "Друг — лидер",selected_mode]
 	elif member:
 		status_label.text="Ожидание ответа друга…"
 	elif online() and not net_ready():
 		status_label.text="Для командных боёв нужен обновлённый сервер."
 	else:
-		status_label.text="Один игрок + NPC" if mode_select.selected>0 else "Один против двух NPC"
+		status_label.text="Соло с NPC · до 10 бойцов"
 	if not member and not incoming and net_ready():
 		status_label.text+="\nМожно пригласить друга."
 
@@ -236,8 +240,12 @@ func start_selected()->void:
 	if not available() or in_bout():
 		return
 	var mode:String=MODES[mode_select.selected]
-	var west:int=1 if mode=="1v2" else 2
-	var east:int=3 if mode=="2v3" else 2
+	var sides:PackedStringArray=mode.split("v")
+	if sides.size()!=2:
+		notice.text="Неверный формат боя."
+		return
+	var west:int=int(sides[0])
+	var east:int=int(sides[1])
 	var members:Array=state().get("members",[])
 	var human_count:int=2 if role() in members and members.size()==2 else 1
 	var ids:Array=candidates(west+east-human_count)
@@ -422,6 +430,16 @@ func publish()->void:
 func result_text(winner:int)->String:
 	return "Победа команды!" if winner==0 else ("Поражение команды." if winner==1 else ("Ничья." if winner==-1 else "Бой прерван."))
 
+func fighter_name(id:int)->String:
+	var own:int=-2 if role()=="guest" else -1
+	if id==own:
+		return "Ты"
+	if id<0:
+		return "Друг"
+	if id<game.combat.roster().size():
+		return Origins.display_name(game.combat.roster()[id],id)
+	return "Боец"
+
 func render_status(s:Dictionary)->void:
 	var frame:Array=s.get("frame",[])
 	var status:Array=s.get("status",[])
@@ -436,7 +454,7 @@ func render_status(s:Dictionary)->void:
 	for i in range(frame.size()):
 		var f:Array=frame[i]
 		var id:int=int(f[0])
-		var label_text:String="Ты" if id==own else ("Друг" if id<0 else Origins.display_name(game.combat.roster()[id],id))
+		var label_text:String=fighter_name(id)
 		var team:int=0 if i<split else 1
 		var condition:String="%d%%"%roundi(float(f[4])*100.0)
 		if status.size()==frame.size():
@@ -465,8 +483,7 @@ func render_status(s:Dictionary)->void:
 		var target_name:String="—"
 		if target>=0 and target<frame.size():
 			var target_id:int=int(frame[target][0])
-			if target_id>=0:
-				target_name=Origins.display_name(game.combat.roster()[target_id],target_id)
+			target_name=fighter_name(target_id)
 		board_text.text+="\nВыносливость %d%% · Цель: %s"%[roundi(float(status[own_index][0])*100.0),target_name]
 	if winner!=-2:
 		last_result=result_text(winner)

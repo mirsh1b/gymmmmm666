@@ -45,11 +45,13 @@ class PartyTest(unittest.TestCase):
         self.assertFalse(self.cmd("host","start",mode=mode,ids=[1,2,3][:3 if mode=="2v3" else 2]))
         self.assertTrue(self.cmd("guest","ready",value=True))
     def test_sizes_and_capacity(self):
-        for mode,split,count in (("1v2",1,2),("2v2",2,3),("2v3",2,4)):
+        for mode,split,total in (("1v2",1,3),("2v2",2,4),("2v3",2,5),("3v3",3,6),("3v4",3,7),("4v4",4,8),("4v5",4,9),("5v5",5,10)):
+            count=total-1
             self.assertTrue(self.cmd("host","start",mode=mode,ids=list(range(count))))
             s=self.w.arena_slots[0]
             self.assertEqual(s["split"],split)
             self.assertEqual(s["participants"],[-1]+list(range(count)))
+            self.assertEqual(len(s["participants"]),total)
             self.assertEqual(self.w.arena_claim("guest","player",[0],self.now),-1)
             self.assertEqual(self.w.arena_claim("host","player",[20],self.now),-1)
             self.assertFalse(self.w.arena_release("guest",0,s["token"]))
@@ -59,10 +61,23 @@ class PartyTest(unittest.TestCase):
         self.assertFalse(self.cmd("host","start",mode="2v3",ids=[1,1,2]))
         self.assertTrue(self.cmd("host","start",mode="2v3",ids=[1,2,3]))
         s=self.w.arena_slots[0]
-        self.assertEqual(s["participants"],[-1,-2,1,2,3])
+        self.assertEqual(s["participants"],[-1,-2,*range(1,9)])
+        self.assertEqual(s["split"],5)
+        self.assertEqual(len(s["participants"]),10)
         self.assertEqual(s["members"],["host","guest"])
         self.assertEqual(self.w.arena_claim("guest","player",[20],self.now),-1)
         self.assertEqual(self.w.arena_claim("host","npc",[20,21],self.now),1)
+    def test_full_five_by_five_party_capacity(self):
+        self.group("5v5")
+        self.assertFalse(self.cmd("guest","start",mode="5v5",ids=list(range(8))))
+        self.assertFalse(self.cmd("host","mode",mode="1v2"))
+        self.assertTrue(self.cmd("host","start",mode="5v5",ids=list(range(8))))
+        match=self.w.arena_slots[0]
+        self.assertEqual(match["split"],5)
+        self.assertEqual(match["participants"],[-1,-2,*range(8)])
+        self.assertEqual(len(match["participants"]),10)
+        self.assertFalse(self.cmd("guest","start",mode="5v5",ids=list(range(8))))
+
     def test_authority_sequence_input_and_result(self):
         self.group()
         self.assertTrue(self.cmd("host","start",mode="2v3",ids=[1,2,3]))
@@ -75,7 +90,9 @@ class PartyTest(unittest.TestCase):
         self.assertIsNone(self.w.party_input("guest",packet,self.now+0.05))
         self.assertIsNone(self.w.party_input("guest",{**packet,"seq":2,"move":[float("nan"),1]},self.now+0.1))
         self.assertIsNone(self.w.party_input("guest",{**packet,"seq":2,"attack":99},self.now+0.1))
-        self.assertIsNotNone(self.w.party_input("guest",{**packet,"seq":2},self.now+0.1))
+        self.assertIsNone(self.w.party_input("guest",{**packet,"seq":2,"target":6},self.now+0.1))
+        accepted_multi=self.w.party_input("guest",{**packet,"seq":2,"target":5},self.now+0.1)
+        self.assertEqual(accepted_multi["target"],5)
         frame=frame_packet(s)
         self.assertFalse(self.w.arena_frame("guest",frame,self.now))
         self.assertTrue(self.w.arena_frame("host",frame,self.now))
@@ -158,10 +175,10 @@ class PartySocketTest(unittest.IsolatedAsyncioTestCase):
         await self.command(host,"invite",lambda x:x["invite"]=="guest")
         await receive(guest,"party_state",lambda x:x["invite"]=="guest")
         await self.command(guest,"accept",lambda x:len(x["members"])==2)
-        await self.command(host,"mode",lambda x:x["mode"]=="2v3",mode="2v3")
+        await self.command(host,"mode",lambda x:x["mode"]=="5v5",mode="5v5")
         await self.command(host,"ready",lambda x:"host" in x["ready"],value=True)
         await self.command(guest,"ready",lambda x:len(x["ready"])==2,value=True)
-        await self.command(host,"start",lambda x:not x["ready"],mode="2v3",ids=[1,2,3])
+        await self.command(host,"start",lambda x:not x["ready"],mode="5v5",ids=list(range(1,9)))
         state=await receive(guest,"arena_state",lambda x:bool(x["slots"][0]))
         s=state["slots"][0]
         self.assertEqual(s["participants"],[-1,-2,1,2,3])
@@ -170,6 +187,7 @@ class PartySocketTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(relayed["role"],"guest")
         await host.send_json(frame_packet(s))
         latest=await receive(guest,"arena_state",lambda x:bool(x["slots"][0].get("frame")))
+        self.assertEqual(len(latest["slots"][0]["frame"]),10)
         self.assertEqual(latest["slots"][0]["frame"][1][0],-2)
         self.assertEqual(latest["slots"][0]["status"][1][1],2)
         await guest.close()

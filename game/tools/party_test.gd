@@ -28,7 +28,9 @@ func _run()->void:
 	g.set_physics_process(false)
 	g.arena.automatic=false
 	var original:Vector3=g.athlete.position
-	for mode in range(3):
+	var splits:Array=[1,2,2,3,3,4,4,5]
+	var totals:Array=[3,4,5,6,7,8,9,10]
+	for mode in range(g.party.MODES.size()):
 		# Make a deterministic pool of available residents.
 		for a in g.npc_crowd.agents:
 			a.phase="rest"
@@ -48,9 +50,8 @@ func _run()->void:
 			g.party.close_menu()
 			continue
 		var b=g.party.battle
-		var sizes:Array=[3,4,5]
-		check(b.ids.size()==int(sizes[mode]),"Correct number of actual fighters")
-		check(b.team_split==(1 if mode==0 else 2),"Correct team boundary")
+		check(b.ids.size()==int(totals[mode]),"Correct number of actual fighters")
+		check(b.team_split==int(splits[mode]),"Correct team boundary")
 		check(not g.athlete.visible and g.arena.occupied()==1,"Single player representation, single ring lease")
 		check(not g.combat.can_start(),"No concurrent solo bout")
 		var before:Vector3=b.actors[0].position
@@ -65,10 +66,22 @@ func _run()->void:
 		b.accept_input("local",{"seq":6,"move":[0,0],"guard":false,"attack":0,"target":1})
 		var changed:int=b.target_for(0)
 		check(changed>=b.team_split and changed!=initial,"Target switch selects an enemy")
+		b.targets[0]=changed
+		if mode==7:
+			b.accept_input("local",{"seq":7,"move":[0,0],"guard":false,"attack":0,"target":1})
+			b.accept_input("local",{"seq":8,"move":[0,0],"guard":false,"attack":0,"target":1})
+			var cycled:int=b.target_for(0)
+			check(cycled>=b.team_split and cycled!=changed,"Multiple target presses cycle through a five-person enemy team")
 		for i in range(b.ids.size()):
 			var j:int=b.target_for(i)
 			check(j<0 or b.team_of(i)!=b.team_of(j),"No friendly targeting")
 		check(b.frame().size()==b.status_frame().size(),"Frame and health/target state agree")
+		if mode==7:
+			var min_gap:float=INF
+			for i in range(b.ids.size()):
+				for j in range(i+1,b.ids.size()):
+					min_gap=minf(min_gap,b.actors[i].position.distance_to(b.actors[j].position))
+			check(min_gap>=0.70,"Ten-fighter formation avoids body stacking")
 		for i in range(b.ids.size()):
 			check(b.actors[i].position.distance_to(b.center)<=b.field_radius+0.001,"Fighters stay inside reserved ring")
 		for i in range(b.team_split,b.ids.size()):

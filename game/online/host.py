@@ -40,6 +40,8 @@ NPC_COUNT = 30
 STATION_CENTERS = ((0,0),(2.75,0),(-3.7,.6),(0,-8.5),(2.75,-8.5),(-3.7,-7.9),(0,-13),(2.75,-13),(-3.7,-12.4))
 STATION_TYPES = (0,5,6,0,5,6,0,5,6)
 ROLES = ("host", "guest")
+# Two authenticated game clients can field teams of up to five fighters each.
+PARTY_SIZES = {"1v2":(1,2),"2v2":(2,2),"2v3":(2,3),"3v3":(3,3),"3v4":(3,4),"4v4":(4,4),"4v5":(4,5),"5v5":(5,5)}
 MAX_SAVE_BYTES = 524_288
 SHA = re.compile(r"[a-f0-9]{40}")
 ASSET = re.compile(r"[A-Za-z0-9_.-]+")
@@ -840,7 +842,7 @@ class World:
             self.party={"leader":"","members":[],"invite":"","ready":[],"mode":"2v2"}
         elif action=="mode":
             mode=data.get("mode")
-            if p["leader"]!=role or mode not in ("2v2","2v3") or self.party_match(role):
+            if p["leader"]!=role or mode not in PARTY_SIZES or mode=="1v2" or self.party_match(role):
                 return False,"Только лидер выбирает режим группы."
             p["mode"]=mode
             p["ready"]=[]
@@ -854,7 +856,7 @@ class World:
                 p["ready"].remove(role)
         elif action=="start":
             mode=data.get("mode")
-            sizes={"1v2":(1,2),"2v2":(2,2),"2v3":(2,3)}
+            sizes=PARTY_SIZES
             if not isinstance(mode,str) or mode not in sizes or not self.party_available(role) or p["invite"]==role:
                 return False,"Режим недоступен."
             members=[role]
@@ -919,7 +921,7 @@ class World:
         if (type(seq) is not int or not self.party_input_marks.get((match["token"],role),-1)<seq<=2147483647
                 or not isinstance(move,list) or len(move)!=2 or not all(number(v,-1,1) for v in move)
                 or type(action) is not int or action not in (0,1,2,3) or type(guard) is not bool
-                or type(target) is not int or target not in (0,1)):
+                or type(target) is not int or not 0<=target<=5):
             return None
         key=(match["token"],role)
         if now-self.party_input_times.get(key,-1e9)<0.025:

@@ -77,8 +77,8 @@ func _run()->void:
 		if not await wait_for(func():return net.party_state.get("members",[]).size()==2,"guest joins"):
 			await finish()
 			return
-		game.party.command("mode",{"mode":"2v3"})
-		if not await wait_for(func():return net.party_state.get("mode","")=="2v3","mode confirmed"):
+		game.party.command("mode",{"mode":"5v5"})
+		if not await wait_for(func():return net.party_state.get("mode","")=="5v5","mode confirmed"):
 			await finish()
 			return
 		game.party.command("ready",{"value":true})
@@ -96,7 +96,7 @@ func _run()->void:
 			await finish()
 			return
 		var b=game.party.battle
-		check(b.ids.size()==5 and b.team_split==2 and b.human_roles.size()==2,"five fighters, two controlled humans")
+		check(b.ids.size()==10 and b.team_split==5 and b.human_roles.size()==2,"ten fighters, two controlled humans, five per team")
 		var guest_index:int=b.ids.find(-2)
 		if not await wait_for(func():return b.human_marks.has(guest_index) and b.fighters[guest_index].attacks_started>0,"guest input starts real fighter attack",25.0):
 			await finish()
@@ -122,7 +122,7 @@ func _run()->void:
 		if not await wait_for(func():return game.party.in_bout(),"guest enters same bout"):
 			await finish()
 			return
-		if not await wait_for(func():return net.arena_slots[game.party.match_slot].get("frame",[]).size()==5,"five real synchronized actor frames"):
+		if not await wait_for(func():return net.arena_slots[game.party.match_slot].get("frame",[]).size()==10,"ten real synchronized actor frames"):
 			await finish()
 			return
 		check(game.party.battle==null,"guest does not simulate duplicate damage")
