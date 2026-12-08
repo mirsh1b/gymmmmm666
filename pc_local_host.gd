@@ -40,8 +40,15 @@ static func addresses() -> Array[String]:
 func helper_path() -> String:
 	return OS.get_executable_path().get_base_dir().path_join("DvorServer.exe")
 
+func source_python() -> String:
+	# Explicit opt-in from the source launcher; exported builds always use
+	# their bundled helper, never an arbitrary Python on PATH.
+	if not OS.has_feature("editor"): return ""
+	var path:=OS.get_environment("DVOR_SOURCE_PYTHON")
+	return path if not path.is_empty() and FileAccess.file_exists(path) and FileAccess.file_exists("res://online/embedded_host.py") else ""
+
 func available() -> bool:
-	return OS.get_name()=="Windows" and not OS.has_feature("web") and FileAccess.file_exists(helper_path())
+	return OS.get_name()=="Windows" and not OS.has_feature("web") and (FileAccess.file_exists(helper_path()) or not source_python().is_empty())
 
 func launch(address: String,port: int) -> String:
 	if state!="idle":
@@ -58,7 +65,11 @@ func launch(address: String,port: int) -> String:
 	if DirAccess.make_dir_recursive_absolute(control)!=OK:
 		return "Не удалось создать папку сервера."
 	var args:=PackedStringArray(["--bind",address,"--port",str(port),"--revision",build,"--data",root.path_join("world"),"--control",control,"--parent",str(OS.get_process_id())])
-	pid=OS.create_process(helper_path(),args,false)
+	var executable:=helper_path()
+	if not FileAccess.file_exists(executable):
+		executable=source_python()
+		args.insert(0,ProjectSettings.globalize_path("res://online/embedded_host.py"))
+	pid=OS.create_process(executable,args,false)
 	if pid<=0:
 		cleanup()
 		return "Не удалось запустить DvorServer.exe."
@@ -117,6 +128,8 @@ func _process(dt: float) -> void:
 			request_stop()
 			failed.emit("Сервер не запустился. Проверь выбранный IP, порт и защитник Windows.")
 			return
+	if state=="stopping" and elapsed>8.0 and pid>0 and OS.is_process_running(pid):
+		OS.kill(pid)
 	if pid>0 and not OS.is_process_running(pid):
 		var expected:=state=="stopping"
 		cleanup()
