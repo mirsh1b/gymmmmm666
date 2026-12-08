@@ -49,14 +49,40 @@ func cylinder(parent: Node3D, radius: float, length: float, color: Color) -> Mes
 	parent.add_child(node)
 	return node
 
+# Continuous tapered torso mesh with smooth normals; individual muscle
+# overlays follow its orientation and deform independently.
+func torso_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings := [[-0.50, 0.04], [-0.46, 0.50], [-0.30, 0.72], [-0.08, 0.92], [0.14, 1.0], [0.34, 0.88], [0.46, 0.62], [0.50, 0.04]]
+	var segments := 32
+	for i in range(rings.size() - 1):
+		for j in range(segments):
+			var a := TAU * float(j) / segments
+			var b := TAU * float(j + 1) / segments
+			var low := float(rings[i][1]) * 0.5
+			var high := float(rings[i+1][1]) * 0.5
+			var y0 := float(rings[i][0])
+			var y1 := float(rings[i+1][0])
+			var p0 := Vector3(cos(a)*low, y0, sin(a)*low)
+			var p1 := Vector3(cos(b)*low, y0, sin(b)*low)
+			var p2 := Vector3(cos(a)*high, y1, sin(a)*high)
+			var p3 := Vector3(cos(b)*high, y1, sin(b)*high)
+			for p in [p0,p1,p2,p1,p3,p2]:
+				st.add_vertex(p)
+	st.generate_normals()
+	st.index()
+	return st.commit()
+
 func _ready() -> void:
 	for n in ["ribcage", "waist", "neck", "head", "nose"]:
 		make_part(n, skin)
+	parts["ribcage"].mesh = torso_mesh()
 	make_part("hair", hair)
 	make_part("pelvis", dark)
 	make_part("belt", Color("#191e22"))
 	for suffix in ["_l", "_r"]:
-		for n in ["pec", "lat", "delt", "upper", "bicep", "tricep", "fore", "hand", "ear", "oblique"]:
+		for n in ["pec", "lat", "delt", "upper", "bicep", "tricep", "fore", "hand", "ear", "oblique", "thumb", "fingers", "calf", "kneecap"]:
 			make_part(n + suffix, skin_light if n in ["pec", "delt", "bicep"] else skin)
 		for n in ["thigh", "short"]:
 			make_part(n + suffix, dark)
@@ -175,7 +201,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		hip = Vector3(0, 0.64 + p * 0.46, 0.10)
 		shoulder = hip + Vector3(0, 0.52, -0.12 * (1.0 - p))
 		knee = hip + Vector3(0, -0.35, 0.20)
-		ankle = knee + Vector3(0, -0.33, 0.22)
+		ankle = knee + Vector3(0, -0.20, 0.25)
 		head = shoulder + Vector3(0, 0.22, 0)
 		hand = Vector3(0, 1.2, 0)
 		hand_width = 0.35
@@ -261,6 +287,8 @@ func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ank
 		if ex == 0 and grip == 2:
 			wrist_q = wrist_q * Quaternion(Vector3.UP, PI)
 		joint("hand" + suffix, h, Vector3(0.082, 0.10, 0.073), wrist_q)
+		joint("fingers" + suffix, h + wrist_q * Vector3(0, 0.035, -0.024), Vector3(0.075, 0.038, 0.046), wrist_q)
+		joint("thumb" + suffix, h + wrist_q * Vector3(-side * 0.032, 0.005, -0.026), Vector3(0.031, 0.059, 0.032), wrist_q)
 		joint("oblique" + suffix, hip.lerp(shoulder, 0.30) + x * 0.10 + front * 0.052, Vector3(0.10 + core * 0.035, 0.20, 0.075 + core * 0.025), q)
 		for j in range(3):
 			joint("abs" + str(j) + suffix, hip + up * (0.15 + j * 0.072) + x * 0.046 + front * (0.073 + core * 0.018), Vector3(0.086 + core * 0.025, 0.076, 0.055 + core * 0.024), q)
@@ -269,6 +297,8 @@ func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ank
 		limb("thigh" + suffix, hip + x * 0.105, k, 0.15 + core * 0.035)
 		limb("short" + suffix, hip + x * 0.105, hip.lerp(k, 0.68), 0.16 + core * 0.035)
 		limb("shin" + suffix, k, a, 0.105)
+		limb("calf" + suffix, k.lerp(a, 0.14) - front * 0.025, k.lerp(a, 0.70) - front * 0.025, 0.102 + core * 0.013)
+		joint("kneecap" + suffix, k + front * 0.018, Vector3(0.105, 0.12, 0.095))
 		joint("foot" + suffix, a + Vector3(0, -0.025, -0.055), Vector3(0.12, 0.11, 0.235))
 
 func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: bool) -> void:
