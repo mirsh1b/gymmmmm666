@@ -196,7 +196,7 @@ func ring_detail() -> void:
 		var half:=3.0 if center.x>0 else 3.2
 		for side in [-1,1]:
 			for end in [-1,1]:
-				var corner:=center+Vector3(float(side)*half,0.88,float(end)*half)
+				var corner: Vector3=center+Vector3(float(side)*half,0.88,float(end)*half)
 				piece(corner,Vector3(0.21,0.92,0.21),Color("#953f38") if side<0 else Color("#385c83"),5)
 			piece(center+Vector3(float(side)*2.65,0.041,0),Vector3(0.045,0.008,5.3),LIGHT)
 			piece(center+Vector3(0,0.041,float(side)*2.65),Vector3(5.3,0.008,0.045),LIGHT)
