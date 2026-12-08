@@ -62,15 +62,19 @@ static func track(clip: Array,t: float,channel: int) -> Vector3:
 	var u3:=u2*u
 	return a*(2.0*u3-3.0*u2+1.0)+m0*(u3-2.0*u2+u)+b*(-2.0*u3+3.0*u2)+m1*(u3-u2)
 
+# Small, non-repeating weight transfers: soles stay planted at rest.
+# All upper-body targets follow the same breathing / balance channels.
 static func stance(clock: float,movement: float,travel: Vector3,phase: float) -> Dictionary:
-	var breath := sin(clock*3.0)*0.008
-	var sway := sin(clock*1.65)*0.009
-	var bounce: float = sin(phase*TAU*2.0-0.60)*smoothstep(0.10,1.8,movement)
 	var moving := smoothstep(0.02,1.55,movement)
 	var direction := travel.limit_length(1.0)
-	var hips := Vector3(sway+direction.x*0.030*moving,0.884+breath-0.023*moving+0.013*bounce,0.016+direction.z*0.032*moving)
-	var shoulders := hips+Vector3(-sway*0.5-direction.x*0.012*moving,0.47,-0.060+direction.z*0.012*moving)
-	var head := shoulders+Vector3(-sway*0.4-direction.x*0.012*moving,0.274,-0.032)
+	var breath := sin(clock*2.7)*0.009
+	var weight := (sin(clock*1.35)*0.65+sin(clock*0.83)*0.35)*(1.0-moving)
+	var bounce := sin(phase*TAU*2.0-0.60)*moving
+	var step_weight := sin(phase*TAU)*moving
+	var hips := Vector3(weight*0.024+step_weight*0.012+direction.x*0.030*moving,0.884+breath-0.023*moving+0.009*bounce,0.016-weight*0.014+direction.z*0.032*moving)
+	var shoulders := hips+Vector3(-weight*0.012-direction.x*0.012*moving,0.47+breath*0.20,-0.060+direction.z*0.012*moving)
+	var head := shoulders+Vector3(-weight*0.008-direction.x*0.012*moving,0.274-breath*0.35,-0.032)
+	var upper_offset := shoulders-Vector3(0,1.354,-0.044)
 	var ankles: Array=[]
 	var knees: Array=[]
 	var pitches: Array=[]
@@ -79,39 +83,48 @@ static func stance(clock: float,movement: float,travel: Vector3,phase: float) ->
 		var cycle := fposmod(phase+float(i)*0.5,1.0)
 		var swing := clampf((cycle-0.61)/0.39,0.0,1.0)
 		var stride := lerpf(0.14,0.25,moving)*moving*(1.0-0.58*absf(direction.x))
-		var displacement := lerpf(stride,-stride,cycle/0.61) if cycle<0.61 else lerpf(-stride,stride,smoothstep(0.0,1.0,swing))
-		var lift := sin(PI*swing)*lerpf(0.046,0.067,absf(direction.z))*moving
-		var pitch := (-0.19*sin(PI*clampf(cycle/0.61,0.0,1.0)) if cycle<0.61 else 0.12*sin(PI*swing))*moving
+		# Smooth endpoints avoid the hard reversal between support and swing.
+		var displacement := lerpf(stride,-stride,smoothstep(0.0,0.61,cycle)) if cycle<0.61 else lerpf(-stride,stride,smoothstep(0.0,1.0,swing))
+		var arc := sin(PI*swing)
+		var lift := arc*arc*lerpf(0.046,0.067,absf(direction.z))*moving
+		var pitch := (-0.19*sin(PI*clampf(cycle/0.61,0.0,1.0)) if cycle<0.61 else 0.12*arc)*moving
 		var foot := Vector3(side*0.165,0.074+lift,-0.23 if i==0 else 0.18)+direction*displacement
 		foot.x=side*maxf(0.095,foot.x*side)
 		ankles.append(foot)
-		knees.append(Vector3(side*0.145,0.47,-0.19 if i==0 else -0.015)+direction*displacement*0.42)
+		knees.append(Vector3(side*0.145+weight*0.012,0.47+breath*0.35-side*weight*0.008,-0.19 if i==0 else -0.015)+direction*displacement*0.42)
 		pitches.append(pitch+(-0.08 if i==1 else 0.0))
 	return {"hip":hips,"shoulder":shoulders,"head":head,"knees":knees,"ankles":ankles,
-		"hands":[Vector3(-0.15,1.48+breath,-0.30),Vector3(0.15,1.46+breath,-0.255)],
-		"pitch":pitches,"twist":-0.18,
-		"gait":{"pelvis_yaw":-0.13+0.035*direction.x*moving,"pelvis_roll":-0.025*direction.x*moving,"foot_yaws":[0.09,-0.30],
+		"hands":[Vector3(-0.15,1.48,-0.30)+upper_offset+Vector3(0,sin(clock*3.1)*0.004,0),Vector3(0.15,1.46,-0.255)+upper_offset+Vector3(0,sin(clock*2.2)*0.004,0)],
+		"pitch":pitches,"twist":-0.18+weight*0.045-step_weight*0.022,
+		"gait":{"pelvis_yaw":-0.13+weight*0.035+0.035*direction.x*moving,"pelvis_roll":-weight*0.018-0.025*direction.x*moving,"foot_yaws":[0.09,-0.30],
 		"arm_poles":[Vector3(-0.30,-0.92,0.32),Vector3(0.30,-0.92,0.32)],
 		"hand_axes":[Vector3(0,0.87,-0.49).normalized(),Vector3(0,0.87,-0.49).normalized()],
 		"hand_palms":[Vector3(0.8,0.0,0.5),Vector3(-0.8,0.0,0.5)],
-		"curl":0.98,"head_yaw":0.025}}
+		"curl":0.98,"head_yaw":0.025-weight*0.025}}
 
-static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3.FORWARD,phase: float=0.0) -> Dictionary:
+# Guard is an additive layer, not a separate full-body animation.
+# Toggling it never resets foot contacts, step phase or the attack timeline.
+static func guard_layer(p: Dictionary,weight: float) -> void:
+	var w := clampf(weight,0.0,1.0)
+	p.hip+=Vector3(0,-0.027,0.018)*w
+	p.shoulder+=Vector3(0,-0.038,-0.015)*w
+	p.head+=Vector3(0,-0.064,-0.040)*w
+	p.twist-=0.075*w
+	var gait: Dictionary=p.gait
+	for i in range(2):
+		var side := -1.0 if i==0 else 1.0
+		p.hands[i]=Vector3(p.hands[i])+Vector3(-side*0.025,0.06 if i==0 else 0.07,0.04 if i==0 else 0.01)*w
+		gait.arm_poles[i]=Vector3(gait.arm_poles[i]).lerp(Vector3(side*0.10,-0.98,0.25),w)
+		gait.hand_axes[i]=Vector3(gait.hand_axes[i]).lerp(Vector3(-side*0.10,0.96,-0.26).normalized(),w).normalized()
+		gait.hand_palms[i]=Vector3(gait.hand_palms[i]).lerp(Vector3(-side*0.95,0.0,0.20),w).normalized()
+
+static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3.FORWARD,phase: float=0.0,guard_weight: float=-1.0) -> Dictionary:
 	var action: int=fighter.state
 	var p:=stance(clock,movement if action in [Fighter.IDLE,Fighter.DODGE] else 0.0,travel,phase)
 	var gait: Dictionary=p.gait
-	if fighter.guarding:
-		# Tight shell: chin behind the knuckles, elbows close to ribs.
-		# Keep the entire guard attached to the breathing torso.
-		var breathing: float = sin(clock*3.0)*0.008
-		p.hip+=Vector3(0,-0.027,0.018)
-		p.shoulder+=Vector3(0,-0.038,-0.015)
-		p.head+=Vector3(0,-0.064,-0.040)
-		p.twist-=0.075
-		p.hands=[Vector3(-0.13,1.54+breathing,-0.26),Vector3(0.12,1.53+breathing,-0.245)]
-		gait.arm_poles=[Vector3(-0.10,-0.98,0.25),Vector3(0.10,-0.98,0.25)]
-		gait.hand_axes=[Vector3(0.10,0.96,-0.26).normalized(),Vector3(-0.10,0.96,-0.26).normalized()]
-		gait.hand_palms=[Vector3(0.95,0.0,0.20),Vector3(-0.95,0.0,0.20)]
+	var guard := float(fighter.guarding) if guard_weight<0.0 else clampf(guard_weight,0.0,1.0)
+	if action==Fighter.IDLE:
+		guard_layer(p,guard)
 	elif action in [Fighter.QUICK,Fighter.HEAVY]:
 		var clip:=clip_for(fighter)
 		var t:=clip_time(fighter)
@@ -127,11 +140,11 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 		p.twist+=angles.y
 		gait.pelvis_roll=angles.z
 		gait.head_yaw=-float(p.twist)*0.12
-		p.hands[arm]=track(clip,t,4)+Vector3(0,sin(clock*3.0)*0.008,0)
+		p.hands[arm]=Vector3(p.hands[arm])+track(clip,t,4)-Vector3(clip[0][4])
 		gait.arm_poles[arm]=track(clip,t,5)
 		gait.hand_axes[arm]=track(clip,t,6).normalized()
 		gait.hand_palms[arm]=Vector3(gait.hand_palms[arm]).lerp(Vector3(-side*0.18,-0.97,0.12),envelope).normalized()
-		p.hands[other]=Vector3(p.hands[other]).lerp(Vector3(-side*0.125,1.54,-0.245)+Vector3(0,sin(clock*3.0)*0.008,0),envelope)
+		p.hands[other]=Vector3(p.hands[other]).lerp(Vector3(p.hands[other])+Vector3(side*0.025,0.06,0.035),envelope)
 		gait.arm_poles[other]=Vector3(gait.arm_poles[other]).lerp(Vector3(-side*0.12,-0.96,0.28),envelope)
 		gait.hand_axes[other]=Vector3(gait.hand_axes[other]).lerp(Vector3(0,0.97,-0.24),envelope).normalized()
 		var foot:=track(clip,t,7)
@@ -190,8 +203,8 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 		p.hands[1]=Vector3(p.hands[1]).lerp(Vector3(0.19,1.40,-0.13),recoil*amount)
 	# A tired guard settles slightly, without changing any strike timing.
 	var tired:=1.0-smoothstep(0.12,0.68,float(fighter.stamina)/maxf(float(fighter.max_stamina),1.0))
-	if action==Fighter.IDLE and not fighter.guarding:
-		var slump:=tired*(0.78+0.22*sin(clock*4.2))
+	if action==Fighter.IDLE:
+		var slump:=tired*(0.78+0.22*sin(clock*4.2))*(1.0-guard)
 		p.shoulder.y-=0.025*slump
 		p.head.y-=0.022*slump
 		for i in range(2):
@@ -382,7 +395,7 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 	if actor.has_meta("boxing_getup_source"):
 		actor.remove_meta("boxing_getup_source")
 	var entering: bool=actor.motion_mode!=-4
-	var key: int=int(fighter.state)*4+int(fighter.guarding)*2+(1 if fighter.side>0 and fighter.state==Fighter.QUICK else 0)
+	var key: int=int(fighter.state)*4+(1 if fighter.side>0 and fighter.state==Fighter.QUICK else 0)
 	var previous_age: float=float(actor.get_meta("boxing_age",-1.0))
 	var restarted: bool=fighter.state!=Fighter.IDLE and float(fighter.age)+0.0001<previous_age
 	var changed: bool=entering or restarted or int(actor.get_meta("combat_pose_state",-1))!=key
@@ -402,7 +415,9 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 	phase=fposmod(phase+minf(displacement.length(),0.15)/0.64,1.0)
 	actor.set_meta("boxing_phase",phase)
 	var speed: float=0.0 if entering else float(actor.get_meta("boxing_speed",0.0))
-	speed=move_toward(speed,movement,maxf(dt,0.0)*15.0)
+	speed=lerpf(speed,maxf(0.0,movement),1.0-exp(-maxf(dt,0.0)*(13.0 if movement>speed else 17.0)))
+	if speed<0.005:
+		speed=0.0
 	actor.set_meta("boxing_speed",speed)
 	var attacking: bool=fighter.state in [Fighter.QUICK,Fighter.HEAVY,Fighter.FINISH]
 	if changed:
@@ -417,7 +432,11 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		if entering:
 			actor.set_meta("boxing_reaction",Vector3.ZERO)
 	actor.motion_mode=-4
-	var target:=targets(fighter,clock,speed,direction,phase)
+	var guard: float=0.0 if entering else float(actor.get_meta("boxing_guard_weight",0.0))
+	var goal: float=1.0 if fighter.guarding and fighter.state==Fighter.IDLE else 0.0
+	guard=lerpf(guard,goal,1.0-exp(-maxf(dt,0.0)*(20.0 if goal>guard else 13.0)))
+	actor.set_meta("boxing_guard_weight",guard)
+	var target:=targets(fighter,clock,speed,direction,phase,guard)
 	aim_strike(target,fighter,aim)
 	var reaction: Vector3=actor.get_meta("boxing_reaction",Vector3.ZERO)
 	if reaction.z>0.0:
@@ -460,7 +479,7 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		ground_feet(actor,target,model)
 	var elapsed: float=float(actor.get_meta("combat_pose_time",0.0))+maxf(dt,0.0)
 	actor.set_meta("combat_pose_time",elapsed)
-	var transition: float=0.10 if entering else 0.045 if attacking else 0.055 if fighter.state==Fighter.STAGGER else 0.10
+	var transition: float=0.045 if attacking else 0.055 if fighter.state==Fighter.STAGGER else 0.18
 	if elapsed<transition:
 		var start: Dictionary=actor.get_meta("combat_pose_from",{})
 		var w:=smoothstep(0.0,transition,elapsed)*clampf(blend,0.0,1.0)
