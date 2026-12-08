@@ -324,6 +324,8 @@ func record_bout(b: Bout) -> void:
 	b.recorded=true
 	var crowd=game.npc_crowd
 	Relations.remember_result(crowd.profiles,b.ids,b.fighters,b.winner)
+	for side in range(2):
+		crowd.profiles[int(b.ids[side])].face_damage=b.actors[side].anatomical_model.face_damage.duplicate()
 	if b.dispute_reason>=0:
 		for id in b.ids:
 			var other: int=int(b.ids[1] if id==b.ids[0] else b.ids[0])
@@ -545,7 +547,7 @@ func update_proxies(dt: float) -> void:
 			continue
 		for i in range(frame.size()):
 			var f: Array=frame[i]
-			if f.size()!=9 or not f[5] is Array or not f[5].size() in Wire.POSE_SIZES:
+			if f.size() not in [9,10] or not f[5] is Array or not f[5].size() in Wire.POSE_SIZES:
 				continue
 			var key: String="%d:%d:%s" % [slot,i,str(s.get("token",""))]
 			wanted[key]=true
@@ -558,6 +560,7 @@ func update_proxies(dt: float) -> void:
 				a.anatomical_model.set_outfit(f[8])
 				proxies[key]=a
 			var actor: Node3D=proxies[key]
+			actor.anatomical_model.set_face_damage(f[9] if f.size()==10 else [])
 			var k:=1.0-exp(-dt*17.0)
 			actor.position=actor.position.lerp(Vector3(float(f[1]),0,float(f[2])),k)
 			actor.rotation.y=lerp_angle(actor.rotation.y,float(f[3]),k)

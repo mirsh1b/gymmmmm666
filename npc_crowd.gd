@@ -4,6 +4,7 @@ const Train = preload("res://npc_training.gd")
 const Origins = preload("res://npc_origins.gd")
 const Social = preload("res://npc_social.gd")
 const Life = preload("res://npc_life.gd")
+const FaceDamage = preload("res://face_damage.gd")
 const Events = preload("res://district_events.gd")
 var event_banner: Label
 var human_points: Dictionary = {}
@@ -1153,6 +1154,8 @@ func simulate(dt: float, humans: Array) -> void:
 					if int(f[0])==i:
 						a.pos=Vector3(float(f[1]),0,float(f[2]))
 						a.yaw=float(f[3])
+						if f.size()==10:
+							p.face_damage=FaceDamage.clean(f[9])
 				continue
 			elif bool(a.get("arena_fighting",false)):
 				a.erase("arena_fighting")
@@ -1162,6 +1165,8 @@ func simulate(dt: float, humans: Array) -> void:
 		# post-fight residents, and non-participating spectators.
 		if navigation_ready:
 			evacuate_ring(i)
+		if p.has("face_damage") and FaceDamage.severity(p.face_damage)>0.0:
+			p.face_damage=FaceDamage.recover(p.face_damage,dt)
 		var l: Dictionary=a.life
 		l.elapsed=fposmod(float(l.elapsed)+dt,100000.0)
 		l.training_left=maxf(0.0,float(l.training_left)-dt)
@@ -1317,6 +1322,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			if motion is Dictionary:
 				actors[i].set_motion(motion)
 		if refresh_metadata or not actors[i].has_meta("cosmetic_records"):
+			actors[i].actor.anatomical_model.set_face_damage(p.get("face_damage",[]))
 			var signature := hash([p.get("records",{}),p.get("outfit",[])])
 			if not actors[i].has_meta("cosmetic_records") or int(actors[i].get_meta("cosmetic_records")) != signature:
 				actors[i].set_meta("cosmetic_records",signature)
