@@ -64,8 +64,14 @@ static func quota(p: Dictionary,i: int) -> int:
 static func migrate(a: Dictionary,i: int,p: Dictionary) -> void:
 	if not a.get("life") is Dictionary:
 		a.life={}
+		a.visit_left=minf(float(a.get("visit_left",180.0)),95.0+float((i*37)%101))
 	var l: Dictionary=a.life
-	var defaults := {"rng":(i+1)*7919+113,"attempts":quota(p,i) if i%3!=0 else 0,"breaks":0,"last_kind":"","last_partner":-1,"chat_turn":0,"chat_count":0,"notice_left":4.0+float(i%9)*1.3,"look_left":0.0,"look_role":"","elapsed":0.0,"observed":-1,"next_comment":0.0,"leisure_left":0,"record_before":0.0}
+	var ex:=int(a.get("ex",1))
+	var record_key: String="%d:%d"%[ex,roundi(float(a.get("kg",0.0))*2.0)]
+	if ex==0:
+		record_key+=":"+str(int(a.get("grip",0)))
+	var current_record: float=float(p.get("records",{}).get(record_key,0.0))
+	var defaults := {"rng":(i+1)*7919+113,"attempts":quota(p,i) if i%3!=0 else 0,"breaks":0,"last_kind":"","last_partner":-1,"chat_turn":0,"chat_count":0,"notice_left":4.0+float(i%9)*1.3,"look_left":0.0,"look_role":"","elapsed":0.0,"observed":-1,"next_comment":0.0,"leisure_left":0,"record_before":current_record}
 	for key in defaults:
 		if not l.has(key):
 			l[key]=defaults[key]
