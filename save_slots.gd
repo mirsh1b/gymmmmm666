@@ -36,6 +36,29 @@ func read_document(path: String) -> Dictionary:
 		for value in values:
 			if not (value is float or value is int) or not is_finite(float(value)) or float(value) <= 0.0:
 				return {}
+	# Optional arrays from a damaged save must not crash the game on load.
+	for key in ["fatigue", "growth", "recent_dose"]:
+		if data.has(key):
+			var values = data[key]
+			if not values is Array or values.size() != 6:
+				return {}
+			for value in values:
+				if not (value is float or value is int) or not is_finite(float(value)):
+					return {}
+				if float(value) < 0.0:
+					return {}
+	for key in ["training", "deaths", "bench_weight", "grip_strength", "grip_endurance", "grip_fatigue", "explosive_power", "power_fatigue", "recent_grip", "recent_power"]:
+		if data.has(key):
+			var value = data[key]
+			if not (value is int or value is float) or not is_finite(float(value)):
+				return {}
+	if data.has("records"):
+		if not data["records"] is Dictionary:
+			return {}
+		for key in data["records"]:
+			var value = data["records"][key]
+			if not (value is int or value is float) or not is_finite(float(value)):
+				return {}
 	return data
 
 func read_slot(slot: int) -> Dictionary:
@@ -81,6 +104,8 @@ func write_slot(slot: int, data: Dictionary) -> Error:
 	var tmp := path + ".tmp"
 	var backup := path + ".bak"
 	var snapshot := data.duplicate(true)
+	if bool(read_slot(slot).get("legacy_import", false)):
+		snapshot["legacy_import"] = true
 	snapshot["saved_at"] = Time.get_datetime_string_from_system(false, true)
 	err = write_document(tmp, snapshot)
 	if err != OK:
@@ -108,6 +133,13 @@ func delete_slot(slot: int) -> Error:
 	if not valid_slot(slot):
 		return ERR_INVALID_PARAMETER
 	var path := path_for(slot)
+	# Never let a deleted imported athlete reappear if migration marking
+	# was interrupted. The original legacy file is intentionally retained.
+	var marker := directory.path_join("legacy_migrated.json")
+	if bool(read_slot(slot).get("legacy_import", false)) and not FileAccess.file_exists(marker):
+		var marked := write_document(marker, {"migrated": true})
+		if marked != OK:
+			return marked
 	for suffix in [".tmp", ".bak", ""]:
 		var err := remove_file(path + suffix)
 		if err != OK:
@@ -119,8 +151,10 @@ func migrate_legacy() -> Error:
 	if err != OK:
 		return err
 	var marker := directory.path_join("legacy_migrated.json")
-	if FileAccess.file_exists(marker) or not FileAccess.file_exists(legacy):
+	if FileAccess.file_exists(marker):
 		return OK
+	if not FileAccess.file_exists(legacy):
+		return write_document(marker, {"migrated": false})
 	var data := read_document(legacy)
 	if data.is_empty():
 		return ERR_FILE_CORRUPT
