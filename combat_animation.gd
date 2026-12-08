@@ -24,7 +24,7 @@ static func pose(actor, fighter, muscles: Array, clock: float, movement: float, 
 		p.head.y -= 0.045
 	if fighter.state in [Fighter.QUICK,Fighter.HEAVY]:
 		var t := clampf(fighter.age/maxf(fighter.duration,0.01),0.0,1.0)
-		var c := fighter.contact/maxf(fighter.duration,0.01)
+		var c: float = fighter.contact/maxf(fighter.duration,0.01)
 		var extension := smoothstep(c*0.48,c,t)*(1.0-smoothstep(c,minf(1.0,c+0.44),t))
 		var windup := sin(PI*clampf(t/maxf(c*0.48,0.01),0.0,1.0))
 		var side := float(fighter.side)

@@ -18,6 +18,10 @@ var duel_label: Label
 var duel_cancel: Button
 var duel_ui_clock := 0.0
 var talk_button: Button
+const CombatSession = preload("res://combat_session.gd")
+var combat: CombatSession
+var workout_ui: Control
+var combat_button: Button
 const Athlete = preload("res://athlete.gd")
 const HeadAccessories = preload("res://head_accessories.gd")
 const Cosmetics = preload("res://cosmetic_catalog.gd")
@@ -266,8 +270,12 @@ func _ready() -> void:
 	npc_crowd = NPCCrowd.new()
 	add_child(npc_crowd)
 	npc_crowd.setup(self)
+	combat = CombatSession.new()
+	add_child(combat)
+	combat.setup(self)
 	refresh_hud()
 	session_ready = is_instance_valid(record_book) and is_instance_valid(status) and is_instance_valid(athlete) and is_instance_valid(yard.camera)
+	combat_button.visible = combat.can_start()
 
 func weights(phase: int = -1) -> Array:
 	return Balance.exercise_weights(exercise,grip,transitioned if phase == -1 else phase == 1)
@@ -645,6 +653,8 @@ func walk_step(dt: float) -> void:
 
 # Network updates stay independent of physics/menu early returns.
 func _process(delta: float) -> void:
+	if is_instance_valid(combat) and combat.active:
+		return
 	if record_popup_time>0.0:
 		record_popup_time=maxf(0.0,record_popup_time-delta)
 		if is_instance_valid(record_popup):
@@ -716,6 +726,9 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if not session_ready:
+		return
+	if is_instance_valid(combat) and combat.active:
+		combat.step(delta)
 		return
 	if watch_id<0:
 		yard.set_camera_context(mounted, exercise)
@@ -1395,6 +1408,8 @@ func load_game() -> void:
 				records[str(key) + ":0"] = records[key]
 
 func leave_to_menu() -> void:
+	if is_instance_valid(combat) and combat.active:
+		combat.stop()
 	if is_instance_valid(npc_crowd):
 		npc_crowd.cancel_duel()
 	if wardrobe_open:
@@ -1433,6 +1448,9 @@ func toggle_npc_dialogue() -> void:
 
 func _input(event: InputEvent) -> void:
 	if not session_ready:
+		return
+	if is_instance_valid(combat) and combat.handle_input(event):
+		get_viewport().set_input_as_handled()
 		return
 	if watch_id>=0 and event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_V or event.keycode==KEY_ESCAPE):
 		stop_npc_watch()
@@ -1734,6 +1752,7 @@ func build_hud() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = make_hud_theme()
+	workout_ui = root
 	var left := panel(root, Vector4(0, 0, 0, 0), Vector4(16, 16, 260, 16))
 	left_panel = left.get_parent() as Control
 	label(left, "УПРАЖНЕНИЯ", 16)
@@ -1868,6 +1887,8 @@ func build_hud() -> void:
 	talk_button.hide()
 	watch_button=button(bottom,"Смотреть тренировку [V]",toggle_npc_watch)
 	watch_button.hide()
+	combat_button = button(bottom,"Спарринг [B]",func(): combat.start())
+	combat_button.hide()
 	var free_row := HBoxContainer.new()
 	bottom.add_child(free_row)
 	free_controls = free_row
@@ -2088,6 +2109,7 @@ func refresh_hud() -> void:
 	else:
 		counter.text = "%s  ·  %.1f с  /  рекорд %.1f с" % [NAMES[exercise], hold_time, record]
 	status.text = message
+	combat_button.visible = is_instance_valid(combat) and combat.can_start()
 	var talk_id := nearby_npc()
 	talk_button.visible=talk_id>=0
 	watch_button.visible=talk_id>=0 or watch_id>=0

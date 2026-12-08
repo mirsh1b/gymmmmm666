@@ -1,0 +1,339 @@
+extends Node
+const Fighter = preload("res://combat_fighter.gd")
+const Animation = preload("res://combat_animation.gd")
+const HUD = preload("res://combat_hud.gd")
+const Athlete = preload("res://athlete.gd")
+const Train = preload("res://npc_training.gd")
+const RADIUS = 2.45
+const ROUND_TIME = 90.0
+const BODY_GAP = 0.72
+var game: Node
+var hud: CanvasLayer
+var active := false
+var player := Fighter.new()
+var enemy := Fighter.new()
+var opponent: Athlete
+var ring: MeshInstance3D
+var hidden_npc: Node3D
+var enemy_profile: Dictionary = {}
+var center := Vector3.ZERO
+var return_position := Vector3.ZERO
+var return_yaw := 0.0
+var saved_camera: Array = []
+var requested := Fighter.IDLE
+var dodge_direction := Vector3.ZERO
+var enemy_dodge := Vector3.ZERO
+var clock := 0.0
+var result_clock := 0.0
+var ai_wait := 0.0
+var ai_guard := 0.0
+var round_left := ROUND_TIME
+var result := ""
+var note := ""
+var note_time := 0.0
+var rng := RandomNumberGenerator.new()
+
+func setup(owner_game: Node) -> void:
+	game = owner_game
+	hud = HUD.new()
+	add_child(hud)
+	rng.randomize()
+
+func can_start() -> bool:
+	return is_instance_valid(game) and game.session_ready and not active and not is_instance_valid(game.online_connection) and not game.mounted and not game.wardrobe_open and game.watch_id<0 and game.death_time<=0.0 and game.slip_time<=0.0 and not game.tree_panel.visible and not game.record_book.visible and not game.visual_settings.visible and not game.npc_dialogue.visible and not game.npc_crowd.duel_active() and not game.npc_crowd.profiles.is_empty()
+
+func tell(value: String) -> void:
+	game.toast = value
+	game.toast_time = 3.0
+	game.message = value
+
+# Validate the actual park/station geometry instead of assuming an empty court.
+func clear_circle(c: Vector3) -> bool:
+	for x in range(-5,6):
+		for z in range(-5,6):
+			var offset := Vector3(float(x)*0.55,0,float(z)*0.55)
+			if offset.length()>RADIUS+0.38:
+				continue
+			var point := c+offset
+			if game.yard.park.constrain(point).distance_to(point)>0.01 or game.walk_blocked(point):
+				return false
+	return true
+
+func find_arena() -> Variant:
+	for c in [Vector3(0,0,9.3),Vector3(-3.5,0,9.2),Vector3(3.5,0,9.2),Vector3(-10.2,0,7.5),Vector3(10.2,0,7.5),Vector3(0,0,-7.0)]:
+		if clear_circle(c):
+			return c
+	for x in range(-10,11,2):
+		for z in range(-7,11,2):
+			var c := Vector3(x,0,z)
+			if clear_circle(c):
+				return c
+	return null
+
+func draw_ring() -> void:
+	ring = MeshInstance3D.new()
+	var mesh := ImmediateMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color("#d0cfc5")
+	mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP,mat)
+	for i in range(65):
+		var a := TAU*float(i)/64.0
+		mesh.surface_add_vertex(Vector3(cos(a)*RADIUS,0.04,sin(a)*RADIUS))
+	mesh.surface_end()
+	ring.mesh = mesh
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	game.add_child(ring)
+	ring.position = center
+
+func start() -> bool:
+	if not can_start():
+		if is_instance_valid(game.online_connection):
+			tell("Спарринг 1.0 доступен в одиночной игре.")
+		return false
+	var arena: Variant = find_arena()
+	if arena==null:
+		tell("Нет свободной площадки для спарринга.")
+		return false
+	center = arena
+	var id: int = game.npc_crowd.nearest_conversation(game.athlete.position,3.0)
+	if id<0:
+		id = 0
+	enemy_profile = game.npc_crowd.profiles[id].duplicate(true)
+	var enemy_stats: Dictionary = enemy_profile.duplicate(true)
+	enemy_stats.mass = Train.mass(enemy_profile)
+	enemy.configure(enemy_stats)
+	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"mass":game.body_mass()})
+	return_position = game.athlete.position
+	return_yaw = game.athlete.rotation.y
+	saved_camera = [game.yard.camera_mode,game.yard.yaw,game.yard.pitch,game.yard.zoom]
+	game.preview_stage = -1
+	game.resting = false
+	game.scale_active = false
+	game.net_walk_speed = 0.0
+	game.effort_touch = false
+	game.control_touch = false
+	if id<game.npc_crowd.actors.size():
+		hidden_npc = game.npc_crowd.actors[id]
+		hidden_npc.hide()
+	opponent = Athlete.new()
+	game.add_child(opponent)
+	opponent.anatomical_model.set_hairstyle(int(enemy_profile.get("hair",2)))
+	if is_instance_valid(hidden_npc):
+		opponent.anatomical_model.set_outfit(hidden_npc.get("current_outfit"))
+	game.athlete.position = center+Vector3(-0.88,0,0)
+	opponent.position = center+Vector3(0.88,0,0)
+	game.athlete.rotation.y = -PI*0.5
+	opponent.rotation.y = PI*0.5
+	game.athlete.walk(0.0,0.0,game.growth)
+	opponent.walk(0.0,0.0,enemy_profile.growth)
+	draw_ring()
+	clock = 0.0
+	result_clock = 0.0
+	round_left = ROUND_TIME
+	result = ""
+	note = "Соперник: реальные показатели спортсмена"
+	note_time = 2.0
+	ai_wait = 0.65
+	ai_guard = 0.0
+	requested = Fighter.IDLE
+	dodge_direction = Vector3.ZERO
+	enemy_dodge = Vector3.ZERO
+	active = true
+	game.workout_ui.hide()
+	game.yard.camera_mode = 1
+	game.yard.yaw = 0.25
+	game.yard.pitch = 0.22
+	game.yard.zoom = 5.3
+	game.yard.set_camera_context(false,-1)
+	game.yard.target = center+Vector3(0,1.05,0)
+	game.yard.focus = game.yard.target
+	game.yard._update_camera(1.0)
+	hud.show()
+	hud.render(player,enemy,str(enemy_profile.name),note,result,round_left)
+	return true
+
+func stop() -> void:
+	if not active:
+		return
+	active = false
+	requested = Fighter.IDLE
+	if is_instance_valid(opponent):
+		opponent.hide()
+		opponent.queue_free()
+	if is_instance_valid(ring):
+		ring.hide()
+		ring.queue_free()
+	if is_instance_valid(hidden_npc):
+		hidden_npc.show()
+	hidden_npc = null
+	game.athlete.position = return_position
+	game.athlete.rotation.y = return_yaw
+	game.athlete.walk(0.0,0.0,game.growth)
+	game.yard.camera_mode = int(saved_camera[0])
+	game.yard.yaw = float(saved_camera[1])
+	game.yard.pitch = float(saved_camera[2])
+	game.yard.zoom = float(saved_camera[3])
+	game.yard.target = return_position+Vector3(0,1.14,0)
+	game.yard.focus = game.yard.target
+	game.yard._update_camera(1.0)
+	# Suppress keys held across the mode boundary.
+	game.last_e = Input.is_physical_key_pressed(KEY_E)
+	game.last_f = Input.is_physical_key_pressed(KEY_F)
+	game.last_f2 = Input.is_physical_key_pressed(KEY_F2)
+	game.last_j = Input.is_physical_key_pressed(KEY_J)
+	game.last_t = Input.is_physical_key_pressed(KEY_T)
+	game.previous_control = Input.is_physical_key_pressed(KEY_SHIFT)
+	hud.hide()
+	game.workout_ui.show()
+	tell(result if not result.is_empty() else "Спарринг завершён.")
+	game.refresh_hud()
+
+func handle_input(event: InputEvent) -> bool:
+	if not active:
+		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_B:
+			start()
+			return true
+		return false
+	if event is InputEventKey:
+		if event.pressed and not event.echo:
+			if event.physical_keycode==KEY_B or event.keycode==KEY_ESCAPE:
+				if result.is_empty() or result_clock>=0.8:
+					stop()
+			elif result.is_empty() and requested==Fighter.IDLE:
+				if event.physical_keycode==KEY_Q:
+					requested = Fighter.HEAVY
+				elif event.physical_keycode==KEY_SPACE:
+					requested = Fighter.DODGE
+		return true
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+		if event.pressed and result.is_empty() and requested==Fighter.IDLE:
+			requested = Fighter.QUICK
+		return true
+	return false
+
+func movement() -> Vector3:
+	var d := Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+	return d.normalized().rotated(Vector3.UP,game.yard.rendered_yaw)
+
+func move_actor(actor: Node3D, other: Node3D, vector: Vector3, speed: float, dt: float) -> float:
+	var old := actor.position
+	var next := old+vector*speed*dt
+	var radius := next-center
+	radius.y = 0.0
+	next = center+radius.limit_length(RADIUS-0.18)
+	if next.distance_to(other.position)<BODY_GAP:
+		var separation := old-other.position
+		separation.y = 0.0
+		if separation.length_squared()>0.0001:
+			var outward := separation.normalized()
+			next = old+vector.slide(outward)*speed*dt
+			next = center+(next-center).limit_length(RADIUS-0.18)
+		if next.distance_to(other.position)<BODY_GAP:
+			next = old
+	if not game.walk_blocked(next):
+		actor.position = next
+	return old.distance_to(actor.position)/maxf(dt,0.0001)
+
+func face(actor: Node3D, other: Node3D, dt: float) -> void:
+	var d := other.position-actor.position
+	if d.length_squared()>0.0001:
+		actor.rotation.y = lerp_angle(actor.rotation.y,atan2(-d.x,-d.z),minf(1.0,dt*15.0))
+
+func ai_action(dt: float, distance: float) -> Vector3:
+	ai_wait = maxf(0.0,ai_wait-dt)
+	ai_guard = maxf(0.0,ai_guard-dt)
+	var direction: Vector3 = (game.athlete.position-opponent.position).normalized()
+	enemy.set_guard(ai_guard>0.0)
+	if enemy.state==Fighter.IDLE and ai_wait<=0.0 and distance<1.38:
+		var roll := rng.randf()
+		if player.state in [Fighter.QUICK,Fighter.HEAVY] and not player.emitted and roll<0.44:
+			if roll<0.13 and enemy.stamina>28.0:
+				if enemy.begin(Fighter.DODGE):
+					enemy_dodge = -direction
+			else:
+				ai_guard = rng.randf_range(0.35,0.68)
+				enemy.set_guard(true)
+		elif not enemy.guarding and enemy.stamina>=18.0:
+			enemy.begin(Fighter.HEAVY if distance<1.25 and roll>0.72 and enemy.stamina>33.0 else Fighter.QUICK)
+		ai_wait = rng.randf_range(0.28,0.68)
+	if enemy.state==Fighter.DODGE:
+		return enemy_dodge
+	if enemy.stamina<17.0:
+		return -direction if distance<1.65 else Vector3.ZERO
+	if distance>1.10:
+		return direction
+	if distance<0.87:
+		return -direction
+	return Vector3.ZERO
+
+func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, action: int, yours: bool) -> void:
+	if action==Fighter.IDLE:
+		return
+	var outcome := "miss"
+	if Fighter.in_range(from.position,from.rotation.y,to.position,action):
+		var direction := (from.position-to.position).normalized()
+		var facing := Vector3.FORWARD.rotated(Vector3.UP,to.rotation.y).dot(direction)>0.35
+		outcome = defender.receive(attacker.attack_damage(action),action==Fighter.HEAVY,facing)
+		if outcome in ["hit","ko"]:
+			attacker.hits += 1
+			game.courtyard_audio.play_at("cloth",to.position+Vector3(0,1.3,0),-6.0)
+		elif outcome=="block":
+			game.courtyard_audio.play_at("cloth",to.position+Vector3(0,1.3,0),-13.0)
+	var labels := {"miss":"мимо","dodge":"уклонение","block":"блок","hit":"попадание","ko":"нокаут"}
+	note = ("Ты: " if yours else str(enemy_profile.name)+": ")+str(labels[outcome])
+	note_time = 0.85
+
+func finish_round() -> void:
+	var p := player.health/player.max_health
+	var e := enemy.health/enemy.max_health
+	if absf(p-e)<0.001:
+		result = "НИЧЬЯ"
+	elif p>e:
+		result = "ПОБЕДА · "+("НОКАУТ" if enemy.state==Fighter.KO else "ПО ОЧКАМ")
+	else:
+		result = "ПОРАЖЕНИЕ · "+("НОКАУТ" if player.state==Fighter.KO else "ПО ОЧКАМ")
+	player.guarding = false
+	enemy.guarding = false
+	if player.state!=Fighter.KO:
+		player.state = Fighter.IDLE
+	if enemy.state!=Fighter.KO:
+		enemy.state = Fighter.IDLE
+	note = "Чистые попадания: %d / %d · B или Esc — вернуться" % [player.hits,enemy.hits]
+
+func step(dt: float) -> void:
+	if not active:
+		return
+	clock += dt
+	var p_speed := 0.0
+	var e_speed := 0.0
+	if result.is_empty():
+		round_left = maxf(0.0,round_left-dt)
+		note_time = maxf(0.0,note_time-dt)
+		var d := movement()
+		player.set_guard(Input.is_physical_key_pressed(KEY_SHIFT))
+		if requested!=Fighter.IDLE:
+			if player.begin(requested) and requested==Fighter.DODGE:
+				dodge_direction = d if d.length_squared()>0.01 else (game.athlete.position-opponent.position).normalized()
+			requested = Fighter.IDLE
+		var distance: float = game.athlete.position.distance_to(opponent.position)
+		var enemy_move := ai_action(dt,distance)
+		face(game.athlete,opponent,dt)
+		face(opponent,game.athlete,dt)
+		p_speed = move_actor(game.athlete,opponent,dodge_direction if player.state==Fighter.DODGE else d,2.25*player.movement_factor(),dt)
+		e_speed = move_actor(opponent,game.athlete,enemy_move,2.05*enemy.movement_factor(),dt)
+		var a := player.tick(dt)
+		var b := enemy.tick(dt)
+		# A simultaneous contact can trade; neither attack is emitted twice.
+		attack(player,enemy,game.athlete,opponent,a,true)
+		attack(enemy,player,opponent,game.athlete,b,false)
+		if player.state==Fighter.KO or enemy.state==Fighter.KO or round_left<=0.0:
+			finish_round()
+	else:
+		result_clock += dt
+	Animation.pose(game.athlete,player,game.growth,clock,p_speed,dt,1.0,result_clock)
+	Animation.pose(opponent,enemy,enemy_profile.growth,clock+0.7,e_speed,dt,1.0,result_clock)
+	game.courtyard_audio.walk(dt,p_speed,game.athlete.position)
+	game.courtyard_audio.exert(dt,game.athlete.position+Vector3(0,1.3,0),false,0.0)
+	game.yard.target = (game.athlete.position+opponent.position)*0.5+Vector3(0,1.05,0)
+	hud.render(player,enemy,str(enemy_profile.name),note if note_time>0.0 or not result.is_empty() else "Держи дистанцию · восстанавливай выносливость",result,round_left)
