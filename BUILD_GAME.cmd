@@ -1,6 +1,7 @@
 @echo off
 setlocal
 pushd "%~dp0" || exit /b 1
+if exist "%~dp0game\project.godot" cd /d "%~dp0game"
 if not exist "project.godot" goto failed
 if not exist "tools\build_windows.py" goto failed
 set "CACHE=%LOCALAPPDATA%\DvorBuildCache"
