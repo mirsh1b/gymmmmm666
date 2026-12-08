@@ -8,6 +8,9 @@ on:
       - 'game/export_presets.cfg'
       - 'game/tools/sign_windows.ps1'
       - 'game/tools/build_windows.py'
+      - 'game/tools/launcher.py'
+      - 'game/tools/windows_updater.py'
+      - 'game/tools/test_launcher.py'
       - 'BUILD_GAME.cmd'
 permissions:
   contents: read
