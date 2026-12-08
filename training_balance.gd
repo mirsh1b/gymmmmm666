@@ -1,0 +1,40 @@
+extends RefCounted
+# Compressed training adaptation for a game, not a medical model.
+# Progress is earned from clean, local workload rather than elapsed time,
+# level points or the number of times "finish set" is pressed.
+const BASE_STRENGTH = [32.0, 30.0, 28.0, 30.0, 28.0, 30.0]
+const BASE_ENDURANCE = [32.0, 42.0, 32.0, 32.0, 42.0, 26.0]
+
+static func strength_stimulus(relative: float) -> float:
+	# Very easy movements are mainly endurance practice.
+	return smoothstep(0.25, 0.90, relative)
+
+static func endurance_stimulus(relative: float) -> float:
+	# Moderate sustained loading develops endurance; extremely heavy
+	# efforts have less endurance transfer per unit of work.
+	return smoothstep(0.10, 0.55, relative) * (1.0 - 0.45 * smoothstep(0.85, 1.50, relative))
+
+static func growth_stimulus(relative: float) -> float:
+	return smoothstep(0.22, 0.75, relative) * (1.0 - 0.20 * smoothstep(1.0, 1.6, relative))
+
+static func reserve_factor(recent: float) -> float:
+	# A rolling local dose discourages endless same-muscle spam and
+	# splitting a set into single repetitions for bonus gains.
+	return 0.55 + 0.45 / (1.0 + maxf(recent, 0.0) / 18.0)
+
+static func strength_gain(current: float, base: float, dose: float) -> float:
+	var progress := maxf(current - base, 0.0)
+	return maxf(dose, 0.0) * (0.022 + 0.125 / (1.0 + progress / 19.0))
+
+static func endurance_gain(current: float, base: float, dose: float) -> float:
+	return maxf(dose, 0.0) * (0.025 + 0.105 / (1.0 + maxf(current - base, 0.0) / 30.0))
+
+static func muscle_gain(current: float, dose: float) -> float:
+	return maxf(dose, 0.0) * 0.00029 * pow(maxf(1.0 - current, 0.0), 0.85)
+
+static func attribute_gain(current: float, base: float, dose: float, rate: float, scale: float) -> float:
+	return maxf(dose, 0.0) * rate / (1.0 + maxf(current - base, 0.0) / scale)
+
+static func dose_decay(current: float, dt: float) -> float:
+	# Recover adaptation capacity in a few minutes of play, not by reload.
+	return maxf(0.0, current - dt * 0.075)
