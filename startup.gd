@@ -5,6 +5,7 @@ const SaveMenu = preload("res://save_menu.gd")
 const Slots = preload("res://save_slots.gd")
 const OnlineClient = preload("res://online_client.gd")
 const OnlineSlots = preload("res://online_slots.gd")
+const DesktopConnection = preload("res://desktop_connection.gd")
 var menu: SaveMenu
 var game: Game
 var starting := false
@@ -14,31 +15,80 @@ var connection_screen: Label
 
 func _ready() -> void:
 	if OS.has_feature("web"):
-		connection_screen = Label.new()
-		add_child(connection_screen)
-		connection_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		connection_screen.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		connection_screen.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		connection_screen.text = "ДВОР / Подключение к единственному серверу…"
-		connection_screen.add_theme_font_size_override("font_size", 22)
-		online = OnlineClient.new()
-		add_child(online)
-		online.connected.connect(online_ready)
-		online.connection_failed.connect(online_failed)
-		online.save_failed.connect(online_save_failed)
-		online.saves_confirmed.connect(online_saves_confirmed)
+		setup_connection()
 		online.connect_browser()
 	else:
 		build_menu()
+
+func setup_connection() -> void:
+	connection_screen = Label.new()
+	add_child(connection_screen)
+	connection_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	connection_screen.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	connection_screen.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	connection_screen.text = "ДВОР / Подключение к единственному серверу…"
+	connection_screen.add_theme_font_size_override("font_size", 22)
+	online = OnlineClient.new()
+	add_child(online)
+	online.connected.connect(online_ready)
+	online.connection_failed.connect(online_failed)
+	online.save_failed.connect(online_save_failed)
+	online.saves_confirmed.connect(online_saves_confirmed)
+
+func connect_desktop(link: String) -> void:
+	if OS.has_feature("web") or starting or is_instance_valid(game) or is_instance_valid(online):
+		return
+	var parsed:=DesktopConnection.parse_link(link)
+	var build:=DesktopConnection.revision()
+	if parsed.is_empty() or build.is_empty():
+		menu.notice.text="Неверная приватная ссылка." if parsed.is_empty() else "Для кооператива нужна ПК-сборка с номером версии (Windows native game)."
+		return
+	menu.cards.process_mode=Node.PROCESS_MODE_DISABLED
+	setup_connection()
+	connection_screen.hide()
+	menu.notice.text="Подключение к серверу…"
+	online.connect_to_world(str(parsed.url),str(parsed.key),build)
+
+func offline_menu() -> void:
+	if is_instance_valid(game) or starting:
+		return
+	if is_instance_valid(online):
+		# Do not leave while a save acknowledgment is outstanding.
+		if not online.pending_operations.is_empty():
+			menu.notice.text="Дождись подтверждения сохранения сервером."
+			return
+		online.queue_free()
+		online=null
+	if is_instance_valid(connection_screen):
+		connection_screen.queue_free()
+		connection_screen=null
+	if is_instance_valid(menu):
+		remove_child(menu)
+		menu.queue_free()
+	store=Slots.new()
+	build_menu()
 
 func online_ready() -> void:
 	var remote_store := OnlineSlots.new()
 	remote_store.connection = online
 	store = remote_store
 	connection_screen.hide()
+	if is_instance_valid(menu):
+		remove_child(menu)
+		menu.queue_free()
 	build_menu()
 
 func online_failed(reason: String) -> void:
+	if not OS.has_feature("web") and not is_instance_valid(game) and is_instance_valid(menu) and not menu.desktop_online:
+		if is_instance_valid(online):
+			online.queue_free()
+			online=null
+		if is_instance_valid(connection_screen):
+			connection_screen.queue_free()
+			connection_screen=null
+		menu.cards.process_mode=Node.PROCESS_MODE_INHERIT
+		menu.notice.text=reason+" Проверь версию ПК-сборки и сервер."
+		return
 	if is_instance_valid(connection_screen):
 		connection_screen.text = reason + "\nОбнови страницу по своей приватной ссылке."
 		connection_screen.show()
@@ -64,6 +114,9 @@ func online_saves_confirmed() -> void:
 func build_menu() -> void:
 	menu = SaveMenu.new()
 	menu.store = store
+	menu.desktop_online=is_instance_valid(online) and online.ready_online
+	menu.connect_requested.connect(connect_desktop)
+	menu.offline_requested.connect(offline_menu)
 	menu.slot_selected.connect(start_slot)
 	add_child(menu)
 

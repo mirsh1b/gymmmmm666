@@ -1,5 +1,10 @@
 extends Control
 signal slot_selected(slot: int)
+signal connect_requested(link: String)
+signal offline_requested
+var desktop_online:=false
+var connection_dialog: ConfirmationDialog
+var connection_link: LineEdit
 const Slots = preload("res://save_slots.gd")
 const Genetics = preload("res://genetics.gd")
 var store: Slots = Slots.new()
@@ -66,6 +71,11 @@ func _ready() -> void:
 	content.add_child(head)
 	var brand := text_label(head, "ДВОР", 44)
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not OS.has_feature("web"):
+		if desktop_online:
+			action(head,"Одиночная игра",func(): offline_requested.emit())
+		else:
+			action(head,"Кооператив",open_connection)
 	action(head, "Выйти из игры", func(): get_tree().quit())
 	text_label(content, "Выбери сохранение", 24)
 	text_label(content, "Три независимых спортсмена. Прогресс сохраняется автоматически.  Клавиши 1–3 — выбор слота.", 15, "#aaaaaa")
@@ -171,3 +181,26 @@ func delete_confirmed() -> void:
 	var err := store.delete_slot(slot)
 	notice.text = "Слот %02d удалён." % (slot + 1) if err == OK else "Не удалось удалить сохранение: " + error_string(err)
 	refresh()
+
+func open_connection() -> void:
+	if is_instance_valid(connection_dialog):
+		connection_dialog.popup_centered(Vector2i(640,180))
+		return
+	connection_dialog=ConfirmationDialog.new()
+	connection_dialog.title="Кооператив · нативный ПК"
+	connection_dialog.ok_button_text="Подключиться"
+	connection_dialog.cancel_button_text="Отмена"
+	var content:=VBoxContainer.new()
+	connection_dialog.add_child(content)
+	text_label(content,"Вставь свою приватную ссылку от хозяина сервера. Сохранения остаются на сервере.",14)
+	connection_link=LineEdit.new()
+	connection_link.placeholder_text="https://.../#key=..."
+	connection_link.secret=true
+	content.add_child(connection_link)
+	connection_dialog.confirmed.connect(func():
+		var value:String=connection_link.text
+		connection_link.clear()
+		connect_requested.emit(value))
+	connection_dialog.canceled.connect(func(): connection_link.clear())
+	add_child(connection_dialog)
+	connection_dialog.popup_centered(Vector2i(640,180))
