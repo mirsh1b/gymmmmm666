@@ -6,6 +6,7 @@ const Physique=preload("res://anatomical_physique.gd")
 const Genetics = preload("res://genetics.gd")
 const Social = preload("res://npc_social.gd")
 const Life = preload("res://npc_life.gd")
+const Invitation = preload("res://npc_invitation.gd")
 const FaceDamage = preload("res://face_damage.gd")
 const Events = preload("res://district_events.gd")
 const Gangs = preload("res://gang_system.gd")
@@ -1667,14 +1668,92 @@ func handle_duel_action(data: Dictionary,humans: Array) -> void:
 	var state: Dictionary=world_duel if str(world_duel.get("role",""))==role else {}
 	owner_game.online_connection.send({"type":"npc_duel_reply","recipient":role,"error":error,"duel":state})
 
-func nearby_player_for_invite(a: Dictionary) -> bool:
-	if Vector3(a.pos).distance_to(owner_game.athlete.position)<3.0:
-		return true
+func invitation_agent(id: int) -> Dictionary:
+	if id<0:
+		return {}
+	if authority:
+		return agents[id] if id<agents.size() else {}
+	if online and is_instance_valid(owner_game.online_connection):
+		var cp: Array=owner_game.online_connection.npc_checkpoint
+		if id<cp.size() and cp[id] is Dictionary:
+			return cp[id]
+	return {}
+
+func invitation_busy() -> bool:
+	if authority:
+		return world_duel_active()
 	if online:
-		for state in owner_game.online_connection.players.values():
-			if state is Array and state.size()==19 and int(state[4])==0 and Vector3(a.pos).distance_to(Vector3(float(state[0]),float(state[1]),float(state[2])))<3.0:
-				return true
-	return false
+		var cp: Array=owner_game.online_connection.npc_checkpoint
+		if not cp.is_empty() and cp[0] is Dictionary:
+			return str(cp[0].get("duel_state",{}).get("phase","")) in ["npc","exit","ready","player"]
+	return true
+
+func invitation_valid(id: int, pending: bool=false) -> bool:
+	if invitation_busy() or id<0 or id>=actors.size() or not is_instance_valid(actors[id]) or not actors[id].visible:
+		return false
+	var a:=invitation_agent(id)
+	var own_hold: bool=pending and authority and str(a.get("life",{}).get("look_role",""))==role_key()
+	if not Invitation.available_state(a,own_hold):
+		return false
+	if authority and (Events.reserved(self,id) or Gangs.reserved(self,id)):
+		return false
+	var point: Vector3=actors[id].position
+	var player: Vector3=owner_game.athlete.position
+	return point.distance_to(player)<=3.2 and Life.training_zone(District.zone_at(point)) and clear_view(point,player)
+
+func make_player_invitation(last_id: int, humans: Array, bench_limit: float, front_ready: bool) -> Dictionary:
+	if invitation_busy():
+		return {}
+	var roster: Array=profiles if authority else owner_game.online_connection.npc_profiles
+	var best: Dictionary={}
+	var distance:=3.2
+	for id in range(mini(actors.size(),roster.size())):
+		if id==last_id or not invitation_valid(id):
+			continue
+		var point: Vector3=actors[id].position
+		var d:=point.distance_to(owner_game.athlete.position)
+		if d>=distance:
+			continue
+		var p: Dictionary=roster[id]
+		var goal: Array=Social.goal(p)
+		var ex:=0
+		var kg:=0.0
+		if int(goal[0])==6 and bench_limit>=20.0:
+			ex=6
+			kg=maxf(20.0,floorf(minf(60.0,bench_limit)/2.5)*2.5)
+		elif int(goal[0])==4 and front_ready:
+			ex=4
+		if not Train.can_train(p,ex,kg) or (authority and pick_station(ex,id,humans)<0):
+			ex=0
+			kg=0.0
+		if not Train.can_train(p,ex,kg) or (authority and pick_station(ex,id,humans)<0):
+			continue
+		distance=d
+		best={"id":id,"name":Origins.display_name(p,id),"ex":ex,"kg":kg,"shared":int(p.style) in [0,3]}
+	return best
+
+func hold_player_invitation(id: int) -> void:
+	if not authority or not invitation_valid(id):
+		return
+	var a: Dictionary=agents[id]
+	a.phase="social"
+	a.social_kind="invite"
+	a.social_time=0.0
+	a.social_duration=Invitation.ANSWER_TIME+1.0
+	a.social_target=-1
+	a.speed=0.0
+	a.life.look_left=Invitation.ANSWER_TIME+1.0
+	a.life.look_role=role_key()
+	# Only a neutral greeting is replicated to other clients; the actual offer is private.
+	say(id,"Есть минутка?",3.0)
+
+func release_player_invitation(id: int) -> void:
+	if not authority or id<0 or id>=agents.size():
+		return
+	var a: Dictionary=agents[id]
+	if str(a.social_kind)=="invite" and str(a.life.look_role)==role_key():
+		a.life.look_left=0.0
+		a.social_time=a.social_duration
 
 func refresh_event_banner() -> void:
 	if not is_instance_valid(event_banner):
@@ -1794,19 +1873,6 @@ func step(dt: float, humans: Array) -> void:
 	if refresh_metadata:
 		render_metadata_clock=fposmod(render_metadata_clock,0.25)
 	render_roster(profiles,snapshots(),[],refresh_metadata)
-	if is_instance_valid(owner_game) and not world_duel_active() and not owner_game.mounted and not owner_game.modal_ui_open():
-		for i in range(agents.size()):
-			var a: Dictionary=agents[i]
-			if str(a.phase)=="rest" and Life.training_zone(District.zone_at(a.pos)) and float(a.invite_left)<=0.0 and float(a.life.look_left)<=0.0 and nearby_player_for_invite(a):
-				a.invite_left=120.0
-				a.social_kind="invite"
-				a.social_time=0.0
-				a.social_duration=9.0
-				a.phase="social"
-				var target: Array=Social.goal(profiles[i])
-				var kind: String="Давай потренируемся вместе? [G]" if int(profiles[i].style) in [0,3] else ("Проверим жим? [G]" if int(target[0])==6 else "Сыграем на рекорд? [G]")
-				say(i,kind)
-				break
 	network_clock+=dt
 	save_clock+=dt
 	if online and network_clock>=NETWORK_INTERVAL:

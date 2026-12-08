@@ -2,6 +2,7 @@ extends SceneTree
 const Yard = preload("res://yard.gd")
 const Crowd = preload("res://npc_crowd.gd")
 const Life = preload("res://npc_life.gd")
+const Invitation = preload("res://npc_invitation.gd")
 const District = preload("res://district_map.gd")
 const Stations = preload("res://station_layout.gd")
 const Remote = preload("res://remote_athlete.gd")
@@ -22,7 +23,29 @@ func check(value: bool,message: String) -> void:
 		failures+=1
 		push_error(message)
 
+func test_invitation() -> void:
+	var invite := Invitation.new()
+	check(invite.cooldown>=120.0 and invite.cooldown<=180.0,"Quiet initial period")
+	check(not invite.open({"id":0}),"No offer during initial grace")
+	invite.tick(180.0)
+	check(invite.ready() and invite.open({"id":0,"ex":0,"kg":0.0,"shared":true}),"Single real offer")
+	check(not invite.open({"id":1}),"No simultaneous offers")
+	invite.tick(12.0)
+	check(invite.remaining==0.0 and invite.close().id==0,"Offer expires without action")
+	check(invite.cooldown>=228.0 and not invite.ready(),"Ignoring starts global cooldown")
+	invite.tick(420.0)
+	check(invite.ready() and invite.open({"id":1}),"Future offer allowed")
+	invite.close()
+	check(not invite.ready(),"Declining also starts global cooldown")
+	check(Invitation.available_state({"phase":"rest","station":-1}),"Idle resident available")
+	check(not Invitation.available_state({"phase":"train","station":0}),"No mid-set invitations")
+	check(not Invitation.available_state({"phase":"social","social_kind":"chat"}),"No interruption of NPC chat")
+	check(not Invitation.available_state({"phase":"rest","away":true}),"Absent residents cannot invite")
+	check(Invitation.available_state({"phase":"social","social_kind":"invite"},true),"Own invitation stays available")
+	check(not Invitation.available_state({"phase":"social","social_kind":"invite"}),"Other invitation not stolen")
+
 func _run() -> void:
+	test_invitation()
 	seed(884)
 	var game:=MockGame.new()
 	root.add_child(game)

@@ -12,6 +12,11 @@ const RemoteAthlete = preload("res://remote_athlete.gd")
 const NPCCrowd = preload("res://npc_crowd.gd")
 var npc_crowd: NPCCrowd
 const NPCDialogue = preload("res://npc_dialogue.gd")
+const NPCInvitation = preload("res://npc_invitation.gd")
+var npc_invitation := NPCInvitation.new()
+var invitation_panel: Control
+var invitation_text: Label
+var invitation_timer: Label
 var npc_dialogue: NPCDialogue
 const NPCInfo = preload("res://npc_info.gd")
 var npc_info: NPCInfo
@@ -812,6 +817,7 @@ func _process(delta: float) -> void:
 		if not OS.has_feature("web") and is_instance_valid(courtyard_audio):
 			courtyard_audio.update_residents(npc_crowd.actors,yard.park)
 		arena.tick(delta)
+		update_player_invitation(delta,humans)
 		update_racks()
 		if not combat.active:
 			update_npc_features(delta)
@@ -2077,6 +2083,8 @@ func sync_hud_visibility() -> void:
 	bottom_panel.visible = not modal
 	readiness_panel.visible = not modal and mounted and alive
 	duel_panel.visible = not modal and not npc_crowd.duel.is_empty()
+	if is_instance_valid(invitation_panel) and not npc_invitation.offer.is_empty() and (modal or mounted or not alive or watch_id>=0):
+		answer_player_invitation(false)
 	record_popup.visible = not modal and record_popup_time > 0.0
 	if modal or mounted or not alive:
 		npc_info.hide()
@@ -2302,6 +2310,18 @@ func build_hud() -> void:
 	duel_label=label(duel_box,"",15)
 	duel_cancel=button(duel_box,"Отменить соревнование",cancel_npc_duel)
 	duel_panel.hide()
+	var invitation_box := panel(hud_top,Vector4.ZERO,Vector4.ZERO)
+	invitation_panel=invitation_box.get_parent() as Control
+	label(invitation_box,"ПРИГЛАШЕНИЕ",12)
+	invitation_text=label(invitation_box,"",15)
+	invitation_timer=label(invitation_box,"",12)
+	var answers := HBoxContainer.new()
+	invitation_box.add_child(answers)
+	var yes := button(answers,"Принять",answer_player_invitation.bind(true))
+	var no := button(answers,"Не сейчас",answer_player_invitation.bind(false))
+	yes.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	no.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	invitation_panel.hide()
 	npc_dialogue=NPCDialogue.new()
 	root.add_child(npc_dialogue)
 	npc_dialogue.duel_requested.connect(request_npc_duel)
@@ -3017,6 +3037,60 @@ func request_gang_action(id: int,kind: String) -> void:
 	npc_dialogue.close_dialogue()
 	toast="Запрос отправлен. Ответ NPC и статус — в разговоре [G]."
 	toast_time=4.0
+
+func player_can_receive_invitation() -> bool:
+	return session_ready and not returning_to_menu and not mounted and not combat.active and watch_id<0 and death_time<=0.0 and slip_time<=0.0 and not modal_ui_open() and not npc_crowd.duel_active() and not resting and preview_stage<0 and not scale_active and not locker_near() and absf(net_walk_speed)<0.25
+
+func update_player_invitation(dt: float, humans: Array) -> void:
+	npc_invitation.tick(dt)
+	if not npc_invitation.offer.is_empty():
+		if npc_invitation.remaining<=0.0 or not player_can_receive_invitation() or not npc_crowd.invitation_valid(int(npc_invitation.offer.id),true):
+			answer_player_invitation(false)
+		else:
+			invitation_timer.text="Можно просто проигнорировать · %d с" % ceili(npc_invitation.remaining)
+		return
+	if not npc_invitation.ready():
+		return
+	npc_invitation.defer_scan()
+	if not player_can_receive_invitation() or max_fatigue()>45.0:
+		return
+	# One opportunity per scan for the whole yard, not per NPC.
+	if randf()>0.45:
+		return
+	var candidate: Dictionary=npc_crowd.make_player_invitation(npc_invitation.last_id,humans,bench_limit(),Progression.best(records,4,0.0)>=3.0)
+	if candidate.is_empty():
+		return
+	npc_invitation.cooldown=0.0
+	if not npc_invitation.open(candidate):
+		return
+	npc_crowd.hold_player_invitation(int(candidate.id))
+	var exercise_name: String=NAMES[int(candidate.ex)]
+	if int(candidate.ex)==6:
+		exercise_name+=" · %.1f кг" % float(candidate.kg)
+	invitation_text.text="%s: %s\n%s" % [str(candidate.name),"Давай сделаем подход вместе?" if bool(candidate.shared) else "Проверим, кто сильнее?",exercise_name]
+	invitation_timer.text="Можно просто проигнорировать · %d с" % ceili(npc_invitation.remaining)
+	invitation_panel.show()
+
+func answer_player_invitation(accepted: bool) -> void:
+	if npc_invitation.offer.is_empty():
+		return
+	var current:=npc_invitation.close()
+	invitation_panel.hide()
+	var id:=int(current.id)
+	var valid: bool=accepted and player_can_receive_invitation() and npc_crowd.invitation_valid(id,true)
+	npc_crowd.release_player_invitation(id)
+	if not accepted:
+		return
+	if not valid:
+		toast="Спортсмен уже занят. Приглашение закрыто."
+		toast_time=2.5
+		return
+	var error: String=npc_crowd.start_duel(id,int(current.ex),float(current.kg),remote_occupied_stations(),bool(current.shared))
+	if not error.is_empty():
+		toast=error
+		toast_time=3.0
+		return
+	start_npc_watch(id)
 
 func request_npc_duel(id: int,ex: int,kg: float,shared: bool=false) -> void:
 	if mounted or watch_id>=0 or not npc_crowd.can_converse(id,athlete.position,3.8):
