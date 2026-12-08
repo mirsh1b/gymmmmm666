@@ -1,0 +1,53 @@
+extends SceneTree
+# Real native render, not a headless property-only test.
+const Yard=preload("res://yard.gd")
+const Athlete=preload("res://athlete.gd")
+func _initialize() -> void:
+	call_deferred("_run")
+func _run() -> void:
+	var output:=ProjectSettings.globalize_path("user://desktop-review")
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--output="):
+			output=arg.trim_prefix("--output=")
+	DirAccess.make_dir_recursive_absolute(output)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_DISABLED
+	root.min_size=Vector2i.ZERO
+	root.size=Vector2i(800,450)
+	var yard:=Yard.new()
+	root.add_child(yard)
+	yard.set_process(false)
+	var a:=Athlete.new()
+	root.add_child(a)
+	a.position=Vector3(0,0,1.5)
+	a.walk(0.0,0.0,[0.5,0.5,0.5,0.5,0.5,0.5])
+	var w=yard.weather
+	if not w.native_advanced:
+		push_error("Expected real Forward+ renderer")
+		quit(1)
+		return
+	w.set_quality(3)
+	# Keep the software renderer's workload bounded while testing all passes.
+	w.set_graphics_option("scale",2)
+	yard.camera.position=Vector3(4.5,2.4,5.5)
+	yard.camera.look_at(Vector3(0,1.2,0))
+	for state in [[0,2,"day"],[1,3,"rain"],[0,4,"night"]]:
+		w.set_weather(int(state[0]))
+		w.set_time_mode(int(state[1]))
+		yard.park.set_visuals(3,int(state[0]))
+		yard.sync_time_visuals()
+		w.follow(Vector3(0,1.0,0))
+		for frame in range(10):
+			await process_frame
+			await RenderingServer.frame_post_draw
+		var img: Image=root.get_texture().get_image()
+		if img==null or img.is_empty() or img.save_png(output.path_join(str(state[2])+".png"))!=OK:
+			push_error("Desktop screenshot capture failed")
+			quit(1)
+			return
+	w.set_quality(0)
+	if w.environment.ssao_enabled or w.environment.ssil_enabled or w.environment.ssr_enabled or root.use_taa:
+		push_error("Low preset retained advanced effects")
+		quit(1)
+		return
+	print("Forward+ native rendering: day, rain, night OK")
+	quit(0)

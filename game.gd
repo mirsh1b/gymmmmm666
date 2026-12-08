@@ -176,6 +176,9 @@ var world_target: Label
 var world_npc_actions: HBoxContainer
 var world_online: Label
 var world_last_zone := ""
+var world_target_detail: Label
+var world_clean := false
+var world_help: Label
 var world_surface: StyleBoxFlat
 var training_surface: StyleBox
 const WORLD_ZONE_LABELS = {"workout":"Воркаут","gym":"Качалка","boxing":"Боксёрский клуб","peace_park":"Мирный парк","north_square":"Северная площадь","central_square":"Центральная площадь","west_gang":"Западный квартал","east_gang":"Восточный квартал","arena":"Арена","street":"Улица"}
@@ -1666,8 +1669,13 @@ func _input(event: InputEvent) -> void:
 			yard.reset_camera()
 			get_viewport().set_input_as_handled()
 			return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F4 and not mounted and not wardrobe_open:
+		toggle_world_clean()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_TAB and not mounted and not wardrobe_open:
 		set_world_menu(not world_menu_open)
+		sync_hud_visibility()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
@@ -1938,6 +1946,11 @@ func modal_ui_open() -> bool:
 
 # One visibility owner for the world HUD. Modal screens must never leak world
 # controls or steal clicks from a dialogue, journal, or settings screen.
+func toggle_world_clean() -> void:
+	world_clean=not world_clean
+	set_world_menu(false)
+	refresh_hud()
+
 func set_world_menu(expanded: bool) -> void:
 	world_menu_open=expanded
 	world_menu.visible=expanded
@@ -1989,13 +2002,16 @@ func sync_hud_visibility() -> void:
 	var modal := modal_ui_open()
 	var alive := death_time <= 0.0
 	hud_tools.visible = not modal and alive and watch_id < 0
-	world_context.visible=not modal and alive and not mounted and watch_id<0
+	world_context.visible=not modal and alive and not mounted and watch_id<0 and not world_clean
+	hud_tools.visible=hud_tools.visible and (mounted or not world_clean or world_menu_open)
 	if modal and world_menu_open:
 		set_world_menu(false)
 	world_layout()
 	left_panel.visible = not modal and mounted and alive
 	right_panel.visible = not modal and scale_active and not mounted and alive and watch_id < 0
-	bottom_panel.visible = not modal
+	bottom_panel.visible = not modal and (mounted or not world_clean or not alive or watch_id>=0 or toast_time>0.0 or slip_time>0.0 or returning_to_menu)
+	if not mounted and alive and watch_id<0 and not status.visible and not world_target.visible and not world_npc_actions.visible and not floor_button.visible and not rest_button.visible and not wardrobe_open_button.visible and not world_action.visible:
+		bottom_panel.hide()
 	readiness_panel.visible = not modal and mounted and alive
 	duel_panel.visible = not modal and not npc_crowd.duel.is_empty()
 	record_popup.visible = not modal and record_popup_time > 0.0
@@ -2161,6 +2177,10 @@ func build_hud() -> void:
 	world_target.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	world_target.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	world_target.hide()
+	world_target_detail=label(bottom,"",12)
+	world_target_detail.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	world_target_detail.modulate=Color("#bfc5ca")
+	world_target_detail.hide()
 	world_npc_actions=HBoxContainer.new()
 	world_npc_actions.add_theme_constant_override("separation",5)
 	bottom.add_child(world_npc_actions)
@@ -2207,6 +2227,9 @@ func build_hud() -> void:
 	for action in [button(navigation,"Дневник [J]",toggle_record_book),button(navigation,"Прогресс [T]",toggle_tree),button(navigation,"Арена [U]",open_league),button(navigation,"Осмотр [F2]",toggle_model_preview),button(navigation,"Сохранить [Esc]",leave_to_menu)]:
 		action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	world_menu.add_child(HSeparator.new())
+	button(world_menu,"Чистый экран [F4]",toggle_world_clean)
+	world_help=label(world_menu,"WASD — движение · Shift — бег\nE — взаимодействие · G — разговор\nF — упражнения · F4 — чистый экран",11)
+	world_help.modulate=Color("#b7b7b7")
 	var visual_row := HFlowContainer.new()
 	visual_row.add_theme_constant_override("h_separation",5)
 	visual_row.add_theme_constant_override("v_separation",5)
@@ -2567,11 +2590,14 @@ func refresh_hud() -> void:
 	watch_button.visible=(roaming and talk_id>=0) or watch_id>=0
 	watch_button.text="Вернуться к себе [V]" if watch_id>=0 else "Наблюдать [V]"
 	world_target.visible=roaming and talk_id>=0
+	world_target_detail.hide()
 	if world_target.visible:
 		var data: Dictionary=npc_crowd.conversation_data(talk_id)
 		world_target.visible=not data.is_empty()
 		if world_target.visible:
 			world_target.text=Origins.display_name(data.profile,talk_id)
+			world_target_detail.text=NPCDialogue.activity(data.state)
+			world_target_detail.show()
 	talk_button.text="Разговор [G]"
 	world_npc_actions.visible=talk_button.visible or watch_button.visible or combat_button.visible
 	var near: int=Stations.nearest(athlete.position) if roaming else -1
@@ -2584,8 +2610,8 @@ func refresh_hud() -> void:
 	if roaming and contextual and near>=0 and not (resting or toast_time>0.0 or preview_stage>=0 or locker_near() or scale_active):
 		status.text=nearby_station_hint(near).get_slice(" · ",0)
 	if roaming and not contextual and talk_id<0:
-		status.text="WASD · Shift — бег"
-		status.visible=true
+		status.text=""
+		status.visible=false
 		status.modulate=Color("#b7b7b7")
 	else:
 		status.modulate=Color.WHITE
@@ -2624,7 +2650,7 @@ func refresh_hud() -> void:
 		bench_add.disabled=locked or not PlateLoad.can_add(bench_stack,float(PlateLoad.VALUES[bench_plate_select.selected]))
 		bench_remove.disabled=locked or bench_stack.is_empty()
 		bench_clear.disabled=bench_remove.disabled
-	floor_button.visible = roaming
+	floor_button.visible = roaming and near<0 and talk_id<0 and not locker_near() and not scale_active
 	rest_button.visible = roaming and (resting or max_fatigue()>=1.0)
 	respawn_text.visible = death_time > 0.0
 	respawn_text.text = "ТЫ УПАЛ · РЕСПАВН"

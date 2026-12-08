@@ -56,6 +56,10 @@ func test_ui_layout(game: Node) -> void:
 		check(game.bottom_panel.size.x<=425.0 and game.hud_tools.size.x<=220.0,"Free-world HUD occupies less screen")
 		check(inside(game.world_context,bounds) and disjoint(game.world_context,game.hud_tools),"Location and tools do not overlap")
 		check(not game.recovery_label.visible,"No duplicate fatigue text")
+		game.toggle_world_clean()
+		check(game.world_clean and not game.world_context.visible and not game.hud_tools.visible,"Clean mode hides exploration chrome")
+		game.toggle_world_clean()
+		check(game.world_context.visible and game.hud_tools.visible,"Clean mode restores exploration controls")
 		game.world_menu_toggle.pressed.emit()
 		for i in range(3):
 			await process_frame

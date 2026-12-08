@@ -1,0 +1,75 @@
+extends SceneTree
+const Athlete=preload("res://athlete.gd")
+const P=preload("res://anatomical_physique.gd")
+func _initialize() -> void:
+	call_deferred("_run")
+func capture(path: String) -> void:
+	for i in range(8):
+		await process_frame
+	await RenderingServer.frame_post_draw
+	var image:=root.get_texture().get_image()
+	if image.is_empty() or image.save_png(path)!=OK:
+		push_error("Cannot save anatomy render")
+func _run() -> void:
+	root.size=Vector2i(1200,720)
+	var world:=Node3D.new()
+	root.add_child(world)
+	var env:=WorldEnvironment.new()
+	var e:=Environment.new()
+	e.background_mode=Environment.BG_COLOR
+	e.background_color=Color("#252a31")
+	e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color=Color("#d4ddeb")
+	e.ambient_light_energy=0.55
+	env.environment=e
+	world.add_child(env)
+	var camera:=Camera3D.new()
+	world.add_child(camera)
+	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+	camera.size=4.8
+	camera.position=Vector3(0,1.17,-6.0)
+	camera.look_at(Vector3(0,1.10,0))
+	camera.current=true
+	for i in range(2):
+		var l:=DirectionalLight3D.new()
+		world.add_child(l)
+		l.rotation_degrees=Vector3(-34,-35 if i==0 else 135,0)
+		l.light_energy=1.15 if i==0 else 0.65
+		l.light_color=Color("#fff0df") if i==0 else Color("#c4dcff")
+	var actors: Array=[]
+	for i in range(8):
+		var a:=Athlete.new()
+		world.add_child(a)
+		a.position=Vector3((i%4-1.5)*1.12,2.1 if i<4 else 0,0)
+		var g: Array=[0.7,0.7,0.65,0.7,0.7,0.55]
+		a.walk(0.0,0.0,g)
+		var p:=P.clean({},g)
+		p.tone=i
+		p.fat=11.0+float(i%3)*4.0
+		a.anatomical_model.set_physique(p,g)
+		a.anatomical_model.apply_skin_quality(3,true)
+		actors.append(a)
+	camera.position.y=2.0
+	camera.look_at(Vector3(0,2.0,0))
+	await capture("anatomy-preview/tones.png")
+	for a in actors:
+		a.queue_free()
+	await process_frame
+	var g: Array=[0.8,0.65,0.75,0.85,0.7,0.65]
+	camera.position=Vector3(0,1.85,-6)
+	camera.look_at(Vector3(0,1.85,0))
+	camera.size=3.6
+	for i in range(3):
+		var a:=Athlete.new()
+		world.add_child(a)
+		a.position.x=(i-1)*1.25
+		var p:=P.clean({},g)
+		p.tone=2+i
+		p.fat=11.0
+		a.anatomical_model.set_physique(p,g)
+		a.anatomical_model.set_physiology([0.85,0.0,0.25,0.9,0.0,0.5],0.7)
+		a.anatomical_model.apply_skin_quality(3,true)
+		a.pose(0,float(i)*0.5,0.0,1.0,0.0,g)
+		a.anatomical_model.refresh_muscle_uniforms(true)
+	await capture("anatomy-preview/pullup.png")
+	quit(0)
