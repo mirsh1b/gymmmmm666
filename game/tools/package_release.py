@@ -6,7 +6,7 @@ import shutil
 import sys
 import zipfile
 
-from windows_updater import ARCHIVE, MANIFEST, REQUIRED, ALLOWED, LEGACY_ALLOWED, TAG, MAX_ZIP, MAX_EXPANDED
+from windows_updater import ARCHIVE, MANIFEST, REQUIRED, ALLOWED, LEGACY_ALLOWED, TAG, MAX_ZIP, MAX_EXPANDED, asset_name
 
 
 def main():
@@ -40,7 +40,7 @@ def main():
             raise ValueError(f"Invalid file size: {name}")
         with path.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        asset = name.replace("/", "__")
+        asset = asset_name(name)
         shutil.copy2(path, assets_dir / asset)
         files.append({"name": name, "asset": asset, "size": size, "sha256": digest})
         total += size

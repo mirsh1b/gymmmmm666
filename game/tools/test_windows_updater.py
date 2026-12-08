@@ -93,7 +93,7 @@ class UpdaterTest(unittest.TestCase):
         for name in self.payloads:
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("original " + name)
+            target.write_text("original " + name, encoding="utf-8")
         replace = updater.os.replace
 
         def fail_one(source, target):
@@ -105,7 +105,7 @@ class UpdaterTest(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 updater.install(self.stage, self.root, self.backup)
         for name in self.payloads:
-            self.assertEqual((self.root / name).read_text(), "original " + name)
+            self.assertEqual((self.root / name).read_text(encoding="utf-8"), "original " + name)
         self.assertFalse(any(path.is_file() for path in self.backup.rglob("*")))
 
     def test_release_manifest_and_same_build_repair(self):
