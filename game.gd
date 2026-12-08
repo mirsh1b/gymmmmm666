@@ -189,7 +189,9 @@ func consume(delta: float, w: Array, factor: float, productive: bool = false) ->
 		var load := float(w[i]) * factor * delta
 		work[i] += load
 		if productive:
-			pending_work[i] += load
+			var intensity := demand() * float(w[i]) / maxf(float(strength[i]), 1.0)
+			var stimulus := clampf((intensity - 0.20) / 0.60, 0.0, 1.0)
+			pending_work[i] += load * stimulus
 		var cost := load * 145.0 / maxf(float(endurance[i]), 1.0)
 		if exercise == 0:
 			cost *= 2.35
@@ -204,11 +206,10 @@ func consume(delta: float, w: Array, factor: float, productive: bool = false) ->
 # A completed clean unit grants capped training stimulus. Failed/partial
 # movements, hanging at the top and control spam still fatigue the athlete.
 func credit_work(cap_per_unit: float) -> void:
-	var w := weights()
+	# Intensity is captured per phase in consume(), so a muscle-up credits
+	# both the pulling and pressing muscles instead of just the final phase.
 	for i in range(6):
-		var intensity := demand() * float(w[i]) / maxf(float(strength[i]), 1.0)
-		var stimulus := clampf((intensity - 0.20) / 0.60, 0.0, 1.0)
-		earned_work[i] += minf(float(pending_work[i]), cap_per_unit * float(w[i])) * stimulus
+		earned_work[i] += minf(float(pending_work[i]), cap_per_unit)
 	pending_work.fill(0.0)
 
 func credit_hold() -> void:
@@ -220,9 +221,9 @@ func credit_hold() -> void:
 func control_attempt(w: Array, useful: bool) -> bool:
 	if control_cooldown > 0.0:
 		return false
-	control_cooldown = CONTROL_INTERVAL
+	control_cooldown = CONTROL_INTERVAL if useful else CONTROL_INTERVAL + 0.25
 	# Early corrections cost effort and occupy the timing window.
-	consume(0.10 if useful else 0.20, w, 0.55)
+	consume(0.10 if useful else 0.24, w, 0.55)
 	return useful
 
 func max_fatigue() -> float:
@@ -269,7 +270,7 @@ func station_options() -> Array:
 		_: return []
 
 func start_floor() -> void:
-	if death_time > 0.0 or slip_time > 0.0:
+	if tree_panel.visible or death_time > 0.0 or slip_time > 0.0:
 		return
 	if mounted:
 		toggle_mount()
@@ -294,7 +295,7 @@ func mount_here() -> void:
 	message = "Занимаешь исходное положение."
 
 func toggle_mount() -> void:
-	if death_time > 0.0:
+	if tree_panel.visible or death_time > 0.0 or slip_time > 0.0:
 		return
 	if mounted:
 		finish_set()
@@ -376,7 +377,10 @@ func _physics_process(delta: float) -> void:
 		last_f = Input.is_physical_key_pressed(KEY_F)
 		last_f2 = Input.is_physical_key_pressed(KEY_F2)
 		recover_step(delta)
-		refresh_hud()
+		hud_timer += delta
+		if hud_timer >= 0.1:
+			hud_timer = 0.0
+			refresh_hud()
 		return
 	var f2 := Input.is_physical_key_pressed(KEY_F2)
 	if f2 and not last_f2 and not mounted:
@@ -571,7 +575,7 @@ func static_step(dt: float, effort: bool, tap: bool) -> void:
 	for i in range(6):
 		tired = maxf(tired, float(fatigue[i]) * float(w[i]))
 	form -= dt * (0.035 + tired * 0.0025 + maxf(0.0, 1.0 - ratio) * 0.12)
-	if tap and control_attempt(w, form > 0.65 and form <= 0.96):
+	if tap and control_attempt(w, form > 0.65 and form <= 0.95):
 		form = minf(1.0, form + 0.12)
 		consume(0.18, w, 1.0)
 	consume(dt, w, 0.73 * (1.0 + mass / 65.0), not hold_broken and form >= 0.90)
@@ -657,7 +661,7 @@ func reset_set() -> void:
 	credited_hold = 0.0
 
 func rest() -> void:
-	if death_time > 0.0 or slip_time > 0.0:
+	if tree_panel.visible or death_time > 0.0 or slip_time > 0.0:
 		return
 	if mounted:
 		toggle_mount()
