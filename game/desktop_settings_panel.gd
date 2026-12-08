@@ -9,6 +9,7 @@ func _ready() -> void:
 	add_to_group("desktop_settings_panels")
 	add_theme_constant_override("separation",8)
 	add_option("Режим окна","window",["Оконный","Безрамочный полный экран","Эксклюзивный полный экран","Развёрнутый"])
+	add_option("Разрешение окна","resolution",PC.resolution_labels())
 	add_option("Вертикальная синхронизация","vsync",["Выкл.","Вкл."])
 	add_option("Лимит FPS","fps",["Без ограничения","60","120","144","165","240"])
 	add_option("Чувствительность мыши","sensitivity",["45%","70%","100%","135%","180%","240%"])
@@ -59,14 +60,36 @@ func refresh() -> void:
 	for key in fields:
 		(fields[key] as OptionButton).select(int(values[key]))
 	volume.set_value_no_signal(float(values.volume))
-	note.text="1920 × 1080 · интерфейс 85% (фиксировано). Alt+Enter / F11 — полный экран · F10 — VSync."
+	sync_resolution_control()
+	note.text=display_note()
+
+func sync_resolution_control() -> void:
+	var choice: OptionButton=fields["resolution"]
+	choice.disabled=int(values.window)!=0
+	choice.tooltip_text="Выбери оконный режим, чтобы изменить разрешение." if choice.disabled else "Размер игрового окна; большие варианты подгоняются под рабочую область монитора."
+
+func display_note() -> String:
+	var shortcut_hint: String="Интерфейс 85% · Alt+Enter / F11 — полный экран · F10 — VSync."
+	if int(values.window)!=0:
+		return "Размер окна сохранён. Полноэкранный и развёрнутый режимы используют размер экрана.\n"+shortcut_hint
+	if PC.native_display():
+		var screen: Rect2i=DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+		var wanted: Vector2i=PC.RESOLUTIONS[int(values.resolution)]
+		var actual:=PC.window_size_for(int(values.resolution),screen.size)
+		if actual!=wanted:
+			return "Под размер монитора: %d × %d.\n"%[actual.x,actual.y]+shortcut_hint
+	return shortcut_hint
 func change(value: int,key: String) -> void:
 	values=PC.load_values()
+	if key=="resolution" and int(values.window)!=0:
+		refresh()
+		return
 	values[key]=value
 	values=PC.clean(values)
-	PC.apply_values(values,key=="window")
+	PC.apply_values(values,key in ["window","resolution"])
 	var err:=PC.save_values(values)
-	note.text="Настройки сохранены." if err==OK else "Применено, но файл настроек не записан."
+	sync_resolution_control()
+	note.text=display_note() if err==OK else "Применено, но файл настроек не записан."
 	changed.emit(values.duplicate())
 func reset_settings() -> void:
 	values=PC.DEFAULTS.duplicate()

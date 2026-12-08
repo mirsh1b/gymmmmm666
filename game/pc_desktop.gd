@@ -4,7 +4,8 @@ extends Node
 const SETTINGS="user://visual_settings.cfg"
 const FPS=[0,60,120,144,165,240]
 const FIXED_RESOLUTION=Vector2i(1920,1080)
-const RESOLUTIONS=[FIXED_RESOLUTION]
+# Keep index 0 as Full HD so existing desktop preferences remain compatible.
+const RESOLUTIONS=[FIXED_RESOLUTION,Vector2i(1024,576),Vector2i(1280,720),Vector2i(1366,768),Vector2i(1600,900),Vector2i(2560,1440),Vector2i(3840,2160)]
 const UI_SCALE=0.85
 const SENSITIVITY=[0.45,0.70,1.0,1.35,1.8,2.4]
 const FOV=[48.0,52.0,60.0,68.0,76.0]
@@ -58,6 +59,22 @@ static func save_values(data: Dictionary,path: String=SETTINGS) -> Error:
 		cfg.set_value("desktop",key,safe[key])
 	return cfg.save(path)
 
+static func resolution_labels() -> Array:
+	var labels: Array=[]
+	for size in RESOLUTIONS:
+		labels.append("%d × %d" % [size.x,size.y])
+	return labels
+
+static func window_size_for(index: int,usable: Vector2i) -> Vector2i:
+	var wanted: Vector2i=RESOLUTIONS[clampi(index,0,RESOLUTIONS.size()-1)]
+	if usable.x<=0 or usable.y<=0:
+		return wanted
+	# Leave room for the title bar and frame; preserve the selected aspect
+	# ratio on smaller monitors instead of stretching or hiding the close button.
+	var available:=Vector2i(maxi(1,usable.x-32),maxi(1,usable.y-80))
+	var factor:=minf(1.0,minf(float(available.x)/float(wanted.x),float(available.y)/float(wanted.y)))
+	return Vector2i(maxi(1,floori(float(wanted.x)*factor)),maxi(1,floori(float(wanted.y)*factor)))
+
 static func apply_values(data: Dictionary,resize: bool=true) -> void:
 	if not native_display():
 		return
@@ -68,7 +85,7 @@ static func apply_values(data: Dictionary,resize: bool=true) -> void:
 		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_RESIZE_DISABLED,true)
 		if int(safe.window)==0:
 			var screen: Rect2i=DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
-			var wanted: Vector2i=Vector2i(mini(FIXED_RESOLUTION.x,maxi(320,screen.size.x-32)),mini(FIXED_RESOLUTION.y,maxi(240,screen.size.y-80)))
+			var wanted: Vector2i=window_size_for(int(safe.resolution),screen.size)
 			DisplayServer.window_set_size(wanted)
 			DisplayServer.window_set_position(screen.position+(screen.size-wanted)/2)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if int(safe.vsync)==1 else DisplayServer.VSYNC_DISABLED)
