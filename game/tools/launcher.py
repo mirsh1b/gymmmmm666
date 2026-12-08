@@ -181,7 +181,7 @@ class Launcher:
                 trace = traceback.format_exc()
                 try:
                     with (self.root_dir / "launcher.log").open("a", encoding="utf-8") as stream:
-                        stream.write(f"[{time.strftime('%H:%M:%S')}] ERROR: {error}\\n{trace}\\n")
+                        stream.write(f"[{time.strftime('%H:%M:%S')}] ERROR: {error}\n{trace}\n")
                 except OSError:
                     pass
             self.root.after(0, lambda: done(result, error))
