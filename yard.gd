@@ -77,11 +77,11 @@ func _ready() -> void:
 		box_at(bench + Vector3(0, 0.22, z), Vector3(0.10, 0.44, 0.12), posts)
 		box_at(bench + Vector3(0, 0.045, z), Vector3(0.62, 0.09, 0.13), posts)
 	for x in [-0.76, 0.76]:
-		tube(bench + Vector3(x, 0, -0.42), bench + Vector3(x, 1.57, -0.42), 0.055, posts)
-		box_at(bench + Vector3(x, 1.48, -0.36), Vector3(0.15, 0.08, 0.20), steel)
+		tube(bench + Vector3(x, 0, -0.42), bench + Vector3(x, 1.32, -0.42), 0.055, posts)
+		box_at(bench + Vector3(x, 1.23, -0.36), Vector3(0.15, 0.08, 0.20), steel)
 	rack_bar = Node3D.new()
 	add_child(rack_bar)
-	rack_bar.position = bench + Vector3(0, 1.54, -0.36)
+	rack_bar.position = bench + Vector3(0, 1.29, -0.36)
 	var rod := MeshInstance3D.new()
 	var rod_mesh := CylinderMesh.new()
 	rod_mesh.top_radius = 0.016
