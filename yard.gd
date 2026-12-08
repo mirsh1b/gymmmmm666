@@ -1,5 +1,7 @@
 extends Node3D
 const VisualWeather = preload("res://visual_weather.gd")
+const DesktopLandscape = preload("res://desktop_landscape.gd")
+var desktop_landscape: DesktopLandscape
 var weather: VisualWeather
 const WorkoutPark = preload("res://workout_park.gd")
 var park: WorkoutPark
@@ -77,7 +79,7 @@ func tube(a: Vector3, b: Vector3, radius: float, color: Color) -> void:
 	mesh.top_radius = radius
 	mesh.bottom_radius = radius
 	mesh.height = a.distance_to(b)
-	mesh.radial_segments = 20
+	mesh.radial_segments = 40 if RenderingServer.get_current_rendering_method()=="forward_plus" else 20
 	node.mesh = mesh
 	node.material_override = worn_metal(color,radius>=0.03 and absf(a.y-b.y)<0.02)
 	add_child(node)
@@ -131,6 +133,11 @@ func _ready() -> void:
 		weather.register_lamp(point)
 	weather.apply_visuals()
 	park.set_visuals(weather.quality,weather.mode)
+	if weather.native_advanced:
+		desktop_landscape=DesktopLandscape.new()
+		add_child(desktop_landscape)
+		desktop_landscape.build(park)
+		desktop_landscape.update_detail(weather.quality,weather.mode,target)
 
 func build_equipment_row(offset: Vector3, row: int) -> void:
 	var steel := Color("#d1ac61")
@@ -209,6 +216,8 @@ func _process(delta: float) -> void:
 
 func sync_time_visuals() -> void:
 	park.set_night(1.0-weather.daylight)
+	if is_instance_valid(desktop_landscape):
+		desktop_landscape.update_detail(weather.quality,weather.mode,weather.lamp_focus)
 	if local_lamp_material!=null:
 		local_lamp_material.emission_energy_multiplier=(1.0-weather.daylight)*1.5
 

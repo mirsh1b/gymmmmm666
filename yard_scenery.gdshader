@@ -33,6 +33,7 @@ void fragment() {
 	vec3 base=COLOR.rgb;
 	float rough=0.87;
 	float spec=0.25;
+	float relief=0.0;
 	vec2 p=world_pos.xz;
 	float variation=0.5;
 	if (detail>0.0) {
@@ -56,9 +57,11 @@ void fragment() {
 			bark=noise2(p*17.0+world_pos.y*vec2(0.34,0.55));
 		}
 		base*=0.77+0.36*bark;
+		relief+=(bark-0.5)*0.009;
 		if (detail>0.5) {
 			float ridge=noise2(p*35.0+world_pos.y*vec2(0.7,0.35));
 			base*=0.87+0.25*ridge;
+			relief+=(ridge-0.5)*0.003;
 		}
 	} else if (kind==3) {
 		vec2 uv=vec2(world_pos.x+world_pos.z,world_pos.y);
@@ -68,6 +71,9 @@ void fragment() {
 		float grain=mix(0.5,noise2(uv*42.0),detail*(1.0-smoothstep(0.015,0.07,footprint)));
 		float streak=noise2(vec2(uv.x*3.6,uv.y*0.28));
 		base*=0.86+0.19*variation+0.10*streak+0.13*(grain-0.5)-joint*0.12;
+		relief+=(grain-0.5)*0.0016-joint*0.004;
+		// Rain streaks are on the vertical facade, not screen coordinates.
+		base*=1.0-0.08*smoothstep(0.55,0.84,streak)*(1.0-smoothstep(0.1,1.1,mod(uv.y,2.65)));
 		rough=0.83;
 	} else if (kind==4) {
 		float gradient=clamp(local_pos.y+0.5,0.0,1.0);
@@ -78,7 +84,11 @@ void fragment() {
 		float lit=step(0.48,hash21(instance_center.xz+instance_center.y*vec2(13.9,7.3)));
 		EMISSION=vec3(0.78,0.49,0.22)*lit*night*(0.6+0.4*gradient);
 	} else if (kind==5) {
-		base*=0.88+0.22*variation;
+		float grain=noise2(p*49.0);
+		float footprint=max(length(dFdx(p)),length(dFdy(p)));
+		float fade=(1.0-smoothstep(0.013,0.06,footprint))*detail;
+		base*=0.88+0.22*variation+0.16*(grain-0.5)*fade;
+		relief+=(grain-0.5)*fade*0.0025;
 		rough=0.86;
 		if (weather>0.5 && weather<1.5) {
 			base*=0.69;
@@ -93,6 +103,7 @@ void fragment() {
 		float grain=mix(0.5,noise2(p*39.0),fade);
 		float fissure=(1.0-smoothstep(0.012,0.045+footprint*2.0,abs(noise2(p*1.9)-0.50)))*smoothstep(0.48,0.78,noise2(p*0.67));
 		base*=0.81+0.27*variation+0.35*(grain-0.5)-0.22*fissure;
+		relief+=(grain-0.5)*0.0023-fissure*0.002;
 		rough=0.89;
 		if (weather>0.5 && weather<1.5) {
 			float puddle=smoothstep(0.5,0.74,noise2(p*1.2));
@@ -111,9 +122,21 @@ void fragment() {
 			grain=noise2(vec2(world_pos.x*0.9,world_pos.z*32.0+world_pos.y*29.0));
 		}
 		base*=0.82+0.33*grain;
+		relief+=(grain-0.5)*0.0025;
 		rough=0.75;
 	} else {
 		base*=0.94+0.12*variation;
+	}
+	// Derivative-based real surface relief; no extra texture assets or
+	// tangent-space seams on scaled MultiMesh instances.
+	if (detail>0.5 && kind!=1 && kind!=4 && kind!=8) {
+		vec3 n=normalize(NORMAL);
+		vec3 r1=cross(dFdy(VERTEX),n);
+		vec3 r2=cross(n,dFdx(VERTEX));
+		float det=dot(dFdx(VERTEX),r1);
+		float safe_det=(det<0.0?-1.0:1.0)*max(abs(det),0.000000001);
+		vec3 grad=(r1*dFdx(relief)+r2*dFdy(relief))/safe_det;
+		NORMAL=normalize(n-grad*min(1.0,0.30/max(length(grad),0.0001)));
 	}
 	ALBEDO=base;
 	ROUGHNESS=rough;

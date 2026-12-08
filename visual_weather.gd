@@ -56,7 +56,7 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	native_advanced=RenderingServer.get_current_rendering_method()=="forward_plus" and DisplayServer.get_name()!="headless"
 	if native_advanced:
 		sky.process_mode=Sky.PROCESS_MODE_INCREMENTAL
-		sky.radiance_size=Sky.RADIANCE_SIZE_128
+		sky.radiance_size=Sky.RADIANCE_SIZE_256
 	sky.sky_material = sky_material
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
@@ -220,11 +220,12 @@ func refresh_lamps() -> void:
 			candidates.append({"lamp":lamp,"distance":distance})
 	candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
 	var selected: Dictionary={}
-	for i in range(mini(LIGHT_BUDGET,candidates.size())):
+	var budget: int=LIGHT_BUDGET if not native_advanced or quality<2 else (16 if quality==3 else 12)
+	for i in range(mini(budget,candidates.size())):
 		selected[candidates[i].lamp]=true
 	var shadowed: Dictionary={}
 	if native_advanced and shadow_quality>=2 and effects_quality>=2:
-		for i in range(mini(2 if shadow_quality==3 else 1,candidates.size())):
+		for i in range(mini(4 if shadow_quality==3 else 2,candidates.size())):
 			shadowed[candidates[i].lamp]=true
 	for lamp in night_lights:
 		var enabled: bool=selected.has(lamp)
@@ -341,17 +342,22 @@ func apply_desktop_effects(advanced: bool) -> void:
 	var hdr:=advanced and effects_quality>=2
 	var ultra:=advanced and effects_quality>=3
 	environment.ssao_enabled=ao
-	environment.ssao_radius=0.65
+	environment.ssao_radius=0.85 if ultra else 0.65
 	environment.ssao_intensity=1.35 if ultra else 1.05
 	environment.ssao_detail=0.65
 	environment.ssao_sharpness=0.88
 	environment.ssil_enabled=ultra
 	environment.ssil_radius=2.2
-	environment.ssil_intensity=0.48
+	environment.ssil_intensity=0.62
 	environment.ssr_enabled=ultra and mode==1
-	environment.ssr_max_steps=48
+	environment.ssr_max_steps=80
 	environment.ssr_fade_in=0.12
 	environment.ssr_fade_out=1.4
+	environment.volumetric_fog_enabled=ultra and mode==1
+	environment.volumetric_fog_density=0.009 if mode==1 else 0.0
+	environment.volumetric_fog_albedo=Color("#b9c9d8")
+	environment.volumetric_fog_length=46.0
+	environment.volumetric_fog_anisotropy=0.40
 	environment.glow_enabled=hdr
 	environment.glow_intensity=0.42
 	environment.glow_strength=0.72
