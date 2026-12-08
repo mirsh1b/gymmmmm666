@@ -9,6 +9,20 @@ func check(ok: bool,msg: String) -> void:
 	if not ok:
 		failures+=1
 		push_error(msg)
+# Measure actual rest vertices of the torso, not the input coefficient.
+func torso_section(model: Body) -> Vector2:
+	var vertices: PackedVector3Array=model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var lo:=Vector2(INF,INF)
+	var hi:=Vector2(-INF,-INF)
+	for i in range(vertices.size()):
+		var p: Vector3=model.base_vertices[i]
+		if p.y<1.20 or p.y>1.36 or absf(p.x)>0.20:
+			continue
+		var point:=Vector2(vertices[i].x,vertices[i].z)
+		lo=lo.min(point)
+		hi=hi.max(point)
+	return hi-lo
+
 func _run() -> void:
 	var g: Array=[0.6,0.3,0.5,0.7,0.4,0.3]
 	var p:=P.clean({},g)
@@ -58,11 +72,21 @@ func _run() -> void:
 	check(is_equal_approx(P.Balance.body_mass(previous),100.0),"Existing 100 kg saves keep mass")
 	check(is_equal_approx(P.Balance.body_mass(maxed),130.0),"New max mass is 130")
 	check(P.Balance.muscle_gain(1.0,10)>0.0 and P.Balance.muscle_gain(1.6,10)==0.0,"Progress continues past legacy cap")
+	a.set_height_cm(178)
+	a.walk(0.0,0.0,previous)
+	var classic:=torso_section(model)
+	a.walk(0.0,0.0,maxed)
+	var elite_section:=torso_section(model)
+	check(elite_section.x>classic.x and elite_section.y>classic.y,"130 kg mesh gains actual chest width and depth")
 	a.set_height_cm(167)
 	b.set_height_cm(190)
 	a.walk(0.0,0.0,maxed)
 	b.walk(0.0,0.0,maxed)
 	check(model.density_radius()>other.density_radius(),"Shorter athlete has larger local muscle cross section")
+	var short_section:=torso_section(model)
+	var tall_section:=torso_section(other)
+	check(short_section.x*short_section.y>tall_section.x*tall_section.y,"Actual 167 cm torso is bulkier relative to height than 190 cm")
+	print("Torso local sections: 100kg ",classic," 130kg ",elite_section," 167cm ",short_section," 190cm ",tall_section)
 	check(model.body.mesh!=other.body.mesh,"Mesh cache separates statures")
 	check(model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()==model.base_vertices.size(),"Elite morph preserves topology")
 	check(model.rig.get_bone_count()==old_rig,"Elite morph preserves skeleton")
@@ -72,6 +96,9 @@ func _run() -> void:
 	for i in range(40):
 		a.pose(0,1.0,0.0,1.0,30.0,maxed)
 	check(model.muscle_activation[11]>0.05 and model.muscle_activation[11]<=1.0,"Loaded muscle contraction")
+	model.refresh_muscle_uniforms(true)
+	var activation: Vector4=model.material_slots[0].get_shader_parameter("activation_2")
+	check(activation.w>0.05,"Contracting biceps drives shader")
 	var flexed: float=model.muscle_activation[11]
 	for i in range(60):
 		a.walk(1.0/60.0,0.0,maxed)

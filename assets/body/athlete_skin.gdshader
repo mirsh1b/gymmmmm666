@@ -13,6 +13,10 @@ uniform vec4 muscle_0 = vec4(0.0);
 uniform vec4 muscle_1 = vec4(0.0);
 uniform vec4 muscle_2 = vec4(0.0);
 uniform vec4 muscle_3 = vec4(0.0);
+uniform vec4 activation_0 = vec4(0.0);
+uniform vec4 activation_1 = vec4(0.0);
+uniform vec4 activation_2 = vec4(0.0);
+uniform vec4 activation_3 = vec4(0.0);
 uniform vec4 face_bruise = vec4(0.0);
 uniform vec4 face_blood = vec4(0.0);
 uniform bool injury_blood_visible = true;
@@ -21,6 +25,7 @@ uniform int pants_pattern = 0;
 uniform vec4 pants_color : source_color = vec4(0.1,0.1,0.1,1.0);
 varying vec3 rest_point;
 varying float local_growth;
+varying float local_tension;
 
 // Original region masks inspired by superficial anatomy; no atlas geometry.
 // Smooth envelopes fade before tendons, skin/clothing boundaries and joints.
@@ -54,12 +59,22 @@ void vertex() {
 	float thigh=region_bell(x,0.16,0.09)*smoothstep(0.53,0.59,y)*(1.0-smoothstep(0.72,0.80,y));
 	float calf=region_bell(x,0.18,0.08)*region_bell(y,0.34,0.12)*smoothstep(0.16,0.21,y);
 	float glute=region_bell(y,0.94,0.07)*region_bell(x,0.12,0.085)*rear*smoothstep(0.89,0.99,y);
-	float upper=limb_region(p,vec3(0.1916,1.4251,-0.0218),vec3(0.3618,1.23,-0.0196),0.085).x;
+	vec2 upper_region=limb_region(p,vec3(0.1916,1.4251,-0.0218),vec3(0.3618,1.23,-0.0196),0.085);
+	float upper=upper_region.x;
 	float lower=limb_region(p,vec3(0.3618,1.23,-0.0196),vec3(0.4971,1.1013,-0.2106),0.066).x;
 	float delt=region_bell(x,0.23,0.065)*region_bell(y,1.40,0.075);
 	float left=1.0-step(0.0,rest_point.x);
 	float right=1.0-left;
-	float volume=dot(muscle_0,vec4(pec,lat,trap,abs_m))+dot(muscle_1,vec4(oblique,glute,thigh*front,thigh*rear))+dot(muscle_2,vec4(calf,delt*left,delt*right,upper*front*left))+dot(muscle_3,vec4(upper*front*right,upper*rear*left,upper*rear*right,lower));
+	// Contraction shifts the belly toward its origin and narrows its
+	// longitudinal envelope. The extra bulge compensates for shortening.
+	float bi_tension=activation_2.w*left+activation_3.x*right;
+	float bi_belly=upper*mix(1.0,region_bell(upper_region.y,0.42,0.27)*1.32,bi_tension*0.75);
+	vec4 m0=vec4(pec,lat,trap,abs_m);
+	vec4 m1=vec4(oblique,glute,thigh*front,thigh*rear);
+	vec4 m2=vec4(calf,delt*left,delt*right,bi_belly*front*left);
+	vec4 m3=vec4(bi_belly*front*right,upper*rear*left,upper*rear*right,lower);
+	float volume=dot(muscle_0,m0)+dot(muscle_1,m1)+dot(muscle_2,m2)+dot(muscle_3,m3);
+	local_tension=clamp(dot(activation_0,m0)+dot(activation_1,m1)+dot(activation_2,m2)+dot(activation_3,m3),0.0,1.0);
 	float adipose=clamp((body_fat-14.0)/14.0,-0.36,1.0);
 	float soft=adipose*(waist*0.014+pec*0.005+thigh*0.006);
 	float exposed=1.0-smoothstep(1.50,1.56,y);
@@ -146,7 +161,7 @@ void fragment() {
 	float maturity = smoothstep(0.10,0.85,local_growth);
 	float leanness=1.0-smoothstep(11.0,28.0,body_fat);
 	float elite = smoothstep(0.85,1.60,local_growth);
-	float defined = smoothstep(0.08,0.78,local_growth)*(0.35+0.65*leanness)*(1.0+elite*0.60);
+	float defined = smoothstep(0.08,0.78,local_growth)*(0.35+0.65*leanness)*(1.0+elite*0.60+local_tension*0.22);
 	vec3 skin = clamp(COLOR.rgb*skin_filter,vec3(0.0),vec3(1.0));
 	float mottling=sin(p.x*49.0+sin(p.y*37.0))*sin(p.z*58.0+p.y*22.0);
 	float redness=region_bell(y,1.40,0.18)*region_bell(x,0.20,0.10);

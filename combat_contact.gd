@@ -34,18 +34,23 @@ static func snapshot(actor: Node3D,guarding: bool) -> Dictionary:
 	var right:=joint(model,8)
 	var stature: float=actor.global_basis.x.length()
 	var width:=left.distance_to(right)
+	# Only the added 100–130 kg stage expands the existing hit volumes.
+	# Preserve legacy combat balance at all previous reference shapes.
+	var growth: Array=model.last_growth
+	var elite: float=clampf((model.Physique.Balance.body_mass(growth)-100.0)/30.0,0.0,1.0)
+	var tissue: float=elite*stature*model.density_radius()
 	var hands: Array=[fist(model,0),fist(model,1)]
 	var shapes: Array=[]
 	shapes.append(capsule(chest+head_up*0.16*stature,chest+head_up*0.24*stature,0.116*stature,"head"))
 	shapes.append(capsule(chest+head_up*0.035*stature,chest+head_up*0.13*stature,0.075*stature,"neck"))
-	shapes.append(capsule(left.lerp(right,0.14),right.lerp(left,0.14),0.105*stature+width*0.075,"chest"))
-	shapes.append(capsule(hip.lerp(chest,0.25),hip.lerp(chest,0.84),0.125*stature+width*0.08,"body"))
+	shapes.append(capsule(left.lerp(right,0.14),right.lerp(left,0.14),0.105*stature+width*0.075+tissue*0.022,"chest"))
+	shapes.append(capsule(hip.lerp(chest,0.25),hip.lerp(chest,0.84),0.125*stature+width*0.08+tissue*0.016,"body"))
 	shapes.append(capsule(joint(model,5),joint(model,11),0.105*stature,"hips"))
 	for side in range(2):
 		var n:=2+side*6
 		var elbow:=joint(model,n+1)
 		var wrist:=joint(model,n+2)
-		var radius:=0.048*stature+width*0.035
+		var radius:=0.048*stature+width*0.035+tissue*0.012
 		shapes.append(capsule(joint(model,n),elbow,radius+0.013*stature,"arm"))
 		shapes.append(capsule(elbow,wrist,radius,"guard" if guarding else "arm",guarding))
 		shapes.append(capsule(wrist,hands[side],FIST_RADIUS*stature,"guard" if guarding else "arm",guarding))

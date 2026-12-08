@@ -45,6 +45,7 @@ var physiology_time: int=0
 var last_growth: Array = []
 var frame_breadth: float = 0.0
 var stature: float=1.0
+var radius_density: float=1.0
 var muscle_activation:=PackedFloat32Array()
 var muscle_velocity:=PackedFloat32Array()
 var contraction_dt:=1.0/60.0
@@ -351,12 +352,15 @@ func refresh_muscle_uniforms(force: bool=false) -> void:
 	for i in range(4):
 		packed.append(Vector4(values[i*4],values[i*4+1],values[i*4+2],values[i*4+3]))
 	packed.append(sweat)
+	for i in range(4):
+		packed.append(Vector4(muscle_activation[i*4],muscle_activation[i*4+1],muscle_activation[i*4+2],muscle_activation[i*4+3]))
 	if not force and packed==last_muscle_uniforms:
 		return
 	last_muscle_uniforms=packed
 	var mat: ShaderMaterial=material_slots[0]
 	for i in range(4):
 		mat.set_shader_parameter("muscle_%d"%i,packed[i])
+		mat.set_shader_parameter("activation_%d"%i,packed[5+i])
 	mat.set_shader_parameter("sweat",sweat)
 
 func set_visual_pump(value: float) -> void:
@@ -459,13 +463,14 @@ func set_stature(value: float) -> void:
 	var next:=clampf(value,0.90,1.10)
 	if not is_equal_approx(stature,next):
 		stature=next
+		radius_density=pow(stature,-1.5)
 		last_growth.clear()
 
 # At fixed mass and similar body composition the cross-sectional area
 # varies inversely with height; local coordinates are also scaled by height.
 # Hence the rest-space radius correction is proportional to height^-1.5.
 func density_radius() -> float:
-	return pow(stature,-1.5)
+	return radius_density
 
 # Existing 50/75/100 kg morphs stay exact at reference height. Extend flesh
 # only beyond the old cap, with bounded displacement and fixed joint centres.
