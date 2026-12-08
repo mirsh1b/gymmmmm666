@@ -2,6 +2,7 @@ extends Control
 const League = preload("res://combat_league.gd")
 const Personalities = preload("res://combat_personalities.gd")
 const Fighter = preload("res://combat_fighter.gd")
+const ArenaRelations = preload("res://arena_relationships.gd")
 const Train = preload("res://npc_training.gd")
 var game: Node
 var heading: Label
@@ -154,7 +155,7 @@ func rebuild() -> void:
 			var rival:=Fighter.new()
 			var stats: Dictionary=roster[id].duplicate(true)
 			stats.mass=Train.mass(stats)
-			stats.combat_skill=l.skill_for(id)
+			stats.combat_skill=ArenaRelations.merged(stats,l.skill_for(id))
 			rival.configure(stats)
 			name.text+="\n"+fighter_text(rival)
 			var challenge:=make_button(row,"Вызов",start_ranked.bind(id))
