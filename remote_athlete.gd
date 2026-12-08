@@ -1,0 +1,49 @@
+extends Node3D
+const Athlete = preload("res://athlete.gd")
+var actor: Athlete
+var tag: Label3D
+var snapshot: Array = []
+var last_style := -1
+
+func _ready() -> void:
+	actor = Athlete.new()
+	add_child(actor)
+	tag = Label3D.new()
+	tag.font_size = 32
+	tag.pixel_size = 0.004
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.modulate = Color("#ffffff")
+	tag.outline_size = 7
+	tag.position = Vector3(0, 2.95, 0)
+	add_child(tag)
+
+func set_snapshot(value: Array, id: String) -> void:
+	if snapshot.is_empty():
+		position = Vector3(float(value[0]), float(value[1]), float(value[2]))
+		actor.rotation.y = float(value[3])
+	snapshot = value
+	tag.text = ("Хозяин" if id == "host" else "Друг") + ("  ·  %d повт." % int(value[17]) if int(value[4]) == 1 and int(value[17]) > 0 else "")
+
+func _process(dt: float) -> void:
+	if snapshot.size() != 19:
+		return
+	var k := 1.0 - exp(-dt * 14.0)
+	var desired := Vector3(float(snapshot[0]), float(snapshot[1]), float(snapshot[2]))
+	position = desired if position.distance_to(desired) > 3.0 else position.lerp(desired, k)
+	actor.rotation.y = lerp_angle(actor.rotation.y, float(snapshot[3]), k)
+	var muscles: Array = snapshot[13]
+	var style := int(snapshot[14])
+	if style != last_style:
+		last_style = style
+		actor.anatomical_model.set_hairstyle(style)
+	if int(snapshot[4]) == 1:
+		var ex := int(snapshot[5])
+		var airborne := float(snapshot[15])
+		if airborne >= 0.0:
+			actor.airborne_pose(airborne, muscles)
+		else:
+			var pose_ex := 0 if ex >= 7 else ex
+			var h := float(snapshot[6]) if ex < 7 else (float(snapshot[6]) * 0.4 if ex != 9 else 0.0)
+			actor.pose(pose_ex, h, float(snapshot[7]), float(snapshot[8]), float(snapshot[9]), muscles, int(snapshot[10]), bool(int(snapshot[11])), float(snapshot[12]))
+	else:
+		actor.walk(dt, float(snapshot[16]), muscles)
