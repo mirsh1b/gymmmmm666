@@ -2,14 +2,18 @@ extends Node3D
 
 const Yard = preload("res://yard.gd")
 const Athlete = preload("res://athlete.gd")
-const NAMES = ["Подтягивания", "Отжимания", "Выход силой", "Уголок в висе", "Передний вис"]
+const NAMES = ["Подтягивания", "Отжимания", "Выход силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа"]
+const GRIPS = ["Обычный", "Широкий", "На бицепс"]
+const STATIONS = [Vector3(0,0,0), Vector3(0,0,2.1), Vector3(0,0,0), Vector3(0,0,0), Vector3(0,0,0), Vector3(2.75,0,0), Vector3(-3.7,0,0.6)]
 const MUSCLES = ["Спина", "Грудь", "Плечи", "Сгибатели рук", "Трицепсы", "Кор"]
 const HINTS = [
 	"Пробел — тяни вверх. Shift — гаси раскачку. Отпусти пробел для плавного опускания в полный вис.",
 	"Пробел — жми вверх. Shift — держи корпус ровным. Опускайся до нижней точки.",
 	"Пробел — высокая тяга. Когда перекладина у нижней части груди, нажми Shift, продолжая усилие.",
 	"Пробел — подними ноги. Удерживай усилие; Shift — поправь форму, когда ноги опускаются.",
-	"Пробел — подними прямое тело. Shift — поправь горизонталь. Слабая спина не даст войти в положение."
+	"Пробел — подними прямое тело. Shift — поправь горизонталь. Слабая спина не даст войти в положение.",
+	"Пробел — дожим на брусьях. Shift — стабилизируй корпус.",
+	"Пробел — жми штангу. Отпусти для опускания. Не хватит силы — штанга упадёт на грудь!"
 ]
 const SAVE_PATH = "user://workout_save.json"
 
@@ -18,7 +22,21 @@ var endurance: Array = [32.0, 42.0, 32.0, 32.0, 42.0, 26.0]
 var fatigue: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var work: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var records: Dictionary = {}
-var mastered: Array = [false, false, false, false, false]
+var mastered: Array = [false, false, false, false, false, false, true]
+var growth: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var grip := 0
+var mounted := false
+var mount_blend := 0.0
+var mount_from := Vector3.ZERO
+var last_e := false
+var bench_weight := 50.0
+var grip_button: Button
+var interact_button: Button
+var body_label: Label
+var record_label: Label
+var movement_speed := 0.0
+var bench_failed := false
+var walk_pos := Vector3(0,0,3.8)
 var exercise := 0
 var mass := 0.0
 var height := 0.0
@@ -40,8 +58,8 @@ var control_touch := false
 var previous_control := false
 var message := "Выбери упражнение и начинай."
 var total_training := 0.0
-var yard: Node3D
-var athlete: Node3D
+var yard: Yard
+var athlete: Athlete
 var status: Label
 var counter: Label
 var hint: Label
@@ -63,19 +81,26 @@ func _ready() -> void:
 	add_child(yard)
 	athlete = Athlete.new()
 	add_child(athlete)
+	athlete.position = walk_pos
 	build_hud()
 	refresh_hud()
 
 func weights() -> Array:
 	match exercise:
-		0: return [0.90, 0.02, 0.22, 0.83, 0.02, 0.22]
+		0:
+			match grip:
+				1: return [1.0, 0.01, 0.37, 0.57, 0.01, 0.20]
+				2: return [0.69, 0.04, 0.16, 1.0, 0.01, 0.18]
+				_: return [0.90, 0.02, 0.22, 0.83, 0.02, 0.22]
 		1: return [0.02, 0.77, 0.26, 0.02, 0.75, 0.30]
 		2:
 			if transitioned:
 				return [0.10, 0.55, 0.48, 0.12, 0.98, 0.38]
 			return [1.0, 0.04, 0.40, 0.95, 0.06, 0.48]
 		3: return [0.18, 0.01, 0.22, 0.08, 0.01, 1.0]
-		_: return [1.0, 0.05, 0.60, 0.35, 0.10, 0.86]
+		4: return [1.0, 0.05, 0.60, 0.35, 0.10, 0.86]
+		5: return [0.05, 0.80, 0.45, 0.04, 1.0, 0.27]
+		_: return [0.04, 1.0, 0.50, 0.02, 0.85, 0.12]
 
 func capacity(w: Array) -> float:
 	var result := 1000.0
@@ -84,15 +109,32 @@ func capacity(w: Array) -> float:
 			result = minf(result, float(strength[i]) * (1.0 - float(fatigue[i]) * 0.005) / float(w[i]))
 	return result
 
+func body_mass() -> float:
+	var fractions := [0.23, 0.20, 0.15, 0.11, 0.13, 0.18]
+	var sum := 0.0
+	for i in range(6):
+		sum += float(growth[i]) * float(fractions[i])
+	return 50.0 + 50.0 * clampf(sum, 0.0, 1.0)
+
+func bench_limit() -> float:
+	var chest := float(strength[1]) / 30.0
+	var triceps := float(strength[4]) / 28.0
+	var shoulders := float(strength[2]) / 28.0
+	var potential := 57.0 * minf(chest, minf(triceps * 1.08, shoulders * 1.40))
+	var tired := maxf(float(fatigue[1]), maxf(float(fatigue[4]) * 0.85, float(fatigue[2]) * 0.5))
+	return potential * (1.0 - tired * 0.005)
+
 func demand() -> float:
 	var required := 0.0
 	match exercise:
 		0: required = 25.0
 		1: required = 18.0
-		2: required = 49.0 if transitioned else 52.0
+		2: required = 40.0 if transitioned else 42.0
 		3: required = 24.0
 		4: required = 67.0
-	return required * (1.0 + mass / 65.0)
+		5: required = 27.0
+		6: return mass
+	return required * (1.0 + (body_mass() - 50.0) / 105.0 + mass / 50.0)
 
 func consume(delta: float, w: Array, factor: float) -> void:
 	for i in range(6):
@@ -103,27 +145,94 @@ func consume(delta: float, w: Array, factor: float) -> void:
 			cost *= 1.45
 		elif exercise == 1:
 			cost *= 0.85
+		elif exercise == 6:
+			cost *= clampf(mass / maxf(bench_limit(), 1.0), 0.45, 1.8)
 		fatigue[i] = minf(100.0, float(fatigue[i]) + cost)
 		if fatigue[i] >= 75.0 and first_tired == -1:
 			first_tired = i
 
+func station_distance() -> float:
+	return athlete.position.distance_to(STATIONS[exercise])
+
+func toggle_mount() -> void:
+	if mounted:
+		finish_set()
+		mounted = false
+		yard.set_bench_active(false)
+		walk_pos = STATIONS[exercise] + Vector3(0, 0, 1.25)
+		athlete.position = walk_pos
+		message = "Отошёл от снаряда."
+		return
+	if station_distance() > 1.65:
+		message = "Подойди ближе к выбранному снаряду."
+		return
+	mounted = true
+	mount_blend = 0.0
+	mount_from = athlete.position
+	athlete.rotation.y = 0.0
+	reset_set()
+	mass = bench_weight if exercise == 6 else mass
+	yard.set_bench_active(exercise == 6)
+	message = "Занимаешь исходное положение."
+
+func walk_step(dt: float) -> void:
+	var local := Vector3.ZERO
+	local.x = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+	local.z = float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+	var speed := 0.0
+	if local.length() > 0.01:
+		var direction := local.normalized().rotated(Vector3.UP, yard.yaw)
+		speed = 2.6
+		var candidate := athlete.position + direction * speed * dt
+		candidate.x = clampf(candidate.x, -6.2, 6.2)
+		candidate.z = clampf(candidate.z, -3.2, 5.2)
+		# Keep the player outside posts and the bench pad.
+		var obstacles := [Vector3(-1.22,0,0), Vector3(1.22,0,0), Vector3(2.4,0,-0.8), Vector3(3.1,0,-0.8), Vector3(2.4,0,0.9), Vector3(3.1,0,0.9), Vector3(-4.46,0,0.18), Vector3(-2.94,0,0.18)]
+		var blocked := false
+		for point in obstacles:
+			if candidate.distance_to(point) < 0.25:
+				blocked = true
+		if absf(candidate.x + 3.7) < 0.36 and absf(candidate.z - 0.75) < 0.90:
+			blocked = true
+		if not blocked:
+			athlete.position = candidate
+		else:
+			speed = 0.0
+		athlete.rotation.y = lerp_angle(athlete.rotation.y, atan2(-direction.x, -direction.z), minf(dt * 14.0, 1.0))
+	athlete.walk(dt, speed, growth)
+	yard.target = athlete.position + Vector3(0, 1.14, 0)
+	message = ("E — занять положение: " + NAMES[exercise]) if station_distance() <= 1.65 else ("WASD — подойди к снаряду: " + NAMES[exercise])
+
 func _physics_process(delta: float) -> void:
+	var e := Input.is_physical_key_pressed(KEY_E)
+	if e and not last_e:
+		toggle_mount()
+	last_e = e
 	var effort := Input.is_physical_key_pressed(KEY_SPACE) or effort_touch
 	var control := Input.is_physical_key_pressed(KEY_SHIFT) or control_touch
 	var tap := control and not previous_control
 	previous_control = control
-	if effort and not active and not failed:
-		active = true
-		message = "Подход начат"
-	if active and not failed:
-		total_training += delta
-		if exercise >= 3:
-			static_step(delta, effort, tap)
-		else:
-			dynamic_step(delta, effort, tap)
-	elif failed:
-		height = move_toward(height, 0.0, delta * 1.4)
-	athlete.pose(exercise, height, sway, form, mass, strength)
+	if not mounted:
+		walk_step(delta)
+	else:
+		mount_blend = minf(1.0, mount_blend + delta * 2.0)
+		var blend := smoothstep(0.0, 1.0, mount_blend)
+		athlete.position = mount_from.lerp(STATIONS[exercise], blend)
+		yard.target = athlete.position + Vector3(0, 0.95 if exercise in [1,6] else 1.65, 0)
+		if mount_blend >= 1.0:
+			if effort and not active and not failed:
+				active = true
+				message = "Подход начат"
+			if active and not failed:
+				if effort or height > 0.0:
+					total_training += delta
+				if exercise in [3,4]:
+					static_step(delta, effort, tap)
+				else:
+					dynamic_step(delta, effort, tap)
+			elif failed:
+				height = move_toward(height, 0.0, delta * (3.4 if exercise == 6 else 1.4))
+		athlete.pose(exercise, height, sway, form, mass, growth, grip, bench_failed, blend)
 	hud_timer += delta
 	if hud_timer >= 0.1:
 		hud_timer = 0.0
@@ -131,7 +240,7 @@ func _physics_process(delta: float) -> void:
 
 func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 	var w := weights()
-	var ratio := capacity(w) / demand()
+	var ratio := (bench_limit() if exercise == 6 else capacity(w)) / demand()
 	if exercise == 2 and not transitioned and tap:
 		if height < 0.43:
 			fail("Слишком рано: грудь упёрлась в перекладину.")
@@ -155,18 +264,24 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 		if exercise == 2 and not transitioned and height >= 0.62:
 			fail("Опоздал с переходом: потерял высоту.")
 			return
-		if ratio < 0.87:
-			var limit := clampf(ratio * 0.61, 0.05, 0.52)
+		if ratio < (0.97 if exercise == 6 else 0.87):
+			var limit := clampf(ratio * 0.61, 0.07, 0.52)
+			if exercise == 6:
+				limit = clampf(ratio * 0.52, 0.06, 0.48)
 			if exercise == 2 and transitioned:
 				limit = 0.66
 			if height >= limit or ratio < 0.28:
-				fail("Не хватило силы трицепсов для дожима." if exercise == 2 and transitioned else "Не хватило высоты / силы.")
+				if exercise == 6:
+					bench_failed = true
+					fail("Не выжал! Штанга рухнула на грудь.")
+				else:
+					fail("Не хватило силы трицепсов для дожима." if exercise == 2 and transitioned else "Не хватило высоты / силы.")
 				return
-		var speed := clampf((ratio - 0.64) * 1.15, 0.12, 1.0) / (1.0 + mass / 40.0)
+		var speed := clampf((ratio - 0.64) * 1.35, 0.13, 1.1) / (1.0 + (mass / 200.0 if exercise == 6 else mass / 40.0))
 		velocity = move_toward(velocity, speed, dt * 3.8)
 		height += velocity * dt
-		sway = clampf(sway + dt * (0.32 + velocity * 0.25), 0.0, 1.0)
-		consume(dt, w, (1.0 + mass / 65.0) * (1.0 + sway * 0.55))
+		sway = clampf(sway + dt * (0.20 + velocity * 0.15), 0.0, 1.0)
+		consume(dt, w, (1.0 + (mass / 150.0 if exercise == 6 else mass / 65.0)) * (1.0 + sway * 0.40))
 		if exercise == 2 and not transitioned and height >= 0.43:
 			message = "Перекладина у груди — переход!"
 		if height >= 1.0:
@@ -242,13 +357,13 @@ func fail(reason: String) -> void:
 	failed = true
 
 func record_key() -> String:
-	return str(exercise) + ":" + str(roundi(mass * 2.0))
+	return str(exercise) + ":" + str(roundi(mass * 2.0)) + (":" + str(grip) if exercise == 0 else "")
 
 func update_record(value: float) -> void:
 	var key := record_key()
 	records[key] = maxf(float(records.get(key, 0.0)), value)
 	if mass == 0.0:
-		var thresholds := [5.0, 10.0, 1.0, 5.0, 3.0]
+		var thresholds := [5.0, 10.0, 1.0, 5.0, 3.0, 5.0, 1.0]
 		if value >= thresholds[exercise]:
 			mastered[exercise] = true
 
@@ -259,9 +374,16 @@ func finish_set() -> void:
 		for i in range(6):
 			total += float(work[i])
 			var load := float(work[i])
-			var heavy := demand() / maxf(1.0, float(strength[i]))
-			strength[i] += minf(load, 26.0) * (0.022 + 0.030 * minf(heavy, 1.8)) / (1.0 + float(strength[i]) / 160.0)
-			endurance[i] += minf(load, 45.0) * (0.028 + 0.012 * minf(float(reps) / 5.0 + best_hold / 8.0, 2.0))
+			# Only meaningful local work grows the corresponding muscle.
+			var useful := minf(load, 36.0) * clampf((load - 0.2) / 2.0, 0.0, 1.0)
+			var heavy := clampf(demand() / maxf(1.0, float(strength[i])), 0.35, 1.6)
+			var base_strength := float([32,30,28,30,28,30][i])
+			var progress := maxf(0.0, (float(strength[i]) - base_strength) / 88.0)
+			var decay := 1.0 / (1.0 + progress * 2.4)
+			var quality := 0.78 if failed else 1.0
+			strength[i] += useful * 0.095 * heavy * decay * quality
+			endurance[i] += minf(load, 48.0) * (0.035 + 0.012 * minf(float(reps) / 5.0 + best_hold / 8.0, 2.0)) / (1.0 + float(endurance[i]) / 180.0)
+			growth[i] = minf(1.0, float(growth[i]) + useful * 0.00052 * (1.0 - float(growth[i]) * 0.54) * quality)
 		if first_tired < 0 and total > 0.0:
 			var highest := 0.0
 			for i in range(6):
@@ -274,6 +396,7 @@ func finish_set() -> void:
 	save_game()
 
 func reset_set() -> void:
+	bench_failed = false
 	active = false
 	failed = false
 	height = 0.0
@@ -298,25 +421,38 @@ func rest() -> void:
 	refresh_hud()
 
 func choose(index: int) -> void:
-	finish_set()
+	if mounted:
+		toggle_mount()
+	else:
+		finish_set()
 	exercise = index
-	mass = 0.0
-	yard.target = Vector3(0, 0.85, 0.9) if exercise == 1 else Vector3(0, 1.65, 0)
-	message = "Готов к подходу."
+	mass = bench_weight if exercise == 6 else 0.0
+	message = "Подойди к выбранному снаряду и нажми E."
 	refresh_hud()
 
+func change_grip() -> void:
+	if exercise != 0:
+		return
+	finish_set()
+	grip = (grip + 1) % 3
+	message = "Хват: " + GRIPS[grip]
+
 func change_weight(direction: int) -> void:
-	if not mastered[exercise]:
+	if not mastered[exercise] and exercise != 6:
 		message = "Сначала освой упражнение без веса."
 		return
 	finish_set()
-	mass = clampf(mass + direction * 2.5, 0.0, 30.0)
+	if exercise == 6:
+		bench_weight = clampf(bench_weight + direction * 2.5, 20.0, 220.0)
+		mass = bench_weight
+	else:
+		mass = clampf(mass + direction * 2.5, 0.0, 30.0)
 	refresh_hud()
 
 func save_game() -> void:
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file:
-		file.store_string(JSON.stringify({"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "training": total_training}))
+		file.store_string(JSON.stringify({"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 2}))
 
 func load_game() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
@@ -326,12 +462,23 @@ func load_game() -> void:
 		return
 	var data = JSON.parse_string(file.get_as_text())
 	if data is Dictionary:
-		for key in ["strength", "endurance", "fatigue", "mastered"]:
-			if data.has(key) and data[key] is Array and data[key].size() == (5 if key == "mastered" else 6):
+		for key in ["strength", "endurance", "fatigue", "growth"]:
+			if data.has(key) and data[key] is Array and data[key].size() == 6:
 				set(key, data[key])
 		if data.get("records", {}) is Dictionary:
 			records = data.get("records", {})
 		total_training = float(data.get("training", 0.0))
+		bench_weight = clampf(float(data.get("bench_weight", 50.0)), 20.0, 220.0)
+		if data.get("mastered", []) is Array:
+			for i in range(mini(7, data.get("mastered", []).size())):
+				mastered[i] = bool(data["mastered"][i])
+		mastered[6] = true
+		if not data.has("growth"):
+			for i in range(6):
+				growth[i] = clampf((float(strength[i]) - 30.0) / 110.0, 0.0, 1.0)
+		for key in records.keys():
+			if str(key).begins_with("0:") and str(key).split(":").size() == 2:
+				records[str(key) + ":0"] = records[key]
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
@@ -350,7 +497,7 @@ func label(parent: Node, value: String, size: int = 16) -> Label:
 func button(parent: Node, value: String, callback: Callable) -> Button:
 	var b := Button.new()
 	b.text = value
-	b.custom_minimum_size = Vector2(0, 36)
+	b.custom_minimum_size = Vector2(0, 29)
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(callback)
 	parent.add_child(b)
@@ -388,10 +535,13 @@ func build_hud() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var left := panel(root, Vector4(0, 0, 0, 0), Vector4(16, 16, 260, 16))
-	label(left, "ДВОР / ТРЕНИРОВКА", 20)
-	for i in range(5):
+	label(left, "ДВОР / V0.2", 20)
+	body_label = label(left, "", 15)
+	for i in range(7):
 		exercise_buttons.append(button(left, NAMES[i], choose.bind(i)))
-	goal = label(left, "", 15)
+	grip_button = button(left, "Хват: обычный", change_grip)
+	interact_button = button(left, "Взаимодействие [E]", toggle_mount)
+	goal = label(left, "", 14)
 	var row := HBoxContainer.new()
 	left.add_child(row)
 	minus = button(row, "−", change_weight.bind(-1))
@@ -438,23 +588,30 @@ func build_hud() -> void:
 	e.button_up.connect(func(): effort_touch = false)
 	c.button_down.connect(func(): control_touch = true)
 	c.button_up.connect(func(): control_touch = false)
-	label(bottom, "Камера: удерживай правую кнопку мыши и вращай.", 12)
+	label(bottom, "WASD — ходьба · E — снаряд · ПКМ — камера · колесо — зум", 12)
 
 func refresh_hud() -> void:
 	var record := float(records.get(record_key(), 0.0))
-	if exercise < 3:
+	if exercise not in [3,4]:
 		counter.text = "%s  ·  %d повт.  /  рекорд %d" % [NAMES[exercise], reps, roundi(record)]
 	else:
 		counter.text = "%s  ·  %.1f с  /  рекорд %.1f с" % [NAMES[exercise], hold_time, record]
 	status.text = message
-	hint.text = HINTS[exercise]
+	hint.text = HINTS[exercise] if mounted else "Выбери упражнение слева, подойди к соответствующему снаряду, нажми E."
 	goal.text = ("Цель: чистый выход силой" if not mastered[2] else "Выход силой освоен!") + "\nТренировка: %.1f мин" % (total_training / 60.0)
+	body_label.text = "178 см  /  %.1f кг" % body_mass()
+	grip_button.text = "Хват: " + GRIPS[grip]
+	grip_button.disabled = exercise != 0
+	interact_button.text = "Слезть / встать [E]" if mounted else "Занять положение [E]"
+	interact_button.disabled = not mounted and station_distance() > 1.65
 	weight_text.text = "%.1f кг" % mass if mastered[exercise] else "Вес закрыт"
-	minus.disabled = not mastered[exercise] or mass <= 0.0
-	plus.disabled = not mastered[exercise] or mass >= 30.0
-	for i in range(5):
+	minus.disabled = not mastered[exercise] or mass <= (20.0 if exercise == 6 else 0.0)
+	plus.disabled = not mastered[exercise] or mass >= (220.0 if exercise == 6 else 30.0)
+	if exercise == 6:
+		goal.text = "Оценка максимума: %.0f кг\nЦель: 200 кг" % bench_limit()
+	for i in range(7):
 		exercise_buttons[i].disabled = i == exercise
 	for i in range(6):
-		stats[i].text = "%s  %d / %d" % [MUSCLES[i], roundi(float(strength[i])), roundi(float(endurance[i]))]
+		stats[i].text = "%s  %d/%d · %d%%" % [MUSCLES[i], roundi(float(strength[i])), roundi(float(endurance[i])), roundi(float(growth[i]) * 100.0)]
 		bars[i].value = float(fatigue[i])
 		load_bars[i].value = float(last_load[i])
