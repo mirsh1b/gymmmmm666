@@ -33,6 +33,11 @@ jobs:
             timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log" || exit 1
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$script.log"; then exit 1; fi
           done
+      - name: Test native-only server handshake
+        run: |
+          python -m pip install aiohttp
+          cd online
+          python -m unittest -v test_native_mode
       - name: Export Windows x64
         run: |
           set -o pipefail

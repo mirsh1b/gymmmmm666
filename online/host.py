@@ -369,7 +369,10 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
 
 
 class World:
-    def __init__(self, data: Path, builds: Path):
+    def __init__(self, data: Path, builds: Path, native_revision: str = ""):
+        if native_revision and not SHA.fullmatch(native_revision):
+            raise ValueError("Native version must be the exact 40-character build SHA")
+        self.native_revision = native_revision
         self.data = data
         self.builds = builds
         self.data.mkdir(parents=True, exist_ok=True)
@@ -419,6 +422,8 @@ class World:
             candidate = pointer.read_text().strip()
             if self.build_ok(candidate) and self.build_compatible(candidate):
                 self.current = candidate
+        if self.native_revision:
+            self.current = self.native_revision
         self.last_http = 0.0
 
     def build_ok(self, sha: str) -> bool:
@@ -601,8 +606,9 @@ class World:
             if role in self.peers:
                 await ws.send_json({"type": "error", "message": "Этот профиль уже подключён. Закрой предыдущую вкладку."})
                 return ws
-            if hello.get("build") != self.current:
-                await ws.send_json({"type": "error", "message": "Обновление игры. Открой исходную ссылку снова."})
+            if not self.current or hello.get("build") != self.current:
+                message = "Несовместимая ПК-сборка. Используй ту же версию, что хозяин сервера." if self.native_revision else "Обновление игры. Открой исходную ссылку снова."
+                await ws.send_json({"type": "error", "message": message})
                 return ws
             try:
                 profiles = self.profiles(role)
@@ -807,6 +813,8 @@ class World:
 
     async def home(self, request: web.Request) -> web.StreamResponse:
         self.last_http = time.monotonic()
+        if self.native_revision:
+            return web.Response(text="DVOR PC server. Open the private link inside the Windows game, not a browser.", headers={"Cache-Control": "no-store"})
         if not self.current:
             return web.Response(text="Web build is not ready. Ask the host to check the console.", status=503)
         # Browsers preserve the invitation fragment when redirect has none.
@@ -885,7 +893,15 @@ class World:
 
 
 async def run(args: argparse.Namespace) -> None:
-    world = World(Path(args.data).resolve(), Path(args.builds).resolve())
+    native_revision = ""
+    if args.native_version_file:
+        try:
+            native_revision = Path(args.native_version_file).read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise SystemExit(f"Cannot read native version.txt: {exc}")
+        if not SHA.fullmatch(native_revision):
+            raise SystemExit("Invalid native version.txt; use the file from the Windows artifact.")
+    world = World(Path(args.data).resolve(), Path(args.builds).resolve(), native_revision)
     runner = web.AppRunner(world.app(), access_log=None)
     await runner.setup()
     try:
@@ -897,7 +913,9 @@ async def run(args: argparse.Namespace) -> None:
     local = f"http://127.0.0.1:{args.port}"
     print(f"HOST: {local}/#key={world.keys['host']}", flush=True)
     print("Keep this window open. Only share the GUEST link.", flush=True)
-    update = asyncio.create_task(world.updater(args.repo))
+    if native_revision:
+        print(f"Native PC mode: {native_revision}. Browser updater disabled.", flush=True)
+    update = None if native_revision else asyncio.create_task(world.updater(args.repo))
     tunnel = None
     try:
         if not args.local_only and shutil.which("cloudflared"):
@@ -914,9 +932,10 @@ async def run(args: argparse.Namespace) -> None:
             print("Local only. Install cloudflared for a free external link.", flush=True)
         await asyncio.Event().wait()
     finally:
-        update.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await update
+        if update is not None:
+            update.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await update
         if tunnel and tunnel.returncode is None:
             tunnel.terminate()
             await tunnel.wait()
@@ -930,6 +949,7 @@ if __name__ == "__main__":
     parser.add_argument("--data", default=str(ROOT / "data"))
     parser.add_argument("--builds", default=str(ROOT / "builds"))
     parser.add_argument("--local-only", action="store_true")
+    parser.add_argument("--native-version-file", help="Path to version.txt bundled with the Windows build. Pin clients to this exact revision without downloading a browser build.")
     try:
         asyncio.run(run(parser.parse_args()))
     except KeyboardInterrupt:
