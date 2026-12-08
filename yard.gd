@@ -7,6 +7,8 @@ var focus := Vector3(0, 1.65, 0)
 var rack_bar: Node3D
 var zoom := 4.2
 var scale_position := Vector3(4.5, 0, 3.0)
+var locker_position := Vector3(-5.4,0,4.45)
+var locker_view: bool = false
 
 func material(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -127,6 +129,7 @@ func _ready() -> void:
 		add_child(crown)
 		crown.position = Vector3(x, 2.7, -2.0)
 	decorate_yard()
+	build_locker()
 	camera = Camera3D.new()
 	camera.fov = 52
 	add_child(camera)
@@ -138,7 +141,7 @@ func _process(delta: float) -> void:
 
 func _update_camera(blend: float) -> void:
 	focus = focus.lerp(target, blend)
-	var offset := Vector3(sin(yaw) * zoom, 1.45, cos(yaw) * zoom)
+	var offset := Vector3(sin(yaw) * zoom, 0.065 if locker_view else 1.45, cos(yaw) * zoom)
 	camera.position = focus + offset
 	camera.look_at(focus, Vector3.UP)
 
@@ -163,9 +166,9 @@ func set_bench_active(value: bool) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			zoom = maxf(2.5, zoom - 0.4)
+			zoom = maxf(0.55 if locker_view else 2.5, zoom - (0.10 if locker_view else 0.4))
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			zoom = minf(6.5, zoom + 0.4)
+			zoom = minf(1.45 if locker_view else 6.5, zoom + (0.10 if locker_view else 0.4))
 
 func decorate_yard() -> void:
 	var concrete := Color("#a2a19a")
@@ -241,3 +244,24 @@ func decorate_yard() -> void:
 			if floor_index > 0:
 				box_at(Vector3(x,y-0.48,-6.55),Vector3(1.2,0.13,0.65),concrete)
 				box_at(Vector3(x,y-0.20,-6.23),Vector3(1.2,0.43,0.045),Color("#777e80"))
+
+func build_locker() -> void:
+	var p: Vector3 = locker_position
+	var frame: Color = Color("#353b42")
+	var door: Color = Color("#545d66")
+	var trim: Color = Color("#23282d")
+	box_at(p+Vector3(0,0.96,0),Vector3(1.08,1.92,0.52),frame)
+	box_at(p+Vector3(0,0.035,0),Vector3(1.20,0.07,0.64),trim)
+	box_at(p+Vector3(0,1.93,0),Vector3(1.12,0.055,0.56),trim)
+	for side in [-1,1]:
+		var x: float = float(side)*0.262
+		box_at(p+Vector3(x,0.99,-0.278),Vector3(0.492,1.74,0.045),door)
+		for j in range(5):
+			box_at(p+Vector3(x,1.71-float(j)*0.052,-0.304),Vector3(0.30,0.019,0.012),trim)
+		var handle_x: float = x-float(side)*0.16
+		box_at(p+Vector3(handle_x,1.01,-0.316),Vector3(0.035,0.16,0.038),Color("#c1c6c8"))
+		box_at(p+Vector3(handle_x,0.88,-0.306),Vector3(0.038,0.038,0.016),trim)
+		box_at(p+Vector3(x,1.37,-0.305),Vector3(0.14,0.055,0.012),Color("#929a9c"))
+	# Small fitting mat and understated station signage.
+	box_at(p+Vector3(0,0.031,-0.76),Vector3(1.08,0.026,0.74),Color("#303c40"))
+	station_label("ШКАФЧИК · ПРИЧЁСКИ",p+Vector3(0,2.19,0))
