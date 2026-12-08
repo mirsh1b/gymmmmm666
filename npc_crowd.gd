@@ -271,7 +271,7 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 		a.phase="rest"
 		a.timer=1.0
 		return
-		if str(a.phase)=="social_walk":
+	if str(a.phase)=="social_walk":
 		var path: Array=a.path
 		var pos: Vector3=a.pos
 		while not path.is_empty() and pos.distance_to(Vector3(path[0]))<0.03:
