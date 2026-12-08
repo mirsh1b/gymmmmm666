@@ -35,6 +35,8 @@ var talk_clock := 0.0
 var talk_wait_left := 0.0
 const LiveArena = preload("res://arena_director.gd")
 var arena: LiveArena
+const PartyController=preload("res://party_controller.gd")
+var party: PartyController
 const FightLeague = preload("res://combat_league.gd")
 const LeagueMenu = preload("res://combat_league_menu.gd")
 var fight_league := FightLeague.new()
@@ -359,6 +361,9 @@ func _ready() -> void:
 	arena=LiveArena.new()
 	add_child(arena)
 	arena.setup(self)
+	party=PartyController.new()
+	hud_root.add_child(party)
+	party.setup(self)
 	league_menu = LeagueMenu.new()
 	hud_root.add_child(league_menu)
 	league_menu.setup(self)
@@ -860,6 +865,8 @@ func _process(delta: float) -> void:
 		if not OS.has_feature("web") and is_instance_valid(courtyard_audio):
 			courtyard_audio.update_residents(npc_crowd.actors,yard.park)
 		arena.tick(delta)
+		if is_instance_valid(party):
+			party.tick(delta)
 		update_player_invitation(delta,humans)
 		update_racks()
 		if not combat.active:
@@ -910,6 +917,9 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if not session_ready or returning_to_menu:
+		return
+	if is_instance_valid(party) and (party.in_bout() or party.menu_visible()):
+		net_walk_speed=0.0
 		return
 	if pause_interface_active():
 		sync_menu_keys()
@@ -1688,6 +1698,8 @@ func leave_to_menu() -> void:
 		return
 	if is_instance_valid(combat) and combat.active:
 		combat.stop()
+	if is_instance_valid(party):
+		party.shutdown()
 	if is_instance_valid(arena):
 		arena.shutdown()
 	if is_instance_valid(npc_dialogue):
@@ -1794,6 +1806,12 @@ func _input(event: InputEvent) -> void:
 		return
 	if not session_ready or returning_to_menu:
 		return
+	if is_instance_valid(party):
+		if party.handle_input(event):
+			get_viewport().set_input_as_handled()
+			return
+		if party.menu_visible() or party.in_bout():
+			return
 	var escape: bool=event is InputEventKey and (event.keycode==KEY_ESCAPE or event.physical_keycode==KEY_ESCAPE)
 	if escape and event.pressed and not event.echo:
 		for menu in [visual_settings,pause_panel,record_book,npc_dialogue,wardrobe_panel,league_menu,physique_studio]:
@@ -2168,7 +2186,7 @@ func hud_scroll(parent: VBoxContainer) -> VBoxContainer:
 	return content
 
 func modal_ui_open() -> bool:
-	return pause_interface_active() or (is_instance_valid(physique_studio) and physique_studio.visible) or wardrobe_open or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
+	return (is_instance_valid(party) and (party.menu_visible() or party.in_bout())) or pause_interface_active() or (is_instance_valid(physique_studio) and physique_studio.visible) or wardrobe_open or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
 
 # One visibility owner for the world HUD. Modal screens must never leak world
 # controls or steal clicks from a dialogue, journal, or settings screen.
@@ -2189,7 +2207,7 @@ func sync_hud_visibility() -> void:
 	if modal or mounted or not alive:
 		npc_info.hide()
 	if is_instance_valid(yard):
-		yard.camera_input_blocked=modal and not wardrobe_open
+		yard.camera_input_blocked=modal and not wardrobe_open and not (is_instance_valid(party) and party.in_bout())
 	if modal:
 		net_walk_speed=0.0
 		effort_touch = false

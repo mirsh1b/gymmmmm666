@@ -97,7 +97,7 @@ func npc_slot(id: int) -> int:
 
 func player_slot(who: String) -> int:
 	for i in range(CAPACITY):
-		if str(slots[i].get("owner",""))==who and str(slots[i].get("kind",""))=="player":
+		if (str(slots[i].get("owner",""))==who and str(slots[i].get("kind",""))=="player") or (str(slots[i].get("kind",""))=="party" and who in slots[i].get("members",[])):
 			return i
 	return -1
 
@@ -654,9 +654,14 @@ func update_proxies(dt: float) -> void:
 		var names: Array=[]
 		if str(s.kind)=="player":
 			names.append("Ты" if local else "Друг")
+		elif str(s.kind)=="party":
+			for member in s.get("members",[]):
+				names.append("Ты" if str(member)==role() else "Друг")
 		for id in s.ids:
 			names.append(Origins.display_name(roster[int(id)],int(id)) if int(id)<roster.size() else "NPC")
 		signs[slot].text="РИНГ %d · %s" % [slot+1," — ".join(names)]
+		if str(s.kind)=="party":
+			signs[slot].text="РИНГ %d · %s · КОМАНДНЫЙ БОЙ"%[slot+1,str(s.mode)]
 		if str(s.get("mode",""))=="ranked" and str(s.kind)=="npc":
 			signs[slot].text+="\nРЕЙТИНГ · ELO"
 		if frame.size()==2:

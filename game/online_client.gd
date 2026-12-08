@@ -8,6 +8,11 @@ signal record_board_changed
 const PROTOCOL = 1
 const WORLD_SYNC = 11
 var arena_slots: Array=[{},{}]
+var party_supported:=false
+var party_state:Dictionary={}
+var party_revision: int=-1
+var party_inputs:Array=[]
+var party_error: String=""
 var arena_replies: Array=[]
 var arena_revision := -1
 var player_revisions: Dictionary = {}
@@ -177,6 +182,11 @@ func clear_world() -> void:
 	npc_talk_replies.clear()
 	npc_stations.clear()
 	arena_slots=[{},{}]
+	party_supported=false
+	party_state.clear()
+	party_revision=-1
+	party_inputs.clear()
+	party_error=""
 	arena_replies.clear()
 	denied_station=-1
 	last_world_frame_ms=0
@@ -405,6 +415,7 @@ func handle_packet(data: Dictionary) -> void:
 			player_plates=data.get("player_plates",{})
 			count = int(data.get("count", 1))
 			ready_online = true
+			party_supported=bool(data.get("party_supported",false))
 			heartbeat_supported=bool(data.get("heartbeat",false))
 			last_pong_ms=Time.get_ticks_msec()
 			last_packet_ms=last_pong_ms
@@ -431,6 +442,16 @@ func handle_packet(data: Dictionary) -> void:
 				retries=0
 			connected.emit()
 			roster_changed.emit()
+		"party_state":
+			var rev:int=int(data.get("revision",-1))
+			if rev>party_revision:
+				party_revision=rev
+				party_state=data.duplicate(true)
+		"party_input":
+			if party_inputs.size()<64:
+				party_inputs.append(data.duplicate(true))
+		"party_error":
+			party_error=str(data.get("message","Группа недоступна."))
 		"arena_state":
 			var rings: Variant=data.get("slots",[])
 			var revision:=int(data.get("revision",arena_revision+1))
