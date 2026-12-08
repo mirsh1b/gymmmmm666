@@ -336,7 +336,7 @@ func refresh_muscle_uniforms(force: bool=false) -> void:
 	if material_slots.is_empty() or physique.is_empty() or muscle_flex.size()!=16:
 		return
 	var now:=Time.get_ticks_msec()
-	var interval:=50 if OS.has_feature("web") else 16
+	var interval:=16 # Desktop muscle uniforms update at up to 60 Hz.
 	if not force and now-physiology_time<interval:
 		return
 	physiology_time=now

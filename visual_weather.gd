@@ -211,8 +211,8 @@ func register_lamp(point: Vector3) -> void:
 
 func refresh_lamps() -> void:
 	# Keep only the nearest lights active; their visible fixtures remain
-	# emissive across the whole district. This avoids overloading WebGL's
-	# per-object light limit and never removes geometry or shadow detail.
+	# emissive across the whole district. The budget limits redundant light
+	# processing; desktop lighting quality is controlled by the local preset.
 	var candidates: Array[Dictionary]=[]
 	for lamp in night_lights:
 		var distance: float=lamp.position.distance_squared_to(lamp_focus)

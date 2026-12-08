@@ -4,4 +4,4 @@ One authority-owned event at a time; first opportunity after 25 seconds, then 50
 - Rivalry: two opposing faction members travel to the existing arena; the existing two-ring limit, spectator behavior and fight outcomes apply.
 - Shared practice and record invitations: talk to the named resident with G, then choose the corresponding existing challenge. No forced player involvement.
 - Both clients see the same event banner through the NPC checkpoint; actual scores are captured once, no invented progression. Existing local saves migrate lazily. Updated host validates the optional event field; old hosts carry it as unknown checkpoint data, subject to existing protocol compatibility.
-- Regression checks included in tools/npc_test.gd. Browser visual layout and event cadence need playtesting.
+- Regression checks included in tools/npc_test.gd. Native PC visual layout and event cadence need playtesting.

@@ -21,7 +21,7 @@ constant. Dynamic appearance is per material, no new CPU meshes every frame.
 Old shape cache remains shared. Network protocol 10 adds a 25-number visual
 profile packet to human motion and arena frames; NPC body data follows the
 existing roster/checkpoints. Server update required; preserve online/data.
-Full browser FPS and subjective visual quality require live playtesting.
+Native PC FPS and subjective visual quality require live Forward+ playtesting. Desktop visual quality is the priority; see ../AGENTS.md.
 
 Tests: tools/anatomical_body_test.gd, tools/optimization_test.gd and actual
 OpenGL renders tools/anatomical_body_render.gd. Source screenshots are available
