@@ -33,6 +33,11 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/startup_test.gd 2>&1 | tee /tmp/start.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/start.log; then exit 1; fi
+      - name: Test achievement progression
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/progression_test.gd 2>&1 | tee /tmp/progression.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/progression.log; then exit 1; fi
       - name: Test two-client server and isolated saves
         run: |
           python3 -m pip install -r online/requirements.txt

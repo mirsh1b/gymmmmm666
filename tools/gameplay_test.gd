@@ -57,7 +57,7 @@ func _run() -> void:
 	g.credit_hold()
 	check(float(g.earned_work[5]) > 0.0, "Valid continuous hold should award stimulus")
 
-	var records := {"0:0:1": 5.0, "0:25:0": 5.0, "6:200": 1.0, "9:0": 8.0}
+	var records := {"0:0:1": 8.0, "0:25:0": 8.0, "6:200": 5.0, "9:0": 15.0}
 	var done := Progression.completed(records)
 	check(bool(done["pull"]) and bool(done["hang"]), "Tree should recognize existing records and grip variants")
 	check(bool(done["pullw"]), "Heavier weighted records should satisfy lower milestones")

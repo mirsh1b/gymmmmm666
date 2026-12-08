@@ -1226,8 +1226,8 @@ func toggle_record_book() -> void:
 func build_tree(root: Control) -> void:
 	var content := panel(root, Vector4(0.5, 0.5, 0.5, 0.5), Vector4(-565, -320, 565, 320))
 	tree_panel = content.get_parent() as Control
-	label(content, "ПУТЬ ВОРКАУТЕРА", 24)
-	label(content, "✓ освоено   → следующая доступная цель   ○ рекомендуется подготовка. Все упражнения можно пробовать сразу.", 14)
+	label(content, "ДОСТИЖЕНИЯ · ПУТЬ ВОРКАУТЕРА", 24)
+	label(content, "✓ выполнено   → можно стремиться   ○ сначала рекомендуется подготовка. Рекорды засчитываются сразу.", 14)
 	label(content, "Вес открывается: 5 подтягиваний, 1 выход силой, уголок 5 с, передний вис 3 с. Брусья, отжимания и жим — с весом сразу.", 13)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1260,7 +1260,17 @@ func toggle_tree() -> void:
 		column.custom_minimum_size.x = 320
 		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tree_columns.add_child(column)
-		label(column, str(path[0]), 19)
+		var completed_count := 0
+		for node in path[1]:
+			if bool(done[node[0]]):
+				completed_count += 1
+		label(column, "%s · %d/%d" % [path[0], completed_count, path[1].size()], 19)
+		var branch_progress := ProgressBar.new()
+		branch_progress.max_value = float(path[1].size())
+		branch_progress.value = float(completed_count)
+		branch_progress.show_percentage = false
+		branch_progress.custom_minimum_size.y = 5
+		column.add_child(branch_progress)
 		for node in path[1]:
 			var ready := true
 			var deps := PackedStringArray()
@@ -1271,10 +1281,12 @@ func toggle_tree() -> void:
 			var completed: bool = bool(done[node[0]])
 			var state := "✓ " if completed else "→ " if ready else "○ "
 			var best := Progression.best(records, int(node[2]), float(node[3]))
-			var node_label := label(column, state + str(node[1]) + "  ·  %s/%s" % [str(snappedf(best, 0.1)), str(node[4])], 14)
+			var node_label := label(column, state + str(node[1]) + "  ·  %s/%s" % [str(floorf(best * 10.0) / 10.0), str(node[4])], 14)
+			node_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			node_label.modulate = Color("#82d6a0") if completed else Color("#f0cf88") if ready else Color("#a3abb4")
 			if not deps.is_empty():
-				label(column, "    ↑ " + ", ".join(deps), 11)
+				var prep := label(column, "    ↑ " + ", ".join(deps), 11)
+				prep.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			var line := HSeparator.new()
 			column.add_child(line)
 
