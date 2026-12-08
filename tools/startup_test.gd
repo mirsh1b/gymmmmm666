@@ -104,6 +104,30 @@ func test_ui_layout(game: Node) -> void:
 		check(not game.combat.active,"Settings must not start a fight")
 		game.toggle_visual_settings()
 		check(game.bottom_panel.visible and game.hud_tools.visible and not game.yard.camera_input_blocked,"Closing modal must restore HUD and camera")
+		var escape:=InputEventKey.new()
+		escape.keycode=KEY_ESCAPE
+		escape.physical_keycode=KEY_ESCAPE
+		escape.pressed=true
+		game._input(escape)
+		check(game.pause_panel.visible and not game.returning_to_menu,"Escape opens pause menu, never character selection")
+		check(not game.bottom_panel.visible and game.yard.camera_input_blocked,"Pause owns input and camera")
+		game.request_pause_exit("characters")
+		check(game.pause_confirmation.visible and not game.returning_to_menu,"Exit needs explicit confirmation")
+		game._input(escape)
+		check(game.pause_panel.visible and not game.pause_confirmation.visible,"Escape cancels exit confirmation")
+		game.open_pause_settings()
+		check(game.visual_settings.visible and not game.pause_panel.visible,"Settings open from pause")
+		game._input(escape)
+		check(game.pause_panel.visible and not game.visual_settings.visible,"Escape returns from settings to pause")
+		game._input(escape)
+		check(not game.pause_panel.visible and not game.returning_to_menu,"Escape resumes without leaving")
+		game.mounted=true
+		var previous_reps: int=game.reps
+		game._input(escape)
+		game._physics_process(0.1)
+		check(game.pause_panel.visible and game.mounted and game.reps==previous_reps,"Pause keeps current set intact")
+		game._input(escape)
+		game.mounted=false
 	root.size = old_size
 	game.exercise = 0
 	game.station = -1

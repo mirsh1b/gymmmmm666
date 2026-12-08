@@ -93,7 +93,7 @@ func _ready() -> void:
 	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	group(row,true)
-	controls = make_label(root,"WASD — движение  ·  ЛКМ — быстрый  ·  Q — сильный  ·  Shift — блок  ·  Space — уклонение  ·  C / F — добивание  ·  B / Esc — выход",15)
+	controls = make_label(root,"WASD — движение  ·  ЛКМ — быстрый  ·  Q — сильный  ·  Shift — блок  ·  Space — уклонение  ·  C / F — добивание  ·  B — выход  ·  Esc — меню",15)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	controls.offset_top = -65
 	controls.offset_bottom = -12

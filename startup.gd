@@ -256,6 +256,7 @@ func start_slot(slot: int) -> void:
 		return
 	game = candidate
 	game.return_to_menu.connect(end_game, CONNECT_DEFERRED)
+	game.quit_requested.connect(request_quit)
 	add_child(game)
 	if not game.session_ready:
 		remove_child(game)

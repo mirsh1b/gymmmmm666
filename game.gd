@@ -1,6 +1,7 @@
 extends Node3D
 const Origins = preload("res://npc_origins.gd")
 signal return_to_menu
+signal quit_requested
 
 const Yard = preload("res://yard.gd")
 const YardAudio = preload("res://yard_audio.gd")
@@ -132,6 +133,18 @@ var resting := false
 var recovery_save_timer := 0.0
 var recovery_label: Label
 var visual_settings: Control
+var pause_panel: Control
+var pause_actions: VBoxContainer
+var pause_confirmation: VBoxContainer
+var pause_resume: Button
+var pause_cancel_exit: Button
+var pause_confirm_exit: Button
+var pause_save_button: Button
+var pause_notice: Label
+var pause_exit_text: Label
+var pause_exit_kind := ""
+var pause_settings_return := false
+var pause_busy := false
 const PhysiqueStudio=preload("res://physique_studio.gd")
 var physique_studio: PhysiqueStudio
 var weather_select: OptionButton
@@ -881,7 +894,15 @@ func _process(delta: float) -> void:
 	], "plates": bench_stack if mounted and exercise==6 else []})
 
 func _physics_process(delta: float) -> void:
-	if not session_ready:
+	if not session_ready or returning_to_menu:
+		return
+	if pause_interface_active():
+		sync_menu_keys()
+		net_walk_speed=0.0
+		# Network and NPC simulation continue in _process. Online combat
+		# cannot be paused unilaterally; suppress the player's combat input.
+		if is_instance_valid(combat) and combat.active and is_instance_valid(online_connection):
+			combat.step(delta)
 		return
 	if is_instance_valid(combat) and combat.active:
 		combat.step(delta)
@@ -1648,6 +1669,8 @@ func load_game() -> void:
 	physique=Physique.clean(data.get("physique",{}),growth)
 
 func leave_to_menu() -> void:
+	if returning_to_menu:
+		return
 	if is_instance_valid(combat) and combat.active:
 		combat.stop()
 	if is_instance_valid(arena):
@@ -1665,17 +1688,21 @@ func leave_to_menu() -> void:
 	finish_set()
 	if not save_game():
 		refresh_hud()
+		pause_exit_failed(message)
 		return
 	returning_to_menu = true
 	set_physics_process(false)
 	if is_instance_valid(online_connection):
 		message = "Ожидаем подтверждения сохранения…"
+		if is_instance_valid(pause_notice) and pause_panel.visible:
+			pause_notice.text=message
 		refresh_hud()
 		if not await online_connection.wait_for_saves(error_revision):
 			returning_to_menu = false
 			set_physics_process(true)
 			message = "Сохранение не подтверждено. Повтори выход после восстановления связи."
 			refresh_hud()
+			pause_exit_failed(message)
 			return
 	if is_instance_valid(npc_crowd):
 		npc_crowd.persist()
@@ -1748,7 +1775,23 @@ func journal_typing() -> bool:
 	return is_instance_valid(record_book) and record_book.visible and is_instance_valid(record_book.search) and record_book.search.has_focus()
 
 func _input(event: InputEvent) -> void:
-	if not session_ready:
+	if not session_ready or returning_to_menu:
+		return
+	var escape: bool=event is InputEventKey and (event.keycode==KEY_ESCAPE or event.physical_keycode==KEY_ESCAPE)
+	# Escape is never a direct exit. Each modal owns its own back action.
+	if pause_interface_active():
+		if escape and event.pressed:
+			if not event.echo and not pause_busy:
+				if visual_settings.visible:
+					toggle_visual_settings()
+				elif pause_confirmation.visible:
+					cancel_pause_exit()
+				else:
+					close_pause_menu()
+			get_viewport().set_input_as_handled()
+		elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F3 and visual_settings.visible and not pause_busy:
+			toggle_visual_settings()
+			get_viewport().set_input_as_handled()
 		return
 	# The wardrobe owns input until explicitly closed; escape cannot be
 	# intercepted by another modal or combat shortcut.
@@ -1807,6 +1850,10 @@ func _input(event: InputEvent) -> void:
 			if event.physical_keycode in [KEY_J,KEY_T,KEY_F3] or event.keycode==KEY_ESCAPE:
 				get_viewport().set_input_as_handled()
 		return
+	if escape and event.pressed and not event.echo and is_instance_valid(combat) and combat.active:
+		open_pause_menu()
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(combat) and combat.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -1849,13 +1896,9 @@ func _input(event: InputEvent) -> void:
 			yard.reset_camera()
 			get_viewport().set_input_as_handled()
 			return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		if wardrobe_open:
-			close_wardrobe(false)
-		elif record_book.visible:
-			record_book.hide()
-		else:
-			leave_to_menu()
+	if escape and event.pressed:
+		if not event.echo:
+			open_pause_menu()
 		get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
@@ -2104,7 +2147,7 @@ func hud_scroll(parent: VBoxContainer) -> VBoxContainer:
 	return content
 
 func modal_ui_open() -> bool:
-	return (is_instance_valid(physique_studio) and physique_studio.visible) or wardrobe_open or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
+	return pause_interface_active() or (is_instance_valid(physique_studio) and physique_studio.visible) or wardrobe_open or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
 
 # One visibility owner for the world HUD. Modal screens must never leak world
 # controls or steal clicks from a dialogue, journal, or settings screen.
@@ -2194,7 +2237,7 @@ func build_hud() -> void:
 	bench_plate_panel.hide()
 	button(left, "Завершить подход", finish_set)
 	button(left, "Слезть и отдохнуть", rest)
-	button(left, "Сохранить и выйти", leave_to_menu)
+	button(left, "Меню [Esc]", open_pause_menu)
 	var right_shell := panel(root, Vector4(1, 0, 1, 1), Vector4(-306, 16, -16, -16))
 	right_panel = right_shell.get_parent() as Control
 	var right := hud_scroll(right_shell)
@@ -2296,7 +2339,7 @@ func build_hud() -> void:
 	wardrobe_open_button = button(free_row,"Шкафчик [E]",open_wardrobe)
 	var book_button := button(free_row, "[J] Дневник", toggle_record_book)
 	button(free_row,"Арена [U]",open_league)
-	var menu_button := button(free_row, "[Esc] Меню", leave_to_menu)
+	var menu_button := button(free_row, "[Esc] Меню", open_pause_menu)
 	menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	book_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	floor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2339,7 +2382,17 @@ func build_hud() -> void:
 	root.add_child(record_book)
 	if is_instance_valid(online_connection):
 		online_connection.record_board_changed.connect(refresh_yard_board)
-	build_visual_settings(root)
+	# A separate higher canvas also works while combat hides the world HUD.
+	var menu_layer:=CanvasLayer.new()
+	menu_layer.layer=20
+	add_child(menu_layer)
+	var menu_root:=Control.new()
+	menu_layer.add_child(menu_root)
+	menu_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu_root.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	menu_root.theme=root.theme
+	build_pause_menu(menu_root)
+	build_visual_settings(menu_root)
 	npc_info=NPCInfo.new()
 	root.add_child(npc_info)
 	var duel_box := panel(hud_top,Vector4.ZERO,Vector4.ZERO)
@@ -2368,7 +2421,7 @@ func build_hud() -> void:
 	npc_dialogue.dialogue_closed.connect(end_player_conversation)
 	npc_dialogue.spoken.connect(func(id: int,line: String): npc_crowd.talk_action(id,"line",line))
 	npc_dialogue.gang_requested.connect(request_gang_action)
-	for modal in [npc_dialogue,record_book,visual_settings,wardrobe_panel]:
+	for modal in [npc_dialogue,record_book,visual_settings,wardrobe_panel,pause_panel]:
 		modal.visibility_changed.connect(sync_hud_visibility)
 	apply_hud_text_scale()
 
@@ -2439,6 +2492,156 @@ func sync_graphics_ui() -> void:
 	# These are process/physics times, not GPU frame times.
 	graphics_info.text+="\nCPU process %.2f мс · физика %.2f мс" % [1000.0*Performance.get_monitor(Performance.TIME_PROCESS),1000.0*Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)]
 	graphics_info.text+="\nDraw calls: %d · примитивы: %d · видеопамять: %.0f МиБ" % [int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)/1048576.0]
+
+func pause_interface_active() -> bool:
+	return (is_instance_valid(pause_panel) and pause_panel.visible) or pause_settings_return
+
+func sync_menu_keys() -> void:
+	last_e=Input.is_physical_key_pressed(KEY_E)
+	last_f=Input.is_physical_key_pressed(KEY_F)
+	last_f2=Input.is_physical_key_pressed(KEY_F2)
+	last_j=Input.is_physical_key_pressed(KEY_J)
+	last_t=Input.is_physical_key_pressed(KEY_T)
+	previous_control=Input.is_physical_key_pressed(KEY_SHIFT)
+	effort_touch=false
+	control_touch=false
+
+func build_pause_menu(root: Control) -> void:
+	pause_panel=ColorRect.new()
+	pause_panel.name="PauseMenu"
+	root.add_child(pause_panel)
+	pause_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	(pause_panel as ColorRect).color=Color(0.0,0.0,0.0,0.72)
+	pause_panel.mouse_filter=Control.MOUSE_FILTER_STOP
+	var center:=CenterContainer.new()
+	pause_panel.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var content:=panel(center,Vector4.ZERO,Vector4.ZERO)
+	(content.get_parent() as Control).custom_minimum_size.x=420
+	content.add_theme_constant_override("separation",10)
+	var heading:=label(content,"ДВОР  /  МЕНЮ",24)
+	heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(HSeparator.new())
+	pause_actions=VBoxContainer.new()
+	pause_actions.add_theme_constant_override("separation",8)
+	content.add_child(pause_actions)
+	pause_resume=button(pause_actions,"Продолжить игру   [Esc]",close_pause_menu)
+	button(pause_actions,"Настройки",open_pause_settings)
+	pause_save_button=button(pause_actions,"Сохранить прогресс",save_from_pause)
+	button(pause_actions,"Выбрать персонажа",request_pause_exit.bind("characters"))
+	if not OS.has_feature("web"):
+		button(pause_actions,"Выйти из игры",request_pause_exit.bind("quit"))
+	for item in pause_actions.get_children():
+		(item as Button).custom_minimum_size.y=42
+	pause_confirmation=VBoxContainer.new()
+	pause_confirmation.add_theme_constant_override("separation",10)
+	content.add_child(pause_confirmation)
+	pause_exit_text=label(pause_confirmation,"",16)
+	pause_exit_text.custom_minimum_size.x=380
+	pause_cancel_exit=button(pause_confirmation,"Остаться в игре   [Esc]",cancel_pause_exit)
+	pause_confirm_exit=button(pause_confirmation,"Сохранить и выйти",confirm_pause_exit)
+	pause_cancel_exit.custom_minimum_size.y=42
+	pause_confirm_exit.custom_minimum_size.y=42
+	pause_confirmation.hide()
+	pause_notice=label(content,"",13)
+	pause_notice.custom_minimum_size.x=380
+	pause_notice.modulate=Color("#bdbdbd")
+	UI.enable_menu_focus(pause_panel)
+	pause_panel.hide()
+	UI.attach(pause_panel,pause_resume)
+
+func open_pause_menu() -> void:
+	if returning_to_menu or pause_busy or pause_interface_active():
+		return
+	net_walk_speed=0.0
+	sync_menu_keys()
+	if not mounted and not combat.active and death_time<=0.0 and slip_time<=0.0:
+		athlete.walk(0.0,0.0,growth)
+	if combat.active:
+		combat.clear_menu_input()
+	pause_exit_kind=""
+	pause_confirmation.hide()
+	pause_actions.show()
+	pause_save_button.disabled=false
+	pause_notice.text="Esc — продолжить. NPC и мир остаются активными."
+	if combat.active and is_instance_valid(online_connection):
+		pause_notice.text="Онлайн-бой продолжается. Вернись в бой, чтобы управлять персонажем."
+	pause_panel.show()
+	sync_hud_visibility()
+
+func close_pause_menu() -> void:
+	if pause_busy or returning_to_menu:
+		return
+	pause_panel.hide()
+	pause_exit_kind=""
+	sync_menu_keys()
+	sync_hud_visibility()
+
+func open_pause_settings() -> void:
+	if pause_busy:
+		return
+	pause_settings_return=true
+	pause_panel.hide()
+	toggle_visual_settings()
+
+func request_pause_exit(kind: String) -> void:
+	if pause_busy or returning_to_menu or kind not in ["characters","quit"]:
+		return
+	pause_exit_kind=kind
+	pause_exit_text.text="Сохранить прогресс и выйти к выбору персонажа?" if kind=="characters" else "Сохранить прогресс и закрыть игру?"
+	if combat.active:
+		pause_exit_text.text+=" Незавершённый рейтинговый бой будет засчитан по обычным правилам выхода."
+	pause_actions.hide()
+	pause_confirmation.show()
+	pause_cancel_exit.grab_focus()
+
+func cancel_pause_exit() -> void:
+	if pause_busy:
+		return
+	pause_exit_kind=""
+	pause_confirmation.hide()
+	pause_actions.show()
+	pause_resume.grab_focus()
+
+func pause_exit_failed(reason: String) -> void:
+	if not is_instance_valid(pause_panel) or not pause_panel.visible:
+		return
+	pause_busy=false
+	pause_confirm_exit.disabled=false
+	pause_cancel_exit.disabled=false
+	pause_notice.text=reason
+	pause_cancel_exit.grab_focus()
+
+func confirm_pause_exit() -> void:
+	if pause_busy or returning_to_menu or not pause_confirmation.visible or pause_exit_kind.is_empty():
+		return
+	pause_busy=true
+	pause_confirm_exit.disabled=true
+	pause_cancel_exit.disabled=true
+	if pause_exit_kind=="quit":
+		quit_requested.emit()
+	else:
+		await leave_to_menu()
+
+func save_from_pause() -> void:
+	if pause_busy or returning_to_menu:
+		return
+	pause_busy=true
+	pause_save_button.disabled=true
+	var revision: int=online_connection.save_error_revision if is_instance_valid(online_connection) else 0
+	if not save_game():
+		pause_notice.text=message
+	elif is_instance_valid(online_connection):
+		pause_notice.text="Ожидаем подтверждения сохранения…"
+		if await online_connection.wait_for_saves(revision):
+			pause_notice.text="Прогресс сохранён. Незавершённый подход остаётся в игре."
+		else:
+			pause_notice.text="Сервер не подтвердил сохранение."
+	else:
+		pause_notice.text="Прогресс сохранён. Незавершённый подход остаётся в игре."
+	pause_busy=false
+	pause_save_button.disabled=false
 
 func build_visual_settings(root: Control) -> void:
 	visual_settings = ColorRect.new()
@@ -2527,7 +2730,7 @@ func build_visual_settings(root: Control) -> void:
 	weather_select.item_selected.connect(change_weather)
 	graphics_info = label(content,"",13)
 	visual_notice = label(content,"Графика локальная. Настройки применяются сразу.",13)
-	var close_settings:=button(content,"Закрыть [F3 / Esc]",toggle_visual_settings)
+	var close_settings:=button(content,"Назад [F3 / Esc]",toggle_visual_settings)
 	UI.enable_menu_focus(visual_settings)
 	sync_graphics_ui()
 	visual_settings.hide()
@@ -2572,14 +2775,19 @@ func toggle_visual_settings() -> void:
 			walk_style_preview.queue_free()
 			walk_style_preview=null
 		gait_preview_button.text="Показать предпросмотр походки"
+		if pause_settings_return:
+			pause_settings_return=false
+			pause_panel.show()
+		sync_hud_visibility()
 		return
-	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0 or npc_dialogue.visible or watch_id >= 0:
+	if not pause_settings_return and (wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0 or npc_dialogue.visible or watch_id >= 0):
 		message = "Настройки доступны вне подхода."
 		refresh_hud()
 		return
 	record_book.hide()
 	net_walk_speed=0.0
-	athlete.walk(0.0,0.0,growth)
+	if not mounted and not combat.active and death_time<=0.0 and slip_time<=0.0:
+		athlete.walk(0.0,0.0,growth)
 	visual_settings.show()
 	if is_instance_valid(pc_panel):
 		pc_panel.refresh()
