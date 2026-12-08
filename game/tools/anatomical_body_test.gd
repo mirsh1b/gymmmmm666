@@ -16,10 +16,13 @@ func torso_section(model: Body) -> Vector2:
 	var lo:=Vector2(INF,INF)
 	var hi:=Vector2(-INF,-INF)
 	for i in range(vertices.size()):
-		var p: Vector3=model.base_vertices[i]
+		# Subdivision appends hero vertices beyond the source array. Measure
+		# each refined rest-space vertex directly instead of indexing the
+		# original MakeHuman vertex buffer with the expanded mesh index.
+		var p: Vector3=vertices[i]
 		if p.y<1.20 or p.y>1.36 or absf(p.x)>0.20:
 			continue
-		var point:=Vector2(vertices[i].x,vertices[i].z)
+		var point:=Vector2(p.x,p.z)
 		lo=lo.min(point)
 		hi=hi.max(point)
 	return hi-lo
