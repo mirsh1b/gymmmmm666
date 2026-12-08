@@ -81,5 +81,14 @@ func _run() -> void:
 	rim.light_energy=0.75
 	set_shape(1.6,7)
 	await capture("skin_face_dark")
+	# Inspect skin microrelief on actual hero-scale regions, not only the face.
+	set_shape(1.6,3,0.35)
+	camera.size=0.36
+	camera.position=Vector3(0.20,1.31,-0.95)
+	camera.look_at(Vector3(0.10,1.31,0.0))
+	await capture("skin_pec_close")
+	camera.position=Vector3(0.30,1.23,-0.85)
+	camera.look_at(Vector3(0.30,1.23,0.0))
+	await capture("skin_arm_close")
 	print("Forward+ PBR skin render failures: ",failures)
 	quit(0 if failures==0 else 1)
