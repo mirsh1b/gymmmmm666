@@ -21,7 +21,7 @@ if errorlevel 1 goto failed
 goto done
 :packaged
 if not exist "%GAME_DIR%\DvorServer.exe" echo DvorServer.exe missing. Hosting is unavailable; guest and offline play are available.
-start "" /D "%GAME_DIR%" "%GAME_DIR%\Dvor.exe"
+start "" /D "%GAME_DIR%" "%GAME_DIR%\Dvor.exe" --log-file "%GAME_DIR%\dvor-session.log"
 if errorlevel 1 goto failed
 goto done
 :missing
