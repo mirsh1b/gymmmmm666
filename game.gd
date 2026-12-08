@@ -1,4 +1,5 @@
 extends Node3D
+signal return_to_menu
 
 const Yard = preload("res://yard.gd")
 const Athlete = preload("res://athlete.gd")
@@ -6,6 +7,7 @@ const Progression = preload("res://progression.gd")
 const Performance = preload("res://performance.gd")
 const Balance = preload("res://training_balance.gd")
 const RecordBook = preload("res://record_book.gd")
+const SaveSlots = preload("res://save_slots.gd")
 const PASSIVE_RECOVERY = 1.5
 const REST_RECOVERY = 5.0
 const CONTROL_INTERVAL = 0.65
@@ -25,7 +27,9 @@ const HINTS = [
 	"Пробел — мощная раскачка. Shift — отпускание и повторно захват в конце оборота.",
 	"Пробел — держись за перекладину. Если силы или выносливости не хватает, сорвёшься."
 ]
-const SAVE_PATH = "user://workout_save.json"
+var slot_index := -1
+var save_store: SaveSlots = SaveSlots.new()
+var returning_to_menu := false
 
 var strength: Array = [32.0, 30.0, 28.0, 30.0, 28.0, 30.0]
 var endurance: Array = [32.0, 42.0, 32.0, 32.0, 42.0, 26.0]
@@ -839,19 +843,19 @@ func change_weight(direction: int) -> void:
 		mass = clampf(mass + direction * 2.5, 0.0, 30.0)
 	refresh_hud()
 
-func save_game() -> void:
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if file:
-		file.store_string(JSON.stringify({"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 5, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}))
+func save_game() -> bool:
+	if not save_store.valid_slot(slot_index):
+		return false
+	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 5, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
+	var err := save_store.write_slot(slot_index, snapshot)
+	if err != OK:
+		message = "Ошибка сохранения: " + error_string(err)
+		return false
+	return true
 
 func load_game() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
-		return
-	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if file == null:
-		return
-	var data = JSON.parse_string(file.get_as_text())
-	if data is Dictionary:
+	var data := save_store.read_slot(slot_index)
+	if not data.is_empty():
 		for key in ["strength", "endurance", "fatigue", "growth"]:
 			if data.has(key) and data[key] is Array and data[key].size() == 6:
 				set(key, data[key])
@@ -885,9 +889,30 @@ func load_game() -> void:
 			if str(key).begins_with("0:") and str(key).split(":").size() == 2 and not records.has(str(key) + ":0"):
 				records[str(key) + ":0"] = records[key]
 
+func leave_to_menu() -> void:
+	if returning_to_menu:
+		return
+	finish_set()
+	if not save_game():
+		refresh_hud()
+		return
+	returning_to_menu = true
+	set_physics_process(false)
+	return_to_menu.emit()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if record_book.visible:
+			record_book.hide()
+		elif tree_panel.visible:
+			tree_panel.hide()
+		else:
+			leave_to_menu()
+		get_viewport().set_input_as_handled()
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		if is_instance_valid(load_label):
+		if is_instance_valid(load_label) and not returning_to_menu:
 			finish_set()
 
 func label(parent: Node, value: String, size: int = 16) -> Label:
@@ -967,6 +992,7 @@ func build_hud() -> void:
 	plus = button(row, "+", change_weight.bind(1))
 	button(left, "Завершить подход", finish_set)
 	button(left, "Слезть и отдохнуть", rest)
+	button(left, "Сохранить и выйти", leave_to_menu)
 	var right := panel(root, Vector4(1, 0, 1, 0), Vector4(-285, 16, -16, 16))
 	right_panel = right.get_parent() as Control
 	label(right, "СТАТИСТИКА / ВЕСЫ", 19)
@@ -1021,11 +1047,13 @@ func build_hud() -> void:
 	rest_button = button(free_row, "Отдых", rest)
 	var tree_button := button(free_row, "Прогресс [T]", toggle_tree)
 	var book_button := button(free_row, "Дневник [J]", toggle_record_book)
+	var menu_button := button(free_row, "Меню [Esc]", leave_to_menu)
+	menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	book_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tree_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	floor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label(bottom, "WASD · E — снаряд · F — отжимания · ПКМ — камера", 12)
+	label(bottom, "Слот %02d · WASD · E — снаряд · F — отжимания · Esc — меню" % (slot_index + 1), 12)
 	build_tree(root)
 	record_book = RecordBook.new()
 	root.add_child(record_book)
