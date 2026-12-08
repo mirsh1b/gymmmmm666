@@ -414,6 +414,7 @@ class World:
                 self.npc_checkpoint = saved_world["checkpoint"]
                 self.npc_stations = saved_world.get("stations",[])
         self.current = ""
+        self.native_build = ""
         pointer = builds / "current.txt"
         if pointer.exists():
             candidate = pointer.read_text().strip()
@@ -601,8 +602,9 @@ class World:
             if role in self.peers:
                 await ws.send_json({"type": "error", "message": "Этот профиль уже подключён. Закрой предыдущую вкладку."})
                 return ws
-            if hello.get("build") != self.current:
-                await ws.send_json({"type": "error", "message": "Обновление игры. Открой исходную ссылку снова."})
+            expected = self.native_build if hello.get("native") is True and self.native_build else self.current
+            if not expected or hello.get("build") != expected:
+                await ws.send_json({"type": "error", "message": "Версия игры отличается от сервера. Обнови клиент до версии хозяина."})
                 return ws
             try:
                 profiles = self.profiles(role)
@@ -859,7 +861,7 @@ class World:
             temp.rename(self.builds / sha)
         if not self.build_compatible(sha):
             raise RuntimeError("New browser build requires updated online/host.py; keeping current compatible build")
-        if self.peers or time.monotonic() - self.last_http < 15:
+        if self.native_build or self.peers or time.monotonic() - self.last_http < 15:
             return
         pointer = self.builds / "current.txt"
         tmp = pointer.with_suffix(".tmp")
@@ -886,6 +888,14 @@ class World:
 
 async def run(args: argparse.Namespace) -> None:
     world = World(Path(args.data).resolve(), Path(args.builds).resolve())
+    if args.native_build:
+        if not SHA.fullmatch(args.native_build):
+            raise SystemExit("--native-build must be the full SHA from desktop version.txt")
+        world.native_build = args.native_build
+        # Native-only hosts need no web artifact or GitHub CLI. Mixed clients
+        # are permitted only when the exact same build is installed.
+        if world.current != world.native_build:
+            world.current = ""
     runner = web.AppRunner(world.app(), access_log=None)
     await runner.setup()
     try:
@@ -897,7 +907,7 @@ async def run(args: argparse.Namespace) -> None:
     local = f"http://127.0.0.1:{args.port}"
     print(f"HOST: {local}/#key={world.keys['host']}", flush=True)
     print("Keep this window open. Only share the GUEST link.", flush=True)
-    update = asyncio.create_task(world.updater(args.repo))
+    update = asyncio.create_task(world.updater(args.repo)) if not world.native_build else None
     tunnel = None
     try:
         if not args.local_only and shutil.which("cloudflared"):
@@ -914,9 +924,10 @@ async def run(args: argparse.Namespace) -> None:
             print("Local only. Install cloudflared for a free external link.", flush=True)
         await asyncio.Event().wait()
     finally:
-        update.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await update
+        if update is not None:
+            update.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await update
         if tunnel and tunnel.returncode is None:
             tunnel.terminate()
             await tunnel.wait()
@@ -930,6 +941,7 @@ if __name__ == "__main__":
     parser.add_argument("--data", default=str(ROOT / "data"))
     parser.add_argument("--builds", default=str(ROOT / "builds"))
     parser.add_argument("--local-only", action="store_true")
+    parser.add_argument("--native-build", default="", help="Pin the desktop version.txt commit, no browser updater")
     try:
         asyncio.run(run(parser.parse_args()))
     except KeyboardInterrupt:

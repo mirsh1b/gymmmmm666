@@ -1,5 +1,11 @@
 extends Node
 const Game = preload("res://game.gd")
+const DesktopConnection=preload("res://desktop_connection.gd")
+var desktop_panel: Control
+var invitation: LineEdit
+var desktop_status: Label
+var desktop_connect: Button
+var desktop_solo: Button
 const Genetics = preload("res://genetics.gd")
 const SaveMenu = preload("res://save_menu.gd")
 const Slots = preload("res://save_slots.gd")
@@ -29,16 +35,88 @@ func _ready() -> void:
 		online.saves_confirmed.connect(online_saves_confirmed)
 		online.connect_browser()
 	else:
-		build_menu()
+		# Headless tests and editor runs keep the existing offline entry.
+		if DisplayServer.get_name()=="headless" or not DesktopConnection.valid_build(DesktopConnection.version()):
+			build_menu()
+		else:
+			build_desktop_launcher()
+
+func build_desktop_launcher() -> void:
+	desktop_panel=ColorRect.new()
+	add_child(desktop_panel)
+	desktop_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	(desktop_panel as ColorRect).color=Color("#101419")
+	var center:=CenterContainer.new()
+	desktop_panel.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var box:=VBoxContainer.new()
+	box.custom_minimum_size.x=530
+	box.add_theme_constant_override("separation",16)
+	center.add_child(box)
+	var title:=Label.new()
+	title.text="ДВОР / PC EDITION"
+	title.add_theme_font_size_override("font_size",38)
+	box.add_child(title)
+	var hint:=Label.new()
+	hint.text="Одиночная игра или общий район на сервере хозяина."
+	box.add_child(hint)
+	desktop_solo=Button.new()
+	desktop_solo.text="Одиночная игра"
+	box.add_child(desktop_solo)
+	desktop_solo.pressed.connect(func(): desktop_panel.hide(); build_menu())
+	invitation=LineEdit.new()
+	invitation.placeholder_text="Вставь приватную ссылку HOST / GUEST"
+	invitation.secret=true
+	invitation.max_length=512
+	box.add_child(invitation)
+	desktop_connect=Button.new()
+	desktop_connect.text="Подключиться к общему двору"
+	box.add_child(desktop_connect)
+	desktop_connect.pressed.connect(connect_desktop)
+	invitation.text_submitted.connect(func(_value): connect_desktop())
+	desktop_status=Label.new()
+	desktop_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	desktop_status.text="Ключ не сохраняется. Сетевые сохранения остаются на сервере."
+	box.add_child(desktop_status)
+
+func connect_desktop() -> void:
+	if is_instance_valid(online):
+		return
+	var parsed:=DesktopConnection.parse_invite(invitation.text)
+	if parsed.is_empty():
+		desktop_status.text="Нужна приватная HTTPS-ссылка или локальная ссылка 127.0.0.1 с #key=."
+		return
+	desktop_connect.disabled=true
+	desktop_solo.disabled=true
+	desktop_status.text="Подключение…"
+	online=OnlineClient.new()
+	add_child(online)
+	online.connected.connect(online_ready)
+	online.connection_failed.connect(online_failed)
+	online.save_failed.connect(online_save_failed)
+	online.saves_confirmed.connect(online_saves_confirmed)
+	online.connect_to_world(parsed.url,parsed.key,DesktopConnection.version(),true)
 
 func online_ready() -> void:
 	var remote_store := OnlineSlots.new()
 	remote_store.connection = online
 	store = remote_store
-	connection_screen.hide()
+	if is_instance_valid(connection_screen):
+		connection_screen.hide()
+	if is_instance_valid(desktop_panel):
+		invitation.clear()
+		desktop_panel.hide()
 	build_menu()
 
 func online_failed(reason: String) -> void:
+	if is_instance_valid(desktop_panel) and desktop_panel.visible:
+		desktop_status.text=reason
+		desktop_connect.disabled=false
+		desktop_solo.disabled=false
+		if is_instance_valid(online):
+			online.queue_free()
+			online=null
+		return
 	if is_instance_valid(connection_screen):
 		connection_screen.text = reason + "\nОбнови страницу по своей приватной ссылке."
 		connection_screen.show()

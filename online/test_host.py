@@ -72,6 +72,29 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
                             "key":key or self.world.keys[role],"build":build})
         return ws, await ws.receive_json(timeout=3)
 
+    async def test_native_pinned_world(self):
+        self.world.native_build = "b" * 40
+        self.world.current = ""
+        async def native(role, version):
+            ws = await self.client.ws_connect("/ws")
+            await ws.send_json({"type":"hello","protocol":1,"key":self.world.keys[role],"build":version,"native":True})
+            return ws, await ws.receive_json(timeout=3)
+        wrong, reply = await native("host", BUILD)
+        self.assertEqual(reply["type"], "error")
+        await wrong.close()
+        browser, reply = await self.join("host", build="")
+        self.assertEqual(reply["type"], "error")
+        await browser.close()
+        host, reply = await native("host", self.world.native_build)
+        self.assertEqual(reply["type"], "welcome")
+        guest, reply = await native("guest", self.world.native_build)
+        self.assertEqual(reply["count"], 2)
+        await host.send_json({"type":"save","slot":0,"data":sample(45),"op":1})
+        await until(host,"saved")
+        self.assertEqual(self.world.profiles("host")[0]["strength"][0],45)
+        await host.close()
+        await guest.close()
+
     async def test_single_world_two_private_profiles(self):
         invalid, response = await self.join("host", "bad")
         self.assertEqual(response["type"], "error")

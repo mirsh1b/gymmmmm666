@@ -40,6 +40,7 @@ var status := "Подключение к двору…"
 var key := ""
 var build := ""
 var hello_sent := false
+var native_client:=false
 var connecting := false
 var elapsed := 0.0
 var operation := 0
@@ -61,7 +62,8 @@ func connect_browser() -> void:
 	var url := origin.replace("https://", "wss://").replace("http://", "ws://") + "/ws"
 	connect_to_world(url, key, build)
 
-func connect_to_world(url: String, token: String, version: String) -> void:
+func connect_to_world(url: String, token: String, version: String, native: bool=false) -> void:
+	native_client=native
 	key = token
 	build = version
 	peer = WebSocketPeer.new()
@@ -121,7 +123,7 @@ func _process(dt: float) -> void:
 	if state == WebSocketPeer.STATE_OPEN:
 		if not hello_sent:
 			hello_sent = true
-			send({"type": "hello", "protocol": PROTOCOL, "key": key, "build": build})
+			send({"type": "hello", "protocol": PROTOCOL, "key": key, "build": build, "native": native_client})
 		while peer.get_available_packet_count() > 0:
 			var data = JSON.parse_string(peer.get_packet().get_string_from_utf8())
 			if data is Dictionary:
