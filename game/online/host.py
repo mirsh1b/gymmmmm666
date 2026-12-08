@@ -20,6 +20,8 @@ from aiohttp import web, WSMsgType
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
 WORLD_SYNC = 11
+WEATHER_TIME_HOURS = (12.0, 6.25, 12.0, 17.80, 23.0)
+WEATHER_SECONDS_PER_HOUR = 60.0
 ARENA_CENTERS = (44.5, 51.5)
 ARENA_LEASE = 12.0
 NPC_LEASE_SECONDS = 12.0
@@ -479,6 +481,13 @@ class World:
             damaged_snapshots.append(world_path)
             saved_world = {}
         self.weather = int(saved_world.get("weather", 0)) if isinstance(saved_world,dict) and number(saved_world.get("weather",0),0,2) else 0
+        saved_time = saved_world.get("weather_time_mode", 0) if isinstance(saved_world, dict) else 0
+        saved_hour = saved_world.get("weather_hour", 12.0) if isinstance(saved_world, dict) else 12.0
+        self.weather_time_mode = int(saved_time) if number(saved_time, 0, 4) and int(saved_time) == saved_time else 0
+        self.weather_hour_anchor = float(saved_hour) % 24.0 if number(saved_hour, 0, 24) else 12.0
+        if self.weather_time_mode:
+            self.weather_hour_anchor = WEATHER_TIME_HOURS[self.weather_time_mode]
+        self.weather_clock_anchor = time.monotonic()
         racks = saved_world.get("racks") if isinstance(saved_world,dict) else None
         if isinstance(racks,list) and len(racks) in (2,3) and all(isinstance(v,list) and len(v)<=5 and all(type(n) in (int,float) and n in PLATE_VALUES for n in v) and sum(v)<=140 for v in racks):
             self.rack_stacks=racks+[[15] for _ in range(3-len(racks))]
@@ -651,11 +660,47 @@ class World:
                 "epoch": self.npc_epoch, "sequence": self.npc_sequence,
                 "checkpoint": self.npc_checkpoint, "stations": self.npc_stations, "racks":self.rack_stacks, "rack_revision":self.rack_revision}
 
+    def weather_hour(self, now: float | None = None) -> float:
+        if self.weather_time_mode:
+            return WEATHER_TIME_HOURS[self.weather_time_mode]
+        now = time.monotonic() if now is None else now
+        return (self.weather_hour_anchor + max(0.0, now - self.weather_clock_anchor) / WEATHER_SECONDS_PER_HOUR) % 24.0
+
+    def weather_state(self) -> dict:
+        now = time.monotonic()
+        return {"mode": self.weather, "revision": self.weather_revision,
+                "time_mode": self.weather_time_mode, "hour": self.weather_hour(now), "sample": now}
+
+    async def change_weather(self, role: str, data: dict) -> None:
+        # Either athlete can change the common environment. Only the server
+        # advances the clock; clients cannot submit arbitrary hours.
+        mode = data.get("mode", self.weather)
+        time_mode = data.get("time_mode", self.weather_time_mode)
+        valid = (role in self.npc_members and ("mode" in data or "time_mode" in data)
+                 and number(mode, 0, 2) and int(mode) == mode
+                 and number(time_mode, 0, 4) and int(time_mode) == time_mode)
+        if not valid or (mode == self.weather and time_mode == self.weather_time_mode):
+            await self.send_to(role, {"type": "weather", **self.weather_state()})
+            return
+        now = time.monotonic()
+        current_hour = self.weather_hour(now)
+        self.weather = int(mode)
+        self.weather_time_mode = int(time_mode)
+        self.weather_hour_anchor = WEATHER_TIME_HOURS[self.weather_time_mode] if self.weather_time_mode else current_hour
+        self.weather_clock_anchor = now
+        self.weather_revision += 1
+        try:
+            self.save_npcs()
+        except OSError as exc:
+            print("Weather checkpoint save failed:", exc, flush=True)
+        await self.broadcast({"type": "weather", **self.weather_state()})
+
     def save_npcs(self) -> None:
         if valid_npcs(self.npc_profiles, True):
             atomic_json(self.data / "npc_profiles.json", self.npc_profiles)
             self.npc_saved_at = time.monotonic()
-        atomic_json(self.data / "world_sync.json", {"weather":self.weather,"profiles":self.npc_profiles,
+        atomic_json(self.data / "world_sync.json", {"weather":self.weather,"weather_time_mode":self.weather_time_mode,
+            "weather_hour":self.weather_hour(),"profiles":self.npc_profiles,
             "states":self.npc_states,"checkpoint":self.npc_checkpoint,"stations":self.npc_stations,"racks":self.rack_stacks})
 
     def set_rack(self, row: int, plates: list) -> None:
@@ -782,7 +827,7 @@ class World:
                                 "player_stations":self.player_stations,"player_motion":self.player_motion,
                                 "world_sync":WORLD_SYNC,"heartbeat":True,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
                                 "player_revision":self.player_revision,"rack_revision":self.rack_revision,
-                                "weather_revision":self.weather_revision})
+                                "weather_revision":self.weather_revision,"weather_state":self.weather_state()})
             await self.broadcast({"type": "count", "count": len(self.peers)})
             last_state = 0.0
             last_social = 0.0
@@ -805,7 +850,11 @@ class World:
                         now = time.monotonic()
                         if now - last_ping >= 0.5:
                             last_ping = now
-                            await ws.send_json({"type":"pong"})
+                            pong = {"type":"pong","weather_state":self.weather_state()}
+                            echo = data.get("echo_ms")
+                            if number(echo, 0, 1e15) and int(echo) == echo:
+                                pong["echo_ms"] = int(echo)
+                            await ws.send_json(pong)
                             await self.maintain_world(role, now)
                     elif kind == "state":
                         now = time.monotonic()
@@ -962,16 +1011,8 @@ class World:
                             parts = ", ".join(label for label, ok in (("profiles", profiles_ok), ("states", states_ok), ("checkpoint", checkpoint_ok)) if not ok)
                             print("Rejected NPC snapshot:", role, "epoch", self.npc_epoch, "fields", parts, flush=True)
                             await ws.send_json({"type":"world_error","message":"Сервер отклонил состояние NPC: "+parts+". Проверь версии игры и сервера."})
-                    elif kind == "weather" and role in self.npc_members:
-                        mode = data.get("mode")
-                        if number(mode,0,2) and int(mode)==mode:
-                            self.weather=int(mode)
-                            self.weather_revision += 1
-                            try:
-                                self.save_npcs()
-                            except OSError as exc:
-                                print("Weather checkpoint save failed:", exc, flush=True)
-                            await self.broadcast({"type":"weather","mode":self.weather,"revision":self.weather_revision})
+                    elif kind == "weather":
+                        await self.change_weather(role, data)
                     elif kind == "leave_world":
                         left = self.forget_player(role)
                         await self.npc_leave(role)

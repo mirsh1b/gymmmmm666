@@ -331,8 +331,7 @@ func _ready() -> void:
 	yard.weather.load_preferences()
 	apply_desktop_settings(PCSettings.load_values())
 	if is_instance_valid(online_connection):
-		yard.weather.set_weather(online_connection.weather_mode)
-		world_weather_revision=online_connection.weather_revision
+		sync_world_weather()
 	athlete = Athlete.new()
 	add_child(athlete)
 	athlete.set_height_cm(height_cm)
@@ -804,8 +803,24 @@ func walk_step(dt: float) -> void:
 	else:
 		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (PREVIEW_MASS[preview_stage])) if preview_stage >= 0 else ("E — шкафчик / причёски" if locker_near() else ("Весы · твои показатели" if scale_active else (nearby_station_hint(near) if near >= 0 else "WASD — ходьба · Shift — бег · F — отжимания · F2 — осмотр тела")))
 
+func sync_world_weather() -> void:
+	if not is_instance_valid(online_connection) or not is_instance_valid(yard) or not is_instance_valid(yard.weather) or not online_connection.ready_online:
+		return
+	if world_weather_revision==online_connection.weather_revision:
+		return
+	world_weather_revision=online_connection.weather_revision
+	if online_connection.shared_time_supported:
+		yard.weather.set_world_environment(online_connection.weather_mode,online_connection.weather_time_mode,online_connection.weather_hour_now())
+	elif yard.weather.mode!=online_connection.weather_mode:
+		yard.weather.set_weather(online_connection.weather_mode)
+	if is_instance_valid(weather_select):
+		weather_select.select(yard.weather.mode)
+	if is_instance_valid(time_select):
+		time_select.select(yard.weather.time_mode)
+
 # Network updates stay independent of physics/menu early returns.
 func _process(delta: float) -> void:
+	sync_world_weather()
 	if is_instance_valid(yard) and is_instance_valid(yard.weather) and is_instance_valid(courtyard_audio):
 		courtyard_audio.set_environment(yard.weather.daylight,yard.weather.mode,athlete.position if is_instance_valid(athlete) else Vector3.ZERO,yard.park.zone_at(athlete.position) if is_instance_valid(athlete) else "workout")
 	if is_instance_valid(visual_settings) and visual_settings.visible:
@@ -830,11 +845,6 @@ func _process(delta: float) -> void:
 	skin_pump = move_toward(skin_pump,exertion,delta*(0.6 if exertion>skin_pump else 0.025))
 	athlete.anatomical_model.set_visual_pump(maxf(skin_pump,float(local_pump.max())))
 	if is_instance_valid(online_connection):
-		if world_weather_revision!=online_connection.weather_revision:
-			world_weather_revision=online_connection.weather_revision
-			yard.weather.set_weather(online_connection.weather_mode)
-			if is_instance_valid(weather_select):
-				weather_select.select(yard.weather.mode)
 		if online_connection.denied_station>=0:
 			var denied := online_connection.denied_station
 			online_connection.denied_station=-1
@@ -2740,14 +2750,14 @@ func build_visual_settings(root: Control) -> void:
 	if not OS.has_feature("web"):
 		label(options,"ЧАСТОТА СИМУЛЯЦИИ",14)
 		add_graphics_option(options,"Частота управления и физики","physics",["60 Гц","120 Гц · ПК"])
-	label(options,"ВРЕМЯ СУТОК · локальное",14)
+	label(options,"ВРЕМЯ СУТОК · общее" if is_instance_valid(online_connection) and online_connection.shared_time_supported else "ВРЕМЯ СУТОК",14)
 	time_select=OptionButton.new()
 	for name_value in yard.weather.TIME_NAMES:
 		time_select.add_item(name_value)
 	options.add_child(time_select)
 	time_select.select(yard.weather.time_mode)
 	time_select.item_selected.connect(change_time_mode)
-	label(options,"ПОГОДА",14)
+	label(options,"ПОГОДА · общая" if is_instance_valid(online_connection) else "ПОГОДА",14)
 	weather_select = OptionButton.new()
 	for name_value in ["Ясно","Дождь","Снег"]:
 		weather_select.add_item(name_value)
@@ -2755,7 +2765,7 @@ func build_visual_settings(root: Control) -> void:
 	weather_select.select(yard.weather.mode)
 	weather_select.item_selected.connect(change_weather)
 	graphics_info = label(content,"",13)
-	visual_notice = label(content,"Графика локальная. Настройки применяются сразу.",13)
+	visual_notice = label(content,"Погода и время общие, качество графики локальное." if is_instance_valid(online_connection) and online_connection.shared_time_supported else "Графика локальная. Настройки применяются сразу.",13)
 	var close_settings:=button(content,"Назад [F3 / Esc]",toggle_visual_settings)
 	UI.enable_menu_focus(visual_settings)
 	sync_graphics_ui()
@@ -2819,17 +2829,26 @@ func toggle_visual_settings() -> void:
 		pc_panel.refresh()
 
 
+func request_world_weather(data: Dictionary) -> void:
+	# Show only confirmed server values, including while reconnecting.
+	if is_instance_valid(weather_select):
+		weather_select.select(yard.weather.mode)
+	if is_instance_valid(time_select):
+		time_select.select(yard.weather.time_mode)
+	var ok: bool=online_connection.ready_online and online_connection.send(data)==OK
+	if is_instance_valid(visual_notice):
+		visual_notice.text="Запрос отправлен. Погода и время общие." if ok else "Сервер недоступен."
+
 func change_time_mode(value: int) -> void:
+	if is_instance_valid(online_connection) and online_connection.shared_time_supported:
+		request_world_weather({"type":"weather","time_mode":value})
+		return
 	yard.weather.set_time_mode(value)
 	save_visual_preferences()
 
 func change_weather(value: int) -> void:
 	if is_instance_valid(online_connection):
-		if online_connection.send({"type":"weather","mode":value})!=OK:
-			weather_select.select(yard.weather.mode)
-			visual_notice.text="Сервер недоступен."
-		else:
-			visual_notice.text="Общая погода отправлена на сервер."
+		request_world_weather({"type":"weather","mode":value})
 		return
 	yard.weather.set_weather(value)
 	save_visual_preferences()
@@ -2847,7 +2866,7 @@ func change_graphics_option(value: int, key: String) -> void:
 	save_visual_preferences()
 
 func save_visual_preferences() -> void:
-	var err := yard.weather.save_preferences()
+	var err := yard.weather.save_preferences(not is_instance_valid(online_connection))
 	visual_notice.text = "Настройки сохранены." if err == OK else "Применено, но сохранить настройки не удалось."
 
 func yard_competitors() -> Array:

@@ -19,6 +19,21 @@ func _run() -> void:
 		check(not net.connecting and not net.ready_online,"Desktop startup must not access the browser bridge")
 	net.handle_packet({"type":"welcome","world_sync":Client.WORLD_SYNC,"role":"host","saves":[{"strength":[32,32,32,32,32,32]},null,null]})
 	check(not net.heartbeat_supported,"Legacy server does not trigger application heartbeat timeouts")
+	check(not net.shared_time_supported,"Legacy welcome remains compatible")
+	net.handle_packet({"type":"weather","mode":1,"revision":5,"time_mode":4,"hour":23.0,"sample":10.0})
+	check(net.shared_time_supported and net.weather_mode==1 and net.weather_time_mode==4 and net.weather_hour_now()==23.0,"Authoritative rain and night")
+	var weather_revision_before: int=net.weather_revision
+	net.handle_packet({"type":"weather","mode":2,"revision":4,"time_mode":0,"hour":8.0,"sample":11.0})
+	net.handle_packet({"type":"weather","mode":2,"revision":5,"time_mode":4,"hour":23.0,"sample":12.0})
+	check(net.weather_revision==weather_revision_before and net.weather_mode==1,"Stale or inconsistent weather cannot roll back world")
+	net.handle_packet({"type":"weather","mode":2,"revision":6,"time_mode":0,"hour":23.99,"sample":13.0})
+	net.weather_received_ms=Time.get_ticks_msec()-1200
+	check(net.weather_hour_now()<0.03,"Shared clock wraps at midnight")
+	net.handle_packet({"type":"pong","weather_state":{"mode":2,"revision":6,"time_mode":0,"hour":0.2,"sample":14.0}})
+	check(net.weather_hour_now()>=0.2 and net.weather_hour_now()<0.23,"Heartbeat corrects clock without a weather change")
+	var latest_sample: float=net.server_weather_sample
+	net.handle_packet({"type":"weather","mode":2,"revision":6,"time_mode":0,"hour":23.99,"sample":13.0})
+	check(net.server_weather_sample==latest_sample,"Older sample cannot rewind shared clock")
 	var old: Dictionary=net.confirmed_saves[0].duplicate(true)
 	var newer := {"strength":[45,45,45,45,45,45]}
 	net.pending_operations[1]={"slot":0,"data":newer}

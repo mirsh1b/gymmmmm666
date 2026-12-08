@@ -79,6 +79,14 @@ func _run() -> void:
 	var previous: float=w.hour
 	w.advance_time(60.0)
 	check(absf(fposmod(w.hour-previous,24.0)-1.0)<0.001,"Automatic 24-minute cycle")
+	w.set_world_environment(1,4,23.0)
+	check(w.world_clock and w.mode==1 and w.hour==23.0 and w.daylight<0.05,"Shared rain and night reach the renderer")
+	w.set_world_environment(2,0,23.99)
+	w.world_clock_ms=Time.get_ticks_msec()-1200
+	w.advance_time(60.0)
+	check(w.hour<0.03 and w.mode==2 and w.snow.emitting,"Shared snow and monotonic clock wrap independently of frame delta")
+	w.set_time_mode(2)
+	check(not w.world_clock and w.hour==12.0,"Offline time selection releases shared clock")
 	yard.queue_free()
 	await process_frame
 	if failures == 0:

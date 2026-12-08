@@ -38,6 +38,12 @@ var player_stations: Dictionary = {}
 var player_motion: Dictionary = {}
 var denied_station := -1
 var weather_mode := 0
+var weather_time_mode := 0
+var shared_time_supported := false
+var weather_hour_anchor := 12.0
+var weather_received_ms := 0
+var server_weather_sample := -1.0
+var weather_ping_ms := -1
 var rack_stacks: Array = [[15],[15],[15]]
 var weather_revision := 0
 var saves: Array = [null, null, null]
@@ -140,6 +146,8 @@ func clear_world() -> void:
 	arena_revision=-1
 	rack_revision=-1
 	server_weather_revision=-1
+	server_weather_sample=-1.0
+	weather_ping_ms=-1
 	outfits.clear()
 	player_plates.clear()
 	player_stations.clear()
@@ -222,7 +230,8 @@ func _process(dt: float) -> void:
 			ping_clock+=dt
 			if ping_clock>=PING_INTERVAL:
 				ping_clock=0.0
-				send({"type":"ping"})
+				weather_ping_ms=Time.get_ticks_msec()
+				send({"type":"ping","echo_ms":weather_ping_ms})
 		if heartbeat_supported and last_pong_ms>0 and now-maxi(last_pong_ms,last_packet_ms)>PONG_TIMEOUT_MS:
 			schedule_retry("Сервер перестал отвечать на проверку связи.")
 			return
@@ -302,6 +311,45 @@ func acknowledge_save(op: int,reported_slot: int) -> bool:
 	refresh_optimistic_slot(slot)
 	return true
 
+# Keep configuration revisions separate from clock samples. A newer
+# heartbeat with the same revision corrects the day/night clock only.
+func apply_weather_state(data: Dictionary, latency_seconds: float=0.0) -> void:
+	var raw_mode: Variant=data.get("mode")
+	var raw_revision: Variant=data.get("revision",server_weather_revision+1)
+	if not (raw_mode is int or raw_mode is float) or not is_finite(float(raw_mode)) or float(raw_mode)<0.0 or float(raw_mode)>2.0 or float(raw_mode)!=floorf(float(raw_mode)):
+		return
+	if not (raw_revision is int or raw_revision is float) or not is_finite(float(raw_revision)) or float(raw_revision)<0.0 or float(raw_revision)!=floorf(float(raw_revision)):
+		return
+	var revision: int=int(raw_revision)
+	if revision<server_weather_revision:
+		return
+	var raw_time: Variant=data.get("time_mode")
+	var raw_hour: Variant=data.get("hour")
+	var raw_sample: Variant=data.get("sample")
+	var full: bool=(raw_time is int or raw_time is float) and (raw_hour is int or raw_hour is float) and (raw_sample is int or raw_sample is float)
+	if full:
+		if not is_finite(float(raw_time)) or float(raw_time)<0.0 or float(raw_time)>4.0 or float(raw_time)!=floorf(float(raw_time)) or not is_finite(float(raw_hour)) or float(raw_hour)<0.0 or float(raw_hour)>=24.0 or not is_finite(float(raw_sample)):
+			return
+		if revision==server_weather_revision and float(raw_sample)<=server_weather_sample:
+			return
+		if revision==server_weather_revision and (int(raw_mode)!=weather_mode or int(raw_time)!=weather_time_mode):
+			return
+		shared_time_supported=true
+		weather_time_mode=int(raw_time)
+		weather_hour_anchor=fposmod(float(raw_hour)+(clampf(latency_seconds,0.0,2.0)/60.0 if weather_time_mode==0 else 0.0),24.0)
+		weather_received_ms=Time.get_ticks_msec()
+		server_weather_sample=float(raw_sample)
+	elif revision<=server_weather_revision or shared_time_supported:
+		return
+	server_weather_revision=revision
+	weather_mode=int(raw_mode)
+	weather_revision+=1
+
+func weather_hour_now() -> float:
+	if weather_time_mode!=0:
+		return weather_hour_anchor
+	return fposmod(weather_hour_anchor+maxf(0.0,float(Time.get_ticks_msec()-weather_received_ms))/60000.0,24.0)
+
 func handle_packet(data: Dictionary) -> void:
 	var kind:=str(data.get("type",""))
 	if kind in ["npc_talk_action","npc_talk_reply","npc_duel_action","npc_duel_reply","npc_social_event"] and int(data.get("epoch",npc_epoch))!=npc_epoch:
@@ -309,15 +357,26 @@ func handle_packet(data: Dictionary) -> void:
 	match kind:
 		"pong":
 			last_pong_ms=Time.get_ticks_msec()
+			var sample: Variant=data.get("weather_state")
+			if sample is Dictionary:
+				var latency: float=0.0
+				if weather_ping_ms>=0 and data.get("echo_ms",-1)==weather_ping_ms:
+					latency=float(last_pong_ms-weather_ping_ms)/2000.0
+				apply_weather_state(sample,latency)
 		"welcome":
 			if int(data.get("world_sync",0)) < WORLD_SYNC:
 				fail_connection("Обнови online/host.py на компьютере хозяина и перезапусти сервер. Эта версия требует синхронизацию мира %d." % WORLD_SYNC)
 				return
 			apply_racks(data)
 			player_revisions=data.get("player_revision",{}).duplicate(true)
-			server_weather_revision=int(data.get("weather_revision",-1))
-			weather_mode = clampi(int(data.get("weather",0)),0,2)
-			weather_revision += 1
+			server_weather_revision=-1
+			server_weather_sample=-1.0
+			shared_time_supported=false
+			var initial_weather: Variant=data.get("weather_state")
+			if initial_weather is Dictionary:
+				apply_weather_state(initial_weather)
+			else:
+				apply_weather_state({"mode":data.get("weather",0),"revision":maxi(0,int(data.get("weather_revision",0)))})
 			player_stations = data.get("player_stations",{})
 			player_motion = data.get("player_motion",{})
 			var assigned_role:=str(data.get("role",""))
@@ -418,11 +477,7 @@ func handle_packet(data: Dictionary) -> void:
 		"world_error":
 			world_warning = str(data.get("message","Ошибка синхронизации NPC."))
 		"weather":
-			var revision:=int(data.get("revision",server_weather_revision+1))
-			if revision<=server_weather_revision: return
-			server_weather_revision=revision
-			weather_mode = clampi(int(data.get("mode",0)),0,2)
-			weather_revision += 1
+			apply_weather_state(data)
 		"station_denied":
 			denied_station = int(data.get("station",-1))
 		"state":

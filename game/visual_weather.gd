@@ -20,6 +20,9 @@ const SETTINGS_PATH = "user://visual_settings.cfg"
 const TIME_NAMES = ["Авто · 24 мин","Рассвет","День","Закат","Ночь"]
 const TIME_HOURS = [12.0,6.25,12.0,17.80,23.0]
 var time_mode: int = 0
+var world_clock := false
+var world_hour_anchor := 12.0
+var world_clock_ms := 0
 var hour: float = 12.0
 var light_clock: float = 0.0
 var daylight: float = 1.0
@@ -212,13 +215,14 @@ func load_preferences() -> void:
 		apply_physics_rate()
 	apply_visuals()
 
-func save_preferences() -> Error:
+func save_preferences(save_environment: bool=true) -> Error:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
-	cfg.set_value("visual", "weather", mode)
+	if save_environment:
+		cfg.set_value("visual", "weather", mode)
+		cfg.set_value("visual","time_mode",time_mode)
+		cfg.set_value("visual","hour",hour)
 	cfg.set_value("visual", "quality", quality)
-	cfg.set_value("visual","time_mode",time_mode)
-	cfg.set_value("visual","hour",hour)
 	cfg.set_value("graphics","custom",custom_quality)
 	cfg.set_value("graphics","skin",skin_detail)
 	cfg.set_value("graphics","shadows",shadow_quality)
@@ -305,7 +309,25 @@ func apply_display() -> void:
 	PC.save_values(values)
 
 
+# Apply the shared mode and clock together. Heartbeat corrections do not
+# rebuild particle systems, shaders or quality presets.
+func set_world_environment(value: int, shared_time: int, shared_hour: float) -> void:
+	var weather_changed: bool=mode!=value
+	var time_changed: bool=not world_clock or time_mode!=shared_time
+	var difference: float=absf(wrapf(shared_hour-hour,-12.0,12.0))
+	world_clock=true
+	mode=clampi(value,0,2)
+	time_mode=clampi(shared_time,0,4)
+	world_hour_anchor=fposmod(shared_hour,24.0) if time_mode==0 else float(TIME_HOURS[time_mode])
+	world_clock_ms=Time.get_ticks_msec()
+	hour=world_hour_anchor
+	if weather_changed:
+		apply_visuals()
+	elif time_changed or difference>0.02:
+		apply_lighting()
+
 func set_time_mode(value: int) -> void:
+	world_clock=false
 	time_mode=clampi(value,0,4)
 	if time_mode>0:
 		hour=float(TIME_HOURS[time_mode])
@@ -314,7 +336,10 @@ func set_time_mode(value: int) -> void:
 func advance_time(dt: float) -> void:
 	if time_mode!=0:
 		return
-	hour=fposmod(hour+maxf(dt,0.0)/60.0,24.0)
+	if world_clock:
+		hour=fposmod(world_hour_anchor+maxf(0.0,float(Time.get_ticks_msec()-world_clock_ms))/60000.0,24.0)
+	else:
+		hour=fposmod(hour+maxf(dt,0.0)/60.0,24.0)
 	light_clock+=dt
 	if light_clock>=0.25:
 		light_clock=0.0
