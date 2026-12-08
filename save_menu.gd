@@ -1,5 +1,7 @@
 extends Control
 signal slot_selected(slot: int)
+signal online_requested
+var allow_native_online:=false
 const Slots = preload("res://save_slots.gd")
 const Genetics = preload("res://genetics.gd")
 var store: Slots = Slots.new()
@@ -66,6 +68,8 @@ func _ready() -> void:
 	content.add_child(head)
 	var brand := text_label(head, "ДВОР", 44)
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if allow_native_online:
+		action(head, "Кооператив", func(): online_requested.emit())
 	action(head, "Выйти из игры", func(): get_tree().quit())
 	text_label(content, "Выбери сохранение", 24)
 	text_label(content, "Три независимых спортсмена. Прогресс сохраняется автоматически.  Клавиши 1–3 — выбор слота.", 15, "#aaaaaa")

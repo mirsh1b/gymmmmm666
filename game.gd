@@ -2223,6 +2223,8 @@ func build_visual_settings(root: Control) -> void:
 	preview_slot.name="WalkPreviewSlot"
 	options.add_child(preview_slot)
 	label(options,"ПРЕСЕТ КАЧЕСТВА",14)
+	if not OS.has_feature("web"):
+		label(options,"ПК: F11 — полноэкранный режим · F10 — VSync вкл./выкл.",13)
 	quality_select = OptionButton.new()
 	for name_value in ["Низкая · FPS","Средняя · баланс","Высокая · качество","Ультра · максимум","Пользовательская"]:
 		quality_select.add_item(name_value)
