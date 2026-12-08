@@ -10,6 +10,7 @@ var peer := WebSocketPeer.new()
 var ready_online := false
 var role := ""
 var players: Dictionary = {}
+var outfits: Dictionary = {}
 var player_plates: Dictionary = {}
 var record_board: Array = []
 var npc_owner := ""
@@ -63,6 +64,7 @@ func fail_connection(reason: String) -> void:
 	connecting = false
 	status = reason + (" Есть неподтверждённые сохранения." if not pending_operations.is_empty() else "")
 	players.clear()
+	outfits.clear()
 	player_plates.clear()
 	record_board.clear()
 	record_board_changed.emit()
@@ -104,6 +106,7 @@ func handle_packet(data: Dictionary) -> void:
 			role = str(data.get("role", ""))
 			saves = data.get("saves", [null, null, null])
 			players = data.get("players", {})
+			outfits = data.get("outfits", {})
 			player_plates=data.get("player_plates",{})
 			count = int(data.get("count", 1))
 			ready_online = true
@@ -126,9 +129,11 @@ func handle_packet(data: Dictionary) -> void:
 			var snapshot = data.get("state")
 			if id != role and snapshot is Array and snapshot.size() == 19:
 				players[id] = snapshot
+				outfits[id] = data.get("outfit",[])
 				player_plates[id]=data.get("plates",null)
 		"left":
 			players.erase(str(data.get("role", "")))
+			outfits.erase(str(data.get("role", "")))
 			player_plates.erase(str(data.get("role","")))
 		"count":
 			count = int(data.get("count", 0))

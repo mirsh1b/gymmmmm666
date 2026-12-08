@@ -49,12 +49,21 @@ func _run() -> void:
 			game.mounted = false
 			game.refresh_hud()
 			check(not game.readiness_details.visible and not game.readiness_panel.visible, "Leaving the station must reset readiness details")
+			var catalog = preload("res://cosmetic_catalog.gd")
+			check(catalog.unlocked_outfit([3,3,3,3],{}) == [0,0,0,0], "Locked cosmetic items must not equip")
+			game.records["6:360"] = 3.0
+			check(catalog.unlocked_outfit([2,3,1,1],game.records) == [2,3,1,1], "Bench achievement must unlock gold shoes")
+			game.outfit = [2,3,1,1]
+			game.athlete.anatomical_model.set_outfit(game.outfit)
+			check(game.athlete.anatomical_model.cosmetic_head.cap.visible and game.athlete.anatomical_model.cosmetic_head.headphones.visible, "Headgear must be actual visible geometry")
+			check(not game.athlete.anatomical_model.head_accessories.hair.visible, "Cap must hide clipping hair")
 			app.game.strength[0] = 45.0
 			app.game.leave_to_menu()
 			for i in range(4):
 				await process_frame
 			check(app.menu.visible and not is_instance_valid(app.game), "Return to menu must unload game")
 			check(float(store.read_slot(0).get("strength", [0.0])[0]) == 45.0, "Return must preserve progress")
+			check(store.read_slot(0).get("outfit",[]) == [2,3,1,1], "Outfit must survive save")
 			app.menu.select_slot(1)
 			for i in range(8):
 				await process_frame

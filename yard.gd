@@ -228,7 +228,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			zoom = maxf(0.55 if locker_view else 2.5, zoom - (0.10 if locker_view else 0.35))
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			zoom = minf(1.45 if locker_view else 7.0, zoom + (0.10 if locker_view else 0.35))
+			zoom = minf(3.8 if locker_view else 7.0, zoom + (0.10 if locker_view else 0.35))
 
 func station_label(value: String, p: Vector3) -> void:
 	var l := Label3D.new()

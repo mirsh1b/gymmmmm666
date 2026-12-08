@@ -4,6 +4,8 @@ var actor: Athlete
 var tag: Label3D
 var snapshot: Array = []
 var last_style := -1
+const Cosmetics = preload("res://cosmetic_catalog.gd")
+var current_outfit: Array = [0,0,0,0]
 var npc := false
 var local_npc := false
 var visual_height := 0.0
@@ -25,6 +27,12 @@ func _ready() -> void:
 	tag.outline_size = 7
 	tag.position = Vector3(0, 2.95, 0)
 	add_child(tag)
+
+func set_outfit(value: Variant) -> void:
+	var clean := Cosmetics.clean(value)
+	if clean != current_outfit and is_instance_valid(actor):
+		current_outfit = clean
+		actor.anatomical_model.set_outfit(clean)
 
 func set_snapshot(value: Array, id: String) -> void:
 	if snapshot.is_empty():

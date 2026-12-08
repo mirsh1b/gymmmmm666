@@ -20,6 +20,7 @@ var duel_ui_clock := 0.0
 var talk_button: Button
 const Athlete = preload("res://athlete.gd")
 const HeadAccessories = preload("res://head_accessories.gd")
+const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Progression = preload("res://progression.gd")
 const WorkoutPerformance = preload("res://performance.gd")
 const Balance = preload("res://training_balance.gd")
@@ -228,6 +229,11 @@ var hud_timer := 0.0
 var hairstyle: int = 2
 var wardrobe_open: bool = false
 var wardrobe_selection: int = 2
+var outfit: Array = [0,0,0,0]
+var outfit_preview: Array = [0,0,0,0]
+var outfit_selects: Array[OptionButton] = []
+var hair_select: OptionButton
+var outfit_note: Label
 var wardrobe_panel: Control
 var wardrobe_buttons: Array[Button] = []
 var wardrobe_title: Label
@@ -248,6 +254,7 @@ func _ready() -> void:
 		walk_pos.x = 1.6
 	athlete.position = walk_pos
 	athlete.anatomical_model.set_hairstyle(hairstyle)
+	athlete.anatomical_model.set_outfit(outfit)
 	athlete.set_bench_stack(bench_stack,bench_weight)
 	courtyard_audio = YardAudio.new()
 	add_child(courtyard_audio)
@@ -675,13 +682,14 @@ func _process(delta: float) -> void:
 			add_child(remote)
 			remote_players[id] = remote
 		remote_players[id].set_snapshot(online_connection.players[id], str(id))
+		remote_players[id].set_outfit(online_connection.outfits.get(id,[]))
 		remote_players[id].actor.set_bench_stack(online_connection.player_plates.get(id,null),float(online_connection.players[id][9]))
 	var p := athlete.position
 	var airborne := -1.0
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
 	var walking := net_walk_speed if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not npc_dialogue.visible and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
-	online_connection.send({"type": "state", "state": [
+	online_connection.send({"type": "state", "outfit": outfit, "state": [
 		p.x, p.y, p.z, wrapf(athlete.rotation.y, -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
 		mass, grip, int(bench_failed), clampf(mount_blend, 0.0, 1.0), growth,
@@ -1310,7 +1318,7 @@ func edit_bench_plates(action: int) -> void:
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
+	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1326,6 +1334,7 @@ func load_game() -> void:
 		if data.get("records", {}) is Dictionary:
 			records = data.get("records", {})
 		record_details = RecordBook.clean_details(data.get("record_details",{}))
+		outfit = Cosmetics.unlocked_outfit(data.get("outfit",[]),records)
 		progress_history = RecordBook.clean_history(data.get("progress_history",[]),false)
 		record_history = RecordBook.clean_history(data.get("record_history",[]),true)
 		total_training = float(data.get("training", 0.0))
@@ -2252,27 +2261,55 @@ func locker_near() -> bool:
 	return is_instance_valid(yard) and is_instance_valid(athlete) and athlete.position.distance_to(yard.locker_position+Vector3(0,0,-0.65)) < 1.05
 
 func build_wardrobe(root: Control) -> void:
-	var menu: VBoxContainer = panel(root,Vector4(0,0.5,0,0.5),Vector4(18,-290,315,290))
+	var menu: VBoxContainer = panel(root,Vector4(0,0.5,0,0.5),Vector4(18,-328,365,328))
 	wardrobe_panel = menu.get_parent() as Control
 	label(menu,"ШКАФЧИК",23)
-	label(menu,"ВНЕШНОСТЬ  /  ПРИЧЁСКА",12)
-	wardrobe_title = label(menu,"",18)
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation",6)
-	grid.add_theme_constant_override("v_separation",6)
-	menu.add_child(grid)
-	for i in range(HeadAccessories.STYLE_NAMES.size()):
-		var b: Button = button(grid,str(HeadAccessories.STYLE_NAMES[i]),select_hairstyle.bind(i))
-		b.custom_minimum_size = Vector2(123,44)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.toggle_mode = true
-		wardrobe_buttons.append(b)
-	label(menu,"ПКМ — повернуть камеру\nКолесо — приблизить лицо",13)
-	button(menu,"Сохранить причёску",close_wardrobe.bind(true))
+	label(menu,"ВНЕШНОСТЬ  /  НАГРАДЫ",12)
+	wardrobe_title = label(menu,"Причёска",14)
+	hair_select = OptionButton.new()
+	for title in HeadAccessories.STYLE_NAMES:
+		hair_select.add_item(str(title))
+	hair_select.item_selected.connect(select_hairstyle)
+	menu.add_child(hair_select)
+	for i in range(4):
+		label(menu,str(Cosmetics.CATEGORIES[i]),14)
+		var choice := OptionButton.new()
+		choice.custom_minimum_size.y = 30
+		choice.item_selected.connect(select_outfit_item.bind(i))
+		menu.add_child(choice)
+		outfit_selects.append(choice)
+	outfit_note = label(menu,"",13)
+	button(menu,"Камера: лицо / полный рост",toggle_wardrobe_camera)
+	label(menu,"ПКМ — поворот · Колесо — зум",12)
+	button(menu,"Сохранить образ",close_wardrobe.bind(true))
 	button(menu,"Отмена [Esc]",close_wardrobe.bind(false))
-	label(menu,"Все варианты доступны бесплатно. Прогресс тренировок не меняется.",12)
-	wardrobe_panel.visible = false
+	label(menu,"Награды открываются за рекорды. Не влияют на силу.",12)
+	wardrobe_panel.hide()
+
+func refresh_outfit_options() -> void:
+	var done := Progression.completed(records)
+	for category in range(4):
+		var choice := outfit_selects[category]
+		choice.clear()
+		for item in range(4):
+			var allowed := Cosmetics.available(category,item,done)
+			choice.add_item(str(Cosmetics.ITEMS[category][item]) if allowed else "🔒 " + str(Cosmetics.ITEMS[category][item]) + " · " + Cosmetics.condition(category,item),item)
+			choice.set_item_disabled(item,not allowed)
+		choice.select(int(outfit_preview[category]))
+
+func select_outfit_item(item: int, category: int) -> void:
+	if not wardrobe_open or not Cosmetics.available(category,item,Progression.completed(records)):
+		return
+	outfit_preview[category] = item
+	athlete.anatomical_model.set_outfit(outfit_preview)
+	outfit_note.text = str(Cosmetics.ITEMS[category][item]) + " · " + Cosmetics.condition(category,item)
+
+func toggle_wardrobe_camera() -> void:
+	if not wardrobe_open:
+		return
+	var face := yard.target.y < athlete.position.y + 1.4
+	yard.target = athlete.position + (Vector3(0,1.68,-0.05) if face else Vector3(0,0.92,0))
+	yard.zoom = 0.80 if face else 2.85
 
 func open_wardrobe() -> void:
 	if wardrobe_open or mounted or tree_panel.visible or record_book.visible or death_time>0.0 or slip_time>0.0 or not locker_near():
@@ -2283,6 +2320,9 @@ func open_wardrobe() -> void:
 	wardrobe_open = true
 	resting = false
 	wardrobe_selection = hairstyle
+	outfit_preview = outfit.duplicate()
+	refresh_outfit_options()
+	outfit_note.text = "Закрытые предметы показывают нужный рекорд."
 	preview_stage = -1
 	wardrobe_yaw = yard.yaw
 	wardrobe_zoom = yard.zoom
@@ -2290,8 +2330,8 @@ func open_wardrobe() -> void:
 	athlete.rotation = Vector3.ZERO
 	yard.locker_view = true
 	yard.yaw = PI
-	yard.zoom = 0.80
-	yard.target = athlete.position+Vector3(0,1.68,-0.05)
+	yard.zoom = 2.85
+	yard.target = athlete.position+Vector3(0,0.92,0)
 	yard.focus = yard.target
 	athlete.walk(0.0,0.0,growth)
 	select_hairstyle(hairstyle)
@@ -2302,24 +2342,27 @@ func select_hairstyle(value: int) -> void:
 		return
 	wardrobe_selection = clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
 	athlete.anatomical_model.set_hairstyle(wardrobe_selection)
-	wardrobe_title.text = "%02d / %s" % [wardrobe_selection,str(HeadAccessories.STYLE_NAMES[wardrobe_selection])]
-	for i in range(wardrobe_buttons.size()):
-		wardrobe_buttons[i].set_pressed_no_signal(i==wardrobe_selection)
+	wardrobe_title.text = "Причёска"
+	hair_select.select(wardrobe_selection)
 
 func close_wardrobe(apply: bool) -> void:
 	if not wardrobe_open:
 		return
 	if apply:
 		var previous_style: int = hairstyle
+		var previous_outfit := outfit.duplicate()
 		hairstyle = wardrobe_selection
+		outfit = Cosmetics.unlocked_outfit(outfit_preview,records)
 		if not save_game():
 			hairstyle = previous_style
+			outfit = previous_outfit
 			wardrobe_title.text = "Ошибка сохранения. Повтори попытку."
 			return
-		toast = "Причёска сохранена: "+str(HeadAccessories.STYLE_NAMES[hairstyle])
+		toast = "Образ сохранён."
 	else:
 		toast = "Примерка отменена."
 	athlete.anatomical_model.set_hairstyle(hairstyle)
+	athlete.anatomical_model.set_outfit(outfit)
 	wardrobe_open = false
 	yard.locker_view = false
 	yard.yaw = wardrobe_yaw

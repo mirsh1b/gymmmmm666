@@ -1,4 +1,5 @@
 extends Node3D
+const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Train = preload("res://npc_training.gd")
 const Layout = preload("res://station_layout.gd")
 const Remote = preload("res://remote_athlete.gd")
@@ -342,6 +343,7 @@ func render_roster(ps: Array, states: Array) -> void:
 		var p: Dictionary = ps[i]
 		var state: Array = states[i]
 		actors[i].set_npc_snapshot(state,str(p.name),str(Train.STYLES[i]),authority)
+		actors[i].set_outfit(Cosmetics.npc_outfit(p))
 
 func persist() -> void:
 	if not authority or profiles.size()!=5:
