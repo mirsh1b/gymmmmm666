@@ -110,6 +110,8 @@ func _run() -> void:
 			var bend_max: float = -1.0
 			var twist_correlation: float = 0.0
 			var largest_rotation_step: float = 0.0
+			var largest_rotation_bone: int = -1
+			var largest_rotation_frame: int = -1
 			var prior_rotations: Array[Quaternion] = []
 			var prior_pelvis: Vector3 = Vector3.ZERO
 			var largest_pelvis_step: float = 0.0
@@ -137,7 +139,10 @@ func _run() -> void:
 					largest_pelvis_step = maxf(largest_pelvis_step,absf(hip.y-prior_pelvis.y))
 					for bone in range(14):
 						var angle: float = model.rig.get_bone_pose_rotation(bone).angle_to(prior_rotations[bone])
-						largest_rotation_step = maxf(largest_rotation_step,angle)
+						if angle>largest_rotation_step:
+							largest_rotation_step=angle
+							largest_rotation_bone=bone
+							largest_rotation_frame=frame
 				prior_pelvis = hip
 				prior_rotations.clear()
 				for bone in range(14):
@@ -181,8 +186,8 @@ func _run() -> void:
 				check(min_torso_lean>0.16 and min_torso_lean<0.34,"Sprint torso lean out of bounds")
 				check(arm_range_max-arm_range_min>0.25,"Sprint lacks full shoulder-driven arm swing")
 				check(largest_pelvis_step<0.065,"Sprint pelvis jumps between frames: "+str(largest_pelvis_step))
-				check(largest_rotation_step<0.80,"Sprint joint snaps between frames: "+str(largest_rotation_step))
-				print("Sprint continuity: joint rotation=",largest_rotation_step," pelvis delta=",largest_pelvis_step)
+				check(largest_rotation_step<0.80,"Sprint joint snaps between frames: %.3f bone=%d frame=%d" % [largest_rotation_step,largest_rotation_bone,largest_rotation_frame])
+				print("Sprint continuity: joint rotation=",largest_rotation_step," pelvis delta=",largest_pelvis_step," bone=",largest_rotation_bone," frame=",largest_rotation_frame)
 				print("Sprint shape=",shape," lift=",peak_lift," knee=",peak_knee_drive," lean=",min_torso_lean," arm swing=",arm_range_max-arm_range_min)
 				check(bend_max<0.65 and bend_min> -0.30,"Running elbow bend out of range")
 	check(max_walk_hip-min_walk_hip<0.145,"Walking pelvis sinks too far: "+str(max_walk_hip-min_walk_hip))

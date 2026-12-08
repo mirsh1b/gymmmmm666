@@ -527,7 +527,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
-	var gait: Dictionary = {"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"curl":lerpf(0.14,0.34,running),"head_yaw":clampf(gait_turn*0.015,-0.10,0.10)}
+	var gait: Dictionary = {"stride_frame":true,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"curl":lerpf(0.14,0.34,running),"head_yaw":clampf(gait_turn*0.015,-0.10,0.10)}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
 	var ex: int = -1
 	var contact: float = 0.0
