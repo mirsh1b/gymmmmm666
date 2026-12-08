@@ -122,6 +122,12 @@ func set_motion(value: Dictionary) -> void:
 		actor.set_walk_style(Athlete.WalkStyle.clean(value.walk_style))
 	if not npc and value.has("run_style"):
 		actor.set_run_style(Athlete.RunStyle.clean(value.run_style))
+	# The host selects an entry path once per mount; remote players replay that
+	# exact style instead of silently falling back to variant zero.
+	if not npc and value.has("equipment_entry_style"):
+		actor.equipment_entry_style=posmod(int(value.equipment_entry_style),4)
+	if not npc and value.has("bench_entry_style"):
+		actor.bench_entry_style=posmod(int(value.bench_entry_style),4)
 
 static func settle_channel(current: float, goal: float, factor: float, epsilon: float=0.001) -> float:
 	var next:=lerpf(current,goal,factor)
