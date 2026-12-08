@@ -73,6 +73,16 @@ func _run() -> void:
 	var after_delete:=Slots.new()
 	check(after_delete.configure(net,root_path)==OK and not after_delete.occupied(3) and after_delete.read_meta(3).deleted,"Deletion tombstone survives damaged primary metadata and store recreation")
 	check(after_delete.has_pending_local_backups(),"Unsent deletion remains in the durable outbox")
+	# Simulate a crash after the new tombstone is durable in .bak but before
+	# replacing the previous valid primary metadata file.
+	var crash_meta: String=after_delete.metadata_path(2)
+	check(after_delete.write_meta(2,{"revision":4,"deleted":false,"pending":false})==OK,"Seed an older valid manifest")
+	check(after_delete.write_meta(2,{"revision":5,"deleted":true,"pending":true})==OK,"Write a newer tombstone")
+	var primary_meta:=FileAccess.open(crash_meta,FileAccess.WRITE)
+	if primary_meta!=null:
+		primary_meta.store_string("{\"revision\":4,\"deleted\":false,\"pending\":false}")
+		primary_meta.close()
+	check(after_delete.read_meta(2).revision==5 and after_delete.read_meta(2).deleted,"Newest backup tombstone beats an older valid primary after a crash")
 	remove_tree(root_path)
 	net.queue_free()
 	await process_frame

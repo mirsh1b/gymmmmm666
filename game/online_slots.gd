@@ -82,6 +82,7 @@ func default_meta() -> Dictionary:
 func read_meta(slot: int) -> Dictionary:
 	if mirror==null or not valid_slot(slot):
 		return default_meta()
+	var candidates: Array[Dictionary]=[]
 	for path in [metadata_path(slot),metadata_path(slot)+".bak"]:
 		if not FileAccess.file_exists(path):
 			continue
@@ -94,8 +95,18 @@ func read_meta(slot: int) -> Dictionary:
 			continue
 		if not (data.get("deleted",false) is bool) or not (data.get("pending",false) is bool):
 			continue
-		return {"revision":int(revision),"deleted":bool(data.get("deleted",false)),"pending":bool(data.get("pending",false))}
-	return default_meta()
+		candidates.append({"revision":int(revision),"deleted":bool(data.get("deleted",false)),"pending":bool(data.get("pending",false))})
+	if candidates.is_empty():
+		return default_meta()
+	# A crash after writing the new backup but before replacing the old
+	# primary leaves TWO valid manifests. The highest revision is authoritative;
+	# a deletion tombstone wins ties so a deleted slot cannot reappear.
+	candidates.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		if int(a.revision)!=int(b.revision):
+			return int(a.revision)<int(b.revision)
+		return not bool(a.deleted) and bool(b.deleted)
+	)
+	return candidates.back()
 
 func write_meta(slot: int, data: Dictionary) -> Error:
 	if mirror==null or not valid_slot(slot):
