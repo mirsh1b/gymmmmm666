@@ -32,25 +32,26 @@ static func snapshot(actor: Node3D,guarding: bool) -> Dictionary:
 	head_up=(model.rig.global_basis*head_up).normalized()
 	var left:=joint(model,2)
 	var right:=joint(model,8)
+	var stature: float=actor.global_basis.x.length()
 	var width:=left.distance_to(right)
 	var hands: Array=[fist(model,0),fist(model,1)]
 	var shapes: Array=[]
-	shapes.append(capsule(chest+head_up*0.16,chest+head_up*0.24,0.116,"head"))
-	shapes.append(capsule(chest+head_up*0.035,chest+head_up*0.13,0.075,"neck"))
-	shapes.append(capsule(left.lerp(right,0.14),right.lerp(left,0.14),0.105+width*0.075,"chest"))
-	shapes.append(capsule(hip.lerp(chest,0.25),hip.lerp(chest,0.84),0.125+width*0.08,"body"))
-	shapes.append(capsule(joint(model,5),joint(model,11),0.105,"hips"))
+	shapes.append(capsule(chest+head_up*0.16*stature,chest+head_up*0.24*stature,0.116*stature,"head"))
+	shapes.append(capsule(chest+head_up*0.035*stature,chest+head_up*0.13*stature,0.075*stature,"neck"))
+	shapes.append(capsule(left.lerp(right,0.14),right.lerp(left,0.14),0.105*stature+width*0.075,"chest"))
+	shapes.append(capsule(hip.lerp(chest,0.25),hip.lerp(chest,0.84),0.125*stature+width*0.08,"body"))
+	shapes.append(capsule(joint(model,5),joint(model,11),0.105*stature,"hips"))
 	for side in range(2):
 		var n:=2+side*6
 		var elbow:=joint(model,n+1)
 		var wrist:=joint(model,n+2)
-		var radius:=0.048+width*0.035
-		shapes.append(capsule(joint(model,n),elbow,radius+0.013,"arm"))
+		var radius:=0.048*stature+width*0.035
+		shapes.append(capsule(joint(model,n),elbow,radius+0.013*stature,"arm"))
 		shapes.append(capsule(elbow,wrist,radius,"guard" if guarding else "arm",guarding))
-		shapes.append(capsule(wrist,hands[side],FIST_RADIUS,"guard" if guarding else "arm",guarding))
+		shapes.append(capsule(wrist,hands[side],FIST_RADIUS*stature,"guard" if guarding else "arm",guarding))
 		shapes[-2].guardable=true
 		shapes[-1].guardable=true
-	return {"origin":actor.global_position,"basis":actor.global_basis.orthonormalized(),"guard_weight":guard_weight,"fists":hands,"shapes":shapes}
+	return {"origin":actor.global_position,"basis":actor.global_basis.orthonormalized(),"guard_weight":guard_weight,"fists":hands,"shapes":shapes,"fist_radius":FIST_RADIUS*stature}
 
 static func closest(p: Vector3,a: Vector3,b: Vector3) -> Vector3:
 	var delta:=b-a
@@ -108,7 +109,7 @@ static func query(before: Dictionary,after: Dictionary,def_before: Dictionary,de
 		var a1:=Vector3(start.a).lerp(Vector3(end.a),hi)
 		var b0:=Vector3(start.b).lerp(Vector3(end.b),lo)
 		var b1:=Vector3(start.b).lerp(Vector3(end.b),hi)
-		var radius:=FIST_RADIUS+maxf(float(start.r),float(end.r))
+		var radius:=float(after.get("fist_radius",FIST_RADIUS))+maxf(float(start.r),float(end.r))
 		# Broad phase over the entire interval, including target motion.
 		var low:=a0.min(a1).min(b0).min(b1)-Vector3.ONE*radius
 		var high:=a0.max(a1).max(b0).max(b1)+Vector3.ONE*radius
