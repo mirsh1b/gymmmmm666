@@ -1,0 +1,278 @@
+extends Node3D
+# Batched park scenery; training stations remain unchanged.
+const MIN_X = -13.1
+const MAX_X = 13.1
+const MIN_Z = -10.1
+const MAX_Z = 13.1
+var obstacles: Array[Rect2] = []
+var paths: Array[MeshInstance3D] = []
+var batches: Dictionary = {}
+var rng := RandomNumberGenerator.new()
+var detail_nodes: Array[MultiMeshInstance3D] = []
+var instance_count := 0
+
+func _ready() -> void:
+	rng.seed = 72619
+	build_paths()
+	build_boundary()
+	build_recreation()
+	build_landscape()
+	build_city()
+	flush_batches()
+
+func constrain(p: Vector3) -> Vector3:
+	return Vector3(clampf(p.x, MIN_X, MAX_X), p.y, clampf(p.z, MIN_Z, MAX_Z))
+
+func blocked(p: Vector3) -> bool:
+	for rect in obstacles:
+		if rect.has_point(Vector2(p.x, p.z)):
+			return true
+	return false
+
+func obstacle(p: Vector3, size: Vector2) -> void:
+	var padded := size + Vector2(0.48, 0.48)
+	obstacles.append(Rect2(Vector2(p.x,p.z)-padded*0.5,padded))
+
+func shape(kind: String, p: Vector3, size: Vector3, color: Color, angle: float = 0.0, layer: int = 0) -> void:
+	var key := "%s:%d" % [kind,layer]
+	if not batches.has(key):
+		batches[key] = []
+	var basis := Basis(Vector3.UP,angle) * Basis.from_scale(size)
+	batches[key].append([Transform3D(basis,p),color])
+	instance_count += 1
+
+func box(p: Vector3,size: Vector3,color: Color,angle: float = 0.0,layer: int = 0) -> void:
+	shape("box",p,size,color,angle,layer)
+
+func leaf(p: Vector3,size: Vector3,color: Color,layer: int = 0) -> void:
+	shape("leaf",p,size,color,rng.randf_range(-PI,PI),layer)
+
+func column(p: Vector3,size: Vector3,color: Color,layer: int = 0) -> void:
+	shape("cylinder",p,size,color,0.0,layer)
+
+func path(p: Vector3,size: Vector3) -> void:
+	var node := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	node.mesh = mesh
+	add_child(node)
+	node.position = p
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	paths.append(node)
+
+func build_paths() -> void:
+	# Continuous outer walking loop and connections to the training court.
+	path(Vector3(0,-0.003,7.9),Vector3(24.6,0.035,2.4))
+	path(Vector3(0,-0.003,-6.2),Vector3(24.6,0.035,2.4))
+	for x in [-10.8,10.8]:
+		path(Vector3(x,-0.005,0.85),Vector3(2.4,0.035,11.7))
+	path(Vector3(0,-0.003,11.3),Vector3(3.2,0.035,4.4))
+	path(Vector3(0,-0.004,5.9),Vector3(3.2,0.035,3.8))
+	for x in [-7.8,7.8]:
+		path(Vector3(x,-0.004,0.8),Vector3(3.6,0.035,1.8))
+	for z in [-7.45,-4.95,6.65,9.15]:
+		for i in range(-9,9):
+			if (z == 9.15 or z == 6.65) and absf(float(i)+0.5)<1.8:
+				continue
+			box(Vector3(float(i)+0.5,0.018,z),Vector3(0.96,0.035,0.10),Color("#a3a6a0"),0.0,1)
+
+func fence_run(center: Vector3,length: float,angle: float) -> void:
+	var metal := Color("#354746")
+	var forward := Vector3.RIGHT.rotated(Vector3.UP,angle)
+	for y in [0.20,1.05]:
+		box(center+Vector3(0,y,0),Vector3(length,0.055,0.055),metal,angle)
+	var segments := maxi(1,ceili(length/1.7))
+	for i in range(segments+1):
+		var p := center+forward*(-length*0.5+length*float(i)/float(segments))
+		box(p+Vector3(0,0.62,0),Vector3(0.075,1.24,0.075),metal)
+		if i<segments:
+			for j in range(1,5):
+				var u := (float(i)+float(j)/5.0)/float(segments)
+				box(center+forward*(-length*0.5+length*u)+Vector3(0,0.62,0),Vector3(0.025,0.92,0.025),metal,0.0,1)
+
+func build_boundary() -> void:
+	fence_run(Vector3(0,0,-10.65),27.4,0.0)
+	for x in [-13.7,13.7]:
+		fence_run(Vector3(x,0,1.5),24.3,PI*0.5)
+	fence_run(Vector3(-7.65,0,13.65),12.1,0.0)
+	fence_run(Vector3(7.65,0,13.65),12.1,0.0)
+	# Closed entrance gate makes the playable boundary visually explicit.
+	fence_run(Vector3(0,0,13.65),3.2,0.0)
+	var dark := Color("#273f3f")
+	for x in [-1.72,1.72]:
+		box(Vector3(x,1.42,13.65),Vector3(0.20,2.84,0.20),dark)
+	box(Vector3(0,2.65,13.65),Vector3(3.64,0.48,0.18),dark)
+	box(Vector3(0,2.38,13.65),Vector3(3.64,0.045,0.19),Color("#c4a36a"))
+	for side in [-1,1]:
+		var sign_label := Label3D.new()
+		sign_label.text = "ДВОР  /  WORKOUT PARK"
+		sign_label.font_size = 56
+		sign_label.pixel_size = 0.003
+		sign_label.outline_size = 3
+		sign_label.modulate = Color("#f0e2c7")
+		sign_label.rotation.y = PI if side<0 else 0.0
+		add_child(sign_label)
+		sign_label.position = Vector3(0,2.65,13.65+float(side)*0.12)
+
+func bench(p: Vector3) -> void:
+	var wood := Color("#9d7751")
+	var metal := Color("#374b48")
+	for x in [-0.74,0.74]:
+		box(p+Vector3(x,0.24,0),Vector3(0.10,0.48,0.40),metal)
+	for i in range(4):
+		box(p+Vector3(0,0.48,-0.18+0.12*float(i)),Vector3(1.85,0.065,0.105),wood)
+	for i in range(3):
+		box(p+Vector3(0,0.70+0.12*float(i),-0.21),Vector3(1.85,0.10,0.055),wood)
+	obstacle(p,Vector2(1.95,0.68))
+
+func lamp(p: Vector3) -> void:
+	var metal := Color("#394948")
+	column(p+Vector3(0,1.85,0),Vector3(0.085,3.7,0.085),metal)
+	box(p+Vector3(0,3.72,0.15),Vector3(0.30,0.10,0.58),metal)
+	box(p+Vector3(0,3.65,0.17),Vector3(0.23,0.035,0.39),Color("#f5e5bb"))
+	obstacle(p,Vector2(0.15,0.15))
+
+func build_recreation() -> void:
+	for x in [-7.2,7.2]:
+		bench(Vector3(x,0,5.15))
+		bench(Vector3(x,0,-3.9))
+		for z in [-8.7,10.5]:
+			lamp(Vector3(x,0,z))
+		var p := Vector3(x,0,10.8)
+		box(p+Vector3(0,0.18,0),Vector3(2.45,0.36,1.15),Color("#8d9188"))
+		box(p+Vector3(0,0.37,0),Vector3(2.29,0.055,0.99),Color("#554e41"))
+		obstacle(p,Vector2(2.45,1.15))
+		for i in range(7):
+			leaf(p+Vector3(-0.96+float(i)*0.32,0.56,rng.randf_range(-0.22,0.22)),Vector3(0.42,0.42,0.42),Color("#66845e"),1)
+	# Pergola and shaded recovery area.
+	var shelter := Vector3(-8.1,0,2.7)
+	for x in [-1.35,1.35]:
+		for z in [-0.75,0.75]:
+			var p := shelter+Vector3(x,0,z)
+			box(p+Vector3(0,1.15,0),Vector3(0.12,2.30,0.12),Color("#40504a"))
+			obstacle(p,Vector2(0.12,0.12))
+	for j in range(8):
+		box(shelter+Vector3(-1.35+0.39*float(j),2.35,0),Vector3(0.30,0.12,1.85),Color("#8c7358"))
+	bench(shelter)
+
+func tree(p: Vector3,height: float,layer: int = 0) -> void:
+	var green := Color("#536f4c").lerp(Color("#81945a"),rng.randf())
+	column(p+Vector3(0,height*0.35,0),Vector3(height*0.055,height*0.70,height*0.055),Color("#655542"),layer)
+	leaf(p+Vector3(0,height*0.77,0),Vector3(height*0.48,height*0.58,height*0.46),green,layer)
+	if layer != 2:
+		for i in range(3):
+			var a := float(i)*TAU/3.0+rng.randf_range(-0.5,0.5)
+			leaf(p+Vector3(cos(a)*height*0.15,height*rng.randf_range(0.65,0.85),sin(a)*height*0.15),Vector3(height*0.36,height*0.40,height*0.34),green.lightened(rng.randf_range(0.01,0.13)),layer)
+
+func build_landscape() -> void:
+	for x in [-15.6,15.6]:
+		for z in range(-12,17,5):
+			tree(Vector3(x+rng.randf_range(-0.35,0.35),0,float(z)),rng.randf_range(4.0,5.8))
+	for z in [-12.7,15.8]:
+		for x in range(-12,13,4):
+			if z>0.0 and absf(float(x))<3.0:
+				continue
+			tree(Vector3(float(x),0,z),rng.randf_range(4.0,5.6))
+	for x in [-8.0,8.0]:
+		for z in [-2.4,4.0]:
+			if x<0.0 and z>0.0:
+				continue
+			var p := Vector3(x,0,z)
+			for i in range(5):
+				leaf(p+Vector3(float(i-2)*0.27,0.29,rng.randf_range(-0.15,0.15)),Vector3(0.48,0.58,0.48),Color("#577650").lightened(rng.randf_range(0.0,0.12)))
+			obstacle(p,Vector2(1.65,0.65))
+	for i in range(60):
+		var angle := rng.randf_range(0,TAU)
+		var radius := rng.randf_range(43,65)
+		tree(Vector3(cos(angle)*radius,0,sin(angle)*radius),rng.randf_range(5.5,10.0),2)
+
+func building(p: Vector3,angle: float,floors: int,width: float,depth: float,distant: bool) -> void:
+	var rot := Basis(Vector3.UP,angle)
+	var h := float(floors)*2.65
+	var color := Color("#b7ad9a").lerp(Color("#829293"),rng.randf())
+	var layer := 2 if distant else 0
+	box(p+Vector3(0,h*0.5,0),Vector3(width,h,depth),color,angle,layer)
+	box(p+Vector3(0,h+0.17,0),Vector3(width+0.32,0.34,depth+0.32),color.darkened(0.25),angle,layer)
+	var windows := maxi(2,floori(width/2.0))
+	for f in range(floors):
+		for j in range(windows):
+			var x := -width*0.5+width*(float(j)+0.5)/float(windows)
+			var pos := p+rot*Vector3(x,1.45+float(f)*2.65,depth*0.5+0.035)
+			var glass := Color("#546c7b").lerp(Color("#a7b3b0"),rng.randf()*0.48)
+			box(pos,Vector3(1.05,1.27,0.06),glass,angle,2)
+			if not distant:
+				box(pos+Vector3(0,-0.69,0)+rot*Vector3(0,0,0.07),Vector3(1.28,0.09,0.23),color.lightened(0.2),angle,1)
+	if not distant:
+		box(p+rot*Vector3(0,1.1,depth*0.5+0.06),Vector3(1.28,2.2,0.08),Color("#56615e"),angle)
+		for f in range(1,floors):
+			box(p+rot*Vector3(0,float(f)*2.65+0.12,depth*0.5+0.37),Vector3(2.6,0.18,0.85),color.darkened(0.1),angle,1)
+
+func build_city() -> void:
+	var asphalt := Color("#4c5556")
+	var walk := Color("#a4a49a")
+	for side in [-1,1]:
+		var s := float(side)
+		box(Vector3(s*22,0.005,0),Vector3(6.6,0.025,92),asphalt,0.0,2)
+		box(Vector3(0,0.006,s*22),Vector3(92,0.025,6.6),asphalt,0.0,2)
+		box(Vector3(s*17.7,0.015,0),Vector3(1.8,0.04,39),walk,0.0,2)
+		box(Vector3(0,0.015,s*17.7),Vector3(39,0.04,1.8),walk,0.0,2)
+		for i in range(-11,12):
+			box(Vector3(s*22,0.024,float(i)*3.6),Vector3(0.09,0.012,1.55),Color("#d5cdb2"),0.0,2)
+			box(Vector3(float(i)*3.6,0.025,s*22),Vector3(1.55,0.012,0.09),Color("#d5cdb2"),0.0,2)
+		for i in range(-2,3):
+			var offset := float(i)*13.0
+			building(Vector3(offset,0,s*34),PI if side>0 else 0.0,rng.randi_range(3,6),rng.randf_range(8.5,11.0),6.7,false)
+			if abs(i)<2:
+				building(Vector3(s*34,0,offset),-PI*0.5 if side>0 else PI*0.5,rng.randi_range(3,6),10.0,7.0,false)
+	for i in range(16):
+		var a := float(i)*TAU/16.0
+		building(Vector3(cos(a)*70.0,0,sin(a)*70.0),-a-PI*0.5,rng.randi_range(5,9),rng.randf_range(9,15),8.0,true)
+
+func flush_batches() -> void:
+	for key in batches:
+		var parts := str(key).split(":")
+		var layer := int(parts[1])
+		var mesh: PrimitiveMesh
+		match parts[0]:
+			"leaf":
+				var sphere := SphereMesh.new()
+				sphere.radius = 0.5
+				sphere.height = 1.0
+				sphere.radial_segments = 8 if layer==2 else 12
+				sphere.rings = 4 if layer==2 else 6
+				mesh = sphere
+			"cylinder":
+				var trunk := CylinderMesh.new()
+				trunk.top_radius = 0.34
+				trunk.bottom_radius = 0.5
+				trunk.height = 1.0
+				trunk.radial_segments = 8
+				mesh = trunk
+			_:
+				mesh = BoxMesh.new()
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		mat.roughness = 0.86
+		mesh.material = mat
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = mesh
+		var entries: Array = batches[key]
+		mm.instance_count = entries.size()
+		for i in range(entries.size()):
+			mm.set_instance_transform(i,entries[i][0])
+			mm.set_instance_color(i,entries[i][1])
+		var node := MultiMeshInstance3D.new()
+		node.name = "Park_"+str(key).replace(":","_")
+		node.multimesh = mm
+		if layer != 0:
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(node)
+		if layer == 1:
+			detail_nodes.append(node)
+	batches.clear()
+
+func set_quality(value: int) -> void:
+	for node in detail_nodes:
+		node.visible = value>0

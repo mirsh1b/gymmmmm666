@@ -43,6 +43,11 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/weather_test.gd 2>&1 | tee /tmp/weather.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/weather.log; then exit 1; fi
+      - name: Test expanded park
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/park_test.gd 2>&1 | tee /tmp/park.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/park.log; then exit 1; fi
       - name: Test two-client server and isolated saves
         run: |
           python3 -m pip install -r online/requirements.txt

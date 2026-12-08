@@ -42,7 +42,7 @@ func make_particles(is_snow: bool) -> CPUParticles3D:
 	p.lifetime = 3.8 if is_snow else 0.68
 	p.preprocess = p.lifetime
 	p.fixed_fps = 30
-	p.local_coords = true
+	p.local_coords = false
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	p.emission_box_extents = Vector3(8.5, 0.15, 6.5)
 	p.direction = Vector3(0.16, -1.0, 0.10)
@@ -125,12 +125,15 @@ func apply_visuals() -> void:
 	sky_material.sky_horizon_color = horizon
 	sky_material.ground_bottom_color = horizon.darkened(0.35)
 	sky_material.ground_horizon_color = horizon
+	environment.fog_enabled = true
+	environment.fog_light_color = horizon
+	environment.fog_density = 0.009 if mode == 0 else (0.023 if mode == 1 else 0.017)
 	environment.ambient_light_color = ambient
 	environment.ambient_light_energy = fill
 	sun.light_color = light_color
 	sun.light_energy = energy
 	sun.shadow_enabled = quality > 0
-	sun.directional_shadow_max_distance = 30.0 if quality == 2 else 18.0
+	sun.directional_shadow_max_distance = 42.0 if quality == 2 else 23.0
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED if quality == 0 else (Viewport.MSAA_2X if quality == 1 else Viewport.MSAA_4X)
 	for mat in surfaces:
 		mat.set_shader_parameter("weather", float(mode))
@@ -146,3 +149,8 @@ func configure_particles(p: CPUParticles3D, enabled: bool, count: int) -> void:
 	p.emitting = enabled
 	if enabled and restart_needed:
 		p.restart()
+
+func follow(point: Vector3) -> void:
+	var center := Vector3(point.x, 6.0, point.z)
+	rain.position = center
+	snow.position = center

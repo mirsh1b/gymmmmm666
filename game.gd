@@ -479,15 +479,23 @@ func walk_step(dt: float) -> void:
 		var target_speed: float = Athlete.RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else Athlete.WALK_SPEED
 		speed = move_toward(net_walk_speed,target_speed,dt*9.0)
 		var candidate := athlete.position + direction * speed * dt
-		candidate.x = clampf(candidate.x, -6.2, 6.2)
-		candidate.z = clampf(candidate.z, -3.2, 5.2)
+		candidate = yard.park.constrain(candidate)
 		# Keep the player outside posts and the bench pad.
 		var obstacles := [Vector3(-1.22,0,0), Vector3(1.22,0,0), Vector3(2.4,0,-0.8), Vector3(3.1,0,-0.8), Vector3(2.4,0,0.9), Vector3(3.1,0,0.9), Vector3(-4.46,0,0.18), Vector3(-2.94,0,0.18)]
-		var blocked := false
+		var blocked := yard.park.blocked(candidate)
 		for point in obstacles:
 			if candidate.distance_to(point) < 0.25:
 				blocked = true
 		if absf(candidate.x + 3.7) < 0.36 and absf(candidate.z - 0.75) < 0.90:
+			blocked = true
+		for x in [-3.0, 3.0]:
+			if absf(candidate.x-float(x))<1.10 and absf(candidate.z+2.95)<0.42:
+				blocked = true
+		for x in [-6.7, 6.7]:
+			for z in [-1.8, 1.3, 4.0]:
+				if absf(candidate.x-float(x))<0.63 and absf(candidate.z-float(z))<0.63:
+					blocked = true
+		if absf(candidate.x+5.4)<0.7 and absf(candidate.z+1.0)<0.25:
 			blocked = true
 		if absf(candidate.x-yard.locker_position.x)<0.68 and absf(candidate.z-yard.locker_position.z)<0.42:
 			blocked = true

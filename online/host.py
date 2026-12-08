@@ -72,7 +72,7 @@ def clean_state(s: object) -> list | None:
     # growth,hairstyle,airborne,walk_speed,reps,hold_time
     if not isinstance(s, list) or len(s) != 19:
         return None
-    bounds = {0: (-7, 7), 1: (-3, 5), 2: (-4, 6), 3: (-20, 20),
+    bounds = {0: (-14, 14), 1: (-3, 5), 2: (-11, 14), 3: (-20, 20),
               4: (0, 1), 5: (0, 9), 6: (0, 1), 7: (0, 1),
               8: (0, 1), 9: (0, 220), 10: (0, 2), 11: (0, 1),
               12: (0, 1), 14: (0, 100), 15: (-1, 1), 16: (0, 4),

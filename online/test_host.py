@@ -61,6 +61,9 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         received = await until(guest, "state")
         self.assertEqual(received["state"], state)
         self.assertEqual(received["role"], "host")
+        state[0], state[2] = 12.5, -9.5
+        await host.send_json({"type":"state","state":state})
+        self.assertEqual((await until(guest, "state"))["state"], state)
         await host.send_json({"type":"save","slot":0,"data":sample(45),"op":1})
         await until(host,"saved")
         await guest.send_json({"type":"save","slot":0,"data":sample(32),"op":2})

@@ -1,6 +1,8 @@
 extends Node3D
 const VisualWeather = preload("res://visual_weather.gd")
 var weather: VisualWeather
+const WorkoutPark = preload("res://workout_park.gd")
+var park: WorkoutPark
 
 var camera: Camera3D
 var yaw := 0.62
@@ -72,7 +74,7 @@ func _ready() -> void:
 	sun.light_energy = 1.35
 	sun.shadow_enabled = true
 	add_child(sun)
-	var ground := box_at(Vector3(0, -0.12, 0), Vector3(30, 0.22, 30), Color("#697d66"))
+	var ground := box_at(Vector3(0, -0.12, 0), Vector3(240, 0.22, 240), Color("#697d66"))
 	var court := box_at(Vector3(0, 0.005, 0.8), Vector3(11, 0.04, 6.7), Color("#414a49"))
 	for i in range(-3, 4):
 		box_at(Vector3(i, 0.031, 0.8), Vector3(0.012, 0.006, 5.7), Color("#535e5a"))
@@ -123,41 +125,29 @@ func _ready() -> void:
 	station_label("ТУРНИК", Vector3(0, 3.02, 0))
 	station_label("БРУСЬЯ", Vector3(2.75, 1.85, 0))
 	station_label("ЖИМ ЛЁЖА", bench + Vector3(0, 1.95, -0.4))
-	# Courtyard fence and distant apartment buildings.
-	for i in range(-8, 9):
-		tube(Vector3(i, 0, -3.8), Vector3(i, 1.35, -3.8), 0.025, Color("#6a807c"))
-	for y in [0.2, 1.28]:
-		tube(Vector3(-8, y, -3.8), Vector3(8, y, -3.8), 0.025, Color("#6a807c"))
-	for i in range(-2, 3):
-		var x := float(i) * 5.4
-		box_at(Vector3(x, 2.8, -8.0), Vector3(4.8, 5.6, 2.3), Color("#a49b8b") if i % 2 == 0 else Color("#8f9692"))
-		for floor_index in range(4):
-			for window_index in range(3):
-				box_at(Vector3(x - 1.4 + window_index * 1.4, 0.85 + floor_index * 1.3, -6.83), Vector3(0.72, 0.85, 0.035), Color("#465f70"))
-	for x in [-4.3, 4.5]:
-		tube(Vector3(x, 0, -2.0), Vector3(x, 2.2, -2.0), 0.13, Color("#66554a"))
-		var crown := MeshInstance3D.new()
-		var sphere := SphereMesh.new()
-		sphere.radius = 1.15
-		sphere.height = 2.3
-		crown.mesh = sphere
-		crown.material_override = material(Color("#4b7255"))
-		add_child(crown)
-		crown.position = Vector3(x, 2.7, -2.0)
+	park = WorkoutPark.new()
+	add_child(park)
 	decorate_yard()
 	build_locker()
 	camera = Camera3D.new()
 	camera.fov = 52
+	camera.far = 140.0
 	add_child(camera)
 	camera.current = true
 	_update_camera(1.0)
 	weather = VisualWeather.new()
 	add_child(weather)
 	weather.setup(e, sun, ground, court)
+	for walkway in park.paths:
+		weather.register_surface(walkway, Color("#96968b"), 1.0)
+	weather.apply_visuals()
 
 func _process(delta: float) -> void:
 	camera_time += delta
 	_update_camera(1.0 - exp(-delta * 7.0))
+	if is_instance_valid(weather):
+		weather.follow(target)
+		park.set_quality(weather.quality)
 
 func set_camera_context(mounted: bool, ex: int) -> void:
 	if camera_mounted != mounted or camera_exercise != ex:
@@ -201,11 +191,7 @@ func _update_camera(blend: float) -> void:
 	var offset := Vector3(sin(rendered_yaw) * cos(rendered_pitch), sin(rendered_pitch), cos(rendered_yaw) * cos(rendered_pitch)) * rendered_zoom
 	var eye := focus + offset
 	if not locker_view:
-		# Keep the orbit clear of the ground and the residential facade.
-		var fraction := 1.0
-		if eye.z < -5.8 and offset.z < 0.0:
-			fraction = minf(fraction, maxf(0.10, (-5.8 - focus.z) / offset.z))
-		eye = focus + offset * fraction
+		# The old rear facade is gone; orbit freely around the park.
 		eye.y = maxf(0.23, eye.y)
 	camera.position = eye
 	camera.look_at(focus, Vector3.UP)
@@ -303,18 +289,6 @@ func decorate_yard() -> void:
 				bush.material_override = material(Color("#4b7550") if j%2==0 else Color("#6a8a4c"))
 				add_child(bush)
 				bush.position = Vector3(x+(j-1)*0.20,0.59,z+sin(float(j)*2.0)*0.16)
-	# Window frames and balconies add depth to the residential backdrop.
-	for i in range(-2,3):
-		var x := float(i)*5.4
-		for floor_index in range(4):
-			var y: float = 0.85 + float(floor_index)*1.3
-			for j in range(3):
-				var wx: float = x-1.4+float(j)*1.4
-				box_at(Vector3(wx,y,-6.79),Vector3(0.035,0.85,0.045),Color("#b9c3c4"))
-				box_at(Vector3(wx,y-0.42,-6.76),Vector3(0.83,0.06,0.13),Color("#cbc6b8"))
-			if floor_index > 0:
-				box_at(Vector3(x,y-0.48,-6.55),Vector3(1.2,0.13,0.65),concrete)
-				box_at(Vector3(x,y-0.20,-6.23),Vector3(1.2,0.43,0.045),Color("#777e80"))
 
 func build_locker() -> void:
 	var p: Vector3 = locker_position
