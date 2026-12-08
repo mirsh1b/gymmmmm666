@@ -43,6 +43,19 @@ func _run() -> void:
 	check(net.npc_duel_actions.is_empty() and net.npc_owner=="guest","Authority change drops stale requests")
 	net.handle_packet({"type":"npc_roster","owner":"host","epoch":1,"sequence":99})
 	check(net.npc_owner=="guest","Stale authority cannot reclaim the world")
+	# Old packets delivered after a newer lease/tombstone cannot resurrect actors.
+	net.handle_packet({"type":"arena_state","revision":8,"slots":[{},{}]})
+	net.handle_packet({"type":"arena_state","revision":7,"slots":[{"token":"old"},{}]})
+	check(net.arena_slots==[{},{}],"Old arena packet cannot resurrect released ring")
+	var frame: Array=[]
+	frame.resize(19)
+	net.handle_packet({"type":"state","role":"guest","revision":10,"state":frame,"rack_revision":4,"racks":[[5],[15],[15]]})
+	net.handle_packet({"type":"left","role":"guest","revision":11})
+	net.handle_packet({"type":"state","role":"guest","revision":10,"state":frame,"rack_revision":3,"racks":[[50],[15],[15]]})
+	check(not net.players.has("guest"),"Old player frame cannot undo disconnect")
+	check(net.rack_stacks[0]==[5],"Old packet cannot roll back rack plates")
+	net.handle_packet({"type":"npc_talk_action","epoch":1,"id":2})
+	check(net.npc_talk_actions.is_empty(),"Old authority command rejected")
 	net.arena_slots=[{"token":"stale"},{}]
 	net.arena_replies.append({"slot":0})
 	var now:=Time.get_ticks_msec()

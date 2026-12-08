@@ -9,6 +9,10 @@ const PROTOCOL = 1
 const WORLD_SYNC = 11
 var arena_slots: Array=[{},{}]
 var arena_replies: Array=[]
+var arena_revision := -1
+var player_revisions: Dictionary = {}
+var rack_revision := -1
+var server_weather_revision := -1
 const SNAPSHOT_BACKLOG = 262144
 var peer: WebSocketPeer = WebSocketPeer.new()
 var ready_online := false
@@ -111,7 +115,7 @@ func send(data: Dictionary) -> Error:
 	if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return ERR_CONNECTION_ERROR
 	# State snapshots replace older frames; never queue them behind a slow link.
-	if str(data.get("type","")) in ["state","npc_update","arena_frame"] and peer.get_current_outbound_buffered_amount() > SNAPSHOT_BACKLOG:
+	if (str(data.get("type","")) in ["state","npc_update"] or (str(data.get("type",""))=="arena_frame" and int(data.get("event",0))==0)) and peer.get_current_outbound_buffered_amount() > SNAPSHOT_BACKLOG:
 		return ERR_BUSY
 	return peer.send_text(JSON.stringify(data))
 
@@ -119,6 +123,10 @@ func clear_world() -> void:
 	ready_online = false
 	connecting = false
 	players.clear()
+	player_revisions.clear()
+	arena_revision=-1
+	rack_revision=-1
+	server_weather_revision=-1
 	outfits.clear()
 	player_plates.clear()
 	player_stations.clear()
@@ -216,15 +224,37 @@ func save_ack_expired(now: int) -> bool:
 			return true
 	return false
 
+func accept_player_revision(data: Dictionary,id: String) -> bool:
+	if id not in ["host","guest"]:
+		return false
+	var revision:=int(data.get("revision",int(player_revisions.get(id,-1))+1))
+	if revision<=int(player_revisions.get(id,-1)):
+		return false
+	player_revisions[id]=revision
+	return true
+
+func apply_racks(data: Dictionary) -> void:
+	var racks: Variant=data.get("racks")
+	var revision:=int(data.get("rack_revision",rack_revision+1))
+	if revision<rack_revision or not racks is Array or racks.size()!=3:
+		return
+	rack_revision=revision
+	rack_stacks=racks
+
 func handle_packet(data: Dictionary) -> void:
-	match str(data.get("type", "")):
+	var kind:=str(data.get("type",""))
+	if kind in ["npc_talk_action","npc_talk_reply","npc_duel_action","npc_duel_reply","npc_social_event"] and int(data.get("epoch",npc_epoch))!=npc_epoch:
+		return
+	match kind:
 		"pong":
 			last_pong_ms=Time.get_ticks_msec()
 		"welcome":
 			if int(data.get("world_sync",0)) < WORLD_SYNC:
 				fail_connection("Обнови online/host.py на компьютере хозяина и перезапусти сервер. Эта версия требует синхронизацию мира %d." % WORLD_SYNC)
 				return
-			rack_stacks = data.get("racks",[[15],[15],[15]])
+			apply_racks(data)
+			player_revisions=data.get("player_revision",{}).duplicate(true)
+			server_weather_revision=int(data.get("weather_revision",-1))
 			weather_mode = clampi(int(data.get("weather",0)),0,2)
 			weather_revision += 1
 			player_stations = data.get("player_stations",{})
@@ -268,7 +298,9 @@ func handle_packet(data: Dictionary) -> void:
 			roster_changed.emit()
 		"arena_state":
 			var rings: Variant=data.get("slots",[])
-			if rings is Array and rings.size()==2 and rings[0] is Dictionary and rings[1] is Dictionary:
+			var revision:=int(data.get("revision",arena_revision+1))
+			if revision>arena_revision and rings is Array and rings.size()==2 and rings[0] is Dictionary and rings[1] is Dictionary:
+				arena_revision=revision
 				arena_slots=rings
 		"arena_reply":
 			if arena_replies.size()<8:
@@ -296,7 +328,7 @@ func handle_packet(data: Dictionary) -> void:
 		"npc_roster":
 			var epoch := int(data.get("epoch",-1))
 			var sequence := int(data.get("sequence",-1))
-			if epoch < npc_epoch or (epoch == npc_epoch and sequence < npc_sequence):
+			if epoch < npc_epoch or (epoch == npc_epoch and sequence <= npc_sequence):
 				return
 			if epoch!=npc_epoch:
 				npc_social_events.clear()
@@ -311,28 +343,32 @@ func handle_packet(data: Dictionary) -> void:
 			npc_states = data.get("states",[])
 			npc_checkpoint = data.get("checkpoint",[])
 			npc_stations = data.get("stations",[])
-			rack_stacks = data.get("racks",rack_stacks)
+			apply_racks(data)
 			npc_revision += 1
 			last_world_frame_ms = Time.get_ticks_msec()
 			world_warning = ""
 		"world_error":
 			world_warning = str(data.get("message","Ошибка синхронизации NPC."))
 		"weather":
+			var revision:=int(data.get("revision",server_weather_revision+1))
+			if revision<=server_weather_revision: return
+			server_weather_revision=revision
 			weather_mode = clampi(int(data.get("mode",0)),0,2)
 			weather_revision += 1
 		"station_denied":
 			denied_station = int(data.get("station",-1))
 		"state":
-			rack_stacks = data.get("racks",rack_stacks)
+			apply_racks(data)
 			var id := str(data.get("role", ""))
 			var snapshot = data.get("state")
-			if id != role and snapshot is Array and snapshot.size() == 19:
+			if snapshot is Array and snapshot.size()==19 and accept_player_revision(data,id) and id!=role:
 				players[id] = snapshot
 				outfits[id] = data.get("outfit",[])
 				player_plates[id]=data.get("plates",null)
 				player_stations[id]=int(data.get("station",-1))
 				player_motion[id]=data.get("motion",{})
 		"left":
+			if not accept_player_revision(data,str(data.get("role",""))): return
 			players.erase(str(data.get("role", "")))
 			outfits.erase(str(data.get("role", "")))
 			player_plates.erase(str(data.get("role","")))

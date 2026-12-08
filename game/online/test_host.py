@@ -73,6 +73,30 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
                             "key":key or self.world.keys[role],"build":build})
         return ws, await ws.receive_json(timeout=3)
 
+    async def test_heartbeat_releases_idle_world_leases(self):
+        import time
+        from host import ARENA_LEASE, PLAYER_LEASE_SECONDS
+        host, _ = await self.join("host")
+        guest, _ = await self.join("guest")
+        self.world.npc_members.update(("host","guest"))
+        self.world.npc_owner = "host"
+        now = time.monotonic()
+        self.world.player_last_state["host"] = now - PLAYER_LEASE_SECONDS - 1
+        self.world.player_stations["host"] = 0
+        self.assertEqual(self.world.arena_claim("host","npc",[1,2],now-ARENA_LEASE-1),0)
+        revision = self.world.arena_revision
+        await guest.send_json({"type":"ping"})
+        await until(guest,"pong")
+        left = await until(guest,"left")
+        self.assertEqual(left["role"],"host")
+        self.assertGreater(left["revision"],0)
+        arena = await until(guest,"arena_state")
+        self.assertGreater(arena["revision"],revision)
+        self.assertEqual(arena["slots"],[{},{}])
+        self.assertNotIn("host",self.world.player_stations)
+        await host.close()
+        await guest.close()
+
     async def test_heartbeat_roundtrip(self):
         host, response = await self.join("host")
         self.assertEqual(response["type"], "welcome")

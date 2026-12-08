@@ -443,6 +443,10 @@ class World:
         self.player_plates: dict[str, list] = {}
         self.npc_members: set[str] = set()
         self.arena_slots: list[dict] = [{}, {}]
+        self.arena_revision = 0
+        self.player_revision = {role: 0 for role in ROLES}
+        self.rack_revision = 0
+        self.weather_revision = 0
         self.npc_owner = ""
         self.npc_profiles = load_json(data / "npc_profiles.json", [])
         self.npc_states: list = []
@@ -535,7 +539,7 @@ class World:
             await self.deliver(role, ws, compact_json(data))
 
     def arena_packet(self) -> dict:
-        return {"type":"arena_state","slots":[{k:v for k,v in s.items() if k != "seen"} for s in self.arena_slots]}
+        return {"type":"arena_state","revision":self.arena_revision,"slots":[{k:v for k,v in s.items() if k != "seen"} for s in self.arena_slots]}
 
     def arena_expire(self, now: float) -> bool:
         changed=False
@@ -543,6 +547,8 @@ class World:
             if s and (now-s["seen"]>ARENA_LEASE or s["owner"] not in self.npc_members):
                 self.arena_slots[i]={}
                 changed=True
+        if changed:
+            self.arena_revision += 1
         return changed
 
     def arena_claim(self, role: str, kind: object, ids: object, now: float, mode: object = "practice") -> int:
@@ -561,6 +567,7 @@ class World:
         for i,s in enumerate(self.arena_slots):
             if not s:
                 self.arena_slots[i]={"owner":role,"kind":kind,"mode":"ranked" if kind=="npc" and mode=="ranked" else "practice","ids":ids.copy(),"token":secrets.token_hex(8),"frame":[],"event":0,"pulse":0,"seen":now}
+                self.arena_revision += 1
                 return i
         return -1
 
@@ -585,6 +592,7 @@ class World:
                 return False
         s["frame"]=frame
         s["seen"]=now
+        self.arena_revision += 1
         if event:
             s["event"]=event
             s["pulse"]+=1
@@ -597,13 +605,14 @@ class World:
         if not s or s["owner"]!=role or s["token"]!=token:
             return False
         self.arena_slots[slot]={}
+        self.arena_revision += 1
         return True
 
     def npc_packet(self) -> dict:
         return {"type": "npc_roster", "owner": self.npc_owner,
                 "profiles": self.npc_profiles, "states": self.npc_states,
                 "epoch": self.npc_epoch, "sequence": self.npc_sequence,
-                "checkpoint": self.npc_checkpoint, "stations": self.npc_stations, "racks":self.rack_stacks}
+                "checkpoint": self.npc_checkpoint, "stations": self.npc_stations, "racks":self.rack_stacks, "rack_revision":self.rack_revision}
 
     def save_npcs(self) -> None:
         if valid_npcs(self.npc_profiles, True):
@@ -612,17 +621,34 @@ class World:
         atomic_json(self.data / "world_sync.json", {"weather":self.weather,"profiles":self.npc_profiles,
             "states":self.npc_states,"checkpoint":self.npc_checkpoint,"stations":self.npc_stations,"racks":self.rack_stacks})
 
+    def set_rack(self, row: int, plates: list) -> None:
+        if self.rack_stacks[row] != plates:
+            self.rack_stacks[row] = plates.copy()
+            self.rack_revision += 1
+
+    def forget_player(self, role: str) -> dict:
+        self.player_last_state.pop(role, None)
+        self.states.pop(role, None)
+        self.outfits.pop(role, None)
+        self.player_plates.pop(role, None)
+        self.player_stations.pop(role, None)
+        self.player_motion.pop(role, None)
+        self.player_revision[role] += 1
+        return {"type":"left", "role":role, "revision":self.player_revision[role]}
+
     async def expire_player_states(self, active_role: str, now: float) -> None:
         for role, seen in list(self.player_last_state.items()):
-            if role == active_role or now-seen < PLAYER_LEASE_SECONDS:
+            # Recheck after a prior broadcast yielded to another socket.
+            if role == active_role or now-self.player_last_state.get(role, now) < PLAYER_LEASE_SECONDS:
                 continue
-            self.player_last_state.pop(role,None)
-            self.states.pop(role,None)
-            self.outfits.pop(role,None)
-            self.player_plates.pop(role,None)
-            self.player_stations.pop(role,None)
-            self.player_motion.pop(role,None)
-            await self.broadcast({"type":"left","role":role},role)
+            await self.broadcast(self.forget_player(role), role)
+
+    async def maintain_world(self, role: str, now: float) -> None:
+        await self.expire_player_states("", now)
+        if self.arena_expire(now):
+            await self.broadcast(self.arena_packet())
+        if role in self.npc_members and now-self.player_last_state.get(role, -1e9) < PLAYER_LEASE_SECONDS:
+            await self.refresh_authority(role, now)
 
     async def refresh_authority(self, active_role: str, now: float) -> None:
         if active_role not in self.npc_members or not self.npc_owner or active_role == self.npc_owner:
@@ -636,6 +662,7 @@ class World:
         for i,s in enumerate(self.arena_slots):
             if s and s["kind"]=="npc":
                 self.arena_slots[i]={}
+                self.arena_revision += 1
         self.npc_epoch += 1
         self.npc_sequence = 0
         self.npc_last_update = now
@@ -706,7 +733,9 @@ class World:
             await ws.send_json({"type": "welcome", "role": role, "saves": profiles,
                                 "players": self.states, "outfits": self.outfits, "player_plates": self.player_plates,
                                 "player_stations":self.player_stations,"player_motion":self.player_motion,
-                                "world_sync":WORLD_SYNC,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers)})
+                                "world_sync":WORLD_SYNC,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
+                                "player_revision":self.player_revision,"rack_revision":self.rack_revision,
+                                "weather_revision":self.weather_revision})
             await self.broadcast({"type": "count", "count": len(self.peers)})
             last_state = 0.0
             last_social = 0.0
@@ -730,6 +759,7 @@ class World:
                         if now - last_ping >= 0.5:
                             last_ping = now
                             await ws.send_json({"type":"pong"})
+                            await self.maintain_world(role, now)
                     elif kind == "state":
                         now = time.monotonic()
                         if now - last_state < 0.035:
@@ -746,6 +776,9 @@ class World:
                             contest=self.npc_checkpoint[0].get("duel_state",{}) if len(self.npc_checkpoint)==NPC_COUNT else {}
                             reserved=contest.get("phase") in ("ready","player") and contest.get("station")==station and contest.get("role")!=role
                             if station >= 0 and (reserved or station in (sid for other,sid in self.player_stations.items() if other != role) or (station != self.player_stations.get(role,-1) and station in self.npc_stations)):
+                                # A rejected switch must release the previous apparatus.
+                                if self.player_stations.get(role,-1)>=0 and self.player_stations[role]!=station:
+                                    await self.broadcast(self.forget_player(role), role)
                                 await ws.send_json({"type":"station_denied","station":station})
                                 continue
                             self.player_stations[role] = station
@@ -757,9 +790,10 @@ class World:
                             else:
                                 self.player_plates[role] = plates
                                 if station in (2,5,8):
-                                    self.rack_stacks[station//3]=plates
+                                    self.set_rack(station//3, plates)
                             self.outfits[role] = clean_outfit(data.get("outfit"))
-                            await self.broadcast({"type": "state", "role": role, "state": state, "plates": plates, "outfit": self.outfits[role], "station":station,"motion":self.player_motion[role],"racks":self.rack_stacks}, replaceable=True)
+                            self.player_revision[role] += 1
+                            await self.broadcast({"type": "state", "role": role, "revision":self.player_revision[role], "rack_revision":self.rack_revision, "state": state, "plates": plates, "outfit": self.outfits[role], "station":station,"motion":self.player_motion[role],"racks":self.rack_stacks}, replaceable=True)
                     elif kind == "record_board":
                         # Only the partner\'s public competition records, never their save or keys.
                         entries = []
@@ -777,7 +811,7 @@ class World:
                         action=data.get("action")
                         now=time.monotonic()
                         state=self.states.get(role)
-                        packet={"type":"npc_duel_action","role":role,"action":action,"pos":state[:3] if state else []}
+                        packet={"type":"npc_duel_action","epoch":self.npc_epoch,"role":role,"action":action,"pos":state[:3] if state else []}
                         valid=False
                         if action=="request":
                             ident,ex,kg=data.get("id"),data.get("ex"),data.get("kg")
@@ -805,7 +839,7 @@ class World:
                         if recipient in self.npc_members and recipient!=role and isinstance(error,str) and len(error)<=240 and isinstance(duel,dict) and len(json.dumps(duel))<2000:
                             peer=self.peers.get(recipient)
                             if peer and not peer.closed:
-                                await self.send_to(recipient, {"type":"npc_duel_reply","error":error,"duel":duel})
+                                await self.send_to(recipient, {"type":"npc_duel_reply","epoch":self.npc_epoch,"error":error,"duel":duel})
                     elif kind == "npc_talk_action" and role in self.npc_members and role != self.npc_owner:
                         action,ident,line=data.get("action"),data.get("id"),data.get("line","")
                         now=time.monotonic()
@@ -817,13 +851,13 @@ class World:
                                 last_talk=now
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:
-                                await self.send_to(self.npc_owner, {"type":"npc_talk_action","role":role,"action":action,"id":ident,"pos":state[:3],"line":line})
+                                await self.send_to(self.npc_owner, {"type":"npc_talk_action","epoch":self.npc_epoch,"role":role,"action":action,"id":ident,"pos":state[:3],"line":line})
                     elif kind == "npc_talk_reply" and role == self.npc_owner:
                         recipient,ident,error=data.get("recipient"),data.get("id"),data.get("error")
                         if recipient in self.npc_members and recipient!=role and type(ident) is int and 0<=ident<NPC_COUNT and isinstance(error,str) and len(error)<=240:
                             target=self.peers.get(recipient)
                             if target and not target.closed:
-                                await self.send_to(recipient, {"type":"npc_talk_reply","id":ident,"error":error})
+                                await self.send_to(recipient, {"type":"npc_talk_reply","epoch":self.npc_epoch,"id":ident,"error":error})
                     elif kind == "npc_social_event" and role in self.npc_members:
                         event_kind=data.get("kind")
                         state=self.states.get(role)
@@ -833,7 +867,7 @@ class World:
                             last_social=now
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:
-                                await self.send_to(self.npc_owner, {"type":"npc_social_event","role":role,"kind":event_kind,"pos":state[:3],**dict(zip(("id","ex","kg","grip","value"),fields))})
+                                await self.send_to(self.npc_owner, {"type":"npc_social_event","epoch":self.npc_epoch,"role":role,"kind":event_kind,"pos":state[:3],**dict(zip(("id","ex","kg","grip","value"),fields))})
                     elif kind == "arena_claim":
                         slot=self.arena_claim(role,data.get("kind"),data.get("ids"),time.monotonic(),data.get("mode","practice"))
                         state=self.arena_packet()["slots"][slot] if slot>=0 else {}
@@ -841,7 +875,7 @@ class World:
                         await self.broadcast(self.arena_packet())
                     elif kind == "arena_frame":
                         if self.arena_frame(role,data,time.monotonic()):
-                            await self.broadcast(self.arena_packet(), replaceable=True)
+                            await self.broadcast(self.arena_packet(), replaceable=not bool(data.get("event",0)))
                     elif kind == "arena_release":
                         if self.arena_release(role,data.get("slot"),data.get("token")):
                             await self.broadcast(self.arena_packet())
@@ -865,7 +899,7 @@ class World:
                             for a,state in zip(checkpoint,states):
                                 sid=int(a["station"])
                                 if sid in (2,5,8) and sid in self.npc_stations and sid not in self.player_stations.values() and int(state[5])==6:
-                                    self.rack_stacks[sid//3]=plates_for(state[9])
+                                    self.set_rack(sid//3, plates_for(state[9]))
                             if time.monotonic() - self.npc_saved_at >= 5.0:
                                 try:
                                     self.save_npcs()
@@ -883,17 +917,16 @@ class World:
                         mode = data.get("mode")
                         if number(mode,0,2) and int(mode)==mode:
                             self.weather=int(mode)
-                            self.save_npcs()
-                            await self.broadcast({"type":"weather","mode":self.weather})
+                            self.weather_revision += 1
+                            try:
+                                self.save_npcs()
+                            except OSError as exc:
+                                print("Weather checkpoint save failed:", exc, flush=True)
+                            await self.broadcast({"type":"weather","mode":self.weather,"revision":self.weather_revision})
                     elif kind == "leave_world":
+                        left = self.forget_player(role)
                         await self.npc_leave(role)
-                        self.states.pop(role, None)
-                        self.outfits.pop(role, None)
-                        self.player_plates.pop(role, None)
-                        self.player_stations.pop(role,None)
-                        self.player_motion.pop(role,None)
-                        self.player_last_state.pop(role,None)
-                        await self.broadcast({"type": "left", "role": role}, role)
+                        await self.broadcast(left, role)
                     elif kind in ("save", "delete"):
                         slot = data.get("slot")
                         if type(slot) is not int or not 0 <= slot < 3:
@@ -918,17 +951,15 @@ class World:
         except (asyncio.TimeoutError, ValueError, ConnectionError):
             pass
         finally:
-            if claimed:
-                self.peers.pop(role, None)
-                self.peer_transports.pop(role, None)
-                self.states.pop(role, None)
-                self.outfits.pop(role, None)
-                self.player_plates.pop(role, None)
-                self.player_stations.pop(role,None)
-                self.player_motion.pop(role,None)
-                self.player_last_state.pop(role,None)
-                await self.npc_leave(role)
-                await self.broadcast({"type": "left", "role": role})
+            if claimed and self.peers.get(role) is ws:
+                # Reserve the role until its old socket has released all leases.
+                left = self.forget_player(role)
+                try:
+                    await self.npc_leave(role)
+                    await self.broadcast(left, role)
+                finally:
+                    self.peers.pop(role, None)
+                    self.peer_transports.pop(role, None)
                 await self.broadcast({"type": "count", "count": len(self.peers)})
             await ws.close()
         return ws

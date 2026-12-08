@@ -24,6 +24,8 @@ class ArenaTest(unittest.TestCase):
             now=time.monotonic()
             self.assertEqual(w.arena_claim("host","npc",[1,2],now,"ranked"),0)
             self.assertEqual(w.arena_packet()["slots"][0]["mode"],"ranked")
+            first_revision = w.arena_packet()["revision"]
+            self.assertGreater(first_revision,0)
             self.assertEqual(w.arena_claim("guest","player",[1],now),-1)
             self.assertEqual(w.arena_claim("guest","player",[3],now),1)
             self.assertEqual(w.arena_claim("host","player",[4],now),-1)
@@ -58,6 +60,7 @@ class ArenaTest(unittest.TestCase):
             self.assertTrue(w.arena_release("guest",1,s["token"]))
             self.assertTrue(w.arena_expire(now+ARENA_LEASE+1))
             self.assertEqual(w.arena_slots,[{},{}])
+            self.assertGreater(w.arena_packet()["revision"],first_revision)
 
     def test_gang_and_arena_cannot_reserve_same_npc(self):
         with tempfile.TemporaryDirectory() as d:
