@@ -145,6 +145,8 @@ func start() -> bool:
 		game.athlete.remove_meta("combat_ragdoll")
 	game.athlete.walk(0.0,0.0,game.growth)
 	opponent.walk(0.0,0.0,enemy_profile.growth)
+	CombatPose.pose(game.athlete,player,game.growth,0.0,0.0,1.0/60.0,1.0,0.0)
+	CombatPose.pose(opponent,enemy,enemy_profile.growth,0.0,0.0,1.0/60.0,1.0,0.0)
 	draw_ring()
 	effects = FightFX.new()
 	game.add_child(effects)
@@ -305,12 +307,14 @@ func ground_distance(from: Node3D,to: Node3D) -> float:
 	return delta.length()
 
 func begin_ragdoll(fighter: Fighter,actor: Node3D,impulse: Vector3) -> void:
-	if actor.has_meta("combat_ragdoll"):
-		return
-	var rag:=Ragdoll.new()
-	var muscles: Array=game.growth if actor==game.athlete else enemy_profile.growth
-	rag.setup(actor,muscles,impulse.rotated(Vector3.UP,-actor.global_rotation.y),fighter.ko_heavy)
-	actor.set_meta("combat_ragdoll",rag)
+	var rag=actor.get_meta("combat_ragdoll") if actor.has_meta("combat_ragdoll") else null
+	if rag==null:
+		rag=Ragdoll.new()
+		var muscles: Array=game.growth if actor==game.athlete else enemy_profile.growth
+		rag.setup(actor,muscles)
+		actor.set_meta("combat_ragdoll",rag)
+	rag.rebase(actor)
+	rag.release(impulse.rotated(Vector3.UP,-actor.global_rotation.y),fighter.ko_heavy)
 
 func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, action: int, yours: bool) -> void:
 	if action==Fighter.IDLE:
@@ -320,6 +324,9 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 		if ground_distance(from,to)<=1.05:
 			outcome=defender.receive_finish(attacker.attack_damage(action))
 			if outcome!="miss":
+				var rag=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
+				if rag!=null:
+					rag.impact(Vector3.DOWN,attacker.attack_damage(action),true)
 				attacker.hits+=1
 				var hit_point:=to.to_global(Vector3(to.last_pose.get("shoulder",Vector3(0,0.25,0))))
 				fight_audio.play("ko" if outcome=="ko" else "heavy",hit_point,-7.0,2)
@@ -328,8 +335,13 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 		var direction := (from.position-to.position).normalized()
 		var facing := Vector3.FORWARD.rotated(Vector3.UP,to.rotation.y).dot(direction)>0.35
 		outcome = defender.receive(attacker.attack_damage(action),action==Fighter.HEAVY,facing)
-		if outcome in ["hit","block"]:
-			CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block")
+		if outcome in ["hit","block","down","ko"]:
+			var rig=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
+			if rig!=null:
+				rig.rebase(to)
+				rig.impact((-direction).rotated(Vector3.UP,-to.global_rotation.y),attacker.attack_damage(action),action==Fighter.HEAVY,outcome=="block")
+			if outcome in ["hit","block"]:
+				CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block")
 		if outcome in ["hit","ko","down"]:
 			attacker.hits += 1
 			var heavy := action==Fighter.HEAVY
@@ -359,10 +371,10 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 func knockout_landing(fighter: Fighter, actor: Node3D) -> void:
 	if fighter.state not in [Fighter.KO,Fighter.DOWN] or fighter.ko_landed:
 		return
-	var rag=actor.get_meta("combat_ragdoll",null)
+	var rag=actor.get_meta("combat_ragdoll") if actor.has_meta("combat_ragdoll") else null
 	var elapsed: float=result_clock if fighter.state==Fighter.KO else fighter.age
 	if rag!=null and rag.points.size()==15:
-		if not rag.landed and elapsed<1.3:
+		if not rag.landed:
 			return
 	elif elapsed<Knockout.LANDING:
 		return
@@ -469,8 +481,12 @@ func step(dt: float) -> void:
 	if is_instance_valid(effects):
 		effects.step(dt)
 	var knockout := player.state==Fighter.KO or enemy.state==Fighter.KO
-	var down: Vector3 = game.athlete.position if player.state==Fighter.KO else opponent.position
-	fight_camera.update_view(game.athlete.position,opponent.position,down,knockout,result_clock,dt)
+	var downed_player:=player.state in [Fighter.KO,Fighter.DOWN]
+	var downed_enemy:=enemy.state in [Fighter.KO,Fighter.DOWN]
+	var down_actor: Node3D=game.athlete if downed_player else opponent
+	var down: Vector3=down_actor.to_global(Vector3(down_actor.last_pose.get("hip",Vector3.ZERO)))
+	var down_time:=result_clock if knockout else player.age if downed_player else enemy.age
+	fight_camera.update_view(game.athlete.position,opponent.position,down,downed_player or downed_enemy,down_time,dt)
 	var hint:=note if note_time>0.0 or not result.is_empty() else "Держи дистанцию · восстанавливай выносливость"
 	if result.is_empty() and enemy.can_finish():
 		hint="НОКДАУН · F — добивание" if ground_distance(game.athlete,opponent)<=1.05 else "НОКДАУН · подойди ближе или дай сопернику встать"

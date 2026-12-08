@@ -191,6 +191,27 @@ func _run() -> void:
 	fighter.age=fighter.contact
 	var finish:=Pose.targets(fighter,0.0,0.0)
 	check(Vector3(finish.hands[1]).y<0.55,"Ground follow-up pose preserved")
+	fighter.configure({})
+	for i in range(45):
+		Pose.pose(actor,fighter,muscles,3.0+float(i)/60.0,0.0,1.0/60.0,1.0,0.0)
+	var physical=actor.get_meta("combat_ragdoll")
+	check(physical!=null and physical.driven and physical.step_count>10,"Active physics in standing guard")
+	var velocity: Vector3=physical.points[1]-physical.old[1]
+	physical.impact(Vector3.BACK,22.0,true)
+	check((physical.points[1]-physical.old[1]).distance_to(velocity)>0.005,"All impacts change physical velocity")
+	Pose.pose(actor,fighter,muscles,4.0,0.0,1.0/60.0,1.0,0.0)
+	check(actor.get_meta("combat_ragdoll")==physical,"Persistent physical skeleton responds")
+	fighter.knockdown(true)
+	Pose.pose(actor,fighter,muscles,4.1,0.0,1.0/60.0,1.0,0.0)
+	check(physical.fallen and not physical.driven,"Same active body loses its motors")
+	for i in range(150):
+		Pose.pose(actor,fighter,muscles,4.1+float(i)/60.0,0.0,1.0/60.0,1.0,0.0)
+	check(physical.landed and Vector3(physical.points[2]).y<0.5,"Physical collapse from active stance")
+	fighter.tick(F.DOWN_TIME)
+	for i in range(70):
+		fighter.tick(1.0/60.0)
+		Pose.pose(actor,fighter,muscles,6.6+float(i)/60.0,0.0,1.0/60.0,1.0,0.0)
+	check(actor.get_meta("combat_ragdoll")==physical and physical.driven,"Get-up restores same motors")
 	actor.queue_free()
 	await process_frame
 	print("Combat animation tests: ",failures," failures")

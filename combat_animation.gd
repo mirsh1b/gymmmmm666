@@ -343,6 +343,8 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 			rag=Ragdoll.new()
 			rag.setup(actor,muscles,Vector3(0.12*float(fighter.ko_side),0,1),fighter.ko_heavy)
 			actor.set_meta("combat_ragdoll",rag)
+		if not rag.fallen:
+			rag.release(Vector3(0.12*float(fighter.ko_side),0,1),fighter.ko_heavy)
 		if rag.points.size()!=15:
 			Knockout.pose(actor,fighter,muscles,fall if fighter.state==Fighter.KO else float(fighter.age))
 			return
@@ -387,11 +389,13 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 			var gait:=blend_gait({},stand.gait,smoothstep(0.80,1.0,t))
 			recovery.gait=gait
 		actor.motion_mode=-5
+		if rag!=null and rag.fallen and t>0.0:
+			recovery=rag.drive(actor,recovery,dt,lerpf(0.32,1.0,smoothstep(0.0,1.0,t)))
+		elif rag!=null and not rag.fallen and t>0.0:
+			recovery=rag.drive(actor,recovery,dt,lerpf(0.32,1.0,smoothstep(0.0,1.0,t)))
 		actor.draw_targets(recovery,muscles,-1,0,0.0)
 		actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)
 		return
-	if actor.has_meta("combat_ragdoll"):
-		actor.remove_meta("combat_ragdoll")
 	if actor.has_meta("boxing_getup_source"):
 		actor.remove_meta("boxing_getup_source")
 	var entering: bool=actor.motion_mode!=-4
@@ -488,6 +492,15 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		target.gait=gait
 	if loaded:
 		fit_rig(target,model)
+		var rig=actor.get_meta("combat_ragdoll") if actor.has_meta("combat_ragdoll") else null
+		if rig==null:
+			rig=Ragdoll.new()
+			rig.setup(actor,muscles)
+			actor.set_meta("combat_ragdoll",rig)
+		var motor:=lerpf(0.66,1.0,clampf(float(fighter.stamina)/maxf(float(fighter.max_stamina),1.0),0.0,1.0))
+		if fighter.state==Fighter.STAGGER:
+			motor*=0.42
+		target=rig.drive(actor,target,dt,motor)
 	actor.draw_targets(target,muscles,-1,0,0.0)
 	var feet: Array=[]
 	for ankle in target.ankles:

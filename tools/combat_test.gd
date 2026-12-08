@@ -62,5 +62,13 @@ func _initialize() -> void:
 	check(p.state==F.GETUP,"Knockdown transitions to get-up")
 	p.tick(F.GETUP_TIME)
 	check(p.state==F.IDLE,"Fighter stands again")
+	p.configure({})
+	p.receive(11.0,false)
+	check(p.balance<1.0 and p.state==F.STAGGER,"Every clean hit affects balance")
+	p.balance=0.10
+	check(p.receive(11.0,false)=="down","Accumulated light hits can cause knockdown")
+	p.configure({})
+	p.set_guard(true)
+	check(p.receive(20.0,true)=="block" and p.balance==1.0,"Successful block protects balance")
 	print("Combat unit tests: ",failures," failures")
 	quit(0 if failures==0 else 1)

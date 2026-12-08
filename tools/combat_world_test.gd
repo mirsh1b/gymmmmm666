@@ -37,6 +37,7 @@ func _run() -> void:
 		check(started,"clear arena must exist")
 		if started:
 			check(g.combat.active and not g.hud_root.visible and g.combat.hud.visible,"combat HUD isolation")
+			check(g.athlete.get_meta("combat_ragdoll").driven and g.combat.opponent.get_meta("combat_ragdoll").driven,"Both fighters start with active physical bodies")
 			check(g.combat.network_position().is_equal_approx(old),"network position anchored")
 			check(g.combat.enemy_ai.style==int(g.combat.enemy_profile.style),"NPC style selected from profile")
 			check(g.combat.hud.enemy_style.text.contains(g.combat.enemy_ai.name_of_style().to_upper()),"style shown in HUD")
@@ -74,10 +75,11 @@ func _run() -> void:
 			g.combat.enemy.state = Fighter.IDLE
 			g.combat.enemy.guarding = false
 			g.combat.enemy.health = 73.0
+			var active_rig=g.combat.opponent.get_meta("combat_ragdoll")
 			g.combat.attack(g.combat.player,g.combat.enemy,g.athlete,g.combat.opponent,Fighter.HEAVY,true)
 			check(g.combat.enemy.state==Fighter.DOWN,"Heavy hit triggers physical knockdown")
 			var rag=g.combat.opponent.get_meta("combat_ragdoll",null)
-			check(rag!=null and rag.points.size()==15,"Physical ragdoll created from rig")
+			check(rag==active_rig and rag.points.size()==15 and not rag.driven,"Active rig becomes a free ragdoll")
 			g.combat.ai_wait=100.0
 			for i in range(100):
 				g.combat.step(1.0/60.0)

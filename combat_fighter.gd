@@ -36,6 +36,8 @@ var ko_heavy := false
 var ko_landed := false
 var ground_used := false
 var knockdowns := 0
+var balance := 1.0
+var balance_delay := 0.0
 
 static func channel(values: Array, i: int, fallback: float) -> float:
 	if i>=values.size() or not (values[i] is float or values[i] is int):
@@ -80,6 +82,8 @@ func configure(p: Dictionary) -> void:
 	ko_landed = false
 	ground_used = false
 	knockdowns = 0
+	balance=1.0
+	balance_delay=0.0
 
 func spend(cost: float) -> bool:
 	if stamina+0.0001<cost:
@@ -126,6 +130,9 @@ func tick(dt: float) -> int:
 	if dt<=0.0 or state==KO:
 		return IDLE
 	regen_delay = maxf(0.0,regen_delay-dt)
+	balance_delay=maxf(0.0,balance_delay-dt)
+	if balance_delay<=0.0 and state==IDLE:
+		balance=minf(1.0,balance+dt*0.28)
 	if state==IDLE:
 		if regen_delay<=0.0:
 			stamina = minf(max_stamina,stamina+recovery*dt*(0.30 if guarding else 1.0))
@@ -139,6 +146,8 @@ func tick(dt: float) -> int:
 		if state==DOWN:
 			state=GETUP
 			duration=GETUP_TIME
+			balance=0.72
+			balance_delay=0.4
 			stamina=minf(max_stamina,stamina+8.0)
 		else:
 			state=IDLE
@@ -185,15 +194,27 @@ func receive(amount: float, heavy: bool, facing: bool = true) -> String:
 		age = 0.0
 		guarding = false
 		return "ko"
-	if not blocked and not was_guarded and heavy and amount>=max_health*0.18 and (health<=max_health*0.62 or amount>=max_health*0.30 or stamina<=max_stamina*0.19):
-		state=DOWN
-		age=0.0
-		duration=DOWN_TIME
-		ground_used=false
-		ko_landed=false
-		knockdowns+=1
-		return "down"
+	if not blocked:
+		var tired:=1.0-clampf(stamina/maxf(max_stamina,1.0),0.0,1.0)
+		balance=maxf(0.0,balance-amount/max_health*(1.9 if heavy else 1.35)*(1.0+tired*0.6))
+		balance_delay=1.1
+		if not was_guarded and (balance<=0.14 or (heavy and amount>=max_health*0.16 and (health<=max_health*0.72 or amount>=max_health*0.26 or stamina<=max_stamina*0.24))):
+			knockdown(heavy)
+			return "down"
 	return "block" if blocked else "hit"
+
+func knockdown(heavy: bool) -> void:
+	if state in [DOWN,KO,GETUP]:
+		return
+	state=DOWN
+	age=0.0
+	duration=DOWN_TIME
+	ground_used=false
+	ko_landed=false
+	knockdowns+=1
+	guarding=false
+	ko_heavy=heavy
+	balance=0.0
 
 func can_finish() -> bool:
 	return state==DOWN and ko_landed and age>=0.65 and age<duration-0.30 and not ground_used
