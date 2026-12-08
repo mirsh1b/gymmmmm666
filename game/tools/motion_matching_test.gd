@@ -109,6 +109,22 @@ func _run() -> void:
 	for i in range(12):
 		rapid.update_transition(1.0/60.0,0.3,0.8,1.0,base,9,0.0)
 	check(rapid.transition_id>=0 and str(Transitions.CLIPS[rapid.transition_id].kind)=="start","Restart plays a launch after the fade")
+	# Directional backpedal/strafe must fade forward-only transition clips,
+	# bypass the capture matcher, then cleanly re-enter forward locomotion.
+	var directional_transition:=Matcher.new()
+	directional_transition.update_transition(0.016,0.0,0.5,2.0,base,9,0.0)
+	check(directional_transition.transition_id>=0,"Directional transition test starts with a real launch")
+	directional_transition.update_transition(0.016,0.1,0.5,0.0,base,9,0.0,1.0)
+	check(directional_transition.transition_abort_age>=0.0,"Directional gait begins a bounded transition fade")
+	for i in range(10):
+		directional_transition.update_transition(1.0/60.0,0.1,0.5,0.0,base,9,0.0,1.0)
+	check(directional_transition.transition_id<0 and directional_transition.pending_transition.is_empty(),"Forward transition is cleared during directional gait")
+	var directional_api:=Matcher.new()
+	for i in range(12):
+		directional_api.update(1.0/60.0,float(i)/60.0,1.6,0.0,0.0,0.0,0,9,base,0.0,1.0)
+	check(directional_api.directional_mode and directional_api.current_id<0 and directional_api.transition_id<0,"Backpedal/strafe bypasses forward capture matching")
+	directional_api.update(1.0/60.0,0.22,1.6,0.0,0.0,0.0,0,9,base,0.0,0.0)
+	check(not directional_api.directional_mode and directional_api.transition_id>=0 and str(Transitions.CLIPS[directional_api.transition_id].kind)=="start","Forward capture transitions resume after directional gait")
 	# Exercise the real anatomical actor through a varied locomotion sequence.
 	var athlete:=Athlete.new()
 	root.add_child(athlete)
