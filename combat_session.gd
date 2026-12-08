@@ -250,6 +250,13 @@ func stop() -> void:
 	if is_instance_valid(ring):
 		ring.hide()
 		ring.queue_free()
+	# Publish the final visible damage before releasing the ring.
+	# publish_arena checks active, so use the existing packed frame directly.
+	if arena_slot>=0 and is_instance_valid(opponent):
+		var p: Dictionary={"growth":game.growth,"hair":game.hairstyle,"outfit":game.outfit}
+		var e: Dictionary=enemy_profile.duplicate()
+		e.outfit=Cosmetics.npc_outfit(enemy_profile)
+		game.arena.publish(arena_slot,[ArenaWire.pack(game.athlete,-1,player,p),ArenaWire.pack(opponent,opponent_id,enemy,e)],0)
 	game.arena.release(arena_slot)
 	arena_slot=-1
 	if game.athlete.has_meta("combat_ragdoll"):
