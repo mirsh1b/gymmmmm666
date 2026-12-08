@@ -1,30 +1,293 @@
 extends "res://save_slots.gd"
-# Browser profiles are loaded from the host, not from local browser storage.
+# Each coop participant keeps an independent, durable copy of their own role.
+# The directory is keyed by a one-way hash of the private invite token.
 const OnlineClient = preload("res://online_client.gd")
+const MIRROR_ROOT = "user://persistent_data/coop_profiles"
 var connection: OnlineClient
+var mirror: SaveSlots
+var sync_warning := ""
+var recovery_files: Array[String] = []
+
+func configure(client: OnlineClient, root_path: String = MIRROR_ROOT) -> Error:
+	if not is_instance_valid(client) or client.key.is_empty() or client.role not in ["host","guest"]:
+		return ERR_INVALID_PARAMETER
+	connection=client
+	var context:=HashingContext.new()
+	var err:=context.start(HashingContext.HASH_SHA256)
+	if err!=OK:
+		return err
+	context.update((client.key+"\n"+client.role).to_utf8_buffer())
+	var fingerprint:=context.finish().hex_encode().substr(0,24)
+	directory=root_path.path_join(fingerprint).path_join(client.role)
+	legacy=directory.path_join("legacy.json")
+	mirror=SaveSlots.new(directory,legacy)
+	err=mirror.ensure_directory()
+	if err!=OK:
+		return err
+	if not connection.saves_confirmed.is_connected(confirm_server_saves):
+		connection.saves_confirmed.connect(confirm_server_saves)
+	return OK
+
+func local_directory() -> String:
+	return ProjectSettings.globalize_path(directory)
+
+func metadata_path(slot: int) -> String:
+	return directory.path_join("slot_%d.sync.json" % (slot+1))
+
+func default_meta() -> Dictionary:
+	return {"revision":0,"deleted":false,"pending":false}
+
+func read_meta(slot: int) -> Dictionary:
+	if mirror==null or not valid_slot(slot):
+		return default_meta()
+	for path in [metadata_path(slot),metadata_path(slot)+".bak"]:
+		if not FileAccess.file_exists(path):
+			continue
+		var parser:=JSON.new()
+		if parser.parse(FileAccess.get_file_as_string(path))!=OK or not parser.data is Dictionary:
+			continue
+		var data: Dictionary=parser.data
+		var revision: Variant=data.get("revision",0)
+		if not (revision is int or revision is float) or not is_finite(float(revision)) or float(revision)<0.0 or float(revision)!=floorf(float(revision)):
+			continue
+		if not (data.get("deleted",false) is bool) or not (data.get("pending",false) is bool):
+			continue
+		return {"revision":int(revision),"deleted":bool(data.get("deleted",false)),"pending":bool(data.get("pending",false))}
+	return default_meta()
+
+func write_meta(slot: int, data: Dictionary) -> Error:
+	if mirror==null or not valid_slot(slot):
+		return ERR_INVALID_PARAMETER
+	var path:=metadata_path(slot)
+	var tmp:=path+".tmp"
+	var err:=mirror.write_document(tmp,data)
+	if err!=OK:
+		return err
+	if FileAccess.file_exists(path):
+		var previous:=read_meta(slot)
+		err=mirror.write_document(path+".bak",previous)
+		if err!=OK:
+			return err
+	else:
+		err=mirror.write_document(path+".bak",data)
+		if err!=OK:
+			return err
+	return mirror.rename_file(tmp,path)
+
+func profile_revision(data: Dictionary) -> int:
+	var value: Variant=data.get("_coop_revision",0)
+	return int(value) if (value is int or value is float) and is_finite(float(value)) and float(value)>=0.0 else 0
+
+func same_profile(a: Dictionary,b: Dictionary) -> bool:
+	var left:=a.duplicate(true)
+	var right:=b.duplicate(true)
+	left.erase("saved_at")
+	right.erase("saved_at")
+	return left==right
+
+func preserve_conflict(slot: int, data: Dictionary) -> void:
+	if mirror==null or data.is_empty():
+		return
+	var recovery_dir:=directory.path_join("recovery")
+	var absolute:=ProjectSettings.globalize_path(recovery_dir)
+	if DirAccess.make_dir_recursive_absolute(absolute)!=OK and not DirAccess.dir_exists_absolute(absolute):
+		sync_warning="Локальная копия отличается от сервера, но папку восстановления создать не удалось."
+		return
+	var path:=recovery_dir.path_join("slot_%d_conflict_%d.json" % [slot+1,Time.get_ticks_usec()])
+	var err:=mirror.write_document(path,data)
+	if err==OK:
+		recovery_files.append(ProjectSettings.globalize_path(path))
+		sync_warning="Обнаружена дополнительная локальная версия. Она сохранена в папке recovery."
+	else:
+		sync_warning="Обнаружена дополнительная локальная версия, но не удалось записать её в recovery."
 
 func read_slot(slot: int) -> Dictionary:
-	if not valid_slot(slot) or not is_instance_valid(connection) or slot>=connection.saves.size():
+	if not valid_slot(slot):
 		return {}
-	var data = connection.saves[slot]
-	return data.duplicate(true) if data is Dictionary else {}
+	var meta:=read_meta(slot)
+	if meta.deleted:
+		return {}
+	if mirror!=null and mirror.occupied(slot):
+		var local:=mirror.read_slot(slot)
+		if not local.is_empty():
+			return local
+	if is_instance_valid(connection) and slot<connection.saves.size() and connection.saves[slot] is Dictionary:
+		return connection.saves[slot].duplicate(true)
+	return {}
 
 func occupied(slot: int) -> bool:
-	return not read_slot(slot).is_empty()
+	if not valid_slot(slot):
+		return false
+	if read_meta(slot).deleted:
+		return false
+	if mirror!=null and mirror.occupied(slot):
+		return true
+	return is_instance_valid(connection) and slot<connection.saves.size() and connection.saves[slot] is Dictionary
 
 func write_slot(slot: int, data: Dictionary) -> Error:
-	if not valid_slot(slot):
+	if not valid_slot(slot) or mirror==null:
 		return ERR_INVALID_PARAMETER
-	if not is_instance_valid(connection):
-		return ERR_CONNECTION_ERROR
-	return connection.write_slot(slot, data)
+	var meta:=read_meta(slot)
+	var local:=mirror.read_slot(slot)
+	var server_revision:=0
+	if is_instance_valid(connection) and slot<connection.save_states.size():
+		server_revision=int(connection.save_states[slot].get("revision",0))
+	var revision:=maxi(maxi(profile_revision(local),int(meta.revision)),server_revision)+1
+	var snapshot:=data.duplicate(true)
+	snapshot["_coop_revision"]=revision
+	var err:=mirror.write_slot(slot,snapshot)
+	if err!=OK:
+		return err
+	err=write_meta(slot,{"revision":revision,"deleted":false,"pending":true})
+	if err!=OK:
+		return err
+	if is_instance_valid(connection) and connection.ready_online:
+		var send_error:=connection.write_slot(slot,snapshot)
+		if send_error!=OK:
+			sync_warning="Локальная копия сохранена. Отправка на сервер повторится при восстановлении связи."
+	return OK
 
 func delete_slot(slot: int) -> Error:
-	if not valid_slot(slot):
+	if not valid_slot(slot) or mirror==null:
 		return ERR_INVALID_PARAMETER
-	if not is_instance_valid(connection):
-		return ERR_CONNECTION_ERROR
-	return connection.delete_slot(slot)
+	var meta:=read_meta(slot)
+	var local:=mirror.read_slot(slot)
+	var server_revision:=0
+	if is_instance_valid(connection) and slot<connection.save_states.size():
+		server_revision=int(connection.save_states[slot].get("revision",0))
+	var revision:=maxi(maxi(profile_revision(local),int(meta.revision)),server_revision)+1
+	var err:=write_meta(slot,{"revision":revision,"deleted":true,"pending":true})
+	if err!=OK:
+		return err
+	err=mirror.delete_slot(slot)
+	if err!=OK:
+		return err
+	if is_instance_valid(connection) and connection.ready_online:
+		var send_error:=connection.delete_slot(slot,revision)
+		if send_error!=OK:
+			sync_warning="Удаление записано локально и будет отправлено серверу при следующем подключении."
+	return OK
 
 func migrate_legacy() -> Error:
 	return OK
+
+func has_pending_local_backups() -> bool:
+	if mirror==null:
+		return false
+	for slot in range(SLOT_COUNT):
+		var meta:=read_meta(slot)
+		if not meta.pending:
+			continue
+		if meta.deleted or not mirror.read_slot(slot).is_empty():
+			return true
+	return false
+
+func confirm_server_saves() -> void:
+	if mirror==null or not is_instance_valid(connection):
+		return
+	for slot in range(SLOT_COUNT):
+		var meta:=read_meta(slot)
+		if not meta.pending or slot>=connection.save_states.size():
+			continue
+		var state: Dictionary=connection.save_states[slot]
+		var revision:=int(state.get("revision",0))
+		var deleted:=bool(state.get("deleted",false))
+		if revision<meta.revision or deleted!=meta.deleted:
+			continue
+		if deleted:
+			if meta.deleted:
+				write_meta(slot,{"revision":revision,"deleted":true,"pending":false})
+		elif slot<connection.saves.size() and connection.saves[slot] is Dictionary:
+			var local:=mirror.read_slot(slot)
+			if not local.is_empty() and same_profile(local,connection.saves[slot]):
+				write_meta(slot,{"revision":revision,"deleted":false,"pending":false})
+
+func reconcile() -> bool:
+	if mirror==null or not is_instance_valid(connection) or not connection.ready_online:
+		return false
+	sync_warning=""
+	var sent:=false
+	for slot in range(SLOT_COUNT):
+		var meta:=read_meta(slot)
+		var local:=mirror.read_slot(slot)
+		var local_exists:=not local.is_empty()
+		var local_revision:=maxi(int(meta.revision),profile_revision(local))
+		var local_deleted:=bool(meta.deleted)
+		var remote: Variant=connection.saves[slot] if slot<connection.saves.size() else null
+		var remote_exists:=remote is Dictionary
+		var state: Dictionary=connection.save_states[slot] if slot<connection.save_states.size() else {"revision":profile_revision(remote) if remote_exists else 0,"deleted":false}
+		var server_revision:=int(state.get("revision",profile_revision(remote) if remote_exists else 0))
+		var server_deleted:=bool(state.get("deleted",false))
+		if local_revision>server_revision:
+			var send_error:=OK
+			if local_deleted:
+				send_error=connection.delete_slot(slot,local_revision)
+			elif local_exists:
+				send_error=connection.write_slot(slot,local)
+			else:
+				continue
+			if send_error==OK:
+				write_meta(slot,{"revision":local_revision,"deleted":local_deleted,"pending":true})
+				sent=true
+			else:
+				sync_warning="Локальный сейв сохранён, но сервер пока недоступен."
+			continue
+		if server_revision>local_revision:
+			if server_deleted:
+				if local_exists and meta.pending:
+					preserve_conflict(slot,local)
+				mirror.delete_slot(slot)
+				write_meta(slot,{"revision":server_revision,"deleted":true,"pending":false})
+			elif remote_exists:
+				if local_exists and not same_profile(local,remote):
+					preserve_conflict(slot,local)
+				mirror.write_slot(slot,remote)
+				write_meta(slot,{"revision":server_revision,"deleted":false,"pending":false})
+			elif local_exists:
+				# Server metadata says a newer profile exists, but both server
+				# copies are unreadable. Keep this machine's copy untouched.
+				sync_warning="Серверный профиль повреждён. Локальная копия оставлена для восстановления."
+			else:
+				sync_warning="Серверный профиль повреждён; автоматическое восстановление невозможно."
+			continue
+		if server_deleted:
+			if local_exists:
+				preserve_conflict(slot,local)
+				mirror.delete_slot(slot)
+			write_meta(slot,{"revision":server_revision,"deleted":true,"pending":false})
+			continue
+		if remote_exists:
+			if not local_exists:
+				mirror.write_slot(slot,remote)
+			elif not same_profile(local,remote):
+				preserve_conflict(slot,local)
+				mirror.write_slot(slot,remote)
+			write_meta(slot,{"revision":server_revision,"deleted":false,"pending":false})
+			continue
+		if local_exists:
+			# Recover a local profile if the server file is missing but its
+			# tombstone does not say that the player deleted it.
+			var recovery_revision:=server_revision+1
+			local["_coop_revision"]=recovery_revision
+			var local_error:=mirror.write_slot(slot,local)
+			if local_error==OK and connection.write_slot(slot,local)==OK:
+				write_meta(slot,{"revision":recovery_revision,"deleted":false,"pending":true})
+				sent=true
+			else:
+				sync_warning="Локальная копия сохранена, но восстановить серверный файл пока не удалось."
+		else:
+			write_meta(slot,{"revision":server_revision,"deleted":false,"pending":false})
+	if sent or not connection.pending_operations.is_empty():
+		var revision_before:=connection.save_error_revision
+		if await connection.wait_for_saves(revision_before,10000):
+			confirm_server_saves()
+		elif has_pending_local_backups():
+			sync_warning="Есть локальные копии, ожидающие синхронизации с сервером."
+	return true
+
+func wait_for_saves(error_revision: int, timeout_ms: int = 10000) -> bool:
+	if is_instance_valid(connection) and connection.ready_online:
+		if await connection.wait_for_saves(error_revision,timeout_ms):
+			confirm_server_saves()
+			return true
+	return has_pending_local_backups()
