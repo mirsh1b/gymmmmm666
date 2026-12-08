@@ -122,15 +122,18 @@ func resolve(side: int,info: Dictionary,contacts: Array,dt: float) -> void:
 			if out in ["hit","down","ko","ground_hit"]:
 				var impact_point: Vector3=Vector3(collision.point)
 				var impact_normal: Vector3=Vector3(collision.get("normal",Vector3.UP)).normalized()
+				if impact_normal.length_squared()<0.001:
+					impact_normal=Vector3.UP
+				var impact_index: int=clampi(int(collision.index),0,4)
 				var is_finish: bool=action==Fighter.FINISH
 				var heavy: bool=action==Fighter.HEAVY
 				var is_ko: bool=out=="ko"
 				if is_instance_valid(effects):
 					if is_finish:
-						effects.finish_burst(impact_point,is_ko,impact_normal,int(collision.index))
+						effects.finish_burst(impact_point,is_ko,impact_normal,impact_index)
 					else:
 						effects.hit(impact_point,impact_normal,heavy,is_ko)
-				last_impact=[impact_point.x,impact_point.y,impact_point.z,impact_normal.x,impact_normal.y,impact_normal.z,1 if is_finish else 0,1 if heavy else 0,1 if is_ko else 0,int(collision.index)]
+				last_impact=[impact_point.x,impact_point.y,impact_point.z,impact_normal.x,impact_normal.y,impact_normal.z,1 if is_finish else 0,1 if heavy else 0,1 if is_ko else 0,impact_index]
 			if out!="block":
 				f.hits+=1
 				if action!=Fighter.FINISH:
