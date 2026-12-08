@@ -42,6 +42,7 @@ const EXCURSION=[
 var activation:=PackedFloat32Array()
 var fiber:=PackedFloat32Array()
 var path_length:=PackedFloat32Array()
+var path_velocity:=PackedFloat32Array()
 var velocity:=PackedFloat32Array()
 var tendon:=PackedFloat32Array()
 var force:=PackedFloat32Array()
@@ -54,6 +55,7 @@ func _init() -> void:
 	activation.resize(COUNT)
 	fiber.resize(COUNT); fiber.fill(1.0)
 	path_length.resize(COUNT); path_length.fill(1.0)
+	path_velocity.resize(COUNT)
 	velocity.resize(COUNT)
 	tendon.resize(COUNT)
 	force.resize(COUNT)
@@ -85,28 +87,34 @@ func step_bundle(index: int,dt: float,excitation: float,geometry: float,local_pu
 	if dt<=0.0:
 		return
 	var a:=clampf(excitation,0.0,1.0)
-	var tau:=0.035 if a>activation[index] else 0.075
+	var slow_fiber:=0.8 if index%PER_SIDE in [5,7,10,15] else (0.55 if index%PER_SIDE in [2,3,6,8,13,14] else 0.38)
+	var tau:=lerpf(0.026,0.050,slow_fiber) if a>activation[index] else lerpf(0.055,0.10,slow_fiber)
 	activation[index]=lerpf(activation[index],a,1.0-exp(-dt/tau))
 	var goal:=clampf(geometry,0.68,1.34)
 	# Exact exponential update for the musculotendon path and velocity.
 	var previous:=float(path_length[index])
 	path_length[index]=lerpf(previous,goal,1.0-exp(-dt/0.028))
 	var v_goal: float=(float(path_length[index])-previous)/dt
-	velocity[index]=lerpf(velocity[index],clampf(v_goal,-8.0,8.0),1.0-exp(-dt/0.035))
+	path_velocity[index]=lerpf(path_velocity[index],clampf(v_goal,-8.0,8.0),1.0-exp(-dt/0.035))
 	var act:=float(activation[index])
 	var old_fiber:=float(fiber[index])
 	var passive_force:=passive_curve(old_fiber)
 	var active_force:=act*active_curve(old_fiber)*velocity_curve(velocity[index])*(1.0-0.58*float(fatigue[index]))
 	var total:=active_force+passive_force
 	var stiffness:=24.0 if index%PER_SIDE in [14,15,25,26] else 16.0
+	var slack_ratio:=1.65 if index%PER_SIDE in [14,15,25,26] else (1.15 if index%PER_SIDE in [19,20,21,22,23,24] else 0.82)
+	# Compliant series element: length is shared between fiber and tendon.
+	# Slack ratio is tendon rest length / optimal fiber length. Tendon
+	# tension is approximated by a bounded linear spring, not an arbitrary
+	# contraction offset. Fiber velocity is measured from the actual state.
 	tendon[index]=lerpf(tendon[index],clampf(total/stiffness,0.0,0.09),1.0-exp(-dt/0.028))
-	# Series compliance allows a fiber to shorten with a fixed joint angle.
-	var fiber_goal:=clampf(float(path_length[index])-float(tendon[index])-act*0.10,0.58,1.40)
+	var fiber_goal:=clampf(float(path_length[index])-float(tendon[index])*slack_ratio,0.58,1.40)
 	fiber[index]=lerpf(old_fiber,fiber_goal,1.0-exp(-dt/0.045))
+	velocity[index]=lerpf(velocity[index],clampf((float(fiber[index])-old_fiber)/dt,-8.0,8.0),1.0-exp(-dt/0.035))
 	passive[index]=passive_curve(fiber[index])
 	force[index]=act*active_curve(fiber[index])*velocity_curve(velocity[index])*(1.0-0.58*float(fatigue[index]))+passive[index]
 	var work:=act*(0.6+0.4*minf(1.0,absf(velocity[index])))
-	fatigue[index]=clampf(float(fatigue[index])+dt*(work*0.021-(1.0-act)*float(fatigue[index])*0.032),0.0,1.0)
+	fatigue[index]=clampf(float(fatigue[index])+dt*(work*lerpf(0.032,0.012,slow_fiber)-(1.0-act)*float(fatigue[index])*lerpf(0.024,0.040,slow_fiber)),0.0,1.0)
 	var blood_goal:=clampf(local_pump*(0.25+0.75*act)+grip*0.08,0.0,1.0)
 	pump[index]=lerpf(pump[index],blood_goal,1.0-exp(-dt/(1.6 if blood_goal>pump[index] else 32.0)))
 	# Preserve fiber volume before transient blood volume is added.

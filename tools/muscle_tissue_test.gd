@@ -42,6 +42,18 @@ func _run() -> void:
 	check(body.material_slots[0].get_shader_parameter("tissue_l4") is Vector4,"Tissue deformation drives shader")
 	check(body.rig.get_bone_count()==initial_bones,"Original skeleton preserved")
 	check(body.last_target_errors[0]<0.04 and body.last_target_errors[1]<0.04,"Grip IK preserved")
+	# Equal joint geometry: active motor and unconscious limp are different.
+	var active:=T.new()
+	var limp:=T.new()
+	var drive:=PackedFloat32Array()
+	drive.resize(16); drive.fill(0.8)
+	var pose_motion: Array=[[0.5,0.7,0.2,0.3,0.2,0.1,0.1,0.2,0.1],[0.2,0.3,-0.1,0.3,0.1,-0.2,0,0,-0.1]]
+	var source: Array=[1,0,0,5,5,5,5,5,5,2,2,3,3,4,4,3]
+	for i in range(60):
+		active.step(1.0/60.0,drive,pose_motion,[0,0,0,0,0,0],source,0.4,false)
+		limp.step(1.0/60.0,drive,pose_motion,[0,0,0,0,0,0],source,0.4,true)
+	check(active.activation[19]>limp.activation[19]*3.0,"Limp tissue loses active motor tension")
+	check(absf(active.path_length[19]-limp.path_length[19])<0.0001,"Limp retains physical geometry")
 	var start_time:=Time.get_ticks_usec()
 	var samples: Array=[]
 	for i in range(30):

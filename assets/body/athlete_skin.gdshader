@@ -90,13 +90,14 @@ void vertex() {
 	float volume=dot(muscle_0,m0)+dot(muscle_1,m1)+dot(muscle_2,m2)+dot(muscle_3,m3);
 	// Independent fiber bellies: bilateral subregions blend continuously.
 	// These are length/volume-driven tissue displacements, not growth stats.
-	vec4 t0=mix(tissue_l0,tissue_r0,right);
-	vec4 t1=mix(tissue_l1,tissue_r1,right);
-	vec4 t2=mix(tissue_l2,tissue_r2,right);
-	vec4 t3=mix(tissue_l3,tissue_r3,right);
-	vec4 t4=mix(tissue_l4,tissue_r4,right);
-	vec4 t5=mix(tissue_l5,tissue_r5,right);
-	vec4 t6=mix(tissue_l6,tissue_r6,right);
+	float tissue_side=smoothstep(-0.022,0.022,rest_point.x);
+	vec4 t0=mix(tissue_l0,tissue_r0,tissue_side);
+	vec4 t1=mix(tissue_l1,tissue_r1,tissue_side);
+	vec4 t2=mix(tissue_l2,tissue_r2,tissue_side);
+	vec4 t3=mix(tissue_l3,tissue_r3,tissue_side);
+	vec4 t4=mix(tissue_l4,tissue_r4,tissue_side);
+	vec4 t5=mix(tissue_l5,tissue_r5,tissue_side);
+	vec4 t6=mix(tissue_l6,tissue_r6,tissue_side);
 	float pec_hi=smoothstep(1.28,1.38,y);
 	float lat_hi=smoothstep(1.18,1.34,y);
 	float trap_hi=smoothstep(1.36,1.46,y);

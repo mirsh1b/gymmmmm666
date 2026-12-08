@@ -1122,7 +1122,10 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		tissue_motion.append([elbow_angle,elevation,upper_axis.dot(-back),absf(upper_axis.dot(right)),knee_angle,hip_forward,ankle_pitch,torso_flex,clampf(twist*side,-1.0,1.0)])
 	integrate_contraction(contraction_dt)
 	var held:=contact if exercise>=0 else clampf(float(gait.get("curl",0.0))*0.4,0.0,0.4)
-	tissue.step(contraction_dt,muscle_flex,tissue_motion,local_pump,Physique.SOURCE,held,gait.has("ragdoll_right") and exercise<0)
+	# The active fighter uses the same physical axes as a KO, but keeps
+	# motor tension. The physical pose already replicates fist curl (0.15 limp).
+	var limp:=gait.has("ragdoll_right") and exercise<0 and float(gait.get("curl",0.15))<0.40
+	tissue.step(contraction_dt,muscle_flex,tissue_motion,local_pump,Physique.SOURCE,held,limp)
 	contraction_dt=1.0/60.0
 	external_load=0.0
 	refresh_muscle_uniforms()
