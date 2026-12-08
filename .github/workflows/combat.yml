@@ -1,7 +1,7 @@
 name: Combat foundation tests
 on:
   push:
-    branches: [main, combat-foundation-1-0, combat-knockout-fx, combat-audio-camera, combat-npc-styles]
+    branches: [main, combat-foundation-1-0, combat-knockout-fx, combat-audio-camera, combat-npc-styles, combat-30-personalities]
     paths:
       - '**.gd'
       - '**.tscn'

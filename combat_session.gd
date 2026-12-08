@@ -119,7 +119,7 @@ func start() -> bool:
 	var enemy_stats: Dictionary = enemy_profile.duplicate(true)
 	enemy_stats.mass = Train.mass(enemy_profile)
 	enemy.configure(enemy_stats)
-	enemy_ai.configure(enemy_profile,rng.randi())
+	enemy_ai.configure(enemy_profile,rng.randi(),id)
 	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"mass":game.body_mass()})
 	return_position = game.athlete.position
 	return_yaw = game.athlete.rotation.y
@@ -159,7 +159,7 @@ func start() -> bool:
 	result_clock = 0.0
 	round_left = ROUND_TIME
 	result = ""
-	note = FightAI.DESCRIPTIONS[enemy_ai.style]
+	note = enemy_ai.style_description
 	note_time = 2.0
 	ai_wait = 0.65
 	requested = Fighter.IDLE

@@ -1,6 +1,7 @@
 extends Control
 # Read-only conversations: no fake records, no training rewards, no network side effects.
 const Train = preload("res://npc_training.gd")
+const FightPersonalities = preload("res://combat_personalities.gd")
 const Book = preload("res://record_book.gd")
 const Balance = preload("res://training_balance.gd")
 const Progression = preload("res://progression.gd")
@@ -12,6 +13,7 @@ const TOPICS = [
 	["stats","Как твои успехи?"],
 	["goal","Какая у тебя следующая цель?"],
 	["personality","Расскажи о себе"],
+	["fight_style","Какой у тебя стиль боя?"],
 	["relationship","Как мы с тобой ладим?"],
 	["together","Потренируемся вместе?"],
 	["advice","Дай совет по тренировкам"],
@@ -198,6 +200,8 @@ func ask(topic: String) -> void:
 		response.text="Моя цель: "+str(data.get("goal",social.goal_text(p)))+". Тренируюсь под неё, когда хватает сил."
 	elif topic=="personality":
 		response.text=str(social.CHARACTERS[role])+". "+str(social.HABITS[role])+"."
+	elif topic=="fight_style":
+		response.text="Мой стиль — «"+FightPersonalities.title(p,target_id)+"».\n"+FightPersonalities.description(p,target_id)
 	elif topic=="relationship":
 		var rel: Dictionary=data.get("relation",{})
 		response.text="Доверие: %d/100 · Уважение: %d/100 · Соперничество: %d/100\nВстреч: %d · Совместных подходов: %d\nТвои победы: %d · Поражения: %d · Ничьи: %d" % [int(rel.get("trust",0)),int(rel.get("respect",0)),int(rel.get("rivalry",0)),int(rel.get("meetings",0)),int(rel.get("shared",0)),int(rel.get("wins",0)),int(rel.get("losses",0)),int(rel.get("draws",0))]

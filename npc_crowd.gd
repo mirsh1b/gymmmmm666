@@ -847,7 +847,7 @@ func conversation_data(id: int) -> Dictionary:
 	if state.size()!=19 or not actors[id].visible:
 		return {}
 	var a: Dictionary=agents[id] if authority else (owner_game.online_connection.npc_checkpoint[id] if online and owner_game.online_connection.npc_checkpoint.size()==COUNT else {})
-	return {"profile":roster[id],"state":state,"social":a,"relation":Social.relationship(roster[id],role_key()),"goal":Social.goal_text(roster[id])}
+	return {"id":id,"profile":roster[id],"state":state,"social":a,"relation":Social.relationship(roster[id],role_key()),"goal":Social.goal_text(roster[id])}
 
 func can_converse(id: int,point: Vector3,radius: float=2.4) -> bool:
 	return not conversation_data(id).is_empty() and actors[id].position.distance_to(point)<=radius

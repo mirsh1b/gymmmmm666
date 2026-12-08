@@ -38,7 +38,7 @@ func _run() -> void:
 		if started:
 			check(g.combat.active and not g.hud_root.visible and g.combat.hud.visible,"combat HUD isolation")
 			check(g.combat.network_position().is_equal_approx(old),"network position anchored")
-			check(g.combat.enemy_ai.style==int(g.combat.enemy_profile.style),"NPC style selected from profile")
+			check(g.combat.enemy_ai.personality_id>=0 and g.combat.enemy_ai.personality_id<30,"NPC individual style selected from roster")
 			check(g.combat.hud.enemy_style.text.contains(g.combat.enemy_ai.name_of_style().to_upper()),"style shown in HUD")
 			check(g.yard.combat_camera_active and g.combat.fight_camera.active,"camera owns match view")
 			check(g.combat.fight_audio.samples.size()==10 and g.combat.fight_audio.pool.size()==12,"cached sound bank and bounded pool")

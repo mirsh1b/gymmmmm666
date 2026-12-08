@@ -3,6 +3,7 @@ extends RefCounted
 # No access to input, no teleporting, no hidden bonuses. The AI sees delayed
 # snapshots of the opponent's visible actions, then commits to a decision.
 const Fighter = preload("res://combat_fighter.gd")
+const Personalities = preload("res://combat_personalities.gd")
 const NAMES = ["Новичок","Подвижный","Силовой","Давление","Контратакующий"]
 const DESCRIPTIONS = [
 	"Осторожный · простые атаки",
@@ -23,6 +24,15 @@ const STYLES = [
 const SAMPLE = 0.04
 var style := 0
 var config: Array = []
+var personality_id := -1
+var style_title := ""
+var style_description := ""
+var pause_factor := 1.0
+var counter_bias := 0.15
+var retreat_bias := 0.8
+var guard_patience := 1.0
+var rhythm := 1.0
+var advantage_pressure := 0.0
 var rng := RandomNumberGenerator.new()
 var clock := 0.0
 var sample_at := 0.0
@@ -50,7 +60,7 @@ var dodges := 0
 var rests := 0
 var intent := "Подход"
 
-func configure(profile: Dictionary, seed_value: int) -> void:
+func configure(profile: Dictionary, seed_value: int, slot: int = -1) -> void:
 	style = clampi(int(profile.get("style",0)),0,STYLES.size()-1)
 	config = STYLES[style].duplicate()
 	rng.seed = seed_value
@@ -59,6 +69,28 @@ func configure(profile: Dictionary, seed_value: int) -> void:
 	config[0] = clampf(float(config[0])+float(identity%7-3)*0.012,0.90,1.27)
 	config[1] = clampf(float(config[1])+float(identity%5-2)*0.008,0.12,0.31)
 	config[2] = clampf(float(config[2])+float(identity%9-4)*0.012,0.35,0.92)
+	personality_id = -1
+	style_title = NAMES[style]
+	style_description = DESCRIPTIONS[style]
+	pause_factor = 1.19 if style==0 else 1.0
+	counter_bias = 0.30 if style==4 else 0.15
+	retreat_bias = 0.8
+	guard_patience = 1.0
+	rhythm = 1.0
+	advantage_pressure = 0.0
+	if slot>=0 or str(profile.get("id","")).begins_with("district_"):
+		personality_id = Personalities.index_for(profile,slot)
+		var row: Array = Personalities.ROSTER[personality_id]
+		style_title = str(row[0])
+		style_description = str(row[1])
+		style = int(row[2])
+		config = row.slice(3,12)
+		pause_factor = float(row[12])
+		counter_bias = float(row[13])
+		retreat_bias = float(row[14])
+		guard_patience = float(row[15])
+		rhythm = float(row[16])
+		advantage_pressure = float(row[17])
 	clock = 0.0
 	sample_at = 0.0
 	history.clear()
@@ -86,7 +118,7 @@ func configure(profile: Dictionary, seed_value: int) -> void:
 	intent = "Подход"
 
 func name_of_style() -> String:
-	return NAMES[style]
+	return style_title
 
 func observe(other: Fighter, distance: float, dt: float) -> void:
 	if clock+0.00001>=sample_at:
@@ -120,8 +152,10 @@ func start_attack(own: Fighter, action: int, counter: bool) -> bool:
 	burst_left -= 1
 	# A series still has full mandatory Fighter recovery between blows.
 	var pause := rng.randf_range(0.10,0.25) if burst_left>0 else rng.randf_range(0.38,0.72)
-	if style==0:
+	if personality_id<0 and style==0:
 		pause += 0.19
+	elif personality_id>=0:
+		pause *= pause_factor
 	decision_at = clock+own.duration+pause
 	return true
 
@@ -198,7 +232,7 @@ func step(dt: float, own: Fighter, other: Fighter, pos: Vector3, target: Vector3
 					decision_at = clock+own.duration+0.12
 					return dodge_vector
 			if own.stamina>=maxf(5.0,block_cost+1.0):
-				guard_until = clock+remaining+rng.randf_range(0.10,0.22)
+				guard_until = clock+remaining+rng.randf_range(0.10,0.22)*guard_patience
 				blocks += 1
 				burst_left = 0
 				intent = "Блок"
@@ -208,10 +242,10 @@ func step(dt: float, own: Fighter, other: Fighter, pos: Vector3, target: Vector3
 	own.set_guard(false)
 	if resting:
 		intent = "Восстановление"
-		var escape := -forward*0.78+lateral*0.45 if distance<1.82 else lateral*0.42
+		var escape := -forward*retreat_bias+lateral*0.45 if distance<1.82 else lateral*0.42
 		return safe_move(escape,pos,center,radius)
 	if clock>=circle_until:
-		circle_until = clock+rng.randf_range(0.75,1.55)
+		circle_until = clock+rng.randf_range(0.75,1.55)*rhythm
 		if rng.randf()<0.33:
 			circle_side *= -1.0
 		lateral = Vector3.UP.cross(forward)*circle_side
@@ -229,7 +263,10 @@ func step(dt: float, own: Fighter, other: Fighter, pos: Vector3, target: Vector3
 		opponent_guard = bool(seen.guard)
 		var observed_age := float(seen.age)+clock-float(seen.time)
 		counter = int(seen.state) in [Fighter.QUICK,Fighter.HEAVY] and bool(seen.emitted) and observed_age<float(seen.duration)-0.07
-	var chance := float(config[2])+(0.30 if counter and style==4 else (0.15 if counter else 0.0))
+	var chance := float(config[2])+(counter_bias if counter else 0.0)
+	if personality_id>=0:
+		var lead := own.health/maxf(own.max_health,1.0)-other.health/maxf(other.max_health,1.0)
+		chance += advantage_pressure*clampf(lead,0.0,0.5)
 	if burst_left>0:
 		chance += 0.19
 	if opponent_guard:

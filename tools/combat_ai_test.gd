@@ -1,6 +1,9 @@
 extends SceneTree
 const AI = preload("res://combat_ai.gd")
 const Fighter = preload("res://combat_fighter.gd")
+const Personalities = preload("res://combat_personalities.gd")
+const Population = preload("res://district_population.gd")
+const Train = preload("res://npc_training.gd")
 var failures := 0
 const DT = 1.0/60.0
 
@@ -14,9 +17,9 @@ func check(ok: bool, message: String) -> void:
 
 # Identical stats, fixed spacing, scripted visible opponent; count actual
 # accepted actions, not merely attempted decisions. Repeat multiple seeds.
-func simulate(style: int, seed_value: int, seconds: float) -> Dictionary:
+func simulate(style: int, seed_value: int, seconds: float, slot: int = -1) -> Dictionary:
 	var ai := AI.new()
-	ai.configure({"style":style,"name":"Fixture"},seed_value)
+	ai.configure({"style":style,"name":"Fixture"},seed_value,slot)
 	var npc := Fighter.new()
 	var human := Fighter.new()
 	npc.configure({})
@@ -79,5 +82,31 @@ func _run() -> void:
 	check(ai.attacks==0,"no attacks outside reach")
 	ai.configure({"style":0},5)
 	check(ai.attacks==0 and ai.history.is_empty() and ai.seen.is_empty(),"round resets tactical memory")
+	var roster := Train.create_roster()
+	roster.append_array(Population.make_profiles())
+	check(roster.size()==30 and Personalities.ROSTER.size()==30,"all thirty residents have profiles")
+	var titles := {}
+	var signatures := {}
+	var results := {}
+	for slot in range(roster.size()):
+		var p: Dictionary = roster[slot]
+		ai.configure(p,77,slot)
+		check(ai.personality_id==slot,"stable roster identity")
+		var title := ai.name_of_style()
+		check(not titles.has(title),"unique style title")
+		titles[title]=true
+		var signature := str([ai.config,ai.pause_factor,ai.counter_bias,ai.retreat_bias,ai.guard_patience,ai.rhythm,ai.advantage_pressure])
+		check(not signatures.has(signature),"unique tactical parameters")
+		signatures[signature]=true
+		ai.configure(p,123,slot)
+		check(ai.name_of_style()==title and signature==str([ai.config,ai.pause_factor,ai.counter_bias,ai.retreat_bias,ai.guard_patience,ai.rhythm,ai.advantage_pressure]),"style stable across rounds")
+		if slot>=5:
+			ai.configure(p,42)
+			check(ai.personality_id==slot,"district ID stable without slot")
+		var result := simulate(int(p.style),77,45.0,slot)
+		check(int(result.attacks)>0,"individual NPC can attack")
+		results[str(result)]=true
+		print(slot," ",title," ",result)
+	check(results.size()==30,"all 30 tactical simulations have distinct event counts")
 	print("NPC combat AI failures: ",failures)
 	quit(0 if failures==0 else 1)
