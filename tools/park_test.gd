@@ -11,6 +11,7 @@ func _run() -> void:
 	var yard := Yard.new()
 	root.add_child(yard)
 	var park := yard.park
+	check(yard.rack_plates[0][0].material_override!=yard.rack_plates[0][1].material_override and yard.rack_plates[0][0].material_override!=yard.rack_plates[1][0].material_override,"Mutable weight plate materials stay independent")
 	check(park.instance_count > 500, "Park must include surrounding city and greenery")
 	check(park.paths.size() >= 8, "Walking circuit and connecting paths")
 	check(park.constrain(Vector3(100,0,-100)).is_equal_approx(Vector3(38,0,-32)), "Park movement bounds")
