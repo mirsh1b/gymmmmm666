@@ -80,6 +80,17 @@ def valid_save(data: object) -> bool:
         isinstance(k, str) and len(k) <= 40 and number(v, 0, 1e7) for k, v in records.items())
 
 
+PLATE_VALUES = (1.25, 2.5, 5, 10, 15, 20, 25, 30, 35, 40, 50)
+
+
+def clean_plates(value: object, weight: float) -> list | None:
+    if not isinstance(value, list) or len(value) > 5:
+        return None
+    if not all(type(v) in (int, float) and v in PLATE_VALUES for v in value):
+        return None
+    return value if 20 + 2 * sum(value) == weight and weight <= 300 else None
+
+
 def clean_state(s: object) -> list | None:
     # x,y,z,yaw,mounted,exercise,height,sway,form,mass,grip,failed,mount,
     # growth,hairstyle,airborne,walk_speed,reps,hold_time
@@ -143,6 +154,7 @@ class World:
             raise RuntimeError("Invalid keys.json; restore it rather than overwriting profiles")
         self.peers: dict[str, web.WebSocketResponse] = {}
         self.states: dict[str, list] = {}
+        self.player_plates: dict[str, list] = {}
         self.npc_members: set[str] = set()
         self.npc_owner = ""
         self.npc_profiles = load_json(data / "npc_profiles.json", [])
@@ -235,7 +247,7 @@ class World:
             self.peers[role] = ws
             claimed = True
             await ws.send_json({"type": "welcome", "role": role, "saves": profiles,
-                                "players": self.states, "count": len(self.peers)})
+                                "players": self.states, "player_plates": self.player_plates, "count": len(self.peers)})
             await self.broadcast({"type": "count", "count": len(self.peers)})
             last_state = 0.0
             async for msg in ws:
@@ -256,7 +268,12 @@ class World:
                         if state is not None:
                             last_state = now
                             self.states[role] = state
-                            await self.broadcast({"type": "state", "role": role, "state": state}, role)
+                            plates = clean_plates(data.get("plates"), state[9]) if state[4] == 1 and state[5] == 6 else None
+                            if plates is None:
+                                self.player_plates.pop(role, None)
+                            else:
+                                self.player_plates[role] = plates
+                            await self.broadcast({"type": "state", "role": role, "state": state, "plates": plates}, role)
                     elif kind == "record_board":
                         # Only the partner\'s public competition records, never their save or keys.
                         entries = []
@@ -279,6 +296,7 @@ class World:
                     elif kind == "leave_world":
                         await self.npc_leave(role)
                         self.states.pop(role, None)
+                        self.player_plates.pop(role, None)
                         await self.broadcast({"type": "left", "role": role}, role)
                     elif kind in ("save", "delete"):
                         slot = data.get("slot")
@@ -302,6 +320,7 @@ class World:
             if claimed:
                 self.peers.pop(role, None)
                 self.states.pop(role, None)
+                self.player_plates.pop(role, None)
                 await self.npc_leave(role)
                 await self.broadcast({"type": "left", "role": role})
                 await self.broadcast({"type": "count", "count": len(self.peers)})

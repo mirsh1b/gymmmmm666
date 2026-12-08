@@ -171,7 +171,15 @@ var mounted := false
 var mount_blend := 0.0
 var mount_from := Vector3.ZERO
 var last_e := false
+const PlateLoad = preload("res://plate_load.gd")
 var bench_weight := 50.0
+var bench_stack: Array = [15.0]
+var bench_plate_panel: VBoxContainer
+var bench_plate_select: OptionButton
+var bench_plate_summary: Label
+var bench_add: Button
+var bench_remove: Button
+var bench_clear: Button
 var grip_button: Button
 var interact_button: Button
 var body_label: Label
@@ -240,6 +248,7 @@ func _ready() -> void:
 		walk_pos.x = 1.6
 	athlete.position = walk_pos
 	athlete.anatomical_model.set_hairstyle(hairstyle)
+	athlete.set_bench_stack(bench_stack,bench_weight)
 	courtyard_audio = YardAudio.new()
 	add_child(courtyard_audio)
 	build_hud()
@@ -458,6 +467,8 @@ func update_racks() -> void:
 	var occupied := all_occupied_stations()
 	if mounted and station_id >= 0:
 		occupied.append(station_id)
+		if exercise==6:
+			yard.set_rack_stack(0 if station_id==2 else 1,bench_stack)
 	yard.update_bench_racks(occupied)
 
 func nearby_station_hint(id: int) -> String:
@@ -496,7 +507,10 @@ func mount_here() -> void:
 	mount_from = athlete.position
 	athlete.rotation = Vector3.ZERO
 	reset_set()
-	mass = bench_weight if exercise == 6 else mass
+	if exercise==6:
+		bench_stack=PlateLoad.restore(bench_stack,bench_weight)
+		mass=PlateLoad.total(bench_stack)
+		athlete.set_bench_stack(bench_stack,mass)
 	update_racks()
 	message = "Занимаешь исходное положение."
 
@@ -550,6 +564,7 @@ func toggle_mount() -> void:
 		grip=0
 		if exercise==6:
 			bench_weight=mass
+			bench_stack=PlateLoad.for_weight(bench_weight)
 		duel.phase="player"
 		mount_here()
 		message="Твоя попытка! Обычное управление, один чистый подход."
@@ -660,6 +675,7 @@ func _process(delta: float) -> void:
 			add_child(remote)
 			remote_players[id] = remote
 		remote_players[id].set_snapshot(online_connection.players[id], str(id))
+		remote_players[id].actor.set_bench_stack(online_connection.player_plates.get(id,null),float(online_connection.players[id][9]))
 	var p := athlete.position
 	var airborne := -1.0
 	if exercise in [7,8] and trick_phase == 1 and mounted:
@@ -670,7 +686,7 @@ func _process(delta: float) -> void:
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
 		mass, grip, int(bench_failed), clampf(mount_blend, 0.0, 1.0), growth,
 		hairstyle, airborne, walking, reps, hold_time
-	]})
+	], "plates": bench_stack if mounted and exercise==6 else []})
 
 func _physics_process(delta: float) -> void:
 	if not session_ready:
@@ -1258,24 +1274,43 @@ func weight_available() -> bool:
 func change_weight(direction: int) -> void:
 	if str(npc_crowd.duel.get("phase",""))=="player":
 		return
-	if not mounted or exercise >= 7:
+	if not mounted or exercise >= 7 or exercise==6:
 		return
 	if not weight_available():
 		message = "Сначала освой упражнение без веса."
 		return
 	finish_set()
-	if exercise == 6:
-		bench_weight = clampf(bench_weight + direction * 2.5, 20.0, Balance.max_weight(6))
-		mass = bench_weight
-	else:
-		mass = clampf(mass + direction * 2.5, 0.0, Balance.max_weight(exercise))
+	mass = clampf(mass + direction * 2.5, 0.0, Balance.max_weight(exercise))
 	courtyard_audio.play_at("metal", athlete.position + Vector3(0,0.8,0), -9.0)
+	refresh_hud()
+
+func edit_bench_plates(action: int) -> void:
+	if not mounted or exercise!=6 or active or failed or str(npc_crowd.duel.get("phase",""))=="player":
+		return
+	var value := float(PlateLoad.VALUES[bench_plate_select.selected])
+	if action==1:
+		if not PlateLoad.can_add(bench_stack,value):
+			return
+		bench_stack.append(value)
+	elif action==-1:
+		if bench_stack.is_empty():
+			return
+		bench_stack.pop_back()
+	else:
+		bench_stack.clear()
+	bench_weight=PlateLoad.total(bench_stack)
+	mass=bench_weight
+	athlete.set_bench_stack(bench_stack,mass)
+	update_racks()
+	courtyard_audio.play_at("metal",athlete.position+Vector3(0,0.8,0),-9.0)
+	message="Штанга: %.1f кг · %d/10 блинов" % [mass,bench_stack.size()*2]
+	save_game()
 	refresh_hud()
 
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 10, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
+	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1313,6 +1348,8 @@ func load_game() -> void:
 		recent_grip = clampf(float(data.get("recent_grip", 0.0)), 0.0, 48.0)
 		recent_power = clampf(float(data.get("recent_power", 0.0)), 0.0, 48.0)
 		bench_weight = clampf(float(data.get("bench_weight", 50.0)), 20.0, Balance.max_weight(6))
+		bench_stack=PlateLoad.restore(data.get("bench_plates",null),bench_weight)
+		bench_weight=PlateLoad.total(bench_stack)
 		if data.get("mastered", []) is Array:
 			for i in range(mini(Balance.EXERCISE_COUNT, data.get("mastered", []).size())):
 				mastered[i] = bool(data["mastered"][i])
@@ -1702,6 +1739,19 @@ func build_hud() -> void:
 	weight_text = label(row, "0 кг", 17)
 	weight_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	plus = button(row, "+", change_weight.bind(1))
+	bench_plate_panel=VBoxContainer.new()
+	left.add_child(bench_plate_panel)
+	bench_plate_summary=label(bench_plate_panel,"",14)
+	bench_plate_select=OptionButton.new()
+	for value in PlateLoad.VALUES:
+		bench_plate_select.add_item("2 × "+str(value)+" кг")
+	bench_plate_select.select(2)
+	bench_plate_panel.add_child(bench_plate_select)
+	bench_plate_select.item_selected.connect(func(_index: int): refresh_hud())
+	bench_add=button(bench_plate_panel,"Надеть пару (+2 блина)",edit_bench_plates.bind(1))
+	bench_remove=button(bench_plate_panel,"Снять крайнюю пару",edit_bench_plates.bind(-1))
+	bench_clear=button(bench_plate_panel,"Снять все · гриф 20 кг",edit_bench_plates.bind(0))
+	bench_plate_panel.hide()
 	button(left, "Завершить подход", finish_set)
 	button(left, "Слезть и отдохнуть", rest)
 	button(left, "Сохранить и выйти", leave_to_menu)
@@ -2036,7 +2086,15 @@ func refresh_hud() -> void:
 	counter.visible = mounted
 	effort_controls.visible = mounted and death_time <= 0.0
 	free_controls.visible = watch_id<0 and not mounted and death_time <= 0.0 and slip_time <= 0.0
-	weight_row.visible = exercise < 7
+	weight_row.visible = exercise < 7 and exercise!=6
+	bench_plate_panel.visible=mounted and exercise==6
+	if bench_plate_panel.visible:
+		bench_plate_summary.text="ШТАНГА %.1f кг · %d/10 блинов\nГриф 20 кг · %s" % [mass,bench_stack.size()*2,PlateLoad.format_stack(bench_stack)]
+		var locked := active or failed or str(npc_crowd.duel.get("phase",""))=="player"
+		bench_plate_select.disabled=locked
+		bench_add.disabled=locked or not PlateLoad.can_add(bench_stack,float(PlateLoad.VALUES[bench_plate_select.selected]))
+		bench_remove.disabled=locked or bench_stack.is_empty()
+		bench_clear.disabled=bench_remove.disabled
 	floor_button.visible = not mounted and death_time <= 0.0
 	rest_button.visible = not mounted and death_time <= 0.0
 	respawn_text.visible = death_time > 0.0

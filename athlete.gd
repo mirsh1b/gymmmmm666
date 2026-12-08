@@ -37,6 +37,9 @@ var fall_source: Dictionary = {}
 var return_time: float = 0.0
 var return_mode: int = -1
 var return_grip: int = 0
+const PlateLoad = preload("res://plate_load.gd")
+var bench_stack: Array = []
+var bench_stack_explicit := false
 var plate_signature := -1.0
 var hanging_signature := -1.0
 var vest: Node3D
@@ -123,10 +126,10 @@ func _ready() -> void:
 			make_part("abs" + str(i) + suffix, skin_light)
 	bar = Node3D.new()
 	add_child(bar)
-	var rod := cylinder(bar, 0.014, 2.42, Color("#bfc8cc"))
+	var rod := cylinder(bar, 0.014, PlateLoad.BAR_LENGTH, Color("#bfc8cc"))
 	rod.rotation_degrees.z = 90
 	for sign_value in [-1, 1]:
-		for i in range(10):
+		for i in range(PlateLoad.MAX_PAIRS):
 			var plate := cylinder(bar, 0.20, 0.065, Color("#30383d"))
 			plate.rotation_degrees.z = 90
 			plate.position.x = sign_value * (0.75 + i * 0.066)
@@ -964,32 +967,17 @@ func layout_hanging_plates(total: float) -> void:
 	chain.position.z = -cursor * 0.5
 
 # Standard plate combinations per side; every 2.5 kg increment changes the stack.
+func set_bench_stack(stack: Variant,weight: float) -> void:
+	var explicit := PlateLoad.matches(stack,weight)
+	var next: Array=stack.duplicate() if explicit else []
+	if bench_stack_explicit!=explicit or bench_stack!=next:
+		bench_stack_explicit=explicit
+		bench_stack=next
+		plate_signature=-1.0
+
 func layout_plates(total: float) -> void:
-	var remaining := maxf(0.0, (total - 20.0) * 0.5)
-	var denominations := [25.0, 20.0, 15.0, 10.0, 5.0, 2.5, 1.25]
-	var colors := [Color("#c34338"), Color("#365caa"), Color("#d3ae3a"), Color("#367c58"), Color("#e0e0d9"), Color("#414951"), Color("#8d9496")]
-	var radii := [0.225, 0.225, 0.20, 0.17, 0.13, 0.095, 0.075]
-	var widths := [0.077, 0.067, 0.054, 0.043, 0.030, 0.022, 0.015]
-	var stack: Array[int] = []
-	for k in range(denominations.size()):
-		while remaining + 0.001 >= float(denominations[k]):
-			stack.append(k)
-			remaining -= float(denominations[k])
-	for side in range(2):
-		var cursor := 0.70
-		for i in range(10):
-			var plate: MeshInstance3D = plates[side * 10 + i]
-			plate.visible = i < stack.size()
-			if plate.visible:
-				var k: int = stack[i]
-				var mesh: CylinderMesh = plate.mesh as CylinderMesh
-				mesh.top_radius = float(radii[k])
-				mesh.bottom_radius = float(radii[k])
-				mesh.height = float(widths[k])
-				var mat: StandardMaterial3D = plate.material_override as StandardMaterial3D
-				mat.albedo_color = colors[k]
-				plate.position.x = (-1.0 if side == 0 else 1.0) * (cursor + mesh.height * 0.5)
-				cursor += mesh.height + 0.004
+	var stack := bench_stack if bench_stack_explicit and PlateLoad.matches(bench_stack,total) else PlateLoad.for_weight(total)
+	PlateLoad.layout(plates,stack)
 
 # Cache both launch and catch from the actual pose solver.
 func airborne_pose(progress: float, muscles: Array, full_turn: bool = true) -> void:
