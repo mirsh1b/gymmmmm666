@@ -199,7 +199,7 @@ func ask(topic: String) -> void:
 	elif topic=="goal":
 		response.text="Моя цель: "+str(data.get("goal",social.goal_text(p)))+". Тренируюсь под неё, когда хватает сил."
 	elif topic=="personality":
-		response.text=str(social.CHARACTERS[role])+". "+str(social.HABITS[role])+"."
+		response.text=str(p.get("personality",social.CHARACTERS[role]))+". "+str(social.HABITS[role])+"."
 	elif topic=="fight_style":
 		response.text="Мой стиль — «"+FightPersonalities.title(p,target_id)+"».\n"+FightPersonalities.description(p,target_id)
 	elif topic=="relationship":
@@ -331,6 +331,12 @@ static func answer(p: Dictionary,state: Array,own: Dictionary,topic: String,chat
 			if tired>=55.0:
 				return "Подзабился сегодня. Сейчас бы восстановиться, а потом продолжить."
 			var replies := ["Нормально, тренировку продолжаю. Удачи тебе с подходами!","В этом дворе хорошо заниматься. Интересно, кто из нас первым поставит следующий рекорд.","Не спешу. Главное — чистые повторения и регулярность."]
+			match str(p.get("home","workout")):
+				"boxing": replies=["В клубе сегодня работаю над движением.","Сначала разминка, потом силовые. Не всё решает сила.","После тренировки ещё немного пройдусь."]
+				"gym": replies=["Сегодня хочу качественно поработать на силу.","Между тяжёлыми подходами отдыхаю подольше.","Слежу за техникой, а не только за весом."]
+				"west_gang","east_gang": replies=["Пройдусь по кварталу, потом вернусь к тренировке.","С ребятами часто встречаемся здесь.","Держу себя в форме, но не гонюсь за каждым рекордом."]
+				"peace_park","north_square","central_square","street": replies=["Люблю гулять по району. Иногда захожу потренироваться.","Сегодня без спешки, ещё немного прогуляюсь.","Здесь всегда есть с кем поговорить."]
+				"arena": replies=["Интересно посмотреть, кто сегодня в форме.","Слежу за честными поединками.","После прогулки тоже потренируюсь."]
 			return str(replies[chat_turn%replies.size()])
 		_:
 			return "Привет! Я %s, %s. %s" % [str(p.get("name","спортсмен")),str(p.get("role",Train.STYLES[role])).to_lower(),"Я сейчас в подходе, но можешь посмотреть мои результаты." if state.size()==19 and int(state[4])==1 else "Что хочешь узнать?"]
