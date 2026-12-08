@@ -1,0 +1,96 @@
+extends RefCounted
+# Small rest-space anatomical contour pass layered over the shared base mesh.
+# This is deliberately separate from growth morphs: it refines the silhouette
+# at every body size without changing bind anchors, rig lengths or save data.
+static func bell(v: float,c: float,w: float) -> float:
+	var q: float=(v-c)/maxf(w,0.0001)
+	return exp(-q*q)
+
+static func torso(p: Vector3,development: float) -> Vector3:
+	var x: float=absf(p.x)
+	var y: float=p.y
+	var z: float=p.z
+	var front: float=1.0-smoothstep(-0.070,-0.010,z)
+	var rear: float=smoothstep(0.010,0.065,z)
+	var trunk: float=1.0-smoothstep(0.185,0.255,x)
+	var pec: float=bell(x,0.108,0.082)*bell(y,1.332,0.105)*front*trunk
+	var clavicular: float=bell(x,0.112,0.075)*bell(y,1.405-0.16*x,0.040)*front*trunk
+	var pec_edge: float=bell(x,0.108,0.086)*bell(y,1.252+0.20*x,0.012)*front
+	var sternum: float=bell(x,0.0,0.012)*bell(y,1.335,0.080)*front
+	var abs_gate: float=smoothstep(0.985,1.025,y)*(1.0-smoothstep(1.215,1.255,y))*front*trunk
+	var abs_rows: float=bell(y,1.045,0.027)+bell(y,1.105,0.027)+bell(y,1.165,0.026)+0.65*bell(y,1.211,0.022)
+	var abs_center: float=bell(x,0.052,0.043)
+	var abs_separation: float=bell(y,1.075+0.07*x,0.009)+bell(y,1.135+0.07*x,0.009)+0.7*bell(y,1.193+0.08*x,0.009)
+	var linea: float=bell(x,0.0,0.010)
+	var oblique: float=bell(x,0.151,0.047)*bell(y,1.105,0.105)*trunk
+	var serr_axis: float=y+0.55*(x-0.15)
+	var serratus: float=bell(x,0.166,0.034)*front*trunk*(bell(serr_axis,1.174,0.017)+0.9*bell(serr_axis,1.218,0.017)+0.7*bell(serr_axis,1.260,0.016))
+	var lat: float=bell(x,0.153,0.080)*bell(y,1.235,0.140)*rear*trunk
+	var trap: float=bell(x,0.083,0.078)*bell(y,1.425,0.078)*rear
+	var scapula: float=bell(x,0.112,0.058)*bell(y,1.365-0.20*x,0.050)*rear
+	var erector: float=bell(x,0.037,0.024)*bell(y,1.13,0.135)*rear
+	var lateral: float=signf(p.x)
+	var depth: float=signf(z)
+	var strength: float=development
+	return Vector3(
+		lateral*(0.0030*pec+0.0035*lat+0.0025*oblique),
+		0.0025*trap,
+		depth*strength*(0.0058*pec+0.0015*clavicular-0.0010*pec_edge-0.0010*sternum+0.0028*abs_gate*abs_rows*abs_center-0.0010*abs_gate*abs_separation-0.0008*abs_gate*linea+0.0022*serratus+0.0040*lat+0.0030*trap+0.0018*scapula+0.0018*erector))
+
+static func limb(p: Vector3,a: Vector3,b: Vector3,kind: int,development: float) -> Vector3:
+	var axis: Vector3=(b-a).normalized()
+	var length: float=a.distance_to(b)
+	var t: float=clampf((p-a).dot(axis)/maxf(length,0.0001),0.0,1.0)
+	var radial: Vector3=p-a-axis*(p-a).dot(axis)
+	var radius: float=radial.length()
+	if radius<0.0001:
+		return Vector3.ZERO
+	var direction: Vector3=radial/radius
+	var front_axis: Vector3=(Vector3.FORWARD-axis*Vector3.FORWARD.dot(axis)).normalized()
+	if front_axis.length_squared()<0.0001:
+		front_axis=Vector3.RIGHT
+	var front: float=direction.dot(front_axis)
+	var side: float=absf(direction.dot(axis.cross(front_axis).normalized()))
+	var taper: float=smoothstep(0.10,0.28,t)*(1.0-smoothstep(0.72,0.94,t))
+	var belly: float=0.0
+	match kind:
+		0:
+			var biceps: float=bell(t,0.47,0.26)*maxf(front,0.0)*(0.8+0.2*side)
+			var triceps: float=bell(t,0.44,0.28)*maxf(-front,0.0)*(0.8+0.2*side)
+			var brachialis: float=bell(t,0.62,0.20)*maxf(front,0.0)*side
+			belly=0.0038*biceps+0.0035*triceps+0.0018*brachialis
+		1:
+			var flexors: float=bell(t,0.44,0.27)*maxf(front,0.0)
+			var extensors: float=bell(t,0.46,0.28)*maxf(-front,0.0)
+			belly=0.0020*flexors+0.0019*extensors
+		2:
+			var quads: float=bell(t,0.44,0.30)*maxf(front,0.0)
+			var hamstrings: float=bell(t,0.43,0.30)*maxf(-front,0.0)
+			var vastus_medialis: float=bell(t,0.68,0.19)*maxf(front,0.0)*(1.0-0.25*side)
+			belly=0.0042*quads+0.0025*hamstrings+0.0018*vastus_medialis
+		3:
+			var gastroc: float=bell(t,0.34,0.25)*maxf(-front,0.0)
+			var soleus: float=bell(t,0.57,0.23)*maxf(-front,0.0)
+			belly=0.0030*gastroc+0.0016*soleus
+	var joint_fade: float=1.0-smoothstep(0.82,1.0,t)
+	return direction*belly*taper*joint_fade*development
+
+static func offset(p: Vector3,bone: int,development: float) -> Vector3:
+	var d:=clampf(development,0.0,1.0)
+	if d<=0.0:
+		return Vector3.ZERO
+	match bone:
+		0:
+			if p.y<0.86 or p.y>1.50:
+				return Vector3.ZERO
+			return torso(p,d)
+		2,8:
+			return limb(p,Vector3(0.1916056,1.4251211,-0.0218080),Vector3(0.3617634,1.2300166,-0.0195768),0,d)
+		3,9:
+			return limb(p,Vector3(0.3617634,1.2300166,-0.0195768),Vector3(0.4971487,1.1012613,-0.2106007),1,d)
+		5,11:
+			return limb(p,Vector3(0.1117661,0.9503302,0.0038998),Vector3(0.1553082,0.5164645,-0.0313106),2,d)
+		6,12:
+			return limb(p,Vector3(0.1553082,0.5164645,-0.0313106),Vector3(0.1999373,0.0736461,-0.0192598),3,d)
+		_:
+			return Vector3.ZERO

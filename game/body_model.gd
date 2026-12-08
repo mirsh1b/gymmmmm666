@@ -752,6 +752,7 @@ func build_morph_vertices(key: Array,threaded: bool) -> Array:
 	job.face_blends=face_blends
 	job.bone_weights=bone_weights
 	job.bone_indices=bone_indices
+	job.tints=tints
 	job.rest_a=rest_a
 	job.rest_b=rest_b
 	job.face_profile=face_profile

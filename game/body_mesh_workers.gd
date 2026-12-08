@@ -3,6 +3,7 @@ extends RefCounted
 # group; each worker writes one preallocated result slot with private arrays.
 const NpcFaces=preload("res://npc_faces.gd")
 const Heavy=preload("res://heavy_body_shape.gd")
+const BodySculpt=preload("res://body_surface_sculpt.gd")
 const CHUNK=1024
 var base_vertices: PackedVector3Array
 var mid_vertices: PackedVector3Array
@@ -11,6 +12,7 @@ var masks: Array
 var face_blends: PackedFloat64Array
 var bone_weights: PackedFloat32Array
 var bone_indices: PackedInt32Array
+var tints: PackedColorArray
 var rest_a: PackedVector3Array
 var rest_b: PackedVector3Array
 var face_profile: Array
@@ -24,6 +26,7 @@ var key: Array
 var amounts := PackedFloat64Array()
 var face_offsets := PackedVector3Array()
 var heavy_offsets := PackedVector3Array()
+var surface_sculpt_offsets := PackedVector3Array()
 var positions: PackedVector3Array
 var normals: PackedVector3Array
 var uv2: PackedVector2Array
@@ -128,6 +131,7 @@ func prepare_morph_inputs() -> void:
 	amounts.resize(count)
 	face_offsets.resize(count if face_identity>=0 else 0)
 	heavy_offsets.resize(count)
+\tsurface_sculpt_offsets.resize(count)
 	for i in range(count):
 		var mask: PackedFloat32Array=masks[i]
 		var amount: float=0.0
@@ -137,6 +141,15 @@ func prepare_morph_inputs() -> void:
 		var p: Vector3=base_vertices[i]
 		if face_identity>=0:
 			face_offsets[i]=NpcFaces.sculpt(p,face_profile)-p if p.y>1.545 and p.y<1.715 else Vector3.ZERO
+		# Subtle rest-space anatomy contour; skip cloth, face, hands and feet.
+		var development:=clampf(amount/1.6,0.25,1.0)
+		var sculpt:=Vector3.ZERO
+		for j in range(4):
+			var weight: float=bone_weights[i*4+j]
+			if weight>0.0:
+				sculpt+=BodySculpt.offset(p,bone_indices[i*4+j],development)*weight
+		var exposed: float=tints[i].a if i<tints.size() else 1.0
+		surface_sculpt_offsets[i]=sculpt*clampf(exposed,0.0,1.0)
 		if amount>1.0:
 			var extra:=Vector3.ZERO
 			for j in range(4):

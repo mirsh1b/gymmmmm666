@@ -85,6 +85,17 @@ func _run() -> void:
 	a.pose(0,1.0,0.0,1.0,0.0,g)
 	check(float(model.muscle_flex[11])>straight,"Biceps flex on actual pullup")
 	check(model.last_target_errors[0]<0.04 and model.last_target_errors[1]<0.04,"Grip remains stable")
+	# Rest-space contour checks for the new base-body sculpt layer.
+	const Sculpt=preload("res://body_surface_sculpt.gd")
+	var chest_sculpt: Vector3=Sculpt.offset(Vector3(0.105,1.33,-0.08),0,1.0)
+	var ab_sculpt: Vector3=Sculpt.offset(Vector3(0.052,1.105,-0.08),0,1.0)
+	var back_sculpt: Vector3=Sculpt.offset(Vector3(0.155,1.24,0.08),0,1.0)
+	check(chest_sculpt.z< -0.003,"Base sculpt adds a distinct pectoral surface plane")
+	check(ab_sculpt.z< -0.001,"Base sculpt gives the rectus abdominis physical relief")
+	check(back_sculpt.z>0.002,"Base sculpt refines latissimus surface from the rear")
+	check(Sculpt.offset(Vector3(0.5,1.1,0),4,1.0)==Vector3.ZERO,"Base sculpt never changes hands")
+	check(Sculpt.offset(Vector3(0.5,0.05,0),7,1.0)==Vector3.ZERO,"Base sculpt never changes feet")
+	check(Sculpt.offset(Vector3(0.0,1.66,0),0,1.0)==Vector3.ZERO,"Base sculpt leaves the head and face untouched")
 	var maxed: Array=[1.6,1.6,1.6,1.6,1.6,1.6]
 	var previous: Array=[1.0,1.0,1.0,1.0,1.0,1.0]
 	check(is_equal_approx(P.Balance.body_mass(previous),100.0),"Existing 100 kg saves keep mass")
