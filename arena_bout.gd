@@ -44,6 +44,7 @@ func setup(parent: Node, slot: int,pair: Array,roster: Array,seed_value: int,exp
 		actor.rotation.y=-PI*0.5 if i==0 else PI*0.5
 		actor.anatomical_model.set_hairstyle(int(p.hair))
 		actor.anatomical_model.set_outfit(p.outfit)
+		actor.set_meta("boxing_arena_center",center)
 		actor.walk(0.0,0.0,p.growth)
 		actors.append(actor)
 	for i in range(2):

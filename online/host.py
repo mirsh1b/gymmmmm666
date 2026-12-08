@@ -19,7 +19,7 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
-WORLD_SYNC = 7
+WORLD_SYNC = 8
 ARENA_CENTERS = (44.5, 51.5)
 ARENA_LEASE = 12.0
 NPC_LEASE_SECONDS = 12.0

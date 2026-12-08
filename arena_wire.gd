@@ -43,7 +43,7 @@ static func direction_mix(a: Vector3,b: Vector3,w: float) -> Vector3:
 	return value.normalized() if value.length_squared()>0.0001 else b.normalized()
 
 static func blend_gait(from: Dictionary,to: Dictionary,w: float) -> Dictionary:
-	if from.is_empty() or to.is_empty():
+	if from.is_empty() or to.is_empty() or not from.has("hand_axes") or not from.has("arm_poles") or not from.has("hand_palms") or not from.has("foot_yaws"):
 		return to
 	var g:=to.duplicate(true)
 	for key in ["pelvis_yaw","pelvis_roll","head_yaw","curl"]:

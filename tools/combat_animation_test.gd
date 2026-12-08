@@ -245,6 +245,18 @@ func _run() -> void:
 	for i in range(12):
 		Pose.pose(actor,fighter,muscles,0.0,0.0,1.0/60.0,1.0,0.0)
 	check(contact_rig.hand_contacts[1].is_empty(),"Contact constraint releases automatically")
+	# Actual ring rope collision with an overlapping head sphere.
+	contact_rig.set_ring(Vector3.ZERO,3.2)
+	contact_rig.frame=Transform3D.IDENTITY
+	contact_rig.points[2]=Vector3(3.13,0.85,0.0)
+	contact_rig.old[2]=Vector3(3.0,0.85,0.0)
+	contact_rig.ring_contact(2)
+	check(contact_rig.ring_contact_count>0 and contact_rig.points[2].x<3.03,"Physical head is kept outside ring rope")
+	contact_rig.points[2]=Vector3(0,0.85,3.13)
+	contact_rig.old[2]=Vector3(0,0.85,3.0)
+	var count: int=contact_rig.ring_contact_count
+	contact_rig.ring_contact(2)
+	check(contact_rig.ring_contact_count==count,"Ring entry stays open")
 	actor.queue_free()
 	await process_frame
 	print("Combat animation tests: ",failures," failures")
