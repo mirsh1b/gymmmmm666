@@ -20,6 +20,9 @@ py -3 tools\launch_pc.py
 if errorlevel 1 goto failed
 goto done
 :packaged
+if not exist "%GAME_DIR%\Dvor.pck" if exist "%GAME_DIR%\version.txt" (
+    echo WARNING: Dvor.pck is missing. Extract the entire archive if the game fails to open.
+)
 if not exist "%GAME_DIR%\DvorServer.exe" echo DvorServer.exe missing. Hosting is unavailable; guest and offline play are available.
 start "" /D "%GAME_DIR%" "%GAME_DIR%\Dvor.exe" --log-file "%GAME_DIR%\dvor-session.log"
 if errorlevel 1 goto failed

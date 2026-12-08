@@ -284,6 +284,20 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         restored=World(self.world.data,self.world.builds)
         self.assertEqual(restored.npc_checkpoint,checkpoint)
         self.assertEqual(restored.weather,2)
+        profile_path = self.world.data / "npc_profiles.json"
+        world_path = self.world.data / "world_sync.json"
+        profile_path.write_text("{broken", encoding="utf-8")
+        recovered = World(self.world.data, self.world.builds)
+        self.assertEqual(recovered.npc_checkpoint, checkpoint)
+        self.assertTrue(list(self.world.data.glob("npc_profiles.corrupt-*.json")))
+        profile_path.write_text(json.dumps(profiles), encoding="utf-8")
+        world_path.write_text("{broken", encoding="utf-8")
+        recovered = World(self.world.data, self.world.builds)
+        self.assertEqual(recovered.npc_profiles, profiles)
+        self.assertTrue(list(self.world.data.glob("world_sync.corrupt-*.json")))
+        profile_path.write_text("{broken", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            World(self.world.data, self.world.builds)
         await host.close()
         await guest.close()
 
@@ -330,6 +344,10 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
             await host.send_json({"type":"save","slot":0,"data":data,"op":op})
             await until(host,"saved")
         path=self.world.profile_path("host",0)
+        # Simulate the same operation replayed after its reply was lost.
+        await host.send_json({"type":"save","slot":0,"data":second,"op":2})
+        await until(host,"saved")
+        self.assertEqual(json.loads(path.with_suffix(".json.bak").read_text()),first)
         self.assertEqual(self.world.profiles("host")[0],second)
         path.write_text("{broken",encoding="utf-8")
         self.assertEqual(self.world.profiles("host")[0],first)

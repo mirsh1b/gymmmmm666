@@ -18,6 +18,7 @@ func _run() -> void:
 		net.connect_browser()
 		check(not net.connecting and not net.ready_online,"Desktop startup must not access the browser bridge")
 	net.handle_packet({"type":"welcome","world_sync":Client.WORLD_SYNC,"role":"host","saves":[{"strength":[32,32,32,32,32,32]},null,null]})
+	check(not net.heartbeat_supported,"Legacy server does not trigger application heartbeat timeouts")
 	var old: Dictionary=net.confirmed_saves[0].duplicate(true)
 	var newer := {"strength":[45,45,45,45,45,45]}
 	net.pending_operations[1]={"slot":0,"data":newer}

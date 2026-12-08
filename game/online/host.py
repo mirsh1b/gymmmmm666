@@ -79,6 +79,9 @@ def write_profile(path: Path, data: dict) -> None:
         except (OSError,ValueError):
             previous=None
         if valid_save(previous):
+            # Replay of a committed save must preserve the last distinct backup.
+            if previous == data:
+                return
             atomic_json(path.with_suffix(".json.bak"),previous)
     atomic_json(path,data)
 
@@ -448,7 +451,14 @@ class World:
         self.rack_revision = 0
         self.weather_revision = 0
         self.npc_owner = ""
-        self.npc_profiles = load_json(data / "npc_profiles.json", [])
+        profile_path = data / "npc_profiles.json"
+        world_path = data / "world_sync.json"
+        damaged_snapshots = []
+        try:
+            self.npc_profiles = load_json(profile_path, [])
+        except (OSError, ValueError):
+            damaged_snapshots.append(profile_path)
+            self.npc_profiles = []
         self.npc_states: list = []
         self.npc_saved_at = 0.0
         self.npc_epoch = 0
@@ -460,7 +470,11 @@ class World:
         self.player_stations: dict[str, int] = {}
         self.player_motion: dict[str, dict] = {}
         self.rack_stacks = [[15],[15],[15]]
-        saved_world = load_json(data / "world_sync.json", {})
+        try:
+            saved_world = load_json(world_path, {})
+        except (OSError, ValueError):
+            damaged_snapshots.append(world_path)
+            saved_world = {}
         self.weather = int(saved_world.get("weather", 0)) if isinstance(saved_world,dict) and number(saved_world.get("weather",0),0,2) else 0
         racks = saved_world.get("racks") if isinstance(saved_world,dict) else None
         if isinstance(racks,list) and len(racks) in (2,3) and all(isinstance(v,list) and len(v)<=5 and all(type(n) in (int,float) and n in PLATE_VALUES for n in v) and sum(v)<=140 for v in racks):
@@ -473,6 +487,14 @@ class World:
                 self.npc_checkpoint = saved_world["checkpoint"]
                 self.npc_stations = sorted({int(a["station"]) for a in self.npc_checkpoint
                                             if a["station"] >= 0 and a["phase"] in ("mount","train","exit","failed","fall")})
+        if damaged_snapshots:
+            if not valid_npcs(self.npc_profiles, True):
+                raise ValueError("NPC world snapshots are corrupt; restore server data before continuing.")
+            for damaged in damaged_snapshots:
+                # Do not silently overwrite the only evidence of a damaged file.
+                recovery = damaged.with_name(f"{damaged.stem}.corrupt-{time.time_ns()}.json")
+                shutil.copy2(damaged, recovery)
+                print("Recovered NPC roster; preserved damaged snapshot:", recovery.name, flush=True)
         self.current = ""
         pointer = builds / "current.txt"
         if pointer.exists():
@@ -738,7 +760,7 @@ class World:
             await ws.send_json({"type": "welcome", "role": role, "saves": profiles,
                                 "players": self.states, "outfits": self.outfits, "player_plates": self.player_plates,
                                 "player_stations":self.player_stations,"player_motion":self.player_motion,
-                                "world_sync":WORLD_SYNC,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
+                                "world_sync":WORLD_SYNC,"heartbeat":True,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
                                 "player_revision":self.player_revision,"rack_revision":self.rack_revision,
                                 "weather_revision":self.weather_revision})
             await self.broadcast({"type": "count", "count": len(self.peers)})

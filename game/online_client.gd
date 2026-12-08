@@ -65,6 +65,7 @@ const PING_INTERVAL: float = 3.0
 const PONG_TIMEOUT_MS: int = 20000
 const SAVE_ACK_TIMEOUT_MS: int = 12000
 var ping_clock: float = 0.0
+var heartbeat_supported: bool = false
 var last_pong_ms: int = 0
 
 func connect_browser() -> void:
@@ -149,6 +150,7 @@ func clear_world() -> void:
 	last_world_frame_ms=0
 	last_pong_ms=0
 	ping_clock=0.0
+	heartbeat_supported=false
 	world_warning=""
 	npc_epoch = -1
 	npc_sequence = -1
@@ -199,12 +201,13 @@ func _process(dt: float) -> void:
 		schedule_retry("Связь с сервером потеряна. Перезайди по исходной ссылке.")
 		return
 	if ready_online:
-		ping_clock+=dt
-		if ping_clock>=PING_INTERVAL:
-			ping_clock=0.0
-			send({"type":"ping"})
 		var now: int = Time.get_ticks_msec()
-		if last_pong_ms>0 and now-last_pong_ms>PONG_TIMEOUT_MS:
+		if heartbeat_supported:
+			ping_clock+=dt
+			if ping_clock>=PING_INTERVAL:
+				ping_clock=0.0
+				send({"type":"ping"})
+		if heartbeat_supported and last_pong_ms>0 and now-last_pong_ms>PONG_TIMEOUT_MS:
 			schedule_retry("Сервер перестал отвечать на проверку связи.")
 			return
 		if save_ack_expired(now):
@@ -273,6 +276,7 @@ func handle_packet(data: Dictionary) -> void:
 			player_plates=data.get("player_plates",{})
 			count = int(data.get("count", 1))
 			ready_online = true
+			heartbeat_supported=bool(data.get("heartbeat",false))
 			last_pong_ms=Time.get_ticks_msec()
 			ping_clock=PING_INTERVAL
 			connecting = false
