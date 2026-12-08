@@ -35,6 +35,19 @@ class ArenaTest(unittest.TestCase):
             self.assertFalse(w.arena_frame("host",data,now))
             self.assertTrue(w.arena_frame("guest",data,now))
             self.assertEqual(w.arena_packet()["slots"][1]["pulse"],1)
+            impact=[0.0,0.7,51.5,0.0,0.8,0.6,1,0,0,2]
+            data["impact"]=impact
+            self.assertTrue(w.arena_frame("guest",data,now))
+            self.assertEqual(w.arena_packet()["slots"][1]["impact"],impact)
+            bad_impact=impact.copy()
+            bad_impact[0]=4.0
+            data["impact"]=bad_impact
+            self.assertFalse(w.arena_frame("guest",data,now))
+            bad_impact=impact.copy()
+            bad_impact[6]=2
+            data["impact"]=bad_impact
+            self.assertFalse(w.arena_frame("guest",data,now))
+            data["impact"]=impact
             frame[0][6]=[1.6]*6
             frame[1][6]=[1.25]*6
             self.assertTrue(w.arena_frame("guest",data,now))
