@@ -2,6 +2,7 @@ extends Node
 signal connected
 signal connection_failed(reason: String)
 signal save_failed(reason: String)
+signal saves_confirmed
 signal roster_changed
 const PROTOCOL = 1
 var peer := WebSocketPeer.new()
@@ -17,6 +18,7 @@ var hello_sent := false
 var connecting := false
 var elapsed := 0.0
 var operation := 0
+var pending_operations: Dictionary = {}
 
 func connect_browser() -> void:
 	if not OS.has_feature("web"):
@@ -34,6 +36,9 @@ func connect_to_world(url: String, token: String, version: String) -> void:
 	key = token
 	build = version
 	peer = WebSocketPeer.new()
+	peer.inbound_buffer_size = 524288
+	peer.outbound_buffer_size = 524288
+	hello_sent = false
 	var err := peer.connect_to_url(url)
 	if err != OK:
 		connection_failed.emit("Не удалось подключиться: " + error_string(err))
@@ -49,12 +54,12 @@ func send(data: Dictionary) -> Error:
 func fail_connection(reason: String) -> void:
 	ready_online = false
 	connecting = false
-	status = reason
+	status = reason + (" Есть неподтверждённые сохранения." if not pending_operations.is_empty() else "")
 	players.clear()
 	count = 0
 	peer.close()
 	roster_changed.emit()
-	connection_failed.emit(reason)
+	connection_failed.emit(status)
 
 func _process(dt: float) -> void:
 	if not connecting and not ready_online:
@@ -101,6 +106,10 @@ func handle_packet(data: Dictionary) -> void:
 		"count":
 			count = int(data.get("count", 0))
 			roster_changed.emit()
+		"saved":
+			pending_operations.erase(int(data.get("op", -1)))
+			if pending_operations.is_empty():
+				saves_confirmed.emit()
 		"save_error":
 			save_failed.emit(str(data.get("message", "Ошибка сохранения на сервере.")))
 		"error":
@@ -115,6 +124,7 @@ func write_slot(slot: int, data: Dictionary) -> Error:
 	var err := send({"type": "save", "slot": slot, "op": operation, "data": snapshot})
 	if err == OK:
 		saves[slot] = snapshot
+		pending_operations[operation] = slot
 	return err
 
 func delete_slot(slot: int) -> Error:
@@ -124,6 +134,7 @@ func delete_slot(slot: int) -> Error:
 	var err := send({"type": "delete", "slot": slot, "op": operation})
 	if err == OK:
 		saves[slot] = null
+		pending_operations[operation] = slot
 	return err
 
 func leave_world() -> void:
