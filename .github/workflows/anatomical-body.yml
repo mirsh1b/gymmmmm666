@@ -51,7 +51,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y xvfb libgl1-mesa-dri
           mkdir -p anatomy-preview
-          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --resolution 1200x720 --script res://tools/anatomical_body_render.gd 2>&1 | tee /tmp/anatomy-render.log
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1200x720 --script res://tools/anatomical_body_render.gd 2>&1 | tee /tmp/anatomy-render.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/anatomy-render.log; then exit 1; fi
           test -s anatomy-preview/tones.png
           test -s anatomy-preview/pullup.png

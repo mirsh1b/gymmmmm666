@@ -64,7 +64,7 @@ void vertex() {
 	float soft=adipose*(waist*0.014+pec*0.005+thigh*0.006);
 	float exposed=1.0-smoothstep(1.50,1.56,y);
 	if (pants && y<0.80) exposed=0.0;
-	VERTEX+=NORMAL*clamp(volume+soft,-0.006,0.026)*exposed;
+	VERTEX+=NORMAL*clamp(volume+soft,-0.006,0.026)*exposed*COLOR.a;
 }
 
 float bell(float x, float center, float width) {
