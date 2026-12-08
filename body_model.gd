@@ -83,8 +83,11 @@ func _ready() -> void:
 	var binds: Skin = Skin.new()
 	for i in range(BONES.size()):
 		rig.add_bone(BONES[i])
-		rig.set_bone_rest(i, Transform3D.IDENTITY)
-		binds.add_bind(i, Transform3D.IDENTITY)
+		var rest: Transform3D = Transform3D(basis_along(rest_a[i],rest_b[i],Vector3.BACK),rest_a[i])
+		rig.set_bone_rest(i, rest)
+		rig.set_bone_pose_position(i,rest.origin)
+		rig.set_bone_pose_rotation(i,rest.basis.get_rotation_quaternion())
+		binds.add_bind(i, rest.affine_inverse())
 	body = MeshInstance3D.new()
 	body.name = "ContinuousBody"
 	add_child(body)
@@ -95,7 +98,7 @@ func _ready() -> void:
 	skin_mat.albedo_color = Color.WHITE
 	skin_mat.vertex_color_use_as_albedo = true
 	skin_mat.roughness = 0.60
-	skin_mat.specular = 0.35
+	skin_mat.metallic_specular = 0.35
 	skin_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material_slots.append(skin_mat)
 	var cloth: StandardMaterial3D = StandardMaterial3D.new()
@@ -252,21 +255,12 @@ func drive_bone(index: int, a: Vector3, b: Vector3, back: Vector3, stretch: bool
 	var source: Basis = basis_along(rest_a[index],rest_b[index],Vector3.BACK)
 	var target: Basis = basis_along(a,b,back)
 	var length_ratio: float = clampf(a.distance_to(b)/maxf(rest_a[index].distance_to(rest_b[index]),0.001),0.70,1.22) if stretch else 1.0
-	var local_scale: Basis = Basis.from_scale(Vector3(1.0,length_ratio,1.0))
-	var deformation: Basis = target*local_scale*source.transposed()
-	var offset: Vector3 = a-deformation*rest_a[index]
-	var t: Transform3D = Transform3D(deformation,offset)
-	# Root bones are independent; their poses are in mesh-local coordinates.
-	rig.set_bone_pose_position(index,t.origin)
-	rig.set_bone_pose_rotation(index,t.basis.orthonormalized().get_rotation_quaternion())
-	# Nonuniform stretch in source-space cannot be represented exactly by a
-	# single local-scale TRS. Prefer stable rotations and natural bone lengths.
-	rig.set_bone_pose_scale(index,Vector3.ONE)
-	var pure: Basis = target*source.transposed()
-	t = Transform3D(pure,a-pure*rest_a[index])
-	rig.set_bone_pose_position(index,t.origin)
-	rig.set_bone_pose_rotation(index,pure.get_rotation_quaternion())
-	return t
+	# Rest basis points along the anatomical bone; scale only along that axis.
+	rig.set_bone_pose_position(index,a)
+	rig.set_bone_pose_rotation(index,target.get_rotation_quaternion())
+	rig.set_bone_pose_scale(index,Vector3(1.0,length_ratio,1.0))
+	var deformation: Basis = target*Basis.from_scale(Vector3(1.0,length_ratio,1.0))*source.transposed()
+	return Transform3D(deformation,a-deformation*rest_a[index])
 
 func elbow(s: Vector3,h: Vector3,pole: Vector3) -> Vector3:
 	var d: Vector3 = h-s
@@ -287,7 +281,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	# The bench pose faces up. The prone exercises face down.
 	if exercise==6:
 		back = -back
-	var torso_t: Transform3D = drive_bone(0,hip,shoulder,back,false)
+	drive_bone(0,hip,shoulder,back)
 	var head_t: Transform3D = drive_bone(1,shoulder,head,back,false)
 	for i in range(eye_nodes.size()):
 		eye_nodes[i].transform = Transform3D(head_t.basis,head_t*eye_centers[i])
