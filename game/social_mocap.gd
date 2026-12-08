@@ -40,33 +40,35 @@ static func phase_for(kind: String,elapsed: float,duration: float) -> float:
 		# First captured descent, then hold the recorded seated frame; play
 		# the captured rising phase at the end of the actual rest.
 		var seated_phase:=0.56
-		if elapsed<0.9:
-			return seated_phase*clampf(elapsed/0.9,0.0,1.0)
-		if elapsed>duration-0.9:
-			return lerpf(seated_phase,1.0,clampf((elapsed-duration+0.9)/0.9,0.0,1.0))
+		var ramp:=minf(0.9,maxf(0.05,duration*0.45))
+		if elapsed<ramp:
+			return seated_phase*clampf(elapsed/ramp,0.0,1.0)
+		if elapsed>duration-ramp:
+			return lerpf(seated_phase,1.0,clampf((elapsed-duration+ramp)/ramp,0.0,1.0))
 		return seated_phase
-	if kind=="water":
-		return clampf(elapsed/maxf(0.1,minf(duration,float(Bank.CLIPS.water.duration))),0.0,1.0)
-	# Play the actual recording once and return to the idle pose through
-	# a crossfade, not a discontinuous periodic reset.
-	return clampf(elapsed/maxf(0.1,float(Bank.CLIPS.stretch.duration)),0.0,1.0)
+	if not Bank.CLIPS.has(kind):
+		return 0.0
+	# A short action compresses the original take rather than cutting it off.
+	return clampf(elapsed/maxf(0.1,minf(duration,float(Bank.CLIPS[kind].duration))),0.0,1.0)
 
 static func apply(target: Dictionary,actor,kind: String,elapsed: float,duration: float,weight: float=1.0) -> Dictionary:
-	var clip: String="stretch" if kind=="warmup" else kind
+	var clip: String=kind
 	if not Bank.CLIPS.has(clip):
 		return {}
 	var t:=phase_for(clip,elapsed,duration)
-	var sample_data:=sample(clip,t)
-	if sample_data.size()!=13:
-		return {}
 	var blend:=smoothstep(0.0,0.16,elapsed)*clampf(weight,0.0,1.0)
 	if is_speech_clip(clip):
 		blend*=speech_envelope(t)
-	elif clip=="stretch":
-		blend*=1.0-smoothstep(float(Bank.CLIPS.stretch.duration)-0.25,float(Bank.CLIPS.stretch.duration)+0.25,elapsed)
-	elif clip=="water":
-		blend*=1.0-smoothstep(maxf(0.2,duration-0.35),duration,elapsed)
+	elif clip in ["stretch","warmup","water"]:
+		var end:=minf(duration,float(Bank.CLIPS[clip].duration)+0.25)
+		blend*=1.0-smoothstep(maxf(0.05,end-0.40),end,elapsed)
+	elif clip=="phone":
+		# Hold the last recorded dialing pose until the action ends.
+		blend*=1.0-smoothstep(maxf(0.05,duration-0.35),duration,elapsed)
 	if blend<=0.0001:
+		return {}
+	var sample_data:=sample(clip,t)
+	if sample_data.size()!=13:
 		return {}
 	var model=actor.anatomical_model
 	var loaded: bool=is_instance_valid(model) and model.loaded

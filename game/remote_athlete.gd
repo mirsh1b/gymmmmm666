@@ -309,11 +309,9 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 	var head_turn:=0.035*wave
 	match kind:
 		"warmup","stretch":
-			var cycle:=fposmod(elapsed*0.19,1.0)
-			var reach:=sin(cycle*TAU)
-			target.hands=[Vector3(-0.41,1.10+0.29*reach,-0.06),Vector3(0.41,1.10+0.29*reach,-0.06)]
-			target.shoulder.x+=0.035*wave
-			target.head.x+=0.045*wave
+			# Captured movement returns to this quiet recovery stance; do not
+			# restart a procedural arm swing after the actual take finishes.
+			target.head.x+=0.012*wave
 		"phone":
 			var thumb:=sin(elapsed*5.0)*0.012
 			target.hands=[Vector3(-0.10,1.20,-0.28+thumb),Vector3(0.10,1.18,-0.31)]
@@ -386,7 +384,7 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 		capture=SocialMocap.apply(target,actor,kind,elapsed,maxf(0.9,float(social_state.get("social_duration",6.0))))
 	var weight:=smoothstep(0.0,1.0,social_pose_blend)
 	var pose: Dictionary=actor.blend_targets(social_source,target,weight)
-	pose.gait={"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":[0.0,0.0],"arm_poles":[Vector3(-0.4,-0.8,0.25),Vector3(0.4,-0.8,0.25)],"hand_axes":[Vector3.DOWN,Vector3.DOWN],"curl":0.95 if kind=="shadowbox" else 0.15,"head_yaw":head_turn*weight}
+	pose.gait={"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":[0.0,0.0],"arm_poles":[Vector3(-0.4,-0.8,0.25),Vector3(0.4,-0.8,0.25)],"hand_axes":[Vector3.DOWN,Vector3.DOWN],"curl":0.95 if kind=="shadowbox" else (0.65 if kind in ["phone","water"] else 0.15),"head_yaw":head_turn*weight}
 	if kind=="shadowbox":
 		pose.gait.hand_axes=[Vector3(0,0.85,-0.52),Vector3(0,0.85,-0.52)]
 	elif kind in ["phone","water"]:
@@ -396,12 +394,14 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 	actor.draw_targets(pose,muscles,-1,0,0.0)
 	actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)
 	if kind in ["phone","water"]:
-		update_social_prop(kind,Vector3(pose.hands[1]),Vector3(pose.head))
+		# The original dialing recording holds the phone in the left hand.
+		var prop_side: int=0 if kind=="phone" else 1
+		update_social_prop(kind,Vector3(pose.hands[prop_side]),Vector3(pose.head),Vector3(pose.gait.hand_axes[prop_side]))
 	elif is_instance_valid(social_prop):
 		social_prop.hide()
 	return true
 
-func update_social_prop(kind: String,hand: Vector3,head: Vector3) -> void:
+func update_social_prop(kind: String,hand: Vector3,head: Vector3,hand_axis: Vector3) -> void:
 	if not is_instance_valid(social_prop):
 		social_prop=MeshInstance3D.new()
 		actor.add_child(social_prop)
@@ -431,5 +431,20 @@ func update_social_prop(kind: String,hand: Vector3,head: Vector3) -> void:
 			axis=Vector3.UP
 		social_prop.quaternion=Quaternion(Vector3.UP,axis)
 	else:
-		social_prop.rotation=Vector3(-0.25,0,0)
+		# Keep the screen turned toward the face while the recorded wrist
+		# changes pitch. Project the palm axis onto the screen plane.
+		var normal: Vector3=(head-hand).normalized()
+		if normal.length_squared()<0.001:
+			normal=Vector3.BACK
+		var up: Vector3=hand_axis-normal*hand_axis.dot(normal)
+		if up.length_squared()<0.001:
+			up=Vector3.UP-normal*Vector3.UP.dot(normal)
+		if up.length_squared()<0.001:
+			up=Vector3.RIGHT
+		up=up.normalized()
+		if up.dot(Vector3.UP)<0.0:
+			up=-up
+		var right:=up.cross(normal).normalized()
+		if right.length_squared()>0.001:
+			social_prop.basis=Basis(right,normal.cross(right).normalized(),normal)
 	social_prop.visible=true

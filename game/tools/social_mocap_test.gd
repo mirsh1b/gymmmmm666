@@ -15,7 +15,7 @@ func _run() -> void:
 	var a:=Athlete.new()
 	root.add_child(a)
 	var muscles: Array=[0.0,0.0,0.0,0.0,0.0,0.0]
-	for kind in ["water","stretch","sit","talk_a","talk_b","argument"]:
+	for kind in ["water","stretch","sit","talk_a","talk_b","argument","phone","warmup"]:
 		var clip: Dictionary=Bank.CLIPS[kind]
 		check(clip.samples.size()>60 and int(clip.trim[1])<int(clip.source_frames),"Real source frame range")
 		var moved:=false
@@ -39,6 +39,12 @@ func _run() -> void:
 			a.draw_targets(p,muscles,-1,0,0.0)
 		check(moved,"Visible captured action "+kind)
 	check(Motion.phase_for("sit",2.0,8.0)==Motion.phase_for("sit",5.0,8.0),"Rest holds seated recording")
+	check(is_equal_approx(Motion.phase_for("phone",3.0,6.0),1.0),"Phone retains final recorded dialing pose")
+	check(is_equal_approx(Motion.phase_for("warmup",1.0,1.0),1.0),"Short warmup completes source motion")
+	check(is_equal_approx(Motion.phase_for("sit",1.0,1.0),1.0),"Short rest can complete standing transition")
+	var idle:=a.standing_targets()
+	var saved: Dictionary=idle.duplicate(true)
+	check(Motion.apply(idle,a,"warmup",8.0,10.0).is_empty() and idle==saved,"Finished capture does not restart")
 	check(Motion.speech_envelope(0.0)==0.0 and Motion.speech_envelope(1.0)==0.0,"Dialogue loop seam fades")
 	check(Motion.speech_clip("chat",0)=="talk_a" and Motion.speech_clip("chat",1)=="talk_b","Two recorded dialogue speakers")
 	var silent:=a.standing_targets()

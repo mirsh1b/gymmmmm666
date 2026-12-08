@@ -26,3 +26,10 @@ CMU trial 01_12 (playground climb/pull-up/dangle) frames 500–650–760. Source
 - argument: data/018/18_10.bvh, original frames 240–720, 241 processed frames.
 
 The original trials are CMU paired conversation (18_08 and 19_08) and angry gestures (18_10). Four-second windows were selected for hand activity and low root displacement, then pinned in the reproducible importer. The local visual speech envelope follows existing replicated speech status. Gesture playback blends out at the loop seam and when listening. Floor contacts and NPC simulation are unchanged. Water prop alignment is procedural, not captured object tracking.
+
+## Dialing and shoulder mobility
+
+- phone: CMU data/079/79_37.bvh, original frames 90–310, 111 processed frames.
+- warmup: CMU data/077/77_21.bvh, original frames 70–650, 291 processed frames.
+
+The phone trial is dialing, not texting or a whole phone call: only the dialing section before raising the handset is used. Left-hand prop placement follows the captured holder; screen orientation toward the face and grip curl are procedural. The shoulder warmup is an excerpt from stretching, not a new exercise. Both actions preserve the existing timing, floor targets, network and NPC decisions. Short actions compress playback to fit; completed warmups fade into recovery. The sit phase supports brief interruptions without overlapping entry/exit ramps.
