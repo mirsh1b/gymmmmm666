@@ -70,11 +70,12 @@ func surface_at(point: Vector3) -> String:
 	var xy:=Vector2(point.x,point.z)
 	if Rect2(-5.5,-2.55,11.0,6.7).has_point(xy) or Rect2(-5.5,-10.55,11.0,3.8).has_point(xy):
 		return "rubber"
-	for path_node in paths:
+	for index in range(paths.size()):
+		var path_node: MeshInstance3D=paths[index]
 		var mesh: BoxMesh=path_node.mesh as BoxMesh
 		var rect:=Rect2(Vector2(path_node.position.x,path_node.position.z)-Vector2(mesh.size.x,mesh.size.z)*0.5,Vector2(mesh.size.x,mesh.size.z))
 		if rect.has_point(xy):
-			return "concrete"
+			return "asphalt" if index in [1,2,3] else "concrete"
 	for rect in road_bounds:
 		if rect.has_point(xy):
 			return "asphalt"

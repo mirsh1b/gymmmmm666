@@ -196,9 +196,7 @@ func _process(delta: float) -> void:
 	if is_instance_valid(weather):
 		weather.follow(target)
 		weather.advance_time(delta)
-		park.set_night(1.0-weather.daylight)
-		if local_lamp_material!=null:
-			local_lamp_material.emission_energy_multiplier=(1.0-weather.daylight)*1.5
+		sync_time_visuals()
 		if last_park_quality!=weather.quality or last_park_weather!=weather.mode:
 			last_park_quality=weather.quality
 			last_park_weather=weather.mode
@@ -206,6 +204,11 @@ func _process(delta: float) -> void:
 			for mat in metal_materials.values():
 				mat.set_shader_parameter("weather",float(last_park_weather))
 				mat.set_shader_parameter("detail",0.0 if last_park_quality==0 else 1.0)
+
+func sync_time_visuals() -> void:
+	park.set_night(1.0-weather.daylight)
+	if local_lamp_material!=null:
+		local_lamp_material.emission_energy_multiplier=(1.0-weather.daylight)*1.5
 
 func set_camera_context(mounted: bool, ex: int) -> void:
 	if camera_mounted != mounted or camera_exercise != ex:

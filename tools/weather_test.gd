@@ -59,6 +59,8 @@ func _run() -> void:
 		check(float(mat.get_shader_parameter("night"))==1.0,"Night emission propagates")
 	w.set_time_mode(3)
 	check(w.sun.rotation_degrees!=day_angle,"Sun direction changes")
+	check(w.sun.light_color.r>w.sun.light_color.b and w.sun.light_energy>0.35,"Warm readable sunset")
+	check(yard.park.surface_at(Vector3(-10.8,0,0))=="asphalt","Path rendering and audio agree")
 	w.set_time_mode(0)
 	var previous: float=w.hour
 	w.advance_time(60.0)

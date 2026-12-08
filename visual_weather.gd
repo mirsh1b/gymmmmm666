@@ -14,7 +14,7 @@ const PRESETS = [
 ]
 const SETTINGS_PATH = "user://visual_settings.cfg"
 const TIME_NAMES = ["Авто · 24 мин","Рассвет","День","Закат","Ночь"]
-const TIME_HOURS = [12.0,6.0,12.0,18.5,23.0]
+const TIME_HOURS = [12.0,6.25,12.0,17.80,23.0]
 var time_mode: int = 0
 var hour: float = 12.0
 var light_clock: float = 0.0
@@ -207,12 +207,16 @@ func refresh_lamps() -> void:
 		var distance: float=lamp.position.distance_squared_to(lamp_focus)
 		if daylight<0.92 and distance<32.0*32.0:
 			candidates.append({"lamp":lamp,"distance":distance})
-		lamp.visible=false
 	candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
+	var selected: Dictionary={}
 	for i in range(mini(LIGHT_BUDGET,candidates.size())):
-		var lamp: OmniLight3D=candidates[i].lamp
-		lamp.visible=true
-		lamp.light_energy=(1.0-daylight)*1.65
+		selected[candidates[i].lamp]=true
+	for lamp in night_lights:
+		var enabled: bool=selected.has(lamp)
+		if lamp.visible!=enabled:
+			lamp.visible=enabled
+		if enabled:
+			lamp.light_energy=(1.0-daylight)*1.65
 
 func apply_lighting() -> void:
 	if not is_instance_valid(sun):
@@ -221,8 +225,8 @@ func apply_lighting() -> void:
 	var horizon := Color("#d9e3e7")
 	var ambient := Color("#c7dbef")
 	var light_color := Color("#ffe1b8")
-	var energy := 1.30
-	var fill := 0.49
+	var energy := 1.12
+	var fill := 0.45
 	var cloud_cover := 0.48
 	var cloud_color := Color("#f4f3ef")
 	if mode == 1:
@@ -245,12 +249,12 @@ func apply_lighting() -> void:
 		cloud_color = Color("#e2e8ef")
 	var elevation: float=sin((hour-6.0)*TAU/24.0)
 	daylight=smoothstep(-0.15,0.32,elevation)
-	var twilight: float=(1.0-smoothstep(0.06,0.48,absf(elevation)))*smoothstep(-0.22,-0.01,elevation)
+	var twilight: float=(1.0-smoothstep(0.10,0.42,absf(elevation)))*smoothstep(-0.25,-0.02,elevation)
 	sky_top=Color("#101b39").lerp(sky_top,daylight).lerp(Color("#55658d"),twilight*0.52)
 	horizon=Color("#28354c").lerp(horizon,daylight).lerp(Color("#e79c72"),twilight*(0.78 if mode==0 else 0.32))
 	ambient=Color("#8baddb").lerp(ambient,daylight)
 	light_color=Color("#a8bce9").lerp(light_color,daylight).lerp(Color("#ffb16d"),twilight*0.80)
-	energy=lerpf(0.12,energy,daylight)+0.24*twilight
+	energy=lerpf(0.12,energy,daylight)+0.30*twilight
 	fill=lerpf(0.25,fill,daylight)
 	cloud_color=Color("#35435b").lerp(cloud_color,daylight).lerp(Color("#dc9c80"),twilight*0.50)
 	sun.rotation_degrees=Vector3(-maxf(8.0,absf(elevation)*57.0),wrapf((hour-12.0)*15.0-38.0,-180.0,180.0),0)
