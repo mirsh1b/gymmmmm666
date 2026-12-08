@@ -10,6 +10,7 @@ on:
       - 'game/tools/body_dynamics_test.gd'
       - 'game/athlete.gd'
       - 'game/locomotion_steering.gd'
+      - 'game/turn_motion.gd'
       - 'game/motion_matching.gd'
       - 'game/motion_capture_bank.gd'
       - 'game/motion_transition_bank.gd'
@@ -29,6 +30,7 @@ on:
     paths:
       - 'game/athlete.gd'
       - 'game/locomotion_steering.gd'
+      - 'game/turn_motion.gd'
       - 'game/motion_matching.gd'
       - 'game/motion_capture_bank.gd'
       - 'game/motion_transition_bank.gd'

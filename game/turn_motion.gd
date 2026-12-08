@@ -4,6 +4,7 @@ extends RefCounted
 var initialized: bool=false
 var active: bool=false
 var last_yaw: float=0.0
+var last_position: Vector3=Vector3.ZERO
 var lag: float=0.0
 var angular_velocity: float=0.0
 var anchors: Array[Vector3]=[Vector3.ZERO,Vector3.ZERO]
@@ -20,14 +21,34 @@ func reset() -> void:
 	lag=0.0
 	angular_velocity=0.0
 	stepping=-1
+	step_time=0.0
+	step_from=Vector3.ZERO
+	step_heading=0.0
+	anchors=[Vector3.ZERO,Vector3.ZERO]
+	headings=[0.0,0.0]
+	last_position=Vector3.ZERO
 
 func sample(actor,dt: float,speed: float,ankles: Array,pitches: Array,yaws: Array,height: float,width: float) -> Dictionary:
 	if dt<=0.0 or not actor.is_inside_tree() or speed>0.20:
 		reset()
 		return {}
 	var yaw: float=actor.global_rotation.y
+	var position: Vector3=actor.global_position
 	if not initialized:
 		last_yaw=yaw
+		last_position=position
+		initialized=true
+		return {}
+	var root_delta: float=position.distance_to(last_position)
+	var expected_motion: float=absf(speed)*dt
+	var position_limit: float=maxf(0.18,expected_motion*1.25+0.08)
+	last_position=position
+	if root_delta>position_limit:
+		# Network correction/teleport while turning: re-seed from the new
+		# transform rather than solving against anchors from the old place.
+		reset()
+		last_yaw=yaw
+		last_position=position
 		initialized=true
 		return {}
 	var delta: float=wrapf(yaw-last_yaw,-PI,PI)

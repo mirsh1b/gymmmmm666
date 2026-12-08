@@ -537,6 +537,36 @@ func _run() -> void:
 		check(a.physical_fall!=null and a.physical_fall.landed,"Physical fall contacts ground")
 		check(Vector3(a.last_pose.hip).y<0.40,"Physical fall settles low")
 		a.walk(0.0,0.0,growth)
+	# A small network/world correction during a planted pivot used to leave
+	# TurnMotion holding world-space anchors at the old location. Re-seed
+	# both foot contacts before the next stance/swing transition.
+	a.position=Vector3.ZERO
+	a.rotation=Vector3.ZERO
+	a.walk(0.0,0.0,growth)
+	a.walk(dt,0.0,growth)
+	for frame in range(16):
+		a.rotation.y+=0.07
+		a.walk(dt,0.0,growth)
+	check(a.turn_motion.active,"Pivot stress setup did not enter planted turning")
+	a.position+=Vector3(0.25,0.0,-0.20)
+	a.walk(dt,0.0,growth)
+	check(not a.turn_motion.active,"Pivot retained stale anchors after root correction")
+	check(a.turn_motion.last_position.distance_to(a.global_position)<0.0001,"Pivot did not rebase to corrected root position")
+	for foot in range(2):
+		var ankle: Vector3=a.last_pose.ankles[foot]
+		check(absf(ankle.x)<0.45 and ankle.y>0.02 and ankle.y<0.20 and absf(ankle.z)<0.45,"Corrected pivot produced an unreachable ankle")
+		check(a.sole_anchors[foot]==Vector3.ZERO,"Corrected pivot retained an old sole anchor")
+		check(a.last_gait_world[foot].distance_to(a.to_global(ankle))<0.0001,"Corrected pivot cached a stale foot position")
+	var corrected_prior: Array=a.last_pose.ankles.duplicate()
+	for frame in range(90):
+		var pace: float=1.6 if frame<24 else (Athlete.WALK_SPEED if frame<52 else 0.0)
+		a.position+=Vector3.FORWARD.rotated(Vector3.UP,a.rotation.y)*pace*dt
+		a.walk(dt,pace,growth)
+		check_rig(a)
+		for foot in range(2):
+			var jump: float=Vector3(a.last_pose.ankles[foot]).distance_to(Vector3(corrected_prior[foot]))
+			check(jump<0.50,"First stride after root correction snapped a foot")
+		corrected_prior=a.last_pose.ankles.duplicate()
 	# Degenerate and unreachable limb goals must clamp without NaN or scaling.
 	for goal in [Vector3.ZERO,Vector3.DOWN*10.0,Vector3.RIGHT*0.01]:
 		var points: PackedVector3Array = model.solve_limb(Vector3.ZERO,goal,Vector3.DOWN,0.26,0.27)

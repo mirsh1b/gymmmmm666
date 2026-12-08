@@ -55,6 +55,35 @@ func _run() -> void:
 						max_error=maxf(max_error,-sample.y)
 						check(sample.y>=-0.012,"Ground clearance")
 				check(Vector3(a.last_pose.ankles[0]).x<Vector3(a.last_pose.ankles[1]).x,"Foot separation")
+	# Exercise the exact resident-specific walk/run assignments used by the
+	# crowd: every identity, home and temperament must keep feet finite and
+	# the shoe sole above the floor through start, turn, sprint and stop.
+	var homes: Array=["boxing","gym","workout","west_gang","east_gang","yard"]
+	for identity in range(30):
+		var resident_growth: float=0.25 if identity%2==0 else 0.85
+		var resident_muscles: Array=[resident_growth,resident_growth,resident_growth,resident_growth,resident_growth,resident_growth]
+		a.set_walk_style(Style.resident_style(identity,str(homes[identity%homes.size()]),identity%4),identity)
+		a.set_run_style(Run.npc_style(identity),identity)
+		a.position=Vector3.ZERO
+		a.rotation=Vector3.ZERO
+		a.walk(0.0,0.0,resident_muscles)
+		a.walk_phase=float(posmod(identity*17,100))/100.0
+		var resident_pace:=0.0
+		for frame in range(84):
+			var desired: float=1.6 if frame<20 else (2.6 if frame<40 else (Athlete.RUN_SPEED if frame<62 else 0.0))
+			resident_pace=Athlete.locomotion_speed(resident_pace,desired,1.0/60.0)
+			if frame>=30 and frame<52:
+				a.rotation.y+=0.0035
+			a.position+=Vector3.FORWARD.rotated(Vector3.UP,a.rotation.y)*resident_pace/60.0
+			a.walk(1.0/60.0,resident_pace,resident_muscles)
+			for bone in range(14):
+				check(a.anatomical_model.rig.get_bone_pose_position(bone).is_finite(),"Resident identity %d produced a non-finite joint"%identity)
+			for foot in [7,13]:
+				var transform:=a.anatomical_model.rig.get_bone_pose(foot)*a.anatomical_model.rig.get_bone_rest(foot).affine_inverse()
+				for point in Athlete.SOLE_PROFILE:
+					var sample: Vector3=transform*(a.anatomical_model.rest_a[foot]+Vector3(0,point.y,point.x))
+					check(sample.y>=-0.012,"Resident identity %d penetrated the floor: %.4f"%[identity,sample.y])
+			check(Vector3(a.last_pose.ankles[0]).x<Vector3(a.last_pose.ankles[1]).x,"Resident identity %d crossed the feet"%identity)
 	for style in range(Run.NAMES.size()):
 		a.set_run_style(style)
 		var growth: Array=[0.6,0.6,0.6,0.6,0.6,0.6]

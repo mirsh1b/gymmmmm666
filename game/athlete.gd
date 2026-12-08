@@ -182,9 +182,7 @@ func set_height_cm(value: Variant) -> void:
 		anatomical_model.set_frame_breadth(Genetics.frame_breadth(next))
 		anatomical_model.set_stature(stature_scale)
 	gait_history=false
-	planted=[false,false]
-	gait_was_support=[false,false]
-	swing_offsets=[Vector3.ZERO,Vector3.ZERO]
+	reset_gait_contacts()
 	if is_instance_valid(bar):
 		bar.scale=Vector3.ONE/stature_scale
 	if is_instance_valid(hanging):
@@ -406,6 +404,20 @@ func set_run_style(value: int,identity: int=-1) -> void:
 	run_identity=identity
 	run_style_profile=RunStyle.profile(clean,identity)
 
+# Invalidate every world-space foot contact together. Keeping even one old
+# anchor after a teleport, height change or exercise transition can pull a
+# leg toward the previous location on the next stance frame.
+func reset_gait_contacts() -> void:
+	planted=[false,false]
+	gait_was_support=[false,false]
+	swing_offsets=[Vector3.ZERO,Vector3.ZERO]
+	sole_anchors=[Vector3.ZERO,Vector3.ZERO]
+	sole_yaws=[0.0,0.0]
+	plant_points=[Vector3.ZERO,Vector3.ZERO]
+	last_gait_world=[Vector3.ZERO,Vector3.ZERO]
+	last_gait_ankles=[Vector3.ZERO,Vector3.ZERO]
+	turn_motion.reset()
+
 func set_gait_fatigue(normalized: float) -> void:
 	gait_fatigue_target=clampf(normalized,0.0,1.0) if is_finite(normalized) else 0.0
 
@@ -427,7 +439,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		set_walk_style(walk_style_id,walk_identity)
 	var style: Dictionary=walk_style_profile
 	if motion_mode != -1:
-		turn_motion.reset()
+		reset_gait_contacts()
 		physical_fall = null
 		physical_fall_progress = -1.0
 		return_source = last_pose.duplicate(true)
@@ -439,10 +451,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		motion_mode = -1
 		gait_history = false
 		motion_matching.reset()
-		planted = [false,false]
-		gait_was_support = [false,false]
-		swing_offsets = [Vector3.ZERO,Vector3.ZERO]
 	if dt<=0.0 or not gait_history:
+		reset_gait_contacts()
 		gait_dynamics.reset()
 		exercise_dynamics.reset()
 		previous_gait_origin = global_position if is_inside_tree() else position
@@ -458,13 +468,13 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var origin: Vector3 = global_position if is_inside_tree() else position
 	var yaw: float = global_rotation.y if is_inside_tree() else rotation.y
 	if dt>0.0:
-		var discontinuity: bool = origin.distance_to(previous_gait_origin)>maxf(0.5,dt*8.0)
+		var expected_motion: float=maxf(absf(speed),maxf(absf(previous_requested_speed),absf(gait_speed)))*dt
+		var discontinuity_limit: float=maxf(0.18,expected_motion*1.25+0.08)
+		var discontinuity: bool = origin.distance_to(previous_gait_origin)>discontinuity_limit
 		if discontinuity:
+			reset_gait_contacts()
 			gait_dynamics.reset()
 			motion_matching.reset()
-			planted = [false,false]
-			gait_was_support = [false,false]
-			swing_offsets = [Vector3.ZERO,Vector3.ZERO]
 			gait_settle = 1.0
 			gait_turn = 0.0
 			gait_accel = 0.0
