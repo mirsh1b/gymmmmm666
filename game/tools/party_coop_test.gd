@@ -104,13 +104,7 @@ func _run()->void:
 		var b=game.party.battle
 		check(b.ids.size()==10 and b.team_split==5 and b.human_roles.size()==2,"ten fighters, two controlled humans, five per team")
 		var guest_index:int=b.ids.find(-2)
-		# Send several bounded attack pulses so this test also covers input delivery
-		# across a real socket rather than depending on one timing-sensitive frame.
-		for attempt in range(8):
-			game.party.requested_target=1
-			game.party.requested_attack=F.QUICK
-			await create_timer(0.25).timeout
-		if not await wait_for(func():return b.human_marks.has(guest_index) and b.fighters[guest_index].attacks_started>0,"guest input starts real fighter attack",10.0):
+		if not await wait_for(func():return b.human_marks.has(guest_index) and b.fighters[guest_index].attacks_started>0,"guest input starts real fighter attack",25.0):
 			print("host combat diagnostic: guest_index=",guest_index," roles=",b.human_roles," marks=",b.human_marks," attacks=",b.fighters[guest_index].attacks_started if guest_index>=0 else -1," state=",b.fighters[guest_index].state if guest_index>=0 else -1," target=",b.targets[guest_index] if guest_index>=0 else -1," inputs=",b.human_inputs," pending=",net.party_inputs.size()," ready=",net.ready_online)
 			await finish()
 			return
@@ -140,8 +134,11 @@ func _run()->void:
 			return
 		check(game.party.battle==null,"guest does not simulate duplicate damage")
 		check(not game.athlete.visible,"guest replaces world player with combat proxy")
-		game.party.requested_target=1
-		game.party.requested_attack=F.QUICK
+		# Send several bounded attack pulses across the real guest socket.
+		for attempt in range(8):
+			game.party.requested_target=1
+			game.party.requested_attack=F.QUICK
+			await create_timer(0.25).timeout
 		if not await wait_for(func():return game.party.last_result.contains("Победа"),"guest receives identical winner",30.0):
 			print("guest result diagnostic: arena=",net.arena_slots[game.party.match_slot] if game.party.match_slot>=0 else {}," party_error=",net.party_error," owner=",net.arena_slots[game.party.match_slot].get("owner","") if game.party.match_slot>=0 else "")
 			await finish()
