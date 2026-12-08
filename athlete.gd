@@ -251,10 +251,19 @@ func gait_profile(samples: Array, phase: float) -> float:
 	return clampf((2.0*u3-3.0*u2+1.0)*p1+(u3-2.0*u2+u)*m1+(-2.0*u3+3.0*u2)*p2+(u3-u2)*m2,minf(p1,p2),maxf(p1,p2))
 
 # Approximate the shoe contact patch, not just the ankle joint.
+# Lower envelope of the actual shoe mesh in ankle-relative (z,y) metres.
+# Mirrored feet share the same sole; these seven hull points cover the full
+# walking/running pitch range. Unlike a guessed pivot, this cannot sink toes.
+const SOLE_PROFILE = [Vector2(-0.19559,-0.06993),Vector2(-0.18983,-0.07152),Vector2(-0.17665,-0.07267),Vector2(-0.10204,-0.07365),Vector2(0.03189,-0.07211),Vector2(0.04103,-0.06972),Vector2(0.04478,-0.06855)]
+
 func shoe_roll_offset(pitch: float, yaw: float, ankle_height: float) -> Vector3:
-	var pivot_z: float = 0.065 if pitch>=0.0 else -0.155
+	var pivot_z: float = lerpf(-0.178,0.038,smoothstep(-0.045,0.045,pitch))
 	var pivot := Vector3(0,-ankle_height,pivot_z)
 	var delta: Vector3 = pivot-Quaternion(Vector3.RIGHT,pitch)*pivot
+	var lowest: float = INF
+	for sole in SOLE_PROFILE:
+		lowest = minf(lowest,sole.y*cos(pitch)-sole.x*sin(pitch))
+	delta.y = maxf(0.0,-lowest-ankle_height)
 	return delta.rotated(Vector3.UP,yaw)
 
 func walk(dt: float, speed: float, muscles: Array) -> void:
@@ -319,8 +328,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var breath: float = sin(idle_clock*TAU/4.0)*idle
 	var weight_shift: float = sin(idle_clock*TAU/6.0)*idle
 	# Keep gameplay movement speeds, but use distinct walking/running cadence.
-	var cycle: float = lerpf(lerpf(1.04,0.76,amount),0.61,running)
-	var stance: float = lerpf(lerpf(0.67,0.60,amount),0.39,running)
+	var cycle: float = lerpf(lerpf(1.04,0.60,amount),0.54,running)
+	var stance: float = lerpf(lerpf(0.67,0.57,amount),0.40,running)
 	var half_stride: float = gait_speed*cycle*stance*0.5
 	if dt>0.0 and gait_speed>0.01:
 		walk_phase = fposmod(walk_phase+dt/cycle*lerpf(0.65,1.0,moving),1.0)
@@ -354,10 +363,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var lateral: float = -0.030*sin(phase_angle-0.22)*amount*(1.0-running*0.55)+0.009*weight_shift-turn_lean*0.35
 	# Walk rises over a planted leg. Run compresses on loading and rebounds
 	# into flight, with less artificial bounce at mid-stance.
-	var walking_bob: float = -cos(phase_angle*2.0-0.55)*0.018
-	var running_bob: float = -0.034*sin(PI*clampf(half_phase/stance,0.0,1.0))+0.054*flight
+	var walking_bob: float = -cos(phase_angle*2.0-0.55)*0.009
+	var running_bob: float = -0.023*sin(PI*clampf(half_phase/stance,0.0,1.0))+0.042*flight
 	var loading: float = lerpf(walking_bob,running_bob,running)*amount
-	var hip := Vector3(lateral,standing_height-lerpf(0.049,0.069,running)*amount+loading,-0.018*running-0.013*braking)
+	var hip := Vector3(lateral,standing_height-lerpf(0.026,0.050,running)*amount+loading,-0.018*running-0.013*braking)
 	var pelvis_yaw: float = -cos(phase_angle-0.16)*lerpf(0.105,0.14,running)*amount
 	var pelvis_roll: float = sin(phase_angle-0.22)*lerpf(0.043,0.025,running)*amount
 	var pelvis_right: Vector3 = Vector3.RIGHT.rotated(Vector3.UP,pelvis_yaw).rotated(Vector3.BACK,pelvis_roll)
@@ -381,7 +390,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			var support: float = phase/stance
 			z = lerpf(-half_stride,half_stride,support)
 			# Walk lands on heel; run lands closer to mid-foot.
-			pitch = lerpf(gait_profile([0.24,0.08,0.0,0.0,0.0,-0.05,-0.19,-0.36,-0.46],support),gait_profile([0.04,0.0,0.0,-0.03,-0.10,-0.22,-0.39,-0.53,-0.61],support),running)*moving
+			pitch = lerpf(gait_profile([0.17,0.06,0.0,0.0,0.0,-0.04,-0.14,-0.26,-0.34],support),gait_profile([0.04,0.0,0.0,-0.03,-0.10,-0.22,-0.39,-0.53,-0.61],support),running)*moving
 		else:
 			swing = (phase-stance)/(1.0-stance)
 			var tangent: float = gait_speed*cycle*(1.0-stance)
@@ -389,10 +398,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			var s3: float = s2*swing
 			z = (2.0*s3-3.0*s2+1.0)*half_stride+(s3-2.0*s2+swing)*tangent+(-2.0*s3+3.0*s2)*(-half_stride)+(s3-s2)*tangent
 			# Running brings the heel up early, then extends for landing.
-			var walk_lift: float = gait_profile([0.0,0.40,0.80,1.0,0.94,0.68,0.32,0.08,0.0],swing)*0.125
+			var walk_lift: float = gait_profile([0.0,0.30,0.72,1.0,0.91,0.60,0.25,0.06,0.0],swing)*0.095
 			var run_lift: float = gait_profile([0.0,0.45,0.88,1.0,0.94,0.72,0.42,0.13,0.0],swing)*0.39
 			lift = lerpf(walk_lift,run_lift,running)*amount
-			pitch = lerpf(gait_profile([-0.46,-0.40,-0.22,-0.04,0.10,0.18,0.24,0.26,0.24],swing),gait_profile([-0.61,-0.62,-0.57,-0.42,-0.19,0.0,0.10,0.10,0.04],swing),running)*moving
+			pitch = lerpf(gait_profile([-0.34,-0.29,-0.17,-0.04,0.07,0.13,0.18,0.19,0.17],swing),gait_profile([-0.61,-0.62,-0.57,-0.42,-0.19,0.0,0.10,0.10,0.04],swing),running)*moving
 		var width: float = lerpf(hip_width+0.030,hip_width-0.008,amount)
 		var foot_yaw: float = -side*lerpf(0.0,0.085,moving)
 		var ankle := Vector3(side*(width+0.016*sin(swing*PI)*amount),ankle_height+lift,z)
@@ -404,13 +413,18 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 				sole_yaws[n] = yaw+foot_yaw
 				planted[n] = true
 			var locked: Vector3 = to_local(sole_anchors[n])
-			if absf(locked.z)<0.69 and locked.x*side>0.012 and absf(locked.x)<0.37:
-				ankle.x = locked.x
-				ankle.z = locked.z
-				foot_yaw = wrapf(sole_yaws[n]-yaw,-PI,PI)
-				roll = shoe_roll_offset(pitch,foot_yaw,ankle_height)
-			else:
-				planted[n] = false
+			# A sudden reversal or network position correction may make the
+			# old anchor unreachable. Ease toward the animated target rather
+			# than forcing the pelvis down to reach a distant foot.
+			var limit: float = lerpf(0.49,0.55,running)
+			var release: float = maxf(smoothstep(limit,limit+0.12,absf(locked.z)),maxf(smoothstep(0.25,0.37,absf(locked.x)),1.0-smoothstep(0.012,0.055,locked.x*side)))
+			ankle.x = lerpf(locked.x,ankle.x,release)
+			ankle.z = lerpf(locked.z,ankle.z,release)
+			foot_yaw = lerp_angle(wrapf(sole_yaws[n]-yaw,-PI,PI),foot_yaw,release)
+			roll = shoe_roll_offset(pitch,foot_yaw,ankle_height)
+			if release>0.0:
+				sole_anchors[n] = to_global(ankle)
+				sole_yaws[n] = yaw+foot_yaw
 		else:
 			planted[n] = false
 		ankle += roll
@@ -424,9 +438,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			var end: Vector3 = Vector3(side*(hip_width+0.030),ankle_height,0)
 			var q: float = smoothstep(0.0,1.0,gait_settle)
 			ankle = settle_source[n].lerp(end,q)
-			ankle.y = maxf(ankle_height,ankle.y)+0.035*sin(PI*q)*(1.0 if n==0 else 0.5)
 			pitch *= 1.0-q
 			foot_yaw *= 1.0-q
+			var floor_height: float = ankle_height+shoe_roll_offset(pitch,foot_yaw,ankle_height).y
+			ankle.y = maxf(floor_height,ankle.y)+0.022*sin(PI*q)*(1.0 if n==0 else 0.5)
 			planted[n] = false
 		gait_was_support[n] = support_phase
 		last_gait_ankles[n] = ankle
@@ -440,7 +455,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var socket: Vector3 = pelvis_right*side*hip_width
 		var horizontal: float = Vector2(ankle.x-hip.x-socket.x,ankle.z-hip.z-socket.z).length()
 		var max_height: float = ankle.y+sqrt(maxf(0.0,leg_reach*leg_reach-horizontal*horizontal))-socket.y
-		hip.y = minf(hip.y,max_height)
+		var gap: float = maxf(0.0,0.018-absf(hip.y-max_height))/0.018
+		hip.y = minf(hip.y,max_height)-gap*gap*0.0045
 	# Torso counterbalances the pelvis; the neck stabilizes gaze.
 	var lean: float = lerpf(0.025,0.18,running)*amount+0.065*braking
 	var chest_roll: float = -pelvis_roll*0.70-turn_lean

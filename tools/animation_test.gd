@@ -5,6 +5,9 @@ var max_length_error: float = 0.0
 var max_grip_error: float = 0.0
 var max_stance_error: float = 0.0
 var max_sole_error: float = 0.0
+var min_walk_hip: float = INF
+var max_walk_hip: float = -INF
+var max_ground_penetration: float = 0.0
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -110,9 +113,20 @@ func _run() -> void:
 				if not a.gait_was_support[0] and not a.gait_was_support[1]:
 					flight_frames += 1
 				var gait: Dictionary = a.last_pose["gait"]
+				if pace==Athlete.WALK_SPEED:
+					var pelvis: Vector3 = model.rig.get_bone_pose_position(0)
+					min_walk_hip = minf(min_walk_hip,pelvis.y)
+					max_walk_hip = maxf(max_walk_hip,pelvis.y)
 				check(float(gait["pelvis_yaw"])*float(a.last_pose["twist"])<=0.00001,"Torso not counter-rotating")
 				for foot in range(2):
 					peak_lift = maxf(peak_lift,Vector3(a.last_pose["ankles"][foot]).y)
+					# Measure the real shoe sole through the driven bone transform.
+					var bone: int = 7+foot*6
+					var deform: Transform3D = model.rig.get_bone_pose(bone)*model.rig.get_bone_rest(bone).affine_inverse()
+					for sample in Athlete.SOLE_PROFILE:
+						var sole_point: Vector3 = deform*(model.rest_a[bone]+Vector3(0,sample.y,sample.x))
+						max_ground_penetration = maxf(max_ground_penetration,-sole_point.y)
+						check(sole_point.y>=-0.008,"Shoe penetrates ground: "+str(sole_point.y))
 					if a.planted[foot]:
 						var point: Vector3 = a.to_global(model.rig.get_bone_pose_position(7+foot*6))
 						var anchor: Vector3 = a.plant_points[foot]
@@ -138,6 +152,9 @@ func _run() -> void:
 				check(flight_frames>0 and double_support==0,"Running needs a flight phase")
 				check(peak_lift>0.35,"Running heel never recovers")
 				check(bend_max<0.65 and bend_min> -0.30,"Running elbow bend out of range")
+	check(max_walk_hip-min_walk_hip<0.145,"Walking pelvis sinks too far: "+str(max_walk_hip-min_walk_hip))
+	check(min_walk_hip>0.78,"Walking pelvis crouches too low: "+str(min_walk_hip))
+	print("Ground penetration=",max_ground_penetration," walk hip range=",min_walk_hip,"..",max_walk_hip)
 	# Actual turning and deceleration rather than stationary walk sampling.
 	a.position = Vector3.ZERO
 	a.rotation = Vector3.ZERO
