@@ -78,14 +78,16 @@ function extractCapture(source,filename,family,includeFrames=false){
    for(let n=0;n<2;n++){
      const sampleFoot=(phase,key)=>sample(time((phase+n*.5)%1),r=>r.feet[n][key]);let toeOff=.55,low=Infinity;
      for(let q=.47;q<=.74;q+=.01){const z=sampleFoot(q,"forward");if(z<low){low=z;toeOff=q}}
-     const stance=clamp(toeOff,.55,.65),support=[],swing=[],lift=[],floor=Math.min(...rows.map(r=>r.feet[n].ground));
+     const stance=clamp(toeOff,.55,.65),support=[],swing=[],lift=[],travel=[],floor=Math.min(...rows.map(r=>r.feet[n].ground));
+     const front=sampleFoot(0,"forward"),back=sampleFoot(stance,"forward"),span=Math.max(.10,front-back);
      for(let i=0;i<=12;i++){
        const q=i/12,sp=stance*q,sw=stance+(1-stance)*q;
        support.push(round(sampleFoot(sp,"pitch")));swing.push(round(sampleFoot(sw,"pitch")));
        lift.push(round(clamp(sampleFoot(sw,"ground")-floor,0,.115)*Math.min(1,q*6,(1-q)*6)));
+       travel.push(round(clamp(1-2*(sampleFoot(sw,"forward")-back)/span,-1.20,1.20)));
      }
-     swing[0]=support[12];swing[12]=support[0];
-     feet.push({support,swing,lift,width:round(clamp(rows.reduce((s,r)=>s+r.feet[n].width,0)/rows.length,.035,.16)),stance:round(stance)});
+     swing[0]=support[12];swing[12]=support[0];travel[0]=1;travel[12]=-1;
+     feet.push({support,swing,lift,travel,width:round(clamp(rows.reduce((s,r)=>s+r.feet[n].width,0)/rows.length,.035,.16)),stance:round(stance)});
    }
    clips.push({source:filename,frames:[start,end],family,cycle:round(cycle),speed:round(speed),turn:round(turn),accel:round(accel),stance:round((feet[0].stance+feet[1].stance)*.5),body,arms,feet});
  }
