@@ -95,6 +95,7 @@ class Launcher:
         self.update_tag = ""
         self.changed = []
         self.checking = False
+        self.last_health_write = 0.0
         self.root = tk.Tk()
         self.root.title("ДВОР · Launcher")
         self.root.geometry("760x510")
@@ -177,8 +178,12 @@ class Launcher:
                 error = None
             except Exception as exc:
                 result, error = None, f"{type(exc).__name__}: {exc}"
-                self.log("ERROR: " + error)
-                self.log(traceback.format_exc())
+                trace = traceback.format_exc()
+                try:
+                    with (self.root_dir / "launcher.log").open("a", encoding="utf-8") as stream:
+                        stream.write(f"[{time.strftime('%H:%M:%S')}] ERROR: {error}\\n{trace}\\n")
+                except OSError:
+                    pass
             self.root.after(0, lambda: done(result, error))
         threading.Thread(target=work, daemon=True).start()
 
@@ -274,13 +279,13 @@ class Launcher:
                 if errors:
                     self.set_status("ОШИБКА В ЛОГЕ ИГРЫ")
                     self.set_detail(errors[-1])
-                    write_health(self.root_dir, "game_log_error", self.process.pid, self.game_log)
+                    self.write_health_if_due("game_log_error", self.process.pid)
                 elif elapsed > 8:
                     self.set_status("ИГРА РАБОТАЕТ")
                     self.set_detail(f"Dvor.exe активен · PID {self.process.pid}. Лаунчер проверяет процесс и лог.")
-                    write_health(self.root_dir, "game_running", self.process.pid, self.game_log)
+                    self.write_health_if_due("game_running", self.process.pid)
                 else:
-                    write_health(self.root_dir, "game_starting", self.process.pid, self.game_log)
+                    self.write_health_if_due("game_starting", self.process.pid)
             else:
                 self.set_status("ИГРА ЗАКРЫТА" if code == 0 else f"ИГРА ЗАВЕРШИЛАСЬ С ОШИБКОЙ ({code})")
                 self.set_detail("Смотри dvor-session.log и launcher.log — они сохранены рядом с игрой.")
@@ -290,11 +295,21 @@ class Launcher:
                 self.play_button.configure(state="normal")
         self.root.after(1500, self.poll_game)
 
+    def write_health_if_due(self, status: str, game_pid: int):
+        now = time.monotonic()
+        if now - self.last_health_write >= 10.0:
+            write_health(self.root_dir, status, game_pid, self.game_log)
+            self.last_health_write = now
+
     def read_game_errors(self):
         if not self.game_log.is_file():
             return []
         try:
-            lines = self.game_log.read_text(encoding="utf-8", errors="replace").splitlines()
+            with self.game_log.open("rb") as stream:
+                stream.seek(0, os.SEEK_END)
+                length = stream.tell()
+                stream.seek(max(0, length - 1024 * 1024))
+                lines = stream.read().decode("utf-8", errors="replace").splitlines()
             return [line for line in lines if any(marker in line for marker in ERROR_MARKERS)][-10:]
         except OSError:
             return []

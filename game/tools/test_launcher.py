@@ -14,6 +14,13 @@ class LauncherTests(unittest.TestCase):
                 (root / name).write_bytes(b"ok")
             self.assertEqual(launcher.inspect_package(root), [])
 
+    def test_self_test_accepts_complete_package(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in launcher.REQUIRED:
+                (root / name).write_bytes(b"valid")
+            self.assertEqual(launcher.self_test(root), 0)
+
     def test_build_number_fails_safe(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
