@@ -91,7 +91,7 @@ static func reserve(p: Dictionary,ex: int,kg: float,grip: int=0) -> float:
 	if ex==9:
 		r=10.0
 	if uses_grip(ex):
-		r=minf(r,WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue),grip_load(p,ex,kg,grip)))
+		r=minf(r,WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue),Balance.planned_grip_load(ex,kg,mass(p),grip)))
 		if ex in [7,8]:
 			r=minf(r,WorkoutPerformance.grip_ratio(float(p.grip),minf(100.0,float(p.grip_fatigue)+5.0),mass(p)*1.38))
 			r=minf(r,WorkoutPerformance.power_factor(float(p.power),local_power(p,weights(ex)))/(0.82 if ex==7 else 1.02))

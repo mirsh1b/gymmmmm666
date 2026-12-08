@@ -17,6 +17,23 @@ func _run() -> void:
 	check(Balance.strength_stimulus(0.3) < Balance.endurance_stimulus(0.3), "Light exercise should favor endurance")
 	check(Balance.strength_stimulus(0.9) > Balance.strength_stimulus(0.5), "Heavy exercise should develop strength")
 	check(Balance.strength_gain(90.0, 32.0, 10.0) < Balance.strength_gain(32.0, 32.0, 10.0), "Advanced athlete must progress more slowly")
+	check(is_equal_approx(Balance.strength_gain(32.0,32.0,10.0),0.79),"Beginner gain unchanged")
+	check(is_equal_approx(Balance.strength_gain(102.0,32.0,10.0),(0.009+0.070/(1.0+70.0/17.0))*13.0),"Late strength gain +30 percent")
+	for progress in range(1,201):
+		check(Balance.strength_gain(32.0+progress,32.0,1.0)<=Balance.strength_gain(31.0+progress,32.0,1.0),"Strength returns still diminish")
+		check(Balance.endurance_gain(32.0+progress,32.0,1.0)<=Balance.endurance_gain(31.0+progress,32.0,1.0),"Endurance returns still diminish")
+	var old_strength: float=30.0
+	var new_strength: float=30.0
+	var old_dose_count: int=0
+	var new_dose_count: int=0
+	while old_strength<116.0:
+		old_strength+=0.009+0.070/(1.0+(old_strength-30.0)/17.0)
+		old_dose_count+=1
+	while new_strength<116.0:
+		new_strength+=Balance.strength_gain(new_strength,30.0,1.0)
+		new_dose_count+=1
+	check(new_dose_count<old_dose_count*0.90,"Less credited work needed for late milestone")
+	print("Strength +86: old dose ",old_dose_count,", new dose ",new_dose_count)
 	check(Balance.muscle_gain(0.8, 10.0) < Balance.muscle_gain(0.0, 10.0), "Muscle growth must diminish with development")
 	check(Balance.reserve_factor(48.0) < Balance.reserve_factor(0.0), "Repeated local loading must reduce adaptation")
 	check(Balance.dose_decay(10.0, 60.0) < 10.0, "Training saturation should recover over time")

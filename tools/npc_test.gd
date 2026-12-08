@@ -54,6 +54,11 @@ func _run() -> void:
 			human.transitioned=true
 			check(human.weights()==Train.weights(ex,0,true) and is_equal_approx(human.demand(),Train.demand(p,ex,0.0,true)),"Identical press phase")
 	human.free()
+	var grip_limited: Dictionary=Train.create_roster()[1]
+	grip_limited.strength.fill(200.0)
+	grip_limited.grip=Train.mass(grip_limited)*1.85
+	check(Train.reserve(grip_limited,19,0.0)<1.0,"Plan rejects grip insufficient for one-arm dynamic peak")
+	check(Balance.planned_grip_load(19,0.0,50.0,0)>Balance.planned_grip_load(2,0.0,50.0,0),"One-arm grip peak exceeds two-arm")
 	var weak: Dictionary=Train.create_roster()[0]
 	var hard := athlete_set(19,0.0)
 	check(Train.tick(weak,hard,0.02)=="fall","Weak NPC cannot hang one-handed at extreme load")
