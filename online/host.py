@@ -49,6 +49,35 @@ def load_json(path: Path, default: object) -> object:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def read_profile(path: Path) -> dict | None:
+    # A backup is only used when the primary is present but corrupt.
+    # A deliberate deletion must never resurrect a profile.
+    if not path.exists():
+        return None
+    try:
+        data=load_json(path,None)
+        if valid_save(data):
+            return data
+    except (OSError,ValueError):
+        pass
+    backup=load_json(path.with_suffix(".json.bak"),None)
+    if not valid_save(backup):
+        raise ValueError(f"Corrupt save: {path.name}")
+    return backup
+
+
+def write_profile(path: Path, data: dict) -> None:
+    # Keep one verified previous revision, including league experience.
+    if path.exists():
+        try:
+            previous=load_json(path,None)
+        except (OSError,ValueError):
+            previous=None
+        if valid_save(previous):
+            atomic_json(path.with_suffix(".json.bak"),previous)
+    atomic_json(path,data)
+
+
 def number(value: object, low: float, high: float) -> bool:
     return type(value) in (int, float) and low <= value <= high and math.isfinite(value)
 
@@ -326,10 +355,7 @@ class World:
     def profiles(self, role: str) -> list:
         result = []
         for slot in range(3):
-            data = load_json(self.profile_path(role, slot), None)
-            if data is not None and not valid_save(data):
-                raise ValueError(f"Corrupt {role} slot {slot+1}; restore it before joining")
-            result.append(data)
+            result.append(read_profile(self.profile_path(role,slot)))
         return result
 
     async def broadcast(self, data: dict, skip: str = "") -> None:
@@ -483,7 +509,10 @@ class World:
                         entries = []
                         other = "guest" if role == "host" else "host"
                         for slot in range(3):
-                            saved = load_json(self.profile_path(other, slot), None)
+                            try:
+                                saved = read_profile(self.profile_path(other,slot))
+                            except (OSError,ValueError):
+                                continue
                             if valid_save(saved):
                                 label = "Друг" if other == "guest" else "Хозяин"
                                 entries.append({"name": f"{label} · слот {slot+1}", "records": saved.get("records", {})})
@@ -581,8 +610,10 @@ class World:
                             if len(msg.data.encode("utf-8")) > MAX_SAVE_BYTES or not valid_save(snapshot):
                                 await ws.send_json({"type": "save_error", "op":data.get("op"),"slot":slot,"message": "Сейв отклонён сервером."})
                                 continue
-                            atomic_json(path, snapshot)
+                            write_profile(path, snapshot)
                         else:
+                            # Remove backup before primary so a failed deletion cannot resurrect it.
+                            path.with_suffix(".json.bak").unlink(missing_ok=True)
                             path.unlink(missing_ok=True)
                         await ws.send_json({"type": "saved", "slot": slot, "op": data.get("op")})
                 except (ValueError, TypeError, OSError, OverflowError) as exc:
