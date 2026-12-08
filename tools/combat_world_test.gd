@@ -58,6 +58,13 @@ func _run() -> void:
 		check(started,"clear arena must exist")
 		if started:
 			check(g.combat.active and not g.hud_root.visible and g.combat.hud.visible,"combat HUD isolation")
+			var before_blood: bool=g.combat.blood_enabled
+			var f4:=InputEventKey.new()
+			f4.physical_keycode=KEY_F4
+			f4.pressed=true
+			g._input(f4)
+			check(g.combat.blood_enabled!=before_blood,"F4 reaches combat instead of hidden physique studio")
+			g._input(f4)
 			var launch_speed: float=g.combat.move_actor(g.athlete,g.combat.opponent,Vector3.BACK,2.25,1.0/60.0)
 			check(launch_speed>0.0 and launch_speed<1.0,"Root accelerates rather than snapping to full speed")
 			g.athlete.set_meta("boxing_root_velocity",Vector3.ZERO)

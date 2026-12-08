@@ -5,6 +5,8 @@ var book: Book
 func _initialize() -> void:
 	call_deferred("_run")
 func shot(name: String) -> void:
+	if book.modulate.a<0.999:
+		await create_timer(0.18).timeout
 	for i in range(3):
 		await process_frame
 		await RenderingServer.frame_post_draw

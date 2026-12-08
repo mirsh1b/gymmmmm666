@@ -48,6 +48,16 @@ func test_ui_layout(game: Node) -> void:
 				check(inside(control,bounds),"Visible HUD panel must fit viewport %s: %s %s" % [str(window_size),str(control),str(control.get_global_rect())])
 		check(disjoint(game.left_panel,game.bottom_panel) and disjoint(game.readiness_panel,game.bottom_panel),"Workout sidebars must not overlap bottom controls")
 		check(disjoint(game.hud_tools,game.duel_panel) and disjoint(game.duel_panel,game.record_popup) and disjoint(game.record_popup,game.bottom_panel),"Tools, duel and record notification must be stacked without overlap")
+		game.active=true
+		game.refresh_hud()
+		check(not game.left_panel.visible and game.active_set_actions.visible and game.readiness_panel.visible,"Active set retains counters and finish controls without exercise menu")
+		for i in range(3):
+			await process_frame
+		check(inside(game.bottom_panel,bounds) and inside(game.readiness_panel,bounds),"Compact HUD fits active set")
+		check(disjoint(game.readiness_panel,game.bottom_panel),"Compact HUD avoids overlap")
+		game.active=false
+		game.refresh_hud()
+		check(game.left_panel.visible and not game.active_set_actions.visible,"Set preparation restores exercise controls")
 		game.mounted = false
 		game.station = -1
 		game.refresh_hud()
