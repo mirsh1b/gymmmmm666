@@ -10,6 +10,7 @@ on:
       - 'assets/body/athlete_skin.gdshader'
       - 'assets/body/skin_microdetail.tres'
       - 'tools/ultimate_physique_render.gd'
+      - 'tools/muscle_relief_review.gd'
       - '.github/workflows/ultimate-physique-render.yml'
 permissions:
   contents: read
@@ -40,6 +41,15 @@ jobs:
           if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/ultimate.log; then exit 1; fi
           test -s ultimate-preview/studio.png
           test -s ultimate-preview/muscles.png
+      - name: Verify actual surface relief under directional light
+        run: |
+          set -o pipefail
+          timeout 150s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/muscle_relief_review.gd 2>&1 | tee /tmp/relief.log
+          if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/relief.log; then exit 1; fi
+          test -s ultimate-preview/relief_front.png
+          test -s ultimate-preview/relief_back.png
+          test -s ultimate-preview/relief_soft.png
+          test -s ultimate-preview/relief_loaded.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:
