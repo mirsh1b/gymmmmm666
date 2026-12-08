@@ -129,8 +129,10 @@ func _run() -> void:
 	var triceps_head: float=Heavy.limb(upper_back,upper_back,Heavy.UPPER_A,Heavy.UPPER_B,Heavy.FULL_ARM_SHIFT,0).length()
 	check(biceps_head>0.0 and triceps_head>0.0,"Separate anterior biceps and posterior triceps volumes")
 	var fore_axis: Vector3=Heavy.FORE_B-Heavy.UPPER_B
-	var fore_start:=Heavy.UPPER_B+fore_axis*0.04+upper_radial
-	var fore_mid:=Heavy.UPPER_B+fore_axis*0.43+upper_radial
+	var fore_direction: Vector3=fore_axis.normalized()
+	var fore_radial: Vector3=upper_radial-fore_direction*upper_radial.dot(fore_direction)
+	var fore_start:=Heavy.UPPER_B+fore_axis*0.04+fore_radial
+	var fore_mid:=Heavy.UPPER_B+fore_axis*0.43+fore_radial
 	var fore_start_belly: float=Heavy.limb(fore_start,fore_start,Heavy.UPPER_B,Heavy.FORE_B,Heavy.FULL_ARM_SHIFT,1).length()
 	var fore_mid_belly: float=Heavy.limb(fore_mid,fore_mid,Heavy.UPPER_B,Heavy.FORE_B,Heavy.FULL_ARM_SHIFT,1).length()
 	check(fore_mid_belly>fore_start_belly+0.004,"Forearm volume grows smoothly away from the elbow")
