@@ -739,8 +739,9 @@ func _run() -> void:
 	check(not NpcCrowd.snapshot_mounted("exit",0.0),"NPC releases station after exit")
 	var remote_style:=RemoteAthlete.new()
 	root.add_child(remote_style)
-	remote_style.set_motion({"equipment_entry_style":3,"bench_entry_style":2})
+	remote_style.set_motion({"equipment_entry_style":3,"bench_entry_style":2,"gait_direction":[0,1]})
 	check(remote_style.actor.equipment_entry_style==3 and remote_style.actor.bench_entry_style==2,"Co-op peer must replay the host's equipment entry variants")
+	check(remote_style.actor.gait_direction_target.is_equal_approx(Vector2(0.0,1.0)),"Co-op peer receives backpedal gait direction")
 	remote_style.queue_free()
 	await process_frame
 	print("Animation regression: length error=",max_length_error," grip error=",max_grip_error," stance error=",max_stance_error," failures=",failures)
