@@ -2,6 +2,10 @@ extends Node3D
 
 const BodyModel = preload("res://body_model.gd")
 const RunCapture = preload("res://run_capture.gd")
+const WalkStyle = preload("res://walk_style.gd")
+var walk_style_id := 0
+var walk_identity := -1
+var walk_style_profile: Dictionary = {}
 const TurnMotion = preload("res://turn_motion.gd")
 const FallPhysics = preload("res://combat_ragdoll.gd")
 var turn_motion := TurnMotion.new()
@@ -330,7 +334,18 @@ func run_arm_clearance(point: Vector3, shoulder: Vector3, up: Vector3, right: Ve
 	var edge: float = (size.x+radius)*sqrt(maxf(0.0,1.0-ratio*ratio))
 	return maxf(0.0,edge-delta.dot(right)*side) if ratio<1.0 else 0.0
 
+func set_walk_style(value: int,identity: int=-1) -> void:
+	var clean := WalkStyle.clean(value)
+	if clean==walk_style_id and identity==walk_identity and not walk_style_profile.is_empty():
+		return
+	walk_style_id=clean
+	walk_identity=identity
+	walk_style_profile=WalkStyle.profile(clean,identity)
+
 func walk(dt: float, speed: float, muscles: Array) -> void:
+	if walk_style_profile.is_empty():
+		set_walk_style(walk_style_id,walk_identity)
+	var style: Dictionary=walk_style_profile
 	if motion_mode != -1:
 		turn_motion.reset()
 		physical_fall = null
@@ -402,8 +417,12 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var breath: float = sin(idle_clock*TAU/4.0)*idle
 	var weight_shift: float = sin(idle_clock*TAU/6.0)*idle
 	# Keep gameplay movement speeds, but use distinct walking/running cadence.
-	var cycle: float = lerpf(lerpf(1.04,0.60,amount),RunCapture.CYCLE,running)*(1.0-0.09*launch)
-	var stance: float = lerpf(lerpf(0.67,0.57,amount),RunCapture.STANCE,running)
+	var walk_stance: float=lerpf(0.67,float(style.stance),amount)
+	var walk_cycle: float=lerpf(1.04,0.60,amount)*float(style.cadence)
+	# Preserve anatomical reach even at the game\'s high walking speed.
+	walk_cycle=minf(walk_cycle,0.78/maxf(gait_speed*walk_stance,0.01))
+	var cycle: float = lerpf(walk_cycle,RunCapture.CYCLE,running)*(1.0-0.09*launch)
+	var stance: float = lerpf(walk_stance,RunCapture.STANCE,running)
 	var half_stride: float = gait_speed*cycle*stance*0.5
 	if dt>0.0 and gait_speed>0.01:
 		var advance: float = dt/cycle*smoothstep(0.0,0.85,gait_speed)
@@ -439,17 +458,19 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var turn_lean: float = clampf(gait_turn*0.012,-0.07,0.07)*amount
 	var braking: float = clampf(gait_accel/12.0,-1.0,1.0)*amount
 	var brake_drive: float = smoothstep(0.15,3.8,-gait_accel)*smoothstep(0.0,1.1,gait_speed)
-	var lateral: float = lerpf(-0.030*sin(phase_angle-0.22),RunCapture.channel(capture_phase,1),running)*amount+0.009*weight_shift-turn_lean*0.35
+	var walk_lateral: float=WalkStyle.channel(style.body,walk_phase,1)*0.86
+	var lateral: float = lerpf(walk_lateral,RunCapture.channel(capture_phase,1),running)*amount+0.009*weight_shift-turn_lean*0.35
 	# Walk rises over a planted leg. Run compresses on loading and rebounds
 	# into flight, with less artificial bounce at mid-stance.
-	var walking_bob: float = -cos(phase_angle*2.0-0.55)*0.009
+	var walking_bob: float = WalkStyle.channel(style.body,walk_phase,0)*0.85
 	var running_bob: float = RunCapture.channel(capture_phase,0)
 	var loading: float = lerpf(walking_bob,running_bob,running)*amount
 	var hip := Vector3(lateral,standing_height-lerpf(0.026,0.039,running)*amount+loading-0.018*launch-0.012*brake_drive,(-0.027+0.012*sin(2.0*phase_angle-0.60))*running-0.013*braking-0.026*launch+0.022*brake_drive)
-	var pelvis_yaw: float = lerpf(-cos(phase_angle-0.16)*0.105,RunCapture.channel(capture_phase,2),running)*amount
-	var pelvis_roll: float = lerpf(sin(phase_angle-0.22)*0.043,RunCapture.channel(capture_phase,4),running)*amount
+	var pelvis_yaw: float = lerpf(WalkStyle.channel(style.body,walk_phase,2)*float(style.rotation),RunCapture.channel(capture_phase,2),running)*amount
+	var pelvis_roll: float = lerpf(WalkStyle.channel(style.body,walk_phase,4)*float(style.rotation),RunCapture.channel(capture_phase,4),running)*amount
 	var pelvis_right: Vector3 = Vector3.RIGHT.rotated(Vector3.UP,pelvis_yaw).rotated(Vector3.BACK,pelvis_roll)
-	var twist: float = lerpf(-pelvis_yaw*0.85,RunCapture.channel(capture_phase,3),running)+0.012*weight_shift
+	var walk_twist: float=WalkStyle.channel(style.body,walk_phase,3)*float(style.rotation)*amount
+	var twist: float = lerpf(walk_twist,RunCapture.channel(capture_phase,3),running)+0.012*weight_shift
 	var knees: Array = []
 	var ankles: Array = []
 	var hands: Array = []
@@ -464,6 +485,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var side: float = -1.0 if n==0 else 1.0
 		var phase: float = fposmod(walk_phase+float(n)*0.5,1.0)
 		var support_phase: bool = phase<stance
+		var foot_track: Dictionary=style.feet[n]
 		var z: float = 0.0
 		var lift: float = 0.0
 		var pitch: float = 0.0
@@ -472,7 +494,9 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			var support: float = phase/stance
 			z = lerpf(-half_stride,half_stride,support)
 			# Walk lands on heel; run lands closer to mid-foot.
-			pitch = lerpf(gait_profile([0.17,0.06,0.0,0.0,0.0,-0.04,-0.14,-0.26,-0.34],support),gait_profile(RunCapture.SUPPORT_PITCH,support),running)*moving
+			var recorded_pitch: float=gait_profile(foot_track.support,support)
+			var walk_pitch: float=lerpf(gait_profile([0.17,0.06,0.0,0.0,0.0,-0.04,-0.14,-0.26,-0.34],support),recorded_pitch,0.68)
+			pitch = lerpf(walk_pitch,gait_profile(RunCapture.SUPPORT_PITCH,support),running)*moving
 		else:
 			swing = (phase-stance)/(1.0-stance)
 			var tangent: float = gait_speed*cycle*(1.0-stance)
@@ -487,13 +511,15 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			var edge: float = 1.0-smoothstep(0.0,0.16,minf(swing,1.0-swing))
 			sprint_z = lerpf(sprint_z,z,edge)
 			z = lerpf(z,sprint_z,running)
-			var walk_lift: float = gait_profile([0.0,0.30,0.72,1.0,0.91,0.60,0.25,0.06,0.0],swing)*0.095
+			var walk_lift: float = lerpf(gait_profile([0.0,0.30,0.72,1.0,0.91,0.60,0.25,0.06,0.0],swing)*0.095,gait_profile(foot_track.lift,swing)*float(style.lift),0.72)
 			var run_lift: float = gait_profile(RunCapture.SWING_Y,swing)
 			lift = lerpf(walk_lift,run_lift,running)*amount
-			pitch = lerpf(gait_profile([-0.34,-0.29,-0.17,-0.04,0.07,0.13,0.18,0.19,0.17],swing),gait_profile(RunCapture.SWING_PITCH,swing),running)*moving
+			var walk_pitch: float=lerpf(gait_profile([-0.34,-0.29,-0.17,-0.04,0.07,0.13,0.18,0.19,0.17],swing),gait_profile(foot_track.swing,swing),0.68)
+			pitch = lerpf(walk_pitch,gait_profile(RunCapture.SWING_PITCH,swing),running)*moving
 		z += 0.045*running
-		var width: float = lerpf(hip_width+0.030,hip_width-0.008,amount)-0.014*running
-		var foot_yaw: float = -side*lerpf(0.0,0.085,moving)
+		var style_width: float=clampf((float(foot_track.width)-0.082)*0.45+float(style.width),-0.024,0.055)
+		var width: float = lerpf(hip_width+0.030,hip_width-0.008+style_width*(1.0-running),amount)-0.014*running
+		var foot_yaw: float = -side*lerpf(0.0,lerpf(float(style.toe),0.085,running),moving)
 		var ankle := Vector3(side*(width+0.016*sin(swing*PI)*amount),ankle_height+lift,z)
 		var roll: Vector3 = shoe_roll_offset(pitch,foot_yaw,ankle_height)
 		# Preserve the contact patch and shoe heading through stance.
@@ -569,7 +595,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			last_gait_ankles[n]=ankle
 			last_gait_world[n]=to_global(ankle)
 	# Torso counterbalances the pelvis; the neck stabilizes gaze.
-	var lean: float = lerpf(0.025,RunCapture.channel(capture_phase,5),running)*amount+lerpf(0.065,0.11,running)*braking+0.19*launch-0.075*brake_drive
+	var walk_lean: float=clampf(WalkStyle.channel(style.body,walk_phase,5)+float(style.lean),-0.065,0.16)
+	var lean: float = lerpf(walk_lean,RunCapture.channel(capture_phase,5),running)*amount+lerpf(0.065,0.11,running)*braking+0.19*launch-0.075*brake_drive
 	var chest_roll: float = lerpf(-pelvis_roll*0.70,-0.035*RunCapture.channel(capture_phase,1)/0.025,running)-turn_lean
 	var up: Vector3 = Vector3(sin(chest_roll),cos(lean),-sin(lean)).normalized()
 	var shoulder: Vector3 = hip+up*0.475486+Vector3(-hip.x*0.48,0,-0.004*breath)
@@ -587,26 +614,28 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var ph: float = phase_angle+float(n)*PI
 		# Opposing arm leads each step. Explicit upper/forearm angles
 		# produce relaxed walking elbows and bent running elbows.
-		var arm_phase: float = fposmod(ph/TAU-0.035,1.0)
-		var arm_curve: float = gait_profile([0.82,0.68,0.10,-0.75,-1.0,-0.68,0.02,0.69,0.82],arm_phase)
 		# Sprint arms drive from the shoulder: elbow behind the ribs at
 		# push-off, opposite hand rises toward the lower chest on recovery.
 		var recorded_phase: float = fposmod(ph/TAU,1.0)
 		var sprint_arm: float = RunCapture.arm_channel(recorded_phase,n,0)
-		var swing_angle: float = (lerpf(arm_curve*0.34,sprint_arm,running)*amount+0.16*launch*cos(ph-0.42))*(1.0-0.19*brake_drive)
-		var elbow_flex: float = lerpf(0.13+0.26*amount*(0.5-0.5*arm_curve),RunCapture.arm_channel(recorded_phase-0.024,n,1),running)+0.34*launch*(1.0-running)
-		var flare: float = lerpf(0.18,RunCapture.arm_channel(recorded_phase,n,2),running)+lerpf(0.10,0.055,running)*float(muscles[2])
+		var walk_arm: float=WalkStyle.channel(style.arms,walk_phase,n*4)*float(style.arm_amp)
+		var swing_angle: float = (lerpf(walk_arm,sprint_arm,running)*amount+0.16*launch*cos(ph-0.42))*(1.0-0.19*brake_drive)
+		var walk_elbow: float=lerpf(0.13,clampf(WalkStyle.channel(style.arms,walk_phase,n*4+1),0.08,0.74),moving)
+		var elbow_flex: float = lerpf(walk_elbow,RunCapture.arm_channel(recorded_phase-0.024,n,1),running)+0.34*launch*(1.0-running)
+		var walk_flare: float=lerpf(0.18,clampf(WalkStyle.channel(style.arms,walk_phase,n*4+2)+float(style.flare),0.12,0.40),moving)
+		var flare: float = lerpf(walk_flare,RunCapture.arm_channel(recorded_phase,n,2),running)+lerpf(0.10,0.055,running)*float(muscles[2])
 		var upper: Vector3 = (-up*cos(swing_angle)+chest_back*sin(swing_angle)+chest_right*side*flare).normalized()
-		var lower_lateral: float = lerpf(-0.055,RunCapture.arm_channel(recorded_phase-0.024,n,3),running)
+		var walk_lower: float=lerpf(-0.055,WalkStyle.channel(style.arms,walk_phase,n*4+3),moving)
+		var lower_lateral: float = lerpf(walk_lower,RunCapture.arm_channel(recorded_phase-0.024,n,3),running)
 		var lower: Vector3 = (-up*cos(swing_angle-elbow_flex)+chest_back*sin(swing_angle-elbow_flex)+chest_right*side*lower_lateral).normalized()
 		# A small scapular glide accompanies the upper-arm drive.
-		var glide: Vector3 = (chest_back*sin(swing_angle)*0.018+up*0.004*cos(ph-0.4))*running
+		var glide: Vector3 = (chest_back*sin(swing_angle)*0.018+up*0.004*cos(ph-0.4))*lerpf(moving*0.35,running,running)
 		shoulder_offsets.append(glide)
 		var socket: Vector3 = shoulder+chest_right*side*shoulder_width+glide
 		var elbow: Vector3 = socket+upper*upper_arm
 		var wrist: Vector3 = elbow+lower*forearm
 		# Adapt to wide lats/pecs instead of intersecting a muscular chest.
-		if running>0.001:
+		if moving>0.001:
 			var torso_growth: float = clampf(maxf(float(muscles[0]),maxf(float(muscles[1]),float(muscles[5]))),0.0,1.0)
 			var radius: float = 0.030+0.012*maxf(float(muscles[3]),float(muscles[4]))
 			var push: float = 0.0
@@ -614,11 +643,11 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 				var t: float = float(i)/4.0
 				push = maxf(push,run_arm_clearance(elbow.lerp(wrist,t),shoulder,up,chest_right,chest_back,side,torso_growth,radius))
 			push = maxf(push,run_arm_clearance(wrist+lower*hand_length*0.55,shoulder,up,chest_right,chest_back,side,torso_growth,0.040))
-			lower = (lower+chest_right*side*minf(0.32,push/maxf(forearm,0.01))*running).normalized()
+			lower = (lower+chest_right*side*minf(0.32,push/maxf(forearm,0.01))*maxf(running,moving*0.85)).normalized()
 			wrist = elbow+lower*forearm
 		# The relaxed hand follows the forearm, then trails it slightly at
 		# each reversal. Bounded flexion avoids the rigid right-angle wrist.
-		var wrist_lag: float = -0.075*cos(ph-0.75)*running
+		var wrist_lag: float = -lerpf(0.035,0.075,running)*cos(ph-0.75)*moving
 		var axis: Vector3 = (lower.lerp(-up,lerpf(0.20,0.035,running))+chest_back*0.045*sin(ph-0.62)*amount).normalized()
 		axis = axis.rotated(chest_right,wrist_lag).normalized()
 		var palm: Vector3 = -chest_right*side
