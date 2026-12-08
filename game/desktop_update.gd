@@ -91,8 +91,6 @@ func checked_release(result: int,code: int,body: PackedByteArray) -> void:
 	release_build=int(parts[2])
 	if release_build<build_number:
 		return
-	release_tag=tag
-	release_sha=parts[3]
 	release_assets.clear()
 	var assets: Variant=data.get("assets",[])
 	if not assets is Array:
@@ -105,6 +103,8 @@ func checked_release(result: int,code: int,body: PackedByteArray) -> void:
 				release_assets[name]=size
 	if not release_assets.has(MANIFEST) or not release_assets.has(ARCHIVE):
 		return
+	release_tag=tag
+	release_sha=parts[3]
 	request_state="manifest"
 	var url: String="https://github.com/mirsh1b/gymmmmm666/releases/download/"+release_tag+"/"+MANIFEST
 	if not is_instance_valid(request_node):
