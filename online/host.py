@@ -282,6 +282,13 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
             return False
         if "arena_cooldown" in a and not number(a["arena_cooldown"],0,300):
             return False
+        for key,lo,hi in (("arena_ring",-1,1),("arena_seat",-1,9),("arena_pulse",-1,1e9),("arena_emote_left",0,3)):
+            if key in a and not number(a[key],lo,hi):
+                return False
+        if "arena_fighting" in a and type(a["arena_fighting"]) is not bool:
+            return False
+        if a.get("arena_emote","") not in ("","surprise","clap","cheer","raise","tense"):
+            return False
         life=a.get("life",{})
         if not isinstance(life,dict) or len(life)>16:
             return False
