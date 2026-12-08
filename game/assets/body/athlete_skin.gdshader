@@ -24,6 +24,7 @@ uniform vec4 joint_bends=vec4(0.0);
 uniform sampler2D skin_pigment_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D skin_normal_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D skin_surface_map : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D skin_microdetail_map : filter_linear_mipmap, repeat_enable;
 uniform vec4 muscle_0 = vec4(0.0);
 uniform vec4 muscle_1 = vec4(0.0);
 uniform vec4 muscle_2 = vec4(0.0);
@@ -477,6 +478,11 @@ void fragment() {
 		skin*=1.0+mottling*0.009;
 		if (detail_level>=2) {
 			pore_derivatives=skin_micro_derivatives(p,projection,8.5);
+			// A separate seamless 4K noise field breaks up the 512 px PBR
+			// tiles. Tri-planar rest-space sampling keeps it continuous at joints.
+			float micrograin=skin_sample(skin_microdetail_map,p,projection,10.5).r-0.5;
+			skin*=1.0+micrograin*0.018;
+			surface_data.r=clamp(surface_data.r+micrograin*0.10,0.22,0.92);
 		}
 	}
 	skin=mix(skin,skin*vec3(1.07,0.92,0.91),flush*0.55);
