@@ -29,6 +29,8 @@ var camera_mounted := false
 var manual_until := 0.0
 var camera_time := 0.0
 var previous_locker := false
+# A private sparring director owns the same camera while the fight is active.
+var combat_camera_active := false
 
 func material(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -161,7 +163,8 @@ func build_equipment_row(offset: Vector3, row: int) -> void:
 
 func _process(delta: float) -> void:
 	camera_time += delta
-	_update_camera(1.0 - exp(-delta * 7.0))
+	if not combat_camera_active:
+		_update_camera(1.0 - exp(-delta * 7.0))
 	if is_instance_valid(weather):
 		weather.follow(target)
 		park.set_quality(weather.quality)
@@ -214,6 +217,8 @@ func _update_camera(blend: float) -> void:
 	camera.look_at(focus, Vector3.UP)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if combat_camera_active:
+		return
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		if camera_mode == 2 and not locker_view:
 			return
