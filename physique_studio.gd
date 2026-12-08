@@ -64,7 +64,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	var background:=ColorRect.new()
-	background.color=Color("#101317")
+	background.color=Color("#101010")
 	background.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -79,7 +79,7 @@ func _ready() -> void:
 	var view_column:=VBoxContainer.new()
 	view_column.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	layout.add_child(view_column)
-	caption(view_column,"ULTIMATE PHYSIQUE · ВИРТУАЛЬНОЕ ЗЕРКАЛО",24)
+	caption(view_column,"Форма · виртуальное зеркало",24)
 	var screen:=SubViewportContainer.new()
 	screen.stretch=true
 	screen.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -116,6 +116,7 @@ func _ready() -> void:
 	scene.add_child(camera)
 	camera.current=true
 	var scroll:=ScrollContainer.new()
+	scroll.follow_focus=true
 	scroll.custom_minimum_size.x=318
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	layout.add_child(scroll)
@@ -123,6 +124,7 @@ func _ready() -> void:
 	sidebar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	sidebar.add_theme_constant_override("separation",7)
 	scroll.add_child(sidebar)
+	caption(sidebar,"ПОЗА И КАМЕРА",13)
 	info=caption(sidebar,"",17)
 	pose_select=OptionButton.new()
 	for name_value in POSES:
@@ -137,7 +139,8 @@ func _ready() -> void:
 	anatomy_toggle.toggled.connect(show_anatomy)
 	sidebar.add_child(anatomy_toggle)
 	photo_button=action(sidebar,"Сделать фото",take_photo)
-	caption(sidebar,"ФОТОДНЕВНИК",19)
+	sidebar.add_child(HSeparator.new())
+	caption(sidebar,"Фотодневник",19)
 	caption(sidebar,"Снимки хранятся на этом ПК отдельно для каждого профиля.",13)
 	archive_select=OptionButton.new()
 	archive_select.fit_to_longest_item=false

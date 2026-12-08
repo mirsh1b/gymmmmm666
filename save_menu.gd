@@ -50,7 +50,7 @@ func action(parent: Node, title: String, callback: Callable, primary: bool = fal
 	b.text = title
 	b.custom_minimum_size = Vector2(130, 44)
 	b.add_theme_font_size_override("font_size", 15)
-	b.add_theme_stylebox_override("normal", style("#eeeeee" if primary else "#202020", "#555555", 8))
+	b.add_theme_stylebox_override("normal", style("#eeeeee" if primary else "#1c1c1c", "#eeeeee" if primary else "#373737", 6))
 	b.add_theme_stylebox_override("hover", style("#ffffff" if primary else "#393939", "#aaaaaa", 8))
 	b.add_theme_stylebox_override("pressed", style("#bbbbbb" if primary else "#151515", "#aaaaaa", 8))
 	if primary:
@@ -73,15 +73,17 @@ func _ready() -> void:
 	for side in ["left", "right"]:
 		margin.add_theme_constant_override("margin_" + side, 48)
 	for side in ["top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 36)
+		margin.add_theme_constant_override("margin_" + side, 24)
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 13)
 	margin.add_child(content)
 	text_label(content, "WORKOUT SIMULATOR  /  ПРОФИЛЬ", 13, "#a0a0a0")
-	var head := HBoxContainer.new()
-	content.add_child(head)
-	var brand := text_label(head, "ДВОР", 44)
+	var brand := text_label(content, "ДВОР", 40)
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var head := HFlowContainer.new()
+	head.add_theme_constant_override("h_separation",8)
+	head.add_theme_constant_override("v_separation",6)
+	content.add_child(head)
 	if not OS.has_feature("web"):
 		action(head,"Настройки ПК",open_pc_settings)
 		if desktop_online:
@@ -96,7 +98,7 @@ func _ready() -> void:
 			action(head,"Подключиться",open_connection)
 	action(head, "Выйти из игры", func(): quit_requested.emit())
 	text_label(content, "Серверные сохранения" if desktop_online or OS.has_feature("web") else "Локальные сохранения", 24)
-	text_label(content, "Три независимых спортсмена. Прогресс сохраняется автоматически.  Клавиши 1–3 — выбор слота.", 15, "#aaaaaa")
+	text_label(content, "Выбери спортсмена  ·  1–3  ·  Автосохранение", 14, "#aaaaaa")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -169,9 +171,7 @@ func refresh() -> void:
 			text_label(info, "Спортсмен %02d" % (slot + 1), 21)
 			var seconds := maxi(0, int(data.get("training", 0.0)))
 			var duration := "%d ч %02d мин" % [floori(seconds / 3600.0), floori(seconds / 60.0) % 60]
-			var records = data.get("records", {})
-			var count: int = records.size() if records is Dictionary else 0
-			text_label(info, "%d см  ·  %.1f кг  ·  %s тренировок  ·  %d рекордов" % [Genetics.clean(data.get("height_cm")),body_mass(data), duration, count], 14, "#bbbbbb")
+			text_label(info, "%d см  ·  %.1f кг  ·  %s тренировок" % [Genetics.clean(data.get("height_cm")),body_mass(data), duration], 14, "#bbbbbb")
 			text_label(info, "Сохранено: " + str(data.get("saved_at", "ранее")), 12, "#888888")
 			action(row, "Продолжить", select_slot.bind(slot), true)
 			action(row, "Удалить", request_delete.bind(slot))

@@ -1826,7 +1826,7 @@ func panel(root: Control, anchor: Vector4, offsets: Vector4) -> VBoxContainer:
 	style.bg_color = Color(0.045, 0.045, 0.045, 0.94)
 	style.border_color = Color("#363636")
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(8)
+	style.set_corner_radius_all(6)
 	style.content_margin_left = 12
 	style.content_margin_right = 12
 	style.content_margin_top = 10
@@ -1977,24 +1977,7 @@ func hud_style(bg: Color, edge: Color, radius: int = 5, padding: float = 6.0) ->
 	return s
 
 func make_hud_theme() -> Theme:
-	var theme := Theme.new()
-	theme.default_font_size = 14
-	for kind in ["Button", "OptionButton"]:
-		theme.set_stylebox("normal", kind, hud_style(Color("#202020"), Color("#383838")))
-		theme.set_stylebox("hover", kind, hud_style(Color("#363636"), Color("#777777")))
-		theme.set_stylebox("pressed", kind, hud_style(Color("#eeeeee"), Color("#eeeeee")))
-		theme.set_stylebox("disabled", kind, hud_style(Color("#141414"), Color("#292929")))
-		theme.set_stylebox("focus", kind, hud_style(Color(0,0,0,0), Color("#aaaaaa")))
-		theme.set_color("font_color", kind, Color("#eeeeee"))
-		theme.set_color("font_hover_color", kind, Color.WHITE)
-		theme.set_color("font_pressed_color", kind, Color("#111111"))
-		theme.set_color("font_disabled_color", kind, Color("#888888"))
-	theme.set_stylebox("background", "ProgressBar", hud_style(Color("#292929"), Color("#292929"), 3, 0.0))
-	theme.set_stylebox("fill", "ProgressBar", hud_style(Color("#d9d9d9"), Color("#d9d9d9"), 3, 0.0))
-	theme.set_stylebox("panel", "PopupMenu", hud_style(Color("#151515"), Color("#414141")))
-	theme.set_stylebox("hover", "PopupMenu", hud_style(Color("#343434"), Color("#343434"), 3, 0.0))
-	theme.set_color("font_color", "PopupMenu", Color("#eeeeee"))
-	return theme
+	return preload("res://ui_theme.tres")
 
 # A dock sizes its panel to visible content rather than leaving an empty rectangle.
 func hud_dock(root: Control, anchor: Vector4, offsets: Vector4, at_bottom: bool) -> VBoxContainer:
@@ -2327,7 +2310,8 @@ func build_visual_settings(root: Control) -> void:
 	(visual_settings as ColorRect).color = Color(0.0,0.0,0.0,0.55)
 	visual_settings.mouse_filter = Control.MOUSE_FILTER_STOP
 	var content := panel(visual_settings,Vector4(0.5,0.5,0.5,0.5),Vector4(-330,-310,330,310))
-	label(content,"НАСТРОЙКИ",24)
+	label(content,"Настройки",24)
+	content.add_child(HSeparator.new())
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -2769,7 +2753,8 @@ func build_wardrobe(root: Control) -> void:
 	var wardrobe_shell := panel(root,Vector4(0,0,0,1),Vector4(16,16,374,-16))
 	wardrobe_panel = wardrobe_shell.get_parent() as Control
 	var menu := hud_scroll(wardrobe_shell)
-	label(menu,"ШКАФЧИК",23)
+	label(menu,"Шкафчик",24)
+	menu.add_child(HSeparator.new())
 	label(menu,"ВНЕШНОСТЬ  /  МАГАЗИН  /  НАГРАДЫ",12)
 	wardrobe_wallet=label(menu,"",16)
 	label(menu,"Открытый торс · одежда и аксессуары",12)

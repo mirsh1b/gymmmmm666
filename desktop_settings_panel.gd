@@ -7,7 +7,7 @@ var volume: HSlider
 var note: Label
 func _ready() -> void:
 	add_to_group("desktop_settings_panels")
-	add_theme_constant_override("separation",7)
+	add_theme_constant_override("separation",8)
 	add_option("Режим окна","window",["Оконный","Безрамочный полный экран","Эксклюзивный полный экран","Развёрнутый"])
 	add_option("Размер окна","resolution",["1280 × 720","1600 × 900","1920 × 1080","2560 × 1440","3840 × 2160"])
 	add_option("Вертикальная синхронизация","vsync",["Выкл.","Вкл."])
@@ -34,6 +34,7 @@ func _ready() -> void:
 	add_child(note)
 	var reset:=Button.new()
 	reset.text="Сбросить параметры ПК"
+	reset.custom_minimum_size.y=34
 	reset.pressed.connect(reset_settings)
 	add_child(reset)
 	refresh()
@@ -47,7 +48,7 @@ func add_option(title: String,key: String,items: Array) -> void:
 	row.add_child(caption)
 	var choice:=OptionButton.new()
 	choice.fit_to_longest_item=false
-	choice.custom_minimum_size=Vector2(210,32)
+	choice.custom_minimum_size=Vector2(210,34)
 	for item in items:
 		choice.add_item(str(item))
 	row.add_child(choice)

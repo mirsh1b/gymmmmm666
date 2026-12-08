@@ -92,7 +92,7 @@ func _ready() -> void:
 	style.bg_color=Color("#101010")
 	style.border_color=Color("#505050")
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(12)
+	style.set_corner_radius_all(6)
 	style.content_margin_left=22
 	style.content_margin_right=22
 	style.content_margin_top=16
@@ -271,10 +271,18 @@ static func record_answer(p: Dictionary) -> String:
 	var rows := Book.record_rows(p.get("records",{}))
 	if rows.is_empty():
 		return "Пока нет записанных рекордов. Только начинаю собирать результаты!"
-	var lines := PackedStringArray(["Вот мои личные рекорды (%d):" % rows.size(),""])
-	for row in rows:
-		var ex := int(row.ex)
-		lines.append("%s · %s — %s" % [Book.EXERCISES[ex],weight_text(row),result_text(ex,float(row.value))])
+	var lines := PackedStringArray(["Мои основные рекорды:",""])
+	for ex in Book.MAIN_EXERCISES:
+		var variants: Array=[]
+		for row in rows:
+			if int(row.ex)==ex:
+				variants.append(row)
+		if variants.is_empty():
+			continue
+		var best: Dictionary=Book.featured_row(variants,ex)
+		lines.append("%s · %s — %s" % [Book.EXERCISES[ex],weight_text(best),result_text(ex,float(best.value))])
+	if lines.size()==2:
+		return "Пока нет рекордов в основных упражнениях."
 	return "\n".join(lines)
 
 static func compare_answer(p: Dictionary,own: Dictionary) -> String:
@@ -299,10 +307,11 @@ static func compare_answer(p: Dictionary,own: Dictionary) -> String:
 			wins+=1
 		else:
 			losses+=1
-		lines.append("%s · %s\n    Я: %s  /  Ты: %s" % [Book.EXERCISES[ex],weight_text(row),result_text(ex,a),result_text(ex,b)])
+		if lines.size()<5:
+			lines.append("%s · %s\nЯ: %s  /  Ты: %s" % [Book.EXERCISES[ex],weight_text(row),result_text(ex,a),result_text(ex,b)])
 	if lines.is_empty():
 		return "Пока у нас нет общих результатов с одинаковым весом и хватом. Запишем свои рекорды и сравним позже!"
-	return "Мои победы: %d · твои: %d · ничьи: %d\nСравниваем только одинаковые упражнения, веса и хваты.\n\n%s" % [wins,losses,ties,"\n\n".join(lines)]
+	return "Мои победы: %d · твои: %d · ничьи: %d\nОдинаковые веса и хваты · до 5 примеров.\n\n%s" % [wins,losses,ties,"\n\n".join(lines)]
 
 static func stats_answer(p: Dictionary) -> String:
 	var lines := PackedStringArray(["Рост: %d см · Вес тела: %.1f кг" % [int(p.get("height_cm",178)),Train.mass(p)],"Чистые подходы: %d · тренировочное время: %.1f мин" % [int(p.get("sets",0)),float(p.get("training",0.0))/60.0],"Неудачные подходы: %d · падения: %d" % [int(p.get("failures",0)),int(p.get("deaths",0))],"Хват: %.1f · выносливость хвата: %.1f · взрывная сила: %.1f" % [float(p.grip),float(p.grip_endurance),float(p.power)],"","Мышцы — сила / выносливость / рост / усталость"])

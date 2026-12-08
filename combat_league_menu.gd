@@ -34,6 +34,7 @@ func make_button(parent: Node,value: String,callback: Callable) -> Button:
 
 func tab(title: String) -> VBoxContainer:
 	var scroll:=ScrollContainer.new()
+	scroll.follow_focus=true
 	scroll.name=title
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	tabs.add_child(scroll)
@@ -63,17 +64,18 @@ func setup(owner_game: Node) -> void:
 	style.bg_color=Color("#101010")
 	style.border_color=Color("#515151")
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(8)
+	style.set_corner_radius_all(6)
 	style.content_margin_left=18
 	style.content_margin_right=18
 	style.content_margin_top=12
 	style.content_margin_bottom=12
 	panel.add_theme_stylebox_override("panel",style)
 	var body:=VBoxContainer.new()
+	body.add_theme_constant_override("separation",10)
 	panel.add_child(body)
 	var top:=HBoxContainer.new()
 	body.add_child(top)
-	var label:=make_label(top,"АРЕНА · ЛИГА РАЙОНА",22)
+	var label:=make_label(top,"Арена · лига района",24)
 	label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	make_button(top,"Закрыть [U / Esc]",close)
 	heading=make_label(body,"",14)

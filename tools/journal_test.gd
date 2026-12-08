@@ -55,6 +55,10 @@ func _run() -> void:
 	check(book.page_offset==0,"Filter resets pagination")
 	book.select_page(Book.RANKING)
 	check(book.load_options.size()>0,"Ranking retained")
+	var board: Dictionary=Book.compact_rankings([{"name":"А","records":{"0:0:0":8.0,"0:0:2":99.0,"0:20:0":50.0,"6:120":5.0,"6:160":1.0}},{"name":"Б","records":{"0:0:0":10.0,"6:140":20.0}}])
+	check(board[0][0].name=="Б" and float(board[0][1].value)==8.0,"Compact pull-up board compares same load and grip")
+	check(board[6][0].name=="А" and float(board[6][0].value)==80.0,"Bench board compares max weight, not repetitions")
+	check(not book.metric.visible and not book.load_filter.visible,"Only exercise selector on compact board")
 	book.select_page(Book.HISTORY)
 	check(book.history_metric.visible,"History controls retained")
 	for resolution in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080)]:
