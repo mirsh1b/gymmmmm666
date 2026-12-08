@@ -19,7 +19,7 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
-WORLD_SYNC = 2
+WORLD_SYNC = 3
 STATION_CENTERS = ((0,0),(2.75,0),(-3.7,.6),(0,-8.5),(2.75,-8.5),(-3.7,-7.9))
 STATION_TYPES = (0,5,6,0,5,6)
 ROLES = ("host", "guest")
@@ -359,6 +359,7 @@ class World:
                                 "world_sync":WORLD_SYNC,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers)})
             await self.broadcast({"type": "count", "count": len(self.peers)})
             last_state = 0.0
+            last_district_clock = -100.0
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
                     if msg.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
@@ -369,7 +370,12 @@ class World:
                     if not isinstance(data, dict):
                         continue
                     kind = data.get("type")
-                    if kind == "state":
+                    if kind == "district_clock":
+                        now = time.monotonic()
+                        if now - last_district_clock >= 0.25:
+                            last_district_clock = now
+                            await ws.send_json({"type":"district_clock","seconds":time.time()})
+                    elif kind == "state":
                         now = time.monotonic()
                         if now - last_state < 0.035:
                             continue

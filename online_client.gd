@@ -37,6 +37,17 @@ var connecting := false
 var elapsed := 0.0
 var operation := 0
 var pending_operations: Dictionary = {}
+var district_clock_offset := 0.0
+var district_clock_ready := false
+var district_ping_at := -1.0
+var district_ping_interval := 0.0
+
+func district_time() -> float:
+	return float(Time.get_ticks_msec())/1000.0+district_clock_offset if ready_online and district_clock_ready else -1.0
+
+func request_district_clock() -> void:
+	district_ping_at=float(Time.get_ticks_msec())/1000.0
+	send({"type":"district_clock"})
 
 func connect_browser() -> void:
 	if not OS.has_feature("web"):
@@ -71,6 +82,8 @@ func send(data: Dictionary) -> Error:
 
 func fail_connection(reason: String) -> void:
 	ready_online = false
+	district_clock_ready = false
+	district_ping_at = -1.0
 	connecting = false
 	status = reason + (" Есть неподтверждённые сохранения." if not pending_operations.is_empty() else "")
 	players.clear()
@@ -111,6 +124,11 @@ func _process(dt: float) -> void:
 	elif state == WebSocketPeer.STATE_CLOSED:
 		fail_connection("Связь с сервером потеряна. Перезайди по исходной ссылке.")
 		return
+	if ready_online:
+		district_ping_interval += dt
+		if district_ping_interval >= 12.0:
+			district_ping_interval=0.0
+			request_district_clock()
 	if connecting:
 		elapsed += dt
 		if elapsed > 15.0:
@@ -119,8 +137,8 @@ func _process(dt: float) -> void:
 func handle_packet(data: Dictionary) -> void:
 	match str(data.get("type", "")):
 		"welcome":
-			if int(data.get("world_sync",0)) < 2:
-				fail_connection("Обнови online/host.py на компьютере хозяина и перезапусти сервер. Эта версия требует синхронизацию мира 2.")
+			if int(data.get("world_sync",0)) < 3:
+				fail_connection("Обнови online/host.py на компьютере хозяина и перезапусти сервер. Эта версия требует синхронизацию мира 3.")
 				return
 			rack_stacks = data.get("racks",[[15],[15]])
 			weather_mode = clampi(int(data.get("weather",0)),0,2)
@@ -134,10 +152,21 @@ func handle_packet(data: Dictionary) -> void:
 			player_plates=data.get("player_plates",{})
 			count = int(data.get("count", 1))
 			ready_online = true
+			district_clock_ready=false
+			district_ping_interval=0.0
+			request_district_clock()
 			connecting = false
 			status = "В сети"
 			connected.emit()
 			roster_changed.emit()
+		"district_clock":
+			if district_ping_at>=0.0 and data.get("seconds") is float:
+				var received := float(Time.get_ticks_msec())/1000.0
+				var rtt := received-district_ping_at
+				if rtt>=0.0 and rtt<3.0:
+					district_clock_offset=float(data.seconds)-(district_ping_at+received)*0.5
+					district_clock_ready=true
+				district_ping_at=-1.0
 		"record_board":
 			var entries: Variant = data.get("entries",[])
 			if entries is Array:

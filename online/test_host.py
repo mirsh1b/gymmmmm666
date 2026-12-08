@@ -64,6 +64,19 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
                             "key":key or self.world.keys[role],"build":build})
         return ws, await ws.receive_json(timeout=3)
 
+    async def test_district_clock_shared_by_both_clients(self):
+        host, welcome = await self.join("host")
+        self.assertEqual(welcome["world_sync"], 3)
+        guest, welcome = await self.join("guest")
+        self.assertEqual(welcome["world_sync"], 3)
+        await host.send_json({"type":"district_clock"})
+        await guest.send_json({"type":"district_clock"})
+        a = await until(host,"district_clock")
+        b = await until(guest,"district_clock")
+        self.assertLess(abs(a["seconds"]-b["seconds"]),1.0)
+        await host.close()
+        await guest.close()
+
     async def test_single_world_two_private_profiles(self):
         invalid, response = await self.join("host", "bad")
         self.assertEqual(response["type"], "error")

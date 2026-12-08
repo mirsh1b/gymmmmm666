@@ -3,6 +3,8 @@ const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Train = preload("res://npc_training.gd")
 const Layout = preload("res://station_layout.gd")
 const Remote = preload("res://remote_athlete.gd")
+const DistrictPopulation = preload("res://district_population.gd")
+var district_population: DistrictPopulation
 const PATH = "user://park_npcs.json"
 const SPAWNS = [Vector3(-1.6,0,5.4),Vector3(1.8,0,5.5),Vector3(4.0,0,-4.4),Vector3(-4.4,0,-4.4),Vector3(0,0,-4.1)]
 const FLOOR = [Vector3(-2.2,0,2.8),Vector3(1.2,0,3.0),Vector3(5.5,0,2.1),Vector3(-2.1,0,-4.0),Vector3(1.2,0,-4.0)]
@@ -46,6 +48,9 @@ func setup(game: Node) -> void:
 			if parsed is Array:
 				saved = parsed
 		become_authority(saved)
+	district_population=DistrictPopulation.new()
+	add_child(district_population)
+	district_population.setup(game)
 
 func valid_profiles(value: Array) -> bool:
 	if value.size()!=5:
