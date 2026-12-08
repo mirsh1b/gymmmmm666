@@ -6,6 +6,8 @@ static func valid_revision(value: String) -> bool:
 	return regex.search(value)!=null
 
 static func revision() -> String:
+	var override:=OS.get_environment("DVOR_BUILD_SHA").strip_edges()
+	if OS.has_feature("editor") and valid_revision(override): return override
 	var result:=FileAccess.get_file_as_string("res://desktop_version.txt").strip_edges() if FileAccess.file_exists("res://desktop_version.txt") else OS.get_environment("DVOR_BUILD_SHA").strip_edges()
 	return result if valid_revision(result) else ""
 
