@@ -64,8 +64,12 @@ func _run() -> void:
 	var board: Dictionary=Book.compact_rankings(competitors)
 	check(board.has(Book.BODY_MASS_RANK) and board[Book.BODY_MASS_RANK].size()==4, "Body-mass board includes every human and NPC profile")
 	check(str(board[Book.BODY_MASS_RANK][0]["name"])=="Друг · слот 1" and is_equal_approx(float(board[Book.BODY_MASS_RANK][0]["value"]),90.0), "Body-mass ranking sorts all participants by current mass")
-	check(board.has(0) and board[0].size()==2 and str(board[0][0]["name"])=="Друг · слот 1", "Weighted pull-up records include the partner even without a bodyweight set")
-	check(board.has(1) and board[1].size()==1 and str(board[1][0]["name"])=="Друг · слот 1", "All exercise families contribute to rankings")
+	var weighted_pullups: Array=[]
+	for row in board[0]:
+		if is_equal_approx(float(row["kg"]),5.0) and int(row["grip"])==0:
+			weighted_pullups.append(row)
+	check(weighted_pullups.size()==2 and str(weighted_pullups[0]["name"])=="Друг · слот 1" and not bool(weighted_pullups[1]["has_record"]), "Partner's weighted pull-up is ranked and both co-op profiles stay visible")
+	check(board.has(1) and board[1].size()==2 and str(board[1][0]["name"])=="Друг · слот 1", "All exercise families include the partner and a no-record row for the host")
 	check(board.has(6) and is_equal_approx(float(board[6][0]["value"]),120.0), "Bench ranking uses the heaviest saved load")
 	# Instantiate the actual UI to catch initialization/rendering regressions.
 	var book := Book.new()
@@ -78,7 +82,9 @@ func _run() -> void:
 	book.open_book({})
 	check(book.rows.is_empty(), "Empty save should render without errors")
 	book.open_book({}, {}, competitors, [], [], {"mass":75.0}, Book.RANKING)
-	check(book.rank_exercise.get_selected_id()==Book.BODY_MASS_RANK, "Ranking page opens on the new body-mass leaderboard")
+	book.rank_exercise.select(book.rank_exercise.item_count-1)
+	book.rebuild_loads()
+	check(book.rank_exercise.get_selected_id()==Book.BODY_MASS_RANK, "Body-mass leaderboard is selectable in the ranking page")
 	check(book.list.get_child_count()>0, "Body-mass leaderboard renders in the actual diary UI")
 	book.queue_free()
 	if failures == 0:

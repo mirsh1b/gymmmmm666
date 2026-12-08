@@ -56,10 +56,14 @@ func _run() -> void:
 	book.select_page(Book.RANKING)
 	check(book.load_options.size()>0,"Ranking retained")
 	var board: Dictionary=Book.compact_rankings([{"name":"А","records":{"0:0:0":8.0,"0:0:2":99.0,"0:20:0":50.0,"6:120":5.0,"6:160":1.0}},{"name":"Б","records":{"0:0:0":10.0,"6:140":20.0}}])
-	check(board[0][0].name=="Б" and float(board[0][1].value)==8.0,"Compact pull-up board compares same load and grip")
+	var bodyweight_pullups: Array=[]
+	for row in board[0]:
+		if is_zero_approx(float(row["kg"])) and int(row["grip"])==0:
+			bodyweight_pullups.append(row)
+	check(bodyweight_pullups.size()==2 and str(bodyweight_pullups[0]["name"])=="Б" and float(bodyweight_pullups[1]["value"])==8.0,"Compact pull-up board compares same load and grip")
 	check(board[6][0].name=="А" and float(board[6][0].value)==80.0,"Bench board compares max weight, not repetitions")
-	check(not book.metric.visible and not book.load_filter.visible and not book.filter.visible and book.rank_exercise.visible,"Only exercise selector on compact board")
-	check(book.rank_exercise.item_count==Book.MAIN_EXERCISES.size(),"Only primary exercises in compact ranking")
+	check(not book.metric.visible and book.load_filter.visible and not book.filter.visible and book.rank_exercise.visible,"Exercise and load selectors appear on compact board")
+	check(book.rank_exercise.item_count==Book.EXERCISES.size()+1,"Every exercise and body-mass ranking is selectable")
 	var many: Array=[]
 	for i in range(10):
 		many.append({"name":"Спортсмен %d"%i,"records":{"0:0:0":float(20-i)}})
