@@ -58,6 +58,10 @@ var stature: float=1.0
 var radius_density: float=1.0
 const Tissue=preload("res://muscle_tissue.gd")
 var tissue:=Tissue.new()
+# Only this body's private RefCounted tissue is accessed by a worker. All
+# scene/skeleton/material operations stay on the main thread.
+var parallel_tissue: bool=false
+var tissue_task: int=-1
 var muscle_activation:=PackedFloat32Array()
 var muscle_velocity:=PackedFloat32Array()
 var contraction_dt:=1.0/60.0
@@ -365,17 +369,37 @@ func set_physique_packet(value: Variant,g: Array,identity: int=-1) -> void:
 # The resulting GPU displacement does not alter bone lengths or grip IK.
 func integrate_contraction(dt: float) -> void:
 	dt=clampf(dt,0.0,0.10)
+	var attack_decay: float=exp(-24.0*dt)
+	var release_decay: float=exp(-15.0*dt)
 	for i in range(16):
 		var target:=clampf(float(muscle_flex[i]),0.0,1.0)
 		var x: float=muscle_activation[i]-target
 		var v: float=muscle_velocity[i]
 		var omega:=24.0 if target>float(muscle_activation[i]) else 15.0
 		var k:=v+omega*x
-		var decay:=exp(-omega*dt)
+		var decay: float=attack_decay if omega==24.0 else release_decay
 		muscle_activation[i]=clampf(target+(x+k*dt)*decay,0.0,1.0)
 		muscle_velocity[i]=(v-omega*k*dt)*decay
 
+func wait_tissue() -> void:
+	if tissue_task<0:
+		return
+	WorkerThreadPool.wait_for_task_completion(tissue_task)
+	tissue_task=-1
+
+func finish_tissue_frame() -> void:
+	# Deferred calls run after the NPC pose callbacks have queued their tasks.
+	# No worker touches the scene tree; synchronize before reading tissue.
+	if tissue_task>=0:
+		wait_tissue()
+		refresh_muscle_uniforms()
+
+func _exit_tree() -> void:
+	# Every task must be joined, including scene teardown and menu changes.
+	wait_tissue()
+
 func refresh_muscle_uniforms(force: bool=false) -> void:
+	wait_tissue()
 	if material_slots.is_empty() or physique.is_empty() or muscle_flex.size()!=16:
 		return
 	var now:=Time.get_ticks_msec()
@@ -1219,7 +1243,16 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	# The active fighter uses the same physical axes as a KO, but keeps
 	# motor tension. The physical pose already replicates fist curl (0.15 limp).
 	var limp:=gait.has("ragdoll_right") and exercise<0 and float(gait.get("curl",0.15))<0.40
-	tissue.step(contraction_dt,muscle_flex,tissue_motion,local_pump,Physique.SOURCE,held,limp)
+	# Prior work is joined before reusing its per-character tissue state.
+	wait_tissue()
+	if parallel_tissue and is_inside_tree():
+		# Snapshot all mutable inputs; motion is a newly allocated local array.
+		# No shared resource or Node is read/written on this worker.
+		tissue_task=WorkerThreadPool.add_task(tissue.step.bind(contraction_dt,muscle_flex.duplicate(),tissue_motion,local_pump.duplicate(),Physique.SOURCE,held,limp),true,"NPC muscle tissue")
+		finish_tissue_frame.call_deferred()
+	else:
+		tissue.step(contraction_dt,muscle_flex,tissue_motion,local_pump,Physique.SOURCE,held,limp)
 	contraction_dt=1.0/60.0
 	external_load=0.0
-	refresh_muscle_uniforms()
+	if tissue_task<0:
+		refresh_muscle_uniforms()

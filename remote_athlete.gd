@@ -185,6 +185,8 @@ func set_social(data: Dictionary,show_actor: bool=true) -> void:
 		social_prop.hide()
 
 func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false, refresh_metadata: bool = true, strength_ratio: float = 1.65) -> void:
+	if not npc:
+		actor.anatomical_model.parallel_tissue=not OS.has_feature("web") and DisplayServer.get_name()!="headless" and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-tissue")
 	npc=true
 	npc_strength_ratio=Athlete.ExerciseMotion.clean_ratio(strength_ratio)
 	local_npc=direct

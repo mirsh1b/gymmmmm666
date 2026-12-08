@@ -2380,6 +2380,16 @@ func sync_graphics_ui() -> void:
 		(graphics_options[key] as OptionButton).select(selected)
 	graphics_info.text = "Рендер: "+("Forward+ · ПК" if w.native_advanced else "Compatibility · резерв / веб") + " · %d%% 3D · %d FPS" % [roundi(float(w.SCALE_VALUES[w.scale_index])*100.0),Engine.get_frames_per_second()]
 	graphics_info.text+=" · физика %d Гц" % Engine.physics_ticks_per_second
+	if PCSettings.native_display():
+		var limit: String="нет" if Engine.max_fps==0 else str(Engine.max_fps)
+		var refresh: float=DisplayServer.screen_get_refresh_rate()
+		graphics_info.text+="\nVSync: %s · лимит FPS: %s · экран: %.0f Гц" % ["выкл." if DisplayServer.window_get_vsync_mode()==DisplayServer.VSYNC_DISABLED else "вкл.",limit,refresh]
+		var threaded: int=0
+		if is_instance_valid(npc_crowd):
+			for resident in npc_crowd.actors:
+				if is_instance_valid(resident) and resident.actor.anatomical_model.parallel_tissue:
+					threaded+=1
+		graphics_info.text+="\nCPU: %d логических потоков · NPC muscle workers: %d" % [OS.get_processor_count(),threaded]
 	# Sample the engine monitors only while opening/refreshing graphics settings.
 	# These are process/physics times, not GPU frame times.
 	graphics_info.text+="\nCPU process %.2f мс · физика %.2f мс" % [1000.0*Performance.get_monitor(Performance.TIME_PROCESS),1000.0*Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)]

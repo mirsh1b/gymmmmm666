@@ -67,7 +67,39 @@ func _run() -> void:
 	for t in samples:
 		for i in range(T.COUNT):
 			check(is_finite(t.force[i]) and t.radius[i]>0.0,"Crowd tissue finite")
-	print("54 bundles x 30 athletes; 60 simulation ticks mean usec: ",float(Time.get_ticks_usec()-start_time)/60.0)
+	var serial_usec: float=float(Time.get_ticks_usec()-start_time)/60.0
+	# Repeat the identical 30-athlete workload with private tissue per task.
+	var parallel: Array=[]
+	for i in range(30):
+		parallel.append(T.new())
+	var jobs: Array[int]=[]
+	var threaded_start:=Time.get_ticks_usec()
+	for frame in range(60):
+		jobs.clear()
+		for t in parallel:
+			jobs.append(WorkerThreadPool.add_task(t.step.bind(1.0/60.0,excitation,motion,[0.5,0.5,0.5,0.5,0.5,0.5],source,0.5,false),true,"Tissue parity"))
+		for job in jobs:
+			WorkerThreadPool.wait_for_task_completion(job)
+	var parallel_usec: float=float(Time.get_ticks_usec()-threaded_start)/60.0
+	for i in range(30):
+		for field in ["activation","fiber","path_length","path_velocity","velocity","tendon","force","passive","fatigue","radius","pump"]:
+			check(samples[i].get(field)==parallel[i].get(field),"Threaded tissue parity: "+field)
+	print("54 bundles x 30 athletes; serial usec/tick: ",serial_usec," parallel usec/tick: ",parallel_usec)
+	# Actual pose path, including synchronization before GPU parameter reads.
+	var serial_actor:=A.new()
+	var threaded_actor:=A.new()
+	root.add_child(serial_actor)
+	root.add_child(threaded_actor)
+	threaded_actor.anatomical_model.parallel_tissue=true
+	for frame in range(12):
+		var height: float=float(frame)/12.0
+		serial_actor.pose(0,height,0.0,1.0,20.0,g)
+		threaded_actor.pose(0,height,0.0,1.0,20.0,g)
+		threaded_actor.anatomical_model.finish_tissue_frame()
+	check(serial_actor.anatomical_model.tissue.radius==threaded_actor.anatomical_model.tissue.radius,"Pose pipeline tissue parity")
+	threaded_actor.pose(0,0.2,0.0,1.0,20.0,g)
+	threaded_actor.free() # Exit joins outstanding worker.
+	serial_actor.free()
 	print("Muscle tissue failures: ",failures)
 	a.queue_free()
 	await process_frame
