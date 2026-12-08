@@ -2,7 +2,7 @@ extends RefCounted
 # NPCs use the player's adaptation and performance functions; decisions and
 # clean-unit simulation are separate from human input and failure timing.
 const Balance = preload("res://training_balance.gd")
-const Performance = preload("res://performance.gd")
+const WorkoutPerformance = preload("res://performance.gd")
 const Progression = preload("res://progression.gd")
 const STYLES = ["Новичок","Турникмен","Пауэрлифтер","Бодибилдер","Универсал"]
 const NAMES = ["Артём","Максим","Кирилл","Илья","Данил","Роман","Никита","Денис","Саша","Влад","Матвей","Егор","Антон","Миша","Лев","Тимур","Павел","Вадим","Олег","Дима"]
@@ -66,9 +66,9 @@ static func grip_load(p: Dictionary,ex: int,kg: float) -> float:
 	return (mass(p)+kg)*factor
 
 static func can_train(p: Dictionary,ex: int,kg: float) -> bool:
-	if ex!=9 and capacity(p,ex)<demand(p,ex)*1.03:
+	if ex!=9 and capacity(p,ex)<demand(p,ex,kg)*1.03:
 		return false
-	if uses_grip(ex) and Performance.grip_ratio(float(p.grip),float(p.grip_fatigue),grip_load(p,ex,kg))<1.04:
+	if uses_grip(ex) and WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue),grip_load(p,ex,kg))<1.04:
 		return false
 	if ex in [7,8] and float(p.power)<(38.0 if ex==7 else 50.0):
 		return false
@@ -101,7 +101,7 @@ static func duration(p: Dictionary,ex: int,kg: float) -> float:
 	if ex in [7,8]:
 		return 3.2
 	var ratio := capacity(p,ex)/maxf(demand(p,ex,kg),1.0)
-	return clampf(1.0/Performance.concentric_speed(ratio,float(p.power),0.0,0.5,kg/220.0)+0.85,1.25,5.0)
+	return clampf(1.0/WorkoutPerformance.concentric_speed(ratio,float(p.power),0.0,0.5,kg/220.0)+0.85,1.25,5.0)
 
 static func recover(p: Dictionary,dt: float) -> void:
 	for i in range(6):
@@ -122,14 +122,14 @@ static func train_unit(p: Dictionary,ex: int,kg: float,seconds: float,record: fl
 		var w := float(loads[i])
 		var relative := demand_value*w/maxf(float(p.strength[i]),1.0)
 		var work := w*seconds*(0.16 if ex==9 else 0.73 if ex in [3,4] else 0.85)
-		var cost := work*145.0/maxf(float(p.endurance[i]),1.0)*Performance.fatigue_factor(relative)
+		var cost := work*145.0/maxf(float(p.endurance[i]),1.0)*WorkoutPerformance.fatigue_factor(relative)
 		if ex==0:
 			cost *= 2.35
 		costs.append(cost)
 	var grip_cost := 0.0
 	if uses_grip(ex):
-		grip_cost = Performance.grip_cost(float(p.grip),float(p.grip_endurance),grip_load(p,ex,kg))*seconds
-		if Performance.grip_ratio(float(p.grip),float(p.grip_fatigue)+grip_cost,grip_load(p,ex,kg))<1.0:
+		grip_cost = WorkoutPerformance.grip_cost(float(p.grip),float(p.grip_endurance),grip_load(p,ex,kg))*seconds
+		if WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue)+grip_cost,grip_load(p,ex,kg))<1.0:
 			p.grip_fatigue = minf(100.0,float(p.grip_fatigue)+grip_cost)
 			return false
 	for i in range(6):
