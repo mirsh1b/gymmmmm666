@@ -2,6 +2,7 @@ extends Node3D
 signal return_to_menu
 
 const Yard = preload("res://yard.gd")
+const YardAudio = preload("res://yard_audio.gd")
 const Athlete = preload("res://athlete.gd")
 const HeadAccessories = preload("res://head_accessories.gd")
 const Progression = preload("res://progression.gd")
@@ -133,6 +134,9 @@ var previous_control := false
 var message := "Выбери упражнение и начинай."
 var total_training := 0.0
 var yard: Yard
+var courtyard_audio: YardAudio
+var audio_button: Button
+var camera_button: Button
 var athlete: Athlete
 var status: Label
 var counter: Label
@@ -167,6 +171,8 @@ func _ready() -> void:
 	add_child(athlete)
 	athlete.position = walk_pos
 	athlete.anatomical_model.set_hairstyle(hairstyle)
+	courtyard_audio = YardAudio.new()
+	add_child(courtyard_audio)
 	build_hud()
 	refresh_hud()
 	session_ready = is_instance_valid(record_book) and is_instance_valid(status) and is_instance_valid(athlete) and is_instance_valid(yard.camera)
@@ -252,6 +258,8 @@ func grip_step(dt: float, productive: bool) -> bool:
 	return true
 
 func grip_slip() -> void:
+	if is_instance_valid(courtyard_audio):
+		courtyard_audio.play_at("landing", athlete.position + Vector3(0,0.2,0), -5.0)
 	fail("Хват разжался — сорвался с перекладины.")
 	finish_set()
 	mounted = false
@@ -430,6 +438,7 @@ func toggle_mount() -> void:
 		athlete.position = walk_pos
 		athlete.rotation = Vector3.ZERO
 		station = -1
+		courtyard_audio.play_at("landing", athlete.position + Vector3(0,0.1,0), -15.0)
 		message = "Отошёл от снаряда."
 		return
 	if locker_near():
@@ -479,6 +488,8 @@ func walk_step(dt: float) -> void:
 		var value: float = float(PREVIEW_STAGES[preview_stage])
 		display_growth = [value,value,value,value,value,value]
 	athlete.walk(dt, speed, display_growth)
+	courtyard_audio.walk(dt, speed, athlete.position)
+	courtyard_audio.exert(dt, athlete.position + Vector3(0,1.55,0), false, max_fatigue())
 	yard.target = athlete.position + Vector3(0, 1.14, 0)
 	scale_active = athlete.position.distance_to(yard.scale_position) < 0.28
 	var near := nearest_station()
@@ -493,6 +504,7 @@ func walk_step(dt: float) -> void:
 func _physics_process(delta: float) -> void:
 	if not session_ready:
 		return
+	yard.set_camera_context(mounted, exercise)
 	control_cooldown = maxf(0.0, control_cooldown - delta)
 	decay_training_dose(delta)
 	if death_time > 0.0:
@@ -554,12 +566,18 @@ func _physics_process(delta: float) -> void:
 		walk_step(delta)
 		recover_step(delta)
 	else:
+		var prior_blend := mount_blend
 		mount_blend = minf(1.0, mount_blend + delta * 2.0)
+		if prior_blend < 1.0 and mount_blend >= 1.0:
+			courtyard_audio.play_at("grip" if uses_grip() else "cloth", athlete.position + Vector3(0,1.1,0), -11.0)
+			if mass > 0.0:
+				courtyard_audio.play_at("metal", athlete.position + Vector3(0,0.8,0), -14.0)
 		var blend := smoothstep(0.0, 1.0, mount_blend)
 		var destination: Vector3 = floor_position if station == 1 else STATIONS[exercise]
 		athlete.position = mount_from.lerp(destination, blend)
 		yard.target = athlete.position + Vector3(0, 0.95 if exercise in [1,6] else 1.65, 0)
 		if mount_blend >= 1.0:
+			courtyard_audio.exert(delta, athlete.position + Vector3(0,1.55,0), effort and not failed, max_fatigue())
 			if (effort or exercise == 9) and not active and not failed:
 				active = true
 				message = "Подход начат"
@@ -574,6 +592,10 @@ func _physics_process(delta: float) -> void:
 					refresh_hud()
 					return
 			if active and not failed:
+				var prior_reps := reps
+				var prior_top := reached_top
+				var prior_transition := transitioned
+				var prior_phase := trick_phase
 				if effort or height > 0.0 or exercise == 9 or (exercise in [7,8] and trick_phase == 1):
 					total_training += delta
 				if exercise in [3,4]:
@@ -584,6 +606,10 @@ func _physics_process(delta: float) -> void:
 					hang_step(delta, effort)
 				else:
 					dynamic_step(delta, effort, tap)
+				if mounted and (reps > prior_reps or (reached_top and not prior_top)):
+					courtyard_audio.play_at("metal" if mass > 0.0 or exercise == 6 else "cloth", athlete.position + Vector3(0,1.2,0), -16.0)
+				if mounted and ((transitioned and not prior_transition) or (prior_phase == 1 and trick_phase == 2)):
+					courtyard_audio.play_at("grip", athlete.position + Vector3(0,2.4,0), -9.0)
 			elif failed:
 				height = move_toward(height, 0.0, delta * (3.4 if exercise == 6 else 1.4))
 		if death_time > 0.0 or slip_time > 0.0:
@@ -880,6 +906,7 @@ func change_weight(direction: int) -> void:
 		mass = bench_weight
 	else:
 		mass = clampf(mass + direction * 2.5, 0.0, 30.0)
+	courtyard_audio.play_at("metal", athlete.position + Vector3(0,0.8,0), -9.0)
 	refresh_hud()
 
 func save_game() -> bool:
@@ -948,6 +975,19 @@ func leave_to_menu() -> void:
 func _input(event: InputEvent) -> void:
 	if not session_ready:
 		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_C and not wardrobe_open and not record_book.visible and not tree_panel.visible:
+			cycle_camera()
+			get_viewport().set_input_as_handled()
+			return
+		if event.physical_keycode == KEY_M:
+			toggle_audio()
+			get_viewport().set_input_as_handled()
+			return
+		if event.physical_keycode == KEY_R and not wardrobe_open:
+			yard.reset_camera()
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		if wardrobe_open:
 			close_wardrobe(false)
@@ -963,6 +1003,14 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		if is_instance_valid(load_label) and not returning_to_menu:
 			finish_set()
+
+func cycle_camera() -> void:
+	var mode := yard.cycle_camera()
+	camera_button.text = "Камера [C]: " + mode
+
+func toggle_audio() -> void:
+	courtyard_audio.set_muted(not courtyard_audio.muted)
+	audio_button.text = "Звук [M]: выкл." if courtyard_audio.muted else "Звук [M]: вкл."
 
 func label(parent: Node, value: String, size: int = 16) -> Label:
 	var l := Label.new()
@@ -1070,7 +1118,7 @@ func build_hud() -> void:
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(bar)
 		load_bars.append(bar)
-	var bottom := panel(root, Vector4(0.5, 1, 0.5, 1), Vector4(-345, -164, 345, -16))
+	var bottom := panel(root, Vector4(0.5, 1, 0.5, 1), Vector4(-365, -212, 365, -16))
 	bottom_panel = bottom.get_parent() as Control
 	counter = label(bottom, "", 23)
 	respawn_text = label(bottom, "", 23)
@@ -1105,6 +1153,13 @@ func build_hud() -> void:
 	rest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label(bottom, "Слот %02d · WASD · E — снаряд / шкафчик · F — отжимания · Esc — меню" % (slot_index + 1), 12)
 	build_wardrobe(root)
+	var visual_row := HBoxContainer.new()
+	bottom.add_child(visual_row)
+	camera_button = button(visual_row, "Камера [C]: Авто", cycle_camera)
+	audio_button = button(visual_row, "Звук [M]: вкл.", toggle_audio)
+	camera_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	audio_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button(visual_row, "Сброс [R]", func(): yard.reset_camera())
 	build_tree(root)
 	record_book = RecordBook.new()
 	root.add_child(record_book)
@@ -1282,6 +1337,8 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 		message = "СЕЙЧАС! Shift — захват."
 
 func die(reason: String) -> void:
+	if is_instance_valid(courtyard_audio):
+		courtyard_audio.play_at("landing", athlete.position + Vector3(0,0.1,0), -3.0)
 	death_origin = athlete.position
 	death_time = 2.2
 	deaths += 1
