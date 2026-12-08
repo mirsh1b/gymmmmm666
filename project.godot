@@ -17,6 +17,6 @@ window/stretch/aspect="keep"
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.web="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/size=8192
 textures/default_filters/anisotropic_filtering_level=3
 textures/default_filters/use_nearest_mipmap_filter=false

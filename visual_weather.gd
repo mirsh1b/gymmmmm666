@@ -4,7 +4,7 @@ const SkyShader = preload("res://yard_sky.gdshader")
 const WEATHER_NAMES = ["Ясно", "Дождь", "Снег"]
 const BodyModel = preload("res://body_model.gd")
 const QUALITY_NAMES = ["Низкая", "Средняя", "Высокая", "Ультра"]
-const SCALE_VALUES = [0.75,0.85,1.0,1.15]
+const SCALE_VALUES = [0.75,0.85,1.0,1.15,1.5]
 const SHADOW_DISTANCES = [0.0,23.0,42.0,56.0]
 const PRESETS = [
 	[0,0,0,0,false],
@@ -56,7 +56,7 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	native_advanced=RenderingServer.get_current_rendering_method()=="forward_plus" and DisplayServer.get_name()!="headless"
 	if native_advanced:
 		sky.process_mode=Sky.PROCESS_MODE_INCREMENTAL
-		sky.radiance_size=Sky.RADIANCE_SIZE_128
+		sky.radiance_size=Sky.RADIANCE_SIZE_256
 	sky.sky_material = sky_material
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
@@ -118,9 +118,10 @@ func make_particles(is_snow: bool) -> CPUParticles3D:
 
 func load_preferences() -> void:
 	var cfg := ConfigFile.new()
+	quality=3 if native_advanced else 2
 	if cfg.load(SETTINGS_PATH) == OK:
 		var w: Variant = cfg.get_value("visual", "weather", 0)
-		var q: Variant = cfg.get_value("visual", "quality", 2)
+		var q: Variant = cfg.get_value("visual", "quality", quality)
 		mode = clampi(int(w),0,2) if w is int else 0
 		quality = clampi(int(q),0,3) if q is int else 2
 		time_mode = clampi(int(cfg.get_value("visual","time_mode",0)),0,4)
@@ -133,7 +134,7 @@ func load_preferences() -> void:
 			shadow_quality = clampi(int(cfg.get_value("graphics","shadows",shadow_quality)),0,3)
 			aa_quality = clampi(int(cfg.get_value("graphics","aa",aa_quality)),0,4)
 			effects_quality = clampi(int(cfg.get_value("graphics","effects",effects_quality)),0,3)
-			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,3)
+			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,SCALE_VALUES.size()-1)
 			show_veins = bool(cfg.get_value("graphics","veins",show_veins))
 	apply_visuals()
 
@@ -177,7 +178,7 @@ func set_graphics_option(option: String, value: int) -> void:
 		"shadows": shadow_quality = clampi(value,0,3)
 		"aa": aa_quality = clampi(value,0,4)
 		"effects": effects_quality=clampi(value,0,3)
-		"scale": scale_index = clampi(value,0,3)
+		"scale": scale_index = clampi(value,0,SCALE_VALUES.size()-1)
 		"veins": show_veins = value!=0
 		_: return
 	custom_quality = true
@@ -213,18 +214,21 @@ func refresh_lamps() -> void:
 	# Keep only the nearest lights active; their visible fixtures remain
 	# emissive across the whole district. The budget limits redundant light
 	# processing; desktop lighting quality is controlled by the local preset.
+	var pc_ultra: bool=native_advanced and effects_quality>=3
+	var radius: float=64.0 if pc_ultra else 32.0
+	var limit: int=24 if pc_ultra else LIGHT_BUDGET
 	var candidates: Array[Dictionary]=[]
 	for lamp in night_lights:
 		var distance: float=lamp.position.distance_squared_to(lamp_focus)
-		if daylight<0.92 and distance<32.0*32.0:
+		if daylight<0.92 and distance<radius*radius:
 			candidates.append({"lamp":lamp,"distance":distance})
 	candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
 	var selected: Dictionary={}
-	for i in range(mini(LIGHT_BUDGET,candidates.size())):
+	for i in range(mini(limit,candidates.size())):
 		selected[candidates[i].lamp]=true
 	var shadowed: Dictionary={}
 	if native_advanced and shadow_quality>=2 and effects_quality>=2:
-		for i in range(mini(2 if shadow_quality==3 else 1,candidates.size())):
+		for i in range(mini(6 if pc_ultra and shadow_quality==3 else (2 if shadow_quality==3 else 1),candidates.size())):
 			shadowed[candidates[i].lamp]=true
 	for lamp in night_lights:
 		var enabled: bool=selected.has(lamp)
@@ -286,7 +290,10 @@ func apply_lighting() -> void:
 	bounce.light_energy=(0.23 if mode==0 else 0.12)*lerpf(0.35,1.0,daylight)
 	environment.fog_enabled = true
 	environment.fog_light_color = horizon
-	environment.fog_density = 0.009 if mode == 0 else (0.023 if mode == 1 else 0.017)
+	environment.fog_density = (0.004 if mode==0 else 0.010) if native_advanced and effects_quality>=3 else (0.009 if mode == 0 else (0.023 if mode == 1 else 0.017))
+	environment.volumetric_fog_density=(0.008 if mode==0 else (0.022 if mode==1 else 0.016))
+	environment.volumetric_fog_albedo=horizon.lerp(Color.WHITE,0.55)
+	environment.volumetric_fog_ambient_inject=0.25
 	environment.ambient_light_color = ambient
 	environment.ambient_light_energy = fill
 	if native_advanced and effects_quality>=1:
@@ -321,7 +328,7 @@ func apply_visuals() -> void:
 	viewport.use_taa=advanced and aa_quality==3
 	viewport.scaling_3d_mode=Viewport.SCALING_3D_MODE_FSR if advanced and scale_index<2 else Viewport.SCALING_3D_MODE_BILINEAR
 	viewport.scaling_3d_scale=float(SCALE_VALUES[scale_index])
-	viewport.positional_shadow_atlas_size=4096 if advanced and shadow_quality==3 else 2048
+	viewport.positional_shadow_atlas_size=8192 if advanced and shadow_quality==3 else (4096 if advanced and shadow_quality==2 else 2048)
 	apply_desktop_effects(advanced)
 	refresh_lamps()
 	BodyModel.preferred_skin_detail = skin_detail
@@ -330,8 +337,9 @@ func apply_visuals() -> void:
 	for mat in surfaces:
 		mat.set_shader_parameter("weather", float(mode))
 		mat.set_shader_parameter("detail", 0.0 if quality == 0 else (0.45 if quality==1 else 1.0))
-	configure_particles(rain, mode == 1, [220, 520, 900, 1200][quality])
-	configure_particles(snow, mode == 2, [160, 360, 600, 800][quality])
+	var density: int=3 if advanced and quality==3 else 1
+	configure_particles(rain, mode == 1, [220, 520, 900, 1200][quality]*density)
+	configure_particles(snow, mode == 2, [160, 360, 600, 800][quality]*density)
 
 # Called with the actual renderer, never the project setting: the engine
 # can fall back to Compatibility on older GPUs. Explicitly reset every
@@ -349,7 +357,10 @@ func apply_desktop_effects(advanced: bool) -> void:
 	environment.ssil_radius=2.2
 	environment.ssil_intensity=0.48
 	environment.ssr_enabled=ultra and mode==1
-	environment.ssr_max_steps=48
+	environment.ssr_max_steps=96 if ultra else 48
+	environment.volumetric_fog_enabled=ultra
+	environment.volumetric_fog_length=64.0
+	environment.volumetric_fog_detail_spread=2.0
 	environment.ssr_fade_in=0.12
 	environment.ssr_fade_out=1.4
 	environment.glow_enabled=hdr

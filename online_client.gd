@@ -39,6 +39,7 @@ var count := 0
 var status := "Подключение к двору…"
 var key := ""
 var build := ""
+var desktop_client: bool=false
 var hello_sent := false
 var connecting := false
 var elapsed := 0.0
@@ -61,7 +62,8 @@ func connect_browser() -> void:
 	var url := origin.replace("https://", "wss://").replace("http://", "ws://") + "/ws"
 	connect_to_world(url, key, build)
 
-func connect_to_world(url: String, token: String, version: String) -> void:
+func connect_to_world(url: String, token: String, version: String, desktop: bool=false) -> void:
+	desktop_client=desktop
 	key = token
 	build = version
 	peer = WebSocketPeer.new()
@@ -121,7 +123,11 @@ func _process(dt: float) -> void:
 	if state == WebSocketPeer.STATE_OPEN:
 		if not hello_sent:
 			hello_sent = true
-			send({"type": "hello", "protocol": PROTOCOL, "key": key, "build": build})
+			var hello: Dictionary={"type":"hello","protocol":PROTOCOL,"key":key,"build":build}
+			if desktop_client:
+				hello["platform"]="desktop"
+				hello["world_sync"]=WORLD_SYNC
+			send(hello)
 		while peer.get_available_packet_count() > 0:
 			var data = JSON.parse_string(peer.get_packet().get_string_from_utf8())
 			if data is Dictionary:
@@ -129,7 +135,7 @@ func _process(dt: float) -> void:
 				if not connecting and not ready_online:
 					return
 	elif state == WebSocketPeer.STATE_CLOSED:
-		fail_connection("Связь с сервером потеряна. Перезайди по исходной ссылке.")
+		fail_connection("Связь с сервером потеряна. Вернись в меню и подключись снова." if desktop_client else "Связь с сервером потеряна. Перезайди по исходной ссылке.")
 		return
 	if connecting:
 		elapsed += dt

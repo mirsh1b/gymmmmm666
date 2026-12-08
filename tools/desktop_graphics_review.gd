@@ -26,6 +26,10 @@ func _run() -> void:
 		quit(1)
 		return
 	w.set_quality(3)
+	if not w.environment.volumetric_fog_enabled or w.rain.amount!=3600:
+		push_error("PC ultra weather passes not configured")
+		quit(1)
+		return
 	# Keep the software renderer's workload bounded while testing all passes.
 	w.set_graphics_option("scale",2)
 	yard.camera.position=Vector3(4.5,2.4,5.5)
@@ -45,7 +49,7 @@ func _run() -> void:
 			quit(1)
 			return
 	w.set_quality(0)
-	if w.environment.ssao_enabled or w.environment.ssil_enabled or w.environment.ssr_enabled or root.use_taa:
+	if w.environment.ssao_enabled or w.environment.ssil_enabled or w.environment.ssr_enabled or w.environment.volumetric_fog_enabled or root.use_taa:
 		push_error("Low preset retained advanced effects")
 		quit(1)
 		return

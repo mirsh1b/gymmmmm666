@@ -414,6 +414,7 @@ class World:
                 self.npc_checkpoint = saved_world["checkpoint"]
                 self.npc_stations = saved_world.get("stations",[])
         self.current = ""
+        self.desktop_build = ""
         pointer = builds / "current.txt"
         if pointer.exists():
             candidate = pointer.read_text().strip()
@@ -601,7 +602,14 @@ class World:
             if role in self.peers:
                 await ws.send_json({"type": "error", "message": "Этот профиль уже подключён. Закрой предыдущую вкладку."})
                 return ws
-            if hello.get("build") != self.current:
+            if hello.get("platform") == "desktop":
+                # A native game is independent of the current browser export.
+                # Require the exact owner-selected native build and wire revision.
+                if (not self.desktop_build or hello.get("build") != self.desktop_build
+                        or hello.get("world_sync") != WORLD_SYNC):
+                    await ws.send_json({"type":"error","message":"Версии ПК-клиента и сервера различаются. Обновите оба из одной сборки."})
+                    return ws
+            elif not self.current or hello.get("build") != self.current:
                 await ws.send_json({"type": "error", "message": "Обновление игры. Открой исходную ссылку снова."})
                 return ws
             try:
@@ -886,6 +894,12 @@ class World:
 
 async def run(args: argparse.Namespace) -> None:
     world = World(Path(args.data).resolve(), Path(args.builds).resolve())
+    if args.desktop_build:
+        if not SHA.fullmatch(args.desktop_build):
+            raise SystemExit("Invalid desktop build revision; use version.txt from the Windows package.")
+        world.desktop_build = args.desktop_build
+    if args.desktop_only and not world.desktop_build:
+        raise SystemExit("--desktop-only requires --desktop-build")
     runner = web.AppRunner(world.app(), access_log=None)
     await runner.setup()
     try:
@@ -897,7 +911,9 @@ async def run(args: argparse.Namespace) -> None:
     local = f"http://127.0.0.1:{args.port}"
     print(f"HOST: {local}/#key={world.keys['host']}", flush=True)
     print("Keep this window open. Only share the GUEST link.", flush=True)
-    update = asyncio.create_task(world.updater(args.repo))
+    update = None if args.desktop_only else asyncio.create_task(world.updater(args.repo))
+    if world.desktop_build:
+        print(f"Desktop build: {world.desktop_build}", flush=True)
     tunnel = None
     try:
         if not args.local_only and shutil.which("cloudflared"):
@@ -914,9 +930,10 @@ async def run(args: argparse.Namespace) -> None:
             print("Local only. Install cloudflared for a free external link.", flush=True)
         await asyncio.Event().wait()
     finally:
-        update.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await update
+        if update is not None:
+            update.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await update
         if tunnel and tunnel.returncode is None:
             tunnel.terminate()
             await tunnel.wait()
@@ -930,6 +947,8 @@ if __name__ == "__main__":
     parser.add_argument("--data", default=str(ROOT / "data"))
     parser.add_argument("--builds", default=str(ROOT / "builds"))
     parser.add_argument("--local-only", action="store_true")
+    parser.add_argument("--desktop-build", default="")
+    parser.add_argument("--desktop-only", action="store_true")
     try:
         asyncio.run(run(parser.parse_args()))
     except KeyboardInterrupt:

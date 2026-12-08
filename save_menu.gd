@@ -1,5 +1,8 @@
 extends Control
 signal slot_selected(slot: int)
+signal join_requested(link: String)
+signal local_requested
+const DesktopPanel=preload("res://desktop_settings_panel.gd")
 const Slots = preload("res://save_slots.gd")
 const Genetics = preload("res://genetics.gd")
 var store: Slots = Slots.new()
@@ -7,6 +10,12 @@ var cards: VBoxContainer
 var notice: Label
 var confirm: ConfirmationDialog
 var pending_delete := -1
+var online_mode: bool=false
+var mode_button: Button
+var source_label: Label
+var connect_dialog: ConfirmationDialog
+var invite: LineEdit
+var settings_dialog: AcceptDialog
 
 func style(bg: String, edge: String, radius: int = 12) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -66,8 +75,11 @@ func _ready() -> void:
 	content.add_child(head)
 	var brand := text_label(head, "ДВОР", 44)
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not OS.has_feature("web"):
+		action(head,"Настройки ПК",open_pc_settings)
+		mode_button=action(head,"Сетевая игра",toggle_online)
 	action(head, "Выйти из игры", func(): get_tree().quit())
-	text_label(content, "Выбери сохранение", 24)
+	source_label=text_label(content, "Локальные сохранения" if not OS.has_feature("web") else "Серверные сохранения", 24)
 	text_label(content, "Три независимых спортсмена. Прогресс сохраняется автоматически.  Клавиши 1–3 — выбор слота.", 15, "#aaaaaa")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -89,6 +101,50 @@ func _ready() -> void:
 	refresh()
 	if err != OK:
 		notice.text = "Старый сейв оставлен без изменений: перенос не выполнен (%s)." % error_string(err)
+
+func set_online_mode(value: bool) -> void:
+	online_mode=value
+	if is_instance_valid(mode_button):
+		mode_button.text="Локальная игра" if value else "Сетевая игра"
+	source_label.text="Серверные сохранения" if value else "Локальные сохранения"
+
+func open_pc_settings() -> void:
+	if not is_instance_valid(settings_dialog):
+		settings_dialog=AcceptDialog.new()
+		settings_dialog.title="Настройки ПК"
+		settings_dialog.ok_button_text="Готово"
+		add_child(settings_dialog)
+		var options:=DesktopPanel.new()
+		settings_dialog.add_child(options)
+		options.custom_minimum_size=Vector2(465,0)
+		options.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	settings_dialog.popup_centered(Vector2i(520,510))
+
+func toggle_online() -> void:
+	if cards.process_mode==Node.PROCESS_MODE_DISABLED:
+		return
+	if online_mode:
+		local_requested.emit()
+		return
+	if not is_instance_valid(connect_dialog):
+		connect_dialog=ConfirmationDialog.new()
+		connect_dialog.title="Общий двор · ПК"
+		connect_dialog.ok_button_text="Подключиться"
+		connect_dialog.cancel_button_text="Отмена"
+		add_child(connect_dialog)
+		invite=LineEdit.new()
+		invite.secret=true
+		invite.placeholder_text="Приватная ссылка HOST или GUEST"
+		invite.custom_minimum_size=Vector2(470,42)
+		connect_dialog.add_child(invite)
+		connect_dialog.register_text_enter(invite)
+		connect_dialog.confirmed.connect(func():
+			var link: String=invite.text
+			invite.clear()
+			join_requested.emit(link))
+	invite.clear()
+	connect_dialog.popup_centered(Vector2i(520,150))
+	invite.grab_focus()
 
 func body_mass(data: Dictionary) -> float:
 	var weights := [0.23,0.20,0.15,0.11,0.13,0.18]
@@ -143,7 +199,7 @@ func refresh() -> void:
 			action(row, "Создать", select_slot.bind(slot), true)
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not visible or not is_instance_valid(cards) or cards.process_mode==Node.PROCESS_MODE_DISABLED or (is_instance_valid(confirm) and confirm.visible):
+	if not visible or not is_instance_valid(cards) or cards.process_mode==Node.PROCESS_MODE_DISABLED or (is_instance_valid(confirm) and confirm.visible) or (is_instance_valid(connect_dialog) and connect_dialog.visible) or (is_instance_valid(settings_dialog) and settings_dialog.visible):
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var code: int = event.physical_keycode
