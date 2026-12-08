@@ -42,7 +42,7 @@ jobs:
           mkdir -p /tmp/sprint-preview
           timeout 120s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/animation_review.gd -- --sprint-only --output=/tmp/sprint-preview 2>&1 | tee /tmp/sprint.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/sprint.log; then exit 1; fi
-          test -f /tmp/sprint-preview/sprint_149.png
+          test -f /tmp/sprint-preview/sprint_179.png
       - uses: actions/upload-artifact@v4
         with:
           name: sprint-preview

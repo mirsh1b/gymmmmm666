@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
 WORLD_SYNC = 5
 NPC_LEASE_SECONDS = 12.0
+PLAYER_LEASE_SECONDS = 20.0
 MAX_WIRE_BYTES = 2_097_152
 NPC_COUNT = 30
 STATION_CENTERS = ((0,0),(2.75,0),(-3.7,.6),(0,-8.5),(2.75,-8.5),(-3.7,-7.9))
@@ -290,13 +291,20 @@ class World:
         pointer = builds / "current.txt"
         if pointer.exists():
             candidate = pointer.read_text().strip()
-            if self.build_ok(candidate):
+            if self.build_ok(candidate) and self.build_compatible(candidate):
                 self.current = candidate
         self.last_http = 0.0
 
     def build_ok(self, sha: str) -> bool:
         return bool(SHA.fullmatch(sha)) and all((self.builds / sha / n).is_file()
             for n in ("index.html", "index.js", "index.wasm", "index.pck", VERSION_FILE))
+
+    def build_compatible(self, sha: str) -> bool:
+        requirement=self.builds / sha / "world-sync.txt"
+        try:
+            return not requirement.is_file() or 1 <= int(requirement.read_text().strip()) <= WORLD_SYNC
+        except (OSError,ValueError):
+            return False
 
     def role_for(self, key: object) -> str | None:
         if not isinstance(key, str) or len(key) > 128:
@@ -334,6 +342,18 @@ class World:
             self.npc_saved_at = time.monotonic()
         atomic_json(self.data / "world_sync.json", {"weather":self.weather,"profiles":self.npc_profiles,
             "states":self.npc_states,"checkpoint":self.npc_checkpoint,"stations":self.npc_stations,"racks":self.rack_stacks})
+
+    async def expire_player_states(self, active_role: str, now: float) -> None:
+        for role, seen in list(self.player_last_state.items()):
+            if role == active_role or now-seen < PLAYER_LEASE_SECONDS:
+                continue
+            self.player_last_state.pop(role,None)
+            self.states.pop(role,None)
+            self.outfits.pop(role,None)
+            self.player_plates.pop(role,None)
+            self.player_stations.pop(role,None)
+            self.player_motion.pop(role,None)
+            await self.broadcast({"type":"left","role":role},role)
 
     async def refresh_authority(self, active_role: str, now: float) -> None:
         if active_role not in self.npc_members or not self.npc_owner or active_role == self.npc_owner:
@@ -429,6 +449,7 @@ class World:
                         if state is not None:
                             last_state = now
                             self.player_last_state[role] = now
+                            await self.expire_player_states(role,now)
                             await self.refresh_authority(role,now)
                             station = station_for(state,data.get("station"))
                             contest=self.npc_checkpoint[0].get("duel_state",{}) if len(self.npc_checkpoint)==NPC_COUNT else {}
@@ -628,8 +649,7 @@ class World:
                 raise RuntimeError("Incomplete web artifact")
             shutil.rmtree(self.builds / sha, ignore_errors=True)
             temp.rename(self.builds / sha)
-        requirement=self.builds / sha / "world-sync.txt"
-        if requirement.is_file() and int(requirement.read_text().strip()) > WORLD_SYNC:
+        if not self.build_compatible(sha):
             raise RuntimeError("New browser build requires updated online/host.py; keeping current compatible build")
         if self.peers or time.monotonic() - self.last_http < 15:
             return

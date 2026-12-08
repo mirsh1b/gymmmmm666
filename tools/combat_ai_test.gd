@@ -26,6 +26,7 @@ func simulate(style: int, seed_value: int, seconds: float, slot: int = -1) -> Di
 	human.configure({})
 	var quick := 0
 	var heavy := 0
+	var recovered := 0.0
 	var last := Fighter.IDLE
 	for i in range(roundi(seconds*60.0)):
 		if human.state==Fighter.IDLE and i%87==0:
@@ -37,22 +38,26 @@ func simulate(style: int, seed_value: int, seconds: float, slot: int = -1) -> Di
 			elif npc.state==Fighter.HEAVY:
 				heavy += 1
 		last = npc.state
+		var prior_stamina: float=npc.stamina
 		npc.tick(DT)
+		recovered+=maxf(0.0,npc.stamina-prior_stamina)
 		human.tick(DT)
 		check(npc.stamina>=0.0 and npc.stamina<=npc.max_stamina,"bounded stamina")
-	return {"quick":quick,"heavy":heavy,"dodges":ai.dodges,"blocks":ai.blocks,"rests":ai.rests,"attacks":ai.attacks,"counters":ai.counters}
+	return {"quick":quick,"heavy":heavy,"dodges":ai.dodges,"blocks":ai.blocks,"rests":ai.rests,"recovered":recovered,"attacks":ai.attacks,"counters":ai.counters}
 
 func _run() -> void:
 	var totals: Array = []
 	for style in range(5):
-		var sum := {"quick":0,"heavy":0,"dodges":0,"blocks":0,"rests":0,"attacks":0,"counters":0}
+		var sum := {"quick":0,"heavy":0,"dodges":0,"blocks":0,"rests":0,"recovered":0.0,"attacks":0,"counters":0}
 		for seed_value in range(6):
 			var data := simulate(style,seed_value+11,45.0)
 			for k in sum:
 				sum[k] += data[k]
 		totals.append(sum)
 		check(sum.attacks>12,"every style attacks")
-		check(sum.rests>0,"every style recovers stamina")
+		check(float(sum.recovered)>0.0,"every style actually recovers stamina")
+		if style!=0:
+			check(sum.rests>0,"active styles enter explicit rest")
 		print(AI.NAMES[style],": ",sum)
 	check(float(totals[2].heavy)/maxf(1.0,totals[2].attacks)>float(totals[0].heavy)/maxf(1.0,totals[0].attacks)+0.12,"power style favors heavy strikes")
 	check(totals[1].dodges>totals[2].dodges,"mobile style dodges more than power style")
@@ -105,6 +110,7 @@ func _run() -> void:
 			check(ai.personality_id==slot,"district ID stable without slot")
 		var result := simulate(int(p.style),77,45.0,slot)
 		check(int(result.attacks)>0,"individual NPC can attack")
+		result.erase("recovered")
 		results[str(result)]=true
 		print(slot," ",title," ",result)
 	check(results.size()==30,"all 30 tactical simulations have distinct event counts")

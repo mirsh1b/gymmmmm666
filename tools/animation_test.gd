@@ -200,8 +200,10 @@ func _run() -> void:
 	var pace: float = 0.0
 	var max_launch: float = 0.0
 	var first_full: int = -1
+	var first_stop: int = -1
+	var max_brake: float = 0.0
 	var prior_speed: float = 0.0
-	for frame in range(360):
+	for frame in range(420):
 		var desired: float = Athlete.RUN_SPEED if frame<252 else 0.0
 		pace = Athlete.locomotion_speed(pace,desired,dt)
 		check(absf(pace-prior_speed)<=7.1*dt,"Movement speed snaps")
@@ -209,6 +211,13 @@ func _run() -> void:
 			check(pace>=prior_speed,"Acceleration must be monotonic")
 		else:
 			check(pace<=prior_speed,"Braking must be monotonic")
+			check(prior_speed-pace<=4.05*dt,"Braking must ease rather than snap")
+			if first_stop<0 and pace<=0.001:
+				first_stop=frame
+			if frame==269:
+				check(pace>2.5 and pace<2.9,"Initial sprint braking too abrupt")
+			if frame==305:
+				check(pace>0.5 and pace<1.0,"Braking must pass through a slow walk")
 		if frame==23:
 			check(pace>0.25 and pace<0.9,"Initial sprint launch is too abrupt")
 		if frame==71:
@@ -220,6 +229,7 @@ func _run() -> void:
 		check_rig(a)
 		var gait: Dictionary = a.last_pose.get("gait",{})
 		max_launch = maxf(max_launch,float(gait.get("launch",0.0)))
+		max_brake = maxf(max_brake,float(gait.get("brake_drive",0.0)))
 		for foot in range(2):
 			var bone: int = 7+foot*6
 			var deform: Transform3D = model.rig.get_bone_pose(bone)*model.rig.get_bone_rest(bone).affine_inverse()
@@ -230,7 +240,10 @@ func _run() -> void:
 		await process_frame
 	check(first_full>=114 and first_full<=138,"Sprint should reach full speed in 1.9–2.3 seconds")
 	check(max_launch>0.6,"Acceleration-specific body drive did not engage")
+	check(first_stop>=329 and first_stop<=345,"Sprint braking should take 1.3–1.6 seconds")
+	check(max_brake>0.65,"Braking body drive did not engage")
 	check(pace<0.001 and a.gait_settle>=0.999,"Braking must return to a stable idle")
+	print("Braking: ",float(first_stop-251)*dt," s, drive=",max_brake)
 	print("Launch: full speed at ",float(first_full+1)*dt," s, drive=",max_launch)
 	# Actual turning and deceleration rather than stationary walk sampling.
 	a.position = Vector3.ZERO
@@ -239,7 +252,7 @@ func _run() -> void:
 	var current_speed: float = 0.0
 	var max_joint_jump: float = 0.0
 	var previous_ankles: Array = a.last_pose["ankles"].duplicate()
-	for frame in range(220):
+	for frame in range(270):
 		var desired_speed: float = 2.6 if frame<60 else (3.9 if frame<150 else 0.0)
 		var heading: float = 0.0 if frame<75 else (PI*0.5 if frame<112 else PI)
 		a.rotation.y = rotate_toward(a.rotation.y,heading,dt*8.0)

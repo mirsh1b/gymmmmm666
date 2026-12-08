@@ -685,6 +685,8 @@ func persist() -> void:
 	if not authority or profiles.size()!=COUNT:
 		return
 	if online:
+		if not owner_game.online_connection.can_send_snapshot():
+			return
 		world_sequence+=1
 		owner_game.online_connection.send({"type":"npc_update","epoch":world_epoch,"sequence":world_sequence,"profiles":profiles,"states":snapshots(),"checkpoint":checkpoint_data()})
 	elif local_storage:
