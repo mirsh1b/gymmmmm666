@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'gang_system.gd'
+      - 'game.gd'
+      - 'physique_studio.gd'
+      - 'district_events.gd'
       - 'npc_crowd.gd'
       - 'arena_director.gd'
       - 'npc_dialogue.gd'
