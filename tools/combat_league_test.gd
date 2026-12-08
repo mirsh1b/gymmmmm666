@@ -17,6 +17,9 @@ func _run() -> void:
 	roster.append_array(Population.make_profiles())
 	var l:=League.new()
 	check(l.rating==1000 and l.ratings.size()==30,"fresh rating")
+	roster[29].arena_elo=1120
+	check(l.rival_rating(29,roster)==1120,"Shared NPC ladder contributes to personal leaderboard")
+	roster[29].erase("arena_elo")
 	l.record("practice",0,"NPC","win","ko",4,0,30,roster)
 	check(l.rating==1000 and l.wins==0 and l.history.size()==1,"practice not rated")
 	check(l.begin("ranked",0,"NPC"),"ranked begin")

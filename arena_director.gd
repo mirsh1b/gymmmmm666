@@ -39,6 +39,9 @@ var previous_authority:=false
 var travel_pair: Array=[]
 var travel_left:=0.0
 var travel_reason:=-1
+var travel_ranked:=false
+const RANKED_REST_MIN=150.0
+const RANKED_REST_MAX=240.0
 var argument: Dictionary={}
 var conflict_clock:=12.0
 
@@ -112,16 +115,16 @@ func request(kind: String,ids: Array,mode: String="practice") -> int:
 	if online():
 		pending={"request":serial,"kind":kind,"ids":ids.duplicate(),"mode":mode}
 		request_clock=5.0
-		if game.online_connection.send({"type":"arena_claim","request":serial,"kind":kind,"ids":ids})!=OK:
+		if game.online_connection.send({"type":"arena_claim","request":serial,"kind":kind,"ids":ids,"mode":mode})!=OK:
 			pending.clear()
 			return -1
 		return -2
 	var slot:=free_slot()
-	slots[slot]={"owner":role(),"kind":kind,"ids":ids.duplicate(),"token":str(serial),"frame":[],"event":0,"pulse":0}
+	slots[slot]={"owner":role(),"kind":kind,"mode":mode,"ids":ids.duplicate(),"token":str(serial),"frame":[],"event":0,"pulse":0}
 	return slot
 
 func request_player(id: int,mode: String) -> int:
-	if id in Gangs.view(game.npc_crowd).get("ids",[]): return -1
+	if id in travel_pair or id in Gangs.view(game.npc_crowd).get("ids",[]): return -1
 	return request("player",[id],mode)
 
 func release(slot: int) -> void:
@@ -164,6 +167,7 @@ func begin_npc(slot: int,pair: Array,kind: String="npc") -> void:
 	var bout:=Bout.new()
 	bout.setup(self,slot,pair,roster,rng.randi(),game.fight_league.rival_skills if kind=="cup" else [])
 	bout.dispute_reason=reason
+	bout.ranked=kind=="npc" and str(slots[slot].get("mode","practice"))=="ranked"
 	bouts[slot]=bout
 	bout_tokens[slot]=str(slots[slot].get("token",""))
 	if kind=="cup":
@@ -268,17 +272,25 @@ func schedule() -> void:
 		return
 	if not travel_pair.is_empty() or not argument.is_empty():
 		return
-	var first: int=int(pool[0])
+	# Occasional sign-up, rather than a constant fight factory.
+	if rng.randf()>0.55:
+		return
+	var first: int=int(pool[rng.randi_range(0,pool.size()-1)])
 	var rival: int=-1
 	var best: float=INF
-	for candidate in pool.slice(1):
+	var roster: Array=game.npc_crowd.profiles
+	for candidate in pool:
 		var id:=int(candidate)
-		var score: float=Vector3(game.npc_crowd.agents[id].pos).distance_to(Vector3(0,0,48))-Relations.rematch_weight(game.npc_crowd.profiles[first],id)+rng.randf_range(0.0,3.0)
+		if id==first:
+			continue
+		var distance:=Vector3(game.npc_crowd.agents[id].pos).distance_to(Vector3(0,0,48))
+		var gap:=absi(Relations.elo(roster[first])-Relations.elo(roster[id]))
+		var score: float=float(gap)*0.12+distance*0.35+Relations.rematch_weight(roster[first],id)+rng.randf_range(0.0,6.0)
 		if score<best:
 			best=score
 			rival=id
 	if rival>=0:
-		plan_travel([first,rival])
+		plan_travel([first,rival],-1,true)
 
 func clear_travel(aborted: bool=true) -> void:
 	if not is_instance_valid(game) or not is_instance_valid(game.npc_crowd):
@@ -299,8 +311,9 @@ func clear_travel(aborted: bool=true) -> void:
 	travel_pair.clear()
 	travel_left=0.0
 	travel_reason=-1
+	travel_ranked=false
 
-func plan_travel(pair: Array,reason: int=-1) -> bool:
+func plan_travel(pair: Array,reason: int=-1,ranked: bool=false) -> bool:
 	if pair.size()!=2 or pair[0]==pair[1] or not travel_pair.is_empty():
 		return false
 	var crowd=game.npc_crowd
@@ -326,6 +339,7 @@ func plan_travel(pair: Array,reason: int=-1) -> bool:
 		paths.append(path)
 	travel_pair=pair.duplicate()
 	travel_reason=reason
+	travel_ranked=ranked and reason<0
 	travel_left=85.0 if reason>=0 else 55.0
 	for i in range(2):
 		var id:=int(pair[i])
@@ -343,7 +357,7 @@ func plan_travel(pair: Array,reason: int=-1) -> bool:
 		a.social_time=0.0
 		a.speed=0.0
 		a.life.look_left=0.0
-		crowd.say(id,"На ринге разберёмся!" if reason>=0 else "Встречаемся на арене!")
+		crowd.say(id,"На ринге разберёмся!" if reason>=0 else ("Записался на рейтинговый бой." if travel_ranked else "Встречаемся на арене!"))
 	return true
 
 func advance_travel(dt: float) -> void:
@@ -362,18 +376,22 @@ func advance_travel(dt: float) -> void:
 		ready=ready and str(a.phase)=="social" and a.path.is_empty()
 	if ready and free_slot()>=0 and pending.is_empty():
 		var pair:=travel_pair.duplicate()
-		var slot:=request("npc",pair)
+		var slot:=request("npc",pair,"ranked" if travel_ranked else "practice")
 		if slot>=0:
 			begin_npc(slot,pair)
 		elif slot==-1:
 			clear_travel()
 
 func record_bout(b: Bout) -> void:
-	if b.recorded or not game.npc_crowd.authority or b.winner<0:
+	if b.recorded or not b.finished or not game.npc_crowd.authority or b.winner not in b.ids:
 		return
 	b.recorded=true
 	var crowd=game.npc_crowd
 	Relations.remember_result(crowd.profiles,b.ids,b.fighters,b.winner)
+	if b.ranked:
+		var delta:=Relations.rated_result(crowd.profiles,b.ids,b.winner)
+		for id in b.ids:
+			crowd.say(int(id),"%+d ELO · %d" % [delta if int(id)==b.winner else -delta,Relations.elo(crowd.profiles[int(id)])],4.0)
 	for side in range(2):
 		crowd.profiles[int(b.ids[side])].face_damage=b.actors[side].anatomical_model.face_damage.duplicate()
 	if b.dispute_reason>=0:
@@ -385,7 +403,7 @@ func record_bout(b: Bout) -> void:
 	Events.record_arena(crowd,b.ids,b.winner)
 	Gangs.record_bout(crowd,b.ids,b.winner)
 	for id in b.ids:
-		crowd.agents[int(id)].arena_cooldown=75.0+float(int(id)%5)*8.0
+		crowd.agents[int(id)].arena_cooldown=rng.randf_range(RANKED_REST_MIN,RANKED_REST_MAX) if b.ranked else 75.0+float(int(id)%5)*8.0
 	crowd.persist()
 
 func spectator_point(slot: int,seat: int) -> Vector3:
@@ -615,7 +633,7 @@ func update_proxies(dt: float) -> void:
 			if slot==free_slot():
 				var upcoming:=upcoming_pair(roster)
 				if upcoming.size()==2:
-					signs[slot].text+="\nСкоро: %s — %s"%[upcoming[0],upcoming[1]]
+					signs[slot].text+="\nЗапись: %s — %s"%[upcoming[0],upcoming[1]]
 			continue
 		var names: Array=[]
 		if str(s.kind)=="player":
@@ -623,6 +641,8 @@ func update_proxies(dt: float) -> void:
 		for id in s.ids:
 			names.append(Origins.display_name(roster[int(id)],int(id)) if int(id)<roster.size() else "NPC")
 		signs[slot].text="РИНГ %d · %s" % [slot+1," — ".join(names)]
+		if str(s.get("mode",""))=="ranked" and str(s.kind)=="npc":
+			signs[slot].text+="\nРЕЙТИНГ · ELO"
 		if frame.size()==2:
 			signs[slot].text+="\n%d%%  /  %d%%" % [roundi(float(frame[0][4])*100.0),roundi(float(frame[1][4])*100.0)]
 		if local:
@@ -732,7 +752,7 @@ func tick(dt: float) -> void:
 		update_audience()
 	schedule_clock-=dt
 	if schedule_clock<=0.0:
-		schedule_clock=1.0 if game.fight_league.waiting_for_pairs() else (7.0 if occupied()==0 else 15.0)
+		schedule_clock=1.0 if game.fight_league.waiting_for_pairs() else (rng.randf_range(20.0,35.0) if occupied()==0 else rng.randf_range(30.0,45.0))
 		schedule()
 	update_proxies(dt)
 	sync_crowd_visibility()

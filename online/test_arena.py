@@ -22,7 +22,8 @@ class ArenaTest(unittest.TestCase):
             w.npc_members.update(("host","guest"))
             w.npc_owner="host"
             now=time.monotonic()
-            self.assertEqual(w.arena_claim("host","npc",[1,2],now),0)
+            self.assertEqual(w.arena_claim("host","npc",[1,2],now,"ranked"),0)
+            self.assertEqual(w.arena_packet()["slots"][0]["mode"],"ranked")
             self.assertEqual(w.arena_claim("guest","player",[1],now),-1)
             self.assertEqual(w.arena_claim("guest","player",[3],now),1)
             self.assertEqual(w.arena_claim("host","player",[4],now),-1)

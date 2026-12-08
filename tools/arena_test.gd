@@ -120,7 +120,7 @@ func _run() -> void:
 		crowd.agents[id]=saved_agents[id]
 	check(g.arena.request("npc",[10,10])==-1 and g.arena.request("npc",[-1,11])==-1,"Invalid and duplicate fighters rejected")
 	check(g.combat.start(0,"practice"),"player on ring one")
-	var slot: int=g.arena.request("npc",[10,11])
+	var slot: int=g.arena.request("npc",[10,11],"ranked")
 	check(slot==1,"second bout on ring two")
 	g.arena.begin_npc(slot,[10,11])
 	check(g.arena.occupied()==2 and g.arena.request("npc",[12,13])==-1,"third fight denied")
@@ -212,6 +212,7 @@ func _run() -> void:
 	g.arena.record_bout(bout)
 	var rel: Dictionary=g.npc_crowd.profiles[a_id].arena_relations[str(b_id)]
 	check(rel.wins==1 and g.npc_crowd.profiles[b_id].arena_relations[str(a_id)].losses==1,"Reciprocal results recorded once")
+	check(Relations.elo(crowd.profiles[a_id])==1016 and Relations.elo(crowd.profiles[b_id])==984,"Completed ranked bout transfers ELO once")
 	var first_skill: Array=g.npc_crowd.profiles[a_id].arena_skill
 	var second_skill: Array=g.npc_crowd.profiles[b_id].arena_skill
 	check(float(first_skill[0])+float(first_skill[1])+float(second_skill[0])+float(second_skill[1])>0.0,"Public fight develops skill")
@@ -239,7 +240,7 @@ func _run() -> void:
 		a.pos=Vector3(-5,0,46+float(id%2))
 		a.phase="rest"
 		a.station=-1
-	check(g.arena.plan_travel([21,24]),"Autonomous pair gets paths to arena")
+	check(g.arena.plan_travel([21,24],-1,true),"Autonomous pair gets paths to arena")
 	check(Vector3(crowd.agents[21].path[-1]).distance_to(Vector3(crowd.agents[24].path[-1]))>=1.0,"Approaching fighters have distinct waiting points")
 	check(g.npc_crowd.agents[21].social_kind=="arena_prepare" and not g.npc_crowd.agents[21].path.is_empty(),"Participants walk to event")
 	for step in range(60*20):
@@ -249,6 +250,7 @@ func _run() -> void:
 			break
 	check(g.arena.npc_slot(21)>=0 and g.arena.npc_slot(21)==g.arena.npc_slot(24),"Arrived pair automatically books ring")
 	if g.arena.npc_slot(21)>=0:
+		check(g.arena.bouts[g.arena.npc_slot(21)].ranked,"Registered pair starts a ranked fight")
 		g.arena.release(g.arena.npc_slot(21))
 	g.arena.clear_travel()
 	check(g.arena.travel_pair.is_empty(),"No stale schedule reservation")

@@ -1,5 +1,6 @@
 extends RefCounted
 const Origins = preload("res://npc_origins.gd")
+const ArenaRating=preload("res://arena_relationships.gd")
 # Per-save district league. All official bouts share the existing combat rules.
 # Real tournament pairs are played in the arena; legacy unit simulations remain available.
 const Fighter = preload("res://combat_fighter.gd")
@@ -211,6 +212,14 @@ func refresh_awards() -> Array:
 			unlocked.append(a[1])
 	return unlocked
 
+# Preserve personal player-vs-NPC history while incorporating the shared
+# NPC-vs-NPC ladder. No guest can overwrite another client's local save.
+func rival_rating(id: int,roster: Array) -> int:
+	if id<0 or id>=COUNT:
+		return 1000
+	var world:int=ArenaRating.elo(roster[id]) if id<roster.size() and roster[id] is Dictionary else 1000
+	return clampi(world+int(ratings[id])-1000,100,3000)
+
 func start_cup(roster: Array) -> bool:
 	if active_cup() or not pending.is_empty() or roster.size()<COUNT:
 		return false
@@ -218,8 +227,8 @@ func start_cup(roster: Array) -> bool:
 	var candidates: Array=range(COUNT)
 	# Similar personal rating first; rotate tie order with tournament number.
 	candidates.sort_custom(func(a,b):
-		var da:=absi(int(ratings[a])-rating)
-		var db:=absi(int(ratings[b])-rating)
+		var da:=absi(rival_rating(int(a),roster)-rating)
+		var db:=absi(rival_rating(int(b),roster)-rating)
 		return ((int(a)+serial*7)%COUNT)<((int(b)+serial*7)%COUNT) if da==db else da<db)
 	var ids: Array=[-1]
 	ids.append_array(candidates.slice(0,7))
@@ -388,7 +397,7 @@ func record(mode: String,id: int,name: String,outcome: String,method: String,hit
 			return {}
 		pending.clear()
 		var old:=rating
-		var expected:=1.0/(1.0+pow(10.0,float(int(ratings[id])-rating)/400.0))
+		var expected:=1.0/(1.0+pow(10.0,float(rival_rating(id,roster)-rating)/400.0))
 		var score:=1.0 if outcome=="win" else (0.0 if outcome=="loss" else 0.5)
 		change=roundi(32.0*(score-expected))
 		rating=clampi(rating+change,100,3000)
