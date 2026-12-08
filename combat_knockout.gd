@@ -35,6 +35,20 @@ static func targets(actor, fighter, elapsed: float) -> Dictionary:
 	var descend := mirrored(key(Vector3(0.13,0.24,0.14),Vector3(0.23,0.47,0.53),Vector3(0.31,0.58,0.77),[Vector3(-0.15,0.31,-0.21),Vector3(0.33,0.28,-0.02)],[Vector3(-0.22,0.09,-0.58),Vector3(0.38,0.10,-0.38)],[Vector3(-0.29,0.21,0.27),Vector3(0.61,0.25,0.45)],0.40,[0.10,0.28]),side)
 	var landed := mirrored(key(Vector3(0.14,0.16,0.16),Vector3(0.25,0.18,0.61),Vector3(0.32,0.15,0.84),[Vector3(-0.12,0.20,-0.27),Vector3(0.35,0.25,-0.16)],[Vector3(-0.22,0.075,-0.68),Vector3(0.42,0.08,-0.51)],[Vector3(-0.31,0.11,0.27),Vector3(0.62,0.13,0.57)],0.34,[0.22,0.36]),side)
 	var settle := mirrored(key(Vector3(0.14,0.15,0.17),Vector3(0.25,0.19,0.62),Vector3(0.33,0.16,0.85),[Vector3(-0.13,0.13,-0.28),Vector3(0.37,0.20,-0.19)],[Vector3(-0.23,0.075,-0.70),Vector3(0.44,0.075,-0.56)],[Vector3(-0.35,0.10,0.29),Vector3(0.62,0.11,0.58)],0.29,[0.29,0.40]),side)
+	if not heavy:
+		# A lighter knockout buckles sideways instead of copying the big
+		# backward collapse. Keep the same landing cue and mirror the side.
+		for frame in [buckle,descend,landed,settle]:
+			var amount: float=1.0-smoothstep(0.15,0.65,float(frame.hip.y))
+			frame.hip.x+=side*0.13*amount
+			frame.shoulder.x+=side*0.29*amount
+			frame.shoulder.z-=0.14*amount
+			frame.head.x+=side*0.36*amount
+			frame.head.z-=0.18*amount
+			frame.twist+=side*0.38*amount
+			var bracing: int=1 if side>0.0 else 0
+			frame.hands[bracing]=Vector3(frame.hands[bracing])+Vector3(side*0.08,-0.015,-0.10)*amount
+			frame.knees[bracing]=Vector3(frame.knees[bracing])+Vector3(side*0.05,0.015,-0.02)*amount
 	var t := clampf(elapsed,0.0,DURATION)
 	var recoil_end := 0.14 if heavy else 0.10
 	if t<recoil_end:
@@ -50,7 +64,7 @@ static func targets(actor, fighter, elapsed: float) -> Dictionary:
 		var bounce := sin(PI*clampf((t-LANDING)/0.15,0.0,1.0))*0.045
 		rebound.shoulder.y += bounce
 		rebound.head.y += bounce*0.7
-		rebound.hands[1].y += bounce*0.5
+		rebound.hands[1 if side>0.0 else 0].y += bounce*0.5
 		return rebound
 	return actor.blend_targets(landed,settle,smoothstep(0.91,DURATION,t))
 

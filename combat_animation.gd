@@ -65,11 +65,12 @@ static func track(clip: Array,t: float,channel: int) -> Vector3:
 static func stance(clock: float,movement: float,travel: Vector3,phase: float) -> Dictionary:
 	var breath := sin(clock*3.0)*0.008
 	var sway := sin(clock*1.65)*0.009
+	var bounce: float = sin(phase*TAU*2.0-0.60)*smoothstep(0.10,1.8,movement)
 	var moving := smoothstep(0.02,1.55,movement)
 	var direction := travel.limit_length(1.0)
-	var hips := Vector3(sway+direction.x*0.022*moving,0.884+breath-0.017*moving,0.016+direction.z*0.024*moving)
-	var shoulders := hips+Vector3(-sway*0.5,0.47,-0.052)
-	var head := shoulders+Vector3(-sway*0.4,0.274,-0.032)
+	var hips := Vector3(sway+direction.x*0.030*moving,0.884+breath-0.023*moving+0.013*bounce,0.016+direction.z*0.032*moving)
+	var shoulders := hips+Vector3(-sway*0.5-direction.x*0.012*moving,0.47,-0.060+direction.z*0.012*moving)
+	var head := shoulders+Vector3(-sway*0.4-direction.x*0.012*moving,0.274,-0.032)
 	var ankles: Array=[]
 	var knees: Array=[]
 	var pitches: Array=[]
@@ -79,7 +80,7 @@ static func stance(clock: float,movement: float,travel: Vector3,phase: float) ->
 		var swing := clampf((cycle-0.61)/0.39,0.0,1.0)
 		var stride := lerpf(0.14,0.25,moving)*moving*(1.0-0.58*absf(direction.x))
 		var displacement := lerpf(stride,-stride,cycle/0.61) if cycle<0.61 else lerpf(-stride,stride,smoothstep(0.0,1.0,swing))
-		var lift := sin(PI*swing)*0.065*moving
+		var lift := sin(PI*swing)*lerpf(0.046,0.067,absf(direction.z))*moving
 		var pitch := (-0.19*sin(PI*clampf(cycle/0.61,0.0,1.0)) if cycle<0.61 else 0.12*sin(PI*swing))*moving
 		var foot := Vector3(side*0.165,0.074+lift,-0.23 if i==0 else 0.18)+direction*displacement
 		foot.x=side*maxf(0.095,foot.x*side)
@@ -89,7 +90,7 @@ static func stance(clock: float,movement: float,travel: Vector3,phase: float) ->
 	return {"hip":hips,"shoulder":shoulders,"head":head,"knees":knees,"ankles":ankles,
 		"hands":[Vector3(-0.15,1.48+breath,-0.30),Vector3(0.15,1.46+breath,-0.255)],
 		"pitch":pitches,"twist":-0.18,
-		"gait":{"pelvis_yaw":-0.13,"pelvis_roll":0.0,"foot_yaws":[0.09,-0.30],
+		"gait":{"pelvis_yaw":-0.13+0.035*direction.x*moving,"pelvis_roll":-0.025*direction.x*moving,"foot_yaws":[0.09,-0.30],
 		"arm_poles":[Vector3(-0.30,-0.92,0.32),Vector3(0.30,-0.92,0.32)],
 		"hand_axes":[Vector3(0,0.87,-0.49).normalized(),Vector3(0,0.87,-0.49).normalized()],
 		"hand_palms":[Vector3(0.8,0.0,0.5),Vector3(-0.8,0.0,0.5)],
@@ -100,11 +101,17 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 	var p:=stance(clock,movement if action in [Fighter.IDLE,Fighter.DODGE] else 0.0,travel,phase)
 	var gait: Dictionary=p.gait
 	if fighter.guarding:
-		p.hip+=Vector3(0,-0.02,0.014)
-		p.shoulder+=Vector3(0,-0.033,-0.005)
-		p.head+=Vector3(0,-0.055,-0.025)
-		p.hands=[Vector3(-0.13,1.52,-0.245),Vector3(0.13,1.52,-0.245)]
-		gait.arm_poles=[Vector3(-0.14,-0.95,0.20),Vector3(0.14,-0.95,0.20)]
+		# Tight shell: chin behind the knuckles, elbows close to ribs.
+		# Keep the entire guard attached to the breathing torso.
+		var breathing: float = sin(clock*3.0)*0.008
+		p.hip+=Vector3(0,-0.027,0.018)
+		p.shoulder+=Vector3(0,-0.038,-0.015)
+		p.head+=Vector3(0,-0.064,-0.040)
+		p.twist-=0.075
+		p.hands=[Vector3(-0.13,1.54+breathing,-0.26),Vector3(0.12,1.53+breathing,-0.245)]
+		gait.arm_poles=[Vector3(-0.10,-0.98,0.25),Vector3(0.10,-0.98,0.25)]
+		gait.hand_axes=[Vector3(0.10,0.96,-0.26).normalized(),Vector3(-0.10,0.96,-0.26).normalized()]
+		gait.hand_palms=[Vector3(0.95,0.0,0.20),Vector3(-0.95,0.0,0.20)]
 	elif action in [Fighter.QUICK,Fighter.HEAVY]:
 		var clip:=clip_for(fighter)
 		var t:=clip_time(fighter)
@@ -124,7 +131,9 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 		gait.arm_poles[arm]=track(clip,t,5)
 		gait.hand_axes[arm]=track(clip,t,6).normalized()
 		gait.hand_palms[arm]=Vector3(gait.hand_palms[arm]).lerp(Vector3(-side*0.18,-0.97,0.12),envelope).normalized()
-		p.hands[other]=Vector3(p.hands[other]).lerp(Vector3(-side*0.135,1.53,-0.245),envelope)
+		p.hands[other]=Vector3(p.hands[other]).lerp(Vector3(-side*0.125,1.54,-0.245)+Vector3(0,sin(clock*3.0)*0.008,0),envelope)
+		gait.arm_poles[other]=Vector3(gait.arm_poles[other]).lerp(Vector3(-side*0.12,-0.96,0.28),envelope)
+		gait.hand_axes[other]=Vector3(gait.hand_axes[other]).lerp(Vector3(0,0.97,-0.24),envelope).normalized()
 		var foot:=track(clip,t,7)
 		p.pitch[1]=float(p.pitch[1])+foot.x
 		gait.foot_yaws[1]=float(gait.foot_yaws[1])+foot.y
@@ -146,28 +155,39 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 		p.hands[0]=Vector3(p.hands[0]).lerp(Vector3(-0.19,0.89,-0.35),crouch)
 		p.twist+=0.38*extension
 		gait.pelvis_yaw+=0.22*extension
-		gait.arm_poles[1]=Vector3(0.55,-0.32,0.50)
-		gait.hand_axes[1]=Vector3(0,-0.80,-0.60)
+		gait.arm_poles[1]=Vector3(gait.arm_poles[1]).lerp(Vector3(0.55,-0.32,0.50),crouch)
+		gait.hand_axes[1]=Vector3(gait.hand_axes[1]).lerp(Vector3(0,-0.80,-0.60),extension).normalized()
 	elif action==Fighter.DODGE:
 		var t: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
-		var dip:=smoothstep(0.0,0.25,t)*(1.0-smoothstep(0.56,1.0,t))
-		var lateral:=clampf(travel.x,-1.0,1.0)
-		var backward:=maxf(0.0,travel.z)
-		p.hip+=Vector3(lateral*0.08,-0.12,backward*0.06)*dip
-		p.shoulder+=Vector3(lateral*0.16,-0.18,backward*0.10)*dip
-		p.head+=Vector3(lateral*0.20,-0.21,backward*0.12)*dip
-		p.twist+=lateral*0.26*dip
-		p.hands[0]=Vector3(p.hands[0])+Vector3(lateral*0.08,-0.13,0.035)*dip
-		p.hands[1]=Vector3(p.hands[1])+Vector3(lateral*0.08,-0.13,0.035)*dip
+		var dip: float=smoothstep(0.0,0.19,t)*(1.0-smoothstep(0.58,1.0,t))
+		var lateral: float=clampf(travel.x,-1.0,1.0)
+		var backward: float=maxf(0.0,travel.z)
+		var forward: float=maxf(0.0,-travel.z)
+		# Side slips, backward pulls and forward weaves are separate poses.
+		# The hands follow the head rather than dropping out of guard.
+		var crouch: float = (0.105+0.055*forward-0.070*backward)*dip
+		p.hip+=Vector3(lateral*0.070,-crouch,backward*0.075-forward*0.040)*dip
+		p.shoulder+=Vector3(lateral*0.135,-crouch-0.030,backward*0.15-forward*0.07)*dip
+		p.head+=Vector3(lateral*0.185,-crouch-0.045,backward*0.22-forward*0.085)*dip
+		p.twist+=lateral*0.29*dip
+		gait.pelvis_yaw+=lateral*0.12*dip
+		gait.pelvis_roll-=lateral*0.055*dip
+		for hand in range(2):
+			var side: float=-1.0 if hand==0 else 1.0
+			p.hands[hand]=Vector3(p.hands[hand])+Vector3(lateral*0.13,-crouch-0.015,backward*0.13-forward*0.035)*dip
+			gait.arm_poles[hand]=Vector3(side*0.18,-0.95,0.27)
+			p.knees[hand]=Vector3(p.knees[hand])+Vector3(lateral*0.04,-0.04,-0.025)*dip
 	elif action==Fighter.STAGGER:
 		var t: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
-		var recoil:=smoothstep(0.0,0.22,t)*(1.0-smoothstep(0.34,1.0,t))
-		p.hip+=Vector3(0,-0.038,0.055)*recoil
-		p.shoulder+=Vector3(0,-0.02,0.17)*recoil
-		p.head+=Vector3(0,-0.025,0.23)*recoil
-		p.twist+=0.19*recoil
-		p.hands[0]=Vector3(p.hands[0]).lerp(Vector3(-0.23,1.28,-0.13),recoil)
-		p.hands[1]=Vector3(p.hands[1]).lerp(Vector3(0.23,1.27,-0.13),recoil)
+		var recoil:=smoothstep(0.0,0.18,t)*(1.0-smoothstep(0.32,1.0,t))
+		var heavy: bool=fighter.duration>0.27
+		var amount: float=1.0 if heavy else 0.66
+		p.hip+=Vector3(0,-0.047,0.042)*recoil*amount
+		p.shoulder+=Vector3(0,-0.014,0.13)*recoil*amount
+		p.head+=Vector3(0,0.015,0.17)*recoil*amount
+		p.twist+=0.12*recoil*amount
+		p.hands[0]=Vector3(p.hands[0]).lerp(Vector3(-0.19,1.40,-0.13),recoil*amount)
+		p.hands[1]=Vector3(p.hands[1]).lerp(Vector3(0.19,1.40,-0.13),recoil*amount)
 	# A tired guard settles slightly, without changing any strike timing.
 	var tired:=1.0-smoothstep(0.12,0.68,float(fighter.stamina)/maxf(float(fighter.max_stamina),1.0))
 	if action==Fighter.IDLE and not fighter.guarding:
@@ -220,8 +240,8 @@ static func lock_steps(actor,p: Dictionary,phase: float,speed: float,entering: b
 			var locked: Vector3=actor.to_local(Vector3(anchors[i]))
 			var delta:=Vector3(locked.x-nominal.x,0,locked.z-nominal.z)
 			var fade:=smoothstep(0.10,0.24,delta.length())
-			var onset:=smoothstep(0.0,0.14,cycle)
-			var release:=1.0-smoothstep(0.48,0.61,cycle)
+			var onset:=smoothstep(0.0,0.09,cycle)
+			var release:=1.0-smoothstep(0.51,0.61,cycle)
 			p.ankles[i]=nominal+delta.limit_length(0.20)*(1.0-fade)*onset*release
 			if fade>0.85:
 				anchors[i]=actor.to_global(nominal)
@@ -299,10 +319,13 @@ static func fit_rig(p: Dictionary,model) -> void:
 # Impact response is a transient visual overlay; health/guarding are untouched.
 static func react(actor,side: float,heavy: bool,blocked: bool) -> void:
 	actor.set_meta("boxing_reaction",Vector3(0.0,side,0.7 if blocked else 1.0 if heavy else 0.82))
+	actor.set_meta("boxing_blocked",blocked)
 
 static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: float,blend: float,fall: float,aim: Vector3=Vector3(INF,INF,INF)) -> void:
 	if fighter.state in [Fighter.DOWN,Fighter.KO]:
-		var rag=actor.get_meta("combat_ragdoll",null)
+		if actor.has_meta("boxing_getup_source"):
+			actor.remove_meta("boxing_getup_source")
+		var rag=actor.get_meta("combat_ragdoll") if actor.has_meta("combat_ragdoll") else null
 		if rag==null:
 			rag=Ragdoll.new()
 			rag.setup(actor,muscles,Vector3(0.12*float(fighter.ko_side),0,1),fighter.ko_heavy)
@@ -316,10 +339,13 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)
 		return
 	if fighter.state==Fighter.GETUP:
-		var rag=actor.get_meta("combat_ragdoll",null)
-		var source: Dictionary=rag.final_pose if rag!=null and not rag.final_pose.is_empty() else actor.last_pose
-		if rag!=null and rag.final_pose.is_empty():
-			rag.final_pose=source.duplicate(true)
+		var rag=actor.get_meta("combat_ragdoll") if actor.has_meta("combat_ragdoll") else null
+		# Freeze the actual settled pose on first get-up frame. Even the
+		# fallback path must not use a moving source each frame.
+		if not actor.has_meta("boxing_getup_source"):
+			var settled: Dictionary=rag.final_pose if rag!=null and not rag.final_pose.is_empty() else actor.last_pose
+			actor.set_meta("boxing_getup_source",settled.duplicate(true))
+		var source: Dictionary=actor.get_meta("boxing_getup_source")
 		var stand:=stance(clock,0.0,Vector3.FORWARD,0.0)
 		var kneel:=stand.duplicate(true)
 		kneel.hip.y=0.40
@@ -329,13 +355,32 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		kneel.ankles=[Vector3(-0.17,0.09,-0.30),Vector3(0.18,0.09,0.35)]
 		kneel.hands=[Vector3(-0.28,0.13,-0.34),Vector3(0.24,0.62,-0.28)]
 		var t: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
-		var recovery: Dictionary=actor.blend_targets(source,kneel,smoothstep(0.0,0.52,t)) if t<0.52 else actor.blend_targets(kneel,stand,smoothstep(0.52,1.0,t))
+		# Roll to the side, brace on one palm, gather the legs, then stand.
+		var brace:=kneel.duplicate(true)
+		brace.hip=Vector3(0.12,0.24,0.12)
+		brace.shoulder=Vector3(0.14,0.53,-0.13)
+		brace.head=Vector3(0.12,0.72,-0.27)
+		brace.knees=[Vector3(-0.15,0.23,-0.22),Vector3(0.20,0.11,0.24)]
+		brace.ankles=[Vector3(-0.18,0.08,-0.40),Vector3(0.21,0.08,0.49)]
+		brace.hands=[Vector3(-0.25,0.12,-0.28),Vector3(0.35,0.26,-0.08)]
+		brace.twist=0.25
+		var recovery: Dictionary
+		if t<0.28:
+			recovery=actor.blend_targets(source,brace,smoothstep(0.0,0.28,t))
+		elif t<0.60:
+			recovery=actor.blend_targets(brace,kneel,smoothstep(0.28,0.60,t))
+		else:
+			recovery=actor.blend_targets(kneel,stand,smoothstep(0.60,1.0,t))
+			var gait:=blend_gait({},stand.gait,smoothstep(0.80,1.0,t))
+			recovery.gait=gait
 		actor.motion_mode=-5
 		actor.draw_targets(recovery,muscles,-1,0,0.0)
 		actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)
 		return
 	if actor.has_meta("combat_ragdoll"):
 		actor.remove_meta("combat_ragdoll")
+	if actor.has_meta("boxing_getup_source"):
+		actor.remove_meta("boxing_getup_source")
 	var entering: bool=actor.motion_mode!=-4
 	var key: int=int(fighter.state)*4+int(fighter.guarding)*2+(1 if fighter.side>0 and fighter.state==Fighter.QUICK else 0)
 	var previous_age: float=float(actor.get_meta("boxing_age",-1.0))
@@ -351,7 +396,7 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		direction=Vector3.FORWARD
 	if displacement.length_squared()>0.000001:
 		var wanted: Vector3=displacement.normalized().rotated(Vector3.UP,-actor.global_rotation.y)
-		direction=direction.lerp(wanted,1.0-exp(-maxf(dt,0.0)*19.0))
+		direction=wanted if changed and fighter.state==Fighter.DODGE else direction.lerp(wanted,1.0-exp(-maxf(dt,0.0)*19.0))
 	actor.set_meta("boxing_direction",direction)
 	var phase: float=0.0 if entering else float(actor.get_meta("boxing_phase",0.0))
 	phase=fposmod(phase+minf(displacement.length(),0.15)/0.64,1.0)
@@ -377,12 +422,23 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 	var reaction: Vector3=actor.get_meta("boxing_reaction",Vector3.ZERO)
 	if reaction.z>0.0:
 		reaction.x+=maxf(dt,0.0)
-		var impulse:=smoothstep(0.0,0.045,reaction.x)*(1.0-smoothstep(0.06,0.25,reaction.x))*reaction.z
-		target.head+=Vector3(reaction.y*0.04,-0.014,0.075)*impulse
-		target.shoulder+=Vector3(reaction.y*0.025,-0.008,0.045)*impulse
-		if fighter.guarding:
+		var impulse:=smoothstep(0.0,0.032,reaction.x)*(1.0-smoothstep(0.055,0.25,reaction.x))*reaction.z
+		var blocked: bool=bool(actor.get_meta("boxing_blocked",false))
+		if blocked:
+			# Forearms absorb a blocked strike: short compression, little head snap.
+			target.hip+=Vector3(0,-0.012,0.018)*impulse
+			target.shoulder+=Vector3(reaction.y*0.018,-0.012,0.030)*impulse
+			target.head+=Vector3(reaction.y*0.012,-0.018,0.023)*impulse
 			for i in range(2):
-				target.hands[i]=Vector3(target.hands[i])+Vector3(0,0,0.065)*impulse
+				var side: float=-1.0 if i==0 else 1.0
+				target.hands[i]=Vector3(target.hands[i])+Vector3(-side*0.025,0.025,0.055)*impulse
+		else:
+			# Recoil direction follows the striking side; the pelvis lags.
+			target.hip+=Vector3(reaction.y*0.018,-0.014,0.016)*impulse
+			target.head+=Vector3(reaction.y*0.09,0.012,0.095)*impulse
+			target.shoulder+=Vector3(reaction.y*0.055,-0.008,0.060)*impulse
+			target.twist+=reaction.y*0.20*impulse
+			target.gait.pelvis_yaw+=reaction.y*0.08*impulse
 		if reaction.x>=0.25:
 			reaction=Vector3.ZERO
 		actor.set_meta("boxing_reaction",reaction)
