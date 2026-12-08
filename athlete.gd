@@ -9,6 +9,7 @@ var bar: Node3D
 var plates: Array[MeshInstance3D] = []
 var hanging: Node3D
 var hang_plates: Array[MeshInstance3D] = []
+var chain: MeshInstance3D
 var weight_label: Label3D
 var walk_phase := 0.0
 
@@ -77,6 +78,8 @@ func _ready() -> void:
 			plates.append(plate)
 	hanging = Node3D.new()
 	add_child(hanging)
+	chain = cylinder(hanging, 0.012, 0.23, Color("#a5aaad"))
+	chain.position.y = 0.13
 	for i in range(6):
 		var plate := cylinder(hanging, 0.115, 0.04, Color("#333b42") if i % 2 == 0 else Color("#59666a"))
 		plate.rotation_degrees.x = 90
@@ -131,7 +134,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 
 func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0) -> void:
 	var p := clampf(height, 0, 1)
-	var hip := Vector3(0, 1.48 + p * 0.59, 0.18 + sway * 0.10)
+	var hip := Vector3(0, 1.48 + p * 0.59 + (0.07 * (1.0 - p) if grip == 1 else 0.0), 0.18 + sway * 0.10)
 	var shoulder := hip + Vector3(0, 0.52, -0.05)
 	var knee := hip + Vector3(0, -0.43, 0.06)
 	var ankle := knee + Vector3(0, -0.42, 0.02)
@@ -147,7 +150,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		hand = Vector3(0, 0.09, 0.16)
 		hand_width = 0.27
 	elif exercise == 2:
-		hip = Vector3(0, 1.48 + p * 1.09, 0.18 - smoothstep(0.43, 0.85, p) * 0.31)
+		hip = Vector3(0, 1.48 + 0.94 * clampf(p / 0.54, 0.0, 1.0) + 0.25 * clampf((p - 0.54) / 0.46, 0.0, 1.0), 0.18 - smoothstep(0.43, 0.85, p) * 0.31)
 		shoulder = hip + Vector3(0, 0.52, -smoothstep(0.43, 0.78, p) * 0.26)
 		knee = hip + Vector3(0, -0.43, 0.06)
 		ankle = knee + Vector3(0, -0.42, 0.02)
@@ -208,7 +211,9 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, ex: int, grip: int) -> void:
 	var up := (shoulder - hip).normalized()
 	var front := Vector3.RIGHT.cross(up).normalized() * -1.0
-	var q := Basis(Vector3.RIGHT, up, -front).get_rotation_quaternion()
+	if ex == 6:
+		front = -front
+	var q := Basis(Vector3.LEFT if ex == 6 else Vector3.RIGHT, up, -front).get_rotation_quaternion()
 	var back := float(g[0])
 	var chest := float(g[1])
 	var delts := float(g[2])
@@ -223,7 +228,9 @@ func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ank
 	limb("neck", shoulder, head, 0.105 + delts * 0.025)
 	var head_up := (head - shoulder).normalized()
 	var head_front := Vector3.RIGHT.cross(head_up).normalized() * -1.0
-	var hq := Basis(Vector3.RIGHT, head_up, -head_front).get_rotation_quaternion()
+	if ex == 6:
+		head_front = -head_front
+	var hq := Basis(Vector3.LEFT if ex == 6 else Vector3.RIGHT, head_up, -head_front).get_rotation_quaternion()
 	joint("head", head, Vector3(0.155, 0.205, 0.18), hq)
 	joint("hair", head + head_up * 0.056 - head_front * 0.012, Vector3(0.163, 0.115, 0.184), hq)
 	joint("nose", head + head_front * 0.09 - head_up * 0.006, Vector3(0.034, 0.047, 0.041), hq)
@@ -237,6 +244,8 @@ func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ank
 		var s := shoulder + x * half
 		var h: Vector3 = hands[i]
 		var pole := x * (0.8 if grip == 1 or ex == 6 else 0.30) - front * 0.85
+		if ex == 0 and grip == 2:
+			pole = -front * 0.95 - x * 0.13
 		if ex == 6:
 			pole = x - up * 0.15 - Vector3.UP
 		var e := elbow_for(s, h, pole)
@@ -247,7 +256,11 @@ func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ank
 		limb("bicep" + suffix, s.lerp(e, 0.20) + front * 0.018, s.lerp(e, 0.83) + front * 0.018, 0.075 + bi * 0.08)
 		limb("tricep" + suffix, s.lerp(e, 0.13) - front * 0.023, s.lerp(e, 0.81) - front * 0.023, 0.073 + tri * 0.08)
 		limb("fore" + suffix, e, h, 0.078 + bi * 0.027)
-		joint("hand" + suffix, h, Vector3(0.082, 0.10, 0.073))
+		var wrist_axis := (h - e).normalized()
+		var wrist_q := Quaternion(Vector3.UP, wrist_axis) if wrist_axis.length() > 0.001 else Quaternion.IDENTITY
+		if ex == 0 and grip == 2:
+			wrist_q = wrist_q * Quaternion(Vector3.UP, PI)
+		joint("hand" + suffix, h, Vector3(0.082, 0.10, 0.073), wrist_q)
 		joint("oblique" + suffix, hip.lerp(shoulder, 0.30) + x * 0.10 + front * 0.052, Vector3(0.10 + core * 0.035, 0.20, 0.075 + core * 0.025), q)
 		for j in range(3):
 			joint("abs" + str(j) + suffix, hip + up * (0.15 + j * 0.072) + x * 0.046 + front * (0.073 + core * 0.018), Vector3(0.086 + core * 0.025, 0.076, 0.055 + core * 0.024), q)
@@ -278,5 +291,7 @@ func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: boo
 		hanging.position = hip + Vector3(0, -0.24, -0.12)
 		for i in range(hang_plates.size()):
 			hang_plates[i].visible = i < ceili(mass / 5.0)
+			var portion := clampf(mass - i * 5.0, 0.0, 5.0)
+			hang_plates[i].scale = Vector3(0.75 + 0.25 * portion / 5.0, 1.0, 0.75 + 0.25 * portion / 5.0)
 		weight_label.position = hanging.position + Vector3(0, -0.18, 0)
 		weight_label.text = "+%.1f кг" % mass
