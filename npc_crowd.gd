@@ -927,7 +927,7 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 		if not is_instance_valid(owner_game) or not "arena" in owner_game or not is_instance_valid(owner_game.arena) or slot>=2 or owner_game.arena.slots[slot].is_empty():
 			clear_arena_spectator(i)
 			return
-		var diff: Vector3=owner_game.arena.CENTERS[slot]-Vector3(a.pos)
+		var diff: Vector3=owner_game.arena.spectator_focus(slot)-Vector3(a.pos)
 		a.yaw=lerp_angle(float(a.yaw),atan2(-diff.x,-diff.z),1.0-exp(-dt*6.0))
 		a.social_time=fposmod(float(a.social_time),30.0)
 		a.arena_emote_left=maxf(0.0,float(a.get("arena_emote_left",0.0))-dt)

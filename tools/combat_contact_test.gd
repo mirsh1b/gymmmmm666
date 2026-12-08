@@ -1,6 +1,7 @@
 extends SceneTree
 const C = preload("res://combat_contact.gd")
 const F = preload("res://combat_fighter.gd")
+const Motion=preload("res://combat_motion.gd")
 var failures:=0
 func check(ok: bool,msg: String) -> void:
 	if not ok:
@@ -16,6 +17,10 @@ func _initialize() -> void:
 	var back:=Vector3(0,1.2,0.5)
 	var hit:=trace(front,back,[torso],[torso])
 	check(not hit.is_empty() and float(hit.t)>0.0 and float(hit.t)<1.0,"Fast crossing between frames")
+	if not hit.is_empty():
+		var direction: Vector3=C.impact_direction(hit)
+		check(direction.is_finite() and is_equal_approx(direction.length(),1.0),"Shared impulse direction is normalized")
+		check(direction.dot(Vector3(hit.direction))>0.0,"Impulse follows incoming collision")
 	check(trace(front+Vector3.RIGHT,back+Vector3.RIGHT,[torso],[torso]).is_empty(),"Root distance alone cannot hit")
 	check(trace(front,back,[torso],[torso],0.0,0.05).is_empty(),"Windup never hits")
 	check(trace(front,back,[torso],[torso],0.4,0.46).is_empty(),"Recovery never hits")
@@ -63,5 +68,38 @@ func _initialize() -> void:
 	var correction:=C.trunk_separation(sample(Vector3.ZERO,volumes),near)
 	check(correction.x<0.0 and correction.length()<=0.1001,"Overlapping trunks separate")
 	check(C.trunk_separation(sample(Vector3.ZERO,volumes),far)==Vector3.ZERO,"Separated trunks do not push")
+	# Scale-aware impact position uses the actual fist radius.
+	var tall_before:=sample(front,[])
+	var tall_after:=sample(back,[])
+	tall_after.fist_radius=0.09
+	var tall_hit:=C.query(tall_before,tall_after,sample(Vector3.ZERO,[torso]),sample(Vector3.ZERO,[torso]),0,F.QUICK,0.15,0.21,0.19,0.50,0.06)
+	check(not tall_hit.is_empty(),"Tall fighter contact exists")
+	if not tall_hit.is_empty():
+		check(is_equal_approx(Vector3(tall_hit.point).distance_to(Vector3(tall_hit.center)),0.09),"Impact point uses scaled fist radius")
+	check(C.query(tall_before,tall_after,sample(Vector3.ZERO,[torso]),sample(Vector3.ZERO,[]),0,F.QUICK,0.15,0.21,0.19,0.50,0.06).is_empty(),"Mismatched snapshots fail safely")
+	var ordered:=C.ordered_events([[{"t":0.8}],[{"t":0.1}],[{"t":0.4}]],[1,2,0])
+	check(int(ordered[0].from)==1 and int(ordered[2].from)==0,"Group collision ordering follows physical time")
+	var prior: Array=[Vector3(-0.4,0,0),Vector3(0.4,0,0)]
+	var wanted: Array=[Vector3(-0.32,0,0),Vector3(0.32,0,0)]
+	var projected:=Motion.project_positions(prior,wanted,[true,true],[true,true],Vector3.ZERO,3.0,1.0/60.0)
+	check(Vector3(projected[0]).distance_to(Vector3(projected[1]))>=Motion.GAP-0.0001,"Simultaneous approaches cannot overlap")
+	check((Vector3(projected[0])+Vector3(projected[1])).length()<0.0001,"Symmetric root contact has no index bias")
+	var fixed:=Motion.project_positions(prior,wanted,[true,false],[true,true],Vector3.ZERO,3.0,1.0/60.0)
+	check(Vector3(fixed[1]).is_equal_approx(Vector3(wanted[1])),"Root projection never moves fixed actors")
+	check(Motion.next_velocity(Vector3.ZERO,Vector3.RIGHT*2.0,false,1.0/60.0).length()<0.30,"Acceleration is gradual")
+	check(Motion.next_velocity(Vector3.RIGHT,Vector3.ZERO,true,1.0/60.0).length()>0.90,"Stagger retains bounded inertia")
+	var incoming: Array=[Vector3.RIGHT,Vector3.LEFT]
+	var resolved:=Motion.project_velocities(projected,incoming,[true,true],[true,true],Vector3.ZERO,3.0)
+	check(Vector3(resolved[0]).length()<0.001 and Vector3(resolved[1]).length()<0.001,"Equal inward velocities stop at contact")
+	var outgoing: Array=[Vector3.LEFT,Vector3.RIGHT]
+	var separate:=Motion.project_velocities(projected,outgoing,[true,true],[true,true],Vector3.ZERO,3.0)
+	check(Vector3(separate[0]).is_equal_approx(Vector3.LEFT),"Separating velocity remains free")
+	var edge:=Motion.project_velocities([Vector3.RIGHT*3.0],[Vector3(1,0,0.5)],[true],[true],Vector3.ZERO,3.0)
+	check(absf(Vector3(edge[0]).x)<0.001 and absf(Vector3(edge[0]).z-0.5)<0.001,"Wall cancels radial motion but preserves tangential travel")
+	var overlap: Array=[Vector3(2.26,0,0),Vector3(2.26,0,0)]
+	for frame in range(60):
+		overlap=Motion.project_positions(overlap,overlap,[true,true],[true,true],Vector3.ZERO,2.27,1.0/60.0)
+	check(Vector3(overlap[0]).distance_to(Vector3(overlap[1]))>=0.70,"Exact overlap escapes the arena boundary")
+	check(Vector3(overlap[0]).length()<=2.2701 and Vector3(overlap[1]).length()<=2.2701,"Overlap repair keeps both roots within the arena")
 	print("Physical combat contact tests: ",failures," failures")
 	quit(0 if failures==0 else 1)

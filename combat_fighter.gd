@@ -2,6 +2,7 @@ extends RefCounted
 # Combat-only runtime state. No changes to workout saves or permanent stats.
 # Both NPCs and players pass through this same deterministic simulation.
 const Balance = preload("res://training_balance.gd")
+const Personalities = preload("res://combat_personalities.gd")
 const IDLE = 0
 const QUICK = 1
 const HEAVY = 2
@@ -52,6 +53,10 @@ var ground_hits := 0
 var knockdowns := 0
 var balance := 1.0
 var balance_delay := 0.0
+# Local pose signature; never persisted or used to change damage.
+var visual_style: Vector4=Vector4.ZERO
+var visual_family: int=-1
+var visual_motion: Vector4=Vector4.ZERO
 
 static func channel(values: Array, i: int, fallback: float) -> float:
 	if i>=values.size() or not (values[i] is float or values[i] is int):
@@ -59,7 +64,19 @@ static func channel(values: Array, i: int, fallback: float) -> float:
 	var n := float(values[i])
 	return n if is_finite(n) else fallback
 
+func configure_visual(profile: Dictionary,slot: int) -> void:
+	var id: int=Personalities.index_for(profile,slot)
+	var row: Array=Personalities.ROSTER[id]
+	visual_family=int(row[2])
+	# Stance and movement profiles share the existing tactical data.
+	visual_motion=Vector4(clampf((float(row[4])-0.18)*0.20,-0.025,0.035),clampf((float(row[8])-0.40)*0.08,-0.035,0.035),clampf((float(row[9])-0.35)*0.09,-0.035,0.05),clampf((float(row[10])-0.50)*0.12,-0.055,0.055))
+	# Stable differences in stance width, guard height, body rotation and rhythm.
+	visual_style=Vector4(clampf((float(row[3])-1.1)*0.20,-0.05,0.05),clampf((float(row[7])-0.55)*0.08,-0.035,0.035),clampf((float(row[6])-0.35)*0.24,-0.10,0.12),float(id+1)*0.73)
+
 func configure(p: Dictionary) -> void:
+	visual_style=Vector4.ZERO
+	visual_family=-1
+	visual_motion=Vector4.ZERO
 	var s: Array = p.get("strength",[])
 	var e: Array = p.get("endurance",[])
 	var f: Array = p.get("fatigue",[])

@@ -2,6 +2,7 @@ extends SceneTree
 const F = preload("res://combat_fighter.gd")
 const Pose = preload("res://combat_animation.gd")
 const Athlete = preload("res://athlete.gd")
+const AudiencePose=preload("res://arena_audience_pose.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -13,6 +14,47 @@ func check(value: bool,message: String) -> void:
 		push_error(message)
 
 func _run() -> void:
+	var first:=F.new()
+	var second:=F.new()
+	first.configure({})
+	second.configure({})
+	first.configure_visual({},0)
+	second.configure_visual({},1)
+	check(first.visual_style!=second.visual_style,"Stable individual fighter signature")
+	var a:=Pose.targets(first,0.0,0.0)
+	var b:=Pose.targets(second,0.0,0.0)
+	check(Vector3(a.ankles[0]).distance_to(Vector3(b.ankles[0]))>0.001,"Distinct stance width")
+	var fresh:=Pose.targets(first,0.3,0.0)
+	first.stamina=0.0
+	var tired:=Pose.targets(first,0.3,0.0)
+	check(Vector3(tired.hands[0]).y<Vector3(fresh.hands[0]).y,"Fatigued idle hands settle")
+	var head_hit:=Pose.stance(0.0,0.0,Vector3.ZERO,0.0)
+	var body_hit:=head_hit.duplicate(true)
+	Pose.reaction_layer(head_hit,Vector3.BACK,"head",1.0)
+	Pose.reaction_layer(body_hit,Vector3.BACK,"body",1.0)
+	check(Vector3(head_hit.head).distance_to(Vector3(body_hit.head))>0.04,"Distinct contact-zone reactions")
+	var audience_start:=Pose.stance(0.0,0.0,Vector3.ZERO,0.0)
+	var audience_mid:=audience_start.duplicate(true)
+	var audience_end:=audience_start.duplicate(true)
+	var audience_duration: float=AudiencePose.duration(2)
+	AudiencePose.apply(audience_start,"cheer",2,audience_duration)
+	AudiencePose.apply(audience_mid,"cheer",2,audience_duration*0.5)
+	AudiencePose.apply(audience_end,"cheer",2,0.0)
+	check(Vector3(audience_start.hands[0]).is_equal_approx(Vector3(audience_end.hands[0])),"Spectator emote fades at both endpoints")
+	check(Vector3(audience_mid.hands[0]).distance_to(Vector3(audience_start.hands[0]))>0.10,"Spectator gesture is visible during the event")
+	check(AudiencePose.duration(0)!=AudiencePose.duration(4),"Spectators have individual gesture durations")
+	check(AudiencePose.focus([[0,1.0,2.0,0.0],[1,1.0,0.0,0.0]],Vector3.ZERO).is_equal_approx(Vector3(1,0,1)),"Spectator follows the actual fight midpoint")
+	check(AudiencePose.focus([[0,50.0,50.0,0.0]],Vector3.ZERO)==Vector3.ZERO,"Invalid spectator focus falls back to ring center")
+	var signatures: Dictionary={}
+	for id in range(30):
+		var sample_fighter:=F.new()
+		sample_fighter.configure({})
+		sample_fighter.configure_visual({},id)
+		signatures[str(sample_fighter.visual_style)+str(sample_fighter.visual_motion)]=true
+		check(sample_fighter.visual_family>=0 and sample_fighter.visual_family<=4,"All roster slots resolve a valid motion family")
+		var sample_pose:=Pose.targets(sample_fighter,0.4,0.8)
+		check(Vector3(sample_pose.head).is_finite(),"Every personal pose is finite")
+	check(signatures.size()==30,"All thirty residents retain unique visual signatures")
 	var actor := Athlete.new()
 	root.add_child(actor)
 	var fighter := F.new()
@@ -211,6 +253,12 @@ func _run() -> void:
 		Pose.pose(actor,fighter,muscles,3.0+float(i)/60.0,0.0,1.0/60.0,1.0,0.0)
 	var physical=actor.get_meta("combat_ragdoll")
 	check(physical!=null and physical.driven and physical.step_count>10,"Active physics in standing guard")
+	check(not physical.lost_support(),"Stable stance does not lose support")
+	physical.support_loss_time=0.025
+	check(not physical.lost_support(),"One transient instability cannot trigger a fall")
+	physical.support_loss_time=0.06
+	check(physical.lost_support(),"Sustained instability is recognized")
+	physical.support_loss_time=0.0
 	var velocity: Vector3=physical.points[1]-physical.old[1]
 	physical.impact(Vector3.BACK,22.0,true)
 	check((physical.points[1]-physical.old[1]).distance_to(velocity)>0.005,"All impacts change physical velocity")

@@ -8,6 +8,7 @@ const Train=preload("res://npc_training.gd")
 const Cosmetics=preload("res://cosmetic_catalog.gd")
 const Wire=preload("res://arena_wire.gd")
 const Contact=preload("res://combat_contact.gd")
+const RootMotion=preload("res://combat_motion.gd")
 const Damage=preload("res://face_damage.gd")
 const RADIUS=4.5
 const LIMIT=90.0
@@ -36,6 +37,7 @@ func setup(parent:Node,roster:Array,selected:Array,c:Vector3,seed_value:int)->vo
 		profiles.append(p)
 		var f:=F.new()
 		f.configure(p)
+		f.configure_visual(p,id)
 		fighters.append(f)
 		var brain:=AI.new()
 		brain.configure(p,seed_value+i*913,id)
@@ -65,8 +67,12 @@ func target_for(i:int)->int:
 	if f.state in [F.KO,F.DOWN,F.GETUP]:
 		return -1
 	var previous:int=targets[i]
-	if previous>=0 and previous<10 and (i<5)!=(previous<5) and fighters[previous].state not in [F.KO,F.DOWN,F.GETUP]:
-		if f.state in [F.QUICK,F.HEAVY,F.DODGE] or actors[i].position.distance_to(actors[previous].position)<5.5:
+	var valid: bool=previous>=0 and previous<10 and (i<5)!=(previous<5) and fighters[previous].state not in [F.KO,F.DOWN,F.GETUP]
+	# A committed animation cannot switch opponents halfway through.
+	if f.state in [F.QUICK,F.HEAVY]:
+		return previous if valid else -1
+	if valid:
+		if f.state==F.DODGE or actors[i].position.distance_to(actors[previous].position)<5.5:
 			return previous
 	var best:=-1
 	var score:=INF
@@ -104,6 +110,11 @@ func resolve(i:int,j:int,info:Dictionary,contacts:Array,dt:float)->void:
 	if action not in [F.QUICK,F.HEAVY] or f.physical_resolved: return
 	for collision in contacts:
 		f.physical_resolved=true
+		var attacking_rig=actors[i].get_meta("combat_ragdoll",null)
+		if attacking_rig!=null and collision.has("center"):
+			var anchor: Dictionary=collision.duplicate()
+			anchor.target_index=j
+			attacking_rig.resist_hand(actors[i],int(collision.side),Vector3(collision.center),Vector3(collision.normal),Contact.fist(actors[i].anatomical_model,int(collision.side)),anchor)
 		var amount:=f.attack_damage(action)
 		var out:=other.receive(amount,action==F.HEAVY,bool(collision.guard),true)
 		if out in ["hit","down","ko","block"]:
@@ -114,16 +125,19 @@ func resolve(i:int,j:int,info:Dictionary,contacts:Array,dt:float)->void:
 			var target:Node3D=actors[j]
 			Damage.apply_contact(target,collision,amount,out)
 			var rig=target.get_meta("combat_ragdoll",null)
+			var world_direction: Vector3=Contact.impact_direction(collision)
+			var transfer: float=clampf(float(collision.get("closing_speed",3.0))/3.0,0.65,1.25)
 			if rig!=null:
-				var direction:Vector3=Vector3(collision.direction).rotated(Vector3.UP,-target.global_rotation.y)
+				var direction:Vector3=world_direction.rotated(Vector3.UP,-target.global_rotation.y)
 				rig.rebase(target)
+				rig.impact(direction,amount*transfer,action==F.HEAVY,out=="block",target.to_local(Vector3(collision.point)))
 				if out in ["down","ko"]:
 					other.ko_source=target.last_pose.duplicate(true)
 					other.ko_side=float(f.side)
 					rig.release(direction,action==F.HEAVY)
-				else:
-					rig.impact(direction,amount,action==F.HEAVY,out=="block",target.to_local(Vector3(collision.point)))
-			if out in ["hit","block"]: Pose.react(target,float(f.side),action==F.HEAVY,out=="block")
+			if out in ["hit","block"]:
+				RootMotion.add_recoil(target,world_direction,amount,action==F.HEAVY,out=="block",transfer)
+				Pose.react(target,float(f.side),action==F.HEAVY,out=="block",collision)
 		break
 	if float(info.age)+dt>=Contact.active_window(action,float(info.contact),float(info.duration)).y: f.physical_resolved=true
 func step(dt:float)->void:
@@ -161,27 +175,55 @@ func step(dt:float)->void:
 		if j>=0 and f.state not in [F.DOWN,F.KO,F.GETUP]:
 			var direction:Vector3=actors[j].position-old
 			a.rotation.y=rotate_toward(a.rotation.y,atan2(-direction.x,-direction.z),dt*10.0)
-			var next:Vector3=center+(old+Vector3(moves[i])*dt-center).limit_length(RADIUS)
-			for k in range(10):
-				if k==i or fighters[k].state==F.KO: continue
-				var gap:Vector3=next-actors[k].position
-				if gap.length()<0.73:
-					var away:=gap.normalized() if gap.length_squared()>0.0001 else Vector3(1 if i%2==0 else -1,0,0)
-					next+=away*minf(0.73-gap.length(),dt*2.5)
-			a.position=center+(next-center).limit_length(RADIUS)
-		speed.append(old.distance_to(a.position)/maxf(dt,0.0001))
+	speed=RootMotion.move_all(actors,fighters,moves,center,RADIUS,dt)
+	for i in range(10):
+		var a: Node3D=actors[i]
+		var f:F=fighters[i]
 		if f.state==F.DOWN and f.age>=0.76:
 			var rag=a.get_meta("combat_ragdoll",null)
 			f.ko_landed=rag!=null and rag.landed
 		f.tick(dt)
+	# Avoid constructing an extra set of anatomical capsules when no
+	# hand constraint is active. Cache only the actual contacted targets.
+	var current: Array=[]
+	current.resize(10)
 	for i in range(10):
-		Pose.pose(actors[i],fighters[i],profiles[i].growth,clock,float(speed[i]),dt,1.0,0.0,aim(i,int(targets[i])))
+		var rig=actors[i].get_meta("combat_ragdoll",null)
+		if rig==null or not rig.has_active_contacts():
+			continue
+		for hand in range(2):
+			var contact: Dictionary=rig.hand_contacts[hand]
+			var j: int=int(contact.get("target_index",-1))
+			if j>=0 and j<10 and current[j]==null:
+				current[j]=Contact.snapshot(actors[j],fighters[j].guarding)
+		rig.follow_group_contacts(current)
+	var aims: Array=[]
+	for i in range(10):
+		aims.append(aim(i,int(targets[i])))
+	for i in range(10):
+		Pose.pose(actors[i],fighters[i],profiles[i].growth,clock,float(speed[i]),dt,1.0,0.0,aims[i])
+	for i in range(10):
+		var rig=actors[i].get_meta("combat_ragdoll",null)
+		if rig!=null:
+			rig.try_support_fall(actors[i],fighters[i])
 	var after:Array=[]
 	for i in range(10): after.append(Contact.snapshot(actors[i],fighters[i].guarding))
+	var contacts: Array=[]
+	var interrupted: Array=[]
 	for i in range(10):
-		var j:int=targets[i]
-		if j>=0 and not info[i].is_empty() and fighters[i].state!=F.KO:
-			resolve(i,j,info[i],Contact.contacts(info[i],before[i],after[i],before[j],after[j],dt),dt)
+		var j: int=targets[i]
+		contacts.append(Contact.contacts(info[i],before[i],after[i],before[j],after[j],dt) if j>=0 and not info[i].is_empty() else [])
+		interrupted.append(INF)
+		if j>=0 and contacts[i].is_empty() and not info[i].is_empty():
+			resolve(i,j,info[i],[],dt)
+	for entry in Contact.ordered_events(contacts,targets):
+		var i: int=int(entry.from)
+		var j: int=int(entry.to)
+		if float(entry.time)>float(interrupted[i])+0.08:
+			continue
+		resolve(i,j,info[i],[entry.hit],dt)
+		if fighters[j].state in [F.STAGGER,F.DOWN,F.KO]:
+			interrupted[j]=minf(float(interrupted[j]),float(entry.time))
 	var west:=alive(0)
 	var east:=alive(1)
 	if west==0 or east==0 or clock>=LIMIT:

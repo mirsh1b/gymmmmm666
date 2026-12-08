@@ -11,6 +11,7 @@ const Bout=preload("res://arena_bout.gd")
 const Athlete=preload("res://athlete.gd")
 const Cosmetics=preload("res://cosmetic_catalog.gd")
 const Audio=preload("res://combat_audio.gd")
+const AudiencePose=preload("res://arena_audience_pose.gd")
 const CENTERS=Wire.CENTERS
 const CAPACITY=2
 const SEATS=10
@@ -406,6 +407,12 @@ func record_bout(b: Bout) -> void:
 		crowd.agents[int(id)].arena_cooldown=rng.randf_range(RANKED_REST_MIN,RANKED_REST_MAX) if b.ranked else 75.0+float(int(id)%5)*8.0
 	crowd.persist()
 
+func spectator_focus(slot: int) -> Vector3:
+	if slot<0 or slot>=CAPACITY:
+		return Vector3.ZERO
+	var frames: Array=slots[slot].get("frame",[])
+	return AudiencePose.focus(frames,CENTERS[slot])
+
 func spectator_point(slot: int,seat: int) -> Vector3:
 	var side: float=-1.0 if seat<5 else 1.0
 	return CENTERS[slot]+Vector3(side*(3.8+float(seat%2)*0.70),0,-1.9+float(seat%5)*0.95)
@@ -452,9 +459,12 @@ func update_audience() -> void:
 						var event:=int(slots[slot].event)
 						if event==1 and float(a.get("arena_emote_left",0.0))>0.6:
 							continue
-						var choice: int=(i+pulse)%4
-						a.arena_emote= "surprise" if event==2 else ("clap" if event==3 else ["cheer","clap","raise","tense"][choice])
-						a.arena_emote_left=2.2
+						var choice: int=(i*7+pulse*3)%4
+						# Ordinary exchanges do not make every spectator shout.
+						if event==1 and (i*13+pulse*7)%5<2:
+							continue
+						a.arena_emote= ["surprise","tense","raise","clap"][choice] if event==2 else (["clap","cheer","raise","clap"][choice] if event==3 else ["cheer","clap","raise","tense"][choice])
+						a.arena_emote_left=AudiencePose.duration(i)
 						var ids: Array=slots[slot].get("ids",[])
 						var favorite: int=-1
 						var best: float=-1.0
@@ -463,10 +473,11 @@ func update_audience() -> void:
 							if value>best:
 								best=value
 								favorite=int(id)
-						var line: String="Вот это бой!" if event==2 else ("Браво!" if event==3 else ["Давай!","Хорошо!","Вперёд!","Ох!"][choice])
+						var line: String=["Ничего себе!","Вот это бой!","Ох!","Сильно!"][choice] if event==2 else (["Браво!","Хороший бой!","Молодцы!","Вот это да!"][choice] if event==3 else ["Давай!","Хорошо!","Вперёд!","Ох!"][choice])
 						if event==1 and favorite>=0 and best>0.0:
 							line="Давай, %s!"%Origins.display_name(crowd.profiles[favorite],favorite)
-						crowd.say(i,line)
+						if (event==3 and (i+pulse)%3!=0) or (i*11+pulse*3)%4==0:
+							crowd.say(i,line)
 	for slot in range(CAPACITY):
 		if slots[slot].is_empty():
 			continue

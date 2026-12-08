@@ -9,6 +9,7 @@ const CombatPose = preload("res://combat_animation.gd")
 const Knockout = preload("res://combat_knockout.gd")
 const Ragdoll = preload("res://combat_ragdoll.gd")
 const Contact = preload("res://combat_contact.gd")
+const RootMotion = preload("res://combat_motion.gd")
 const FightFX = preload("res://combat_fx.gd")
 const FightAudio = preload("res://combat_audio.gd")
 const FightCamera = preload("res://combat_camera.gd")
@@ -167,6 +168,7 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	enemy_stats.mass = Train.mass(enemy_profile)
 	enemy_stats.combat_skill=ArenaRelations.merged(enemy_stats,game.fight_league.skill_for(id))
 	enemy.configure(enemy_stats)
+	enemy.configure_visual(enemy_profile,id)
 	enemy_ai.configure(enemy_profile,rng.randi(),id)
 	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"power_fatigue":game.power_fatigue,"mass":game.body_mass(),"combat_skill":game.fight_league.skill_for(-1)})
 	return_position = game.athlete.position
@@ -380,11 +382,7 @@ func move_actor(actor: Node3D, other: Node3D, vector: Vector3, speed: float, dt:
 		return 0.0
 	var velocity: Vector3=actor.get_meta("boxing_root_velocity",Vector3.ZERO)
 	var desired:=vector.limit_length(1.0)*speed
-	var acceleration:=15.0 if desired.length_squared()>0.01 else 21.0
-	if fighter.state==Fighter.STAGGER:
-		acceleration=5.0
-	velocity=velocity.move_toward(desired,acceleration*dt)
-	velocity=velocity.limit_length(3.75)
+	velocity=RootMotion.next_velocity(velocity,desired,fighter.state==Fighter.STAGGER,dt)
 	var next:=old+velocity*dt
 	var radius:=next-center
 	radius.y=0.0
@@ -403,9 +401,27 @@ func move_actor(actor: Node3D, other: Node3D, vector: Vector3, speed: float, dt:
 	actor.set_meta("boxing_root_velocity",(actor.position-old)/maxf(dt,0.0001))
 	return old.distance_to(actor.position)/maxf(dt,0.0001)
 
-# Root travel is restricted to this private arena and the short authored
-# sequence. The ordinary upright collision gap is intentionally bypassed
-# only for a valid ground action; obstacles still block root motion.
+# Simultaneous root proposals avoid bias from player/enemy update order.
+func move_pair(player_input: Vector3,enemy_input: Vector3,dt: float) -> Array:
+	var actors: Array=[game.athlete,opponent]
+	var fighters: Array=[player,enemy]
+	var desired: Array=[player_input.limit_length(1.0)*2.25*player.movement_factor(),enemy_input.limit_length(1.0)*2.05*enemy.movement_factor()]
+	var finish_speeds: Array=[0.0,0.0]
+	for i in range(2):
+		var actor: Node3D=actors[i]
+		var fighter: Fighter=fighters[i]
+		if fighter.state==Fighter.FINISH:
+			finish_speeds[i]=finish_move(actor,actors[1-i],fighter,dt)
+		elif actor.has_meta("finish_origin"):
+			actor.remove_meta("finish_origin")
+	var speed: Array=RootMotion.move_all(actors,fighters,desired,center,RADIUS-0.18,dt,Callable(game,"walk_blocked"))
+	for i in range(2):
+		if fighters[i].state==Fighter.FINISH:
+			speed[i]=finish_speeds[i]
+	return speed
+
+# The existing ground action owns its root; ordinary body gap is bypassed
+# only during this action. Static geometry continues to block movement.
 func finish_move(actor: Node3D,other: Node3D,fighter: Fighter,dt: float) -> float:
 	var old: Vector3=actor.position
 	if not actor.has_meta("finish_origin") or fighter.age<=0.0001:
@@ -474,9 +490,7 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 		var direction: Vector3 = -Vector3(collision.direction)
 		# Glancing contacts transfer less visual momentum; damage is unchanged.
 		var transfer:=clampf(float(collision.get("closing_speed",3.0))/3.0,0.65,1.25)
-		var impulse_direction:=(-direction).lerp(-Vector3(collision.get("normal",direction)),0.35).normalized()
-		if impulse_direction.length_squared()<0.001:
-			impulse_direction=-direction
+		var impulse_direction:=Contact.impact_direction(collision)
 		outcome = defender.receive(attacker.attack_damage(action),action==Fighter.HEAVY,bool(collision.guard),true)
 		if outcome in ["hit","block","down","ko"]:
 			var rig=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
@@ -484,10 +498,8 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 				rig.rebase(to)
 				rig.impact(impulse_direction.rotated(Vector3.UP,-to.global_rotation.y),attacker.attack_damage(action)*transfer,action==Fighter.HEAVY,outcome=="block",to.to_local(Vector3(collision.point)))
 			if outcome in ["hit","block"]:
-				var velocity: Vector3=to.get_meta("boxing_root_velocity",Vector3.ZERO)
-				var kick:=clampf(attacker.attack_damage(action)/22.0,0.3,1.8)*(0.85 if action==Fighter.HEAVY else 0.38)*(0.30 if outcome=="block" else 1.0)
-				to.set_meta("boxing_root_velocity",(velocity+Vector3(impulse_direction.x,0,impulse_direction.z)*kick*transfer).limit_length(2.0))
-				CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block")
+				RootMotion.add_recoil(to,impulse_direction,attacker.attack_damage(action),action==Fighter.HEAVY,outcome=="block",transfer)
+				CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block",collision)
 		if outcome in ["hit","ko","down"]:
 			attacker.hits += 1
 			attacker.clean_hits+=1
@@ -643,18 +655,9 @@ func boxing_aim(from: Node3D,to: Node3D) -> Vector3:
 	return from.to_local(to.to_global(local_point))
 
 func check_physical_support(fighter: Fighter,actor: Node3D) -> void:
-	if fighter.state!=Fighter.STAGGER or fighter.balance>0.60:
-		return
 	var rag=actor.get_meta("combat_ragdoll") if actor.has_meta("combat_ragdoll") else null
-	if rag==null or not rag.driven or not rag.lost_support():
+	if rag==null or not rag.try_support_fall(actor,fighter):
 		return
-	fighter.ko_source=actor.last_pose.duplicate(true)
-	fighter.knockdown(true)
-	var direction: Vector3=rag.points[1]-rag.points[0]
-	direction.y=0.0
-	if direction.length_squared()<0.01:
-		direction=Vector3.BACK
-	begin_ragdoll(fighter,actor,direction.rotated(Vector3.UP,actor.global_rotation.y))
 	note="Потеря равновесия · нокдаун"
 	note_time=1.0
 
@@ -744,8 +747,9 @@ func step_frame(dt: float) -> void:
 			face(game.athlete,opponent,dt)
 		if enemy.state not in [Fighter.DOWN,Fighter.GETUP,Fighter.KO,Fighter.FINISH]:
 			face(opponent,game.athlete,dt)
-		p_speed = move_actor(game.athlete,opponent,dodge_direction if player.state==Fighter.DODGE else d,2.25*player.movement_factor(),dt)
-		e_speed = move_actor(opponent,game.athlete,enemy_move,2.05*enemy.movement_factor(),dt)
+		var speeds: Array=move_pair(dodge_direction if player.state==Fighter.DODGE else d,enemy_move,dt)
+		p_speed=float(speeds[0])
+		e_speed=float(speeds[1])
 		separate_upright_bodies(dt)
 		swing_audio(player,game.athlete,dt)
 		swing_audio(enemy,opponent,dt)
