@@ -155,8 +155,8 @@ func next_enemy(i:int,previous:int)->int:
 func support_target_for(i:int)->int:
 	if not practice or human_roles.has(i):
 		return -1
-	var ally_first:int=0 if i>=team_split else team_split
-	var ally_last:int=team_split if i>=team_split else ids.size()
+	var ally_first:int=0 if i<team_split else team_split
+	var ally_last:int=team_split if i<team_split else ids.size()
 	var enemy_first:int=team_split if i<team_split else 0
 	var enemy_last:int=ids.size() if i<team_split else team_split
 	var best_target:int=-1
