@@ -62,6 +62,12 @@ func _run()->void:
 	root.add_child(c)
 	b.setup(c,c.profiles,s.ids,Vector3(-22,0,48),1234)
 	check(b.actors.size()==10 and b.alive(0)==5 and b.alive(1)==5,"Ten concurrent fighters")
+	for i in range(10):
+		check(b.target_for(i)==(i+5 if i<5 else i-5),"Initial matchups distribute opponents")
+	var original_state:int=b.fighters[5].state
+	b.fighters[5].state=preload("res://combat_fighter.gd").KO
+	check(b.target_for(0)!=5 and b.target_for(5)==-1,"Eliminated fighters cannot engage")
+	b.fighters[5].state=original_state
 	for i in range(240):
 		b.step(1.0/60.0)
 	check(b.frame().size()==10 and b.clock>3.9,"One real simultaneous simulation")
