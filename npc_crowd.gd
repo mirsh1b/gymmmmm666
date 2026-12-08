@@ -12,7 +12,8 @@ var owner_game: Node
 var authority := false
 var online := false
 var grid := AStarGrid2D.new()
-var clock := 0.0
+const MAX_STEP = 1.0 / 60.0
+const NETWORK_INTERVAL = 0.085
 var network_clock := 0.0
 var save_clock := 0.0
 var last_packet := -1
@@ -61,7 +62,7 @@ func become_authority(saved: Array) -> void:
 	profiles = saved.duplicate(true) if valid_profiles(saved) else Train.create_roster()
 	agents.clear()
 	for i in range(5):
-		agents.append({"pos":SPAWNS[i],"yaw":0.0,"phase":"rest","timer":1.0+float(i)*1.2,"station":-1,"ex":1,"kg":0.0,"reps":0,"hold":0.0,"unit":0.0,"duration":2.0,"target":5,"path":[],"speed":0.0,"height":0.0,"air":-1.0,"blend":0.0})
+		agents.append({"pos":SPAWNS[i],"yaw":0.0,"phase":"rest","timer":1.0+float(i)*1.2,"station":-1,"ex":1,"kg":0.0,"reps":0,"hold":0.0,"unit":0.0,"duration":2.0,"target":5,"path":[],"speed":0.0,"height":0.0,"air":-1.0,"blend":0.0,"mount_yaw":0.0,"exit_from":Vector3.ZERO,"exit_to":Vector3.ZERO})
 	authority = true
 	network_clock = 1.0
 
@@ -93,7 +94,7 @@ func occupied() -> Array:
 	var result: Array = []
 	if authority:
 		for a in agents:
-			if int(a.station)>=0 and str(a.phase) in ["mount","train"]:
+			if int(a.station)>=0 and str(a.phase) in ["mount","train","exit"]:
 				result.append(int(a.station))
 	else:
 		for actor in actors:
@@ -161,13 +162,11 @@ func finish(i: int) -> void:
 	var p: Dictionary = profiles[i]
 	if int(a.reps)>0 or float(a.hold)>=2.0:
 		p.sets=int(p.sets)+1
-	if int(a.station)>=0:
-		a.pos=Layout.center(int(a.station))+Vector3(0,0,1.25)
-	a.station=-1
-	a.phase="rest"
-	a.timer=randf_range(8.0,15.0)
+	a.exit_from=a.pos
+	a.exit_to=Layout.center(int(a.station))+Vector3(0,0,1.25) if int(a.station)>=0 else a.pos
+	a.phase="exit"
+	a.timer=0.0
 	a.speed=0.0
-	a.height=0.0
 	a.air=-1.0
 	a.blend=0.0
 
@@ -176,7 +175,7 @@ func simulate(dt: float, humans: Array) -> void:
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
 		var id := int(a.station)
-		if id>=0 and humans.has(id):
+		if id>=0 and humans.has(id) and str(a.phase)!="exit":
 			if str(a.phase)=="walk":
 				a.station=-1
 				a.phase="rest"
@@ -186,6 +185,16 @@ func simulate(dt: float, humans: Array) -> void:
 				finish(i)
 			continue
 		match str(a.phase):
+			"exit":
+				a.timer=minf(0.42,float(a.timer)+dt)
+				var from: Vector3 = a.exit_from
+				var to: Vector3 = a.exit_to
+				a.pos=from.lerp(to,smoothstep(0.0,0.42,float(a.timer)))
+				if float(a.timer)>=0.42:
+					a.station=-1
+					a.phase="rest"
+					a.timer=randf_range(8.0,15.0)
+					a.height=0.0
 			"rest":
 				Train.recover(p,dt)
 				a.timer=float(a.timer)-dt
@@ -194,26 +203,40 @@ func simulate(dt: float, humans: Array) -> void:
 			"walk":
 				Train.recover(p,dt*0.3)
 				var points: Array = a.path
+				var pos: Vector3 = a.pos
+				# Consume short grid waypoints without pausing for a frame.
+				while not points.is_empty() and pos.distance_to(Vector3(points[0]))<0.015:
+					points.pop_front()
 				if points.is_empty():
 					a.phase="mount"
 					a.speed=0.0
 					a.height=1.0 if int(a.ex)==5 else 0.0
+					a.mount_yaw=a.yaw
 					continue
-				var pos: Vector3 = a.pos
 				var goal: Vector3 = points[0]
 				var diff := goal-pos
-				a.speed=1.8
-				if diff.length()<1.8*dt:
-					a.pos=goal
-					points.pop_front()
-				else:
-					a.pos=pos+diff.normalized()*1.8*dt
-					a.yaw=atan2(-diff.x,-diff.z)
+				var remaining := pos.distance_to(Vector3(points[-1]))
+				var desired_speed := minf(1.8,sqrt(2.0*5.0*remaining))
+				a.speed=move_toward(float(a.speed),desired_speed,dt*5.0)
+				var budget := maxf(0.02,float(a.speed))*dt
+				a.yaw=lerp_angle(float(a.yaw),atan2(-diff.x,-diff.z),1.0-exp(-dt*12.0))
+				while not points.is_empty() and budget>0.0:
+					goal=points[0]
+					var distance := pos.distance_to(goal)
+					if distance<=budget:
+						pos=goal
+						budget-=distance
+						points.pop_front()
+					else:
+						pos=pos.move_toward(goal,budget)
+						budget=0.0
+				a.pos=pos
 			"mount":
 				a.blend=minf(1.0,float(a.blend)+dt*2.0)
+				var blend := smoothstep(0.0,1.0,float(a.blend))
 				if id>=0:
-					a.pos=Layout.center(id)+Vector3(0,0,1.25*(1.0-float(a.blend)))
-				a.yaw=0.0
+					a.pos=Layout.center(id)+Vector3(0,0,1.25*(1.0-blend))
+				a.yaw=lerp_angle(float(a.mount_yaw),0.0,blend)
 				if float(a.blend)>=1.0:
 					a.phase="train"
 			"train":
@@ -222,10 +245,14 @@ func simulate(dt: float, humans: Array) -> void:
 				a.unit=float(a.unit)+dt
 				var fraction := clampf(float(a.unit)/sec,0.0,1.0)
 				if ex in [3,4,9]:
-					a.height=0.0 if ex==9 else minf(1.0,float(a.hold)+fraction*3.0)
+					a.height=0.0 if ex==9 else smoothstep(0.0,0.7,float(a.hold)+float(a.unit))
 				elif ex in [7,8]:
 					a.air=clampf((fraction-0.4)/0.6,0.0,1.0) if fraction>=0.4 else -1.0
-					a.height=sin(fraction*PI)*0.7
+					a.height=sin(minf(fraction/0.4,1.0)*PI)*0.7
+					if float(a.air)>=0.0:
+						var flight := float(a.air)
+						a.pos=Layout.center(id)+Vector3(0,sin(flight*PI)*(0.62 if ex==8 else 0.46),sin(flight*PI)*0.32)
+						a.yaw=wrapf(smoothstep(0.0,1.0,flight)*(TAU if ex==8 else PI),-PI,PI)
 				else:
 					a.height=0.5-0.5*cos(fraction*TAU)
 					if ex==5:
@@ -235,7 +262,7 @@ func simulate(dt: float, humans: Array) -> void:
 					if not Train.train_unit(p,ex,float(a.kg),sec,record):
 						finish(i)
 						continue
-					a.unit=0.0
+					a.unit=maxf(0.0,float(a.unit)-sec)
 					if ex in [3,4,9]:
 						a.hold=record
 					else:
@@ -252,7 +279,7 @@ func snapshots() -> Array:
 		var p: Dictionary = profiles[i]
 		var pos: Vector3 = a.pos
 		var mounted := str(a.phase) in ["mount","train"]
-		result.append([pos.x,pos.y,pos.z,float(a.yaw),int(mounted),int(a.ex),float(a.height),0.0,1.0,float(a.kg),0,0,float(a.blend),p.growth,int(p.hair),float(a.air),float(a.speed),int(a.reps),float(a.hold)])
+		result.append([pos.x,pos.y,pos.z,float(a.yaw),int(mounted),int(a.ex),float(a.height),0.0,1.0,float(a.kg),0,0,smoothstep(0.0,1.0,float(a.blend)),p.growth,int(p.hair),float(a.air),float(a.speed),int(a.reps),float(a.hold)])
 	return result
 
 func render_roster(ps: Array, states: Array) -> void:
@@ -265,7 +292,7 @@ func render_roster(ps: Array, states: Array) -> void:
 			actors.append(actor)
 		var p: Dictionary = ps[i]
 		var state: Array = states[i]
-		actors[i].set_npc_snapshot(state,str(p.name),str(Train.STYLES[i]))
+		actors[i].set_npc_snapshot(state,str(p.name),str(Train.STYLES[i]),authority)
 
 func persist() -> void:
 	if not authority or profiles.size()!=5:
@@ -295,16 +322,17 @@ func step(dt: float, humans: Array) -> void:
 				render_roster(net.npc_profiles,net.npc_states)
 	if not authority:
 		return
-	clock+=dt
+	# Update motion at display cadence, integrating long frames in small steps.
+	var remaining := minf(dt,0.20)
+	while remaining>0.000001:
+		var tick := minf(remaining,MAX_STEP)
+		simulate(tick,humans)
+		remaining-=tick
+	render_roster(profiles,snapshots())
 	network_clock+=dt
 	save_clock+=dt
-	if clock>=0.10:
-		var tick := minf(clock,0.25)
-		clock=0.0
-		simulate(tick,humans)
-		render_roster(profiles,snapshots())
-	if online and network_clock>=0.25:
-		network_clock=0.0
+	if online and network_clock>=NETWORK_INTERVAL:
+		network_clock=fposmod(network_clock,NETWORK_INTERVAL)
 		persist()
 	elif not online and save_clock>=10.0:
 		save_clock=0.0

@@ -4,6 +4,15 @@ var actor: Athlete
 var tag: Label3D
 var snapshot: Array = []
 var last_style := -1
+var npc := false
+var local_npc := false
+var visual_height := 0.0
+var visual_mount := 0.0
+var visual_air := -1.0
+var visual_speed := 0.0
+var visual_ex := -1
+var visual_mounted := false
+var visual_ready := false
 
 func _ready() -> void:
 	actor = Athlete.new()
@@ -22,6 +31,8 @@ func set_snapshot(value: Array, id: String) -> void:
 		position = Vector3(float(value[0]), float(value[1]), float(value[2]))
 		actor.rotation.y = float(value[3])
 	snapshot = value
+	if npc:
+		return
 	tag.text = ("Хозяин" if id == "host" else "Друг") + ("  ·  %d повт." % int(value[17]) if int(value[4]) == 1 and int(value[17]) > 0 else "")
 
 func _process(dt: float) -> void:
@@ -29,32 +40,62 @@ func _process(dt: float) -> void:
 		return
 	var k := 1.0 - exp(-dt * 14.0)
 	var desired := Vector3(float(snapshot[0]), float(snapshot[1]), float(snapshot[2]))
-	position = desired if position.distance_to(desired) > 3.0 else position.lerp(desired, k)
-	actor.rotation.y = lerp_angle(actor.rotation.y, float(snapshot[3]), k)
+	if npc and local_npc:
+		position = desired
+		actor.rotation.y = float(snapshot[3])
+	else:
+		position = desired if position.distance_to(desired) > 3.0 else position.lerp(desired, k)
+		actor.rotation.y = lerp_angle(actor.rotation.y, float(snapshot[3]), k)
 	var muscles: Array = snapshot[13]
 	var style := int(snapshot[14])
 	if style != last_style:
 		last_style = style
 		actor.anatomical_model.set_hairstyle(style)
-	if int(snapshot[4]) == 1:
-		var ex := int(snapshot[5])
-		var airborne := float(snapshot[15])
+	var ex := int(snapshot[5])
+	var mounted := int(snapshot[4]) == 1
+	var height_value := float(snapshot[6])
+	var blend_value := float(snapshot[12])
+	var airborne := float(snapshot[15])
+	var speed_value := float(snapshot[16])
+	if npc:
+		# Smooth continuous pose channels between network samples. Reset only
+		# on real exercise/mount transitions; never interpolate the -1 sentinel.
+		var changed := not visual_ready or ex != visual_ex or mounted != visual_mounted
+		var factor := 1.0 if local_npc or changed else 1.0-exp(-dt*18.0)
+		visual_height = lerpf(visual_height,height_value,factor)
+		visual_mount = lerpf(visual_mount,blend_value,factor)
+		visual_speed = lerpf(visual_speed,speed_value,1.0 if local_npc or not visual_ready else 1.0-exp(-dt*16.0))
+		visual_air = airborne if airborne<0.0 or visual_air<0.0 or changed else lerpf(visual_air,airborne,factor)
+		visual_ex=ex
+		visual_mounted=mounted
+		visual_ready=true
+		height_value=visual_height
+		blend_value=visual_mount
+		airborne=visual_air
+		speed_value=visual_speed
+	if mounted:
 		if airborne >= 0.0:
 			actor.airborne_pose(airborne, muscles,ex==8)
 		else:
 			var pose_ex := 0 if ex >= 7 else ex
-			var h := float(snapshot[6]) if ex < 7 else (float(snapshot[6]) * 0.4 if ex != 9 else 0.0)
-			actor.pose(pose_ex, h, float(snapshot[7]), float(snapshot[8]), float(snapshot[9]), muscles, int(snapshot[10]), bool(int(snapshot[11])), float(snapshot[12]))
+			var h := height_value if ex < 7 else (height_value * 0.4 if ex != 9 else 0.0)
+			actor.pose(pose_ex, h, float(snapshot[7]), float(snapshot[8]), float(snapshot[9]), muscles, int(snapshot[10]), bool(int(snapshot[11])), blend_value)
 	else:
-		actor.walk(dt, float(snapshot[16]), muscles)
+		actor.walk(dt, speed_value, muscles)
 
-func set_npc_snapshot(value: Array, athlete_name: String, specialty: String) -> void:
+func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false) -> void:
+	npc=true
+	local_npc=direct
 	set_snapshot(value,"npc")
 	var activity := ""
 	if int(value[4])==1:
 		activity = " · %d повт." % int(value[17]) if int(value[17])>0 else (" · %.0f с" % float(value[18]) if float(value[18])>0.0 else " · подход")
 	else:
 		activity = " · отдых" if float(value[16])<0.1 else ""
-	tag.text = athlete_name + "\n" + specialty + activity
-	tag.font_size = 34
-	tag.position.y = 2.95 if int(value[4])==1 and int(value[5]) in [0,2,3,4,7,8,9] else 2.1
+	var title := athlete_name + "\n" + specialty + activity
+	if tag.text != title:
+		tag.text = title
+	if tag.font_size != 34:
+		tag.font_size = 34
+	var label_y := 2.95 if int(value[4])==1 and int(value[5]) in [0,2,3,4,7,8,9] else 2.1
+	tag.position.y = label_y

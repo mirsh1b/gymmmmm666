@@ -1,5 +1,6 @@
 extends SceneTree
 const Progression = preload("res://progression.gd")
+const Balance = preload("res://training_balance.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -21,7 +22,7 @@ func _run() -> void:
 			var ex := int(node[2])
 			var kg := float(node[3])
 			exercises[ex] = true
-			check(kg >= 0.0 and kg <= (220.0 if ex == 6 else 30.0), "Impossible weight")
+			check(kg >= 0.0 and kg <= Balance.max_weight(ex), "Impossible weight")
 			check(ex < 7 or kg == 0.0, "Weighted trick/hang is unavailable")
 			var key := "%d:%d" % [ex, roundi(kg * 2.0)]
 			perfect[key] = maxf(float(perfect.get(key, 0.0)), float(node[4]))
@@ -42,7 +43,7 @@ func _run() -> void:
 	check(not legacy["pull10"] and not legacy["pull20w"], "Higher tiers remain incomplete")
 	check(Progression.best({"0:20:0": 30.0}, 0, 0.0) == 0.0, "Weighted set cannot satisfy bodyweight goal")
 	check(Progression.best({"0:0": 4.0, "0:0:0": 6.0}, 0, 0.0) == 6.0, "Legacy duplicate is not summed")
-	check(Progression.best({"0:100:0": 99.0, "0:20:9": 99.0, "0:20:0": "999"}, 0, 10.0) == 0.0, "Invalid records cannot award goals")
+	check(Progression.best({"0:162:0": 99.0, "0:20:9": 99.0, "0:20:0": "999"}, 0, 10.0) == 0.0, "Invalid records cannot award goals")
 	check(Progression.recommended({}) == "Вис 15 с", "First goal is realistic grip practice")
 	check(Progression.recommended({"9:0": 15.0}) == "20 отжиманий", "Recommendations advance across branches")
 	for value in Progression.completed(perfect).values():
