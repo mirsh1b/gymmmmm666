@@ -1,0 +1,131 @@
+extends Node
+signal connected
+signal connection_failed(reason: String)
+signal save_failed(reason: String)
+signal roster_changed
+const PROTOCOL = 1
+var peer := WebSocketPeer.new()
+var ready_online := false
+var role := ""
+var players: Dictionary = {}
+var saves: Array = [null, null, null]
+var count := 0
+var status := "Подключение к двору…"
+var key := ""
+var build := ""
+var hello_sent := false
+var connecting := false
+var elapsed := 0.0
+var operation := 0
+
+func connect_browser() -> void:
+	if not OS.has_feature("web"):
+		return
+	var origin := str(JavaScriptBridge.eval("location.origin", true))
+	key = str(JavaScriptBridge.eval("new URLSearchParams(location.hash.slice(1)).get('key') || ''", true))
+	build = str(JavaScriptBridge.eval("location.pathname.split('/')[2] || ''", true))
+	if key.is_empty():
+		connection_failed.emit("Открой приватную ссылку, которую дал хозяин сервера.")
+		return
+	var url := origin.replace("https://", "wss://").replace("http://", "ws://") + "/ws"
+	connect_to_world(url, key, build)
+
+func connect_to_world(url: String, token: String, version: String) -> void:
+	key = token
+	build = version
+	peer = WebSocketPeer.new()
+	var err := peer.connect_to_url(url)
+	if err != OK:
+		connection_failed.emit("Не удалось подключиться: " + error_string(err))
+		return
+	connecting = true
+	elapsed = 0.0
+
+func send(data: Dictionary) -> Error:
+	if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return ERR_CONNECTION_ERROR
+	return peer.send_text(JSON.stringify(data))
+
+func fail_connection(reason: String) -> void:
+	ready_online = false
+	connecting = false
+	status = reason
+	players.clear()
+	count = 0
+	peer.close()
+	roster_changed.emit()
+	connection_failed.emit(reason)
+
+func _process(dt: float) -> void:
+	if not connecting and not ready_online:
+		return
+	peer.poll()
+	var state := peer.get_ready_state()
+	if state == WebSocketPeer.STATE_OPEN:
+		if not hello_sent:
+			hello_sent = true
+			send({"type": "hello", "protocol": PROTOCOL, "key": key, "build": build})
+		while peer.get_available_packet_count() > 0:
+			var data = JSON.parse_string(peer.get_packet().get_string_from_utf8())
+			if data is Dictionary:
+				handle_packet(data)
+				if not connecting and not ready_online:
+					return
+	elif state == WebSocketPeer.STATE_CLOSED:
+		fail_connection("Связь с сервером потеряна. Перезайди по исходной ссылке.")
+		return
+	if connecting:
+		elapsed += dt
+		if elapsed > 15.0:
+			fail_connection("Сервер не отвечает. Проверь, запущен ли он у хозяина.")
+
+func handle_packet(data: Dictionary) -> void:
+	match str(data.get("type", "")):
+		"welcome":
+			role = str(data.get("role", ""))
+			saves = data.get("saves", [null, null, null])
+			players = data.get("players", {})
+			count = int(data.get("count", 1))
+			ready_online = true
+			connecting = false
+			status = "В сети"
+			connected.emit()
+			roster_changed.emit()
+		"state":
+			var id := str(data.get("role", ""))
+			var snapshot = data.get("state")
+			if id != role and snapshot is Array and snapshot.size() == 19:
+				players[id] = snapshot
+		"left":
+			players.erase(str(data.get("role", "")))
+		"count":
+			count = int(data.get("count", 0))
+			roster_changed.emit()
+		"save_error":
+			save_failed.emit(str(data.get("message", "Ошибка сохранения на сервере.")))
+		"error":
+			fail_connection(str(data.get("message", "Сервер отклонил подключение.")))
+
+func write_slot(slot: int, data: Dictionary) -> Error:
+	if not ready_online:
+		return ERR_CONNECTION_ERROR
+	operation += 1
+	var snapshot := data.duplicate(true)
+	snapshot["saved_at"] = Time.get_datetime_string_from_system(false, true)
+	var err := send({"type": "save", "slot": slot, "op": operation, "data": snapshot})
+	if err == OK:
+		saves[slot] = snapshot
+	return err
+
+func delete_slot(slot: int) -> Error:
+	if not ready_online:
+		return ERR_CONNECTION_ERROR
+	operation += 1
+	var err := send({"type": "delete", "slot": slot, "op": operation})
+	if err == OK:
+		saves[slot] = null
+	return err
+
+func leave_world() -> void:
+	if ready_online:
+		send({"type": "leave_world"})
