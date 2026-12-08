@@ -14,6 +14,9 @@ func _run() -> void:
 	var net := Client.new()
 	root.add_child(net)
 	net.set_process(false)
+	if not OS.has_feature("web"):
+		net.connect_browser()
+		check(not net.connecting and not net.ready_online,"Desktop startup must not access the browser bridge")
 	net.handle_packet({"type":"welcome","world_sync":Client.WORLD_SYNC,"role":"host","saves":[{"strength":[32,32,32,32,32,32]},null,null]})
 	var old: Dictionary=net.confirmed_saves[0].duplicate(true)
 	var newer := {"strength":[45,45,45,45,45,45]}

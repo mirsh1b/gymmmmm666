@@ -10,7 +10,7 @@ const WORLD_SYNC = 11
 var arena_slots: Array=[{},{}]
 var arena_replies: Array=[]
 const SNAPSHOT_BACKLOG = 262144
-var peer := WebSocketPeer.new()
+var peer: WebSocketPeer = WebSocketPeer.new()
 var ready_online := false
 var role := ""
 var players: Dictionary = {}
@@ -57,18 +57,23 @@ var retries := 0
 var retry_delay := 0.0
 const MAX_RETRIES = 4
 const PACKETS_PER_FRAME = 64
-const PING_INTERVAL = 3.0
-const PONG_TIMEOUT_MS = 20000
-const SAVE_ACK_TIMEOUT_MS = 12000
-var ping_clock := 0.0
-var last_pong_ms := 0
+const PING_INTERVAL: float = 3.0
+const PONG_TIMEOUT_MS: int = 20000
+const SAVE_ACK_TIMEOUT_MS: int = 12000
+var ping_clock: float = 0.0
+var last_pong_ms: int = 0
 
 func connect_browser() -> void:
 	if not OS.has_feature("web"):
 		return
-	var origin := str(JavaScriptBridge.eval("location.origin", true))
-	key = str(JavaScriptBridge.eval("new URLSearchParams(location.hash.slice(1)).get('key') || ''", true))
-	build = str(JavaScriptBridge.eval("location.pathname.split('/')[2] || ''", true))
+	# Native builds must compile without the optional browser singleton.
+	if not Engine.has_singleton("JavaScriptBridge"):
+		connection_failed.emit("Браузерный модуль недоступен.")
+		return
+	var bridge: Object = Engine.get_singleton("JavaScriptBridge")
+	var origin: String = str(bridge.call("eval", "location.origin", true))
+	key = str(bridge.call("eval", "new URLSearchParams(location.hash.slice(1)).get('key') || ''", true))
+	build = str(bridge.call("eval", "location.pathname.split('/')[2] || ''", true))
 	if key.is_empty():
 		connection_failed.emit("Открой приватную ссылку, которую дал хозяин сервера.")
 		return
@@ -190,7 +195,7 @@ func _process(dt: float) -> void:
 		if ping_clock>=PING_INTERVAL:
 			ping_clock=0.0
 			send({"type":"ping"})
-		var now:=Time.get_ticks_msec()
+		var now: int = Time.get_ticks_msec()
 		if last_pong_ms>0 and now-last_pong_ms>PONG_TIMEOUT_MS:
 			schedule_retry("Сервер перестал отвечать на проверку связи.")
 			return
@@ -203,8 +208,11 @@ func _process(dt: float) -> void:
 			schedule_retry("Сервер не отвечает. Проверь, запущен ли он у хозяина.")
 
 func save_ack_expired(now: int) -> bool:
-	for entry in pending_operations.values():
-		if entry.has("sent_ms") and now-int(entry.sent_ms)>SAVE_ACK_TIMEOUT_MS:
+	for value in pending_operations.values():
+		if not value is Dictionary:
+			continue
+		var entry: Dictionary = value
+		if entry.has("sent_ms") and now-int(entry.get("sent_ms", now))>SAVE_ACK_TIMEOUT_MS:
 			return true
 	return false
 
@@ -242,7 +250,7 @@ func handle_packet(data: Dictionary) -> void:
 			reconnecting=false
 			if resumed:
 				# Retrying identical save/delete operations is idempotent. Replay in order.
-				var ids:=pending_operations.keys()
+				var ids: Array = pending_operations.keys()
 				ids.sort()
 				for op in ids:
 					var entry: Dictionary=pending_operations[op]

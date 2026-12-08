@@ -77,8 +77,24 @@ def main() -> int:
             print("Server dependency unavailable. Guest / offline mode is still available.")
     except (OSError, subprocess.SubprocessError) as exc:
         print("Server setup failed:", exc, "- guest / offline mode is still available.")
+    # The moved project has its own res:// root. Include the engine and
+    # absolute project path in the import cache key.
+    version = subprocess.run([engine, "--version"], capture_output=True, text=True)
+    if version.returncode or not version.stdout.strip().startswith("4."):
+        print("Godot 4.4.1 or newer is required. Check GODOT_EXE.")
+        return 1
+    try:
+        version_parts = version.stdout.strip().split(".")
+        engine_version = (int(version_parts[0]), int(version_parts[1]))
+    except (ValueError, IndexError):
+        print("Cannot identify Godot version:", version.stdout)
+        return 1
+    if engine_version < (4, 4):
+        print("Godot 4.4.1 or newer is required. Found:", version.stdout.strip())
+        return 1
     stamp = CACHE / "dvor-launch-import.txt"
-    if not stamp.is_file() or stamp.read_text(encoding="utf-8") != env["DVOR_BUILD_SHA"]:
+    import_key = "\n".join((env["DVOR_BUILD_SHA"], str(ROOT), version.stdout.strip(), "startup-check-v1"))
+    if not stamp.is_file() or stamp.read_text(encoding="utf-8") != import_key:
         print("Importing game assets and checking scripts...", flush=True)
         log = CACHE / "dvor-import.log"
         with log.open("w", encoding="utf-8") as output:
@@ -87,9 +103,23 @@ def main() -> int:
         report = log.read_text(encoding="utf-8", errors="replace")
         if result.returncode or "SCRIPT ERROR:" in report or "Parse Error:" in report:
             print("Godot import failed. See", log)
-            print(report[-6000:])
+            lines = report.splitlines()
+            first = next((i for i, line in enumerate(lines) if "SCRIPT ERROR:" in line or "Parse Error:" in line), 0)
+            print("\n".join(lines[max(0, first - 2):first + 16]))
             return 1
-        stamp.write_text(env["DVOR_BUILD_SHA"], encoding="utf-8")
+        # A successful editor import does not necessarily compile every script.
+        # Check the reported dependency first, then the actual startup graph.
+        for script in ("res://online_client.gd", "res://startup.gd"):
+            checked = subprocess.run([engine, "--headless", "--path", str(ROOT), "--script", script, "--check-only"],
+                                     env=env, cwd=ROOT, capture_output=True, text=True, errors="replace")
+            diagnostics = checked.stdout + checked.stderr
+            if checked.returncode or "SCRIPT ERROR:" in diagnostics or "Parse Error:" in diagnostics:
+                print("Script check failed:", script, flush=True)
+                print(diagnostics)
+                with log.open("a", encoding="utf-8") as output:
+                    output.write("\n" + diagnostics)
+                return 1
+        stamp.write_text(import_key, encoding="utf-8")
     print("Starting DVOR...", flush=True)
     return subprocess.call([engine, "--path", str(ROOT), "--log-file", str(CACHE / "dvor-game.log")], env=env, cwd=ROOT)
 
