@@ -22,7 +22,7 @@ permissions:
 jobs:
   animation:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot 4.4.1
@@ -50,9 +50,13 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p /tmp/animation-review
-          timeout 150s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/animation_review.gd -- --output=/tmp/animation-review 2>&1 | tee /tmp/review.log
+          timeout 270s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/animation_review.gd -- --output=/tmp/animation-review 2>&1 | tee /tmp/review.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/review.log; then exit 1; fi
           test -f /tmp/animation-review/100_1_bench_0_08.png
+          test -f /tmp/animation-review/100_1_handstand_0_12.png
+          test -f /tmp/animation-review/100_1_one_arm_muscleup_0_12.png
+          test -f /tmp/animation-review/100_1_human_flag_0_12.png
+          test -f /tmp/animation-review/100_1_front_lever_pullup_0_12.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:

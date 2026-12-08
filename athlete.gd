@@ -457,6 +457,25 @@ func hold_leg_lengths(muscles: Array) -> Vector2:
 		return Vector2(anatomical_model.bone_length(5),anatomical_model.bone_length(6))
 	return Vector2(0.437,0.445)
 
+# Use the same wrist frame as the skinned hand solver at the two
+# muscle-up endpoints, so hang and support are both straight-arm poses.
+func muscle_up_endpoint_y(width: float, z: float, above: bool, one_arm: bool, muscles: Array) -> float:
+	var shoulder_width: float = 0.192
+	var reach: float = 0.526
+	var palm: float = 0.153
+	if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+		anatomical_model.update_growth(muscles)
+		shoulder_width = absf(anatomical_model.rest_a[2].x)
+		reach = anatomical_model.bone_length(2)+anatomical_model.bone_length(3)
+		palm = anatomical_model.bone_length(4)
+	var angle: float = PI-0.30 if above else 0.36
+	var direction := Vector3(0,cos(angle),-sin(angle))
+	var normal := Vector3(0,direction.z,-direction.y)
+	var wrist: Vector3 = Vector3(width,2.65,0)-direction*palm*0.52-normal*0.034
+	var dx: float = 0.0 if one_arm else width-shoulder_width
+	var vertical: float = sqrt(maxf(0.0,pow(reach-0.002,2.0)-dx*dx-pow(wrist.z-z,2.0)))
+	return wrist.y+vertical*(1.0 if above else -1.0)
+
 func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0) -> void:
 	var p := clampf(height, 0, 1)
 	mount = clampf(mount,0.0,1.0)
@@ -477,6 +496,8 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	var head := shoulder + Vector3(0, 0.22, 0)
 	var hand := Vector3(0, 2.65, 0)
 	var hand_width := float([0.31, 0.50, 0.23][grip])
+	var pose_twist: float = 0.0
+	var leg_axis := Vector3.DOWN
 	if exercise == 0:
 		# Reach-based dead hang: wide grip raises the shoulder slightly;
 		# at the top the torso leans back so the chin clears the bar.
@@ -506,43 +527,65 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		hand = Vector3(0, 0.052, 0.16)
 		hand_width = 0.27
 	elif exercise in Balance.MUSCLE_UPS:
-		var pull := smoothstep(0.0, 0.54, p)
-		var turnover := smoothstep(0.43, 0.70, p)
-		var press := smoothstep(0.64, 1.0, p)
-		hip = Vector3(0, 1.59 + 0.73 * pull + 0.28 * press, 0.14 + 0.13 * sin(pull * PI) - 0.32 * turnover)
-		shoulder = hip + Vector3(0, 0.52 - 0.11 * sin(turnover * PI), -0.08 - 0.16 * sin(turnover * PI))
-		knee = hip + Vector3(0, -0.43, 0.06)
-		ankle = knee + Vector3(0, -0.42, 0.02)
-		head = shoulder + Vector3(0, 0.22, 0)
+		# Distinct wind-up, high pull, turnover, and straight-arm support.
+		# The palms remain on the crossbar throughout the transition.
 		hand_width = 0.32
+		var one_arm: bool = exercise==19
+		var lead_style: bool = exercise==17
+		var kip: bool = exercise==18
+		var pull_end: float = 0.44 if lead_style else (0.50 if one_arm else 0.48)
+		var turn_end: float = 0.72 if lead_style else (0.75 if one_arm else 0.70)
+		var pull: float = smoothstep(0.0,pull_end,p)
+		var turn: float = smoothstep(pull_end-0.045,turn_end,p)
+		var press: float = smoothstep(turn_end-0.025,1.0,p)
+		var bottom_z: float = 0.11
+		var top_z: float = 0.115
+		var bottom_y: float = muscle_up_endpoint_y(hand_width,bottom_z,false,one_arm,muscles)
+		var top_y: float = muscle_up_endpoint_y(hand_width,top_z,true,one_arm,muscles)
+		var shoulder_z: float = bottom_z+0.15*pull*(1.0-turn)-0.07*sin(turn*PI)
+		shoulder_z = lerpf(shoulder_z,top_z,press)
+		var shoulder_y: float = lerpf(bottom_y,2.55,pull)+0.30*turn
+		shoulder_y = lerpf(shoulder_y,top_y,press)
+		var shoulder_width: float = 0.192
+		if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+			shoulder_width = absf(anatomical_model.rest_a[2].x)
+		var center_x: float = hand_width-shoulder_width if one_arm else 0.0
+		var lead: float = smoothstep(0.24,0.46,p)*(1.0-smoothstep(0.63,0.88,p)) if lead_style else 0.0
+		var one_roll: float = sin(p*PI)*0.10 if one_arm else 0.0
+		shoulder = Vector3(center_x-0.045*lead,shoulder_y,shoulder_z)
+		# Right shoulder leads over the bar, with the pelvis counterbalancing.
+		var lean: float = lerpf(0.04,0.31,turn)*(1.0-0.65*press)-0.10*pull*(1.0-turn)
+		var torso: Vector3 = Vector3(-0.25*lead-one_roll,cos(lean),-sin(lean)).normalized()
+		hip = shoulder-torso*0.475486
+		head = shoulder+Vector3(-0.025*lead,0.272,-0.065-0.04*turn*(1.0-press))
+		pose_twist = -0.23*lead-0.10*one_roll
 		var links: Vector2 = hold_leg_lengths(muscles)
-		if exercise == 17:
-			# Right elbow leads the crossover. Both palms keep their grip.
-			var lead: float = smoothstep(0.24,0.48,p)*(1.0-smoothstep(0.60,0.88,p))
-			hip.x += 0.12*lead
-			shoulder.x -= 0.13*lead
-			head.x = shoulder.x
-			knee.x = hip.x
-			ankle.x = hip.x
-		elif exercise == 18:
-			# Visible forward leg drive during wind-up and high pull.
-			var kick: float = maxf(absf(sway)*0.90,sin(clampf(p/0.75,0.0,1.0)*PI)*0.90)
-			knee = hip+Vector3(0,-cos(kick)*links.x,-sin(kick)*links.x)
-			ankle = knee+Vector3(0,-cos(kick*0.70)*links.y,sin(kick*0.70)*links.y)
-		elif exercise == 19:
-			# Align the supporting right arm beneath its fixed palm.
-			var lean: float = sin(p*PI)*0.10
-			hip.x = 0.17+lean
-			shoulder.x = 0.13
-			head.x = shoulder.x
-			knee.x = hip.x
-			ankle.x = hip.x
+		var kick: float = 0.0
+		var knee_flex: float = 0.12+0.13*sin(p*PI)
+		if kip:
+			# Wind-up at p=0 comes from the existing sway signal, followed
+			# by a forward knee drive and a trailing heel snap.
+			kick = 0.95*sin(PI*clampf(p/0.75,0.0,1.0))+clampf(sway,-1.0,1.0)*0.85*(1.0-p)
+			knee_flex += 0.42*sin(PI*clampf(p/0.8,0.0,1.0))
+		elif one_arm:
+			kick = 0.12*sin(p*PI)
+			knee_flex += 0.12*sin(p*PI)
+		else:
+			kick = 0.09*sin(p*PI)
+		var thigh := Vector3(0,-cos(kick),-sin(kick))
+		var shin := Vector3(0,-cos(kick-knee_flex),-sin(kick-knee_flex))
+		knee = hip+thigh*links.x
+		ankle = knee+shin*links.y
 	elif exercise == 3 or exercise in Balance.FRONT_VARIANTS:
-		# L-sit rotates the legs; front lever rotates the straight body.
 		var quality: float = clampf(form,0.0,1.0)
-		var angle: float = p*PI*0.5*quality
+		var lift: float = smoothstep(0.0,1.0,p)
+		# The tucked variations fold the legs first, then lift the torso.
+		if exercise in [10,11,12]:
+			lift = smoothstep(0.12,1.0,p)
+		var angle: float = lift*PI*0.5*quality
 		var axis := Vector3(0,-cos(angle),-sin(angle))
-		var shoulder_z: float = 0.09 if exercise==3 else 0.14
+		leg_axis = axis
+		var shoulder_z: float = 0.09 if exercise==3 else lerpf(0.10,0.17,lift)
 		shoulder = Vector3(0,hold_shoulder_y(hand_width,shoulder_z,muscles),shoulder_z)
 		var torso_axis: Vector3 = Vector3(0,-1.0,0.07).normalized() if exercise==3 else axis
 		hip = shoulder+torso_axis*0.475486
@@ -551,63 +594,92 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		knee = hip+axis*links.x+Vector3(0,0.0,-0.012)
 		ankle = hip+axis*(links.x+links.y-knee_bend)
 		head = shoulder-torso_axis*0.275
-	elif exercise == 20:
-		# Both hands grip the existing left upright; torso extends away in Z.
+		# Neutral neck at the horizontal position, without looking down
+		# the entire length of the body.
+		if exercise!=3:
+			head += Vector3(0,0.030*lift,0)
+	elif exercise==20:
+		# Sideways lever on the existing left upright. The left arm pulls
+		# above the shoulder and the right arm pushes below it; no crossed arms.
 		var q: float = smoothstep(0.0,1.0,p)
 		var angle: float = q*PI*0.5*clampf(form,0.0,1.0)
 		var axis := Vector3(0,-cos(angle),sin(angle))
-		shoulder = Vector3(-1.22,1.55,0.28)
+		pose_twist = PI*0.5
+		var up: Vector3 = -axis
+		var right: Vector3 = Vector3.RIGHT.rotated(up,pose_twist)
+		var reach: float = 0.524
+		var width: float = 0.192
+		var palm: float = 0.153
+		if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+			anatomical_model.update_growth(muscles)
+			reach = anatomical_model.bone_length(2)+anatomical_model.bone_length(3)-0.002
+			width = absf(anatomical_model.rest_a[2].x)
+			palm = anatomical_model.bone_length(4)
+		var center_y: float = 1.60
+		var max_z: float = 1.0
+		for side in [-1,1]:
+			var sign_x: float = float(side)
+			var direction := Vector3(0,-sign_x*0.65,-0.76).normalized()
+			var normal: Vector3 = (Vector3.FORWARD-direction*Vector3.FORWARD.dot(direction)).normalized()
+			var wrist: Vector3 = Vector3(-1.22,center_y-sign_x*0.35,0)-direction*palm*0.52-normal*0.075
+			var socket: Vector3 = right*sign_x*width
+			var dy: float = wrist.y-center_y-socket.y
+			var dz: float = sqrt(maxf(0.0,reach*reach-dy*dy))
+			max_z = minf(max_z,wrist.z-socket.z+dz)
+		shoulder = Vector3(-1.22,center_y,lerpf(minf(0.30,max_z),max_z,q))
 		hip = shoulder+axis*0.475486
 		var links: Vector2 = hold_leg_lengths(muscles)
 		knee = hip+axis*links.x
-		ankle = knee+axis*(links.x+links.y-0.003)
+		ankle = hip+axis*(links.x+links.y-0.003)
 		head = shoulder-axis*0.275
-	elif exercise == 21:
+	elif exercise==21:
+		# Enter the horizontal position with form, then pull without
+		# changing the hip/leg line or the fixed crossbar grip.
 		var q: float = smoothstep(0.0,1.0,p)
-		var angle: float = clampf(form,0.0,1.0)*PI*0.5
+		var angle: float = smoothstep(0.0,1.0,clampf(form,0.0,1.0))*PI*0.5
 		var axis := Vector3(0,-cos(angle),-sin(angle))
-		var low: float = hold_shoulder_y(hand_width,0.14,muscles)
-		shoulder = Vector3(0,lerpf(low,2.50,q),0.14)
+		var z: float = lerpf(0.14,0.22,q)
+		var low: float = hold_shoulder_y(hand_width,z,muscles)
+		shoulder = Vector3(0,lerpf(low,2.50,q),z)
 		hip = shoulder+axis*0.475486
 		var links: Vector2 = hold_leg_lengths(muscles)
 		knee = hip+axis*links.x
-		ankle = knee+axis*(links.x+links.y-0.003)
-		head = shoulder-axis*0.275
+		ankle = hip+axis*(links.x+links.y-0.003)
+		head = shoulder-axis*0.275+Vector3(0,0.035*sin(angle),0)
 	elif exercise in Balance.FLOOR_STATICS:
+		# Start with planted palms; transition from a supported crouch/pike
+		# into a real locked-arm balance. The shoulders stay within IK reach.
 		hand = Vector3(0,0.052,0)
 		hand_width = 0.25
-		var links: Vector2 = hold_leg_lengths(muscles)
 		var reach: float = 0.526
 		var width: float = 0.192
 		var palm: float = 0.153
 		if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+			anatomical_model.update_growth(muscles)
 			reach = anatomical_model.bone_length(2)+anatomical_model.bone_length(3)-0.002
 			width = absf(anatomical_model.rest_a[2].x)
 			palm = anatomical_model.bone_length(4)
 		var q: float = smoothstep(0.0,1.0,p)
+		var quality: float = clampf(form,0.0,1.0)
 		var wrist: Vector3 = hand-Vector3(0,-0.26,-0.97).normalized()*palm*0.52
-		var shoulder_z: float = lerpf(-0.09,-0.20,q) if exercise != 16 else lerpf(-0.09,wrist.z,q)
+		var shoulder_z: float = lerpf(-0.07,-0.19,q)
+		var angle: float = lerpf(-0.36,0.0,q)-(1.0-quality)*0.28*q
+		if exercise==16:
+			shoulder_z = lerpf(-0.07,wrist.z,q)
+			angle = lerpf(0.20,PI*0.5,smoothstep(0.0,0.76,p))-(1.0-quality)*0.30*q
 		var sy: float = wrist.y+sqrt(maxf(0.0,reach*reach-pow(hand_width-width,2.0)-pow(shoulder_z-wrist.z,2.0)))
 		shoulder = Vector3(0,sy,shoulder_z)
-		var angle: float = lerpf(-0.36,0.0 if exercise != 16 else PI*0.5,q)
-		angle -= (1.0-clampf(form,0.0,1.0))*0.45*q
 		var axis := Vector3(0,sin(angle),cos(angle))
+		leg_axis = axis
 		hip = shoulder+axis*0.475486
 		head = shoulder-axis*0.275
+		if exercise==16:
+			head = shoulder+(-axis*0.245+Vector3(0,0,-0.10*q)).normalized()*0.275
+		else:
+			head += Vector3(0,0.065*q,0)
+		var links: Vector2 = hold_leg_lengths(muscles)
 		knee = hip+axis*links.x
 		ankle = hip+axis*(links.x+links.y-0.003)
-		if exercise == 14:
-			var thigh: Vector3 = axis.rotated(Vector3.RIGHT, q*2.15)
-			var shin: Vector3 = axis.rotated(Vector3.RIGHT,-q*0.25)
-			knee = hip+thigh*links.x
-			ankle = knee+shin*links.y
-		if exercise == 16:
-			var start_knee := Vector3(0,0.23,0.58)
-			var start_ankle := Vector3(0,0.075,0.70)
-			knee = start_knee.lerp(knee,q)
-			ankle = start_ankle.lerp(ankle,q)
-		else:
-			ankle.y = maxf(0.075,ankle.y)
 	elif exercise == 5:
 		# Hands stay on the actual 1.20m rails; shoulder leads the descent.
 		var q: float = smoothstep(0.0,1.0,p)
@@ -671,36 +743,72 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		var offset := Vector3(sign_x*0.112,0,0)
 		if exercise==6:
 			offset.x *= 1.7
-		if exercise == 20:
-			offset = offset.rotated((shoulder-hip).normalized(),PI*0.5)
+		if exercise==20:
+			offset = offset.rotated((shoulder-hip).normalized(),pose_twist)
 		if exercise in [10,11,12,13]:
 			var links: Vector2 = hold_leg_lengths(muscles)
-			var axis: Vector3 = (hip-shoulder).normalized()
-			var front: Vector3 = Vector3(0,-axis.z,axis.y)
-			var bend: float = smoothstep(0.0,1.0,p)
+			var axis: Vector3 = leg_axis
+			var front := Vector3(0,-axis.z,axis.y)
+			var fold: float = smoothstep(0.0,0.58,p)
 			var thigh: Vector3 = axis
 			var shin: Vector3 = axis
-			if exercise == 10 or exercise == 11 or (exercise == 12 and side == 1):
-				var tuck_angle: float = 2.25 if exercise == 10 or exercise == 12 else 1.50
-				thigh = (axis*cos(tuck_angle*bend)+front*sin(tuck_angle*bend)).normalized()
-				shin = (axis*cos(0.55*bend)-front*sin(0.55*bend)).normalized()
-			elif exercise == 13:
-				var spread: float = 0.65*bend
+			if exercise==10 or exercise==11 or (exercise==12 and side==1):
+				var tuck_angle: float = 2.32 if exercise==10 or exercise==12 else 1.52
+				var shin_angle: float = -0.58 if exercise!=11 else -0.43
+				thigh = (axis*cos(tuck_angle*fold)+front*sin(tuck_angle*fold)).normalized()
+				shin = (axis*cos(shin_angle*fold)+front*sin(shin_angle*fold)).normalized()
+			elif exercise==13:
+				var spread: float = 0.68*smoothstep(0.17,0.85,p)
 				thigh = (axis*cos(spread)+Vector3.RIGHT*sign_x*sin(spread)).normalized()
 				shin = thigh
 			var k: Vector3 = hip+offset+thigh*links.x
 			knees.append(k)
-			ankles.append(k+shin*(links.y-0.003))
+			ankles.append(k+shin*(links.y-0.002))
+		elif exercise in Balance.FLOOR_STATICS:
+			var links: Vector2 = hold_leg_lengths(muscles)
+			var q: float = smoothstep(0.0,1.0,p)
+			var k: Vector3 = knee+offset
+			var foot: Vector3 = ankle+offset
+			if exercise==14:
+				# Compact tuck with heels under the pelvis, knees off floor.
+				var thigh: Vector3 = leg_axis.rotated(Vector3.RIGHT,lerpf(1.05,2.15,q))
+				var shin: Vector3 = leg_axis.rotated(Vector3.RIGHT,lerpf(0.75,-0.58,q))
+				k = hip+offset+thigh*links.x
+				foot = k+shin*(links.y-0.003)
+			elif exercise==15:
+				# Extend from a low tuck into the full straight-leg planche.
+				var unfold: float = smoothstep(0.16,0.88,p)
+				var thigh: Vector3 = leg_axis.rotated(Vector3.RIGHT,1.18*(1.0-unfold))
+				var shin: Vector3 = leg_axis.rotated(Vector3.RIGHT,-0.40*(1.0-unfold))
+				k = hip+offset+thigh*links.x
+				foot = k+shin*(links.y-0.003)
+			else:
+				# One leg kicks first; the other follows and joins overhead.
+				var rise: float = smoothstep(0.05,0.73,p) if side==1 else smoothstep(0.24,0.97,p)
+				var direction_angle: float = lerpf(-1.0,atan2(leg_axis.y,leg_axis.z),rise)
+				var thigh := Vector3(0,sin(direction_angle),cos(direction_angle))
+				var shin := Vector3(0,sin(direction_angle-0.35*(1.0-rise)),cos(direction_angle-0.35*(1.0-rise)))
+				k = hip+offset+thigh*links.x
+				foot = k+shin*(links.y-0.003)
+			var entry: Vector3 = Vector3(sign_x*0.16,0.074,0.56 if exercise!=16 else (0.68 if side==1 else 0.88))
+			var planted_blend: float = smoothstep(0.02,0.38,p) if exercise!=16 else (smoothstep(0.05,0.46,p) if side==1 else smoothstep(0.24,0.65,p))
+			foot = entry.lerp(foot,planted_blend)
+			foot.y = maxf(0.074,foot.y)
+			k.y = maxf(0.13,k.y)
+			knees.append(k)
+			ankles.append(foot)
 		else:
 			knees.append(knee+offset)
 			ankles.append(ankle+offset)
-		if exercise == 20:
-			hands.append(Vector3(-1.22,1.55+sign_x*0.34,0.065))
-		elif exercise == 19 and side == -1:
-			hands.append(shoulder+Vector3(-0.43,-0.30,0.12))
+		if exercise==20:
+			hands.append(Vector3(-1.22,1.60-sign_x*0.35,0))
+		elif exercise==19 and side==-1:
+			# The unused arm balances the torso instead of gripping air.
+			var sweep: float = sin(p*PI)
+			hands.append(shoulder+Vector3(-0.40-0.09*sweep,-0.31+0.13*sweep,-0.06-0.16*sweep))
 		else:
 			hands.append(hand+Vector3(sign_x*hand_width,0,0))
-	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":PI*0.5 if exercise == 20 else 0.0}
+	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":pose_twist}
 	if mount<1.0:
 		target = blend_targets(mount_source if not mount_source.is_empty() else standing_targets(),target,mount,PI if exercise==6 and is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0)
 	draw_targets(target,muscles,exercise,grip,mount)

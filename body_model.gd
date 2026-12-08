@@ -370,8 +370,8 @@ func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> V
 		var turnover: float = smoothstep(h.y-0.09,h.y+0.24,s.y)
 		var angle: float = lerpf(0.36,PI-0.30,turnover)
 		return Vector3(0,cos(angle),-sin(angle))
-	if exercise == 20:
-		return Vector3.UP
+	if exercise==20:
+		return Vector3(0,0.65 if h.y>1.60 else -0.65,-0.76).normalized()
 	if exercise in [0,3,4,10,11,12,13,21]:
 		return Vector3(0,0.86,0.51 if exercise==0 and grip==2 else -0.51).normalized()
 	if exercise in [1,14,15,16]:
@@ -385,7 +385,7 @@ func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> V
 # The palm reference frame is anatomical, not an arbitrary world-Z axis.
 func desired_palm(exercise: int,grip: int,side: float,direction: Vector3) -> Vector3:
 	var normal: Vector3 = Vector3(-side,0,0)
-	if exercise == 20:
+	if exercise==20:
 		normal = Vector3.FORWARD
 	elif exercise in [0,2,3,4,10,11,12,13,17,18,19,21]:
 		normal = Vector3(0,direction.z,-direction.y)
@@ -489,6 +489,19 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		elif exercise==0:
 			var flare: float = 0.85 if grip==1 else (0.12 if grip==2 else 0.36)
 			pole = x*flare+back*(0.62 if grip==2 else 0.43)-up*0.90
+		elif exercise in [2,17,18,19]:
+			var turnover: float = smoothstep(2.56,2.91,s.y)
+			pole = (x*0.30+Vector3.BACK*0.60-Vector3.UP*0.90).lerp(x*0.20+Vector3.BACK*0.95-Vector3.UP*0.22,turnover)
+			if exercise==17:
+				pole += x*0.30*(1.0-absf(turnover*2.0-1.0))
+			elif exercise==19 and i==0:
+				pole = x*0.80+Vector3.BACK*0.30
+		elif exercise==20:
+			pole = Vector3.RIGHT*(-0.55 if i==0 else 0.55)+Vector3.BACK*0.85
+		elif exercise==21:
+			pole = x*0.40+Vector3.BACK*0.75-Vector3.UP*0.45
+		elif exercise in [14,15,16]:
+			pole = x*0.08+Vector3.BACK*0.90
 		elif exercise==5:
 			pole = x*0.10+back*0.95-up*0.35
 		elif exercise==1:
@@ -514,8 +527,8 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		direction = frame.y
 		var palm: Vector3 = frame.z
 		var grip_radius: float = 0.0
-		if exercise == 20:
-			grip_radius = 0.0
+		if exercise==20:
+			grip_radius = 0.075
 		elif exercise in [0,2,3,4,10,11,12,13,17,18,19,21]:
 			grip_radius = 0.034
 		elif exercise == 5:
