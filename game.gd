@@ -5,6 +5,8 @@ signal return_to_menu
 const Yard = preload("res://yard.gd")
 const YardAudio = preload("res://yard_audio.gd")
 const MovementGuard = preload("res://movement_guard.gd")
+const LocomotionSteering = preload("res://locomotion_steering.gd")
+var walk_angular_velocity: float=0.0
 const OnlineClient = preload("res://online_client.gd")
 const RemoteAthlete = preload("res://remote_athlete.gd")
 const NPCCrowd = preload("res://npc_crowd.gd")
@@ -683,12 +685,15 @@ func walk_step(dt: float) -> void:
 		resting = false
 		var direction: Vector3 = local.normalized().rotated(Vector3.UP,yard.rendered_yaw)
 		var heading: float = atan2(-direction.x,-direction.z)
-		var turn_error: float = absf(wrapf(heading-athlete.rotation.y,-PI,PI))
-		# Brake for reversals rather than translating sideways.
-		var turn_rate: float = lerpf(13.0,8.0,clampf(speed/Athlete.RUN_SPEED,0.0,1.0))
-		athlete.rotation.y = rotate_toward(athlete.rotation.y,heading,dt*turn_rate)
-		target_speed = Athlete.RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else Athlete.WALK_SPEED
-		target_speed *= lerpf(1.0,0.32,smoothstep(0.40,PI,turn_error))
+		var desired: float=Athlete.RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else Athlete.WALK_SPEED
+		if speed<0.01:
+			walk_angular_velocity=0.0
+		var steering: Dictionary=LocomotionSteering.step(athlete.rotation.y,walk_angular_velocity,heading,speed,desired,dt)
+		athlete.rotation.y=float(steering.yaw)
+		walk_angular_velocity=float(steering.angular)
+		target_speed=float(steering.speed)
+	else:
+		walk_angular_velocity=LocomotionSteering.release(walk_angular_velocity,dt)
 	speed = Athlete.locomotion_speed(speed,target_speed,dt)
 	if speed>0.001:
 		var direction: Vector3 = Vector3.FORWARD.rotated(Vector3.UP,athlete.rotation.y)
