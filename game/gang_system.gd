@@ -265,30 +265,39 @@ static func release(crowd:Node,s:Dictionary,line:String)->void:
 		crowd.gang_bout=null
 	crowd.agents[0].erase("gang_frame")
 	finish(s,line)
+static func team_start(c:Vector3,i:int,split:int,total:int)->Vector3:
+	var side_index:int=i if i<split else i-split
+	var side_size:int=split if i<split else total-split
+	return c+Vector3(-2.2 if i<split else 2.2,0,(float(side_index)-float(side_size-1)*0.5)*1.5)
+
 static func prepare(crowd:Node,s:Dictionary)->bool:
 	var ids: Array=[]
+	var sizes:Array=[5,5]
+	if str(s.request).is_empty() and int(s.serial)%4==2:
+		sizes=[2,3] if int(s.serial)%8==2 else [2,2]
 	for t in range(2):
 		var selected: Array=[]
 		for id in roster(crowd.profiles,t):
 			if available(crowd,int(id)): selected.append(id)
-		if selected.size()<5: return false
-		ids.append_array(selected.slice(0,5))
+		if selected.size()<int(sizes[t]): return false
+		ids.append_array(selected.slice(0,int(sizes[t])))
 	var old_zone:=int(s.zone)
 	s.zone=choose_zone(s,int(s.request_team))
 	var paths:Array=[]
-	for i in range(10):
-		var target:=Battle.start_point(field(s),i)
+	for i in range(ids.size()):
+		var target:=team_start(field(s),i,int(sizes[0]),ids.size())
 		var path:Array=crowd.route(crowd.agents[ids[i]].pos,target)
 		if path.is_empty() or Vector3(path[-1]).distance_to(target)>ARRIVAL_RADIUS:
 			s.zone=old_zone
 			return false
 		paths.append(path)
 	s.ids=ids
+	s.team_split=int(sizes[0])
 	s.scores=[]
 	s.kind="gather"
 	s.left=GATHER_LIMIT
-	s.line="Сходка 5×5 · "+TERRITORIES[int(s.zone)]
-	for i in range(10):
+	s.line="Сходка %d×%d · "%sizes+TERRITORIES[int(s.zone)]
+	for i in range(ids.size()):
 		var id:int=ids[i]
 		crowd.release_pair(id)
 		crowd.clear_arena_spectator(id)
@@ -386,13 +395,13 @@ static func tick(crowd: Node,dt: float) -> void:
 			var step_dt:=minf(remain,1.0/60.0)
 			b.step(step_dt)
 			remain-=step_dt
-		for i in range(10):
+		for i in range(s.ids.size()):
 			var a:Dictionary=crowd.agents[int(s.ids[i])]
 			a.pos=b.actors[i].position
 			a.yaw=b.actors[i].rotation.y
 			crowd.profiles[int(s.ids[i])].face_damage=b.actors[i].anatomical_model.face_damage.duplicate()
 		s.left=maxf(0.0,Battle.LIMIT-float(b.clock))
-		s.line="КОМАНДНЫЙ БОЙ 5×5 · Запад %d — %d Восток"%[b.alive(0),b.alive(1)]
+		s.line="КОМАНДНЫЙ БОЙ %d×%d · Запад %d — %d Восток"%[b.team_split,s.ids.size()-b.team_split,b.alive(0),b.alive(1)]
 		if b.finished:
 			var winner:int=b.winner
 			var line:String="Ничья · территория без изменений"
@@ -403,7 +412,8 @@ static func tick(crowd: Node,dt: float) -> void:
 			crowd.persist()
 		return
 	if s.kind=="gather":
-		if s.ids.size()!=10:
+		var split:int=int(s.get("team_split",5))
+		if split<1 or split>5 or s.ids.size()-split<1 or s.ids.size()-split>5:
 			release(crowd,s,"Сходка отменена: состав изменился.")
 			s.next=RETRY_DELAY
 			return
@@ -411,12 +421,12 @@ static func tick(crowd: Node,dt: float) -> void:
 		s.left=maxf(0.0,previous_left-dt)
 		var retry:=floori(previous_left)!=floori(float(s.left))
 		var ready:=0
-		for i in range(10):
-			if gather_member(crowd,int(s.ids[i]),Battle.start_point(field(s),i),field(s),retry): ready+=1
-		s.line="Сходка 5×5 · собрались %d/10 · %s"%[ready,"Западный двор" if field(s).x<0 else "Восточный двор"]
-		if ready==10 and float(s.next)<=0.0:
+		for i in range(s.ids.size()):
+			if gather_member(crowd,int(s.ids[i]),team_start(field(s),i,split,s.ids.size()),field(s),retry): ready+=1
+		s.line="Сходка %d×%d · собрались %d/%d · %s"%[split,s.ids.size()-split,ready,s.ids.size(),"Западный двор" if field(s).x<0 else "Восточный двор"]
+		if ready==s.ids.size() and float(s.next)<=0.0:
 			var b:=Battle.new()
-			b.setup(crowd,crowd.profiles,s.ids,field(s),int(s.serial)+1234)
+			b.setup(crowd,crowd.profiles,s.ids,field(s),int(s.serial)+1234,split)
 			crowd.gang_bout=b
 			for id in s.ids:
 				var a:Dictionary=crowd.agents[int(id)]
@@ -429,7 +439,7 @@ static func tick(crowd: Node,dt: float) -> void:
 			s.serial=int(s.serial)+1
 			s.next=INTERVAL
 			s.left=Battle.LIMIT
-			s.line="КОМАНДНЫЙ БОЙ 5×5 · Запад 5 — 5 Восток"
+			s.line="КОМАНДНЫЙ БОЙ %d×%d"%[split,s.ids.size()-split]
 		elif s.left<=0.0:
 			release(crowd,s,"Сходка сорвалась. Участники не добрались.")
 			s.next=RETRY_DELAY
