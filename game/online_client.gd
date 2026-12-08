@@ -153,7 +153,7 @@ func send(data: Dictionary) -> Error:
 	if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return ERR_CONNECTION_ERROR
 	# State snapshots replace older frames; never queue them behind a slow link.
-	if (str(data.get("type","")) in ["state","npc_update"] or (str(data.get("type",""))=="arena_frame" and int(data.get("event",0))==0)) and peer.get_current_outbound_buffered_amount() > SNAPSHOT_BACKLOG:
+	if (str(data.get("type","")) in ["state","npc_update"] or (str(data.get("type",""))=="party_input" and int(data.get("attack",0))==0 and int(data.get("target",0))==0) or (str(data.get("type",""))=="arena_frame" and int(data.get("event",0))==0)) and peer.get_current_outbound_buffered_amount() > SNAPSHOT_BACKLOG:
 		return ERR_BUSY
 	if str(data.get("type","")) in WORLD_COMMANDS and npc_epoch<0:
 		return ERR_UNAVAILABLE

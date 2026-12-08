@@ -36,6 +36,10 @@ var requested_attack:=0
 var requested_target:=0
 var last_hits:=0
 var last_result: String=""
+var result_published:=false
+var cached_frame:Array=[]
+var cached_status:Array=[]
+var status_clock:=0.0
 var last_party_revision: int=-2
 var local_serial:=0
 var exit_pending:=false
@@ -293,6 +297,10 @@ func enter_bout(slot:int,s:Dictionary)->void:
 	requested_target=0
 	last_hits=0
 	last_result=""
+	result_published=false
+	cached_frame.clear()
+	cached_status.clear()
+	status_clock=0.10
 	exit_pending=false
 	exit_clock=0.0
 	menu.hide()
@@ -383,21 +391,26 @@ func publish()->void:
 		return
 	var frame:Array=battle.frame()
 	var status:Array=battle.status_frame()
+	cached_frame=frame
+	cached_status=status
 	var s:Dictionary=game.arena.slots[match_slot]
 	s.frame=frame
 	s.status=status
 	s.winner=battle.winner
 	var event:int=1 if battle.hits>last_hits else 0
-	if battle.winner!=-2 and last_result.is_empty():
+	if battle.winner!=-2 and not result_published:
 		event=3
 		last_result=result_text(battle.winner)
 	last_hits=battle.hits
 	if online():
 		frame_seq+=1
-		game.online_connection.send({"type":"arena_frame","slot":match_slot,"token":token,"seq":frame_seq,"winner":battle.winner,"frame":frame,"status":status,"event":event})
+		var sent:Error=game.online_connection.send({"type":"arena_frame","slot":match_slot,"token":token,"seq":frame_seq,"winner":battle.winner,"frame":frame,"status":status,"event":event})
+		if sent==OK and event==3:
+			result_published=true
 	elif event>0:
 		s.event=event
 		s.pulse=int(s.get("pulse",0))+1
+		result_published=result_published or event==3
 
 func result_text(winner:int)->String:
 	return "Победа команды!" if winner==0 else ("Поражение команды." if winner==1 else ("Ничья." if winner==-1 else "Бой прерван."))
@@ -407,8 +420,8 @@ func render_status(s:Dictionary)->void:
 	var status:Array=s.get("status",[])
 	if battle!=null:
 		# Local authority uses its live targets, never a delayed echo.
-		frame=battle.frame()
-		status=battle.status_frame()
+		frame=cached_frame
+		status=cached_status
 	var parts:Array=["",""]
 	var own_index:int=-1
 	var own:int=-2 if role()=="guest" else -1
@@ -426,10 +439,11 @@ func render_status(s:Dictionary)->void:
 				var proxy_key:String="%d:%d:%s"%[match_slot,i,token]
 				if game.arena.proxies.has(proxy_key):
 					position=game.arena.proxies[proxy_key].position
-			game.athlete.position=position
-			game.athlete.rotation.y=float(f[3])
-			game.yard.target=position+Vector3.UP*1.15
-	var winner:int=int(s.get("winner",-2))
+			if battle==null:
+				game.athlete.position=position
+				game.athlete.rotation.y=float(f[3])
+				game.yard.target=position+Vector3.UP*1.15
+	var winner:int=battle.winner if battle!=null else int(s.get("winner",-2))
 	var line:String=result_text(winner) if winner!=-2 else str(s.get("mode","")).replace("v"," × ")
 	board_text.text=line+"\nСВОИ: "+str(parts[0])+"\nСОПЕРНИКИ: "+str(parts[1])
 	if own_index>=0 and status.size()==frame.size() and winner==-2:
@@ -510,7 +524,27 @@ func tick(dt:float)->void:
 			game.arena.release(match_slot)
 			end_bout(last_result)
 			return
-	render_status(game.arena.slots[match_slot])
+	# Camera follows the live body or interpolated remote proxy; the compact
+	# text HUD is rebuilt at snapshot frequency rather than every frame.
+	if battle!=null:
+		var own_id:int=-2 if role()=="guest" else -1
+		var own_index:int=battle.ids.find(own_id)
+		if own_index>=0:
+			game.athlete.position=battle.actors[own_index].position
+			game.athlete.rotation.y=battle.actors[own_index].rotation.y
+			game.yard.target=game.athlete.position+Vector3.UP*1.15
+	else:
+		var own_id:int=-2 if role()=="guest" else -1
+		var own_index:int=match_data.get("participants",[]).find(own_id)
+		var proxy_key:String="%d:%d:%s"%[match_slot,own_index,token]
+		if game.arena.proxies.has(proxy_key):
+			game.athlete.position=game.arena.proxies[proxy_key].position
+			game.athlete.rotation.y=game.arena.proxies[proxy_key].rotation.y
+			game.yard.target=game.athlete.position+Vector3.UP*1.15
+	status_clock+=dt
+	if status_clock>=0.08:
+		status_clock=0.0
+		render_status(game.arena.slots[match_slot])
 
 func shutdown()->void:
 	if in_bout():

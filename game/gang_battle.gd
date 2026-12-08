@@ -20,6 +20,10 @@ var human_marks:Dictionary={}
 var human_attacks:Dictionary={}
 var human_targets:Dictionary={}
 var practice:=false
+var velocities:Array[Vector3]=[]
+var dodge_directions:Dictionary={}
+var flank_side:Dictionary={}
+var hit_targets:Dictionary={}
 func team_of(i:int)->int:
 	return 0 if i<team_split else 1
 var profiles:Array=[]
@@ -77,6 +81,7 @@ func setup(parent:Node,roster:Array,selected:Array,c:Vector3,seed_value:int,west
 		actor.anatomical_model.set_face_damage(p.get("face_damage",[]))
 		actor.walk(0.0,0.0,p.growth)
 		actors.append(actor)
+		velocities.append(Vector3.ZERO)
 		targets.append(team_split+(i%(ids.size()-team_split)) if i<team_split else (i-team_split)%team_split)
 		Pose.pose(actor,f,p.growth,0.0,0.0,1.0/60.0,1.0,0.0)
 func alive(t:int)->int:
@@ -116,13 +121,18 @@ func human_move(i:int,j:int)->Vector3:
 	f.set_guard(bool(input.guard))
 	var attack:int=int(human_attacks.get(i,0))
 	human_attacks.erase(i)
-	if attack>0 and j>=0:
-		f.begin(attack)
 	if j<0 or f.state in [F.DOWN,F.KO,F.GETUP]:
 		return Vector3.ZERO
 	var forward:Vector3=(actors[j].position-actors[i].position).normalized()
 	var lateral:Vector3=forward.cross(Vector3.UP).normalized()
-	return (lateral*move.x+forward*move.y).limit_length(1.0)*2.30*f.movement_factor()
+	var direction:Vector3=(lateral*move.x+forward*move.y).limit_length(1.0)
+	if attack>0 and f.begin(attack) and attack==F.DODGE:
+		dodge_directions[i]=direction.normalized() if direction.length_squared()>0.01 else -forward
+	if f.state==F.DODGE:
+		direction=Vector3(dodge_directions.get(i,-forward))
+	else:
+		dodge_directions.erase(i)
+	return direction*2.30*f.movement_factor()
 
 func target_for(i:int)->int:
 	var f:F=fighters[i]
@@ -205,6 +215,58 @@ func resolve(i:int,j:int,info:Dictionary,contacts:Array,dt:float)->void:
 			if out in ["hit","block"]: Pose.react(target,float(f.side),action==F.HEAVY,out=="block")
 		break
 	if float(info.age)+dt>=Contact.active_window(action,float(info.contact),float(info.duration)).y: f.physical_resolved=true
+# Group engagements need lateral space. A second attacker circles to the
+# opposite side instead of chasing the exact same point as their teammate.
+func coordinated_move(i:int,j:int,m:Vector3)->Vector3:
+	if not practice or fighters[i].state!=F.IDLE or fighters[i].guarding:
+		return m
+	var primary:int=-1
+	var closest:float=INF
+	for k in range(ids.size()):
+		if team_of(k)!=team_of(i) or int(targets[k])!=j or fighters[k].state in [F.KO,F.DOWN,F.GETUP]:
+			continue
+		var distance:float=actors[k].position.distance_to(actors[j].position)
+		if distance<closest:
+			closest=distance
+			primary=k
+	if primary<0 or primary==i:
+		return m
+	var radial:Vector3=actors[i].position-actors[j].position
+	var other:Vector3=actors[primary].position-actors[j].position
+	if radial.length()<0.01 or other.length()<0.01:
+		return m
+	if radial.normalized().dot(other.normalized())<0.25 or radial.length()>2.2:
+		return m
+	var side:float=float(flank_side.get(i,1.0 if i%2==0 else -1.0))
+	flank_side[i]=side
+	var orbit:Vector3=Vector3.UP.cross(radial.normalized())*side
+	return (m*0.52+orbit*1.12).limit_length(2.05)
+
+func separate_group(dt:float)->void:
+	# Symmetric Jacobi correction removes update-order bias and allows
+	# backing away even when surrounded. Never push a downed body upright.
+	for iteration in range(2):
+		var corrections:Array[Vector3]=[]
+		corrections.resize(ids.size())
+		corrections.fill(Vector3.ZERO)
+		for i in range(ids.size()):
+			if fighters[i].state in [F.KO,F.DOWN,F.GETUP]:
+				continue
+			for j in range(i+1,ids.size()):
+				if fighters[j].state in [F.KO,F.DOWN,F.GETUP]:
+					continue
+				var delta:Vector3=actors[i].position-actors[j].position
+				delta.y=0.0
+				var length:float=delta.length()
+				if length>=0.76:
+					continue
+				var normal:Vector3=delta/length if length>0.0001 else Vector3.RIGHT.rotated(Vector3.UP,float(i+j))
+				var correction:Vector3=normal*minf(0.76-length,dt*4.0)*0.5
+				corrections[i]+=correction
+				corrections[j]-=correction
+		for i in range(ids.size()):
+			actors[i].position=center+(actors[i].position+corrections[i]-center).limit_length(field_radius)
+
 func step(dt:float)->void:
 	if finished: return
 	clock+=dt
@@ -231,6 +293,7 @@ func step(dt:float)->void:
 		elif j>=0 and f.state!=F.KO:
 			var b:Node3D=actors[j]
 			m=brains[i].step(dt,f,fighters[j],a.position,b.position,center,field_radius,a.position.distance_to(b.position))*2.05*f.movement_factor()
+			m=coordinated_move(i,j,m)
 		moves.append(m)
 		before.append(Contact.snapshot(a,f.guarding))
 		info.append(Contact.action_info(f))
@@ -242,19 +305,27 @@ func step(dt:float)->void:
 		if j>=0 and f.state not in [F.DOWN,F.KO,F.GETUP]:
 			var direction:Vector3=actors[j].position-old
 			a.rotation.y=rotate_toward(a.rotation.y,atan2(-direction.x,-direction.z),dt*10.0)
-			var next:Vector3=center+(old+Vector3(moves[i])*dt-center).limit_length(field_radius)
+			var movement:Vector3=moves[i]
+			if practice:
+				velocities[i]=velocities[i].move_toward(movement,dt*(12.0 if f.state==F.DODGE else 8.5))
+				movement=velocities[i]
+			var next:Vector3=center+(old+movement*dt-center).limit_length(field_radius)
 			for k in range(ids.size()):
-				if k==i or fighters[k].state==F.KO: continue
+				if practice or k==i or fighters[k].state==F.KO: continue
 				var gap:Vector3=next-actors[k].position
 				if gap.length()<0.73:
 					var away:=gap.normalized() if gap.length_squared()>0.0001 else Vector3(1 if i%2==0 else -1,0,0)
 					next+=away*minf(0.73-gap.length(),dt*2.5)
 			a.position=center+(next-center).limit_length(field_radius)
+		if practice and f.state in [F.KO,F.DOWN,F.GETUP]:
+			velocities[i]=Vector3.ZERO
 		speed.append(old.distance_to(a.position)/maxf(dt,0.0001))
 		if f.state==F.DOWN and f.age>=0.76:
 			var rag=a.get_meta("combat_ragdoll",null)
 			f.ko_landed=rag!=null and rag.landed
 		f.tick(dt)
+	if practice:
+		separate_group(dt)
 	for i in range(ids.size()):
 		Pose.pose(actors[i],fighters[i],profiles[i].growth,clock,float(speed[i]),dt,1.0,0.0,aim(i,int(targets[i])))
 	var after:Array=[]
@@ -262,7 +333,23 @@ func step(dt:float)->void:
 	for i in range(ids.size()):
 		var j:int=targets[i]
 		if j>=0 and not info[i].is_empty() and fighters[i].state!=F.KO:
-			resolve(i,j,info[i],Contact.contacts(info[i],before[i],after[i],before[j],after[j],dt),dt)
+			if not practice:
+				resolve(i,j,info[i],Contact.contacts(info[i],before[i],after[i],before[j],after[j],dt),dt)
+				continue
+			# One physical strike can connect with the first enemy intersecting
+			# its swept fist, even if they intercept the selected opponent.
+			var first:int=j
+			var earliest:float=INF
+			var contacts:Array=[]
+			for k in range(ids.size()):
+				if team_of(k)==team_of(i) or fighters[k].state in [F.KO,F.DOWN,F.GETUP] or actors[i].position.distance_to(actors[k].position)>2.0:
+					continue
+				var candidates:Array=Contact.contacts(info[i],before[i],after[i],before[k],after[k],dt)
+				if not candidates.is_empty() and float(candidates[0].get("t",1.0))<earliest:
+					earliest=float(candidates[0].get("t",1.0))
+					first=k
+					contacts=candidates
+			resolve(i,first,info[i],contacts,dt)
 	var west:=alive(0)
 	var east:=alive(1)
 	if west==0 or east==0 or clock>=LIMIT:

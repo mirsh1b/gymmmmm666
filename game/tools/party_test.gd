@@ -69,6 +69,8 @@ func _run()->void:
 			var j:int=b.target_for(i)
 			check(j<0 or b.team_of(i)!=b.team_of(j),"No friendly targeting")
 		check(b.frame().size()==b.status_frame().size(),"Frame and health/target state agree")
+		for i in range(b.ids.size()):
+			check(b.actors[i].position.distance_to(b.center)<=b.field_radius+0.001,"Fighters stay inside reserved ring")
 		for i in range(b.team_split,b.ids.size()):
 			b.fighters[i].state=F.KO
 			b.fighters[i].health=0.0

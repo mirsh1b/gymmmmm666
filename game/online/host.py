@@ -684,7 +684,7 @@ class World:
     def arena_expire(self, now: float) -> bool:
         changed=False
         for i,s in enumerate(self.arena_slots):
-            if s and (now-s["seen"]>ARENA_LEASE or s["owner"] not in self.npc_members or (s["kind"]=="party" and any(r not in self.npc_members for r in s["members"]))):
+            if s and (now-s["seen"]>ARENA_LEASE or s["owner"] not in self.npc_members or (s["kind"]=="party" and any(r not in self.npc_members or r not in self.states for r in s["members"]))):
                 self.arena_slots[i]={}
                 changed=True
         if changed:
@@ -846,7 +846,7 @@ class World:
         elif action=="start":
             mode=data.get("mode")
             sizes={"1v2":(1,2),"2v2":(2,2),"2v3":(2,3)}
-            if not isinstance(mode,str) or mode not in sizes or not self.party_available(role):
+            if not isinstance(mode,str) or mode not in sizes or not self.party_available(role) or p["invite"]==role:
                 return False,"Режим недоступен."
             members=[role]
             if role in p["members"]:
@@ -869,7 +869,7 @@ class World:
                 reserved=gang.get("ids",[]) if gang.get("kind") in ("gather","battle") else []
                 for i in ids:
                     a=self.npc_checkpoint[i]
-                    if i in reserved or a.get("talk_role") or a.get("away") or a.get("gang_fighting") or a.get("arena_fighting") or a.get("challenge") or a.get("station",-1)>=0 or a.get("phase") not in ("rest","social","social_walk"):
+                    if i in reserved or a.get("talk_role") or a.get("away") or a.get("gang_fighting") or a.get("arena_fighting") or a.get("challenge") or a.get("station",-1)>=0 or a.get("phase") not in ("rest","social","social_walk") or a.get("social_kind") in ("chat","chat_wait","argument","arena_prepare","invite") or a.get("arena_ring",-1)>=0:
                         return False,"NPC уже занят. Повтори вызов."
             slot=next((i for i,s in enumerate(self.arena_slots) if not s),-1)
             if slot<0:
@@ -992,6 +992,8 @@ class World:
             if role == active_role or now-self.player_last_state.get(role, now) < PLAYER_LEASE_SECONDS:
                 continue
             await self.broadcast(self.forget_player(role), role)
+            if self.party_disconnect(role):
+                await self.broadcast(self.party_packet())
 
     async def maintain_world(self, role: str, now: float) -> None:
         await self.expire_player_states("", now)
