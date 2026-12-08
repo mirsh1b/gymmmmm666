@@ -12,6 +12,10 @@ uniform bool injury_blood_visible = true;
 uniform bool pants = false;
 uniform int pants_pattern = 0;
 uniform vec4 pants_color : source_color = vec4(0.1,0.1,0.1,1.0);
+uniform vec4 npc_skin = vec4(1.0);
+uniform int beard_style = 0;
+uniform vec4 beard_color : source_color = vec4(0.15,0.10,0.08,1.0);
+uniform float beard_density = 1.0;
 varying vec3 rest_point;
 varying float local_growth;
 
@@ -98,7 +102,7 @@ void fragment() {
 	float z = p.z;
 	float maturity = smoothstep(0.10,0.85,local_growth);
 	float defined = smoothstep(0.08,0.78,local_growth);
-	vec3 skin = COLOR.rgb;
+	vec3 skin = COLOR.rgb * npc_skin.rgb;
 	float height_field = 0.0;
 	float vein_core = 0.0;
 	float vein_highlight = 0.0;
@@ -131,6 +135,31 @@ void fragment() {
 			skin += vec3(0.028,0.019,0.012)*vein_highlight;
 			height_field += vein_core*0.00135;
 		}
+	}
+	float beard = 0.0;
+	if (beard_style>0 && y>1.538 && y<1.678 && z < -0.035) {
+		float face_front = 1.0-smoothstep(-0.088,-0.044,z);
+		float chin = (1.0-smoothstep(0.027,0.050,x))*smoothstep(1.542,1.558,y)*(1.0-smoothstep(1.595,1.604,y));
+		float jaw = smoothstep(1.543,1.558,y)*(1.0-smoothstep(1.588+0.85*x,1.598+0.85*x,y))*face_front;
+		float cheek = smoothstep(0.032,0.047,x)*(1.0-smoothstep(0.074,0.084,x))*smoothstep(1.56,1.58,y)*(1.0-smoothstep(1.648,1.667,y))*face_front;
+		float moustache = (1.0-smoothstep(0.032,0.041,x))*smoothstep(1.611+0.17*x,1.616+0.17*x,y)*(1.0-smoothstep(1.628,1.635,y))*face_front;
+		float lip = bell(y,1.607,0.009)*(1.0-smoothstep(0.025,0.036,x));
+		float full = max(max(chin,jaw),max(cheek,moustache));
+		if (beard_style==1) beard=full*0.49;
+		else if (beard_style==2) beard=max(max(chin,jaw),max(cheek*0.83,moustache));
+		else if (beard_style==3 || beard_style==9) beard=full;
+		else if (beard_style==4) beard=max(chin,moustache*0.93);
+		else if (beard_style==5) beard=moustache;
+		else if (beard_style==6) beard=max(moustache,max(chin, jaw*(1.0-smoothstep(0.039,0.061,x))*0.85));
+		else if (beard_style==7) beard=max(jaw*(1.0-smoothstep(1.579+0.72*x,1.590+0.72*x,y)),cheek*0.60);
+		else if (beard_style==8) beard=max(chin*(1.0-smoothstep(0.018,0.030,x)),moustache);
+		beard=clamp(beard*(1.0-lip)*beard_density,0.0,1.0);
+		vec3 sample_p = p*vec3(1600.0,560.0,1400.0);
+		float fine = 1.0-smoothstep(0.40,1.40,max(length(dFdx(sample_p)),length(dFdy(sample_p))));
+		float strands = sin(sample_p.x+sin(sample_p.z)*1.8+0.65*sin(sample_p.y))*sin(sample_p.z+sample_p.y*0.38);
+		vec3 hair_color = beard_color.rgb*(0.84+0.20*strands*fine);
+		skin=mix(skin,hair_color,beard);
+		height_field += beard*strands*fine*0.00022;
 	}
 	float micro = 0.0;
 	if (detail_level>=3) {
@@ -173,7 +202,8 @@ void fragment() {
 	ALBEDO = skin;
 	ROUGHNESS = clamp(0.75-0.13*maturity-0.17*visible_pump-0.04*vein_core+micro*0.025,0.43,0.85);
 	ROUGHNESS=mix(ROUGHNESS,0.42,injury_wet*0.55);
-	SPECULAR = 0.27+0.10*visible_pump;
+	SPECULAR = mix(0.27+0.10*visible_pump,0.14,beard);
+	ROUGHNESS = mix(ROUGHNESS,0.94,beard);
 	if (pants && y < 0.80 && y > 0.085) {
 		float seam = 1.0-smoothstep(0.003,0.010,abs(x-0.155));
 		NORMAL = n;

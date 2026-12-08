@@ -12,6 +12,7 @@ var hair_material: StandardMaterial3D
 var brow_material: StandardMaterial3D
 var eye_material: ShaderMaterial
 var ready_for_style: bool = false
+var brow_nodes: Array[MeshInstance3D]=[]
 
 func read_json(path: String) -> Variant:
 	var file: FileAccess = FileAccess.open(DATA_DIR+path,FileAccess.READ)
@@ -83,9 +84,29 @@ func make_brow(strip: Array) -> void:
 	var mesh: ArrayMesh = ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	var brow: MeshInstance3D = MeshInstance3D.new()
+	var center:=mesh.get_aabb().get_center()
+	for i in range(vertices.size()):
+		vertices[i]-=center
+	arrays[Mesh.ARRAY_VERTEX]=vertices
+	mesh=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	brow.position=center
+	brow.set_meta("neutral_position",center)
+	brow_nodes.append(brow)
 	brow.mesh = mesh
 	brow.material_override = brow_material
 	add_child(brow)
+
+func set_face(f: Dictionary) -> void:
+	var color: Color=f.get("hair",Color("#392a24"))
+	brow_material.albedo_color=color
+	hair_material.albedo_color=Color.WHITE if f.is_empty() else color.lightened(0.65)
+	eye_material.set_shader_parameter("npc_iris",not f.is_empty())
+	eye_material.set_shader_parameter("iris_tint",f.get("iris",Color("#77502d")))
+	for brow in brow_nodes:
+		brow.scale.y=float(f.get("brow",1.0))
+		var pos: Vector3=brow.get_meta("neutral_position")
+		brow.position=pos+Vector3(0,float(f.get("brow_raise",0.0)),0)
 
 func load_hair(style: int) -> ArrayMesh:
 	if hair_meshes.has(style):
