@@ -7,6 +7,7 @@ uniform int detail_level : hint_range(0,3) = 2;
 uniform bool veins_enabled = true;
 uniform float pump : hint_range(0.0,1.0) = 0.0;
 uniform bool pants = false;
+uniform int pants_pattern = 0;
 uniform vec4 pants_color : source_color = vec4(0.1,0.1,0.1,1.0);
 varying vec3 rest_point;
 varying float local_growth;
@@ -145,7 +146,13 @@ void fragment() {
 	if (pants && y < 0.80 && y > 0.085) {
 		float seam = 1.0-smoothstep(0.003,0.010,abs(x-0.155));
 		NORMAL = n;
-		ALBEDO = pants_color.rgb * (1.0-0.13*seam);
+		vec3 cloth = pants_color.rgb * (1.0-0.13*seam);
+		float side_line = stripe(x-(0.207+0.07*(0.6-y)),0.010);
+		float cuff = 1.0-smoothstep(0.11,0.16,y);
+		if (pants_pattern==1) cloth = mix(cloth,vec3(0.73),side_line*0.85);
+		if (pants_pattern==4) cloth *= 0.88+0.12*sin(y*76.0+x*42.0);
+		if (pants_pattern==5) cloth = mix(cloth,vec3(0.61,0.42,0.17),side_line*0.9);
+		ALBEDO = mix(cloth,cloth*0.67,cuff*0.75);
 		ROUGHNESS = 0.94;
 		SPECULAR = 0.12;
 	}

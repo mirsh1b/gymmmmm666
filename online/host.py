@@ -52,7 +52,8 @@ def number(value: object, low: float, high: float) -> bool:
 def clean_outfit(value: object) -> list:
     if not isinstance(value, list) or len(value) != 4:
         return [0, 0, 0, 0]
-    return [int(v) if number(v, 0, 3) and int(v) == v else 0 for v in value]
+    # Four stable categories, indices 0..9 in cosmetic_catalog.gd.
+    return [int(v) if number(v, 0, 9) and int(v) == v else 0 for v in value]
 
 
 def valid_save(data: object) -> bool:

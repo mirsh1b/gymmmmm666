@@ -189,7 +189,7 @@ func set_hairstyle(value: int) -> void:
 	hairstyle = clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
 	if is_instance_valid(head_accessories):
 		head_accessories.set_hairstyle(hairstyle)
-		if int(outfit[2]) > 0:
+		if int(outfit[2]) in Cosmetics.CAP_HAIR_HIDDEN:
 			head_accessories.hair.hide()
 
 func set_outfit(value: Variant) -> void:
@@ -197,11 +197,14 @@ func set_outfit(value: Variant) -> void:
 	if not loaded:
 		return
 	var cloth_color: Color = Cosmetics.COLORS[0][int(outfit[0])]
-	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants",int(outfit[0]) >= 2)
+	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants",int(outfit[0]) in Cosmetics.LONG_BOTTOMS)
+	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants_pattern",Cosmetics.BOTTOM_PATTERNS[int(outfit[0])])
 	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants_color",cloth_color)
 	(material_slots[1] as ShaderMaterial).set_shader_parameter("fabric_color",cloth_color)
+	(material_slots[1] as ShaderMaterial).set_shader_parameter("pattern",Cosmetics.BOTTOM_PATTERNS[int(outfit[0])])
 	(material_slots[2] as ShaderMaterial).set_shader_parameter("fabric_color",Cosmetics.COLORS[1][int(outfit[1])])
 	(material_slots[2] as ShaderMaterial).set_shader_parameter("accent",int(outfit[1]) >= 2)
+	(material_slots[2] as ShaderMaterial).set_shader_parameter("pattern",Cosmetics.SHOE_PATTERNS[int(outfit[1])])
 	cosmetic_head.set_items(int(outfit[2]),int(outfit[3]))
 	set_hairstyle(hairstyle)
 

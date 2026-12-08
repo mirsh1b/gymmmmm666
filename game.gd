@@ -2427,6 +2427,7 @@ func build_wardrobe(root: Control) -> void:
 	var menu := hud_scroll(wardrobe_shell)
 	label(menu,"ШКАФЧИК",23)
 	label(menu,"ВНЕШНОСТЬ  /  НАГРАДЫ",12)
+	label(menu,"Открытый торс · одежда и аксессуары",12)
 	wardrobe_title = label(menu,"Причёска",14)
 	hair_select = OptionButton.new()
 	for title in HeadAccessories.STYLE_NAMES:
@@ -2454,7 +2455,7 @@ func refresh_outfit_options() -> void:
 	for category in range(4):
 		var choice := outfit_selects[category]
 		choice.clear()
-		for item in range(4):
+		for item in range(Cosmetics.item_count(category)):
 			var allowed := Cosmetics.available(category,item,done)
 			choice.add_item(str(Cosmetics.ITEMS[category][item]) if allowed else "🔒 " + str(Cosmetics.ITEMS[category][item]) + " · " + Cosmetics.condition(category,item),item)
 			choice.set_item_disabled(item,not allowed)

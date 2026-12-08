@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import World, clean_plates
+from host import World, clean_plates, clean_outfit
 
 BUILD = "a" * 40
 
@@ -20,6 +20,14 @@ async def until(ws, kind):
         if data.get("type") == kind:
             return data
     raise AssertionError(f"Missing message: {kind}")
+
+
+class OutfitTest(unittest.TestCase):
+    def test_expanded_catalog(self):
+        self.assertEqual(clean_outfit([9, 8, 7, 6]), [9, 8, 7, 6])
+        self.assertEqual(clean_outfit([10, -1, True, 4.5]), [0, 0, 0, 0])
+        self.assertEqual(clean_outfit([2, 1, 3, 0]), [2, 1, 3, 0])
+        self.assertEqual(clean_outfit([8]), [0, 0, 0, 0])
 
 
 class PlateTest(unittest.TestCase):
@@ -66,10 +74,10 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await duplicate.close()
         self.assertEqual(len(self.world.peers), 2)
         state = [1,0,2,0,1,0,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,3,0]
-        await host.send_json({"type":"state","state":state,"outfit":[2,1,3,0]})
+        await host.send_json({"type":"state","state":state,"outfit":[5,8,7,4]})
         received = await until(guest, "state")
         self.assertEqual(received["state"], state)
-        self.assertEqual(received["outfit"], [2,1,3,0])
+        self.assertEqual(received["outfit"], [5,8,7,4])
         self.assertEqual(received["role"], "host")
         # Respect the server 35 ms packet rate limit.
         await asyncio.sleep(.06)
