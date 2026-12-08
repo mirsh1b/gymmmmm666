@@ -1,0 +1,79 @@
+name: Ready-to-play Windows package
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ready-windows.yml'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build embedded co-op server
+        shell: pwsh
+        run: |
+          python -m pip install -r online/requirements.txt "pyinstaller>=6.10,<7"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m PyInstaller --noconfirm --clean --onefile --noconsole --name DvorServer --paths online online/embedded_host.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:DVOR_TEST_HELPER = (Resolve-Path dist/DvorServer.exe).Path
+          Push-Location online
+          python -m unittest -v test_embedded_host test_native_mode test_arena
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+      - name: Install pinned Godot and export template
+        shell: pwsh
+        run: |
+          $base = "https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable"
+          curl.exe -fL --retry 3 "$base/Godot_v4.4.1-stable_win64.exe.zip" -o "$env:RUNNER_TEMP/godot.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive "$env:RUNNER_TEMP/godot.zip" "$env:RUNNER_TEMP/godot" -Force
+          $engine = Get-ChildItem "$env:RUNNER_TEMP/godot" -Filter "*_console.exe" -Recurse | Select-Object -First 1
+          if (-not $engine) { throw "Missing Godot console executable" }
+          "GODOT_EXE=$($engine.FullName)" >> $env:GITHUB_ENV
+          curl.exe -fL --retry 3 "$base/Godot_v4.4.1-stable_export_templates.tpz" -o "$env:RUNNER_TEMP/templates.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive "$env:RUNNER_TEMP/templates.zip" "$env:RUNNER_TEMP/templates" -Force
+          $target = Join-Path $env:APPDATA "Godot/export_templates/4.4.1.stable"
+          New-Item -ItemType Directory -Force $target | Out-Null
+          Copy-Item "$env:RUNNER_TEMP/templates/templates/windows_release_x86_64.exe" $target
+      - name: Import, export and smoke-test actual executable
+        shell: pwsh
+        run: |
+          Set-Content -Encoding ascii desktop_version.txt $env:GITHUB_SHA
+          New-Item -ItemType Directory -Force ready-dist | Out-Null
+          & $env:GODOT_EXE --headless --editor --path . --import 2>&1 | Tee-Object import.log
+          if ($LASTEXITCODE -ne 0 -or (Select-String import.log -Pattern 'SCRIPT ERROR:|Parse Error:')) { throw "Godot import failed" }
+          & $env:GODOT_EXE --headless --path . --export-release "Windows PC" ready-dist/Dvor.exe 2>&1 | Tee-Object export.log
+          if ($LASTEXITCODE -ne 0 -or (Select-String export.log -Pattern 'SCRIPT ERROR:|Parse Error:|ERROR:')) { throw "Godot export failed" }
+          if (-not (Test-Path ready-dist/Dvor.exe)) { throw "Missing Windows executable" }
+          Copy-Item dist/DvorServer.exe ready-dist/
+          Copy-Item desktop_version.txt ready-dist/version.txt
+          Copy-Item START_GAME.cmd ready-dist/
+          Copy-Item docs/PC_EDITION.md ready-dist/README.md
+          $log = Join-Path $PWD "startup.log"
+          $p = Start-Process -FilePath (Resolve-Path ready-dist/Dvor.exe) -ArgumentList @('--headless','--quit-after','90','--log-file',('"' + $log + '"')) -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Boot timed out" }
+          if ($p.ExitCode -ne 0 -or -not (Test-Path $log) -or (Select-String $log -Pattern 'SCRIPT ERROR:|Parse Error:|ERROR:')) { throw "Packaged game failed startup" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DVOR-Ready-Windows-x64
+          path: ready-dist/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DVOR-build-diagnostics
+          path: |
+            import.log
+            export.log
+            startup.log
+          if-no-files-found: ignore
