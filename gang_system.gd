@@ -122,6 +122,15 @@ static func description(s: Dictionary,ps: Array,role: String,id: int) -> String:
 	return "\n".join(lines)
 static func active(crowd: Node) -> bool:
 	return crowd.authority and not crowd.agents.is_empty() and str(crowd.agents[0].get("gang_state",{}).get("kind",""))=="contest"
+static func reserved(crowd: Node,id: int) -> bool:
+	return active(crowd) and id in state(crowd).ids
+static func patrol_point(crowd: Node,id: int) -> Variant:
+	var t:=team(crowd.profiles[id])
+	if t<0 or reserved(crowd,id): return null
+	var s:=state(crowd)
+	var zone:=int(s.serial+id)%3
+	if owner(s,zone)!=t: return null
+	return POINTS[zone]+Vector3(float(id%3-1)*1.8,0,2.0)
 static func finish(s: Dictionary,line: String) -> void:
 	s.kind=""
 	s.left=0.0
@@ -131,7 +140,7 @@ static func finish(s: Dictionary,line: String) -> void:
 	s.line=line
 static func pair(s: Dictionary) -> Array:
 	if s.kind!="contest" or s.ids.size()!=4 or s.scores.size()!=2: return []
-	var round_index:=s.scores.find(-1.0)
+	var round_index: int=s.scores.find(-1.0)
 	if round_index<0: return []
 	return [int(s.ids[round_index]),int(s.ids[2+round_index])]
 static func record_bout(crowd: Node,ids: Array,winner: int) -> void:
@@ -139,7 +148,7 @@ static func record_bout(crowd: Node,ids: Array,winner: int) -> void:
 	var s:=state(crowd)
 	var expected:=pair(s)
 	if expected.size()!=2 or ids.size()!=2 or winner not in ids or not (ids[0] in expected and ids[1] in expected): return
-	var index:=s.scores.find(-1.0)
+	var index: int=s.scores.find(-1.0)
 	s.scores[index]=float(team(crowd.profiles[winner]))
 	if s.scores.has(-1.0):
 		s.line="Командный бой 1/2 · победил "+TEAMS[int(s.scores[0])]
@@ -173,6 +182,7 @@ static func tick(crowd: Node,dt: float) -> void:
 		var arena: Node=game.arena
 		var current:=pair(s)
 		if current.size()!=2 or arena.free_slot()<0 or not arena.travel_pair.is_empty() or not arena.pending.is_empty() or game.fight_league.waiting_for_pairs(): return
+		if arena.npc_slot(current[0])>=0 or arena.npc_slot(current[1])>=0: return
 		var candidates: Array=arena.npc_candidates()
 		if current[0] in candidates and current[1] in candidates:
 			arena.plan_travel(current)
