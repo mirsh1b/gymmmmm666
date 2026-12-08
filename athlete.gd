@@ -151,7 +151,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var ankles: Array = []
 	var hands: Array = []
 	for side in [-1, 1]:
-		var stride := side * swing
+		var stride: float = float(side) * swing
 		knees.append(hip + Vector3(side * 0.105, -0.43, -stride * 0.15))
 		ankles.append(Vector3(side * 0.105, 0.085 + maxf(0.0, -stride) * 0.10, -stride * 0.30))
 		hands.append(shoulder + Vector3(side * 0.27, -0.61, stride * 0.19))
