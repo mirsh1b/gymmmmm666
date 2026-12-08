@@ -943,7 +943,7 @@ class World:
                                     # Storage failure must not stop live world delivery.
                                     self.npc_saved_at = time.monotonic()
                                     print("World checkpoint save failed:", exc, flush=True)
-                            await self.broadcast(self.npc_packet(), skip=role, replaceable=True)
+                            await self.broadcast(self.npc_packet(), replaceable=True)
                         elif time.monotonic()-last_world_error>=5.0:
                             last_world_error=time.monotonic()
                             parts = ", ".join(label for label, ok in (("profiles", profiles_ok), ("states", states_ok), ("checkpoint", checkpoint_ok)) if not ok)
