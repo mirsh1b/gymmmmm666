@@ -304,6 +304,9 @@ static func aim_strike(p: Dictionary,fighter,target: Vector3) -> void:
 			var arm: int=Fighter.FinishStyles.arm(fighter.finish_variant,strike)
 			var fist: Vector3=p.hands[arm]
 			p.hands[arm]=fist+(target-fist).limit_length(0.30)*weight
+			var aim_axis: Vector3=(target-Vector3(p.shoulder)).normalized()
+			if aim_axis.length_squared()>0.001:
+				p.gait.hand_axes[arm]=Vector3(p.gait.hand_axes[arm]).lerp(aim_axis,0.28*weight).normalized()
 		return
 	var t:=clip_time(fighter)
 	var w:=smoothstep(0.18,0.45,t)*(1.0-smoothstep(0.49,0.76,t))
