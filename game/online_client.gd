@@ -660,7 +660,7 @@ func handle_packet(data: Dictionary) -> void:
 			roster_changed.emit()
 		"saved":
 			var op := int(data.get("op",-1))
-			if not acknowledge_save(op,int(data.get("slot",-1)),int(data.get("revision",-1)))
+			if not acknowledge_save(op,int(data.get("slot",-1)),int(data.get("revision",-1))):
 				return
 			if pending_operations.is_empty():
 				retries=0
