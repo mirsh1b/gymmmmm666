@@ -122,14 +122,6 @@ func set_social(data: Dictionary) -> void:
 	visible=not bool(data.get("away",false))
 	if is_instance_valid(social_prop) and (not visible or str(data.get("phase",""))!="social"):
 		social_prop.hide()
-	var kind: String=str(data.get("social_kind",""))
-	if not kind.is_empty() and str(data.get("phase","")) in ["social","social_walk"]:
-		var caption: String=preload("res://npc_social.gd").activity_label(kind)
-		if float(data.get("speech_left",0.0))>0.0:
-			caption=str(data.get("speech",""))
-		tag.text=tag.text.split("\n")[0]+"\n"+caption.substr(0,64)
-	elif float(data.get("speech_left",0.0))>0.0:
-		tag.text=tag.text.split("\n")[0]+"\n"+str(data.get("speech","")).substr(0,64)
 
 func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false) -> void:
 	npc=true
@@ -146,12 +138,17 @@ func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, dir
 	else:
 		activity = " · отдых" if float(value[16])<0.1 else ""
 	var title := athlete_name + "\n" + specialty + activity
+	var kind: String=str(social_state.get("social_kind",""))
+	if not kind.is_empty() and str(social_state.get("phase","")) in ["social","social_walk"]:
+		title=athlete_name+"\n"+preload("res://npc_social.gd").activity_label(kind)
+	if float(social_state.get("speech_left",0.0))>0.0:
+		title=athlete_name+"\n"+str(social_state.get("speech","")).substr(0,64)
 	if tag.text != title:
 		tag.text = title
 	if tag.font_size != 34:
 		tag.font_size = 34
 	var label_y := 2.95 if int(value[4])==1 and int(value[5]) in [0,2,3,4,7,8,9] else 2.1
-	tag.position.y = label_y
+	tag.position.y = 1.55 if kind=="sit" and str(social_state.get("phase",""))=="social" else label_y
 
 func apply_social_pose(dt: float,muscles: Array) -> void:
 	var kind: String=str(social_state.get("social_kind",""))

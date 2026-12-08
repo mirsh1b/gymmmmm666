@@ -400,7 +400,9 @@ class World:
                         if state is not None:
                             last_state = now
                             station = station_for(state,data.get("station"))
-                            if station >= 0 and (station in (sid for other,sid in self.player_stations.items() if other != role) or (station != self.player_stations.get(role,-1) and station in self.npc_stations)):
+                            contest=self.npc_checkpoint[0].get("duel_state",{}) if len(self.npc_checkpoint)==5 else {}
+                            reserved=contest.get("phase") in ("ready","player") and contest.get("station")==station and contest.get("role")!=role
+                            if station >= 0 and (reserved or station in (sid for other,sid in self.player_stations.items() if other != role) or (station != self.player_stations.get(role,-1) and station in self.npc_stations)):
                                 await ws.send_json({"type":"station_denied","station":station})
                                 continue
                             self.player_stations[role] = station
@@ -437,7 +439,7 @@ class World:
                             packet.update(id=ident,ex=ex,kg=kg,shared=data.get("shared",False))
                         elif action=="begin":
                             station=data.get("station")
-                            valid=type(station) is int and 0<=station<=5
+                            valid=type(station) is int and 0<=station<=5 and state is not None
                             packet["station"]=station
                         elif action=="submit":
                             ex,kg,grip,reps,hold=(data.get(k) for k in ("ex","kg","grip","reps","hold"))
@@ -445,7 +447,7 @@ class World:
                             packet.update(ex=ex,kg=kg,grip=grip,reps=reps,hold=hold)
                         elif action in ("cancel","dismiss"):
                             valid=True
-                        if valid and now-last_duel>=0.05:
+                        if valid and (action!="request" or now-last_duel>=0.5):
                             last_duel=now
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:

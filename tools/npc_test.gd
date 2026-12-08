@@ -136,6 +136,14 @@ func _run() -> void:
 	remote.set_npc_snapshot(next,"Test","NPC")
 	remote._process(1.0/60.0)
 	check(remote.visual_height>0.0 and remote.visual_height<1.0,"Network pose interpolates")
+	var idle: Array=snapshot.duplicate(true)
+	idle[4]=0
+	remote.set_social({"phase":"social","social_kind":"phone","social_time":1.0,"away":false})
+	remote.set_npc_snapshot(idle,"Test","NPC")
+	remote._process(0.1)
+	check(is_instance_valid(remote.social_prop) and remote.social_prop.visible,"Phone is visible only during social pose")
+	remote.set_social({"phase":"away","away":true})
+	check(not remote.visible and not remote.social_prop.visible,"Absent NPC and prop hidden")
 	remote.queue_free()
 	await process_frame
 	var speaker: Dictionary=Train.create_roster()[0]
@@ -179,6 +187,11 @@ func _run() -> void:
 	check(Crowd.score(4,0,3.29)==3.2,"Continuous hold score")
 	check(float(match_crowd.profiles[0].relations.solo.wins)==1.0,"Duel result updates memory exactly once")
 	match_crowd.duel.clear()
+	check(match_crowd.start_world_duel(0,0,0.0,[],true,"guest").is_empty(),"Remote participant can own shared session")
+	check(match_crowd.duel.is_empty() and match_crowd.world_duel_active(),"Other player UI remains independent")
+	check(match_crowd.checkpoint_data()[0].duel_state.role=="guest","Contest owner replicated")
+	match_crowd.cancel_world_duel()
+	match_crowd.world_duel.clear()
 	var visitor: Dictionary=match_crowd.agents[1]
 	visitor.phase="rest"
 	visitor.visit_left=0.0
