@@ -61,6 +61,17 @@ func test_ui_layout(game: Node) -> void:
 		check(game.world_clean and not game.world_context.visible and not game.hud_tools.visible,"Clean mode hides exploration chrome")
 		game.toggle_world_clean()
 		check(game.world_context.visible and game.hud_tools.visible,"Clean mode restores exploration controls")
+		game.toggle_district_atlas()
+		check(game.district_atlas.visible and not game.hud_tools.visible and game.yard.camera_input_blocked,"District atlas owns modal input")
+		var original: Vector3=game.athlete.position
+		var mapped: Vector2=game.district_atlas.project_point(original)
+		check(game.district_atlas.unproject_point(mapped).distance_to(Vector3(original.x,0,original.z))<0.01,"Atlas coordinates round-trip")
+		game.district_atlas.route_zone="boxing"
+		game.toggle_district_atlas()
+		game.refresh_hud()
+		check(game.world_waypoint.visible,"Waypoint appears on compact HUD")
+		game.district_atlas.route_zone=""
+		game.refresh_hud()
 		game.world_menu_toggle.pressed.emit()
 		for i in range(3):
 			await process_frame

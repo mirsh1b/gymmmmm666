@@ -67,8 +67,8 @@ static func build(p) -> void:
 		for x in [-26.0,-18.0]:
 			box(p,Vector3(x,0.41,z),Vector3(2.28,0.025,1.27),Color("#594739"))
 			for j in range(12):
-				var fx:=x-0.98+float(j%6)*0.38
-				var fz:=z-0.37+float(j/6)*0.72
+				var fx: float=x-0.98+float(j%6)*0.38
+				var fz: float=z-0.37+floorf(float(j)/6.0)*0.72
 				var h:=0.18+float(j%3)*0.055
 				beam(p,Vector3(fx,0.42,fz),Vector3(fx,0.42+h,fz),0.025,Color("#57784d"))
 				p.leaf(Vector3(fx,0.42+h,fz),Vector3(0.16,0.09,0.16),[Color("#d5a74f"),Color("#c88191"),Color("#d8d0b1")][j%3],3)

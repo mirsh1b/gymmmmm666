@@ -177,6 +177,8 @@ var world_target: Label
 var world_npc_actions: HBoxContainer
 var world_online: Label
 var world_last_zone := ""
+var district_atlas: Control
+var world_waypoint: Label
 var world_target_detail: Label
 var world_clean := false
 var world_help: Label
@@ -862,7 +864,7 @@ func _physics_process(delta: float) -> void:
 			athlete.walk(delta,0.0,growth)
 			recover_step(delta)
 		return
-	if watch_id>=0 or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible):
+	if watch_id>=0 or npc_dialogue.visible or (is_instance_valid(district_atlas) and district_atlas.visible) or (is_instance_valid(league_menu) and league_menu.visible):
 		last_e=Input.is_physical_key_pressed(KEY_E)
 		last_f=Input.is_physical_key_pressed(KEY_F)
 		last_f2=Input.is_physical_key_pressed(KEY_F2)
@@ -1603,6 +1605,15 @@ func _input(event: InputEvent) -> void:
 		window.mode=Window.MODE_WINDOWED if window.mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 		get_viewport().set_input_as_handled()
 		return
+	if is_instance_valid(district_atlas) and district_atlas.visible:
+		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_K or event.keycode==KEY_ESCAPE):
+			toggle_district_atlas()
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_K and not modal_ui_open():
+		toggle_district_atlas()
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(league_menu) and league_menu.visible:
 		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_U or event.keycode==KEY_ESCAPE):
 			league_menu.close()
@@ -1947,10 +1958,21 @@ func hud_scroll(parent: VBoxContainer) -> VBoxContainer:
 	return content
 
 func modal_ui_open() -> bool:
-	return wardrobe_open or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
+	return (is_instance_valid(district_atlas) and district_atlas.visible) or wardrobe_open or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
 
 # One visibility owner for the world HUD. Modal screens must never leak world
 # controls or steal clicks from a dialogue, journal, or settings screen.
+func toggle_district_atlas() -> void:
+	if not is_instance_valid(district_atlas):
+		return
+	if district_atlas.visible:
+		district_atlas.hide()
+	elif not mounted and not combat.active and watch_id<0 and death_time<=0.0 and not modal_ui_open():
+		set_world_menu(false)
+		district_atlas.show()
+		district_atlas.queue_redraw()
+	sync_hud_visibility()
+
 func toggle_world_clean() -> void:
 	world_clean=not world_clean
 	set_world_menu(false)
@@ -1991,6 +2013,12 @@ func refresh_world_context() -> void:
 	if world_condition.text!=condition:
 		world_condition.text=condition
 	world_fatigue.value=fatigue_value
+	if is_instance_valid(district_atlas):
+		var goal: String=district_atlas.route_zone
+		world_waypoint.visible=preload("res://district_map.gd").ANCHORS.has(goal)
+		if world_waypoint.visible:
+			var dest: Vector3=preload("res://district_map.gd").ANCHORS[goal]
+			world_waypoint.text="%s · %d м"%[WORLD_ZONE_LABELS.get(goal,goal),roundi(athlete.position.distance_to(dest))]
 	world_fatigue.modulate=Color("#e5b97c") if fatigue_value>=65.0 else Color("#dedede")
 	var online_text: String=""
 	if is_instance_valid(online_connection):
@@ -2229,7 +2257,7 @@ func build_hud() -> void:
 	world_menu.hide()
 	var navigation:=HFlowContainer.new()
 	world_menu.add_child(navigation)
-	for action in [button(navigation,"Дневник [J]",toggle_record_book),button(navigation,"Достижения [T]",toggle_tree),button(navigation,"Арена [U]",open_league),button(navigation,"Осмотр [F2]",toggle_model_preview),button(navigation,"Сохранить [Esc]",leave_to_menu)]:
+	for action in [button(navigation,"Дневник [J]",toggle_record_book),button(navigation,"Достижения [T]",toggle_tree),button(navigation,"Арена [U]",open_league),button(navigation,"Карта [K]",toggle_district_atlas),button(navigation,"Осмотр [F2]",toggle_model_preview),button(navigation,"Сохранить [Esc]",leave_to_menu)]:
 		action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	world_menu.add_child(HSeparator.new())
 	button(world_menu,"Чистый экран [F4]",toggle_world_clean)
@@ -2263,6 +2291,9 @@ func build_hud() -> void:
 	location_box.add_child(world_fatigue)
 	world_online=label(location_box,"",11)
 	world_online.hide()
+	world_waypoint=label(location_box,"",11)
+	world_waypoint.modulate=Color("#e2b47c")
+	world_waypoint.hide()
 	var notice := panel(hud_top,Vector4.ZERO,Vector4.ZERO)
 	record_popup=notice.get_parent() as Control
 	record_popup.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -2294,7 +2325,10 @@ func build_hud() -> void:
 	npc_dialogue.duel_requested.connect(request_npc_duel)
 	npc_dialogue.shared_requested.connect(func(id: int,ex: int,kg: float): request_npc_duel(id,ex,kg,true))
 	npc_dialogue.watch_requested.connect(start_npc_watch)
-	for modal in [npc_dialogue,record_book,visual_settings,wardrobe_panel]:
+	district_atlas=preload("res://district_atlas.gd").new()
+	root.add_child(district_atlas)
+	district_atlas.setup(self)
+	for modal in [npc_dialogue,record_book,visual_settings,wardrobe_panel,district_atlas]:
 		modal.visibility_changed.connect(sync_hud_visibility)
 
 func add_graphics_option(parent: VBoxContainer, title: String, key: String, items: Array) -> void:

@@ -1371,7 +1371,6 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			# Only visual skeleton work is throttled. All 30 agents simulate at MAX_STEP.
 			var desktop_ultra: bool=not OS.has_feature("web") and owner_game.yard.park.current_quality==3
 			actors[i].pose_interval = 0.0 if desktop_ultra or distance<12.0 else (1.0/20.0 if distance<30.0 else 1.0/8.0)
-			pass
 	refresh_world_tags()
 
 func persist() -> void:
