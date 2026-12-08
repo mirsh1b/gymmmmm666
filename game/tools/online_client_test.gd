@@ -96,6 +96,12 @@ func _run() -> void:
 	net.handle_packet({"type":"state","role":"guest","revision":10,"state":frame,"rack_revision":3,"racks":[[50],[15],[15]]})
 	check(not net.players.has("guest"),"Old player frame cannot undo disconnect")
 	check(net.rack_stacks[0]==[5],"Old packet cannot roll back rack plates")
+	check(net.take_player_poses("guest").is_empty(),"Departed player cannot retain buffered poses")
+	for i in range(12,42):
+		net.handle_packet({"type":"state","role":"guest","revision":i,"sample_ms":i*85,"state":frame})
+	var burst: Array=net.take_player_poses("guest")
+	check(burst.size()==Client.PLAYER_POSE_LIMIT and int(burst.back().sample_ms)==41*85,"Burst keeps bounded source-timestamp history")
+	check(net.take_player_poses("guest").is_empty(),"Render consumes the history once")
 	net.handle_packet({"type":"npc_talk_action","epoch":1,"id":2})
 	check(net.npc_talk_actions.is_empty(),"Old authority command rejected")
 	var command: Dictionary={"type":"npc_duel_reply","recipient":"guest"}

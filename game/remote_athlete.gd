@@ -26,6 +26,7 @@ const MotionBuffer=preload("res://network_motion_buffer.gd")
 var motion_buffer:=MotionBuffer.new()
 var remote_stream_epoch: int=-1
 var remote_was_direct:=false
+var network_frozen:=false
 const NPC_SAMPLE_INTERVAL := 0.35
 const PLAYER_SAMPLE_INTERVAL := 0.085
 
@@ -58,11 +59,26 @@ func set_outfit(value: Variant) -> void:
 		current_outfit = clean
 		actor.anatomical_model.set_outfit(clean)
 
-func set_snapshot(value: Array, id: String, sample_ms: int=-1, stream_epoch: int=-1) -> void:
+func freeze_network_motion() -> void:
+	if network_frozen:
+		return
+	network_frozen=true
+	local_npc=false
+	motion_buffer.reset()
+	if snapshot.size()==19:
+		snapshot=snapshot.duplicate()
+		snapshot[0]=position.x
+		snapshot[1]=position.y
+		snapshot[2]=position.z
+		snapshot[3]=actor.rotation.y
+		snapshot[16]=0.0
+
+func set_snapshot(value: Array, id: String, sample_ms: int=-1, stream_epoch: int=-1, arrival_ms: int=-1) -> void:
 	if value.size()!=19:
 		return
 	var direct:=npc and local_npc
-	if remote_stream_epoch!=stream_epoch or remote_was_direct!=direct:
+	if network_frozen or remote_stream_epoch!=stream_epoch or remote_was_direct!=direct:
+		network_frozen=false
 		motion_buffer.reset()
 		remote_stream_epoch=stream_epoch
 		remote_was_direct=direct
@@ -70,7 +86,7 @@ func set_snapshot(value: Array, id: String, sample_ms: int=-1, stream_epoch: int
 		position=Vector3(float(value[0]),float(value[1]),float(value[2]))
 		actor.rotation.y=float(value[3])
 	if not direct and (sample_ms>=0 or value!=snapshot or motion_buffer.samples.is_empty()):
-		motion_buffer.push(value,sample_ms,Time.get_ticks_msec(),NPC_SAMPLE_INTERVAL if npc else PLAYER_SAMPLE_INTERVAL)
+		motion_buffer.push(value,sample_ms,arrival_ms if arrival_ms>=0 else Time.get_ticks_msec(),NPC_SAMPLE_INTERVAL if npc else PLAYER_SAMPLE_INTERVAL)
 	snapshot = value
 	if npc:
 		return

@@ -1879,7 +1879,7 @@ func visual_gait_intent(state: Array,a: Dictionary) -> float:
 		return wrapf(atan2(-delta.x,-delta.z)-float(state[3]),-PI,PI)
 	return 0.0
 
-func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_metadata: bool = true, sample_ms: int=-1, stream_epoch: int=-1) -> void:
+func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_metadata: bool = true, sample_ms: int=-1, stream_epoch: int=-1, pose_frames: Array=[]) -> void:
 	if not valid_profiles(ps) or states.size()!=COUNT:
 		return
 	# Resolve shared scene state once per render pass, not once per resident.
@@ -1916,6 +1916,12 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			var grip: int=int(state[10])
 			var transition: bool=bool(social_state.get("transition",false))
 			ratio=Train.ratio(p,ex,kg,grip,transition) if ex!=9 else Train.reserve(p,ex,kg,grip)
+		# Intermediate packets contribute position samples only. The newest
+		# checkpoint still owns all social, training and reservation state.
+		if not authority and actors[i].npc:
+			for frame in pose_frames:
+				if frame.states.size()==COUNT and frame.states[i] is Array:
+					actors[i].set_snapshot(frame.states[i],"npc",int(frame.sample_ms),int(frame.epoch),int(frame.received_ms))
 		actors[i].set_npc_snapshot(state,display_name,specialty,authority,label_refresh,ratio,sample_ms,stream_epoch)
 		if not authority and checkpoint.size()==COUNT and checkpoint[i] is Dictionary:
 			var motion: Variant=checkpoint[i].get("motion",{})
@@ -2221,14 +2227,7 @@ func step(dt: float, humans: Array) -> void:
 			if net.reconnecting:
 				for actor in actors:
 					if is_instance_valid(actor):
-						actor.local_npc=false
-						actor.motion_buffer.reset()
-						if actor.snapshot.size()==19:
-							actor.snapshot=actor.snapshot.duplicate()
-							actor.snapshot[0]=actor.position.x
-							actor.snapshot[1]=actor.position.y
-							actor.snapshot[2]=actor.position.z
-							actor.snapshot[16]=0.0
+						actor.freeze_network_motion()
 				return
 			for actor in actors:
 				actor.queue_free()
@@ -2248,7 +2247,7 @@ func step(dt: float, humans: Array) -> void:
 				become_authority(net.npc_profiles,net.npc_checkpoint)
 			elif not should_lead:
 				authority=false
-				render_roster(net.npc_profiles,net.npc_states,net.npc_checkpoint,true,net.npc_sample_ms,net.npc_epoch)
+				render_roster(net.npc_profiles,net.npc_states,net.npc_checkpoint,true,net.npc_sample_ms,net.npc_epoch,net.take_npc_poses())
 				if duel_pending<=0.0:
 					var state: Dictionary=net.npc_checkpoint[0].get("duel_state",{}) if net.npc_checkpoint.size()==COUNT else {}
 					guest_duel=state.duplicate(true) if str(state.get("role",""))==role_key() else {}

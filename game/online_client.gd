@@ -28,6 +28,10 @@ var ready_online := false
 var role := ""
 var players: Dictionary = {}
 var player_sample_ms: Dictionary={}
+var player_pose_frames: Dictionary={}
+var npc_pose_frames: Array=[]
+const PLAYER_POSE_LIMIT=24
+const NPC_POSE_LIMIT=8
 var npc_sample_ms: int=-1
 var outfits: Dictionary = {}
 var player_plates: Dictionary = {}
@@ -192,6 +196,8 @@ func clear_world() -> void:
 	connecting = false
 	players.clear()
 	player_sample_ms.clear()
+	player_pose_frames.clear()
+	npc_pose_frames.clear()
 	npc_sample_ms=-1
 	player_revisions.clear()
 	arena_revision=-1
@@ -328,6 +334,23 @@ func retry_pending_saves(now: int) -> void:
 		entry.attempts=int(entry.get("attempts",0))+1
 		entry.sent_ms=now
 
+func append_player_pose(id: String,state: Array,stamp: int) -> void:
+	var frames: Array=player_pose_frames.get(id,[])
+	frames.append({"state":state,"sample_ms":stamp,"received_ms":Time.get_ticks_msec()})
+	while frames.size()>PLAYER_POSE_LIMIT:
+		frames.pop_front()
+	player_pose_frames[id]=frames
+
+func take_player_poses(id: String) -> Array:
+	var frames: Array=player_pose_frames.get(id,[])
+	player_pose_frames.erase(id)
+	return frames
+
+func take_npc_poses() -> Array:
+	var frames: Array=npc_pose_frames
+	npc_pose_frames=[]
+	return frames
+
 func accept_player_revision(data: Dictionary,id: String) -> bool:
 	if id not in ["host","guest"]:
 		return false
@@ -455,6 +478,10 @@ func handle_packet(data: Dictionary) -> void:
 			confirmed_saves = saves.duplicate(true)
 			players = data.get("players", {})
 			player_sample_ms=data.get("player_sample_ms",{})
+			player_pose_frames.clear()
+			for id in players:
+				if id!=role and players[id] is Array and players[id].size()==19:
+					append_player_pose(str(id),players[id],int(player_sample_ms.get(id,-1)))
 			outfits = data.get("outfits", {})
 			player_plates=data.get("player_plates",{})
 			count = int(data.get("count", 1))
@@ -546,6 +573,7 @@ func handle_packet(data: Dictionary) -> void:
 			if epoch < npc_epoch or (epoch == npc_epoch and sequence <= npc_sequence):
 				return
 			if epoch!=npc_epoch:
+				npc_pose_frames.clear()
 				npc_social_events.clear()
 				npc_duel_actions.clear()
 				npc_duel_replies.clear()
@@ -557,6 +585,10 @@ func handle_packet(data: Dictionary) -> void:
 			npc_owner = str(data.get("owner",""))
 			npc_profiles = data.get("profiles",[])
 			npc_states = data.get("states",[])
+			if npc_owner!=role and not npc_states.is_empty():
+				npc_pose_frames.append({"states":npc_states,"sample_ms":npc_sample_ms,"received_ms":Time.get_ticks_msec(),"epoch":epoch})
+				while npc_pose_frames.size()>NPC_POSE_LIMIT:
+					npc_pose_frames.pop_front()
 			npc_checkpoint = data.get("checkpoint",[])
 			npc_stations = data.get("stations",[])
 			apply_racks(data)
@@ -576,6 +608,7 @@ func handle_packet(data: Dictionary) -> void:
 			if snapshot is Array and snapshot.size()==19 and accept_player_revision(data,id) and id!=role:
 				players[id] = snapshot
 				player_sample_ms[id]=int(data.get("sample_ms",-1))
+				append_player_pose(id,snapshot,int(player_sample_ms[id]))
 				outfits[id] = data.get("outfit",[])
 				player_plates[id]=data.get("plates",null)
 				player_stations[id]=int(data.get("station",-1))
@@ -584,6 +617,7 @@ func handle_packet(data: Dictionary) -> void:
 			if not accept_player_revision(data,str(data.get("role",""))): return
 			players.erase(str(data.get("role", "")))
 			player_sample_ms.erase(str(data.get("role","")))
+			player_pose_frames.erase(str(data.get("role","")))
 			outfits.erase(str(data.get("role", "")))
 			player_plates.erase(str(data.get("role","")))
 			player_stations.erase(str(data.get("role","")))

@@ -881,9 +881,11 @@ func _process(delta: float) -> void:
 	net_timer += delta
 	if net_timer < 0.085:
 		return
-	net_timer = 0.0
+	net_timer=fposmod(net_timer,0.085)
 	for id in remote_players.keys():
-		if not online_connection.players.has(id) or not online_connection.ready_online:
+		if not online_connection.ready_online and online_connection.reconnecting:
+			remote_players[id].freeze_network_motion()
+		elif not online_connection.players.has(id) or not online_connection.ready_online:
 			remote_players[id].queue_free()
 			remote_players.erase(id)
 	update_racks()
@@ -897,7 +899,12 @@ func _process(delta: float) -> void:
 			add_child(remote)
 			remote_players[id] = remote
 		remote_players[id].visible = arena.player_slot(str(id))<0
-		remote_players[id].set_snapshot(online_connection.players[id], str(id),int(online_connection.player_sample_ms.get(id,-1)))
+		var frames: Array=online_connection.take_player_poses(str(id))
+		if frames.is_empty():
+			remote_players[id].set_snapshot(online_connection.players[id],str(id),int(online_connection.player_sample_ms.get(id,-1)))
+		else:
+			for frame in frames:
+				remote_players[id].set_snapshot(frame.state,str(id),int(frame.sample_ms),-1,int(frame.received_ms))
 		remote_players[id].set_outfit(online_connection.outfits.get(id,[]))
 		remote_players[id].set_motion(online_connection.player_motion.get(id,{}))
 		remote_players[id].actor.anatomical_model.set_face_damage(online_connection.player_motion.get(id,{}).get("face_damage",[]))
