@@ -151,6 +151,7 @@ func _ready() -> void:
 	body.custom_aabb = AABB(Vector3(-2,-1,-2), Vector3(4,5,4))
 	var skin_mat: ShaderMaterial = ShaderMaterial.new()
 	skin_mat.shader = preload("res://assets/body/athlete_skin.gdshader")
+	skin_mat.set_shader_parameter("pump",0.0)
 	material_slots.append(skin_mat)
 	var cloth := ShaderMaterial.new()
 	cloth.shader = preload("res://assets/body/cosmetic_fabric.gdshader")
