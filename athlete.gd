@@ -12,7 +12,6 @@ var hang_plates: Array[MeshInstance3D] = []
 var chain: MeshInstance3D
 var weight_label: Label3D
 var walk_phase := 0.0
-var plate_values: Array = []
 var plate_signature := -1.0
 var vest: Node3D
 var vest_blocks: Array[MeshInstance3D] = []
@@ -117,6 +116,14 @@ func _ready() -> void:
 		hang_plates.append(plate)
 	vest = Node3D.new()
 	add_child(vest)
+	var fabric := MeshInstance3D.new()
+	var fabric_mesh := BoxMesh.new()
+	fabric_mesh.size = Vector3(0.30, 0.27, 0.18)
+	fabric.mesh = fabric_mesh
+	var fabric_material := StandardMaterial3D.new()
+	fabric_material.albedo_color = Color("#171c21")
+	fabric.material_override = fabric_material
+	vest.add_child(fabric)
 	for side in [-1, 1]:
 		for i in range(6):
 			var block := MeshInstance3D.new()
@@ -257,6 +264,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	show_weights(exercise, mass, hip, hand, failed)
 	if vest.visible:
 		vest.position = hip.lerp(shoulder, 0.66)
+		vest.scale = Vector3(1.0 + float(muscles[0]) * 0.33, 1.0, 1.0 + float(muscles[1]) * 0.35)
 		vest.quaternion = Quaternion(Vector3.UP, (shoulder - hip).normalized())
 
 func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, ex: int, grip: int) -> void:
