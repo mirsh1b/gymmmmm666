@@ -1904,6 +1904,8 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 		var label_refresh: bool=refresh_metadata or actors[i].tag.text.is_empty()
 		var display_name: String=Origins.display_name(p,i) if label_refresh else ""
 		var specialty: String=str(p.get("role",Train.STYLES[int(p.style)])) if label_refresh else ""
+		if label_refresh and int(social_state.get("party_id",0))>0:
+			specialty="Друзья · %d" % int(social_state.party_id)
 		# Same relative-force input as the player. Keep the existing snapshot format.
 		var ratio: float=1.65
 		if int(state[4])==1:
@@ -2133,6 +2135,67 @@ func refresh_event_banner() -> void:
 	event_banner.text=gang_line if not gang_line.is_empty() else Events.banner(e)
 	event_banner.visible=not event_banner.text.is_empty() and not owner_game.modal_ui_open() and not owner_game.combat.active
 
+# Rare, authority-owned leisure groups. Membership is presentation-only
+# and expires as soon as a member leaves the shared walk.
+var party_clock:float=35.0
+var party_serial:int=0
+func tick_parties(dt:float)->void:
+	party_clock-=dt
+	var groups:Dictionary={}
+	for i in range(agents.size()):
+		var a:Dictionary=agents[i]
+		var key:int=int(a.get("party_id",0))
+		if key>0:
+			if not groups.has(key): groups[key]=[]
+			groups[key].append(i)
+			party_serial=maxi(party_serial,key)
+	for key in groups:
+		var members:Array=groups[key]
+		var valid:bool=members.size()>=2 and members.size()<=3
+		for i in members:
+			var a:Dictionary=agents[i]
+			if str(a.phase)!="social_walk" or str(a.social_kind)!="stroll" or Gangs.reserved(self,i) or Events.reserved(self,i) or talk_busy(i) or bool(a.get("arena_fighting",false)):
+				valid=false
+		if not valid:
+			for i in members: agents[i].erase("party_id")
+		else:
+			return
+	if party_clock>0.0: return
+	party_clock=90.0+randf()*90.0
+	for i in range(agents.size()):
+		if not can_chat(i) or str(agents[i].phase)!="rest" or arena_nearby(agents[i].pos): continue
+		var members:Array=[i]
+		for j in range(i+1,agents.size()):
+			if not can_chat(j) or str(agents[j].phase)!="rest" or arena_nearby(agents[j].pos): continue
+			if Vector3(agents[i].pos).distance_to(agents[j].pos)>3.5: continue
+			if Life.match_score(profiles[i],profiles[j],agents[i].life,j,Vector3(agents[i].pos).distance_to(agents[j].pos))>6.0: continue
+			members.append(j)
+			if members.size()>=3: break
+		if members.size()<2: continue
+		if members.size()==3 and randf()<0.65: members.pop_back()
+		var destination:Vector3=stroll_point(i)
+		if arena_nearby(destination): continue
+		var plans:Array=[]
+		for k in range(members.size()):
+			var goal:Vector3=safe_destination(destination+Vector3(float(k)*1.25,0,0))
+			if arena_nearby(goal): break
+			var path_points:Array=route(agents[members[k]].pos,goal)
+			if path_points.is_empty(): break
+			plans.append(path_points)
+		if plans.size()!=members.size(): continue
+		party_serial+=1
+		for k in range(members.size()):
+			var a:Dictionary=agents[members[k]]
+			a.party_id=party_serial
+			a.path=plans[k]
+			a.station=-1
+			a.phase="social_walk"
+			a.social_kind="stroll"
+			a.social_duration=3.0
+			a.social_time=0.0
+			a.speed=0.0
+		return
+
 func step(dt: float, humans: Array) -> void:
 	refresh_event_banner()
 	update_gang_proxies(dt)
@@ -2211,6 +2274,7 @@ func step(dt: float, humans: Array) -> void:
 				event_for(str(event.role),str(event.kind),decode_vector(pos),int(event.id),int(event.ex),float(event.kg),int(event.grip),float(event.value))
 		owner_game.online_connection.npc_social_events.clear()
 	collect_humans()
+	tick_parties(minf(dt,0.20))
 	Gangs.tick(self,minf(dt,0.20))
 	if not Gangs.active(self) and (float(Gangs.state(self).next)>60.0 or Events.state(self).stage not in ["idle","result"] or Gangs.state(self).kind=="training"):
 		Events.tick(self,minf(dt,0.20))
