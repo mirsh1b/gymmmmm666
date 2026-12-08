@@ -1,0 +1,35 @@
+extends SceneTree
+const C = preload("res://combat_contact.gd")
+const F = preload("res://combat_fighter.gd")
+var failures:=0
+func check(ok: bool,msg: String) -> void:
+	if not ok:
+		failures+=1
+		push_error(msg)
+func sample(p: Vector3,shapes: Array) -> Dictionary:
+	return {"origin":Vector3.ZERO,"fists":[p,p],"shapes":shapes}
+func trace(p0: Vector3,p1: Vector3,shapes0: Array,shapes1: Array,age0: float=0.15,age1: float=0.21) -> Dictionary:
+	return C.query(sample(p0,[]),sample(p1,[]),sample(Vector3.ZERO,shapes0),sample(Vector3.ZERO,shapes1),0,F.QUICK,age0,age1,0.19,0.50,age1-age0)
+func _initialize() -> void:
+	var torso:=C.capsule(Vector3(0,0.9,0),Vector3(0,1.5,0),0.14,"body")
+	var front:=Vector3(0,1.2,-0.5)
+	var back:=Vector3(0,1.2,0.5)
+	var hit:=trace(front,back,[torso],[torso])
+	check(not hit.is_empty() and float(hit.t)>0.0 and float(hit.t)<1.0,"Fast crossing between frames")
+	check(trace(front+Vector3.RIGHT,back+Vector3.RIGHT,[torso],[torso]).is_empty(),"Root distance alone cannot hit")
+	check(trace(front,back,[torso],[torso],0.0,0.05).is_empty(),"Windup never hits")
+	check(trace(front,back,[torso],[torso],0.4,0.46).is_empty(),"Recovery never hits")
+	check(trace(Vector3.ZERO,Vector3.ZERO,[torso],[torso]).is_empty(),"Idle fist cannot hurt")
+	var guard:=C.capsule(Vector3(0,0.9,-0.30),Vector3(0,1.5,-0.30),0.07,"guard",true)
+	var first:=trace(front,back,[torso,guard],[torso,guard])
+	check(not first.is_empty() and bool(first.guard),"Forearm intercepts before torso")
+	var off:=C.capsule(Vector3(0.6,0.9,-0.30),Vector3(0.6,1.5,-0.30),0.07,"guard",true)
+	var bypass:=trace(front,back,[torso,off],[torso,off])
+	check(not bypass.is_empty() and not bool(bypass.guard),"Guard protects only its actual volume")
+	var shifted:=C.capsule(Vector3(1,0.9,0),Vector3(1,1.5,0),0.14,"body")
+	check(trace(front,back,[shifted],[shifted]).is_empty(),"Physical sidestep avoids contact")
+	var moving:=C.capsule(Vector3(-0.5,0.9,0),Vector3(-0.5,1.5,0),0.14,"body")
+	var moving2:=C.capsule(Vector3(0.5,0.9,0),Vector3(0.5,1.5,0),0.14,"body")
+	check(not trace(front,back,[moving],[moving2]).is_empty(),"Moving target is swept too")
+	print("Physical combat contact tests: ",failures," failures")
+	quit(0 if failures==0 else 1)
