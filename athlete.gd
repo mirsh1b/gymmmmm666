@@ -1,106 +1,282 @@
 extends Node3D
-
+# A layered procedural character. All dimensions in metres.
 var parts: Dictionary = {}
-var skin := Color("#bc8968")
-var shirt := Color("#263b43")
-var shorts := Color("#293039")
-var shoes := Color("#e0e0d7")
+var skin := Color("#b98260")
+var skin_light := Color("#c38b69")
+var dark := Color("#263038")
+var hair := Color("#352a25")
+var bar: Node3D
+var plates: Array[MeshInstance3D] = []
+var hanging: Node3D
+var hang_plates: Array[MeshInstance3D] = []
+var weight_label: Label3D
+var walk_phase := 0.0
 
-func _ready() -> void:
-	for name_part in ["torso", "pelvis", "head", "neck", "upper_l", "upper_r", "fore_l", "fore_r", "thigh_l", "thigh_r", "shin_l", "shin_r", "hand_l", "hand_r", "foot_l", "foot_r", "belt", "weight"]:
-		var n := MeshInstance3D.new()
+func make_part(n: String, color: Color, sphere := true) -> MeshInstance3D:
+	var mesh_instance := MeshInstance3D.new()
+	if sphere:
 		var mesh := SphereMesh.new()
 		mesh.radius = 0.5
 		mesh.height = 1.0
-		mesh.radial_segments = 20
-		mesh.rings = 12
-		n.mesh = mesh
-		var m := StandardMaterial3D.new()
-		m.albedo_color = skin
-		if name_part in ["torso"]:
-			m.albedo_color = shirt
-		elif name_part.begins_with("thigh") or name_part == "pelvis":
-			m.albedo_color = shorts
-		elif name_part.begins_with("foot"):
-			m.albedo_color = shoes
-		elif name_part in ["belt", "weight"]:
-			m.albedo_color = Color("#171c22")
-		n.material_override = m
-		add_child(n)
-		parts[name_part] = n
+		mesh.radial_segments = 24
+		mesh.rings = 16
+		mesh_instance.mesh = mesh
+	else:
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3.ONE
+		mesh_instance.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.78
+	mesh_instance.material_override = mat
+	add_child(mesh_instance)
+	parts[n] = mesh_instance
+	return mesh_instance
 
-func joint(n: String, p: Vector3, size: Vector3) -> void:
+func cylinder(parent: Node3D, radius: float, length: float, color: Color) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	var m := CylinderMesh.new()
+	m.top_radius = radius
+	m.bottom_radius = radius
+	m.height = length
+	m.radial_segments = 32
+	node.mesh = m
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.6
+	node.material_override = mat
+	parent.add_child(node)
+	return node
+
+func _ready() -> void:
+	for n in ["ribcage", "waist", "neck", "head", "nose"]:
+		make_part(n, skin)
+	make_part("hair", hair)
+	make_part("pelvis", dark)
+	make_part("belt", Color("#191e22"))
+	for suffix in ["_l", "_r"]:
+		for n in ["pec", "lat", "delt", "upper", "bicep", "tricep", "fore", "hand", "ear", "oblique"]:
+			make_part(n + suffix, skin_light if n in ["pec", "delt", "bicep"] else skin)
+		for n in ["thigh", "short"]:
+			make_part(n + suffix, dark)
+		make_part("shin" + suffix, skin)
+		make_part("foot" + suffix, Color("#dbdedc"))
+		make_part("eye" + suffix, Color("#38302b"))
+		make_part("brow" + suffix, hair)
+		for i in range(3):
+			make_part("abs" + str(i) + suffix, skin_light)
+	bar = Node3D.new()
+	add_child(bar)
+	var rod := cylinder(bar, 0.014, 2.15, Color("#bfc8cc"))
+	rod.rotation_degrees.z = 90
+	for sign_value in [-1, 1]:
+		for i in range(5):
+			var plate := cylinder(bar, 0.20, 0.065, Color("#30383d") if i % 2 == 0 else Color("#49555b"))
+			plate.rotation_degrees.z = 90
+			plate.position.x = sign_value * (0.75 + i * 0.066)
+			plates.append(plate)
+	hanging = Node3D.new()
+	add_child(hanging)
+	for i in range(6):
+		var plate := cylinder(hanging, 0.115, 0.04, Color("#333b42") if i % 2 == 0 else Color("#59666a"))
+		plate.rotation_degrees.x = 90
+		plate.position.z = i * 0.041
+		hang_plates.append(plate)
+	weight_label = Label3D.new()
+	weight_label.font_size = 30
+	weight_label.pixel_size = 0.004
+	weight_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	weight_label.outline_size = 6
+	add_child(weight_label)
+	bar.visible = false
+	hanging.visible = false
+
+func joint(n: String, p: Vector3, size: Vector3, orientation := Quaternion.IDENTITY) -> void:
 	var mesh: MeshInstance3D = parts[n]
 	mesh.position = p
-	mesh.rotation = Vector3.ZERO
+	mesh.quaternion = orientation
 	mesh.scale = size
 
 func limb(n: String, a: Vector3, b: Vector3, width: float, depth: float = -1.0) -> void:
-	var mesh: MeshInstance3D = parts[n]
-	mesh.position = (a + b) * 0.5
 	var v := b - a
-	mesh.quaternion = Quaternion(Vector3.UP, v.normalized()) if v.length() > 0.001 else Quaternion.IDENTITY
-	mesh.scale = Vector3(width, v.length() + width * 0.35, width if depth < 0 else depth)
+	var q := Quaternion(Vector3.UP, v.normalized()) if v.length() > 0.001 else Quaternion.IDENTITY
+	joint(n, (a + b) * 0.5, Vector3(width, v.length() + width * 0.30, width if depth < 0 else depth), q)
 
-func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array) -> void:
+func elbow_for(s: Vector3, h: Vector3, pole: Vector3) -> Vector3:
+	var d := h - s
+	var length := maxf(0.001, d.length())
+	var axis := d / length
+	var bend_dir := pole - axis * pole.dot(axis)
+	if bend_dir.length() < 0.001:
+		bend_dir = Vector3.RIGHT
+	var bend := sqrt(maxf(0.0, 0.345 * 0.345 - length * length * 0.25))
+	return (s + h) * 0.5 + bend_dir.normalized() * bend
+
+func walk(dt: float, speed: float, muscles: Array) -> void:
+	walk_phase += dt * speed * 5.0
+	var swing := sin(walk_phase) * minf(speed / 2.6, 1.0)
+	var bounce := absf(sin(walk_phase)) * 0.025 * minf(speed, 1.0)
+	var hip := Vector3(0, 0.94 + bounce, 0)
+	var shoulder := hip + Vector3(0, 0.52, 0)
+	var knees: Array = []
+	var ankles: Array = []
+	var hands: Array = []
+	for side in [-1, 1]:
+		var stride := side * swing
+		knees.append(hip + Vector3(side * 0.105, -0.43, -stride * 0.15))
+		ankles.append(Vector3(side * 0.105, 0.085 + maxf(0.0, -stride) * 0.10, -stride * 0.30))
+		hands.append(shoulder + Vector3(side * 0.27, -0.61, stride * 0.19))
+	draw_body(hip, shoulder, shoulder + Vector3(0, 0.22, 0), knees, ankles, hands, muscles, -1, 0)
+	show_weights(-1, 0, hip, Vector3.ZERO, false)
+
+func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0) -> void:
 	var p := clampf(height, 0, 1)
-	var hip := Vector3(0, 1.0 + p * 0.94, 0.10 + sway * 0.20)
-	var shoulder := hip + Vector3(0, 0.53, 0)
+	var hip := Vector3(0, 1.48 + p * 0.59, 0.18 + sway * 0.10)
+	var shoulder := hip + Vector3(0, 0.52, -0.05)
 	var knee := hip + Vector3(0, -0.43, 0.06)
 	var ankle := knee + Vector3(0, -0.42, 0.02)
-	var head := shoulder + Vector3(0, 0.23, 0)
+	var head := shoulder + Vector3(0, 0.22, 0)
 	var hand := Vector3(0, 2.65, 0)
+	var hand_width := float([0.31, 0.55, 0.23][grip])
 	if exercise == 1:
-		hip = Vector3(0, 0.24 + p * 0.38, 0.86)
-		shoulder = Vector3(0, 0.23 + p * 0.43, 0.24)
-		knee = hip + Vector3(0, -0.08 - p * 0.12, 0.46)
-		ankle = Vector3(0, 0.085, 1.76)
-		head = shoulder + Vector3(0, 0.10, -0.24)
-		hand = Vector3(0, 0.09, 0.12)
+		hip = Vector3(0, 0.20 + p * 0.28, 0.86)
+		shoulder = Vector3(0, 0.23 + p * 0.42, 0.23)
+		knee = hip.lerp(Vector3(0, 0.10, 1.71), 0.52)
+		ankle = Vector3(0, 0.10, 1.71)
+		head = shoulder + Vector3(0, 0.09, -0.22)
+		hand = Vector3(0, 0.09, 0.16)
+		hand_width = 0.27
 	elif exercise == 2:
-		hip = Vector3(0, 0.99 + p * 1.52, 0.10 - maxf(0, p - 0.57) * 1.25)
-		shoulder = hip + Vector3(0, 0.53, -maxf(0, p - 0.57) * 0.40)
+		hip = Vector3(0, 1.48 + p * 1.09, 0.18 - smoothstep(0.43, 0.85, p) * 0.31)
+		shoulder = hip + Vector3(0, 0.52, -smoothstep(0.43, 0.78, p) * 0.26)
 		knee = hip + Vector3(0, -0.43, 0.06)
 		ankle = knee + Vector3(0, -0.42, 0.02)
-		head = shoulder + Vector3(0, 0.23, 0)
+		head = shoulder + Vector3(0, 0.22, 0)
+		hand_width = 0.32
 	elif exercise == 3:
-		hip = Vector3(0, 1.48, 0.10)
-		shoulder = hip + Vector3(0, 0.53, 0)
+		hip = Vector3(0, 1.48, 0.18)
+		shoulder = hip + Vector3(0, 0.52, -0.05)
 		var angle := p * PI * 0.5 * form
-		knee = hip + Vector3(0, -cos(angle) * 0.43, sin(angle) * 0.43)
-		ankle = knee + Vector3(0, -cos(angle) * 0.42, sin(angle) * 0.42)
-		head = shoulder + Vector3(0, 0.23, 0)
+		knee = hip + Vector3(0, -cos(angle) * 0.43, -sin(angle) * 0.43)
+		ankle = knee + Vector3(0, -cos(angle) * 0.42, -sin(angle) * 0.42)
+		head = shoulder + Vector3(0, 0.22, 0)
 	elif exercise == 4:
 		var angle := p * form * PI * 0.5
-		shoulder = Vector3(0, 2.08, 0.18)
-		var axis := Vector3(0, -cos(angle), sin(angle))
-		hip = shoulder + axis * 0.53
+		shoulder = Vector3(0, 2.04, 0.17)
+		var axis := Vector3(0, -cos(angle), -sin(angle))
+		hip = shoulder + axis * 0.52
 		knee = hip + axis * 0.43
 		ankle = knee + axis * 0.42
-		head = shoulder - axis * 0.23
-	var back := 0.30 + float(muscles[0]) * 0.0014
-	var chest := 0.22 + float(muscles[1]) * 0.0013
-	var arm := 0.095 + (float(muscles[3]) + float(muscles[4])) * 0.0007
-	limb("torso", hip, shoulder, back + 0.08, chest)
-	joint("pelvis", hip, Vector3(0.30, 0.20, 0.22))
-	limb("neck", shoulder, head, 0.12)
-	joint("head", head, Vector3(0.20, 0.27, 0.22))
-	for sign_value in [-1, 1]:
-		var suffix := "_l" if sign_value < 0 else "_r"
-		var s := shoulder + Vector3(sign_value * 0.22, 0, 0)
-		var h := hand + Vector3(sign_value * 0.31, 0, 0)
-		var mid := (s + h) * 0.5
-		var dist := s.distance_to(h)
-		var bend := sqrt(maxf(0, 0.32 * 0.32 - dist * dist * 0.25))
-		var elbow := mid + Vector3(sign_value * bend * 0.3, -bend * 0.35, bend * 0.92)
-		limb("upper" + suffix, s, elbow, arm + 0.02)
-		limb("fore" + suffix, elbow, h, arm)
-		joint("hand" + suffix, h, Vector3(0.09, 0.11, 0.10))
-		var offset := Vector3(sign_value * 0.105, 0, 0)
-		limb("thigh" + suffix, hip + offset, knee + offset, 0.17)
-		limb("shin" + suffix, knee + offset, ankle + offset, 0.12)
-		joint("foot" + suffix, ankle + offset + Vector3(0, -0.025, 0.06), Vector3(0.13, 0.12, 0.26))
-	parts["belt"].visible = mass > 0
-	parts["weight"].visible = mass > 0
-	joint("belt", hip, Vector3(0.34, 0.09, 0.25))
-	joint("weight", hip + Vector3(0, -0.24, -0.14), Vector3(0.25 + mass * 0.003, 0.24, 0.09))
+		head = shoulder - axis * 0.22
+	elif exercise == 5:
+		hip = Vector3(0, 0.64 + p * 0.46, 0.10)
+		shoulder = hip + Vector3(0, 0.52, -0.12 * (1.0 - p))
+		knee = hip + Vector3(0, -0.35, 0.20)
+		ankle = knee + Vector3(0, -0.33, 0.22)
+		head = shoulder + Vector3(0, 0.22, 0)
+		hand = Vector3(0, 1.2, 0)
+		hand_width = 0.35
+	elif exercise == 6:
+		hip = Vector3(0, 0.62, 0.42)
+		shoulder = Vector3(0, 0.68, -0.10)
+		knee = Vector3(0, 0.47, 0.83)
+		ankle = Vector3(0, 0.09, 0.87)
+		head = Vector3(0, 0.68, -0.35)
+		hand = Vector3(0, 0.83 + p * 0.56, -0.02 - p * 0.12)
+		if failed:
+			hand.y -= 0.09 * (1.0 - p)
+		hand_width = 0.38
+	# Interpolate into the equipment pose during mounting.
+	var standing_hip := Vector3(0, 0.94, 0)
+	var standing_shoulder := Vector3(0, 1.46, 0)
+	hip = standing_hip.lerp(hip, mount)
+	shoulder = standing_shoulder.lerp(shoulder, mount)
+	head = Vector3(0, 1.68, 0).lerp(head, mount)
+	var knees: Array = []
+	var ankles: Array = []
+	var hands: Array = []
+	for side in [-1, 1]:
+		var offset := Vector3(side * 0.105, 0, 0)
+		if exercise == 6:
+			offset.x *= 1.7
+		knees.append((Vector3(0, 0.51, 0) + offset).lerp(knee + offset, mount))
+		ankles.append((Vector3(0, 0.085, 0) + offset).lerp(ankle + offset, mount))
+		hands.append(Vector3(side * 0.27, 0.85, 0).lerp(hand + Vector3(side * hand_width, 0, 0), mount))
+	draw_body(hip, shoulder, head, knees, ankles, hands, muscles, exercise, grip)
+	show_weights(exercise, mass, hip, hand, failed)
+
+func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, ex: int, grip: int) -> void:
+	var up := (shoulder - hip).normalized()
+	var front := Vector3.RIGHT.cross(up).normalized() * -1.0
+	var q := Basis(Vector3.RIGHT, up, -front).get_rotation_quaternion()
+	var back := float(g[0])
+	var chest := float(g[1])
+	var delts := float(g[2])
+	var bi := float(g[3])
+	var tri := float(g[4])
+	var core := float(g[5])
+	var half := 0.165 + back * 0.045 + delts * 0.018
+	var depth := 0.15 + (chest + back) * 0.035
+	joint("ribcage", hip.lerp(shoulder, 0.70), Vector3(half * 1.9, 0.42, depth), q)
+	joint("waist", hip.lerp(shoulder, 0.23), Vector3(0.24 + core * 0.065, 0.31, 0.145 + core * 0.04), q)
+	joint("pelvis", hip, Vector3(0.29, 0.22, 0.19), q)
+	limb("neck", shoulder, head, 0.105 + delts * 0.025)
+	var head_up := (head - shoulder).normalized()
+	var head_front := Vector3.RIGHT.cross(head_up).normalized() * -1.0
+	var hq := Basis(Vector3.RIGHT, head_up, -head_front).get_rotation_quaternion()
+	joint("head", head, Vector3(0.155, 0.205, 0.18), hq)
+	joint("hair", head + head_up * 0.056 - head_front * 0.012, Vector3(0.163, 0.115, 0.184), hq)
+	joint("nose", head + head_front * 0.09 - head_up * 0.006, Vector3(0.034, 0.047, 0.041), hq)
+	for i in range(2):
+		var side := -1 if i == 0 else 1
+		var suffix := "_l" if i == 0 else "_r"
+		var x := Vector3.RIGHT * side
+		joint("eye" + suffix, head + x * 0.035 + head_front * 0.079 + head_up * 0.021, Vector3(0.025, 0.013, 0.012), hq)
+		joint("brow" + suffix, head + x * 0.035 + head_front * 0.078 + head_up * 0.039, Vector3(0.036, 0.009, 0.012), hq)
+		joint("ear" + suffix, head + x * 0.079, Vector3(0.035, 0.065, 0.044), hq)
+		var s := shoulder + x * half
+		var h: Vector3 = hands[i]
+		var pole := x * (0.8 if grip == 1 or ex == 6 else 0.30) - front * 0.85
+		if ex == 6:
+			pole = x - up * 0.15 - Vector3.UP
+		var e := elbow_for(s, h, pole)
+		joint("pec" + suffix, shoulder - up * 0.13 + x * half * 0.48 + front * depth * 0.39, Vector3(half * 1.06, 0.155 + chest * 0.065, 0.070 + chest * 0.085), q)
+		joint("lat" + suffix, hip.lerp(shoulder, 0.53) + x * half * 0.70 - front * depth * 0.32, Vector3(0.12 + back * 0.11, 0.28, 0.075 + back * 0.065), q)
+		joint("delt" + suffix, s, Vector3(0.12 + delts * 0.09, 0.15 + delts * 0.06, 0.12 + delts * 0.07), q)
+		limb("upper" + suffix, s, e, 0.085 + (bi + tri) * 0.026)
+		limb("bicep" + suffix, s.lerp(e, 0.20) + front * 0.018, s.lerp(e, 0.83) + front * 0.018, 0.075 + bi * 0.08)
+		limb("tricep" + suffix, s.lerp(e, 0.13) - front * 0.023, s.lerp(e, 0.81) - front * 0.023, 0.073 + tri * 0.08)
+		limb("fore" + suffix, e, h, 0.078 + bi * 0.027)
+		joint("hand" + suffix, h, Vector3(0.082, 0.10, 0.073))
+		joint("oblique" + suffix, hip.lerp(shoulder, 0.30) + x * 0.10 + front * 0.052, Vector3(0.10 + core * 0.035, 0.20, 0.075 + core * 0.025), q)
+		for j in range(3):
+			joint("abs" + str(j) + suffix, hip + up * (0.15 + j * 0.072) + x * 0.046 + front * (0.073 + core * 0.018), Vector3(0.086 + core * 0.025, 0.076, 0.055 + core * 0.024), q)
+		var k: Vector3 = knees[i]
+		var a: Vector3 = ankles[i]
+		limb("thigh" + suffix, hip + x * 0.105, k, 0.15 + core * 0.035)
+		limb("short" + suffix, hip + x * 0.105, hip.lerp(k, 0.68), 0.16 + core * 0.035)
+		limb("shin" + suffix, k, a, 0.105)
+		joint("foot" + suffix, a + Vector3(0, -0.025, -0.055), Vector3(0.12, 0.11, 0.235))
+
+func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: bool) -> void:
+	bar.visible = ex == 6
+	hanging.visible = ex >= 0 and ex != 6 and mass > 0.0
+	parts["belt"].visible = hanging.visible
+	weight_label.visible = bar.visible or hanging.visible
+	if bar.visible:
+		bar.position = hand
+		bar.rotation_degrees.z = 7.0 if failed else 0.0
+		var count := clampi(ceili((mass - 20.0) / 40.0), 1, 5)
+		for i in range(plates.size()):
+			plates[i].visible = i % 5 < count
+			var radius_scale := clampf(0.63 + (mass - 20.0) / 110.0, 0.65, 1.0)
+			plates[i].scale = Vector3(radius_scale, 1, radius_scale)
+		weight_label.position = hand + Vector3(0, 0.26, 0)
+		weight_label.text = "%.1f кг" % mass
+	elif hanging.visible:
+		joint("belt", hip, Vector3(0.33, 0.09, 0.24))
+		hanging.position = hip + Vector3(0, -0.24, -0.12)
+		for i in range(hang_plates.size()):
+			hang_plates[i].visible = i < ceili(mass / 5.0)
+		weight_label.position = hanging.position + Vector3(0, -0.18, 0)
+		weight_label.text = "+%.1f кг" % mass
