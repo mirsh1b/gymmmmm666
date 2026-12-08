@@ -904,7 +904,7 @@ func bench_mount_targets(from: Dictionary,to: Dictionary,progress: float,style: 
 			knees[1]=Vector3(knees[1])+Vector3(0.018,-0.015,-0.025)
 			ankles[0]=Vector3(ankles[0])+Vector3(-0.030,0,0.050)
 			ankles[1]=Vector3(ankles[1])+Vector3(0.015,0,-0.020)
-	2:
+		2:
 			# Reach the bar and lower the upper back first; hips and feet follow.
 			mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.31)
 			mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.69)
@@ -914,7 +914,7 @@ func bench_mount_targets(from: Dictionary,to: Dictionary,progress: float,style: 
 				ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.12)
 				hands[side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.72)
 			mid["pitch"]=[0.045,0.045]
-	3:
+		3:
 			# Sit first with bent knees, then roll the torso back under the bar.
 			mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.62)
 			mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.25)
