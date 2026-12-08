@@ -2411,7 +2411,7 @@ func death_step(dt: float) -> void:
 	death_time = maxf(0.0, death_time - dt)
 	var elapsed := 2.2 - death_time
 	var fall := clampf(elapsed / 0.72, 0.0, 1.0)
-	athlete.fall_pose(fall,growth)
+	athlete.physical_fall_pose(fall,growth,dt)
 	athlete.position = death_origin+Vector3(0,0,0.90*smoothstep(0.0,1.0,fall)).rotated(Vector3.UP,athlete.rotation.y)
 	athlete.position.y = lerpf(maxf(0.0,death_origin.y),0.0,smoothstep(0.0,0.65,fall))
 	yard.target = athlete.position + Vector3(0,0.8,0)
