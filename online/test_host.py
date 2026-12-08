@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint
+from host import World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, valid_save
 
 BUILD = "a" * 40
 
@@ -303,3 +303,19 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhysiqueWireTest(unittest.TestCase):
+    def test_physique_validation(self):
+        profile={"tone":6,"fat":15.0,"groups":[.3]*16}
+        packet=[6,15.0]+[.3]*16+[.5]*6+[.7]
+        self.assertTrue(valid_physique(profile))
+        self.assertTrue(valid_physique_packet(packet))
+        self.assertEqual(clean_motion({"physique":packet})["physique"],packet)
+        self.assertFalse(valid_physique_packet(packet[:-1]))
+        self.assertFalse(valid_physique_packet([8]+packet[1:]))
+        self.assertNotIn("physique",clean_motion({"physique":packet[:-1]}))
+        save={"strength":[32]*6,"endurance":[32]*6,"physique":profile}
+        self.assertTrue(valid_save(save))
+        save["physique"]["groups"]=[.3]*15
+        self.assertFalse(valid_save(save))

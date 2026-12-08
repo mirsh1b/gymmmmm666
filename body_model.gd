@@ -176,6 +176,7 @@ func load_assets() -> bool:
 			bone_weights.append(float(skin_row[4 + j]) / maxf(total, 1.0))
 		masks.append(region_mask(row, p))
 		tints.append(skin_tint(p))
+	apply_clothing_seam_mask()
 	for p in base_vertices:
 		rest_uv.append(Vector2(p.x,p.y))
 		face_blends.append(smoothstep(1.54,1.60,p.y))
@@ -460,6 +461,38 @@ func cache_rest_frames() -> void:
 		palm_frames.append(basis_along(rest_a[index],rest_b[index],palm))
 		var direction: Vector3 = (rest_b[index]-rest_a[index]).normalized()
 		palm_normals.append((palm-direction*palm.dot(direction)).normalized())
+
+# Alpha is a private displacement envelope (not opacity). Pin the shared
+# skin/cloth vertices, then smoothly release two rings of adjacent skin.
+# This is decoded once with the immutable mesh data.
+func apply_clothing_seam_mask() -> void:
+	var covered:=PackedByteArray()
+	covered.resize(base_vertices.size())
+	for surface in range(1,faces.size()):
+		for index in faces[surface]:
+			covered[index]=1
+	var mask:=PackedFloat32Array()
+	mask.resize(base_vertices.size())
+	mask.fill(1.0)
+	for i in range(covered.size()):
+		if covered[i]!=0:
+			mask[i]=0.0
+	for step in range(2):
+		var next:=mask.duplicate()
+		var ix: PackedInt32Array=faces[0]
+		for k in range(0,ix.size(),3):
+			var a:=ix[k]
+			var b:=ix[k+1]
+			var c:=ix[k+2]
+			var low:=minf(mask[a],minf(mask[b],mask[c]))+0.34
+			next[a]=minf(next[a],low)
+			next[b]=minf(next[b],low)
+			next[c]=minf(next[c],low)
+		mask=next
+	for i in range(tints.size()):
+		var tint:=tints[i]
+		tint.a=mask[i]
+		tints[i]=tint
 
 func skin_tint(p: Vector3) -> Color:
 	var warm: float = sin(p.y*11.0+p.x*13.0)*0.018

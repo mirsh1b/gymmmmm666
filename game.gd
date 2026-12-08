@@ -2596,7 +2596,10 @@ func refresh_hud() -> void:
 		world_target.visible=not data.is_empty()
 		if world_target.visible:
 			world_target.text=Origins.display_name(data.profile,talk_id)
+			var social: Dictionary=data.get("social",{})
 			world_target_detail.text=NPCDialogue.activity(data.state)
+			if str(social.get("phase","")) in ["social","social_walk"]:
+				world_target_detail.text=preload("res://npc_social.gd").activity_label(str(social.get("social_kind","")))
 			world_target_detail.show()
 	talk_button.text="Разговор [G]"
 	world_npc_actions.visible=talk_button.visible or watch_button.visible or combat_button.visible

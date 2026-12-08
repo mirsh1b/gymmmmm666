@@ -34,6 +34,9 @@ func _run() -> void:
 	a.walk(0.0,0.0,g)
 	b.walk(0.0,0.0,g)
 	check(model.body.mesh==other.body.mesh,"Appearance shares immutable mesh")
+	for surface in range(1,model.faces.size()):
+		for index in model.faces[surface]:
+			check(model.tints[index].a==0.0,"Skin displacement pinned at clothing")
 	var builds:=Body.mesh_build_count
 	var old_rig:=model.rig.get_bone_count()
 	for tone in range(8):
