@@ -1,0 +1,31 @@
+extends SceneTree
+const Yard = preload("res://yard.gd")
+var failures := 0
+func _initialize() -> void:
+	call_deferred("_run")
+func check(condition: bool, message: String) -> void:
+	if not condition:
+		failures += 1
+		push_error(message)
+func _run() -> void:
+	var yard := Yard.new()
+	root.add_child(yard)
+	var w := yard.weather
+	check(w.mode == 0 and not w.rain.emitting and not w.snow.emitting, "Clear weather must have no precipitation")
+	w.set_weather(1)
+	check(w.rain.emitting and w.rain.visible and not w.snow.emitting, "Rain only")
+	check(float(w.surfaces[1].get_shader_parameter("weather")) == 1.0, "Rain must change court")
+	w.set_quality(2)
+	check(w.rain.amount == 900 and w.sun.shadow_enabled, "High quality")
+	w.set_weather(2)
+	check(w.snow.emitting and w.snow.visible and not w.rain.emitting and not w.rain.visible, "Snow only")
+	check(float(w.surfaces[0].get_shader_parameter("weather")) == 2.0, "Snow must change ground")
+	w.set_quality(0)
+	check(w.snow.amount == 160 and not w.sun.shadow_enabled, "Low quality")
+	w.set_weather(0)
+	check(not w.snow.visible and not w.rain.visible, "Return to clear")
+	yard.queue_free()
+	await process_frame
+	if failures == 0:
+		print("Weather tests OK")
+	quit(0 if failures == 0 else 1)

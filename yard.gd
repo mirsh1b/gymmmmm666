@@ -1,4 +1,6 @@
 extends Node3D
+const VisualWeather = preload("res://visual_weather.gd")
+var weather: VisualWeather
 
 var camera: Camera3D
 var yaw := 0.62
@@ -43,9 +45,12 @@ func tube(a: Vector3, b: Vector3, radius: float, color: Color) -> void:
 	mesh.top_radius = radius
 	mesh.bottom_radius = radius
 	mesh.height = a.distance_to(b)
-	mesh.radial_segments = 12
+	mesh.radial_segments = 20
 	node.mesh = mesh
-	node.material_override = material(color)
+	var finish := material(color)
+	finish.metallic = 0.35
+	finish.roughness = 0.46
+	node.material_override = finish
 	add_child(node)
 	node.position = (a + b) * 0.5
 	var direction := (b - a).normalized()
@@ -67,8 +72,8 @@ func _ready() -> void:
 	sun.light_energy = 1.35
 	sun.shadow_enabled = true
 	add_child(sun)
-	box_at(Vector3(0, -0.12, 0), Vector3(30, 0.22, 30), Color("#697d66"))
-	box_at(Vector3(0, 0.005, 0.8), Vector3(11, 0.04, 6.7), Color("#414a49"))
+	var ground := box_at(Vector3(0, -0.12, 0), Vector3(30, 0.22, 30), Color("#697d66"))
+	var court := box_at(Vector3(0, 0.005, 0.8), Vector3(11, 0.04, 6.7), Color("#414a49"))
 	for i in range(-3, 4):
 		box_at(Vector3(i, 0.031, 0.8), Vector3(0.012, 0.006, 5.7), Color("#535e5a"))
 	for i in range(-2, 4):
@@ -146,6 +151,9 @@ func _ready() -> void:
 	add_child(camera)
 	camera.current = true
 	_update_camera(1.0)
+	weather = VisualWeather.new()
+	add_child(weather)
+	weather.setup(e, sun, ground, court)
 
 func _process(delta: float) -> void:
 	camera_time += delta

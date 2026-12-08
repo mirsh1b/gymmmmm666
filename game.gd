@@ -61,6 +61,10 @@ var control_cooldown := 0.0
 var resting := false
 var recovery_save_timer := 0.0
 var recovery_label: Label
+var visual_settings: Control
+var weather_select: OptionButton
+var quality_select: OptionButton
+var visual_notice: Label
 var tree_panel: Control
 var tree_columns: HBoxContainer
 var last_t := false
@@ -174,6 +178,7 @@ func _ready() -> void:
 	load_game()
 	yard = Yard.new()
 	add_child(yard)
+	yard.weather.load_preferences()
 	athlete = Athlete.new()
 	add_child(athlete)
 	if is_instance_valid(online_connection) and online_connection.role == "guest":
@@ -573,6 +578,14 @@ func _physics_process(delta: float) -> void:
 		if wardrobe_open:
 			athlete.walk(delta,0.0,growth)
 			recover_step(delta)
+		return
+	if visual_settings.visible:
+		last_e = Input.is_physical_key_pressed(KEY_E)
+		last_f = Input.is_physical_key_pressed(KEY_F)
+		last_f2 = Input.is_physical_key_pressed(KEY_F2)
+		last_j = Input.is_physical_key_pressed(KEY_J)
+		last_t = Input.is_physical_key_pressed(KEY_T)
+		recover_step(delta)
 		return
 	var j := Input.is_physical_key_pressed(KEY_J)
 	if j and not last_j and not mounted:
@@ -1024,6 +1037,13 @@ func _input(event: InputEvent) -> void:
 	if not session_ready:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_F3 or (visual_settings.visible and event.keycode == KEY_ESCAPE):
+			toggle_visual_settings()
+			get_viewport().set_input_as_handled()
+			return
+	if visual_settings.visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_C and not wardrobe_open and not record_book.visible and not tree_panel.visible:
 			cycle_camera()
 			get_viewport().set_input_as_handled()
@@ -1210,9 +1230,63 @@ func build_hud() -> void:
 	camera_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	audio_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button(visual_row, "Сброс [R]", func(): yard.reset_camera())
+	button(visual_row, "Настройки [F3]", toggle_visual_settings)
 	build_tree(root)
 	record_book = RecordBook.new()
 	root.add_child(record_book)
+	build_visual_settings(root)
+
+func build_visual_settings(root: Control) -> void:
+	visual_settings = ColorRect.new()
+	root.add_child(visual_settings)
+	visual_settings.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	(visual_settings as ColorRect).color = Color(0.0, 0.0, 0.0, 0.45)
+	visual_settings.mouse_filter = Control.MOUSE_FILTER_STOP
+	var content := panel(visual_settings, Vector4(0.5, 0.5, 0.5, 0.5), Vector4(-220, -158, 220, 158))
+	label(content, "НАСТРОЙКИ · ГРАФИКА", 24)
+	label(content, "Погода", 16)
+	weather_select = OptionButton.new()
+	for name_value in ["Ясно", "Дождь", "Снег"]:
+		weather_select.add_item(name_value)
+	content.add_child(weather_select)
+	weather_select.select(yard.weather.mode)
+	weather_select.item_selected.connect(change_weather)
+	label(content, "Качество графики", 16)
+	quality_select = OptionButton.new()
+	for name_value in ["Низкая", "Средняя", "Высокая"]:
+		quality_select.add_item(name_value)
+	content.add_child(quality_select)
+	quality_select.select(yard.weather.quality)
+	quality_select.item_selected.connect(change_visual_quality)
+	var note := label(content, "Погода локальная: не влияет на тренировку и других игроков.", 13)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	visual_notice = label(content, "Изменения применяются сразу.", 13)
+	button(content, "Закрыть [F3 / Esc]", toggle_visual_settings)
+	visual_settings.hide()
+
+func toggle_visual_settings() -> void:
+	if visual_settings.visible:
+		visual_settings.hide()
+		return
+	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0:
+		message = "Настройки доступны вне подхода."
+		refresh_hud()
+		return
+	record_book.hide()
+	tree_panel.hide()
+	visual_settings.show()
+
+func change_weather(value: int) -> void:
+	yard.weather.set_weather(value)
+	save_visual_preferences()
+
+func change_visual_quality(value: int) -> void:
+	yard.weather.set_quality(value)
+	save_visual_preferences()
+
+func save_visual_preferences() -> void:
+	var err := yard.weather.save_preferences()
+	visual_notice.text = "Настройки сохранены." if err == OK else "Применено, но сохранить настройки не удалось."
 
 func toggle_record_book() -> void:
 	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0:

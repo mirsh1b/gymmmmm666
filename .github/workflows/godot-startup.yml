@@ -44,3 +44,8 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/progression_test.gd 2>&1 | tee /tmp/progression.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/progression.log; then exit 1; fi
+      - name: Test weather and graphics settings
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/weather_test.gd 2>&1 | tee /tmp/weather.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/weather.log; then exit 1; fi
