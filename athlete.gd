@@ -1,6 +1,7 @@
 extends Node3D
 
 const BodyModel = preload("res://body_model.gd")
+const RunCapture = preload("res://run_capture.gd")
 const TurnMotion = preload("res://turn_motion.gd")
 const FallPhysics = preload("res://combat_ragdoll.gd")
 var turn_motion := TurnMotion.new()
@@ -278,27 +279,6 @@ func shoe_roll_offset(pitch: float, yaw: float, ankle_height: float) -> Vector3:
 
 # Authored nonuniform sprint keyframes (time, value, derivative). The
 # tangents are continuous across segments, unlike a series of eased poses.
-const RUN_RECOVERY_Y = [Vector3(0,0,0),Vector3(0.13,0.11,1.45),Vector3(0.29,0.32,0.90),Vector3(0.43,0.38,0),Vector3(0.62,0.28,-1.0),Vector3(0.84,0.065,-0.72),Vector3(1,0,0)]
-const RUN_RECOVERY_Z = [Vector3(0,1,3.2),Vector3(0.12,1.16,0),Vector3(0.28,0.70,-4.7),Vector3(0.48,-0.26,-5.3),Vector3(0.66,-1.02,-2.0),Vector3(0.82,-1.20,0),Vector3(1,-1,3.2)]
-const RUN_RECOVERY_PITCH = [Vector3(0,-0.57,0),Vector3(0.18,-0.49,0.85),Vector3(0.41,-0.19,1.45),Vector3(0.65,0.09,0),Vector3(0.84,0.01,-0.55),Vector3(1,-0.065,0)]
-const RUN_SUPPORT_PITCH = [Vector3(0,-0.065,0),Vector3(0.19,0.015,0),Vector3(0.46,-0.035,-0.33),Vector3(0.72,-0.23,-1.2),Vector3(1,-0.57,0)]
-
-func run_curve(keys: Array, t: float, endpoint_tangent: float = -1.0) -> float:
-	t = clampf(t,0.0,1.0)
-	for i in range(keys.size()-1):
-		var a: Vector3 = keys[i]
-		var b: Vector3 = keys[i+1]
-		if t > b.x and i < keys.size()-2:
-			continue
-		var span: float = b.x-a.x
-		var u: float = (t-a.x)/span
-		var u2: float = u*u
-		var u3: float = u2*u
-		var m0: float = endpoint_tangent if i==0 and endpoint_tangent>=0.0 else a.z
-		var m1: float = endpoint_tangent if i==keys.size()-2 and endpoint_tangent>=0.0 else b.z
-		return (2.0*u3-3.0*u2+1.0)*a.y+(u3-2.0*u2+u)*m0*span+(-2.0*u3+3.0*u2)*b.y+(u3-u2)*m1*span
-	return float(keys[-1].y)
-
 # Shared ground-motion envelope, used by gameplay and the rendered review.
 # Ease out of rest, build momentum, then taper into the requested speed.
 static func locomotion_speed(current: float, desired: float, dt: float) -> float:
@@ -388,8 +368,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var breath: float = sin(idle_clock*TAU/4.0)*idle
 	var weight_shift: float = sin(idle_clock*TAU/6.0)*idle
 	# Keep gameplay movement speeds, but use distinct walking/running cadence.
-	var cycle: float = lerpf(lerpf(1.04,0.60,amount),0.61,running)*(1.0-0.09*launch)
-	var stance: float = lerpf(lerpf(0.67,0.57,amount),0.39,running)
+	var cycle: float = lerpf(lerpf(1.04,0.60,amount),RunCapture.CYCLE,running)*(1.0-0.09*launch)
+	var stance: float = lerpf(lerpf(0.67,0.57,amount),RunCapture.STANCE,running)
 	var half_stride: float = gait_speed*cycle*stance*0.5
 	if dt>0.0 and gait_speed>0.01:
 		walk_phase = fposmod(walk_phase+dt/cycle*smoothstep(0.0,0.85,gait_speed),1.0)
@@ -398,7 +378,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		gait_was_support = [false,false]
 		swing_offsets = [Vector3.ZERO,Vector3.ZERO]
 	var phase_angle: float = walk_phase*TAU
-	var half_phase: float = fposmod(walk_phase,0.5)
+	# The captured phase starts at right-foot contact; left is half a cycle later.
+	var capture_phase: float = fposmod(walk_phase+0.5,1.0)
 	var ankle_height: float = 0.074
 	var leg_reach: float = 0.880
 	var hip_width: float = 0.112
@@ -420,17 +401,17 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var turn_lean: float = clampf(gait_turn*0.012,-0.07,0.07)*amount
 	var braking: float = clampf(gait_accel/12.0,-1.0,1.0)*amount
 	var brake_drive: float = smoothstep(0.15,3.8,-gait_accel)*smoothstep(0.0,1.1,gait_speed)
-	var lateral: float = -0.030*sin(phase_angle-0.22)*amount*(1.0-running*0.55)+0.009*weight_shift-turn_lean*0.35
+	var lateral: float = lerpf(-0.030*sin(phase_angle-0.22),RunCapture.channel(capture_phase,1),running)*amount+0.009*weight_shift-turn_lean*0.35
 	# Walk rises over a planted leg. Run compresses on loading and rebounds
 	# into flight, with less artificial bounce at mid-stance.
 	var walking_bob: float = -cos(phase_angle*2.0-0.55)*0.009
-	var running_bob: float = -0.030*cos(TAU*(half_phase-0.115)/0.5)+0.006*cos(2.0*TAU*(half_phase-0.10)/0.5)
+	var running_bob: float = RunCapture.channel(capture_phase,0)
 	var loading: float = lerpf(walking_bob,running_bob,running)*amount
 	var hip := Vector3(lateral,standing_height-lerpf(0.026,0.039,running)*amount+loading-0.018*launch-0.012*brake_drive,(-0.027+0.012*sin(2.0*phase_angle-0.60))*running-0.013*braking-0.026*launch+0.022*brake_drive)
-	var pelvis_yaw: float = lerpf(-cos(phase_angle-0.16)*0.105,-cos(phase_angle-0.35)*0.13+0.012*sin(phase_angle*3.0),running)*amount
-	var pelvis_roll: float = lerpf(sin(phase_angle-0.22)*0.043,sin(phase_angle-0.52)*0.028,running)*amount
+	var pelvis_yaw: float = lerpf(-cos(phase_angle-0.16)*0.105,RunCapture.channel(capture_phase,2),running)*amount
+	var pelvis_roll: float = lerpf(sin(phase_angle-0.22)*0.043,RunCapture.channel(capture_phase,4),running)*amount
 	var pelvis_right: Vector3 = Vector3.RIGHT.rotated(Vector3.UP,pelvis_yaw).rotated(Vector3.BACK,pelvis_roll)
-	var twist: float = lerpf(-pelvis_yaw*0.85,0.15*cos(phase_angle-0.70)+0.012*sin(phase_angle*3.0-0.4),running)+0.012*weight_shift
+	var twist: float = lerpf(-pelvis_yaw*0.85,RunCapture.channel(capture_phase,3),running)+0.012*weight_shift
 	var knees: Array = []
 	var ankles: Array = []
 	var hands: Array = []
@@ -450,7 +431,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			var support: float = phase/stance
 			z = lerpf(-half_stride,half_stride,support)
 			# Walk lands on heel; run lands closer to mid-foot.
-			pitch = lerpf(gait_profile([0.17,0.06,0.0,0.0,0.0,-0.04,-0.14,-0.26,-0.34],support),run_curve(RUN_SUPPORT_PITCH,support),running)*moving
+			pitch = lerpf(gait_profile([0.17,0.06,0.0,0.0,0.0,-0.04,-0.14,-0.26,-0.34],support),gait_profile(RunCapture.SUPPORT_PITCH,support),running)*moving
 		else:
 			swing = (phase-stance)/(1.0-stance)
 			var tangent: float = gait_speed*cycle*(1.0-stance)
@@ -460,13 +441,17 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			# First fold the heel behind the pelvis, then drive the knee,
 			# then open the shin and retract just before contact. Match the
 			# derivative of the planted path at both boundaries.
-			var sprint_z: float = half_stride*run_curve(RUN_RECOVERY_Z,swing,tangent/maxf(0.001,half_stride))
+			var sprint_z: float = half_stride*gait_profile(RunCapture.SWING_Z,swing)
+			# Retain a continuous world-space take-off/landing velocity.
+			var edge: float = 1.0-smoothstep(0.0,0.16,minf(swing,1.0-swing))
+			sprint_z = lerpf(sprint_z,z,edge)
 			z = lerpf(z,sprint_z,running)
 			var walk_lift: float = gait_profile([0.0,0.30,0.72,1.0,0.91,0.60,0.25,0.06,0.0],swing)*0.095
-			var run_lift: float = run_curve(RUN_RECOVERY_Y,swing)
+			var run_lift: float = gait_profile(RunCapture.SWING_Y,swing)
 			lift = lerpf(walk_lift,run_lift,running)*amount
-			pitch = lerpf(gait_profile([-0.34,-0.29,-0.17,-0.04,0.07,0.13,0.18,0.19,0.17],swing),run_curve(RUN_RECOVERY_PITCH,swing),running)*moving
-		var width: float = lerpf(hip_width+0.030,hip_width-0.008,amount)-0.012*running
+			pitch = lerpf(gait_profile([-0.34,-0.29,-0.17,-0.04,0.07,0.13,0.18,0.19,0.17],swing),gait_profile(RunCapture.SWING_PITCH,swing),running)*moving
+		z += 0.045*running
+		var width: float = lerpf(hip_width+0.030,hip_width-0.008,amount)-0.014*running
 		var foot_yaw: float = -side*lerpf(0.0,0.085,moving)
 		var ankle := Vector3(side*(width+0.016*sin(swing*PI)*amount),ankle_height+lift,z)
 		var roll: Vector3 = shoe_roll_offset(pitch,foot_yaw,ankle_height)
@@ -543,8 +528,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			last_gait_ankles[n]=ankle
 			last_gait_world[n]=to_global(ankle)
 	# Torso counterbalances the pelvis; the neck stabilizes gaze.
-	var lean: float = lerpf(0.025,0.235+0.018*cos(phase_angle*2.0-0.90),running)*amount+lerpf(0.065,0.11,running)*braking+0.19*launch-0.075*brake_drive
-	var chest_roll: float = lerpf(-pelvis_roll*0.70,-0.026*sin(phase_angle-0.90),running)-turn_lean
+	var lean: float = lerpf(0.025,RunCapture.channel(capture_phase,5),running)*amount+lerpf(0.065,0.11,running)*braking+0.19*launch-0.075*brake_drive
+	var chest_roll: float = lerpf(-pelvis_roll*0.70,-0.035*RunCapture.channel(capture_phase,1)/0.025,running)-turn_lean
 	var up: Vector3 = Vector3(sin(chest_roll),cos(lean),-sin(lean)).normalized()
 	var shoulder: Vector3 = hip+up*0.475486+Vector3(-hip.x*0.48,0,-0.004*breath)
 	up = (shoulder-hip).normalized()
@@ -565,10 +550,11 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var arm_curve: float = gait_profile([0.82,0.68,0.10,-0.75,-1.0,-0.68,0.02,0.69,0.82],arm_phase)
 		# Sprint arms drive from the shoulder: elbow behind the ribs at
 		# push-off, opposite hand rises toward the lower chest on recovery.
-		var sprint_arm: float = cos(ph-0.42)*0.70+0.065*sin(2.0*ph-0.70)+0.018*cos(3.0*ph)
-		var swing_angle: float = (lerpf(arm_curve*0.34,sprint_arm-0.035,running)*amount+0.16*launch*cos(ph-0.42))*(1.0-0.19*brake_drive)
-		var elbow_flex: float = lerpf(0.13+0.26*amount*(0.5-0.5*arm_curve),1.34-0.22*cos(ph-0.66)+0.045*sin(2.0*ph-0.9),running)+0.34*launch*(1.0-running)
-		var flare: float = lerpf(0.18,0.09,running)+lerpf(0.10,0.055,running)*float(muscles[2])
+		var recorded_phase: float = fposmod(ph/TAU,1.0)
+		var sprint_arm: float = RunCapture.channel(recorded_phase,6)
+		var swing_angle: float = (lerpf(arm_curve*0.34,sprint_arm,running)*amount+0.16*launch*cos(ph-0.42))*(1.0-0.19*brake_drive)
+		var elbow_flex: float = lerpf(0.13+0.26*amount*(0.5-0.5*arm_curve),RunCapture.channel(recorded_phase,7),running)+0.34*launch*(1.0-running)
+		var flare: float = lerpf(0.18,RunCapture.channel(recorded_phase,8),running)+lerpf(0.10,0.055,running)*float(muscles[2])
 		var upper: Vector3 = (-up*cos(swing_angle)+chest_back*sin(swing_angle)+chest_right*side*flare).normalized()
 		var lower: Vector3 = (-up*cos(swing_angle-elbow_flex)+chest_back*sin(swing_angle-elbow_flex)-chest_right*side*0.055).normalized()
 		var socket: Vector3 = shoulder+chest_right*side*shoulder_width
