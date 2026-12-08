@@ -2,6 +2,10 @@ extends Node3D
 
 const Yard = preload("res://yard.gd")
 const Athlete = preload("res://athlete.gd")
+const Progression = preload("res://progression.gd")
+const PASSIVE_RECOVERY = 1.5
+const REST_RECOVERY = 5.0
+const CONTROL_INTERVAL = 0.65
 const NAMES = ["Подтягивания", "Отжимания", "Выход силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис"]
 const GRIPS = ["Обычный", "Широкий", "На бицепс"]
 const STATIONS = [Vector3(0,0,0), Vector3(0,0,2.1), Vector3(0,0,0), Vector3(0,0,0), Vector3(0,0,0), Vector3(2.75,0,0), Vector3(-3.7,0,0.6), Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
@@ -24,6 +28,16 @@ var strength: Array = [32.0, 30.0, 28.0, 30.0, 28.0, 30.0]
 var endurance: Array = [32.0, 42.0, 32.0, 32.0, 42.0, 26.0]
 var fatigue: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var work: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var pending_work: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var earned_work: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var credited_hold := 0.0
+var control_cooldown := 0.0
+var resting := false
+var recovery_save_timer := 0.0
+var recovery_label: Label
+var tree_panel: Control
+var tree_columns: HBoxContainer
+var last_t := false
 var records: Dictionary = {}
 var mastered: Array = [false, false, false, false, false, false, true, false, false, false]
 var station := -1
@@ -170,10 +184,12 @@ func demand() -> float:
 		9: required = 33.0
 	return required * (1.0 + (body_mass() - 50.0) / 105.0 + mass / 50.0)
 
-func consume(delta: float, w: Array, factor: float) -> void:
+func consume(delta: float, w: Array, factor: float, productive: bool = false) -> void:
 	for i in range(6):
 		var load := float(w[i]) * factor * delta
 		work[i] += load
+		if productive:
+			pending_work[i] += load
 		var cost := load * 145.0 / maxf(float(endurance[i]), 1.0)
 		if exercise == 0:
 			cost *= 2.35
@@ -184,6 +200,52 @@ func consume(delta: float, w: Array, factor: float) -> void:
 		fatigue[i] = minf(100.0, float(fatigue[i]) + cost)
 		if fatigue[i] >= 75.0 and first_tired == -1:
 			first_tired = i
+
+# A completed clean unit grants capped training stimulus. Failed/partial
+# movements, hanging at the top and control spam still fatigue the athlete.
+func credit_work(cap_per_unit: float) -> void:
+	var w := weights()
+	for i in range(6):
+		var intensity := demand() * float(w[i]) / maxf(float(strength[i]), 1.0)
+		var stimulus := clampf((intensity - 0.20) / 0.60, 0.0, 1.0)
+		earned_work[i] += minf(float(pending_work[i]), cap_per_unit * float(w[i])) * stimulus
+	pending_work.fill(0.0)
+
+func credit_hold() -> void:
+	# Two continuous valid seconds are needed before any static stimulus.
+	if hold_time - credited_hold >= 2.0:
+		credit_work(1.6)
+		credited_hold = hold_time
+
+func control_attempt(w: Array, useful: bool) -> bool:
+	if control_cooldown > 0.0:
+		return false
+	control_cooldown = CONTROL_INTERVAL
+	# Early corrections cost effort and occupy the timing window.
+	consume(0.10 if useful else 0.20, w, 0.55)
+	return useful
+
+func max_fatigue() -> float:
+	var result := 0.0
+	for value in fatigue:
+		result = maxf(result, float(value))
+	return result
+
+func recover_step(dt: float) -> void:
+	if max_fatigue() <= 0.0:
+		resting = false
+		return
+	var rate := REST_RECOVERY if resting else PASSIVE_RECOVERY
+	for i in range(6):
+		fatigue[i] = move_toward(float(fatigue[i]), 0.0, rate * dt)
+	recovery_save_timer += dt
+	if recovery_save_timer >= 5.0 or max_fatigue() <= 0.0:
+		recovery_save_timer = 0.0
+		save_game()
+	if max_fatigue() <= 0.0:
+		resting = false
+		toast = "Мышцы восстановлены."
+		toast_time = 2.0
 
 func station_distance() -> float:
 	return athlete.position.distance_to(STATIONS[exercise])
@@ -220,6 +282,7 @@ func start_floor() -> void:
 	mount_here()
 
 func mount_here() -> void:
+	resting = false
 	preview_stage = -1
 	mounted = true
 	mount_blend = 0.0
@@ -259,6 +322,7 @@ func walk_step(dt: float) -> void:
 	local.z = float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
 	var speed := 0.0
 	if local.length() > 0.01:
+		resting = false
 		var direction := local.normalized().rotated(Vector3.UP, yard.yaw)
 		speed = 2.6
 		var candidate := athlete.position + direction * speed * dt
@@ -287,18 +351,32 @@ func walk_step(dt: float) -> void:
 	yard.target = athlete.position + Vector3(0, 1.14, 0)
 	scale_active = athlete.position.distance_to(yard.scale_position) < 0.28
 	var near := nearest_station()
-	if toast_time > 0.0:
+	if resting:
+		message = "Восстанавливаешься… Движение или E отменят отдых."
+	elif toast_time > 0.0:
 		toast_time = maxf(0.0, toast_time - dt)
 		message = toast
 	else:
 		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (50+25*preview_stage)) if preview_stage >= 0 else ("Весы · твои показатели" if scale_active else ("E — " + ("Турник" if near == 0 else NAMES[near]) if near >= 0 else "WASD — ходьба · F — отжимания · F2 — осмотр тела"))
 
 func _physics_process(delta: float) -> void:
+	control_cooldown = maxf(0.0, control_cooldown - delta)
 	if death_time > 0.0:
 		death_step(delta)
 		return
 	if slip_time > 0.0:
 		slip_step(delta)
+		return
+	var t := Input.is_physical_key_pressed(KEY_T)
+	if t and not last_t and not mounted:
+		toggle_tree()
+	last_t = t
+	if tree_panel.visible:
+		last_e = Input.is_physical_key_pressed(KEY_E)
+		last_f = Input.is_physical_key_pressed(KEY_F)
+		last_f2 = Input.is_physical_key_pressed(KEY_F2)
+		recover_step(delta)
+		refresh_hud()
 		return
 	var f2 := Input.is_physical_key_pressed(KEY_F2)
 	if f2 and not last_f2 and not mounted:
@@ -318,6 +396,7 @@ func _physics_process(delta: float) -> void:
 	previous_control = control
 	if not mounted:
 		walk_step(delta)
+		recover_step(delta)
 	else:
 		mount_blend = minf(1.0, mount_blend + delta * 2.0)
 		var blend := smoothstep(0.0, 1.0, mount_blend)
@@ -363,6 +442,7 @@ func _physics_process(delta: float) -> void:
 
 func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 	var w := weights()
+	var corrected := false
 	if exercise == 5 and not dip_lowered:
 		if effort:
 			message = "Отпусти пробел, опустись, затем жми вверх."
@@ -388,8 +468,10 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 		transitioned = true
 		message = "Переход! Продолжай дожим."
 	elif tap:
-		sway *= 0.18
-		technique = minf(1.0, technique + 0.08)
+		corrected = control_attempt(w, sway >= 0.27)
+		if corrected:
+			sway *= 0.30 if sway <= 0.70 else 0.65
+			technique = minf(1.0, technique + 0.08)
 	if effort:
 		if reached_top:
 			message = "Верхняя точка. Отпусти усилие."
@@ -417,7 +499,7 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 		velocity = move_toward(velocity, speed, dt * 3.8)
 		height += velocity * dt
 		sway = clampf(sway + dt * (0.20 + velocity * 0.15), 0.0, 1.0)
-		consume(dt, w, (1.0 + (mass / 150.0 if exercise == 6 else mass / 65.0)) * (1.0 + sway * 0.40))
+		consume(dt, w, (1.0 + (mass / 150.0 if exercise == 6 else mass / 65.0)) * (1.0 + sway * 0.40), true)
 		if exercise == 2 and not transitioned and height >= 0.43:
 			message = "Перекладина у груди — переход!"
 		if height >= 1.0:
@@ -426,7 +508,10 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 			if exercise == 5:
 				if sway <= 0.84:
 					reps += 1
+					credit_work(3.2)
 					update_record(float(reps))
+				else:
+					pending_work.fill(0.0)
 				dip_lowered = false
 				reached_top = false
 				velocity = 0.0
@@ -438,21 +523,23 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 			message = "Верхняя точка. Плавно опускайся."
 	else:
 		velocity = move_toward(velocity, -0.75, dt * 2.8)
-		if tap:
+		if corrected:
 			velocity = maxf(velocity, -0.52)
 		height = maxf(0.0, height + velocity * dt)
 		if height > 0.0:
-			consume(dt, w, 0.16 + sway * 0.16)
+			consume(dt, w, 0.16 + sway * 0.16, reached_top)
 		if height <= 0.0:
 			if reached_top:
 				if technique >= 0.80 and sway <= 0.84:
 					reps += 1
+					credit_work(3.2)
 					update_record(float(reps))
 					message = "Чистый повтор!"
 				else:
 					message = "Повтор не засчитан: раскачка."
 			elif exercise == 2 and transitioned:
 				message = "Незавершённый дожим."
+			pending_work.fill(0.0)
 			reached_top = false
 			transitioned = false
 			sway = 0.0
@@ -468,6 +555,8 @@ func static_step(dt: float, effort: bool, tap: bool) -> void:
 		height = move_toward(height, 0.0, dt * 1.1)
 		if height <= 0.0:
 			hold_time = 0.0
+			credited_hold = 0.0
+			pending_work.fill(0.0)
 			hold_broken = false
 			form = 1.0
 		return
@@ -482,16 +571,17 @@ func static_step(dt: float, effort: bool, tap: bool) -> void:
 	for i in range(6):
 		tired = maxf(tired, float(fatigue[i]) * float(w[i]))
 	form -= dt * (0.035 + tired * 0.0025 + maxf(0.0, 1.0 - ratio) * 0.12)
-	if tap and form > 0.65:
+	if tap and control_attempt(w, form > 0.65 and form <= 0.96):
 		form = minf(1.0, form + 0.12)
-		consume(0.35, w, 1.7)
-	consume(dt, w, 0.73 * (1.0 + mass / 65.0))
+		consume(0.18, w, 1.0)
+	consume(dt, w, 0.73 * (1.0 + mass / 65.0), not hold_broken and form >= 0.90)
 	if form < 0.90:
 		if not hold_broken:
 			message = "Форма нарушена — рекорд остановлен."
 		hold_broken = true
 	if not hold_broken:
 		hold_time += dt
+		credit_hold()
 		best_hold = maxf(best_hold, hold_time)
 		update_record(best_hold)
 		message = "Держи горизонталь. Корректируй до нарушения формы."
@@ -519,16 +609,14 @@ func finish_set() -> void:
 		var total := 0.0
 		for i in range(6):
 			total += float(work[i])
-			var load := float(work[i])
-			# Only meaningful local work grows the corresponding muscle.
-			var useful := minf(load, 36.0) * clampf((load - 0.2) / 2.0, 0.0, 1.0)
-			if load < 0.15:
-				useful = 0.0
-			var heavy := clampf(demand() / maxf(1.0, float(strength[i])), 0.35, 1.6)
+			var load := float(earned_work[i])
+			var useful := minf(load, 36.0)
+			# Intensity was already included at the moment of each clean unit.
+			var heavy := 1.0
 			var base_strength := float([32,30,28,30,28,30][i])
 			var progress := maxf(0.0, (float(strength[i]) - base_strength) / 88.0)
 			var rate := 0.008 + 0.075 * exp(-progress * 7.3)
-			var quality := 0.78 if failed else 1.0
+			var quality := 1.0
 			strength[i] += useful * rate * heavy * quality
 			endurance[i] += minf(load, 48.0) * (0.035 + 0.012 * minf(float(reps) / 5.0 + best_hold / 8.0, 2.0)) / (1.0 + float(endurance[i]) / 180.0)
 			growth[i] = minf(1.0, float(growth[i]) + useful * 0.00052 * (1.0 - float(growth[i]) * 0.54) * quality)
@@ -539,7 +627,7 @@ func finish_set() -> void:
 					highest = float(fatigue[i])
 					first_tired = i
 		load_label.text = "Последний подход · лимит: " + (MUSCLES[first_tired] if first_tired >= 0 else "нет")
-		message = "Подход завершён. Прогресс сохранён."
+		message = "Подход завершён. Прогресс сохранён." if reps > 0 or best_hold >= 2.0 else "Нет чистых повторов / удержания 2 с — только усталость."
 	reset_set()
 	save_game()
 
@@ -563,14 +651,20 @@ func reset_set() -> void:
 	hold_broken = false
 	technique = 1.0
 	first_tired = -1
-	work = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	work.fill(0.0)
+	pending_work.fill(0.0)
+	earned_work.fill(0.0)
+	credited_hold = 0.0
 
 func rest() -> void:
 	if death_time > 0.0 or slip_time > 0.0:
 		return
-	finish_set()
-	fatigue = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-	message = "Отдых завершён. Мышцы восстановлены."
+	if mounted:
+		toggle_mount()
+		resting = max_fatigue() > 0.0
+	else:
+		resting = not resting and max_fatigue() > 0.0
+	message = "Отдых начат." if resting else "Отдых остановлен." if max_fatigue() > 0.0 else "Мышцы уже восстановлены."
 	save_game()
 	refresh_hud()
 
@@ -722,7 +816,7 @@ func build_hud() -> void:
 	weight_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	plus = button(row, "+", change_weight.bind(1))
 	button(left, "Завершить подход", finish_set)
-	button(left, "Отдых / восстановить", rest)
+	button(left, "Слезть и отдохнуть", rest)
 	var right := panel(root, Vector4(1, 0, 1, 0), Vector4(-285, 16, -16, 16))
 	right_panel = right.get_parent() as Control
 	label(right, "СТАТИСТИКА / ВЕСЫ", 19)
@@ -755,6 +849,7 @@ func build_hud() -> void:
 	counter = label(bottom, "", 23)
 	respawn_text = label(bottom, "", 23)
 	status = label(bottom, "", 17)
+	recovery_label = label(bottom, "", 13)
 	hint = label(bottom, "", 14)
 	var controls := HBoxContainer.new()
 	bottom.add_child(controls)
@@ -772,9 +867,64 @@ func build_hud() -> void:
 	free_controls = free_row
 	floor_button = button(free_row, "Отжимания [F]", start_floor)
 	rest_button = button(free_row, "Отдых", rest)
+	var tree_button := button(free_row, "Прогресс [T]", toggle_tree)
+	tree_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	floor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label(bottom, "WASD · E — снаряд · F — отжимания · ПКМ — камера", 12)
+	build_tree(root)
+
+func build_tree(root: Control) -> void:
+	var content := panel(root, Vector4(0.5, 0.5, 0.5, 0.5), Vector4(-565, -320, 565, 320))
+	tree_panel = content.get_parent() as Control
+	label(content, "ПУТЬ ВОРКАУТЕРА", 24)
+	label(content, "Цели по личным рекордам. Стрелки показывают рекомендуемую подготовку, а не запрет на попытку.", 14)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(scroll)
+	tree_columns = HBoxContainer.new()
+	tree_columns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree_columns.add_theme_constant_override("separation", 20)
+	scroll.add_child(tree_columns)
+	button(content, "Закрыть [T]", toggle_tree)
+	tree_panel.hide()
+
+func toggle_tree() -> void:
+	if mounted or death_time > 0.0 or slip_time > 0.0:
+		return
+	tree_panel.visible = not tree_panel.visible
+	if not tree_panel.visible:
+		return
+	for child in tree_columns.get_children():
+		tree_columns.remove_child(child)
+		child.queue_free()
+	var done := Progression.completed(records)
+	var titles := {}
+	for path in Progression.PATHS:
+		for node in path[1]:
+			titles[node[0]] = node[1]
+	for path in Progression.PATHS:
+		var column := VBoxContainer.new()
+		column.custom_minimum_size.x = 320
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tree_columns.add_child(column)
+		label(column, str(path[0]), 19)
+		for node in path[1]:
+			var ready := true
+			var deps := PackedStringArray()
+			for dep in node[5]:
+				deps.append(str(titles[dep]))
+				if not done.get(dep, false):
+					ready = false
+			var completed: bool = bool(done[node[0]])
+			var state := "✓ " if completed else "→ " if ready else "○ "
+			var best := Progression.best(records, int(node[2]), float(node[3]))
+			var node_label := label(column, state + str(node[1]) + "  ·  %s/%s" % [str(snappedf(best, 0.1)), str(node[4])], 14)
+			node_label.modulate = Color("#82d6a0") if completed else Color("#f0cf88") if ready else Color("#a3abb4")
+			if not deps.is_empty():
+				label(column, "    ↑ " + ", ".join(deps), 11)
+			var line := HSeparator.new()
+			column.add_child(line)
 
 func refresh_hud() -> void:
 	var record := float(records.get(record_key(), 0.0))
@@ -783,8 +933,10 @@ func refresh_hud() -> void:
 	else:
 		counter.text = "%s  ·  %.1f с  /  рекорд %.1f с" % [NAMES[exercise], hold_time, record]
 	status.text = message
+	recovery_label.text = ("Контроль: %.1f с до готовности" % control_cooldown if control_cooldown > 0.0 else "Контроль готов · гаси раскачку в нужный момент") if mounted else ("Усталость: %.0f%% · отдых ещё %.0f с" % [max_fatigue(), ceilf(max_fatigue() / REST_RECOVERY)] if resting else "Усталость: %.0f%% · пассивное восстановление" % max_fatigue())
+	rest_button.text = "Прервать отдых" if resting else "Отдых"
 	hint.text = HINTS[exercise] if mounted else "F2 — осмотр тела (не меняет прокачку). E — снаряд. Весы — статистика."
-	goal.text = ("Цель: чистый выход силой" if not mastered[2] else "Выход силой освоен!") + "\nТренировка: %.1f мин" % (total_training / 60.0)
+	goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
 	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [50+25*preview_stage,body_mass()]) if preview_stage >= 0 else ("178 см  /  %.1f кг\nПадения: %d" % [body_mass(), deaths])
 	preview_button.text = "Следующая стадия [F2]" if preview_stage >= 0 else "Осмотр 50 / 75 / 100 кг [F2]"
 	left_panel.visible = mounted and death_time <= 0.0
@@ -817,7 +969,7 @@ func refresh_hud() -> void:
 
 func hang_step(dt: float, effort: bool) -> void:
 	var w := weights()
-	consume(dt, w, 0.62 if effort else 0.48)
+	consume(dt, w, 0.62 if effort else 0.48, true)
 	if capacity(w) / demand() < 0.92:
 		fail("Хват не выдержал — сорвался с перекладины.")
 		finish_set()
@@ -829,6 +981,7 @@ func hang_step(dt: float, effort: bool) -> void:
 		station = -1
 		return
 	hold_time += dt
+	credit_hold()
 	best_hold = maxf(best_hold, hold_time)
 	update_record(best_hold)
 	message = "Держишь вис. E — слезть."
@@ -846,7 +999,7 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 			trick_power = minf(1.0, trick_power + dt * 0.55)
 			height = absf(sin(trick_power * PI * 2.0)) * 0.7
 			sway = sin(trick_power * PI * 2.0)
-			consume(dt, w, 0.85)
+			consume(dt, w, 0.85, true)
 			message = "Shift — отпусти перекладину!" if trick_power >= 0.72 else "Набери раскачку…"
 		if tap:
 			var ratio := capacity(w) / demand()
@@ -865,6 +1018,7 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 			height = 0.0
 			sway = 0.0
 			reps += 1
+			credit_work(3.2)
 			update_record(float(reps))
 			athlete.rotation.y = PI if exercise == 7 else 0.0
 			message = "Чистый захват!"
@@ -900,8 +1054,8 @@ func death_step(dt: float) -> void:
 	if death_time <= 0.0:
 		athlete.rotation = Vector3.ZERO
 		athlete.position = Vector3(0,0,3.8)
-		fatigue = [0.0,0.0,0.0,0.0,0.0,0.0]
-		toast = "Респавн. Прогресс сохранён."
+		resting = false
+		toast = "Респавн. Прогресс и усталость сохранены."
 		toast_time = 3.0
 		message = toast
 		save_game()
