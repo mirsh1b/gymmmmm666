@@ -21,6 +21,7 @@ func _run() -> void:
 	check(not Motion.valid_clip({"samples":[invalid,invalid]}),"Nonnumeric capture rejected")
 	var clips:=Motion.load_tracks()
 	check(clips.size()==36,"All 36 source captures bundled")
+	check_locomotion()
 	var athlete:=Athlete.new()
 	root.add_child(athlete)
 	var fighter:=F.new()
@@ -72,3 +73,33 @@ func _run() -> void:
 	await process_frame
 	print("Mocap clips: ",clips.size(),"; failures: ",failures)
 	quit(0 if failures==0 else 1)
+
+func check_locomotion() -> void:
+	for speed in [0.0,0.25,0.65,1.25,1.7,2.1,3.0]:
+		for direction in [Vector3.FORWARD,Vector3.BACK,Vector3.LEFT,Vector3.RIGHT,Vector3(1,0,-1).normalized()]:
+			var weights:=Motion.step_weights(direction,speed)
+			var total:=0.0
+			for w in weights.values():
+				check(float(w)>=0.0,"Nonnegative capture weight")
+				total+=float(w)
+			check(total<=1.00001,"Capture blend normalized")
+			for phase in [0.0,0.2,0.5,0.7,0.9]:
+				var p:=Pose.stance(0.0,speed,direction,phase)
+				var feet: Array=p.ankles.duplicate()
+				Motion.apply_locomotion(p,direction,speed,0.6,phase,1.0)
+				for i in range(2):
+					var cycle:=fposmod(phase+float(i)*0.5,1.0)
+					if cycle<=0.61 or speed==0.0:
+						check(p.ankles[i]==feet[i],"Capture does not move planted foot")
+				for v in [p.hip,p.head,p.shoulder]+p.hands+p.ankles:
+					check(Vector3(v).is_finite(),"Finite blended movement")
+	for speed in [0.25,1.7]:
+		var left:=Pose.stance(0.0,1.0,Vector3.FORWARD,0.45)
+		var right: Dictionary=left.duplicate(true)
+		Motion.apply_locomotion(left,Vector3.FORWARD,speed-0.001,0.5,0.45,1.0)
+		Motion.apply_locomotion(right,Vector3.FORWARD,speed+0.001,0.5,0.45,1.0)
+		check(Vector3(left.hands[0]).distance_to(Vector3(right.hands[0]))<0.002,"No clip jump at speed boundary")
+	var p:=Pose.stance(0.0,0.0,Vector3.ZERO,0.0)
+	var feet: Array=p.ankles.duplicate()
+	Motion.block_reaction(p,-1.0,0.45,1.0)
+	check(p.ankles==feet,"Recorded block does not move feet")

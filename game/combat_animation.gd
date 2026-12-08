@@ -236,10 +236,17 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 	var tired:=1.0-smoothstep(0.12,0.68,float(fighter.stamina)/maxf(float(fighter.max_stamina),1.0))
 	if action==Fighter.IDLE:
 		var slump:=tired*(0.78+0.22*sin(clock*4.2))*(1.0-guard)
+		var breathing:=tired*sin(clock*4.2)*(1.0-smoothstep(0.1,1.5,movement))
 		p.shoulder.y-=0.025*slump
+		p.shoulder.z+=0.008*breathing
 		p.head.y-=0.022*slump
+		p.head.z+=0.004*breathing
 		for i in range(2):
-			p.hands[i]=Vector3(p.hands[i])+Vector3(0,-0.085*slump,0.035*slump)
+			var side: float=-1.0 if i==0 else 1.0
+			p.hands[i]=Vector3(p.hands[i])+Vector3(side*0.008*tired*guard,-0.085*slump,0.035*slump+0.006*breathing)
+			# A tired guard still protects the face, rather than dropping
+			# both hands merely because the character is exhausted.
+			gait.arm_poles[i]=Vector3(gait.arm_poles[i])+Vector3(side*0.045*tired*guard,0,0)
 	return p
 
 # Limit presentation-only targeting to an anatomically plausible adjustment.
@@ -309,12 +316,26 @@ static func blend_gait(from: Dictionary,to: Dictionary,w: float) -> Dictionary:
 		return g
 	for key in ["pelvis_yaw","pelvis_roll","head_yaw","curl"]:
 		g[key]=lerpf(float(from.get(key,to[key])),float(to[key]),w)
+	# Exercise poses contain only effort channels, while recovery poses
+	# can omit arm or foot data. Use neutral destination fields for any
+	# absent arrays instead of indexing nonexistent keys on combat entry.
+	var from_feet: Array=from.get("foot_yaws",to.foot_yaws)
+	var from_poles: Array=from.get("arm_poles",to.arm_poles)
+	var from_axes: Array=from.get("hand_axes",to.hand_axes)
+	if from_feet.size()!=2:
+		from_feet=to.foot_yaws
+	if from_poles.size()!=2:
+		from_poles=to.arm_poles
+	if from_axes.size()!=2:
+		from_axes=to.hand_axes
 	for i in range(2):
-		g.foot_yaws[i]=lerp_angle(float(from.foot_yaws[i]),float(to.foot_yaws[i]),w)
-		g.arm_poles[i]=Vector3(from.arm_poles[i]).lerp(Vector3(to.arm_poles[i]),w)
-		var axis:=Vector3(from.hand_axes[i]).lerp(Vector3(to.hand_axes[i]),w)
+		g.foot_yaws[i]=lerp_angle(float(from_feet[i]),float(to.foot_yaws[i]),w)
+		g.arm_poles[i]=Vector3(from_poles[i]).lerp(Vector3(to.arm_poles[i]),w)
+		var axis:=Vector3(from_axes[i]).lerp(Vector3(to.hand_axes[i]),w)
 		g.hand_axes[i]=axis.normalized() if axis.length_squared()>0.0001 else to.hand_axes[i]
 		var palms: Array=from.get("hand_palms",to.hand_palms)
+		if palms.size()!=2:
+			palms=to.hand_palms
 		var palm:=Vector3(palms[i]).lerp(Vector3(to.hand_palms[i]),w)
 		g.hand_palms[i]=palm.normalized() if palm.length_squared()>0.0001 else to.hand_palms[i]
 	return g
@@ -521,6 +542,7 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 			for i in range(2):
 				var side: float=-1.0 if i==0 else 1.0
 				target.hands[i]=Vector3(target.hands[i])+Vector3(-side*0.025,0.025,0.055)*impulse
+			Motion.block_reaction(target,reaction.y,reaction.x/0.25,impulse)
 		else:
 			# Recoil direction follows the striking side; the pelvis lags.
 			target.hip+=Vector3(reaction.y*0.018,-0.014,0.016)*impulse

@@ -111,6 +111,13 @@ func _run() -> void:
 	fighter.receive(4.0,false)
 	Pose.pose(actor,fighter,muscles,2.116,0.0,0.016,1.0,0.0)
 	check(float(actor.get_meta("combat_pose_time"))<0.02,"Repeated stagger restarts blend")
+	# Training overlays have no locomotion arrays. Combat entry must accept
+	# those dictionaries as well as an empty or complete gait.
+	var boxing_gait: Dictionary=Pose.stance(0.0,0.0,Vector3.ZERO,0.0).gait
+	var from_training:=Pose.blend_gait({"exercise_drive":0.8,"exercise_speed":0.5},boxing_gait,0.5)
+	check(from_training.arm_poles.size()==2 and from_training.hand_axes.size()==2,"Exercise to boxing gait transition")
+	var partial:=Pose.blend_gait({"foot_yaws":[],"hand_axes":[],"hand_palms":[]},boxing_gait,0.5)
+	check(partial.foot_yaws.size()==2 and partial.hand_palms.size()==2,"Partial pose transition")
 	# Resting weight transfers keep feet planted and hands near the chin.
 	var idle_start:=Pose.stance(0.0,0.0,Vector3.ZERO,0.0)
 	var idle_later:=Pose.stance(1.0,0.0,Vector3.ZERO,0.0)

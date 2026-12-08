@@ -149,6 +149,54 @@ static func apply_contact_motion(p: Dictionary,reference: Dictionary,name: Strin
 			ankle.y=maxf(0.074,ankle.y)
 			p.ankles[i]=ankle
 
+# The locomotion bank contains discrete recorded directions and speeds.
+# Blend the residuals by continuous velocity, keeping the support foot
+# unchanged. This avoids clip snapping at diagonal/reversal boundaries.
+static func step_weights(travel: Vector3,speed: float) -> Dictionary:
+	var movement:=smoothstep(0.10,0.65,speed)
+	var x:=absf(travel.x)
+	var z:=absf(travel.z)
+	var total:=maxf(x+z,0.0001)
+	var lateral:=x/total
+	var longitudinal:=z/total
+	var fast:=smoothstep(1.25,2.1,speed)
+	var forward: String="advance" if travel.z<=0.0 else "retreat"
+	var quick: String="quick_advance" if travel.z<=0.0 else "quick_retreat"
+	var side: String="side_step_left" if travel.x<0.0 else "side_step_right"
+	return {side:movement*lateral,forward:movement*longitudinal*(1.0-fast),quick:movement*longitudinal*fast}
+
+static func apply_step_track(p: Dictionary,name: String,phase: float,weight: float) -> void:
+	if weight<=0.0001 or not load_tracks().has(name):
+		return
+	apply_track(p,name,phase,weight,true)
+	for i in range(2):
+		var cycle:=fposmod(phase+float(i)*0.5,1.0)
+		var swing:=sin(PI*clampf((cycle-0.61)/0.39,0.0,1.0))
+		var envelope:=swing*swing
+		p.knees[i]=Vector3(p.knees[i])+sample(name,phase,3+i).limit_length(0.10)*weight
+		if cycle>0.61:
+			var foot: Vector3=p.ankles[i]
+			foot+=sample(name,phase,5+i).limit_length(0.055)*weight*envelope
+			foot.y=maxf(0.074,foot.y)
+			p.ankles[i]=foot
+
+static func apply_locomotion(p: Dictionary,travel: Vector3,speed: float,guard: float,phase: float,clock: float) -> void:
+	var weights:=step_weights(travel,speed)
+	var moving:=0.0
+	for name in weights:
+		var w: float=weights[name]
+		moving+=w
+		apply_step_track(p,str(name),phase,0.28*w*(1.0-0.30*guard))
+	var still:=1.0-clampf(moving,0.0,1.0)
+	apply_track(p,"bounce",fposmod(clock*0.65,1.0),0.18*(1.0-guard)*still,true)
+	apply_track(p,"block_middle_high",0.45,0.24*guard,true)
+
+static func block_reaction(p: Dictionary,side: float,phase: float,weight: float) -> void:
+	# Use the recorded lateral blocks for the responding forearm, while
+	# preserving the current foot targets and the existing hit response.
+	var name: String="block_left_middle" if side<0.0 else "block_right_middle"
+	apply_track(p,name,clampf(phase,0.0,1.0),0.28*clampf(weight,0.0,1.0),true)
+
 static func apply(p: Dictionary,fighter,travel: Vector3,speed: float,guard: float,phase: float,clock: float,attack_phase: float,reference: Dictionary={}) -> String:
 	var name:=select(fighter,travel,speed,guard,phase)
 	if name.is_empty() or not load_tracks().has(name):
@@ -171,10 +219,8 @@ static func apply(p: Dictionary,fighter,travel: Vector3,speed: float,guard: floa
 		upper_only=true
 	if not reference.is_empty() and fighter.state in [Fighter.QUICK,Fighter.HEAVY,Fighter.DODGE]:
 		apply_contact_motion(p,reference,name,t,fighter,phase,speed)
-	elif fighter.state==Fighter.IDLE and speed<=0.25:
-		# Continuous captured guard/idle mixture, not a hard clip threshold.
-		apply_track(p,"bounce",fposmod(clock*0.65,1.0),0.18*(1.0-guard),true)
-		apply_track(p,"block_middle_high",0.45,0.24*guard,true)
+	elif fighter.state==Fighter.IDLE:
+		apply_locomotion(p,travel,speed,guard,phase,clock)
 	else:
 		apply_track(p,name,t,w,upper_only)
 	return name
