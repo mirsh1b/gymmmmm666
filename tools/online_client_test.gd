@@ -1,0 +1,47 @@
+extends SceneTree
+const Client = preload("res://online_client.gd")
+var failures := 0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func check(value: bool, message: String) -> void:
+	if not value:
+		failures+=1
+		push_error(message)
+
+func _run() -> void:
+	var net := Client.new()
+	root.add_child(net)
+	net.set_process(false)
+	net.handle_packet({"type":"welcome","world_sync":Client.WORLD_SYNC,"role":"host","saves":[{"strength":[32,32,32,32,32,32]},null,null]})
+	var old: Dictionary=net.confirmed_saves[0].duplicate(true)
+	var newer := {"strength":[45,45,45,45,45,45]}
+	net.pending_operations[1]={"slot":0,"data":newer}
+	net.saves[0]=newer
+	net.handle_packet({"type":"save_error","op":1,"slot":0,"message":"Test rejection"})
+	check(net.saves[0]==old and net.pending_operations.is_empty(),"Rejected save restores last confirmed data")
+	check(net.save_error_revision==1,"Rejection is visible to an awaiting operation")
+	net.pending_operations[2]={"slot":0,"data":newer}
+	net.saves[0]=newer
+	net.handle_packet({"type":"saved","op":2,"slot":0})
+	check(net.confirmed_saves[0]==newer,"Ack commits the actual operation")
+	var newest := {"strength":[50,50,50,50,50,50]}
+	net.pending_operations[3]={"slot":0,"data":null}
+	net.pending_operations[4]={"slot":0,"data":newest}
+	net.saves[0]=newest
+	net.handle_packet({"type":"save_error","op":3,"slot":0})
+	check(net.saves[0]==newest,"Rejected old operation must not overwrite newer pending save")
+	net.handle_packet({"type":"saved","op":4,"slot":0})
+	check(await net.wait_for_saves(net.save_error_revision),"Completed operations unblock the caller")
+	net.handle_packet({"type":"npc_roster","owner":"host","epoch":1,"sequence":5})
+	net.handle_packet({"type":"npc_duel_action","action":"request"})
+	net.handle_packet({"type":"npc_roster","owner":"guest","epoch":2,"sequence":0})
+	check(net.npc_duel_actions.is_empty() and net.npc_owner=="guest","Authority change drops stale requests")
+	net.handle_packet({"type":"npc_roster","owner":"host","epoch":1,"sequence":99})
+	check(net.npc_owner=="guest","Stale authority cannot reclaim the world")
+	net.queue_free()
+	await process_frame
+	if failures==0:
+		print("Online save acknowledgement and epoch tests OK")
+	quit(0 if failures==0 else 1)
