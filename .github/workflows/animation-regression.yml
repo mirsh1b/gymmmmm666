@@ -43,11 +43,10 @@ jobs:
           timeout 120s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/animation_review.gd -- --sprint-only --output=/tmp/sprint-preview 2>&1 | tee /tmp/sprint.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/sprint.log; then exit 1; fi
           test -f /tmp/sprint-preview/sprint_107.png
-          ffmpeg -y -framerate 30 -i /tmp/sprint-preview/sprint_%03d.png -vf "split[a][b];[a]palettegen[p];[b][p]paletteuse" -loop 0 /tmp/sprint-preview/sprint.gif
       - uses: actions/upload-artifact@v4
         with:
           name: sprint-preview
-          path: /tmp/sprint-preview/sprint.gif
+          path: /tmp/sprint-preview/sprint_*.png
           retention-days: 7
   animation:
     runs-on: ubuntu-latest
