@@ -60,6 +60,13 @@ var online := false
 var grid := AStarGrid2D.new()
 const MAX_STEP = 1.0 / 60.0
 const NETWORK_INTERVAL = 0.35
+const EQUIPMENT_EXIT_DURATION := 0.46
+
+static func equipment_exit_blend(elapsed: float) -> float:
+	return 1.0-smoothstep(0.0,EQUIPMENT_EXIT_DURATION,clampf(elapsed,0.0,EQUIPMENT_EXIT_DURATION))
+
+static func snapshot_mounted(phase: String,blend: float) -> bool:
+	return phase in ["mount","train","failed"] or (phase=="exit" and blend>0.001)
 var network_clock := 0.0
 var npc_alive_clock := 0.0
 var save_clock := 0.0
@@ -1642,13 +1649,14 @@ func finish(i: int) -> void:
 	a.challenge=false
 	if int(a.reps)>0 or float(a.hold)>=2.0:
 		p.sets=int(p.sets)+1
+	var was_on_equipment:=str(a.phase) in ["mount","train","failed"]
 	a.exit_from=a.pos
 	a.exit_to=Layout.center(int(a.station))+Vector3(0,0,1.25) if int(a.station)>=0 else a.pos
 	a.phase="exit"
 	a.timer=0.0
 	a.speed=0.0
 	a.air=-1.0
-	a.blend=0.0
+	a.blend=1.0 if was_on_equipment else 0.0
 
 func simulate(dt: float, humans: Array) -> void:
 	traffic_clock+=dt
@@ -1765,11 +1773,12 @@ func simulate(dt: float, humans: Array) -> void:
 				if float(a.timer)>=0.8:
 					finish(i)
 			"exit":
-				a.timer=minf(0.42,float(a.timer)+dt)
+				a.timer=minf(EQUIPMENT_EXIT_DURATION,float(a.timer)+dt)
+				a.blend=clampf(1.0-float(a.timer)/EQUIPMENT_EXIT_DURATION,0.0,1.0) if a.blend>0.0 else 0.0
 				var from: Vector3 = a.exit_from
 				var to: Vector3 = a.exit_to
-				a.pos=from.lerp(to,smoothstep(0.0,0.42,float(a.timer)))
-				if float(a.timer)>=0.42:
+				a.pos=from.lerp(to,smoothstep(0.0,EQUIPMENT_EXIT_DURATION,float(a.timer)))
+				if float(a.timer)>=EQUIPMENT_EXIT_DURATION:
 					if str(world_duel.get("phase",""))=="exit" and int(world_duel.id)==i:
 						world_duel.phase="ready"
 					a.station=-1
@@ -1777,6 +1786,7 @@ func simulate(dt: float, humans: Array) -> void:
 					a.timer=Life.rest_seconds(p,l)
 					a.failed=false
 					a.height=0.0
+					a.blend=0.0
 			"rest":
 				Train.recover(p,dt)
 				a.timer=float(a.timer)-dt
@@ -1850,7 +1860,7 @@ func snapshots() -> Array:
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
 		var pos: Vector3 = a.pos
-		var mounted := str(a.phase) in ["mount","train","failed"]
+		var mounted := snapshot_mounted(str(a.phase),float(a.blend))
 		result.append([pos.x,pos.y,pos.z,float(a.yaw),int(mounted),int(a.ex),float(a.height),clampf(float(a.sway),0.0,1.0),clampf(float(a.form),0.0,1.0),float(a.kg),int(a.grip),int(str(a.phase) in ["fall","failed"]),smoothstep(0.0,1.0,float(a.blend)),p.growth,int(p.hair),float(a.fall) if str(a.phase)=="fall" else float(a.air),float(a.speed),int(a.reps),float(a.hold)])
 	return result
 
@@ -1894,6 +1904,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			actor.actor.anatomical_model.set_face_identity(i)
 			actor.actor.set_walk_style(AthleteWalkStyle.resident_style(i,Life.home(ps[i]),Life.temperament(ps[i])),i)
 			actor.actor.set_run_style(AthleteRunStyle.npc_style(i),i)
+			actor.actor.bench_entry_style=posmod(i+int(ps[i].style),4)
 			actor.actor.idle_clock=float(i)*1.71
 			actors.append(actor)
 		var p: Dictionary = ps[i]
