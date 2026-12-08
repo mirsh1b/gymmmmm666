@@ -968,6 +968,15 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 			a.timer=1.0+Life.roll(l)*2.0
 
 # Traffic steering is bounded and does not change training or station reservations.
+func near_walk_blocked(from: Vector3,to: Vector3) -> bool:
+	if not is_instance_valid(owner_game): return false
+	var end:=from.move_toward(to,0.65)
+	var count:=maxi(1,ceili(from.distance_to(end)/0.20))
+	for step in range(1,count+1):
+		if owner_game.walk_blocked(from.lerp(end,float(step)/float(count))):
+			return true
+	return false
+
 func advance_path(i: int,dt: float,limit: float) -> bool:
 	var a: Dictionary=agents[i]
 	var points: Array=a.path
@@ -978,13 +987,13 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 		return true
 	var goal: Vector3=points[0]
 	# Replan saved paths and paths made before the ring was reserved.
-	if ring_segment_blocked(pos,goal) or not clear_view(pos,goal):
+	if ring_segment_blocked(pos,goal) or near_walk_blocked(pos,goal):
 		a.path=route(pos,Vector3(points[-1]))
 		points=a.path
 		a.speed=0.0
 		while not points.is_empty() and pos.distance_to(Vector3(points[0]))<0.035:
 			points.pop_front()
-		if points.is_empty() or ring_segment_blocked(pos,Vector3(points[0])) or not clear_view(pos,Vector3(points[0])):
+		if points.is_empty() or ring_segment_blocked(pos,Vector3(points[0])) or near_walk_blocked(pos,Vector3(points[0])):
 			clear_arena_spectator(i)
 			a.path=[]
 			a.phase="rest"
@@ -1018,7 +1027,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 	while not points.is_empty() and budget>0.0:
 		goal=points[0]
 		var distance:=pos.distance_to(goal)
-		if ring_segment_blocked(pos,goal) or not clear_view(pos,goal):
+		if ring_segment_blocked(pos,goal) or near_walk_blocked(pos,goal):
 			# Stop at a safe corner; replan on the next simulation step.
 			break
 		if distance<=budget:
