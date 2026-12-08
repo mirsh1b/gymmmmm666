@@ -263,16 +263,24 @@ func walk_pose(actor,speed: float,park) -> void:
 # step timer, this uses the same solved foot contacts as the player.
 func resident_walk_pose(actor,id: int,speed: float,park) -> void:
 	var position: Vector3=actor.global_position
-	if speed<0.20 or actor.motion_mode!=-1 or position.distance_to(listener)>22.0 or actor.last_pose.is_empty():
+	if speed<0.20 or actor.motion_mode!=-1 or position.distance_squared_to(listener)>22.0*22.0 or actor.last_pose.is_empty():
 		resident_contacts.erase(id)
 		return
 	var supports: Array=actor.gait_was_support
+	# Two booleans fit in a mask: no per-frame copy of the supports array.
+	var mask: int=int(bool(supports[0])) | (int(bool(supports[1])) << 1)
 	var prior: Dictionary=resident_contacts.get(id,{})
-	resident_contacts[id]={"position":position,"supports":supports.duplicate()}
-	if prior.is_empty() or position.distance_to(Vector3(prior.position))>1.5:
+	var previous_mask: int=int(prior.get("mask",0))
+	if prior.is_empty():
+		resident_contacts[id]={"position":position,"mask":mask}
+		return
+	var previous_position: Vector3=prior.position
+	prior.position=position
+	prior.mask=mask
+	if position.distance_squared_to(previous_position)>1.5*1.5:
 		return
 	for side in range(2):
-		if bool(supports[side]) and not bool(prior.supports[side]):
+		if (mask & (1 << side))!=0 and (previous_mask & (1 << side))==0:
 			var point: Vector3=actor.to_global(Vector3(actor.last_pose.ankles[side]))
 			resident_contact_count+=1
 			play_at(footstep_kind(park.surface_at(point)),point,-20.0+clampf(speed/4.0,0.0,1.0)*5.0,1.0,true)
