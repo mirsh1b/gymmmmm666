@@ -408,7 +408,7 @@ func drive_hand(index: int,side: int,wrist: Vector3,direction: Vector3,palm: Vec
 	rig.set_bone_pose_scale(index,Vector3.ONE)
 	return t
 
-func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float) -> void:
+func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,relaxed: float = 0.14) -> void:
 	var amount: float = 0.0
 	if exercise in [0,2,3,4,5,10,11,12,13]:
 		amount = 0.76
@@ -418,7 +418,7 @@ func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float) ->
 		amount = 0.14
 	elif exercise == 7:
 		amount = 0.03
-	amount = lerpf(0.14,amount,contact)
+	amount = lerpf(relaxed,amount,contact)
 	var angles: Array = [48.0,65.0,34.0]
 	for digit in range(5):
 		var chain: Transform3D = hand_t
@@ -437,7 +437,7 @@ func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float) ->
 			rig.set_bone_pose_rotation(index,(chain.basis*rest_frame).get_rotation_quaternion())
 			rig.set_bone_pose_scale(index,Vector3.ONE)
 
-func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, exercise: int, grip: int, contact: float = 1.0, foot_pitch: Array = [], twist: float = 0.0) -> void:
+func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, exercise: int, grip: int, contact: float = 1.0, foot_pitch: Array = [], twist: float = 0.0, gait: Dictionary = {}) -> void:
 	if not loaded:
 		return
 	update_growth(g)
@@ -460,6 +460,12 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	var right: Vector3 = Vector3.RIGHT.rotated(up,twist+(PI*contact if exercise==6 else 0.0))
 	var back: Vector3 = right.cross(up).normalized()
 	right = up.cross(back).normalized()
+	var locomotion: bool = exercise==-1 and not gait.is_empty()
+	var pelvis_right: Vector3 = right
+	var pelvis_back: Vector3 = back
+	if locomotion:
+		pelvis_right = Vector3.RIGHT.rotated(Vector3.UP,float(gait["pelvis_yaw"])).rotated(Vector3.BACK,float(gait["pelvis_roll"]))
+		pelvis_back = Vector3.BACK.rotated(Vector3.UP,float(gait["pelvis_yaw"]))
 	var wrist_goals: Array[Vector3] = []
 	var directions: Array[Vector3] = []
 	var palms: Array[Vector3] = []
@@ -484,8 +490,12 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		elif exercise==1:
 			pole = x*0.25+back
 		var relaxed_pole: Vector3 = back*0.4+x*0.18
+		if locomotion:
+			relaxed_pole = gait["arm_poles"][i]
 		poles.append(relaxed_pole.lerp(pole,contact) if exercise!=-1 else relaxed_pole)
 		var relaxed_direction: Vector3 = (h-s).normalized()
+		if locomotion:
+			relaxed_direction = gait["hand_axes"][i]
 		if relaxed_direction.length_squared()<0.001:
 			relaxed_direction = -up
 		var direction: Vector3 = hand_axis(exercise,grip,back,s,h)
@@ -526,7 +536,8 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	hip += correction
 	shoulder += correction
 	drive_bone(0,hip,shoulder,back)
-	var head_t: Transform3D = drive_bone(1,shoulder,shoulder+head_direction*bone_length(1),back)
+	var head_back: Vector3 = Vector3.BACK.rotated(Vector3.UP,twist*0.16) if locomotion else back
+	var head_t: Transform3D = drive_bone(1,shoulder,shoulder+head_direction*bone_length(1),head_back)
 	if is_instance_valid(head_accessories):
 		head_accessories.transform = head_t
 	for i in range(2):
@@ -539,13 +550,13 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		drive_bone(offset,s,arm[0],back)
 		drive_bone(offset+1,arm[0],arm[1],back)
 		var hand_t: Transform3D = drive_hand(offset+2,i,arm[1],directions[i],palms[i])
-		curl_fingers(i,hand_t,exercise,contact)
+		curl_fingers(i,hand_t,exercise,contact,float(gait["curl"]) if locomotion else 0.14)
 		var rest_palm: Vector3 = rest_a[offset+2].lerp(rest_b[offset+2],0.52)
 		var source_palm: Vector3 = vector_from(finger_data["palms"][i])
 		var source_direction: Vector3 = (rest_b[offset+2]-rest_a[offset+2]).normalized()
 		source_palm = (source_palm-source_direction*source_palm.dot(source_direction)).normalized()
 		last_target_errors[i] = (hand_t*(rest_palm+source_palm*radii[i])).distance_to(hands[i])
-		var thigh: Vector3 = hip+x*absf(rest_a[offset+3].x)
+		var thigh: Vector3 = hip+pelvis_right*side*absf(rest_a[offset+3].x)
 		var ankle: Vector3 = ankles[i]
 		# Knee targets specify the bend plane, not an independently movable
 		# joint. Bias towards the anatomical forward direction at extension.
@@ -555,14 +566,14 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		if projected_pole.length_squared()<0.0004:
 			knee_pole = -back+x*0.12
 		var leg: PackedVector3Array = solve_limb(thigh,ankle,knee_pole,bone_length(offset+3),bone_length(offset+4))
-		drive_bone(offset+3,thigh,leg[0],back)
-		drive_bone(offset+4,leg[0],leg[1],back)
+		drive_bone(offset+3,thigh,leg[0],pelvis_back)
+		drive_bone(offset+4,leg[0],leg[1],pelvis_back)
 		last_foot_errors[i] = leg[1].distance_to(ankle)
 		# Preserve the actual shoe's rest frame. Using UP as the reference for
 		# a downward-sloping rest bone flipped the shoe around its long axis.
 		var neutral: Vector3 = (rest_b[offset+5]-rest_a[offset+5]).normalized()
 		var toe_direction: Vector3 = neutral
-		var yaw: float = PI*contact if exercise==6 else 0.0
+		var yaw: float = PI*contact if exercise==6 else (float(gait["foot_yaws"][i]) if locomotion else 0.0)
 		var foot_yaw := Quaternion(Vector3.UP,yaw)
 		var foot_reference: Vector3 = foot_yaw*Vector3.BACK
 		neutral = foot_yaw*neutral
@@ -577,7 +588,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 			toe_direction = neutral
 		foot_reference = Quaternion(neutral,toe_direction)*foot_reference
 		if foot_pitch.size()==2:
-			var roll := Quaternion(Vector3.RIGHT,float(foot_pitch[i]))
+			var roll := Quaternion(foot_yaw*Vector3.RIGHT,float(foot_pitch[i]))
 			toe_direction = roll*toe_direction
 			foot_reference = roll*foot_reference
 		drive_bone(offset+5,leg[1],leg[1]+toe_direction,foot_reference)
