@@ -22,6 +22,7 @@ func _run() -> void:
 	check(not net.heartbeat_supported,"Legacy server does not trigger application heartbeat timeouts")
 	check(not net.shared_time_supported,"Legacy welcome remains compatible")
 	check(net.saves.size()==4 and net.confirmed_saves.size()==4 and net.saves[3]==null,"Legacy three-slot welcome is padded without shifting profiles")
+	check(net.save_states.size()==4 and net.save_states[0].revision==0,"Missing save manifest is safely initialized for older saves")
 	net.handle_packet({"type":"weather","mode":1,"revision":5,"time_mode":4,"hour":23.0,"sample":10.0})
 	check(net.shared_time_supported and net.weather_mode==1 and net.weather_time_mode==4 and net.weather_hour_now()==23.0,"Authoritative rain and night")
 	var weather_revision_before: int=net.weather_revision
@@ -75,6 +76,12 @@ func _run() -> void:
 	net.saves[3]=newest
 	net.handle_packet({"type":"saved","op":13,"slot":3})
 	check(net.confirmed_saves[3]==newest and net.saves[3]==newest,"Fourth online slot acknowledges and persists normally")
+	net.pending_operations[14]={"slot":3,"data":newest,"revision":7}
+	net.handle_packet({"type":"saved","op":14,"slot":3,"revision":7})
+	check(net.save_states[3].revision==7 and not net.save_states[3].deleted,"Server save acknowledgement advances the persistent slot revision")
+	net.pending_operations[15]={"slot":3,"data":null,"revision":8}
+	net.handle_packet({"type":"saved","op":15,"slot":3,"revision":8,"deleted":true})
+	check(net.save_states[3].revision==8 and net.save_states[3].deleted,"Server deletion acknowledgement preserves a tombstone revision")
 	net.handle_packet({"type":"npc_roster","owner":"host","epoch":1,"sequence":5})
 	net.handle_packet({"type":"npc_duel_action","action":"request"})
 	net.handle_packet({"type":"npc_roster","owner":"guest","epoch":2,"sequence":0})

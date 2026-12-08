@@ -1,0 +1,75 @@
+extends SceneTree
+const Slots = preload("res://online_slots.gd")
+const Client = preload("res://online_client.gd")
+var failures := 0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func check(value: bool,message: String) -> void:
+	if not value:
+		failures+=1
+		push_error(message)
+
+func remove_tree(path: String) -> void:
+	var absolute:=ProjectSettings.globalize_path(path)
+	if not DirAccess.dir_exists_absolute(absolute):
+		return
+	var dir:=DirAccess.open(path)
+	if dir==null:
+		return
+	dir.list_dir_begin()
+	var name:=dir.get_next()
+	while not name.is_empty():
+		if name!="." and name!="..":
+			var child:=path.path_join(name)
+			if dir.current_is_dir():
+				remove_tree(child)
+			else:
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(child))
+		name=dir.get_next()
+	dir.list_dir_end()
+	DirAccess.remove_absolute(absolute)
+
+func _run() -> void:
+	var root_path: String="user://online_slots_test_%d_%d" % [OS.get_process_id(),Time.get_ticks_usec()]
+	var net:=Client.new()
+	root.add_child(net)
+	net.set_process(false)
+	net.key="f".repeat(48)
+	net.role="guest"
+	net.ready_online=false
+	var store:=Slots.new()
+	check(store.configure(net,root_path)==OK,"Co-op local mirror creates a private AppData-style directory")
+	check(not store.local_directory().contains(net.key),"Local mirror path never contains the invite secret")
+	var profile: Dictionary={"strength":[41,41,41,41,41,41],"endurance":[32,32,32,32,32,32],"records":{"0:0:0":41}}
+	check(store.write_slot(3,profile)==OK,"Fourth co-op profile writes locally while disconnected")
+	check(store.read_slot(3).get("strength",[0])[0]==41,"Offline outbox immediately exposes local progress")
+	check(store.has_pending_local_backups(),"Unsent profile is marked durable in the local outbox")
+	var revision:=store.read_meta(3).revision
+	check(revision==1 and store.read_meta(3).pending,"Local profile has a durable revision marker")
+	profile["strength"]=[52,52,52,52,52,52]
+	check(store.write_slot(3,profile)==OK,"Second local write succeeds")
+	var primary:=store.mirror.path_for(3)
+	var damaged:=FileAccess.open(primary,FileAccess.WRITE)
+	if damaged!=null:
+		damaged.store_string("{broken")
+		damaged.close()
+	check(store.read_slot(3).get("strength",[0])[0]==41,"Damaged local primary recovers the previous verified backup")
+	# Restore a valid newer copy before simulating a fresh application process.
+	store.mirror.write_slot(3,profile)
+	var restarted:=Slots.new()
+	check(restarted.configure(net,root_path)==OK,"A new store instance reopens the same machine-local profile")
+	check(restarted.read_slot(3).get("strength",[0])[0]==52,"Local progress survives app restart")
+	check(restarted.read_meta(3).revision>=2,"Local sync revision survives restart")
+	check(restarted.delete_slot(3)==OK,"Deletion writes a durable local tombstone")
+	check(not restarted.occupied(3) and restarted.read_meta(3).deleted,"Deleted profile cannot resurrect from its backup")
+	var after_delete:=Slots.new()
+	check(after_delete.configure(net,root_path)==OK and not after_delete.occupied(3),"Deletion tombstone survives store recreation")
+	check(after_delete.has_pending_local_backups(),"Unsent deletion remains in the durable outbox")
+	remove_tree(root_path)
+	net.queue_free()
+	await process_frame
+	if failures==0:
+		print("Online local mirror and durable outbox tests OK")
+	quit(0 if failures==0 else 1)

@@ -199,6 +199,56 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await host.close()
         await guest.close()
 
+    async def test_revisioned_saves_and_delete_tombstones_survive_restart(self):
+        host, welcome = await self.join("host", session="d"*32)
+        self.assertEqual(welcome["save_states"][0], {"revision":0,"deleted":False})
+        first = sample(41)
+        first["_coop_revision"] = 1
+        await host.send_json({"type":"save","slot":0,"op":1,"data":first})
+        ack = await until(host,"saved")
+        self.assertEqual((ack["revision"],ack["deleted"]),(1,False))
+        self.assertEqual(self.world.profiles("host")[0],first)
+        stale = sample(22)
+        stale["_coop_revision"] = 1
+        await host.send_json({"type":"save","slot":0,"op":2,"data":stale})
+        rejected = await until(host,"save_error")
+        self.assertEqual(rejected["save_state"],{"revision":1,"deleted":False})
+        self.assertEqual(self.world.profiles("host")[0],first)
+        second = sample(52)
+        second["_coop_revision"] = 2
+        await host.send_json({"type":"save","slot":0,"op":3,"data":second})
+        ack = await until(host,"saved")
+        self.assertEqual(ack["revision"],2)
+        await host.send_json({"type":"delete","slot":0,"op":4,"revision":3})
+        ack = await until(host,"saved")
+        self.assertEqual((ack["revision"],ack["deleted"]),(3,True))
+        self.assertIsNone(self.world.profiles("host")[0])
+        self.assertEqual(self.world.save_states("host")[0],{"revision":3,"deleted":True})
+        await host.close()
+        for _ in range(100):
+            if "host" not in self.world.peers:
+                break
+            await asyncio.sleep(.01)
+        restored = World(self.world.data,self.world.builds)
+        self.assertEqual(restored.save_states("host")[0],{"revision":3,"deleted":True})
+        self.assertIsNone(restored.profiles("host")[0])
+        state_path=restored.save_state_path("host",0)
+        state_path.write_text("{broken",encoding="utf-8")
+        self.assertEqual(restored.save_state("host",0),{"revision":3,"deleted":True})
+        host, welcome = await self.join("host",session="e"*32)
+        self.assertIsNone(welcome["saves"][0])
+        self.assertEqual(welcome["save_states"][0],{"revision":3,"deleted":True})
+        await host.send_json({"type":"save","slot":0,"op":1,"data":second})
+        rejected = await until(host,"save_error")
+        self.assertEqual(rejected["save_state"],{"revision":3,"deleted":True})
+        recovered = sample(64)
+        recovered["_coop_revision"] = 4
+        await host.send_json({"type":"save","slot":0,"op":2,"data":recovered})
+        ack = await until(host,"saved")
+        self.assertEqual(ack["revision"],4)
+        self.assertEqual(self.world.profiles("host")[0],recovered)
+        await host.close()
+
     async def test_old_epoch_actions_are_not_relabelled(self):
         host, _ = await self.join("host")
         guest, _ = await self.join("guest")
