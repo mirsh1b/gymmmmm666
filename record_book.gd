@@ -526,18 +526,27 @@ func record_line(parent: Node,ex: int,best: Dictionary) -> void:
 	line.offset_bottom=-5
 	var left:=stack(line,0)
 	left.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	text_label(left,EXERCISES[ex],17)
+	left.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var title:=text_label(left,EXERCISES[ex],17)
+	title.autowrap_mode=TextServer.AUTOWRAP_OFF
+	title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	var subtitle: Label
 	if not best.is_empty():
-		text_label(left,value_caption(ex,float(best.value)) if ex==6 else load_caption(ex,float(best.kg),int(best.grip)),12,MUTED)
+		subtitle=text_label(left,value_caption(ex,float(best.value)) if ex==6 else load_caption(ex,float(best.kg),int(best.grip)),12,MUTED)
 	else:
-		text_label(left,"Подробная статистика",12,MUTED)
+		subtitle=text_label(left,"Подробная статистика",12,MUTED)
+	subtitle.autowrap_mode=TextServer.AUTOWRAP_OFF
+	subtitle.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var value: String="—"
 	if not best.is_empty():
 		value="%.1f кг"%float(best.kg) if ex==6 else value_caption(ex,float(best.value))
 	var result:=text_label(line,value,22)
 	result.autowrap_mode=TextServer.AUTOWRAP_OFF
 	result.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	var arrow:=text_label(line," ›",24,MUTED)
+	var arrow:=text_label(line,"›",24,MUTED)
+	arrow.autowrap_mode=TextServer.AUTOWRAP_OFF
+	arrow.custom_minimum_size.x=18
+	arrow.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	arrow.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 
 func open_exercise(ex: int) -> void:

@@ -219,7 +219,7 @@ func _run() -> void:
 	check(compared.contains("Мои победы: 1 · твои: 1 · ничьи: 0"),"Compare matching weights and grips only")
 	check(not compared.contains("99 повт."),"Different grips excluded")
 	check(Dialogue.record_answer(speaker).contains("5 повт."),"Actual record shown")
-	check(Dialogue.stats_answer(speaker).contains("Вес тела: 50.0"),"Real athlete stats shown")
+	check(Dialogue.stats_answer(speaker).contains("Вес тела: %.1f" % Train.mass(speaker)),"Real athlete stats shown")
 	var panel := Dialogue.new()
 	root.add_child(panel)
 	panel.open_for(0,func(): return {"profile":speaker,"state":snapshot},own)

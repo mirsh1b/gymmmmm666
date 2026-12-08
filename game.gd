@@ -1321,7 +1321,8 @@ func finish_set() -> void:
 			growth[i] = minf(1.0, float(growth[i]) + Balance.muscle_gain(float(growth[i]), float(earned_growth[i])))
 		physique=Physique.clean(physique,growth)
 		Physique.growth_step(physique,earned_growth,exercise,grip,transitioned)
-		athlete.anatomical_model.set_physique(physique,growth)
+		if is_instance_valid(athlete) and is_instance_valid(athlete.anatomical_model):
+			athlete.anatomical_model.set_physique(physique,growth)
 		if first_tired < 0 and total > 0.0:
 			var highest := 0.0
 			for i in range(6):

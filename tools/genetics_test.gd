@@ -42,6 +42,8 @@ func _run() -> void:
 	remote.set_process(false)
 	remote.set_motion({"height_cm":195})
 	check(remote.actor.height_cm==195 and is_equal_approx(remote.actor.scale.y,195.0/178.0),"Remote player stature applied")
+	remote.set_motion({"height_cm":167})
+	check(remote.actor.height_cm==167,"Another player save changes the visible height")
 	remote.queue_free()
 	var athlete:=Athlete.new()
 	root.add_child(athlete)
