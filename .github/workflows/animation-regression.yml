@@ -7,12 +7,14 @@ on:
       - 'body_model.gd'
       - 'assets/body/**'
       - 'tools/animation_test.gd'
+      - 'tools/animation_review.gd'
       - '.github/workflows/animation-regression.yml'
   pull_request:
     paths:
       - 'athlete.gd'
       - 'body_model.gd'
       - 'tools/animation_test.gd'
+      - 'tools/animation_review.gd'
       - '.github/workflows/animation-regression.yml'
   workflow_dispatch:
 permissions:
@@ -44,3 +46,16 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/smoke_test.gd 2>&1 | tee /tmp/smoke.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/smoke.log; then exit 1; fi
+      - name: Render character animation review
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/animation-review
+          timeout 150s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/animation_review.gd -- --output=/tmp/animation-review 2>&1 | tee /tmp/review.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/review.log; then exit 1; fi
+          test -f /tmp/animation-review/100_1_bench_0_08.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: animation-review-frames
+          path: /tmp/animation-review/*.png
+          retention-days: 7

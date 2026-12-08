@@ -1,0 +1,144 @@
+extends SceneTree
+# Render the real skinned athlete without modifying gameplay or save files.
+const Athlete = preload("res://athlete.gd")
+const NAMES = ["pullup","pushup","muscleup","l_sit","front_lever","dips","bench"]
+var athlete: Athlete
+var camera: Camera3D
+var stage: Node3D
+var equipment: Node3D
+var output: String
+var growth: Array = [0.0,0.0,0.0,0.0,0.0,0.0]
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func block(parent: Node3D, at: Vector3, dimensions: Vector3, tint: Color) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = dimensions
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = tint
+	instance.material_override = material
+	parent.add_child(instance)
+	instance.position = at
+
+func rod(a: Vector3,b: Vector3,radius: float) -> void:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = a.distance_to(b)
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color("#71808a")
+	instance.material_override = material
+	equipment.add_child(instance)
+	instance.position = (a+b)*0.5
+	instance.quaternion = Quaternion(Vector3.UP,(b-a).normalized())
+
+func apparatus(ex: int) -> void:
+	for child in equipment.get_children():
+		equipment.remove_child(child)
+		child.queue_free()
+	if ex in [0,2,3,4,7,8,9]:
+		rod(Vector3(-0.95,2.65,0),Vector3(0.95,2.65,0),0.030)
+		for x in [-0.95,0.95]:
+			rod(Vector3(x,0,0),Vector3(x,2.65,0),0.035)
+	elif ex==5:
+		for x in [-0.35,0.35]:
+			rod(Vector3(x,1.20,-0.75),Vector3(x,1.20,0.75),0.035)
+			rod(Vector3(x,0,0.65),Vector3(x,1.20,0.65),0.04)
+	elif ex==6:
+		block(equipment,Vector3(0,0.46,0.15),Vector3(0.36,0.12,1.58),Color("#394650"))
+		block(equipment,Vector3(0,0.24,0.15),Vector3(0.12,0.48,0.6),Color("#71808a"))
+
+func capture(name: String) -> void:
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var image: Image = root.get_texture().get_image()
+	if image == null or image.is_empty() or image.save_png(output.path_join(name+".png"))!=OK:
+		push_error("Cannot capture "+name)
+		quit(1)
+
+func _run() -> void:
+	if DisplayServer.get_name()=="headless":
+		push_error("Visual review requires a real rendering display (use xvfb-run on Linux)")
+		quit(1)
+		return
+	output = ProjectSettings.globalize_path("user://animation-review")
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--output="):
+			output = arg.trim_prefix("--output=")
+	if DirAccess.make_dir_recursive_absolute(output)!=OK:
+		push_error("Cannot create review directory")
+		quit(1)
+		return
+	root.size = Vector2i(640,640)
+	stage = Node3D.new()
+	root.add_child(stage)
+	var world := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("#dae0e5")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color.WHITE
+	env.ambient_light_energy = 0.7
+	world.environment = env
+	stage.add_child(world)
+	var sun := DirectionalLight3D.new()
+	stage.add_child(sun)
+	sun.rotation_degrees = Vector3(-45,-35,0)
+	sun.light_energy = 1.2
+	sun.shadow_enabled = true
+	block(stage,Vector3(0,-0.055,0),Vector3(14,0.10,14),Color("#adb7bd"))
+	equipment = Node3D.new()
+	stage.add_child(equipment)
+	athlete = Athlete.new()
+	stage.add_child(athlete)
+	if not athlete.anatomical_model.loaded:
+		push_error("Review character did not load")
+		quit(1)
+		return
+	camera = Camera3D.new()
+	stage.add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 3.65
+	camera.current = true
+	# Matched side/three-quarter views across all physique stages.
+	for shape in [0.0,0.5,1.0]:
+		growth = [shape,shape,shape,shape,shape,shape]
+		var prefix: String = str(int(shape*100))
+		for view in range(2):
+			camera.position = Vector3(4.0,1.65,0.0) if view==0 else Vector3(3.0,2.0,-3.0)
+			camera.look_at(Vector3(0,1.47,0))
+			var label: String = prefix+"_"+str(view)+"_"
+			apparatus(-1)
+			for speed in [0.0,2.6,3.9]:
+				athlete.walk(0.0,speed,growth)
+				var name: String = "idle" if speed==0.0 else ("walk" if speed<3.0 else "run")
+				for frame in range(12):
+					for sub in range(4):
+						athlete.walk(1.0/60.0,speed,growth)
+					await capture(label+name+"_%02d"%frame)
+			for ex in range(7):
+				apparatus(ex)
+				for grip in range(3 if ex==0 else 1):
+					athlete.walk(0.0,0.0,growth)
+					for frame in range(9):
+						var p: float = float(frame)/8.0
+						athlete.pose(ex,p,0.0,1.0,40.0 if ex==6 else 0.0,growth,grip)
+						await capture(label+str(NAMES[ex])+"_"+str(grip)+"_%02d"%frame)
+			apparatus(7)
+			for turn in [PI,TAU]:
+				athlete.pose(0,0.0,0.0,1.0,0.0,growth)
+				for frame in range(13):
+					var p: float = float(frame)/12.0
+					athlete.position = Vector3(0,sin(p*PI)*0.50,sin(p*PI)*0.32)
+					athlete.rotation.y = p*turn
+					athlete.airborne_pose(p,growth)
+					await capture(label+"trick_"+str(int(rad_to_deg(turn)))+"_%02d"%frame)
+				athlete.position = Vector3.ZERO
+				athlete.rotation = Vector3.ZERO
+	print("Animation review frames saved: ",output)
+	quit(0)
