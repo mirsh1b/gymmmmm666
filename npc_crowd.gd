@@ -11,6 +11,8 @@ var traffic: Array[Vector3] = []
 var player_notice: Dictionary = {}
 const Layout = preload("res://station_layout.gd")
 const Remote = preload("res://remote_athlete.gd")
+const AthleteWalkStyle = preload("res://walk_style.gd")
+const AthleteRunStyle = preload("res://run_style.gd")
 const DistrictPopulation = preload("res://district_population.gd")
 const District = preload("res://district_map.gd")
 const COUNT = DistrictPopulation.COUNT
@@ -704,7 +706,18 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 	var goal: Vector3=points[0]
 	var remaining:=pos.distance_to(Vector3(points[-1]))
 	var desired:=minf(limit,sqrt(2.0*4.0*remaining))
-	a.speed=move_toward(float(a.speed),desired,dt*4.5)
+	# Only the authoritative simulation decides when to jog: open long
+	# routes, sufficient recovery, and a straight next segment. Slow down
+	# before a corner or the goal; nearby traffic prevents sprinting.
+	if str(a.phase) in ["walk","social_walk"] and remaining>5.0 and pos.distance_to(goal)>3.2 and i<profiles.size():
+		var fatigue_peak:=0.0
+		for f in profiles[i].get("fatigue",[]):
+			fatigue_peak=maxf(fatigue_peak,float(f))
+		var clear:=i>=traffic.size() or traffic[i].length()<0.20
+		if fatigue_peak<45.0 and clear and (not str(a.phase)=="social_walk" or i%3==0):
+			var run_limit:=3.25+float(posmod(i*7,8))*0.075
+			desired=maxf(desired,minf(run_limit,sqrt(2.0*2.7*maxf(0.0,pos.distance_to(goal)-1.0))))
+	a.speed=move_toward(float(a.speed),desired,dt*(2.5 if desired>float(a.speed) else 4.5))
 	var budget:=maxf(0.02,float(a.speed))*dt
 	while not points.is_empty() and budget>0.0:
 		goal=points[0]
@@ -1181,6 +1194,8 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			var actor := Remote.new()
 			add_child(actor)
 			actor.npc_identity=i
+			actor.actor.set_walk_style(AthleteWalkStyle.npc_style(i),i)
+			actor.actor.set_run_style(AthleteRunStyle.npc_style(i),i)
 			actor.actor.idle_clock=float(i)*1.71
 			actors.append(actor)
 		var p: Dictionary = ps[i]
