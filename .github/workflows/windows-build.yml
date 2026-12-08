@@ -26,9 +26,10 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build/windows
+          printf '%s\n' "$GITHUB_SHA" > desktop_version.txt
           Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
-          Godot_v4.4.1-stable_linux.x86_64 --headless --path . --export-release "Windows Desktop" build/windows/Dvor.exe 2>&1 | tee /tmp/export.log
+          Godot_v4.4.1-stable_linux.x86_64 --headless --path . --export-release "Windows PC" build/windows/Dvor.exe 2>&1 | tee /tmp/export.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/export.log; then exit 1; fi
           test -s build/windows/Dvor.exe
           file build/windows/Dvor.exe | grep -E 'PE32\+.*x86-64'

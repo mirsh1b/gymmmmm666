@@ -15,6 +15,13 @@ func _run() -> void:
 	root.add_child(a)
 	var mat: ShaderMaterial = a.anatomical_model.material_slots[0]
 	yard.weather.set_quality(3)
+	check(yard.weather.SCALE_VALUES.size()==6 and float(yard.weather.SCALE_VALUES[5])==2.0,"Desktop supports 200 percent render scale")
+	yard.weather.set_graphics_option("fps",4)
+	check(yard.weather.FPS_VALUES[yard.weather.fps_index]==165 and not yard.weather.custom_quality,"FPS limit independent of quality preset")
+	yard.weather.set_graphics_option("window",1)
+	check(yard.weather.window_mode==1,"Window mode selection")
+	yard.weather.set_graphics_option("window",0)
+	yard.weather.set_graphics_option("fps",0)
 	check(int(mat.get_shader_parameter("detail_level"))==3,"Existing model quality")
 	var other := Athlete.new()
 	root.add_child(other)

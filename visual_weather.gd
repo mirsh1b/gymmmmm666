@@ -4,7 +4,8 @@ const SkyShader = preload("res://yard_sky.gdshader")
 const WEATHER_NAMES = ["Ясно", "Дождь", "Снег"]
 const BodyModel = preload("res://body_model.gd")
 const QUALITY_NAMES = ["Низкая", "Средняя", "Высокая", "Ультра"]
-const SCALE_VALUES = [0.75,0.85,1.0,1.15]
+const SCALE_VALUES = [0.75,0.85,1.0,1.15,1.5,2.0]
+const FPS_VALUES = [0,60,120,144,165,240]
 const SHADOW_DISTANCES = [0.0,23.0,42.0,56.0]
 const PRESETS = [
 	[0,0,0,0,false],
@@ -34,6 +35,9 @@ var native_advanced := false
 var scale_index := 2
 var show_veins := true
 var custom_quality := false
+var window_mode := 0
+var vsync_mode := 0
+var fps_index := 0
 var environment: Environment
 var sun: DirectionalLight3D
 var sky_material: ShaderMaterial
@@ -56,7 +60,7 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	native_advanced=RenderingServer.get_current_rendering_method()=="forward_plus" and DisplayServer.get_name()!="headless"
 	if native_advanced:
 		sky.process_mode=Sky.PROCESS_MODE_INCREMENTAL
-		sky.radiance_size=Sky.RADIANCE_SIZE_128
+		sky.radiance_size=Sky.RADIANCE_SIZE_256
 	sky.sky_material = sky_material
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
@@ -118,14 +122,15 @@ func make_particles(is_snow: bool) -> CPUParticles3D:
 
 func load_preferences() -> void:
 	var cfg := ConfigFile.new()
-	quality=3 if native_advanced else 2
 	if cfg.load(SETTINGS_PATH) == OK:
 		var w: Variant = cfg.get_value("visual", "weather", 0)
-		var q: Variant = cfg.get_value("visual", "quality", quality)
+		var q: Variant = cfg.get_value("visual", "quality", 3 if native_advanced else 2)
 		mode = clampi(int(w),0,2) if w is int else 0
 		quality = clampi(int(q),0,3) if q is int else 2
 		time_mode = clampi(int(cfg.get_value("visual","time_mode",0)),0,4)
 		hour = fposmod(float(cfg.get_value("visual","hour",12.0)),24.0) if time_mode==0 else float(TIME_HOURS[time_mode])
+	elif native_advanced:
+		quality=3
 	apply_preset_values(quality)
 	if cfg.has_section("graphics"):
 		custom_quality = bool(cfg.get_value("graphics","custom",false))
@@ -134,8 +139,13 @@ func load_preferences() -> void:
 			shadow_quality = clampi(int(cfg.get_value("graphics","shadows",shadow_quality)),0,3)
 			aa_quality = clampi(int(cfg.get_value("graphics","aa",aa_quality)),0,4)
 			effects_quality = clampi(int(cfg.get_value("graphics","effects",effects_quality)),0,3)
-			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,3)
+			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,SCALE_VALUES.size()-1 if native_advanced else 3)
 			show_veins = bool(cfg.get_value("graphics","veins",show_veins))
+	if not OS.has_feature("web"):
+		window_mode=clampi(int(cfg.get_value("desktop","window",0)),0,2)
+		vsync_mode=clampi(int(cfg.get_value("desktop","vsync",0)),0,1)
+		fps_index=clampi(int(cfg.get_value("desktop","fps",0)),0,FPS_VALUES.size()-1)
+		apply_display()
 	apply_visuals()
 
 func save_preferences() -> Error:
@@ -151,6 +161,9 @@ func save_preferences() -> Error:
 	cfg.set_value("graphics","effects",effects_quality)
 	cfg.set_value("graphics","scale",scale_index)
 	cfg.set_value("graphics","veins",show_veins)
+	cfg.set_value("desktop","window",window_mode)
+	cfg.set_value("desktop","vsync",vsync_mode)
+	cfg.set_value("desktop","fps",fps_index)
 	return cfg.save(SETTINGS_PATH)
 
 func set_weather(value: int) -> void:
@@ -178,11 +191,31 @@ func set_graphics_option(option: String, value: int) -> void:
 		"shadows": shadow_quality = clampi(value,0,3)
 		"aa": aa_quality = clampi(value,0,4)
 		"effects": effects_quality=clampi(value,0,3)
-		"scale": scale_index = clampi(value,0,3)
+		"scale": scale_index = clampi(value,0,SCALE_VALUES.size()-1 if native_advanced else 3)
+		"window":
+			window_mode=clampi(value,0,2)
+			apply_display()
+			return
+		"vsync":
+			vsync_mode=clampi(value,0,1)
+			apply_display()
+			return
+		"fps":
+			fps_index=clampi(value,0,FPS_VALUES.size()-1)
+			apply_display()
+			return
 		"veins": show_veins = value!=0
 		_: return
 	custom_quality = true
 	apply_visuals()
+
+func apply_display() -> void:
+	if OS.has_feature("web") or DisplayServer.get_name()=="headless":
+		return
+	var modes: Array=[DisplayServer.WINDOW_MODE_WINDOWED,DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	DisplayServer.window_set_mode(int(modes[window_mode]) as DisplayServer.WindowMode)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync_mode==1 else DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps=int(FPS_VALUES[fps_index])
 
 func set_time_mode(value: int) -> void:
 	time_mode=clampi(value,0,4)
@@ -221,11 +254,12 @@ func refresh_lamps() -> void:
 			candidates.append({"lamp":lamp,"distance":distance})
 	candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
 	var selected: Dictionary={}
-	for i in range(mini(LIGHT_BUDGET,candidates.size())):
+	var budget: int=LIGHT_BUDGET if not native_advanced or quality<2 else (16 if quality==3 else 12)
+	for i in range(mini(budget,candidates.size())):
 		selected[candidates[i].lamp]=true
 	var shadowed: Dictionary={}
 	if native_advanced and shadow_quality>=2 and effects_quality>=2:
-		for i in range(mini(2 if shadow_quality==3 else 1,candidates.size())):
+		for i in range(mini(4 if shadow_quality==3 else 2,candidates.size())):
 			shadowed[candidates[i].lamp]=true
 	for lamp in night_lights:
 		var enabled: bool=selected.has(lamp)
@@ -342,17 +376,22 @@ func apply_desktop_effects(advanced: bool) -> void:
 	var hdr:=advanced and effects_quality>=2
 	var ultra:=advanced and effects_quality>=3
 	environment.ssao_enabled=ao
-	environment.ssao_radius=0.65
+	environment.ssao_radius=0.85 if ultra else 0.65
 	environment.ssao_intensity=1.35 if ultra else 1.05
 	environment.ssao_detail=0.65
 	environment.ssao_sharpness=0.88
 	environment.ssil_enabled=ultra
 	environment.ssil_radius=2.2
-	environment.ssil_intensity=0.48
+	environment.ssil_intensity=0.62
 	environment.ssr_enabled=ultra and mode==1
-	environment.ssr_max_steps=48
+	environment.ssr_max_steps=80
 	environment.ssr_fade_in=0.12
 	environment.ssr_fade_out=1.4
+	environment.volumetric_fog_enabled=ultra and mode==1
+	environment.volumetric_fog_density=0.009 if mode==1 else 0.0
+	environment.volumetric_fog_albedo=Color("#b9c9d8")
+	environment.volumetric_fog_length=46.0
+	environment.volumetric_fog_anisotropy=0.40
 	environment.glow_enabled=hdr
 	environment.glow_intensity=0.42
 	environment.glow_strength=0.72
