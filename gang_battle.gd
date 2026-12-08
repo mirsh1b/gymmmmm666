@@ -178,13 +178,20 @@ func step(dt:float)->void:
 			var rag=a.get_meta("combat_ragdoll",null)
 			f.ko_landed=rag!=null and rag.landed
 		f.tick(dt)
+	# Avoid constructing an extra set of anatomical capsules when no
+	# hand constraint is active. Cache only the actual contacted targets.
 	var current: Array=[]
-	for i in range(10):
-		current.append(Contact.snapshot(actors[i],fighters[i].guarding))
+	current.resize(10)
 	for i in range(10):
 		var rig=actors[i].get_meta("combat_ragdoll",null)
-		if rig!=null and rig.has_active_contacts():
-			rig.follow_group_contacts(current)
+		if rig==null or not rig.has_active_contacts():
+			continue
+		for hand in range(2):
+			var contact: Dictionary=rig.hand_contacts[hand]
+			var j: int=int(contact.get("target_index",-1))
+			if j>=0 and j<10 and current[j]==null:
+				current[j]=Contact.snapshot(actors[j],fighters[j].guarding)
+		rig.follow_group_contacts(current)
 	var aims: Array=[]
 	for i in range(10):
 		aims.append(aim(i,int(targets[i])))

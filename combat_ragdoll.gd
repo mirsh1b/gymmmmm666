@@ -233,7 +233,7 @@ func follow_group_contacts(targets: Array) -> void:
 		if contact.is_empty():
 			continue
 		var index: int=int(contact.get("target_index",-1))
-		if index<0 or index>=targets.size():
+		if index<0 or index>=targets.size() or not targets[index] is Dictionary:
 			hand_contacts[side]={}
 		else:
 			follow_contact_side(side,targets[index])

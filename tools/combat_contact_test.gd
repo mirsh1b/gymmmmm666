@@ -92,5 +92,10 @@ func _initialize() -> void:
 	check(Vector3(separate[0]).is_equal_approx(Vector3.LEFT),"Separating velocity remains free")
 	var edge:=Motion.project_velocities([Vector3.RIGHT*3.0],[Vector3(1,0,0.5)],[true],[true],Vector3.ZERO,3.0)
 	check(absf(Vector3(edge[0]).x)<0.001 and absf(Vector3(edge[0]).z-0.5)<0.001,"Wall cancels radial motion but preserves tangential travel")
+	var overlap: Array=[Vector3(2.26,0,0),Vector3(2.26,0,0)]
+	for frame in range(60):
+		overlap=Motion.project_positions(overlap,overlap,[true,true],[true,true],Vector3.ZERO,2.27,1.0/60.0)
+	check(Vector3(overlap[0]).distance_to(Vector3(overlap[1]))>=0.70,"Exact overlap escapes the arena boundary")
+	check(Vector3(overlap[0]).length()<=2.2701 and Vector3(overlap[1]).length()<=2.2701,"Overlap repair keeps both roots within the arena")
 	print("Physical combat contact tests: ",failures," failures")
 	quit(0 if failures==0 else 1)

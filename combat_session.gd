@@ -398,6 +398,24 @@ func move_actor(actor: Node3D, other: Node3D, vector: Vector3, speed: float, dt:
 # Root travel is restricted to this private arena and the short authored
 # sequence. The ordinary upright collision gap is intentionally bypassed
 # only for a valid ground action; obstacles still block root motion.
+func move_pair(player_input: Vector3,enemy_input: Vector3,dt: float) -> Array:
+	var actors: Array=[game.athlete,opponent]
+	var fighters: Array=[player,enemy]
+	var desired: Array=[player_input.limit_length(1.0)*2.25*player.movement_factor(),enemy_input.limit_length(1.0)*2.05*enemy.movement_factor()]
+	var finish_speeds: Array=[0.0,0.0]
+	for i in range(2):
+		var actor: Node3D=actors[i]
+		var fighter: Fighter=fighters[i]
+		if fighter.state==Fighter.FINISH:
+			finish_speeds[i]=finish_move(actor,actors[1-i],fighter,dt)
+		elif actor.has_meta("finish_origin"):
+			actor.remove_meta("finish_origin")
+	var speed: Array=RootMotion.move_all(actors,fighters,desired,center,RADIUS-0.18,dt,Callable(game,"walk_blocked"))
+	for i in range(2):
+		if fighters[i].state==Fighter.FINISH:
+			speed[i]=finish_speeds[i]
+	return speed
+
 func finish_move(actor: Node3D,other: Node3D,fighter: Fighter,dt: float) -> float:
 	var old: Vector3=actor.position
 	if not actor.has_meta("finish_origin") or fighter.age<=0.0001:
@@ -725,8 +743,9 @@ func step_frame(dt: float) -> void:
 			face(game.athlete,opponent,dt)
 		if enemy.state not in [Fighter.DOWN,Fighter.GETUP,Fighter.KO,Fighter.FINISH]:
 			face(opponent,game.athlete,dt)
-		p_speed = move_actor(game.athlete,opponent,dodge_direction if player.state==Fighter.DODGE else d,2.25*player.movement_factor(),dt)
-		e_speed = move_actor(opponent,game.athlete,enemy_move,2.05*enemy.movement_factor(),dt)
+		var speeds: Array=move_pair(dodge_direction if player.state==Fighter.DODGE else d,enemy_move,dt)
+		p_speed=float(speeds[0])
+		e_speed=float(speeds[1])
 		separate_upright_bodies(dt)
 		swing_audio(player,game.athlete,dt)
 		swing_audio(enemy,opponent,dt)

@@ -194,7 +194,7 @@ static func ordered_events(contacts: Array,targets: Array) -> Array:
 		for hit in contacts[i]:
 			result.append({"from":i,"to":int(targets[i]),"hit":hit,"time":float(hit.t)})
 	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
-		if absf(float(a.time)-float(b.time))<0.000001:
+		if float(a.time)==float(b.time):
 			return int(a.from)<int(b.from)
 		return float(a.time)<float(b.time))
 	return result

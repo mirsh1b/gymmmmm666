@@ -212,11 +212,10 @@ func step(dt: float) -> void:
 		if result_time>=2.2:
 			finished=true
 	var aims: Array=[aim(actors[0],actors[1],fighters[0].state),aim(actors[1],actors[0],fighters[1].state)]
-	var current: Array=[Contact.snapshot(actors[0],fighters[0].guarding),Contact.snapshot(actors[1],fighters[1].guarding)]
 	for i in range(2):
 		var rig=actors[i].get_meta("combat_ragdoll",null)
 		if rig!=null and rig.has_active_contacts():
-			rig.follow_contacts(current[1-i])
+			rig.follow_contacts(Contact.snapshot(actors[1-i],fighters[1-i].guarding))
 	for i in range(2):
 		Pose.pose(actors[i],fighters[i],profiles[i].growth,clock,float(speed[i]),dt,1.0,result_time,aims[i])
 	if winner>=0:

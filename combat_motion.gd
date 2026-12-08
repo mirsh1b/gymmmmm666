@@ -26,7 +26,7 @@ static func add_recoil(actor: Node3D,direction: Vector3,amount: float,heavy: boo
 # Existing overlaps are released gradually and can always move apart.
 static func project_positions(prior: Array,wanted: Array,movable: Array,collidable: Array,center: Vector3,radius: float,dt: float) -> Array:
 	var result: Array=wanted.duplicate()
-	for pass_index in range(4):
+	for pass_index in range(6):
 		var changed: bool=false
 		var corrections: Array=[]
 		for i in range(result.size()):
@@ -100,7 +100,7 @@ static func project_velocities(positions: Array,velocities: Array,movable: Array
 			result[i]=velocity.limit_length(3.75)
 	return result
 
-static func move_all(actors: Array,fighters: Array,desired: Array,center: Vector3,radius: float,dt: float) -> Array:
+static func move_all(actors: Array,fighters: Array,desired: Array,center: Vector3,radius: float,dt: float,blocked: Callable=Callable()) -> Array:
 	var prior: Array=[]
 	var wanted: Array=[]
 	var velocities: Array=[]
@@ -114,12 +114,31 @@ static func move_all(actors: Array,fighters: Array,desired: Array,center: Vector
 		var old: Vector3=actor.position
 		var velocity: Vector3=actor.get_meta("boxing_root_velocity",Vector3.ZERO)
 		velocity=next_velocity(velocity,Vector3(desired[i]),state==F.STAGGER,dt) if can_move else Vector3.ZERO
+		var next: Vector3=in_bounds(old+velocity*dt,center,radius) if can_move else old
+		if can_move and blocked.is_valid() and bool(blocked.call(next)):
+			next=old
+			velocity=Vector3.ZERO
+			can_move=false
 		prior.append(old)
 		velocities.append(velocity)
-		wanted.append(in_bounds(old+velocity*dt,center,radius) if can_move else old)
+		wanted.append(next)
 		movable.append(can_move)
 		collidable.append(state not in [F.KO,F.FINISH])
 	var corrected:=project_positions(prior,wanted,movable,collidable,center,radius,dt)
+	# If projection would move a fighter through static geometry, freeze
+	# that proposal and solve the remaining movable bodies against it.
+	if blocked.is_valid():
+		for pass_index in range(actors.size()):
+			var retry: bool=false
+			for i in range(actors.size()):
+				if movable[i] and bool(blocked.call(corrected[i])):
+					movable[i]=false
+					wanted[i]=prior[i]
+					velocities[i]=Vector3.ZERO
+					retry=true
+			if not retry:
+				break
+			corrected=project_positions(prior,wanted,movable,collidable,center,radius,dt)
 	var resolved_velocity:=project_velocities(corrected,velocities,movable,collidable,center,radius)
 	for i in range(actors.size()):
 		var actor: Node3D=actors[i]
