@@ -281,7 +281,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var hand_space: float = 0.25+(float(muscles[0])+float(muscles[2]))*0.025
 		# Opposite arm leads the swing leg. Running flexes the elbow and
 		# carries the hand forward rather than raising a straight arm.
-		var arm_swing: float = -cos((walk_phase+float(n)*0.5)*TAU)*lerpf(0.19,0.24,running)*amount
+		var arm_swing: float = cos((walk_phase+float(n)*0.5)*TAU)*lerpf(0.19,0.24,running)*amount
 		var hand_y: float = lerpf(-0.54+absf(arm_swing)*0.15,-0.31+maxf(0.0,-arm_swing)*0.28,running)
 		hands.append(shoulder+Vector3(side*(hand_space-0.025*running+0.002*breath),hand_y,arm_swing-running*0.13+0.003*breath))
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist}
