@@ -64,6 +64,10 @@ func _initialize() -> void:
 	series.ko_landed=true
 	series.age=0.8
 	var start_hp: float=series.health
+	var variants: Dictionary={}
+	for serial in range(F.FinishStyles.COUNT):
+		variants[F.FinishStyles.choose(0,0,0,serial)]=true
+	check(variants.size()==30,"Finisher selection reaches every variant")
 	for i in range(F.FINISH_CUES.size()):
 		check(series.receive_finish(F.FINISH_DAMAGE,true)=="ground_hit","Each authored contact deals damage")
 	check(is_equal_approx(series.health,start_hp-50.0),"Five hits deal fifty base damage")

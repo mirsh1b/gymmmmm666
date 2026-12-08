@@ -16,6 +16,7 @@ const GETUP_TIME = 1.05
 const FINISH_CUES = [0.36,0.465,0.57,0.675,0.78]
 const FINISH_DAMAGE = 10.0
 const FINISH_LENGTH = 3.8
+const FinishStyles=preload("res://finish_styles.gd")
 var state := IDLE
 var age := 0.0
 var duration := 0.0
@@ -23,6 +24,8 @@ var contact := 0.0
 var emitted := false
 var physical_hits := 0
 var physical_resolved := false
+var finish_variant:=0
+var finish_serial:=0
 var health := 100.0
 var max_health := 100.0
 var stamina := 100.0
@@ -125,6 +128,8 @@ func configure(p: Dictionary) -> void:
 	emitted = false
 	physical_hits=0
 	physical_resolved=false
+	finish_variant=0
+	finish_serial=0
 	guarding = false
 	regen_delay = 0.0
 	side = 1
@@ -166,6 +171,9 @@ func begin(action: int) -> bool:
 	if not spend(action_cost(action)):
 		return false
 	state = action
+	if action==FINISH:
+		finish_variant=FinishStyles.choose(attacks_started,hits,knockdowns,finish_serial)
+		finish_serial+=1
 	if action in [QUICK,HEAVY]:
 		attacks_started+=1
 	age = 0.0

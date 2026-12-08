@@ -158,7 +158,7 @@ static func query(before: Dictionary,after: Dictionary,def_before: Dictionary,de
 static func action_info(fighter) -> Dictionary:
 	if fighter.state not in [F.QUICK,F.HEAVY,F.FINISH] or fighter.physical_resolved:
 		return {}
-	return {"action":fighter.state,"age":fighter.age,"contact":fighter.contact,"duration":fighter.duration,"mask":fighter.physical_hits,"side":0 if fighter.state==F.QUICK and fighter.side<0 else 1}
+	return {"action":fighter.state,"age":fighter.age,"contact":fighter.contact,"duration":fighter.duration,"mask":fighter.physical_hits,"variant":fighter.finish_variant,"side":0 if fighter.state==F.QUICK and fighter.side<0 else 1}
 
 static func contacts(info: Dictionary,old: Dictionary,current: Dictionary,target_old: Dictionary,target: Dictionary,dt: float) -> Array:
 	var result: Array=[]
@@ -170,7 +170,7 @@ static func contacts(info: Dictionary,old: Dictionary,current: Dictionary,target
 		if (int(info.mask)&(1<<i))!=0:
 			continue
 		var cue:=float(info.duration)*float(F.FINISH_CUES[i]) if action==F.FINISH else float(info.contact)
-		var side:=1-i%2 if action==F.FINISH else int(info.side)
+		var side:=F.FinishStyles.arm(int(info.get("variant",0)),i) if action==F.FINISH else int(info.side)
 		var found:=query(old,current,target_old,target,side,action,float(info.age),float(info.age)+dt,cue,float(info.duration),dt)
 		if not found.is_empty():
 			found.index=i

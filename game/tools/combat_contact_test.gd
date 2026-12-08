@@ -63,5 +63,31 @@ func _initialize() -> void:
 	var correction:=C.trunk_separation(sample(Vector3.ZERO,volumes),near)
 	check(correction.x<0.0 and correction.length()<=0.1001,"Overlapping trunks separate")
 	check(C.trunk_separation(sample(Vector3.ZERO,volumes),far)==Vector3.ZERO,"Separated trunks do not push")
+	check_finish_contact_arms()
 	print("Physical combat contact tests: ",failures," failures")
 	quit(0 if failures==0 else 1)
+
+func check_finish_contact_arms() -> void:
+	var f:=F.new()
+	var shape:=C.capsule(Vector3(0,0.20,0),Vector3(0,0.45,0),0.14,"body")
+	var target:=sample(Vector3.ZERO,[shape])
+	for variant in range(F.FinishStyles.COUNT):
+		f.configure({})
+		f.begin(F.FINISH)
+		f.finish_variant=variant
+		for i in range(F.FINISH_CUES.size()):
+			var arm: int=F.FinishStyles.arm(variant,i)
+			var cue: float=f.duration*float(F.FINISH_CUES[i])
+			f.age=cue-0.02
+			var info:=C.action_info(f)
+			check(int(info.variant)==variant,"Stable finisher variant in contact state")
+			var old:=sample(Vector3(2,2,2),[])
+			var now:=sample(Vector3(2,2,2),[])
+			old.fists[arm]=Vector3(0,0.30,-0.4)
+			now.fists[arm]=Vector3(0,0.30,0.4)
+			var found:=C.contacts(info,old,now,target,target,0.04)
+			check(found.size()==1,"Selected arm uses matching swept window")
+			if found.size()==1:
+				check(int(found[0].index)==i and int(found[0].side)==arm,"Variant hit index and arm agree")
+			info.mask=1<<i
+			check(C.contacts(info,old,now,target,target,0.04).is_empty(),"Finisher collision latch")

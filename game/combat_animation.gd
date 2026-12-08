@@ -171,30 +171,43 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 		p.knees[1]=Vector3(p.knees[1])+Vector3(0.035,-0.035,-0.06)*envelope
 	elif action==Fighter.FINISH:
 		var t: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
-		var mount: float=smoothstep(0.19,0.34,t)*(1.0-smoothstep(0.84,0.99,t))
-		var stepping: float=1.0-smoothstep(0.19,0.34,t) if t<0.34 else smoothstep(0.85,1.0,t)
+		var variant: int=fighter.finish_variant
+		var style: Array=Fighter.FinishStyles.family(variant)
+		var pattern: int=variant%5
+		var entry: float=float(style[5])
+		var exit: float=float(style[6])
+		var mount: float=smoothstep(0.19+entry,0.34,t)*(1.0-smoothstep(0.84+exit,0.99,t))
+		var stepping: float=1.0-smoothstep(0.19+entry,0.34,t) if t<0.34 else smoothstep(0.85+exit,1.0,t)
 		var step_pose:=stance(clock,movement,travel,phase)
 		p=blend_pose_targets(p,step_pose,stepping)
 		gait=p.gait
 		# Wide kneeling mount, then alternating authored strike arcs.
-		p.hip=Vector3(p.hip).lerp(Vector3(0,0.43,0.11),mount)
-		p.shoulder=Vector3(p.shoulder).lerp(Vector3(0,0.74,-0.23),mount)
-		p.head=Vector3(p.head).lerp(Vector3(0,0.93,-0.43),mount)
+		var hip_offset: Vector3=style[0]
+		var shoulder_offset: Vector3=style[1]
+		p.hip=Vector3(p.hip).lerp(Vector3(0,0.43,0.11)+hip_offset,mount)
+		p.shoulder=Vector3(p.shoulder).lerp(Vector3(0,0.74,-0.23)+shoulder_offset,mount)
+		p.head=Vector3(p.head).lerp(Vector3(0,0.93,-0.43)+shoulder_offset,mount)
+		p.twist+=hip_offset.x*1.6*mount
+		gait.pelvis_yaw+=hip_offset.x*0.9*mount
 		for hand in range(2):
 			var side: float=-1.0 if hand==0 else 1.0
-			p.knees[hand]=Vector3(p.knees[hand]).lerp(Vector3(side*0.30,0.15,-0.07),mount)
-			p.ankles[hand]=Vector3(p.ankles[hand]).lerp(Vector3(side*0.29,0.09,0.37),mount)
+			var spread: float=float(style[2])
+			var step: float=float(style[3])
+			p.knees[hand]=Vector3(p.knees[hand]).lerp(Vector3(side*(0.30+spread),0.15,-0.07+step),mount)
+			p.ankles[hand]=Vector3(p.ankles[hand]).lerp(Vector3(side*(0.29+spread),0.09,0.37+step),mount)
 			p.pitch[hand]=lerpf(float(p.pitch[hand]),-0.18,mount)
 			gait.foot_yaws[hand]=lerpf(float(gait.foot_yaws[hand]),-side*0.18,mount)
-			p.hands[hand]=Vector3(p.hands[hand]).lerp(Vector3(side*0.20,0.76,-0.23),mount)
+			p.hands[hand]=Vector3(p.hands[hand]).lerp(Vector3(side*0.20,0.76,-0.23)+shoulder_offset*0.55,mount)
 			gait.arm_poles[hand]=Vector3(gait.arm_poles[hand]).lerp(Vector3(side*0.58,-0.35,0.40),mount)
 		for strike in range(Fighter.FINISH_CUES.size()):
 			var peak: float=float(Fighter.FINISH_CUES[strike])
-			var arm: int=1 if strike%2==0 else 0
+			var arm: int=Fighter.FinishStyles.arm(variant,strike)
 			var side: float=-1.0 if arm==0 else 1.0
-			var chamber: float=smoothstep(peak-0.075,peak-0.043,t)*(1.0-smoothstep(peak-0.043,peak,t))
+			var chamber_start: float=0.075 if pattern==0 else [0.075,0.080,0.070,0.082,0.076][pattern]
+			var chamber: float=smoothstep(peak-chamber_start,peak-0.043,t)*(1.0-smoothstep(peak-0.043,peak,t))
 			var impact: float=finish_pulse(t,peak)
-			p.hands[arm]=Vector3(p.hands[arm]).lerp(Vector3(side*0.30,0.98,-0.10),chamber*mount)
+			var arc: Vector3=style[4]
+			p.hands[arm]=Vector3(p.hands[arm]).lerp(Vector3(side*(0.30+arc.x),0.98+arc.y,-0.10+arc.z)+shoulder_offset*0.35,chamber*mount)
 			p.hands[arm]=Vector3(p.hands[arm]).lerp(Vector3(side*0.035,0.30,-0.52),impact*mount)
 			gait.hand_axes[arm]=Vector3(gait.hand_axes[arm]).lerp(Vector3(0,-0.88,-0.47),impact*mount).normalized()
 			p.shoulder+=Vector3(-side*0.035,-0.075,-0.06)*impact*mount
@@ -258,7 +271,7 @@ static func aim_strike(p: Dictionary,fighter,target: Vector3) -> void:
 		var progress: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
 		for strike in range(Fighter.FINISH_CUES.size()):
 			var weight: float=finish_pulse(progress,float(Fighter.FINISH_CUES[strike]))
-			var arm: int=1 if strike%2==0 else 0
+			var arm: int=Fighter.FinishStyles.arm(fighter.finish_variant,strike)
 			var fist: Vector3=p.hands[arm]
 			p.hands[arm]=fist+(target-fist).limit_length(0.30)*weight
 		return

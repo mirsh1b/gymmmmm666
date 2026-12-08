@@ -213,6 +213,7 @@ func _run() -> void:
 	fighter.age=fighter.duration
 	var stand:=Pose.targets(fighter,0.0,0.0)
 	check(Vector3(stand.hip).y>0.80,"Finisher returns to standing")
+	check_finish_variants(fighter)
 	fighter.configure({})
 	for i in range(45):
 		Pose.pose(actor,fighter,muscles,3.0+float(i)/60.0,0.0,1.0/60.0,1.0,0.0)
@@ -274,3 +275,31 @@ func _run() -> void:
 	await process_frame
 	print("Combat animation tests: ",failures," failures")
 	quit(0 if failures==0 else 1)
+
+func check_finish_variants(fighter) -> void:
+	var seen: Dictionary={}
+	for variant in range(F.FinishStyles.COUNT):
+		fighter.configure({})
+		fighter.begin(F.FINISH)
+		fighter.finish_variant=variant
+		var signature: Array=[]
+		for strike in range(F.FINISH_CUES.size()):
+			var cue: float=float(F.FINISH_CUES[strike])
+			fighter.age=fighter.duration*(cue-0.043)
+			var chamber:=Pose.targets(fighter,0.0,0.0)
+			signature.append([chamber.hip,chamber.hands])
+			fighter.age=fighter.duration*cue
+			var p:=Pose.targets(fighter,0.0,0.0)
+			var arm: int=F.FinishStyles.arm(variant,strike)
+			check(Vector3(p.hands[arm]).y<0.46,"Selected contact arm reaches authored key")
+			check(Vector3(p.ankles[0]).x<Vector3(p.ankles[1]).x,"Finish support order")
+			for v in [p.hip,p.head,p.shoulder]+p.hands+p.knees+p.ankles:
+				check(Vector3(v).is_finite(),"Finite finisher target")
+			signature.append([p.hip,arm])
+		var key:=str(signature)
+		check(not seen.has(key),"Distinct finisher choreography "+str(variant))
+		seen[key]=true
+		fighter.age=fighter.duration
+		var upright:=Pose.targets(fighter,0.0,0.0)
+		check(Vector3(upright.hip).y>0.80,"All variants exit to stance")
+	check(seen.size()==30,"30 unique finishers")

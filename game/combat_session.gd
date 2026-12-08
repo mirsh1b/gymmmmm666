@@ -808,7 +808,8 @@ func step_frame(dt: float) -> void:
 	fight_camera.update_view(game.athlete.position,opponent.position,down,downed_player or downed_enemy,down_time,dt)
 	var hint:=note if note_time>0.0 or not result.is_empty() else "Держи дистанцию · восстанавливай выносливость"
 	if result.is_empty() and (player.state==Fighter.FINISH or enemy.state==Fighter.FINISH):
-		hint="СЕРИЯ · %d / %d" % [enemy.ground_hits if player.state==Fighter.FINISH else player.ground_hits,Fighter.FINISH_CUES.size()]
+		var variant: int=player.finish_variant if player.state==Fighter.FINISH else enemy.finish_variant
+		hint="%s · %d / %d" % [Fighter.FinishStyles.title(variant),enemy.ground_hits if player.state==Fighter.FINISH else player.ground_hits,Fighter.FINISH_CUES.size()]
 	elif result.is_empty() and finish_pending:
 		hint="Добивание готовится · дождись окончания падения"
 	elif result.is_empty() and enemy.can_finish():
