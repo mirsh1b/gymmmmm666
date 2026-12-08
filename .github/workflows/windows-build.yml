@@ -132,8 +132,9 @@ jobs:
           $exe = Join-Path $env:GITHUB_WORKSPACE "game/windows-dist/Dvor.exe"
           if (-not (Test-Path (Join-Path (Split-Path $exe) "DvorUpdater.exe"))) { throw "Missing updater" }
           if (-not (Test-Path (Join-Path (Split-Path $exe) "DvorLauncher.exe"))) { throw "Missing launcher" }
-          & (Join-Path (Split-Path $exe) "DvorLauncher.exe") --self-test
-          if ($LASTEXITCODE -ne 0) { throw "Launcher self-test failed" }
+          $launcherPath = Join-Path (Split-Path $exe) "DvorLauncher.exe"
+          $launcherTest = Start-Process -FilePath $launcherPath -ArgumentList @("--self-test") -WorkingDirectory (Split-Path $exe) -Wait -PassThru
+          if ($launcherTest.ExitCode -ne 0) { throw "Launcher self-test failed: exit $($launcherTest.ExitCode)" }
           if (-not (Test-Path $exe)) { throw "Missing packaged executable: $exe" }
           if (-not (Test-Path (Join-Path (Split-Path $exe) "Dvor.pck"))) { throw "Missing packaged resources" }
           $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList @("--headless","--log-file",('"' + $log + '"'),"--","--smoke-save") -PassThru

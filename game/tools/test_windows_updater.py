@@ -157,6 +157,24 @@ class UpdaterTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     updater.download_file(TAG, bad, Path(folder) / "bad.exe")
 
+    def test_download_works_without_console_stdout(self):
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def read(self, _size=-1):
+                if hasattr(self, "done"): return b""
+                self.done = True
+                return self.payload
+
+        item = self.manifest["files"][0]
+        response = Response()
+        response.payload = self.payloads[item["name"]]
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / item["name"]
+            with patch.object(updater, "request", return_value=response), patch.object(updater.sys, "stdout", None):
+                updater.download_file(TAG, item, target)
+            self.assertEqual(target.read_bytes(), response.payload)
+
     def test_package_release_keeps_legacy_zip_and_publishes_nested_assets(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)

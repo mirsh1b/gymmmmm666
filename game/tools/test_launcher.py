@@ -1,6 +1,7 @@
 import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 import launcher
 
 
@@ -20,6 +21,14 @@ class LauncherTests(unittest.TestCase):
             for name in launcher.REQUIRED:
                 (root / name).write_bytes(b"valid")
             self.assertEqual(launcher.self_test(root), 0)
+
+    def test_self_test_is_safe_without_console_stdout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in launcher.REQUIRED:
+                (root / name).write_bytes(b"valid")
+            with patch.object(launcher.sys, "stdout", None):
+                self.assertEqual(launcher.self_test(root), 0)
 
     def test_build_number_fails_safe(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -118,6 +118,18 @@ def local_matches(path, item):
     return info.st_size == item["size"] and file_hash(path) == item["sha256"]
 
 
+def _write_progress(value):
+    """Best-effort console progress; GUI launchers may have no stdout."""
+    stream = getattr(sys, "stdout", None)
+    if stream is None:
+        return
+    try:
+        stream.write(value)
+        stream.flush()
+    except (AttributeError, OSError, UnicodeError, ValueError):
+        pass
+
+
 def download_file(tag, item, target):
     digest = hashlib.sha256()
     size = 0
@@ -132,8 +144,8 @@ def download_file(tag, item, target):
                 raise ValueError(f"Download exceeds expected size: {item['name']}")
             digest.update(chunk)
             out.write(chunk)
-            print(f"\rDownloading {item['name']}: {size * 100 // item['size']}%", end="", flush=True)
-    print()
+            _write_progress(f"\rDownloading {item['name']}: {size * 100 // item['size']}%")
+    _write_progress("\n")
     if size != item["size"] or digest.hexdigest() != item["sha256"]:
         raise ValueError(f"Size or SHA-256 mismatch: {item['name']}")
 

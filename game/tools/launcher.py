@@ -81,12 +81,24 @@ def write_health(root: Path, status: str, game_pid: int = 0, log_path: Path | No
         pass
 
 
+def _console_report(message: str) -> None:
+    """Write diagnostics when a console exists; PyInstaller windowed builds have none."""
+    stream = getattr(sys, "stdout", None)
+    if stream is None:
+        return
+    try:
+        stream.write(message + "\n")
+        stream.flush()
+    except (AttributeError, OSError, UnicodeError, ValueError):
+        pass
+
+
 def self_test(root: Path) -> int:
     missing = inspect_package(root)
     if missing:
-        print("PACKAGE FAIL: " + ", ".join(missing))
+        _console_report("PACKAGE FAIL: " + ", ".join(missing))
         return 2
-    print("PACKAGE OK: required game, server, updater and launcher files exist.")
+    _console_report("PACKAGE OK: required game, server, updater and launcher files exist.")
     return 0
 
 
@@ -383,7 +395,7 @@ def main():
     if args.self_test:
         return self_test(root)
     if os.name != "nt":
-        print("DVOR Launcher is intended for Windows.")
+        _console_report("DVOR Launcher is intended for Windows.")
         return 2
     Launcher(root).run()
     return 0
