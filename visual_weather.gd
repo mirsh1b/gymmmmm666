@@ -4,7 +4,7 @@ const SkyShader = preload("res://yard_sky.gdshader")
 const WEATHER_NAMES = ["Ясно", "Дождь", "Снег"]
 const BodyModel = preload("res://body_model.gd")
 const QUALITY_NAMES = ["Низкая", "Средняя", "Высокая", "Ультра"]
-const SCALE_VALUES = [0.75,0.85,1.0,1.15]
+const SCALE_VALUES = [0.75,0.85,1.0,1.15,1.5,2.0]
 const SHADOW_DISTANCES = [0.0,23.0,42.0,56.0]
 const PRESETS = [
 	[0,0,0,0,false],
@@ -31,6 +31,7 @@ var aa_quality := 2
 # 0 portable, 1 AO, 2 HDR/AO, 3 additional indirect light and rain reflections.
 var effects_quality := 2
 var native_advanced := false
+var cinematic := false
 var scale_index := 2
 var show_veins := true
 var custom_quality := false
@@ -60,6 +61,9 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	sky.sky_material = sky_material
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
+	if native_advanced:
+		apply_preset_values(3)
+		cinematic=true
 	register_surface(ground, Color("#64765a"), 0.0)
 	register_surface(court, Color("#414a47"), 1.0,1)
 	rain = make_particles(false)
@@ -120,20 +124,21 @@ func load_preferences() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
 		var w: Variant = cfg.get_value("visual", "weather", 0)
-		var q: Variant = cfg.get_value("visual", "quality", 2)
+		var q: Variant = cfg.get_value("visual", "quality", 3 if native_advanced else 2)
 		mode = clampi(int(w),0,2) if w is int else 0
 		quality = clampi(int(q),0,3) if q is int else 2
 		time_mode = clampi(int(cfg.get_value("visual","time_mode",0)),0,4)
 		hour = fposmod(float(cfg.get_value("visual","hour",12.0)),24.0) if time_mode==0 else float(TIME_HOURS[time_mode])
 	apply_preset_values(quality)
 	if cfg.has_section("graphics"):
+		cinematic = native_advanced and bool(cfg.get_value("graphics","cinematic",quality==3))
 		custom_quality = bool(cfg.get_value("graphics","custom",false))
 		if custom_quality:
 			skin_detail = clampi(int(cfg.get_value("graphics","skin",skin_detail)),0,3)
 			shadow_quality = clampi(int(cfg.get_value("graphics","shadows",shadow_quality)),0,3)
 			aa_quality = clampi(int(cfg.get_value("graphics","aa",aa_quality)),0,4)
 			effects_quality = clampi(int(cfg.get_value("graphics","effects",effects_quality)),0,3)
-			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,3)
+			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,5 if native_advanced else 3)
 			show_veins = bool(cfg.get_value("graphics","veins",show_veins))
 	apply_visuals()
 
@@ -144,6 +149,7 @@ func save_preferences() -> Error:
 	cfg.set_value("visual","time_mode",time_mode)
 	cfg.set_value("visual","hour",hour)
 	cfg.set_value("graphics","custom",custom_quality)
+	cfg.set_value("graphics","cinematic",cinematic)
 	cfg.set_value("graphics","skin",skin_detail)
 	cfg.set_value("graphics","shadows",shadow_quality)
 	cfg.set_value("graphics","aa",aa_quality)
@@ -165,6 +171,7 @@ func apply_preset_values(value: int) -> void:
 	effects_quality=quality
 	scale_index = int(settings[3])
 	show_veins = bool(settings[4])
+	cinematic = native_advanced and quality==3
 	custom_quality = false
 
 func set_quality(value: int) -> void:
@@ -177,7 +184,8 @@ func set_graphics_option(option: String, value: int) -> void:
 		"shadows": shadow_quality = clampi(value,0,3)
 		"aa": aa_quality = clampi(value,0,4)
 		"effects": effects_quality=clampi(value,0,3)
-		"scale": scale_index = clampi(value,0,3)
+		"scale": scale_index = clampi(value,0,5 if native_advanced else 3)
+		"cinematic": cinematic=native_advanced and value!=0
 		"veins": show_veins = value!=0
 		_: return
 	custom_quality = true
@@ -216,16 +224,16 @@ func refresh_lamps() -> void:
 	var candidates: Array[Dictionary]=[]
 	for lamp in night_lights:
 		var distance: float=lamp.position.distance_squared_to(lamp_focus)
-		if daylight<0.92 and distance<32.0*32.0:
+		if daylight<0.92 and (cinematic or distance<32.0*32.0):
 			candidates.append({"lamp":lamp,"distance":distance})
 	candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
 	var selected: Dictionary={}
-	var budget: int=LIGHT_BUDGET if not native_advanced or quality<2 else (16 if quality==3 else 12)
+	var budget: int=candidates.size() if cinematic else (LIGHT_BUDGET if not native_advanced or quality<2 else (16 if quality==3 else 12))
 	for i in range(mini(budget,candidates.size())):
 		selected[candidates[i].lamp]=true
 	var shadowed: Dictionary={}
 	if native_advanced and shadow_quality>=2 and effects_quality>=2:
-		for i in range(mini(4 if shadow_quality==3 else 2,candidates.size())):
+		for i in range(mini(12 if cinematic else (4 if shadow_quality==3 else 2),candidates.size())):
 			shadowed[candidates[i].lamp]=true
 	for lamp in night_lights:
 		var enabled: bool=selected.has(lamp)
@@ -305,7 +313,7 @@ func apply_visuals() -> void:
 		return
 	apply_lighting()
 	sun.shadow_enabled = shadow_quality>0
-	sun.directional_shadow_max_distance = maxf(10.0,float(SHADOW_DISTANCES[shadow_quality]))
+	sun.directional_shadow_max_distance = (105.0 if cinematic and shadow_quality==3 else maxf(10.0,float(SHADOW_DISTANCES[shadow_quality])))
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if shadow_quality>=2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.shadow_bias = 0.032 if native_advanced else 0.045
 	sun.shadow_normal_bias = 0.36 if native_advanced else 0.45
@@ -322,7 +330,7 @@ func apply_visuals() -> void:
 	viewport.use_taa=advanced and aa_quality==3
 	viewport.scaling_3d_mode=Viewport.SCALING_3D_MODE_FSR if advanced and scale_index<2 else Viewport.SCALING_3D_MODE_BILINEAR
 	viewport.scaling_3d_scale=float(SCALE_VALUES[scale_index])
-	viewport.positional_shadow_atlas_size=4096 if advanced and shadow_quality==3 else 2048
+	viewport.positional_shadow_atlas_size=8192 if cinematic and shadow_quality==3 else (4096 if advanced and shadow_quality==3 else 2048)
 	apply_desktop_effects(advanced)
 	refresh_lamps()
 	BodyModel.preferred_skin_detail = skin_detail
@@ -331,8 +339,8 @@ func apply_visuals() -> void:
 	for mat in surfaces:
 		mat.set_shader_parameter("weather", float(mode))
 		mat.set_shader_parameter("detail", 0.0 if quality == 0 else (0.45 if quality==1 else 1.0))
-	configure_particles(rain, mode == 1, [220, 520, 900, 1200][quality])
-	configure_particles(snow, mode == 2, [160, 360, 600, 800][quality])
+	configure_particles(rain, mode == 1, 3600 if cinematic else [220, 520, 900, 1200][quality])
+	configure_particles(snow, mode == 2, 2400 if cinematic else [160, 360, 600, 800][quality])
 
 # Called with the actual renderer, never the project setting: the engine
 # can fall back to Compatibility on older GPUs. Explicitly reset every
@@ -342,15 +350,15 @@ func apply_desktop_effects(advanced: bool) -> void:
 	var hdr:=advanced and effects_quality>=2
 	var ultra:=advanced and effects_quality>=3
 	environment.ssao_enabled=ao
-	environment.ssao_radius=0.85 if ultra else 0.65
+	environment.ssao_radius=1.0 if cinematic else (0.85 if ultra else 0.65)
 	environment.ssao_intensity=1.35 if ultra else 1.05
 	environment.ssao_detail=0.65
 	environment.ssao_sharpness=0.88
 	environment.ssil_enabled=ultra
-	environment.ssil_radius=2.2
+	environment.ssil_radius=3.0 if cinematic else 2.2
 	environment.ssil_intensity=0.62
 	environment.ssr_enabled=ultra and mode==1
-	environment.ssr_max_steps=80
+	environment.ssr_max_steps=128 if cinematic else 80
 	environment.ssr_fade_in=0.12
 	environment.ssr_fade_out=1.4
 	environment.volumetric_fog_enabled=ultra and mode==1

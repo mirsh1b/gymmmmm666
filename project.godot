@@ -10,6 +10,8 @@ config/features=PackedStringArray("4.4", "Forward Plus")
 [display]
 window/size/viewport_width=1280
 window/size/viewport_height=720
+window/size/window_width_override=1600
+window/size/window_height_override=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
 
@@ -17,6 +19,7 @@ window/stretch/aspect="keep"
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.web="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/size=8192
+lights_and_shadows/directional_shadow/size.web=4096
 textures/default_filters/anisotropic_filtering_level=3
 textures/default_filters/use_nearest_mipmap_filter=false

@@ -2180,6 +2180,11 @@ func sync_graphics_ui() -> void:
 			"effects": selected = w.effects_quality
 			"scale": selected = w.scale_index
 			"veins": selected = int(w.show_veins)
+			"cinematic": selected = int(w.cinematic)
+			"display": selected = int(DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN)
+			"vsync": selected = int(DisplayServer.window_get_vsync_mode()!=DisplayServer.VSYNC_DISABLED)
+			"fps": selected = [0,60,120,144,240].find(Engine.max_fps)
+				if selected<0: selected=0
 		(graphics_options[key] as OptionButton).select(selected)
 	graphics_info.text = "Рендер: "+("Forward+ · ПК" if w.native_advanced else "Compatibility · резерв / веб") + " · %d%% 3D · %d FPS" % [roundi(float(w.SCALE_VALUES[w.scale_index])*100.0),Engine.get_frames_per_second()]
 
@@ -2240,7 +2245,16 @@ func build_visual_settings(root: Control) -> void:
 		for index in range(1,4):
 			(graphics_options["effects"] as OptionButton).set_item_disabled(index,true)
 		label(options,"Расширенное освещение доступно в Forward+ на ПК.",12)
-	add_graphics_option(options,"Разрешение 3D","scale",["75%","85%","100%","115%"])
+	add_graphics_option(options,"Разрешение 3D","scale",["75%","85%","100%","115%","150% · ПК","200% · ПК"])
+	if yard.weather.native_advanced:
+		add_graphics_option(options,"Кино-качество района","cinematic",["Обычное","Максимум · все фонари и позы NPC"])
+	else:
+		(graphics_options["scale"] as OptionButton).set_item_disabled(4,true)
+		(graphics_options["scale"] as OptionButton).set_item_disabled(5,true)
+	if not OS.has_feature("web") and DisplayServer.get_name()!="headless":
+		add_graphics_option(options,"Режим экрана","display",["Окно","Полноэкранный"])
+		add_graphics_option(options,"Вертикальная синхронизация","vsync",["Выкл.","Вкл."])
+		add_graphics_option(options,"Лимит FPS","fps",["Без лимита","60","120","144","240"])
 	label(options,"ВРЕМЯ СУТОК · локальное",14)
 	time_select=OptionButton.new()
 	for name_value in yard.weather.TIME_NAMES:
@@ -2329,6 +2343,13 @@ func change_visual_quality(value: int) -> void:
 	save_visual_preferences()
 
 func change_graphics_option(value: int, key: String) -> void:
+	if key in ["display","vsync","fps"]:
+		match key:
+			"display": DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if value==1 else DisplayServer.WINDOW_MODE_WINDOWED)
+			"vsync": DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if value==1 else DisplayServer.VSYNC_DISABLED)
+			"fps": Engine.max_fps=[0,60,120,144,240][clampi(value,0,4)]
+		sync_graphics_ui()
+		return
 	yard.weather.set_graphics_option(key,value)
 	sync_graphics_ui()
 	save_visual_preferences()
