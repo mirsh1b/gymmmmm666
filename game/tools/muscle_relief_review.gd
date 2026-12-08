@@ -96,12 +96,27 @@ func _run() -> void:
 	profile.fat=9.0
 	model.set_physique(profile,growth)
 	model.set_physiology([0.75,0.65,0.55,0.85,0.48,0.2],0.35)
-	for frame in range(75):
-		a.pose(0,0.88,0.0,1.0,20.0,growth,0,false,1.0,1.0/60.0)
-	model.refresh_muscle_uniforms(true)
 	camera.size=1.55
 	camera.position=Vector3(0.7,2.45,-4)
 	camera.look_at(Vector3(0,2.45,0))
+	var pose: Dictionary=a.standing_targets()
+	var gait: Dictionary=pose.get("gait",{}).duplicate(true)
+	gait["physique_flex"]=0.0
+	pose["gait"]=gait
+	model.contraction_dt=1.0/60.0
+	for frame in range(75):
+		a.draw_targets(pose,growth,-1,0,0.0)
+	model.refresh_muscle_uniforms(true)
+	var relaxed: Image=await capture("relief_relaxed")
+	gait["physique_flex"]=1.0
+	pose["gait"]=gait
+	for frame in range(75):
+		a.draw_targets(pose,growth,-1,0,0.0)
+	model.refresh_muscle_uniforms(true)
+	var flexed: Image=await capture("relief_flexed")
+	var contraction_delta:=difference(relaxed,flexed)
+	check(contraction_delta>0.000002,"Muscle contraction changes the actual rendered silhouette")
+	print("Relaxed-to-flexed surface delta=",contraction_delta)
 	await capture("relief_loaded")
 	print("Muscle relief visual checks: failures=",failures)
 	quit(0 if failures==0 else 1)
