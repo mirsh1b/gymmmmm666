@@ -18,6 +18,9 @@ const NETWORK_INTERVAL = 0.085
 var network_clock := 0.0
 var save_clock := 0.0
 var last_packet := -1
+var world_epoch := -1
+var world_sequence := 0
+var join_clock := 0.0
 var local_storage := true
 # A duel is a real sequential pair of sets, not a predicted or stored record.
 var duel: Dictionary = {}
@@ -61,7 +64,7 @@ func valid_profiles(value: Array) -> bool:
 				return false
 	return true
 
-func become_authority(saved: Array) -> void:
+func become_authority(saved: Array, checkpoint: Array = []) -> void:
 	duel.clear()
 	profiles = saved.duplicate(true) if valid_profiles(saved) else Train.create_roster()
 	for p in profiles:
@@ -70,8 +73,50 @@ func become_authority(saved: Array) -> void:
 	for i in range(5):
 		agents.append({"pos":SPAWNS[i],"yaw":0.0,"phase":"rest","timer":1.0+float(i)*1.2,"station":-1,"ex":1,"kg":0.0,"reps":0,"hold":0.0,"unit":0.0,"duration":2.0,"target":5,"path":[],"speed":0.0,"height":0.0,"air":-1.0,"blend":0.0,"mount_yaw":0.0,"exit_from":Vector3.ZERO,"exit_to":Vector3.ZERO,"intensity":1,"grip":0})
 		Train.reset_set(agents[i])
+	if valid_profiles(saved) and checkpoint.size()==5:
+		restore_checkpoint(checkpoint)
 	authority = true
 	network_clock = 1.0
+
+# JSON does not preserve Vector3; serialize the actual simulation, not just poses.
+func checkpoint_data() -> Array:
+	var result := agents.duplicate(true)
+	for a in result:
+		for field in ["pos","exit_from","exit_to"]:
+			var v: Vector3 = a[field]
+			a[field]=[v.x,v.y,v.z]
+		var path: Array = []
+		for v in a.path:
+			path.append([v.x,v.y,v.z])
+		a.path=path
+	return result
+
+func decode_vector(v: Array) -> Vector3:
+	return Vector3(float(v[0]),float(v[1]),float(v[2]))
+
+func restore_checkpoint(value: Array) -> void:
+	var restored := value.duplicate(true)
+	for a in restored:
+		if not a is Dictionary:
+			return
+		for field in ["pos","exit_from","exit_to"]:
+			if not a.get(field) is Array or a[field].size()!=3:
+				return
+			a[field]=decode_vector(a[field])
+		if not a.get("path") is Array:
+			return
+		var path: Array=[]
+		for v in a.path:
+			if not v is Array or v.size()!=3:
+				return
+			path.append(decode_vector(v))
+		a.path=path
+		# A disconnected player's private duel ends, but the NPC's set
+		# and earned work continue without teleporting or resetting stats.
+		a.challenge=false
+		if int(a.target)>=100000:
+			a.target=maxi(1,int(a.reps)+1)
+	agents=restored
 
 func cell(p: Vector3) -> Vector2i:
 	return Vector2i(roundi(p.x*2.0),roundi(p.z*2.0))
@@ -103,12 +148,9 @@ func occupied() -> Array:
 		for a in agents:
 			if int(a.station)>=0 and str(a.phase) in ["mount","train","exit","failed","fall"]:
 				result.append(int(a.station))
-	else:
-		for actor in actors:
-			if is_instance_valid(actor):
-				var id := Layout.remote_station(actor.snapshot)
-				if id>=0 and not result.has(id):
-					result.append(id)
+	elif online and is_instance_valid(owner_game.online_connection):
+		for id in owner_game.online_connection.npc_stations:
+			result.append(int(id))
 	return result
 
 func pick_station(ex: int, i: int, humans: Array) -> int:
@@ -352,7 +394,8 @@ func persist() -> void:
 	if not authority or profiles.size()!=5:
 		return
 	if online:
-		owner_game.online_connection.send({"type":"npc_update","profiles":profiles,"states":snapshots()})
+		world_sequence+=1
+		owner_game.online_connection.send({"type":"npc_update","epoch":world_epoch,"sequence":world_sequence,"profiles":profiles,"states":snapshots(),"checkpoint":checkpoint_data()})
 	elif local_storage:
 		var f := FileAccess.open(PATH+".tmp",FileAccess.WRITE)
 		if f!=null:
@@ -365,12 +408,22 @@ func step(dt: float, humans: Array) -> void:
 		var net = owner_game.online_connection
 		if not net.ready_online:
 			authority=false
+			for actor in actors:
+				actor.queue_free()
+			actors.clear()
 			return
+		if net.npc_owner.is_empty():
+			join_clock+=dt
+			if join_clock>=2.0:
+				join_clock=0.0
+				net.send({"type":"npc_join"})
 		if net.npc_revision!=last_packet:
 			last_packet=net.npc_revision
 			var should_lead: bool = net.npc_owner==net.role and not net.npc_owner.is_empty()
-			if should_lead and not authority:
-				become_authority(net.npc_profiles)
+			if should_lead and (not authority or world_epoch!=net.npc_epoch):
+				world_epoch=net.npc_epoch
+				world_sequence=maxi(0,net.npc_sequence)
+				become_authority(net.npc_profiles,net.npc_checkpoint)
 			elif not should_lead:
 				authority=false
 				render_roster(net.npc_profiles,net.npc_states)
