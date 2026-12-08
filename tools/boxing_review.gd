@@ -3,6 +3,7 @@ const Athlete=preload("res://athlete.gd")
 const F=preload("res://combat_fighter.gd")
 const P=preload("res://combat_animation.gd")
 const KO=preload("res://combat_knockout.gd")
+const FaceDamage=preload("res://face_damage.gd")
 var output: String
 func _initialize() -> void:
 	call_deferred("_run")
@@ -82,5 +83,25 @@ func _run() -> void:
 		for frame in range(25):
 			KO.pose(actor,f,shape,KO.DURATION*float(frame)/24.0)
 			await capture("ko_%d_%02d"%[int(heavy),frame])
+	actor.remove_meta("combat_ragdoll")
+	actor.walk(0.0,0.0,shape)
+	actor.anatomical_model.set_hairstyle(0)
+	cam.size=0.46
+	cam.position=Vector3(0,1.68,-2.0)
+	cam.look_at(Vector3(0,1.66,0))
+	actor.anatomical_model.set_face_damage([])
+	await capture("face_0_clean")
+	var damaged: Array=FaceDamage.hit([],0,22.0,"hit")
+	actor.anatomical_model.set_face_damage(damaged)
+	await capture("face_1_hit")
+	for zone in [0,1,2,3]:
+		damaged=FaceDamage.hit(damaged,zone,35.0,"ko" if zone==2 else "hit")
+	actor.anatomical_model.set_face_damage(damaged)
+	await capture("face_2_accumulated")
+	actor.anatomical_model.set_injury_blood_visible(false)
+	await capture("face_3_blood_off")
+	actor.anatomical_model.set_injury_blood_visible(true)
+	actor.anatomical_model.set_face_damage(FaceDamage.recover(damaged,140.0))
+	await capture("face_4_recovered")
 	print("Boxing review complete")
 	quit(0)

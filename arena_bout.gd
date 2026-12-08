@@ -42,6 +42,7 @@ func setup(parent: Node, slot: int,pair: Array,roster: Array,seed_value: int,exp
 		brains.append(brain)
 		var actor:=Athlete.new()
 		parent.add_child(actor)
+		actor.set_height_cm(p.get("height_cm",178))
 		actor.position=center+Vector3(-0.88 if i==0 else 0.88,0,0)
 		actor.rotation.y=-PI*0.5 if i==0 else PI*0.5
 		actor.anatomical_model.set_hairstyle(int(p.hair))

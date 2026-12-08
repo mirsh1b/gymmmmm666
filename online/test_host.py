@@ -143,6 +143,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         checkpoint[0]["social_target"]=29
         profiles[0]["neighbors"]={"29":2}
         profiles[0]["arena_skill"]=[2.5,1.0,0.8]
+        profiles[0]["face_damage"]=[0.4]*8
         profiles[0]["arena_relations"]={"29":{"wins":1,"losses":0,"draws":0,"respect":2.0,"rivalry":4.0,"arguments":2,"grudge":12.0,"last_dispute":3}}
         checkpoint[0]["arena_cooldown"]=75.0
         checkpoint[3].update({"phase":"social","station":-1,"social_kind":"argument","social_target":4,"conflict_cooldown":100.0})
@@ -255,12 +256,13 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hello["world_sync"],WORLD_SYNC)
         guest, _ = await self.join("guest")
         state = [0,0,0,0,1,0,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,3,0]
-        await host.send_json({"type":"state","state":state,"station":0,"motion":{"walk_phase":.3,"walk_style":4,"run_style":3}})
+        await host.send_json({"type":"state","state":state,"station":0,"motion":{"walk_phase":.3,"walk_style":4,"run_style":3,"face_damage":[0.4]*8}})
         packet=await until(guest,"state")
         self.assertEqual(packet["station"],0)
         self.assertEqual(packet["motion"]["walk_phase"],.3)
         self.assertEqual(packet["motion"]["walk_style"],4)
         self.assertEqual(packet["motion"]["run_style"],3)
+        self.assertEqual(packet["motion"]["face_damage"],[0.4]*8)
         await guest.send_json({"type":"state","state":state,"station":0})
         self.assertEqual((await until(guest,"station_denied"))["station"],0)
         await host.send_json({"type":"leave_world"})

@@ -33,6 +33,7 @@ static var preferred_veins: bool = true
 const FaceDamage=preload("res://face_damage.gd")
 static var preferred_blood_visible: bool=true
 var face_damage: Array=[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
+var rendered_face_damage: Array=[]
 var visual_pump: float = 0.0
 var last_growth: Array = []
 # Immutable topology is decoded once; bind anchors and materials are local.
@@ -261,6 +262,12 @@ func set_face_damage(raw: Variant) -> void:
 func update_face_uniforms() -> void:
 	if material_slots.is_empty():
 		return
+	var quantized: Array=[]
+	for value in face_damage:
+		quantized.append(snappedf(float(value),0.01))
+	if rendered_face_damage==quantized:
+		return
+	rendered_face_damage=quantized
 	var mat: ShaderMaterial=material_slots[0] as ShaderMaterial
 	mat.set_shader_parameter("face_bruise",Vector4(float(face_damage[0]),float(face_damage[1]),float(face_damage[2]),float(face_damage[3])))
 	mat.set_shader_parameter("face_blood",Vector4(float(face_damage[4]),float(face_damage[5]),float(face_damage[6]),float(face_damage[7])))

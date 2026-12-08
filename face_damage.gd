@@ -42,12 +42,14 @@ static func hit(raw: Array,region: int,amount: float,outcome: String) -> Array:
 	next[region]=minf(1.0,float(next[region])+0.27*force)
 	next[region+4]=minf(1.0,float(next[region+4])+maxf(0.0,force-0.20)*0.32)
 	if outcome in ["down","ko"]:
-		var minimum:=0.44 if outcome=="ko" else 0.24
+		var minimum:=0.72 if outcome=="ko" else 0.30
 		next[region]=maxf(float(next[region]),minimum+0.22)
 		next[region+4]=maxf(float(next[region+4]),minimum)
 		# Nearby bruises accumulate from a major facial impact, not body hits.
 		var adjacent:=2 if region<2 else (0 if region==3 else 3)
 		next[adjacent]=maxf(float(next[adjacent]),minimum*0.72)
+		if outcome=="ko":
+			next[adjacent+4]=maxf(float(next[adjacent+4]),minimum*0.38)
 	return next
 
 static func apply_contact(actor: Node3D,collision: Dictionary,amount: float,outcome: String) -> void:

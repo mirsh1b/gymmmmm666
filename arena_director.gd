@@ -547,7 +547,7 @@ func update_proxies(dt: float) -> void:
 			continue
 		for i in range(frame.size()):
 			var f: Array=frame[i]
-			if f.size() not in [9,10] or not f[5] is Array or not f[5].size() in Wire.POSE_SIZES:
+			if f.size() not in [9,10,11] or not f[5] is Array or not f[5].size() in Wire.POSE_SIZES:
 				continue
 			var key: String="%d:%d:%s" % [slot,i,str(s.get("token",""))]
 			wanted[key]=true
@@ -558,9 +558,10 @@ func update_proxies(dt: float) -> void:
 				a.rotation.y=float(f[3])
 				a.anatomical_model.set_hairstyle(int(f[7]))
 				a.anatomical_model.set_outfit(f[8])
+				a.set_height_cm(f[10] if f.size()>=11 else 178)
 				proxies[key]=a
 			var actor: Node3D=proxies[key]
-			actor.anatomical_model.set_face_damage(f[9] if f.size()==10 else [])
+			actor.anatomical_model.set_face_damage(f[9] if f.size()>=10 else [])
 			var k:=1.0-exp(-dt*17.0)
 			actor.position=actor.position.lerp(Vector3(float(f[1]),0,float(f[2])),k)
 			actor.rotation.y=lerp_angle(actor.rotation.y,float(f[3]),k)
