@@ -50,6 +50,24 @@ func setup(allowed: Callable,quit_callback: Callable) -> void:
 	set_process(true)
 	check_release()
 
+func check_before_launch() -> bool:
+	if not OS.has_feature("windows") or OS.has_feature("editor") or DisplayServer.get_name()=="headless":
+		return false
+	var check_deadline:=Time.get_ticks_msec()+30000
+	while request_state!="idle" and Time.get_ticks_msec()<check_deadline:
+		await get_tree().process_frame
+	if request_state!="idle":
+		push_warning("DVOR startup update check timed out; starting the installed build.")
+		return false
+	if not update_ready:
+		return false
+	if can_install.is_valid() and bool(can_install.call()):
+		install_update()
+	var install_deadline:=Time.get_ticks_msec()+90000
+	while not launch_started and update_ready and Time.get_ticks_msec()<install_deadline:
+		await get_tree().process_frame
+	return launch_started
+
 func _process(_dt: float) -> void:
 	if update_ready and not launch_started and can_install.is_valid() and bool(can_install.call()):
 		if not prepared_helper_path.is_empty():
