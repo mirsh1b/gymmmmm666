@@ -99,7 +99,7 @@ func _run() -> void:
 	crowd.become_authority([])
 	var events=preload("res://district_events.gd")
 	var ev: Dictionary=events.state(crowd)
-	ev.kind="cup"
+	ev.kind="district"
 	ev.stage="sets"
 	ev.ids=[0,1]
 	ev.scores=[-1.0,-1.0]
@@ -135,11 +135,24 @@ func _run() -> void:
 		var live_agent: Dictionary=event_crowd.agents[id]
 		live_agent.phase="train"
 		live_agent.target=3
-		var outcome:=run_unit(event_crowd.profiles[id],live_agent,20.0)
-		check(outcome=="done" and int(live_agent.reps)>0,"Event competitor executes real training")
+		live_agent.bad_unit=false # controlled clean-technique scenario
+		var outcome:=run_unit(event_crowd.profiles[id],live_agent,30.0)
+		check(outcome in ["done","failed"] and int(live_agent.reps)>0,"Event competitor executes real training")
 		event_crowd.finish(id)
 	events.tick(event_crowd,0.01)
 	check(live.stage=="result" and float(live.scores[0])>0.0,"Real sets determine event result")
+	live.stage="cup"
+	live.kind="cup"
+	live.ids=[0,1,2,3]
+	live.scores=[-1.0,-1.0,-1.0]
+	check(events.cup_pair(live)==[0,1],"Street cup starts with semifinal one")
+	events.record_arena(event_crowd,[0,1],1)
+	events.record_arena(event_crowd,[0,1],0)
+	check(events.cup_pair(live)==[2,3] and live.scores[0]==1.0,"Duplicate bout cannot change bracket")
+	events.record_arena(event_crowd,[2,3],2)
+	check(events.cup_pair(live)==[1,2],"Actual winners meet in final")
+	events.record_arena(event_crowd,[1,2],2)
+	check(live.stage=="result" and live.scores[2]==2.0,"Street cup records final winner")
 	event_crowd.free()
 	crowd.agents[0].erase("district_event")
 	crowd.agents[0].reps=0

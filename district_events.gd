@@ -4,7 +4,7 @@ extends RefCounted
 const Train=preload("res://npc_training.gd")
 const Life=preload("res://npc_life.gd")
 const KINDS=["cup","strong","rivalry","shared","record","district"]
-const TITLES={"cup":"Уличный кубок · отжимания","strong":"Сильный атлет во дворе","rivalry":"Спор на арене","shared":"Совместная тренировка","record":"Вызов на рекорд","district":"Соревнование района · отжимания"}
+const TITLES={"cup":"Уличный кубок · бокс","strong":"Сильный атлет во дворе","rivalry":"Спор на арене","shared":"Совместная тренировка","record":"Вызов на рекорд","district":"Соревнование района · отжимания"}
 const PLACES=[Vector3(-2.2,0,2.8),Vector3(1.2,0,3.0),Vector3(5.5,0,2.1),Vector3(-2.1,0,-4.0)]
 
 static func fresh() -> Dictionary:
@@ -131,18 +131,18 @@ static func begin_sets(crowd: Node,e: Dictionary,kind: String,ids: Array) -> boo
 	return true
 
 static func begin(crowd: Node,e: Dictionary,kind: String) -> bool:
-	if kind in ["cup","district","strong"]:
-		var ids:=pool(crowd,Vector3.ZERO,21.0)
+	if kind in ["district","strong"]:
+		var ids:=pool(crowd,Vector3.ZERO,38.0 if kind=="strong" else 21.0)
 		ids=ids.filter(func(id): return Train.can_train(crowd.profiles[int(id)],1,0.0))
 		if kind=="strong":
 			ids.sort_custom(func(x,y): return Train.reserve(crowd.profiles[int(x)],1,0.0)>Train.reserve(crowd.profiles[int(y)],1,0.0))
 		else:
 			ids.shuffle()
-		var count:=4 if kind=="cup" else (2 if kind=="district" else 1)
+		var count:=2 if kind=="district" else 1
 		if ids.size()<count:
 			return false
 		return begin_sets(crowd,e,kind,ids.slice(0,count))
-	if kind=="rivalry":
+	if kind in ["cup","rivalry"]:
 		var game: Node=crowd.owner_game
 		if not is_instance_valid(game) or not "arena" in game or not is_instance_valid(game.arena):
 			return false
@@ -150,6 +150,17 @@ static func begin(crowd: Node,e: Dictionary,kind: String) -> bool:
 		if arena.free_slot()<0 or not arena.pending.is_empty() or not arena.travel_pair.is_empty() or game.fight_league.waiting_for_pairs():
 			return false
 		var ids: Array=arena.npc_candidates()
+		if kind=="cup":
+			if ids.size()<4:
+				return false
+			ids.shuffle()
+			e.kind=kind
+			e.stage="cup"
+			e.ids=ids.slice(0,4)
+			e.scores=[-1.0,-1.0,-1.0]
+			e.left=540.0
+			e.line="Четыре бойца · два полуфинала и финал"
+			return true
 		var pair: Array=[]
 		for x in ids:
 			for y in ids:
@@ -196,12 +207,75 @@ static func begin(crowd: Node,e: Dictionary,kind: String) -> bool:
 	crowd.say(id,"Совместный подход? [G]" if kind=="shared" else "Вызов на рекорд! [G]",8.0)
 	return true
 
+static func cup_pair(e: Dictionary) -> Array:
+	if str(e.get("stage",""))!="cup" or e.ids.size()!=4 or e.scores.size()!=3:
+		return []
+	if float(e.scores[0])<0.0:
+		return [int(e.ids[0]),int(e.ids[1])]
+	if float(e.scores[1])<0.0:
+		return [int(e.ids[2]),int(e.ids[3])]
+	if float(e.scores[2])<0.0:
+		return [int(e.scores[0]),int(e.scores[1])]
+	return []
+
+static func cup_active(crowd: Node) -> bool:
+	return crowd.authority and not crowd.agents.is_empty() and str(crowd.agents[0].get("district_event",{}).get("stage",""))=="cup"
+
+static func cup_member(crowd: Node,id: int) -> bool:
+	return cup_active(crowd) and id in state(crowd).ids
+
+static func record_arena(crowd: Node,pair: Array,winner: int) -> void:
+	if not crowd.authority or crowd.agents.is_empty() or pair.size()!=2 or winner not in pair:
+		return
+	var e:=state(crowd)
+	var expected: Array=cup_pair(e) if e.stage=="cup" else (e.ids if e.stage=="arena" else [])
+	if expected.size()!=2 or not (pair[0] in expected and pair[1] in expected):
+		return
+	if e.stage=="arena":
+		announce(e,"Победитель встречи: "+name_of(crowd,winner),18.0)
+		return
+	for i in range(3):
+		if float(e.scores[i])<0.0:
+			e.scores[i]=float(winner)
+			if i==2:
+				announce(e,"Чемпион уличного кубка: "+name_of(crowd,winner),22.0)
+			else:
+				e.line="Полуфинал %d · победил %s"%( [i+1,name_of(crowd,winner)] )
+			return
+
+static func tick_cup(crowd: Node,e: Dictionary) -> void:
+	var game: Node=crowd.owner_game
+	if not is_instance_valid(game) or not "arena" in game or not is_instance_valid(game.arena) or float(e.left)<=0.0:
+		announce(e,"Кубок прерван.")
+		return
+	var arena: Node=game.arena
+	var pair:=cup_pair(e)
+	if pair.size()!=2:
+		announce(e,"Кубок завершён.")
+		return
+	var round_name: String="Финал" if float(e.scores[1])>=0.0 else ("Полуфинал 2" if float(e.scores[0])>=0.0 else "Полуфинал 1")
+	e.line="%s · %s — %s"%[round_name,name_of(crowd,int(pair[0])),name_of(crowd,int(pair[1]))]
+	for id in pair:
+		if arena.npc_slot(int(id))>=0:
+			e.line+=" · бой"
+			return
+	if not arena.travel_pair.is_empty() or not arena.pending.is_empty():
+		e.line+=" · подготовка"
+		return
+	if arena.free_slot()<0 or game.fight_league.waiting_for_pairs():
+		return
+	var candidates: Array=arena.npc_candidates()
+	if int(pair[0]) in candidates and int(pair[1]) in candidates and arena.plan_travel(pair):
+		e.line+=" · идут на арену"
+
 static func tick(crowd: Node,dt: float) -> void:
 	if not crowd.authority or crowd.agents.is_empty():
 		return
 	var e:=state(crowd)
 	e.left=maxf(0.0,float(e.left)-dt)
 	match str(e.stage):
+		"cup":
+			tick_cup(crowd,e)
 		"sets":
 			var pending:=false
 			var running:=false
