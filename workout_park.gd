@@ -7,6 +7,13 @@ const MAX_X = District.MAX_X
 const MIN_Z = District.MIN_Z
 const MAX_Z = District.MAX_Z
 var obstacles: Array[Rect2] = []
+const OBSTACLE_CELL=4.0
+const RENDER_CHUNK=16.0
+var obstacle_cells: Dictionary={}
+var indexed_obstacles:=0
+var camera_padded: Array[AABB]=[]
+var path_bounds: Array[Rect2]=[]
+var render_batches: Array[MultiMeshInstance3D]=[]
 var camera_solids: Array[AABB] = []
 var paths: Array[MeshInstance3D] = []
 var road_bounds: Array[Rect2] = []
@@ -38,28 +45,64 @@ func zone_kind(point: Vector3) -> String:
 func constrain(p: Vector3) -> Vector3:
 	return Vector3(clampf(p.x, MIN_X, MAX_X), p.y, clampf(p.z, MIN_Z, MAX_Z))
 
+func obstacle_key(point: Vector2) -> Vector2i:
+	return Vector2i(floori(point.x/OBSTACLE_CELL),floori(point.y/OBSTACLE_CELL))
+
+func rebuild_obstacle_index() -> void:
+	obstacle_cells.clear()
+	for i in range(obstacles.size()):
+		index_obstacle(i)
+
+func index_obstacle(i: int) -> void:
+	var rect: Rect2=obstacles[i]
+	var lo:=obstacle_key(rect.position)
+	var hi:=obstacle_key(rect.end)
+	for x in range(lo.x,hi.x+1):
+		for z in range(lo.y,hi.y+1):
+			var key:=Vector2i(x,z)
+			if not obstacle_cells.has(key):
+				obstacle_cells[key]=[]
+			obstacle_cells[key].append(i)
+	indexed_obstacles=obstacles.size()
+
 func blocked(p: Vector3) -> bool:
-	for rect in obstacles:
-		if rect.has_point(Vector2(p.x, p.z)):
+	# Collision is identical to the original Rect2 check. Only candidate
+	# selection changes; floori also handles the negative half of the map.
+	if indexed_obstacles!=obstacles.size():
+		rebuild_obstacle_index()
+	var point:=Vector2(p.x,p.z)
+	var key:=obstacle_key(point)
+	if not obstacle_cells.has(key):
+		return false
+	for i in obstacle_cells[key]:
+		if obstacles[int(i)].has_point(point):
 			return true
 	return false
 
 func obstacle(p: Vector3, size: Vector2) -> void:
 	var padded := size + Vector2(0.48, 0.48)
 	obstacles.append(Rect2(Vector2(p.x,p.z)-padded*0.5,padded))
+	if indexed_obstacles==obstacles.size()-1:
+		index_obstacle(obstacles.size()-1)
+	else:
+		rebuild_obstacle_index()
 
 # Only opaque walls/buildings block the orbit camera. Thin equipment,
 # foliage and open fences must not cause zoom flicker.
 func camera_solid(center: Vector3,size: Vector3) -> void:
 	camera_solids.append(AABB(center-size*0.5,size))
+	camera_padded.append(camera_solids[-1].grow(0.13))
 
 func camera_distance(origin: Vector3,eye: Vector3) -> float:
 	var full: float=origin.distance_to(eye)
 	var distance: float=full
 	if full<0.0001:
 		return full
-	for solid in camera_solids:
-		var padded: AABB=solid.grow(0.13)
+	if camera_padded.size()!=camera_solids.size():
+		camera_padded.clear()
+		for solid in camera_solids:
+			camera_padded.append(solid.grow(0.13))
+	for padded in camera_padded:
 		if padded.has_point(origin):
 			# A target inside a wall can happen during a camera transition.
 			# Don't pin the camera to an invalid target; recover on exit.
@@ -93,9 +136,7 @@ func surface_at(point: Vector3) -> String:
 	if Rect2(-5.5,-2.55,11.0,6.7).has_point(xy) or Rect2(-5.5,-10.55,11.0,3.8).has_point(xy):
 		return "rubber"
 	for index in range(paths.size()):
-		var path_node: MeshInstance3D=paths[index]
-		var mesh: BoxMesh=path_node.mesh as BoxMesh
-		var rect:=Rect2(Vector2(path_node.position.x,path_node.position.z)-Vector2(mesh.size.x,mesh.size.z)*0.5,Vector2(mesh.size.x,mesh.size.z))
+		var rect: Rect2=path_bounds[index]
 		if rect.has_point(xy):
 			return "asphalt" if index in [1,2,3] else "concrete"
 	for rect in road_bounds:
@@ -131,6 +172,7 @@ func path(p: Vector3,size: Vector3) -> void:
 	node.position = p
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	paths.append(node)
+	path_bounds.append(Rect2(Vector2(p.x,p.z)-Vector2(size.x,size.z)*0.5,Vector2(size.x,size.z)))
 
 func build_paths() -> void:
 	# Continuous outer walking loop and connections to the training court.
@@ -318,23 +360,39 @@ func flush_batches() -> void:
 		mat.set_shader_parameter("kind",int(kinds.get(parts[0],0)))
 		scenery_materials.append(mat)
 		mesh.material = mat
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
-		mm.mesh = mesh
-		var entries: Array = batches[key]
-		mm.instance_count = entries.size()
-		for i in range(entries.size()):
-			mm.set_instance_transform(i,entries[i][0])
-			mm.set_instance_color(i,entries[i][1])
-		var node := MultiMeshInstance3D.new()
-		node.name = "Park_"+str(key).replace(":","_")
-		node.multimesh = mm
-		if layer != 0 and not (layer==1 and parts[0]=="leaf"):
-			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(node)
-		if layer == 1:
-			detail_nodes.append(node)
+		var entries: Array=batches[key]
+		# A district-wide MultiMesh cannot be frustum culled per instance.
+		# Spatially partition only large repeated batches; preserve every mesh,
+		# transform and tint, and share the same material and primitive mesh.
+		var groups: Dictionary={}
+		if entries.size()>=256 and str(parts[0]) not in ["ground","asphalt"]:
+			for entry in entries:
+				var pos: Vector3=entry[0].origin
+				var chunk:=Vector2i(floori(pos.x/RENDER_CHUNK),floori(pos.z/RENDER_CHUNK))
+				if not groups.has(chunk):
+					groups[chunk]=[]
+				groups[chunk].append(entry)
+		else:
+			groups[Vector2i.ZERO]=entries
+		for chunk in groups:
+			var group: Array=groups[chunk]
+			var mm:=MultiMesh.new()
+			mm.transform_format=MultiMesh.TRANSFORM_3D
+			mm.use_colors=true
+			mm.mesh=mesh
+			mm.instance_count=group.size()
+			for i in range(group.size()):
+				mm.set_instance_transform(i,group[i][0])
+				mm.set_instance_color(i,group[i][1])
+			var node:=MultiMeshInstance3D.new()
+			node.name="Park_%s_%d_%d"%[str(key).replace(":","_"),chunk.x,chunk.y]
+			node.multimesh=mm
+			if layer!=0 and not (layer==1 and parts[0]=="leaf"):
+				node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(node)
+			render_batches.append(node)
+			if layer==1:
+				detail_nodes.append(node)
 	batches.clear()
 
 func set_quality(value: int) -> void:

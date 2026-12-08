@@ -13,6 +13,45 @@ func _run() -> void:
 	var park := yard.park
 	check(yard.rack_plates[0][0].material_override!=yard.rack_plates[0][1].material_override and yard.rack_plates[0][0].material_override!=yard.rack_plates[1][0].material_override,"Mutable weight plate materials stay independent")
 	check(park.instance_count > 500, "Park must include surrounding city and greenery")
+	var rendered:=0
+	for batch in park.render_batches:
+		rendered+=batch.multimesh.instance_count
+	check(rendered==park.instance_count,"Spatial batches preserve all instances")
+	var points: Array[Vector3]=[]
+	for x in range(-76,77):
+		for z in range(-64,121):
+			points.append(Vector3(float(x)*0.5,0,float(z)*0.5))
+	for rect in park.obstacles:
+		for xy in [rect.position,rect.end,rect.get_center()]:
+			points.append(Vector3(xy.x,0,xy.y))
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=50248
+	for i in range(3000):
+		points.append(Vector3(rng.randf_range(-45,45),0,rng.randf_range(-40,68)))
+	var reference: Array[bool]=[]
+	var before:=Time.get_ticks_usec()
+	for point in points:
+		var hit:=false
+		for rect in park.obstacles:
+			if rect.has_point(Vector2(point.x,point.z)):
+				hit=true
+				break
+		reference.append(hit)
+	var linear_us:=Time.get_ticks_usec()-before
+	before=Time.get_ticks_usec()
+	var candidates:=0
+	for i in range(points.size()):
+		var point: Vector3=points[i]
+		check(park.blocked(point)==reference[i],"Spatial index must match linear collision")
+		candidates+=park.obstacle_cells.get(park.obstacle_key(Vector2(point.x,point.z)),[]).size()
+	var indexed_us:=Time.get_ticks_usec()-before
+	print("Spatial collision: ",points.size()," queries; linear usec=",linear_us," indexed usec=",indexed_us," candidates=",candidates," full scan upper bound=",points.size()*park.obstacles.size()," batches=",park.render_batches.size())
+	check(candidates<points.size()*park.obstacles.size()/4.0,"Spatial index reduces candidate count")
+	var extra:=Vector3(37,0,-31)
+	park.obstacle(extra,Vector2(0.1,0.1))
+	check(park.blocked(extra),"New obstacle indexed immediately")
+	park.obstacles.pop_back()
+	check(not park.blocked(extra),"Index rebuild after obstacle removal")
 	check(park.paths.size() >= 8, "Walking circuit and connecting paths")
 	check(park.constrain(Vector3(100,0,-100)).is_equal_approx(Vector3(38,0,-32)), "Park movement bounds")
 	check(not park.blocked(Vector3(10.8,0,7.9)), "Outer path must be passable")

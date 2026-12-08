@@ -82,6 +82,12 @@ func _run() -> void:
 	c.apply_talk_action(0,"solo","line",g.athlete.position,"Проверка длинной реплики над головой. Она не должна обрезаться до старых шестидесяти четырёх символов.")
 	c.render_roster(c.profiles,c.snapshots())
 	check(c.actors[0].speech_tag.visible and c.actors[0].speech_tag.text.length()>64,"full speech bubble rendered")
+	var visible_before: bool=c.actors[0].visible
+	var pose_before: float=c.actors[0].pose_interval
+	var tag_before: String=c.actors[0].tag.text
+	c.render_roster(c.profiles,c.snapshots(),[],false)
+	check(c.actors.size()==30 and c.actors[0].visible==visible_before and c.actors[0].pose_interval==pose_before and c.actors[0].tag.text==tag_before,"metadata-free render preserves all residents and current pose quality")
+	check(c.can_converse(0,g.athlete.position,4.8)==(not c.conversation_data(0).is_empty() and c.actors[0].position.distance_to(g.athlete.position)<=4.8),"lightweight conversation range check matches full data")
 	g.npc_dialogue.open_for(0,c.conversation_data.bind(0),{},true)
 	check(g.npc_dialogue.waiting,"dialogue waits for authority")
 	g.update_player_conversation(0.1)

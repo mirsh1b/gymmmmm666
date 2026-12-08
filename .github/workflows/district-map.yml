@@ -1,9 +1,9 @@
 name: District map regression
 on:
   push:
-    branches: ['mapping/**', npc-conversation-life]
+    branches: ['mapping/**', npc-conversation-life, fix/dialogue-perf-integration]
   pull_request:
-    paths: ['district_map.gd', 'district_population.gd', 'npc_crowd.gd', 'online_client.gd', 'tools/district_population_test.gd', 'npc_life.gd', 'npc_origins.gd', 'npc_dialogue.gd', 'npc_info.gd', 'tools/npc_origins_test.gd', 'npc_social.gd', 'remote_athlete.gd', 'tools/npc_life_test.gd', 'workout_park.gd', 'tools/park_test.gd', 'online/**', '.github/workflows/district-map.yml']
+    paths: ['district_map.gd', 'district_population.gd', 'npc_crowd.gd', 'online_client.gd', 'tools/district_population_test.gd', 'npc_life.gd', 'npc_origins.gd', 'npc_dialogue.gd', 'npc_info.gd', 'tools/npc_origins_test.gd', 'npc_social.gd', 'remote_athlete.gd', 'tools/npc_life_test.gd', 'workout_park.gd', 'desktop_landscape.gd', 'tools/park_test.gd', 'online/**', '.github/workflows/district-map.yml']
 permissions:
   contents: read
 jobs:
@@ -28,7 +28,7 @@ jobs:
       - name: Verify unchanged exercise stations and NPCs
         run: |
           set -o pipefail
-          for test in district_population_test npc_life_test npc_origins_test npc_conversation_test station_test npc_test startup_test; do
+          for test in park_test district_population_test npc_life_test npc_origins_test npc_conversation_test station_test npc_test startup_test; do
             Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/$test.gd 2>&1 | tee /tmp/$test.log
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/$test.log; then exit 1; fi
           done

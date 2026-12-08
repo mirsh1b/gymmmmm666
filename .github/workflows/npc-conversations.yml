@@ -6,6 +6,9 @@ on:
       - 'npc*.gd'
       - 'game.gd'
       - 'remote_athlete.gd'
+      - 'body_model.gd'
+      - 'gang_system.gd'
+      - 'tools/optimization_test.gd'
       - 'arena_director.gd'
       - 'online/**'
       - 'tools/npc_conversation_test.gd'
@@ -16,7 +19,7 @@ permissions:
 jobs:
   dialogue:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot
@@ -35,6 +38,11 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/npc_conversation_test.gd 2>&1 | tee /tmp/conversation.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/conversation.log; then exit 1; fi
+      - name: Body geometry and per-instance materials
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/optimization_test.gd 2>&1 | tee /tmp/optimization.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/optimization.log; then exit 1; fi
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
