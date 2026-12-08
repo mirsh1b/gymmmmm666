@@ -1,0 +1,82 @@
+extends SceneTree
+# Run: godot --headless --path . --script res://tools/performance_test.gd
+const Game = preload("res://game.gd")
+const Performance = preload("res://performance.gd")
+var failures := 0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func check(condition: bool, message: String) -> void:
+	if not condition:
+		failures += 1
+		push_error(message)
+
+func pull_set(trained: bool) -> Array:
+	# Exercise the actual game state machine without mounting the scene or
+	# loading/writing the player's save. Automatic input mimics clean reps.
+	var g := Game.new()
+	if trained:
+		g.strength = [42.0,42.0,42.0,42.0,42.0,42.0]
+		g.endurance = [40.0,40.0,40.0,40.0,40.0,40.0]
+		g.growth = [0.08,0.08,0.08,0.08,0.08,0.08]
+		g.grip_strength = 105.0
+		g.grip_endurance = 45.0
+		g.explosive_power = 40.0
+	g.exercise = 0
+	g.reset_set()
+	g.active = true
+	var times := []
+	var dt := 1.0 / 60.0
+	for tick in range(60 * 90):
+		g.control_cooldown = maxf(0.0, g.control_cooldown - dt)
+		var effort: bool = not g.reached_top
+		if not g.grip_step(dt, effort or g.height > 0.0):
+			break
+		var tap: bool = g.sway >= 0.27 and g.control_cooldown <= 0.0
+		var was_top: bool = g.reached_top
+		g.dynamic_step(dt, effort, tap)
+		if g.reached_top and not was_top:
+			times.append(g.last_ascent_time)
+		if g.failed:
+			break
+	var result := [g.reps, times]
+	g.free()
+	return result
+
+func _run() -> void:
+	check(Performance.concentric_speed(1.8, 40.0, 0.0, 0.5, 0.0) > Performance.concentric_speed(1.2, 32.0, 0.0, 0.5, 0.0), "Strength reserve should make easy repetitions faster")
+	check(Performance.concentric_speed(1.2, 32.0, 0.0, 0.5, 0.0) < Performance.concentric_speed(1.2, 32.0, 0.0, 0.0, 0.0), "Sticking point should slow heavy repetitions")
+	check(Performance.acceleration(60.0, 0.0) > Performance.acceleration(32.0, 0.0), "Power should improve acceleration")
+	check(Performance.acceleration(60.0, 70.0) < Performance.acceleration(60.0, 0.0), "Fatigue should reduce acceleration")
+	check(Performance.grip_cost(78.0, 32.0, 70.0) > Performance.grip_cost(78.0, 32.0, 50.0), "Additional weight should tire grip faster")
+	check(Performance.grip_cost(78.0, 60.0, 50.0) < Performance.grip_cost(78.0, 32.0, 50.0), "Grip endurance should lower fatigue cost")
+	check(Performance.grip_ratio(78.0, 80.0, 50.0) < 1.0, "Exhausted grip should fail independently of pulling muscles")
+	var g := Game.new()
+	g.exercise = 0
+	g.reset_set()
+	g.grip_step(0.5, true)
+	g.power_work(0.5, 1.4, 1.4)
+	check(g.pending_grip > 0.0 and g.pending_power > 0.0, "Productive movement should accumulate pending attributes")
+	check(g.earned_grip == 0.0 and g.earned_power == 0.0, "Partial movement must not award attributes")
+	g.credit_work(3.2)
+	check(g.earned_grip > 0.0 and g.earned_power > 0.0, "Clean rep should credit grip and power")
+	g.reset_set()
+	check(g.pending_grip == 0.0 and g.pending_power == 0.0 and g.earned_grip == 0.0 and g.earned_power == 0.0, "Reset should discard set stimulus")
+	g.grip_fatigue = 60.0
+	g.power_fatigue = 30.0
+	g.resting = true
+	g.recover_step(1.0)
+	check(is_equal_approx(g.grip_fatigue, 55.0) and is_equal_approx(g.power_fatigue, 25.0), "Rest must recover both attributes gradually")
+	g.free()
+	var beginner := pull_set(false)
+	var trained := pull_set(true)
+	print("Beginner reps/times: ", beginner, " trained: ", trained)
+	check(int(beginner[0]) >= 2 and int(beginner[0]) <= 5, "Beginner should manage only a few clean reps")
+	check(int(trained[0]) >= 9, "Trained athlete should be able to do about ten or more")
+	if not beginner[1].is_empty() and trained[1].size() >= 5:
+		check(float(trained[1][0]) < float(beginner[1][0]) * 0.85, "Trained first rep should be noticeably faster")
+		check(float(trained[1][-1]) > float(trained[1][0]) * 1.15, "Last rep should slow with fatigue")
+	else:
+		check(false, "Not enough repetitions to verify tempo")
+	quit(0 if failures == 0 else 1)
