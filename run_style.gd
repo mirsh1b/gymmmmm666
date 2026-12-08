@@ -1,5 +1,5 @@
 extends RefCounted
-# Variations of the existing CMU subject 09 trial 02 captured run.
+# Variations of the existing CMU subject 35 trial 17 captured run.
 # Visual only: no competitive speed bonuses for the selected style.
 const NAMES=["Естественный","Спринтерский","Лёгкий","Силовой","Экономичный"]
 const DESCRIPTIONS=["Сбалансированный бег с естественной работой рук.","Активный наклон и мощный мах рук.","Частый лёгкий шаг, компактная работа рук.","Устойчивая широкая опора и выраженная работа плеч.","Меньше лишних движений корпуса, спокойные руки."]
