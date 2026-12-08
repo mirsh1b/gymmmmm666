@@ -680,7 +680,33 @@ func walk_blocked(candidate: Vector3) -> bool:
 		blocked = true
 	return blocked
 
+# Recover only invalid locker overlaps (old saves/teleports); ordinary
+# walking still uses the existing swept movement guard.
+func recover_locker_overlap() -> void:
+	var pos: Vector3=athlete.position
+	var center: Vector3=yard.locker_position
+	if absf(pos.x-center.x)>=0.68 or absf(pos.z-center.z)>=0.42:
+		return
+	var candidates: Array[Vector3]=[
+		Vector3(pos.x,pos.y,center.z-0.50),
+		Vector3(pos.x,pos.y,center.z+0.50),
+		Vector3(center.x-0.76,pos.y,pos.z),
+		Vector3(center.x+0.76,pos.y,pos.z),
+		center+Vector3(0,0,-0.76)]
+	var best: Vector3=pos
+	var distance: float=INF
+	for candidate in candidates:
+		var safe: Vector3=yard.park.constrain(candidate)
+		if not walk_blocked(safe) and pos.distance_squared_to(safe)<distance:
+			best=safe
+			distance=pos.distance_squared_to(safe)
+	if best!=pos:
+		athlete.position=best
+		net_walk_speed=0.0
+		walk_angular_velocity=0.0
+
 func walk_step(dt: float) -> void:
+	recover_locker_overlap()
 	var local := Vector3.ZERO
 	local.x = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 	local.z = float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
@@ -1614,6 +1640,14 @@ func toggle_npc_dialogue() -> void:
 func _input(event: InputEvent) -> void:
 	if not session_ready:
 		return
+	# The wardrobe owns input until explicitly closed; escape cannot be
+	# intercepted by another modal or combat shortcut.
+	if wardrobe_open:
+		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_E or event.keycode==KEY_ESCAPE or event.physical_keycode==KEY_ESCAPE):
+			last_e=event.physical_keycode==KEY_E or Input.is_physical_key_pressed(KEY_E)
+			close_wardrobe(false)
+			get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(physique_studio) and physique_studio.visible:
 		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_F4 or event.keycode==KEY_ESCAPE):
 			physique_studio.close_studio()
@@ -2483,8 +2517,11 @@ func refresh_hud() -> void:
 	performance_label.text = "Хват: %.1f / выносливость %.1f\nВзрывная сила: %.1f" % [grip_strength, grip_endurance, explosive_power]
 	motion_label.visible = mounted
 	var grip_text := "Хват: %.0f%% усталость" % grip_fatigue if uses_grip() else "Мышцы: %.0f%% усталость" % max_fatigue()
-	if uses_grip() and WorkoutPerformance.grip_ratio(grip_strength, grip_fatigue, grip_load()) < 1.12:
-		grip_text = "ХВАТ НА ПРЕДЕЛЕ!"
+	if uses_grip():
+		var ratio: float=WorkoutPerformance.grip_ratio(grip_strength,grip_fatigue,grip_load())
+		grip_text += " · запас %.0f%%" % maxf(0.0,(ratio-1.0)*100.0)
+		if ratio<1.12:
+			grip_text += " · НА ПРЕДЕЛЕ!"
 	var tempo := " · Подъём: %.2f с" % last_ascent_time if last_ascent_time > 0.0 else ""
 	motion_label.text = grip_text + " · Взрывной запас: %.0f%%" % (100.0 - power_fatigue) + tempo + " · Мастерство: %d%%" % roundi(float(mastery[exercise]))
 	rest_button.text = "Прервать отдых" if resting else "Отдых"
@@ -2753,12 +2790,15 @@ func toggle_wardrobe_camera() -> void:
 	yard.zoom = 0.80 if face else 2.85
 
 func open_wardrobe() -> void:
-	if wardrobe_open or mounted or record_book.visible or death_time>0.0 or slip_time>0.0 or not locker_near():
+	if modal_ui_open() or mounted or combat.active or watch_id>=0 or death_time>0.0 or slip_time>0.0 or not locker_near():
 		return
 	if not athlete.anatomical_model.loaded:
 		message = "Модель персонажа не загружена."
 		return
+	recover_locker_overlap()
 	wardrobe_open = true
+	net_walk_speed=0.0
+	walk_angular_velocity=0.0
 	resting = false
 	wardrobe_selection = hairstyle
 	outfit_preview = outfit.duplicate()
@@ -2826,6 +2866,10 @@ func close_wardrobe(apply: bool) -> void:
 	athlete.anatomical_model.set_outfit(outfit)
 	athlete.anatomical_model.set_physique(physique,growth)
 	wardrobe_open = false
+	wardrobe_panel.hide()
+	recover_locker_overlap()
+	net_walk_speed=0.0
+	walk_angular_velocity=0.0
 	yard.locker_view = false
 	yard.yaw = wardrobe_yaw
 	yard.zoom = wardrobe_zoom
