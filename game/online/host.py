@@ -452,6 +452,11 @@ class World:
         self.npc_members: set[str] = set()
         self.arena_slots: list[dict] = [{}, {}]
         self.arena_revision = 0
+        self.party = {"leader":"","members":[],"invite":"","ready":[],"mode":"2v2"}
+        self.party_revision = 0
+        self.party_invite_until = 0.0
+        self.party_input_marks = {}
+        self.party_input_times = {}
         self.player_revision = {role: 0 for role in ROLES}
         self.rack_revision = 0
         self.weather_revision = 0
@@ -585,12 +590,12 @@ class World:
             await self.deliver(role, ws, compact_json(data))
 
     def arena_packet(self) -> dict:
-        return {"type":"arena_state","revision":self.arena_revision,"slots":[{k:v for k,v in s.items() if k != "seen"} for s in self.arena_slots]}
+        return {"type":"arena_state","revision":self.arena_revision,"slots":[{k:v for k,v in s.items() if k not in ("seen","input_marks")} for s in self.arena_slots]}
 
     def arena_expire(self, now: float) -> bool:
         changed=False
         for i,s in enumerate(self.arena_slots):
-            if s and (now-s["seen"]>ARENA_LEASE or s["owner"] not in self.npc_members):
+            if s and (now-s["seen"]>ARENA_LEASE or s["owner"] not in self.npc_members or (s["kind"]=="party" and any(r not in self.npc_members for r in s["members"]))):
                 self.arena_slots[i]={}
                 changed=True
         if changed:
@@ -608,7 +613,7 @@ class World:
             reserved=gang.get("ids",[]) if gang.get("kind") in ("gather","battle") else []
             if any(self.npc_checkpoint[id].get("talk_role","") or self.npc_checkpoint[id].get("gang_fighting",False) or id in reserved for id in ids):
                 return -1
-        if any(s and (set(ids).intersection(s["ids"]) or (kind=="player" and s["kind"]=="player" and s["owner"]==role)) for s in self.arena_slots):
+        if any(s and (set(ids).intersection(s["ids"]) or (kind=="player" and (s["kind"]=="player" and s["owner"]==role or s["kind"]=="party" and role in s["members"]))) for s in self.arena_slots):
             return -1
         for i,s in enumerate(self.arena_slots):
             if not s:
@@ -628,9 +633,14 @@ class World:
             return False
         frame=data.get("frame")
         event=data.get("event",0)
-        if type(event) is not int or not 0<=event<=3 or not isinstance(frame,list) or len(frame)!=2:
+        expected=s["participants"] if s["kind"]=="party" else ([-1]+s["ids"] if s["kind"]=="player" else s["ids"])
+        if type(event) is not int or not 0<=event<=3 or not isinstance(frame,list) or len(frame)!=len(expected):
             return False
-        expected=([-1]+s["ids"]) if s["kind"]=="player" else s["ids"]
+        if s["kind"]=="party":
+            seq=data.get("seq")
+            result=data.get("winner",-2)
+            if type(seq) is not int or not s.get("seq",-1)<seq<=2147483647 or type(result) is not int or result not in (-2,-1,0,1) or (s.get("winner",-2)!=-2 and result!=s["winner"]):
+                return False
         for f,id in zip(frame,expected):
             if not isinstance(f,list) or len(f) not in (9,10,11,12) or (len(f)>=10 and not valid_face_damage(f[9])) or (len(f)>=11 and not valid_height(f[10])) or (len(f)==12 and not valid_physique_packet(f[11])) or type(f[0]) is not int or f[0]!=id or not number(f[1],-3,3) or not number(f[2],ARENA_CENTERS[i]-3,ARENA_CENTERS[i]+3) or not number(f[3],-3.15,3.15) or not number(f[4],0,1):
                 return False
@@ -638,6 +648,9 @@ class World:
                 return False
         s["frame"]=frame
         s["seen"]=now
+        if s["kind"]=="party":
+            s["seq"]=seq
+            s["winner"]=result
         self.arena_revision += 1
         if event:
             s["event"]=event
@@ -652,6 +665,146 @@ class World:
             return False
         self.arena_slots[slot]={}
         self.arena_revision += 1
+        return True
+
+    def party_packet(self) -> dict:
+        return {"type":"party_state","revision":self.party_revision,**self.party}
+
+    def party_match(self, role: str):
+        return next((s for s in self.arena_slots if s and s["kind"]=="party" and role in s["members"]), None)
+
+    def party_available(self, role: str) -> bool:
+        state=self.states.get(role)
+        return (role in self.npc_members and state is not None and not state[4]
+                and state[15] < 0 and not any(s and (
+                    s["kind"]=="player" and s["owner"]==role or
+                    s["kind"]=="party" and role in s["members"]) for s in self.arena_slots))
+
+    def party_command(self,role: str,data: dict,now: float) -> tuple[bool,str]:
+        action=data.get("action")
+        p=self.party
+        if role not in self.npc_members:
+            return False,"Сначала войди во двор."
+        if action=="leave":
+            if role in p["members"] or role==p["invite"]:
+                for i,s in enumerate(self.arena_slots):
+                    if s and s["kind"]=="party" and role in s["members"]:
+                        self.arena_slots[i]={}
+                        self.arena_revision+=1
+                self.party={"leader":"","members":[],"invite":"","ready":[],"mode":"2v2"}
+            elif self.party_match(role):
+                for i,s in enumerate(self.arena_slots):
+                    if s and s["kind"]=="party" and role in s["members"]:
+                        self.arena_slots[i]={}
+                        self.arena_revision+=1
+            else:
+                return False,"Нет активной группы."
+        elif action=="invite":
+            other=next((r for r in ROLES if r!=role),"")
+            if p["members"] or not self.party_available(role) or not self.party_available(other):
+                return False,"Друг недоступен или группа уже создана."
+            self.party={"leader":role,"members":[role],"invite":other,"ready":[],"mode":"2v2"}
+            self.party_invite_until=now+30.0
+        elif action=="accept":
+            if p["invite"]!=role or now>self.party_invite_until or not self.party_available(role) or not self.party_available(p["leader"]):
+                return False,"Приглашение истекло или игрок занят."
+            p["members"].append(role)
+            p["invite"]=""
+            p["ready"]=[]
+        elif action=="decline":
+            if p["invite"]!=role:
+                return False,"Нет приглашения."
+            self.party={"leader":"","members":[],"invite":"","ready":[],"mode":"2v2"}
+        elif action=="mode":
+            mode=data.get("mode")
+            if p["leader"]!=role or mode not in ("2v2","2v3") or self.party_match(role):
+                return False,"Только лидер выбирает режим группы."
+            p["mode"]=mode
+            p["ready"]=[]
+        elif action=="ready":
+            value=data.get("value")
+            if role not in p["members"] or len(p["members"])!=2 or type(value) is not bool or not self.party_available(role):
+                return False,"Игрок не готов к бою."
+            if value and role not in p["ready"]:
+                p["ready"].append(role)
+            elif not value and role in p["ready"]:
+                p["ready"].remove(role)
+        elif action=="start":
+            mode=data.get("mode")
+            sizes={"1v2":(1,2),"2v2":(2,2),"2v3":(2,3)}
+            if mode not in sizes or not self.party_available(role):
+                return False,"Режим недоступен."
+            members=[role]
+            if role in p["members"]:
+                if p["leader"]!=role or len(p["members"])!=2 or set(p["ready"])!=set(p["members"]) or mode!=p["mode"]:
+                    return False,"Оба игрока должны подтвердить готовность."
+                members=p["members"].copy()
+            west,east=sizes[mode]
+            if len(members)>west or any(not self.party_available(r) for r in members):
+                return False,"Участник занят."
+            ids=data.get("ids")
+            count=west+east-len(members)
+            if not isinstance(ids,list) or len(ids)!=count or not all(type(v) is int and 0<=v<NPC_COUNT for v in ids) or len(set(ids))!=count:
+                return False,"Неверный состав команды."
+            if len(self.npc_profiles)!=NPC_COUNT:
+                return False,"Ждём загрузку NPC."
+            if any(s and set(ids).intersection(s["ids"]) for s in self.arena_slots):
+                return False,"NPC уже занят."
+            if len(self.npc_checkpoint)==NPC_COUNT:
+                gang=self.npc_checkpoint[0].get("gang_state",{})
+                reserved=gang.get("ids",[]) if gang.get("kind") in ("gather","battle") else []
+                for i in ids:
+                    a=self.npc_checkpoint[i]
+                    if i in reserved or a.get("talk_role") or a.get("away") or a.get("gang_fighting") or a.get("arena_fighting") or a.get("challenge") or a.get("station",-1)>=0 or a.get("phase") not in ("rest","social","social_walk"):
+                        return False,"NPC уже занят. Повтори вызов."
+            slot=next((i for i,s in enumerate(self.arena_slots) if not s),-1)
+            if slot<0:
+                return False,"Оба ринга заняты."
+            participants=[-1 if r=="host" else -2 for r in members]+ids
+            # Copy appearance from the last accepted world snapshot; no
+            # arbitrary stats or damage values are accepted from input peers.
+            profiles={}
+            for r in members:
+                snap=self.states[r]
+                motion=self.player_motion.get(r,{})
+                profiles[r]={"growth":snap[13],"hair":snap[14],"outfit":self.outfits.get(r,[0,0,0,0]),"height_cm":motion.get("height_cm",178),"physique":motion.get("physique",{})}
+            self.arena_slots[slot]={"owner":role,"kind":"party","mode":mode,"ids":ids.copy(),"members":members,"participants":participants,"split":west,"profiles":profiles,"token":secrets.token_hex(8),"frame":[],"event":0,"pulse":0,"seen":now,"seq":-1,"winner":-2}
+            self.arena_revision+=1
+            self.party_input_marks.clear()
+            self.party_input_times.clear()
+            p["ready"]=[]
+        else:
+            return False,"Неизвестная команда."
+        self.party_revision+=1
+        return True,""
+
+    def party_input(self,role: str,data: dict,now: float) -> dict | None:
+        match=self.party_match(role)
+        if not match or data.get("token")!=match["token"] or match["winner"]!=-2:
+            return None
+        seq=data.get("seq")
+        move=data.get("move")
+        action=data.get("attack",0)
+        guard=data.get("guard",False)
+        target=data.get("target",0)
+        if (type(seq) is not int or not self.party_input_marks.get((match["token"],role),-1)<seq<=2147483647
+                or not isinstance(move,list) or len(move)!=2 or not all(number(v,-1,1) for v in move)
+                or type(action) is not int or action not in (0,1,2,3) or type(guard) is not bool
+                or type(target) is not int or target not in (0,1)):
+            return None
+        key=(match["token"],role)
+        if now-self.party_input_times.get(key,-1e9)<0.025:
+            return None
+        self.party_input_marks[key]=seq
+        self.party_input_times[key]=now
+        return {"type":"party_input","token":match["token"],"role":role,"seq":seq,"move":move,"attack":action,"guard":guard,"target":target}
+
+    def party_disconnect(self,role: str) -> bool:
+        p=self.party
+        if role not in p["members"] and role!=p["invite"]:
+            return False
+        self.party={"leader":"","members":[],"invite":"","ready":[],"mode":"2v2"}
+        self.party_revision+=1
         return True
 
     def npc_packet(self) -> dict:
@@ -729,6 +882,10 @@ class World:
         await self.expire_player_states("", now)
         if self.arena_expire(now):
             await self.broadcast(self.arena_packet())
+        if self.party["invite"] and now>self.party_invite_until:
+            self.party={"leader":"","members":[],"invite":"","ready":[],"mode":"2v2"}
+            self.party_revision+=1
+            await self.broadcast(self.party_packet())
         if role in self.npc_members and now-self.player_last_state.get(role, -1e9) < PLAYER_LEASE_SECONDS:
             await self.refresh_authority(role, now)
 
@@ -761,9 +918,12 @@ class World:
             self.npc_last_update = time.monotonic()
         await self.broadcast(self.npc_packet())
         await self.broadcast(self.arena_packet())
+        await self.send_to(role,self.party_packet())
 
     async def npc_leave(self, role: str) -> None:
         self.npc_members.discard(role)
+        if self.party_disconnect(role):
+            await self.broadcast(self.party_packet())
         changed = self.arena_expire(time.monotonic())
         owner_changed = self.npc_owner == role
         if owner_changed:
@@ -825,7 +985,7 @@ class World:
             await ws.send_json({"type": "welcome", "role": role, "saves": profiles,
                                 "players": self.states, "outfits": self.outfits, "player_plates": self.player_plates,
                                 "player_stations":self.player_stations,"player_motion":self.player_motion,
-                                "world_sync":WORLD_SYNC,"heartbeat":True,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
+                                "world_sync":WORLD_SYNC,"heartbeat":True,"party_supported":True,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
                                 "player_revision":self.player_revision,"rack_revision":self.rack_revision,
                                 "weather_revision":self.weather_revision,"weather_state":self.weather_state()})
             await self.broadcast({"type": "count", "count": len(self.peers)})
@@ -969,6 +1129,19 @@ class World:
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:
                                 await self.send_to(self.npc_owner, {"type":"npc_social_event","epoch":self.npc_epoch,"role":role,"kind":event_kind,"pos":state[:3],**dict(zip(("id","ex","kg","grip","value"),fields))})
+                    elif kind == "party_command":
+                        ok,reason=self.party_command(role,data,time.monotonic())
+                        if ok:
+                            await self.broadcast(self.party_packet())
+                            await self.broadcast(self.arena_packet())
+                        else:
+                            await self.send_to(role,{"type":"party_error","message":reason})
+                    elif kind == "party_input":
+                        packet=self.party_input(role,data,time.monotonic())
+                        if packet:
+                            match=self.party_match(role)
+                            if match:
+                                await self.send_to(match["owner"],packet)
                     elif kind == "arena_claim":
                         slot=self.arena_claim(role,data.get("kind"),data.get("ids"),time.monotonic(),data.get("mode","practice"))
                         snapshot=self.arena_packet()
