@@ -96,7 +96,7 @@ func _process(dt: float) -> void:
 		actor.fall_pose(float(motion.fall),muscles)
 		return
 	if not npc and float(motion.get("slip",-1.0))>=0.0:
-		actor.pose(0,0.0,0.0,1.0,0.0,muscles,0,false,1.0-float(motion.slip),dt)
+		actor.slip_pose(float(motion.slip),muscles)
 		return
 	if npc and not mounted and int(snapshot[11])==1 and airborne>=0.0:
 		actor.fall_pose(airborne,muscles)
