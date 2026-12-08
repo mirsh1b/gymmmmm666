@@ -1,6 +1,11 @@
 extends Node3D
 
 const BodyModel = preload("res://body_model.gd")
+const TurnMotion = preload("res://turn_motion.gd")
+const FallPhysics = preload("res://combat_ragdoll.gd")
+var turn_motion := TurnMotion.new()
+var physical_fall: FallPhysics
+var physical_fall_progress: float = -1.0
 const Balance = preload("res://training_balance.gd")
 var anatomical_model: BodyModel
 # A layered procedural character. All dimensions in metres.
@@ -311,6 +316,9 @@ static func locomotion_speed(current: float, desired: float, dt: float) -> float
 
 func walk(dt: float, speed: float, muscles: Array) -> void:
 	if motion_mode != -1:
+		turn_motion.reset()
+		physical_fall = null
+		physical_fall_progress = -1.0
 		return_source = last_pose.duplicate(true)
 		return_time = 0.0
 		return_mode = 0 if motion_mode==7 else (-1 if motion_mode<0 else motion_mode)
@@ -510,6 +518,26 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var max_height: float = ankle.y+sqrt(maxf(0.0,leg_reach*leg_reach-horizontal*horizontal))-socket.y
 		var gap: float = maxf(0.0,0.018-absf(hip.y-max_height))/0.018
 		hip.y = minf(hip.y,max_height)-gap*gap*0.0045
+	# At very low translational speed, a heading change uses actual
+	# alternating pivot steps rather than rotating both planted shoes.
+	var pivot: Dictionary = turn_motion.sample(self,dt,maxf(speed,gait_speed),ankles,pitches,foot_yaws,ankle_height,hip_width+0.030)
+	if not pivot.is_empty():
+		var support: int=int(pivot.support)
+		var weight: float=float(pivot.weight)
+		hip.x=lerpf(hip.x,Vector3(ankles[support]).x*0.28,weight)
+		hip.y-=0.018*weight
+		pelvis_yaw+=float(pivot.lag)*0.58
+		pelvis_roll+=(-1.0 if support==0 else 1.0)*0.032*weight
+		twist+=float(pivot.lag)*0.92
+		pelvis_right=Vector3.RIGHT.rotated(Vector3.UP,pelvis_yaw).rotated(Vector3.BACK,pelvis_roll)
+		for n in range(2):
+			var side: float=-1.0 if n==0 else 1.0
+			var socket: Vector3=pelvis_right*side*hip_width
+			var ankle: Vector3=ankles[n]
+			var horizontal: float=Vector2(ankle.x-hip.x-socket.x,ankle.z-hip.z-socket.z).length()
+			hip.y=minf(hip.y,ankle.y+sqrt(maxf(0.0,leg_reach*leg_reach-horizontal*horizontal))-socket.y-0.003)
+			last_gait_ankles[n]=ankle
+			last_gait_world[n]=to_global(ankle)
 	# Torso counterbalances the pelvis; the neck stabilizes gaze.
 	var lean: float = lerpf(0.025,0.235+0.018*cos(phase_angle*2.0-0.90),running)*amount+lerpf(0.065,0.11,running)*braking+0.19*launch
 	var chest_roll: float = lerpf(-pelvis_roll*0.70,-0.026*sin(phase_angle-0.90),running)-turn_lean
@@ -546,7 +574,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
-	var gait: Dictionary = {"stride_frame":true,"launch":launch,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"curl":lerpf(0.14,0.34,running),"head_yaw":clampf(gait_turn*0.015,-0.10,0.10)}
+	var gait: Dictionary = {"stride_frame":true,"launch":launch,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"curl":lerpf(0.14,0.34,running),"head_yaw":clampf(gait_turn*0.015-float(pivot.get("lag",0.0))*0.40,-0.16,0.16)}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
 	var ex: int = -1
 	var contact: float = 0.0
@@ -1235,6 +1263,33 @@ func airborne_pose(progress: float, muscles: Array, full_turn: bool = true) -> v
 	show_weights(-1,0,target["hip"],Vector3.ZERO,false)
 
 # Failed tricks descend into a braced crouch and then a supine pose.
+# Reuse the combat position-based solver for uncontrolled training falls.
+# The same progress and fixed substeps are available to local/remote actors.
+# Keep the keyed fallback for missing rigs and deterministic review tools.
+func physical_fall_pose(progress: float,muscles: Array,dt: float) -> void:
+	var p: float=clampf(progress,0.0,1.0)
+	if motion_mode!=MOTION_FALL or physical_fall==null or p+0.001<physical_fall_progress:
+		physical_fall=FallPhysics.new()
+		physical_fall.setup(self,muscles,Vector3(0.12,0,1),false)
+		physical_fall_progress=-1.0
+	if physical_fall.points.size()!=15:
+		fall_pose(p,muscles)
+		return
+	motion_mode=MOTION_FALL
+	switch_source.clear()
+	turn_motion.reset()
+	var advance: float=maxf(0.0,p*0.72-physical_fall.elapsed)
+	if p>=0.999 and physical_fall_progress>=0.999:
+		advance=maxf(advance,maxf(dt,0.0))
+	while advance>0.00001:
+		var part: float=minf(0.10,advance)
+		physical_fall.advance(part)
+		advance-=part
+	physical_fall_progress=p
+	var target: Dictionary=physical_fall.pose()
+	draw_targets(target,muscles,-1,0,0.0)
+	show_weights(-1,0,target.hip,Vector3.ZERO,false)
+
 func fall_pose(progress: float, muscles: Array) -> void:
 	var p: float = clampf(progress,0.0,1.0)
 	if motion_mode!=MOTION_FALL or fall_source.is_empty():

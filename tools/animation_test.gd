@@ -400,6 +400,44 @@ func _run() -> void:
 			check_rig(a)
 		check(Vector3(a.last_pose["hip"]).y<0.25,"Fall did not land")
 		a.walk(0.0,0.0,growth)
+	# Turn in place in both directions. The support foot remains still
+	# while the other lifts; the body follows with bounded angular inertia.
+	for shape in [0.0,0.5,1.0]:
+		growth=[shape,shape,shape,shape,shape,shape]
+		a.position=Vector3.ZERO
+		a.rotation=Vector3.ZERO
+		a.walk(0.0,0.0,growth)
+		a.walk(dt,0.0,growth)
+		var lifted: int=0
+		var fixed: int=0
+		var prior: Array=a.last_pose.ankles.duplicate()
+		var old_world: Array=[a.to_global(prior[0]),a.to_global(prior[1])]
+		for frame in range(180):
+			if frame<45:
+				a.rotation.y+=PI/45.0
+			elif frame>=90 and frame<135:
+				a.rotation.y-=PI/45.0
+			a.walk(dt,0.0,growth)
+			check_rig(a)
+			var now: Array=[a.to_global(a.last_pose.ankles[0]),a.to_global(a.last_pose.ankles[1])]
+			var min_delta: float=minf(Vector3(now[0]).distance_to(old_world[0]),Vector3(now[1]).distance_to(old_world[1]))
+			if min_delta<0.003:
+				fixed+=1
+			for i in range(2):
+				if Vector3(a.last_pose.ankles[i]).y>model.rest_a[7+i*6].y+0.025:
+					lifted+=1
+				check(Vector3(now[i]).distance_to(old_world[i])<0.22,"Pivot foot jumped")
+			old_world=now
+		check(lifted>10 and fixed>60,"Pivot should lift a foot and keep support")
+		check(not a.turn_motion.active and absf(a.turn_motion.lag)<0.01,"Pivot settles")
+		# Physics-driven training fall from an actual mounted position.
+		a.pose(0,0.0,0.0,1.0,0.0,growth)
+		for frame in range(145):
+			a.physical_fall_pose(minf(1.0,float(frame)*dt/0.72),growth,dt)
+			check_rig(a)
+		check(a.physical_fall!=null and a.physical_fall.landed,"Physical fall contacts ground")
+		check(Vector3(a.last_pose.hip).y<0.40,"Physical fall settles low")
+		a.walk(0.0,0.0,growth)
 	# Degenerate and unreachable limb goals must clamp without NaN or scaling.
 	for goal in [Vector3.ZERO,Vector3.DOWN*10.0,Vector3.RIGHT*0.01]:
 		var points: PackedVector3Array = model.solve_limb(Vector3.ZERO,goal,Vector3.DOWN,0.26,0.27)
