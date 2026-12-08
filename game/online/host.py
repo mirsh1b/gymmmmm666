@@ -446,6 +446,10 @@ class World:
         # A fresh client session may restart its operation counter at one.
         self.save_sessions: dict[str, tuple[str, dict[int, int]]] = {}
         self.peer_transports: dict[str, asyncio.Transport] = {}
+        self.snapshot_pending: dict[str, dict[str, str]] = {}
+        self.snapshot_tasks: dict[str, asyncio.Task] = {}
+        self.player_sample_ms: dict[str, int] = {}
+        self.npc_sample_ms = -1
         self.states: dict[str, list] = {}
         self.outfits: dict[str, list] = {}
         self.player_plates: dict[str, list] = {}
@@ -473,6 +477,7 @@ class World:
         self.npc_saved_at = 0.0
         self.npc_epoch = 0
         self.npc_sequence = 0
+        self.npc_sample_ms = -1
         self.npc_last_update = 0.0
         self.player_last_state: dict[str, float] = {}
         self.npc_checkpoint: list = []
@@ -583,6 +588,53 @@ class World:
         else:
             for role, ws in targets:
                 await self.deliver(role, ws, payload)
+
+    def queue_snapshot(self, data: dict, skip: str = "") -> None:
+        # One latest frame per stream and peer, independent of the receive loop.
+        # Reliable events continue through broadcast/send_to with revisions.
+        key = str(data["type"]) + ":" + str(data.get("role", ""))
+        payload = compact_json(data)
+        for role, ws in list(self.peers.items()):
+            if role == skip or ws.closed:
+                continue
+            self.snapshot_pending.setdefault(role, {})[key] = payload
+            task = self.snapshot_tasks.get(role)
+            if task is None or task.done():
+                self.snapshot_tasks[role] = asyncio.create_task(self.drain_snapshots(role, ws))
+
+    async def drain_snapshots(self, role: str, ws: web.WebSocketResponse) -> None:
+        try:
+            while self.peers.get(role) is ws and not ws.closed:
+                pending = self.snapshot_pending.get(role, {})
+                if not pending:
+                    return
+                transport = self.peer_transports.get(role)
+                if transport is not None:
+                    if transport.is_closing():
+                        return
+                    if transport.get_write_buffer_size() >= SNAPSHOT_BACKLOG_BYTES:
+                        await asyncio.sleep(.025)
+                        continue
+                # A player pose is small and should not sit behind the world checkpoint.
+                key = min(pending, key=lambda k: 0 if k.startswith("state:") else 1 if k.startswith("arena_state:") else 2)
+                payload = pending.pop(key)
+                await self.deliver(role, ws, payload, True)
+                await asyncio.sleep(0)
+        finally:
+            if self.snapshot_tasks.get(role) is asyncio.current_task():
+                self.snapshot_tasks.pop(role, None)
+
+    async def stop_snapshots(self, role: str) -> None:
+        self.snapshot_pending.pop(role, None)
+        task = self.snapshot_tasks.pop(role, None)
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    @staticmethod
+    def sample_stamp(data: dict) -> int:
+        value = data.get("sample_ms")
+        return int(value) if number(value, 0, 1e15) and int(value)==value else -1
 
     async def send_to(self, role: str, data: dict) -> None:
         ws = self.peers.get(role)
@@ -840,7 +892,7 @@ class World:
     def npc_packet(self) -> dict:
         return {"type": "npc_roster", "owner": self.npc_owner,
                 "profiles": self.npc_profiles, "states": self.npc_states,
-                "epoch": self.npc_epoch, "sequence": self.npc_sequence,
+                "epoch": self.npc_epoch, "sequence": self.npc_sequence, "sample_ms":self.npc_sample_ms,
                 "checkpoint": self.npc_checkpoint, "stations": self.npc_stations, "racks":self.rack_stacks, "rack_revision":self.rack_revision}
 
     def weather_hour(self, now: float | None = None) -> float:
@@ -893,6 +945,7 @@ class World:
 
     def forget_player(self, role: str) -> dict:
         self.player_last_state.pop(role, None)
+        self.player_sample_ms.pop(role, None)
         self.states.pop(role, None)
         self.outfits.pop(role, None)
         self.player_plates.pop(role, None)
@@ -934,6 +987,7 @@ class World:
                 self.arena_revision += 1
         self.npc_epoch += 1
         self.npc_sequence = 0
+        self.npc_sample_ms = -1
         self.npc_last_update = now
         await self.broadcast(self.arena_packet())
         print("NPC authority transferred after timeout:",old,"->",active_role,flush=True)
@@ -945,6 +999,7 @@ class World:
             self.npc_owner = role
             self.npc_epoch += 1
             self.npc_sequence = 0
+            self.npc_sample_ms = -1
             self.npc_last_update = time.monotonic()
         await self.broadcast(self.npc_packet())
         await self.broadcast(self.arena_packet())
@@ -964,6 +1019,7 @@ class World:
             self.npc_owner = next((r for r in ROLES if r in self.npc_members), "")
             self.npc_epoch += 1
             self.npc_sequence = 0
+            self.npc_sample_ms = -1
             self.npc_last_update = time.monotonic()
         if changed:
             await self.broadcast(self.arena_packet())
@@ -1014,7 +1070,7 @@ class World:
             claimed = True
             await ws.send_json({"type": "welcome", "role": role, "saves": profiles,
                                 "players": self.states, "outfits": self.outfits, "player_plates": self.player_plates,
-                                "player_stations":self.player_stations,"player_motion":self.player_motion,
+                                "player_stations":self.player_stations,"player_motion":self.player_motion,"player_sample_ms":self.player_sample_ms,
                                 "world_sync":WORLD_SYNC,"heartbeat":True,"party_supported":True,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
                                 "player_revision":self.player_revision,"rack_revision":self.rack_revision,
                                 "weather_revision":self.weather_revision,"weather_state":self.weather_state()})
@@ -1084,7 +1140,12 @@ class World:
                                     self.set_rack(station//3, plates)
                             self.outfits[role] = clean_outfit(data.get("outfit"))
                             self.player_revision[role] += 1
-                            await self.broadcast({"type": "state", "role": role, "revision":self.player_revision[role], "rack_revision":self.rack_revision, "state": state, "plates": plates, "outfit": self.outfits[role], "station":station,"motion":self.player_motion[role],"racks":self.rack_stacks}, replaceable=prior_station==station)
+                            self.player_sample_ms[role] = self.sample_stamp(data)
+                            packet = {"type": "state", "role": role, "sample_ms":self.player_sample_ms[role], "revision":self.player_revision[role], "rack_revision":self.rack_revision, "state": state, "plates": plates, "outfit": self.outfits[role], "station":station,"motion":self.player_motion[role],"racks":self.rack_stacks}
+                            if prior_station == station:
+                                self.queue_snapshot(packet, skip=role)
+                            else:
+                                await self.broadcast(packet, skip=role)
                     elif kind == "record_board":
                         # Only the partner\'s public competition records, never their save or keys.
                         entries = []
@@ -1199,6 +1260,7 @@ class World:
                             self.npc_profiles, self.npc_states = profiles, states
                             self.npc_checkpoint = checkpoint
                             self.npc_sequence = int(seq)
+                            self.npc_sample_ms = self.sample_stamp(data)
                             self.npc_last_update = time.monotonic()
                             self.npc_stations = sorted({int(a["station"]) for a in checkpoint if number(a["station"],0,len(STATION_TYPES)-1) and a["phase"] in ("mount","train","exit","failed","fall")})
                             for a,state in zip(checkpoint,states):
@@ -1212,7 +1274,7 @@ class World:
                                     # Storage failure must not stop live world delivery.
                                     self.npc_saved_at = time.monotonic()
                                     print("World checkpoint save failed:", exc, flush=True)
-                            await self.broadcast(self.npc_packet(), replaceable=True)
+                            self.queue_snapshot(self.npc_packet())
                         elif time.monotonic()-last_world_error>=5.0:
                             last_world_error=time.monotonic()
                             parts = ", ".join(label for label, ok in (("profiles", profiles_ok), ("states", states_ok), ("checkpoint", checkpoint_ok)) if not ok)
@@ -1261,6 +1323,7 @@ class World:
             pass
         finally:
             if claimed and self.peers.get(role) is ws:
+                await self.stop_snapshots(role)
                 # Reserve the role until its old socket has released all leases.
                 left = self.forget_player(role)
                 try:

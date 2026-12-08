@@ -22,12 +22,10 @@ var motion: Dictionary = {}
 var pose_interval := 0.0
 var pose_elapsed := 0.0
 var last_bench_weight := -1.0
-var remote_sample_ms := -1
-var remote_blend_elapsed := 0.0
-var remote_blend_duration := 0.085
-var remote_blend_from := Vector3.ZERO
-var remote_blend_yaw := 0.0
-var remote_blend_active := false
+const MotionBuffer=preload("res://network_motion_buffer.gd")
+var motion_buffer:=MotionBuffer.new()
+var remote_stream_epoch: int=-1
+var remote_was_direct:=false
 const NPC_SAMPLE_INTERVAL := 0.35
 const PLAYER_SAMPLE_INTERVAL := 0.085
 
@@ -60,34 +58,19 @@ func set_outfit(value: Variant) -> void:
 		current_outfit = clean
 		actor.anatomical_model.set_outfit(clean)
 
-func set_snapshot(value: Array, id: String) -> void:
+func set_snapshot(value: Array, id: String, sample_ms: int=-1, stream_epoch: int=-1) -> void:
 	if value.size()!=19:
 		return
-	var target:=Vector3(float(value[0]),float(value[1]),float(value[2]))
-	var yaw:=float(value[3])
+	var direct:=npc and local_npc
+	if remote_stream_epoch!=stream_epoch or remote_was_direct!=direct:
+		motion_buffer.reset()
+		remote_stream_epoch=stream_epoch
+		remote_was_direct=direct
 	if snapshot.is_empty():
-		position=target
-		actor.rotation.y=yaw
-		remote_sample_ms=Time.get_ticks_msec()
-		remote_blend_duration=NPC_SAMPLE_INTERVAL if npc else PLAYER_SAMPLE_INTERVAL
-		remote_blend_active=false
-	elif not (npc and local_npc) and value!=snapshot:
-		var now:=Time.get_ticks_msec()
-		# NPC full checkpoints now arrive every 350ms rather than 170ms.
-		# Match the interpolation horizon to the actual network cadence.
-		var nominal: float=NPC_SAMPLE_INTERVAL if npc else PLAYER_SAMPLE_INTERVAL
-		var interval:=nominal if remote_sample_ms<0 else clampf(float(now-remote_sample_ms)*0.001,nominal*0.6,nominal*1.6)
-		remote_blend_duration=lerpf(remote_blend_duration,interval,0.35)
-		remote_sample_ms=now
-		remote_blend_from=position
-		remote_blend_yaw=actor.rotation.y
-		remote_blend_elapsed=0.0
-		# Mounting, falling and real teleports use the original pose path;
-		# locomotion samples are interpolated without speculative extrapolation.
-		remote_blend_active=int(value[4])==0 and int(snapshot[4])==0 and int(value[11])==0 and int(snapshot[11])==0 and position.distance_to(target)<=3.0
-	elif npc and local_npc:
-		remote_sample_ms=-1
-		remote_blend_active=false
+		position=Vector3(float(value[0]),float(value[1]),float(value[2]))
+		actor.rotation.y=float(value[3])
+	if not direct and (sample_ms>=0 or value!=snapshot or motion_buffer.samples.is_empty()):
+		motion_buffer.push(value,sample_ms,Time.get_ticks_msec(),NPC_SAMPLE_INTERVAL if npc else PLAYER_SAMPLE_INTERVAL)
 	snapshot = value
 	if npc:
 		return
@@ -130,18 +113,21 @@ func _process(dt: float) -> void:
 	if snapshot.size() != 19:
 		return
 	var k := 1.0 - exp(-dt * 14.0)
+	var buffered_speed: float=float(snapshot[16])
 	var desired := Vector3(float(snapshot[0]), float(snapshot[1]), float(snapshot[2]))
 	if npc and local_npc:
 		position = desired
 		actor.rotation.y = float(snapshot[3])
-	elif remote_blend_active:
-		remote_blend_elapsed+=dt
-		var weight:=clampf(remote_blend_elapsed/maxf(0.01,remote_blend_duration),0.0,1.0)
-		position=remote_blend_from.lerp(desired,weight)
-		actor.rotation.y=lerp_angle(remote_blend_yaw,float(snapshot[3]),weight)
 	else:
-		position = desired if position.distance_to(desired) > 3.0 else position.lerp(desired, k)
-		actor.rotation.y = lerp_angle(actor.rotation.y, float(snapshot[3]), k)
+		var pose: Dictionary=motion_buffer.sample_pose(dt,Time.get_ticks_msec())
+		if not pose.is_empty():
+			desired=pose.p
+			buffered_speed=float(pose.get("speed",buffered_speed))
+		var yaw: float=float(pose.get("yaw",snapshot[3]))
+		# Keep catch-up corrections bounded even after a long interruption.
+		# A true respawn may need a longer correction; never snap on packet loss.
+		position=position.move_toward(desired,maxf(0.0,minf(dt,0.10))*12.0)
+		actor.rotation.y=lerp_angle(actor.rotation.y,yaw,k)
 	var muscles: Array = snapshot[13]
 	var style := int(snapshot[14])
 	if style != last_style:
@@ -152,7 +138,7 @@ func _process(dt: float) -> void:
 	var height_value := float(snapshot[6])
 	var blend_value := float(snapshot[12])
 	var airborne := float(snapshot[15])
-	var speed_value := float(snapshot[16])
+	var speed_value := buffered_speed
 	if npc or not snapshot.is_empty():
 		# Smooth continuous pose channels between network samples. Reset only
 		# on real exercise/mount transitions; never interpolate the -1 sentinel.
@@ -240,7 +226,7 @@ func set_social(data: Dictionary,show_actor: bool=true) -> void:
 	if is_instance_valid(social_prop) and (not visible or str(data.get("phase",""))!="social"):
 		social_prop.hide()
 
-func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false, refresh_metadata: bool = true, strength_ratio: float = 1.65) -> void:
+func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false, refresh_metadata: bool = true, strength_ratio: float = 1.65, sample_ms: int=-1, stream_epoch: int=-1) -> void:
 	if not npc:
 		actor.anatomical_model.parallel_pose=preload("res://body_pose_solver.gd").enabled()
 		actor.anatomical_model.parallel_tissue=OS.get_cmdline_user_args().has("--experimental-workers") and not OS.has_feature("web") and DisplayServer.get_name()!="headless" and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-tissue")
@@ -251,7 +237,7 @@ func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, dir
 	if not is_equal_approx(last_bench_weight,weight):
 		last_bench_weight=weight
 		actor.set_bench_stack(null,weight)
-	set_snapshot(value,"npc")
+	set_snapshot(value,"npc",sample_ms,stream_epoch)
 	if not refresh_metadata and not tag.text.is_empty():
 		return
 	var activity := ""

@@ -897,7 +897,7 @@ func _process(delta: float) -> void:
 			add_child(remote)
 			remote_players[id] = remote
 		remote_players[id].visible = arena.player_slot(str(id))<0
-		remote_players[id].set_snapshot(online_connection.players[id], str(id))
+		remote_players[id].set_snapshot(online_connection.players[id], str(id),int(online_connection.player_sample_ms.get(id,-1)))
 		remote_players[id].set_outfit(online_connection.outfits.get(id,[]))
 		remote_players[id].set_motion(online_connection.player_motion.get(id,{}))
 		remote_players[id].actor.anatomical_model.set_face_damage(online_connection.player_motion.get(id,{}).get("face_damage",[]))
@@ -908,7 +908,7 @@ func _process(delta: float) -> void:
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
 	var walking := net_walk_speed if not combat.active and not mounted and not wardrobe_open and not record_book.visible and not visual_settings.visible and not npc_dialogue.visible and not (is_instance_valid(league_menu) and league_menu.visible) and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
-	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"strength_ratio":visual_strength_ratio(),"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock,"gait_fatigue":clampf(max_fatigue()/100.0,0.0,1.0),"walk_style":walk_style_id,"run_style":run_style_id,"height_cm":height_cm,"physique":Physique.packet(physique,local_pump,skin_sweat),"face_damage":face_damage.duplicate()}, "state": [
+	online_connection.send({"type": "state", "sample_ms":Time.get_ticks_msec(), "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"strength_ratio":visual_strength_ratio(),"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock,"gait_fatigue":clampf(max_fatigue()/100.0,0.0,1.0),"walk_style":walk_style_id,"run_style":run_style_id,"height_cm":height_cm,"physique":Physique.packet(physique,local_pump,skin_sweat),"face_damage":face_damage.duplicate()}, "state": [
 		p.x, p.y, p.z, wrapf(combat.network_yaw(), -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
 		mass, grip, int(bench_failed), clampf(mount_blend, 0.0, 1.0), growth,

@@ -202,6 +202,32 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
             self.world.peers.clear()
             self.world.peer_transports.clear()
 
+    async def test_snapshot_mailbox_coalesces_slow_peer_without_blocking_fast_peer(self):
+        slow, fast = Mock(closed=False), Mock(closed=False)
+        release = asyncio.Event()
+        async def blocked_send(payload):
+            await release.wait()
+        slow.send_str = AsyncMock(side_effect=blocked_send)
+        fast.send_str = AsyncMock()
+        self.world.peers.update(host=slow, guest=fast)
+        try:
+            self.world.queue_snapshot({"type":"state","role":"guest","revision":1})
+            await asyncio.sleep(.01)
+            for revision in range(2, 40):
+                self.world.queue_snapshot({"type":"state","role":"guest","revision":revision})
+            await asyncio.sleep(.02)
+            self.assertEqual(json.loads(fast.send_str.await_args.args[0])["revision"],39)
+            self.assertEqual(len(self.world.snapshot_pending["host"]),1)
+            release.set()
+            await asyncio.sleep(.02)
+            self.assertEqual(json.loads(slow.send_str.await_args.args[0])["revision"],39)
+            self.assertLessEqual(slow.send_str.await_count,2)
+        finally:
+            release.set()
+            await self.world.stop_snapshots("host")
+            await self.world.stop_snapshots("guest")
+            self.world.peers.clear()
+
     async def test_delayed_snapshot_does_not_disconnect_guest(self):
         slow = Mock(closed=False)
         slow.send_str = AsyncMock(side_effect=asyncio.TimeoutError)

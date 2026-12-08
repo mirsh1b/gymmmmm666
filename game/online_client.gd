@@ -23,6 +23,8 @@ var peer: WebSocketPeer = WebSocketPeer.new()
 var ready_online := false
 var role := ""
 var players: Dictionary = {}
+var player_sample_ms: Dictionary={}
+var npc_sample_ms: int=-1
 var outfits: Dictionary = {}
 var player_plates: Dictionary = {}
 var record_board: Array = []
@@ -159,6 +161,8 @@ func clear_world() -> void:
 	ready_online = false
 	connecting = false
 	players.clear()
+	player_sample_ms.clear()
+	npc_sample_ms=-1
 	player_revisions.clear()
 	arena_revision=-1
 	rack_revision=-1
@@ -411,6 +415,7 @@ func handle_packet(data: Dictionary) -> void:
 			saves = data.get("saves", [null, null, null])
 			confirmed_saves = saves.duplicate(true)
 			players = data.get("players", {})
+			player_sample_ms=data.get("player_sample_ms",{})
 			outfits = data.get("outfits", {})
 			player_plates=data.get("player_plates",{})
 			count = int(data.get("count", 1))
@@ -498,6 +503,7 @@ func handle_packet(data: Dictionary) -> void:
 				npc_talk_replies.clear()
 			npc_epoch = epoch
 			npc_sequence = sequence
+			npc_sample_ms=int(data.get("sample_ms",-1))
 			npc_owner = str(data.get("owner",""))
 			npc_profiles = data.get("profiles",[])
 			npc_states = data.get("states",[])
@@ -519,6 +525,7 @@ func handle_packet(data: Dictionary) -> void:
 			var snapshot = data.get("state")
 			if snapshot is Array and snapshot.size()==19 and accept_player_revision(data,id) and id!=role:
 				players[id] = snapshot
+				player_sample_ms[id]=int(data.get("sample_ms",-1))
 				outfits[id] = data.get("outfit",[])
 				player_plates[id]=data.get("plates",null)
 				player_stations[id]=int(data.get("station",-1))
@@ -526,6 +533,7 @@ func handle_packet(data: Dictionary) -> void:
 		"left":
 			if not accept_player_revision(data,str(data.get("role",""))): return
 			players.erase(str(data.get("role", "")))
+			player_sample_ms.erase(str(data.get("role","")))
 			outfits.erase(str(data.get("role", "")))
 			player_plates.erase(str(data.get("role","")))
 			player_stations.erase(str(data.get("role","")))
