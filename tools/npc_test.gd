@@ -3,6 +3,7 @@ const Train = preload("res://npc_training.gd")
 const Crowd = preload("res://npc_crowd.gd")
 const Remote = preload("res://remote_athlete.gd")
 const Balance = preload("res://training_balance.gd")
+const Dialogue = preload("res://npc_dialogue.gd")
 var failures := 0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -92,6 +93,28 @@ func _run() -> void:
 	check(remote.visual_height>0.0 and remote.visual_height<1.0,"Network pose interpolates")
 	remote.queue_free()
 	await process_frame
+	var speaker: Dictionary=Train.create_roster()[0]
+	var own := {"0:0:0":4.0,"0:20:0":99.0,"6:100":3.0}
+	check(Dialogue.record_answer(speaker).contains("нет записанных"),"No fabricated records")
+	speaker.records={"0:0:0":5.0,"0:20:1":6.0,"6:100":2.0}
+	var compared := Dialogue.compare_answer(speaker,own)
+	check(compared.contains("Мои победы: 1 · твои: 1 · ничьи: 0"),"Compare matching weights and grips only")
+	check(not compared.contains("99 повт."),"Different grips excluded")
+	check(Dialogue.record_answer(speaker).contains("5 повт."),"Actual record shown")
+	check(Dialogue.stats_answer(speaker).contains("Вес тела: 50.0"),"Real athlete stats shown")
+	var panel := Dialogue.new()
+	root.add_child(panel)
+	panel.open_for(0,func(): return {"profile":speaker,"state":snapshot},own)
+	check(panel.visible and panel.heading.text==speaker.name,"Dialogue opens with name")
+	panel.ask("records")
+	check(panel.response.text.contains("5 повт."),"Record question renders")
+	speaker.records["0:0:0"]=9.0
+	panel.ask("records")
+	check(panel.response.text.contains("9 повт."),"Question uses latest record")
+	panel.close_dialogue()
+	check(not panel.visible and panel.target_id==-1,"Dialogue closes cleanly")
+	panel.queue_free()
+	await process_frame
 	if failures==0:
-		print("NPC training tests OK")
+		print("NPC training and dialogue tests OK")
 	quit(0 if failures==0 else 1)

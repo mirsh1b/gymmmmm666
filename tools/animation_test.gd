@@ -132,7 +132,7 @@ func _run() -> void:
 	# Sample all exercises, all pull-up grips and the three physique stages.
 	for stage in [0.0,0.5,1.0]:
 		growth = [stage,stage,stage,stage,stage,stage]
-		for exercise in [0,1,2,3,4,5,6,10,11,12,13,14,15,16,17,18,19]:
+		for exercise in [0,1,2,3,4,5,6,10,11,12,13,14,15,16,17,18,19,20,21]:
 			for grip in range(3 if exercise==0 else 1):
 				a.walk(0.0,0.0,growth)
 				for frame in range(13):
@@ -154,9 +154,9 @@ func _run() -> void:
 							var mid: Vector3 = model.rig.get_bone_pose_position(first+1)
 							var end: Vector3 = model.rig.get_bone_pose_position(first+2)
 							check((mid-start).normalized().dot((end-mid).normalized())>0.96,"Full hold has bent limbs: "+str(exercise)+"/"+str(first))
-				if exercise in [10,11,12,13,14,15,16,17,18,19,2]:
+				if exercise in [10,11,12,13,14,15,16,17,18,19,20,21,2]:
 					for first in [2,8]:
-						if exercise==19 and first==2:
+						if exercise==21 or (exercise==19 and first==2):
 							continue
 						var upper: Vector3 = model.rig.get_bone_pose_position(first+1)-model.rig.get_bone_pose_position(first)
 						var lower: Vector3 = model.rig.get_bone_pose_position(first+2)-model.rig.get_bone_pose_position(first+1)
@@ -167,13 +167,22 @@ func _run() -> void:
 							check(model.rig.get_bone_pose_position(foot).y>0.05,"Floor hold foot underground")
 					if exercise==16:
 						check(Vector3(a.last_pose["hip"]).y>Vector3(a.last_pose["shoulder"]).y+0.46,"Handstand not inverted")
-					if exercise in [13,15,16]:
+					if exercise in [13,15,16,20,21]:
 						for first in [5,11]:
 							var upper: Vector3 = model.rig.get_bone_pose_position(first+1)-model.rig.get_bone_pose_position(first)
 							var lower: Vector3 = model.rig.get_bone_pose_position(first+2)-model.rig.get_bone_pose_position(first+1)
 							check(upper.normalized().dot(lower.normalized())>0.96,"Straight leg hold bent: "+str(exercise))
 					if exercise==13:
 						check(Vector3(a.last_pose["ankles"][0]).distance_to(Vector3(a.last_pose["ankles"][1]))>1.0,"Straddle is too narrow")
+					if exercise==20:
+						check(Vector3(a.last_pose["hip"]).z>Vector3(a.last_pose["shoulder"]).z+0.46,"Flag not extended sideways")
+						check(Vector3(a.last_pose["hands"][0]).y>Vector3(a.last_pose["hands"][1]).y,"Flag hands are crossed")
+					if exercise==21:
+						for entry in range(21):
+							a.pose(21,0.0,0.0,float(entry)/20.0,0.0,growth)
+							check_rig(a)
+							for hand in range(2):
+								check(model.last_target_errors[hand]<0.008,"Front pull entry lost grip")
 					if exercise in [2,17,18,19]:
 						check(Vector3(a.last_pose["shoulder"]).y>3.10,"Muscle-up support too low")
 					for frame in range(20,-1,-1):

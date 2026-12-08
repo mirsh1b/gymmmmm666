@@ -598,6 +598,54 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		# the entire length of the body.
 		if exercise!=3:
 			head += Vector3(0,0.030*lift,0)
+	elif exercise==20:
+		# Sideways lever on the existing left upright. The left arm pulls
+		# above the shoulder and the right arm pushes below it; no crossed arms.
+		var q: float = smoothstep(0.0,1.0,p)
+		var angle: float = q*PI*0.5*clampf(form,0.0,1.0)
+		var axis := Vector3(0,-cos(angle),sin(angle))
+		pose_twist = PI*0.5
+		var up: Vector3 = -axis
+		var right: Vector3 = Vector3.RIGHT.rotated(up,pose_twist)
+		var reach: float = 0.524
+		var width: float = 0.192
+		var palm: float = 0.153
+		if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+			anatomical_model.update_growth(muscles)
+			reach = anatomical_model.bone_length(2)+anatomical_model.bone_length(3)-0.002
+			width = absf(anatomical_model.rest_a[2].x)
+			palm = anatomical_model.bone_length(4)
+		var center_y: float = 1.60
+		var max_z: float = 1.0
+		for side in [-1,1]:
+			var sign_x: float = float(side)
+			var direction := Vector3(0,-sign_x*0.65,-0.76).normalized()
+			var normal: Vector3 = (Vector3.FORWARD-direction*Vector3.FORWARD.dot(direction)).normalized()
+			var wrist: Vector3 = Vector3(-1.22,center_y-sign_x*0.35,0)-direction*palm*0.52-normal*0.075
+			var socket: Vector3 = right*sign_x*width
+			var dy: float = wrist.y-center_y-socket.y
+			var dz: float = sqrt(maxf(0.0,reach*reach-dy*dy))
+			max_z = minf(max_z,wrist.z-socket.z+dz)
+		shoulder = Vector3(-1.22,center_y,lerpf(minf(0.30,max_z),max_z,q))
+		hip = shoulder+axis*0.475486
+		var links: Vector2 = hold_leg_lengths(muscles)
+		knee = hip+axis*links.x
+		ankle = hip+axis*(links.x+links.y-0.003)
+		head = shoulder-axis*0.275
+	elif exercise==21:
+		# Enter the horizontal position with form, then pull without
+		# changing the hip/leg line or the fixed crossbar grip.
+		var q: float = smoothstep(0.0,1.0,p)
+		var angle: float = smoothstep(0.0,1.0,clampf(form,0.0,1.0))*PI*0.5
+		var axis := Vector3(0,-cos(angle),-sin(angle))
+		var z: float = lerpf(0.14,0.22,q)
+		var low: float = hold_shoulder_y(hand_width,z,muscles)
+		shoulder = Vector3(0,lerpf(low,2.50,q),z)
+		hip = shoulder+axis*0.475486
+		var links: Vector2 = hold_leg_lengths(muscles)
+		knee = hip+axis*links.x
+		ankle = hip+axis*(links.x+links.y-0.003)
+		head = shoulder-axis*0.275+Vector3(0,0.035*sin(angle),0)
 	elif exercise in Balance.FLOOR_STATICS:
 		# Start with planted palms; transition from a supported crouch/pike
 		# into a real locked-arm balance. The shoulders stay within IK reach.
@@ -695,6 +743,8 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		var offset := Vector3(sign_x*0.112,0,0)
 		if exercise==6:
 			offset.x *= 1.7
+		if exercise==20:
+			offset = offset.rotated((shoulder-hip).normalized(),pose_twist)
 		if exercise in [10,11,12,13]:
 			var links: Vector2 = hold_leg_lengths(muscles)
 			var axis: Vector3 = leg_axis
@@ -750,7 +800,9 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		else:
 			knees.append(knee+offset)
 			ankles.append(ankle+offset)
-		if exercise==19 and side==-1:
+		if exercise==20:
+			hands.append(Vector3(-1.22,1.60-sign_x*0.35,0))
+		elif exercise==19 and side==-1:
 			# The unused arm balances the torso instead of gripping air.
 			var sweep: float = sin(p*PI)
 			hands.append(shoulder+Vector3(-0.40-0.09*sweep,-0.31+0.13*sweep,-0.06-0.16*sweep))

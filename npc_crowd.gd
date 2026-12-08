@@ -367,3 +367,35 @@ func step(dt: float, humans: Array) -> void:
 	elif not online and save_clock>=10.0:
 		save_clock=0.0
 		persist()
+
+# A dialogue reads the same authoritative roster that drives visible actors.
+func conversation_data(id: int) -> Dictionary:
+	if id<0 or id>=actors.size() or not is_instance_valid(actors[id]):
+		return {}
+	var roster: Array=profiles
+	if online:
+		if not is_instance_valid(owner_game.online_connection) or not owner_game.online_connection.ready_online:
+			return {}
+		if not authority:
+			roster=owner_game.online_connection.npc_profiles
+	if not valid_profiles(roster) or id>=roster.size():
+		return {}
+	var state: Array=actors[id].snapshot
+	if state.size()!=19:
+		return {}
+	return {"profile":roster[id],"state":state}
+
+func can_converse(id: int,point: Vector3,radius: float=2.4) -> bool:
+	return not conversation_data(id).is_empty() and actors[id].position.distance_to(point)<=radius
+
+func nearest_conversation(point: Vector3,radius: float=2.4) -> int:
+	var nearest := -1
+	var best := radius
+	for id in range(actors.size()):
+		if conversation_data(id).is_empty():
+			continue
+		var distance: float=actors[id].position.distance_to(point)
+		if distance<=best:
+			nearest=id
+			best=distance
+	return nearest

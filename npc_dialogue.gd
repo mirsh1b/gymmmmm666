@@ -1,0 +1,262 @@
+extends Control
+# Read-only conversations: no fake records, no training rewards, no network side effects.
+const Train = preload("res://npc_training.gd")
+const Book = preload("res://record_book.gd")
+const Balance = preload("res://training_balance.gd")
+const Progression = preload("res://progression.gd")
+const MUSCLES = ["Спина","Грудь","Плечи","Сгибатели рук","Трицепсы","Кор"]
+const TOPICS = [
+	["records","Какие у тебя рекорды?"],
+	["compare","Сравним наши результаты"],
+	["training","Что сегодня качаешь?"],
+	["stats","Как твои успехи?"],
+	["goal","Какая у тебя следующая цель?"],
+	["advice","Дай совет по тренировкам"],
+	["chat","Как дела?"]
+]
+const ADVICE = [
+	"Я пока учусь. Сначала чистые повторения со своим весом, потом уже добавляй нагрузку. Если хват заканчивается, лучше отдохнуть.",
+	"Для выходов и трюков нужны тяга, хват и взрывная сила. Начинай с контролируемых подтягиваний и виса. В переднем висе переходи к сложной позиции только после уверенного удержания простой.",
+	"Перед тяжёлым жимом восстанови грудь и трицепсы. Чередуй лёгкие и тяжёлые подходы, а новый вес проверяй небольшими шагами. На пределе скорость подъёма падает.",
+	"Мне важнее чистый объём работы, чем любой ценой большой вес. Следи за усталостью отдельных мышц и чередуй тягу с жимом.",
+	"Не зацикливайся на одном движении. Тяга, жим, хват и статика развивают разные качества. Смотри на подсказки готовности и не забывай отдыхать."
+]
+const SPECIALTIES = [[1,9,0,5,10],[0,2,7,8,4,10,11,12,13,17,18,19],[6,5,1],[1,5,0,6,14,15],[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]]
+var target_id := -1
+var source: Callable
+var player_records: Dictionary = {}
+var heading: Label
+var subtitle: Label
+var response: Label
+var scroll: ScrollContainer
+var current_topic := "hello"
+var chat_index := 0
+
+func make_label(parent: Node,value: String,size: int,color: Color=Color.WHITE) -> Label:
+	var item := Label.new()
+	item.text=value
+	item.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	item.add_theme_font_size_override("font_size",size)
+	item.add_theme_color_override("font_color",color)
+	parent.add_child(item)
+	return item
+
+func make_button(parent: Node,value: String,callback: Callable) -> Button:
+	var item := Button.new()
+	item.text=value
+	item.custom_minimum_size.y=38
+	item.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	item.focus_mode=Control.FOCUS_NONE
+	item.pressed.connect(callback)
+	parent.add_child(item)
+	return item
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter=Control.MOUSE_FILTER_STOP
+	var shade := ColorRect.new()
+	add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.color=Color(0,0,0,0.65)
+	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var shell := PanelContainer.new()
+	add_child(shell)
+	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shell.anchor_left=0.15
+	shell.anchor_right=0.85
+	shell.anchor_top=0.09
+	shell.anchor_bottom=0.91
+	var style := StyleBoxFlat.new()
+	style.bg_color=Color("#101010")
+	style.border_color=Color("#505050")
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(12)
+	style.content_margin_left=22
+	style.content_margin_right=22
+	style.content_margin_top=16
+	style.content_margin_bottom=16
+	shell.add_theme_stylebox_override("panel",style)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation",10)
+	shell.add_child(body)
+	var header := HBoxContainer.new()
+	body.add_child(header)
+	var identity := VBoxContainer.new()
+	identity.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	header.add_child(identity)
+	make_label(identity,"РАЗГОВОР В ПАРКЕ",12,Color("#a3a3a3"))
+	heading=make_label(identity,"Спортсмен",27)
+	subtitle=make_label(identity,"",14,Color("#bdbdbd"))
+	var close := make_button(header,"Пока [G / Esc]",close_dialogue)
+	close.size_flags_horizontal=Control.SIZE_SHRINK_END
+	body.add_child(HSeparator.new())
+	scroll=ScrollContainer.new()
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(scroll)
+	response=make_label(scroll,"",17,Color("#eeeeee"))
+	response.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var choices := GridContainer.new()
+	choices.columns=2
+	choices.add_theme_constant_override("h_separation",8)
+	choices.add_theme_constant_override("v_separation",6)
+	body.add_child(choices)
+	for topic in TOPICS:
+		make_button(choices,str(topic[1]),ask.bind(str(topic[0])))
+	make_button(choices,"До встречи!",close_dialogue)
+	make_label(body,"Ответы основаны на настоящих данных NPC. Парк продолжает жить во время разговора.",12,Color("#999999"))
+	hide()
+
+func open_for(id: int,provider: Callable,own_records: Dictionary) -> void:
+	target_id=id
+	source=provider
+	player_records=own_records
+	chat_index=0
+	show()
+	ask("hello")
+
+func close_dialogue() -> void:
+	target_id=-1
+	source=Callable()
+	player_records={}
+	hide()
+
+func ask(topic: String) -> void:
+	if not source.is_valid():
+		close_dialogue()
+		return
+	var data: Dictionary=source.call()
+	if data.is_empty():
+		close_dialogue()
+		return
+	var p: Dictionary=data.profile
+	var state: Array=data.state
+	var role := clampi(int(p.get("style",0)),0,Train.STYLES.size()-1)
+	heading.text=str(p.get("name","Спортсмен"))
+	subtitle.text=str(Train.STYLES[role])+" · "+activity(state)
+	current_topic=topic
+	response.text=answer(p,state,player_records,topic,chat_index)
+	if topic=="chat":
+		chat_index+=1
+	scroll.scroll_vertical=0
+
+static func weight_text(row: Dictionary) -> String:
+	var kg := float(row.kg)
+	var ex := int(row.ex)
+	var detail := "%.1f кг" % kg if ex==6 else ("свой вес" if kg==0.0 else "+%.1f кг" % kg)
+	if ex==0:
+		detail+=" · "+str(Book.GRIPS[int(row.grip)])
+	return detail
+
+static func result_text(ex: int,value: float) -> String:
+	return "%.1f с" % (floorf(value*10.0)/10.0) if Train.is_hold(ex) else "%d повт." % floori(value)
+
+static func activity(state: Array) -> String:
+	if state.size()!=19:
+		return "отдых"
+	if int(state[11])==1:
+		return "восстанавливается после неудачи"
+	if int(state[4])==1:
+		var ex := clampi(int(state[5]),0,Book.EXERCISES.size()-1)
+		return str(Book.EXERCISES[ex])+" · "+weight_text({"ex":ex,"kg":float(state[9]),"grip":int(state[10])})
+	return "идёт к снаряду" if float(state[16])>0.1 else "отдыхает"
+
+static func key(row: Dictionary) -> String:
+	return "%d:%d:%d" % [int(row.ex),roundi(float(row.kg)*2.0),int(row.grip)]
+
+static func record_answer(p: Dictionary) -> String:
+	var rows := Book.record_rows(p.get("records",{}))
+	if rows.is_empty():
+		return "Пока нет записанных рекордов. Только начинаю собирать результаты!"
+	var lines := PackedStringArray(["Вот мои личные рекорды (%d):" % rows.size(),""])
+	for row in rows:
+		var ex := int(row.ex)
+		lines.append("%s · %s — %s" % [Book.EXERCISES[ex],weight_text(row),result_text(ex,float(row.value))])
+	return "\n".join(lines)
+
+static func compare_answer(p: Dictionary,own: Dictionary) -> String:
+	var other := Book.record_rows(p.get("records",{}))
+	var yours := {}
+	for row in Book.record_rows(own):
+		yours[key(row)]=row
+	var lines := PackedStringArray()
+	var wins := 0
+	var losses := 0
+	var ties := 0
+	for row in other:
+		var id := key(row)
+		if not yours.has(id):
+			continue
+		var ex := int(row.ex)
+		var a := float(row.value)
+		var b := float(yours[id].value)
+		if absf(a-b)<(0.1 if Train.is_hold(ex) else 0.5):
+			ties+=1
+		elif a>b:
+			wins+=1
+		else:
+			losses+=1
+		lines.append("%s · %s\n    Я: %s  /  Ты: %s" % [Book.EXERCISES[ex],weight_text(row),result_text(ex,a),result_text(ex,b)])
+	if lines.is_empty():
+		return "Пока у нас нет общих результатов с одинаковым весом и хватом. Запишем свои рекорды и сравним позже!"
+	return "Мои победы: %d · твои: %d · ничьи: %d\nСравниваем только одинаковые упражнения, веса и хваты.\n\n%s" % [wins,losses,ties,"\n\n".join(lines)]
+
+static func stats_answer(p: Dictionary) -> String:
+	var lines := PackedStringArray(["Вес тела: %.1f кг" % Train.mass(p),"Чистые подходы: %d · тренировочное время: %.1f мин" % [int(p.get("sets",0)),float(p.get("training",0.0))/60.0],"Неудачные подходы: %d · падения: %d" % [int(p.get("failures",0)),int(p.get("deaths",0))],"Хват: %.1f · выносливость хвата: %.1f · взрывная сила: %.1f" % [float(p.grip),float(p.grip_endurance),float(p.power)],"","Мышцы — сила / выносливость / рост / усталость"])
+	for i in range(6):
+		lines.append("%s: %.0f / %.0f / %.1f%% / %.0f%%" % [MUSCLES[i],float(p.strength[i]),float(p.endurance[i]),float(p.growth[i])*100.0,float(p.fatigue[i])])
+	var mastery: Array=p.get("mastery",[])
+	var best := -1
+	var amount := 0.0
+	for i in range(mini(mastery.size(),Book.EXERCISES.size())):
+		if float(mastery[i])>amount:
+			best=i
+			amount=float(mastery[i])
+	if best>=0:
+		lines.append("\nЛучше всего освоено: %s (%.0f%%)" % [Book.EXERCISES[best],amount])
+	return "\n".join(lines)
+
+static func next_goal(p: Dictionary) -> String:
+	var role := clampi(int(p.get("style",0)),0,SPECIALTIES.size()-1)
+	var records: Dictionary=p.get("records",{})
+	var done := Progression.completed(records)
+	for id in Progression.PRIORITY:
+		for path in Progression.PATHS:
+			for node in path[1]:
+				if node[0]!=id or bool(done.get(id,false)) or int(node[2]) not in SPECIALTIES[role]:
+					continue
+				var ready := true
+				for dep in node[5]:
+					if not bool(done.get(dep,false)):
+						ready=false
+				if ready:
+					var ex := int(node[2])
+					return "Хочу выполнить: %s. Сейчас мой лучший подход на этом весе или выше — %s." % [str(node[1]),result_text(ex,Progression.best(records,ex,float(node[3])))]
+	return "Следующая цель — "+Progression.recommended(records)+"."
+
+static func answer(p: Dictionary,state: Array,own: Dictionary,topic: String,chat_turn: int=0) -> String:
+	var role := clampi(int(p.get("style",0)),0,Train.STYLES.size()-1)
+	match topic:
+		"records": return record_answer(p)
+		"compare": return compare_answer(p,own)
+		"stats": return stats_answer(p)
+		"goal": return next_goal(p)
+		"advice": return str(ADVICE[role])
+		"training":
+			if state.size()==19 and int(state[4])==1 and int(state[11])==0:
+				var ex := clampi(int(state[5]),0,Book.EXERCISES.size()-1)
+				var value := float(state[18]) if Train.is_hold(ex) else float(state[17])
+				return "Сейчас делаю: %s. Уже %s. Смотрю на запас сил, а не только на число повторений." % [activity(state),result_text(ex,value)]
+			if state.size()==19 and int(state[11])==1:
+				return "Неудачный подход. Сначала восстановлюсь, потом попробую снова."
+			return "Сейчас %s. В моей программе в основном: %s." % [activity(state),["базовые движения","турник, статика и трюки","жим и силовые подходы","объёмные подходы на разные мышцы","разные упражнения, без перекоса"][role]]
+		"chat":
+			var tired := float(p.get("grip_fatigue",0.0))
+			for f in p.fatigue:
+				tired=maxf(tired,float(f))
+			if tired>=55.0:
+				return "Подзабился сегодня. Сейчас бы восстановиться, а потом продолжить."
+			var replies := ["Нормально, тренировку продолжаю. Удачи тебе с подходами!","В этом дворе хорошо заниматься. Интересно, кто из нас первым поставит следующий рекорд.","Не спешу. Главное — чистые повторения и регулярность."]
+			return str(replies[chat_turn%replies.size()])
+		_:
+			return "Привет! Я %s, %s. %s" % [str(p.get("name","спортсмен")),str(Train.STYLES[role]).to_lower(),"Я сейчас в подходе, но можешь посмотреть мои результаты." if state.size()==19 and int(state[4])==1 else "Что хочешь узнать?"]

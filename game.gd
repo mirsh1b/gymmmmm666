@@ -7,6 +7,9 @@ const OnlineClient = preload("res://online_client.gd")
 const RemoteAthlete = preload("res://remote_athlete.gd")
 const NPCCrowd = preload("res://npc_crowd.gd")
 var npc_crowd: NPCCrowd
+const NPCDialogue = preload("res://npc_dialogue.gd")
+var npc_dialogue: NPCDialogue
+var talk_button: Button
 const Athlete = preload("res://athlete.gd")
 const HeadAccessories = preload("res://head_accessories.gd")
 const Progression = preload("res://progression.gd")
@@ -17,7 +20,7 @@ const SaveSlots = preload("res://save_slots.gd")
 const PASSIVE_RECOVERY = 1.5
 const REST_RECOVERY = 5.0
 const CONTROL_INTERVAL = 0.65
-const NAMES = ["Подтягивания", "Отжимания", "Выход на две силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках", "Выход через одну", "Выход с раскачкой", "Выход на одной руке"]
+const NAMES = ["Подтягивания", "Отжимания", "Выход на две силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках", "Выход через одну", "Выход с раскачкой", "Выход на одной руке", "Флажок", "Подтягивания в переднем висе"]
 const GRIPS = ["Обычный", "Широкий", "На бицепс"]
 const Stations = preload("res://station_layout.gd")
 const MUSCLES = ["Спина", "Грудь", "Плечи", "Сгибатели рук", "Трицепсы", "Кор"]
@@ -41,7 +44,9 @@ const HINTS = [
 	"Пробел — выйди в стойку. Shift — корректируй баланс до потери формы.",
 	"Пробел — тяни, Shift — сначала переведи один локоть, затем дожим двумя руками.",
 	"Пробел — накопи раскачку и тяни. Shift в момент перехода, затем дожим.",
-	"Пробел — тяга одной рукой. Shift точно в зоне перехода. Свободная рука не помогает."
+	"Пробел — тяга одной рукой. Shift точно в зоне перехода. Свободная рука не помогает.",
+	"Пробел — подними тело боком на стойке турника. Shift — сохраняй горизонталь.",
+	"Пробел — войди в передний вис, затем тяни к перекладине. Shift — держи корпус. Отпусти пробел для опускания."
 ]
 var slot_index := -1
 var save_store: SaveSlots = SaveSlots.new()
@@ -81,8 +86,8 @@ var tree_panel: Control
 var tree_columns: HBoxContainer
 var last_t := false
 var records: Dictionary = {}
-var mastery: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-var mastered: Array = [false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false]
+var mastery: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var mastered: Array = [false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]
 var station := -1
 var station_id := -1
 var slip_origin := Vector3.ZERO
@@ -242,6 +247,8 @@ func weights(phase: int = -1) -> Array:
 			return [0.10,0.55,0.48,0.12,0.98,0.45] if (transitioned if phase == -1 else phase == 1) else [1.0,0.04,0.45,0.88,0.06,0.75]
 		19:
 			return [0.20,0.70,0.85,0.30,1.0,0.80] if (transitioned if phase == -1 else phase == 1) else [1.0,0.08,0.75,1.0,0.10,0.85]
+		20: return [0.85,0.20,1.0,0.50,0.80,1.0]
+		21: return [1.0,0.05,0.70,0.88,0.10,1.0]
 		3: return [0.18, 0.01, 0.22, 0.08, 0.01, 1.0]
 		4,10,11,12,13: return [1.0, 0.05, 0.60, 0.35, 0.10, 0.86]
 		14,15: return [0.16, 0.77, 1.0, 0.30, 0.75, 0.90]
@@ -296,11 +303,13 @@ func demand(phase: int = -1) -> float:
 		14: required = 25.0
 		15: required = 59.0
 		16: required = 25.0
+		20: required = 58.0
+		21: required = 78.0
 	return required * (1.0 + (body_mass() - 50.0) / 105.0 + mass / 50.0)
 
 # Grip is independent of the six muscle channels used by the body model.
 func uses_grip() -> bool:
-	return exercise in [0,2,3,4,7,8,9,10,11,12,13,17,18,19]
+	return exercise in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21]
 
 func grip_load() -> float:
 	var multiplier := 1.0
@@ -310,6 +319,8 @@ func grip_load() -> float:
 		17: multiplier = 0.90 if transitioned else 1.10 + 0.08 * maxf(velocity,0.0)
 		18: multiplier = 0.85 if transitioned else 1.18 + 0.12 * maxf(velocity,0.0)
 		19: multiplier = 1.45 if transitioned else 1.80 + 0.10 * maxf(velocity,0.0)
+		20: multiplier = 1.30
+		21: multiplier = 1.24 + 0.08*maxf(velocity,0.0)
 		3: multiplier = 1.06
 		4,13: multiplier = 1.17
 		10,11: multiplier = 1.08
@@ -499,7 +510,7 @@ func nearby_station_hint(id: int) -> String:
 
 func station_options() -> Array:
 	match station:
-		0: return [9,0,2,3,4,7,8,10,11,12,13,17,18,19]
+		0: return [9,0,2,3,4,7,8,10,11,12,13,17,18,19,20,21]
 		1: return [1,14,15,16]
 		5: return [5]
 		6: return [6]
@@ -632,6 +643,10 @@ func _process(delta: float) -> void:
 			humans.append(station_id)
 		npc_crowd.step(delta,humans)
 		update_racks()
+		if npc_dialogue.visible and not npc_crowd.can_converse(npc_dialogue.target_id,athlete.position,3.8):
+			npc_dialogue.close_dialogue()
+			toast="Спортсмен отошёл. Подойди снова, чтобы поговорить."
+			toast_time=3.0
 	if not is_instance_valid(online_connection):
 		return
 	if is_instance_valid(online_label):
@@ -663,7 +678,7 @@ func _process(delta: float) -> void:
 	var airborne := -1.0
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
-	var walking := net_walk_speed if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and death_time <= 0.0 and slip_time <= 0.0 else 0.0
+	var walking := net_walk_speed if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not npc_dialogue.visible and death_time <= 0.0 and slip_time <= 0.0 else 0.0
 	online_connection.send({"type": "state", "state": [
 		p.x, p.y, p.z, wrapf(athlete.rotation.y, -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
@@ -695,6 +710,16 @@ func _physics_process(delta: float) -> void:
 		if wardrobe_open:
 			athlete.walk(delta,0.0,growth)
 			recover_step(delta)
+		return
+	if npc_dialogue.visible:
+		last_e=Input.is_physical_key_pressed(KEY_E)
+		last_f=Input.is_physical_key_pressed(KEY_F)
+		last_f2=Input.is_physical_key_pressed(KEY_F2)
+		last_j=Input.is_physical_key_pressed(KEY_J)
+		last_t=Input.is_physical_key_pressed(KEY_T)
+		net_walk_speed=0.0
+		athlete.walk(delta,0.0,growth)
+		recover_step(delta)
 		return
 	if visual_settings.visible:
 		last_e = Input.is_physical_key_pressed(KEY_E)
@@ -827,6 +852,19 @@ func muscle_up_min_speed() -> float:
 func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 	var w := weights()
 	var corrected := false
+	# Enter the horizontal front lever before the first pull.
+	if exercise == 21 and form < 0.999 and height <= 0.0 and not reached_top:
+		if effort:
+			var entry_ratio: float = capacity(w)/demand()
+			if entry_ratio < 1.0 and form >= clampf(entry_ratio*0.68,0.06,0.68):
+				fail("Не хватает силы для переднего виса.")
+				return
+			form = minf(1.0,form+dt*clampf(entry_ratio*0.75,0.16,1.1))
+			consume(dt,w,0.8)
+			message = "Вход в передний вис: %d%%" % floori(form*100.0)
+		else:
+			form = move_toward(form,0.0,dt*1.1)
+		return
 	# A kip needs a deliberate wind-up before each ascent. No skill is
 	# awarded for swinging without completing the full repetition.
 	if exercise == 18 and height <= 0.0 and not reached_top and not transitioned and kip_charge < 1.0:
@@ -853,6 +891,11 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 				message = "Нижняя точка. Пробел — дожим."
 		return
 	var ratio := (bench_limit() if exercise == 6 else capacity(w)) / maxf(demand(), 1.0)
+	if exercise == 21 and ratio < 0.95 and (effort or height > 0.0):
+		form = maxf(0.0,form-dt*0.35)
+		if form < 0.90:
+			fail("Потерял горизонталь переднего виса.")
+			return
 	var window: Vector2 = muscle_up_window()
 	if exercise in Balance.MUSCLE_UPS and not transitioned and tap:
 		if height < window.x:
@@ -1015,7 +1058,7 @@ func update_record(value: float) -> void:
 	var key := record_key()
 	records[key] = maxf(float(records.get(key, 0.0)), value)
 	if mass == 0.0:
-		var thresholds := [5.0, 10.0, 1.0, 5.0, 3.0, 5.0, 1.0, 1.0, 1.0, 8.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 1.0, 1.0, 1.0]
+		var thresholds := [5.0, 10.0, 1.0, 5.0, 3.0, 5.0, 1.0, 1.0, 1.0, 8.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 1.0, 1.0, 1.0, 5.0, 1.0]
 		if value >= thresholds[exercise]:
 			mastered[exercise] = true
 
@@ -1056,7 +1099,7 @@ func reset_set() -> void:
 	height = 1.0 if exercise == 5 else 0.0
 	velocity = 0.0
 	sway = 0.0
-	form = 1.0
+	form = 0.0 if exercise == 21 else 1.0
 	reps = 0
 	hold_time = 0.0
 	best_hold = 0.0
@@ -1195,8 +1238,36 @@ func leave_to_menu() -> void:
 	set_physics_process(false)
 	return_to_menu.emit()
 
+func nearby_npc() -> int:
+	if not is_instance_valid(npc_crowd) or mounted or wardrobe_open or death_time>0.0 or slip_time>0.0 or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible:
+		return -1
+	return npc_crowd.nearest_conversation(athlete.position)
+
+func toggle_npc_dialogue() -> void:
+	if npc_dialogue.visible:
+		npc_dialogue.close_dialogue()
+		return
+	var id := nearby_npc()
+	if id<0:
+		if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not visual_settings.visible:
+			toast="Подойди ближе к спортсмену, чтобы поговорить [G]."
+			toast_time=2.5
+		return
+	preview_stage=-1
+	net_walk_speed=0.0
+	npc_dialogue.open_for(id,npc_crowd.conversation_data.bind(id),records)
+
 func _input(event: InputEvent) -> void:
 	if not session_ready:
+		return
+	if npc_dialogue.visible:
+		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_G or event.keycode==KEY_ESCAPE):
+			npc_dialogue.close_dialogue()
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_G:
+		toggle_npc_dialogue()
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_F3 or (visual_settings.visible and event.keycode == KEY_ESCAPE):
@@ -1385,7 +1456,7 @@ func refresh_readiness() -> void:
 		readiness_tip.text = "Есть рекомендуемый запас. Следи за техникой и таймингом."
 	if exercise == 9:
 		readiness_tip.text += " Длительность виса зависит от выносливости хвата."
-	readiness_timing.visible = exercise in [7,8] or exercise in Balance.STATICS or exercise in Balance.MUSCLE_UPS
+	readiness_timing.visible = exercise in [7,8,21] or exercise in Balance.STATICS or exercise in Balance.MUSCLE_UPS
 	readiness_timing_bar.visible = readiness_timing.visible
 	if exercise in [7,8]:
 		if trick_phase == 0:
@@ -1410,6 +1481,9 @@ func refresh_readiness() -> void:
 			var ready: bool = height >= window.x and height <= window.y and velocity >= muscle_up_min_speed()
 			readiness_timing.text = "SHIFT — ПЕРЕХОД!" if ready else "Тяга: %d%% · переход %d–%d%%" % [floori(height*100.0),roundi(window.x*100.0),roundi(window.y*100.0)]
 			readiness_timing_bar.value = clampf(height/window.x*100.0,0.0,100.0)
+	elif exercise == 21:
+		readiness_timing.text = "Горизонталь: %d%% · тяга %d%%" % [floori(form*100.0),floori(height*100.0)]
+		readiness_timing_bar.value = form*100.0
 	elif exercise in Balance.STATICS:
 		readiness_timing.text = "Форма: %d%% · держи выше 90%%" % floori(clampf(form,0.0,1.0)*100.0)
 		readiness_timing_bar.value = clampf(form*100.0,0.0,100.0)
@@ -1593,6 +1667,8 @@ func build_hud() -> void:
 	e.button_up.connect(func(): effort_touch = false)
 	c.button_down.connect(func(): control_touch = true)
 	c.button_up.connect(func(): control_touch = false)
+	talk_button=button(bottom,"Поговорить [G]",toggle_npc_dialogue)
+	talk_button.hide()
 	var free_row := HBoxContainer.new()
 	bottom.add_child(free_row)
 	free_controls = free_row
@@ -1624,6 +1700,8 @@ func build_hud() -> void:
 	record_book = RecordBook.new()
 	root.add_child(record_book)
 	build_visual_settings(root)
+	npc_dialogue=NPCDialogue.new()
+	root.add_child(npc_dialogue)
 
 func build_visual_settings(root: Control) -> void:
 	visual_settings = ColorRect.new()
@@ -1760,6 +1838,11 @@ func refresh_hud() -> void:
 	else:
 		counter.text = "%s  ·  %.1f с  /  рекорд %.1f с" % [NAMES[exercise], hold_time, record]
 	status.text = message
+	var talk_id := nearby_npc()
+	talk_button.visible=talk_id>=0
+	if talk_id>=0:
+		var data: Dictionary=npc_crowd.conversation_data(talk_id)
+		talk_button.text="Поговорить: %s [G]" % str(data.profile.name)
 	recovery_label.text = ("Контроль: %.1f с до готовности" % control_cooldown if control_cooldown > 0.0 else "Контроль готов · гаси раскачку в нужный момент") if mounted else ("Усталость: %.0f%% · отдых ещё %.0f с" % [max_fatigue(), ceilf(max_fatigue() / REST_RECOVERY)] if resting else "Усталость: %.0f%% · пассивное восстановление" % max_fatigue())
 	performance_label.text = "Хват: %.1f / выносливость %.1f\nВзрывная сила: %.1f" % [grip_strength, grip_endurance, explosive_power]
 	motion_label.visible = mounted

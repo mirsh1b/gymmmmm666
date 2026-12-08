@@ -172,6 +172,24 @@ func _run() -> void:
 	g.velocity = 0.5
 	g.dynamic_step(0.01,true,true)
 	check(g.failed and not g.transitioned,"One-arm crossover requires tighter timing")
+	# New advanced exercises must use the existing apparatus and record units.
+	g.station = 0
+	g.mass = 0.0
+	for ex in [20,21]:
+		g.exercise = ex
+		g.reset_set()
+		check(g.station_options().has(ex) and g.uses_grip(),"Advanced move is on the bar")
+		check(not g.readiness_rows().is_empty(),"Advanced move readiness")
+		g.athlete.pose(ex,1.0,0.0,1.0,0.0,g.growth)
+		check(Vector3(g.athlete.last_pose["hip"]).is_finite(),"Advanced pose finite")
+		g.update_record(5.0)
+		check(g.records.has("%d:0" % ex),"Advanced move record")
+	g.exercise = 21
+	g.reset_set()
+	g.strength.fill(200.0)
+	g.fatigue.fill(0.0)
+	g.dynamic_step(0.1,true,false)
+	check(g.form>0.0 and g.height==0.0 and g.reps==0,"Front pull enters lever first")
 	g.queue_free()
 	await process_frame
 	if failures == 0:
