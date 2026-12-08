@@ -46,7 +46,12 @@ func _run()->void:
 		return
 	check(net.role==role and net.party_supported,"native capability handshake")
 	var store:=Slots.new()
-	store.connection=net
+	var storage_error:=store.configure(net,arg("--barrier=").path_join("coop_local_saves"))
+	check(storage_error==OK,"create durable local mirror for this role")
+	if storage_error!=OK:
+		await finish()
+		return
+	await store.reconcile()
 	game=Game.new()
 	game.slot_index=0
 	game.save_store=store
@@ -55,10 +60,12 @@ func _run()->void:
 		failures+=1
 		await finish()
 		return
-	if not await net.wait_for_saves(net.save_error_revision):
+	if not await store.wait_for_saves(net.save_error_revision):
 		failures+=1
 		await finish()
 		return
+	check(store.occupied(0) and not store.read_slot(0).is_empty(),"profile is persisted in the local mirror")
+	check(net.save_states[0].revision>=1 and not store.has_pending_local_backups(),"server confirms the same durable revision")
 	root.add_child(game)
 	if not game.session_ready:
 		failures+=1
