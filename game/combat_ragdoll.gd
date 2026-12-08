@@ -123,8 +123,18 @@ func sample(target: Dictionary) -> Array[Vector3]:
 		q[3+i]=chest+right*side*absf(float(model.rest_a[n].x))
 		q[5+i]=hip+pelvis_right*side*absf(float(model.rest_a[n+3].x))
 		var hand: Vector3=target.hands[i]
-		var axis: Vector3=(hand-q[3+i]).normalized() if g.is_empty() else Vector3(g.hand_axes[i]).normalized()
-		var pole: Vector3=back*0.4+right*side*0.2 if g.is_empty() else Vector3(g.arm_poles[i])
+		# Exercise overlays contain drive/phase fields but no locomotion hand
+		# frames. A fall can begin from either kind of pose.
+		var axes: Variant=g.get("hand_axes",[])
+		var poles: Variant=g.get("arm_poles",[])
+		if poles.size()!=2:
+			poles=g.get("exercise_capture_poles",[])
+		var axis: Vector3=Vector3(axes[i]).normalized() if axes.size()==2 else (hand-q[3+i]).normalized()
+		var pole: Vector3=Vector3(poles[i]) if poles.size()==2 else back*0.4+right*side*0.2
+		if axis.length_squared()<0.00001:
+			axis=Vector3.DOWN
+		if pole.length_squared()<0.00001:
+			pole=back
 		var arm: PackedVector3Array=model.solve_limb(q[3+i],hand-axis*float(model.bone_length(n+2))*0.52,pole,model.bone_length(n),model.bone_length(n+1))
 		q[7+i]=arm[0]
 		q[9+i]=arm[1]

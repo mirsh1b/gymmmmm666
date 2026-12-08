@@ -63,6 +63,15 @@ func _run() -> void:
 			for side in range(2):
 				check(Vector3(actor.last_pose.hands[side]).distance_to(anchors[side])<0.0001,"Inertia cannot move equipment contact")
 				check(actor.anatomical_model.last_target_errors[side]<0.04,"Heavy athlete grip remains fitted")
+	# The source is intentionally still an exercise pose, not a walking frame.
+	var workout_fall:=R.new()
+	workout_fall.setup(actor,heavy)
+	check(workout_fall.points.size()==15,"Ragdoll can start directly from exercise overlay")
+	workout_fall.release(Vector3.BACK,false)
+	for i in range(60):
+		workout_fall.advance(1.0/120.0)
+	for p in workout_fall.points:
+		check(p.is_finite(),"Exercise release produces finite particles")
 	var r:=R.new()
 	actor.walk(0.0,0.0,heavy)
 	r.premium=true
