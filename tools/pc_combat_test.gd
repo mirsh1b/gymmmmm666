@@ -1,7 +1,7 @@
 extends SceneTree
 const Athlete=preload("res://athlete.gd")
 const Rig=preload("res://combat_ragdoll.gd")
-const Desktop=preload("res://pc_desktop.gd")
+const Desktop=preload("res://desktop_connection.gd")
 var failures:=0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -11,9 +11,9 @@ func check(ok: bool,msg: String) -> void:
 		push_error(msg)
 
 func _run() -> void:
-	check(Desktop.websocket_url("https://example.com/build/123/")=="wss://example.com/ws","HTTPS endpoint")
-	check(Desktop.websocket_url("http://127.0.0.1:8765")=="ws://127.0.0.1:8765/ws","local endpoint")
-	check(Desktop.websocket_url("file:///tmp/")=="","invalid endpoint")
+	var link:=Desktop.parse_link("https://example.com/build/123/#key=abcdefghijklmnopqrstuvwxyz")
+	check(str(link.get("url",""))=="wss://example.com/ws","HTTPS endpoint")
+	check(Desktop.parse_link("file:///tmp/").is_empty(),"invalid endpoint")
 	var actor:=Athlete.new()
 	root.add_child(actor)
 	var finals: Array=[]

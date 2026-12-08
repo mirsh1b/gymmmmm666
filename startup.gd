@@ -5,62 +5,92 @@ const SaveMenu = preload("res://save_menu.gd")
 const Slots = preload("res://save_slots.gd")
 const OnlineClient = preload("res://online_client.gd")
 const OnlineSlots = preload("res://online_slots.gd")
+const DesktopConnection = preload("res://desktop_connection.gd")
+const Desktop = preload("res://pc_desktop.gd")
 var menu: SaveMenu
 var game: Game
 var starting := false
 var store: Slots = Slots.new()
 var online: OnlineClient
 var connection_screen: Label
-var join_dialog: ConfirmationDialog
-var server_input: LineEdit
-var token_input: LineEdit
-var native_joining:=false
-const Desktop = preload("res://pc_desktop.gd")
 
 func _ready() -> void:
 	if Desktop.native_display():
-		var desktop:=Desktop.new()
-		add_child(desktop)
+		add_child(Desktop.new())
 	if OS.has_feature("web"):
-		connection_screen = Label.new()
-		add_child(connection_screen)
-		connection_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		connection_screen.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		connection_screen.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		connection_screen.text = "ДВОР / Подключение к единственному серверу…"
-		connection_screen.add_theme_font_size_override("font_size", 22)
-		online = OnlineClient.new()
-		add_child(online)
-		online.connected.connect(online_ready)
-		online.connection_failed.connect(online_failed)
-		online.save_failed.connect(online_save_failed)
-		online.saves_confirmed.connect(online_saves_confirmed)
+		setup_connection()
 		online.connect_browser()
 	else:
 		build_menu()
+
+func setup_connection() -> void:
+	connection_screen = Label.new()
+	add_child(connection_screen)
+	connection_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	connection_screen.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	connection_screen.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	connection_screen.text = "ДВОР / Подключение к единственному серверу…"
+	connection_screen.add_theme_font_size_override("font_size", 22)
+	online = OnlineClient.new()
+	add_child(online)
+	online.connected.connect(online_ready)
+	online.connection_failed.connect(online_failed)
+	online.save_failed.connect(online_save_failed)
+	online.saves_confirmed.connect(online_saves_confirmed)
+
+func connect_desktop(link: String) -> void:
+	if OS.has_feature("web") or starting or is_instance_valid(game) or is_instance_valid(online):
+		return
+	var parsed:=DesktopConnection.parse_link(link)
+	var build:=DesktopConnection.revision()
+	if parsed.is_empty() or build.is_empty():
+		menu.notice.text="Неверная приватная ссылка." if parsed.is_empty() else "Для кооператива нужна ПК-сборка с номером версии (Windows native game)."
+		return
+	menu.cards.process_mode=Node.PROCESS_MODE_DISABLED
+	setup_connection()
+	connection_screen.hide()
+	menu.notice.text="Подключение к серверу…"
+	online.connect_to_world(str(parsed.url),str(parsed.key),build)
+
+func offline_menu() -> void:
+	if is_instance_valid(game) or starting:
+		return
+	if is_instance_valid(online):
+		# Do not leave while a save acknowledgment is outstanding.
+		if not online.pending_operations.is_empty():
+			menu.notice.text="Дождись подтверждения сохранения сервером."
+			return
+		online.queue_free()
+		online=null
+	if is_instance_valid(connection_screen):
+		connection_screen.queue_free()
+		connection_screen=null
+	if is_instance_valid(menu):
+		remove_child(menu)
+		menu.queue_free()
+	store=Slots.new()
+	build_menu()
 
 func online_ready() -> void:
 	var remote_store := OnlineSlots.new()
 	remote_store.connection = online
 	store = remote_store
-	if is_instance_valid(connection_screen):
-		connection_screen.hide()
-	if native_joining:
-		native_joining=false
-		if is_instance_valid(menu):
-			menu.hide()
-			menu.queue_free()
+	connection_screen.hide()
+	if is_instance_valid(menu):
+		remove_child(menu)
+		menu.queue_free()
 	build_menu()
 
 func online_failed(reason: String) -> void:
-	if native_joining:
-		native_joining=false
-		if is_instance_valid(menu):
-			menu.cards.process_mode=Node.PROCESS_MODE_INHERIT
-			menu.notice.text=reason
+	if not OS.has_feature("web") and not is_instance_valid(game) and is_instance_valid(menu) and not menu.desktop_online:
 		if is_instance_valid(online):
 			online.queue_free()
 			online=null
+		if is_instance_valid(connection_screen):
+			connection_screen.queue_free()
+			connection_screen=null
+		menu.cards.process_mode=Node.PROCESS_MODE_INHERIT
+		menu.notice.text=reason+" Проверь версию ПК-сборки и сервер."
 		return
 	if is_instance_valid(connection_screen):
 		connection_screen.text = reason + "\nОбнови страницу по своей приватной ссылке."
@@ -87,62 +117,14 @@ func online_saves_confirmed() -> void:
 func build_menu() -> void:
 	menu = SaveMenu.new()
 	menu.store = store
-	menu.allow_native_online=Desktop.native_display() and not is_instance_valid(online)
-	menu.online_requested.connect(show_native_join)
+	menu.desktop_online=is_instance_valid(online) and online.ready_online
+	menu.connect_requested.connect(connect_desktop)
+	menu.offline_requested.connect(offline_menu)
 	menu.slot_selected.connect(start_slot)
 	add_child(menu)
 
-func show_native_join() -> void:
-	if native_joining or starting or is_instance_valid(game) or is_instance_valid(online):
-		return
-	if is_instance_valid(join_dialog):
-		join_dialog.queue_free()
-	join_dialog=ConfirmationDialog.new()
-	join_dialog.title="Кооператив · подключение к своему серверу"
-	join_dialog.ok_button_text="Подключиться"
-	join_dialog.cancel_button_text="Отмена"
-	var form:=VBoxContainer.new()
-	form.custom_minimum_size.x=530
-	var hint:=Label.new()
-	hint.text="Адрес сервера хозяина (HTTPS / WSS или локальная сеть) и приватный ключ. Ключ не сохраняется на диске. Версия игры должна совпадать с серверной."
-	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	form.add_child(hint)
-	server_input=LineEdit.new()
-	server_input.placeholder_text="https://ваш-сервер или http://192.168.1.2:8765"
-	form.add_child(server_input)
-	token_input=LineEdit.new()
-	token_input.placeholder_text="Приватный ключ из ссылки после #key="
-	token_input.secret=true
-	form.add_child(token_input)
-	join_dialog.add_child(form)
-	add_child(join_dialog)
-	join_dialog.confirmed.connect(connect_native)
-	join_dialog.canceled.connect(func(): token_input.clear())
-	join_dialog.popup_centered()
-
-func connect_native() -> void:
-	if native_joining or is_instance_valid(online):
-		return
-	var url:=Desktop.websocket_url(server_input.text)
-	var token:=token_input.text.strip_edges()
-	token_input.clear()
-	var version:=Desktop.build_version()
-	if url.is_empty() or token.is_empty() or version.is_empty():
-		menu.notice.text="Проверь адрес, ключ и файл version.txt рядом с Dvor.exe."
-		return
-	native_joining=true
-	menu.cards.process_mode=Node.PROCESS_MODE_DISABLED
-	menu.notice.text="Подключение к двору…"
-	online=OnlineClient.new()
-	add_child(online)
-	online.connected.connect(online_ready)
-	online.connection_failed.connect(online_failed)
-	online.save_failed.connect(online_save_failed)
-	online.saves_confirmed.connect(online_saves_confirmed)
-	online.connect_to_world(url,token,version)
-
 func start_slot(slot: int) -> void:
-	if native_joining or starting or is_instance_valid(game) or not menu.store.valid_slot(slot):
+	if starting or is_instance_valid(game) or not menu.store.valid_slot(slot):
 		return
 	starting = true
 	menu.notice.text = "Загрузка спортсмена %02d…" % (slot + 1)

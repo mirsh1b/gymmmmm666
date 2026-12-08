@@ -2180,6 +2180,9 @@ func sync_graphics_ui() -> void:
 			"effects": selected = w.effects_quality
 			"scale": selected = w.scale_index
 			"veins": selected = int(w.show_veins)
+			"window": selected=w.window_mode
+			"vsync": selected=w.vsync_mode
+			"fps": selected=w.fps_index
 		(graphics_options[key] as OptionButton).select(selected)
 	graphics_info.text = "Рендер: "+("Forward+ · ПК" if w.native_advanced else "Compatibility · резерв / веб") + " · %d%% 3D · %d FPS" % [roundi(float(w.SCALE_VALUES[w.scale_index])*100.0),Engine.get_frames_per_second()]
 
@@ -2242,7 +2245,12 @@ func build_visual_settings(root: Control) -> void:
 		for index in range(1,4):
 			(graphics_options["effects"] as OptionButton).set_item_disabled(index,true)
 		label(options,"Расширенное освещение доступно в Forward+ на ПК.",12)
-	add_graphics_option(options,"Разрешение 3D","scale",["75%","85%","100%","115%"])
+	add_graphics_option(options,"Разрешение 3D","scale",["75%","85%","100%","115%","150% · ПК","200% · ПК"] if yard.weather.native_advanced else ["75%","85%","100%","115%"])
+	if not OS.has_feature("web"):
+		label(options,"ЭКРАН И ЧАСТОТА КАДРОВ",14)
+		add_graphics_option(options,"Режим окна","window",["Оконный","Безрамочный полный экран","Эксклюзивный полный экран"])
+		add_graphics_option(options,"Вертикальная синхронизация","vsync",["Выкл.","Вкл."])
+		add_graphics_option(options,"Лимит FPS","fps",["Без ограничения","60","120","144","165","240"])
 	label(options,"ВРЕМЯ СУТОК · локальное",14)
 	time_select=OptionButton.new()
 	for name_value in yard.weather.TIME_NAMES:
