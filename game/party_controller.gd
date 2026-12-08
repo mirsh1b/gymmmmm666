@@ -347,7 +347,7 @@ func handle_input(event:InputEvent)->bool:
 						request_exit()
 				KEY_Q: requested_attack=F.HEAVY
 				KEY_SPACE: requested_attack=F.DODGE
-				KEY_TAB: requested_target=1
+				KEY_TAB: requested_target=mini(5,requested_target+1)
 			return true
 		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 			if event.pressed:

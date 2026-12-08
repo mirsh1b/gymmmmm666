@@ -115,7 +115,7 @@ func _run()->void:
 			await finish()
 			return
 		game.party.command("accept")
-		if not await wait_for(func():return net.party_state.get("mode","")=="2v3" and "host" in net.party_state.get("ready",[]),"leader mode and readiness"):
+		if not await wait_for(func():return net.party_state.get("mode","")=="5v5" and "host" in net.party_state.get("ready",[]),"leader mode and readiness"):
 			await finish()
 			return
 		game.party.command("ready",{"value":true})
