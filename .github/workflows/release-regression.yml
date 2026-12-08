@@ -4,11 +4,14 @@ on:
     paths:
       - '**.gd'
       - '**.gdshader'
-      - 'online/**'
+      - 'game/online/**'
       - '.github/workflows/release-regression.yml'
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   godot:
     runs-on: ubuntu-latest

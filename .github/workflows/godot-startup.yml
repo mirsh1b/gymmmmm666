@@ -6,12 +6,15 @@ on:
       - '**.gd'
       - '**.gdshader'
       - '**.tscn'
-      - project.godot
+      - 'game/project.godot'
       - 'assets/body/**'
       - '.github/workflows/godot-startup.yml'
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   startup:
     runs-on: ubuntu-latest

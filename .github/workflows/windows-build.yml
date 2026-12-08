@@ -4,13 +4,13 @@ on:
     branches: [main]
   pull_request:
     paths:
-      - 'pc_desktop.gd'
-      - 'desktop*.gd'
-      - 'save_menu.gd'
-      - 'game.gd'
-      - 'yard.gd'
-      - 'visual_weather.gd'
-      - 'tools/desktop*.gd'
+      - 'game/pc_desktop.gd'
+      - 'game/desktop*.gd'
+      - 'game/save_menu.gd'
+      - 'game/game.gd'
+      - 'game/yard.gd'
+      - 'game/visual_weather.gd'
+      - 'game/tools/desktop*.gd'
       - '.github/workflows/windows-build.yml'
   workflow_dispatch:
 permissions:
@@ -18,6 +18,9 @@ permissions:
 concurrency:
   group: windows-native-${{ github.ref }}
   cancel-in-progress: false
+defaults:
+  run:
+    working-directory: game
 jobs:
   host:
     runs-on: windows-latest
@@ -39,7 +42,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: DVOR-Server-Helper
-          path: dist/DvorServer.exe
+          path: game/dist/DvorServer.exe
   export:
     needs: host
     runs-on: ubuntu-latest
@@ -79,19 +82,19 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/export.log; then exit 1; fi
           cp desktop_version.txt build/windows/version.txt
           cp docs/PC_EDITION.md build/windows/README.txt
-          cp 'Запустить игру.bat' 'build/windows/Запустить игру.bat'
-          cp START_GAME.cmd build/windows/START_GAME.cmd
-          cp Host.bat build/windows/Host.bat
+          cp '../Запустить игру.bat' 'build/windows/Запустить игру.bat'
+          cp ../START_GAME.cmd build/windows/START_GAME.cmd
+          cp ../Host.bat build/windows/Host.bat
           mkdir -p build/windows/online
           cp online/host.py online/requirements.txt build/windows/online/
       - uses: actions/download-artifact@v4
         with:
           name: DVOR-Server-Helper
-          path: build/windows/
+          path: game/build/windows/
       - uses: actions/upload-artifact@v4
         with:
           name: DVOR-Windows-x64
-          path: build/windows/
+          path: game/build/windows/
           retention-days: 14
 
   windows_smoke:
@@ -102,7 +105,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: DVOR-Windows-x64
-          path: windows-dist
+          path: game/windows-dist
       - name: Boot packaged Windows executable
         shell: pwsh
         run: |

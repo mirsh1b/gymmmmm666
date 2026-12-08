@@ -3,16 +3,19 @@ on:
   push:
     branches: [main]
     paths:
-      - 'npc_faces.gd'
-      - 'body_model.gd'
-      - 'head_accessories.gd'
-      - 'assets/body/athlete_skin.gdshader'
-      - 'assets/body/eye.gdshader'
-      - 'tools/npc_faces_*.gd'
+      - 'game/npc_faces.gd'
+      - 'game/body_model.gd'
+      - 'game/head_accessories.gd'
+      - 'game/assets/body/athlete_skin.gdshader'
+      - 'game/assets/body/eye.gdshader'
+      - 'game/tools/npc_faces_*.gd'
       - '.github/workflows/npc-faces.yml'
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   faces:
     runs-on: ubuntu-latest

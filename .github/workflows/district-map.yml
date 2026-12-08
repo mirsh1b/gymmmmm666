@@ -2,11 +2,14 @@ name: District map regression
 on:
   push:
     branches: [main, 'mapping/**', npc-conversation-life, fix/dialogue-perf-integration]
-    paths: ['district_map.gd', 'station_layout.gd', 'yard.gd', 'workout_park.gd', 'npc_crowd.gd', 'game.gd', 'online_client.gd', 'online/**', 'tools/iron_gym_test.gd', 'tools/station_test.gd', '.github/workflows/district-map.yml']
+    paths: ['game/district_map.gd', 'game/station_layout.gd', 'game/yard.gd', 'game/workout_park.gd', 'game/npc_crowd.gd', 'game/game.gd', 'game/online_client.gd', 'game/online/**', 'game/tools/iron_gym_test.gd', 'game/tools/station_test.gd', '.github/workflows/district-map.yml']
   pull_request:
-    paths: ['district_map.gd', 'district_population.gd', 'npc_crowd.gd', 'online_client.gd', 'tools/district_population_test.gd', 'npc_life.gd', 'npc_origins.gd', 'npc_dialogue.gd', 'npc_info.gd', 'tools/npc_origins_test.gd', 'npc_social.gd', 'remote_athlete.gd', 'tools/npc_life_test.gd', 'workout_park.gd', 'desktop_landscape.gd', 'tools/park_test.gd', 'online/**', '.github/workflows/district-map.yml']
+    paths: ['game/district_map.gd', 'game/district_population.gd', 'game/npc_crowd.gd', 'game/online_client.gd', 'game/tools/district_population_test.gd', 'game/npc_life.gd', 'game/npc_origins.gd', 'game/npc_dialogue.gd', 'game/npc_info.gd', 'game/tools/npc_origins_test.gd', 'game/npc_social.gd', 'game/remote_athlete.gd', 'game/tools/npc_life_test.gd', 'game/workout_park.gd', 'game/desktop_landscape.gd', 'game/tools/park_test.gd', 'game/online/**', '.github/workflows/district-map.yml']
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   map:
     runs-on: ubuntu-latest

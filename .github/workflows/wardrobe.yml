@@ -5,11 +5,14 @@ on:
     paths:
       - '**.gd'
       - '**.gdshader'
-      - 'online/**'
+      - 'game/online/**'
       - '.github/workflows/wardrobe.yml'
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   wardrobe:
     runs-on: ubuntu-latest

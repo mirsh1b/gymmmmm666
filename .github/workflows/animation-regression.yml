@@ -3,44 +3,47 @@ on:
   push:
     branches: [main, 'animation/fixed-length-ik-gait']
     paths:
-      - 'exercise_motion.gd'
-      - 'tools/exercise_motion_test.gd'
-      - 'athlete.gd'
-      - 'locomotion_steering.gd'
-      - 'motion_matching.gd'
-      - 'motion_capture_bank.gd'
-      - 'motion_transition_bank.gd'
-      - 'tools/build_motion_bank.mjs'
-      - 'walk_style.gd'
-      - 'tools/motion_matching_test.gd'
-      - 'game.gd'
-      - 'run_capture.gd'
-      - 'remote_athlete.gd'
-      - 'body_model.gd'
+      - 'game/exercise_motion.gd'
+      - 'game/tools/exercise_motion_test.gd'
+      - 'game/athlete.gd'
+      - 'game/locomotion_steering.gd'
+      - 'game/motion_matching.gd'
+      - 'game/motion_capture_bank.gd'
+      - 'game/motion_transition_bank.gd'
+      - 'game/tools/build_motion_bank.mjs'
+      - 'game/walk_style.gd'
+      - 'game/tools/motion_matching_test.gd'
+      - 'game/game.gd'
+      - 'game/run_capture.gd'
+      - 'game/remote_athlete.gd'
+      - 'game/body_model.gd'
       - 'assets/body/**'
-      - 'tools/animation_test.gd'
-      - 'tools/animation_review.gd'
+      - 'game/tools/animation_test.gd'
+      - 'game/tools/animation_review.gd'
       - '.github/workflows/animation-regression.yml'
   pull_request:
     paths:
-      - 'athlete.gd'
-      - 'locomotion_steering.gd'
-      - 'motion_matching.gd'
-      - 'motion_capture_bank.gd'
-      - 'motion_transition_bank.gd'
-      - 'tools/build_motion_bank.mjs'
-      - 'walk_style.gd'
-      - 'tools/motion_matching_test.gd'
-      - 'game.gd'
-      - 'run_capture.gd'
-      - 'remote_athlete.gd'
-      - 'body_model.gd'
-      - 'tools/animation_test.gd'
-      - 'tools/animation_review.gd'
+      - 'game/athlete.gd'
+      - 'game/locomotion_steering.gd'
+      - 'game/motion_matching.gd'
+      - 'game/motion_capture_bank.gd'
+      - 'game/motion_transition_bank.gd'
+      - 'game/tools/build_motion_bank.mjs'
+      - 'game/walk_style.gd'
+      - 'game/tools/motion_matching_test.gd'
+      - 'game/game.gd'
+      - 'game/run_capture.gd'
+      - 'game/remote_athlete.gd'
+      - 'game/body_model.gd'
+      - 'game/tools/animation_test.gd'
+      - 'game/tools/animation_review.gd'
       - '.github/workflows/animation-regression.yml'
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   sprint-preview:
     runs-on: ubuntu-latest

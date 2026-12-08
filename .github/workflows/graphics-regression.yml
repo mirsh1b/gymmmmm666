@@ -3,38 +3,41 @@ on:
   push:
     branches: [main]
     paths:
-      - "yard.gd"
-      - "desktop_landscape.gd"
-      - "desktop_grass.gdshader"
-      - "workout_park.gd"
-      - "district_map.gd"
-      - "visual_weather.gd"
-      - "weather_surface.gdshader"
-      - "yard_*.gdshader"
-      - "tools/yard_review.gd"
-      - "tools/desktop_graphics_review.gd"
-      - "project.godot"
+      - "game/yard.gd"
+      - "game/desktop_landscape.gd"
+      - "game/desktop_grass.gdshader"
+      - "game/workout_park.gd"
+      - "game/district_map.gd"
+      - "game/visual_weather.gd"
+      - "game/weather_surface.gdshader"
+      - "game/yard_*.gdshader"
+      - "game/tools/yard_review.gd"
+      - "game/tools/desktop_graphics_review.gd"
+      - "game/project.godot"
       - ".github/workflows/graphics-regression.yml"
   pull_request:
     paths:
-      - 'assets/body/athlete_skin.gdshader'
-      - 'body_model.gd'
-      - 'athlete.gd'
-      - 'head_accessories.gd'
-      - 'tools/optimization_test.gd'
-      - 'visual_weather.gd'
-      - 'yard_audio.gd'
-      - 'yard*.gdshader'
-      - 'district_map.gd'
-      - 'workout_park.gd'
-      - 'tools/visual_audio_test.gd'
-      - 'game.gd'
-      - 'tools/graphics_test.gd'
-      - 'tools/skin_review.gd'
+      - 'game/assets/body/athlete_skin.gdshader'
+      - 'game/body_model.gd'
+      - 'game/athlete.gd'
+      - 'game/head_accessories.gd'
+      - 'game/tools/optimization_test.gd'
+      - 'game/visual_weather.gd'
+      - 'game/yard_audio.gd'
+      - 'game/yard*.gdshader'
+      - 'game/district_map.gd'
+      - 'game/workout_park.gd'
+      - 'game/tools/visual_audio_test.gd'
+      - 'game/game.gd'
+      - 'game/tools/graphics_test.gd'
+      - 'game/tools/skin_review.gd'
       - '.github/workflows/graphics-regression.yml'
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   graphics:
     runs-on: ubuntu-latest

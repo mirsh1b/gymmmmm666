@@ -9,6 +9,9 @@ concurrency:
   group: web-main
   # A burst of development commits must not starve the last usable build.
   cancel-in-progress: false
+defaults:
+  run:
+    working-directory: game
 jobs:
   web:
     runs-on: ubuntu-latest
@@ -123,10 +126,10 @@ jobs:
         if: failure()
         with:
           name: web-browser-diagnostics
-          path: web-*-failure.png
+          path: game/web-*-failure.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: workout-web
-          path: web-dist/
+          path: game/web-dist/
           retention-days: 30

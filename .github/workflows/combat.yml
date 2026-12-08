@@ -5,17 +5,20 @@ on:
     paths:
       - '**.gd'
       - '**.tscn'
-      - 'project.godot'
+      - 'game/project.godot'
       - '.github/workflows/combat.yml'
   pull_request:
     paths:
-      - 'combat_*.gd'
-      - 'tools/combat*_test.gd'
-      - 'tools/boxing_review.gd'
+      - 'game/combat_*.gd'
+      - 'game/tools/combat*_test.gd'
+      - 'game/tools/boxing_review.gd'
       - '.github/workflows/combat.yml'
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   combat:
     runs-on: ubuntu-latest

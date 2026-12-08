@@ -3,28 +3,31 @@ on:
   push:
     branches: [main]
     paths:
-      - 'record_book.gd'
-      - 'ui_theme.tres'
-      - 'ui_motion.gd'
-      - 'game.gd'
-      - 'tools/ui_motion_test.gd'
-      - 'project.godot'
-      - 'tools/journal*.gd'
+      - 'game/record_book.gd'
+      - 'game/ui_theme.tres'
+      - 'game/ui_motion.gd'
+      - 'game/game.gd'
+      - 'game/tools/ui_motion_test.gd'
+      - 'game/project.godot'
+      - 'game/tools/journal*.gd'
       - '.github/workflows/journal-regression.yml'
   pull_request:
     paths:
-      - 'record_book.gd'
-      - 'game.gd'
-      - 'ui_theme.tres'
-      - 'ui_motion.gd'
-      - 'tools/ui_motion_test.gd'
-      - 'project.godot'
-      - 'tools/journal*.gd'
-      - 'tools/startup_test.gd'
+      - 'game/record_book.gd'
+      - 'game/game.gd'
+      - 'game/ui_theme.tres'
+      - 'game/ui_motion.gd'
+      - 'game/tools/ui_motion_test.gd'
+      - 'game/project.godot'
+      - 'game/tools/journal*.gd'
+      - 'game/tools/startup_test.gd'
       - '.github/workflows/journal-regression.yml'
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   journal:
     runs-on: ubuntu-latest

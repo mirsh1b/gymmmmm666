@@ -4,7 +4,11 @@ pushd "%~dp0" || exit /b 1
 set "GAME_DIR=%CD%"
 if not exist "%GAME_DIR%\Dvor.exe" if exist "%CD%\pc-dist\Dvor.exe" set "GAME_DIR=%CD%\pc-dist"
 if not exist "%GAME_DIR%\Dvor.exe" if exist "%CD%\build\windows\Dvor.exe" set "GAME_DIR=%CD%\build\windows"
+if not exist "%GAME_DIR%\Dvor.exe" if exist "%CD%\game\ready-dist\Dvor.exe" set "GAME_DIR=%CD%\game\ready-dist"
+if not exist "%GAME_DIR%\Dvor.exe" if exist "%CD%\game\pc-dist\Dvor.exe" set "GAME_DIR=%CD%\game\pc-dist"
+if not exist "%GAME_DIR%\Dvor.exe" if exist "%CD%\game\build\windows\Dvor.exe" set "GAME_DIR=%CD%\game\build\windows"
 if exist "%GAME_DIR%\Dvor.exe" goto packaged
+if exist "%~dp0game\project.godot" cd /d "%~dp0game"
 if not exist "project.godot" goto missing
 if not exist "tools\launch_pc.py" goto missing
 where py >nul 2>nul

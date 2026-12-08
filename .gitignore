@@ -23,3 +23,15 @@ mono_crash.*.json
 *.exe
 # Uncomment if your project does not version PCK files as runtime dependencies.
 # *.pck
+
+# Local native/web builds and generated launcher files
+/game/pc-dist/
+/game/ready-dist/
+/game/web-dist/
+/game/build/
+/game/dist/
+/game/windows-dist/
+/game/desktop_version.txt
+/game/*.log
+/game/*.spec
+/game/online/.venv/

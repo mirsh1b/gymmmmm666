@@ -5,15 +5,18 @@ on:
     paths:
       - '**.gd'
       - '**.gdshader'
-      - 'online/**'
+      - 'game/online/**'
       - 'Запустить игру.bat'
       - 'START_GAME.cmd'
-      - 'project.godot'
-      - 'export_presets.cfg'
+      - 'game/project.godot'
+      - 'game/export_presets.cfg'
       - '.github/workflows/pc-build.yml'
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   host:
     runs-on: windows-latest
@@ -39,7 +42,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: DvorServer-Windows-x64
-          path: dist/DvorServer.exe
+          path: game/dist/DvorServer.exe
   desktop:
     needs: host
     runs-on: ubuntu-latest
@@ -76,14 +79,14 @@ jobs:
           test -s pc-dist/Dvor.exe
           echo "$GITHUB_SHA" > pc-dist/version.txt
           cp docs/PC_EDITION.md pc-dist/README.md
-          cp 'Запустить игру.bat' 'pc-dist/Запустить игру.bat'
-          cp START_GAME.cmd pc-dist/START_GAME.cmd
+          cp '../Запустить игру.bat' 'pc-dist/Запустить игру.bat'
+          cp ../START_GAME.cmd pc-dist/START_GAME.cmd
       - uses: actions/download-artifact@v4
         with:
           name: DvorServer-Windows-x64
-          path: pc-dist/
+          path: game/pc-dist/
       - uses: actions/upload-artifact@v4
         with:
           name: Dvor-Windows-x64
-          path: pc-dist/
+          path: game/pc-dist/
           retention-days: 30

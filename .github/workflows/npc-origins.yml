@@ -3,17 +3,20 @@ on:
   push:
     branches: [main]
     paths:
-      - 'npc_origins.gd'
-      - 'npc_training.gd'
-      - 'npc_crowd.gd'
-      - 'npc_social.gd'
-      - 'npc_dialogue.gd'
-      - 'tools/npc_origins_test.gd'
-      - 'tools/npc_origins_review.gd'
+      - 'game/npc_origins.gd'
+      - 'game/npc_training.gd'
+      - 'game/npc_crowd.gd'
+      - 'game/npc_social.gd'
+      - 'game/npc_dialogue.gd'
+      - 'game/tools/npc_origins_test.gd'
+      - 'game/tools/npc_origins_review.gd'
       - '.github/workflows/npc-origins.yml'
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   origins:
     runs-on: ubuntu-latest

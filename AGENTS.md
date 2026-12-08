@@ -15,3 +15,7 @@
 - Перед редактированием сверяйтесь со свежим main. Не перезаписывайте параллельные патчи других разработчиков; ограничивайте изменения своей задачей. Интегрируйте проверенные изменения в main без force-push. Честно указывайте непройденные тесты и ограничения.
 
 **EN summary:** Native Windows PC is the sole owner-tested target. Prioritize Forward+ and realistic desktop visuals. Do not downgrade shared gameplay, assets, simulation or visual quality to satisfy secondary delivery constraints. Keep all 30 NPCs active, offer scalable PC presets, preserve existing online infrastructure and saves, and verify changes against current main.
+
+## Структура репозитория
+
+Проект Godot находится в `game/`. Все исходники, ресурсы, сервер и тесты размещены внутри этой папки; корень — для запуска и метаданных репозитория. Все новые изменения в существующие скрипты вносите в `game/<имя>.gd`, а не создавайте дубликаты в корне. Перед работой со старой копией обновите main. Команды Godot выполняйте из `game/` или с `--path game`. Внутренние пути `res://` не изменились.

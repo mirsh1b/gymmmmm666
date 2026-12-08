@@ -3,22 +3,25 @@ on:
   push:
     branches: [main]
     paths:
-      - 'gang_system.gd'
-      - 'gang_battle.gd'
-      - 'physique_volume_view.gd'
-      - 'game.gd'
-      - 'physique_studio.gd'
-      - 'district_events.gd'
-      - 'npc_crowd.gd'
-      - 'arena_director.gd'
-      - 'npc_dialogue.gd'
-      - 'online/host.py'
-      - 'online/test_host.py'
-      - 'tools/gang_test.gd'
+      - 'game/gang_system.gd'
+      - 'game/gang_battle.gd'
+      - 'game/physique_volume_view.gd'
+      - 'game/game.gd'
+      - 'game/physique_studio.gd'
+      - 'game/district_events.gd'
+      - 'game/npc_crowd.gd'
+      - 'game/arena_director.gd'
+      - 'game/npc_dialogue.gd'
+      - 'game/online/host.py'
+      - 'game/online/test_host.py'
+      - 'game/tools/gang_test.gd'
       - '.github/workflows/gangs.yml'
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   gangs:
     runs-on: ubuntu-latest

@@ -4,16 +4,19 @@ on:
   push:
     branches: [main]
     paths:
-      - 'physique_*.gd'
-      - 'muscle_tissue.gd'
-      - 'body_model.gd'
-      - 'assets/body/athlete_skin.gdshader'
-      - 'assets/body/skin_microdetail.tres'
-      - 'tools/ultimate_physique_render.gd'
-      - 'tools/muscle_relief_review.gd'
+      - 'game/physique_*.gd'
+      - 'game/muscle_tissue.gd'
+      - 'game/body_model.gd'
+      - 'game/assets/body/athlete_skin.gdshader'
+      - 'game/assets/body/skin_microdetail.tres'
+      - 'game/tools/ultimate_physique_render.gd'
+      - 'game/tools/muscle_relief_review.gd'
       - '.github/workflows/ultimate-physique-render.yml'
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   forward_plus:
     runs-on: ubuntu-latest
@@ -54,5 +57,5 @@ jobs:
         if: always()
         with:
           name: ultimate-physique-desktop
-          path: ultimate-preview/
+          path: game/ultimate-preview/
           if-no-files-found: ignore

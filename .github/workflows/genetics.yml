@@ -3,20 +3,23 @@ on:
   push:
     branches: [main]
     paths:
-      - 'genetics.gd'
-      - 'athlete.gd'
-      - 'body_model.gd'
-      - 'tools/npc_origins_review.gd'
-      - 'startup.gd'
-      - 'game.gd'
-      - 'npc_origins.gd'
-      - 'arena_wire.gd'
-      - 'online/host.py'
-      - 'tools/genetics_test.gd'
+      - 'game/genetics.gd'
+      - 'game/athlete.gd'
+      - 'game/body_model.gd'
+      - 'game/tools/npc_origins_review.gd'
+      - 'game/startup.gd'
+      - 'game/game.gd'
+      - 'game/npc_origins.gd'
+      - 'game/arena_wire.gd'
+      - 'game/online/host.py'
+      - 'game/tools/genetics_test.gd'
       - '.github/workflows/genetics.yml'
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   height:
     runs-on: ubuntu-latest

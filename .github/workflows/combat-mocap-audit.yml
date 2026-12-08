@@ -4,11 +4,14 @@ on:
   push:
     branches: [main]
     paths:
-      - 'tools/combat_mocap_audit.py'
+      - 'game/tools/combat_mocap_audit.py'
       - '.github/workflows/combat-mocap-audit.yml'
-      - 'tools/combat_mocap_convert.py'
+      - 'game/tools/combat_mocap_convert.py'
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   audit:
     runs-on: ubuntu-latest

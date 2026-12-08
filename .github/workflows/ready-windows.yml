@@ -5,10 +5,13 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/ready-windows.yml'
-      - 'export_presets.cfg'
+      - 'game/export_presets.cfg'
       - 'tools/sign_windows.ps1'
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: game
 jobs:
   package:
     runs-on: windows-latest
@@ -59,7 +62,7 @@ jobs:
           if (-not (Test-Path ready-dist/Dvor.pck)) { throw "Missing external resource pack" }
           Copy-Item dist/DvorServer.exe ready-dist/
           Copy-Item desktop_version.txt ready-dist/version.txt
-          Copy-Item START_GAME.cmd ready-dist/
+          Copy-Item ../START_GAME.cmd ready-dist/
           Copy-Item docs/PC_EDITION.md ready-dist/README.md
           $log = Join-Path $PWD "startup.log"
           $p = Start-Process -FilePath (Resolve-Path ready-dist/Dvor.exe) -ArgumentList @('--headless','--quit-after','90','--log-file',('"' + $log + '"')) -PassThru
@@ -74,7 +77,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: DVOR-Ready-Windows-x64
-          path: ready-dist/
+          path: game/ready-dist/
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
@@ -82,7 +85,7 @@ jobs:
         with:
           name: DVOR-build-diagnostics
           path: |
-            import.log
-            export.log
-            startup.log
+            game/import.log
+            game/export.log
+            game/startup.log
           if-no-files-found: ignore
