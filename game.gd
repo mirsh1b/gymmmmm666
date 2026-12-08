@@ -2161,10 +2161,11 @@ func sync_graphics_ui() -> void:
 			"skin": selected = w.skin_detail
 			"shadows": selected = w.shadow_quality
 			"aa": selected = w.aa_quality
+			"effects": selected = w.effects_quality
 			"scale": selected = w.scale_index
 			"veins": selected = int(w.show_veins)
 		(graphics_options[key] as OptionButton).select(selected)
-	graphics_info.text = "Рендер: "+("Forward+ · AO доступно" if RenderingServer.get_current_rendering_method()=="forward_plus" else "Compatibility · веб и ПК") + " · %d%% 3D" % roundi(float(w.SCALE_VALUES[w.scale_index])*100.0)
+	graphics_info.text = "Рендер: "+("Forward+ · ПК" if w.native_advanced else "Compatibility · резерв / веб") + " · %d%% 3D · %d FPS" % [roundi(float(w.SCALE_VALUES[w.scale_index])*100.0),Engine.get_frames_per_second()]
 
 func build_visual_settings(root: Control) -> void:
 	visual_settings = ColorRect.new()
@@ -2215,7 +2216,14 @@ func build_visual_settings(root: Control) -> void:
 	add_graphics_option(options,"Рельеф тела","skin",["Без деталей","Базовый","Рельеф + нормали","Максимум + микрокожа"])
 	add_graphics_option(options,"Сосудистость","veins",["Выключена","Включена"])
 	add_graphics_option(options,"Тени","shadows",["Выкл.","Средние","Высокие","Ультра"])
-	add_graphics_option(options,"Сглаживание","aa",["Выкл.","MSAA 2×","MSAA 4×"])
+	add_graphics_option(options,"Сглаживание","aa",["Выкл.","MSAA 2×","MSAA 4×","TAA · ПК","MSAA 8× · ПК"])
+	add_graphics_option(options,"Освещение и отражения","effects",["Базовое","Контактные тени","HDR + AO","Ультра · SSIL / SSR"])
+	if not yard.weather.native_advanced:
+		(graphics_options["aa"] as OptionButton).set_item_disabled(3,true)
+		(graphics_options["aa"] as OptionButton).set_item_disabled(4,true)
+		for index in range(1,4):
+			(graphics_options["effects"] as OptionButton).set_item_disabled(index,true)
+		label(options,"Расширенное освещение доступно в Forward+ на ПК.",12)
 	add_graphics_option(options,"Разрешение 3D","scale",["75%","85%","100%","115%"])
 	label(options,"ВРЕМЯ СУТОК · локальное",14)
 	time_select=OptionButton.new()

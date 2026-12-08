@@ -34,6 +34,7 @@ void fragment() {
 	float rough=0.93;
 	float spec=0.23;
 	float relief=(grit-0.5)*0.0016;
+	float wet_mask=0.0;
 	if (surface_kind==0) {
 		base=mix(base*vec3(1.10,0.96,0.78),base*vec3(0.85,1.07,0.90),smoothstep(0.18,0.85,patch));
 		relief+=(patch-0.5)*0.006;
@@ -69,10 +70,19 @@ void fragment() {
 	}
 	if (weather>0.5 && weather<1.5) {
 		float pools=smoothstep(0.49,0.71,noise2(p*1.1))*pavement;
+		wet_mask=pools;
 		base*=mix(0.68,0.41,pools);
-		rough=mix(0.63,0.13,pools);
+		rough=mix(0.66,0.085,pools);
 		spec=mix(0.38,0.72,pools);
 		relief*=1.0-pools*0.92;
+		// Small rain ripples, faded at distance to avoid sparkling pixels.
+		if (detail>0.5) {
+			vec2 rain_cell=floor(p*3.5);
+			vec2 rain_uv=fract(p*3.5)-vec2(hash21(rain_cell),hash21(rain_cell+vec2(13.4,8.7)));
+			float life=fract(TIME*0.95+hash21(rain_cell+vec2(5.2)));
+			float wave=sin((length(rain_uv)-life*0.46)*90.0)*exp(-pow((length(rain_uv)-life*0.46)*23.0,2.0));
+			relief+=wave*(1.0-life)*wet_mask*micro_fade*0.0007;
+		}
 	} else if (weather>1.5) {
 		float cover=mix(0.94,smoothstep(0.20,0.67,patch),pavement*0.75);
 		vec3 snow_color=vec3(0.88,0.92,0.97)*(0.94+0.06*grit);
@@ -92,4 +102,6 @@ void fragment() {
 	ALBEDO=base;
 	ROUGHNESS=rough;
 	SPECULAR=spec;
+	CLEARCOAT=wet_mask*0.55;
+	CLEARCOAT_ROUGHNESS=0.12;
 }

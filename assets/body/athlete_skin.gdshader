@@ -6,6 +6,13 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 uniform int detail_level : hint_range(0,3) = 2;
 uniform bool veins_enabled = true;
 uniform float pump : hint_range(0.0,1.0) = 0.0;
+uniform vec3 skin_filter = vec3(1.0);
+uniform float body_fat = 14.0;
+uniform float sweat = 0.0;
+uniform vec4 muscle_0 = vec4(0.0);
+uniform vec4 muscle_1 = vec4(0.0);
+uniform vec4 muscle_2 = vec4(0.0);
+uniform vec4 muscle_3 = vec4(0.0);
 uniform vec4 face_bruise = vec4(0.0);
 uniform vec4 face_blood = vec4(0.0);
 uniform bool injury_blood_visible = true;
@@ -19,9 +26,49 @@ uniform float beard_density = 1.0;
 varying vec3 rest_point;
 varying float local_growth;
 
+// Original region masks inspired by superficial anatomy; no atlas geometry.
+// Smooth envelopes fade before tendons, skin/clothing boundaries and joints.
+float region_bell(float x,float c,float w) {
+	float q=(x-c)/w;
+	return exp(-q*q);
+}
+vec2 limb_region(vec3 p,vec3 a,vec3 b,float radius) {
+	vec3 axis=b-a;
+	float t=dot(p-a,axis)/max(dot(axis,axis),0.00001);
+	float d=length(p-a-axis*t);
+	float envelope=smoothstep(0.06,0.23,t)*(1.0-smoothstep(0.76,0.96,t));
+	return vec2(envelope*(1.0-smoothstep(radius,radius+0.035,d)),t);
+}
 void vertex() {
 	rest_point = vec3(UV.x, UV.y, UV2.x);
 	local_growth = UV2.y;
+	vec3 p=vec3(abs(rest_point.x),rest_point.y,rest_point.z);
+	float x=p.x;
+	float y=p.y;
+	float z=p.z;
+	float front=1.0-smoothstep(-0.06,0.015,z);
+	float rear=smoothstep(-0.015,0.065,z);
+	float torso=1.0-smoothstep(0.18,0.26,x);
+	float waist=smoothstep(0.98,1.04,y)*(1.0-smoothstep(1.19,1.25,y))*torso;
+	float pec=region_bell(y,1.31,0.079)*region_bell(x,0.105,0.09)*front*torso;
+	float lat=region_bell(y,1.25,0.12)*region_bell(x,0.15,0.08)*rear*torso;
+	float trap=region_bell(y,1.43,0.07)*region_bell(x,0.095,0.075)*rear;
+	float abs_m=waist*region_bell(x,0.057,0.055)*front;
+	float oblique=waist*region_bell(x,0.135,0.04);
+	float thigh=region_bell(x,0.16,0.09)*smoothstep(0.53,0.59,y)*(1.0-smoothstep(0.72,0.80,y));
+	float calf=region_bell(x,0.18,0.08)*region_bell(y,0.34,0.12)*smoothstep(0.16,0.21,y);
+	float glute=region_bell(y,0.94,0.07)*region_bell(x,0.12,0.085)*rear*smoothstep(0.89,0.99,y);
+	float upper=limb_region(p,vec3(0.1916,1.4251,-0.0218),vec3(0.3618,1.23,-0.0196),0.085).x;
+	float lower=limb_region(p,vec3(0.3618,1.23,-0.0196),vec3(0.4971,1.1013,-0.2106),0.066).x;
+	float delt=region_bell(x,0.23,0.065)*region_bell(y,1.40,0.075);
+	float left=1.0-step(0.0,rest_point.x);
+	float right=1.0-left;
+	float volume=dot(muscle_0,vec4(pec,lat,trap,abs_m))+dot(muscle_1,vec4(oblique,glute,thigh*front,thigh*rear))+dot(muscle_2,vec4(calf,delt*left,delt*right,upper*front*left))+dot(muscle_3,vec4(upper*front*right,upper*rear*left,upper*rear*right,lower));
+	float adipose=clamp((body_fat-14.0)/14.0,-0.36,1.0);
+	float soft=adipose*(waist*0.014+pec*0.005+thigh*0.006);
+	float exposed=1.0-smoothstep(1.50,1.56,y);
+	if (pants && y<0.80) exposed=0.0;
+	VERTEX+=NORMAL*clamp(volume+soft,-0.006,0.026)*exposed;
 }
 
 float bell(float x, float center, float width) {
@@ -89,8 +136,8 @@ vec4 face_masks(vec3 p) {
 	float front=1.0-smoothstep(-0.035,0.012,p.z);
 	float head=smoothstep(1.54,1.60,p.y)*(1.0-smoothstep(1.80,1.83,p.y));
 	float wobble=0.005*sin(p.y*160.0+p.x*97.0);
-	float left=bell(p.x+wobble,-0.047,0.039)*bell(p.y,1.68,0.055);
-	float right=bell(p.x+wobble,0.047,0.039)*bell(p.y,1.68,0.055);
+	float left=bell(p.x+wobble,-0.047,0.049)*bell(p.y,1.68,0.064);
+	float right=bell(p.x+wobble,0.047,0.049)*bell(p.y,1.68,0.064);
 	float nose=bell(p.x+wobble,0.0,0.026)*bell(p.y,1.657,0.039);
 	float lips=bell(p.x+wobble,0.0,0.042)*bell(p.y,1.595,0.029);
 	return vec4(left,right,nose,lips)*front*head;
@@ -101,8 +148,13 @@ void fragment() {
 	float y = p.y;
 	float z = p.z;
 	float maturity = smoothstep(0.10,0.85,local_growth);
-	float defined = smoothstep(0.08,0.78,local_growth);
-	vec3 skin = COLOR.rgb * npc_skin.rgb;
+	float leanness=1.0-smoothstep(11.0,28.0,body_fat);
+	float defined = smoothstep(0.08,0.78,local_growth)*(0.35+0.65*leanness);
+	vec3 skin = clamp(COLOR.rgb*skin_filter*mix(vec3(1.0),npc_skin.rgb,0.65),vec3(0.0),vec3(1.0));
+	float mottling=sin(p.x*49.0+sin(p.y*37.0))*sin(p.z*58.0+p.y*22.0);
+	float redness=region_bell(y,1.40,0.18)*region_bell(x,0.20,0.10);
+	skin*=1.0+mottling*0.021;
+	skin=mix(skin,skin*vec3(1.06,0.94,0.92),redness*0.22);
 	float height_field = 0.0;
 	float vein_core = 0.0;
 	float vein_highlight = 0.0;
@@ -110,7 +162,7 @@ void fragment() {
 	if (detail_level > 0) {
 		float valley = muscle_valleys(p)*defined;
 		skin *= 1.0-valley*(detail_level==1 ? 0.13 : 0.21);
-		height_field -= valley*0.0038;
+		height_field -= valley*0.0048;
 		if (veins_enabled) {
 			vec3 q = vec3(x,y,z);
 			// Different curves on each side, fixed in anatomical rest-space.
@@ -128,7 +180,7 @@ void fragment() {
 				vec2 calf = limb_veins(q,vec3(0.1553,0.5165,-0.0313),vec3(0.1999,0.0736,-0.0193),0.34+asym,0.30);
 				paths += (thigh+calf)*0.48*(1.0-smoothstep(0.81,0.88,y));
 			}
-			float vascular = clamp(maturity*maturity+visible_pump*0.22,0.0,1.0);
+			float vascular = clamp((maturity*maturity+visible_pump*0.40)*(0.40+0.60*leanness),0.0,1.0);
 			vein_core = clamp((paths.x+clavicle*0.58+pec_vein*0.40)*vascular,0.0,1.0);
 			vein_highlight = clamp(paths.y*vascular,0.0,1.0);
 			skin = mix(skin,skin*vec3(0.66,0.80,0.78),vein_core*0.57);
@@ -165,7 +217,10 @@ void fragment() {
 	if (detail_level>=3) {
 		vec3 sample_point = p*vec3(420.0,395.0,410.0);
 		float fade = 1.0-smoothstep(0.35,1.10,max(length(dFdx(sample_point)),length(dFdy(sample_point))));
-		micro = sin(sample_point.x+sin(sample_point.z))*sin(sample_point.y+sin(sample_point.x))*sin(sample_point.z)*fade;
+		micro = sin(sample_point.x+sin(sample_point.z*1.7))*sin(sample_point.y+sin(sample_point.x*0.71))*sin(sample_point.z)*fade;
+		float pores=pow(max(0.0,-micro),3.0);
+		height_field-=pores*0.00016;
+		skin*=1.0-0.045*pores;
 		height_field += micro*0.00013;
 		skin *= 1.0+micro*0.022;
 	}
@@ -187,23 +242,29 @@ void fragment() {
 	float injury_wet=0.0;
 	if (y>1.54 && y<1.83 && (dot(face_bruise,vec4(1.0))+dot(face_blood,vec4(1.0)))>0.001) {
 		vec4 masks=face_masks(p);
-		float bruise=clamp(dot(masks,face_bruise),0.0,0.88);
+		float bruise=clamp(dot(masks,face_bruise),0.0,0.96);
+		float mottled=0.82+0.18*sin(p.x*97.0+p.y*41.0)*sin(p.y*123.0);
+		bruise*=mottled;
 		float irregular=0.65+0.35*sin(p.x*190.0+sin(p.y*130.0))*sin(p.y*205.0);
-		skin=mix(skin,skin*vec3(0.47,0.31,0.46),bruise*0.82);
+		skin=mix(skin,skin*vec3(0.42,0.25,0.43),bruise*0.91);
+		// Soft swelling shading in the existing surface gradient, no mesh edits.
+		// Keep the normal stable on the small head mesh.
 		skin=mix(skin,vec3(0.27,0.11,0.10),bruise*bruise*0.20);
 		if (injury_blood_visible) {
-			float mark=clamp(dot(masks,face_blood)*irregular,0.0,1.0);
+			float mark=clamp(dot(masks,face_blood)*(0.62+0.38*irregular),0.0,1.0);
 			float trail=bell(p.x+0.004*sin(p.y*105.0),0.009,0.010)*bell(p.y,1.615,0.037)*masks.z;
 			mark=max(mark,trail*face_blood.z*0.82);
-			injury_wet=smoothstep(0.12,0.75,mark);
+			injury_wet=smoothstep(0.08,0.67,mark);
 			skin=mix(skin,vec3(0.20,0.032,0.026),injury_wet*0.87);
 		}
 	}
 	ALBEDO = skin;
 	ROUGHNESS = clamp(0.75-0.13*maturity-0.17*visible_pump-0.04*vein_core+micro*0.025,0.43,0.85);
 	ROUGHNESS=mix(ROUGHNESS,0.42,injury_wet*0.55);
-	SPECULAR = mix(0.27+0.10*visible_pump,0.14,beard);
-	ROUGHNESS = mix(ROUGHNESS,0.94,beard);
+	float wetness=clamp(sweat*(0.28+0.72*region_bell(y,1.36,0.32))*(0.86+0.14*mottling),0.0,1.0);
+	ROUGHNESS=mix(ROUGHNESS,0.30,wetness*0.72);
+	SPECULAR = mix(0.27+0.10*visible_pump+0.16*wetness,0.14,beard);
+	ROUGHNESS = mix(ROUGHNESS,0.94,beard*(1.0-injury_wet*0.7));
 	if (pants && y < 0.80 && y > 0.085) {
 		float seam = 1.0-smoothstep(0.003,0.010,abs(x-0.155));
 		NORMAL = n;
