@@ -15,6 +15,7 @@ const TOPICS = [
 	["stats","Как твои успехи?"],
 	["goal","Какая у тебя следующая цель?"],
 	["personality","Расскажи о себе"],
+	["nickname","Откуда у тебя такая кликуха?"],
 	["fight_style","Какой у тебя стиль боя?"],
 	["relationship","Как мы с тобой ладим?"],
 	["neighbors","Кого ты знаешь в районе?"],
@@ -228,7 +229,7 @@ func ask(topic: String) -> void:
 	var p: Dictionary=data.profile
 	var state: Array=data.state
 	var role := clampi(int(p.get("style",0)),0,Train.STYLES.size()-1)
-	heading.text=str(p.get("name","Спортсмен"))
+	heading.text=Origins.display_name(p)
 	subtitle.text=str(p.get("role",Train.STYLES[role]))+" · "+activity(state)
 	if topic!="hello" and not response.text.is_empty():
 		exchanges.append(str(p.name)+": "+response.text.left(300))
@@ -252,6 +253,8 @@ func ask(topic: String) -> void:
 	elif topic=="personality":
 		var bio: String = Origins.biography(p)
 		response.text=bio if not bio.is_empty() else str(p.get("personality",social.CHARACTERS[role]))+". "+str(social.HABITS[role])+"."
+		if not Origins.nickname(p).is_empty():
+			response.text+="\n\n"+Origins.nickname_story(p)
 	elif topic=="fight_style":
 		response.text="Мой стиль — «"+FightPersonalities.title(p,target_id)+"».\n"+FightPersonalities.description(p,target_id)
 	elif topic=="relationship":
@@ -397,6 +400,7 @@ static func answer(p: Dictionary,state: Array,own: Dictionary,topic: String,chat
 		"stats": return stats_answer(p)
 		"goal": return next_goal(p)
 		"personality": return Origins.biography(p)
+		"nickname": return Origins.nickname_story(p)
 		"advice":
 			var personal: String = Origins.advice(p)
 			return personal if not personal.is_empty() else str(ADVICE[role])
@@ -422,4 +426,4 @@ static func answer(p: Dictionary,state: Array,own: Dictionary,topic: String,chat
 				return personal
 			return Conversation.player_reply(p,chat_turn)
 		_:
-			return "Привет! Я %s, %s. %s" % [str(p.get("name","спортсмен")),str(p.get("role",Train.STYLES[role])).to_lower(),"Я сейчас в подходе, но можешь посмотреть мои результаты." if state.size()==19 and int(state[4])==1 else "Что хочешь узнать?"]
+			return "Привет! Я %s, %s. %s" % [Origins.display_name(p),str(p.get("role",Train.STYLES[role])).to_lower(),"Я сейчас в подходе, но можешь посмотреть мои результаты." if state.size()==19 and int(state[4])==1 else "Что хочешь узнать?"]
