@@ -40,6 +40,21 @@ func _run() -> void:
 	var growth: Array = [0.0,0.0,0.0,0.0,0.0,0.0]
 	a.walk(0.0,0.0,growth)
 	check_rig(a)
+	# Idle must animate gently while both feet stay fixed.
+	var idle_start: Vector3 = a.last_pose["hip"]
+	var idle_ankles: Array = a.last_pose["ankles"].duplicate()
+	var idle_motion: float = 0.0
+	for frame in range(120):
+		a.walk(1.0/60.0,0.0,growth)
+		check_rig(a)
+		idle_motion = maxf(idle_motion,Vector3(a.last_pose["hip"]).distance_to(idle_start))
+		check(a.last_pose["ankles"]==idle_ankles,"Idle moved its feet")
+	check(idle_motion>0.003 and idle_motion<0.025,"Idle weight shift out of bounds")
+	for foot in [7,13]:
+		var rest_rotation: Quaternion = model.rig.get_bone_rest(foot).basis.get_rotation_quaternion()
+		check(absf(rest_rotation.dot(model.rig.get_bone_pose_rotation(foot)))>0.9999,"Standing shoe is twisted away from its rest frame")
+		var ankle_position: Vector3 = model.rig.get_bone_pose_position(foot)
+		check(absf(ankle_position.y-model.rest_a[foot].y)<0.004,"Standing ankle height differs from shoe rest height")
 	# Straight-line locomotion, then a gradual turn, followed by stopping.
 	var previous_planted: Array[bool] = [false,false]
 	var previous_points: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
