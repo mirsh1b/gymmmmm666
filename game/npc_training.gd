@@ -180,7 +180,10 @@ static func duration(p: Dictionary,ex: int,kg: float) -> float:
 		return 2.0
 	if ex in [7,8]:
 		return 3.2
-	return clampf(1.0/WorkoutPerformance.concentric_speed(ratio(p,ex,kg),float(p.power),float(p.power_fatigue),0.5,kg/220.0)+0.85,1.25,8.0)
+	var speed := WorkoutPerformance.concentric_speed(ratio(p,ex,kg),float(p.power),float(p.power_fatigue),0.5,kg/220.0)
+	if ex in Balance.MUSCLE_UPS:
+		speed = minf(speed, Balance.muscle_up_pull_speed_cap(ex))
+	return clampf(1.0/maxf(speed,0.1)+0.85,1.25,8.0)
 
 static func decay(p: Dictionary,dt: float) -> void:
 	if p.has("local_pump"):
@@ -275,10 +278,9 @@ static func grip_step(p: Dictionary,a: Dictionary,dt: float,productive: bool) ->
 	return true
 
 static func power_work(p: Dictionary,a: Dictionary,dt: float,r: float,speed: float) -> void:
-	var speed_factor := clampf((speed-0.55)/1.05,0.0,1.0)
-	var intensity := clampf(1.0/maxf(r,0.1),0.0,1.4)
-	a.pending_power+=dt*speed_factor*clampf((intensity-0.22)/0.50,0.0,1.0)
-	p.power_fatigue=minf(100.0,float(p.power_fatigue)+dt*(1.3+3.2*speed_factor)*intensity)
+	var ex := int(a.ex)
+	a.pending_power += dt * WorkoutPerformance.power_training_stimulus(ex, r, speed)
+	p.power_fatigue = minf(100.0, float(p.power_fatigue) + dt * WorkoutPerformance.power_fatigue_rate(ex, r, speed))
 
 static func credit(p: Dictionary,a: Dictionary,cap: float,value: float) -> void:
 	for i in range(6):
@@ -458,11 +460,16 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 		return "continue"
 	var window: Vector2 = Balance.muscle_up_window(ex)
 	if ex in Balance.MUSCLE_UPS and not bool(a.transition):
-		if float(a.height)>=lerpf(window.x,window.y,0.35) and float(a.height)<=window.y and float(a.velocity)>=Balance.muscle_up_min_speed(ex) and not bool(a.bad_unit):
-			a.transition=true
-			w=weights(ex,int(a.grip),true)
-			r=ratio(p,ex,kg,int(a.grip),true)
-			tired=local_power(p,w)
+		var transition_height := lerpf(window.x,window.y,0.35)
+		if float(a.height)>=transition_height and float(a.height)<=window.y and not bool(a.bad_unit):
+			if float(p.power) < Balance.muscle_up_min_power(ex):
+				consume(p,a,dt,1.0,false)
+				return "failed"
+			if float(a.velocity)>=Balance.muscle_up_min_speed(ex):
+				a.transition=true
+				w=weights(ex,int(a.grip),true)
+				r=ratio(p,ex,kg,int(a.grip),true)
+				tired=local_power(p,w)
 		elif float(a.height)>window.y+0.01:
 			consume(p,a,dt,1.0,false)
 			return "failed"
@@ -475,8 +482,9 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 			return "failed"
 	var extra := maxf(kg-20.0,0.0)/200.0 if ex==6 else kg/70.0
 	var speed := WorkoutPerformance.concentric_speed(r,float(p.power),tired,float(a.height),extra)
-	if ex in Balance.MUSCLE_UPS and not bool(a.transition) and float(a.height)>=window.x-0.08:
-		speed=minf(speed,0.85 if ex==19 else 1.30)
+	if ex in Balance.MUSCLE_UPS:
+		var speed_cap: float = Balance.muscle_up_pull_speed_cap(ex) if not bool(a.transition) else Balance.muscle_up_press_speed_cap(ex)
+		speed = minf(speed, speed_cap)
 	if r<0.87:
 		speed*=maxf(0.35,1.0-float(a.height)*1.4)
 	a.velocity=move_toward(float(a.velocity),speed,dt*WorkoutPerformance.acceleration(float(p.power),tired))

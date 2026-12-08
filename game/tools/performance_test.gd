@@ -2,6 +2,7 @@ extends SceneTree
 # Run: godot --headless --path . --script res://tools/performance_test.gd
 const Game = preload("res://game.gd")
 const WorkoutPerformance = preload("res://performance.gd")
+const Balance = preload("res://training_balance.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -44,7 +45,33 @@ func pull_set(trained: bool) -> Array:
 	g.free()
 	return result
 
+func muscle_up_attempt(power: float) -> Array:
+	var g := Game.new()
+	g.exercise = 2
+	g.strength.fill(80.0)
+	g.endurance.fill(80.0)
+	g.grip_strength = 180.0
+	g.explosive_power = power
+	g.reset_set()
+	g.height = 0.52
+	g.velocity = 0.80
+	g.dynamic_step(1.0 / 60.0, true, true)
+	var result: Array = [g.transitioned, g.failed, g.message]
+	g.free()
+	return result
+
 func _run() -> void:
+	check(WorkoutPerformance.power_training_stimulus(0, 1.2, 0.5) == 0.0, "Slow reps must not train explosive power")
+	check(WorkoutPerformance.power_training_stimulus(0, 1.2, 1.0) > 0.0, "Fast challenging pull-ups train explosive power")
+	check(WorkoutPerformance.power_training_stimulus(9, 1.2, 1.4) == 0.0, "Static holds do not train explosive power")
+	check(WorkoutPerformance.power_training_stimulus(0, 1.8, 1.2) < WorkoutPerformance.power_training_stimulus(0, 1.2, 1.2), "Very easy reps give less power stimulus")
+	check(WorkoutPerformance.power_factor(1000.0, 0.0) <= WorkoutPerformance.POWER_FACTOR_MAX, "Explosive power has a controlled speed cap")
+	check(Balance.muscle_up_min_power(2) > Balance.muscle_up_min_power(17), "Strict muscle-up needs more power than assisted")
+	check(Balance.muscle_up_min_power(19) > Balance.muscle_up_min_power(2), "One-arm muscle-up needs much more power")
+	var weak_attempt := muscle_up_attempt(32.0)
+	check(bool(weak_attempt[1]) and not bool(weak_attempt[0]) and str(weak_attempt[2]).contains("взрывной"), "Player cannot muscle-up without trained explosive power")
+	var trained_attempt := muscle_up_attempt(48.0)
+	check(bool(trained_attempt[0]) and not bool(trained_attempt[1]), "Trained explosive power unlocks the strict muscle-up")
 	check(WorkoutPerformance.concentric_speed(1.8, 40.0, 0.0, 0.5, 0.0) > WorkoutPerformance.concentric_speed(1.2, 32.0, 0.0, 0.5, 0.0), "Strength reserve should make easy repetitions faster")
 	check(WorkoutPerformance.concentric_speed(1.2, 32.0, 0.0, 0.5, 0.0) < WorkoutPerformance.concentric_speed(1.2, 32.0, 0.0, 0.0, 0.0), "Sticking point should slow heavy repetitions")
 	check(WorkoutPerformance.acceleration(60.0, 0.0) > WorkoutPerformance.acceleration(32.0, 0.0), "Power should improve acceleration")

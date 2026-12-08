@@ -461,12 +461,8 @@ func local_power_fatigue(w: Array) -> float:
 	return maxf(power_fatigue, local * 0.70)
 
 func power_work(dt: float, ratio: float, speed: float) -> void:
-	# Fast clean contractions train rate of force development; slow heavy
-	# reps still train strength through the normal muscle stimulus.
-	var speed_factor := clampf((speed - 0.55) / 1.05, 0.0, 1.0)
-	var intensity := clampf(1.0 / maxf(ratio, 0.1), 0.0, 1.4)
-	pending_power += dt * speed_factor * clampf((intensity - 0.22) / 0.50, 0.0, 1.0)
-	power_fatigue = minf(100.0, power_fatigue + dt * (1.3 + 3.2 * speed_factor) * intensity)
+	pending_power += dt * WorkoutPerformance.power_training_stimulus(exercise, ratio, speed)
+	power_fatigue = minf(100.0, power_fatigue + dt * WorkoutPerformance.power_fatigue_rate(exercise, ratio, speed))
 
 func skill_ratio() -> float:
 	return Balance.mastery_ratio(float(mastery[exercise]))
@@ -1277,6 +1273,9 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 		if not effort:
 			fail("Переход без тяги: потеря высоты.")
 			return
+		if explosive_power < Balance.muscle_up_min_power(exercise):
+			fail("Не хватает взрывной силы. Тренируй быстрые подтягивания и выходы.")
+			return
 		transitioned = true
 		w = weights()
 		ratio = capacity(w)/maxf(demand(),1.0)
@@ -1309,9 +1308,10 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 				return
 		var tired := local_power_fatigue(w)
 		var speed := WorkoutPerformance.concentric_speed(ratio, explosive_power, tired, height, maxf(mass - 20.0, 0.0) / 200.0 if exercise == 6 else mass / 70.0)
-		# Preserve a readable transition window in the muscle-up.
-		if exercise in Balance.MUSCLE_UPS and not transitioned and height >= window.x - 0.08:
-			speed = minf(speed, 0.85 if exercise == 19 else 1.30)
+		# Muscle-ups have a deliberate high pull and a slower controlled press.
+		if exercise in Balance.MUSCLE_UPS:
+			var speed_cap: float = Balance.muscle_up_pull_speed_cap(exercise) if not transitioned else Balance.muscle_up_press_speed_cap(exercise)
+			speed = minf(speed, speed_cap)
 		if ratio < 0.87:
 			speed *= maxf(0.35, 1.0 - height * 1.4)
 		velocity = move_toward(velocity, speed, dt * WorkoutPerformance.acceleration(explosive_power, tired))
@@ -2144,13 +2144,19 @@ func readiness_rows() -> Array:
 			tired = minf(100.0,tired+5.0)
 		var fresh_grip: float = grip_strength * (0.9625 if exercise in [7,8] else 1.0)
 		result.append({"name":"Хват","now":grip_strength*(1.0-tired*0.0075),"fresh":fresh_grip,"target":load*1.10,"tip":"Обычный вис и подтягивания"})
-	if exercise in [7,8]:
-		# Convert the same power_factor() used by trick_step into effective points.
-		var minimum: float = 0.82 if exercise == 7 else 1.02
-		var goal_power: float = WorkoutPerformance.BASE_POWER*pow(minimum*1.10,1.0/0.45)
-		var effective: float = WorkoutPerformance.BASE_POWER*pow(WorkoutPerformance.power_factor(explosive_power,local_power_fatigue(w)),1.0/0.45)
-		var fresh_power: float = WorkoutPerformance.BASE_POWER*pow(WorkoutPerformance.power_factor(explosive_power,0.0),1.0/0.45)
-		result.append({"name":"Взрывная сила","now":effective,"fresh":fresh_power,"target":goal_power,"tip":"Быстрые чистые подтягивания и отжимания"})
+	if exercise in [7,8] or exercise in Balance.MUSCLE_UPS:
+		var goal_power: float
+		var tip: String = "Взрывные подтягивания и быстрые отжимания"
+		if exercise in Balance.MUSCLE_UPS:
+			goal_power = Balance.muscle_up_min_power(exercise)
+			tip = "Для выхода: взрывные подтягивания и дожим"
+		else:
+			# Convert the same power_factor() used by trick_step into effective points.
+			var minimum: float = 0.82 if exercise == 7 else 1.02
+			goal_power = WorkoutPerformance.BASE_POWER * pow(minimum * 1.10, 1.0 / WorkoutPerformance.POWER_EXPONENT)
+		var effective: float = WorkoutPerformance.BASE_POWER * pow(WorkoutPerformance.power_factor(explosive_power, local_power_fatigue(w)), 1.0 / WorkoutPerformance.POWER_EXPONENT)
+		var fresh_power: float = WorkoutPerformance.BASE_POWER * pow(WorkoutPerformance.power_factor(explosive_power, 0.0), 1.0 / WorkoutPerformance.POWER_EXPONENT)
+		result.append({"name":"Взрывная сила","now":effective,"fresh":fresh_power,"target":goal_power,"tip":tip})
 	return result
 
 func refresh_readiness() -> void:

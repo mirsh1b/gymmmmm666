@@ -176,7 +176,31 @@ static func muscle_up_window(exercise: int) -> Vector2:
 
 static func muscle_up_min_speed(exercise: int) -> float:
 	match exercise:
-		17: return 0.16
-		18: return 0.28
-		19: return 0.38
-		_: return 0.32
+		17: return 0.34
+		18: return 0.46
+		19: return 0.72
+		_: return 0.62
+
+# A muscle-up needs trained rate of force development as well as raw strength.
+# The assisted variant remains accessible; strict, kip and one-arm versions
+# have progressively higher explosive-power requirements.
+static func muscle_up_min_power(exercise: int) -> float:
+	match exercise:
+		17: return 30.0
+		18: return 38.0
+		19: return 72.0
+		_: return 44.0
+
+static func muscle_up_pull_speed_cap(exercise: int) -> float:
+	match exercise:
+		17: return 1.15
+		18: return 1.10
+		19: return 0.90
+		_: return 1.05
+
+static func muscle_up_press_speed_cap(exercise: int) -> float:
+	match exercise:
+		17: return 0.92
+		18: return 0.86
+		19: return 0.62
+		_: return 0.78
