@@ -3,6 +3,7 @@ signal ready_to_connect(host_link: String, guest_link: String)
 signal failed(message: String)
 signal stopped
 const Connection=preload("res://desktop_connection.gd")
+const SaveSlots=preload("res://save_slots.gd")
 const PORT=8765
 var pid := -1
 var control := ""
@@ -50,6 +51,34 @@ func source_python() -> String:
 func available() -> bool:
 	return OS.get_name()=="Windows" and not OS.has_feature("web") and (FileAccess.file_exists(helper_path()) or not source_python().is_empty())
 
+func persistent_host_root() -> String:
+	return SaveSlots.persistent_directory().get_base_dir().path_join("CoopServer")
+
+func copy_directory(source: String,destination: String) -> Error:
+	var absolute:=ProjectSettings.globalize_path(destination)
+	var err:=DirAccess.make_dir_recursive_absolute(absolute)
+	if err!=OK and not DirAccess.dir_exists_absolute(absolute):
+		return err
+	var dir:=DirAccess.open(source)
+	if dir==null:
+		return ERR_CANT_OPEN
+	dir.list_dir_begin()
+	var name:=dir.get_next()
+	while not name.is_empty():
+		if name not in [".",".."]:
+			var from:=source.path_join(name)
+			var to:=destination.path_join(name)
+			if dir.current_is_dir():
+				err=copy_directory(from,to)
+			elif not FileAccess.file_exists(to):
+				err=DirAccess.copy_absolute(ProjectSettings.globalize_path(from),ProjectSettings.globalize_path(to))
+			if err!=OK:
+				dir.list_dir_end()
+				return err
+		name=dir.get_next()
+	dir.list_dir_end()
+	return OK
+
 func launch(address: String,port: int) -> String:
 	if state!="idle":
 		return "Сервер уже запущен или завершает работу."
@@ -60,7 +89,13 @@ func launch(address: String,port: int) -> String:
 	var build:=Connection.revision()
 	if build.is_empty():
 		return "Не найден номер версии ПК-сборки."
-	var root:=ProjectSettings.globalize_path("user://local_host")
+	var root:=persistent_host_root()
+	var old_world:=ProjectSettings.globalize_path("user://local_host").path_join("world")
+	var new_world:=root.path_join("world")
+	if DirAccess.dir_exists_absolute(old_world) and not DirAccess.dir_exists_absolute(new_world):
+		var migration_error:=copy_directory(ProjectSettings.localize_path(old_world),ProjectSettings.localize_path(new_world))
+		if migration_error!=OK:
+			return "Не удалось перенести старые данные кооператива: "+error_string(migration_error)
 	control=root.path_join("run_"+Crypto.new().generate_random_bytes(16).hex_encode())
 	if DirAccess.make_dir_recursive_absolute(control)!=OK:
 		return "Не удалось создать папку сервера."
