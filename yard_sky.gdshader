@@ -4,6 +4,7 @@ uniform vec4 horizon_color : source_color = vec4(0.78,0.84,0.89,1.0);
 uniform vec4 cloud_color : source_color = vec4(0.96,0.97,1.0,1.0);
 uniform float cloud_cover = 0.38;
 uniform float detail = 1.0;
+uniform float night = 0.0;
 float hash21(vec2 p) {
 	vec3 q=fract(vec3(p.xyx)*0.1031);
 	q+=dot(q,q.yzx+33.33);
@@ -32,6 +33,11 @@ void sky() {
 		float sun_glow=pow(sun_dot,36.0)*0.15*(1.0-cloud_cover);
 		float sun_disc=smoothstep(0.9996,0.99985,sun_dot)*(1.0-cloud_cover);
 		col+=LIGHT0_COLOR*(sun_glow+sun_disc*0.65);
+	}
+	if (night>0.0 && h>0.08 && detail>0.0) {
+		vec2 star_uv=dir.xz/(h+0.12)*180.0;
+		float star=step(0.996,hash21(floor(star_uv)))*(1.0-smoothstep(0.03,0.18,length(fract(star_uv)-0.5)));
+		col+=vec3(0.42,0.49,0.65)*star*night*(1.0-cloud_cover);
 	}
 	COLOR=col;
 }

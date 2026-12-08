@@ -37,6 +37,19 @@ func _run() -> void:
 	check(not w.bounce.visible and float(w.sky_material.get_shader_parameter("detail"))==0.0,"Low quality disables extra fill and clouds")
 	w.set_weather(0)
 	check(not w.snow.visible and not w.rain.visible, "Return to clear")
+	check(int(w.surfaces[4].get_shader_parameter("surface_kind"))==3,"Asphalt material registered")
+	w.set_time_mode(2)
+	var day_energy: float=w.sun.light_energy
+	var day_angle: Vector3=w.sun.rotation_degrees
+	w.set_time_mode(4)
+	check(w.daylight<0.05 and w.sun.light_energy<day_energy and w.night_lights.size()>0,"Night dims sun and activates lamps")
+	check(w.night_lights[0].visible and w.night_lights[0].light_energy>0.5,"Night light")
+	w.set_time_mode(3)
+	check(w.sun.rotation_degrees!=day_angle,"Sun direction changes")
+	w.set_time_mode(0)
+	var previous: float=w.hour
+	w.advance_time(60.0)
+	check(absf(fposmod(w.hour-previous,24.0)-1.0)<0.001,"Automatic 24-minute cycle")
 	yard.queue_free()
 	await process_frame
 	if failures == 0:

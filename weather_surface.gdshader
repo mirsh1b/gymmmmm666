@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 uniform vec4 dry_color : source_color = vec4(0.3, 0.35, 0.3, 1.0);
 uniform float pavement = 0.0;
-// 0 soil/grass, 1 rubber tiles, 2 concrete pavers.
+// 0 soil/grass, 1 rubber tiles, 2 concrete pavers, 3 asphalt.
 uniform int surface_kind = 0;
 uniform float weather = 0.0;
 uniform float detail = 1.0;
@@ -37,6 +37,16 @@ void fragment() {
 	if (surface_kind==0) {
 		base=mix(base*vec3(1.10,0.96,0.78),base*vec3(0.85,1.07,0.90),smoothstep(0.18,0.85,patch));
 		relief+=(patch-0.5)*0.006;
+	} else if (surface_kind==3) {
+		float stone=noise2(p*39.0);
+		float aggregate=mix(0.5,stone,micro_fade);
+		float wear=noise2(p*0.8);
+		float fissure=1.0-smoothstep(0.012,0.045+footprint*2.0,abs(noise2(p*1.9)-0.50));
+		fissure*=smoothstep(0.48,0.78,noise2(p*0.67));
+		base*=0.86+0.27*wear+0.36*(aggregate-0.5)-0.27*fissure;
+		relief+=(aggregate-0.5)*0.0024-fissure*0.0016;
+		rough=0.88;
+		spec=0.26;
 	} else {
 		vec2 grid=p/(surface_kind==1?1.0:0.72);
 		if (surface_kind==2) {
@@ -53,7 +63,8 @@ void fragment() {
 		spec=0.30;
 		if (surface_kind==1 && detail>0.0) {
 			float flecks=smoothstep(0.80,0.97,hash21(floor(p*95.0)))*micro_fade;
-			base+=vec3(0.048,0.039,0.030)*flecks;
+			base+=vec3(0.070,0.050,0.035)*flecks;
+			relief+=flecks*0.0007;
 		}
 	}
 	if (weather>0.5 && weather<1.5) {
