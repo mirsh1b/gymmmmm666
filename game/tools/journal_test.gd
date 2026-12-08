@@ -84,6 +84,39 @@ func _run() -> void:
 		check(cell.autowrap_mode==TextServer.AUTOWRAP_OFF and cell.size.x>=155.0,"Ranking result cannot collapse to vertical text")
 		check(cell.get_parent().size.y<=64.0,"Ranking row remains compact")
 		check(cell.get_parent().get_global_rect().grow(1.0).encloses(cell.get_global_rect()),"Result stays inside row")
+	var co_op_people: Array=[
+		{"name":"Ты","records":{"0:0:0":12.0},"mass":75.0,"human":true},
+		{"name":"Друг · слот 1","records":{"0:10:0":7.0},"mass":82.0,"human":true}
+	]
+	for i in range(7):
+		co_op_people.append({"name":"Спортсмен %d"%i,"records":{"0:10:0":float(20-i)},"human":false})
+	book.set_competitors(co_op_people)
+	var partner_on_bodyweight: bool=false
+	var no_record_label: bool=false
+	for item in book.list.find_children("*","Label",true,false):
+		partner_on_bodyweight=partner_on_bodyweight or item.text=="Друг · слот 1"
+		no_record_label=no_record_label or item.text=="Нет рекорда"
+	check(partner_on_bodyweight and no_record_label,"Partner remains visible in the bodyweight table without a matching set")
+	var weighted_option: int=-1
+	for i in range(book.load_options.size()):
+		if is_equal_approx(float(book.load_options[i][0]),5.0):
+			weighted_option=i
+	check(weighted_option>=0,"Partner's added-weight category is selectable")
+	if weighted_option>=0:
+		book.load_filter.select(weighted_option)
+		book.render_rows()
+	var partner_below_top_five: bool=false
+	var partner_weight_result: bool=false
+	for item in book.list.find_children("*","Label",true,false):
+		partner_below_top_five=partner_below_top_five or item.text=="Друг · слот 1"
+		partner_weight_result=partner_weight_result or item.text=="7 повт."
+	check(partner_below_top_five and partner_weight_result,"Partner remains visible below the top five in their weighted record table")
+	book.rank_exercise.select(book.rank_exercise.item_count-1)
+	book.rebuild_loads()
+	var partner_in_mass_table: bool=false
+	for item in book.list.find_children("*","Label",true,false):
+		partner_in_mass_table=partner_in_mass_table or item.text=="Друг · слот 1"
+	check(partner_in_mass_table,"Partner is present in the body-mass leaderboard")
 	book.select_page(Book.HISTORY)
 	check(book.history_metric.visible,"History controls retained")
 	for resolution in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080),Vector2i(2560,1440),Vector2i(3840,2160)]:
