@@ -3,7 +3,6 @@ extends RefCounted
 # Independent random streams keep each resident's routine stable across handoff.
 const Train = preload("res://npc_training.gd")
 const Origins = preload("res://npc_origins.gd")
-const Origins = preload("res://npc_origins.gd")
 const Social = preload("res://npc_social.gd")
 const Book = preload("res://record_book.gd")
 const SPORT = ["workout","gym"]
