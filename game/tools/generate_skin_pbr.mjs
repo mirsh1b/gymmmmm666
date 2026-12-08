@@ -9,14 +9,14 @@ function generate(N=512){
  const heights=new Float32Array(N*N), albedo=new Uint8Array(N*N*3), normal=new Uint8Array(N*N*3), surface=new Uint8Array(N*N*3);
  const byte=v=>Math.round(clamp(v)*255);
  for(let y=0;y<N;y++)for(let x=0;x<N;x++){let u=x/N,v=y/N,i=y*N+x,[pit,furrow,rim]=pores(u,v);
-  let broad=noise(u,v,5,21)-.5,mid=noise(u,v,17,22)-.5,fine=noise(u,v,41,23)-.5,grain=noise(u,v,128,24)-.5;
+  let broad=noise(u,v,5,21)-.5,mid=noise(u,v,17,22)-.5,fine=noise(u,v,41,23)-.5,grain=noise(u,v,128,24)-.5,micro=noise(u,v,192,32)-.5,nano=noise(u,v,256,33)-.5;
   let freckle=Math.pow(clamp((noise(u,v,36,26)-.69)/.31),2);
   let flush=noise(u,v,9,30)-.5,oil=noise(u,v,14,31)-.5;
-  heights[i]=-.36*pit-.065*furrow+.045*rim+.17*fine+.07*grain+.07*mid;
-  const pigment=.5+broad*.065+mid*.038+fine*.022-pit*.013-freckle*.028;
+  heights[i]=-.36*pit-.065*furrow+.045*rim+.17*fine+.07*grain+.07*mid+.045*micro+.024*nano;
+  const pigment=.5+broad*.065+mid*.038+fine*.022+micro*.008+nano*.003-pit*.013-freckle*.028;
   albedo[i*3]=byte(pigment+.036*flush);albedo[i*3+1]=byte(pigment-.016*flush);albedo[i*3+2]=byte(pigment-.025*flush);
-  surface[i*3]=byte(.65+.16*oil+.06*fine+.04*pit);
-  surface[i*3+1]=byte(1-.17*pit-.035*furrow);
+  surface[i*3]=byte(.65+.16*oil+.06*fine+.025*micro+.010*nano+.04*pit);
+  surface[i*3+1]=byte(1-.17*pit-.035*furrow-.014*micro);
   surface[i*3+2]=byte(.5+.18*broad+.10*mid);
  }
  for(let y=0;y<N;y++)for(let x=0;x<N;x++){let i=y*N+x,dx=(heights[y*N+wrap(x+1,N)]-heights[y*N+wrap(x-1,N)])*.8,dy=(heights[wrap(y+1,N)*N+x]-heights[wrap(y-1,N)*N+x])*.8,len=Math.hypot(dx,dy,1);normal[i*3]=byte(.5-.5*dx/len);normal[i*3+1]=byte(.5-.5*dy/len);normal[i*3+2]=byte(.5+.5/len)}

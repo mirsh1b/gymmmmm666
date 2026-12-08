@@ -61,6 +61,11 @@ func _run() -> void:
 		if is_instance_valid(texture):
 			check(texture.get_image().has_mipmaps(),"PBR texture has mipmaps: "+uniform)
 			check(texture==other.material_slots[0].get_shader_parameter(uniform),"Texture shared across athletes: "+uniform)
+	model.set_high_geometry(true)
+	var source_vertex_count: int=model.source_body_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()
+	var hero_vertex_count: int=model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()
+	check(model.geometry_level==2 and hero_vertex_count>source_vertex_count*8,"Hero body uses two-level anatomical subdivision")
+	check(model.body.mesh.get_surface_count()==model.source_body_mesh.get_surface_count(),"High-detail body preserves skin and clothing surfaces")
 	var builds:=Body.mesh_build_count
 	var old_rig:=model.rig.get_bone_count()
 	for tone in range(8):
@@ -116,6 +121,14 @@ func _run() -> void:
 	check(changed>500 and leg_changed>100 and arm_changed>100,"Regional growth includes arms, legs and torso")
 	for bone in [4,7,10,13,14,29]:
 		check(Heavy.offset(Vector3(0.5,1.1,0),Vector3.ZERO,Vector3.ONE,bone,1.6)==Vector3.ZERO,"Hands, fingers and feet remain fixed")
+	var pec_surface: Vector3=Heavy.torso(Vector3(0.105,1.33,-0.08),Vector3(0.105,1.33,-0.08))
+	var pec_clavicular: Vector3=Heavy.torso(Vector3(0.112,1.397,-0.08),Vector3(0.112,1.397,-0.08))
+	var abdominal_surface: Vector3=Heavy.torso(Vector3(0.050,1.105,-0.08),Vector3(0.050,1.105,-0.08))
+	var lat_surface: Vector3=Heavy.torso(Vector3(0.155,1.24,0.08),Vector3(0.155,1.24,0.08))
+	var scapular_surface: Vector3=Heavy.torso(Vector3(0.112,1.365,0.08),Vector3(0.112,1.365,0.08))
+	check(pec_surface.z< -0.02 and pec_clavicular.z<0.0,"Pectoral sternocostal and clavicular bellies have real volume")
+	check(abdominal_surface.z< -0.006,"Rectus abdominis has paired surface volume")
+	check(lat_surface.z>0.015 and scapular_surface.z>0.0,"Posterior lats and scapular shelf have real volume")
 	var upper_axis: Vector3=Heavy.UPPER_B-Heavy.UPPER_A
 	var upper_radial:=Vector3(0,0,-0.050)
 	var upper_mid:=Heavy.UPPER_A+upper_axis*0.50+upper_radial

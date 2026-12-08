@@ -499,22 +499,27 @@ void fragment() {
 	vec3 projection=skin_projection_weights(p);
 	vec3 surface_data=vec3(0.65,1.0,0.5);
 	vec2 pore_derivatives=vec2(0.0);
+	float pore_height=0.0;
 	if (detail_level>0) {
 		vec3 pigment=skin_sample(skin_pigment_map,p,projection,3.8);
 		surface_data=skin_sample(skin_surface_map,p,projection,8.5);
 		skin*=clamp(vec3(1.0)+(pigment-vec3(0.5))*1.65,vec3(0.82),vec3(1.18));
 		skin*=1.0+mottling*0.009;
 		if (detail_level>=2) {
-			pore_derivatives=skin_micro_derivatives(p,projection,8.5);
-			// A separate seamless 4K noise field breaks up the 512 px PBR
-			// tiles. Tri-planar rest-space sampling keeps it continuous at joints.
+			// Two filtered pore scales combine the authored PBR normal map
+			// with the seamless 4K procedural field. Both remain in rest space,
+			// so detail follows skin deformation without UV seams.
+			pore_derivatives=skin_micro_derivatives(p,projection,8.5)+skin_micro_derivatives(p,projection,18.0)*0.32;
 			float micrograin=skin_sample(skin_microdetail_map,p,projection,10.5).r-0.5;
-			skin*=1.0+micrograin*0.018;
-			surface_data.r=clamp(surface_data.r+micrograin*0.10,0.22,0.92);
+			float poregrain=skin_sample(skin_microdetail_map,p,projection,26.0).r-0.5;
+			skin*=1.0+micrograin*0.014+poregrain*0.006;
+			surface_data.r=clamp(surface_data.r+micrograin*0.075+poregrain*0.026,0.22,0.92);
+			pore_height+=micrograin*0.00012+poregrain*0.000035;
 		}
 	}
 	skin=mix(skin,skin*vec3(1.07,0.92,0.91),flush*0.55);
 	float height_field = 0.0;
+	height_field+=pore_height;
 	float vein_core = 0.0;
 	float vein_highlight = 0.0;
 	float visible_pump = pump*smoothstep(0.05,0.60,local_growth);
