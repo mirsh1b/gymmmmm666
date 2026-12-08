@@ -1,7 +1,7 @@
 extends SceneTree
 # Run: godot --headless --path . --script res://tools/performance_test.gd
 const Game = preload("res://game.gd")
-const Performance = preload("res://performance.gd")
+const WorkoutPerformance = preload("res://performance.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -45,13 +45,13 @@ func pull_set(trained: bool) -> Array:
 	return result
 
 func _run() -> void:
-	check(Performance.concentric_speed(1.8, 40.0, 0.0, 0.5, 0.0) > Performance.concentric_speed(1.2, 32.0, 0.0, 0.5, 0.0), "Strength reserve should make easy repetitions faster")
-	check(Performance.concentric_speed(1.2, 32.0, 0.0, 0.5, 0.0) < Performance.concentric_speed(1.2, 32.0, 0.0, 0.0, 0.0), "Sticking point should slow heavy repetitions")
-	check(Performance.acceleration(60.0, 0.0) > Performance.acceleration(32.0, 0.0), "Power should improve acceleration")
-	check(Performance.acceleration(60.0, 70.0) < Performance.acceleration(60.0, 0.0), "Fatigue should reduce acceleration")
-	check(Performance.grip_cost(78.0, 32.0, 70.0) > Performance.grip_cost(78.0, 32.0, 50.0), "Additional weight should tire grip faster")
-	check(Performance.grip_cost(78.0, 60.0, 50.0) < Performance.grip_cost(78.0, 32.0, 50.0), "Grip endurance should lower fatigue cost")
-	check(Performance.grip_ratio(78.0, 80.0, 50.0) < 1.0, "Exhausted grip should fail independently of pulling muscles")
+	check(WorkoutPerformance.concentric_speed(1.8, 40.0, 0.0, 0.5, 0.0) > WorkoutPerformance.concentric_speed(1.2, 32.0, 0.0, 0.5, 0.0), "Strength reserve should make easy repetitions faster")
+	check(WorkoutPerformance.concentric_speed(1.2, 32.0, 0.0, 0.5, 0.0) < WorkoutPerformance.concentric_speed(1.2, 32.0, 0.0, 0.0, 0.0), "Sticking point should slow heavy repetitions")
+	check(WorkoutPerformance.acceleration(60.0, 0.0) > WorkoutPerformance.acceleration(32.0, 0.0), "Power should improve acceleration")
+	check(WorkoutPerformance.acceleration(60.0, 70.0) < WorkoutPerformance.acceleration(60.0, 0.0), "Fatigue should reduce acceleration")
+	check(WorkoutPerformance.grip_cost(78.0, 32.0, 70.0) > WorkoutPerformance.grip_cost(78.0, 32.0, 50.0), "Additional weight should tire grip faster")
+	check(WorkoutPerformance.grip_cost(78.0, 60.0, 50.0) < WorkoutPerformance.grip_cost(78.0, 32.0, 50.0), "Grip endurance should lower fatigue cost")
+	check(WorkoutPerformance.grip_ratio(78.0, 80.0, 50.0) < 1.0, "Exhausted grip should fail independently of pulling muscles")
 	var g := Game.new()
 	g.exercise = 0
 	g.reset_set()
