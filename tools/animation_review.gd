@@ -121,10 +121,14 @@ func _run() -> void:
 			for speed in [0.0,2.6,3.9]:
 				athlete.walk(0.0,speed,growth)
 				var name: String = "idle" if speed==0.0 else ("walk" if speed<3.0 else "run")
-				for frame in range(12):
-					for sub in range(4):
+				for frame in range(24):
+					for sub in range(2):
+						athlete.position += Vector3.FORWARD*speed/60.0
 						athlete.walk(1.0/60.0,speed,growth)
+					camera.position.z = (0.0 if view==0 else -3.0)+athlete.position.z
 					await capture(label+name+"_%02d"%frame)
+				athlete.position = Vector3.ZERO
+				camera.position.z = 0.0 if view==0 else -3.0
 			for ex in range(7):
 				camera.size = 3.60 if ex in [0,2,3,4] else 2.50
 				camera.look_at(Vector3(0,1.80 if ex in [0,2,3,4] else 0.70,0.45 if ex in [1,6] else 0.0))

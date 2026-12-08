@@ -88,6 +88,47 @@ func _run() -> void:
 			check(absf(a.gait_speed-Athlete.RUN_SPEED)<0.001,"Run speed must settle")
 		await process_frame
 	check(absf(a.gait_speed-Athlete.WALK_SPEED)<0.001,"Run must blend back to walk")
+	# Human locomotion at all body shapes: walking double support, running
+	# flight and bent elbows, opposite pelvis/chest motion and stable feet.
+	a.rotation = Vector3.ZERO
+	for shape in [0.0,0.5,1.0]:
+		growth = [shape,shape,shape,shape,shape,shape]
+		for pace in [Athlete.WALK_SPEED,Athlete.RUN_SPEED]:
+			a.walk(0.0,pace,growth)
+			var double_support: int = 0
+			var flight_frames: int = 0
+			var peak_lift: float = 0.0
+			var bend_min: float = 1.0
+			var bend_max: float = -1.0
+			for frame in range(120):
+				a.position += Vector3.FORWARD*pace*dt
+				a.walk(dt,pace,growth)
+				check_rig(a)
+				if a.planted[0] and a.planted[1]:
+					double_support += 1
+				if not a.gait_was_support[0] and not a.gait_was_support[1]:
+					flight_frames += 1
+				var gait: Dictionary = a.last_pose["gait"]
+				check(float(gait["pelvis_yaw"])*float(a.last_pose["twist"])<=0.00001,"Torso not counter-rotating")
+				for foot in range(2):
+					peak_lift = maxf(peak_lift,Vector3(a.last_pose["ankles"][foot]).y)
+					if a.planted[foot]:
+						var point: Vector3 = a.to_global(model.rig.get_bone_pose_position(7+foot*6))
+						var anchor: Vector3 = a.plant_points[foot]
+						check(Vector2(point.x-anchor.x,point.z-anchor.z).length()<0.035,"New gait lost planted foot")
+				var upper: Vector3 = model.rig.get_bone_pose_position(3)-model.rig.get_bone_pose_position(2)
+				var lower: Vector3 = model.rig.get_bone_pose_position(4)-model.rig.get_bone_pose_position(3)
+				var bend: float = upper.normalized().dot(lower.normalized())
+				bend_min = minf(bend_min,bend)
+				bend_max = maxf(bend_max,bend)
+				await process_frame
+			if pace==Athlete.WALK_SPEED:
+				check(double_support>0 and flight_frames==0,"Walking must have double support")
+				check(bend_max>0.86,"Walking arms never relax")
+			else:
+				check(flight_frames>0 and double_support==0,"Running needs a flight phase")
+				check(peak_lift>0.35,"Running heel never recovers")
+				check(bend_max<0.65 and bend_min> -0.30,"Running elbow bend out of range")
 	# Sample all exercises, all pull-up grips and the three physique stages.
 	for stage in [0.0,0.5,1.0]:
 		growth = [stage,stage,stage,stage,stage,stage]
