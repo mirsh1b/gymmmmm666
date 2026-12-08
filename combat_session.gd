@@ -221,13 +221,7 @@ func handle_input(event: InputEvent) -> bool:
 			elif event.physical_keycode==KEY_F4:
 				blood_enabled = not blood_enabled
 				if is_instance_valid(effects):
-					effects.enabled = blood_enabled
-					if not blood_enabled:
-						for drop in effects.droplets:
-							if drop.blood:
-								drop.node.hide()
-						for mark in effects.marks:
-							mark.hide()
+					effects.set_blood(blood_enabled)
 				note = "Кровь: " + ("вкл." if blood_enabled else "выкл.")
 				note_time = 1.4
 			elif result.is_empty() and requested==Fighter.IDLE:
@@ -314,7 +308,12 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 		if outcome in ["hit","ko"]:
 			attacker.hits += 1
 			var heavy := action==Fighter.HEAVY
-			var hit_point := to.position+Vector3(0,1.42 if heavy else 1.34,0)
+			# Use the actual animated torso/head, not a fixed height above the feet.
+			var pose: Dictionary = to.last_pose
+			var local_hit := Vector3(0,1.42 if heavy else 1.34,0)
+			if not pose.is_empty():
+				local_hit = Vector3(pose.shoulder).lerp(Vector3(pose.head),0.60 if heavy else 0.22)
+			var hit_point := to.to_global(local_hit)
 			game.courtyard_audio.play_at("cloth",hit_point,-4.0 if heavy else -9.0,0.83 if heavy else 1.13)
 			game.courtyard_audio.play_at("landing",hit_point,-13.0 if heavy else -20.0,1.38 if heavy else 1.65)
 			impact_shake = maxf(impact_shake,0.11 if outcome=="ko" else (0.055 if heavy else 0.024))

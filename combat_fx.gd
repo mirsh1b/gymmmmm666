@@ -47,6 +47,20 @@ func add_drop(point: Vector3, velocity: Vector3, size: float, is_blood: bool) ->
 	node.scale = Vector3(size,size,size)
 	droplets.append({"node":node,"v":velocity,"life":rng.randf_range(0.48,0.88),"size":size,"blood":is_blood})
 
+func set_blood(value: bool) -> void:
+	enabled = value
+	if enabled:
+		return
+	for i in range(droplets.size()-1,-1,-1):
+		if droplets[i].blood:
+			droplets[i].node.hide()
+			droplets[i].node.queue_free()
+			droplets.remove_at(i)
+	for stain in marks:
+		stain.hide()
+		stain.queue_free()
+	marks.clear()
+
 func hit(point: Vector3, direction: Vector3, heavy: bool, knockout: bool) -> void:
 	if not enabled:
 		return
