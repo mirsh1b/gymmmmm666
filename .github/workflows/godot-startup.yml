@@ -34,3 +34,8 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/startup_test.gd 2>&1 | tee /tmp/startup.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/startup.log; then exit 1; fi
+      - name: Test camera and audio
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/visual_audio_test.gd 2>&1 | tee /tmp/visual-audio.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/visual-audio.log; then exit 1; fi
