@@ -7,6 +7,9 @@ on:
       - 'game.gd'
       - 'remote_athlete.gd'
       - 'body_model.gd'
+      - 'body_pose_solver.gd'
+      - 'npc_ai_workers.gd'
+      - 'tools/npc_ai_workers_test.gd'
       - 'body_mesh_workers.gd'
       - 'physique_subdivision.gd'
       - 'npc_disk_save.gd'
@@ -55,6 +58,11 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/physique_subdivision_test.gd 2>&1 | tee /tmp/subdivision.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/subdivision.log; then exit 1; fi
+      - name: NPC AI decision parity
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/npc_ai_workers_test.gd 2>&1 | tee /tmp/ai.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/ai.log; then exit 1; fi
       - name: Muscle worker parity and CPU microbenchmark
         run: |
           set -o pipefail

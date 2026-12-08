@@ -1076,32 +1076,13 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 	return false
 
 func update_traffic() -> void:
-	if traffic.size()!=agents.size():
-		traffic.resize(agents.size())
-	for i in range(agents.size()):
-		var push:=Vector3.ZERO
-		var a: Dictionary=agents[i]
-		if str(a.phase) in ["walk","social_walk"]:
-			for j in range(agents.size()):
-				if j==i:
-					continue
-				var diff:=Vector3(a.pos)-Vector3(agents[j].pos)
-				diff.y=0.0
-				var squared:=diff.length_squared()
-				if squared<0.85*0.85:
-					var d:=sqrt(squared)
-					var side:=Vector3.RIGHT.rotated(Vector3.UP,float(a.yaw))
-					if d>0.02:
-						side=diff/d
-					push+=side*(0.85-d)*0.9
-			for point in human_points.values():
-				var diff:=Vector3(a.pos)-Vector3(point)
-				diff.y=0.0
-				var squared:=diff.length_squared()
-				if squared<1.0:
-					var d:=sqrt(squared)
-					push+=(diff/d if d>0.02 else Vector3.RIGHT.rotated(Vector3.UP,float(a.yaw)))*(1.0-d)*0.8
-		traffic[i]=push.limit_length(0.42)
+	const AI=preload("res://npc_ai_workers.gd")
+	var worker:=AI.new()
+	# Only the read-only numeric fields needed by collision avoidance.
+	for a in agents:
+		worker.agents.append({"pos":a.pos,"phase":a.phase,"yaw":a.yaw})
+	worker.humans=human_points.values()
+	traffic=worker.calculate(AI.enabled())
 
 func collect_humans() -> void:
 	human_points.clear()

@@ -2511,6 +2511,7 @@ func sync_graphics_ui() -> void:
 					threaded+=1
 		graphics_info.text+="\nCPU: %d логических потоков · NPC muscle workers: %d" % [OS.get_processor_count(),threaded]
 		graphics_info.text+=" · геометрия: "+("пул потоков" if preload("res://body_mesh_workers.gd").enabled() else "1 поток")
+		graphics_info.text+="\nIK: %s · ИИ (движение/вес): %s" % ["пул потоков" if preload("res://body_pose_solver.gd").enabled() else "1 поток","пул потоков" if preload("res://npc_ai_workers.gd").enabled() else "1 поток"]
 	# Sample the engine monitors only while opening/refreshing graphics settings.
 	# These are process/physics times, not GPU frame times.
 	graphics_info.text+="\nCPU process %.2f мс · физика %.2f мс" % [1000.0*Performance.get_monitor(Performance.TIME_PROCESS),1000.0*Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)]

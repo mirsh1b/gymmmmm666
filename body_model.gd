@@ -9,6 +9,10 @@ var rig: Skeleton3D
 var body: MeshInstance3D
 const Subdivision=preload("res://physique_subdivision.gd")
 const MeshWorkers=preload("res://body_mesh_workers.gd")
+const PoseSolver=preload("res://body_pose_solver.gd")
+var parallel_pose: bool=false
+var pose_task: int=-1
+var pose_job: PoseSolver
 const Traits=preload("res://physique_traits.gd")
 static var shared_skin_microdetail: Texture2D
 var source_body_mesh: ArrayMesh
@@ -396,10 +400,14 @@ func finish_tissue_frame() -> void:
 		refresh_muscle_uniforms()
 
 func _exit_tree() -> void:
-	# Every task must be joined, including scene teardown and menu changes.
+	if pose_task>=0:
+		WorkerThreadPool.wait_for_task_completion(pose_task)
+		pose_task=-1
+		pose_job=null
 	wait_tissue()
 
 func refresh_muscle_uniforms(force: bool=false) -> void:
+	finish_pose_frame()
 	wait_tissue()
 	if material_slots.is_empty() or physique.is_empty() or muscle_flex.size()!=16:
 		return
@@ -719,6 +727,7 @@ func build_morph_vertices(key: Array,threaded: bool) -> Array:
 func update_growth(g: Array) -> void:
 	if not loaded or not growth_changed(g):
 		return
+	finish_pose_frame()
 	last_growth = g.duplicate()
 	update_bind_anchors(g)
 	cache_rest_frames()
@@ -833,6 +842,7 @@ func drive_stride_limb(index: int, a: Vector3, b: Vector3, lateral: Vector3) -> 
 	rig.set_bone_pose_scale(index,Vector3.ONE)
 
 func capture_running_return_arms() -> Dictionary:
+	finish_pose_frame()
 	var frames: Array = []
 	var poles: Array = []
 	var rotations: Array = []
@@ -954,300 +964,65 @@ func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,rel
 			rig.set_bone_pose_rotation(index,(chain.basis*rest_frame).get_rotation_quaternion())
 			rig.set_bone_pose_scale(index,Vector3.ONE)
 
+# One private numeric job per NPC; next actor can prepare targets while
+# this one computes the full skeleton and tissue.
 func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, exercise: int, grip: int, contact: float = 1.0, foot_pitch: Array = [], twist: float = 0.0, gait: Dictionary = {}) -> void:
 	if not loaded:
 		return
-	update_growth(g)
-	contact = clampf(contact,0.0,1.0)
-	var up: Vector3 = (shoulder-hip).normalized()
-	if up.length_squared()<0.001:
-		up = Vector3.UP
-	var head_direction: Vector3 = (head-shoulder).normalized()
-	if head_direction.length_squared()<0.001:
-		head_direction = up
-	# Keep the torso rigid. Standing keeps the pelvis in place; apparatus
-	# poses prioritize the shoulder line so the grip remains reachable.
-	if exercise == -1:
-		shoulder = hip+up*bone_length(0)
-	else:
-		var rooted_hip: Vector3 = shoulder-up*bone_length(0)
-		var rooted_shoulder: Vector3 = hip+up*bone_length(0)
-		hip = hip.lerp(rooted_hip,contact)
-		shoulder = rooted_shoulder.lerp(shoulder,contact)
-	var right: Vector3 = Vector3.RIGHT.rotated(up,twist+(PI*contact if exercise==6 else 0.0))
-	var back: Vector3 = right.cross(up).normalized()
-	right = up.cross(back).normalized()
-	if exercise==-1 and gait.has("ragdoll_right"):
-		right=Vector3(gait["ragdoll_right"]).normalized()
-		back=right.cross(up).normalized()
-		if back.length_squared()<0.001:
-			back=Vector3(gait.get("ragdoll_back",Vector3.BACK)).normalized()
-		right=up.cross(back).normalized()
-	var return_arms: Dictionary = gait.get("return_arm_state",{})
-	var returning: bool = not return_arms.is_empty()
-	var return_weight: float = float(gait.get("return_arm_blend",0.0))
-	var locomotion: bool = exercise==-1 and not gait.is_empty() and not returning
-	var stable_stride: bool = locomotion and bool(gait.get("stride_frame",false))
-	var use_gait_arms: bool = locomotion or returning
-	var pelvis_right: Vector3 = right
-	var pelvis_back: Vector3 = back
-	if locomotion:
-		pelvis_right = Vector3.RIGHT.rotated(Vector3.UP,float(gait["pelvis_yaw"])).rotated(Vector3.BACK,float(gait["pelvis_roll"]))
-		pelvis_back = Vector3.BACK.rotated(Vector3.UP,float(gait["pelvis_yaw"]))
-		if gait.has("ragdoll_pelvis"):
-			pelvis_right=Vector3(gait["ragdoll_pelvis"]).normalized()
-			pelvis_back=pelvis_right.cross(up).normalized()
-	var effort: Array=Physique.Balance.exercise_weights(exercise,grip,false) if exercise>=0 else [0.10,0.10,0.10,0.10,0.10,0.10]
-	var exertion:=contact*clampf(0.75+external_load*0.35,0.0,1.0) if exercise>=0 else (0.82 if float(gait.get("curl",0.0))>0.8 else clampf(0.12+external_load*0.55,0.12,0.65))
-	# The isolated physique studio can request visual co-contraction.
-	# Gameplay actors never set this channel; it cannot grant training.
-	var studio_flex:=clampf(float(gait.get("physique_flex",0.0)),0.0,1.0)
-	if studio_flex>0.0:
-		effort=[0.78,0.80,0.90,0.92,0.75,0.78]
-		exertion=maxf(exertion,studio_flex)
-	if exercise>=0 and gait.has("exercise_drive"):
-		var drive: float=clampf(float(gait["exercise_drive"]),0.0,1.0)
-		exertion*=lerpf(0.52,1.12,drive)
-	for i in range(16):
-		muscle_flex[i]=clampf(float(effort[Physique.SOURCE[i]])*exertion*1.65,0.0,1.0)
-	var tissue_motion: Array=[]
-	var bends:=Vector4.ZERO
-	var wrist_goals: Array[Vector3] = []
-	var directions: Array[Vector3] = []
-	var palms: Array[Vector3] = []
-	var radii: Array[float] = []
-	var shoulders: Array[Vector3] = []
-	var poles: Array[Vector3] = []
-	for i in range(2):
-		var side: float = -1.0 if i==0 else 1.0
-		var x: Vector3 = right*side
-		var offset: int = 2+i*6
-		var s: Vector3 = shoulder+x*absf(rest_a[offset].x)
-		if (stable_stride or returning) and gait.has("shoulder_offsets"):
-			s += Vector3(gait["shoulder_offsets"][i])*(return_weight if returning else 1.0)
-		var h: Vector3 = hands[i]
-		var pole: Vector3 = x*(0.9 if grip==1 or exercise==6 else 0.30)+back*0.7
-		if exercise==6:
-			# Elbows tuck toward the lower chest, not directly sideways.
-			pole = x*0.65+Vector3.BACK*0.60-Vector3.UP*0.40
-		elif exercise==0:
-			var flare: float = 0.85 if grip==1 else (0.12 if grip==2 else 0.36)
-			pole = x*flare+back*(0.62 if grip==2 else 0.43)-up*0.90
-		elif exercise in [2,17,18,19]:
-			var turnover: float = smoothstep(2.56,2.91,s.y)
-			pole = (x*0.30+Vector3.BACK*0.60-Vector3.UP*0.90).lerp(x*0.20+Vector3.BACK*0.95-Vector3.UP*0.22,turnover)
-			if exercise==17:
-				pole += x*0.30*(1.0-absf(turnover*2.0-1.0))
-			elif exercise==19 and i==0:
-				pole = x*0.80+Vector3.BACK*0.30
-		elif exercise==20:
-			pole = Vector3.RIGHT*(-0.55 if i==0 else 0.55)+Vector3.BACK*0.85
-		elif exercise==21:
-			pole = x*0.40+Vector3.BACK*0.75-Vector3.UP*0.45
-		elif exercise in [14,15,16]:
-			pole = x*0.08+Vector3.BACK*0.90
-		elif exercise==5:
-			pole = x*0.10+back*0.95-up*0.35
-		elif exercise==1:
-			pole = x*0.25+back
-		if exercise in [0,1,2,5,6,17,18,19,21] and gait.has("exercise_speed"):
-			var motion: float=clampf(float(gait["exercise_speed"])/2.0,-1.0,1.0)
-			var mid: float=sin(PI*clampf(float(gait.get("exercise_phase",0.0)),0.0,1.0))
-			pole+=x*motion*mid*0.08+back*absf(motion)*mid*0.055
-			# Near-limit repetitions subtly recruit shoulder/elbow drive during
-			# ascent only. The existing IK still enforces the wrist and arm lengths.
-			var strain: float=clampf(float(gait.get("exercise_strain",0.0)),0.0,1.0)
-			var ascent: float=clampf(float(gait.get("exercise_ascent",0.0)),0.0,1.0)
-			var grind: float=strain*ascent*mid*mid
-			if exercise in [0,1,5,6]:
-				pole+=x*grind*(0.14 if exercise==6 else 0.10)+back*grind*0.04
-		var relaxed_pole: Vector3 = back*0.4+x*0.18
-		if use_gait_arms:
-			relaxed_pole = gait["arm_poles"][i]
-		if returning:
-			var original_pole: Vector3 = return_arms["poles"][i]
-			if original_pole.length_squared()<0.001:
-				original_pole = pole.normalized()
-			poles.append(original_pole.lerp(relaxed_pole.normalized(),return_weight))
-		else:
-			poles.append(relaxed_pole.lerp(pole,contact) if exercise!=-1 else relaxed_pole)
-		var relaxed_direction: Vector3 = (h-s).normalized()
-		if use_gait_arms:
-			relaxed_direction = gait["hand_axes"][i]
-		if relaxed_direction.length_squared()<0.001:
-			relaxed_direction = -up
-		var direction: Vector3 = hand_axis(exercise,grip,back,s,h)
-		if direction.length_squared()<0.001:
-			direction = relaxed_direction
-		# Interpolate complete hand frames rather than vectors that can cancel
-		# when the grip points in the opposite direction to the relaxed hand.
-		var relaxed_palm: Vector3 = -x
-		if use_gait_arms and gait.has("hand_palms"):
-			relaxed_palm = gait["hand_palms"][i]
-		var relaxed_frame: Basis = basis_along(Vector3.ZERO,relaxed_direction,relaxed_palm)
-		var grip_frame: Basis = basis_along(Vector3.ZERO,direction,desired_palm(exercise,grip,side,direction) if exercise!=-1 else -x)
-		var hand_contact: float = 0.0 if exercise == 19 and i == 0 else contact
-		var frame: Basis = relaxed_frame.slerp(grip_frame,hand_contact)
-		if returning:
-			var source_frame: Basis = return_arms["frames"][i]
-			frame = source_frame.slerp(relaxed_frame,return_weight)
-		direction = frame.y
-		var palm: Vector3 = frame.z
-		var grip_radius: float = 0.0
-		if exercise==20:
-			grip_radius = 0.075
-		elif exercise in [0,2,3,4,10,11,12,13,17,18,19,21]:
-			grip_radius = 0.034
-		elif exercise == 5:
-			grip_radius = 0.035
-		elif exercise == 6:
-			grip_radius = 0.014
-		grip_radius *= hand_contact
-		directions.append(direction)
-		palms.append(palm)
-		radii.append(grip_radius)
-		wrist_goals.append(h-direction*bone_length(offset+2)*0.52-palm*grip_radius)
-		shoulders.append(s)
-		last_shoulder_corrections[i] = 0.0
-	# If the grip is just out of reach, translate the entire torso instead
-	# of detaching a shoulder. Bound the adjustment; IK clips the remainder.
-	var correction: Vector3 = Vector3.ZERO
-	if exercise>=0 and exercise!=7:
-		for iteration in range(6):
-			for i in range(2):
-				if exercise == 19 and i == 0:
-					continue
-				var offset: int = 2+i*6
-				var delta: Vector3 = wrist_goals[i]-(shoulders[i]+correction)
-				var limit: float = bone_length(offset)+bone_length(offset+1)-0.002
-				if delta.length()>limit:
-					correction = (correction+delta.normalized()*(delta.length()-limit)).limit_length(0.035*contact)
-	hip += correction
-	shoulder += correction
-	drive_bone(0,hip,shoulder,back)
-	var head_back: Vector3 = Vector3.BACK.rotated(Vector3.UP,twist*0.12+float(gait.get("head_yaw",0.0))) if locomotion else back
-	if gait.has("ragdoll_back"):
-		head_back=Vector3(gait["ragdoll_back"])
-	var head_t: Transform3D = drive_bone(1,shoulder,shoulder+head_direction*bone_length(1),head_back)
-	if is_instance_valid(head_accessories):
-		head_accessories.transform = head_t
-	for i in range(2):
-		var side: float = -1.0 if i==0 else 1.0
-		var x: Vector3 = right*side
-		var offset: int = 2+i*6
-		var s: Vector3 = shoulders[i]+correction
-		last_shoulder_corrections[i] = correction.length()
-		var arm: PackedVector3Array = solve_limb(s,wrist_goals[i],poles[i],bone_length(offset),bone_length(offset+1))
-		var upper_axis: Vector3=(arm[0]-s).normalized()
-		var fore_axis_flex: Vector3=(arm[1]-arm[0]).normalized()
-		var bend:=0.5*(1.0-upper_axis.dot(fore_axis_flex))
-		var arm_load:=exertion*clampf(maxf(0.38,float(effort[3])*1.75),0.0,1.0)
-		muscle_flex[11+i]=smoothstep(0.08,0.82,bend)*arm_load
-		muscle_flex[13+i]=(1.0-smoothstep(0.10,0.72,bend))*exertion*clampf(maxf(0.30,float(effort[4])*1.65),0.0,1.0)
-		muscle_flex[9+i]=clampf(absf(upper_axis.dot(right))*exertion,0.0,1.0)
-		if exercise==19 and i==0:
-			for channel in [9,11,13]:
-				muscle_flex[channel]*=0.35
-		muscle_flex[1]=maxf(muscle_flex[1],exertion*float(effort[0])*smoothstep(0.12,0.7,bend))
-		if returning:
-			drive_return_arm(offset,s,arm[0],right,return_arms["rotations"][i][0],return_weight)
-			drive_return_arm(offset+1,arm[0],arm[1],right,return_arms["rotations"][i][1],return_weight)
-		elif stable_stride:
-			drive_stride_limb(offset,s,arm[0],right)
-			drive_stride_limb(offset+1,arm[0],arm[1],right)
-		else:
-			drive_bone(offset,s,arm[0],back)
-			drive_bone(offset+1,arm[0],arm[1],back)
-		if stable_stride or returning:
-			# Forearm roll follows the palm; bounded sine avoids PI flips.
-			var roll_weight: float = float(gait.get("arm_roll",0.0))*(return_weight if returning else 1.0)
-			if roll_weight>0.001:
-				var fore_axis: Vector3 = (arm[1]-arm[0]).normalized()
-				var rotation: Quaternion = rig.get_bone_pose_rotation(offset+1)
-				var neutral: Basis = rest_frames[offset+1]
-				var ref_palm: Vector3 = Basis(rotation)*neutral.transposed()*palm_normals[i]
-				ref_palm = (ref_palm-fore_axis*ref_palm.dot(fore_axis)).normalized()
-				var wanted: Vector3 = (palms[i]-fore_axis*palms[i].dot(fore_axis)).normalized()
-				var roll_angle: float = 0.40*fore_axis.dot(ref_palm.cross(wanted))*roll_weight
-				rig.set_bone_pose_rotation(offset+1,Quaternion(fore_axis,roll_angle)*rotation)
-		var hand_t: Transform3D = drive_hand(offset+2,i,arm[1],directions[i],palms[i])
-		var relaxed_curl: float = float(gait["curl"]) if use_gait_arms else 0.14
-		if (stable_stride or returning) and gait.has("hand_curls"):
-			relaxed_curl = float(gait["hand_curls"][i])
-		curl_fingers(i,hand_t,exercise,0.0 if exercise == 19 and i == 0 else contact,relaxed_curl)
-		var rest_palm: Vector3 = rest_a[offset+2].lerp(rest_b[offset+2],0.52)
-		var source_palm: Vector3 = palm_normals[i]
-		last_target_errors[i] = (hand_t*(rest_palm+source_palm*radii[i])).distance_to(hands[i])
-		var thigh: Vector3 = hip+pelvis_right*side*absf(rest_a[offset+3].x)
-		var ankle: Vector3 = ankles[i]
-		# Knee targets specify the bend plane, not an independently movable
-		# joint. Bias towards the anatomical forward direction at extension.
-		var knee_pole: Vector3 = Vector3(knees[i])-thigh
-		var leg_axis: Vector3 = (ankle-thigh).normalized()
-		var projected_pole: Vector3 = knee_pole-leg_axis*knee_pole.dot(leg_axis)
-		if projected_pole.length_squared()<0.0004:
-			knee_pole = -back+x*0.12
-		var leg: PackedVector3Array = solve_limb(thigh,ankle,knee_pole,bone_length(offset+3),bone_length(offset+4))
-		if stable_stride:
-			drive_stride_limb(offset+3,thigh,leg[0],pelvis_right)
-			drive_stride_limb(offset+4,leg[0],leg[1],pelvis_right)
-		else:
-			drive_bone(offset+3,thigh,leg[0],pelvis_back)
-			drive_bone(offset+4,leg[0],leg[1],pelvis_back)
-		last_foot_errors[i] = leg[1].distance_to(ankle)
-		# Preserve the actual shoe's rest frame. Using UP as the reference for
-		# a downward-sloping rest bone flipped the shoe around its long axis.
-		var neutral: Vector3 = (rest_b[offset+5]-rest_a[offset+5]).normalized()
-		var toe_direction: Vector3 = neutral
-		var yaw: float = PI*contact if exercise==6 else (float(gait["foot_yaws"][i]) if locomotion else 0.0)
-		var foot_yaw := Quaternion(Vector3.UP,yaw)
-		var foot_reference: Vector3 = foot_yaw*Vector3.BACK
-		neutral = foot_yaw*neutral
-		toe_direction = neutral
-		if exercise in [0,2,7,17,18,19]:
-			toe_direction = neutral.lerp((-up*0.06-back*0.055).normalized(),contact).normalized()
-		elif exercise in [3,4,10,11,12,13,14,15,16,20,21]:
-			# Point toes along the extended leg, not down from the torso.
-			var shin_direction: Vector3 = (leg[1]-leg[0]).normalized()
-			toe_direction = neutral.lerp((shin_direction-back*0.12).normalized(),contact).normalized()
-		if toe_direction.length_squared()<0.0001:
-			toe_direction = neutral
-		foot_reference = Quaternion(neutral,toe_direction)*foot_reference
-		if foot_pitch.size()==2:
-			var roll := Quaternion(foot_yaw*Vector3.RIGHT,float(foot_pitch[i]))
-			toe_direction = roll*toe_direction
-			foot_reference = roll*foot_reference
-		drive_bone(offset+5,leg[1],leg[1]+toe_direction,foot_reference)
-		var knee_bend:=0.5*(1.0-(leg[0]-thigh).normalized().dot((leg[1]-leg[0]).normalized()))
-		muscle_flex[6]=maxf(muscle_flex[6],knee_bend*exertion*0.85)
-		muscle_flex[7]=maxf(muscle_flex[7],knee_bend*exertion*0.65)
-		var upper_leg: Vector3=(leg[0]-thigh).normalized()
-		var shin: Vector3=(leg[1]-leg[0]).normalized()
-		var elbow_angle:=acos(clampf(upper_axis.dot(fore_axis_flex),-1.0,1.0))/PI
-		var knee_angle:=acos(clampf(upper_leg.dot(shin),-1.0,1.0))/PI
-		bends[i]=elbow_angle
-		bends[i+2]=knee_angle
-		var elevation:=clampf((upper_axis.dot(up)+1.0)*0.5,0.0,1.0)
-		var hip_forward:=clampf(upper_leg.dot(-pelvis_back),-1.0,1.0)
-		var ankle_pitch:=clampf(float(foot_pitch[i]),-1.0,1.0) if foot_pitch.size()==2 else 0.0
-		var torso_flex:=clampf(up.dot(-Vector3.BACK),-1.0,1.0)
-		tissue_motion.append([elbow_angle,elevation,upper_axis.dot(-back),absf(upper_axis.dot(right)),knee_angle,hip_forward,ankle_pitch,torso_flex,clampf(twist*side,-1.0,1.0)])
-	joint_bends=bends
-	integrate_contraction(contraction_dt)
-	var held:=contact if exercise>=0 else clampf(float(gait.get("curl",0.0))*0.4,0.0,0.4)
-	# The active fighter uses the same physical axes as a KO, but keeps
-	# motor tension. The physical pose already replicates fist curl (0.15 limp).
-	var limp:=gait.has("ragdoll_right") and exercise<0 and float(gait.get("curl",0.15))<0.40
-	# Prior work is joined before reusing its per-character tissue state.
+	finish_pose_frame()
 	wait_tissue()
-	if parallel_tissue and is_inside_tree():
-		# Snapshot all mutable inputs; motion is a newly allocated local array.
-		# No shared resource or Node is read/written on this worker.
-		tissue_task=WorkerThreadPool.add_task(tissue.step.bind(contraction_dt,muscle_flex.duplicate(),tissue_motion,local_pump.duplicate(),Physique.SOURCE,held,limp),true,"NPC muscle tissue")
-		finish_tissue_frame.call_deferred()
-	else:
-		tissue.step(contraction_dt,muscle_flex,tissue_motion,local_pump,Physique.SOURCE,held,limp)
+	update_growth(g)
+	var job:=PoseSolver.new()
+	job.rest_a=rest_a
+	job.rest_b=rest_b
+	job.rest_frames=rest_frames
+	job.rest_lengths=rest_lengths
+	job.palm_frames=palm_frames
+	job.palm_normals=palm_normals
+	job.finger_axes=finger_axes
+	job.external_load=external_load
+	job.dt=contraction_dt
+	job.pump=local_pump.duplicate()
 	contraction_dt=1.0/60.0
 	external_load=0.0
+	if parallel_pose and is_inside_tree():
+		if parallel_tissue:
+			job.tissue=tissue
+		pose_job=job
+		pose_task=WorkerThreadPool.add_task(job.solve.bind(hip,shoulder,head,knees.duplicate(true),ankles.duplicate(true),hands.duplicate(true),exercise,grip,contact,foot_pitch.duplicate(),twist,gait.duplicate(true)),true,"NPC skeleton IK")
+		finish_pose_frame.call_deferred()
+	else:
+		job.solve(hip,shoulder,head,knees,ankles,hands,exercise,grip,contact,foot_pitch,twist,gait)
+		commit_pose(job)
+
+func finish_pose_frame() -> void:
+	if pose_task<0:
+		return
+	WorkerThreadPool.wait_for_task_completion(pose_task)
+	pose_task=-1
+	var job: PoseSolver=pose_job
+	pose_job=null
+	commit_pose(job)
+
+func commit_pose(job: PoseSolver) -> void:
+	# Skeleton3D, accessories and shader writes remain on the main thread.
+	for i in range(job.positions.size()):
+		rig.set_bone_pose_position(i,job.positions[i])
+		rig.set_bone_pose_rotation(i,job.rotations[i])
+		rig.set_bone_pose_scale(i,Vector3.ONE)
+	if is_instance_valid(head_accessories):
+		head_accessories.transform=job.head_t
+	last_target_errors=job.last_target_errors
+	last_shoulder_corrections=job.last_shoulder_corrections
+	last_foot_errors=job.last_foot_errors
+	muscle_flex=job.muscle_flex
+	joint_bends=job.joint_bends
+	integrate_contraction(job.dt)
+	if job.tissue==null:
+		if parallel_tissue and is_inside_tree():
+			tissue_task=WorkerThreadPool.add_task(tissue.step.bind(job.dt,muscle_flex.duplicate(),job.tissue_motion_result,job.pump,Physique.SOURCE,job.held,job.limp),true,"NPC muscle tissue")
+			finish_tissue_frame.call_deferred()
+		else:
+			tissue.step(job.dt,muscle_flex,job.tissue_motion_result,job.pump,Physique.SOURCE,job.held,job.limp)
 	if tissue_task<0:
 		refresh_muscle_uniforms()
