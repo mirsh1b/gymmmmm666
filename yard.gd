@@ -9,6 +9,17 @@ var zoom := 4.2
 var scale_position := Vector3(4.5, 0, 3.0)
 var locker_position := Vector3(-5.4,0,4.45)
 var locker_view: bool = false
+# Auto follows exercise context; orbit and side are user-selectable.
+var camera_mode := 0
+var pitch := 0.30
+var rendered_yaw := 0.62
+var rendered_pitch := 0.30
+var rendered_zoom := 4.2
+var camera_exercise := -1
+var camera_mounted := false
+var manual_until := 0.0
+var camera_time := 0.0
+var previous_locker := false
 
 func material(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -137,17 +148,75 @@ func _ready() -> void:
 	_update_camera(1.0)
 
 func _process(delta: float) -> void:
-	_update_camera(minf(delta * 5.0, 1.0))
+	camera_time += delta
+	_update_camera(1.0 - exp(-delta * 7.0))
+
+func set_camera_context(mounted: bool, ex: int) -> void:
+	if camera_mounted != mounted or camera_exercise != ex:
+		camera_mounted = mounted
+		camera_exercise = ex
+		manual_until = camera_time
+
+func cycle_camera() -> String:
+	camera_mode = (camera_mode + 1) % 3
+	manual_until = camera_time
+	return ["Авто", "Свободная", "Сбоку"][camera_mode]
+
+func reset_camera() -> void:
+	yaw = 0.62
+	pitch = 0.30
+	zoom = 4.2
+	manual_until = camera_time
 
 func _update_camera(blend: float) -> void:
-	focus = focus.lerp(target, blend)
-	var offset := Vector3(sin(yaw) * zoom, 0.065 if locker_view else 1.45, cos(yaw) * zoom)
-	camera.position = focus + offset
+	var desired_yaw := yaw
+	var desired_pitch := pitch
+	var desired_zoom := zoom
+	var desired_fov := 52.0
+	if locker_view:
+		desired_pitch = 0.08
+		desired_fov = 46.0
+	elif camera_mode == 2 or (camera_mode == 0 and camera_mounted and camera_time >= manual_until):
+		# Side/three-quarter views expose full range of motion and the bar.
+		desired_yaw = PI * 0.5 if camera_mode == 2 else (1.25 if camera_exercise in [1,3,4,6] else 0.93)
+		desired_pitch = 0.13 if camera_exercise in [1,6] else 0.20
+		desired_zoom = zoom
+		desired_fov = 49.0
+	var snap := locker_view != previous_locker
+	previous_locker = locker_view
+	var factor := 1.0 if snap else blend
+	focus = focus.lerp(target, factor)
+	rendered_yaw = lerp_angle(rendered_yaw, desired_yaw, factor)
+	rendered_pitch = lerpf(rendered_pitch, desired_pitch, factor)
+	rendered_zoom = lerpf(rendered_zoom, desired_zoom, factor)
+	camera.fov = lerpf(camera.fov, desired_fov, factor)
+	var offset := Vector3(sin(rendered_yaw) * cos(rendered_pitch), sin(rendered_pitch), cos(rendered_yaw) * cos(rendered_pitch)) * rendered_zoom
+	var eye := focus + offset
+	if not locker_view:
+		# Keep the orbit clear of the ground and the residential facade.
+		var fraction := 1.0
+		if eye.z < -5.8 and offset.z < 0.0:
+			fraction = minf(fraction, maxf(0.10, (-5.8 - focus.z) / offset.z))
+		eye = focus + offset * fraction
+		eye.y = maxf(0.23, eye.y)
+	camera.position = eye
 	camera.look_at(focus, Vector3.UP)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
-		yaw = wrapf(yaw - event.relative.x * 0.007, -PI, PI)
+		if camera_mode == 2 and not locker_view:
+			return
+		if not locker_view and camera_mode == 0 and camera_time >= manual_until:
+			yaw = rendered_yaw
+			pitch = rendered_pitch
+		yaw = wrapf(yaw - event.relative.x * 0.006, -PI, PI)
+		pitch = clampf(pitch - event.relative.y * 0.005, -0.10, 0.85)
+		manual_until = camera_time + 8.0
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom = maxf(0.55 if locker_view else 2.5, zoom - (0.10 if locker_view else 0.35))
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom = minf(1.45 if locker_view else 7.0, zoom + (0.10 if locker_view else 0.35))
 
 func station_label(value: String, p: Vector3) -> void:
 	var l := Label3D.new()
@@ -162,13 +231,6 @@ func station_label(value: String, p: Vector3) -> void:
 
 func set_bench_active(value: bool) -> void:
 	rack_bar.visible = not value
-
-func _input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			zoom = maxf(0.55 if locker_view else 2.5, zoom - (0.10 if locker_view else 0.4))
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			zoom = minf(1.45 if locker_view else 6.5, zoom + (0.10 if locker_view else 0.4))
 
 func decorate_yard() -> void:
 	var concrete := Color("#a2a19a")
