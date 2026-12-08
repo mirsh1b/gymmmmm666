@@ -24,6 +24,7 @@ on:
       - 'game/body_model.gd'
       - 'game/assets/body/**'
       - 'game/tools/animation_test.gd'
+      - 'game/tools/walk_style_test.gd'
       - 'game/tools/animation_review.gd'
       - '.github/workflows/animation-regression.yml'
   pull_request:
@@ -43,6 +44,7 @@ on:
       - 'game/remote_athlete.gd'
       - 'game/body_model.gd'
       - 'game/tools/animation_test.gd'
+      - 'game/tools/walk_style_test.gd'
       - 'game/tools/animation_review.gd'
       - '.github/workflows/animation-regression.yml'
   workflow_dispatch:
