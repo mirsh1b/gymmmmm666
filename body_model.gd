@@ -31,6 +31,10 @@ var last_growth: Array = []
 const HeadAccessories = preload("res://head_accessories.gd")
 var head_accessories: HeadAccessories
 var hairstyle: int = 2
+const Cosmetics = preload("res://cosmetic_catalog.gd")
+const CosmeticHead = preload("res://cosmetic_head.gd")
+var outfit: Array = [0,0,0,0]
+var cosmetic_head: CosmeticHead
 
 func read_data(path: String) -> Variant:
 	if not FileAccess.file_exists(DATA_DIR + path):
@@ -144,26 +148,41 @@ func _ready() -> void:
 	var skin_mat: ShaderMaterial = ShaderMaterial.new()
 	skin_mat.shader = preload("res://assets/body/athlete_skin.gdshader")
 	material_slots.append(skin_mat)
-	var cloth: StandardMaterial3D = StandardMaterial3D.new()
-	cloth.albedo_color = Color("#19232d")
-	cloth.roughness = 0.94
-	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var cloth := ShaderMaterial.new()
+	cloth.shader = preload("res://assets/body/cosmetic_fabric.gdshader")
 	material_slots.append(cloth)
-	var shoe: StandardMaterial3D = StandardMaterial3D.new()
-	shoe.albedo_color = Color("#323a43")
-	shoe.roughness = 0.86
-	shoe.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var shoe := ShaderMaterial.new()
+	shoe.shader = cloth.shader
+	shoe.set_shader_parameter("footwear",true)
 	material_slots.append(shoe)
 	head_accessories = HeadAccessories.new()
 	head_accessories.hairstyle = hairstyle
 	add_child(head_accessories)
+	cosmetic_head = CosmeticHead.new()
+	head_accessories.add_child(cosmetic_head)
 	loaded = true
+	set_outfit(outfit)
 	update_growth([0.0,0.0,0.0,0.0,0.0,0.0])
 
 func set_hairstyle(value: int) -> void:
 	hairstyle = clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
 	if is_instance_valid(head_accessories):
 		head_accessories.set_hairstyle(hairstyle)
+		if int(outfit[2]) > 0:
+			head_accessories.hair.hide()
+
+func set_outfit(value: Variant) -> void:
+	outfit = Cosmetics.clean(value)
+	if not loaded:
+		return
+	var cloth_color: Color = Cosmetics.COLORS[0][int(outfit[0])]
+	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants",int(outfit[0]) >= 2)
+	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants_color",cloth_color)
+	(material_slots[1] as ShaderMaterial).set_shader_parameter("fabric_color",cloth_color)
+	(material_slots[2] as ShaderMaterial).set_shader_parameter("fabric_color",Cosmetics.COLORS[1][int(outfit[1])])
+	(material_slots[2] as ShaderMaterial).set_shader_parameter("accent",int(outfit[1]) >= 2)
+	cosmetic_head.set_items(int(outfit[2]),int(outfit[3]))
+	set_hairstyle(hairstyle)
 
 # Six local channels: lats/back, pecs, delts, biceps, triceps, core.
 # Official weights identify limbs; spatial masks split the continuous torso
