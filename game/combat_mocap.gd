@@ -45,10 +45,21 @@ static func sample(name: String,t: float,joint: int) -> Vector3:
 	var frames: Array=library[name].samples
 	var x:=clampf(t,0.0,1.0)*float(frames.size()-1)
 	var i:=mini(int(x),frames.size()-2)
-	var a: Array=frames[i]
-	var b: Array=frames[i+1]
 	var n:=joint*3
-	return Vector3(float(a[n]),float(a[n+1]),float(a[n+2])).lerp(Vector3(float(b[n]),float(b[n+1]),float(b[n+2])),x-float(i))*0.001
+	var a:=sample_vector(frames[maxi(0,i-1)],n)
+	var b:=sample_vector(frames[i],n)
+	var c:=sample_vector(frames[i+1],n)
+	var d:=sample_vector(frames[mini(frames.size()-1,i+2)],n)
+	var u:=x-float(i)
+	var u2:=u*u
+	var u3:=u2*u
+	# Bounded cubic interpolation removes velocity steps at 25-key boundaries.
+	# Clamp each component to the adjacent source samples to avoid overshoot.
+	var value:=0.5*((2.0*b)+(-a+c)*u+(2.0*a-5.0*b+4.0*c-d)*u2+(-a+3.0*b-3.0*c+d)*u3)
+	return Vector3(clampf(value.x,minf(b.x,c.x),maxf(b.x,c.x)),clampf(value.y,minf(b.y,c.y),maxf(b.y,c.y)),clampf(value.z,minf(b.z,c.z),maxf(b.z,c.z)))*0.001
+
+static func sample_vector(row: Array,n: int) -> Vector3:
+	return Vector3(float(row[n]),float(row[n+1]),float(row[n+2]))
 
 # Select by action and direction, without changing damage, AI or input.
 static func select(fighter,travel: Vector3,speed: float,guard: float,phase: float) -> String:
@@ -94,7 +105,51 @@ static func apply_track(p: Dictionary,name: String,t: float,weight: float,upper_
 			p.knees[i]=Vector3(p.knees[i])+sample(name,t,3+i).limit_length(0.10)*w
 			p.ankles[i]=Vector3(p.ankles[i])+sample(name,t,5+i).limit_length(0.06)*w
 
-static func apply(p: Dictionary,fighter,travel: Vector3,speed: float,guard: float,phase: float,clock: float,attack_phase: float) -> String:
+# Retarget recorded body and elbow motion onto the authored contact-aware
+# reference. The source bank stores baseline-relative deltas, not absolute
+# skeleton poses; the reference must remain available for safe reach limits.
+static func apply_contact_motion(p: Dictionary,reference: Dictionary,name: String,t: float,fighter,phase: float,speed: float) -> void:
+	var action: int=fighter.state
+	var attacking: bool=action in [Fighter.QUICK,Fighter.HEAVY]
+	var dodging: bool=action==Fighter.DODGE
+	var active:=sin(PI*clampf(t,0.0,1.0))
+	var w:=0.58*active if attacking else (0.50*active if dodging else 0.38)
+	var impact_lock:=smoothstep(0.24,0.43,t)*(1.0-smoothstep(0.48,0.67,t)) if attacking else 0.0
+	for j in range(3):
+		var key: String=["hip","shoulder","head"][j]
+		var old: Vector3=p[key]
+		var base: Vector3=reference[key]
+		var measured:=base+sample(name,t,j).limit_length([0.13,0.18,0.19][j])
+		var target:=old.lerp(measured,w*(1.0-0.64*impact_lock))
+		p[key]=old+(target-old).limit_length(0.055 if attacking else 0.065)
+	for i in range(2):
+		var striking: bool=attacking and i==(0 if action==Fighter.QUICK and fighter.side<0 else 1)
+		var hand: Vector3=p.hands[i]
+		var captured_hand: Vector3=Vector3(reference.hands[i])+sample(name,t,7+i).limit_length(0.34)
+		# The contact key is not altered. Outside impact, the real recorded
+		# chamber and recovery shape the fist path; the other hand stays near guard.
+		var hand_weight:=w*(1.0-impact_lock) if striking else w*0.52
+		var candidate:=hand.lerp(captured_hand,hand_weight)
+		p.hands[i]=hand+(candidate-hand).limit_length(0.075 if striking else 0.035)
+		var pole: Vector3=p.gait.arm_poles[i]
+		var captured_elbow:=sample(name,t,9+i)-sample(name,t,1)
+		var adjusted:=pole+captured_elbow.limit_length(0.33)*w*1.6
+		if adjusted.length_squared()>0.0001:
+			p.gait.arm_poles[i]=adjusted.normalized()
+		var knee: Vector3=p.knees[i]
+		var measured_knee: Vector3=Vector3(reference.knees[i])+sample(name,t,3+i).limit_length(0.13)
+		p.knees[i]=knee+(knee.lerp(measured_knee,w)-knee).limit_length(0.055)
+		# Preserve both planted feet on punches, and the support foot during
+		# locomotion. Only the free swing can inherit a capture displacement.
+		var cycle:=fposmod(phase+float(i)*0.5,1.0)
+		if not attacking and speed>0.25 and cycle>0.61:
+			var swing:=sin(PI*clampf((cycle-0.61)/0.39,0.0,1.0))
+			var ankle: Vector3=p.ankles[i]
+			ankle+=sample(name,t,5+i).limit_length(0.055)*w*swing*swing
+			ankle.y=maxf(0.074,ankle.y)
+			p.ankles[i]=ankle
+
+static func apply(p: Dictionary,fighter,travel: Vector3,speed: float,guard: float,phase: float,clock: float,attack_phase: float,reference: Dictionary={}) -> String:
 	var name:=select(fighter,travel,speed,guard,phase)
 	if name.is_empty() or not load_tracks().has(name):
 		return ""
@@ -114,5 +169,12 @@ static func apply(p: Dictionary,fighter,travel: Vector3,speed: float,guard: floa
 		t=0.45 if guard>0.05 else fposmod(clock*0.65,1.0)
 		w=0.18*guard if guard>0.05 else 0.13
 		upper_only=true
-	apply_track(p,name,t,w,upper_only)
+	if not reference.is_empty() and fighter.state in [Fighter.QUICK,Fighter.HEAVY,Fighter.DODGE]:
+		apply_contact_motion(p,reference,name,t,fighter,phase,speed)
+	elif fighter.state==Fighter.IDLE and speed<=0.25:
+		# Continuous captured guard/idle mixture, not a hard clip threshold.
+		apply_track(p,"bounce",fposmod(clock*0.65,1.0),0.18*(1.0-guard),true)
+		apply_track(p,"block_middle_high",0.45,0.24*guard,true)
+	else:
+		apply_track(p,name,t,w,upper_only)
 	return name

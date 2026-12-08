@@ -505,7 +505,8 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 	guard=lerpf(guard,goal,1.0-exp(-maxf(dt,0.0)*(20.0 if goal>guard else 13.0)))
 	actor.set_meta("boxing_guard_weight",guard)
 	var target:=targets(fighter,clock,speed,direction,phase,guard)
-	actor.set_meta("boxing_mocap",Motion.apply(target,fighter,direction,speed,guard,phase,clock,clip_time(fighter)))
+	var reference:=stance(clock,speed if fighter.state==Fighter.DODGE else 0.0,direction,phase)
+	actor.set_meta("boxing_mocap",Motion.apply(target,fighter,direction,speed,guard,phase,clock,clip_time(fighter),reference))
 	aim_strike(target,fighter,aim)
 	var reaction: Vector3=actor.get_meta("boxing_reaction",Vector3.ZERO)
 	if reaction.z>0.0:

@@ -144,8 +144,12 @@ jobs:
         run: |
           set -o pipefail
           timeout 120s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/exercise_motion_test.gd 2>&1 | tee /tmp/exercise-motion.log
-          timeout 120s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/social_mocap_test.gd 2>&1 | tee /tmp/exercise-motion.log
           if grep -E "SCRIPT ERROR:|Parse Error:|ERROR:" /tmp/exercise-motion.log; then exit 1; fi
+      - name: Captured social and exercise retargeting
+        run: |
+          set -o pipefail
+          timeout 120s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/social_mocap_test.gd 2>&1 | tee /tmp/social-mocap.log
+          if grep -E "SCRIPT ERROR:|Parse Error:|ERROR:" /tmp/social-mocap.log; then exit 1; fi
       - name: Existing character regression
         run: |
           set -o pipefail

@@ -50,6 +50,17 @@ func _run() -> void:
 				check(Vector3(value).is_finite(),"Retargeted finite rig")
 			for e in athlete.anatomical_model.last_target_errors:
 				check(float(e)<0.012,"Retargeted wrist reach")
+	for action in [F.QUICK,F.HEAVY]:
+		fighter.configure({})
+		fighter.begin(action)
+		fighter.age=fighter.contact
+		var authored:=Pose.targets(fighter,0.0,0.0)
+		var captured: Dictionary=authored.duplicate(true)
+		var arm:=0 if action==F.QUICK and fighter.side<0 else 1
+		Motion.apply(captured,fighter,Vector3.FORWARD,0.0,0.0,0.0,0.0,0.45,Pose.stance(0.0,0.0,Vector3.FORWARD,0.0))
+		check(Vector3(captured.hands[arm]).is_equal_approx(Vector3(authored.hands[arm])),"Recorded strike preserves contact key")
+		check(captured.ankles==authored.ankles,"Recorded strike preserves support feet")
+		check(Vector3(captured.knees[0]).distance_to(Vector3(authored.knees[0]))<=0.056,"Capture knee travel bounded")
 	for action in [F.QUICK,F.HEAVY,F.DODGE]:
 		fighter.configure({})
 		fighter.begin(action)
