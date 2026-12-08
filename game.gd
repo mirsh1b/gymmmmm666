@@ -80,6 +80,8 @@ var pending_grip := 0.0
 var earned_grip := 0.0
 var pending_power := 0.0
 var earned_power := 0.0
+var ascent_time := 0.0
+var last_ascent_time := 0.0
 var performance_label: Label
 var motion_label: Label
 var mounted := false
@@ -163,7 +165,7 @@ func capacity(w: Array) -> float:
 	var result := 1000.0
 	for i in range(6):
 		if float(w[i]) >= 0.48:
-			result = minf(result, float(strength[i]) * (1.0 - float(fatigue[i]) * 0.005) / float(w[i]))
+			result = minf(result, float(strength[i]) * (1.0 - float(fatigue[i]) * 0.0065) / float(w[i]))
 	return result
 
 func body_mass() -> float:
@@ -179,7 +181,7 @@ func bench_limit() -> float:
 	var shoulders := float(strength[2]) / 28.0
 	var potential := 57.0 * minf(chest, minf(triceps * 1.08, shoulders * 1.40))
 	var tired := maxf(float(fatigue[1]), maxf(float(fatigue[4]) * 0.85, float(fatigue[2]) * 0.5))
-	return potential * (1.0 - tired * 0.005)
+	return potential * (1.0 - tired * 0.0065)
 
 func demand() -> float:
 	var required := 0.0
@@ -582,6 +584,7 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 			speed *= maxf(0.35, 1.0 - height * 1.4)
 		velocity = move_toward(velocity, speed, dt * Performance.acceleration(explosive_power, tired))
 		height += velocity * dt
+		ascent_time += dt
 		power_work(dt, ratio, maxf(velocity, 0.0))
 		# A strong athlete moves quickly without automatically losing form.
 		var strain := clampf(1.35 - ratio, 0.0, 0.65)
@@ -591,6 +594,8 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 			message = "Перекладина у груди — переход!"
 		if height >= 1.0:
 			height = 1.0
+			last_ascent_time = ascent_time
+			ascent_time = 0.0
 			reached_top = true
 			if exercise == 5:
 				if sway <= 0.84:
@@ -632,6 +637,7 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 			pending_work.fill(0.0)
 			pending_grip = 0.0
 			pending_power = 0.0
+			ascent_time = 0.0
 			reached_top = false
 			transitioned = false
 			sway = 0.0
@@ -757,6 +763,8 @@ func reset_set() -> void:
 	earned_grip = 0.0
 	pending_power = 0.0
 	earned_power = 0.0
+	ascent_time = 0.0
+	last_ascent_time = 0.0
 	credited_hold = 0.0
 
 func rest() -> void:
@@ -1050,10 +1058,11 @@ func refresh_hud() -> void:
 	recovery_label.text = ("Контроль: %.1f с до готовности" % control_cooldown if control_cooldown > 0.0 else "Контроль готов · гаси раскачку в нужный момент") if mounted else ("Усталость: %.0f%% · отдых ещё %.0f с" % [max_fatigue(), ceilf(max_fatigue() / REST_RECOVERY)] if resting else "Усталость: %.0f%% · пассивное восстановление" % max_fatigue())
 	performance_label.text = "Хват: %.1f / выносливость %.1f\nВзрывная сила: %.1f" % [grip_strength, grip_endurance, explosive_power]
 	motion_label.visible = mounted
-	var grip_text := "Хват: %.0f%% свободно" % (100.0 - grip_fatigue) if uses_grip() else "Мышцы: %.0f%% усталость" % max_fatigue()
+	var grip_text := "Хват: %.0f%% усталость" % grip_fatigue if uses_grip() else "Мышцы: %.0f%% усталость" % max_fatigue()
 	if uses_grip() and Performance.grip_ratio(grip_strength, grip_fatigue, grip_load()) < 1.12:
 		grip_text = "ХВАТ НА ПРЕДЕЛЕ!"
-	motion_label.text = grip_text + " · Скорость: %.2f · Взрывной запас: %.0f%%" % [maxf(velocity, 0.0), 100.0 - power_fatigue]
+	var tempo := " · Подъём: %.2f с" % last_ascent_time if last_ascent_time > 0.0 else ""
+	motion_label.text = grip_text + " · Взрывной запас: %.0f%%" % (100.0 - power_fatigue) + tempo
 	rest_button.text = "Прервать отдых" if resting else "Отдых"
 	hint.text = HINTS[exercise] if mounted else "F2 — осмотр тела (не меняет прокачку). E — снаряд. Весы — статистика."
 	goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
@@ -1127,7 +1136,7 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 	trick_time += dt
 	var p := trick_time / trick_duration()
 	if tap:
-		if p >= 0.79 and p <= 1.04 and capacity(w) / demand() >= 0.80 and Performance.grip_ratio(grip_strength, grip_fatigue, (body_mass() + mass) * 1.38) >= 1.0:
+		if p >= 0.79 and p <= 1.04 and capacity(w) / demand() >= 0.80 and Performance.grip_ratio(grip_strength, minf(100.0, grip_fatigue + 5.0), (body_mass() + mass) * 1.38) >= 1.0:
 			trick_phase = 2
 			grip_fatigue = minf(100.0, grip_fatigue + 5.0)
 			height = 0.0
