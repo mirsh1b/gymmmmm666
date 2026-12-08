@@ -187,6 +187,14 @@ jobs:
           test -f /tmp/animation-review/100_1_front_lever_pullup_0_12.png
           test -f /tmp/animation-review/100_1_flag_slip_12.png
           test -f /tmp/animation-review/50_1_locomotion_89.png
+      - name: Render all equipment mount and dismount styles
+        run: |
+          set -o pipefail
+          timeout 240s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/animation_review.gd -- --mount-review --output=/tmp/animation-review 2>&1 | tee /tmp/mount-review.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/mount-review.log; then exit 1; fi
+          test -f /tmp/animation-review/mount_pullup_s0_36.png
+          test -f /tmp/animation-review/mount_dips_s3_exit_36.png
+          test -f /tmp/animation-review/mount_bench_s2_18.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:
