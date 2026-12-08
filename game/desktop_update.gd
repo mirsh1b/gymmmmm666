@@ -5,7 +5,7 @@ const MANIFEST="update.json"
 const ARCHIVE="DVOR-Windows-x64.zip"
 const REQUIRED: Array[String]=["Dvor.exe","Dvor.pck","DvorServer.exe","DvorUpdater.exe","version.txt","build_number.txt"]
 const OPTIONAL: Array[String]=["START_GAME.cmd","SAFE_GAME.cmd","Host.bat","README.txt","README.md","Запустить игру.bat","online/host.py","online/requirements.txt"]
-const ALLOWED: Array[String]=REQUIRED+OPTIONAL
+const ALLOWED: Array[String]=["Dvor.exe","Dvor.pck","DvorServer.exe","DvorUpdater.exe","version.txt","build_number.txt","START_GAME.cmd","SAFE_GAME.cmd","Host.bat","README.txt","README.md","Запустить игру.bat","online/host.py","online/requirements.txt"]
 const MAX_FILE_SIZE:=250*1024*1024
 const MAX_TOTAL_SIZE:=512*1024*1024
 var request_node: HTTPRequest

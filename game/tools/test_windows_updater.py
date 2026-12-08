@@ -1,8 +1,12 @@
 import hashlib
+import json
 import tempfile
 from pathlib import Path
+import sys
 import unittest
 from unittest.mock import patch
+import zipfile
+import package_release
 import windows_updater as updater
 
 SHA = "a" * 40
@@ -17,7 +21,7 @@ class UpdaterTest(unittest.TestCase):
         for path in (self.stage, self.root, self.backup):
             path.mkdir()
         self.payloads = {}
-        for name in updater.REQUIRED | {"START_GAME.cmd"}:
+        for name in updater.REQUIRED | {"START_GAME.cmd", "online/host.py", "online/requirements.txt"}:
             if name == "version.txt":
                 value = SHA.encode()
             elif name == "build_number.txt":
@@ -29,7 +33,7 @@ class UpdaterTest(unittest.TestCase):
             "tag": TAG, "sha": SHA, "build": 9, "archive": updater.ARCHIVE,
             "size": 123, "sha256": "b" * 64,
             "files": [
-                {"name": name, "size": len(value), "sha256": hashlib.sha256(value).hexdigest()}
+                {"name": name, "asset": updater.asset_name(name), "size": len(value), "sha256": hashlib.sha256(value).hexdigest()}
                 for name, value in sorted(self.payloads.items())
             ],
         }
@@ -40,7 +44,8 @@ class UpdaterTest(unittest.TestCase):
     def assets(self):
         assets = {}
         for name, value in self.payloads.items():
-            assets[name] = {"name": name, "size": len(value), "browser_download_url": updater.asset_url(TAG, name)}
+            asset = updater.asset_name(name)
+            assets[asset] = {"name": asset, "size": len(value), "browser_download_url": updater.asset_url(TAG, asset)}
         assets[updater.ARCHIVE] = {"name": updater.ARCHIVE, "size": 123,
                                    "browser_download_url": updater.asset_url(TAG, updater.ARCHIVE)}
         assets[updater.MANIFEST] = {"name": updater.MANIFEST, "size": 800,
@@ -53,7 +58,10 @@ class UpdaterTest(unittest.TestCase):
 
     def test_only_changed_files_are_downloaded(self):
         for name, value in self.payloads.items():
-            if name == "Dvor.pck":
+            if name.startswith("online/"):
+                (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+                (self.root / name).write_bytes(value)
+            elif name == "Dvor.pck":
                 (self.root / name).write_bytes(b"damaged")
             elif name == "DvorServer.exe":
                 continue
@@ -74,6 +82,8 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual((self.root / "Dvor.exe").read_bytes(), self.payloads["Dvor.exe"])
         self.assertEqual((self.root / "DvorServer.exe").read_bytes(), self.payloads["DvorServer.exe"])
         self.assertEqual((self.root / "save.json").read_text(), "progress")
+        self.assertEqual((self.root / "online" / "host.py").read_bytes(), self.payloads["online/host.py"])
+        self.assertEqual((self.root / "online" / "requirements.txt").read_bytes(), self.payloads["online/requirements.txt"])
         self.assertFalse(list(self.backup.iterdir()))
 
     def test_failed_install_restores_every_original(self):
@@ -143,6 +153,28 @@ class UpdaterTest(unittest.TestCase):
             with patch.object(updater, "request", return_value=response):
                 with self.assertRaises(ValueError):
                     updater.download_file(TAG, bad, Path(folder) / "bad.exe")
+
+    def test_package_release_keeps_legacy_zip_and_publishes_nested_assets(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            source, output = base / "source", base / "release"
+            source.mkdir()
+            for name, value in self.payloads.items():
+                target = source / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(value)
+            (source / "version.txt").write_text(SHA, encoding="ascii")
+            (source / "build_number.txt").write_text("9", encoding="ascii")
+            with patch.object(sys, "argv", ["package_release.py", str(source), str(output), TAG]):
+                package_release.main()
+            manifest = json.loads((output / updater.MANIFEST).read_text(encoding="utf-8"))
+            entries = {item["name"]: item for item in manifest["files"]}
+            self.assertIn("online/host.py", entries)
+            self.assertEqual(entries["online/host.py"]["asset"], "online__host.py")
+            self.assertTrue((output / "assets" / "online__host.py").is_file())
+            with zipfile.ZipFile(output / updater.ARCHIVE) as archive:
+                self.assertIn("Dvor.exe", archive.namelist())
+                self.assertNotIn("online/host.py", archive.namelist())
 
     def test_safe_target_rejects_symlink(self):
         outside = self.base / "outside"

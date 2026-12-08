@@ -31,7 +31,9 @@ func _run() -> void:
 	updater.build_number=11
 	updater.release_assets={"DVOR-Windows-x64.zip":100}
 	var files: Array=[]
-	var test_names: Array[String]=Update.REQUIRED+["online/host.py","online/requirements.txt"]
+	var test_names: Array[String]=[]
+	test_names.append_array(Update.REQUIRED)
+	test_names.append_array(["online/host.py","online/requirements.txt"])
 	for name in test_names:
 		var path:=updater.root_dir.path_join(name)
 		DirAccess.make_dir_recursive_absolute(path.get_base_dir())
