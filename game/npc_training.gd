@@ -147,7 +147,7 @@ static func load_for(p: Dictionary,ex: int,intensity: int=1,grip: int=0,threaded
 	var count: int=ceili(float(last-first)/16.0)
 	var results: Array=[]
 	results.resize(count)
-	if threaded and count>=3 and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-ai"):
+	if threaded and count>=3 and OS.get_cmdline_user_args().has("--experimental-workers") and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-ai"):
 		var task: int=WorkerThreadPool.add_group_task(load_chunk.bind(p,ex,intensity,grip,desired,first,last,results),count,-1,true,"NPC training weight decision")
 		WorkerThreadPool.wait_for_group_task_completion(task)
 	else:
