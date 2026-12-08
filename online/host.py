@@ -146,6 +146,16 @@ def valid_npcs(value: object) -> bool:
             return False
     return True
 
+def plates_for(weight: float) -> list:
+    target = min(112,max(0,int(round((weight-20)/2.5))))
+    best = {0: []}
+    for n in range(1,target+1):
+        choices = [best[n-int(v/1.25)]+[v] for v in reversed(PLATE_VALUES) if n-int(v/1.25) in best]
+        if choices:
+            best[n]=min(choices,key=len)
+    return sorted(best.get(target,[]),reverse=True)
+
+
 def station_for(state: list, requested: object = None) -> int:
     if state[4] != 1:
         return -1
@@ -233,8 +243,12 @@ class World:
         self.npc_stations: list = []
         self.player_stations: dict[str, int] = {}
         self.player_motion: dict[str, dict] = {}
+        self.rack_stacks = [[15],[15]]
         saved_world = load_json(data / "world_sync.json", {})
         self.weather = int(saved_world.get("weather", 0)) if isinstance(saved_world,dict) and number(saved_world.get("weather",0),0,2) else 0
+        racks = saved_world.get("racks") if isinstance(saved_world,dict) else None
+        if isinstance(racks,list) and len(racks)==2 and all(isinstance(v,list) and len(v)<=5 and all(type(n) in (int,float) and n in PLATE_VALUES for n in v) and sum(v)<=140 for v in racks):
+            self.rack_stacks=racks
         if isinstance(saved_world,dict) and valid_npcs(saved_world.get("profiles")) and valid_checkpoint(saved_world.get("checkpoint")):
             states = saved_world.get("states")
             if isinstance(states,list) and len(states)==5 and all(clean_state(v) is not None for v in states):
@@ -281,14 +295,14 @@ class World:
         return {"type": "npc_roster", "owner": self.npc_owner,
                 "profiles": self.npc_profiles, "states": self.npc_states,
                 "epoch": self.npc_epoch, "sequence": self.npc_sequence,
-                "checkpoint": self.npc_checkpoint, "stations": self.npc_stations}
+                "checkpoint": self.npc_checkpoint, "stations": self.npc_stations, "racks":self.rack_stacks}
 
     def save_npcs(self) -> None:
         if valid_npcs(self.npc_profiles):
             atomic_json(self.data / "npc_profiles.json", self.npc_profiles)
             self.npc_saved_at = time.monotonic()
         atomic_json(self.data / "world_sync.json", {"weather":self.weather,"profiles":self.npc_profiles,
-            "states":self.npc_states,"checkpoint":self.npc_checkpoint,"stations":self.npc_stations})
+            "states":self.npc_states,"checkpoint":self.npc_checkpoint,"stations":self.npc_stations,"racks":self.rack_stacks})
 
     async def npc_join(self, role: str) -> None:
         self.npc_members.add(role)
@@ -342,7 +356,7 @@ class World:
             await ws.send_json({"type": "welcome", "role": role, "saves": profiles,
                                 "players": self.states, "outfits": self.outfits, "player_plates": self.player_plates,
                                 "player_stations":self.player_stations,"player_motion":self.player_motion,
-                                "world_sync":WORLD_SYNC,"weather":self.weather,"count": len(self.peers)})
+                                "world_sync":WORLD_SYNC,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers)})
             await self.broadcast({"type": "count", "count": len(self.peers)})
             last_state = 0.0
             async for msg in ws:
@@ -374,8 +388,10 @@ class World:
                                 self.player_plates.pop(role, None)
                             else:
                                 self.player_plates[role] = plates
+                                if station in (2,5):
+                                    self.rack_stacks[0 if station==2 else 1]=plates
                             self.outfits[role] = clean_outfit(data.get("outfit"))
-                            await self.broadcast({"type": "state", "role": role, "state": state, "plates": plates, "outfit": self.outfits[role], "station":station,"motion":self.player_motion[role]}, role)
+                            await self.broadcast({"type": "state", "role": role, "state": state, "plates": plates, "outfit": self.outfits[role], "station":station,"motion":self.player_motion[role],"racks":self.rack_stacks})
                     elif kind == "record_board":
                         # Only the partner\'s public competition records, never their save or keys.
                         entries = []
@@ -399,6 +415,10 @@ class World:
                             self.npc_checkpoint = checkpoint
                             self.npc_sequence = int(seq)
                             self.npc_stations = sorted({int(a["station"]) for a in checkpoint if number(a["station"],0,5) and a["phase"] in ("mount","train","exit","failed","fall")})
+                            for a,state in zip(checkpoint,states):
+                                sid=int(a["station"])
+                                if sid in (2,5) and sid in self.npc_stations and sid not in self.player_stations.values() and int(state[5])==6:
+                                    self.rack_stacks[0 if sid==2 else 1]=plates_for(state[9])
                             if time.monotonic() - self.npc_saved_at >= 5.0:
                                 self.save_npcs()
                             await self.broadcast(self.npc_packet())
