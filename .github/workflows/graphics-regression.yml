@@ -46,7 +46,7 @@ jobs:
       - name: Graphics settings and body regression
         run: |
           set -o pipefail
-          for script in optimization_test graphics_test weather_test smoke_test startup_test; do
+          for script in optimization_test graphics_test weather_test visual_audio_test smoke_test startup_test; do
             timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/$script.gd 2>&1 | tee /tmp/$script.log
             if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/$script.log; then exit 1; fi
           done

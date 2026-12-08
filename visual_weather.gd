@@ -13,6 +13,13 @@ const PRESETS = [
 	[3,3,2,3,true]
 ]
 const SETTINGS_PATH = "user://visual_settings.cfg"
+const TIME_NAMES = ["Авто · 24 мин","Рассвет","День","Закат","Ночь"]
+const TIME_HOURS = [12.0,6.0,12.0,18.5,23.0]
+var time_mode: int = 0
+var hour: float = 12.0
+var light_clock: float = 0.0
+var daylight: float = 1.0
+var night_lights: Array[OmniLight3D] = []
 var mode := 0
 var quality := 2
 var skin_detail := 2
@@ -106,6 +113,8 @@ func load_preferences() -> void:
 		var q: Variant = cfg.get_value("visual", "quality", 2)
 		mode = clampi(int(w),0,2) if w is int else 0
 		quality = clampi(int(q),0,3) if q is int else 2
+		time_mode = clampi(int(cfg.get_value("visual","time_mode",0)),0,4)
+		hour = fposmod(float(cfg.get_value("visual","hour",12.0)),24.0) if time_mode==0 else float(TIME_HOURS[time_mode])
 	apply_preset_values(quality)
 	if cfg.has_section("graphics"):
 		custom_quality = bool(cfg.get_value("graphics","custom",false))
@@ -121,6 +130,8 @@ func save_preferences() -> Error:
 	var cfg := ConfigFile.new()
 	cfg.set_value("visual", "weather", mode)
 	cfg.set_value("visual", "quality", quality)
+	cfg.set_value("visual","time_mode",time_mode)
+	cfg.set_value("visual","hour",hour)
 	cfg.set_value("graphics","custom",custom_quality)
 	cfg.set_value("graphics","skin",skin_detail)
 	cfg.set_value("graphics","shadows",shadow_quality)
@@ -158,7 +169,33 @@ func set_graphics_option(option: String, value: int) -> void:
 	custom_quality = true
 	apply_visuals()
 
-func apply_visuals() -> void:
+func set_time_mode(value: int) -> void:
+	time_mode=clampi(value,0,4)
+	if time_mode>0:
+		hour=float(TIME_HOURS[time_mode])
+	apply_lighting()
+
+func advance_time(dt: float) -> void:
+	if time_mode!=0:
+		return
+	hour=fposmod(hour+maxf(dt,0.0)/60.0,24.0)
+	light_clock+=dt
+	if light_clock>=0.25:
+		light_clock=0.0
+		apply_lighting()
+
+func register_lamp(point: Vector3) -> void:
+	var lamp:=OmniLight3D.new()
+	lamp.position=point
+	lamp.light_color=Color("#ffc78c")
+	lamp.omni_range=7.5
+	lamp.omni_attenuation=1.45
+	lamp.shadow_enabled=false
+	lamp.light_energy=0.0
+	add_child(lamp)
+	night_lights.append(lamp)
+
+func apply_lighting() -> void:
 	if not is_instance_valid(sun):
 		return
 	var sky_top := Color("#5488ba")
@@ -187,6 +224,21 @@ func apply_visuals() -> void:
 		fill = 0.68
 		cloud_cover = 0.72
 		cloud_color = Color("#e2e8ef")
+	var elevation: float=sin((hour-6.0)*TAU/24.0)
+	daylight=smoothstep(-0.15,0.32,elevation)
+	var twilight: float=(1.0-smoothstep(0.06,0.48,absf(elevation)))*smoothstep(-0.22,-0.01,elevation)
+	sky_top=Color("#101b39").lerp(sky_top,daylight).lerp(Color("#55658d"),twilight*0.52)
+	horizon=Color("#28354c").lerp(horizon,daylight).lerp(Color("#e79c72"),twilight*(0.78 if mode==0 else 0.32))
+	ambient=Color("#8baddb").lerp(ambient,daylight)
+	light_color=Color("#a8bce9").lerp(light_color,daylight).lerp(Color("#ffb16d"),twilight*0.80)
+	energy=lerpf(0.12,energy,daylight)+0.24*twilight
+	fill=lerpf(0.25,fill,daylight)
+	cloud_color=Color("#35435b").lerp(cloud_color,daylight).lerp(Color("#dc9c80"),twilight*0.50)
+	sun.rotation_degrees=Vector3(-maxf(8.0,absf(elevation)*57.0),wrapf((hour-12.0)*15.0-38.0,-180.0,180.0),0)
+	sky_material.set_shader_parameter("night",1.0-daylight)
+	for lamp in night_lights:
+		lamp.visible=daylight<0.92
+		lamp.light_energy=(1.0-daylight)*1.45
 	sky_material.set_shader_parameter("top_color",sky_top)
 	sky_material.set_shader_parameter("horizon_color",horizon)
 	sky_material.set_shader_parameter("cloud_color",cloud_color)
@@ -194,7 +246,7 @@ func apply_visuals() -> void:
 	sky_material.set_shader_parameter("detail",0.0 if quality==0 else 1.0)
 	bounce.visible=quality>=2
 	bounce.light_color=Color("#b9d8fa")
-	bounce.light_energy=0.23 if mode==0 else 0.12
+	bounce.light_energy=(0.23 if mode==0 else 0.12)*lerpf(0.35,1.0,daylight)
 	environment.fog_enabled = true
 	environment.fog_light_color = horizon
 	environment.fog_density = 0.009 if mode == 0 else (0.023 if mode == 1 else 0.017)
@@ -202,6 +254,11 @@ func apply_visuals() -> void:
 	environment.ambient_light_energy = fill
 	sun.light_color = light_color
 	sun.light_energy = energy
+
+func apply_visuals() -> void:
+	if not is_instance_valid(sun):
+		return
+	apply_lighting()
 	sun.shadow_enabled = shadow_quality>0
 	sun.directional_shadow_max_distance = maxf(10.0,float(SHADOW_DISTANCES[shadow_quality]))
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if shadow_quality>=2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS

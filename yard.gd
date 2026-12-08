@@ -9,6 +9,8 @@ const PlateLoad = preload("res://plate_load.gd")
 var rack_plates: Array = []
 var rack_stacks: Array = []
 var material_cache: Dictionary = {}
+var metal_materials: Dictionary = {}
+const WornMetal = preload("res://yard_metal.gdshader")
 var last_park_weather := -1
 var last_park_quality := -1
 
@@ -55,6 +57,16 @@ func box_at(p: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 	node.position = p
 	return node
 
+func worn_metal(color: Color,grip: bool) -> ShaderMaterial:
+	var key: String=color.to_html()+str(grip)
+	if not metal_materials.has(key):
+		var mat:=ShaderMaterial.new()
+		mat.shader=WornMetal
+		mat.set_shader_parameter("paint",color)
+		mat.set_shader_parameter("grip_surface",grip)
+		metal_materials[key]=mat
+	return metal_materials[key]
+
 func tube(a: Vector3, b: Vector3, radius: float, color: Color) -> void:
 	var node := MeshInstance3D.new()
 	var mesh := CylinderMesh.new()
@@ -63,8 +75,7 @@ func tube(a: Vector3, b: Vector3, radius: float, color: Color) -> void:
 	mesh.height = a.distance_to(b)
 	mesh.radial_segments = 20
 	node.mesh = mesh
-	var finish := material(color,0.35,0.40)
-	node.material_override = finish
+	node.material_override = worn_metal(color,radius>=0.03 and absf(a.y-b.y)<0.02)
 	add_child(node)
 	node.position = (a + b) * 0.5
 	var direction := (b - a).normalized()
@@ -109,8 +120,11 @@ func _ready() -> void:
 	add_child(weather)
 	weather.setup(e, sun, ground, court)
 	weather.register_surface(second_court, Color("#414a47"), 1.0,1)
-	for walkway in park.paths:
-		weather.register_surface(walkway, Color("#a6a397"), 1.0,2)
+	for i in range(park.paths.size()):
+		var asphalt: bool=i in [1,2,3]
+		weather.register_surface(park.paths[i],Color("#474b4d") if asphalt else Color("#a6a397"),1.0,3 if asphalt else 2)
+	for point in park.lamp_positions:
+		weather.register_lamp(point)
 	weather.apply_visuals()
 	park.set_visuals(weather.quality,weather.mode)
 
@@ -178,10 +192,14 @@ func _process(delta: float) -> void:
 		_update_camera(1.0 - exp(-delta * 7.0))
 	if is_instance_valid(weather):
 		weather.follow(target)
+		weather.advance_time(delta)
 		if last_park_quality!=weather.quality or last_park_weather!=weather.mode:
 			last_park_quality=weather.quality
 			last_park_weather=weather.mode
 			park.set_visuals(last_park_quality,last_park_weather)
+			for mat in metal_materials.values():
+				mat.set_shader_parameter("weather",float(last_park_weather))
+				mat.set_shader_parameter("detail",0.0 if last_park_quality==0 else 1.0)
 
 func set_camera_context(mounted: bool, ex: int) -> void:
 	if camera_mounted != mounted or camera_exercise != ex:

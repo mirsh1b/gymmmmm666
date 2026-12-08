@@ -94,6 +94,7 @@ var recovery_label: Label
 var visual_settings: Control
 var weather_select: OptionButton
 var quality_select: OptionButton
+var time_select: OptionButton
 var graphics_options: Dictionary = {}
 var graphics_info: Label
 var skin_pump: float = 0.0
@@ -657,7 +658,8 @@ func walk_step(dt: float) -> void:
 		display_growth = [value,value,value,value,value,value]
 	athlete.walk(dt, speed, display_growth)
 	courtyard_audio.walk(dt, speed, athlete.position)
-	courtyard_audio.exert(dt, athlete.position + Vector3(0,1.55,0), false, max_fatigue())
+	courtyard_audio.exert(dt, athlete.position + Vector3(0,1.55,0), speed>Athlete.WALK_SPEED+0.2, maxf(max_fatigue(),30.0 if speed>Athlete.WALK_SPEED+0.2 else 0.0))
+	courtyard_audio.loaded_bar(dt,athlete.position,0.0,false)
 	yard.target = athlete.position + Vector3(0, 1.14, 0)
 	scale_active = athlete.position.distance_to(yard.scale_position) < 0.28
 	var near := Stations.nearest(athlete.position)
@@ -671,6 +673,8 @@ func walk_step(dt: float) -> void:
 
 # Network updates stay independent of physics/menu early returns.
 func _process(delta: float) -> void:
+	if is_instance_valid(yard) and is_instance_valid(yard.weather) and is_instance_valid(courtyard_audio):
+		courtyard_audio.set_environment(yard.weather.daylight,yard.weather.mode)
 	if record_popup_time>0.0:
 		record_popup_time=maxf(0.0,record_popup_time-delta)
 		if is_instance_valid(record_popup):
@@ -841,13 +845,15 @@ func _physics_process(delta: float) -> void:
 		if prior_blend < 1.0 and mount_blend >= 1.0:
 			courtyard_audio.play_at("grip" if uses_grip() else "cloth", athlete.position + Vector3(0,1.1,0), -11.0)
 			if mass > 0.0:
-				courtyard_audio.play_at("metal", athlete.position + Vector3(0,0.8,0), -14.0)
+				courtyard_audio.play_at("plate_clink", athlete.position + Vector3(0,0.8,0), -14.0)
 		var blend := smoothstep(0.0, 1.0, mount_blend)
 		var destination: Vector3 = floor_position if station == 1 else Stations.center(station_id)
 		athlete.position = mount_from.lerp(destination, blend)
 		yard.target = athlete.position + Vector3(0, 0.95 if exercise in [1,6,14,15,16] else 1.65, 0)
 		if mount_blend >= 1.0:
 			courtyard_audio.exert(delta, athlete.position + Vector3(0,1.55,0), effort and not failed, max_fatigue())
+			var gripping: bool=uses_grip() and not (exercise in [7,8] and trick_phase==1)
+			courtyard_audio.loaded_bar(delta,athlete.position+Vector3(0,1.20 if exercise==5 else 2.65,0),clampf(0.28+height*0.42+float(effort)*0.25+mass/150.0,0.0,1.0),gripping)
 			if (effort or exercise == 9) and not active and not failed:
 				active = true
 				message = "Подход начат"
@@ -879,7 +885,7 @@ func _physics_process(delta: float) -> void:
 				else:
 					dynamic_step(delta, effort, tap)
 				if mounted and (reps > prior_reps or (reached_top and not prior_top)):
-					courtyard_audio.play_at("metal" if mass > 0.0 or exercise == 6 else "cloth", athlete.position + Vector3(0,1.2,0), -16.0)
+					courtyard_audio.play_at("plate_clink" if mass > 0.0 or exercise == 6 else "cloth", athlete.position + Vector3(0,1.2,0), -16.0)
 				if mounted and ((transitioned and not prior_transition) or (prior_phase == 1 and trick_phase == 2)):
 					courtyard_audio.play_at("grip", athlete.position + Vector3(0,2.4,0), -9.0)
 			elif failed:
@@ -1347,7 +1353,7 @@ func change_weight(direction: int) -> void:
 		return
 	finish_set()
 	mass = clampf(mass + direction * 2.5, 0.0, Balance.max_weight(exercise))
-	courtyard_audio.play_at("metal", athlete.position + Vector3(0,0.8,0), -9.0)
+	courtyard_audio.play_at("plate_clink", athlete.position + Vector3(0,0.8,0), -9.0)
 	refresh_hud()
 
 func edit_bench_plates(action: int) -> void:
@@ -1368,7 +1374,7 @@ func edit_bench_plates(action: int) -> void:
 	mass=bench_weight
 	athlete.set_bench_stack(bench_stack,mass)
 	update_racks()
-	courtyard_audio.play_at("metal",athlete.position+Vector3(0,0.8,0),-9.0)
+	courtyard_audio.play_at("plate_clink",athlete.position+Vector3(0,0.8,0),-9.0)
 	message="Штанга: %.1f кг · %d/10 блинов" % [mass,bench_stack.size()*2]
 	save_game()
 	refresh_hud()
@@ -2093,6 +2099,13 @@ func build_visual_settings(root: Control) -> void:
 	add_graphics_option(options,"Тени","shadows",["Выкл.","Средние","Высокие","Ультра"])
 	add_graphics_option(options,"Сглаживание","aa",["Выкл.","MSAA 2×","MSAA 4×"])
 	add_graphics_option(options,"Разрешение 3D","scale",["75%","85%","100%","115%"])
+	label(options,"ВРЕМЯ СУТОК · локальное",14)
+	time_select=OptionButton.new()
+	for name_value in yard.weather.TIME_NAMES:
+		time_select.add_item(name_value)
+	options.add_child(time_select)
+	time_select.select(yard.weather.time_mode)
+	time_select.item_selected.connect(change_time_mode)
 	label(options,"ПОГОДА",14)
 	weather_select = OptionButton.new()
 	for name_value in ["Ясно","Дождь","Снег"]:
@@ -2117,6 +2130,10 @@ func toggle_visual_settings() -> void:
 	record_book.hide()
 	tree_panel.hide()
 	visual_settings.show()
+
+func change_time_mode(value: int) -> void:
+	yard.weather.set_time_mode(value)
+	save_visual_preferences()
 
 func change_weather(value: int) -> void:
 	if is_instance_valid(online_connection):
