@@ -63,6 +63,8 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	var sky := Sky.new()
 	native_advanced=RenderingServer.get_current_rendering_method()=="forward_plus" and DisplayServer.get_name()!="headless"
 	if native_advanced:
+		apply_preset_values(3)
+	if native_advanced:
 		sky.process_mode=Sky.PROCESS_MODE_INCREMENTAL
 		sky.radiance_size=Sky.RADIANCE_SIZE_256
 	sky.sky_material = sky_material
@@ -416,7 +418,7 @@ func apply_visuals() -> void:
 	viewport.use_taa=advanced and aa_quality==3
 	viewport.scaling_3d_mode=Viewport.SCALING_3D_MODE_FSR if advanced and scale_index<2 else Viewport.SCALING_3D_MODE_BILINEAR
 	viewport.scaling_3d_scale=float(SCALE_VALUES[scale_index])
-	viewport.positional_shadow_atlas_size=4096 if advanced and shadow_quality==3 else 2048
+	viewport.positional_shadow_atlas_size=8192 if advanced and shadow_quality==3 else 2048
 	apply_desktop_effects(advanced)
 	refresh_lamps()
 	BodyModel.preferred_skin_detail = skin_detail
@@ -426,8 +428,8 @@ func apply_visuals() -> void:
 		mat.set_shader_parameter("weather", float(mode))
 		mat.set_shader_parameter("detail", 0.0 if quality == 0 else (0.45 if quality==1 else 1.0))
 	var gpu_weather:=native_advanced and quality>=2 and is_instance_valid(rain_gpu)
-	configure_particles(rain, mode == 1 and not gpu_weather, [220, 520, 900, 1200][quality])
-	configure_particles(snow, mode == 2 and not gpu_weather, [160, 360, 600, 800][quality])
+	configure_particles(rain, mode == 1 and not gpu_weather, [220, 520, 900, 2200 if advanced else 1200][quality])
+	configure_particles(snow, mode == 2 and not gpu_weather, [160, 360, 600, 1500 if advanced else 800][quality])
 	configure_gpu(rain_gpu,gpu_weather and mode==1,10000 if quality==3 else 5200)
 	configure_gpu(snow_gpu,gpu_weather and mode==2,7000 if quality==3 else 3600)
 
@@ -447,7 +449,7 @@ func apply_desktop_effects(advanced: bool) -> void:
 	environment.ssil_radius=2.2
 	environment.ssil_intensity=0.62
 	environment.ssr_enabled=ultra and mode==1
-	environment.ssr_max_steps=80
+	environment.ssr_max_steps=96 if ultra else 48
 	environment.ssr_fade_in=0.12
 	environment.ssr_fade_out=1.4
 	environment.volumetric_fog_enabled=ultra and mode==1

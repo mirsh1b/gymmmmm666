@@ -1602,10 +1602,6 @@ func toggle_npc_dialogue() -> void:
 func _input(event: InputEvent) -> void:
 	if not session_ready:
 		return
-	if not OS.has_feature("web") and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F11:
-		change_graphics_option(0 if yard.weather.window_mode!=0 else 1,"window")
-		get_viewport().set_input_as_handled()
-		return
 	if is_instance_valid(district_atlas) and district_atlas.visible:
 		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_K or event.keycode==KEY_ESCAPE):
 			toggle_district_atlas()
@@ -2404,6 +2400,8 @@ func build_visual_settings(root: Control) -> void:
 	preview_slot.name="WalkPreviewSlot"
 	options.add_child(preview_slot)
 	label(options,"ПРЕСЕТ КАЧЕСТВА",14)
+	if not OS.has_feature("web"):
+		label(options,"ПК: F11 — полноэкранный режим · F10 — VSync вкл./выкл.",13)
 	quality_select = OptionButton.new()
 	for name_value in ["Низкая · FPS","Средняя · баланс","Высокая · качество","Ультра · максимум","Пользовательская"]:
 		quality_select.add_item(name_value)
