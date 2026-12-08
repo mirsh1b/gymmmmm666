@@ -54,6 +54,7 @@ class UpdaterTest(unittest.TestCase):
 
     def fake_download(self, tag, item, target):
         self.assertEqual(tag, TAG)
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(self.payloads[item["name"]])
 
     def test_only_changed_files_are_downloaded(self):
@@ -90,7 +91,9 @@ class UpdaterTest(unittest.TestCase):
         with patch.object(updater, "download_file", side_effect=self.fake_download):
             updater.stage_files(self.manifest, self.root, self.stage)
         for name in self.payloads:
-            (self.root / name).write_text("original " + name)
+            target = self.root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("original " + name)
         replace = updater.os.replace
 
         def fail_one(source, target):

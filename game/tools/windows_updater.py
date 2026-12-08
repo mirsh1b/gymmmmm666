@@ -183,10 +183,10 @@ def install(stage, root, backup):
     try:
         for name in names:
             target = root / name
-            backup_target = backup / name
-            backup_target.parent.mkdir(parents=True, exist_ok=True)
             target.parent.mkdir(parents=True, exist_ok=True)
             if target.exists():
+                backup_target = backup / name
+                backup_target.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(target, backup_target)
                 moved.append(name)
         for name in names:
