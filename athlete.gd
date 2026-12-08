@@ -70,6 +70,7 @@ var plate_signature := -1.0
 var hanging_signature := -1.0
 var vest: Node3D
 var vest_blocks: Array[MeshInstance3D] = []
+var vest_signature: float = -1.0
 
 func make_part(n: String, color: Color, sphere := true) -> MeshInstance3D:
 	var mesh_instance := MeshInstance3D.new()
@@ -133,23 +134,12 @@ func torso_mesh() -> ArrayMesh:
 	return st.commit()
 
 func _ready() -> void:
-	for n in ["ribcage", "waist", "neck", "head", "nose"]:
-		make_part(n, skin)
-	parts["ribcage"].mesh = torso_mesh()
-	make_part("hair", hair)
-	make_part("pelvis", dark)
-	make_part("belt", Color("#191e22"))
-	for suffix in ["_l", "_r"]:
-		for n in ["pec", "lat", "delt", "upper", "bicep", "tricep", "fore", "hand", "ear", "oblique", "thumb", "fingers", "calf", "kneecap"]:
-			make_part(n + suffix, skin_light if n in ["pec", "delt", "bicep"] else skin)
-		for n in ["thigh", "short"]:
-			make_part(n + suffix, dark)
-		make_part("shin" + suffix, skin)
-		make_part("foot" + suffix, Color("#dbdedc"))
-		make_part("eye" + suffix, Color("#38302b"))
-		make_part("brow" + suffix, hair)
-		for i in range(3):
-			make_part("abs" + str(i) + suffix, skin_light)
+	anatomical_model = BodyModel.new()
+	anatomical_model.name = "AthleteBody"
+	add_child(anatomical_model)
+	make_part("belt",Color("#191e22"))
+	if not anatomical_model.loaded:
+		build_fallback_body()
 	bar = Node3D.new()
 	add_child(bar)
 	var rod := cylinder(bar, 0.014, PlateLoad.BAR_LENGTH, Color("#bfc8cc"))
@@ -200,13 +190,25 @@ func _ready() -> void:
 	add_child(weight_label)
 	bar.visible = false
 	hanging.visible = false
-	anatomical_model = BodyModel.new()
-	anatomical_model.name = "AthleteBody"
-	add_child(anatomical_model)
-	if anatomical_model.loaded:
-		for key in parts:
-			if key != "belt":
-				parts[key].visible = false
+	parts["belt"].visible = false
+
+func build_fallback_body() -> void:
+	for n in ["ribcage", "waist", "neck", "head", "nose"]:
+		make_part(n, skin)
+	parts["ribcage"].mesh = torso_mesh()
+	make_part("hair", hair)
+	make_part("pelvis", dark)
+	for suffix in ["_l", "_r"]:
+		for n in ["pec", "lat", "delt", "upper", "bicep", "tricep", "fore", "hand", "ear", "oblique", "thumb", "fingers", "calf", "kneecap"]:
+			make_part(n + suffix, skin_light if n in ["pec", "delt", "bicep"] else skin)
+		for n in ["thigh", "short"]:
+			make_part(n + suffix, dark)
+		make_part("shin" + suffix, skin)
+		make_part("foot" + suffix, Color("#dbdedc"))
+		make_part("eye" + suffix, Color("#38302b"))
+		make_part("brow" + suffix, hair)
+		for i in range(3):
+			make_part("abs" + str(i) + suffix, skin_light)
 
 func joint(n: String, p: Vector3, size: Vector3, orientation := Quaternion.IDENTITY) -> void:
 	var mesh: MeshInstance3D = parts[n]
@@ -1118,7 +1120,8 @@ func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: boo
 	bar.visible = ex == 6
 	hanging.visible = ex >= 0 and ex != 6 and ex != 1 and mass > 0.0
 	vest.visible = ex == 1 and mass > 0.0
-	if vest.visible:
+	if vest.visible and mass!=vest_signature:
+		vest_signature = mass
 		for i in range(vest_blocks.size()):
 			var portion := clampf(mass - float(i % 10) * 5.0, 0.0, 5.0)
 			vest_blocks[i].visible = portion > 0.0

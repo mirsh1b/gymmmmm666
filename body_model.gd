@@ -32,6 +32,20 @@ static var preferred_skin_detail: int = 2
 static var preferred_veins: bool = true
 var visual_pump: float = 0.0
 var last_growth: Array = []
+# Immutable topology is decoded once; bind anchors and materials are local.
+static var shared_asset: Dictionary = {}
+static var asset_decode_count: int = 0
+const MESH_CACHE_LIMIT: int = 12
+static var shape_cache: Dictionary = {}
+static var shape_cache_order: Array = []
+static var mesh_build_count: int = 0
+var rest_uv: PackedVector2Array = PackedVector2Array()
+var face_blends: PackedFloat64Array = PackedFloat64Array()
+var rest_frames: Array[Basis] = []
+var rest_lengths: PackedFloat64Array = PackedFloat64Array()
+var finger_axes: PackedVector3Array = PackedVector3Array()
+var palm_frames: Array[Basis] = []
+var palm_normals: PackedVector3Array = PackedVector3Array()
 const HeadAccessories = preload("res://head_accessories.gd")
 var head_accessories: HeadAccessories
 var hairstyle: int = 2
@@ -51,50 +65,69 @@ func read_data(path: String) -> Variant:
 func vector_from(values: Array) -> Vector3:
 	return Vector3(float(values[0]), float(values[1]), float(values[2]))
 
-func _ready() -> void:
+func load_assets() -> bool:
+	if not shared_asset.is_empty():
+		faces = shared_asset["faces"]
+		base_vertices = shared_asset["base_vertices"]
+		mid_vertices = shared_asset["mid_vertices"]
+		full_vertices = shared_asset["full_vertices"]
+		shape_anchors = shared_asset["shape_anchors"]
+		shape_eyes = shared_asset["shape_eyes"]
+		finger_data = shared_asset["finger_data"]
+		bone_names = shared_asset["bone_names"]
+		bone_indices = shared_asset["bone_indices"]
+		bone_weights = shared_asset["bone_weights"]
+		masks = shared_asset["masks"]
+		tints = shared_asset["tints"]
+		rest_uv = shared_asset["rest_uv"]
+		face_blends = shared_asset["face_blends"]
+		finger_axes = shared_asset["finger_axes"]
+		rest_a = shared_asset["neutral_a"].duplicate()
+		rest_b = shared_asset["neutral_b"].duplicate()
+		return true
 	var meta: Variant = read_data("meta.json")
 	if not meta is Dictionary:
 		push_warning("Missing character metadata. Using legacy athlete.")
-		return
+		return false
 	for i in range(6):
 		var data: Variant = read_data("vertices_%d.json" % i)
 		if not data is Array:
 			push_warning("Missing character vertex chunk.")
-			return
+			return false
 		rows.append_array(data)
 	if rows.size() != int(meta["count"]):
 		push_warning("Character vertex count mismatch.")
-		return
+		return false
 	for i in range(3):
 		var data: Variant = read_data("faces_%d.json" % i)
 		if not data is Array or data.size() % 3 != 0:
 			push_warning("Invalid character triangles.")
-			return
+			return false
 		var ix: PackedInt32Array = PackedInt32Array()
 		for value in data:
 			var index: int = int(value)
 			if index < 0 or index >= rows.size():
-				return
+				return false
 			ix.append(index)
 		faces.append(ix)
 	var shape_meta: Variant = read_data("shape_meta.json")
 	if not shape_meta is Dictionary:
 		push_warning("Missing v0.5 shape anchors.")
-		return
+		return false
 	shape_anchors = shape_meta["anchors"]
 	shape_eyes = shape_meta["eyes"]
 	var shape_rows: Array = []
 	for i in range(3):
 		var data: Variant = read_data("shape_%d.json" % i)
 		if not data is Array:
-			return
+			return false
 		shape_rows.append_array(data)
 	if shape_rows.size() != rows.size():
-		return
+		return false
 	var finger_asset: Variant = read_data("fingers.json")
 	if not finger_asset is Dictionary:
 		push_warning("Missing finger rig.")
-		return
+		return false
 	finger_data = finger_asset
 	bone_names = BONES.duplicate()
 	bone_names.append_array(finger_data["names"])
@@ -102,20 +135,20 @@ func _ready() -> void:
 	for i in range(3):
 		var data: Variant = read_data("skin_%d.json" % i)
 		if not data is Array:
-			return
+			return false
 		skin_rows.append_array(data)
 	if skin_rows.size() != rows.size():
-		return
+		return false
 	for anchor in shape_anchors[0]:
 		rest_a.append(vector_from(anchor[0]))
 		rest_b.append(vector_from(anchor[1]))
 	if rest_a.size() != BONES.size():
-		return
+		return false
 	for anchor in finger_data["anchors"]:
 		rest_a.append(vector_from(anchor[0]))
 		rest_b.append(vector_from(anchor[1]))
 	if rest_a.size() != bone_names.size():
-		return
+		return false
 	for i in range(rows.size()):
 		var row: Array = rows[i]
 		var shape: Array = shape_rows[i]
@@ -132,6 +165,36 @@ func _ready() -> void:
 			bone_weights.append(float(skin_row[4 + j]) / maxf(total, 1.0))
 		masks.append(region_mask(row, p))
 		tints.append(skin_tint(p))
+	for p in base_vertices:
+		rest_uv.append(Vector2(p.x,p.y))
+		face_blends.append(smoothstep(1.54,1.60,p.y))
+	for axis in finger_data["axes"]:
+		finger_axes.append(vector_from(axis).normalized())
+	shared_asset = {
+		"faces":faces,
+		"base_vertices":base_vertices,
+		"mid_vertices":mid_vertices,
+		"full_vertices":full_vertices,
+		"shape_anchors":shape_anchors,
+		"shape_eyes":shape_eyes,
+		"finger_data":finger_data,
+		"bone_names":bone_names,
+		"bone_indices":bone_indices,
+		"bone_weights":bone_weights,
+		"masks":masks,
+		"tints":tints,
+		"rest_uv":rest_uv,
+		"face_blends":face_blends,
+		"finger_axes":finger_axes,
+		"neutral_a":rest_a.duplicate(),"neutral_b":rest_b.duplicate()
+	}
+	rows.clear()
+	asset_decode_count += 1
+	return true
+
+func _ready() -> void:
+	if not load_assets():
+		return
 	rig = Skeleton3D.new()
 	rig.name = "AnatomicalRig"
 	add_child(rig)
@@ -288,6 +351,21 @@ func update_bind_anchors(g: Array) -> void:
 		binds.set_bind_pose(index,rest.affine_inverse())
 
 
+func cache_rest_frames() -> void:
+	rest_frames.clear()
+	rest_lengths.resize(rest_a.size())
+	for i in range(rest_a.size()):
+		rest_frames.append(basis_along(rest_a[i],rest_b[i],Vector3.BACK))
+		rest_lengths[i] = rest_a[i].distance_to(rest_b[i])
+	palm_frames.clear()
+	palm_normals.clear()
+	for side in range(2):
+		var index: int = 4+side*6
+		var palm: Vector3 = vector_from(finger_data["palms"][side])
+		palm_frames.append(basis_along(rest_a[index],rest_b[index],palm))
+		var direction: Vector3 = (rest_b[index]-rest_a[index]).normalized()
+		palm_normals.append((palm-direction*palm.dot(direction)).normalized())
+
 func skin_tint(p: Vector3) -> Color:
 	var warm: float = sin(p.y*11.0+p.x*13.0)*0.018
 	var c: Color = Color(0.68+warm,0.42+warm*0.7,0.30+warm*0.5)
@@ -318,24 +396,31 @@ func update_growth(g: Array) -> void:
 		return
 	last_growth = g.duplicate()
 	update_bind_anchors(g)
+	cache_rest_frames()
+	# Exact keys: no rounding, no reduced mesh quality.
+	var key: Array = []
+	for k in range(6):
+		key.append(clampf(float(g[k]),0.0,1.0))
+	if shape_cache.has(key):
+		shape_cache_order.erase(key)
+		shape_cache_order.append(key)
+		assign_body_mesh(shape_cache[key] as ArrayMesh)
+		return
 	var vertices: PackedVector3Array = PackedVector3Array()
 	vertices.resize(base_vertices.size())
 	var normals: PackedVector3Array = PackedVector3Array()
 	normals.resize(base_vertices.size())
-	var rest_uv: PackedVector2Array = PackedVector2Array()
 	var detail_uv: PackedVector2Array = PackedVector2Array()
-	rest_uv.resize(base_vertices.size())
 	detail_uv.resize(base_vertices.size())
 	for i in range(base_vertices.size()):
 		var p: Vector3 = base_vertices[i]
 		var mask: PackedFloat32Array = masks[i]
 		var amount: float = 0.0
 		for k in range(6):
-			amount += mask[k]*clampf(float(g[k]),0.0,1.0)
+			amount += mask[k]*float(key[k])
 		vertices[i] = shape_at(p,mid_vertices[i],full_vertices[i],amount)
 		# Keep facial proportions and scalp contact stable at all body weights.
-		vertices[i] = vertices[i].lerp(p,smoothstep(1.54,1.60,p.y))
-		rest_uv[i] = Vector2(p.x,p.y)
+		vertices[i] = vertices[i].lerp(p,face_blends[i])
 		detail_uv[i] = Vector2(p.z,amount)
 	for ix in faces:
 		for i in range(0,ix.size(),3):
@@ -363,8 +448,19 @@ func update_growth(g: Array) -> void:
 		arrays[Mesh.ARRAY_WEIGHTS] = bone_weights
 		arrays[Mesh.ARRAY_INDEX] = faces[surface]
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		mesh.surface_set_material(surface,material_slots[surface])
+	mesh_build_count += 1
+	shape_cache[key] = mesh
+	shape_cache_order.append(key)
+	while shape_cache_order.size()>MESH_CACHE_LIMIT:
+		var oldest: Array = shape_cache_order.pop_front()
+		shape_cache.erase(oldest)
+	assign_body_mesh(mesh)
+
+func assign_body_mesh(mesh: ArrayMesh) -> void:
 	body.mesh = mesh
+	# All clothing, pump and detail settings remain per-instance.
+	for surface in range(mesh.get_surface_count()):
+		body.set_surface_override_material(surface,material_slots[surface])
 
 func basis_along(a: Vector3,b: Vector3,reference: Vector3) -> Basis:
 	var y: Vector3 = (b-a).normalized()
@@ -379,7 +475,7 @@ func basis_along(a: Vector3,b: Vector3,reference: Vector3) -> Basis:
 
 # All poses use rigid transforms. The rest length is never scaled by animation.
 func drive_bone(index: int, a: Vector3, b: Vector3, back: Vector3) -> Transform3D:
-	var source: Basis = basis_along(rest_a[index],rest_b[index],Vector3.BACK)
+	var source: Basis = rest_frames[index]
 	var target: Basis = basis_along(a,b,back)
 	rig.set_bone_pose_position(index,a)
 	rig.set_bone_pose_rotation(index,target.get_rotation_quaternion())
@@ -388,7 +484,7 @@ func drive_bone(index: int, a: Vector3, b: Vector3, back: Vector3) -> Transform3
 	return Transform3D(deformation,a-deformation*rest_a[index])
 
 func bone_length(index: int) -> float:
-	return rest_a[index].distance_to(rest_b[index])
+	return rest_lengths[index]
 
 # Project the target before solving either joint. Never stretch a limb to
 # satisfy an unreachable controller target; the reported residual is explicit.
@@ -441,11 +537,10 @@ func desired_palm(exercise: int,grip: int,side: float,direction: Vector3) -> Vec
 	return normal.normalized()
 
 func drive_hand(index: int,side: int,wrist: Vector3,direction: Vector3,palm: Vector3) -> Transform3D:
-	var source_palm: Vector3 = vector_from(finger_data["palms"][side])
-	var source_frame: Basis = basis_along(rest_a[index],rest_b[index],source_palm)
+	var source_frame: Basis = palm_frames[side]
 	var target_frame: Basis = basis_along(wrist,wrist+direction,palm)
 	var deformation: Basis = target_frame*source_frame.transposed()
-	var rest_frame: Basis = basis_along(rest_a[index],rest_b[index],Vector3.BACK)
+	var rest_frame: Basis = rest_frames[index]
 	var t: Transform3D = Transform3D(deformation,wrist-deformation*rest_a[index])
 	rig.set_bone_pose_position(index,wrist)
 	rig.set_bone_pose_rotation(index,(deformation*rest_frame).get_rotation_quaternion())
@@ -469,14 +564,14 @@ func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,rel
 		for segment in range(3):
 			var id: int = side*15+digit*3+segment
 			var index: int = 14+id
-			var axis: Vector3 = vector_from(finger_data["axes"][id]).normalized()
+			var axis: Vector3 = finger_axes[id]
 			var angle: float = deg_to_rad(float(angles[segment]))*amount
 			if digit == 0:
 				angle *= 0.47
 			var rotation: Basis = Basis(axis,angle)
 			var pivot: Vector3 = rest_a[index]
 			chain = chain*Transform3D(rotation,pivot-rotation*pivot)
-			var rest_frame: Basis = basis_along(rest_a[index],rest_b[index],Vector3.BACK)
+			var rest_frame: Basis = rest_frames[index]
 			rig.set_bone_pose_position(index,chain*pivot)
 			rig.set_bone_pose_rotation(index,(chain.basis*rest_frame).get_rotation_quaternion())
 			rig.set_bone_pose_scale(index,Vector3.ONE)
@@ -617,9 +712,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var hand_t: Transform3D = drive_hand(offset+2,i,arm[1],directions[i],palms[i])
 		curl_fingers(i,hand_t,exercise,0.0 if exercise == 19 and i == 0 else contact,float(gait["curl"]) if locomotion else 0.14)
 		var rest_palm: Vector3 = rest_a[offset+2].lerp(rest_b[offset+2],0.52)
-		var source_palm: Vector3 = vector_from(finger_data["palms"][i])
-		var source_direction: Vector3 = (rest_b[offset+2]-rest_a[offset+2]).normalized()
-		source_palm = (source_palm-source_direction*source_palm.dot(source_direction)).normalized()
+		var source_palm: Vector3 = palm_normals[i]
 		last_target_errors[i] = (hand_t*(rest_palm+source_palm*radii[i])).distance_to(hands[i])
 		var thigh: Vector3 = hip+pelvis_right*side*absf(rest_a[offset+3].x)
 		var ankle: Vector3 = ankles[i]
