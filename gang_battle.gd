@@ -51,25 +51,34 @@ func setup(parent:Node,roster:Array,selected:Array,c:Vector3,seed_value:int)->vo
 		actor.anatomical_model.set_face_damage(p.get("face_damage",[]))
 		actor.walk(0.0,0.0,p.growth)
 		actors.append(actor)
-		targets.append(-1)
+		targets.append(i+5 if i<5 else i-5)
 		Pose.pose(actor,f,p.growth,0.0,0.0,1.0/60.0,1.0,0.0)
 func alive(t:int)->int:
 	var count:=0
 	for i in range(t*5,t*5+5):
 		if fighters[i].state!=F.KO: count+=1
 	return count
+# Retain a viable opponent between actions. Prefer an unoccupied rival
+# when a previous matchup ends, rather than stacking the entire team on one.
 func target_for(i:int)->int:
 	var f:F=fighters[i]
+	if f.state in [F.KO,F.DOWN,F.GETUP]:
+		return -1
 	var previous:int=targets[i]
-	if previous>=0 and fighters[previous].state not in [F.KO,F.DOWN,F.GETUP] and f.state in [F.QUICK,F.HEAVY,F.DODGE]:
-		return previous
+	if previous>=0 and previous<10 and (i<5)!=(previous<5) and fighters[previous].state not in [F.KO,F.DOWN,F.GETUP]:
+		if f.state in [F.QUICK,F.HEAVY,F.DODGE] or actors[i].position.distance_to(actors[previous].position)<5.5:
+			return previous
 	var best:=-1
-	var distance:=INF
+	var score:=INF
 	for j in range(5 if i<5 else 0,10 if i<5 else 5):
 		if fighters[j].state in [F.KO,F.DOWN,F.GETUP]: continue
-		var d:float=actors[i].position.distance_to(actors[j].position)
-		if d<distance:
-			distance=d
+		var assigned:=0
+		for k in range(0 if i<5 else 5,5 if i<5 else 10):
+			if k!=i and fighters[k].state not in [F.KO,F.DOWN,F.GETUP] and int(targets[k])==j:
+				assigned+=1
+		var cost:float=actors[i].position.distance_to(actors[j].position)+float(assigned)*2.0
+		if cost<score:
+			score=cost
 			best=j
 	return best
 func frame()->Array:
@@ -171,7 +180,7 @@ func step(dt:float)->void:
 	for i in range(10): after.append(Contact.snapshot(actors[i],fighters[i].guarding))
 	for i in range(10):
 		var j:int=targets[i]
-		if j>=0 and not info[i].is_empty():
+		if j>=0 and not info[i].is_empty() and fighters[i].state!=F.KO:
 			resolve(i,j,info[i],Contact.contacts(info[i],before[i],after[i],before[j],after[j],dt),dt)
 	var west:=alive(0)
 	var east:=alive(1)
