@@ -295,7 +295,7 @@ func can_chat(i: int) -> bool:
 	var a: Dictionary=agents[i]
 	if world_duel_active() and int(world_duel.id)==i:
 		return false
-	if bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0:
+	if bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0 or str(a.get("social_kind",""))=="arena_prepare":
 		return false
 	var available:=str(a.phase)=="rest" or (str(a.phase)=="social" and str(a.social_kind) in ["lookaround","stroll","patrol","breathe"])
 	return available and not bool(a.away) and int(a.station)<0 and float(a.life.look_left)<=0.0 and float(a.speech_left)<=0.0
@@ -507,7 +507,7 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 	a.social_time=float(a.social_time)+dt
 	if int(a.get("arena_ring",-1))>=0:
 		var slot: int=int(a.arena_ring)
-		if not "arena" in owner_game or not is_instance_valid(owner_game.arena) or slot>=2 or owner_game.arena.slots[slot].is_empty():
+		if not is_instance_valid(owner_game) or not "arena" in owner_game or not is_instance_valid(owner_game.arena) or slot>=2 or owner_game.arena.slots[slot].is_empty():
 			clear_arena_spectator(i)
 			return
 		var diff: Vector3=owner_game.arena.CENTERS[slot]-Vector3(a.pos)
@@ -880,7 +880,9 @@ func simulate(dt: float, humans: Array) -> void:
 	for i in range(agents.size()):
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
-		if "arena" in owner_game and is_instance_valid(owner_game.arena):
+		if float(a.get("arena_cooldown",0.0))>0.0:
+			a.arena_cooldown=maxf(0.0,float(a.arena_cooldown)-dt)
+		if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena):
 			var slot: int=owner_game.arena.npc_slot(i)
 			if slot>=0:
 				var frame: Array=owner_game.arena.slots[slot].get("frame",[])
@@ -1050,7 +1052,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 		var state: Array = states[i]
 		var social_state: Dictionary=agents[i] if authority else (checkpoint[i] if checkpoint.size()==COUNT and checkpoint[i] is Dictionary else {})
 		actors[i].set_social(social_state)
-		if "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(i)>=0:
+		if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(i)>=0:
 			actors[i].hide()
 		actors[i].set_npc_snapshot(state,str(p.name),str(p.get("role",Train.STYLES[int(p.style)])),authority,refresh_metadata)
 		if not authority and checkpoint.size()==COUNT and checkpoint[i] is Dictionary:
@@ -1243,7 +1245,7 @@ func conversation_data(id: int) -> Dictionary:
 			roster=owner_game.online_connection.npc_profiles
 	if not valid_profiles(roster) or id>=roster.size():
 		return {}
-	if "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(id)>=0:
+	if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(id)>=0:
 		return {}
 	var state: Array=actors[id].snapshot
 	if state.size()!=19 or not actors[id].visible:
@@ -1254,7 +1256,7 @@ func conversation_data(id: int) -> Dictionary:
 	for key in memory:
 		var j:=int(key)
 		if j>=0 and j<roster.size() and j!=id:
-			contacts.append({"name":str(roster[j].name),"meetings":int(memory[key])})
+			contacts.append({"name":str(roster[j].name),"meetings":int(memory[key]),"arena":roster[id].get("arena_relations",{}).get(str(j),{})})
 	contacts.sort_custom(func(x,y): return x.meetings>y.meetings)
 	return {"id":id,"profile":roster[id],"state":state,"social":a,"relation":Social.relationship(roster[id],role_key()),"goal":Social.goal_text(roster[id]),"contacts":contacts}
 
@@ -1303,14 +1305,14 @@ func start_world_duel(i: int,ex: int,kg: float,humans: Array,shared: bool,partic
 		return "Сначала закончи текущее соревнование."
 	if i<0 or i>=agents.size() or ex not in [0,4,6]:
 		return "Недоступное соревнование."
-	if "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(i)>=0:
+	if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(i)>=0:
 		return "Спортсмен сейчас на ринге."
 	if ex==6 and (kg<20.0 or kg>300.0 or not is_equal_approx(kg/2.5,roundf(kg/2.5))):
 		return "Выбери общий вес от 20 до 300 кг."
 	if ex!=6 and kg!=0.0:
 		return "В этом соревновании используется собственный вес."
 	var a: Dictionary=agents[i]
-	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","")=="sit":
+	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","") in ["sit","arena_prepare"]:
 		return "Я сейчас в подходе. Давай после него!"
 	var id := pick_station(ex,i,humans)
 	if id<0:

@@ -1,6 +1,7 @@
 extends Node
 const Fighter = preload("res://combat_fighter.gd")
 const ArenaWire = preload("res://arena_wire.gd")
+const ArenaRelations = preload("res://arena_relationships.gd")
 const FightAI = preload("res://combat_ai.gd")
 const CombatPose = preload("res://combat_animation.gd")
 const Knockout = preload("res://combat_knockout.gd")
@@ -162,7 +163,7 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	hud.set_mode(mode,game.fight_league.stage_name() if mode=="cup" else "",game.fight_league.title())
 	var enemy_stats: Dictionary = enemy_profile.duplicate(true)
 	enemy_stats.mass = Train.mass(enemy_profile)
-	enemy_stats.combat_skill=game.fight_league.skill_for(id)
+	enemy_stats.combat_skill=ArenaRelations.merged(enemy_stats,game.fight_league.skill_for(id))
 	enemy.configure(enemy_stats)
 	enemy_ai.configure(enemy_profile,rng.randi(),id)
 	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"power_fatigue":game.power_fatigue,"mass":game.body_mass(),"combat_skill":game.fight_league.skill_for(-1)})

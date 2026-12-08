@@ -2,6 +2,8 @@ extends SceneTree
 const Game=preload("res://game.gd")
 const Slots=preload("res://save_slots.gd")
 const Wire=preload("res://arena_wire.gd")
+const Relations=preload("res://arena_relationships.gd")
+const Fighter=preload("res://combat_fighter.gd")
 var failures:=0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -50,12 +52,34 @@ func _run() -> void:
 	check(g.arena.bouts.has(1) and g.arena.slots[1].frame.size()==2,"live NPC frames generated")
 	check(g.arena.slots[0].frame[0][5].size()==30,"player pose encoded")
 	check(g.npc_crowd.agents[10].get("arena_fighting",false),"NPC training paused during fight")
+	var bout=g.arena.bouts[1]
+	check(bout.contact_count>=bout.hits,"No damage without a physical contact")
+	var a_id: int=int(bout.ids[0])
+	var b_id: int=int(bout.ids[1])
+	bout.winner=a_id
+	bout.fighters[0].clean_hits=4
+	bout.fighters[0].energy_spent=50.0
+	g.arena.record_bout(bout)
+	g.arena.record_bout(bout)
+	var rel: Dictionary=g.npc_crowd.profiles[a_id].arena_relations[str(b_id)]
+	check(rel.wins==1 and g.npc_crowd.profiles[b_id].arena_relations[str(a_id)].losses==1,"Reciprocal results recorded once")
+	check(float(g.npc_crowd.profiles[a_id].arena_skill[0])>0.0 and float(g.npc_crowd.profiles[a_id].fatigue[2])>0.0,"Public fight develops skill and fatigue")
+	check(g.npc_crowd.agents[a_id].arena_cooldown>0.0,"Cooldown prevents immediate repeat")
 	g.combat.stop()
 	g.arena.release(1)
 	g.arena.update_audience()
 	check(g.arena.occupied()==0,"both rings released")
 	for a in g.npc_crowd.agents:
 		check(int(a.get("arena_ring",-1))<0,"spectators resume routine")
+	for id in [21,24]:
+		var a: Dictionary=g.npc_crowd.agents[id]
+		a.pos=Vector3(-5,0,46+float(id%2))
+		a.phase="rest"
+		a.station=-1
+	check(g.arena.plan_travel([21,24]),"Autonomous pair gets paths to arena")
+	check(g.npc_crowd.agents[21].social_kind=="arena_prepare" and not g.npc_crowd.agents[21].path.is_empty(),"Participants walk to event")
+	g.arena.clear_travel()
+	check(g.npc_crowd.agents[21].phase=="rest","Cancelled trip releases participant")
 	g.queue_free()
 	await process_frame
 	store.delete_slot(0)
