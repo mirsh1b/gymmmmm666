@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import SNAPSHOT_BACKLOG_BYTES, World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, valid_save
+from host import encode_npc_packet, decode_npc_packet, MAX_WIRE_BYTES, SNAPSHOT_BACKLOG_BYTES, World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, valid_save
 
 BUILD = "a" * 40
 
@@ -21,6 +21,24 @@ async def until(ws, kind):
         if data.get("type") == kind:
             return data
     raise AssertionError(f"Missing message: {kind}")
+
+
+class WorldCompressionTest(unittest.TestCase):
+    def test_roundtrip_and_bounded_inflate(self):
+        data={"type":"npc_update","profiles":[{"name":"Атлет","value":[0]*500} for _ in range(30)]}
+        source=json.dumps(data, ensure_ascii=False)
+        packed=encode_npc_packet(source)
+        self.assertLess(len(packed.encode()),len(source.encode())//3)
+        self.assertEqual(decode_npc_packet(json.loads(packed)),data)
+        import gzip, base64
+        huge=base64.b64encode(gzip.compress(b"x"*(MAX_WIRE_BYTES+1))).decode()
+        with self.assertRaises(ValueError):
+            decode_npc_packet({"payload":huge})
+        with self.assertRaises(ValueError):
+            decode_npc_packet({"payload":"!"})
+        wrong=base64.b64encode(gzip.compress(b'{"type":"save"}')).decode()
+        with self.assertRaises(ValueError):
+            decode_npc_packet({"payload":wrong})
 
 
 class OutfitTest(unittest.TestCase):

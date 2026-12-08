@@ -35,6 +35,11 @@ func _run() -> void:
 	var latest_sample: float=net.server_weather_sample
 	net.handle_packet({"type":"weather","mode":2,"revision":6,"time_mode":0,"hour":23.99,"sample":13.0})
 	check(net.server_weather_sample==latest_sample,"Older sample cannot rewind shared clock")
+	var source:=JSON.stringify({"type":"npc_roster","profiles":["Атлет".repeat(1500)]})
+	var compressed:=Client.compress_npc_packet(source)
+	var envelope: Dictionary=JSON.parse_string(compressed)
+	check(envelope.get("type")=="npc_zip" and compressed.length()<source.to_utf8_buffer().size()/3,"World checkpoints are compressed")
+	check(Client.decompress_npc_packet(envelope)==JSON.parse_string(source),"GZIP checkpoint roundtrip")
 	var old: Dictionary=net.confirmed_saves[0].duplicate(true)
 	var newer := {"strength":[45,45,45,45,45,45]}
 	net.pending_operations[1]={"slot":0,"data":newer}

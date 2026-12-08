@@ -19,6 +19,8 @@ var player_revisions: Dictionary = {}
 var rack_revision := -1
 var server_weather_revision := -1
 const SNAPSHOT_BACKLOG = 262144
+const MAX_WORLD_BYTES = 2097152
+var compressed_world:=false
 var peer: WebSocketPeer = WebSocketPeer.new()
 var ready_online := false
 var role := ""
@@ -155,7 +157,33 @@ func send(data: Dictionary) -> Error:
 		return ERR_BUSY
 	if str(data.get("type","")) in WORLD_COMMANDS and npc_epoch<0:
 		return ERR_UNAVAILABLE
-	return peer.send_text(JSON.stringify(stamp_world_command(data)))
+	var packet: String=JSON.stringify(stamp_world_command(data))
+	if compressed_world and str(data.get("type",""))=="npc_update":
+		packet=compress_npc_packet(packet)
+	return peer.send_text(packet)
+
+static func compress_npc_packet(packet: String) -> String:
+	var raw:=packet.to_utf8_buffer()
+	if raw.size()<4096 or raw.size()>MAX_WORLD_BYTES:
+		return packet
+	var packed:=raw.compress(FileAccess.COMPRESSION_GZIP)
+	if packed.is_empty():
+		return packet
+	var wrapper:=JSON.stringify({"type":"npc_zip","payload":Marshalls.raw_to_base64(packed)})
+	return wrapper if wrapper.length()<raw.size() else packet
+
+static func decompress_npc_packet(data: Dictionary) -> Dictionary:
+	var payload: Variant=data.get("payload")
+	if not payload is String or payload.length()>MAX_WORLD_BYTES:
+		return {}
+	var packed:=Marshalls.base64_to_raw(payload)
+	if packed.is_empty():
+		return {}
+	var raw:=packed.decompress_dynamic(MAX_WORLD_BYTES,FileAccess.COMPRESSION_GZIP)
+	if raw.is_empty():
+		return {}
+	var decoded: Variant=JSON.parse_string(raw.get_string_from_utf8())
+	return decoded if decoded is Dictionary and decoded.get("type")=="npc_roster" else {}
 
 func clear_world() -> void:
 	ready_online = false
@@ -198,6 +226,7 @@ func clear_world() -> void:
 	last_packet_ms=0
 	ping_clock=0.0
 	heartbeat_supported=false
+	compressed_world=false
 	world_warning=""
 	npc_epoch = -1
 	npc_sequence = -1
@@ -237,7 +266,7 @@ func _process(dt: float) -> void:
 	if state == WebSocketPeer.STATE_OPEN:
 		if not hello_sent:
 			hello_sent = true
-			send({"type": "hello", "protocol": PROTOCOL, "key": key, "build": build, "save_session":save_session})
+			send({"type": "hello", "protocol": PROTOCOL, "key": key, "build": build, "save_session":save_session,"compressed_world":true})
 		var processed:=0
 		while peer.get_available_packet_count() > 0 and processed<PACKETS_PER_FRAME:
 			processed+=1
@@ -377,6 +406,12 @@ func weather_hour_now() -> float:
 	return fposmod(weather_hour_anchor+maxf(0.0,float(Time.get_ticks_msec()-weather_received_ms))/60000.0,24.0)
 
 func handle_packet(data: Dictionary) -> void:
+	if data.get("type")=="npc_zip":
+		if not compressed_world:
+			return
+		data=decompress_npc_packet(data)
+		if data.is_empty():
+			return
 	var kind:=str(data.get("type",""))
 	if kind in ["npc_talk_action","npc_talk_reply","npc_duel_action","npc_duel_reply","npc_social_event"] and int(data.get("epoch",npc_epoch))!=npc_epoch:
 		return
@@ -422,6 +457,7 @@ func handle_packet(data: Dictionary) -> void:
 			ready_online = true
 			party_supported=bool(data.get("party_supported",false))
 			heartbeat_supported=bool(data.get("heartbeat",false))
+			compressed_world=bool(data.get("compressed_world",false))
 			last_pong_ms=Time.get_ticks_msec()
 			last_packet_ms=last_pong_ms
 			ping_clock=PING_INTERVAL

@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import gzip
+import zlib
 import contextlib
 import hmac
 import json
@@ -94,6 +97,32 @@ def number(value: object, low: float, high: float) -> bool:
 
 def compact_json(value: object) -> str:
     return json.dumps(value,ensure_ascii=False,allow_nan=False,separators=(",",":"))
+
+
+def encode_npc_packet(payload: str) -> str:
+    raw = payload.encode("utf-8")
+    if len(raw) < 4096 or len(raw) > MAX_WIRE_BYTES:
+        return payload
+    packed = compact_json({"type":"npc_zip","payload":base64.b64encode(gzip.compress(raw, compresslevel=1)).decode("ascii")})
+    return packed if len(packed.encode("utf-8")) < len(raw) else payload
+
+
+def decode_npc_packet(packet: dict) -> dict:
+    value = packet.get("payload")
+    if not isinstance(value, str) or len(value) > MAX_WIRE_BYTES:
+        raise ValueError("Invalid compressed NPC packet")
+    try:
+        compressed = base64.b64decode(value, validate=True)
+        decoder = zlib.decompressobj(wbits=31)
+        raw = decoder.decompress(compressed, MAX_WIRE_BYTES + 1)
+        if len(raw) > MAX_WIRE_BYTES or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+            raise ValueError("Compressed NPC packet exceeds limit or has invalid framing")
+        data = json.loads(raw)
+    except (zlib.error, UnicodeError, ValueError) as exc:
+        raise ValueError("Invalid compressed NPC packet") from exc
+    if not isinstance(data, dict) or data.get("type") != "npc_update":
+        raise ValueError("Compressed packets may only contain NPC checkpoints")
+    return data
 
 
 def clean_outfit(value: object) -> list:
@@ -447,6 +476,7 @@ class World:
         self.save_sessions: dict[str, tuple[str, dict[int, int]]] = {}
         self.peer_transports: dict[str, asyncio.Transport] = {}
         self.snapshot_pending: dict[str, dict[str, str]] = {}
+        self.compressed_peers: set[str] = set()
         self.snapshot_tasks: dict[str, asyncio.Task] = {}
         self.player_sample_ms: dict[str, int] = {}
         self.npc_sample_ms = -1
@@ -583,21 +613,23 @@ class World:
         payload = compact_json(data)
         # Keep reliable control notifications inline, including disconnect cleanup.
         targets = [(role, ws) for role, ws in list(self.peers.items()) if role != skip]
+        compressed = encode_npc_packet(payload) if data.get("type")=="npc_roster" and self.compressed_peers else payload
         if replaceable:
-            await asyncio.gather(*(self.deliver(role, ws, payload, True) for role, ws in targets))
+            await asyncio.gather(*(self.deliver(role, ws, compressed if role in self.compressed_peers else payload, True) for role, ws in targets))
         else:
             for role, ws in targets:
-                await self.deliver(role, ws, payload)
+                await self.deliver(role, ws, compressed if role in self.compressed_peers else payload)
 
     def queue_snapshot(self, data: dict, skip: str = "") -> None:
         # One latest frame per stream and peer, independent of the receive loop.
         # Reliable events continue through broadcast/send_to with revisions.
         key = str(data["type"]) + ":" + str(data.get("role", ""))
         payload = compact_json(data)
+        compressed = encode_npc_packet(payload) if data.get("type")=="npc_roster" and self.compressed_peers else payload
         for role, ws in list(self.peers.items()):
             if role == skip or ws.closed:
                 continue
-            self.snapshot_pending.setdefault(role, {})[key] = payload
+            self.snapshot_pending.setdefault(role, {})[key] = compressed if role in self.compressed_peers else payload
             task = self.snapshot_tasks.get(role)
             if task is None or task.done():
                 self.snapshot_tasks[role] = asyncio.create_task(self.drain_snapshots(role, ws))
@@ -1065,13 +1097,15 @@ class World:
                 self.save_sessions[role] = (session, {})
             save_marks = self.save_sessions[role][1]
             self.peers[role] = ws
+            if hello.get("compressed_world") is True:
+                self.compressed_peers.add(role)
             if request.transport is not None:
                 self.peer_transports[role] = request.transport
             claimed = True
             await ws.send_json({"type": "welcome", "role": role, "saves": profiles,
                                 "players": self.states, "outfits": self.outfits, "player_plates": self.player_plates,
                                 "player_stations":self.player_stations,"player_motion":self.player_motion,"player_sample_ms":self.player_sample_ms,
-                                "world_sync":WORLD_SYNC,"heartbeat":True,"party_supported":True,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
+                                "world_sync":WORLD_SYNC,"heartbeat":True,"compressed_world":True,"party_supported":True,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
                                 "player_revision":self.player_revision,"rack_revision":self.rack_revision,
                                 "weather_revision":self.weather_revision,"weather_state":self.weather_state()})
             await self.broadcast({"type": "count", "count": len(self.peers)})
@@ -1091,6 +1125,10 @@ class World:
                     data = json.loads(msg.data)
                     if not isinstance(data, dict):
                         continue
+                    if data.get("type") == "npc_zip":
+                        if role not in self.compressed_peers or role != self.npc_owner or role not in self.npc_members:
+                            continue
+                        data = decode_npc_packet(data)
                     kind = data.get("type")
                     # Reject actions queued for a previous authority epoch.
                     # Legacy clients omitted epoch; exact-build native clients stamp it.
@@ -1241,7 +1279,10 @@ class World:
                         await self.broadcast(self.arena_packet())
                     elif kind == "arena_frame":
                         if self.arena_frame(role,data,time.monotonic()):
-                            await self.broadcast(self.arena_packet(), replaceable=not bool(data.get("event",0)))
+                            if data.get("event",0):
+                                await self.broadcast(self.arena_packet())
+                            else:
+                                self.queue_snapshot(self.arena_packet())
                     elif kind == "arena_release":
                         if self.arena_release(role,data.get("slot"),data.get("token")):
                             await self.broadcast(self.arena_packet())
@@ -1324,6 +1365,7 @@ class World:
         finally:
             if claimed and self.peers.get(role) is ws:
                 await self.stop_snapshots(role)
+                self.compressed_peers.discard(role)
                 # Reserve the role until its old socket has released all leases.
                 left = self.forget_player(role)
                 try:
