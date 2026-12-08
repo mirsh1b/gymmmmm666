@@ -1,4 +1,5 @@
 extends Control
+const UI=preload("res://ui_motion.gd")
 const League = preload("res://combat_league.gd")
 const Personalities = preload("res://combat_personalities.gd")
 const Fighter = preload("res://combat_fighter.gd")
@@ -77,7 +78,7 @@ func setup(owner_game: Node) -> void:
 	body.add_child(top)
 	var label:=make_label(top,"Арена · лига района",24)
 	label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	make_button(top,"Закрыть [U / Esc]",close)
+	var close_button:=make_button(top,"Закрыть [U / Esc]",close)
 	heading=make_label(body,"",14)
 	tabs=TabContainer.new()
 	tabs.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -90,6 +91,7 @@ func setup(owner_game: Node) -> void:
 	visibility_changed.connect(func(): set_process(is_visible_in_tree()))
 	hide()
 	set_process(false)
+	UI.attach(self,close_button)
 
 func clear(col: VBoxContainer) -> void:
 	for child in col.get_children():
@@ -218,6 +220,7 @@ func rebuild() -> void:
 	make_label(career,"ТЕКУЩАЯ ФОРМА",18)
 	make_label(career,fighter_text(own),16)
 	make_label(career,"Усталость после боя переносится на тренировки. Перед следующим поединком восстановись на лавке или просто отдохни.",14)
+	UI.wire_feedback(self)
 
 func fighter_text(fighter: Fighter) -> String:
 	return "HP %.0f · SP %.0f/%.0f · удар %.1f / %.1f · темп %.0f%%" % [fighter.max_health,fighter.stamina,fighter.max_stamina,fighter.attack_damage(Fighter.QUICK),fighter.attack_damage(Fighter.HEAVY),fighter.speed_scale*100.0]

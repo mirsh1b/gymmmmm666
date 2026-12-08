@@ -1,4 +1,5 @@
 extends Control
+const UI=preload("res://ui_motion.gd")
 # Stateful conversation presentation; the NPC world authority manages the lease.
 const Conversation = preload("res://npc_conversation_bank.gd")
 const Train = preload("res://npc_training.gd")
@@ -184,6 +185,7 @@ func _ready() -> void:
 	body.add_child(HSeparator.new())
 	make_label(body,"Собеседник остановился. Остальные жители продолжают свои дела.",12,Color("#999999"))
 	hide()
+	UI.attach(self,close)
 
 func emit_gang(kind: String) -> void:
 	gang_requested.emit(target_id,kind)

@@ -74,7 +74,7 @@ func _run() -> void:
 	check(shown==Book.BOARD_LIMIT+1 and self_visible,"Ranking shows top five and own place outside top five")
 	book.select_page(Book.HISTORY)
 	check(book.history_metric.visible,"History controls retained")
-	for resolution in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080)]:
+	for resolution in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080),Vector2i(2560,1440),Vector2i(3840,2160)]:
 		root.size=resolution
 		for page in range(5):
 			book.select_page(page)
@@ -84,6 +84,7 @@ func _run() -> void:
 			check(book.shell.get_global_rect().grow(2).encloses(book.scroll.get_global_rect()),"Scroll fits shell")
 			check(book.scroll.size.y>100.0,"Readable content region %s page=%d scroll=%s"%[str(resolution),page,str(book.scroll.size)])
 	book.hide()
+	check(is_equal_approx(book.modulate.a,1.0),"Closing during fade restores opacity immediately")
 	check(records==before,"Journal never mutates records")
 	book.open_book({}, {}, [], [], [])
 	check(book.page==Book.OVERVIEW and book.completed_count==0,"Empty save state")

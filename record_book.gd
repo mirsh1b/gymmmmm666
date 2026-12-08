@@ -1,4 +1,5 @@
 extends Control
+const UI=preload("res://ui_motion.gd")
 const Balance = preload("res://training_balance.gd")
 # A read-only view over the existing record dictionary. No separate save.
 const EXERCISES = ["Подтягивания", "Отжимания", "Выход на две силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках", "Выход через одну", "Выход с раскачкой", "Выход на одной руке", "Флажок", "Подтягивания в переднем висе"]
@@ -281,8 +282,9 @@ func _ready() -> void:
 	scroll.follow_focus=true
 	content.add_child(scroll)
 	list=stack(scroll,6)
-	text_label(content,"J — дневник   ·   T — достижения   ·   Esc — закрыть",12,"#858585")
+	text_label(content,"Tab — навигация   ·   Ctrl+F — поиск   ·   Esc — закрыть",12,"#858585")
 	hide()
+	UI.attach(self)
 
 static func goal_rows(records: Dictionary) -> Array:
 	var done: Dictionary=Progress.completed(records)
@@ -371,6 +373,13 @@ func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samp
 	load_options.clear()
 	select_page(initial_page)
 	show()
+	UI.focus_if_open(self,tabs[page])
+
+func focus_search() -> void:
+	if page!=RECORDS or detail_ex>=0:
+		select_page(RECORDS)
+	if search.is_visible_in_tree():
+		search.grab_focus()
 
 func select_page(value: int) -> void:
 	var prior_page: int=page
@@ -483,6 +492,7 @@ func render_rows(reset_scroll: bool=true) -> void:
 		scroll.scroll_vertical=0
 	else:
 		scroll.set_deferred("scroll_vertical",old_scroll)
+	UI.wire_feedback(self)
 
 func value_caption(ex: int,value: float) -> String:
 	return "%.1f с"%value if ex in Balance.STATICS or ex==9 else "%d повт."%roundi(value)

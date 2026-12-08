@@ -26,7 +26,7 @@ func test_ui_layout(game: Node) -> void:
 	var profile: Dictionary = game.npc_crowd.profiles[0].duplicate(true)
 	var state: Array = game.npc_crowd.snapshots()[0]
 	var provider := func(): return {"profile":profile,"state":state}
-	for window_size in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080)]:
+	for window_size in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080),Vector2i(2560,1440),Vector2i(3840,2160)]:
 		root.size = window_size
 		for i in range(3):
 			await process_frame
@@ -68,7 +68,8 @@ func test_ui_layout(game: Node) -> void:
 			await process_frame
 		check(game.record_book.visible and not game.bottom_panel.visible,"Journal must exclusively own modal input")
 		game.record_book.select_page(1)
-		game.record_book.search.grab_focus()
+		game.record_book.focus_search()
+		check(game.record_book.search.has_focus(),"Journal search is keyboard accessible")
 		var letter:=InputEventKey.new()
 		letter.physical_keycode=KEY_J
 		letter.pressed=true

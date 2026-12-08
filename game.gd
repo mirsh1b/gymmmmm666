@@ -1785,6 +1785,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if record_book.visible:
 		if event is InputEventKey and event.pressed and not event.echo:
+			if event.ctrl_pressed and event.physical_keycode==KEY_F:
+				record_book.focus_search()
+				get_viewport().set_input_as_handled()
+				return
 			# A focused text field owns letters, including physical J/T.
 			if journal_typing() and event.physical_keycode in [KEY_J,KEY_T]:
 				last_j=Input.is_physical_key_pressed(KEY_J) or event.physical_keycode==KEY_J
@@ -1869,6 +1873,7 @@ func cycle_camera() -> void:
 
 func toggle_audio() -> void:
 	courtyard_audio.set_muted(not courtyard_audio.muted)
+	hud_root.set_meta(UI.MUTED_META,courtyard_audio.muted)
 	audio_button.text = "Звук [M]: выкл." if courtyard_audio.muted else "Звук [M]: вкл."
 
 func label(parent: Node, value: String, size: int = 16) -> Label:
@@ -2135,6 +2140,7 @@ func build_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = make_hud_theme()
 	hud_root = root
+	hud_root.set_meta(UI.MUTED_META,courtyard_audio.muted)
 	var left_shell := panel(root, Vector4(0, 0, 0, 1), Vector4(16, 16, 306, -16))
 	left_panel = left_shell.get_parent() as Control
 	var left := hud_scroll(left_shell)
