@@ -20,7 +20,22 @@ static func sample(kind: String,t: float) -> Array:
 		result.append(v if j==0 else v.normalized())
 	return result
 
+static func is_speech_clip(kind: String) -> bool:
+	return kind in ["talk_a","talk_b","argument"]
+
+static func speech_clip(kind: String,identity: int) -> String:
+	if kind=="argument":
+		return "argument"
+	if kind in ["chat","player_chat","invite","greet","coach"]:
+		return "talk_a" if posmod(identity,2)==0 else "talk_b"
+	return ""
+
+static func speech_envelope(t: float) -> float:
+	return smoothstep(0.0,0.12,t)*(1.0-smoothstep(0.86,1.0,t))
+
 static func phase_for(kind: String,elapsed: float,duration: float) -> float:
+	if is_speech_clip(kind):
+		return fposmod(maxf(0.0,elapsed),float(Bank.CLIPS[kind].duration))/float(Bank.CLIPS[kind].duration)
 	if kind=="sit":
 		# First captured descent, then hold the recorded seated frame; play
 		# the captured rising phase at the end of the actual rest.
@@ -36,7 +51,7 @@ static func phase_for(kind: String,elapsed: float,duration: float) -> float:
 	# a crossfade, not a discontinuous periodic reset.
 	return clampf(elapsed/maxf(0.1,float(Bank.CLIPS.stretch.duration)),0.0,1.0)
 
-static func apply(target: Dictionary,actor,kind: String,elapsed: float,duration: float) -> Dictionary:
+static func apply(target: Dictionary,actor,kind: String,elapsed: float,duration: float,weight: float=1.0) -> Dictionary:
 	var clip: String="stretch" if kind=="warmup" else kind
 	if not Bank.CLIPS.has(clip):
 		return {}
@@ -44,8 +59,10 @@ static func apply(target: Dictionary,actor,kind: String,elapsed: float,duration:
 	var sample_data:=sample(clip,t)
 	if sample_data.size()!=13:
 		return {}
-	var blend:=smoothstep(0.0,0.16,elapsed)
-	if clip=="stretch":
+	var blend:=smoothstep(0.0,0.16,elapsed)*clampf(weight,0.0,1.0)
+	if is_speech_clip(clip):
+		blend*=speech_envelope(t)
+	elif clip=="stretch":
 		blend*=1.0-smoothstep(float(Bank.CLIPS.stretch.duration)-0.25,float(Bank.CLIPS.stretch.duration)+0.25,elapsed)
 	elif clip=="water":
 		blend*=1.0-smoothstep(maxf(0.2,duration-0.35),duration,elapsed)
@@ -58,7 +75,7 @@ static func apply(target: Dictionary,actor,kind: String,elapsed: float,duration:
 	var hip: Vector3=target.hip
 	var raw: Vector3=sample_data[0]
 	if clip!="sit":
-		hip+=Vector3(clampf(raw.x,-0.055,0.055),clampf(raw.y,-0.07,0.045),clampf(raw.z,-0.055,0.055))*blend
+		hip+=Vector3(clampf(raw.x,-0.055,0.055),clampf(raw.y,-0.07,0.045),clampf(raw.z,-0.055,0.055))
 	var up: Vector3=sample_data[1]
 	var head_axis: Vector3=sample_data[2]
 	var right: Vector3=sample_data[3]
@@ -71,8 +88,11 @@ static func apply(target: Dictionary,actor,kind: String,elapsed: float,duration:
 	captured.head=head
 	# Chest rotation follows the recorded shoulders, while planted feet
 	# stay on the floor and seated pelvis stays on the actual bench.
-	var yaw:=atan2(-right.z,right.x)
-	captured.twist=clampf(yaw,-0.55,0.55)
+	var base_right: Vector3=(Vector3.RIGHT-up*Vector3.RIGHT.dot(up)).normalized()
+	var capture_right: Vector3=(right-up*right.dot(up)).normalized()
+	var yaw: float=clampf(base_right.signed_angle_to(capture_right,up),-0.55,0.55) if base_right.length_squared()>0.001 and capture_right.length_squared()>0.001 else 0.0
+	captured.twist=yaw
+	right=base_right.rotated(up,yaw) if base_right.length_squared()>0.001 else Vector3.RIGHT
 	var poles: Array=[]
 	var axes: Array=[]
 	for i in range(2):
@@ -85,8 +105,10 @@ static func apply(target: Dictionary,actor,kind: String,elapsed: float,duration:
 		var palm: float=model.bone_length(bone+2)*0.52 if loaded else 0.079
 		var upper: Vector3=sample_data[j]
 		var lower: Vector3=sample_data[j+1]
-		var elbow:=shoulder+right*side*width+upper*arm_length
-		captured.hands[i]=elbow+lower*(forearm_length+palm)
+		var socket:=shoulder+right*side*width
+		var elbow:=socket+upper*arm_length
+		var wrist:=socket+(elbow+lower*forearm_length-socket).limit_length(maxf(0.01,arm_length+forearm_length-0.005))
+		captured.hands[i]=wrist+lower*palm
 		poles.append(upper)
 		axes.append(lower)
 		var thigh: Vector3=sample_data[j+2]

@@ -187,6 +187,8 @@ var social_prop: MeshInstance3D
 var social_pose_blend := 0.0
 var social_key := ""
 var social_clock := 0.0
+var social_gesture_clock:=0.0
+var social_speech_blend:=0.0
 var social_source: Dictionary = {}
 var social_visual_kind := ""
 var social_prop_kind := ""
@@ -275,11 +277,21 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 			social_prop.hide()
 		social_visual_kind=""
 		social_pose_blend=0.0
+		social_gesture_clock=0.0
+		social_speech_blend=0.0
 		return false
 	if social_visual_kind!=kind or actor.motion_mode!=-9:
 		social_source=actor.last_pose.duplicate(true)
 		social_visual_kind=kind
 		social_pose_blend=0.0
+		social_gesture_clock=0.0
+		social_speech_blend=0.0
+	var speech_goal:=1.0 if speaking else 0.0
+	social_speech_blend=lerpf(social_speech_blend,speech_goal,1.0-exp(-maxf(dt,0.0)*9.0))
+	if speaking or social_speech_blend>0.01:
+		social_gesture_clock+=maxf(dt,0.0)
+	else:
+		social_gesture_clock=0.0
 	social_clock+=dt
 	social_pose_blend=minf(1.0,social_pose_blend+dt/0.32)
 	var elapsed:=social_clock
@@ -322,24 +334,11 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 			chair.hands=[Vector3(-0.18,0.53,-0.29),Vector3(0.18,0.53,-0.29)]
 			target=actor.blend_targets(target,chair,seated)
 		"argument":
-			var gesture:=0.5+0.5*sin(elapsed*5.2+mood)
-			target.shoulder.z-=0.04
-			target.head.z-=0.035
-			if speaking:
-				target.hands=[Vector3(-0.24,1.30+0.08*gesture,-0.23),Vector3(0.23,1.40+0.13*gesture,-0.32)]
-				target.twist=0.13*wave
-			else:
-				target.hands=[Vector3(-0.25,1.12,-0.13),Vector3(0.25,1.12,-0.13)]
+			target.shoulder.z-=0.025
+			target.head.z-=0.020
+			target.hands=[Vector3(-0.25,1.02,-0.10),Vector3(0.25,1.02,-0.10)]
 		"chat","player_chat","invite","greet","coach":
-			var beat:=0.5+0.5*sin(elapsed*3.1+mood)
-			if speaking:
-				var hand:=npc_identity%2
-				var side:=1.0 if hand==1 else -1.0
-				target.hands[hand]=Vector3(side*(0.26+0.09*beat),1.07+0.13*beat,-0.19-0.08*beat)
-				target.head.y+=0.012*wave
-				target.head.z-=0.018*beat
-			else:
-				target.head.y+=0.010*wave
+			target.head.y+=0.010*wave*(1.0-social_speech_blend)
 		"watch","spectate","arena_watch":
 			target.hands=[Vector3(-0.15,1.08,-0.13),Vector3(0.15,1.06,-0.13)]
 			head_turn=0.08*wave
@@ -379,7 +378,12 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 		"lookaround","stroll","patrol","chat_wait":
 			head_turn=sin(elapsed*0.95+mood)*0.20
 			target.head.x+=sin(elapsed*0.95+mood)*0.015
-	var capture:=SocialMocap.apply(target,actor,kind,elapsed,maxf(0.9,float(social_state.get("social_duration",6.0))))
+	var speech_clip:=SocialMocap.speech_clip(kind,npc_identity)
+	var capture: Dictionary={}
+	if not speech_clip.is_empty():
+		capture=SocialMocap.apply(target,actor,speech_clip,social_gesture_clock,4.0,social_speech_blend)
+	else:
+		capture=SocialMocap.apply(target,actor,kind,elapsed,maxf(0.9,float(social_state.get("social_duration",6.0))))
 	var weight:=smoothstep(0.0,1.0,social_pose_blend)
 	var pose: Dictionary=actor.blend_targets(social_source,target,weight)
 	pose.gait={"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":[0.0,0.0],"arm_poles":[Vector3(-0.4,-0.8,0.25),Vector3(0.4,-0.8,0.25)],"hand_axes":[Vector3.DOWN,Vector3.DOWN],"curl":0.95 if kind=="shadowbox" else 0.15,"head_yaw":head_turn*weight}
@@ -392,12 +396,12 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 	actor.draw_targets(pose,muscles,-1,0,0.0)
 	actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)
 	if kind in ["phone","water"]:
-		update_social_prop(kind,Vector3(pose.hands[1]))
+		update_social_prop(kind,Vector3(pose.hands[1]),Vector3(pose.head))
 	elif is_instance_valid(social_prop):
 		social_prop.hide()
 	return true
 
-func update_social_prop(kind: String,hand: Vector3) -> void:
+func update_social_prop(kind: String,hand: Vector3,head: Vector3) -> void:
 	if not is_instance_valid(social_prop):
 		social_prop=MeshInstance3D.new()
 		actor.add_child(social_prop)
@@ -418,5 +422,14 @@ func update_social_prop(kind: String,hand: Vector3) -> void:
 			mesh.radial_segments=10
 			social_prop.mesh=mesh
 	social_prop.position=hand
-	social_prop.rotation=Vector3(-0.25 if kind=="phone" else -0.3,0,0)
+	if kind=="water":
+		var mouth:=head+Vector3(0,-0.08,-0.08)
+		var to_mouth:=mouth-hand
+		var raised:=1.0-smoothstep(0.18,0.43,to_mouth.length())
+		var axis:=Vector3.UP.lerp(to_mouth.normalized(),raised*0.85).normalized()
+		if axis.length_squared()<0.001:
+			axis=Vector3.UP
+		social_prop.quaternion=Quaternion(Vector3.UP,axis)
+	else:
+		social_prop.rotation=Vector3(-0.25,0,0)
 	social_prop.visible=true

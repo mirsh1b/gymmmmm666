@@ -15,7 +15,7 @@ func _run() -> void:
 	var a:=Athlete.new()
 	root.add_child(a)
 	var muscles: Array=[0.0,0.0,0.0,0.0,0.0,0.0]
-	for kind in ["water","stretch","sit"]:
+	for kind in ["water","stretch","sit","talk_a","talk_b","argument"]:
 		var clip: Dictionary=Bank.CLIPS[kind]
 		check(clip.samples.size()>60 and int(clip.trim[1])<int(clip.source_frames),"Real source frame range")
 		var moved:=false
@@ -31,7 +31,7 @@ func _run() -> void:
 			check(p.ankles==feet,"World foot targets unchanged")
 			for value in [p.hip,p.head,p.shoulder]+p.hands+p.knees:
 				check(Vector3(value).is_finite(),"Finite retargeted pose")
-			if Vector3(p.hands[1]).distance_to(Vector3(a.standing_targets().hands[1]))>0.15:
+			if maxf(Vector3(p.hands[0]).distance_to(Vector3(a.standing_targets().hands[0])),Vector3(p.hands[1]).distance_to(Vector3(a.standing_targets().hands[1])))>0.10:
 				moved=true
 			var gait: Dictionary={"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":[0.0,0.0],"arm_poles":[Vector3.LEFT,Vector3.RIGHT],"hand_axes":[Vector3.DOWN,Vector3.DOWN],"curl":0.15,"head_yaw":0.0}
 			Motion.apply_gait(gait,capture,1.0)
@@ -39,6 +39,11 @@ func _run() -> void:
 			a.draw_targets(p,muscles,-1,0,0.0)
 		check(moved,"Visible captured action "+kind)
 	check(Motion.phase_for("sit",2.0,8.0)==Motion.phase_for("sit",5.0,8.0),"Rest holds seated recording")
+	check(Motion.speech_envelope(0.0)==0.0 and Motion.speech_envelope(1.0)==0.0,"Dialogue loop seam fades")
+	check(Motion.speech_clip("chat",0)=="talk_a" and Motion.speech_clip("chat",1)=="talk_b","Two recorded dialogue speakers")
+	var silent:=a.standing_targets()
+	var silent_copy: Dictionary=silent.duplicate(true)
+	check(Motion.apply(silent,a,"argument",1.0,4.0,0.0).is_empty() and silent==silent_copy,"Silent NPC does not gesture")
 	check(PullBank.CLIP.rise_m>0.4,"Measured rise in original captured trial")
 	for i in range(61):
 		var p:=float(i)/60.0

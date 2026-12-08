@@ -22,7 +22,7 @@ function convert(raw,lo,hi) {
  return {source_frames:n,source_dt:dt,trim:[lo,hi],duration:(hi-lo)*dt,samples};
 }
 const root=process.argv[2];if(!root)throw Error('Pass CMU BVH mirror directory');
-const specs=[["water","data/079/79_38.bvh",85,525],["stretch","data/141/141_13.bvh",35,275],["sit","data/143/143_18.bvh",65,370]];
+const specs=[["water","data/079/79_38.bvh",85,525],["stretch","data/141/141_13.bvh",35,275],["sit","data/143/143_18.bvh",65,370],["talk_a","data/018/18_08.bvh",1200,1680],["talk_b","data/019/19_08.bvh",1080,1560],["argument","data/018/18_10.bvh",240,720]];
 const revision="09a07f54f3bbb58797325f009282d0b2048a2871";
 const captures={};for(const [kind,file,lo,hi] of specs)captures[kind]={source:file,...convert(fs.readFileSync(path.join(root,file),'utf8'),lo,hi)};
 const output='# Derived from CMU Graphics Lab Motion Capture Database, NSF EIA-0196217.\n# Bruce Hahn BVH conversion; source revision '+revision+'.\n# Generated using tools/build_social_capture.mjs. 39 channels per frame.\nextends RefCounted\nconst CLIPS = {\n'+Object.entries(captures).map(([k,v])=>'\t"'+k+'": '+JSON.stringify(v)).join(',\n')+'\n}\n';

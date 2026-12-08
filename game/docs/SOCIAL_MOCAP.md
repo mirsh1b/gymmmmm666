@@ -18,3 +18,11 @@ Regenerate: from game/, node tools/build_social_capture.mjs /path/to/cmu-mocap. 
 ## Exercise capture: pull-up
 
 CMU trial 01_12 (playground climb/pull-up/dangle) frames 500–650–760. Source https://github.com/una-dinosauria/cmu-mocap/blob/09a07f54f3bbb58797325f009282d0b2048a2871/data/001/01_12.bvh. Measured pelvis rise relative to both hands: 0.497 m. The descent is separately recorded and incomplete; phase-normalized playback is a contact-constrained adaptation, not a strict exercise recorded in its entirety. Shoulder height, exact palms, gameplay progress and strength remain owned by the original solver. Captured torso, neck, thighs, shins and elbow directions are blended with angular limits, fading to zero at dead hang and lockout. Near-limit effort allows a larger blend. No fabricated recorded bench, dips or push-up motion. Regenerate via tools/build_pullup_capture.mjs.
+
+## Recorded conversation and argument
+
+- talk_a: data/018/18_08.bvh, original frames 1200–1680, 241 processed frames.
+- talk_b: data/019/19_08.bvh, original frames 1080–1560, 241 processed frames.
+- argument: data/018/18_10.bvh, original frames 240–720, 241 processed frames.
+
+The original trials are CMU paired conversation (18_08 and 19_08) and angry gestures (18_10). Four-second windows were selected for hand activity and low root displacement, then pinned in the reproducible importer. The local visual speech envelope follows existing replicated speech status. Gesture playback blends out at the loop seam and when listening. Floor contacts and NPC simulation are unchanged. Water prop alignment is procedural, not captured object tracking.
