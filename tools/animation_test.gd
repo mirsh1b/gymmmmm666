@@ -194,6 +194,45 @@ func _run() -> void:
 				for frame in range(22):
 					a.walk(dt,0.0,growth)
 					check_rig(a)
+		# Live holds and transitions, not only isolated static samples.
+		for exercise in [3,4,10,11,12,13,14,15,16,20,21]:
+			a.walk(0.0,0.0,growth)
+			a.pose(exercise,1.0,0.0,1.0,0.0,growth)
+			var original: Dictionary = a.last_pose.duplicate(true)
+			var motion: float = 0.0
+			for frame in range(90):
+				a.pose(exercise,1.0,0.0,1.0,0.0,growth,0,false,1.0,dt)
+				check_rig(a)
+				motion = maxf(motion,Vector3(a.last_pose["hip"]).distance_to(Vector3(original["hip"])))
+				check(a.last_pose["hands"]==original["hands"],"Hold hand target moved")
+				for hand in range(2):
+					check(model.last_target_errors[hand]<0.008,"Live hold lost contact: "+str(exercise))
+			check(motion>0.001 and motion<0.040,"Hold movement is absent/excessive: "+str(exercise))
+		for pair in [[0,2],[4,20],[14,16],[19,0]]:
+			a.walk(0.0,0.0,growth)
+			a.pose(pair[0],1.0,0.0,1.0,0.0,growth)
+			var before: Vector3 = a.last_pose["hip"]
+			a.pose(pair[1],0.0,0.0,1.0,0.0,growth,0,false,1.0,dt)
+			check(Vector3(a.last_pose["hip"]).distance_to(before)<0.06,"Exercise switch snapped")
+			for frame in range(24):
+				a.pose(pair[1],0.0,0.0,1.0,0.0,growth,0,false,1.0,dt)
+				check_rig(a)
+			check(a.switch_source.is_empty(),"Exercise switch never finished")
+		for ex in [0,4,10,19,20,21]:
+			a.walk(0.0,0.0,growth)
+			a.pose(ex,1.0,0.0,1.0,0.0,growth)
+			var before: Vector3 = a.last_pose["hip"]
+			a.slip_pose(0.0,growth)
+			check(Vector3(a.last_pose["hip"]).distance_to(before)<0.0001,"Slip snapped to another exercise")
+			for frame in range(31):
+				a.slip_pose(float(frame)/30.0,growth)
+				check_rig(a)
+			check(Vector3(a.last_pose["hip"]).distance_to(Vector3(a.standing_targets()["hip"]))<0.001,"Slip did not recover")
+		# Fall and tuck lever used to share the same motion-mode integer.
+		a.pose(10,1.0,0.0,1.0,0.0,growth)
+		var tuck_start: Vector3 = a.last_pose["hip"]
+		a.fall_pose(0.0,growth)
+		check(Vector3(a.last_pose["hip"]).distance_to(tuck_start)<0.0001,"Tuck/fall state collision")
 		# Dynamic exercise endpoints, including maximum physique and added load.
 		for grip in range(3):
 			a.pose(0,0.0,0.0,1.0,20.0,growth,grip)

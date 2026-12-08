@@ -25,7 +25,17 @@ var plant_points: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
 var swing_offsets: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
 var gait_was_support: Array[bool] = [false,false]
 var last_gait_ankles: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
+const MOTION_FALL: int = -2
+const MOTION_SLIP: int = -3
 var motion_mode: int = -1
+var pose_clock: float = 0.0
+var switch_source: Dictionary = {}
+var switch_time: float = 0.0
+var switch_ex: int = -1
+var switch_grip: int = 0
+var slip_source: Dictionary = {}
+var slip_ex: int = -1
+var slip_grip: int = 0
 var last_grip: int = 0
 var last_mount: float = 0.0
 var last_pose: Dictionary = {}
@@ -212,8 +222,9 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	if motion_mode != -1:
 		return_source = last_pose.duplicate(true)
 		return_time = 0.0
-		return_mode = motion_mode
+		return_mode = 0 if motion_mode==7 else (-1 if motion_mode<0 else motion_mode)
 		return_grip = last_grip
+		switch_source.clear()
 		motion_mode = -1
 		planted = [false,false]
 		gait_was_support = [false,false]
@@ -479,13 +490,28 @@ func muscle_up_endpoint_y(width: float, z: float, above: bool, one_arm: bool, mu
 	var vertical: float = sqrt(maxf(0.0,pow(reach-0.002,2.0)-dx*dx-pow(wrist.z-z,2.0)))
 	return wrist.y+vertical*(1.0 if above else -1.0)
 
-func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0) -> void:
+func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0, visual_dt: float = 0.0) -> void:
 	var p := clampf(height, 0, 1)
 	mount = clampf(mount,0.0,1.0)
-	if motion_mode != exercise:
-		mount_source = last_pose.duplicate(true) if motion_mode==-1 and not last_pose.is_empty() else standing_targets()
+	var changed: bool = motion_mode!=exercise or last_grip!=grip
+	if changed:
+		pose_clock = 0.0
+		if motion_mode!=exercise:
+			mount_source = last_pose.duplicate(true) if not last_pose.is_empty() else standing_targets()
+		# Live changes between exercises/grips release the old hold, move
+		# through an intermediate pose, then engage the new grip. Do not
+		# delay the gameplay channels or interfere with a trick catch.
+		if visual_dt>0.0 and mount>=0.999 and last_mount>=0.999 and motion_mode>=0 and motion_mode!=7 and not last_pose.is_empty():
+			switch_source = last_pose.duplicate(true)
+			switch_ex = motion_mode
+			switch_grip = last_grip
+			switch_time = 0.0
+		else:
+			switch_source.clear()
 	elif mount < last_mount and last_mount >= 1.0:
 		mount_source = standing_targets()
+		switch_source.clear()
+	pose_clock = fposmod(pose_clock+clampf(visual_dt,0.0,0.10),60.0)
 	motion_mode = exercise
 	last_grip = grip
 	last_mount = mount
@@ -501,6 +527,8 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	var hand_width := float([0.31, 0.50, 0.23][grip])
 	var pose_twist: float = 0.0
 	var leg_axis := Vector3.DOWN
+	var breath: float = sin(pose_clock*TAU/3.8) if visual_dt>0.0 and mount>=0.999 else 0.0
+	var strain_wave: float = sin(pose_clock*TAU*3.1)*clampf((0.95-form)*2.6,0.0,1.0) if visual_dt>0.0 and mount>=0.999 else 0.0
 	if exercise == 0:
 		# Reach-based dead hang: wide grip raises the shoulder slightly;
 		# at the top the torso leans back so the chin clears the bar.
@@ -510,7 +538,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		var bottom_y: float = exercise_shoulder_y(0,grip,hand,hand_width,shoulder_z,0.994,false,muscles)
 		var top_y: float = 2.53 if grip!=1 else 2.50
 		shoulder = Vector3(0,lerpf(bottom_y,top_y,q),shoulder_z)
-		var lean: float = lerpf(0.025,0.18,q)+strain*0.055*sin(p*PI)
+		var lean: float = lerpf(0.025,0.18,q)+strain*0.055*sin(p*PI)+0.014*breath*(1.0-q)
 		var torso_axis := Vector3(0,cos(lean),sin(lean))
 		hip = shoulder-torso_axis*0.475486
 		var links: Vector2 = hold_leg_lengths(muscles)
@@ -585,10 +613,10 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		# The tucked variations fold the legs first, then lift the torso.
 		if exercise in [10,11,12]:
 			lift = smoothstep(0.12,1.0,p)
-		var angle: float = lift*PI*0.5*quality
+		var angle: float = lift*PI*0.5*quality+lift*(0.010*breath+0.009*strain_wave)
 		var axis := Vector3(0,-cos(angle),-sin(angle))
 		leg_axis = axis
-		var shoulder_z: float = 0.09 if exercise==3 else lerpf(0.10,0.17,lift)
+		var shoulder_z: float = 0.09+0.006*breath*lift+0.003*strain_wave*lift if exercise==3 else lerpf(0.10,0.17,lift)
 		shoulder = Vector3(0,hold_shoulder_y(hand_width,shoulder_z,muscles),shoulder_z)
 		var torso_axis: Vector3 = Vector3(0,-1.0,0.07).normalized() if exercise==3 else axis
 		hip = shoulder+torso_axis*0.475486
@@ -605,7 +633,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		# Sideways lever on the existing left upright. The left arm pulls
 		# above the shoulder and the right arm pushes below it; no crossed arms.
 		var q: float = smoothstep(0.0,1.0,p)
-		var angle: float = q*PI*0.5*clampf(form,0.0,1.0)
+		var angle: float = q*PI*0.5*clampf(form,0.0,1.0)+q*(0.009*breath+0.008*strain_wave)
 		var axis := Vector3(0,-cos(angle),sin(angle))
 		pose_twist = PI*0.5
 		var up: Vector3 = -axis
@@ -639,7 +667,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		# Enter the horizontal position with form, then pull without
 		# changing the hip/leg line or the fixed crossbar grip.
 		var q: float = smoothstep(0.0,1.0,p)
-		var angle: float = smoothstep(0.0,1.0,clampf(form,0.0,1.0))*PI*0.5
+		var angle: float = smoothstep(0.0,1.0,clampf(form,0.0,1.0))*PI*0.5+0.006*breath*clampf(form,0.0,1.0)
 		var axis := Vector3(0,-cos(angle),-sin(angle))
 		var z: float = lerpf(0.14,0.22,q)
 		var low: float = hold_shoulder_y(hand_width,z,muscles)
@@ -670,6 +698,13 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if exercise==16:
 			shoulder_z = lerpf(-0.07,wrist.z,q)
 			angle = lerpf(0.20,PI*0.5,smoothstep(0.0,0.76,p))-(1.0-quality)*0.30*q
+		# Tiny balance corrections pivot the body around fixed palms.
+		angle += q*(0.008*breath+0.008*strain_wave)
+		if exercise==16:
+			angle += q*0.008*breath
+		shoulder_z += q*(0.003*breath+0.002*strain_wave)
+		if exercise==16:
+			shoulder_z += q*0.007*breath
 		var sy: float = wrist.y+sqrt(maxf(0.0,reach*reach-pow(hand_width-width,2.0)-pow(shoulder_z-wrist.z,2.0)))
 		shoulder = Vector3(0,sy,shoulder_z)
 		var axis := Vector3(0,sin(angle),cos(angle))
@@ -746,8 +781,11 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		var offset := Vector3(sign_x*0.112,0,0)
 		if exercise==6:
 			offset.x *= 1.7
-		if exercise==20:
-			offset = offset.rotated((shoulder-hip).normalized(),pose_twist)
+		if exercise in [17,19,20]:
+			var torso_up: Vector3 = (shoulder-hip).normalized()
+			var torso_right: Vector3 = Vector3.RIGHT.rotated(torso_up,pose_twist)
+			torso_right = (torso_right-torso_up*torso_right.dot(torso_up)).normalized()
+			offset = torso_right*sign_x*0.112
 		if exercise in [10,11,12,13]:
 			var links: Vector2 = hold_leg_lengths(muscles)
 			var axis: Vector3 = leg_axis
@@ -814,7 +852,22 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":pose_twist}
 	if mount<1.0:
 		target = blend_targets(mount_source if not mount_source.is_empty() else standing_targets(),target,mount,PI if exercise==6 and is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0)
-	draw_targets(target,muscles,exercise,grip,mount)
+	var render_ex: int = exercise
+	var render_grip: int = grip
+	var render_contact: float = mount
+	if not switch_source.is_empty():
+		switch_time += clampf(visual_dt,0.0,0.10)
+		var mix: float = smoothstep(0.0,1.0,switch_time/0.32)
+		target = blend_targets(switch_source,target,mix)
+		if mix<0.5:
+			render_ex = switch_ex
+			render_grip = switch_grip
+			render_contact = 1.0-smoothstep(0.0,0.5,mix)
+		else:
+			render_contact = smoothstep(0.5,1.0,mix)
+		if mix>=1.0:
+			switch_source.clear()
+	draw_targets(target,muscles,render_ex,render_grip,render_contact)
 	hip = target["hip"]
 	shoulder = target["shoulder"]
 	# Hide loose weights until the pose has reached the equipment.
@@ -1011,9 +1064,10 @@ func airborne_pose(progress: float, muscles: Array, full_turn: bool = true) -> v
 # Failed tricks descend into a braced crouch and then a supine pose.
 func fall_pose(progress: float, muscles: Array) -> void:
 	var p: float = clampf(progress,0.0,1.0)
-	if motion_mode!=10 or fall_source.is_empty():
+	if motion_mode!=MOTION_FALL or fall_source.is_empty():
 		fall_source = last_pose.duplicate(true) if not last_pose.is_empty() else standing_targets()
-	motion_mode = 10
+	motion_mode = MOTION_FALL
+	switch_source.clear()
 	var crouch: Dictionary = {
 		"hip":Vector3(0,0.48,0.20),"shoulder":Vector3(0,0.88,0.02),"head":Vector3(0,1.13,-0.06),
 		"knees":[Vector3(-0.15,0.42,-0.24),Vector3(0.15,0.42,-0.24)],
@@ -1030,4 +1084,30 @@ func fall_pose(progress: float, muscles: Array) -> void:
 	else:
 		target = blend_targets(crouch,lying,smoothstep(0.52,1.0,p))
 	draw_targets(target,muscles,-1,last_grip,0.0)
+	show_weights(-1,0,target["hip"],Vector3.ZERO,false)
+
+# Recover from a lost grip starting at the actual last pose, including
+# one-arm support, flag, and inverted body positions. Never teleport
+# to a pull-up pose before releasing the apparatus.
+func slip_pose(progress: float, muscles: Array) -> void:
+	var p: float = clampf(progress,0.0,1.0)
+	if motion_mode!=MOTION_SLIP or slip_source.is_empty():
+		slip_source = last_pose.duplicate(true) if not last_pose.is_empty() else standing_targets()
+		slip_ex = motion_mode if motion_mode>=0 and motion_mode!=7 else 0
+		slip_grip = last_grip
+	motion_mode = MOTION_SLIP
+	switch_source.clear()
+	var stand: Dictionary = standing_targets()
+	var crouch: Dictionary = {
+		"hip":Vector3(0,0.63,0.11),"shoulder":Vector3(0,1.06,-0.05),"head":Vector3(0,1.33,-0.08),
+		"knees":[Vector3(-0.15,0.39,-0.18),Vector3(0.15,0.39,-0.18)],
+		"ankles":[Vector3(-0.15,0.074,0.04),Vector3(0.15,0.074,0.04)],
+		"hands":[Vector3(-0.35,0.88,-0.26),Vector3(0.35,0.88,-0.26)],"pitch":[0.0,0.0],"twist":0.0}
+	var target: Dictionary
+	if p<0.64:
+		target = blend_targets(slip_source,crouch,smoothstep(0.0,0.64,p))
+	else:
+		target = blend_targets(crouch,stand,smoothstep(0.64,1.0,p))
+	var release: float = 1.0-smoothstep(0.0,0.24,p)
+	draw_targets(target,muscles,slip_ex if release>0.0 else -1,slip_grip,release)
 	show_weights(-1,0,target["hip"],Vector3.ZERO,false)
