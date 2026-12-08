@@ -21,7 +21,7 @@ class UpdaterTest(unittest.TestCase):
         for path in (self.stage, self.root, self.backup):
             path.mkdir()
         self.payloads = {}
-        for name in updater.REQUIRED | {"START_GAME.cmd", "online/host.py", "online/requirements.txt"}:
+        for name in updater.REQUIRED | {"START_GAME.cmd", "online/host.py", "online/requirements.txt", "Запустить игру.bat"}:
             if name == "version.txt":
                 value = SHA.encode()
             elif name == "build_number.txt":
@@ -193,9 +193,12 @@ class UpdaterTest(unittest.TestCase):
             self.assertIn("online/host.py", entries)
             self.assertEqual(entries["online/host.py"]["asset"], "online__host.py")
             self.assertTrue((output / "assets" / "online__host.py").is_file())
+            self.assertEqual(entries["Запустить игру.bat"]["asset"], "start_game_ru.bat")
+            self.assertTrue((output / "assets" / "start_game_ru.bat").is_file())
             with zipfile.ZipFile(output / updater.ARCHIVE) as archive:
                 archive_names = set(archive.namelist())
                 self.assertIn("Dvor.exe", archive_names)
+                self.assertIn("Запустить игру.bat", archive_names)
                 self.assertNotIn("DvorLauncher.exe", archive_names)
                 self.assertNotIn("README.md", archive_names)
                 self.assertNotIn("online/host.py", archive_names)

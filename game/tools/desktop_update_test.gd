@@ -34,7 +34,7 @@ func _run() -> void:
 	var files: Array=[]
 	var test_names: Array[String]=[]
 	test_names.append_array(Update.REQUIRED)
-	test_names.append_array(["online/host.py","online/requirements.txt"])
+	test_names.append_array(["online/host.py","online/requirements.txt","Запустить игру.bat"])
 	for name in test_names:
 		var path:=updater.root_dir.path_join(name)
 		DirAccess.make_dir_recursive_absolute(path.get_base_dir())

@@ -46,6 +46,9 @@ def read_json(url):
 
 
 def asset_name(name):
+    # GitHub can normalize non-ASCII release asset names; keep the manifest URL deterministic.
+    if name == "Запустить игру.bat":
+        return "start_game_ru.bat"
     return name.replace("/", "__")
 
 

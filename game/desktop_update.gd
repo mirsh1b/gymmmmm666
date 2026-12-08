@@ -153,6 +153,9 @@ func checked_manifest(result: int,code: int,body: PackedByteArray) -> void:
 		print("DVOR startup check: all managed files match the installed release.")
 
 func asset_name_for(path: String) -> String:
+	# Use an ASCII release asset name for the Russian launcher script.
+	if path=="Запустить игру.bat":
+		return "start_game_ru.bat"
 	return path.replace("/","__")
 
 func valid_sha256(value: String) -> bool:
