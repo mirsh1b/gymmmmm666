@@ -149,7 +149,7 @@ func set_social(data: Dictionary) -> void:
 	if is_instance_valid(social_prop) and (not visible or str(data.get("phase",""))!="social"):
 		social_prop.hide()
 
-func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false) -> void:
+func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false, refresh_metadata: bool = true) -> void:
 	npc=true
 	local_npc=direct
 	var weight := float(value[9])
@@ -157,6 +157,8 @@ func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, dir
 		last_bench_weight=weight
 		actor.set_bench_stack(null,weight)
 	set_snapshot(value,"npc")
+	if not refresh_metadata and not tag.text.is_empty():
+		return
 	var activity := ""
 	if int(value[11])==1:
 		activity = " · срыв" if int(value[4])==0 else " · отказ"

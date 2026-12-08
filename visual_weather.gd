@@ -14,12 +14,15 @@ const PRESETS = [
 ]
 const SETTINGS_PATH = "user://visual_settings.cfg"
 const TIME_NAMES = ["Авто · 24 мин","Рассвет","День","Закат","Ночь"]
-const TIME_HOURS = [12.0,6.0,12.0,18.5,23.0]
+const TIME_HOURS = [12.0,6.25,12.0,17.80,23.0]
 var time_mode: int = 0
 var hour: float = 12.0
 var light_clock: float = 0.0
 var daylight: float = 1.0
 var night_lights: Array[OmniLight3D] = []
+var lamp_focus: Vector3 = Vector3.ZERO
+var lamp_clock: float = 0.0
+const LIGHT_BUDGET: int = 8
 var mode := 0
 var quality := 2
 var skin_detail := 2
@@ -195,6 +198,26 @@ func register_lamp(point: Vector3) -> void:
 	add_child(lamp)
 	night_lights.append(lamp)
 
+func refresh_lamps() -> void:
+	# Keep only the nearest lights active; their visible fixtures remain
+	# emissive across the whole district. This avoids overloading WebGL's
+	# per-object light limit and never removes geometry or shadow detail.
+	var candidates: Array[Dictionary]=[]
+	for lamp in night_lights:
+		var distance: float=lamp.position.distance_squared_to(lamp_focus)
+		if daylight<0.92 and distance<32.0*32.0:
+			candidates.append({"lamp":lamp,"distance":distance})
+	candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
+	var selected: Dictionary={}
+	for i in range(mini(LIGHT_BUDGET,candidates.size())):
+		selected[candidates[i].lamp]=true
+	for lamp in night_lights:
+		var enabled: bool=selected.has(lamp)
+		if lamp.visible!=enabled:
+			lamp.visible=enabled
+		if enabled:
+			lamp.light_energy=(1.0-daylight)*1.65
+
 func apply_lighting() -> void:
 	if not is_instance_valid(sun):
 		return
@@ -202,8 +225,8 @@ func apply_lighting() -> void:
 	var horizon := Color("#d9e3e7")
 	var ambient := Color("#c7dbef")
 	var light_color := Color("#ffe1b8")
-	var energy := 1.30
-	var fill := 0.49
+	var energy := 1.12
+	var fill := 0.45
 	var cloud_cover := 0.48
 	var cloud_color := Color("#f4f3ef")
 	if mode == 1:
@@ -226,19 +249,17 @@ func apply_lighting() -> void:
 		cloud_color = Color("#e2e8ef")
 	var elevation: float=sin((hour-6.0)*TAU/24.0)
 	daylight=smoothstep(-0.15,0.32,elevation)
-	var twilight: float=(1.0-smoothstep(0.06,0.48,absf(elevation)))*smoothstep(-0.22,-0.01,elevation)
+	var twilight: float=(1.0-smoothstep(0.10,0.42,absf(elevation)))*smoothstep(-0.25,-0.02,elevation)
 	sky_top=Color("#101b39").lerp(sky_top,daylight).lerp(Color("#55658d"),twilight*0.52)
 	horizon=Color("#28354c").lerp(horizon,daylight).lerp(Color("#e79c72"),twilight*(0.78 if mode==0 else 0.32))
 	ambient=Color("#8baddb").lerp(ambient,daylight)
 	light_color=Color("#a8bce9").lerp(light_color,daylight).lerp(Color("#ffb16d"),twilight*0.80)
-	energy=lerpf(0.12,energy,daylight)+0.24*twilight
+	energy=lerpf(0.12,energy,daylight)+0.30*twilight
 	fill=lerpf(0.25,fill,daylight)
 	cloud_color=Color("#35435b").lerp(cloud_color,daylight).lerp(Color("#dc9c80"),twilight*0.50)
 	sun.rotation_degrees=Vector3(-maxf(8.0,absf(elevation)*57.0),wrapf((hour-12.0)*15.0-38.0,-180.0,180.0),0)
 	sky_material.set_shader_parameter("night",1.0-daylight)
-	for lamp in night_lights:
-		lamp.visible=daylight<0.92
-		lamp.light_energy=(1.0-daylight)*1.45
+	refresh_lamps()
 	sky_material.set_shader_parameter("top_color",sky_top)
 	sky_material.set_shader_parameter("horizon_color",horizon)
 	sky_material.set_shader_parameter("cloud_color",cloud_color)
@@ -296,6 +317,9 @@ func configure_particles(p: CPUParticles3D, enabled: bool, count: int) -> void:
 		p.restart()
 
 func follow(point: Vector3) -> void:
+	if lamp_focus.distance_squared_to(point)>4.0:
+		lamp_focus=point
+		refresh_lamps()
 	var center := Vector3(point.x, 6.0, point.z)
 	rain.position = center
 	snow.position = center

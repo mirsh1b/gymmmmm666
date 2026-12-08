@@ -3,8 +3,10 @@ render_mode diffuse_burley, specular_schlick_ggx;
 uniform int kind = 0; // 0 generic, 1 foliage, 2 bark, 3 facade, 4 glass, 5 ground, 6 wood
 uniform float detail = 1.0;
 uniform float weather = 0.0;
+uniform float night = 0.0;
 varying vec3 world_pos;
 varying vec3 local_pos;
+varying vec3 instance_center;
 float hash21(vec2 p) {
 	vec3 q=fract(vec3(p.xyx)*0.1031);
 	q+=dot(q,q.yzx+33.33);
@@ -17,9 +19,13 @@ float noise2(vec2 p) {
 }
 void vertex() {
 	local_pos=VERTEX;
+	instance_center=(MODEL_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz;
 	if (kind==1) {
 		float v=sin(VERTEX.x*17.0+VERTEX.y*8.0)*sin(VERTEX.z*15.0-VERTEX.y*9.0);
 		VERTEX*=1.0+v*0.095*detail;
+		float sway=sin(TIME*0.82+instance_center.x*0.38+instance_center.z*0.19);
+		VERTEX.x+=sway*0.012*(1.0+weather*0.5)*detail;
+		VERTEX.z+=sin(TIME*1.13+instance_center.z*0.29)*0.008*detail;
 	}
 	world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 }
@@ -62,6 +68,8 @@ void fragment() {
 		base=mix(base,vec3(0.48,0.62,0.72),gradient*0.22);
 		rough=0.22;
 		spec=0.60;
+		float lit=step(0.48,hash21(instance_center.xz+instance_center.y*vec2(13.9,7.3)));
+		EMISSION=vec3(0.78,0.49,0.22)*lit*night*(0.6+0.4*gradient);
 	} else if (kind==5) {
 		base*=0.88+0.22*variation;
 		rough=0.86;
@@ -72,6 +80,24 @@ void fragment() {
 		} else if (weather>1.5) {
 			base=mix(base,vec3(0.84,0.89,0.94),0.72);
 		}
+	} else if (kind==7) {
+		float footprint=max(length(dFdx(p)),length(dFdy(p)));
+		float fade=(1.0-smoothstep(0.014,0.06,footprint))*detail;
+		float grain=mix(0.5,noise2(p*39.0),fade);
+		float fissure=(1.0-smoothstep(0.012,0.045+footprint*2.0,abs(noise2(p*1.9)-0.50)))*smoothstep(0.48,0.78,noise2(p*0.67));
+		base*=0.81+0.27*variation+0.35*(grain-0.5)-0.22*fissure;
+		rough=0.89;
+		if (weather>0.5 && weather<1.5) {
+			float puddle=smoothstep(0.5,0.74,noise2(p*1.2));
+			base*=mix(0.68,0.46,puddle);
+			rough=mix(0.63,0.20,puddle);
+			spec=0.48;
+		} else if (weather>1.5) {
+			base=mix(base,vec3(0.85,0.89,0.94),0.68+0.22*variation);
+		}
+	} else if (kind==8) {
+		EMISSION=vec3(1.0,0.70,0.36)*night*1.5;
+		rough=0.36;
 	} else if (kind==6) {
 		float grain=0.5;
 		if (detail>0.0) {

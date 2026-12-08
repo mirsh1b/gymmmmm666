@@ -8,6 +8,9 @@ const MIN_Z = District.MIN_Z
 const MAX_Z = District.MAX_Z
 var obstacles: Array[Rect2] = []
 var paths: Array[MeshInstance3D] = []
+var road_bounds: Array[Rect2] = []
+var paving_bounds: Array[Rect2] = []
+var current_night: float = -1.0
 var batches: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var detail_nodes: Array[MultiMeshInstance3D] = []
@@ -57,6 +60,31 @@ func box(p: Vector3,size: Vector3,color: Color,angle: float = 0.0,layer: int = 0
 
 func surface_box(p: Vector3,size: Vector3,color: Color,layer: int=2) -> void:
 	shape("ground",p,size,color,0.0,layer)
+	paving_bounds.append(Rect2(Vector2(p.x,p.z)-Vector2(size.x,size.z)*0.5,Vector2(size.x,size.z)))
+
+func road(p: Vector3,size: Vector3,color: Color) -> void:
+	shape("asphalt",p,size,color,0.0,2)
+	road_bounds.append(Rect2(Vector2(p.x,p.z)-Vector2(size.x,size.z)*0.5,Vector2(size.x,size.z)))
+
+func surface_at(point: Vector3) -> String:
+	var xy:=Vector2(point.x,point.z)
+	if Rect2(-5.5,-2.55,11.0,6.7).has_point(xy) or Rect2(-5.5,-10.55,11.0,3.8).has_point(xy):
+		return "rubber"
+	for index in range(paths.size()):
+		var path_node: MeshInstance3D=paths[index]
+		var mesh: BoxMesh=path_node.mesh as BoxMesh
+		var rect:=Rect2(Vector2(path_node.position.x,path_node.position.z)-Vector2(mesh.size.x,mesh.size.z)*0.5,Vector2(mesh.size.x,mesh.size.z))
+		if rect.has_point(xy):
+			return "asphalt" if index in [1,2,3] else "concrete"
+	for rect in road_bounds:
+		if rect.has_point(xy):
+			return "asphalt"
+	if zone_at(point)=="peace_park":
+		return "grass"
+	for rect in paving_bounds:
+		if rect.has_point(xy):
+			return "concrete"
+	return "grass"
 
 func branch(a: Vector3,b: Vector3,width: float,color: Color,layer: int=1) -> void:
 	var key: String="cylinder:%d" % layer
@@ -156,7 +184,7 @@ func lamp(p: Vector3) -> void:
 	var metal := Color("#394948")
 	column(p+Vector3(0,1.85,0),Vector3(0.085,3.7,0.085),metal)
 	box(p+Vector3(0,3.72,0.15),Vector3(0.30,0.10,0.58),metal)
-	box(p+Vector3(0,3.65,0.17),Vector3(0.23,0.035,0.39),Color("#f5e5bb"))
+	shape("lamp",p+Vector3(0,3.65,0.17),Vector3(0.23,0.035,0.39),Color("#f5e5bb"))
 	obstacle(p,Vector2(0.15,0.15))
 
 func build_recreation() -> void:
@@ -261,7 +289,7 @@ func flush_batches() -> void:
 				mesh = BoxMesh.new()
 		var mat := ShaderMaterial.new()
 		mat.shader=Scenery
-		var kinds: Dictionary={"leaf":1,"cylinder":2,"facade":3,"glass":4,"ground":5,"wood":6}
+		var kinds: Dictionary={"leaf":1,"cylinder":2,"facade":3,"glass":4,"ground":5,"wood":6,"asphalt":7,"lamp":8}
 		mat.set_shader_parameter("kind",int(kinds.get(parts[0],0)))
 		scenery_materials.append(mat)
 		mesh.material = mat
@@ -295,3 +323,11 @@ func set_visuals(value: int,mode: int) -> void:
 	for mat in scenery_materials:
 		mat.set_shader_parameter("detail",0.0 if value==0 else (0.45 if value==1 else 1.0))
 		mat.set_shader_parameter("weather",float(mode))
+
+func set_night(value: float) -> void:
+	var next: float=clampf(value,0.0,1.0)
+	if absf(current_night-next)<0.008:
+		return
+	current_night=next
+	for mat in scenery_materials:
+		mat.set_shader_parameter("night",next)

@@ -13,6 +13,8 @@ var metal_materials: Dictionary = {}
 const WornMetal = preload("res://yard_metal.gdshader")
 var last_park_weather := -1
 var last_park_quality := -1
+var local_lamp_material: StandardMaterial3D
+var local_lamp_points: Array[Vector3] = []
 
 var camera: Camera3D
 var yaw := 0.62
@@ -123,7 +125,7 @@ func _ready() -> void:
 	for i in range(park.paths.size()):
 		var asphalt: bool=i in [1,2,3]
 		weather.register_surface(park.paths[i],Color("#474b4d") if asphalt else Color("#a6a397"),1.0,3 if asphalt else 2)
-	for point in park.lamp_positions:
+	for point in park.lamp_positions+local_lamp_points:
 		weather.register_lamp(point)
 	weather.apply_visuals()
 	park.set_visuals(weather.quality,weather.mode)
@@ -194,6 +196,7 @@ func _process(delta: float) -> void:
 	if is_instance_valid(weather):
 		weather.follow(target)
 		weather.advance_time(delta)
+		sync_time_visuals()
 		if last_park_quality!=weather.quality or last_park_weather!=weather.mode:
 			last_park_quality=weather.quality
 			last_park_weather=weather.mode
@@ -201,6 +204,11 @@ func _process(delta: float) -> void:
 			for mat in metal_materials.values():
 				mat.set_shader_parameter("weather",float(last_park_weather))
 				mat.set_shader_parameter("detail",0.0 if last_park_quality==0 else 1.0)
+
+func sync_time_visuals() -> void:
+	park.set_night(1.0-weather.daylight)
+	if local_lamp_material!=null:
+		local_lamp_material.emission_energy_multiplier=(1.0-weather.daylight)*1.5
 
 func set_camera_context(mounted: bool, ex: int) -> void:
 	if camera_mounted != mounted or camera_exercise != ex:
@@ -329,7 +337,15 @@ func decorate_yard() -> void:
 	for x in [-6.0, 6.0]:
 		tube(Vector3(x,0,-3.0),Vector3(x,3.8,-3.0),0.05,steel)
 		box_at(Vector3(x,3.8,-2.78),Vector3(0.34,0.09,0.46),steel)
-		box_at(Vector3(x,3.74,-2.78),Vector3(0.26,0.025,0.35),Color("#fff0be"))
+		var lens:=box_at(Vector3(x,3.74,-2.78),Vector3(0.26,0.025,0.35),Color("#fff0be"))
+		if local_lamp_material==null:
+			local_lamp_material=StandardMaterial3D.new()
+			local_lamp_material.albedo_color=Color("#fff0be")
+			local_lamp_material.emission_enabled=true
+			local_lamp_material.emission=Color("#ffc78c")
+			local_lamp_material.emission_energy_multiplier=0.0
+		lens.material_override=local_lamp_material
+		local_lamp_points.append(Vector3(x,3.63,-2.78))
 	# Ladder, low bars, plate storage and a water bottle.
 	for x in [-5.9,-4.9]:
 		tube(Vector3(x,0,-1.0),Vector3(x,2.2,-1.0),0.045,steel)

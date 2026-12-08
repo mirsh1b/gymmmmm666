@@ -74,9 +74,9 @@ static func tree(p, x: float, z: float, h: float = 4.5) -> void:
 static func build(p) -> void:
 	# Two connected north/south spines with transversal streets; no loading portals.
 	for x in [-35.5,35.5]:
-		surface(p,float(x),13.5,3.8,92,DARK)
+		p.road(Vector3(float(x),0.008,13.5),Vector3(3.8,0.025,92),DARK)
 	for z in [-19.0,15.8,38.2,57.5]:
-		surface(p,0,float(z),70,3.4,DARK,0.012)
+		p.road(Vector3(0,0.012,float(z)),Vector3(70,0.025,3.4),DARK)
 	for x in [-8.0,8.0]:
 		surface(p,float(x),37.2,2.2,43.6,STONE,0.018)
 	p.path(Vector3(0,-0.002,16.0),Vector3(3.2,0.035,5.0))

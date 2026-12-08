@@ -496,13 +496,40 @@ func stride_basis(axis: Vector3, lateral: Vector3) -> Basis:
 		return basis_along(Vector3.ZERO,y,Vector3.BACK)
 	return Basis(x,y,x.cross(y).normalized())
 
-func drive_stride_limb(index: int, a: Vector3, b: Vector3, lateral: Vector3) -> void:
+func stride_limb_rotation(index: int, a: Vector3, b: Vector3, lateral: Vector3) -> Quaternion:
 	var rest_axis: Vector3 = rest_b[index]-rest_a[index]
-	var rest_frame: Basis = basis_along(rest_a[index],rest_b[index],Vector3.BACK)
 	var neutral: Basis = stride_basis(rest_axis,Vector3.RIGHT)
-	var target: Basis = stride_basis(b-a,lateral)*neutral.transposed()*rest_frame
+	return (stride_basis(b-a,lateral)*neutral.transposed()*rest_frames[index]).get_rotation_quaternion()
+
+func drive_stride_limb(index: int, a: Vector3, b: Vector3, lateral: Vector3) -> void:
 	rig.set_bone_pose_position(index,a)
-	rig.set_bone_pose_rotation(index,target.get_rotation_quaternion())
+	rig.set_bone_pose_rotation(index,stride_limb_rotation(index,a,b,lateral))
+	rig.set_bone_pose_scale(index,Vector3.ONE)
+
+func capture_running_return_arms() -> Dictionary:
+	var frames: Array = []
+	var poles: Array = []
+	var rotations: Array = []
+	for side in range(2):
+		var offset: int = 2+side*6
+		var hand: Basis = Basis(rig.get_bone_pose_rotation(offset+2))*rest_frames[offset+2].transposed()*palm_frames[side]
+		frames.append(hand.orthonormalized())
+		var s: Vector3 = rig.get_bone_pose_position(offset)
+		var e: Vector3 = rig.get_bone_pose_position(offset+1)
+		var w: Vector3 = rig.get_bone_pose_position(offset+2)
+		var line: Vector3 = (w-s).normalized()
+		var pole: Vector3 = e-s-line*(e-s).dot(line)
+		poles.append(pole.normalized() if pole.length_squared()>0.0004 else Vector3.ZERO)
+		rotations.append([rig.get_bone_pose_rotation(offset),rig.get_bone_pose_rotation(offset+1)])
+	return {"frames":frames,"poles":poles,"rotations":rotations}
+
+func drive_return_arm(index: int, a: Vector3, b: Vector3, lateral: Vector3, original: Quaternion, weight: float) -> void:
+	var axis: Vector3 = (b-a).normalized()
+	var source: Basis = Basis(original)
+	var transport: Quaternion = Quaternion(source.y,axis) if source.y.dot(axis)>-0.9999 else Quaternion(source.z,PI)
+	var carried: Quaternion = transport*original
+	rig.set_bone_pose_position(index,a)
+	rig.set_bone_pose_rotation(index,carried.slerp(stride_limb_rotation(index,a,b,lateral),weight))
 	rig.set_bone_pose_scale(index,Vector3.ONE)
 
 func bone_length(index: int) -> float:
@@ -590,6 +617,9 @@ func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,rel
 			var angle: float = deg_to_rad(float(angles[segment]))*amount
 			if digit == 0:
 				angle *= 0.47
+			elif exercise==-1 and contact<0.001:
+				# Relaxed running fingers curl progressively toward the little finger.
+				angle *= lerpf(1.0,0.82+0.095*float(digit),smoothstep(0.30,0.50,relaxed))
 			var rotation: Basis = Basis(axis,angle)
 			var pivot: Vector3 = rest_a[index]
 			chain = chain*Transform3D(rotation,pivot-rotation*pivot)
@@ -627,8 +657,12 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		if back.length_squared()<0.001:
 			back=Vector3(gait.get("ragdoll_back",Vector3.BACK)).normalized()
 		right=up.cross(back).normalized()
-	var locomotion: bool = exercise==-1 and not gait.is_empty()
+	var return_arms: Dictionary = gait.get("return_arm_state",{})
+	var returning: bool = not return_arms.is_empty()
+	var return_weight: float = float(gait.get("return_arm_blend",0.0))
+	var locomotion: bool = exercise==-1 and not gait.is_empty() and not returning
 	var stable_stride: bool = locomotion and bool(gait.get("stride_frame",false))
+	var use_gait_arms: bool = locomotion or returning
 	var pelvis_right: Vector3 = right
 	var pelvis_back: Vector3 = back
 	if locomotion:
@@ -648,8 +682,8 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var x: Vector3 = right*side
 		var offset: int = 2+i*6
 		var s: Vector3 = shoulder+x*absf(rest_a[offset].x)
-		if stable_stride and gait.has("shoulder_offsets"):
-			s += Vector3(gait["shoulder_offsets"][i])
+		if (stable_stride or returning) and gait.has("shoulder_offsets"):
+			s += Vector3(gait["shoulder_offsets"][i])*(return_weight if returning else 1.0)
 		var h: Vector3 = hands[i]
 		var pole: Vector3 = x*(0.9 if grip==1 or exercise==6 else 0.30)+back*0.7
 		if exercise==6:
@@ -676,11 +710,17 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		elif exercise==1:
 			pole = x*0.25+back
 		var relaxed_pole: Vector3 = back*0.4+x*0.18
-		if locomotion:
+		if use_gait_arms:
 			relaxed_pole = gait["arm_poles"][i]
-		poles.append(relaxed_pole.lerp(pole,contact) if exercise!=-1 else relaxed_pole)
+		if returning:
+			var original_pole: Vector3 = return_arms["poles"][i]
+			if original_pole.length_squared()<0.001:
+				original_pole = pole.normalized()
+			poles.append(original_pole.lerp(relaxed_pole.normalized(),return_weight))
+		else:
+			poles.append(relaxed_pole.lerp(pole,contact) if exercise!=-1 else relaxed_pole)
 		var relaxed_direction: Vector3 = (h-s).normalized()
-		if locomotion:
+		if use_gait_arms:
 			relaxed_direction = gait["hand_axes"][i]
 		if relaxed_direction.length_squared()<0.001:
 			relaxed_direction = -up
@@ -690,12 +730,15 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		# Interpolate complete hand frames rather than vectors that can cancel
 		# when the grip points in the opposite direction to the relaxed hand.
 		var relaxed_palm: Vector3 = -x
-		if locomotion and gait.has("hand_palms"):
+		if use_gait_arms and gait.has("hand_palms"):
 			relaxed_palm = gait["hand_palms"][i]
 		var relaxed_frame: Basis = basis_along(Vector3.ZERO,relaxed_direction,relaxed_palm)
 		var grip_frame: Basis = basis_along(Vector3.ZERO,direction,desired_palm(exercise,grip,side,direction) if exercise!=-1 else -x)
 		var hand_contact: float = 0.0 if exercise == 19 and i == 0 else contact
 		var frame: Basis = relaxed_frame.slerp(grip_frame,hand_contact)
+		if returning:
+			var source_frame: Basis = return_arms["frames"][i]
+			frame = source_frame.slerp(relaxed_frame,return_weight)
 		direction = frame.y
 		var palm: Vector3 = frame.z
 		var grip_radius: float = 0.0
@@ -743,11 +786,18 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var s: Vector3 = shoulders[i]+correction
 		last_shoulder_corrections[i] = correction.length()
 		var arm: PackedVector3Array = solve_limb(s,wrist_goals[i],poles[i],bone_length(offset),bone_length(offset+1))
-		if stable_stride:
+		if returning:
+			drive_return_arm(offset,s,arm[0],right,return_arms["rotations"][i][0],return_weight)
+			drive_return_arm(offset+1,arm[0],arm[1],right,return_arms["rotations"][i][1],return_weight)
+		elif stable_stride:
 			drive_stride_limb(offset,s,arm[0],right)
 			drive_stride_limb(offset+1,arm[0],arm[1],right)
+		else:
+			drive_bone(offset,s,arm[0],back)
+			drive_bone(offset+1,arm[0],arm[1],back)
+		if stable_stride or returning:
 			# Forearm roll follows the palm; bounded sine avoids PI flips.
-			var roll_weight: float = float(gait.get("arm_roll",0.0))
+			var roll_weight: float = float(gait.get("arm_roll",0.0))*(return_weight if returning else 1.0)
 			if roll_weight>0.001:
 				var fore_axis: Vector3 = (arm[1]-arm[0]).normalized()
 				var rotation: Quaternion = rig.get_bone_pose_rotation(offset+1)
@@ -757,12 +807,9 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 				var wanted: Vector3 = (palms[i]-fore_axis*palms[i].dot(fore_axis)).normalized()
 				var roll_angle: float = 0.40*fore_axis.dot(ref_palm.cross(wanted))*roll_weight
 				rig.set_bone_pose_rotation(offset+1,Quaternion(fore_axis,roll_angle)*rotation)
-		else:
-			drive_bone(offset,s,arm[0],back)
-			drive_bone(offset+1,arm[0],arm[1],back)
 		var hand_t: Transform3D = drive_hand(offset+2,i,arm[1],directions[i],palms[i])
-		var relaxed_curl: float = float(gait["curl"]) if locomotion else 0.14
-		if stable_stride and gait.has("hand_curls"):
+		var relaxed_curl: float = float(gait["curl"]) if use_gait_arms else 0.14
+		if (stable_stride or returning) and gait.has("hand_curls"):
 			relaxed_curl = float(gait["hand_curls"][i])
 		curl_fingers(i,hand_t,exercise,0.0 if exercise == 19 and i == 0 else contact,relaxed_curl)
 		var rest_palm: Vector3 = rest_a[offset+2].lerp(rest_b[offset+2],0.52)
