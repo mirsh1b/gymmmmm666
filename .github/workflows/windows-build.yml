@@ -62,6 +62,7 @@ jobs:
         run: |
           set -o pipefail
           printf '%s\n' "$GITHUB_SHA" > desktop_version.txt
+          Godot_v4.4.1-stable_linux.x86_64 --headless --path . --check-only --script res://online_client.gd
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
           for script in pc_local_host_test desktop_connection_test desktop_test startup_test graphics_test desktop_physics_test visual_audio_test; do
@@ -79,6 +80,7 @@ jobs:
           mkdir -p build/windows
           timeout 120s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --export-release "Windows PC" build/windows/Dvor.exe 2>&1 | tee /tmp/export.log
           test -s build/windows/Dvor.exe
+          test -s build/windows/Dvor.pck
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/export.log; then exit 1; fi
           cp desktop_version.txt build/windows/version.txt
           cp docs/PC_EDITION.md build/windows/README.txt
@@ -110,7 +112,7 @@ jobs:
         shell: pwsh
         run: |
           $log = Join-Path $PWD "windows-start.log"
-          $exe = Join-Path $PWD "windows-dist/Dvor.exe"
+          $exe = Join-Path $PWD "game/windows-dist/Dvor.exe"
           $p = Start-Process -FilePath $exe -ArgumentList "--headless","--quit-after","90","--log-file", $log -PassThru
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Windows boot timed out" }
           if ($p.ExitCode -ne 0) { throw "Windows exit code $($p.ExitCode)" }
