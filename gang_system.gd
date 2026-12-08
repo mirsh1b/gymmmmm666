@@ -3,6 +3,11 @@ extends RefCounted
 const Events=preload("res://district_events.gd")
 const Battle=preload("res://gang_battle.gd")
 const INTERVAL=300.0
+const PREP_WINDOW=60.0
+const RETRY_DELAY=90.0
+const REQUEST_LIMIT=120.0
+const TRAINING_DELAY=135.0
+const Life=preload("res://npc_life.gd")
 const CORE=[[21,22,23],[24,25,26]]
 const RECRUITS=[[10,12],[11,7]]
 const Train=preload("res://npc_training.gd")
@@ -22,7 +27,7 @@ static func state(crowd: Node) -> Dictionary:
 	var s:Dictionary=crowd.agents[0].gang_state
 	if s.kind=="contest":
 		finish(s,"Старая встреча отменена после обновления.")
-		s.next=0.0
+		s.next=RETRY_DELAY
 	return s
 static func team(p: Dictionary) -> int:
 	return TEAMS.find(str(p.get("faction","")))
@@ -58,7 +63,7 @@ static func owner(s: Dictionary,z: int) -> int:
 static func shift(s: Dictionary,z: int,t: int,amount: float) -> void:
 	s.control[z]=clampf(float(s.control[z])+amount*(-1.0 if t==0 else 1.0),-100.0,100.0)
 static func action(crowd: Node,role: String,kind: String,id: int,point: Vector3) -> String:
-	if not crowd.authority or role not in ROLES or id<0 or id>=crowd.profiles.size() or Vector3(crowd.agents[id].pos).distance_to(point)>4.0:
+	if not crowd.authority or role not in ROLES or id<0 or id>=crowd.profiles.size() or id>=crowd.agents.size() or Vector3(crowd.agents[id].pos).distance_to(point)>4.0 or reserved(crowd,id):
 		return ""
 	var t:=team(crowd.profiles[id])
 	if t<0: return "Я не состою в банде."
@@ -66,7 +71,7 @@ static func action(crowd: Node,role: String,kind: String,id: int,point: Vector3)
 	var m:=member(s,role)
 	var current:=int(m.team)
 	var ids:=roster(crowd.profiles,t)
-	var senior: bool=ids.find(id)<2
+	var senior: bool=id in ids.slice(0,2)
 	match kind:
 		"gang_join":
 			if current==t: return "Ты уже с нами."
@@ -92,11 +97,17 @@ static func action(crowd: Node,role: String,kind: String,id: int,point: Vector3)
 			if not str(s.kind).is_empty() or not str(s.request).is_empty(): return "Уже готовится командное событие."
 			s.request="training" if kind=="gang_train" else "contest"
 			s.request_team=t
-			if kind=="gang_contest": s.next=0.0
-			return "Собираем участников. Событие начнётся, когда они освободятся."
+			s.left=REQUEST_LIMIT
+			if kind=="gang_contest":
+				s.next=minf(float(s.next),12.0)
+				s.line="Запрошена встреча · "+TEAMS[t]
+			else:
+				s.next=maxf(float(s.next),TRAINING_DELAY)
+				s.line="Запрошена командная тренировка · "+TEAMS[t]
+			return "Запрос принят. Подберём свободных участников; если не получится, сообщим об отмене."
 	return ""
 static func award(crowd: Node,role: String,id: int,shared: bool,result: String,value: float) -> void:
-	if not crowd.authority or value<=0.0 or id<0 or id>=crowd.profiles.size(): return
+	if not crowd.authority or role not in ROLES or not is_finite(value) or value<=0.0 or id<0 or id>=crowd.profiles.size(): return
 	var s:=state(crowd)
 	var m:=member(s,role)
 	var t:=int(m.team)
@@ -119,28 +130,45 @@ static func description(s: Dictionary,ps: Array,role: String,id: int) -> String:
 	var lines:=PackedStringArray()
 	var m:=member(s,role)
 	var r:=rank(s,role)
-	lines.append("Ты: "+("независимый" if r<0 else TEAMS[int(m.team)]+" · "+RANKS[r]+" · %d/100 репутации · совместных %d · побед %d"%[int(m.rep),int(m.sessions),int(m.wins)]))
-	if id>=0 and id<ps.size() and team(ps[id])>=0: lines.append("Собеседник: "+TEAMS[team(ps[id])]+" · "+npc_rank(ps,id))
+	if r<0:
+		lines.append("Ты вне команд. Для вступления поговори со старшим.")
+	else:
+		lines.append("%s · %s · репутация %d/100"%[TEAMS[int(m.team)],RANKS[r],int(m.rep)])
+		lines.append("Совместные подходы: %d · победы: %d"%[int(m.sessions),int(m.wins)])
+		if r<3:
+			lines.append("До лидерства: реп. %d/80 · подходы %d/4 · победы %d/2"%[mini(80,int(m.rep)),mini(4,int(m.sessions)),mini(2,int(m.wins))])
+	if id>=0 and id<ps.size() and team(ps[id])>=0:
+		lines.append("Собеседник: "+TEAMS[team(ps[id])]+" · "+npc_rank(ps,id))
 	for t in range(2):
 		var ids:=roster(ps,t)
 		var leader:=str(s.leaders[t])
-		var names:=PackedStringArray()
-		for j in range(ids.size()):
-			names.append(str(ps[ids[j]].name)+(" (лидер NPC)" if j==0 else (" (авторитет)" if j==1 else "")))
-		lines.append(TEAMS[t]+": "+", ".join(names)+(" · лидер: "+("ты" if leader==role else "второй игрок") if not leader.is_empty() else ""))
+		var chief: String=str(ps[int(ids[0])].name) if not ids.is_empty() else "—"
+		if not leader.is_empty(): chief="ты" if leader==role else "другой игрок"
+		lines.append("%s · %d NPC · лидер: %s"%[TEAMS[t],ids.size(),chief])
+	lines.append("ТЕРРИТОРИИ")
 	for z in range(TERRITORIES.size()):
 		var o:=owner(s,z)
-		lines.append(TERRITORIES[z]+": "+("спорная" if o<0 else TEAMS[o])+" · влияние %d"%roundi(float(s.control[z])))
+		var influence:=absi(roundi(float(s.control[z])))
+		var side: String="нейтральная" if influence==0 else TEAMS[0 if float(s.control[z])<0.0 else 1]
+		lines.append("%s: %s · %s %d/100"%[TERRITORIES[z],"спорная" if o<0 else TEAMS[o],side,influence])
 	if not str(s.line).is_empty(): lines.append(str(s.line))
-	lines.append("Следующая сходка: примерно через %d сек."%ceili(float(s.next)))
-	lines.append("Репутация: совместные подходы со своими и победы в спортивных дуэлях с другой командой. Мирные зоны нейтральны.")
+	if str(s.kind).is_empty() and str(s.request).is_empty():
+		lines.append("Следующая встреча: через %d сек."%ceili(float(s.next)))
+	lines.append("Подходы со своими и спортивные победы над соперниками повышают ранг.")
 	return "\n".join(lines)
+
 static func active(crowd: Node) -> bool:
 	return crowd.authority and not crowd.agents.is_empty() and str(crowd.agents[0].get("gang_state",{}).get("kind",""))in ["gather","battle"]
 static func reserved(crowd: Node,id: int) -> bool:
 	return active(crowd) and id in state(crowd).ids
 static func due(crowd:Node,id:int)->bool:
-	return crowd.authority and not crowd.agents.is_empty() and id>=0 and id<crowd.profiles.size() and team(crowd.profiles[id])>=0 and state(crowd).kind=="" and float(state(crowd).next)<=60.0
+	if not crowd.authority or crowd.agents.is_empty() or id<0 or id>=crowd.profiles.size() or team(crowd.profiles[id])<0:
+		return false
+	var s:=state(crowd)
+	if s.kind!="" or s.request=="training" or float(s.next)>PREP_WINDOW:
+		return false
+	return Events.state(crowd).stage in ["idle","result"]
+
 static func patrol_point(crowd: Node,id: int) -> Variant:
 	var t:=team(crowd.profiles[id])
 	if t<0 or reserved(crowd,id): return null
@@ -154,12 +182,58 @@ static func finish(s: Dictionary,line: String) -> void:
 	s.ids=[]
 	s.scores=[]
 	s.line=line
-static func record_bout(_crowd: Node,_ids: Array,_winner: int) -> void:
-	pass
+	s.request=""
+	s.request_team=-1
+# Small sporting results build influence, but never flip control during a team event.
+static func record_bout(crowd: Node,ids: Array,winner: int) -> void:
+	if not crowd.authority or crowd.agents.is_empty() or ids.size()!=2 or winner not in ids:
+		return
+	var s:=state(crowd)
+	if s.kind!="" or s.request!="": return
+	var first:=int(ids[0])
+	var second:=int(ids[1])
+	if first<0 or second<0 or first>=crowd.profiles.size() or second>=crowd.profiles.size(): return
+	var t:=team(crowd.profiles[winner])
+	var other:=team(crowd.profiles[second if winner==first else first])
+	if t<0 or other<0 or t==other: return
+	shift(s,1,t,3.0)
+	s.line="%s · победа на арене · влияние +3"%TEAMS[t]
+
+# Prefer a disputed district; a team-issued request challenges its weakest district.
+static func choose_zone(s: Dictionary,t: int=-1) -> int:
+	var best:=int(s.serial)%3
+	var score:=INF
+	for offset in range(3):
+		var z: int=(int(s.serial)+offset)%3
+		var value:=float(s.control[z])
+		var candidate: float=absf(value) if t<0 else value*(-1.0 if t==0 else 1.0)
+		if candidate<score:
+			score=candidate
+			best=z
+	return best
+
+static func available(crowd: Node,id: int) -> bool:
+	var a: Dictionary=crowd.agents[id]
+	if bool(a.get("away",false)) or bool(a.get("arena_fighting",false)) or bool(a.get("gang_fighting",false)) or bool(a.get("challenge",false)):
+		return false
+	if int(a.get("station",-1))>=0 or int(a.get("arena_ring",-1))>=0 or float(a.life.get("look_left",0.0))>0.0:
+		return false
+	if str(a.phase) not in ["rest","social","social_walk"] or str(a.social_kind) in ["chat","chat_wait","argument","arena_prepare","invite"]:
+		return false
+	if Events.reserved(crowd,id) or (crowd.world_duel_active() and int(crowd.world_duel.id)==id):
+		return false
+	if Life.fatigue(crowd.profiles[id])>=55.0:
+		return false
+	var game: Node=crowd.owner_game
+	if is_instance_valid(game) and "arena" in game and is_instance_valid(game.arena):
+		if game.arena.npc_slot(id)>=0 or id in game.arena.travel_pair or id in game.arena.pending.get("ids",[]) or id in game.arena.argument.get("ids",[]):
+			return false
+	return true
 static func field(s:Dictionary)->Vector3:
 	return POINTS[0] if int(s.zone)==0 or (int(s.zone)==1 and int(s.serial)%2==0) else POINTS[2]
 static func release(crowd:Node,s:Dictionary,line:String)->void:
 	for id in s.ids:
+		if int(id)<0 or int(id)>=crowd.agents.size(): continue
 		var a:Dictionary=crowd.agents[int(id)]
 		a.phase="rest"
 		a.social_kind=""
@@ -168,6 +242,8 @@ static func release(crowd:Node,s:Dictionary,line:String)->void:
 		a.speed=0.0
 		a.timer=8.0
 		a.arena_cooldown=55.0
+		a.social_target=-1
+		a.social_time=0.0
 		a.erase("gang_fighting")
 	if crowd.gang_bout!=null:
 		crowd.gang_bout.dispose()
@@ -175,31 +251,28 @@ static func release(crowd:Node,s:Dictionary,line:String)->void:
 	crowd.agents[0].erase("gang_frame")
 	finish(s,line)
 static func prepare(crowd:Node,s:Dictionary)->bool:
-	var game:Node=crowd.owner_game
-	var ids:Array=roster(crowd.profiles,0).slice(0,5)+roster(crowd.profiles,1).slice(0,5)
-	if ids.size()!=10: return false
-	for id in ids:
-		var a:Dictionary=crowd.agents[id]
-		if bool(a.get("away",false)) or bool(a.get("arena_fighting",false)) or (crowd.world_duel_active() and int(crowd.world_duel.id)==id): return false
-		if game.arena.npc_slot(id)>=0 or id in game.arena.travel_pair or id in game.arena.pending.get("ids",[]) or id in game.arena.argument.get("ids",[]): return false
-		if str(a.phase) in ["mount","train","exit","failed","fall"] or int(a.station)>=0 or Events.reserved(crowd,id): return false
-	s.zone=int(s.serial)%3
-	if int(s.request_team)>=0:
-		for z in range(3):
-			if owner(s,z)!=int(s.request_team):
-				s.zone=z
-				break
+	var ids: Array=[]
+	for t in range(2):
+		var selected: Array=[]
+		for id in roster(crowd.profiles,t):
+			if available(crowd,int(id)): selected.append(id)
+		if selected.size()<5: return false
+		ids.append_array(selected.slice(0,5))
+	var old_zone:=int(s.zone)
+	s.zone=choose_zone(s,int(s.request_team))
 	var paths:Array=[]
 	for i in range(10):
 		var target:=Battle.start_point(field(s),i)
 		var path:Array=crowd.route(crowd.agents[ids[i]].pos,target)
-		if path.is_empty(): return false
+		if path.is_empty():
+			s.zone=old_zone
+			return false
 		paths.append(path)
 	s.ids=ids
 	s.scores=[]
 	s.kind="gather"
 	s.left=120.0
-	s.line="Сходка 5 на 5 · "+TERRITORIES[int(s.zone)]
+	s.line="Сходка 5×5 · "+TERRITORIES[int(s.zone)]
 	for i in range(10):
 		var id:int=ids[i]
 		crowd.release_pair(id)
@@ -214,28 +287,56 @@ static func prepare(crowd:Node,s:Dictionary)->bool:
 		a.phase="social_walk"
 		a.station=-1
 		a.speed=0.0
-		crowd.say(id,"Собираемся на встречу!",4.0)
+		crowd.say(id,"Команда собирается на встречу!",4.0)
 	s.request=""
 	s.request_team=-1
 	return true
+
+static func begin_training(crowd: Node,s: Dictionary,e: Dictionary) -> bool:
+	if e.stage!="idle": return false
+	var teams:Array=[[],[]]
+	for t in range(2):
+		for id in roster(crowd.profiles,t):
+			if teams[t].size()<2 and available(crowd,int(id)) and Events.available(crowd,int(id)) and Train.can_train(crowd.profiles[id],1,0.0):
+				teams[t].append(id)
+	if teams[0].size()!=2 or teams[1].size()!=2: return false
+	if not Events.begin_sets(crowd,e,"district",teams[0]+teams[1]): return false
+	e.serial=int(e.serial)+1
+	s.zone=1
+	s.kind="training"
+	s.left=0.0
+	s.line="Командная тренировка · 2×2 · отжимания"
+	s.request=""
+	s.request_team=-1
+	return true
+
 static func tick(crowd: Node,dt: float) -> void:
 	if not crowd.authority or crowd.agents.is_empty(): return
 	var s:=state(crowd)
 	var e:=Events.state(crowd)
-	s.next=maxf(0.0,float(s.next)-dt)
+	var previous:=float(s.next)
+	s.next=maxf(0.0,previous-dt)
 	if s.kind=="training":
 		if e.stage=="result":
-			var west:=float(e.scores[0])+float(e.scores[1]) if e.scores.size()==4 else 0.0
-			var east:=float(e.scores[2])+float(e.scores[3]) if e.scores.size()==4 else 0.0
-			finish(s,"Командная тренировка · Запад %.0f : %.0f Восток"%[west,east])
-		elif e.stage!="sets": finish(s,"Командная тренировка отменена.")
+			if e.kind=="district" and e.scores.size()==4 and e.scores.all(func(v): return float(v)>=0.0):
+				var west:=float(e.scores[0])+float(e.scores[1])
+				var east:=float(e.scores[2])+float(e.scores[3])
+				if west!=east:
+					shift(s,1,0 if west>east else 1,8.0)
+				finish(s,"Командная тренировка · Запад %.0f : %.0f Восток"%[west,east])
+			else:
+				finish(s,"Командная тренировка завершилась без полного результата.")
+			crowd.persist()
+		elif e.stage!="sets" or e.kind!="district":
+			finish(s,"Командная тренировка отменена.")
 		return
 	if s.kind=="battle":
 		if crowd.gang_bout==null:
 			release(crowd,s,"Бой прерван при загрузке или смене ведущего.")
+			s.next=maxf(float(s.next),RETRY_DELAY)
 			return
 		var b:RefCounted=crowd.gang_bout
-		var remain:=minf(dt,0.12)
+		var remain:=minf(dt,0.20)
 		while remain>0.00001:
 			var step_dt:=minf(remain,1.0/60.0)
 			b.step(step_dt)
@@ -257,6 +358,10 @@ static func tick(crowd: Node,dt: float) -> void:
 			crowd.persist()
 		return
 	if s.kind=="gather":
+		if s.ids.size()!=10:
+			release(crowd,s,"Сходка отменена: состав изменился.")
+			s.next=RETRY_DELAY
+			return
 		s.left=maxf(0.0,float(s.left)-dt)
 		var ready:=0
 		for i in range(10):
@@ -281,24 +386,38 @@ static func tick(crowd: Node,dt: float) -> void:
 			s.line="КОМАНДНЫЙ БОЙ 5×5 · Запад 5 — 5 Восток"
 		elif s.left<=0.0:
 			release(crowd,s,"Сходка сорвалась. Участники не добрались.")
-			s.next=10.0
+			s.next=RETRY_DELAY
+			crowd.persist()
 		return
 	var game:Node=crowd.owner_game
 	if not is_instance_valid(game) or not "arena" in game or not is_instance_valid(game.arena): return
-	if s.next<=60.0 and e.stage in ["idle","result"]:
-		prepare(crowd,s)
+	# A request is a bounded queue, not a permanent reservation of all ten NPCs.
+	var pending: bool=not str(s.request).is_empty()
+	var request_tick:=false
+	if pending:
+		var old_left:=float(s.left)
+		# Older saves did not store a request timeout.
+		if old_left<=0.0: old_left=REQUEST_LIMIT
+		s.left=maxf(0.0,old_left-dt)
+		request_tick=floori(old_left)!=floori(float(s.left))
+		if float(s.left)<=0.0:
+			finish(s,"Запрос отменён: участники не освободились.")
+			s.next=maxf(float(s.next),RETRY_DELAY)
+			return
+	if s.request=="training":
+		s.next=maxf(float(s.next),PREP_WINDOW+5.0)
+		if request_tick: begin_training(crowd,s,e)
 		return
-	if s.request=="training" and e.stage=="idle" and s.next>100.0:
-		var teams:Array=[[],[]]
-		for i in range(crowd.profiles.size()):
-			var t:=team(crowd.profiles[i])
-			if t>=0 and teams[t].size()<2 and Events.available(crowd,i) and Train.can_train(crowd.profiles[i],1,0.0): teams[t].append(i)
-		if teams[0].size()==2 and teams[1].size()==2 and Events.begin_sets(crowd,e,"district",teams[0]+teams[1]):
-			e.serial=int(e.serial)+1
-			s.kind="training"
-			s.line="Командная тренировка · по два спортсмена."
-			s.request=""
-			s.request_team=-1
+	if float(s.next)>PREP_WINDOW: return
+	# Route planning is limited to once per second; a failed preparation yields
+	# time to other activities instead of monopolising the district indefinitely.
+	var attempt: bool=floori(previous)!=floori(float(s.next)) or (previous==0.0 and request_tick)
+	if attempt and e.stage in ["idle","result"] and prepare(crowd,s): return
+	if float(s.next)<=0.0:
+		s.next=RETRY_DELAY
+		if not pending:
+			s.line="Встреча перенесена: спортсмены заняты."
+
 static func banner(s: Dictionary) -> String:
-	if str(s.get("kind","")).is_empty(): return ""
+	if str(s.get("kind","")).is_empty() and str(s.get("request","")).is_empty(): return ""
 	return "БАНДЫ · "+str(s.get("line",""))
