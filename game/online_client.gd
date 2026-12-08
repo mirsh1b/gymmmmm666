@@ -303,6 +303,10 @@ func handle_packet(data: Dictionary) -> void:
 				arena_revision=revision
 				arena_slots=rings
 		"arena_reply":
+			# Claim replies carry the entire authoritative arena snapshot, not
+			# just the local slot. Apply it before the director consumes the reply.
+			if data.has("slots") and data.has("revision"):
+				handle_packet({"type":"arena_state","slots":data.slots,"revision":data.revision})
 			if arena_replies.size()<8:
 				arena_replies.append(data)
 		"record_board":

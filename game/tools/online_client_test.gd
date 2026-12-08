@@ -50,6 +50,9 @@ func _run() -> void:
 	net.handle_packet({"type":"arena_state","revision":8,"slots":[{},{}]})
 	net.handle_packet({"type":"arena_state","revision":7,"slots":[{"token":"old"},{}]})
 	check(net.arena_slots==[{},{}],"Old arena packet cannot resurrect released ring")
+	net.handle_packet({"type":"arena_reply","revision":9,"slot":0,"slots":[{"token":"new"},{}]})
+	net.handle_packet({"type":"arena_state","revision":8,"slots":[{},{}]})
+	check(net.arena_revision==9 and net.arena_slots[0].get("token")=="new","Claim reply applies full revision before older echoes")
 	var frame: Array=[]
 	frame.resize(19)
 	net.handle_packet({"type":"state","role":"guest","revision":10,"state":frame,"rack_revision":4,"racks":[[5],[15],[15]]})

@@ -230,7 +230,7 @@ func process_replies(dt: float) -> void:
 		slots[slot]=accepted.duplicate(true)
 		# A reply is itself authoritative up to its revision, even if the
 		# following arena_state has not been consumed in this render frame.
-		if revision>=net.arena_revision:
+		if not reply.has("slots") and revision>=net.arena_revision:
 			net.arena_slots[slot]=accepted.duplicate(true)
 		if str(action.kind)=="player":
 			if not game.combat.start(int(action.ids[0]),str(action.mode),slot):

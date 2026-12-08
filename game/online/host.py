@@ -871,8 +871,9 @@ class World:
                                 await self.send_to(self.npc_owner, {"type":"npc_social_event","epoch":self.npc_epoch,"role":role,"kind":event_kind,"pos":state[:3],**dict(zip(("id","ex","kg","grip","value"),fields))})
                     elif kind == "arena_claim":
                         slot=self.arena_claim(role,data.get("kind"),data.get("ids"),time.monotonic(),data.get("mode","practice"))
-                        state=self.arena_packet()["slots"][slot] if slot>=0 else {}
-                        await ws.send_json({"type":"arena_reply","request":data.get("request"),"slot":slot,"token":state.get("token",""),"state":state,"revision":self.arena_revision})
+                        snapshot=self.arena_packet()
+                        state=snapshot["slots"][slot] if slot>=0 else {}
+                        await ws.send_json({"type":"arena_reply","request":data.get("request"),"slot":slot,"token":state.get("token",""),"state":state,"revision":snapshot["revision"],"slots":snapshot["slots"]})
                         await self.broadcast(self.arena_packet())
                     elif kind == "arena_frame":
                         if self.arena_frame(role,data,time.monotonic()):
