@@ -100,7 +100,13 @@ func _run() -> void:
 	camera.position=Vector3(0.7,2.45,-4)
 	camera.look_at(Vector3(0,2.45,0))
 	var pose: Dictionary=a.standing_targets()
-	var gait: Dictionary=pose.get("gait",{}).duplicate(true)
+	var gait: Dictionary={
+		"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":[-0.09,0.09],
+		"arm_poles":[Vector3(-1,0,0.2),Vector3(1,0,0.2)],
+		"hand_axes":[Vector3.DOWN,Vector3.DOWN],
+		"hand_palms":[Vector3.RIGHT,Vector3.LEFT],
+		"curl":0.15,"head_yaw":0.0
+	}
 	gait["physique_flex"]=0.0
 	pose["gait"]=gait
 	model.contraction_dt=1.0/60.0
