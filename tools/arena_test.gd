@@ -128,6 +128,19 @@ func _run() -> void:
 		if g.arena.npc_slot(id)<0:
 			check(not crowd.ring_blocked(crowd.agents[id].pos),"Nonfighters remain outside both active rings")
 	var bout=g.arena.bouts[1]
+	# Reproduce the root overlap left by an interrupted ground animation.
+	var saved_roots: Array=[bout.actors[0].position,bout.actors[1].position]
+	var saved_states: Array=[bout.fighters[0].state,bout.fighters[1].state]
+	for side in range(2):
+		bout.actors[side].position=bout.center+Vector3(2.26,0,0)
+		bout.fighters[side].state=Fighter.IDLE
+	for step in range(60):
+		bout.repair_upright_overlap(1.0/60.0)
+	check(bout.actors[0].position.distance_to(bout.actors[1].position)>=0.70,"Overlapping NPC fighters separate even at ring boundary")
+	for side in range(2):
+		check(bout.actors[side].position.distance_to(bout.center)<=2.28,"Overlap repair keeps both fighters inside ring")
+		bout.actors[side].position=saved_roots[side]
+		bout.fighters[side].state=saved_states[side]
 	var model=bout.actors[0].anatomical_model
 	var untouched: Array=model.face_damage.duplicate()
 	FaceDamage.apply_contact(bout.actors[0],{"zone":"body","point":bout.actors[0].global_position+Vector3.UP},22.0,"hit")
