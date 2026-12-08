@@ -2,6 +2,7 @@ extends SceneTree
 const Yard = preload("res://yard.gd")
 const Crowd = preload("res://npc_crowd.gd")
 const Life = preload("res://npc_life.gd")
+const District = preload("res://district_map.gd")
 const Stations = preload("res://station_layout.gd")
 const Remote = preload("res://remote_athlete.gd")
 var failures := 0
@@ -101,6 +102,9 @@ func _run() -> void:
 	var seen: Dictionary={}
 	var trained: Dictionary={}
 	var moves: Dictionary={}
+	var by_zone: Dictionary={}
+	var civilian_workouts:=0
+	var wrong_zone:=0
 	var initial: Array=[]
 	for agent in crowd.agents:
 		initial.append(agent.pos)
@@ -115,6 +119,17 @@ func _run() -> void:
 			check(pos.is_finite() and not bool(agent.away),"Residents remain present and finite")
 			if str(agent.phase) in ["social","social_walk"]:
 				seen[str(agent.social_kind)]=true
+			var zone:=District.zone_at(pos)
+			if str(agent.phase) in ["mount","train","failed"] and not Life.training_zone(zone):
+				wrong_zone+=1
+			if str(agent.phase)=="social":
+				if not Life.allows(str(agent.social_kind),zone):
+					wrong_zone+=1
+				if not by_zone.has(zone):
+					by_zone[zone]={}
+				by_zone[zone][str(agent.social_kind)]=true
+			if Life.home(p) in Life.CIVIL and str(agent.phase)=="train":
+				civilian_workouts+=1
 			if float(p.training)>0.0:
 				trained[i]=true
 			if pos.distance_to(initial[i])>1.0:
@@ -122,7 +137,12 @@ func _run() -> void:
 	print("Living district sample: ",seen.keys()," training=",trained.size()," moving=",moves.size())
 	check(seen.size()>=8,"Diverse spontaneous activities")
 	check(seen.has("patrol") and seen.has("stroll") and seen.has("shadowbox"),"Role-specific routines occur naturally")
-	check(trained.size()==30,"All residents still take real training sets")
+	check(trained.size()>=8,"Sport residents still take real training sets")
+	check(civilian_workouts==0,"Civilians primarily use their leisure zones in first four minutes")
+	check(wrong_zone==0,"No training or restricted social activities in wrong zones")
+	check(by_zone.has("peace_park") and by_zone.peace_park.has("sit"),"Park benches actually used")
+	check(by_zone.has("boxing") and by_zone.boxing.has("shadowbox"),"Boxers practice at boxing club")
+	print("Zone activities: ",by_zone)
 	check(moves.size()==30,"Everyone moves through the district")
 	check(crowd.profiles.size()==30,"Roster never replaced")
 
