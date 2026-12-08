@@ -15,10 +15,10 @@ func _run() -> void:
 	root.add_child(fx)
 	await process_frame
 	fx.hit(Vector3(0,0.8,0),Vector3.FORWARD,true,false)
-	check(fx.droplets.size()==18,"Heavy hit emits a visible blood spray")
+	check(fx.droplets.size()==27,"Heavy hit emits a stronger visible blood spray")
 	fx.finish_burst(Vector3(0,0.7,-0.2),false,Vector3.BACK,2)
-	check(fx.droplets.size()==52,"Finisher emits a larger directional burst")
-	check(fx.marks.size()>=4,"Finisher creates a visible floor splatter")
+	check(fx.droplets.size()==89,"Finisher emits a larger directional burst")
+	check(fx.marks.size()>=7,"Finisher creates a larger floor splatter")
 	for i in range(8):
 		fx.finish_burst(Vector3(0,0.6,-0.2),false,Vector3.BACK,i%5)
 	check(fx.droplets.size()<=FX.MAX_DROPS,"Blood particle budget remains bounded")
