@@ -132,8 +132,8 @@ vec4 face_masks(vec3 p) {
 	float front=1.0-smoothstep(-0.035,0.012,p.z);
 	float head=smoothstep(1.54,1.60,p.y)*(1.0-smoothstep(1.80,1.83,p.y));
 	float wobble=0.005*sin(p.y*160.0+p.x*97.0);
-	float left=bell(p.x+wobble,-0.047,0.039)*bell(p.y,1.68,0.055);
-	float right=bell(p.x+wobble,0.047,0.039)*bell(p.y,1.68,0.055);
+	float left=bell(p.x+wobble,-0.047,0.049)*bell(p.y,1.68,0.064);
+	float right=bell(p.x+wobble,0.047,0.049)*bell(p.y,1.68,0.064);
 	float nose=bell(p.x+wobble,0.0,0.026)*bell(p.y,1.657,0.039);
 	float lips=bell(p.x+wobble,0.0,0.042)*bell(p.y,1.595,0.029);
 	return vec4(left,right,nose,lips)*front*head;
@@ -213,15 +213,19 @@ void fragment() {
 	float injury_wet=0.0;
 	if (y>1.54 && y<1.83 && (dot(face_bruise,vec4(1.0))+dot(face_blood,vec4(1.0)))>0.001) {
 		vec4 masks=face_masks(p);
-		float bruise=clamp(dot(masks,face_bruise),0.0,0.88);
+		float bruise=clamp(dot(masks,face_bruise),0.0,0.96);
+		float mottled=0.82+0.18*sin(p.x*97.0+p.y*41.0)*sin(p.y*123.0);
+		bruise*=mottled;
 		float irregular=0.65+0.35*sin(p.x*190.0+sin(p.y*130.0))*sin(p.y*205.0);
-		skin=mix(skin,skin*vec3(0.47,0.31,0.46),bruise*0.82);
+		skin=mix(skin,skin*vec3(0.42,0.25,0.43),bruise*0.91);
+		// Soft swelling shading in the existing surface gradient, no mesh edits.
+		// Keep the normal stable on the small head mesh.
 		skin=mix(skin,vec3(0.27,0.11,0.10),bruise*bruise*0.20);
 		if (injury_blood_visible) {
-			float mark=clamp(dot(masks,face_blood)*irregular,0.0,1.0);
+			float mark=clamp(dot(masks,face_blood)*(0.62+0.38*irregular),0.0,1.0);
 			float trail=bell(p.x+0.004*sin(p.y*105.0),0.009,0.010)*bell(p.y,1.615,0.037)*masks.z;
 			mark=max(mark,trail*face_blood.z*0.82);
-			injury_wet=smoothstep(0.12,0.75,mark);
+			injury_wet=smoothstep(0.08,0.67,mark);
 			skin=mix(skin,vec3(0.20,0.032,0.026),injury_wet*0.87);
 		}
 	}
