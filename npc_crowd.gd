@@ -2,6 +2,7 @@ extends Node3D
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Train = preload("res://npc_training.gd")
 const Origins = preload("res://npc_origins.gd")
+const Physique=preload("res://anatomical_physique.gd")
 const Genetics = preload("res://genetics.gd")
 const Social = preload("res://npc_social.gd")
 const Life = preload("res://npc_life.gd")
@@ -158,6 +159,9 @@ func become_authority(saved: Array, checkpoint: Array = []) -> void:
 		var p: Dictionary = profiles[i]
 		Train.migrate(p)
 		Origins.initialize(p,i,i>=saved_count)
+		p.physique_id=i
+		p.physique=Physique.clean(p.get("physique",{}),p.growth,i)
+		p.local_pump=Physique.clean_pump(p.get("local_pump",[]))
 		Social.migrate(p)
 	agents.clear()
 	for i in range(COUNT):
@@ -1325,6 +1329,10 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 				actors[i].set_motion(motion)
 		if refresh_metadata or not actors[i].has_meta("cosmetic_records"):
 			actors[i].actor.anatomical_model.set_face_damage(p.get("face_damage",[]))
+			actors[i].actor.anatomical_model.set_physique(p.get("physique",{}),p.growth,i)
+			var pump: Array=Physique.clean_pump(p.get("local_pump",[]))
+			actors[i].actor.anatomical_model.set_physiology(pump,clampf(float(p.fatigue.max())/100.0,0.0,1.0))
+			actors[i].actor.anatomical_model.set_visual_pump(float(pump.max()))
 			var signature := hash([p.get("records",{}),p.get("outfit",[])])
 			if not actors[i].has_meta("cosmetic_records") or int(actors[i].get_meta("cosmetic_records")) != signature:
 				actors[i].set_meta("cosmetic_records",signature)

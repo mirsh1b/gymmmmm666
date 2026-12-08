@@ -294,6 +294,7 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 
 func set_physiology(value: Array,wet: float) -> void:
 	local_pump=Physique.clean_pump(value)
+	set_visual_pump(float(local_pump.max()))
 	sweat=clampf(wet,0.0,1.0)
 	refresh_muscle_uniforms()
 

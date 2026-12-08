@@ -23,7 +23,8 @@ jobs:
           set -o pipefail
           Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           Godot_v4.4.1-stable_linux.x86_64 --headless --path . --check-only --script res://game.gd 2>&1 | tee /tmp/game-parse.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log /tmp/game-parse.log; then exit 1; fi
+          Godot_v4.4.1-stable_linux.x86_64 --headless --path . --check-only --script res://startup.gd 2>&1 | tee /tmp/startup-parse.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log /tmp/game-parse.log /tmp/startup-parse.log; then exit 1; fi
           Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/park_test.gd 2>&1 | tee /tmp/park.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/park.log; then exit 1; fi
       - name: Verify unchanged exercise stations and NPCs
