@@ -992,7 +992,7 @@ func _physics_process(delta: float) -> void:
 				athlete.rotation = Vector3.ZERO
 			var pose_ex := 0 if exercise in [7,8,9] else exercise
 			var pose_height := height * 0.40 if exercise in [7,8] else (0.0 if exercise == 9 else height)
-			athlete.pose(pose_ex, pose_height, sway, form, mass, growth, grip, bench_failed, blend, delta)
+			athlete.pose(pose_ex, pose_height, sway, form, mass, growth, grip, bench_failed, blend, delta,exercise)
 	hud_timer += delta
 	if hud_timer >= 0.1:
 		hud_timer = 0.0

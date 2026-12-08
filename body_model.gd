@@ -976,6 +976,9 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	if studio_flex>0.0:
 		effort=[0.78,0.80,0.90,0.92,0.75,0.78]
 		exertion=maxf(exertion,studio_flex)
+	if exercise>=0 and gait.has("exercise_drive"):
+		var drive: float=clampf(float(gait["exercise_drive"]),0.0,1.0)
+		exertion*=lerpf(0.52,1.12,drive)
 	for i in range(16):
 		muscle_flex[i]=clampf(float(effort[Physique.SOURCE[i]])*exertion*1.65,0.0,1.0)
 	var tissue_motion: Array=[]
@@ -1018,6 +1021,10 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 			pole = x*0.10+back*0.95-up*0.35
 		elif exercise==1:
 			pole = x*0.25+back
+		if exercise in [0,1,2,5,6,17,18,19,21] and gait.has("exercise_speed"):
+			var motion: float=clampf(float(gait["exercise_speed"])/2.0,-1.0,1.0)
+			var mid: float=sin(PI*clampf(float(gait.get("exercise_phase",0.0)),0.0,1.0))
+			pole+=x*motion*mid*0.08+back*absf(motion)*mid*0.055
 		var relaxed_pole: Vector3 = back*0.4+x*0.18
 		if use_gait_arms:
 			relaxed_pole = gait["arm_poles"][i]
@@ -1102,6 +1109,9 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		muscle_flex[11+i]=smoothstep(0.08,0.82,bend)*arm_load
 		muscle_flex[13+i]=(1.0-smoothstep(0.10,0.72,bend))*exertion*clampf(maxf(0.30,float(effort[4])*1.65),0.0,1.0)
 		muscle_flex[9+i]=clampf(absf(upper_axis.dot(right))*exertion,0.0,1.0)
+		if exercise==19 and i==0:
+			for channel in [9,11,13]:
+				muscle_flex[channel]*=0.35
 		muscle_flex[1]=maxf(muscle_flex[1],exertion*float(effort[0])*smoothstep(0.12,0.7,bend))
 		if returning:
 			drive_return_arm(offset,s,arm[0],right,return_arms["rotations"][i][0],return_weight)

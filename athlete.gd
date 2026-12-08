@@ -19,6 +19,8 @@ var turn_motion := TurnMotion.new()
 var physical_fall: FallPhysics
 var physical_fall_progress: float = -1.0
 const Balance = preload("res://training_balance.gd")
+const ExerciseMotion = preload("res://exercise_motion.gd")
+var exercise_motion:=ExerciseMotion.new()
 var anatomical_model: BodyModel
 # A layered procedural character. All dimensions in metres.
 var parts: Dictionary = {}
@@ -862,12 +864,16 @@ func muscle_up_endpoint_y(width: float, z: float, above: bool, one_arm: bool, mu
 	var vertical: float = sqrt(maxf(0.0,pow(reach-0.002,2.0)-dx*dx-pow(wrist.z-z,2.0)))
 	return wrist.y+vertical*(1.0 if above else -1.0)
 
-func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0, visual_dt: float = 0.0) -> void:
+func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0, visual_dt: float = 0.0, visual_kind: int = -1) -> void:
 	if is_instance_valid(anatomical_model):
 		anatomical_model.contraction_dt=visual_dt if visual_dt>0.0 else 1.0/60.0
 		anatomical_model.external_load=clampf(mass/100.0+0.35,0.0,1.0)
 	var p := clampf(height, 0, 1)
 	mount = clampf(mount,0.0,1.0)
+	var kind: int=exercise if visual_kind<0 else visual_kind
+	if motion_mode<0 or motion_mode!=exercise or last_grip!=grip:
+		exercise_motion.reset(kind,p)
+	exercise_motion.step(kind,p,visual_dt,form,sway,mass,mount,failed)
 	var changed: bool = motion_mode!=exercise or last_grip!=grip
 	if changed:
 		pose_clock = 0.0
@@ -1246,6 +1252,8 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if exercise!=6:
 			ankles[i]=Vector3(ankles[i])+anchor_shift
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":pose_twist}
+	if visual_dt>0.0 and mount>=0.999:
+		target=exercise_motion.pose_overlay(target,p,form,sway)
 	if mount<1.0:
 		target = blend_targets(mount_source if not mount_source.is_empty() else standing_targets(),target,mount,PI if exercise==6 and is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0)
 	var render_ex: int = exercise
@@ -1269,8 +1277,15 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	# Hide loose weights until the pose has reached the equipment.
 	show_weights(exercise if mount>=0.98 else -1,mass,hip,hand,failed)
 	if hanging.visible:
-		hanging.rotation.x = 0.12*sin(p*TAU)+0.10*clampf(sway,-1.0,1.0)
+		var anchor: Vector3=hip+Vector3(0,-0.025,-0.20)
+		var angle: float=exercise_motion.pendulum(anchor,visual_dt,mass)
+		hanging.rotation=Vector3(angle,0,0)
+		var top: Vector3=chain.position+Vector3.UP*0.115
+		hanging.position=anchor-hanging.quaternion*(top/stature_scale)
+		weight_label.position=hanging.position+Vector3(0,-0.18,0)
 		parts["belt"].quaternion = Quaternion(Vector3.UP,(shoulder-hip).normalized())
+	else:
+		exercise_motion.weight_ready=false
 	if vest.visible:
 		vest.position = hip.lerp(shoulder, 0.66)
 		vest.scale = Vector3(1.0 + float(muscles[0]) * 0.33, 1.0, 1.0 + float(muscles[1]) * 0.35)
@@ -1440,6 +1455,8 @@ func airborne_pose(progress: float, muscles: Array, full_turn: bool = true) -> v
 			airborne_source = airborne_catch.duplicate(true)
 	motion_mode = 7
 	var tuck: float = pow(maxf(0.0,sin(p*PI)),1.25)
+	var turn_drive: float=sin(PI*p)*sin(PI*p)
+	var lead: float=0.10*turn_drive if full_turn else 0.16*turn_drive
 	var release: float = smoothstep(0.0,0.17,p)*(1.0-smoothstep(0.70,1.0,p))
 	var hip: Vector3 = Vector3(airborne_catch["hip"])+Vector3(0,-0.10*tuck,-0.06*tuck)
 	var shoulder: Vector3 = Vector3(airborne_catch["shoulder"])+Vector3(0,-0.10*tuck,-0.06*tuck)
@@ -1451,9 +1468,10 @@ func airborne_pose(progress: float, muscles: Array, full_turn: bool = true) -> v
 		var side: float = -1.0 if i==0 else 1.0
 		knees.append(Vector3(airborne_catch["knees"][i]).lerp(hip+Vector3(side*0.14,-0.19,-0.32),tuck))
 		ankles.append(Vector3(airborne_catch["ankles"][i]).lerp(hip+Vector3(side*0.14,-0.51,-0.15),tuck))
-		var open_hand := shoulder+Vector3(side*(0.24 if full_turn else 0.39),-0.07,-0.25)
+		var open_hand := shoulder+Vector3(side*(0.24 if full_turn else 0.39),-0.07+side*lead*0.35,-0.25+side*lead)
+		open_hand.z-=0.08*turn_drive if full_turn else 0.0
 		hands.append(Vector3(airborne_catch["hands"][i]).lerp(open_hand,release))
-	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":0.0}
+	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.12*turn_drive,0.12*turn_drive],"twist":lead}
 	target = blend_targets(airborne_source,target,smoothstep(0.0,0.23,p))
 	draw_targets(target,muscles,0,last_grip,1.0-release)
 	show_weights(-1,0,target["hip"],Vector3.ZERO,false)
