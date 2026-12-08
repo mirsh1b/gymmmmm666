@@ -3,6 +3,8 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
 // Detail stays attached to the original anatomical surface during skinning.
 // UV/UV2 are custom rest-space coordinates and local growth, not world space.
+uniform bool pants = false;
+uniform vec4 pants_color : source_color = vec4(0.1,0.1,0.1,1.0);
 varying vec3 rest_point;
 varying float local_growth;
 
@@ -75,4 +77,10 @@ void fragment() {
 	ALBEDO = skin;
 	ROUGHNESS = clamp(0.73-0.08*maturity-0.035*vein_core,0.55,0.85);
 	SPECULAR = 0.24;
+	if (pants && y < 0.80 && y > 0.085) {
+		float seam = 1.0-smoothstep(0.003,0.010,abs(x-0.155));
+		ALBEDO = pants_color.rgb * (1.0-0.13*seam);
+		ROUGHNESS = 0.94;
+		SPECULAR = 0.12;
+	}
 }

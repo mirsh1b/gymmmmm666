@@ -117,6 +117,8 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         data = sample(45)
         data["mastery"] = [0]*22
         data["record_details"] = {"0": {"reps": 5, "quality": 0.9}}
+        data["progress_history"] = [[0]*38]
+        data["record_history"] = [[0,0,0,0,5]]
         await guest.send_json({"type":"save","slot":1,"data":data,"op":1})
         await until(guest,"saved")
         await host.send_json({"type":"record_board"})

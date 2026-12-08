@@ -613,7 +613,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		var angle: float = lift*PI*0.5*quality+lift*(0.010*breath+0.009*strain_wave)
 		var axis := Vector3(0,-cos(angle),-sin(angle))
 		leg_axis = axis
-		var shoulder_z: float = 0.09 if exercise==3 else lerpf(0.10,0.17,lift)
+		var shoulder_z: float = 0.09+0.006*breath*lift+0.003*strain_wave*lift if exercise==3 else lerpf(0.10,0.17,lift)
 		shoulder = Vector3(0,hold_shoulder_y(hand_width,shoulder_z,muscles),shoulder_z)
 		var torso_axis: Vector3 = Vector3(0,-1.0,0.07).normalized() if exercise==3 else axis
 		hip = shoulder+torso_axis*0.475486
@@ -697,7 +697,11 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 			angle = lerpf(0.20,PI*0.5,smoothstep(0.0,0.76,p))-(1.0-quality)*0.30*q
 		# Tiny balance corrections pivot the body around fixed palms.
 		angle += q*(0.008*breath+0.008*strain_wave)
+		if exercise==16:
+			angle += q*0.008*breath
 		shoulder_z += q*(0.003*breath+0.002*strain_wave)
+		if exercise==16:
+			shoulder_z += q*0.007*breath
 		var sy: float = wrist.y+sqrt(maxf(0.0,reach*reach-pow(hand_width-width,2.0)-pow(shoulder_z-wrist.z,2.0)))
 		shoulder = Vector3(0,sy,shoulder_z)
 		var axis := Vector3(0,sin(angle),cos(angle))

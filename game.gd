@@ -95,6 +95,14 @@ var tree_columns: HBoxContainer
 var last_t := false
 var records: Dictionary = {}
 var record_details: Dictionary = {}
+var progress_history: Array = []
+var record_history: Array = []
+var set_record_before := -1.0
+var set_record_after := 0.0
+var record_popup: Control
+var record_popup_text: Label
+var record_sound: AudioStreamPlayer
+var record_popup_time := 0.0
 var set_quality_sum := 0.0
 var set_quality_units := 0.0
 var mastery: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -222,6 +230,7 @@ var wardrobe_rotation: float = 0.0
 
 func _ready() -> void:
 	load_game()
+	capture_progress(true)
 	yard = Yard.new()
 	add_child(yard)
 	yard.weather.load_preferences()
@@ -606,6 +615,11 @@ func walk_step(dt: float) -> void:
 
 # Network updates stay independent of physics/menu early returns.
 func _process(delta: float) -> void:
+	if record_popup_time>0.0:
+		record_popup_time=maxf(0.0,record_popup_time-delta)
+		if is_instance_valid(record_popup):
+			record_popup.visible=record_popup_time>0.0
+			record_popup.modulate.a=minf(1.0,record_popup_time/0.5)
 	if not session_ready:
 		return
 	if is_instance_valid(npc_crowd):
@@ -1070,17 +1084,80 @@ func finish_record_details() -> void:
 
 func update_record(value: float) -> void:
 	var key := record_key()
-	records[key] = maxf(float(records.get(key, 0.0)), value)
+	var previous: float = float(records.get(key,0.0))
+	if value > previous:
+		if set_record_before < 0.0:
+			set_record_before = previous
+		set_record_after = value
+	records[key] = maxf(previous, value)
 	if mass == 0.0:
 		var thresholds := [5.0, 10.0, 1.0, 5.0, 3.0, 5.0, 1.0, 1.0, 1.0, 8.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 1.0, 1.0, 1.0, 5.0, 1.0]
 		if value >= thresholds[exercise]:
 			mastered[exercise] = true
+
+# History uses measured training time, not the wall clock or invented past data.
+func capture_progress(force: bool = false) -> void:
+	var stamp: float = snappedf(total_training,0.1)
+	if not progress_history.is_empty() and not force and stamp-float(progress_history[-1][0])<60.0:
+		return
+	var point: Array = [stamp,snappedf(body_mass(),0.01),snappedf(grip_strength,0.01),snappedf(explosive_power,0.01)]
+	for values in [strength,endurance,mastery]:
+		for value in values:
+			point.append(snappedf(float(value),0.01))
+	if not progress_history.is_empty() and is_equal_approx(stamp,float(progress_history[-1][0])):
+		progress_history[-1]=point
+	else:
+		progress_history.append(point)
+	while progress_history.size()>180:
+		progress_history.remove_at(1)
+
+func commit_record_notice() -> void:
+	if set_record_before<0.0 or set_record_after<=set_record_before:
+		return
+	var hold: bool = exercise==9 or exercise in Balance.STATICS
+	# Avoid notifications for tiny fractional improvements and unfinished holds.
+	if hold and (set_record_after<1.0 or floori(set_record_after*10.0)<=floori(set_record_before*10.0)):
+		return
+	record_history.append([snappedf(total_training,0.1),exercise,mass,grip if exercise==0 else 0,snappedf(set_record_after,0.01)])
+	while record_history.size()>300:
+		record_history.pop_front()
+	if not is_instance_valid(record_popup):
+		return
+	var units: String = "%.1f с" % set_record_after if hold else "%d повт." % roundi(set_record_after)
+	var improvement: String = "Первый результат" if set_record_before<=0.0 else ("+%.1f с" % (set_record_after-set_record_before) if hold else "+%d повт." % roundi(set_record_after-set_record_before))
+	var weight_label: String = " · %.1f кг" % mass if mass>0.0 else ""
+	record_popup_text.text = "%s%s · %s\n%s" % [NAMES[exercise],weight_label,units,improvement]
+	record_popup_time=4.5
+	record_popup.show()
+	if is_instance_valid(record_sound) and is_instance_valid(courtyard_audio) and not courtyard_audio.muted:
+		record_sound.play()
+
+func make_record_chime() -> AudioStreamWAV:
+	var rate: int = 22050
+	var frames: int = int(rate*0.52)
+	var pcm := PackedByteArray()
+	pcm.resize(frames*2)
+	for i in range(frames):
+		var time: float = float(i)/float(rate)
+		var value: float = 0.0
+		for note in range(3):
+			var age: float = time-float(note)*0.085
+			if age>=0.0:
+				var hz: float = float([523.25,659.25,783.99][note])
+				value+=sin(TAU*hz*age)*minf(1.0,age/0.009)*exp(-age*12.0)*0.18
+		pcm.encode_s16(i*2,roundi(clampf(value,-1.0,1.0)*32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format=AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate=rate
+	stream.data=pcm
+	return stream
 
 func finish_set() -> void:
 	if is_instance_valid(npc_crowd):
 		npc_crowd.submit_duel_player(exercise,mass,grip,reps,best_hold)
 	if active:
 		finish_record_details()
+		commit_record_notice()
 		last_load = work.duplicate()
 		var total := 0.0
 		for i in range(6):
@@ -1101,10 +1178,13 @@ func finish_set() -> void:
 		var limiting: String = "Хват" if uses_grip() and WorkoutPerformance.grip_ratio(grip_strength, grip_fatigue, grip_load()) < 1.05 else (str(MUSCLES[first_tired]) if first_tired >= 0 else "нет")
 		load_label.text = "Последний подход · лимит: " + limiting
 		message = "Подход завершён. Прогресс сохранён." if reps > 0 or best_hold >= 2.0 else "Нет чистых повторов / удержания 2 с — только усталость."
+		capture_progress(set_record_before>=0.0)
 	reset_set()
 	save_game()
 
 func reset_set() -> void:
+	set_record_before=-1.0
+	set_record_after=0.0
 	set_quality_sum = 0.0
 	set_quality_units = 0.0
 	bench_failed = false
@@ -1195,7 +1275,7 @@ func change_weight(direction: int) -> void:
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 9, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
+	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 10, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1211,6 +1291,8 @@ func load_game() -> void:
 		if data.get("records", {}) is Dictionary:
 			records = data.get("records", {})
 		record_details = RecordBook.clean_details(data.get("record_details",{}))
+		progress_history = RecordBook.clean_history(data.get("progress_history",[]),false)
+		record_history = RecordBook.clean_history(data.get("record_history",[]),true)
 		total_training = float(data.get("training", 0.0))
 		deaths = int(data.get("deaths", 0))
 		var saved_style: Variant = data.get("hairstyle",2)
@@ -1736,6 +1818,19 @@ func build_hud() -> void:
 	audio_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button(visual_row, "Сброс [R]", func(): yard.reset_camera())
 	button(visual_row, "Настройки [F3]", toggle_visual_settings)
+	var notice := panel(root,Vector4(0.5,0,0.5,0),Vector4(-225,126,225,126))
+	record_popup=notice.get_parent() as Control
+	record_popup.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var title := label(notice,"НОВЫЙ ЛИЧНЫЙ РЕКОРД",18)
+	title.modulate=Color("#e5c777")
+	title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	record_popup_text=label(notice,"",15)
+	record_popup_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	record_popup.hide()
+	record_sound=AudioStreamPlayer.new()
+	record_sound.stream=make_record_chime()
+	record_sound.volume_db=-15.0
+	add_child(record_sound)
 	build_tree(root)
 	record_book = RecordBook.new()
 	root.add_child(record_book)
@@ -1831,7 +1926,7 @@ func toggle_record_book() -> void:
 		record_book.hide()
 	else:
 		tree_panel.hide()
-		record_book.open_book(records,record_details,yard_competitors())
+		record_book.open_book(records,record_details,yard_competitors(),progress_history,record_history)
 		if is_instance_valid(online_connection) and online_connection.ready_online:
 			online_connection.send({"type":"record_board"})
 
