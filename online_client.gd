@@ -6,7 +6,9 @@ signal saves_confirmed
 signal roster_changed
 signal record_board_changed
 const PROTOCOL = 1
-const WORLD_SYNC = 6
+const WORLD_SYNC = 7
+var arena_slots: Array=[{},{}]
+var arena_replies: Array=[]
 const SNAPSHOT_BACKLOG = 262144
 var peer := WebSocketPeer.new()
 var ready_online := false
@@ -80,7 +82,7 @@ func send(data: Dictionary) -> Error:
 	if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return ERR_CONNECTION_ERROR
 	# State snapshots replace older frames; never queue them behind a slow link.
-	if str(data.get("type","")) in ["state","npc_update"] and peer.get_current_outbound_buffered_amount() > SNAPSHOT_BACKLOG:
+	if str(data.get("type","")) in ["state","npc_update","arena_frame"] and peer.get_current_outbound_buffered_amount() > SNAPSHOT_BACKLOG:
 		return ERR_BUSY
 	return peer.send_text(JSON.stringify(data))
 
@@ -157,6 +159,13 @@ func handle_packet(data: Dictionary) -> void:
 			status = "В сети"
 			connected.emit()
 			roster_changed.emit()
+		"arena_state":
+			var rings: Variant=data.get("slots",[])
+			if rings is Array and rings.size()==2 and rings[0] is Dictionary and rings[1] is Dictionary:
+				arena_slots=rings
+		"arena_reply":
+			if arena_replies.size()<8:
+				arena_replies.append(data)
 		"record_board":
 			var entries: Variant = data.get("entries",[])
 			if entries is Array:

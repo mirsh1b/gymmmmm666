@@ -22,6 +22,8 @@ var talk_button: Button
 const CombatSession = preload("res://combat_session.gd")
 var combat: CombatSession
 var combat_button: Button
+const LiveArena = preload("res://arena_director.gd")
+var arena: LiveArena
 const FightLeague = preload("res://combat_league.gd")
 const LeagueMenu = preload("res://combat_league_menu.gd")
 var fight_league := FightLeague.new()
@@ -283,6 +285,9 @@ func _ready() -> void:
 	combat = CombatSession.new()
 	add_child(combat)
 	combat.setup(self)
+	arena=LiveArena.new()
+	add_child(arena)
+	arena.setup(self)
 	league_menu = LeagueMenu.new()
 	hud_root.add_child(league_menu)
 	league_menu.setup(self)
@@ -713,6 +718,7 @@ func _process(delta: float) -> void:
 		if mounted and station_id >= 0:
 			humans.append(station_id)
 		npc_crowd.step(delta,humans)
+		arena.tick(delta)
 		update_racks()
 		if not combat.active:
 			update_npc_features(delta)
@@ -744,12 +750,12 @@ func _process(delta: float) -> void:
 			var remote := RemoteAthlete.new()
 			add_child(remote)
 			remote_players[id] = remote
-		remote_players[id].visible = not combat.active
+		remote_players[id].visible = arena.player_slot(str(id))<0
 		remote_players[id].set_snapshot(online_connection.players[id], str(id))
 		remote_players[id].set_outfit(online_connection.outfits.get(id,[]))
 		remote_players[id].set_motion(online_connection.player_motion.get(id,{}))
 		remote_players[id].actor.set_bench_stack(online_connection.player_plates.get(id,null),float(online_connection.players[id][9]))
-	# Private practice never publishes the arena position or fight animation.
+	# Arena leases publish the actual position and a separate pose stream.
 	var p := combat.network_position()
 	var airborne := -1.0
 	if exercise in [7,8] and trick_phase == 1 and mounted:
@@ -1466,6 +1472,8 @@ func load_game() -> void:
 func leave_to_menu() -> void:
 	if is_instance_valid(combat) and combat.active:
 		combat.stop()
+	if is_instance_valid(arena):
+		arena.shutdown()
 	if is_instance_valid(npc_crowd):
 		npc_crowd.cancel_duel()
 	if wardrobe_open:
@@ -1543,8 +1551,8 @@ func _input(event: InputEvent) -> void:
 					if event.keycode==KEY_ESCAPE:
 						record_book.hide()
 						tree_panel.hide()
-last_j=Input.is_physical_key_pressed(KEY_J)
-			last_t=Input.is_physical_key_pressed(KEY_T)
+			last_j=event.physical_keycode==KEY_J or Input.is_physical_key_pressed(KEY_J)
+			last_t=event.physical_keycode==KEY_T or Input.is_physical_key_pressed(KEY_T)
 			# Consume handled keyboard shortcuts but allow focused UI keys.
 			if event.physical_keycode in [KEY_J,KEY_T,KEY_F3] or event.keycode==KEY_ESCAPE:
 				get_viewport().set_input_as_handled()

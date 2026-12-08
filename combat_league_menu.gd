@@ -12,6 +12,8 @@ var history: VBoxContainer
 var rewards: VBoxContainer
 var career: VBoxContainer
 var selected := 0
+var arena_signature := ""
+var refresh_clock := 0.0
 
 func make_label(parent: Node,value: String,size: int=15) -> Label:
 	var l:=Label.new()
@@ -114,10 +116,22 @@ func new_cup() -> void:
 		game.save_game()
 	rebuild()
 
+func _process(dt: float) -> void:
+	if not visible or not is_instance_valid(game) or not is_instance_valid(game.arena):
+		return
+	refresh_clock+=dt
+	if refresh_clock<0.7:
+		return
+	refresh_clock=0.0
+	var sig:=str([game.arena.slots[0].get("ids",[]),game.arena.slots[1].get("ids",[]),game.fight_league.tournament])
+	if sig!=arena_signature:
+		arena_signature=sig
+		rebuild()
+
 func rebuild() -> void:
 	var l: League=game.fight_league
 	var roster: Array=game.combat.roster()
-	heading.text="%s  ·  ELO %d  ·  %d побед / %d поражений / %d ничьих  ·  Кубки: %d" % [l.title(),l.rating,l.wins,l.losses,l.draws,l.cups]
+	heading.text="%s  ·  ELO %d  ·  %d побед / %d поражений / %d ничьих  ·  Кубки: %d  ·  Ринги %d/2" % [l.title(),l.rating,l.wins,l.losses,l.draws,l.cups,game.arena.occupied()]
 	for col in [ranking,bracket,history,rewards,career]:
 		clear(col)
 	make_label(ranking,"Личный рейтинг против 30 NPC. Рейтинговые бои и турниры учитываются; спарринги — нет.",13)
@@ -143,13 +157,18 @@ func rebuild() -> void:
 			stats.combat_skill=l.skill_for(id)
 			rival.configure(stats)
 			name.text+="\n"+fighter_text(rival)
-			make_button(row,"Вызов",start_ranked.bind(id))
-	make_label(bracket,"8 участников · 3 победы до кубка. Ничья — повтор. Остальные пары рассчитываются по реальным характеристикам и тактике NPC.",14)
+			var challenge:=make_button(row,"Вызов",start_ranked.bind(id))
+			challenge.disabled=game.arena.npc_slot(id)>=0 or game.arena.free_slot()<0
+	make_label(bracket,"8 участников · 3 победы до кубка. Ничья — повтор. Остальные пары проходят на двух настоящих рингах, следи за ними на арене.",14)
 	if l.active_cup():
 		make_label(bracket,l.stage_name().to_upper(),20)
 		for i in range(0,l.tournament.ids.size(),2):
 			make_label(bracket,League.names(roster,int(l.tournament.ids[i]))+"  —  "+League.names(roster,int(l.tournament.ids[i+1])),17)
-		make_button(bracket,"Следующий бой",start_next)
+		if l.waiting_for_pairs():
+			make_label(bracket,"Осталось боёв NPC: %d. Следующий раунд откроется после них." % l.live_pairs().size(),16)
+		else:
+			var next_bout:=make_button(bracket,"Следующий бой",start_next)
+			next_bout.disabled=game.arena.free_slot()<0 or game.arena.npc_slot(l.next_opponent())>=0
 	else:
 		if not l.tournament.is_empty():
 			make_label(bracket,"КУБОК ЗАВОЁВАН" if l.tournament.status=="champion" else "Турнир завершён · вылет",20)

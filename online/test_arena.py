@@ -1,0 +1,28 @@
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from host import World, ARENA_LEASE
+
+class ArenaTest(unittest.TestCase):
+    def test_capacity_identity_frames_and_expiry(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            w=World(root/"data",root/"builds")
+            w.npc_members.update(("host","guest"))
+            w.npc_owner="host"
+            now=time.monotonic()
+            self.assertEqual(w.arena_claim("host","npc",[1,2],now),0)
+            self.assertEqual(w.arena_claim("guest","player",[1],now),-1)
+            self.assertEqual(w.arena_claim("guest","player",[3],now),1)
+            self.assertEqual(w.arena_claim("host","player",[4],now),-1)
+            s=w.arena_slots[1]
+            frame=[[-1,0,51.5,0,1,[0]*30,[0]*6,0,[0]*4],[3,1,51.5,0,1,[0]*30,[0]*6,0,[0]*4]]
+            data={"slot":1,"token":s["token"],"frame":frame,"event":1}
+            self.assertFalse(w.arena_frame("host",data,now))
+            self.assertTrue(w.arena_frame("guest",data,now))
+            self.assertEqual(w.arena_packet()["slots"][1]["pulse"],1)
+            self.assertFalse(w.arena_release("host",1,s["token"]))
+            self.assertTrue(w.arena_release("guest",1,s["token"]))
+            self.assertTrue(w.arena_expire(now+ARENA_LEASE+1))
+            self.assertEqual(w.arena_slots,[{},{}])
