@@ -33,8 +33,6 @@ var bench_weight := 50.0
 var grip_button: Button
 var interact_button: Button
 var body_label: Label
-var record_label: Label
-var movement_speed := 0.0
 var bench_failed := false
 var walk_pos := Vector3(0,0,3.8)
 var exercise := 0
@@ -278,6 +276,8 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 					fail("Не хватило силы трицепсов для дожима." if exercise == 2 and transitioned else "Не хватило высоты / силы.")
 				return
 		var speed := clampf((ratio - 0.64) * 1.35, 0.13, 1.1) / (1.0 + (mass / 200.0 if exercise == 6 else mass / 40.0))
+		if ratio < 0.87:
+			speed *= maxf(0.35, 1.0 - height * 1.4)
 		velocity = move_toward(velocity, speed, dt * 3.8)
 		height += velocity * dt
 		sway = clampf(sway + dt * (0.20 + velocity * 0.15), 0.0, 1.0)
@@ -376,12 +376,14 @@ func finish_set() -> void:
 			var load := float(work[i])
 			# Only meaningful local work grows the corresponding muscle.
 			var useful := minf(load, 36.0) * clampf((load - 0.2) / 2.0, 0.0, 1.0)
+			if load < 0.15:
+				useful = 0.0
 			var heavy := clampf(demand() / maxf(1.0, float(strength[i])), 0.35, 1.6)
 			var base_strength := float([32,30,28,30,28,30][i])
 			var progress := maxf(0.0, (float(strength[i]) - base_strength) / 88.0)
-			var decay := 1.0 / (1.0 + progress * 2.4)
+			var rate := 0.008 + 0.075 * exp(-progress * 7.3)
 			var quality := 0.78 if failed else 1.0
-			strength[i] += useful * 0.095 * heavy * decay * quality
+			strength[i] += useful * rate * heavy * quality
 			endurance[i] += minf(load, 48.0) * (0.035 + 0.012 * minf(float(reps) / 5.0 + best_hold / 8.0, 2.0)) / (1.0 + float(endurance[i]) / 180.0)
 			growth[i] = minf(1.0, float(growth[i]) + useful * 0.00052 * (1.0 - float(growth[i]) * 0.54) * quality)
 		if first_tired < 0 and total > 0.0:
@@ -477,7 +479,7 @@ func load_game() -> void:
 			for i in range(6):
 				growth[i] = clampf((float(strength[i]) - 30.0) / 110.0, 0.0, 1.0)
 		for key in records.keys():
-			if str(key).begins_with("0:") and str(key).split(":").size() == 2:
+			if str(key).begins_with("0:") and str(key).split(":").size() == 2 and not records.has(str(key) + ":0"):
 				records[str(key) + ":0"] = records[key]
 
 func _notification(what: int) -> void:
@@ -552,7 +554,7 @@ func build_hud() -> void:
 	button(left, "Отдых / восстановить", rest)
 	var right := panel(root, Vector4(1, 0, 1, 0), Vector4(-285, 16, -16, 16))
 	label(right, "МЫШЦЫ", 20)
-	label(right, "Сила / выносливость · усталость", 13)
+	label(right, "Сила / выносливость · рост %\nПолосы — усталость", 12)
 	for i in range(6):
 		stats.append(label(right, "", 14))
 		var bar := ProgressBar.new()
@@ -608,7 +610,7 @@ func refresh_hud() -> void:
 	minus.disabled = not mastered[exercise] or mass <= (20.0 if exercise == 6 else 0.0)
 	plus.disabled = not mastered[exercise] or mass >= (220.0 if exercise == 6 else 30.0)
 	if exercise == 6:
-		goal.text = "Оценка максимума: %.0f кг\nЦель: 200 кг" % bench_limit()
+		goal.text = "Максимум ≈ %.0f кг\nЦель: 200 кг · %.1f мин" % [bench_limit(), total_training / 60.0]
 	for i in range(7):
 		exercise_buttons[i].disabled = i == exercise
 	for i in range(6):
