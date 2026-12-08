@@ -46,6 +46,10 @@ jobs:
           test -s build/windows/Dvor.exe
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/export.log; then exit 1; fi
           cp desktop_version.txt build/windows/version.txt
+          cp docs/PC_EDITION.md build/windows/README.txt
+          cp Host.bat build/windows/Host.bat
+          mkdir -p build/windows/online
+          cp online/host.py online/requirements.txt build/windows/online/
       - uses: actions/upload-artifact@v4
         with:
           name: DVOR-Windows-x64
