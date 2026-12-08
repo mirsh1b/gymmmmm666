@@ -773,6 +773,7 @@ class World:
                             if self.arena_expire(now):
                                 await self.broadcast(self.arena_packet())
                             station = station_for(state,data.get("station"))
+                            prior_station = self.player_stations.get(role,-1)
                             contest=self.npc_checkpoint[0].get("duel_state",{}) if len(self.npc_checkpoint)==NPC_COUNT else {}
                             reserved=contest.get("phase") in ("ready","player") and contest.get("station")==station and contest.get("role")!=role
                             if station >= 0 and (reserved or station in (sid for other,sid in self.player_stations.items() if other != role) or (station != self.player_stations.get(role,-1) and station in self.npc_stations)):
@@ -793,7 +794,7 @@ class World:
                                     self.set_rack(station//3, plates)
                             self.outfits[role] = clean_outfit(data.get("outfit"))
                             self.player_revision[role] += 1
-                            await self.broadcast({"type": "state", "role": role, "revision":self.player_revision[role], "rack_revision":self.rack_revision, "state": state, "plates": plates, "outfit": self.outfits[role], "station":station,"motion":self.player_motion[role],"racks":self.rack_stacks}, replaceable=True)
+                            await self.broadcast({"type": "state", "role": role, "revision":self.player_revision[role], "rack_revision":self.rack_revision, "state": state, "plates": plates, "outfit": self.outfits[role], "station":station,"motion":self.player_motion[role],"racks":self.rack_stacks}, replaceable=prior_station==station)
                     elif kind == "record_board":
                         # Only the partner\'s public competition records, never their save or keys.
                         entries = []
@@ -871,7 +872,7 @@ class World:
                     elif kind == "arena_claim":
                         slot=self.arena_claim(role,data.get("kind"),data.get("ids"),time.monotonic(),data.get("mode","practice"))
                         state=self.arena_packet()["slots"][slot] if slot>=0 else {}
-                        await ws.send_json({"type":"arena_reply","request":data.get("request"),"slot":slot,"token":state.get("token",""),"state":state})
+                        await ws.send_json({"type":"arena_reply","request":data.get("request"),"slot":slot,"token":state.get("token",""),"state":state,"revision":self.arena_revision})
                         await self.broadcast(self.arena_packet())
                     elif kind == "arena_frame":
                         if self.arena_frame(role,data,time.monotonic()):

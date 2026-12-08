@@ -97,6 +97,23 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await host.close()
         await guest.close()
 
+    async def test_player_station_transition_is_revisioned(self):
+        host, _ = await self.join("host")
+        guest, _ = await self.join("guest")
+        state = [0,0,0,0,1,0,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,3,0]
+        await host.send_json({"type":"state","state":state,"station":0})
+        first = await until(guest,"state")
+        await asyncio.sleep(.06)
+        state[4] = 0
+        await host.send_json({"type":"state","state":state,"station":-1})
+        second = await until(guest,"state")
+        self.assertGreater(second["revision"], first["revision"])
+        self.assertEqual(second["station"],-1)
+        await host.close()
+        left = await until(guest,"left")
+        self.assertGreater(left["revision"],second["revision"])
+        await guest.close()
+
     async def test_heartbeat_roundtrip(self):
         host, response = await self.join("host")
         self.assertEqual(response["type"], "welcome")

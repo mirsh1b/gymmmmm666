@@ -43,6 +43,9 @@ func _run() -> void:
 	check(net.npc_duel_actions.is_empty() and net.npc_owner=="guest","Authority change drops stale requests")
 	net.handle_packet({"type":"npc_roster","owner":"host","epoch":1,"sequence":99})
 	check(net.npc_owner=="guest","Stale authority cannot reclaim the world")
+	var accepted_revision:=net.npc_revision
+	net.handle_packet({"type":"npc_roster","owner":"host","epoch":2,"sequence":0})
+	check(net.npc_revision==accepted_revision and net.npc_owner=="guest","Duplicate world frame cannot overwrite authority")
 	# Old packets delivered after a newer lease/tombstone cannot resurrect actors.
 	net.handle_packet({"type":"arena_state","revision":8,"slots":[{},{}]})
 	net.handle_packet({"type":"arena_state","revision":7,"slots":[{"token":"old"},{}]})

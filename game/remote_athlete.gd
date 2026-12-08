@@ -22,6 +22,12 @@ var motion: Dictionary = {}
 var pose_interval := 0.0
 var pose_elapsed := 0.0
 var last_bench_weight := -1.0
+var remote_sample_ms := -1
+var remote_blend_elapsed := 0.0
+var remote_blend_duration := 0.085
+var remote_blend_from := Vector3.ZERO
+var remote_blend_yaw := 0.0
+var remote_blend_active := false
 
 func _ready() -> void:
 	actor = Athlete.new()
@@ -53,9 +59,27 @@ func set_outfit(value: Variant) -> void:
 		actor.anatomical_model.set_outfit(clean)
 
 func set_snapshot(value: Array, id: String) -> void:
+	var target:=Vector3(float(value[0]),float(value[1]),float(value[2]))
+	var yaw:=float(value[3])
 	if snapshot.is_empty():
-		position = Vector3(float(value[0]), float(value[1]), float(value[2]))
-		actor.rotation.y = float(value[3])
+		position=target
+		actor.rotation.y=yaw
+		remote_blend_active=false
+	elif not (npc and local_npc) and value!=snapshot:
+		var now:=Time.get_ticks_msec()
+		var nominal:=0.17 if npc else 0.085
+		var interval:=nominal if remote_sample_ms<0 else clampf(float(now-remote_sample_ms)*0.001,nominal*0.6,nominal*1.6)
+		remote_blend_duration=lerpf(remote_blend_duration,interval,0.35)
+		remote_sample_ms=now
+		remote_blend_from=position
+		remote_blend_yaw=actor.rotation.y
+		remote_blend_elapsed=0.0
+		# Mounting, falling and real teleports use the original pose path;
+		# locomotion samples are interpolated without speculative extrapolation.
+		remote_blend_active=int(value[4])==0 and int(snapshot[4])==0 and int(value[11])==0 and int(snapshot[11])==0 and position.distance_to(target)<=3.0
+	elif npc and local_npc:
+		remote_sample_ms=-1
+		remote_blend_active=false
 	snapshot = value
 	if npc:
 		return
@@ -93,6 +117,11 @@ func _process(dt: float) -> void:
 	if npc and local_npc:
 		position = desired
 		actor.rotation.y = float(snapshot[3])
+	elif remote_blend_active:
+		remote_blend_elapsed+=dt
+		var weight:=clampf(remote_blend_elapsed/maxf(0.01,remote_blend_duration),0.0,1.0)
+		position=remote_blend_from.lerp(desired,weight)
+		actor.rotation.y=lerp_angle(remote_blend_yaw,float(snapshot[3]),weight)
 	else:
 		position = desired if position.distance_to(desired) > 3.0 else position.lerp(desired, k)
 		actor.rotation.y = lerp_angle(actor.rotation.y, float(snapshot[3]), k)

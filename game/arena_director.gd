@@ -130,6 +130,8 @@ func request_player(id: int,mode: String) -> int:
 func release(slot: int) -> void:
 	if slot<0 or slot>=CAPACITY or slots[slot].is_empty():
 		return
+	if online() and str(slots[slot].get("owner",""))!=role():
+		return
 	if online():
 		var token:=str(slots[slot].token)
 		released_tokens[token]=true
@@ -215,7 +217,21 @@ func process_replies(dt: float) -> void:
 				clear_travel()
 			game.combat.tell("Арена занята или соперник уже в бою.")
 			continue
-		slots[slot]=reply.get("state",{}).duplicate(true)
+		var accepted: Dictionary=reply.get("state",{})
+		var token:=str(accepted.get("token",""))
+		var revision:=int(reply.get("revision",-1))
+		# A reply can arrive behind a newer lease snapshot (timeout/reassignment).
+		# Never start a bout from an already released or replaced token.
+		if token.is_empty() or str(accepted.get("owner",""))!=role() or (revision>=0 and net.arena_revision>=revision and str(net.arena_slots[slot].get("token",""))!=token):
+			if str(action.kind)=="npc":
+				clear_travel()
+			game.combat.tell("Ринг уже освобождён. Повтори вызов.")
+			continue
+		slots[slot]=accepted.duplicate(true)
+		# A reply is itself authoritative up to its revision, even if the
+		# following arena_state has not been consumed in this render frame.
+		if revision>=net.arena_revision:
+			net.arena_slots[slot]=accepted.duplicate(true)
 		if str(action.kind)=="player":
 			if not game.combat.start(int(action.ids[0]),str(action.mode),slot):
 				release(slot)
