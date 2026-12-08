@@ -69,6 +69,7 @@ var tree_panel: Control
 var tree_columns: HBoxContainer
 var last_t := false
 var records: Dictionary = {}
+var mastery: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var mastered: Array = [false, false, false, false, false, false, true, false, false, false]
 var station := -1
 var station_id := -1
@@ -266,7 +267,7 @@ func grip_load() -> float:
 func grip_step(dt: float, productive: bool) -> bool:
 	var load := grip_load()
 	var relative := load / maxf(grip_strength, 1.0)
-	grip_fatigue = minf(100.0, grip_fatigue + WorkoutPerformance.grip_cost(grip_strength, grip_endurance, load) * dt)
+	grip_fatigue = minf(100.0, grip_fatigue + WorkoutPerformance.grip_cost(grip_strength, grip_endurance, load) * dt * (1.0 - 0.12 * skill_ratio()))
 	if WorkoutPerformance.grip_ratio(grip_strength, grip_fatigue, load) < 1.0:
 		return false
 	if productive:
@@ -303,6 +304,12 @@ func power_work(dt: float, ratio: float, speed: float) -> void:
 	pending_power += dt * speed_factor * clampf((intensity - 0.22) / 0.50, 0.0, 1.0)
 	power_fatigue = minf(100.0, power_fatigue + dt * (1.3 + 3.2 * speed_factor) * intensity)
 
+func skill_ratio() -> float:
+	return Balance.mastery_ratio(float(mastery[exercise]))
+
+func credit_mastery() -> void:
+	mastery[exercise] = minf(100.0, float(mastery[exercise]) + Balance.mastery_gain(exercise))
+
 func consume(delta: float, w: Array, factor: float, productive: bool = false) -> void:
 	for i in range(6):
 		var load := float(w[i]) * factor * delta
@@ -320,7 +327,7 @@ func consume(delta: float, w: Array, factor: float, productive: bool = false) ->
 			cost *= 0.85
 		elif exercise == 6:
 			cost *= clampf(mass / maxf(bench_limit(), 1.0), 0.45, 1.8)
-		fatigue[i] = minf(100.0, float(fatigue[i]) + cost)
+		fatigue[i] = minf(100.0, float(fatigue[i]) + cost * (1.0 - 0.12 * skill_ratio()))
 		if fatigue[i] >= 75.0 and first_tired == -1:
 			first_tired = i
 
@@ -363,12 +370,13 @@ func credit_hold() -> void:
 	# Two continuous valid seconds are needed before any static stimulus.
 	if hold_time - credited_hold >= 2.0:
 		credit_work(1.6)
+		credit_mastery()
 		credited_hold = hold_time
 
 func control_attempt(w: Array, useful: bool) -> bool:
 	if control_cooldown > 0.0:
 		return false
-	control_cooldown = CONTROL_INTERVAL if useful else CONTROL_INTERVAL + 0.25
+	control_cooldown = CONTROL_INTERVAL * (1.0 - 0.15 * skill_ratio()) if useful else CONTROL_INTERVAL + 0.25
 	# Early corrections cost effort and occupy the timing window.
 	consume(0.10 if useful else 0.24, w, 0.55)
 	return useful
@@ -796,7 +804,7 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 		power_work(dt, ratio, maxf(velocity, 0.0))
 		# A strong athlete moves quickly without automatically losing form.
 		var strain := clampf(1.35 - ratio, 0.0, 0.65)
-		sway = clampf(sway + dt * (0.12 + strain * 0.60 + maxf(velocity - 1.6, 0.0) * 0.10), 0.0, 1.0)
+		sway = clampf(sway + dt * (0.12 + strain * 0.60 + maxf(velocity - 1.6, 0.0) * 0.10) * (1.0 - 0.20 * skill_ratio()), 0.0, 1.0)
 		consume(dt, w, (1.0 + (mass / 150.0 if exercise == 6 else mass / 65.0)) * (1.0 + sway * 0.40), true)
 		if exercise == 2 and not transitioned and height >= 0.43:
 			message = "Перекладина у груди — переход!"
@@ -809,6 +817,7 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 				if sway <= 0.84:
 					reps += 1
 					credit_work(3.2)
+					credit_mastery()
 					update_record(float(reps))
 				else:
 					discard_pending()
@@ -834,6 +843,7 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 				if technique >= 0.80 and sway <= 0.84:
 					reps += 1
 					credit_work(3.2)
+					credit_mastery()
 					update_record(float(reps))
 					message = "Чистый повтор!"
 				else:
@@ -872,7 +882,7 @@ func static_step(dt: float, effort: bool, tap: bool) -> void:
 	var tired := 0.0
 	for i in range(6):
 		tired = maxf(tired, float(fatigue[i]) * float(w[i]))
-	form -= dt * (0.035 + tired * 0.0025 + maxf(0.0, 1.0 - ratio) * 0.12)
+	form -= dt * (0.035 + tired * 0.0025 + maxf(0.0, 1.0 - ratio) * 0.12) * (1.0 - 0.20 * skill_ratio())
 	if tap and control_attempt(w, form > 0.65 and form <= 0.95):
 		form = minf(1.0, form + 0.12)
 		consume(0.18, w, 1.0)
@@ -1002,17 +1012,17 @@ func change_weight(direction: int) -> void:
 		return
 	finish_set()
 	if exercise == 6:
-		bench_weight = clampf(bench_weight + direction * 2.5, 20.0, 220.0)
+		bench_weight = clampf(bench_weight + direction * 2.5, 20.0, Balance.max_weight(6))
 		mass = bench_weight
 	else:
-		mass = clampf(mass + direction * 2.5, 0.0, 30.0)
+		mass = clampf(mass + direction * 2.5, 0.0, Balance.max_weight(exercise))
 	courtyard_audio.play_at("metal", athlete.position + Vector3(0,0.8,0), -9.0)
 	refresh_hud()
 
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 6, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
+	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 6, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1046,11 +1056,17 @@ func load_game() -> void:
 				recent_dose[i] = clampf(float(saved_dose[i]), 0.0, 48.0)
 		recent_grip = clampf(float(data.get("recent_grip", 0.0)), 0.0, 48.0)
 		recent_power = clampf(float(data.get("recent_power", 0.0)), 0.0, 48.0)
-		bench_weight = clampf(float(data.get("bench_weight", 50.0)), 20.0, 220.0)
+		bench_weight = clampf(float(data.get("bench_weight", 50.0)), 20.0, Balance.max_weight(6))
 		if data.get("mastered", []) is Array:
 			for i in range(mini(10, data.get("mastered", []).size())):
 				mastered[i] = bool(data["mastered"][i])
 		mastered[6] = true
+		var saved_mastery: Variant = data.get("mastery", [])
+		if saved_mastery is Array and saved_mastery.size() == 10:
+			for i in range(10):
+				var value: Variant = saved_mastery[i]
+				if (value is int or value is float) and is_finite(float(value)):
+					mastery[i] = clampf(float(value), 0.0, 100.0)
 		if not data.has("growth"):
 			for i in range(6):
 				growth[i] = clampf((float(strength[i]) - 30.0) / 110.0, 0.0, 1.0)
@@ -1417,7 +1433,7 @@ func refresh_hud() -> void:
 	if uses_grip() and WorkoutPerformance.grip_ratio(grip_strength, grip_fatigue, grip_load()) < 1.12:
 		grip_text = "ХВАТ НА ПРЕДЕЛЕ!"
 	var tempo := " · Подъём: %.2f с" % last_ascent_time if last_ascent_time > 0.0 else ""
-	motion_label.text = grip_text + " · Взрывной запас: %.0f%%" % (100.0 - power_fatigue) + tempo
+	motion_label.text = grip_text + " · Взрывной запас: %.0f%%" % (100.0 - power_fatigue) + tempo + " · Мастерство: %d%%" % roundi(float(mastery[exercise]))
 	rest_button.text = "Прервать отдых" if resting else "Отдых"
 	hint.text = HINTS[exercise] if mounted else "F2 — осмотр тела. E — снаряд / шкафчик. J — дневник. T — прогресс."
 	goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
@@ -1443,7 +1459,7 @@ func refresh_hud() -> void:
 	interact_button.disabled = not mounted and station_distance() > 1.65
 	weight_text.text = ("Жилет +%.1f кг" % mass if exercise == 1 else ("Пояс +%.1f кг" % mass if exercise == 5 else "%.1f кг" % mass)) if weight_available() else "Вес закрыт"
 	minus.disabled = exercise >= 7 or not weight_available() or mass <= (20.0 if exercise == 6 else 0.0)
-	plus.disabled = exercise >= 7 or not weight_available() or mass >= (220.0 if exercise == 6 else 30.0)
+	plus.disabled = exercise >= 7 or not weight_available() or mass >= Balance.max_weight(exercise)
 	if exercise == 6:
 		goal.text = "Максимум ≈ %.0f кг\nЦель: 200 кг · %.1f мин" % [bench_limit(), total_training / 60.0]
 	for i in range(10):
@@ -1501,6 +1517,7 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 			sway = 0.0
 			reps += 1
 			credit_work(3.2)
+			credit_mastery()
 			update_record(float(reps))
 			athlete.rotation.y = PI if exercise == 7 else 0.0
 			message = "Чистый захват!"

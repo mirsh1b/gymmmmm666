@@ -34,6 +34,7 @@ var return_time: float = 0.0
 var return_mode: int = -1
 var return_grip: int = 0
 var plate_signature := -1.0
+var hanging_signature := -1.0
 var vest: Node3D
 var vest_blocks: Array[MeshInstance3D] = []
 
@@ -139,23 +140,23 @@ func _ready() -> void:
 	add_child(vest)
 	var fabric := MeshInstance3D.new()
 	var fabric_mesh := BoxMesh.new()
-	fabric_mesh.size = Vector3(0.30, 0.27, 0.18)
+	fabric_mesh.size = Vector3(0.32, 0.32, 0.18)
 	fabric.mesh = fabric_mesh
 	var fabric_material := StandardMaterial3D.new()
 	fabric_material.albedo_color = Color("#171c21")
 	fabric.material_override = fabric_material
 	vest.add_child(fabric)
 	for side in [-1, 1]:
-		for i in range(6):
+		for i in range(10):
 			var block := MeshInstance3D.new()
 			var b := BoxMesh.new()
-			b.size = Vector3(0.13, 0.075, 0.045)
+			b.size = Vector3(0.13, 0.055, 0.050)
 			block.mesh = b
 			var mat := StandardMaterial3D.new()
 			mat.albedo_color = Color("#252b32") if i % 2 == 0 else Color("#424b52")
 			block.material_override = mat
 			vest.add_child(block)
-			block.position = Vector3(float(side)*0.073, 0.12 - float(i % 3)*0.082, -0.10 if i < 3 else 0.10)
+			block.position = Vector3(float(side)*0.073, 0.12 - float(floori(float(i) / 2.0))*0.065, -0.115 if i % 2 == 0 else 0.115)
 			vest_blocks.append(block)
 	vest.visible = false
 	weight_label = Label3D.new()
@@ -554,7 +555,10 @@ func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: boo
 	vest.visible = ex == 1 and mass > 0.0
 	if vest.visible:
 		for i in range(vest_blocks.size()):
-			vest_blocks[i].visible = (i % 6) < ceili(mass / 5.0)
+			var portion := clampf(mass - float(i % 10) * 5.0, 0.0, 5.0)
+			vest_blocks[i].visible = portion > 0.0
+			vest_blocks[i].scale.z = portion / 5.0 if portion > 0.0 else 1.0
+			vest_blocks[i].position.z = (-1.0 if i % 2 == 0 else 1.0) * (0.09 + 0.025 * vest_blocks[i].scale.z)
 	parts["belt"].visible = hanging.visible
 	weight_label.visible = false
 	if bar.visible:
@@ -567,13 +571,40 @@ func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: boo
 		weight_label.text = "%.1f кг" % mass
 	elif hanging.visible:
 		joint("belt", hip, Vector3(0.33, 0.09, 0.24))
-		hanging.position = hip + Vector3(0, -0.24, -0.12)
-		for i in range(hang_plates.size()):
-			hang_plates[i].visible = i < ceili(mass / 5.0)
-			var portion := clampf(mass - i * 5.0, 0.0, 5.0)
-			hang_plates[i].scale = Vector3(0.75 + 0.25 * portion / 5.0, 1.0, 0.75 + 0.25 * portion / 5.0)
+		hanging.position = hip + Vector3(0, -0.27, -0.20)
+		if absf(hanging_signature - mass) > 0.01:
+			hanging_signature = mass
+			layout_hanging_plates(mass)
 		weight_label.position = hanging.position + Vector3(0, -0.18, 0)
 		weight_label.text = "+%.1f кг" % mass
+
+# Compact belt plates use denominations that sum to the added load.
+func layout_hanging_plates(total: float) -> void:
+	var remaining := maxf(total, 0.0)
+	var denominations := [25.0, 20.0, 15.0, 10.0, 5.0, 2.5]
+	var radii := [0.175, 0.16, 0.145, 0.13, 0.10, 0.075]
+	var widths := [0.055, 0.048, 0.043, 0.034, 0.025, 0.018]
+	var colors := [Color("#c34338"), Color("#365caa"), Color("#d3ae3a"), Color("#367c58"), Color("#e0e0d9"), Color("#414951")]
+	var stack: Array[int] = []
+	for k in range(denominations.size()):
+		while remaining + 0.001 >= float(denominations[k]):
+			stack.append(k)
+			remaining -= float(denominations[k])
+	var cursor := 0.025
+	for i in range(hang_plates.size()):
+		var plate := hang_plates[i]
+		plate.visible = i < stack.size()
+		if plate.visible:
+			var k := stack[i]
+			var mesh := plate.mesh as CylinderMesh
+			mesh.top_radius = float(radii[k])
+			mesh.bottom_radius = float(radii[k])
+			mesh.height = float(widths[k])
+			var mat := plate.material_override as StandardMaterial3D
+			mat.albedo_color = colors[k]
+			plate.position.z = -(cursor + mesh.height * 0.5)
+			cursor += mesh.height + 0.004
+	chain.position.z = -cursor * 0.5
 
 # Standard plate combinations per side; every 2.5 kg increment changes the stack.
 func layout_plates(total: float) -> void:

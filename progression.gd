@@ -1,4 +1,5 @@
 extends RefCounted
+const Balance = preload("res://training_balance.gd")
 # Achievement targets are independent of equipment unlocks and training rewards.
 # Node: [id, title, exercise, kg (total for bench), target, recommended prerequisites].
 # All targets describe a single clean set or a continuous clean hold.
@@ -68,7 +69,7 @@ static func best(records: Dictionary, ex: int, kg: float) -> float:
 			continue
 		var recorded_kg := float(int(pieces[1])) / 2.0
 		# Ignore impossible loads; legacy two-part keys remain supported.
-		if recorded_kg < 0.0 or recorded_kg > (220.0 if ex == 6 else 30.0):
+		if recorded_kg < 0.0 or recorded_kg > Balance.max_weight(ex):
 			continue
 		if ex == 6 and recorded_kg < 20.0:
 			continue

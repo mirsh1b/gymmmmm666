@@ -1,6 +1,7 @@
 extends SceneTree
 const Game = preload("res://game.gd")
 const Layout = preload("res://station_layout.gd")
+const Balance = preload("res://training_balance.gd")
 var failures := 0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -37,6 +38,47 @@ func _run() -> void:
 	check(Layout.blocked(Layout.center(3)+Vector3(1.22,0,0)), "Second bar posts are solid")
 	g.yard.update_bench_racks([2,5])
 	check(not g.yard.rack_bars[0].visible and not g.yard.rack_bars[1].visible, "Both benches can be occupied")
+	# Skill is local, capped and credited only by clean units.
+	g.exercise = 0
+	g.mastery.fill(0.0)
+	g.reset_set()
+	g.consume(0.5, g.weights(), 1.0, true)
+	check(float(g.mastery[0]) == 0.0, "Partial effort grants no mastery")
+	g.credit_mastery()
+	check(float(g.mastery[0]) == 1.0 and float(g.mastery[1]) == 0.0, "Mastery is specific to the exercise")
+	for i in range(120):
+		g.credit_mastery()
+	check(float(g.mastery[0]) == 100.0, "Mastery is capped")
+	g.exercise = 3
+	g.hold_time = 1.0
+	g.credit_hold()
+	check(float(g.mastery[3]) == 0.0, "Short hold grants no mastery")
+	g.hold_time = 2.0
+	g.credit_hold()
+	g.credit_hold()
+	check(float(g.mastery[3]) == 1.0, "Continuous hold credits mastery once per two seconds")
+	check(Balance.max_weight(0) == 80.0 and Balance.max_weight(1) == 50.0 and Balance.max_weight(6) == 300.0, "Extended weight limits")
+	var actor = g.athlete
+	actor.show_weights(0, 80.0, Vector3(0,1.3,0), Vector3.ZERO, false)
+	var hanging_count := 0
+	for plate in actor.hang_plates:
+		if plate.visible:
+			hanging_count += 1
+	check(hanging_count == 4, "80 kg belt shows three 25 kg plates and one 5 kg")
+	actor.show_weights(1, 50.0, Vector3.ZERO, Vector3.ZERO, false)
+	var vest_count := 0
+	for block in actor.vest_blocks:
+		if block.visible:
+			vest_count += 1
+	check(vest_count == 20, "50 kg vest shows all 20 weight pockets")
+	actor.show_weights(6, 300.0, Vector3.ZERO, Vector3.ZERO, false)
+	var bench_count := 0
+	for plate in actor.plates:
+		if plate.visible:
+			bench_count += 1
+			var mesh := plate.mesh as CylinderMesh
+			check(absf(plate.position.x) + mesh.height * 0.5 <= 1.21, "Plate fits the bar sleeve")
+	check(bench_count == 12, "300 kg bench uses six actual plates per side")
 	g.queue_free()
 	await process_frame
 	if failures == 0:

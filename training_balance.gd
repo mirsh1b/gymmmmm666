@@ -38,3 +38,17 @@ static func attribute_gain(current: float, base: float, dose: float, rate: float
 static func dose_decay(current: float, dt: float) -> float:
 	# Recover adaptation capacity gradually during play, not by reload.
 	return maxf(0.0, current - dt * 0.075)
+
+# Exercise-specific skill: 100 clean reps, 200 seconds of holds, or 20 tricks.
+static func mastery_gain(exercise: int) -> float:
+	return 5.0 if exercise in [7, 8] else 1.0
+
+static func mastery_ratio(points: float) -> float:
+	return clampf(points / 100.0, 0.0, 1.0)
+
+static func max_weight(exercise: int) -> float:
+	match exercise:
+		0, 2, 5: return 80.0
+		1, 3, 4: return 50.0
+		6: return 300.0
+		_: return 0.0

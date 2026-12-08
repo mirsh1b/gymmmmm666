@@ -1,4 +1,5 @@
 extends Control
+const Balance = preload("res://training_balance.gd")
 # A read-only view over the existing record dictionary. No separate save.
 const EXERCISES = ["Подтягивания", "Отжимания", "Выход силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис"]
 const GRIPS = ["Обычный хват", "Широкий хват", "Обратный хват"]
@@ -16,6 +17,8 @@ static func record_rows(records: Dictionary) -> Array:
 		var ex := int(pieces[0])
 		var half_kg := int(pieces[1])
 		if ex < 0 or ex >= EXERCISES.size() or half_kg < 0:
+			continue
+		if float(half_kg) / 2.0 > Balance.max_weight(ex) or (ex == 6 and half_kg < 40):
 			continue
 		var grip_id := 0
 		if ex == 0 and pieces.size() >= 3:

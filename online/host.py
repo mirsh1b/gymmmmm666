@@ -62,6 +62,10 @@ def valid_save(data: object) -> bool:
                   "grip_fatigue", "explosive_power", "power_fatigue", "recent_grip", "recent_power"):
         if field in data and not number(data[field], 0, 1e9):
             return False
+    if "mastery" in data:
+        a = data["mastery"]
+        if not isinstance(a, list) or len(a) != 10 or not all(number(v, 0, 100) for v in a):
+            return False
     records = data.get("records", {})
     return isinstance(records, dict) and len(records) <= 1500 and all(
         isinstance(k, str) and len(k) <= 40 and number(v, 0, 1e7) for k, v in records.items())
@@ -74,7 +78,7 @@ def clean_state(s: object) -> list | None:
         return None
     bounds = {0: (-14, 14), 1: (-3, 5), 2: (-11, 14), 3: (-20, 20),
               4: (0, 1), 5: (0, 9), 6: (0, 1), 7: (0, 1),
-              8: (0, 1), 9: (0, 220), 10: (0, 2), 11: (0, 1),
+              8: (0, 1), 9: (0, 300), 10: (0, 2), 11: (0, 1),
               12: (0, 1), 14: (0, 100), 15: (-1, 1), 16: (0, 4),
               17: (0, 100000), 18: (0, 100000)}
     if not all(number(s[i], *bound) for i, bound in bounds.items()):
