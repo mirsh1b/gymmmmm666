@@ -37,3 +37,7 @@ Ultra на Forward+: все фонари района, до 12 фонарей с
 ## Размер окна
 
 В настройках ПК выберите «Оконный» и «Разрешение окна»: 1280×960 или 1920×1080. Размер сохраняется между запусками; при недостаточной рабочей области монитора окно пропорционально уменьшается. Alt+Enter / F11 переключают полноэкранный режим, не сбрасывая выбранный размер окна. Внутренний интерфейс сохраняет базовый холст Full HD и масштаб 85%.
+
+## Automatic Windows updates
+
+Download the complete latest release ZIP once from https://github.com/mirsh1b/gymmmmm666/releases/latest/download/DVOR-Windows-x64.zip and extract into a writable folder. Start Dvor.exe normally. The game checks the published Windows release on the offline main menu and offers an update when a newer build is available. The separate bundled DvorUpdater.exe checks the archive digest and updates the game and server together, then restarts the game. Keep version.txt, build_number.txt, Dvor.pck and DvorUpdater.exe beside Dvor.exe. No Python or Godot installation is required. Saves and host world data under user:// are not replaced. Close both players' game sessions before updating; both players must use the same release. If GitHub is unavailable, the installed game remains usable. Failed builds are not published as updates. The public release link becomes available only after the first successful publication.
