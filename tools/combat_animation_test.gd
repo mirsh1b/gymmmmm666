@@ -2,6 +2,7 @@ extends SceneTree
 const F = preload("res://combat_fighter.gd")
 const Pose = preload("res://combat_animation.gd")
 const Athlete = preload("res://athlete.gd")
+const AudiencePose=preload("res://arena_audience_pose.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -32,6 +33,18 @@ func _run() -> void:
 	Pose.reaction_layer(head_hit,Vector3.BACK,"head",1.0)
 	Pose.reaction_layer(body_hit,Vector3.BACK,"body",1.0)
 	check(Vector3(head_hit.head).distance_to(Vector3(body_hit.head))>0.04,"Distinct contact-zone reactions")
+	var audience_start:=Pose.stance(0.0,0.0,Vector3.ZERO,0.0)
+	var audience_mid:=audience_start.duplicate(true)
+	var audience_end:=audience_start.duplicate(true)
+	var audience_duration: float=AudiencePose.duration(2)
+	AudiencePose.apply(audience_start,"cheer",2,audience_duration)
+	AudiencePose.apply(audience_mid,"cheer",2,audience_duration*0.5)
+	AudiencePose.apply(audience_end,"cheer",2,0.0)
+	check(Vector3(audience_start.hands[0]).is_equal_approx(Vector3(audience_end.hands[0])),"Spectator emote fades at both endpoints")
+	check(Vector3(audience_mid.hands[0]).distance_to(Vector3(audience_start.hands[0]))>0.10,"Spectator gesture is visible during the event")
+	check(AudiencePose.duration(0)!=AudiencePose.duration(4),"Spectators have individual gesture durations")
+	check(AudiencePose.focus([[0,1.0,2.0,0.0],[1,1.0,0.0,0.0]],Vector3.ZERO).is_equal_approx(Vector3(1,0,1)),"Spectator follows the actual fight midpoint")
+	check(AudiencePose.focus([[0,50.0,50.0,0.0]],Vector3.ZERO)==Vector3.ZERO,"Invalid spectator focus falls back to ring center")
 	var actor := Athlete.new()
 	root.add_child(actor)
 	var fighter := F.new()

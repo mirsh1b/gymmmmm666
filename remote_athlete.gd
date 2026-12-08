@@ -1,5 +1,6 @@
 extends Node3D
 const Athlete = preload("res://athlete.gd")
+const AudiencePose=preload("res://arena_audience_pose.gd")
 var actor: Athlete
 var tag: Label3D
 var speech_tag: Label3D
@@ -303,20 +304,13 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 		"watch","spectate","arena_watch":
 			target.hands=[Vector3(-0.15,1.08,-0.13),Vector3(0.15,1.06,-0.13)]
 			head_turn=0.08*wave
-			if int(social_state.get("arena_ring",-1))>=0 and float(social_state.get("arena_emote_left",0.0))>0.0:
-				var t: float=2.2-float(social_state.arena_emote_left)
-				match str(social_state.get("arena_emote","")):
-					"clap":
-						var spread:=0.045+0.12*absf(sin(t*11.0))
-						target.hands=[Vector3(-spread,1.39,-0.33),Vector3(spread,1.39,-0.33)]
-					"cheer":
-						target.hands=[Vector3(-0.34,1.73+0.10*sin(t*8.0),-0.18),Vector3(0.34,1.75+0.09*cos(t*8.0),-0.18)]
-					"raise":
-						target.hands[1]=Vector3(0.34,1.83+0.07*sin(t*9.0),-0.10)
-					"surprise":
-						target.hands=[Vector3(-0.17,1.65,-0.17),Vector3(0.17,1.65,-0.17)]
-					"tense":
-						target.hands=[Vector3(-0.20,1.27,-0.31),Vector3(0.19,1.30,-0.30)]
+			if int(social_state.get("arena_ring",-1))>=0:
+				AudiencePose.apply(target,str(social_state.get("arena_emote","")),npc_identity,float(social_state.get("arena_emote_left",0.0)))
+				# Ease between gestures even when an important event interrupts
+				# the previous gesture. Use the already displayed hand targets.
+				if actor.motion_mode==-9 and actor.last_pose.has("hands"):
+					for i in range(2):
+						target.hands[i]=Vector3(actor.last_pose.hands[i]).lerp(Vector3(target.hands[i]),1.0-exp(-maxf(dt,0.0)*15.0))
 		"shadowbox":
 			var tempo:=fposmod(elapsed*(0.72+float(npc_identity%3)*0.07),1.0)
 			var strike:=sin(PI*clampf((tempo-0.08)/0.70,0.0,1.0))

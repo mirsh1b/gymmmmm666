@@ -11,3 +11,5 @@ Regression additions in tools/combat_animation_test.gd check signatures, tired p
 - Weighted center of mass uses all 15 particles. Passive bodies retain bounded incoming velocity and torque; mass-weighted links, passive collision constraints, floor friction and sleeping are exercised in all renderer modes. Desktop keeps extra solver passes.
 - Existing combat contact and real-rig regression scripts now include stature, per-hand partner isolation, root spacing and inertia checks.
 - Godot is not available in the editing container. Initial GitHub Actions runs failed before logs were available; actual rendering and regression results remain unverified.
+
+Spectator gestures have eased entry/exit, individual timing and side preferences, and smooth hand transitions during event interruption. Spectator yaw follows the actual positions in the existing arena pose frames, rather than staring only at the ring center. Existing seat, route, speech and server lease behavior is retained.
