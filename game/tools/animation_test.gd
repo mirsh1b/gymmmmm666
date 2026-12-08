@@ -622,6 +622,9 @@ func _run() -> void:
 	# A small network/world correction during a planted pivot used to leave
 	# TurnMotion holding world-space anchors at the old location. Re-seed
 	# both foot contacts before the next stance/swing transition.
+	# Directional-gait stress above must not leak its local input into this
+	# independent forward-only root-correction regression.
+	a.set_gait_direction(Vector2(0.0,-1.0))
 	a.position=Vector3.ZERO
 	a.rotation=Vector3.ZERO
 	a.walk(0.0,0.0,growth)
