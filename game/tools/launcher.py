@@ -57,7 +57,11 @@ def write_health(root: Path, status: str, game_pid: int = 0, log_path: Path | No
     if log_path and log_path.exists():
         log_mtime = log_path.stat().st_mtime
         try:
-            lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            with log_path.open("rb") as stream:
+                stream.seek(0, os.SEEK_END)
+                length = stream.tell()
+                stream.seek(max(0, length - 1024 * 1024))
+                lines = stream.read().decode("utf-8", errors="replace").splitlines()
             errors = [line[-400:] for line in lines if any(m in line for m in ERROR_MARKERS)][-20:]
         except OSError:
             pass
