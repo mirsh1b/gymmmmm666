@@ -50,6 +50,9 @@ var slip_time := 0.0
 var effort_controls: Control
 var free_controls: Control
 var weight_row: Control
+var preview_button: Button
+var preview_full := false
+const PREVIEW_GROWTH = [1.0,1.0,1.0,1.0,1.0,1.0]
 var growth: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var grip := 0
 var mounted := false
@@ -272,9 +275,11 @@ func walk_step(dt: float) -> void:
 		else:
 			speed = 0.0
 		athlete.rotation.y = lerp_angle(athlete.rotation.y, atan2(-direction.x, -direction.z), minf(dt * 14.0, 1.0))
-	athlete.walk(dt, speed, growth)
+	athlete.walk(dt, speed, PREVIEW_GROWTH if preview_full and athlete.position.distance_to(yard.scale_position) < 0.28 else growth)
 	yard.target = athlete.position + Vector3(0, 1.14, 0)
 	scale_active = athlete.position.distance_to(yard.scale_position) < 0.28
+	if not scale_active:
+		preview_full = false
 	var near := nearest_station()
 	if toast_time > 0.0:
 		toast_time = maxf(0.0, toast_time - dt)
@@ -577,10 +582,13 @@ func change_grip() -> void:
 	grip = (grip + 1) % 3
 	message = "Хват: " + GRIPS[grip]
 
+func weight_available() -> bool:
+	return exercise in [1,5,6] or (exercise < 7 and bool(mastered[exercise]))
+
 func change_weight(direction: int) -> void:
-	if exercise >= 7:
+	if not mounted or exercise >= 7:
 		return
-	if not mastered[exercise] and exercise != 6:
+	if not weight_available():
 		message = "Сначала освой упражнение без веса."
 		return
 	finish_set()
@@ -709,6 +717,7 @@ func build_hud() -> void:
 	right_panel = right.get_parent() as Control
 	label(right, "СТАТИСТИКА / ВЕСЫ", 19)
 	body_label = label(right, "", 21)
+	preview_button = button(right, "Примерка модели 100 кг", toggle_model_preview)
 	label(right, "Сила / выносливость · рост %\nПолосы — усталость", 12)
 	for i in range(6):
 		stats.append(label(right, "", 14))
@@ -766,7 +775,8 @@ func refresh_hud() -> void:
 	status.text = message
 	hint.text = HINTS[exercise] if mounted else "Подойди к снаряду и нажми E. Весы показывают массу и мышцы."
 	goal.text = ("Цель: чистый выход силой" if not mastered[2] else "Выход силой освоен!") + "\nТренировка: %.1f мин" % (total_training / 60.0)
-	body_label.text = "178 см  /  %.1f кг\nПадения: %d" % [body_mass(), deaths]
+	body_label.text = ("ПРЕВЬЮ · 178 см / 100 кг\nТвой вес: %.1f кг" % body_mass()) if preview_full else ("178 см  /  %.1f кг\nПадения: %d" % [body_mass(), deaths])
+	preview_button.text = "Вернуть текущую модель" if preview_full else "Примерка модели 100 кг"
 	left_panel.visible = mounted and death_time <= 0.0
 	right_panel.visible = scale_active and not mounted and death_time <= 0.0
 	counter.visible = mounted
@@ -782,9 +792,9 @@ func refresh_hud() -> void:
 	grip_button.disabled = exercise != 0
 	interact_button.text = "Слезть / встать [E]" if mounted else "Занять положение [E]"
 	interact_button.disabled = not mounted and station_distance() > 1.65
-	weight_text.text = "%.1f кг" % mass if mastered[exercise] else "Вес закрыт"
-	minus.disabled = exercise >= 7 or not mastered[exercise] or mass <= (20.0 if exercise == 6 else 0.0)
-	plus.disabled = exercise >= 7 or not mastered[exercise] or mass >= (220.0 if exercise == 6 else 30.0)
+	weight_text.text = ("Жилет +%.1f кг" % mass if exercise == 1 else ("Пояс +%.1f кг" % mass if exercise == 5 else "%.1f кг" % mass)) if weight_available() else "Вес закрыт"
+	minus.disabled = exercise >= 7 or not weight_available() or mass <= (20.0 if exercise == 6 else 0.0)
+	plus.disabled = exercise >= 7 or not weight_available() or mass >= (220.0 if exercise == 6 else 30.0)
 	if exercise == 6:
 		goal.text = "Максимум ≈ %.0f кг\nЦель: 200 кг · %.1f мин" % [bench_limit(), total_training / 60.0]
 	for i in range(10):
@@ -896,3 +906,8 @@ func slip_step(dt: float) -> void:
 	yard.target = athlete.position + Vector3(0, 1.2, 0)
 	message = toast
 	refresh_hud()
+
+func toggle_model_preview() -> void:
+	if scale_active and not mounted:
+		preview_full = not preview_full
+		refresh_hud()
