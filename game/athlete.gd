@@ -620,9 +620,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var hands: Array = []
 	var pitches: Array = []
 	var foot_yaws: Array = []
-	var across_axis: Vector2=Vector2(-gait_direction.y,gait_direction.x)
-	if across_axis.x < -0.0001 or (absf(across_axis.x)<=0.0001 and across_axis.y<0.0):
-		across_axis=-across_axis
+	# Keep left/right foot identity stable through a 180-degree change of travel.
+	# Forward/back uses the body-right axis; a side shuffle gradually staggers
+	# the feet along the body-forward axis instead of crossing the legs.
+	var across_axis: Vector2=Vector2(1.0-side_weight,side_weight).normalized()
 	var travel_yaw: float=atan2(-gait_direction.x,-gait_direction.y)
 	var arm_poles: Array = []
 	var hand_axes: Array = []
