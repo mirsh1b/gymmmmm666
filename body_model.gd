@@ -8,6 +8,8 @@ var loaded: bool = false
 var rig: Skeleton3D
 var body: MeshInstance3D
 const Subdivision=preload("res://physique_subdivision.gd")
+const Traits=preload("res://physique_traits.gd")
+static var shared_skin_microdetail: Texture2D
 var source_body_mesh: ArrayMesh
 var high_geometry:=false
 var skin_quality:=2
@@ -276,6 +278,10 @@ func apply_skin_quality(detail: int, veins: bool) -> void:
 	mat.set_shader_parameter("detail_level",clampi(detail,0,3))
 	mat.set_shader_parameter("veins_enabled",veins)
 	skin_quality=clampi(detail,0,3)
+	if skin_quality>=3:
+		if shared_skin_microdetail==null:
+			shared_skin_microdetail=load("res://assets/body/skin_microdetail.tres") as Texture2D
+		mat.set_shader_parameter("skin_micro_map",shared_skin_microdetail)
 	if is_instance_valid(source_body_mesh):
 		assign_body_mesh(source_body_mesh)
 
@@ -311,12 +317,18 @@ func set_face_identity(id: int) -> void:
 	face_identity=next
 	face_profile=NpcFaces.profile(next)
 	last_growth.clear()
+	refresh_shape_traits()
 	if not material_slots.is_empty():
 		var mat: ShaderMaterial=material_slots[0]
 		mat.set_shader_parameter("beard_style",int(face_profile[7]))
 		mat.set_shader_parameter("beard_color",NpcFaces.HAIR_COLORS[int(face_profile[8])])
 	if is_instance_valid(head_accessories):
 		head_accessories.set_face_identity(next)
+
+func refresh_shape_traits() -> void:
+	if not material_slots.is_empty():
+		var mat: ShaderMaterial=material_slots[0]
+		mat.set_shader_parameter("shape_traits",Traits.for_identity(face_identity,stature))
 
 func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	if identity>=0:
@@ -325,6 +337,7 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	if next==physique:
 		return
 	physique=next
+	refresh_shape_traits()
 	if not material_slots.is_empty():
 		var mat: ShaderMaterial=material_slots[0]
 		mat.set_shader_parameter("skin_filter",Physique.TONES[int(physique.tone)])
@@ -503,6 +516,7 @@ func set_stature(value: float) -> void:
 		stature=next
 		radius_density=pow(stature,-1.5)
 		last_growth.clear()
+		refresh_shape_traits()
 
 # At fixed mass and similar body composition the cross-sectional area
 # varies inversely with height; local coordinates are also scaled by height.
