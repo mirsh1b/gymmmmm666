@@ -301,14 +301,17 @@ class World:
     async def npc_leave(self, role: str) -> None:
         self.npc_members.discard(role)
         if self.npc_owner == role:
-            self.save_npcs()
+            try:
+                self.save_npcs()
+            except OSError as exc:
+                print("World checkpoint save failed:",exc,flush=True)
             self.npc_owner = next((r for r in ROLES if r in self.npc_members), "")
             self.npc_epoch += 1
             self.npc_sequence = 0
             await self.broadcast(self.npc_packet())
 
     async def socket(self, request: web.Request) -> web.WebSocketResponse:
-        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=128_000, compress=False)
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=524_288, compress=False)
         await ws.prepare(request)
         role = None
         claimed = False
@@ -360,7 +363,7 @@ class World:
                         if state is not None:
                             last_state = now
                             station = station_for(state,data.get("station"))
-                            if station >= 0 and station in (sid for other,sid in self.player_stations.items() if other != role):
+                            if station >= 0 and (station in (sid for other,sid in self.player_stations.items() if other != role) or (station != self.player_stations.get(role,-1) and station in self.npc_stations)):
                                 await ws.send_json({"type":"station_denied","station":station})
                                 continue
                             self.player_stations[role] = station
