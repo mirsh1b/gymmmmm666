@@ -21,6 +21,8 @@ var age := 0.0
 var duration := 0.0
 var contact := 0.0
 var emitted := false
+var physical_hits := 0
+var physical_resolved := false
 var health := 100.0
 var max_health := 100.0
 var stamina := 100.0
@@ -107,6 +109,8 @@ func configure(p: Dictionary) -> void:
 	duration = 0.0
 	contact = 0.0
 	emitted = false
+	physical_hits=0
+	physical_resolved=false
 	guarding = false
 	regen_delay = 0.0
 	side = 1
@@ -145,6 +149,8 @@ func begin(action: int) -> bool:
 	state = action
 	age = 0.0
 	emitted = false
+	physical_hits=0
+	physical_resolved=false
 	duration = (0.50 if action==QUICK else (0.88 if action==HEAVY else FINISH_LENGTH if action==FINISH else 0.48))/speed_scale
 	contact = duration*float(FINISH_CUES[-1]) if action==FINISH else (0.19 if action==QUICK else 0.38)/speed_scale
 	if action==QUICK:
@@ -207,10 +213,10 @@ static func in_range(origin: Vector3, yaw: float, target: Vector3, action: int) 
 	return offset.length()<=reach and offset.length()>0.01 and Vector3.FORWARD.rotated(Vector3.UP,yaw).dot(offset.normalized())>=0.58
 
 # The return value is for audiovisual feedback: miss/dodge/block/hit/ko.
-func receive(amount: float, heavy: bool, facing: bool = true) -> String:
+func receive(amount: float, heavy: bool, facing: bool = true, physical: bool = false) -> String:
 	if state in [KO,DOWN,GETUP] or amount<=0.0:
 		return "miss"
-	if evading():
+	if evading() and not physical:
 		return "dodge"
 	var blocked := guarding and facing
 	var was_guarded:=blocked

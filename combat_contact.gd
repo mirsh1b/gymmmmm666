@@ -73,7 +73,7 @@ static func sweep(p0: Vector3,p1: Vector3,a0: Vector3,a1: Vector3,b0: Vector3,b1
 
 static func active_window(action: int,contact: float,duration: float) -> Vector2:
 	if action==F.FINISH:
-		return Vector2(contact-duration*0.065,contact+duration*0.045)
+		return Vector2(contact-duration*0.045,contact+duration*0.045)
 	return Vector2(contact*0.57,contact+(duration-contact)*0.21)
 
 static func query(before: Dictionary,after: Dictionary,def_before: Dictionary,def_after: Dictionary,side: int,action: int,age0: float,age1: float,contact: float,duration: float,dt: float) -> Dictionary:
@@ -119,6 +119,23 @@ static func query(before: Dictionary,after: Dictionary,def_before: Dictionary,de
 	return best
 
 static func action_info(fighter) -> Dictionary:
-	if fighter.state not in [F.QUICK,F.HEAVY,F.FINISH]:
+	if fighter.state not in [F.QUICK,F.HEAVY,F.FINISH] or fighter.physical_resolved:
 		return {}
-	return {"action":fighter.state,"age":fighter.age,"contact":fighter.contact,"duration":fighter.duration,"side":0 if fighter.state==F.QUICK and fighter.side<0 else 1}
+	return {"action":fighter.state,"age":fighter.age,"contact":fighter.contact,"duration":fighter.duration,"mask":fighter.physical_hits,"side":0 if fighter.state==F.QUICK and fighter.side<0 else 1}
+
+static func contacts(info: Dictionary,old: Dictionary,current: Dictionary,target_old: Dictionary,target: Dictionary,dt: float) -> Array:
+	var result: Array=[]
+	if info.is_empty():
+		return result
+	var action:=int(info.action)
+	var count:=F.FINISH_CUES.size() if action==F.FINISH else 1
+	for i in range(count):
+		if (int(info.mask)&(1<<i))!=0:
+			continue
+		var cue:=float(info.duration)*float(F.FINISH_CUES[i]) if action==F.FINISH else float(info.contact)
+		var side:=1-i%2 if action==F.FINISH else int(info.side)
+		var found:=query(old,current,target_old,target,side,action,float(info.age),float(info.age)+dt,cue,float(info.duration),dt)
+		if not found.is_empty():
+			found.index=i
+			result.append(found)
+	return result

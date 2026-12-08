@@ -48,6 +48,11 @@ jobs:
           set -o pipefail
           Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_league_test.gd 2>&1 | tee /tmp/league.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/league.log; then exit 1; fi
+      - name: Continuous fist collision tests
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_contact_test.gd 2>&1 | tee /tmp/contact.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/contact.log; then exit 1; fi
       - name: Combat world integration
         run: |
           set -o pipefail
