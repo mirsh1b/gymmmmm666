@@ -868,12 +868,23 @@ func bench_mount_targets(from: Dictionary,to: Dictionary,progress: float,style: 
 		return from
 	if p>=0.99999:
 		return to
-	var id:=posmod(style,4)
-	var mid_fraction: float=[0.42,0.46,0.38,0.52][id]
-	var split: float=[0.52,0.58,0.43,0.55][id]
+	var id: int=style%4
+	var mid_fraction: float=0.42
+	var split: float=0.52
+	match id:
+		1:
+			mid_fraction=0.46
+			split=0.58
+		2:
+			mid_fraction=0.38
+			split=0.43
+		3:
+			mid_fraction=0.52
+			split=0.55
 	var mid: Dictionary=blend_targets(from,to,mid_fraction)
 	var knees: Array=mid["knees"].duplicate()
 	var ankles: Array=mid["ankles"].duplicate()
+	var hands: Array=mid["hands"].duplicate()
 	match id:
 		0:
 			# Sit at the edge, brace lightly, then lower the shoulders and feet.
@@ -901,7 +912,7 @@ func bench_mount_targets(from: Dictionary,to: Dictionary,progress: float,style: 
 			for side in range(2):
 				knees[side]=Vector3(from["knees"][side]).lerp(Vector3(to["knees"][side]),0.22)
 				ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.12)
-				mid["hands"][side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.72)
+				hands[side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.72)
 			mid["pitch"]=[0.045,0.045]
 	3:
 			# Sit first with bent knees, then roll the torso back under the bar.
@@ -911,10 +922,11 @@ func bench_mount_targets(from: Dictionary,to: Dictionary,progress: float,style: 
 			for side in range(2):
 				knees[side]=Vector3(from["knees"][side]).lerp(Vector3(to["knees"][side]),0.68)
 				ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.35)
-				mid["hands"][side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.43)
+				hands[side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.43)
 			mid["pitch"]=[0.02,0.02]
 	mid["knees"]=knees
 	mid["ankles"]=ankles
+	mid["hands"]=hands
 	if p<=split:
 		return blend_targets(from,mid,smoothstep(0.0,split,p),turn*mid_fraction)
 	return blend_targets(mid,to,smoothstep(split,1.0,p),turn*(1.0-mid_fraction))
