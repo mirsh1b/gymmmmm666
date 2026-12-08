@@ -2156,6 +2156,7 @@ func build_hud() -> void:
 	npc_dialogue.duel_requested.connect(request_npc_duel)
 	npc_dialogue.shared_requested.connect(func(id: int,ex: int,kg: float): request_npc_duel(id,ex,kg,true))
 	npc_dialogue.watch_requested.connect(start_npc_watch)
+	npc_dialogue.gang_requested.connect(request_gang_action)
 	for modal in [npc_dialogue,record_book,visual_settings,wardrobe_panel]:
 		modal.visibility_changed.connect(sync_hud_visibility)
 
@@ -2791,6 +2792,14 @@ func toggle_npc_watch() -> void:
 	var id := nearby_npc()
 	if id>=0:
 		start_npc_watch(id)
+
+func request_gang_action(id: int,kind: String) -> void:
+	if mounted or not npc_crowd.can_converse(id,athlete.position,3.8):
+		return
+	npc_crowd.player_event(kind,athlete.position,id)
+	npc_dialogue.close_dialogue()
+	toast="Запрос отправлен. Ответ NPC и статус — в разговоре [G]."
+	toast_time=4.0
 
 func request_npc_duel(id: int,ex: int,kg: float,shared: bool=false) -> void:
 	if mounted or watch_id>=0 or not npc_crowd.can_converse(id,athlete.position,3.8):
