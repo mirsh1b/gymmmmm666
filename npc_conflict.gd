@@ -51,7 +51,7 @@ static func available(crowd,i: int) -> bool:
 	if i<0 or i>=crowd.agents.size():
 		return false
 	var a: Dictionary=crowd.agents[i]
-	if bool(a.away) or int(a.station)>=0 or bool(a.get("challenge",false)) or bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0 or float(a.get("conflict_cooldown",0.0))>0.0 or float(a.get("arena_cooldown",0.0))>0.0:
+	if crowd.talk_busy(i) or bool(a.away) or int(a.station)>=0 or bool(a.get("challenge",false)) or bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0 or float(a.get("conflict_cooldown",0.0))>0.0 or float(a.get("arena_cooldown",0.0))>0.0:
 		return false
 	if str(a.social_kind) in ["sit","invite","arena_prepare","argument","chat_wait","watch","arena_watch"]:
 		return false

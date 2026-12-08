@@ -335,8 +335,13 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         for key,lo,hi in (("visit_left",0,10000),("social_time",0,10000),("social_duration",0,10000),("social_target",-1,NPC_COUNT-1),("seat",-1,21),("speech_left",0,10),("invite_left",0,10000),("rest_count",0,1e9),("social_cooldown",0,10000)):
             if key in a and not number(a[key],lo,hi):
                 return False
-        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","shadowbox","coach","spectate","lookaround","chat_wait","greet","breathe","arena_prepare","arena_watch","argument"):
+        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","shadowbox","coach","spectate","lookaround","chat_wait","greet","breathe","arena_prepare","arena_watch","argument","player_chat"):
             return False
+        if a.get("talk_role","") not in ("","solo","host","guest"):
+            return False
+        for key,lo,hi in (("chat_topic",-1,31),("chat_next",0,70),("talk_lease",0,10)):
+            if key in a and not number(a[key],lo,hi):
+                return False
         if "speech" in a and (not isinstance(a["speech"],str) or len(a["speech"])>180):
             return False
         if "away" in a and type(a["away"]) is not bool:
@@ -355,7 +360,7 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         life=a.get("life",{})
         if not isinstance(life,dict) or len(life)>16:
             return False
-        for key,lo,hi in (("rng",1,2147483646),("attempts",0,1e9),("breaks",0,1e9),("last_partner",-1,NPC_COUNT-1),("chat_turn",-1,4),("chat_count",0,1e9),("notice_left",0,10000),("look_left",0,10),("elapsed",0,100000),("observed",-1,NPC_COUNT-1),("next_comment",0,10000),("leisure_left",0,3),("record_before",0,1e7),("training_left",0,10000)):
+        for key,lo,hi in (("rng",1,2147483646),("attempts",0,1e9),("breaks",0,1e9),("last_partner",-1,NPC_COUNT-1),("chat_turn",-1,6),("chat_count",0,1e9),("notice_left",0,10000),("look_left",0,10),("elapsed",0,100000),("observed",-1,NPC_COUNT-1),("next_comment",0,10000),("leisure_left",0,3),("record_before",0,1e7),("training_left",0,10000)):
             if key in life and not number(life[key],lo,hi):
                 return False
         if life.get("look_role","") not in ("","solo","host","guest") or not isinstance(life.get("last_kind",""),str) or len(life.get("last_kind",""))>32:
@@ -513,6 +518,8 @@ class World:
             return -1
         if kind=="npc" and role!=self.npc_owner:
             return -1
+        if len(self.npc_checkpoint)==NPC_COUNT and any(self.npc_checkpoint[id].get("talk_role","") for id in ids):
+            return -1
         if any(s and (set(ids).intersection(s["ids"]) or (kind=="player" and s["kind"]=="player" and s["owner"]==role)) for s in self.arena_slots):
             return -1
         for i,s in enumerate(self.arena_slots):
@@ -663,6 +670,7 @@ class World:
             last_state = 0.0
             last_social = 0.0
             last_duel = 0.0
+            last_talk = 0.0
             last_world_error = 0.0
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -751,6 +759,24 @@ class World:
                             peer=self.peers.get(recipient)
                             if peer and not peer.closed:
                                 await peer.send_json({"type":"npc_duel_reply","error":error,"duel":duel})
+                    elif kind == "npc_talk_action" and role in self.npc_members and role != self.npc_owner:
+                        action,ident,line=data.get("action"),data.get("id"),data.get("line","")
+                        now=time.monotonic()
+                        state=self.states.get(role)
+                        if (action in ("begin","keep","end","line") and type(ident) is int and 0<=ident<NPC_COUNT
+                                and isinstance(line,str) and len(line)<=160 and state is not None
+                                and (action in ("keep","end") or now-last_talk>=0.25)):
+                            if action in ("begin","line"):
+                                last_talk=now
+                            leader=self.peers.get(self.npc_owner)
+                            if leader and not leader.closed:
+                                await leader.send_json({"type":"npc_talk_action","role":role,"action":action,"id":ident,"pos":state[:3],"line":line})
+                    elif kind == "npc_talk_reply" and role == self.npc_owner:
+                        recipient,ident,error=data.get("recipient"),data.get("id"),data.get("error")
+                        if recipient in self.npc_members and recipient!=role and type(ident) is int and 0<=ident<NPC_COUNT and isinstance(error,str) and len(error)<=240:
+                            target=self.peers.get(recipient)
+                            if target and not target.closed:
+                                await target.send_json({"type":"npc_talk_reply","id":ident,"error":error})
                     elif kind == "npc_social_event" and role in self.npc_members:
                         event_kind=data.get("kind")
                         state=self.states.get(role)

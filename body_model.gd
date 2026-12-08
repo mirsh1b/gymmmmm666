@@ -384,10 +384,11 @@ func refresh_muscle_uniforms(force: bool=false) -> void:
 		return
 	physiology_time=now
 	var values: Array=[]
+	var radius_factor := density_radius()
 	for i in range(16):
 		# Millimetre-scale GPU displacement; joints remain fixed.
 		var group: float=float(physique.groups[i])
-		var size:=group*0.015*density_radius()
+		var size:=group*0.015*radius_factor
 		var pump_value:=float(local_pump[Physique.SOURCE[i]])
 		values.append(size+float(muscle_activation[i])*(0.0015+size*0.20)+pump_value*(0.002+size*0.15))
 	var packed: Array=[]
@@ -396,8 +397,8 @@ func refresh_muscle_uniforms(force: bool=false) -> void:
 	packed.append(sweat)
 	for i in range(4):
 		packed.append(Vector4(muscle_activation[i*4],muscle_activation[i*4+1],muscle_activation[i*4+2],muscle_activation[i*4+3]))
-	var left_tissue:=tissue.packed_side(0,physique.groups,density_radius())
-	var right_tissue:=tissue.packed_side(1,physique.groups,density_radius())
+	var left_tissue:=tissue.packed_side(0,physique.groups,radius_factor)
+	var right_tissue:=tissue.packed_side(1,physique.groups,radius_factor)
 	packed.append(left_tissue)
 	packed.append(right_tissue)
 	packed.append(joint_bends)

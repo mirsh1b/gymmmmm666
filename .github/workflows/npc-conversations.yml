@@ -1,0 +1,43 @@
+name: NPC conversation regression
+on:
+  push:
+    branches: [main, npc-conversation-life, fix/dialogue-perf-integration]
+    paths:
+      - 'npc*.gd'
+      - 'game.gd'
+      - 'remote_athlete.gd'
+      - 'arena_director.gd'
+      - 'online/**'
+      - 'tools/npc_conversation_test.gd'
+      - '.github/workflows/npc-conversations.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dialogue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot
+        run: |
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          echo /tmp/godot >> "$GITHUB_PATH"
+      - name: Import
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
+      - name: Dialogue and phrase bank
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/npc_conversation_test.gd 2>&1 | tee /tmp/conversation.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/conversation.log; then exit 1; fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r online/requirements.txt
+      - name: Server protocol and arena compatibility
+        run: cd online && python -m unittest -v test_conversation test_host test_arena

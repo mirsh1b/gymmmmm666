@@ -182,7 +182,7 @@ static func prepare(crowd:Node,s:Dictionary)->bool:
 		var a:Dictionary=crowd.agents[id]
 		if bool(a.get("away",false)) or bool(a.get("arena_fighting",false)) or (crowd.world_duel_active() and int(crowd.world_duel.id)==id): return false
 		if game.arena.npc_slot(id)>=0 or id in game.arena.travel_pair or id in game.arena.pending.get("ids",[]) or id in game.arena.argument.get("ids",[]): return false
-		if str(a.phase) in ["mount","train","exit","failed","fall"] or int(a.station)>=0 or Events.reserved(crowd,id): return false
+		if str(a.phase) in ["mount","train","exit","failed","fall"] or int(a.station)>=0 or Events.reserved(crowd,id) or crowd.talk_busy(id): return false
 	s.zone=int(s.serial)%3
 	if int(s.request_team)>=0:
 		for z in range(3):

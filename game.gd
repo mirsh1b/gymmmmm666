@@ -25,6 +25,8 @@ var talk_button: Button
 const CombatSession = preload("res://combat_session.gd")
 var combat: CombatSession
 var combat_button: Button
+var talk_clock := 0.0
+var talk_wait_left := 0.0
 const LiveArena = preload("res://arena_director.gd")
 var arena: LiveArena
 const FightLeague = preload("res://combat_league.gd")
@@ -782,10 +784,7 @@ func _process(delta: float) -> void:
 		update_racks()
 		if not combat.active:
 			update_npc_features(delta)
-		if npc_dialogue.visible and not npc_crowd.can_converse(npc_dialogue.target_id,athlete.position,3.8):
-			npc_dialogue.close_dialogue()
-			toast="Спортсмен отошёл. Подойди снова, чтобы поговорить."
-			toast_time=3.0
+		update_player_conversation(delta)
 	if not is_instance_valid(online_connection):
 		return
 	if is_instance_valid(online_label):
@@ -885,6 +884,12 @@ func _physics_process(delta: float) -> void:
 		last_j=Input.is_physical_key_pressed(KEY_J)
 		last_t=Input.is_physical_key_pressed(KEY_T)
 		net_walk_speed=0.0
+		if npc_dialogue.visible and npc_dialogue.target_id>=0 and npc_dialogue.target_id<npc_crowd.actors.size():
+			var other: Vector3=npc_crowd.actors[npc_dialogue.target_id].position
+			var diff:=other-athlete.position
+			if Vector2(diff.x,diff.z).length_squared()>0.01:
+				athlete.rotation.y=lerp_angle(athlete.rotation.y,atan2(-diff.x,-diff.z),1.0-exp(-delta*7.0))
+			yard.target=(athlete.position+other)*0.5+Vector3(0,1.3,0)
 		athlete.walk(delta,0.0,growth)
 		recover_step(delta)
 		return
@@ -1563,6 +1568,8 @@ func leave_to_menu() -> void:
 		combat.stop()
 	if is_instance_valid(arena):
 		arena.shutdown()
+	if is_instance_valid(npc_dialogue):
+		npc_dialogue.close_dialogue()
 	if is_instance_valid(npc_crowd):
 		npc_crowd.cancel_duel()
 	if wardrobe_open:
@@ -1608,8 +1615,50 @@ func toggle_npc_dialogue() -> void:
 		return
 	preview_stage=-1
 	net_walk_speed=0.0
-	npc_crowd.player_event("hello",athlete.position,id)
-	npc_dialogue.open_for(id,npc_crowd.conversation_data.bind(id),records)
+	var error: String=npc_crowd.talk_action(id,"begin")
+	if not error.is_empty():
+		toast=error
+		toast_time=3.0
+		return
+	talk_clock=0.0
+	talk_wait_left=8.0
+	npc_dialogue.open_for(id,npc_crowd.conversation_data.bind(id),records,true)
+
+func end_player_conversation(id: int) -> void:
+	if is_instance_valid(npc_crowd):
+		npc_crowd.talk_action(id,"end")
+	talk_wait_left=0.0
+	talk_clock=0.0
+
+func update_player_conversation(dt: float) -> void:
+	if is_instance_valid(online_connection):
+		for reply in online_connection.npc_talk_replies:
+			if npc_dialogue.visible and int(reply.get("id",-1))==npc_dialogue.target_id:
+				npc_dialogue.close_dialogue()
+				toast=str(reply.get("error","Разговор недоступен."))
+				toast_time=3.0
+		online_connection.npc_talk_replies.clear()
+	if not npc_dialogue.visible:
+		return
+	var id: int=npc_dialogue.target_id
+	if not npc_crowd.can_converse(id,athlete.position,4.8):
+		npc_dialogue.close_dialogue()
+		toast="Спортсмен отошёл. Подойди снова, чтобы поговорить."
+		toast_time=3.0
+		return
+	if npc_dialogue.waiting:
+		talk_wait_left-=dt
+		if npc_crowd.talk_ready(id):
+			npc_dialogue.confirm_ready()
+		elif talk_wait_left<=0.0:
+			npc_dialogue.close_dialogue()
+			toast="Не удалось начать разговор. Попробуй ещё раз."
+			toast_time=3.0
+			return
+	talk_clock+=dt
+	if talk_clock>=2.0:
+		talk_clock=0.0
+		npc_crowd.talk_action(id,"keep")
 
 func _input(event: InputEvent) -> void:
 	if not session_ready:
@@ -2201,6 +2250,8 @@ func build_hud() -> void:
 	npc_dialogue.duel_requested.connect(request_npc_duel)
 	npc_dialogue.shared_requested.connect(func(id: int,ex: int,kg: float): request_npc_duel(id,ex,kg,true))
 	npc_dialogue.watch_requested.connect(start_npc_watch)
+	npc_dialogue.dialogue_closed.connect(end_player_conversation)
+	npc_dialogue.spoken.connect(func(id: int,line: String): npc_crowd.talk_action(id,"line",line))
 	npc_dialogue.gang_requested.connect(request_gang_action)
 	for modal in [npc_dialogue,record_book,visual_settings,wardrobe_panel]:
 		modal.visibility_changed.connect(sync_hud_visibility)
