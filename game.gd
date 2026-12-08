@@ -676,7 +676,7 @@ func _process(delta: float) -> void:
 		if is_instance_valid(record_popup):
 			record_popup.visible=record_popup_time>0.0 and not modal_ui_open()
 			record_popup.modulate.a=minf(1.0,record_popup_time/0.5)
-	if not session_ready:
+	if not session_ready or returning_to_menu:
 		return
 	# Short-lived cosmetic pump only; no effect on strength or save data.
 	var exertion: float = clampf(max_fatigue()/85.0,0.0,1.0) if mounted and active and not failed else 0.0
@@ -711,6 +711,8 @@ func _process(delta: float) -> void:
 		return
 	if is_instance_valid(online_label):
 		online_label.text = ("ОНЛАЙН • %d/2 • Единый двор" % online_connection.count) if online_connection.ready_online else online_connection.status
+		if not online_connection.world_warning.is_empty():
+			online_label.text = online_connection.world_warning
 	net_timer += delta
 	if net_timer < 0.085:
 		return
@@ -1442,11 +1444,22 @@ func leave_to_menu() -> void:
 		return
 	if returning_to_menu:
 		return
+	var error_revision := online_connection.save_error_revision if is_instance_valid(online_connection) else 0
 	finish_set()
 	if not save_game():
 		refresh_hud()
 		return
 	returning_to_menu = true
+	set_physics_process(false)
+	if is_instance_valid(online_connection):
+		message = "Ожидаем подтверждения сохранения…"
+		refresh_hud()
+		if not await online_connection.wait_for_saves(error_revision):
+			returning_to_menu = false
+			set_physics_process(true)
+			message = "Сохранение не подтверждено. Повтори выход после восстановления связи."
+			refresh_hud()
+			return
 	if is_instance_valid(npc_crowd):
 		npc_crowd.persist()
 	set_physics_process(false)
