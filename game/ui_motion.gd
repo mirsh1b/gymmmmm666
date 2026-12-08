@@ -10,7 +10,25 @@ const MUTED_META="ui_sound_muted"
 
 static func attach(menu: Control,first_focus: Control=null) -> void:
 	prepare_feedback(menu)
-	menu.visibility_changed.connect(func(): update_visibility(menu,first_focus))
+	# Signals can fire while children are being freed; capture stable IDs
+	# instead of Object references that become invalid during destruction.
+	var focus_id: int=first_focus.get_instance_id() if is_instance_valid(first_focus) else 0
+	var callback: Callable=update_visibility_by_id.bind(menu.get_instance_id(),focus_id)
+	if not menu.visibility_changed.is_connected(callback):
+		menu.visibility_changed.connect(callback)
+
+static func control_by_id(id: int) -> Control:
+	if id==0 or not is_instance_id_valid(id):
+		return null
+	var control:=instance_from_id(id) as Control
+	if not is_instance_valid(control) or control.is_queued_for_deletion() or not control.is_inside_tree():
+		return null
+	return control
+
+static func update_visibility_by_id(menu_id: int,focus_id: int) -> void:
+	var menu:=control_by_id(menu_id)
+	if menu!=null:
+		update_visibility(menu,control_by_id(focus_id))
 
 static func update_visibility(menu: Control,first_focus: Control) -> void:
 	if menu.has_meta(TWEEN_META):
@@ -28,8 +46,10 @@ static func update_visibility(menu: Control,first_focus: Control) -> void:
 	tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tween.tween_property(menu,"modulate:a",1.0,OPEN_SECONDS)
 	if is_instance_valid(first_focus):
-		var deferred_focus: Callable=func(): focus_if_open(menu,first_focus)
-		deferred_focus.call_deferred()
+		focus_by_id.call_deferred(menu.get_instance_id(),first_focus.get_instance_id())
+
+static func focus_by_id(menu_id: int,focus_id: int) -> void:
+	focus_if_open(control_by_id(menu_id),control_by_id(focus_id))
 
 static func focus_if_open(menu: Control,first_focus: Control) -> void:
 	if not is_instance_valid(menu) or not is_instance_valid(first_focus) or not menu.is_visible_in_tree() or not first_focus.is_visible_in_tree():
@@ -85,7 +105,10 @@ static func wire_feedback(menu: Control) -> void:
 		if button.has_meta(WIRED_META):
 			continue
 		button.set_meta(WIRED_META,true)
-		button.button_down.connect(func(): play_click(menu))
+		button.button_down.connect(play_click_by_id.bind(menu.get_instance_id()))
+
+static func play_click_by_id(menu_id: int) -> void:
+	play_click(control_by_id(menu_id))
 
 static func play_click(menu: Control) -> void:
 	if not is_instance_valid(menu) or not menu.is_visible_in_tree() or DisplayServer.get_name()=="headless" or AudioServer.is_bus_mute(0):

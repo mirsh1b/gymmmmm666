@@ -38,5 +38,17 @@ func _run() -> void:
 	check(is_equal_approx(menu.modulate.a,1.0) and not menu.visible,"Rapid close cancels animation")
 	menu.queue_free()
 	await process_frame
+	# Force free between opening and the deferred focus callback, including
+	# the case where the focus control is removed independently.
+	var transient:=VBoxContainer.new()
+	root.add_child(transient)
+	var focus:=Button.new()
+	transient.add_child(focus)
+	transient.hide()
+	UI.attach(transient,focus)
+	transient.show()
+	focus.free()
+	transient.free()
+	await process_frame
 	print("UI motion failures=",failures)
 	quit(0 if failures==0 else 1)
