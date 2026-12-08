@@ -54,7 +54,7 @@ func _run() -> void:
 	book.change_status(1)
 	check(book.page_offset==0,"Filter resets pagination")
 	book.select_page(Book.RANKING)
-	check(book.load_options.size()>0,"Ranking retained")
+	check(book.rank_exercise.item_count==Book.MAIN_EXERCISES.size()+1 and not book.load_filter.visible,"Ranking keeps the compact selector without load filters")
 	var board: Dictionary=Book.compact_rankings([{"name":"А","records":{"0:0:0":8.0,"0:0:2":99.0,"0:20:0":50.0,"6:120":5.0,"6:160":1.0}},{"name":"Б","records":{"0:0:0":10.0,"6:140":20.0}}])
 	var bodyweight_pullups: Array=[]
 	for row in board[0]:
@@ -62,8 +62,10 @@ func _run() -> void:
 			bodyweight_pullups.append(row)
 	check(bodyweight_pullups.size()==2 and str(bodyweight_pullups[0]["name"])=="Б" and float(bodyweight_pullups[1]["value"])==8.0,"Compact pull-up board compares same load and grip")
 	check(board[6][0].name=="А" and float(board[6][0].value)==80.0,"Bench board compares max weight, not repetitions")
-	check(not book.metric.visible and book.load_filter.visible and not book.filter.visible and book.rank_exercise.visible,"Exercise and load selectors appear on compact board")
-	check(book.rank_exercise.item_count==Book.EXERCISES.size()+1,"Every exercise and body-mass ranking is selectable")
+	check(board.size()==Book.MAIN_EXERCISES.size(),"Compact ranking builds only the original selected exercises when no body masses are supplied")
+	check(not book.metric.visible and not book.load_filter.visible and not book.filter.visible and book.rank_exercise.visible,"Only the compact exercise selector is visible on the board")
+	check(book.rank_exercise.item_count==Book.MAIN_EXERCISES.size()+1,"Only the original curated exercises plus body mass are selectable")
+	check(not board.has(7) and not board.has(10) and not board.has(20),"Unselected exercises do not create leaderboard tables")
 	var many: Array=[]
 	for i in range(10):
 		many.append({"name":"Спортсмен %d"%i,"records":{"0:0:0":float(20-i)}})
@@ -86,31 +88,18 @@ func _run() -> void:
 		check(cell.get_parent().get_global_rect().grow(1.0).encloses(cell.get_global_rect()),"Result stays inside row")
 	var co_op_people: Array=[
 		{"name":"Ты","records":{"0:0:0":12.0},"mass":75.0,"human":true},
-		{"name":"Друг · слот 1","records":{"0:10:0":7.0},"mass":82.0,"human":true}
+		{"name":"Друг · слот 1","records":{"0:0:0":7.0,"0:10:0":99.0},"mass":82.0,"human":true}
 	]
 	for i in range(7):
-		co_op_people.append({"name":"Спортсмен %d"%i,"records":{"0:10:0":float(20-i)},"human":false})
+		co_op_people.append({"name":"Спортсмен %d"%i,"records":{"0:0:0":float(20-i),"0:10:0":200.0},"human":false})
 	book.set_competitors(co_op_people)
-	var partner_on_bodyweight: bool=false
-	var no_record_label: bool=false
-	for item in book.list.find_children("*","Label",true,false):
-		partner_on_bodyweight=partner_on_bodyweight or item.text=="Друг · слот 1"
-		no_record_label=no_record_label or item.text=="Нет рекорда"
-	check(partner_on_bodyweight and no_record_label,"Partner remains visible in the bodyweight table without a matching set")
-	var weighted_option: int=-1
-	for i in range(book.load_options.size()):
-		if is_equal_approx(float(book.load_options[i][0]),5.0):
-			weighted_option=i
-	check(weighted_option>=0,"Partner's added-weight category is selectable")
-	if weighted_option>=0:
-		book.load_filter.select(weighted_option)
-		book.render_rows()
 	var partner_below_top_five: bool=false
-	var partner_weight_result: bool=false
+	var partner_standard_result: bool=false
 	for item in book.list.find_children("*","Label",true,false):
 		partner_below_top_five=partner_below_top_five or item.text=="Друг · слот 1"
-		partner_weight_result=partner_weight_result or item.text=="7 повт."
-	check(partner_below_top_five and partner_weight_result,"Partner remains visible below the top five in their weighted record table")
+		partner_standard_result=partner_standard_result or item.text=="7 повт."
+	check(partner_below_top_five and partner_standard_result,"Partner remains visible below the top five, using only bodyweight results")
+	check(not book.load_filter.visible,"Added-weight categories are not shown in the compact ranking")
 	book.rank_exercise.select(book.rank_exercise.item_count-1)
 	book.rebuild_loads()
 	var partner_in_mass_table: bool=false

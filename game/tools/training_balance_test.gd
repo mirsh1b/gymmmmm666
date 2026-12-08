@@ -64,12 +64,10 @@ func _run() -> void:
 	var board: Dictionary=Book.compact_rankings(competitors)
 	check(board.has(Book.BODY_MASS_RANK) and board[Book.BODY_MASS_RANK].size()==4, "Body-mass board includes every human and NPC profile")
 	check(str(board[Book.BODY_MASS_RANK][0]["name"])=="Друг · слот 1" and is_equal_approx(float(board[Book.BODY_MASS_RANK][0]["value"]),90.0), "Body-mass ranking sorts all participants by current mass")
-	var weighted_pullups: Array=[]
-	for row in board[0]:
-		if is_equal_approx(float(row["kg"]),5.0) and int(row["grip"])==0:
-			weighted_pullups.append(row)
-	check(weighted_pullups.size()==2 and str(weighted_pullups[0]["name"])=="Друг · слот 1" and not bool(weighted_pullups[1]["has_record"]), "Partner's weighted pull-up is ranked and both co-op profiles stay visible")
-	check(board.has(1) and board[1].size()==2 and str(board[1][0]["name"])=="Друг · слот 1", "All exercise families include the partner and a no-record row for the host")
+	var pullup_rows: Array=board[0]
+	check(pullup_rows.size()==2 and float(pullup_rows[0]["value"])==10.0 and not bool(pullup_rows[1]["has_record"]), "Added-weight pull-ups are excluded while the partner remains visible")
+	check(board.has(1) and board[1].size()==2 and str(board[1][0]["name"])=="Друг · слот 1", "Selected exercise boards include the partner and a no-record row for the host")
+	check(not board.has(7) and not board.has(10), "Unselected exercises are not added to the leaderboard")
 	check(board.has(6) and is_equal_approx(float(board[6][0]["value"]),120.0), "Bench ranking uses the heaviest saved load")
 	# Instantiate the actual UI to catch initialization/rendering regressions.
 	var book := Book.new()
@@ -82,6 +80,7 @@ func _run() -> void:
 	book.open_book({})
 	check(book.rows.is_empty(), "Empty save should render without errors")
 	book.open_book({}, {}, competitors, [], [], {"mass":75.0}, Book.RANKING)
+	check(book.rank_exercise.item_count==Book.MAIN_EXERCISES.size()+1 and not book.load_filter.visible, "Leaderboard remains minimal and has no load filter")
 	book.rank_exercise.select(book.rank_exercise.item_count-1)
 	book.rebuild_loads()
 	check(book.rank_exercise.get_selected_id()==Book.BODY_MASS_RANK, "Body-mass leaderboard is selectable in the ranking page")

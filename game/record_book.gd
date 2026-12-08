@@ -299,7 +299,7 @@ func _ready() -> void:
 	goal_status=choice(toolbar,["Ближайшие цели","Выполненные","Все достижения"],change_status)
 	filter=choice(toolbar,["Все упражнения"]+EXERCISES,func(_i: int): history_offset=0; ranking_offset=0; rebuild_loads())
 	rank_exercise=choice(toolbar,[],func(_i: int): rebuild_loads())
-	for ex in range(EXERCISES.size()):
+	for ex in MAIN_EXERCISES:
 		rank_exercise.add_item(EXERCISES[ex],ex)
 	rank_exercise.add_item("Масса тела",BODY_MASS_RANK)
 	rank_exercise.select(0)
@@ -465,12 +465,12 @@ func change_search(value: String) -> void:
 	page_offset=0
 	render_rows(false)
 
-# Build fair per-load/per-grip boards, while retaining every saved variant.
-# Human profiles get a visible placeholder where they have not set a record.
+# Keep the leaderboard deliberately small: the original curated exercises,
+# plus the separate body-mass ranking. Added-weight sets stay in the record
+# book but do not create extra leaderboard categories.
 static func compact_rankings(people: Array) -> Dictionary:
 	var board: Dictionary={}
 	var athletes: Array=[]
-	var load_groups: Dictionary={}
 	for person in people:
 		if not person is Dictionary:
 			continue
@@ -482,53 +482,28 @@ static func compact_rankings(people: Array) -> Dictionary:
 			if is_finite(body_weight) and body_weight>=35.0 and body_weight<=Balance.MAX_BODY_MASS:
 				if not board.has(BODY_MASS_RANK):
 					board[BODY_MASS_RANK]=[]
-				board[BODY_MASS_RANK].append({"name":athlete_name,"value":body_weight,"kg":body_weight,"grip":0,"human":human,"has_record":true})
+				board[BODY_MASS_RANK].append({"name":athlete_name,"value":body_weight,"human":human,"has_record":true})
+		var best: Dictionary={}
 		var records: Variant=person.get("records",{})
-		var per_ex: Dictionary={}
 		if records is Dictionary:
 			for row in record_rows(records):
 				var ex: int=int(row["ex"])
-				if ex==6:
-					if not per_ex.has(ex):
-						per_ex[ex]=[]
-					per_ex[ex].append(row)
-				else:
-					if not per_ex.has(ex):
-						per_ex[ex]={}
-					var load_key: String="%d:%d"%[roundi(float(row["kg"])*2.0),int(row["grip"])]
-					per_ex[ex][load_key]=row
-					if not load_groups.has(ex):
-						load_groups[ex]={}
-					load_groups[ex][load_key]=[float(row["kg"]),int(row["grip"])]
-		athletes.append({"name":athlete_name,"human":human,"per_ex":per_ex})
-	for ex in range(EXERCISES.size()):
-		if not board.has(ex):
-			board[ex]=[]
-		if ex==6:
-			for athlete in athletes:
-				var per_ex: Dictionary=athlete["per_ex"]
-				if per_ex.has(ex) and not per_ex[ex].is_empty():
-					var selected: Dictionary=featured_row(per_ex[ex],ex)
-					board[ex].append({"name":athlete["name"],"value":float(selected["kg"]),"kg":float(selected["kg"]),"grip":int(selected["grip"]),"human":athlete["human"],"has_record":true})
-				elif athlete["human"]:
-					board[ex].append({"name":athlete["name"],"value":-1.0,"kg":0.0,"grip":0,"human":true,"has_record":false})
-			continue
-		var groups: Dictionary=load_groups.get(ex,{})
-		var options: Array=groups.values()
-		if options.is_empty():
-			options=[[0.0,0]]
-		for option in options:
-			var kg: float=float(option[0])
-			var grip: int=int(option[1])
-			var load_key: String="%d:%d"%[roundi(kg*2.0),grip]
-			for athlete in athletes:
-				var per_ex: Dictionary=athlete["per_ex"]
-				var records_for_ex: Dictionary=per_ex.get(ex,{})
-				if records_for_ex.has(load_key):
-					var selected: Dictionary=records_for_ex[load_key]
-					board[ex].append({"name":athlete["name"],"value":float(selected["value"]),"kg":kg,"grip":grip,"human":athlete["human"],"has_record":true})
-				elif athlete["human"]:
-					board[ex].append({"name":athlete["name"],"value":-1.0,"kg":kg,"grip":grip,"human":true,"has_record":false})
+				if ex not in MAIN_EXERCISES:
+					continue
+				if ex!=6 and (float(row["kg"])!=0.0 or int(row["grip"])!=0):
+					continue
+				var value: float=float(row["kg"]) if ex==6 else float(row["value"])
+				if not best.has(ex) or value>float(best[ex]):
+					best[ex]=value
+		athletes.append({"name":athlete_name,"human":human,"best":best})
+	for ex in MAIN_EXERCISES:
+		board[ex]=[]
+		for athlete in athletes:
+			var best: Dictionary=athlete["best"]
+			if best.has(ex):
+				board[ex].append({"name":athlete["name"],"value":float(best[ex]),"human":athlete["human"],"has_record":true})
+			elif athlete["human"]:
+				board[ex].append({"name":athlete["name"],"value":-1.0,"human":true,"has_record":false})
 	for ex in board:
 		board[ex].sort_custom(func(a,b):
 			var a_record: bool=bool(a.get("has_record",true))
@@ -539,8 +514,6 @@ static func compact_rankings(people: Array) -> Dictionary:
 				return str(a["name"])<str(b["name"])
 			if not is_equal_approx(float(a["value"]),float(b["value"])):
 				return float(a["value"])>float(b["value"])
-			if not is_equal_approx(float(a.get("kg",0.0)),float(b.get("kg",0.0))):
-				return float(a.get("kg",0.0))>float(b.get("kg",0.0))
 			return str(a["name"])<str(b["name"]))
 	return board
 
@@ -565,36 +538,8 @@ func rebuild_loads(reset_scroll: bool=true) -> void:
 	load_filter.hide()
 	toolbar.visible=page!=OVERVIEW and not (page==RECORDS and detail_ex>=0)
 	if board:
-		var ex: int=rank_exercise.get_selected_id()
 		load_options.clear()
 		load_filter.clear()
-		if ex!=BODY_MASS_RANK and ex!=6:
-			var groups: Dictionary={}
-			for row in compact_board.get(ex,[]):
-				var kg: float=float(row.get("kg",0.0))
-				var grip: int=int(row.get("grip",0))
-				var key: String="%d:%d"%[roundi(kg*2.0),grip]
-				groups[key]=[kg,grip]
-			load_options=groups.values()
-			load_options.sort_custom(func(a,b):
-				if not is_equal_approx(float(a[0]),float(b[0])):
-					return float(a[0])<float(b[0])
-				return int(a[1])<int(b[1]))
-			var default_index: int=0
-			for i in range(load_options.size()):
-				if is_zero_approx(float(load_options[i][0])) and int(load_options[i][1])==0:
-					default_index=i
-					break
-			for option in load_options:
-				var kg: float=float(option[0])
-				var grip: int=int(option[1])
-				var caption: String="Свой вес" if kg<=0.0 else "+%.1f кг"%kg
-				if ex==0:
-					caption+=" · "+GRIPS[clampi(grip,0,GRIPS.size()-1)]
-				load_filter.add_item(caption)
-			if not load_options.is_empty():
-				load_filter.select(default_index)
-				load_filter.visible=load_options.size()>1
 	render_rows(reset_scroll)
 
 func render_rows(reset_scroll: bool=true) -> void:
@@ -857,22 +802,14 @@ func detail_card(title: String,description: String) -> void:
 
 func render_board() -> void:
 	var ex: int=rank_exercise.get_selected_id()
-	var all_ranked: Array=compact_board.get(ex,[])
 	var body_mass_board: bool=ex==BODY_MASS_RANK
-	var ranked: Array=[]
-	if body_mass_board or ex==6:
-		ranked=all_ranked.duplicate()
-	elif not load_options.is_empty():
-		var selected_option: Array=load_options[clampi(load_filter.selected,0,load_options.size()-1)]
-		for row in all_ranked:
-			if is_equal_approx(float(row.get("kg",0.0)),float(selected_option[0])) and int(row.get("grip",0))==int(selected_option[1]):
-				ranked.append(row)
+	var ranked: Array=compact_board.get(ex,[])
 	var result_count: int=0
 	for row in ranked:
 		if bool(row.get("has_record",true)):
 			result_count+=1
-	summary.text="Топ-%d · %d результатов"%[BOARD_LIMIT,result_count]
-	var rule: String="Масса тела · текущий вес профиля" if body_mass_board else ("Максимальный вес штанги" if ex==6 else "Нагрузка · "+load_filter.get_item_text(load_filter.selected) if not load_options.is_empty() else "Нагрузка · свой вес")
+	summary.text="Топ-%d · %d участников"%[BOARD_LIMIT,result_count]
+	var rule: String="Масса тела · текущий вес профиля" if body_mass_board else ("Максимальный вес штанги" if ex==6 else "Свой вес · обычный хват")
 	text_label(list,rule,14,MUTED)
 	if ranked.is_empty():
 		empty_state("Пока нет результатов","Здесь появятся рекорды игроков и NPC.")
@@ -888,6 +825,7 @@ func render_board() -> void:
 	var actual_index: int=0
 	var place: int=0
 	var last: float=-1.0
+	var displayed: int=0
 	for i in range(ranked.size()):
 		var row: Dictionary=ranked[i]
 		var has_record: bool=bool(row.get("has_record",true))
@@ -904,8 +842,9 @@ func render_board() -> void:
 				continue
 		elif not pinned:
 			continue
-		if i>=BOARD_LIMIT:
+		if displayed>0:
 			table.add_child(HSeparator.new())
+		displayed+=1
 		var line:=table_row(table)
 		line.name="RankingRow%d"%i
 		var rank_text: String="%02d"%place if has_record else "—"
@@ -917,8 +856,6 @@ func render_board() -> void:
 			result_text="%.1f кг"%value if body_mass_board or ex==6 else value_caption(ex,value)
 		var result:=table_cell(line,result_text,18,156.0)
 		result.name="RankingValue"
-		if i<BOARD_LIMIT-1 and i<ranked.size()-1:
-			table.add_child(HSeparator.new())
 
 # Compact numeric rows prevent unbounded save growth and reject malformed history.
 static func clean_history(raw: Variant, events: bool) -> Array:
