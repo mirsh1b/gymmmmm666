@@ -2,7 +2,7 @@ extends SceneTree
 # Run: godot --headless --path . --script res://tools/gameplay_test.gd
 const Game = preload("res://game.gd")
 const Progression = preload("res://progression.gd")
-const Performance = preload("res://performance.gd")
+const PerformanceModel = preload("res://performance.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -16,8 +16,8 @@ func check(condition: bool, message: String) -> void:
 func _run() -> void:
 	# Do not mount Game into the scene tree: no real save file is loaded.
 	var g := Game.new()
-	check(is_equal_approx(Performance.grip_ratio(100.0,42.0,68.5),1.0),"Grip failure is relative to load, not a fixed fatigue percentage")
-	check(Performance.grip_ratio(100.0,42.0,70.0)<1.0 and Performance.grip_ratio(100.0,42.0,60.0)>1.0,"Heavier load slips sooner at the same fatigue")
+	check(is_equal_approx(PerformanceModel.grip_ratio(100.0,42.0,68.5),1.0),"Grip failure is relative to load, not a fixed fatigue percentage")
+	check(PerformanceModel.grip_ratio(100.0,42.0,70.0)<1.0 and PerformanceModel.grip_ratio(100.0,42.0,60.0)>1.0,"Heavier load slips sooner at the same fatigue")
 	g.exercise = 0
 	g.reset_set()
 	g.consume(0.5, g.weights(), 1.0, true)
