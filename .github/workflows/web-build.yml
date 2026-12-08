@@ -47,6 +47,17 @@ jobs:
           test -s web-dist/index.wasm
           test -s web-dist/index.pck
           echo "$GITHUB_SHA" > web-dist/version.txt
+      - name: Test two real browser clients
+        run: |
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+          python3 online/test_browser.py
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: web-browser-diagnostics
+          path: web-*-failure.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: workout-web
