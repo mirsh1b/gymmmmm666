@@ -754,10 +754,12 @@ func walk_step(dt: float) -> void:
 	if athlete.motion_mode!=-1:
 		walk_angular_velocity=0.0
 	var target_speed: float = 0.0
+	var intended_turn: float=0.0
 	if local.length()>0.01:
 		resting = false
 		var direction: Vector3 = local.normalized().rotated(Vector3.UP,yard.rendered_yaw)
 		var heading: float = atan2(-direction.x,-direction.z)
+		intended_turn=wrapf(heading-athlete.rotation.y,-PI,PI)
 		var desired: float=Athlete.RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else Athlete.WALK_SPEED
 		if speed<0.01:
 			walk_angular_velocity=0.0
@@ -785,6 +787,7 @@ func walk_step(dt: float) -> void:
 	if preview_stage>=0:
 		display_physique=Physique.clean({"tone":physique.tone,"fat":physique.fat},display_growth)
 	athlete.anatomical_model.set_physique(display_physique,display_growth)
+	athlete.set_gait_intent(intended_turn)
 	athlete.walk(dt, speed, display_growth)
 	courtyard_audio.walk_pose(athlete,speed,yard.park)
 	courtyard_audio.exert(dt, athlete.position + Vector3(0,1.55,0), speed>Athlete.WALK_SPEED+0.2, maxf(max_fatigue(),30.0 if speed>Athlete.WALK_SPEED+0.2 else 0.0))
@@ -816,6 +819,7 @@ func _process(delta: float) -> void:
 			record_popup.modulate.a=clampf(minf((3.5-record_popup_time)/0.15,record_popup_time/0.35),0.0,1.0)
 	if not session_ready or returning_to_menu:
 		return
+	athlete.set_gait_fatigue(max_fatigue()/100.0)
 	# Local muscle pump persists after sets; visual only, not a strength bonus.
 	Physique.decay(local_pump,delta)
 	var sweating: float=clampf(max_fatigue()/85.0,0.0,1.0) if (mounted and active) or combat.active else 0.0

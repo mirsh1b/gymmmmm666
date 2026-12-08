@@ -1825,7 +1825,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			add_child(actor)
 			actor.npc_identity=i
 			actor.actor.anatomical_model.set_face_identity(i)
-			actor.actor.set_walk_style(AthleteWalkStyle.npc_style(i),i)
+			actor.actor.set_walk_style(AthleteWalkStyle.resident_style(i,Life.home(ps[i]),Life.temperament(ps[i])),i)
 			actor.actor.set_run_style(AthleteRunStyle.npc_style(i),i)
 			actor.actor.idle_clock=float(i)*1.71
 			actors.append(actor)
@@ -1855,6 +1855,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 		if refresh_metadata or not actors[i].has_meta("cosmetic_records"):
 			actors[i].actor.anatomical_model.set_face_damage(p.get("face_damage",[]))
 			actors[i].actor.anatomical_model.set_physique(p.get("physique",{}),p.growth,i)
+			actors[i].actor.set_gait_fatigue(Life.fatigue(p)/100.0)
 			var pump: Array=Physique.clean_pump(p.get("local_pump",[]))
 			actors[i].actor.anatomical_model.set_physiology(pump,clampf(float(p.fatigue.max())/100.0,0.0,1.0))
 			actors[i].actor.anatomical_model.set_visual_pump(float(pump.max()))

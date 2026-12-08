@@ -21,6 +21,18 @@ static func clean(value: Variant) -> int:
 static func npc_style(identity: int) -> int:
 	return posmod(identity*5+2,6)
 
+# Healthy residents keep a stable personal style, adapted to their sport
+# and temperament rather than assigning the same archetype to every NPC.
+static func resident_style(identity: int,home: String,temperament: int) -> int:
+	var choices: Array
+	match home:
+		"boxing": choices=[4,3,4,0]
+		"gym": choices=[2,4,2,1]
+		"workout": choices=[0,1,4,3]
+		"west_gang","east_gang": choices=[2,0,3,1]
+		_: choices=[0,1,3,5]
+	return int(choices[posmod(identity*7+temperament,choices.size())])
+
 static func mix_array(a: Array,b: Array,w: float) -> Array:
 	var result: Array=[]
 	for i in range(a.size()):

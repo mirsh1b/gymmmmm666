@@ -1,0 +1,207 @@
+extends RefCounted
+# Phase-constrained motion matching: controller/IK still own world displacement
+# and foot contacts. Only the retargeted capture channels are selected here.
+const Bank = preload("res://motion_capture_bank.gd")
+const Style = preload("res://walk_style.gd")
+const BLEND_SECONDS := 0.30
+const MIN_SPEED := 0.16
+const HISTORY := 4
+# Normalize metres and radians to comparable feature units. Velocity and
+# contact-pitch descriptors prevent a low-cost trajectory from snapping limbs.
+const BODY_SCALE = [23.0,18.0,5.0,5.0,12.0,5.0]
+const ARM_SCALE = [3.0,2.4,5.0,4.0,3.0,2.4,5.0,4.0]
+static var descriptors: Array[PackedFloat32Array] = []
+var current_id := -1
+var previous_id := -1
+var contact := -1
+var blend := 1.0
+var serial := 0
+var recent: Array[int] = []
+var mix := 0.64
+var scans := 0
+
+static func feature(profile: Dictionary,side: int) -> PackedFloat32Array:
+	var result := PackedFloat32Array()
+	var phase: float=float(side)*0.5
+	for kind in ["body","arms"]:
+		var scales: Array=BODY_SCALE if kind=="body" else ARM_SCALE
+		var rows: Array=profile[kind]
+		for channel in range(scales.size()):
+			var pose: float=Style.channel(rows,phase,channel)
+			var next: float=Style.channel(rows,phase+0.07,channel)
+			result.append(pose*float(scales[channel]))
+			result.append((next-pose)*float(scales[channel])*1.3)
+	for foot in range(2):
+		var f: Dictionary=profile.feet[foot]
+		# At the incoming foot contact, the other foot is near toe-off.
+		var pitch: float=float(f.support[0]) if foot==side else float(f.support[-1])
+		result.append(pitch*4.0)
+		result.append(float(f.width)*10.0)
+	return result
+
+static func prepare_database() -> void:
+	if not descriptors.is_empty():
+		return
+	for clip in Bank.CLIPS:
+		descriptors.append(feature(clip,0))
+		descriptors.append(feature(clip,1))
+
+static func clip_count() -> int:
+	return Bank.CLIPS.size()
+
+static func fragment_count() -> int:
+	return Bank.CLIPS.size()*2
+
+static func family_for_style(style: int) -> int:
+	match style:
+		5: return 1
+		6: return 2
+		7: return 3
+		_: return 0
+
+static func distance(a: PackedFloat32Array,b: PackedFloat32Array) -> float:
+	var total:=0.0
+	for i in range(a.size()):
+		var d: float=a[i]-b[i]
+		total+=d*d
+	return total/maxf(1.0,float(a.size()))
+
+func reset(clear_history: bool=false) -> void:
+	current_id=-1
+	previous_id=-1
+	contact=-1
+	blend=1.0
+	if clear_history:
+		recent.clear()
+		serial=0
+
+func choose(base: Dictionary,side: int,speed: float,turn: float,accel: float,fatigue: float,style: int,identity: int) -> int:
+	prepare_database()
+	var base_feature:=feature(base,side)
+	var prior: PackedFloat32Array=base_feature
+	if current_id>=0:
+		prior=descriptors[current_id*2+side].duplicate()
+		if previous_id>=0 and blend<1.0:
+			var before: PackedFloat32Array=descriptors[previous_id*2+side]
+			for i in range(prior.size()):
+				prior[i]=lerpf(before[i],prior[i],smoothstep(0.0,1.0,blend))
+	# Source actor walked much more slowly than the playable game character.
+	# Compare normalized pace, never apply capture root motion to gameplay.
+	var wanted_speed: float=clampf(speed/2.6*1.48,0.38,1.55)
+	var wanted_turn: float=clampf(turn*0.52,-1.7,1.7)
+	var wanted_accel: float=clampf(accel*0.40,-1.8,1.8)
+	var family:=family_for_style(style)
+	var best: float=INF
+	var selected: int=-1
+	for id in range(Bank.CLIPS.size()):
+		var clip: Dictionary=Bank.CLIPS[id]
+		var clip_family: int=int(clip.family)
+		if clip_family!=0 and clip_family!=family:
+			continue
+		var d: PackedFloat32Array=descriptors[id*2+side]
+		var speed_error: float=(float(clip.speed)-wanted_speed)/0.55
+		var turn_error: float=(float(clip.turn)-wanted_turn)/1.20
+		var accel_error: float=(float(clip.accel)-wanted_accel)/1.60
+		var preferred_stance: float=clampf(float(base.stance)+fatigue*0.025,0.55,0.65)
+		var stance_error: float=(float(clip.stance)-preferred_stance)/0.10
+		var cost: float=0.42*speed_error*speed_error+0.52*turn_error*turn_error+0.16*accel_error*accel_error+0.11*stance_error*stance_error
+		cost+=distance(d,prior)*1.25+distance(d,base_feature)*0.30
+		if clip_family!=family:
+			cost+=0.54
+		if id==current_id:
+			cost+=1.35
+		elif recent.has(id):
+			cost+=0.78
+		# Stable, tiny identity-dependent tie-break; no global RNG in poses.
+		cost+=float(posmod(id*97+(identity+1)*53+serial*131,101))*0.0016
+		if cost<best:
+			best=cost
+			selected=id
+	scans+=1
+	return selected
+
+func update(dt: float,phase: float,speed: float,turn: float,accel: float,fatigue: float,style: int,identity: int,base: Dictionary,running: float) -> void:
+	if dt<=0.0:
+		return
+	if speed<MIN_SPEED:
+		if current_id>=0:
+			reset()
+		return
+	blend=minf(1.0,blend+dt/BLEND_SECONDS)
+	if running>0.88:
+		contact=-1
+		return
+	var next_contact: int=floori(fposmod(phase,1.0)*2.0)
+	# Search only when entering a half-stride, not every rendered frame.
+	# Contact timing/foot anchoring are continuous across selections.
+	if current_id>=0 and next_contact==contact:
+		return
+	contact=next_contact
+	if current_id>=0 and blend<0.999:
+		return
+	var selected:=choose(base,contact,speed,turn,accel,fatigue,style,identity)
+	if selected<0 or selected==current_id:
+		return
+	previous_id=current_id
+	current_id=selected
+	blend=0.0
+	serial+=1
+	recent.append(selected)
+	if recent.size()>HISTORY:
+		recent.pop_front()
+	mix=0.66 if family_for_style(style)==0 else 0.44
+
+func weight() -> float:
+	return smoothstep(0.0,1.0,blend)
+
+func channel(kind: String,phase: float,index: int,fallback: float) -> float:
+	if current_id<0:
+		return fallback
+	var next: float=Style.channel(Bank.CLIPS[current_id][kind],phase,index)
+	var before: float=fallback
+	if previous_id>=0 and blend<1.0:
+		before=Style.channel(Bank.CLIPS[previous_id][kind],phase,index)
+	elif blend>=1.0:
+		before=next
+	return lerpf(fallback,lerpf(before,next,weight()),mix)
+
+# Non-periodic phase-normalized shoe curves with bounded cubic interpolation.
+static func curve(samples: Array,phase: float) -> float:
+	var x: float=clampf(phase,0.0,1.0)*float(samples.size()-1)
+	var i: int=mini(floori(x),samples.size()-2)
+	var u: float=x-float(i)
+	var a: float=float(samples[maxi(i-1,0)])
+	var b: float=float(samples[i])
+	var c: float=float(samples[i+1])
+	var d: float=float(samples[mini(i+2,samples.size()-1)])
+	var value: float=0.5*(2.0*b+(-a+c)*u+(2.0*a-5.0*b+4.0*c-d)*u*u+(-a+3.0*b-3.0*c+d)*u*u*u)
+	return clampf(value,minf(b,c),maxf(b,c))
+
+func foot_channel(foot: int,key: String,phase: float,fallback: float) -> float:
+	if current_id<0:
+		return fallback
+	var next: float=curve(Bank.CLIPS[current_id].feet[foot][key],phase)
+	var before: float=fallback
+	if previous_id>=0 and blend<1.0:
+		before=curve(Bank.CLIPS[previous_id].feet[foot][key],phase)
+	elif blend>=1.0:
+		before=next
+	return lerpf(fallback,lerpf(before,next,weight()),mix*0.80)
+
+func foot_width(foot: int,fallback: float) -> float:
+	if current_id<0:
+		return fallback
+	var next: float=float(Bank.CLIPS[current_id].feet[foot].width)
+	var before: float=float(Bank.CLIPS[previous_id].feet[foot].width) if previous_id>=0 else fallback
+	return lerpf(fallback,lerpf(before,next,weight()),mix*0.60)
+
+static func stride_factor(id: int) -> float:
+	if id<0:
+		return 1.0
+	var clip: Dictionary=Bank.CLIPS[id]
+	return clampf(float(clip.cycle)*float(clip.speed)/0.95,0.91,1.09)
+
+func cadence_scale() -> float:
+	if current_id<0:
+		return 1.0
+	return lerpf(1.0,lerpf(stride_factor(previous_id),stride_factor(current_id),weight()),mix)

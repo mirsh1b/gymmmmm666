@@ -7,6 +7,10 @@ on:
       - 'tools/exercise_motion_test.gd'
       - 'athlete.gd'
       - 'locomotion_steering.gd'
+      - 'motion_matching.gd'
+      - 'motion_capture_bank.gd'
+      - 'walk_style.gd'
+      - 'tools/motion_matching_test.gd'
       - 'game.gd'
       - 'run_capture.gd'
       - 'remote_athlete.gd'
@@ -19,6 +23,10 @@ on:
     paths:
       - 'athlete.gd'
       - 'locomotion_steering.gd'
+      - 'motion_matching.gd'
+      - 'motion_capture_bank.gd'
+      - 'walk_style.gd'
+      - 'tools/motion_matching_test.gd'
       - 'game.gd'
       - 'run_capture.gd'
       - 'remote_athlete.gd'
@@ -116,6 +124,11 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/walk_style_test.gd 2>&1 | tee /tmp/walk-styles.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/walk-styles.log; then exit 1; fi
+      - name: Phase-constrained motion matching and fatigue
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/motion_matching_test.gd 2>&1 | tee /tmp/motion-matching.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/motion-matching.log; then exit 1; fi
       - name: Live exercise motion at different heights and frame rates
         run: |
           set -o pipefail
