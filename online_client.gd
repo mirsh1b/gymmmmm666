@@ -6,6 +6,8 @@ signal saves_confirmed
 signal roster_changed
 signal record_board_changed
 const PROTOCOL = 1
+const WORLD_SYNC = 5
+const SNAPSHOT_BACKLOG = 262144
 var peer := WebSocketPeer.new()
 var ready_online := false
 var role := ""
@@ -40,6 +42,10 @@ var connecting := false
 var elapsed := 0.0
 var operation := 0
 var pending_operations: Dictionary = {}
+var confirmed_saves: Array = [null,null,null]
+var save_error_revision := 0
+var world_warning := ""
+var last_world_frame_ms := 0
 
 func connect_browser() -> void:
 	if not OS.has_feature("web"):
@@ -70,6 +76,9 @@ func connect_to_world(url: String, token: String, version: String) -> void:
 func send(data: Dictionary) -> Error:
 	if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return ERR_CONNECTION_ERROR
+	# State snapshots replace older frames; never queue them behind a slow link.
+	if str(data.get("type","")) in ["state","npc_update"] and peer.get_current_outbound_buffered_amount() > SNAPSHOT_BACKLOG:
+		return ERR_BUSY
 	return peer.send_text(JSON.stringify(data))
 
 func fail_connection(reason: String) -> void:
@@ -125,8 +134,8 @@ func _process(dt: float) -> void:
 func handle_packet(data: Dictionary) -> void:
 	match str(data.get("type", "")):
 		"welcome":
-			if int(data.get("world_sync",0)) < 4:
-				fail_connection("Обнови online/host.py на компьютере хозяина и перезапусти сервер. Эта версия требует синхронизацию мира 4.")
+			if int(data.get("world_sync",0)) < WORLD_SYNC:
+				fail_connection("Обнови online/host.py на компьютере хозяина и перезапусти сервер. Эта версия требует синхронизацию мира %d." % WORLD_SYNC)
 				return
 			rack_stacks = data.get("racks",[[15],[15]])
 			weather_mode = clampi(int(data.get("weather",0)),0,2)
@@ -135,6 +144,7 @@ func handle_packet(data: Dictionary) -> void:
 			player_motion = data.get("player_motion",{})
 			role = str(data.get("role", ""))
 			saves = data.get("saves", [null, null, null])
+			confirmed_saves = saves.duplicate(true)
 			players = data.get("players", {})
 			outfits = data.get("outfits", {})
 			player_plates=data.get("player_plates",{})
@@ -172,6 +182,10 @@ func handle_packet(data: Dictionary) -> void:
 			npc_stations = data.get("stations",[])
 			rack_stacks = data.get("racks",rack_stacks)
 			npc_revision += 1
+			last_world_frame_ms = Time.get_ticks_msec()
+			world_warning = ""
+		"world_error":
+			world_warning = str(data.get("message","Ошибка синхронизации NPC."))
 		"weather":
 			weather_mode = clampi(int(data.get("mode",0)),0,2)
 			weather_revision += 1
@@ -197,10 +211,23 @@ func handle_packet(data: Dictionary) -> void:
 			count = int(data.get("count", 0))
 			roster_changed.emit()
 		"saved":
-			pending_operations.erase(int(data.get("op", -1)))
+			var op := int(data.get("op",-1))
+			if pending_operations.has(op):
+				var entry: Dictionary = pending_operations[op]
+				confirmed_saves[int(entry.slot)] = entry.data
+				pending_operations.erase(op)
 			if pending_operations.is_empty():
 				saves_confirmed.emit()
 		"save_error":
+			var op := int(data.get("op",-1))
+			if pending_operations.has(op):
+				var slot := int(pending_operations[op].slot)
+				pending_operations.erase(op)
+				saves[slot] = confirmed_saves[slot]
+				for pending in pending_operations.values():
+					if int(pending.slot)==slot:
+						saves[slot]=pending.data
+			save_error_revision += 1
 			save_failed.emit(str(data.get("message", "Ошибка сохранения на сервере.")))
 		"error":
 			fail_connection(str(data.get("message", "Сервер отклонил подключение.")))
@@ -214,7 +241,7 @@ func write_slot(slot: int, data: Dictionary) -> Error:
 	var err := send({"type": "save", "slot": slot, "op": operation, "data": snapshot})
 	if err == OK:
 		saves[slot] = snapshot
-		pending_operations[operation] = slot
+		pending_operations[operation] = {"slot":slot,"data":snapshot}
 	return err
 
 func delete_slot(slot: int) -> Error:
@@ -224,8 +251,14 @@ func delete_slot(slot: int) -> Error:
 	var err := send({"type": "delete", "slot": slot, "op": operation})
 	if err == OK:
 		saves[slot] = null
-		pending_operations[operation] = slot
+		pending_operations[operation] = {"slot":slot,"data":null}
 	return err
+
+func wait_for_saves(error_revision: int, timeout_ms: int = 10000) -> bool:
+	var deadline := Time.get_ticks_msec()+timeout_ms
+	while ready_online and save_error_revision==error_revision and not pending_operations.is_empty() and Time.get_ticks_msec()<deadline:
+		await get_tree().process_frame
+	return ready_online and save_error_revision==error_revision and pending_operations.is_empty()
 
 func leave_world() -> void:
 	if ready_online:
