@@ -59,3 +59,93 @@ static func max_weight(exercise: int) -> float:
 		1, 3, 4: return 50.0
 		6: return 300.0
 		_: return 0.0
+
+static func exercise_weights(exercise: int, grip: int, transitioned: bool) -> Array:
+	match exercise:
+		0:
+			match grip:
+				1: return [1.0, 0.01, 0.37, 0.57, 0.01, 0.20]
+				2: return [0.69, 0.04, 0.16, 1.0, 0.01, 0.18]
+				_: return [0.90, 0.02, 0.22, 0.83, 0.02, 0.22]
+		1: return [0.02, 0.77, 0.26, 0.02, 0.75, 0.30]
+		2:
+			if transitioned:
+				return [0.10, 0.55, 0.48, 0.12, 0.98, 0.38]
+			return [1.0, 0.04, 0.40, 0.95, 0.06, 0.48]
+		17:
+			return [0.15,0.65,0.60,0.20,1.0,0.45] if transitioned else [0.95,0.06,0.50,0.90,0.05,0.48]
+		18:
+			return [0.10,0.55,0.48,0.12,0.98,0.45] if transitioned else [1.0,0.04,0.45,0.88,0.06,0.75]
+		19:
+			return [0.20,0.70,0.85,0.30,1.0,0.80] if transitioned else [1.0,0.08,0.75,1.0,0.10,0.85]
+		20: return [0.85,0.20,1.0,0.50,0.80,1.0]
+		21: return [1.0,0.05,0.70,0.88,0.10,1.0]
+		3: return [0.18, 0.01, 0.22, 0.08, 0.01, 1.0]
+		4,10,11,12,13: return [1.0, 0.05, 0.60, 0.35, 0.10, 0.86]
+		14,15: return [0.16, 0.77, 1.0, 0.30, 0.75, 0.90]
+		16: return [0.24, 0.34, 1.0, 0.10, 0.85, 0.60]
+		5: return [0.05, 0.80, 0.45, 0.04, 1.0, 0.27]
+		6: return [0.04, 1.0, 0.50, 0.02, 0.85, 0.12]
+		7,8: return [1.0, 0.04, 0.72, 0.80, 0.10, 0.85]
+		_: return [0.82, 0.01, 0.40, 0.88, 0.01, 0.22]
+
+static func exercise_demand(exercise: int, mass: float, body: float, transitioned: bool) -> float:
+	var required := 0.0
+	match exercise:
+		0: required = 25.0
+		1: required = 18.0
+		2: required = 40.0 if transitioned else 42.0
+		17: required = 29.0 if transitioned else 30.0
+		18: required = 32.0 if transitioned else 34.0
+		19: required = 76.0 if transitioned else 83.0
+		3: required = 24.0
+		4: required = 67.0
+		5: required = 27.0
+		6: return mass
+		7: required = 48.0
+		8: required = 65.0
+		9: required = 33.0
+		10: required = 23.0
+		11: required = 35.0
+		12: required = 46.0
+		13: required = 55.0
+		14: required = 25.0
+		15: required = 59.0
+		16: required = 25.0
+		20: required = 58.0
+		21: required = 78.0
+	return required * (1.0 + (body - 50.0) / 105.0 + mass / 50.0)
+
+static func exercise_grip_load(exercise: int, mass: float, body: float, grip: int, velocity: float, transitioned: bool, sway: float) -> float:
+	var multiplier := 1.0
+	match exercise:
+		0: multiplier = 1.08 + 0.08 * maxf(velocity, 0.0) + (0.06 if grip == 1 else 0.0)
+		2: multiplier = 0.80 if transitioned else 1.20 + 0.10 * maxf(velocity, 0.0)
+		17: multiplier = 0.90 if transitioned else 1.10 + 0.08 * maxf(velocity,0.0)
+		18: multiplier = 0.85 if transitioned else 1.18 + 0.12 * maxf(velocity,0.0)
+		19: multiplier = 1.45 if transitioned else 1.80 + 0.10 * maxf(velocity,0.0)
+		20: multiplier = 1.30
+		21: multiplier = 1.24 + 0.08*maxf(velocity,0.0)
+		3: multiplier = 1.06
+		4,13: multiplier = 1.17
+		10,11: multiplier = 1.08
+		12: multiplier = 1.13
+		7,8: multiplier = 1.05 + absf(sway) * 0.22
+	return (body + mass) * multiplier
+
+static func exercise_uses_grip(exercise: int) -> bool:
+	return exercise in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21]
+
+static func muscle_up_window(exercise: int) -> Vector2:
+	match exercise:
+		17: return Vector2(0.35,0.69)
+		18: return Vector2(0.39,0.64)
+		19: return Vector2(0.48,0.57)
+		_: return Vector2(0.43,0.61)
+
+static func muscle_up_min_speed(exercise: int) -> float:
+	match exercise:
+		17: return 0.16
+		18: return 0.28
+		19: return 0.38
+		_: return 0.32

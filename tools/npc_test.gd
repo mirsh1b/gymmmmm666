@@ -1,5 +1,6 @@
 extends SceneTree
 const Train = preload("res://npc_training.gd")
+const Game = preload("res://game.gd")
 const Crowd = preload("res://npc_crowd.gd")
 const Remote = preload("res://remote_athlete.gd")
 const Balance = preload("res://training_balance.gd")
@@ -33,6 +34,35 @@ func _run() -> void:
 	var p: Dictionary = roster[0]
 	check(p.growth==[0.0,0.0,0.0,0.0,0.0,0.0],"Beginner starts untrained")
 	check(p.mastery.size()==Balance.EXERCISE_COUNT,"Mastery covers new exercises")
+	var human := Game.new()
+	for ex in range(Balance.EXERCISE_COUNT):
+		human.exercise=ex
+		human.mass=50.0 if ex==6 else 0.0
+		human.grip=0
+		human.transitioned=false
+		check(human.weights()==Train.weights(ex),"Identical muscle weights %d" % ex)
+		check(is_equal_approx(human.demand(),Train.demand(p,ex,human.mass)),"Identical demand %d" % ex)
+		check(human.uses_grip()==Train.uses_grip(ex),"Identical grip rule %d" % ex)
+		check(is_equal_approx(human.grip_load(),Train.grip_load(p,ex,human.mass)),"Identical grip load %d" % ex)
+		check(is_equal_approx(human.capacity(human.weights()) if ex!=6 else human.bench_limit(),Train.capacity(p,ex)),"Identical strength capacity %d" % ex)
+		if ex in Balance.MUSCLE_UPS:
+			human.transitioned=true
+			check(human.weights()==Train.weights(ex,0,true) and is_equal_approx(human.demand(),Train.demand(p,ex,0.0,true)),"Identical press phase")
+	human.free()
+	var weak: Dictionary=Train.create_roster()[0]
+	var hard := athlete_set(19,0.0)
+	check(Train.tick(weak,hard,0.02)=="fall","Weak NPC cannot hang one-handed at extreme load")
+	var trained: Dictionary=Train.create_roster()[1]
+	trained.strength.fill(200.0)
+	trained.endurance.fill(200.0)
+	trained.grip=300.0
+	trained.grip_endurance=200.0
+	for ex in [17,18,19,20,21]:
+		var move := athlete_set(ex,0.0)
+		move.target=1
+		var outcome := run_unit(trained,move,15.0)
+		check(outcome=="done" and (int(move.reps)>0 or float(move.hold)>=2.0),"Trained NPC can complete new move %d" % ex)
+		Train.recover(trained,30.0)
 	var a := athlete_set(1,0.0)
 	Train.tick(p,a,0.1)
 	check(float(p.fatigue[1])>0.0,"Partial effort spends stamina immediately")

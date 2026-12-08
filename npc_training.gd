@@ -6,21 +6,7 @@ const WorkoutPerformance = preload("res://performance.gd")
 const Progression = preload("res://progression.gd")
 const STYLES = ["Новичок","Турникмен","Пауэрлифтер","Бодибилдер","Универсал"]
 const NAMES = ["Артём","Максим","Кирилл","Илья","Данил","Роман","Никита","Денис","Саша","Влад","Матвей","Егор","Антон","Миша","Лев","Тимур","Павел","Вадим","Олег","Дима"]
-const PLANS = [[1,9,0,1,5,3,10],[0,2,9,10,11,12,13,4,7,0,8,3],[6,1,6,5,6],[1,0,5,6,3,1,14],[0,5,1,6,3,9,2,10,11,12,13,4,14,15,16,7,8]]
-const LOADS = [
-	[0.90,0.02,0.22,0.83,0.02,0.22],
-	[0.02,0.77,0.26,0.02,0.75,0.30],
-	[1.0,0.04,0.40,0.95,0.06,0.48],
-	[0.18,0.01,0.22,0.08,0.01,1.0],
-	[1.0,0.05,0.60,0.35,0.10,0.86],
-	[0.05,0.80,0.45,0.04,1.0,0.27],
-	[0.04,1.0,0.50,0.02,0.85,0.12],
-	[1.0,0.04,0.72,0.80,0.10,0.85],
-	[1.0,0.04,0.72,0.80,0.10,0.85],
-	[0.82,0.01,0.40,0.88,0.01,0.22],
-	[1.0,0.05,0.60,0.35,0.10,0.86],[1.0,0.05,0.60,0.35,0.10,0.86],[1.0,0.05,0.60,0.35,0.10,0.86],[1.0,0.05,0.60,0.35,0.10,0.86],
-	[0.16,0.77,1.0,0.30,0.75,0.90],[0.16,0.77,1.0,0.30,0.75,0.90],[0.24,0.34,1.0,0.10,0.85,0.60]]
-const DEMAND = [25.0,18.0,42.0,24.0,67.0,27.0,0.0,48.0,65.0,33.0,23.0,35.0,46.0,55.0,25.0,59.0,25.0]
+const PLANS = [[1,9,0,1,5,3,10,17],[0,17,18,2,9,10,11,12,13,4,7,0,8,3,20,21,19],[6,1,6,5,6],[1,0,5,6,3,1,14],[0,5,1,6,3,9,17,18,2,10,11,12,13,4,14,15,16,7,8,20,21,19]]
 
 static func create_roster() -> Array:
 	var pool := NAMES.duplicate()
@@ -68,19 +54,13 @@ static func is_floor(ex: int) -> bool:
 	return ex==1 or ex in Balance.FLOOR_STATICS
 
 static func uses_grip(ex: int) -> bool:
-	return ex in [0,2,3,4,7,8,9,10,11,12,13]
+	return Balance.exercise_uses_grip(ex)
 
 static func weights(ex: int,grip: int=0,transition: bool=false) -> Array:
-	if ex==0 and grip==1:
-		return [1.0,0.01,0.37,0.57,0.01,0.20]
-	if ex==0 and grip==2:
-		return [0.69,0.04,0.16,1.0,0.01,0.18]
-	if ex==2 and transition:
-		return [0.10,0.55,0.48,0.12,0.98,0.38]
-	return LOADS[ex]
+	return Balance.exercise_weights(ex,grip,transition)
 
 static func demand(p: Dictionary,ex: int,kg: float,transition: bool=false) -> float:
-	return kg if ex==6 else (40.0 if ex==2 and transition else float(DEMAND[ex]))*(1.0+(mass(p)-50.0)/105.0+kg/50.0)
+	return Balance.exercise_demand(ex,kg,mass(p),transition)
 
 static func capacity(p: Dictionary,ex: int,grip: int=0,transition: bool=false) -> float:
 	if ex==6:
@@ -96,16 +76,7 @@ static func ratio(p: Dictionary,ex: int,kg: float,grip: int=0,transition: bool=f
 	return capacity(p,ex,grip,transition)/maxf(demand(p,ex,kg,transition),1.0)
 
 static func grip_load(p: Dictionary,ex: int,kg: float,grip: int=0,velocity: float=0.0,transition: bool=false,sway: float=0.0) -> float:
-	var multiplier := 1.0
-	match ex:
-		0: multiplier=1.08+0.08*maxf(velocity,0.0)+(0.06 if grip==1 else 0.0)
-		2: multiplier=0.80 if transition else 1.20+0.10*maxf(velocity,0.0)
-		3: multiplier=1.06
-		4,13: multiplier=1.17
-		10,11: multiplier=1.08
-		12: multiplier=1.13
-		7,8: multiplier=1.05+absf(sway)*0.22
-	return (mass(p)+kg)*multiplier
+	return Balance.exercise_grip_load(ex,kg,mass(p),grip,velocity,transition,sway)
 
 static func local_power(p: Dictionary,w: Array) -> float:
 	var tired := 0.0
@@ -115,14 +86,14 @@ static func local_power(p: Dictionary,w: Array) -> float:
 
 static func reserve(p: Dictionary,ex: int,kg: float,grip: int=0) -> float:
 	var r := ratio(p,ex,kg,grip)
-	if ex==2:
+	if ex in Balance.MUSCLE_UPS:
 		r=minf(r,ratio(p,ex,kg,grip,true))
 	if ex==9:
 		r=10.0
 	if uses_grip(ex):
 		r=minf(r,WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue),grip_load(p,ex,kg,grip)))
 		if ex in [7,8]:
-			r=minf(r,WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue)+5.0,mass(p)*1.38))
+			r=minf(r,WorkoutPerformance.grip_ratio(float(p.grip),minf(100.0,float(p.grip_fatigue)+5.0),mass(p)*1.38))
 			r=minf(r,WorkoutPerformance.power_factor(float(p.power),local_power(p,weights(ex)))/(0.82 if ex==7 else 1.02))
 	return r
 
@@ -140,7 +111,7 @@ static func next_exercise(p: Dictionary) -> int:
 			index-=1
 		ex=int(Balance.FRONT_VARIANTS[index])
 	if ex!=6 and reserve(p,ex,0.0)<0.95:
-		if ex in [7,8,2,3,4,10,11,12,13] and can_train(p,0,0.0):
+		if uses_grip(ex) and can_train(p,0,0.0):
 			return 0
 		return 1
 	return ex
@@ -219,7 +190,9 @@ static func reset_set(a: Dictionary) -> void:
 	a.earned_power=0.0
 	a.velocity=0.0
 	a.sway=0.0
-	a.form=1.0
+	a.form=0.0 if int(a.ex)==21 else 1.0
+	a.kip_charge=0.0
+	a.technique=1.0
 	a.transition=false
 	a.down=int(a.ex)==5
 	a.control=0.0
@@ -362,8 +335,8 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 			a.sway=absf(sin(float(a.trick_power)*TAU))
 			consume(p,a,dt,0.85,true)
 			power_work(p,a,dt,r,drive)
-			if float(a.trick_power)>=0.76:
-				if r<0.92 or drive<(0.82 if ex==7 else 1.02):
+			if float(a.trick_power)>=0.72:
+				if ratio(p,ex,kg,int(a.grip))<0.92 or WorkoutPerformance.power_factor(float(p.power),local_power(p,w))<(0.82 if ex==7 else 1.02):
 					return "fall"
 				a.trick_phase=1
 				a.unit=0.0
@@ -371,7 +344,7 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 		a.unit+=dt
 		a.air=clampf(float(a.unit)/((0.94 if ex==7 else 1.18)*0.79),0.0,1.0)
 		if float(a.air)>=1.0:
-			if bool(a.bad_unit) or r<0.80 or WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue)+5.0,mass(p)*1.38)<1.0:
+			if bool(a.bad_unit) or r<0.80 or WorkoutPerformance.grip_ratio(float(p.grip),minf(100.0,float(p.grip_fatigue)+5.0),mass(p)*1.38)<1.0:
 				return "fall"
 			p.grip_fatigue=minf(100.0,float(p.grip_fatigue)+5.0)
 			a.reps=int(a.reps)+1
@@ -387,8 +360,11 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 			return "continue"
 		if ex!=9:
 			a.height=1.0
-			a.form=float(a.form)-dt*(0.035+tired*0.0025+maxf(0.0,1.0-r)*0.12)*(1.0-0.20*skill(p,ex))
-			var trigger := 0.943 if bool(a.bad_unit) else 0.965
+			var local_tired: float = 0.0
+			for i in range(6):
+				local_tired = maxf(local_tired,float(p.fatigue[i])*float(w[i]))
+			a.form=float(a.form)-dt*(0.035+local_tired*0.0025+maxf(0.0,1.0-r)*0.12)*(1.0-0.20*skill(p,ex))
+			var trigger := 0.91 if bool(a.bad_unit) else 0.945
 			if float(a.form)<trigger and float(a.control)<=0.0:
 				a.form=minf(1.0,float(a.form)+0.12)
 				a.control=0.65*(1.0-0.15*skill(p,ex))
@@ -396,7 +372,9 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 			if float(a.form)<0.90:
 				consume(p,a,dt,0.73,false)
 				return "fall" if float(a.form)<0.65 and ex in Balance.FLOOR_STATICS else "failed"
-		consume(p,a,dt,0.16 if ex==9 else 0.73*(1.0+kg/65.0),true)
+		if ex!=9 and r<0.43:
+			return "failed"
+		consume(p,a,dt,0.10 if ex==9 else 0.73*(1.0+kg/65.0),true)
 		a.hold+=dt
 		record(p,a,float(a.hold))
 		if float(a.hold)-float(a.credited_hold)>=2.0:
@@ -405,11 +383,27 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 			if float(a.hold)>=float(a.target)*2.0 or should_stop(p,a):
 				return "done"
 		return "continue"
+	if ex==21 and float(a.form)<0.999 and float(a.height)<=0.0 and not bool(a.down):
+		if r<1.0 and float(a.form)>=clampf(r*0.68,0.06,0.68):
+			return "failed"
+		a.form=minf(1.0,float(a.form)+dt*clampf(r*0.75,0.16,1.1))
+		consume(p,a,dt,0.8,false)
+		return "continue"
+	if ex==18 and float(a.height)<=0.0 and not bool(a.down) and not bool(a.transition) and float(a.kip_charge)<1.0:
+		a.kip_charge=minf(1.0,float(a.kip_charge)+dt*1.6*WorkoutPerformance.power_factor(float(p.power),tired))
+		a.sway=0.12 if float(a.kip_charge)>=1.0 else 0.5*absf(sin(float(a.kip_charge)*PI))
+		consume(p,a,dt,0.30,false)
+		return "continue"
+	if ex==21 and r<0.95:
+		a.form=maxf(0.0,float(a.form)-dt*0.35)
+		if float(a.form)<0.90:
+			return "failed"
 	# Dynamic ascent uses the same acceleration, sticking point, demand and
 	# fatigue-dependent speed as the human player's repetitions.
-	if float(a.sway)>=0.27 and float(a.control)<=0.0 and not bool(a.bad_unit):
+	if float(a.sway)>=0.27 and float(a.control)<=0.0 and not bool(a.bad_unit) and (ex not in Balance.MUSCLE_UPS or bool(a.transition) or bool(a.down)):
 		a.sway*=0.30 if float(a.sway)<=0.70 else 0.65
 		a.control=0.65*(1.0-0.15*skill(p,ex))
+		a.technique=minf(1.0,float(a.technique)+0.08)
 		consume(p,a,0.10,0.55,false)
 	if bool(a.down):
 		var descent := 0.72 if ex==5 else 0.75
@@ -418,7 +412,7 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 		consume(p,a,dt,0.28 if ex==5 else 0.16+float(a.sway)*0.16,ex!=5)
 		if float(a.height)<=0.0:
 			if ex!=5:
-				if float(a.sway)<=0.84 and not bool(a.bad_unit):
+				if float(a.sway)<=0.84 and float(a.technique)>=0.80 and not bool(a.bad_unit):
 					a.reps=int(a.reps)+1
 					credit(p,a,3.2,float(a.reps))
 				else:
@@ -426,28 +420,34 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 				if int(a.reps)>=int(a.target) or should_stop(p,a):
 					return "done"
 			a.down=false
+			a.kip_charge=0.0
+			a.technique=1.0
 			a.transition=false
 			a.velocity=0.0
 			a.sway=0.0
 			a.bad_unit=randf()<risk(p,a)
 		return "continue"
-	if ex==2 and not bool(a.transition):
-		if float(a.height)>=0.48 and float(a.velocity)>=0.32 and not bool(a.bad_unit):
+	var window: Vector2 = Balance.muscle_up_window(ex)
+	if ex in Balance.MUSCLE_UPS and not bool(a.transition):
+		if float(a.height)>=lerpf(window.x,window.y,0.35) and float(a.height)<=window.y and float(a.velocity)>=Balance.muscle_up_min_speed(ex) and not bool(a.bad_unit):
 			a.transition=true
-		elif float(a.height)>=0.62:
+			w=weights(ex,int(a.grip),true)
+			r=ratio(p,ex,kg,int(a.grip),true)
+			tired=local_power(p,w)
+		elif float(a.height)>window.y+0.01:
 			consume(p,a,dt,1.0,false)
 			return "failed"
 	if r<(0.97 if ex==6 else 0.87):
 		var limit := clampf(r*(0.52 if ex==6 else 0.61),0.06,0.48 if ex==6 else 0.52)
-		if ex==2 and bool(a.transition):
+		if ex in Balance.MUSCLE_UPS and bool(a.transition):
 			limit=0.66
 		if float(a.height)>=limit or r<0.28:
 			consume(p,a,dt,1.0,false)
 			return "failed"
 	var extra := maxf(kg-20.0,0.0)/200.0 if ex==6 else kg/70.0
 	var speed := WorkoutPerformance.concentric_speed(r,float(p.power),tired,float(a.height),extra)
-	if ex==2 and not bool(a.transition) and float(a.height)>=0.35:
-		speed=minf(speed,1.30)
+	if ex in Balance.MUSCLE_UPS and not bool(a.transition) and float(a.height)>=window.x-0.08:
+		speed=minf(speed,0.85 if ex==19 else 1.30)
 	if r<0.87:
 		speed*=maxf(0.35,1.0-float(a.height)*1.4)
 	a.velocity=move_toward(float(a.velocity),speed,dt*WorkoutPerformance.acceleration(float(p.power),tired))
@@ -458,6 +458,8 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 	if float(a.height)>=1.0:
 		a.velocity=0.0
 		a.down=true
+		if ex!=5 and float(a.sway)>0.78:
+			a.technique=0.65
 		if ex==5:
 			if float(a.sway)>0.84 or bool(a.bad_unit):
 				return "failed"
