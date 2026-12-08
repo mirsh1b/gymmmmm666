@@ -343,7 +343,10 @@ func render_roster(ps: Array, states: Array) -> void:
 		var p: Dictionary = ps[i]
 		var state: Array = states[i]
 		actors[i].set_npc_snapshot(state,str(p.name),str(Train.STYLES[i]),authority)
-		actors[i].set_outfit(Cosmetics.npc_outfit(p))
+		var signature := hash(p.get("records",{}))
+		if not actors[i].has_meta("cosmetic_records") or int(actors[i].get_meta("cosmetic_records")) != signature:
+			actors[i].set_meta("cosmetic_records",signature)
+			actors[i].set_outfit(Cosmetics.npc_outfit(p))
 
 func persist() -> void:
 	if not authority or profiles.size()!=5:
