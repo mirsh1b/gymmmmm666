@@ -864,7 +864,7 @@ func walk_step(dt: float) -> void:
 			walk_motion_direction=actual_delta.normalized()
 	if speed>0.04:
 		# Convert world velocity back into the athlete's local X/Z plane.
-		walk_gait_direction=Vector2(walk_motion_direction.x,walk_motion_direction.z).rotated(athlete.rotation.y).normalized()
+		walk_gait_direction=Vector2(walk_motion_direction.x,walk_motion_direction.z).rotated(-athlete.rotation.y).normalized()
 		if walk_gait_direction.length_squared()<0.0001:
 			walk_gait_direction=Vector2(0.0,-1.0)
 	else:
