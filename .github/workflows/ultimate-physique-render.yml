@@ -1,0 +1,48 @@
+name: Ultimate Physique desktop review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'physique_*.gd'
+      - 'muscle_tissue.gd'
+      - 'body_model.gd'
+      - 'assets/body/athlete_skin.gdshader'
+      - 'assets/body/skin_microdetail.tres'
+      - 'tools/ultimate_physique_render.gd'
+      - '.github/workflows/ultimate-physique-render.yml'
+permissions:
+  contents: read
+jobs:
+  forward_plus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.4.1 and desktop Vulkan
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb mesa-vulkan-drivers
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          echo /tmp/godot >> "$GITHUB_PATH"
+      - name: Import
+        run: |
+          set -o pipefail
+          Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
+      - name: Render physique and muscle volumes on real Forward+
+        run: |
+          set -o pipefail
+          mkdir -p ultimate-preview
+          timeout 240s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --resolution 1280x720 --script res://tools/ultimate_physique_render.gd 2>&1 | tee /tmp/ultimate.log
+          if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/ultimate.log; then exit 1; fi
+          test -s ultimate-preview/studio.png
+          test -s ultimate-preview/muscles.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ultimate-physique-desktop
+          path: ultimate-preview/
+          if-no-files-found: ignore
