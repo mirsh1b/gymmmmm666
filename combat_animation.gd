@@ -2,6 +2,7 @@ extends RefCounted
 const Fighter = preload("res://combat_fighter.gd")
 const Knockout = preload("res://combat_knockout.gd")
 const Ragdoll = preload("res://combat_ragdoll.gd")
+const Motion = preload("res://combat_mocap.gd")
 
 # Authored pose tracks, sampled in combat time. All values are local to the
 # character; -Z is forward. Channels: time, pelvis, chest, head, body angles
@@ -504,6 +505,7 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 	guard=lerpf(guard,goal,1.0-exp(-maxf(dt,0.0)*(20.0 if goal>guard else 13.0)))
 	actor.set_meta("boxing_guard_weight",guard)
 	var target:=targets(fighter,clock,speed,direction,phase,guard)
+	actor.set_meta("boxing_mocap",Motion.apply(target,fighter,direction,speed,guard,phase,clock,clip_time(fighter)))
 	aim_strike(target,fighter,aim)
 	var reaction: Vector3=actor.get_meta("boxing_reaction",Vector3.ZERO)
 	if reaction.z>0.0:

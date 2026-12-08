@@ -97,6 +97,66 @@ func _run() -> void:
 	check(Train.tick(fresh,hang,0.02)=="fall","Exhausted grip releases bar")
 	var crowd := Crowd.new()
 	crowd.become_authority([])
+	var events=preload("res://district_events.gd")
+	var ev: Dictionary=events.state(crowd)
+	ev.kind="district"
+	ev.stage="sets"
+	ev.ids=[0,1]
+	ev.scores=[-1.0,-1.0]
+	ev.left=15.0
+	check(events.reserved(crowd,0) and not events.reserved(crowd,2),"District event reserves only its participants")
+	crowd.agents[0].reps=7
+	events.finish_set(crowd,0)
+	events.finish_set(crowd,0)
+	crowd.agents[1].reps=5
+	events.finish_set(crowd,1)
+	events.tick(crowd,0.01)
+	check(ev.stage=="result" and ev.scores==[7.0,5.0] and events.banner(ev).contains("7"),"District event counts actual reps exactly once")
+	var event_checkpoint: Array=JSON.parse_string(JSON.stringify(crowd.checkpoint_data()))
+	var event_successor:=Crowd.new()
+	event_successor.become_authority(crowd.profiles,event_checkpoint)
+	check(events.state(event_successor).stage=="result" and events.state(event_successor).scores==ev.scores,"Event survives authority handoff")
+	event_successor.free()
+	var event_crowd:=Crowd.new()
+	event_crowd.become_authority([])
+	event_crowd.grid.region=Rect2i(-26,-20,53,47)
+	event_crowd.grid.cell_size=Vector2(0.5,0.5)
+	event_crowd.grid.update()
+	for id in range(event_crowd.agents.size()):
+		event_crowd.agents[id].pos=Vector3(10,0,10)
+	for id in [0,1]:
+		event_crowd.agents[id].pos=Vector3(0,0,float(id))
+		event_crowd.profiles[id].strength.fill(200.0)
+		event_crowd.profiles[id].endurance.fill(200.0)
+	var live: Dictionary=events.state(event_crowd)
+	check(events.begin_sets(event_crowd,live,"district",[0,1]),"Event routes real competitors")
+	check(event_crowd.agents[0].phase=="walk" and event_crowd.agents[1].phase=="walk","No teleport to exercise")
+	for id in [0,1]:
+		var live_agent: Dictionary=event_crowd.agents[id]
+		live_agent.phase="train"
+		live_agent.target=3
+		live_agent.bad_unit=false # controlled clean-technique scenario
+		var outcome:=run_unit(event_crowd.profiles[id],live_agent,30.0)
+		check(outcome in ["done","failed"] and int(live_agent.reps)>0,"Event competitor executes real training")
+		event_crowd.finish(id)
+	events.tick(event_crowd,0.01)
+	check(live.stage=="result" and float(live.scores[0])>0.0,"Real sets determine event result")
+	live.stage="cup"
+	live.kind="cup"
+	live.ids=[0,1,2,3]
+	live.scores=[-1.0,-1.0,-1.0]
+	check(events.cup_pair(live)==[0,1],"Street cup starts with semifinal one")
+	events.record_arena(event_crowd,[0,1],1)
+	events.record_arena(event_crowd,[0,1],0)
+	check(events.cup_pair(live)==[2,3] and live.scores[0]==1.0,"Duplicate bout cannot change bracket")
+	events.record_arena(event_crowd,[2,3],2)
+	check(events.cup_pair(live)==[1,2],"Actual winners meet in final")
+	events.record_arena(event_crowd,[1,2],2)
+	check(live.stage=="result" and live.scores[2]==2.0,"Street cup records final winner")
+	event_crowd.free()
+	crowd.agents[0].erase("district_event")
+	crowd.agents[0].reps=0
+	crowd.agents[1].reps=0
 	var agent: Dictionary = crowd.agents[0]
 	agent.phase="train"
 	agent.ex=1

@@ -54,6 +54,25 @@ static func remember_result(roster: Array,ids: Array,fighters: Array,winner: int
 			current[k]=minf(100.0,float(current[k])+float(gains[k])*(1.0-0.75*float(current[k])/100.0))
 		p.arena_skill=current
 
+static func remember_dispute(roster: Array,ids: Array,reason: int,escalated: bool) -> void:
+	if ids.size()!=2 or ids[0]==ids[1]:
+		return
+	for side in range(2):
+		var id:=int(ids[side])
+		var other:=int(ids[1-side])
+		if id<0 or id>=roster.size() or other<0 or other>=roster.size():
+			continue
+		var p: Dictionary=roster[id]
+		var rel:=relation(p,other)
+		rel.arguments=mini(100000,int(rel.get("arguments",0))+1)
+		rel.last_dispute=clampi(reason,0,4)
+		rel.grudge=clampf(float(rel.get("grudge",0.0))+(12.0 if escalated else -3.0),0.0,100.0)
+		if escalated:
+			rel.rivalry=minf(100.0,float(rel.get("rivalry",0.0))+5.0)
+		if not p.get("neighbors") is Dictionary:
+			p.neighbors={}
+		Life.remember(p,other)
+
 static func preference(p: Dictionary,other: Dictionary,j: int) -> float:
 	var rel: Dictionary=p.get("arena_relations",{}).get(str(j),{})
 	var score:=float(Life.familiar(p,j))*0.3+float(rel.get("respect",0.0))*0.12
@@ -61,8 +80,8 @@ static func preference(p: Dictionary,other: Dictionary,j: int) -> float:
 		score+=8.0
 	if Life.home(p)==Life.home(other):
 		score+=2.0
-	return score
+	return score-float(rel.get("grudge",0.0))*0.14
 
 static func rematch_weight(p: Dictionary,j: int) -> float:
 	var rel: Dictionary=p.get("arena_relations",{}).get(str(j),{})
-	return minf(6.0,float(rel.get("rivalry",0.0))*0.06)+minf(2.0,float(Life.familiar(p,j))*0.10)
+	return minf(6.0,float(rel.get("rivalry",0.0))*0.06)+minf(2.0,float(Life.familiar(p,j))*0.10)+minf(4.0,float(rel.get("grudge",0.0))*0.04)

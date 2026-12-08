@@ -1,0 +1,5 @@
+Open Motion Project by ACCAD / The Ohio State University
+Source: https://accad.osu.edu/research/motion-lab/mocap-system-and-data
+License: Creative Commons Attribution 3.0 Unported (https://creativecommons.org/licenses/by/3.0/)
+Original Male 2 BVH archive, SHA-256 f30dc56f8557d4b9f1bd6b8b0c4218c076471de0a9c1a20f3bc4a8b776cc14b1
+Modifications: forward kinematics, anatomical-axis conversion, leg-length normalization, horizontal root removal, action trimming, phase remapping and quantized joint displacement tracks. Used as bounded residual animation motor targets.

@@ -98,6 +98,33 @@ func _run() -> void:
 		g.arena.release(g.arena.npc_slot(21))
 	g.arena.clear_travel()
 	check(g.arena.travel_pair.is_empty(),"No stale schedule reservation")
+	# A nearby disagreement can end peacefully or become a real arena challenge.
+	for id in [12,13]:
+		var a: Dictionary=g.npc_crowd.agents[id]
+		a.pos=Vector3(-5,0,46+float(id%2))
+		a.phase="rest"
+		a.station=-1
+		a.social_kind=""
+		a.arena_cooldown=0.0
+		a.conflict_cooldown=0.0
+		a.erase("arena_fighting")
+		g.npc_crowd.profiles[id].fatigue.fill(0.0)
+		g.npc_crowd.profiles[id].power_fatigue=0.0
+		g.npc_crowd.profiles[id].grip_fatigue=0.0
+	check(g.arena.begin_argument([12,13],2,1.0),"Nearby NPC argument begins")
+	g.arena.advance_argument(2.4)
+	check(g.npc_crowd.agents[13].speech_left>0.0,"Argument has a reply")
+	g.arena.advance_argument(3.1)
+	check(g.arena.argument.is_empty() and g.arena.travel_pair.is_empty(),"Peaceful resolution does not book a fight")
+	check(int(g.npc_crowd.profiles[12].arena_relations["13"].arguments)==1,"Verbal incident remembered")
+	check(not g.arena.begin_argument([12,13],2,0.0),"Cooldown blocks repeated quarrels")
+	for id in [12,13]:
+		g.npc_crowd.agents[id].conflict_cooldown=0.0
+	check(g.arena.begin_argument([12,13],3,0.0),"Escalating quarrel begins")
+	g.arena.advance_argument(5.5)
+	check(g.arena.travel_pair==[12,13] and g.arena.travel_reason==3,"Escalated quarrel routes both NPCs to public arena")
+	check(float(g.npc_crowd.profiles[12].arena_relations["13"].grudge)>0.0,"Hostility persists")
+	g.arena.clear_travel()
 	g.queue_free()
 	await process_frame
 	store.delete_slot(0)
