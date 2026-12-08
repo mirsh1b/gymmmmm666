@@ -1,0 +1,33 @@
+extends SceneTree
+const Athlete = preload("res://athlete.gd")
+const Yard = preload("res://yard.gd")
+var failures: int = 0
+func _initialize() -> void:
+	call_deferred("_run")
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		failures += 1
+		push_error(message)
+func _run() -> void:
+	var yard := Yard.new()
+	root.add_child(yard)
+	var a := Athlete.new()
+	root.add_child(a)
+	var mat: ShaderMaterial = a.anatomical_model.material_slots[0]
+	yard.weather.set_quality(3)
+	check(int(mat.get_shader_parameter("detail_level"))==3,"Existing model quality")
+	var other := Athlete.new()
+	root.add_child(other)
+	var other_mat: ShaderMaterial = other.anatomical_model.material_slots[0]
+	check(int(other_mat.get_shader_parameter("detail_level"))==3,"New model inherits preset")
+	yard.weather.set_graphics_option("veins",0)
+	check(not bool(mat.get_shader_parameter("veins_enabled")) and not bool(other_mat.get_shader_parameter("veins_enabled")),"All bodies update")
+	a.anatomical_model.set_visual_pump(0.8)
+	check(absf(float(mat.get_shader_parameter("pump"))-0.8)<0.001,"Pump material")
+	check(float(other_mat.get_shader_parameter("pump"))==0.0,"Pump must be per actor")
+	yard.weather.set_quality(0)
+	check(int(mat.get_shader_parameter("detail_level"))==0 and not yard.weather.sun.shadow_enabled,"Low preset")
+	yard.weather.set_quality(2)
+	check(int(mat.get_shader_parameter("detail_level"))==2 and yard.weather.sun.shadow_enabled,"High preset")
+	print("Graphics regression failures=",failures)
+	quit(0 if failures==0 else 1)
