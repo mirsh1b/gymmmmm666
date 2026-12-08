@@ -12,46 +12,49 @@ var weight_velocity: float=0.0
 var anchor_velocity: float=0.0
 var prior_anchor: Vector3=Vector3.ZERO
 var weight_ready:=false
-# Roster identity is stable across saves and network peers. -1 is a human.
-var npc_identity: int=-1
+# Shared clean / near-limit motion blend for every athlete.
+# Input is current usable capacity divided by required force, not identity,
+# absolute strength or body size. This channel never changes rep physics.
+var strength_ratio: float=1.65
+var strain_blend: float=0.0
 
-# Independent, deterministic axes (31 is prime; all 30 roster slots differ).
-# No random calls, allocations or per-frame noise; player motion is unchanged.
-static func style_axis(identity: int, multiplier: int, offset: int) -> float:
-	if identity<0:
-		return 0.0
-	return float(posmod(identity*multiplier+offset,31))/15.0-1.0
+static func clean_ratio(value: float) -> float:
+	return clampf(value,0.0,4.0) if is_finite(value) else 1.65
 
-static func descent_scale(identity: int) -> float:
-	return 1.0+0.12*style_axis(identity,7,3)
+static func strain_for_ratio(value: float) -> float:
+	return 1.0-smoothstep(0.90,1.65,clean_ratio(value))
 
 func bench_path(p: float) -> float:
-	# Mid-range bar path only: the chest and lockout endpoints stay identical.
-	return 0.018*style_axis(npc_identity,11,8)*sin(PI*clampf(p,0.0,1.0))
+	# A near-limit press drifts slightly toward the rack through the sticking
+	# region. The same bar and both hands share the same exact path.
+	var envelope:=sin(PI*clampf(p,0.0,1.0))
+	return -0.024*strain_blend*envelope*envelope
 
-func apply_npc_style(out: Dictionary,p: float,form: float) -> void:
-	if npc_identity<0:
+func apply_strength_style(out: Dictionary,p: float) -> void:
+	if strain_blend<=0.00001:
 		return
 	var envelope:=sin(PI*clampf(p,0.0,1.0))
-	var lean:=style_axis(npc_identity,13,5)
-	var knee_bias:=style_axis(npc_identity,17,9)
-	var head_bias:=style_axis(npc_identity,19,12)
+	var sticking:=smoothstep(0.08,0.36,p)*(1.0-smoothstep(0.48,0.92,p))
+	var grind:=strain_blend*envelope
+	# Visible effort builds around the sticking point, settles at lockout,
+	# and is deterministic even when pose updates are throttled.
+	var drive:=strain_blend*sticking
 	var shoulder: Vector3=out.shoulder
 	var hip: Vector3=out.hip
 	var angle:=0.0
 	var knee_angle:=0.0
 	match kind:
-		0,5:
-			# Strict full range with individual torso lean and tucked/trailing legs.
-			angle=lean*(0.075+0.035*envelope)*envelope
-			knee_angle=knee_bias*0.13*envelope
-		2,17,18,19:
-			# Preserve the prescribed turnover, grip and one-arm balance.
-			angle=lean*0.045*envelope
-			knee_angle=knee_bias*0.07*envelope
+		0:
+			# Pull-up: chest leads, pelvis trails, knees flex under high effort.
+			angle=-0.065*grind-0.025*drive
+			knee_angle=0.14*grind
+		5:
+			# Dip: lean into the press and counterbalance with the lower legs.
+			angle=0.065*grind+0.025*drive
+			knee_angle=0.10*grind
 		1:
-			# Different chest travel over the palms, but no sliding toes or hands.
-			var shift:=Vector3(0,0,lean*0.018*envelope)
+			# Push-up: upper-body drive without moving palm or toe anchors.
+			var shift:=Vector3(0,0,-0.020*drive)
 			shoulder+=shift
 			var support: Vector3=(Vector3(out.ankles[0])+Vector3(out.ankles[1]))*0.5
 			hip=shoulder+(support-shoulder).normalized()*0.475486
@@ -59,17 +62,14 @@ func apply_npc_style(out: Dictionary,p: float,form: float) -> void:
 			for i in range(2):
 				var side: float=-1.0 if i==0 else 1.0
 				out.knees[i]=hip.lerp(Vector3(out.ankles[i]),0.5)+Vector3(side*0.056,-0.01,0)
+		2,17,18,19:
+			# Do not change the required turnover or introduce a kip into strict reps.
+			angle=-0.025*drive
+			knee_angle=0.035*grind
 		3,4,10,11,12,13,20,21:
-			# Holds stay recognisable; only small individual balance adjustments.
-			angle=lean*0.018*smoothstep(0.7,1.0,p)*clampf(form,0.0,1.0)
-		9:
-			angle=lean*0.018
-			knee_angle=knee_bias*0.04
-		7,8:
-			# Never alter the airborne trick/catch; only its preparation pose.
-			angle=lean*0.035*envelope
-		14,15,16,6:
-			# Planted feet and bench supports are not moved by the style layer.
+			angle=0.012*strain_blend*smoothstep(0.7,1.0,p)
+		6,7,8,9,14,15,16:
+			# Bench supports, trick catches and planted floor holds stay fixed.
 			pass
 	if absf(angle)>0.00001:
 		var rotation:=Quaternion(Vector3.RIGHT,angle)
@@ -77,14 +77,15 @@ func apply_npc_style(out: Dictionary,p: float,form: float) -> void:
 		for i in range(2):
 			out.knees[i]=shoulder+rotation*(Vector3(out.knees[i])-shoulder)
 			out.ankles[i]=shoulder+rotation*(Vector3(out.ankles[i])-shoulder)
+		out.head=shoulder+rotation*(Vector3(out.head)-shoulder)
 	if absf(knee_angle)>0.00001:
 		var flex:=Quaternion(Vector3.RIGHT,knee_angle)
 		for i in range(2):
 			var knee: Vector3=out.knees[i]
 			out.ankles[i]=knee+flex*(Vector3(out.ankles[i])-knee)
-	# Mild, constant personal gaze habit; no head translation or neck scaling.
-	var gaze: float=head_bias*0.045*(0.3+0.7*envelope)
-	out.head=shoulder+Quaternion(Vector3.RIGHT,gaze)*(Vector3(out.head)-shoulder)
+	if kind in [0,1,5]:
+		# Neck remains the same length; the gaze follows the effort.
+		out.head=shoulder+Quaternion(Vector3.RIGHT,-0.055*drive)*(Vector3(out.head)-shoulder)
 	out.hip=hip
 	out.shoulder=shoulder
 
@@ -94,6 +95,7 @@ func reset(ex: int,p: float) -> void:
 	speed=0.0
 	acceleration=0.0
 	brace=0.0
+	strain_blend=strain_for_ratio(strength_ratio)
 	clock=0.0
 	weight_angle=0.0
 	weight_velocity=0.0
@@ -106,12 +108,13 @@ func step(ex: int,p: float,dt: float,form: float,sway: float,mass: float,mounted
 		return
 	dt=clampf(dt,0.001,0.125)
 	clock=fposmod(clock+dt,120.0)
+	strain_blend=lerpf(strain_blend,strain_for_ratio(strength_ratio),1.0-exp(-dt*7.0))
 	var old_speed:=speed
 	var raw:=clampf((p-previous)/dt,-3.0,3.0)
 	speed=lerpf(speed,raw,1.0-exp(-dt*17.0))
 	acceleration=lerpf(acceleration,clampf((speed-old_speed)/dt,-14.0,14.0),1.0-exp(-dt*10.0))
 	previous=p
-	var difficulty:=clampf((1.0-form)*0.75+absf(sway)*0.32+mass/180.0,0.0,1.0)
+	var difficulty:=clampf((1.0-form)*0.75+absf(sway)*0.32+mass/180.0+strain_blend*0.45,0.0,1.0)
 	var moving:=smoothstep(0.01,0.65,absf(speed))
 	var effort:=clampf(0.34+0.34*moving+0.23*difficulty+0.16*smoothstep(0.05,0.75,speed),0.0,1.0)
 	if ex in [3,4,10,11,12,13,14,15,16,20,21]:
@@ -129,7 +132,7 @@ func lag() -> float:
 	return clampf(speed/2.0+acceleration/32.0,-1.0,1.0)
 
 func tremor(form: float,sway: float) -> float:
-	var strain:=clampf((1.0-form)*1.3+absf(sway)*0.42,0.0,1.0)
+	var strain:=clampf((1.0-form)*1.3+absf(sway)*0.42+strain_blend*0.50,0.0,1.0)
 	# Two low-amplitude oscillations, no arbitrary per-frame random noise.
 	return (0.65*sin(clock*TAU*4.3)+0.35*sin(clock*TAU*6.7+0.6))*strain
 
@@ -172,6 +175,8 @@ func pose_overlay(target: Dictionary,p: float,form: float,sway: float) -> Dictio
 			foot=0.055*inertia*envelope
 		6: # bench: planted pelvis, head and feet stay stable
 			out.head=Vector3(out.head)+Vector3(0,0.006*breathe,0.005*inertia*envelope)
+			# Keep both hands on the bar: strain is expressed in breathing and bracing,
+			# not by independently shaking the wrists or lifting the feet.
 		7,8: # trick preparation: load legs behind before release
 			tilt=0.055*inertia*envelope+0.016*clampf(sway,-1.0,1.0)*envelope
 			foot=0.10*inertia*envelope
@@ -197,7 +202,7 @@ func pose_overlay(target: Dictionary,p: float,form: float,sway: float) -> Dictio
 	out.hip=hip
 	out.shoulder=shoulder
 	out.pitch=[foot,foot]
-	apply_npc_style(out,p,form)
+	apply_strength_style(out,p)
 	# The IK solver still owns all limb lengths and palm contact constraints.
 	out.gait={"exercise_drive":brace,"exercise_speed":speed,"exercise_phase":p}
 	return out

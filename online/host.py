@@ -273,7 +273,7 @@ def _clean_motion_base(value: object) -> dict:
     if not isinstance(value, dict):
         return {}
     result = {}
-    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("walk_phase", 0, 1), ("idle_clock", 0, 60), ("walk_style", 0, 7), ("run_style", 0, 4), ("height_cm", 167, 195)):
+    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("walk_phase", 0, 1), ("idle_clock", 0, 60), ("walk_style", 0, 7), ("run_style", 0, 4), ("height_cm", 167, 195), ("strength_ratio", 0, 4)):
         v = value.get(key)
         if number(v, low, high) and (key != "height_cm" or valid_height(v)):
             result[key] = int(v) if key in ("walk_style", "run_style", "height_cm") else v

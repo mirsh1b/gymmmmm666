@@ -9,6 +9,7 @@ var last_style := -1
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 var current_outfit: Array = [0,0,0,0]
 var npc := false
+var npc_strength_ratio: float=1.65
 var local_npc := false
 var visual_height := 0.0
 var visual_mount := 0.0
@@ -139,7 +140,7 @@ func _process(dt: float) -> void:
 		else:
 			var pose_ex := 0 if ex in [7,8,9] else ex
 			var h := height_value * 0.4 if ex in [7,8] else (0.0 if ex == 9 else height_value)
-			actor.pose(pose_ex, h, float(snapshot[7]), float(snapshot[8]), float(snapshot[9]), muscles, int(snapshot[10]), bool(int(snapshot[11])), blend_value, dt,ex)
+			actor.pose(pose_ex, h, float(snapshot[7]), float(snapshot[8]), float(snapshot[9]), muscles, int(snapshot[10]), bool(int(snapshot[11])), blend_value, dt,ex,npc_strength_ratio if npc else float(motion.get("strength_ratio",1.65)))
 	else:
 		if not npc or not apply_social_pose(dt,muscles,speed_value):
 			actor.walk(dt,speed_value,muscles)
@@ -183,9 +184,9 @@ func set_social(data: Dictionary,show_actor: bool=true) -> void:
 	if is_instance_valid(social_prop) and (not visible or str(data.get("phase",""))!="social"):
 		social_prop.hide()
 
-func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false, refresh_metadata: bool = true) -> void:
+func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false, refresh_metadata: bool = true, strength_ratio: float = 1.65) -> void:
 	npc=true
-	actor.exercise_motion.npc_identity=npc_identity
+	npc_strength_ratio=Athlete.ExerciseMotion.clean_ratio(strength_ratio)
 	local_npc=direct
 	var weight := float(value[9])
 	if not is_equal_approx(last_bench_weight,weight):

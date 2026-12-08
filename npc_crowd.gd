@@ -1594,7 +1594,15 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 		var label_refresh: bool=refresh_metadata or actors[i].tag.text.is_empty()
 		var display_name: String=Origins.display_name(p,i) if label_refresh else ""
 		var specialty: String=str(p.get("role",Train.STYLES[int(p.style)])) if label_refresh else ""
-		actors[i].set_npc_snapshot(state,display_name,specialty,authority,label_refresh)
+		# Same relative-force input as the player. Keep the existing snapshot format.
+		var ratio: float=1.65
+		if int(state[4])==1:
+			var ex: int=int(state[5])
+			var kg: float=float(state[9])
+			var grip: int=int(state[10])
+			var transition: bool=bool(social_state.get("transition",false))
+			ratio=Train.ratio(p,ex,kg,grip,transition) if ex!=9 else Train.reserve(p,ex,kg,grip)
+		actors[i].set_npc_snapshot(state,display_name,specialty,authority,label_refresh,ratio)
 		if not authority and checkpoint.size()==COUNT and checkpoint[i] is Dictionary:
 			var motion: Variant=checkpoint[i].get("motion",{})
 			if motion is Dictionary:

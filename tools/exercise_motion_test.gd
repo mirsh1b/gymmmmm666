@@ -88,41 +88,42 @@ func _run() -> void:
 	for i in range(300):
 		motion.pendulum(Vector3(0,1.0,0),1.0/60.0,20.0)
 	check(absf(motion.weight_angle)<0.005,"Pendulum settles without perpetual motion")
-	check_npc_styles(a)
+	check_strength_styles(a)
 	print("Exercise motion: samples=",total," max contact=",max_contact," max hip step=",max_step," failures=",failures)
 	quit(0 if failures==0 else 1)
 
-# Test all 30 identities without depending on random generation, plus live IK.
-func check_npc_styles(a: Athlete) -> void:
-	var tempos: Dictionary={}
-	for identity in range(30):
-		var tempo: float=Motion.descent_scale(identity)
-		check(tempo>=0.88 and tempo<=1.12,"NPC eccentric tempo bounded")
-		tempos[tempo]=true
-		check(is_equal_approx(tempo,Motion.descent_scale(identity)),"Stable NPC tempo")
-	check(tempos.size()==30,"Every roster slot has its own tempo")
-	check(is_equal_approx(Motion.descent_scale(-1),1.0),"Human tempo stays unchanged")
+# Shared strength blend: no roster-specific variation and no contact drift.
+func check_strength_styles(a: Athlete) -> void:
+	check(is_equal_approx(Motion.strain_for_ratio(1.65),0.0),"Strong clean style")
+	check(is_equal_approx(Motion.strain_for_ratio(0.9),1.0),"Near-limit grind style")
+	check(Motion.strain_for_ratio(1.2)>Motion.strain_for_ratio(1.4),"Smooth force response")
 	a.set_height_cm(178)
 	var growth: Array=[0.0,0.0,0.0,0.0,0.0,0.0]
-	var motion:=a.exercise_motion
 	for ex in [0,1,5,6]:
 		var poses: Array=[]
-		for identity in [-1,0,29]:
-			motion.npc_identity=identity
+		for ratio in [2.0,0.95]:
 			a.walk(0.0,0.0,growth)
-			a.pose(ex,0.5,0.0,1.0,40.0 if ex==6 else 0.0,growth,0,false,1.0,1.0/60.0,ex)
+			a.pose(ex,0.5,0.0,1.0,40.0 if ex==6 else 0.0,growth,0,false,1.0,1.0/60.0,ex,ratio)
 			var pose: Dictionary=a.last_pose.duplicate(true)
 			poses.append(pose)
 			for side in range(2):
-				check(a.anatomical_model.last_target_errors[side]*a.stature_scale<0.035,"Styled NPC grip error ex=%d"%ex)
+				check(a.anatomical_model.last_target_errors[side]*a.stature_scale<0.035,"Strength style grip error ex=%d"%ex)
 				if ex==6:
-					check(absf(Vector3(pose.hands[side]).y-a.bar.position.y)<0.001,"Styled bench follows bar")
-				elif identity>=0:
-					check(Vector3(pose.hands[side]).distance_to(Vector3(poses[0].hands[side]))<0.0001,"NPC style keeps hands anchored")
-				if identity>=0 and ex in [1,6]:
-					check(Vector3(pose.ankles[side]).distance_to(Vector3(poses[0].ankles[side]))<0.0001,"NPC style keeps planted feet")
+					check(absf(Vector3(pose.hands[side]).y-a.bar.position.y)<0.001,"Strength bench follows bar")
+				elif poses.size()==2:
+					check(Vector3(pose.hands[side]).distance_to(Vector3(poses[0].hands[side]))<0.0001,"Strength style keeps hands anchored")
+				if poses.size()==2 and ex in [1,6]:
+					check(Vector3(pose.ankles[side]).distance_to(Vector3(poses[0].ankles[side]))<0.0001,"Strength style keeps planted feet")
 		if ex==6:
-			check(absf(Vector3(poses[1].hands[0]).z-Vector3(poses[2].hands[0]).z)>0.001,"Distinct bench bar paths")
+			check(absf(Vector3(poses[0].hands[0]).z-Vector3(poses[1].hands[0]).z)>0.001,"Different press trajectories")
 		else:
-			check(Vector3(poses[1].hip).distance_to(Vector3(poses[2].hip))>0.001,"Distinct exercise body pose ex=%d"%ex)
-	motion.npc_identity=-1
+			check(Vector3(poses[0].hip).distance_to(Vector3(poses[1].hip))>0.001,"Different effort poses ex=%d"%ex)
+	var controller:=Motion.new()
+	controller.strength_ratio=2.0
+	controller.reset(0,0.5)
+	controller.strength_ratio=0.95
+	controller.step(0,0.5,1.0/60.0,1.0,0.0,0.0,1.0,false)
+	check(controller.strain_blend>0.0 and controller.strain_blend<0.25,"No sudden style jump")
+	for i in range(120):
+		controller.step(0,0.5,1.0/60.0,1.0,0.0,0.0,1.0,false)
+	check(controller.strain_blend>0.95,"Settles into heavy style")

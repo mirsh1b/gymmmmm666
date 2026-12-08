@@ -374,6 +374,13 @@ func bench_limit(rested: bool = false) -> float:
 	var tired := 0.0 if rested else maxf(float(fatigue[1]), maxf(float(fatigue[4]) * 0.85, float(fatigue[2]) * 0.5))
 	return potential * (1.0 - tired * 0.0065)
 
+func visual_strength_ratio() -> float:
+	if not mounted:
+		return 1.65
+	if exercise==9:
+		return clampf(WorkoutPerformance.grip_ratio(grip_strength,grip_fatigue,grip_load()),0.0,4.0)
+	return clampf((bench_limit() if exercise==6 else capacity(weights()))/maxf(demand(),1.0),0.0,4.0)
+
 func demand(phase: int = -1) -> float:
 	return Balance.exercise_demand(exercise,mass,body_mass(),transitioned if phase == -1 else phase == 1)
 
@@ -858,7 +865,7 @@ func _process(delta: float) -> void:
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
 	var walking := net_walk_speed if not combat.active and not mounted and not wardrobe_open and not record_book.visible and not visual_settings.visible and not npc_dialogue.visible and not (is_instance_valid(league_menu) and league_menu.visible) and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
-	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock,"walk_style":walk_style_id,"run_style":run_style_id,"height_cm":height_cm,"physique":Physique.packet(physique,local_pump,skin_sweat),"face_damage":face_damage.duplicate()}, "state": [
+	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"strength_ratio":visual_strength_ratio(),"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock,"walk_style":walk_style_id,"run_style":run_style_id,"height_cm":height_cm,"physique":Physique.packet(physique,local_pump,skin_sweat),"face_damage":face_damage.duplicate()}, "state": [
 		p.x, p.y, p.z, wrapf(combat.network_yaw(), -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
 		mass, grip, int(bench_failed), clampf(mount_blend, 0.0, 1.0), growth,
@@ -1047,7 +1054,7 @@ func _physics_process(delta: float) -> void:
 				athlete.rotation = Vector3.ZERO
 			var pose_ex := 0 if exercise in [7,8,9] else exercise
 			var pose_height := height * 0.40 if exercise in [7,8] else (0.0 if exercise == 9 else height)
-			athlete.pose(pose_ex, pose_height, sway, form, mass, growth, grip, bench_failed, blend, delta,exercise)
+			athlete.pose(pose_ex, pose_height, sway, form, mass, growth, grip, bench_failed, blend, delta,exercise,visual_strength_ratio())
 	hud_timer += delta
 	if hud_timer >= 0.1:
 		hud_timer = 0.0

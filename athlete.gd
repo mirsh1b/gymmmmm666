@@ -864,7 +864,8 @@ func muscle_up_endpoint_y(width: float, z: float, above: bool, one_arm: bool, mu
 	var vertical: float = sqrt(maxf(0.0,pow(reach-0.002,2.0)-dx*dx-pow(wrist.z-z,2.0)))
 	return wrist.y+vertical*(1.0 if above else -1.0)
 
-func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0, visual_dt: float = 0.0, visual_kind: int = -1) -> void:
+func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0, visual_dt: float = 0.0, visual_kind: int = -1, strength_ratio: float = 1.65) -> void:
+	exercise_motion.strength_ratio=ExerciseMotion.clean_ratio(strength_ratio)
 	if is_instance_valid(anatomical_model):
 		anatomical_model.contraction_dt=visual_dt if visual_dt>0.0 else 1.0/60.0
 		anatomical_model.external_load=clampf(mass/100.0+0.35,0.0,1.0)

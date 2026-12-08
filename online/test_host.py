@@ -276,10 +276,12 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hello["world_sync"],WORLD_SYNC)
         guest, _ = await self.join("guest")
         state = [0,0,0,0,1,0,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,3,0]
-        await host.send_json({"type":"state","state":state,"station":0,"motion":{"walk_phase":.3,"walk_style":4,"run_style":3,"face_damage":[0.4]*8}})
+        await host.send_json({"type":"state","state":state,"station":0,"motion":{"walk_phase":.3,"walk_style":4,"run_style":3,"strength_ratio":1.12,"face_damage":[0.4]*8}})
         packet=await until(guest,"state")
         self.assertEqual(packet["station"],0)
         self.assertEqual(packet["motion"]["walk_phase"],.3)
+        self.assertEqual(packet["motion"]["strength_ratio"],1.12)
+        self.assertNotIn("strength_ratio",clean_motion({"strength_ratio":5}))
         self.assertEqual(packet["motion"]["walk_style"],4)
         self.assertEqual(packet["motion"]["run_style"],3)
         self.assertEqual(packet["motion"]["face_damage"],[0.4]*8)
