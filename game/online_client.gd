@@ -6,7 +6,7 @@ signal saves_confirmed
 signal roster_changed
 signal record_board_changed
 const PROTOCOL = 1
-const WORLD_SYNC = 11
+const WORLD_SYNC = 12
 const SaveSlots = preload("res://save_slots.gd")
 var arena_slots: Array=[{},{}]
 var party_supported:=false
@@ -63,6 +63,7 @@ var weather_ping_ms := -1
 var rack_stacks: Array = [[15],[15],[15]]
 var weather_revision := 0
 var saves: Array = [null, null, null, null]
+var save_states: Array = [{"revision":0,"deleted":false},{"revision":0,"deleted":false},{"revision":0,"deleted":false},{"revision":0,"deleted":false}]
 var count := 0
 var status := "Подключение к двору…"
 var key := ""
@@ -327,7 +328,7 @@ func retry_pending_saves(now: int) -> void:
 			status="Сохранение ожидает ответа сервера. Не закрывай игру."
 			entry.sent_ms=now
 			continue
-		var packet: Dictionary={"type":"delete" if entry.data==null else "save","slot":int(entry.slot),"op":int(op)}
+		var packet: Dictionary={"type":"delete" if entry.data==null else "save","slot":int(entry.slot),"op":int(op),"revision":int(entry.get("revision",0))}
 		if entry.data!=null:
 			packet.data=entry.data
 		if send(packet)!=OK:
@@ -370,8 +371,7 @@ func apply_racks(data: Dictionary) -> void:
 	rack_stacks=racks
 
 func normalize_saves(value: Variant) -> Array:
-	# Pad older three-slot servers and reject malformed entries without
-	# shifting existing profiles. Slot four always remains index 3.
+	# Pad older snapshots without shifting existing profiles.
 	var result: Array=[]
 	result.resize(SaveSlots.SLOT_COUNT)
 	result.fill(null)
@@ -379,6 +379,19 @@ func normalize_saves(value: Variant) -> Array:
 		for i in range(mini(value.size(),SaveSlots.SLOT_COUNT)):
 			if value[i] is Dictionary:
 				result[i]=value[i].duplicate(true)
+	return result
+
+func normalize_save_states(value: Variant, profiles: Array) -> Array:
+	var result: Array=[]
+	for i in range(SaveSlots.SLOT_COUNT):
+		var revision:=int(profiles[i].get("_coop_revision",0)) if i<profiles.size() and profiles[i] is Dictionary else 0
+		var deleted:=false
+		if value is Array and i<value.size() and value[i] is Dictionary:
+			var raw: Variant=value[i].get("revision",revision)
+			if (raw is int or raw is float) and is_finite(float(raw)) and float(raw)>=0.0 and float(raw)==floorf(float(raw)):
+				revision=int(raw)
+			deleted=bool(value[i].get("deleted",false))
+		result.append({"revision":revision,"deleted":deleted})
 	return result
 
 func refresh_optimistic_slot(slot: int) -> void:
@@ -390,13 +403,19 @@ func refresh_optimistic_slot(slot: int) -> void:
 			newest=int(id)
 			saves[slot]=entry.data
 
-func acknowledge_save(op: int,reported_slot: int) -> bool:
+func acknowledge_save(op: int,reported_slot: int,reported_revision: int = -1) -> bool:
 	if not pending_operations.has(op):
 		return false
 	var entry: Dictionary=pending_operations[op]
 	var slot: int=int(entry.slot)
 	if slot!=reported_slot or slot<0 or slot>=SaveSlots.SLOT_COUNT:
 		return false
+	var revision:=int(entry.get("revision",0))
+	if reported_revision>=0:
+		revision=reported_revision
+	while save_states.size()<SaveSlots.SLOT_COUNT:
+		save_states.append({"revision":0,"deleted":false})
+	save_states[slot]={"revision":revision,"deleted":entry.data==null}
 	confirmed_saves[slot]=entry.data
 	# Every operation contains a full slot (or deletion). Once a newer
 	# version is committed, older pending writes must never be replayed.
@@ -488,6 +507,7 @@ func handle_packet(data: Dictionary) -> void:
 			role=assigned_role
 			resume_role=role
 			saves = normalize_saves(data.get("saves", []))
+			save_states = normalize_save_states(data.get("save_states", []),saves)
 			confirmed_saves = saves.duplicate(true)
 			players = data.get("players", {})
 			player_sample_ms=data.get("player_sample_ms",{})
@@ -515,7 +535,7 @@ func handle_packet(data: Dictionary) -> void:
 				ids.sort()
 				for op in ids:
 					var entry: Dictionary=pending_operations[op]
-					var packet: Dictionary={"type":"delete" if entry.data==null else "save","slot":int(entry.slot),"op":int(op)}
+					var packet: Dictionary={"type":"delete" if entry.data==null else "save","slot":int(entry.slot),"op":int(op),"revision":int(entry.get("revision",0))}
 					if entry.data!=null: packet.data=entry.data
 					if send(packet)!=OK:
 						schedule_retry("Не удалось отправить сохранения после восстановления связи.")
@@ -640,13 +660,23 @@ func handle_packet(data: Dictionary) -> void:
 			roster_changed.emit()
 		"saved":
 			var op := int(data.get("op",-1))
-			if not acknowledge_save(op,int(data.get("slot",-1))):
+			if not acknowledge_save(op,int(data.get("slot",-1)),int(data.get("revision",-1)))
 				return
 			if pending_operations.is_empty():
 				retries=0
 				saves_confirmed.emit()
 		"save_error":
 			var op := int(data.get("op",-1))
+			var reported_slot:=int(data.get("slot",-1))
+			if reported_slot>=0 and reported_slot<SaveSlots.SLOT_COUNT:
+				var state: Variant=data.get("save_state")
+				if state is Dictionary:
+					save_states[reported_slot]={"revision":int(state.get("revision",0)),"deleted":bool(state.get("deleted",false))}
+				if data.has("save"):
+					var remote: Variant=data.get("save")
+					if remote==null or remote is Dictionary:
+						saves[reported_slot]=remote
+						confirmed_saves[reported_slot]=remote
 			if not pending_operations.has(op):
 				return
 			var slot := int(pending_operations[op].slot)
@@ -668,25 +698,32 @@ func write_slot(slot: int, data: Dictionary) -> Error:
 		return ERR_INVALID_PARAMETER
 	if not ready_online:
 		return ERR_CONNECTION_ERROR
+	while save_states.size()<SaveSlots.SLOT_COUNT:
+		save_states.append({"revision":0,"deleted":false})
 	operation += 1
 	var snapshot := data.duplicate(true)
+	var revision:=maxi(int(snapshot.get("_coop_revision",0)),int(save_states[slot].get("revision",0))+1)
+	snapshot["_coop_revision"]=revision
 	snapshot["saved_at"] = Time.get_datetime_string_from_system(false, true)
-	var err := send({"type": "save", "slot": slot, "op": operation, "data": snapshot})
+	var err := send({"type": "save", "slot": slot, "op": operation, "revision":revision,"data": snapshot})
 	if err == OK:
 		saves[slot] = snapshot
-		pending_operations[operation] = {"slot":slot,"data":snapshot,"sent_ms":Time.get_ticks_msec()}
+		pending_operations[operation] = {"slot":slot,"data":snapshot,"revision":revision,"sent_ms":Time.get_ticks_msec()}
 	return err
 
-func delete_slot(slot: int) -> Error:
+func delete_slot(slot: int, requested_revision: int = -1) -> Error:
 	if slot<0 or slot>=SaveSlots.SLOT_COUNT:
 		return ERR_INVALID_PARAMETER
 	if not ready_online:
 		return ERR_CONNECTION_ERROR
+	while save_states.size()<SaveSlots.SLOT_COUNT:
+		save_states.append({"revision":0,"deleted":false})
+	var revision:=maxi(requested_revision,int(save_states[slot].get("revision",0))+1)
 	operation += 1
-	var err := send({"type": "delete", "slot": slot, "op": operation})
+	var err := send({"type": "delete", "slot": slot, "op": operation,"revision":revision})
 	if err == OK:
 		saves[slot] = null
-		pending_operations[operation] = {"slot":slot,"data":null,"sent_ms":Time.get_ticks_msec()}
+		pending_operations[operation] = {"slot":slot,"data":null,"revision":revision,"sent_ms":Time.get_ticks_msec()}
 	return err
 
 func wait_for_saves(error_revision: int, timeout_ms: int = 10000) -> bool:

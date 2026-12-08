@@ -14,6 +14,14 @@ func _init(path: String = DEFAULT_DIR, legacy_path: String = LEGACY_PATH) -> voi
 func valid_slot(slot: int) -> bool:
 	return slot >= 0 and slot < SLOT_COUNT
 
+# Offline stores are durable as soon as write_slot returns. Online stores
+# override this contract to wait for the server or rely on their local journal.
+func wait_for_saves(_error_revision: int, _timeout_ms: int = 10000) -> bool:
+	return true
+
+func has_pending_local_backups() -> bool:
+	return false
+
 func path_for(slot: int) -> String:
 	return directory.path_join("slot_%d.json" % (slot + 1))
 
