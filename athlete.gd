@@ -301,6 +301,10 @@ static func locomotion_speed(current: float, desired: float, dt: float) -> float
 	var rate: float
 	if desired>current:
 		rate = (2.1+2.7*smoothstep(0.0,1.4,current))*(0.48+0.52*smoothstep(0.0,0.8,gap))
+		# Sprint builds momentum three times more slowly than before.
+		# Keep normal walking responsive and braking unchanged.
+		if desired>WALK_SPEED+0.01:
+			rate /= 3.0
 	else:
 		rate = (3.0+4.0*smoothstep(0.0,1.7,gap))*(0.7+0.3*smoothstep(0.0,0.8,current))
 	return move_toward(current,desired,maxf(0.0,dt)*rate)
@@ -367,7 +371,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var running: float = smoothstep(WALK_SPEED,RUN_SPEED,gait_speed)
 	var moving: float = smoothstep(0.0,0.65,gait_speed)
 	# Acceleration-specific body drive, independent of the run blend.
-	var launch: float = smoothstep(0.1,2.4,gait_accel)*smoothstep(0.0,0.85,gait_speed)*(1.0-smoothstep(2.4,RUN_SPEED,gait_speed))
+	var launch: float = smoothstep(0.1,0.8,gait_accel)*smoothstep(0.0,0.85,gait_speed)*(1.0-smoothstep(2.4,RUN_SPEED,gait_speed))
 	idle_clock = fposmod(idle_clock+maxf(dt,0.0),60.0)
 	var idle: float = 1.0-moving
 	var breath: float = sin(idle_clock*TAU/4.0)*idle
