@@ -292,13 +292,13 @@ func credit_work(cap_per_unit: float) -> void:
 		earned_work[i] += strength_dose * factor
 		earned_endurance[i] += endurance_dose * factor
 		earned_growth[i] += growth_dose * factor
-		recent_dose[i] += maxf(strength_dose, maxf(endurance_dose, growth_dose))
+		recent_dose[i] = minf(48.0, float(recent_dose[i]) + maxf(strength_dose, maxf(endurance_dose, growth_dose)))
 	var grip_dose := minf(pending_grip, cap_per_unit)
 	var power_dose := minf(pending_power, cap_per_unit * 0.65)
 	earned_grip += grip_dose * Balance.reserve_factor(recent_grip)
 	earned_power += power_dose * Balance.reserve_factor(recent_power)
-	recent_grip += grip_dose
-	recent_power += power_dose
+	recent_grip = minf(48.0, recent_grip + grip_dose)
+	recent_power = minf(48.0, recent_power + power_dose)
 	discard_pending()
 
 func discard_pending() -> void:
@@ -870,9 +870,9 @@ func load_game() -> void:
 		var saved_dose = data.get("recent_dose", [])
 		if saved_dose is Array and saved_dose.size() == 6:
 			for i in range(6):
-				recent_dose[i] = maxf(0.0, float(saved_dose[i]))
-		recent_grip = maxf(0.0, float(data.get("recent_grip", 0.0)))
-		recent_power = maxf(0.0, float(data.get("recent_power", 0.0)))
+				recent_dose[i] = clampf(float(saved_dose[i]), 0.0, 48.0)
+		recent_grip = clampf(float(data.get("recent_grip", 0.0)), 0.0, 48.0)
+		recent_power = clampf(float(data.get("recent_power", 0.0)), 0.0, 48.0)
 		bench_weight = clampf(float(data.get("bench_weight", 50.0)), 20.0, 220.0)
 		if data.get("mastered", []) is Array:
 			for i in range(mini(10, data.get("mastered", []).size())):
