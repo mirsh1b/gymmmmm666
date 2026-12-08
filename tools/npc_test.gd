@@ -4,6 +4,7 @@ const Crowd = preload("res://npc_crowd.gd")
 const Remote = preload("res://remote_athlete.gd")
 const Balance = preload("res://training_balance.gd")
 const Dialogue = preload("res://npc_dialogue.gd")
+const Info = preload("res://npc_info.gd")
 var failures := 0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -115,6 +116,32 @@ func _run() -> void:
 	check(not panel.visible and panel.target_id==-1,"Dialogue closes cleanly")
 	panel.queue_free()
 	await process_frame
+	var match_crowd := Crowd.new()
+	match_crowd.become_authority([])
+	match_crowd.grid.region=Rect2i(-26,-20,53,47)
+	match_crowd.grid.cell_size=Vector2(0.5,0.5)
+	match_crowd.grid.update()
+	check(match_crowd.start_duel(0,6,50.0,[]).is_empty(),"Duel uses real station and load")
+	check(match_crowd.agents[0].kg==50.0 and match_crowd.agents[0].target==100000,"Common weight and uncapped attempt")
+	match_crowd.agents[0].reps=3
+	match_crowd.finish(0)
+	check(match_crowd.duel.phase=="exit" and match_crowd.duel.npc_score==3.0,"Actual completed score retained")
+	match_crowd.simulate(0.43,[])
+	check(match_crowd.duel.phase=="ready","Wait for NPC to release apparatus")
+	match_crowd.duel.phase="player"
+	check(match_crowd.submit_duel_player(6,50.0,0,4,0.0),"Player submits same exercise and weight")
+	check(match_crowd.duel.phase=="done" and match_crowd.duel.player_score==4.0,"Player score is attempt, not record")
+	check(not match_crowd.submit_duel_player(6,50.0,0,99,0.0),"Cannot submit twice")
+	check(Crowd.score(4,0,3.29)==3.2,"Continuous hold score")
+	match_crowd.free()
+	var info := Info.new()
+	root.add_child(info)
+	info.render({"profile":speaker,"state":snapshot},true)
+	check(info.visible and info.heading.text.contains(str(speaker.name)) and info.rows.size()==6,"Live NPC stats card")
+	info.render({},false)
+	check(not info.visible,"Stats hide without nearby athlete")
+	info.queue_free()
+	await process_frame
 	if failures==0:
-		print("NPC training and dialogue tests OK")
+		print("NPC training, dialogue and duel tests OK")
 	quit(0 if failures==0 else 1)

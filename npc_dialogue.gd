@@ -22,6 +22,9 @@ const ADVICE = [
 	"Не зацикливайся на одном движении. Тяга, жим, хват и статика развивают разные качества. Смотри на подсказки готовности и не забывай отдыхать."
 ]
 const SPECIALTIES = [[1,9,0,5,10],[0,2,7,8,4,10,11,12,13,17,18,19],[6,5,1],[1,5,0,6,14,15],[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]]
+signal duel_requested(id: int,ex: int,kg: float)
+signal watch_requested(id: int)
+var bench_input: SpinBox
 var target_id := -1
 var source: Callable
 var player_records: Dictionary = {}
@@ -103,7 +106,22 @@ func _ready() -> void:
 	body.add_child(choices)
 	for topic in TOPICS:
 		make_button(choices,str(topic[1]),ask.bind(str(topic[0])))
-	make_button(choices,"До встречи!",close_dialogue)
+	make_button(choices,"Посмотреть тренировку [V]",func(): watch_requested.emit(target_id))
+	var duel_row := HBoxContainer.new()
+	body.add_child(duel_row)
+	make_button(duel_row,"Дуэль: подтягивания",func(): duel_requested.emit(target_id,0,0.0))
+	make_button(duel_row,"Дуэль: передний вис",func(): duel_requested.emit(target_id,4,0.0))
+	var bench_row := HBoxContainer.new()
+	body.add_child(bench_row)
+	make_label(bench_row,"Общий вес жима, кг",14)
+	bench_input=SpinBox.new()
+	bench_input.min_value=20.0
+	bench_input.max_value=300.0
+	bench_input.step=2.5
+	bench_input.value=50.0
+	bench_input.custom_minimum_size.x=96.0
+	bench_row.add_child(bench_input)
+	make_button(bench_row,"Дуэль: жим на повторы",func(): duel_requested.emit(target_id,6,bench_input.value))
 	make_label(body,"Ответы основаны на настоящих данных NPC. Парк продолжает жить во время разговора.",12,Color("#999999"))
 	hide()
 

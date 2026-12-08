@@ -18,6 +18,8 @@ var network_clock := 0.0
 var save_clock := 0.0
 var last_packet := -1
 var local_storage := true
+# A duel is a real sequential pair of sets, not a predicted or stored record.
+var duel: Dictionary = {}
 
 func setup(game: Node) -> void:
 	owner_game = game
@@ -59,6 +61,7 @@ func valid_profiles(value: Array) -> bool:
 	return true
 
 func become_authority(saved: Array) -> void:
+	duel.clear()
 	profiles = saved.duplicate(true) if valid_profiles(saved) else Train.create_roster()
 	for p in profiles:
 		Train.migrate(p)
@@ -110,6 +113,8 @@ func occupied() -> Array:
 func pick_station(ex: int, i: int, humans: Array) -> int:
 	var kind := 0 if Train.uses_grip(ex) else ex
 	var taken := humans.duplicate()
+	if str(duel.get("phase","")) in ["ready","player"]:
+		taken.append(int(duel.station))
 	for j in range(agents.size()):
 		if j==i:
 			continue
@@ -159,6 +164,7 @@ func begin_plan(i: int, humans: Array) -> void:
 	a.hold=0.0
 	a.blend=0.0
 	Train.reset_set(a)
+	a.challenge=false
 	a.bad_unit=randf()<Train.risk(p,a)
 	# Rep ranges are goals only, never guaranteed completions.
 	if Train.is_hold(ex):
@@ -179,6 +185,10 @@ func finish(i: int) -> void:
 	var a: Dictionary = agents[i]
 	var p: Dictionary = profiles[i]
 	Train.apply_earned(p,a)
+	if str(duel.get("phase",""))=="npc" and int(duel.id)==i and bool(a.get("challenge",false)):
+		duel.npc_score=score(int(a.ex),int(a.reps),float(a.hold))
+		duel.phase="exit"
+	a.challenge=false
 	if int(a.reps)>0 or float(a.hold)>=2.0:
 		p.sets=int(p.sets)+1
 	a.exit_from=a.pos
@@ -195,6 +205,10 @@ func simulate(dt: float, humans: Array) -> void:
 		var p: Dictionary = profiles[i]
 		var id := int(a.station)
 		if id>=0 and humans.has(id) and str(a.phase) in ["walk","mount","train"]:
+			if str(duel.get("phase",""))=="npc" and int(duel.id)==i:
+				duel.phase="cancelled"
+				duel.reason="Снаряд занял другой игрок."
+				a.challenge=false
 			if str(a.phase)=="walk":
 				a.station=-1
 				a.phase="rest"
@@ -222,6 +236,8 @@ func simulate(dt: float, humans: Array) -> void:
 				var to: Vector3 = a.exit_to
 				a.pos=from.lerp(to,smoothstep(0.0,0.42,float(a.timer)))
 				if float(a.timer)>=0.42:
+					if str(duel.get("phase",""))=="exit" and int(duel.id)==i:
+						duel.phase="ready"
 					a.station=-1
 					a.phase="rest"
 					a.timer=randf_range(10.0,20.0) if int(a.intensity)>=2 or bool(a.failed) else randf_range(6.0,12.0)
@@ -231,7 +247,10 @@ func simulate(dt: float, humans: Array) -> void:
 				Train.recover(p,dt)
 				a.timer=float(a.timer)-dt
 				if float(a.timer)<=0.0:
-					begin_plan(i,humans)
+					if str(duel.get("phase","")) in ["ready","player"] and int(duel.id)==i:
+						a.timer=1.0
+					else:
+						begin_plan(i,humans)
 			"walk":
 				Train.recover(p,dt,false)
 				var points: Array = a.path
@@ -399,3 +418,77 @@ func nearest_conversation(point: Vector3,radius: float=2.4) -> int:
 			nearest=id
 			best=distance
 	return nearest
+
+static func score(ex: int,reps: int,hold: float) -> float:
+	return floorf(maxf(hold,0.0)*10.0)/10.0 if ex==4 else float(maxi(reps,0))
+
+func duel_active() -> bool:
+	return str(duel.get("phase","")) in ["npc","exit","ready","player"]
+
+func start_duel(i: int,ex: int,kg: float,humans: Array) -> String:
+	if not authority:
+		return "В коопе вызов отправляет ведущий симуляции NPC."
+	if duel_active():
+		return "Сначала закончи текущее соревнование."
+	if i<0 or i>=agents.size() or ex not in [0,4,6]:
+		return "Недоступное соревнование."
+	if ex==6 and (kg<20.0 or kg>300.0 or not is_equal_approx(kg/2.5,roundf(kg/2.5))):
+		return "Выбери общий вес от 20 до 300 кг."
+	if ex!=6 and kg!=0.0:
+		return "В этом соревновании используется собственный вес."
+	var a: Dictionary=agents[i]
+	if str(a.phase) not in ["rest","walk"]:
+		return "Я сейчас в подходе. Давай после него!"
+	var id := pick_station(ex,i,humans)
+	if id<0:
+		return "Подожди, пока освободится снаряд."
+	var destination := Layout.center(id)+Vector3(0,0,1.25)
+	var points := route(a.pos,destination)
+	if points.is_empty():
+		return "Не могу добраться до снаряда."
+	duel={"id":i,"name":str(profiles[i].name),"ex":ex,"kg":kg,"station":id,"phase":"npc","npc_score":0.0,"player_score":0.0}
+	a.ex=ex
+	a.kg=kg
+	a.grip=0
+	a.intensity=3
+	a.station=id
+	a.path=points
+	a.phase="walk"
+	a.reps=0
+	a.hold=0.0
+	a.blend=0.0
+	Train.reset_set(a)
+	a.challenge=true
+	a.bad_unit=randf()<Train.risk(profiles[i],a)
+	# No planned repetition cap: stop on actual strength, form or grip failure.
+	a.target=100000
+	return ""
+
+func submit_duel_player(ex: int,kg: float,grip: int,reps: int,hold: float) -> bool:
+	if str(duel.get("phase",""))!="player":
+		return false
+	if ex!=int(duel.ex) or not is_equal_approx(kg,float(duel.kg)) or (ex==0 and grip!=0):
+		duel.phase="cancelled"
+		duel.reason="Условия подхода изменились."
+		return false
+	duel.player_score=score(ex,reps,hold)
+	duel.phase="done"
+	return true
+
+func cancel_duel() -> void:
+	if not duel_active():
+		return
+	var i := int(duel.id)
+	var was_npc := str(duel.phase)=="npc"
+	duel.phase="cancelled"
+	duel.reason="Соревнование отменено."
+	if was_npc and i>=0 and i<agents.size():
+		var a: Dictionary=agents[i]
+		a.challenge=false
+		if str(a.phase)=="walk":
+			a.phase="rest"
+			a.station=-1
+			a.speed=0.0
+			a.timer=2.0
+		elif str(a.phase) in ["mount","train"]:
+			finish(i)

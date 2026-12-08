@@ -9,6 +9,14 @@ const NPCCrowd = preload("res://npc_crowd.gd")
 var npc_crowd: NPCCrowd
 const NPCDialogue = preload("res://npc_dialogue.gd")
 var npc_dialogue: NPCDialogue
+const NPCInfo = preload("res://npc_info.gd")
+var npc_info: NPCInfo
+var watch_id := -1
+var watch_button: Button
+var duel_panel: Control
+var duel_label: Label
+var duel_cancel: Button
+var duel_ui_clock := 0.0
 var talk_button: Button
 const Athlete = preload("res://athlete.gd")
 const HeadAccessories = preload("res://head_accessories.gd")
@@ -520,6 +528,8 @@ func station_options() -> Array:
 		_: return []
 
 func start_floor() -> void:
+	if watch_id>=0 or npc_crowd.duel_active():
+		return
 	if wardrobe_open or tree_panel.visible or record_book.visible or death_time > 0.0 or slip_time > 0.0:
 		return
 	if mounted:
@@ -546,6 +556,11 @@ func mount_here() -> void:
 	message = "Занимаешь исходное положение."
 
 func toggle_mount() -> void:
+	if watch_id>=0:
+		return
+	if not mounted and str(npc_crowd.duel.get("phase","")) in ["npc","exit"]:
+		message="Сначала заверши попытку соперника."
+		return
 	if wardrobe_open:
 		close_wardrobe(false)
 		return
@@ -577,6 +592,23 @@ func toggle_mount() -> void:
 		message = "Снаряд занят. Выбери второй."
 		return
 	station = Stations.station_type(station_id)
+	if str(npc_crowd.duel.get("phase",""))=="ready":
+		var duel: Dictionary=npc_crowd.duel
+		var required := 6 if int(duel.ex)==6 else 0
+		if station!=required:
+			station=-1
+			station_id=-1
+			message="Подойди к снаряду для соревнования."
+			return
+		exercise=int(duel.ex)
+		mass=float(duel.kg)
+		grip=0
+		if exercise==6:
+			bench_weight=mass
+		duel.phase="player"
+		mount_here()
+		message="Твоя попытка! Обычное управление, один чистый подход."
+		return
 	exercise = 9 if station == 0 else station
 	mass = bench_weight if exercise == 6 else 0.0
 	mount_here()
@@ -646,6 +678,7 @@ func _process(delta: float) -> void:
 			humans.append(station_id)
 		npc_crowd.step(delta,humans)
 		update_racks()
+		update_npc_features(delta)
 		if npc_dialogue.visible and not npc_crowd.can_converse(npc_dialogue.target_id,athlete.position,3.8):
 			npc_dialogue.close_dialogue()
 			toast="Спортсмен отошёл. Подойди снова, чтобы поговорить."
@@ -681,7 +714,7 @@ func _process(delta: float) -> void:
 	var airborne := -1.0
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
-	var walking := net_walk_speed if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not npc_dialogue.visible and death_time <= 0.0 and slip_time <= 0.0 else 0.0
+	var walking := net_walk_speed if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not npc_dialogue.visible and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
 	online_connection.send({"type": "state", "state": [
 		p.x, p.y, p.z, wrapf(athlete.rotation.y, -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
@@ -714,7 +747,7 @@ func _physics_process(delta: float) -> void:
 			athlete.walk(delta,0.0,growth)
 			recover_step(delta)
 		return
-	if npc_dialogue.visible:
+	if watch_id>=0 or npc_dialogue.visible:
 		last_e=Input.is_physical_key_pressed(KEY_E)
 		last_f=Input.is_physical_key_pressed(KEY_F)
 		last_f2=Input.is_physical_key_pressed(KEY_F2)
@@ -806,6 +839,8 @@ func _physics_process(delta: float) -> void:
 					total_training += delta
 				if exercise in Balance.STATICS:
 					static_step(delta, effort, tap)
+					if hold_broken and str(npc_crowd.duel.get("phase",""))=="player":
+						npc_crowd.submit_duel_player(exercise,mass,grip,reps,best_hold)
 				elif exercise in [7,8]:
 					trick_step(delta, effort, tap)
 				elif exercise == 9:
@@ -1054,6 +1089,8 @@ func static_step(dt: float, effort: bool, tap: bool) -> void:
 		fail("Удержание сорвано: мышцы устали.")
 
 func fail(reason: String) -> void:
+	if is_instance_valid(npc_crowd):
+		npc_crowd.submit_duel_player(exercise,mass,grip,reps,best_hold)
 	message = reason + " Заверши подход или отдохни."
 	failed = true
 
@@ -1111,6 +1148,8 @@ func update_record(value: float) -> void:
 			mastered[exercise] = true
 
 func finish_set() -> void:
+	if is_instance_valid(npc_crowd):
+		npc_crowd.submit_duel_player(exercise,mass,grip,reps,best_hold)
 	if active:
 		finish_record_details()
 		last_load = work.duplicate()
@@ -1183,6 +1222,8 @@ func rest() -> void:
 	refresh_hud()
 
 func choose(index: int) -> void:
+	if str(npc_crowd.duel.get("phase",""))=="player":
+		return
 	if not mounted or index not in station_options() or death_time > 0.0:
 		return
 	finish_set()
@@ -1194,6 +1235,8 @@ func choose(index: int) -> void:
 	refresh_hud()
 
 func change_grip() -> void:
+	if str(npc_crowd.duel.get("phase",""))=="player":
+		return
 	if exercise != 0:
 		return
 	finish_set()
@@ -1204,6 +1247,8 @@ func weight_available() -> bool:
 	return exercise in [1,5,6] or (exercise < 7 and bool(mastered[exercise]))
 
 func change_weight(direction: int) -> void:
+	if str(npc_crowd.duel.get("phase",""))=="player":
+		return
 	if not mounted or exercise >= 7:
 		return
 	if not weight_available():
@@ -1275,6 +1320,8 @@ func load_game() -> void:
 				records[str(key) + ":0"] = records[key]
 
 func leave_to_menu() -> void:
+	if is_instance_valid(npc_crowd):
+		npc_crowd.cancel_duel()
 	if wardrobe_open:
 		close_wardrobe(false)
 		return
@@ -1291,7 +1338,7 @@ func leave_to_menu() -> void:
 	return_to_menu.emit()
 
 func nearby_npc() -> int:
-	if not is_instance_valid(npc_crowd) or mounted or wardrobe_open or death_time>0.0 or slip_time>0.0 or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible:
+	if not is_instance_valid(npc_crowd) or watch_id>=0 or mounted or wardrobe_open or death_time>0.0 or slip_time>0.0 or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible:
 		return -1
 	return npc_crowd.nearest_conversation(athlete.position)
 
@@ -1311,6 +1358,16 @@ func toggle_npc_dialogue() -> void:
 
 func _input(event: InputEvent) -> void:
 	if not session_ready:
+		return
+	if watch_id>=0 and event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_V or event.keycode==KEY_ESCAPE):
+		stop_npc_watch()
+		get_viewport().set_input_as_handled()
+		return
+	if not npc_dialogue.visible and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_V:
+		toggle_npc_watch()
+		get_viewport().set_input_as_handled()
+		return
+	if watch_id>=0:
 		return
 	if npc_dialogue.visible:
 		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_G or event.keycode==KEY_ESCAPE):
@@ -1721,6 +1778,8 @@ func build_hud() -> void:
 	c.button_up.connect(func(): control_touch = false)
 	talk_button=button(bottom,"Поговорить [G]",toggle_npc_dialogue)
 	talk_button.hide()
+	watch_button=button(bottom,"Смотреть тренировку [V]",toggle_npc_watch)
+	watch_button.hide()
 	var free_row := HBoxContainer.new()
 	bottom.add_child(free_row)
 	free_controls = free_row
@@ -1754,8 +1813,17 @@ func build_hud() -> void:
 	if is_instance_valid(online_connection):
 		online_connection.record_board_changed.connect(refresh_yard_board)
 	build_visual_settings(root)
+	npc_info=NPCInfo.new()
+	root.add_child(npc_info)
+	var duel_box := panel(root,Vector4(0.5,0,0.5,0),Vector4(-250,72,250,72))
+	duel_panel=duel_box.get_parent() as Control
+	duel_label=label(duel_box,"",15)
+	duel_cancel=button(duel_box,"Отменить соревнование",cancel_npc_duel)
+	duel_panel.hide()
 	npc_dialogue=NPCDialogue.new()
 	root.add_child(npc_dialogue)
+	npc_dialogue.duel_requested.connect(request_npc_duel)
+	npc_dialogue.watch_requested.connect(start_npc_watch)
 
 func build_visual_settings(root: Control) -> void:
 	visual_settings = ColorRect.new()
@@ -1914,6 +1982,8 @@ func refresh_hud() -> void:
 	status.text = message
 	var talk_id := nearby_npc()
 	talk_button.visible=talk_id>=0
+	watch_button.visible=talk_id>=0 or watch_id>=0
+	watch_button.text="Вернуться к себе [V]" if watch_id>=0 else "Смотреть тренировку [V]"
 	if talk_id>=0:
 		var data: Dictionary=npc_crowd.conversation_data(talk_id)
 		talk_button.text="Поговорить: %s [G]" % str(data.profile.name)
@@ -1941,7 +2011,7 @@ func refresh_hud() -> void:
 	refresh_readiness()
 	counter.visible = mounted
 	effort_controls.visible = mounted and death_time <= 0.0
-	free_controls.visible = not mounted and death_time <= 0.0 and slip_time <= 0.0
+	free_controls.visible = watch_id<0 and not mounted and death_time <= 0.0 and slip_time <= 0.0
 	weight_row.visible = exercise < 7
 	floor_button.visible = not mounted and death_time <= 0.0
 	rest_button.visible = not mounted and death_time <= 0.0
@@ -1949,21 +2019,24 @@ func refresh_hud() -> void:
 	respawn_text.text = "ТЫ УПАЛ · РЕСПАВН"
 	grip_button.text = "Хват: " + GRIPS[grip]
 	grip_button.visible = exercise == 0
-	grip_button.disabled = exercise != 0
+	grip_button.disabled = exercise != 0 or str(npc_crowd.duel.get("phase",""))=="player"
 	interact_button.text = "Слезть / встать [E]" if mounted else "Занять положение [E]"
 	interact_button.disabled = not mounted and station_distance() > 1.65
 	weight_text.text = ("Жилет +%.1f кг" % mass if exercise == 1 else ("Пояс +%.1f кг" % mass if exercise == 5 else "%.1f кг" % mass)) if weight_available() else "Вес закрыт"
-	minus.disabled = exercise >= 7 or not weight_available() or mass <= (20.0 if exercise == 6 else 0.0)
-	plus.disabled = exercise >= 7 or not weight_available() or mass >= Balance.max_weight(exercise)
+	var in_duel := str(npc_crowd.duel.get("phase",""))=="player"
+	minus.disabled = in_duel or exercise >= 7 or not weight_available() or mass <= (20.0 if exercise == 6 else 0.0)
+	plus.disabled = in_duel or exercise >= 7 or not weight_available() or mass >= Balance.max_weight(exercise)
 	if exercise == 6:
 		goal.text = "Максимум ≈ %.0f кг\nЦель: 200 кг · %.1f мин" % [bench_limit(), total_training / 60.0]
+	front_select.disabled=in_duel
+	muscle_up_select.disabled=in_duel
 	front_select.visible = station == 0
 	front_select.select(Balance.FRONT_VARIANTS.find(exercise) + 1)
 	muscle_up_select.visible = station == 0
 	muscle_up_select.select(Balance.MUSCLE_UPS.find(exercise) + 1)
 	for i in range(Balance.EXERCISE_COUNT):
 		exercise_buttons[i].visible = i in station_options() and i not in Balance.FRONT_VARIANTS and i not in Balance.MUSCLE_UPS
-		exercise_buttons[i].disabled = i == exercise
+		exercise_buttons[i].disabled = i == exercise or in_duel
 	for i in range(6):
 		stats[i].text = "%s  %d/%d · %d%%" % [MUSCLES[i], roundi(float(strength[i])), roundi(float(endurance[i])), roundi(float(growth[i]) * 100.0)]
 		bars[i].value = float(fatigue[i])
@@ -2174,3 +2247,90 @@ func close_wardrobe(apply: bool) -> void:
 	toast_time = 2.4
 	message = toast
 	refresh_hud()
+
+func start_npc_watch(id: int) -> void:
+	if mounted or wardrobe_open or death_time>0.0 or slip_time>0.0 or npc_crowd.conversation_data(id).is_empty():
+		return
+	npc_dialogue.close_dialogue()
+	watch_id=id
+	net_walk_speed=0.0
+	preview_stage=-1
+	watch_button.show()
+	watch_button.text="Вернуться к себе [V]"
+	talk_button.hide()
+	free_controls.hide()
+
+func stop_npc_watch() -> void:
+	watch_id=-1
+	yard.set_camera_context(false,-1)
+	yard.target=athlete.position+Vector3(0,1.14,0)
+	refresh_hud()
+
+func toggle_npc_watch() -> void:
+	if watch_id>=0:
+		stop_npc_watch()
+		return
+	var id := nearby_npc()
+	if id>=0:
+		start_npc_watch(id)
+
+func request_npc_duel(id: int,ex: int,kg: float) -> void:
+	if mounted or watch_id>=0 or not npc_crowd.can_converse(id,athlete.position,3.8):
+		return
+	var error := npc_crowd.start_duel(id,ex,kg,remote_occupied_stations())
+	if not error.is_empty():
+		npc_dialogue.response.text=error
+		return
+	npc_dialogue.close_dialogue()
+	start_npc_watch(id)
+
+func cancel_npc_duel() -> void:
+	if npc_crowd.duel_active():
+		npc_crowd.cancel_duel()
+	else:
+		npc_crowd.duel.clear()
+	if watch_id>=0:
+		stop_npc_watch()
+
+func update_npc_features(dt: float) -> void:
+	var duel: Dictionary=npc_crowd.duel
+	var phase := str(duel.get("phase",""))
+	if watch_id>=0:
+		var data: Dictionary=npc_crowd.conversation_data(watch_id)
+		if data.is_empty() or (phase=="ready" and watch_id==int(duel.get("id",-1))):
+			stop_npc_watch()
+		else:
+			var s: Array=data.state
+			var actor_position: Vector3=npc_crowd.actors[watch_id].position
+			var ex := int(s[5])
+			yard.set_camera_context(int(s[4])==1,ex)
+			yard.target=actor_position+Vector3(0,0.95 if ex in [1,6,14,15,16] and int(s[4])==1 else 1.45,0)
+	duel_ui_clock+=dt
+	if duel_ui_clock<0.12:
+		return
+	duel_ui_clock=0.0
+	var id := watch_id if watch_id>=0 else nearby_npc()
+	npc_info.render(npc_crowd.conversation_data(id),watch_id>=0)
+	duel_panel.visible=not duel.is_empty() and not npc_dialogue.visible and not tree_panel.visible and not record_book.visible and not visual_settings.visible and not wardrobe_open
+	if not duel_panel.visible:
+		return
+	var ex := int(duel.ex)
+	var title := "ДУЭЛЬ · %s · %s" % [str(duel.name),NAMES[ex]]
+	if ex==6:
+		title+=" · %.1f кг" % float(duel.kg)
+	var npc_score := float(duel.npc_score)
+	if phase=="npc" and int(duel.id)<npc_crowd.agents.size():
+		var a: Dictionary=npc_crowd.agents[int(duel.id)]
+		npc_score=npc_crowd.score(ex,int(a.reps),float(a.hold))
+	var yours := npc_crowd.score(ex,reps,best_hold) if phase=="player" else float(duel.player_score)
+	var summary := "%s: %s  /  Ты: %s" % [str(duel.name),NPCDialogue.result_text(ex,npc_score),NPCDialogue.result_text(ex,yours)]
+	match phase:
+		"npc","exit": summary+="\nПопытка соперника. V — вернуться к себе."
+		"ready": summary+="\nТвой ход: подойди к свободному %s и нажми E." % ("жиму" if ex==6 else "турнику")
+		"player": summary+="\nОдин подход. Заверши его кнопкой или E."
+		"done":
+			var verdict := "Ничья!" if is_equal_approx(yours,npc_score) else "Ты победил!" if yours>npc_score else "%s победил." % str(duel.name)
+			summary+="\n"+verdict
+		"cancelled": summary+="\n"+str(duel.get("reason","Соревнование отменено."))
+	duel_label.text=title+"\n"+summary
+	duel_cancel.text="Отменить соревнование" if npc_crowd.duel_active() else "Закрыть результат"

@@ -330,6 +330,9 @@ static func risk(p: Dictionary,a: Dictionary) -> float:
 	return clampf((0.008+0.065*clampf((1.22-margin)/0.35,0.0,1.0)+(0.045 if int(a.intensity)==3 else 0.0))*(1.0-0.65*skill(p,ex)),0.003,0.15)
 
 static func should_stop(p: Dictionary,a: Dictionary) -> bool:
+	if bool(a.get("challenge",false)):
+		# During a duel the athlete attempts the next unit until actual failure.
+		return false
 	var ex := int(a.ex)
 	var margin := reserve(p,ex,float(a.kg),int(a.grip))
 	var threshold := float([1.35,1.16,1.05,0.91][int(a.intensity)])
