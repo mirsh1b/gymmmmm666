@@ -789,7 +789,7 @@ class World:
             return -1
         for i,s in enumerate(self.arena_slots):
             if not s:
-                self.arena_slots[i]={"owner":role,"kind":kind,"mode":"ranked" if kind=="npc" and mode=="ranked" else "practice","ids":ids.copy(),"token":secrets.token_hex(8),"frame":[],"event":0,"pulse":0,"seen":now}
+                self.arena_slots[i]={"owner":role,"kind":kind,"mode":"ranked" if kind=="npc" and mode=="ranked" else "practice","ids":ids.copy(),"token":secrets.token_hex(8),"frame":[],"event":0,"pulse":0,"impact":[],"seen":now}
                 self.arena_revision += 1
                 return i
         return -1
@@ -808,6 +808,19 @@ class World:
         expected=s["participants"] if s["kind"]=="party" else ([-1]+s["ids"] if s["kind"]=="player" else s["ids"])
         if type(event) is not int or not 0<=event<=3 or not isinstance(frame,list) or len(frame)!=len(expected):
             return False
+        impact=data.get("impact",[])
+        if not isinstance(impact,list) or (impact and len(impact)!=10):
+            return False
+        if impact:
+            if event==0 or not number(impact[0],-3,3) or not number(impact[1],0,2.8) or not number(impact[2],ARENA_CENTERS[i]-3.2,ARENA_CENTERS[i]+3.2):
+                return False
+            if not all(number(impact[j],-1,1) for j in (3,4,5)):
+                return False
+            if any(type(impact[j]) is not int or impact[j] not in (0,1) for j in (6,7,8)) or type(impact[9]) is not int or not 0<=impact[9]<=4:
+                return False
+            normal_sq=sum(float(impact[j])*float(impact[j]) for j in (3,4,5))
+            if not 0.20<=normal_sq<=1.80:
+                return False
         if s["kind"]=="party":
             seq=data.get("seq")
             result=data.get("winner",-2)
@@ -832,6 +845,7 @@ class World:
             if not isinstance(f[5],list) or len(f[5]) not in (30,54,63) or not all(number(v,-4,4) for v in f[5]) or not isinstance(f[6],list) or len(f[6])!=6 or not all(number(v,0,1.6) for v in f[6]) or not number(f[7],0,20) or type(f[8]) is not list or clean_outfit(f[8])!=f[8]:
                 return False
         s["frame"]=frame
+        s["impact"]=impact.copy()
         s["seen"]=now
         if s["kind"]=="party":
             s["seq"]=seq
