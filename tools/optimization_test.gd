@@ -54,6 +54,26 @@ func _run() -> void:
 		max_error = maxf(max_error,expected.distance_to(before[i]))
 		check(absf(detail[i].y-amount)<0.000002,"Local shader growth changed")
 	check(max_error<0.000002,"Cached morph changed vertices")
+	# Partial uniform updates must yield the same values as a forced full upload.
+	m.refresh_muscle_uniforms(true)
+	var muscle_mat: ShaderMaterial=m.material_slots[0]
+	var channels: Array[String]=["sweat","joint_bends"]
+	for i in range(4):
+		channels.append("muscle_%d"%i)
+		channels.append("activation_%d"%i)
+	for i in range(7):
+		channels.append("tissue_l%d"%i)
+		channels.append("tissue_r%d"%i)
+	m.sweat=0.37
+	m.physiology_time=Time.get_ticks_msec()-100
+	m.refresh_muscle_uniforms()
+	var partial: Array=[]
+	for channel in channels:
+		partial.append(muscle_mat.get_shader_parameter(channel))
+	m.refresh_muscle_uniforms(true)
+	for i in range(channels.size()):
+		check(partial[i]==muscle_mat.get_shader_parameter(channels[i]),"Partial shader update changed "+channels[i])
+	check(is_equal_approx(float(muscle_mat.get_shader_parameter("sweat")),0.37),"Sweat change reached renderer")
 	m.set_visual_pump(0.8)
 	check(float(n.material_slots[0].get_shader_parameter("pump"))==0.0,"Shared mesh leaked pump")
 	m.set_outfit([2,0,0,0])

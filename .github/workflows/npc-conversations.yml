@@ -7,6 +7,7 @@ on:
       - 'game.gd'
       - 'remote_athlete.gd'
       - 'body_model.gd'
+      - 'yard_audio.gd'
       - 'gang_system.gd'
       - 'tools/optimization_test.gd'
       - 'arena_director.gd'
@@ -43,6 +44,13 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/optimization_test.gd 2>&1 | tee /tmp/optimization.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/optimization.log; then exit 1; fi
+      - name: Audio and arena regression
+        run: |
+          set -o pipefail
+          for test in visual_audio_test arena_test; do
+            timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/$test.gd 2>&1 | tee /tmp/$test.log
+            if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/$test.log; then exit 1; fi
+          done
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

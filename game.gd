@@ -2330,6 +2330,10 @@ func sync_graphics_ui() -> void:
 		(graphics_options[key] as OptionButton).select(selected)
 	graphics_info.text = "Рендер: "+("Forward+ · ПК" if w.native_advanced else "Compatibility · резерв / веб") + " · %d%% 3D · %d FPS" % [roundi(float(w.SCALE_VALUES[w.scale_index])*100.0),Engine.get_frames_per_second()]
 	graphics_info.text+=" · физика %d Гц" % Engine.physics_ticks_per_second
+	# Sample the engine monitors only while opening/refreshing graphics settings.
+	# These are process/physics times, not GPU frame times.
+	graphics_info.text+="\nCPU process %.2f мс · физика %.2f мс" % [1000.0*Performance.get_monitor(Performance.TIME_PROCESS),1000.0*Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)]
+	graphics_info.text+="\nDraw calls: %d · примитивы: %d · видеопамять: %.0f МиБ" % [int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)/1048576.0]
 
 func build_visual_settings(root: Control) -> void:
 	visual_settings = ColorRect.new()
