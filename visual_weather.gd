@@ -6,6 +6,7 @@ const BodyModel = preload("res://body_model.gd")
 const QUALITY_NAMES = ["Низкая", "Средняя", "Высокая", "Ультра"]
 const SCALE_VALUES = [0.75,0.85,1.0,1.15,1.5,2.0]
 const FPS_VALUES = [0,60,120,144,165,240]
+const PHYSICS_VALUES = [60,120]
 const SHADOW_DISTANCES = [0.0,23.0,42.0,56.0]
 const PRESETS = [
 	[0,0,0,0,false],
@@ -42,6 +43,7 @@ var custom_quality := false
 var window_mode := 0
 var vsync_mode := 0
 var fps_index := 0
+var physics_index := 0
 var environment: Environment
 var sun: DirectionalLight3D
 var sky_material: ShaderMaterial
@@ -204,6 +206,8 @@ func load_preferences() -> void:
 		window_mode=clampi(int(cfg.get_value("desktop","window",0)),0,2)
 		vsync_mode=clampi(int(cfg.get_value("desktop","vsync",0)),0,1)
 		fps_index=clampi(int(cfg.get_value("desktop","fps",0)),0,FPS_VALUES.size()-1)
+		physics_index=clampi(int(cfg.get_value("desktop","physics",1 if native_advanced else 0)),0,1)
+		apply_physics_rate()
 		apply_display()
 	apply_visuals()
 
@@ -224,6 +228,7 @@ func save_preferences() -> Error:
 	cfg.set_value("desktop","window",window_mode)
 	cfg.set_value("desktop","vsync",vsync_mode)
 	cfg.set_value("desktop","fps",fps_index)
+	cfg.set_value("desktop","physics",physics_index)
 	return cfg.save(SETTINGS_PATH)
 
 func set_weather(value: int) -> void:
@@ -265,11 +270,23 @@ func set_graphics_option(option: String, value: int) -> void:
 			fps_index=clampi(value,0,FPS_VALUES.size()-1)
 			apply_display()
 			return
+		"physics":
+			physics_index=clampi(value,0,1)
+			apply_physics_rate()
+			return
 		"veins": show_veins = value!=0
 		"npc_pose": npc_pose_quality=clampi(value,0,1)
 		_: return
 	custom_quality = true
 	apply_visuals()
+
+# Native control/physics tick. The world NPC clock remains its own 60 Hz
+# integrator, so higher local responsiveness cannot award extra NPC work.
+func apply_physics_rate() -> void:
+	if OS.has_feature("web"):
+		return
+	Engine.physics_ticks_per_second=int(PHYSICS_VALUES[physics_index])
+	Engine.max_physics_steps_per_frame=8 if physics_index==0 else 16
 
 func apply_display() -> void:
 	if OS.has_feature("web") or DisplayServer.get_name()=="headless":
