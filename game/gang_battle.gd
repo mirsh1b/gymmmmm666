@@ -19,6 +19,8 @@ var human_roles:Dictionary={}
 var human_marks:Dictionary={}
 var human_attacks:Dictionary={}
 var human_targets:Dictionary={}
+# Manual target selection stays locked until that opponent is incapacitated.
+var human_locked_targets:Dictionary={}
 var practice:=false
 var velocities:Array[Vector3]=[]
 var dodge_directions:Dictionary={}
@@ -147,24 +149,83 @@ func next_enemy(i:int,previous:int)->int:
 			return candidate
 	return -1
 
+# One AI teammate peels off to protect a badly hurt or grounded ally.
+# It chooses the nearest active threat, while the closest available AI helper
+# takes the assignment. Human-controlled fighters always keep player control.
+func support_target_for(i:int)->int:
+	if not practice or human_roles.has(i):
+		return -1
+	var ally_first:int=0 if i>=team_split else team_split
+	var ally_last:int=team_split if i>=team_split else ids.size()
+	var enemy_first:int=team_split if i<team_split else 0
+	var enemy_last:int=ids.size() if i<team_split else team_split
+	var best_target:int=-1
+	var best_priority:float=INF
+	for ally in range(ally_first,ally_last):
+		if ally==i or fighters[ally].state==F.KO:
+			continue
+		var ally_state:int=fighters[ally].state
+		var health_ratio:float=fighters[ally].health/maxf(1.0,fighters[ally].max_health)
+		var grounded:bool=ally_state in [F.DOWN,F.GETUP]
+		if not grounded and health_ratio>0.38:
+			continue
+		var helper:int=-1
+		var helper_distance:float=INF
+		for candidate in range(ally_first,ally_last):
+			if candidate==ally or human_roles.has(candidate) or fighters[candidate].state in [F.KO,F.DOWN,F.GETUP]:
+				continue
+			var distance:float=actors[candidate].position.distance_to(actors[ally].position)
+			if distance<helper_distance:
+				helper_distance=distance
+				helper=candidate
+		if helper!=i:
+			continue
+		var threat:int=-1
+		var threat_distance:float=INF
+		for enemy in range(enemy_first,enemy_last):
+			if fighters[enemy].state in [F.KO,F.DOWN,F.GETUP]:
+				continue
+			var distance:float=actors[enemy].position.distance_to(actors[ally].position)
+			if distance<3.25 and distance<threat_distance:
+				threat_distance=distance
+				threat=enemy
+		if threat<0:
+			continue
+		var priority:float=threat_distance+health_ratio*1.6+(0.0 if grounded else 0.35)
+		if priority<best_priority:
+			best_priority=priority
+			best_target=threat
+	return best_target
+
 func target_for(i:int)->int:
 	var f:F=fighters[i]
 	if f.state in [F.KO,F.DOWN,F.GETUP]:
 		return -1
 	var previous:int=targets[i]
-	# Keep every Tab press queued, so a quick sequence can cycle through
-	# several opponents instead of collapsing into a single boolean.
-	if human_targets.has(i) and f.state==F.IDLE:
-		var steps:int=clampi(int(human_targets[i]),1,5)
-		human_targets.erase(i)
-		var cursor:int=previous
-		for _step in range(steps):
-			var candidate:=next_enemy(i,cursor)
-			if candidate<0:
-				break
-			cursor=candidate
-		if cursor>=0 and cursor!=previous:
-			return cursor
+	# Player target selection is authoritative until the selected opponent
+	# goes down. Distance-based auto-targeting must not override a deliberate Tab.
+	if human_roles.has(i):
+		if human_targets.has(i) and f.state==F.IDLE:
+			var steps:int=clampi(int(human_targets[i]),1,5)
+			human_targets.erase(i)
+			var cursor:int=int(human_locked_targets.get(i,previous))
+			for _step in range(steps):
+				var candidate:=next_enemy(i,cursor)
+				if candidate<0:
+					break
+				cursor=candidate
+			if cursor>=0 and cursor!=previous:
+				human_locked_targets[i]=cursor
+				return cursor
+		if human_locked_targets.has(i):
+			var locked:int=int(human_locked_targets[i])
+			if locked>=0 and locked<ids.size() and team_of(i)!=team_of(locked) and fighters[locked].state not in [F.KO,F.DOWN,F.GETUP]:
+				return locked
+			human_locked_targets.erase(i)
+	else:
+		var support_target:int=support_target_for(i)
+		if support_target>=0:
+			return support_target
 	if previous>=0 and previous<ids.size() and team_of(i)!=team_of(previous) and fighters[previous].state not in [F.KO,F.DOWN,F.GETUP]:
 		if f.state in [F.QUICK,F.HEAVY,F.DODGE] or actors[i].position.distance_to(actors[previous].position)<5.5:
 			return previous

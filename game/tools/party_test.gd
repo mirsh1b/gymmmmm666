@@ -72,6 +72,32 @@ func _run()->void:
 			b.accept_input("local",{"seq":8,"move":[0,0],"guard":false,"attack":0,"target":1})
 			var cycled:int=b.target_for(0)
 			check(cycled>=b.team_split and cycled!=changed,"Multiple target presses cycle through a five-person enemy team")
+			b.targets[0]=cycled
+			var saved_player:Vector3=b.actors[0].position
+			var saved_near:Vector3=b.actors[b.team_split].position
+			var saved_far:Vector3=b.actors[cycled].position
+			b.actors[0].position=b.center+Vector3(-3.8,0,0)
+			b.actors[b.team_split].position=b.center+Vector3(-2.8,0,0)
+			b.actors[cycled].position=b.center+Vector3(3.8,0,0)
+			check(b.target_for(0)==cycled,"Manual target stays locked even when the selected opponent is far away")
+			b.fighters[cycled].state=F.KO
+			var retarget:int=b.target_for(0)
+			check(retarget>=b.team_split and retarget!=cycled,"Manual target lock releases when opponent is incapacitated")
+			b.fighters[cycled].state=F.IDLE
+			b.human_locked_targets.erase(0)
+			b.actors[0].position=saved_player
+			b.actors[b.team_split].position=saved_near
+			b.actors[cycled].position=saved_far
+			var saved_health:float=b.fighters[0].health
+			var ally_position:Vector3=b.actors[0].position
+			var threat_position:Vector3=b.actors[b.team_split].position
+			b.fighters[0].health=b.fighters[0].max_health*0.20
+			b.actors[b.team_split].position=ally_position+Vector3(2.0,0,0)
+			check(b.support_target_for(1)==b.team_split,"Nearest NPC teammate protects a critically hurt ally")
+			check(b.support_target_for(2)==-1,"Only one NPC teammate is assigned to peel")
+			check(b.target_for(1)==b.team_split,"Protective assignment overrides normal NPC target")
+			b.fighters[0].health=saved_health
+			b.actors[b.team_split].position=threat_position
 		for i in range(b.ids.size()):
 			var j:int=b.target_for(i)
 			check(j<0 or b.team_of(i)!=b.team_of(j),"No friendly targeting")
