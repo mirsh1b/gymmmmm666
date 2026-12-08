@@ -3,6 +3,7 @@ extends RefCounted
 # rendered geometry, so explicitly solve floor contacts rather than relying
 # on absent scene colliders. Fixed substeps work identically in web/headless.
 const STEP=1.0/120.0
+const BodyDynamics=preload("res://body_dynamics.gd")
 const HIP=0
 const CHEST=1
 const HEAD=2
@@ -30,6 +31,10 @@ var fallen:=false
 # Keep the standing motor/contact timing identical across clients.
 var premium:=OS.has_feature("pc_premium") or (not OS.has_feature("web") and DisplayServer.get_name()!="headless")
 const MASS=[7.0,12.0,4.0,2.0,2.0,3.8,3.8,1.8,1.8,0.8,0.8,3.0,3.0,1.5,1.5]
+var segment_mass:=PackedFloat32Array(MASS)
+var body_mass_kg:=75.0
+var center_of_mass:=Vector3.ZERO
+var contact_radii:=PackedFloat32Array(RADII)
 var recent_impulse:=Vector3.ZERO
 var recent_point:=Vector3(INF,INF,INF)
 var ground_impacts:=0
@@ -54,10 +59,20 @@ func setup(actor,muscles: Array,impulse: Vector3=Vector3.ZERO,heavy: bool=false)
 	if not is_instance_valid(model) or not model.loaded:
 		return
 	model.update_growth(muscles)
+	segment_mass=BodyDynamics.segment_masses(muscles)
+	body_mass_kg=0.0
+	for value in segment_mass:
+		body_mass_kg+=value
+	# Passive collider envelopes follow tissue growth; hands/feet stay fitted.
+	contact_radii=PackedFloat32Array(RADII)
+	for i in [0,1,3,4,5,6,7,8,11,12]:
+		var ratio: float=segment_mass[i]/maxf(0.25,float(BodyDynamics.BASE[i])*75.0)
+		contact_radii[i]=float(RADII[i])*clampf(pow(ratio,0.26),0.86,1.24)
 	frame=actor.global_transform
 	if actor.has_meta("boxing_arena_center"):
 		set_ring(Vector3(actor.get_meta("boxing_arena_center")),3.2)
 	points=sample(source)
+	center_of_mass=BodyDynamics.center_of_mass(points,segment_mass)
 	old=points.duplicate()
 	goals=points.duplicate()
 	links.clear()
@@ -259,7 +274,7 @@ func release(direction: Vector3,heavy: bool) -> void:
 			var lever: Vector3=points[i]-points[HIP]
 			var arm: Vector3=recent_point-points[HIP] if recent_point.is_finite() else Vector3(0,0.4,0)
 			var spin:=arm.cross(recent_impulse).limit_length(2.4)
-			velocity+=spin.cross(lever)*0.46+recent_impulse*0.16
+			velocity+=(spin.cross(lever)*0.46+recent_impulse*0.16)*clampf(75.0/body_mass_kg,0.58,1.40)
 		old[i]-=velocity*STEP
 	impulse_count+=1
 
@@ -272,8 +287,8 @@ func solve_link(link: Array) -> void:
 		return
 	var correction:=delta*((length-float(link[2]))/length*0.5*float(link[3]))
 	if premium and not driven:
-		var wa:=1.0/float(MASS[a])
-		var wb:=1.0/float(MASS[b])
+		var wa:=1.0/float(segment_mass[a])
+		var wb:=1.0/float(segment_mass[b])
 		points[a]+=correction*2.0*wa/(wa+wb)
 		points[b]-=correction*2.0*wb/(wa+wb)
 	else:
@@ -281,7 +296,7 @@ func solve_link(link: Array) -> void:
 		points[b]-=correction
 
 func floor_contact(i: int) -> void:
-	var floor_y:=float(RADII[i])+0.025
+	var floor_y:=float(RADII[i] if driven else contact_radii[i])+0.025
 	if driven and i in [13,14]:
 		floor_y=minf(floor_y,float(model.rest_a[7+(i-13)*6].y))
 	if points[i].y>=floor_y:
@@ -295,9 +310,13 @@ func floor_contact(i: int) -> void:
 		if speed>0.85:
 			ground_impacts+=1
 			peak_ground_speed=maxf(peak_ground_speed,speed)
-		# Soft ground restitution and stronger friction on trunk than hands.
-		var friction:=0.48 if i in [HIP,CHEST,HEAD] else 0.72
-		old[i]=points[i]-Vector3(velocity.x*friction,maxf(0.0,-velocity.y)*0.035,velocity.z*friction)
+		# Bounded Coulomb-style friction: a stronger normal impact removes
+		# more tangential momentum. Static contacts retain a little damping.
+		var tangent:=Vector2(velocity.x,velocity.z)
+		var mu:=0.72 if i in [HIP,CHEST,HEAD] else 0.50
+		var budget: float=mu*(maxf(0.0,-velocity.y)+9.81*STEP*STEP)
+		var retained: Vector2=tangent.move_toward(Vector2.ZERO,budget)*0.90
+		old[i]=points[i]-Vector3(retained.x,maxf(0.0,-velocity.y)*0.035,retained.y)
 	else:
 		old[i]=points[i]-Vector3(velocity.x*0.62,maxf(0.0,-velocity.y)*0.07,velocity.z*0.62)
 
@@ -327,7 +346,7 @@ func ring_contact(i: int) -> void:
 	var relative:=world-ring_center
 	if maxf(absf(relative.x),absf(relative.z))<ring_half-0.31 or world.y>1.82:
 		return
-	var radius: float=float(RADII[i])
+	var radius: float=float(RADII[i] if driven else contact_radii[i])
 	for segment in ring_segments:
 		var a: Vector3=segment[0]
 		var b: Vector3=segment[1]
@@ -359,8 +378,8 @@ func hinge(a: int,b: int,c: int,minimum_angle: float) -> void:
 	if length<0.00001 or length>=minimum:
 		return
 	var correction:=delta/length*(minimum-length)*0.48
-	var wa:=1.0/float(MASS[a])
-	var wc:=1.0/float(MASS[c])
+	var wa:=1.0/float(segment_mass[a])
+	var wc:=1.0/float(segment_mass[c])
 	points[a]-=correction*wa/(wa+wc)
 	points[c]+=correction*wc/(wa+wc)
 
@@ -372,14 +391,14 @@ func capsule_contact(i: int,a: int,b: int,radius: float) -> void:
 	var closest:=start+axis*t
 	var delta:=points[i]-closest
 	var distance:=delta.length()
-	var limit:=float(RADII[i])+radius
+	var limit:=float(contact_radii[i])+radius
 	if distance>=limit:
 		return
 	var normal:=delta/distance if distance>0.00001 else Vector3.RIGHT if i%2==0 else Vector3.LEFT
-	var wi:=1.0/float(MASS[i])
-	var wa:=(1.0-t)/float(MASS[a])
-	var wb:=t/float(MASS[b])
-	var correction:=normal*(limit-distance)*0.72/maxf(0.0001,wi+wa+wb)
+	var wi:=1.0/float(segment_mass[i])
+	var wa:=(1.0-t)/float(segment_mass[a])
+	var wb:=t/float(segment_mass[b])
+	var correction:=normal*(limit-distance)*0.72/maxf(0.0001,wi+wa*(1.0-t)+wb*t)
 	points[i]+=correction*wi
 	points[a]-=correction*wa
 	points[b]-=correction*wb
@@ -427,11 +446,17 @@ func substep() -> void:
 			var b:=int(pair[1])
 			var delta:=points[b]-points[a]
 			var d:=delta.length()
-			var limit:=float(RADII[a])+float(RADII[b])*0.75
+			var limit:=float(RADII[a] if driven else contact_radii[a])+float(RADII[b] if driven else contact_radii[b])*0.75
 			if d>0.0001 and d<limit:
 				var correction:=delta*((limit-d)/d*0.35)
-				points[a]-=correction
-				points[b]+=correction
+				if premium and not driven:
+					var wa: float=1.0/segment_mass[a]
+					var wb: float=1.0/segment_mass[b]
+					points[a]-=correction*2.0*wa/(wa+wb)
+					points[b]+=correction*2.0*wb/(wa+wb)
+				else:
+					points[a]-=correction
+					points[b]+=correction
 		if premium and not driven:
 			passive_contacts()
 		# Bound horizontal drift to the clear sparring area around the actor.
@@ -454,6 +479,7 @@ func substep() -> void:
 		for i in range(points.size()):
 			ring_contact(i)
 			floor_contact(i)
+	center_of_mass=BodyDynamics.center_of_mass(points,segment_mass)
 	if premium and not driven and landed:
 		var maximum:=0.0
 		for i in range(points.size()):
@@ -552,7 +578,9 @@ static func fit_output(p: Dictionary,m) -> void:
 func lost_support() -> bool:
 	if points.size()!=15 or not driven:
 		return false
-	var body: Vector3=points[0].lerp(points[1],0.42)
+	# Blend the whole-body COM with the torso proxy to keep the existing
+	# standing combat support threshold conservative during guard/steps.
+	var body: Vector3=points[0].lerp(points[1],0.42).lerp(BodyDynamics.center_of_mass(points,segment_mass),0.35)
 	var foot_a:=Vector2(points[13].x,points[13].z)
 	var foot_b:=Vector2(points[14].x,points[14].z)
 	var flat:=Vector2(body.x,body.z)

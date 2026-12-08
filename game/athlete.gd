@@ -23,6 +23,9 @@ var walk_identity := -1
 var walk_style_profile: Dictionary = {}
 const TurnMotion = preload("res://turn_motion.gd")
 const FallPhysics = preload("res://combat_ragdoll.gd")
+const BodyDynamics=preload("res://body_dynamics.gd")
+var gait_dynamics:=BodyDynamics.new()
+var exercise_dynamics:=BodyDynamics.new()
 var turn_motion := TurnMotion.new()
 var physical_fall: FallPhysics
 var physical_fall_progress: float = -1.0
@@ -440,6 +443,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		gait_was_support = [false,false]
 		swing_offsets = [Vector3.ZERO,Vector3.ZERO]
 	if dt<=0.0 or not gait_history:
+		gait_dynamics.reset()
+		exercise_dynamics.reset()
 		previous_gait_origin = global_position if is_inside_tree() else position
 		previous_gait_yaw = global_rotation.y if is_inside_tree() else rotation.y
 		previous_requested_speed = speed
@@ -455,6 +460,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	if dt>0.0:
 		var discontinuity: bool = origin.distance_to(previous_gait_origin)>maxf(0.5,dt*8.0)
 		if discontinuity:
+			gait_dynamics.reset()
 			motion_matching.reset()
 			planted = [false,false]
 			gait_was_support = [false,false]
@@ -728,6 +734,13 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var walk_lean: float=clampf(matched_walk_channel("body",walk_phase,5)+float(style.lean)+0.042*tired,-0.065,0.19)
 	var lean: float = lerpf(walk_lean,RunCapture.channel(capture_phase,5)+float(sprint[4]),running)*amount+lerpf(0.065,0.11,running)*braking+0.19*launch-0.075*brake_drive
 	var chest_roll: float = lerpf(-pelvis_roll*0.70,-0.035*RunCapture.channel(capture_phase,1)/0.025,running)-turn_lean
+	gait_dynamics.configure(muscles)
+	var support_load: float=0.5*(float(planted[0])+float(planted[1]))
+	var inertial: Vector3=gait_dynamics.gait_response(dt,gait_speed,gait_accel,gait_turn,tired,support_load)
+	# Additional inertial sway only above the pelvis; foot targets stay fixed.
+	lean+=inertial.x
+	chest_roll+=inertial.z
+	twist+=inertial.y
 	var up: Vector3 = Vector3(sin(chest_roll),cos(lean),-sin(lean)).normalized()
 	var shoulder: Vector3 = hip+up*0.475486+Vector3(-hip.x*0.48,0,-0.004*breath)
 	up = (shoulder-hip).normalized()
@@ -920,6 +933,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	mount = clampf(mount,0.0,1.0)
 	var kind: int=exercise if visual_kind<0 else visual_kind
 	if motion_mode<0 or motion_mode!=exercise or last_grip!=grip:
+		exercise_dynamics.reset()
 		exercise_motion.reset(kind,p)
 	exercise_motion.step(kind,p,visual_dt,form,sway,mass,mount,failed)
 	var changed: bool = motion_mode!=exercise or last_grip!=grip
@@ -1303,6 +1317,11 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":pose_twist}
 	if visual_dt>0.0 and mount>=0.999:
 		target=exercise_motion.pose_overlay(target,p,form,sway)
+		if kind in [0,5]:
+			exercise_dynamics.configure(muscles)
+			exercise_dynamics.hanging_overlay(target,visual_dt,p,exercise_motion.speed,exercise_motion.acceleration,mass,exercise_motion.brace,sway)
+	else:
+		exercise_dynamics.reset()
 	if mount<1.0:
 		target = blend_targets(mount_source if not mount_source.is_empty() else standing_targets(),target,mount,PI if exercise==6 and is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0)
 	var render_ex: int = exercise
