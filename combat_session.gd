@@ -1,5 +1,7 @@
 extends Node
 const Fighter = preload("res://combat_fighter.gd")
+const ArenaWire = preload("res://arena_wire.gd")
+const ArenaRelations = preload("res://arena_relationships.gd")
 const FightAI = preload("res://combat_ai.gd")
 const CombatPose = preload("res://combat_animation.gd")
 const Knockout = preload("res://combat_knockout.gd")
@@ -31,6 +33,9 @@ var match_mode := "practice"
 var opponent_id := -1
 var match_recorded := false
 var workload_applied := false
+var arena_slot := -1
+var arena_event := 0
+var arena_last_hits := 0
 var center := Vector3.ZERO
 var return_position := Vector3.ZERO
 var return_yaw := 0.0
@@ -113,31 +118,44 @@ func draw_ring() -> void:
 	game.add_child(ring)
 	ring.position = center
 
-func start(selected_id: int = -1, mode: String = "practice") -> bool:
+func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int = -1) -> bool:
 	if not can_start():
 		if is_instance_valid(game.online_connection) and not game.online_connection.ready_online:
 			tell("Сначала дождись подключения к общему двору.")
 		return false
 	if mode not in ["practice","ranked","cup"]:
 		return false
-	var arena: Variant = find_arena(mode!="practice")
-	if arena==null:
-		tell("Нет свободной площадки для спарринга.")
-		return false
-	center = arena
 	var id: int = selected_id if selected_id>=0 else game.npc_crowd.nearest_conversation(game.athlete.position,3.0)
 	if id<0:
-		id = 0
+		id=0
 	if id>=roster().size():
 		return false
+	if reserved_slot<0:
+		reserved_slot=game.arena.request_player(id,mode)
+		if reserved_slot==-2:
+			tell("Бронируем ринг…")
+			return true
+		if reserved_slot<0:
+			tell("Оба ринга заняты или соперник уже участвует в бою.")
+			return false
+	if reserved_slot>=2 or not clear_circle(ArenaWire.CENTERS[reserved_slot]):
+		game.arena.release(reserved_slot)
+		tell("Ринг временно недоступен.")
+		return false
+	center=ArenaWire.CENTERS[reserved_slot]
 	enemy_profile = roster()[id].duplicate(true)
 	if mode!="practice":
 		if not game.fight_league.begin(mode,id,str(enemy_profile.name)):
+			game.arena.release(reserved_slot)
 			return false
 		if not game.save_game():
 			game.fight_league.pending.clear()
+			game.arena.release(reserved_slot)
 			tell("Не удалось сохранить начало официального боя.")
 			return false
+	arena_slot=reserved_slot
+	arena_event=0
+	arena_last_hits=0
 	match_mode=mode
 	opponent_id=id
 	match_recorded=false
@@ -145,7 +163,7 @@ func start(selected_id: int = -1, mode: String = "practice") -> bool:
 	hud.set_mode(mode,game.fight_league.stage_name() if mode=="cup" else "",game.fight_league.title())
 	var enemy_stats: Dictionary = enemy_profile.duplicate(true)
 	enemy_stats.mass = Train.mass(enemy_profile)
-	enemy_stats.combat_skill=game.fight_league.skill_for(id)
+	enemy_stats.combat_skill=ArenaRelations.merged(enemy_stats,game.fight_league.skill_for(id))
 	enemy.configure(enemy_stats)
 	enemy_ai.configure(enemy_profile,rng.randi(),id)
 	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"power_fatigue":game.power_fatigue,"mass":game.body_mass(),"combat_skill":game.fight_league.skill_for(-1)})
@@ -157,10 +175,7 @@ func start(selected_id: int = -1, mode: String = "practice") -> bool:
 	game.net_walk_speed = 0.0
 	game.effort_touch = false
 	game.control_touch = false
-	# A private practice instance: shared NPCs keep simulating and syncing.
-	game.npc_crowd.hide()
-	for remote in game.remote_players.values():
-		remote.hide()
+	# The shared arena remains visible; only the leased opponent is replaced.
 	opponent = Athlete.new()
 	game.add_child(opponent)
 	opponent.anatomical_model.set_hairstyle(int(enemy_profile.get("hair",2)))
@@ -179,7 +194,6 @@ func start(selected_id: int = -1, mode: String = "practice") -> bool:
 	opponent.walk(0.0,0.0,enemy_profile.growth)
 	CombatPose.pose(game.athlete,player,game.growth,0.0,0.0,1.0/60.0,1.0,0.0)
 	CombatPose.pose(opponent,enemy,enemy_profile.growth,0.0,0.0,1.0/60.0,1.0,0.0)
-	draw_ring()
 	effects = FightFX.new()
 	game.add_child(effects)
 	effects.enabled = blood_enabled
@@ -205,6 +219,7 @@ func start(selected_id: int = -1, mode: String = "practice") -> bool:
 	fight_camera.begin(game.athlete.position,opponent.position)
 	hud.show()
 	hud.render(player,enemy,str(enemy_profile.name),note,result,round_left,enemy_ai.name_of_style())
+	publish_arena()
 	return true
 
 func stop() -> void:
@@ -229,9 +244,8 @@ func stop() -> void:
 	if is_instance_valid(ring):
 		ring.hide()
 		ring.queue_free()
-	game.npc_crowd.show()
-	for remote in game.remote_players.values():
-		remote.show()
+	game.arena.release(arena_slot)
+	arena_slot=-1
 	if game.athlete.has_meta("combat_ragdoll"):
 		game.athlete.remove_meta("combat_ragdoll")
 	game.athlete.position = return_position
@@ -303,10 +317,24 @@ func handle_input(event: InputEvent) -> bool:
 	return false
 
 func network_position() -> Vector3:
-	return return_position if active else game.athlete.position
+	return game.athlete.position
 
 func network_yaw() -> float:
-	return return_yaw if active else game.athlete.rotation.y
+	return game.athlete.rotation.y
+
+func publish_arena() -> void:
+	if not active or arena_slot<0 or not is_instance_valid(opponent):
+		return
+	var p: Dictionary={"growth":game.growth,"hair":game.hairstyle,"outfit":game.outfit}
+	var e: Dictionary=enemy_profile.duplicate()
+	e.outfit=Cosmetics.npc_outfit(enemy_profile)
+	var total: int=player.hits+enemy.hits
+	var event: int=arena_event
+	if total>arena_last_hits and event==0:
+		event=2 if player.state==Fighter.DOWN or enemy.state==Fighter.DOWN else 1
+	arena_last_hits=total
+	arena_event=0
+	game.arena.publish(arena_slot,[ArenaWire.pack(game.athlete,-1,player,p),ArenaWire.pack(opponent,opponent_id,enemy,e)],event)
 
 func movement() -> Vector3:
 	var d := Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
@@ -553,7 +581,8 @@ func commit_result(outcome: String, method: String) -> void:
 	if match_recorded:
 		return
 	match_recorded=true
-	var update: Dictionary=game.fight_league.record(match_mode,opponent_id,str(enemy_profile.name),outcome,method,player.hits,enemy.hits,ROUND_TIME-round_left,roster())
+	arena_event=3
+	var update: Dictionary=game.fight_league.record(match_mode,opponent_id,str(enemy_profile.name),outcome,method,player.hits,enemy.hits,ROUND_TIME-round_left,roster(),true)
 	apply_workout_fatigue()
 	if not update.is_empty():
 		var gains: Array=[0.0,0.0,0.0]
@@ -629,7 +658,7 @@ func separate_upright_bodies(dt: float) -> void:
 func step_frame(dt: float) -> void:
 	if not active:
 		return
-	if is_instance_valid(game.online_connection) and not game.online_connection.ready_online:
+	if is_instance_valid(game.online_connection) and (not game.online_connection.ready_online or arena_slot<0 or game.arena.player_slot(game.arena.role())!=arena_slot):
 		stop()
 		return
 	clock += dt

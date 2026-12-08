@@ -69,7 +69,8 @@ func _run() -> void:
 			g.athlete.position=saved_position
 			g.athlete.set_meta("boxing_root_velocity",Vector3.ZERO)
 			check(g.athlete.get_meta("combat_ragdoll").driven and g.combat.opponent.get_meta("combat_ragdoll").driven,"Both fighters start with active physical bodies")
-			check(g.combat.network_position().is_equal_approx(old),"network position anchored")
+			check(g.combat.network_position().is_equal_approx(g.athlete.position),"arena position shared")
+			check(g.arena.occupied()==1 and g.arena.npc_slot(g.combat.opponent_id)>=0,"arena lease reserved")
 			check(g.combat.enemy_ai.personality_id>=0 and g.combat.enemy_ai.personality_id<30,"NPC individual style selected from roster")
 			check(g.combat.hud.enemy_style.text.contains(g.combat.enemy_ai.name_of_style().to_upper()),"style shown in HUD")
 			check(g.yard.combat_camera_active and g.combat.fight_camera.active,"camera owns match view")

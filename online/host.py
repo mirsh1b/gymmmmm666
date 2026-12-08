@@ -19,7 +19,9 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
-WORLD_SYNC = 7
+WORLD_SYNC = 8
+ARENA_CENTERS = (44.5, 51.5)
+ARENA_LEASE = 12.0
 NPC_LEASE_SECONDS = 12.0
 PLAYER_LEASE_SECONDS = 20.0
 MAX_WIRE_BYTES = 2_097_152
@@ -194,6 +196,15 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
         for rel in relations.values():
             if not isinstance(rel,dict) or not set(rel).issubset({"trust","respect","rivalry","meetings","wins","losses","draws","shared"}) or not all(number(v,0,100 if k in ("trust","respect","rivalry") else 100000) for k,v in rel.items()):
                 return False
+        arena_skill=p.get("arena_skill",[0,0,0])
+        if not isinstance(arena_skill,list) or len(arena_skill)!=3 or not all(number(v,0,100) for v in arena_skill):
+            return False
+        arena_relations=p.get("arena_relations",{})
+        if not isinstance(arena_relations,dict) or len(arena_relations)>NPC_COUNT:
+            return False
+        for k,v in arena_relations.items():
+            if k not in {str(i) for i in range(NPC_COUNT)} or not isinstance(v,dict) or not set(v).issubset({"wins","losses","draws","respect","rivalry"}) or not all(number(n,0,100 if field in ("respect","rivalry") else 100000) for field,n in v.items()):
+                return False
         neighbors=p.get("neighbors",{})
         if not isinstance(neighbors,dict) or len(neighbors)>NPC_COUNT or any(k not in {str(i) for i in range(NPC_COUNT)} or not number(v,0,10000) or int(v)!=v for k,v in neighbors.items()):
             return False
@@ -263,11 +274,13 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         for key,lo,hi in (("visit_left",0,10000),("social_time",0,10000),("social_duration",0,10000),("social_target",-1,NPC_COUNT-1),("seat",-1,21),("speech_left",0,10),("invite_left",0,10000),("rest_count",0,1e9),("social_cooldown",0,10000)):
             if key in a and not number(a[key],lo,hi):
                 return False
-        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","shadowbox","coach","spectate","lookaround","chat_wait","greet","breathe","arena_watch"):
+        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","shadowbox","coach","spectate","lookaround","chat_wait","greet","breathe","arena_prepare","arena_watch"):
             return False
         if "speech" in a and (not isinstance(a["speech"],str) or len(a["speech"])>180):
             return False
         if "away" in a and type(a["away"]) is not bool:
+            return False
+        if "arena_cooldown" in a and not number(a["arena_cooldown"],0,300):
             return False
         life=a.get("life",{})
         if not isinstance(life,dict) or len(life)>16:
@@ -311,6 +324,7 @@ class World:
         self.outfits: dict[str, list] = {}
         self.player_plates: dict[str, list] = {}
         self.npc_members: set[str] = set()
+        self.arena_slots: list[dict] = [{}, {}]
         self.npc_owner = ""
         self.npc_profiles = load_json(data / "npc_profiles.json", [])
         self.npc_states: list = []
@@ -376,6 +390,66 @@ class World:
                 with contextlib.suppress(ConnectionError, RuntimeError, asyncio.TimeoutError):
                     await asyncio.wait_for(ws.send_str(payload), 2.0)
 
+    def arena_packet(self) -> dict:
+        return {"type":"arena_state","slots":[{k:v for k,v in s.items() if k != "seen"} for s in self.arena_slots]}
+
+    def arena_expire(self, now: float) -> bool:
+        changed=False
+        for i,s in enumerate(self.arena_slots):
+            if s and (now-s["seen"]>ARENA_LEASE or s["owner"] not in self.npc_members):
+                self.arena_slots[i]={}
+                changed=True
+        return changed
+
+    def arena_claim(self, role: str, kind: object, ids: object, now: float) -> int:
+        self.arena_expire(now)
+        if role not in self.npc_members or kind not in ("player","npc","cup") or not isinstance(ids,list) or len(ids)!=(1 if kind=="player" else 2) or not all(type(v) is int and 0<=v<NPC_COUNT for v in ids) or len(set(ids))!=len(ids):
+            return -1
+        if kind=="npc" and role!=self.npc_owner:
+            return -1
+        if any(s and (set(ids).intersection(s["ids"]) or (kind=="player" and s["kind"]=="player" and s["owner"]==role)) for s in self.arena_slots):
+            return -1
+        for i,s in enumerate(self.arena_slots):
+            if not s:
+                self.arena_slots[i]={"owner":role,"kind":kind,"ids":ids.copy(),"token":secrets.token_hex(8),"frame":[],"event":0,"pulse":0,"seen":now}
+                return i
+        return -1
+
+    def arena_frame(self,role: str,data: dict,now: float) -> bool:
+        i=data.get("slot")
+        if type(i) is not int or not 0<=i<2:
+            return False
+        s=self.arena_slots[i]
+        if not s or s["owner"]!=role or data.get("token")!=s["token"] or now-s["seen"]>ARENA_LEASE:
+            return False
+        if s["kind"]=="npc" and role!=self.npc_owner:
+            return False
+        frame=data.get("frame")
+        event=data.get("event",0)
+        if type(event) is not int or not 0<=event<=3 or not isinstance(frame,list) or len(frame)!=2:
+            return False
+        expected=([-1]+s["ids"]) if s["kind"]=="player" else s["ids"]
+        for f,id in zip(frame,expected):
+            if not isinstance(f,list) or len(f)!=9 or type(f[0]) is not int or f[0]!=id or not number(f[1],-3,3) or not number(f[2],ARENA_CENTERS[i]-3,ARENA_CENTERS[i]+3) or not number(f[3],-3.15,3.15) or not number(f[4],0,1):
+                return False
+            if not isinstance(f[5],list) or len(f[5])!=30 or not all(number(v,-4,4) for v in f[5]) or not isinstance(f[6],list) or len(f[6])!=6 or not all(number(v,0,1) for v in f[6]) or not number(f[7],0,20) or type(f[8]) is not list or clean_outfit(f[8])!=f[8]:
+                return False
+        s["frame"]=frame
+        s["seen"]=now
+        if event:
+            s["event"]=event
+            s["pulse"]+=1
+        return True
+
+    def arena_release(self,role: str,slot: object,token: object) -> bool:
+        if type(slot) is not int or not 0<=slot<2:
+            return False
+        s=self.arena_slots[slot]
+        if not s or s["owner"]!=role or s["token"]!=token:
+            return False
+        self.arena_slots[slot]={}
+        return True
+
     def npc_packet(self) -> dict:
         return {"type": "npc_roster", "owner": self.npc_owner,
                 "profiles": self.npc_profiles, "states": self.npc_states,
@@ -410,6 +484,10 @@ class World:
         # Preserve its last checkpoint; old epoch packets can never resume it.
         old = self.npc_owner
         self.npc_owner = active_role
+        for i,s in enumerate(self.arena_slots):
+            if s and s["kind"]=="npc":
+                self.arena_slots[i]={}
+        await self.broadcast(self.arena_packet())
         self.npc_epoch += 1
         self.npc_sequence = 0
         self.npc_last_update = now
@@ -424,9 +502,12 @@ class World:
             self.npc_sequence = 0
             self.npc_last_update = time.monotonic()
         await self.broadcast(self.npc_packet())
+        await self.broadcast(self.arena_packet())
 
     async def npc_leave(self, role: str) -> None:
         self.npc_members.discard(role)
+        if self.arena_expire(time.monotonic()):
+            await self.broadcast(self.arena_packet())
         if self.npc_owner == role:
             try:
                 self.save_npcs()
@@ -497,6 +578,8 @@ class World:
                             self.player_last_state[role] = now
                             await self.expire_player_states(role,now)
                             await self.refresh_authority(role,now)
+                            if self.arena_expire(now):
+                                await self.broadcast(self.arena_packet())
                             station = station_for(state,data.get("station"))
                             contest=self.npc_checkpoint[0].get("duel_state",{}) if len(self.npc_checkpoint)==NPC_COUNT else {}
                             reserved=contest.get("phase") in ("ready","player") and contest.get("station")==station and contest.get("role")!=role
@@ -571,6 +654,17 @@ class World:
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:
                                 await leader.send_json({"type":"npc_social_event","role":role,"kind":event_kind,"pos":state[:3],**dict(zip(("id","ex","kg","grip","value"),fields))})
+                    elif kind == "arena_claim":
+                        slot=self.arena_claim(role,data.get("kind"),data.get("ids"),time.monotonic())
+                        state=self.arena_packet()["slots"][slot] if slot>=0 else {}
+                        await ws.send_json({"type":"arena_reply","request":data.get("request"),"slot":slot,"token":state.get("token",""),"state":state})
+                        await self.broadcast(self.arena_packet())
+                    elif kind == "arena_frame":
+                        if self.arena_frame(role,data,time.monotonic()):
+                            await self.broadcast(self.arena_packet())
+                    elif kind == "arena_release":
+                        if self.arena_release(role,data.get("slot"),data.get("token")):
+                            await self.broadcast(self.arena_packet())
                     elif kind == "npc_join":
                         await self.npc_join(role)
                     elif kind == "npc_update" and role == self.npc_owner and role in self.npc_members:
