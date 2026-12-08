@@ -2,8 +2,8 @@ extends Node3D
 const BodyModel=preload("res://body_model.gd")
 # Bounded stylized blood droplets, directional splashes and persistent floor
 # marks. Effects are presentation-only and die with the private fight session.
-const MAX_DROPS = 180
-const MAX_MARKS = 48
+const MAX_DROPS = 300
+const MAX_MARKS = 72
 var droplets: Array[Dictionary] = []
 var marks: Array[MeshInstance3D] = []
 var rng := RandomNumberGenerator.new()
@@ -79,14 +79,14 @@ func hit(point: Vector3, direction: Vector3, heavy: bool, knockout: bool) -> voi
 	var axis: Vector3=direction.normalized()
 	if axis.length_squared()<0.001:
 		axis=Vector3.UP
-	var count: int=30 if knockout else (18 if heavy else 7)
+	var count: int=44 if knockout else (27 if heavy else 11)
 	for i in range(count):
 		var velocity:=axis*rng.randf_range(0.90,2.55)+Vector3(rng.randf_range(-0.82,0.82),rng.randf_range(0.18,1.35),rng.randf_range(-0.82,0.82))
-		add_drop(point,velocity,rng.randf_range(0.017,0.036)*(1.12 if knockout else 1.0),true)
+		add_drop(point,velocity,rng.randf_range(0.019,0.041)*(1.16 if knockout else 1.0),true)
 	if knockout:
-		splatter(point,0.18)
+		splatter(point,0.22)
 	elif heavy:
-		splatter(point,0.12)
+		splatter(point,0.16)
 
 func finish_burst(point: Vector3,knockout: bool,direction: Vector3=Vector3.UP,hit_index: int=0) -> void:
 	if not enabled:
@@ -96,21 +96,21 @@ func finish_burst(point: Vector3,knockout: bool,direction: Vector3=Vector3.UP,hi
 	if axis.length_squared()<0.001:
 		axis=Vector3.UP
 	axis=(axis+Vector3.UP*0.52).normalized()
-	var count: int=54 if knockout else 34
+	var count: int=88 if knockout else 62
 	for i in range(count):
-		var spread:=Vector3(rng.randf_range(-0.95,0.95),rng.randf_range(-0.32,1.05),rng.randf_range(-0.95,0.95))
-		var velocity: Vector3=(axis*0.82+spread*0.62).normalized()*rng.randf_range(1.0,3.2)
-		add_drop(point,velocity,rng.randf_range(0.018,0.042)*(1.12 if knockout else 1.0),true)
-	var stain_size: float=0.19 if knockout else (0.15 if hit_index==0 or hit_index==4 else 0.105)
+		var spread:=Vector3(rng.randf_range(-1.10,1.10),rng.randf_range(-0.42,1.20),rng.randf_range(-1.10,1.10))
+		var velocity: Vector3=(axis*0.82+spread*0.62).normalized()*rng.randf_range(1.15,3.65)
+		add_drop(point,velocity,rng.randf_range(0.020,0.046)*(1.18 if knockout else 1.0),true)
+	var stain_size: float=0.24 if knockout else (0.19 if hit_index==0 or hit_index==4 else 0.14)
 	splatter(point,stain_size)
 
 func splatter(point: Vector3,size: float) -> void:
 	if not enabled:
 		return
 	mark(point,size)
-	for i in range(3):
-		var offset:=Vector3(rng.randf_range(-size*0.82,size*0.82),0.0,rng.randf_range(-size*0.82,size*0.82))
-		mark(point+offset,size*rng.randf_range(0.20,0.38))
+	for i in range(6):
+		var offset:=Vector3(rng.randf_range(-size*1.05,size*1.05),0.0,rng.randf_range(-size*1.05,size*1.05))
+		mark(point+offset,size*rng.randf_range(0.18,0.46))
 
 func landing(point: Vector3) -> void:
 	for i in range(10):
