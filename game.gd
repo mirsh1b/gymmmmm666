@@ -46,6 +46,7 @@ var respawn_text: Label
 var last_f := false
 var toast := ""
 var toast_time := 0.0
+var slip_time := 0.0
 var effort_controls: Control
 var free_controls: Control
 var weight_row: Control
@@ -202,7 +203,7 @@ func station_options() -> Array:
 		_: return []
 
 func start_floor() -> void:
-	if death_time > 0.0:
+	if death_time > 0.0 or slip_time > 0.0:
 		return
 	if mounted:
 		toggle_mount()
@@ -285,6 +286,9 @@ func _physics_process(delta: float) -> void:
 	if death_time > 0.0:
 		death_step(delta)
 		return
+	if slip_time > 0.0:
+		slip_step(delta)
+		return
 	var f := Input.is_physical_key_pressed(KEY_F)
 	if f and not last_f and not mounted:
 		start_floor()
@@ -324,7 +328,7 @@ func _physics_process(delta: float) -> void:
 					dynamic_step(delta, effort, tap)
 			elif failed:
 				height = move_toward(height, 0.0, delta * (3.4 if exercise == 6 else 1.4))
-		if death_time > 0.0:
+		if death_time > 0.0 or slip_time > 0.0:
 			return
 		if exercise in [7,8] and trick_phase == 1:
 			var p := clampf(trick_time / trick_duration(), 0.0, 1.0)
@@ -547,6 +551,8 @@ func reset_set() -> void:
 	work = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 func rest() -> void:
+	if death_time > 0.0 or slip_time > 0.0:
+		return
 	finish_set()
 	fatigue = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 	message = "Отдых завершён. Мышцы восстановлены."
@@ -765,7 +771,7 @@ func refresh_hud() -> void:
 	right_panel.visible = scale_active and not mounted and death_time <= 0.0
 	counter.visible = mounted
 	effort_controls.visible = mounted and death_time <= 0.0
-	free_controls.visible = not mounted and death_time <= 0.0
+	free_controls.visible = not mounted and death_time <= 0.0 and slip_time <= 0.0
 	weight_row.visible = exercise < 7
 	floor_button.visible = not mounted and death_time <= 0.0
 	rest_button.visible = not mounted and death_time <= 0.0
@@ -794,12 +800,12 @@ func hang_step(dt: float, effort: bool) -> void:
 	consume(dt, w, 0.62 if effort else 0.48)
 	if capacity(w) / demand() < 0.92:
 		fail("Хват не выдержал — сорвался с перекладины.")
-		mounted = false
 		finish_set()
+		mounted = false
+		slip_time = 0.60
 		toast = "Хват не выдержал — сорвался с перекладины."
 		toast_time = 2.8
 		message = toast
-		athlete.position = Vector3(0,0,0.85)
 		station = -1
 		return
 	hold_time += dt
@@ -879,4 +885,14 @@ func death_step(dt: float) -> void:
 		toast_time = 3.0
 		message = toast
 		save_game()
+	refresh_hud()
+
+func slip_step(dt: float) -> void:
+	slip_time = maxf(0.0, slip_time - dt)
+	var p := smoothstep(0.0, 1.0, 1.0 - slip_time / 0.60)
+	athlete.rotation = Vector3.ZERO
+	athlete.position = Vector3(0, 0, p * 0.72)
+	athlete.pose(0, 0.0, 0.0, 1.0, 0.0, growth, 0, false, 1.0 - p)
+	yard.target = athlete.position + Vector3(0, 1.2, 0)
+	message = toast
 	refresh_hud()
