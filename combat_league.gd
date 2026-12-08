@@ -60,9 +60,9 @@ static func learn_skill(current: Array, fighter: Fighter, other: Fighter, second
 	var next: Array=clean_skill(current)
 	# No points for waiting, whiffing, farming ground contacts or leaving.
 	# A short clean win can count; conditioning requires active exchanges.
-	if seconds<3.0 or fighter.clean_hits+fighter.blocks+other.clean_hits<2:
+	if seconds<3.0 or fighter.clean_hits+fighter.blocks<1 or fighter.clean_hits+fighter.blocks+other.clean_hits<2:
 		return next
-	var meaningful: float=minf(1.0,float(fighter.clean_hits+fighter.blocks+other.clean_hits)/8.0)
+	var meaningful: float=minf(1.0,float(fighter.clean_hits+fighter.blocks)/8.0)
 	var gains: Array=[minf(4.0,float(fighter.clean_hits)*0.45),minf(4.0,float(fighter.blocks)*0.55),minf(3.0,fighter.energy_spent*0.018)*meaningful]
 	for i in range(3):
 		next[i]=minf(100.0,float(next[i])+float(gains[i])*(1.0-0.75*float(next[i])/100.0))
@@ -120,7 +120,10 @@ func restore(raw: Variant) -> void:
 			var r: Variant=h[i]
 			if not r is Dictionary or str(r.get("mode")) not in ["practice","ranked","cup"] or str(r.get("outcome")) not in ["win","loss","draw"]:
 				continue
-			history.append({"time":str(r.get("time","")).left(25),"name":str(r.get("name","NPC")).left(40),"mode":str(r.mode),"outcome":str(r.outcome),"method":str(r.get("method","points")).left(16),"delta":integer(r.get("delta"),0,-32,32),"hits":integer(r.get("hits"),0,0,1000),"against":integer(r.get("against"),0,0,1000),"seconds":integer(r.get("seconds"),0,0,90)})
+			var entry: Dictionary={"time":str(r.get("time","")).left(25),"name":str(r.get("name","NPC")).left(40),"mode":str(r.mode),"outcome":str(r.outcome),"method":str(r.get("method","points")).left(16),"delta":integer(r.get("delta"),0,-32,32),"hits":integer(r.get("hits"),0,0,1000),"against":integer(r.get("against"),0,0,1000),"seconds":integer(r.get("seconds"),0,0,90)}
+			if r.get("details") is Dictionary:
+				entry.details=clean_bout_details(r.details)
+			history.append(entry)
 	tournament={}
 	var t: Variant=raw.get("tournament",{})
 	if t is Dictionary and str(t.get("status")) in ["active","champion","eliminated"]:
@@ -148,6 +151,23 @@ func restore(raw: Variant) -> void:
 		if id>=0 and (str(p.mode)!="cup" or (active_cup() and id==next_opponent())):
 			pending={"id":id,"name":str(p.get("name","NPC")).left(40),"mode":str(p.mode)}
 	refresh_awards()
+
+static func clean_bout_details(raw: Dictionary) -> Dictionary:
+	var result: Dictionary={}
+	for field in ["attempts","clean","blocks","spent","damage","received","knockdowns"]:
+		var value: Variant=raw.get(field)
+		if (value is int or value is float) and is_finite(float(value)):
+			result[field]=clampf(float(value),0.0,10000.0)
+	if result.has("attempts") and result.has("clean"):
+		result.clean=minf(float(result.clean),float(result.attempts))
+	if raw.get("gains") is Array:
+		result.gains=clean_skill(raw.gains)
+	return result
+
+func attach_bout_details(player: Fighter,enemy: Fighter,gains: Array) -> void:
+	if history.is_empty():
+		return
+	history[-1].details=clean_bout_details({"attempts":player.attacks_started,"clean":player.clean_hits,"blocks":player.blocks,"spent":player.energy_spent,"damage":enemy.max_health-enemy.health,"received":player.max_health-player.health,"knockdowns":enemy.knockdowns,"gains":gains})
 
 func active_cup() -> bool:
 	return str(tournament.get("status",""))=="active"

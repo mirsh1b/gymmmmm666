@@ -40,13 +40,20 @@ func _run() -> void:
 	learner.configure({})
 	partner.configure({})
 	check(l.learn_bout(0,learner,partner,90.0)==[0.0,0.0,0.0],"Idle bout earns nothing")
+	learner.energy_spent=80.0
+	partner.clean_hits=3
+	check(l.learn_bout(1,learner,partner,90.0)==[0.0,0.0,0.0],"Whiffing and taking hits cannot farm skill")
 	learner.clean_hits=6
 	learner.blocks=3
 	learner.energy_spent=70.0
 	partner.clean_hits=3
 	var gain: Array=l.learn_bout(0,learner,partner,35.0)
 	check(float(gain[0])>0.0 and float(gain[1])>0.0 and float(gain[2])>0.0,"Earned skills split by action")
-	check(float(l.rival_skills[0][0])>0.0 and float(l.rival_skills[1][0])==0.0,"Opponent learns independently")
+	check(float(l.rival_skills[0][0])>0.0 and float(l.rival_skills[1][0])>0.0,"Opponents learn from their own contacts")
+	check(float(l.rival_skills[2][0])==0.0,"Unplayed NPC remains unchanged")
+	learner.attacks_started=8
+	l.attach_bout_details(learner,partner,gain)
+	check(float(l.history[-1].details.clean)==6.0 and float(l.history[-1].details.attempts)==8.0,"Bout telemetry retains true attempts and hits")
 	var simulated:=Fighter.new()
 	var fallen:=Fighter.new()
 	simulated.configure({})
@@ -64,7 +71,11 @@ func _run() -> void:
 	var restored:=League.new()
 	restored.restore(JSON.parse_string(JSON.stringify(l.snapshot())))
 	check(restored.rating==l.rating and restored.cups==1 and restored.history.size()==l.history.size(),"JSON persistence")
-	check(restored.skills==l.skills and restored.rival_skills==l.rival_skills,"Experience survives save/load")
+	for channel in range(3):
+		check(is_equal_approx(float(restored.skills[channel]),float(l.skills[channel])),"Experience survives JSON save/load")
+		for rival in range(League.COUNT):
+			check(is_equal_approx(float(restored.rival_skills[rival][channel]),float(l.rival_skills[rival][channel])),"Rival skill survives JSON save/load")
+	check(restored.history[-1].details.clean==6.0,"Bout telemetry survives JSON roundtrip")
 	check(restored.start_cup(roster),"next tournament")
 	id=restored.next_opponent()
 	restored.begin("cup",id,"NPC")

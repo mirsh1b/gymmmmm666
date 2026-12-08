@@ -166,7 +166,15 @@ func rebuild() -> void:
 		var outcome: String={"win":"Победа","loss":"Поражение","draw":"Ничья"}[h.outcome]
 		var method: String={"ko":"KO","points":"очки","forfeit":"выход"}.get(h.method,h.method)
 		var mode: String={"practice":"Спарринг","ranked":"Рейтинг","cup":"Турнир"}[h.mode]
-		make_label(history,"%s  ·  %s  ·  %s (%s)  ·  %+d ELO\n%s  ·  попадания %d:%d  ·  %d с" % [mode,h.name,outcome,method,int(h.delta),h.time,int(h.hits),int(h.against),int(h.seconds)],14)
+		var entry: String="%s  ·  %s  ·  %s (%s)  ·  %+d ELO\n%s  ·  попадания %d:%d  ·  %d с" % [mode,h.name,outcome,method,int(h.delta),h.time,int(h.hits),int(h.against),int(h.seconds)]
+		if h.get("details") is Dictionary:
+			var info: Dictionary=h.details
+			var attempts: float=float(info.get("attempts",0.0))
+			var accuracy: String="—" if attempts<=0.0 else "%.0f%%" % (100.0*float(info.get("clean",0.0))/attempts)
+			entry+="\nТочность: %s · блоки: %d · урон: %.1f / %.1f · расход SP: %.1f" % [accuracy,int(info.get("blocks",0)),float(info.get("damage",0.0)),float(info.get("received",0.0)),float(info.get("spent",0.0))]
+			var gains: Array=League.clean_skill(info.get("gains",[]))
+			entry+="\nОпыт: атака +%.1f · защита +%.1f · темп +%.1f" % gains
+		make_label(history,entry,14)
 	make_label(rewards,"Текущий титул: "+l.title(),20)
 	make_label(rewards,"Кубки: %d  ·  Финалы: %d  ·  Лучший рейтинг: %d  ·  Серия: %d  ·  KO: %d" % [l.cups,l.finals,l.peak,l.best_streak,l.kos],14)
 	for award in League.AWARDS:

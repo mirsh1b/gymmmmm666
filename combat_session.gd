@@ -550,8 +550,11 @@ func commit_result(outcome: String, method: String) -> void:
 	match_recorded=true
 	var update: Dictionary=game.fight_league.record(match_mode,opponent_id,str(enemy_profile.name),outcome,method,player.hits,enemy.hits,ROUND_TIME-round_left,roster())
 	apply_workout_fatigue()
-	if not update.is_empty() and method!="forfeit":
-		var gains: Array=game.fight_league.learn_bout(opponent_id,player,enemy,ROUND_TIME-round_left)
+	if not update.is_empty():
+		var gains: Array=[0.0,0.0,0.0]
+		if method!="forfeit":
+			gains=game.fight_league.learn_bout(opponent_id,player,enemy,ROUND_TIME-round_left)
+		game.fight_league.attach_bout_details(player,enemy,gains)
 		if float(gains[0])+float(gains[1])+float(gains[2])>0.0:
 			note+=" · Опыт: +%.1f / +%.1f / +%.1f" % gains
 	if not update.is_empty() and match_mode!="practice":
