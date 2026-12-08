@@ -111,6 +111,62 @@ func _run() -> void:
 	fighter.receive(4.0,false)
 	Pose.pose(actor,fighter,muscles,2.116,0.0,0.016,1.0,0.0)
 	check(float(actor.get_meta("combat_pose_time"))<0.02,"Repeated stagger restarts blend")
+	# Defensive poses must preserve the guard and distinguish the direction.
+	fighter.configure({})
+	fighter.set_guard(true)
+	var guard:=Pose.targets(fighter,0.0,0.0)
+	check(Vector3(guard.hands[0]).y>1.50 and Vector3(guard.head).y<Vector3(Pose.stance(0.0,0.0,Vector3.ZERO,0.0).head).y,"Guard protects lowered chin")
+	fighter.set_guard(false)
+	fighter.begin(F.DODGE)
+	fighter.age=fighter.duration*0.38
+	var slip_left:=Pose.targets(fighter,0.0,1.5,Vector3.LEFT)
+	var slip_right:=Pose.targets(fighter,0.0,1.5,Vector3.RIGHT)
+	var pull:=Pose.targets(fighter,0.0,1.5,Vector3.BACK)
+	var weave:=Pose.targets(fighter,0.0,1.5,Vector3.FORWARD)
+	check(Vector3(slip_right.head).x-Vector3(slip_left.head).x>0.25,"Side slips differ")
+	check(Vector3(pull.head).z-Vector3(weave.head).z>0.20,"Backward pull and forward weave differ")
+	check(Vector3(weave.head).y<Vector3(pull.head).y-0.06,"Forward weave drops lower")
+	for growth in [0.0,0.5,1.0]:
+		var shape: Array=[growth,growth,growth,growth,growth,growth]
+		for direction in [Vector3.LEFT,Vector3.RIGHT,Vector3.BACK,Vector3.FORWARD]:
+			fighter.configure({})
+			fighter.begin(F.DODGE)
+			for frame in range(30):
+				fighter.age=fighter.duration*float(frame)/29.0
+				actor.position+=direction*0.016
+				Pose.pose(actor,fighter,shape,0.0,1.5,1.0/60.0,1.0,0.0)
+				for error in actor.anatomical_model.last_foot_errors:
+					check(float(error)<0.012,"Defence feet remain reachable")
+				for error in actor.anatomical_model.last_target_errors:
+					check(float(error)<0.012,"Defence hands remain reachable")
+	var KO=preload("res://combat_knockout.gd")
+	fighter.configure({})
+	fighter.ko_source=actor.last_pose.duplicate(true)
+	fighter.ko_side=1.0
+	fighter.ko_heavy=false
+	var light:=KO.targets(actor,fighter,KO.DURATION)
+	fighter.ko_heavy=true
+	var heavy:=KO.targets(actor,fighter,KO.DURATION)
+	check(Vector3(light.head).distance_to(Vector3(heavy.head))>0.20,"KO variants differ")
+	check(Vector3(light.head).y<0.35 and Vector3(heavy.head).y<0.35,"Both KO poses land")
+	# New ragdoll/get-up is kept intact. Recovery starts from its last pose.
+	fighter.configure({})
+	fighter.state=F.GETUP
+	fighter.duration=F.GETUP_TIME
+	fighter.age=0.0
+	var old_hip: Vector3=actor.last_pose.hip
+	Pose.pose(actor,fighter,muscles,0.0,0.0,1.0/60.0,1.0,0.0)
+	check(Vector3(actor.last_pose.hip).distance_to(old_hip)<0.001,"Get-up starts at actual fallen pose")
+	for frame in range(61):
+		fighter.age=fighter.duration*float(frame)/60.0
+		Pose.pose(actor,fighter,muscles,0.0,0.0,1.0/60.0,1.0,0.0)
+		check(Vector3(actor.last_pose.hip).is_finite(),"Finite recovery")
+	check(Vector3(actor.last_pose.hip).y>0.80,"Recovery returns to stance")
+	fighter.configure({})
+	fighter.begin(F.FINISH)
+	fighter.age=fighter.contact
+	var finish:=Pose.targets(fighter,0.0,0.0)
+	check(Vector3(finish.hands[1]).y<0.55,"Ground follow-up pose preserved")
 	actor.queue_free()
 	await process_frame
 	print("Combat animation tests: ",failures," failures")

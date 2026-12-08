@@ -7,6 +7,12 @@ on:
       - '**.tscn'
       - 'project.godot'
       - '.github/workflows/combat.yml'
+  pull_request:
+    paths:
+      - 'combat_*.gd'
+      - 'tools/combat*_test.gd'
+      - 'tools/boxing_review.gd'
+      - '.github/workflows/combat.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,3 +58,16 @@ jobs:
           set -o pipefail
           Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/startup_test.gd 2>&1 | tee /tmp/startup.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/startup.log; then exit 1; fi
+      - name: Render boxing motion
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/boxing-review
+          timeout 90s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/boxing_review.gd -- --output=/tmp/boxing-review 2>&1 | tee /tmp/boxing-render.log
+          if grep -E 'SHADER ERROR|SCRIPT ERROR:|Parse Error:' /tmp/boxing-render.log; then exit 1; fi
+          test -f /tmp/boxing-review/ko_1_24.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boxing-review
+          path: /tmp/boxing-review/*.png
+          retention-days: 7
