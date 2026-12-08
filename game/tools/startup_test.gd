@@ -157,7 +157,7 @@ func _run() -> void:
 	app.store = store
 	root.add_child(app)
 	await process_frame
-	check(app.menu.visible and app.menu.cards.get_child_count() == 3, "Startup must display three slots")
+	check(app.menu.visible and app.menu.cards.get_child_count() == 4, "Startup must display four character slots")
 	check(is_instance_valid(app.menu.showcase),"Startup contains exercise showcase")
 	app.menu.showcase.step_clip(1)
 	check(app.menu.showcase.clip_index==1,"Showcase can change clip without selecting a slot")
@@ -246,9 +246,33 @@ func _run() -> void:
 			check(is_instance_valid(app.game), "Second slot must launch")
 			if is_instance_valid(app.game):
 				check(float(app.game.strength[0]) == 32.0, "Second slot must start fresh")
+				app.game.leave_to_menu()
+			for i in range(180):
+				if app.menu.visible and not is_instance_valid(app.game):
+					break
+				await create_timer(0.02).timeout
+			check(app.menu.visible and not is_instance_valid(app.game), "Second athlete returns to selection")
+			var fourth_key:=InputEventKey.new()
+			fourth_key.physical_keycode=KEY_4
+			fourth_key.pressed=true
+			app.menu._unhandled_key_input(fourth_key)
+			for i in range(180):
+				if is_instance_valid(app.game):
+					break
+				await create_timer(0.02).timeout
+			check(is_instance_valid(app.game) and app.game.slot_index==3, "Keyboard 4 creates the fourth character")
+			if is_instance_valid(app.game):
+				check(store.occupied(3) and not store.read_slot(3).is_empty(), "Fourth character is saved in slot four")
+				app.game.strength[0]=49.0
+				app.game.leave_to_menu()
+			for i in range(180):
+				if app.menu.visible and not is_instance_valid(app.game):
+					break
+				await create_timer(0.02).timeout
+			check(is_equal_approx(float(store.read_slot(3).get("strength",[0.0])[0]),49.0), "Fourth character progress survives returning to menu")
 	app.queue_free()
 	await process_frame
-	for i in range(3):
+	for i in range(Slots.SLOT_COUNT):
 		store.delete_slot(i)
 	store.remove_file(directory.path_join("legacy_migrated.json"))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))

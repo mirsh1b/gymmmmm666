@@ -23,6 +23,7 @@ from aiohttp import web, WSMsgType
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
 WORLD_SYNC = 11
+SAVE_SLOT_COUNT = 4
 WEATHER_TIME_HOURS = (12.0, 6.25, 12.0, 17.80, 23.0)
 WEATHER_SECONDS_PER_HOUR = 60.0
 ARENA_CENTERS = (44.5, 51.5)
@@ -582,7 +583,7 @@ class World:
 
     def profiles(self, role: str) -> list:
         result = []
-        for slot in range(3):
+        for slot in range(SAVE_SLOT_COUNT):
             result.append(read_profile(self.profile_path(role,slot)))
         return result
 
@@ -1216,7 +1217,7 @@ class World:
                         # Only the partner\'s public competition records, never their save or keys.
                         entries = []
                         other = "guest" if role == "host" else "host"
-                        for slot in range(3):
+                        for slot in range(SAVE_SLOT_COUNT):
                             try:
                                 saved = read_profile(self.profile_path(other,slot))
                             except (OSError,ValueError):
@@ -1363,7 +1364,7 @@ class World:
                         await self.broadcast(left, role)
                     elif kind in ("save", "delete"):
                         slot = data.get("slot")
-                        if type(slot) is not int or not 0 <= slot < 3:
+                        if type(slot) is not int or not 0 <= slot < SAVE_SLOT_COUNT:
                             await ws.send_json({"type":"save_error","op":data.get("op"),"slot":slot,"message":"Неверный слот."})
                             continue
                         op = data.get("op")

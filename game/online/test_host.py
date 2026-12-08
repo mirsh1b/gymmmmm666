@@ -172,6 +172,33 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.world.profiles("host")[0],sample(65))
         await host.close()
 
+    async def test_fourth_character_slot_roundtrip_and_partner_board(self):
+        host, welcome = await self.join("host")
+        guest, guest_welcome = await self.join("guest")
+        self.assertEqual(len(welcome["saves"]), 4)
+        self.assertEqual(len(guest_welcome["saves"]), 4)
+        snapshot = sample(74)
+        await host.send_json({"type":"save","slot":3,"op":1,"data":snapshot})
+        self.assertEqual((await until(host,"saved"))["slot"],3)
+        self.assertEqual(len(self.world.profiles("host")),4)
+        self.assertEqual(self.world.profiles("host")[3],snapshot)
+        # The public partner board must include the fourth character, but
+        # never expose private save data beyond its competition records.
+        await guest.send_json({"type":"record_board"})
+        board = await until(guest,"record_board")
+        self.assertEqual(len(board["entries"]),1)
+        self.assertIn("слот 4",board["entries"][0]["name"])
+        self.assertEqual(board["entries"][0]["records"],snapshot["records"])
+        await host.send_json({"type":"delete","slot":3,"op":2})
+        self.assertEqual((await until(host,"saved"))["slot"],3)
+        self.assertIsNone(self.world.profiles("host")[3])
+        await host.send_json({"type":"save","slot":4,"op":3,"data":sample(99)})
+        error = await until(host,"save_error")
+        self.assertEqual((error["slot"],error["op"]),(4,3))
+        self.assertIsNone(self.world.profiles("host")[3])
+        await host.close()
+        await guest.close()
+
     async def test_old_epoch_actions_are_not_relabelled(self):
         host, _ = await self.join("host")
         guest, _ = await self.join("guest")

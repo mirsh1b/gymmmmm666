@@ -24,12 +24,14 @@ func _run() -> void:
 	check(store.write_document(store.legacy, sample(44.0)) == OK, "Legacy fixture should be written")
 	check(store.migrate_legacy() == OK, "Legacy save should migrate")
 	check(float(store.read_slot(0).get("training", 0.0)) == 100.0, "Slot one should contain legacy training")
-	check(not store.occupied(1) and not store.occupied(2), "Other slots should remain empty")
+	check(not store.occupied(1) and not store.occupied(2) and not store.occupied(3), "Other slots should remain empty")
 	check(store.write_slot(1, sample(55.0)) == OK, "Second slot should be writable")
 	check(store.write_slot(2, sample(66.0)) == OK, "Third slot should be writable")
-	check(store.write_slot(3, sample(99.0)) == ERR_INVALID_PARAMETER, "Fourth slot must not be accepted")
+	check(store.write_slot(3, sample(77.0)) == OK, "Fourth slot should be writable")
+	check(store.write_slot(4, sample(99.0)) == ERR_INVALID_PARAMETER, "Fifth slot must not be accepted")
 	check(float(store.read_slot(1)["strength"][0]) == 55.0, "Slot two must be independent")
 	check(float(store.read_slot(0)["strength"][0]) == 44.0, "Slot one must remain unchanged")
+	check(float(store.read_slot(3)["strength"][0]) == 77.0, "Fourth slot must persist independently")
 	check(store.write_slot(1, sample(56.0)) == OK, "Second write should retain backup")
 	var broken := FileAccess.open(store.path_for(1), FileAccess.WRITE)
 	if broken != null:
@@ -43,13 +45,14 @@ func _run() -> void:
 	check(float(store.read_slot(2)["strength"][0]) == 66.0, "Deleting slot one must not affect slot three")
 
 	var g := Game.new()
-	g.slot_index = 2
+	g.slot_index = 3
 	g.save_store = store
 	g.load_game()
-	check(float(g.strength[0]) == 66.0, "Game must load selected slot")
-	g.strength[0] = 67.0
+	check(float(g.strength[0]) == 77.0, "Game must load fourth selected slot")
+	g.strength[0] = 78.0
 	check(g.save_game(), "Game should save only selected slot")
-	check(float(store.read_slot(2)["strength"][0]) == 67.0, "Game must persist selected athlete")
+	check(float(store.read_slot(3)["strength"][0]) == 78.0, "Game must persist fourth athlete")
+	check(float(store.read_slot(2)["strength"][0]) == 66.0, "Fourth slot must not overwrite third athlete")
 	check(float(store.read_slot(1)["strength"][0]) == 57.0, "Game save must not overwrite other athletes")
 	g.free()
 	var fresh := Game.new()
@@ -63,7 +66,7 @@ func _run() -> void:
 	var menu := Menu.new()
 	menu.store = store
 	root.add_child(menu)
-	check(menu.cards.get_child_count() == 3, "Menu should render exactly three slots")
+	check(menu.cards.get_child_count() == 4, "Menu should render exactly four slots")
 	menu.request_delete(0)
 	check(store.occupied(0), "Requesting deletion must not immediately delete")
 	menu.confirm.hide()

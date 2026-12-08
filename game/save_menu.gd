@@ -112,7 +112,7 @@ func _ready() -> void:
 	profiles.add_theme_constant_override("separation",10)
 	body.add_child(profiles)
 	text_label(profiles, "Серверные сохранения" if desktop_online or OS.has_feature("web") else "Локальные сохранения", 24)
-	text_label(profiles, "Выбери спортсмена  ·  1–3  ·  Автосохранение", 14, "#aaaaaa")
+	text_label(profiles, "Выбери спортсмена  ·  1–4  ·  Автосохранение", 14, "#aaaaaa")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -145,7 +145,7 @@ func _ready() -> void:
 	elif local_hosting:
 		notice.text="Сервер запущен. Скопируй приглашение для друга и выбери сетевой слот. Сетевые сохранения отдельны от одиночных."
 
-# Never squeeze the three save slots to make room for a decorative preview.
+# Keep all four save slots usable; the decorative preview yields space when needed.
 func sync_showcase_layout() -> void:
 	if not is_instance_valid(showcase):
 		return
@@ -229,7 +229,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var code: int = event.physical_keycode
-		if code>=KEY_1 and code<=KEY_3:
+		if code>=KEY_1 and code<=KEY_4:
 			get_viewport().set_input_as_handled()
 			select_slot(code-KEY_1)
 

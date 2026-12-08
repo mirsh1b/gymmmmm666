@@ -2,7 +2,7 @@ extends RefCounted
 # Each slot is isolated. Store path is injectable for headless tests.
 const DEFAULT_DIR = "user://workout_saves"
 const LEGACY_PATH = "user://workout_save.json"
-const SLOT_COUNT = 3
+const SLOT_COUNT = 4
 const Genetics = preload("res://genetics.gd")
 var directory: String
 var legacy: String

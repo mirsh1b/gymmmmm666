@@ -7,6 +7,7 @@ signal roster_changed
 signal record_board_changed
 const PROTOCOL = 1
 const WORLD_SYNC = 11
+const SaveSlots = preload("res://save_slots.gd")
 var arena_slots: Array=[{},{}]
 var party_supported:=false
 var party_state:Dictionary={}
@@ -61,7 +62,7 @@ var server_weather_sample := -1.0
 var weather_ping_ms := -1
 var rack_stacks: Array = [[15],[15],[15]]
 var weather_revision := 0
-var saves: Array = [null, null, null]
+var saves: Array = [null, null, null, null]
 var count := 0
 var status := "Подключение к двору…"
 var key := ""
@@ -72,7 +73,7 @@ var elapsed := 0.0
 var operation := 0
 var save_session := ""
 var pending_operations: Dictionary = {}
-var confirmed_saves: Array = [null,null,null]
+var confirmed_saves: Array = [null,null,null,null]
 var save_error_revision := 0
 var world_warning := ""
 var last_world_frame_ms := 0
@@ -368,6 +369,18 @@ func apply_racks(data: Dictionary) -> void:
 	rack_revision=revision
 	rack_stacks=racks
 
+func normalize_saves(value: Variant) -> Array:
+	# Pad older three-slot servers and reject malformed entries without
+	# shifting existing profiles. Slot four always remains index 3.
+	var result: Array=[]
+	result.resize(SaveSlots.SLOT_COUNT)
+	result.fill(null)
+	if value is Array:
+		for i in range(mini(value.size(),SaveSlots.SLOT_COUNT)):
+			if value[i] is Dictionary:
+				result[i]=value[i].duplicate(true)
+	return result
+
 func refresh_optimistic_slot(slot: int) -> void:
 	saves[slot]=confirmed_saves[slot]
 	var newest: int=-1
@@ -382,7 +395,7 @@ func acknowledge_save(op: int,reported_slot: int) -> bool:
 		return false
 	var entry: Dictionary=pending_operations[op]
 	var slot: int=int(entry.slot)
-	if slot!=reported_slot or slot<0 or slot>=3:
+	if slot!=reported_slot or slot<0 or slot>=SaveSlots.SLOT_COUNT:
 		return false
 	confirmed_saves[slot]=entry.data
 	# Every operation contains a full slot (or deletion). Once a newer
@@ -474,7 +487,7 @@ func handle_packet(data: Dictionary) -> void:
 			var resumed:=reconnecting
 			role=assigned_role
 			resume_role=role
-			saves = data.get("saves", [null, null, null])
+			saves = normalize_saves(data.get("saves", []))
 			confirmed_saves = saves.duplicate(true)
 			players = data.get("players", {})
 			player_sample_ms=data.get("player_sample_ms",{})
@@ -651,7 +664,7 @@ func handle_packet(data: Dictionary) -> void:
 				fail_connection(reason)
 
 func write_slot(slot: int, data: Dictionary) -> Error:
-	if slot<0 or slot>=3:
+	if slot<0 or slot>=SaveSlots.SLOT_COUNT:
 		return ERR_INVALID_PARAMETER
 	if not ready_online:
 		return ERR_CONNECTION_ERROR
@@ -665,7 +678,7 @@ func write_slot(slot: int, data: Dictionary) -> Error:
 	return err
 
 func delete_slot(slot: int) -> Error:
-	if slot<0 or slot>=3:
+	if slot<0 or slot>=SaveSlots.SLOT_COUNT:
 		return ERR_INVALID_PARAMETER
 	if not ready_online:
 		return ERR_CONNECTION_ERROR

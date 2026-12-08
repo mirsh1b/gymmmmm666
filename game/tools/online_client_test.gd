@@ -21,6 +21,7 @@ func _run() -> void:
 	net.handle_packet({"type":"welcome","world_sync":Client.WORLD_SYNC,"role":"host","saves":[{"strength":[32,32,32,32,32,32]},null,null]})
 	check(not net.heartbeat_supported,"Legacy server does not trigger application heartbeat timeouts")
 	check(not net.shared_time_supported,"Legacy welcome remains compatible")
+	check(net.saves.size()==4 and net.confirmed_saves.size()==4 and net.saves[3]==null,"Legacy three-slot welcome is padded without shifting profiles")
 	net.handle_packet({"type":"weather","mode":1,"revision":5,"time_mode":4,"hour":23.0,"sample":10.0})
 	check(net.shared_time_supported and net.weather_mode==1 and net.weather_time_mode==4 and net.weather_hour_now()==23.0,"Authoritative rain and night")
 	var weather_revision_before: int=net.weather_revision
@@ -70,6 +71,10 @@ func _run() -> void:
 	net.handle_packet({"type":"save_error","op":10,"slot":0})
 	check(net.save_error_revision==errors_before,"Superseded rejection cannot report a false save failure")
 	net.handle_packet({"type":"saved","op":11,"slot":1})
+	net.pending_operations[13]={"slot":3,"data":newest}
+	net.saves[3]=newest
+	net.handle_packet({"type":"saved","op":13,"slot":3})
+	check(net.confirmed_saves[3]==newest and net.saves[3]==newest,"Fourth online slot acknowledges and persists normally")
 	net.handle_packet({"type":"npc_roster","owner":"host","epoch":1,"sequence":5})
 	net.handle_packet({"type":"npc_duel_action","action":"request"})
 	net.handle_packet({"type":"npc_roster","owner":"guest","epoch":2,"sequence":0})
@@ -140,7 +145,7 @@ func _run() -> void:
 	check(net.arena_slots==[{},{}] and net.arena_replies.is_empty(),"Disconnected client discards arena leases")
 	check(net.npc_epoch==-1 and net.npc_checkpoint.is_empty(),"Disconnected client drops old world authority")
 	check(net.pending_operations.has(5),"Unacknowledged save survives a lost connection")
-	check(net.write_slot(-1,newest)==ERR_INVALID_PARAMETER and net.delete_slot(3)==ERR_INVALID_PARAMETER,"Invalid slots are rejected locally")
+	check(net.write_slot(-1,newest)==ERR_INVALID_PARAMETER and net.write_slot(4,newest)==ERR_INVALID_PARAMETER and net.delete_slot(4)==ERR_INVALID_PARAMETER,"Only slots one through four are accepted locally")
 	net.queue_free()
 	await process_frame
 	if failures==0:
