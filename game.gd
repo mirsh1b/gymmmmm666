@@ -667,7 +667,7 @@ func walk_step(dt: float) -> void:
 		var value: float = float(PREVIEW_STAGES[preview_stage])
 		display_growth = [value,value,value,value,value,value]
 	athlete.walk(dt, speed, display_growth)
-	courtyard_audio.walk(dt, speed, athlete.position)
+	courtyard_audio.walk_pose(athlete,speed,yard.park)
 	courtyard_audio.exert(dt, athlete.position + Vector3(0,1.55,0), speed>Athlete.WALK_SPEED+0.2, maxf(max_fatigue(),30.0 if speed>Athlete.WALK_SPEED+0.2 else 0.0))
 	courtyard_audio.loaded_bar(dt,athlete.position,0.0,false)
 	yard.target = athlete.position + Vector3(0, 1.14, 0)
@@ -684,7 +684,7 @@ func walk_step(dt: float) -> void:
 # Network updates stay independent of physics/menu early returns.
 func _process(delta: float) -> void:
 	if is_instance_valid(yard) and is_instance_valid(yard.weather) and is_instance_valid(courtyard_audio):
-		courtyard_audio.set_environment(yard.weather.daylight,yard.weather.mode)
+		courtyard_audio.set_environment(yard.weather.daylight,yard.weather.mode,athlete.position if is_instance_valid(athlete) else Vector3.ZERO,yard.park.zone_at(athlete.position) if is_instance_valid(athlete) else "workout")
 	if record_popup_time>0.0:
 		record_popup_time=maxf(0.0,record_popup_time-delta)
 		if is_instance_valid(record_popup):
