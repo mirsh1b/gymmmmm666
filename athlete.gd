@@ -328,8 +328,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var breath: float = sin(idle_clock*TAU/4.0)*idle
 	var weight_shift: float = sin(idle_clock*TAU/6.0)*idle
 	# Keep gameplay movement speeds, but use distinct walking/running cadence.
-	var cycle: float = lerpf(lerpf(1.04,0.60,amount),0.54,running)
-	var stance: float = lerpf(lerpf(0.67,0.57,amount),0.40,running)
+	var cycle: float = lerpf(lerpf(1.04,0.60,amount),0.56,running)
+	var stance: float = lerpf(lerpf(0.67,0.57,amount),0.35,running)
 	var half_stride: float = gait_speed*cycle*stance*0.5
 	if dt>0.0 and gait_speed>0.01:
 		walk_phase = fposmod(walk_phase+dt/cycle*lerpf(0.65,1.0,moving),1.0)
@@ -364,13 +364,13 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	# Walk rises over a planted leg. Run compresses on loading and rebounds
 	# into flight, with less artificial bounce at mid-stance.
 	var walking_bob: float = -cos(phase_angle*2.0-0.55)*0.009
-	var running_bob: float = -0.023*sin(PI*clampf(half_phase/stance,0.0,1.0))+0.042*flight
+	var running_bob: float = -0.027*sin(PI*clampf(half_phase/stance,0.0,1.0))+0.052*flight
 	var loading: float = lerpf(walking_bob,running_bob,running)*amount
-	var hip := Vector3(lateral,standing_height-lerpf(0.026,0.050,running)*amount+loading,-0.018*running-0.013*braking)
-	var pelvis_yaw: float = -cos(phase_angle-0.16)*lerpf(0.105,0.14,running)*amount
-	var pelvis_roll: float = sin(phase_angle-0.22)*lerpf(0.043,0.025,running)*amount
+	var hip := Vector3(lateral,standing_height-lerpf(0.026,0.038,running)*amount+loading,-0.048*running-0.013*braking)
+	var pelvis_yaw: float = -cos(phase_angle-0.16)*lerpf(0.105,0.19,running)*amount
+	var pelvis_roll: float = sin(phase_angle-0.22)*lerpf(0.043,0.038,running)*amount
 	var pelvis_right: Vector3 = Vector3.RIGHT.rotated(Vector3.UP,pelvis_yaw).rotated(Vector3.BACK,pelvis_roll)
-	var twist: float = -pelvis_yaw*lerpf(0.85,1.15,running)+0.012*weight_shift
+	var twist: float = -pelvis_yaw*lerpf(0.85,1.28,running)+0.012*weight_shift
 	var knees: Array = []
 	var ankles: Array = []
 	var hands: Array = []
@@ -390,19 +390,23 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			var support: float = phase/stance
 			z = lerpf(-half_stride,half_stride,support)
 			# Walk lands on heel; run lands closer to mid-foot.
-			pitch = lerpf(gait_profile([0.17,0.06,0.0,0.0,0.0,-0.04,-0.14,-0.26,-0.34],support),gait_profile([0.04,0.0,0.0,-0.03,-0.10,-0.22,-0.39,-0.53,-0.61],support),running)*moving
+			pitch = lerpf(gait_profile([0.17,0.06,0.0,0.0,0.0,-0.04,-0.14,-0.26,-0.34],support),gait_profile([-0.10,-0.045,-0.01,-0.02,-0.11,-0.27,-0.45,-0.57,-0.63],support),running)*moving
 		else:
 			swing = (phase-stance)/(1.0-stance)
 			var tangent: float = gait_speed*cycle*(1.0-stance)
 			var s2: float = swing*swing
 			var s3: float = s2*swing
 			z = (2.0*s3-3.0*s2+1.0)*half_stride+(s3-2.0*s2+swing)*tangent+(-2.0*s3+3.0*s2)*(-half_stride)+(s3-s2)*tangent
-			# Running brings the heel up early, then extends for landing.
+			# Sprint recovery: fold the heel immediately, drive the thigh forward,
+			# then extend down into the next forefoot strike. Zero offset and
+			# derivative at both ends preserve the planted-foot transition.
+			var drive: float = sin(PI*swing)
+			z -= 0.19*drive*drive*running
 			var walk_lift: float = gait_profile([0.0,0.30,0.72,1.0,0.91,0.60,0.25,0.06,0.0],swing)*0.095
-			var run_lift: float = gait_profile([0.0,0.45,0.88,1.0,0.94,0.72,0.42,0.13,0.0],swing)*0.39
+			var run_lift: float = gait_profile([0.0,0.47,0.88,1.0,0.97,0.77,0.45,0.14,0.0],swing)*0.46
 			lift = lerpf(walk_lift,run_lift,running)*amount
-			pitch = lerpf(gait_profile([-0.34,-0.29,-0.17,-0.04,0.07,0.13,0.18,0.19,0.17],swing),gait_profile([-0.61,-0.62,-0.57,-0.42,-0.19,0.0,0.10,0.10,0.04],swing),running)*moving
-		var width: float = lerpf(hip_width+0.030,hip_width-0.008,amount)
+			pitch = lerpf(gait_profile([-0.34,-0.29,-0.17,-0.04,0.07,0.13,0.18,0.19,0.17],swing),gait_profile([-0.63,-0.62,-0.53,-0.31,-0.08,0.08,0.06,-0.04,-0.10],swing),running)*moving
+		var width: float = lerpf(hip_width+0.030,hip_width-0.008,amount)-0.012*running
 		var foot_yaw: float = -side*lerpf(0.0,0.085,moving)
 		var ankle := Vector3(side*(width+0.016*sin(swing*PI)*amount),ankle_height+lift,z)
 		var roll: Vector3 = shoe_roll_offset(pitch,foot_yaw,ankle_height)
@@ -458,13 +462,13 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var gap: float = maxf(0.0,0.018-absf(hip.y-max_height))/0.018
 		hip.y = minf(hip.y,max_height)-gap*gap*0.0045
 	# Torso counterbalances the pelvis; the neck stabilizes gaze.
-	var lean: float = lerpf(0.025,0.18,running)*amount+0.065*braking
-	var chest_roll: float = -pelvis_roll*0.70-turn_lean
+	var lean: float = lerpf(0.025,0.34+0.035*cos(phase_angle*2.0-0.45),running)*amount+0.065*braking
+	var chest_roll: float = -pelvis_roll*lerpf(0.70,0.95,running)-turn_lean
 	var up: Vector3 = Vector3(sin(chest_roll),cos(lean),-sin(lean)).normalized()
 	var shoulder: Vector3 = hip+up*0.475486+Vector3(-hip.x*0.48,0,-0.004*breath)
 	up = (shoulder-hip).normalized()
 	shoulder = hip+up*0.475486
-	var head: Vector3 = shoulder+Vector3(-hip.x*0.36+turn_lean*0.15,0.284,-0.012+0.035*running+0.024*braking+0.003*breath)
+	var head: Vector3 = shoulder+Vector3(-hip.x*0.36+turn_lean*0.15,0.284,-0.012-0.010*running+0.024*braking+0.003*breath)
 	var chest_right: Vector3 = Vector3.RIGHT.rotated(up,twist)
 	var chest_back: Vector3 = chest_right.cross(up).normalized()
 	chest_right = up.cross(chest_back).normalized()
@@ -472,15 +476,18 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var side: float = -1.0 if n==0 else 1.0
 		var ankle: Vector3 = ankles[n]
 		var thigh: Vector3 = hip+pelvis_right*side*hip_width
-		knees.append(thigh.lerp(ankle,0.48)+Vector3(side*0.023,0,-0.14-0.065*running))
+		knees.append(thigh.lerp(ankle,0.48)+Vector3(side*lerpf(0.023,0.010,running),0,-0.14-0.12*running))
 		var ph: float = phase_angle+float(n)*PI
 		# Opposing arm leads each step. Explicit upper/forearm angles
 		# produce relaxed walking elbows and bent running elbows.
 		var arm_phase: float = fposmod(ph/TAU-0.035,1.0)
 		var arm_curve: float = gait_profile([0.82,0.68,0.10,-0.75,-1.0,-0.68,0.02,0.69,0.82],arm_phase)
-		var swing_angle: float = arm_curve*lerpf(0.34,0.60,running)*amount-0.045*running
-		var elbow_flex: float = lerpf(0.13+0.26*amount*(0.5-0.5*arm_curve),1.24+0.17*sin(ph-0.55),running)
-		var flare: float = lerpf(0.18,0.13,running)+0.10*float(muscles[2])
+		# Sprint arms drive from the shoulder: elbow behind the ribs at
+		# push-off, opposite hand rises toward the lower chest on recovery.
+		var sprint_arm: float = gait_profile([0.95,0.72,0.12,-0.65,-1.0,-0.72,0.10,0.78,0.95],arm_phase)
+		var swing_angle: float = lerpf(arm_curve*0.34,sprint_arm*0.87-0.055,running)*amount
+		var elbow_flex: float = lerpf(0.13+0.26*amount*(0.5-0.5*arm_curve),1.40+0.14*sin(ph-0.55),running)
+		var flare: float = lerpf(0.18,0.09,running)+lerpf(0.10,0.055,running)*float(muscles[2])
 		var upper: Vector3 = (-up*cos(swing_angle)+chest_back*sin(swing_angle)+chest_right*side*flare).normalized()
 		var lower: Vector3 = (-up*cos(swing_angle-elbow_flex)+chest_back*sin(swing_angle-elbow_flex)-chest_right*side*0.055).normalized()
 		var socket: Vector3 = shoulder+chest_right*side*shoulder_width
@@ -490,7 +497,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
-	var gait: Dictionary = {"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"curl":lerpf(0.14,0.32,running),"head_yaw":clampf(gait_turn*0.015,-0.10,0.10)}
+	var gait: Dictionary = {"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"curl":lerpf(0.14,0.49,running),"head_yaw":clampf(gait_turn*0.015,-0.10,0.10)}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
 	var ex: int = -1
 	var contact: float = 0.0

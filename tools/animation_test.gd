@@ -102,6 +102,10 @@ func _run() -> void:
 			var double_support: int = 0
 			var flight_frames: int = 0
 			var peak_lift: float = 0.0
+			var peak_knee_drive: float = 0.0
+			var min_torso_lean: float = INF
+			var arm_range_min: float = INF
+			var arm_range_max: float = -INF
 			var bend_min: float = 1.0
 			var bend_max: float = -1.0
 			for frame in range(120):
@@ -113,6 +117,12 @@ func _run() -> void:
 				if not a.gait_was_support[0] and not a.gait_was_support[1]:
 					flight_frames += 1
 				var gait: Dictionary = a.last_pose["gait"]
+				var hip: Vector3 = model.rig.get_bone_pose_position(0)
+				var shoulder: Vector3 = model.rig.get_bone_pose_position(1)
+				min_torso_lean = minf(min_torso_lean,(hip.z-shoulder.z)/maxf(0.001,shoulder.y-hip.y))
+				var elbow_offset: float = model.rig.get_bone_pose_position(3).z-model.rig.get_bone_pose_position(2).z
+				arm_range_min = minf(arm_range_min,elbow_offset)
+				arm_range_max = maxf(arm_range_max,elbow_offset)
 				if pace==Athlete.WALK_SPEED:
 					var pelvis: Vector3 = model.rig.get_bone_pose_position(0)
 					min_walk_hip = minf(min_walk_hip,pelvis.y)
@@ -120,6 +130,7 @@ func _run() -> void:
 				check(float(gait["pelvis_yaw"])*float(a.last_pose["twist"])<=0.00001,"Torso not counter-rotating")
 				for foot in range(2):
 					peak_lift = maxf(peak_lift,Vector3(a.last_pose["ankles"][foot]).y)
+					peak_knee_drive = maxf(peak_knee_drive,model.rig.get_bone_pose_position(5+foot*6).z-model.rig.get_bone_pose_position(6+foot*6).z)
 					# Measure the real shoe sole through the driven bone transform.
 					var bone: int = 7+foot*6
 					var deform: Transform3D = model.rig.get_bone_pose(bone)*model.rig.get_bone_rest(bone).affine_inverse()
@@ -150,7 +161,11 @@ func _run() -> void:
 				check(bend_max>0.86,"Walking arms never relax")
 			else:
 				check(flight_frames>0 and double_support==0,"Running needs a flight phase")
-				check(peak_lift>0.35,"Running heel never recovers")
+				check(peak_lift>0.48,"Sprint heel never recovers")
+				check(peak_knee_drive>0.29,"Sprint lacks forward knee drive")
+				check(min_torso_lean>0.25,"Sprint torso stays too upright")
+				check(arm_range_max-arm_range_min>0.30,"Sprint lacks full shoulder-driven arm swing")
+				print("Sprint shape=",shape," lift=",peak_lift," knee=",peak_knee_drive," lean=",min_torso_lean," arm swing=",arm_range_max-arm_range_min)
 				check(bend_max<0.65 and bend_min> -0.30,"Running elbow bend out of range")
 	check(max_walk_hip-min_walk_hip<0.145,"Walking pelvis sinks too far: "+str(max_walk_hip-min_walk_hip))
 	check(min_walk_hip>0.78,"Walking pelvis crouches too low: "+str(min_walk_hip))
