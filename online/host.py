@@ -92,6 +92,26 @@ def clean_state(s: object) -> list | None:
     return s
 
 
+def valid_npcs(value: object) -> bool:
+    if not isinstance(value, list) or len(value) != 5:
+        return False
+    for i, p in enumerate(value):
+        if not isinstance(p, dict) or p.get("style") != i or not isinstance(p.get("name"), str) or not 1 <= len(p["name"]) <= 32:
+            return False
+        for key in ("strength", "endurance", "growth", "fatigue", "recent"):
+            a = p.get(key)
+            limit = 1 if key == "growth" else 100 if key == "fatigue" else 48 if key == "recent" else 1e6
+            if not isinstance(a, list) or len(a) != 6 or not all(number(v, 0, limit) for v in a):
+                return False
+        for key in ("grip", "grip_endurance", "grip_fatigue", "power", "training", "cursor", "sets", "hair"):
+            if not number(p.get(key), 0, 100 if key == "grip_fatigue" else 10 if key == "hair" else 1e9):
+                return False
+        records = p.get("records")
+        if not isinstance(records, dict) or len(records) > 1500 or not all(isinstance(k, str) and len(k) <= 40 and number(v, 0, 1e7) for k,v in records.items()):
+            return False
+    return True
+
+
 class World:
     def __init__(self, data: Path, builds: Path):
         self.data = data
@@ -108,6 +128,11 @@ class World:
             raise RuntimeError("Invalid keys.json; restore it rather than overwriting profiles")
         self.peers: dict[str, web.WebSocketResponse] = {}
         self.states: dict[str, list] = {}
+        self.npc_members: set[str] = set()
+        self.npc_owner = ""
+        self.npc_profiles = load_json(data / "npc_profiles.json", [])
+        self.npc_states: list = []
+        self.npc_saved_at = 0.0
         self.current = ""
         pointer = builds / "current.txt"
         if pointer.exists():
@@ -142,6 +167,28 @@ class World:
             if role != skip and not ws.closed:
                 with contextlib.suppress(ConnectionError, RuntimeError, asyncio.TimeoutError):
                     await asyncio.wait_for(ws.send_json(data), 2.0)
+
+    def npc_packet(self) -> dict:
+        return {"type": "npc_roster", "owner": self.npc_owner,
+                "profiles": self.npc_profiles, "states": self.npc_states}
+
+    def save_npcs(self) -> None:
+        if valid_npcs(self.npc_profiles):
+            atomic_json(self.data / "npc_profiles.json", self.npc_profiles)
+            self.npc_saved_at = time.monotonic()
+
+    async def npc_join(self, role: str) -> None:
+        self.npc_members.add(role)
+        if not self.npc_owner:
+            self.npc_owner = role
+        await self.broadcast(self.npc_packet())
+
+    async def npc_leave(self, role: str) -> None:
+        self.npc_members.discard(role)
+        if self.npc_owner == role:
+            self.save_npcs()
+            self.npc_owner = next((r for r in ROLES if r in self.npc_members), "")
+            await self.broadcast(self.npc_packet())
 
     async def socket(self, request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=128_000, compress=False)
@@ -195,7 +242,17 @@ class World:
                             last_state = now
                             self.states[role] = state
                             await self.broadcast({"type": "state", "role": role, "state": state}, role)
+                    elif kind == "npc_join":
+                        await self.npc_join(role)
+                    elif kind == "npc_update" and role == self.npc_owner:
+                        profiles, states = data.get("profiles"), data.get("states")
+                        if valid_npcs(profiles) and isinstance(states, list) and len(states) == 5 and all(clean_state(s) is not None for s in states):
+                            self.npc_profiles, self.npc_states = profiles, states
+                            if time.monotonic() - self.npc_saved_at >= 5.0:
+                                self.save_npcs()
+                            await self.broadcast(self.npc_packet(), role)
                     elif kind == "leave_world":
+                        await self.npc_leave(role)
                         self.states.pop(role, None)
                         await self.broadcast({"type": "left", "role": role}, role)
                     elif kind in ("save", "delete"):
@@ -220,6 +277,7 @@ class World:
             if claimed:
                 self.peers.pop(role, None)
                 self.states.pop(role, None)
+                await self.npc_leave(role)
                 await self.broadcast({"type": "left", "role": role})
                 await self.broadcast({"type": "count", "count": len(self.peers)})
             await ws.close()

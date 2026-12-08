@@ -9,6 +9,10 @@ var peer := WebSocketPeer.new()
 var ready_online := false
 var role := ""
 var players: Dictionary = {}
+var npc_owner := ""
+var npc_profiles: Array = []
+var npc_states: Array = []
+var npc_revision := 0
 var saves: Array = [null, null, null]
 var count := 0
 var status := "Подключение к двору…"
@@ -56,6 +60,10 @@ func fail_connection(reason: String) -> void:
 	connecting = false
 	status = reason + (" Есть неподтверждённые сохранения." if not pending_operations.is_empty() else "")
 	players.clear()
+	npc_owner = ""
+	npc_profiles.clear()
+	npc_states.clear()
+	npc_revision += 1
 	count = 0
 	peer.close()
 	roster_changed.emit()
@@ -96,6 +104,11 @@ func handle_packet(data: Dictionary) -> void:
 			status = "В сети"
 			connected.emit()
 			roster_changed.emit()
+		"npc_roster":
+			npc_owner = str(data.get("owner",""))
+			npc_profiles = data.get("profiles",[])
+			npc_states = data.get("states",[])
+			npc_revision += 1
 		"state":
 			var id := str(data.get("role", ""))
 			var snapshot = data.get("state")
@@ -140,3 +153,5 @@ func delete_slot(slot: int) -> Error:
 func leave_world() -> void:
 	if ready_online:
 		send({"type": "leave_world"})
+		npc_owner = ""
+		npc_revision += 1

@@ -5,6 +5,8 @@ const Yard = preload("res://yard.gd")
 const YardAudio = preload("res://yard_audio.gd")
 const OnlineClient = preload("res://online_client.gd")
 const RemoteAthlete = preload("res://remote_athlete.gd")
+const NPCCrowd = preload("res://npc_crowd.gd")
+var npc_crowd: NPCCrowd
 const Athlete = preload("res://athlete.gd")
 const HeadAccessories = preload("res://head_accessories.gd")
 const Progression = preload("res://progression.gd")
@@ -191,6 +193,9 @@ func _ready() -> void:
 	courtyard_audio = YardAudio.new()
 	add_child(courtyard_audio)
 	build_hud()
+	npc_crowd = NPCCrowd.new()
+	add_child(npc_crowd)
+	npc_crowd.setup(self)
 	refresh_hud()
 	session_ready = is_instance_valid(record_book) and is_instance_valid(status) and is_instance_valid(athlete) and is_instance_valid(yard.camera)
 
@@ -428,15 +433,21 @@ func remote_occupied_stations() -> Array:
 				occupied.append(remote_id)
 	return occupied
 
-func update_racks() -> void:
+func all_occupied_stations() -> Array:
 	var occupied := remote_occupied_stations()
+	if is_instance_valid(npc_crowd):
+		occupied.append_array(npc_crowd.occupied())
+	return occupied
+
+func update_racks() -> void:
+	var occupied := all_occupied_stations()
 	if mounted and station_id >= 0:
 		occupied.append(station_id)
 	yard.update_bench_racks(occupied)
 
 func nearby_station_hint(id: int) -> String:
 	var name_value: String = "Турник" if Stations.station_type(id) == 0 else str(NAMES[Stations.station_type(id)])
-	return "%s %d · %s" % [name_value, Stations.number(id), "занят" if remote_occupied_stations().has(id) else "E — занять"]
+	return "%s %d · %s" % [name_value, Stations.number(id), "занят" if all_occupied_stations().has(id) else "E — занять"]
 
 func station_options() -> Array:
 	match station:
@@ -499,7 +510,7 @@ func toggle_mount() -> void:
 	if station_id == -1:
 		message = "Подойди к турнику, брусьям или скамье."
 		return
-	if remote_occupied_stations().has(station_id):
+	if all_occupied_stations().has(station_id):
 		station_id = -1
 		message = "Снаряд занят. Выбери второй."
 		return
@@ -507,6 +518,21 @@ func toggle_mount() -> void:
 	exercise = 9 if station == 0 else station
 	mass = bench_weight if exercise == 6 else 0.0
 	mount_here()
+
+func walk_blocked(candidate: Vector3) -> bool:
+	var blocked := yard.park.blocked(candidate) or Stations.blocked(candidate)
+	for x in [-3.0, 3.0]:
+		if absf(candidate.x-float(x))<1.10 and absf(candidate.z+2.95)<0.42:
+			blocked = true
+	for x in [-6.7, 6.7]:
+		for z in [-1.8, 1.3, 4.0]:
+			if absf(candidate.x-float(x))<0.63 and absf(candidate.z-float(z))<0.63:
+				blocked = true
+	if absf(candidate.x+5.4)<0.7 and absf(candidate.z+1.0)<0.25:
+		blocked = true
+	if absf(candidate.x-yard.locker_position.x)<0.68 and absf(candidate.z-yard.locker_position.z)<0.42:
+		blocked = true
+	return blocked
 
 func walk_step(dt: float) -> void:
 	var local := Vector3.ZERO
@@ -520,18 +546,7 @@ func walk_step(dt: float) -> void:
 		speed = move_toward(net_walk_speed,target_speed,dt*9.0)
 		var candidate := athlete.position + direction * speed * dt
 		candidate = yard.park.constrain(candidate)
-		var blocked := yard.park.blocked(candidate) or Stations.blocked(candidate)
-		for x in [-3.0, 3.0]:
-			if absf(candidate.x-float(x))<1.10 and absf(candidate.z+2.95)<0.42:
-				blocked = true
-		for x in [-6.7, 6.7]:
-			for z in [-1.8, 1.3, 4.0]:
-				if absf(candidate.x-float(x))<0.63 and absf(candidate.z-float(z))<0.63:
-					blocked = true
-		if absf(candidate.x+5.4)<0.7 and absf(candidate.z+1.0)<0.25:
-			blocked = true
-		if absf(candidate.x-yard.locker_position.x)<0.68 and absf(candidate.z-yard.locker_position.z)<0.42:
-			blocked = true
+		var blocked := walk_blocked(candidate)
 		if not blocked:
 			speed = athlete.position.distance_to(candidate)/maxf(dt,0.00001)
 			athlete.position = candidate
@@ -561,7 +576,15 @@ func walk_step(dt: float) -> void:
 
 # Network updates stay independent of physics/menu early returns.
 func _process(delta: float) -> void:
-	if not session_ready or not is_instance_valid(online_connection):
+	if not session_ready:
+		return
+	if is_instance_valid(npc_crowd):
+		var humans := remote_occupied_stations()
+		if mounted and station_id >= 0:
+			humans.append(station_id)
+		npc_crowd.step(delta,humans)
+		update_racks()
+	if not is_instance_valid(online_connection):
 		return
 	if is_instance_valid(online_label):
 		online_label.text = ("ОНЛАЙН • %d/2 • Единый двор" % online_connection.count) if online_connection.ready_online else online_connection.status
@@ -1085,6 +1108,8 @@ func leave_to_menu() -> void:
 		refresh_hud()
 		return
 	returning_to_menu = true
+	if is_instance_valid(npc_crowd):
+		npc_crowd.persist()
 	set_physics_process(false)
 	return_to_menu.emit()
 

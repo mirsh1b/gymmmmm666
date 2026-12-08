@@ -47,3 +47,14 @@ func _process(dt: float) -> void:
 			actor.pose(pose_ex, h, float(snapshot[7]), float(snapshot[8]), float(snapshot[9]), muscles, int(snapshot[10]), bool(int(snapshot[11])), float(snapshot[12]))
 	else:
 		actor.walk(dt, float(snapshot[16]), muscles)
+
+func set_npc_snapshot(value: Array, athlete_name: String, specialty: String) -> void:
+	set_snapshot(value,"npc")
+	var activity := ""
+	if int(value[4])==1:
+		activity = " · %d повт." % int(value[17]) if int(value[17])>0 else (" · %.0f с" % float(value[18]) if float(value[18])>0.0 else " · подход")
+	else:
+		activity = " · отдых" if float(value[16])<0.1 else ""
+	tag.text = athlete_name + "\n" + specialty + activity
+	tag.font_size = 34
+	tag.position.y = 2.95 if int(value[4])==1 and int(value[5]) in [0,2,3,4,7,8,9] else 2.1

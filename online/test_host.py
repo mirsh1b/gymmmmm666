@@ -88,6 +88,29 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(self.world.profiles("guest")[0])
         await host.close()
 
+    async def test_npc_authority_and_persistence(self):
+        host, _ = await self.join("host")
+        guest, _ = await self.join("guest")
+        await guest.send_json({"type":"npc_join"})
+        self.assertEqual((await until(guest,"npc_roster"))["owner"],"guest")
+        self.assertEqual((await until(host,"npc_roster"))["owner"],"guest")
+        await host.send_json({"type":"npc_join"})
+        await until(host,"npc_roster")
+        await until(guest,"npc_roster")
+        profiles = [{"name":f"NPC {i}","style":i,"hair":i,"strength":[32]*6,"endurance":[32]*6,
+                     "growth":[0]*6,"fatigue":[0]*6,"recent":[0]*6,"grip":78,"grip_endurance":32,
+                     "grip_fatigue":0,"power":32,"training":0,"cursor":0,"sets":0,"records":{}} for i in range(5)]
+        state = [1,0,2,0,0,1,0,0,1,0,0,0,0,[0]*6,2,-1,0,0,0]
+        await guest.send_json({"type":"npc_update","profiles":profiles,"states":[state]*5})
+        self.assertEqual((await until(host,"npc_roster"))["profiles"],profiles)
+        await guest.send_json({"type":"leave_world"})
+        packet = await until(host,"npc_roster")
+        self.assertEqual(packet["owner"],"host")
+        self.assertEqual(packet["profiles"],profiles)
+        self.assertEqual(json.loads((self.world.data/"npc_profiles.json").read_text()),profiles)
+        await host.close()
+        await guest.close()
+
     async def test_static_and_version(self):
         response = await self.client.get("/")
         self.assertEqual(await response.text(),"game")
