@@ -1,0 +1,70 @@
+extends RefCounted
+# Stable NPC slot, independent of physique, name and RNG.
+const BEARDS=["Гладко выбрит","Щетина","Усы","Эспаньолка","Короткая борода","Густая борода","Борода по челюсти","Усы и подбородок"]
+const HAIR_COLORS=[Color("#211b18"),Color("#3a281f"),Color("#624532"),Color("#9a7951"),Color("#77716b")]
+const IRIS_COLORS=[Color("#56331d"),Color("#647b65"),Color("#537f9a"),Color("#80754c")]
+# jaw, chin, nose width, nose bridge, cheeks, brow, mouth, beard, hair, eyes
+const FACES=[
+	[-0.6,-0.4,-0.3,-0.4,-0.3,-0.2,0.1,0,2,2],
+	[0.4,0.4,-0.4,0.4,-0.6,0.2,-0.2,1,1,1],
+	[0.9,0.5,0.5,0.1,0.4,0.7,0.2,4,0,0],
+	[0.1,-0.2,-0.5,-0.4,0.5,-0.4,0.4,0,3,2],
+	[0.2,0.6,0.1,0.2,-0.2,0.3,0.1,3,2,1],
+	[0.8,0.1,0.4,0.6,0.2,0.6,-0.1,5,0,0],
+	[-0.2,0.2,-0.2,-0.5,0.4,-0.1,0.2,2,2,1],
+	[1,0.8,0.6,0.2,0.3,0.8,0.3,4,1,0],
+	[0.1,-0.4,0.3,-0.2,-0.4,0.2,0.5,1,0,3],
+	[0.6,0.5,-0.1,0.5,0.4,0.8,-0.4,5,4,1],
+	[0.3,0.8,-0.3,0.7,-0.5,0.5,-0.1,3,1,2],
+	[0.7,0.1,0.8,-0.2,-0.4,0.6,0.4,1,0,0],
+	[0.9,-0.3,0.2,0.4,0.6,0.7,-0.3,6,2,1],
+	[0.4,0.7,0.5,0.7,-0.1,0.4,0.2,5,4,3],
+	[-0.6,-0.5,0.1,-0.2,0.5,-0.3,0.3,0,3,2],
+	[0.2,0.4,0.3,0.6,-0.4,0.5,-0.2,2,2,0],
+	[-0.3,-0.1,0.6,-0.4,0.6,0.1,0.5,7,1,1],
+	[-0.7,-0.3,-0.6,-0.4,-0.4,-0.5,-0.2,0,3,3],
+	[0.1,0.6,-0.1,0.8,-0.6,0.2,0.1,4,4,2],
+	[-0.4,-0.2,-0.2,0.1,0.4,-0.2,0.5,0,2,1],
+	[0.5,0.2,0.2,-0.2,0.2,0.3,-0.3,1,1,0],
+	[1,0.6,0.7,0.4,0.6,0.9,0.2,5,0,0],
+	[0.4,0.2,-0.1,0.5,-0.2,0.2,0.3,4,2,2],
+	[-0.1,0.7,0.4,0.1,-0.5,0.4,-0.2,2,1,1],
+	[0.7,0.8,-0.2,0.6,-0.5,0.7,0.1,6,0,3],
+	[0.4,-0.4,0.6,-0.3,0.7,0.5,0.4,7,2,0],
+	[-0.5,0.3,-0.4,0.2,-0.3,-0.2,0.1,1,3,2],
+	[0.5,0.4,0.4,0.7,0.1,0.6,-0.1,2,4,1],
+	[-0.2,0.2,0.2,0.5,0.2,0.1,-0.4,3,4,3],
+	[-0.4,-0.3,0.5,-0.5,0.5,-0.3,0.2,0,2,0]
+]
+const DEFAULT=[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0,1,0]
+
+static func clean_id(id: int) -> int:
+	return id if id>=0 and id<FACES.size() else -1
+
+static func profile(id: int) -> Array:
+	return FACES[id] if clean_id(id)>=0 else DEFAULT
+
+static func bell(v: float,c: float,w: float) -> float:
+	var q: float=(v-c)/w
+	return exp(-q*q)
+
+# Keep the eye sockets, ears, scalp, neck and head bone pivot stable.
+static func sculpt(p: Vector3,row: Array) -> Vector3:
+	if p.y<1.545 or p.y>1.715 or p.z> -0.06:
+		return p
+	var x: float=absf(p.x)
+	var front: float=1.0-smoothstep(-0.125,-0.065,p.z)
+	var jaw: float=bell(p.y,1.591,0.029)*bell(x,0.045,0.032)*front
+	var chin: float=bell(p.y,1.581,0.017)*bell(x,0.0,0.029)*front
+	var nose: float=bell(p.y,1.640,0.024)*bell(x,0.0,0.020)*(1.0-smoothstep(-0.166,-0.147,p.z))
+	var cheek: float=bell(p.y,1.637,0.024)*bell(x,0.050,0.023)*front
+	var brow: float=bell(p.y,1.690,0.010)*bell(x,0.036,0.031)*front
+	var mouth: float=bell(p.y,1.604,0.010)*bell(x,0.021,0.024)*front
+	var d:=Vector3.ZERO
+	d.x=p.x*(float(row[0])*0.22*jaw+float(row[2])*0.24*nose+float(row[4])*0.12*cheek+float(row[6])*0.15*mouth)
+	d.y=-0.008*float(row[1])*chin+0.0025*float(row[5])*brow
+	d.z=-0.008*float(row[1])*chin-0.010*float(row[3])*nose-0.006*float(row[4])*cheek-0.003*float(row[5])*brow
+	return p+d
+
+static func beard_name(id: int) -> String:
+	return BEARDS[int(profile(id)[7])]

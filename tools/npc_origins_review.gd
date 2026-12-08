@@ -65,6 +65,8 @@ func _run() -> void:
 	var metadata: Array=[]
 	for i in range(crowd.profiles.size()):
 		var p: Dictionary=crowd.profiles[i]
+		athlete.anatomical_model.set_face_identity(i)
+		athlete.anatomical_model.set_physique(p.get("physique",{}),p.growth,i)
 		athlete.anatomical_model.set_hairstyle(int(p.hair))
 		athlete.anatomical_model.set_outfit(Cosmetics.npc_outfit(p))
 		athlete.idle_clock=0.0
@@ -81,6 +83,7 @@ func _run() -> void:
 	# Controlled same-height before/after, with the same muscles and lighting.
 	camera.position=Vector3(0,1.42,-4.0)
 	camera.look_at(Vector3(0,0.90,0))
+	athlete.anatomical_model.set_face_identity(-1)
 	athlete.anatomical_model.set_hairstyle(2)
 	athlete.anatomical_model.set_outfit([0,0,0,0])
 	var comparison: Array=[0.40,0.40,0.40,0.40,0.40,0.40]

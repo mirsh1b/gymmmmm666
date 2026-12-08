@@ -2,6 +2,9 @@ extends Node3D
 # All positions are in the neutral anatomical mesh space. The head bone
 # deformation transforms this entire node, keeping hair and face attached.
 const DATA_DIR = "res://assets/body/"
+const NpcFaces=preload("res://npc_faces.gd")
+var face_identity: int=-1
+var brows: Array[MeshInstance3D]=[]
 const STYLE_NAMES = ["Без волос", "Buzz cut", "Crew cut", "French crop", "Боковой пробор", "Slick back", "Quiff", "Undercut", "Кудри", "Ирокез", "Пучок"]
 var hairstyle: int = 2
 var hair: MeshInstance3D
@@ -66,12 +69,36 @@ func make_eye(center: Vector3,radii: Vector3) -> void:
 	eye.position = center
 	eye.scale = radii/0.0151
 
+func set_face_identity(id: int) -> void:
+	if face_identity==id:
+		return
+	face_identity=NpcFaces.clean_id(id)
+	var row: Array=NpcFaces.profile(face_identity)
+	if not ready_for_style:
+		return
+	for brow in brows:
+		brow.hide()
+		brow.queue_free()
+	brows.clear()
+	for strip in face_data.get("brows",[]):
+		make_brow(strip)
+	var tint: Color=NpcFaces.HAIR_COLORS[int(row[8])]
+	hair_material.albedo_color=Color.WHITE if face_identity<0 else Color(clampf(tint.r/0.28,0.28,1.75),clampf(tint.g/0.20,0.28,1.75),clampf(tint.b/0.15,0.28,1.75))
+	brow_material.albedo_color=Color("#392a24") if face_identity<0 else tint
+	eye_material.set_shader_parameter("iris_color",NpcFaces.IRIS_COLORS[int(row[9])])
+
 func make_brow(strip: Array) -> void:
 	var vertices: PackedVector3Array = PackedVector3Array()
 	var normals: PackedVector3Array = PackedVector3Array()
 	var indices: PackedInt32Array = PackedInt32Array()
+	var row: Array=NpcFaces.profile(face_identity)
 	for point in strip:
-		vertices.append(vector_from(point))
+		var v: Vector3=vector_from(point)
+		if face_identity>=0:
+			v=NpcFaces.sculpt(v,row)
+			v.y+=(v.y-1.688)*float(row[5])*0.24
+			v.z-=0.0007
+		vertices.append(v)
 		normals.append(Vector3.FORWARD)
 	for i in range(0,vertices.size()-2,2):
 		indices.append_array(PackedInt32Array([i,i+2,i+1,i+1,i+2,i+3]))
@@ -86,6 +113,7 @@ func make_brow(strip: Array) -> void:
 	brow.mesh = mesh
 	brow.material_override = brow_material
 	add_child(brow)
+	brows.append(brow)
 
 func load_hair(style: int) -> ArrayMesh:
 	if hair_meshes.has(style):
