@@ -27,6 +27,9 @@ var last_mount: float = 0.0
 var last_pose: Dictionary = {}
 var mount_source: Dictionary = {}
 var return_source: Dictionary = {}
+var airborne_source: Dictionary = {}
+var airborne_catch: Dictionary = {}
+var fall_source: Dictionary = {}
 var return_time: float = 0.0
 var return_mode: int = -1
 var return_grip: int = 0
@@ -337,6 +340,27 @@ func draw_targets(target: Dictionary, muscles: Array, ex: int, grip: int, contac
 func standing_targets() -> Dictionary:
 	return {"hip":Vector3(0,0.938,0),"shoulder":Vector3(0,1.413,0),"head":Vector3(0,1.697,-0.012),"knees":[Vector3(-0.112,0.51,-0.09),Vector3(0.112,0.51,-0.09)],"ankles":[Vector3(-0.115,0.085,0),Vector3(0.115,0.085,0)],"hands":[Vector3(-0.25,0.873,0),Vector3(0.25,0.873,0)],"pitch":[0.0,0.0],"twist":0.0}
 
+# Derive locked-arm hold height from real arm reach and wrist reference.
+func hold_shoulder_y(hand_width: float, shoulder_z: float, muscles: Array) -> float:
+	var width: float = 0.192
+	var reach: float = 0.526
+	var palm_length: float = 0.153
+	if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+		anatomical_model.update_growth(muscles)
+		width = absf(anatomical_model.rest_a[2].x)
+		reach = anatomical_model.bone_length(2)+anatomical_model.bone_length(3)
+		palm_length = anatomical_model.bone_length(4)
+	var direction: Vector3 = Vector3(0,0.86,-0.51).normalized()
+	var normal: Vector3 = Vector3(0,direction.z,-direction.y)
+	var wrist: Vector3 = Vector3(hand_width,2.65,0)-direction*palm_length*0.52-normal*0.030
+	return wrist.y-sqrt(maxf(0.0,pow(reach-0.002,2.0)-pow(wrist.x-width,2.0)-pow(wrist.z-shoulder_z,2.0)))
+
+func hold_leg_lengths(muscles: Array) -> Vector2:
+	if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+		anatomical_model.update_growth(muscles)
+		return Vector2(anatomical_model.bone_length(5),anatomical_model.bone_length(6))
+	return Vector2(0.437,0.445)
+
 func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0) -> void:
 	var p := clampf(height, 0, 1)
 	mount = clampf(mount,0.0,1.0)
@@ -377,21 +401,20 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		ankle = knee + Vector3(0, -0.42, 0.02)
 		head = shoulder + Vector3(0, 0.22, 0)
 		hand_width = 0.32
-	elif exercise == 3:
-		hip = Vector3(0, 1.59, 0.14)
-		shoulder = hip + Vector3(0, 0.52, -0.05)
-		var angle := p * PI * 0.5 * form
-		knee = hip + Vector3(0, -cos(angle) * 0.43, -sin(angle) * 0.43)
-		ankle = knee + Vector3(0, -cos(angle) * 0.42, -sin(angle) * 0.42)
-		head = shoulder + Vector3(0, 0.22, 0)
-	elif exercise == 4:
-		var angle := p * form * PI * 0.5
-		shoulder = Vector3(0, 2.13, 0.14)
-		var axis := Vector3(0, -cos(angle), -sin(angle))
-		hip = shoulder + axis * 0.52
-		knee = hip + axis * 0.43
-		ankle = knee + axis * 0.42
-		head = shoulder - axis * 0.22
+	elif exercise == 3 or exercise == 4:
+		# L-sit rotates the legs; front lever rotates the straight body.
+		var quality: float = clampf(form,0.0,1.0)
+		var angle: float = p*PI*0.5*quality
+		var axis := Vector3(0,-cos(angle),-sin(angle))
+		var shoulder_z: float = 0.09 if exercise==3 else 0.14
+		shoulder = Vector3(0,hold_shoulder_y(hand_width,shoulder_z,muscles),shoulder_z)
+		var torso_axis: Vector3 = Vector3(0,-1.0,0.07).normalized() if exercise==3 else axis
+		hip = shoulder+torso_axis*0.475486
+		var links: Vector2 = hold_leg_lengths(muscles)
+		var knee_bend: float = 0.002+0.055*p*(1.0-quality)
+		knee = hip+axis*links.x+Vector3(0,0.0,-0.012)
+		ankle = hip+axis*(links.x+links.y-knee_bend)
+		head = shoulder-torso_axis*0.275
 	elif exercise == 5:
 		hip = Vector3(0, 0.72 + p * 0.46, 0.10)
 		shoulder = hip + Vector3(0, 0.52, -0.20 * (1.0 - p))
@@ -580,22 +603,55 @@ func layout_plates(total: float) -> void:
 				plate.position.x = (-1.0 if side == 0 else 1.0) * (cursor + mesh.height * 0.5)
 				cursor += mesh.height + 0.004
 
-func airborne_pose(progress: float, muscles: Array) -> void:
-	motion_mode = 7
+# Cache both launch and catch from the actual pose solver.
+func airborne_pose(progress: float, muscles: Array, full_turn: bool = true) -> void:
 	var p: float = clampf(progress,0.0,1.0)
-	var tuck: float = sin(p*PI)
-	var release: float = smoothstep(0.0,0.22,p)*(1.0-smoothstep(0.78,1.0,p))
-	var hip := Vector3(0,1.59+(0.10 if last_grip==1 else 0.0)-0.11*tuck,0.14*(1.0-tuck))
-	var shoulder := hip+Vector3(0,0.52,-0.04)
-	hip = shoulder-(shoulder-hip).normalized()*0.475486
+	if motion_mode!=7 or airborne_catch.is_empty():
+		airborne_source = last_pose.duplicate(true) if motion_mode==0 else {}
+		pose(0,0.0,0.0,1.0,0.0,muscles,last_grip)
+		airborne_catch = last_pose.duplicate(true)
+		if airborne_source.is_empty():
+			airborne_source = airborne_catch.duplicate(true)
+	motion_mode = 7
+	var tuck: float = pow(maxf(0.0,sin(p*PI)),1.25)
+	var release: float = smoothstep(0.0,0.17,p)*(1.0-smoothstep(0.70,1.0,p))
+	var hip: Vector3 = Vector3(airborne_catch["hip"])+Vector3(0,-0.10*tuck,-0.06*tuck)
+	var shoulder: Vector3 = Vector3(airborne_catch["shoulder"])+Vector3(0,-0.10*tuck,-0.06*tuck)
+	var head: Vector3 = Vector3(airborne_catch["head"])+Vector3(0,-0.10*tuck,-0.06*tuck)
 	var knees: Array = []
 	var ankles: Array = []
 	var hands: Array = []
-	var grip_width: float = float([0.31,0.50,0.23][clampi(last_grip,0,2)])
-	for side in [-1,1]:
-		var x := float(side)
-		knees.append(hip+Vector3(x*0.112,-0.43+tuck*0.19,0.06-tuck*0.28))
-		ankles.append(hip+Vector3(x*0.112,-0.85+tuck*0.36,0.08+tuck*0.07))
-		hands.append(Vector3(x*grip_width,2.65,0).lerp(shoulder+Vector3(x*0.47,0.11,-0.20),release))
-	draw_body(hip,shoulder,shoulder+Vector3(0,0.22,0),knees,ankles,hands,muscles,0,last_grip,1.0-release)
-	show_weights(-1,0,hip,Vector3.ZERO,false)
+	for i in range(2):
+		var side: float = -1.0 if i==0 else 1.0
+		knees.append(Vector3(airborne_catch["knees"][i]).lerp(hip+Vector3(side*0.14,-0.19,-0.32),tuck))
+		ankles.append(Vector3(airborne_catch["ankles"][i]).lerp(hip+Vector3(side*0.14,-0.51,-0.15),tuck))
+		var open_hand := shoulder+Vector3(side*(0.24 if full_turn else 0.39),-0.07,-0.25)
+		hands.append(Vector3(airborne_catch["hands"][i]).lerp(open_hand,release))
+	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":0.0}
+	target = blend_targets(airborne_source,target,smoothstep(0.0,0.23,p))
+	draw_targets(target,muscles,0,last_grip,1.0-release)
+	show_weights(-1,0,target["hip"],Vector3.ZERO,false)
+
+# Failed tricks descend into a braced crouch and then a supine pose.
+func fall_pose(progress: float, muscles: Array) -> void:
+	var p: float = clampf(progress,0.0,1.0)
+	if motion_mode!=10 or fall_source.is_empty():
+		fall_source = last_pose.duplicate(true) if not last_pose.is_empty() else standing_targets()
+	motion_mode = 10
+	var crouch: Dictionary = {
+		"hip":Vector3(0,0.48,0.20),"shoulder":Vector3(0,0.88,0.02),"head":Vector3(0,1.13,-0.06),
+		"knees":[Vector3(-0.15,0.42,-0.24),Vector3(0.15,0.42,-0.24)],
+		"ankles":[Vector3(-0.16,0.074,0.02),Vector3(0.16,0.074,0.02)],
+		"hands":[Vector3(-0.34,0.54,-0.27),Vector3(0.34,0.54,-0.27)],"pitch":[0.0,0.0],"twist":0.0}
+	var lying: Dictionary = {
+		"hip":Vector3(0,0.20,0.08),"shoulder":Vector3(0,0.23,0.555),"head":Vector3(0,0.24,0.82),
+		"knees":[Vector3(-0.16,0.30,-0.28),Vector3(0.16,0.30,-0.28)],
+		"ankles":[Vector3(-0.17,0.074,-0.67),Vector3(0.17,0.074,-0.67)],
+		"hands":[Vector3(-0.43,0.14,0.23),Vector3(0.43,0.14,0.23)],"pitch":[0.0,0.0],"twist":0.0}
+	var target: Dictionary
+	if p<0.52:
+		target = blend_targets(fall_source,crouch,smoothstep(0.0,0.52,p))
+	else:
+		target = blend_targets(crouch,lying,smoothstep(0.52,1.0,p))
+	draw_targets(target,muscles,-1,last_grip,0.0)
+	show_weights(-1,0,target["hip"],Vector3.ZERO,false)

@@ -104,12 +104,29 @@ func _run() -> void:
 						max_grip_error = maxf(max_grip_error,model.last_target_errors[hand])
 						check(model.last_target_errors[hand]<0.008,"Apparatus grip error: "+str(exercise)+"/"+str(grip)+": "+str(model.last_target_errors[hand]))
 					await process_frame
+				if exercise in [3,4]:
+					for side in range(2):
+						var base: int = 2+side*6
+						for first in [base,base+3]:
+							var start: Vector3 = model.rig.get_bone_pose_position(first)
+							var mid: Vector3 = model.rig.get_bone_pose_position(first+1)
+							var end: Vector3 = model.rig.get_bone_pose_position(first+2)
+							check((mid-start).normalized().dot((end-mid).normalized())>0.96,"Full hold has bent limbs: "+str(exercise)+"/"+str(first))
 				for frame in range(22):
 					a.walk(dt,0.0,growth)
 					check_rig(a)
+		for full_turn in [false,true]:
+			a.pose(0,0.0,0.0,1.0,0.0,growth)
+			var hang: Dictionary = a.last_pose.duplicate(true)
+			for frame in range(31):
+				a.airborne_pose(float(frame)/30.0,growth,full_turn)
+				check_rig(a)
+			check(Vector3(a.last_pose["hip"]).distance_to(Vector3(hang["hip"]))<0.0001,"Flight did not return to catch pose")
+			check(Vector3(a.last_pose["hands"][0]).distance_to(Vector3(hang["hands"][0]))<0.0001,"Flight did not return to grip")
 		for frame in range(31):
-			a.airborne_pose(float(frame)/30.0,growth)
+			a.fall_pose(float(frame)/30.0,growth)
 			check_rig(a)
+		check(Vector3(a.last_pose["hip"]).y<0.25,"Fall did not land")
 		a.walk(0.0,0.0,growth)
 	# Degenerate and unreachable limb goals must clamp without NaN or scaling.
 	for goal in [Vector3.ZERO,Vector3.DOWN*10.0,Vector3.RIGHT*0.01]:

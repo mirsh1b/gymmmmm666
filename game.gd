@@ -583,7 +583,7 @@ func _process(delta: float) -> void:
 	var p := athlete.position
 	var airborne := -1.0
 	if exercise in [7,8] and trick_phase == 1 and mounted:
-		airborne = clampf(trick_time / trick_duration(), 0.0, 1.0)
+		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
 	var walking := net_walk_speed if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and death_time <= 0.0 and slip_time <= 0.0 else 0.0
 	online_connection.send({"type": "state", "state": [
 		p.x, p.y, p.z, wrapf(athlete.rotation.y, -PI, PI), int(mounted), exercise,
@@ -714,10 +714,11 @@ func _physics_process(delta: float) -> void:
 		if death_time > 0.0 or slip_time > 0.0:
 			return
 		if exercise in [7,8] and trick_phase == 1:
-			var p := clampf(trick_time / trick_duration(), 0.0, 1.0)
+			# Complete visual flight at the start of the existing catch window.
+			var p := clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
 			athlete.position = destination + Vector3(0, sin(p * PI) * (0.62 if exercise == 8 else 0.46), sin(p * PI) * 0.32)
-			athlete.rotation.y = p * (TAU if exercise == 8 else PI)
-			athlete.airborne_pose(p, growth)
+			athlete.rotation.y = smoothstep(0.0,1.0,p) * (TAU if exercise == 8 else PI)
+			athlete.airborne_pose(p, growth,exercise==8)
 		else:
 			if not (exercise == 7 and trick_phase == 2):
 				athlete.rotation = Vector3.ZERO
@@ -1531,13 +1532,14 @@ func death_step(dt: float) -> void:
 	death_time = maxf(0.0, death_time - dt)
 	var elapsed := 2.2 - death_time
 	var fall := clampf(elapsed / 0.72, 0.0, 1.0)
-	athlete.airborne_pose(0.5, growth)
-	athlete.rotation.x = fall * PI * 0.5
-	athlete.position = death_origin + Vector3(0, maxf(-0.02, death_origin.y - fall * 1.6) - death_origin.y, fall * 1.1)
+	athlete.fall_pose(fall,growth)
+	athlete.position = death_origin+Vector3(0,0,0.90*smoothstep(0.0,1.0,fall)).rotated(Vector3.UP,athlete.rotation.y)
+	athlete.position.y = lerpf(maxf(0.0,death_origin.y),0.0,smoothstep(0.0,0.65,fall))
 	yard.target = athlete.position + Vector3(0,0.8,0)
 	if death_time <= 0.0:
 		athlete.rotation = Vector3.ZERO
 		athlete.position = Vector3(0,0,3.8)
+		athlete.walk(0.0,0.0,growth)
 		resting = false
 		toast = "Респавн. Прогресс и усталость сохранены."
 		toast_time = 3.0

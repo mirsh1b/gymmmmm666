@@ -40,7 +40,7 @@ func _process(dt: float) -> void:
 		var ex := int(snapshot[5])
 		var airborne := float(snapshot[15])
 		if airborne >= 0.0:
-			actor.airborne_pose(airborne, muscles)
+			actor.airborne_pose(airborne, muscles,ex==8)
 		else:
 			var pose_ex := 0 if ex >= 7 else ex
 			var h := float(snapshot[6]) if ex < 7 else (float(snapshot[6]) * 0.4 if ex != 9 else 0.0)
