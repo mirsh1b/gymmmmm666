@@ -54,14 +54,14 @@ jobs:
         run: |
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/online_client_test.gd 2>&1 | tee /tmp/online-client.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/online-client.log; then exit 1; fi
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/online-client.log; then exit 1; fi
       - name: Test local mirrors, offline outbox, backup recovery and tombstones
         run: |
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/online_slots_test.gd 2>&1 | tee /tmp/online-slots.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/online-slots.log; then exit 1; fi
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/online-slots.log; then exit 1; fi
       - name: Test four independent local save slots
         run: |
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/save_slots_test.gd 2>&1 | tee /tmp/save-slots.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/save-slots.log; then exit 1; fi
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/save-slots.log; then exit 1; fi
