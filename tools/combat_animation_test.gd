@@ -173,6 +173,12 @@ func _run() -> void:
 	var heavy:=KO.targets(actor,fighter,KO.DURATION)
 	check(Vector3(light.head).distance_to(Vector3(heavy.head))>0.20,"KO variants differ")
 	check(Vector3(light.head).y<0.35 and Vector3(heavy.head).y<0.35,"Both KO poses land")
+	# Recovery supports the nearest hand and mirrors the opposite side.
+	var left_source:=actor.last_pose.duplicate(true)
+	left_source.hands=[Vector3(-0.2,0.1,0),Vector3(0.2,0.4,0)]
+	var right_source:=left_source.duplicate(true)
+	right_source.hands.reverse()
+	check(Pose.recovery_side(left_source)==1.0 and Pose.recovery_side(right_source)==-1.0,"Recovery adapts to actual support hand")
 	# New ragdoll/get-up is kept intact. Recovery starts from its last pose.
 	fighter.configure({})
 	fighter.state=F.GETUP

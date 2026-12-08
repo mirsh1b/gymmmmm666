@@ -1,6 +1,7 @@
 extends Control
 # Read-only conversations: no fake records, no training rewards, no network side effects.
 const Train = preload("res://npc_training.gd")
+const Origins = preload("res://npc_origins.gd")
 const FightPersonalities = preload("res://combat_personalities.gd")
 const Book = preload("res://record_book.gd")
 const Balance = preload("res://training_balance.gd")
@@ -200,7 +201,8 @@ func ask(topic: String) -> void:
 	elif topic=="goal":
 		response.text="Моя цель: "+str(data.get("goal",social.goal_text(p)))+". Тренируюсь под неё, когда хватает сил."
 	elif topic=="personality":
-		response.text=str(p.get("personality",social.CHARACTERS[role]))+". "+str(social.HABITS[role])+"."
+		var bio: String = Origins.biography(p)
+		response.text=bio if not bio.is_empty() else str(p.get("personality",social.CHARACTERS[role]))+". "+str(social.HABITS[role])+"."
 	elif topic=="fight_style":
 		response.text="Мой стиль — «"+FightPersonalities.title(p,target_id)+"».\n"+FightPersonalities.description(p,target_id)
 	elif topic=="relationship":
@@ -299,6 +301,9 @@ static func stats_answer(p: Dictionary) -> String:
 			amount=float(mastery[i])
 	if best>=0:
 		lines.append("\nЛучше всего освоено: %s (%.0f%%)" % [Book.EXERCISES[best],amount])
+	var experience: String = Origins.experience_text(p)
+	if not experience.is_empty():
+		lines.append("\n"+experience+" · прошлый опыт не входит в текущие рекорды.")
 	return "\n".join(lines)
 
 static func next_goal(p: Dictionary) -> String:
@@ -326,7 +331,10 @@ static func answer(p: Dictionary,state: Array,own: Dictionary,topic: String,chat
 		"compare": return compare_answer(p,own)
 		"stats": return stats_answer(p)
 		"goal": return next_goal(p)
-		"advice": return str(ADVICE[role])
+		"personality": return Origins.biography(p)
+		"advice":
+			var personal: String = Origins.advice(p)
+			return personal if not personal.is_empty() else str(ADVICE[role])
 		"training":
 			if state.size()==19 and int(state[4])==1 and int(state[11])==0:
 				var ex := clampi(int(state[5]),0,Book.EXERCISES.size()-1)
@@ -334,6 +342,9 @@ static func answer(p: Dictionary,state: Array,own: Dictionary,topic: String,chat
 				return "Сейчас делаю: %s. Уже %s. Смотрю на запас сил, а не только на число повторений." % [activity(state),result_text(ex,value)]
 			if state.size()==19 and int(state[11])==1:
 				return "Неудачный подход. Сначала восстановлюсь, потом попробую снова."
+			var habit: String = Origins.habit(p)
+			if not habit.is_empty():
+				return "Сейчас %s. %s" % [activity(state),habit]
 			return "Сейчас %s. В моей программе в основном: %s." % [activity(state),["базовые движения","турник, статика и трюки","жим и силовые подходы","объёмные подходы на разные мышцы","разные упражнения, без перекоса"][role]]
 		"chat":
 			var tired := float(p.get("grip_fatigue",0.0))
@@ -341,6 +352,9 @@ static func answer(p: Dictionary,state: Array,own: Dictionary,topic: String,chat
 				tired=maxf(tired,float(f))
 			if tired>=55.0:
 				return "Подзабился сегодня. Сейчас бы восстановиться, а потом продолжить."
+			var personal: String = Origins.habit(p)
+			if chat_turn%3==0 and not personal.is_empty():
+				return personal
 			var replies := ["Нормально, тренировку продолжаю. Удачи тебе с подходами!","В этом дворе хорошо заниматься. Интересно, кто из нас первым поставит следующий рекорд.","Не спешу. Главное — чистые повторения и регулярность."]
 			match str(p.get("home","workout")):
 				"boxing": replies=["В клубе сегодня работаю над движением.","Сначала разминка, потом силовые. Не всё решает сила.","После тренировки ещё немного пройдусь."]

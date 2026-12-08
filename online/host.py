@@ -19,7 +19,7 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
-WORLD_SYNC = 8
+WORLD_SYNC = 9
 ARENA_CENTERS = (44.5, 51.5)
 ARENA_LEASE = 12.0
 NPC_LEASE_SECONDS = 12.0
@@ -271,10 +271,10 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         for key in ("yaw","timer","station","ex","kg","reps","hold","height","air","blend","speed","intensity","grip","target"):
             if not number(a.get(key),-100,1e7):
                 return False
-        for key,lo,hi in (("visit_left",0,10000),("social_time",0,10000),("social_duration",0,10000),("social_target",-1,NPC_COUNT-1),("seat",-1,3),("speech_left",0,10),("invite_left",0,10000),("rest_count",0,1e9),("social_cooldown",0,10000)):
+        for key,lo,hi in (("visit_left",0,10000),("social_time",0,10000),("social_duration",0,10000),("social_target",-1,NPC_COUNT-1),("seat",-1,21),("speech_left",0,10),("invite_left",0,10000),("rest_count",0,1e9),("social_cooldown",0,10000)):
             if key in a and not number(a[key],lo,hi):
                 return False
-        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","shadowbox","coach","spectate","lookaround","chat_wait","greet","breathe","arena_prepare"):
+        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","shadowbox","coach","spectate","lookaround","chat_wait","greet","breathe","arena_prepare","arena_watch"):
             return False
         if "speech" in a and (not isinstance(a["speech"],str) or len(a["speech"])>180):
             return False
@@ -282,10 +282,17 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
             return False
         if "arena_cooldown" in a and not number(a["arena_cooldown"],0,300):
             return False
+        for key,lo,hi in (("arena_ring",-1,1),("arena_seat",-1,9),("arena_pulse",-1,1e9),("arena_emote_left",0,3)):
+            if key in a and not number(a[key],lo,hi):
+                return False
+        if "arena_fighting" in a and type(a["arena_fighting"]) is not bool:
+            return False
+        if a.get("arena_emote","") not in ("","surprise","clap","cheer","raise","tense"):
+            return False
         life=a.get("life",{})
         if not isinstance(life,dict) or len(life)>16:
             return False
-        for key,lo,hi in (("rng",1,2147483646),("attempts",0,1e9),("breaks",0,1e9),("last_partner",-1,NPC_COUNT-1),("chat_turn",-1,4),("chat_count",0,1e9),("notice_left",0,10000),("look_left",0,10),("elapsed",0,100000),("observed",-1,NPC_COUNT-1),("next_comment",0,10000),("leisure_left",0,3),("record_before",0,1e7)):
+        for key,lo,hi in (("rng",1,2147483646),("attempts",0,1e9),("breaks",0,1e9),("last_partner",-1,NPC_COUNT-1),("chat_turn",-1,4),("chat_count",0,1e9),("notice_left",0,10000),("look_left",0,10),("elapsed",0,100000),("observed",-1,NPC_COUNT-1),("next_comment",0,10000),("leisure_left",0,3),("record_before",0,1e7),("training_left",0,10000)):
             if key in life and not number(life[key],lo,hi):
                 return False
         if life.get("look_role","") not in ("","solo","host","guest") or not isinstance(life.get("last_kind",""),str) or len(life.get("last_kind",""))>32:

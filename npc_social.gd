@@ -1,5 +1,6 @@
 extends RefCounted
 const Train = preload("res://npc_training.gd")
+const Origins = preload("res://npc_origins.gd")
 const Progress = preload("res://progression.gd")
 const Book = preload("res://record_book.gd")
 const CHARACTERS = ["Скромный и любознательный","Азартный и уверенный","Спокойный и методичный","Дисциплинированный и общительный","Дружелюбный и соревновательный"]
@@ -28,7 +29,9 @@ static func relationship(p: Dictionary,role: String) -> Dictionary:
 	return p.relations.get(role,p.relations["solo"])
 
 static func goal(p: Dictionary) -> Array:
-	var goals: Array=GOALS[int(p.style)]
+	var goals: Array=Origins.goals(p)
+	if goals.is_empty():
+		goals=GOALS[int(p.style)]
 	for item in goals:
 		if Progress.best(p.records,int(item[0]),float(item[1]))<float(item[2]):
 			return item
@@ -61,7 +64,7 @@ static func planned_exercise(p: Dictionary) -> int:
 static func activity_label(kind: String) -> String:
 	if kind=="arena_prepare":
 		return "Идёт на бой / ждёт соперника"
-	const EXTRA = {"stroll":"Гуляет","patrol":"Обходит квартал","stretch":"Растягивается","shadowbox":"Бой с тенью","coach":"Следит за техникой","spectate":"Наблюдает за подходом","lookaround":"Осматривается","chat_wait":"Ждёт собеседника","greet":"Здоровается","breathe":"Восстанавливает дыхание"}
+	const EXTRA = {"stroll":"Гуляет","patrol":"Обходит квартал","stretch":"Растягивается","shadowbox":"Бой с тенью","coach":"Следит за техникой","spectate":"Наблюдает за подходом","lookaround":"Осматривается","chat_wait":"Ждёт собеседника","greet":"Здоровается","breathe":"Восстанавливает дыхание","arena_watch":"Наблюдает за ареной"}
 	return str(LABELS.get(kind,EXTRA.get(kind,"Отдыхает")))
 
 static func apply_event(p: Dictionary,role: String,kind: String,ex: int=0,kg: float=0.0,grip: int=0,value: float=0.0) -> String:

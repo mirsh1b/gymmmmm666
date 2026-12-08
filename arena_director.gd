@@ -255,7 +255,12 @@ func clear_travel() -> void:
 	travel_left=0.0
 
 func plan_travel(pair: Array) -> bool:
+	if pair.size()!=2 or pair[0]==pair[1] or not travel_pair.is_empty():
+		return false
 	var crowd=game.npc_crowd
+	for id in pair:
+		if int(id)<0 or int(id)>=crowd.agents.size() or npc_slot(int(id))>=0:
+			return false
 	var targets: Array=[Vector3(-4.3,0,48),Vector3(-5.4,0,48)]
 	var paths: Array=[]
 	for i in range(2):
@@ -340,6 +345,8 @@ func update_audience() -> void:
 					if pulse!=int(a.get("arena_pulse",-1)) and int(slots[slot].get("event",0))>0:
 						a.arena_pulse=pulse
 						var event:=int(slots[slot].event)
+						if event==1 and float(a.get("arena_emote_left",0.0))>0.6:
+							continue
 						var choice: int=(i+pulse)%4
 						a.arena_emote= "surprise" if event==2 else ("clap" if event==3 else ["cheer","clap","raise","tense"][choice])
 						a.arena_emote_left=2.2
@@ -384,6 +391,19 @@ func update_audience() -> void:
 				break
 	audience_counts=[taken[0].size(),taken[1].size()]
 
+func upcoming_pair(roster: Array) -> Array:
+	var result: Array=[]
+	if game.npc_crowd.authority:
+		for id in travel_pair:
+			if int(id)<roster.size():
+				result.append(str(roster[int(id)].name))
+	elif online():
+		var checkpoint: Array=game.online_connection.npc_checkpoint
+		for i in range(mini(checkpoint.size(),roster.size())):
+			if str(checkpoint[i].get("social_kind",""))=="arena_prepare":
+				result.append(str(roster[i].name))
+	return result
+
 func update_proxies(dt: float) -> void:
 	var roster: Array=game.combat.roster()
 	var wanted: Dictionary={}
@@ -393,6 +413,10 @@ func update_proxies(dt: float) -> void:
 		var local: bool=str(s.get("owner",""))==role()
 		if s.is_empty():
 			signs[slot].text="РИНГ %d · СВОБОДЕН" % (slot+1)
+			if slot==free_slot():
+				var upcoming:=upcoming_pair(roster)
+				if upcoming.size()==2:
+					signs[slot].text+="\nСкоро: %s — %s"%[upcoming[0],upcoming[1]]
 			continue
 		var names: Array=[]
 		if str(s.kind)=="player":

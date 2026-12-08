@@ -3,6 +3,7 @@ extends RefCounted
 # come from completed units of the existing training simulation.
 const Train=preload("res://npc_training.gd")
 const Life=preload("res://npc_life.gd")
+const District=preload("res://district_map.gd")
 const KINDS=["cup","strong","rivalry","shared","record","district"]
 const TITLES={"cup":"Уличный кубок · бокс","strong":"Сильный атлет во дворе","rivalry":"Спор на арене","shared":"Совместная тренировка","record":"Вызов на рекорд","district":"Соревнование района · отжимания"}
 const PLACES=[Vector3(-2.2,0,2.8),Vector3(1.2,0,3.0),Vector3(5.5,0,2.1),Vector3(-2.1,0,-4.0)]
@@ -77,12 +78,20 @@ static func begin_sets(crowd: Node,e: Dictionary,kind: String,ids: Array) -> boo
 	for i in range(ids.size()):
 		var id:=int(ids[i])
 		var target: Vector3=crowd.safe_destination(PLACES[i])
+		if not Life.training_zone(District.zone_at(target)):
+			continue
 		var blocked:=false
 		for point in crowd.human_points.values():
 			if Vector3(point).distance_to(target)<1.6:
 				blocked=true
 		for j in range(crowd.agents.size()):
-			if j!=id and j not in ids and Vector3(crowd.agents[j].pos).distance_to(target)<1.45:
+			if j==id or j in ids:
+				continue
+			var other: Dictionary=crowd.agents[j]
+			var reserved_point: Vector3=other.pos
+			if str(other.phase)=="walk" and not other.path.is_empty():
+				reserved_point=other.path[-1]
+			if reserved_point.distance_to(target)<1.45 or Vector3(other.pos).distance_to(target)<1.45:
 				blocked=true
 				break
 		if blocked:
@@ -187,7 +196,7 @@ static func begin(crowd: Node,e: Dictionary,kind: String) -> bool:
 	var candidates: Array=[]
 	for point in crowd.human_points.values():
 		for id in pool(crowd,point,8.0):
-			if id not in candidates and Train.can_train(crowd.profiles[id],0,0.0):
+			if id not in candidates and Life.training_zone(District.zone_at(crowd.agents[id].pos)) and Train.can_train(crowd.profiles[id],0,0.0):
 				candidates.append(id)
 	if candidates.is_empty():
 		return false
