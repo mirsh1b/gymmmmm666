@@ -1,0 +1,28 @@
+name: Combat mocap source audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/combat_mocap_audit.py'
+      - '.github/workflows/combat-mocap-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch original CC BY archive
+        run: |
+          curl -fL --retry 1 --max-time 120 'https://accad.osu.edu/sites/accad.osu.edu/files/Male2_bvh.zip' -o /tmp/accad.zip
+          sha256sum /tmp/accad.zip
+      - name: Audit distinct BVH clips and skeleton
+        run: python3 tools/combat_mocap_audit.py /tmp/accad.zip /tmp/combat-mocap-manifest.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combat-mocap-manifest
+          path: /tmp/combat-mocap-manifest.json
+          if-no-files-found: ignore
