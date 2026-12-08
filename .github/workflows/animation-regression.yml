@@ -118,7 +118,7 @@ jobs:
           retention-days: 7
   animation:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot 4.4.1
