@@ -47,7 +47,7 @@ static func zone_kind(point: Vector3) -> String:
 	return "neutral"
 
 static func surface(p, x: float, z: float, w: float, d: float, color: Color, level: float = 0.008) -> void:
-	p.box(Vector3(x,level,z),Vector3(w,0.025,d),color,0.0,2)
+	p.surface_box(Vector3(x,level,z),Vector3(w,0.025,d),color,2)
 
 static func wall(p, x: float, z: float, w: float, d: float, h: float, color: Color) -> void:
 	var pos := Vector3(x,0,z)

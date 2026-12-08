@@ -191,6 +191,15 @@ func _run() -> void:
 	fighter.age=fighter.contact
 	var finish:=Pose.targets(fighter,0.0,0.0)
 	check(Vector3(finish.hands[1]).y<0.55,"Ground follow-up pose preserved")
+	for strike in range(3):
+		fighter.age=fighter.duration*float(F.FINISH_CUES[strike])
+		var sample:=Pose.targets(fighter,0.0,0.0)
+		var arm: int=1 if strike%2==0 else 0
+		check(Vector3(sample.hands[arm]).y<0.45,"Alternating ground contact")
+		check(Vector3(sample.hip).y<0.50,"Mount stays low")
+	fighter.age=fighter.duration
+	var stand:=Pose.targets(fighter,0.0,0.0)
+	check(Vector3(stand.hip).y>0.80,"Finisher returns to standing")
 	fighter.configure({})
 	for i in range(45):
 		Pose.pose(actor,fighter,muscles,3.0+float(i)/60.0,0.0,1.0/60.0,1.0,0.0)

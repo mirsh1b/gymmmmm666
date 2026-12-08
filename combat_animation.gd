@@ -118,6 +118,21 @@ static func guard_layer(p: Dictionary,weight: float) -> void:
 		gait.hand_axes[i]=Vector3(gait.hand_axes[i]).lerp(Vector3(-side*0.10,0.96,-0.26).normalized(),w).normalized()
 		gait.hand_palms[i]=Vector3(gait.hand_palms[i]).lerp(Vector3(-side*0.95,0.0,0.20),w).normalized()
 
+static func finish_pulse(t: float,peak: float) -> float:
+	return smoothstep(peak-0.063,peak,t)*(1.0-smoothstep(peak+0.009,peak+0.065,t))
+
+static func blend_pose_targets(a: Dictionary,b: Dictionary,w: float) -> Dictionary:
+	for key in ["hip","shoulder","head"]:
+		a[key]=Vector3(a[key]).lerp(Vector3(b[key]),w)
+	for key in ["knees","ankles","hands"]:
+		for n in range(2):
+			a[key][n]=Vector3(a[key][n]).lerp(Vector3(b[key][n]),w)
+	for n in range(2):
+		a.pitch[n]=lerpf(float(a.pitch[n]),float(b.pitch[n]),w)
+	a.twist=lerpf(float(a.twist),float(b.twist),w)
+	a.gait=blend_gait(a.gait,b.gait,w)
+	return a
+
 static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3.FORWARD,phase: float=0.0,guard_weight: float=-1.0) -> Dictionary:
 	var action: int=fighter.state
 	var p:=stance(clock,movement if action in [Fighter.IDLE,Fighter.DODGE] else 0.0,travel,phase)
@@ -154,22 +169,37 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 		p.knees[0]=Vector3(p.knees[0])+Vector3(-0.025,-0.035,-0.065)*envelope
 		p.knees[1]=Vector3(p.knees[1])+Vector3(0.035,-0.035,-0.06)*envelope
 	elif action==Fighter.FINISH:
-		# Dedicated crouched follow-up; time is tied to the existing action cue.
 		var t: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
-		var hit: float=clampf(fighter.contact/maxf(fighter.duration,0.001),0.1,0.85)
-		var crouch:=smoothstep(0.0,hit*0.72,t)*(1.0-smoothstep(hit+0.07,1.0,t))
-		var extension:=smoothstep(hit*0.46,hit,t)*(1.0-smoothstep(hit+0.04,0.87,t))
-		p.hip+=Vector3(-0.035,-0.36,-0.055)*crouch
-		p.shoulder+=Vector3(-0.025,-0.45,-0.25)*crouch
-		p.head+=Vector3(-0.025,-0.48,-0.31)*crouch
-		p.knees[0]=Vector3(p.knees[0])+Vector3(-0.065,-0.15,-0.15)*crouch
-		p.knees[1]=Vector3(p.knees[1])+Vector3(0.055,-0.16,-0.11)*crouch
-		p.hands[1]=Vector3(p.hands[1]).lerp(Vector3(0.29,1.02,-0.13),crouch).lerp(Vector3(0.04,0.32,-0.62),extension)
-		p.hands[0]=Vector3(p.hands[0]).lerp(Vector3(-0.19,0.89,-0.35),crouch)
-		p.twist+=0.38*extension
-		gait.pelvis_yaw+=0.22*extension
-		gait.arm_poles[1]=Vector3(gait.arm_poles[1]).lerp(Vector3(0.55,-0.32,0.50),crouch)
-		gait.hand_axes[1]=Vector3(gait.hand_axes[1]).lerp(Vector3(0,-0.80,-0.60),extension).normalized()
+		var mount: float=smoothstep(0.19,0.34,t)*(1.0-smoothstep(0.76,0.96,t))
+		var stepping: float=1.0-smoothstep(0.19,0.34,t) if t<0.34 else smoothstep(0.79,1.0,t)
+		var step_pose:=stance(clock,movement,travel,phase)
+		p=blend_pose_targets(p,step_pose,stepping)
+		gait=p.gait
+		# Wide kneeling mount, then alternating authored strike arcs.
+		p.hip=Vector3(p.hip).lerp(Vector3(0,0.43,0.11),mount)
+		p.shoulder=Vector3(p.shoulder).lerp(Vector3(0,0.74,-0.23),mount)
+		p.head=Vector3(p.head).lerp(Vector3(0,0.93,-0.43),mount)
+		for hand in range(2):
+			var side: float=-1.0 if hand==0 else 1.0
+			p.knees[hand]=Vector3(p.knees[hand]).lerp(Vector3(side*0.30,0.15,-0.07),mount)
+			p.ankles[hand]=Vector3(p.ankles[hand]).lerp(Vector3(side*0.29,0.09,0.37),mount)
+			p.pitch[hand]=lerpf(float(p.pitch[hand]),-0.18,mount)
+			gait.foot_yaws[hand]=lerpf(float(gait.foot_yaws[hand]),-side*0.18,mount)
+			p.hands[hand]=Vector3(p.hands[hand]).lerp(Vector3(side*0.20,0.76,-0.23),mount)
+			gait.arm_poles[hand]=Vector3(gait.arm_poles[hand]).lerp(Vector3(side*0.58,-0.35,0.40),mount)
+		for strike in range(3):
+			var peak: float=float(Fighter.FINISH_CUES[strike])
+			var arm: int=1 if strike%2==0 else 0
+			var side: float=-1.0 if arm==0 else 1.0
+			var chamber: float=smoothstep(peak-0.105,peak-0.065,t)*(1.0-smoothstep(peak-0.065,peak,t))
+			var impact: float=finish_pulse(t,peak)
+			p.hands[arm]=Vector3(p.hands[arm]).lerp(Vector3(side*0.30,0.98,-0.10),chamber*mount)
+			p.hands[arm]=Vector3(p.hands[arm]).lerp(Vector3(side*0.035,0.30,-0.52),impact*mount)
+			gait.hand_axes[arm]=Vector3(gait.hand_axes[arm]).lerp(Vector3(0,-0.88,-0.47),impact*mount).normalized()
+			p.shoulder+=Vector3(-side*0.035,-0.075,-0.06)*impact*mount
+			p.head+=Vector3(-side*0.028,-0.065,-0.04)*impact*mount
+			p.twist+=side*0.24*impact*mount
+			gait.pelvis_yaw+=side*0.10*impact*mount
 	elif action==Fighter.DODGE:
 		var t: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
 		var dip: float=smoothstep(0.0,0.19,t)*(1.0-smoothstep(0.58,1.0,t))
@@ -215,6 +245,14 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 # It never changes the collision test, range, damage, or fighter position.
 static func aim_strike(p: Dictionary,fighter,target: Vector3) -> void:
 	if not target.is_finite() or fighter.state not in [Fighter.QUICK,Fighter.HEAVY,Fighter.FINISH]:
+		return
+	if fighter.state==Fighter.FINISH:
+		var progress: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
+		for strike in range(3):
+			var weight: float=finish_pulse(progress,float(Fighter.FINISH_CUES[strike]))
+			var arm: int=1 if strike%2==0 else 0
+			var fist: Vector3=p.hands[arm]
+			p.hands[arm]=fist+(target-fist).limit_length(0.30)*weight
 		return
 	var t:=clip_time(fighter)
 	var w:=smoothstep(0.18,0.45,t)*(1.0-smoothstep(0.49,0.76,t))
@@ -467,7 +505,7 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 	var loaded: bool=is_instance_valid(model) and model.loaded
 	if loaded:
 		model.update_growth(muscles)
-		if attacking:
+		if attacking and fighter.state!=Fighter.FINISH:
 			var anchors: Array=actor.get_meta("boxing_anchors",[])
 			if anchors.size()==2:
 				for i in range(2):

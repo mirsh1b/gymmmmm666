@@ -1,0 +1,37 @@
+shader_type sky;
+uniform vec4 top_color : source_color = vec4(0.28,0.48,0.70,1.0);
+uniform vec4 horizon_color : source_color = vec4(0.78,0.84,0.89,1.0);
+uniform vec4 cloud_color : source_color = vec4(0.96,0.97,1.0,1.0);
+uniform float cloud_cover = 0.38;
+uniform float detail = 1.0;
+float hash21(vec2 p) {
+	vec3 q=fract(vec3(p.xyx)*0.1031);
+	q+=dot(q,q.yzx+33.33);
+	return fract((q.x+q.y)*q.z);
+}
+float noise2(vec2 p) {
+	vec2 i=floor(p), f=fract(p);
+	f=f*f*(3.0-2.0*f);
+	return mix(mix(hash21(i),hash21(i+vec2(1.0,0.0)),f.x),mix(hash21(i+vec2(0.0,1.0)),hash21(i+vec2(1.0)),f.x),f.y);
+}
+void sky() {
+	vec3 dir=normalize(EYEDIR);
+	float h=max(dir.y,0.0);
+	vec3 col=mix(horizon_color.rgb,top_color.rgb,pow(h,0.48));
+	if (dir.y<0.0) {
+		col=mix(horizon_color.rgb,horizon_color.rgb*0.63,smoothstep(0.0,0.7,-dir.y));
+	}
+	if (detail>0.0 && h>0.015) {
+		vec2 uv=dir.xz/(h+0.26)*2.1+vec2(5.2,9.3);
+		float n=noise2(uv)*0.58+noise2(uv*2.13)*0.28+noise2(uv*4.29)*0.14;
+		float cloud=smoothstep(1.0-cloud_cover,1.13-cloud_cover,n)*smoothstep(0.02,0.22,h);
+		col=mix(col,cloud_color.rgb*(0.80+0.20*n),cloud*0.87);
+	}
+	if (LIGHT0_ENABLED) {
+		float sun_dot=max(dot(dir,LIGHT0_DIRECTION),0.0);
+		float sun_glow=pow(sun_dot,36.0)*0.15*(1.0-cloud_cover);
+		float sun_disc=smoothstep(0.9996,0.99985,sun_dot)*(1.0-cloud_cover);
+		col+=LIGHT0_COLOR*(sun_glow+sun_disc*0.65);
+	}
+	COLOR=col;
+}

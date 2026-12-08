@@ -113,7 +113,7 @@ func _run() -> void:
 	if sprint_only:
 		growth = [0.5,0.5,0.5,0.5,0.5,0.5]
 		camera.size=2.55
-		var offset := Vector3(3.9,1.55,-1.7)
+		var offset := Vector3(4.0,1.48,-0.85)
 		camera.position=offset
 		camera.look_at(Vector3(0,0.94,0))
 		# Ground marks reveal movement speed relative to the world.

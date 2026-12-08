@@ -8,6 +8,9 @@ var rack_bars: Array[Node3D] = []
 const PlateLoad = preload("res://plate_load.gd")
 var rack_plates: Array = []
 var rack_stacks: Array = []
+var material_cache: Dictionary = {}
+var last_park_weather := -1
+var last_park_quality := -1
 
 var camera: Camera3D
 var yaw := 0.62
@@ -32,11 +35,15 @@ var previous_locker := false
 # A private sparring director owns the same camera while the fight is active.
 var combat_camera_active := false
 
-func material(color: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = 0.88
-	return m
+func material(color: Color,metal: float=0.0,rough: float=0.88) -> StandardMaterial3D:
+	var key: String="%s:%.2f:%.2f" % [color.to_html(),metal,rough]
+	if not material_cache.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		m.roughness = rough
+		m.metallic = metal
+		material_cache[key]=m
+	return material_cache[key]
 
 func box_at(p: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
@@ -56,9 +63,7 @@ func tube(a: Vector3, b: Vector3, radius: float, color: Color) -> void:
 	mesh.height = a.distance_to(b)
 	mesh.radial_segments = 20
 	node.mesh = mesh
-	var finish := material(color)
-	finish.metallic = 0.35
-	finish.roughness = 0.46
+	var finish := material(color,0.35,0.40)
 	node.material_override = finish
 	add_child(node)
 	node.position = (a + b) * 0.5
@@ -76,7 +81,7 @@ func _ready() -> void:
 	env.environment = e
 	add_child(env)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-35, -38, 0)
+	sun.rotation_degrees = Vector3(-39, -38, 0)
 	sun.light_color = Color("#ffe4c5")
 	sun.light_energy = 1.35
 	sun.shadow_enabled = true
@@ -103,17 +108,23 @@ func _ready() -> void:
 	weather = VisualWeather.new()
 	add_child(weather)
 	weather.setup(e, sun, ground, court)
-	weather.register_surface(second_court, Color("#42484a"), 1.0)
+	weather.register_surface(second_court, Color("#414a47"), 1.0,1)
 	for walkway in park.paths:
-		weather.register_surface(walkway, Color("#96968b"), 1.0)
+		weather.register_surface(walkway, Color("#a6a397"), 1.0,2)
 	weather.apply_visuals()
+	park.set_visuals(weather.quality,weather.mode)
 
 func build_equipment_row(offset: Vector3, row: int) -> void:
-	var steel := Color("#d6b468")
-	var posts := Color("#37556a")
+	var steel := Color("#d1ac61")
+	var posts := Color("#304b5a")
 	for x in [-1.22, 1.22]:
 		tube(offset + Vector3(x, 0, 0), offset + Vector3(x, 2.75, 0), 0.075, posts)
 		box_at(offset + Vector3(x, 0.04, 0), Vector3(0.32, 0.08, 0.32), Color("#717b7f"))
+		# Small end caps and anchor fasteners, outside the usable bar surface.
+		tube(offset+Vector3(x,2.75,0),offset+Vector3(x,2.79,0),0.078,Color("#26383f"))
+		for dx in [-0.105,0.105]:
+			for dz in [-0.105,0.105]:
+				tube(offset+Vector3(x+dx,0.081,dz),offset+Vector3(x+dx,0.103,dz),0.018,Color("#b5bcc0"))
 	tube(offset + Vector3(-1.22, 2.65, 0), offset + Vector3(1.22, 2.65, 0), 0.034, steel)
 	for x in [2.4, 3.1]:
 		for z in [-0.8, 0.9]:
@@ -141,7 +152,7 @@ func build_equipment_row(offset: Vector3, row: int) -> void:
 	rod_mesh.height = PlateLoad.BAR_LENGTH
 	rod.mesh = rod_mesh
 	rod.rotation_degrees.z = 90
-	rod.material_override = material(Color("#cbd2d5"))
+	rod.material_override = material(Color("#cbd2d5"),0.72,0.30)
 	bar_rack.add_child(rod)
 	var stack_nodes: Array = []
 	for side in range(2):
@@ -167,7 +178,10 @@ func _process(delta: float) -> void:
 		_update_camera(1.0 - exp(-delta * 7.0))
 	if is_instance_valid(weather):
 		weather.follow(target)
-		park.set_quality(weather.quality)
+		if last_park_quality!=weather.quality or last_park_weather!=weather.mode:
+			last_park_quality=weather.quality
+			last_park_weather=weather.mode
+			park.set_visuals(last_park_quality,last_park_weather)
 
 func set_camera_context(mounted: bool, ex: int) -> void:
 	if camera_mounted != mounted or camera_exercise != ex:

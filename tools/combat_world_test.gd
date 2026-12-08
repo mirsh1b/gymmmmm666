@@ -90,10 +90,34 @@ func _run() -> void:
 			for point in rag.points:
 				check(Vector3(point).is_finite() and Vector3(point).y>=0.025,"Ragdoll stays above floor")
 			check(g.combat.opponent.last_pose.head.y<0.45,"Knockdown collapses")
+			# Play the actual F sequence, including approach, cosmetic contacts,
+			# single damage event and recovery. Position the player within the
+			# pre-existing follow-up range using the actual fallen hip.
+			var grounded: Vector3=g.combat.opponent.to_global(Vector3(g.combat.opponent.last_pose.hip))
+			var start: Vector3=grounded+Vector3(-0.65,0,0)
+			start.y=g.combat.center.y
+			g.athlete.position=start
+			g.combat.player.configure({})
 			g.combat.enemy.health=10.0
-			g.combat.attack(g.combat.player,g.combat.enemy,g.athlete,g.combat.opponent,Fighter.FINISH,true)
+			g.combat.requested=Fighter.FINISH
+			var contact_count: int=int(g.combat.fight_audio.events.get("heavy",0))
+			var hit_count: int=g.combat.player.hits
+			var lowest: float=INF
+			var blood_seen: bool=false
+			for i in range(210):
+				g.combat.step(1.0/60.0)
+				lowest=minf(lowest,float(g.athlete.last_pose.hip.y))
+				for droplet in g.combat.effects.droplets:
+					blood_seen=blood_seen or bool(droplet.blood)
+				if not g.combat.result.is_empty():
+					break
+			check(g.combat.enemy.state==Fighter.KO,"F sequence resolves downed opponent")
+			check(g.combat.player.hits==hit_count+1,"Finisher damage emitted exactly once")
+			check(int(g.combat.fight_audio.events.get("heavy",0))>=contact_count+2,"Two additional cosmetic contacts")
+			check(lowest<0.65 and blood_seen,"Mount and blood burst rendered")
+			check(g.combat.player.state==Fighter.IDLE,"Sequence recovers before round result")
 			# Reset the fixture for the existing standing KO regression.
-			check(g.combat.enemy.state==Fighter.KO or g.combat.ground_distance(g.athlete,g.combat.opponent)>1.05,"Follow-up resolves against a downed fighter only in reach")
+			g.combat.player.configure({})
 			g.combat.opponent.remove_meta("combat_ragdoll")
 			g.combat.enemy.configure({})
 			g.combat.result=""

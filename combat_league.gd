@@ -187,8 +187,10 @@ static func npc_result(a: int,b: int,roster: Array,seed_value: int) -> int:
 			fa.ko_landed=true
 		if fb.state==Fighter.DOWN and fb.age>0.76:
 			fb.ko_landed=true
-		var sa:=fa.tick(dt)
-		var sb:=fb.tick(dt)
+		var hold_a:=fb.state==Fighter.FINISH and fa.state==Fighter.DOWN
+		var hold_b:=fa.state==Fighter.FINISH and fb.state==Fighter.DOWN
+		var sa:=Fighter.IDLE if hold_a else fa.tick(dt)
+		var sb:=Fighter.IDLE if hold_b else fb.tick(dt)
 		if sa!=Fighter.IDLE and x.distance_to(y)<=(1.05 if sa==Fighter.FINISH else 1.30 if sa==Fighter.QUICK else 1.42):
 			var out:=fb.receive_finish(fa.attack_damage(sa)) if sa==Fighter.FINISH else fb.receive(fa.attack_damage(sa),sa==Fighter.HEAVY)
 			if out in ["hit","ko","down","ground_hit"]:
@@ -231,6 +233,8 @@ func advance_cup(outcome: String, roster: Array) -> void:
 		var winner:=npc_result(a,b,roster,serial*1009+int(tournament.stage)*71+i)
 		next.append(winner)
 		tournament.log.append("%s · %s — %s: %s" % [stage_name(),names(roster,a),names(roster,b),names(roster,winner)])
+	while tournament.log.size()>20:
+		tournament.log.pop_front()
 	tournament.ids=next
 	tournament.stage=int(tournament.stage)+1
 	if int(tournament.stage)==2:
