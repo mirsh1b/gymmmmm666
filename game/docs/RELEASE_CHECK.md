@@ -3,10 +3,12 @@
 Из корня исходного проекта запустить `Проверить игру.bat`. Требуется установленный Godot 4.4.1+; если команда godot отсутствует в PATH, передать путь к консольному exe:
 
 ```powershell
-.\tools\release_check.ps1 -Godot "C:\Godot\Godot_v4.4.1-stable_win64_console.exe"
+.\game\tools\release_check.ps1 -Godot "C:\Godot\Godot_v4.4.1-stable_win64_console.exe"
 ```
 
-Можно добавить `-AnimationOnly` для ускоренной проверки анимаций. Полный режим импортирует проект и последовательно запускает все `tools/*_test.gd`; зависшие процессы ограничены тайм-аутом. Журналы и summary.txt сохраняются в %TEMP%\Dvor-release-tests-*. Это автоматические headless-проверки, не визуальная оценка. Перед прогоном рекомендуется сделать резервную копию сохранений и закрыть игру.
+Можно добавить `-AnimationOnly` для ускоренной проверки анимаций. При наличии Python 3.11+ полный режим проверяет статические ссылки и синтаксис Python, создаёт временную копию Godot-проекта с отдельным `user://`, компилирует все GDScript-файлы, запускает все `tools/*_test.gd` и проверяет запуск. При установленном aiohttp выполняются также сетевые тесты. Без Python доступен прежний Godot-only режим. Журналы и `summary.json` (или `summary.txt` для старого режима) сохраняются в `%TEMP%\Dvor-release-tests-*`. Это автоматические headless-проверки, не визуальная оценка. Перед прогоном закройте игру.
+
+Отдельный статический аудит без Godot: `py -3 game/tools/project_audit.py`. Полный прямой запуск: `py -3 game/tools/project_audit.py --godot "C:\Godot\Godot_v4.4.1-stable_win64_console.exe" --network`. Сетевому набору требуется `py -3 -m pip install -r game/online/requirements.txt`.
 
 ## Ручная проверка Forward+ (F5)
 

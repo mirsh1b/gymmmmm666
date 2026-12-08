@@ -1,5 +1,10 @@
 name: Release 2.0 regression gate
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'game/**'
+      - '.github/workflows/release-regression.yml'
   pull_request:
     paths:
       - '**.gd'
@@ -9,17 +14,20 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: release-audit-${{ github.ref }}
+  cancel-in-progress: true
 defaults:
   run:
     working-directory: game
 jobs:
   godot:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        group: [world, movement, combat, progression]
+        group: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot 4.4.1
@@ -28,31 +36,11 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp/godot
           chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
-      - name: Import project
-        run: |
-          set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
-      - name: Run regression group
+      - name: Compile every script and run all discovered regressions
         env:
           GROUP: ${{ matrix.group }}
         run: |
-          set -o pipefail
-          mkdir -p /tmp/release-logs
-          case "$GROUP" in
-            world) scripts="startup_test park_test station_test district_population_test npc_test npc_life_test arena_test wardrobe_test graphics_test weather_test visual_audio_test optimization_test";;
-            movement) scripts="smoke_test animation_test exercise_motion_test walk_style_test muscle_tissue_test performance_test";;
-            combat) scripts="combat_test combat_ai_test combat_contact_test combat_contact_rig_test combat_animation_test combat_mocap_test combat_world_test combat_league_test";;
-            progression) scripts="gameplay_test training_balance_test progression_test save_slots_test online_client_test release_soak_test journal_test";;
-          esac
-          failed=0
-          for script in $scripts; do
-            echo "::group::$script"
-            timeout 100s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/release-logs/$script.log" || failed=1
-            if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/release-logs/$script.log"; then failed=1; fi
-            echo "::endgroup::"
-          done
-          exit "$failed"
+          python3 tools/project_audit.py --godot Godot_v4.4.1-stable_linux.x86_64 --shard "$GROUP" --shards 4 --logs /tmp/release-logs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -68,4 +56,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r online/requirements.txt
-      - run: cd online && python -m unittest -v test_host test_arena
+      - run: python tools/project_audit.py --network --logs /tmp/network-logs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-network-logs
+          path: /tmp/network-logs/
