@@ -1,12 +1,15 @@
 extends Node
 const Game = preload("res://game.gd")
 const SaveMenu = preload("res://save_menu.gd")
+const Slots = preload("res://save_slots.gd")
 var menu: SaveMenu
 var game: Game
 var starting := false
+var store: Slots = Slots.new()
 
 func _ready() -> void:
 	menu = SaveMenu.new()
+	menu.store = store
 	menu.slot_selected.connect(start_slot)
 	add_child(menu)
 
