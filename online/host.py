@@ -302,11 +302,13 @@ def valid_gang(g):
     leaders=g["leaders"]
     if not isinstance(leaders,list) or len(leaders)!=2 or any(not isinstance(r,str) or (r and (r not in members or members[r]["team"]!=i)) for i,r in enumerate(leaders)):
         return False
-    if g["kind"] not in ("","training","contest") or g["request"] not in ("","training","contest") or not number(g["next"],0,600) or not number(g["left"],0,600) or not number(g["serial"],0,1e9) or not number(g["zone"],0,2) or int(g["zone"])!=g["zone"] or not number(g["request_team"],-1,1) or int(g["request_team"])!=g["request_team"] or not isinstance(g["line"],str) or len(g["line"])>220:
+    if g["kind"] not in ("","training","contest","gather","battle") or g["request"] not in ("","training","contest") or not number(g["next"],0,600) or not number(g["left"],0,600) or not number(g["serial"],0,1e9) or not number(g["zone"],0,2) or int(g["zone"])!=g["zone"] or not number(g["request_team"],-1,1) or int(g["request_team"])!=g["request_team"] or not isinstance(g["line"],str) or len(g["line"])>220:
         return False
     ids,scores=g["ids"],g["scores"]
-    if not isinstance(ids,list) or not isinstance(scores,list) or len(ids)>4 or len(scores)>2 or not all(number(i,0,NPC_COUNT-1) and int(i)==i for i in ids) or len(set(ids))!=len(ids) or not all(number(v,-1,1) and int(v)==v for v in scores):
+    if not isinstance(ids,list) or not isinstance(scores,list) or len(ids)>10 or len(scores)>2 or not all(number(i,0,NPC_COUNT-1) and int(i)==i for i in ids) or len(set(ids))!=len(ids) or not all(number(v,-1,1) and int(v)==v for v in scores):
         return False
+    if g["kind"] in ("gather","battle"):
+        return len(ids)==10 and not scores
     return (len(ids)==4 and len(scores)==2) if g["kind"]=="contest" else not ids and not scores
 
 
@@ -360,6 +362,17 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
             return False
         gang=a.get("gang_state")
         if gang is not None and not valid_gang(gang):
+            return False
+        frame=a.get("gang_frame")
+        if frame is not None:
+            if gang is None or gang["kind"]!="battle" or not isinstance(frame,list) or len(frame)!=10:
+                return False
+            for f,id in zip(frame,gang["ids"]):
+                if not isinstance(f,list) or len(f)!=12 or f[0]!=id or not number(f[1],-38,38) or not number(f[2],40,56) or not number(f[3],-3.15,3.15) or not number(f[4],0,1):
+                    return False
+                if not isinstance(f[5],list) or len(f[5]) not in (30,54,63) or not all(number(v,-4,4) for v in f[5]) or not isinstance(f[6],list) or len(f[6])!=6 or not all(number(v,0,1.6) for v in f[6]) or not number(f[7],0,20) or type(f[8]) is not list or clean_outfit(f[8])!=f[8] or not valid_face_damage(f[9]) or not valid_height(f[10]) or not valid_physique_packet(f[11]):
+                    return False
+        if "gang_fighting" in a and type(a["gang_fighting"]) is not bool:
             return False
         event=a.get("district_event")
         if event is not None:

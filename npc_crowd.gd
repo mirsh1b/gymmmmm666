@@ -11,6 +11,9 @@ const Events = preload("res://district_events.gd")
 const Gangs = preload("res://gang_system.gd")
 var event_banner: Label
 var gang_signs: Array[Label3D]=[]
+var gang_bout: RefCounted
+var gang_proxies: Dictionary={}
+const GangBattle=preload("res://gang_battle.gd")
 var human_points: Dictionary = {}
 var notice_clock := 0.0
 var traffic_clock := 0.0
@@ -174,6 +177,10 @@ func become_authority(saved: Array, checkpoint: Array = []) -> void:
 		p.physique=Physique.clean(p.get("physique",{}),p.growth,i)
 		p.local_pump=Physique.clean_pump(p.get("local_pump",[]))
 		Social.migrate(p)
+	Gangs.assign(profiles)
+	if gang_bout!=null:
+		gang_bout.dispose()
+		gang_bout=null
 	agents.clear()
 	for i in range(COUNT):
 		var spawn: Vector3 = SPAWNS[i] if i<5 else home_point(i,false)
@@ -207,6 +214,7 @@ func checkpoint_data() -> Array:
 		a.path=path
 	if not result.is_empty():
 		result[0]["duel_state"]=world_duel.duplicate(true)
+		if gang_bout!=null: result[0]["gang_frame"]=gang_bout.frame()
 	return result
 
 func decode_vector(v: Array) -> Vector3:
@@ -1182,6 +1190,8 @@ func simulate(dt: float, humans: Array) -> void:
 	for i in range(agents.size()):
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
+		if bool(a.get("gang_fighting",false)):
+			continue
 		if float(a.get("conflict_cooldown",0.0))>0.0:
 			a.conflict_cooldown=maxf(0.0,float(a.conflict_cooldown)-dt)
 		if float(a.get("arena_cooldown",0.0))>0.0:
@@ -1386,6 +1396,10 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			if not actors[i].has_meta("cosmetic_records") or int(actors[i].get_meta("cosmetic_records")) != signature:
 				actors[i].set_meta("cosmetic_records",signature)
 				actors[i].set_outfit(Cosmetics.npc_outfit(p))
+		if bool(social_state.get("gang_fighting",false)):
+			actors[i].hide()
+		elif not is_instance_valid(owner_game) or not "arena" in owner_game or not is_instance_valid(owner_game.arena) or owner_game.arena.npc_slot(i)<0:
+			actors[i].show()
 		if is_instance_valid(owner_game) and is_instance_valid(owner_game.athlete):
 			var distance: float = actors[i].position.distance_to(owner_game.athlete.position)
 			# Only visual skeleton work is throttled. All 30 agents simulate at MAX_STEP.
@@ -1473,6 +1487,7 @@ func refresh_event_banner() -> void:
 
 func step(dt: float, humans: Array) -> void:
 	refresh_event_banner()
+	update_gang_proxies(dt)
 	if online:
 		var pending_before: float=duel_pending
 		duel_pending=maxf(0.0,duel_pending-dt)
@@ -1659,7 +1674,7 @@ func start_world_duel(i: int,ex: int,kg: float,humans: Array,shared: bool,partic
 	if ex!=6 and kg!=0.0:
 		return "В этом соревновании используется собственный вес."
 	var a: Dictionary=agents[i]
-	if Events.reserved(self,i):
+	if Events.reserved(self,i) or Gangs.reserved(self,i):
 		return "Сейчас я участвую в районном соревновании."
 	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","") in ["sit","arena_prepare","argument"]:
 		return "Я сейчас в подходе. Давай после него!"
@@ -1766,3 +1781,40 @@ func cancel_world_duel() -> void:
 			a.timer=2.0
 		elif str(a.phase) in ["mount","train"]:
 			finish(i)
+
+func update_gang_proxies(dt:float)->void:
+	var frame:Array=[]
+	if online and not authority and is_instance_valid(owner_game.online_connection) and owner_game.online_connection.ready_online:
+		var cp:Array=owner_game.online_connection.npc_checkpoint
+		if cp.size()==COUNT and cp[0].get("gang_state",{}).get("kind","")=="battle":
+			frame=cp[0].get("gang_frame",[])
+	var wanted:Dictionary={}
+	for f in frame:
+		var id:int=f[0]
+		wanted[id]=true
+		if not gang_proxies.has(id):
+			var a:=preload("res://athlete.gd").new()
+			add_child(a)
+			a.position=Vector3(float(f[1]),0,float(f[2]))
+			a.rotation.y=float(f[3])
+			a.set_height_cm(f[10])
+			a.anatomical_model.set_face_identity(id)
+			a.anatomical_model.set_hairstyle(int(f[7]))
+			a.anatomical_model.set_outfit(f[8])
+			a.walk(0.0,0.0,f[6])
+			gang_proxies[id]=a
+		var actor:Node3D=gang_proxies[id]
+		actor.anatomical_model.set_face_damage(f[9])
+		actor.anatomical_model.set_physique_packet(f[11],f[6],id)
+		var k:=1.0-exp(-dt*17.0)
+		actor.position=actor.position.lerp(Vector3(float(f[1]),0,float(f[2])),k)
+		actor.rotation.y=lerp_angle(actor.rotation.y,float(f[3]),k)
+		var pose:=ArenaWire.unpack(f[5])
+		var blended:Dictionary=actor.blend_targets(actor.last_pose,pose,k)
+		blended.gait=ArenaWire.blend_gait(actor.last_pose.get("gait",{}),pose.get("gait",{}),k)
+		actor.draw_targets(blended,f[6],-1,0,0.0)
+	for id in gang_proxies.keys():
+		if not wanted.has(id):
+			gang_proxies[id].hide()
+			gang_proxies[id].queue_free()
+			gang_proxies.erase(id)

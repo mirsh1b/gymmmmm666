@@ -14,7 +14,7 @@ func _run()->void:
 	var s:=G.state(c)
 	var w:=G.roster(c.profiles,0)
 	var e:=G.roster(c.profiles,1)
-	check(w.size()==3 and e.size()==3,"Three permanent members per team")
+	check(w.size()==5 and e.size()==5,"Five permanent members per team")
 	check(G.owner(s,0)==0 and G.owner(s,1)==-1 and G.owner(s,2)==1,"Starting territories")
 	var id:int=w[0]
 	var point:Vector3=c.agents[id].pos
@@ -36,16 +36,28 @@ func _run()->void:
 	check(G.rank(s,"host")==0,"Independent role")
 	G.action(c,"solo","gang_contest",id,point)
 	check(s.request=="contest","Leader schedules territory match")
-	s.kind="contest"
+	s.kind="battle"
 	s.zone=1
-	s.ids=[w[0],w[1],e[0],e[1]]
-	s.scores=[-1.0,-1.0]
+	s.ids=w+e
+	s.scores=[]
 	G.record_bout(c,[w[0],e[0]],int(e[0]))
-	check(G.owner(s,1)==-1,"Single result not enough")
-	G.record_bout(c,[w[0],e[0]],int(e[0]))
-	check(float(s.scores[1])<0.0,"Duplicate result rejected")
-	G.record_bout(c,[w[1],e[1]],int(e[1]))
-	check(G.owner(s,1)==1 and s.kind=="","Real series shifts ownership")
+	check(G.owner(s,1)==-1,"Individual fight cannot transfer territory")
+	var b:=preload("res://gang_battle.gd").new()
+	root.add_child(c)
+	b.setup(c,c.profiles,s.ids,Vector3(-22,0,48),1234)
+	check(b.actors.size()==10 and b.alive(0)==5 and b.alive(1)==5,"Ten concurrent fighters")
+	for i in range(60):
+		b.step(1.0/60.0)
+	check(b.frame().size()==10 and b.clock>0.9,"One real simultaneous simulation")
+	for i in range(5):
+		b.fighters[i].state=preload("res://combat_fighter.gd").KO
+		b.fighters[i].health=0.0
+	b.step(1.0/60.0)
+	check(b.winner==1,"Team eliminated")
+	b.dispose()
+	G.shift(s,1,1,45.0)
+	G.finish(s,"Result")
+	check(G.owner(s,1)==1,"Team result shifts territory")
 	var restored:=Crowd.new()
 	restored.become_authority(JSON.parse_string(JSON.stringify(c.profiles)),JSON.parse_string(JSON.stringify(c.checkpoint_data())))
 	var saved:=G.state(restored)
