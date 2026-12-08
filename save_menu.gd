@@ -101,7 +101,7 @@ func body_mass(data: Dictionary) -> float:
 			value = float(growth[i])
 		elif strength is Array and strength.size() == 6:
 			value = (float(strength[i]) - 30.0) / 110.0
-		sum += clampf(value, 0.0, 1.0) * float(weights[i])
+		sum += clampf(value, 0.0, 1.6) * float(weights[i])
 	return 50.0 + sum * 50.0
 
 func refresh() -> void:

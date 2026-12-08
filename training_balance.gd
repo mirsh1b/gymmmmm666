@@ -2,6 +2,16 @@ extends RefCounted
 # Compressed training adaptation for a game, not a medical model.
 # Progress is earned from clean, local workload rather than elapsed time,
 # level points or the number of times "finish set" is pressed.
+const MAX_GROWTH=1.6
+const MAX_BODY_MASS=130.0
+const MASS_WEIGHTS=[0.23,0.20,0.15,0.11,0.13,0.18]
+
+static func body_mass(growth: Array) -> float:
+	var sum:=0.0
+	for i in range(mini(6,growth.size())):
+		sum+=clampf(float(growth[i]),0.0,MAX_GROWTH)*float(MASS_WEIGHTS[i])
+	return minf(MAX_BODY_MASS,50.0+50.0*sum)
+
 const BASE_STRENGTH = [32.0, 30.0, 28.0, 30.0, 28.0, 30.0]
 const BASE_ENDURANCE = [32.0, 42.0, 32.0, 32.0, 42.0, 26.0]
 
@@ -36,7 +46,10 @@ static func endurance_gain(current: float, base: float, dose: float) -> float:
 	return maxf(dose, 0.0) * (0.012 + 0.060 / (1.0 + progress / 30.0))*late_progress_factor(progress,0.18)
 
 static func muscle_gain(current: float, dose: float) -> float:
-	return maxf(dose, 0.0) * 0.00016 * pow(maxf(1.0 - current, 0.0), 0.85)
+	var reserve:=maxf(0.0,1.0-current/MAX_GROWTH)
+	# Preserve the old beginner rate; late bodybuilding requires sustained work.
+	var rate:=lerpf(0.00016,0.00011,smoothstep(0.6,1.25,current))
+	return maxf(dose,0.0)*rate*pow(reserve,0.85)
 
 static func attribute_gain(current: float, base: float, dose: float, rate: float, scale: float) -> float:
 	var progress: float=maxf(current-base,0.0)

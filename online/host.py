@@ -103,7 +103,7 @@ def valid_height(value: object) -> bool:
 
 
 def valid_physique(p: object) -> bool:
-    return isinstance(p,dict) and set(p)=={"tone","fat","groups"} and number(p["tone"],0,7) and int(p["tone"])==p["tone"] and number(p["fat"],9,28) and isinstance(p["groups"],list) and len(p["groups"])==16 and all(number(v,0,1) for v in p["groups"])
+    return isinstance(p,dict) and set(p)=={"tone","fat","groups"} and number(p["tone"],0,7) and int(p["tone"])==p["tone"] and number(p["fat"],9,28) and isinstance(p["groups"],list) and len(p["groups"])==16 and all(number(v,0,1.6) for v in p["groups"])
 
 
 def valid_physique_packet(p: object) -> bool:
@@ -186,7 +186,7 @@ def clean_state(s: object) -> list | None:
         if int(s[i]) != s[i]:
             return None
     growth = s[13]
-    if not isinstance(growth, list) or len(growth) != 6 or not all(number(v, 0, 1) for v in growth):
+    if not isinstance(growth, list) or len(growth) != 6 or not all(number(v, 0, 1.6) for v in growth):
         return None
     return s
 
@@ -201,7 +201,7 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
             return False
         for key in ("strength", "endurance", "growth", "fatigue", "recent"):
             a = p.get(key)
-            limit = 1 if key == "growth" else 100 if key == "fatigue" else 48 if key == "recent" else 1e6
+            limit = 1.6 if key == "growth" else 100 if key == "fatigue" else 48 if key == "recent" else 1e6
             if not isinstance(a, list) or len(a) != 6 or not all(number(v, 0, limit) for v in a):
                 return False
         for key in ("grip", "grip_endurance", "grip_fatigue", "power", "training", "cursor", "sets", "hair"):

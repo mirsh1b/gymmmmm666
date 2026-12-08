@@ -53,6 +53,29 @@ func _run() -> void:
 	a.pose(0,1.0,0.0,1.0,0.0,g)
 	check(float(model.muscle_flex[11])>straight,"Biceps flex on actual pullup")
 	check(model.last_target_errors[0]<0.04 and model.last_target_errors[1]<0.04,"Grip remains stable")
+	var maxed: Array=[1.6,1.6,1.6,1.6,1.6,1.6]
+	var previous: Array=[1.0,1.0,1.0,1.0,1.0,1.0]
+	check(is_equal_approx(P.Balance.body_mass(previous),100.0),"Existing 100 kg saves keep mass")
+	check(is_equal_approx(P.Balance.body_mass(maxed),130.0),"New max mass is 130")
+	check(P.Balance.muscle_gain(1.0,10)>0.0 and P.Balance.muscle_gain(1.6,10)==0.0,"Progress continues past legacy cap")
+	a.set_height_cm(167)
+	b.set_height_cm(190)
+	a.walk(0.0,0.0,maxed)
+	b.walk(0.0,0.0,maxed)
+	check(model.density_radius()>other.density_radius(),"Shorter athlete has larger local muscle cross section")
+	check(model.body.mesh!=other.body.mesh,"Mesh cache separates statures")
+	check(model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()==model.base_vertices.size(),"Elite morph preserves topology")
+	check(model.rig.get_bone_count()==old_rig,"Elite morph preserves skeleton")
+	var elite_physique:=P.clean({},maxed)
+	check(is_equal_approx(float(elite_physique.groups[0]),1.6),"Elite muscle channels preserved")
+	model.set_physique(elite_physique,maxed)
+	for i in range(40):
+		a.pose(0,1.0,0.0,1.0,30.0,maxed)
+	check(model.muscle_activation[11]>0.05 and model.muscle_activation[11]<=1.0,"Loaded muscle contraction")
+	var flexed: float=model.muscle_activation[11]
+	for i in range(60):
+		a.walk(1.0/60.0,0.0,maxed)
+	check(model.muscle_activation[11]<flexed,"Muscle relaxes after loading")
 	print("Anatomical body failures: ",failures)
 	a.queue_free()
 	b.queue_free()

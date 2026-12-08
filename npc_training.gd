@@ -29,11 +29,7 @@ static func create_roster() -> Array:
 	return result
 
 static func mass(p: Dictionary) -> float:
-	var fractions := [0.23,0.20,0.15,0.11,0.13,0.18]
-	var sum := 0.0
-	for i in range(6):
-		sum += float(p.growth[i])*float(fractions[i])
-	return 50.0+50.0*clampf(sum,0.0,1.0)
+	return Balance.body_mass(p.growth)
 
 # Legacy NPC saves keep all earned statistics. New fields start at zero.
 static func migrate(p: Dictionary) -> void:
@@ -296,7 +292,7 @@ static func apply_earned(p: Dictionary,a: Dictionary) -> void:
 	for i in range(6):
 		p.strength[i]+=Balance.strength_gain(float(p.strength[i]),float(Balance.BASE_STRENGTH[i]),float(a.earned_s[i]))
 		p.endurance[i]+=Balance.endurance_gain(float(p.endurance[i]),float(Balance.BASE_ENDURANCE[i]),float(a.earned_e[i]))
-		p.growth[i]=minf(1.0,float(p.growth[i])+Balance.muscle_gain(float(p.growth[i]),float(a.earned_g[i])))
+		p.growth[i]=minf(Balance.MAX_GROWTH,float(p.growth[i])+Balance.muscle_gain(float(p.growth[i]),float(a.earned_g[i])))
 	p.grip+=Balance.attribute_gain(float(p.grip),WorkoutPerformance.BASE_GRIP,float(a.earned_grip),0.14,50.0)
 	p.grip_endurance+=Balance.attribute_gain(float(p.grip_endurance),WorkoutPerformance.BASE_GRIP_ENDURANCE,float(a.earned_grip),0.12,45.0)
 	p.power+=Balance.attribute_gain(float(p.power),WorkoutPerformance.BASE_POWER,float(a.earned_power),0.13,35.0)

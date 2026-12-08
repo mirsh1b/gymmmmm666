@@ -64,7 +64,7 @@ void vertex() {
 	float soft=adipose*(waist*0.014+pec*0.005+thigh*0.006);
 	float exposed=1.0-smoothstep(1.50,1.56,y);
 	if (pants && y<0.80) exposed=0.0;
-	VERTEX+=NORMAL*clamp(volume+soft,-0.006,0.026)*exposed*COLOR.a;
+	VERTEX+=NORMAL*clamp(volume+soft,-0.006,0.040)*exposed*COLOR.a;
 }
 
 float bell(float x, float center, float width) {
@@ -145,7 +145,8 @@ void fragment() {
 	float z = p.z;
 	float maturity = smoothstep(0.10,0.85,local_growth);
 	float leanness=1.0-smoothstep(11.0,28.0,body_fat);
-	float defined = smoothstep(0.08,0.78,local_growth)*(0.35+0.65*leanness);
+	float elite = smoothstep(0.85,1.60,local_growth);
+	float defined = smoothstep(0.08,0.78,local_growth)*(0.35+0.65*leanness)*(1.0+elite*0.60);
 	vec3 skin = clamp(COLOR.rgb*skin_filter,vec3(0.0),vec3(1.0));
 	float mottling=sin(p.x*49.0+sin(p.y*37.0))*sin(p.z*58.0+p.y*22.0);
 	float redness=region_bell(y,1.40,0.18)*region_bell(x,0.20,0.10);
@@ -157,8 +158,18 @@ void fragment() {
 	float visible_pump = pump*smoothstep(0.05,0.60,local_growth);
 	if (detail_level > 0) {
 		float valley = muscle_valleys(p)*defined;
-		skin *= 1.0-valley*(detail_level==1 ? 0.13 : 0.21);
-		height_field -= valley*0.0048;
+		skin *= 1.0-clamp(valley*(detail_level==1 ? 0.13 : 0.21),0.0,0.40);
+		height_field -= valley*(0.0048+elite*0.0032);
+		// Fine striation on developed deltoids/pecs, distance-filtered.
+		if (detail_level>=2) {
+			float front=1.0-smoothstep(-0.06,0.015,z);
+			float region=region_bell(y,1.33,0.075)*region_bell(x,0.16,0.11)*front;
+			float fibre_phase=(y+0.22*x+0.035*sin(x*22.0))*530.0;
+			float fade=1.0-smoothstep(0.35,1.2,fwidth(fibre_phase));
+			float striation=pow(0.5+0.5*cos(fibre_phase),5.0)*region*elite*leanness*fade;
+			height_field-=striation*0.0016;
+			skin*=1.0-striation*0.08;
+		}
 		if (veins_enabled) {
 			vec3 q = vec3(x,y,z);
 			// Different curves on each side, fixed in anatomical rest-space.
@@ -207,7 +218,7 @@ void fragment() {
 	vec3 gradient = (r1*dFdx(height_field)+r2*dFdy(height_field))/safe_det;
 	float gradient_length = length(gradient);
 	if (detail_level>=2) {
-		NORMAL = normalize(n-gradient*min(1.0,0.80/max(gradient_length,0.0001)));
+		NORMAL = normalize(n-gradient*min(1.0,(0.80+elite*0.35)/max(gradient_length,0.0001)));
 	}
 	skin = mix(skin,skin*vec3(1.09,0.91,0.88),visible_pump*0.32);
 	float injury_wet=0.0;

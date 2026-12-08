@@ -296,7 +296,7 @@ static func compare_answer(p: Dictionary,own: Dictionary) -> String:
 static func stats_answer(p: Dictionary) -> String:
 	var lines := PackedStringArray(["Рост: %d см · Вес тела: %.1f кг" % [int(p.get("height_cm",178)),Train.mass(p)],"Чистые подходы: %d · тренировочное время: %.1f мин" % [int(p.get("sets",0)),float(p.get("training",0.0))/60.0],"Неудачные подходы: %d · падения: %d" % [int(p.get("failures",0)),int(p.get("deaths",0))],"Хват: %.1f · выносливость хвата: %.1f · взрывная сила: %.1f" % [float(p.grip),float(p.grip_endurance),float(p.power)],"","Мышцы — сила / выносливость / рост / усталость"])
 	for i in range(6):
-		lines.append("%s: %.0f / %.0f / %.1f%% / %.0f%%" % [MUSCLES[i],float(p.strength[i]),float(p.endurance[i]),float(p.growth[i])*100.0,float(p.fatigue[i])])
+		lines.append("%s: %.0f / %.0f / %.1f%% / %.0f%%" % [MUSCLES[i],float(p.strength[i]),float(p.endurance[i]),float(p.growth[i])*62.5,float(p.fatigue[i])])
 	var mastery: Array=p.get("mastery",[])
 	var best := -1
 	var amount := 0.0

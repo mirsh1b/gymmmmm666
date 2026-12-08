@@ -194,7 +194,8 @@ var weight_row: Control
 var preview_button: Button
 var preview_stage: int = -1
 var last_f2 := false
-const PREVIEW_STAGES = [0.0, 0.5, 1.0]
+const PREVIEW_STAGES = [0.0,0.5,1.0,1.3,1.6]
+const PREVIEW_MASS = [50,75,100,115,130]
 var growth: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var grip := 0
 var grip_strength := WorkoutPerformance.BASE_GRIP
@@ -340,11 +341,7 @@ func capacity(w: Array) -> float:
 	return result
 
 func body_mass() -> float:
-	var fractions := [0.23, 0.20, 0.15, 0.11, 0.13, 0.18]
-	var sum := 0.0
-	for i in range(6):
-		sum += float(growth[i]) * float(fractions[i])
-	return 50.0 + 50.0 * clampf(sum, 0.0, 1.0)
+	return Balance.body_mass(growth)
 
 func bench_limit(rested: bool = false) -> float:
 	var chest := float(strength[1]) / 30.0
@@ -701,6 +698,10 @@ func walk_step(dt: float) -> void:
 	if preview_stage >= 0:
 		var value: float = float(PREVIEW_STAGES[preview_stage])
 		display_growth = [value,value,value,value,value,value]
+	var display_physique: Dictionary=physique
+	if preview_stage>=0:
+		display_physique=Physique.clean({"tone":physique.tone,"fat":physique.fat},display_growth)
+	athlete.anatomical_model.set_physique(display_physique,display_growth)
 	athlete.walk(dt, speed, display_growth)
 	courtyard_audio.walk_pose(athlete,speed,yard.park)
 	courtyard_audio.exert(dt, athlete.position + Vector3(0,1.55,0), speed>Athlete.WALK_SPEED+0.2, maxf(max_fatigue(),30.0 if speed>Athlete.WALK_SPEED+0.2 else 0.0))
@@ -714,7 +715,7 @@ func walk_step(dt: float) -> void:
 		toast_time = maxf(0.0, toast_time - dt)
 		message = toast
 	else:
-		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (50+25*preview_stage)) if preview_stage >= 0 else ("E — шкафчик / причёски" if locker_near() else ("Весы · твои показатели" if scale_active else (nearby_station_hint(near) if near >= 0 else "WASD — ходьба · Shift — бег · F — отжимания · F2 — осмотр тела")))
+		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (PREVIEW_MASS[preview_stage])) if preview_stage >= 0 else ("E — шкафчик / причёски" if locker_near() else ("Весы · твои показатели" if scale_active else (nearby_station_hint(near) if near >= 0 else "WASD — ходьба · Shift — бег · F — отжимания · F2 — осмотр тела")))
 
 # Network updates stay independent of physics/menu early returns.
 func _process(delta: float) -> void:
@@ -1318,7 +1319,7 @@ func finish_set() -> void:
 			total += float(work[i])
 			strength[i] += Balance.strength_gain(float(strength[i]), float(Balance.BASE_STRENGTH[i]), float(earned_work[i]))
 			endurance[i] += Balance.endurance_gain(float(endurance[i]), float(Balance.BASE_ENDURANCE[i]), float(earned_endurance[i]))
-			growth[i] = minf(1.0, float(growth[i]) + Balance.muscle_gain(float(growth[i]), float(earned_growth[i])))
+			growth[i] = minf(Balance.MAX_GROWTH, float(growth[i]) + Balance.muscle_gain(float(growth[i]), float(earned_growth[i])))
 		physique=Physique.clean(physique,growth)
 		Physique.growth_step(physique,earned_growth,exercise,grip,transitioned)
 		if is_instance_valid(athlete) and is_instance_valid(athlete.anatomical_model):
@@ -1472,7 +1473,7 @@ func load_game() -> void:
 				var values: Array=data[key].duplicate()
 				if key in ["fatigue","growth"]:
 					for i in range(6):
-						values[i]=clampf(float(values[i]),0.0,1.0 if key=="growth" else 100.0)
+						values[i]=clampf(float(values[i]),0.0,Balance.MAX_GROWTH if key=="growth" else 100.0)
 				set(key,values)
 		if data.get("records", {}) is Dictionary:
 			records = data.get("records", {})
@@ -2005,7 +2006,7 @@ func build_hud() -> void:
 	label(right, "СТАТИСТИКА / ВЕСЫ", 19)
 	body_label = label(right, "", 21)
 	performance_label = label(right, "", 13)
-	preview_button = button(right, "Осмотр 50 / 75 / 100 кг [F2]", toggle_model_preview)
+	preview_button = button(right, "Осмотр 50–130 кг [F2]", toggle_model_preview)
 	label(right, "Сила / выносливость · рост %\nПолосы — усталость", 12)
 	for i in range(6):
 		stats.append(label(right, "", 14))
@@ -2415,8 +2416,8 @@ func refresh_hud() -> void:
 	recovery_label.visible = mounted or resting or max_fatigue() >= 1.0
 	hud_tools.visible = not modal_ui_open() and death_time <= 0.0 and watch_id < 0
 	goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
-	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [50+25*preview_stage,body_mass()]) if preview_stage >= 0 else ("%d см  /  %.1f кг\nПадения: %d" % [height_cm,body_mass(), deaths])
-	preview_button.text = "Следующая стадия [F2]" if preview_stage >= 0 else "Осмотр 50 / 75 / 100 кг [F2]"
+	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [PREVIEW_MASS[preview_stage],body_mass()]) if preview_stage >= 0 else ("%d см  /  %.1f кг\nПадения: %d" % [height_cm,body_mass(), deaths])
+	preview_button.text = "Следующая стадия [F2]" if preview_stage >= 0 else "Осмотр 50–130 кг [F2]"
 	wardrobe_panel.visible = wardrobe_open
 	wardrobe_open_button.visible = not mounted and locker_near() and not wardrobe_open
 	refresh_readiness()
@@ -2457,7 +2458,7 @@ func refresh_hud() -> void:
 		exercise_buttons[i].visible = i in station_options() and i not in Balance.FRONT_VARIANTS and i not in Balance.MUSCLE_UPS
 		exercise_buttons[i].disabled = i == exercise or in_duel
 	for i in range(6):
-		stats[i].text = "%s  %d/%d · %d%%" % [MUSCLES[i], roundi(float(strength[i])), roundi(float(endurance[i])), roundi(float(growth[i]) * 100.0)]
+		stats[i].text = "%s  %d/%d · %d%%" % [MUSCLES[i], roundi(float(strength[i])), roundi(float(endurance[i])), roundi(float(growth[i]) / Balance.MAX_GROWTH * 100.0)]
 		bars[i].value = float(fatigue[i])
 		load_bars[i].value = float(last_load[i])
 	sync_hud_visibility()
@@ -2583,9 +2584,11 @@ func slip_step(dt: float) -> void:
 
 func toggle_model_preview() -> void:
 	if not wardrobe_open and not mounted and death_time <= 0.0 and slip_time <= 0.0:
-		preview_stage = (preview_stage + 2) % 4 - 1
+		preview_stage = (preview_stage + 2) % (PREVIEW_STAGES.size()+1) - 1
 		if preview_stage >= 0:
 			athlete.rotation.y = yard.yaw + PI
+		else:
+			athlete.anatomical_model.set_physique(physique,growth)
 		refresh_hud()
 
 func locker_near() -> bool:

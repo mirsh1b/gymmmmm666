@@ -44,6 +44,11 @@ var last_muscle_uniforms: Array=[]
 var physiology_time: int=0
 var last_growth: Array = []
 var frame_breadth: float = 0.0
+var stature: float=1.0
+var muscle_activation:=PackedFloat32Array()
+var muscle_velocity:=PackedFloat32Array()
+var contraction_dt:=1.0/60.0
+var external_load:=0.0
 # Immutable topology is decoded once; bind anchors and materials are local.
 static var shared_asset: Dictionary = {}
 static var asset_decode_count: int = 0
@@ -249,6 +254,8 @@ func _ready() -> void:
 	set_outfit(outfit)
 	update_growth([0.0,0.0,0.0,0.0,0.0,0.0])
 	muscle_flex.resize(16)
+	muscle_activation.resize(16)
+	muscle_velocity.resize(16)
 	set_physique({},[0,0,0,0,0,0])
 
 func apply_skin_quality(detail: int, veins: bool) -> void:
@@ -310,19 +317,36 @@ func set_physique_packet(value: Variant,g: Array,identity: int=-1) -> void:
 	else:
 		set_physique({},g,identity)
 
+# Sixteen independent critically damped muscle bellies. Joint/load
+# activation is integrated analytically, stable under frame spikes.
+# The resulting GPU displacement does not alter bone lengths or grip IK.
+func integrate_contraction(dt: float) -> void:
+	dt=clampf(dt,0.0,0.10)
+	for i in range(16):
+		var target:=clampf(float(muscle_flex[i]),0.0,1.0)
+		var x: float=muscle_activation[i]-target
+		var v: float=muscle_velocity[i]
+		var omega:=24.0 if target>float(muscle_activation[i]) else 15.0
+		var k:=v+omega*x
+		var decay:=exp(-omega*dt)
+		muscle_activation[i]=clampf(target+(x+k*dt)*decay,0.0,1.0)
+		muscle_velocity[i]=(v-omega*k*dt)*decay
+
 func refresh_muscle_uniforms(force: bool=false) -> void:
 	if material_slots.is_empty() or physique.is_empty() or muscle_flex.size()!=16:
 		return
 	var now:=Time.get_ticks_msec()
-	if not force and now-physiology_time<50:
+	var interval:=50 if OS.has_feature("web") else 16
+	if not force and now-physiology_time<interval:
 		return
 	physiology_time=now
 	var values: Array=[]
 	for i in range(16):
 		# Millimetre-scale GPU displacement; joints remain fixed.
-		var size:=float(physique.groups[i])*0.014
+		var group: float=float(physique.groups[i])
+		var size:=group*0.015*density_radius()
 		var pump_value:=float(local_pump[Physique.SOURCE[i]])
-		values.append(size+float(muscle_flex[i])*(0.004+size*0.42)+pump_value*(0.003+size*0.20))
+		values.append(size+float(muscle_activation[i])*(0.004+size*0.75)+pump_value*(0.003+size*0.28))
 	var packed: Array=[]
 	for i in range(4):
 		packed.append(Vector4(values[i*4],values[i*4+1],values[i*4+2],values[i*4+3]))
@@ -431,6 +455,36 @@ func channel_for_bone(index: int,g: Array) -> float:
 # Broaden the rib cage and shoulder girdle in rest space. Translate each
 # entire arm as a unit (including fingers); limb lengths, neck and feet
 # remain unchanged. Mesh and bind anchors share the same displacement.
+func set_stature(value: float) -> void:
+	var next:=clampf(value,0.90,1.10)
+	if not is_equal_approx(stature,next):
+		stature=next
+		last_growth.clear()
+
+# At fixed mass and similar body composition the cross-sectional area
+# varies inversely with height; local coordinates are also scaled by height.
+# Hence the rest-space radius correction is proportional to height^-1.5.
+func density_radius() -> float:
+	return pow(stature,-1.5)
+
+# Existing 50/75/100 kg morphs stay exact at reference height. Extend flesh
+# only beyond the old cap, with bounded displacement and fixed joint centres.
+func flesh_at(a: Vector3,b: Vector3,c: Vector3,t: float) -> Vector3:
+	if t<=1.0:
+		return shape_at(a,b,c,t)
+	return c+(c-b).limit_length(0.060)*((t-1.0)*1.8)
+
+func flesh_radial(point: Vector3,bone: int) -> Vector3:
+	if bone not in [0,2,3,5,6,8,9,11,12]:
+		return Vector3.ZERO
+	var a: Vector3=rest_a[bone]
+	var axis: Vector3=rest_b[bone]-a
+	var t:=clampf((point-a).dot(axis)/maxf(axis.length_squared(),0.000001),0.0,1.0)
+	var gate:=smoothstep(0.01,0.18,t)*(1.0-smoothstep(0.80,0.99,t))
+	if bone==0:
+		gate=smoothstep(0.87,1.06,point.y)*(1.0-smoothstep(1.43,1.55,point.y))
+	return (point-a-axis*t)*gate*(density_radius()-1.0)
+
 func set_frame_breadth(value: float) -> void:
 	var next: float=clampf(value,-0.045,0.13)
 	if is_equal_approx(frame_breadth,next):
@@ -558,9 +612,10 @@ func update_growth(g: Array) -> void:
 	# Exact keys: no rounding, no reduced mesh quality.
 	var key: Array = []
 	for k in range(6):
-		key.append(clampf(float(g[k]),0.0,1.0))
+		key.append(clampf(float(g[k]),0.0,Physique.Balance.MAX_GROWTH))
 	# Shared meshes are keyed by both training growth and skeletal breadth.
 	key.append(frame_breadth)
+	key.append(stature)
 	if shape_cache.has(key):
 		shape_cache_order.erase(key)
 		shape_cache_order.append(key)
@@ -578,7 +633,7 @@ func update_growth(g: Array) -> void:
 		var amount: float = 0.0
 		for k in range(6):
 			amount += mask[k]*float(key[k])
-		vertices[i] = shape_at(p,mid_vertices[i],full_vertices[i],amount)
+		vertices[i] = flesh_at(p,mid_vertices[i],full_vertices[i],amount)
 		# Keep facial proportions and scalp contact stable at all body weights.
 		vertices[i] = vertices[i].lerp(p,face_blends[i])
 		if absf(frame_breadth)>0.00001:
@@ -588,6 +643,13 @@ func update_growth(g: Array) -> void:
 				if weight>0.0:
 					displacement+=frame_offset(vertices[i],bone_indices[i*4+j])*weight
 			vertices[i]+=displacement*(1.0-face_blends[i])
+		if absf(stature-1.0)>0.00001:
+			var radial:=Vector3.ZERO
+			for j in range(4):
+				var weight: float=bone_weights[i*4+j]
+				if weight>0.0:
+					radial+=flesh_radial(vertices[i],bone_indices[i*4+j])*weight
+			vertices[i]+=radial*(1.0-face_blends[i])
 		detail_uv[i] = Vector2(p.z,amount)
 	for ix in faces:
 		for i in range(0,ix.size(),3):
@@ -836,9 +898,9 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 			pelvis_right=Vector3(gait["ragdoll_pelvis"]).normalized()
 			pelvis_back=pelvis_right.cross(up).normalized()
 	var effort: Array=Physique.Balance.exercise_weights(exercise,grip,false) if exercise>=0 else [0.10,0.10,0.10,0.10,0.10,0.10]
-	var exertion:=contact if exercise>=0 else (0.50 if float(gait.get("curl",0.0))>0.8 else 0.12)
+	var exertion:=contact*clampf(0.75+external_load*0.35,0.0,1.0) if exercise>=0 else (0.82 if float(gait.get("curl",0.0))>0.8 else clampf(0.12+external_load*0.55,0.12,0.65))
 	for i in range(16):
-		muscle_flex[i]=float(effort[Physique.SOURCE[i]])*exertion
+		muscle_flex[i]=clampf(float(effort[Physique.SOURCE[i]])*exertion*1.65,0.0,1.0)
 	var wrist_goals: Array[Vector3] = []
 	var directions: Array[Vector3] = []
 	var palms: Array[Vector3] = []
@@ -957,9 +1019,9 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var upper_axis: Vector3=(arm[0]-s).normalized()
 		var fore_axis_flex: Vector3=(arm[1]-arm[0]).normalized()
 		var bend:=0.5*(1.0-upper_axis.dot(fore_axis_flex))
-		var arm_load:=exertion*maxf(0.22,float(effort[3]))
+		var arm_load:=exertion*clampf(maxf(0.38,float(effort[3])*1.75),0.0,1.0)
 		muscle_flex[11+i]=smoothstep(0.08,0.82,bend)*arm_load
-		muscle_flex[13+i]=(1.0-smoothstep(0.10,0.72,bend))*exertion*maxf(0.18,float(effort[4]))
+		muscle_flex[13+i]=(1.0-smoothstep(0.10,0.72,bend))*exertion*clampf(maxf(0.30,float(effort[4])*1.65),0.0,1.0)
 		muscle_flex[9+i]=clampf(absf(upper_axis.dot(right))*exertion,0.0,1.0)
 		muscle_flex[1]=maxf(muscle_flex[1],exertion*float(effort[0])*smoothstep(0.12,0.7,bend))
 		if returning:
@@ -1032,6 +1094,9 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 			foot_reference = roll*foot_reference
 		drive_bone(offset+5,leg[1],leg[1]+toe_direction,foot_reference)
 		var knee_bend:=0.5*(1.0-(leg[0]-thigh).normalized().dot((leg[1]-leg[0]).normalized()))
-		muscle_flex[6]=maxf(muscle_flex[6],knee_bend*exertion*0.45)
-		muscle_flex[7]=maxf(muscle_flex[7],knee_bend*exertion*0.35)
+		muscle_flex[6]=maxf(muscle_flex[6],knee_bend*exertion*0.85)
+		muscle_flex[7]=maxf(muscle_flex[7],knee_bend*exertion*0.65)
+	integrate_contraction(contraction_dt)
+	contraction_dt=1.0/60.0
+	external_load=0.0
 	refresh_muscle_uniforms()

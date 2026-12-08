@@ -163,6 +163,7 @@ func set_height_cm(value: Variant) -> void:
 	scale=Vector3.ONE*stature_scale
 	if is_instance_valid(anatomical_model):
 		anatomical_model.set_frame_breadth(Genetics.frame_breadth(next))
+		anatomical_model.set_stature(stature_scale)
 	gait_history=false
 	planted=[false,false]
 	gait_was_support=[false,false]
@@ -177,6 +178,7 @@ func _ready() -> void:
 	anatomical_model.name = "AthleteBody"
 	add_child(anatomical_model)
 	anatomical_model.set_frame_breadth(Genetics.frame_breadth(height_cm))
+	anatomical_model.set_stature(stature_scale)
 	make_part("belt",Color("#191e22"))
 	if not anatomical_model.loaded:
 		build_fallback_body()
@@ -359,6 +361,7 @@ func run_arm_clearance(point: Vector3, shoulder: Vector3, up: Vector3, right: Ve
 	var full: Vector3 = ARM_TORSO_FULL[i].lerp(ARM_TORSO_FULL[i+1],h-float(i))
 	var size: Vector3 = slim.lerp(mid,growth*2.0) if growth<0.5 else mid.lerp(full,growth*2.0-1.0)
 	var breadth: float=Genetics.frame_breadth(height_cm)
+	size*=pow(stature_scale,-1.5)
 	var z: float = delta.dot(back)
 	var depth: float = (size.y if z<0.0 else size.z)*(1.0+breadth*0.46)+radius
 	var ratio: float = clampf(absf(z)/depth,0.0,1.0)
@@ -382,6 +385,9 @@ func set_run_style(value: int,identity: int=-1) -> void:
 	run_style_profile=RunStyle.profile(clean,identity)
 
 func walk(dt: float, speed: float, muscles: Array) -> void:
+	if is_instance_valid(anatomical_model):
+		anatomical_model.contraction_dt=dt if dt>0.0 else 1.0/60.0
+		anatomical_model.external_load=clampf(speed/maxf(RUN_SPEED,0.01),0.0,1.0)
 	if run_style_profile.is_empty():
 		set_run_style(run_style_id,run_identity)
 	var sprint: Array=run_style_profile
@@ -678,7 +684,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var wrist: Vector3 = elbow+lower*forearm
 		# Adapt to wide lats/pecs instead of intersecting a muscular chest.
 		if moving>0.001:
-			var torso_growth: float = clampf(maxf(float(muscles[0]),maxf(float(muscles[1]),float(muscles[5]))),0.0,1.0)
+			var torso_growth: float = clampf(maxf(float(muscles[0]),maxf(float(muscles[1]),float(muscles[5]))),0.0,1.6)
 			var radius: float = 0.030+0.012*maxf(float(muscles[3]),float(muscles[4]))
 			var push: float = 0.0
 			for i in range(1,5):
@@ -824,6 +830,9 @@ func muscle_up_endpoint_y(width: float, z: float, above: bool, one_arm: bool, mu
 	return wrist.y+vertical*(1.0 if above else -1.0)
 
 func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0, visual_dt: float = 0.0) -> void:
+	if is_instance_valid(anatomical_model):
+		anatomical_model.contraction_dt=visual_dt if visual_dt>0.0 else 1.0/60.0
+		anatomical_model.external_load=clampf(mass/100.0+0.35,0.0,1.0)
 	var p := clampf(height, 0, 1)
 	mount = clampf(mount,0.0,1.0)
 	var changed: bool = motion_mode!=exercise or last_grip!=grip

@@ -72,4 +72,23 @@ func _run() -> void:
 		a.pose(0,float(i)*0.5,0.0,1.0,0.0,g)
 		a.anatomical_model.refresh_muscle_uniforms(true)
 	await capture("anatomy-preview/pullup.png")
+	for node in world.get_children():
+		if node is Athlete:
+			node.queue_free()
+	await process_frame
+	camera.size=2.35
+	camera.position=Vector3(0,1.0,-6)
+	camera.look_at(Vector3(0,1.0,0))
+	for i in range(3):
+		var a:=Athlete.new()
+		world.add_child(a)
+		a.position.x=(i-1)*1.05
+		a.set_height_cm([167,178,190][i])
+		var elite: Array=[1.6,1.6,1.6,1.6,1.6,1.6]
+		var p:=P.clean({},elite)
+		p.fat=11.0
+		a.anatomical_model.set_physique(p,elite)
+		a.anatomical_model.apply_skin_quality(3,true)
+		a.walk(0.0,0.0,elite)
+	await capture("anatomy-preview/130kg_height_comparison.png")
 	quit(0)

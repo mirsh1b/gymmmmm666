@@ -13,7 +13,7 @@ static func numeric(v: Variant, fallback: float, lo: float, hi: float) -> float:
 static func channels(g: Array) -> Array:
 	var result: Array=[]
 	for i in range(16):
-		var value:=numeric(g[SOURCE[i]],0.0,0.0,1.0) if g.size()==6 else 0.0
+		var value:=numeric(g[SOURCE[i]],0.0,0.0,Balance.MAX_GROWTH) if g.size()==6 else 0.0
 		result.append(value*(0.62 if i in [5,6,7,8] else 1.0))
 	return result
 static func clean(raw: Variant,g: Array,identity: int=-1) -> Dictionary:
@@ -24,11 +24,11 @@ static func clean(raw: Variant,g: Array,identity: int=-1) -> Dictionary:
 	var saved: Variant=source.get("groups",[])
 	if saved is Array and saved.size()==16:
 		for i in range(16):
-			base[i]=numeric(saved[i],float(base[i]),0.0,1.0)
+			base[i]=numeric(saved[i],float(base[i]),0.0,Balance.MAX_GROWTH)
 	elif identity>=0:
 		for i in [9,11,13]:
-			base[i]=clampf(float(base[i])*(0.96 if identity%2==0 else 1.04),0.0,1.0)
-			base[i+1]=clampf(float(base[i+1])*(1.04 if identity%2==0 else 0.96),0.0,1.0)
+			base[i]=clampf(float(base[i])*(0.96 if identity%2==0 else 1.04),0.0,Balance.MAX_GROWTH)
+			base[i+1]=clampf(float(base[i+1])*(1.04 if identity%2==0 else 0.96),0.0,Balance.MAX_GROWTH)
 	return {"tone":int(numeric(source.get("tone",tone),tone,0,7)),"fat":numeric(source.get("fat",fat),fat,9,28),"groups":base}
 static func growth_step(p: Dictionary,dose: Array,ex: int,grip: int,transitioned: bool,identity: int=-1) -> void:
 	var groups: Array=p.groups
@@ -50,7 +50,7 @@ static func growth_step(p: Dictionary,dose: Array,ex: int,grip: int,transitioned
 			scale*=1.025 if side==dominant else 0.975
 			if ex==19 and i in [11,12,13,14]:
 				scale*=1.40 if side==1 else 0.48
-		groups[i]=minf(1.0,float(groups[i])+Balance.muscle_gain(float(groups[i]),d*scale))
+		groups[i]=minf(Balance.MAX_GROWTH,float(groups[i])+Balance.muscle_gain(float(groups[i]),d*scale))
 static func charge(pump: Array,w: Array,amount: float) -> void:
 	for i in range(6):
 		var a:=maxf(0.0,float(w[i])*amount)
