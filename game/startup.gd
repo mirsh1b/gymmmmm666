@@ -255,6 +255,7 @@ func start_slot(slot: int) -> void:
 	if quitting or starting or is_instance_valid(game) or menu.cards.process_mode==Node.PROCESS_MODE_DISABLED or not menu.store.valid_slot(slot):
 		return
 	starting = true
+	menu.suspend_showcase(true)
 	menu.notice.text = "Загрузка спортсмена %02d…" % (slot + 1)
 	menu.cards.process_mode = Node.PROCESS_MODE_DISABLED
 	# Allow the menu to render the loading state and finish the button event.
@@ -313,6 +314,7 @@ func start_slot(slot: int) -> void:
 
 func start_failed(reason: String) -> void:
 	starting = false
+	menu.suspend_showcase(false)
 	menu.cards.process_mode = Node.PROCESS_MODE_DISABLED if is_instance_valid(online) and not online.ready_online else Node.PROCESS_MODE_INHERIT
 	menu.refresh()
 	menu.notice.text = reason
@@ -329,3 +331,4 @@ func end_game() -> void:
 	menu.refresh()
 	menu.notice.text = "Сохранение отправлено на сервер…" if is_instance_valid(online) and not online.pending_operations.is_empty() else "Прогресс сохранён."
 	menu.show()
+	menu.suspend_showcase(false)

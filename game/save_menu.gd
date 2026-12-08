@@ -1,5 +1,6 @@
 extends Control
 const UI=preload("res://ui_motion.gd")
+const Showcase=preload("res://menu_showcase.gd")
 signal slot_selected(slot: int)
 signal connect_requested(link: String)
 signal offline_requested
@@ -21,6 +22,8 @@ const PCPanel=preload("res://desktop_settings_panel.gd")
 var settings_dialog: AcceptDialog
 var store: Slots = Slots.new()
 var cards: VBoxContainer
+var showcase: Showcase
+var showcase_suspended:=false
 var notice: Label
 var confirm: ConfirmationDialog
 var pending_delete := -1
@@ -78,8 +81,8 @@ func _ready() -> void:
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 13)
 	margin.add_child(content)
-	text_label(content, "WORKOUT SIMULATOR  /  ПРОФИЛЬ", 13, "#a0a0a0")
-	var brand := text_label(content, "ДВОР", 40)
+	text_label(content, "WORKOUT SIMULATOR  /  ГЛАВНОЕ МЕНЮ", 13, "#a0a0a0")
+	var brand := text_label(content, "ДВОР", 54)
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var head := HFlowContainer.new()
 	head.add_theme_constant_override("h_separation",8)
@@ -98,16 +101,34 @@ func _ready() -> void:
 				action(head,"Создать сервер",open_host,true)
 			action(head,"Подключиться",open_connection)
 	action(head, "Выйти из игры", func(): quit_requested.emit())
-	text_label(content, "Серверные сохранения" if desktop_online or OS.has_feature("web") else "Локальные сохранения", 24)
-	text_label(content, "Выбери спортсмена  ·  1–3  ·  Автосохранение", 14, "#aaaaaa")
+	content.add_child(HSeparator.new())
+	var body:=HBoxContainer.new()
+	body.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation",24)
+	content.add_child(body)
+	var profiles:=VBoxContainer.new()
+	profiles.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	profiles.size_flags_stretch_ratio=1.15
+	profiles.add_theme_constant_override("separation",10)
+	body.add_child(profiles)
+	text_label(profiles, "Серверные сохранения" if desktop_online or OS.has_feature("web") else "Локальные сохранения", 24)
+	text_label(profiles, "Выбери спортсмена  ·  1–3  ·  Автосохранение", 14, "#aaaaaa")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	content.add_child(scroll)
+	scroll.follow_focus=true
+	profiles.add_child(scroll)
 	cards = VBoxContainer.new()
 	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cards.add_theme_constant_override("separation", 10)
 	scroll.add_child(cards)
+	showcase=Showcase.new()
+	showcase.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	showcase.size_flags_stretch_ratio=1.0
+	body.add_child(showcase)
+	resized.connect(sync_showcase_layout)
+	visibility_changed.connect(sync_showcase_layout)
+	sync_showcase_layout.call_deferred()
 	notice = text_label(content, "", 14, "#bbbbbb")
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	confirm = ConfirmationDialog.new()
@@ -123,6 +144,18 @@ func _ready() -> void:
 		notice.text = "Старый сейв оставлен без изменений: перенос не выполнен (%s)." % error_string(err)
 	elif local_hosting:
 		notice.text="Сервер запущен. Скопируй приглашение для друга и выбери сетевой слот. Сетевые сохранения отдельны от одиночных."
+
+# Never squeeze the three save slots to make room for a decorative preview.
+func sync_showcase_layout() -> void:
+	if not is_instance_valid(showcase):
+		return
+	var wide: bool=size.x>=1160.0
+	showcase.visible=wide
+	showcase.set_suspended(showcase_suspended or not is_visible_in_tree() or not wide)
+
+func suspend_showcase(value: bool) -> void:
+	showcase_suspended=value
+	sync_showcase_layout()
 
 func open_pc_settings() -> void:
 	if not is_instance_valid(settings_dialog):
