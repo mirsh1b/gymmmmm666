@@ -54,6 +54,7 @@ static func wall(p, x: float, z: float, w: float, d: float, h: float, color: Col
 	p.box(pos+Vector3(0,h*0.5,0),Vector3(w,h,d),color)
 	p.box(pos+Vector3(0,h+0.07,0),Vector3(w+0.08,0.14,d+0.08),color.darkened(0.23))
 	p.obstacle(pos,Vector2(w,d))
+	p.camera_solid(pos+Vector3(0,h*0.5,0),Vector3(w,h+0.14,d))
 
 static func landmark_sign(p, value: String, pos: Vector3, color: Color = Color("#f0e2c7")) -> void:
 	var label := Label3D.new()
