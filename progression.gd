@@ -59,13 +59,15 @@ const PATHS = [
 		["straddle", "Вис: ноги врозь 8 с", 13, 0, 8, ["oneleg"]],
 		["tuckplanche", "Горизонт в группировке 5 с", 14, 0, 5, []],
 		["handstand", "Стойка на руках 10 с", 16, 0, 10, ["tuckplanche"]],
-		["planche", "Горизонт 8 с", 15, 0, 8, ["tuckplanche", "handstand"]]
+		["planche", "Горизонт 8 с", 15, 0, 8, ["tuckplanche", "handstand"]],
+		["flag", "Флажок 5 с", 20, 0, 5, ["straddle", "handstand"]],
+		["frontpull", "3 подтягивания в переднем висе", 21, 0, 3, ["front10", "pull20w"]]
 	]]
 ]
 
 # Interleave strength, endurance, grip, static control and explosive skills.
 # All prerequisite nodes precede their dependents.
-const PRIORITY = ["hang", "push", "pull", "dip", "bench", "lsit", "tuckfront", "tuckplanche", "hang30", "pull10", "dip10", "push40", "pullw", "muassist", "mukip", "mu", "bench80", "lsit15", "spin180", "advtuck", "handstand", "pushw", "dipw", "oneleg", "straddle", "front", "bench100", "spin360", "hang60", "pull25", "pull20w", "mu8", "muw", "lsit30", "lsitw", "front10", "push30w", "dip30w", "bench140", "front25", "planche", "frontw", "pull30w", "bench180", "lsit30w", "bench200", "mu30w", "front30w", "bench220", "muone"]
+const PRIORITY = ["hang", "push", "pull", "dip", "bench", "lsit", "tuckfront", "tuckplanche", "hang30", "pull10", "dip10", "push40", "pullw", "muassist", "mukip", "mu", "bench80", "lsit15", "spin180", "advtuck", "handstand", "pushw", "dipw", "oneleg", "straddle", "front", "bench100", "spin360", "hang60", "pull25", "pull20w", "mu8", "muw", "lsit30", "lsitw", "front10", "push30w", "dip30w", "bench140", "front25", "planche", "frontw", "pull30w", "bench180", "lsit30w", "bench200", "mu30w", "front30w", "flag", "frontpull", "bench220", "muone"]
 
 static func best(records: Dictionary, ex: int, kg: float) -> float:
 	var result := 0.0

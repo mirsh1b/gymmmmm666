@@ -26,7 +26,7 @@ func _run() -> void:
 			check(ex < 7 or kg == 0.0, "Weighted trick/hang is unavailable")
 			var key := "%d:%d" % [ex, roundi(kg * 2.0)]
 			perfect[key] = maxf(float(perfect.get(key, 0.0)), float(node[4]))
-	check(all_nodes.size() == 50 and exercises.size() == 20, "All exercise families must have goals")
+	check(all_nodes.size() == 52 and exercises.size() == 22, "All exercise families must have goals")
 	var visited := {}
 	for id in Progression.PRIORITY:
 		check(all_nodes.has(id) and not visited.has(id), "Invalid priority ID")

@@ -551,6 +551,28 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		knee = hip+axis*links.x+Vector3(0,0.0,-0.012)
 		ankle = hip+axis*(links.x+links.y-knee_bend)
 		head = shoulder-torso_axis*0.275
+	elif exercise == 20:
+		# Both hands grip the existing left upright; torso extends away in Z.
+		var q: float = smoothstep(0.0,1.0,p)
+		var angle: float = q*PI*0.5*clampf(form,0.0,1.0)
+		var axis := Vector3(0,-cos(angle),sin(angle))
+		shoulder = Vector3(-1.22,1.55,0.28)
+		hip = shoulder+axis*0.475486
+		var links: Vector2 = hold_leg_lengths(muscles)
+		knee = hip+axis*links.x
+		ankle = knee+axis*(links.x+links.y-0.003)
+		head = shoulder-axis*0.275
+	elif exercise == 21:
+		var q: float = smoothstep(0.0,1.0,p)
+		var angle: float = clampf(form,0.0,1.0)*PI*0.5
+		var axis := Vector3(0,-cos(angle),-sin(angle))
+		var low: float = hold_shoulder_y(hand_width,0.14,muscles)
+		shoulder = Vector3(0,lerpf(low,2.50,q),0.14)
+		hip = shoulder+axis*0.475486
+		var links: Vector2 = hold_leg_lengths(muscles)
+		knee = hip+axis*links.x
+		ankle = knee+axis*(links.x+links.y-0.003)
+		head = shoulder-axis*0.275
 	elif exercise in Balance.FLOOR_STATICS:
 		hand = Vector3(0,0.052,0)
 		hand_width = 0.25
@@ -649,6 +671,8 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		var offset := Vector3(sign_x*0.112,0,0)
 		if exercise==6:
 			offset.x *= 1.7
+		if exercise == 20:
+			offset = offset.rotated((shoulder-hip).normalized(),PI*0.5)
 		if exercise in [10,11,12,13]:
 			var links: Vector2 = hold_leg_lengths(muscles)
 			var axis: Vector3 = (hip-shoulder).normalized()
@@ -670,11 +694,13 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		else:
 			knees.append(knee+offset)
 			ankles.append(ankle+offset)
-		if exercise == 19 and side == -1:
+		if exercise == 20:
+			hands.append(Vector3(-1.22,1.55+sign_x*0.34,0.065))
+		elif exercise == 19 and side == -1:
 			hands.append(shoulder+Vector3(-0.43,-0.30,0.12))
 		else:
 			hands.append(hand+Vector3(sign_x*hand_width,0,0))
-	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":0.0}
+	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":PI*0.5 if exercise == 20 else 0.0}
 	if mount<1.0:
 		target = blend_targets(mount_source if not mount_source.is_empty() else standing_targets(),target,mount,PI if exercise==6 and is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0)
 	draw_targets(target,muscles,exercise,grip,mount)
