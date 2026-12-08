@@ -190,39 +190,40 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var stride: float = float(side) * swing
 		knees.append(hip + Vector3(side * 0.105, -0.43, -stride * 0.15))
 		ankles.append(Vector3(side * 0.105, 0.085 + maxf(0.0, -stride) * 0.10, -stride * 0.30))
-		hands.append(shoulder + Vector3(side * 0.24, -0.55, stride * 0.19))
+		var hand_space: float = 0.24 + (float(muscles[0])+float(muscles[2]))*0.025
+		hands.append(shoulder + Vector3(side * hand_space, -0.55, stride * 0.19))
 	draw_body(hip, shoulder, shoulder + Vector3(0, 0.22, 0), knees, ankles, hands, muscles, -1, 0)
 	show_weights(-1, 0, hip, Vector3.ZERO, false)
 
 func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0) -> void:
 	var p := clampf(height, 0, 1)
-	var hip := Vector3(0, 1.55 + smoothstep(0.0, 1.0, p) * 0.49 + (0.08 * (1.0 - p) if grip == 1 else 0.0), 0.14 + sin(p * PI) * 0.10 + sway * 0.065)
+	var hip := Vector3(0, 1.59 + smoothstep(0.0, 1.0, p) * 0.45 + (0.10 * (1.0 - p) if grip == 1 else 0.0), 0.14 + sin(p * PI) * 0.10 + sway * 0.065)
 	var shoulder := hip + Vector3(0, 0.52, -0.04 - sin(p * PI) * 0.08)
 	var knee := hip + Vector3(0, -0.43, 0.06)
 	var ankle := knee + Vector3(0, -0.42, 0.02)
 	var head := shoulder + Vector3(0, 0.22, 0)
 	var hand := Vector3(0, 2.65, 0)
-	var hand_width := float([0.31, 0.55, 0.23][grip])
+	var hand_width := float([0.31, 0.50, 0.23][grip])
 	if exercise == 1:
-		hip = Vector3(0, 0.20 + p * 0.28, 0.86)
-		shoulder = Vector3(0, 0.23 + p * 0.42, 0.23)
+		hip = Vector3(0, 0.20 + p * 0.19, 0.86)
+		shoulder = Vector3(0, 0.23 + p * 0.34, 0.23)
 		knee = hip.lerp(Vector3(0, 0.10, 1.71), 0.52)
 		ankle = Vector3(0, 0.10, 1.71)
 		head = shoulder + Vector3(0, 0.09, -0.22)
-		hand = Vector3(0, 0.09, 0.16)
+		hand = Vector3(0, 0.052, 0.16)
 		hand_width = 0.27
 	elif exercise == 2:
 		var pull := smoothstep(0.0, 0.54, p)
 		var turnover := smoothstep(0.43, 0.70, p)
 		var press := smoothstep(0.64, 1.0, p)
-		hip = Vector3(0, 1.55 + 0.77 * pull + 0.32 * press, 0.14 + 0.13 * sin(pull * PI) - 0.32 * turnover)
+		hip = Vector3(0, 1.59 + 0.73 * pull + 0.28 * press, 0.14 + 0.13 * sin(pull * PI) - 0.32 * turnover)
 		shoulder = hip + Vector3(0, 0.52 - 0.11 * sin(turnover * PI), -0.08 - 0.16 * sin(turnover * PI))
 		knee = hip + Vector3(0, -0.43, 0.06)
 		ankle = knee + Vector3(0, -0.42, 0.02)
 		head = shoulder + Vector3(0, 0.22, 0)
 		hand_width = 0.32
 	elif exercise == 3:
-		hip = Vector3(0, 1.55, 0.14)
+		hip = Vector3(0, 1.59, 0.14)
 		shoulder = hip + Vector3(0, 0.52, -0.05)
 		var angle := p * PI * 0.5 * form
 		knee = hip + Vector3(0, -cos(angle) * 0.43, -sin(angle) * 0.43)
@@ -230,7 +231,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		head = shoulder + Vector3(0, 0.22, 0)
 	elif exercise == 4:
 		var angle := p * form * PI * 0.5
-		shoulder = Vector3(0, 2.08, 0.14)
+		shoulder = Vector3(0, 2.13, 0.14)
 		var axis := Vector3(0, -cos(angle), -sin(angle))
 		hip = shoulder + axis * 0.52
 		knee = hip + axis * 0.43
@@ -242,7 +243,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		knee = hip + Vector3(0, -0.35, 0.20)
 		ankle = knee + Vector3(0, -0.30, 0.25)
 		head = shoulder + Vector3(0, 0.22, 0)
-		hand = Vector3(0, 1.2, 0)
+		hand = Vector3(0, 1.23, 0)
 		hand_width = 0.35
 	elif exercise == 6:
 		hip = Vector3(0, 0.62, 0.42)
@@ -250,7 +251,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		knee = Vector3(0, 0.47, 0.83)
 		ankle = Vector3(0, 0.09, 0.87)
 		head = Vector3(0, 0.68, -0.35)
-		hand = Vector3(0, 0.83 + p * 0.56, -0.02 - p * 0.12)
+		hand = Vector3(0, 0.83 + p * 0.405, -0.02 - p * 0.10)
 		if failed:
 			hand.y -= 0.09 * (1.0 - p)
 		hand_width = 0.38
