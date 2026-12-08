@@ -15,6 +15,18 @@ var hang_plates: Array[MeshInstance3D] = []
 var chain: MeshInstance3D
 var weight_label: Label3D
 var walk_phase := 0.0
+var gait_speed := 0.0
+var planted: Array[bool] = [false,false]
+var plant_points: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
+var motion_mode: int = -1
+var last_grip: int = 0
+var last_mount: float = 0.0
+var last_pose: Dictionary = {}
+var mount_source: Dictionary = {}
+var return_source: Dictionary = {}
+var return_time: float = 0.0
+var return_mode: int = -1
+var return_grip: int = 0
 var plate_signature := -1.0
 var vest: Node3D
 var vest_blocks: Array[MeshInstance3D] = []
@@ -177,26 +189,144 @@ func elbow_for(s: Vector3, h: Vector3, pole: Vector3) -> Vector3:
 	var bend := sqrt(maxf(0.0, 0.312 * 0.312 - length * length * 0.25))
 	return (s + h) * 0.5 + bend_dir.normalized() * bend
 
+# A distance-driven gait: alternating support and swing, heel strike, toe
+# off, opposed arm swing, weight transfer and small counter-rotation.
 func walk(dt: float, speed: float, muscles: Array) -> void:
-	walk_phase += dt * speed * 5.0
-	var swing := sin(walk_phase) * minf(speed / 2.6, 1.0)
-	var bounce := absf(sin(walk_phase)) * 0.025 * minf(speed, 1.0)
-	var hip := Vector3(0, 0.94 + bounce, 0)
-	var shoulder := hip + Vector3(0, 0.52, 0)
+	if motion_mode != -1:
+		return_source = last_pose.duplicate(true)
+		return_time = 0.0
+		return_mode = motion_mode
+		return_grip = last_grip
+		motion_mode = -1
+		planted = [false,false]
+	if dt<=0.0:
+		gait_speed = speed
+		return_source.clear()
+		planted = [false,false]
+	else:
+		gait_speed = move_toward(gait_speed,speed,dt*(10.0 if speed>gait_speed else 13.0))
+	var amount: float = clampf(gait_speed/2.6,0.0,1.0)
+	var cycle: float = lerpf(0.82,0.60,amount)
+	var stance: float = lerpf(0.64,0.54,amount)
+	var half_stride: float = gait_speed*cycle*stance*0.5
+	if dt>0.0 and gait_speed>0.01:
+		walk_phase = fposmod(walk_phase+dt*gait_speed/maxf(0.12,2.0*half_stride/stance),1.0)
+	elif gait_speed<=0.01:
+		planted = [false,false]
+	var wave: float = sin(walk_phase*TAU)
+	var hip := Vector3(0.024*wave*amount,0.938-0.017*amount,0.0)
 	var knees: Array = []
 	var ankles: Array = []
 	var hands: Array = []
-	for side in [-1, 1]:
-		var stride: float = float(side) * swing
-		knees.append(hip + Vector3(side * 0.105, -0.43, -stride * 0.15))
-		ankles.append(Vector3(side * 0.105, 0.085 + maxf(0.0, -stride) * 0.10, -stride * 0.30))
-		var hand_space: float = 0.24 + (float(muscles[0])+float(muscles[2]))*0.025
-		hands.append(shoulder + Vector3(side * hand_space, -0.55, stride * 0.19))
-	draw_body(hip, shoulder, shoulder + Vector3(0, 0.22, 0), knees, ankles, hands, muscles, -1, 0)
-	show_weights(-1, 0, hip, Vector3.ZERO, false)
+	var pitches: Array = []
+	var twist: float = wave*0.11*amount
+	for n in range(2):
+		var side: float = -1.0 if n==0 else 1.0
+		var phase: float = fposmod(walk_phase+float(n)*0.5,1.0)
+		var z: float
+		var lift: float = 0.0
+		var pitch: float = 0.0
+		if phase<stance:
+			var support: float = phase/stance
+			z = lerpf(-half_stride,half_stride,support)
+			pitch = (0.18*(1.0-smoothstep(0.0,0.22,support))-0.32*smoothstep(0.72,1.0,support))*amount
+		else:
+			var swing: float = (phase-stance)/(1.0-stance)
+			# Hermite position with matching contact velocity at both ends.
+			var tangent: float = gait_speed*cycle*(1.0-stance)
+			var s2: float = swing*swing
+			var s3: float = s2*swing
+			z = (2.0*s3-3.0*s2+1.0)*half_stride+(s3-2.0*s2+swing)*tangent+(-2.0*s3+3.0*s2)*(-half_stride)+(s3-s2)*tangent
+			lift = sin(swing*PI)*0.13*amount
+			pitch = lerpf(-0.32,0.18,smoothstep(0.0,1.0,swing))*amount
+		var ankle := Vector3(side*0.115,0.085+lift+maxf(0.0,-pitch)*0.10+maxf(0.0,pitch)*0.045,z)
+		# Store the ground contact in world space. Keep the stance foot still
+		# as the player turns; release extreme targets rather than cross legs.
+		if phase<stance and speed>0.05 and amount>0.75 and is_inside_tree():
+			if not planted[n]:
+				plant_points[n] = to_global(ankle)
+				planted[n] = true
+			var locked: Vector3 = to_local(plant_points[n])
+			if absf(locked.z)<0.55 and locked.x*side>0.025 and absf(locked.x)<0.32:
+				ankle.x = locked.x
+				ankle.z = locked.z
+			else:
+				planted[n] = false
+		else:
+			planted[n] = false
+		ankles.append(ankle)
+		pitches.append(pitch)
+		# Lower the pelvis only enough to stay within the anatomical leg reach.
+		var horizontal: float = Vector2(ankle.x-hip.x-side*0.112,ankle.z-hip.z).length()
+		var max_height: float = ankle.y+sqrt(maxf(0.0,0.866*0.866-horizontal*horizontal))
+		hip.y = minf(hip.y,max_height)
+	var shoulder: Vector3 = hip+Vector3(-hip.x*0.45,0.475,-0.035*amount)
+	var head: Vector3 = shoulder+Vector3(0,0.284,-0.012)
+	for n in range(2):
+		var side: float = -1.0 if n==0 else 1.0
+		var ankle: Vector3 = ankles[n]
+		var thigh: Vector3 = hip+Vector3(side*0.112,0,0)
+		knees.append(thigh.lerp(ankle,0.49)+Vector3(side*0.025,0,-0.09-0.07*amount))
+		var hand_space: float = 0.25+(float(muscles[0])+float(muscles[2]))*0.025
+		var arm_swing: float = cos((walk_phase+float(n)*0.5)*TAU)*0.19*amount
+		hands.append(shoulder+Vector3(side*hand_space,-0.54+absf(arm_swing)*0.15,arm_swing))
+	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist}
+	var ex: int = -1
+	var contact: float = 0.0
+	if not return_source.is_empty():
+		return_time += maxf(dt,0.0)
+		var blend: float = smoothstep(0.0,1.0,return_time/0.32)
+		target = blend_targets(return_source,target,blend,-PI if return_mode==6 else 0.0)
+		if blend>=1.0:
+			return_source.clear()
+		else:
+			ex = return_mode
+			contact = 1.0-blend
+	draw_targets(target,muscles,ex,return_grip,contact)
+	show_weights(-1,0,hip,Vector3.ZERO,false)
+
+func blend_targets(from: Dictionary, to: Dictionary, weight: float, turn: float = 0.0) -> Dictionary:
+	if from.is_empty():
+		return to
+	var out: Dictionary = {}
+	for key in ["hip","shoulder","head"]:
+		out[key] = Vector3(from[key]).lerp(Vector3(to[key]),weight)
+	for key in ["knees","ankles","hands"]:
+		var left: Vector3 = Vector3(from[key][0]).lerp(Vector3(to[key][0]),weight)
+		var right: Vector3 = Vector3(from[key][1]).lerp(Vector3(to[key][1]),weight)
+		if absf(turn)>0.001:
+			var axis: Vector3 = (Vector3(out["shoulder"])-Vector3(out["hip"])).normalized()
+			if axis.length_squared()>0.001:
+				var center: Vector3 = (left+right)*0.5
+				var start_offset: Vector3 = (Vector3(from[key][1])-Vector3(from[key][0]))*0.5
+				var end_offset: Vector3 = (Vector3(to[key][1])-Vector3(to[key][0]))*0.5
+				var offset: Vector3 = start_offset.rotated(axis,turn*weight).lerp(end_offset.rotated(axis,-turn*(1.0-weight)),weight)
+				left = center-offset
+				right = center+offset
+		out[key] = [left,right]
+	out["pitch"] = [lerpf(float(from["pitch"][0]),float(to["pitch"][0]),weight),lerpf(float(from["pitch"][1]),float(to["pitch"][1]),weight)]
+	out["twist"] = lerpf(float(from["twist"]),float(to["twist"]),weight)
+	return out
+
+func draw_targets(target: Dictionary, muscles: Array, ex: int, grip: int, contact: float) -> void:
+	draw_body(target["hip"],target["shoulder"],target["head"],target["knees"],target["ankles"],target["hands"],muscles,ex,grip,contact,target["pitch"],target["twist"])
+
+func standing_targets() -> Dictionary:
+	return {"hip":Vector3(0,0.938,0),"shoulder":Vector3(0,1.413,0),"head":Vector3(0,1.697,-0.012),"knees":[Vector3(-0.112,0.51,-0.09),Vector3(0.112,0.51,-0.09)],"ankles":[Vector3(-0.115,0.085,0),Vector3(0.115,0.085,0)],"hands":[Vector3(-0.25,0.873,0),Vector3(0.25,0.873,0)],"pitch":[0.0,0.0],"twist":0.0}
 
 func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0) -> void:
 	var p := clampf(height, 0, 1)
+	mount = clampf(mount,0.0,1.0)
+	if motion_mode != exercise:
+		mount_source = last_pose.duplicate(true) if motion_mode==-1 and not last_pose.is_empty() else standing_targets()
+	elif mount < last_mount and last_mount >= 1.0:
+		mount_source = standing_targets()
+	motion_mode = exercise
+	last_grip = grip
+	last_mount = mount
+	return_source.clear()
+	gait_speed = 0.0
+	planted = [false,false]
 	var hip := Vector3(0, 1.59 + smoothstep(0.0, 1.0, p) * 0.45 + (0.10 * (1.0 - p) if grip == 1 else 0.0), 0.14 + sin(p * PI) * 0.10 + sway * 0.065)
 	var shoulder := hip + Vector3(0, 0.52, -0.04 - sin(p * PI) * 0.08)
 	var knee := hip + Vector3(0, -0.43, 0.06)
@@ -205,10 +335,12 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	var hand := Vector3(0, 2.65, 0)
 	var hand_width := float([0.31, 0.50, 0.23][grip])
 	if exercise == 1:
-		hip = Vector3(0, 0.20 + p * 0.19, 0.86)
-		shoulder = Vector3(0, 0.23 + p * 0.34, 0.23)
-		knee = hip.lerp(Vector3(0, 0.10, 1.71), 0.52)
-		ankle = Vector3(0, 0.10, 1.71)
+		# Fixed floor contact and nearly straight shoulder-to-ankle chain.
+		ankle = Vector3(0,0.10,1.54)
+		var shoulder_y: float = 0.23+p*0.34
+		shoulder = Vector3(0,shoulder_y,ankle.z-sqrt(1.35*1.35-pow(shoulder_y-ankle.y,2.0)))
+		hip = shoulder+(ankle-shoulder).normalized()*0.475486
+		knee = hip.lerp(ankle,0.50)+Vector3(0,-0.01,0)
 		head = shoulder + Vector3(0, 0.09, -0.22)
 		hand = Vector3(0, 0.052, 0.16)
 		hand_width = 0.27
@@ -255,32 +387,44 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if failed:
 			hand.y -= 0.09 * (1.0 - p)
 		hand_width = 0.38
-	# Interpolate into the equipment pose during mounting.
-	var standing_hip := Vector3(0, 0.94, 0)
-	var standing_shoulder := Vector3(0, 1.46, 0)
-	hip = standing_hip.lerp(hip, mount)
-	shoulder = standing_shoulder.lerp(shoulder, mount)
-	head = Vector3(0, 1.68, 0).lerp(head, mount)
+	if exercise in [0,2,3,4,5]:
+		var fixed_hip: Vector3 = shoulder-(shoulder-hip).normalized()*0.475486
+		var shift: Vector3 = fixed_hip-hip
+		knee += shift
+		ankle += shift
+		hip = fixed_hip
+	# Start from the last rendered gait targets rather than snapping to an
+	# arbitrary standing pose. The gameplay-provided mount curve is kept.
 	var knees: Array = []
 	var ankles: Array = []
 	var hands: Array = []
-	for side in [-1, 1]:
-		var offset := Vector3(side * 0.105, 0, 0)
-		if exercise == 6:
+	for side in [-1,1]:
+		var sign_x: float = float(side)
+		if exercise==6 and is_instance_valid(anatomical_model) and anatomical_model.loaded:
+			sign_x = -sign_x
+		var offset := Vector3(sign_x*0.112,0,0)
+		if exercise==6:
 			offset.x *= 1.7
-		knees.append((Vector3(0, 0.51, 0) + offset).lerp(knee + offset, mount))
-		ankles.append((Vector3(0, 0.085, 0) + offset).lerp(ankle + offset, mount))
-		hands.append(Vector3(side * 0.24, 0.91, 0).lerp(hand + Vector3(side * hand_width, 0, 0), mount))
-	draw_body(hip, shoulder, head, knees, ankles, hands, muscles, exercise, grip)
-	show_weights(exercise, mass, hip, hand, failed)
+		knees.append(knee+offset)
+		ankles.append(ankle+offset)
+		hands.append(hand+Vector3(sign_x*hand_width,0,0))
+	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":0.0}
+	if mount<1.0:
+		target = blend_targets(mount_source if not mount_source.is_empty() else standing_targets(),target,mount,PI if exercise==6 and is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0)
+	draw_targets(target,muscles,exercise,grip,mount)
+	hip = target["hip"]
+	shoulder = target["shoulder"]
+	# Hide loose weights until the pose has reached the equipment.
+	show_weights(exercise if mount>=0.98 else -1,mass,hip,hand,failed)
 	if vest.visible:
 		vest.position = hip.lerp(shoulder, 0.66)
 		vest.scale = Vector3(1.0 + float(muscles[0]) * 0.33, 1.0, 1.0 + float(muscles[1]) * 0.35)
 		vest.quaternion = Quaternion(Vector3.UP, (shoulder - hip).normalized())
 
-func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, ex: int, grip: int) -> void:
+func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, ex: int, grip: int, contact: float = 1.0, foot_pitch: Array = [0.0,0.0], twist: float = 0.0) -> void:
+	last_pose = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":foot_pitch,"twist":twist}
 	if is_instance_valid(anatomical_model) and anatomical_model.loaded:
-		anatomical_model.apply_pose(hip,shoulder,head,knees,ankles,hands,g,ex,grip)
+		anatomical_model.apply_pose(hip,shoulder,head,knees,ankles,hands,g,ex,grip,contact,foot_pitch,twist)
 		return
 	var up := (shoulder - hip).normalized()
 	var front := Vector3.RIGHT.cross(up).normalized() * -1.0
@@ -414,16 +558,21 @@ func layout_plates(total: float) -> void:
 				cursor += mesh.height + 0.004
 
 func airborne_pose(progress: float, muscles: Array) -> void:
-	var hip := Vector3(0, 1.48, 0.0)
-	var shoulder := hip + Vector3(0, 0.52, 0)
-	var tuck := sin(clampf(progress, 0.0, 1.0) * PI)
+	motion_mode = 7
+	var p: float = clampf(progress,0.0,1.0)
+	var tuck: float = sin(p*PI)
+	var release: float = smoothstep(0.0,0.22,p)*(1.0-smoothstep(0.78,1.0,p))
+	var hip := Vector3(0,1.59+(0.10 if last_grip==1 else 0.0)-0.11*tuck,0.14*(1.0-tuck))
+	var shoulder := hip+Vector3(0,0.52,-0.04)
+	hip = shoulder-(shoulder-hip).normalized()*0.475486
 	var knees: Array = []
 	var ankles: Array = []
 	var hands: Array = []
-	for side in [-1, 1]:
+	var grip_width: float = float([0.31,0.50,0.23][clampi(last_grip,0,2)])
+	for side in [-1,1]:
 		var x := float(side)
-		knees.append(hip + Vector3(x * 0.105, -0.42 + tuck * 0.19, -tuck * 0.28))
-		ankles.append(hip + Vector3(x * 0.105, -0.83 + tuck * 0.36, tuck * 0.07))
-		hands.append(shoulder + Vector3(x * (0.29 + tuck * 0.18), 0.58 - tuck * 0.47, -0.08 - tuck * 0.12))
-	draw_body(hip, shoulder, shoulder + Vector3(0, 0.22, 0), knees, ankles, hands, muscles, 7, 0)
-	show_weights(-1, 0, hip, Vector3.ZERO, false)
+		knees.append(hip+Vector3(x*0.112,-0.43+tuck*0.19,0.06-tuck*0.28))
+		ankles.append(hip+Vector3(x*0.112,-0.85+tuck*0.36,0.08+tuck*0.07))
+		hands.append(Vector3(x*grip_width,2.65,0).lerp(shoulder+Vector3(x*0.47,0.11,-0.20),release))
+	draw_body(hip,shoulder,shoulder+Vector3(0,0.22,0),knees,ankles,hands,muscles,0,last_grip,1.0-release)
+	show_weights(-1,0,hip,Vector3.ZERO,false)
