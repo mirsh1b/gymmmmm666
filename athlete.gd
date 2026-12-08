@@ -504,9 +504,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var weight_shift: float=(0.72*sin(idle_clock*TAU/6.7+person_phase)+0.28*sin(idle_clock*TAU/11.3+person_phase*0.73))*idle
 	# Keep gameplay movement speeds, but use distinct walking/running cadence.
 	var walk_stance: float=lerpf(0.67,float(style.stance),amount)
-	var walk_cycle: float=lerpf(1.04,0.60,amount)*float(style.cadence)*motion_matching.cadence_scale()*(1.0-0.085*tired)
-	# Preserve anatomical reach even at the game\'s high walking speed.
-	walk_cycle=minf(walk_cycle,0.78*stature_scale/maxf(gait_speed*walk_stance,0.01))
+	# Prefer longer, less hurried steps at everyday NPC speeds. The reach
+	# cap still prevents hyperextension at the fast playable walk speed.
+	var walk_cycle: float=lerpf(1.17,0.73,smoothstep(0.55,2.4,gait_speed))*float(style.cadence)*motion_matching.cadence_scale()*(1.0-0.085*tired)
+	walk_cycle=minf(walk_cycle,0.84*stature_scale/maxf(gait_speed*walk_stance,0.01))
 	var cycle: float = lerpf(walk_cycle,RunCapture.CYCLE*float(sprint[0]),running)*(1.0-0.09*launch)
 	var stance: float = lerpf(walk_stance,RunCapture.STANCE,running)
 	var half_stride: float = gait_speed*cycle*stance*0.5/stature_scale
@@ -597,6 +598,11 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			var s2: float = swing*swing
 			var s3: float = s2*swing
 			z = (2.0*s3-3.0*s2+1.0)*half_stride+(s3-2.0*s2+swing)*tangent+(-2.0*s3+3.0*s2)*(-half_stride)+(s3-s2)*tangent
+			# Interior swing uses captured, side-specific forward travel. Blend
+			# back to the Hermite path at each edge to preserve contact velocity.
+			var capture_z: float=motion_matching.foot_channel(n,"travel",swing,z/maxf(half_stride,0.001))*half_stride
+			var swing_interior: float=smoothstep(0.07,0.25,swing)*smoothstep(0.07,0.25,1.0-swing)
+			z=lerpf(z,capture_z,swing_interior*(1.0-running)*0.85)
 			# First fold the heel behind the pelvis, then drive the knee,
 			# then open the shin and retract just before contact. Match the
 			# derivative of the planted path at both boundaries.

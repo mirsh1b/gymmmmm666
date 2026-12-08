@@ -2,6 +2,7 @@ extends RefCounted
 # Phase-constrained motion matching: controller/IK still own world displacement
 # and foot contacts. Only the retargeted capture channels are selected here.
 const Bank = preload("res://motion_capture_bank.gd")
+const Transitions = preload("res://motion_transition_bank.gd")
 const Style = preload("res://walk_style.gd")
 const BLEND_SECONDS := 0.30
 const MIN_SPEED := 0.16
@@ -19,6 +20,12 @@ var serial := 0
 var recent: Array[int] = []
 var mix := 0.64
 var scans := 0
+var transition_id := -1
+var transition_age := 0.0
+var transition_scale := 0.0
+var last_transition_id := -1
+var moving_gate := false
+var stop_armed := false
 
 static func feature(profile: Dictionary,side: int) -> PackedFloat32Array:
 	var result := PackedFloat32Array()
@@ -66,12 +73,21 @@ static func distance(a: PackedFloat32Array,b: PackedFloat32Array) -> float:
 		total+=d*d
 	return total/maxf(1.0,float(a.size()))
 
-func reset(clear_history: bool=false) -> void:
+func reset_stride() -> void:
 	current_id=-1
 	previous_id=-1
 	contact=-1
 	blend=1.0
+
+func reset(clear_history: bool=false) -> void:
+	reset_stride()
+	transition_id=-1
+	transition_age=0.0
+	transition_scale=0.0
+	moving_gate=false
+	stop_armed=false
 	if clear_history:
+		last_transition_id=-1
 		recent.clear()
 		serial=0
 
@@ -120,12 +136,85 @@ func choose(base: Dictionary,side: int,speed: float,turn: float,accel: float,fat
 	scans+=1
 	return selected
 
+# Real non-looping transition bank is matched to the currently visible
+# upper-body pose. Its envelope is zero at both ends; IK owns the feet.
+func start_transition(kind: String,phase: float,speed: float,base: Dictionary,identity: int) -> void:
+	if transition_id>=0:
+		return
+	var best: float=INF
+	var selected: int=-1
+	var source_speed: float=clampf(speed/2.6*1.48,0.15,1.55)
+	for id in range(Transitions.CLIPS.size()):
+		var clip: Dictionary=Transitions.CLIPS[id]
+		if str(clip.kind)!=kind:
+			continue
+		var cost: float=absf(float(clip.entry_speed)-source_speed)*0.55
+		for row_kind in ["body","arms"]:
+			var rows: Array=base[row_kind]
+			var scales: Array=BODY_SCALE if row_kind=="body" else ARM_SCALE
+			var entry: Array=clip[row_kind][0]
+			for i in range(scales.size()):
+				if row_kind=="body" and i in [2,3]:
+					continue
+				var actual: float=channel(row_kind,phase,i,Style.channel(rows,phase,i))
+				var d: float=(actual-float(entry[i]))*float(scales[i])
+				cost+=d*d*0.075
+		if id==last_transition_id:
+			cost+=0.7
+		cost+=float(posmod(id*19+(identity+1)*31+serial*13,41))*0.002
+		if cost<best:
+			best=cost
+			selected=id
+	if selected>=0:
+		transition_id=selected
+		last_transition_id=selected
+		transition_age=0.0
+
+func update_transition(dt: float,phase: float,speed: float,accel: float,base: Dictionary,identity: int,running: float) -> void:
+	transition_scale=1.0-smoothstep(0.20,0.85,running)
+	if transition_id>=0:
+		transition_age+=dt
+		if transition_age>=float(Transitions.CLIPS[transition_id].duration):
+			transition_id=-1
+			transition_age=0.0
+	if speed<0.10:
+		moving_gate=false
+		stop_armed=false
+	elif speed>0.24 and not moving_gate:
+		moving_gate=true
+		if running<0.55:
+			start_transition("start",phase,speed,base,identity)
+	if speed>0.95:
+		stop_armed=true
+	if stop_armed and speed<0.95 and accel<-0.35:
+		stop_armed=false
+		start_transition("stop",phase,speed,base,identity)
+
+func transition_weight() -> float:
+	if transition_id<0:
+		return 0.0
+	var duration: float=float(Transitions.CLIPS[transition_id].duration)
+	var t: float=clampf(transition_age/maxf(duration,0.001),0.0,1.0)
+	var envelope: float=sin(PI*t)
+	return envelope*envelope*transition_scale*0.34
+
+func transition_channel(kind: String,index: int,fallback: float) -> float:
+	if transition_id<0 or (kind=="body" and index in [2,3]):
+		return fallback
+	var clip: Dictionary=Transitions.CLIPS[transition_id]
+	var rows: Array=clip[kind]
+	var t: float=clampf(transition_age/maxf(float(clip.duration),0.001),0.0,1.0)*float(rows.size()-1)
+	var i: int=mini(floori(t),rows.size()-2)
+	var sample: float=lerpf(float(rows[i][index]),float(rows[i+1][index]),t-float(i))
+	return lerpf(fallback,sample,transition_weight())
+
 func update(dt: float,phase: float,speed: float,turn: float,accel: float,fatigue: float,style: int,identity: int,base: Dictionary,running: float) -> void:
 	if dt<=0.0:
 		return
+	update_transition(dt,phase,speed,accel,base,identity,running)
 	if speed<MIN_SPEED:
 		if current_id>=0:
-			reset()
+			reset_stride()
 		return
 	blend=minf(1.0,blend+dt/BLEND_SECONDS)
 	if running>0.88:
@@ -155,15 +244,16 @@ func weight() -> float:
 	return smoothstep(0.0,1.0,blend)
 
 func channel(kind: String,phase: float,index: int,fallback: float) -> float:
-	if current_id<0:
-		return fallback
-	var next: float=Style.channel(Bank.CLIPS[current_id][kind],phase,index)
-	var before: float=fallback
-	if previous_id>=0 and blend<1.0:
-		before=Style.channel(Bank.CLIPS[previous_id][kind],phase,index)
-	elif blend>=1.0:
-		before=next
-	return lerpf(fallback,lerpf(before,next,weight()),mix)
+	var value: float=fallback
+	if current_id>=0:
+		var next: float=Style.channel(Bank.CLIPS[current_id][kind],phase,index)
+		var before: float=fallback
+		if previous_id>=0 and blend<1.0:
+			before=Style.channel(Bank.CLIPS[previous_id][kind],phase,index)
+		elif blend>=1.0:
+			before=next
+		value=lerpf(fallback,lerpf(before,next,weight()),mix)
+	return transition_channel(kind,index,value)
 
 # Non-periodic phase-normalized shoe curves with bounded cubic interpolation.
 static func curve(samples: Array,phase: float) -> float:

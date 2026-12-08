@@ -1,6 +1,7 @@
 extends SceneTree
 const Matcher=preload("res://motion_matching.gd")
 const Bank=preload("res://motion_capture_bank.gd")
+const Transitions=preload("res://motion_transition_bank.gd")
 const Style=preload("res://walk_style.gd")
 const Athlete=preload("res://athlete.gd")
 var failures:=0
@@ -26,6 +27,9 @@ func _run() -> void:
 				check(is_finite(float(value)),"Finite imported capture")
 		for foot in clip.feet:
 			check(float(foot.lift[0])==0.0 and float(foot.lift[-1])==0.0,"Contact endpoints")
+			check(foot.travel.size()==13 and float(foot.travel[0])==1.0 and float(foot.travel[-1])==-1.0,"Measured swing travel endpoints")
+			for sample in foot.travel:
+				check(is_finite(float(sample)) and absf(float(sample))<=1.201,"Bounded captured foot travel")
 			check(is_equal_approx(float(foot.support[-1]),float(foot.swing[0])),"Toe-off continuous")
 			check(is_equal_approx(float(foot.support[0]),float(foot.swing[-1])),"Touchdown continuous")
 	Matcher.prepare_database()
@@ -66,6 +70,29 @@ func _run() -> void:
 		tired.update(1.0/60.0,float(i)/60.0,1.0,0.0,0.0,0.9,5,7,Style.profile(5,7),0.0)
 		if tired.current_id>=0:
 			check(int(Bank.CLIPS[tired.current_id].family) in [0,1],"Cautious style uses safe families")
+	var start_count:=0
+	var stop_count:=0
+	for clip in Transitions.CLIPS:
+		check(clip.body.size()==17 and clip.arms.size()==17,"Complete non-looping transition")
+		if str(clip.kind)=="start":
+			start_count+=1
+			check(float(clip.exit_speed)>float(clip.entry_speed),"Measured start accelerates")
+		else:
+			stop_count+=1
+			check(float(clip.exit_speed)<float(clip.entry_speed),"Measured stop decelerates")
+	check(start_count>=3 and stop_count>=3,"Both actual transition types represented")
+	var transition_match:=Matcher.new()
+	var transition_seen: Dictionary={}
+	for i in range(240):
+		var pace: float=clampf(float(i)/60.0,0.0,1.5) if i<120 else maxf(0.0,1.5-float(i-120)*0.025)
+		var accel: float=1.0 if i<90 else (-1.5 if i>=120 else 0.0)
+		transition_match.update(1.0/60.0,fposmod(float(i)/50.0,1.0),pace,0.0,accel,0.0,0,9,base,0.0)
+		if transition_match.transition_id>=0:
+			var kind: String=str(Transitions.CLIPS[transition_match.transition_id].kind)
+			transition_seen[kind]=true
+		check(transition_match.transition_weight()>=0.0 and transition_match.transition_weight()<=0.341,"Bounded transition envelope")
+	check(transition_seen.has("start") and transition_seen.has("stop"),"Real starts and stops selected")
+	check(transition_match.transition_id<0,"Non-looping transition expires")
 	# Exercise the real anatomical actor through a varied locomotion sequence.
 	var athlete:=Athlete.new()
 	root.add_child(athlete)
