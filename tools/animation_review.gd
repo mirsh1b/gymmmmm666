@@ -147,6 +147,18 @@ func _run() -> void:
 						var p: float = float(frame)/float(count-1)
 						athlete.pose(ex,p,0.0,1.0,60.0 if ex==6 else (15.0 if ex in [0,5] else 0.0),growth,grip)
 						await capture(label+str(NAMES[ex])+"_"+str(grip)+"_%02d"%frame)
+			# Real-time balance and grip loss from a difficult hold.
+			apparatus(20)
+			camera.size = 3.80
+			camera.look_at(Vector3(-1.22,1.60,0.80))
+			athlete.walk(0.0,0.0,growth)
+			athlete.pose(20,1.0,0.0,1.0,0.0,growth)
+			for frame in range(13):
+				athlete.pose(20,1.0,0.0,0.92,0.0,growth,0,false,1.0,0.10)
+				await capture(label+"flag_balance_%02d"%frame)
+			for frame in range(13):
+				athlete.slip_pose(float(frame)/12.0,growth)
+				await capture(label+"flag_slip_%02d"%frame)
 			apparatus(6)
 			camera.size = 2.50
 			camera.look_at(Vector3(0,0.70,0.45))

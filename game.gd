@@ -803,7 +803,7 @@ func _physics_process(delta: float) -> void:
 				athlete.rotation = Vector3.ZERO
 			var pose_ex := 0 if exercise in [7,8,9] else exercise
 			var pose_height := height * 0.40 if exercise in [7,8] else (0.0 if exercise == 9 else height)
-			athlete.pose(pose_ex, pose_height, sway, form, mass, growth, grip, bench_failed, blend)
+			athlete.pose(pose_ex, pose_height, sway, form, mass, growth, grip, bench_failed, blend, delta)
 	hud_timer += delta
 	if hud_timer >= 0.1:
 		hud_timer = 0.0
@@ -2083,7 +2083,7 @@ func slip_step(dt: float) -> void:
 	var p := smoothstep(0.0, 1.0, 1.0 - slip_time / 0.60)
 	athlete.rotation = Vector3.ZERO
 	athlete.position = slip_origin + Vector3(0, 0, p * 0.72)
-	athlete.pose(0, 0.0, 0.0, 1.0, 0.0, growth, 0, false, 1.0 - p)
+	athlete.slip_pose(p,growth)
 	yard.target = athlete.position + Vector3(0, 1.2, 0)
 	message = toast
 	refresh_hud()
