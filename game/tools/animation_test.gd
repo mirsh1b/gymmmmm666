@@ -2,6 +2,7 @@ extends SceneTree
 const Athlete = preload("res://athlete.gd")
 const Steering = preload("res://locomotion_steering.gd")
 const NpcCrowd = preload("res://npc_crowd.gd")
+const RemoteAthlete = preload("res://remote_athlete.gd")
 var failures: int = 0
 var max_length_error: float = 0.0
 var max_grip_error: float = 0.0
@@ -593,10 +594,16 @@ func _run() -> void:
 			if frame==18:
 				bench_midpoints.append(bench_actor.last_pose.duplicate(true))
 		check(max_mount_step<0.16,"Bench entry has a visible pose snap: style "+str(style))
+		var previous_exit: Vector3=bench_actor.last_pose["hip"]
+		var max_exit_step:=0.0
 		for frame in range(1,37):
 			var progress:=1.0-float(frame)/36.0
 			bench_actor.pose(6,0.0,0.0,1.0,60.0,growth,0,false,progress,dt,6)
 			check_rig(bench_actor)
+			var current_exit: Vector3=bench_actor.last_pose["hip"]
+			max_exit_step=maxf(max_exit_step,current_exit.distance_to(previous_exit))
+			previous_exit=current_exit
+		check(max_exit_step<0.16,"Bench dismount has a visible pose snap: style "+str(style))
 		check(Vector3(bench_actor.last_pose["hip"]).distance_to(Vector3(bench_actor.standing_targets()["hip"]))<0.002,"Bench dismount must return to standing: style "+str(style))
 		bench_actor.queue_free()
 	await process_frame
@@ -628,10 +635,16 @@ func _run() -> void:
 			for side in range(2):
 				check(absf(Vector3(bar_actor.last_pose["hands"][side]).y-anchor_y)<0.001,"Equipment hand misses final anchor ex="+str(ex))
 				check(bar_actor.anatomical_model.last_target_errors[side]<0.008,"Equipment hand IK loses contact ex="+str(ex))
+			var previous_exit: Vector3=bar_actor.last_pose["hip"]
+			var max_exit_step:=0.0
 			for frame in range(1,37):
 				var progress:=1.0-float(frame)/36.0
 				bar_actor.pose(ex,0.0,0.0,1.0,0.0,growth,0,false,progress,dt,ex)
 				check_rig(bar_actor)
+				var current_exit: Vector3=bar_actor.last_pose["hip"]
+				max_exit_step=maxf(max_exit_step,current_exit.distance_to(previous_exit))
+				previous_exit=current_exit
+			check(max_exit_step<0.16,"Equipment dismount snaps ex="+str(ex)+" style="+str(style))
 			check(Vector3(bar_actor.last_pose["hip"]).distance_to(Vector3(bar_actor.standing_targets()["hip"]))<0.002,"Equipment dismount does not return to standing ex="+str(ex))
 			bar_actor.queue_free()
 		await process_frame
@@ -644,5 +657,11 @@ func _run() -> void:
 	check(is_equal_approx(NpcCrowd.equipment_exit_blend(0.62),0.0),"NPC exit reaches standing endpoint")
 	check(NpcCrowd.snapshot_mounted("exit",0.5),"NPC remains in equipment pose during exit")
 	check(not NpcCrowd.snapshot_mounted("exit",0.0),"NPC releases station after exit")
+	var remote_style:=RemoteAthlete.new()
+	root.add_child(remote_style)
+	remote_style.set_motion({"equipment_entry_style":3,"bench_entry_style":2})
+	check(remote_style.actor.equipment_entry_style==3 and remote_style.actor.bench_entry_style==2,"Co-op peer must replay the host's equipment entry variants")
+	remote_style.queue_free()
+	await process_frame
 	print("Animation regression: length error=",max_length_error," grip error=",max_grip_error," stance error=",max_stance_error," failures=",failures)
 	quit(0 if failures==0 else 1)
