@@ -19,7 +19,7 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
-WORLD_SYNC = 5
+WORLD_SYNC = 6
 NPC_LEASE_SECONDS = 12.0
 PLAYER_LEASE_SECONDS = 20.0
 MAX_WIRE_BYTES = 2_097_152
@@ -194,6 +194,9 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
         for rel in relations.values():
             if not isinstance(rel,dict) or not set(rel).issubset({"trust","respect","rivalry","meetings","wins","losses","draws","shared"}) or not all(number(v,0,100 if k in ("trust","respect","rivalry") else 100000) for k,v in rel.items()):
                 return False
+        neighbors=p.get("neighbors",{})
+        if not isinstance(neighbors,dict) or len(neighbors)>NPC_COUNT or any(k not in {str(i) for i in range(NPC_COUNT)} or not number(v,0,10000) or int(v)!=v for k,v in neighbors.items()):
+            return False
         records = p.get("records")
         if not isinstance(records, dict) or len(records) > 1500 or not all(isinstance(k, str) and len(k) <= 40 and number(v, 0, 1e7) for k,v in records.items()):
             return False
@@ -260,11 +263,19 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         for key,lo,hi in (("visit_left",0,10000),("social_time",0,10000),("social_duration",0,10000),("social_target",-1,NPC_COUNT-1),("seat",-1,3),("speech_left",0,10),("invite_left",0,10000),("rest_count",0,1e9),("social_cooldown",0,10000)):
             if key in a and not number(a[key],lo,hi):
                 return False
-        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave"):
+        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","shadowbox","coach","spectate","lookaround","chat_wait","greet","breathe"):
             return False
         if "speech" in a and (not isinstance(a["speech"],str) or len(a["speech"])>180):
             return False
         if "away" in a and type(a["away"]) is not bool:
+            return False
+        life=a.get("life",{})
+        if not isinstance(life,dict) or len(life)>16:
+            return False
+        for key,lo,hi in (("rng",1,2147483646),("attempts",0,1e9),("breaks",0,1e9),("last_partner",-1,NPC_COUNT-1),("chat_turn",-1,4),("chat_count",0,1e9),("notice_left",0,10000),("look_left",0,10),("elapsed",0,100000),("observed",-1,NPC_COUNT-1),("next_comment",0,10000),("leisure_left",0,3),("record_before",0,1e7)):
+            if key in life and not number(life[key],lo,hi):
+                return False
+        if life.get("look_role","") not in ("","solo","host","guest") or not isinstance(life.get("last_kind",""),str) or len(life.get("last_kind",""))>32:
             return False
         duel=a.get("duel_state",{})
         if not isinstance(duel,dict) or len(json.dumps(duel))>2000:
