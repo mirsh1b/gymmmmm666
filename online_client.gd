@@ -17,6 +17,15 @@ var npc_owner := ""
 var npc_profiles: Array = []
 var npc_states: Array = []
 var npc_revision := 0
+var npc_epoch := -1
+var npc_sequence := -1
+var npc_checkpoint: Array = []
+var npc_stations: Array = []
+var player_stations: Dictionary = {}
+var player_motion: Dictionary = {}
+var denied_station := -1
+var weather_mode := 0
+var weather_revision := 0
 var saves: Array = [null, null, null]
 var count := 0
 var status := "Подключение к двору…"
@@ -66,11 +75,17 @@ func fail_connection(reason: String) -> void:
 	players.clear()
 	outfits.clear()
 	player_plates.clear()
+	player_stations.clear()
+	player_motion.clear()
 	record_board.clear()
 	record_board_changed.emit()
 	npc_owner = ""
 	npc_profiles.clear()
 	npc_states.clear()
+	npc_checkpoint.clear()
+	npc_stations.clear()
+	npc_epoch = -1
+	npc_sequence = -1
 	npc_revision += 1
 	count = 0
 	peer.close()
@@ -103,6 +118,13 @@ func _process(dt: float) -> void:
 func handle_packet(data: Dictionary) -> void:
 	match str(data.get("type", "")):
 		"welcome":
+			if int(data.get("world_sync",0)) < 2:
+				fail_connection("Обнови online/host.py на компьютере хозяина и перезапусти сервер. Эта версия требует синхронизацию мира 2.")
+				return
+			weather_mode = clampi(int(data.get("weather",0)),0,2)
+			weather_revision += 1
+			player_stations = data.get("player_stations",{})
+			player_motion = data.get("player_motion",{})
 			role = str(data.get("role", ""))
 			saves = data.get("saves", [null, null, null])
 			players = data.get("players", {})
@@ -120,10 +142,23 @@ func handle_packet(data: Dictionary) -> void:
 				record_board = entries
 				record_board_changed.emit()
 		"npc_roster":
+			var epoch := int(data.get("epoch",-1))
+			var sequence := int(data.get("sequence",-1))
+			if epoch < npc_epoch or (epoch == npc_epoch and sequence < npc_sequence):
+				return
+			npc_epoch = epoch
+			npc_sequence = sequence
 			npc_owner = str(data.get("owner",""))
 			npc_profiles = data.get("profiles",[])
 			npc_states = data.get("states",[])
+			npc_checkpoint = data.get("checkpoint",[])
+			npc_stations = data.get("stations",[])
 			npc_revision += 1
+		"weather":
+			weather_mode = clampi(int(data.get("mode",0)),0,2)
+			weather_revision += 1
+		"station_denied":
+			denied_station = int(data.get("station",-1))
 		"state":
 			var id := str(data.get("role", ""))
 			var snapshot = data.get("state")
@@ -131,10 +166,14 @@ func handle_packet(data: Dictionary) -> void:
 				players[id] = snapshot
 				outfits[id] = data.get("outfit",[])
 				player_plates[id]=data.get("plates",null)
+				player_stations[id]=int(data.get("station",-1))
+				player_motion[id]=data.get("motion",{})
 		"left":
 			players.erase(str(data.get("role", "")))
 			outfits.erase(str(data.get("role", "")))
 			player_plates.erase(str(data.get("role","")))
+			player_stations.erase(str(data.get("role","")))
+			player_motion.erase(str(data.get("role","")))
 		"count":
 			count = int(data.get("count", 0))
 			roster_changed.emit()
@@ -173,4 +212,5 @@ func leave_world() -> void:
 	if ready_online:
 		send({"type": "leave_world"})
 		npc_owner = ""
+		denied_station = -1
 		npc_revision += 1
