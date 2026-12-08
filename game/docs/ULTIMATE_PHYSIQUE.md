@@ -20,6 +20,8 @@ Owner priority: native Forward+ and realistic body progression; see AGENTS.md.
   breadth, fat-distribution, muscle fullness and insertion differences,
   without a new save schema or network/save fields.
 - Separate elbow/knee angle channels correct outer and inner joint contours.
+  Heavyweight arm bellies taper earlier into the elbow, while a restrained
+  fascial transfer avoids stacking the 100 kg morph and heavyweight sculpt.
   Skin strain drives creases and muscle striation, local fat suppresses
   fine contours and vein visibility.
 - 4096² shared procedural packed height/roughness/pigment microtexture

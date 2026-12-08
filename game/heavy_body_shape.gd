@@ -55,13 +55,13 @@ static func limb(p: Vector3,c: Vector3,a: Vector3,b: Vector3,shift: float,kind: 
 	var outer: float=absf(direction.dot(axis.cross(front_axis).normalized()))
 	var belly: float=0.0
 	match kind:
-		0: # Upper arm: broad deltoid into biceps/brachialis/triceps.
-			var cap: float=bell(t,0.18,0.23)*smoothstep(0.0,0.12,t)
-			var bi: float=bell(t,0.48,0.32)*maxf(front,0.0)
-			var tri: float=bell(t,0.40,0.33)*maxf(-front,0.0)
-			belly=(0.019*cap+0.028*bi+0.031*tri+0.016*outer*bell(t,0.48,0.30))*envelope(t,0.10,0.78)
-		1: # Forearm: proximal flexor belly and gradual wrist taper.
-			belly=(0.022*bell(t,0.33,0.31)*(0.72+0.28*maxf(front,0.0))+0.006*outer*bell(t,0.48,0.30))*envelope(t,0.11,0.66)
+		0: # Upper arm: rounded heads with a longer, cleaner taper into the elbow.
+			var cap: float=bell(t,0.17,0.22)*smoothstep(0.0,0.14,t)
+			var bi: float=bell(t,0.46,0.29)*maxf(front,0.0)
+			var tri: float=bell(t,0.43,0.30)*maxf(-front,0.0)
+			belly=(0.015*cap+0.021*bi+0.022*tri+0.010*outer*bell(t,0.46,0.28))*envelope(t,0.12,0.68)
+		1: # Forearm: brachioradialis/flexor mass, tapered at both wrist and elbow.
+			belly=(0.017*bell(t,0.34,0.28)*(0.72+0.28*maxf(front,0.0))+0.0045*outer*bell(t,0.46,0.27))*envelope(t,0.16,0.70)
 		2: # Thigh: quads and hamstrings; avoid forcing the inner thighs together.
 			var inner: float=1.0-smoothstep(-0.65,-0.10,direction.x)
 			belly=(0.028*bell(t,0.42,0.34)*(0.75+0.25*maxf(front,0.0))+0.010*maxf(-front,0.0)*bell(t,0.25,0.34))*envelope(t,0.12,0.76)
@@ -112,10 +112,19 @@ static func offset(source: Vector3,mid: Vector3,full: Vector3,bone: int,growth: 
 	# Preserve part of the existing muscle shape gradient at the 100 kg
 	# boundary, then gradually favour the specific sculpt at larger weights.
 	var inherited: Vector3=full-mid
+	var inherited_gain: float=0.68
 	if bone in [2,3,8,9]:
+		# The legacy 100 kg morph already gives the upper limbs substantial
+		# volume. Do not stack the full torso-scale extrapolation on top.
+		inherited_gain=0.52
 		# The original morph translates the complete arm with the clavicle.
 		# Do not extrapolate that translation past the fixed max bind anchor.
 		inherited.x-=side*(0.05004384-0.02677888)
-	var old_shape: Vector3=inherited.limit_length(0.060)*carry*(q*0.68*(1.0-0.24*q))
+	var old_shape: Vector3=inherited.limit_length(0.060)*carry*(q*inherited_gain*(1.0-0.24*q))
 	var sculpt: Vector3=regional*(q*(0.65+0.35*q))
-	return (old_shape+sculpt).limit_length(0.052)
+	var maximum: float=0.052
+	if bone in [2,8]:
+		maximum=0.046
+	elif bone in [3,9]:
+		maximum=0.042
+	return (old_shape+sculpt).limit_length(maximum)

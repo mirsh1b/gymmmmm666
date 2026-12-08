@@ -116,6 +116,19 @@ func _run() -> void:
 	check(changed>500 and leg_changed>100 and arm_changed>100,"Regional growth includes arms, legs and torso")
 	for bone in [4,7,10,13,14,29]:
 		check(Heavy.offset(Vector3(0.5,1.1,0),Vector3.ZERO,Vector3.ONE,bone,1.6)==Vector3.ZERO,"Hands, fingers and feet remain fixed")
+	var upper_axis: Vector3=Heavy.UPPER_B-Heavy.UPPER_A
+	var upper_radial:=Vector3(0,0,-0.050)
+	var upper_mid:=Heavy.UPPER_A+upper_axis*0.50+upper_radial
+	var upper_joint:=Heavy.UPPER_A+upper_axis*0.94+upper_radial
+	var upper_mid_belly: float=Heavy.limb(upper_mid,upper_mid,Heavy.UPPER_A,Heavy.UPPER_B,Heavy.FULL_ARM_SHIFT,0).length()
+	var upper_joint_belly: float=Heavy.limb(upper_joint,upper_joint,Heavy.UPPER_A,Heavy.UPPER_B,Heavy.FULL_ARM_SHIFT,0).length()
+	check(upper_mid_belly>upper_joint_belly+0.006,"Upper-arm muscle belly tapers before the elbow")
+	var fore_axis: Vector3=Heavy.FORE_B-Heavy.UPPER_B
+	var fore_start:=Heavy.UPPER_B+fore_axis*0.04+upper_radial
+	var fore_mid:=Heavy.UPPER_B+fore_axis*0.43+upper_radial
+	var fore_start_belly: float=Heavy.limb(fore_start,fore_start,Heavy.UPPER_B,Heavy.FORE_B,Heavy.FULL_ARM_SHIFT,1).length()
+	var fore_mid_belly: float=Heavy.limb(fore_mid,fore_mid,Heavy.UPPER_B,Heavy.FORE_B,Heavy.FULL_ARM_SHIFT,1).length()
+	check(fore_mid_belly>fore_start_belly+0.004,"Forearm volume grows smoothly away from the elbow")
 	for ex in [0,1,5,6]:
 		for phase in [0.0,0.5,1.0]:
 			a.pose(ex,phase,0.0,1.0,60.0 if ex==6 else 0.0,maxed)
