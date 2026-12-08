@@ -3394,10 +3394,11 @@ func update_player_invitation(dt: float, humans: Array) -> void:
 func answer_player_invitation(accepted: bool) -> void:
 	if npc_invitation.offer.is_empty():
 		return
+	var unexpired: bool=npc_invitation.can_accept()
 	var current:=npc_invitation.close()
 	invitation_panel.hide()
 	var id:=int(current.id)
-	var valid: bool=accepted and player_can_receive_invitation() and npc_crowd.invitation_valid(id,true)
+	var valid: bool=accepted and unexpired and player_can_receive_invitation() and npc_crowd.invitation_valid(id,true)
 	npc_crowd.release_player_invitation(id)
 	if not accepted:
 		return
@@ -3405,7 +3406,12 @@ func answer_player_invitation(accepted: bool) -> void:
 		toast="Спортсмен уже занят. Приглашение закрыто."
 		toast_time=2.5
 		return
-	var error: String=npc_crowd.start_duel(id,int(current.ex),float(current.kg),remote_occupied_stations(),bool(current.shared))
+	var humans: Array=remote_occupied_stations()
+	if not npc_crowd.invitation_station_available(int(current.ex),id,humans):
+		toast="Снаряд уже занят. Приглашение закрыто."
+		toast_time=3.0
+		return
+	var error: String=npc_crowd.start_duel(id,int(current.ex),float(current.kg),humans,bool(current.shared))
 	if not error.is_empty():
 		toast=error
 		toast_time=3.0

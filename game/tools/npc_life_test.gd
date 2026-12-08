@@ -31,6 +31,7 @@ func test_invitation() -> void:
 	check(invite.ready() and invite.open({"id":0,"ex":0,"kg":0.0,"shared":true}),"Single real offer")
 	check(not invite.open({"id":1}),"No simultaneous offers")
 	invite.tick(12.0)
+	check(not invite.can_accept(),"Expired offer cannot be accepted by a late UI event")
 	check(invite.remaining==0.0 and invite.close().id==0,"Offer expires without action")
 	check(invite.cooldown>=228.0 and not invite.ready(),"Ignoring starts global cooldown")
 	invite.tick(420.0)
@@ -43,6 +44,14 @@ func test_invitation() -> void:
 	check(not Invitation.available_state({"phase":"rest","away":true}),"Absent residents cannot invite")
 	check(Invitation.available_state({"phase":"social","social_kind":"invite"},true),"Own invitation stays available")
 	check(not Invitation.available_state({"phase":"social","social_kind":"invite"}),"Other invitation not stolen")
+	check(not Invitation.available_state({"phase":"rest","talk_role":"guest"}),"No interruption of remote player dialogue")
+	check(not Invitation.available_state({"phase":"rest","seat":0}),"Seated NPC cannot invite")
+	var stale: Dictionary={"phase":"social","social_kind":"invite","life":{"look_left":12.0,"look_role":"host"},"speech_left":2.0}
+	Invitation.clear_stale_hold(stale)
+	check(stale.phase=="rest" and stale.social_kind=="" and stale.life.look_left==0.0 and stale.speech_left==0.0,"Private invitation cannot survive save or authority handoff")
+	var idle: Dictionary={"phase":"social","social_kind":"water"}
+	Invitation.clear_stale_hold(idle)
+	check(idle.social_kind=="water","Unrelated social activity preserved")
 
 func _run() -> void:
 	test_invitation()

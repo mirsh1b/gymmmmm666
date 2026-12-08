@@ -266,6 +266,7 @@ func restore_checkpoint(value: Array) -> void:
 	for i in range(agents.size()):
 		init_social(agents[i],i)
 		Life.migrate(agents[i],i,profiles[i])
+		Invitation.clear_stale_hold(agents[i])
 		# Player conversations are ephemeral; the active client renews the lease.
 		if not str(agents[i].get("talk_role","")).is_empty():
 			end_player_talk(i,str(agents[i].talk_role))
@@ -1961,9 +1962,9 @@ func invitation_agent(id: int) -> Dictionary:
 func invitation_busy() -> bool:
 	if authority:
 		return world_duel_active()
-	if online:
+	if online and is_instance_valid(owner_game.online_connection) and owner_game.online_connection.ready_online:
 		var cp: Array=owner_game.online_connection.npc_checkpoint
-		if not cp.is_empty() and cp[0] is Dictionary:
+		if cp.size()==COUNT and cp[0] is Dictionary:
 			return str(cp[0].get("duel_state",{}).get("phase","")) in ["npc","exit","ready","player"]
 	return true
 
@@ -1980,18 +1981,40 @@ func invitation_valid(id: int, pending: bool=false) -> bool:
 	var player: Vector3=owner_game.athlete.position
 	return point.distance_to(player)<=3.2 and Life.training_zone(District.zone_at(point)) and clear_view(point,player)
 
+# A guest can check reservations from the existing checkpoint, including
+# NPCs walking to a station (not yet included in occupied()). The host still
+# authoritatively rechecks when the player accepts.
+func invitation_station_available(ex: int,id: int,humans: Array) -> bool:
+	if authority:
+		return pick_station(ex,id,humans)>=0
+	if invitation_busy():
+		return false
+	var kind: int=0 if Train.uses_grip(ex) else ex
+	var taken: Array=humans.duplicate()
+	var cp: Array=owner_game.online_connection.npc_checkpoint
+	for j in range(cp.size()):
+		if j!=id and cp[j] is Dictionary:
+			var station: int=int(cp[j].get("station",-1))
+			if station>=0:
+				taken.append(station)
+	for station in range(Layout.CENTERS.size()):
+		if Layout.station_type(station)==kind and not taken.has(station):
+			return true
+	return false
+
 func make_player_invitation(last_id: int, humans: Array, bench_limit: float, front_ready: bool) -> Dictionary:
 	if invitation_busy():
 		return {}
 	var roster: Array=profiles if authority else owner_game.online_connection.npc_profiles
 	var best: Dictionary={}
+	var repeat: Dictionary={}
 	var distance:=3.2
 	for id in range(mini(actors.size(),roster.size())):
-		if id==last_id or not invitation_valid(id):
+		if not invitation_valid(id):
 			continue
 		var point: Vector3=actors[id].position
 		var d:=point.distance_to(owner_game.athlete.position)
-		if d>=distance:
+		if d>=distance and id!=last_id:
 			continue
 		var p: Dictionary=roster[id]
 		var goal: Array=Social.goal(p)
@@ -2002,14 +2025,20 @@ func make_player_invitation(last_id: int, humans: Array, bench_limit: float, fro
 			kg=maxf(20.0,floorf(minf(60.0,bench_limit)/2.5)*2.5)
 		elif int(goal[0])==4 and front_ready:
 			ex=4
-		if not Train.can_train(p,ex,kg) or (authority and pick_station(ex,id,humans)<0):
+		if not Train.can_train(p,ex,kg) or not invitation_station_available(ex,id,humans):
 			ex=0
 			kg=0.0
-		if not Train.can_train(p,ex,kg) or (authority and pick_station(ex,id,humans)<0):
+		if not Train.can_train(p,ex,kg) or not invitation_station_available(ex,id,humans):
 			continue
-		distance=d
-		best={"id":id,"name":Origins.display_name(p,id),"ex":ex,"kg":kg,"shared":int(p.style) in [0,3]}
-	return best
+		var candidate: Dictionary={"id":id,"name":Origins.display_name(p,id),"ex":ex,"kg":kg,"shared":int(p.style) in [0,3]}
+		if id==last_id:
+			repeat=candidate
+		else:
+			distance=d
+			best=candidate
+	# Avoid immediate repeats when possible, but do not permanently exclude
+	# the only nearby resident after the multi-minute cooldown.
+	return repeat if best.is_empty() else best
 
 func hold_player_invitation(id: int) -> void:
 	if not authority or not invitation_valid(id):
@@ -2031,8 +2060,7 @@ func release_player_invitation(id: int) -> void:
 		return
 	var a: Dictionary=agents[id]
 	if str(a.social_kind)=="invite" and str(a.life.look_role)==role_key():
-		a.life.look_left=0.0
-		a.social_time=a.social_duration
+		Invitation.clear_stale_hold(a)
 
 func refresh_event_banner() -> void:
 	if not is_instance_valid(event_banner):
