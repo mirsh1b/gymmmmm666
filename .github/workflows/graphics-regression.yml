@@ -65,6 +65,7 @@ jobs:
           timeout 90s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/yard_review.gd -- --output=/tmp/yard-review 2>&1 | tee /tmp/yard.log
           if grep -E "SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:" /tmp/yard.log; then exit 1; fi
           test "$(find /tmp/yard-review -name 'yard_*.png' | wc -l)" -eq 12
+          test "$(find /tmp/yard-review -name 'time_*.png' | wc -l)" -eq 4
       - uses: actions/upload-artifact@v4
         if: always()
         with:

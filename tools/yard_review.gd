@@ -38,5 +38,17 @@ func _run() -> void:
 				push_error("Cannot capture yard")
 				quit(1)
 				return
+	yard.weather.set_weather(0)
+	yard.camera.position=Vector3(5,2.8,6)
+	yard.camera.look_at(Vector3(0,1.3,0))
+	for time in range(1,5):
+		yard.weather.set_time_mode(time)
+		for frame in range(4):
+			await process_frame
+			await RenderingServer.frame_post_draw
+		var img: Image=root.get_texture().get_image()
+		if img==null or img.is_empty() or img.save_png(output.path_join("time_%d.png"%time))!=OK:
+			quit(1)
+			return
 	print("Yard review complete")
 	quit(0)

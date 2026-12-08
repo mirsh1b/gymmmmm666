@@ -106,14 +106,14 @@ func _run() -> void:
 			check(g.combat.handle_input(key),"C is consumed by combat")
 			var hit_count: int=g.combat.player.hits
 			var lowest: float=INF
-			var started: bool=false
+			var sequence_started: bool=false
 			for i in range(330):
 				g.combat.step(1.0/60.0)
-				started=started or g.combat.player.state==Fighter.FINISH
+				sequence_started=sequence_started or g.combat.player.state==Fighter.FINISH
 				lowest=minf(lowest,float(g.athlete.last_pose.hip.y))
-				if started and g.combat.player.state==Fighter.IDLE:
+				if sequence_started and g.combat.player.state==Fighter.IDLE:
 					break
-			check(started and g.combat.player.hits==hit_count+5,"Remote C sequence lands five actual contacts")
+			check(sequence_started and g.combat.player.hits==hit_count+5,"Remote C sequence lands five actual contacts")
 			check(is_equal_approx(g.combat.enemy.health,10.0),"Finisher deals fifty base damage")
 			check(lowest<0.65,"Mount pose is rendered")
 			check(not g.combat.enemy.can_finish(),"One sequence per knockdown")
