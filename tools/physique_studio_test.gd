@@ -28,6 +28,14 @@ func _run() -> void:
 		check(Vector3(p.hip).is_finite(),"Finite pose")
 		for i in range(a.anatomical_model.rig.get_bone_count()):
 			check(a.anatomical_model.rig.get_bone_pose_position(i).is_finite(),"Finite posed bones")
+	studio.show_anatomy(true)
+	check(studio.volume_view.volumes.instance_count==54,"Separate volumetric muscle geometry")
+	for i in range(54):
+		var transform: Transform3D=studio.volume_view.volumes.get_instance_transform(i)
+		check(transform.origin.is_finite() and transform.basis.determinant()>0.0,"Finite volume geometry")
+	check(not a.anatomical_model.body.visible,"Internal view")
+	studio.show_anatomy(false)
+	check(a.anatomical_model.body.visible,"Skin restored")
 	var image:=Image.create(32,32,false,Image.FORMAT_RGBA8)
 	image.fill(Color("#30343a"))
 	var dir_path: String="user://physique_test_%d/"%Time.get_ticks_usec()

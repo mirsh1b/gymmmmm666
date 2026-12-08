@@ -11,7 +11,10 @@ Owner priority: native Forward+ and realistic body progression; see AGENTS.md.
 - 54 independent reduced-order tissue bundles remain the physical source.
   Their surface fields are combined through a fat/fascia transfer function;
   added convex anatomical silhouettes for pecs, abs, serratus, delts,
-  latissimus and arm muscles. This is not a separate 54-mesh volumetric FEM.
+  latissimus and arm muscles. The F4 anatomy diagnostic draws 54 actual
+  separate ellipsoid muscle meshes on skeletal attachments; their dimensions
+  use the same tissue states as the skin shader. This is not volumetric FEM
+  or a collision-driven wrapping solver.
 - Stable identity and height derive modest belly, abdominal spacing, chest
   breadth and fat-distribution differences, without a new save schema.
 - Separate elbow/knee angle channels correct outer and inner joint contours.
@@ -25,7 +28,7 @@ Owner priority: native Forward+ and realistic body progression; see AGENTS.md.
 
 ## Remaining
 Validate actual Forward+ screenshots and performance on the owner's PC.
-Separate volumetric muscle/fascia meshes and genuine scanned high-resolution
+Full collision-driven skin/fascia wrapping and genuine scanned high-resolution
 PBR skin atlas remain future refinements. F4 opens the isolated virtual mirror studio with six poses, a tension slider,
 rotation and zoom, and a per-profile local PNG/JSON photo diary. This is not a
 physical world mirror or cloud photo synchronization. Studio posing does not

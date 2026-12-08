@@ -2,6 +2,9 @@ extends Control
 # A private inspection scene. Never modifies the actual athlete, workout
 # inputs, world state or saved growth. The photo archive is local to this PC.
 const Athlete=preload("res://athlete.gd")
+const VolumeView=preload("res://physique_volume_view.gd")
+var volume_view: VolumeView
+var anatomy_toggle: CheckButton
 const POSES=["Расслабленная","Двойной бицепс спереди","Двойной бицепс сзади","Грудь сбоку","Широчайшие","Пресс и бедро"]
 const ARCHIVE="user://physique_photos/"
 var viewport: SubViewport
@@ -129,6 +132,10 @@ func _ready() -> void:
 	rotation_slider=slider(sidebar,"Поворот",0.0,TAU,0.0,func(_v): update_camera())
 	zoom_slider=slider(sidebar,"Приближение",1.20,2.50,2.15,func(_v): update_camera())
 	flex_slider=slider(sidebar,"Напряжение мышц",0.0,1.0,0.9,func(_v): pass)
+	anatomy_toggle=CheckButton.new()
+	anatomy_toggle.text="Анатомический слой · 54 пучка"
+	anatomy_toggle.toggled.connect(show_anatomy)
+	sidebar.add_child(anatomy_toggle)
 	photo_button=action(sidebar,"Сделать фото",take_photo)
 	caption(sidebar,"ФОТОДНЕВНИК",19)
 	caption(sidebar,"Снимки хранятся на этом ПК отдельно для каждого профиля.",13)
@@ -163,6 +170,8 @@ func open_studio(game) -> void:
 	athlete.anatomical_model.set_high_geometry(true)
 	athlete.walk(0.0,0.0,current_growth)
 	folder=profile_folder(game.slot_index,str(game.online_connection.role) if is_instance_valid(game.online_connection) else "local")
+	volume_view=null
+	anatomy_toggle.set_pressed_no_signal(false)
 	pose_index=0
 	pose_select.select(0)
 	source=athlete.last_pose.duplicate(true)
@@ -183,6 +192,20 @@ func close_studio() -> void:
 	if is_instance_valid(athlete):
 		athlete.queue_free()
 		athlete=null
+	volume_view=null
+
+func show_anatomy(value: bool) -> void:
+	if not is_instance_valid(athlete):
+		return
+	var body_model=athlete.anatomical_model
+	if value and not is_instance_valid(volume_view):
+		volume_view=VolumeView.new()
+		body_model.add_child(volume_view)
+		volume_view.setup(body_model)
+	body_model.body.visible=not value
+	body_model.head_accessories.visible=not value
+	if is_instance_valid(volume_view):
+		volume_view.visible=value
 
 func update_camera() -> void:
 	if not is_instance_valid(camera) or not is_instance_valid(rotation_slider) or not is_instance_valid(zoom_slider):
@@ -248,13 +271,15 @@ func _process(dt: float) -> void:
 	p.gait=g
 	athlete.anatomical_model.contraction_dt=dt
 	athlete.draw_targets(p,current_growth,-1,0,0.0)
+	if is_instance_valid(volume_view) and volume_view.visible:
+		volume_view.refresh()
 
 func take_photo() -> void:
 	if pending_photo or not visible or DisplayServer.get_name()=="headless":
 		return
 	pending_photo=true
 	photo_button.disabled=true
-	var metadata: Dictionary={"date":Time.get_datetime_string_from_system(),"mass":current_mass,"pose":POSES[pose_index],"growth":current_growth.duplicate()}
+	var metadata: Dictionary={"date":Time.get_datetime_string_from_system(),"mass":current_mass,"pose":POSES[pose_index],"growth":current_growth.duplicate(),"anatomy":anatomy_toggle.button_pressed}
 	var destination:=folder
 	await RenderingServer.frame_post_draw
 	if visible:
