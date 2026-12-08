@@ -90,6 +90,8 @@ func set_snapshot(value: Array, id: String, sample_ms: int=-1, stream_epoch: int
 	snapshot = value
 	if npc:
 		return
+	if is_instance_valid(actor) and actor.anatomical_model.skin_quality>=3:
+		actor.anatomical_model.set_geometry_level(1)
 	tag.text = ("Хозяин" if id == "host" else "Друг") + ("  ·  %d повт." % int(value[17]) if int(value[4]) == 1 and int(value[17]) > 0 else "")
 
 func set_motion(value: Dictionary) -> void:

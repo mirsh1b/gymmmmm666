@@ -1,8 +1,8 @@
 extends RefCounted
 const MeshWorkers=preload("res://body_mesh_workers.gd")
-# One indexed refinement pass. All material surfaces share the same edge
+# Up to two indexed refinement passes. All material surfaces share edge
 # indices, bind data and rest coordinates, so clothing seams stay closed.
-# This is a subdivided MakeHuman mesh, not a new scan or rig.
+# This is a refined MakeHuman mesh, not a new scan or a replacement rig.
 static var topology: Dictionary={}
 static var build_count:=0
 
@@ -76,7 +76,7 @@ static func build_vertices(positions: PackedVector3Array,normals: PackedVector3A
 	job.n=n
 	return job.subdivide(threaded)
 
-static func refined(mesh: ArrayMesh) -> ArrayMesh:
+static func refine_once(mesh: ArrayMesh) -> ArrayMesh:
 	if mesh.has_meta("physique_refined"):
 		return mesh.get_meta("physique_refined") as ArrayMesh
 	var src: Array=mesh.surface_get_arrays(0)
@@ -108,4 +108,17 @@ static func refined(mesh: ArrayMesh) -> ArrayMesh:
 		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	build_count+=1
 	mesh.set_meta("physique_refined",result)
+	return result
+
+static func refined(mesh: ArrayMesh,levels: int=1) -> ArrayMesh:
+	var count:=clampi(levels,0,2)
+	if count==0:
+		return mesh
+	var cache_key: String="physique_refined_%d"%count
+	if mesh.has_meta(cache_key):
+		return mesh.get_meta(cache_key) as ArrayMesh
+	var result:=mesh
+	for _level in range(count):
+		result=refine_once(result)
+	mesh.set_meta(cache_key,result)
 	return result

@@ -17,6 +17,7 @@ const Traits=preload("res://physique_traits.gd")
 static var shared_skin_maps: Array[Texture2D]=[]
 var source_body_mesh: ArrayMesh
 var high_geometry:=false
+var geometry_level:int=0
 var skin_quality:=2
 var joint_bends:=Vector4.ZERO
 var rows: Array = []
@@ -363,6 +364,7 @@ func refresh_shape_traits() -> void:
 	if not material_slots.is_empty():
 		var mat: ShaderMaterial=material_slots[0]
 		mat.set_shader_parameter("shape_traits",Traits.for_identity(face_identity,stature))
+		mat.set_shader_parameter("muscle_traits",Traits.muscle_for_identity(face_identity,stature))
 
 func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	if identity>=0:
@@ -807,15 +809,22 @@ func update_growth(g: Array) -> void:
 	assign_body_mesh(mesh)
 
 func set_high_geometry(value: bool) -> void:
-	if high_geometry==value:
+	# Player and physique studio receive the full Ultra silhouette. NPCs use
+	# set_geometry_level() for camera-distance-aware refinement.
+	set_geometry_level(2 if value else 0)
+
+func set_geometry_level(value: int) -> void:
+	var next:=clampi(value,0,2)
+	if geometry_level==next:
 		return
-	high_geometry=value
+	geometry_level=next
+	high_geometry=geometry_level>0
 	if is_instance_valid(source_body_mesh):
 		assign_body_mesh(source_body_mesh)
 
 func assign_body_mesh(mesh: ArrayMesh) -> void:
 	source_body_mesh=mesh
-	var chosen: ArrayMesh=Subdivision.refined(mesh) if high_geometry and skin_quality>=3 else mesh
+	var chosen: ArrayMesh=Subdivision.refined(mesh,geometry_level) if geometry_level>0 and skin_quality>=3 else mesh
 	if body.mesh==chosen:
 		return
 	body.mesh = chosen

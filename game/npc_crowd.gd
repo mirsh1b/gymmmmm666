@@ -1939,8 +1939,13 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			if not actors[i].has_meta("cosmetic_records") or int(actors[i].get_meta("cosmetic_records")) != signature:
 				actors[i].set_meta("cosmetic_records",signature)
 				actors[i].set_outfit(Cosmetics.npc_outfit(p))
+		var body_model=actors[i].actor.anatomical_model
+		var distance: float=actors[i].position.distance_to(owner_game.athlete.position) if player_available else 1.0e20
+		var geometry_level:=0
+		if player_available and body_model.skin_quality>=3:
+			geometry_level=2 if distance<3.25 else (1 if distance<9.0 else 0)
+		body_model.set_geometry_level(geometry_level)
 		if player_available:
-			var distance: float = actors[i].position.distance_to(owner_game.athlete.position)
 			# Only visual skeleton work is throttled. All 30 agents simulate at MAX_STEP.
 			actors[i].pose_interval = Weather.pose_interval_for(distance,full_pose)
 			actors[i].tag.visible=distance<5.5

@@ -3,11 +3,12 @@
 Owner priority: native Forward+ and realistic body progression; see AGENTS.md.
 
 ## Current implementation
-- Ultra player mesh: one shared indexed refinement pass with curved edge
+- Ultra player mesh: two shared indexed refinement passes with curved edge
   midpoints, normalized four-bone skin weights and unchanged original
-  landmarks. The base mesh and current 44-bone rig remain intact. Dense
-  preview meshes are cached with the source shape. Standard NPC meshes
-  retain full gameplay and all 54 tissue simulations at their pose cadence.
+  landmarks. Nearby NPCs use one pass and the closest use two; distant NPCs
+  return to the shared source mesh. The 44-bone rig remains intact. Dense
+  preview meshes are cached with each source shape. All NPCs retain full
+  gameplay and all 54 tissue simulations at their existing pose cadence.
 - 54 independent reduced-order tissue bundles remain the physical source.
   Their surface fields are combined through a fat/fascia transfer function;
   added convex anatomical silhouettes for pecs, abs, serratus, delts,
@@ -16,7 +17,8 @@ Owner priority: native Forward+ and realistic body progression; see AGENTS.md.
   use the same tissue states as the skin shader. This is not volumetric FEM
   or a collision-driven wrapping solver.
 - Stable identity and height derive modest belly, abdominal spacing, chest
-  breadth and fat-distribution differences, without a new save schema.
+  breadth, fat-distribution, muscle fullness and insertion differences,
+  without a new save schema or network/save fields.
 - Separate elbow/knee angle channels correct outer and inner joint contours.
   Skin strain drives creases and muscle striation, local fat suppresses
   fine contours and vein visibility.
