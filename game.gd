@@ -471,7 +471,8 @@ func walk_step(dt: float) -> void:
 	if local.length() > 0.01:
 		resting = false
 		var direction := local.normalized().rotated(Vector3.UP, yard.rendered_yaw)
-		speed = 2.6
+		var target_speed: float = Athlete.RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else Athlete.WALK_SPEED
+		speed = move_toward(net_walk_speed,target_speed,dt*9.0)
 		var candidate := athlete.position + direction * speed * dt
 		candidate.x = clampf(candidate.x, -6.2, 6.2)
 		candidate.z = clampf(candidate.z, -3.2, 5.2)
@@ -486,6 +487,7 @@ func walk_step(dt: float) -> void:
 		if absf(candidate.x-yard.locker_position.x)<0.68 and absf(candidate.z-yard.locker_position.z)<0.42:
 			blocked = true
 		if not blocked:
+			speed = athlete.position.distance_to(candidate)/maxf(dt,0.00001)
 			athlete.position = candidate
 		else:
 			speed = 0.0
@@ -509,7 +511,7 @@ func walk_step(dt: float) -> void:
 		toast_time = maxf(0.0, toast_time - dt)
 		message = toast
 	else:
-		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (50+25*preview_stage)) if preview_stage >= 0 else ("E — шкафчик / причёски" if locker_near() else ("Весы · твои показатели" if scale_active else ("E — " + ("Турник" if near == 0 else NAMES[near]) if near >= 0 else "WASD — ходьба · F — отжимания · F2 — осмотр тела")))
+		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (50+25*preview_stage)) if preview_stage >= 0 else ("E — шкафчик / причёски" if locker_near() else ("Весы · твои показатели" if scale_active else ("E — " + ("Турник" if near == 0 else NAMES[near]) if near >= 0 else "WASD — ходьба · Shift — бег · F — отжимания · F2 — осмотр тела")))
 
 # Network updates stay independent of physics/menu early returns.
 func _process(delta: float) -> void:
@@ -1197,7 +1199,7 @@ func build_hud() -> void:
 	tree_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	floor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label(bottom, "Слот %02d · WASD · E — снаряд / шкафчик · F — отжимания · Esc — меню" % (slot_index + 1), 12)
+	label(bottom, "Слот %02d · WASD · Shift — бег · E — снаряд / шкафчик · F — отжимания · Esc — меню" % (slot_index + 1), 12)
 	build_wardrobe(root)
 	if is_instance_valid(online_connection):
 		online_label = label(bottom, "ОНЛАЙН • Подключение", 13)

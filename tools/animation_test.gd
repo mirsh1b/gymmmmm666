@@ -1,0 +1,106 @@
+extends SceneTree
+const Athlete = preload("res://athlete.gd")
+var failures: int = 0
+var max_length_error: float = 0.0
+var max_grip_error: float = 0.0
+var max_stance_error: float = 0.0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func check(condition: bool, message: String) -> void:
+	if not condition:
+		failures += 1
+		if failures<=15:
+			push_error(message)
+
+func check_rig(a: Athlete) -> void:
+	var model = a.anatomical_model
+	var rig: Skeleton3D = model.rig
+	for i in range(44):
+		var pos: Vector3 = rig.get_bone_pose_position(i)
+		var rot: Quaternion = rig.get_bone_pose_rotation(i)
+		check(pos.is_finite() and rot.is_finite(),"Non-finite joint: "+str(i))
+		check(rig.get_bone_pose_scale(i).is_equal_approx(Vector3.ONE),"Scaled bone: "+str(i))
+	for pair in [[0,1],[2,3],[3,4],[5,6],[6,7],[8,9],[9,10],[11,12],[12,13]]:
+		var first: int = int(pair[0])
+		var second: int = int(pair[1])
+		var length_error: float = absf(rig.get_bone_pose_position(first).distance_to(rig.get_bone_pose_position(second))-model.bone_length(first))
+		max_length_error = maxf(max_length_error,length_error)
+		check(length_error<0.0001,"Length error at "+str(first)+": "+str(length_error))
+
+func _run() -> void:
+	var a: Athlete = Athlete.new()
+	root.add_child(a)
+	if not a.anatomical_model.loaded:
+		push_error("Character mesh did not load")
+		quit(1)
+		return
+	var model = a.anatomical_model
+	var growth: Array = [0.0,0.0,0.0,0.0,0.0,0.0]
+	a.walk(0.0,0.0,growth)
+	check_rig(a)
+	# Straight-line locomotion, then a gradual turn, followed by stopping.
+	var previous_planted: Array[bool] = [false,false]
+	var previous_points: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
+	var dt: float = 1.0/60.0
+	for frame in range(240):
+		var speed: float = 2.6 if frame<180 else 0.0
+		if frame>=90 and frame<180:
+			a.rotation.y += 0.006
+		a.position += Vector3.FORWARD.rotated(Vector3.UP,a.rotation.y)*speed*dt
+		a.walk(dt,speed,growth)
+		check_rig(a)
+		for foot in range(2):
+			var index: int = 7+foot*6
+			var point: Vector3 = a.to_global(model.rig.get_bone_pose_position(index))
+			if a.planted[foot] and previous_planted[foot] and a.plant_points[foot].is_equal_approx(previous_points[foot]):
+				var anchor: Vector3 = a.plant_points[foot]
+				var error: float = Vector2(point.x-anchor.x,point.z-anchor.z).length()
+				max_stance_error = maxf(max_stance_error,error)
+				check(error<0.035,"Support foot slipped: "+str(error))
+			previous_points[foot] = a.plant_points[foot]
+			previous_planted[foot] = a.planted[foot]
+		await process_frame
+	check(a.gait_speed<0.001,"Gait must settle after stopping")
+	# Sprint and return to walking, preserving rigid links and network speed range.
+	for frame in range(180):
+		var speed: float = Athlete.RUN_SPEED if frame<120 else Athlete.WALK_SPEED
+		a.position += Vector3.FORWARD.rotated(Vector3.UP,a.rotation.y)*speed*dt
+		a.walk(dt,speed,growth)
+		check_rig(a)
+		if frame==100:
+			check(absf(a.gait_speed-Athlete.RUN_SPEED)<0.001,"Run speed must settle")
+		await process_frame
+	check(absf(a.gait_speed-Athlete.WALK_SPEED)<0.001,"Run must blend back to walk")
+	# Sample all exercises, all pull-up grips and the three physique stages.
+	for stage in [0.0,0.5,1.0]:
+		growth = [stage,stage,stage,stage,stage,stage]
+		for exercise in range(7):
+			for grip in range(3 if exercise==0 else 1):
+				a.walk(0.0,0.0,growth)
+				for frame in range(13):
+					a.pose(exercise,0.0,0.0,1.0,0.0,growth,grip,false,smoothstep(0.0,1.0,float(frame)/12.0))
+					check_rig(a)
+				for frame in range(21):
+					a.pose(exercise,float(frame)/20.0,0.0,1.0,0.0,growth,grip)
+					check_rig(a)
+					for hand in range(2):
+						max_grip_error = maxf(max_grip_error,model.last_target_errors[hand])
+						check(model.last_target_errors[hand]<0.008,"Apparatus grip error: "+str(exercise)+"/"+str(grip)+": "+str(model.last_target_errors[hand]))
+					await process_frame
+				for frame in range(22):
+					a.walk(dt,0.0,growth)
+					check_rig(a)
+		for frame in range(31):
+			a.airborne_pose(float(frame)/30.0,growth)
+			check_rig(a)
+		a.walk(0.0,0.0,growth)
+	# Degenerate and unreachable limb goals must clamp without NaN or scaling.
+	for goal in [Vector3.ZERO,Vector3.DOWN*10.0,Vector3.RIGHT*0.01]:
+		var points: PackedVector3Array = model.solve_limb(Vector3.ZERO,goal,Vector3.DOWN,0.26,0.27)
+		check(points[0].is_finite() and points[1].is_finite(),"Degenerate IK")
+		check(absf(points[0].length()-0.26)<0.0001,"First link length")
+		check(absf(points[0].distance_to(points[1])-0.27)<0.0001,"Second link length")
+	print("Animation regression: length error=",max_length_error," grip error=",max_grip_error," stance error=",max_stance_error," failures=",failures)
+	quit(0 if failures==0 else 1)
