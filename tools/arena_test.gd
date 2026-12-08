@@ -48,7 +48,8 @@ func _run() -> void:
 	walker.path=[Wire.CENTERS[0]+Vector3(4.0,0,0)]
 	walker.phase="social_walk"
 	walker.speed=3.5
-	for step in range(600):
+	# A detour round the full fenced ring takes longer than the direct walk.
+	for step in range(1200):
 		var previous: Vector3=walker.pos
 		if crowd.advance_path(5,1.0/60.0,1.5):
 			break

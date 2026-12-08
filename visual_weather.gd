@@ -4,7 +4,8 @@ const SkyShader = preload("res://yard_sky.gdshader")
 const WEATHER_NAMES = ["Ясно", "Дождь", "Снег"]
 const BodyModel = preload("res://body_model.gd")
 const QUALITY_NAMES = ["Низкая", "Средняя", "Высокая", "Ультра"]
-const SCALE_VALUES = [0.75,0.85,1.0,1.15,1.5]
+const SCALE_VALUES = [0.75,0.85,1.0,1.15,1.5,2.0]
+const FPS_VALUES = [0,60,120,144,165,240]
 const SHADOW_DISTANCES = [0.0,23.0,42.0,56.0]
 const PRESETS = [
 	[0,0,0,0,false],
@@ -31,9 +32,16 @@ var aa_quality := 2
 # 0 portable, 1 AO, 2 HDR/AO, 3 additional indirect light and rain reflections.
 var effects_quality := 2
 var native_advanced := false
+# Visual skeleton frequency only; world simulation remains authoritative at 60 Hz.
+var npc_pose_quality := 0
+var rain_gpu: GPUParticles3D
+var snow_gpu: GPUParticles3D
 var scale_index := 2
 var show_veins := true
 var custom_quality := false
+var window_mode := 0
+var vsync_mode := 0
+var fps_index := 0
 var environment: Environment
 var sun: DirectionalLight3D
 var sky_material: ShaderMaterial
@@ -64,6 +72,9 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	register_surface(court, Color("#414a47"), 1.0,1)
 	rain = make_particles(false)
 	snow = make_particles(true)
+	if native_advanced:
+		rain_gpu=make_gpu_precipitation(false,rain.mesh)
+		snow_gpu=make_gpu_precipitation(true,snow.mesh)
 	apply_visuals()
 
 func register_surface(node: MeshInstance3D, color: Color, pavement: float, surface_kind: int=0) -> void:
@@ -116,16 +127,66 @@ func make_particles(is_snow: bool) -> CPUParticles3D:
 	p.hide()
 	return p
 
+# World-space GPU precipitation: a larger volume with many independent
+# trajectories, without turning every droplet into a CPU physics body.
+func make_gpu_precipitation(is_snow: bool,mesh: Mesh) -> GPUParticles3D:
+	var p:=GPUParticles3D.new()
+	p.name="DesktopSnow" if is_snow else "DesktopRain"
+	p.emitting=false
+	p.amount=1
+	p.lifetime=5.8 if is_snow else 1.15
+	p.preprocess=p.lifetime
+	p.fixed_fps=60
+	p.local_coords=false
+	p.visibility_aabb=AABB(Vector3(-18,-12,-18),Vector3(36,25,36))
+	p.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m:=ParticleProcessMaterial.new()
+	m.emission_shape=ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	m.emission_box_extents=Vector3(12.0,0.2,12.0)
+	m.direction=Vector3(0.18,-1.0,0.12)
+	m.spread=18.0 if is_snow else 3.0
+	m.gravity=Vector3(0,-0.10,0) if is_snow else Vector3(0,-3.0,0)
+	m.initial_velocity_min=1.35 if is_snow else 8.0
+	m.initial_velocity_max=1.65 if is_snow else 9.0
+	m.scale_min=0.50 if is_snow else 0.60
+	m.scale_max=1.35
+	if is_snow:
+		m.angular_velocity_min=-45.0
+		m.angular_velocity_max=45.0
+	p.process_material=m
+	p.draw_pass_1=mesh
+	add_child(p)
+	p.position=Vector3(0,8.0,0)
+	p.hide()
+	return p
+
+func configure_gpu(p: GPUParticles3D,enabled: bool,count: int) -> void:
+	if not is_instance_valid(p):
+		return
+	var restart_needed:=p.amount!=count or not p.emitting
+	if p.amount!=count:
+		p.amount=count
+	p.visible=enabled
+	p.emitting=enabled
+	if enabled and restart_needed:
+		p.restart()
+
+static func pose_interval_for(distance: float,full_quality: bool) -> float:
+	if full_quality or distance<12.0:
+		return 0.0
+	return 1.0/20.0 if distance<30.0 else 1.0/8.0
+
 func load_preferences() -> void:
 	var cfg := ConfigFile.new()
-	quality=3 if native_advanced else 2
 	if cfg.load(SETTINGS_PATH) == OK:
 		var w: Variant = cfg.get_value("visual", "weather", 0)
-		var q: Variant = cfg.get_value("visual", "quality", quality)
+		var q: Variant = cfg.get_value("visual", "quality", 3 if native_advanced else 2)
 		mode = clampi(int(w),0,2) if w is int else 0
 		quality = clampi(int(q),0,3) if q is int else 2
 		time_mode = clampi(int(cfg.get_value("visual","time_mode",0)),0,4)
 		hour = fposmod(float(cfg.get_value("visual","hour",12.0)),24.0) if time_mode==0 else float(TIME_HOURS[time_mode])
+	elif native_advanced:
+		quality=3
 	apply_preset_values(quality)
 	if cfg.has_section("graphics"):
 		custom_quality = bool(cfg.get_value("graphics","custom",false))
@@ -134,8 +195,14 @@ func load_preferences() -> void:
 			shadow_quality = clampi(int(cfg.get_value("graphics","shadows",shadow_quality)),0,3)
 			aa_quality = clampi(int(cfg.get_value("graphics","aa",aa_quality)),0,4)
 			effects_quality = clampi(int(cfg.get_value("graphics","effects",effects_quality)),0,3)
-			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,SCALE_VALUES.size()-1)
+			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,SCALE_VALUES.size()-1 if native_advanced else 3)
 			show_veins = bool(cfg.get_value("graphics","veins",show_veins))
+			npc_pose_quality=clampi(int(cfg.get_value("graphics","npc_pose",npc_pose_quality)),0,1)
+	if not OS.has_feature("web"):
+		window_mode=clampi(int(cfg.get_value("desktop","window",0)),0,2)
+		vsync_mode=clampi(int(cfg.get_value("desktop","vsync",0)),0,1)
+		fps_index=clampi(int(cfg.get_value("desktop","fps",0)),0,FPS_VALUES.size()-1)
+		apply_display()
 	apply_visuals()
 
 func save_preferences() -> Error:
@@ -151,6 +218,10 @@ func save_preferences() -> Error:
 	cfg.set_value("graphics","effects",effects_quality)
 	cfg.set_value("graphics","scale",scale_index)
 	cfg.set_value("graphics","veins",show_veins)
+	cfg.set_value("graphics","npc_pose",npc_pose_quality)
+	cfg.set_value("desktop","window",window_mode)
+	cfg.set_value("desktop","vsync",vsync_mode)
+	cfg.set_value("desktop","fps",fps_index)
 	return cfg.save(SETTINGS_PATH)
 
 func set_weather(value: int) -> void:
@@ -164,6 +235,7 @@ func apply_preset_values(value: int) -> void:
 	shadow_quality = int(settings[1])
 	aa_quality = 3 if native_advanced and quality>=2 else int(settings[2])
 	effects_quality=quality
+	npc_pose_quality=1 if native_advanced and quality>=2 else 0
 	scale_index = int(settings[3])
 	show_veins = bool(settings[4])
 	custom_quality = false
@@ -178,11 +250,32 @@ func set_graphics_option(option: String, value: int) -> void:
 		"shadows": shadow_quality = clampi(value,0,3)
 		"aa": aa_quality = clampi(value,0,4)
 		"effects": effects_quality=clampi(value,0,3)
-		"scale": scale_index = clampi(value,0,SCALE_VALUES.size()-1)
+		"scale": scale_index = clampi(value,0,SCALE_VALUES.size()-1 if native_advanced else 3)
+		"window":
+			window_mode=clampi(value,0,2)
+			apply_display()
+			return
+		"vsync":
+			vsync_mode=clampi(value,0,1)
+			apply_display()
+			return
+		"fps":
+			fps_index=clampi(value,0,FPS_VALUES.size()-1)
+			apply_display()
+			return
 		"veins": show_veins = value!=0
+		"npc_pose": npc_pose_quality=clampi(value,0,1)
 		_: return
 	custom_quality = true
 	apply_visuals()
+
+func apply_display() -> void:
+	if OS.has_feature("web") or DisplayServer.get_name()=="headless":
+		return
+	var modes: Array=[DisplayServer.WINDOW_MODE_WINDOWED,DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	DisplayServer.window_set_mode(int(modes[window_mode]) as DisplayServer.WindowMode)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync_mode==1 else DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps=int(FPS_VALUES[fps_index])
 
 func set_time_mode(value: int) -> void:
 	time_mode=clampi(value,0,4)
@@ -214,21 +307,19 @@ func refresh_lamps() -> void:
 	# Keep only the nearest lights active; their visible fixtures remain
 	# emissive across the whole district. The budget limits redundant light
 	# processing; desktop lighting quality is controlled by the local preset.
-	var pc_ultra: bool=native_advanced and effects_quality>=3
-	var radius: float=64.0 if pc_ultra else 32.0
-	var limit: int=24 if pc_ultra else LIGHT_BUDGET
 	var candidates: Array[Dictionary]=[]
 	for lamp in night_lights:
 		var distance: float=lamp.position.distance_squared_to(lamp_focus)
-		if daylight<0.92 and distance<radius*radius:
+		if daylight<0.92 and distance<32.0*32.0:
 			candidates.append({"lamp":lamp,"distance":distance})
 	candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
 	var selected: Dictionary={}
-	for i in range(mini(limit,candidates.size())):
+	var budget: int=LIGHT_BUDGET if not native_advanced or quality<2 else (16 if quality==3 else 12)
+	for i in range(mini(budget,candidates.size())):
 		selected[candidates[i].lamp]=true
 	var shadowed: Dictionary={}
 	if native_advanced and shadow_quality>=2 and effects_quality>=2:
-		for i in range(mini(6 if pc_ultra and shadow_quality==3 else (2 if shadow_quality==3 else 1),candidates.size())):
+		for i in range(mini(4 if shadow_quality==3 else 2,candidates.size())):
 			shadowed[candidates[i].lamp]=true
 	for lamp in night_lights:
 		var enabled: bool=selected.has(lamp)
@@ -290,10 +381,7 @@ func apply_lighting() -> void:
 	bounce.light_energy=(0.23 if mode==0 else 0.12)*lerpf(0.35,1.0,daylight)
 	environment.fog_enabled = true
 	environment.fog_light_color = horizon
-	environment.fog_density = (0.004 if mode==0 else 0.010) if native_advanced and effects_quality>=3 else (0.009 if mode == 0 else (0.023 if mode == 1 else 0.017))
-	environment.volumetric_fog_density=(0.008 if mode==0 else (0.022 if mode==1 else 0.016))
-	environment.volumetric_fog_albedo=horizon.lerp(Color.WHITE,0.55)
-	environment.volumetric_fog_ambient_inject=0.25
+	environment.fog_density = 0.009 if mode == 0 else (0.023 if mode == 1 else 0.017)
 	environment.ambient_light_color = ambient
 	environment.ambient_light_energy = fill
 	if native_advanced and effects_quality>=1:
@@ -328,7 +416,7 @@ func apply_visuals() -> void:
 	viewport.use_taa=advanced and aa_quality==3
 	viewport.scaling_3d_mode=Viewport.SCALING_3D_MODE_FSR if advanced and scale_index<2 else Viewport.SCALING_3D_MODE_BILINEAR
 	viewport.scaling_3d_scale=float(SCALE_VALUES[scale_index])
-	viewport.positional_shadow_atlas_size=8192 if advanced and shadow_quality==3 else (4096 if advanced and shadow_quality==2 else 2048)
+	viewport.positional_shadow_atlas_size=4096 if advanced and shadow_quality==3 else 2048
 	apply_desktop_effects(advanced)
 	refresh_lamps()
 	BodyModel.preferred_skin_detail = skin_detail
@@ -337,9 +425,11 @@ func apply_visuals() -> void:
 	for mat in surfaces:
 		mat.set_shader_parameter("weather", float(mode))
 		mat.set_shader_parameter("detail", 0.0 if quality == 0 else (0.45 if quality==1 else 1.0))
-	var density: int=3 if advanced and quality==3 else 1
-	configure_particles(rain, mode == 1, [220, 520, 900, 1200][quality]*density)
-	configure_particles(snow, mode == 2, [160, 360, 600, 800][quality]*density)
+	var gpu_weather:=native_advanced and quality>=2 and is_instance_valid(rain_gpu)
+	configure_particles(rain, mode == 1 and not gpu_weather, [220, 520, 900, 1200][quality])
+	configure_particles(snow, mode == 2 and not gpu_weather, [160, 360, 600, 800][quality])
+	configure_gpu(rain_gpu,gpu_weather and mode==1,10000 if quality==3 else 5200)
+	configure_gpu(snow_gpu,gpu_weather and mode==2,7000 if quality==3 else 3600)
 
 # Called with the actual renderer, never the project setting: the engine
 # can fall back to Compatibility on older GPUs. Explicitly reset every
@@ -349,20 +439,22 @@ func apply_desktop_effects(advanced: bool) -> void:
 	var hdr:=advanced and effects_quality>=2
 	var ultra:=advanced and effects_quality>=3
 	environment.ssao_enabled=ao
-	environment.ssao_radius=0.65
+	environment.ssao_radius=0.85 if ultra else 0.65
 	environment.ssao_intensity=1.35 if ultra else 1.05
 	environment.ssao_detail=0.65
 	environment.ssao_sharpness=0.88
 	environment.ssil_enabled=ultra
 	environment.ssil_radius=2.2
-	environment.ssil_intensity=0.48
+	environment.ssil_intensity=0.62
 	environment.ssr_enabled=ultra and mode==1
-	environment.ssr_max_steps=96 if ultra else 48
-	environment.volumetric_fog_enabled=ultra
-	environment.volumetric_fog_length=64.0
-	environment.volumetric_fog_detail_spread=2.0
+	environment.ssr_max_steps=80
 	environment.ssr_fade_in=0.12
 	environment.ssr_fade_out=1.4
+	environment.volumetric_fog_enabled=ultra and mode==1
+	environment.volumetric_fog_density=0.009 if mode==1 else 0.0
+	environment.volumetric_fog_albedo=Color("#b9c9d8")
+	environment.volumetric_fog_length=46.0
+	environment.volumetric_fog_anisotropy=0.40
 	environment.glow_enabled=hdr
 	environment.glow_intensity=0.42
 	environment.glow_strength=0.72
@@ -391,3 +483,6 @@ func follow(point: Vector3) -> void:
 	var center := Vector3(point.x, 6.0, point.z)
 	rain.position = center
 	snow.position = center
+	if is_instance_valid(rain_gpu):
+		rain_gpu.position=Vector3(point.x,8.0,point.z)
+		snow_gpu.position=rain_gpu.position

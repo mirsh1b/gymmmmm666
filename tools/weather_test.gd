@@ -36,12 +36,12 @@ func _run() -> void:
 	w.set_weather(1)
 	# Headless tests inspect the resource settings, not GPU pixels.
 	w.apply_desktop_effects(true)
-	check(w.environment.ssao_enabled and w.environment.ssil_enabled and w.environment.ssr_enabled and w.environment.glow_enabled and w.environment.volumetric_fog_enabled,"Native ultra rain enables advanced passes")
+	check(w.environment.ssao_enabled and w.environment.ssil_enabled and w.environment.ssr_enabled and w.environment.glow_enabled,"Native ultra rain enables advanced passes")
 	w.mode=0
 	w.apply_desktop_effects(true)
 	check(not w.environment.ssr_enabled,"Dry weather does not pay SSR cost")
 	w.apply_desktop_effects(false)
-	check(not w.environment.ssao_enabled and not w.environment.ssil_enabled and not w.environment.ssr_enabled and not w.environment.glow_enabled and not w.environment.volumetric_fog_enabled,"Compatibility disables advanced passes")
+	check(not w.environment.ssao_enabled and not w.environment.ssil_enabled and not w.environment.ssr_enabled and not w.environment.glow_enabled,"Compatibility disables advanced passes")
 	w.set_graphics_option("effects",0)
 	w.apply_desktop_effects(true)
 	check(not w.environment.ssao_enabled and not w.environment.glow_enabled,"Custom effects off")

@@ -13,14 +13,35 @@ uniform vec4 muscle_0 = vec4(0.0);
 uniform vec4 muscle_1 = vec4(0.0);
 uniform vec4 muscle_2 = vec4(0.0);
 uniform vec4 muscle_3 = vec4(0.0);
+uniform vec4 activation_0 = vec4(0.0);
+uniform vec4 activation_1 = vec4(0.0);
+uniform vec4 activation_2 = vec4(0.0);
+uniform vec4 activation_3 = vec4(0.0);
+uniform vec4 tissue_l0 = vec4(0.0);
+uniform vec4 tissue_r0 = vec4(0.0);
+uniform vec4 tissue_l1 = vec4(0.0);
+uniform vec4 tissue_r1 = vec4(0.0);
+uniform vec4 tissue_l2 = vec4(0.0);
+uniform vec4 tissue_r2 = vec4(0.0);
+uniform vec4 tissue_l3 = vec4(0.0);
+uniform vec4 tissue_r3 = vec4(0.0);
+uniform vec4 tissue_l4 = vec4(0.0);
+uniform vec4 tissue_r4 = vec4(0.0);
+uniform vec4 tissue_l5 = vec4(0.0);
+uniform vec4 tissue_r5 = vec4(0.0);
+uniform vec4 tissue_l6 = vec4(0.0);
+uniform vec4 tissue_r6 = vec4(0.0);
 uniform vec4 face_bruise = vec4(0.0);
 uniform vec4 face_blood = vec4(0.0);
 uniform bool injury_blood_visible = true;
+uniform int beard_style=0;
+uniform vec4 beard_color : source_color=vec4(0.20,0.12,0.08,1.0);
 uniform bool pants = false;
 uniform int pants_pattern = 0;
 uniform vec4 pants_color : source_color = vec4(0.1,0.1,0.1,1.0);
 varying vec3 rest_point;
 varying float local_growth;
+varying float local_tension;
 
 // Original region masks inspired by superficial anatomy; no atlas geometry.
 // Smooth envelopes fade before tendons, skin/clothing boundaries and joints.
@@ -34,6 +55,28 @@ vec2 limb_region(vec3 p,vec3 a,vec3 b,float radius) {
 	float d=length(p-a-axis*t);
 	float envelope=smoothstep(0.06,0.23,t)*(1.0-smoothstep(0.76,0.96,t));
 	return vec2(envelope*(1.0-smoothstep(radius,radius+0.035,d)),t);
+}
+// Rest-space beard masks preserve lips, nostrils, neck and eyes.
+float beard_mask(vec3 p) {
+	if (beard_style==0 || p.y<1.545 || p.y>1.685) return 0.0;
+	float x=abs(p.x), y=p.y;
+	float front=1.0-smoothstep(-0.113,-0.071,p.z);
+	float center_front=1.0-smoothstep(-0.147,-0.125,p.z);
+	float lip=1.0-(1.0-smoothstep(0.022,0.033,x))*region_bell(y,1.604,0.008);
+	float upper=1.0-smoothstep(0.0025,0.0075,abs(y-(1.617-0.23*x)));
+	upper*=center_front*(1.0-smoothstep(0.029,0.040,x))*smoothstep(0.001,0.006,x);
+	float chin=region_bell(x,0.0,0.032)*smoothstep(1.551,1.568,y)*(1.0-smoothstep(1.593,1.601,y))*front;
+	float neckline=smoothstep(1.548,1.567,y);
+	float cheeks=1.0-smoothstep(0.003,0.010,y-(1.596+0.69*x));
+	float jaw=front*neckline*cheeks*lip;
+	float sideburn=smoothstep(0.050,0.067,x)*smoothstep(1.601,1.623,y)*(1.0-smoothstep(1.669,1.680,y))*front;
+	float strap=jaw*(1.0-smoothstep(0.009,0.020,y-(1.57+0.46*x)));
+	if (beard_style==1) return max(max(jaw,upper),sideburn)*0.55;
+	if (beard_style==2) return upper;
+	if (beard_style==3) return max(upper,max(chin,region_bell(x,0.029,0.009)*region_bell(y,1.597,0.020)*front))*lip;
+	if (beard_style==4 || beard_style==5) return max(max(jaw,upper),sideburn)*lip;
+	if (beard_style==6) return max(strap,sideburn)*lip;
+	return max(chin,upper)*lip;
 }
 void vertex() {
 	rest_point = vec3(UV.x, UV.y, UV2.x);
@@ -54,17 +97,59 @@ void vertex() {
 	float thigh=region_bell(x,0.16,0.09)*smoothstep(0.53,0.59,y)*(1.0-smoothstep(0.72,0.80,y));
 	float calf=region_bell(x,0.18,0.08)*region_bell(y,0.34,0.12)*smoothstep(0.16,0.21,y);
 	float glute=region_bell(y,0.94,0.07)*region_bell(x,0.12,0.085)*rear*smoothstep(0.89,0.99,y);
-	float upper=limb_region(p,vec3(0.1916,1.4251,-0.0218),vec3(0.3618,1.23,-0.0196),0.085).x;
+	vec2 upper_region=limb_region(p,vec3(0.1916,1.4251,-0.0218),vec3(0.3618,1.23,-0.0196),0.085);
+	float upper=upper_region.x;
 	float lower=limb_region(p,vec3(0.3618,1.23,-0.0196),vec3(0.4971,1.1013,-0.2106),0.066).x;
 	float delt=region_bell(x,0.23,0.065)*region_bell(y,1.40,0.075);
 	float left=1.0-step(0.0,rest_point.x);
 	float right=1.0-left;
-	float volume=dot(muscle_0,vec4(pec,lat,trap,abs_m))+dot(muscle_1,vec4(oblique,glute,thigh*front,thigh*rear))+dot(muscle_2,vec4(calf,delt*left,delt*right,upper*front*left))+dot(muscle_3,vec4(upper*front*right,upper*rear*left,upper*rear*right,lower));
+	// Contraction shifts the belly toward its origin and narrows its
+	// longitudinal envelope. The extra bulge compensates for shortening.
+	float bi_tension=activation_2.w*left+activation_3.x*right;
+	float bi_belly=upper*mix(1.0,region_bell(upper_region.y,0.42,0.27)*1.32,bi_tension*0.75);
+	vec4 m0=vec4(pec,lat,trap,abs_m);
+	vec4 m1=vec4(oblique,glute,thigh*front,thigh*rear);
+	vec4 m2=vec4(calf,delt*left,delt*right,bi_belly*front*left);
+	vec4 m3=vec4(bi_belly*front*right,upper*rear*left,upper*rear*right,lower);
+	float volume=dot(muscle_0,m0)+dot(muscle_1,m1)+dot(muscle_2,m2)+dot(muscle_3,m3);
+	// Independent fiber bellies: bilateral subregions blend continuously.
+	// These are length/volume-driven tissue displacements, not growth stats.
+	float tissue_side=smoothstep(-0.022,0.022,rest_point.x);
+	vec4 t0=mix(tissue_l0,tissue_r0,tissue_side);
+	vec4 t1=mix(tissue_l1,tissue_r1,tissue_side);
+	vec4 t2=mix(tissue_l2,tissue_r2,tissue_side);
+	vec4 t3=mix(tissue_l3,tissue_r3,tissue_side);
+	vec4 t4=mix(tissue_l4,tissue_r4,tissue_side);
+	vec4 t5=mix(tissue_l5,tissue_r5,tissue_side);
+	vec4 t6=mix(tissue_l6,tissue_r6,tissue_side);
+	float pec_hi=smoothstep(1.28,1.38,y);
+	float lat_hi=smoothstep(1.18,1.34,y);
+	float trap_hi=smoothstep(1.36,1.46,y);
+	float abs_hi=smoothstep(1.09,1.16,y);
+	float quad_mid=region_bell(x,0.15,0.046);
+	float calf_hi=smoothstep(0.28,0.42,y);
+	float biceps_mid=region_bell(z,-0.045,0.035);
+	float triceps_mid=region_bell(z,0.045,0.035);
+	float delt_front=front*0.75;
+	float delt_rear=rear*0.75;
+	float serratus=region_bell(x,0.17,0.045)*region_bell(y,1.22,0.09)*front;
+	float tissue_volume=dot(t0,vec4(pec*pec_hi,pec*(1.0-pec_hi),lat*lat_hi,lat*(1.0-lat_hi)));
+	tissue_volume+=dot(t1,vec4(trap*trap_hi,trap*(1.0-trap_hi),abs_m*abs_hi,abs_m*(1.0-abs_hi)));
+	tissue_volume+=dot(t2,vec4(oblique,serratus,glute,thigh*front*quad_mid));
+	tissue_volume+=dot(t3,vec4(thigh*front*(1.0-quad_mid),thigh*rear,calf*calf_hi,calf*(1.0-calf_hi)));
+	tissue_volume+=dot(t4,vec4(delt*delt_front,delt*(1.0-delt_front-delt_rear),delt*delt_rear,bi_belly*front*biceps_mid));
+	tissue_volume+=dot(t5,vec4(bi_belly*front*(1.0-biceps_mid)*0.7,upper*front*(1.0-biceps_mid)*0.3,upper*rear*triceps_mid,upper*rear*(1.0-triceps_mid)*0.65));
+	tissue_volume+=dot(t6,vec4(upper*rear*(1.0-triceps_mid)*0.35,lower*front,lower*rear,0.0));
+	volume+=clamp(tissue_volume,-0.012,0.024);
+	local_tension=clamp(dot(activation_0,m0)+dot(activation_1,m1)+dot(activation_2,m2)+dot(activation_3,m3),0.0,1.0);
 	float adipose=clamp((body_fat-14.0)/14.0,-0.36,1.0);
 	float soft=adipose*(waist*0.014+pec*0.005+thigh*0.006);
 	float exposed=1.0-smoothstep(1.50,1.56,y);
 	if (pants && y<0.80) exposed=0.0;
 	VERTEX+=NORMAL*clamp(volume+soft,-0.006,0.040)*exposed*COLOR.a;
+	float beard=beard_mask(rest_point);
+	float length_hair=beard_style==5?0.008:(beard_style==4?0.004:(beard_style==1?0.0007:0.0025));
+	VERTEX+=NORMAL*beard*beard*length_hair*COLOR.a;
 }
 
 float bell(float x, float center, float width) {
@@ -146,7 +231,7 @@ void fragment() {
 	float maturity = smoothstep(0.10,0.85,local_growth);
 	float leanness=1.0-smoothstep(11.0,28.0,body_fat);
 	float elite = smoothstep(0.85,1.60,local_growth);
-	float defined = smoothstep(0.08,0.78,local_growth)*(0.35+0.65*leanness)*(1.0+elite*0.60);
+	float defined = smoothstep(0.08,0.78,local_growth)*(0.35+0.65*leanness)*(1.0+elite*0.60+local_tension*0.22);
 	vec3 skin = clamp(COLOR.rgb*skin_filter,vec3(0.0),vec3(1.0));
 	float mottling=sin(p.x*49.0+sin(p.y*37.0))*sin(p.z*58.0+p.y*22.0);
 	float redness=region_bell(y,1.40,0.18)*region_bell(x,0.20,0.10);
@@ -206,6 +291,19 @@ void fragment() {
 		height_field += micro*0.00013;
 		skin *= 1.0+micro*0.022;
 	}
+	float beard=beard_mask(p);
+	if (beard>0.001) {
+		// Irregular short strands, distance-filtered to avoid moire.
+		vec2 uv=vec2(p.x+p.z*0.41,p.y);
+		float phase=uv.x*3500.0+sin(uv.y*930.0)*1.6;
+		float fade=1.0-smoothstep(0.6,2.4,fwidth(phase));
+		float strand=0.5+0.5*sin(phase);
+		float grain=0.5+0.5*sin(uv.y*1950.0+sin(uv.x*2800.0));
+		float fiber=mix(0.5,strand*0.7+grain*0.3,fade);
+		float density=beard_style==1?0.68:0.96;
+		skin=mix(skin,beard_color.rgb*(0.62+0.72*fiber),beard*density);
+		height_field+=beard*(fiber-0.5)*(beard_style==1?0.00014:0.00055)*fade;
+	}
 	// Screen derivatives of the scalar height field produce a true surface
 	// gradient in the deformed view-space mesh, even during skinning.
 	vec3 dx = dFdx(VERTEX);
@@ -242,6 +340,7 @@ void fragment() {
 	}
 	ALBEDO = skin;
 	ROUGHNESS = clamp(0.75-0.13*maturity-0.17*visible_pump-0.04*vein_core+micro*0.025,0.43,0.85);
+	ROUGHNESS=mix(ROUGHNESS,0.90,beard*0.85);
 	ROUGHNESS=mix(ROUGHNESS,0.42,injury_wet*0.55);
 	float wetness=clamp(sweat*(0.28+0.72*region_bell(y,1.36,0.32))*(0.86+0.14*mottling),0.0,1.0);
 	ROUGHNESS=mix(ROUGHNESS,0.30,wetness*0.72);

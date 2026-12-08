@@ -31,6 +31,9 @@ var material_slots: Array[Material] = []
 static var preferred_skin_detail: int = 2
 static var preferred_veins: bool = true
 const FaceDamage=preload("res://face_damage.gd")
+const NpcFaces=preload("res://npc_faces.gd")
+var face_identity: int=-1
+var face_profile: Array=NpcFaces.DEFAULT
 static var preferred_blood_visible: bool=true
 var face_damage: Array=[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
 var rendered_face_damage: Array=[]
@@ -45,6 +48,9 @@ var physiology_time: int=0
 var last_growth: Array = []
 var frame_breadth: float = 0.0
 var stature: float=1.0
+var radius_density: float=1.0
+const Tissue=preload("res://muscle_tissue.gd")
+var tissue:=Tissue.new()
 var muscle_activation:=PackedFloat32Array()
 var muscle_velocity:=PackedFloat32Array()
 var contraction_dt:=1.0/60.0
@@ -290,7 +296,23 @@ func update_face_uniforms() -> void:
 	mat.set_shader_parameter("face_bruise",Vector4(float(face_damage[0]),float(face_damage[1]),float(face_damage[2]),float(face_damage[3])))
 	mat.set_shader_parameter("face_blood",Vector4(float(face_damage[4]),float(face_damage[5]),float(face_damage[6]),float(face_damage[7])))
 
+func set_face_identity(id: int) -> void:
+	var next: int=NpcFaces.clean_id(id)
+	if face_identity==next:
+		return
+	face_identity=next
+	face_profile=NpcFaces.profile(next)
+	last_growth.clear()
+	if not material_slots.is_empty():
+		var mat: ShaderMaterial=material_slots[0]
+		mat.set_shader_parameter("beard_style",int(face_profile[7]))
+		mat.set_shader_parameter("beard_color",NpcFaces.HAIR_COLORS[int(face_profile[8])])
+	if is_instance_valid(head_accessories):
+		head_accessories.set_face_identity(next)
+
 func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
+	if identity>=0:
+		set_face_identity(identity)
 	var next:=Physique.clean(value,g,identity)
 	if next==physique:
 		return
@@ -346,18 +368,28 @@ func refresh_muscle_uniforms(force: bool=false) -> void:
 		var group: float=float(physique.groups[i])
 		var size:=group*0.015*density_radius()
 		var pump_value:=float(local_pump[Physique.SOURCE[i]])
-		values.append(size+float(muscle_activation[i])*(0.004+size*0.75)+pump_value*(0.003+size*0.28))
+		values.append(size+float(muscle_activation[i])*(0.0015+size*0.20)+pump_value*(0.002+size*0.15))
 	var packed: Array=[]
 	for i in range(4):
 		packed.append(Vector4(values[i*4],values[i*4+1],values[i*4+2],values[i*4+3]))
 	packed.append(sweat)
+	for i in range(4):
+		packed.append(Vector4(muscle_activation[i*4],muscle_activation[i*4+1],muscle_activation[i*4+2],muscle_activation[i*4+3]))
+	var left_tissue:=tissue.packed_side(0,physique.groups,density_radius())
+	var right_tissue:=tissue.packed_side(1,physique.groups,density_radius())
+	packed.append(left_tissue)
+	packed.append(right_tissue)
 	if not force and packed==last_muscle_uniforms:
 		return
 	last_muscle_uniforms=packed
 	var mat: ShaderMaterial=material_slots[0]
 	for i in range(4):
 		mat.set_shader_parameter("muscle_%d"%i,packed[i])
+		mat.set_shader_parameter("activation_%d"%i,packed[5+i])
 	mat.set_shader_parameter("sweat",sweat)
+	for i in range(7):
+		mat.set_shader_parameter("tissue_l%d"%i,left_tissue[i])
+		mat.set_shader_parameter("tissue_r%d"%i,right_tissue[i])
 
 func set_visual_pump(value: float) -> void:
 	var next: float = clampf(value,0.0,1.0)
@@ -459,13 +491,14 @@ func set_stature(value: float) -> void:
 	var next:=clampf(value,0.90,1.10)
 	if not is_equal_approx(stature,next):
 		stature=next
+		radius_density=pow(stature,-1.5)
 		last_growth.clear()
 
 # At fixed mass and similar body composition the cross-sectional area
 # varies inversely with height; local coordinates are also scaled by height.
 # Hence the rest-space radius correction is proportional to height^-1.5.
 func density_radius() -> float:
-	return pow(stature,-1.5)
+	return radius_density
 
 # Existing 50/75/100 kg morphs stay exact at reference height. Extend flesh
 # only beyond the old cap, with bounded displacement and fixed joint centres.
@@ -616,6 +649,7 @@ func update_growth(g: Array) -> void:
 	# Shared meshes are keyed by both training growth and skeletal breadth.
 	key.append(frame_breadth)
 	key.append(stature)
+	key.append(face_identity)
 	if shape_cache.has(key):
 		shape_cache_order.erase(key)
 		shape_cache_order.append(key)
@@ -650,6 +684,8 @@ func update_growth(g: Array) -> void:
 				if weight>0.0:
 					radial+=flesh_radial(vertices[i],bone_indices[i*4+j])*weight
 			vertices[i]+=radial*(1.0-face_blends[i])
+		if face_identity>=0 and p.y>1.545 and p.y<1.715:
+			vertices[i]+=NpcFaces.sculpt(p,face_profile)-p
 		detail_uv[i] = Vector2(p.z,amount)
 	for ix in faces:
 		for i in range(0,ix.size(),3):
@@ -901,6 +937,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	var exertion:=contact*clampf(0.75+external_load*0.35,0.0,1.0) if exercise>=0 else (0.82 if float(gait.get("curl",0.0))>0.8 else clampf(0.12+external_load*0.55,0.12,0.65))
 	for i in range(16):
 		muscle_flex[i]=clampf(float(effort[Physique.SOURCE[i]])*exertion*1.65,0.0,1.0)
+	var tissue_motion: Array=[]
 	var wrist_goals: Array[Vector3] = []
 	var directions: Array[Vector3] = []
 	var palms: Array[Vector3] = []
@@ -1096,7 +1133,21 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var knee_bend:=0.5*(1.0-(leg[0]-thigh).normalized().dot((leg[1]-leg[0]).normalized()))
 		muscle_flex[6]=maxf(muscle_flex[6],knee_bend*exertion*0.85)
 		muscle_flex[7]=maxf(muscle_flex[7],knee_bend*exertion*0.65)
+		var upper_leg: Vector3=(leg[0]-thigh).normalized()
+		var shin: Vector3=(leg[1]-leg[0]).normalized()
+		var elbow_angle:=acos(clampf(upper_axis.dot(fore_axis_flex),-1.0,1.0))/PI
+		var knee_angle:=acos(clampf(upper_leg.dot(shin),-1.0,1.0))/PI
+		var elevation:=clampf((upper_axis.dot(up)+1.0)*0.5,0.0,1.0)
+		var hip_forward:=clampf(upper_leg.dot(-pelvis_back),-1.0,1.0)
+		var ankle_pitch:=clampf(float(foot_pitch[i]),-1.0,1.0) if foot_pitch.size()==2 else 0.0
+		var torso_flex:=clampf(up.dot(-Vector3.BACK),-1.0,1.0)
+		tissue_motion.append([elbow_angle,elevation,upper_axis.dot(-back),absf(upper_axis.dot(right)),knee_angle,hip_forward,ankle_pitch,torso_flex,clampf(twist*side,-1.0,1.0)])
 	integrate_contraction(contraction_dt)
+	var held:=contact if exercise>=0 else clampf(float(gait.get("curl",0.0))*0.4,0.0,0.4)
+	# The active fighter uses the same physical axes as a KO, but keeps
+	# motor tension. The physical pose already replicates fist curl (0.15 limp).
+	var limp:=gait.has("ragdoll_right") and exercise<0 and float(gait.get("curl",0.15))<0.40
+	tissue.step(contraction_dt,muscle_flex,tissue_motion,local_pump,Physique.SOURCE,held,limp)
 	contraction_dt=1.0/60.0
 	external_load=0.0
 	refresh_muscle_uniforms()

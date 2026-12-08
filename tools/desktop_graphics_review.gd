@@ -25,9 +25,13 @@ func _run() -> void:
 		push_error("Expected real Forward+ renderer")
 		quit(1)
 		return
+	if not is_instance_valid(yard.desktop_landscape) or yard.desktop_landscape.instance_total()<1000:
+		push_error("Native vegetation missing")
+		quit(1)
+		return
 	w.set_quality(3)
-	if not w.environment.volumetric_fog_enabled or w.rain.amount!=3600:
-		push_error("PC ultra weather passes not configured")
+	if w.npc_pose_quality!=1 or not is_instance_valid(w.rain_gpu) or not is_instance_valid(w.snow_gpu):
+		push_error("Native full animation and GPU precipitation missing")
 		quit(1)
 		return
 	# Keep the software renderer's workload bounded while testing all passes.
@@ -36,10 +40,15 @@ func _run() -> void:
 	yard.camera.look_at(Vector3(0,1.2,0))
 	for state in [[0,2,"day"],[1,3,"rain"],[0,4,"night"]]:
 		w.set_weather(int(state[0]))
+		if int(state[0])==1 and (not w.rain_gpu.emitting or w.rain.emitting or w.rain_gpu.amount!=10000):
+			push_error("Native Ultra rain must use GPU particles")
+			quit(1)
+			return
 		w.set_time_mode(int(state[1]))
 		yard.park.set_visuals(3,int(state[0]))
 		yard.sync_time_visuals()
 		w.follow(Vector3(0,1.0,0))
+		yard.sync_time_visuals()
 		for frame in range(10):
 			await process_frame
 			await RenderingServer.frame_post_draw
@@ -48,7 +57,37 @@ func _run() -> void:
 			push_error("Desktop screenshot capture failed")
 			quit(1)
 			return
+	w.set_weather(0)
+	w.set_time_mode(2)
+	yard.camera.position=Vector3(9.2,1.55,4.7)
+	yard.camera.look_at(Vector3(6.7,0.52,0.7))
+	w.follow(Vector3(8.0,0,3.0))
+	yard.sync_time_visuals()
+	for frame in range(8):
+		await process_frame
+		await RenderingServer.frame_post_draw
+	var detail_image: Image=root.get_texture().get_image()
+	if detail_image.save_png(output.path_join("landscape.png"))!=OK:
+		quit(1)
+		return
+	print("Native grass instances: ",yard.desktop_landscape.instance_total())
+	w.set_weather(2)
+	if not w.snow_gpu.emitting or w.snow.emitting or w.snow_gpu.amount!=7000:
+		push_error("Native Ultra snow must use GPU particles")
+		quit(1)
+		return
 	w.set_quality(0)
+	if w.snow_gpu.emitting or not w.snow.emitting:
+		push_error("Low preset restores CPU weather")
+		quit(1)
+		return
+	w.set_weather(0)
+	yard.sync_time_visuals()
+	for chunk in yard.desktop_landscape.chunks:
+		if chunk.visible:
+			push_error("Low preset retained grass")
+			quit(1)
+			return
 	if w.environment.ssao_enabled or w.environment.ssil_enabled or w.environment.ssr_enabled or w.environment.volumetric_fog_enabled or root.use_taa:
 		push_error("Low preset retained advanced effects")
 		quit(1)
