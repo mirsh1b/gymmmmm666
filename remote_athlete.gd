@@ -120,15 +120,30 @@ func _process(dt: float) -> void:
 			var h := height_value * 0.4 if ex in [7,8] else (0.0 if ex == 9 else height_value)
 			actor.pose(pose_ex, h, float(snapshot[7]), float(snapshot[8]), float(snapshot[9]), muscles, int(snapshot[10]), bool(int(snapshot[11])), blend_value, dt)
 	else:
-		actor.walk(dt, speed_value, muscles)
-		if npc:
-			apply_social_pose(dt,muscles)
+		if not npc or not apply_social_pose(dt,muscles,speed_value):
+			actor.walk(dt,speed_value,muscles)
 
 var social_state: Dictionary = {}
 var social_prop: MeshInstance3D
 var social_pose_blend := 0.0
+var social_key := ""
+var social_clock := 0.0
+var social_source: Dictionary = {}
+var social_visual_kind := ""
+var social_prop_kind := ""
+var npc_identity := 0
+
 
 func set_social(data: Dictionary) -> void:
+	var key:=str(data.get("phase",""))+":"+str(data.get("social_kind",""))
+	var time:=float(data.get("social_time",0.0))
+	if key!=social_key or absf(time-social_clock)>0.40:
+		social_clock=time
+	elif local_npc:
+		social_clock=time
+	else:
+		social_clock=lerpf(social_clock,time,0.24)
+	social_key=key
 	social_state=data
 	visible=not bool(data.get("away",false))
 	if is_instance_valid(social_prop) and (not visible or str(data.get("phase",""))!="social"):
@@ -168,36 +183,79 @@ func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, dir
 	var label_y := 2.95 if int(value[4])==1 and int(value[5]) in [0,2,3,4,7,8,9] else 2.1
 	tag.position.y = 1.55 if kind=="sit" and str(social_state.get("phase",""))=="social" else label_y
 
-func apply_social_pose(dt: float,muscles: Array) -> void:
-	var kind: String=str(social_state.get("social_kind",""))
-	var active: bool=str(social_state.get("phase",""))=="social" and kind in ["warmup","water","phone","sit","chat","watch","invite"]
-	social_pose_blend=move_toward(social_pose_blend,1.0 if active else 0.0,dt*4.0)
+# One rig draw per frame; a real pose is blended in and the normal walk
+# controller handles the exit. Animation clocks interpolate between packets.
+func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
+	var kind:=str(social_state.get("social_kind",""))
+	var phase:=str(social_state.get("phase",""))
+	var speaking:=float(social_state.get("speech_left",0.0))>0.0
+	if phase in ["rest","walk","social_walk"] and speaking:
+		kind="greet"
+	var active:=speed<0.18 and ((phase=="social" and kind in ["warmup","stretch","water","phone","sit","chat","chat_wait","watch","invite","shadowbox","coach","spectate","lookaround","breathe","stroll","patrol"]) or (phase in ["rest","walk","social_walk"] and speaking))
 	if not active:
 		if is_instance_valid(social_prop):
 			social_prop.hide()
-		return
+		social_visual_kind=""
+		social_pose_blend=0.0
+		return false
+	if social_visual_kind!=kind or actor.motion_mode!=-9:
+		social_source=actor.last_pose.duplicate(true)
+		social_visual_kind=kind
+		social_pose_blend=0.0
+	social_clock+=dt
+	social_pose_blend=minf(1.0,social_pose_blend+dt/0.32)
+	var elapsed:=social_clock
+	var mood:=float(npc_identity)*1.71
+	var wave:=sin(elapsed*2.7+mood)
+	var breathing:=sin(elapsed*2.1+mood)*0.009
+	var shift:=sin(elapsed*1.12+mood)*0.016
 	var target: Dictionary=actor.standing_targets()
-	var elapsed: float=float(social_state.get("social_time",0.0))
-	var wave: float=sin(elapsed*3.0)
+	target.hip+=Vector3(shift,breathing,0)
+	target.shoulder+=Vector3(shift*0.65,breathing*1.2,-0.009)
+	target.head+=Vector3(shift*0.30,breathing,0)
+	target.hands[0]=Vector3(target.hands[0])+Vector3(shift*0.3,breathing,0)
+	target.hands[1]=Vector3(target.hands[1])+Vector3(shift*0.3,breathing,0)
+	target.twist=0.035*wave
+	var head_turn:=0.035*wave
 	match kind:
-		"warmup":
-			target.hands=[Vector3(-0.49,1.28+0.28*wave,-0.05),Vector3(0.49,1.28+0.28*wave,-0.05)]
+		"warmup","stretch":
+			var cycle:=fposmod(elapsed*0.19,1.0)
+			var reach:=sin(cycle*TAU)
+			target.hands=[Vector3(-0.41,1.10+0.29*reach,-0.06),Vector3(0.41,1.10+0.29*reach,-0.06)]
+			target.shoulder.x+=0.035*wave
+			target.head.x+=0.045*wave
 		"phone":
-			target.hands=[Vector3(-0.15,1.20,-0.35),Vector3(0.10,1.18,-0.35)]
-			target.head=Vector3(0,1.64,-0.10)
+			var thumb:=sin(elapsed*5.0)*0.012
+			target.hands=[Vector3(-0.10,1.20,-0.28+thumb),Vector3(0.10,1.18,-0.31)]
+			target.head=Vector3(shift,1.64,-0.10)
 		"water":
-			target.hands[1]=Vector3(0.13,lerpf(1.0,1.62,smoothstep(0.0,0.7,elapsed)*(1.0-smoothstep(2.6,3.8,elapsed))),-0.18)
+			var drink:=smoothstep(0.15,0.9,elapsed)*(1.0-smoothstep(2.6,4.0,elapsed))
+			target.hands[1]=Vector3(0.13,lerpf(1.0,1.56,drink),lerpf(-0.12,-0.23,drink))
+			target.head.z+=0.025*drink
 		"sit":
-			target.hip=Vector3(0,0.49,0)
-			target.shoulder=Vector3(0,0.965,0)
-			target.head=Vector3(0,1.24,0)
-			target.knees=[Vector3(-0.13,0.48,-0.41),Vector3(0.13,0.48,-0.41)]
-			target.ankles=[Vector3(-0.13,0.08,-0.44),Vector3(0.13,0.08,-0.44)]
-			target.hands=[Vector3(-0.18,0.53,-0.29),Vector3(0.18,0.53,-0.29)]
-		"chat","invite":
-			target.hands[1]=Vector3(0.34,1.08+0.09*wave,-0.27)
-		"watch":
-			target.hands=[Vector3(-0.13,1.14,-0.18),Vector3(0.13,1.12,-0.18)]
+			var end:=maxf(0.9,float(social_state.get("social_duration",8.0)))
+			var seated:=smoothstep(0.0,0.9,elapsed)*(1.0-smoothstep(end-0.9,end,elapsed))
+			var chair: Dictionary=target.duplicate(true)
+			chair.hip=Vector3(0,0.49,0)
+			chair.shoulder=Vector3(shift*0.7,0.965+breathing,0)
+			chair.head=Vector3(shift,1.24+breathing,-0.025)
+			chair.knees=[Vector3(-0.13,0.48,-0.41),Vector3(0.13,0.48,-0.41)]
+			chair.ankles=[Vector3(-0.13,0.08,-0.44),Vector3(0.13,0.08,-0.44)]
+			chair.hands=[Vector3(-0.18,0.53,-0.29),Vector3(0.18,0.53,-0.29)]
+			target=actor.blend_targets(target,chair,seated)
+		"chat","invite","greet","coach":
+			var beat:=0.5+0.5*sin(elapsed*3.1+mood)
+			if speaking:
+				var hand:=npc_identity%2
+				var side:=1.0 if hand==1 else -1.0
+				target.hands[hand]=Vector3(side*(0.26+0.09*beat),1.07+0.13*beat,-0.19-0.08*beat)
+				target.head.y+=0.012*wave
+				target.head.z-=0.018*beat
+			else:
+				target.head.y+=0.010*wave
+		"watch","spectate":
+			target.hands=[Vector3(-0.15,1.08,-0.13),Vector3(0.15,1.06,-0.13)]
+			head_turn=0.08*wave
 			if int(social_state.get("arena_ring",-1))>=0 and float(social_state.get("arena_emote_left",0.0))>0.0:
 				var t: float=2.2-float(social_state.arena_emote_left)
 				match str(social_state.get("arena_emote","")):
@@ -212,16 +270,64 @@ func apply_social_pose(dt: float,muscles: Array) -> void:
 						target.hands=[Vector3(-0.17,1.65,-0.17),Vector3(0.17,1.65,-0.17)]
 					"tense":
 						target.hands=[Vector3(-0.20,1.27,-0.31),Vector3(0.19,1.30,-0.30)]
-	var pose: Dictionary=actor.blend_targets(actor.last_pose,target,social_pose_blend)
+		"shadowbox":
+			var tempo:=fposmod(elapsed*(0.72+float(npc_identity%3)*0.07),1.0)
+			var strike:=sin(PI*clampf((tempo-0.08)/0.70,0.0,1.0))
+			var arm:=int(floor(elapsed*(0.72+float(npc_identity%3)*0.07)))%2
+			var side:=1.0 if arm==1 else -1.0
+			target.hip.y-=0.055
+			target.shoulder.y-=0.045
+			target.head.y-=0.05
+			target.ankles=[Vector3(-0.16,0.085,-0.15),Vector3(0.16,0.085,0.12)]
+			target.knees=[Vector3(-0.15,0.48,-0.16),Vector3(0.15,0.48,0.03)]
+			target.hands=[Vector3(-0.16,1.45,-0.23),Vector3(0.16,1.45,-0.23)]
+			target.hands[arm]=Vector3(side*0.11,1.44,-0.23-0.26*strike)
+			target.twist=side*0.27*strike
+		"breathe":
+			var deep:=sin(elapsed*2.35)*0.012
+			target.hip.y-=0.025
+			target.shoulder+=Vector3(0,-0.02+deep,-0.085)
+			target.head+=Vector3(0,-0.045,-0.09)
+			target.hands=[Vector3(-0.18,0.91,-0.04),Vector3(0.18,0.91,-0.04)]
+		"lookaround","stroll","patrol","chat_wait":
+			head_turn=sin(elapsed*0.95+mood)*0.20
+			target.head.x+=sin(elapsed*0.95+mood)*0.015
+	var weight:=smoothstep(0.0,1.0,social_pose_blend)
+	var pose: Dictionary=actor.blend_targets(social_source,target,weight)
+	pose.gait={"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":[0.0,0.0],"arm_poles":[Vector3(-0.4,-0.8,0.25),Vector3(0.4,-0.8,0.25)],"hand_axes":[Vector3.DOWN,Vector3.DOWN],"curl":0.95 if kind=="shadowbox" else 0.15,"head_yaw":head_turn*weight}
+	if kind=="shadowbox":
+		pose.gait.hand_axes=[Vector3(0,0.85,-0.52),Vector3(0,0.85,-0.52)]
+	elif kind in ["phone","water"]:
+		pose.gait.hand_axes=[Vector3(0,0.65,-0.76),Vector3(0,0.65,-0.76)]
+	actor.motion_mode=-9
 	actor.draw_targets(pose,muscles,-1,0,0.0)
+	actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)
+	if kind in ["phone","water"]:
+		update_social_prop(kind,Vector3(pose.hands[1]))
+	elif is_instance_valid(social_prop):
+		social_prop.hide()
+	return true
+
+func update_social_prop(kind: String,hand: Vector3) -> void:
 	if not is_instance_valid(social_prop):
 		social_prop=MeshInstance3D.new()
 		actor.add_child(social_prop)
-		social_prop.mesh=BoxMesh.new()
-		var mat := StandardMaterial3D.new()
+		var mat:=StandardMaterial3D.new()
 		mat.albedo_color=Color("#34404b")
 		social_prop.material_override=mat
-	social_prop.visible=kind in ["phone","water"]
-	if social_prop.visible:
-		social_prop.position=Vector3(pose.hands[1])
-		social_prop.scale=Vector3(0.07,0.14,0.025) if kind=="phone" else Vector3(0.07,0.19,0.07)
+	if social_prop_kind!=kind:
+		social_prop_kind=kind
+		if kind=="phone":
+			var mesh:=BoxMesh.new()
+			mesh.size=Vector3(0.07,0.14,0.016)
+			social_prop.mesh=mesh
+		else:
+			var mesh:=CylinderMesh.new()
+			mesh.top_radius=0.027
+			mesh.bottom_radius=0.035
+			mesh.height=0.19
+			mesh.radial_segments=10
+			social_prop.mesh=mesh
+	social_prop.position=hand
+	social_prop.rotation=Vector3(-0.25 if kind=="phone" else -0.3,0,0)
+	social_prop.visible=true
