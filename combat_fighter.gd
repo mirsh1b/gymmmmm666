@@ -13,11 +13,16 @@ const GETUP = 7
 const FINISH = 8
 const DOWN_TIME = 3.8
 const GETUP_TIME = 1.05
+const FINISH_CUES = [0.36,0.465,0.57,0.675,0.78]
+const FINISH_DAMAGE = 10.0
+const FINISH_LENGTH = 3.8
 var state := IDLE
 var age := 0.0
 var duration := 0.0
 var contact := 0.0
 var emitted := false
+var physical_hits := 0
+var physical_resolved := false
 var health := 100.0
 var max_health := 100.0
 var stamina := 100.0
@@ -33,12 +38,17 @@ var regen_delay := 0.0
 var guarding := false
 var side := 1
 var hits := 0
+var clean_hits := 0
+var blocks := 0
+var attacks_started := 0
+var energy_spent := 0.0
 # Presentation only: capture the actual contact pose for each KO.
 var ko_source: Dictionary = {}
 var ko_side := 1.0
 var ko_heavy := false
 var ko_landed := false
 var ground_used := false
+var ground_hits := 0
 var knockdowns := 0
 var balance := 1.0
 var balance_delay := 0.0
@@ -96,6 +106,16 @@ func configure(p: Dictionary) -> void:
 	recovery = clampf((12.0+8.0*(endurance_root-1.0))*(1.0-0.20*tired),6.0,24.0)
 	efficiency_scale = clampf(1.0/(0.65+0.35*endurance_root)*(1.0+0.15*tired),0.65,1.30)
 	mobility_scale = clampf((0.84+0.16*power_root)*(1.0-0.003*(mass-50.0))*(1.0-0.18*tired),0.70,1.15)
+	# Skill is learned by both sides in actual completed fights, independently
+	# of strength. It improves execution, not raw punching power or HP.
+	var skill: Array = p.get("combat_skill",[]) if p.get("combat_skill",[]) is Array else []
+	var offense: float=clampf(channel(skill,0,0.0)/100.0,0.0,1.0)
+	var defense: float=clampf(channel(skill,1,0.0)/100.0,0.0,1.0)
+	var pacing: float=clampf(channel(skill,2,0.0)/100.0,0.0,1.0)
+	speed_scale=clampf(speed_scale*(1.0+0.10*offense),0.65,1.42)
+	guard_scale=clampf(guard_scale*(1.0+0.15*defense),0.65,1.70)
+	efficiency_scale=clampf(efficiency_scale*(1.0-0.10*pacing),0.65,1.30)
+	recovery=clampf(recovery*(1.0+0.10*pacing),6.0,24.0)
 	health = max_health
 	stamina = max_stamina*(1.0-0.55*tired)
 	state = IDLE
@@ -103,15 +123,22 @@ func configure(p: Dictionary) -> void:
 	duration = 0.0
 	contact = 0.0
 	emitted = false
+	physical_hits=0
+	physical_resolved=false
 	guarding = false
 	regen_delay = 0.0
 	side = 1
 	hits = 0
+	clean_hits=0
+	blocks=0
+	attacks_started=0
+	energy_spent=0.0
 	ko_source.clear()
 	ko_side = 1.0
 	ko_heavy = false
 	ko_landed = false
 	ground_used = false
+	ground_hits = 0
 	knockdowns = 0
 	balance=1.0
 	balance_delay=0.0
@@ -120,11 +147,12 @@ func spend(cost: float) -> bool:
 	if stamina+0.0001<cost:
 		return false
 	stamina = maxf(0.0,stamina-cost)
+	energy_spent+=cost
 	regen_delay = 0.68
 	return true
 
 func action_cost(action: int) -> float:
-	var base: float = 9.0 if action==QUICK else (20.0 if action==HEAVY else 16.0 if action==FINISH else 15.0)
+	var base: float = 9.0 if action==QUICK else (20.0 if action==HEAVY else 30.0 if action==FINISH else 15.0)
 	return base*efficiency_scale
 
 func block_cost(amount: float) -> float:
@@ -138,10 +166,14 @@ func begin(action: int) -> bool:
 	if not spend(action_cost(action)):
 		return false
 	state = action
+	if action in [QUICK,HEAVY]:
+		attacks_started+=1
 	age = 0.0
 	emitted = false
-	duration = (0.50 if action==QUICK else (0.88 if action==HEAVY else 0.82 if action==FINISH else 0.48))/speed_scale
-	contact = (0.19 if action==QUICK else 0.42 if action==FINISH else 0.38)/speed_scale
+	physical_hits=0
+	physical_resolved=false
+	duration = (0.50 if action==QUICK else (0.88 if action==HEAVY else FINISH_LENGTH if action==FINISH else 0.48))/speed_scale
+	contact = duration*float(FINISH_CUES[-1]) if action==FINISH else (0.19 if action==QUICK else 0.38)/speed_scale
 	if action==QUICK:
 		side = -side
 	elif action in [HEAVY,FINISH]:
@@ -192,7 +224,7 @@ func tick(dt: float) -> int:
 	return event
 
 func attack_damage(action: int) -> float:
-	return (11.0 if action==QUICK else 18.0 if action==FINISH else 22.0)*damage_scale
+	return (11.0 if action==QUICK else FINISH_DAMAGE if action==FINISH else 22.0)*damage_scale
 
 # Geometry is evaluated separately at the actual contact frame.
 static func in_range(origin: Vector3, yaw: float, target: Vector3, action: int) -> bool:
@@ -202,18 +234,20 @@ static func in_range(origin: Vector3, yaw: float, target: Vector3, action: int) 
 	return offset.length()<=reach and offset.length()>0.01 and Vector3.FORWARD.rotated(Vector3.UP,yaw).dot(offset.normalized())>=0.58
 
 # The return value is for audiovisual feedback: miss/dodge/block/hit/ko.
-func receive(amount: float, heavy: bool, facing: bool = true) -> String:
+func receive(amount: float, heavy: bool, facing: bool = true, physical: bool = false) -> String:
 	if state in [KO,DOWN,GETUP] or amount<=0.0:
 		return "miss"
-	if evading():
+	if evading() and not physical:
 		return "dodge"
 	var blocked := guarding and facing
 	var was_guarded:=blocked
 	if blocked:
 		var cost := block_cost(amount)
 		if spend(cost):
+			blocks+=1
 			health = maxf(0.0,health-amount*0.13)
 		else:
+			energy_spent+=stamina
 			stamina = 0.0
 			guarding = false
 			blocked = false
@@ -247,6 +281,7 @@ func knockdown(heavy: bool) -> void:
 	age=0.0
 	duration=DOWN_TIME
 	ground_used=false
+	ground_hits=0
 	ko_landed=false
 	knockdowns+=1
 	guarding=false
@@ -256,10 +291,15 @@ func knockdown(heavy: bool) -> void:
 func can_finish() -> bool:
 	return state==DOWN and ko_landed and age>=0.65 and age<duration-0.30 and not ground_used
 
-func receive_finish(amount: float) -> String:
-	if not can_finish() or amount<=0.0:
+func receive_finish(amount: float,series: bool=false) -> String:
+	# Only the authored sequence can continue an already used follow-up.
+	# A new action cannot consume another series in the same knockdown.
+	if amount<=0.0 or state!=DOWN or not ko_landed or ground_hits>=FINISH_CUES.size():
+		return "miss"
+	if not can_finish() and not (series and ground_used and ground_hits>0):
 		return "miss"
 	ground_used=true
+	ground_hits+=1
 	health=maxf(0.0,health-amount)
 	if health<=0.0:
 		state=KO
@@ -267,3 +307,13 @@ func receive_finish(amount: float) -> String:
 		ko_heavy=true
 		return "ko"
 	return "ground_hit"
+
+# Temporary workload is transferred back to the athlete exactly once.
+func workout_fatigue() -> Array:
+	var lost_hp: float=maxf(0.0,max_health-health)
+	var load: float=clampf(energy_spent*0.055+lost_hp*0.13+float(knockdowns)*1.5,0.0,32.0)
+	var result: Array=[]
+	for weight in [0.65,0.85,1.0,0.50,0.85,0.90]:
+		result.append(load*float(weight))
+	result.append(clampf(energy_spent*0.035+lost_hp*0.035,0.0,24.0))
+	return result

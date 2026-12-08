@@ -111,9 +111,9 @@ func _run() -> void:
 	camera.size = 3.65
 	camera.current = true
 	if sprint_only:
-		growth = [0.5,0.5,0.5,0.5,0.5,0.5]
+		growth = [0.7,0.7,0.7,0.7,0.7,0.7]
 		camera.size=2.55
-		var offset := Vector3(3.9,1.55,-1.7)
+		var offset := Vector3(3.55,1.52,-2.05)
 		camera.position=offset
 		camera.look_at(Vector3(0,0.94,0))
 		# Ground marks reveal movement speed relative to the world.
@@ -129,6 +129,20 @@ func _run() -> void:
 				athlete.walk(1.0/60.0,pace,growth)
 			camera.position=offset+athlete.position
 			await capture("sprint_%03d"%frame)
+		# A closer front view reveals hand clearance and wrist movement.
+		athlete.position=Vector3.ZERO
+		athlete.rotation=Vector3.ZERO
+		athlete.walk(0.0,Athlete.RUN_SPEED,growth)
+		camera.size=1.36
+		offset=Vector3(2.7,1.43,-3.3)
+		camera.position=offset
+		camera.look_at(Vector3(0,1.21,0))
+		for frame in range(40):
+			for sub in range(2):
+				athlete.position += Vector3.FORWARD*Athlete.RUN_SPEED/60.0
+				athlete.walk(1.0/60.0,Athlete.RUN_SPEED,growth)
+			camera.position=offset+athlete.position
+			await capture("arms_%03d"%frame)
 		print("Sprint preview frames saved: ",output)
 		quit(0)
 		return

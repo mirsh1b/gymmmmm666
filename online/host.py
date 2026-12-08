@@ -88,6 +88,15 @@ def valid_save(data: object) -> bool:
         history = data.get(field, [])
         if not isinstance(history, list) or len(history) > limit or not all(isinstance(row, list) and len(row) == width and all(number(v, 0, 1e9) for v in row) for row in history):
             return False
+    league = data.get("fight_league", {})
+    if not isinstance(league, dict):
+        return False
+    def valid_skill(skill):
+        return isinstance(skill, list) and len(skill) == 3 and all(number(v, 0, 100) for v in skill)
+    if "skills" in league and not valid_skill(league["skills"]):
+        return False
+    if "rival_skills" in league and (not isinstance(league["rival_skills"], list) or len(league["rival_skills"]) != NPC_COUNT or not all(valid_skill(v) for v in league["rival_skills"])):
+        return False
     details = data.get("record_details", {})
     if not isinstance(details, dict) or len(details) > 22:
         return False

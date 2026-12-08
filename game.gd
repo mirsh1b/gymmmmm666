@@ -21,6 +21,10 @@ var talk_button: Button
 const CombatSession = preload("res://combat_session.gd")
 var combat: CombatSession
 var combat_button: Button
+const FightLeague = preload("res://combat_league.gd")
+const LeagueMenu = preload("res://combat_league_menu.gd")
+var fight_league := FightLeague.new()
+var league_menu: LeagueMenu
 const Athlete = preload("res://athlete.gd")
 const HeadAccessories = preload("res://head_accessories.gd")
 const Cosmetics = preload("res://cosmetic_catalog.gd")
@@ -94,6 +98,7 @@ var recovery_label: Label
 var visual_settings: Control
 var weather_select: OptionButton
 var quality_select: OptionButton
+var time_select: OptionButton
 var graphics_options: Dictionary = {}
 var graphics_info: Label
 var skin_pump: float = 0.0
@@ -277,6 +282,12 @@ func _ready() -> void:
 	combat = CombatSession.new()
 	add_child(combat)
 	combat.setup(self)
+	league_menu = LeagueMenu.new()
+	hud_root.add_child(league_menu)
+	league_menu.setup(self)
+	if not fight_league.pending.is_empty():
+		fight_league.recover_interrupted(combat.roster())
+		save_game()
 	refresh_hud()
 	session_ready = is_instance_valid(record_book) and is_instance_valid(status) and is_instance_valid(athlete) and is_instance_valid(yard.camera)
 	combat_button.visible = combat.can_start()
@@ -657,7 +668,8 @@ func walk_step(dt: float) -> void:
 		display_growth = [value,value,value,value,value,value]
 	athlete.walk(dt, speed, display_growth)
 	courtyard_audio.walk(dt, speed, athlete.position)
-	courtyard_audio.exert(dt, athlete.position + Vector3(0,1.55,0), false, max_fatigue())
+	courtyard_audio.exert(dt, athlete.position + Vector3(0,1.55,0), speed>Athlete.WALK_SPEED+0.2, maxf(max_fatigue(),30.0 if speed>Athlete.WALK_SPEED+0.2 else 0.0))
+	courtyard_audio.loaded_bar(dt,athlete.position,0.0,false)
 	yard.target = athlete.position + Vector3(0, 1.14, 0)
 	scale_active = athlete.position.distance_to(yard.scale_position) < 0.28
 	var near := Stations.nearest(athlete.position)
@@ -671,6 +683,8 @@ func walk_step(dt: float) -> void:
 
 # Network updates stay independent of physics/menu early returns.
 func _process(delta: float) -> void:
+	if is_instance_valid(yard) and is_instance_valid(yard.weather) and is_instance_valid(courtyard_audio):
+		courtyard_audio.set_environment(yard.weather.daylight,yard.weather.mode)
 	if record_popup_time>0.0:
 		record_popup_time=maxf(0.0,record_popup_time-delta)
 		if is_instance_valid(record_popup):
@@ -778,7 +792,7 @@ func _physics_process(delta: float) -> void:
 			athlete.walk(delta,0.0,growth)
 			recover_step(delta)
 		return
-	if watch_id>=0 or npc_dialogue.visible:
+	if watch_id>=0 or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible):
 		last_e=Input.is_physical_key_pressed(KEY_E)
 		last_f=Input.is_physical_key_pressed(KEY_F)
 		last_f2=Input.is_physical_key_pressed(KEY_F2)
@@ -841,13 +855,15 @@ func _physics_process(delta: float) -> void:
 		if prior_blend < 1.0 and mount_blend >= 1.0:
 			courtyard_audio.play_at("grip" if uses_grip() else "cloth", athlete.position + Vector3(0,1.1,0), -11.0)
 			if mass > 0.0:
-				courtyard_audio.play_at("metal", athlete.position + Vector3(0,0.8,0), -14.0)
+				courtyard_audio.play_at("plate_clink", athlete.position + Vector3(0,0.8,0), -14.0)
 		var blend := smoothstep(0.0, 1.0, mount_blend)
 		var destination: Vector3 = floor_position if station == 1 else Stations.center(station_id)
 		athlete.position = mount_from.lerp(destination, blend)
 		yard.target = athlete.position + Vector3(0, 0.95 if exercise in [1,6,14,15,16] else 1.65, 0)
 		if mount_blend >= 1.0:
 			courtyard_audio.exert(delta, athlete.position + Vector3(0,1.55,0), effort and not failed, max_fatigue())
+			var gripping: bool=uses_grip() and not (exercise in [7,8] and trick_phase==1)
+			courtyard_audio.loaded_bar(delta,athlete.position+Vector3(0,1.20 if exercise==5 else 2.65,0),clampf(0.28+height*0.42+float(effort)*0.25+mass/150.0,0.0,1.0),gripping)
 			if (effort or exercise == 9) and not active and not failed:
 				active = true
 				message = "Подход начат"
@@ -879,7 +895,7 @@ func _physics_process(delta: float) -> void:
 				else:
 					dynamic_step(delta, effort, tap)
 				if mounted and (reps > prior_reps or (reached_top and not prior_top)):
-					courtyard_audio.play_at("metal" if mass > 0.0 or exercise == 6 else "cloth", athlete.position + Vector3(0,1.2,0), -16.0)
+					courtyard_audio.play_at("plate_clink" if mass > 0.0 or exercise == 6 else "cloth", athlete.position + Vector3(0,1.2,0), -16.0)
 				if mounted and ((transitioned and not prior_transition) or (prior_phase == 1 and trick_phase == 2)):
 					courtyard_audio.play_at("grip", athlete.position + Vector3(0,2.4,0), -9.0)
 			elif failed:
@@ -1347,7 +1363,7 @@ func change_weight(direction: int) -> void:
 		return
 	finish_set()
 	mass = clampf(mass + direction * 2.5, 0.0, Balance.max_weight(exercise))
-	courtyard_audio.play_at("metal", athlete.position + Vector3(0,0.8,0), -9.0)
+	courtyard_audio.play_at("plate_clink", athlete.position + Vector3(0,0.8,0), -9.0)
 	refresh_hud()
 
 func edit_bench_plates(action: int) -> void:
@@ -1368,7 +1384,7 @@ func edit_bench_plates(action: int) -> void:
 	mass=bench_weight
 	athlete.set_bench_stack(bench_stack,mass)
 	update_racks()
-	courtyard_audio.play_at("metal",athlete.position+Vector3(0,0.8,0),-9.0)
+	courtyard_audio.play_at("plate_clink",athlete.position+Vector3(0,0.8,0),-9.0)
 	message="Штанга: %.1f кг · %d/10 блинов" % [mass,bench_stack.size()*2]
 	save_game()
 	refresh_hud()
@@ -1376,7 +1392,7 @@ func edit_bench_plates(action: int) -> void:
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
+	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue, "fight_league": fight_league.snapshot()}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1385,6 +1401,7 @@ func save_game() -> bool:
 
 func load_game() -> void:
 	var data := save_store.read_slot(slot_index)
+	fight_league.restore(data.get("fight_league",{}))
 	if not data.is_empty():
 		for key in ["strength", "endurance", "fatigue", "growth"]:
 			if data.has(key) and data[key] is Array and data[key].size() == 6:
@@ -1466,7 +1483,7 @@ func leave_to_menu() -> void:
 	return_to_menu.emit()
 
 func nearby_npc() -> int:
-	if not is_instance_valid(npc_crowd) or watch_id>=0 or mounted or wardrobe_open or death_time>0.0 or slip_time>0.0 or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible:
+	if not is_instance_valid(npc_crowd) or watch_id>=0 or mounted or wardrobe_open or death_time>0.0 or slip_time>0.0 or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible):
 		return -1
 	return npc_crowd.nearest_conversation(athlete.position)
 
@@ -1487,6 +1504,15 @@ func toggle_npc_dialogue() -> void:
 
 func _input(event: InputEvent) -> void:
 	if not session_ready:
+		return
+	if is_instance_valid(league_menu) and league_menu.visible:
+		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_U or event.keycode==KEY_ESCAPE):
+			league_menu.close()
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_U and not combat.active:
+		open_league()
+		get_viewport().set_input_as_handled()
 		return
 	if is_instance_valid(combat) and combat.handle_input(event):
 		get_viewport().set_input_as_handled()
@@ -1634,15 +1660,11 @@ func readiness_rows() -> Array:
 			var fresh: float = float(strength[i])
 			result.append({"name":names[i],"now":fresh*(1.0-tired*0.0065),"fresh":fresh,"target":float(targets[i]),"tip":practice[i]})
 	if uses_grip():
-		var load: float = grip_load()
+		var load: float = maxf(grip_load(),Balance.planned_grip_load(exercise,mass,body_mass(),grip))
 		var tired: float = grip_fatigue
 		if exercise in [7,8]:
-			# Catch uses 1.38x body + external load and adds five fatigue points.
-			load = maxf(load,(body_mass()+mass)*1.38)
+			# Catch adds five fatigue points; both NPC and player planning use its load.
 			tired = minf(100.0,tired+5.0)
-		elif exercise in Balance.MUSCLE_UPS:
-			var grip_multiplier: float = 1.95 if exercise == 19 else (1.35 if exercise == 18 else 1.30)
-			load = maxf(load,(body_mass()+mass)*grip_multiplier)
 		var fresh_grip: float = grip_strength * (0.9625 if exercise in [7,8] else 1.0)
 		result.append({"name":"Хват","now":grip_strength*(1.0-tired*0.0075),"fresh":fresh_grip,"target":load*1.10,"tip":"Обычный вис и подтягивания"})
 	if exercise in [7,8]:
@@ -1796,7 +1818,7 @@ func hud_scroll(parent: VBoxContainer) -> VBoxContainer:
 	return content
 
 func modal_ui_open() -> bool:
-	return wardrobe_open or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible
+	return wardrobe_open or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
 
 # One visibility owner for the world HUD. Modal screens must never leak world
 # controls or steal clicks from a dialogue, journal, or settings screen.
@@ -1980,6 +2002,7 @@ func build_hud() -> void:
 	wardrobe_open_button = button(free_row,"Шкафчик [E]",open_wardrobe)
 	var tree_button := button(free_row, "[T] Прогресс", toggle_tree)
 	var book_button := button(free_row, "[J] Дневник", toggle_record_book)
+	button(free_row,"Арена [U]",open_league)
 	var menu_button := button(free_row, "[Esc] Меню", leave_to_menu)
 	menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	book_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2093,6 +2116,13 @@ func build_visual_settings(root: Control) -> void:
 	add_graphics_option(options,"Тени","shadows",["Выкл.","Средние","Высокие","Ультра"])
 	add_graphics_option(options,"Сглаживание","aa",["Выкл.","MSAA 2×","MSAA 4×"])
 	add_graphics_option(options,"Разрешение 3D","scale",["75%","85%","100%","115%"])
+	label(options,"ВРЕМЯ СУТОК · локальное",14)
+	time_select=OptionButton.new()
+	for name_value in yard.weather.TIME_NAMES:
+		time_select.add_item(name_value)
+	options.add_child(time_select)
+	time_select.select(yard.weather.time_mode)
+	time_select.item_selected.connect(change_time_mode)
 	label(options,"ПОГОДА",14)
 	weather_select = OptionButton.new()
 	for name_value in ["Ясно","Дождь","Снег"]:
@@ -2117,6 +2147,10 @@ func toggle_visual_settings() -> void:
 	record_book.hide()
 	tree_panel.hide()
 	visual_settings.show()
+
+func change_time_mode(value: int) -> void:
+	yard.weather.set_time_mode(value)
+	save_visual_preferences()
 
 func change_weather(value: int) -> void:
 	if is_instance_valid(online_connection):
@@ -2162,6 +2196,10 @@ func yard_competitors() -> Array:
 func refresh_yard_board() -> void:
 	if is_instance_valid(record_book) and record_book.visible:
 		record_book.set_competitors(yard_competitors())
+
+func open_league() -> void:
+	if is_instance_valid(league_menu) and is_instance_valid(combat) and combat.can_start():
+		league_menu.open()
 
 func toggle_record_book() -> void:
 	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0 or npc_dialogue.visible or visual_settings.visible or watch_id >= 0:

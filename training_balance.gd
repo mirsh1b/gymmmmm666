@@ -22,18 +22,25 @@ static func reserve_factor(recent: float) -> float:
 	# splitting a set into single repetitions for bonus gains.
 	return 0.55 + 0.45 / (1.0 + maxf(recent, 0.0) / 18.0)
 
+# Preserve the beginner curve. Gradually soften the late grind without
+# changing exercise requirements or the clean-work / saturation rules.
+static func late_progress_factor(progress: float, bonus: float) -> float:
+	return 1.0+bonus*smoothstep(15.0,70.0,maxf(0.0,progress))
+
 static func strength_gain(current: float, base: float, dose: float) -> float:
 	var progress := maxf(current - base, 0.0)
-	return maxf(dose, 0.0) * (0.009 + 0.070 / (1.0 + progress / 17.0))
+	return maxf(dose, 0.0) * (0.009 + 0.070 / (1.0 + progress / 17.0))*late_progress_factor(progress,0.30)
 
 static func endurance_gain(current: float, base: float, dose: float) -> float:
-	return maxf(dose, 0.0) * (0.012 + 0.060 / (1.0 + maxf(current - base, 0.0) / 30.0))
+	var progress: float=maxf(current-base,0.0)
+	return maxf(dose, 0.0) * (0.012 + 0.060 / (1.0 + progress / 30.0))*late_progress_factor(progress,0.18)
 
 static func muscle_gain(current: float, dose: float) -> float:
 	return maxf(dose, 0.0) * 0.00016 * pow(maxf(1.0 - current, 0.0), 0.85)
 
 static func attribute_gain(current: float, base: float, dose: float, rate: float, scale: float) -> float:
-	return maxf(dose, 0.0) * rate / (1.0 + maxf(current - base, 0.0) / scale)
+	var progress: float=maxf(current-base,0.0)
+	return maxf(dose, 0.0) * rate / (1.0 + progress / scale)*late_progress_factor(progress*35.0/maxf(scale,1.0),0.25)
 
 static func dose_decay(current: float, dt: float) -> float:
 	# Recover adaptation capacity gradually during play, not by reload.
@@ -132,6 +139,17 @@ static func exercise_grip_load(exercise: int, mass: float, body: float, grip: in
 		12: multiplier = 1.13
 		7,8: multiplier = 1.05 + absf(sway) * 0.22
 	return (body + mass) * multiplier
+
+# Planning/readiness use a conservative dynamic grip peak, unlike the
+# instantaneous physics which still evaluate the actual frame velocity.
+static func planned_grip_load(exercise: int, mass: float, body: float, grip: int) -> float:
+	if exercise in [7,8]:
+		return (body+mass)*1.38
+	if exercise in MUSCLE_UPS:
+		var multiplier: float=1.95 if exercise==19 else (1.35 if exercise==18 else (1.22 if exercise==17 else 1.33))
+		return (body+mass)*multiplier
+	var velocity: float=1.3 if exercise in [0,21] else 0.0
+	return exercise_grip_load(exercise,mass,body,grip,velocity,false,0.0)
 
 static func exercise_uses_grip(exercise: int) -> bool:
 	return exercise in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21]

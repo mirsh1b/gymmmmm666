@@ -69,6 +69,16 @@ func hit(point: Vector3, direction: Vector3, heavy: bool, knockout: bool) -> voi
 		var velocity := direction*rng.randf_range(0.75,2.1)+Vector3(rng.randf_range(-0.65,0.65),rng.randf_range(0.15,1.10),rng.randf_range(-0.65,0.65))
 		add_drop(point,velocity,rng.randf_range(0.013,0.028)*(1.2 if knockout else 1.0),true)
 
+func finish_burst(point: Vector3,knockout: bool) -> void:
+	if not enabled:
+		return
+	# Dense stylized bursts reuse the existing bounded effect budget.
+	var count: int=22 if knockout else 15
+	for i in range(count):
+		var angle: float=rng.randf_range(0.0,TAU)
+		var velocity:=Vector3(cos(angle)*rng.randf_range(0.5,1.8),rng.randf_range(0.35,1.5),sin(angle)*rng.randf_range(0.5,1.8))
+		add_drop(point,velocity,rng.randf_range(0.018,0.035),true)
+
 func landing(point: Vector3) -> void:
 	for i in range(10):
 		var a := rng.randf_range(0.0,TAU)

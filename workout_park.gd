@@ -1,6 +1,7 @@
 extends Node3D
 # Batched park scenery; training stations remain unchanged.
 const District = preload("res://district_map.gd")
+const Scenery = preload("res://yard_scenery.gdshader")
 const MIN_X = District.MIN_X
 const MAX_X = District.MAX_X
 const MIN_Z = District.MIN_Z
@@ -11,6 +12,9 @@ var batches: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var detail_nodes: Array[MultiMeshInstance3D] = []
 var instance_count := 0
+var scenery_materials: Array[ShaderMaterial] = []
+var current_quality := 2
+var current_weather := 0
 
 func _ready() -> void:
 	rng.seed = 72619
@@ -50,6 +54,17 @@ func shape(kind: String, p: Vector3, size: Vector3, color: Color, angle: float =
 
 func box(p: Vector3,size: Vector3,color: Color,angle: float = 0.0,layer: int = 0) -> void:
 	shape("box",p,size,color,angle,layer)
+
+func surface_box(p: Vector3,size: Vector3,color: Color,layer: int=2) -> void:
+	shape("ground",p,size,color,0.0,layer)
+
+func branch(a: Vector3,b: Vector3,width: float,color: Color,layer: int=1) -> void:
+	var key: String="cylinder:%d" % layer
+	if not batches.has(key):
+		batches[key]=[]
+	var basis: Basis=Basis(Quaternion(Vector3.UP,(b-a).normalized()))*Basis.from_scale(Vector3(width,a.distance_to(b),width))
+	batches[key].append([Transform3D(basis,(a+b)*0.5),color])
+	instance_count+=1
 
 func leaf(p: Vector3,size: Vector3,color: Color,layer: int = 0) -> void:
 	shape("leaf",p,size,color,rng.randf_range(-PI,PI),layer)
@@ -129,12 +144,15 @@ func bench(p: Vector3) -> void:
 	for x in [-0.74,0.74]:
 		box(p+Vector3(x,0.24,0),Vector3(0.10,0.48,0.40),metal)
 	for i in range(4):
-		box(p+Vector3(0,0.48,-0.18+0.12*float(i)),Vector3(1.85,0.065,0.105),wood)
+		shape("wood",p+Vector3(0,0.48,-0.18+0.12*float(i)),Vector3(1.85,0.065,0.105),wood)
 	for i in range(3):
-		box(p+Vector3(0,0.70+0.12*float(i),-0.21),Vector3(1.85,0.10,0.055),wood)
+		shape("wood",p+Vector3(0,0.70+0.12*float(i),-0.21),Vector3(1.85,0.10,0.055),wood)
 	obstacle(p,Vector2(1.95,0.68))
 
+var lamp_positions: Array[Vector3] = []
+
 func lamp(p: Vector3) -> void:
+	lamp_positions.append(p+Vector3(0,3.55,0.17))
 	var metal := Color("#394948")
 	column(p+Vector3(0,1.85,0),Vector3(0.085,3.7,0.085),metal)
 	box(p+Vector3(0,3.72,0.15),Vector3(0.30,0.10,0.58),metal)
@@ -172,6 +190,15 @@ func tree(p: Vector3,height: float,layer: int = 0) -> void:
 		for i in range(3):
 			var a := float(i)*TAU/3.0+rng.randf_range(-0.5,0.5)
 			leaf(p+Vector3(cos(a)*height*0.15,height*rng.randf_range(0.65,0.85),sin(a)*height*0.15),Vector3(height*0.36,height*0.40,height*0.34),green.lightened(rng.randf_range(0.01,0.13)),layer)
+		# Deterministic sub-crowns and branches, kept in detail batches.
+		# Separate RNG preserves all existing district layout choices.
+		var local_rng := RandomNumberGenerator.new()
+		local_rng.seed=absi(hash(p))
+		for i in range(6):
+			var angle: float=float(i)*TAU/6.0+local_rng.randf_range(-0.2,0.2)
+			var tip: Vector3=p+Vector3(cos(angle)*height*0.18,height*local_rng.randf_range(0.59,0.78),sin(angle)*height*0.18)
+			branch(p+Vector3(0,height*0.43,0),tip,height*0.024,Color("#685641"),1)
+			shape("leaf",tip+Vector3(0,height*0.12,0),Vector3(height*0.27,height*0.33,height*0.25),green.lightened(local_rng.randf_range(-0.08,0.12)),angle,1)
 
 func build_landscape() -> void:
 	for x in [-8.0,8.0]:
@@ -188,7 +215,7 @@ func building(p: Vector3,angle: float,floors: int,width: float,depth: float,dist
 	var h := float(floors)*2.65
 	var color := Color("#b7ad9a").lerp(Color("#829293"),rng.randf())
 	var layer := 2 if distant else 0
-	box(p+Vector3(0,h*0.5,0),Vector3(width,h,depth),color,angle,layer)
+	shape("facade",p+Vector3(0,h*0.5,0),Vector3(width,h,depth),color,angle,layer)
 	box(p+Vector3(0,h+0.17,0),Vector3(width+0.32,0.34,depth+0.32),color.darkened(0.25),angle,layer)
 	var windows := maxi(2,floori(width/2.0))
 	for f in range(floors):
@@ -196,9 +223,15 @@ func building(p: Vector3,angle: float,floors: int,width: float,depth: float,dist
 			var x := -width*0.5+width*(float(j)+0.5)/float(windows)
 			var pos := p+rot*Vector3(x,1.45+float(f)*2.65,depth*0.5+0.035)
 			var glass := Color("#546c7b").lerp(Color("#a7b3b0"),rng.randf()*0.48)
-			box(pos,Vector3(1.05,1.27,0.06),glass,angle,2)
+			shape("glass",pos,Vector3(1.05,1.27,0.06),glass,angle,2)
 			if not distant:
 				box(pos+Vector3(0,-0.69,0)+rot*Vector3(0,0,0.07),Vector3(1.28,0.09,0.23),color.lightened(0.2),angle,1)
+				var frame: Color=color.darkened(0.38)
+				for dx in [-0.55,0.55]:
+					box(pos+rot*Vector3(dx,0,0.055),Vector3(0.055,1.38,0.07),frame,angle,1)
+				for dy in [-0.66,0.66]:
+					box(pos+rot*Vector3(0,dy,0.055),Vector3(1.15,0.055,0.07),frame,angle,1)
+				box(pos+rot*Vector3(0,0,0.055),Vector3(0.045,1.27,0.065),frame,angle,1)
 	if not distant:
 		box(p+rot*Vector3(0,1.1,depth*0.5+0.06),Vector3(1.28,2.2,0.08),Color("#56615e"),angle)
 		for f in range(1,floors):
@@ -226,9 +259,11 @@ func flush_batches() -> void:
 				mesh = trunk
 			_:
 				mesh = BoxMesh.new()
-		var mat := StandardMaterial3D.new()
-		mat.vertex_color_use_as_albedo = true
-		mat.roughness = 0.86
+		var mat := ShaderMaterial.new()
+		mat.shader=Scenery
+		var kinds: Dictionary={"leaf":1,"cylinder":2,"facade":3,"glass":4,"ground":5,"wood":6}
+		mat.set_shader_parameter("kind",int(kinds.get(parts[0],0)))
+		scenery_materials.append(mat)
 		mesh.material = mat
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -242,7 +277,7 @@ func flush_batches() -> void:
 		var node := MultiMeshInstance3D.new()
 		node.name = "Park_"+str(key).replace(":","_")
 		node.multimesh = mm
-		if layer != 0:
+		if layer != 0 and not (layer==1 and parts[0]=="leaf"):
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 		if layer == 1:
@@ -250,5 +285,13 @@ func flush_batches() -> void:
 	batches.clear()
 
 func set_quality(value: int) -> void:
+	set_visuals(value,current_weather)
+
+func set_visuals(value: int,mode: int) -> void:
+	current_quality=value
+	current_weather=mode
 	for node in detail_nodes:
 		node.visible = value>0
+	for mat in scenery_materials:
+		mat.set_shader_parameter("detail",0.0 if value==0 else (0.45 if value==1 else 1.0))
+		mat.set_shader_parameter("weather",float(mode))

@@ -48,12 +48,14 @@ func set_snapshot(value: Array, id: String) -> void:
 	tag.text = ("Хозяин" if id == "host" else "Друг") + ("  ·  %d повт." % int(value[17]) if int(value[4]) == 1 and int(value[17]) > 0 else "")
 
 func set_motion(value: Dictionary) -> void:
+	var prior_phase: Variant = motion.get("walk_phase",null)
 	motion=value
 	if not is_instance_valid(actor):
 		return
 	if value.has("walk_phase"):
 		var phase := float(value.walk_phase)
-		actor.walk_phase=fposmod(actor.walk_phase+wrapf(phase-actor.walk_phase,-0.5,0.5)*0.45,1.0)
+		if prior_phase==null or not is_equal_approx(float(prior_phase),phase):
+			actor.synchronize_gait_phase(phase,not visual_ready)
 	if value.has("idle_clock"):
 		actor.idle_clock=float(value.idle_clock)
 

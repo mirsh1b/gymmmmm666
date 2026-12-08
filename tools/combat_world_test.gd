@@ -2,6 +2,8 @@ extends SceneTree
 const Game = preload("res://game.gd")
 const Slots = preload("res://save_slots.gd")
 const Fighter = preload("res://combat_fighter.gd")
+const Contact = preload("res://combat_contact.gd")
+const Pose = preload("res://combat_animation.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -11,6 +13,25 @@ func check(condition: bool, message: String) -> void:
 	if not condition:
 		failures += 1
 		push_error(message)
+
+func strike(g,action: int) -> bool:
+	var c=g.combat
+	c.player.configure({})
+	for i in range(45):
+		Pose.pose(g.athlete,c.player,g.growth,0.0,0.0,1.0/60.0,1.0,0.0)
+		Pose.pose(c.opponent,c.enemy,c.enemy_profile.growth,0.0,0.0,1.0/60.0,1.0,0.0)
+	c.player.begin(action)
+	for frame in range(ceili(c.player.duration*60.0)+2):
+		var before: Dictionary=Contact.snapshot(g.athlete,false)
+		var target_before: Dictionary=Contact.snapshot(c.opponent,c.enemy.guarding)
+		var info: Dictionary=Contact.action_info(c.player)
+		c.player.tick(1.0/60.0)
+		Pose.pose(g.athlete,c.player,g.growth,float(frame)/60.0,0.0,1.0/60.0,1.0,0.0,c.boxing_aim(g.athlete,c.opponent))
+		var hits: Array=Contact.contacts(info,before,Contact.snapshot(g.athlete,false),target_before,Contact.snapshot(c.opponent,c.enemy.guarding),1.0/60.0)
+		if not hits.is_empty():
+			c.resolve_contacts(c.player,c.enemy,g.athlete,c.opponent,info,hits,1.0/60.0,true)
+			return true
+	return false
 
 func _run() -> void:
 	var dir := "user://combat_test_%d" % OS.get_process_id()
@@ -71,15 +92,16 @@ func _run() -> void:
 			for i in range(120):
 				g.combat.step(1.0/60.0)
 			check(g.combat.opponent.position.distance_to(g.athlete.position)>=0.70,"fighters do not overlap")
-			g.athlete.position = g.combat.center+Vector3(-0.5,0,0)
-			g.combat.opponent.position = g.combat.center+Vector3(0.5,0,0)
+			g.athlete.position = g.combat.center+Vector3(-0.39,0,0)
+			g.combat.opponent.position = g.combat.center+Vector3(0.39,0,0)
 			g.athlete.rotation.y = -PI*0.5
 			g.combat.opponent.rotation.y = PI*0.5
 			g.combat.enemy.state = Fighter.IDLE
 			g.combat.enemy.guarding = false
 			g.combat.enemy.health = 73.0
 			var active_rig=g.combat.opponent.get_meta("combat_ragdoll")
-			g.combat.attack(g.combat.player,g.combat.enemy,g.athlete,g.combat.opponent,Fighter.HEAVY,true)
+			check(strike(g,Fighter.HEAVY),"Actual fist makes contact")
+			check(g.athlete.get_meta("combat_ragdoll").contact_count>0,"Attacking hand receives physical contact response")
 			check(g.combat.enemy.state==Fighter.DOWN,"Heavy hit triggers physical knockdown")
 			var rag=g.combat.opponent.get_meta("combat_ragdoll",null)
 			check(rag==active_rig and rag.points.size()==15 and not rag.driven,"Active rig becomes a free ragdoll")
@@ -90,20 +112,46 @@ func _run() -> void:
 			for point in rag.points:
 				check(Vector3(point).is_finite() and Vector3(point).y>=0.025,"Ragdoll stays above floor")
 			check(g.combat.opponent.last_pose.head.y<0.45,"Knockdown collapses")
-			g.combat.enemy.health=10.0
-			g.combat.attack(g.combat.player,g.combat.enemy,g.athlete,g.combat.opponent,Fighter.FINISH,true)
+			# Start from the far side of the arena using the real C input.
+			var grounded: Vector3=g.combat.opponent.to_global(Vector3(g.combat.opponent.last_pose.hip))
+			var direction: Vector3=grounded-g.combat.center
+			direction.y=0.0
+			if direction.length_squared()<0.01:
+				direction=Vector3.RIGHT
+			g.athlete.position=g.combat.center-direction.normalized()*2.1
+			check(g.combat.ground_distance(g.athlete,g.combat.opponent)>1.05,"Finisher starts outside old range")
+			g.combat.player.configure({})
+			g.combat.enemy.health=60.0
+			var key:=InputEventKey.new()
+			key.physical_keycode=KEY_C
+			key.pressed=true
+			check(g.combat.handle_input(key),"C is consumed by combat")
+			var hit_count: int=g.combat.player.hits
+			var lowest: float=INF
+			var sequence_started: bool=false
+			for i in range(330):
+				g.combat.step(1.0/60.0)
+				sequence_started=sequence_started or g.combat.player.state==Fighter.FINISH
+				lowest=minf(lowest,float(g.athlete.last_pose.hip.y))
+				if sequence_started and g.combat.player.state==Fighter.IDLE:
+					break
+			var landed: int=g.combat.player.hits-hit_count
+			check(sequence_started and landed>=0 and landed<=Fighter.FINISH_CUES.size(),"Remote C sequence resolves each collision once")
+			check(is_equal_approx(g.combat.enemy.health,maxf(0.0,60.0-float(landed)*g.combat.player.attack_damage(Fighter.FINISH))),"Ground damage equals actual contacts")
+			check(lowest<0.65,"Mount pose is rendered")
+			check(landed==0 or not g.combat.enemy.can_finish(),"One successful sequence per knockdown")
 			# Reset the fixture for the existing standing KO regression.
-			check(g.combat.enemy.state==Fighter.KO or g.combat.ground_distance(g.athlete,g.combat.opponent)>1.05,"Follow-up resolves against a downed fighter only in reach")
+			g.combat.player.configure({})
 			g.combat.opponent.remove_meta("combat_ragdoll")
 			g.combat.enemy.configure({})
 			g.combat.result=""
 			g.combat.result_clock=0.0
 			g.combat.fight_audio.reset_round()
 			g.combat.opponent.walk(0.0,0.0,g.combat.enemy_profile.growth)
-			g.combat.opponent.position = g.combat.center+Vector3(0.5,0,0)
-			g.athlete.position = g.combat.center+Vector3(-0.5,0,0)
+			g.combat.opponent.position = g.combat.center+Vector3(0.39,0,0)
+			g.athlete.position = g.combat.center+Vector3(-0.39,0,0)
 			g.combat.enemy.health = 1.0
-			g.combat.attack(g.combat.player,g.combat.enemy,g.athlete,g.combat.opponent,Fighter.HEAVY,true)
+			check(strike(g,Fighter.HEAVY),"Actual fist makes contact")
 			check(g.combat.effects.droplets.size()>0,"KO contact creates bounded cosmetic droplets")
 			check(int(g.combat.fight_audio.events.get("ko",0))==1,"KO sound emitted at contact")
 			check(g.combat.fight_camera.shake>0.0,"KO camera impulse")
@@ -129,7 +177,10 @@ func _run() -> void:
 			check(not g.yard.combat_camera_active and not g.combat.fight_camera.active,"ordinary camera restored")
 			check(not g.combat.active and g.hud_root.visible and not g.combat.hud.visible,"exit restores UI")
 			check(g.athlete.position.is_equal_approx(old),"exit restores position")
-			check(g.strength==strength and g.fatigue==old_fatigue,"practice leaves workout stats unchanged")
+			check(g.strength==strength and float(g.fatigue[2])>float(old_fatigue[2]),"Practice preserves strength and transfers real fatigue")
+			var saved_fatigue: Array=g.fatigue.duplicate()
+			g.combat.stop()
+			check(g.fatigue==saved_fatigue,"Repeated stop cannot double fatigue")
 			check(g.npc_crowd.visible,"NPC visibility restored")
 			check(g.combat.start(),"second sparring starts")
 			if g.combat.active:

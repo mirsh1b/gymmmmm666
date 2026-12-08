@@ -4,6 +4,7 @@ const FightAI = preload("res://combat_ai.gd")
 const CombatPose = preload("res://combat_animation.gd")
 const Knockout = preload("res://combat_knockout.gd")
 const Ragdoll = preload("res://combat_ragdoll.gd")
+const Contact = preload("res://combat_contact.gd")
 const FightFX = preload("res://combat_fx.gd")
 const FightAudio = preload("res://combat_audio.gd")
 const FightCamera = preload("res://combat_camera.gd")
@@ -26,10 +27,15 @@ var blood_enabled := true
 var fight_audio: FightAudio
 var fight_camera: FightCamera
 var enemy_profile: Dictionary = {}
+var match_mode := "practice"
+var opponent_id := -1
+var match_recorded := false
+var workload_applied := false
 var center := Vector3.ZERO
 var return_position := Vector3.ZERO
 var return_yaw := 0.0
 var requested := Fighter.IDLE
+var finish_pending := false
 var dodge_direction := Vector3.ZERO
 var enemy_ai := FightAI.new()
 var clock := 0.0
@@ -56,7 +62,7 @@ func roster() -> Array:
 	return game.npc_crowd.profiles
 
 func can_start() -> bool:
-	return is_instance_valid(game) and game.session_ready and not active and not game.mounted and not game.wardrobe_open and game.watch_id<0 and game.death_time<=0.0 and game.slip_time<=0.0 and not game.tree_panel.visible and not game.record_book.visible and not game.visual_settings.visible and not game.npc_dialogue.visible and not game.npc_crowd.duel_active() and game.npc_crowd.valid_profiles(roster())
+	return is_instance_valid(game) and game.session_ready and not active and not game.mounted and not game.wardrobe_open and game.watch_id<0 and game.death_time<=0.0 and game.slip_time<=0.0 and not game.tree_panel.visible and not game.record_book.visible and not game.visual_settings.visible and not game.npc_dialogue.visible and not game.npc_crowd.duel_active() and not (is_instance_valid(game.league_menu) and game.league_menu.visible) and game.npc_crowd.valid_profiles(roster())
 
 func tell(value: String) -> void:
 	game.toast = value
@@ -75,7 +81,12 @@ func clear_circle(c: Vector3) -> bool:
 				return false
 	return true
 
-func find_arena() -> Variant:
+func find_arena(official: bool = false) -> Variant:
+	if official:
+		for c in [Vector3(0,0,48),Vector3(0,0,46),Vector3(0,0,50),Vector3(2,0,48),Vector3(-2,0,48)]:
+			if clear_circle(c):
+				return c
+		return null
 	for c in [Vector3(0,0,9.3),Vector3(-3.5,0,9.2),Vector3(3.5,0,9.2),Vector3(-10.2,0,7.5),Vector3(10.2,0,7.5),Vector3(0,0,-7.0)]:
 		if clear_circle(c):
 			return c
@@ -102,25 +113,42 @@ func draw_ring() -> void:
 	game.add_child(ring)
 	ring.position = center
 
-func start() -> bool:
+func start(selected_id: int = -1, mode: String = "practice") -> bool:
 	if not can_start():
 		if is_instance_valid(game.online_connection) and not game.online_connection.ready_online:
 			tell("Сначала дождись подключения к общему двору.")
 		return false
-	var arena: Variant = find_arena()
+	if mode not in ["practice","ranked","cup"]:
+		return false
+	var arena: Variant = find_arena(mode!="practice")
 	if arena==null:
 		tell("Нет свободной площадки для спарринга.")
 		return false
 	center = arena
-	var id: int = game.npc_crowd.nearest_conversation(game.athlete.position,3.0)
+	var id: int = selected_id if selected_id>=0 else game.npc_crowd.nearest_conversation(game.athlete.position,3.0)
 	if id<0:
 		id = 0
+	if id>=roster().size():
+		return false
 	enemy_profile = roster()[id].duplicate(true)
+	if mode!="practice":
+		if not game.fight_league.begin(mode,id,str(enemy_profile.name)):
+			return false
+		if not game.save_game():
+			game.fight_league.pending.clear()
+			tell("Не удалось сохранить начало официального боя.")
+			return false
+	match_mode=mode
+	opponent_id=id
+	match_recorded=false
+	workload_applied=false
+	hud.set_mode(mode,game.fight_league.stage_name() if mode=="cup" else "",game.fight_league.title())
 	var enemy_stats: Dictionary = enemy_profile.duplicate(true)
 	enemy_stats.mass = Train.mass(enemy_profile)
+	enemy_stats.combat_skill=game.fight_league.skill_for(id)
 	enemy.configure(enemy_stats)
 	enemy_ai.configure(enemy_profile,rng.randi(),id)
-	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"power_fatigue":game.power_fatigue,"mass":game.body_mass()})
+	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"power_fatigue":game.power_fatigue,"mass":game.body_mass(),"combat_skill":game.fight_league.skill_for(-1)})
 	return_position = game.athlete.position
 	return_yaw = game.athlete.rotation.y
 	game.preview_stage = -1
@@ -142,6 +170,8 @@ func start() -> bool:
 	game.athlete.rotation.y = -PI*0.5
 	opponent.rotation.y = PI*0.5
 	game.athlete.set_meta("boxing_root_velocity",Vector3.ZERO)
+	if game.athlete.has_meta("finish_origin"):
+		game.athlete.remove_meta("finish_origin")
 	opponent.set_meta("boxing_root_velocity",Vector3.ZERO)
 	if game.athlete.has_meta("combat_ragdoll"):
 		game.athlete.remove_meta("combat_ragdoll")
@@ -167,6 +197,7 @@ func start() -> bool:
 	note_time = 2.0
 	ai_wait = 0.65
 	requested = Fighter.IDLE
+	finish_pending = false
 	dodge_direction = Vector3.ZERO
 	active = true
 	game.hud_root.hide()
@@ -179,8 +210,15 @@ func start() -> bool:
 func stop() -> void:
 	if not active:
 		return
+	if not match_recorded and result.is_empty() and match_mode!="practice":
+		result="ПОРАЖЕНИЕ · ВЫХОД"
+		commit_result("loss","forfeit")
+	if not workload_applied:
+		apply_workout_fatigue()
+		game.save_game()
 	active = false
 	requested = Fighter.IDLE
+	finish_pending = false
 	if is_instance_valid(effects):
 		effects.hide()
 		effects.queue_free()
@@ -230,7 +268,7 @@ func handle_input(event: InputEvent) -> bool:
 			if event.physical_keycode==KEY_B or event.keycode==KEY_ESCAPE:
 				if result.is_empty() or result_clock>=Knockout.DURATION:
 					stop()
-			elif event.physical_keycode==KEY_C:
+			elif event.physical_keycode==KEY_V:
 				note = "Камера: " + fight_camera.cycle()
 				note_time = 1.4
 			elif event.physical_keycode==KEY_R:
@@ -251,7 +289,7 @@ func handle_input(event: InputEvent) -> bool:
 				note = "Кровь: " + ("вкл." if blood_enabled else "выкл.")
 				note_time = 1.4
 			elif result.is_empty() and requested==Fighter.IDLE:
-				if event.physical_keycode==KEY_F:
+				if event.physical_keycode in [KEY_F,KEY_C]:
 					requested = Fighter.FINISH
 				elif event.physical_keycode==KEY_Q:
 					requested = Fighter.HEAVY
@@ -280,6 +318,10 @@ func movement() -> Vector3:
 func move_actor(actor: Node3D, other: Node3D, vector: Vector3, speed: float, dt: float) -> float:
 	var old:=actor.position
 	var fighter: Fighter=player if actor==game.athlete else enemy
+	if fighter.state==Fighter.FINISH:
+		return finish_move(actor,other,fighter,dt)
+	if actor.has_meta("finish_origin"):
+		actor.remove_meta("finish_origin")
 	if fighter.state in [Fighter.DOWN,Fighter.GETUP,Fighter.KO]:
 		actor.set_meta("boxing_root_velocity",Vector3.ZERO)
 		return 0.0
@@ -308,6 +350,36 @@ func move_actor(actor: Node3D, other: Node3D, vector: Vector3, speed: float, dt:
 	actor.set_meta("boxing_root_velocity",(actor.position-old)/maxf(dt,0.0001))
 	return old.distance_to(actor.position)/maxf(dt,0.0001)
 
+# Root travel is restricted to this private arena and the short authored
+# sequence. The ordinary upright collision gap is intentionally bypassed
+# only for a valid ground action; obstacles still block root motion.
+func finish_move(actor: Node3D,other: Node3D,fighter: Fighter,dt: float) -> float:
+	var old: Vector3=actor.position
+	if not actor.has_meta("finish_origin") or fighter.age<=0.0001:
+		actor.set_meta("finish_origin",old)
+		actor.set_meta("boxing_root_velocity",Vector3.ZERO)
+	var start: Vector3=actor.get_meta("finish_origin")
+	var hip: Vector3=other.to_global(Vector3(other.last_pose.get("hip",Vector3.ZERO)))
+	var head: Vector3=other.to_global(Vector3(other.last_pose.get("head",Vector3(0,0.2,0.5))))
+	var chest: Vector3=other.to_global(Vector3(other.last_pose.get("shoulder",Vector3(0,0.2,0.3))))
+	var target: Vector3=hip.lerp(chest,0.30)
+	target.y=center.y
+	target=center+(target-center).limit_length(RADIUS-0.18)
+	var progress: float=clampf((fighter.age+dt)/maxf(fighter.duration,0.001),0.0,1.0)
+	var approach: float=smoothstep(0.0,0.27,progress)
+	var retreat: float=smoothstep(0.84,1.0,progress)
+	var desired: Vector3=start.lerp(target,approach*(1.0-retreat))
+	# Bound root travel even when the action begins across the entire ring.
+	var next: Vector3=old.move_toward(desired,7.0*dt)
+	if not game.walk_blocked(next):
+		actor.position=next
+	var forward: Vector3=head-hip
+	forward.y=0.0
+	if forward.length_squared()>0.02:
+		var yaw: float=atan2(-forward.x,-forward.z)
+		actor.rotation.y=rotate_toward(actor.rotation.y,yaw,dt*11.0)
+	return old.distance_to(actor.position)/maxf(dt,0.0001)
+
 func face(actor: Node3D, other: Node3D, dt: float) -> void:
 	var d := other.position-actor.position
 	if d.length_squared()>0.0001:
@@ -333,30 +405,26 @@ func begin_ragdoll(fighter: Fighter,actor: Node3D,impulse: Vector3) -> void:
 	rag.rebase(actor)
 	rag.release(impulse.rotated(Vector3.UP,-actor.global_rotation.y),fighter.ko_heavy)
 
-func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, action: int, yours: bool) -> void:
-	if action==Fighter.IDLE:
+func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, action: int, yours: bool, collision: Dictionary) -> void:
+	if action==Fighter.IDLE or collision.is_empty():
 		return
 	var outcome := "miss"
+	var attacking_rig=from.get_meta("combat_ragdoll") if from.has_meta("combat_ragdoll") else null
+	if attacking_rig!=null and collision.has("center"):
+		attacking_rig.resist_hand(from,int(collision.side),Vector3(collision.center),Vector3(collision.normal),Contact.fist(from.anatomical_model,int(collision.side)))
 	if action==Fighter.FINISH:
-		if ground_distance(from,to)<=1.05:
-			outcome=defender.receive_finish(attacker.attack_damage(action))
-			if outcome!="miss":
-				var rag=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
-				if rag!=null:
-					rag.impact(Vector3.DOWN,attacker.attack_damage(action),true)
-				attacker.hits+=1
-				var hit_point:=to.to_global(Vector3(to.last_pose.get("shoulder",Vector3(0,0.25,0))))
-				fight_audio.play("ko" if outcome=="ko" else "heavy",hit_point,-7.0,2)
-				fight_camera.impact(0.45,Vector3.DOWN,yours)
-	elif Fighter.in_range(from.position,from.rotation.y,to.position,action):
-		var direction := (from.position-to.position).normalized()
-		var facing := Vector3.FORWARD.rotated(Vector3.UP,to.rotation.y).dot(direction)>0.35
-		outcome = defender.receive(attacker.attack_damage(action),action==Fighter.HEAVY,facing)
+		outcome=defender.receive_finish(attacker.attack_damage(action),attacker.state==Fighter.FINISH)
+		if outcome!="miss":
+			attacker.hits+=1
+			finish_impact(attacker,to,yours,outcome=="ko",collision.point)
+	else:
+		var direction: Vector3 = -Vector3(collision.direction)
+		outcome = defender.receive(attacker.attack_damage(action),action==Fighter.HEAVY,bool(collision.guard),true)
 		if outcome in ["hit","block","down","ko"]:
 			var rig=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
 			if rig!=null:
 				rig.rebase(to)
-				rig.impact((-direction).rotated(Vector3.UP,-to.global_rotation.y),attacker.attack_damage(action),action==Fighter.HEAVY,outcome=="block")
+				rig.impact((-direction).rotated(Vector3.UP,-to.global_rotation.y),attacker.attack_damage(action),action==Fighter.HEAVY,outcome=="block",to.to_local(Vector3(collision.point)))
 			if outcome in ["hit","block"]:
 				var velocity: Vector3=to.get_meta("boxing_root_velocity",Vector3.ZERO)
 				var kick:=clampf(attacker.attack_damage(action)/22.0,0.3,1.8)*(0.85 if action==Fighter.HEAVY else 0.38)*(0.30 if outcome=="block" else 1.0)
@@ -364,13 +432,9 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 				CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block")
 		if outcome in ["hit","ko","down"]:
 			attacker.hits += 1
+			attacker.clean_hits+=1
 			var heavy := action==Fighter.HEAVY
-			# Use the actual animated torso/head, not a fixed height above the feet.
-			var pose: Dictionary = to.last_pose
-			var local_hit := Vector3(0,1.42 if heavy else 1.34,0)
-			if not pose.is_empty():
-				local_hit = Vector3(pose.shoulder).lerp(Vector3(pose.head),0.60 if heavy else 0.22)
-			var hit_point := to.to_global(local_hit)
+			var hit_point: Vector3=collision.point
 			fight_audio.play("ko" if outcome=="ko" else ("heavy" if heavy else "quick"),hit_point,-3.0 if outcome=="ko" else (-5.0 if heavy else -9.0),3 if outcome=="ko" else 2)
 			fight_camera.impact(0.95 if outcome=="ko" else (0.53 if heavy else 0.19),-direction,yours)
 			if is_instance_valid(effects) and (heavy or outcome=="ko" or defender.health<defender.max_health*0.52):
@@ -381,12 +445,49 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 				defender.ko_heavy = heavy
 				begin_ragdoll(defender,to,-direction)
 		elif outcome=="block":
-			fight_audio.play("guard",to.position+Vector3(0,1.3,0),-11.0,2)
+			fight_audio.play("guard",collision.point,-11.0,2)
 			fight_camera.impact(0.12,-direction,yours)
 	# Swing foley already occurs just before contact, including misses.
 	var labels := {"miss":"мимо","dodge":"уклонение","block":"блок","hit":"попадание","ko":"нокаут","down":"нокдаун","ground_hit":"добивание"}
 	note = ("Ты: " if yours else str(enemy_profile.name)+": ")+str(labels[outcome])
 	note_time = 0.85
+
+func finish_contact_point(actor: Node3D) -> Vector3:
+	var head: Vector3=actor.last_pose.get("head",Vector3(0,0.24,0))
+	var shoulder: Vector3=actor.last_pose.get("shoulder",head)
+	return actor.to_global(shoulder.lerp(head,0.72))
+
+func finish_impact(attacker: Fighter,to: Node3D,yours: bool,knockout: bool,point: Vector3) -> void:
+	var rag=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
+	if rag!=null:
+		rag.impact(Vector3.DOWN,attacker.attack_damage(Fighter.FINISH),true,false,to.to_local(point))
+	fight_audio.play("ko" if knockout else "heavy",point,-5.0,3 if knockout else 2)
+	fight_camera.impact(0.38,Vector3.DOWN,yours)
+	if is_instance_valid(effects):
+		effects.finish_burst(point,knockout)
+
+# Damage is resolved exclusively by the swept collision results.
+# Each strike window is latched once; KO prevents further damage.
+func resolve_contacts(attacker: Fighter,defender: Fighter,from: Node3D,to: Node3D,info: Dictionary,hits: Array,dt: float,yours: bool) -> void:
+	if info.is_empty():
+		return
+	var action:=int(info.action)
+	for collision in hits:
+		var bit:=1<<int(collision.index)
+		if (attacker.physical_hits&bit)!=0:
+			continue
+		attack(attacker,defender,from,to,action,yours,collision)
+		attacker.physical_hits|=bit
+		if action!=Fighter.FINISH:
+			attacker.physical_resolved=true
+			return
+	var end:=Contact.active_window(action,float(info.contact),float(info.duration)).y
+	if float(info.age)+dt>=end:
+		if attacker.physical_hits==0:
+			note=("Ты: " if yours else str(enemy_profile.name)+": ")+"мимо"
+			note_time=0.85
+		attacker.physical_resolved=true
+
 
 func knockout_landing(fighter: Fighter, actor: Node3D) -> void:
 	if fighter.state not in [Fighter.KO,Fighter.DOWN] or fighter.ko_landed:
@@ -407,7 +508,7 @@ func knockout_landing(fighter: Fighter, actor: Node3D) -> void:
 	fight_camera.impact(0.58,Vector3.DOWN,false)
 
 func swing_audio(f: Fighter, actor: Node3D, dt: float) -> void:
-	if f.state in [Fighter.QUICK,Fighter.HEAVY,Fighter.FINISH] and not f.emitted:
+	if f.state in [Fighter.QUICK,Fighter.HEAVY] and not f.emitted:
 		var cue := maxf(0.0,f.contact-(0.13 if f.state==Fighter.HEAVY else 0.085))
 		if f.age<=cue and f.age+dt>cue:
 			fight_audio.play("swing",actor.position+Vector3(0,1.3,0),-12.0 if f.state==Fighter.HEAVY else -17.0,1,0.85 if f.state==Fighter.HEAVY else 1.18)
@@ -432,6 +533,37 @@ func finish_round() -> void:
 	if enemy.state not in [Fighter.KO,Fighter.DOWN,Fighter.GETUP]:
 		enemy.state = Fighter.IDLE
 	note = "Чистые попадания: %d / %d · B или Esc — вернуться" % [player.hits,enemy.hits]
+	commit_result("draw" if absf(p-e)<0.001 else ("win" if p>e else "loss"),"ko" if player.state==Fighter.KO or enemy.state==Fighter.KO else "points")
+
+func apply_workout_fatigue() -> void:
+	if workload_applied:
+		return
+	workload_applied=true
+	var added: Array=player.workout_fatigue()
+	for i in range(6):
+		game.fatigue[i]=clampf(float(game.fatigue[i])+float(added[i]),0.0,100.0)
+	game.power_fatigue=clampf(game.power_fatigue+float(added[6]),0.0,100.0)
+
+func commit_result(outcome: String, method: String) -> void:
+	if match_recorded:
+		return
+	match_recorded=true
+	var update: Dictionary=game.fight_league.record(match_mode,opponent_id,str(enemy_profile.name),outcome,method,player.hits,enemy.hits,ROUND_TIME-round_left,roster())
+	apply_workout_fatigue()
+	if not update.is_empty():
+		var gains: Array=[0.0,0.0,0.0]
+		if method!="forfeit":
+			gains=game.fight_league.learn_bout(opponent_id,player,enemy,ROUND_TIME-round_left)
+		game.fight_league.attach_bout_details(player,enemy,gains)
+		if float(gains[0])+float(gains[1])+float(gains[2])>0.0:
+			note+=" · Опыт: +%.1f / +%.1f / +%.1f" % gains
+	if not update.is_empty() and match_mode!="practice":
+		note += " · %+d ELO" % int(update.delta)
+		if not update.awards.is_empty():
+			note += " · Награда: "+str(update.awards.back())
+		if match_mode=="cup" and game.fight_league.tournament.status=="champion":
+			result="ЧЕМПИОН РАЙОНА"
+	game.save_game()
 
 func boxing_aim(from: Node3D,to: Node3D) -> Vector3:
 	# Aim at the near surface, not the centre of the opponent's mesh.
@@ -458,6 +590,13 @@ func check_physical_support(fighter: Fighter,actor: Node3D) -> void:
 	note_time=1.0
 
 func step(dt: float) -> void:
+	var remaining:=minf(dt,0.20)
+	while remaining>0.000001 and active:
+		var tick:=minf(remaining,1.0/60.0)
+		step_frame(tick)
+		remaining-=tick
+
+func step_frame(dt: float) -> void:
 	if not active:
 		return
 	if is_instance_valid(game.online_connection) and not game.online_connection.ready_online:
@@ -466,36 +605,61 @@ func step(dt: float) -> void:
 	clock += dt
 	var p_speed := 0.0
 	var e_speed := 0.0
+	var old_player: Dictionary={}
+	var old_enemy: Dictionary={}
+	var player_action: Dictionary={}
+	var enemy_action: Dictionary={}
+	var was_fighting:=result.is_empty()
 	if result.is_empty():
 		round_left = maxf(0.0,round_left-dt)
 		note_time = maxf(0.0,note_time-dt)
 		var d := movement()
 		player.set_guard(Input.is_physical_key_pressed(KEY_SHIFT))
-		if requested!=Fighter.IDLE:
-			var allowed:=requested!=Fighter.FINISH or (enemy.can_finish() and ground_distance(game.athlete,opponent)<=1.05)
-			if requested==Fighter.FINISH and not allowed:
-				note="Добивание доступно рядом с лежащим соперником после нокдауна."
+		if requested==Fighter.FINISH:
+			# Buffer one press through the falling animation and punch recovery.
+			# Never buffer against a standing or already knocked-out fighter.
+			if enemy.state==Fighter.DOWN and not enemy.ground_used and player.state not in [Fighter.DOWN,Fighter.GETUP,Fighter.KO,Fighter.FINISH]:
+				finish_pending=true
+			else:
+				note="Добивание доступно после нокдауна."
 				note_time=1.2
-			if allowed and player.begin(requested) and requested==Fighter.DODGE:
-				dodge_direction = d if d.length_squared()>0.01 else (game.athlete.position-opponent.position).normalized()
-			requested = Fighter.IDLE
+			requested=Fighter.IDLE
+		elif requested!=Fighter.IDLE:
+			finish_pending=false
+			if player.begin(requested) and requested==Fighter.DODGE:
+				dodge_direction=d if d.length_squared()>0.01 else (game.athlete.position-opponent.position).normalized()
+			requested=Fighter.IDLE
+		if finish_pending:
+			if enemy.state!=Fighter.DOWN or enemy.ground_used or player.state in [Fighter.DOWN,Fighter.GETUP,Fighter.KO]:
+				finish_pending=false
+			elif player.state==Fighter.IDLE and enemy.can_finish():
+				player.set_guard(false)
+				if player.begin(Fighter.FINISH):
+					finish_pending=false
+				else:
+					finish_pending=false
+					note="Недостаточно выносливости для серии."
+					note_time=1.5
 		var distance: float = game.athlete.position.distance_to(opponent.position)
 		var enemy_move := ai_action(dt,distance)
-		if player.state not in [Fighter.DOWN,Fighter.GETUP,Fighter.KO]:
+		old_player=Contact.snapshot(game.athlete,player.guarding)
+		old_enemy=Contact.snapshot(opponent,enemy.guarding)
+		player_action=Contact.action_info(player)
+		enemy_action=Contact.action_info(enemy)
+		if player.state not in [Fighter.DOWN,Fighter.GETUP,Fighter.KO,Fighter.FINISH]:
 			face(game.athlete,opponent,dt)
-		if enemy.state not in [Fighter.DOWN,Fighter.GETUP,Fighter.KO]:
+		if enemy.state not in [Fighter.DOWN,Fighter.GETUP,Fighter.KO,Fighter.FINISH]:
 			face(opponent,game.athlete,dt)
 		p_speed = move_actor(game.athlete,opponent,dodge_direction if player.state==Fighter.DODGE else d,2.25*player.movement_factor(),dt)
 		e_speed = move_actor(opponent,game.athlete,enemy_move,2.05*enemy.movement_factor(),dt)
 		swing_audio(player,game.athlete,dt)
 		swing_audio(enemy,opponent,dt)
-		var a := player.tick(dt)
-		var b := enemy.tick(dt)
-		# A simultaneous contact can trade; neither attack is emitted twice.
-		attack(player,enemy,game.athlete,opponent,a,true)
-		attack(enemy,player,opponent,game.athlete,b,false)
-		if player.state==Fighter.KO or enemy.state==Fighter.KO or round_left<=0.0:
-			finish_round()
+		var hold_player: bool=enemy.state==Fighter.FINISH and player.state==Fighter.DOWN
+		var hold_enemy: bool=player.state==Fighter.FINISH and enemy.state==Fighter.DOWN
+		if not hold_player:
+			player.tick(dt)
+		if not hold_enemy:
+			enemy.tick(dt)
 	else:
 		result_clock += dt
 		if player.state in [Fighter.DOWN,Fighter.GETUP]:
@@ -507,11 +671,27 @@ func step(dt: float) -> void:
 	var player_aim:=boxing_aim(game.athlete,opponent)
 	var enemy_aim:=boxing_aim(opponent,game.athlete)
 	if player.state==Fighter.FINISH:
-		player_aim=game.athlete.to_local(opponent.to_global(Vector3(opponent.last_pose.get("shoulder",Vector3(0,0.25,0)))))
+		player_aim=game.athlete.to_local(finish_contact_point(opponent))
 	if enemy.state==Fighter.FINISH:
-		enemy_aim=opponent.to_local(game.athlete.to_global(Vector3(game.athlete.last_pose.get("shoulder",Vector3(0,0.25,0)))))
+		enemy_aim=opponent.to_local(finish_contact_point(game.athlete))
 	CombatPose.pose(game.athlete,player,game.growth,clock,p_speed,dt,1.0,result_clock,player_aim)
 	CombatPose.pose(opponent,enemy,enemy_profile.growth,clock+0.7,e_speed,dt,1.0,result_clock,enemy_aim)
+	if was_fighting:
+		var current_player:=Contact.snapshot(game.athlete,player.guarding)
+		var current_enemy:=Contact.snapshot(opponent,enemy.guarding)
+		var p_hits:=Contact.contacts(player_action,old_player,current_player,old_enemy,current_enemy,dt)
+		var e_hits:=Contact.contacts(enemy_action,old_enemy,current_enemy,old_player,current_player,dt)
+		# Order genuinely different collision times; preserve close trades.
+		if not p_hits.is_empty() and not e_hits.is_empty() and float(e_hits[0].t)+0.08<float(p_hits[0].t):
+			resolve_contacts(enemy,player,opponent,game.athlete,enemy_action,e_hits,dt,false)
+			if player.state not in [Fighter.STAGGER,Fighter.DOWN,Fighter.KO]:
+				resolve_contacts(player,enemy,game.athlete,opponent,player_action,p_hits,dt,true)
+		else:
+			resolve_contacts(player,enemy,game.athlete,opponent,player_action,p_hits,dt,true)
+			if p_hits.is_empty() or e_hits.is_empty() or absf(float(p_hits[0].t)-float(e_hits[0].t))<=0.08 or enemy.state not in [Fighter.STAGGER,Fighter.DOWN,Fighter.KO]:
+				resolve_contacts(enemy,player,opponent,game.athlete,enemy_action,e_hits,dt,false)
+		if (player.state==Fighter.KO or enemy.state==Fighter.KO or round_left<=0.0) and player.state!=Fighter.FINISH and enemy.state!=Fighter.FINISH:
+			finish_round()
 	if result.is_empty():
 		check_physical_support(player,game.athlete)
 		check_physical_support(enemy,opponent)
@@ -531,8 +711,12 @@ func step(dt: float) -> void:
 	var down_time:=result_clock if knockout else player.age if downed_player else enemy.age
 	fight_camera.update_view(game.athlete.position,opponent.position,down,downed_player or downed_enemy,down_time,dt)
 	var hint:=note if note_time>0.0 or not result.is_empty() else "Держи дистанцию · восстанавливай выносливость"
-	if result.is_empty() and enemy.can_finish():
-		hint="НОКДАУН · F — добивание" if ground_distance(game.athlete,opponent)<=1.05 else "НОКДАУН · подойди ближе или дай сопернику встать"
+	if result.is_empty() and (player.state==Fighter.FINISH or enemy.state==Fighter.FINISH):
+		hint="СЕРИЯ · %d / %d" % [enemy.ground_hits if player.state==Fighter.FINISH else player.ground_hits,Fighter.FINISH_CUES.size()]
+	elif result.is_empty() and finish_pending:
+		hint="Добивание готовится · дождись окончания падения"
+	elif result.is_empty() and enemy.can_finish():
+		hint="НОКДАУН · C / F — добивание (автосближение)"
 	elif result.is_empty() and player.state in [Fighter.DOWN,Fighter.GETUP]:
 		hint="НОКДАУН · восстановление %.1f с" % maxf(0.0,player.duration-player.age)
 	hud.render(player,enemy,str(enemy_profile.name),hint,result,round_left,enemy_ai.name_of_style())

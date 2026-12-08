@@ -648,6 +648,8 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var x: Vector3 = right*side
 		var offset: int = 2+i*6
 		var s: Vector3 = shoulder+x*absf(rest_a[offset].x)
+		if stable_stride and gait.has("shoulder_offsets"):
+			s += Vector3(gait["shoulder_offsets"][i])
 		var h: Vector3 = hands[i]
 		var pole: Vector3 = x*(0.9 if grip==1 or exercise==6 else 0.30)+back*0.7
 		if exercise==6:
@@ -744,11 +746,25 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		if stable_stride:
 			drive_stride_limb(offset,s,arm[0],right)
 			drive_stride_limb(offset+1,arm[0],arm[1],right)
+			# Forearm roll follows the palm; bounded sine avoids PI flips.
+			var roll_weight: float = float(gait.get("arm_roll",0.0))
+			if roll_weight>0.001:
+				var fore_axis: Vector3 = (arm[1]-arm[0]).normalized()
+				var rotation: Quaternion = rig.get_bone_pose_rotation(offset+1)
+				var neutral: Basis = rest_frames[offset+1]
+				var ref_palm: Vector3 = Basis(rotation)*neutral.transposed()*palm_normals[i]
+				ref_palm = (ref_palm-fore_axis*ref_palm.dot(fore_axis)).normalized()
+				var wanted: Vector3 = (palms[i]-fore_axis*palms[i].dot(fore_axis)).normalized()
+				var roll_angle: float = 0.40*fore_axis.dot(ref_palm.cross(wanted))*roll_weight
+				rig.set_bone_pose_rotation(offset+1,Quaternion(fore_axis,roll_angle)*rotation)
 		else:
 			drive_bone(offset,s,arm[0],back)
 			drive_bone(offset+1,arm[0],arm[1],back)
 		var hand_t: Transform3D = drive_hand(offset+2,i,arm[1],directions[i],palms[i])
-		curl_fingers(i,hand_t,exercise,0.0 if exercise == 19 and i == 0 else contact,float(gait["curl"]) if locomotion else 0.14)
+		var relaxed_curl: float = float(gait["curl"]) if locomotion else 0.14
+		if stable_stride and gait.has("hand_curls"):
+			relaxed_curl = float(gait["hand_curls"][i])
+		curl_fingers(i,hand_t,exercise,0.0 if exercise == 19 and i == 0 else contact,relaxed_curl)
 		var rest_palm: Vector3 = rest_a[offset+2].lerp(rest_b[offset+2],0.52)
 		var source_palm: Vector3 = palm_normals[i]
 		last_target_errors[i] = (hand_t*(rest_palm+source_palm*radii[i])).distance_to(hands[i])
