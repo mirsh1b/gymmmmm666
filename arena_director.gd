@@ -113,6 +113,7 @@ func request(kind: String,ids: Array,mode: String="practice") -> int:
 	return slot
 
 func request_player(id: int,mode: String) -> int:
+	if id in Gangs.view(game.npc_crowd).get("ids",[]): return -1
 	return request("player",[id],mode)
 
 func release(slot: int) -> void:
@@ -205,7 +206,7 @@ func npc_candidates() -> Array:
 	for i in range(crowd.agents.size()):
 		var a: Dictionary=crowd.agents[i]
 		var p: Dictionary=crowd.profiles[i]
-		if Events.reserved(crowd,i) or npc_slot(i)>=0 or bool(a.get("away",false)) or int(a.get("station",-1))>=0 or int(a.get("arena_ring",-1))>=0 or str(a.phase) not in ["rest","social","social_walk"] or str(a.social_kind) in ["sit","chat","chat_wait"]:
+		if Events.reserved(crowd,i) or Gangs.reserved(crowd,i) or npc_slot(i)>=0 or bool(a.get("away",false)) or int(a.get("station",-1))>=0 or int(a.get("arena_ring",-1))>=0 or str(a.phase) not in ["rest","social","social_walk"] or str(a.social_kind) in ["sit","chat","chat_wait"]:
 			continue
 		if crowd.world_duel_active() and int(crowd.world_duel.id)==i:
 			continue

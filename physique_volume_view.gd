@@ -93,7 +93,7 @@ func refresh() -> void:
 			var radius: Vector2=Vector2(data[4])*bulk*float(model.tissue.radius[i])
 			var length:=maxf(0.012,a.distance_to(c)*0.90*clampf(float(model.tissue.fiber[i])/maxf(float(model.tissue.path_length[i]),0.5),0.60,1.04))
 			var basis: Basis=model.basis_along(a,c,Vector3.BACK)
-			basis=basis.scaled_local(Vector3(radius.x*2.0,length,radius.y*2.0))
+			basis=basis*Basis.from_scale(Vector3(radius.x*2.0,length,radius.y*2.0))
 			var center:=a.lerp(c,0.50-0.045*float(model.tissue.activation[i]))
 			volumes.set_instance_transform(i,Transform3D(basis,center))
 			var tension:=clampf(float(model.tissue.activation[i]),0.0,1.0)
