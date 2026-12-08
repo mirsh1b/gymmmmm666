@@ -1913,15 +1913,17 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 		actors[i].actor.set_height_cm(Genetics.clean(p.get("height_cm"),Genetics.npc_height(i)))
 		var state: Array = states[i]
 		var social_state: Dictionary=agents[i] if authority else (checkpoint[i] if checkpoint.size()==COUNT and checkpoint[i] is Dictionary else {})
-		var previous_phase:=str(actors[i].social_state.get("phase",""))
+		var previous_phase:=str(actors[i].get_meta("rendered_training_phase",""))
 		var in_arena: bool=arena_available and owner_game.arena.npc_slot(i)>=0
 		actors[i].set_social(social_state,not in_arena and not bool(social_state.get("gang_fighting",false)))
 		# Pick a fresh but deterministic entry variant only when a new set starts.
 		# Keep it unchanged throughout training and the reverse dismount path.
-		if str(social_state.get("phase",""))=="mount" and previous_phase!="mount":
+		var current_phase:=str(social_state.get("phase",""))
+		if current_phase=="mount" and previous_phase!="mount":
 			var completed_sets:=int(p.get("sets",0))
 			actors[i].actor.bench_entry_style=posmod(i+int(p.style)+completed_sets,4)
 			actors[i].actor.equipment_entry_style=posmod(i*3+int(p.style)+int(p.get("hair",0))+completed_sets,4)
+		actors[i].set_meta("rendered_training_phase",current_phase)
 		# Names are only consumed when the label actually refreshes.
 		var label_refresh: bool=refresh_metadata or actors[i].tag.text.is_empty()
 		var display_name: String=Origins.display_name(p,i) if label_refresh else ""
