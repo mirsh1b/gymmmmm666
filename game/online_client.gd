@@ -2,6 +2,7 @@ extends Node
 signal connected
 signal connection_failed(reason: String)
 signal save_failed(reason: String)
+signal save_acknowledged(slot: int, revision: int, deleted: bool)
 signal saves_confirmed
 signal roster_changed
 signal record_board_changed
@@ -423,6 +424,7 @@ func acknowledge_save(op: int,reported_slot: int,reported_revision: int = -1) ->
 		if int(id)<=op and int(pending_operations[id].slot)==slot:
 			pending_operations.erase(id)
 	refresh_optimistic_slot(slot)
+	save_acknowledged.emit(slot,revision,entry.data==null)
 	return true
 
 # Keep configuration revisions separate from clock samples. A newer

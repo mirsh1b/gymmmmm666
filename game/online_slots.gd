@@ -27,6 +27,8 @@ func configure(client: OnlineClient, root_path: String = MIRROR_ROOT) -> Error:
 		return err
 	if not connection.saves_confirmed.is_connected(confirm_server_saves):
 		connection.saves_confirmed.connect(confirm_server_saves)
+	if not connection.save_acknowledged.is_connected(on_server_save_ack):
+		connection.save_acknowledged.connect(on_server_save_ack)
 	return OK
 
 func local_directory() -> String:
@@ -185,6 +187,14 @@ func has_pending_local_backups() -> bool:
 		if meta.deleted or not mirror.read_slot(slot).is_empty():
 			return true
 	return false
+
+func on_server_save_ack(slot: int, revision: int, deleted: bool) -> void:
+	if mirror==null or not valid_slot(slot):
+		return
+	var meta:=read_meta(slot)
+	if not meta.pending or revision<int(meta.revision) or deleted!=bool(meta.deleted):
+		return
+	write_meta(slot,{"revision":revision,"deleted":deleted,"pending":false})
 
 func confirm_server_saves() -> void:
 	if mirror==null or not is_instance_valid(connection):

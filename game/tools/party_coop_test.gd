@@ -56,11 +56,13 @@ func _run()->void:
 	game.slot_index=0
 	game.save_store=store
 	game.online_connection=net
+	net.save_failed.connect(func(reason: String): print("COOP SAVE ERROR role=",role," reason=",reason))
+	var save_error_before:=net.save_error_revision
 	if not game.save_game():
 		failures+=1
 		await finish()
 		return
-	if not await store.wait_for_saves(net.save_error_revision):
+	if not await store.wait_for_saves(save_error_before):
 		failures+=1
 		await finish()
 		return
