@@ -1,0 +1,109 @@
+extends CanvasLayer
+var root: Control
+var player_name: Label
+var enemy_name: Label
+var player_health: ProgressBar
+var player_stamina: ProgressBar
+var enemy_health: ProgressBar
+var enemy_stamina: ProgressBar
+var verdict: Label
+var details: Label
+var controls: Label
+
+func make_label(parent: Node, value: String, size: int) -> Label:
+	var l := Label.new()
+	l.text = value
+	l.add_theme_font_size_override("font_size",size)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(l)
+	return l
+
+func meter(parent: Node, color: Color) -> ProgressBar:
+	var b := ProgressBar.new()
+	b.show_percentage = false
+	b.custom_minimum_size = Vector2(0,8)
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color("#353535")
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = color
+	b.add_theme_stylebox_override("background",bg)
+	b.add_theme_stylebox_override("fill",fill)
+	parent.add_child(b)
+	return b
+
+func group(parent: Node, right: bool) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.custom_minimum_size.x = 280
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.06,0.06,0.06,0.91)
+	style.content_margin_left = 14
+	style.content_margin_right = 14
+	style.content_margin_top = 10
+	style.content_margin_bottom = 10
+	style.set_corner_radius_all(5)
+	panel.add_theme_stylebox_override("panel",style)
+	parent.add_child(panel)
+	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_theme_constant_override("separation",5)
+	panel.add_child(col)
+	var name_label := make_label(col,"",17)
+	var hp := meter(col,Color("#eeeeee"))
+	var stamina := meter(col,Color("#9a9a9a"))
+	if right:
+		enemy_name = name_label
+		enemy_health = hp
+		enemy_stamina = stamina
+	else:
+		player_name = name_label
+		player_health = hp
+		player_stamina = stamina
+	return col
+
+func _ready() -> void:
+	layer = 12
+	root = Control.new()
+	add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var row := HBoxContainer.new()
+	root.add_child(row)
+	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	row.offset_left = 20
+	row.offset_right = -20
+	row.offset_top = 18
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	group(row,false)
+	var middle := VBoxContainer.new()
+	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(middle)
+	var title := make_label(middle,"СПАРРИНГ",18)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	verdict = make_label(middle,"",23)
+	verdict.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	details = make_label(middle,"",14)
+	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	group(row,true)
+	controls = make_label(root,"WASD — движение  ·  ЛКМ — быстрый  ·  Q — сильный  ·  Shift — блок  ·  Space — уклонение  ·  B / Esc — выход",15)
+	controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	controls.offset_top = -42
+	controls.offset_bottom = -12
+	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hide()
+
+func render(p, e, enemy: String, note: String, result: String, seconds: float) -> void:
+	player_name.text = "ТЫ · HP %d / %d · SP %d" % [ceili(p.health),ceili(p.max_health),ceili(p.stamina)]
+	enemy_name.text = "%s · HP %d / %d · SP %d" % [enemy,ceili(e.health),ceili(e.max_health),ceili(e.stamina)]
+	player_health.max_value = p.max_health
+	player_health.value = p.health
+	player_stamina.max_value = p.max_stamina
+	player_stamina.value = p.stamina
+	enemy_health.max_value = e.max_health
+	enemy_health.value = e.health
+	enemy_stamina.max_value = e.max_stamina
+	enemy_stamina.value = e.stamina
+	verdict.text = result if not result.is_empty() else "%02d:%02d" % [int(seconds)/60,int(seconds)%60]
+	details.text = note
