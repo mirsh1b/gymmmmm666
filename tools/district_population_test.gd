@@ -74,6 +74,8 @@ func _run() -> void:
 	check(replacement.agents.size()==30 and replacement.profiles==crowd.profiles,"Complete 30-NPC handoff")
 	check(replacement.agents[29].pos==crowd.agents[29].pos,"Last NPC checkpoint retained")
 	replacement.free()
+	# The camera is far from the sports facilities after the forced training test.
+	game.athlete.position=Vector3(32,0,50)
 	crowd.render_roster(crowd.profiles,crowd.snapshots())
 	check(crowd.actors.size()==30,"All 30 have full character models")
 	var remote = crowd.actors[29]
