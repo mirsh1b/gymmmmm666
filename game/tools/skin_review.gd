@@ -45,9 +45,11 @@ func _run() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 1.47
 	camera.current = true
-	for shape in [0.0,0.5,1.0]:
+	for shape in [0.0,0.5,1.0,1.3,1.6]:
 		var growth: Array = [shape,shape,shape,shape,shape,shape]
 		athlete.walk(0.0,0.0,growth)
+		athlete.anatomical_model.set_physique({},growth)
+		athlete.anatomical_model.set_physiology([0,0,0,0,0,0],0.0)
 		for detail in [0,2,3]:
 			athlete.anatomical_model.apply_skin_quality(detail,detail>0)
 			athlete.anatomical_model.set_visual_pump(0.0)
@@ -56,8 +58,22 @@ func _run() -> void:
 				camera.look_at(Vector3(0,1.20,0))
 				await capture("%d_%d_%d"%[int(shape*100),detail,view])
 		athlete.anatomical_model.set_visual_pump(0.8)
+		athlete.anatomical_model.set_physiology([0.6,0.6,0.6,0.6,0.6,0.6],0.85)
 		camera.position = Vector3(0,1.25,-3)
 		camera.look_at(Vector3(0,1.20,0))
 		await capture("%d_pump"%int(shape*100))
+	# Face and ear close-ups under a backlight for SSS verification.
+	var heavy: Array=[1.6,1.6,1.6,1.6,1.6,1.6]
+	athlete.anatomical_model.apply_skin_quality(3,true)
+	athlete.anatomical_model.set_physiology([0,0,0,0,0,0],0.0)
+	athlete.anatomical_model.set_visual_pump(0.0)
+	camera.size=0.38
+	camera.position=Vector3(0.24,1.66,-1.0)
+	camera.look_at(Vector3(0,1.64,0))
+	for tone in [0,3,7]:
+		athlete.anatomical_model.set_physique({"tone":tone,"fat":14.0},heavy)
+		await capture("face_tone_%d"%tone)
+	sun.rotation_degrees=Vector3(-18,145,0)
+	await capture("face_backlight")
 	print("Skin review complete")
 	quit(0)

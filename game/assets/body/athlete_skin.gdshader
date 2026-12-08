@@ -18,7 +18,11 @@ uniform float relief_strength : hint_range(0.0,1.0) = 1.0;
 uniform float sweat = 0.0;
 uniform vec4 shape_traits=vec4(1.0,0.42,1.0,1.0);
 uniform vec4 joint_bends=vec4(0.0);
-uniform sampler2D skin_micro_map : filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white;
+// Original seamless linear-data PBR maps. Pigment is relative reflectance;
+// surface RGB = roughness, micro-AO, relative tissue thickness.
+uniform sampler2D skin_pigment_map : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D skin_normal_map : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D skin_surface_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec4 muscle_0 = vec4(0.0);
 uniform vec4 muscle_1 = vec4(0.0);
 uniform vec4 muscle_2 = vec4(0.0);
@@ -374,6 +378,34 @@ vec4 face_masks(vec3 p) {
 	float lips=bell(p.x+wobble,0.0,0.042)*bell(p.y,1.595,0.029);
 	return vec4(left,right,nose,lips)*front*head;
 }
+// Skin maps use the original rest surface rather than the nonstandard
+// UVs as a conventional tangent basis. Blend three projections by the
+// rest triangle normal, independent of character rotation and skinning.
+vec3 skin_projection_weights(vec3 p) {
+	vec3 axis=abs(cross(dFdx(p),dFdy(p)));
+	vec3 w=pow(axis/max(max(axis.x,axis.y),max(axis.z,0.00000001)),vec3(3.0));
+	return (w+vec3(0.000001))/max(dot(w+vec3(0.000001),vec3(1.0)),0.000001);
+}
+vec3 skin_sample(sampler2D map,vec3 p,vec3 w,float tile) {
+	return texture(map,p.zy*tile+vec2(0.37,0.71)).rgb*w.x
+		+texture(map,p.xz*tile+vec2(0.18,0.42)).rgb*w.y
+		+texture(map,p.xy*tile).rgb*w.z;
+}
+vec2 skin_normal_slope(vec3 encoded) {
+	vec3 n=encoded*2.0-1.0;
+	return -n.xy/max(n.z,0.35);
+}
+// Chain rule projects the sampled tangent-space normal into screen-space
+// height derivatives. No mesh tangents needed, and no seam on a bent arm.
+vec2 skin_micro_derivatives(vec3 p,vec3 w,float tile) {
+	vec2 sx=skin_normal_slope(texture(skin_normal_map,p.zy*tile+vec2(0.37,0.71)).rgb);
+	vec2 sy=skin_normal_slope(texture(skin_normal_map,p.xz*tile+vec2(0.18,0.42)).rgb);
+	vec2 sz=skin_normal_slope(texture(skin_normal_map,p.xy*tile).rgb);
+	vec3 dpdx=dFdx(p), dpdy=dFdy(p);
+	return vec2(dot(sx,dpdx.zy)*w.x+dot(sy,dpdx.xz)*w.y+dot(sz,dpdx.xy)*w.z,
+		dot(sx,dpdy.zy)*w.x+dot(sy,dpdy.xz)*w.y+dot(sz,dpdy.xy)*w.z);
+}
+
 void fragment() {
 	vec3 p = rest_point;
 	float x = abs(p.x);
@@ -386,9 +418,31 @@ void fragment() {
 	float defined = smoothstep(0.08,0.78,local_growth)*(0.35+0.65*leanness)*(1.0+elite*0.60+local_tension*0.22-0.18*smoothstep(1.0,1.6,local_growth));
 	vec3 skin = clamp(COLOR.rgb*skin_filter,vec3(0.0),vec3(1.0));
 	float mottling=sin(p.x*49.0+sin(p.y*37.0))*sin(p.z*58.0+p.y*22.0);
-	float redness=region_bell(y,1.40,0.18)*region_bell(x,0.20,0.10);
-	skin*=1.0+mottling*0.021;
-	skin=mix(skin,skin*vec3(1.06,0.94,0.92),redness*0.22);
+	float face=smoothstep(1.54,1.61,y);
+	float facial_front=1.0-smoothstep(-0.09,-0.025,z);
+	float nose=face*facial_front*region_bell(x,0.0,0.023)*region_bell(y,1.651,0.042);
+	float cheek=face*facial_front*region_bell(x,0.048,0.033)*region_bell(y,1.639,0.039);
+	float ears=face*region_bell(x,0.077,0.019)*region_bell(y,1.643,0.047);
+	float forehead=face*facial_front*region_bell(y,1.704,0.052);
+	float shoulders=region_bell(y,1.40,0.13)*region_bell(x,0.20,0.11);
+	float hands=smoothstep(0.47,0.54,x)*(1.0-smoothstep(1.12,1.17,y));
+	float elbows=region_bell(x,0.36,0.052)*region_bell(y,1.23,0.042);
+	float knees=region_bell(x,0.155,0.064)*region_bell(y,0.516,0.046);
+	float folds=clamp(elbows+knees,0.0,1.0);
+	float flush=clamp(cheek*0.55+nose*0.42+ears*0.78+shoulders*0.28+folds*0.24,0.0,1.0);
+	vec3 projection=skin_projection_weights(p);
+	vec3 surface_data=vec3(0.65,1.0,0.5);
+	vec2 pore_derivatives=vec2(0.0);
+	if (detail_level>0) {
+		vec3 pigment=skin_sample(skin_pigment_map,p,projection,3.8);
+		surface_data=skin_sample(skin_surface_map,p,projection,8.5);
+		skin*=clamp(vec3(1.0)+(pigment-vec3(0.5))*1.65,vec3(0.82),vec3(1.18));
+		skin*=1.0+mottling*0.009;
+		if (detail_level>=2) {
+			pore_derivatives=skin_micro_derivatives(p,projection,8.5);
+		}
+	}
+	skin=mix(skin,skin*vec3(1.07,0.92,0.91),flush*0.55);
 	float height_field = 0.0;
 	float vein_core = 0.0;
 	float vein_highlight = 0.0;
@@ -454,23 +508,9 @@ void fragment() {
 			height_field += vein_core*0.00135;
 		}
 	}
-	float micro = 0.0;
-	float micro_roughness=0.0;
 	if (detail_level>=3) {
-		vec3 sample_point = p*vec3(420.0,395.0,410.0);
-		float fade = 1.0-smoothstep(0.35,1.10,max(length(dFdx(sample_point)),length(dFdy(sample_point))));
-		micro = sin(sample_point.x+sin(sample_point.z*1.7))*sin(sample_point.y+sin(sample_point.x*0.71))*sin(sample_point.z)*fade;
-		float pores=pow(max(0.0,-micro),3.0);
-		height_field-=pores*0.00016;
-		skin*=1.0-0.045*pores;
-		height_field += micro*0.00013;
-		skin *= 1.0+micro*0.022;
-		// Shared 4K packed procedural microtexture: R height, G roughness,
-		// B relative pigment. Rest-space sampling follows the skin.
-		vec3 tex=texture(skin_micro_map,p.xy*4.0+vec2(p.z*1.73,p.z*0.87)).rgb;
-		height_field+=(tex.r-0.5)*0.00024*(1.0-0.25*skin_strain);
-		micro_roughness=(tex.g-0.60)*0.12;
-		skin*=0.96+tex.b*0.08;
+		// Only strain-dependent creases remain procedural; pores and pigment
+		// come from the mipmapped PBR textures instead of repeated sine waves.
 		float elbow_crease=region_bell(x,0.36,0.055)*region_bell(y,1.23,0.04);
 		float knee_crease=region_bell(x,0.155,0.065)*region_bell(y,0.516,0.043);
 		float wrinkles=pow(0.5+0.5*cos((y+x*0.33)*780.0),8.0)*(elbow_crease+knee_crease)*skin_strain;
@@ -498,7 +538,10 @@ void fragment() {
 	vec3 r2 = cross(n,dx);
 	float det = dot(dx,r1);
 	float safe_det = (det<0.0 ? -1.0 : 1.0)*max(abs(det),0.000000001);
-	vec3 gradient = (r1*dFdx(height_field)+r2*dFdy(height_field))/safe_det;
+	float pore_strength=(detail_level>=3?0.68:0.38)*(1.0-0.42*local_fat)*(1.0-0.30*skin_strain);
+	pore_strength*=mix(1.0,0.68,face)*(1.0-0.45*beard);
+	vec2 relief_derivatives=vec2(dFdx(height_field),dFdy(height_field))+pore_derivatives*pore_strength;
+	vec3 gradient = (r1*relief_derivatives.x+r2*relief_derivatives.y)/safe_det;
 	float gradient_length = length(gradient);
 	if (detail_level>=2) {
 		NORMAL = normalize(n-gradient*min(1.0,(0.80+elite*0.35)/max(gradient_length,0.0001)));
@@ -523,24 +566,38 @@ void fragment() {
 			skin=mix(skin,vec3(0.20,0.032,0.026),injury_wet*0.87);
 		}
 	}
-	ALBEDO = skin;
-	ROUGHNESS = clamp(0.75-0.13*maturity-0.17*visible_pump-0.04*vein_core+micro*0.025+micro_roughness,0.43,0.85);
+	ALBEDO = clamp(skin,vec3(0.0),vec3(1.0));
+	METALLIC=0.0;
+	// Sebum-rich T zone is more reflective; joints/limbs stay matte.
+	float oil_zone=clamp(nose*0.85+forehead*0.65+shoulders*0.36,0.0,1.0);
+	ROUGHNESS = clamp(surface_data.r+0.07*folds-0.11*oil_zone-0.035*visible_pump-0.025*skin_strain,0.43,0.87);
+	// Micro-AO affects indirect light only, not painted-in shadows.
+	AO=mix(1.0,surface_data.g,detail_level>0?0.55:0.0);
+	AO_LIGHT_AFFECT=0.0;
 	ROUGHNESS=mix(ROUGHNESS,0.90,beard*0.85);
 	ROUGHNESS=mix(ROUGHNESS,0.42,injury_wet*0.55);
-	float wetness=clamp(sweat*(0.28+0.72*region_bell(y,1.36,0.32))*(0.86+0.14*mottling),0.0,1.0);
-	ROUGHNESS=mix(ROUGHNESS,0.30,wetness*0.72);
+	float wet_zone=clamp(0.24+0.52*region_bell(y,1.36,0.30)+0.40*forehead+0.20*shoulders,0.0,1.0);
+	float wetness=clamp(sweat*wet_zone*(0.88+0.24*surface_data.r),0.0,1.0);
+	ROUGHNESS=mix(ROUGHNESS,0.32,wetness*0.62);
 	// Sweat forms a separate dielectric clearcoat and tiny irregular droplets.
 	float drop_cell=sin((p.x+p.z*0.43)*480.0)*sin(p.y*370.0+sin(p.x*97.0));
 	float drop=smoothstep(0.88,0.99,drop_cell)*wetness;
 	ROUGHNESS=mix(ROUGHNESS,0.22,drop*0.65);
-	SPECULAR = 0.27+0.10*visible_pump+0.13*wetness;
-	CLEARCOAT=wetness*0.30+drop*0.32;
-	CLEARCOAT_ROUGHNESS=0.28;
+	// Dielectric skin (IOR near 1.4) with a thin water film when sweating.
+	SPECULAR = 0.40+0.04*oil_zone+0.045*wetness;
+	CLEARCOAT=wetness*0.18+drop*0.23;
+	CLEARCOAT_ROUGHNESS=0.34;
 	#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
-	SSS_STRENGTH=detail_level>=2 ? (0.10+0.065*smoothstep(9.0,28.0,body_fat))*(1.0-0.18*beard) : 0.0;
-	SSS_TRANSMITTANCE_COLOR=vec4(skin*vec3(1.0,0.48,0.36),1.0);
-	SSS_TRANSMITTANCE_DEPTH=0.012;
-	SSS_TRANSMITTANCE_BOOST=0.02;
+	// Real Forward+ skin scattering. Thickness is regional, modulated by
+	// the material map, not simply tied to muscle size or brightness.
+	float thin=clamp(ears*0.96+nose*0.65+hands*0.55+cheek*0.22,0.0,1.0);
+	float thickness=clamp(mix(0.68,0.16,thin)+(surface_data.b-0.5)*0.12+local_fat*0.07,0.10,0.88);
+	float transmission=(1.0-thickness)*(1.0-0.55*beard)*(1.0-0.70*injury_wet);
+	float melanin=clamp(dot(skin_filter,vec3(0.2126,0.7152,0.0722)),0.25,1.0);
+	SSS_STRENGTH=detail_level>=2 ? clamp((0.095+0.27*transmission+0.025*visible_pump)*mix(0.80,1.0,melanin),0.0,0.36) : 0.0;
+	SSS_TRANSMITTANCE_COLOR=vec4(clamp(skin*vec3(1.18,0.46,0.30),vec3(0.0),vec3(1.0)),transmission);
+	SSS_TRANSMITTANCE_DEPTH=mix(0.006,0.021,transmission);
+	SSS_TRANSMITTANCE_BOOST=0.08*transmission;
 	#endif
 	if (pants && y < 0.80 && y > 0.085) {
 		float seam = 1.0-smoothstep(0.003,0.010,abs(x-0.155));
@@ -555,6 +612,7 @@ void fragment() {
 		ROUGHNESS = 0.94;
 		SPECULAR = 0.12;
 		CLEARCOAT=0.0;
+		AO=1.0;
 		#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 		SSS_STRENGTH=0.0;
 		#endif

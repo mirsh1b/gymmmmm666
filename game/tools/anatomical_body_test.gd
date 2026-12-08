@@ -52,6 +52,15 @@ func _run() -> void:
 	for surface in range(1,model.faces.size()):
 		for index in model.faces[surface]:
 			check(model.tints[index].a==0.0,"Skin displacement pinned at clothing")
+	model.apply_skin_quality(3,true)
+	other.apply_skin_quality(2,true)
+	check(Body.shared_skin_maps.size()==3,"Three shared PBR textures")
+	for uniform in ["skin_pigment_map","skin_normal_map","skin_surface_map"]:
+		var texture: Texture2D=model.material_slots[0].get_shader_parameter(uniform)
+		check(is_instance_valid(texture) and texture.get_size()==Vector2(512,512),"PBR texture imported at 512 resolution: "+uniform)
+		if is_instance_valid(texture):
+			check(texture.get_image().has_mipmaps(),"PBR texture has mipmaps: "+uniform)
+			check(texture==other.material_slots[0].get_shader_parameter(uniform),"Texture shared across athletes: "+uniform)
 	var builds:=Body.mesh_build_count
 	var old_rig:=model.rig.get_bone_count()
 	for tone in range(8):
