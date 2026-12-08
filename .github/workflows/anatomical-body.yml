@@ -37,6 +37,7 @@ jobs:
           done
           exit "$failed"
       - name: Import
+        id: import_project
         run: |
           set -o pipefail
           Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
@@ -49,6 +50,7 @@ jobs:
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$script.log"; then exit 1; fi
           done
       - name: Render real Godot anatomy images
+        if: ${{ !cancelled() && steps.import_project.outcome == 'success' }}
         run: |
           set -o pipefail
           sudo apt-get update -qq
