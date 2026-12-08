@@ -53,6 +53,7 @@ func online_save_failed(reason: String) -> void:
 		game.message = reason
 		game.refresh_hud()
 	if is_instance_valid(menu):
+		menu.refresh()
 		menu.notice.text = reason
 
 func online_saves_confirmed() -> void:
@@ -74,6 +75,12 @@ func start_slot(slot: int) -> void:
 	# Allow the menu to render the loading state and finish the button event.
 	await get_tree().process_frame
 	await get_tree().process_frame
+	if is_instance_valid(online) and not online.ready_online:
+		start_failed("Нет связи с сервером.")
+		return
+	if is_instance_valid(online) and not await online.wait_for_saves(online.save_error_revision):
+		start_failed("Предыдущее сохранение не подтверждено сервером.")
+		return
 	var is_new := not menu.store.occupied(slot)
 	var candidate := Game.new()
 	if candidate == null:
@@ -83,10 +90,15 @@ func start_slot(slot: int) -> void:
 	candidate.save_store = menu.store
 	candidate.online_connection = online
 	# Persist the initial athlete before initializing the expensive 3D scene.
+	var error_revision := online.save_error_revision if is_instance_valid(online) else 0
 	if is_new and not candidate.save_game():
 		var reason := candidate.message
 		candidate.free()
 		start_failed(reason)
+		return
+	if is_new and is_instance_valid(online) and not await online.wait_for_saves(error_revision):
+		candidate.free()
+		start_failed("Сервер не подтвердил создание сохранения.")
 		return
 	if menu.store.read_slot(slot).is_empty():
 		candidate.free()
@@ -107,7 +119,7 @@ func start_slot(slot: int) -> void:
 
 func start_failed(reason: String) -> void:
 	starting = false
-	menu.cards.process_mode = Node.PROCESS_MODE_INHERIT
+	menu.cards.process_mode = Node.PROCESS_MODE_DISABLED if is_instance_valid(online) and not online.ready_online else Node.PROCESS_MODE_INHERIT
 	menu.refresh()
 	menu.notice.text = reason
 	push_error("Workout startup: " + reason)
