@@ -31,7 +31,12 @@ func read_document(path: String) -> Dictionary:
 		return {}
 	var raw := file.get_as_text()
 	file.close()
-	var data = JSON.parse_string(raw)
+	# Invalid primary files are an expected recovery case. Use the parser's
+	# return code so a valid backup can load without spurious engine errors.
+	var parser := JSON.new()
+	if parser.parse(raw) != OK:
+		return {}
+	var data: Variant=parser.data
 	if not data is Dictionary:
 		return {}
 	# Reject a truncated or unrelated document, while accepting old saves.
