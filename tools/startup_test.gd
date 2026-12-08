@@ -26,7 +26,7 @@ func test_ui_layout(game: Node) -> void:
 	var profile: Dictionary = game.npc_crowd.profiles[0].duplicate(true)
 	var state: Array = game.npc_crowd.snapshots()[0]
 	var provider := func(): return {"profile":profile,"state":state}
-	for window_size in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080)]:
+	for window_size in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080),Vector2i(2560,1440),Vector2i(3840,2160)]:
 		root.size = window_size
 		for i in range(3):
 			await process_frame
@@ -48,6 +48,16 @@ func test_ui_layout(game: Node) -> void:
 				check(inside(control,bounds),"Visible HUD panel must fit viewport %s: %s %s" % [str(window_size),str(control),str(control.get_global_rect())])
 		check(disjoint(game.left_panel,game.bottom_panel) and disjoint(game.readiness_panel,game.bottom_panel),"Workout sidebars must not overlap bottom controls")
 		check(disjoint(game.hud_tools,game.duel_panel) and disjoint(game.duel_panel,game.record_popup) and disjoint(game.record_popup,game.bottom_panel),"Tools, duel and record notification must be stacked without overlap")
+		game.active=true
+		game.refresh_hud()
+		check(not game.left_panel.visible and game.active_set_actions.visible and game.readiness_panel.visible,"Active set retains counters and finish controls without exercise menu")
+		for i in range(3):
+			await process_frame
+		check(inside(game.bottom_panel,bounds) and inside(game.readiness_panel,bounds),"Compact HUD fits active set")
+		check(disjoint(game.readiness_panel,game.bottom_panel),"Compact HUD avoids overlap")
+		game.active=false
+		game.refresh_hud()
+		check(game.left_panel.visible and not game.active_set_actions.visible,"Set preparation restores exercise controls")
 		game.mounted = false
 		game.station = -1
 		game.refresh_hud()
@@ -67,6 +77,15 @@ func test_ui_layout(game: Node) -> void:
 		for i in range(3):
 			await process_frame
 		check(game.record_book.visible and not game.bottom_panel.visible,"Journal must exclusively own modal input")
+		game.record_book.select_page(1)
+		game.record_book.focus_search()
+		check(game.record_book.search.has_focus(),"Journal search is keyboard accessible")
+		var letter:=InputEventKey.new()
+		letter.physical_keycode=KEY_J
+		letter.pressed=true
+		game._input(letter)
+		check(game.record_book.visible,"Typing in journal search must not close journal")
+		game.record_book.search.release_focus()
 		game.toggle_record_book()
 		game.toggle_tree()
 		for i in range(3):
@@ -80,6 +99,7 @@ func test_ui_layout(game: Node) -> void:
 		game.net_walk_speed=5.0
 		game.toggle_visual_settings()
 		check(game.visual_settings.visible and not game.hud_tools.visible,"Settings must hide world controls")
+		check(not is_instance_valid(game.walk_style_preview),"Settings does not eagerly construct 3D preview")
 		check(game.net_walk_speed==0.0 and game.yard.camera_input_blocked,"Modal stops locomotion and blocks orbit")
 		var zoom_before: float=game.yard.zoom
 		var wheel:=InputEventMouseButton.new()
@@ -94,6 +114,30 @@ func test_ui_layout(game: Node) -> void:
 		check(not game.combat.active,"Settings must not start a fight")
 		game.toggle_visual_settings()
 		check(game.bottom_panel.visible and game.hud_tools.visible and not game.yard.camera_input_blocked,"Closing modal must restore HUD and camera")
+		var escape:=InputEventKey.new()
+		escape.keycode=KEY_ESCAPE
+		escape.physical_keycode=KEY_ESCAPE
+		escape.pressed=true
+		game._input(escape)
+		check(game.pause_panel.visible and not game.returning_to_menu,"Escape opens pause menu, never character selection")
+		check(not game.bottom_panel.visible and game.yard.camera_input_blocked,"Pause owns input and camera")
+		game.request_pause_exit("characters")
+		check(game.pause_confirmation.visible and not game.returning_to_menu,"Exit needs explicit confirmation")
+		game._input(escape)
+		check(game.pause_panel.visible and not game.pause_confirmation.visible,"Escape cancels exit confirmation")
+		game.open_pause_settings()
+		check(game.visual_settings.visible and not game.pause_panel.visible,"Settings open from pause")
+		game._input(escape)
+		check(game.pause_panel.visible and not game.visual_settings.visible,"Escape returns from settings to pause")
+		game._input(escape)
+		check(not game.pause_panel.visible and not game.returning_to_menu,"Escape resumes without leaving")
+		game.mounted=true
+		var previous_reps: int=game.reps
+		game._input(escape)
+		game._physics_process(0.1)
+		check(game.pause_panel.visible and game.mounted and game.reps==previous_reps,"Pause keeps current set intact")
+		game._input(escape)
+		game.mounted=false
 	root.size = old_size
 	game.exercise = 0
 	game.station = -1

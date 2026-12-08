@@ -1,4 +1,5 @@
 extends RefCounted
+const MeshWorkers=preload("res://body_mesh_workers.gd")
 # One indexed refinement pass. All material surfaces share the same edge
 # indices, bind data and rest coordinates, so clothing seams stay closed.
 # This is a subdivided MakeHuman mesh, not a new scan or rig.
@@ -64,6 +65,17 @@ static func make_topology(mesh: ArrayMesh) -> Dictionary:
 			weights[dst*4+j]=float(total[ranked[j]])/maxf(sum,0.000001) if j<ranked.size() else 0.0
 	return {"n":n,"pairs":pairs,"indices":split,"colors":colors,"uv":uv,"bones":bones,"weights":weights}
 
+static func build_vertices(positions: PackedVector3Array,normals: PackedVector3Array,uv2: PackedVector2Array,pairs: PackedInt32Array,colors: PackedColorArray,uv: PackedVector2Array,n: int,threaded: bool) -> Array:
+	var job:=MeshWorkers.new()
+	job.positions=positions
+	job.normals=normals
+	job.uv2=uv2
+	job.pairs=pairs
+	job.colors=colors
+	job.uv=uv
+	job.n=n
+	return job.subdivide(threaded)
+
 static func refined(mesh: ArrayMesh) -> ArrayMesh:
 	if mesh.has_meta("physique_refined"):
 		return mesh.get_meta("physique_refined") as ArrayMesh
@@ -77,29 +89,10 @@ static func refined(mesh: ArrayMesh) -> ArrayMesh:
 	var pairs: PackedInt32Array=topology.pairs
 	var colors: PackedColorArray=topology.colors
 	var uv: PackedVector2Array=topology.uv
-	var count:=n+(pairs.size() >> 1)
-	positions.resize(count); normals.resize(count); uv2.resize(count)
-	for k in range(0,pairs.size(),2):
-		var a:=pairs[k]
-		var b:=pairs[k+1]
-		var dst:=n+(k >> 1)
-		var p:=positions[a].lerp(positions[b],0.5)
-		var na:=normals[a]
-		var nb:=normals[b]
-		var normal: Vector3=(na+nb).normalized()
-		if normal.length_squared()<0.0001:
-			normal=na
-		# Tangent-plane midpoint projection rounds the silhouette without
-		# moving original vertices or changing rig landmarks.
-		var tangent_a:=p-na*(p-positions[a]).dot(na)
-		var tangent_b:=p-nb*(p-positions[b]).dot(nb)
-		var rounding:=((tangent_a+tangent_b)*0.5-p).limit_length(0.0025)
-		var safe:=minf(colors[a].a,colors[b].a)
-		if uv[dst].y>1.52:
-			safe*=0.25
-		positions[dst]=p+rounding*safe*0.65
-		normals[dst]=normal
-		uv2[dst]=uv2[a].lerp(uv2[b],0.5)
+	var geometry: Array=build_vertices(positions,normals,uv2,pairs,colors,uv,n,MeshWorkers.enabled())
+	positions=geometry[0]
+	normals=geometry[1]
+	uv2=geometry[2]
 	var result:=ArrayMesh.new()
 	for ix in topology.indices:
 		var arrays: Array=[]

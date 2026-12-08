@@ -9,7 +9,6 @@ func _ready() -> void:
 	add_to_group("desktop_settings_panels")
 	add_theme_constant_override("separation",8)
 	add_option("Режим окна","window",["Оконный","Безрамочный полный экран","Эксклюзивный полный экран","Развёрнутый"])
-	add_option("Размер окна","resolution",["1280 × 720","1600 × 900","1920 × 1080","2560 × 1440","3840 × 2160"])
 	add_option("Вертикальная синхронизация","vsync",["Выкл.","Вкл."])
 	add_option("Лимит FPS","fps",["Без ограничения","60","120","144","165","240"])
 	add_option("Чувствительность мыши","sensitivity",["45%","70%","100%","135%","180%","240%"])
@@ -48,6 +47,7 @@ func add_option(title: String,key: String,items: Array) -> void:
 	row.add_child(caption)
 	var choice:=OptionButton.new()
 	choice.fit_to_longest_item=false
+	choice.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	choice.custom_minimum_size=Vector2(210,34)
 	for item in items:
 		choice.add_item(str(item))
@@ -59,15 +59,13 @@ func refresh() -> void:
 	for key in fields:
 		(fields[key] as OptionButton).select(int(values[key]))
 	volume.set_value_no_signal(float(values.volume))
-	(fields.resolution as OptionButton).disabled=int(values.window)!=0
-	note.text="F11 — полный экран · F10 — VSync. Размер окна ограничен рабочей областью монитора."
+	note.text="1920 × 1080 · интерфейс 85% (фиксировано). F11 — полный экран · F10 — VSync."
 func change(value: int,key: String) -> void:
 	values=PC.load_values()
 	values[key]=value
 	values=PC.clean(values)
-	PC.apply_values(values,key in ["window","resolution"])
+	PC.apply_values(values,key=="window")
 	var err:=PC.save_values(values)
-	(fields.resolution as OptionButton).disabled=int(values.window)!=0
 	note.text="Настройки сохранены." if err==OK else "Применено, но файл настроек не записан."
 	changed.emit(values.duplicate())
 func reset_settings() -> void:

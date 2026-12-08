@@ -6,6 +6,20 @@ const Fighter = preload("res://combat_fighter.gd")
 static var clips: Dictionary={}
 static var attempted:=false
 
+static func valid_clip(value: Variant) -> bool:
+	if not value is Dictionary or not value.get("samples") is Array:
+		return false
+	var frames: Array=value.samples
+	if frames.size()<2:
+		return false
+	for frame in frames:
+		if not frame is Array or frame.size()!=33:
+			return false
+		for coordinate in frame:
+			if not (coordinate is float or coordinate is int) or not is_finite(float(coordinate)):
+				return false
+	return true
+
 static func load_tracks() -> Dictionary:
 	if attempted:
 		return clips
@@ -15,7 +29,13 @@ static func load_tracks() -> Dictionary:
 		return clips
 	var document: Variant=JSON.parse_string(FileAccess.get_file_as_string(DATA))
 	if document is Dictionary and int(document.get("schema",0))==1 and document.get("clips") is Dictionary:
-		clips=document.clips
+		# Validate only once. A damaged or partial capture falls back to
+		# authored motion without breaking the remaining valid clips.
+		for name in document.clips:
+			if valid_clip(document.clips[name]):
+				clips[name]=document.clips[name]
+			else:
+				push_warning("Ignoring malformed combat capture: "+str(name))
 	return clips
 
 static func sample(name: String,t: float,joint: int) -> Vector3:

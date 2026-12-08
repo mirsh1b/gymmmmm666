@@ -1,0 +1,101 @@
+"""Launch a native Godot checkout on Windows without requiring a CI artifact."""
+from __future__ import annotations
+
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import venv
+
+ROOT = Path(__file__).resolve().parents[1]
+CACHE = ROOT / ".godot"
+RUNTIME_SUFFIXES = {".gd", ".gdshader", ".tscn", ".tres", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".glb", ".gltf", ".ogg", ".wav", ".ttf", ".otf"}
+
+def revision() -> str:
+    files = [ROOT / "project.godot", ROOT / "online" / "host.py",
+             ROOT / "online" / "embedded_host.py", ROOT / "online" / "requirements.txt"]
+    files += [p for p in ROOT.iterdir() if p.is_file() and p.suffix.lower() in RUNTIME_SUFFIXES]
+    assets = ROOT / "assets"
+    files += [p for p in assets.rglob("*") if p.is_file() and p.suffix.lower() in RUNTIME_SUFFIXES]
+    digest = hashlib.sha1()
+    for path in sorted(set(files), key=lambda p: p.relative_to(ROOT).as_posix()):
+        digest.update(path.relative_to(ROOT).as_posix().encode("utf-8") + b"\0")
+        content = path.read_bytes()
+        if path.suffix.lower() in {".gd", ".gdshader", ".tscn", ".tres", ".json", ".svg", ".py", ".txt", ".godot"}:
+            content = content.replace(b"\r\n", b"\n")
+        digest.update(hashlib.sha256(content).digest())
+    return digest.hexdigest()
+
+def godot() -> str | None:
+    configured = os.environ.get("GODOT_EXE", "").strip('"')
+    if configured and Path(configured).is_file():
+        return configured
+    for name in ("godot4", "godot", "Godot_v4.4.1-stable_win64.exe"):
+        found = shutil.which(name)
+        if found:
+            return found
+    for folder in (ROOT, ROOT / "tools", ROOT.parent, Path.home() / "Downloads"):
+        for pattern in ("Godot_v4*_win64.exe", "Godot_v4*_win64_console.exe", "Godot.exe"):
+            matches = sorted(folder.glob(pattern), reverse=True)
+            if matches:
+                return str(matches[0])
+    return None
+
+def host_python() -> str | None:
+    # Prefer the existing interpreter, then a project-local isolated environment.
+    probe = [sys.executable, "-c", "import aiohttp"]
+    if subprocess.run(probe, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        return sys.executable
+    location = CACHE / "coop-venv"
+    exe = location / "Scripts" / "python.exe"
+    if not exe.is_file():
+        venv.EnvBuilder(with_pip=True).create(location)
+    if subprocess.run([str(exe), "-c", "import aiohttp"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+        print("Installing co-op server dependency (first launch only)...", flush=True)
+        if subprocess.run([str(exe), "-m", "pip", "install", "-r", str(ROOT / "online" / "requirements.txt")]).returncode:
+            return None
+    return str(exe)
+
+def main() -> int:
+    engine = godot()
+    if not engine:
+        print("Godot 4.4.1 not found. Put Godot_v4.4.1-stable_win64.exe next to START_GAME.cmd")
+        print("or set GODOT_EXE to the full path of the executable.")
+        return 1
+    env = os.environ.copy()
+    env["DVOR_BUILD_SHA"] = revision()
+    env.pop("DVOR_SOURCE_PYTHON", None)
+    print("Source co-op revision:", env["DVOR_BUILD_SHA"], flush=True)
+    CACHE.mkdir(exist_ok=True)
+    try:
+        python = host_python()
+        if python:
+            env["DVOR_SOURCE_PYTHON"] = python
+        else:
+            print("Server dependency unavailable. Guest / offline mode is still available.")
+    except (OSError, subprocess.SubprocessError) as exc:
+        print("Server setup failed:", exc, "- guest / offline mode is still available.")
+    stamp = CACHE / "dvor-launch-import.txt"
+    if not stamp.is_file() or stamp.read_text(encoding="utf-8") != env["DVOR_BUILD_SHA"]:
+        print("Importing game assets and checking scripts...", flush=True)
+        log = CACHE / "dvor-import.log"
+        with log.open("w", encoding="utf-8") as output:
+            result = subprocess.run([engine, "--headless", "--editor", "--path", str(ROOT), "--import"],
+                                    env=env, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT)
+        report = log.read_text(encoding="utf-8", errors="replace")
+        if result.returncode or "SCRIPT ERROR:" in report or "Parse Error:" in report:
+            print("Godot import failed. See", log)
+            print(report[-6000:])
+            return 1
+        stamp.write_text(env["DVOR_BUILD_SHA"], encoding="utf-8")
+    print("Starting DVOR...", flush=True)
+    return subprocess.call([engine, "--path", str(ROOT), "--log-file", str(CACHE / "dvor-game.log")], env=env, cwd=ROOT)
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError, subprocess.SubprocessError) as exc:
+        print("Launcher error:", exc)
+        raise SystemExit(1)

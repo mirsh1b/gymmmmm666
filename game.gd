@@ -1,6 +1,7 @@
 extends Node3D
 const Origins = preload("res://npc_origins.gd")
 signal return_to_menu
+signal quit_requested
 
 const Yard = preload("res://yard.gd")
 const YardAudio = preload("res://yard_audio.gd")
@@ -64,6 +65,7 @@ const Balance = preload("res://training_balance.gd")
 const RecordBook = preload("res://record_book.gd")
 const PCSettings=preload("res://pc_desktop.gd")
 const PCPanel=preload("res://desktop_settings_panel.gd")
+const UI=preload("res://ui_motion.gd")
 const SaveSlots = preload("res://save_slots.gd")
 const PASSIVE_RECOVERY = 1.5
 const REST_RECOVERY = 5.0
@@ -131,6 +133,18 @@ var resting := false
 var recovery_save_timer := 0.0
 var recovery_label: Label
 var visual_settings: Control
+var pause_panel: Control
+var pause_actions: VBoxContainer
+var pause_confirmation: VBoxContainer
+var pause_resume: Button
+var pause_cancel_exit: Button
+var pause_confirm_exit: Button
+var pause_save_button: Button
+var pause_notice: Label
+var pause_exit_text: Label
+var pause_exit_kind := ""
+var pause_settings_return := false
+var pause_busy := false
 const PhysiqueStudio=preload("res://physique_studio.gd")
 var physique_studio: PhysiqueStudio
 var weather_select: OptionButton
@@ -184,6 +198,10 @@ var readiness_timing: Label
 var readiness_timing_bar: ProgressBar
 var bottom_panel: Control
 var hud_tools: Control
+var hud_visual_row: HFlowContainer
+var active_set_actions: HBoxContainer
+var hud_text_index: int = 0
+var gait_preview_button: Button
 var hud_root: Control
 var hud_top: VBoxContainer
 var readiness_details: VBoxContainer
@@ -349,6 +367,7 @@ func _ready() -> void:
 	if not fight_league.pending.is_empty():
 		fight_league.recover_interrupted(combat.roster())
 		save_game()
+	apply_hud_text_scale()
 	refresh_hud()
 	session_ready = is_instance_valid(record_book) and is_instance_valid(status) and is_instance_valid(athlete) and is_instance_valid(yard.camera)
 	combat_button.visible = combat.can_start()
@@ -566,14 +585,17 @@ func all_occupied_stations() -> Array:
 
 func update_racks() -> void:
 	var occupied := all_occupied_stations()
+	var local_rack: int=-1
 	if mounted and station_id >= 0:
 		occupied.append(station_id)
 		if exercise==6:
-			yard.set_rack_stack(Stations.rack_index(station_id),bench_stack)
+			local_rack=Stations.rack_index(station_id)
 	if is_instance_valid(online_connection) and online_connection.ready_online:
 		for row in range(mini(yard.rack_bars.size(),online_connection.rack_stacks.size())):
-			if online_connection.rack_stacks[row] is Array:
+			if row!=local_rack and online_connection.rack_stacks[row] is Array:
 				yard.set_rack_stack(row,online_connection.rack_stacks[row])
+	if local_rack>=0:
+		yard.set_rack_stack(local_rack,bench_stack)
 	yard.update_bench_racks(occupied)
 
 func nearby_station_hint(id: int) -> String:
@@ -733,10 +755,12 @@ func walk_step(dt: float) -> void:
 	if athlete.motion_mode!=-1:
 		walk_angular_velocity=0.0
 	var target_speed: float = 0.0
+	var intended_turn: float=0.0
 	if local.length()>0.01:
 		resting = false
 		var direction: Vector3 = local.normalized().rotated(Vector3.UP,yard.rendered_yaw)
 		var heading: float = atan2(-direction.x,-direction.z)
+		intended_turn=wrapf(heading-athlete.rotation.y,-PI,PI)
 		var desired: float=Athlete.RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else Athlete.WALK_SPEED
 		if speed<0.01:
 			walk_angular_velocity=0.0
@@ -764,6 +788,7 @@ func walk_step(dt: float) -> void:
 	if preview_stage>=0:
 		display_physique=Physique.clean({"tone":physique.tone,"fat":physique.fat},display_growth)
 	athlete.anatomical_model.set_physique(display_physique,display_growth)
+	athlete.set_gait_intent(intended_turn)
 	athlete.walk(dt, speed, display_growth)
 	courtyard_audio.walk_pose(athlete,speed,yard.park)
 	courtyard_audio.exert(dt, athlete.position + Vector3(0,1.55,0), speed>Athlete.WALK_SPEED+0.2, maxf(max_fatigue(),30.0 if speed>Athlete.WALK_SPEED+0.2 else 0.0))
@@ -792,9 +817,10 @@ func _process(delta: float) -> void:
 		record_popup_time=maxf(0.0,record_popup_time-delta)
 		if is_instance_valid(record_popup):
 			record_popup.visible=record_popup_time>0.0 and not modal_ui_open()
-			record_popup.modulate.a=minf(1.0,record_popup_time/0.5)
+			record_popup.modulate.a=clampf(minf((3.5-record_popup_time)/0.15,record_popup_time/0.35),0.0,1.0)
 	if not session_ready or returning_to_menu:
 		return
+	athlete.set_gait_fatigue(max_fatigue()/100.0)
 	# Local muscle pump persists after sets; visual only, not a strength bonus.
 	Physique.decay(local_pump,delta)
 	var sweating: float=clampf(max_fatigue()/85.0,0.0,1.0) if (mounted and active) or combat.active else 0.0
@@ -873,7 +899,15 @@ func _process(delta: float) -> void:
 	], "plates": bench_stack if mounted and exercise==6 else []})
 
 func _physics_process(delta: float) -> void:
-	if not session_ready:
+	if not session_ready or returning_to_menu:
+		return
+	if pause_interface_active():
+		sync_menu_keys()
+		net_walk_speed=0.0
+		# Network and NPC simulation continue in _process. Online combat
+		# cannot be paused unilaterally; suppress the player's combat input.
+		if is_instance_valid(combat) and combat.active and is_instance_valid(online_connection):
+			combat.step(delta)
 		return
 	if is_instance_valid(combat) and combat.active:
 		combat.step(delta)
@@ -949,11 +983,11 @@ func _physics_process(delta: float) -> void:
 		recover_step(delta)
 		return
 	var j := Input.is_physical_key_pressed(KEY_J)
-	if j and not last_j and not mounted:
+	if j and not last_j and not mounted and not journal_typing():
 		toggle_record_book()
 	last_j = j
 	var t := Input.is_physical_key_pressed(KEY_T)
-	if t and not last_t and not mounted:
+	if t and not last_t and not mounted and not journal_typing():
 		toggle_tree()
 	last_t = t
 	if record_book.visible:
@@ -1365,8 +1399,9 @@ func commit_record_notice() -> void:
 	var units: String = "%.1f с" % set_record_after if hold else "%d повт." % roundi(set_record_after)
 	var improvement: String = "Первый результат" if set_record_before<=0.0 else ("+%.1f с" % (set_record_after-set_record_before) if hold else "+%d повт." % roundi(set_record_after-set_record_before))
 	var weight_label: String = " · %.1f кг" % mass if mass>0.0 else ""
-	record_popup_text.text = "%s%s · %s\n%s" % [NAMES[exercise],weight_label,units,improvement]
-	record_popup_time=4.5
+	record_popup_text.text = "%s%s · %s  /  %s" % [NAMES[exercise],weight_label,units,improvement]
+	record_popup_time=3.5
+	record_popup.modulate.a=0.0
 	record_popup.visible = not modal_ui_open()
 	if is_instance_valid(record_sound) and is_instance_valid(courtyard_audio) and not courtyard_audio.muted:
 		record_sound.play()
@@ -1639,6 +1674,8 @@ func load_game() -> void:
 	physique=Physique.clean(data.get("physique",{}),growth)
 
 func leave_to_menu() -> void:
+	if returning_to_menu:
+		return
 	if is_instance_valid(combat) and combat.active:
 		combat.stop()
 	if is_instance_valid(arena):
@@ -1656,17 +1693,21 @@ func leave_to_menu() -> void:
 	finish_set()
 	if not save_game():
 		refresh_hud()
+		pause_exit_failed(message)
 		return
 	returning_to_menu = true
 	set_physics_process(false)
 	if is_instance_valid(online_connection):
 		message = "Ожидаем подтверждения сохранения…"
+		if is_instance_valid(pause_notice) and pause_panel.visible:
+			pause_notice.text=message
 		refresh_hud()
 		if not await online_connection.wait_for_saves(error_revision):
 			returning_to_menu = false
 			set_physics_process(true)
 			message = "Сохранение не подтверждено. Повтори выход после восстановления связи."
 			refresh_hud()
+			pause_exit_failed(message)
 			return
 	if is_instance_valid(npc_crowd):
 		npc_crowd.persist()
@@ -1735,8 +1776,32 @@ func update_player_conversation(dt: float) -> void:
 		talk_clock=0.0
 		npc_crowd.talk_action(id,"keep")
 
+func journal_typing() -> bool:
+	return is_instance_valid(record_book) and record_book.visible and is_instance_valid(record_book.search) and record_book.search.has_focus()
+
 func _input(event: InputEvent) -> void:
-	if not session_ready:
+	if not session_ready or returning_to_menu:
+		return
+	var escape: bool=event is InputEventKey and (event.keycode==KEY_ESCAPE or event.physical_keycode==KEY_ESCAPE)
+	if escape and event.pressed and not event.echo:
+		for menu in [visual_settings,pause_panel,record_book,npc_dialogue,wardrobe_panel,league_menu,physique_studio]:
+			if UI.dismiss_dropdown(menu):
+				get_viewport().set_input_as_handled()
+				return
+	# Escape is never a direct exit. Each modal owns its own back action.
+	if pause_interface_active():
+		if escape and event.pressed:
+			if not event.echo and not pause_busy:
+				if visual_settings.visible:
+					toggle_visual_settings()
+				elif pause_confirmation.visible:
+					cancel_pause_exit()
+				else:
+					close_pause_menu()
+			get_viewport().set_input_as_handled()
+		elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F3 and visual_settings.visible and not pause_busy:
+			toggle_visual_settings()
+			get_viewport().set_input_as_handled()
 		return
 	# The wardrobe owns input until explicitly closed; escape cannot be
 	# intercepted by another modal or combat shortcut.
@@ -1751,7 +1816,7 @@ func _input(event: InputEvent) -> void:
 			physique_studio.close_studio()
 			get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F4:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F4 and not combat.active and not modal_ui_open():
 		toggle_physique_studio()
 		get_viewport().set_input_as_handled()
 		return
@@ -1773,6 +1838,15 @@ func _input(event: InputEvent) -> void:
 		return
 	if record_book.visible:
 		if event is InputEventKey and event.pressed and not event.echo:
+			if event.ctrl_pressed and event.physical_keycode==KEY_F:
+				record_book.focus_search()
+				get_viewport().set_input_as_handled()
+				return
+			# A focused text field owns letters, including physical J/T.
+			if journal_typing() and event.physical_keycode in [KEY_J,KEY_T]:
+				last_j=Input.is_physical_key_pressed(KEY_J) or event.physical_keycode==KEY_J
+				last_t=Input.is_physical_key_pressed(KEY_T) or event.physical_keycode==KEY_T
+				return
 			match event.physical_keycode:
 				KEY_J: toggle_record_book()
 				KEY_T: toggle_tree()
@@ -1785,6 +1859,10 @@ func _input(event: InputEvent) -> void:
 			# Consume handled keyboard shortcuts but allow focused UI keys.
 			if event.physical_keycode in [KEY_J,KEY_T,KEY_F3] or event.keycode==KEY_ESCAPE:
 				get_viewport().set_input_as_handled()
+		return
+	if escape and event.pressed and not event.echo and is_instance_valid(combat) and combat.active:
+		open_pause_menu()
+		get_viewport().set_input_as_handled()
 		return
 	if is_instance_valid(combat) and combat.handle_input(event):
 		get_viewport().set_input_as_handled()
@@ -1828,13 +1906,9 @@ func _input(event: InputEvent) -> void:
 			yard.reset_camera()
 			get_viewport().set_input_as_handled()
 			return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		if wardrobe_open:
-			close_wardrobe(false)
-		elif record_book.visible:
-			record_book.hide()
-		else:
-			leave_to_menu()
+	if escape and event.pressed:
+		if not event.echo:
+			open_pause_menu()
 		get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
@@ -1852,6 +1926,7 @@ func cycle_camera() -> void:
 
 func toggle_audio() -> void:
 	courtyard_audio.set_muted(not courtyard_audio.muted)
+	set_meta(UI.MUTED_META,courtyard_audio.muted)
 	audio_button.text = "Звук [M]: выкл." if courtyard_audio.muted else "Звук [M]: вкл."
 
 func label(parent: Node, value: String, size: int = 16) -> Label:
@@ -1956,6 +2031,10 @@ func refresh_readiness() -> void:
 		toggle_readiness_details()
 	if not readiness_panel.visible:
 		return
+	var compact: bool=mounted and active
+	readiness_tip.visible=not compact
+	readiness_toggle.visible=not compact
+	readiness_details.visible=readiness_expanded and not compact
 	var rows: Array = readiness_rows()
 	var score: float = 1.0
 	var fresh_score: float = 1.0
@@ -1980,11 +2059,13 @@ func refresh_readiness() -> void:
 			extra = " · +%d" % ceili(target-fresh)
 		elif current < target:
 			extra = " · отдых"
+		if compact:
+			continue
 		line.text = "%s: %.1f / %.1f%s" % [str(row["name"]),current,target,extra]
 		line.modulate = Color("#82d6a0") if current >= target else (Color("#f0cf88") if fresh >= target else Color("#ffaaa1"))
 	readiness_meter.value = clampf(score*100.0,0.0,100.0)
 	readiness_title.text = "ГОТОВНОСТЬ"
-	readiness_summary.text = "%d%% сейчас · %d%% после отдыха" % [floori(clampf(score,0.0,1.0)*100.0),floori(clampf(fresh_score,0.0,1.0)*100.0)]
+	readiness_summary.text = "%d%% сейчас"%floori(clampf(score,0.0,1.0)*100.0) if compact else "%d%% сейчас · %d%% после отдыха" % [floori(clampf(score,0.0,1.0)*100.0),floori(clampf(fresh_score,0.0,1.0)*100.0)]
 	if not weakest.is_empty():
 		readiness_tip.text = "Прокачать: %s. %s." % [str(weakest["name"]),str(weakest["tip"])]
 	elif score < 1.0:
@@ -2059,12 +2140,13 @@ func hud_dock(root: Control, anchor: Vector4, offsets: Vector4, at_bottom: bool)
 
 func toggle_readiness_details() -> void:
 	readiness_expanded = not readiness_expanded
-	readiness_details.visible = readiness_expanded
+	readiness_details.visible = readiness_expanded and not (mounted and active)
 	readiness_toggle.text = "Свернуть показатели" if readiness_expanded else "Подробнее · что прокачать"
 
 # A bounded content region: dynamic controls can grow without moving the shell.
 func hud_scroll(parent: VBoxContainer) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
+	scroll.follow_focus=true
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	parent.add_child(scroll)
@@ -2075,7 +2157,7 @@ func hud_scroll(parent: VBoxContainer) -> VBoxContainer:
 	return content
 
 func modal_ui_open() -> bool:
-	return (is_instance_valid(physique_studio) and physique_studio.visible) or wardrobe_open or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
+	return pause_interface_active() or (is_instance_valid(physique_studio) and physique_studio.visible) or wardrobe_open or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
 
 # One visibility owner for the world HUD. Modal screens must never leak world
 # controls or steal clicks from a dialogue, journal, or settings screen.
@@ -2085,7 +2167,7 @@ func sync_hud_visibility() -> void:
 	var modal := modal_ui_open()
 	var alive := death_time <= 0.0
 	hud_tools.visible = not modal and alive and watch_id < 0
-	left_panel.visible = not modal and mounted and alive
+	left_panel.visible = not modal and mounted and alive and not active
 	right_panel.visible = not modal and scale_active and not mounted and alive and watch_id < 0
 	bottom_panel.visible = not modal
 	readiness_panel.visible = not modal and mounted and alive
@@ -2111,6 +2193,7 @@ func build_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = make_hud_theme()
 	hud_root = root
+	set_meta(UI.MUTED_META,courtyard_audio.muted)
 	var left_shell := panel(root, Vector4(0, 0, 0, 1), Vector4(16, 16, 306, -16))
 	left_panel = left_shell.get_parent() as Control
 	var left := hud_scroll(left_shell)
@@ -2148,6 +2231,8 @@ func build_hud() -> void:
 	minus = button(row, "−", change_weight.bind(-1))
 	weight_text = label(row, "0 кг", 17)
 	weight_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	weight_text.autowrap_mode=TextServer.AUTOWRAP_OFF
+	weight_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	plus = button(row, "+", change_weight.bind(1))
 	bench_plate_panel=VBoxContainer.new()
 	left.add_child(bench_plate_panel)
@@ -2164,7 +2249,7 @@ func build_hud() -> void:
 	bench_plate_panel.hide()
 	button(left, "Завершить подход", finish_set)
 	button(left, "Слезть и отдохнуть", rest)
-	button(left, "Сохранить и выйти", leave_to_menu)
+	button(left, "Меню [Esc]", open_pause_menu)
 	var right_shell := panel(root, Vector4(1, 0, 1, 1), Vector4(-306, 16, -16, -16))
 	right_panel = right_shell.get_parent() as Control
 	var right := hud_scroll(right_shell)
@@ -2248,6 +2333,13 @@ func build_hud() -> void:
 	e.button_up.connect(func(): effort_touch = false)
 	c.button_down.connect(func(): control_touch = true)
 	c.button_up.connect(func(): control_touch = false)
+	active_set_actions=HBoxContainer.new()
+	bottom.add_child(active_set_actions)
+	var finish_action:=button(active_set_actions,"Завершить подход",func(): finish_set(); refresh_hud())
+	var dismount_action:=button(active_set_actions,"Слезть [E]",func(): toggle_mount(); refresh_hud())
+	finish_action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	dismount_action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	active_set_actions.hide()
 	talk_button=button(bottom,"Поговорить [G]",toggle_npc_dialogue)
 	talk_button.hide()
 	watch_button=button(bottom,"Смотреть тренировку [V]",toggle_npc_watch)
@@ -2266,7 +2358,7 @@ func build_hud() -> void:
 	wardrobe_open_button = button(free_row,"Шкафчик [E]",open_wardrobe)
 	var book_button := button(free_row, "[J] Дневник", toggle_record_book)
 	button(free_row,"Арена [U]",open_league)
-	var menu_button := button(free_row, "[Esc] Меню", leave_to_menu)
+	var menu_button := button(free_row, "[Esc] Меню", open_pause_menu)
 	menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	book_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	floor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2281,6 +2373,7 @@ func build_hud() -> void:
 	wallet_label=label(tool_content,"",14)
 	wallet_label.tooltip_text="Доход: чистые подходы, достижения, рейтинговые победы и кубки."
 	var visual_row := HFlowContainer.new()
+	hud_visual_row=visual_row
 	visual_row.add_theme_constant_override("h_separation",5)
 	visual_row.add_theme_constant_override("v_separation",5)
 	tool_content.add_child(visual_row)
@@ -2294,8 +2387,8 @@ func build_hud() -> void:
 	var notice := panel(hud_top,Vector4.ZERO,Vector4.ZERO)
 	record_popup=notice.get_parent() as Control
 	record_popup.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	var title := label(notice,"НОВЫЙ ЛИЧНЫЙ РЕКОРД",18)
-	title.modulate=Color("#e5c777")
+	var title := label(notice,"ЛИЧНЫЙ РЕКОРД",12)
+	title.modulate=Color("#bcbcbc")
 	title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	record_popup_text=label(notice,"",15)
 	record_popup_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -2308,7 +2401,17 @@ func build_hud() -> void:
 	root.add_child(record_book)
 	if is_instance_valid(online_connection):
 		online_connection.record_board_changed.connect(refresh_yard_board)
-	build_visual_settings(root)
+	# A separate higher canvas also works while combat hides the world HUD.
+	var menu_layer:=CanvasLayer.new()
+	menu_layer.layer=20
+	add_child(menu_layer)
+	var menu_root:=Control.new()
+	menu_layer.add_child(menu_root)
+	menu_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu_root.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	menu_root.theme=root.theme
+	build_pause_menu(menu_root)
+	build_visual_settings(menu_root)
 	npc_info=NPCInfo.new()
 	root.add_child(npc_info)
 	var duel_box := panel(hud_top,Vector4.ZERO,Vector4.ZERO)
@@ -2337,8 +2440,9 @@ func build_hud() -> void:
 	npc_dialogue.dialogue_closed.connect(end_player_conversation)
 	npc_dialogue.spoken.connect(func(id: int,line: String): npc_crowd.talk_action(id,"line",line))
 	npc_dialogue.gang_requested.connect(request_gang_action)
-	for modal in [npc_dialogue,record_book,visual_settings,wardrobe_panel]:
+	for modal in [npc_dialogue,record_book,visual_settings,wardrobe_panel,pause_panel]:
 		modal.visibility_changed.connect(sync_hud_visibility)
+	apply_hud_text_scale()
 
 func add_graphics_option(parent: VBoxContainer, title: String, key: String, items: Array) -> void:
 	var row := HBoxContainer.new()
@@ -2346,7 +2450,9 @@ func add_graphics_option(parent: VBoxContainer, title: String, key: String, item
 	var caption := label(row,title,14)
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var choice := OptionButton.new()
-	choice.custom_minimum_size.x = 175
+	choice.fit_to_longest_item=false
+	choice.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	choice.custom_minimum_size.x = 220
 	for item in items:
 		choice.add_item(str(item))
 	row.add_child(choice)
@@ -2354,6 +2460,8 @@ func add_graphics_option(parent: VBoxContainer, title: String, key: String, item
 	choice.item_selected.connect(change_graphics_option.bind(key))
 
 func apply_desktop_settings(values: Dictionary) -> void:
+	hud_text_index=0
+	apply_hud_text_scale()
 	if not is_instance_valid(yard):
 		return
 	yard.mouse_sensitivity=float(PCSettings.SENSITIVITY[int(values.sensitivity)])
@@ -2362,6 +2470,18 @@ func apply_desktop_settings(values: Dictionary) -> void:
 	yard.weather.window_mode=int(values.window)
 	yard.weather.vsync_mode=int(values.vsync)
 	yard.weather.fps_index=int(values.fps)
+
+func apply_hud_text_scale() -> void:
+	if not is_instance_valid(hud_root):
+		return
+	# The entire canvas is already scaled to 85% in project.godot.
+	# Do not multiply individual HUD font sizes a second time.
+	var factor: float=1.0
+	for item in [left_panel,right_panel,readiness_panel,bottom_panel,hud_tools,duel_panel,record_popup,invitation_panel,npc_info]:
+		if is_instance_valid(item):
+			UI.scale_text(item,factor)
+	if is_instance_valid(combat) and is_instance_valid(combat.hud):
+		combat.hud.apply_text_scale(factor)
 
 func sync_graphics_ui() -> void:
 	var w = yard.weather
@@ -2390,10 +2510,161 @@ func sync_graphics_ui() -> void:
 				if is_instance_valid(resident) and resident.actor.anatomical_model.parallel_tissue:
 					threaded+=1
 		graphics_info.text+="\nCPU: %d логических потоков · NPC muscle workers: %d" % [OS.get_processor_count(),threaded]
+		graphics_info.text+=" · геометрия: "+("пул потоков" if preload("res://body_mesh_workers.gd").enabled() else "1 поток")
 	# Sample the engine monitors only while opening/refreshing graphics settings.
 	# These are process/physics times, not GPU frame times.
 	graphics_info.text+="\nCPU process %.2f мс · физика %.2f мс" % [1000.0*Performance.get_monitor(Performance.TIME_PROCESS),1000.0*Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)]
 	graphics_info.text+="\nDraw calls: %d · примитивы: %d · видеопамять: %.0f МиБ" % [int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)/1048576.0]
+
+func pause_interface_active() -> bool:
+	return (is_instance_valid(pause_panel) and pause_panel.visible) or pause_settings_return
+
+func sync_menu_keys() -> void:
+	last_e=Input.is_physical_key_pressed(KEY_E)
+	last_f=Input.is_physical_key_pressed(KEY_F)
+	last_f2=Input.is_physical_key_pressed(KEY_F2)
+	last_j=Input.is_physical_key_pressed(KEY_J)
+	last_t=Input.is_physical_key_pressed(KEY_T)
+	previous_control=Input.is_physical_key_pressed(KEY_SHIFT)
+	effort_touch=false
+	control_touch=false
+
+func build_pause_menu(root: Control) -> void:
+	pause_panel=ColorRect.new()
+	pause_panel.name="PauseMenu"
+	root.add_child(pause_panel)
+	pause_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	(pause_panel as ColorRect).color=Color(0.0,0.0,0.0,0.72)
+	pause_panel.mouse_filter=Control.MOUSE_FILTER_STOP
+	var center:=CenterContainer.new()
+	pause_panel.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var content:=panel(center,Vector4.ZERO,Vector4.ZERO)
+	(content.get_parent() as Control).custom_minimum_size.x=420
+	content.add_theme_constant_override("separation",10)
+	var heading:=label(content,"ДВОР  /  МЕНЮ",24)
+	heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(HSeparator.new())
+	pause_actions=VBoxContainer.new()
+	pause_actions.add_theme_constant_override("separation",8)
+	content.add_child(pause_actions)
+	pause_resume=button(pause_actions,"Продолжить игру   [Esc]",close_pause_menu)
+	button(pause_actions,"Настройки",open_pause_settings)
+	pause_save_button=button(pause_actions,"Сохранить прогресс",save_from_pause)
+	button(pause_actions,"Выбрать персонажа",request_pause_exit.bind("characters"))
+	if not OS.has_feature("web"):
+		button(pause_actions,"Выйти из игры",request_pause_exit.bind("quit"))
+	for item in pause_actions.get_children():
+		(item as Button).custom_minimum_size.y=42
+	pause_confirmation=VBoxContainer.new()
+	pause_confirmation.add_theme_constant_override("separation",10)
+	content.add_child(pause_confirmation)
+	pause_exit_text=label(pause_confirmation,"",16)
+	pause_exit_text.custom_minimum_size.x=380
+	pause_cancel_exit=button(pause_confirmation,"Остаться в игре   [Esc]",cancel_pause_exit)
+	pause_confirm_exit=button(pause_confirmation,"Сохранить и выйти",confirm_pause_exit)
+	pause_cancel_exit.custom_minimum_size.y=42
+	pause_confirm_exit.custom_minimum_size.y=42
+	pause_confirmation.hide()
+	pause_notice=label(content,"",13)
+	pause_notice.custom_minimum_size.x=380
+	pause_notice.modulate=Color("#bdbdbd")
+	UI.enable_menu_focus(pause_panel)
+	pause_panel.hide()
+	UI.attach(pause_panel,pause_resume)
+
+func open_pause_menu() -> void:
+	if returning_to_menu or pause_busy or pause_interface_active():
+		return
+	net_walk_speed=0.0
+	sync_menu_keys()
+	if not mounted and not combat.active and death_time<=0.0 and slip_time<=0.0:
+		athlete.walk(0.0,0.0,growth)
+	if combat.active:
+		combat.clear_menu_input()
+	pause_exit_kind=""
+	pause_confirmation.hide()
+	pause_actions.show()
+	pause_save_button.disabled=false
+	pause_notice.text="Esc — продолжить. NPC и мир остаются активными."
+	if combat.active and is_instance_valid(online_connection):
+		pause_notice.text="Онлайн-бой продолжается. Вернись в бой, чтобы управлять персонажем."
+	pause_panel.show()
+	sync_hud_visibility()
+
+func close_pause_menu() -> void:
+	if pause_busy or returning_to_menu:
+		return
+	pause_panel.hide()
+	pause_exit_kind=""
+	sync_menu_keys()
+	sync_hud_visibility()
+
+func open_pause_settings() -> void:
+	if pause_busy:
+		return
+	pause_settings_return=true
+	pause_panel.hide()
+	toggle_visual_settings()
+
+func request_pause_exit(kind: String) -> void:
+	if pause_busy or returning_to_menu or kind not in ["characters","quit"]:
+		return
+	pause_exit_kind=kind
+	pause_exit_text.text="Сохранить прогресс и выйти к выбору персонажа?" if kind=="characters" else "Сохранить прогресс и закрыть игру?"
+	if combat.active:
+		pause_exit_text.text+=" Незавершённый рейтинговый бой будет засчитан по обычным правилам выхода."
+	pause_actions.hide()
+	pause_confirmation.show()
+	pause_cancel_exit.grab_focus()
+
+func cancel_pause_exit() -> void:
+	if pause_busy:
+		return
+	pause_exit_kind=""
+	pause_confirmation.hide()
+	pause_actions.show()
+	pause_resume.grab_focus()
+
+func pause_exit_failed(reason: String) -> void:
+	if not is_instance_valid(pause_panel) or not pause_panel.visible:
+		return
+	pause_busy=false
+	pause_confirm_exit.disabled=false
+	pause_cancel_exit.disabled=false
+	pause_notice.text=reason
+	pause_cancel_exit.grab_focus()
+
+func confirm_pause_exit() -> void:
+	if pause_busy or returning_to_menu or not pause_confirmation.visible or pause_exit_kind.is_empty():
+		return
+	pause_busy=true
+	pause_confirm_exit.disabled=true
+	pause_cancel_exit.disabled=true
+	if pause_exit_kind=="quit":
+		quit_requested.emit()
+	else:
+		await leave_to_menu()
+
+func save_from_pause() -> void:
+	if pause_busy or returning_to_menu:
+		return
+	pause_busy=true
+	pause_save_button.disabled=true
+	var revision: int=online_connection.save_error_revision if is_instance_valid(online_connection) else 0
+	if not save_game():
+		pause_notice.text=message
+	elif is_instance_valid(online_connection):
+		pause_notice.text="Ожидаем подтверждения сохранения…"
+		if await online_connection.wait_for_saves(revision):
+			pause_notice.text="Прогресс сохранён. Незавершённый подход остаётся в игре."
+		else:
+			pause_notice.text="Сервер не подтвердил сохранение."
+	else:
+		pause_notice.text="Прогресс сохранён. Незавершённый подход остаётся в игре."
+	pause_busy=false
+	pause_save_button.disabled=false
 
 func build_visual_settings(root: Control) -> void:
 	visual_settings = ColorRect.new()
@@ -2436,7 +2707,7 @@ func build_visual_settings(root: Control) -> void:
 	run_style_description=label(options,RunStyle.DESCRIPTIONS[run_style_id],13)
 	run_style_description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	run_style_select.item_selected.connect(change_run_style)
-	button(options,"Предпросмотр: ходьба / бег",toggle_gait_preview)
+	gait_preview_button=button(options,"Показать предпросмотр походки",toggle_gait_preview)
 	var preview_slot:=VBoxContainer.new()
 	preview_slot.name="WalkPreviewSlot"
 	options.add_child(preview_slot)
@@ -2462,7 +2733,8 @@ func build_visual_settings(root: Control) -> void:
 		for index in range(1,4):
 			(graphics_options["effects"] as OptionButton).set_item_disabled(index,true)
 		label(options,"Расширенное освещение доступно в Forward+ на ПК.",12)
-	add_graphics_option(options,"Разрешение 3D","scale",["75%","85%","100%","115%","150% · ПК","200% · ПК"] if yard.weather.native_advanced else ["75%","85%","100%","115%"])
+	if OS.has_feature("web"):
+		add_graphics_option(options,"Масштаб рендера 3D","scale",["75%","85%","100%","115%"])
 	if not OS.has_feature("web"):
 		label(options,"ЧАСТОТА СИМУЛЯЦИИ",14)
 		add_graphics_option(options,"Частота управления и физики","physics",["60 Гц","120 Гц · ПК"])
@@ -2482,9 +2754,11 @@ func build_visual_settings(root: Control) -> void:
 	weather_select.item_selected.connect(change_weather)
 	graphics_info = label(content,"",13)
 	visual_notice = label(content,"Графика локальная. Настройки применяются сразу.",13)
-	button(content,"Закрыть [F3 / Esc]",toggle_visual_settings)
+	var close_settings:=button(content,"Назад [F3 / Esc]",toggle_visual_settings)
+	UI.enable_menu_focus(visual_settings)
 	sync_graphics_ui()
 	visual_settings.hide()
+	UI.attach(visual_settings,close_settings)
 
 func change_walk_style(value: int) -> void:
 	walk_style_id=WalkStyle.clean(value)
@@ -2506,8 +2780,17 @@ func change_run_style(value: int) -> void:
 	save_game()
 
 func toggle_gait_preview() -> void:
-	if is_instance_valid(walk_style_preview):
-		walk_style_preview.running=not walk_style_preview.running
+	if not is_instance_valid(walk_style_preview):
+		var slot: Node=visual_settings.find_child("WalkPreviewSlot",true,false)
+		if slot==null:
+			return
+		walk_style_preview=WalkPreview.new()
+		slot.add_child(walk_style_preview)
+		walk_style_preview.configure(walk_style_id,growth,hairstyle,outfit)
+		walk_style_preview.athlete.set_run_style(run_style_id)
+		gait_preview_button.text="Переключить: бег / ходьба"
+		return
+	walk_style_preview.running=not walk_style_preview.running
 
 func toggle_visual_settings() -> void:
 	if visual_settings.visible:
@@ -2515,23 +2798,24 @@ func toggle_visual_settings() -> void:
 		if is_instance_valid(walk_style_preview):
 			walk_style_preview.queue_free()
 			walk_style_preview=null
+		gait_preview_button.text="Показать предпросмотр походки"
+		if pause_settings_return:
+			pause_settings_return=false
+			pause_panel.show()
+		sync_hud_visibility()
 		return
-	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0 or npc_dialogue.visible or watch_id >= 0:
+	if not pause_settings_return and (wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0 or npc_dialogue.visible or watch_id >= 0):
 		message = "Настройки доступны вне подхода."
 		refresh_hud()
 		return
 	record_book.hide()
 	net_walk_speed=0.0
-	athlete.walk(0.0,0.0,growth)
+	if not mounted and not combat.active and death_time<=0.0 and slip_time<=0.0:
+		athlete.walk(0.0,0.0,growth)
 	visual_settings.show()
 	if is_instance_valid(pc_panel):
 		pc_panel.refresh()
-	var slot: Node=visual_settings.find_child("WalkPreviewSlot",true,false)
-	if slot!=null and not is_instance_valid(walk_style_preview):
-		walk_style_preview=WalkPreview.new()
-		slot.add_child(walk_style_preview)
-		walk_style_preview.configure(walk_style_id,growth,hairstyle,outfit)
-		walk_style_preview.athlete.set_run_style(run_style_id)
+
 
 func change_time_mode(value: int) -> void:
 	yard.weather.set_time_mode(value)
@@ -2615,10 +2899,16 @@ func toggle_tree() -> void:
 
 
 func refresh_hud() -> void:
+	wardrobe_panel.visible=wardrobe_open
+	if modal_ui_open():
+		sync_hud_visibility()
+		return
+	var compact: bool=mounted and active
 	if is_instance_valid(wallet_label):
 		wallet_label.text="КОШЕЛЁК · %d ₽" % economy.balance
 	if is_instance_valid(recovery_shop_button) and is_instance_valid(combat) and is_instance_valid(npc_crowd):
 		recovery_shop_button.disabled=not can_buy_recovery()
+		recovery_shop_button.visible=max_fatigue()>=30.0
 	var record := float(records.get(record_key(), 0.0))
 	if exercise not in Balance.STATICS and exercise != 9:
 		counter.text = "%s  ·  %d повт.  /  рекорд %d" % [NAMES[exercise], reps, roundi(record)]
@@ -2643,20 +2933,25 @@ func refresh_hud() -> void:
 		if ratio<1.12:
 			grip_text += " · НА ПРЕДЕЛЕ!"
 	var tempo := " · Подъём: %.2f с" % last_ascent_time if last_ascent_time > 0.0 else ""
-	motion_label.text = grip_text + " · Взрывной запас: %.0f%%" % (100.0 - power_fatigue) + tempo + " · Мастерство: %d%%" % roundi(float(mastery[exercise]))
+	motion_label.text = grip_text + " · Взрывной запас: %.0f%%" % (100.0 - power_fatigue) + tempo
+	if not compact:
+		motion_label.text += " · Мастерство: %d%%" % roundi(float(mastery[exercise]))
 	rest_button.text = "Прервать отдых" if resting else "Отдых"
 	hint.text = HINTS[exercise] if mounted else ""
 	hint.visible = mounted
 	recovery_label.visible = mounted or resting or max_fatigue() >= 1.0
 	hud_tools.visible = not modal_ui_open() and death_time <= 0.0 and watch_id < 0
-	goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
+	hud_visual_row.visible=not compact
+	goal.visible=mounted and not compact
+	if goal.visible:
+		goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
 	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [PREVIEW_MASS[preview_stage],body_mass()]) if preview_stage >= 0 else ("%d см  /  %.1f кг\nПадения: %d" % [height_cm,body_mass(), deaths])
 	preview_button.text = "Следующая стадия [F2]" if preview_stage >= 0 else "Осмотр 50–130 кг [F2]"
-	wardrobe_panel.visible = wardrobe_open
 	wardrobe_open_button.visible = not mounted and locker_near() and not wardrobe_open
 	refresh_readiness()
 	counter.visible = mounted
 	effort_controls.visible = mounted and death_time <= 0.0
+	active_set_actions.visible=compact and death_time<=0.0
 	free_controls.visible = watch_id<0 and not mounted and death_time <= 0.0 and slip_time <= 0.0
 	weight_row.visible = exercise < 7 and exercise!=6
 	bench_plate_panel.visible=mounted and exercise==6
@@ -2680,7 +2975,7 @@ func refresh_hud() -> void:
 	var in_duel := str(npc_crowd.duel.get("phase",""))=="player"
 	minus.disabled = in_duel or exercise >= 7 or not weight_available() or mass <= (20.0 if exercise == 6 else 0.0)
 	plus.disabled = in_duel or exercise >= 7 or not weight_available() or mass >= Balance.max_weight(exercise)
-	if exercise == 6:
+	if exercise == 6 and goal.visible:
 		goal.text = "Максимум ≈ %.0f кг\nЦель: 200 кг · %.1f мин" % [bench_limit(), total_training / 60.0]
 	front_select.disabled=in_duel
 	muscle_up_select.disabled=in_duel
@@ -2688,14 +2983,19 @@ func refresh_hud() -> void:
 	front_select.select(Balance.FRONT_VARIANTS.find(exercise) + 1)
 	muscle_up_select.visible = station == 0
 	muscle_up_select.select(Balance.MUSCLE_UPS.find(exercise) + 1)
+	var choices: Array=station_options() if mounted and not compact else []
 	for i in range(Balance.EXERCISE_COUNT):
-		exercise_buttons[i].visible = i in station_options() and i not in Balance.FRONT_VARIANTS and i not in Balance.MUSCLE_UPS
+		exercise_buttons[i].visible = i in choices and i not in Balance.FRONT_VARIANTS and i not in Balance.MUSCLE_UPS
 		exercise_buttons[i].disabled = i == exercise or in_duel
+	if not modal_ui_open() and scale_active and not mounted and watch_id<0:
+		refresh_scale_stats()
+	sync_hud_visibility()
+
+func refresh_scale_stats() -> void:
 	for i in range(6):
 		stats[i].text = "%s  %d/%d · %d%%" % [MUSCLES[i], roundi(float(strength[i])), roundi(float(endurance[i])), roundi(float(growth[i]) / Balance.MAX_GROWTH * 100.0)]
 		bars[i].value = float(fatigue[i])
 		load_bars[i].value = float(last_load[i])
-	sync_hud_visibility()
 
 func hang_step(dt: float, effort: bool) -> void:
 	var w := weights()
@@ -2884,7 +3184,9 @@ func build_wardrobe(root: Control) -> void:
 	button(menu,"Сохранить образ / купить",close_wardrobe.bind(true))
 	button(menu,"Отмена [Esc]",close_wardrobe.bind(false))
 	label(menu,"Награды за рекорды бесплатны. Ценники — покупка навсегда при сохранении образа; примерка бесплатна.",12)
+	UI.enable_menu_focus(wardrobe_panel)
 	wardrobe_panel.hide()
+	UI.attach(wardrobe_panel,hair_select)
 
 func refresh_outfit_options() -> void:
 	var done := Progression.completed(records)

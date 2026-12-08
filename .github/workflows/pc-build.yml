@@ -7,6 +7,7 @@ on:
       - '**.gdshader'
       - 'online/**'
       - 'Запустить игру.bat'
+      - 'START_GAME.cmd'
       - 'project.godot'
       - 'export_presets.cfg'
       - '.github/workflows/pc-build.yml'
@@ -76,6 +77,7 @@ jobs:
           echo "$GITHUB_SHA" > pc-dist/version.txt
           cp docs/PC_EDITION.md pc-dist/README.md
           cp 'Запустить игру.bat' 'pc-dist/Запустить игру.bat'
+          cp START_GAME.cmd pc-dist/START_GAME.cmd
       - uses: actions/download-artifact@v4
         with:
           name: DvorServer-Windows-x64

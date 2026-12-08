@@ -1,4 +1,5 @@
 extends Control
+const UI=preload("res://ui_motion.gd")
 signal slot_selected(slot: int)
 signal connect_requested(link: String)
 signal offline_requested
@@ -116,6 +117,7 @@ func _ready() -> void:
 	confirm.confirmed.connect(delete_confirmed)
 	add_child(confirm)
 	var err := store.migrate_legacy()
+	UI.prepare_feedback(self)
 	refresh()
 	if err != OK:
 		notice.text = "Старый сейв оставлен без изменений: перенос не выполнен (%s)." % error_string(err)
@@ -128,11 +130,15 @@ func open_pc_settings() -> void:
 		settings_dialog.title="Настройки ПК"
 		settings_dialog.ok_button_text="Готово"
 		add_child(settings_dialog)
+		var scroll:=ScrollContainer.new()
+		scroll.custom_minimum_size=Vector2(470,380)
+		scroll.follow_focus=true
+		scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+		settings_dialog.add_child(scroll)
 		var options:=PCPanel.new()
-		settings_dialog.add_child(options)
-		options.custom_minimum_size=Vector2(470,0)
-		options.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	settings_dialog.popup_centered(Vector2i(530,530))
+		options.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		scroll.add_child(options)
+	settings_dialog.popup_centered(Vector2i(550,530))
 
 func body_mass(data: Dictionary) -> float:
 	var weights := [0.23,0.20,0.15,0.11,0.13,0.18]
@@ -183,6 +189,7 @@ func refresh() -> void:
 			text_label(info, "Свободный слот", 21, "#bdbdbd")
 			text_label(info, "Новый спортсмен · 50 кг · случайный рост (167–195 см)", 14, "#777777")
 			action(row, "Создать", select_slot.bind(slot), true)
+	UI.wire_feedback(self)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not visible or not is_instance_valid(cards) or cards.process_mode==Node.PROCESS_MODE_DISABLED or (is_instance_valid(confirm) and confirm.visible) or (is_instance_valid(connection_dialog) and connection_dialog.visible) or (is_instance_valid(host_dialog) and host_dialog.visible) or (is_instance_valid(settings_dialog) and settings_dialog.visible):

@@ -289,6 +289,10 @@ func stop() -> void:
 	tell(result if not result.is_empty() else "Спарринг завершён.")
 	game.refresh_hud()
 
+func clear_menu_input() -> void:
+	requested=Fighter.IDLE
+	finish_pending=false
+
 func handle_input(event: InputEvent) -> bool:
 	if not active:
 		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_B:
@@ -299,7 +303,7 @@ func handle_input(event: InputEvent) -> bool:
 		return true
 	if event is InputEventKey:
 		if event.pressed and not event.echo:
-			if event.physical_keycode==KEY_B or event.keycode==KEY_ESCAPE:
+			if event.physical_keycode==KEY_B:
 				if result.is_empty() or result_clock>=Knockout.DURATION:
 					stop()
 			elif event.physical_keycode==KEY_V:
@@ -358,6 +362,8 @@ func publish_arena() -> void:
 	game.arena.publish(arena_slot,[ArenaWire.pack(game.athlete,-1,player,p),ArenaWire.pack(opponent,opponent_id,enemy,e)],event)
 
 func movement() -> Vector3:
+	if game.pause_interface_active():
+		return Vector3.ZERO
 	var d := Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	return d.normalized().rotated(Vector3.UP,game.yard.rendered_yaw)
 
@@ -602,7 +608,7 @@ func finish_round() -> void:
 		player.state = Fighter.IDLE
 	if enemy.state not in [Fighter.KO,Fighter.DOWN,Fighter.GETUP]:
 		enemy.state = Fighter.IDLE
-	note = "Чистые попадания: %d / %d · B или Esc — вернуться" % [player.hits,enemy.hits]
+	note = "Чистые попадания: %d / %d · B — вернуться · Esc — меню" % [player.hits,enemy.hits]
 	commit_result("draw" if absf(p-e)<0.001 else ("win" if p>e else "loss"),"ko" if player.state==Fighter.KO or enemy.state==Fighter.KO else "points")
 
 func apply_workout_fatigue() -> void:
@@ -705,7 +711,7 @@ func step_frame(dt: float) -> void:
 		round_left = maxf(0.0,round_left-dt)
 		note_time = maxf(0.0,note_time-dt)
 		var d := movement()
-		player.set_guard(Input.is_physical_key_pressed(KEY_SHIFT))
+		player.set_guard(not game.pause_interface_active() and Input.is_physical_key_pressed(KEY_SHIFT))
 		if requested==Fighter.FINISH:
 			# Buffer one press through the falling animation and punch recovery.
 			# Never buffer against a standing or already knocked-out fighter.

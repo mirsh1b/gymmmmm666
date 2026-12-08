@@ -332,6 +332,8 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         for key in ("yaw","timer","station","ex","kg","reps","hold","height","air","blend","speed","intensity","grip","target"):
             if not number(a.get(key),-100,1e7):
                 return False
+        if not number(a["station"],-1,len(STATION_TYPES)-1) or int(a["station"]) != a["station"]:
+            return False
         for key,lo,hi in (("visit_left",0,10000),("social_time",0,10000),("social_duration",0,10000),("social_target",-1,NPC_COUNT-1),("seat",-1,21),("speech_left",0,10),("invite_left",0,10000),("rest_count",0,1e9),("social_cooldown",0,10000)):
             if key in a and not number(a[key],lo,hi):
                 return False
@@ -458,7 +460,8 @@ class World:
                 self.npc_profiles = saved_world["profiles"]
                 self.npc_states = states
                 self.npc_checkpoint = saved_world["checkpoint"]
-                self.npc_stations = saved_world.get("stations",[])
+                self.npc_stations = sorted({int(a["station"]) for a in self.npc_checkpoint
+                                            if a["station"] >= 0 and a["phase"] in ("mount","train","exit","failed","fall")})
         self.current = ""
         pointer = builds / "current.txt"
         if pointer.exists():
@@ -496,10 +499,10 @@ class World:
 
     async def broadcast(self, data: dict, skip: str = "") -> None:
         payload = compact_json(data)
-        for role, ws in list(self.peers.items()):
-            if role != skip and not ws.closed:
-                with contextlib.suppress(ConnectionError, RuntimeError, asyncio.TimeoutError):
-                    await asyncio.wait_for(ws.send_str(payload), 2.0)
+        async def deliver(ws):
+            with contextlib.suppress(ConnectionError, RuntimeError, asyncio.TimeoutError):
+                await asyncio.wait_for(ws.send_str(payload), 2.0)
+        await asyncio.gather(*(deliver(ws) for role, ws in list(self.peers.items()) if role != skip and not ws.closed))
 
     def arena_packet(self) -> dict:
         return {"type":"arena_state","slots":[{k:v for k,v in s.items() if k != "seen"} for s in self.arena_slots]}
@@ -603,10 +606,10 @@ class World:
         for i,s in enumerate(self.arena_slots):
             if s and s["kind"]=="npc":
                 self.arena_slots[i]={}
-        await self.broadcast(self.arena_packet())
         self.npc_epoch += 1
         self.npc_sequence = 0
         self.npc_last_update = now
+        await self.broadcast(self.arena_packet())
         print("NPC authority transferred after timeout:",old,"->",active_role,flush=True)
         await self.broadcast(self.npc_packet())
 
@@ -622,9 +625,9 @@ class World:
 
     async def npc_leave(self, role: str) -> None:
         self.npc_members.discard(role)
-        if self.arena_expire(time.monotonic()):
-            await self.broadcast(self.arena_packet())
-        if self.npc_owner == role:
+        changed = self.arena_expire(time.monotonic())
+        owner_changed = self.npc_owner == role
+        if owner_changed:
             try:
                 self.save_npcs()
             except OSError as exc:
@@ -633,10 +636,13 @@ class World:
             self.npc_epoch += 1
             self.npc_sequence = 0
             self.npc_last_update = time.monotonic()
+        if changed:
+            await self.broadcast(self.arena_packet())
+        if owner_changed:
             await self.broadcast(self.npc_packet())
 
     async def socket(self, request: web.Request) -> web.WebSocketResponse:
-        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=MAX_WIRE_BYTES, compress=True)
+        ws = web.WebSocketResponse(heartbeat=8, max_msg_size=MAX_WIRE_BYTES, compress=True)
         await ws.prepare(request)
         role = None
         claimed = False
@@ -809,7 +815,10 @@ class World:
                         seq = data.get("sequence")
                         if data.get("epoch") != self.npc_epoch or not number(seq,1,1e12) or int(seq)!=seq or seq<=self.npc_sequence:
                             continue
-                        if valid_npcs(profiles) and isinstance(states,list) and len(states)==NPC_COUNT and all(clean_state(s) is not None for s in states) and valid_checkpoint(checkpoint):
+                        profiles_ok = valid_npcs(profiles)
+                        states_ok = isinstance(states,list) and len(states)==NPC_COUNT and all(clean_state(s) is not None for s in states)
+                        checkpoint_ok = valid_checkpoint(checkpoint)
+                        if profiles_ok and states_ok and checkpoint_ok:
                             self.npc_profiles, self.npc_states = profiles, states
                             self.npc_checkpoint = checkpoint
                             self.npc_sequence = int(seq)
@@ -824,7 +833,9 @@ class World:
                             await self.broadcast(self.npc_packet())
                         elif time.monotonic()-last_world_error>=5.0:
                             last_world_error=time.monotonic()
-                            await ws.send_json({"type":"world_error","message":"Сервер отклонил состояние NPC. Проверь версии игры и сервера."})
+                            parts = ", ".join(label for label, ok in (("profiles", profiles_ok), ("states", states_ok), ("checkpoint", checkpoint_ok)) if not ok)
+                            print("Rejected NPC snapshot:", role, "epoch", self.npc_epoch, "fields", parts, flush=True)
+                            await ws.send_json({"type":"world_error","message":"Сервер отклонил состояние NPC: "+parts+". Проверь версии игры и сервера."})
                     elif kind == "weather" and role in self.npc_members:
                         mode = data.get("mode")
                         if number(mode,0,2) and int(mode)==mode:

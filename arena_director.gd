@@ -15,7 +15,7 @@ const AudiencePose=preload("res://arena_audience_pose.gd")
 const CENTERS=Wire.CENTERS
 const CAPACITY=2
 const SEATS=10
-const SEAT_RADIUS=0.85
+const SEAT_RADIUS=1.0
 var game: Node
 var slots: Array=[{},{}]
 var bouts: Dictionary={}
@@ -314,11 +314,15 @@ func plan_travel(pair: Array,reason: int=-1) -> bool:
 	# Use a dedicated waiting area outside both spectator rows.
 	var targets: Array=[Vector3(-6.3,0,47.3),Vector3(-6.3,0,48.7)]
 	var paths: Array=[]
+	var reserved_targets: Array=[]
 	for i in range(2):
 		var id:=int(pair[i])
-		var destination: Vector3=crowd.safe_destination(targets[i])
+		var available: Variant=crowd.arena_free_destination(id,crowd.safe_destination(targets[i]),reserved_targets)
+		if available==null: return false
+		var destination: Vector3=available
+		reserved_targets.append(destination)
 		var path: Array=crowd.route(crowd.agents[id].pos,destination)
-		if path.is_empty() or Vector3(path[-1]).distance_to(destination)>0.5:
+		if path.is_empty() or Vector3(path[-1]).distance_to(destination)>0.12:
 			return false
 		paths.append(path)
 	travel_pair=pair.duplicate()
@@ -476,7 +480,7 @@ func update_audience() -> void:
 				if not spectator_destination_free(crowd,i,dest):
 					continue
 				if crowd.social_route(i,dest,"watch",120.0):
-					if a.path.is_empty() or Vector3(a.path[-1]).distance_to(dest)>0.65:
+					if a.path.is_empty() or Vector3(a.path[-1]).distance_to(dest)>0.12:
 						a.path=[]
 						a.phase="rest"
 						a.social_kind=""

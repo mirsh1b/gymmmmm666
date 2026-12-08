@@ -38,8 +38,8 @@ jobs:
           mkdir -p /tmp/release-logs
           case "$GROUP" in
             world) scripts="startup_test park_test station_test district_population_test npc_test npc_life_test arena_test wardrobe_test graphics_test weather_test visual_audio_test optimization_test";;
-            movement) scripts="smoke_test animation_test performance_test";;
-            combat) scripts="combat_test combat_ai_test combat_contact_test combat_contact_rig_test combat_animation_test combat_world_test combat_league_test";;
+            movement) scripts="smoke_test animation_test exercise_motion_test walk_style_test muscle_tissue_test performance_test";;
+            combat) scripts="combat_test combat_ai_test combat_contact_test combat_contact_rig_test combat_animation_test combat_mocap_test combat_world_test combat_league_test";;
             progression) scripts="gameplay_test training_balance_test progression_test save_slots_test online_client_test release_soak_test journal_test";;
           esac
           failed=0

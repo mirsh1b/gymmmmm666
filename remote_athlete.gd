@@ -82,6 +82,10 @@ func set_motion(value: Dictionary) -> void:
 	if not npc and value.has("run_style"):
 		actor.set_run_style(Athlete.RunStyle.clean(value.run_style))
 
+static func settle_channel(current: float, goal: float, factor: float, epsilon: float=0.001) -> float:
+	var next:=lerpf(current,goal,factor)
+	return goal if absf(next-goal)<=epsilon else next
+
 func _process(dt: float) -> void:
 	if snapshot.size() != 19:
 		return
@@ -110,9 +114,11 @@ func _process(dt: float) -> void:
 		var changed := not visual_ready or ex != visual_ex or mounted != visual_mounted
 		var factor := 1.0 if local_npc or changed else 1.0-exp(-dt*18.0)
 		visual_height = lerpf(visual_height,height_value,factor)
-		visual_mount = lerpf(visual_mount,blend_value,factor)
+		# Exact mount endpoints prevent a permanent near-mounted state.
+		visual_mount = settle_channel(visual_mount,blend_value,factor)
 		visual_speed = lerpf(visual_speed,speed_value,1.0 if local_npc or not visual_ready else 1.0-exp(-dt*16.0))
-		visual_air = airborne if airborne<0.0 or visual_air<0.0 or changed else lerpf(visual_air,airborne,factor)
+		# Never smooth backwards through a new flight or through a sentinel.
+		visual_air = airborne if airborne<0.0 or visual_air<0.0 or changed or airborne+0.15<visual_air else settle_channel(visual_air,airborne,factor)
 		visual_ex=ex
 		visual_mounted=mounted
 		visual_ready=true
@@ -136,6 +142,8 @@ func _process(dt: float) -> void:
 		actor.physical_fall_pose(airborne,muscles,dt)
 		return
 	if mounted:
+		if is_instance_valid(social_prop):
+			social_prop.hide()
 		if airborne >= 0.0:
 			actor.airborne_pose(airborne, muscles,ex==8)
 		else:

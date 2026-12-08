@@ -5,6 +5,9 @@ on:
     paths:
       - 'record_book.gd'
       - 'ui_theme.tres'
+      - 'ui_motion.gd'
+      - 'game.gd'
+      - 'tools/ui_motion_test.gd'
       - 'project.godot'
       - 'tools/journal*.gd'
       - '.github/workflows/journal-regression.yml'
@@ -13,6 +16,8 @@ on:
       - 'record_book.gd'
       - 'game.gd'
       - 'ui_theme.tres'
+      - 'ui_motion.gd'
+      - 'tools/ui_motion_test.gd'
       - 'project.godot'
       - 'tools/journal*.gd'
       - 'tools/startup_test.gd'
@@ -41,7 +46,7 @@ jobs:
       - name: Journal and startup tests
         run: |
           set -o pipefail
-          for script in journal_test startup_test progression_test training_balance_test station_test release_soak_test; do
+          for script in ui_motion_test journal_test startup_test progression_test training_balance_test station_test release_soak_test; do
             timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/$script.gd 2>&1 | tee /tmp/$script.log
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/$script.log; then exit 1; fi
           done

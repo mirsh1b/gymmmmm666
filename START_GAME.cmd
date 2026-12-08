@@ -1,0 +1,31 @@
+@echo off
+setlocal
+pushd "%~dp0" || exit /b 1
+set "GAME_DIR=%CD%"
+if not exist "%GAME_DIR%\Dvor.exe" if exist "%CD%\pc-dist\Dvor.exe" set "GAME_DIR=%CD%\pc-dist"
+if not exist "%GAME_DIR%\Dvor.exe" if exist "%CD%\build\windows\Dvor.exe" set "GAME_DIR=%CD%\build\windows"
+if exist "%GAME_DIR%\Dvor.exe" goto packaged
+if not exist "project.godot" goto missing
+if not exist "tools\launch_pc.py" goto missing
+where py >nul 2>nul
+if errorlevel 1 (
+    echo Install Python 3.11 or newer from python.org first.
+    goto failed
+)
+py -3 tools\launch_pc.py
+if errorlevel 1 goto failed
+goto done
+:packaged
+if not exist "%GAME_DIR%\DvorServer.exe" echo DvorServer.exe missing. Hosting is unavailable; guest and offline play are available.
+start "" /D "%GAME_DIR%" "%GAME_DIR%\Dvor.exe"
+if errorlevel 1 goto failed
+goto done
+:missing
+echo Extract the complete Windows archive or the complete source repository.
+:failed
+pause
+popd
+exit /b 1
+:done
+popd
+exit /b 0

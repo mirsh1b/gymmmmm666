@@ -11,6 +11,14 @@ func check(ok: bool,msg: String) -> void:
 		failures+=1
 		push_error(msg)
 func _run() -> void:
+	check(not Motion.valid_clip({}),"Missing capture samples rejected")
+	check(not Motion.valid_clip({"samples":[[]]}),"Single frame rejected")
+	check(not Motion.valid_clip({"samples":[[],[]]}),"Short capture frame rejected")
+	var invalid: Array=[]
+	invalid.resize(33)
+	invalid.fill(0.0)
+	invalid[4]="bad"
+	check(not Motion.valid_clip({"samples":[invalid,invalid]}),"Nonnumeric capture rejected")
 	var clips:=Motion.load_tracks()
 	check(clips.size()==36,"All 36 source captures bundled")
 	var athlete:=Athlete.new()

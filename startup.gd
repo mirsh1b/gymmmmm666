@@ -137,6 +137,18 @@ func offline_menu() -> void:
 	build_menu()
 
 func online_ready() -> void:
+	# A resumed connection keeps the existing game and server-backed store.
+	if is_instance_valid(game):
+		connection_screen.hide()
+		game.message="Связь восстановлена."
+		game.refresh_hud()
+		return
+	if is_instance_valid(menu) and menu.desktop_online:
+		connection_screen.hide()
+		menu.cards.process_mode=Node.PROCESS_MODE_INHERIT
+		menu.refresh()
+		menu.notice.text="Связь восстановлена."
+		return
 	var remote_store := OnlineSlots.new()
 	remote_store.connection = online
 	store = remote_store
@@ -244,6 +256,7 @@ func start_slot(slot: int) -> void:
 		return
 	game = candidate
 	game.return_to_menu.connect(end_game, CONNECT_DEFERRED)
+	game.quit_requested.connect(request_quit)
 	add_child(game)
 	if not game.session_ready:
 		remove_child(game)

@@ -54,6 +54,16 @@ func _run() -> void:
 	check(crowd.pick_station(5,1,[1,4])==7,"NPC finds third dips station")
 	check(crowd.pick_station(0,1,[0,3])==6,"NPC finds third pull-up bar")
 	check(crowd.pick_station(6,1,[2,5,8])==-1,"Occupied benches not double booked")
+	# Older saves may contain multiple NPCs already doing push-ups.
+	for i in range(2):
+		var agent: Dictionary=crowd.agents[i]
+		agent.phase="train"
+		agent.ex=1
+		agent.station=-1
+		agent.pos=Layout.FLOOR_POINTS[i]
+	var saved: Array=JSON.parse_string(JSON.stringify(crowd.checkpoint_data()))
+	crowd.restore_checkpoint(saved)
+	check(crowd.agents[0].phase=="train" and crowd.agents[1].phase=="rest","Legacy saves keep at most one push-up set")
 	game.queue_free()
 	await process_frame
 	print("IRON gym tests: ",failures," failures")

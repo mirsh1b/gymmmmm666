@@ -6,6 +6,12 @@ var height_cm: int = Genetics.REFERENCE_HEIGHT
 var stature_scale: float = 1.0
 const RunCapture = preload("res://run_capture.gd")
 const WalkStyle = preload("res://walk_style.gd")
+const MotionMatching = preload("res://motion_matching.gd")
+var motion_matching := MotionMatching.new()
+# Visual context only: never affects player movement or training scores.
+var gait_fatigue_target := 0.0
+var gait_fatigue := 0.0
+var gait_intent_turn := 0.0
 const RunStyle = preload("res://run_style.gd")
 var run_style_id := 0
 var run_identity := -1
@@ -83,6 +89,7 @@ var return_source: Dictionary = {}
 var return_arm_state: Dictionary = {}
 var airborne_source: Dictionary = {}
 var airborne_catch: Dictionary = {}
+var airborne_progress: float = -1.0
 var fall_source: Dictionary = {}
 var return_time: float = 0.0
 var return_mode: int = -1
@@ -345,6 +352,7 @@ func synchronize_gait_phase(phase: float, immediate: bool = false) -> void:
 	if immediate:
 		walk_phase = fposmod(phase,1.0)
 		gait_phase_error = 0.0
+		motion_matching.reset()
 	else:
 		gait_phase_error = wrapf(phase-walk_phase,-0.5,0.5)
 
@@ -380,6 +388,7 @@ func set_walk_style(value: int,identity: int=-1) -> void:
 	walk_style_id=clean
 	walk_identity=identity
 	walk_style_profile=WalkStyle.profile(clean,identity)
+	motion_matching.reset(true)
 
 func set_run_style(value: int,identity: int=-1) -> void:
 	var clean:=RunStyle.clean(value)
@@ -388,6 +397,16 @@ func set_run_style(value: int,identity: int=-1) -> void:
 	run_style_id=clean
 	run_identity=identity
 	run_style_profile=RunStyle.profile(clean,identity)
+
+func set_gait_fatigue(normalized: float) -> void:
+	gait_fatigue_target=clampf(normalized,0.0,1.0) if is_finite(normalized) else 0.0
+
+func set_gait_intent(turn: float) -> void:
+	gait_intent_turn=clampf(turn,-PI,PI) if is_finite(turn) else 0.0
+
+func matched_walk_channel(kind: String,phase: float,index: int) -> float:
+	var base: float=WalkStyle.channel(walk_style_profile[kind],phase,index)
+	return motion_matching.channel(kind,phase,index,base)
 
 func walk(dt: float, speed: float, muscles: Array) -> void:
 	if is_instance_valid(anatomical_model):
@@ -411,6 +430,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		switch_source.clear()
 		motion_mode = -1
 		gait_history = false
+		motion_matching.reset()
 		planted = [false,false]
 		gait_was_support = [false,false]
 		swing_offsets = [Vector3.ZERO,Vector3.ZERO]
@@ -430,6 +450,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	if dt>0.0:
 		var discontinuity: bool = origin.distance_to(previous_gait_origin)>maxf(0.5,dt*8.0)
 		if discontinuity:
+			motion_matching.reset()
 			planted = [false,false]
 			gait_was_support = [false,false]
 			swing_offsets = [Vector3.ZERO,Vector3.ZERO]
@@ -459,6 +480,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	previous_gait_yaw = yaw
 	previous_requested_speed = speed
 	if dt<=0.0:
+		motion_matching.reset()
+		gait_fatigue=gait_fatigue_target
 		gait_speed = speed
 		return_source.clear()
 		planted = [false,false]
@@ -466,6 +489,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		swing_offsets = [Vector3.ZERO,Vector3.ZERO]
 	else:
 		gait_speed = move_toward(gait_speed,speed,dt*(11.5 if speed>gait_speed else 13.0))
+	gait_fatigue=lerpf(gait_fatigue,gait_fatigue_target,1.0-exp(-maxf(dt,0.0)*1.7))
 	var amount: float = clampf(gait_speed/WALK_SPEED,0.0,1.0)
 	var running: float = smoothstep(WALK_SPEED,RUN_SPEED,gait_speed)
 	var moving: float = smoothstep(0.0,0.65,gait_speed)
@@ -473,11 +497,14 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var launch: float = smoothstep(0.1,1.2,gait_accel)*smoothstep(0.0,0.85,gait_speed)*(1.0-smoothstep(2.4,RUN_SPEED,gait_speed))
 	idle_clock = fposmod(idle_clock+maxf(dt,0.0),60.0)
 	var idle: float = 1.0-moving
-	var breath: float = sin(idle_clock*TAU/4.0)*idle
-	var weight_shift: float = sin(idle_clock*TAU/6.0)*idle
+	var person_phase: float=float(maxi(walk_identity,0))*0.71
+	var tired: float=smoothstep(0.25,0.95,gait_fatigue)
+	var breath: float=sin(idle_clock*TAU/(4.0-1.25*tired)+person_phase)*idle*(1.0+0.38*tired)
+	# Two slow, different periods avoid a metronomic idle sway.
+	var weight_shift: float=(0.72*sin(idle_clock*TAU/6.7+person_phase)+0.28*sin(idle_clock*TAU/11.3+person_phase*0.73))*idle
 	# Keep gameplay movement speeds, but use distinct walking/running cadence.
 	var walk_stance: float=lerpf(0.67,float(style.stance),amount)
-	var walk_cycle: float=lerpf(1.04,0.60,amount)*float(style.cadence)
+	var walk_cycle: float=lerpf(1.04,0.60,amount)*float(style.cadence)*motion_matching.cadence_scale()*(1.0-0.085*tired)
 	# Preserve anatomical reach even at the game\'s high walking speed.
 	walk_cycle=minf(walk_cycle,0.78*stature_scale/maxf(gait_speed*walk_stance,0.01))
 	var cycle: float = lerpf(walk_cycle,RunCapture.CYCLE*float(sprint[0]),running)*(1.0-0.09*launch)
@@ -493,6 +520,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		planted = [false,false]
 		gait_was_support = [false,false]
 		swing_offsets = [Vector3.ZERO,Vector3.ZERO]
+	motion_matching.update(dt,walk_phase,gait_speed,gait_turn+gait_intent_turn*1.2,gait_accel,tired,walk_style_id,walk_identity,style,running)
 	var phase_angle: float = walk_phase*TAU
 	# The captured phase starts at right-foot contact; left is half a cycle later.
 	var capture_phase: float = fposmod(walk_phase+0.5,1.0)
@@ -517,24 +545,24 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	# Lateral acceleration drives body banking; the head anticipates
 	# the bend without following every oscillation of the pelvis.
 	var desired_bank: float=clampf(atan(gait_speed*gait_turn/9.81)*0.46,-0.16,0.16)*moving
-	var desired_head: float=clampf(gait_turn*0.052,-0.24,0.24)*moving
+	var desired_head: float=clampf(gait_turn*0.052+gait_intent_turn*0.09,-0.24,0.24)*moving
 	gait_turn_bank=lerpf(gait_turn_bank,desired_bank,1.0-exp(-maxf(dt,0.0)*9.0))
 	gait_head_lead=lerpf(gait_head_lead,desired_head,1.0-exp(-maxf(dt,0.0)*13.0))
 	var turn_lean: float = gait_turn_bank
 	var braking: float = clampf(gait_accel/12.0,-1.0,1.0)*amount
 	var brake_drive: float = smoothstep(0.15,3.8,-gait_accel)*smoothstep(0.0,1.1,gait_speed)
-	var walk_lateral: float=WalkStyle.channel(style.body,walk_phase,1)*0.86
+	var walk_lateral: float=matched_walk_channel("body",walk_phase,1)*0.86
 	var lateral: float = lerpf(walk_lateral,RunCapture.channel(capture_phase,1)*float(sprint[6]),running)*amount+0.009*weight_shift-turn_lean*0.35
 	# Walk rises over a planted leg. Run compresses on loading and rebounds
 	# into flight, with less artificial bounce at mid-stance.
-	var walking_bob: float = WalkStyle.channel(style.body,walk_phase,0)*0.85
+	var walking_bob: float = matched_walk_channel("body",walk_phase,0)*0.85*(1.0-0.14*tired)
 	var running_bob: float = RunCapture.channel(capture_phase,0)*float(sprint[6])
 	var loading: float = lerpf(walking_bob,running_bob,running)*amount
-	var hip := Vector3(lateral,standing_height-lerpf(0.026,0.039,running)*amount+loading-0.018*launch-0.012*brake_drive,(-0.027+0.012*sin(2.0*phase_angle-0.60))*running-0.013*braking-0.026*launch+0.022*brake_drive)
-	var pelvis_yaw: float = lerpf(WalkStyle.channel(style.body,walk_phase,2)*float(style.rotation),RunCapture.channel(capture_phase,2)*float(sprint[6]),running)*amount
-	var pelvis_roll: float = lerpf(WalkStyle.channel(style.body,walk_phase,4)*float(style.rotation),RunCapture.channel(capture_phase,4)*float(sprint[6]),running)*amount
+	var hip := Vector3(lateral,standing_height-lerpf(0.026,0.039,running)*amount+loading-0.018*launch-0.012*brake_drive-0.012*tired*(1.0-running)*moving,(-0.027+0.012*sin(2.0*phase_angle-0.60))*running-0.013*braking-0.026*launch+0.022*brake_drive)
+	var pelvis_yaw: float = lerpf(matched_walk_channel("body",walk_phase,2)*float(style.rotation),RunCapture.channel(capture_phase,2)*float(sprint[6]),running)*amount
+	var pelvis_roll: float = lerpf(matched_walk_channel("body",walk_phase,4)*float(style.rotation),RunCapture.channel(capture_phase,4)*float(sprint[6]),running)*amount
 	var pelvis_right: Vector3 = Vector3.RIGHT.rotated(Vector3.UP,pelvis_yaw).rotated(Vector3.BACK,pelvis_roll)
-	var walk_twist: float=lerpf(-pelvis_yaw*0.85,WalkStyle.channel(style.body,walk_phase,3)*float(style.rotation)*amount,0.38)
+	var walk_twist: float=lerpf(-pelvis_yaw*0.85,matched_walk_channel("body",walk_phase,3)*float(style.rotation)*amount,0.38)
 	var twist: float = lerpf(walk_twist,RunCapture.channel(capture_phase,3)*float(sprint[6]),running)+0.012*weight_shift
 	var knees: Array = []
 	var ankles: Array = []
@@ -560,7 +588,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			var support: float = phase/stance
 			z = lerpf(-half_stride,half_stride,support)
 			# Walk lands on heel; run lands closer to mid-foot.
-			var recorded_pitch: float=gait_profile(foot_track.support,support)
+			var recorded_pitch: float=motion_matching.foot_channel(n,"support",support,gait_profile(foot_track.support,support))
 			var walk_pitch: float=lerpf(gait_profile([0.17,0.06,0.0,0.0,0.0,-0.04,-0.14,-0.26,-0.34],support),recorded_pitch,0.68)
 			pitch = lerpf(walk_pitch,gait_profile(RunCapture.SUPPORT_PITCH,support),running)*moving
 		else:
@@ -577,13 +605,14 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			var edge: float = 1.0-smoothstep(0.0,0.16,minf(swing,1.0-swing))
 			sprint_z = lerpf(sprint_z,z,edge)
 			z = lerpf(z,sprint_z,running)
-			var walk_lift: float = lerpf(gait_profile([0.0,0.30,0.72,1.0,0.91,0.60,0.25,0.06,0.0],swing)*0.095,gait_profile(foot_track.lift,swing)*float(style.lift),0.72)
+			var walk_lift: float = lerpf(gait_profile([0.0,0.30,0.72,1.0,0.91,0.60,0.25,0.06,0.0],swing)*0.095,motion_matching.foot_channel(n,"lift",swing,gait_profile(foot_track.lift,swing))*float(style.lift),0.72)*(1.0-0.15*tired)
 			var run_lift: float = gait_profile(RunCapture.SWING_Y,swing)*float(sprint[1])
 			lift = lerpf(walk_lift,run_lift,running)*amount
-			var walk_pitch: float=lerpf(gait_profile([-0.34,-0.29,-0.17,-0.04,0.07,0.13,0.18,0.19,0.17],swing),gait_profile(foot_track.swing,swing),0.68)
+			var walk_pitch: float=lerpf(gait_profile([-0.34,-0.29,-0.17,-0.04,0.07,0.13,0.18,0.19,0.17],swing),motion_matching.foot_channel(n,"swing",swing,gait_profile(foot_track.swing,swing)),0.68)
 			pitch = lerpf(walk_pitch,gait_profile(RunCapture.SWING_PITCH,swing),running)*moving
 		z += 0.045*running
-		var style_width: float=clampf((float(foot_track.width)-0.082)*0.45+float(style.width),-0.024,0.055)
+		var body_width: float=0.012*clampf(maxf(float(muscles[0]),float(muscles[1])),0.0,1.0)
+		var style_width: float=clampf((motion_matching.foot_width(n,float(foot_track.width))-0.082)*0.45+float(style.width)+body_width,-0.024,0.055)
 		var width: float = lerpf(hip_width+0.030,hip_width-0.008+style_width*(1.0-running),amount)+(-0.014+float(sprint[5]))*running
 		var foot_yaw: float = -side*lerpf(0.0,lerpf(float(style.toe),0.085,running),moving)
 		var ankle := Vector3(side*(width+0.016*sin(swing*PI)*amount),ankle_height+lift,z)
@@ -678,7 +707,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			last_gait_ankles[n]=ankle
 			last_gait_world[n]=to_global(ankle)
 	# Torso counterbalances the pelvis; the neck stabilizes gaze.
-	var walk_lean: float=clampf(WalkStyle.channel(style.body,walk_phase,5)+float(style.lean),-0.065,0.16)
+	var walk_lean: float=clampf(matched_walk_channel("body",walk_phase,5)+float(style.lean)+0.042*tired,-0.065,0.19)
 	var lean: float = lerpf(walk_lean,RunCapture.channel(capture_phase,5)+float(sprint[4]),running)*amount+lerpf(0.065,0.11,running)*braking+0.19*launch-0.075*brake_drive
 	var chest_roll: float = lerpf(-pelvis_roll*0.70,-0.035*RunCapture.channel(capture_phase,1)/0.025,running)-turn_lean
 	var up: Vector3 = Vector3(sin(chest_roll),cos(lean),-sin(lean)).normalized()
@@ -701,14 +730,14 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		# push-off, opposite hand rises toward the lower chest on recovery.
 		var recorded_phase: float = fposmod(ph/TAU,1.0)
 		var sprint_arm: float = RunCapture.arm_channel(recorded_phase,n,0)*float(sprint[2])
-		var walk_arm: float=WalkStyle.channel(style.arms,walk_phase,n*4)*float(style.arm_amp)
+		var walk_arm: float=matched_walk_channel("arms",walk_phase,n*4)*float(style.arm_amp)*(1.0-0.21*tired)
 		var swing_angle: float = (lerpf(walk_arm,sprint_arm,running)*amount+0.16*launch*cos(ph-0.42))*(1.0-0.19*brake_drive)
-		var walk_elbow: float=lerpf(0.13,clampf(WalkStyle.channel(style.arms,walk_phase,n*4+1),0.08,0.74),moving)
+		var walk_elbow: float=lerpf(0.13,clampf(matched_walk_channel("arms",walk_phase,n*4+1)*(1.0-0.10*tired),0.08,0.74),moving)
 		var elbow_flex: float = lerpf(walk_elbow,RunCapture.arm_channel(recorded_phase-0.024,n,1)+float(sprint[3]),running)+0.34*launch*(1.0-running)
-		var walk_flare: float=lerpf(0.18,clampf(WalkStyle.channel(style.arms,walk_phase,n*4+2)+float(style.flare),0.12,0.40),moving)
+		var walk_flare: float=lerpf(0.18,clampf(matched_walk_channel("arms",walk_phase,n*4+2)+float(style.flare),0.12,0.40),moving)
 		var flare: float = lerpf(walk_flare,RunCapture.arm_channel(recorded_phase,n,2)+float(sprint[7]),running)+lerpf(0.10,0.055,running)*float(muscles[2])
 		var upper: Vector3 = (-up*cos(swing_angle)+chest_back*sin(swing_angle)+chest_right*side*flare).normalized()
-		var walk_lower: float=lerpf(-0.055,WalkStyle.channel(style.arms,walk_phase,n*4+3),moving)
+		var walk_lower: float=lerpf(-0.055,matched_walk_channel("arms",walk_phase,n*4+3),moving)
 		var lower_lateral: float = lerpf(walk_lower,RunCapture.arm_channel(recorded_phase-0.024,n,3),running)
 		var lower: Vector3 = (-up*cos(swing_angle-elbow_flex)+chest_back*sin(swing_angle-elbow_flex)+chest_right*side*lower_lateral).normalized()
 		# A small scapular glide accompanies the upper-arm drive.
@@ -741,7 +770,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
-	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40,-0.26,0.26),"turn_bank":gait_turn_bank}
+	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40+idle*0.047*sin(idle_clock*0.84+person_phase),-0.26,0.26),"turn_bank":gait_turn_bank}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
 	var ex: int = -1
 	var contact: float = 0.0
@@ -1453,13 +1482,17 @@ func layout_plates(total: float) -> void:
 # Cache both launch and catch from the actual pose solver.
 func airborne_pose(progress: float, muscles: Array, full_turn: bool = true) -> void:
 	var p: float = clampf(progress,0.0,1.0)
-	if motion_mode!=7 or airborne_catch.is_empty():
-		airborne_source = last_pose.duplicate(true) if motion_mode==0 else {}
+	# A remote peer may miss the intermediate hang packet between attempts.
+	# Rebuild the catch on a genuine progress wrap, not on normal updates.
+	if motion_mode!=7 or airborne_catch.is_empty() or p+0.15<airborne_progress:
+		airborne_source = last_pose.duplicate(true) if motion_mode in [0,7] else {}
+		switch_source.clear()
 		pose(0,0.0,0.0,1.0,0.0,muscles,last_grip)
 		airborne_catch = last_pose.duplicate(true)
 		if airborne_source.is_empty():
 			airborne_source = airborne_catch.duplicate(true)
 	motion_mode = 7
+	airborne_progress=p
 	var tuck: float = pow(maxf(0.0,sin(p*PI)),1.25)
 	var turn_drive: float=sin(PI*p)*sin(PI*p)
 	var lead: float=0.10*turn_drive if full_turn else 0.16*turn_drive
@@ -1500,7 +1533,9 @@ func physical_fall_pose(progress: float,muscles: Array,dt: float) -> void:
 	turn_motion.reset()
 	var advance: float=maxf(0.0,p*0.72-physical_fall.elapsed)
 	if p>=0.999 and physical_fall_progress>=0.999:
-		advance=maxf(advance,maxf(dt,0.0))
+		# A paused window or long frame must not run seconds of ragdoll
+		# simulation synchronously on the first frame back.
+		advance=maxf(advance,clampf(dt,0.0,0.15))
 	while advance>0.00001:
 		var part: float=minf(0.10,advance)
 		physical_fall.advance(part)

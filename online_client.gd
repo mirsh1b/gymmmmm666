@@ -50,6 +50,12 @@ var confirmed_saves: Array = [null,null,null]
 var save_error_revision := 0
 var world_warning := ""
 var last_world_frame_ms := 0
+var world_url := ""
+var resume_role := ""
+var reconnecting := false
+var retries := 0
+var retry_delay := 0.0
+const MAX_RETRIES = 4
 
 func connect_browser() -> void:
 	if not OS.has_feature("web"):
@@ -66,13 +72,23 @@ func connect_browser() -> void:
 func connect_to_world(url: String, token: String, version: String) -> void:
 	key = token
 	build = version
+	world_url = url
+	resume_role = ""
+	reconnecting = false
+	retries = 0
+	open_socket()
+
+func open_socket() -> void:
 	peer = WebSocketPeer.new()
 	peer.inbound_buffer_size = 2097152
 	peer.outbound_buffer_size = 2097152
 	hello_sent = false
-	var err := peer.connect_to_url(url)
+	var err := peer.connect_to_url(world_url)
 	if err != OK:
-		connection_failed.emit("Не удалось подключиться: " + error_string(err))
+		if reconnecting:
+			schedule_retry("Не удалось подключиться: " + error_string(err))
+		else:
+			fail_connection("Не удалось подключиться: " + error_string(err))
 		return
 	connecting = true
 	elapsed = 0.0
@@ -88,10 +104,9 @@ func send(data: Dictionary) -> Error:
 		return ERR_BUSY
 	return peer.send_text(JSON.stringify(data))
 
-func fail_connection(reason: String) -> void:
+func clear_world() -> void:
 	ready_online = false
 	connecting = false
-	status = reason + (" Есть неподтверждённые сохранения." if not pending_operations.is_empty() else "")
 	players.clear()
 	outfits.clear()
 	player_plates.clear()
@@ -109,15 +124,40 @@ func fail_connection(reason: String) -> void:
 	npc_talk_actions.clear()
 	npc_talk_replies.clear()
 	npc_stations.clear()
+	arena_slots=[{},{}]
+	arena_replies.clear()
+	denied_station=-1
+	last_world_frame_ms=0
+	world_warning=""
 	npc_epoch = -1
 	npc_sequence = -1
 	npc_revision += 1
 	count = 0
 	peer.close()
 	roster_changed.emit()
+
+func fail_connection(reason: String) -> void:
+	reconnecting=false
+	clear_world()
+	status=reason + (" Есть неподтверждённые сохранения." if not pending_operations.is_empty() else "")
 	connection_failed.emit(status)
 
+func schedule_retry(reason: String) -> void:
+	if OS.has_feature("web") or resume_role.is_empty() or retries>=MAX_RETRIES:
+		fail_connection(reason)
+		return
+	clear_world()
+	reconnecting=true
+	retry_delay=2.0+float(retries)*2.0
+	status="Связь потеряна · переподключение %d/%d"%(retries+1,MAX_RETRIES)
+
 func _process(dt: float) -> void:
+	if reconnecting and not connecting and not ready_online:
+		retry_delay-=dt
+		if retry_delay<=0.0:
+			retries+=1
+			open_socket()
+		return
 	if not connecting and not ready_online:
 		return
 	peer.poll()
@@ -133,12 +173,12 @@ func _process(dt: float) -> void:
 				if not connecting and not ready_online:
 					return
 	elif state == WebSocketPeer.STATE_CLOSED:
-		fail_connection("Связь с сервером потеряна. Перезайди по исходной ссылке.")
+		schedule_retry("Связь с сервером потеряна. Перезайди по исходной ссылке.")
 		return
 	if connecting:
 		elapsed += dt
 		if elapsed > 15.0:
-			fail_connection("Сервер не отвечает. Проверь, запущен ли он у хозяина.")
+			schedule_retry("Сервер не отвечает. Проверь, запущен ли он у хозяина.")
 
 func handle_packet(data: Dictionary) -> void:
 	match str(data.get("type", "")):
@@ -151,7 +191,13 @@ func handle_packet(data: Dictionary) -> void:
 			weather_revision += 1
 			player_stations = data.get("player_stations",{})
 			player_motion = data.get("player_motion",{})
-			role = str(data.get("role", ""))
+			var assigned_role:=str(data.get("role",""))
+			if assigned_role not in ["host","guest"] or (reconnecting and assigned_role!=resume_role):
+				fail_connection("Сервер вернул другой профиль.")
+				return
+			var resumed:=reconnecting
+			role=assigned_role
+			resume_role=role
 			saves = data.get("saves", [null, null, null])
 			confirmed_saves = saves.duplicate(true)
 			players = data.get("players", {})
@@ -161,6 +207,20 @@ func handle_packet(data: Dictionary) -> void:
 			ready_online = true
 			connecting = false
 			status = "В сети"
+			reconnecting=false
+			if resumed:
+				# Retrying identical save/delete operations is idempotent. Replay in order.
+				var ids:=pending_operations.keys()
+				ids.sort()
+				for op in ids:
+					var entry: Dictionary=pending_operations[op]
+					var packet: Dictionary={"type":"delete" if entry.data==null else "save","slot":int(entry.slot),"op":int(op)}
+					if entry.data!=null: packet.data=entry.data
+					if send(packet)!=OK:
+						schedule_retry("Не удалось отправить сохранения после восстановления связи.")
+						return
+					saves[int(entry.slot)]=entry.data
+			retries=0
 			connected.emit()
 			roster_changed.emit()
 		"arena_state":
@@ -258,9 +318,15 @@ func handle_packet(data: Dictionary) -> void:
 			save_error_revision += 1
 			save_failed.emit(str(data.get("message", "Ошибка сохранения на сервере.")))
 		"error":
-			fail_connection(str(data.get("message", "Сервер отклонил подключение.")))
+			var reason:=str(data.get("message", "Сервер отклонил подключение."))
+			if reconnecting and reason.contains("уже подключён"):
+				schedule_retry(reason)
+			else:
+				fail_connection(reason)
 
 func write_slot(slot: int, data: Dictionary) -> Error:
+	if slot<0 or slot>=3:
+		return ERR_INVALID_PARAMETER
 	if not ready_online:
 		return ERR_CONNECTION_ERROR
 	operation += 1
@@ -273,6 +339,8 @@ func write_slot(slot: int, data: Dictionary) -> Error:
 	return err
 
 func delete_slot(slot: int) -> Error:
+	if slot<0 or slot>=3:
+		return ERR_INVALID_PARAMETER
 	if not ready_online:
 		return ERR_CONNECTION_ERROR
 	operation += 1
@@ -284,7 +352,7 @@ func delete_slot(slot: int) -> Error:
 
 func wait_for_saves(error_revision: int, timeout_ms: int = 10000) -> bool:
 	var deadline := Time.get_ticks_msec()+timeout_ms
-	while ready_online and save_error_revision==error_revision and not pending_operations.is_empty() and Time.get_ticks_msec()<deadline:
+	while (ready_online or reconnecting) and save_error_revision==error_revision and not pending_operations.is_empty() and Time.get_ticks_msec()<deadline:
 		await get_tree().process_frame
 	return ready_online and save_error_revision==error_revision and pending_operations.is_empty()
 

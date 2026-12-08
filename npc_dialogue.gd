@@ -1,4 +1,5 @@
 extends Control
+const UI=preload("res://ui_motion.gd")
 # Stateful conversation presentation; the NPC world authority manages the lease.
 const Conversation = preload("res://npc_conversation_bank.gd")
 const Train = preload("res://npc_training.gd")
@@ -118,6 +119,8 @@ func _ready() -> void:
 	subtitle=make_label(identity,"",14,Color("#bdbdbd"))
 	var close := make_button(header,"Пока [G / Esc]",close_dialogue)
 	close.size_flags_horizontal=Control.SIZE_SHRINK_END
+	close.custom_minimum_size.x=146
+	close.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	body.add_child(HSeparator.new())
 	var columns := HBoxContainer.new()
 	columns.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -172,6 +175,8 @@ func _ready() -> void:
 	choices.add_child(bench_row)
 	var bench_caption := make_label(bench_row,"Вес жима, кг",14)
 	bench_caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	bench_caption.autowrap_mode=TextServer.AUTOWRAP_OFF
+	bench_caption.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	bench_input=SpinBox.new()
 	bench_input.min_value=20.0
 	bench_input.max_value=300.0
@@ -184,6 +189,7 @@ func _ready() -> void:
 	body.add_child(HSeparator.new())
 	make_label(body,"Собеседник остановился. Остальные жители продолжают свои дела.",12,Color("#999999"))
 	hide()
+	UI.attach(self,close)
 
 func emit_gang(kind: String) -> void:
 	gang_requested.emit(target_id,kind)

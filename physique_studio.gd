@@ -1,4 +1,5 @@
 extends Control
+const UI=preload("res://ui_motion.gd")
 # A private inspection scene. Never modifies the actual athlete, workout
 # inputs, world state or saved growth. The photo archive is local to this PC.
 const Athlete=preload("res://athlete.gd")
@@ -155,6 +156,7 @@ func _ready() -> void:
 	visibility_changed.connect(func(): set_process(is_visible_in_tree()))
 	hide()
 	set_process(false)
+	UI.attach(self,pose_select)
 
 func open_studio(game) -> void:
 	if visible:

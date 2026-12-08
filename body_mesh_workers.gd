@@ -1,0 +1,162 @@
+extends RefCounted
+# Worker-only numeric data. Inputs are immutable for the duration of a
+# group; each worker writes one preallocated result slot with private arrays.
+const NpcFaces=preload("res://npc_faces.gd")
+const CHUNK=1024
+var base_vertices: PackedVector3Array
+var mid_vertices: PackedVector3Array
+var full_vertices: PackedVector3Array
+var masks: Array
+var face_blends: PackedFloat64Array
+var bone_weights: PackedFloat32Array
+var bone_indices: PackedInt32Array
+var rest_a: PackedVector3Array
+var rest_b: PackedVector3Array
+var face_profile: Array
+var face_identity: int
+var frame_breadth: float
+var stature: float
+var radius_density: float
+var key: Array
+var positions: PackedVector3Array
+var normals: PackedVector3Array
+var uv2: PackedVector2Array
+var pairs: PackedInt32Array
+var colors: PackedColorArray
+var uv: PackedVector2Array
+var n: int
+var results: Array=[]
+static func enabled() -> bool:
+	return not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-geometry")
+
+func dispatch(action: Callable,count: int,threaded: bool,description: String) -> void:
+	var chunks: int=ceili(float(count)/float(CHUNK))
+	results.resize(chunks)
+	if chunks>1 and threaded:
+		var task: int=WorkerThreadPool.add_group_task(action,chunks,-1,true,description)
+		WorkerThreadPool.wait_for_group_task_completion(task)
+	else:
+		for i in range(chunks):
+			action.call(i)
+
+func morph_chunk(chunk: int) -> void:
+	var start: int=chunk*CHUNK
+	var end: int=mini(start+CHUNK,base_vertices.size())
+	var vertices:=PackedVector3Array()
+	var detail_uv:=PackedVector2Array()
+	vertices.resize(end-start)
+	detail_uv.resize(end-start)
+	for i in range(start,end):
+		var dst: int=i-start
+		var p: Vector3 = base_vertices[i]
+		var mask: PackedFloat32Array = masks[i]
+		var amount: float = 0.0
+		for k in range(6):
+			amount += mask[k]*float(key[k])
+		vertices[dst] = flesh_at(p,mid_vertices[i],full_vertices[i],amount)
+		# Keep facial proportions and scalp contact stable at all body weights.
+		vertices[dst] = vertices[dst].lerp(p,face_blends[i])
+		if absf(frame_breadth)>0.00001:
+			var displacement:=Vector3.ZERO
+			for j in range(4):
+				var weight: float=bone_weights[i*4+j]
+				if weight>0.0:
+					displacement+=frame_offset(vertices[dst],bone_indices[i*4+j])*weight
+			vertices[dst]+=displacement*(1.0-face_blends[i])
+		if absf(stature-1.0)>0.00001:
+			var radial:=Vector3.ZERO
+			for j in range(4):
+				var weight: float=bone_weights[i*4+j]
+				if weight>0.0:
+					radial+=flesh_radial(vertices[dst],bone_indices[i*4+j])*weight
+			vertices[dst]+=radial*(1.0-face_blends[i])
+		if face_identity>=0 and p.y>1.545 and p.y<1.715:
+			vertices[dst]+=NpcFaces.sculpt(p,face_profile)-p
+		detail_uv[dst] = Vector2(p.z,amount)
+	results[chunk]=[vertices,detail_uv]
+
+func subdivision_chunk(chunk: int) -> void:
+	var start: int=chunk*CHUNK
+	var end: int=mini(start+CHUNK,pairs.size() >> 1)
+	var out_vertices:=PackedVector3Array()
+	var out_normals:=PackedVector3Array()
+	var out_uv:=PackedVector2Array()
+	out_vertices.resize(end-start)
+	out_normals.resize(end-start)
+	out_uv.resize(end-start)
+	for index in range(start,end):
+		var k: int=index*2
+		var a:=pairs[k]
+		var b:=pairs[k+1]
+		var dst: int=index-start
+		var p:=positions[a].lerp(positions[b],0.5)
+		var na:=normals[a]
+		var nb:=normals[b]
+		var normal: Vector3=(na+nb).normalized()
+		if normal.length_squared()<0.0001:
+			normal=na
+		# Tangent-plane midpoint projection rounds the silhouette without
+		# moving original vertices or changing rig landmarks.
+		var tangent_a:=p-na*(p-positions[a]).dot(na)
+		var tangent_b:=p-nb*(p-positions[b]).dot(nb)
+		var rounding:=((tangent_a+tangent_b)*0.5-p).limit_length(0.0025)
+		var safe:=minf(colors[a].a,colors[b].a)
+		if uv[n+index].y>1.52:
+			safe*=0.25
+		out_vertices[dst]=p+rounding*safe*0.65
+		out_normals[dst]=normal
+		out_uv[dst]=uv2[a].lerp(uv2[b],0.5)
+	results[chunk]=[out_vertices,out_normals,out_uv]
+
+func morph(threaded: bool) -> Array:
+	dispatch(morph_chunk,base_vertices.size(),threaded,"Body vertex morph")
+	var vertices:=PackedVector3Array()
+	var detail_uv:=PackedVector2Array()
+	for chunk in results:
+		vertices.append_array(chunk[0])
+		detail_uv.append_array(chunk[1])
+	return [vertices,detail_uv]
+
+func subdivide(threaded: bool) -> Array:
+	dispatch(subdivision_chunk,pairs.size() >> 1,threaded,"Body subdivision")
+	var out_vertices: PackedVector3Array=positions.duplicate()
+	var out_normals: PackedVector3Array=normals.duplicate()
+	var out_uv: PackedVector2Array=uv2.duplicate()
+	for chunk in results:
+		out_vertices.append_array(chunk[0])
+		out_normals.append_array(chunk[1])
+		out_uv.append_array(chunk[2])
+	return [out_vertices,out_normals,out_uv]
+
+func shape_at(a: Vector3,b: Vector3,c: Vector3,t: float) -> Vector3:
+	t = clampf(t,0.0,1.0)
+	return a.lerp(b,t*2.0) if t <= 0.5 else b.lerp(c,(t-0.5)*2.0)
+
+func flesh_at(a: Vector3,b: Vector3,c: Vector3,t: float) -> Vector3:
+	if t<=1.0:
+		return shape_at(a,b,c,t)
+	return c+(c-b).limit_length(0.060)*((t-1.0)*1.8)
+
+func flesh_radial(point: Vector3,bone: int) -> Vector3:
+	if bone not in [0,2,3,5,6,8,9,11,12]:
+		return Vector3.ZERO
+	var a: Vector3=rest_a[bone]
+	var axis: Vector3=rest_b[bone]-a
+	var t:=clampf((point-a).dot(axis)/maxf(axis.length_squared(),0.000001),0.0,1.0)
+	var gate:=smoothstep(0.01,0.18,t)*(1.0-smoothstep(0.80,0.99,t))
+	if bone==0:
+		gate=smoothstep(0.87,1.06,point.y)*(1.0-smoothstep(1.43,1.55,point.y))
+	return (point-a-axis*t)*gate*(radius_density-1.0)
+
+func frame_offset(point: Vector3,bone: int) -> Vector3:
+	if bone==0:
+		# Wider upper chest, tapered waist; fade out at neck and pelvis.
+		var chest: float=smoothstep(0.94,1.30,point.y)*(1.0-smoothstep(1.43,1.56,point.y))
+		var waist: float=0.25*smoothstep(0.84,1.03,point.y)*(1.0-smoothstep(1.13,1.30,point.y))
+		var envelope: float=maxf(chest,waist)
+		return Vector3(clampf(point.x,-0.24,0.24)*frame_breadth*envelope,0,point.z*frame_breadth*0.46*envelope)
+	if bone in [2,3,4] or (bone>=14 and bone<29):
+		return Vector3(-0.1916056*frame_breadth,0,0)
+	if bone in [8,9,10] or bone>=29:
+		return Vector3(0.1916056*frame_breadth,0,0)
+	return Vector3.ZERO

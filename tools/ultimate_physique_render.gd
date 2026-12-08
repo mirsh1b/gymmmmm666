@@ -19,6 +19,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func capture(path: String) -> bool:
+	await create_timer(0.18).timeout
 	for i in range(5):
 		await process_frame
 	await RenderingServer.frame_post_draw

@@ -176,9 +176,15 @@ static func gym(p) -> void:
 			var third:=Vector3(ax+1.6,4.14,pz)
 			p.branch(first,second,0.075,frame)
 			p.branch(second,third,0.075,frame)
+	for z in [-9.0,-13.3]:
+		p.box(Vector3(0,4.37,float(z)),Vector3(13.0,0.16,0.22),frame)
 	for x in [-3.6,0.0,3.6]:
 		for z in [-9.0,-13.3]:
 			var fixture:=Vector3(float(x),3.7,float(z))
+			# Visible hangers join the fixtures to the transverse overhead supports.
+			p.box(Vector3(fixture.x,4.27,fixture.z),Vector3(1.88,0.15,0.17),frame)
+			for dx in [-0.62,0.62]:
+				p.box(Vector3(fixture.x+float(dx),4.0,fixture.z),Vector3(0.035,0.52,0.035),frame)
 			p.box(fixture,Vector3(1.68,0.12,0.20),frame)
 			p.shape("lamp",fixture+Vector3(0,-0.075,0),Vector3(1.55,0.035,0.13),Color("#f3e5d0"))
 			p.lamp_positions.append(fixture+Vector3(0,-0.18,0))

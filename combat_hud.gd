@@ -1,4 +1,5 @@
 extends CanvasLayer
+const UI=preload("res://ui_motion.gd")
 var root: Control
 var player_name: Label
 var enemy_name: Label
@@ -37,7 +38,7 @@ func meter(parent: Node, color: Color) -> ProgressBar:
 func group(parent: Node, right: bool) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.custom_minimum_size.x = 280
+	panel.custom_minimum_size.x = 350
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.06,0.06,0.06,0.91)
 	style.content_margin_left = 14
@@ -52,10 +53,14 @@ func group(parent: Node, right: bool) -> VBoxContainer:
 	col.add_theme_constant_override("separation",5)
 	panel.add_child(col)
 	var name_label := make_label(col,"",17)
+	name_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	name_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var hp := meter(col,Color("#eeeeee"))
 	var stamina := meter(col,Color("#9a9a9a"))
 	if right:
 		enemy_style = make_label(col,"",12)
+		enemy_style.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		enemy_style.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		enemy_style.modulate = Color(0.72,0.72,0.72)
 		enemy_name = name_label
 		enemy_health = hp
@@ -86,20 +91,26 @@ func _ready() -> void:
 	row.add_child(middle)
 	mode_title = make_label(middle,"ЛИЧНЫЙ СПАРРИНГ",18)
 	mode_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mode_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	verdict = make_label(middle,"",23)
 	verdict.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	verdict.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	details = make_label(middle,"",14)
 	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	group(row,true)
-	controls = make_label(root,"WASD — движение  ·  ЛКМ — быстрый  ·  Q — сильный  ·  Shift — блок  ·  Space — уклонение  ·  C / F — добивание  ·  B / Esc — выход",15)
+	controls = make_label(root,"WASD — движение  ·  ЛКМ — быстрый  ·  Q — сильный  ·  Shift — блок  ·  Space — уклонение  ·  C / F — добивание  ·  B — выход  ·  Esc — меню",15)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	controls.offset_top = -65
+	controls.offset_top = -84
 	controls.offset_bottom = -12
 	controls.text += "\nV — камера  ·  ПКМ — поворот  ·  Колесо — зум  ·  R — сброс  ·  M — звук  ·  F4 — кровь  ·  F5 — отдача"
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hide()
+
+func apply_text_scale(factor: float) -> void:
+	if is_instance_valid(root):
+		UI.scale_text(root,factor)
 
 func set_mode(mode: String, stage: String, title: String) -> void:
 	mode_title.text = ("ТУРНИР · "+stage.to_upper()) if mode=="cup" else ("РЕЙТИНГ · "+title.to_upper()) if mode=="ranked" else "ЛИЧНЫЙ СПАРРИНГ"

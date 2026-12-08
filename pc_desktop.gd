@@ -3,10 +3,13 @@ extends Node
 # main menu and the in-game panel share this implementation.
 const SETTINGS="user://visual_settings.cfg"
 const FPS=[0,60,120,144,165,240]
-const RESOLUTIONS=[Vector2i(1280,720),Vector2i(1600,900),Vector2i(1920,1080),Vector2i(2560,1440),Vector2i(3840,2160)]
+const FIXED_RESOLUTION=Vector2i(1920,1080)
+const RESOLUTIONS=[FIXED_RESOLUTION]
+const UI_SCALE=0.85
 const SENSITIVITY=[0.45,0.70,1.0,1.35,1.8,2.4]
 const FOV=[48.0,52.0,60.0,68.0,76.0]
-const DEFAULTS={"window":0,"vsync":0,"fps":0,"resolution":2,"sensitivity":2,"fov":1,"invert":0,"volume":100}
+const HUD_TEXT=[UI_SCALE]
+const DEFAULTS={"window":1,"vsync":0,"fps":0,"resolution":0,"sensitivity":2,"fov":1,"invert":0,"volume":100,"hud_text":0}
 static func native_display() -> bool:
 	return not OS.has_feature("web") and DisplayServer.get_name()!="headless"
 
@@ -24,6 +27,7 @@ static func clean(raw: Dictionary) -> Dictionary:
 			"sensitivity": upper=SENSITIVITY.size()-1
 			"fov": upper=FOV.size()-1
 			"volume": upper=100
+			"hud_text": upper=HUD_TEXT.size()-1
 		result[key]=clampi(int(value),0,upper)
 	return result
 
@@ -50,11 +54,10 @@ static func apply_values(data: Dictionary,resize: bool=true) -> void:
 	var modes: Array=[DisplayServer.WINDOW_MODE_WINDOWED,DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN,DisplayServer.WINDOW_MODE_MAXIMIZED]
 	if resize:
 		DisplayServer.window_set_mode(int(modes[int(safe.window)]) as DisplayServer.WindowMode)
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_RESIZE_DISABLED,true)
 		if int(safe.window)==0:
 			var screen: Rect2i=DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
-			var wanted: Vector2i=RESOLUTIONS[int(safe.resolution)]
-			wanted.x=mini(wanted.x,maxi(320,screen.size.x-32))
-			wanted.y=mini(wanted.y,maxi(240,screen.size.y-64))
+			var wanted: Vector2i=FIXED_RESOLUTION
 			DisplayServer.window_set_size(wanted)
 			DisplayServer.window_set_position(screen.position+(screen.size-wanted)/2)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if int(safe.vsync)==1 else DisplayServer.VSYNC_DISABLED)

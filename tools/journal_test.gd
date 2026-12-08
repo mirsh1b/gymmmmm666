@@ -72,9 +72,17 @@ func _run() -> void:
 			shown+=1
 			self_visible=self_visible or item.text=="Ты"
 	check(shown==Book.BOARD_LIMIT+1 and self_visible,"Ranking shows top five and own place outside top five")
+	for frame in range(3):
+		await process_frame
+	var cells:=book.list.find_children("RankingValue","Label",true,false)
+	check(cells.size()==Book.BOARD_LIMIT+1,"All ranking result cells exist")
+	for cell in cells:
+		check(cell.autowrap_mode==TextServer.AUTOWRAP_OFF and cell.size.x>=155.0,"Ranking result cannot collapse to vertical text")
+		check(cell.get_parent().size.y<=64.0,"Ranking row remains compact")
+		check(cell.get_parent().get_global_rect().grow(1.0).encloses(cell.get_global_rect()),"Result stays inside row")
 	book.select_page(Book.HISTORY)
 	check(book.history_metric.visible,"History controls retained")
-	for resolution in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080)]:
+	for resolution in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080),Vector2i(2560,1440),Vector2i(3840,2160)]:
 		root.size=resolution
 		for page in range(5):
 			book.select_page(page)
@@ -83,7 +91,11 @@ func _run() -> void:
 			check(book.get_global_rect().grow(2).encloses(book.shell.get_global_rect()),"Journal fits viewport %s shell=%s bounds=%s"%[str(resolution),str(book.shell.get_global_rect()),str(book.get_global_rect())])
 			check(book.shell.get_global_rect().grow(2).encloses(book.scroll.get_global_rect()),"Scroll fits shell")
 			check(book.scroll.size.y>100.0,"Readable content region %s page=%d scroll=%s"%[str(resolution),page,str(book.scroll.size)])
+			if page==Book.RANKING:
+				for cell in book.list.find_children("RankingValue","Label",true,false):
+					check(cell.size.x>=155.0 and cell.get_parent().size.y<=64.0,"Compact ranking at %s"%str(resolution))
 	book.hide()
+	check(is_equal_approx(book.modulate.a,1.0),"Closing during fade restores opacity immediately")
 	check(records==before,"Journal never mutates records")
 	book.open_book({}, {}, [], [], [])
 	check(book.page==Book.OVERVIEW and book.completed_count==0,"Empty save state")

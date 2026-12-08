@@ -1,4 +1,5 @@
 extends Control
+const UI=preload("res://ui_motion.gd")
 const Balance = preload("res://training_balance.gd")
 # A read-only view over the existing record dictionary. No separate save.
 const EXERCISES = ["Подтягивания", "Отжимания", "Выход на две силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках", "Выход через одну", "Выход с раскачкой", "Выход на одной руке", "Флажок", "Подтягивания в переднем висе"]
@@ -160,6 +161,30 @@ func text_label(parent: Node, value: String, size: int = 16, color: String = "#f
 	parent.add_child(item)
 	return item
 
+# Single-line cells must report an intrinsic width to HBoxContainer.
+# Flexible names can shrink, values cannot collapse into letter columns.
+func table_cell(parent: Node,value: String,font_size: int=16,width: float=0.0,expand: bool=false,color: String="#f4f4f4") -> Label:
+	var item:=text_label(parent,value,font_size,color)
+	item.autowrap_mode=TextServer.AUTOWRAP_OFF
+	item.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	item.custom_minimum_size.x=width
+	if expand:
+		item.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		item.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		item.tooltip_text=value
+		item.mouse_filter=Control.MOUSE_FILTER_PASS
+	else:
+		item.size_flags_horizontal=Control.SIZE_FILL
+		item.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	return item
+
+func table_row(parent: Node) -> HBoxContainer:
+	var line:=HBoxContainer.new()
+	line.custom_minimum_size.y=42
+	line.add_theme_constant_override("separation",16)
+	parent.add_child(line)
+	return line
+
 func action(parent: Node,title: String,callback: Callable,primary: bool=false) -> Button:
 	var btn:=Button.new()
 	btn.text=title
@@ -222,16 +247,20 @@ func _ready() -> void:
 	shell=PanelContainer.new()
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shell.offset_left=34
-	shell.offset_right=-34
-	shell.offset_top=22
-	shell.offset_bottom=-22
+	shell.anchor_left=0.5
+	shell.anchor_right=0.5
+	shell.anchor_top=0.5
+	shell.anchor_bottom=0.5
+	resize_shell()
+	resized.connect(resize_shell)
 	shell.add_theme_stylebox_override("panel",style("#101010","#303030",12,16))
 	var content:=stack(shell,8)
 	var top:=HBoxContainer.new()
 	content.add_child(top)
 	var heading:=stack(top,2)
-	text_label(heading,"ДНЕВНИК СПОРТСМЕНА",25)
+	var book_title:=text_label(heading,"ДНЕВНИК СПОРТСМЕНА",25)
+	book_title.autowrap_mode=TextServer.AUTOWRAP_OFF
+	book_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var close:=action(top,"Закрыть  [J / Esc]",hide)
 	close.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var nav:=HBoxContainer.new()
@@ -281,8 +310,21 @@ func _ready() -> void:
 	scroll.follow_focus=true
 	content.add_child(scroll)
 	list=stack(scroll,6)
-	text_label(content,"J — дневник   ·   T — достижения   ·   Esc — закрыть",12,"#858585")
+	text_label(content,"Tab — навигация   ·   Ctrl+F — поиск   ·   Esc — закрыть",12,"#858585")
 	hide()
+	UI.attach(self)
+
+func resize_shell() -> void:
+	if not is_instance_valid(shell):
+		return
+	# Full HD is a roomy canvas, not a reason to stretch a five-row table
+	# across the entire monitor. At small sizes keep the viewport margins.
+	var w: float=minf(1360.0,maxf(0.0,size.x-68.0))
+	var h: float=minf(920.0,maxf(0.0,size.y-44.0))
+	shell.offset_left=-w*0.5
+	shell.offset_right=w*0.5
+	shell.offset_top=-h*0.5
+	shell.offset_bottom=h*0.5
 
 static func goal_rows(records: Dictionary) -> Array:
 	var done: Dictionary=Progress.completed(records)
@@ -371,6 +413,13 @@ func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samp
 	load_options.clear()
 	select_page(initial_page)
 	show()
+	UI.focus_if_open(self,tabs[page])
+
+func focus_search() -> void:
+	if page!=RECORDS or detail_ex>=0:
+		select_page(RECORDS)
+	if search.is_visible_in_tree():
+		search.grab_focus()
 
 func select_page(value: int) -> void:
 	var prior_page: int=page
@@ -445,9 +494,9 @@ func set_competitors(people: Array) -> void:
 		return
 	compact_board=updated
 	if visible and page==RANKING:
-		rebuild_loads()
+		rebuild_loads(false)
 
-func rebuild_loads() -> void:
+func rebuild_loads(reset_scroll: bool=true) -> void:
 	var board: bool=page==RANKING
 	category.visible=page==ACHIEVEMENTS or (page==RECORDS and detail_ex<0)
 	search.visible=page==RECORDS and detail_ex<0
@@ -465,7 +514,7 @@ func rebuild_loads() -> void:
 		if compact_board.has(ex):
 			load_options.append([0.0,0])
 			load_filter.add_item("Максимальный вес" if ex==6 else "Свой вес")
-	render_rows()
+	render_rows(reset_scroll)
 
 func render_rows(reset_scroll: bool=true) -> void:
 	var old_scroll: int=scroll.scroll_vertical
@@ -481,8 +530,10 @@ func render_rows(reset_scroll: bool=true) -> void:
 		RANKING: render_board()
 	if reset_scroll:
 		scroll.scroll_vertical=0
+		scroll.set_deferred("scroll_vertical",0)
 	else:
 		scroll.set_deferred("scroll_vertical",old_scroll)
+	UI.wire_feedback(self)
 
 func value_caption(ex: int,value: float) -> String:
 	return "%.1f с"%value if ex in Balance.STATICS or ex==9 else "%d повт."%roundi(value)
@@ -538,7 +589,7 @@ func record_line(parent: Node,ex: int,best: Dictionary) -> void:
 	# The entire row is a real focusable button, not only a tiny arrow.
 	var btn:=action(parent,"",open_exercise.bind(ex))
 	btn.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size.y=48
+	btn.custom_minimum_size.y=58
 	btn.tooltip_text=EXERCISES[ex]+" · открыть подробности"
 	btn.add_theme_stylebox_override("normal",style("#181818","#2c2c2c",7,8))
 	var line:=HBoxContainer.new()
@@ -565,9 +616,7 @@ func record_line(parent: Node,ex: int,best: Dictionary) -> void:
 	var value: String="—"
 	if not best.is_empty():
 		value="%.1f кг"%float(best.kg) if ex==6 else value_caption(ex,float(best.value))
-	var result:=text_label(line,value,22)
-	result.autowrap_mode=TextServer.AUTOWRAP_OFF
-	result.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	table_cell(line,value,22,125.0)
 	var arrow:=text_label(line,"›",24,MUTED)
 	arrow.autowrap_mode=TextServer.AUTOWRAP_OFF
 	arrow.custom_minimum_size.x=18
@@ -623,11 +672,9 @@ func render_exercise() -> void:
 	var table:=card(list)
 	var begin: int=clampi(page_offset,0,maxi(0,exercise_rows.size()-1))
 	for row in exercise_rows.slice(begin,begin+PAGE_SIZE):
-		var line:=HBoxContainer.new()
-		table.add_child(line)
-		var caption:=text_label(line,load_caption(ex,float(row.kg),int(row.grip)),15)
-		caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		text_label(line,value_caption(ex,float(row.value)),17)
+		var line:=table_row(table)
+		table_cell(line,load_caption(ex,float(row.kg),int(row.grip)),15,0.0,true)
+		table_cell(line,value_caption(ex,float(row.value)),17,156.0)
 		if row!=exercise_rows[mini(begin+PAGE_SIZE,exercise_rows.size())-1]:
 			table.add_child(HSeparator.new())
 	pager(exercise_rows.size(),begin,func(value: int): page_offset=value; render_rows())
@@ -639,8 +686,7 @@ func pager(total: int,offset: int,callback: Callable) -> void:
 	list.add_child(nav)
 	var prev:=action(nav,"‹ Назад",callback.bind(maxi(0,offset-PAGE_SIZE)))
 	prev.disabled=offset==0
-	var caption:=text_label(nav,"%d–%d из %d"%[offset+1,mini(total,offset+PAGE_SIZE),total],14,MUTED)
-	caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var caption:=table_cell(nav,"%d–%d из %d"%[offset+1,mini(total,offset+PAGE_SIZE),total],14,96.0,true,MUTED)
 	caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	var next:=action(nav,"Далее ›",callback.bind(mini(total-1,offset+PAGE_SIZE)))
 	next.disabled=offset+PAGE_SIZE>=total
@@ -724,11 +770,9 @@ func render_achievements() -> void:
 
 func detail_card(title: String,description: String) -> void:
 	var v:=card(list)
-	var line:=HBoxContainer.new()
-	v.add_child(line)
-	var caption:=text_label(line,title,16)
-	caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	text_label(line,description,15,MUTED)
+	var line:=table_row(v)
+	table_cell(line,title,16,0.0,true)
+	table_cell(line,description,15,230.0,false,MUTED)
 
 func render_board() -> void:
 	var ex: int=rank_exercise.get_selected_id()
@@ -740,6 +784,13 @@ func render_board() -> void:
 		empty_state("Пока нет результатов","Здесь появятся сопоставимые рекорды.")
 		return
 	var table:=card(list)
+	var header:=table_row(table)
+	header.custom_minimum_size.y=30
+	var place_header:=table_cell(header,"№",13,48.0,false,MUTED)
+	place_header.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	table_cell(header,"Спортсмен",13,0.0,true,MUTED)
+	table_cell(header,"Результат",13,156.0,false,MUTED)
+	table.add_child(HSeparator.new())
 	var place: int=0
 	var last: float=-1.0
 	for i in range(ranked.size()):
@@ -753,15 +804,13 @@ func render_board() -> void:
 			continue
 		if i>=BOARD_LIMIT:
 			table.add_child(HSeparator.new())
-		var line:=HBoxContainer.new()
-		table.add_child(line)
-		var rank:=text_label(line,"%02d"%place,15,MUTED)
-		rank.custom_minimum_size.x=38
-		var athlete_name:=text_label(line,str(row.name),17,"#ffffff" if mine else "#dedede")
-		athlete_name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		athlete_name.autowrap_mode=TextServer.AUTOWRAP_OFF
-		athlete_name.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		text_label(line,"%.1f кг"%value if ex==6 else value_caption(ex,value),18)
+		var line:=table_row(table)
+		line.name="RankingRow%d"%i
+		var rank:=table_cell(line,"%02d"%place,15,48.0,false,MUTED)
+		rank.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		table_cell(line,str(row.name),17,0.0,true,"#ffffff" if mine else "#dedede")
+		var result:=table_cell(line,"%.1f кг"%value if ex==6 else value_caption(ex,value),18,156.0)
+		result.name="RankingValue"
 		if i<BOARD_LIMIT-1 and i<ranked.size()-1:
 			table.add_child(HSeparator.new())
 
