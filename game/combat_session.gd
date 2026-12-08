@@ -469,7 +469,7 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 		outcome=defender.receive_finish(attacker.attack_damage(action),attacker.state==Fighter.FINISH)
 		if outcome!="miss":
 			attacker.hits+=1
-			finish_impact(attacker,to,yours,outcome=="ko",collision.point)
+			finish_impact(attacker,to,yours,outcome=="ko",collision.point,Vector3(collision.get("normal",Vector3.UP)),int(collision.get("index",0)))
 	else:
 		var direction: Vector3 = -Vector3(collision.direction)
 		# Glancing contacts transfer less visual momentum; damage is unchanged.
@@ -521,14 +521,14 @@ func finish_contact_point(actor: Node3D) -> Vector3:
 	var shoulder: Vector3=actor.last_pose.get("shoulder",head)
 	return actor.to_global(shoulder.lerp(head,0.72))
 
-func finish_impact(attacker: Fighter,to: Node3D,yours: bool,knockout: bool,point: Vector3) -> void:
+func finish_impact(attacker: Fighter,to: Node3D,yours: bool,knockout: bool,point: Vector3,spray_direction: Vector3,strike_index: int) -> void:
 	var rag=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
 	if rag!=null:
 		rag.impact(Vector3.DOWN,attacker.attack_damage(Fighter.FINISH),true,false,to.to_local(point))
 	fight_audio.play("ko" if knockout else "heavy",point,-5.0,3 if knockout else 2)
 	fight_camera.impact(1.0 if knockout else 0.57,Vector3.DOWN,yours)
 	if is_instance_valid(effects):
-		effects.finish_burst(point,knockout)
+		effects.finish_burst(point,knockout,spray_direction,strike_index)
 
 # Damage is resolved exclusively by the swept collision results.
 # Each strike window is latched once; KO prevents further damage.
