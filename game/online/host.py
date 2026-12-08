@@ -284,7 +284,7 @@ def _clean_motion_base(value: object) -> dict:
     if not isinstance(value, dict):
         return {}
     result = {}
-    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("walk_phase", 0, 1), ("idle_clock", 0, 60), ("walk_style", 0, 7), ("run_style", 0, 4), ("height_cm", 167, 195), ("strength_ratio", 0, 4)):
+    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("walk_phase", 0, 1), ("idle_clock", 0, 60), ("gait_fatigue", 0, 1), ("walk_style", 0, 7), ("run_style", 0, 4), ("height_cm", 167, 195), ("strength_ratio", 0, 4)):
         v = value.get(key)
         if number(v, low, high) and (key != "height_cm" or valid_height(v)):
             result[key] = int(v) if key in ("walk_style", "run_style", "height_cm") else v
@@ -846,6 +846,10 @@ class World:
                     if not isinstance(data, dict):
                         continue
                     kind = data.get("type")
+                    # Reject actions queued for a previous authority epoch.
+                    # Legacy clients omitted epoch; exact-build native clients stamp it.
+                    if kind in ("npc_talk_action","npc_talk_reply","npc_duel_action","npc_duel_reply","npc_social_event") and data.get("epoch", self.npc_epoch) != self.npc_epoch:
+                        continue
                     if kind == "ping":
                         now = time.monotonic()
                         if now - last_ping >= 0.5:

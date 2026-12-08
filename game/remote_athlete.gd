@@ -28,6 +28,8 @@ var remote_blend_duration := 0.085
 var remote_blend_from := Vector3.ZERO
 var remote_blend_yaw := 0.0
 var remote_blend_active := false
+const NPC_SAMPLE_INTERVAL := 0.35
+const PLAYER_SAMPLE_INTERVAL := 0.085
 
 func _ready() -> void:
 	actor = Athlete.new()
@@ -59,15 +61,21 @@ func set_outfit(value: Variant) -> void:
 		actor.anatomical_model.set_outfit(clean)
 
 func set_snapshot(value: Array, id: String) -> void:
+	if value.size()!=19:
+		return
 	var target:=Vector3(float(value[0]),float(value[1]),float(value[2]))
 	var yaw:=float(value[3])
 	if snapshot.is_empty():
 		position=target
 		actor.rotation.y=yaw
+		remote_sample_ms=Time.get_ticks_msec()
+		remote_blend_duration=NPC_SAMPLE_INTERVAL if npc else PLAYER_SAMPLE_INTERVAL
 		remote_blend_active=false
 	elif not (npc and local_npc) and value!=snapshot:
 		var now:=Time.get_ticks_msec()
-		var nominal:=0.17 if npc else 0.085
+		# NPC full checkpoints now arrive every 350ms rather than 170ms.
+		# Match the interpolation horizon to the actual network cadence.
+		var nominal: float=NPC_SAMPLE_INTERVAL if npc else PLAYER_SAMPLE_INTERVAL
 		var interval:=nominal if remote_sample_ms<0 else clampf(float(now-remote_sample_ms)*0.001,nominal*0.6,nominal*1.6)
 		remote_blend_duration=lerpf(remote_blend_duration,interval,0.35)
 		remote_sample_ms=now
@@ -87,6 +95,7 @@ func set_snapshot(value: Array, id: String) -> void:
 
 func set_motion(value: Dictionary) -> void:
 	var prior_phase: Variant = motion.get("walk_phase",null)
+	var prior_idle: Variant=motion.get("idle_clock",null)
 	motion=value
 	if not is_instance_valid(actor):
 		return
@@ -98,8 +107,16 @@ func set_motion(value: Dictionary) -> void:
 		var phase := float(value.walk_phase)
 		if prior_phase==null or not is_equal_approx(float(prior_phase),phase):
 			actor.synchronize_gait_phase(phase,not visual_ready)
-	if value.has("idle_clock"):
-		actor.idle_clock=float(value.idle_clock)
+	if value.has("idle_clock") and (prior_idle==null or not is_equal_approx(float(prior_idle),float(value.idle_clock))):
+		# The game feeds the cached packet repeatedly between new samples.
+		# Do not reset the idle clock on every render/network polling tick.
+		var target_idle: float=fposmod(float(value.idle_clock),60.0)
+		if not visual_ready or prior_idle==null:
+			actor.idle_clock=target_idle
+		else:
+			actor.idle_clock=fposmod(actor.idle_clock+clampf(wrapf(target_idle-actor.idle_clock,-30.0,30.0),-0.18,0.18)*0.4,60.0)
+	if not npc and value.has("gait_fatigue"):
+		actor.set_gait_fatigue(float(value.gait_fatigue))
 	if not npc and value.has("walk_style"):
 		actor.set_walk_style(Athlete.WalkStyle.clean(value.walk_style))
 	if not npc and value.has("run_style"):
@@ -144,7 +161,7 @@ func _process(dt: float) -> void:
 		visual_height = lerpf(visual_height,height_value,factor)
 		# Exact mount endpoints prevent a permanent near-mounted state.
 		visual_mount = settle_channel(visual_mount,blend_value,factor)
-		visual_speed = lerpf(visual_speed,speed_value,1.0 if local_npc or not visual_ready else 1.0-exp(-dt*16.0))
+		visual_speed = settle_channel(visual_speed,speed_value,1.0 if local_npc or not visual_ready else 1.0-exp(-dt*16.0))
 		# Never smooth backwards through a new flight or through a sentinel.
 		visual_air = airborne if airborne<0.0 or visual_air<0.0 or changed or airborne+0.15<visual_air else settle_channel(visual_air,airborne,factor)
 		visual_ex=ex

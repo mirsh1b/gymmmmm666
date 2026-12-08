@@ -152,6 +152,29 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.world.profiles("host")[0],sample(65))
         await host.close()
 
+    async def test_old_epoch_actions_are_not_relabelled(self):
+        host, _ = await self.join("host")
+        guest, _ = await self.join("guest")
+        await host.send_json({"type":"npc_join"})
+        await until(host,"npc_roster")
+        await guest.send_json({"type":"npc_join"})
+        roster = await until(guest,"npc_roster")
+        epoch = roster["epoch"]
+        state = [0,0,0,0,0,0,0,0,1,0,0,0,0,[0]*6,0,-1,0,0,0]
+        await guest.send_json({"type":"state","state":state})
+        await until(host,"state")
+        # A stale and a fresh action arrive in TCP order. Only the fresh
+        # action may reach the authority, even after a role is reused.
+        for value in (epoch-1, epoch):
+            await guest.send_json({"type":"npc_talk_action","action":"keep","id":2,"epoch":value,"line":str(value)})
+        packet = await until(host,"npc_talk_action")
+        self.assertEqual(packet["line"],str(epoch))
+        self.assertEqual(packet["epoch"],epoch)
+        self.assertEqual(clean_motion({"gait_fatigue":.8}),{"gait_fatigue":.8})
+        self.assertEqual(clean_motion({"gait_fatigue":1.1}),{})
+        await guest.close()
+        await host.close()
+
     async def test_heartbeat_roundtrip(self):
         host, response = await self.join("host")
         self.assertEqual(response["type"], "welcome")

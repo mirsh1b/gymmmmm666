@@ -1,5 +1,6 @@
 extends SceneTree
 const Client = preload("res://online_client.gd")
+const Remote = preload("res://remote_athlete.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -89,6 +90,22 @@ func _run() -> void:
 	check(net.rack_stacks[0]==[5],"Old packet cannot roll back rack plates")
 	net.handle_packet({"type":"npc_talk_action","epoch":1,"id":2})
 	check(net.npc_talk_actions.is_empty(),"Old authority command rejected")
+	var command: Dictionary={"type":"npc_duel_reply","recipient":"guest"}
+	check(int(net.stamp_world_command(command).epoch)==2 and not command.has("epoch"),"Outgoing command captures current authority without mutating caller data")
+	var resident:=Remote.new()
+	root.add_child(resident)
+	resident.set_process(false)
+	resident.npc=true
+	resident.set_snapshot([0,0,0,0,0,0,0,0,1,0,0,0,0,[0,0,0,0,0,0],0,-1,1.5,0,0],"npc")
+	check(is_equal_approx(resident.remote_blend_duration,0.35),"NPC interpolates over actual full checkpoint interval")
+	resident.set_motion({"idle_clock":20.0,"walk_phase":0.2})
+	resident.actor.idle_clock=20.15
+	resident.set_motion({"idle_clock":20.0,"walk_phase":0.2})
+	check(is_equal_approx(resident.actor.idle_clock,20.15),"Cached motion packet does not repeatedly rewind idle clock")
+	resident.npc=false
+	resident.set_motion({"gait_fatigue":0.8})
+	check(is_equal_approx(resident.actor.gait_fatigue_target,0.8),"Remote player receives visual fatigue")
+	resident.queue_free()
 	net.arena_slots=[{"token":"stale"},{}]
 	net.arena_replies.append({"slot":0})
 	var now:=Time.get_ticks_msec()

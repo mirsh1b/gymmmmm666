@@ -100,14 +100,15 @@ func connect_to_world(url: String, token: String, version: String) -> void:
 	if not pending_operations.is_empty() and (url!=world_url or token!=key or version!=build):
 		connection_failed.emit("Есть неподтверждённые сохранения другого профиля.")
 		return
-	if save_session.is_empty() or pending_operations.is_empty():
+	var replay: bool=not pending_operations.is_empty() and not resume_role.is_empty()
+	if not replay:
 		save_session=Crypto.new().generate_random_bytes(16).hex_encode()
 		operation=0
+		resume_role=""
 	key = token
 	build = version
 	world_url = url
-	resume_role = ""
-	reconnecting = false
+	reconnecting = replay
 	retries = 0
 	open_socket()
 
@@ -130,13 +131,24 @@ func open_socket() -> void:
 func can_send_snapshot() -> bool:
 	return ready_online and peer.get_ready_state()==WebSocketPeer.STATE_OPEN and peer.get_current_outbound_buffered_amount()<=SNAPSHOT_BACKLOG
 
+const WORLD_COMMANDS = ["npc_talk_action","npc_talk_reply","npc_duel_action","npc_duel_reply","npc_social_event"]
+
+func stamp_world_command(data: Dictionary) -> Dictionary:
+	if str(data.get("type","")) not in WORLD_COMMANDS:
+		return data
+	var packet: Dictionary=data.duplicate()
+	packet.epoch=npc_epoch
+	return packet
+
 func send(data: Dictionary) -> Error:
 	if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return ERR_CONNECTION_ERROR
 	# State snapshots replace older frames; never queue them behind a slow link.
 	if (str(data.get("type","")) in ["state","npc_update"] or (str(data.get("type",""))=="arena_frame" and int(data.get("event",0))==0)) and peer.get_current_outbound_buffered_amount() > SNAPSHOT_BACKLOG:
 		return ERR_BUSY
-	return peer.send_text(JSON.stringify(data))
+	if str(data.get("type","")) in WORLD_COMMANDS and npc_epoch<0:
+		return ERR_UNAVAILABLE
+	return peer.send_text(JSON.stringify(stamp_world_command(data)))
 
 func clear_world() -> void:
 	ready_online = false
