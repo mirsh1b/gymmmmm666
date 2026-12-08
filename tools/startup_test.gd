@@ -36,6 +36,29 @@ func _run() -> void:
 		check(not app.menu.visible, "Menu must hide after successful start")
 		if is_instance_valid(app.game):
 			check(app.game.session_ready, "World and HUD must be initialized")
+			var game = app.game
+			check(game.bench_weight==20.0,"New bench must begin with empty bar")
+			game.athlete.position = Vector3(-3.7,0,1.8)
+			game.refresh_hud()
+			check(game.bench_load_panel.visible,"Plate selector must appear near bench")
+			game.change_bench_plate(0,1)
+			game.change_bench_plate(4,1)
+			game.change_bench_plate(4,1)
+			check(game.bench_weight==90.0,"Two 25 kg plates and four 5 kg plates plus bar")
+			check(game.yard.rack_plates[2].visible and not game.yard.rack_plates[3].visible,"Rack must show exact selected plates")
+			check(int(store.read_slot(0).get("bench_plates",[])[4])==2,"Selected plates must persist")
+			game.toggle_mount()
+			game.mount_blend = 1.0
+			game.athlete.pose(6,0.0,0.0,1.0,game.mass,game.growth)
+			check(game.mass==90.0 and game.athlete.plates[2].visible and not game.athlete.plates[3].visible,"Mounted bar must match selected plates")
+			game.active = true
+			game.change_bench_plate(0,-1)
+			check(game.bench_weight==90.0,"Weight cannot change during a set")
+			game.active = false
+			game.clear_bench_plates()
+			check(game.mass==20.0 and game.bench_weight==20.0,"Remove all returns to empty bar")
+			game.toggle_mount()
+
 			app.game.strength[0] = 45.0
 			app.game.leave_to_menu()
 			for i in range(4):

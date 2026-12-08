@@ -1,6 +1,8 @@
 extends Node3D
 
 const BodyModel = preload("res://body_model.gd")
+const BenchLoad = preload("res://bench_load.gd")
+var bench_plates: Array = []
 var anatomical_model: BodyModel
 # A layered procedural character. All dimensions in metres.
 var parts: Dictionary = {}
@@ -338,7 +340,28 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	var head := shoulder + Vector3(0, 0.22, 0)
 	var hand := Vector3(0, 2.65, 0)
 	var hand_width := float([0.31, 0.50, 0.23][grip])
-	if exercise == 1:
+	if exercise == 0:
+		# Derive dead-hang shoulder height from the real arm lengths.
+		var width: float = 0.192
+		var reach: float = 0.526
+		if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+			anatomical_model.update_growth(muscles)
+			width = absf(anatomical_model.rest_a[2].x)
+			reach = anatomical_model.bone_length(2)+anatomical_model.bone_length(3)
+		var strain: float = clampf(sway,0.0,1.0)
+		var bend: float = smoothstep(0.0,1.0,p)
+		var shoulder_z: float = lerpf(0.105,0.165,bend)+strain*0.018
+		var wrist_z: float = -0.066 if grip==2 else 0.066
+		var bottom_y: float = 2.597-sqrt(maxf(0.0,pow(reach-0.007,2.0)-pow(hand_width-width,2.0)-pow(shoulder_z-wrist_z,2.0)))
+		shoulder = Vector3(0,lerpf(bottom_y,2.53,bend),shoulder_z)
+		var lean: float = lerpf(0.025,0.19,bend)+strain*0.055
+		var axis: Vector3 = Vector3(0,cos(lean),-sin(lean))
+		hip = shoulder-axis*0.475486
+		var knee_bend: float = 0.035+0.07*bend+strain*0.06
+		knee = hip+Vector3(0,-0.43,-knee_bend)
+		ankle = knee+Vector3(0,-0.405,0.11+0.05*bend)
+		head = shoulder+Vector3(0,0.275,-0.045-0.025*bend)
+	elif exercise == 1:
 		# Fixed floor contact and nearly straight shoulder-to-ankle chain.
 		ankle = Vector3(0,0.10,1.54)
 		var shoulder_y: float = 0.23+p*0.34
@@ -374,12 +397,15 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		ankle = knee + axis * 0.42
 		head = shoulder - axis * 0.22
 	elif exercise == 5:
-		hip = Vector3(0, 0.72 + p * 0.46, 0.10)
-		shoulder = hip + Vector3(0, 0.52, -0.20 * (1.0 - p))
-		knee = hip + Vector3(0, -0.35, 0.20)
-		ankle = knee + Vector3(0, -0.30, 0.25)
-		head = shoulder + Vector3(0, 0.22, 0)
-		hand = Vector3(0, 1.23, 0)
+		# Lower with shoulders forward, press to a near-straight support.
+		var press: float = smoothstep(0.0,1.0,p)
+		var tilt: float = lerpf(0.31,0.055,press)+clampf(sway,0.0,1.0)*0.045
+		shoulder = Vector3(0,lerpf(1.405,1.76,press),lerpf(-0.175,0.035,press))
+		hip = shoulder-Vector3(0,cos(tilt),-sin(tilt))*0.475486
+		knee = hip+Vector3(0,-0.40,-0.115)
+		ankle = knee+Vector3(0,-0.335,0.275)
+		head = shoulder+Vector3(0,0.28,-0.035)
+		hand = Vector3(0,1.20,0)
 		hand_width = 0.35
 	elif exercise == 6:
 		hip = Vector3(0, 0.62, 0.42)
@@ -517,7 +543,8 @@ func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: boo
 	weight_label.visible = false
 	if bar.visible:
 		bar.position = hand
-		bar.rotation_degrees.z = 7.0 if failed else 0.0
+		# Both palms and the bar share the same horizontal axis.
+		bar.rotation_degrees.z = 0.0
 		if absf(plate_signature - mass) > 0.01:
 			plate_signature = mass
 			layout_plates(mass)
@@ -533,33 +560,17 @@ func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: boo
 		weight_label.position = hanging.position + Vector3(0, -0.18, 0)
 		weight_label.text = "+%.1f кг" % mass
 
-# Standard plate combinations per side; every 2.5 kg increment changes the stack.
+# Local athlete uses the selected counts; old network snapshots use a
+# total-only fallback.
+func set_bench_plates(counts: Array) -> void:
+	if counts == bench_plates:
+		return
+	bench_plates = counts.duplicate()
+	plate_signature = -1.0
+
 func layout_plates(total: float) -> void:
-	var remaining := maxf(0.0, (total - 20.0) * 0.5)
-	var denominations := [25.0, 20.0, 15.0, 10.0, 5.0, 2.5, 1.25]
-	var colors := [Color("#c34338"), Color("#365caa"), Color("#d3ae3a"), Color("#367c58"), Color("#e0e0d9"), Color("#414951"), Color("#8d9496")]
-	var radii := [0.225, 0.225, 0.20, 0.17, 0.13, 0.095, 0.075]
-	var widths := [0.077, 0.067, 0.054, 0.043, 0.030, 0.022, 0.015]
-	var stack: Array[int] = []
-	for k in range(denominations.size()):
-		while remaining + 0.001 >= float(denominations[k]):
-			stack.append(k)
-			remaining -= float(denominations[k])
-	for side in range(2):
-		var cursor := 0.70
-		for i in range(10):
-			var plate: MeshInstance3D = plates[side * 10 + i]
-			plate.visible = i < stack.size()
-			if plate.visible:
-				var k: int = stack[i]
-				var mesh: CylinderMesh = plate.mesh as CylinderMesh
-				mesh.top_radius = float(radii[k])
-				mesh.bottom_radius = float(radii[k])
-				mesh.height = float(widths[k])
-				var mat: StandardMaterial3D = plate.material_override as StandardMaterial3D
-				mat.albedo_color = colors[k]
-				plate.position.x = (-1.0 if side == 0 else 1.0) * (cursor + mesh.height * 0.5)
-				cursor += mesh.height + 0.004
+	var counts: Array = bench_plates if BenchLoad.valid(bench_plates) and is_equal_approx(BenchLoad.total(bench_plates),total) else BenchLoad.from_total(total)
+	BenchLoad.configure(plates,counts)
 
 func airborne_pose(progress: float, muscles: Array) -> void:
 	motion_mode = 7

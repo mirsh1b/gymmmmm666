@@ -4,7 +4,9 @@ var camera: Camera3D
 var yaw := 0.62
 var target := Vector3(0, 1.65, 0)
 var focus := Vector3(0, 1.65, 0)
+const BenchLoad = preload("res://bench_load.gd")
 var rack_bar: Node3D
+var rack_plates: Array[MeshInstance3D] = []
 var zoom := 4.2
 var scale_position := Vector3(4.5, 0, 3.0)
 var locker_position := Vector3(-5.4,0,4.45)
@@ -97,24 +99,26 @@ func _ready() -> void:
 	rack_bar.position = bench + Vector3(0, 1.29, -0.36)
 	var rod := MeshInstance3D.new()
 	var rod_mesh := CylinderMesh.new()
-	rod_mesh.top_radius = 0.016
-	rod_mesh.bottom_radius = 0.016
-	rod_mesh.height = 2.15
+	rod_mesh.top_radius = 0.014
+	rod_mesh.bottom_radius = 0.014
+	rod_mesh.height = 2.42
 	rod.mesh = rod_mesh
 	rod.rotation_degrees.z = 90
 	rod.material_override = material(Color("#cbd2d5"))
 	rack_bar.add_child(rod)
-	for sign_value in [-1, 1]:
-		var plate := MeshInstance3D.new()
-		var cylinder := CylinderMesh.new()
-		cylinder.top_radius = 0.20
-		cylinder.bottom_radius = 0.20
-		cylinder.height = 0.09
-		plate.mesh = cylinder
-		plate.rotation_degrees.z = 90
-		plate.position.x = sign_value * 0.94
-		plate.material_override = material(Color("#30383d"))
-		rack_bar.add_child(plate)
+	for side in range(2):
+		for n in range(BenchLoad.SLOTS):
+			var plate := MeshInstance3D.new()
+			var cylinder := CylinderMesh.new()
+			cylinder.top_radius = 0.20
+			cylinder.bottom_radius = 0.20
+			cylinder.height = 0.065
+			plate.mesh = cylinder
+			plate.rotation_degrees.z = 90
+			plate.material_override = material(Color("#30383d"))
+			rack_bar.add_child(plate)
+			rack_plates.append(plate)
+	set_bench_plates(BenchLoad.empty())
 	station_label("ТУРНИК", Vector3(0, 3.02, 0))
 	station_label("БРУСЬЯ", Vector3(2.75, 1.85, 0))
 	station_label("ЖИМ ЛЁЖА", bench + Vector3(0, 1.95, -0.4))
@@ -229,6 +233,10 @@ func station_label(value: String, p: Vector3) -> void:
 	l.outline_size = 8
 	add_child(l)
 	l.position = p
+
+func set_bench_plates(counts: Array) -> void:
+	if BenchLoad.valid(counts) and rack_plates.size()==BenchLoad.SLOTS*2:
+		BenchLoad.configure(rack_plates,counts)
 
 func set_bench_active(value: bool) -> void:
 	rack_bar.visible = not value

@@ -1,5 +1,6 @@
 extends SceneTree
 const Athlete = preload("res://athlete.gd")
+const BenchLoad = preload("res://bench_load.gd")
 var failures: int = 0
 var max_length_error: float = 0.0
 var max_grip_error: float = 0.0
@@ -96,6 +97,27 @@ func _run() -> void:
 			a.airborne_pose(float(frame)/30.0,growth)
 			check_rig(a)
 		a.walk(0.0,0.0,growth)
+	# Every legacy weight migrates to a valid exact stack. Equal weights
+	# with different denominations must render the actual selected stack.
+	for units in range(81):
+		var total: float = 20.0+2.5*units
+		var counts: Array = BenchLoad.from_total(total)
+		check(BenchLoad.valid(counts) and is_equal_approx(BenchLoad.total(counts),total),"Invalid weight migration")
+	check(BenchLoad.changed(BenchLoad.empty(),0,-1).is_empty(),"Cannot remove absent plate")
+	var counts: Array = [0,0,0,1,2,0,0]
+	a.set_bench_plates(counts)
+	a.pose(6,0.5,0.0,1.0,60.0,growth)
+	check(a.plates[2].visible and not a.plates[3].visible,"Manual stack must not be greedily regrouped")
+	# Pull-up and dip movement with varying sway and all body morphs.
+	for stage in [0.0,0.5,1.0]:
+		growth = [stage,stage,stage,stage,stage,stage]
+		for exercise in [0,5]:
+			for grip in range(3 if exercise==0 else 1):
+				for frame in range(41):
+					a.pose(exercise,float(frame)/40.0,0.8,1.0,0.0,growth,grip)
+					check_rig(a)
+					for hand in range(2):
+						check(model.last_target_errors[hand]<0.008,"Grip must stay fixed under sway")
 	# Degenerate and unreachable limb goals must clamp without NaN or scaling.
 	for goal in [Vector3.ZERO,Vector3.DOWN*10.0,Vector3.RIGHT*0.01]:
 		var points: PackedVector3Array = model.solve_limb(Vector3.ZERO,goal,Vector3.DOWN,0.26,0.27)

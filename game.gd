@@ -6,6 +6,7 @@ const YardAudio = preload("res://yard_audio.gd")
 const OnlineClient = preload("res://online_client.gd")
 const RemoteAthlete = preload("res://remote_athlete.gd")
 const Athlete = preload("res://athlete.gd")
+const BenchLoad = preload("res://bench_load.gd")
 const HeadAccessories = preload("res://head_accessories.gd")
 const Progression = preload("res://progression.gd")
 const WorkoutPerformance = preload("res://performance.gd")
@@ -26,7 +27,7 @@ const HINTS = [
 	"Пробел — подними ноги. Удерживай усилие; Shift — поправь форму, когда ноги опускаются.",
 	"Пробел — подними прямое тело. Shift — поправь горизонталь. Слабая спина не даст войти в положение.",
 	"Пробел — дожим на брусьях. Shift — стабилизируй корпус.",
-	"Пробел — жми штангу. Отпусти для опускания. Не хватит силы — штанга упадёт на грудь!",
+	"Выбери блины справа до подхода. Пробел — жми; отпусти для опускания.",
 	"Пробел — раскачка. Shift на достаточном разгоне — отпустить турник. Shift в конце вращения — поймать.",
 	"Пробел — мощная раскачка. Shift — отпускание и повторно захват в конце оборота.",
 	"Пробел — держись за перекладину. Если силы или выносливости не хватает, сорвёшься."
@@ -113,7 +114,14 @@ var mounted := false
 var mount_blend := 0.0
 var mount_from := Vector3.ZERO
 var last_e := false
-var bench_weight := 50.0
+var bench_weight := 20.0
+var bench_plates: Array = BenchLoad.empty()
+var bench_load_panel: Control
+var bench_total_label: Label
+var plate_labels: Array[Label] = []
+var plate_add: Array[Button] = []
+var plate_remove: Array[Button] = []
+var plate_clear: Button
 var grip_button: Button
 var interact_button: Button
 var body_label: Label
@@ -180,6 +188,8 @@ func _ready() -> void:
 		walk_pos.x = 1.6
 	athlete.position = walk_pos
 	athlete.anatomical_model.set_hairstyle(hairstyle)
+	athlete.set_bench_plates(bench_plates)
+	yard.set_bench_plates(bench_plates)
 	courtyard_audio = YardAudio.new()
 	add_child(courtyard_audio)
 	build_hud()
@@ -430,7 +440,7 @@ func mount_here() -> void:
 	athlete.rotation = Vector3.ZERO
 	reset_set()
 	mass = bench_weight if exercise == 6 else mass
-	yard.set_bench_active(exercise == 6)
+	yard.set_bench_active(false)
 	message = "Занимаешь исходное положение."
 
 func toggle_mount() -> void:
@@ -621,6 +631,8 @@ func _physics_process(delta: float) -> void:
 			if mass > 0.0:
 				courtyard_audio.play_at("metal", athlete.position + Vector3(0,0.8,0), -14.0)
 		var blend := smoothstep(0.0, 1.0, mount_blend)
+		if exercise == 6:
+			yard.set_bench_active(blend>=0.98)
 		var destination: Vector3 = floor_position if station == 1 else STATIONS[exercise]
 		athlete.position = mount_from.lerp(destination, blend)
 		yard.target = athlete.position + Vector3(0, 0.95 if exercise in [1,6] else 1.65, 0)
@@ -943,24 +955,49 @@ func weight_available() -> bool:
 	return exercise in [1,5,6] or (exercise < 7 and bool(mastered[exercise]))
 
 func change_weight(direction: int) -> void:
-	if not mounted or exercise >= 7:
+	if not mounted or exercise >= 7 or exercise == 6:
 		return
 	if not weight_available():
 		message = "Сначала освой упражнение без веса."
 		return
 	finish_set()
-	if exercise == 6:
-		bench_weight = clampf(bench_weight + direction * 2.5, 20.0, 220.0)
-		mass = bench_weight
-	else:
-		mass = clampf(mass + direction * 2.5, 0.0, 30.0)
+	mass = clampf(mass + direction * 2.5, 0.0, 30.0)
 	courtyard_audio.play_at("metal", athlete.position + Vector3(0,0.8,0), -9.0)
 	refresh_hud()
+
+func bench_load_allowed() -> bool:
+	if not is_instance_valid(athlete) or wardrobe_open or tree_panel.visible or record_book.visible or death_time>0.0 or slip_time>0.0:
+		return false
+	if mounted:
+		return exercise==6 and mount_blend>=1.0 and not active and not failed
+	return nearest_station()==6
+
+func set_bench_load(counts: Array) -> void:
+	if not bench_load_allowed() or not BenchLoad.valid(counts) or counts==bench_plates:
+		return
+	bench_plates = counts.duplicate()
+	bench_weight = BenchLoad.total(bench_plates)
+	if mounted and exercise==6:
+		mass = bench_weight
+	athlete.set_bench_plates(bench_plates)
+	yard.set_bench_plates(bench_plates)
+	courtyard_audio.play_at("metal",STATIONS[6]+Vector3(0,1.29,-0.36),-8.0)
+	message = "Штанга: %.1f кг. Блины на обеих сторонах." % bench_weight
+	save_game()
+	refresh_hud()
+
+func change_bench_plate(index: int, delta: int) -> void:
+	var next: Array = BenchLoad.changed(bench_plates,index,delta)
+	if not next.is_empty():
+		set_bench_load(next)
+
+func clear_bench_plates() -> void:
+	set_bench_load(BenchLoad.empty())
 
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 6, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
+	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_plates, "version": 6, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -994,7 +1031,9 @@ func load_game() -> void:
 				recent_dose[i] = clampf(float(saved_dose[i]), 0.0, 48.0)
 		recent_grip = clampf(float(data.get("recent_grip", 0.0)), 0.0, 48.0)
 		recent_power = clampf(float(data.get("recent_power", 0.0)), 0.0, 48.0)
-		bench_weight = clampf(float(data.get("bench_weight", 50.0)), 20.0, 220.0)
+		var saved_plates: Variant = data.get("bench_plates",null)
+		bench_plates = saved_plates.duplicate() if BenchLoad.valid(saved_plates) else BenchLoad.from_total(float(data.get("bench_weight",20.0)))
+		bench_weight = BenchLoad.total(bench_plates)
 		if data.get("mastered", []) is Array:
 			for i in range(mini(10, data.get("mastered", []).size())):
 				mastered[i] = bool(data["mastered"][i])
@@ -1200,6 +1239,7 @@ func build_hud() -> void:
 	floor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label(bottom, "Слот %02d · WASD · Shift — бег · E — снаряд / шкафчик · F — отжимания · Esc — меню" % (slot_index + 1), 12)
+	build_bench_load(root)
 	build_wardrobe(root)
 	if is_instance_valid(online_connection):
 		online_label = label(bottom, "ОНЛАЙН • Подключение", 13)
@@ -1213,6 +1253,37 @@ func build_hud() -> void:
 	build_tree(root)
 	record_book = RecordBook.new()
 	root.add_child(record_book)
+
+func build_bench_load(root: Control) -> void:
+	var content: VBoxContainer = panel(root,Vector4(1,0,1,0),Vector4(-278,16,-16,16))
+	bench_load_panel = content.get_parent() as Control
+	label(content,"ШТАНГА / БЛИНЫ",19)
+	bench_total_label = label(content,"20 кг",24)
+	label(content,"Гриф 20 кг · пары блинов",13)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation",5)
+	grid.add_theme_constant_override("v_separation",4)
+	content.add_child(grid)
+	for i in range(BenchLoad.SIZES.size()):
+		plate_remove.append(button(grid,"−",change_bench_plate.bind(i,-1)))
+		var line: Label = label(grid,"",15)
+		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		plate_labels.append(line)
+		plate_add.append(button(grid,"+",change_bench_plate.bind(i,1)))
+	plate_clear = button(content,"Снять все блины",clear_bench_plates)
+	label(content,"До 220 кг · до 10 блинов на сторону.\nМеняй вес до начала подхода.",12)
+	bench_load_panel.hide()
+
+func refresh_bench_load() -> void:
+	var allowed: bool = bench_load_allowed()
+	bench_load_panel.visible = not wardrobe_open and not tree_panel.visible and not record_book.visible and death_time<=0.0 and ((mounted and exercise==6) or (not mounted and nearest_station()==6))
+	bench_total_label.text = "%.2f кг" % bench_weight
+	for i in range(BenchLoad.SIZES.size()):
+		plate_labels[i].text = "%s кг × %d" % [str(BenchLoad.SIZES[i]),int(bench_plates[i])]
+		plate_add[i].disabled = not allowed or BenchLoad.changed(bench_plates,i,1).is_empty()
+		plate_remove[i].disabled = not allowed or int(bench_plates[i])==0
+	plate_clear.disabled = not allowed or bench_weight<=20.0
 
 func toggle_record_book() -> void:
 	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0:
@@ -1318,7 +1389,8 @@ func refresh_hud() -> void:
 	counter.visible = mounted
 	effort_controls.visible = mounted and death_time <= 0.0
 	free_controls.visible = not mounted and death_time <= 0.0 and slip_time <= 0.0
-	weight_row.visible = exercise < 7
+	weight_row.visible = exercise < 7 and exercise != 6
+	refresh_bench_load()
 	floor_button.visible = not mounted and death_time <= 0.0
 	rest_button.visible = not mounted and death_time <= 0.0
 	respawn_text.visible = death_time > 0.0
