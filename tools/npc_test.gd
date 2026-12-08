@@ -177,6 +177,26 @@ func _run() -> void:
 	check(match_crowd.duel.phase=="done" and match_crowd.duel.player_score==4.0,"Player score is attempt, not record")
 	check(not match_crowd.submit_duel_player(6,50.0,0,99,0.0),"Cannot submit twice")
 	check(Crowd.score(4,0,3.29)==3.2,"Continuous hold score")
+	check(float(match_crowd.profiles[0].relations.solo.wins)==1.0,"Duel result updates memory exactly once")
+	match_crowd.duel.clear()
+	var visitor: Dictionary=match_crowd.agents[1]
+	visitor.phase="rest"
+	visitor.visit_left=0.0
+	check(match_crowd.begin_social(1) and visitor.social_kind=="leave","Visit expiry routes NPC home")
+	visitor.path=[]
+	match_crowd.social_tick(1,0.02,[])
+	check(visitor.away and visitor.phase=="away","NPC leaves courtyard")
+	visitor.timer=0.0
+	match_crowd.social_tick(1,0.02,[])
+	check(not visitor.away and visitor.social_kind=="arrive","NPC returns after absence")
+	visitor.phase="social"
+	visitor.social_kind="water"
+	visitor.social_time=1.0
+	var social_checkpoint: Array=JSON.parse_string(JSON.stringify(match_crowd.checkpoint_data()))
+	var next_crowd := Crowd.new()
+	next_crowd.become_authority(match_crowd.profiles,social_checkpoint)
+	check(next_crowd.agents[1].social_kind=="water" and is_equal_approx(float(next_crowd.agents[1].social_time),1.0),"Social activity survives handoff")
+	next_crowd.free()
 	match_crowd.free()
 	var info := Info.new()
 	root.add_child(info)

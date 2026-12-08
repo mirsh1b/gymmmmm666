@@ -26,6 +26,7 @@ const ADVICE = [
 ]
 const SPECIALTIES = [[1,9,0,5,10],[0,2,7,8,4,10,11,12,13,17,18,19],[6,5,1],[1,5,0,6,14,15],[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]]
 signal duel_requested(id: int,ex: int,kg: float)
+signal shared_requested(id: int,ex: int,kg: float)
 signal watch_requested(id: int)
 var bench_input: SpinBox
 var target_id := -1
@@ -137,6 +138,8 @@ func _ready() -> void:
 	for topic in TOPICS:
 		make_button(choices,str(topic[1]),ask.bind(str(topic[0])))
 	make_button(choices,"Смотреть тренировку [V]",func(): watch_requested.emit(target_id))
+	make_button(choices,"Совместный подход · подтягивания",func(): shared_requested.emit(target_id,0,0.0))
+	make_button(choices,"Совместный подход · передний вис",func(): shared_requested.emit(target_id,4,0.0))
 	choices.add_child(HSeparator.new())
 	make_label(choices,"СОРЕВНОВАНИЯ",12,Color("#a3a3a3"))
 	make_button(choices,"Подтягивания",func(): duel_requested.emit(target_id,0,0.0))
@@ -153,6 +156,7 @@ func _ready() -> void:
 	bench_input.custom_minimum_size.x=96.0
 	bench_row.add_child(bench_input)
 	make_button(choices,"Жим на повторы",func(): duel_requested.emit(target_id,6,bench_input.value))
+	make_button(choices,"Совместный подход · жим",func(): shared_requested.emit(target_id,6,bench_input.value))
 	body.add_child(HSeparator.new())
 	make_label(body,"Парк продолжает жить во время разговора. Результаты основаны на данных NPC.",12,Color("#999999"))
 	hide()
@@ -188,7 +192,9 @@ func ask(topic: String) -> void:
 	current_topic=topic
 	response.text=answer(p,state,player_records,topic,chat_index)
 	var social=preload("res://npc_social.gd")
-	if topic=="goal":
+	if topic=="hello" and float(data.get("relation",{}).get("meetings",0))>1.0:
+		response.text="Снова привет! "+response.text
+	elif topic=="goal":
 		response.text="Моя цель: "+str(data.get("goal",social.goal_text(p)))+". Тренируюсь под неё, когда хватает сил."
 	elif topic=="personality":
 		response.text=str(social.CHARACTERS[role])+". "+str(social.HABITS[role])+"."
@@ -196,7 +202,7 @@ func ask(topic: String) -> void:
 		var rel: Dictionary=data.get("relation",{})
 		response.text="Доверие: %d/100 · Уважение: %d/100 · Соперничество: %d/100\nВстреч: %d · Совместных подходов: %d\nТвои победы: %d · Поражения: %d · Ничьи: %d" % [int(rel.get("trust",0)),int(rel.get("respect",0)),int(rel.get("rivalry",0)),int(rel.get("meetings",0)),int(rel.get("shared",0)),int(rel.get("wins",0)),int(rel.get("losses",0)),int(rel.get("draws",0))]
 	elif topic=="together":
-		response.text="Давай по очереди сделаем настоящий подход. Выбери упражнение в разделе соревнований."
+		response.text="Давай по очереди сделаем подход без победителя. Я попробую 5 повторений или 6 секунд виса. Выбери совместный подход справа."
 	var activity_data: Dictionary=data.get("social",{})
 	if str(activity_data.get("phase","")) in ["social","social_walk"]:
 		subtitle.text=str(Train.STYLES[role])+" · "+social.activity_label(str(activity_data.get("social_kind","")))
