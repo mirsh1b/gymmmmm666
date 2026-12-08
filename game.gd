@@ -3,6 +3,7 @@ signal return_to_menu
 
 const Yard = preload("res://yard.gd")
 const YardAudio = preload("res://yard_audio.gd")
+const MovementGuard = preload("res://movement_guard.gd")
 const OnlineClient = preload("res://online_client.gd")
 const RemoteAthlete = preload("res://remote_athlete.gd")
 const NPCCrowd = preload("res://npc_crowd.gd")
@@ -285,6 +286,7 @@ func _ready() -> void:
 	league_menu = LeagueMenu.new()
 	hud_root.add_child(league_menu)
 	league_menu.setup(self)
+	league_menu.visibility_changed.connect(sync_hud_visibility)
 	if not fight_league.pending.is_empty():
 		fight_league.recover_interrupted(combat.roster())
 		save_game()
@@ -653,12 +655,9 @@ func walk_step(dt: float) -> void:
 	speed = Athlete.locomotion_speed(speed,target_speed,dt)
 	if speed>0.001:
 		var direction: Vector3 = Vector3.FORWARD.rotated(Vector3.UP,athlete.rotation.y)
-		var candidate: Vector3 = yard.park.constrain(athlete.position+direction*speed*dt)
-		if not walk_blocked(candidate):
-			speed = athlete.position.distance_to(candidate)/maxf(dt,0.00001)
-			athlete.position = candidate
-		else:
-			speed = 0.0
+		var candidate: Vector3=MovementGuard.move(athlete.position,direction*speed*dt,walk_blocked,yard.park.constrain)
+		speed=athlete.position.distance_to(candidate)/maxf(dt,0.00001)
+		athlete.position=candidate
 	net_walk_speed = speed
 	if speed > 0.0:
 		preview_stage = -1
@@ -755,7 +754,7 @@ func _process(delta: float) -> void:
 	var airborne := -1.0
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
-	var walking := net_walk_speed if not combat.active and not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not visual_settings.visible and not npc_dialogue.visible and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
+	var walking := net_walk_speed if not combat.active and not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not visual_settings.visible and not npc_dialogue.visible and not (is_instance_valid(league_menu) and league_menu.visible) and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
 	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock}, "state": [
 		p.x, p.y, p.z, wrapf(combat.network_yaw(), -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
@@ -780,6 +779,8 @@ func _physics_process(delta: float) -> void:
 		slip_step(delta)
 		return
 	if wardrobe_open:
+		net_walk_speed=0.0
+		previous_control=Input.is_physical_key_pressed(KEY_SHIFT)
 		var e_wardrobe: bool = Input.is_physical_key_pressed(KEY_E)
 		if e_wardrobe and not last_e:
 			close_wardrobe(false)
@@ -803,6 +804,9 @@ func _physics_process(delta: float) -> void:
 		recover_step(delta)
 		return
 	if visual_settings.visible:
+		net_walk_speed=0.0
+		previous_control=Input.is_physical_key_pressed(KEY_SHIFT)
+		athlete.walk(delta,0.0,growth)
 		last_e = Input.is_physical_key_pressed(KEY_E)
 		last_f = Input.is_physical_key_pressed(KEY_F)
 		last_f2 = Input.is_physical_key_pressed(KEY_F2)
@@ -819,6 +823,9 @@ func _physics_process(delta: float) -> void:
 		toggle_tree()
 	last_t = t
 	if tree_panel.visible or record_book.visible:
+		net_walk_speed=0.0
+		previous_control=Input.is_physical_key_pressed(KEY_SHIFT)
+		athlete.walk(delta,0.0,growth)
 		last_e = Input.is_physical_key_pressed(KEY_E)
 		last_f = Input.is_physical_key_pressed(KEY_F)
 		last_f2 = Input.is_physical_key_pressed(KEY_F2)
@@ -1270,11 +1277,12 @@ func finish_set() -> void:
 					highest = float(fatigue[i])
 					first_tired = i
 		# Only credited repetitions / valid holds can improve these attributes.
-		grip_strength += Balance.attribute_gain(grip_strength, WorkoutPerformance.BASE_GRIP, earned_grip, 0.14, 50.0)
-		grip_endurance += Balance.attribute_gain(grip_endurance, WorkoutPerformance.BASE_GRIP_ENDURANCE, earned_grip, 0.12, 45.0)
-		explosive_power += Balance.attribute_gain(explosive_power, WorkoutPerformance.BASE_POWER, earned_power, 0.13, 35.0)
+		grip_strength = minf(1000.0,grip_strength + Balance.attribute_gain(grip_strength, WorkoutPerformance.BASE_GRIP, earned_grip, 0.14, 50.0))
+		grip_endurance = minf(1000.0,grip_endurance + Balance.attribute_gain(grip_endurance, WorkoutPerformance.BASE_GRIP_ENDURANCE, earned_grip, 0.12, 45.0))
+		explosive_power = minf(1000.0,explosive_power + Balance.attribute_gain(explosive_power, WorkoutPerformance.BASE_POWER, earned_power, 0.13, 35.0))
 		var limiting: String = "Хват" if uses_grip() and WorkoutPerformance.grip_ratio(grip_strength, grip_fatigue, grip_load()) < 1.05 else (str(MUSCLES[first_tired]) if first_tired >= 0 else "нет")
-		load_label.text = "Последний подход · лимит: " + limiting
+		if is_instance_valid(load_label):
+			load_label.text = "Последний подход · лимит: " + limiting
 		message = "Подход завершён. Прогресс сохранён." if reps > 0 or best_hold >= 2.0 else "Нет чистых повторов / удержания 2 с — только усталость."
 		capture_progress(set_record_before>=0.0)
 	reset_set()
@@ -1405,7 +1413,11 @@ func load_game() -> void:
 	if not data.is_empty():
 		for key in ["strength", "endurance", "fatigue", "growth"]:
 			if data.has(key) and data[key] is Array and data[key].size() == 6:
-				set(key, data[key])
+				var values: Array=data[key].duplicate()
+				if key in ["fatigue","growth"]:
+					for i in range(6):
+						values[i]=clampf(float(values[i]),0.0,1.0 if key=="growth" else 100.0)
+				set(key,values)
 		if data.get("records", {}) is Dictionary:
 			records = data.get("records", {})
 		record_details = RecordBook.clean_details(data.get("record_details",{}))
@@ -1513,6 +1525,29 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_U and not combat.active:
 		open_league()
 		get_viewport().set_input_as_handled()
+		return
+	# Active modals own keyboard/mouse input; B/G/V/R must not mutate
+	# the world while a settings, journal or achievement screen is open.
+	if visual_settings.visible:
+		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_F3 or event.keycode==KEY_ESCAPE):
+			toggle_visual_settings()
+			get_viewport().set_input_as_handled()
+		return
+	if record_book.visible or tree_panel.visible:
+		if event is InputEventKey and event.pressed and not event.echo:
+			match event.physical_keycode:
+				KEY_J: toggle_record_book()
+				KEY_T: toggle_tree()
+				KEY_F3: toggle_visual_settings()
+				_:
+					if event.keycode==KEY_ESCAPE:
+						record_book.hide()
+						tree_panel.hide()
+last_j=Input.is_physical_key_pressed(KEY_J)
+			last_t=Input.is_physical_key_pressed(KEY_T)
+			# Consume handled keyboard shortcuts but allow focused UI keys.
+			if event.physical_keycode in [KEY_J,KEY_T,KEY_F3] or event.keycode==KEY_ESCAPE:
+				get_viewport().set_input_as_handled()
 		return
 	if is_instance_valid(combat) and combat.handle_input(event):
 		get_viewport().set_input_as_handled()
@@ -1836,7 +1871,10 @@ func sync_hud_visibility() -> void:
 	record_popup.visible = not modal and record_popup_time > 0.0
 	if modal or mounted or not alive:
 		npc_info.hide()
+	if is_instance_valid(yard):
+		yard.camera_input_blocked=modal and not wardrobe_open
 	if modal:
+		net_walk_speed=0.0
 		effort_touch = false
 		control_touch = false
 
