@@ -237,8 +237,12 @@ func _ready() -> void:
 	var page_heading:=HBoxContainer.new()
 	content.add_child(page_heading)
 	page_title=text_label(page_heading,"",21)
-	page_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	page_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	summary=text_label(page_heading,"",13,MUTED)
+	summary.autowrap_mode=TextServer.AUTOWRAP_OFF
+	summary.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	summary.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	summary.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	summary.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	toolbar=HFlowContainer.new()
 	toolbar.add_theme_constant_override("h_separation",8)

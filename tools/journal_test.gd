@@ -31,7 +31,10 @@ func _run() -> void:
 	book.change_search("жим лёжа")
 	check(book.list.get_child_count()==1,"Specific exercise search")
 	book.change_search("")
-	(book.list.get_child(3) as Button).pressed.emit()
+	for row_button in book.list.get_children():
+		if row_button is Button and row_button.tooltip_text.begins_with("Жим лёжа"):
+			row_button.pressed.emit()
+			break
 	check(book.detail_ex==6,"Whole record row opens bench details")
 	book.open_exercise(6)
 	check(book.detail_ex==6 and book.by_ex[6].size()>12,"All weight variants retained")
@@ -60,9 +63,9 @@ func _run() -> void:
 			book.select_page(page)
 			for i in range(3):
 				await process_frame
-			check(book.get_global_rect().grow(2).encloses(book.shell.get_global_rect()),"Journal fits viewport")
+			check(book.get_global_rect().grow(2).encloses(book.shell.get_global_rect()),"Journal fits viewport %s shell=%s bounds=%s"%[str(resolution),str(book.shell.get_global_rect()),str(book.get_global_rect())])
 			check(book.shell.get_global_rect().grow(2).encloses(book.scroll.get_global_rect()),"Scroll fits shell")
-			check(book.scroll.size.y>100.0,"Readable content region")
+			check(book.scroll.size.y>100.0,"Readable content region %s page=%d scroll=%s"%[str(resolution),page,str(book.scroll.size)])
 	book.hide()
 	check(records==before,"Journal never mutates records")
 	book.open_book({}, {}, [], [], [])
