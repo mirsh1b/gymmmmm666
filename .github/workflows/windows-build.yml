@@ -45,7 +45,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pyinstaller --noconfirm --clean --onefile --console --name DvorUpdater tools/windows_updater.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dist/DvorUpdater.exe --help
+          & (Resolve-Path dist/DvorUpdater.exe).Path --help
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
@@ -75,7 +75,7 @@ jobs:
           Godot_v4.4.1-stable_linux.x86_64 --headless --path . --check-only --script res://online_client.gd
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
-          for script in pc_local_host_test desktop_connection_test desktop_test startup_test graphics_test desktop_physics_test visual_audio_test; do
+          for script in pc_local_host_test desktop_connection_test desktop_update_test desktop_test startup_test graphics_test desktop_physics_test visual_audio_test; do
             timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log" || exit 1
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$script.log"; then exit 1; fi
           done
@@ -157,7 +157,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="dvor-win-${GITHUB_RUN_NUMBER}-${GITHUB_SHA}"
-          latest="$(gh release view --json tagName --jq .tagName 2>/dev/null || true)"
+          latest="$(gh release list --limit 100 --json tagName,isDraft,isPrerelease --jq '[.[] | select(.isDraft == false and .isPrerelease == false) | .tagName | select(test("^dvor-win-[0-9]+-[a-f0-9]{40}$"))] | sort_by(split("-")[2]|tonumber) | last // ""')"
           if [[ "$latest" =~ ^dvor-win-([0-9]+)-[a-f0-9]{40}$ ]] && (( BASH_REMATCH[1] >= GITHUB_RUN_NUMBER )); then
             echo "Same or newer release already published: $latest"
             exit 0
