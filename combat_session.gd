@@ -620,7 +620,11 @@ func commit_result(outcome: String, method: String) -> void:
 		note += " · %+d ELO" % int(update.delta)
 		if not update.awards.is_empty():
 			note += " · Награда: "+str(update.awards.back())
-		if match_mode=="cup" and game.fight_league.tournament.status=="champion":
+		var champion: bool=match_mode=="cup" and game.fight_league.tournament.status=="champion"
+		var cash: int=game.economy.award_bout(match_mode,outcome,method,int(update.delta),champion)
+		if cash>0:
+			note += " · +%d ₽" % cash
+		if champion:
 			result="ЧЕМПИОН РАЙОНА"
 	game.save_game()
 

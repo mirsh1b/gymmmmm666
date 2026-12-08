@@ -46,6 +46,11 @@ var walk_style_description: Label
 var walk_style_preview: WalkPreview
 const HeadAccessories = preload("res://head_accessories.gd")
 const Cosmetics = preload("res://cosmetic_catalog.gd")
+const Economy = preload("res://economy.gd")
+var economy := Economy.new()
+var wallet_label: Label
+var recovery_shop_button: Button
+var wardrobe_wallet: Label
 const Progression = preload("res://progression.gd")
 const WorkoutPerformance = preload("res://performance.gd")
 const Balance = preload("res://training_balance.gd")
@@ -1399,6 +1404,11 @@ func finish_set() -> void:
 		if is_instance_valid(load_label):
 			load_label.text = "Последний подход · лимит: " + limiting
 		message = "Подход завершён. Прогресс сохранён." if reps > 0 or best_hold >= 2.0 else "Нет чистых повторов / удержания 2 с — только усталость."
+		var reward := economy.award_training(total_training,set_quality_units,exercise==9 or exercise in Balance.STATICS)
+		if set_record_before>=0.0:
+			reward += economy.award_achievements(records)
+		if reward>0:
+			message += " · +%d ₽" % reward
 		capture_progress(set_record_before>=0.0)
 	reset_set()
 	save_game()
@@ -1449,6 +1459,31 @@ func rest() -> void:
 		resting = not resting and max_fatigue() > 0.0
 	message = "Отдых начат." if resting else "Отдых остановлен." if max_fatigue() > 0.0 else "Мышцы уже восстановлены."
 	save_game()
+	refresh_hud()
+
+func can_buy_recovery() -> bool:
+	return not mounted and not modal_ui_open() and not combat.active and watch_id<0 and death_time<=0.0 and slip_time<=0.0 and not npc_crowd.duel_active() and max_fatigue()>=30.0 and economy.balance>=Economy.RECOVERY_PRICE
+
+func buy_recovery() -> void:
+	if not can_buy_recovery():
+		return
+	var before := economy.snapshot()
+	var old_fatigue := fatigue.duplicate()
+	var old_grip := grip_fatigue
+	var old_power := power_fatigue
+	if not economy.spend(Economy.RECOVERY_PRICE):
+		return
+	for i in range(6):
+		fatigue[i]=maxf(0.0,float(fatigue[i])-Economy.RECOVERY_POINTS)
+	grip_fatigue=maxf(0.0,grip_fatigue-Economy.RECOVERY_POINTS)
+	power_fatigue=maxf(0.0,power_fatigue-Economy.RECOVERY_POINTS)
+	if not save_game():
+		economy.restore(before,records,outfit,total_training)
+		fatigue=old_fatigue
+		grip_fatigue=old_grip
+		power_fatigue=old_power
+	else:
+		message="Спортивное восстановление · −%d ₽" % Economy.RECOVERY_PRICE
 	refresh_hud()
 
 func choose(index: int) -> void:
@@ -1516,7 +1551,7 @@ func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
 	physique=Physique.clean(physique,growth)
-	var snapshot := {"physique":physique,"height_cm":height_cm,"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "walk_style":walk_style_id,"run_style":run_style_id, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue, "fight_league": fight_league.snapshot(),"face_damage":face_damage.duplicate()}
+	var snapshot := {"physique":physique,"height_cm":height_cm,"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "walk_style":walk_style_id,"run_style":run_style_id, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue, "fight_league": fight_league.snapshot(),"economy":economy.snapshot(),"face_damage":face_damage.duplicate()}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1582,6 +1617,7 @@ func load_game() -> void:
 		for key in records.keys():
 			if str(key).begins_with("0:") and str(key).split(":").size() == 2 and not records.has(str(key) + ":0"):
 				records[str(key) + ":0"] = records[key]
+	economy.restore(data.get("economy",null),records,outfit,total_training)
 	physique=Physique.clean(data.get("physique",{}),growth)
 
 func leave_to_menu() -> void:
@@ -2178,6 +2214,8 @@ func build_hud() -> void:
 	free_controls = free_row
 	floor_button = button(free_row, "[F] Пол", start_floor)
 	rest_button = button(free_row, "Отдых", rest)
+	recovery_shop_button=button(free_row,"Восстановление · %d ₽" % Economy.RECOVERY_PRICE,buy_recovery)
+	recovery_shop_button.tooltip_text="Снижает усталость мышц, хвата и взрывной силы на 60 пунктов. Обычный отдых бесплатный."
 	wardrobe_open_button = button(free_row,"Шкафчик [E]",open_wardrobe)
 	var book_button := button(free_row, "[J] Дневник", toggle_record_book)
 	button(free_row,"Арена [U]",open_league)
@@ -2193,6 +2231,8 @@ func build_hud() -> void:
 	hud_top.add_theme_constant_override("separation",6)
 	var tool_content := panel(hud_top, Vector4.ZERO, Vector4.ZERO)
 	hud_tools = tool_content.get_parent() as Control
+	wallet_label=label(tool_content,"",14)
+	wallet_label.tooltip_text="Доход: чистые подходы, достижения, рейтинговые победы и кубки."
 	var visual_row := HFlowContainer.new()
 	visual_row.add_theme_constant_override("h_separation",5)
 	visual_row.add_theme_constant_override("v_separation",5)
@@ -2499,6 +2539,10 @@ func toggle_tree() -> void:
 
 
 func refresh_hud() -> void:
+	if is_instance_valid(wallet_label):
+		wallet_label.text="КОШЕЛЁК · %d ₽" % economy.balance
+	if is_instance_valid(recovery_shop_button) and is_instance_valid(combat) and is_instance_valid(npc_crowd):
+		recovery_shop_button.disabled=not can_buy_recovery()
 	var record := float(records.get(record_key(), 0.0))
 	if exercise not in Balance.STATICS and exercise != 9:
 		counter.text = "%s  ·  %d повт.  /  рекорд %d" % [NAMES[exercise], reps, roundi(record)]
@@ -2726,7 +2770,8 @@ func build_wardrobe(root: Control) -> void:
 	wardrobe_panel = wardrobe_shell.get_parent() as Control
 	var menu := hud_scroll(wardrobe_shell)
 	label(menu,"ШКАФЧИК",23)
-	label(menu,"ВНЕШНОСТЬ  /  НАГРАДЫ",12)
+	label(menu,"ВНЕШНОСТЬ  /  МАГАЗИН  /  НАГРАДЫ",12)
+	wardrobe_wallet=label(menu,"",16)
 	label(menu,"Открытый торс · одежда и аксессуары",12)
 	wardrobe_title = label(menu,"Причёска",14)
 	hair_select = OptionButton.new()
@@ -2759,9 +2804,9 @@ func build_wardrobe(root: Control) -> void:
 	outfit_note = label(menu,"",13)
 	button(menu,"Камера: лицо / полный рост",toggle_wardrobe_camera)
 	label(menu,"ПКМ — поворот · Колесо — зум",12)
-	button(menu,"Сохранить образ",close_wardrobe.bind(true))
+	button(menu,"Сохранить образ / купить",close_wardrobe.bind(true))
 	button(menu,"Отмена [Esc]",close_wardrobe.bind(false))
-	label(menu,"Награды открываются за рекорды. Не влияют на силу.",12)
+	label(menu,"Награды за рекорды бесплатны. Ценники — покупка навсегда при сохранении образа; примерка бесплатна.",12)
 	wardrobe_panel.hide()
 
 func refresh_outfit_options() -> void:
@@ -2771,7 +2816,13 @@ func refresh_outfit_options() -> void:
 		choice.clear()
 		for item in range(Cosmetics.item_count(category)):
 			var allowed := Cosmetics.available(category,item,done)
-			choice.add_item(str(Cosmetics.ITEMS[category][item]) if allowed else "🔒 " + str(Cosmetics.ITEMS[category][item]) + " · " + Cosmetics.condition(category,item),item)
+			var title := str(Cosmetics.ITEMS[category][item])
+			var price := economy.item_price(category,item)
+			if not allowed:
+				title = "🔒 " + title + " · " + Cosmetics.condition(category,item)
+			elif price>0:
+				title += " · %d ₽" % price
+			choice.add_item(title,item)
 			choice.set_item_disabled(item,not allowed)
 		choice.select(int(outfit_preview[category]))
 
@@ -2780,7 +2831,11 @@ func select_outfit_item(item: int, category: int) -> void:
 		return
 	outfit_preview[category] = item
 	athlete.anatomical_model.set_outfit(outfit_preview)
-	outfit_note.text = str(Cosmetics.ITEMS[category][item]) + " · " + Cosmetics.condition(category,item)
+	outfit_note.text = str(Cosmetics.ITEMS[category][item]) + " · " + ("Покупка при сохранении" if economy.item_price(category,item)>0 else Cosmetics.condition(category,item))
+	refresh_wardrobe_wallet()
+
+func refresh_wardrobe_wallet() -> void:
+	wardrobe_wallet.text="Баланс: %d ₽ · к оплате: %d ₽" % [economy.balance,economy.outfit_cost(outfit_preview)]
 
 func toggle_wardrobe_camera() -> void:
 	if not wardrobe_open:
@@ -2808,6 +2863,7 @@ func open_wardrobe() -> void:
 	fat_caption.text="Рельеф · %.0f%% жира (визуально)"%float(physique.fat)
 	refresh_outfit_options()
 	outfit_note.text = "Закрытые предметы показывают нужный рекорд."
+	refresh_wardrobe_wallet()
 	preview_stage = -1
 	wardrobe_yaw = yard.yaw
 	wardrobe_zoom = yard.zoom
@@ -2847,19 +2903,27 @@ func close_wardrobe(apply: bool) -> void:
 	if not wardrobe_open:
 		return
 	if apply:
+		var selected := Cosmetics.unlocked_outfit(outfit_preview,records)
+		var cost := economy.outfit_cost(selected)
+		var old_wallet := economy.snapshot()
+		if not economy.purchase_outfit(selected):
+			outfit_note.text="Недостаточно денег. Нужно %d ₽, есть %d ₽." % [cost,economy.balance]
+			return
 		var previous_style: int = hairstyle
 		var previous_outfit := outfit.duplicate()
 		var previous_physique:=physique.duplicate(true)
 		physique=Physique.clean(physique_preview,growth)
 		hairstyle = wardrobe_selection
-		outfit = Cosmetics.unlocked_outfit(outfit_preview,records)
+		outfit = selected
 		if not save_game():
+			economy.restore(old_wallet,records,previous_outfit,total_training)
+			refresh_wardrobe_wallet()
 			hairstyle = previous_style
 			outfit = previous_outfit
 			physique=previous_physique
 			wardrobe_title.text = "Ошибка сохранения. Повтори попытку."
 			return
-		toast = "Образ сохранён."
+		toast = "Образ сохранён · −%d ₽" % cost if cost>0 else "Образ сохранён."
 	else:
 		toast = "Примерка отменена."
 	athlete.anatomical_model.set_hairstyle(hairstyle)

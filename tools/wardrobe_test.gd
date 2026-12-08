@@ -1,5 +1,6 @@
 extends SceneTree
 const Catalog = preload("res://cosmetic_catalog.gd")
+const Economy = preload("res://economy.gd")
 const Athlete = preload("res://athlete.gd")
 const Remote = preload("res://remote_athlete.gd")
 var failures := 0
@@ -12,7 +13,37 @@ func check(ok: bool, message: String) -> void:
 		failures += 1
 		push_error(message)
 
+func test_economy() -> void:
+	var e := Economy.new()
+	check(e.balance==200,"Starter balance")
+	check(e.award_training(59.0,3.0,false)==0,"No early training payout")
+	check(e.award_training(60.0,2.0,false)==0,"No incomplete training payout")
+	check(e.award_training(60.0,3.0,false)==12,"Clean training payout")
+	check(e.award_training(60.0,10.0,true)==0,"No duplicate training payout")
+	check(e.award_training(120.0,7.0,true)==0,"Minimum hold duration")
+	var rec := {"0:0:0":8.0}
+	var reward := e.award_achievements(rec)
+	check(reward>0 and e.award_achievements(rec)==0,"One-time achievement")
+	check(e.award_bout("practice","win","ko",20,false)==0,"No practice prizes")
+	check(e.award_bout("ranked","loss","points",0,false)==0,"No loss prizes")
+	check(e.award_bout("ranked","win","forfeit",20,false)==0,"No forfeit prizes")
+	check(e.award_bout("ranked","win","points",0,false)==0,"No farming zero ELO wins")
+	check(e.award_bout("ranked","win","points",16,false)==62,"Ranked prize")
+	check(e.award_bout("cup","win","points",0,true)==440,"Cup prize")
+	var outfit := [5,5,0,0]
+	var before := e.balance
+	check(e.outfit_cost(outfit)==240 and e.purchase_outfit(outfit),"Buy optional clothes")
+	check(e.balance==before-240 and e.outfit_cost(outfit)==0,"Owned clothes never charged twice")
+	var loaded := Economy.new()
+	loaded.restore(e.snapshot(),rec,outfit,120.0)
+	check(loaded.balance==e.balance and loaded.outfit_cost(outfit)==0 and loaded.award_achievements(rec)==0,"Economy save roundtrip")
+	loaded.balance=1
+	check(not loaded.purchase_outfit([0,7,0,8]) and loaded.balance==1 and loaded.item_price(1,7)==180,"Insufficient funds atomic")
+	loaded.restore(null,{},[5,0,0,0],500.0)
+	check(loaded.balance==200 and loaded.item_price(0,5)==0 and loaded.award_training(501.0,8.0,true)==0,"Legacy equipped item and training migration")
+
 func _run() -> void:
+	test_economy()
 	var a := Athlete.new()
 	root.add_child(a)
 	var remote := Remote.new()
