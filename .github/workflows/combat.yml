@@ -61,6 +61,11 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_contact_rig_test.gd 2>&1 | tee /tmp/contact-rig.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/contact-rig.log; then exit 1; fi
+      - name: Blood effect budgets and toggle tests
+        run: |
+          set -o pipefail
+          Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_fx_test.gd 2>&1 | tee /tmp/combat-fx.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/combat-fx.log; then exit 1; fi
       - name: Live arena tests
         run: |
           set -o pipefail
