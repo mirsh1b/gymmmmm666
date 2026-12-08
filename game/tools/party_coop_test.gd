@@ -65,9 +65,15 @@ func _run()->void:
 		await finish()
 		return
 	game.arena.automatic=false
-	# Wait for the actual NPC authority and the other player's world snapshot.
+	# The NPC simulator deliberately receives compact acknowledgements instead
+	# of its own large world echo. The follower must receive the full checkpoint.
 	var other:String="guest" if role=="host" else "host"
-	if not await wait_for(func():return net.count==2 and net.players.has(other) and net.npc_profiles.size()==30 and game.npc_crowd.profiles.size()==30 and net.npc_checkpoint.size()==30,"world and remote roster",50.0):
+	var world_ready:Callable=func():
+		if net.npc_owner==role:
+			return game.npc_crowd.authority and game.npc_crowd.profiles.size()==30 and game.npc_crowd.agents.size()==30
+		return net.npc_profiles.size()==30 and net.npc_checkpoint.size()==30 and game.npc_crowd.profiles.size()==30
+	if not await wait_for(func():return net.count==2 and net.players.has(other) and world_ready.call(),"world and remote roster",50.0):
+		print(role," world diagnostic: count=",net.count," owner=",net.npc_owner," epoch=",net.npc_epoch," sequence=",net.npc_sequence," revision=",net.npc_revision," remote_profiles=",net.npc_profiles.size()," remote_checkpoint=",net.npc_checkpoint.size()," local_profiles=",game.npc_crowd.profiles.size()," local_authority=",game.npc_crowd.authority)
 		await finish()
 		return
 	game.party.open_menu()
