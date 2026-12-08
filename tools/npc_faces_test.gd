@@ -32,7 +32,7 @@ func _run()->void:
 			if distance>0.00001:
 				moved+=1
 				signature.append(vertices[j])
-				check(reference[j].y>1.545 and reference[j].y<1.715 and distance<0.03,"Sculpt escaped face region")
+				check(model.base_vertices[j].y>1.545 and model.base_vertices[j].y<1.715 and distance<0.03,"Sculpt escaped face region")
 		check(moved>30,"NPC %d has real facial geometry"%i)
 		seen[hash(signature)]=true
 		var mat:ShaderMaterial=model.material_slots[0]
@@ -51,9 +51,9 @@ func _run()->void:
 		check(model.body.mesh==mesh and int(mat.get_shader_parameter("beard_style"))==int(row[7]),"Pose and injury preserve face")
 		await process_frame
 	check(seen.size()==30 and beards.size()==8 and eye_colors.size()==4,"30 unique meshes, eight beard styles, four iris colors")
-	model.set_face_identity(0)
+	model.set_face_identity(28)
 	athlete.walk(0.0,0.0,growth)
-	check(model.body.mesh==meshes[0],"Face identity included in mesh cache")
+	check(model.body.mesh==meshes[28],"Face identity included in bounded mesh cache")
 	model.set_face_identity(-1)
 	athlete.walk(0.0,0.0,growth)
 	check(model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]==reference,"Original player geometry unchanged")
