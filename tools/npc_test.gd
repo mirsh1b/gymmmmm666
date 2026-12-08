@@ -172,7 +172,7 @@ func _run() -> void:
 	check(match_crowd.duel.phase=="exit" and match_crowd.duel.npc_score==3.0,"Actual completed score retained")
 	match_crowd.simulate(0.43,[])
 	check(match_crowd.duel.phase=="ready","Wait for NPC to release apparatus")
-	match_crowd.duel.phase="player"
+	check(match_crowd.begin_duel_player(int(match_crowd.duel.station)),"Exact contest station starts player turn")
 	check(match_crowd.submit_duel_player(6,50.0,0,4,0.0),"Player submits same exercise and weight")
 	check(match_crowd.duel.phase=="done" and match_crowd.duel.player_score==4.0,"Player score is attempt, not record")
 	check(not match_crowd.submit_duel_player(6,50.0,0,99,0.0),"Cannot submit twice")

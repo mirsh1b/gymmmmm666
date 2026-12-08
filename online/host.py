@@ -220,6 +220,11 @@ def valid_checkpoint(value: object) -> bool:
             return False
         if "away" in a and type(a["away"]) is not bool:
             return False
+        duel=a.get("duel_state",{})
+        if not isinstance(duel,dict) or len(json.dumps(duel))>2000:
+            return False
+        if duel and (duel.get("role") not in ("host","guest","solo") or duel.get("phase") not in ("npc","exit","ready","player","done","cancelled") or not number(duel.get("station"),0,5) or not number(duel.get("id"),0,4) or duel.get("ex") not in (0,4,6) or not number(duel.get("kg"),0,300)):
+            return False
         for key in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g"):
             v=a.get(key)
             if not isinstance(v,list) or len(v)!=6 or not all(number(n,0,1e7) for n in v):
@@ -376,6 +381,7 @@ class World:
             await self.broadcast({"type": "count", "count": len(self.peers)})
             last_state = 0.0
             last_social = 0.0
+            last_duel = 0.0
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
                     if msg.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
@@ -419,6 +425,39 @@ class World:
                                 label = "Друг" if other == "guest" else "Хозяин"
                                 entries.append({"name": f"{label} · слот {slot+1}", "records": saved.get("records", {})})
                         await ws.send_json({"type": "record_board", "entries": entries})
+                    elif kind == "npc_duel_action" and role in self.npc_members and role != self.npc_owner:
+                        action=data.get("action")
+                        now=time.monotonic()
+                        state=self.states.get(role)
+                        packet={"type":"npc_duel_action","role":role,"action":action,"pos":state[:3] if state else []}
+                        valid=False
+                        if action=="request":
+                            ident,ex,kg=data.get("id"),data.get("ex"),data.get("kg")
+                            valid=type(ident) is int and 0<=ident<=4 and type(ex) is int and ex in (0,4,6) and number(kg,0,300) and type(data.get("shared",False)) is bool and state is not None
+                            packet.update(id=ident,ex=ex,kg=kg,shared=data.get("shared",False))
+                        elif action=="begin":
+                            station=data.get("station")
+                            valid=type(station) is int and 0<=station<=5
+                            packet["station"]=station
+                        elif action=="submit":
+                            ex,kg,grip,reps,hold=(data.get(k) for k in ("ex","kg","grip","reps","hold"))
+                            valid=type(ex) is int and ex in (0,4,6) and number(kg,0,300) and type(grip) is int and 0<=grip<=2 and type(reps) is int and 0<=reps<=100000 and number(hold,0,100000)
+                            packet.update(ex=ex,kg=kg,grip=grip,reps=reps,hold=hold)
+                        elif action in ("cancel","dismiss"):
+                            valid=True
+                        if valid and now-last_duel>=0.05:
+                            last_duel=now
+                            leader=self.peers.get(self.npc_owner)
+                            if leader and not leader.closed:
+                                await leader.send_json(packet)
+                    elif kind == "npc_duel_reply" and role == self.npc_owner:
+                        recipient=data.get("recipient")
+                        error=data.get("error")
+                        duel=data.get("duel")
+                        if recipient in self.npc_members and recipient!=role and isinstance(error,str) and len(error)<=240 and isinstance(duel,dict) and len(json.dumps(duel))<2000:
+                            peer=self.peers.get(recipient)
+                            if peer and not peer.closed:
+                                await peer.send_json({"type":"npc_duel_reply","error":error,"duel":duel})
                     elif kind == "npc_social_event" and role in self.npc_members:
                         event_kind=data.get("kind")
                         state=self.states.get(role)

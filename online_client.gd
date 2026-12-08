@@ -21,6 +21,8 @@ var npc_epoch := -1
 var npc_sequence := -1
 var npc_checkpoint: Array = []
 var npc_social_events: Array = []
+var npc_duel_actions: Array = []
+var npc_duel_replies: Array = []
 var npc_stations: Array = []
 var player_stations: Dictionary = {}
 var player_motion: Dictionary = {}
@@ -86,6 +88,8 @@ func fail_connection(reason: String) -> void:
 	npc_states.clear()
 	npc_checkpoint.clear()
 	npc_social_events.clear()
+	npc_duel_actions.clear()
+	npc_duel_replies.clear()
 	npc_stations.clear()
 	npc_epoch = -1
 	npc_sequence = -1
@@ -145,6 +149,12 @@ func handle_packet(data: Dictionary) -> void:
 			if entries is Array:
 				record_board = entries
 				record_board_changed.emit()
+		"npc_duel_action":
+			if npc_duel_actions.size()<16:
+				npc_duel_actions.append(data)
+		"npc_duel_reply":
+			if npc_duel_replies.size()<16:
+				npc_duel_replies.append(data)
 		"npc_social_event":
 			if npc_social_events.size()<32:
 				npc_social_events.append(data)

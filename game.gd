@@ -585,7 +585,7 @@ func toggle_mount() -> void:
 	if str(npc_crowd.duel.get("phase",""))=="ready":
 		var duel: Dictionary=npc_crowd.duel
 		var required := 6 if int(duel.ex)==6 else 0
-		if station!=required:
+		if station!=required or station_id!=int(duel.station):
 			station=-1
 			station_id=-1
 			message="Подойди к снаряду для соревнования."
@@ -596,7 +596,11 @@ func toggle_mount() -> void:
 		if exercise==6:
 			bench_weight=mass
 			bench_stack=PlateLoad.for_weight(bench_weight)
-		duel.phase="player"
+		if not npc_crowd.begin_duel_player(station_id):
+			station=-1
+			station_id=-1
+			message="Не удалось начать попытку."
+			return
 		mount_here()
 		message="Твоя попытка! Обычное управление, один чистый подход."
 		return
@@ -2586,7 +2590,7 @@ func cancel_npc_duel() -> void:
 	if npc_crowd.duel_active():
 		npc_crowd.cancel_duel()
 	else:
-		npc_crowd.duel.clear()
+		npc_crowd.dismiss_duel()
 	if watch_id>=0:
 		stop_npc_watch()
 
@@ -2595,7 +2599,7 @@ func update_npc_features(dt: float) -> void:
 	var phase := str(duel.get("phase",""))
 	if watch_id>=0:
 		var data: Dictionary=npc_crowd.conversation_data(watch_id)
-		if data.is_empty() or (phase=="ready" and watch_id==int(duel.get("id",-1))):
+		if data.is_empty() or (phase in ["ready","cancelled","done"] and watch_id==int(duel.get("id",-1))):
 			stop_npc_watch()
 		else:
 			var s: Array=data.state
@@ -2623,6 +2627,10 @@ func update_npc_features(dt: float) -> void:
 	if phase=="npc" and int(duel.id)<npc_crowd.agents.size():
 		var a: Dictionary=npc_crowd.agents[int(duel.id)]
 		npc_score=npc_crowd.score(ex,int(a.reps),float(a.hold))
+	elif phase=="npc" and int(duel.id)<npc_crowd.actors.size():
+		var state: Array=npc_crowd.actors[int(duel.id)].snapshot
+		if state.size()==19:
+			npc_score=npc_crowd.score(ex,int(state[17]),float(state[18]))
 	var yours := npc_crowd.score(ex,reps,best_hold) if phase=="player" else float(duel.player_score)
 	var summary := "%s: %s  /  Ты: %s" % [str(duel.name),NPCDialogue.result_text(ex,npc_score),NPCDialogue.result_text(ex,yours)]
 	match phase:
