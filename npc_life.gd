@@ -45,8 +45,13 @@ static func leisure_count(p: Dictionary,l: Dictionary) -> int:
 
 static func walk_speed(p: Dictionary,i: int,social: bool) -> float:
 	var variation:=float((i*7)%9)*0.065
-	var trait:=temperament(p)
-	return (1.03 if social else 1.26)+variation+(0.13 if trait==2 else -0.07 if trait==3 else 0.0)
+	var disposition:=temperament(p)
+	var base: float=1.03 if social else 1.26
+	if disposition==2:
+		base+=0.13
+	elif disposition==3:
+		base-=0.07
+	return base+variation
 
 static func quota(p: Dictionary,i: int) -> int:
 	var h := home(p)
@@ -102,7 +107,12 @@ static func next_break(p: Dictionary,l: Dictionary) -> String:
 
 static func duration(kind: String,l: Dictionary,p: Dictionary) -> float:
 	var base:=float({"stroll":4.0,"patrol":5.0,"stretch":9.0,"shadowbox":15.0,"coach":13.0,"spectate":11.0,"lookaround":9.0,"chat":12.0,"phone":7.0,"water":5.0,"breathe":12.0,"greet":3.5}.get(kind,6.0))
-	return base*(0.78+roll(l)*0.55)*(1.20 if temperament(p)==3 else 0.92 if temperament(p)==2 else 1.0)+minf(fatigue(p)*0.06,5.0)
+	var adjustment: float=1.0
+	if temperament(p)==3:
+		adjustment=1.20
+	elif temperament(p)==2:
+		adjustment=0.92
+	return base*(0.78+roll(l)*0.55)*adjustment+minf(fatigue(p)*0.06,5.0)
 
 static func rest_seconds(p: Dictionary,l: Dictionary) -> float:
 	var home_delay:=12.0 if home(p) in CIVIL else 4.0 if home(p) in GANG else 0.0
