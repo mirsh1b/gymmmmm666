@@ -163,4 +163,4 @@ jobs:
             exit 0
           fi
           python tools/package_release.py release-input release-output "$tag"
-          gh release create "$tag" release-output/DVOR-Windows-x64.zip release-output/update.json --target "$GITHUB_SHA" --title "DVOR Windows build $GITHUB_RUN_NUMBER" --notes "Tested Windows x64 build from main: $GITHUB_SHA. Includes game, integrated co-op server and updater." --latest
+          gh release create "$tag" release-output/DVOR-Windows-x64.zip release-output/update.json release-output/assets/* --target "$GITHUB_SHA" --title "DVOR Windows build $GITHUB_RUN_NUMBER" --notes "Tested Windows x64 build from main: $GITHUB_SHA. Includes game, integrated co-op server and per-file SHA-256 updater." --latest

@@ -31,8 +31,14 @@ jobs:
         run: |
           cd online
           python -m unittest -v test_host test_arena test_embedded_host
-      - name: Build self-contained Windows server
-        run: pyinstaller --noconfirm --clean --onefile --noconsole --name DvorServer --paths online online/embedded_host.py
+      - name: Build self-contained Windows server and updater
+        run: |
+          pyinstaller --noconfirm --clean --onefile --noconsole --name DvorServer --paths online online/embedded_host.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p test_windows_updater.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pyinstaller --noconfirm --clean --onefile --console --name DvorUpdater tools/windows_updater.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test the actual packaged server
         shell: pwsh
         run: |
@@ -42,7 +48,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: DvorServer-Windows-x64
-          path: game/dist/DvorServer.exe
+          path: |
+            game/dist/DvorServer.exe
+            game/dist/DvorUpdater.exe
   desktop:
     needs: host
     runs-on: ubuntu-latest
@@ -79,6 +87,7 @@ jobs:
           test -s pc-dist/Dvor.exe
           test -s pc-dist/Dvor.pck
           echo "$GITHUB_SHA" > pc-dist/version.txt
+          echo "0" > pc-dist/build_number.txt
           cp docs/PC_EDITION.md pc-dist/README.md
           cp '../Запустить игру.bat' 'pc-dist/Запустить игру.bat'
           cp ../START_GAME.cmd pc-dist/START_GAME.cmd
