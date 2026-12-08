@@ -34,8 +34,24 @@ func _run()->void:
 	check(G.rank(s,"solo")==3,"Earned leader")
 	G.action(c,"host","gang_join",id,point)
 	check(G.rank(s,"host")==0,"Independent role")
+	check(G.choose_zone(s)==1,"Autonomous meeting prioritises disputed territory")
+	check(G.choose_zone(s,0)==2 and G.choose_zone(s,1)==0,"Team request targets weakest district")
+	G.record_bout(c,[w[0],w[1]],int(w[0]))
+	check(float(s.control[1])==0.0,"Allied bout does not change influence")
+	G.record_bout(c,[w[0],e[0]],int(w[0]))
+	check(float(s.control[1])==-3.0 and G.owner(s,1)==-1,"Rival arena win gives modest influence")
+	G.shift(s,1,1,3.0)
+	G.action(c,"solo","gang_train",id,point)
+	check(s.request=="training" and float(s.left)==G.REQUEST_LIMIT,"Training request has expiry")
+	check(not G.due(c,id),"Training request does not reserve all members")
+	check(float(s.next)>G.PREP_WINDOW,"Training gets priority over the next battle")
+	G.finish(s,"Reset for battle test")
+	var old_kind: String=c.agents[id].social_kind
+	c.agents[id].social_kind="chat"
+	check(not G.available(c,id),"Conversation cannot be interrupted for a gang battle")
+	c.agents[id].social_kind=old_kind
 	G.action(c,"solo","gang_contest",id,point)
-	check(s.request=="contest","Leader schedules territory match")
+	check(s.request=="contest" and float(s.left)==G.REQUEST_LIMIT,"Leader schedules bounded territory match")
 	s.kind="battle"
 	s.zone=1
 	s.ids=w+e
