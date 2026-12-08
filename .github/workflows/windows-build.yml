@@ -112,8 +112,10 @@ jobs:
         shell: pwsh
         run: |
           $log = Join-Path $PWD "windows-start.log"
-          $exe = Join-Path $PWD "game/windows-dist/Dvor.exe"
-          $p = Start-Process -FilePath $exe -ArgumentList "--headless","--quit-after","90","--log-file", $log -PassThru
+          $exe = Join-Path $env:GITHUB_WORKSPACE "game/windows-dist/Dvor.exe"
+          if (-not (Test-Path $exe)) { throw "Missing packaged executable: $exe" }
+          if (-not (Test-Path (Join-Path (Split-Path $exe) "Dvor.pck"))) { throw "Missing packaged resources" }
+          $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList "--headless","--quit-after","90","--log-file", $log -PassThru
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Windows boot timed out" }
           if ($p.ExitCode -ne 0) { throw "Windows exit code $($p.ExitCode)" }
           if (-not (Test-Path $log)) { throw "Missing native startup log" }
