@@ -158,6 +158,12 @@ func _run() -> void:
 	root.add_child(app)
 	await process_frame
 	check(app.menu.visible and app.menu.cards.get_child_count() == 3, "Startup must display three slots")
+	check(is_instance_valid(app.menu.showcase),"Startup contains exercise showcase")
+	app.menu.showcase.step_clip(1)
+	check(app.menu.showcase.clip_index==1,"Showcase can change clip without selecting a slot")
+	app.menu.showcase.toggle_pause()
+	check(app.menu.showcase.paused,"Showcase supports pause")
+	app.menu.showcase.toggle_pause()
 	var buttons: Array[Node] = app.menu.cards.find_children("*", "Button", true, false)
 	var create: Button
 	for button in buttons:
@@ -176,6 +182,7 @@ func _run() -> void:
 		var rolled_height: int=int(store.read_slot(0).get("height_cm",0))
 		check(rolled_height>=167 and rolled_height<=195,"New player rolled height")
 		check(not app.menu.visible, "Menu must hide after successful start")
+		check(app.menu.showcase.suspended and not is_instance_valid(app.menu.showcase.viewport),"Showcase is unloaded during gameplay")
 		if is_instance_valid(app.game):
 			check(app.game.session_ready, "World and HUD must be initialized")
 			check(app.game.height_cm==rolled_height and is_equal_approx(app.game.athlete.scale.y,float(rolled_height)/178.0),"Rolled height applied to actual model")
@@ -222,6 +229,7 @@ func _run() -> void:
 			for i in range(4):
 				await process_frame
 			check(app.menu.visible and not is_instance_valid(app.game), "Return to menu must unload game")
+			check(not app.menu.showcase_suspended,"Return restores optional showcase")
 			check(float(store.read_slot(0).get("strength", [0.0])[0]) == 45.0, "Return must preserve progress")
 			check(int(store.read_slot(0).get("height_cm",0))==rolled_height,"Height persists after leaving")
 			check(Catalog.clean(store.read_slot(0).get("outfit",[])) == [2,3,1,1], "Outfit must survive save")

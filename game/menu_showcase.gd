@@ -10,7 +10,7 @@ const CLIPS=[
 	{"ex":4,"title":"Передний вис","desc":"Статика · удержание положения","period":5.5,"hold":true,"mass":0.0,"target":Vector3(0,1.84,-0.35),"camera":Vector3(4.0,2.15,-3.0),"zoom":3.15},
 	{"ex":2,"title":"Выход силой","desc":"Турник · тяга и переход","period":4.4,"hold":false,"mass":0.0,"target":Vector3(0,2.02,0),"camera":Vector3(3.3,2.3,-5.0),"zoom":4.05},
 ]
-const CLIP_SECONDS=11.0
+const MIN_CLIP_SECONDS=9.0
 const FRAME_STEP=1.0/24.0
 const PREVIEW_SIZE=Vector2i(640,400)
 var growth: Array=[0.58,0.56,0.42,0.48,0.46,0.42]
@@ -90,7 +90,7 @@ func _ready() -> void:
 	title_label=caption(content,"",30)
 	detail_label=caption(content,"",15,"#aaaaaa")
 	progress=ProgressBar.new()
-	progress.max_value=CLIP_SECONDS
+	progress.max_value=duration_for(CLIPS[0])
 	progress.show_percentage=false
 	progress.custom_minimum_size.y=5
 	content.add_child(progress)
@@ -193,6 +193,7 @@ func select_clip(index: int) -> void:
 	title_label.text=str(clip.title)
 	detail_label.text=str(clip.desc)
 	count_label.text="%02d / %02d"%[clip_index+1,CLIPS.size()]
+	progress.max_value=duration_for(clip)
 	progress.value=0.0
 	if is_instance_valid(athlete):
 		configure_clip()
@@ -207,6 +208,10 @@ func toggle_pause() -> void:
 
 # Smooth periodic motion with endpoint holds. The static example rises,
 # stays horizontal, and returns to a hang without jumping between frames.
+static func duration_for(clip: Dictionary) -> float:
+	var period: float=float(clip.period)
+	return period*ceilf(MIN_CLIP_SECONDS/period)
+
 static func phase_for(clip: Dictionary,elapsed: float) -> float:
 	var t: float=fposmod(elapsed,float(clip.period))/float(clip.period)
 	if bool(clip.hold):
@@ -252,7 +257,7 @@ func _process(dt: float) -> void:
 	if not is_instance_valid(athlete) or suspended or paused or not is_visible_in_tree():
 		return
 	clip_time+=minf(dt,0.10)
-	if clip_time>=CLIP_SECONDS:
+	if clip_time>=duration_for(CLIPS[clip_index]):
 		step_clip(1)
 		return
 	frame_time+=minf(dt,0.10)
