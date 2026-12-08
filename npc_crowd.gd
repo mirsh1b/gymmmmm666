@@ -665,9 +665,9 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = []) -> void:
 			actors.append(actor)
 		var p: Dictionary = ps[i]
 		var state: Array = states[i]
-		actors[i].set_npc_snapshot(state,str(p.name),str(p.get("role",Train.STYLES[int(p.style)])),authority)
 		var social_state: Dictionary=agents[i] if authority else (checkpoint[i] if checkpoint.size()==COUNT and checkpoint[i] is Dictionary else {})
 		actors[i].set_social(social_state)
+		actors[i].set_npc_snapshot(state,str(p.name),str(p.get("role",Train.STYLES[int(p.style)])),authority)
 		if not authority and checkpoint.size()==COUNT and checkpoint[i] is Dictionary:
 			var motion: Variant=checkpoint[i].get("motion",{})
 			if motion is Dictionary:
@@ -712,7 +712,8 @@ func handle_duel_action(data: Dictionary,humans: Array) -> void:
 	else:
 		match action:
 			"begin":
-				if str(world_duel.phase)=="ready" and int(data.station)==int(world_duel.station):
+				var pos: Array=data.get("pos",[])
+				if str(world_duel.phase)=="ready" and int(data.station)==int(world_duel.station) and pos.size()==3 and decode_vector(pos).distance_to(Layout.center(int(data.station)))<=2.1:
 					world_duel.phase="player"
 					duel_lease=180.0
 				else:
@@ -738,10 +739,20 @@ func nearby_player_for_invite(a: Dictionary) -> bool:
 
 func step(dt: float, humans: Array) -> void:
 	if online:
+		var pending_before: float=duel_pending
 		duel_pending=maxf(0.0,duel_pending-dt)
+		if pending_before>0.0 and duel_pending<=0.0 and not authority:
+			if not guest_duel.is_empty() and int(guest_duel.get("station",-1))<0:
+				guest_duel.phase="cancelled"
+				guest_duel.reason="Нет ответа от ведущего."
+				owner_game.stop_npc_watch()
+				owner_game.toast="Нет ответа на вызов NPC."
+				owner_game.toast_time=3.0
 		var net = owner_game.online_connection
 		if not net.ready_online:
 			authority=false
+			guest_duel.clear()
+			duel_pending=0.0
 			for actor in actors:
 				actor.queue_free()
 			actors.clear()

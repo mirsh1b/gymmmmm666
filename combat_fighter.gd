@@ -7,6 +7,11 @@ const HEAVY = 2
 const DODGE = 3
 const STAGGER = 4
 const KO = 5
+const DOWN = 6
+const GETUP = 7
+const FINISH = 8
+const DOWN_TIME = 3.8
+const GETUP_TIME = 1.05
 var state := IDLE
 var age := 0.0
 var duration := 0.0
@@ -29,6 +34,8 @@ var ko_source: Dictionary = {}
 var ko_side := 1.0
 var ko_heavy := false
 var ko_landed := false
+var ground_used := false
+var knockdowns := 0
 
 static func channel(values: Array, i: int, fallback: float) -> float:
 	if i>=values.size() or not (values[i] is float or values[i] is int):
@@ -71,6 +78,8 @@ func configure(p: Dictionary) -> void:
 	ko_side = 1.0
 	ko_heavy = false
 	ko_landed = false
+	ground_used = false
+	knockdowns = 0
 
 func spend(cost: float) -> bool:
 	if stamina+0.0001<cost:
@@ -82,19 +91,19 @@ func spend(cost: float) -> bool:
 func begin(action: int) -> bool:
 	if state!=IDLE or guarding:
 		return false
-	if action!=QUICK and action!=HEAVY and action!=DODGE:
+	if action not in [QUICK,HEAVY,DODGE,FINISH]:
 		return false
-	var cost := 9.0 if action==QUICK else (20.0 if action==HEAVY else 15.0)
+	var cost := 9.0 if action==QUICK else (20.0 if action==HEAVY else 16.0 if action==FINISH else 15.0)
 	if not spend(cost):
 		return false
 	state = action
 	age = 0.0
 	emitted = false
-	duration = (0.50 if action==QUICK else (0.88 if action==HEAVY else 0.48))/speed_scale
-	contact = (0.19 if action==QUICK else 0.38)/speed_scale
+	duration = (0.50 if action==QUICK else (0.88 if action==HEAVY else 0.82 if action==FINISH else 0.48))/speed_scale
+	contact = (0.19 if action==QUICK else 0.42 if action==FINISH else 0.38)/speed_scale
 	if action==QUICK:
 		side = -side
-	elif action==HEAVY:
+	elif action in [HEAVY,FINISH]:
 		side = 1
 	return true
 
@@ -123,16 +132,21 @@ func tick(dt: float) -> int:
 		return IDLE
 	age += dt
 	var event := IDLE
-	if state in [QUICK,HEAVY] and not emitted and age>=contact:
+	if state in [QUICK,HEAVY,FINISH] and not emitted and age>=contact:
 		emitted = true
 		event = state
 	if age>=duration:
-		state = IDLE
+		if state==DOWN:
+			state=GETUP
+			duration=GETUP_TIME
+			stamina=minf(max_stamina,stamina+8.0)
+		else:
+			state=IDLE
 		age = 0.0
 	return event
 
 func attack_damage(action: int) -> float:
-	return (11.0 if action==QUICK else 22.0)*damage_scale
+	return (11.0 if action==QUICK else 18.0 if action==FINISH else 22.0)*damage_scale
 
 # Geometry is evaluated separately at the actual contact frame.
 static func in_range(origin: Vector3, yaw: float, target: Vector3, action: int) -> bool:
@@ -143,11 +157,12 @@ static func in_range(origin: Vector3, yaw: float, target: Vector3, action: int) 
 
 # The return value is for audiovisual feedback: miss/dodge/block/hit/ko.
 func receive(amount: float, heavy: bool, facing: bool = true) -> String:
-	if state==KO or amount<=0.0:
+	if state in [KO,DOWN,GETUP] or amount<=0.0:
 		return "miss"
 	if evading():
 		return "dodge"
 	var blocked := guarding and facing
+	var was_guarded:=blocked
 	if blocked:
 		var cost := amount*0.82/guard_scale
 		if spend(cost):
@@ -170,4 +185,27 @@ func receive(amount: float, heavy: bool, facing: bool = true) -> String:
 		age = 0.0
 		guarding = false
 		return "ko"
+	if not blocked and not was_guarded and heavy and amount>=max_health*0.18 and (health<=max_health*0.62 or amount>=max_health*0.30 or stamina<=max_stamina*0.19):
+		state=DOWN
+		age=0.0
+		duration=DOWN_TIME
+		ground_used=false
+		ko_landed=false
+		knockdowns+=1
+		return "down"
 	return "block" if blocked else "hit"
+
+func can_finish() -> bool:
+	return state==DOWN and ko_landed and age>=0.65 and age<duration-0.30 and not ground_used
+
+func receive_finish(amount: float) -> String:
+	if not can_finish() or amount<=0.0:
+		return "miss"
+	ground_used=true
+	health=maxf(0.0,health-amount)
+	if health<=0.0:
+		state=KO
+		age=0.0
+		ko_heavy=true
+		return "ko"
+	return "ground_hit"

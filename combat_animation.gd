@@ -1,6 +1,7 @@
 extends RefCounted
 const Fighter = preload("res://combat_fighter.gd")
 const Knockout = preload("res://combat_knockout.gd")
+const Ragdoll = preload("res://combat_ragdoll.gd")
 
 # Authored pose tracks, sampled in combat time. All values are local to the
 # character; -Z is forward. Channels: time, pelvis, chest, head, body angles
@@ -130,6 +131,23 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 		gait.foot_yaws[0]=float(gait.foot_yaws[0])+foot.z
 		p.knees[0]=Vector3(p.knees[0])+Vector3(-0.025,-0.035,-0.065)*envelope
 		p.knees[1]=Vector3(p.knees[1])+Vector3(0.035,-0.035,-0.06)*envelope
+	elif action==Fighter.FINISH:
+		# Dedicated crouched follow-up; time is tied to the existing action cue.
+		var t: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
+		var hit: float=clampf(fighter.contact/maxf(fighter.duration,0.001),0.1,0.85)
+		var crouch:=smoothstep(0.0,hit*0.72,t)*(1.0-smoothstep(hit+0.07,1.0,t))
+		var extension:=smoothstep(hit*0.46,hit,t)*(1.0-smoothstep(hit+0.04,0.87,t))
+		p.hip+=Vector3(-0.035,-0.36,-0.055)*crouch
+		p.shoulder+=Vector3(-0.025,-0.45,-0.25)*crouch
+		p.head+=Vector3(-0.025,-0.48,-0.31)*crouch
+		p.knees[0]=Vector3(p.knees[0])+Vector3(-0.065,-0.15,-0.15)*crouch
+		p.knees[1]=Vector3(p.knees[1])+Vector3(0.055,-0.16,-0.11)*crouch
+		p.hands[1]=Vector3(p.hands[1]).lerp(Vector3(0.29,1.02,-0.13),crouch).lerp(Vector3(0.04,0.32,-0.62),extension)
+		p.hands[0]=Vector3(p.hands[0]).lerp(Vector3(-0.19,0.89,-0.35),crouch)
+		p.twist+=0.38*extension
+		gait.pelvis_yaw+=0.22*extension
+		gait.arm_poles[1]=Vector3(0.55,-0.32,0.50)
+		gait.hand_axes[1]=Vector3(0,-0.80,-0.60)
 	elif action==Fighter.DODGE:
 		var t: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
 		var dip:=smoothstep(0.0,0.25,t)*(1.0-smoothstep(0.56,1.0,t))
@@ -163,7 +181,7 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 # Limit presentation-only targeting to an anatomically plausible adjustment.
 # It never changes the collision test, range, damage, or fighter position.
 static func aim_strike(p: Dictionary,fighter,target: Vector3) -> void:
-	if not target.is_finite() or fighter.state not in [Fighter.QUICK,Fighter.HEAVY]:
+	if not target.is_finite() or fighter.state not in [Fighter.QUICK,Fighter.HEAVY,Fighter.FINISH]:
 		return
 	var t:=clip_time(fighter)
 	var w:=smoothstep(0.18,0.45,t)*(1.0-smoothstep(0.49,0.76,t))
@@ -283,11 +301,41 @@ static func react(actor,side: float,heavy: bool,blocked: bool) -> void:
 	actor.set_meta("boxing_reaction",Vector3(0.0,side,0.7 if blocked else 1.0 if heavy else 0.82))
 
 static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: float,blend: float,fall: float,aim: Vector3=Vector3(INF,INF,INF)) -> void:
-	if fighter.state==Fighter.KO:
-		if actor.has_meta("combat_pose_state"):
-			actor.remove_meta("combat_pose_state")
-		Knockout.pose(actor,fighter,muscles,fall)
+	if fighter.state in [Fighter.DOWN,Fighter.KO]:
+		var rag=actor.get_meta("combat_ragdoll",null)
+		if rag==null:
+			rag=Ragdoll.new()
+			rag.setup(actor,muscles,Vector3(0.12*float(fighter.ko_side),0,1),fighter.ko_heavy)
+			actor.set_meta("combat_ragdoll",rag)
+		if rag.points.size()!=15:
+			Knockout.pose(actor,fighter,muscles,fall if fighter.state==Fighter.KO else float(fighter.age))
+			return
+		rag.advance(dt)
+		actor.motion_mode=-5
+		actor.draw_targets(rag.pose(),muscles,-1,0,0.0)
+		actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)
 		return
+	if fighter.state==Fighter.GETUP:
+		var rag=actor.get_meta("combat_ragdoll",null)
+		var source: Dictionary=rag.final_pose if rag!=null and not rag.final_pose.is_empty() else actor.last_pose
+		if rag!=null and rag.final_pose.is_empty():
+			rag.final_pose=source.duplicate(true)
+		var stand:=stance(clock,0.0,Vector3.FORWARD,0.0)
+		var kneel:=stand.duplicate(true)
+		kneel.hip.y=0.40
+		kneel.shoulder=Vector3(0,0.83,-0.19)
+		kneel.head=Vector3(0,1.09,-0.23)
+		kneel.knees=[Vector3(-0.18,0.30,-0.31),Vector3(0.17,0.10,0.16)]
+		kneel.ankles=[Vector3(-0.17,0.09,-0.30),Vector3(0.18,0.09,0.35)]
+		kneel.hands=[Vector3(-0.28,0.13,-0.34),Vector3(0.24,0.62,-0.28)]
+		var t: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
+		var recovery: Dictionary=actor.blend_targets(source,kneel,smoothstep(0.0,0.52,t)) if t<0.52 else actor.blend_targets(kneel,stand,smoothstep(0.52,1.0,t))
+		actor.motion_mode=-5
+		actor.draw_targets(recovery,muscles,-1,0,0.0)
+		actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)
+		return
+	if actor.has_meta("combat_ragdoll"):
+		actor.remove_meta("combat_ragdoll")
 	var entering: bool=actor.motion_mode!=-4
 	var key: int=int(fighter.state)*4+int(fighter.guarding)*2+(1 if fighter.side>0 and fighter.state==Fighter.QUICK else 0)
 	var previous_age: float=float(actor.get_meta("boxing_age",-1.0))
@@ -311,7 +359,7 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 	var speed: float=0.0 if entering else float(actor.get_meta("boxing_speed",0.0))
 	speed=move_toward(speed,movement,maxf(dt,0.0)*15.0)
 	actor.set_meta("boxing_speed",speed)
-	var attacking: bool=fighter.state in [Fighter.QUICK,Fighter.HEAVY]
+	var attacking: bool=fighter.state in [Fighter.QUICK,Fighter.HEAVY,Fighter.FINISH]
 	if changed:
 		actor.set_meta("combat_pose_state",key)
 		actor.set_meta("combat_pose_from",actor.last_pose.duplicate(true))
