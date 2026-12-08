@@ -1,6 +1,7 @@
 extends Node
 const Fighter = preload("res://combat_fighter.gd")
 const ArenaWire = preload("res://arena_wire.gd")
+const ArenaRelations = preload("res://arena_relationships.gd")
 const FightAI = preload("res://combat_ai.gd")
 const CombatPose = preload("res://combat_animation.gd")
 const Knockout = preload("res://combat_knockout.gd")
@@ -162,7 +163,7 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	hud.set_mode(mode,game.fight_league.stage_name() if mode=="cup" else "",game.fight_league.title())
 	var enemy_stats: Dictionary = enemy_profile.duplicate(true)
 	enemy_stats.mass = Train.mass(enemy_profile)
-	enemy_stats.combat_skill=game.fight_league.skill_for(id)
+	enemy_stats.combat_skill=ArenaRelations.merged(enemy_stats,game.fight_league.skill_for(id))
 	enemy.configure(enemy_stats)
 	enemy_ai.configure(enemy_profile,rng.randi(),id)
 	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"power_fatigue":game.power_fatigue,"mass":game.body_mass(),"combat_skill":game.fight_league.skill_for(-1)})
@@ -189,6 +190,8 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	opponent.set_meta("boxing_root_velocity",Vector3.ZERO)
 	if game.athlete.has_meta("combat_ragdoll"):
 		game.athlete.remove_meta("combat_ragdoll")
+	game.athlete.set_meta("boxing_arena_center",center)
+	opponent.set_meta("boxing_arena_center",center)
 	game.athlete.walk(0.0,0.0,game.growth)
 	opponent.walk(0.0,0.0,enemy_profile.growth)
 	CombatPose.pose(game.athlete,player,game.growth,0.0,0.0,1.0/60.0,1.0,0.0)
@@ -247,6 +250,8 @@ func stop() -> void:
 	arena_slot=-1
 	if game.athlete.has_meta("combat_ragdoll"):
 		game.athlete.remove_meta("combat_ragdoll")
+	if game.athlete.has_meta("boxing_arena_center"):
+		game.athlete.remove_meta("boxing_arena_center")
 	game.athlete.position = return_position
 	game.athlete.rotation.y = return_yaw
 	game.athlete.walk(0.0,0.0,game.growth)

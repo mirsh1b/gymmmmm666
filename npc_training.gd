@@ -4,6 +4,7 @@ extends RefCounted
 const Balance = preload("res://training_balance.gd")
 const WorkoutPerformance = preload("res://performance.gd")
 const Progression = preload("res://progression.gd")
+const Origins = preload("res://npc_origins.gd")
 const STYLES = ["Новичок","Турникмен","Пауэрлифтер","Бодибилдер","Универсал"]
 const NAMES = ["Артём","Максим","Кирилл","Илья","Данил","Роман","Никита","Денис","Саша","Влад","Матвей","Егор","Антон","Миша","Лев","Тимур","Павел","Вадим","Олег","Дима"]
 const PLANS = [[1,9,0,1,5,3,10,17],[0,17,18,2,9,10,11,12,13,4,7,0,8,3,20,21,19],[6,1,6,5,6],[1,0,5,6,3,1,14],[0,5,1,6,3,9,17,18,2,10,11,12,13,4,14,15,16,7,8,20,21,19]]
@@ -101,7 +102,9 @@ static func can_train(p: Dictionary,ex: int,kg: float) -> bool:
 	return reserve(p,ex,kg)>=1.03
 
 static func next_exercise(p: Dictionary) -> int:
-	var plan: Array = PLANS[int(p.style)]
+	var plan: Array = Origins.plan(p)
+	if plan.is_empty():
+		plan=PLANS[int(p.style)]
 	var ex := int(plan[int(p.cursor)%plan.size()])
 	p.cursor=int(p.cursor)+1
 	# Progressions are genuinely strength-limited, not unlocked by a timer.

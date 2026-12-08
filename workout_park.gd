@@ -7,6 +7,7 @@ const MAX_X = District.MAX_X
 const MIN_Z = District.MIN_Z
 const MAX_Z = District.MAX_Z
 var obstacles: Array[Rect2] = []
+var camera_solids: Array[AABB] = []
 var paths: Array[MeshInstance3D] = []
 var road_bounds: Array[Rect2] = []
 var paving_bounds: Array[Rect2] = []
@@ -46,6 +47,27 @@ func blocked(p: Vector3) -> bool:
 func obstacle(p: Vector3, size: Vector2) -> void:
 	var padded := size + Vector2(0.48, 0.48)
 	obstacles.append(Rect2(Vector2(p.x,p.z)-padded*0.5,padded))
+
+# Only opaque walls/buildings block the orbit camera. Thin equipment,
+# foliage and open fences must not cause zoom flicker.
+func camera_solid(center: Vector3,size: Vector3) -> void:
+	camera_solids.append(AABB(center-size*0.5,size))
+
+func camera_distance(origin: Vector3,eye: Vector3) -> float:
+	var full: float=origin.distance_to(eye)
+	var distance: float=full
+	if full<0.0001:
+		return full
+	for solid in camera_solids:
+		var padded: AABB=solid.grow(0.13)
+		if padded.has_point(origin):
+			# A target inside a wall can happen during a camera transition.
+			# Don't pin the camera to an invalid target; recover on exit.
+			continue
+		var hit: Variant=padded.intersects_segment(origin,eye)
+		if hit is Vector3:
+			distance=minf(distance,maxf(0.28,origin.distance_to(hit)-0.07))
+	return distance
 
 func shape(kind: String, p: Vector3, size: Vector3, color: Color, angle: float = 0.0, layer: int = 0) -> void:
 	var key := "%s:%d" % [kind,layer]
@@ -244,6 +266,9 @@ func building(p: Vector3,angle: float,floors: int,width: float,depth: float,dist
 	var color := Color("#b7ad9a").lerp(Color("#829293"),rng.randf())
 	var layer := 2 if distant else 0
 	shape("facade",p+Vector3(0,h*0.5,0),Vector3(width,h,depth),color,angle,layer)
+	# Buildings are axis-aligned or quarter-turns in the district.
+	var ext: Vector3=Vector3(absf(cos(angle))*width+absf(sin(angle))*depth,h,absf(sin(angle))*width+absf(cos(angle))*depth)
+	camera_solid(p+Vector3(0,h*0.5,0),ext)
 	box(p+Vector3(0,h+0.17,0),Vector3(width+0.32,0.34,depth+0.32),color.darkened(0.25),angle,layer)
 	var windows := maxi(2,floori(width/2.0))
 	for f in range(floors):

@@ -38,6 +38,8 @@ var camera_time := 0.0
 var previous_locker := false
 # A private sparring director owns the same camera while the fight is active.
 var combat_camera_active := false
+var camera_input_blocked: bool=false
+var camera_clearance: float=-1.0
 
 func material(color: Color,metal: float=0.0,rough: float=0.88) -> StandardMaterial3D:
 	var key: String="%s:%.2f:%.2f" % [color.to_html(),metal,rough]
@@ -252,13 +254,27 @@ func _update_camera(blend: float) -> void:
 	var offset := Vector3(sin(rendered_yaw) * cos(rendered_pitch), sin(rendered_pitch), cos(rendered_yaw) * cos(rendered_pitch)) * rendered_zoom
 	var eye := focus + offset
 	if not locker_view:
-		# The old rear facade is gone; orbit freely around the park.
 		eye.y = maxf(0.23, eye.y)
+		if is_instance_valid(park):
+			var allowed: float=park.camera_distance(focus,eye)
+			# Contract immediately to prevent clipping; return smoothly so
+			# crossing a doorway never causes an abrupt zoom-out.
+			if camera_clearance<0.0 or snap:
+				camera_clearance=allowed
+			elif allowed<camera_clearance:
+				camera_clearance=allowed
+			else:
+				camera_clearance=lerpf(camera_clearance,allowed,clampf(factor*0.70,0.0,1.0))
+			var ray: Vector3=eye-focus
+			if ray.length()>0.0001:
+				eye=focus+ray.normalized()*minf(ray.length(),camera_clearance)
+	else:
+		camera_clearance=-1.0
 	camera.position = eye
 	camera.look_at(focus, Vector3.UP)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if combat_camera_active:
+	if combat_camera_active or camera_input_blocked:
 		return
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		if camera_mode == 2 and not locker_view:

@@ -73,10 +73,23 @@ func test_ui_layout(game: Node) -> void:
 			await process_frame
 		check(game.tree_panel.visible and inside(game.tree_panel,bounds) and not game.bottom_panel.visible,"Achievement tree must fit and hide HUD")
 		game.toggle_tree()
+		game.net_walk_speed=5.0
 		game.toggle_visual_settings()
 		check(game.visual_settings.visible and not game.hud_tools.visible,"Settings must hide world controls")
+		check(game.net_walk_speed==0.0 and game.yard.camera_input_blocked,"Modal stops locomotion and blocks orbit")
+		var zoom_before: float=game.yard.zoom
+		var wheel:=InputEventMouseButton.new()
+		wheel.button_index=MOUSE_BUTTON_WHEEL_DOWN
+		wheel.pressed=true
+		game.yard._unhandled_input(wheel)
+		check(game.yard.zoom==zoom_before,"Scrolling settings must not zoom world")
+		var key:=InputEventKey.new()
+		key.physical_keycode=KEY_B
+		key.pressed=true
+		game._input(key)
+		check(not game.combat.active,"Settings must not start a fight")
 		game.toggle_visual_settings()
-		check(game.bottom_panel.visible and game.hud_tools.visible,"Closing modal must restore HUD")
+		check(game.bottom_panel.visible and game.hud_tools.visible and not game.yard.camera_input_blocked,"Closing modal must restore HUD and camera")
 	root.size = old_size
 	game.exercise = 0
 	game.station = -1

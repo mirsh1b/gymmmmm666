@@ -372,6 +372,29 @@ static func react(actor,side: float,heavy: bool,blocked: bool) -> void:
 	actor.set_meta("boxing_reaction",Vector3(0.0,side,0.7 if blocked else 1.0 if heavy else 0.82))
 	actor.set_meta("boxing_blocked",blocked)
 
+# Choose the recovery side from the settled physical pose, not from a
+# random animation. On equal ground contact, use the lower shoulder side.
+static func recovery_side(source: Dictionary) -> float:
+	if source.is_empty() or not source.has("hands"):
+		return 1.0
+	var left: Vector3=source.hands[0]
+	var right: Vector3=source.hands[1]
+	if absf(left.y-right.y)>0.025:
+		return 1.0 if left.y<right.y else -1.0
+	var axis: Vector3=Vector3(source.shoulder)-Vector3(source.hip)
+	return 1.0 if axis.x>=0.0 else -1.0
+
+static func adapt_recovery(p: Dictionary,source: Dictionary,weight: float) -> Dictionary:
+	p=Knockout.mirrored(p,recovery_side(source))
+	var hip: Vector3=source.get("hip",Vector3.ZERO)
+	var offset:=Vector3(hip.x,0,hip.z).limit_length(0.35)*weight
+	for key in ["hip","shoulder","head"]:
+		p[key]=Vector3(p[key])+offset
+	for key in ["knees","ankles","hands"]:
+		for i in range(2):
+			p[key][i]=Vector3(p[key][i])+offset
+	return p
+
 static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: float,blend: float,fall: float,aim: Vector3=Vector3(INF,INF,INF)) -> void:
 	if fighter.state in [Fighter.DOWN,Fighter.KO]:
 		if actor.has_meta("boxing_getup_source"):
@@ -417,8 +440,12 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		brace.ankles=[Vector3(-0.18,0.08,-0.40),Vector3(0.21,0.08,0.49)]
 		brace.hands=[Vector3(-0.25,0.12,-0.28),Vector3(0.35,0.26,-0.08)]
 		brace.twist=0.25
+		brace=adapt_recovery(brace,source,1.0)
+		kneel=adapt_recovery(kneel,source,0.55)
 		var recovery: Dictionary
-		if t<0.28:
+		if t<=0.000001:
+			recovery=source.duplicate(true)
+		elif t<0.28:
 			recovery=actor.blend_targets(source,brace,smoothstep(0.0,0.28,t))
 		elif t<0.60:
 			recovery=actor.blend_targets(brace,kneel,smoothstep(0.28,0.60,t))

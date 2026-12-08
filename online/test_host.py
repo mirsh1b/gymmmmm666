@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import World, clean_plates, clean_state, clean_outfit
+from host import World, WORLD_SYNC, clean_plates, clean_state, clean_outfit
 
 BUILD = "a" * 40
 
@@ -138,10 +138,15 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         checkpoint = [{"pos":[1,0,2],"exit_from":[0,0,0],"exit_to":[0,0,0],"path":[[2,0,3]],"phase":"walk","yaw":0,"timer":4,"station":0,"ex":1,"kg":0,"reps":3,"hold":0,"height":0,"air":-1,"blend":0,"speed":1,"intensity":1,"grip":0,"target":8,**{k:[0]*6 for k in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g")}} for _ in range(30)]
         checkpoint[0].update({"phase":"social","station":-1,"social_kind":"water","social_time":1.0,"social_duration":4.0,"visit_left":140.0,"away":False,"speech":"Привет!","speech_left":3.0})
         profiles[0]["relations"]={"host":{"trust":2.0},"guest":{"trust":5.0}}
-        checkpoint[0]["life"]={"rng":7919,"attempts":2,"breaks":3,"last_kind":"chat","last_partner":29,"chat_turn":1,"chat_count":2,"notice_left":12,"look_left":0,"look_role":"","elapsed":100,"observed":-1,"next_comment":0,"leisure_left":1}
+        checkpoint[0]["life"]={"rng":7919,"attempts":2,"breaks":3,"last_kind":"chat","last_partner":29,"chat_turn":1,"chat_count":2,"notice_left":12,"look_left":0,"look_role":"","elapsed":100,"observed":-1,"next_comment":0,"leisure_left":1,"training_left":123.0}
         checkpoint[0]["social_kind"]="chat"
         checkpoint[0]["social_target"]=29
         profiles[0]["neighbors"]={"29":2}
+        profiles[0]["arena_skill"]=[2.5,1.0,0.8]
+        profiles[0]["arena_relations"]={"29":{"wins":1,"losses":0,"draws":0,"respect":2.0,"rivalry":4.0}}
+        checkpoint[0]["arena_cooldown"]=75.0
+        checkpoint[1].update({"phase":"social_walk","station":-1,"social_kind":"arena_prepare","social_duration":60.0})
+        checkpoint[2].update({"phase":"social","station":-1,"social_kind":"watch","arena_ring":1,"arena_seat":3,"arena_pulse":4,"arena_emote":"clap","arena_emote_left":1.5})
         update = {"type":"npc_update","epoch":epoch,"sequence":1,"profiles":profiles,"states":[state]*30,"checkpoint":checkpoint}
         await guest.send_json(update)
         packet = await until(host,"npc_roster")
@@ -238,7 +243,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_exclusive_station_and_motion(self):
         host, hello = await self.join("host")
-        self.assertEqual(hello["world_sync"],6)
+        self.assertEqual(hello["world_sync"],WORLD_SYNC)
         guest, _ = await self.join("guest")
         state = [0,0,0,0,1,0,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,3,0]
         await host.send_json({"type":"state","state":state,"station":0,"motion":{"walk_phase":.3}})

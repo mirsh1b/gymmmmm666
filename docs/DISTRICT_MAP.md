@@ -20,3 +20,7 @@ Merged with the social NPC implementation: all 30 remain present on the district
 ## Living district
 
 Residents keep individual deterministic activity choices, walking pace, training attempt quotas and leisure cycles. Civil residents walk and socialize more; coaches observe real sets, boxers practice shadowboxing, gang residents patrol, and sport residents retain their genuine strength-based routines. A conversation begins only after both people meet, proceeds in alternating speech turns and records each acquaintance. Brief reactions to nearby players do not award stats or manufacture relationships. All decisions remain on the existing authoritative simulation, including handoff/checkpoint; movement uses bounded local avoidance over the cached obstacle-aware path. Shadowboxing and social actions never award invented exercise records. Requires world sync 6 and an updated server.
+
+## Zone-specific routines
+
+Floor exercises use reserved positions only in the workout yard or gym; non-athlete residents spend most of their time in their own areas and periodically travel to sports facilities for a real set, then return. Park/plaza visitors use actual benches, walk and talk; gang residents patrol their own district; boxers shadowbox in the club and coaches observe; the arena resident watches the ring without inventing match results. Existing invalid floor plans are migrated without deleting earned progress. World sync 9 expands stable seat IDs and persists training-trip cooldowns.

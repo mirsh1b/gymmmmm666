@@ -77,6 +77,25 @@ func _run() -> void:
 			check(sound.ambience.stream.save_to_wav(output.path_join("wind.wav"))==OK,"Wind export")
 			check(sound.rain_bed.stream.save_to_wav(output.path_join("rain.wav"))==OK,"Rain export")
 			check(sound.city_bed.stream.save_to_wav(output.path_join("city.wav"))==OK,"City export")
+	# Real district geometry, not an imaginary physics collider.
+	var start:=Vector3(5.5,1.5,-11.4)
+	var eye:=Vector3(9.0,1.5,-11.4)
+	var distance: float=yard.park.camera_distance(start,eye)
+	check(distance>0.28 and distance<1.0,"Gym wall limits orbit")
+	check(yard.park.camera_distance(Vector3(0,1.5,6),Vector3(0,2.5,10))>4.0,"Clear courtyard camera remains free")
+	yard.locker_view=false
+	yard.camera_clearance=-1.0
+	yard.camera_mode=1
+	yard.focus=start
+	yard.target=start
+	yard.yaw=PI*0.5
+	yard.pitch=0.0
+	yard.zoom=3.5
+	yard._update_camera(1.0)
+	check(yard.camera.position.distance_to(start)<1.0,"Camera retracts before wall")
+	yard.target=Vector3(0,1.5,6)
+	yard._update_camera(1.0)
+	check(yard.camera.position.distance_to(yard.target)<3.5,"Camera return is damped")
 	sound.queue_free()
 	yard.queue_free()
 	await process_frame

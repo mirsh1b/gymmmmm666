@@ -173,6 +173,12 @@ func _run() -> void:
 	var heavy:=KO.targets(actor,fighter,KO.DURATION)
 	check(Vector3(light.head).distance_to(Vector3(heavy.head))>0.20,"KO variants differ")
 	check(Vector3(light.head).y<0.35 and Vector3(heavy.head).y<0.35,"Both KO poses land")
+	# Recovery supports the nearest hand and mirrors the opposite side.
+	var left_source:=actor.last_pose.duplicate(true)
+	left_source.hands=[Vector3(-0.2,0.1,0),Vector3(0.2,0.4,0)]
+	var right_source:=left_source.duplicate(true)
+	right_source.hands.reverse()
+	check(Pose.recovery_side(left_source)==1.0 and Pose.recovery_side(right_source)==-1.0,"Recovery adapts to actual support hand")
 	# New ragdoll/get-up is kept intact. Recovery starts from its last pose.
 	fighter.configure({})
 	fighter.state=F.GETUP
@@ -245,6 +251,18 @@ func _run() -> void:
 	for i in range(12):
 		Pose.pose(actor,fighter,muscles,0.0,0.0,1.0/60.0,1.0,0.0)
 	check(contact_rig.hand_contacts[1].is_empty(),"Contact constraint releases automatically")
+	# Actual ring rope collision with an overlapping head sphere.
+	contact_rig.set_ring(Vector3.ZERO,3.2)
+	contact_rig.frame=Transform3D.IDENTITY
+	contact_rig.points[2]=Vector3(3.13,0.85,0.0)
+	contact_rig.old[2]=Vector3(3.0,0.85,0.0)
+	contact_rig.ring_contact(2)
+	check(contact_rig.ring_contact_count>0 and contact_rig.points[2].x<3.03,"Physical head is kept outside ring rope")
+	contact_rig.points[2]=Vector3(0,0.85,3.13)
+	contact_rig.old[2]=Vector3(0,0.85,3.0)
+	var count: int=contact_rig.ring_contact_count
+	contact_rig.ring_contact(2)
+	check(contact_rig.ring_contact_count==count,"Ring entry stays open")
 	actor.queue_free()
 	await process_frame
 	print("Combat animation tests: ",failures," failures")
