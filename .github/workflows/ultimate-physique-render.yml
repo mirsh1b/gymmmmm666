@@ -8,7 +8,8 @@ on:
       - 'game/muscle_tissue.gd'
       - 'game/body_model.gd'
       - 'game/assets/body/athlete_skin.gdshader'
-      - 'game/assets/body/skin_microdetail.tres'
+      - 'game/assets/body/skin_*.png'
+      - 'game/tools/pbr_skin_render.gd'
       - 'game/tools/ultimate_physique_render.gd'
       - 'game/tools/muscle_relief_review.gd'
       - '.github/workflows/ultimate-physique-render.yml'
@@ -53,6 +54,14 @@ jobs:
           test -s ultimate-preview/relief_back.png
           test -s ultimate-preview/relief_soft.png
           test -s ultimate-preview/relief_loaded.png
+      - name: PBR skin and real subsurface scattering close-ups
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          mkdir -p ultimate-preview
+          timeout 160s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/pbr_skin_render.gd 2>&1 | tee /tmp/pbr-skin.log
+          if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/pbr-skin.log; then exit 1; fi
+          for shot in skin_115_dry skin_130_dry skin_130_wet skin_face_front skin_face_backlight skin_face_dark; do test -s "ultimate-preview/$shot.png" || exit 1; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
