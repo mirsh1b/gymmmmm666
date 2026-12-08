@@ -125,6 +125,8 @@ var readiness_timing: Label
 var readiness_timing_bar: ProgressBar
 var bottom_panel: Control
 var hud_tools: Control
+var hud_root: Control
+var hud_top: VBoxContainer
 var readiness_details: VBoxContainer
 var readiness_toggle: Button
 var readiness_expanded := false
@@ -656,7 +658,7 @@ func _process(delta: float) -> void:
 	if record_popup_time>0.0:
 		record_popup_time=maxf(0.0,record_popup_time-delta)
 		if is_instance_valid(record_popup):
-			record_popup.visible=record_popup_time>0.0
+			record_popup.visible=record_popup_time>0.0 and not modal_ui_open()
 			record_popup.modulate.a=minf(1.0,record_popup_time/0.5)
 	if not session_ready:
 		return
@@ -1178,7 +1180,7 @@ func commit_record_notice() -> void:
 	var weight_label: String = " · %.1f кг" % mass if mass>0.0 else ""
 	record_popup_text.text = "%s%s · %s\n%s" % [NAMES[exercise],weight_label,units,improvement]
 	record_popup_time=4.5
-	record_popup.show()
+	record_popup.visible = not modal_ui_open()
 	if is_instance_valid(record_sound) and is_instance_valid(courtyard_audio) and not courtyard_audio.muted:
 		record_sound.play()
 
@@ -1518,6 +1520,7 @@ func button(parent: Node, value: String, callback: Callable) -> Button:
 	var b := Button.new()
 	b.text = value
 	b.custom_minimum_size = Vector2(0, 29)
+	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", 14)
 	b.pressed.connect(callback)
@@ -1734,6 +1737,41 @@ func toggle_readiness_details() -> void:
 	readiness_details.visible = readiness_expanded
 	readiness_toggle.text = "Свернуть показатели" if readiness_expanded else "Подробнее · что прокачать"
 
+# A bounded content region: dynamic controls can grow without moving the shell.
+func hud_scroll(parent: VBoxContainer) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	parent.add_child(scroll)
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation",6)
+	scroll.add_child(content)
+	return content
+
+func modal_ui_open() -> bool:
+	return wardrobe_open or tree_panel.visible or record_book.visible or visual_settings.visible or npc_dialogue.visible
+
+# One visibility owner for the world HUD. Modal screens must never leak world
+# controls or steal clicks from a dialogue, journal, or settings screen.
+func sync_hud_visibility() -> void:
+	if not is_instance_valid(npc_dialogue) or not is_instance_valid(npc_crowd):
+		return
+	var modal := modal_ui_open()
+	var alive := death_time <= 0.0
+	hud_tools.visible = not modal and alive and watch_id < 0
+	left_panel.visible = not modal and mounted and alive
+	right_panel.visible = not modal and scale_active and not mounted and alive and watch_id < 0
+	bottom_panel.visible = not modal
+	readiness_panel.visible = not modal and mounted and alive
+	duel_panel.visible = not modal and not npc_crowd.duel.is_empty()
+	record_popup.visible = not modal and record_popup_time > 0.0
+	if modal or mounted or not alive:
+		npc_info.hide()
+	if modal:
+		effort_touch = false
+		control_touch = false
+
 func build_hud() -> void:
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
@@ -1742,13 +1780,16 @@ func build_hud() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = make_hud_theme()
-	var left := panel(root, Vector4(0, 0, 0, 0), Vector4(16, 16, 260, 16))
-	left_panel = left.get_parent() as Control
+	hud_root = root
+	var left_shell := panel(root, Vector4(0, 0, 0, 1), Vector4(16, 16, 306, -16))
+	left_panel = left_shell.get_parent() as Control
+	var left := hud_scroll(left_shell)
 	label(left, "УПРАЖНЕНИЯ", 16)
 	
 	for i in range(Balance.EXERCISE_COUNT):
 		exercise_buttons.append(button(left, NAMES[i], choose.bind(i)))
 	front_select = OptionButton.new()
+	front_select.fit_to_longest_item = false
 	front_select.add_item("Передний вис: варианты", -1)
 	for id in Balance.FRONT_VARIANTS:
 		front_select.add_item(NAMES[id], id)
@@ -1757,6 +1798,7 @@ func build_hud() -> void:
 			choose(front_select.get_item_id(index)))
 	left.add_child(front_select)
 	muscle_up_select = OptionButton.new()
+	muscle_up_select.fit_to_longest_item = false
 	muscle_up_select.add_item("Выходы: варианты",-1)
 	for id in Balance.MUSCLE_UPS:
 		muscle_up_select.add_item(NAMES[id],id)
@@ -1790,8 +1832,9 @@ func build_hud() -> void:
 	button(left, "Завершить подход", finish_set)
 	button(left, "Слезть и отдохнуть", rest)
 	button(left, "Сохранить и выйти", leave_to_menu)
-	var right := panel(root, Vector4(1, 0, 1, 0), Vector4(-285, 16, -16, 16))
-	right_panel = right.get_parent() as Control
+	var right_shell := panel(root, Vector4(1, 0, 1, 1), Vector4(-306, 16, -16, -16))
+	right_panel = right_shell.get_parent() as Control
+	var right := hud_scroll(right_shell)
 	label(right, "СТАТИСТИКА / ВЕСЫ", 19)
 	body_label = label(right, "", 21)
 	performance_label = label(right, "", 13)
@@ -1818,7 +1861,7 @@ func build_hud() -> void:
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(bar)
 		load_bars.append(bar)
-	var readiness_dock := hud_dock(root, Vector4(1,0,1,0), Vector4(-300,16,-16,540), false)
+	var readiness_dock := hud_dock(root, Vector4(1,0,1,0), Vector4(-306,16,-16,540), false)
 	var readiness := panel(readiness_dock, Vector4.ZERO, Vector4.ZERO)
 	readiness_panel = readiness.get_parent() as Control
 	readiness_title = label(readiness,"ГОТОВНОСТЬ",17)
@@ -1844,7 +1887,7 @@ func build_hud() -> void:
 	readiness_timing_bar.custom_minimum_size.y = 8.0
 	readiness.add_child(readiness_timing_bar)
 	readiness_panel.hide()
-	var bottom_dock := hud_dock(root, Vector4(0.5,1,0.5,1), Vector4(-350,-310,350,-16), true)
+	var bottom_dock := hud_dock(root, Vector4(0.5,1,0.5,1), Vector4(-310,-310,310,-16), true)
 	var bottom := panel(bottom_dock, Vector4.ZERO, Vector4.ZERO)
 	bottom_panel = bottom.get_parent() as Control
 	counter = label(bottom, "", 26)
@@ -1876,7 +1919,9 @@ func build_hud() -> void:
 	talk_button.hide()
 	watch_button=button(bottom,"Смотреть тренировку [V]",toggle_npc_watch)
 	watch_button.hide()
-	var free_row := HBoxContainer.new()
+	var free_row := HFlowContainer.new()
+	free_row.add_theme_constant_override("h_separation",5)
+	free_row.add_theme_constant_override("v_separation",5)
 	bottom.add_child(free_row)
 	free_controls = free_row
 	floor_button = button(free_row, "[F] Пол", start_floor)
@@ -1893,9 +1938,13 @@ func build_hud() -> void:
 	build_wardrobe(root)
 	if is_instance_valid(online_connection):
 		online_label = label(bottom, "ОНЛАЙН • Подключение", 13)
-	var tool_content := panel(root, Vector4(0.5,0,0.5,0), Vector4(-245,16,245,16))
+	hud_top = hud_dock(root, Vector4(0.5,0,0.5,0), Vector4(-310,16,310,350), false)
+	hud_top.add_theme_constant_override("separation",6)
+	var tool_content := panel(hud_top, Vector4.ZERO, Vector4.ZERO)
 	hud_tools = tool_content.get_parent() as Control
-	var visual_row := HBoxContainer.new()
+	var visual_row := HFlowContainer.new()
+	visual_row.add_theme_constant_override("h_separation",5)
+	visual_row.add_theme_constant_override("v_separation",5)
 	tool_content.add_child(visual_row)
 	camera_button = button(visual_row, "Камера [C]: Авто", cycle_camera)
 	audio_button = button(visual_row, "Звук [M]: вкл.", toggle_audio)
@@ -1903,7 +1952,7 @@ func build_hud() -> void:
 	audio_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button(visual_row, "Сброс [R]", func(): yard.reset_camera())
 	button(visual_row, "Настройки [F3]", toggle_visual_settings)
-	var notice := panel(root,Vector4(0.5,0,0.5,0),Vector4(-225,126,225,126))
+	var notice := panel(hud_top,Vector4.ZERO,Vector4.ZERO)
 	record_popup=notice.get_parent() as Control
 	record_popup.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var title := label(notice,"НОВЫЙ ЛИЧНЫЙ РЕКОРД",18)
@@ -1924,8 +1973,9 @@ func build_hud() -> void:
 	build_visual_settings(root)
 	npc_info=NPCInfo.new()
 	root.add_child(npc_info)
-	var duel_box := panel(root,Vector4(0.5,0,0.5,0),Vector4(-250,72,250,72))
+	var duel_box := panel(hud_top,Vector4.ZERO,Vector4.ZERO)
 	duel_panel=duel_box.get_parent() as Control
+	hud_top.move_child(duel_panel,1)
 	duel_label=label(duel_box,"",15)
 	duel_cancel=button(duel_box,"Отменить соревнование",cancel_npc_duel)
 	duel_panel.hide()
@@ -1933,6 +1983,8 @@ func build_hud() -> void:
 	root.add_child(npc_dialogue)
 	npc_dialogue.duel_requested.connect(request_npc_duel)
 	npc_dialogue.watch_requested.connect(start_npc_watch)
+	for modal in [npc_dialogue,tree_panel,record_book,visual_settings,wardrobe_panel]:
+		modal.visibility_changed.connect(sync_hud_visibility)
 
 func build_visual_settings(root: Control) -> void:
 	visual_settings = ColorRect.new()
@@ -1966,7 +2018,7 @@ func toggle_visual_settings() -> void:
 	if visual_settings.visible:
 		visual_settings.hide()
 		return
-	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0:
+	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0 or npc_dialogue.visible or watch_id >= 0:
 		message = "Настройки доступны вне подхода."
 		refresh_hud()
 		return
@@ -2012,7 +2064,7 @@ func refresh_yard_board() -> void:
 		record_book.set_competitors(yard_competitors())
 
 func toggle_record_book() -> void:
-	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0:
+	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0 or npc_dialogue.visible or visual_settings.visible or watch_id >= 0:
 		return
 	if record_book.visible:
 		record_book.hide()
@@ -2023,7 +2075,7 @@ func toggle_record_book() -> void:
 			online_connection.send({"type":"record_board"})
 
 func build_tree(root: Control) -> void:
-	var content := panel(root, Vector4(0.5, 0.5, 0.5, 0.5), Vector4(-565, -320, 565, 320))
+	var content := panel(root, Vector4(0, 0, 1, 1), Vector4(24, 24, -24, -24))
 	tree_panel = content.get_parent() as Control
 	label(content, "ДОСТИЖЕНИЯ · ПУТЬ ВОРКАУТЕРА", 24)
 	label(content, "✓ выполнено   → можно стремиться   ○ сначала рекомендуется подготовка. Рекорды засчитываются сразу.", 14)
@@ -2039,7 +2091,7 @@ func build_tree(root: Control) -> void:
 	tree_panel.hide()
 
 func toggle_tree() -> void:
-	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0:
+	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0 or npc_dialogue.visible or visual_settings.visible or watch_id >= 0:
 		return
 	if record_book.visible:
 		record_book.hide()
@@ -2056,7 +2108,7 @@ func toggle_tree() -> void:
 			titles[node[0]] = node[1]
 	for path in Progression.PATHS:
 		var column := VBoxContainer.new()
-		column.custom_minimum_size.x = 320
+		column.custom_minimum_size.x = 290
 		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tree_columns.add_child(column)
 		var completed_count := 0
@@ -2115,15 +2167,12 @@ func refresh_hud() -> void:
 	hint.text = HINTS[exercise] if mounted else ""
 	hint.visible = mounted
 	recovery_label.visible = mounted or resting or max_fatigue() >= 1.0
-	hud_tools.visible = not wardrobe_open and death_time <= 0.0 and not record_book.visible and not tree_panel.visible and not visual_settings.visible
+	hud_tools.visible = not modal_ui_open() and death_time <= 0.0 and watch_id < 0
 	goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
 	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [50+25*preview_stage,body_mass()]) if preview_stage >= 0 else ("178 см  /  %.1f кг\nПадения: %d" % [body_mass(), deaths])
 	preview_button.text = "Следующая стадия [F2]" if preview_stage >= 0 else "Осмотр 50 / 75 / 100 кг [F2]"
-	left_panel.visible = mounted and death_time <= 0.0 and not wardrobe_open
-	bottom_panel.visible = not wardrobe_open
 	wardrobe_panel.visible = wardrobe_open
 	wardrobe_open_button.visible = not mounted and locker_near() and not wardrobe_open
-	right_panel.visible = scale_active and not mounted and death_time <= 0.0 and not wardrobe_open
 	refresh_readiness()
 	counter.visible = mounted
 	effort_controls.visible = mounted and death_time <= 0.0
@@ -2165,6 +2214,7 @@ func refresh_hud() -> void:
 		stats[i].text = "%s  %d/%d · %d%%" % [MUSCLES[i], roundi(float(strength[i])), roundi(float(endurance[i])), roundi(float(growth[i]) * 100.0)]
 		bars[i].value = float(fatigue[i])
 		load_bars[i].value = float(last_load[i])
+	sync_hud_visibility()
 
 func hang_step(dt: float, effort: bool) -> void:
 	var w := weights()
@@ -2294,8 +2344,9 @@ func locker_near() -> bool:
 	return is_instance_valid(yard) and is_instance_valid(athlete) and athlete.position.distance_to(yard.locker_position+Vector3(0,0,-0.65)) < 1.05
 
 func build_wardrobe(root: Control) -> void:
-	var menu: VBoxContainer = panel(root,Vector4(0,0.5,0,0.5),Vector4(18,-328,365,328))
-	wardrobe_panel = menu.get_parent() as Control
+	var wardrobe_shell := panel(root,Vector4(0,0,0,1),Vector4(16,16,374,-16))
+	wardrobe_panel = wardrobe_shell.get_parent() as Control
+	var menu := hud_scroll(wardrobe_shell)
 	label(menu,"ШКАФЧИК",23)
 	label(menu,"ВНЕШНОСТЬ  /  НАГРАДЫ",12)
 	wardrobe_title = label(menu,"Причёска",14)
@@ -2308,6 +2359,7 @@ func build_wardrobe(root: Control) -> void:
 		label(menu,str(Cosmetics.CATEGORIES[i]),14)
 		var choice := OptionButton.new()
 		choice.custom_minimum_size.y = 30
+		choice.fit_to_longest_item = false
 		choice.item_selected.connect(select_outfit_item.bind(i))
 		menu.add_child(choice)
 		outfit_selects.append(choice)
@@ -2417,6 +2469,7 @@ func start_npc_watch(id: int) -> void:
 	watch_button.text="Вернуться к себе [V]"
 	talk_button.hide()
 	free_controls.hide()
+	sync_hud_visibility()
 
 func stop_npc_watch() -> void:
 	watch_id=-1
@@ -2468,8 +2521,11 @@ func update_npc_features(dt: float) -> void:
 		return
 	duel_ui_clock=0.0
 	var id := watch_id if watch_id>=0 else nearby_npc()
-	npc_info.render(npc_crowd.conversation_data(id),watch_id>=0)
-	duel_panel.visible=not duel.is_empty() and not npc_dialogue.visible and not tree_panel.visible and not record_book.visible and not visual_settings.visible and not wardrobe_open
+	if not modal_ui_open() and not mounted and death_time <= 0.0:
+		npc_info.render(npc_crowd.conversation_data(id),watch_id>=0)
+	else:
+		npc_info.hide()
+	sync_hud_visibility()
 	if not duel_panel.visible:
 		return
 	var ex := int(duel.ex)
