@@ -115,6 +115,8 @@ var resting := false
 var recovery_save_timer := 0.0
 var recovery_label: Label
 var visual_settings: Control
+const PhysiqueStudio=preload("res://physique_studio.gd")
+var physique_studio: PhysiqueStudio
 var weather_select: OptionButton
 var quality_select: OptionButton
 var time_select: OptionButton
@@ -831,6 +833,17 @@ func _physics_process(delta: float) -> void:
 		return
 	if slip_time > 0.0:
 		slip_step(delta)
+		return
+	if is_instance_valid(physique_studio) and physique_studio.visible:
+		net_walk_speed=0.0
+		athlete.walk(delta,0.0,growth)
+		last_e=Input.is_physical_key_pressed(KEY_E)
+		last_f=Input.is_physical_key_pressed(KEY_F)
+		last_f2=Input.is_physical_key_pressed(KEY_F2)
+		last_j=Input.is_physical_key_pressed(KEY_J)
+		last_t=Input.is_physical_key_pressed(KEY_T)
+		previous_control=Input.is_physical_key_pressed(KEY_SHIFT)
+		recover_step(delta)
 		return
 	if wardrobe_open:
 		net_walk_speed=0.0
@@ -1583,6 +1596,15 @@ func toggle_npc_dialogue() -> void:
 func _input(event: InputEvent) -> void:
 	if not session_ready:
 		return
+	if is_instance_valid(physique_studio) and physique_studio.visible:
+		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_F4 or event.keycode==KEY_ESCAPE):
+			physique_studio.close_studio()
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F4:
+		toggle_physique_studio()
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(league_menu) and league_menu.visible:
 		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_U or event.keycode==KEY_ESCAPE):
 			league_menu.close()
@@ -1916,7 +1938,7 @@ func hud_scroll(parent: VBoxContainer) -> VBoxContainer:
 	return content
 
 func modal_ui_open() -> bool:
-	return wardrobe_open or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
+	return (is_instance_valid(physique_studio) and physique_studio.visible) or wardrobe_open or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
 
 # One visibility owner for the world HUD. Modal screens must never leak world
 # controls or steal clicks from a dialogue, journal, or settings screen.
@@ -2125,6 +2147,7 @@ func build_hud() -> void:
 	audio_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button(visual_row, "Сброс [R]", func(): yard.reset_camera())
 	button(visual_row, "Настройки [F3]", toggle_visual_settings)
+	button(visual_row, "Зеркало [F4]", toggle_physique_studio)
 	var notice := panel(hud_top,Vector4.ZERO,Vector4.ZERO)
 	record_popup=notice.get_parent() as Control
 	record_popup.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -2602,6 +2625,19 @@ func slip_step(dt: float) -> void:
 	yard.target = athlete.position + Vector3(0, 1.2, 0)
 	message = toast
 	refresh_hud()
+
+func toggle_physique_studio() -> void:
+	if is_instance_valid(physique_studio) and physique_studio.visible:
+		physique_studio.close_studio()
+		return
+	if not session_ready or mounted or combat.active or death_time>0.0 or slip_time>0.0 or watch_id>=0 or modal_ui_open():
+		return
+	if not is_instance_valid(physique_studio):
+		physique_studio=PhysiqueStudio.new()
+		hud_root.add_child(physique_studio)
+		physique_studio.visibility_changed.connect(sync_hud_visibility)
+	physique_studio.open_studio(self)
+	sync_hud_visibility()
 
 func toggle_model_preview() -> void:
 	if not wardrobe_open and not mounted and death_time <= 0.0 and slip_time <= 0.0:

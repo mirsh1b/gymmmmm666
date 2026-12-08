@@ -26,5 +26,7 @@ Owner priority: native Forward+ and realistic body progression; see AGENTS.md.
 ## Remaining
 Validate actual Forward+ screenshots and performance on the owner's PC.
 Separate volumetric muscle/fascia meshes and genuine scanned high-resolution
-PBR skin atlas remain future refinements. Inspection and photo features are
-tracked separately from the geometry/material change.
+PBR skin atlas remain future refinements. F4 opens the isolated virtual mirror studio with six poses, a tension slider,
+rotation and zoom, and a per-profile local PNG/JSON photo diary. This is not a
+physical world mirror or cloud photo synchronization. Studio posing does not
+change the live avatar's progress, stamina, or saved appearance.

@@ -41,7 +41,7 @@ jobs:
       - name: Anatomy and shared-mesh regressions
         run: |
           set -o pipefail
-          for script in physique_subdivision_test muscle_tissue_test anatomical_body_test optimization_test; do
+          for script in physique_studio_test physique_subdivision_test muscle_tissue_test anatomical_body_test optimization_test; do
             timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log"
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$script.log"; then exit 1; fi
           done
