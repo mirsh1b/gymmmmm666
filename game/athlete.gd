@@ -89,6 +89,7 @@ var slip_grip: int = 0
 var last_grip: int = 0
 var last_mount: float = 0.0
 var bench_entry_style: int = 0
+var equipment_entry_style: int = 0
 var last_pose: Dictionary = {}
 var mount_source: Dictionary = {}
 var return_source: Dictionary = {}
@@ -861,14 +862,14 @@ func blend_targets(from: Dictionary, to: Dictionary, weight: float, turn: float 
 	return out
 
 func bench_mount_targets(from: Dictionary,to: Dictionary,progress: float,style: int,turn: float=0.0) -> Dictionary:
-	# Four quick, reversible entry paths. The same path is played backwards
-	# when leaving the bench, so mounting and dismounting share exact endpoints.
+	# Four deliberately different, reversible bench entries. The path is also
+	# played backwards on exit, so hands and feet return to their exact targets.
 	var p:=clampf(progress,0.0,1.0)
 	if p<=0.00001:
 		return from
 	if p>=0.99999:
 		return to
-	var id: int=style%4
+	var id: int=posmod(style,4)
 	var mid_fraction: float=0.42
 	var split: float=0.52
 	match id:
@@ -887,49 +888,163 @@ func bench_mount_targets(from: Dictionary,to: Dictionary,progress: float,style: 
 	var hands: Array=mid["hands"].duplicate()
 	match id:
 		0:
-			# Sit at the edge, brace lightly, then lower the shoulders and feet.
-			mid["hip"]=Vector3(mid["hip"])+Vector3(0,0.025,0.018)
-			mid["shoulder"]=Vector3(mid["shoulder"])+Vector3(0,0.015,0.010)
-			mid["head"]=Vector3(mid["head"])+Vector3(0,0.025,0.010)
+			# Sit at the edge, reach for the bar, then lower the back and legs.
+			mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.36)+Vector3(0,0.035,0.025)
+			mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.46)+Vector3(0,0.018,0.012)
+			mid["head"]=Vector3(from["head"]).lerp(Vector3(to["head"]),0.50)+Vector3(0,0.025,0.012)
 			for side in range(2):
-				knees[side]=Vector3(knees[side])+Vector3(0,-0.035,0.035)
-				ankles[side]=Vector3(ankles[side])+Vector3(0,0,0.025)
+				knees[side]=Vector3(from["knees"][side]).lerp(Vector3(to["knees"][side]),0.34)+Vector3(0,-0.045,0.045)
+				ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.22)+Vector3(0,0,0.030)
+				hands[side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.84)
 		1:
-			# Slight side-on entry with a staggered knee and shoulder line.
-			mid["hip"]=Vector3(mid["hip"])+Vector3(-0.055,0.015,0.025)
-			mid["shoulder"]=Vector3(mid["shoulder"])+Vector3(-0.030,0.040,0.020)
-			mid["head"]=Vector3(mid["head"])+Vector3(-0.030,0.050,0.020)
-			mid["twist"]=float(mid["twist"])+0.085
-			knees[0]=Vector3(knees[0])+Vector3(-0.035,-0.055,0.045)
-			knees[1]=Vector3(knees[1])+Vector3(0.018,-0.015,-0.025)
-			ankles[0]=Vector3(ankles[0])+Vector3(-0.030,0,0.050)
-			ankles[1]=Vector3(ankles[1])+Vector3(0.015,0,-0.020)
+			# Turn side-on, set one hand, then pivot the shoulders onto the pad.
+			mid["hip"]=Vector3(mid["hip"])+Vector3(-0.075,0.020,0.035)
+			mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.56)+Vector3(-0.035,0.045,0.025)
+			mid["head"]=Vector3(mid["head"])+Vector3(-0.035,0.052,0.025)
+			mid["twist"]=float(mid["twist"])+0.12
+			knees[0]=Vector3(knees[0])+Vector3(-0.045,-0.060,0.050)
+			knees[1]=Vector3(knees[1])+Vector3(0.025,-0.012,-0.030)
+			ankles[0]=Vector3(ankles[0])+Vector3(-0.035,0,0.055)
+			ankles[1]=Vector3(ankles[1])+Vector3(0.018,0,-0.025)
+			hands[0]=Vector3(from["hands"][0]).lerp(Vector3(to["hands"][0]),0.94)
+			hands[1]=Vector3(from["hands"][1]).lerp(Vector3(to["hands"][1]),0.62)
 		2:
-			# Reach the bar and lower the upper back first; hips and feet follow.
-			mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.31)
-			mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.69)
-			mid["head"]=Vector3(from["head"]).lerp(Vector3(to["head"]),0.74)
+			# Reach and slide under the bar; the shoulders arrive before the hips.
+			mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.30)
+			mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.72)
+			mid["head"]=Vector3(from["head"]).lerp(Vector3(to["head"]),0.77)
 			for side in range(2):
-				knees[side]=Vector3(from["knees"][side]).lerp(Vector3(to["knees"][side]),0.22)
+				knees[side]=Vector3(from["knees"][side]).lerp(Vector3(to["knees"][side]),0.20)
 				ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.12)
-				hands[side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.72)
-			mid["pitch"]=[0.045,0.045]
+				hands[side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.97)
+			mid["pitch"]=[0.055,0.055]
 		3:
-			# Sit first with bent knees, then roll the torso back under the bar.
-			mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.62)
-			mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.25)
-			mid["head"]=Vector3(from["head"]).lerp(Vector3(to["head"]),0.22)
+			# Sit first, draw the feet back, then roll the torso onto the bench.
+			mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.64)
+			mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.26)
+			mid["head"]=Vector3(from["head"]).lerp(Vector3(to["head"]),0.23)
 			for side in range(2):
-				knees[side]=Vector3(from["knees"][side]).lerp(Vector3(to["knees"][side]),0.68)
-				ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.35)
-				hands[side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.43)
-			mid["pitch"]=[0.02,0.02]
+				knees[side]=Vector3(from["knees"][side]).lerp(Vector3(to["knees"][side]),0.72)
+				ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.38)
+				hands[side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.56)
+			mid["pitch"]=[0.025,0.025]
 	mid["knees"]=knees
 	mid["ankles"]=ankles
 	mid["hands"]=hands
 	if p<=split:
 		return blend_targets(from,mid,smoothstep(0.0,split,p),turn*mid_fraction)
 	return blend_targets(mid,to,smoothstep(split,1.0,p),turn*(1.0-mid_fraction))
+
+func bar_mount_targets(from: Dictionary,to: Dictionary,progress: float,style: int,exercise: int) -> Dictionary:
+	# Quick three-beat mount: reach, transfer body weight, settle into support.
+	# Reversing progress produces a controlled release instead of a pose snap.
+	var p:=clampf(progress,0.0,1.0)
+	if p<=0.00001:
+		return from
+	if p>=0.99999:
+		return to
+	var id: int=posmod(style,4)
+	var split: float=[0.48,0.54,0.43,0.57][id]
+	var mid_fraction: float=[0.42,0.40,0.58,0.46][id]
+	var mid: Dictionary=blend_targets(from,to,mid_fraction)
+	var knees: Array=mid["knees"].duplicate()
+	var ankles: Array=mid["ankles"].duplicate()
+	var hands: Array=mid["hands"].duplicate()
+	if exercise==5:
+		match id:
+			0:
+				# Set both hands on the rails before pushing the torso upward.
+				mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.34)+Vector3(0,0.025,0.025)
+				mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.57)+Vector3(0,0.025,-0.015)
+				mid["head"]=Vector3(from["head"]).lerp(Vector3(to["head"]),0.62)
+				for side in range(2):
+					hands[side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.94)
+					knees[side]=Vector3(from["knees"][side]).lerp(Vector3(to["knees"][side]),0.30)+Vector3(0,-0.055,0.04)
+					ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.22)+Vector3(0,0,0.025)
+			1:
+				# One hand takes the rail first; the hips turn in after it.
+				mid["hip"]=Vector3(mid["hip"])+Vector3(-0.060,0.025,0.045)
+				mid["shoulder"]=Vector3(mid["shoulder"])+Vector3(-0.030,0.055,0.025)
+				mid["head"]=Vector3(mid["head"])+Vector3(-0.030,0.055,0.020)
+				mid["twist"]=float(mid["twist"])+0.11
+				hands[0]=Vector3(from["hands"][0]).lerp(Vector3(to["hands"][0]),0.96)
+				hands[1]=Vector3(from["hands"][1]).lerp(Vector3(to["hands"][1]),0.62)
+				knees[0]=Vector3(knees[0])+Vector3(-0.035,-0.055,0.05)
+				knees[1]=Vector3(knees[1])+Vector3(0.02,-0.015,-0.025)
+				ankles[0]=Vector3(ankles[0])+Vector3(-0.025,0,0.045)
+				ankles[1]=Vector3(ankles[1])+Vector3(0.015,0,-0.02)
+			2:
+				# A compact hop: both rails are caught, knees tuck, then lock out.
+				mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.60)+Vector3(0,0.065,0.015)
+				mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.80)
+				mid["head"]=Vector3(from["head"]).lerp(Vector3(to["head"]),0.82)
+				for side in range(2):
+					hands[side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.99)
+					knees[side]=Vector3(from["knees"][side]).lerp(Vector3(to["knees"][side]),0.50)+Vector3(0,0.075,0.045)
+					ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.42)+Vector3(0,0.11,0.04)
+				mid["pitch"]=[0.07,0.07]
+			3:
+				# Step in, lean over the rails, then bring the trailing leg through.
+				mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.46)+Vector3(0,0.02,0.065)
+				mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.69)
+				mid["head"]=Vector3(from["head"]).lerp(Vector3(to["head"]),0.74)
+				mid["twist"]=float(mid["twist"])-0.10
+				hands[0]=Vector3(from["hands"][0]).lerp(Vector3(to["hands"][0]),0.72)
+				hands[1]=Vector3(from["hands"][1]).lerp(Vector3(to["hands"][1]),0.96)
+				knees[0]=Vector3(from["knees"][0]).lerp(Vector3(to["knees"][0]),0.36)
+				knees[1]=Vector3(from["knees"][1]).lerp(Vector3(to["knees"][1]),0.22)
+				ankles[0]=Vector3(from["ankles"][0]).lerp(Vector3(to["ankles"][0]),0.28)
+				ankles[1]=Vector3(from["ankles"][1]).lerp(Vector3(to["ankles"][1]),0.14)
+	else:
+		match id:
+			0:
+				# Reach overhead first while the feet remain under the hips.
+				mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.30)
+				mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.54)
+				mid["head"]=Vector3(from["head"]).lerp(Vector3(to["head"]),0.63)
+				for side in range(2):
+					hands[side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.94)
+					knees[side]=Vector3(from["knees"][side]).lerp(Vector3(to["knees"][side]),0.18)
+					ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.10)
+			1:
+				# Turn slightly and take the bar with one hand before the other.
+				mid["hip"]=Vector3(mid["hip"])+Vector3(-0.060,0.015,0.035)
+				mid["shoulder"]=Vector3(mid["shoulder"])+Vector3(-0.025,0.040,0.020)
+				mid["head"]=Vector3(mid["head"])+Vector3(-0.025,0.045,0.015)
+				mid["twist"]=float(mid["twist"])+0.12
+				hands[0]=Vector3(from["hands"][0]).lerp(Vector3(to["hands"][0]),0.96)
+				hands[1]=Vector3(from["hands"][1]).lerp(Vector3(to["hands"][1]),0.60)
+				knees[0]=Vector3(knees[0])+Vector3(-0.025,-0.035,0.035)
+				knees[1]=Vector3(knees[1])+Vector3(0.015,-0.01,-0.02)
+				ankles[0]=Vector3(ankles[0])+Vector3(-0.02,0,0.035)
+			2:
+				# Small spring from the floor with the knees tucked under the bar.
+				mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.60)+Vector3(0,0.085,0.02)
+				mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.82)
+				mid["head"]=Vector3(from["head"]).lerp(Vector3(to["head"]),0.84)
+				for side in range(2):
+					hands[side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.99)
+					knees[side]=Vector3(from["knees"][side]).lerp(Vector3(to["knees"][side]),0.48)+Vector3(0,0.10,0.045)
+					ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.40)+Vector3(0,0.15,0.04)
+				mid["pitch"]=[0.08,0.08]
+			3:
+				# Step under the bar, reach across, then swing the legs into line.
+				mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.35)+Vector3(0,0.02,0.075)
+				mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.64)
+				mid["head"]=Vector3(from["head"]).lerp(Vector3(to["head"]),0.72)
+				mid["twist"]=float(mid["twist"])-0.12
+				hands[0]=Vector3(from["hands"][0]).lerp(Vector3(to["hands"][0]),0.68)
+				hands[1]=Vector3(from["hands"][1]).lerp(Vector3(to["hands"][1]),0.96)
+				knees[0]=Vector3(from["knees"][0]).lerp(Vector3(to["knees"][0]),0.34)
+				knees[1]=Vector3(from["knees"][1]).lerp(Vector3(to["knees"][1]),0.18)
+				ankles[0]=Vector3(from["ankles"][0]).lerp(Vector3(to["ankles"][0]),0.25)
+				ankles[1]=Vector3(from["ankles"][1]).lerp(Vector3(to["ankles"][1]),0.12)
+	mid["knees"]=knees
+	mid["ankles"]=ankles
+	mid["hands"]=hands
+	if p<=split:
+		return blend_targets(from,mid,smoothstep(0.0,split,p))
+	return blend_targets(mid,to,smoothstep(split,1.0,p))
 
 func draw_targets(target: Dictionary, muscles: Array, ex: int, grip: int, contact: float) -> void:
 	draw_body(target["hip"],target["shoulder"],target["head"],target["knees"],target["ankles"],target["hands"],muscles,ex,grip,contact,target["pitch"],target["twist"],target.get("gait",{}))
@@ -1409,6 +1524,8 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if exercise==6:
 			var turn: float=PI if is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0
 			target=bench_mount_targets(source,target,mount,bench_entry_style,turn)
+		elif exercise==5 or exercise in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21]:
+			target=bar_mount_targets(source,target,mount,equipment_entry_style,exercise)
 		else:
 			target=blend_targets(source,target,mount)
 	var render_ex: int = exercise
