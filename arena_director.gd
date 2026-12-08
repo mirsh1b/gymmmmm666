@@ -2,6 +2,7 @@ extends Node3D
 const Wire=preload("res://arena_wire.gd")
 const Relations=preload("res://arena_relationships.gd")
 const Life=preload("res://npc_life.gd")
+const Events=preload("res://district_events.gd")
 const Bout=preload("res://arena_bout.gd")
 const Athlete=preload("res://athlete.gd")
 const Cosmetics=preload("res://cosmetic_catalog.gd")
@@ -196,7 +197,7 @@ func npc_candidates() -> Array:
 	for i in range(crowd.agents.size()):
 		var a: Dictionary=crowd.agents[i]
 		var p: Dictionary=crowd.profiles[i]
-		if npc_slot(i)>=0 or bool(a.get("away",false)) or int(a.get("station",-1))>=0 or int(a.get("arena_ring",-1))>=0 or str(a.phase) not in ["rest","social","social_walk"] or str(a.social_kind) in ["sit","chat","chat_wait"]:
+		if Events.reserved(crowd,i) or npc_slot(i)>=0 or bool(a.get("away",false)) or int(a.get("station",-1))>=0 or int(a.get("arena_ring",-1))>=0 or str(a.phase) not in ["rest","social","social_walk"] or str(a.social_kind) in ["sit","chat","chat_wait"]:
 			continue
 		if crowd.world_duel_active() and int(crowd.world_duel.id)==i:
 			continue
@@ -360,7 +361,7 @@ func update_audience() -> void:
 			if taken[slot].size()>=10:
 				break
 			var a: Dictionary=crowd.agents[i]
-			if int(a.get("arena_ring",-1))>=0 or npc_slot(i)>=0 or int(a.station)>=0 or bool(a.away) or str(a.phase) not in ["rest","social"] or str(a.social_kind) in ["sit","chat","chat_wait","arena_prepare"] or not interested(crowd.profiles[i],i):
+			if Events.reserved(crowd,i) or int(a.get("arena_ring",-1))>=0 or npc_slot(i)>=0 or int(a.station)>=0 or bool(a.away) or str(a.phase) not in ["rest","social"] or str(a.social_kind) in ["sit","chat","chat_wait","arena_prepare"] or not interested(crowd.profiles[i],i):
 				continue
 			if crowd.world_duel_active() and int(crowd.world_duel.id)==i:
 				continue

@@ -97,6 +97,29 @@ func _run() -> void:
 	check(Train.tick(fresh,hang,0.02)=="fall","Exhausted grip releases bar")
 	var crowd := Crowd.new()
 	crowd.become_authority([])
+	var events=preload("res://district_events.gd")
+	var ev: Dictionary=events.state(crowd)
+	ev.kind="cup"
+	ev.stage="sets"
+	ev.ids=[0,1]
+	ev.scores=[-1.0,-1.0]
+	ev.left=15.0
+	check(events.reserved(crowd,0) and not events.reserved(crowd,2),"District event reserves only its participants")
+	crowd.agents[0].reps=7
+	events.finish_set(crowd,0)
+	events.finish_set(crowd,0)
+	crowd.agents[1].reps=5
+	events.finish_set(crowd,1)
+	events.tick(crowd,0.01)
+	check(ev.stage=="result" and ev.scores==[7.0,5.0] and events.banner(ev).contains("7"),"District event counts actual reps exactly once")
+	var event_checkpoint: Array=JSON.parse_string(JSON.stringify(crowd.checkpoint_data()))
+	var event_successor:=Crowd.new()
+	event_successor.become_authority(crowd.profiles,event_checkpoint)
+	check(events.state(event_successor).stage=="result" and events.state(event_successor).scores==ev.scores,"Event survives authority handoff")
+	event_successor.free()
+	crowd.agents[0].erase("district_event")
+	crowd.agents[0].reps=0
+	crowd.agents[1].reps=0
 	var agent: Dictionary = crowd.agents[0]
 	agent.phase="train"
 	agent.ex=1
