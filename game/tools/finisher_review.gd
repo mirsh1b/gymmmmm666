@@ -13,7 +13,7 @@ const SUBSTEPS := 4
 const STEP := 1.0 / 60.0
 const MUSCLES: Array = [0.72, 0.72, 0.72, 0.72, 0.72, 0.72]
 const START_POSITION := Vector3(0.0, 0.0, -1.28)
-const TARGET_POSITION := Vector3(0.0, 0.0, -0.24)
+const TARGET_POSITION := Vector3(0.0, 0.0, 0.295)
 const RESET_META: Array[String] = [
 	"combat_ragdoll", "boxing_getup_source", "boxing_age", "boxing_origin",
 	"boxing_direction", "boxing_phase", "boxing_speed", "combat_pose_state",
@@ -82,6 +82,8 @@ func _run() -> void:
 
 	# The defender is held in the same landed knockout pose used by combat.
 	defender = Athlete.new()
+	defender.position = Vector3.ZERO
+	defender.rotation.y = 0.0
 	stage.add_child(defender)
 	if not defender.anatomical_model.loaded:
 		push_error("Finisher review defender model did not load")
@@ -106,9 +108,9 @@ func _run() -> void:
 	var camera := Camera3D.new()
 	stage.add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 2.75
-	camera.position = Vector3(2.75, 1.45, 2.75)
-	camera.look_at(Vector3(0.0, 0.43, 0.02))
+	camera.size = 3.05
+	camera.position = Vector3(2.75, 1.70, 3.0)
+	camera.look_at(Vector3(0.0, 0.43, 0.22))
 	camera.current = true
 
 	title_label = Label.new()
@@ -160,6 +162,11 @@ func reset_attacker() -> void:
 	attacker.rotation = Vector3(0.0, PI, 0.0)
 	attacker.walk(0.0, 0.0, MUSCLES)
 
+func finisher_aim() -> Vector3:
+	var shoulder: Vector3=Vector3(defender.last_pose.get("shoulder",Vector3(0,0.2,0.3)))
+	var head: Vector3=Vector3(defender.last_pose.get("head",Vector3(0,0.24,0.5)))
+	return attacker.to_local(defender.to_global(shoulder.lerp(head,0.72)))
+
 func render_variant(variant: int, frame_dir: String) -> bool:
 	reset_attacker()
 	var fighter := Fighter.new()
@@ -171,7 +178,7 @@ func render_variant(variant: int, frame_dir: String) -> bool:
 	fighter.finish_variant = variant
 
 	fighter.age = 0.0
-	Pose.pose(attacker, fighter, MUSCLES, 0.0, 0.0, STEP, 1.0, 0.0)
+	Pose.pose(attacker, fighter, MUSCLES, 0.0, 0.0, STEP, 1.0, 0.0, finisher_aim())
 	if not pose_is_finite():
 		push_error("Non-finite initial pose in finisher variant %d" % variant)
 		return false
@@ -192,9 +199,12 @@ func render_variant(variant: int, frame_dir: String) -> bool:
 			attacker.position = old_position.move_toward(desired, 7.0 * STEP)
 			var movement := old_position.distance_to(attacker.position) / STEP
 
-			Pose.pose(attacker, fighter, MUSCLES, fighter.age, movement, STEP, 1.0, 0.0)
+			Pose.pose(attacker, fighter, MUSCLES, fighter.age, movement, STEP, 1.0, 0.0, finisher_aim())
 			if not pose_is_finite():
 				push_error("Non-finite pose in finisher variant %d at frame %d" % [variant, frame])
+				return false
+			if sample>0.34 and sample<0.84 and not pose_is_anatomically_plausible():
+				push_error("Arm IK out of range in finisher variant %d at frame %d" % [variant, frame])
 				return false
 
 		if not await capture(frame_dir.path_join("%03d.png" % frame)):
@@ -215,6 +225,16 @@ func pose_is_finite() -> bool:
 		if not (value is Vector3) or not value.is_finite():
 			return false
 	return true
+
+func pose_is_anatomically_plausible() -> bool:
+	var model=attacker.anatomical_model
+	if not is_instance_valid(model) or not model.loaded:
+		return false
+	for error in model.last_target_errors:
+		if float(error)>0.035:
+			return false
+	var bends: Vector4=model.joint_bends
+	return bends.x>0.025 and bends.y>0.025 and bends.x<0.94 and bends.y<0.94
 
 func capture(path: String) -> bool:
 	await process_frame
