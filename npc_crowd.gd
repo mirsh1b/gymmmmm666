@@ -2,8 +2,10 @@ extends Node3D
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Train = preload("res://npc_training.gd")
 const Origins = preload("res://npc_origins.gd")
+const Genetics = preload("res://genetics.gd")
 const Social = preload("res://npc_social.gd")
 const Life = preload("res://npc_life.gd")
+const FaceDamage = preload("res://face_damage.gd")
 const Events = preload("res://district_events.gd")
 var event_banner: Label
 const Conversation = preload("res://npc_conversation_bank.gd")
@@ -1322,6 +1324,8 @@ func simulate(dt: float, humans: Array) -> void:
 					if int(f[0])==i:
 						a.pos=Vector3(float(f[1]),0,float(f[2]))
 						a.yaw=float(f[3])
+						if f.size()==10:
+							p.face_damage=FaceDamage.clean(f[9])
 				continue
 			elif bool(a.get("arena_fighting",false)):
 				a.erase("arena_fighting")
@@ -1331,6 +1335,8 @@ func simulate(dt: float, humans: Array) -> void:
 		# post-fight residents, and non-participating spectators.
 		if navigation_ready:
 			evacuate_ring(i)
+		if p.has("face_damage") and FaceDamage.severity(p.face_damage)>0.0:
+			p.face_damage=FaceDamage.recover(p.face_damage,dt)
 		if player_talk_tick(i,dt):
 			continue
 		var l: Dictionary=a.life
@@ -1477,6 +1483,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			actor.actor.idle_clock=float(i)*1.71
 			actors.append(actor)
 		var p: Dictionary = ps[i]
+		actors[i].actor.set_height_cm(Genetics.clean(p.get("height_cm"),Genetics.npc_height(i)))
 		var state: Array = states[i]
 		var social_state: Dictionary=agents[i] if authority else (checkpoint[i] if checkpoint.size()==COUNT and checkpoint[i] is Dictionary else {})
 		actors[i].set_social(social_state)
@@ -1488,6 +1495,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			if motion is Dictionary:
 				actors[i].set_motion(motion)
 		if refresh_metadata or not actors[i].has_meta("cosmetic_records"):
+			actors[i].actor.anatomical_model.set_face_damage(p.get("face_damage",[]))
 			var signature := hash([p.get("records",{}),p.get("outfit",[])])
 			if not actors[i].has_meta("cosmetic_records") or int(actors[i].get_meta("cosmetic_records")) != signature:
 				actors[i].set_meta("cosmetic_records",signature)
