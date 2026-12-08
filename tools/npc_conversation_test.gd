@@ -1,0 +1,114 @@
+extends SceneTree
+const Game=preload("res://game.gd")
+const Slots=preload("res://save_slots.gd")
+const Bank=preload("res://npc_conversation_bank.gd")
+const Layout=preload("res://station_layout.gd")
+var failures:=0
+func _initialize() -> void:
+	call_deferred("_run")
+func check(v: bool,msg: String) -> void:
+	if not v:
+		failures+=1
+		push_error(msg)
+func _run() -> void:
+	check(Bank.count_unique()==6144,"6144 unique rendered lines")
+	for topic in range(Bank.TOPICS.size()):
+		for turn in range(6):
+			for i in range(48):
+				var line:=Bank.line(topic,turn,{},float(i)/48.0)
+				check(not line.is_empty() and line.length()<=160,"valid bounded dialogue")
+	var dir:="user://conversation_test_%d" % OS.get_process_id()
+	var store:=Slots.new(dir)
+	var g:=Game.new()
+	g.slot_index=0
+	g.save_store=store
+	g.save_game()
+	root.add_child(g)
+	for i in range(4):
+		await process_frame
+	g.set_process(false)
+	g.set_physics_process(false)
+	g.arena.automatic=false
+	var c=g.npc_crowd
+	for i in range(30):
+		var agent: Dictionary=c.agents[i]
+		agent.phase="rest"
+		agent.timer=999.0
+		agent.station=-1
+		agent.social_kind=""
+		agent.speech_left=0.0
+		if i>=2:
+			agent.pos=Vector3(32,0,35)
+	var a: Dictionary=c.agents[0]
+	var b: Dictionary=c.agents[1]
+	a.pos=Vector3(0,0,6)
+	b.pos=Vector3(0,0,7.2)
+	a.social_target=1
+	b.social_target=0
+	a.phase="social"
+	b.phase="social"
+	a.social_kind="chat"
+	b.social_kind="chat_wait"
+	check(c.arrive_chat(0),"physical pair starts dialogue")
+	var last_turn:=0
+	var seen: Array=[]
+	var speakers: Array=[]
+	for i in range(60*60):
+		c.simulate(1.0/60.0,[])
+		if int(a.life.chat_turn)>last_turn:
+			last_turn=int(a.life.chat_turn)
+			var speaker:=0 if last_turn%2==1 else 1
+			speakers.append(speaker)
+			seen.append(str(c.agents[speaker].speech))
+			check(float(c.agents[1-speaker].speech_left)<=0.01,"only one speaker at a time")
+		if speakers.size()==6:
+			break
+	check(speakers==[0,1,0,1,0,1],"six alternating turns")
+	check(seen.size()==6 and seen[0]!=seen[1],"distinct lines")
+	c.release_pair(0)
+	a.phase="rest"
+	a.social_kind=""
+	a.pos=Vector3(0,0,6)
+	g.athlete.position=Vector3(0,0,7.1)
+	c.collect_humans()
+	check(c.begin_player_talk(0,"solo",g.athlete.position).is_empty(),"player starts conversation")
+	check(c.talk_ready(0) and a.station==-1 and a.phase=="social","player conversation freezes routine")
+	check(not c.begin_player_talk(0,"guest",g.athlete.position).is_empty(),"second speaker rejected")
+	check(g.arena.request_player(0,"ranked")==-1,"NPC cannot enter arena while talking")
+	var training: float=c.profiles[0].training
+	for i in range(60*5):
+		c.simulate(1.0/60.0,[])
+	check(c.talk_ready(0) and c.profiles[0].training==training,"training remains paused during conversation")
+	c.apply_talk_action(0,"solo","line",g.athlete.position,"Проверка длинной реплики над головой. Она не должна обрезаться до старых шестидесяти четырёх символов.")
+	c.render_roster(c.profiles,c.snapshots())
+	check(c.actors[0].speech_tag.visible and c.actors[0].speech_tag.text.length()>64,"full speech bubble rendered")
+	g.npc_dialogue.open_for(0,c.conversation_data.bind(0),{},true)
+	check(g.npc_dialogue.waiting,"dialogue waits for authority")
+	g.update_player_conversation(0.1)
+	check(not g.npc_dialogue.waiting and g.npc_dialogue.visible,"UI confirms exclusive NPC")
+	g.npc_dialogue.ask("chat")
+	check(g.npc_dialogue.exchanges.size()==2 and not g.npc_dialogue.response.text.is_empty(),"conversation transcript")
+	g.npc_dialogue.close_dialogue()
+	check(not c.talk_busy(0) and a.phase=="rest","closing releases NPC")
+	# Interrupt a real mounted training state without granting artificial reps.
+	a.phase="train"
+	a.station=0
+	a.pos=Layout.center(0)
+	a.reps=0
+	a.hold=0.0
+	g.athlete.position=Layout.center(0)+Vector3(0,0,1.3)
+	c.collect_humans()
+	check(c.begin_player_talk(0,"solo",g.athlete.position).is_empty(),"request interrupts mounted set")
+	check(a.phase=="exit","uses normal dismount")
+	for i in range(60):
+		c.simulate(1.0/60.0,[])
+	check(c.talk_ready(0) and a.station==-1 and c.snapshots()[0][4]==0,"standing conversation after dismount")
+	for i in range(60*11):
+		c.simulate(1.0/60.0,[])
+	check(not c.talk_busy(0),"lease expires without heartbeat")
+	g.queue_free()
+	await process_frame
+	store.delete_slot(0)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(dir))
+	print("Conversation tests: ",failures," failures; unique phrases ",Bank.count_unique())
+	quit(0 if failures==0 else 1)
