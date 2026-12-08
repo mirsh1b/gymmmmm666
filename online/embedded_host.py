@@ -91,7 +91,10 @@ async def serve(args, parent: Parent):
     if not parent.alive():
         raise RuntimeError("Game process has exited.")
     data = args.data.resolve()
-    with world_lock(data):
+    # The packaged Windows helper has no console. Keep diagnostics without
+    # recording the invitation keys; acquire the world lock before truncating.
+    with world_lock(data), (data / "server.log").open("w", encoding="utf-8", buffering=1) as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+        print(f"Starting local server on {args.bind}:{args.port}", flush=True)
         world = World(data, data / "builds", args.revision)
         runner = web.AppRunner(world.app(), access_log=None, shutdown_timeout=2)
         await runner.setup()
@@ -99,6 +102,7 @@ async def serve(args, parent: Parent):
         try:
             await web.TCPSite(runner, args.bind, args.port).start()
             started = True
+            print("Local server listening", flush=True)
             if (args.control / "stop").exists() or not parent.alive():
                 return
             url = f"http://{args.bind}:{args.port}/#key="
@@ -117,6 +121,7 @@ async def serve(args, parent: Parent):
             finally:
                 if started:
                     world.save_npcs()
+                print("Local server stopped", flush=True)
 
 
 def main():
