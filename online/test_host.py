@@ -169,7 +169,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_exclusive_station_and_motion(self):
         host, hello = await self.join("host")
-        self.assertEqual(hello["world_sync"],2)
+        self.assertEqual(hello["world_sync"],3)
         guest, _ = await self.join("guest")
         state = [0,0,0,0,1,0,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,3,0]
         await host.send_json({"type":"state","state":state,"station":0,"motion":{"walk_phase":.3}})
