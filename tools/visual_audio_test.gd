@@ -15,7 +15,7 @@ func check(condition: bool, message: String) -> void:
 func _run() -> void:
 	var sound := YardAudio.new()
 	root.add_child(sound)
-	check(sound.samples.size() == 9 and sound.emitters.size() == 12, "All foley families and spatial emitters must exist")
+	check(sound.samples.size() == 12 and sound.emitters.size() == 12, "All foley families and spatial emitters must exist")
 	for kind in sound.samples:
 		for stream in sound.samples[kind]:
 			var wav := stream as AudioStreamWAV
@@ -25,7 +25,10 @@ func _run() -> void:
 				peak = maxi(peak, absi(wav.data.decode_s16(i)))
 			check(peak > 100 and peak < 32767, "Sample must not be silent or clipped: " + kind)
 	check(sound.ambience.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD, "Wind bed should loop")
-	sound.play_at("metal", Vector3(1,1,1))
+	check(sound.samples.has("bar_creak") and sound.samples.has("plate_clink"),"Separate equipment foley")
+	sound.set_environment(0.0,0)
+	check(sound.daylight==0.0 and sound.ambience.volume_db< -25.0,"Night ambience")
+	sound.play_at("plate_clink", Vector3(1,1,1))
 	sound.set_muted(true)
 	check(sound.muted and sound.ambience.stream_paused, "Mute must pause ambience")
 	sound.set_muted(false)

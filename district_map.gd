@@ -240,8 +240,8 @@ static func gang(p, x: float, title: String, color: Color) -> void:
 
 static func arena(p) -> void:
 	surface(p,0,48,14,16,Color("#77756d"))
-	ring(p,0,44.5,4.9,Color("#555d62"))
-	ring(p,0,51.5,4.9,Color("#555d62"))
+	ring(p,0,44.5,6.4,Color("#555d62"))
+	ring(p,0,51.5,6.4,Color("#555d62"))
 	for x in [-5.7,5.7]:
 		for z in [43.0,53.0]:
 			p.lamp(Vector3(float(x),0,float(z)))

@@ -58,6 +58,16 @@ func _initialize() -> void:
 	check(p.can_finish(),"Ground window opens")
 	check(p.receive_finish(18.0)=="ground_hit" and p.health>0.0,"One follow-up uses remaining health")
 	check(p.receive_finish(18.0)=="miss","Cannot spam ground strikes")
+	var series=F.new()
+	series.configure({})
+	series.knockdown(true)
+	series.ko_landed=true
+	series.age=0.8
+	var start_hp: float=series.health
+	for i in range(F.FINISH_CUES.size()):
+		check(series.receive_finish(F.FINISH_DAMAGE,true)=="ground_hit","Each authored contact deals damage")
+	check(is_equal_approx(series.health,start_hp-50.0),"Five hits deal fifty base damage")
+	check(series.receive_finish(10.0,true)=="miss" and not series.can_finish(),"No sixth hit or second sequence")
 	p.tick(F.DOWN_TIME)
 	check(p.state==F.GETUP,"Knockdown transitions to get-up")
 	p.tick(F.GETUP_TIME)
@@ -103,5 +113,14 @@ func _initialize() -> void:
 	check(limit.damage_scale<=2.35 and limit.max_health<=165.0 and limit.max_stamina<=165.0 and limit.speed_scale<=1.42 and limit.action_cost(F.QUICK)>=5.85,"Bounded combat advantages")
 	limit.set_guard(true)
 	check(limit.receive(22.0,true)=="block" and limit.health<limit.max_health,"Even strongest fighter takes chip damage")
+	var skilled=F.new()
+	skilled.configure({"combat_skill":[100,100,100]})
+	check(is_equal_approx(skilled.damage_scale,base.damage_scale) and is_equal_approx(skilled.max_health,base.max_health),"Skill never adds raw power or HP")
+	check(skilled.speed_scale>base.speed_scale and skilled.block_cost(22.0)<base.block_cost(22.0) and skilled.action_cost(F.QUICK)<base.action_cost(F.QUICK),"Skill improves execution")
+	var idle=F.new()
+	idle.configure({})
+	check(float(idle.workout_fatigue()[2])==0.0,"Idle practice adds no fatigue")
+	check(idle.begin(F.HEAVY) and idle.energy_spent>0.0 and idle.attacks_started==1,"Actual expenditure measured")
+	check(float(idle.workout_fatigue()[2])>0.0,"Actions transfer fatigue")
 	print("Combat unit tests: ",failures," failures")
 	quit(0 if failures==0 else 1)

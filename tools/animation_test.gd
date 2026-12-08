@@ -108,6 +108,8 @@ func _run() -> void:
 			var arm_range_max: float = -INF
 			var bend_min: float = 1.0
 			var bend_max: float = -1.0
+			var max_wrist_bend: float = 0.0
+			var min_hand_clearance: float = INF
 			var twist_correlation: float = 0.0
 			var relative_twist_correlation: float = 0.0
 			var relative_twist_min: float = INF
@@ -183,6 +185,14 @@ func _run() -> void:
 				var bend: float = upper.normalized().dot(lower.normalized())
 				bend_min = minf(bend_min,bend)
 				bend_max = maxf(bend_max,bend)
+				if pace==Athlete.RUN_SPEED:
+					for side in range(2):
+						var offset: int = 2+side*6
+						var fore: Vector3 = (model.rig.get_bone_pose_position(offset+2)-model.rig.get_bone_pose_position(offset+1)).normalized()
+						var hand_axis: Vector3 = gait["hand_axes"][side]
+						max_wrist_bend = maxf(max_wrist_bend,fore.angle_to(hand_axis))
+						var wrist: Vector3 = model.rig.get_bone_pose_position(offset+2)
+						min_hand_clearance = minf(min_hand_clearance,(wrist.x-shoulder.x)*(-1.0 if side==0 else 1.0))
 				await process_frame
 			if pace==Athlete.WALK_SPEED:
 				check(twist_correlation<0.0,"Walking torso must counter-rotate over the full stride")
@@ -204,6 +214,10 @@ func _run() -> void:
 				print("Sprint continuity: joint rotation=",largest_rotation_step," pelvis delta=",largest_pelvis_step," bone=",largest_rotation_bone," frame=",largest_rotation_frame)
 				print("Sprint shape=",shape," lift=",peak_lift," knee=",peak_knee_drive," lean=",min_torso_lean," arm swing=",arm_range_max-arm_range_min)
 				check(bend_max<0.70 and bend_min> -0.45,"Captured running elbow bend out of range")
+				check(bend_max-bend_min>0.20,"Running elbow locked at one angle")
+				check(max_wrist_bend<0.26,"Running wrist bent too far: "+str(max_wrist_bend))
+				check(min_hand_clearance>0.08,"Running hand crosses torso: "+str(min_hand_clearance))
+				print("Arm review: wrist bend=",max_wrist_bend," side clearance=",min_hand_clearance," elbow range=",bend_min,"..",bend_max)
 	check(max_walk_hip-min_walk_hip<0.145,"Walking pelvis sinks too far: "+str(max_walk_hip-min_walk_hip))
 	check(min_walk_hip>0.78,"Walking pelvis crouches too low: "+str(min_walk_hip))
 	print("Ground penetration=",max_ground_penetration," walk hip range=",min_walk_hip,"..",max_walk_hip)

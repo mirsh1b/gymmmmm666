@@ -92,11 +92,11 @@ func _ready() -> void:
 	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	group(row,true)
-	controls = make_label(root,"WASD — движение  ·  ЛКМ — быстрый  ·  Q — сильный  ·  Shift — блок  ·  Space — уклонение  ·  F — добивание  ·  B / Esc — выход",15)
+	controls = make_label(root,"WASD — движение  ·  ЛКМ — быстрый  ·  Q — сильный  ·  Shift — блок  ·  Space — уклонение  ·  C / F — добивание  ·  B / Esc — выход",15)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	controls.offset_top = -65
 	controls.offset_bottom = -12
-	controls.text += "\nC — камера  ·  ПКМ — поворот  ·  Колесо — зум  ·  R — сброс  ·  M — звук  ·  F4 — кровь  ·  F5 — отдача"
+	controls.text += "\nV — камера  ·  ПКМ — поворот  ·  Колесо — зум  ·  R — сброс  ·  M — звук  ·  F4 — кровь  ·  F5 — отдача"
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hide()

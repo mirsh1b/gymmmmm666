@@ -149,7 +149,10 @@ func bench(p: Vector3) -> void:
 		shape("wood",p+Vector3(0,0.70+0.12*float(i),-0.21),Vector3(1.85,0.10,0.055),wood)
 	obstacle(p,Vector2(1.95,0.68))
 
+var lamp_positions: Array[Vector3] = []
+
 func lamp(p: Vector3) -> void:
+	lamp_positions.append(p+Vector3(0,3.55,0.17))
 	var metal := Color("#394948")
 	column(p+Vector3(0,1.85,0),Vector3(0.085,3.7,0.085),metal)
 	box(p+Vector3(0,3.72,0.15),Vector3(0.30,0.10,0.58),metal)
@@ -274,7 +277,7 @@ func flush_batches() -> void:
 		var node := MultiMeshInstance3D.new()
 		node.name = "Park_"+str(key).replace(":","_")
 		node.multimesh = mm
-		if layer != 0:
+		if layer != 0 and not (layer==1 and parts[0]=="leaf"):
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 		if layer == 1:

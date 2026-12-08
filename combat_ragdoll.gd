@@ -26,6 +26,9 @@ var step_count:=0
 var impulse_count:=0
 var impact_heat:=0.0
 var fallen:=false
+# Temporary contact plane for the striking hand, in world coordinates.
+var hand_contacts: Array[Dictionary]=[{},{}]
+var contact_count:=0
 
 func add_link(a: int,b: int,stiffness: float=1.0) -> void:
 	links.append([a,b,points[a].distance_to(points[b]),stiffness])
@@ -122,7 +125,7 @@ func set_target(actor,target: Dictionary,strength: float) -> void:
 	for link in links:
 		link[2]=goals[int(link[0])].distance_to(goals[int(link[1])])
 
-func impact(direction: Vector3,amount: float,heavy: bool,blocked: bool=false) -> void:
+func impact(direction: Vector3,amount: float,heavy: bool,blocked: bool=false,location: Vector3=Vector3(INF,INF,INF)) -> void:
 	if points.size()!=15:
 		return
 	var d:=direction.normalized()
@@ -131,6 +134,11 @@ func impact(direction: Vector3,amount: float,heavy: bool,blocked: bool=false) ->
 	var force:=clampf(amount/22.0,0.15,2.0)*(1.7 if heavy else 1.05)*(0.35 if blocked else 1.0)
 	for i in range(15):
 		var weight:=0.18 if i in [13,14] else 0.35 if i in [5,6,11,12] else 0.65 if i==HIP else 1.0
+		# Concentrate the visual impulse near the actual contact; distant
+		# joints still receive a smaller shared momentum transfer.
+		if location.is_finite():
+			var nearby:=exp(-points[i].distance_squared_to(location)*9.0)
+			weight=lerpf(weight*0.46,maxf(weight,0.82),nearby)
 		var velocity:=d*force*weight
 		if i in [7,8,9,10]:
 			velocity+=Vector3.UP*force*0.12
@@ -138,10 +146,43 @@ func impact(direction: Vector3,amount: float,heavy: bool,blocked: bool=false) ->
 	impact_heat=minf(1.0,impact_heat+force*0.40)
 	impulse_count+=1
 
+# Contact constraint prevents the powered hand from continuing through
+# the other mesh after a confirmed collision. Bounded and short-lived;
+# it cannot attach actors or pull either root around.
+func resist_hand(actor,side: int,center: Vector3,normal: Vector3,fist_world: Vector3) -> void:
+	if not driven or points.size()!=15 or side<0 or side>1 or not center.is_finite() or not normal.is_finite():
+		return
+	if normal.length_squared()<0.001:
+		return
+	rebase(actor)
+	var n:=normal.normalized()
+	var wrist_world:=frame*points[9+side]
+	hand_contacts[side]={"point":center-(fist_world-wrist_world),"normal":n,"remaining":0.095}
+	contact_count+=1
+	project_hand(side,1.0)
+
+func project_hand(side: int,strength: float) -> void:
+	var contact: Dictionary=hand_contacts[side]
+	if contact.is_empty():
+		return
+	var i:=9+side
+	var normal: Vector3=(frame.basis.inverse()*Vector3(contact.normal)).normalized()
+	var plane: Vector3=frame.affine_inverse()*Vector3(contact.point)
+	var depth:=maxf(0.0,(plane-points[i]).dot(normal))
+	if depth<=0.0:
+		return
+	var correction:=normal*minf(depth,0.11)*strength
+	points[i]+=correction
+	# Cancel inward momentum without freezing tangential motion.
+	var velocity:=points[i]-old[i]
+	var inward:=minf(0.0,velocity.dot(normal))
+	old[i]=points[i]-(velocity-normal*inward)*0.82
+
 func release(direction: Vector3,heavy: bool) -> void:
 	if points.size()!=15 or fallen:
 		return
 	driven=false
+	hand_contacts=[{},{}]
 	fallen=true
 	landed=false
 	elapsed=0.0
@@ -182,6 +223,11 @@ func floor_contact(i: int) -> void:
 
 func substep() -> void:
 	step_count+=1
+	for side in range(2):
+		if not hand_contacts[side].is_empty():
+			hand_contacts[side].remaining=float(hand_contacts[side].remaining)-STEP
+			if float(hand_contacts[side].remaining)<=0.0:
+				hand_contacts[side]={}
 	impact_heat=maxf(0.0,impact_heat-STEP*2.7)
 	for i in range(points.size()):
 		var pos:=points[i]
@@ -195,6 +241,9 @@ func substep() -> void:
 				points[i]=points[i].lerp(goals[i],strength)
 		for link in links:
 			solve_link(link)
+		if driven:
+			for side in range(2):
+				project_hand(side,0.75)
 		# Resist interpenetration of opposite limbs and torso. Structural
 		# links preserve all bone lengths; collision response is damped.
 		for pair in [[7,8],[9,10],[11,12],[13,14],[9,1],[10,1],[9,0],[10,0],[2,0]] if not driven else [[13,14],[11,12]]:
@@ -217,6 +266,8 @@ func substep() -> void:
 		for iteration in range(6):
 			for link in links:
 				solve_link(link)
+			for side in range(2):
+				project_hand(side,0.35)
 			for i in range(points.size()):
 				floor_contact(i)
 

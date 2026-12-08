@@ -203,7 +203,7 @@ func schedule() -> void:
 
 func spectator_point(slot: int,seat: int) -> Vector3:
 	var side: float=-1.0 if seat<5 else 1.0
-	return CENTERS[slot]+Vector3(side*(3.25+float(seat%2)*0.70),0,-1.9+float(seat%5)*0.95)
+	return CENTERS[slot]+Vector3(side*(3.8+float(seat%2)*0.70),0,-1.9+float(seat%5)*0.95)
 
 func interested(p: Dictionary,id: int) -> bool:
 	return str(p.get("home","")) in ["boxing","west_gang","east_gang","arena"] or (id%3!=0 and int(p.get("style",0))!=0) or id%7==0
