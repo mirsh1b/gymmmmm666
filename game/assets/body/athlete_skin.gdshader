@@ -132,6 +132,7 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	vec3 p=vec3(abs(source.x),source.y,source.z);
 	float x=p.x,y=p.y,z=p.z;
 	float front=1.0-smoothstep(-0.075,-0.012,z);
+	// Give posterior skin enough influence for the scapular and latissimus planes.
 	float rear=smoothstep(0.004,0.055,z);
 	float trunk=1.0-smoothstep(0.18,0.25,x);
 	float right=smoothstep(-0.012,0.012,source.x);
