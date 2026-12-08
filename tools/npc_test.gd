@@ -117,6 +117,30 @@ func _run() -> void:
 	event_successor.become_authority(crowd.profiles,event_checkpoint)
 	check(events.state(event_successor).stage=="result" and events.state(event_successor).scores==ev.scores,"Event survives authority handoff")
 	event_successor.free()
+	var event_crowd:=Crowd.new()
+	event_crowd.become_authority([])
+	event_crowd.grid.region=Rect2i(-26,-20,53,47)
+	event_crowd.grid.cell_size=Vector2(0.5,0.5)
+	event_crowd.grid.update()
+	for id in range(event_crowd.agents.size()):
+		event_crowd.agents[id].pos=Vector3(10,0,10)
+	for id in [0,1]:
+		event_crowd.agents[id].pos=Vector3(0,0,float(id))
+		event_crowd.profiles[id].strength.fill(200.0)
+		event_crowd.profiles[id].endurance.fill(200.0)
+	var live: Dictionary=events.state(event_crowd)
+	check(events.begin_sets(event_crowd,live,"district",[0,1]),"Event routes real competitors")
+	check(event_crowd.agents[0].phase=="walk" and event_crowd.agents[1].phase=="walk","No teleport to exercise")
+	for id in [0,1]:
+		var live_agent: Dictionary=event_crowd.agents[id]
+		live_agent.phase="train"
+		live_agent.target=3
+		var outcome:=run_unit(event_crowd.profiles[id],live_agent,20.0)
+		check(outcome=="done" and int(live_agent.reps)>0,"Event competitor executes real training")
+		event_crowd.finish(id)
+	events.tick(event_crowd,0.01)
+	check(live.stage=="result" and float(live.scores[0])>0.0,"Real sets determine event result")
+	event_crowd.free()
 	crowd.agents[0].erase("district_event")
 	crowd.agents[0].reps=0
 	crowd.agents[1].reps=0

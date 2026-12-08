@@ -55,7 +55,7 @@ const GATE = Vector3(0,0,8.5)
 
 func setup(game: Node) -> void:
 	owner_game = game
-	if is_instance_valid(game.hud_root):
+	if "hud_root" in game and is_instance_valid(game.hud_root):
 		event_banner=Label.new()
 		game.hud_root.add_child(event_banner)
 		event_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)

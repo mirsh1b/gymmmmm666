@@ -22,7 +22,10 @@ static func reserved(crowd: Node,id: int) -> bool:
 	if crowd.agents.is_empty():
 		return false
 	var e: Dictionary=crowd.agents[0].get("district_event",{})
-	return str(e.get("stage",""))=="sets" and id in e.get("ids",[]) and float(e.scores[e.ids.find(id)])<0.0
+	var ids: Array=e.get("ids",[])
+	var scores: Array=e.get("scores",[])
+	var index:=ids.find(id)
+	return str(e.get("stage",""))=="sets" and index>=0 and index<scores.size() and float(scores[index])<0.0
 
 static func available(crowd: Node,id: int) -> bool:
 	var a: Dictionary=crowd.agents[id]
@@ -75,6 +78,9 @@ static func begin_sets(crowd: Node,e: Dictionary,kind: String,ids: Array) -> boo
 		var id:=int(ids[i])
 		var target: Vector3=crowd.safe_destination(PLACES[i])
 		var blocked:=false
+		for point in crowd.human_points.values():
+			if Vector3(point).distance_to(target)<1.6:
+				blocked=true
 		for j in range(crowd.agents.size()):
 			if j!=id and j not in ids and Vector3(crowd.agents[j].pos).distance_to(target)<1.45:
 				blocked=true
@@ -241,6 +247,8 @@ static func tick(crowd: Node,dt: float) -> void:
 					active=true
 			if active:
 				e.line="Бой на арене · можно посмотреть!"
+				if float(e.left)<=0.0:
+					announce(e,"Бой продолжается на арене.")
 			elif arena.travel_pair.is_empty() and arena.pending.is_empty():
 				announce(e,"Встреча завершена." if str(e.line).begins_with("Бой") else "Встреча отменена.")
 			elif float(e.left)<=0.0:
