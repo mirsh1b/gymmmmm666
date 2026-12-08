@@ -1,0 +1,55 @@
+extends SceneTree
+const F = preload("res://combat_fighter.gd")
+const Pose = preload("res://combat_animation.gd")
+const Athlete = preload("res://athlete.gd")
+var failures := 0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func check(value: bool,message: String) -> void:
+	if not value:
+		failures+=1
+		push_error(message)
+
+func _run() -> void:
+	var actor := Athlete.new()
+	root.add_child(actor)
+	var fighter := F.new()
+	var muscles := [0.0,0.0,0.0,0.0,0.0,0.0]
+	actor.walk(0.0,0.0,muscles)
+	for action in [F.QUICK,F.HEAVY]:
+		fighter.configure({})
+		check(fighter.begin(action),"Attack begins")
+		var hand := 0 if fighter.side<0 else 1
+		var initial := Pose.targets(fighter,0.0,0.0)
+		fighter.age=fighter.contact
+		var impact := Pose.targets(fighter,0.0,0.0)
+		fighter.age=fighter.duration
+		var final := Pose.targets(fighter,0.0,0.0)
+		check(Vector3(impact.hands[hand]).z<Vector3(initial.hands[hand]).z-0.35,"Fist extends at contact")
+		check(Vector3(impact.shoulder).z<Vector3(initial.shoulder).z-0.09,"Torso follows strike")
+		check(absf(float(impact.gait.pelvis_yaw)-float(initial.gait.pelvis_yaw))>0.15,"Pelvis participates")
+		check(Vector3(final.hands[hand]).is_equal_approx(Vector3(initial.hands[hand])),"Recovery returns to guard")
+		check(float(impact.gait.curl)>0.9,"Closed fist")
+		fighter.age=0.0
+		var hits := 0
+		for i in range(ceili(fighter.duration*120.0)+2):
+			if fighter.tick(1.0/120.0)!=F.IDLE:
+				hits+=1
+			Pose.pose(actor,fighter,muscles,float(i)/120.0,0.0,1.0/120.0,1.0,0.0)
+			for value in [actor.last_pose.hip,actor.last_pose.shoulder,actor.last_pose.head]+actor.last_pose.hands+actor.last_pose.ankles:
+				check(Vector3(value).is_finite(),"Finite combat pose")
+		check(hits==1,"Exactly one gameplay contact")
+	fighter.configure({})
+	fighter.begin(F.QUICK)
+	fighter.age=fighter.contact
+	fighter.side=-1
+	var left := Pose.targets(fighter,0.0,0.0)
+	fighter.side=1
+	var right := Pose.targets(fighter,0.0,0.0)
+	check(Vector3(left.hands[0]).z<Vector3(left.hands[1]).z and Vector3(right.hands[1]).z<Vector3(right.hands[0]).z,"Alternating strike arms")
+	actor.queue_free()
+	await process_frame
+	print("Combat animation tests: ",failures," failures")
+	quit(0 if failures==0 else 1)
