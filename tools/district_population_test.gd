@@ -56,8 +56,12 @@ func _run() -> void:
 		check(not path.is_empty(),"Resident route %d"%i)
 		for point in path:
 			check(not game.walk_blocked(point),"Route avoids obstacles %d"%i)
+	var simulation_start := Time.get_ticks_usec()
 	for j in range(60*35):
 		crowd.simulate(1.0/60.0,[])
+	var simulation_usec := Time.get_ticks_usec()-simulation_start
+	print("30 NPC simulation: 2100 ticks; mean tick usec=",float(simulation_usec)/2100.0)
+	check(crowd.agents.size()==30,"No NPC may be dropped during simulation")
 	var earned := 0
 	for i in range(5,30):
 		if not crowd.profiles[i].records.is_empty():
@@ -71,6 +75,16 @@ func _run() -> void:
 	replacement.free()
 	crowd.render_roster(crowd.profiles,crowd.snapshots())
 	check(crowd.actors.size()==30,"All 30 have full character models")
+	var remote = crowd.actors[29]
+	var next := crowd.snapshots()
+	next[29][0]=float(next[29][0])+0.25
+	crowd.render_roster(crowd.profiles,next,[],false)
+	check(remote.snapshot==next[29],"Throttled cosmetic metadata never drops motion")
+	var far_count := 0
+	for actor in crowd.actors:
+		if actor.pose_interval>=1.0/8.0:
+			far_count+=1
+	check(far_count>0,"Distant NPC skeleton work is reduced without removing models")
 	check(not crowd.conversation_data(29).is_empty(),"Last NPC has dialogue and stats")
 	game.queue_free()
 	await process_frame

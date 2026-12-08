@@ -212,6 +212,26 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.world.profiles("host")[0],data)
         await host.close()
 
+    async def test_backup_recovery_preserves_league_and_delete(self):
+        host, _ = await self.join("host")
+        first=sample(45)
+        first["fight_league"]={"rating":1016,"skills":[.123456,2.4,3.5],"rival_skills":[[.4,0,0] for _ in range(30)]}
+        second=sample(49)
+        second["fight_league"]={"rating":1032,"skills":[.7,2.8,4.0],"rival_skills":[[.8,0,0] for _ in range(30)]}
+        for op, data in enumerate((first,second),1):
+            await host.send_json({"type":"save","slot":0,"data":data,"op":op})
+            await until(host,"saved")
+        path=self.world.profile_path("host",0)
+        self.assertEqual(self.world.profiles("host")[0],second)
+        path.write_text("{broken",encoding="utf-8")
+        self.assertEqual(self.world.profiles("host")[0],first)
+        self.assertIsNone(self.world.profiles("guest")[0])
+        await host.send_json({"type":"delete","slot":0,"op":3})
+        await until(host,"saved")
+        self.assertIsNone(self.world.profiles("host")[0])
+        self.assertFalse(path.with_suffix(".json.bak").exists())
+        await host.close()
+
     async def test_exclusive_station_and_motion(self):
         host, hello = await self.join("host")
         self.assertEqual(hello["world_sync"],5)

@@ -64,6 +64,7 @@ var last_mount: float = 0.0
 var last_pose: Dictionary = {}
 var mount_source: Dictionary = {}
 var return_source: Dictionary = {}
+var return_arm_state: Dictionary = {}
 var airborne_source: Dictionary = {}
 var airborne_catch: Dictionary = {}
 var fall_source: Dictionary = {}
@@ -335,6 +336,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		physical_fall = null
 		physical_fall_progress = -1.0
 		return_source = last_pose.duplicate(true)
+		return_arm_state = anatomical_model.capture_running_return_arms() if is_instance_valid(anatomical_model) and anatomical_model.loaded else {}
 		return_time = 0.0
 		return_mode = 0 if motion_mode==7 else (-1 if motion_mode<0 else motion_mode)
 		return_grip = last_grip
@@ -623,7 +625,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		# Small pronation/supination, always with the palm mostly inward.
 		palm = palm.rotated(axis,side*running*(0.14+0.12*sin(ph-0.52)))
 		hand_palms.append(palm)
-		hand_curls.append(lerpf(0.14,0.29+0.045*sin(ph-0.65)+0.045*launch,running))
+		hand_curls.append(lerpf(0.14,0.51+0.055*sin(ph-0.65)+0.045*launch,running))
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
@@ -637,7 +639,15 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var blended: Dictionary = blend_targets(return_source,target,blend,-PI if return_mode==6 else 0.0)
 		if blend>=1.0:
 			return_source.clear()
+			return_arm_state.clear()
 		else:
+			if not return_arm_state.is_empty():
+				# Preserve actual hand frames and elbow bend directions through
+				# the transition, rather than snapping to gait on its last frame.
+				var transition: Dictionary = gait.duplicate()
+				transition["return_arm_state"] = return_arm_state
+				transition["return_arm_blend"] = blend
+				blended["gait"] = transition
 			target = blended
 			ex = return_mode
 			contact = 1.0-blend

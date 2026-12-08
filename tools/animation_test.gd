@@ -320,6 +320,29 @@ func _run() -> void:
 	check(max_joint_jump<0.50,"Turn produced an excessive ankle jump: "+str(max_joint_jump))
 	check(a.gait_settle>=0.999 and a.gait_speed<0.001,"Stopping must finish in stable stance")
 	print("Locomotion: sole error=",max_sole_error," max turn ankle delta=",max_joint_jump)
+	# Returning from apparatus poses must preserve the real hand frame until
+	# the gait solver takes over. Check the last blend frame and first stride.
+	var max_return_jump: float = 0.0
+	for ex in [0,5,6,14]:
+		a.walk(0.0,0.0,growth)
+		a.pose(ex,0.5,0.0,1.0,0.0,growth,0,false,1.0)
+		var old_arm_rot: Array[Quaternion] = []
+		for bone in [2,3,4,8,9,10]:
+			old_arm_rot.append(model.rig.get_bone_pose_rotation(bone))
+		for frame in range(30):
+			a.walk(dt,0.0,growth)
+			check_rig(a)
+			var i: int = 0
+			for bone in [2,3,4,8,9,10]:
+				var rot: Quaternion = model.rig.get_bone_pose_rotation(bone)
+				if frame>=16:
+					max_return_jump = maxf(max_return_jump,rot.angle_to(old_arm_rot[i]))
+				old_arm_rot[i]=rot
+				i+=1
+			await process_frame
+		check(a.return_source.is_empty(),"Exercise return did not finish")
+	check(max_return_jump<0.50,"Arm snaps at exercise return boundary: "+str(max_return_jump))
+	print("Arm return boundary: ",max_return_jump," rad")
 	# Sample all exercises, all pull-up grips and the three physique stages.
 	for stage in [0.0,0.5,1.0]:
 		growth = [stage,stage,stage,stage,stage,stage]
