@@ -205,6 +205,8 @@ func _run() -> void:
 			break
 	check(bout.finished and bout.winner in bout.ids,"Live bout reaches a genuine decision")
 	check(bout.hits>0 and bout.contact_count>=bout.hits,"Real NPC bout deals damage only on collision")
+	check(is_instance_valid(bout.effects),"Public arena bout owns a bounded blood effect system")
+	check(bout.last_impact.size()==10,"Public arena preserves exact impact data for spectator sync")
 	print("Public bout: ",bout.clock,"s, contacts=",bout.contact_count,", damaging/blocking hits=",bout.hits,", winner=",bout.winner)
 	var a_id: int=int(bout.winner)
 	var b_id: int=int(bout.ids[1] if a_id==int(bout.ids[0]) else bout.ids[0])
