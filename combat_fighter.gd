@@ -13,6 +13,7 @@ const GETUP = 7
 const FINISH = 8
 const DOWN_TIME = 3.8
 const GETUP_TIME = 1.05
+const FINISH_CUES = [0.42,0.56,0.70]
 var state := IDLE
 var age := 0.0
 var duration := 0.0
@@ -140,8 +141,8 @@ func begin(action: int) -> bool:
 	state = action
 	age = 0.0
 	emitted = false
-	duration = (0.50 if action==QUICK else (0.88 if action==HEAVY else 0.82 if action==FINISH else 0.48))/speed_scale
-	contact = (0.19 if action==QUICK else 0.42 if action==FINISH else 0.38)/speed_scale
+	duration = (0.50 if action==QUICK else (0.88 if action==HEAVY else 2.40 if action==FINISH else 0.48))/speed_scale
+	contact = duration*float(FINISH_CUES[2]) if action==FINISH else (0.19 if action==QUICK else 0.38)/speed_scale
 	if action==QUICK:
 		side = -side
 	elif action in [HEAVY,FINISH]:

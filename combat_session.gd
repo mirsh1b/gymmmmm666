@@ -142,6 +142,8 @@ func start() -> bool:
 	game.athlete.rotation.y = -PI*0.5
 	opponent.rotation.y = PI*0.5
 	game.athlete.set_meta("boxing_root_velocity",Vector3.ZERO)
+	if game.athlete.has_meta("finish_origin"):
+		game.athlete.remove_meta("finish_origin")
 	opponent.set_meta("boxing_root_velocity",Vector3.ZERO)
 	if game.athlete.has_meta("combat_ragdoll"):
 		game.athlete.remove_meta("combat_ragdoll")
@@ -280,6 +282,10 @@ func movement() -> Vector3:
 func move_actor(actor: Node3D, other: Node3D, vector: Vector3, speed: float, dt: float) -> float:
 	var old:=actor.position
 	var fighter: Fighter=player if actor==game.athlete else enemy
+	if fighter.state==Fighter.FINISH:
+		return finish_move(actor,other,fighter,dt)
+	if actor.has_meta("finish_origin"):
+		actor.remove_meta("finish_origin")
 	if fighter.state in [Fighter.DOWN,Fighter.GETUP,Fighter.KO]:
 		actor.set_meta("boxing_root_velocity",Vector3.ZERO)
 		return 0.0
@@ -306,6 +312,34 @@ func move_actor(actor: Node3D, other: Node3D, vector: Vector3, speed: float, dt:
 	if not game.walk_blocked(next):
 		actor.position=next
 	actor.set_meta("boxing_root_velocity",(actor.position-old)/maxf(dt,0.0001))
+	return old.distance_to(actor.position)/maxf(dt,0.0001)
+
+# Root travel is restricted to this private arena and the short authored
+# sequence. The ordinary upright collision gap is intentionally bypassed
+# only for a valid ground action; obstacles still block root motion.
+func finish_move(actor: Node3D,other: Node3D,fighter: Fighter,dt: float) -> float:
+	var old: Vector3=actor.position
+	if not actor.has_meta("finish_origin") or fighter.age<=0.0001:
+		actor.set_meta("finish_origin",old)
+		actor.set_meta("boxing_root_velocity",Vector3.ZERO)
+	var start: Vector3=actor.get_meta("finish_origin")
+	var hip: Vector3=other.to_global(Vector3(other.last_pose.get("hip",Vector3.ZERO)))
+	var head: Vector3=other.to_global(Vector3(other.last_pose.get("head",Vector3(0,0.2,0.5))))
+	var chest: Vector3=other.to_global(Vector3(other.last_pose.get("shoulder",Vector3(0,0.2,0.3))))
+	var target: Vector3=hip.lerp(chest,0.30)
+	target.y=center.y
+	target=center+(target-center).limit_length(RADIUS-0.18)
+	var progress: float=clampf((fighter.age+dt)/maxf(fighter.duration,0.001),0.0,1.0)
+	var approach: float=smoothstep(0.0,0.27,progress)
+	var retreat: float=smoothstep(0.76,1.0,progress)
+	var next: Vector3=start.lerp(target,approach*(1.0-retreat))
+	if not game.walk_blocked(next):
+		actor.position=next
+	var forward: Vector3=head-hip
+	forward.y=0.0
+	if forward.length_squared()>0.02:
+		var yaw: float=atan2(-forward.x,-forward.z)
+		actor.rotation.y=rotate_toward(actor.rotation.y,yaw,dt*11.0)
 	return old.distance_to(actor.position)/maxf(dt,0.0001)
 
 func face(actor: Node3D, other: Node3D, dt: float) -> void:
@@ -341,13 +375,8 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 		if ground_distance(from,to)<=1.05:
 			outcome=defender.receive_finish(attacker.attack_damage(action))
 			if outcome!="miss":
-				var rag=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
-				if rag!=null:
-					rag.impact(Vector3.DOWN,attacker.attack_damage(action),true)
 				attacker.hits+=1
-				var hit_point:=to.to_global(Vector3(to.last_pose.get("shoulder",Vector3(0,0.25,0))))
-				fight_audio.play("ko" if outcome=="ko" else "heavy",hit_point,-7.0,2)
-				fight_camera.impact(0.45,Vector3.DOWN,yours)
+				finish_impact(attacker,to,yours,outcome=="ko")
 	elif Fighter.in_range(from.position,from.rotation.y,to.position,action):
 		var direction := (from.position-to.position).normalized()
 		var facing := Vector3.FORWARD.rotated(Vector3.UP,to.rotation.y).dot(direction)>0.35
@@ -388,6 +417,31 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 	note = ("Ты: " if yours else str(enemy_profile.name)+": ")+str(labels[outcome])
 	note_time = 0.85
 
+func finish_contact_point(actor: Node3D) -> Vector3:
+	var head: Vector3=actor.last_pose.get("head",Vector3(0,0.24,0))
+	var shoulder: Vector3=actor.last_pose.get("shoulder",head)
+	return actor.to_global(shoulder.lerp(head,0.72))
+
+func finish_impact(attacker: Fighter,to: Node3D,yours: bool,knockout: bool) -> void:
+	var point: Vector3=finish_contact_point(to)
+	var rag=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
+	if rag!=null:
+		rag.impact(Vector3.DOWN,attacker.attack_damage(Fighter.FINISH)/3.0,true)
+	fight_audio.play("ko" if knockout else "heavy",point,-5.0,3 if knockout else 2)
+	fight_camera.impact(0.38,Vector3.DOWN,yours)
+	if is_instance_valid(effects):
+		effects.finish_burst(point,knockout)
+
+# Earlier contacts are cosmetic; the existing single damage event at
+# the third contact preserves the one-follow-up rule and total damage.
+func finish_cues(attacker: Fighter,defender: Fighter,from: Node3D,to: Node3D,previous_age: float,yours: bool) -> void:
+	if attacker.state!=Fighter.FINISH or not defender.can_finish() or ground_distance(from,to)>1.05:
+		return
+	for cue in [Fighter.FINISH_CUES[0],Fighter.FINISH_CUES[1]]:
+		var moment: float=float(cue)*attacker.duration
+		if previous_age<moment and attacker.age>=moment:
+			finish_impact(attacker,to,yours,false)
+
 func knockout_landing(fighter: Fighter, actor: Node3D) -> void:
 	if fighter.state not in [Fighter.KO,Fighter.DOWN] or fighter.ko_landed:
 		return
@@ -407,7 +461,7 @@ func knockout_landing(fighter: Fighter, actor: Node3D) -> void:
 	fight_camera.impact(0.58,Vector3.DOWN,false)
 
 func swing_audio(f: Fighter, actor: Node3D, dt: float) -> void:
-	if f.state in [Fighter.QUICK,Fighter.HEAVY,Fighter.FINISH] and not f.emitted:
+	if f.state in [Fighter.QUICK,Fighter.HEAVY] and not f.emitted:
 		var cue := maxf(0.0,f.contact-(0.13 if f.state==Fighter.HEAVY else 0.085))
 		if f.age<=cue and f.age+dt>cue:
 			fight_audio.play("swing",actor.position+Vector3(0,1.3,0),-12.0 if f.state==Fighter.HEAVY else -17.0,1,0.85 if f.state==Fighter.HEAVY else 1.18)
@@ -481,20 +535,28 @@ func step(dt: float) -> void:
 			requested = Fighter.IDLE
 		var distance: float = game.athlete.position.distance_to(opponent.position)
 		var enemy_move := ai_action(dt,distance)
-		if player.state not in [Fighter.DOWN,Fighter.GETUP,Fighter.KO]:
+		if player.state not in [Fighter.DOWN,Fighter.GETUP,Fighter.KO,Fighter.FINISH]:
 			face(game.athlete,opponent,dt)
-		if enemy.state not in [Fighter.DOWN,Fighter.GETUP,Fighter.KO]:
+		if enemy.state not in [Fighter.DOWN,Fighter.GETUP,Fighter.KO,Fighter.FINISH]:
 			face(opponent,game.athlete,dt)
 		p_speed = move_actor(game.athlete,opponent,dodge_direction if player.state==Fighter.DODGE else d,2.25*player.movement_factor(),dt)
 		e_speed = move_actor(opponent,game.athlete,enemy_move,2.05*enemy.movement_factor(),dt)
 		swing_audio(player,game.athlete,dt)
 		swing_audio(enemy,opponent,dt)
-		var a := player.tick(dt)
-		var b := enemy.tick(dt)
+		var old_player_age: float=player.age
+		var old_enemy_age: float=enemy.age
+		# Suspend the victim's recovery only while a valid finisher is
+		# playing. Do not let them stand through the mount.
+		var hold_player: bool=enemy.state==Fighter.FINISH and player.state==Fighter.DOWN
+		var hold_enemy: bool=player.state==Fighter.FINISH and enemy.state==Fighter.DOWN
+		var a: int=Fighter.IDLE if hold_player else player.tick(dt)
+		var b: int=Fighter.IDLE if hold_enemy else enemy.tick(dt)
+		finish_cues(player,enemy,game.athlete,opponent,old_player_age,true)
+		finish_cues(enemy,player,opponent,game.athlete,old_enemy_age,false)
 		# A simultaneous contact can trade; neither attack is emitted twice.
 		attack(player,enemy,game.athlete,opponent,a,true)
 		attack(enemy,player,opponent,game.athlete,b,false)
-		if player.state==Fighter.KO or enemy.state==Fighter.KO or round_left<=0.0:
+		if (player.state==Fighter.KO or enemy.state==Fighter.KO or round_left<=0.0) and player.state!=Fighter.FINISH and enemy.state!=Fighter.FINISH:
 			finish_round()
 	else:
 		result_clock += dt
@@ -507,9 +569,9 @@ func step(dt: float) -> void:
 	var player_aim:=boxing_aim(game.athlete,opponent)
 	var enemy_aim:=boxing_aim(opponent,game.athlete)
 	if player.state==Fighter.FINISH:
-		player_aim=game.athlete.to_local(opponent.to_global(Vector3(opponent.last_pose.get("shoulder",Vector3(0,0.25,0)))))
+		player_aim=game.athlete.to_local(finish_contact_point(opponent))
 	if enemy.state==Fighter.FINISH:
-		enemy_aim=opponent.to_local(game.athlete.to_global(Vector3(game.athlete.last_pose.get("shoulder",Vector3(0,0.25,0)))))
+		enemy_aim=opponent.to_local(finish_contact_point(game.athlete))
 	CombatPose.pose(game.athlete,player,game.growth,clock,p_speed,dt,1.0,result_clock,player_aim)
 	CombatPose.pose(opponent,enemy,enemy_profile.growth,clock+0.7,e_speed,dt,1.0,result_clock,enemy_aim)
 	if result.is_empty():
@@ -531,7 +593,9 @@ func step(dt: float) -> void:
 	var down_time:=result_clock if knockout else player.age if downed_player else enemy.age
 	fight_camera.update_view(game.athlete.position,opponent.position,down,downed_player or downed_enemy,down_time,dt)
 	var hint:=note if note_time>0.0 or not result.is_empty() else "Держи дистанцию · восстанавливай выносливость"
-	if result.is_empty() and enemy.can_finish():
+	if result.is_empty() and (player.state==Fighter.FINISH or enemy.state==Fighter.FINISH):
+		hint="ДОБИВАНИЕ · серия"
+	elif result.is_empty() and enemy.can_finish():
 		hint="НОКДАУН · F — добивание" if ground_distance(game.athlete,opponent)<=1.05 else "НОКДАУН · подойди ближе или дай сопернику встать"
 	elif result.is_empty() and player.state in [Fighter.DOWN,Fighter.GETUP]:
 		hint="НОКДАУН · восстановление %.1f с" % maxf(0.0,player.duration-player.age)
