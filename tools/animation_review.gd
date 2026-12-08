@@ -121,7 +121,7 @@ func _run() -> void:
 			block(stage,Vector3(0.9,-0.003,float(i)),Vector3(0.24,0.01,0.025),Color("#84919a"))
 		athlete.walk(0.0,0.0,growth)
 		var pace: float = 0.0
-		for frame in range(150):
+		for frame in range(180):
 			for sub in range(2):
 				var desired: float = Athlete.RUN_SPEED if frame>=9 and frame<110 else 0.0
 				pace = Athlete.locomotion_speed(pace,desired,1.0/60.0)
@@ -159,7 +159,7 @@ func _run() -> void:
 				athlete.walk(0.0,0.0,growth)
 				var pace: float = 0.0
 				var camera_offset: Vector3 = camera.position
-				for frame in range(150):
+				for frame in range(185):
 					for sub in range(2):
 						var desired: float = 2.6 if frame<24 else (3.9 if frame<118 else 0.0)
 						var heading: float = 0.0 if frame<36 else PI*0.5
