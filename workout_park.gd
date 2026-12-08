@@ -1,6 +1,8 @@
 extends Node3D
 # Batched park scenery; training stations remain unchanged.
 const District = preload("res://district_map.gd")
+const DesktopDetail = preload("res://district_desktop_detail.gd")
+var desktop_nodes: Array[MultiMeshInstance3D] = []
 const Scenery = preload("res://yard_scenery.gdshader")
 const MIN_X = District.MIN_X
 const MAX_X = District.MAX_X
@@ -27,6 +29,10 @@ func _ready() -> void:
 	build_recreation()
 	build_landscape()
 	District.build(self)
+	# Build the same deterministic meshes in headless tests and desktop games.
+	# Web avoids allocating the optional geometry altogether.
+	if not OS.has_feature("web"):
+		DesktopDetail.build(self)
 	flush_batches()
 
 func zone_at(point: Vector3) -> String:
@@ -300,8 +306,8 @@ func flush_batches() -> void:
 				var sphere := SphereMesh.new()
 				sphere.radius = 0.5
 				sphere.height = 1.0
-				sphere.radial_segments = 8 if layer==2 else 12
-				sphere.rings = 4 if layer==2 else 6
+				sphere.radial_segments = 20 if layer==3 else (8 if layer==2 else 12)
+				sphere.rings = 12 if layer==3 else (4 if layer==2 else 6)
 				mesh = sphere
 			"cylinder":
 				var trunk := CylinderMesh.new()
@@ -330,11 +336,14 @@ func flush_batches() -> void:
 		var node := MultiMeshInstance3D.new()
 		node.name = "Park_"+str(key).replace(":","_")
 		node.multimesh = mm
-		if layer != 0 and not (layer==1 and parts[0]=="leaf"):
+		if layer != 0 and layer!=3 and not (layer==1 and parts[0]=="leaf"):
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 		if layer == 1:
 			detail_nodes.append(node)
+		elif layer==3:
+			desktop_nodes.append(node)
+			node.visible=current_quality==3
 	batches.clear()
 
 func set_quality(value: int) -> void:
@@ -343,6 +352,8 @@ func set_quality(value: int) -> void:
 func set_visuals(value: int,mode: int) -> void:
 	current_quality=value
 	current_weather=mode
+	for node in desktop_nodes:
+		node.visible=value==3
 	for node in detail_nodes:
 		node.visible = value>0
 	for mat in scenery_materials:

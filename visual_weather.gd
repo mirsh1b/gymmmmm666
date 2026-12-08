@@ -118,9 +118,10 @@ func make_particles(is_snow: bool) -> CPUParticles3D:
 
 func load_preferences() -> void:
 	var cfg := ConfigFile.new()
+	quality=3 if native_advanced else 2
 	if cfg.load(SETTINGS_PATH) == OK:
 		var w: Variant = cfg.get_value("visual", "weather", 0)
-		var q: Variant = cfg.get_value("visual", "quality", 2)
+		var q: Variant = cfg.get_value("visual", "quality", quality)
 		mode = clampi(int(w),0,2) if w is int else 0
 		quality = clampi(int(q),0,3) if q is int else 2
 		time_mode = clampi(int(cfg.get_value("visual","time_mode",0)),0,4)

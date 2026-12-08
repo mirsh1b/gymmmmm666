@@ -48,7 +48,17 @@ func _run() -> void:
 	check(park.scenery_materials.size()>=6,"Distinct batched surface types")
 	for mat in park.scenery_materials:
 		check(float(mat.get_shader_parameter("weather"))==2.0,"District materials follow snow")
+	park.set_quality(3)
+	check(park.desktop_nodes.size()>=3,"Native high-detail geometry exists")
+	var desktop_instances:=0
+	for node in park.desktop_nodes:
+		check(node.visible,"Ultra exposes desktop detail")
+		desktop_instances+=node.multimesh.instance_count
+	check(desktop_instances>400,"Detailed district props and markings")
+	print("Desktop district detail instances: ",desktop_instances)
 	park.set_quality(0)
+	for node in park.desktop_nodes:
+		check(not node.visible,"Low quality hides desktop detail")
 	for mat in park.scenery_materials:
 		check(float(mat.get_shader_parameter("detail"))==0.0,"Low quality disables fine scenery shader")
 	for node in park.detail_nodes:

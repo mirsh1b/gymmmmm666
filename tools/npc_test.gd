@@ -223,7 +223,7 @@ func _run() -> void:
 	var panel := Dialogue.new()
 	root.add_child(panel)
 	panel.open_for(0,func(): return {"profile":speaker,"state":snapshot},own)
-	check(panel.visible and panel.heading.text==speaker.name,"Dialogue opens with name")
+	check(panel.visible and panel.heading.text.contains(str(speaker.name)),"Dialogue opens with name")
 	panel.ask("records")
 	check(panel.response.text.contains("5 повт."),"Record question renders")
 	speaker.records["0:0:0"]=9.0

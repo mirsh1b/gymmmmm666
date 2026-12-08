@@ -164,6 +164,25 @@ var readiness_timing: Label
 var readiness_timing_bar: ProgressBar
 var bottom_panel: Control
 var hud_tools: Control
+var world_menu: Control
+var world_menu_toggle: Button
+var world_menu_open := false
+var world_context: Control
+var world_location: Label
+var world_zone_kind: Label
+var world_condition: Label
+var world_fatigue: ProgressBar
+var world_action: Button
+var world_target: Label
+var world_npc_actions: HBoxContainer
+var world_online: Label
+var world_last_zone := ""
+var world_target_detail: Label
+var world_clean := false
+var world_help: Label
+var world_surface: StyleBoxFlat
+var training_surface: StyleBox
+const WORLD_ZONE_LABELS = {"workout":"Воркаут","gym":"Качалка","boxing":"Боксёрский клуб","peace_park":"Мирный парк","north_square":"Северная площадь","central_square":"Центральная площадь","west_gang":"Западный квартал","east_gang":"Восточный квартал","arena":"Арена","street":"Улица"}
 var hud_root: Control
 var hud_top: VBoxContainer
 var readiness_details: VBoxContainer
@@ -1579,6 +1598,11 @@ func toggle_npc_dialogue() -> void:
 func _input(event: InputEvent) -> void:
 	if not session_ready:
 		return
+	if not OS.has_feature("web") and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F11:
+		var window:=get_window()
+		window.mode=Window.MODE_WINDOWED if window.mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(league_menu) and league_menu.visible:
 		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_U or event.keycode==KEY_ESCAPE):
 			league_menu.close()
@@ -1652,8 +1676,19 @@ func _input(event: InputEvent) -> void:
 			yard.reset_camera()
 			get_viewport().set_input_as_handled()
 			return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F4 and not mounted and not wardrobe_open:
+		toggle_world_clean()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_TAB and not mounted and not wardrobe_open:
+		set_world_menu(not world_menu_open)
+		sync_hud_visibility()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		if wardrobe_open:
+		if world_menu_open:
+			set_world_menu(false)
+		elif wardrobe_open:
 			close_wardrobe(false)
 		elif record_book.visible:
 			record_book.hide()
@@ -1916,15 +1951,72 @@ func modal_ui_open() -> bool:
 
 # One visibility owner for the world HUD. Modal screens must never leak world
 # controls or steal clicks from a dialogue, journal, or settings screen.
+func toggle_world_clean() -> void:
+	world_clean=not world_clean
+	set_world_menu(false)
+	refresh_hud()
+
+func set_world_menu(expanded: bool) -> void:
+	world_menu_open=expanded
+	world_menu.visible=expanded
+	world_menu_toggle.text="Закрыть меню  ×" if expanded else "Меню действий  ≡"
+
+func world_layout() -> void:
+	var roaming_mode: bool = not mounted and death_time<=0.0 and watch_id<0
+	# Keep the middle of the screen empty. Training controls keep their own layout.
+	var dock: Control=bottom_panel.get_parent() as Control
+	dock.offset_left=-310.0 if mounted else -210.0
+	dock.offset_right=310.0 if mounted else 210.0
+	if not roaming_mode and world_menu_open:
+		set_world_menu(false)
+	if roaming_mode:
+		if bottom_panel.get_theme_stylebox("panel")!=world_surface:
+			bottom_panel.add_theme_stylebox_override("panel",world_surface)
+	else:
+		if bottom_panel.get_theme_stylebox("panel")!=training_surface:
+			bottom_panel.add_theme_stylebox_override("panel",training_surface)
+
+func refresh_world_context() -> void:
+	if not is_instance_valid(world_context) or not is_instance_valid(athlete):
+		return
+	var zone: String=yard.park.zone_at(athlete.position)
+	if zone!=world_last_zone:
+		world_last_zone=zone
+		world_location.text=str(WORLD_ZONE_LABELS.get(zone,"Улица"))
+		var kind: String=yard.park.zone_kind(athlete.position)
+		world_zone_kind.text={"safe":"МИРНАЯ ЗОНА","sport":"СПОРТИВНАЯ ЗОНА","gang":"ТЕРРИТОРИЯ БАНДЫ","neutral":"ГОРОДСКОЙ РАЙОН"}.get(kind,"ГОРОДСКОЙ РАЙОН")
+		world_zone_kind.modulate=Color("#e2b47c") if kind=="gang" else Color("#b5c3c9")
+	var fatigue_value:=clampf(max_fatigue(),0.0,100.0)
+	var condition: String=("Отдых · %d с"%ceili(fatigue_value/REST_RECOVERY)) if resting else "Усталость · %d%%"%roundi(fatigue_value)
+	if world_condition.text!=condition:
+		world_condition.text=condition
+	world_fatigue.value=fatigue_value
+	world_fatigue.modulate=Color("#e5b97c") if fatigue_value>=65.0 else Color("#dedede")
+	var online_text: String=""
+	if is_instance_valid(online_connection):
+		online_text=("КООП · %d/2"%online_connection.count) if online_connection.ready_online else online_connection.status
+		if not online_connection.world_warning.is_empty():
+			online_text=online_connection.world_warning
+	world_online.visible=not online_text.is_empty()
+	if world_online.text!=online_text:
+		world_online.text=online_text
+
 func sync_hud_visibility() -> void:
 	if not is_instance_valid(npc_dialogue) or not is_instance_valid(npc_crowd):
 		return
 	var modal := modal_ui_open()
 	var alive := death_time <= 0.0
 	hud_tools.visible = not modal and alive and watch_id < 0
+	world_context.visible=not modal and alive and not mounted and watch_id<0 and not world_clean
+	hud_tools.visible=hud_tools.visible and (mounted or not world_clean or world_menu_open)
+	if modal and world_menu_open:
+		set_world_menu(false)
+	world_layout()
 	left_panel.visible = not modal and mounted and alive
 	right_panel.visible = not modal and scale_active and not mounted and alive and watch_id < 0
-	bottom_panel.visible = not modal
+	bottom_panel.visible = not modal and (mounted or not world_clean or not alive or watch_id>=0 or toast_time>0.0 or slip_time>0.0 or returning_to_menu)
+	if not mounted and alive and watch_id<0 and not status.visible and not world_target.visible and not world_npc_actions.visible and not floor_button.visible and not rest_button.visible and not wardrobe_open_button.visible and not world_action.visible:
+		bottom_panel.hide()
 	readiness_panel.visible = not modal and mounted and alive
 	duel_panel.visible = not modal and not npc_crowd.duel.is_empty()
 	record_popup.visible = not modal and record_popup_time > 0.0
@@ -1945,6 +2037,7 @@ func build_hud() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = make_hud_theme()
+	world_surface=hud_style(Color(0.055,0.065,0.072,0.88),Color(0.65,0.69,0.72,0.24),9,9.0)
 	hud_root = root
 	var left_shell := panel(root, Vector4(0, 0, 0, 1), Vector4(16, 16, 306, -16))
 	left_panel = left_shell.get_parent() as Control
@@ -2058,6 +2151,8 @@ func build_hud() -> void:
 	var bottom_dock := hud_dock(root, Vector4(0.5,1,0.5,1), Vector4(-310,-310,310,-16), true)
 	var bottom := panel(bottom_dock, Vector4.ZERO, Vector4.ZERO)
 	bottom_panel = bottom.get_parent() as Control
+	training_surface=bottom_panel.get_theme_stylebox("panel")
+	bottom.add_theme_constant_override("separation",4)
 	counter = label(bottom, "", 26)
 	counter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	respawn_text = label(bottom, "", 23)
@@ -2083,25 +2178,37 @@ func build_hud() -> void:
 	e.button_up.connect(func(): effort_touch = false)
 	c.button_down.connect(func(): control_touch = true)
 	c.button_up.connect(func(): control_touch = false)
-	talk_button=button(bottom,"Поговорить [G]",toggle_npc_dialogue)
+	world_target=label(bottom,"",17)
+	world_target.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	world_target.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	world_target.hide()
+	world_target_detail=label(bottom,"",12)
+	world_target_detail.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	world_target_detail.modulate=Color("#bfc5ca")
+	world_target_detail.hide()
+	world_npc_actions=HBoxContainer.new()
+	world_npc_actions.add_theme_constant_override("separation",5)
+	bottom.add_child(world_npc_actions)
+	talk_button=button(world_npc_actions,"Разговор [G]",toggle_npc_dialogue)
 	talk_button.hide()
-	watch_button=button(bottom,"Смотреть тренировку [V]",toggle_npc_watch)
+	watch_button=button(world_npc_actions,"Наблюдать [V]",toggle_npc_watch)
 	watch_button.hide()
-	combat_button = button(bottom,"Спарринг [B]",func(): combat.start())
+	combat_button=button(world_npc_actions,"Бой [B]",func(): combat.start())
 	combat_button.hide()
+	for action in [talk_button,watch_button,combat_button]:
+		action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var free_row := HFlowContainer.new()
 	free_row.add_theme_constant_override("h_separation",5)
 	free_row.add_theme_constant_override("v_separation",5)
 	bottom.add_child(free_row)
 	free_controls = free_row
+	world_action=button(free_row,"Занять [E]",toggle_mount)
+	world_action.hide()
 	floor_button = button(free_row, "[F] Пол", start_floor)
 	rest_button = button(free_row, "Отдых", rest)
 	wardrobe_open_button = button(free_row,"Шкафчик [E]",open_wardrobe)
-	var book_button := button(free_row, "[J] Дневник", toggle_record_book)
-	button(free_row,"Арена [U]",open_league)
-	var menu_button := button(free_row, "[Esc] Меню", leave_to_menu)
-	menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	book_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	world_action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	wardrobe_open_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	floor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	build_wardrobe(root)
@@ -2111,16 +2218,51 @@ func build_hud() -> void:
 	hud_top.add_theme_constant_override("separation",6)
 	var tool_content := panel(hud_top, Vector4.ZERO, Vector4.ZERO)
 	hud_tools = tool_content.get_parent() as Control
+	hud_tools.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	hud_tools.custom_minimum_size.x=168
+	hud_tools.add_theme_stylebox_override("panel",world_surface)
+	world_menu_toggle=button(tool_content,"Меню действий  ≡",func(): set_world_menu(not world_menu_open))
+	world_menu_toggle.tooltip_text="Tab — меню действий; Esc — закрыть"
+	world_menu=VBoxContainer.new()
+	tool_content.add_child(world_menu)
+	world_menu.custom_minimum_size.x=270
+	world_menu.hide()
+	var navigation:=HFlowContainer.new()
+	world_menu.add_child(navigation)
+	for action in [button(navigation,"Дневник [J]",toggle_record_book),button(navigation,"Достижения [T]",toggle_tree),button(navigation,"Арена [U]",open_league),button(navigation,"Осмотр [F2]",toggle_model_preview),button(navigation,"Сохранить [Esc]",leave_to_menu)]:
+		action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	world_menu.add_child(HSeparator.new())
+	button(world_menu,"Чистый экран [F4]",toggle_world_clean)
+	world_help=label(world_menu,"WASD — движение · Shift — бег\nE — взаимодействие · G — разговор\nF — упражнения · F4 — чистый экран\nF11 — полный экран (ПК)",11)
+	world_help.modulate=Color("#b7b7b7")
 	var visual_row := HFlowContainer.new()
 	visual_row.add_theme_constant_override("h_separation",5)
 	visual_row.add_theme_constant_override("v_separation",5)
-	tool_content.add_child(visual_row)
+	world_menu.add_child(visual_row)
 	camera_button = button(visual_row, "Камера [C]: Авто", cycle_camera)
 	audio_button = button(visual_row, "Звук [M]: вкл.", toggle_audio)
 	camera_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	audio_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button(visual_row, "Сброс [R]", func(): yard.reset_camera())
 	button(visual_row, "Настройки [F3]", toggle_visual_settings)
+	var location_box:=panel(root,Vector4.ZERO,Vector4(16,16,224,16))
+	world_context=location_box.get_parent() as Control
+	world_context.add_theme_stylebox_override("panel",world_surface)
+	world_context.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	location_box.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	location_box.add_theme_constant_override("separation",3)
+	world_zone_kind=label(location_box,"",10)
+	world_location=label(location_box,"",19)
+	world_condition=label(location_box,"",12)
+	world_condition.modulate=Color("#c6c6c6")
+	world_fatigue=ProgressBar.new()
+	world_fatigue.max_value=100.0
+	world_fatigue.show_percentage=false
+	world_fatigue.custom_minimum_size.y=4.0
+	world_fatigue.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	location_box.add_child(world_fatigue)
+	world_online=label(location_box,"",11)
+	world_online.hide()
 	var notice := panel(hud_top,Vector4.ZERO,Vector4.ZERO)
 	record_popup=notice.get_parent() as Control
 	record_popup.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -2394,14 +2536,42 @@ func refresh_hud() -> void:
 	else:
 		counter.text = "%s  ·  %.1f с  /  рекорд %.1f с" % [NAMES[exercise], hold_time, record]
 	status.text = message
-	combat_button.visible = is_instance_valid(combat) and combat.can_start()
+	var roaming:=not mounted and watch_id<0 and death_time<=0.0 and slip_time<=0.0
+	combat_button.visible = roaming and is_instance_valid(combat) and combat.can_start()
 	var talk_id := nearby_npc()
-	talk_button.visible=talk_id>=0
-	watch_button.visible=talk_id>=0 or watch_id>=0
-	watch_button.text="Вернуться к себе [V]" if watch_id>=0 else "Смотреть тренировку [V]"
-	if talk_id>=0:
+	talk_button.visible=roaming and talk_id>=0
+	watch_button.visible=(roaming and talk_id>=0) or watch_id>=0
+	watch_button.text="Вернуться к себе [V]" if watch_id>=0 else "Наблюдать [V]"
+	world_target.visible=roaming and talk_id>=0
+	world_target_detail.hide()
+	if world_target.visible:
 		var data: Dictionary=npc_crowd.conversation_data(talk_id)
-		talk_button.text="Поговорить: %s [G]" % Origins.display_name(data.profile,talk_id)
+		world_target.visible=not data.is_empty()
+		if world_target.visible:
+			world_target.text=Origins.display_name(data.profile,talk_id)
+			var social: Dictionary=data.get("social",{})
+			world_target_detail.text=NPCDialogue.activity(data.state)
+			if str(social.get("phase","")) in ["social","social_walk"]:
+				world_target_detail.text=preload("res://npc_social.gd").activity_label(str(social.get("social_kind","")))
+			world_target_detail.show()
+	talk_button.text="Разговор [G]"
+	world_npc_actions.visible=talk_button.visible or watch_button.visible or combat_button.visible
+	var near: int=Stations.nearest(athlete.position) if roaming else -1
+	world_action.visible=roaming and near>=0 and not locker_near() and not scale_active
+	if world_action.visible:
+		world_action.disabled=all_occupied_stations().has(near)
+		world_action.text="Занято" if world_action.disabled else "Занять [E]"
+	var contextual: bool=resting or toast_time>0.0 or preview_stage>=0 or locker_near() or scale_active or near>=0 or returning_to_menu
+	status.visible=not roaming or contextual
+	if roaming and contextual and near>=0 and not (resting or toast_time>0.0 or preview_stage>=0 or locker_near() or scale_active):
+		status.text=nearby_station_hint(near).get_slice(" · ",0)
+	if roaming and not contextual and talk_id<0:
+		status.text=""
+		status.visible=false
+		status.modulate=Color("#b7b7b7")
+	else:
+		status.modulate=Color.WHITE
+	refresh_world_context()
 	recovery_label.text = ("Контроль: %.1f с до готовности" % control_cooldown if control_cooldown > 0.0 else "Контроль готов · гаси раскачку в нужный момент") if mounted else ("Усталость: %.0f%% · отдых ещё %.0f с" % [max_fatigue(), ceilf(max_fatigue() / REST_RECOVERY)] if resting else "Усталость: %.0f%% · пассивное восстановление" % max_fatigue())
 	performance_label.text = "Хват: %.1f / выносливость %.1f\nВзрывная сила: %.1f" % [grip_strength, grip_endurance, explosive_power]
 	motion_label.visible = mounted
@@ -2413,9 +2583,12 @@ func refresh_hud() -> void:
 	rest_button.text = "Прервать отдых" if resting else "Отдых"
 	hint.text = HINTS[exercise] if mounted else ""
 	hint.visible = mounted
-	recovery_label.visible = mounted or resting or max_fatigue() >= 1.0
+	recovery_label.visible = mounted
+	if is_instance_valid(online_label):
+		online_label.visible=mounted or watch_id>=0 or death_time>0.0
 	hud_tools.visible = not modal_ui_open() and death_time <= 0.0 and watch_id < 0
-	goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
+	if mounted:
+		goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
 	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [PREVIEW_MASS[preview_stage],body_mass()]) if preview_stage >= 0 else ("%d см  /  %.1f кг\nПадения: %d" % [height_cm,body_mass(), deaths])
 	preview_button.text = "Следующая стадия [F2]" if preview_stage >= 0 else "Осмотр 50–130 кг [F2]"
 	wardrobe_panel.visible = wardrobe_open
@@ -2433,8 +2606,8 @@ func refresh_hud() -> void:
 		bench_add.disabled=locked or not PlateLoad.can_add(bench_stack,float(PlateLoad.VALUES[bench_plate_select.selected]))
 		bench_remove.disabled=locked or bench_stack.is_empty()
 		bench_clear.disabled=bench_remove.disabled
-	floor_button.visible = not mounted and death_time <= 0.0
-	rest_button.visible = not mounted and death_time <= 0.0
+	floor_button.visible = roaming and near<0 and talk_id<0 and not locker_near() and not scale_active
+	rest_button.visible = roaming and (resting or max_fatigue()>=1.0)
 	respawn_text.visible = death_time > 0.0
 	respawn_text.text = "ТЫ УПАЛ · РЕСПАВН"
 	grip_button.text = "Хват: " + GRIPS[grip]
@@ -2446,7 +2619,7 @@ func refresh_hud() -> void:
 	var in_duel := str(npc_crowd.duel.get("phase",""))=="player"
 	minus.disabled = in_duel or exercise >= 7 or not weight_available() or mass <= (20.0 if exercise == 6 else 0.0)
 	plus.disabled = in_duel or exercise >= 7 or not weight_available() or mass >= Balance.max_weight(exercise)
-	if exercise == 6:
+	if mounted and exercise == 6:
 		goal.text = "Максимум ≈ %.0f кг\nЦель: 200 кг · %.1f мин" % [bench_limit(), total_training / 60.0]
 	front_select.disabled=in_duel
 	muscle_up_select.disabled=in_duel
@@ -2457,6 +2630,9 @@ func refresh_hud() -> void:
 	for i in range(Balance.EXERCISE_COUNT):
 		exercise_buttons[i].visible = i in station_options() and i not in Balance.FRONT_VARIANTS and i not in Balance.MUSCLE_UPS
 		exercise_buttons[i].disabled = i == exercise or in_duel
+	if not scale_active or mounted:
+		sync_hud_visibility()
+		return
 	for i in range(6):
 		stats[i].text = "%s  %d/%d · %d%%" % [MUSCLES[i], roundi(float(strength[i])), roundi(float(endurance[i])), roundi(float(growth[i]) / Balance.MAX_GROWTH * 100.0)]
 		bars[i].value = float(fatigue[i])
@@ -2752,11 +2928,7 @@ func start_npc_watch(id: int) -> void:
 	watch_id=id
 	net_walk_speed=0.0
 	preview_stage=-1
-	watch_button.show()
-	watch_button.text="Вернуться к себе [V]"
-	talk_button.hide()
-	free_controls.hide()
-	sync_hud_visibility()
+	refresh_hud()
 
 func stop_npc_watch() -> void:
 	watch_id=-1
@@ -2808,8 +2980,8 @@ func update_npc_features(dt: float) -> void:
 		return
 	duel_ui_clock=0.0
 	var id := watch_id if watch_id>=0 else nearby_npc()
-	if not modal_ui_open() and not mounted and death_time <= 0.0:
-		npc_info.render(npc_crowd.conversation_data(id),watch_id>=0)
+	if not modal_ui_open() and not mounted and death_time <= 0.0 and watch_id>=0:
+		npc_info.render(npc_crowd.conversation_data(id),true)
 	else:
 		npc_info.hide()
 	sync_hud_visibility()
