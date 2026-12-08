@@ -165,8 +165,15 @@ func _run() -> void:
 		elif is_instance_valid(actor.social_prop):
 			check(not actor.social_prop.visible,"No stale props")
 	actor.set_social({"phase":"rest","social_kind":"","away":false})
+	for frame in range(60):
+		actor._process(1.0/60.0)
+	check(actor.actor.motion_mode==-9 and actor.social_visual_kind=="recovery_idle","Rest uses the planted recovery pose")
+	check(Vector3(actor.actor.last_pose.head).is_finite(),"Recovery pose remains finite")
+	snapshot[16]=2.0
+	actor.set_social({"phase":"walk","social_kind":"","away":false})
+	actor.set_npc_snapshot(snapshot,"Test","NPC",true)
 	actor._process(1.0/60.0)
-	check(actor.actor.motion_mode==-1,"Normal locomotion resumes after social pose")
+	check(actor.actor.motion_mode==-1,"Normal locomotion resumes when walking")
 	actor.queue_free()
 	game.queue_free()
 	await process_frame

@@ -255,9 +255,12 @@ func _update_camera(blend: float) -> void:
 		desired_pitch = 0.13 if camera_exercise in [1,6,14,15,16] else 0.20
 		desired_zoom = zoom
 		desired_fov = clampf(camera_fov-3.0,46.0,72.0)
-	var snap := locker_view != previous_locker
+	# Only actual long-distance relocations snap. Wardrobe and exercise
+	# transitions use the same frame-rate independent easing as orbit.
+	var snap := focus.distance_to(target)>12.0
+	var locker_changed := locker_view != previous_locker
 	previous_locker = locker_view
-	var factor := 1.0 if snap else blend
+	var factor := 1.0 if snap else clampf(blend,0.0,1.0)
 	focus = focus.lerp(target, factor)
 	rendered_yaw = lerp_angle(rendered_yaw, desired_yaw, factor)
 	rendered_pitch = lerpf(rendered_pitch, desired_pitch, factor)
@@ -271,7 +274,7 @@ func _update_camera(blend: float) -> void:
 			var allowed: float=park.camera_distance(focus,eye)
 			# Contract immediately to prevent clipping; return smoothly so
 			# crossing a doorway never causes an abrupt zoom-out.
-			if camera_clearance<0.0 or snap:
+			if camera_clearance<0.0 or locker_changed:
 				camera_clearance=allowed
 			elif allowed<camera_clearance:
 				camera_clearance=allowed
@@ -283,7 +286,8 @@ func _update_camera(blend: float) -> void:
 	else:
 		camera_clearance=-1.0
 	camera.position = eye
-	camera.look_at(focus, Vector3.UP)
+	if camera.position.distance_squared_to(focus)>0.000001:
+		camera.look_at(focus, Vector3.UP)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if combat_camera_active or camera_input_blocked:
