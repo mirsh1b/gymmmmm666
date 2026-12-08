@@ -80,7 +80,7 @@ func _run() -> void:
 		f.state=F.KO
 		f.ko_heavy=heavy
 		for frame in range(25):
-			P.pose(actor,f,shape,0.0,0.0,1.0/30.0,1.0,KO.DURATION*float(frame)/24.0)
+			KO.pose(actor,f,shape,KO.DURATION*float(frame)/24.0)
 			await capture("ko_%d_%02d"%[int(heavy),frame])
 	print("Boxing review complete")
 	quit(0)

@@ -149,6 +149,24 @@ func _run() -> void:
 	var heavy:=KO.targets(actor,fighter,KO.DURATION)
 	check(Vector3(light.head).distance_to(Vector3(heavy.head))>0.20,"KO variants differ")
 	check(Vector3(light.head).y<0.35 and Vector3(heavy.head).y<0.35,"Both KO poses land")
+	# New ragdoll/get-up is kept intact. Recovery starts from its last pose.
+	fighter.configure({})
+	fighter.state=F.GETUP
+	fighter.duration=F.GETUP_TIME
+	fighter.age=0.0
+	var old_hip: Vector3=actor.last_pose.hip
+	Pose.pose(actor,fighter,muscles,0.0,0.0,1.0/60.0,1.0,0.0)
+	check(Vector3(actor.last_pose.hip).distance_to(old_hip)<0.001,"Get-up starts at actual fallen pose")
+	for frame in range(61):
+		fighter.age=fighter.duration*float(frame)/60.0
+		Pose.pose(actor,fighter,muscles,0.0,0.0,1.0/60.0,1.0,0.0)
+		check(Vector3(actor.last_pose.hip).is_finite(),"Finite recovery")
+	check(Vector3(actor.last_pose.hip).y>0.80,"Recovery returns to stance")
+	fighter.configure({})
+	fighter.begin(F.FINISH)
+	fighter.age=fighter.contact
+	var finish:=Pose.targets(fighter,0.0,0.0)
+	check(Vector3(finish.hands[1]).y<0.55,"Ground follow-up pose preserved")
 	actor.queue_free()
 	await process_frame
 	print("Combat animation tests: ",failures," failures")
