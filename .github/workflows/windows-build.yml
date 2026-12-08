@@ -38,11 +38,21 @@ jobs:
         run: |
           $env:DVOR_TEST_HELPER = (Resolve-Path dist/DvorServer.exe).Path
           cd online
-          python -m unittest -v test_embedded_host test_native_mode
+          python -m unittest -v test_embedded_host test_native_mode test_host test_arena
+      - name: Build and verify standalone updater
+        run: |
+          python -m unittest discover -s tools -p test_windows_updater.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pyinstaller --noconfirm --clean --onefile --console --name DvorUpdater tools/windows_updater.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dist/DvorUpdater.exe --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: DVOR-Server-Helper
-          path: game/dist/DvorServer.exe
+          path: |
+            game/dist/DvorServer.exe
+            game/dist/DvorUpdater.exe
   export:
     needs: host
     runs-on: ubuntu-latest
@@ -83,6 +93,7 @@ jobs:
           test -s build/windows/Dvor.pck
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/export.log; then exit 1; fi
           cp desktop_version.txt build/windows/version.txt
+          printf '%s\n' "$GITHUB_RUN_NUMBER" > build/windows/build_number.txt
           cp docs/PC_EDITION.md build/windows/README.txt
           cp '../Запустить игру.bat' 'build/windows/Запустить игру.bat'
           cp ../START_GAME.cmd build/windows/START_GAME.cmd
@@ -114,6 +125,7 @@ jobs:
         run: |
           $log = Join-Path $PWD "windows-start.log"
           $exe = Join-Path $env:GITHUB_WORKSPACE "game/windows-dist/Dvor.exe"
+          if (-not (Test-Path (Join-Path (Split-Path $exe) "DvorUpdater.exe"))) { throw "Missing updater" }
           if (-not (Test-Path $exe)) { throw "Missing packaged executable: $exe" }
           if (-not (Test-Path (Join-Path (Split-Path $exe) "Dvor.pck"))) { throw "Missing packaged resources" }
           $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList @("--headless","--log-file",('"' + $log + '"'),"--","--smoke-save") -PassThru
@@ -123,3 +135,32 @@ jobs:
           Get-Content $log
           if (Select-String -Path $log -Pattern "SCRIPT ERROR:|Parse Error:|ERROR:") { throw "Native startup error" }
           if (-not (Select-String -Path $log -SimpleMatch "SAVE_SMOKE PASS")) { throw "Save reload test did not complete" }
+
+  publish:
+    needs: windows_smoke
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: DVOR-Windows-x64
+          path: game/release-input
+      - name: Package verified build and publish stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="dvor-win-${GITHUB_RUN_NUMBER}-${GITHUB_SHA}"
+          latest="$(gh release view --json tagName --jq .tagName 2>/dev/null || true)"
+          if [[ "$latest" =~ ^dvor-win-([0-9]+)-[a-f0-9]{40}$ ]] && (( BASH_REMATCH[1] >= GITHUB_RUN_NUMBER )); then
+            echo "Same or newer release already published: $latest"
+            exit 0
+          fi
+          python tools/package_release.py release-input release-output "$tag"
+          gh release create "$tag" release-output/DVOR-Windows-x64.zip release-output/update.json --target "$GITHUB_SHA" --title "DVOR Windows build $GITHUB_RUN_NUMBER" --notes "Tested Windows x64 build from main: $GITHUB_SHA. Includes game, integrated co-op server and updater." --latest
