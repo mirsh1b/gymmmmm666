@@ -128,6 +128,12 @@ func _run() -> void:
 			game.athlete.position = game.yard.locker_position + Vector3(0,0,-0.65)
 			game.open_wardrobe()
 			check(game.wardrobe_open and game.outfit_selects.size() == 4, "Wardrobe must open and show four outfit categories")
+			for choice in game.outfit_selects:
+				check(choice.item_count==10,"All expanded wardrobe items visible")
+			game.select_outfit_item(4,0)
+			game.select_outfit_item(4,3)
+			check(game.athlete.anatomical_model.cosmetic_head.buds.visible,"Earbuds use distinct geometry")
+			check(not bool(game.athlete.anatomical_model.material_slots[0].get_shader_parameter("pants")),"New shorts must not become trousers")
 			game.select_outfit_item(2,0)
 			game.close_wardrobe(false)
 			check(game.outfit == [0,0,0,0] and game.athlete.anatomical_model.outfit == [0,0,0,0], "Cancel must restore original outfit")

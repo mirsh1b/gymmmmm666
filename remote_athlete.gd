@@ -129,14 +129,16 @@ var social_pose_blend := 0.0
 func set_social(data: Dictionary) -> void:
 	social_state=data
 	visible=not bool(data.get("away",false))
+	if is_instance_valid(social_prop) and (not visible or str(data.get("phase",""))!="social"):
+		social_prop.hide()
 	var kind: String=str(data.get("social_kind",""))
 	if not kind.is_empty() and str(data.get("phase","")) in ["social","social_walk"]:
 		var caption: String=preload("res://npc_social.gd").activity_label(kind)
 		if float(data.get("speech_left",0.0))>0.0:
 			caption=str(data.get("speech",""))
-		tag.text=tag.text.split("\n")[0]+"\n"+caption
+		tag.text=tag.text.split("\n")[0]+"\n"+caption.substr(0,64)
 	elif float(data.get("speech_left",0.0))>0.0:
-		tag.text=tag.text.split("\n")[0]+"\n"+str(data.get("speech",""))
+		tag.text=tag.text.split("\n")[0]+"\n"+str(data.get("speech","")).substr(0,64)
 
 func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false) -> void:
 	npc=true

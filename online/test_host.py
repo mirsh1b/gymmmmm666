@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import World, clean_plates, clean_state
+from host import World, clean_plates, clean_state, clean_outfit
 
 BUILD = "a" * 40
 
@@ -20,6 +20,14 @@ async def until(ws, kind):
         if data.get("type") == kind:
             return data
     raise AssertionError(f"Missing message: {kind}")
+
+
+class OutfitTest(unittest.TestCase):
+    def test_expanded_catalog(self):
+        self.assertEqual(clean_outfit([9, 8, 7, 6]), [9, 8, 7, 6])
+        self.assertEqual(clean_outfit([10, -1, True, 4.5]), [0, 0, 0, 0])
+        self.assertEqual(clean_outfit([2, 1, 3, 0]), [2, 1, 3, 0])
+        self.assertEqual(clean_outfit([8]), [0, 0, 0, 0])
 
 
 class PlateTest(unittest.TestCase):
@@ -77,10 +85,10 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await duplicate.close()
         self.assertEqual(len(self.world.peers), 2)
         state = [1,0,2,0,1,0,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,3,0]
-        await host.send_json({"type":"state","state":state,"outfit":[2,1,3,0]})
+        await host.send_json({"type":"state","state":state,"outfit":[5,8,7,4]})
         received = await until(guest, "state")
         self.assertEqual(received["state"], state)
-        self.assertEqual(received["outfit"], [2,1,3,0])
+        self.assertEqual(received["outfit"], [5,8,7,4])
         self.assertEqual(received["role"], "host")
         # Respect the server 35 ms packet rate limit.
         await asyncio.sleep(.06)
@@ -128,12 +136,20 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         state = [1,0,2,0,0,1,0,0,1,0,0,0,0,[0]*6,2,-1,0,0,0]
         epoch = self.world.npc_epoch
         checkpoint = [{"pos":[1,0,2],"exit_from":[0,0,0],"exit_to":[0,0,0],"path":[[2,0,3]],"phase":"walk","yaw":0,"timer":4,"station":0,"ex":1,"kg":0,"reps":3,"hold":0,"height":0,"air":-1,"blend":0,"speed":1,"intensity":1,"grip":0,"target":8,**{k:[0]*6 for k in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g")}} for _ in range(30)]
+        checkpoint[0].update({"phase":"social","station":-1,"social_kind":"water","social_time":1.0,"social_duration":4.0,"visit_left":140.0,"away":False,"speech":"Привет!","speech_left":3.0})
+        profiles[0]["relations"]={"host":{"trust":2.0},"guest":{"trust":5.0}}
         update = {"type":"npc_update","epoch":epoch,"sequence":1,"profiles":profiles,"states":[state]*30,"checkpoint":checkpoint}
         await guest.send_json(update)
         packet = await until(host,"npc_roster")
         self.assertEqual(packet["profiles"],profiles)
         self.assertEqual(packet["checkpoint"],checkpoint)
         self.assertEqual((await until(guest,"npc_roster"))["states"],packet["states"])
+        await host.send_json({"type":"state","state":state,"station":-1})
+        await until(guest,"state")
+        await host.send_json({"type":"npc_social_event","kind":"hello","id":0,"ex":0,"kg":0,"grip":0,"value":0})
+        event=await until(guest,"npc_social_event")
+        self.assertEqual(event["role"],"host")
+        self.assertEqual(event["pos"],state[:3])
         await host.send_json({**update,"sequence":99}) # follower cannot publish
         await guest.send_json({**update,"sequence":1,"states":[[0,0,*state[2:]]]*30}) # stale frame
         await guest.send_json({"type":"weather","mode":2})

@@ -189,7 +189,7 @@ func set_hairstyle(value: int) -> void:
 	hairstyle = clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
 	if is_instance_valid(head_accessories):
 		head_accessories.set_hairstyle(hairstyle)
-		if int(outfit[2]) > 0:
+		if int(outfit[2]) in Cosmetics.CAP_HAIR_HIDDEN:
 			head_accessories.hair.hide()
 
 func set_outfit(value: Variant) -> void:
@@ -197,11 +197,14 @@ func set_outfit(value: Variant) -> void:
 	if not loaded:
 		return
 	var cloth_color: Color = Cosmetics.COLORS[0][int(outfit[0])]
-	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants",int(outfit[0]) >= 2)
+	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants",int(outfit[0]) in Cosmetics.LONG_BOTTOMS)
+	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants_pattern",Cosmetics.BOTTOM_PATTERNS[int(outfit[0])])
 	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants_color",cloth_color)
 	(material_slots[1] as ShaderMaterial).set_shader_parameter("fabric_color",cloth_color)
+	(material_slots[1] as ShaderMaterial).set_shader_parameter("pattern",Cosmetics.BOTTOM_PATTERNS[int(outfit[0])])
 	(material_slots[2] as ShaderMaterial).set_shader_parameter("fabric_color",Cosmetics.COLORS[1][int(outfit[1])])
 	(material_slots[2] as ShaderMaterial).set_shader_parameter("accent",int(outfit[1]) >= 2)
+	(material_slots[2] as ShaderMaterial).set_shader_parameter("pattern",Cosmetics.SHOE_PATTERNS[int(outfit[1])])
 	cosmetic_head.set_items(int(outfit[2]),int(outfit[3]))
 	set_hairstyle(hairstyle)
 
@@ -387,6 +390,25 @@ func drive_bone(index: int, a: Vector3, b: Vector3, back: Vector3) -> Transform3
 	var deformation: Basis = target*source.transposed()
 	return Transform3D(deformation,a-deformation*rest_a[index])
 
+# A sagittal limb must not use the forward/back axis as its twist guide:
+# at a horizontal forearm or thigh that reference becomes parallel to the
+# bone, and the old basis could suddenly roll by nearly 180 degrees.
+func stride_basis(axis: Vector3, lateral: Vector3) -> Basis:
+	var y: Vector3 = axis.normalized()
+	var x: Vector3 = (-lateral+y*lateral.dot(y)).normalized()
+	if x.length_squared()<0.0001:
+		return basis_along(Vector3.ZERO,y,Vector3.BACK)
+	return Basis(x,y,x.cross(y).normalized())
+
+func drive_stride_limb(index: int, a: Vector3, b: Vector3, lateral: Vector3) -> void:
+	var rest_axis: Vector3 = rest_b[index]-rest_a[index]
+	var rest_frame: Basis = basis_along(rest_a[index],rest_b[index],Vector3.BACK)
+	var neutral: Basis = stride_basis(rest_axis,Vector3.RIGHT)
+	var target: Basis = stride_basis(b-a,lateral)*neutral.transposed()*rest_frame
+	rig.set_bone_pose_position(index,a)
+	rig.set_bone_pose_rotation(index,target.get_rotation_quaternion())
+	rig.set_bone_pose_scale(index,Vector3.ONE)
+
 func bone_length(index: int) -> float:
 	return rest_a[index].distance_to(rest_b[index])
 
@@ -505,6 +527,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	var back: Vector3 = right.cross(up).normalized()
 	right = up.cross(back).normalized()
 	var locomotion: bool = exercise==-1 and not gait.is_empty()
+	var stable_stride: bool = locomotion and bool(gait.get("stride_frame",false))
 	var pelvis_right: Vector3 = right
 	var pelvis_back: Vector3 = back
 	if locomotion:
@@ -612,8 +635,12 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var s: Vector3 = shoulders[i]+correction
 		last_shoulder_corrections[i] = correction.length()
 		var arm: PackedVector3Array = solve_limb(s,wrist_goals[i],poles[i],bone_length(offset),bone_length(offset+1))
-		drive_bone(offset,s,arm[0],back)
-		drive_bone(offset+1,arm[0],arm[1],back)
+		if stable_stride:
+			drive_stride_limb(offset,s,arm[0],right)
+			drive_stride_limb(offset+1,arm[0],arm[1],right)
+		else:
+			drive_bone(offset,s,arm[0],back)
+			drive_bone(offset+1,arm[0],arm[1],back)
 		var hand_t: Transform3D = drive_hand(offset+2,i,arm[1],directions[i],palms[i])
 		curl_fingers(i,hand_t,exercise,0.0 if exercise == 19 and i == 0 else contact,float(gait["curl"]) if locomotion else 0.14)
 		var rest_palm: Vector3 = rest_a[offset+2].lerp(rest_b[offset+2],0.52)
@@ -631,8 +658,12 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		if projected_pole.length_squared()<0.0004:
 			knee_pole = -back+x*0.12
 		var leg: PackedVector3Array = solve_limb(thigh,ankle,knee_pole,bone_length(offset+3),bone_length(offset+4))
-		drive_bone(offset+3,thigh,leg[0],pelvis_back)
-		drive_bone(offset+4,leg[0],leg[1],pelvis_back)
+		if stable_stride:
+			drive_stride_limb(offset+3,thigh,leg[0],pelvis_right)
+			drive_stride_limb(offset+4,leg[0],leg[1],pelvis_right)
+		else:
+			drive_bone(offset+3,thigh,leg[0],pelvis_back)
+			drive_bone(offset+4,leg[0],leg[1],pelvis_back)
 		last_foot_errors[i] = leg[1].distance_to(ankle)
 		# Preserve the actual shoe's rest frame. Using UP as the reference for
 		# a downward-sloping rest bone flipped the shoe around its long axis.

@@ -53,7 +53,8 @@ def number(value: object, low: float, high: float) -> bool:
 def clean_outfit(value: object) -> list:
     if not isinstance(value, list) or len(value) != 4:
         return [0, 0, 0, 0]
-    return [int(v) if number(v, 0, 3) and int(v) == v else 0 for v in value]
+    # Four stable categories, indices 0..9 in cosmetic_catalog.gd.
+    return [int(v) if number(v, 0, 9) and int(v) == v else 0 for v in value]
 
 
 def valid_save(data: object) -> bool:
@@ -142,6 +143,12 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
         mastery = p.get("mastery")
         if mastery is not None and (not isinstance(mastery, list) or len(mastery) not in (17, 20, 22) or not all(number(v, 0, 100) for v in mastery)):
             return False
+        relations=p.get("relations",{})
+        if not isinstance(relations,dict) or not set(relations).issubset({"solo","host","guest"}):
+            return False
+        for rel in relations.values():
+            if not isinstance(rel,dict) or not set(rel).issubset({"trust","respect","rivalry","meetings","wins","losses","draws","shared"}) or not all(number(v,0,100 if k in ("trust","respect","rivalry") else 100000) for k,v in rel.items()):
+                return False
         records = p.get("records")
         if not isinstance(records, dict) or len(records) > 1500 or not all(isinstance(k, str) and len(k) <= 40 and number(v, 0, 1e7) for k,v in records.items()):
             return False
@@ -205,6 +212,15 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         for key in ("yaw","timer","station","ex","kg","reps","hold","height","air","blend","speed","intensity","grip","target"):
             if not number(a.get(key),-100,1e7):
                 return False
+        for key,lo,hi in (("visit_left",0,10000),("social_time",0,10000),("social_duration",0,10000),("social_target",-1,NPC_COUNT-1),("seat",-1,3),("speech_left",0,10),("invite_left",0,10000),("rest_count",0,1e9),("social_cooldown",0,10000)):
+            if key in a and not number(a[key],lo,hi):
+                return False
+        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave"):
+            return False
+        if "speech" in a and (not isinstance(a["speech"],str) or len(a["speech"])>180):
+            return False
+        if "away" in a and type(a["away"]) is not bool:
+            return False
         for key in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g"):
             v=a.get(key)
             if not isinstance(v,list) or len(v)!=6 or not all(number(n,0,1e7) for n in v):
@@ -360,6 +376,7 @@ class World:
                                 "world_sync":WORLD_SYNC,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers)})
             await self.broadcast({"type": "count", "count": len(self.peers)})
             last_state = 0.0
+            last_social = 0.0
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
                     if msg.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
@@ -407,7 +424,9 @@ class World:
                         event_kind=data.get("kind")
                         state=self.states.get(role)
                         fields=[data.get(k) for k in ("id","ex","kg","grip","value")]
-                        if event_kind in ("hello","record","fall") and state and all(number(v,lo,hi) for v,(lo,hi) in zip(fields,((-1,NPC_COUNT-1),(0,21),(0,300),(0,2),(0,1e7)))):
+                        now=time.monotonic()
+                        if now-last_social>=0.5 and event_kind in ("hello","record","fall") and state and all(number(v,lo,hi) for v,(lo,hi) in zip(fields,((-1,NPC_COUNT-1),(0,21),(0,300),(0,2),(0,1e7)))) and all(int(fields[i])==fields[i] for i in (0,1,3)):
+                            last_social=now
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:
                                 await leader.send_json({"type":"npc_social_event","role":role,"kind":event_kind,"pos":state[:3],**dict(zip(("id","ex","kg","grip","value"),fields))})

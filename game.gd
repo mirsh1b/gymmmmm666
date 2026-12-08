@@ -327,6 +327,8 @@ func grip_step(dt: float, productive: bool) -> bool:
 	return true
 
 func grip_slip() -> void:
+	if is_instance_valid(npc_crowd):
+		npc_crowd.player_event("fall",athlete.position)
 	if is_instance_valid(courtyard_audio):
 		courtyard_audio.play_at("landing", athlete.position + Vector3(0,0.2,0), -5.0)
 	fail("Хват разжался — сорвался с перекладины.")
@@ -2014,6 +2016,7 @@ func build_hud() -> void:
 	npc_dialogue=NPCDialogue.new()
 	root.add_child(npc_dialogue)
 	npc_dialogue.duel_requested.connect(request_npc_duel)
+	npc_dialogue.shared_requested.connect(func(id: int,ex: int,kg: float): request_npc_duel(id,ex,kg,true))
 	npc_dialogue.watch_requested.connect(start_npc_watch)
 	for modal in [npc_dialogue,tree_panel,record_book,visual_settings,wardrobe_panel]:
 		modal.visibility_changed.connect(sync_hud_visibility)
@@ -2432,6 +2435,7 @@ func build_wardrobe(root: Control) -> void:
 	var menu := hud_scroll(wardrobe_shell)
 	label(menu,"ШКАФЧИК",23)
 	label(menu,"ВНЕШНОСТЬ  /  НАГРАДЫ",12)
+	label(menu,"Открытый торс · одежда и аксессуары",12)
 	wardrobe_title = label(menu,"Причёска",14)
 	hair_select = OptionButton.new()
 	for title in HeadAccessories.STYLE_NAMES:
@@ -2459,7 +2463,7 @@ func refresh_outfit_options() -> void:
 	for category in range(4):
 		var choice := outfit_selects[category]
 		choice.clear()
-		for item in range(4):
+		for item in range(Cosmetics.item_count(category)):
 			var allowed := Cosmetics.available(category,item,done)
 			choice.add_item(str(Cosmetics.ITEMS[category][item]) if allowed else "🔒 " + str(Cosmetics.ITEMS[category][item]) + " · " + Cosmetics.condition(category,item),item)
 			choice.set_item_disabled(item,not allowed)
@@ -2568,10 +2572,10 @@ func toggle_npc_watch() -> void:
 	if id>=0:
 		start_npc_watch(id)
 
-func request_npc_duel(id: int,ex: int,kg: float) -> void:
+func request_npc_duel(id: int,ex: int,kg: float,shared: bool=false) -> void:
 	if mounted or watch_id>=0 or not npc_crowd.can_converse(id,athlete.position,3.8):
 		return
-	var error := npc_crowd.start_duel(id,ex,kg,remote_occupied_stations())
+	var error := npc_crowd.start_duel(id,ex,kg,remote_occupied_stations(),shared)
 	if not error.is_empty():
 		npc_dialogue.response.text=error
 		return
@@ -2612,7 +2616,7 @@ func update_npc_features(dt: float) -> void:
 	if not duel_panel.visible:
 		return
 	var ex := int(duel.ex)
-	var title := "ДУЭЛЬ · %s · %s" % [str(duel.name),NAMES[ex]]
+	var title := ("%s · %s · %s" % ["СОВМЕСТНЫЙ ПОДХОД" if bool(duel.get("shared",false)) else "ДУЭЛЬ",str(duel.name),NAMES[ex]])
 	if ex==6:
 		title+=" · %.1f кг" % float(duel.kg)
 	var npc_score := float(duel.npc_score)
@@ -2627,7 +2631,7 @@ func update_npc_features(dt: float) -> void:
 		"player": summary+="\nОдин подход. Заверши его кнопкой или E."
 		"done":
 			var verdict := "Ничья!" if is_equal_approx(yours,npc_score) else "Ты победил!" if yours>npc_score else "%s победил." % str(duel.name)
-			summary+="\n"+verdict
+			summary+="\n"+("Совместная тренировка завершена!" if bool(duel.get("shared",false)) else verdict)
 		"cancelled": summary+="\n"+str(duel.get("reason","Соревнование отменено."))
 	duel_label.text=title+"\n"+summary
 	duel_cancel.text="Отменить соревнование" if npc_crowd.duel_active() else "Закрыть результат"

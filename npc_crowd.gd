@@ -31,7 +31,6 @@ var join_clock := 0.0
 var local_storage := true
 # A duel is a real sequential pair of sets, not a predicted or stored record.
 var duel: Dictionary = {}
-var social_event_cursor := 0
 var local_event_clock := 0.0
 const BENCHES = [Vector3(-3.42,0,-2.95),Vector3(-2.58,0,-2.95),Vector3(2.58,0,-2.95),Vector3(3.42,0,-2.95)]
 const GATE = Vector3(0,0,8.5)
@@ -53,11 +52,15 @@ func setup(game: Node) -> void:
 		game.online_connection.send({"type":"npc_join"})
 	else:
 		var saved: Array = []
+		var checkpoint: Array = []
 		if local_storage and FileAccess.file_exists(PATH):
 			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
 			if parsed is Array:
 				saved = parsed
-		become_authority(saved)
+			elif parsed is Dictionary and parsed.get("profiles") is Array and parsed.get("checkpoint") is Array:
+				saved=parsed.profiles
+				checkpoint=parsed.checkpoint
+		become_authority(saved,checkpoint)
 
 func valid_profiles(value: Array, legacy: bool = false) -> bool:
 	if value.size()!=COUNT and not (legacy and value.size()==5):
@@ -214,7 +217,10 @@ func begin_social(i: int) -> bool:
 		a.visit_left=180.0+float(i%7)*35.0
 		a.rest_count=0
 		p.visits=int(p.visits)+1
-		return social_route(i,home_point(i,true) if i>=5 else GATE,"water",6.0)
+		if social_route(i,home_point(i,true) if i>=5 else GATE,"water",6.0):
+			return true
+		a.timer=3.0
+		return false
 	if duel_active() and int(duel.id)!=i and str(duel.phase) in ["npc","player"] and Vector3(a.pos).distance_to(Layout.center(int(duel.station)))<10.0:
 		var pos: Vector3=Layout.center(int(duel.station))+Vector3(-1.6+float(i%5)*0.7,0,2.1)
 		if social_route(i,pos,"watch",10.0):
@@ -286,8 +292,11 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 				a.social_duration=6.0
 				a.seat=-1
 			elif a.social_kind=="sit":
-				a.pos=BENCHES[int(a.seat)]
-				a.yaw=PI
+				if int(a.seat)>=0 and int(a.seat)<BENCHES.size():
+					a.pos=BENCHES[int(a.seat)]
+					a.yaw=PI
+				else:
+					a.social_kind="phone"
 			elif a.social_kind=="chat":
 				say(i,"Как тренировка? "+Social.goal_text(p))
 				var j: int=int(a.social_target)
@@ -300,7 +309,7 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 		a.pos=pos.move_toward(Vector3(path[0]),float(a.speed)*dt)
 		return
 	a.social_time=float(a.social_time)+dt
-	if a.social_kind=="chat" and int(a.social_target)>=0:
+	if a.social_kind=="chat" and int(a.social_target)>=0 and int(a.social_target)<agents.size():
 		var other: Vector3=agents[int(a.social_target)].pos
 		var diff: Vector3=other-Vector3(a.pos)
 		a.yaw=lerp_angle(float(a.yaw),atan2(-diff.x,-diff.z),1.0-exp(-dt*6.0))
@@ -309,7 +318,7 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 		a.yaw=lerp_angle(float(a.yaw),atan2(-diff.x,-diff.z),1.0-exp(-dt*6.0))
 		a.social_time=minf(float(a.social_time),float(a.social_duration)-0.1)
 	if float(a.social_time)>=float(a.social_duration):
-		if a.social_kind=="sit":
+		if a.social_kind=="sit" and int(a.seat)>=0 and int(a.seat)<BENCHES.size():
 			a.pos=BENCHES[int(a.seat)]+Vector3(0,0,0.52)
 		a.seat=-1
 		a.social_target=-1
@@ -431,6 +440,9 @@ func begin_plan(i: int, humans: Array) -> void:
 	var intensity := Train.choose_intensity(int(p.style),randf())
 	var grip := randi_range(0,2) if ex==0 and int(p.style)!=0 else 0
 	var kg := Train.load_for(p,ex,intensity,grip)
+	var goal: Array=Social.goal(p)
+	if int(p.goal_cursor)%3==0 and int(goal[0])==ex and float(goal[1])>0.0 and Train.weight_unlocked(p,ex) and Train.reserve(p,ex,float(goal[1]),grip)>=1.05:
+		kg=float(goal[1])
 	if Train.reserve(p,ex,kg,grip)<(0.94 if intensity==3 else 1.05):
 		a.timer=4.0
 		return
@@ -662,9 +674,18 @@ func persist() -> void:
 	elif local_storage:
 		var f := FileAccess.open(PATH+".tmp",FileAccess.WRITE)
 		if f!=null:
-			f.store_string(JSON.stringify(profiles))
+			f.store_string(JSON.stringify({"profiles":profiles,"checkpoint":checkpoint_data()}))
 			f.close()
 			DirAccess.rename_absolute(ProjectSettings.globalize_path(PATH+".tmp"),ProjectSettings.globalize_path(PATH))
+
+func nearby_player_for_invite(a: Dictionary) -> bool:
+	if Vector3(a.pos).distance_to(owner_game.athlete.position)<3.0:
+		return true
+	if online:
+		for state in owner_game.online_connection.players.values():
+			if state is Array and state.size()==19 and int(state[4])==0 and Vector3(a.pos).distance_to(Vector3(float(state[0]),float(state[1]),float(state[2])))<3.0:
+				return true
+	return false
 
 func step(dt: float, humans: Array) -> void:
 	if online:
@@ -708,13 +729,15 @@ func step(dt: float, humans: Array) -> void:
 	if is_instance_valid(owner_game) and not duel_active() and not owner_game.mounted and not owner_game.modal_ui_open():
 		for i in range(agents.size()):
 			var a: Dictionary=agents[i]
-			if str(a.phase)=="rest" and float(a.invite_left)<=0.0 and Vector3(a.pos).distance_to(owner_game.athlete.position)<3.0:
+			if str(a.phase)=="rest" and float(a.invite_left)<=0.0 and nearby_player_for_invite(a):
 				a.invite_left=120.0
 				a.social_kind="invite"
 				a.social_time=0.0
 				a.social_duration=9.0
 				a.phase="social"
-				say(i,"Давай потренируемся вместе? Вызови меня через G.")
+				var target: Array=Social.goal(profiles[i])
+				var kind: String="Давай потренируемся вместе? [G]" if int(profiles[i].style) in [0,3] else ("Проверим жим? [G]" if int(target[0])==6 else "Сыграем на рекорд? [G]")
+				say(i,kind)
 				break
 	network_clock+=dt
 	save_clock+=dt
@@ -764,7 +787,7 @@ static func score(ex: int,reps: int,hold: float) -> float:
 func duel_active() -> bool:
 	return str(duel.get("phase","")) in ["npc","exit","ready","player"]
 
-func start_duel(i: int,ex: int,kg: float,humans: Array) -> String:
+func start_duel(i: int,ex: int,kg: float,humans: Array,shared: bool=false) -> String:
 	if not authority:
 		return "В коопе вызов отправляет ведущий симуляции NPC."
 	if duel_active():
@@ -785,7 +808,7 @@ func start_duel(i: int,ex: int,kg: float,humans: Array) -> String:
 	var points := route(a.pos,destination)
 	if points.is_empty():
 		return "Не могу добраться до снаряда."
-	duel={"id":i,"name":str(profiles[i].name),"ex":ex,"kg":kg,"station":id,"phase":"npc","npc_score":0.0,"player_score":0.0}
+	duel={"id":i,"name":str(profiles[i].name),"ex":ex,"kg":kg,"station":id,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared}
 	a.ex=ex
 	a.kg=kg
 	a.grip=0
@@ -800,7 +823,7 @@ func start_duel(i: int,ex: int,kg: float,humans: Array) -> String:
 	a.challenge=true
 	a.bad_unit=randf()<Train.risk(profiles[i],a)
 	# No planned repetition cap: stop on actual strength, form or grip failure.
-	a.target=100000
+	a.target=5 if shared and ex!=4 else (3 if shared else 100000)
 	return ""
 
 func submit_duel_player(ex: int,kg: float,grip: int,reps: int,hold: float) -> bool:
@@ -813,7 +836,7 @@ func submit_duel_player(ex: int,kg: float,grip: int,reps: int,hold: float) -> bo
 	duel.player_score=score(ex,reps,hold)
 	duel.phase="done"
 	var result: String="draw" if is_equal_approx(float(duel.player_score),float(duel.npc_score)) else ("win" if float(duel.player_score)>float(duel.npc_score) else "loss")
-	say(int(duel.id),Social.apply_event(profiles[int(duel.id)],role_key(),result))
+	say(int(duel.id),Social.apply_event(profiles[int(duel.id)],role_key(),"shared" if bool(duel.get("shared",false)) else result))
 	return true
 
 func cancel_duel() -> void:
