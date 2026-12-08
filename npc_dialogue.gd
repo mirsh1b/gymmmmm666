@@ -1,5 +1,6 @@
 extends Control
-# Read-only conversations: no fake records, no training rewards, no network side effects.
+# Stateful conversation presentation; the NPC world authority manages the lease.
+const Conversation = preload("res://npc_conversation_bank.gd")
 const Train = preload("res://npc_training.gd")
 const FightPersonalities = preload("res://combat_personalities.gd")
 const Book = preload("res://record_book.gd")
@@ -31,6 +32,12 @@ const SPECIALTIES = [[1,9,0,5,10],[0,2,7,8,4,10,11,12,13,17,18,19],[6,5,1],[1,5,
 signal duel_requested(id: int,ex: int,kg: float)
 signal shared_requested(id: int,ex: int,kg: float)
 signal watch_requested(id: int)
+signal dialogue_closed(id: int)
+signal spoken(id: int,line: String)
+var waiting := false
+var choices_panel: VBoxContainer
+var transcript: Label
+var exchanges: Array=[]
 var bench_input: SpinBox
 var target_id := -1
 var source: Callable
@@ -71,16 +78,16 @@ func _ready() -> void:
 	var shade := ColorRect.new()
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.color=Color(0,0,0,0.65)
+	shade.color=Color(0,0,0,0.20)
 	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var shell := PanelContainer.new()
 	dialogue_shell = shell
 	add_child(shell)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shell.anchor_left=0.10
-	shell.anchor_right=0.90
-	shell.anchor_top=0.075
-	shell.anchor_bottom=0.925
+	shell.anchor_left=0.06
+	shell.anchor_right=0.94
+	shell.anchor_top=0.43
+	shell.anchor_bottom=0.98
 	shell.offset_left=0
 	shell.offset_right=0
 	shell.offset_top=0
@@ -103,7 +110,7 @@ func _ready() -> void:
 	var identity := VBoxContainer.new()
 	identity.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	header.add_child(identity)
-	make_label(identity,"РАЗГОВОР В ПАРКЕ",12,Color("#a3a3a3"))
+	make_label(identity,"РАЗГОВОР ЛИЦОМ К ЛИЦУ",12,Color("#a3a3a3"))
 	heading=make_label(identity,"Спортсмен",27)
 	subtitle=make_label(identity,"",14,Color("#bdbdbd"))
 	var close := make_button(header,"Пока [G / Esc]",close_dialogue)
@@ -117,12 +124,17 @@ func _ready() -> void:
 	reply.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	reply.size_flags_stretch_ratio=1.65
 	columns.add_child(reply)
-	make_label(reply,"ОТВЕТ",12,Color("#a3a3a3"))
+	make_label(reply,"ДИАЛОГ",12,Color("#a3a3a3"))
 	scroll=ScrollContainer.new()
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	reply.add_child(scroll)
-	response=make_label(scroll,"",17,Color("#eeeeee"))
+	var conversation:=VBoxContainer.new()
+	conversation.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.add_child(conversation)
+	transcript=make_label(conversation,"",13,Color("#aaaaaa"))
+	transcript.hide()
+	response=make_label(conversation,"",17,Color("#eeeeee"))
 	response.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	columns.add_child(VSeparator.new())
 	var actions := VBoxContainer.new()
@@ -135,6 +147,7 @@ func _ready() -> void:
 	action_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	actions.add_child(action_scroll)
 	var choices := VBoxContainer.new()
+	choices_panel=choices
 	choices.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	choices.add_theme_constant_override("separation",6)
 	action_scroll.add_child(choices)
@@ -161,25 +174,49 @@ func _ready() -> void:
 	make_button(choices,"Жим на повторы",func(): duel_requested.emit(target_id,6,bench_input.value))
 	make_button(choices,"Совместный подход · жим",func(): shared_requested.emit(target_id,6,bench_input.value))
 	body.add_child(HSeparator.new())
-	make_label(body,"Парк продолжает жить во время разговора. Результаты основаны на данных NPC.",12,Color("#999999"))
+	make_label(body,"Собеседник остановился. Остальные жители продолжают свои дела.",12,Color("#999999"))
 	hide()
 
-func open_for(id: int,provider: Callable,own_records: Dictionary) -> void:
+func open_for(id: int,provider: Callable,own_records: Dictionary,awaiting: bool=false) -> void:
 	target_id=id
 	source=provider
 	player_records=own_records
 	chat_index=0
+	exchanges.clear()
+	transcript.text=""
+	transcript.hide()
 	action_scroll.scroll_vertical=0
+	waiting=awaiting
+	choices_panel.visible=not waiting
 	show()
+	if waiting:
+		var data: Dictionary=source.call()
+		heading.text=str(data.get("profile",{}).get("name","Спортсмен"))
+		subtitle.text="Ожидает начала разговора"
+		response.text="Сейчас закончу подход и подойду…"
+	else:
+		ask("hello")
+
+func confirm_ready() -> void:
+	if not waiting or not visible:
+		return
+	waiting=false
+	choices_panel.show()
 	ask("hello")
 
 func close_dialogue() -> void:
+	var old_id:=target_id
 	target_id=-1
+	waiting=false
+	if old_id>=0:
+		dialogue_closed.emit(old_id)
 	source=Callable()
 	player_records={}
 	hide()
 
 func ask(topic: String) -> void:
+	if waiting:
+		return
 	if not source.is_valid():
 		close_dialogue()
 		return
@@ -192,6 +229,18 @@ func ask(topic: String) -> void:
 	var role := clampi(int(p.get("style",0)),0,Train.STYLES.size()-1)
 	heading.text=str(p.get("name","Спортсмен"))
 	subtitle.text=str(p.get("role",Train.STYLES[role]))+" · "+activity(state)
+	if topic!="hello" and not response.text.is_empty():
+		exchanges.append(str(p.name)+": "+response.text.left(300))
+		var question:=topic
+		for item in TOPICS:
+			if item[0]==topic:
+				question=str(item[1])
+				break
+		exchanges.append("Ты: "+question)
+		while exchanges.size()>10:
+			exchanges.pop_front()
+		transcript.text="\n\n".join(exchanges)
+		transcript.show()
 	current_topic=topic
 	response.text=answer(p,state,player_records,topic,chat_index)
 	var social=preload("res://npc_social.gd")
@@ -215,13 +264,27 @@ func ask(topic: String) -> void:
 	elif topic=="together":
 		response.text="Давай по очереди сделаем подход без победителя. Я попробую 5 повторений или 6 секунд виса. Выбери совместный подход справа."
 	var activity_data: Dictionary=data.get("social",{})
-	if topic=="training" and str(activity_data.get("phase","")) in ["social","social_walk"]:
+	if topic=="training" and str(activity_data.get("social_kind",""))=="player_chat":
+		response.text="Пока разговариваем, я отдохну. Моя цель — "+str(data.get("goal",social.goal_text(p)))+". Потом продолжу тренироваться."
+	elif topic=="training" and str(activity_data.get("phase","")) in ["social","social_walk"]:
 		response.text="Сейчас: "+social.activity_label(str(activity_data.get("social_kind",""))).to_lower()+". Потом продолжу свои подходы. Моя цель — "+str(data.get("goal",social.goal_text(p)))+". "
-	if str(activity_data.get("phase","")) in ["social","social_walk"]:
+	if str(activity_data.get("social_kind",""))=="player_chat":
+		subtitle.text=str(p.get("role",Train.STYLES[role]))+" · Разговаривает с тобой"
+	elif str(activity_data.get("phase","")) in ["social","social_walk"]:
 		subtitle.text=str(p.get("role",Train.STYLES[role]))+" · "+social.activity_label(str(activity_data.get("social_kind","")))
 	if topic=="chat":
 		chat_index+=1
-	scroll.scroll_vertical=0
+	var short_line:=response.text.split("\n",false,1)[0].left(160) if not response.text.is_empty() else ""
+	if not short_line.is_empty():
+		spoken.emit(target_id,short_line)
+	if transcript.visible:
+		call_deferred("scroll_to_latest")
+	else:
+		scroll.scroll_vertical=0
+
+func scroll_to_latest() -> void:
+	if visible:
+		scroll.scroll_vertical=int(scroll.get_v_scroll_bar().max_value)
 
 static func weight_text(row: Dictionary) -> String:
 	var kg := float(row.kg)
@@ -339,13 +402,6 @@ static func answer(p: Dictionary,state: Array,own: Dictionary,topic: String,chat
 				tired=maxf(tired,float(f))
 			if tired>=55.0:
 				return "Подзабился сегодня. Сейчас бы восстановиться, а потом продолжить."
-			var replies := ["Нормально, тренировку продолжаю. Удачи тебе с подходами!","В этом дворе хорошо заниматься. Интересно, кто из нас первым поставит следующий рекорд.","Не спешу. Главное — чистые повторения и регулярность."]
-			match str(p.get("home","workout")):
-				"boxing": replies=["В клубе сегодня работаю над движением.","Сначала разминка, потом силовые. Не всё решает сила.","После тренировки ещё немного пройдусь."]
-				"gym": replies=["Сегодня хочу качественно поработать на силу.","Между тяжёлыми подходами отдыхаю подольше.","Слежу за техникой, а не только за весом."]
-				"west_gang","east_gang": replies=["Пройдусь по кварталу, потом вернусь к тренировке.","С ребятами часто встречаемся здесь.","Держу себя в форме, но не гонюсь за каждым рекордом."]
-				"peace_park","north_square","central_square","street": replies=["Люблю гулять по району. Иногда захожу потренироваться.","Сегодня без спешки, ещё немного прогуляюсь.","Здесь всегда есть с кем поговорить."]
-				"arena": replies=["Интересно посмотреть, кто сегодня в форме.","Слежу за честными поединками.","После прогулки тоже потренируюсь."]
-			return str(replies[chat_turn%replies.size()])
+			return Conversation.player_reply(p,chat_turn)
 		_:
 			return "Привет! Я %s, %s. %s" % [str(p.get("name","спортсмен")),str(p.get("role",Train.STYLES[role])).to_lower(),"Я сейчас в подходе, но можешь посмотреть мои результаты." if state.size()==19 and int(state[4])==1 else "Что хочешь узнать?"]

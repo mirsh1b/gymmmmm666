@@ -2,6 +2,8 @@ extends Node3D
 const Athlete = preload("res://athlete.gd")
 var actor: Athlete
 var tag: Label3D
+var speech_tag: Label3D
+var speech_distance := true
 var snapshot: Array = []
 var last_style := -1
 const Cosmetics = preload("res://cosmetic_catalog.gd")
@@ -31,6 +33,17 @@ func _ready() -> void:
 	tag.outline_size = 7
 	tag.position = Vector3(0, 2.95, 0)
 	add_child(tag)
+	speech_tag=Label3D.new()
+	speech_tag.font_size=35
+	speech_tag.pixel_size=0.0045
+	speech_tag.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	speech_tag.outline_size=10
+	speech_tag.modulate=Color("#fff4d2")
+	speech_tag.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	speech_tag.width=430.0
+	speech_tag.position=Vector3(0,2.7,0)
+	add_child(speech_tag)
+	speech_tag.hide()
 
 func set_outfit(value: Variant) -> void:
 	var clean := Cosmetics.clean(value)
@@ -146,6 +159,13 @@ func set_social(data: Dictionary) -> void:
 	social_key=key
 	social_state=data
 	visible=not bool(data.get("away",false))
+	if is_instance_valid(speech_tag):
+		var line:=str(data.get("speech","")).left(180) if float(data.get("speech_left",0.0))>0.0 else ""
+		if speech_tag.text!=line:
+			speech_tag.text=line
+		speech_tag.visible=speech_distance and not line.is_empty()
+		var phase:=str(data.get("phase",""))
+		speech_tag.position.y=3.45 if phase in ["mount","train","failed"] else (2.05 if str(data.get("social_kind",""))=="sit" else 2.67)
 	if is_instance_valid(social_prop) and (not visible or str(data.get("phase",""))!="social"):
 		social_prop.hide()
 
@@ -175,7 +195,7 @@ func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, dir
 	if int(social_state.get("arena_ring",-1))>=0:
 		title=athlete_name+"\n"+("Идёт на арену" if str(social_state.get("phase"))=="social_walk" else "Болеет · ринг %d" % (int(social_state.arena_ring)+1))
 	if float(social_state.get("speech_left",0.0))>0.0:
-		title=athlete_name+"\n"+str(social_state.get("speech","")).substr(0,64)
+		title=athlete_name
 	if tag.text != title:
 		tag.text = title
 	if tag.font_size != 34:
@@ -191,7 +211,7 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 	var speaking:=float(social_state.get("speech_left",0.0))>0.0
 	if phase in ["rest","walk","social_walk"] and speaking:
 		kind="greet"
-	var active:=speed<0.18 and ((phase=="social" and kind in ["warmup","stretch","water","phone","sit","chat","chat_wait","watch","invite","shadowbox","coach","spectate","lookaround","breathe","stroll","patrol"]) or (phase in ["rest","walk","social_walk"] and speaking))
+	var active:=speed<0.18 and ((phase=="social" and kind in ["warmup","stretch","water","phone","sit","chat","chat_wait","player_chat","watch","invite","shadowbox","coach","spectate","lookaround","breathe","stroll","patrol"]) or (phase in ["rest","walk","social_walk"] and speaking))
 	if not active:
 		if is_instance_valid(social_prop):
 			social_prop.hide()
@@ -243,7 +263,7 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 			chair.ankles=[Vector3(-0.13,0.08,-0.44),Vector3(0.13,0.08,-0.44)]
 			chair.hands=[Vector3(-0.18,0.53,-0.29),Vector3(0.18,0.53,-0.29)]
 			target=actor.blend_targets(target,chair,seated)
-		"chat","invite","greet","coach":
+		"chat","player_chat","invite","greet","coach":
 			var beat:=0.5+0.5*sin(elapsed*3.1+mood)
 			if speaking:
 				var hand:=npc_identity%2
