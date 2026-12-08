@@ -61,7 +61,15 @@ func _run() -> void:
 	var checkpoint: Array=JSON.parse_string(JSON.stringify(crowd.checkpoint_data()))
 	var replacement:=Crowd.new()
 	replacement.become_authority(crowd.profiles,checkpoint)
-	check(replacement.agents[0].life==a.life and replacement.profiles[0].neighbors==crowd.profiles[0].neighbors,"Life and acquaintances survive handoff")
+	var restored: Dictionary=replacement.agents[0].life
+	for key in a.life:
+		var expected: Variant=a.life[key]
+		var actual: Variant=restored.get(key)
+		if expected is int or expected is float:
+			check(is_equal_approx(float(actual),float(expected)),"Handoff keeps life field "+str(key))
+		else:
+			check(actual==expected,"Handoff keeps life field "+str(key))
+	check(replacement.profiles[0].neighbors==crowd.profiles[0].neighbors,"Acquaintances survive handoff")
 	check(replacement.pair_valid(0,1),"Paired conversation survives handoff")
 	replacement.free()
 	crowd.release_pair(0)
@@ -112,7 +120,7 @@ func _run() -> void:
 	print("Living district sample: ",seen.keys()," training=",trained.size()," moving=",moves.size())
 	check(seen.size()>=8,"Diverse spontaneous activities")
 	check(seen.has("patrol") and seen.has("stroll") and seen.has("shadowbox"),"Role-specific routines occur naturally")
-	check(trained.size()>=27,"Residents still take real training sets")
+	check(trained.size()==30,"All residents still take real training sets")
 	check(moves.size()==30,"Everyone moves through the district")
 	check(crowd.profiles.size()==30,"Roster never replaced")
 
