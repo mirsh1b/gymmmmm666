@@ -60,7 +60,8 @@ var online := false
 var grid := AStarGrid2D.new()
 const MAX_STEP = 1.0 / 60.0
 const NETWORK_INTERVAL = 0.35
-const EQUIPMENT_EXIT_DURATION := 0.46
+const EQUIPMENT_MOUNT_DURATION := 0.62
+const EQUIPMENT_EXIT_DURATION := 0.62
 
 static func equipment_exit_blend(elapsed: float) -> float:
 	return clampf(1.0-clampf(elapsed,0.0,EQUIPMENT_EXIT_DURATION)/EQUIPMENT_EXIT_DURATION,0.0,1.0)
@@ -1811,7 +1812,7 @@ func simulate(dt: float, humans: Array) -> void:
 					a.mount_yaw=a.yaw
 					continue
 			"mount":
-				a.blend=minf(1.0,float(a.blend)+dt*2.0)
+				a.blend=minf(1.0,float(a.blend)+dt/EQUIPMENT_MOUNT_DURATION)
 				var blend := smoothstep(0.0,1.0,float(a.blend))
 				if id>=0:
 					a.pos=Layout.center(id)+Vector3(0,0,1.25*(1.0-blend))
@@ -1905,6 +1906,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			actor.actor.set_walk_style(AthleteWalkStyle.resident_style(i,Life.home(ps[i]),Life.temperament(ps[i])),i)
 			actor.actor.set_run_style(AthleteRunStyle.npc_style(i),i)
 			actor.actor.bench_entry_style=posmod(i+int(ps[i].style),4)
+			actor.actor.equipment_entry_style=posmod(i*3+int(ps[i].style)+int(ps[i].get("hair",0)),4)
 			actor.actor.idle_clock=float(i)*1.71
 			actors.append(actor)
 		var p: Dictionary = ps[i]
