@@ -60,10 +60,11 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/finisher-preview/gifs
           for id in $(seq -w 1 30); do
+            test "$(find "/tmp/finisher-preview/frames/$id" -maxdepth 1 -name '*.png' | wc -l)" -eq 58
             ffmpeg -y -hide_banner -loglevel error \
-              -framerate 15 -i "/tmp/finisher-preview/frames/\${id}/%03d.png" \
+              -framerate 15 -i "/tmp/finisher-preview/frames/$id/%03d.png" \
               -filter_complex "[0:v]fps=15,scale=480:480:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer" \
-              -loop 0 "/tmp/finisher-preview/gifs/finisher_\${id}.gif"
+              -loop 0 "/tmp/finisher-preview/gifs/finisher_$id.gif"
           done
           python3 - <<'PY'
           import html, json
@@ -95,6 +96,7 @@ jobs:
           if len(list((root / "gifs").glob("*.gif"))) != 30:
               raise SystemExit("Expected exactly 30 GIF files")
           PY
+          cd /tmp/finisher-preview
           zip -qr /tmp/finisher-gif-gallery.zip gifs index.html manifest.json
 
       - uses: actions/upload-artifact@v4
