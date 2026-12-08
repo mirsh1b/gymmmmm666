@@ -1772,7 +1772,7 @@ func leave_to_menu() -> void:
 		if is_instance_valid(pause_notice) and pause_panel.visible:
 			pause_notice.text=message
 		refresh_hud()
-		if not await online_connection.wait_for_saves(error_revision):
+		if not await save_store.wait_for_saves(error_revision):
 			returning_to_menu = false
 			set_physics_process(true)
 			message = "Сохранение не подтверждено. Повтори выход после восстановления связи."
@@ -2736,10 +2736,10 @@ func save_from_pause() -> void:
 		pause_notice.text=message
 	elif is_instance_valid(online_connection):
 		pause_notice.text="Ожидаем подтверждения сохранения…"
-		if await online_connection.wait_for_saves(revision):
-			pause_notice.text="Прогресс сохранён. Незавершённый подход остаётся в игре."
+		if await save_store.wait_for_saves(revision):
+			pause_notice.text="Прогресс сохранён локально и отправлен на сервер."
 		else:
-			pause_notice.text="Сервер не подтвердил сохранение."
+			pause_notice.text="Не удалось сохранить локальную копию."
 	else:
 		pause_notice.text="Прогресс сохранён. Незавершённый подход остаётся в игре."
 	pause_busy=false

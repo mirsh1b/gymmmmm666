@@ -121,8 +121,8 @@ func request_quit() -> void:
 			show_quit_warning(game.message)
 			return
 	if is_instance_valid(online) and not online.pending_operations.is_empty():
-		if not await online.wait_for_saves(online.save_error_revision):
-			show_quit_warning("Сервер не подтвердил сохранение.")
+		if not store.has_pending_local_backups() and not await online.wait_for_saves(online.save_error_revision):
+			show_quit_warning("Сервер не подтвердил сохранение, а локальная копия не найдена.")
 			return
 	await finish_quit()
 
@@ -252,21 +252,27 @@ func offline_menu() -> void:
 	build_menu()
 
 func online_ready() -> void:
-	# A resumed connection keeps the existing game and server-backed store.
+	# On every reconnect, compare the durable local journal with the server.
+	if store.has_method("reconcile"):
+		await store.call("reconcile")
 	if is_instance_valid(game):
 		connection_screen.hide()
-		game.message="Связь восстановлена."
+		game.message="Связь восстановлена. Локальная копия сверена с сервером."
 		game.refresh_hud()
 		return
 	if is_instance_valid(menu) and menu.desktop_online:
 		connection_screen.hide()
 		menu.cards.process_mode=Node.PROCESS_MODE_INHERIT
 		menu.refresh()
-		menu.notice.text="Связь восстановлена."
+		menu.notice.text="Связь восстановлена. Локальная копия сверена с сервером."
 		return
 	var remote_store := OnlineSlots.new()
-	remote_store.connection = online
+	var storage_error:=remote_store.configure(online)
+	if storage_error!=OK:
+		online_failed("Не удалось создать локальную копию кооператива: "+error_string(storage_error))
+		return
 	store = remote_store
+	await remote_store.reconcile()
 	connection_screen.hide()
 	if is_instance_valid(menu):
 		remove_child(menu)
@@ -336,8 +342,8 @@ func start_slot(slot: int) -> void:
 	if is_instance_valid(online) and not online.ready_online:
 		start_failed("Нет связи с сервером.")
 		return
-	if is_instance_valid(online) and not await online.wait_for_saves(online.save_error_revision):
-		start_failed("Предыдущее сохранение не подтверждено сервером.")
+	if is_instance_valid(online) and not await store.wait_for_saves(online.save_error_revision):
+		start_failed("Предыдущее сохранение не подтверждено и локальная копия недоступна.")
 		return
 	var is_new := not menu.store.occupied(slot)
 	var candidate := Game.new()
@@ -362,13 +368,13 @@ func start_slot(slot: int) -> void:
 		candidate.free()
 		start_failed(reason)
 		return
-	if is_new and is_instance_valid(online) and not await online.wait_for_saves(error_revision):
+	if is_new and is_instance_valid(online) and not await store.wait_for_saves(error_revision):
 		candidate.free()
-		start_failed("Сервер не подтвердил создание сохранения.")
+		start_failed("Не удалось подтвердить создание персонажа или сохранить локальную копию.")
 		return
 	if menu.store.read_slot(slot).is_empty():
 		candidate.free()
-		start_failed("Сохранение не читается. Проверь папку user://workout_saves.")
+		start_failed("Сохранение не читается. Проверь папку локальных данных игры в AppData.")
 		return
 	game = candidate
 	game.return_to_menu.connect(end_game, CONNECT_DEFERRED)

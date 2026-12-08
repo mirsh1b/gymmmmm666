@@ -111,7 +111,7 @@ func _ready() -> void:
 	profiles.size_flags_stretch_ratio=1.15
 	profiles.add_theme_constant_override("separation",10)
 	body.add_child(profiles)
-	text_label(profiles, "Серверные сохранения" if desktop_online or OS.has_feature("web") else "Локальные сохранения", 24)
+	text_label(profiles, "Кооп · локальная копия + сервер" if desktop_online or OS.has_feature("web") else "Локальные сохранения", 24)
 	text_label(profiles, "Выбери спортсмена  ·  1–4  ·  Автосохранение", 14, "#aaaaaa")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -266,7 +266,7 @@ func open_connection() -> void:
 	connection_dialog.cancel_button_text="Отмена"
 	var content:=VBoxContainer.new()
 	connection_dialog.add_child(content)
-	text_label(content,"Вставь приглашение от хозяина.\nОба компьютера должны быть в одной сети Radmin VPN.\nСохранения остаются на сервере.",14).autowrap_mode=TextServer.AUTOWRAP_OFF
+	text_label(content,"Вставь приглашение от хозяина.\\nОба компьютера должны быть в одной сети Radmin VPN.\\nСохранения хранятся на сервере и локально на обоих ПК.",14).autowrap_mode=TextServer.AUTOWRAP_OFF
 	connection_link=LineEdit.new()
 	connection_link.placeholder_text="http://26.x.x.x:8765/#key=..."
 	connection_link.secret=true
