@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import World, clean_plates
+from host import World, clean_plates, clean_state
 
 BUILD = "a" * 40
 
@@ -29,6 +29,17 @@ class PlateTest(unittest.TestCase):
         self.assertIsNone(clean_plates([10, 5], 60))
         self.assertIsNone(clean_plates([5]*6, 80))
         self.assertIsNone(clean_plates([True], 22))
+
+
+class DistrictBoundsTest(unittest.TestCase):
+    def test_expanded_district_bounds(self):
+        state = [0,0,0,0,0,1,0,0,1,0,0,0,0,[0]*6,0,-1,0,0,0]
+        for x,z in [(-38,-32),(38,60),(23,25),(-22,48)]:
+            state[0], state[2] = x,z
+            self.assertEqual(clean_state(state), state)
+        for x,z in [(-38.1,0),(38.1,0),(0,-32.1),(0,60.1)]:
+            state[0], state[2] = x,z
+            self.assertIsNone(clean_state(state))
 
 
 class CoopTest(unittest.IsolatedAsyncioTestCase):
@@ -73,7 +84,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(received["role"], "host")
         # Respect the server 35 ms packet rate limit.
         await asyncio.sleep(.06)
-        state[0], state[2] = 12.5, -9.5
+        state[0], state[2] = 23.0, 25.0
         await host.send_json({"type":"state","state":state})
         self.assertEqual((await until(guest, "state"))["state"], state)
         await asyncio.sleep(.06)

@@ -13,10 +13,32 @@ func _run() -> void:
 	var park := yard.park
 	check(park.instance_count > 500, "Park must include surrounding city and greenery")
 	check(park.paths.size() >= 8, "Walking circuit and connecting paths")
-	check(park.constrain(Vector3(100,0,-100)).is_equal_approx(Vector3(13.1,0,-10.1)), "Park movement bounds")
+	check(park.constrain(Vector3(100,0,-100)).is_equal_approx(Vector3(38,0,-32)), "Park movement bounds")
 	check(not park.blocked(Vector3(10.8,0,7.9)), "Outer path must be passable")
 	check(park.blocked(Vector3(-7.2,0,5.15)), "Bench must be solid")
 	check(not park.blocked(Vector3.ZERO), "Training station stays clear")
+	check(not park.blocked(Vector3(0,0,13.65)), "Old gate opens to district")
+	check(park.blocked(Vector3(8,0,13.65)), "Fence is solid outside gate")
+	check(park.blocked(Vector3(13.7,0,3)), "Side fence is solid")
+	check(not park.blocked(Vector3(0,0,-15.75)), "Gym rear exit is open")
+	check(park.blocked(Vector3(4,0,-15.75)), "Gym back wall is solid")
+	check(park.zone_kind(Vector3(-22,0,25)) == "safe", "Peace park zoning")
+	check(park.zone_kind(Vector3(23,0,25)) == "sport", "Boxing zoning")
+	check(park.zone_kind(Vector3(22,0,48)) == "gang", "Gang zoning")
+	check(park.zone_kind(Vector3(0,0,-12)) == "safe", "Gym zoning")
+	# Verify a connected walking grid from the old yard to every new landmark.
+	var grid := AStarGrid2D.new()
+	grid.region = Rect2i(-76,-64,153,185)
+	grid.cell_size = Vector2(0.5,0.5)
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	grid.update()
+	for x in range(-76,77):
+		for z in range(-64,121):
+			if park.blocked(Vector3(float(x)*0.5,0,float(z)*0.5)):
+				grid.set_point_solid(Vector2i(x,z),true)
+	for anchor in preload("res://district_map.gd").ANCHORS.values():
+		var target := Vector2i(roundi(float(anchor.x)*2.0),roundi(float(anchor.z)*2.0))
+		check(not grid.get_id_path(Vector2i(0,12),target).is_empty(), "Connected landmark: %s" % str(anchor))
 	check(yard.weather.surfaces.size() == park.paths.size()+3, "All park walkways respond to weather")
 	yard.weather.set_weather(2)
 	yard.weather.follow(Vector3(12,0,10))

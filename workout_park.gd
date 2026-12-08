@@ -1,9 +1,10 @@
 extends Node3D
 # Batched park scenery; training stations remain unchanged.
-const MIN_X = -13.1
-const MAX_X = 13.1
-const MIN_Z = -10.1
-const MAX_Z = 13.1
+const District = preload("res://district_map.gd")
+const MIN_X = District.MIN_X
+const MAX_X = District.MAX_X
+const MIN_Z = District.MIN_Z
+const MAX_Z = District.MAX_Z
 var obstacles: Array[Rect2] = []
 var paths: Array[MeshInstance3D] = []
 var batches: Dictionary = {}
@@ -17,8 +18,14 @@ func _ready() -> void:
 	build_boundary()
 	build_recreation()
 	build_landscape()
-	build_city()
+	District.build(self)
 	flush_batches()
+
+func zone_at(point: Vector3) -> String:
+	return District.zone_at(point)
+
+func zone_kind(point: Vector3) -> String:
+	return District.zone_kind(point)
 
 func constrain(p: Vector3) -> Vector3:
 	return Vector3(clampf(p.x, MIN_X, MAX_X), p.y, clampf(p.z, MIN_Z, MAX_Z))
@@ -91,16 +98,18 @@ func fence_run(center: Vector3,length: float,angle: float) -> void:
 				box(center+forward*(-length*0.5+length*u)+Vector3(0,0.62,0),Vector3(0.025,0.92,0.025),metal,0.0,1)
 
 func build_boundary() -> void:
-	fence_run(Vector3(0,0,-10.65),27.4,0.0)
 	for x in [-13.7,13.7]:
 		fence_run(Vector3(x,0,1.5),24.3,PI*0.5)
+		obstacle(Vector3(x,0,1.5),Vector2(0.10,24.3))
 	fence_run(Vector3(-7.65,0,13.65),12.1,0.0)
 	fence_run(Vector3(7.65,0,13.65),12.1,0.0)
-	# Closed entrance gate makes the playable boundary visually explicit.
-	fence_run(Vector3(0,0,13.65),3.2,0.0)
+	# Open gate connects the original yard with the new district.
+	for x in [-7.65,7.65]:
+		obstacle(Vector3(x,0,13.65),Vector2(12.1,0.10))
 	var dark := Color("#273f3f")
 	for x in [-1.72,1.72]:
 		box(Vector3(x,1.42,13.65),Vector3(0.20,2.84,0.20),dark)
+		obstacle(Vector3(x,0,13.65),Vector2(0.20,0.20))
 	box(Vector3(0,2.65,13.65),Vector3(3.64,0.48,0.18),dark)
 	box(Vector3(0,2.38,13.65),Vector3(3.64,0.045,0.19),Color("#c4a36a"))
 	for side in [-1,1]:
@@ -165,14 +174,6 @@ func tree(p: Vector3,height: float,layer: int = 0) -> void:
 			leaf(p+Vector3(cos(a)*height*0.15,height*rng.randf_range(0.65,0.85),sin(a)*height*0.15),Vector3(height*0.36,height*0.40,height*0.34),green.lightened(rng.randf_range(0.01,0.13)),layer)
 
 func build_landscape() -> void:
-	for x in [-15.6,15.6]:
-		for z in range(-12,17,5):
-			tree(Vector3(x+rng.randf_range(-0.35,0.35),0,float(z)),rng.randf_range(4.0,5.8))
-	for z in [-12.7,15.8]:
-		for x in range(-12,13,4):
-			if z>0.0 and absf(float(x))<3.0:
-				continue
-			tree(Vector3(float(x),0,z),rng.randf_range(4.0,5.6))
 	for x in [-8.0,8.0]:
 		for z in [-2.4,4.0]:
 			if x<0.0 and z>0.0:
@@ -181,10 +182,6 @@ func build_landscape() -> void:
 			for i in range(5):
 				leaf(p+Vector3(float(i-2)*0.27,0.29,rng.randf_range(-0.15,0.15)),Vector3(0.48,0.58,0.48),Color("#577650").lightened(rng.randf_range(0.0,0.12)))
 			obstacle(p,Vector2(1.65,0.65))
-	for i in range(60):
-		var angle := rng.randf_range(0,TAU)
-		var radius := rng.randf_range(43,65)
-		tree(Vector3(cos(angle)*radius,0,sin(angle)*radius),rng.randf_range(5.5,10.0),2)
 
 func building(p: Vector3,angle: float,floors: int,width: float,depth: float,distant: bool) -> void:
 	var rot := Basis(Vector3.UP,angle)
@@ -206,27 +203,6 @@ func building(p: Vector3,angle: float,floors: int,width: float,depth: float,dist
 		box(p+rot*Vector3(0,1.1,depth*0.5+0.06),Vector3(1.28,2.2,0.08),Color("#56615e"),angle)
 		for f in range(1,floors):
 			box(p+rot*Vector3(0,float(f)*2.65+0.12,depth*0.5+0.37),Vector3(2.6,0.18,0.85),color.darkened(0.1),angle,1)
-
-func build_city() -> void:
-	var asphalt := Color("#4c5556")
-	var walk := Color("#a4a49a")
-	for side in [-1,1]:
-		var s := float(side)
-		box(Vector3(s*22,0.005,0),Vector3(6.6,0.025,92),asphalt,0.0,2)
-		box(Vector3(0,0.006,s*22),Vector3(92,0.025,6.6),asphalt,0.0,2)
-		box(Vector3(s*17.7,0.015,0),Vector3(1.8,0.04,39),walk,0.0,2)
-		box(Vector3(0,0.015,s*17.7),Vector3(39,0.04,1.8),walk,0.0,2)
-		for i in range(-11,12):
-			box(Vector3(s*22,0.024,float(i)*3.6),Vector3(0.09,0.012,1.55),Color("#d5cdb2"),0.0,2)
-			box(Vector3(float(i)*3.6,0.025,s*22),Vector3(1.55,0.012,0.09),Color("#d5cdb2"),0.0,2)
-		for i in range(-2,3):
-			var offset := float(i)*13.0
-			building(Vector3(offset,0,s*34),PI if side>0 else 0.0,rng.randi_range(3,6),rng.randf_range(8.5,11.0),6.7,false)
-			if abs(i)<2:
-				building(Vector3(s*34,0,offset),-PI*0.5 if side>0 else PI*0.5,rng.randi_range(3,6),10.0,7.0,false)
-	for i in range(16):
-		var a := float(i)*TAU/16.0
-		building(Vector3(cos(a)*70.0,0,sin(a)*70.0),-a-PI*0.5,rng.randi_range(5,9),rng.randf_range(9,15),8.0,true)
 
 func flush_batches() -> void:
 	for key in batches:
