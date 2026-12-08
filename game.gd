@@ -1,4 +1,5 @@
 extends Node3D
+const Origins = preload("res://npc_origins.gd")
 signal return_to_menu
 
 const Yard = preload("res://yard.gd")
@@ -2236,7 +2237,7 @@ func yard_competitors() -> Array:
 		result.append_array(online_connection.record_board)
 	for profile in profiles:
 		if profile is Dictionary and profile.get("records") is Dictionary:
-			result.append({"name":str(profile.get("name","NPC"))+" · NPC","records":profile["records"]})
+			result.append({"name":Origins.display_name(profile)+" · NPC","records":profile["records"]})
 	return result
 
 func refresh_yard_board() -> void:
@@ -2339,7 +2340,7 @@ func refresh_hud() -> void:
 	watch_button.text="Вернуться к себе [V]" if watch_id>=0 else "Смотреть тренировку [V]"
 	if talk_id>=0:
 		var data: Dictionary=npc_crowd.conversation_data(talk_id)
-		talk_button.text="Поговорить: %s [G]" % str(data.profile.name)
+		talk_button.text="Поговорить: %s [G]" % Origins.display_name(data.profile,talk_id)
 	recovery_label.text = ("Контроль: %.1f с до готовности" % control_cooldown if control_cooldown > 0.0 else "Контроль готов · гаси раскачку в нужный момент") if mounted else ("Усталость: %.0f%% · отдых ещё %.0f с" % [max_fatigue(), ceilf(max_fatigue() / REST_RECOVERY)] if resting else "Усталость: %.0f%% · пассивное восстановление" % max_fatigue())
 	performance_label.text = "Хват: %.1f / выносливость %.1f\nВзрывная сила: %.1f" % [grip_strength, grip_endurance, explosive_power]
 	motion_label.visible = mounted
