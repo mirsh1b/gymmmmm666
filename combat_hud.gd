@@ -10,6 +10,7 @@ var enemy_stamina: ProgressBar
 var verdict: Label
 var details: Label
 var controls: Label
+var mode_title: Label
 
 func make_label(parent: Node, value: String, size: int) -> Label:
 	var l := Label.new()
@@ -83,12 +84,13 @@ func _ready() -> void:
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(middle)
-	var title := make_label(middle,"ЛИЧНЫЙ СПАРРИНГ",18)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mode_title = make_label(middle,"ЛИЧНЫЙ СПАРРИНГ",18)
+	mode_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	verdict = make_label(middle,"",23)
 	verdict.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	details = make_label(middle,"",14)
 	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	group(row,true)
 	controls = make_label(root,"WASD — движение  ·  ЛКМ — быстрый  ·  Q — сильный  ·  Shift — блок  ·  Space — уклонение  ·  F — добивание  ·  B / Esc — выход",15)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -98,6 +100,9 @@ func _ready() -> void:
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hide()
+
+func set_mode(mode: String, stage: String, title: String) -> void:
+	mode_title.text = ("ТУРНИР · "+stage.to_upper()) if mode=="cup" else ("РЕЙТИНГ · "+title.to_upper()) if mode=="ranked" else "ЛИЧНЫЙ СПАРРИНГ"
 
 func render(p, e, enemy: String, note: String, result: String, seconds: float, style_name: String = "") -> void:
 	enemy_style.text = "СТИЛЬ · " + style_name.to_upper()

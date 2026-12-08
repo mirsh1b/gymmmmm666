@@ -26,6 +26,9 @@ var blood_enabled := true
 var fight_audio: FightAudio
 var fight_camera: FightCamera
 var enemy_profile: Dictionary = {}
+var match_mode := "practice"
+var opponent_id := -1
+var match_recorded := false
 var center := Vector3.ZERO
 var return_position := Vector3.ZERO
 var return_yaw := 0.0
@@ -56,7 +59,7 @@ func roster() -> Array:
 	return game.npc_crowd.profiles
 
 func can_start() -> bool:
-	return is_instance_valid(game) and game.session_ready and not active and not game.mounted and not game.wardrobe_open and game.watch_id<0 and game.death_time<=0.0 and game.slip_time<=0.0 and not game.tree_panel.visible and not game.record_book.visible and not game.visual_settings.visible and not game.npc_dialogue.visible and not game.npc_crowd.duel_active() and game.npc_crowd.valid_profiles(roster())
+	return is_instance_valid(game) and game.session_ready and not active and not game.mounted and not game.wardrobe_open and game.watch_id<0 and game.death_time<=0.0 and game.slip_time<=0.0 and not game.tree_panel.visible and not game.record_book.visible and not game.visual_settings.visible and not game.npc_dialogue.visible and not game.npc_crowd.duel_active() and not (is_instance_valid(game.league_menu) and game.league_menu.visible) and game.npc_crowd.valid_profiles(roster())
 
 func tell(value: String) -> void:
 	game.toast = value
@@ -75,7 +78,12 @@ func clear_circle(c: Vector3) -> bool:
 				return false
 	return true
 
-func find_arena() -> Variant:
+func find_arena(official: bool = false) -> Variant:
+	if official:
+		for c in [Vector3(0,0,48),Vector3(0,0,46),Vector3(0,0,50),Vector3(2,0,48),Vector3(-2,0,48)]:
+			if clear_circle(c):
+				return c
+		return null
 	for c in [Vector3(0,0,9.3),Vector3(-3.5,0,9.2),Vector3(3.5,0,9.2),Vector3(-10.2,0,7.5),Vector3(10.2,0,7.5),Vector3(0,0,-7.0)]:
 		if clear_circle(c):
 			return c
@@ -102,20 +110,35 @@ func draw_ring() -> void:
 	game.add_child(ring)
 	ring.position = center
 
-func start() -> bool:
+func start(selected_id: int = -1, mode: String = "practice") -> bool:
 	if not can_start():
 		if is_instance_valid(game.online_connection) and not game.online_connection.ready_online:
 			tell("Сначала дождись подключения к общему двору.")
 		return false
-	var arena: Variant = find_arena()
+	if mode not in ["practice","ranked","cup"]:
+		return false
+	var arena: Variant = find_arena(mode!="practice")
 	if arena==null:
 		tell("Нет свободной площадки для спарринга.")
 		return false
 	center = arena
-	var id: int = game.npc_crowd.nearest_conversation(game.athlete.position,3.0)
+	var id: int = selected_id if selected_id>=0 else game.npc_crowd.nearest_conversation(game.athlete.position,3.0)
 	if id<0:
 		id = 0
+	if id>=roster().size():
+		return false
 	enemy_profile = roster()[id].duplicate(true)
+	if mode!="practice":
+		if not game.fight_league.begin(mode,id,str(enemy_profile.name)):
+			return false
+		if not game.save_game():
+			game.fight_league.pending.clear()
+			tell("Не удалось сохранить начало официального боя.")
+			return false
+	match_mode=mode
+	opponent_id=id
+	match_recorded=false
+	hud.set_mode(mode,game.fight_league.stage_name() if mode=="cup" else "",game.fight_league.title())
 	var enemy_stats: Dictionary = enemy_profile.duplicate(true)
 	enemy_stats.mass = Train.mass(enemy_profile)
 	enemy.configure(enemy_stats)
@@ -179,6 +202,9 @@ func start() -> bool:
 func stop() -> void:
 	if not active:
 		return
+	if not match_recorded and result.is_empty() and match_mode!="practice":
+		result="ПОРАЖЕНИЕ · ВЫХОД"
+		commit_result("loss","forfeit")
 	active = false
 	requested = Fighter.IDLE
 	if is_instance_valid(effects):
@@ -432,6 +458,20 @@ func finish_round() -> void:
 	if enemy.state not in [Fighter.KO,Fighter.DOWN,Fighter.GETUP]:
 		enemy.state = Fighter.IDLE
 	note = "Чистые попадания: %d / %d · B или Esc — вернуться" % [player.hits,enemy.hits]
+	commit_result("draw" if absf(p-e)<0.001 else ("win" if p>e else "loss"),"ko" if player.state==Fighter.KO or enemy.state==Fighter.KO else "points")
+
+func commit_result(outcome: String, method: String) -> void:
+	if match_recorded:
+		return
+	match_recorded=true
+	var update: Dictionary=game.fight_league.record(match_mode,opponent_id,str(enemy_profile.name),outcome,method,player.hits,enemy.hits,ROUND_TIME-round_left,roster())
+	if not update.is_empty() and match_mode!="practice":
+		note += " · %+d ELO" % int(update.delta)
+		if not update.awards.is_empty():
+			note += " · Награда: "+str(update.awards.back())
+		if match_mode=="cup" and game.fight_league.tournament.status=="champion":
+			result="ЧЕМПИОН РАЙОНА"
+	game.save_game()
 
 func boxing_aim(from: Node3D,to: Node3D) -> Vector3:
 	# Aim at the near surface, not the centre of the opponent's mesh.
