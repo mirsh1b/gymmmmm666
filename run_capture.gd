@@ -46,6 +46,24 @@ const SWING_Z = [1.0,1.05461,1.07087,1.02909,0.92168,0.76707,0.55056,0.33768,0.1
 const SWING_PITCH = [-0.52,-0.6301,-0.68698,-0.80798,-0.91,-0.91,-0.91,-0.90004,-0.77577,-0.627,-0.44782,-0.27,-0.10649,0.0124,0.1027,0.06871,0.055]
 const SUPPORT_PITCH = [0.055,-0.0221,-0.0457,-0.06897,-0.10925,-0.18591,-0.29686,-0.449,-0.52]
 
+# Individual arm tracks sampled from the same capture. Right/left retain
+# different elbow timing. Each row: shoulder pitch, elbow flexion, lateral
+# upper-arm direction, lateral forearm direction (relative to body side).
+# Remapped to a relaxed running pose and the game's arm proportions.
+const ARM_RIGHT = [[0.37992,1.35771,0.14872,-0.04654],[0.14096,1.37683,0.17132,-0.09892],[-0.13259,1.40539,0.18368,-0.14328],[-0.27612,1.50729,0.18795,-0.14562],[-0.29091,1.60693,0.19028,-0.14113],[-0.25375,1.65757,0.19528,-0.14998],[-0.19113,1.65029,0.19596,-0.15862],[-0.08977,1.55493,0.18412,-0.14087],[-0.00885,1.38409,0.17865,-0.11049],[0.10375,1.18371,0.16565,-0.05504],[0.24528,1.08851,0.14817,-0.0033],[0.3465,1.11325,0.14487,-0.00674],[0.44773,1.15127,0.14299,-0.01433],[0.54597,1.19071,0.13204,-0.00537],[0.58832,1.24787,0.12867,0.00267],[0.54746,1.28365,0.13533,0.00378]]
+const ARM_LEFT = [[0.34978,1.33538,0.14212,-0.05666],[0.09968,1.35674,0.15866,-0.10361],[-0.20007,1.3797,0.16378,-0.14267],[-0.36425,1.43512,0.16369,-0.14248],[-0.37871,1.49556,0.16516,-0.13751],[-0.32812,1.5406,0.1708,-0.14758],[-0.25502,1.54788,0.17202,-0.15958],[-0.14579,1.485,0.1622,-0.14809],[-0.08747,1.40376,0.16577,-0.13891],[0.04446,1.25546,0.15597,-0.09417],[0.20596,1.1961,0.14381,-0.05002],[0.30949,1.20908,0.14445,-0.05346],[0.41301,1.23086,0.14405,-0.0549],[0.51484,1.26134,0.12992,-0.03462],[0.56375,1.3017,0.12303,-0.01901],[0.51569,1.32572,0.12777,-0.01668]]
+
+static func arm_channel(phase: float, side: int, index: int) -> float:
+	var samples: Array = ARM_LEFT if side==0 else ARM_RIGHT
+	var x: float = fposmod(phase,1.0)*float(samples.size())
+	var i: int = int(floor(x))
+	var u: float = x-float(i)
+	var a: float = float(samples[posmod(i-1,samples.size())][index])
+	var b: float = float(samples[i][index])
+	var c: float = float(samples[(i+1)%samples.size()][index])
+	var d: float = float(samples[(i+2)%samples.size()][index])
+	return 0.5*((2.0*b)+(-a+c)*u+(2.0*a-5.0*b+4.0*c-d)*u*u+(-a+3.0*b-3.0*c+d)*u*u*u)
+
 # Periodic Catmull-Rom interpolation; cyclic first derivatives are preserved.
 static func channel(phase: float, index: int) -> float:
 	var x: float = fposmod(phase,1.0)*float(BODY.size())

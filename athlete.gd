@@ -417,6 +417,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var foot_yaws: Array = []
 	var arm_poles: Array = []
 	var hand_axes: Array = []
+	var hand_palms: Array = []
 	for n in range(2):
 		var side: float = -1.0 if n==0 else 1.0
 		var phase: float = fposmod(walk_phase+float(n)*0.5,1.0)
@@ -549,20 +550,29 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		# Sprint arms drive from the shoulder: elbow behind the ribs at
 		# push-off, opposite hand rises toward the lower chest on recovery.
 		var recorded_phase: float = fposmod(ph/TAU,1.0)
-		var sprint_arm: float = RunCapture.channel(recorded_phase,6)
+		var sprint_arm: float = RunCapture.arm_channel(recorded_phase,n,0)
 		var swing_angle: float = (lerpf(arm_curve*0.34,sprint_arm,running)*amount+0.16*launch*cos(ph-0.42))*(1.0-0.19*brake_drive)
-		var elbow_flex: float = lerpf(0.13+0.26*amount*(0.5-0.5*arm_curve),RunCapture.channel(recorded_phase,7),running)+0.34*launch*(1.0-running)
-		var flare: float = lerpf(0.18,RunCapture.channel(recorded_phase,8),running)+lerpf(0.10,0.055,running)*float(muscles[2])
+		var elbow_flex: float = lerpf(0.13+0.26*amount*(0.5-0.5*arm_curve),RunCapture.arm_channel(recorded_phase-0.024,n,1),running)+0.34*launch*(1.0-running)
+		var flare: float = lerpf(0.18,RunCapture.arm_channel(recorded_phase,n,2),running)+lerpf(0.10,0.055,running)*float(muscles[2])
 		var upper: Vector3 = (-up*cos(swing_angle)+chest_back*sin(swing_angle)+chest_right*side*flare).normalized()
-		var lower: Vector3 = (-up*cos(swing_angle-elbow_flex)+chest_back*sin(swing_angle-elbow_flex)-chest_right*side*0.055).normalized()
+		var lower_lateral: float = lerpf(-0.055,RunCapture.arm_channel(recorded_phase-0.024,n,3),running)
+		var lower: Vector3 = (-up*cos(swing_angle-elbow_flex)+chest_back*sin(swing_angle-elbow_flex)+chest_right*side*lower_lateral).normalized()
 		var socket: Vector3 = shoulder+chest_right*side*shoulder_width
 		var elbow: Vector3 = socket+upper*upper_arm
 		var wrist: Vector3 = elbow+lower*forearm
-		var axis: Vector3 = (lower.lerp(-up,lerpf(0.20,0.045,running))+chest_back*0.045*sin(ph-0.62)*amount).normalized()
+		# The relaxed hand follows the forearm, then trails it slightly at
+		# each reversal. Bounded flexion avoids the rigid right-angle wrist.
+		var wrist_lag: float = -0.075*cos(ph-0.75)*running
+		var axis: Vector3 = (lower.lerp(-up,lerpf(0.20,0.035,running))+chest_back*0.045*sin(ph-0.62)*amount).normalized()
+		axis = axis.rotated(chest_right,wrist_lag).normalized()
+		var palm: Vector3 = -chest_right*side
+		# Small pronation/supination, always with the palm mostly inward.
+		palm = palm.rotated(axis,side*running*(0.14+0.12*sin(ph-0.52)))
+		hand_palms.append(palm)
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
-	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"curl":lerpf(0.14,0.34,running),"head_yaw":clampf(gait_turn*0.015-float(pivot.get("lag",0.0))*0.40,-0.16,0.16)}
+	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_turn*0.015-float(pivot.get("lag",0.0))*0.40,-0.16,0.16)}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
 	var ex: int = -1
 	var contact: float = 0.0
