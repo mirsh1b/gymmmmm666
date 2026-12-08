@@ -1,4 +1,5 @@
 extends Node3D
+const BodyModel=preload("res://body_model.gd")
 # Bounded stylized blood droplets, directional splashes and persistent floor
 # marks. Effects are presentation-only and die with the private fight session.
 const MAX_DROPS = 180
@@ -30,6 +31,7 @@ func _ready() -> void:
 	dark = material(Color("#701820"))
 	dark.roughness = 0.72
 	dust = material(Color("#a69c88"))
+	enabled=BodyModel.preferred_blood_visible
 
 func material(c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -134,6 +136,8 @@ func mark(point: Vector3, size: float) -> void:
 	marks.append(node)
 
 func step(dt: float) -> void:
+	if enabled!=BodyModel.preferred_blood_visible:
+		set_blood(BodyModel.preferred_blood_visible)
 	for i in range(droplets.size()-1,-1,-1):
 		var d: Dictionary = droplets[i]
 		var node: MeshInstance3D = d.node
