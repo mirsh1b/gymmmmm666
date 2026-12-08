@@ -12,16 +12,19 @@ const HISTORY = 3
 const RANKING = 4
 const PAGE_SIZE = 12
 const TAB_NAMES = ["Обзор","Рекорды","Достижения","История","Рейтинг"]
-const GROUP_NAMES = ["Все","Тяга","Жим","Статика","Трюки"]
+const MAIN_EXERCISES = [0,1,5,6,2,4,9,3,16]
+const GROUP_NAMES = ["Основные","Тяга","Жим","Статика","Трюки","Все"]
+const BOARD_LIMIT = 5
 const EX_GROUPS = [[0,2,9,17,18,19,21],[1,5,6],[3,4,10,11,12,13,14,15,16,20],[7,8]]
 const MUTED = "#a3a3a3"
-const GOLD = "#e5c777"
+const GOLD = "#eeeeee"
 var rows: Array = []
 var by_ex: Dictionary = {}
 var history: Array = []
 var history_records: Array = []
 var details: Dictionary = {}
 var competitors: Array = []
+var compact_board: Dictionary = {}
 var goals: Array = []
 var goal_titles: Dictionary = {}
 var completed_count: int = 0
@@ -162,6 +165,7 @@ func action(parent: Node,title: String,callback: Callable,primary: bool=false) -
 	btn.add_theme_color_override("font_color",Color("#111111" if primary else "#f0f0f0"))
 	btn.add_theme_color_override("font_hover_color",Color("#111111" if primary else "#ffffff"))
 	btn.add_theme_color_override("font_pressed_color",Color("#111111"))
+	btn.add_theme_color_override("font_focus_color",Color("#111111" if primary else "#f0f0f0"))
 	btn.pressed.connect(callback)
 	parent.add_child(btn)
 	return btn
@@ -252,7 +256,7 @@ func _ready() -> void:
 	search=LineEdit.new()
 	search.placeholder_text="Поиск упражнения…"
 	search.clear_button_enabled=true
-	search.custom_minimum_size=Vector2(245,36)
+	search.custom_minimum_size=Vector2(190,36)
 	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	search.text_changed.connect(change_search)
 	toolbar.add_child(search)
@@ -264,6 +268,7 @@ func _ready() -> void:
 	scroll=ScrollContainer.new()
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus=true
 	content.add_child(scroll)
 	list=stack(scroll,6)
 	text_label(content,"J — дневник   ·   T — достижения   ·   Esc — закрыть",12,"#858585")
@@ -331,6 +336,7 @@ func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samp
 		by_ex[ex].append(row)
 	details=clean_details(advanced)
 	competitors=people
+	compact_board=compact_rankings(people)
 	goals=goal_rows(records)
 	goal_titles.clear()
 	completed_count=0
@@ -370,6 +376,7 @@ func select_page(value: int) -> void:
 		tabs[i].add_theme_stylebox_override("hover",style("#dddddd" if active else "#303030","#888888",7,8))
 		tabs[i].add_theme_color_override("font_color",Color("#151515" if active else "#dddddd"))
 		tabs[i].add_theme_color_override("font_hover_color",Color("#151515" if active else "#ffffff"))
+		tabs[i].add_theme_color_override("font_focus_color",Color("#151515" if active else "#dddddd"))
 	category.clear()
 	var categories: Array=["Все","Тяга","Жим","Статика и трюки"] if page==ACHIEVEMENTS else GROUP_NAMES
 	for title in categories:
@@ -398,8 +405,36 @@ func change_search(value: String) -> void:
 	page_offset=0
 	render_rows(false)
 
+# Normalize each athlete once per update rather than on every filter and render.
+static func compact_rankings(people: Array) -> Dictionary:
+	var board: Dictionary={}
+	for person in people:
+		if not person is Dictionary or not person.get("records") is Dictionary:
+			continue
+		var best: Dictionary={}
+		for row in record_rows(person.records):
+			var ex: int=int(row.ex)
+			if ex!=6 and (float(row.kg)!=0.0 or int(row.grip)!=0):
+				continue
+			var value: float=float(row.kg) if ex==6 else float(row.value)
+			best[ex]=maxf(float(best.get(ex,0.0)),value)
+		for ex in best:
+			if not board.has(ex):
+				board[ex]=[]
+			board[ex].append({"name":str(person.get("name","Спортсмен")),"value":best[ex]})
+	for ex in board:
+		board[ex].sort_custom(func(a,b):
+			if float(a.value)==float(b.value):
+				return str(a.name)<str(b.name)
+			return float(a.value)>float(b.value))
+	return board
+
 func set_competitors(people: Array) -> void:
 	competitors=people
+	var updated: Dictionary=compact_rankings(people)
+	if compact_board==updated:
+		return
+	compact_board=updated
 	if visible and page==RANKING:
 		rebuild_loads()
 
@@ -410,36 +445,18 @@ func rebuild_loads() -> void:
 	goal_status.visible=page==ACHIEVEMENTS
 	history_metric.visible=page==HISTORY
 	filter.visible=board or (page==HISTORY and history_metric.selected in [0,6])
-	metric.visible=board
-	load_filter.visible=board
+	metric.hide()
+	load_filter.hide()
 	toolbar.visible=page!=OVERVIEW and not (page==RECORDS and detail_ex>=0)
 	if board:
 		if filter.selected<=0:
 			filter.select(1)
 		var ex: int=filter.selected-1
-		var prior: Array=load_options[load_filter.selected] if load_filter.selected>=0 and load_filter.selected<load_options.size() else []
 		load_options.clear()
 		load_filter.clear()
-		var pairs: Dictionary={}
-		var by_weight: bool=metric.selected==1
-		for person in competitors:
-			if not person is Dictionary or not person.get("records") is Dictionary:
-				continue
-			for row in record_rows(person.records):
-				if int(row.ex)!=ex:
-					continue
-				var kg: float=0.0 if by_weight else float(row.kg)
-				var gi: int=int(row.grip)
-				pairs["%d:%d"%[roundi(kg*2.0),gi]]=[kg,gi]
-		load_options=pairs.values()
-		load_options.sort_custom(func(a,b): return float(a[0])<float(b[0]) if a[0]!=b[0] else int(a[1])<int(b[1]))
-		for pair in load_options:
-			var title: String="Все веса" if by_weight else load_caption(ex,float(pair[0]),int(pair[1]))
-			if by_weight and ex==0:
-				title+=" · "+GRIPS[int(pair[1])]
-			load_filter.add_item(title)
-		if not load_options.is_empty():
-			load_filter.select(maxi(0,load_options.find(prior)))
+		if compact_board.has(ex):
+			load_options.append([0.0,0])
+			load_filter.add_item("Максимальный вес" if ex==6 else "Свой вес")
 	render_rows()
 
 func render_rows(reset_scroll: bool=true) -> void:
@@ -497,7 +514,7 @@ func render_overview() -> void:
 	action(left,"Все достижения",select_page.bind(ACHIEVEMENTS))
 	text_label(right,"Личные рекорды",20)
 	var count: int=0
-	for ex in [0,6,5,4,1,2,9,3,7,8,10,11,12,13,14,15,16,17,18,19,20,21]:
+	for ex in MAIN_EXERCISES:
 		if by_ex.has(ex) and count<3:
 			record_line(right,ex,featured_row(by_ex[ex],ex))
 			count+=1
@@ -513,7 +530,7 @@ func record_line(parent: Node,ex: int,best: Dictionary) -> void:
 	# The entire row is a real focusable button, not only a tiny arrow.
 	var btn:=action(parent,"",open_exercise.bind(ex))
 	btn.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size.y=55
+	btn.custom_minimum_size.y=48
 	btn.tooltip_text=EXERCISES[ex]+" · открыть подробности"
 	btn.add_theme_stylebox_override("normal",style("#181818","#2c2c2c",7,8))
 	var line:=HBoxContainer.new()
@@ -560,18 +577,20 @@ func render_records() -> void:
 	if detail_ex>=0:
 		render_exercise()
 		return
-	summary.text="%d упражнений с результатами · детали по нажатию"%by_ex.size()
+	summary.text="Лучший результат на упражнение"
 	var visible_ex: Array=[]
 	for ex in range(EXERCISES.size()):
-		if not by_ex.has(ex) and not details.has(str(ex)):
+		if not by_ex.has(ex):
 			continue
-		if record_group>0 and ex not in EX_GROUPS[record_group-1]:
+		if record_group==0 and search_query.is_empty() and ex not in MAIN_EXERCISES:
+			continue
+		if record_group>0 and record_group<=EX_GROUPS.size() and ex not in EX_GROUPS[record_group-1]:
 			continue
 		if not search_query.is_empty() and not EXERCISES[ex].to_lower().contains(search_query):
 			continue
 		visible_ex.append(ex)
 	if visible_ex.is_empty():
-		empty_state("Пока нет результатов" if by_ex.is_empty() else "Ничего не найдено","Выполни чистый подход или измени фильтр.")
+		empty_state("Пока нет результатов" if by_ex.is_empty() else "Нет результатов в этой категории","Выбери «Все» или выполни чистый подход.")
 		return
 	for ex in visible_ex:
 		record_line(list,ex,featured_row(by_ex.get(ex,[]),ex))
@@ -579,44 +598,31 @@ func render_records() -> void:
 func render_exercise() -> void:
 	var ex: int=detail_ex
 	page_title.text=EXERCISES[ex]
-	summary.text="Личные результаты · каждый вес и хват учитывается отдельно"
+	summary.text="Личный рекорд"
 	action(list,"‹ Все упражнения",select_page.bind(RECORDS))
 	var exercise_rows: Array=by_ex.get(ex,[])
 	var best: Dictionary=featured_row(exercise_rows,ex)
-	var d: Dictionary=details.get(str(ex),{})
+	if best.is_empty():
+		empty_state("Пока нет рекорда","Выполни чистый подход.")
+		return
 	var headline:=HBoxContainer.new()
 	list.add_child(headline)
-	var best_value: String="—" if best.is_empty() else ("%.1f кг"%float(best.kg) if ex==6 else value_caption(ex,float(best.value)))
-	stat(headline,"ЛИЧНЫЙ РЕКОРД",best_value,"" if best.is_empty() else (value_caption(ex,float(best.value)) if ex==6 else load_caption(ex,float(best.kg),int(best.grip))))
-	stat(headline,"ЗАЧТЁННЫЕ ПОДХОДЫ","%d"%int(d.sets) if d.has("sets") else "—")
-	stat(headline,"ЛУЧШАЯ ТЕХНИКА","%.0f%%"%(float(d.quality)*100.0) if d.has("quality") else "—")
-	section("Веса и хваты","%d отдельных результатов"%exercise_rows.size())
+	var best_value: String="%.1f кг"%float(best.kg) if ex==6 else value_caption(ex,float(best.value))
+	stat(headline,"ЛУЧШИЙ РЕЗУЛЬТАТ",best_value,value_caption(ex,float(best.value)) if ex==6 else load_caption(ex,float(best.kg),int(best.grip)))
+	if exercise_rows.size()<=1:
+		return
+	section("Результаты по весам и хватам")
+	var table:=card(list)
 	var begin: int=clampi(page_offset,0,maxi(0,exercise_rows.size()-1))
 	for row in exercise_rows.slice(begin,begin+PAGE_SIZE):
 		var line:=HBoxContainer.new()
-		list.add_child(line)
-		var caption:=text_label(line,load_caption(ex,float(row.kg),int(row.grip)),16)
+		table.add_child(line)
+		var caption:=text_label(line,load_caption(ex,float(row.kg),int(row.grip)),15)
 		caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		text_label(line,value_caption(ex,float(row.value)),18)
-		list.add_child(HSeparator.new())
+		text_label(line,value_caption(ex,float(row.value)),17)
+		if row!=exercise_rows[mini(begin+PAGE_SIZE,exercise_rows.size())-1]:
+			table.add_child(HSeparator.new())
 	pager(exercise_rows.size(),begin,func(value: int): page_offset=value; render_rows())
-	if exercise_rows.is_empty():
-		text_label(list,"Нет отдельных рекордов по весам.",14,MUTED)
-	if not d.is_empty():
-		section("Подробная статистика")
-		var descriptions: PackedStringArray=[]
-		if d.has("fastest"):
-			descriptions.append("Быстрейший подъём: %.2f с · %.1f кг"%[float(d.fastest),float(d.get("fastest_kg",0.0))])
-		if d.has("relative"):
-			descriptions.append("Вес / масса тела: %.2f×"%float(d.relative))
-		if d.has("reps"):
-			descriptions.append("Чистые повторы: %d · тоннаж: %.1f кг"%[int(d.reps),float(d.get("volume",0.0))])
-		if d.has("hold"):
-			descriptions.append("Суммарное удержание: %.1f с"%float(d.hold))
-		if d.has("attempts"):
-			descriptions.append("Трюки подряд: %d · лучшая серия: %d · попыток: %d"%[int(d.get("streak",0)),int(d.get("best_streak",0)),int(d.attempts)])
-		for line in descriptions:
-			text_label(list,line,15,MUTED)
 
 func pager(total: int,offset: int,callback: Callable) -> void:
 	if total<=PAGE_SIZE:
@@ -717,39 +723,39 @@ func detail_card(title: String,description: String) -> void:
 	text_label(line,description,15,MUTED)
 
 func render_board() -> void:
-	var ex: int = maxi(0,filter.selected-1)
-	var by_weight: bool = metric.selected==1
-	summary.text = "Рекорды двора · %d спортсменов" % competitors.size()
-	if load_filter.selected<0 or load_filter.selected>=load_options.size():
-		text_label(list,"Пока никто не установил рекорд для этого упражнения.",18,"#aaaaaa")
+	var ex: int=maxi(0,filter.selected-1)
+	var ranked: Array=compact_board.get(ex,[])
+	summary.text="Топ-%d · %d участников"%[BOARD_LIMIT,ranked.size()]
+	var rule: String="Максимальный вес штанги" if ex==6 else ("Свой вес · обычный хват" if ex==0 else "Свой вес")
+	text_label(list,rule,14,MUTED)
+	if ranked.is_empty():
+		empty_state("Пока нет результатов","Здесь появятся сопоставимые рекорды.")
 		return
-	if by_weight and Balance.max_weight(ex)<=0.0:
-		text_label(list,"У этого упражнения нет отягощений. Выбери повторы / секунды.",18,"#aaaaaa")
-		return
-	var pair: Array = load_options[load_filter.selected]
-	var ranked: Array = rank_records(competitors,ex,float(pair[0]),int(pair[1]),by_weight)
-	var place: int = 0
-	var last: float = -1.0
-	var my_result: float = -1.0
-	var ranking_start: int=clampi(ranking_offset,0,maxi(0,ranked.size()-1))
+	var table:=card(list)
+	var place: int=0
+	var last: float=-1.0
 	for i in range(ranked.size()):
-		var row: Dictionary = ranked[i]
-		var value: float = float(row["value"])
+		var row: Dictionary=ranked[i]
+		var value: float=float(row.value)
 		if i==0 or not is_equal_approx(last,value):
 			place=i+1
 		last=value
-		if row["name"]=="Ты":
-			my_result=value
-		var units: String = "%.1f кг" % value if by_weight else ("%.1f с" % value if ex==9 or ex in Balance.STATICS else "%d повт." % roundi(value))
-		if i>=ranking_start and i<ranking_start+PAGE_SIZE:
-			detail_card("%d. %s" % [place,str(row["name"])],units)
-	if not ranked.is_empty() and my_result>=0.0 and my_result<float(ranked[0]["value"]):
-		var difference: float = float(ranked[0]["value"])-my_result
-		var suffix: String = " кг" if by_weight else (" с" if ex==9 or ex in Balance.STATICS else " повт.")
-		detail_card("До лидера","%.1f%s до равенства" % [difference,suffix])
-	pager(ranked.size(),ranking_start,func(value: int): ranking_offset=value; render_rows())
-	if ranked.is_empty():
-		text_label(list,"Нет сопоставимых результатов.",18,"#aaaaaa")
+		var mine: bool=str(row.name)=="Ты"
+		if i>=BOARD_LIMIT and not mine:
+			continue
+		if i>=BOARD_LIMIT:
+			table.add_child(HSeparator.new())
+		var line:=HBoxContainer.new()
+		table.add_child(line)
+		var rank:=text_label(line,"%02d"%place,15,MUTED)
+		rank.custom_minimum_size.x=38
+		var athlete_name:=text_label(line,str(row.name),17,"#ffffff" if mine else "#dedede")
+		athlete_name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		athlete_name.autowrap_mode=TextServer.AUTOWRAP_OFF
+		athlete_name.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		text_label(line,"%.1f кг"%value if ex==6 else value_caption(ex,value),18)
+		if i<BOARD_LIMIT-1 and i<ranked.size()-1:
+			table.add_child(HSeparator.new())
 
 # Compact numeric rows prevent unbounded save growth and reject malformed history.
 static func clean_history(raw: Variant, events: bool) -> Array:
