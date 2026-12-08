@@ -21,6 +21,9 @@ var bouts: Dictionary={}
 var cup_slots: Dictionary={}
 var proxies: Dictionary={}
 var pending: Dictionary={}
+# Ignore obsolete server echoes of a lease we have already released.
+var released_tokens: Dictionary={}
+var bout_tokens: Dictionary={}
 var serial:=0
 var request_clock:=0.0
 var schedule_clock:=3.0
@@ -125,7 +128,9 @@ func release(slot: int) -> void:
 	if slot<0 or slot>=CAPACITY or slots[slot].is_empty():
 		return
 	if online():
-		game.online_connection.send({"type":"arena_release","slot":slot,"token":str(slots[slot].token)})
+		var token:=str(slots[slot].token)
+		released_tokens[token]=true
+		game.online_connection.send({"type":"arena_release","slot":slot,"token":token})
 	slots[slot]={}
 	if game.npc_crowd.authority:
 		for id in range(game.npc_crowd.agents.size()):
@@ -134,6 +139,7 @@ func release(slot: int) -> void:
 	if bouts.has(slot):
 		bouts[slot].dispose()
 		bouts.erase(slot)
+	bout_tokens.erase(slot)
 	cup_slots.erase(slot)
 
 func publish(slot: int,frame: Array,event: int) -> void:
@@ -159,6 +165,7 @@ func begin_npc(slot: int,pair: Array,kind: String="npc") -> void:
 	bout.setup(self,slot,pair,roster,rng.randi(),game.fight_league.rival_skills if kind=="cup" else [])
 	bout.dispute_reason=reason
 	bouts[slot]=bout
+	bout_tokens[slot]=str(slots[slot].get("token",""))
 	if kind=="cup":
 		cup_slots[slot]=true
 	publish(slot,bout.frame(),0)
@@ -171,20 +178,35 @@ func process_replies(dt: float) -> void:
 		for key in bouts.keys():
 			bouts[key].dispose()
 		bouts.clear()
+		bout_tokens.clear()
+		released_tokens.clear()
 		cup_slots.clear()
 		slots=[{},{}]
 		pending.clear()
 		return
 	slots=net.arena_slots.duplicate(true)
+	var echoed: Dictionary={}
+	for i in range(CAPACITY):
+		var token:=str(slots[i].get("token",""))
+		if released_tokens.has(token):
+			echoed[token]=true
+			slots[i]={}
+	for token in released_tokens.keys():
+		if not echoed.has(token):
+			released_tokens.erase(token)
 	for reply in net.arena_replies:
 		var slot:=int(reply.get("slot",-1))
 		if pending.is_empty() or int(reply.get("request",-1))!=int(pending.request):
-			if slot>=0:
-				net.send({"type":"arena_release","slot":slot,"token":str(reply.get("token",""))})
+			if slot>=0 and slot<CAPACITY:
+				var token:=str(reply.get("token",""))
+				released_tokens[token]=true
+				net.send({"type":"arena_release","slot":slot,"token":token})
+				if str(slots[slot].get("token",""))==token:
+					slots[slot]={}
 			continue
 		var action:=pending.duplicate(true)
 		pending.clear()
-		if slot<0:
+		if slot<0 or slot>=CAPACITY:
 			if str(action.kind)=="npc":
 				clear_travel()
 			game.combat.tell("Арена занята или соперник уже в бою.")
@@ -204,9 +226,10 @@ func process_replies(dt: float) -> void:
 			pending.clear()
 			game.combat.tell("Не удалось забронировать ринг.")
 	for key in bouts.keys():
-		if slots[int(key)].is_empty() or str(slots[int(key)].get("owner"))!=role():
+		if slots[int(key)].is_empty() or str(slots[int(key)].get("owner"))!=role() or str(slots[int(key)].get("token",""))!=str(bout_tokens.get(key,"")):
 			bouts[key].dispose()
 			bouts.erase(key)
+			bout_tokens.erase(key)
 			cup_slots.erase(key)
 
 func npc_candidates() -> Array:
@@ -650,7 +673,7 @@ func sync_crowd_visibility() -> void:
 		if not crowd.authority and online() and i<game.online_connection.npc_checkpoint.size():
 			data=game.online_connection.npc_checkpoint[i]
 		if data.is_empty(): continue
-		actor.visible=npc_slot(i)<0 and not bool(data.get("gang_fighting",false)) and not bool(data.get("away",false))
+		actor.visible=npc_slot(i)<0 and not bool(data.get("arena_fighting",false)) and not bool(data.get("gang_fighting",false)) and not bool(data.get("away",false))
 
 func tick(dt: float) -> void:
 	if not game.session_ready:
