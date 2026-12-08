@@ -988,7 +988,7 @@ class World:
                 snap=self.states[r]
                 motion=self.player_motion.get(r,{})
                 profiles[r]={"growth":snap[13],"hair":snap[14],"outfit":self.outfits.get(r,[0,0,0,0]),"height_cm":motion.get("height_cm",178),"physique":motion.get("physique",[]),"face_damage":motion.get("face_damage",[])}
-            self.arena_slots[slot]={"owner":role,"kind":"party","mode":mode,"ids":ids.copy(),"members":members,"participants":participants,"split":west,"profiles":profiles,"token":secrets.token_hex(8),"frame":[],"event":0,"pulse":0,"seen":now,"seq":-1,"winner":-2}
+            self.arena_slots[slot]={"owner":role,"kind":"party","mode":mode,"ids":ids.copy(),"members":members,"participants":participants,"split":west,"profiles":profiles,"token":secrets.token_hex(8),"frame":[],"event":0,"pulse":0,"impact":[],"seen":now,"seq":-1,"winner":-2}
             self.arena_revision+=1
             self.prune_party_inputs()
             p["ready"]=[]
