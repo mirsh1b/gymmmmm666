@@ -3,6 +3,8 @@ const VisualWeather = preload("res://visual_weather.gd")
 var weather: VisualWeather
 const WorkoutPark = preload("res://workout_park.gd")
 var park: WorkoutPark
+const Stations = preload("res://station_layout.gd")
+var rack_bars: Array[Node3D] = []
 
 var camera: Camera3D
 var yaw := 0.62
@@ -80,51 +82,9 @@ func _ready() -> void:
 		box_at(Vector3(i, 0.031, 0.8), Vector3(0.012, 0.006, 5.7), Color("#535e5a"))
 	for i in range(-2, 4):
 		box_at(Vector3(0, 0.031, i), Vector3(6, 0.006, 0.012), Color("#535e5a"))
-	var steel := Color("#d6b468")
-	var posts := Color("#37556a")
-	for x in [-1.22, 1.22]:
-		tube(Vector3(x, 0, 0), Vector3(x, 2.75, 0), 0.075, posts)
-		box_at(Vector3(x, 0.04, 0), Vector3(0.32, 0.08, 0.32), Color("#717b7f"))
-	tube(Vector3(-1.22, 2.65, 0), Vector3(1.22, 2.65, 0), 0.034, steel)
-	for x in [2.4, 3.1]:
-		for z in [-0.8, 0.9]:
-			tube(Vector3(x, 0, z), Vector3(x, 1.2, z), 0.055, posts)
-		tube(Vector3(x, 1.2, -0.8), Vector3(x, 1.2, 0.9), 0.035, steel)
-	# Bench station, centred at (-3.7, 0, 0.6).
-	var bench := Vector3(-3.7, 0, 0.6)
-	box_at(bench + Vector3(0, 0.46, 0.15), Vector3(0.36, 0.12, 1.58), Color("#27353f"))
-	for z in [-0.48, 0.75]:
-		box_at(bench + Vector3(0, 0.22, z), Vector3(0.10, 0.44, 0.12), posts)
-		box_at(bench + Vector3(0, 0.045, z), Vector3(0.62, 0.09, 0.13), posts)
-	for x in [-0.76, 0.76]:
-		tube(bench + Vector3(x, 0, -0.42), bench + Vector3(x, 1.32, -0.42), 0.055, posts)
-		box_at(bench + Vector3(x, 1.23, -0.36), Vector3(0.15, 0.08, 0.20), steel)
-	rack_bar = Node3D.new()
-	add_child(rack_bar)
-	rack_bar.position = bench + Vector3(0, 1.29, -0.36)
-	var rod := MeshInstance3D.new()
-	var rod_mesh := CylinderMesh.new()
-	rod_mesh.top_radius = 0.016
-	rod_mesh.bottom_radius = 0.016
-	rod_mesh.height = 2.15
-	rod.mesh = rod_mesh
-	rod.rotation_degrees.z = 90
-	rod.material_override = material(Color("#cbd2d5"))
-	rack_bar.add_child(rod)
-	for sign_value in [-1, 1]:
-		var plate := MeshInstance3D.new()
-		var cylinder := CylinderMesh.new()
-		cylinder.top_radius = 0.20
-		cylinder.bottom_radius = 0.20
-		cylinder.height = 0.09
-		plate.mesh = cylinder
-		plate.rotation_degrees.z = 90
-		plate.position.x = sign_value * 0.94
-		plate.material_override = material(Color("#30383d"))
-		rack_bar.add_child(plate)
-	station_label("ТУРНИК", Vector3(0, 3.02, 0))
-	station_label("БРУСЬЯ", Vector3(2.75, 1.85, 0))
-	station_label("ЖИМ ЛЁЖА", bench + Vector3(0, 1.95, -0.4))
+	build_equipment_row(Vector3.ZERO, 0)
+	build_equipment_row(Stations.SECOND_ROW, 1)
+	var second_court := box_at(Vector3(0, 0.009, -8.65), Vector3(11, 0.04, 3.8), Color("#414a49"))
 	park = WorkoutPark.new()
 	add_child(park)
 	decorate_yard()
@@ -138,9 +98,60 @@ func _ready() -> void:
 	weather = VisualWeather.new()
 	add_child(weather)
 	weather.setup(e, sun, ground, court)
+	weather.register_surface(second_court, Color("#42484a"), 1.0)
 	for walkway in park.paths:
 		weather.register_surface(walkway, Color("#96968b"), 1.0)
 	weather.apply_visuals()
+
+func build_equipment_row(offset: Vector3, row: int) -> void:
+	var steel := Color("#d6b468")
+	var posts := Color("#37556a")
+	for x in [-1.22, 1.22]:
+		tube(offset + Vector3(x, 0, 0), offset + Vector3(x, 2.75, 0), 0.075, posts)
+		box_at(offset + Vector3(x, 0.04, 0), Vector3(0.32, 0.08, 0.32), Color("#717b7f"))
+	tube(offset + Vector3(-1.22, 2.65, 0), offset + Vector3(1.22, 2.65, 0), 0.034, steel)
+	for x in [2.4, 3.1]:
+		for z in [-0.8, 0.9]:
+			tube(offset + Vector3(x, 0, z), offset + Vector3(x, 1.2, z), 0.055, posts)
+		tube(offset + Vector3(x, 1.2, -0.8), offset + Vector3(x, 1.2, 0.9), 0.035, steel)
+	# Bench station, centred at (-3.7, 0, 0.6).
+	var bench := offset + Vector3(-3.7, 0, 0.6)
+	box_at(bench + Vector3(0, 0.46, 0.15), Vector3(0.36, 0.12, 1.58), Color("#27353f"))
+	for z in [-0.48, 0.75]:
+		box_at(bench + Vector3(0, 0.22, z), Vector3(0.10, 0.44, 0.12), posts)
+		box_at(bench + Vector3(0, 0.045, z), Vector3(0.62, 0.09, 0.13), posts)
+	for x in [-0.76, 0.76]:
+		tube(bench + Vector3(x, 0, -0.42), bench + Vector3(x, 1.32, -0.42), 0.055, posts)
+		box_at(bench + Vector3(x, 1.23, -0.36), Vector3(0.15, 0.08, 0.20), steel)
+	var bar_rack := Node3D.new()
+	rack_bars.append(bar_rack)
+	if row == 0:
+		rack_bar = bar_rack
+	add_child(bar_rack)
+	bar_rack.position = bench + Vector3(0, 1.29, -0.36)
+	var rod := MeshInstance3D.new()
+	var rod_mesh := CylinderMesh.new()
+	rod_mesh.top_radius = 0.016
+	rod_mesh.bottom_radius = 0.016
+	rod_mesh.height = 2.15
+	rod.mesh = rod_mesh
+	rod.rotation_degrees.z = 90
+	rod.material_override = material(Color("#cbd2d5"))
+	bar_rack.add_child(rod)
+	for sign_value in [-1, 1]:
+		var plate := MeshInstance3D.new()
+		var cylinder := CylinderMesh.new()
+		cylinder.top_radius = 0.20
+		cylinder.bottom_radius = 0.20
+		cylinder.height = 0.09
+		plate.mesh = cylinder
+		plate.rotation_degrees.z = 90
+		plate.position.x = sign_value * 0.94
+		plate.material_override = material(Color("#30383d"))
+		bar_rack.add_child(plate)
+	station_label("ТУРНИК %d" % (row+1), offset + Vector3(0, 3.02, 0))
+	station_label("БРУСЬЯ %d" % (row+1), offset + Vector3(2.75, 1.85, 0))
+	station_label("ЖИМ ЛЁЖА %d" % (row+1), bench + Vector3(0, 1.95, -0.4))
 
 func _process(delta: float) -> void:
 	camera_time += delta
@@ -226,6 +237,10 @@ func station_label(value: String, p: Vector3) -> void:
 
 func set_bench_active(value: bool) -> void:
 	rack_bar.visible = not value
+
+func update_bench_racks(occupied: Array) -> void:
+	for row in range(rack_bars.size()):
+		rack_bars[row].visible = not occupied.has(2+row*3)
 
 func decorate_yard() -> void:
 	var concrete := Color("#a2a19a")

@@ -17,7 +17,7 @@ const REST_RECOVERY = 5.0
 const CONTROL_INTERVAL = 0.65
 const NAMES = ["Подтягивания", "Отжимания", "Выход силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис"]
 const GRIPS = ["Обычный", "Широкий", "На бицепс"]
-const STATIONS = [Vector3(0,0,0), Vector3(0,0,2.1), Vector3(0,0,0), Vector3(0,0,0), Vector3(0,0,0), Vector3(2.75,0,0), Vector3(-3.7,0,0.6), Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+const Stations = preload("res://station_layout.gd")
 const MUSCLES = ["Спина", "Грудь", "Плечи", "Сгибатели рук", "Трицепсы", "Кор"]
 const HINTS = [
 	"Пробел — тяни вверх. Shift — гаси раскачку. Отпусти пробел для плавного опускания в полный вис.",
@@ -71,6 +71,8 @@ var last_t := false
 var records: Dictionary = {}
 var mastered: Array = [false, false, false, false, false, false, true, false, false, false]
 var station := -1
+var station_id := -1
+var slip_origin := Vector3.ZERO
 var floor_position := Vector3.ZERO
 var left_panel: Control
 var right_panel: Control
@@ -276,12 +278,15 @@ func grip_slip() -> void:
 		courtyard_audio.play_at("landing", athlete.position + Vector3(0,0.2,0), -5.0)
 	fail("Хват разжался — сорвался с перекладины.")
 	finish_set()
+	slip_origin = Stations.center(station_id) if station_id >= 0 else athlete.position
 	mounted = false
 	slip_time = 0.60
 	toast = "Хват разжался — предплечьям нужен отдых."
 	toast_time = 2.8
 	message = toast
 	station = -1
+	station_id = -1
+	update_racks()
 	save_game()
 
 func local_power_fatigue(w: Array) -> float:
@@ -393,17 +398,37 @@ func recover_step(dt: float) -> void:
 		toast_time = 2.0
 
 func station_distance() -> float:
-	return athlete.position.distance_to(STATIONS[exercise])
+	if mounted and station_id >= 0:
+		return athlete.position.distance_to(Stations.center(station_id))
+	var id := Stations.nearest(athlete.position)
+	return athlete.position.distance_to(Stations.center(id)) if id >= 0 else INF
 
 func nearest_station() -> int:
-	var result := -1
-	var closest := 1.65
-	for index in [0,5,6]:
-		var d: float = athlete.position.distance_to(Vector3(STATIONS[index]))
-		if d < closest:
-			result = int(index)
-			closest = d
-	return result
+	return Stations.station_type(Stations.nearest(athlete.position))
+
+func remote_occupied_stations() -> Array:
+	var occupied: Array = []
+	if not is_instance_valid(online_connection) or not online_connection.ready_online:
+		return occupied
+	for id in online_connection.players:
+		if id == online_connection.role:
+			continue
+		var snapshot: Variant = online_connection.players[id]
+		if snapshot is Array:
+			var remote_id := Stations.remote_station(snapshot)
+			if remote_id >= 0 and not occupied.has(remote_id):
+				occupied.append(remote_id)
+	return occupied
+
+func update_racks() -> void:
+	var occupied := remote_occupied_stations()
+	if mounted and station_id >= 0:
+		occupied.append(station_id)
+	yard.update_bench_racks(occupied)
+
+func nearby_station_hint(id: int) -> String:
+	var name_value := "Турник" if Stations.station_type(id) == 0 else NAMES[Stations.station_type(id)]
+	return "%s %d · %s" % [name_value, Stations.number(id), "занят" if remote_occupied_stations().has(id) else "E — занять"]
 
 func station_options() -> Array:
 	match station:
@@ -421,6 +446,7 @@ func start_floor() -> void:
 		return
 	scale_active = false
 	floor_position = athlete.position
+	station_id = -1
 	station = 1
 	exercise = 1
 	mass = 0.0
@@ -435,7 +461,7 @@ func mount_here() -> void:
 	athlete.rotation = Vector3.ZERO
 	reset_set()
 	mass = bench_weight if exercise == 6 else mass
-	yard.set_bench_active(exercise == 6)
+	update_racks()
 	message = "Занимаешь исходное положение."
 
 func toggle_mount() -> void:
@@ -447,11 +473,12 @@ func toggle_mount() -> void:
 	if mounted:
 		finish_set()
 		mounted = false
-		yard.set_bench_active(false)
-		walk_pos = floor_position if station == 1 else STATIONS[exercise] + Vector3(0,0,1.25)
+		walk_pos = floor_position if station == 1 else Stations.center(station_id) + Vector3(0,0,1.25)
 		athlete.position = walk_pos
 		athlete.rotation = Vector3.ZERO
 		station = -1
+		station_id = -1
+		update_racks()
 		courtyard_audio.play_at("landing", athlete.position + Vector3(0,0.1,0), -15.0)
 		message = "Отошёл от снаряда."
 		return
@@ -460,10 +487,15 @@ func toggle_mount() -> void:
 		return
 	if scale_active:
 		return
-	station = nearest_station()
-	if station == -1:
+	station_id = Stations.nearest(athlete.position)
+	if station_id == -1:
 		message = "Подойди к турнику, брусьям или скамье."
 		return
+	if remote_occupied_stations().has(station_id):
+		station_id = -1
+		message = "Снаряд занят. Выбери второй."
+		return
+	station = Stations.station_type(station_id)
 	exercise = 9 if station == 0 else station
 	mass = bench_weight if exercise == 6 else 0.0
 	mount_here()
@@ -480,14 +512,7 @@ func walk_step(dt: float) -> void:
 		speed = move_toward(net_walk_speed,target_speed,dt*9.0)
 		var candidate := athlete.position + direction * speed * dt
 		candidate = yard.park.constrain(candidate)
-		# Keep the player outside posts and the bench pad.
-		var obstacles := [Vector3(-1.22,0,0), Vector3(1.22,0,0), Vector3(2.4,0,-0.8), Vector3(3.1,0,-0.8), Vector3(2.4,0,0.9), Vector3(3.1,0,0.9), Vector3(-4.46,0,0.18), Vector3(-2.94,0,0.18)]
-		var blocked := yard.park.blocked(candidate)
-		for point in obstacles:
-			if candidate.distance_to(point) < 0.25:
-				blocked = true
-		if absf(candidate.x + 3.7) < 0.36 and absf(candidate.z - 0.75) < 0.90:
-			blocked = true
+		var blocked := yard.park.blocked(candidate) or Stations.blocked(candidate)
 		for x in [-3.0, 3.0]:
 			if absf(candidate.x-float(x))<1.10 and absf(candidate.z+2.95)<0.42:
 				blocked = true
@@ -517,14 +542,14 @@ func walk_step(dt: float) -> void:
 	courtyard_audio.exert(dt, athlete.position + Vector3(0,1.55,0), false, max_fatigue())
 	yard.target = athlete.position + Vector3(0, 1.14, 0)
 	scale_active = athlete.position.distance_to(yard.scale_position) < 0.28
-	var near := nearest_station()
+	var near := Stations.nearest(athlete.position)
 	if resting:
 		message = "Восстанавливаешься… Движение или E отменят отдых."
 	elif toast_time > 0.0:
 		toast_time = maxf(0.0, toast_time - dt)
 		message = toast
 	else:
-		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (50+25*preview_stage)) if preview_stage >= 0 else ("E — шкафчик / причёски" if locker_near() else ("Весы · твои показатели" if scale_active else ("E — " + ("Турник" if near == 0 else NAMES[near]) if near >= 0 else "WASD — ходьба · Shift — бег · F — отжимания · F2 — осмотр тела")))
+		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (50+25*preview_stage)) if preview_stage >= 0 else ("E — шкафчик / причёски" if locker_near() else ("Весы · твои показатели" if scale_active else (nearby_station_hint(near) if near >= 0 else "WASD — ходьба · Shift — бег · F — отжимания · F2 — осмотр тела")))
 
 # Network updates stay independent of physics/menu early returns.
 func _process(delta: float) -> void:
@@ -540,8 +565,13 @@ func _process(delta: float) -> void:
 		if not online_connection.players.has(id) or not online_connection.ready_online:
 			remote_players[id].queue_free()
 			remote_players.erase(id)
+	update_racks()
 	if not online_connection.ready_online:
 		return
+	if mounted and station_id >= 0 and online_connection.role == "guest" and remote_occupied_stations().has(station_id) and not active:
+		toggle_mount()
+		toast = "Снаряд занят другим игроком. Выбери второй."
+		toast_time = 3.0
 	for id in online_connection.players:
 		if id == online_connection.role:
 			continue
@@ -642,7 +672,7 @@ func _physics_process(delta: float) -> void:
 			if mass > 0.0:
 				courtyard_audio.play_at("metal", athlete.position + Vector3(0,0.8,0), -14.0)
 		var blend := smoothstep(0.0, 1.0, mount_blend)
-		var destination: Vector3 = floor_position if station == 1 else STATIONS[exercise]
+		var destination: Vector3 = floor_position if station == 1 else Stations.center(station_id)
 		athlete.position = mount_from.lerp(destination, blend)
 		yard.target = athlete.position + Vector3(0, 0.95 if exercise in [1,6] else 1.65, 0)
 		if mount_blend >= 1.0:
@@ -1492,7 +1522,8 @@ func die(reason: String) -> void:
 	message = reason
 	mounted = false
 	station = -1
-	yard.set_bench_active(false)
+	station_id = -1
+	update_racks()
 	save_game()
 	refresh_hud()
 
@@ -1518,7 +1549,7 @@ func slip_step(dt: float) -> void:
 	slip_time = maxf(0.0, slip_time - dt)
 	var p := smoothstep(0.0, 1.0, 1.0 - slip_time / 0.60)
 	athlete.rotation = Vector3.ZERO
-	athlete.position = Vector3(0, 0, p * 0.72)
+	athlete.position = slip_origin + Vector3(0, 0, p * 0.72)
 	athlete.pose(0, 0.0, 0.0, 1.0, 0.0, growth, 0, false, 1.0 - p)
 	yard.target = athlete.position + Vector3(0, 1.2, 0)
 	message = toast
