@@ -29,6 +29,20 @@ func _run() -> void:
 	check(Wire.CENTERS[0].distance_to(Wire.CENTERS[1])>2.0*Wire.RADIUS,"rings do not overlap")
 	# Real map grid: each crossing must go around, even while rings are empty.
 	var crowd: Node=g.npc_crowd
+	# Invalid locker coordinates must not trap a free player.
+	var original_pos: Vector3=g.athlete.position
+	g.athlete.position=g.yard.locker_position
+	g.recover_locker_overlap()
+	check(not g.walk_blocked(g.athlete.position),"Player exits locker collision")
+	g.athlete.position=g.yard.locker_position+Vector3(0,0,-0.76)
+	g.open_wardrobe()
+	check(g.wardrobe_open,"Wardrobe opens at fitting mat")
+	var cancel:=InputEventKey.new()
+	cancel.physical_keycode=KEY_ESCAPE
+	cancel.pressed=true
+	g._input(cancel)
+	check(not g.wardrobe_open and not g.wardrobe_panel.visible and not g.yard.locker_view,"Escape releases wardrobe and camera")
+	g.athlete.position=original_pos
 	for center in Wire.CENTERS:
 		check(crowd.grid.is_point_solid(crowd.cell(center)),"Ring centre is forbidden to NPC navigation")
 		var from: Vector3=center+Vector3(-5.0,0,0)
@@ -167,6 +181,17 @@ func _run() -> void:
 		g.arena.release(g.arena.npc_slot(21))
 	g.arena.clear_travel()
 	check(g.arena.travel_pair.is_empty(),"No stale schedule reservation")
+	# A timed-out spectator must release its seat rather than endlessly walk.
+	var stalled: Dictionary=crowd.agents[5]
+	stalled.pos=Vector3(-5,0,45)
+	stalled.phase="social_walk"
+	stalled.social_kind="watch"
+	stalled.arena_ring=0
+	stalled.arena_seat=0
+	stalled.arena_walk_time=45.0
+	stalled.path=[Vector3(-5,0,49)]
+	crowd.social_tick(5,1.0/60.0,[])
+	check(stalled.phase=="rest" and int(stalled.get("arena_ring",-1))<0 and float(stalled.get("arena_spectator_cooldown",0.0))>0.0,"Stalled arena spectator releases seat and waits before retry")
 	# A nearby disagreement can end peacefully or become a real arena challenge.
 	for id in [12,13]:
 		var a: Dictionary=g.npc_crowd.agents[id]

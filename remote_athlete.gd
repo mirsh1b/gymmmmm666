@@ -155,7 +155,7 @@ var social_prop_kind := ""
 var npc_identity := 0
 
 
-func set_social(data: Dictionary) -> void:
+func set_social(data: Dictionary,show_actor: bool=true) -> void:
 	var key:=str(data.get("phase",""))+":"+str(data.get("social_kind",""))
 	var time:=float(data.get("social_time",0.0))
 	if key!=social_key or absf(time-social_clock)>0.40:
@@ -166,14 +166,20 @@ func set_social(data: Dictionary) -> void:
 		social_clock=lerpf(social_clock,time,0.24)
 	social_key=key
 	social_state=data
-	visible=not bool(data.get("away",false))
+	var next_visible: bool=show_actor and not bool(data.get("away",false))
+	if visible!=next_visible:
+		visible=next_visible
 	if is_instance_valid(speech_tag):
 		var line:=str(data.get("speech","")).left(180) if float(data.get("speech_left",0.0))>0.0 else ""
 		if speech_tag.text!=line:
 			speech_tag.text=line
-		speech_tag.visible=speech_distance and not line.is_empty()
+		var show_speech: bool=speech_distance and not line.is_empty()
+		if speech_tag.visible!=show_speech:
+			speech_tag.visible=show_speech
 		var phase:=str(data.get("phase",""))
-		speech_tag.position.y=3.45 if phase in ["mount","train","failed"] else (2.05 if str(data.get("social_kind",""))=="sit" else 2.67)
+		var speech_y: float=3.45 if phase in ["mount","train","failed"] else (2.05 if str(data.get("social_kind",""))=="sit" else 2.67)
+		if speech_tag.position.y!=speech_y:
+			speech_tag.position.y=speech_y
 	if is_instance_valid(social_prop) and (not visible or str(data.get("phase",""))!="social"):
 		social_prop.hide()
 

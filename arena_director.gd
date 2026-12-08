@@ -141,7 +141,7 @@ func publish(slot: int,frame: Array,event: int) -> void:
 func begin_npc(slot: int,pair: Array,kind: String="npc") -> void:
 	var reason: int=travel_reason if kind=="npc" and pair==travel_pair else -1
 	if kind=="npc":
-		clear_travel()
+		clear_travel(false)
 	var roster: Array=game.combat.roster()
 	if roster.size()!=30:
 		release(slot)
@@ -248,12 +248,16 @@ func schedule() -> void:
 	if rival>=0:
 		plan_travel([first,rival])
 
-func clear_travel() -> void:
+func clear_travel(aborted: bool=true) -> void:
 	if not is_instance_valid(game) or not is_instance_valid(game.npc_crowd):
 		travel_pair.clear()
 		return
 	for id in travel_pair:
 		var a: Dictionary=game.npc_crowd.agents[int(id)]
+		if aborted:
+			a.arena_cooldown=maxf(15.0,float(a.get("arena_cooldown",0.0)))
+		a.erase("arena_walk_stall")
+		a.erase("arena_walk_time")
 		if str(a.get("social_kind",""))=="arena_prepare":
 			a.phase="rest"
 			a.social_kind=""
@@ -291,6 +295,8 @@ func plan_travel(pair: Array,reason: int=-1) -> bool:
 		a.path=paths[i]
 		a.phase="social_walk"
 		a.social_kind="arena_prepare"
+		a.erase("arena_walk_stall")
+		a.erase("arena_walk_time")
 		a.social_duration=90.0 if reason>=0 else 60.0
 		a.social_time=0.0
 		a.speed=0.0
@@ -356,7 +362,7 @@ func update_audience() -> void:
 		var a: Dictionary=crowd.agents[i]
 		var slot:=int(a.get("arena_ring",-1))
 		if slot>=0:
-			if slot>=CAPACITY or slots[slot].is_empty() or npc_slot(i)>=0 or str(a.phase) not in ["social","social_walk"]:
+			if slot>=CAPACITY or slots[slot].is_empty() or npc_slot(i)>=0 or str(a.phase) not in ["social","social_walk"] or str(a.social_kind)!="watch":
 				crowd.clear_arena_spectator(i)
 			else:
 				taken[slot].append(int(a.get("arena_seat",-1)))
@@ -389,7 +395,7 @@ func update_audience() -> void:
 			if taken[slot].size()>=10:
 				break
 			var a: Dictionary=crowd.agents[i]
-			if Events.reserved(crowd,i) or Events.cup_member(crowd,i) or Gangs.reserved(crowd,i) or int(a.get("arena_ring",-1))>=0 or npc_slot(i)>=0 or crowd.talk_busy(i) or int(a.station)>=0 or bool(a.away) or str(a.phase) not in ["rest","social"] or str(a.social_kind) in ["sit","chat","chat_wait","arena_prepare","argument"] or not interested(crowd.profiles[i],i):
+			if Events.reserved(crowd,i) or Events.cup_member(crowd,i) or Gangs.reserved(crowd,i) or int(a.get("arena_ring",-1))>=0 or float(a.get("arena_spectator_cooldown",0.0))>0.0 or npc_slot(i)>=0 or crowd.talk_busy(i) or int(a.station)>=0 or bool(a.away) or str(a.phase) not in ["rest","social"] or str(a.social_kind) in ["sit","chat","chat_wait","arena_prepare","argument"] or not interested(crowd.profiles[i],i):
 				continue
 			if crowd.world_duel_active() and int(crowd.world_duel.id)==i:
 				continue
@@ -403,12 +409,17 @@ func update_audience() -> void:
 					continue
 				if crowd.social_route(i,dest,"watch",120.0):
 					a.arena_ring=slot
+					a.erase("arena_walk_stall")
+					a.erase("arena_walk_time")
+					a.life.look_left=0.0
 					a.arena_seat=seat
 					a.arena_emote=""
 					a.arena_emote_left=0.0
 					a.arena_pulse=int(slots[slot].get("pulse",0))
 					taken[slot].append(seat)
-				break
+					break
+			if int(a.get("arena_ring",-1))<0:
+				a.arena_spectator_cooldown=8.0
 	audience_counts=[taken[0].size(),taken[1].size()]
 
 func begin_argument(pair: Array,reason: int,roll: float=-1.0) -> bool:

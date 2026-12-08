@@ -808,13 +808,16 @@ func clear_arena_spectator(i: int) -> void:
 	var a: Dictionary=agents[i]
 	if int(a.get("arena_ring",-1))<0:
 		return
-	for key in ["arena_ring","arena_seat","arena_emote","arena_emote_left","arena_pulse"]:
+	for key in ["arena_ring","arena_seat","arena_emote","arena_emote_left","arena_pulse","arena_walk_stall","arena_walk_time"]:
 		a.erase(key)
-	a.path=[]
-	a.phase="rest"
-	a.social_kind=""
-	a.speed=0.0
-	a.timer=3.0
+	a.arena_spectator_cooldown=12.0
+	# Do not cancel a new activity that already replaced this spectator.
+	if str(a.phase) in ["social","social_walk"] and str(a.social_kind)=="watch":
+		a.path=[]
+		a.phase="rest"
+		a.social_kind=""
+		a.speed=0.0
+		a.timer=3.0
 
 func social_tick(i: int,dt: float,humans: Array) -> void:
 	var a: Dictionary=agents[i]
@@ -833,8 +836,27 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 			a.timer=1.0
 			a.speed=0.0
 			return
+		var arena_walk: bool=int(a.get("arena_ring",-1))>=0 or str(a.social_kind)=="arena_prepare"
+		var before: Vector3=a.pos
 		if not advance_path(i,dt,Life.walk_speed(p,i,true)):
+			if arena_walk:
+				a.arena_walk_time=float(a.get("arena_walk_time",0.0))+dt
+				a.arena_walk_stall=float(a.get("arena_walk_stall",0.0))+dt if before.distance_squared_to(a.pos)<0.000001 else 0.0
+				if str(a.phase)!="social_walk" or float(a.arena_walk_stall)>=4.0 or float(a.arena_walk_time)>=45.0:
+					if int(a.get("arena_ring",-1))>=0:
+						clear_arena_spectator(i)
+					else:
+						a.arena_cooldown=15.0
+					a.path=[]
+					a.phase="rest"
+					a.social_kind=""
+					a.speed=0.0
+					a.timer=3.0
+					a.erase("arena_walk_stall")
+					a.erase("arena_walk_time")
 			return
+		a.erase("arena_walk_stall")
+		a.erase("arena_walk_time")
 		a.speed=0.0
 		a.phase="social"
 		a.social_time=0.0
@@ -1363,6 +1385,8 @@ func simulate(dt: float, humans: Array) -> void:
 			a.conflict_cooldown=maxf(0.0,float(a.conflict_cooldown)-dt)
 		if float(a.get("arena_cooldown",0.0))>0.0:
 			a.arena_cooldown=maxf(0.0,float(a.arena_cooldown)-dt)
+		if float(a.get("arena_spectator_cooldown",0.0))>0.0:
+			a.arena_spectator_cooldown=maxf(0.0,float(a.arena_spectator_cooldown)-dt)
 		if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena):
 			var slot: int=owner_game.arena.npc_slot(i)
 			if slot>=0:
@@ -1386,7 +1410,7 @@ func simulate(dt: float, humans: Array) -> void:
 					if int(f[0])==i:
 						a.pos=Vector3(float(f[1]),0,float(f[2]))
 						a.yaw=float(f[3])
-						if f.size()==10:
+						if f.size()>=10:
 							p.face_damage=FaceDamage.clean(f[9])
 				continue
 			elif bool(a.get("arena_fighting",false)):
@@ -1407,7 +1431,7 @@ func simulate(dt: float, humans: Array) -> void:
 		l.notice_left=maxf(0.0,float(l.notice_left)-dt)
 		l.look_left=maxf(0.0,float(l.look_left)-dt)
 		var attending:=false
-		if float(l.look_left)>0.0 and str(a.phase) in ["rest","social","walk","social_walk"] and str(a.social_kind) not in ["sit","chat","chat_wait"] and human_points.has(l.look_role):
+		if float(l.look_left)>0.0 and str(a.phase) in ["rest","social","walk","social_walk"] and str(a.social_kind) not in ["sit","chat","chat_wait","arena_prepare"] and int(a.get("arena_ring",-1))<0 and human_points.has(l.look_role):
 			var person: Vector3=human_points[l.look_role]
 			if Vector3(a.pos).distance_to(person)<4.0:
 				face_point(a,person,dt)
@@ -1535,6 +1559,10 @@ func snapshots() -> Array:
 func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_metadata: bool = true) -> void:
 	if not valid_profiles(ps) or states.size()!=COUNT:
 		return
+	# Resolve shared scene state once per render pass, not once per resident.
+	var arena_available: bool=is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena)
+	var player_available: bool=is_instance_valid(owner_game) and is_instance_valid(owner_game.athlete)
+	var full_pose: bool=player_available and is_instance_valid(owner_game.yard) and is_instance_valid(owner_game.yard.weather) and owner_game.yard.weather.npc_pose_quality==1
 	for i in range(COUNT):
 		if actors.size()<=i:
 			var actor := Remote.new()
@@ -1549,10 +1577,13 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 		actors[i].actor.set_height_cm(Genetics.clean(p.get("height_cm"),Genetics.npc_height(i)))
 		var state: Array = states[i]
 		var social_state: Dictionary=agents[i] if authority else (checkpoint[i] if checkpoint.size()==COUNT and checkpoint[i] is Dictionary else {})
-		actors[i].set_social(social_state)
-		if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(i)>=0:
-			actors[i].hide()
-		actors[i].set_npc_snapshot(state,Origins.display_name(p,i),str(p.get("role",Train.STYLES[int(p.style)])),authority,refresh_metadata)
+		var in_arena: bool=arena_available and owner_game.arena.npc_slot(i)>=0
+		actors[i].set_social(social_state,not in_arena and not bool(social_state.get("gang_fighting",false)))
+		# Names are only consumed when the label actually refreshes.
+		var label_refresh: bool=refresh_metadata or actors[i].tag.text.is_empty()
+		var display_name: String=Origins.display_name(p,i) if label_refresh else ""
+		var specialty: String=str(p.get("role",Train.STYLES[int(p.style)])) if label_refresh else ""
+		actors[i].set_npc_snapshot(state,display_name,specialty,authority,label_refresh)
 		if not authority and checkpoint.size()==COUNT and checkpoint[i] is Dictionary:
 			var motion: Variant=checkpoint[i].get("motion",{})
 			if motion is Dictionary:
@@ -1567,18 +1598,15 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			if not actors[i].has_meta("cosmetic_records") or int(actors[i].get_meta("cosmetic_records")) != signature:
 				actors[i].set_meta("cosmetic_records",signature)
 				actors[i].set_outfit(Cosmetics.npc_outfit(p))
-		if bool(social_state.get("gang_fighting",false)):
-			actors[i].hide()
-		elif not is_instance_valid(owner_game) or not "arena" in owner_game or not is_instance_valid(owner_game.arena) or owner_game.arena.npc_slot(i)<0:
-			actors[i].show()
-		if is_instance_valid(owner_game) and is_instance_valid(owner_game.athlete):
+		if player_available:
 			var distance: float = actors[i].position.distance_to(owner_game.athlete.position)
 			# Only visual skeleton work is throttled. All 30 agents simulate at MAX_STEP.
-			var full_pose: bool=is_instance_valid(owner_game.yard) and is_instance_valid(owner_game.yard.weather) and owner_game.yard.weather.npc_pose_quality==1
 			actors[i].pose_interval = preload("res://visual_weather.gd").pose_interval_for(distance,full_pose)
 			actors[i].tag.visible=distance<5.5
 			actors[i].speech_distance=distance<12.0
-			actors[i].speech_tag.visible=distance<12.0 and float(social_state.get("speech_left",0.0))>0.0 and not actors[i].speech_tag.text.is_empty()
+			var speech_visible: bool=distance<12.0 and float(social_state.get("speech_left",0.0))>0.0 and not actors[i].speech_tag.text.is_empty()
+			if actors[i].speech_tag.visible!=speech_visible:
+				actors[i].speech_tag.visible=speech_visible
 
 func persist() -> void:
 	if not authority or profiles.size()!=COUNT:

@@ -404,16 +404,25 @@ func refresh_muscle_uniforms(force: bool=false) -> void:
 	packed.append(joint_bends)
 	if not force and packed==last_muscle_uniforms:
 		return
-	last_muscle_uniforms=packed
+	# Preserve the exact uniform values and cadence. Only send channels that changed.
+	var prior: Array=last_muscle_uniforms
+	var all_channels: bool=force or prior.size()!=packed.size()
 	var mat: ShaderMaterial=material_slots[0]
 	for i in range(4):
-		mat.set_shader_parameter("muscle_%d"%i,packed[i])
-		mat.set_shader_parameter("activation_%d"%i,packed[5+i])
-	mat.set_shader_parameter("sweat",sweat)
-	mat.set_shader_parameter("joint_bends",joint_bends)
+		if all_channels or packed[i]!=prior[i]:
+			mat.set_shader_parameter("muscle_%d"%i,packed[i])
+		if all_channels or packed[5+i]!=prior[5+i]:
+			mat.set_shader_parameter("activation_%d"%i,packed[5+i])
+	if all_channels or packed[4]!=prior[4]:
+		mat.set_shader_parameter("sweat",sweat)
+	if all_channels or packed[11]!=prior[11]:
+		mat.set_shader_parameter("joint_bends",joint_bends)
 	for i in range(7):
-		mat.set_shader_parameter("tissue_l%d"%i,left_tissue[i])
-		mat.set_shader_parameter("tissue_r%d"%i,right_tissue[i])
+		if all_channels or left_tissue[i]!=prior[9][i]:
+			mat.set_shader_parameter("tissue_l%d"%i,left_tissue[i])
+		if all_channels or right_tissue[i]!=prior[10][i]:
+			mat.set_shader_parameter("tissue_r%d"%i,right_tissue[i])
+	last_muscle_uniforms=packed
 
 func set_visual_pump(value: float) -> void:
 	var next: float = clampf(value,0.0,1.0)
