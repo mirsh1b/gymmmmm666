@@ -26,8 +26,8 @@ NPC_LEASE_SECONDS = 12.0
 PLAYER_LEASE_SECONDS = 20.0
 MAX_WIRE_BYTES = 2_097_152
 SNAPSHOT_BACKLOG_BYTES = 262_144
-SNAPSHOT_SEND_TIMEOUT = 0.20
-CONTROL_SEND_TIMEOUT = 2.0
+SNAPSHOT_SEND_TIMEOUT = 1.5
+CONTROL_SEND_TIMEOUT = 15.0
 NPC_COUNT = 30
 STATION_CENTERS = ((0,0),(2.75,0),(-3.7,.6),(0,-8.5),(2.75,-8.5),(-3.7,-7.9),(0,-13),(2.75,-13),(-3.7,-12.4))
 STATION_TYPES = (0,5,6,0,5,6,0,5,6)
@@ -544,9 +544,16 @@ class World:
         try:
             await asyncio.wait_for(ws.send_str(payload),
                                    SNAPSHOT_SEND_TIMEOUT if replaceable else CONTROL_SEND_TIMEOUT)
-        except (ConnectionError, RuntimeError, asyncio.TimeoutError, OSError):
-            # A send may already have written a partial frame before timing out.
-            # Terminate this connection rather than queue further control traffic.
+        except asyncio.TimeoutError:
+            # Compression is disabled: aiohttp writes an entire uncompressed frame
+            # before awaiting drain. A slow drain is not a broken connection.
+            # Drop future replaceable snapshots via the backlog check, not the peer.
+            if not replaceable:
+                print("Control send timed out:", role, flush=True)
+                if transport is not None and not transport.is_closing():
+                    transport.abort()
+        except (ConnectionError, RuntimeError, OSError) as exc:
+            print("Peer send failed:", role, type(exc).__name__, flush=True)
             if transport is not None and not transport.is_closing():
                 transport.abort()
 
@@ -726,7 +733,7 @@ class World:
             await self.broadcast(self.npc_packet())
 
     async def socket(self, request: web.Request) -> web.WebSocketResponse:
-        ws = web.WebSocketResponse(heartbeat=8, max_msg_size=MAX_WIRE_BYTES, compress=True)
+        ws = web.WebSocketResponse(heartbeat=30, max_msg_size=MAX_WIRE_BYTES, compress=False)
         await ws.prepare(request)
         role = None
         claimed = False
@@ -936,7 +943,7 @@ class World:
                                     # Storage failure must not stop live world delivery.
                                     self.npc_saved_at = time.monotonic()
                                     print("World checkpoint save failed:", exc, flush=True)
-                            await self.broadcast(self.npc_packet(), replaceable=True)
+                            await self.broadcast(self.npc_packet(), skip=role, replaceable=True)
                         elif time.monotonic()-last_world_error>=5.0:
                             last_world_error=time.monotonic()
                             parts = ", ".join(label for label, ok in (("profiles", profiles_ok), ("states", states_ok), ("checkpoint", checkpoint_ok)) if not ok)
@@ -965,9 +972,10 @@ class World:
                         if kind == "save":
                             snapshot = data.get("data")
                             if len(msg.data.encode("utf-8")) > MAX_SAVE_BYTES or not valid_save(snapshot):
-                                await ws.send_json({"type": "save_error", "op":data.get("op"),"slot":slot,"message": "Сейв отклонён сервером."})
+                                print("Rejected save:", role, "slot", slot, "bytes", len(msg.data.encode("utf-8")), flush=True)
+                                await ws.send_json({"type": "save_error", "op":data.get("op"),"slot":slot,"message": "Сейв отклонён сервером: неверные данные или размер."})
                                 continue
-                            write_profile(path, snapshot)
+                            await asyncio.to_thread(write_profile, path, snapshot)
                         else:
                             # Remove backup before primary so a failed deletion cannot resurrect it.
                             path.with_suffix(".json.bak").unlink(missing_ok=True)
