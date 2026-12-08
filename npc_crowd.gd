@@ -31,6 +31,8 @@ const COUNT = DistrictPopulation.COUNT
 var floor_points: Array[Vector3] = []
 var rest_points: Array[Vector3] = []
 var route_cache: Dictionary = {}
+const ROUTE_CACHE_LIMIT=256
+const Weather = preload("res://visual_weather.gd")
 var navigation_ready := false
 var render_metadata_clock := 1.0
 const PATH = "user://park_npcs.json"
@@ -780,7 +782,12 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 			return false
 		goal=points[0]
 	var remaining: float=pos.distance_to(Vector3(points[0]))
+	# Above 5 m the braking and jogging decisions saturate; still compute
+	# the exact tail below that threshold. Limit may be greater than walking speed.
+	var needed: float=maxf(5.0,limit*limit/8.0)
 	for k in range(1,points.size()):
+		if remaining>needed:
+			break
 		remaining+=Vector3(points[k-1]).distance_to(Vector3(points[k]))
 	var desired:=minf(limit,sqrt(2.0*4.0*remaining))
 	# Only the authoritative simulation decides when to jog: open long
@@ -831,8 +838,9 @@ func update_traffic() -> void:
 					continue
 				var diff:=Vector3(a.pos)-Vector3(agents[j].pos)
 				diff.y=0.0
-				var d:=diff.length()
-				if d<0.85:
+				var squared:=diff.length_squared()
+				if squared<0.85*0.85:
+					var d:=sqrt(squared)
 					var side:=Vector3.RIGHT.rotated(Vector3.UP,float(a.yaw))
 					if d>0.02:
 						side=diff/d
@@ -840,8 +848,9 @@ func update_traffic() -> void:
 			for point in human_points.values():
 				var diff:=Vector3(a.pos)-Vector3(point)
 				diff.y=0.0
-				var d:=diff.length()
-				if d<1.0:
+				var squared:=diff.length_squared()
+				if squared<1.0:
+					var d:=sqrt(squared)
 					push+=(diff/d if d>0.02 else Vector3.RIGHT.rotated(Vector3.UP,float(a.yaw)))*(1.0-d)*0.8
 		traffic[i]=push.limit_length(0.42)
 
@@ -980,18 +989,22 @@ func build_home_points() -> void:
 		floor_points.append(Vector3(float(best.x)*0.5,0,float(best.y)*0.5))
 		rest_points.append(Vector3(float(c.x)*0.5,0,float(c.y)*0.5))
 
+func cached_route(start: Vector2i,end: Vector2i) -> Array:
+	var key:=Vector4i(start.x,start.y,end.x,end.y)
+	if not route_cache.has(key):
+		if route_cache.size()>=ROUTE_CACHE_LIMIT:
+			# Evict just the oldest entry, including fallback-route inserts.
+			route_cache.erase(route_cache.keys()[0])
+		route_cache[key]=compress_route(grid.get_id_path(start,end))
+	return route_cache[key].duplicate()
+
 func route(from: Vector3,to: Vector3) -> Array:
 	# Blocked targets (including rings) must resolve to a reachable cell,
 	# not simply the nearest free cell, which may be on an isolated island.
 	var forbidden: bool=ring_blocked(to,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and owner_game.walk_blocked(to))
 	var start:=open_cell(from)
 	var end:=open_cell(to)
-	var key: String="%s:%s"%[str(start),str(end)]
-	if not route_cache.has(key):
-		if route_cache.size()>=256:
-			route_cache.clear()
-		route_cache[key]=compress_route(grid.get_id_path(start,end))
-	var result: Array=route_cache[key].duplicate()
+	var result: Array=cached_route(start,end)
 	if result.is_empty() and forbidden:
 		var candidates: Array=[]
 		var goal:=cell(to)
@@ -1004,10 +1017,7 @@ func route(from: Vector3,to: Vector3) -> Array:
 		candidates.sort_custom(func(a,b): return float(a[0])<float(b[0]))
 		for item in candidates.slice(0,32):
 			var candidate: Vector2i=item[1]
-			var candidate_key: String="%s:%s"%[str(start),str(candidate)]
-			if not route_cache.has(candidate_key):
-				route_cache[candidate_key]=compress_route(grid.get_id_path(start,candidate))
-			result=route_cache[candidate_key].duplicate()
+			result=cached_route(start,candidate)
 			if not result.is_empty():
 				break
 	# Never append a physical obstacle or an original forbidden goal.
@@ -1390,7 +1400,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			var distance: float = actors[i].position.distance_to(owner_game.athlete.position)
 			# Only visual skeleton work is throttled. All 30 agents simulate at MAX_STEP.
 			var full_pose: bool=is_instance_valid(owner_game.yard) and is_instance_valid(owner_game.yard.weather) and owner_game.yard.weather.npc_pose_quality==1
-			actors[i].pose_interval = preload("res://visual_weather.gd").pose_interval_for(distance,full_pose)
+			actors[i].pose_interval = Weather.pose_interval_for(distance,full_pose)
 			actors[i].tag.visible=distance<5.5 or (distance<9.0 and float(social_state.get("speech_left",0.0))>0.0)
 
 func persist() -> void:
