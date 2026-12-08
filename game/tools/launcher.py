@@ -135,6 +135,15 @@ class Launcher:
                                relief="flat", borderwidth=0, font=("Consolas", 9), wrap="word")
         self.monitor.pack(fill="both", expand=True, pady=(8, 0))
         self.log("Launcher started. Root: " + str(self.root_dir))
+        previous_update = self.root_dir / "launcher-update-status.json"
+        if previous_update.is_file():
+            try:
+                info = json.loads(previous_update.read_text(encoding="utf-8"))
+                if info.get("status") in ("success", "failed"):
+                    self.set_detail("Последнее обновление: " + str(info.get("status")) + " · " + str(info.get("tag", "")) + " · " + str(info.get("detail", "")))
+                    self.log("Previous update: " + json.dumps(info, ensure_ascii=False))
+            except (OSError, ValueError):
+                self.log("Previous update status file is invalid.")
         missing = inspect_package(self.root_dir)
         if missing:
             self.set_status("ПАКЕТ НЕПОЛНЫЙ")

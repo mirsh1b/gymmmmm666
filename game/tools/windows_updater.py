@@ -224,8 +224,19 @@ def wait_game(pid):
         kernel.CloseHandle(handle)
 
 
+def write_update_status(root, status, tag="", detail=""):
+    payload = {"status": status, "tag": tag, "detail": detail,
+               "updated_at_utc": __import__("time").strftime("%Y-%m-%dT%H:%M:%SZ", __import__("time").gmtime())}
+    target = root / "launcher-update-status.json"
+    temporary = target.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(target)
+
+
 def launch(root):
-    subprocess.Popen([str(root / "Dvor.exe")], cwd=str(root), close_fds=True)
+    launcher = root / "DvorLauncher.exe"
+    executable = launcher if launcher.is_file() else root / "Dvor.exe"
+    subprocess.Popen([str(executable)], cwd=str(root), close_fds=True)
 
 
 def main():
@@ -263,6 +274,7 @@ def main():
         stage.mkdir()
         backup.mkdir()
         try:
+            write_update_status(root, "started", args.tag, "Checking release manifest and file hashes")
             print("Checking verified DVOR files...", flush=True)
             manifest = release_info(args.tag, current)
             changed = stage_files(manifest, root, stage)
@@ -273,6 +285,7 @@ def main():
                 print("All managed files already match this release.", flush=True)
         except Exception as exc:
             print(f"Update failed: {exc}. Recovery folder: {work}", flush=True)
+            write_update_status(root, "failed", args.tag, f"{exc}; recovery={work}")
             if not any(path.is_file() for path in backup.rglob("*")):
                 shutil.rmtree(work, ignore_errors=True)
                 launch(root)
@@ -280,6 +293,7 @@ def main():
             return 1
         shutil.rmtree(work, ignore_errors=True)
         print("Update complete.", flush=True)
+        write_update_status(root, "success", args.tag, "All changed files passed SHA-256 verification and were installed.")
         launch(root)
     return 0
 

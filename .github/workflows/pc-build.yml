@@ -37,11 +37,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m unittest discover -s tools -p test_windows_updater.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p test_launcher.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pyinstaller --noconfirm --clean --onefile --console --name DvorUpdater tools/windows_updater.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pyinstaller --noconfirm --clean --onefile --noconsole --name DvorLauncher tools/launcher.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & (Resolve-Path dist/DvorLauncher.exe).Path --self-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test the actual packaged server
         shell: pwsh
@@ -100,6 +100,11 @@ jobs:
         with:
           name: DvorServer-Windows-x64
           path: game/pc-dist/
+      - name: Verify launcher package
+        shell: pwsh
+        run: |
+          & (Resolve-Path pc-dist/DvorLauncher.exe).Path --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: Dvor-Windows-x64

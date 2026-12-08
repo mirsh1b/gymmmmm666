@@ -99,7 +99,7 @@ def build() -> None:
              "--specpath", str(work), str(ROOT / "online" / "embedded_host.py")], cwd=work)
         env = os.environ.copy()
         env["DVOR_TEST_HELPER"] = str(stage / "DvorServer.exe")
-        run([sys.executable, "-m", "unittest", "-v", "test_windows_updater"], cwd=ROOT / "tools", timeout=120)
+        run([sys.executable, "-m", "unittest", "-v", "test_windows_updater", "test_launcher"], cwd=ROOT / "tools", timeout=120)
         run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
              "--console", "--name", "DvorUpdater", "--distpath", str(stage),
              "--workpath", str(work / "pyi-updater"), "--specpath", str(work),
@@ -108,7 +108,6 @@ def build() -> None:
              "--noconsole", "--name", "DvorLauncher", "--distpath", str(stage),
              "--workpath", str(work / "pyi-launcher"), "--specpath", str(work),
              str(ROOT / "tools" / "launcher.py")], cwd=work)
-        run([str(stage / "DvorLauncher.exe"), "--self-test"], cwd=stage, timeout=30)
         run([sys.executable, "-m", "unittest", "-v", "test_embedded_host", "test_native_mode", "test_arena"],
             cwd=ROOT / "online", env=env, timeout=240)
         version = ROOT / "desktop_version.txt"
@@ -139,6 +138,7 @@ def build() -> None:
         shutil.copy2(ROOT / "online" / "host.py", stage / "online" / "host.py")
         shutil.copy2(ROOT / "online" / "requirements.txt", stage / "online" / "requirements.txt")
         shutil.copy2(ROOT / "docs" / "PC_EDITION.md", stage / "README.md")
+        run([str(stage / "DvorLauncher.exe"), "--self-test"], cwd=stage, timeout=30)
         run([str(stage / "Dvor.exe"), "--headless", "--quit-after", "90",
              "--log-file", str(OUT / "startup.log")], cwd=stage, timeout=60)
         log = OUT / "startup.log"
