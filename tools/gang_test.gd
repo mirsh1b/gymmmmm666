@@ -46,9 +46,13 @@ func _run()->void:
 	root.add_child(c)
 	b.setup(c,c.profiles,s.ids,Vector3(-22,0,48),1234)
 	check(b.actors.size()==10 and b.alive(0)==5 and b.alive(1)==5,"Ten concurrent fighters")
-	for i in range(60):
+	for i in range(240):
 		b.step(1.0/60.0)
-	check(b.frame().size()==10 and b.clock>0.9,"One real simultaneous simulation")
+	check(b.frame().size()==10 and b.clock>3.9,"One real simultaneous simulation")
+	check(G.INTERVAL==300.0,"Five minute start interval")
+	for i in range(10):
+		var target:int=b.target_for(i)
+		check(target<0 or (i<5)!=(target<5),"No allied targets")
 	for i in range(5):
 		b.fighters[i].state=preload("res://combat_fighter.gd").KO
 		b.fighters[i].health=0.0

@@ -85,6 +85,12 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(valid_gang(state))
         state["ids"]=[21,21,24,25]
         self.assertFalse(valid_gang(state))
+        state["kind"]="battle"
+        state["ids"]=[21,22,23,10,12,24,25,26,11,7]
+        state["scores"]=[]
+        self.assertTrue(valid_gang(state))
+        state["ids"].pop()
+        self.assertFalse(valid_gang(state))
 
     async def test_single_world_two_private_profiles(self):
         invalid, response = await self.join("host", "bad")

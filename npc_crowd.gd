@@ -573,7 +573,7 @@ func begin_social(i: int,humans: Array=[]) -> bool:
 	var home:=Life.home(p)
 	var zone:=District.zone_at(a.pos)
 	var regular:=Life.training_regular(p)
-	if Gangs.reserved(self,i):
+	if Gangs.reserved(self,i) or Gangs.due(self,i):
 		a.phase="rest"
 		a.timer=2.0
 		a.speed=0.0
@@ -1548,6 +1548,9 @@ func step(dt: float, humans: Array) -> void:
 				guest_duel=state.duplicate(true)
 		net.npc_duel_replies.clear()
 	if not authority:
+		if gang_bout!=null:
+			gang_bout.dispose()
+			gang_bout=null
 		return
 	if online:
 		for action in owner_game.online_connection.npc_duel_actions:
@@ -1564,7 +1567,7 @@ func step(dt: float, humans: Array) -> void:
 		owner_game.online_connection.npc_social_events.clear()
 	collect_humans()
 	Gangs.tick(self,minf(dt,0.20))
-	if not Gangs.active(self):
+	if not Gangs.active(self) and (float(Gangs.state(self).next)>60.0 or Events.state(self).stage not in ["idle","result"] or Gangs.state(self).kind=="training"):
 		Events.tick(self,minf(dt,0.20))
 	for role in player_notice:
 		player_notice[role]=maxf(0.0,float(player_notice[role])-dt)
