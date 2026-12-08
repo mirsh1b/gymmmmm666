@@ -1,0 +1,129 @@
+extends Node3D
+# All positions are in the neutral anatomical mesh space. The head bone
+# deformation transforms this entire node, keeping hair and face attached.
+const DATA_DIR = "res://assets/body/"
+const STYLE_NAMES = ["Без волос", "Buzz cut", "Crew cut", "French crop", "Боковой пробор", "Slick back", "Quiff", "Undercut", "Кудри", "Ирокез", "Пучок"]
+var hairstyle: int = 2
+var hair: MeshInstance3D
+var hair_meshes: Dictionary = {}
+var hair_material: StandardMaterial3D
+var brow_material: StandardMaterial3D
+var eye_material: ShaderMaterial
+var ready_for_style: bool = false
+
+func read_json(path: String) -> Variant:
+	var file: FileAccess = FileAccess.open(DATA_DIR+path,FileAccess.READ)
+	if file == null:
+		return null
+	return JSON.parse_string(file.get_as_text())
+
+func vector_from(p: Array) -> Vector3:
+	return Vector3(float(p[0]),float(p[1]),float(p[2]))
+
+func _ready() -> void:
+	hair_material = StandardMaterial3D.new()
+	hair_material.albedo_color = Color.WHITE
+	hair_material.vertex_color_use_as_albedo = true
+	hair_material.roughness = 0.82
+	hair_material.metallic_specular = 0.24
+	hair_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	brow_material = StandardMaterial3D.new()
+	brow_material.albedo_color = Color("#392a24")
+	brow_material.roughness = 0.94
+	brow_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	eye_material = ShaderMaterial.new()
+	eye_material.shader = preload("res://assets/body/eye.gdshader")
+	hair = MeshInstance3D.new()
+	hair.name = "Hair"
+	hair.material_override = hair_material
+	add_child(hair)
+	var face: Variant = read_json("face_features.json")
+	if face is Dictionary:
+		for center in face["eye_centers"]:
+			make_eye(vector_from(center),vector_from(face["eye_radius"]))
+		for strip in face["brows"]:
+			make_brow(strip)
+	ready_for_style = true
+	set_hairstyle(hairstyle)
+
+func make_eye(center: Vector3,radii: Vector3) -> void:
+	var eye: MeshInstance3D = MeshInstance3D.new()
+	var globe: SphereMesh = SphereMesh.new()
+	globe.radius = 0.0151
+	globe.height = 0.0302
+	globe.radial_segments = 48
+	globe.rings = 24
+	eye.mesh = globe
+	eye.material_override = eye_material
+	add_child(eye)
+	eye.position = center
+	eye.scale = radii/0.0151
+
+func make_brow(strip: Array) -> void:
+	var vertices: PackedVector3Array = PackedVector3Array()
+	var normals: PackedVector3Array = PackedVector3Array()
+	var indices: PackedInt32Array = PackedInt32Array()
+	for point in strip:
+		vertices.append(vector_from(point))
+		normals.append(Vector3.FORWARD)
+	for i in range(0,vertices.size()-2,2):
+		indices.append_array(PackedInt32Array([i,i+2,i+1,i+1,i+2,i+3]))
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var brow: MeshInstance3D = MeshInstance3D.new()
+	brow.mesh = mesh
+	brow.material_override = brow_material
+	add_child(brow)
+
+func load_hair(style: int) -> ArrayMesh:
+	if hair_meshes.has(style):
+		return hair_meshes[style] as ArrayMesh
+	var file_index: int = floori(float(style-1)/2.0)
+	var data: Variant = read_json("hair_%d.json" % file_index)
+	if not data is Array or data.size()!=2:
+		return null
+	var entry: Dictionary = data[(style-1)%2]
+	var vertices: PackedVector3Array = PackedVector3Array()
+	var normals: PackedVector3Array = PackedVector3Array()
+	var colors: PackedColorArray = PackedColorArray()
+	var indices: PackedInt32Array = PackedInt32Array()
+	for row in entry["vertices"]:
+		vertices.append(Vector3(float(row[0]),float(row[1]),float(row[2]))/100000.0)
+		var n: Vector3 = Vector3(float(row[3]),float(row[4]),float(row[5]))/10000.0
+		normals.append(n.normalized() if n.length_squared()>0.00001 else Vector3.UP)
+		var shade: float = float(row[6])/255.0
+		var fade: float = float(row[7])/255.0 if row.size()>7 else 0.0
+		var dark: Color = Color("#49362c")*Color(shade,shade,shade,1.0)
+		var scalp: Color = Color("#986e54")
+		colors.append(dark.lerp(scalp,fade))
+	for value in entry["indices"]:
+		var index: int = int(value)
+		if index<0 or index>=vertices.size():
+			return null
+		indices.append(index)
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	hair_meshes[style] = mesh
+	return mesh
+
+func set_hairstyle(value: int) -> void:
+	hairstyle = clampi(value,0,STYLE_NAMES.size()-1)
+	if not ready_for_style:
+		return
+	if hairstyle == 0:
+		hair.visible = false
+		return
+	var mesh: ArrayMesh = load_hair(hairstyle)
+	hair.mesh = mesh
+	hair.visible = mesh != null

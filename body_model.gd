@@ -27,8 +27,9 @@ var masks: Array[PackedFloat32Array] = []
 var tints: PackedColorArray = PackedColorArray()
 var material_slots: Array[Material] = []
 var last_growth: Array = []
-var eye_nodes: Array[Node3D] = []
-var eye_centers: PackedVector3Array = PackedVector3Array()
+const HeadAccessories = preload("res://head_accessories.gd")
+var head_accessories: HeadAccessories
+var hairstyle: int = 2
 
 func read_data(path: String) -> Variant:
 	if not FileAccess.file_exists(DATA_DIR + path):
@@ -152,39 +153,16 @@ func _ready() -> void:
 	shoe.roughness = 0.86
 	shoe.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material_slots.append(shoe)
-	for e in shape_eyes[0]:
-		var c: Vector3 = vector_from(e)
-		eye_centers.append(c)
-		var root: Node3D = Node3D.new()
-		add_child(root)
-		eye_nodes.append(root)
-		make_eye(root)
+	head_accessories = HeadAccessories.new()
+	head_accessories.hairstyle = hairstyle
+	add_child(head_accessories)
 	loaded = true
 	update_growth([0.0,0.0,0.0,0.0,0.0,0.0])
 
-func make_eye(root: Node3D) -> void:
-	var whites: MeshInstance3D = MeshInstance3D.new()
-	var ball: SphereMesh = SphereMesh.new()
-	ball.radius = 0.0125
-	ball.height = 0.025
-	whites.mesh = ball
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.albedo_color = Color("#d4c9b9")
-	mat.roughness = 0.28
-	whites.material_override = mat
-	root.add_child(whites)
-	var iris: MeshInstance3D = MeshInstance3D.new()
-	var disc: SphereMesh = SphereMesh.new()
-	disc.radius = 0.0045
-	disc.height = 0.009
-	iris.mesh = disc
-	var iris_mat: StandardMaterial3D = StandardMaterial3D.new()
-	iris_mat.albedo_color = Color("#362b23")
-	iris_mat.roughness = 0.32
-	iris.material_override = iris_mat
-	root.add_child(iris)
-	iris.position.z = -0.0105
-	iris.scale.z = 0.35
+func set_hairstyle(value: int) -> void:
+	hairstyle = clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
+	if is_instance_valid(head_accessories):
+		head_accessories.set_hairstyle(hairstyle)
 
 # Six local channels: lats/back, pecs, delts, biceps, triceps, core.
 # Official weights identify limbs; spatial masks split the continuous torso
@@ -267,16 +245,23 @@ func update_bind_anchors(g: Array) -> void:
 		var rest: Transform3D = Transform3D(basis_along(rest_a[index],rest_b[index],Vector3.BACK),rest_a[index])
 		rig.set_bone_rest(index,rest)
 		binds.set_bind_pose(index,rest.affine_inverse())
-	for i in range(eye_centers.size()):
-		eye_centers[i] = shape_at(vector_from(shape_eyes[0][i]),vector_from(shape_eyes[1][i]),vector_from(shape_eyes[2][i]),channel_for_bone(1,g))
+
 
 func skin_tint(p: Vector3) -> Color:
 	var warm: float = sin(p.y*11.0+p.x*13.0)*0.018
 	var c: Color = Color(0.68+warm,0.42+warm*0.7,0.30+warm*0.5)
 	var cheek: float = exp(-pow((absf(p.x)-0.055)/0.032,2.0)-pow((p.y-1.64)/0.045,2.0)) * (1.0-smoothstep(-0.12,-0.07,p.z))
 	c = c.lerp(Color("#bd7864"),cheek*0.30)
-	var lip: float = exp(-pow(p.x/0.038,4.0)-pow((p.y-1.60)/0.012,2.0)) * (1.0-smoothstep(-0.15,-0.09,p.z))
-	c = c.lerp(Color("#97564e"),lip*0.70)
+	# Facial shading is attached to rest-space, not world-space.
+	var face: float = smoothstep(1.54,1.59,p.y)
+	c = c.lerp(Color(0.63+warm,0.405+warm*0.7,0.315+warm*0.5),face*0.55)
+	var front: float = 1.0-smoothstep(-0.125,-0.08,p.z)
+	var lip: float = exp(-pow(p.x/0.032,4.0)-pow((p.y-1.607)/0.009,2.0))*front
+	c = c.lerp(Color("#995e55"),lip*0.66)
+	var eye_shadow: float = exp(-pow((absf(p.x)-0.030)/0.020,2.0)-pow((p.y-1.667)/0.011,2.0))*front
+	c = c.lerp(Color("#815b4b"),eye_shadow*0.18)
+	var jaw: float = exp(-pow((p.y-1.568)/0.025,2.0))*front*smoothstep(0.012,0.033,absf(p.x))
+	c = c.lerp(Color("#8d6858"),jaw*0.17)
 	return c
 
 func growth_changed(g: Array) -> bool:
@@ -307,6 +292,8 @@ func update_growth(g: Array) -> void:
 		for k in range(6):
 			amount += mask[k]*clampf(float(g[k]),0.0,1.0)
 		vertices[i] = shape_at(p,mid_vertices[i],full_vertices[i],amount)
+		# Keep facial proportions and scalp contact stable at all body weights.
+		vertices[i] = vertices[i].lerp(p,smoothstep(1.54,1.60,p.y))
 		rest_uv[i] = Vector2(p.x,p.y)
 		detail_uv[i] = Vector2(p.z,amount)
 	for ix in faces:
@@ -454,8 +441,8 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		back = -back
 	drive_bone(0,hip,shoulder,back)
 	var head_t: Transform3D = drive_bone(1,shoulder,head,back,false)
-	for i in range(eye_nodes.size()):
-		eye_nodes[i].transform = Transform3D(head_t.basis,head_t*eye_centers[i])
+	if is_instance_valid(head_accessories):
+		head_accessories.transform = head_t
 	for i in range(2):
 		var side: float = -1.0 if i==0 else 1.0
 		var x: Vector3 = Vector3.RIGHT*side

@@ -12,6 +12,17 @@ func _run() -> void:
 		quit(1)
 		return
 	var model = a.anatomical_model
+	for style in range(11):
+		model.set_hairstyle(style)
+		if model.head_accessories.hair.visible != (style > 0):
+			push_error("Hairstyle visibility mismatch: "+str(style))
+			quit(6)
+			return
+		if style > 0 and model.head_accessories.hair.mesh == null:
+			push_error("Missing hairstyle mesh: "+str(style))
+			quit(7)
+			return
+	model.set_hairstyle(2)
 	if model.rig.get_bone_count() != 44:
 		push_error("Finger rig not loaded.")
 		quit(2)

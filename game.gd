@@ -3,6 +3,7 @@ signal return_to_menu
 
 const Yard = preload("res://yard.gd")
 const Athlete = preload("res://athlete.gd")
+const HeadAccessories = preload("res://head_accessories.gd")
 const Progression = preload("res://progression.gd")
 const WorkoutPerformance = preload("res://performance.gd")
 const Balance = preload("res://training_balance.gd")
@@ -147,6 +148,16 @@ var exercise_buttons: Array[Button] = []
 var minus: Button
 var plus: Button
 var hud_timer := 0.0
+var hairstyle: int = 2
+var wardrobe_open: bool = false
+var wardrobe_selection: int = 2
+var wardrobe_panel: Control
+var wardrobe_buttons: Array[Button] = []
+var wardrobe_title: Label
+var wardrobe_open_button: Button
+var wardrobe_yaw: float = 0.0
+var wardrobe_zoom: float = 4.2
+var wardrobe_rotation: float = 0.0
 
 func _ready() -> void:
 	load_game()
@@ -155,6 +166,7 @@ func _ready() -> void:
 	athlete = Athlete.new()
 	add_child(athlete)
 	athlete.position = walk_pos
+	athlete.anatomical_model.set_hairstyle(hairstyle)
 	build_hud()
 	refresh_hud()
 	session_ready = is_instance_valid(record_book) and is_instance_valid(status) and is_instance_valid(athlete) and is_instance_valid(yard.camera)
@@ -380,7 +392,7 @@ func station_options() -> Array:
 		_: return []
 
 func start_floor() -> void:
-	if tree_panel.visible or record_book.visible or death_time > 0.0 or slip_time > 0.0:
+	if wardrobe_open or tree_panel.visible or record_book.visible or death_time > 0.0 or slip_time > 0.0:
 		return
 	if mounted:
 		toggle_mount()
@@ -405,6 +417,9 @@ func mount_here() -> void:
 	message = "Занимаешь исходное положение."
 
 func toggle_mount() -> void:
+	if wardrobe_open:
+		close_wardrobe(false)
+		return
 	if tree_panel.visible or record_book.visible or death_time > 0.0 or slip_time > 0.0:
 		return
 	if mounted:
@@ -416,6 +431,9 @@ func toggle_mount() -> void:
 		athlete.rotation = Vector3.ZERO
 		station = -1
 		message = "Отошёл от снаряда."
+		return
+	if locker_near():
+		open_wardrobe()
 		return
 	if scale_active:
 		return
@@ -447,6 +465,8 @@ func walk_step(dt: float) -> void:
 				blocked = true
 		if absf(candidate.x + 3.7) < 0.36 and absf(candidate.z - 0.75) < 0.90:
 			blocked = true
+		if absf(candidate.x-yard.locker_position.x)<0.68 and absf(candidate.z-yard.locker_position.z)<0.42:
+			blocked = true
 		if not blocked:
 			athlete.position = candidate
 		else:
@@ -468,7 +488,7 @@ func walk_step(dt: float) -> void:
 		toast_time = maxf(0.0, toast_time - dt)
 		message = toast
 	else:
-		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (50+25*preview_stage)) if preview_stage >= 0 else ("Весы · твои показатели" if scale_active else ("E — " + ("Турник" if near == 0 else NAMES[near]) if near >= 0 else "WASD — ходьба · F — отжимания · F2 — осмотр тела"))
+		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (50+25*preview_stage)) if preview_stage >= 0 else ("E — шкафчик / причёски" if locker_near() else ("Весы · твои показатели" if scale_active else ("E — " + ("Турник" if near == 0 else NAMES[near]) if near >= 0 else "WASD — ходьба · F — отжимания · F2 — осмотр тела")))
 
 func _physics_process(delta: float) -> void:
 	if not session_ready:
@@ -480,6 +500,19 @@ func _physics_process(delta: float) -> void:
 		return
 	if slip_time > 0.0:
 		slip_step(delta)
+		return
+	if wardrobe_open:
+		var e_wardrobe: bool = Input.is_physical_key_pressed(KEY_E)
+		if e_wardrobe and not last_e:
+			close_wardrobe(false)
+		last_e = e_wardrobe
+		last_f = Input.is_physical_key_pressed(KEY_F)
+		last_f2 = Input.is_physical_key_pressed(KEY_F2)
+		last_j = Input.is_physical_key_pressed(KEY_J)
+		last_t = Input.is_physical_key_pressed(KEY_T)
+		if wardrobe_open:
+			athlete.walk(delta,0.0,growth)
+			recover_step(delta)
 		return
 	var j := Input.is_physical_key_pressed(KEY_J)
 	if j and not last_j and not mounted:
@@ -511,6 +544,8 @@ func _physics_process(delta: float) -> void:
 	if e and not last_e:
 		toggle_mount()
 	last_e = e
+	if wardrobe_open:
+		return
 	var effort := Input.is_physical_key_pressed(KEY_SPACE) or effort_touch
 	var control := Input.is_physical_key_pressed(KEY_SHIFT) or control_touch
 	var tap := control and not previous_control
@@ -801,7 +836,7 @@ func reset_set() -> void:
 	credited_hold = 0.0
 
 func rest() -> void:
-	if tree_panel.visible or record_book.visible or death_time > 0.0 or slip_time > 0.0:
+	if wardrobe_open or tree_panel.visible or record_book.visible or death_time > 0.0 or slip_time > 0.0:
 		return
 	if mounted:
 		toggle_mount()
@@ -850,7 +885,7 @@ func change_weight(direction: int) -> void:
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 5, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
+	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 6, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -867,6 +902,9 @@ func load_game() -> void:
 			records = data.get("records", {})
 		total_training = float(data.get("training", 0.0))
 		deaths = int(data.get("deaths", 0))
+		var saved_style: Variant = data.get("hairstyle",2)
+		if saved_style is int or (saved_style is float and is_finite(float(saved_style))):
+			hairstyle = clampi(int(saved_style),0,HeadAccessories.STYLE_NAMES.size()-1)
 		# Migrate existing athletes from their actual strength/endurance.
 		var old_pull_gain := maxf(0.0, minf(float(strength[0]) - 32.0, float(strength[3]) - 30.0))
 		var old_push_gain := maxf(0.0, minf(float(strength[1]) - 30.0, float(strength[4]) - 28.0))
@@ -894,6 +932,9 @@ func load_game() -> void:
 				records[str(key) + ":0"] = records[key]
 
 func leave_to_menu() -> void:
+	if wardrobe_open:
+		close_wardrobe(false)
+		return
 	if returning_to_menu:
 		return
 	finish_set()
@@ -908,7 +949,9 @@ func _input(event: InputEvent) -> void:
 	if not session_ready:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		if record_book.visible:
+		if wardrobe_open:
+			close_wardrobe(false)
+		elif record_book.visible:
 			record_book.hide()
 		elif tree_panel.visible:
 			tree_panel.hide()
@@ -1051,6 +1094,7 @@ func build_hud() -> void:
 	free_controls = free_row
 	floor_button = button(free_row, "Отжимания [F]", start_floor)
 	rest_button = button(free_row, "Отдых", rest)
+	wardrobe_open_button = button(free_row,"Шкафчик [E]",open_wardrobe)
 	var tree_button := button(free_row, "Прогресс [T]", toggle_tree)
 	var book_button := button(free_row, "Дневник [J]", toggle_record_book)
 	var menu_button := button(free_row, "Меню [Esc]", leave_to_menu)
@@ -1059,13 +1103,14 @@ func build_hud() -> void:
 	tree_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	floor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label(bottom, "Слот %02d · WASD · E — снаряд · F — отжимания · Esc — меню" % (slot_index + 1), 12)
+	label(bottom, "Слот %02d · WASD · E — снаряд / шкафчик · F — отжимания · Esc — меню" % (slot_index + 1), 12)
+	build_wardrobe(root)
 	build_tree(root)
 	record_book = RecordBook.new()
 	root.add_child(record_book)
 
 func toggle_record_book() -> void:
-	if mounted or death_time > 0.0 or slip_time > 0.0:
+	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0:
 		return
 	if record_book.visible:
 		record_book.hide()
@@ -1090,7 +1135,7 @@ func build_tree(root: Control) -> void:
 	tree_panel.hide()
 
 func toggle_tree() -> void:
-	if mounted or death_time > 0.0 or slip_time > 0.0:
+	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0:
 		return
 	if record_book.visible:
 		record_book.hide()
@@ -1144,12 +1189,15 @@ func refresh_hud() -> void:
 	var tempo := " · Подъём: %.2f с" % last_ascent_time if last_ascent_time > 0.0 else ""
 	motion_label.text = grip_text + " · Взрывной запас: %.0f%%" % (100.0 - power_fatigue) + tempo
 	rest_button.text = "Прервать отдых" if resting else "Отдых"
-	hint.text = HINTS[exercise] if mounted else "F2 — осмотр тела. E — снаряд. J — дневник. T — прогресс."
+	hint.text = HINTS[exercise] if mounted else "F2 — осмотр тела. E — снаряд / шкафчик. J — дневник. T — прогресс."
 	goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
 	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [50+25*preview_stage,body_mass()]) if preview_stage >= 0 else ("178 см  /  %.1f кг\nПадения: %d" % [body_mass(), deaths])
 	preview_button.text = "Следующая стадия [F2]" if preview_stage >= 0 else "Осмотр 50 / 75 / 100 кг [F2]"
-	left_panel.visible = mounted and death_time <= 0.0
-	right_panel.visible = scale_active and not mounted and death_time <= 0.0
+	left_panel.visible = mounted and death_time <= 0.0 and not wardrobe_open
+	bottom_panel.visible = not wardrobe_open
+	wardrobe_panel.visible = wardrobe_open
+	wardrobe_open_button.visible = not mounted and locker_near() and not wardrobe_open
+	right_panel.visible = scale_active and not mounted and death_time <= 0.0 and not wardrobe_open
 	counter.visible = mounted
 	effort_controls.visible = mounted and death_time <= 0.0
 	free_controls.visible = not mounted and death_time <= 0.0 and slip_time <= 0.0
@@ -1276,8 +1324,90 @@ func slip_step(dt: float) -> void:
 	refresh_hud()
 
 func toggle_model_preview() -> void:
-	if not mounted and death_time <= 0.0 and slip_time <= 0.0:
+	if not wardrobe_open and not mounted and death_time <= 0.0 and slip_time <= 0.0:
 		preview_stage = (preview_stage + 2) % 4 - 1
 		if preview_stage >= 0:
 			athlete.rotation.y = yard.yaw + PI
 		refresh_hud()
+
+func locker_near() -> bool:
+	return is_instance_valid(yard) and is_instance_valid(athlete) and athlete.position.distance_to(yard.locker_position+Vector3(0,0,-0.65)) < 1.05
+
+func build_wardrobe(root: Control) -> void:
+	var menu: VBoxContainer = panel(root,Vector4(0,0.5,0,0.5),Vector4(18,-290,315,290))
+	wardrobe_panel = menu.get_parent() as Control
+	label(menu,"ШКАФЧИК",23)
+	label(menu,"ВНЕШНОСТЬ  /  ПРИЧЁСКА",12)
+	wardrobe_title = label(menu,"",18)
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation",6)
+	grid.add_theme_constant_override("v_separation",6)
+	menu.add_child(grid)
+	for i in range(HeadAccessories.STYLE_NAMES.size()):
+		var b: Button = button(grid,str(HeadAccessories.STYLE_NAMES[i]),select_hairstyle.bind(i))
+		b.custom_minimum_size = Vector2(123,44)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.toggle_mode = true
+		wardrobe_buttons.append(b)
+	label(menu,"ПКМ — повернуть камеру\nКолесо — приблизить лицо",13)
+	button(menu,"Сохранить причёску",close_wardrobe.bind(true))
+	button(menu,"Отмена [Esc]",close_wardrobe.bind(false))
+	label(menu,"Все варианты доступны бесплатно. Прогресс тренировок не меняется.",12)
+	wardrobe_panel.visible = false
+
+func open_wardrobe() -> void:
+	if wardrobe_open or mounted or tree_panel.visible or record_book.visible or death_time>0.0 or slip_time>0.0 or not locker_near():
+		return
+	if not athlete.anatomical_model.loaded:
+		message = "Модель персонажа не загружена."
+		return
+	wardrobe_open = true
+	resting = false
+	wardrobe_selection = hairstyle
+	preview_stage = -1
+	wardrobe_yaw = yard.yaw
+	wardrobe_zoom = yard.zoom
+	wardrobe_rotation = athlete.rotation.y
+	athlete.rotation = Vector3.ZERO
+	yard.locker_view = true
+	yard.yaw = PI
+	yard.zoom = 0.80
+	yard.target = athlete.position+Vector3(0,1.68,-0.05)
+	yard.focus = yard.target
+	athlete.walk(0.0,0.0,growth)
+	select_hairstyle(hairstyle)
+	refresh_hud()
+
+func select_hairstyle(value: int) -> void:
+	if not wardrobe_open:
+		return
+	wardrobe_selection = clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
+	athlete.anatomical_model.set_hairstyle(wardrobe_selection)
+	wardrobe_title.text = "%02d / %s" % [wardrobe_selection,str(HeadAccessories.STYLE_NAMES[wardrobe_selection])]
+	for i in range(wardrobe_buttons.size()):
+		wardrobe_buttons[i].set_pressed_no_signal(i==wardrobe_selection)
+
+func close_wardrobe(apply: bool) -> void:
+	if not wardrobe_open:
+		return
+	if apply:
+		var previous_style: int = hairstyle
+		hairstyle = wardrobe_selection
+		if not save_game():
+			hairstyle = previous_style
+			wardrobe_title.text = "Ошибка сохранения. Повтори попытку."
+			return
+		toast = "Причёска сохранена: "+str(HeadAccessories.STYLE_NAMES[hairstyle])
+	else:
+		toast = "Примерка отменена."
+	athlete.anatomical_model.set_hairstyle(hairstyle)
+	wardrobe_open = false
+	yard.locker_view = false
+	yard.yaw = wardrobe_yaw
+	yard.zoom = wardrobe_zoom
+	athlete.rotation.y = wardrobe_rotation
+	yard.target = athlete.position+Vector3(0,1.14,0)
+	toast_time = 2.4
+	message = toast
+	refresh_hud()
