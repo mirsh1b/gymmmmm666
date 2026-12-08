@@ -22,6 +22,7 @@ var hang_plates: Array[MeshInstance3D] = []
 var chain: MeshInstance3D
 var weight_label: Label3D
 var walk_phase := 0.0
+var gait_phase_error: float = 0.0
 var idle_clock: float = 0.0
 const WALK_SPEED: float = 2.6
 const RUN_SPEED: float = 3.9
@@ -295,6 +296,39 @@ static func locomotion_speed(current: float, desired: float, dt: float) -> float
 		rate = (1.65+2.35*smoothstep(0.0,2.4,gap))*(0.60+0.40*smoothstep(0.0,0.65,gap))
 	return move_toward(current,desired,maxf(0.0,dt)*rate)
 
+# Remote snapshots update a phase error, not the pose itself.
+func synchronize_gait_phase(phase: float, immediate: bool = false) -> void:
+	if not is_finite(phase):
+		return
+	if immediate:
+		walk_phase = fposmod(phase,1.0)
+		gait_phase_error = 0.0
+	else:
+		gait_phase_error = wrapf(phase-walk_phase,-0.5,0.5)
+
+# Cross-sections measured from torso-weighted vertices of all anatomy morphs.
+# X radius, front depth, back depth; rows from pelvis to shoulders.
+const ARM_TORSO_SLIM = [Vector3(0.120,0.111,0.055),Vector3(0.149,0.106,0.055),Vector3(0.132,0.109,0.031),Vector3(0.133,0.140,0.046),Vector3(0.139,0.148,0.061),Vector3(0.149,0.146,0.070),Vector3(0.149,0.132,0.071)]
+const ARM_TORSO_MID = [Vector3(0.152,0.129,0.085),Vector3(0.153,0.142,0.076),Vector3(0.143,0.144,0.055),Vector3(0.168,0.152,0.081),Vector3(0.201,0.171,0.097),Vector3(0.206,0.178,0.101),Vector3(0.177,0.176,0.102)]
+const ARM_TORSO_FULL = [Vector3(0.152,0.136,0.094),Vector3(0.153,0.154,0.085),Vector3(0.148,0.159,0.067),Vector3(0.208,0.172,0.109),Vector3(0.254,0.200,0.126),Vector3(0.244,0.218,0.126),Vector3(0.205,0.218,0.127)]
+
+func run_arm_clearance(point: Vector3, shoulder: Vector3, up: Vector3, right: Vector3, back: Vector3, side: float, growth: float, radius: float) -> float:
+	var delta: Vector3 = point-shoulder
+	var height: float = delta.dot(up)+0.475
+	if height<0.0 or height>0.46:
+		return 0.0
+	var h: float = clampf(height/0.075,0.0,6.0)
+	var i: int = mini(int(h),5)
+	var slim: Vector3 = ARM_TORSO_SLIM[i].lerp(ARM_TORSO_SLIM[i+1],h-float(i))
+	var mid: Vector3 = ARM_TORSO_MID[i].lerp(ARM_TORSO_MID[i+1],h-float(i))
+	var full: Vector3 = ARM_TORSO_FULL[i].lerp(ARM_TORSO_FULL[i+1],h-float(i))
+	var size: Vector3 = slim.lerp(mid,growth*2.0) if growth<0.5 else mid.lerp(full,growth*2.0-1.0)
+	var z: float = delta.dot(back)
+	var depth: float = (size.y if z<0.0 else size.z)+radius
+	var ratio: float = clampf(absf(z)/depth,0.0,1.0)
+	var edge: float = (size.x+radius)*sqrt(maxf(0.0,1.0-ratio*ratio))
+	return maxf(0.0,edge-delta.dot(right)*side) if ratio<1.0 else 0.0
+
 func walk(dt: float, speed: float, muscles: Array) -> void:
 	if motion_mode != -1:
 		turn_motion.reset()
@@ -370,8 +404,12 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var stance: float = lerpf(lerpf(0.67,0.57,amount),RunCapture.STANCE,running)
 	var half_stride: float = gait_speed*cycle*stance*0.5
 	if dt>0.0 and gait_speed>0.01:
-		walk_phase = fposmod(walk_phase+dt/cycle*smoothstep(0.0,0.85,gait_speed),1.0)
+		var advance: float = dt/cycle*smoothstep(0.0,0.85,gait_speed)
+		var correction: float = clampf(gait_phase_error*(1.0-exp(-dt*5.0)),-advance*0.28,advance*0.28)
+		walk_phase = fposmod(walk_phase+advance+correction,1.0)
+		gait_phase_error -= correction
 	elif gait_speed<=0.01:
+		gait_phase_error = 0.0
 		planted = [false,false]
 		gait_was_support = [false,false]
 		swing_offsets = [Vector3.ZERO,Vector3.ZERO]
@@ -418,6 +456,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var arm_poles: Array = []
 	var hand_axes: Array = []
 	var hand_palms: Array = []
+	var hand_curls: Array = []
+	var shoulder_offsets: Array = []
 	for n in range(2):
 		var side: float = -1.0 if n==0 else 1.0
 		var phase: float = fposmod(walk_phase+float(n)*0.5,1.0)
@@ -557,9 +597,23 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var upper: Vector3 = (-up*cos(swing_angle)+chest_back*sin(swing_angle)+chest_right*side*flare).normalized()
 		var lower_lateral: float = lerpf(-0.055,RunCapture.arm_channel(recorded_phase-0.024,n,3),running)
 		var lower: Vector3 = (-up*cos(swing_angle-elbow_flex)+chest_back*sin(swing_angle-elbow_flex)+chest_right*side*lower_lateral).normalized()
-		var socket: Vector3 = shoulder+chest_right*side*shoulder_width
+		# A small scapular glide accompanies the upper-arm drive.
+		var glide: Vector3 = (chest_back*sin(swing_angle)*0.018+up*0.004*cos(ph-0.4))*running
+		shoulder_offsets.append(glide)
+		var socket: Vector3 = shoulder+chest_right*side*shoulder_width+glide
 		var elbow: Vector3 = socket+upper*upper_arm
 		var wrist: Vector3 = elbow+lower*forearm
+		# Adapt to wide lats/pecs instead of intersecting a muscular chest.
+		if running>0.001:
+			var torso_growth: float = clampf(maxf(float(muscles[0]),maxf(float(muscles[1]),float(muscles[5]))),0.0,1.0)
+			var radius: float = 0.030+0.012*maxf(float(muscles[3]),float(muscles[4]))
+			var push: float = 0.0
+			for i in range(1,5):
+				var t: float = float(i)/4.0
+				push = maxf(push,run_arm_clearance(elbow.lerp(wrist,t),shoulder,up,chest_right,chest_back,side,torso_growth,radius))
+			push = maxf(push,run_arm_clearance(wrist+lower*hand_length*0.55,shoulder,up,chest_right,chest_back,side,torso_growth,0.040))
+			lower = (lower+chest_right*side*minf(0.32,push/maxf(forearm,0.01))*running).normalized()
+			wrist = elbow+lower*forearm
 		# The relaxed hand follows the forearm, then trails it slightly at
 		# each reversal. Bounded flexion avoids the rigid right-angle wrist.
 		var wrist_lag: float = -0.075*cos(ph-0.75)*running
@@ -569,10 +623,11 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		# Small pronation/supination, always with the palm mostly inward.
 		palm = palm.rotated(axis,side*running*(0.14+0.12*sin(ph-0.52)))
 		hand_palms.append(palm)
+		hand_curls.append(lerpf(0.14,0.29+0.045*sin(ph-0.65)+0.045*launch,running))
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
-	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_turn*0.015-float(pivot.get("lag",0.0))*0.40,-0.16,0.16)}
+	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_turn*0.015-float(pivot.get("lag",0.0))*0.40,-0.16,0.16)}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
 	var ex: int = -1
 	var contact: float = 0.0

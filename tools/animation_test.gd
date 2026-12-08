@@ -110,6 +110,7 @@ func _run() -> void:
 			var bend_max: float = -1.0
 			var max_wrist_bend: float = 0.0
 			var min_hand_clearance: float = INF
+			var largest_arm_step: float = 0.0
 			var twist_correlation: float = 0.0
 			var relative_twist_correlation: float = 0.0
 			var relative_twist_min: float = INF
@@ -150,6 +151,8 @@ func _run() -> void:
 					largest_pelvis_step = maxf(largest_pelvis_step,absf(hip.y-prior_pelvis.y))
 					for bone in range(14):
 						var angle: float = model.rig.get_bone_pose_rotation(bone).angle_to(prior_rotations[bone])
+						if bone in [2,3,4,8,9,10]:
+							largest_arm_step=maxf(largest_arm_step,angle)
 						if angle>largest_rotation_step:
 							largest_rotation_step=angle
 							largest_rotation_bone=bone
@@ -217,6 +220,8 @@ func _run() -> void:
 				check(bend_max-bend_min>0.20,"Running elbow locked at one angle")
 				check(max_wrist_bend<0.26,"Running wrist bent too far: "+str(max_wrist_bend))
 				check(min_hand_clearance>0.08,"Running hand crosses torso: "+str(min_hand_clearance))
+				check(largest_arm_step<0.45,"Arm rotation discontinuity: "+str(largest_arm_step))
+				print("Arm continuity: ",largest_arm_step," rad per frame")
 				print("Arm review: wrist bend=",max_wrist_bend," side clearance=",min_hand_clearance," elbow range=",bend_min,"..",bend_max)
 	check(max_walk_hip-min_walk_hip<0.145,"Walking pelvis sinks too far: "+str(max_walk_hip-min_walk_hip))
 	check(min_walk_hip>0.78,"Walking pelvis crouches too low: "+str(min_walk_hip))
@@ -273,6 +278,25 @@ func _run() -> void:
 	check(pace<0.001 and a.gait_settle>=0.999,"Braking must return to a stable idle")
 	print("Braking: ",float(first_stop-251)*dt," s, drive=",max_brake)
 	print("Launch: full speed at ",float(first_full+1)*dt," s, drive=",max_launch)
+	# Phase correction must not teleport the visible arms or skip a step.
+	a.position = Vector3.ZERO
+	a.rotation = Vector3.ZERO
+	a.walk(0.0,Athlete.RUN_SPEED,growth)
+	a.synchronize_gait_phase(0.95,true)
+	a.synchronize_gait_phase(0.12)
+	check(is_equal_approx(a.walk_phase,0.95),"Remote packet directly changed the displayed pose")
+	var remote_prior: float = a.walk_phase
+	var initial_error: float = absf(a.gait_phase_error)
+	for frame in range(90):
+		a.position += Vector3.FORWARD*Athlete.RUN_SPEED*dt
+		a.walk(dt,Athlete.RUN_SPEED,growth)
+		var step: float = wrapf(a.walk_phase-remote_prior,-0.5,0.5)
+		check(step>0.0 and step<0.036,"Network phase correction skipped a frame: "+str(step))
+		remote_prior=a.walk_phase
+		check_rig(a)
+		await process_frame
+	check(absf(a.gait_phase_error)<initial_error*0.05,"Network phase does not converge")
+	print("Remote gait phase residual: ",a.gait_phase_error)
 	# Actual turning and deceleration rather than stationary walk sampling.
 	a.position = Vector3.ZERO
 	a.rotation = Vector3.ZERO
