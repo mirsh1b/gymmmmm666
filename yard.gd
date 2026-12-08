@@ -4,6 +4,8 @@ var camera: Camera3D
 var yaw := 0.62
 var target := Vector3(0, 1.65, 0)
 var focus := Vector3(0, 1.65, 0)
+var rack_bar: Node3D
+var zoom := 4.2
 
 func material(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -51,7 +53,7 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	add_child(sun)
 	box_at(Vector3(0, -0.12, 0), Vector3(30, 0.22, 30), Color("#697d66"))
-	box_at(Vector3(0, 0.005, 0.8), Vector3(6, 0.04, 5.7), Color("#414a49"))
+	box_at(Vector3(0, 0.005, 0.8), Vector3(11, 0.04, 6.7), Color("#414a49"))
 	for i in range(-3, 4):
 		box_at(Vector3(i, 0.031, 0.8), Vector3(0.012, 0.006, 5.7), Color("#535e5a"))
 	for i in range(-2, 4):
@@ -66,6 +68,41 @@ func _ready() -> void:
 		for z in [-0.8, 0.9]:
 			tube(Vector3(x, 0, z), Vector3(x, 1.2, z), 0.055, posts)
 		tube(Vector3(x, 1.2, -0.8), Vector3(x, 1.2, 0.9), 0.035, steel)
+	# Bench station, centred at (-3.7, 0, 0.6).
+	var bench := Vector3(-3.7, 0, 0.6)
+	box_at(bench + Vector3(0, 0.46, 0.15), Vector3(0.36, 0.12, 1.58), Color("#27353f"))
+	for z in [-0.48, 0.75]:
+		box_at(bench + Vector3(0, 0.22, z), Vector3(0.10, 0.44, 0.12), posts)
+		box_at(bench + Vector3(0, 0.045, z), Vector3(0.62, 0.09, 0.13), posts)
+	for x in [-0.76, 0.76]:
+		tube(bench + Vector3(x, 0, -0.42), bench + Vector3(x, 1.57, -0.42), 0.055, posts)
+		box_at(bench + Vector3(x, 1.48, -0.36), Vector3(0.15, 0.08, 0.20), steel)
+	rack_bar = Node3D.new()
+	add_child(rack_bar)
+	rack_bar.position = bench + Vector3(0, 1.54, -0.36)
+	var rod := MeshInstance3D.new()
+	var rod_mesh := CylinderMesh.new()
+	rod_mesh.top_radius = 0.016
+	rod_mesh.bottom_radius = 0.016
+	rod_mesh.height = 2.15
+	rod.mesh = rod_mesh
+	rod.rotation_degrees.z = 90
+	rod.material_override = material(Color("#cbd2d5"))
+	rack_bar.add_child(rod)
+	for sign_value in [-1, 1]:
+		var plate := MeshInstance3D.new()
+		var cylinder := CylinderMesh.new()
+		cylinder.top_radius = 0.20
+		cylinder.bottom_radius = 0.20
+		cylinder.height = 0.09
+		plate.mesh = cylinder
+		plate.rotation_degrees.z = 90
+		plate.position.x = sign_value * 0.94
+		plate.material_override = material(Color("#30383d"))
+		rack_bar.add_child(plate)
+	station_label("ТУРНИК", Vector3(0, 3.02, 0))
+	station_label("БРУСЬЯ", Vector3(2.75, 1.85, 0))
+	station_label("ЖИМ ЛЁЖА", bench + Vector3(0, 1.95, -0.4))
 	# Courtyard fence and distant apartment buildings.
 	for i in range(-8, 9):
 		tube(Vector3(i, 0, -3.8), Vector3(i, 1.35, -3.8), 0.025, Color("#6a807c"))
@@ -98,10 +135,31 @@ func _process(delta: float) -> void:
 
 func _update_camera(blend: float) -> void:
 	focus = focus.lerp(target, blend)
-	var offset := Vector3(sin(yaw) * 4.9, 1.65, cos(yaw) * 4.9)
+	var offset := Vector3(sin(yaw) * zoom, 1.45, cos(yaw) * zoom)
 	camera.position = focus + offset
 	camera.look_at(focus, Vector3.UP)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		yaw = wrapf(yaw - event.relative.x * 0.007, -PI, PI)
+
+func station_label(value: String, p: Vector3) -> void:
+	var l := Label3D.new()
+	l.text = value
+	l.font_size = 40
+	l.pixel_size = 0.006
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.modulate = Color("#fff1c9")
+	l.outline_size = 8
+	add_child(l)
+	l.position = p
+
+func set_bench_active(value: bool) -> void:
+	rack_bar.visible = not value
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom = maxf(2.5, zoom - 0.4)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom = minf(6.5, zoom + 0.4)
