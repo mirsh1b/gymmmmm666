@@ -132,7 +132,7 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	vec3 p=vec3(abs(source.x),source.y,source.z);
 	float x=p.x,y=p.y,z=p.z;
 	float front=1.0-smoothstep(-0.075,-0.012,z);
-	float rear=smoothstep(0.018,0.082,z);
+	float rear=smoothstep(0.004,0.055,z);
 	float trunk=1.0-smoothstep(0.18,0.25,x);
 	float right=smoothstep(-0.012,0.012,source.x);
 	float pec=contour_development(muscle_0.x*muscle_traits.w,growth);
@@ -190,8 +190,10 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float infraspinatus=region_bell(x,0.108,0.057)*region_bell(y,1.352-0.10*x,0.046);
 	float teres_major=region_bell(x,0.160,0.036)*region_bell(y,1.255,0.064);
 	float lower_trap=region_bell(x,0.052+0.18*(y-1.28),0.030)*region_bell(y,1.285,0.105);
+	float rhomboid=region_bell(x,0.080,0.027)*region_bell(y,1.335,0.073);
+	float lat_sweep=region_bell(x,0.157+0.12*(y-1.10),0.058)*region_bell(y,1.165,0.145);
 	float spine_groove=region_bell(x,0.014,0.010)*region_bell(y,1.18,0.15);
-	value+=back_gate*(lat*(0.0122*lat_belly-0.0030*lat_edge+0.0050*scapular+0.0020*teres_major)+trap*(0.0077*trap_belly+0.0065*erector+0.0022*infraspinatus+0.0020*lower_trap-0.0034*region_bell(x,0.0,0.012)-0.0010*spine_groove));
+	value+=back_gate*(lat*(0.0158*lat_belly+0.0032*lat_sweep-0.0038*lat_edge+0.0060*scapular+0.0038*teres_major)+trap*(0.0098*trap_belly+0.0080*erector+0.0038*infraspinatus+0.0030*lower_trap+0.0026*rhomboid-0.0040*region_bell(x,0.0,0.012)-0.0015*spine_groove));
 	// Round deltoid heads wrap over the arm instead of sharing one cap.
 	float cap=region_bell(x,0.225,0.063)*region_bell(y,1.414,0.070)*(1.0-smoothstep(1.48,1.53,y));
 	float delt_split=region_bell(z,-0.032,0.014)+0.8*region_bell(z,0.023,0.015);
