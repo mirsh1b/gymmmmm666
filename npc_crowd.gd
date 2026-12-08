@@ -11,6 +11,7 @@ var traffic: Array[Vector3] = []
 var player_notice: Dictionary = {}
 const Layout = preload("res://station_layout.gd")
 const Remote = preload("res://remote_athlete.gd")
+const AthleteWalkStyle = preload("res://walk_style.gd")
 const DistrictPopulation = preload("res://district_population.gd")
 const District = preload("res://district_map.gd")
 const COUNT = DistrictPopulation.COUNT
@@ -1051,6 +1052,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			var actor := Remote.new()
 			add_child(actor)
 			actor.npc_identity=i
+			actor.actor.set_walk_style(AthleteWalkStyle.npc_style(i),i)
 			actor.actor.idle_clock=float(i)*1.71
 			actors.append(actor)
 		var p: Dictionary = ps[i]

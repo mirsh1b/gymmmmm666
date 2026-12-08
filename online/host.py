@@ -244,10 +244,10 @@ def clean_motion(value: object) -> dict:
     if not isinstance(value, dict):
         return {}
     result = {}
-    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("walk_phase", 0, 1), ("idle_clock", 0, 60)):
+    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("walk_phase", 0, 1), ("idle_clock", 0, 60), ("walk_style", 0, 7)):
         v = value.get(key)
         if number(v, low, high):
-            result[key] = v
+            result[key] = int(v) if key == "walk_style" else v
     return result
 
 
