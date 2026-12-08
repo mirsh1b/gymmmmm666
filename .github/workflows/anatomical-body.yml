@@ -1,0 +1,63 @@
+name: Anatomical body regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '**.gd'
+      - 'assets/body/**'
+      - '.github/workflows/anatomical-body.yml'
+permissions:
+  contents: read
+jobs:
+  anatomy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.4.1
+        run: |
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          echo /tmp/godot >> "$GITHUB_PATH"
+      - name: Direct script compilation
+        run: |
+          set +e
+          failed=0
+          for script in anatomical_physique body_model athlete game startup npc_training npc_crowd arena_wire arena_director; do
+            echo "CHECK_SCRIPT $script"
+            timeout 30s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --check-only --script "res://$script.gd" > "/tmp/$script.log" 2>&1
+            if [ $? -ne 0 ]; then failed=1; fi
+            cat "/tmp/$script.log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:' "/tmp/$script.log"; then failed=1; fi
+          done
+          exit "$failed"
+      - name: Import
+        run: |
+          set -o pipefail
+          Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
+      - name: Anatomy and shared-mesh regressions
+        run: |
+          set -o pipefail
+          for script in anatomical_body_test optimization_test; do
+            timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$script.log"; then exit 1; fi
+          done
+      - name: Render real Godot anatomy images
+        run: |
+          set -o pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+          mkdir -p anatomy-preview
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --resolution 1200x720 --script res://tools/anatomical_body_render.gd 2>&1 | tee /tmp/anatomy-render.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/anatomy-render.log; then exit 1; fi
+          test -s anatomy-preview/tones.png
+          test -s anatomy-preview/pullup.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: anatomical-body-preview
+          path: anatomy-preview/
+          if-no-files-found: ignore
