@@ -3,6 +3,8 @@ signal return_to_menu
 
 const Yard = preload("res://yard.gd")
 const YardAudio = preload("res://yard_audio.gd")
+const OnlineClient = preload("res://online_client.gd")
+const RemoteAthlete = preload("res://remote_athlete.gd")
 const Athlete = preload("res://athlete.gd")
 const HeadAccessories = preload("res://head_accessories.gd")
 const Progression = preload("res://progression.gd")
@@ -33,6 +35,11 @@ var slot_index := -1
 var save_store: SaveSlots = SaveSlots.new()
 var returning_to_menu := false
 var session_ready := false
+var online_connection: OnlineClient
+var remote_players: Dictionary = {}
+var online_label: Label
+var net_timer := 0.0
+var net_walk_speed := 0.0
 
 var strength: Array = [32.0, 30.0, 28.0, 30.0, 28.0, 30.0]
 var endurance: Array = [32.0, 42.0, 32.0, 32.0, 42.0, 26.0]
@@ -169,6 +176,8 @@ func _ready() -> void:
 	add_child(yard)
 	athlete = Athlete.new()
 	add_child(athlete)
+	if is_instance_valid(online_connection) and online_connection.role == "guest":
+		walk_pos.x = 1.6
 	athlete.position = walk_pos
 	athlete.anatomical_model.set_hairstyle(hairstyle)
 	courtyard_audio = YardAudio.new()
@@ -481,6 +490,7 @@ func walk_step(dt: float) -> void:
 		else:
 			speed = 0.0
 		athlete.rotation.y = lerp_angle(athlete.rotation.y, atan2(-direction.x, -direction.z), minf(dt * 14.0, 1.0))
+	net_walk_speed = speed
 	if speed > 0.0:
 		preview_stage = -1
 	var display_growth: Array = growth
@@ -500,6 +510,42 @@ func walk_step(dt: float) -> void:
 		message = toast
 	else:
 		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (50+25*preview_stage)) if preview_stage >= 0 else ("E — шкафчик / причёски" if locker_near() else ("Весы · твои показатели" if scale_active else ("E — " + ("Турник" if near == 0 else NAMES[near]) if near >= 0 else "WASD — ходьба · F — отжимания · F2 — осмотр тела")))
+
+# Network updates stay independent of physics/menu early returns.
+func _process(delta: float) -> void:
+	if not session_ready or not is_instance_valid(online_connection):
+		return
+	if is_instance_valid(online_label):
+		online_label.text = ("ОНЛАЙН • %d/2 • Единый двор" % online_connection.count) if online_connection.ready_online else online_connection.status
+	net_timer += delta
+	if net_timer < 0.085:
+		return
+	net_timer = 0.0
+	for id in remote_players.keys():
+		if not online_connection.players.has(id) or not online_connection.ready_online:
+			remote_players[id].queue_free()
+			remote_players.erase(id)
+	if not online_connection.ready_online:
+		return
+	for id in online_connection.players:
+		if id == online_connection.role:
+			continue
+		if not remote_players.has(id):
+			var remote := RemoteAthlete.new()
+			add_child(remote)
+			remote_players[id] = remote
+		remote_players[id].set_snapshot(online_connection.players[id], str(id))
+	var p := athlete.position
+	var airborne := -1.0
+	if exercise in [7,8] and trick_phase == 1 and mounted:
+		airborne = clampf(trick_time / trick_duration(), 0.0, 1.0)
+	var walking := net_walk_speed if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and death_time <= 0.0 and slip_time <= 0.0 else 0.0
+	online_connection.send({"type": "state", "state": [
+		p.x, p.y, p.z, wrapf(athlete.rotation.y, -PI, PI), int(mounted), exercise,
+		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
+		mass, grip, int(bench_failed), clampf(mount_blend, 0.0, 1.0), growth,
+		hairstyle, airborne, walking, reps, hold_time
+	]})
 
 func _physics_process(delta: float) -> void:
 	if not session_ready:
@@ -1153,6 +1199,8 @@ func build_hud() -> void:
 	rest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label(bottom, "Слот %02d · WASD · E — снаряд / шкафчик · F — отжимания · Esc — меню" % (slot_index + 1), 12)
 	build_wardrobe(root)
+	if is_instance_valid(online_connection):
+		online_label = label(bottom, "ОНЛАЙН • Подключение", 13)
 	var visual_row := HBoxContainer.new()
 	bottom.add_child(visual_row)
 	camera_button = button(visual_row, "Камера [C]: Авто", cycle_camera)
