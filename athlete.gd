@@ -205,8 +205,8 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	var hand := Vector3(0, 2.65, 0)
 	var hand_width := float([0.31, 0.50, 0.23][grip])
 	if exercise == 1:
-		hip = Vector3(0, 0.20 + p * 0.28, 0.86)
-		shoulder = Vector3(0, 0.23 + p * 0.42, 0.23)
+		hip = Vector3(0, 0.20 + p * 0.19, 0.86)
+		shoulder = Vector3(0, 0.23 + p * 0.34, 0.23)
 		knee = hip.lerp(Vector3(0, 0.10, 1.71), 0.52)
 		ankle = Vector3(0, 0.10, 1.71)
 		head = shoulder + Vector3(0, 0.09, -0.22)
@@ -251,7 +251,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		knee = Vector3(0, 0.47, 0.83)
 		ankle = Vector3(0, 0.09, 0.87)
 		head = Vector3(0, 0.68, -0.35)
-		hand = Vector3(0, 0.83 + p * 0.56, -0.02 - p * 0.12)
+		hand = Vector3(0, 0.83 + p * 0.405, -0.02 - p * 0.10)
 		if failed:
 			hand.y -= 0.09 * (1.0 - p)
 		hand_width = 0.38
