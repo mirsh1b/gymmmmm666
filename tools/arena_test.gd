@@ -84,6 +84,40 @@ func _run() -> void:
 		crowd.evacuate_ring(id)
 	check(not crowd.ring_blocked(stuck_a.pos) and not crowd.ring_blocked(stuck_b.pos),"Both overlapping legacy residents are evacuated")
 	check(Vector3(stuck_a.pos).distance_to(Vector3(stuck_b.pos))>=1.0,"Ring egress assigns distinct positions")
+	# The corners of the square fence are outside the combat disk, but are
+	# still forbidden to walking NPCs.
+	var corner: Vector3=Wire.CENTERS[0]+Vector3(2.9,0,2.9)
+	check(crowd.ring_blocked(corner),"Square fence corner is reserved")
+	check(crowd.ring_segment_blocked(Wire.CENTERS[0]+Vector3(4,0,2.9),corner),"Corner shortcuts are blocked")
+	# Reproduce the reported screenshot: five idle residents piled on one
+	# spot beside the fence, not fighting, not navigating.
+	var pile:=Vector3(-4.5,0,44.5)
+	var saved_agents: Dictionary={}
+	for id in [5,6,7,8,9]:
+		saved_agents[id]=crowd.agents[id].duplicate(true)
+		var resident: Dictionary=crowd.agents[id]
+		resident.pos=pile
+		resident.phase="rest"
+		resident.social_kind=""
+		resident.station=-1
+		resident.seat=-1
+		resident.path=[]
+		resident.erase("arena_ring")
+		resident.erase("arena_fighting")
+	for step in range(8):
+		crowd.repair_arena_crowding()
+	for id in [5,6,7,8,9]:
+		check(not crowd.ring_blocked(crowd.agents[id].pos),"Separated residents remain outside fence")
+		check(not g.walk_blocked(crowd.agents[id].pos),"Separated residents remain on clear ground")
+		for other in [5,6,7,8,9]:
+			if other>id:
+				check(Vector3(crowd.agents[id].pos).distance_to(Vector3(crowd.agents[other].pos))>=0.72,"Idle NPC pile separates")
+	var alternative: Variant=crowd.arena_free_destination(10,Vector3(crowd.agents[5].pos))
+	check(alternative!=null,"Occupied leisure target finds another destination")
+	if alternative!=null:
+		check(crowd.arena_gap(10,alternative,true)>=0.85,"Alternative goal has a unique space")
+	for id in saved_agents:
+		crowd.agents[id]=saved_agents[id]
 	check(g.arena.request("npc",[10,10])==-1 and g.arena.request("npc",[-1,11])==-1,"Invalid and duplicate fighters rejected")
 	check(g.combat.start(0,"practice"),"player on ring one")
 	var slot: int=g.arena.request("npc",[10,11])

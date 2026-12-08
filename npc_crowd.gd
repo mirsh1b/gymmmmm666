@@ -19,6 +19,8 @@ const GangBattle=preload("res://gang_battle.gd")
 var human_points: Dictionary = {}
 var notice_clock := 0.0
 var traffic_clock := 0.0
+var arena_spacing_clock := 0.0
+const ARENA_BODY_GAP := 0.85
 var traffic: Array[Vector3] = []
 var player_notice: Dictionary = {}
 const Layout = preload("res://station_layout.gd")
@@ -501,6 +503,11 @@ func player_event(kind: String,point: Vector3,id: int=-1,ex: int=0,kg: float=0.0
 func social_route(i: int,destination: Vector3,kind: String,duration: float) -> bool:
 	var a: Dictionary=agents[i]
 	destination=safe_destination(destination)
+	# Unreserved leisure goals must not reuse occupied arena tiles.
+	if arena_nearby(destination) and kind in ["stroll","patrol","water","lookaround","arena_watch","shadowbox","coach","spectate"]:
+		var available: Variant=arena_free_destination(i,destination)
+		if available==null: return false
+		destination=available
 	var points: Array=route(a.pos,destination)
 	if points.is_empty():
 		return false
@@ -1058,7 +1065,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 		else:
 			pos=pos.move_toward(goal,budget)
 			budget=0.0
-	if i<traffic.size() and remaining>1.1 and not points.is_empty() and is_instance_valid(owner_game):
+	if i<traffic.size() and (remaining>1.1 or (arena_nearby(pos) and remaining>0.25 and int(a.get("seat",-1))<0)) and not points.is_empty() and is_instance_valid(owner_game):
 		var adjusted:=pos+traffic[i]*dt
 		if not owner_game.walk_blocked(adjusted) and not ring_segment_blocked(pos,adjusted) and clear_view(pos,adjusted):
 			pos=adjusted
@@ -1137,22 +1144,131 @@ func cell(p: Vector3) -> Vector2i:
 
 # These are NPC-only obstacles; the player and ArenaDirector's live
 # fighters use their original movement and the public arena stays accessible.
+# The combat disk is smaller than the actual square 6.4 m fence.
+# NPCs must remain outside the entire enclosure, including its corners.
 static func ring_blocked(p: Vector3,radius: float=RING_CLEARANCE) -> bool:
+	var half:=radius+0.60
 	for center in ArenaWire.CENTERS:
-		if Vector2(p.x-center.x,p.z-center.z).length_squared()<radius*radius:
+		if absf(p.x-center.x)<half and absf(p.z-center.z)<half:
 			return true
 	return false
 
 static func ring_segment_blocked(from: Vector3,to: Vector3) -> bool:
 	var a:=Vector2(from.x,from.z)
-	var b:=Vector2(to.x,to.z)
-	var d:=b-a
+	var delta:=Vector2(to.x-from.x,to.z-from.z)
+	var half:=RING_CLEARANCE+0.60
+	# Segment / expanded square slab intersection; no corner shortcuts.
 	for center in ArenaWire.CENTERS:
 		var c:=Vector2(center.x,center.z)
-		var nearest:=a+d*clampf((c-a).dot(d)/maxf(d.length_squared(),0.000001),0.0,1.0)
-		if nearest.distance_squared_to(c)<RING_CLEARANCE*RING_CLEARANCE:
+		var lo:=0.0
+		var hi:=1.0
+		var intersects:=true
+		for axis in range(2):
+			if absf(delta[axis])<0.000001:
+				if absf(a[axis]-c[axis])>=half:
+					intersects=false
+					break
+				continue
+			var first: float=(c[axis]-half-a[axis])/delta[axis]
+			var last: float=(c[axis]+half-a[axis])/delta[axis]
+			lo=maxf(lo,minf(first,last))
+			hi=minf(hi,maxf(first,last))
+			if lo>hi:
+				intersects=false
+				break
+		if intersects:
 			return true
 	return false
+
+# Local, authoritative crowd spacing. No physics bodies or extra agents.
+static func arena_nearby(p: Vector3) -> bool:
+	return absf(p.x)<=9.0 and p.z>=38.0 and p.z<=58.0
+
+func arena_pedestrian(i: int) -> bool:
+	var a: Dictionary=agents[i]
+	if bool(a.get("away",false)) or bool(a.get("gang_fighting",false)) or bool(a.get("arena_fighting",false)):
+		return false
+	if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena):
+		if owner_game.arena.npc_slot(i)>=0: return false
+	return true
+
+func arena_gap(i: int,point: Vector3,reserve_goals: bool=false) -> float:
+	var gap:=INF
+	for j in range(agents.size()):
+		if j==i or not arena_pedestrian(j): continue
+		var other: Dictionary=agents[j]
+		gap=minf(gap,Vector2(point.x-Vector3(other.pos).x,point.z-Vector3(other.pos).z).length())
+		if reserve_goals and not other.path.is_empty():
+			var goal: Vector3=other.path[-1]
+			gap=minf(gap,Vector2(point.x-goal.x,point.z-goal.z).length())
+	for human in human_points.values():
+		var p: Vector3=human
+		gap=minf(gap,Vector2(point.x-p.x,point.z-p.z).length())
+	return gap
+
+func arena_free_destination(i: int,desired: Vector3,extra: Array=[]) -> Variant:
+	# Prefer the requested point, then deterministic nearby alternatives.
+	# Check both physical occupants and already assigned destinations.
+	for shell in range(5):
+		for step in range(1 if shell==0 else 16):
+			var angle:=TAU*float((step+i*5)%16)/16.0
+			var candidate:=desired+Vector3(cos(angle),0,sin(angle))*float(shell)*0.45
+			if ring_blocked(candidate,RING_NAV_CLEARANCE) or not cell_available(cell(candidate)) or owner_game.walk_blocked(candidate):
+				continue
+			if arena_gap(i,candidate,true)<ARENA_BODY_GAP: continue
+			var free:=true
+			for point in extra:
+				if candidate.distance_to(Vector3(point))<1.10:
+					free=false
+					break
+			if free: return candidate
+	return null
+
+func arena_spacing_priority(a: Dictionary) -> int:
+	if int(a.get("seat",-1))>=0 or (int(a.get("arena_ring",-1))>=0 and str(a.phase)=="social") or not str(a.get("talk_role","")).is_empty():
+		return 2
+	return 0 if str(a.phase) in ["walk","social_walk"] else 1
+
+func repair_arena_crowding() -> void:
+	if not navigation_ready or not is_instance_valid(owner_game): return
+	# Walkers yield before standing NPCs; seats and conversations yield last.
+	# Only actual close contacts trigger repair, so normal NPC routines are untouched.
+	for priority in range(3):
+		for i in range(agents.size()):
+			var a: Dictionary=agents[i]
+			var pos: Vector3=a.pos
+			if not arena_nearby(pos) or not arena_pedestrian(i) or arena_spacing_priority(a)!=priority:
+				continue
+			if int(a.station)>=0 or str(a.phase) not in ["rest","social","social_walk","walk"]: continue
+			var gap:=arena_gap(i,pos)
+			if gap>=0.72: continue
+			# Do not displace a seated NPC from its bench animation.
+			if int(a.get("seat",-1))>=0 and str(a.social_kind)=="sit": continue
+			# Resolve exact overlaps too; the per-ID angle avoids identical pushes.
+			var found:=false
+			for shell in range(1,7):
+				for step in range(16):
+					var angle:=TAU*float((step+i*5)%16)/16.0
+					var candidate:=pos+Vector3(cos(angle),0,sin(angle))*float(shell)*0.30
+					if ring_blocked(candidate,RING_NAV_CLEARANCE) or not cell_available(cell(candidate)) or owner_game.walk_blocked(candidate):
+						continue
+					if ring_segment_blocked(pos,candidate) or not clear_view(pos,candidate):
+						continue
+					if arena_gap(i,candidate)<ARENA_BODY_GAP: continue
+					# If the assigned endpoint is occupied, do not immediately walk back into it.
+					if not a.path.is_empty() and candidate.distance_to(Vector3(a.path[-1]))<2.0 and arena_gap(i,Vector3(a.path[-1]))<0.72:
+						if int(a.get("arena_ring",-1))>=0:
+							clear_arena_spectator(i)
+						elif str(a.social_kind)!="arena_prepare" and not Events.reserved(self,i) and not Gangs.reserved(self,i) and str(a.social_kind) not in ["chat","chat_wait"]:
+							a.path=[]
+							a.phase="rest"
+							a.social_kind=""
+							a.speed=0.0
+							a.timer=2.0
+					a.pos=candidate
+					found=true
+					break
+				if found: break
 
 func cell_available(id: Vector2i) -> bool:
 	return grid.region.has_point(id) and not grid.is_point_solid(id) and not ring_blocked(Vector3(float(id.x)*0.5,0,float(id.y)*0.5),RING_NAV_CLEARANCE)
@@ -1497,6 +1613,7 @@ func simulate(dt: float, humans: Array) -> void:
 	if traffic_clock>=0.15:
 		traffic_clock=0.0
 		update_traffic()
+	arena_spacing_clock+=dt
 	for i in range(agents.size()):
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
@@ -1661,6 +1778,10 @@ func simulate(dt: float, humans: Array) -> void:
 					"done": finish(i)
 					"failed": start_failure(i,false)
 					"fall": start_failure(i,true)
+
+	if arena_spacing_clock>=0.15:
+		arena_spacing_clock=0.0
+		repair_arena_crowding()
 
 func start_failure(i: int,fall: bool) -> void:
 	var a: Dictionary = agents[i]
