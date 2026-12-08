@@ -283,7 +283,7 @@ func event_for(role: String,kind: String,point: Vector3,id: int=-1,ex: int=0,kg:
 	if float(a.social_cooldown)>0.0 and kind in ["hello","record","fall"]:
 		return
 	a.social_cooldown=12.0 if kind=="hello" else 6.0
-	if str(a.phase) in ["rest","social","walk","social_walk"] and not bool(a.get("challenge",false)) and str(a.social_kind) not in ["sit","chat","chat_wait"]:
+	if str(a.phase) in ["rest","social","walk","social_walk"] and not bool(a.get("challenge",false)) and str(a.social_kind) not in ["sit","chat","chat_wait","argument","arena_prepare"]:
 		a.life.look_left=7.0 if kind=="hello" else 3.0
 		if str(a.phase)=="rest":
 			a.timer=maxf(float(a.timer),float(a.life.look_left))
@@ -422,7 +422,7 @@ func can_chat(i: int) -> bool:
 	var a: Dictionary=agents[i]
 	if world_duel_active() and int(world_duel.id)==i:
 		return false
-	if bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0 or str(a.get("social_kind",""))=="arena_prepare":
+	if bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0 or str(a.get("social_kind","")) in ["arena_prepare","argument"]:
 		return false
 	var available:=str(a.phase)=="rest" or (str(a.phase)=="social" and str(a.social_kind) in ["lookaround","stroll","patrol","breathe"])
 	return available and not bool(a.away) and int(a.station)<0 and float(a.life.look_left)<=0.0 and float(a.speech_left)<=0.0
@@ -661,6 +661,12 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 		a.arena_emote_left=maxf(0.0,float(a.get("arena_emote_left",0.0))-dt)
 		return
 	var kind:=str(a.social_kind)
+	if kind=="argument":
+		var opponent:=int(a.social_target)
+		if opponent>=0 and opponent<agents.size() and str(agents[opponent].social_kind)=="argument":
+			face_point(a,agents[opponent].pos,dt)
+		if float(a.social_time)<float(a.social_duration):
+			return
 	if kind=="sit" and int(a.seat)>=0 and int(a.seat)<BENCHES.size():
 		var bench: Vector3=BENCHES[int(a.seat)]
 		var seated:=smoothstep(0.0,0.9,float(a.social_time))*(1.0-smoothstep(float(a.social_duration)-0.9,float(a.social_duration),float(a.social_time)))
@@ -1045,6 +1051,8 @@ func simulate(dt: float, humans: Array) -> void:
 	for i in range(agents.size()):
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
+		if float(a.get("conflict_cooldown",0.0))>0.0:
+			a.conflict_cooldown=maxf(0.0,float(a.conflict_cooldown)-dt)
 		if float(a.get("arena_cooldown",0.0))>0.0:
 			a.arena_cooldown=maxf(0.0,float(a.arena_cooldown)-dt)
 		if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena):
@@ -1497,7 +1505,7 @@ func start_world_duel(i: int,ex: int,kg: float,humans: Array,shared: bool,partic
 	var a: Dictionary=agents[i]
 	if Events.reserved(self,i):
 		return "Сейчас я участвую в районном соревновании."
-	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","") in ["sit","arena_prepare"]:
+	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","") in ["sit","arena_prepare","argument"]:
 		return "Я сейчас в подходе. Давай после него!"
 	var id := pick_station(ex,i,humans)
 	if id<0:

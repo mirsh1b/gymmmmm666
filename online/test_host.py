@@ -143,8 +143,9 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         checkpoint[0]["social_target"]=29
         profiles[0]["neighbors"]={"29":2}
         profiles[0]["arena_skill"]=[2.5,1.0,0.8]
-        profiles[0]["arena_relations"]={"29":{"wins":1,"losses":0,"draws":0,"respect":2.0,"rivalry":4.0}}
+        profiles[0]["arena_relations"]={"29":{"wins":1,"losses":0,"draws":0,"respect":2.0,"rivalry":4.0,"arguments":2,"grudge":12.0,"last_dispute":3}}
         checkpoint[0]["arena_cooldown"]=75.0
+        checkpoint[3].update({"phase":"social","station":-1,"social_kind":"argument","social_target":4,"conflict_cooldown":100.0})
         checkpoint[1].update({"phase":"social_walk","station":-1,"social_kind":"arena_prepare","social_duration":60.0})
         checkpoint[2].update({"phase":"social","station":-1,"social_kind":"watch","arena_ring":1,"arena_seat":3,"arena_pulse":4,"arena_emote":"clap","arena_emote_left":1.5})
         checkpoint[0]["district_event"]={"serial":4,"kind":"cup","stage":"cup","left":380.0,"ids":[0,1,2,3],"scores":[1,-1,-1],"line":"Полуфинал"}
