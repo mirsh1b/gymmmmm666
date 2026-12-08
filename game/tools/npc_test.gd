@@ -59,25 +59,6 @@ func _run() -> void:
 	grip_limited.grip=Train.mass(grip_limited)*1.85
 	check(Train.reserve(grip_limited,19,0.0)<1.0,"Plan rejects grip insufficient for one-arm dynamic peak")
 	check(Balance.planned_grip_load(19,0.0,50.0,0)>Balance.planned_grip_load(2,0.0,50.0,0),"One-arm grip peak exceeds two-arm")
-	var underpowered: Dictionary=Train.create_roster()[0]
-	underpowered.strength.fill(200.0)
-	underpowered.endurance.fill(200.0)
-	underpowered.grip=300.0
-	underpowered.grip_endurance=200.0
-	underpowered.power=32.0
-	var underpowered_move := athlete_set(2,0.0)
-	check(run_unit(underpowered,underpowered_move,15.0)=="failed" and int(underpowered_move.reps)==0,"Strong but untrained NPC cannot strict muscle-up")
-
-	var ready_power: Dictionary=Train.create_roster()[1]
-	ready_power.strength.fill(200.0)
-	ready_power.endurance.fill(200.0)
-	ready_power.grip=300.0
-	ready_power.grip_endurance=200.0
-	ready_power.power=50.0
-	var ready_move := athlete_set(2,0.0)
-	ready_move.target=1
-	check(run_unit(ready_power,ready_move,15.0)=="done" and int(ready_move.reps)>0,"NPC with trained explosive power completes strict muscle-up")
-
 	var weak: Dictionary=Train.create_roster()[0]
 	var hard := athlete_set(19,0.0)
 	check(Train.tick(weak,hard,0.02)=="fall","Weak NPC cannot hang one-handed at extreme load")
@@ -301,6 +282,25 @@ func _run() -> void:
 	check(not info.visible,"Stats hide without nearby athlete")
 	info.queue_free()
 	await process_frame
+	var underpowered: Dictionary=Train.create_roster()[0]
+	underpowered.strength.fill(200.0)
+	underpowered.endurance.fill(200.0)
+	underpowered.grip=300.0
+	underpowered.grip_endurance=200.0
+	underpowered.power=32.0
+	var underpowered_move := athlete_set(2,0.0)
+	check(run_unit(underpowered,underpowered_move,15.0)=="failed" and int(underpowered_move.reps)==0,"Strong but untrained NPC cannot strict muscle-up")
+
+	var ready_power: Dictionary=Train.create_roster()[1]
+	ready_power.strength.fill(200.0)
+	ready_power.endurance.fill(200.0)
+	ready_power.grip=300.0
+	ready_power.grip_endurance=200.0
+	ready_power.power=50.0
+	var ready_move := athlete_set(2,0.0)
+	ready_move.target=1
+	check(run_unit(ready_power,ready_move,15.0)=="done" and int(ready_move.reps)>0,"NPC with trained explosive power completes strict muscle-up")
+
 	if failures==0:
 		print("NPC training, dialogue and duel tests OK")
 	quit(0 if failures==0 else 1)
