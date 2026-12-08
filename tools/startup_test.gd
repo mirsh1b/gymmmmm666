@@ -13,6 +13,77 @@ func check(condition: bool, message: String) -> void:
 		failures += 1
 		push_error(message)
 
+func inside(control: Control, boundary: Rect2) -> bool:
+	return boundary.grow(2.0).encloses(control.get_global_rect())
+
+func disjoint(a: Control, b: Control) -> bool:
+	return not a.get_global_rect().grow(-1.0).intersects(b.get_global_rect().grow(-1.0))
+
+func test_ui_layout(game: Node) -> void:
+	game.set_process(false)
+	game.set_physics_process(false)
+	var old_size := root.size
+	var profile: Dictionary = game.npc_crowd.profiles[0].duplicate(true)
+	var state: Array = game.npc_crowd.snapshots()[0]
+	var provider := func(): return {"profile":profile,"state":state}
+	for window_size in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080)]:
+		root.size = window_size
+		for i in range(3):
+			await process_frame
+		var bounds: Rect2 = game.hud_root.get_global_rect()
+		game.mounted = true
+		game.station = 0
+		game.exercise = 0
+		game.refresh_hud()
+		if not game.readiness_expanded:
+			game.toggle_readiness_details()
+		game.duel_panel.show()
+		game.duel_label.text = "ДУЭЛЬ · ТЕСТ\nСпортсмен: 12 повт. / Ты: 15 повт.\nТвой ход."
+		game.record_popup.show()
+		game.record_popup_text.text = "Подтягивания · 15 повт.\nНовый рекорд!"
+		for i in range(4):
+			await process_frame
+		for control in [game.left_panel,game.right_panel,game.readiness_panel,game.hud_tools,game.duel_panel,game.record_popup,game.bottom_panel]:
+			if control.visible:
+				check(inside(control,bounds),"Visible HUD panel must fit viewport %s: %s %s" % [str(window_size),str(control),str(control.get_global_rect())])
+		check(disjoint(game.left_panel,game.bottom_panel) and disjoint(game.readiness_panel,game.bottom_panel),"Workout sidebars must not overlap bottom controls")
+		check(disjoint(game.hud_tools,game.duel_panel) and disjoint(game.duel_panel,game.record_popup) and disjoint(game.record_popup,game.bottom_panel),"Tools, duel and record notification must be stacked without overlap")
+		game.mounted = false
+		game.station = -1
+		game.refresh_hud()
+		game.npc_dialogue.open_for(0,provider,{})
+		game.npc_dialogue.response.text = "Длинный ответ NPC с результатами тренировок.\n".repeat(90)
+		for i in range(4):
+			await process_frame
+		check(not game.bottom_panel.visible and not game.hud_tools.visible and not game.npc_info.visible,"Dialogue must hide world HUD immediately")
+		var dialogue = game.npc_dialogue
+		check(inside(dialogue.dialogue_shell,bounds),"Dialogue shell must fit viewport")
+		check(inside(dialogue.scroll,dialogue.dialogue_shell.get_global_rect()) and inside(dialogue.action_scroll,dialogue.dialogue_shell.get_global_rect()),"Both dialogue columns must remain within shell")
+		check(disjoint(dialogue.scroll,dialogue.action_scroll),"Response and actions must not overlap")
+		check(dialogue.scroll.get_v_scroll_bar().max_value > dialogue.scroll.get_v_scroll_bar().page,"Long reply must be scrollable")
+		check(dialogue.action_scroll.get_v_scroll_bar().max_value > dialogue.action_scroll.get_v_scroll_bar().page,"All actions must be reachable by scrolling")
+		dialogue.close_dialogue()
+		game.toggle_record_book()
+		for i in range(3):
+			await process_frame
+		check(game.record_book.visible and not game.bottom_panel.visible,"Journal must exclusively own modal input")
+		game.toggle_record_book()
+		game.toggle_tree()
+		for i in range(3):
+			await process_frame
+		check(game.tree_panel.visible and inside(game.tree_panel,bounds) and not game.bottom_panel.visible,"Achievement tree must fit and hide HUD")
+		game.toggle_tree()
+		game.toggle_visual_settings()
+		check(game.visual_settings.visible and not game.hud_tools.visible,"Settings must hide world controls")
+		game.toggle_visual_settings()
+		check(game.bottom_panel.visible and game.hud_tools.visible,"Closing modal must restore HUD")
+	root.size = old_size
+	game.exercise = 0
+	game.station = -1
+	game.refresh_hud()
+	game.set_process(true)
+	game.set_physics_process(true)
+
 func _run() -> void:
 	var directory := "user://startup_test_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	var store := Slots.new(directory, directory.path_join("legacy.json"))
@@ -50,6 +121,7 @@ func _run() -> void:
 			game.mounted = false
 			game.refresh_hud()
 			check(not game.readiness_details.visible and not game.readiness_panel.visible, "Leaving the station must reset readiness details")
+			await test_ui_layout(game)
 			check(Catalog.unlocked_outfit([3,3,3,3],{}) == [0,0,0,0], "Locked cosmetic items must not equip")
 			game.records["6:360"] = 3.0
 			check(Catalog.unlocked_outfit([2,3,1,1],game.records) == [2,3,1,1], "Bench achievement must unlock gold shoes")

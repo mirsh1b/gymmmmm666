@@ -52,7 +52,8 @@ func make_button(parent: Node,value: String,callback: Callable) -> Button:
 	item.custom_minimum_size.y=36
 	item.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	item.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	item.focus_mode=Control.FOCUS_NONE
+	item.focus_mode=Control.FOCUS_ALL
+	item.tooltip_text=value
 	item.pressed.connect(callback)
 	parent.add_child(item)
 	return item
@@ -123,6 +124,7 @@ func _ready() -> void:
 	make_label(actions,"ДЕЙСТВИЯ",12,Color("#a3a3a3"))
 	action_scroll=ScrollContainer.new()
 	action_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	action_scroll.follow_focus=true
 	action_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	actions.add_child(action_scroll)
 	var choices := VBoxContainer.new()

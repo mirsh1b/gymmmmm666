@@ -1520,7 +1520,6 @@ func button(parent: Node, value: String, callback: Callable) -> Button:
 	var b := Button.new()
 	b.text = value
 	b.custom_minimum_size = Vector2(0, 29)
-	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", 14)
 	b.pressed.connect(callback)
@@ -1787,7 +1786,10 @@ func build_hud() -> void:
 	label(left, "УПРАЖНЕНИЯ", 16)
 	
 	for i in range(Balance.EXERCISE_COUNT):
-		exercise_buttons.append(button(left, NAMES[i], choose.bind(i)))
+		var exercise_button := button(left, NAMES[i], choose.bind(i))
+		exercise_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		exercise_button.tooltip_text = NAMES[i]
+		exercise_buttons.append(exercise_button)
 	front_select = OptionButton.new()
 	front_select.fit_to_longest_item = false
 	front_select.add_item("Передний вис: варианты", -1)
