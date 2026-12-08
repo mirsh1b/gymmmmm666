@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
     paths:
+      - "game/assets/body/**"
+      - "game/body_model.gd"
+      - "game/athlete.gd"
+      - "game/head_accessories.gd"
       - "game/yard.gd"
       - "game/desktop_landscape.gd"
       - "game/desktop_grass.gdshader"

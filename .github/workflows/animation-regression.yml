@@ -18,7 +18,7 @@ on:
       - 'game/run_capture.gd'
       - 'game/remote_athlete.gd'
       - 'game/body_model.gd'
-      - 'assets/body/**'
+      - 'game/assets/body/**'
       - 'game/tools/animation_test.gd'
       - 'game/tools/animation_review.gd'
       - '.github/workflows/animation-regression.yml'
