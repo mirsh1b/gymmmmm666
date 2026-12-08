@@ -79,6 +79,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/export.log; then exit 1; fi
           cp desktop_version.txt build/windows/version.txt
           cp docs/PC_EDITION.md build/windows/README.txt
+          cp 'Запустить игру.bat' 'build/windows/Запустить игру.bat'
           cp Host.bat build/windows/Host.bat
           mkdir -p build/windows/online
           cp online/host.py online/requirements.txt build/windows/online/

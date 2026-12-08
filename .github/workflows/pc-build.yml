@@ -6,6 +6,7 @@ on:
       - '**.gd'
       - '**.gdshader'
       - 'online/**'
+      - 'Запустить игру.bat'
       - 'project.godot'
       - 'export_presets.cfg'
       - '.github/workflows/pc-build.yml'
@@ -74,6 +75,7 @@ jobs:
           test -s pc-dist/Dvor.exe
           echo "$GITHUB_SHA" > pc-dist/version.txt
           cp docs/PC_EDITION.md pc-dist/README.md
+          cp 'Запустить игру.bat' 'pc-dist/Запустить игру.bat'
       - uses: actions/download-artifact@v4
         with:
           name: DvorServer-Windows-x64
