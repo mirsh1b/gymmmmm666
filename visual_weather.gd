@@ -5,7 +5,8 @@ const SkyShader = preload("res://yard_sky.gdshader")
 const WEATHER_NAMES = ["Ясно", "Дождь", "Снег"]
 const BodyModel = preload("res://body_model.gd")
 const QUALITY_NAMES = ["Низкая", "Средняя", "Высокая", "Ультра"]
-const SCALE_VALUES = [0.75,0.85,1.0,1.15,1.5,2.0]
+const SCALE_VALUES = [0.75,0.85,1.0,1.15,1.5,2.0] # Legacy preset indices; desktop is locked to native scale.
+const NATIVE_SCALE_INDEX=2
 const FPS_VALUES = [0,60,120,144,165,240]
 const PHYSICS_VALUES = [60,120]
 const SHADOW_DISTANCES = [0.0,23.0,42.0,56.0]
@@ -200,7 +201,7 @@ func load_preferences() -> void:
 			shadow_quality = clampi(int(cfg.get_value("graphics","shadows",shadow_quality)),0,3)
 			aa_quality = clampi(int(cfg.get_value("graphics","aa",aa_quality)),0,4)
 			effects_quality = clampi(int(cfg.get_value("graphics","effects",effects_quality)),0,3)
-			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,SCALE_VALUES.size()-1 if native_advanced else 3)
+			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,3) if OS.has_feature("web") else NATIVE_SCALE_INDEX
 			show_veins = bool(cfg.get_value("graphics","veins",show_veins))
 			npc_pose_quality=clampi(int(cfg.get_value("graphics","npc_pose",npc_pose_quality)),0,1)
 	if not OS.has_feature("web"):
@@ -244,7 +245,7 @@ func apply_preset_values(value: int) -> void:
 	aa_quality = 3 if native_advanced and quality>=2 else int(settings[2])
 	effects_quality=quality
 	npc_pose_quality=1 if native_advanced and quality>=2 else 0
-	scale_index = int(settings[3])
+	scale_index = int(settings[3]) if OS.has_feature("web") else NATIVE_SCALE_INDEX
 	show_veins = bool(settings[4])
 	custom_quality = false
 
@@ -258,7 +259,11 @@ func set_graphics_option(option: String, value: int) -> void:
 		"shadows": shadow_quality = clampi(value,0,3)
 		"aa": aa_quality = clampi(value,0,4)
 		"effects": effects_quality=clampi(value,0,3)
-		"scale": scale_index = clampi(value,0,SCALE_VALUES.size()-1 if native_advanced else 3)
+		"scale":
+			if not OS.has_feature("web"):
+				scale_index=NATIVE_SCALE_INDEX
+				return
+			scale_index=clampi(value,0,3)
 		"window":
 			window_mode=clampi(value,0,3)
 			apply_display()

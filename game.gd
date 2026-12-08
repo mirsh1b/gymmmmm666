@@ -2733,7 +2733,8 @@ func build_visual_settings(root: Control) -> void:
 		for index in range(1,4):
 			(graphics_options["effects"] as OptionButton).set_item_disabled(index,true)
 		label(options,"Расширенное освещение доступно в Forward+ на ПК.",12)
-	add_graphics_option(options,"Разрешение 3D","scale",["75%","85%","100%","115%","150% · ПК","200% · ПК"] if yard.weather.native_advanced else ["75%","85%","100%","115%"])
+	if OS.has_feature("web"):
+		add_graphics_option(options,"Масштаб рендера 3D","scale",["75%","85%","100%","115%"])
 	if not OS.has_feature("web"):
 		label(options,"ЧАСТОТА СИМУЛЯЦИИ",14)
 		add_graphics_option(options,"Частота управления и физики","physics",["60 Гц","120 Гц · ПК"])
