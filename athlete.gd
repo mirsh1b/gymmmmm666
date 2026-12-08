@@ -1143,7 +1143,8 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		var palm: Vector3 = (Vector3(0,0.45,0.89)-direction*Vector3(0,0.45,0.89).dot(direction)).normalized()
 		var wrist_offset: Vector3 = -direction*palm_length*0.52-palm*0.014
 		var top_y: float = shoulder.y-wrist_offset.y+sqrt(maxf(0.0,top_reach*top_reach-pow(hand_width-shoulder_width,2.0)-pow(-0.12+wrist_offset.z-shoulder.z,2.0)))
-		hand = Vector3(0,lerpf(bottom_y,top_y,q),bar_z)
+		var vibration: Vector2=exercise_motion.bench_shake(q)
+		hand = Vector3(0,lerpf(bottom_y,top_y,q)+vibration.x,bar_z+vibration.y)
 		if failed:
 			hand.y -= 0.025*(1.0-q)
 	if exercise in [0,2,3,4,5,10,11,12,13,17,18,19]:
@@ -1276,7 +1277,11 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	hip = target["hip"]
 	shoulder = target["shoulder"]
 	# Hide loose weights until the pose has reached the equipment.
-	show_weights(exercise if mount>=0.98 else -1,mass,hip,hand,failed)
+	# During mounting or grip blending, the final hand pair owns the bar
+	# centre, rather than a separate unblended target.
+	if exercise==6:
+		hand=(Vector3(target.hands[0])+Vector3(target.hands[1]))*0.5
+	show_weights(exercise if mount>=0.98 and (exercise!=6 or (mount>=0.999 and render_ex==6 and switch_source.is_empty())) else -1,mass,hip,hand,failed)
 	if hanging.visible:
 		var anchor: Vector3=hip+Vector3(0,-0.025,-0.20)
 		var angle: float=exercise_motion.pendulum(anchor,visual_dt,mass)

@@ -122,27 +122,87 @@ static func build(p) -> void:
 		for z in [17.0,36.0,58.0]:
 			p.lamp(Vector3(float(x),0,float(z)))
 
+static func iron_wall(p, x: float, z: float, w: float, d: float, h: float) -> void:
+	var pos:=Vector3(x,h*0.5,z)
+	p.shape("brick",pos,Vector3(w,h,d),Color("#785044"))
+	p.box(Vector3(x,0.21,z),Vector3(w+0.08,0.42,d+0.08),Color("#47484a"))
+	p.box(Vector3(x,h+0.10,z),Vector3(w+0.12,0.20,d+0.12),Color("#33383b"))
+	p.obstacle(Vector3(x,0,z),Vector2(w,d))
+	p.camera_solid(pos,Vector3(w,h+0.2,d))
+
 static func gym(p) -> void:
-	# The original second station row remains at z=-8.5, now inside an open-front club.
-	surface(p,0,-13.1,13,5.1,Color("#434b4c"))
+	# IRON: open-front industrial training hall, two playable equipment rows.
+	# Keep the central roof open for the orbit camera and both through routes.
+	var frame:=Color("#303538")
+	var trim:=Color("#a29b8e")
+	var glass:=Color("#596d77")
+	var concrete:=Color("#64605a")
+	surface(p,0,-11.3,13.2,8.8,concrete,-0.01)
 	for x in [-6.4,6.4]:
-		wall(p,float(x),-11.4,0.38,8.6,2.4,Color("#b2a08a"))
-		p.box(Vector3(float(x),2.65,-11.4),Vector3(0.55,0.25,8.8),DARK)
-	# Back wall has a 3.6 m exit to the northern square.
+		var side:=float(x)
+		iron_wall(p,side,-11.4,0.38,8.6,3.65)
+		var inner:=side-signf(side)*0.215
+		for z in [-8.9,-11.4,-13.9]:
+			var center:=float(z)
+			# Deep industrial window frames, with glass backed by the wall.
+			p.shape("glass",Vector3(inner,2.55,center),Vector3(0.055,1.43,1.88),glass)
+			for dz in [-0.97,0.0,0.97]:
+				p.box(Vector3(inner-signf(side)*0.05,2.55,center+float(dz)),Vector3(0.10,1.55,0.065),frame)
+			for y in [1.80,2.55,3.30]:
+				p.box(Vector3(inner-signf(side)*0.05,float(y),center),Vector3(0.10,0.065,2.02),frame)
+			p.box(Vector3(inner-signf(side)*0.08,1.76,center),Vector3(0.22,0.10,2.08),trim)
+		for z in [-7.15,-11.4,-15.55]:
+			p.box(Vector3(side,2.08,float(z)),Vector3(0.56,4.16,0.40),frame)
+		p.box(Vector3(side,3.88,-11.4),Vector3(0.62,0.30,8.8),frame)
+	# Rear exit is unchanged at x=-1.8..1.8.
 	for x in [-4.25,4.25]:
-		wall(p,float(x),-15.75,4.9,0.38,2.45,Color("#a99b88"))
-		for dx in [-1.4,0.0,1.4]:
-			p.box(Vector3(float(x)+float(dx),1.55,-15.52),Vector3(1.0,0.85,0.07),Color("#567887"),0.0,1)
-	p.box(Vector3(0,2.95,-15.75),Vector3(13.2,0.52,0.4),DARK)
-	p.box(Vector3(0,2.85,-6.95),Vector3(13.2,0.35,0.42),DARK)
-	landmark_sign(p,"IRON / КАЧАЛКА",Vector3(0,3.3,-7.0))
-	for x in [-4.8,4.8]:
-		p.bench(Vector3(float(x),0,-13.8))
-		for z in [-12.6,-11.6]:
-			p.box(Vector3(float(x),0.27,float(z)),Vector3(0.80,0.30,0.15),STEEL)
-			for dx in [-0.38,0.38]:
-				p.column(Vector3(float(x)+float(dx),0.24,float(z)),Vector3(0.24,0.4,0.24),DARK)
-			p.obstacle(Vector3(float(x),0,float(z)),Vector2(1.05,0.55))
+		iron_wall(p,float(x),-15.75,4.9,0.38,3.65)
+		for dx in [-1.25,1.25]:
+			var px:=float(x)+float(dx)
+			p.shape("glass",Vector3(px,2.55,-15.52),Vector3(1.88,1.43,0.055),glass)
+			for ox in [-0.97,0.0,0.97]:
+				p.box(Vector3(px+float(ox),2.55,-15.46),Vector3(0.065,1.55,0.10),frame)
+			for y in [1.80,2.55,3.30]:
+				p.box(Vector3(px,float(y),-15.46),Vector3(2.02,0.065,0.10),frame)
+	# Steel lintels, open trusses and suspended warm-white strip lights.
+	for z in [-7.0,-11.1,-15.75]:
+		var pz:=float(z)
+		p.box(Vector3(0,4.03,pz),Vector3(13.2,0.26,0.28),frame)
+		p.box(Vector3(0,4.55,pz),Vector3(13.2,0.16,0.18),frame)
+		for i in range(8):
+			var ax:=-6.4+float(i)*1.6
+			var first:=Vector3(ax,4.14,pz)
+			var second:=Vector3(ax+0.8,4.49,pz)
+			var third:=Vector3(ax+1.6,4.14,pz)
+			p.branch(first,second,0.075,frame)
+			p.branch(second,third,0.075,frame)
+	for x in [-3.6,0.0,3.6]:
+		for z in [-9.0,-13.3]:
+			var fixture:=Vector3(float(x),3.7,float(z))
+			p.box(fixture,Vector3(1.68,0.12,0.20),frame)
+			p.shape("lamp",fixture+Vector3(0,-0.075,0),Vector3(1.55,0.035,0.13),Color("#f3e5d0"))
+			p.lamp_positions.append(fixture+Vector3(0,-0.18,0))
+	# Fixed architectural signage rather than a floating landmark label.
+	p.box(Vector3(0,3.48,-6.95),Vector3(5.3,0.76,0.20),frame)
+	p.box(Vector3(0,3.13,-6.83),Vector3(5.15,0.035,0.035),Color("#b79b72"))
+	var sign_node:=Label3D.new()
+	sign_node.text="IRON  /  WORKOUT CLUB"
+	sign_node.font_size=64
+	sign_node.pixel_size=0.005
+	sign_node.outline_size=3
+	sign_node.modulate=Color("#eee1ce")
+	p.add_child(sign_node)
+	sign_node.position=Vector3(0,3.48,-6.82)
+	# Recovery benches against the back wall; keep the two station rows clear.
+	for x in [-4.9,4.9]:
+		p.bench(Vector3(float(x),0,-14.75))
+	# Continuous, thin lane markings on the rubber floor.
+	for x in [-2.0,1.55,4.0]:
+		p.box(Vector3(float(x),0.033,-11.3),Vector3(0.025,0.008,8.1),Color("#6a6560"))
+	for z in [-10.65,-14.3]:
+		p.box(Vector3(0,0.033,float(z)),Vector3(11.8,0.008,0.025),Color("#6a6560"))
+	for x in [-5.95,5.95]:
+		p.box(Vector3(float(x),0.035,-11.3),Vector3(0.075,0.009,8.5),Color("#ab926c"))
 
 static func north_square(p) -> void:
 	surface(p,0,-23,30,10,STONE)

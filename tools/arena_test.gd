@@ -74,6 +74,17 @@ func _run() -> void:
 	walker.path=[]
 	crowd.evacuate_ring(5)
 	check(not crowd.ring_blocked(walker.pos),"Legacy checkpoint inside ring is repaired")
+	var stuck_a: Dictionary=crowd.agents[6]
+	var stuck_b: Dictionary=crowd.agents[7]
+	stuck_a.pos=Wire.CENTERS[0]
+	stuck_b.pos=Wire.CENTERS[0]
+	for id in [6,7]:
+		crowd.agents[id].phase="rest"
+		crowd.agents[id].path=[]
+		crowd.evacuate_ring(id)
+	check(not crowd.ring_blocked(stuck_a.pos) and not crowd.ring_blocked(stuck_b.pos),"Both overlapping legacy residents are evacuated")
+	check(Vector3(stuck_a.pos).distance_to(Vector3(stuck_b.pos))>=1.0,"Ring egress assigns distinct positions")
+	check(g.arena.request("npc",[10,10])==-1 and g.arena.request("npc",[-1,11])==-1,"Invalid and duplicate fighters rejected")
 	check(g.combat.start(0,"practice"),"player on ring one")
 	var slot: int=g.arena.request("npc",[10,11])
 	check(slot==1,"second bout on ring two")
@@ -93,6 +104,16 @@ func _run() -> void:
 		if int(a.get("arena_ring",-1))>=0:
 			count+=1
 	check(count>0,"real residents recruited as spectators")
+	var used: Dictionary={}
+	for id in range(crowd.agents.size()):
+		var resident: Dictionary=crowd.agents[id]
+		var ring_id:=int(resident.get("arena_ring",-1))
+		if ring_id<0: continue
+		var seat_id:=int(resident.get("arena_seat",-1))
+		var key:=Vector2i(ring_id,seat_id)
+		check(not used.has(key),"Spectator seat belongs to exactly one resident")
+		used[key]=id
+		check(not resident.path.is_empty() and Vector3(resident.path[-1]).distance_to(g.arena.spectator_point(ring_id,seat_id))<=0.65,"Spectator route reaches assigned seat")
 	for i in range(240):
 		g.arena.tick(1.0/60.0)
 		g.npc_crowd.simulate(1.0/60.0,[])
@@ -107,6 +128,19 @@ func _run() -> void:
 		if g.arena.npc_slot(id)<0:
 			check(not crowd.ring_blocked(crowd.agents[id].pos),"Nonfighters remain outside both active rings")
 	var bout=g.arena.bouts[1]
+	# Reproduce the root overlap left by an interrupted ground animation.
+	var saved_roots: Array=[bout.actors[0].position,bout.actors[1].position]
+	var saved_states: Array=[bout.fighters[0].state,bout.fighters[1].state]
+	for side in range(2):
+		bout.actors[side].position=bout.center+Vector3(2.26,0,0)
+		bout.fighters[side].state=Fighter.IDLE
+	for step in range(60):
+		bout.repair_upright_overlap(1.0/60.0)
+	check(bout.actors[0].position.distance_to(bout.actors[1].position)>=0.70,"Overlapping NPC fighters separate even at ring boundary")
+	for side in range(2):
+		check(bout.actors[side].position.distance_to(bout.center)<=2.28,"Overlap repair keeps both fighters inside ring")
+		bout.actors[side].position=saved_roots[side]
+		bout.fighters[side].state=saved_states[side]
 	var model=bout.actors[0].anatomical_model
 	var untouched: Array=model.face_damage.duplicate()
 	FaceDamage.apply_contact(bout.actors[0],{"zone":"body","point":bout.actors[0].global_position+Vector3.UP},22.0,"hit")
@@ -157,6 +191,8 @@ func _run() -> void:
 	check(FaceDamage.severity(g.face_damage)>=0.66,"Face injuries survive save and load")
 	g.combat.stop()
 	g.arena.release(1)
+	for a in crowd.agents:
+		check(int(a.get("arena_ring",-1))!=1,"Ring release immediately frees its audience")
 	g.npc_crowd.simulate(1.0/60.0,[])
 	for id in [10,11]:
 		check(not crowd.ring_blocked(crowd.agents[id].pos),"Finished fighters leave the ring")
@@ -170,6 +206,7 @@ func _run() -> void:
 		a.phase="rest"
 		a.station=-1
 	check(g.arena.plan_travel([21,24]),"Autonomous pair gets paths to arena")
+	check(Vector3(crowd.agents[21].path[-1]).distance_to(Vector3(crowd.agents[24].path[-1]))>=1.0,"Approaching fighters have distinct waiting points")
 	check(g.npc_crowd.agents[21].social_kind=="arena_prepare" and not g.npc_crowd.agents[21].path.is_empty(),"Participants walk to event")
 	for step in range(60*20):
 		g.npc_crowd.simulate(1.0/60.0,[])

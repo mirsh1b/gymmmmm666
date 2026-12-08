@@ -1,6 +1,7 @@
 extends Node3D
 const Origins = preload("res://npc_origins.gd")
 const Wire=preload("res://arena_wire.gd")
+const Population=preload("res://district_population.gd")
 const Relations=preload("res://arena_relationships.gd")
 const Life=preload("res://npc_life.gd")
 const Conflict=preload("res://npc_conflict.gd")
@@ -12,12 +13,17 @@ const Cosmetics=preload("res://cosmetic_catalog.gd")
 const Audio=preload("res://combat_audio.gd")
 const CENTERS=Wire.CENTERS
 const CAPACITY=2
+const SEATS=10
+const SEAT_RADIUS=0.85
 var game: Node
 var slots: Array=[{},{}]
 var bouts: Dictionary={}
 var cup_slots: Dictionary={}
 var proxies: Dictionary={}
 var pending: Dictionary={}
+# Ignore obsolete server echoes of a lease we have already released.
+var released_tokens: Dictionary={}
+var bout_tokens: Dictionary={}
 var serial:=0
 var request_clock:=0.0
 var schedule_clock:=3.0
@@ -93,10 +99,12 @@ func player_slot(who: String) -> int:
 	return -1
 
 func request(kind: String,ids: Array,mode: String="practice") -> int:
+	if kind not in ["player","npc","cup"] or ids.size()!=(1 if kind=="player" else 2) or (ids.size()==2 and ids[0]==ids[1]):
+		return -1
 	if not pending.is_empty() or free_slot()<0:
 		return -1
 	for id in ids:
-		if npc_slot(int(id))>=0 or game.npc_crowd.talk_busy(int(id)) or id in Gangs.view(game.npc_crowd).get("ids",[]):
+		if int(id)<0 or int(id)>=Population.COUNT or npc_slot(int(id))>=0 or game.npc_crowd.talk_busy(int(id)) or id in Gangs.view(game.npc_crowd).get("ids",[]):
 			return -1
 	if kind=="player" and player_slot(role())>=0:
 		return -1
@@ -120,11 +128,18 @@ func release(slot: int) -> void:
 	if slot<0 or slot>=CAPACITY or slots[slot].is_empty():
 		return
 	if online():
-		game.online_connection.send({"type":"arena_release","slot":slot,"token":str(slots[slot].token)})
+		var token:=str(slots[slot].token)
+		released_tokens[token]=true
+		game.online_connection.send({"type":"arena_release","slot":slot,"token":token})
 	slots[slot]={}
+	if game.npc_crowd.authority:
+		for id in range(game.npc_crowd.agents.size()):
+			if int(game.npc_crowd.agents[id].get("arena_ring",-1))==slot:
+				game.npc_crowd.clear_arena_spectator(id)
 	if bouts.has(slot):
 		bouts[slot].dispose()
 		bouts.erase(slot)
+	bout_tokens.erase(slot)
 	cup_slots.erase(slot)
 
 func publish(slot: int,frame: Array,event: int) -> void:
@@ -150,6 +165,7 @@ func begin_npc(slot: int,pair: Array,kind: String="npc") -> void:
 	bout.setup(self,slot,pair,roster,rng.randi(),game.fight_league.rival_skills if kind=="cup" else [])
 	bout.dispute_reason=reason
 	bouts[slot]=bout
+	bout_tokens[slot]=str(slots[slot].get("token",""))
 	if kind=="cup":
 		cup_slots[slot]=true
 	publish(slot,bout.frame(),0)
@@ -162,20 +178,35 @@ func process_replies(dt: float) -> void:
 		for key in bouts.keys():
 			bouts[key].dispose()
 		bouts.clear()
+		bout_tokens.clear()
+		released_tokens.clear()
 		cup_slots.clear()
 		slots=[{},{}]
 		pending.clear()
 		return
 	slots=net.arena_slots.duplicate(true)
+	var echoed: Dictionary={}
+	for i in range(CAPACITY):
+		var token:=str(slots[i].get("token",""))
+		if released_tokens.has(token):
+			echoed[token]=true
+			slots[i]={}
+	for token in released_tokens.keys():
+		if not echoed.has(token):
+			released_tokens.erase(token)
 	for reply in net.arena_replies:
 		var slot:=int(reply.get("slot",-1))
 		if pending.is_empty() or int(reply.get("request",-1))!=int(pending.request):
-			if slot>=0:
-				net.send({"type":"arena_release","slot":slot,"token":str(reply.get("token",""))})
+			if slot>=0 and slot<CAPACITY:
+				var token:=str(reply.get("token",""))
+				released_tokens[token]=true
+				net.send({"type":"arena_release","slot":slot,"token":token})
+				if str(slots[slot].get("token",""))==token:
+					slots[slot]={}
 			continue
 		var action:=pending.duplicate(true)
 		pending.clear()
-		if slot<0:
+		if slot<0 or slot>=CAPACITY:
 			if str(action.kind)=="npc":
 				clear_travel()
 			game.combat.tell("Арена занята или соперник уже в бою.")
@@ -195,9 +226,10 @@ func process_replies(dt: float) -> void:
 			pending.clear()
 			game.combat.tell("Не удалось забронировать ринг.")
 	for key in bouts.keys():
-		if slots[int(key)].is_empty() or str(slots[int(key)].get("owner"))!=role():
+		if slots[int(key)].is_empty() or str(slots[int(key)].get("owner"))!=role() or str(slots[int(key)].get("token",""))!=str(bout_tokens.get(key,"")):
 			bouts[key].dispose()
 			bouts.erase(key)
+			bout_tokens.erase(key)
 			cup_slots.erase(key)
 
 func npc_candidates() -> Array:
@@ -275,13 +307,17 @@ func plan_travel(pair: Array,reason: int=-1) -> bool:
 	for id in pair:
 		if int(id)<0 or int(id)>=crowd.agents.size() or npc_slot(int(id))>=0 or crowd.talk_busy(int(id)):
 			return false
-	var targets: Array=[Vector3(-4.3,0,48),Vector3(-5.4,0,48)]
+		var a: Dictionary=crowd.agents[int(id)]
+		if Gangs.reserved(crowd,int(id)) or Events.reserved(crowd,int(id)) or bool(a.get("away",false)) or int(a.station)>=0 or str(a.phase) not in ["rest","social","social_walk"] or (crowd.world_duel_active() and int(crowd.world_duel.id)==int(id)):
+			return false
+	# Use a dedicated waiting area outside both spectator rows.
+	var targets: Array=[Vector3(-6.3,0,47.3),Vector3(-6.3,0,48.7)]
 	var paths: Array=[]
 	for i in range(2):
 		var id:=int(pair[i])
 		var destination: Vector3=crowd.safe_destination(targets[i])
 		var path: Array=crowd.route(crowd.agents[id].pos,destination)
-		if path.is_empty():
+		if path.is_empty() or Vector3(path[-1]).distance_to(destination)>0.5:
 			return false
 		paths.append(path)
 	travel_pair=pair.duplicate()
@@ -291,6 +327,8 @@ func plan_travel(pair: Array,reason: int=-1) -> bool:
 		var id:=int(pair[i])
 		var a: Dictionary=crowd.agents[id]
 		crowd.release_pair(id)
+		crowd.clear_arena_spectator(id)
+		a.seat=-1
 		a.station=-1
 		a.path=paths[i]
 		a.phase="social_walk"
@@ -350,6 +388,21 @@ func spectator_point(slot: int,seat: int) -> Vector3:
 	var side: float=-1.0 if seat<5 else 1.0
 	return CENTERS[slot]+Vector3(side*(3.8+float(seat%2)*0.70),0,-1.9+float(seat%5)*0.95)
 
+func spectator_destination_free(crowd: Node,id: int,dest: Vector3) -> bool:
+	if crowd.ring_blocked(dest,Wire.RADIUS+0.60) or game.walk_blocked(dest):
+		return false
+	for j in range(crowd.agents.size()):
+		if j==id: continue
+		var other: Dictionary=crowd.agents[j]
+		if dest.distance_to(Vector3(other.pos))<SEAT_RADIUS:
+			return false
+		if not other.path.is_empty() and dest.distance_to(Vector3(other.path[-1]))<SEAT_RADIUS:
+			return false
+	for point in crowd.human_points.values():
+		if dest.distance_to(Vector3(point))<SEAT_RADIUS:
+			return false
+	return true
+
 func interested(p: Dictionary,id: int) -> bool:
 	return str(p.get("home","")) in ["boxing","west_gang","east_gang","arena"] or (id%3!=0 and int(p.get("style",0))!=0) or id%7==0
 
@@ -362,10 +415,14 @@ func update_audience() -> void:
 		var a: Dictionary=crowd.agents[i]
 		var slot:=int(a.get("arena_ring",-1))
 		if slot>=0:
-			if slot>=CAPACITY or slots[slot].is_empty() or npc_slot(i)>=0 or str(a.phase) not in ["social","social_walk"] or str(a.social_kind)!="watch":
+			var seat:=int(a.get("arena_seat",-1))
+			if slot>=CAPACITY or slots[slot].is_empty() or npc_slot(i)>=0 or seat<0 or seat>=SEATS or seat in taken[slot] or crowd.talk_busy(i) or str(a.phase) not in ["social","social_walk"] or str(a.social_kind)!="watch":
+				crowd.clear_arena_spectator(i)
+			elif str(a.phase)=="social" and Vector3(a.pos).distance_to(spectator_point(slot,seat))>0.65:
+				# A legacy or redirected route may report arrival at the wrong point.
 				crowd.clear_arena_spectator(i)
 			else:
-				taken[slot].append(int(a.get("arena_seat",-1)))
+				taken[slot].append(seat)
 				if str(a.phase)=="social":
 					var pulse:=int(slots[slot].get("pulse",0))
 					if pulse!=int(a.get("arena_pulse",-1)) and int(slots[slot].get("event",0))>0:
@@ -396,7 +453,7 @@ func update_audience() -> void:
 		if slots[slot].is_empty():
 			continue
 		for i in range(crowd.agents.size()):
-			if taken[slot].size()>=10:
+			if taken[slot].size()>=SEATS:
 				break
 			var a: Dictionary=crowd.agents[i]
 			if Events.reserved(crowd,i) or Events.cup_member(crowd,i) or Gangs.reserved(crowd,i) or int(a.get("arena_ring",-1))>=0 or float(a.get("arena_spectator_cooldown",0.0))>0.0 or npc_slot(i)>=0 or crowd.talk_busy(i) or int(a.station)>=0 or bool(a.away) or str(a.phase) not in ["rest","social"] or str(a.social_kind) in ["sit","chat","chat_wait","arena_prepare","argument"] or not interested(crowd.profiles[i],i):
@@ -405,13 +462,20 @@ func update_audience() -> void:
 				continue
 			if Vector3(a.pos).distance_to(CENTERS[slot])>32.0:
 				continue
-			for seat in range(10):
+			for seat in range(SEATS):
 				if seat in taken[slot]:
 					continue
 				var dest:=spectator_point(slot,seat)
-				if game.walk_blocked(dest):
+				if not spectator_destination_free(crowd,i,dest):
 					continue
 				if crowd.social_route(i,dest,"watch",120.0):
+					if a.path.is_empty() or Vector3(a.path[-1]).distance_to(dest)>0.65:
+						a.path=[]
+						a.phase="rest"
+						a.social_kind=""
+						a.speed=0.0
+						a.timer=2.0
+						continue
 					a.arena_ring=slot
 					a.erase("arena_walk_stall")
 					a.erase("arena_walk_time")
@@ -598,10 +662,22 @@ func update_proxies(dt: float) -> void:
 			audio.play("ko" if int(s.event)>=2 else "quick",CENTERS[slot]+Vector3.UP,-12.0,1)
 	for key in proxies.keys():
 		if not wanted.has(key):
+			proxies[key].hide()
 			proxies[key].queue_free()
 			proxies.erase(key)
 	if last_events.size()>64:
 		last_events.clear()
+
+func sync_crowd_visibility() -> void:
+	var crowd=game.npc_crowd
+	for i in range(crowd.actors.size()):
+		var actor= crowd.actors[i]
+		if not is_instance_valid(actor): continue
+		var data: Dictionary=crowd.agents[i] if crowd.authority and i<crowd.agents.size() else {}
+		if not crowd.authority and online() and i<game.online_connection.npc_checkpoint.size():
+			data=game.online_connection.npc_checkpoint[i]
+		if data.is_empty(): continue
+		actor.visible=npc_slot(i)<0 and not bool(data.get("arena_fighting",false)) and not bool(data.get("gang_fighting",false)) and not bool(data.get("away",false))
 
 func tick(dt: float) -> void:
 	if not game.session_ready:
@@ -659,6 +735,7 @@ func tick(dt: float) -> void:
 		schedule_clock=1.0 if game.fight_league.waiting_for_pairs() else (7.0 if occupied()==0 else 15.0)
 		schedule()
 	update_proxies(dt)
+	sync_crowd_visibility()
 
 func shutdown() -> void:
 	clear_argument()

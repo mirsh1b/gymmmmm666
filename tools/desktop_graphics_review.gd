@@ -59,6 +59,18 @@ func _run() -> void:
 			return
 	w.set_weather(0)
 	w.set_time_mode(2)
+	a.position=Vector3(0,0,-10.5)
+	yard.camera.position=Vector3(0,5.0,-5.8)
+	yard.camera.look_at(Vector3(0,1.4,-11.5))
+	w.follow(Vector3(0,1.0,-11.5))
+	yard.sync_time_visuals()
+	for frame in range(8):
+		await process_frame
+		await RenderingServer.frame_post_draw
+	var gym_image: Image=root.get_texture().get_image()
+	if gym_image==null or gym_image.is_empty() or gym_image.save_png(output.path_join("iron_gym.png"))!=OK:
+		quit(1)
+		return
 	yard.camera.position=Vector3(9.2,1.55,4.7)
 	yard.camera.look_at(Vector3(6.7,0.52,0.7))
 	w.follow(Vector3(8.0,0,3.0))

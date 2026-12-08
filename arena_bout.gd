@@ -137,6 +137,30 @@ func resolve(side: int,info: Dictionary,contacts: Array,dt: float) -> void:
 	if float(info.age)+dt>=Contact.active_window(action,float(info.contact),float(info.duration)).y:
 		f.physical_resolved=true
 
+# Ground animations can leave the two roots closer than the normal gap.
+# Never require a full gap in a single movement step to escape an overlap.
+func repair_upright_overlap(dt: float) -> void:
+	for f in fighters:
+		if f.state not in [Fighter.IDLE,Fighter.DODGE,Fighter.STAGGER]:
+			return
+	var a: Node3D=actors[0]
+	var b: Node3D=actors[1]
+	var delta:=a.position-b.position
+	delta.y=0.0
+	var gap:=delta.length()
+	if gap>=0.72: return
+	var outward:=delta.normalized()
+	if gap<0.0001:
+		var radial:=a.position-center
+		radial.y=0.0
+		outward=Vector3(-radial.z,0,radial.x).normalized() if radial.length_squared()>0.01 else Vector3.RIGHT
+	var correction:=outward*minf((0.72-gap)*0.5,maxf(dt,0.0)*2.5)
+	var next_a:=center+(a.position+correction-center).limit_length(2.27)
+	var next_b:=center+(b.position-correction-center).limit_length(2.27)
+	if next_a.distance_to(next_b)>gap:
+		a.position=next_a
+		b.position=next_b
+
 func step(dt: float) -> void:
 	if finished:
 		return
@@ -145,6 +169,7 @@ func step(dt: float) -> void:
 	var before: Array=[]
 	var info: Array=[]
 	if winner<0:
+		repair_upright_overlap(dt)
 		var moves: Array=[]
 		for i in range(2):
 			var a: Node3D=actors[i]

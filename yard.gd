@@ -114,7 +114,8 @@ func _ready() -> void:
 		box_at(Vector3(0, 0.031, i), Vector3(6, 0.006, 0.012), Color("#535e5a"))
 	build_equipment_row(Vector3.ZERO, 0)
 	build_equipment_row(Stations.SECOND_ROW, 1)
-	var second_court := box_at(Vector3(0, 0.009, -8.65), Vector3(11, 0.04, 3.8), Color("#414a49"))
+	build_equipment_row(Stations.THIRD_ROW, 2)
+	var second_court := box_at(Vector3(0, 0.009, -11.3), Vector3(12.4, 0.04, 8.8), Color("#303337"))
 	park = WorkoutPark.new()
 	add_child(park)
 	decorate_yard()
@@ -128,7 +129,7 @@ func _ready() -> void:
 	weather = VisualWeather.new()
 	add_child(weather)
 	weather.setup(e, sun, ground, court)
-	weather.register_surface(second_court, Color("#414a47"), 1.0,1)
+	weather.register_surface(second_court, Color("#303337"), 1.0,1)
 	for i in range(park.paths.size()):
 		var asphalt: bool=i in [1,2,3]
 		weather.register_surface(park.paths[i],Color("#474b4d") if asphalt else Color("#a6a397"),1.0,3 if asphalt else 2)
@@ -143,8 +144,8 @@ func _ready() -> void:
 		desktop_landscape.update_detail(weather.quality,weather.mode,target)
 
 func build_equipment_row(offset: Vector3, row: int) -> void:
-	var steel := Color("#d1ac61")
-	var posts := Color("#304b5a")
+	var steel := Color("#c2c7ca") if row>0 else Color("#d1ac61")
+	var posts := Color("#303438") if row>0 else Color("#304b5a")
 	for x in [-1.22, 1.22]:
 		tube(offset + Vector3(x, 0, 0), offset + Vector3(x, 2.75, 0), 0.075, posts)
 		box_at(offset + Vector3(x, 0.04, 0), Vector3(0.32, 0.08, 0.32), Color("#717b7f"))

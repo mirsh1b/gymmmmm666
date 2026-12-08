@@ -19,15 +19,15 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
-WORLD_SYNC = 10
+WORLD_SYNC = 11
 ARENA_CENTERS = (44.5, 51.5)
 ARENA_LEASE = 12.0
 NPC_LEASE_SECONDS = 12.0
 PLAYER_LEASE_SECONDS = 20.0
 MAX_WIRE_BYTES = 2_097_152
 NPC_COUNT = 30
-STATION_CENTERS = ((0,0),(2.75,0),(-3.7,.6),(0,-8.5),(2.75,-8.5),(-3.7,-7.9))
-STATION_TYPES = (0,5,6,0,5,6)
+STATION_CENTERS = ((0,0),(2.75,0),(-3.7,.6),(0,-8.5),(2.75,-8.5),(-3.7,-7.9),(0,-13),(2.75,-13),(-3.7,-12.4))
+STATION_TYPES = (0,5,6,0,5,6,0,5,6)
 ROLES = ("host", "guest")
 MAX_SAVE_BYTES = 524_288
 SHA = re.compile(r"[a-f0-9]{40}")
@@ -259,7 +259,7 @@ def station_for(state: list, requested: object = None) -> int:
     kind = 0 if ex in (0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21) else ex if ex in (5,6) else -1
     if kind < 0:
         return -1
-    if number(requested, 0, 5) and int(requested) == requested:
+    if number(requested, 0, len(STATION_TYPES)-1) and int(requested) == requested:
         sid = int(requested)
         x,z = STATION_CENTERS[sid]
         if STATION_TYPES[sid] == kind and math.hypot(state[0]-x,state[2]-z) <= 3.2:
@@ -399,7 +399,7 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         duel=a.get("duel_state",{})
         if not isinstance(duel,dict) or len(json.dumps(duel))>2000:
             return False
-        if duel and (duel.get("role") not in ("host","guest","solo") or duel.get("phase") not in ("npc","exit","ready","player","done","cancelled") or not number(duel.get("station"),0,5) or not number(duel.get("id"),0,NPC_COUNT-1) or duel.get("ex") not in (0,4,6) or not number(duel.get("kg"),0,300)):
+        if duel and (duel.get("role") not in ("host","guest","solo") or duel.get("phase") not in ("npc","exit","ready","player","done","cancelled") or not number(duel.get("station"),0,len(STATION_TYPES)-1) or not number(duel.get("id"),0,NPC_COUNT-1) or duel.get("ex") not in (0,4,6) or not number(duel.get("kg"),0,300)):
             return False
         for key in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g"):
             v=a.get(key)
@@ -446,12 +446,12 @@ class World:
         self.npc_stations: list = []
         self.player_stations: dict[str, int] = {}
         self.player_motion: dict[str, dict] = {}
-        self.rack_stacks = [[15],[15]]
+        self.rack_stacks = [[15],[15],[15]]
         saved_world = load_json(data / "world_sync.json", {})
         self.weather = int(saved_world.get("weather", 0)) if isinstance(saved_world,dict) and number(saved_world.get("weather",0),0,2) else 0
         racks = saved_world.get("racks") if isinstance(saved_world,dict) else None
-        if isinstance(racks,list) and len(racks)==2 and all(isinstance(v,list) and len(v)<=5 and all(type(n) in (int,float) and n in PLATE_VALUES for n in v) and sum(v)<=140 for v in racks):
-            self.rack_stacks=racks
+        if isinstance(racks,list) and len(racks) in (2,3) and all(isinstance(v,list) and len(v)<=5 and all(type(n) in (int,float) and n in PLATE_VALUES for n in v) and sum(v)<=140 for v in racks):
+            self.rack_stacks=racks+[[15] for _ in range(3-len(racks))]
         if isinstance(saved_world,dict) and valid_npcs(saved_world.get("profiles"), True) and valid_checkpoint(saved_world.get("checkpoint"), True):
             states = saved_world.get("states")
             if isinstance(states,list) and len(states)==len(saved_world["profiles"])==len(saved_world["checkpoint"]) and all(clean_state(v) is not None for v in states):
@@ -518,8 +518,11 @@ class World:
             return -1
         if kind=="npc" and role!=self.npc_owner:
             return -1
-        if len(self.npc_checkpoint)==NPC_COUNT and any(self.npc_checkpoint[id].get("talk_role","") for id in ids):
-            return -1
+        if len(self.npc_checkpoint)==NPC_COUNT:
+            gang=self.npc_checkpoint[0].get("gang_state",{})
+            reserved=gang.get("ids",[]) if gang.get("kind") in ("gather","battle") else []
+            if any(self.npc_checkpoint[id].get("talk_role","") or self.npc_checkpoint[id].get("gang_fighting",False) or id in reserved for id in ids):
+                return -1
         if any(s and (set(ids).intersection(s["ids"]) or (kind=="player" and s["kind"]=="player" and s["owner"]==role)) for s in self.arena_slots):
             return -1
         for i,s in enumerate(self.arena_slots):
@@ -545,7 +548,7 @@ class World:
         for f,id in zip(frame,expected):
             if not isinstance(f,list) or len(f) not in (9,10,11,12) or (len(f)>=10 and not valid_face_damage(f[9])) or (len(f)>=11 and not valid_height(f[10])) or (len(f)==12 and not valid_physique_packet(f[11])) or type(f[0]) is not int or f[0]!=id or not number(f[1],-3,3) or not number(f[2],ARENA_CENTERS[i]-3,ARENA_CENTERS[i]+3) or not number(f[3],-3.15,3.15) or not number(f[4],0,1):
                 return False
-            if not isinstance(f[5],list) or len(f[5]) not in (30,54,63) or not all(number(v,-4,4) for v in f[5]) or not isinstance(f[6],list) or len(f[6])!=6 or not all(number(v,0,1) for v in f[6]) or not number(f[7],0,20) or type(f[8]) is not list or clean_outfit(f[8])!=f[8]:
+            if not isinstance(f[5],list) or len(f[5]) not in (30,54,63) or not all(number(v,-4,4) for v in f[5]) or not isinstance(f[6],list) or len(f[6])!=6 or not all(number(v,0,1.6) for v in f[6]) or not number(f[7],0,20) or type(f[8]) is not list or clean_outfit(f[8])!=f[8]:
                 return False
         s["frame"]=frame
         s["seen"]=now
@@ -709,8 +712,8 @@ class World:
                                 self.player_plates.pop(role, None)
                             else:
                                 self.player_plates[role] = plates
-                                if station in (2,5):
-                                    self.rack_stacks[0 if station==2 else 1]=plates
+                                if station in (2,5,8):
+                                    self.rack_stacks[station//3]=plates
                             self.outfits[role] = clean_outfit(data.get("outfit"))
                             await self.broadcast({"type": "state", "role": role, "state": state, "plates": plates, "outfit": self.outfits[role], "station":station,"motion":self.player_motion[role],"racks":self.rack_stacks})
                     elif kind == "record_board":
@@ -738,7 +741,7 @@ class World:
                             packet.update(id=ident,ex=ex,kg=kg,shared=data.get("shared",False))
                         elif action=="begin":
                             station=data.get("station")
-                            valid=type(station) is int and 0<=station<=5 and state is not None
+                            valid=type(station) is int and 0<=station<len(STATION_TYPES) and state is not None
                             packet["station"]=station
                         elif action=="submit":
                             ex,kg,grip,reps,hold=(data.get(k) for k in ("ex","kg","grip","reps","hold"))
@@ -811,11 +814,11 @@ class World:
                             self.npc_checkpoint = checkpoint
                             self.npc_sequence = int(seq)
                             self.npc_last_update = time.monotonic()
-                            self.npc_stations = sorted({int(a["station"]) for a in checkpoint if number(a["station"],0,5) and a["phase"] in ("mount","train","exit","failed","fall")})
+                            self.npc_stations = sorted({int(a["station"]) for a in checkpoint if number(a["station"],0,len(STATION_TYPES)-1) and a["phase"] in ("mount","train","exit","failed","fall")})
                             for a,state in zip(checkpoint,states):
                                 sid=int(a["station"])
-                                if sid in (2,5) and sid in self.npc_stations and sid not in self.player_stations.values() and int(state[5])==6:
-                                    self.rack_stacks[0 if sid==2 else 1]=plates_for(state[9])
+                                if sid in (2,5,8) and sid in self.npc_stations and sid not in self.player_stations.values() and int(state[5])==6:
+                                    self.rack_stacks[sid//3]=plates_for(state[9])
                             if time.monotonic() - self.npc_saved_at >= 5.0:
                                 self.save_npcs()
                             await self.broadcast(self.npc_packet())

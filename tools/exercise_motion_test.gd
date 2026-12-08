@@ -89,6 +89,7 @@ func _run() -> void:
 		motion.pendulum(Vector3(0,1.0,0),1.0/60.0,20.0)
 	check(absf(motion.weight_angle)<0.005,"Pendulum settles without perpetual motion")
 	check_strength_styles(a)
+	check_phase_motion()
 	print("Exercise motion: samples=",total," max contact=",max_contact," max hip step=",max_step," failures=",failures)
 	quit(0 if failures==0 else 1)
 
@@ -127,3 +128,26 @@ func check_strength_styles(a: Athlete) -> void:
 	for i in range(120):
 		controller.step(0,0.5,1.0/60.0,1.0,0.0,0.0,1.0,false)
 	check(controller.strain_blend>0.95,"Settles into heavy style")
+
+func check_phase_motion() -> void:
+	var m:=Motion.new()
+	m.strength_ratio=0.95
+	m.reset(6,0.0)
+	var max_shake:=0.0
+	for i in range(60):
+		var p: float=float(i)/59.0
+		m.step(6,p,1.0/60.0,1.0,0.0,80.0,1.0,false)
+		var offset: Vector2=m.bench_shake(p)
+		max_shake=maxf(max_shake,offset.length())
+		check(offset.length()<=0.005,"Bar tremor remains bounded")
+		check(absf(m.breath())<=1.0,"Breathing stays bounded")
+	check(max_shake>0.0001,"Near-limit bar responds to effort")
+	check(m.bench_shake(0.0).length()<0.00001 and m.bench_shake(1.0).length()<0.00001,"Bar endpoints stay exact")
+	for i in range(120):
+		m.step(6,1.0,1.0/60.0,1.0,0.0,80.0,1.0,false)
+	check(m.drive_blend<0.01 and m.shake_gain<0.01,"Effort settles during a pause")
+	m.strength_ratio=2.0
+	m.reset(6,0.0)
+	for i in range(60):
+		m.step(6,float(i)/59.0,1.0/60.0,1.0,0.0,20.0,1.0,false)
+	check(m.shake_gain<0.00001,"Clean press has no artificial bar tremor")

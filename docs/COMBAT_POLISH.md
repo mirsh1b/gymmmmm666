@@ -3,3 +3,11 @@
 Existing action types, controls, damage curves, saves and wire packets are unchanged. NPC visual profiles use the stable 30-person roster, with bounded stance, guard and rhythm offsets; attack offsets fade during contact. Fatigue changes breathing and recovery posture. Recoil uses collision zone and actual local direction. NPC arena and gang combat reuse the existing hand contact constraints and persistent support loss checks; player checks retain their original integration. Grounded feet receive stronger motor support; loss of support needs six 120 Hz samples. Spectators vary reactions and skip some ordinary exchanges.
 
 Regression additions in tools/combat_animation_test.gd check signatures, tired posture and zone-dependent reaction. Native visual review and Godot regression required before merging. No FPS claims.
+
+## Follow-up audit
+
+- Root movement uses a shared inertia integrator. Autonomous bouts project predicted positions together, leaving downed and finishing fighters fixed, and maintain per-hand contact partner indices in group fights. Preserve main's explicit overlap repair and spectator seat/lease fixes.
+- Physical contacts use the actual scaled fist radius; mismatched snapshots fail safely. Group collisions resolve in swept time order with close trades preserved.
+- Weighted center of mass uses all 15 particles. Passive bodies retain bounded incoming velocity and torque; mass-weighted links, passive collision constraints, floor friction and sleeping are exercised in all renderer modes. Desktop keeps extra solver passes.
+- Existing combat contact and real-rig regression scripts now include stature, per-hand partner isolation, root spacing and inertia checks.
+- Godot is not available in the editing container. Initial GitHub Actions runs failed before logs were available; actual rendering and regression results remain unverified.

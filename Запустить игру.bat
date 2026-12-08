@@ -21,7 +21,7 @@ if not exist "%GAME_DIR%\DvorServer.exe" (
     echo For co-op, extract the complete Windows archive.
     pause
 )
-start "" /D "%GAME_DIR%" "%GAME_DIR%\Dvor.exe"
+start "" /D "%GAME_DIR%" "%GAME_DIR%\Dvor.exe" %*
 if errorlevel 1 (
     echo Could not start Dvor.exe.
     pause

@@ -32,6 +32,13 @@ class ArenaTest(unittest.TestCase):
             self.assertFalse(w.arena_frame("host",data,now))
             self.assertTrue(w.arena_frame("guest",data,now))
             self.assertEqual(w.arena_packet()["slots"][1]["pulse"],1)
+            frame[0][6]=[1.6]*6
+            frame[1][6]=[1.25]*6
+            self.assertTrue(w.arena_frame("guest",data,now))
+            self.assertEqual(w.arena_packet()["slots"][1]["frame"][0][6],[1.6]*6)
+            frame[0][6]=[1.61]*6
+            self.assertFalse(w.arena_frame("guest",data,now))
+            frame[0][6]=[1.6]*6
             for size in (54,63):
                 frame[0][5]=[0.1]*size
                 frame[1][5]=[0.2]*size
@@ -50,3 +57,18 @@ class ArenaTest(unittest.TestCase):
             self.assertTrue(w.arena_release("guest",1,s["token"]))
             self.assertTrue(w.arena_expire(now+ARENA_LEASE+1))
             self.assertEqual(w.arena_slots,[{},{}])
+
+    def test_gang_and_arena_cannot_reserve_same_npc(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            w=World(root/"data",root/"builds")
+            w.npc_members.update(("host","guest"))
+            w.npc_owner="host"
+            now=time.monotonic()
+            w.npc_checkpoint=[{} for _ in range(30)]
+            w.npc_checkpoint[0]["gang_state"]={"kind":"gather","ids":[7,10,11,12,21,22,23,24,25,26]}
+            self.assertEqual(w.arena_claim("guest","player",[21],now),-1)
+            self.assertEqual(w.arena_claim("host","npc",[7,8],now),-1)
+            self.assertEqual(w.arena_claim("host","npc",[3,4],now),0)
+            w.npc_checkpoint[0]["gang_state"]={"kind":"","ids":[]}
+            self.assertEqual(w.arena_claim("guest","player",[21],now),1)

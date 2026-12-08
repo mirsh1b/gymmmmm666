@@ -2,6 +2,7 @@ extends Node3D
 # Batched park scenery; training stations remain unchanged.
 const District = preload("res://district_map.gd")
 const Scenery = preload("res://yard_scenery.gdshader")
+const Stations = preload("res://station_layout.gd")
 const MIN_X = District.MIN_X
 const MAX_X = District.MAX_X
 const MIN_Z = District.MIN_Z
@@ -34,7 +35,18 @@ func _ready() -> void:
 	build_recreation()
 	build_landscape()
 	District.build(self)
+	build_floor_mats()
 	flush_batches()
+
+func build_floor_mats() -> void:
+	# Thin, walkable training mats; no navigation blockers or new exercises.
+	for point in Stations.FLOOR_POINTS:
+		var pos: Vector3=point
+		box(pos+Vector3(0,0.041,0),Vector3(1.48,0.014,2.1),Color("#25292b"))
+		for x in [-0.70,0.70]:
+			box(pos+Vector3(float(x),0.052,0),Vector3(0.035,0.008,2.02),Color("#9a8566"))
+		for z in [-1.0,1.0]:
+			box(pos+Vector3(0,0.052,float(z)),Vector3(1.40,0.008,0.035),Color("#9a8566"))
 
 func zone_at(point: Vector3) -> String:
 	return District.zone_at(point)
@@ -133,7 +145,7 @@ func road(p: Vector3,size: Vector3,color: Color) -> void:
 
 func surface_at(point: Vector3) -> String:
 	var xy:=Vector2(point.x,point.z)
-	if Rect2(-5.5,-2.55,11.0,6.7).has_point(xy) or Rect2(-5.5,-10.55,11.0,3.8).has_point(xy):
+	if Rect2(-5.5,-2.55,11.0,6.7).has_point(xy) or Rect2(-6.2,-15.7,12.4,8.8).has_point(xy):
 		return "rubber"
 	for index in range(paths.size()):
 		var rect: Rect2=path_bounds[index]
@@ -356,7 +368,7 @@ func flush_batches() -> void:
 				mesh = BoxMesh.new()
 		var mat := ShaderMaterial.new()
 		mat.shader=Scenery
-		var kinds: Dictionary={"leaf":1,"cylinder":2,"facade":3,"glass":4,"ground":5,"wood":6,"asphalt":7,"lamp":8}
+		var kinds: Dictionary={"leaf":1,"cylinder":2,"facade":3,"glass":4,"ground":5,"wood":6,"asphalt":7,"lamp":8,"brick":9}
 		mat.set_shader_parameter("kind",int(kinds.get(parts[0],0)))
 		scenery_materials.append(mat)
 		mesh.material = mat

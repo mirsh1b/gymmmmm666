@@ -77,9 +77,9 @@ const BENCHES = [Vector3(-3.42,0,-2.95),Vector3(-2.58,0,-2.95),Vector3(2.58,0,-2
 	Vector3(-6,0,22),Vector3(6,0,22),Vector3(-6,0,32),Vector3(6,0,32),
 	Vector3(-29,0,44),Vector3(-15,0,44),Vector3(15,0,44),Vector3(29,0,44),
 	Vector3(16.5,0,32),Vector3(29.5,0,32),Vector3(-5.7,0,51),Vector3(5.7,0,51)]
-const TRAINING_SPOTS = [Vector3(-2.2,0,2.8),Vector3(1.2,0,3.0),Vector3(5.5,0,2.1),Vector3(-2.1,0,-4),Vector3(1.2,0,-4),
-	Vector3(-4.5,0,7),Vector3(-1.5,0,7),Vector3(1.5,0,7),Vector3(4.5,0,7),Vector3(-4.5,0,10),Vector3(0,0,10),Vector3(4.5,0,10),
-	Vector3(-3.5,0,-12),Vector3(0,0,-12),Vector3(3.5,0,-12),Vector3(-3.5,0,-14),Vector3(0,0,-14),Vector3(3.5,0,-14)]
+const TRAINING_SPOTS = Layout.FLOOR_POINTS
+const PUSHUP_CHANCE := 0.12
+const FLOOR_RESERVATION_PHASES = ["walk","mount","train","exit","failed","fall"]
 var training_spots: Array[Vector3] = []
 const GATE = Vector3(0,0,8.5)
 
@@ -270,7 +270,7 @@ func restore_checkpoint(value: Array) -> void:
 			var a: Dictionary=agents[i]
 			var phase:=str(a.phase)
 			var goal: Vector3=a.path[-1] if phase in ["walk","social_walk"] and not a.path.is_empty() else a.pos
-			if int(a.station)<0 and phase in ["walk","mount","train","failed"] and not Life.training_zone(District.zone_at(goal)):
+			if int(a.station)<0 and phase in ["walk","mount","train","failed"] and (not Life.training_zone(District.zone_at(goal)) or (Train.is_floor(int(a.ex)) and not floor_spot_allowed(goal))):
 				if phase in ["train","failed"]:
 					Train.apply_earned(profiles[i],a)
 				Train.reset_set(a)
@@ -561,13 +561,26 @@ func take_seat(i: int,duration: float) -> bool:
 func build_training_spots() -> void:
 	training_spots.clear()
 	for point in TRAINING_SPOTS:
-		var id:=open_cell(point)
-		var dest:=Vector3(float(id.x)*0.5,0,float(id.y)*0.5)
-		if not Life.training_zone(District.zone_at(dest)):
-			continue
-		if training_spots.has(dest):
+		var dest: Vector3=point
+		var cell:=Vector2i(roundi(dest.x*2.0),roundi(dest.z*2.0))
+		if not grid.region.has_point(cell) or grid.is_point_solid(cell):
 			continue
 		training_spots.append(dest)
+
+func floor_spot_allowed(point: Vector3) -> bool:
+	for spot in training_spots:
+		if Vector2(point.x-spot.x,point.z-spot.z).length()<=0.55:
+			return true
+	return false
+
+func pushup_reserved(i: int) -> bool:
+	for j in range(agents.size()):
+		if j==i:
+			continue
+		var other: Dictionary=agents[j]
+		if int(other.ex)==1 and int(other.station)<0 and str(other.phase) in FLOOR_RESERVATION_PHASES:
+			return true
+	return false
 
 func floor_training_point(i: int) -> Variant:
 	var a: Dictionary=agents[i]
@@ -575,7 +588,7 @@ func floor_training_point(i: int) -> Variant:
 	var preferred: String="gym" if Life.home(p) in ["gym","boxing"] else "workout"
 	var best: Variant=null
 	var score:=INF
-	var options: Array=training_spots if not training_spots.is_empty() else TRAINING_SPOTS
+	var options: Array=training_spots if navigation_ready else TRAINING_SPOTS
 	for point in options:
 		var dest: Vector3=point
 		var zone:=District.zone_at(dest)
@@ -955,6 +968,15 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 			a.timer=1.0+Life.roll(l)*2.0
 
 # Traffic steering is bounded and does not change training or station reservations.
+func near_walk_blocked(from: Vector3,to: Vector3) -> bool:
+	if not is_instance_valid(owner_game): return false
+	var end:=from.move_toward(to,0.65)
+	var count:=maxi(1,ceili(from.distance_to(end)/0.20))
+	for step in range(1,count+1):
+		if owner_game.walk_blocked(from.lerp(end,float(step)/float(count))):
+			return true
+	return false
+
 func advance_path(i: int,dt: float,limit: float) -> bool:
 	var a: Dictionary=agents[i]
 	var points: Array=a.path
@@ -965,13 +987,14 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 		return true
 	var goal: Vector3=points[0]
 	# Replan saved paths and paths made before the ring was reserved.
-	if ring_segment_blocked(pos,goal):
+	if ring_segment_blocked(pos,goal) or near_walk_blocked(pos,goal):
 		a.path=route(pos,Vector3(points[-1]))
 		points=a.path
 		a.speed=0.0
 		while not points.is_empty() and pos.distance_to(Vector3(points[0]))<0.035:
 			points.pop_front()
-		if points.is_empty() or ring_segment_blocked(pos,Vector3(points[0])):
+		if points.is_empty() or ring_segment_blocked(pos,Vector3(points[0])) or near_walk_blocked(pos,Vector3(points[0])):
+			clear_arena_spectator(i)
 			a.path=[]
 			a.phase="rest"
 			a.station=-1
@@ -1004,7 +1027,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 	while not points.is_empty() and budget>0.0:
 		goal=points[0]
 		var distance:=pos.distance_to(goal)
-		if ring_segment_blocked(pos,goal):
+		if ring_segment_blocked(pos,goal) or near_walk_blocked(pos,goal):
 			# Stop at a safe corner; replan on the next simulation step.
 			break
 		if distance<=budget:
@@ -1016,7 +1039,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 			budget=0.0
 	if i<traffic.size() and remaining>1.1 and not points.is_empty() and is_instance_valid(owner_game):
 		var adjusted:=pos+traffic[i]*dt
-		if not owner_game.walk_blocked(adjusted) and not ring_segment_blocked(pos,adjusted):
+		if not owner_game.walk_blocked(adjusted) and not ring_segment_blocked(pos,adjusted) and clear_view(pos,adjusted):
 			pos=adjusted
 	var moved:=pos-Vector3(a.pos)
 	if moved.length_squared()>0.0000001:
@@ -1117,7 +1140,7 @@ func open_cell(p: Vector3) -> Vector2i:
 	var id := cell(p)
 	if cell_available(id):
 		return id
-	var best:=Vector2i.ZERO
+	var best:=id
 	var distance:=INF
 	# Nearest valid cell rather than the first corner of a search square.
 	# Eight cells also suffice to relocate an old checkpoint at ring centre.
@@ -1134,11 +1157,40 @@ func open_cell(p: Vector3) -> Vector2i:
 
 # Repair legacy checkpoints and release fighters to the nearest free
 # walkway when their bout ends. An active bout bypasses this function.
+func arena_exit_point(i: int,origin: Vector3) -> Vector3:
+	# Spread released fighters and legacy residents across reachable walkways.
+	# Two occupants of the same ring centre must never be ejected to one cell.
+	var center: Vector3=ArenaWire.CENTERS[0] if origin.distance_squared_to(ArenaWire.CENTERS[0])<origin.distance_squared_to(ArenaWire.CENTERS[1]) else ArenaWire.CENTERS[1]
+	var best:=origin
+	var best_score:=INF
+	for shell in range(3):
+		for step in range(24):
+			var angle:=TAU*float((step+i*7)%24)/24.0
+			var raw: Vector3=center+Vector3(cos(angle),0,sin(angle))*(RING_NAV_CLEARANCE+0.45+float(shell)*0.65)
+			var c:=cell(raw)
+			if not cell_available(c): continue
+			var candidate:=Vector3(float(c.x)*0.5,0,float(c.y)*0.5)
+			if ring_blocked(candidate,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and owner_game.walk_blocked(candidate)): continue
+			var score:=origin.distance_squared_to(candidate)
+			for j in range(agents.size()):
+				if j==i: continue
+				var other: Dictionary=agents[j]
+				var gap:=candidate.distance_to(Vector3(other.pos))
+				if gap<1.10: score+=100.0+(1.10-gap)*100.0
+				if int(other.get("arena_ring",-1))>=0 and not other.path.is_empty() and candidate.distance_to(Vector3(other.path[-1]))<1.10:
+					score+=100.0
+			for point in human_points.values():
+				if candidate.distance_to(Vector3(point))<1.10: score+=100.0
+			if score<best_score:
+				best_score=score
+				best=candidate
+	return best
+
 func evacuate_ring(i: int) -> void:
 	var a: Dictionary=agents[i]
 	if not ring_blocked(a.pos):
 		return
-	var destination: Vector3=safe_destination(a.pos)
+	var destination:=arena_exit_point(i,Vector3(a.pos))
 	if ring_blocked(destination):
 		return
 	var moving: bool=str(a.phase) in ["walk","social_walk"] and not a.path.is_empty()
@@ -1147,6 +1199,7 @@ func evacuate_ring(i: int) -> void:
 	a.speed=0.0
 	a.path=route(destination,goal) if moving else []
 	if moving and a.path.is_empty():
+		clear_arena_spectator(i)
 		a.phase="rest"
 		a.station=-1
 		a.social_kind=""
@@ -1202,6 +1255,21 @@ func route(from: Vector3,to: Vector3) -> Array:
 	var forbidden: bool=ring_blocked(to,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and owner_game.walk_blocked(to))
 	var start:=open_cell(from)
 	var end:=open_cell(to)
+	if not cell_available(start) or not cell_available(end): return []
+	var start_point:=Vector3(float(start.x)*0.5,0,float(start.y)*0.5)
+	if not ring_blocked(from) and (ring_segment_blocked(from,start_point) or not clear_view(from,start_point)):
+		var origin:=cell(from)
+		var best_distance:=INF
+		for x in range(-4,5):
+			for z in range(-4,5):
+				var candidate:=origin+Vector2i(x,z)
+				if not cell_available(candidate): continue
+				var p:=Vector3(float(candidate.x)*0.5,0,float(candidate.y)*0.5)
+				var d:=from.distance_squared_to(p)
+				if d<best_distance and not ring_segment_blocked(from,p) and clear_view(from,p):
+					best_distance=d
+					start=candidate
+		if best_distance==INF: return []
 	var result: Array=cached_route(start,end)
 	if result.is_empty() and forbidden:
 		var candidates: Array=[]
@@ -1267,7 +1335,7 @@ func pick_station(ex: int, i: int, humans: Array) -> int:
 	var best := -1
 	var dist := INF
 	var pos: Vector3 = agents[i].pos
-	for id in range(6):
+	for id in range(Layout.CENTERS.size()):
 		if Layout.station_type(id)!=kind or taken.has(id):
 			continue
 		var d := pos.distance_to(Layout.center(id))
@@ -1279,11 +1347,30 @@ func pick_station(ex: int, i: int, humans: Array) -> int:
 func begin_plan(i: int, humans: Array) -> void:
 	var p: Dictionary = profiles[i]
 	var a: Dictionary = agents[i]
+	if Gangs.reserved(self,i) or int(a.get("arena_ring",-1))>=0 or bool(a.get("arena_fighting",false)) or talk_busy(i) or str(a.social_kind)=="arena_prepare":
+		a.timer=2.0
+		return
 	var ex := Social.planned_exercise(p)
 	var id := -1 if Train.is_floor(ex) else pick_station(ex,i,humans)
-	if not Train.is_floor(ex) and id<0:
-		ex=1
-		id=-1
+	# Push-ups are occasional planned work, never a fallback for full racks.
+	# Reserve at most one NPC push-up set (including the approach and exit).
+	var skip_pushup:=ex==1 and (pushup_reserved(i) or randf()>=PUSHUP_CHANCE)
+	if skip_pushup or (not Train.is_floor(ex) and id<0):
+		ex=-1
+		var alternatives: Array=[6,5,0] if int(p.style) in [2,3] else [0,5,6]
+		for candidate in alternatives:
+			var kind: int=int(candidate)
+			if not Train.can_train(p,kind,20.0 if kind==6 else 0.0):
+				continue
+			var free_id:=pick_station(kind,i,humans)
+			if free_id>=0:
+				ex=kind
+				id=free_id
+				break
+		if ex<0:
+			a.timer=randf_range(3.0,7.0)
+			a.life.leisure_left=maxi(1,int(a.life.leisure_left))
+			return
 	var intensity := Train.choose_intensity(int(p.style),randf())
 	var grip := randi_range(0,2) if ex==0 and int(p.style)!=0 else 0
 	var kg := Train.load_for(p,ex,intensity,grip)
@@ -1424,10 +1511,17 @@ func simulate(dt: float, humans: Array) -> void:
 						if f.size()>=10:
 							p.face_damage=FaceDamage.clean(f[9])
 				continue
-			elif bool(a.get("arena_fighting",false)):
-				a.erase("arena_fighting")
-				a.phase="rest"
-				a.timer=8.0
+		if bool(a.get("arena_fighting",false)):
+			a.erase("arena_fighting")
+			a.phase="rest"
+			a.social_kind=""
+			a.station=-1
+			a.path=[]
+			a.speed=0.0
+			a.height=0.0
+			a.blend=0.0
+			a.timer=8.0
+			a.arena_cooldown=maxf(20.0,float(a.get("arena_cooldown",0.0)))
 		# Only the live arena slot above may occupy a ring. Includes old saves,
 		# post-fight residents, and non-participating spectators.
 		if navigation_ready:

@@ -56,13 +56,13 @@ func _run()->void:
 	var old_duration: float=a.social_duration
 	var old_path: Array=a.path.duplicate()
 	var center:=Vector3(-22,0,48)
-	var target:=preload("res://gang_battle.gd").start_point(center,0)
-	a.pos=target
+	var arrival_point:=preload("res://gang_battle.gd").start_point(center,0)
+	a.pos=arrival_point
 	a.phase="rest"
-	check(G.gather_member(c,id,target,center,false),"Arrived member is ready")
+	check(G.gather_member(c,id,arrival_point,center,false),"Arrived member is ready")
 	check(a.phase=="social" and a.social_duration>G.GATHER_LIMIT and a.path.is_empty(),"Early arrival waits without entering a workout")
 	a.phase="train"
-	check(not G.gather_member(c,id,target,center,true) and a.phase=="train","Gathering never interrupts unrelated training")
+	check(not G.gather_member(c,id,arrival_point,center,true) and a.phase=="train","Gathering never interrupts unrelated training")
 	a.pos=old_pos
 	a.phase=old_phase
 	a.social_kind=old_kind
