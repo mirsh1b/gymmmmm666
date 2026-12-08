@@ -195,7 +195,7 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 	var speaking:=float(social_state.get("speech_left",0.0))>0.0
 	if phase in ["rest","walk","social_walk"] and speaking:
 		kind="greet"
-	var active:=speed<0.18 and ((phase=="social" and kind in ["warmup","stretch","water","phone","sit","chat","chat_wait","watch","invite","shadowbox","coach","spectate","arena_watch","lookaround","breathe","stroll","patrol"]) or (phase in ["rest","walk","social_walk"] and speaking))
+	var active:=speed<0.18 and ((phase=="social" and kind in ["warmup","stretch","water","phone","sit","chat","chat_wait","watch","invite","shadowbox","coach","spectate","arena_watch","lookaround","breathe","stroll","patrol","argument"]) or (phase in ["rest","walk","social_walk"] and speaking))
 	if not active:
 		if is_instance_valid(social_prop):
 			social_prop.hide()
@@ -247,6 +247,15 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 			chair.ankles=[Vector3(-0.13,0.08,-0.44),Vector3(0.13,0.08,-0.44)]
 			chair.hands=[Vector3(-0.18,0.53,-0.29),Vector3(0.18,0.53,-0.29)]
 			target=actor.blend_targets(target,chair,seated)
+		"argument":
+			var gesture:=0.5+0.5*sin(elapsed*5.2+mood)
+			target.shoulder.z-=0.04
+			target.head.z-=0.035
+			if speaking:
+				target.hands=[Vector3(-0.24,1.30+0.08*gesture,-0.23),Vector3(0.23,1.40+0.13*gesture,-0.32)]
+				target.twist=0.13*wave
+			else:
+				target.hands=[Vector3(-0.25,1.12,-0.13),Vector3(0.25,1.12,-0.13)]
 		"chat","invite","greet","coach":
 			var beat:=0.5+0.5*sin(elapsed*3.1+mood)
 			if speaking:

@@ -169,7 +169,8 @@ static func match_score(p: Dictionary,other: Dictionary,l: Dictionary,j: int,dis
 		score-=0.6
 	if int(l.last_partner)==j:
 		score+=3.0
-	return score-minf(float(familiar(p,j))*0.06,0.5)
+	var rel: Dictionary=p.get("arena_relations",{}).get(str(j),{})
+	return score-minf(float(familiar(p,j))*0.06,0.5)+float(rel.get("grudge",0.0))*0.08
 
 static func greeting(p: Dictionary,relation: Dictionary,l: Dictionary) -> String:
 	if fatigue(p)>55.0:

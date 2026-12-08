@@ -21,6 +21,7 @@ var hits:=0
 var event:=0
 var finished:=false
 var recorded:=false
+var dispute_reason:=-1
 var contact_count:=0
 
 func setup(parent: Node, slot: int,pair: Array,roster: Array,seed_value: int,experience: Array=[]) -> void:
