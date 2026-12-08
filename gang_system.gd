@@ -13,7 +13,7 @@ const TERRITORIES=["Западный квартал","Южная улица","В
 const POINTS=[Vector3(-22,0,48),Vector3(0,0,57.5),Vector3(22,0,48)]
 const RANKS=["Новичок","Участник","Авторитет","Лидер"]
 static func fresh() -> Dictionary:
-	return {"control":[-60.0,0.0,60.0],"members":{},"leaders":["",""],"next":240.0,"serial":0,"kind":"","left":0.0,"zone":1,"ids":[],"scores":[],"line":"","request":"","request_team":-1}
+	return {"control":[-60.0,0.0,60.0],"members":{},"leaders":["",""],"next":300.0,"serial":0,"kind":"","left":0.0,"zone":1,"ids":[],"scores":[],"line":"","request":"","request_team":-1}
 static func state(crowd: Node) -> Dictionary:
 	if crowd.agents.is_empty():
 		return {}
@@ -139,6 +139,8 @@ static func active(crowd: Node) -> bool:
 	return crowd.authority and not crowd.agents.is_empty() and str(crowd.agents[0].get("gang_state",{}).get("kind",""))in ["gather","battle"]
 static func reserved(crowd: Node,id: int) -> bool:
 	return active(crowd) and id in state(crowd).ids
+static func due(crowd:Node,id:int)->bool:
+	return crowd.authority and not crowd.agents.is_empty() and id>=0 and id<crowd.profiles.size() and team(crowd.profiles[id])>=0 and state(crowd).kind=="" and float(state(crowd).next)<=60.0
 static func patrol_point(crowd: Node,id: int) -> Variant:
 	var t:=team(crowd.profiles[id])
 	if t<0 or reserved(crowd,id): return null
@@ -178,8 +180,8 @@ static func prepare(crowd:Node,s:Dictionary)->bool:
 	if ids.size()!=10: return false
 	for id in ids:
 		var a:Dictionary=crowd.agents[id]
-		if bool(a.get("away",false)) or int(a.get("arena_ring",-1))>=0 or bool(a.get("arena_fighting",false)) or (crowd.world_duel_active() and int(crowd.world_duel.id)==id): return false
-		if game.arena.npc_slot(id)>=0 or id in game.arena.travel_pair or id in game.arena.pending.get("ids",[]): return false
+		if bool(a.get("away",false)) or bool(a.get("arena_fighting",false)) or (crowd.world_duel_active() and int(crowd.world_duel.id)==id): return false
+		if game.arena.npc_slot(id)>=0 or id in game.arena.travel_pair or id in game.arena.pending.get("ids",[]) or id in game.arena.argument.get("ids",[]): return false
 		if str(a.phase) in ["mount","train","exit","failed","fall"] or int(a.station)>=0 or Events.reserved(crowd,id): return false
 	s.zone=int(s.serial)%3
 	if int(s.request_team)>=0:
@@ -196,7 +198,7 @@ static func prepare(crowd:Node,s:Dictionary)->bool:
 	s.ids=ids
 	s.scores=[]
 	s.kind="gather"
-	s.left=100.0
+	s.left=120.0
 	s.line="Сходка 5 на 5 · "+TERRITORIES[int(s.zone)]
 	for i in range(10):
 		var id:int=ids[i]
@@ -261,7 +263,7 @@ static func tick(crowd: Node,dt: float) -> void:
 			var a:Dictionary=crowd.agents[int(s.ids[i])]
 			if Vector3(a.pos).distance_to(Battle.start_point(field(s),i))<0.9: ready+=1
 		s.line="Сходка 5×5 · собрались %d/10 · %s"%[ready,"Западный двор" if field(s).x<0 else "Восточный двор"]
-		if ready==10:
+		if ready==10 and float(s.next)<=0.0:
 			var b:=Battle.new()
 			b.setup(crowd,crowd.profiles,s.ids,field(s),int(s.serial)+1234)
 			crowd.gang_bout=b
@@ -283,7 +285,7 @@ static func tick(crowd: Node,dt: float) -> void:
 		return
 	var game:Node=crowd.owner_game
 	if not is_instance_valid(game) or not "arena" in game or not is_instance_valid(game.arena): return
-	if s.next<=0.0 and e.stage in ["idle","result"]:
+	if s.next<=60.0 and e.stage in ["idle","result"]:
 		prepare(crowd,s)
 		return
 	if s.request=="training" and e.stage=="idle" and s.next>100.0:

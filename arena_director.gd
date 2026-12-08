@@ -96,7 +96,7 @@ func request(kind: String,ids: Array,mode: String="practice") -> int:
 	if not pending.is_empty() or free_slot()<0:
 		return -1
 	for id in ids:
-		if npc_slot(int(id))>=0:
+		if npc_slot(int(id))>=0 or id in Gangs.view(game.npc_crowd).get("ids",[]):
 			return -1
 	if kind=="player" and player_slot(role())>=0:
 		return -1
@@ -206,7 +206,7 @@ func npc_candidates() -> Array:
 	for i in range(crowd.agents.size()):
 		var a: Dictionary=crowd.agents[i]
 		var p: Dictionary=crowd.profiles[i]
-		if Events.reserved(crowd,i) or Gangs.reserved(crowd,i) or npc_slot(i)>=0 or bool(a.get("away",false)) or int(a.get("station",-1))>=0 or int(a.get("arena_ring",-1))>=0 or str(a.phase) not in ["rest","social","social_walk"] or str(a.social_kind) in ["sit","chat","chat_wait"]:
+		if Events.reserved(crowd,i) or Gangs.reserved(crowd,i) or Gangs.due(crowd,i) or npc_slot(i)>=0 or bool(a.get("away",false)) or int(a.get("station",-1))>=0 or int(a.get("arena_ring",-1))>=0 or str(a.phase) not in ["rest","social","social_walk"] or str(a.social_kind) in ["sit","chat","chat_wait"]:
 			continue
 		if crowd.world_duel_active() and int(crowd.world_duel.id)==i:
 			continue
@@ -417,7 +417,7 @@ func begin_argument(pair: Array,reason: int,roll: float=-1.0) -> bool:
 	var crowd=game.npc_crowd
 	var i:=int(pair[0])
 	var j:=int(pair[1])
-	if not Conflict.available(crowd,i) or not Conflict.available(crowd,j) or npc_slot(i)>=0 or npc_slot(j)>=0 or i in travel_pair or j in travel_pair:
+	if Gangs.reserved(crowd,i) or Gangs.reserved(crowd,j) or Gangs.due(crowd,i) or Gangs.due(crowd,j) or not Conflict.available(crowd,i) or not Conflict.available(crowd,j) or npc_slot(i)>=0 or npc_slot(j)>=0 or i in travel_pair or j in travel_pair:
 		return false
 	if Vector3(crowd.agents[i].pos).distance_to(Vector3(crowd.agents[j].pos))>2.6 or not crowd.clear_view(crowd.agents[i].pos,crowd.agents[j].pos):
 		return false
