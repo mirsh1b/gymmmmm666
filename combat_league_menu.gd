@@ -87,7 +87,9 @@ func setup(owner_game: Node) -> void:
 	history=tab("История")
 	rewards=tab("Награды")
 	career=tab("Мастерство")
+	visibility_changed.connect(func(): set_process(is_visible_in_tree()))
 	hide()
+	set_process(false)
 
 func clear(col: VBoxContainer) -> void:
 	for child in col.get_children():

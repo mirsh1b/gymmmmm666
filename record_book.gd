@@ -25,6 +25,7 @@ var history_records: Array = []
 var details: Dictionary = {}
 var competitors: Array = []
 var compact_board: Dictionary = {}
+var style_cache: Dictionary = {}
 var goals: Array = []
 var goal_titles: Dictionary = {}
 var completed_count: int = 0
@@ -44,6 +45,7 @@ var category: OptionButton
 var goal_status: OptionButton
 var history_metric: OptionButton
 var filter: OptionButton
+var rank_exercise: OptionButton
 var metric: OptionButton
 var load_filter: OptionButton
 var load_options: Array = []
@@ -133,6 +135,9 @@ static func rank_records(people: Array, ex: int, kg: float, grip_id: int, by_wei
 	return ranked
 
 func style(bg: String, edge: String, radius: int = 8, padding: int = 12) -> StyleBoxFlat:
+	var key: String="%s:%s:%d:%d"%[bg,edge,radius,padding]
+	if style_cache.has(key):
+		return style_cache[key]
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color(bg)
 	box.border_color = Color(edge)
@@ -142,6 +147,7 @@ func style(bg: String, edge: String, radius: int = 8, padding: int = 12) -> Styl
 	box.content_margin_right = padding
 	box.content_margin_top = padding
 	box.content_margin_bottom = padding
+	style_cache[key]=box
 	return box
 
 func text_label(parent: Node, value: String, size: int = 16, color: String = "#f4f4f4") -> Label:
@@ -262,6 +268,10 @@ func _ready() -> void:
 	toolbar.add_child(search)
 	goal_status=choice(toolbar,["Ближайшие цели","Выполненные","Все достижения"],change_status)
 	filter=choice(toolbar,["Все упражнения"]+EXERCISES,func(_i: int): history_offset=0; ranking_offset=0; rebuild_loads())
+	rank_exercise=choice(toolbar,[],func(_i: int): rebuild_loads())
+	for ex in MAIN_EXERCISES:
+		rank_exercise.add_item(EXERCISES[ex],ex)
+	rank_exercise.select(0)
 	metric=choice(toolbar,["Повторы / секунды","Максимальный вес"],func(_i: int): ranking_offset=0; rebuild_loads())
 	load_filter=choice(toolbar,[],func(_i: int): ranking_offset=0; render_rows())
 	history_metric=choice(toolbar,["История рекордов","Масса тела","Сила мышц","Выносливость мышц","Сила хвата","Взрывная сила","Мастерство"],func(_i: int): history_offset=0; rebuild_loads())
@@ -355,6 +365,7 @@ func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samp
 	search_query=""
 	search.text=""
 	filter.select(0)
+	rank_exercise.select(0)
 	history_metric.select(0)
 	metric.select(0)
 	load_options.clear()
@@ -383,8 +394,6 @@ func select_page(value: int) -> void:
 		category.add_item(title)
 	category.select(achievement_group if page==ACHIEVEMENTS else record_group)
 	goal_status.select(status_filter)
-	if page==RANKING and filter.selected<=0:
-		filter.select(1)
 	rebuild_loads()
 
 func change_category(value: int) -> void:
@@ -444,14 +453,13 @@ func rebuild_loads() -> void:
 	search.visible=page==RECORDS and detail_ex<0
 	goal_status.visible=page==ACHIEVEMENTS
 	history_metric.visible=page==HISTORY
-	filter.visible=board or (page==HISTORY and history_metric.selected in [0,6])
+	filter.visible=page==HISTORY and history_metric.selected in [0,6]
+	rank_exercise.visible=board
 	metric.hide()
 	load_filter.hide()
 	toolbar.visible=page!=OVERVIEW and not (page==RECORDS and detail_ex>=0)
 	if board:
-		if filter.selected<=0:
-			filter.select(1)
-		var ex: int=filter.selected-1
+		var ex: int=rank_exercise.get_selected_id()
 		load_options.clear()
 		load_filter.clear()
 		if compact_board.has(ex):
@@ -723,7 +731,7 @@ func detail_card(title: String,description: String) -> void:
 	text_label(line,description,15,MUTED)
 
 func render_board() -> void:
-	var ex: int=maxi(0,filter.selected-1)
+	var ex: int=rank_exercise.get_selected_id()
 	var ranked: Array=compact_board.get(ex,[])
 	summary.text="Топ-%d · %d участников"%[BOARD_LIMIT,ranked.size()]
 	var rule: String="Максимальный вес штанги" if ex==6 else ("Свой вес · обычный хват" if ex==0 else "Свой вес")

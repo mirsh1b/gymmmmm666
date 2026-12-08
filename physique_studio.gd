@@ -152,7 +152,9 @@ func _ready() -> void:
 	archive_image.custom_minimum_size=Vector2(260,220)
 	sidebar.add_child(archive_image)
 	action(sidebar,"Вернуться [F4 / Esc]",close_studio)
+	visibility_changed.connect(func(): set_process(is_visible_in_tree()))
 	hide()
+	set_process(false)
 
 func open_studio(game) -> void:
 	if visible:

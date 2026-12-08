@@ -58,7 +58,20 @@ func _run() -> void:
 	var board: Dictionary=Book.compact_rankings([{"name":"А","records":{"0:0:0":8.0,"0:0:2":99.0,"0:20:0":50.0,"6:120":5.0,"6:160":1.0}},{"name":"Б","records":{"0:0:0":10.0,"6:140":20.0}}])
 	check(board[0][0].name=="Б" and float(board[0][1].value)==8.0,"Compact pull-up board compares same load and grip")
 	check(board[6][0].name=="А" and float(board[6][0].value)==80.0,"Bench board compares max weight, not repetitions")
-	check(not book.metric.visible and not book.load_filter.visible,"Only exercise selector on compact board")
+	check(not book.metric.visible and not book.load_filter.visible and not book.filter.visible and book.rank_exercise.visible,"Only exercise selector on compact board")
+	check(book.rank_exercise.item_count==Book.MAIN_EXERCISES.size(),"Only primary exercises in compact ranking")
+	var many: Array=[]
+	for i in range(10):
+		many.append({"name":"Спортсмен %d"%i,"records":{"0:0:0":float(20-i)}})
+	many.append({"name":"Ты","records":{"0:0:0":1.0}})
+	book.set_competitors(many)
+	var shown: int=0
+	var self_visible: bool=false
+	for item in book.list.find_children("*","Label",true,false):
+		if item.text.begins_with("Спортсмен ") or item.text=="Ты":
+			shown+=1
+			self_visible=self_visible or item.text=="Ты"
+	check(shown==Book.BOARD_LIMIT+1 and self_visible,"Ranking shows top five and own place outside top five")
 	book.select_page(Book.HISTORY)
 	check(book.history_metric.visible,"History controls retained")
 	for resolution in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080)]:

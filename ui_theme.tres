@@ -1,4 +1,4 @@
-[gd_resource type="Theme" load_steps=16 format=3]
+[gd_resource type="Theme" load_steps=18 format=3]
 
 [sub_resource type="StyleBoxFlat" id="normal"]
 bg_color = Color(0.1059, 0.1059, 0.1059, 1)
@@ -196,13 +196,13 @@ corner_radius_bottom_left = 4
 bg_color = Color(0.4667, 0.4667, 0.4667, 1)
 border_color = Color(0.4667, 0.4667, 0.4667, 1)
 border_width_left = 1
-content_margin_left = 0.0
+content_margin_left = 4.0
 border_width_top = 1
-content_margin_top = 0.0
+content_margin_top = 4.0
 border_width_right = 1
-content_margin_right = 0.0
+content_margin_right = 4.0
 border_width_bottom = 1
-content_margin_bottom = 0.0
+content_margin_bottom = 4.0
 corner_radius_top_left = 4
 corner_radius_top_right = 4
 corner_radius_bottom_right = 4
@@ -216,6 +216,28 @@ thickness = 1
 color = Color(0.2039, 0.2039, 0.2039, 1)
 thickness = 1
 vertical = true
+
+[sub_resource type="StyleBoxFlat" id="scroll_track"]
+bg_color = Color(0.12, 0.12, 0.12, 1)
+content_margin_left = 4.0
+content_margin_right = 4.0
+content_margin_top = 4.0
+content_margin_bottom = 4.0
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="StyleBoxFlat" id="scroll_knob"]
+bg_color = Color(0.34, 0.34, 0.34, 1)
+content_margin_left = 4.0
+content_margin_right = 4.0
+content_margin_top = 4.0
+content_margin_bottom = 4.0
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
 
 [resource]
 default_font_size = 14
@@ -288,12 +310,12 @@ HSlider/styles/grabber_area_highlight = SubResource("fill")
 VSlider/styles/slider = SubResource("track")
 VSlider/styles/grabber_area = SubResource("fill")
 VSlider/styles/grabber_area_highlight = SubResource("fill")
-HScrollBar/styles/scroll = SubResource("track")
-HScrollBar/styles/grabber = SubResource("scroll")
+HScrollBar/styles/scroll = SubResource("scroll_track")
+HScrollBar/styles/grabber = SubResource("scroll_knob")
 HScrollBar/styles/grabber_highlight = SubResource("scroll_hover")
 HScrollBar/styles/grabber_pressed = SubResource("scroll_hover")
-VScrollBar/styles/scroll = SubResource("track")
-VScrollBar/styles/grabber = SubResource("scroll")
+VScrollBar/styles/scroll = SubResource("scroll_track")
+VScrollBar/styles/grabber = SubResource("scroll_knob")
 VScrollBar/styles/grabber_highlight = SubResource("scroll_hover")
 VScrollBar/styles/grabber_pressed = SubResource("scroll_hover")
 HSeparator/styles/separator = SubResource("separator_h")
