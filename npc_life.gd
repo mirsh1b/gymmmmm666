@@ -184,7 +184,7 @@ static func greeting(p: Dictionary,relation: Dictionary,l: Dictionary) -> String
 		_: return str(choose(l,["Привет!","Здорово! Как дела?","Хорошей тренировки!"]))
 
 static func conversation(p: Dictionary,other: Dictionary,l: Dictionary,turn: int,known: bool=false) -> String:
-	var name:=str(other.name)
+	var name:=(Origins.nickname(other) if not Origins.nickname(other).is_empty() else str(other.name))
 	var tired:=fatigue(p)
 	if turn==0:
 		if known:
@@ -214,7 +214,7 @@ static func observe_line(p: Dictionary,other: Dictionary,a: Dictionary,l: Dictio
 		return str(choose(l,["Всё нормально? Отдохни.","Не торопись, восстановись."]))
 	var ex:=clampi(int(a.ex),0,Book.EXERCISES.size()-1)
 	if str(p.get("role","")).begins_with("Тренер"):
-		return str(choose(l,["%s, держи форму!"%str(other.name),"Контролируй движение, не спеши.","Хороший темп. Дыши ровно."]))
+		return str(choose(l,["%s, держи форму!"%(Origins.nickname(other) if not Origins.nickname(other).is_empty() else str(other.name)),"Контролируй движение, не спеши.","Хороший темп. Дыши ровно."]))
 	if int(a.reps)>0:
-		return "%s, уже %d! Держись."%[str(other.name),int(a.reps)]
+		return "%s, уже %d! Держись."%[(Origins.nickname(other) if not Origins.nickname(other).is_empty() else str(other.name)),int(a.reps)]
 	return str(choose(l,["%s — непростое упражнение."%str(Book.EXERCISES[ex]),"Интересно, как получится этот подход."]))

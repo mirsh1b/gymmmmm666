@@ -26,6 +26,38 @@ func _run() -> void:
 	g.arena.automatic=false
 	check(g.combat.clear_circle(Wire.CENTERS[0]) and g.combat.clear_circle(Wire.CENTERS[1]),"both physical rings unobstructed")
 	check(Wire.CENTERS[0].distance_to(Wire.CENTERS[1])>2.0*Wire.RADIUS,"rings do not overlap")
+	# Real map grid: each crossing must go around, even while rings are empty.
+	var crowd: Node=g.npc_crowd
+	for center in Wire.CENTERS:
+		check(crowd.grid.is_point_solid(crowd.cell(center)),"Ring centre is forbidden to NPC navigation")
+		var from: Vector3=center+Vector3(-5.0,0,0)
+		var to: Vector3=center+Vector3(5.0,0,0)
+		var path: Array=crowd.route(from,to)
+		check(not path.is_empty(),"Walkway connects opposite sides of ring")
+		var previous: Vector3=from
+		for point in path:
+			check(not crowd.ring_segment_blocked(previous,point),"NPC route bypasses ring")
+			previous=point
+		var safe: Vector3=crowd.safe_destination(center)
+		check(not crowd.ring_blocked(safe),"Forbidden destination snaps outside ring")
+		var redirected: Array=crowd.route(from,center)
+		check(not redirected.is_empty() and not crowd.ring_blocked(Vector3(redirected[-1])),"Route never appends forbidden goal")
+	var walker: Dictionary=crowd.agents[5]
+	walker.pos=Wire.CENTERS[0]+Vector3(-4.0,0,0)
+	walker.path=[Wire.CENTERS[0]+Vector3(4.0,0,0)]
+	walker.phase="social_walk"
+	walker.speed=3.5
+	for step in range(600):
+		var previous: Vector3=walker.pos
+		if crowd.advance_path(5,1.0/60.0,1.5):
+			break
+		check(not crowd.ring_segment_blocked(previous,walker.pos),"Saved straight route is rerouted at runtime")
+	check(Vector3(walker.pos).distance_to(Wire.CENTERS[0]+Vector3(4.0,0,0))<0.3,"Rerouted pedestrian reaches opposite side")
+	walker.pos=Wire.CENTERS[0]
+	walker.phase="rest"
+	walker.path=[]
+	crowd.evacuate_ring(5)
+	check(not crowd.ring_blocked(walker.pos),"Legacy checkpoint inside ring is repaired")
 	check(g.combat.start(0,"practice"),"player on ring one")
 	var slot: int=g.arena.request("npc",[10,11])
 	check(slot==1,"second bout on ring two")
@@ -55,6 +87,9 @@ func _run() -> void:
 	check(decoded.has("gait") and decoded.gait.hand_axes.size()==2,"Wire preserves hand orientation")
 	check(Wire.unpack([0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]).has("hip"),"Legacy frames remain readable")
 	check(g.npc_crowd.agents[10].get("arena_fighting",false),"NPC training paused during fight")
+	for id in range(crowd.agents.size()):
+		if g.arena.npc_slot(id)<0:
+			check(not crowd.ring_blocked(crowd.agents[id].pos),"Nonfighters remain outside both active rings")
 	var bout=g.arena.bouts[1]
 	# Complete the actual simulation rather than injecting a winner.
 	for step in range(60*100):
@@ -77,6 +112,9 @@ func _run() -> void:
 	check(g.npc_crowd.agents[a_id].arena_cooldown>0.0,"Cooldown prevents immediate repeat")
 	g.combat.stop()
 	g.arena.release(1)
+	g.npc_crowd.simulate(1.0/60.0,[])
+	for id in [10,11]:
+		check(not crowd.ring_blocked(crowd.agents[id].pos),"Finished fighters leave the ring")
 	g.arena.update_audience()
 	check(g.arena.occupied()==0,"both rings released")
 	for a in g.npc_crowd.agents:
