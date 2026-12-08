@@ -27,6 +27,9 @@ var transition_scale := 0.0
 var last_transition_id := -1
 var moving_gate := false
 var stop_armed := false
+var transition_abort_age := -1.0
+var pending_transition := ""
+const TRANSITION_ABORT_SECONDS := 0.12
 
 static func feature(profile: Dictionary,side: int) -> PackedFloat32Array:
 	var result := PackedFloat32Array()
@@ -87,6 +90,8 @@ func reset(clear_history: bool=false) -> void:
 	transition_scale=0.0
 	moving_gate=false
 	stop_armed=false
+	transition_abort_age=-1.0
+	pending_transition=""
 	if clear_history:
 		base_descriptors.clear()
 		last_transition_id=-1
@@ -154,6 +159,14 @@ func choose(base: Dictionary,side: int,speed: float,turn: float,accel: float,fat
 # upper-body pose. Its envelope is zero at both ends; IK owns the feet.
 func start_transition(kind: String,phase: float,speed: float,base: Dictionary,identity: int) -> void:
 	if transition_id>=0:
+		# Rapid reversal: fade the outgoing sample before selecting a new
+		# one. A stale launch must not continue through a sudden stop.
+		if str(Transitions.CLIPS[transition_id].kind)!=kind:
+			pending_transition=kind
+			if transition_abort_age<0.0:
+				transition_abort_age=0.0
+		elif transition_abort_age>=0.0:
+			pending_transition=kind
 		return
 	var best: float=INF
 	var selected: int=-1
@@ -183,14 +196,26 @@ func start_transition(kind: String,phase: float,speed: float,base: Dictionary,id
 		transition_id=selected
 		last_transition_id=selected
 		transition_age=0.0
+		transition_abort_age=-1.0
+		pending_transition=""
 
 func update_transition(dt: float,phase: float,speed: float,accel: float,base: Dictionary,identity: int,running: float) -> void:
 	transition_scale=1.0-smoothstep(0.20,0.85,running)
 	if transition_id>=0:
 		transition_age+=dt
-		if transition_age>=float(Transitions.CLIPS[transition_id].duration):
+		if transition_abort_age>=0.0:
+			transition_abort_age+=dt
+		if transition_age>=float(Transitions.CLIPS[transition_id].duration) or transition_abort_age>=TRANSITION_ABORT_SECONDS:
 			transition_id=-1
 			transition_age=0.0
+			transition_abort_age=-1.0
+	# Handle the brake before clearing the armed flag at zero speed.
+	# At low frame rates an actor can cross both thresholds in one tick.
+	if speed>0.95:
+		stop_armed=true
+	if stop_armed and speed<0.95 and accel<-0.35:
+		stop_armed=false
+		start_transition("stop",phase,speed,base,identity)
 	if speed<0.10:
 		moving_gate=false
 		stop_armed=false
@@ -198,11 +223,11 @@ func update_transition(dt: float,phase: float,speed: float,accel: float,base: Di
 		moving_gate=true
 		if running<0.55:
 			start_transition("start",phase,speed,base,identity)
-	if speed>0.95:
-		stop_armed=true
-	if stop_armed and speed<0.95 and accel<-0.35:
-		stop_armed=false
-		start_transition("stop",phase,speed,base,identity)
+	if transition_id<0 and not pending_transition.is_empty():
+		var kind: String=pending_transition
+		pending_transition=""
+		if (kind=="start" and speed>0.24 and accel>=-0.35 and running<0.55) or (kind=="stop" and speed<1.10):
+			start_transition(kind,phase,speed,base,identity)
 
 func transition_weight() -> float:
 	if transition_id<0:
@@ -210,7 +235,8 @@ func transition_weight() -> float:
 	var duration: float=float(Transitions.CLIPS[transition_id].duration)
 	var t: float=clampf(transition_age/maxf(duration,0.001),0.0,1.0)
 	var envelope: float=sin(PI*t)
-	return envelope*envelope*transition_scale*0.34
+	var release: float=1.0 if transition_abort_age<0.0 else 1.0-smoothstep(0.0,TRANSITION_ABORT_SECONDS,transition_abort_age)
+	return envelope*envelope*transition_scale*0.34*release
 
 func transition_channel(kind: String,index: int,fallback: float) -> float:
 	if transition_id<0 or (kind=="body" and index in [2,3]):

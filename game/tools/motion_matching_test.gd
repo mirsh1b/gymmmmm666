@@ -93,6 +93,22 @@ func _run() -> void:
 		check(transition_match.transition_weight()>=0.0 and transition_match.transition_weight()<=0.341,"Bounded transition envelope")
 	check(transition_seen.has("start") and transition_seen.has("stop"),"Real starts and stops selected")
 	check(transition_match.transition_id<0,"Non-looping transition expires")
+	# Rapid start/stop on input reversal, including a coarse frame that
+	# skips directly from walking speed to zero.
+	var rapid:=Matcher.new()
+	rapid.update_transition(0.016,0.0,0.5,2.0,base,9,0.0)
+	check(rapid.transition_id>=0 and str(Transitions.CLIPS[rapid.transition_id].kind)=="start","Launch selected")
+	rapid.update_transition(0.12,0.1,1.3,2.0,base,9,0.0)
+	rapid.update_transition(0.016,0.2,0.0,-5.0,base,9,0.0)
+	check(rapid.pending_transition=="stop" and rapid.transition_abort_age>=0.0,"Rapid brake queues a fade instead of dropping the stop")
+	for i in range(12):
+		rapid.update_transition(1.0/60.0,0.2,0.0,0.0,base,9,0.0)
+	check(rapid.transition_id>=0 and str(Transitions.CLIPS[rapid.transition_id].kind)=="stop","Stop survives an interrupted launch")
+	rapid.update_transition(0.016,0.25,0.5,2.0,base,9,0.0)
+	check(rapid.pending_transition=="start","Restart interrupts a stale stop")
+	for i in range(12):
+		rapid.update_transition(1.0/60.0,0.3,0.8,1.0,base,9,0.0)
+	check(rapid.transition_id>=0 and str(Transitions.CLIPS[rapid.transition_id].kind)=="start","Restart plays a launch after the fade")
 	# Exercise the real anatomical actor through a varied locomotion sequence.
 	var athlete:=Athlete.new()
 	root.add_child(athlete)

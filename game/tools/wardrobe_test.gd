@@ -45,6 +45,10 @@ func test_economy() -> void:
 	check(not loaded.purchase_outfit([0,4,0,8]) and loaded.balance==1 and loaded.item_price(1,4)==180,"Insufficient funds atomic")
 	loaded.restore(null,{},[5,0,0,0],500.0)
 	check(loaded.balance==200 and loaded.item_price(0,5)==0 and loaded.award_training(501.0,8.0,true)==0,"Legacy equipped item and training migration")
+	loaded.restore(null,{},[true,{},null,"bad"],NAN)
+	check(loaded.training_paid_at==0.0 and loaded.balance==200 and loaded.owned.is_empty(),"Malformed old save cannot create purchases or nonfinite timer")
+	check(loaded.credit(9223372036854775807)==Economy.MAX_BALANCE-200 and loaded.balance==Economy.MAX_BALANCE,"Large credit saturates without overflow")
+	check(loaded.credit(1)==0 and loaded.spend(-1)==false,"Wallet bounds remain intact")
 
 func _run() -> void:
 	test_economy()

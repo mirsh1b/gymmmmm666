@@ -4,6 +4,7 @@ const Progress = preload("res://progression.gd")
 const Catalog = preload("res://cosmetic_catalog.gd")
 const START_BALANCE := 200
 const MAX_BALANCE := 100000000
+const MAX_TRAINING_TIME := 1000000000000.0
 const TRAINING_INTERVAL := 60.0
 const TRAINING_REWARD := 12
 const RECOVERY_PRICE := 25
@@ -27,7 +28,7 @@ func restore(raw: Variant, records: Dictionary, equipped: Array, training: float
 	balance = START_BALANCE
 	claimed.clear()
 	owned.clear()
-	training_paid_at = maxf(0.0, training)
+	training_paid_at = clean_number(training,0.0,MAX_TRAINING_TIME)
 	if raw is Dictionary and raw.has("balance"):
 		balance = int(clean_number(raw.get("balance"), START_BALANCE, MAX_BALANCE))
 		training_paid_at = clean_number(raw.get("training_paid_at"), training_paid_at, training_paid_at)
@@ -42,8 +43,9 @@ func restore(raw: Variant, records: Dictionary, equipped: Array, training: float
 				if saved_owned.get(id, false) == true:
 					owned[id] = true
 	# Old saves keep equipped items and receive earned achievement prizes once.
-	for category in range(equipped.size()):
-		var key := "%d:%d" % [category, int(equipped[category])]
+	var cleaned: Array=Catalog.clean(equipped)
+	for category in range(cleaned.size()):
+		var key := "%d:%d" % [category, int(cleaned[category])]
 		if PRICES.has(key):
 			owned[key] = true
 	award_achievements(records)
@@ -51,9 +53,11 @@ func restore(raw: Variant, records: Dictionary, equipped: Array, training: float
 func credit(amount: int) -> int:
 	if amount <= 0:
 		return 0
-	var old := balance
-	balance = mini(MAX_BALANCE, balance + amount)
-	return balance - old
+	# Clamp before addition so an unexpectedly huge reward cannot overflow
+	# signed integers and turn a valid wallet into a negative balance.
+	var credited: int=mini(amount,maxi(0,MAX_BALANCE-balance))
+	balance+=credited
+	return credited
 
 func spend(amount: int) -> bool:
 	if amount < 0 or amount > balance:
@@ -72,7 +76,7 @@ func award_achievements(records: Dictionary) -> int:
 	return credit(reward)
 
 func award_training(training: float, clean_units: float, is_hold: bool) -> int:
-	if not is_finite(training) or not is_finite(clean_units):
+	if not is_finite(training) or not is_finite(clean_units) or training<0.0 or training>MAX_TRAINING_TIME:
 		return 0
 	if clean_units < (8.0 if is_hold else 3.0) or training < training_paid_at + TRAINING_INTERVAL:
 		return 0
