@@ -577,7 +577,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	hip += correction
 	shoulder += correction
 	drive_bone(0,hip,shoulder,back)
-	var head_back: Vector3 = Vector3.BACK.rotated(Vector3.UP,twist*0.16) if locomotion else back
+	var head_back: Vector3 = Vector3.BACK.rotated(Vector3.UP,twist*0.12+float(gait.get("head_yaw",0.0))) if locomotion else back
 	var head_t: Transform3D = drive_bone(1,shoulder,shoulder+head_direction*bone_length(1),head_back)
 	if is_instance_valid(head_accessories):
 		head_accessories.transform = head_t

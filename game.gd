@@ -520,6 +520,7 @@ func mount_here() -> void:
 	mounted = true
 	mount_blend = 0.0
 	mount_from = athlete.position
+	net_walk_speed = 0.0
 	athlete.rotation = Vector3.ZERO
 	reset_set()
 	if exercise==6:
@@ -543,6 +544,7 @@ func toggle_mount() -> void:
 	if mounted:
 		finish_set()
 		mounted = false
+		net_walk_speed = 0.0
 		walk_pos = floor_position if station == 1 else Stations.center(station_id) + Vector3(0,0,1.25)
 		athlete.position = walk_pos
 		athlete.rotation = Vector3.ZERO
@@ -607,21 +609,27 @@ func walk_step(dt: float) -> void:
 	var local := Vector3.ZERO
 	local.x = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 	local.z = float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
-	var speed := 0.0
-	if local.length() > 0.01:
+	var speed: float = net_walk_speed
+	var target_speed: float = 0.0
+	if local.length()>0.01:
 		resting = false
-		var direction := local.normalized().rotated(Vector3.UP, yard.rendered_yaw)
-		var target_speed: float = Athlete.RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else Athlete.WALK_SPEED
-		speed = move_toward(net_walk_speed,target_speed,dt*9.0)
-		var candidate := athlete.position + direction * speed * dt
-		candidate = yard.park.constrain(candidate)
-		var blocked := walk_blocked(candidate)
-		if not blocked:
+		var direction: Vector3 = local.normalized().rotated(Vector3.UP,yard.rendered_yaw)
+		var heading: float = atan2(-direction.x,-direction.z)
+		var turn_error: float = absf(wrapf(heading-athlete.rotation.y,-PI,PI))
+		# Brake for reversals rather than translating sideways.
+		var turn_rate: float = lerpf(13.0,8.0,clampf(speed/Athlete.RUN_SPEED,0.0,1.0))
+		athlete.rotation.y = rotate_toward(athlete.rotation.y,heading,dt*turn_rate)
+		target_speed = Athlete.RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else Athlete.WALK_SPEED
+		target_speed *= lerpf(1.0,0.32,smoothstep(0.40,PI,turn_error))
+	speed = move_toward(speed,target_speed,dt*(9.0 if target_speed>speed else 13.0))
+	if speed>0.001:
+		var direction: Vector3 = Vector3.FORWARD.rotated(Vector3.UP,athlete.rotation.y)
+		var candidate: Vector3 = yard.park.constrain(athlete.position+direction*speed*dt)
+		if not walk_blocked(candidate):
 			speed = athlete.position.distance_to(candidate)/maxf(dt,0.00001)
 			athlete.position = candidate
 		else:
 			speed = 0.0
-		athlete.rotation.y = lerp_angle(athlete.rotation.y, atan2(-direction.x, -direction.z), minf(dt * 14.0, 1.0))
 	net_walk_speed = speed
 	if speed > 0.0:
 		preview_stage = -1

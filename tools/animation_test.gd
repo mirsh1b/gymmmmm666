@@ -4,6 +4,7 @@ var failures: int = 0
 var max_length_error: float = 0.0
 var max_grip_error: float = 0.0
 var max_stance_error: float = 0.0
+var max_sole_error: float = 0.0
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -116,6 +117,14 @@ func _run() -> void:
 						var point: Vector3 = a.to_global(model.rig.get_bone_pose_position(7+foot*6))
 						var anchor: Vector3 = a.plant_points[foot]
 						check(Vector2(point.x-anchor.x,point.z-anchor.z).length()<0.035,"New gait lost planted foot")
+						var local_ankle: Vector3 = model.rig.get_bone_pose_position(7+foot*6)
+						var h: float = (model.rest_a[7].y+model.rest_a[13].y)*0.5
+						var roll: Vector3 = a.shoe_roll_offset(float(a.last_pose["pitch"][foot]),float(gait["foot_yaws"][foot]),h)
+						var reference: Vector3 = a.to_global(local_ankle-roll)
+						var sole: Vector3 = a.sole_anchors[foot]
+						var error: float = Vector2(reference.x-sole.x,reference.z-sole.z).length()
+						max_sole_error = maxf(max_sole_error,error)
+						check(error<0.035,"Heel-toe contact slipped: "+str(error))
 				var upper: Vector3 = model.rig.get_bone_pose_position(3)-model.rig.get_bone_pose_position(2)
 				var lower: Vector3 = model.rig.get_bone_pose_position(4)-model.rig.get_bone_pose_position(3)
 				var bend: float = upper.normalized().dot(lower.normalized())
@@ -129,6 +138,29 @@ func _run() -> void:
 				check(flight_frames>0 and double_support==0,"Running needs a flight phase")
 				check(peak_lift>0.35,"Running heel never recovers")
 				check(bend_max<0.65 and bend_min> -0.30,"Running elbow bend out of range")
+	# Actual turning and deceleration rather than stationary walk sampling.
+	a.position = Vector3.ZERO
+	a.rotation = Vector3.ZERO
+	a.walk(0.0,0.0,growth)
+	var current_speed: float = 0.0
+	var max_joint_jump: float = 0.0
+	var previous_ankles: Array = a.last_pose["ankles"].duplicate()
+	for frame in range(220):
+		var desired_speed: float = 2.6 if frame<60 else (3.9 if frame<150 else 0.0)
+		var heading: float = 0.0 if frame<75 else (PI*0.5 if frame<112 else PI)
+		a.rotation.y = rotate_toward(a.rotation.y,heading,dt*8.0)
+		current_speed = move_toward(current_speed,desired_speed,dt*(9.0 if current_speed<desired_speed else 13.0))
+		a.position += Vector3.FORWARD.rotated(Vector3.UP,a.rotation.y)*current_speed*dt
+		a.walk(dt,current_speed,growth)
+		check_rig(a)
+		for foot in range(2):
+			var jump: float = Vector3(a.last_pose["ankles"][foot]).distance_to(Vector3(previous_ankles[foot]))
+			max_joint_jump = maxf(max_joint_jump,jump)
+		previous_ankles = a.last_pose["ankles"].duplicate()
+		await process_frame
+	check(max_joint_jump<0.50,"Turn produced an excessive ankle jump: "+str(max_joint_jump))
+	check(a.gait_settle>=0.999 and a.gait_speed<0.001,"Stopping must finish in stable stance")
+	print("Locomotion: sole error=",max_sole_error," max turn ankle delta=",max_joint_jump)
 	# Sample all exercises, all pull-up grips and the three physique stages.
 	for stage in [0.0,0.5,1.0]:
 		growth = [stage,stage,stage,stage,stage,stage]
