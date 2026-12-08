@@ -475,9 +475,13 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var pole: Vector3 = x*(0.9 if grip==1 or exercise==6 else 0.30)+back*0.7
 		if exercise==6:
 			pole = x-Vector3.UP
-		elif exercise==0 and grip==2:
-			pole = back*0.8-x*0.1
-		elif exercise==1 or exercise==5:
+		elif exercise==0:
+			# Elbows draw down toward the ribs, with grip-specific flare.
+			var flare: float = 0.85 if grip==1 else (0.12 if grip==2 else 0.36)
+			pole = x*flare+back*(0.62 if grip==2 else 0.43)-up*0.90
+		elif exercise==5:
+			pole = x*0.12+back*0.90-up*0.35
+		elif exercise==1:
 			pole = x*0.25+back
 		var relaxed_pole: Vector3 = back*0.4+x*0.18
 		poles.append(relaxed_pole.lerp(pole,contact) if exercise!=-1 else relaxed_pole)
@@ -497,6 +501,8 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var grip_radius: float = 0.0
 		if exercise in [0,2,3,4]:
 			grip_radius = 0.030
+		elif exercise == 5:
+			grip_radius = 0.035
 		elif exercise == 6:
 			grip_radius = 0.018
 		grip_radius *= contact
