@@ -4,9 +4,9 @@ extends RefCounted
 const BASE_GRIP = 78.0
 const BASE_GRIP_ENDURANCE = 32.0
 const BASE_POWER = 32.0
-const POWER_EXPONENT = 0.42
-const POWER_FACTOR_MIN = 0.70
-const POWER_FACTOR_MAX = 1.50
+const POWER_EXPONENT = 0.45
+const POWER_FACTOR_MIN = 0.65
+const POWER_FACTOR_MAX = 1.65
 
 static func grip_ratio(max_grip: float, tired: float, load: float) -> float:
 	return max_grip * (1.0 - 0.0075 * clampf(tired, 0.0, 100.0)) / maxf(load, 1.0)
@@ -55,12 +55,12 @@ static func concentric_speed(ratio: float, power: float, tired: float, position:
 	# Strength reserve matters, but the curve no longer turns ordinary
 	# strength into near-instant repetitions. Power and fatigue still matter.
 	var reserve := maxf(ratio - 0.90, 0.0)
-	var base := 0.17 + 1.35 * pow(reserve, 0.85)
+	var base := 0.19 + 1.65 * pow(reserve, 0.85)
 	var sticking := exp(-pow((position - 0.50) / 0.21, 2.0)) * clampf((1.60 - ratio) / 0.70, 0.0, 1.0)
 	return clampf(base * power_factor(power, tired) * (1.0 - 0.38 * sticking) / (1.0 + maxf(extra_load, 0.0)), 0.10, 2.55)
 
 static func acceleration(power: float, tired: float) -> float:
-	return 4.4 * power_factor(power, tired)
+	return 5.2 * power_factor(power, tired)
 
 static func fatigue_factor(relative_load: float) -> float:
 	# The same movement costs less at a lower fraction of maximum strength.
