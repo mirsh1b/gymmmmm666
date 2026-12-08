@@ -8,6 +8,7 @@ var loaded: bool = false
 var rig: Skeleton3D
 var body: MeshInstance3D
 const Subdivision=preload("res://physique_subdivision.gd")
+const MeshWorkers=preload("res://body_mesh_workers.gd")
 const Traits=preload("res://physique_traits.gd")
 static var shared_skin_microdetail: Texture2D
 var source_body_mesh: ArrayMesh
@@ -694,6 +695,27 @@ func growth_changed(g: Array) -> bool:
 			return true
 	return false
 
+# Capture the read-only numeric inputs on the main thread. The group is
+# joined before any bind, mesh cache or resource changes can occur.
+func build_morph_vertices(key: Array,threaded: bool) -> Array:
+	var job:=MeshWorkers.new()
+	job.base_vertices=base_vertices
+	job.mid_vertices=mid_vertices
+	job.full_vertices=full_vertices
+	job.masks=masks
+	job.face_blends=face_blends
+	job.bone_weights=bone_weights
+	job.bone_indices=bone_indices
+	job.rest_a=rest_a
+	job.rest_b=rest_b
+	job.face_profile=face_profile
+	job.face_identity=face_identity
+	job.frame_breadth=frame_breadth
+	job.stature=stature
+	job.radius_density=radius_density
+	job.key=key
+	return job.morph(threaded)
+
 func update_growth(g: Array) -> void:
 	if not loaded or not growth_changed(g):
 		return
@@ -713,38 +735,11 @@ func update_growth(g: Array) -> void:
 		shape_cache_order.append(key)
 		assign_body_mesh(shape_cache[key] as ArrayMesh)
 		return
-	var vertices: PackedVector3Array = PackedVector3Array()
-	vertices.resize(base_vertices.size())
-	var normals: PackedVector3Array = PackedVector3Array()
-	normals.resize(base_vertices.size())
-	var detail_uv: PackedVector2Array = PackedVector2Array()
-	detail_uv.resize(base_vertices.size())
-	for i in range(base_vertices.size()):
-		var p: Vector3 = base_vertices[i]
-		var mask: PackedFloat32Array = masks[i]
-		var amount: float = 0.0
-		for k in range(6):
-			amount += mask[k]*float(key[k])
-		vertices[i] = flesh_at(p,mid_vertices[i],full_vertices[i],amount)
-		# Keep facial proportions and scalp contact stable at all body weights.
-		vertices[i] = vertices[i].lerp(p,face_blends[i])
-		if absf(frame_breadth)>0.00001:
-			var displacement:=Vector3.ZERO
-			for j in range(4):
-				var weight: float=bone_weights[i*4+j]
-				if weight>0.0:
-					displacement+=frame_offset(vertices[i],bone_indices[i*4+j])*weight
-			vertices[i]+=displacement*(1.0-face_blends[i])
-		if absf(stature-1.0)>0.00001:
-			var radial:=Vector3.ZERO
-			for j in range(4):
-				var weight: float=bone_weights[i*4+j]
-				if weight>0.0:
-					radial+=flesh_radial(vertices[i],bone_indices[i*4+j])*weight
-			vertices[i]+=radial*(1.0-face_blends[i])
-		if face_identity>=0 and p.y>1.545 and p.y<1.715:
-			vertices[i]+=NpcFaces.sculpt(p,face_profile)-p
-		detail_uv[i] = Vector2(p.z,amount)
+	var data: Array=build_morph_vertices(key,MeshWorkers.enabled())
+	var vertices: PackedVector3Array=data[0]
+	var detail_uv: PackedVector2Array=data[1]
+	var normals:=PackedVector3Array()
+	normals.resize(vertices.size())
 	for ix in faces:
 		for i in range(0,ix.size(),3):
 			var a: int = ix[i]

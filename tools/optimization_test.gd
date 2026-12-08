@@ -83,5 +83,25 @@ func _run() -> void:
 		a.walk(0.0,0.0,[v,v,v,v,v,v])
 	check(BodyModel.shape_cache.size()<=BodyModel.MESH_CACHE_LIMIT,"Unbounded cache")
 	check(n.body.mesh==changed and n.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]==before,"Eviction corrupted live mesh")
+	# Real vertex input, non-neutral height, breadth and face. Compare both
+	# execution modes bit-for-bit, without changing mesh cache or the rig.
+	m.set_face_identity(7)
+	m.set_stature(1.08)
+	m.set_frame_breadth(0.09)
+	var key: Array=[0.71,0.3,0.65,0.4,0.2,0.92]
+	var serial_start:=Time.get_ticks_usec()
+	var serial: Array=m.build_morph_vertices(key,false)
+	var serial_usec: int=Time.get_ticks_usec()-serial_start
+	var parallel_start:=Time.get_ticks_usec()
+	var parallel: Array=m.build_morph_vertices(key,true)
+	print("Morph serial usec=",serial_usec," parallel usec=",Time.get_ticks_usec()-parallel_start)
+	check(serial==parallel,"Threaded morph must exactly match serial vertex and UV results")
+	var save_path: String=ProjectSettings.globalize_path("user://worker_save_test_%d.json"%OS.get_process_id())
+	var save_data: Dictionary={"profiles":[{"name":"Test","records":{"0":12}}],"checkpoint":[{"position":[1,2,3]}]}
+	var disk=preload("res://npc_disk_save.gd")
+	var task: int=WorkerThreadPool.add_task(disk.write.bind(save_path,save_data.duplicate(true)))
+	WorkerThreadPool.wait_for_task_completion(task)
+	check(JSON.parse_string(FileAccess.get_file_as_string(save_path))==save_data,"Worker checkpoint contents")
+	DirAccess.remove_absolute(save_path)
 	print("Optimization: first actor usec=",first_time," five cached actors usec=",cached_time," assets=",BodyModel.asset_decode_count," max vertex error=",max_error," cache entries=",BodyModel.shape_cache.size()," failures=",failures)
 	quit(0 if failures==0 else 1)

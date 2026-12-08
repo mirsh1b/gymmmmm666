@@ -7,6 +7,10 @@ on:
       - 'game.gd'
       - 'remote_athlete.gd'
       - 'body_model.gd'
+      - 'body_mesh_workers.gd'
+      - 'physique_subdivision.gd'
+      - 'npc_disk_save.gd'
+      - 'tools/physique_subdivision_test.gd'
       - 'muscle_tissue.gd'
       - 'tools/muscle_tissue_test.gd'
       - 'yard_audio.gd'
@@ -46,6 +50,11 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/optimization_test.gd 2>&1 | tee /tmp/optimization.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/optimization.log; then exit 1; fi
+      - name: Subdivision worker parity
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/physique_subdivision_test.gd 2>&1 | tee /tmp/subdivision.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/subdivision.log; then exit 1; fi
       - name: Muscle worker parity and CPU microbenchmark
         run: |
           set -o pipefail

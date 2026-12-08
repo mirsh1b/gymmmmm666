@@ -24,6 +24,11 @@ func _run() -> void:
 	m.set_high_geometry(true)
 	var refined: ArrayMesh=m.body.mesh
 	var fine: Array=refined.surface_get_arrays(0)
+	var topology: Dictionary=S.topology
+	var args: Array=[base[Mesh.ARRAY_VERTEX],base[Mesh.ARRAY_NORMAL],base[Mesh.ARRAY_TEX_UV2],topology.pairs,topology.colors,topology.uv,int(topology.n)]
+	var serial: Array=S.build_vertices(args[0],args[1],args[2],args[3],args[4],args[5],args[6],false)
+	var parallel: Array=S.build_vertices(args[0],args[1],args[2],args[3],args[4],args[5],args[6],true)
+	check(serial==parallel,"Threaded subdivision identical to serial geometry")
 	check(refined.get_surface_count()==original.get_surface_count(),"Same material surfaces")
 	check(fine[Mesh.ARRAY_VERTEX].size()>base[Mesh.ARRAY_VERTEX].size()*3,"Dense geometry")
 	check(fine[Mesh.ARRAY_INDEX].size()==base[Mesh.ARRAY_INDEX].size()*4,"Four triangles per original")

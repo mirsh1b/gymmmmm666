@@ -59,6 +59,8 @@ var world_epoch := -1
 var world_sequence := 0
 var join_clock := 0.0
 var local_storage := true
+var disk_save_task: int=-1
+const DiskSave=preload("res://npc_disk_save.gd")
 # A world_duel is a real sequential pair of sets, not a predicted or stored record.
 var world_duel: Dictionary = {}
 var guest_duel: Dictionary = {}
@@ -1749,7 +1751,15 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			if actors[i].speech_tag.visible!=speech_visible:
 				actors[i].speech_tag.visible=speech_visible
 
-func persist() -> void:
+func wait_disk_save() -> void:
+	if disk_save_task>=0:
+		WorkerThreadPool.wait_for_task_completion(disk_save_task)
+		disk_save_task=-1
+
+func _exit_tree() -> void:
+	wait_disk_save()
+
+func persist(background: bool=false) -> void:
 	if not authority or profiles.size()!=COUNT:
 		return
 	if online:
@@ -1758,11 +1768,14 @@ func persist() -> void:
 		world_sequence+=1
 		owner_game.online_connection.send({"type":"npc_update","epoch":world_epoch,"sequence":world_sequence,"profiles":profiles,"states":snapshots(),"checkpoint":checkpoint_data()})
 	elif local_storage:
-		var f := FileAccess.open(PATH+".tmp",FileAccess.WRITE)
-		if f!=null:
-			f.store_string(JSON.stringify({"profiles":profiles,"checkpoint":checkpoint_data()}))
-			f.close()
-			DirAccess.rename_absolute(ProjectSettings.globalize_path(PATH+".tmp"),ProjectSettings.globalize_path(PATH))
+		wait_disk_save()
+		var target: String=ProjectSettings.globalize_path(PATH)
+		var data: Dictionary={"profiles":profiles,"checkpoint":checkpoint_data()}
+		if background and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-save"):
+			# Deep copy all live state before handing it to the disk worker.
+			disk_save_task=WorkerThreadPool.add_task(DiskSave.write.bind(target,data.duplicate(true)),false,"NPC checkpoint save")
+		else:
+			DiskSave.write(target,data)
 
 func handle_duel_action(data: Dictionary,humans: Array) -> void:
 	var role: String=str(data.get("role",""))
@@ -2010,7 +2023,7 @@ func step(dt: float, humans: Array) -> void:
 		persist()
 	elif not online and save_clock>=10.0:
 		save_clock=0.0
-		persist()
+		persist(true)
 
 # A dialogue reads the same authoritative roster that drives visible actors.
 func conversation_data(id: int) -> Dictionary:
