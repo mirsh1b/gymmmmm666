@@ -1,0 +1,108 @@
+name: Finisher GIF previews
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'game/finish_styles.gd'
+      - 'game/combat_animation.gd'
+      - 'game/combat_fighter.gd'
+      - 'game/combat_knockout.gd'
+      - 'game/combat_ragdoll.gd'
+      - 'game/athlete.gd'
+      - 'game/body_model.gd'
+      - 'game/assets/body/**'
+      - 'game/tools/finisher_review.gd'
+      - '.github/workflows/finisher-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: game
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot, Xvfb and FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg xvfb
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          echo /tmp/godot >> "$GITHUB_PATH"
+
+      - name: Import project
+        run: |
+          set -o pipefail
+          timeout 120s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/finisher-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/finisher-import.log; then exit 1; fi
+
+      - name: Render all 30 variants with the real Godot character rig
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/finisher-preview
+          timeout 600s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/finisher_review.gd -- --output=/tmp/finisher-preview 2>&1 | tee /tmp/finisher-render.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/finisher-render.log; then exit 1; fi
+          test -f /tmp/finisher-preview/manifest.json
+          test -f /tmp/finisher-preview/frames/01/057.png
+          test -f /tmp/finisher-preview/frames/30/057.png
+
+      - name: Encode 30 optimized looping GIFs and gallery
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/finisher-preview/gifs
+          for id in $(seq -w 1 30); do
+            ffmpeg -y -hide_banner -loglevel error \
+              -framerate 15 -i "/tmp/finisher-preview/frames/\${id}/%03d.png" \
+              -filter_complex "[0:v]fps=15,scale=480:480:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer" \
+              -loop 0 "/tmp/finisher-preview/gifs/finisher_\${id}.gif"
+          done
+          python3 - <<'PY'
+          import html, json
+          from pathlib import Path
+          root = Path("/tmp/finisher-preview")
+          manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+          cards = []
+          for clip in manifest["clips"]:
+              title = html.escape(clip["title"])
+              gif = html.escape(clip["gif"])
+              number = int(clip["id"])
+              cards.append(
+                  f'<article><h2>{number:02d}. {title}</h2>'
+                  f'<img loading="lazy" src="{gif}" alt="{title}"></article>'
+              )
+          page = """<!doctype html>
+          <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>ДВОР — 30 добиваний</title>
+          <style>
+          *{box-sizing:border-box}body{margin:0;padding:28px;background:#11171d;color:#eef2f5;font:16px/1.45 system-ui,sans-serif}
+          h1{margin:0 0 8px;font-size:28px}p{margin:0 0 24px;color:#aab5bf}
+          main{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
+          article{overflow:hidden;background:#202a33;border:1px solid #35424d;border-radius:12px;padding:12px}
+          h2{margin:0 0 10px;font-size:16px;font-weight:600}img{display:block;width:100%;height:auto;border-radius:8px;background:#1b2229}
+          </style></head><body><h1>30 добиваний — ДВОР</h1>
+          <p>Зацикленные превью из реального Godot-рига. Каждый ролик показывает полный вход, серию и выход.</p>
+          <main>""" + "".join(cards) + """</main></body></html>"""
+          (root / "index.html").write_text(page, encoding="utf-8")
+          if len(list((root / "gifs").glob("*.gif"))) != 30:
+              raise SystemExit("Expected exactly 30 GIF files")
+          PY
+          zip -qr /tmp/finisher-gif-gallery.zip gifs index.html manifest.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finisher-gif-gallery
+          path: |
+            /tmp/finisher-preview/gifs/*.gif
+            /tmp/finisher-preview/index.html
+            /tmp/finisher-preview/manifest.json
+            /tmp/finisher-gif-gallery.zip
+          retention-days: 7
