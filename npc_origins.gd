@@ -4,6 +4,7 @@ extends RefCounted
 # name, months, six morph channels, stamina bias, grip, grip endurance,
 # power, training program, goals, personality, biography, habit, advice.
 const Balance = preload("res://training_balance.gd")
+const Genetics = preload("res://genetics.gd")
 const VERSION = 1
 const ROSTER = [
 	["Артём",4,[0.14,0.11,0.09,0.16,0.08,0.12],0.65,88,39,35,[1,9,0,1,5,3,10],[[0,0,5],[9,0,30],[0,0,10]],"Любопытный","Четыре месяца назад вернулся к спорту. Сначала мог только висеть на перекладине, теперь учится подтягиваться чисто. Не стесняется спрашивать старших.","Начинаю с простых упражнений и записываю каждое чистое повторение.","Не сравнивай свой первый месяц с чужим третьим годом."],
@@ -192,6 +193,7 @@ static func initialize(p: Dictionary, slot: int, fresh: bool = false) -> void:
 	if slot<0 or slot>=ROSTER.size():
 		return
 	p.origin_slot=slot
+	p.height_cm=Genetics.clean(p.get("height_cm"),Genetics.npc_height(slot))
 	if int(p.get("origin_version",0))>=VERSION:
 		return
 	var row: Array = ROSTER[slot]
