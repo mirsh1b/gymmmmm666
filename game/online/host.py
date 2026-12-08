@@ -734,6 +734,9 @@ class World:
             seq=data.get("seq")
             result=data.get("winner",-2)
             status=data.get("status",[])
+            elapsed=data.get("elapsed",0.0)
+            if not number(elapsed,s.get("elapsed",0.0),95.0):
+                return False
             if s.get("seq",-1)>=0 and now-s["seen"]<0.025:
                 return False
             if not isinstance(status,list) or len(status)!=len(expected):
@@ -756,6 +759,7 @@ class World:
             s["seq"]=seq
             s["winner"]=result
             s["status"]=status
+            s["elapsed"]=elapsed
         self.arena_revision += 1
         if event:
             s["event"]=event
@@ -870,7 +874,13 @@ class World:
                 return False,"NPC уже занят."
             if len(self.npc_checkpoint)==NPC_COUNT:
                 gang=self.npc_checkpoint[0].get("gang_state",{})
-                reserved=gang.get("ids",[]) if gang.get("kind") in ("gather","battle") else []
+                reserved=list(gang.get("ids",[])) if gang.get("kind") in ("gather","battle") else []
+                district=self.npc_checkpoint[0].get("district_event",{})
+                if isinstance(district,dict) and district.get("stage") in ("sets","arena","cup") and isinstance(district.get("ids"),list):
+                    reserved.extend(district["ids"])
+                duel=self.npc_checkpoint[0].get("duel_state",{})
+                if isinstance(duel,dict) and duel.get("phase") in ("ready","player"):
+                    reserved.append(duel.get("id",-1))
                 for i in ids:
                     a=self.npc_checkpoint[i]
                     if i in reserved or a.get("talk_role") or a.get("away") or a.get("gang_fighting") or a.get("arena_fighting") or a.get("challenge") or a.get("station",-1)>=0 or a.get("phase") not in ("rest","social","social_walk") or a.get("social_kind") in ("chat","chat_wait","argument","arena_prepare","invite") or a.get("arena_ring",-1)>=0:

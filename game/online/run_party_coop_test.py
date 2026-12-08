@@ -28,7 +28,7 @@ async def main(binary: str) -> int:
                 with path.open("wb") as stream:
                     proc=await asyncio.create_subprocess_exec(binary,"--headless","--path",str(Path(__file__).resolve().parents[1]),
                         "--max-fps","60","--script","res://tools/party_coop_test.gd","--",
-                        f"--url=ws://127.0.0.1:{port}/ws",f"--key={w.keys[role]}",f"--role={role}",
+                        f"--url=ws://127.0.0.1:{port}/ws",f"--key={w.keys[role]}",f"--role={role}",f"--barrier={base}",
                         env=env,stdout=stream,stderr=asyncio.subprocess.STDOUT)
                 processes[role]=proc
                 logs[role]=path

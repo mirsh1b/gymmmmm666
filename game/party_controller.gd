@@ -213,14 +213,20 @@ func candidates(count:int)->Array:
 	var roster:Array=game.combat.roster()
 	if roster.size()!=30:
 		return ids
+	var checkpoint:Array=game.npc_crowd.agents if game.npc_crowd.authority else (game.online_connection.npc_checkpoint if online() else [])
+	if checkpoint.size()!=roster.size():
+		return ids
+	var district:Dictionary=checkpoint[0].get("district_event",{})
+	var reserved:Array=district.get("ids",[]) if str(district.get("stage","")) in ["sets","arena","cup"] else []
+	var duel:Dictionary=checkpoint[0].get("duel_state",{})
+	if str(duel.get("phase","")) in ["ready","player"]:
+		reserved=reserved.duplicate()
+		reserved.append(int(duel.get("id",-1)))
 	for i in range(roster.size()):
-		if game.arena.npc_slot(i)>=0 or i in Gangs.view(game.npc_crowd).get("ids",[]) or game.npc_crowd.talk_busy(i):
-			continue
-		var checkpoint:Array=game.npc_crowd.agents if game.npc_crowd.authority else (game.online_connection.npc_checkpoint if online() else [])
-		if i>=checkpoint.size():
+		if i in reserved or game.arena.npc_slot(i)>=0 or i in Gangs.view(game.npc_crowd).get("ids",[]) or game.npc_crowd.talk_busy(i):
 			continue
 		var a:Dictionary=checkpoint[i]
-		if bool(a.get("away",false)) or bool(a.get("arena_fighting",false)) or bool(a.get("gang_fighting",false)) or bool(a.get("challenge",false)) or int(a.get("station",-1))>=0 or str(a.get("phase","")) not in ["rest","social","social_walk"]:
+		if bool(a.get("away",false)) or bool(a.get("arena_fighting",false)) or bool(a.get("gang_fighting",false)) or bool(a.get("challenge",false)) or int(a.get("station",-1))>=0 or str(a.get("phase","")) not in ["rest","social","social_walk"] or str(a.get("social_kind","")) in ["chat","chat_wait","argument","arena_prepare","invite"] or int(a.get("arena_ring",-1))>=0:
 			continue
 		ids.append(i)
 	ids.shuffle()
@@ -397,6 +403,7 @@ func publish()->void:
 	s.frame=frame
 	s.status=status
 	s.winner=battle.winner
+	s.elapsed=battle.clock
 	var event:int=1 if battle.hits>last_hits else 0
 	if battle.winner!=-2 and not result_published:
 		event=3
@@ -404,7 +411,7 @@ func publish()->void:
 	last_hits=battle.hits
 	if online():
 		frame_seq+=1
-		var sent:Error=game.online_connection.send({"type":"arena_frame","slot":match_slot,"token":token,"seq":frame_seq,"winner":battle.winner,"frame":frame,"status":status,"event":event})
+		var sent:Error=game.online_connection.send({"type":"arena_frame","slot":match_slot,"token":token,"seq":frame_seq,"winner":battle.winner,"elapsed":battle.clock,"frame":frame,"status":status,"event":event})
 		if sent==OK and event==3:
 			result_published=true
 	elif event>0:
@@ -431,7 +438,13 @@ func render_status(s:Dictionary)->void:
 		var id:int=int(f[0])
 		var label_text:String="Ты" if id==own else ("Друг" if id<0 else Origins.display_name(game.combat.roster()[id],id))
 		var team:int=0 if i<split else 1
-		parts[team]+=("%s · %d%%  "%[label_text,roundi(float(f[4])*100.0)])
+		var condition:String="%d%%"%roundi(float(f[4])*100.0)
+		if status.size()==frame.size():
+			match int(status[i][2]):
+				F.KO: condition="КО"
+				F.DOWN: condition="Нокдаун"
+				F.GETUP: condition="Встаёт"
+		parts[team]+="%s · %s  "%[label_text,condition]
 		if id==own:
 			own_index=i
 			var position:=Vector3(float(f[1]),0,float(f[2]))
@@ -444,7 +457,8 @@ func render_status(s:Dictionary)->void:
 				game.athlete.rotation.y=float(f[3])
 				game.yard.target=position+Vector3.UP*1.15
 	var winner:int=battle.winner if battle!=null else int(s.get("winner",-2))
-	var line:String=result_text(winner) if winner!=-2 else str(s.get("mode","")).replace("v"," × ")
+	var elapsed:float=battle.clock if battle!=null else float(s.get("elapsed",0.0))
+	var line:String=result_text(winner) if winner!=-2 else "%s · %d с"%[str(s.get("mode","")).replace("v"," × "),ceili(maxf(0.0,Battle.LIMIT-elapsed))]
 	board_text.text=line+"\nСВОИ: "+str(parts[0])+"\nСОПЕРНИКИ: "+str(parts[1])
 	if own_index>=0 and status.size()==frame.size() and winner==-2:
 		var target:int=int(status[own_index][1])

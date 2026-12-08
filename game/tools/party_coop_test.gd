@@ -137,4 +137,12 @@ func _run()->void:
 			return
 	check(game.athlete.visible and game.arena.occupied()==0,"no ghost fighters or ring lease")
 	check(net.party_state.get("members",[]).size()==2,"party persists after normal match")
+	# Keep both authenticated peers connected until both have checked the
+	# final lease. Otherwise a successful client could race disconnect.
+	var barrier:String=arg("--barrier=")
+	var marker:=FileAccess.open(barrier.path_join(role+".done"),FileAccess.WRITE)
+	if marker!=null:
+		marker.store_string("done")
+		marker.close()
+	await wait_for(func():return FileAccess.file_exists(barrier.path_join(other+".done")),"both clients observed result",10.0)
 	await finish()
