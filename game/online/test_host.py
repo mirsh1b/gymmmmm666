@@ -251,6 +251,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_profile_revision_recovers_manifest_write_crash(self):
         host, _ = await self.join("host", session="f"*32)
+        self.world.write_save_state("host",0,4,False)
         snapshot = sample(77)
         snapshot["_coop_revision"] = 5
         # Simulate a process crash after the profile's atomic replace but
