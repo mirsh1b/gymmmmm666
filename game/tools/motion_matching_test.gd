@@ -122,6 +122,10 @@ func _run() -> void:
 	check(max_ankle_jump<0.55,"No large foot teleport")
 	check(athlete.gait_fatigue>0.65,"Visual fatigue follows actual context")
 	check(athlete.gait_speed<0.001 and athlete.gait_settle>=0.999,"Stable idle after braking")
+	athlete.idle_clock=59.99
+	var before_breath: float=athlete.gait_breath_phase
+	athlete.walk(1.0/60.0,0.0,growth)
+	check(athlete.idle_clock<0.1 and absf(wrapf(athlete.gait_breath_phase-before_breath,-PI,PI))<0.1,"Breathing continuous across replicated idle-clock wrap")
 	athlete.queue_free()
 	await process_frame
 	print("Motion matching: ",Matcher.clip_count()," cycles / ",Matcher.fragment_count()," contact fragments, ",seen.size()," selected in test, ",failures," failures")

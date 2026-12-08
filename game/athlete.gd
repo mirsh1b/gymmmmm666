@@ -12,6 +12,8 @@ var motion_matching := MotionMatching.new()
 var gait_fatigue_target := 0.0
 var gait_fatigue := 0.0
 var gait_intent_turn := 0.0
+var gait_breath_phase := 0.0
+var gait_breath_ready := false
 const RunStyle = preload("res://run_style.gd")
 var run_style_id := 0
 var run_identity := -1
@@ -502,9 +504,16 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var idle: float = 1.0-moving
 	var person_phase: float=float(maxi(walk_identity,0))*0.71
 	var tired: float=smoothstep(0.25,0.95,gait_fatigue)
-	var breath: float=sin(idle_clock*TAU/(4.0-1.25*tired)+person_phase)*idle*(1.0+0.38*tired)
-	# Two slow, different periods avoid a metronomic idle sway.
-	var weight_shift: float=(0.72*sin(idle_clock*TAU/6.7+person_phase)+0.28*sin(idle_clock*TAU/11.3+person_phase*0.73))*idle
+	# Integrate the respiratory phase instead of changing its frequency
+	# against an absolute time; fatigue must not snap the current breath.
+	if not gait_breath_ready:
+		gait_breath_phase=fposmod(idle_clock*TAU/4.0+person_phase,TAU)
+		gait_breath_ready=true
+	gait_breath_phase=fposmod(gait_breath_phase+maxf(dt,0.0)*TAU/(4.0-1.25*tired),TAU)
+	var breath: float=sin(gait_breath_phase)*idle*(1.0+0.38*tired)
+	# Periods divide the existing replicated 60-second idle clock. No
+	# discontinuity when that clock wraps on either network peer.
+	var weight_shift: float=(0.72*sin(idle_clock*TAU*9.0/60.0+person_phase)+0.28*sin(idle_clock*TAU/12.0+person_phase*0.73))*idle
 	# Keep gameplay movement speeds, but use distinct walking/running cadence.
 	var walk_stance: float=lerpf(0.67,float(style.stance),amount)
 	# Prefer longer, less hurried steps at everyday NPC speeds. The reach
@@ -779,7 +788,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
-	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40+idle*0.047*sin(idle_clock*0.84+person_phase),-0.26,0.26),"turn_bank":gait_turn_bank}
+	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40+idle*0.047*sin(idle_clock*TAU/10.0+person_phase),-0.26,0.26),"turn_bank":gait_turn_bank}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
 	var ex: int = -1
 	var contact: float = 0.0

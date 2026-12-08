@@ -24,3 +24,5 @@ The live matcher selects an independent non-looping start or stop by entry-speed
 The shared contact descriptors are prewarmed on the scene thread before body-model worker jobs. Per-character style descriptors are cached until the selected style changes. Matching compares the candidate against the actual blended pose. NPCs use existing waypoints for a short visual heading lookahead (authority Vector3 or guest encoded array), without modifying navigation or serialization.
 
 Independent verification (not a Godot test): `node game/tools/motion_bank_check.mjs` from repository root checks capture provenance, numeric bounds, contact seams and a reference implementation of the phase-constrained matcher for 30 NPC identities and all 8 selectable styles at 60 Hz and 15 Hz. It is included in animation CI.
+
+Breathing frequency is integrated in its own continuous phase; changing fatigue cannot jump the current breath. Idle weight shifts and head motion are periodic across the existing replicated 60-second idle-clock wrap.
