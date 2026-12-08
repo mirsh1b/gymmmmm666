@@ -101,8 +101,8 @@ func _ready() -> void:
 
 func render(p, e, enemy: String, note: String, result: String, seconds: float, style_name: String = "") -> void:
 	enemy_style.text = "СТИЛЬ · " + style_name.to_upper()
-	player_name.text = "ТЫ · HP %d / %d · SP %d" % [ceili(p.health),ceili(p.max_health),ceili(p.stamina)]
-	enemy_name.text = "%s · HP %d / %d · SP %d" % [enemy,ceili(e.health),ceili(e.max_health),ceili(e.stamina)]
+	player_name.text = "ТЫ · HP %d/%d · SP %d · Баланс %d%%" % [ceili(p.health),ceili(p.max_health),ceili(p.stamina),roundi(p.balance*100.0)]
+	enemy_name.text = "%s · HP %d/%d · SP %d · Баланс %d%%" % [enemy,ceili(e.health),ceili(e.max_health),ceili(e.stamina),roundi(e.balance*100.0)]
 	player_health.max_value = p.max_health
 	player_health.value = p.health
 	player_stamina.max_value = p.max_stamina
