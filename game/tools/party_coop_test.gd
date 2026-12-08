@@ -103,7 +103,8 @@ func _run()->void:
 			return
 		var b=game.party.battle
 		check(b.ids.size()==10 and b.team_split==5 and b.human_roles.size()==2,"ten fighters, two controlled humans, five per team")
-		var guest_index:int=b.ids.find(-2)
+		var guest_index:int=int(b.human_roles.find_key("guest"))
+		check(guest_index>=0 and b.human_roles.get(guest_index,"")=="guest","Guest input maps to the guest fighter slot")
 		if not await wait_for(func():return b.human_marks.has(guest_index) and b.fighters[guest_index].attacks_started>0,"guest input starts real fighter attack",25.0):
 			print("host combat diagnostic: guest_index=",guest_index," roles=",b.human_roles," marks=",b.human_marks," attacks=",b.fighters[guest_index].attacks_started if guest_index>=0 else -1," state=",b.fighters[guest_index].state if guest_index>=0 else -1," target=",b.targets[guest_index] if guest_index>=0 else -1," inputs=",b.human_inputs," pending=",net.party_inputs.size()," ready=",net.ready_online)
 			await finish()
