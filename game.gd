@@ -31,6 +31,16 @@ const LeagueMenu = preload("res://combat_league_menu.gd")
 var fight_league := FightLeague.new()
 var league_menu: LeagueMenu
 const Athlete = preload("res://athlete.gd")
+const WalkStyle = preload("res://walk_style.gd")
+const RunStyle = preload("res://run_style.gd")
+var run_style_id := 0
+var run_style_select: OptionButton
+var run_style_description: Label
+const WalkPreview = preload("res://walk_style_preview.gd")
+var walk_style_id := 0
+var walk_style_select: OptionButton
+var walk_style_description: Label
+var walk_style_preview: WalkPreview
 const HeadAccessories = preload("res://head_accessories.gd")
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Progression = preload("res://progression.gd")
@@ -277,6 +287,8 @@ func _ready() -> void:
 	athlete.position = walk_pos
 	athlete.anatomical_model.set_hairstyle(hairstyle)
 	athlete.anatomical_model.set_outfit(outfit)
+	athlete.set_walk_style(walk_style_id)
+	athlete.set_run_style(run_style_id)
 	athlete.set_bench_stack(bench_stack,bench_weight)
 	courtyard_audio = YardAudio.new()
 	add_child(courtyard_audio)
@@ -760,7 +772,7 @@ func _process(delta: float) -> void:
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
 	var walking := net_walk_speed if not combat.active and not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not visual_settings.visible and not npc_dialogue.visible and not (is_instance_valid(league_menu) and league_menu.visible) and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
-	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock}, "state": [
+	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock,"walk_style":walk_style_id,"run_style":run_style_id}, "state": [
 		p.x, p.y, p.z, wrapf(combat.network_yaw(), -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
 		mass, grip, int(bench_failed), clampf(mount_blend, 0.0, 1.0), growth,
@@ -1411,7 +1423,7 @@ func edit_bench_plates(action: int) -> void:
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue, "fight_league": fight_league.snapshot()}
+	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "walk_style":walk_style_id,"run_style":run_style_id, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue, "fight_league": fight_league.snapshot()}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1437,6 +1449,8 @@ func load_game() -> void:
 		record_history = RecordBook.clean_history(data.get("record_history",[]),true)
 		total_training = float(data.get("training", 0.0))
 		deaths = int(data.get("deaths", 0))
+		walk_style_id=WalkStyle.clean(data.get("walk_style",0))
+		run_style_id=RunStyle.clean(data.get("run_style",0))
 		var saved_style: Variant = data.get("hairstyle",2)
 		if saved_style is int or (saved_style is float and is_finite(float(saved_style))):
 			hairstyle = clampi(int(saved_style),0,HeadAccessories.STYLE_NAMES.size()-1)
@@ -2192,7 +2206,7 @@ func build_visual_settings(root: Control) -> void:
 	(visual_settings as ColorRect).color = Color(0.0,0.0,0.0,0.55)
 	visual_settings.mouse_filter = Control.MOUSE_FILTER_STOP
 	var content := panel(visual_settings,Vector4(0.5,0.5,0.5,0.5),Vector4(-260,-255,260,255))
-	label(content,"НАСТРОЙКИ · ГРАФИКА",24)
+	label(content,"НАСТРОЙКИ",24)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -2201,6 +2215,29 @@ func build_visual_settings(root: Control) -> void:
 	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	options.add_theme_constant_override("separation",10)
 	scroll.add_child(options)
+	label(options,"ПОХОДКА ПЕРСОНАЖА",14)
+	walk_style_select=OptionButton.new()
+	for name_value in WalkStyle.NAMES:
+		walk_style_select.add_item(name_value)
+	options.add_child(walk_style_select)
+	walk_style_select.select(walk_style_id)
+	walk_style_description=label(options,WalkStyle.DESCRIPTION[walk_style_id],13)
+	walk_style_description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	walk_style_select.item_selected.connect(change_walk_style)
+	label(options,"100STYLE · Ian Mason · CC BY 4.0",12)
+	label(options,"СТИЛЬ БЕГА",14)
+	run_style_select=OptionButton.new()
+	for name_value in RunStyle.NAMES:
+		run_style_select.add_item(name_value)
+	options.add_child(run_style_select)
+	run_style_select.select(run_style_id)
+	run_style_description=label(options,RunStyle.DESCRIPTIONS[run_style_id],13)
+	run_style_description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	run_style_select.item_selected.connect(change_run_style)
+	button(options,"Предпросмотр: ходьба / бег",toggle_gait_preview)
+	var preview_slot:=VBoxContainer.new()
+	preview_slot.name="WalkPreviewSlot"
+	options.add_child(preview_slot)
 	label(options,"ПРЕСЕТ КАЧЕСТВА",14)
 	quality_select = OptionButton.new()
 	for name_value in ["Низкая · FPS","Средняя · баланс","Высокая · качество","Ультра · максимум","Пользовательская"]:
@@ -2233,9 +2270,35 @@ func build_visual_settings(root: Control) -> void:
 	sync_graphics_ui()
 	visual_settings.hide()
 
+func change_walk_style(value: int) -> void:
+	walk_style_id=WalkStyle.clean(value)
+	athlete.set_walk_style(walk_style_id)
+	walk_style_description.text=WalkStyle.DESCRIPTION[walk_style_id]
+	if is_instance_valid(walk_style_preview):
+		walk_style_preview.configure(walk_style_id,growth,hairstyle,outfit)
+		walk_style_preview.athlete.set_run_style(run_style_id)
+		walk_style_preview.running=false
+	save_game()
+
+func change_run_style(value: int) -> void:
+	run_style_id=RunStyle.clean(value)
+	athlete.set_run_style(run_style_id)
+	run_style_description.text=RunStyle.DESCRIPTIONS[run_style_id]
+	if is_instance_valid(walk_style_preview):
+		walk_style_preview.athlete.set_run_style(run_style_id)
+		walk_style_preview.running=true
+	save_game()
+
+func toggle_gait_preview() -> void:
+	if is_instance_valid(walk_style_preview):
+		walk_style_preview.running=not walk_style_preview.running
+
 func toggle_visual_settings() -> void:
 	if visual_settings.visible:
 		visual_settings.hide()
+		if is_instance_valid(walk_style_preview):
+			walk_style_preview.queue_free()
+			walk_style_preview=null
 		return
 	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0 or npc_dialogue.visible or watch_id >= 0:
 		message = "Настройки доступны вне подхода."
@@ -2243,7 +2306,15 @@ func toggle_visual_settings() -> void:
 		return
 	record_book.hide()
 	tree_panel.hide()
+	net_walk_speed=0.0
+	athlete.walk(0.0,0.0,growth)
 	visual_settings.show()
+	var slot: Node=visual_settings.find_child("WalkPreviewSlot",true,false)
+	if slot!=null and not is_instance_valid(walk_style_preview):
+		walk_style_preview=WalkPreview.new()
+		slot.add_child(walk_style_preview)
+		walk_style_preview.configure(walk_style_id,growth,hairstyle,outfit)
+		walk_style_preview.athlete.set_run_style(run_style_id)
 
 func change_time_mode(value: int) -> void:
 	yard.weather.set_time_mode(value)

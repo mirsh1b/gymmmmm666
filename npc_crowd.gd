@@ -4,6 +4,8 @@ const Train = preload("res://npc_training.gd")
 const Origins = preload("res://npc_origins.gd")
 const Social = preload("res://npc_social.gd")
 const Life = preload("res://npc_life.gd")
+const Events = preload("res://district_events.gd")
+var event_banner: Label
 const Conversation = preload("res://npc_conversation_bank.gd")
 var human_points: Dictionary = {}
 var notice_clock := 0.0
@@ -12,6 +14,8 @@ var traffic: Array[Vector3] = []
 var player_notice: Dictionary = {}
 const Layout = preload("res://station_layout.gd")
 const Remote = preload("res://remote_athlete.gd")
+const AthleteWalkStyle = preload("res://walk_style.gd")
+const AthleteRunStyle = preload("res://run_style.gd")
 const DistrictPopulation = preload("res://district_population.gd")
 const District = preload("res://district_map.gd")
 const COUNT = DistrictPopulation.COUNT
@@ -65,6 +69,21 @@ const GATE = Vector3(0,0,8.5)
 
 func setup(game: Node) -> void:
 	owner_game = game
+	if "hud_root" in game and is_instance_valid(game.hud_root):
+		event_banner=Label.new()
+		game.hud_root.add_child(event_banner)
+		event_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		event_banner.offset_left=-260.0
+		event_banner.offset_right=260.0
+		event_banner.offset_top=10.0
+		event_banner.offset_bottom=64.0
+		event_banner.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		event_banner.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		event_banner.add_theme_font_size_override("font_size",15)
+		event_banner.add_theme_color_override("font_outline_color",Color.BLACK)
+		event_banner.add_theme_constant_override("outline_size",7)
+		event_banner.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		event_banner.hide()
 	online = is_instance_valid(game.online_connection)
 	local_storage = not online and DisplayServer.get_name()!="headless"
 	if not online:
@@ -269,8 +288,8 @@ func begin_player_talk(id: int,role: String,point: Vector3) -> String:
 		return "Подойди ближе к спортсмену."
 	if world_duel_active() and int(world_duel.id)==id:
 		return "Сейчас идёт соревнование. Поговорим после него."
-	if str(a.social_kind)=="arena_prepare":
-		return "Я направляюсь на бой. Поговорим после него."
+	if str(a.social_kind) in ["arena_prepare","argument"] or Events.reserved(self,id) or Events.cup_member(self,id):
+		return "Я сейчас занят районным событием. Поговорим после него."
 	if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(id)>=0:
 		return "Я сейчас на ринге. Поговорим после боя."
 	if not str(a.get("talk_role","")).is_empty() and str(a.talk_role)!=role:
@@ -411,7 +430,7 @@ func event_for(role: String,kind: String,point: Vector3,id: int=-1,ex: int=0,kg:
 	if float(a.social_cooldown)>0.0 and kind in ["hello","record","fall"]:
 		return
 	a.social_cooldown=12.0 if kind=="hello" else 6.0
-	if str(a.phase) in ["rest","social","walk","social_walk"] and not bool(a.get("challenge",false)) and str(a.social_kind) not in ["sit","chat","chat_wait"]:
+	if str(a.phase) in ["rest","social","walk","social_walk"] and not bool(a.get("challenge",false)) and str(a.social_kind) not in ["sit","chat","chat_wait","argument","arena_prepare"]:
 		a.life.look_left=7.0 if kind=="hello" else 3.0
 		if str(a.phase)=="rest":
 			a.timer=maxf(float(a.timer),float(a.life.look_left))
@@ -545,12 +564,12 @@ func floor_training_point(i: int) -> Variant:
 
 
 func can_chat(i: int) -> bool:
-	if i<0 or i>=agents.size():
+	if i<0 or i>=agents.size() or Events.reserved(self,i):
 		return false
 	var a: Dictionary=agents[i]
 	if world_duel_active() and int(world_duel.id)==i:
 		return false
-	if bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0 or str(a.get("social_kind",""))=="arena_prepare" or not str(a.get("talk_role","")).is_empty():
+	if bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0 or str(a.get("social_kind","")) in ["arena_prepare","argument"] or not str(a.get("talk_role","")).is_empty():
 		return false
 	var available:=str(a.phase)=="rest" or (str(a.phase)=="social" and str(a.social_kind) in ["lookaround","stroll","patrol","breathe"])
 	return available and not bool(a.away) and int(a.station)<0 and float(a.life.look_left)<=0.0 and float(a.speech_left)<=0.0
@@ -803,6 +822,12 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 		a.arena_emote_left=maxf(0.0,float(a.get("arena_emote_left",0.0))-dt)
 		return
 	var kind:=str(a.social_kind)
+	if kind=="argument":
+		var opponent:=int(a.social_target)
+		if opponent>=0 and opponent<agents.size() and str(agents[opponent].social_kind)=="argument":
+			face_point(a,agents[opponent].pos,dt)
+		if float(a.social_time)<float(a.social_duration):
+			return
 	if kind=="sit" and int(a.seat)>=0 and int(a.seat)<BENCHES.size():
 		var bench: Vector3=BENCHES[int(a.seat)]
 		var seated:=smoothstep(0.0,0.9,float(a.social_time))*(1.0-smoothstep(float(a.social_duration)-0.9,float(a.social_duration),float(a.social_time)))
@@ -871,7 +896,18 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 	var goal: Vector3=points[0]
 	var remaining:=pos.distance_to(Vector3(points[-1]))
 	var desired:=minf(limit,sqrt(2.0*4.0*remaining))
-	a.speed=move_toward(float(a.speed),desired,dt*4.5)
+	# Only the authoritative simulation decides when to jog: open long
+	# routes, sufficient recovery, and a straight next segment. Slow down
+	# before a corner or the goal; nearby traffic prevents sprinting.
+	if str(a.phase) in ["walk","social_walk"] and remaining>5.0 and pos.distance_to(goal)>3.2 and i<profiles.size():
+		var fatigue_peak:=0.0
+		for f in profiles[i].get("fatigue",[]):
+			fatigue_peak=maxf(fatigue_peak,float(f))
+		var clear:=i>=traffic.size() or traffic[i].length()<0.20
+		if fatigue_peak<45.0 and clear and (not str(a.phase)=="social_walk" or i%3==0):
+			var run_limit:=3.25+float(posmod(i*7,8))*0.075
+			desired=maxf(desired,minf(run_limit,sqrt(2.0*2.7*maxf(0.0,pos.distance_to(goal)-1.0))))
+	a.speed=move_toward(float(a.speed),desired,dt*(2.5 if desired>float(a.speed) else 4.5))
 	var budget:=maxf(0.02,float(a.speed))*dt
 	while not points.is_empty() and budget>0.0:
 		goal=points[0]
@@ -1153,6 +1189,7 @@ func react_to_set(i: int,failed: bool) -> void:
 	face_point(other,a.pos,0.10)
 
 func finish(i: int) -> void:
+	Events.finish_set(self,i)
 	var a: Dictionary = agents[i]
 	var p: Dictionary = profiles[i]
 	Train.apply_earned(p,a)
@@ -1181,6 +1218,8 @@ func simulate(dt: float, humans: Array) -> void:
 	for i in range(agents.size()):
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
+		if float(a.get("conflict_cooldown",0.0))>0.0:
+			a.conflict_cooldown=maxf(0.0,float(a.conflict_cooldown)-dt)
 		if float(a.get("arena_cooldown",0.0))>0.0:
 			a.arena_cooldown=maxf(0.0,float(a.arena_cooldown)-dt)
 		if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena):
@@ -1352,6 +1391,8 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			var actor := Remote.new()
 			add_child(actor)
 			actor.npc_identity=i
+			actor.actor.set_walk_style(AthleteWalkStyle.npc_style(i),i)
+			actor.actor.set_run_style(AthleteRunStyle.npc_style(i),i)
 			actor.actor.idle_clock=float(i)*1.71
 			actors.append(actor)
 		var p: Dictionary = ps[i]
@@ -1436,7 +1477,21 @@ func nearby_player_for_invite(a: Dictionary) -> bool:
 				return true
 	return false
 
+func refresh_event_banner() -> void:
+	if not is_instance_valid(event_banner):
+		return
+	var e: Dictionary={}
+	if authority and not agents.is_empty():
+		e=agents[0].get("district_event",{})
+	elif online and owner_game.online_connection.ready_online:
+		var cp: Array=owner_game.online_connection.npc_checkpoint
+		if cp.size()==COUNT:
+			e=cp[0].get("district_event",{})
+	event_banner.text=Events.banner(e)
+	event_banner.visible=not event_banner.text.is_empty() and not owner_game.modal_ui_open() and not owner_game.combat.active
+
 func step(dt: float, humans: Array) -> void:
+	refresh_event_banner()
 	if online:
 		var pending_before: float=duel_pending
 		duel_pending=maxf(0.0,duel_pending-dt)
@@ -1509,6 +1564,7 @@ func step(dt: float, humans: Array) -> void:
 				event_for(str(event.role),str(event.kind),decode_vector(pos),int(event.id),int(event.ex),float(event.kg),int(event.grip),float(event.value))
 		owner_game.online_connection.npc_social_events.clear()
 	collect_humans()
+	Events.tick(self,minf(dt,0.20))
 	for role in player_notice:
 		player_notice[role]=maxf(0.0,float(player_notice[role])-dt)
 	notice_clock+=dt
@@ -1629,7 +1685,9 @@ func start_world_duel(i: int,ex: int,kg: float,humans: Array,shared: bool,partic
 	var a: Dictionary=agents[i]
 	if not str(a.get("talk_role","")).is_empty() and str(a.talk_role)!=participant:
 		return "Спортсмен сейчас разговаривает."
-	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","") in ["sit","arena_prepare"]:
+	if Events.reserved(self,i):
+		return "Сейчас я участвую в районном соревновании."
+	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","") in ["sit","arena_prepare","argument"]:
 		return "Я сейчас в подходе. Давай после него!"
 	var id := pick_station(ex,i,humans)
 	if id<0:

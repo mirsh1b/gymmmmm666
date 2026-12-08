@@ -263,6 +263,8 @@ func ask(topic: String) -> void:
 		for j in range(mini(4,contacts.size())):
 			var rivalry: Dictionary=contacts[j].get("arena",{})
 			var extra: String="" if rivalry.is_empty() else " · бои %d:%d · соперничество %.0f/100"%[int(rivalry.get("wins",0)),int(rivalry.get("losses",0)),float(rivalry.get("rivalry",0.0))]
+			if int(rivalry.get("arguments",0))>0:
+				extra+=" · ссор: %d · обида %.0f/100"%[int(rivalry.arguments),float(rivalry.get("grudge",0.0))]
 			names.append("%s (%d встреч)%s"%[str(contacts[j].name),int(contacts[j].meetings),extra])
 		response.text="Пока ещё мало с кем познакомился." if names.is_empty() else "Чаще всего общаюсь с этими ребятами:\n"+"\n".join(names)+"."
 	elif topic=="together":
