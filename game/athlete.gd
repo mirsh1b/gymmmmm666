@@ -944,8 +944,10 @@ func bar_mount_targets(from: Dictionary,to: Dictionary,progress: float,style: in
 	if p>=0.99999:
 		return to
 	var id: int=posmod(style,4)
-	var split: float=[0.48,0.54,0.43,0.57][id]
-	var mid_fraction: float=[0.42,0.40,0.58,0.46][id]
+	var split_values: Array[float]=[0.48,0.54,0.43,0.57]
+	var fraction_values: Array[float]=[0.42,0.40,0.58,0.46]
+	var split: float=split_values[id]
+	var mid_fraction: float=fraction_values[id]
 	var mid: Dictionary=blend_targets(from,to,mid_fraction)
 	var knees: Array=mid["knees"].duplicate()
 	var ankles: Array=mid["ankles"].duplicate()
