@@ -1,0 +1,90 @@
+{
+  "samples": 1107,
+  "report": {
+    "0:0": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "0:1": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "0:2": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "0:3": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "0:4": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "0:5": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "0:6": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "1:0": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "1:1": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "1:2": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "1:3": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "1:4": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "1:5": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "1:6": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "2:0": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "2:1": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "2:2": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "2:3": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "2:4": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "2:5": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    },
+    "2:6": {
+      "shoulderCorrectionCm": 0,
+      "palmTargetErrorMm": 0
+    }
+  },
+  "limitations": "Analytic palm targets and shoulder corrections only, not finger collision or Godot runtime."
+}
