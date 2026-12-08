@@ -40,6 +40,17 @@ func _run() -> void:
 			check(g.combat.network_position().is_equal_approx(old),"network position anchored")
 			check(g.yard.combat_camera_active and g.combat.fight_camera.active,"camera owns match view")
 			check(g.combat.fight_audio.samples.size()==10 and g.combat.fight_audio.pool.size()==12,"cached sound bank and bounded pool")
+			for kind in g.combat.fight_audio.samples:
+				var variants: Array = g.combat.fight_audio.samples[kind]
+				check(variants.size()>=3,"multiple samples per kind")
+				check(variants[0].data!=variants[1].data,"distinct samples")
+				for sample in variants:
+					check(sample.mix_rate==32000 and sample.data.size()>3000,"valid PCM sample")
+					check(sample.data.decode_s16(0)==0 and sample.data.decode_s16(sample.data.size()-2)==0,"click-free endpoints")
+			var vp := g.yard.camera.get_viewport().get_visible_rect()
+			for actor in [g.athlete,g.combat.opponent]:
+				var body_point: Vector3 = actor.position+Vector3.UP*0.9
+				check(not g.yard.camera.is_position_behind(body_point) and vp.has_point(g.yard.camera.unproject_position(body_point)),"both fighters initially in frame")
 			check(g.combat.fight_camera.cycle()=="Свободная","free camera")
 			g.combat.fight_camera.reset()
 			g.combat.fight_camera.set_shake(false)

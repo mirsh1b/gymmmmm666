@@ -27,6 +27,10 @@ var bone_weights: PackedFloat32Array = PackedFloat32Array()
 var masks: Array[PackedFloat32Array] = []
 var tints: PackedColorArray = PackedColorArray()
 var material_slots: Array[Material] = []
+# Local graphics preferences are shared with subsequently spawned NPCs.
+static var preferred_skin_detail: int = 2
+static var preferred_veins: bool = true
+var visual_pump: float = 0.0
 var last_growth: Array = []
 const HeadAccessories = preload("res://head_accessories.gd")
 var head_accessories: HeadAccessories
@@ -147,6 +151,7 @@ func _ready() -> void:
 	body.custom_aabb = AABB(Vector3(-2,-1,-2), Vector3(4,5,4))
 	var skin_mat: ShaderMaterial = ShaderMaterial.new()
 	skin_mat.shader = preload("res://assets/body/athlete_skin.gdshader")
+	skin_mat.set_shader_parameter("pump",0.0)
 	material_slots.append(skin_mat)
 	var cloth := ShaderMaterial.new()
 	cloth.shader = preload("res://assets/body/cosmetic_fabric.gdshader")
@@ -161,8 +166,24 @@ func _ready() -> void:
 	cosmetic_head = CosmeticHead.new()
 	head_accessories.add_child(cosmetic_head)
 	loaded = true
+	add_to_group("body_visuals")
+	apply_skin_quality(preferred_skin_detail,preferred_veins)
 	set_outfit(outfit)
 	update_growth([0.0,0.0,0.0,0.0,0.0,0.0])
+
+func apply_skin_quality(detail: int, veins: bool) -> void:
+	if material_slots.is_empty():
+		return
+	var mat: ShaderMaterial = material_slots[0] as ShaderMaterial
+	mat.set_shader_parameter("detail_level",clampi(detail,0,3))
+	mat.set_shader_parameter("veins_enabled",veins)
+
+func set_visual_pump(value: float) -> void:
+	var next: float = clampf(value,0.0,1.0)
+	if absf(next-visual_pump)<0.004 or material_slots.is_empty():
+		return
+	visual_pump = next
+	(material_slots[0] as ShaderMaterial).set_shader_parameter("pump",visual_pump)
 
 func set_hairstyle(value: int) -> void:
 	hairstyle = clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
@@ -539,7 +560,10 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 			direction = relaxed_direction
 		# Interpolate complete hand frames rather than vectors that can cancel
 		# when the grip points in the opposite direction to the relaxed hand.
-		var relaxed_frame: Basis = basis_along(Vector3.ZERO,relaxed_direction,-x)
+		var relaxed_palm: Vector3 = -x
+		if locomotion and gait.has("hand_palms"):
+			relaxed_palm = gait["hand_palms"][i]
+		var relaxed_frame: Basis = basis_along(Vector3.ZERO,relaxed_direction,relaxed_palm)
 		var grip_frame: Basis = basis_along(Vector3.ZERO,direction,desired_palm(exercise,grip,side,direction) if exercise!=-1 else -x)
 		var hand_contact: float = 0.0 if exercise == 19 and i == 0 else contact
 		var frame: Basis = relaxed_frame.slerp(grip_frame,hand_contact)

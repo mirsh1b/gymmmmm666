@@ -3,6 +3,9 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
 // Detail stays attached to the original anatomical surface during skinning.
 // UV/UV2 are custom rest-space coordinates and local growth, not world space.
+uniform int detail_level : hint_range(0,3) = 2;
+uniform bool veins_enabled = true;
+uniform float pump : hint_range(0.0,1.0) = 0.0;
 uniform bool pants = false;
 uniform vec4 pants_color : source_color = vec4(0.1,0.1,0.1,1.0);
 varying vec3 rest_point;
@@ -19,7 +22,7 @@ float bell(float x, float center, float width) {
 }
 
 float stripe(float distance_to_line, float width) {
-	float aa = max(fwidth(distance_to_line), 0.0007);
+	float aa = min(width*1.4,max(fwidth(distance_to_line),0.0007));
 	return 1.0-smoothstep(width-aa, width+aa, abs(distance_to_line));
 }
 
@@ -33,12 +36,43 @@ vec2 limb_veins(vec3 p, vec3 a, vec3 b, float phase, float branch_strength) {
 	vec3 tangent = normalize(cross(axis,front));
 	float angle = atan(dot(radial,tangent),dot(radial,front));
 	float envelope = smoothstep(0.04,0.17,t)*(1.0-smoothstep(0.83,0.98,t));
-	float main_path = phase+0.12*sin(t*9.0)+0.045*sin(t*21.0);
+	float main_path = phase+0.16*sin(t*8.5)+0.055*sin(t*19.0);
 	float fork = main_path+0.54*max(t-0.42,0.0);
 	float branch_mask = smoothstep(0.42,0.56,t)*(1.0-smoothstep(0.78,0.92,t));
-	float core = stripe(angle-main_path,0.033)+branch_strength*branch_mask*stripe(angle-fork,0.024);
+	float core = stripe(angle-main_path,0.045)+branch_strength*branch_mask*stripe(angle-fork,0.028);
 	float halo = stripe(angle-main_path+0.043,0.025)+branch_strength*branch_mask*stripe(angle-fork+0.034,0.019);
 	return vec2(core,halo)*envelope*smoothstep(0.018,0.030,length(radial));
+}
+
+// Rest-space muscle valleys follow the original anatomical surface.
+// Height gradients perturb the actual view-space normal, so relief responds
+// to changing lights and animation. No UV tangent basis is required.
+float muscle_valleys(vec3 p) {
+	float x = abs(p.x);
+	float y = p.y;
+	float z = p.z;
+	float trunk = 1.0-smoothstep(0.19,0.28,x);
+	float front = 1.0-smoothstep(-0.075,-0.025,z);
+	float rear = smoothstep(0.015,0.075,z);
+	float ab = smoothstep(0.985,1.025,y)*(1.0-smoothstep(1.195,1.235,y))*trunk;
+	float mid = bell(x,0.0,0.011)*ab;
+	float blocks = (bell(y,1.065+0.09*x,0.009)+bell(y,1.129+0.10*x,0.010)+bell(y,1.191+0.08*x,0.010))*bell(x,0.051,0.044)*ab;
+	float edge = bell(x,0.113+0.11*(y-1.10),0.014)*ab;
+	float oblique_y = y+0.65*(x-0.10);
+	float oblique = (bell(oblique_y,1.08,0.008)+bell(oblique_y,1.14,0.009)+bell(oblique_y,1.20,0.009))*bell(x,0.133,0.032)*ab;
+	float pec_bottom = bell(y,1.252+0.19*x,0.012)*bell(x,0.092,0.097);
+	float pec_center = bell(x,0.0,0.012)*smoothstep(1.26,1.29,y)*(1.0-smoothstep(1.40,1.43,y));
+	float delt = bell(y,1.405-0.39*(x-0.18),0.013)*bell(x,0.225,0.047);
+	float spine = bell(x,0.0,0.012)*smoothstep(1.00,1.10,y)*(1.0-smoothstep(1.43,1.48,y));
+	float lat = bell(x,0.09+0.32*(y-1.08),0.017)*smoothstep(1.05,1.17,y)*(1.0-smoothstep(1.38,1.46,y));
+	float scapula = bell(y,1.31+0.40*x,0.015)*bell(x,0.105,0.075);
+	float arm_gate = smoothstep(0.215,0.27,x)*(1.0-smoothstep(0.36,0.40,x));
+	float biceps = bell(z,-0.038-0.21*(x-0.27),0.012)*arm_gate*bell(y,1.32,0.093);
+	float triceps = bell(z,0.025+0.16*(x-0.28),0.014)*arm_gate*bell(y,1.31,0.095);
+	float thigh_gate = smoothstep(0.53,0.61,y)*(1.0-smoothstep(0.82,0.89,y));
+	float quad = bell(x,0.151-0.10*(y-0.60),0.014)*thigh_gate*(1.0-smoothstep(-0.045,0.0,z));
+	float calf = bell(x,0.178,0.014)*bell(y,0.36,0.13)*rear;
+	return clamp(front*(mid*0.68+blocks*0.80+edge*0.45+oblique*0.45+pec_bottom*0.82+pec_center*0.65)+delt*0.64+rear*(spine*0.65+lat*0.66+scapula*0.48)+biceps*0.55+triceps*0.42+quad*0.55+calf*0.42,0.0,1.0);
 }
 
 void fragment() {
@@ -46,39 +80,71 @@ void fragment() {
 	float x = abs(p.x);
 	float y = p.y;
 	float z = p.z;
-	float maturity = smoothstep(0.13,0.94,local_growth);
-	float defined = smoothstep(0.10,0.80,local_growth);
-	float front = 1.0-smoothstep(-0.075,-0.025,z);
-	float abdominal = smoothstep(0.985,1.025,y)*(1.0-smoothstep(1.19,1.225,y));
-	float center = bell(x,0.0,0.013)*abdominal;
-	float segments = bell(y,1.066,0.010)+bell(y,1.131,0.010)+bell(y,1.192,0.011);
-	float sixpack = bell(x,0.048,0.043)*segments*abdominal;
-	float side_relief = bell(x,0.116,0.035)*abdominal;
-	float oblique_y = y+0.62*(x-0.10);
-	float oblique_lines = (bell(oblique_y,1.084,0.009)+bell(oblique_y,1.146,0.009)+bell(oblique_y,1.208,0.009))*side_relief;
-	float pec = bell(y,1.245+0.15*x,0.013)*bell(x,0.084,0.085);
-	float crease = clamp((center*0.095+sixpack*0.12+oblique_lines*0.09+pec*0.07)*front*defined,0.0,0.18);
-	// Coordinates are from the neutral MakeHuman skeleton; using absolute X
-	// mirrors the path while retaining natural differences from surface shape.
-	vec3 q = vec3(x,y,z);
-	vec2 upper = limb_veins(q,vec3(0.1916,1.4251,-0.0218),vec3(0.3618,1.2300,-0.0196),0.13,0.56);
-	vec2 lower = limb_veins(q,vec3(0.3618,1.2300,-0.0196),vec3(0.4971,1.1013,-0.2106),-0.18,0.72);
-	float arm_gate = smoothstep(0.20,0.29,x);
-	vec2 veins = (upper+lower)*arm_gate*maturity;
-	// Very subtle secondary vein toward the shoulder/clavicle, only late.
-	float shoulder_path = 1.398-0.36*(x-0.12)+0.008*sin(x*46.0);
-	float clavicle_vein = stripe(y-shoulder_path,0.0014)*smoothstep(0.12,0.16,x)*(1.0-smoothstep(0.22,0.26,x))*front*maturity*maturity;
-	float vein_core = clamp(veins.x+clavicle_vein*0.32,0.0,1.0);
-	float vein_highlight = clamp(veins.y,0.0,1.0);
-	vec3 skin = COLOR.rgb*(1.0-crease);
-	// Warm skin remains dominant: veins are muted and do not look painted blue.
-	skin = mix(skin,skin*vec3(0.72,0.87,0.85),vein_core*0.46);
-	skin += vec3(0.025,0.018,0.010)*vein_highlight;
+	float maturity = smoothstep(0.10,0.85,local_growth);
+	float defined = smoothstep(0.08,0.78,local_growth);
+	vec3 skin = COLOR.rgb;
+	float height_field = 0.0;
+	float vein_core = 0.0;
+	float vein_highlight = 0.0;
+	float visible_pump = pump*smoothstep(0.05,0.60,local_growth);
+	if (detail_level > 0) {
+		float valley = muscle_valleys(p)*defined;
+		skin *= 1.0-valley*(detail_level==1 ? 0.13 : 0.21);
+		height_field -= valley*0.0038;
+		if (veins_enabled) {
+			vec3 q = vec3(x,y,z);
+			// Different curves on each side, fixed in anatomical rest-space.
+			float asym = p.x>0.0 ? 0.10 : -0.07;
+			vec2 upper = limb_veins(q,vec3(0.1916,1.4251,-0.0218),vec3(0.3618,1.2300,-0.0196),0.12+asym,0.60);
+			vec2 lower = limb_veins(q,vec3(0.3618,1.2300,-0.0196),vec3(0.4971,1.1013,-0.2106),-0.18-asym,0.82);
+			vec2 paths = (upper+lower)*smoothstep(0.20,0.28,x);
+			float front = 1.0-smoothstep(-0.06,-0.015,z);
+			float shoulder_path = 1.405-0.43*(x-0.12)+0.008*sin(x*46.0+asym*8.0);
+			float clavicle = stripe(y-shoulder_path,0.0019)*smoothstep(0.10,0.15,x)*(1.0-smoothstep(0.23,0.28,x))*front;
+			float pec_path = 1.33-0.28*(x-0.10)+0.006*sin(x*65.0);
+			float pec_vein = stripe(y-pec_path,0.0015)*bell(x,0.14,0.065)*front;
+			if (detail_level>=2) {
+				vec2 thigh = limb_veins(q,vec3(0.1118,0.9503,0.0039),vec3(0.1553,0.5165,-0.0313),0.42+asym,0.38);
+				vec2 calf = limb_veins(q,vec3(0.1553,0.5165,-0.0313),vec3(0.1999,0.0736,-0.0193),0.34+asym,0.30);
+				paths += (thigh+calf)*0.48*(1.0-smoothstep(0.81,0.88,y));
+			}
+			float vascular = clamp(maturity*maturity+visible_pump*0.22,0.0,1.0);
+			vein_core = clamp((paths.x+clavicle*0.58+pec_vein*0.40)*vascular,0.0,1.0);
+			vein_highlight = clamp(paths.y*vascular,0.0,1.0);
+			skin = mix(skin,skin*vec3(0.66,0.80,0.78),vein_core*0.57);
+			skin += vec3(0.028,0.019,0.012)*vein_highlight;
+			height_field += vein_core*0.00135;
+		}
+	}
+	float micro = 0.0;
+	if (detail_level>=3) {
+		vec3 sample_point = p*vec3(420.0,395.0,410.0);
+		float fade = 1.0-smoothstep(0.35,1.10,max(length(dFdx(sample_point)),length(dFdy(sample_point))));
+		micro = sin(sample_point.x+sin(sample_point.z))*sin(sample_point.y+sin(sample_point.x))*sin(sample_point.z)*fade;
+		height_field += micro*0.00013;
+		skin *= 1.0+micro*0.022;
+	}
+	// Screen derivatives of the scalar height field produce a true surface
+	// gradient in the deformed view-space mesh, even during skinning.
+	vec3 dx = dFdx(VERTEX);
+	vec3 dy = dFdy(VERTEX);
+	vec3 n = normalize(NORMAL);
+	vec3 r1 = cross(dy,n);
+	vec3 r2 = cross(n,dx);
+	float det = dot(dx,r1);
+	float safe_det = (det<0.0 ? -1.0 : 1.0)*max(abs(det),0.000000001);
+	vec3 gradient = (r1*dFdx(height_field)+r2*dFdy(height_field))/safe_det;
+	float gradient_length = length(gradient);
+	if (detail_level>=2) {
+		NORMAL = normalize(n-gradient*min(1.0,0.80/max(gradient_length,0.0001)));
+	}
+	skin = mix(skin,skin*vec3(1.09,0.91,0.88),visible_pump*0.32);
 	ALBEDO = skin;
-	ROUGHNESS = clamp(0.73-0.08*maturity-0.035*vein_core,0.55,0.85);
-	SPECULAR = 0.24;
+	ROUGHNESS = clamp(0.75-0.13*maturity-0.17*visible_pump-0.04*vein_core+micro*0.025,0.43,0.85);
+	SPECULAR = 0.27+0.10*visible_pump;
 	if (pants && y < 0.80 && y > 0.085) {
 		float seam = 1.0-smoothstep(0.003,0.010,abs(x-0.155));
+		NORMAL = n;
 		ALBEDO = pants_color.rgb * (1.0-0.13*seam);
 		ROUGHNESS = 0.94;
 		SPECULAR = 0.12;
