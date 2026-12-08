@@ -8,6 +8,7 @@ var stage: Node3D
 var equipment: Node3D
 var output: String
 var growth: Array = [0.0,0.0,0.0,0.0,0.0,0.0]
+var sprint_only: bool = false
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -68,6 +69,8 @@ func _run() -> void:
 		return
 	output = ProjectSettings.globalize_path("user://animation-review")
 	for arg in OS.get_cmdline_user_args():
+		if arg=="--sprint-only":
+			sprint_only=true
 		if arg.begins_with("--output="):
 			output = arg.trim_prefix("--output=")
 	if DirAccess.make_dir_recursive_absolute(output)!=OK:
@@ -76,7 +79,7 @@ func _run() -> void:
 		return
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 	root.min_size = Vector2i(0,0)
-	root.size = Vector2i(640,640)
+	root.size = Vector2i(448,448) if sprint_only else Vector2i(640,640)
 	stage = Node3D.new()
 	root.add_child(stage)
 	var world := WorldEnvironment.new()
@@ -93,7 +96,7 @@ func _run() -> void:
 	sun.rotation_degrees = Vector3(-45,-35,0)
 	sun.light_energy = 1.2
 	sun.shadow_enabled = true
-	block(stage,Vector3(0,-0.055,0),Vector3(14,0.10,14),Color("#adb7bd"))
+	block(stage,Vector3(0,-0.055,0),Vector3(30,0.10,30) if sprint_only else Vector3(14,0.10,14),Color("#adb7bd"))
 	equipment = Node3D.new()
 	stage.add_child(equipment)
 	athlete = Athlete.new()
@@ -107,6 +110,28 @@ func _run() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 3.65
 	camera.current = true
+	if sprint_only:
+		growth = [0.5,0.5,0.5,0.5,0.5,0.5]
+		camera.size=2.55
+		var offset := Vector3(3.9,1.55,-1.7)
+		camera.position=offset
+		camera.look_at(Vector3(0,0.94,0))
+		# Ground marks reveal movement speed relative to the world.
+		for i in range(-14,15):
+			block(stage,Vector3(0.9,-0.003,float(i)),Vector3(0.24,0.01,0.025),Color("#84919a"))
+		athlete.walk(0.0,0.0,growth)
+		var pace: float = 0.0
+		for frame in range(108):
+			for sub in range(2):
+				var desired: float = Athlete.RUN_SPEED if frame>=9 and frame<70 else 0.0
+				pace = Athlete.locomotion_speed(pace,desired,1.0/60.0)
+				athlete.position += Vector3.FORWARD*pace/60.0
+				athlete.walk(1.0/60.0,pace,growth)
+			camera.position=offset+athlete.position
+			await capture("sprint_%03d"%frame)
+		print("Sprint preview frames saved: ",output)
+		quit(0)
+		return
 	# Matched side/three-quarter views across all physique stages.
 	for shape in [0.0,0.5,1.0]:
 		growth = [shape,shape,shape,shape,shape,shape]
@@ -138,7 +163,7 @@ func _run() -> void:
 					for sub in range(2):
 						var desired: float = 2.6 if frame<24 else (3.9 if frame<62 else 0.0)
 						var heading: float = 0.0 if frame<36 else PI*0.5
-						pace = move_toward(pace,desired,(9.0 if pace<desired else 13.0)/60.0)
+						pace = Athlete.locomotion_speed(pace,desired,1.0/60.0)
 						athlete.rotation.y = rotate_toward(athlete.rotation.y,heading,8.0/60.0)
 						athlete.position += Vector3.FORWARD.rotated(Vector3.UP,athlete.rotation.y)*pace/60.0
 						athlete.walk(1.0/60.0,pace,growth)

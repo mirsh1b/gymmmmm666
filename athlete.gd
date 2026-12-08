@@ -294,6 +294,17 @@ func run_curve(keys: Array, t: float, endpoint_tangent: float = -1.0) -> float:
 		return (2.0*u3-3.0*u2+1.0)*a.y+(u3-2.0*u2+u)*m0*span+(-2.0*u3+3.0*u2)*b.y+(u3-u2)*m1*span
 	return float(keys[-1].y)
 
+# Shared ground-motion envelope, used by gameplay and the rendered review.
+# Ease out of rest, build momentum, then taper into the requested speed.
+static func locomotion_speed(current: float, desired: float, dt: float) -> float:
+	var gap: float = absf(desired-current)
+	var rate: float
+	if desired>current:
+		rate = (2.1+2.7*smoothstep(0.0,1.4,current))*(0.48+0.52*smoothstep(0.0,0.8,gap))
+	else:
+		rate = (3.0+4.0*smoothstep(0.0,1.7,gap))*(0.7+0.3*smoothstep(0.0,0.8,current))
+	return move_toward(current,desired,maxf(0.0,dt)*rate)
+
 func walk(dt: float, speed: float, muscles: Array) -> void:
 	if motion_mode != -1:
 		return_source = last_pose.duplicate(true)
@@ -355,16 +366,18 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var amount: float = clampf(gait_speed/WALK_SPEED,0.0,1.0)
 	var running: float = smoothstep(WALK_SPEED,RUN_SPEED,gait_speed)
 	var moving: float = smoothstep(0.0,0.65,gait_speed)
+	# Acceleration-specific body drive, independent of the run blend.
+	var launch: float = smoothstep(0.1,2.4,gait_accel)*smoothstep(0.0,0.85,gait_speed)*(1.0-smoothstep(2.4,RUN_SPEED,gait_speed))
 	idle_clock = fposmod(idle_clock+maxf(dt,0.0),60.0)
 	var idle: float = 1.0-moving
 	var breath: float = sin(idle_clock*TAU/4.0)*idle
 	var weight_shift: float = sin(idle_clock*TAU/6.0)*idle
 	# Keep gameplay movement speeds, but use distinct walking/running cadence.
-	var cycle: float = lerpf(lerpf(1.04,0.60,amount),0.61,running)
+	var cycle: float = lerpf(lerpf(1.04,0.60,amount),0.61,running)*(1.0-0.09*launch)
 	var stance: float = lerpf(lerpf(0.67,0.57,amount),0.39,running)
 	var half_stride: float = gait_speed*cycle*stance*0.5
 	if dt>0.0 and gait_speed>0.01:
-		walk_phase = fposmod(walk_phase+dt/cycle*lerpf(0.65,1.0,moving),1.0)
+		walk_phase = fposmod(walk_phase+dt/cycle*smoothstep(0.0,0.85,gait_speed),1.0)
 	elif gait_speed<=0.01:
 		planted = [false,false]
 		gait_was_support = [false,false]
@@ -397,7 +410,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var walking_bob: float = -cos(phase_angle*2.0-0.55)*0.009
 	var running_bob: float = -0.030*cos(TAU*(half_phase-0.115)/0.5)+0.006*cos(2.0*TAU*(half_phase-0.10)/0.5)
 	var loading: float = lerpf(walking_bob,running_bob,running)*amount
-	var hip := Vector3(lateral,standing_height-lerpf(0.026,0.039,running)*amount+loading,(-0.027+0.012*sin(2.0*phase_angle-0.60))*running-0.013*braking)
+	var hip := Vector3(lateral,standing_height-lerpf(0.026,0.039,running)*amount+loading-0.018*launch,(-0.027+0.012*sin(2.0*phase_angle-0.60))*running-0.013*braking-0.026*launch)
 	var pelvis_yaw: float = lerpf(-cos(phase_angle-0.16)*0.105,-cos(phase_angle-0.35)*0.13+0.012*sin(phase_angle*3.0),running)*amount
 	var pelvis_roll: float = lerpf(sin(phase_angle-0.22)*0.043,sin(phase_angle-0.52)*0.028,running)*amount
 	var pelvis_right: Vector3 = Vector3.RIGHT.rotated(Vector3.UP,pelvis_yaw).rotated(Vector3.BACK,pelvis_roll)
@@ -494,7 +507,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var gap: float = maxf(0.0,0.018-absf(hip.y-max_height))/0.018
 		hip.y = minf(hip.y,max_height)-gap*gap*0.0045
 	# Torso counterbalances the pelvis; the neck stabilizes gaze.
-	var lean: float = lerpf(0.025,0.235+0.018*cos(phase_angle*2.0-0.90),running)*amount+lerpf(0.065,0.11,running)*braking
+	var lean: float = lerpf(0.025,0.235+0.018*cos(phase_angle*2.0-0.90),running)*amount+lerpf(0.065,0.11,running)*braking+0.19*launch
 	var chest_roll: float = lerpf(-pelvis_roll*0.70,-0.026*sin(phase_angle-0.90),running)-turn_lean
 	var up: Vector3 = Vector3(sin(chest_roll),cos(lean),-sin(lean)).normalized()
 	var shoulder: Vector3 = hip+up*0.475486+Vector3(-hip.x*0.48,0,-0.004*breath)
@@ -517,8 +530,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		# Sprint arms drive from the shoulder: elbow behind the ribs at
 		# push-off, opposite hand rises toward the lower chest on recovery.
 		var sprint_arm: float = cos(ph-0.42)*0.70+0.065*sin(2.0*ph-0.70)+0.018*cos(3.0*ph)
-		var swing_angle: float = lerpf(arm_curve*0.34,sprint_arm-0.035,running)*amount
-		var elbow_flex: float = lerpf(0.13+0.26*amount*(0.5-0.5*arm_curve),1.34-0.22*cos(ph-0.66)+0.045*sin(2.0*ph-0.9),running)
+		var swing_angle: float = lerpf(arm_curve*0.34,sprint_arm-0.035,running)*amount+0.16*launch*cos(ph-0.42)
+		var elbow_flex: float = lerpf(0.13+0.26*amount*(0.5-0.5*arm_curve),1.34-0.22*cos(ph-0.66)+0.045*sin(2.0*ph-0.9),running)+0.34*launch*(1.0-running)
 		var flare: float = lerpf(0.18,0.09,running)+lerpf(0.10,0.055,running)*float(muscles[2])
 		var upper: Vector3 = (-up*cos(swing_angle)+chest_back*sin(swing_angle)+chest_right*side*flare).normalized()
 		var lower: Vector3 = (-up*cos(swing_angle-elbow_flex)+chest_back*sin(swing_angle-elbow_flex)-chest_right*side*0.055).normalized()
@@ -529,7 +542,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
-	var gait: Dictionary = {"stride_frame":true,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"curl":lerpf(0.14,0.34,running),"head_yaw":clampf(gait_turn*0.015,-0.10,0.10)}
+	var gait: Dictionary = {"stride_frame":true,"launch":launch,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"curl":lerpf(0.14,0.34,running),"head_yaw":clampf(gait_turn*0.015,-0.10,0.10)}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
 	var ex: int = -1
 	var contact: float = 0.0

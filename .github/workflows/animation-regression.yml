@@ -20,6 +20,35 @@ on:
 permissions:
   contents: read
 jobs:
+  sprint-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.4.1
+        run: |
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          echo /tmp/godot >> "$GITHUB_PATH"
+      - name: Import project
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
+      - name: Render sprint launch and braking
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/sprint-preview
+          timeout 120s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/animation_review.gd -- --sprint-only --output=/tmp/sprint-preview 2>&1 | tee /tmp/sprint.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/sprint.log; then exit 1; fi
+          test -f /tmp/sprint-preview/sprint_107.png
+          ffmpeg -y -framerate 30 -i /tmp/sprint-preview/sprint_%03d.png -vf "split[a][b];[a]palettegen[p];[b][p]paletteuse" -loop 0 /tmp/sprint-preview/sprint.gif
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sprint-preview
+          path: /tmp/sprint-preview/sprint.gif
+          retention-days: 7
   animation:
     runs-on: ubuntu-latest
     timeout-minutes: 8

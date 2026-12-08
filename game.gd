@@ -639,7 +639,7 @@ func walk_step(dt: float) -> void:
 		athlete.rotation.y = rotate_toward(athlete.rotation.y,heading,dt*turn_rate)
 		target_speed = Athlete.RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else Athlete.WALK_SPEED
 		target_speed *= lerpf(1.0,0.32,smoothstep(0.40,PI,turn_error))
-	speed = move_toward(speed,target_speed,dt*(9.0 if target_speed>speed else 13.0))
+	speed = Athlete.locomotion_speed(speed,target_speed,dt)
 	if speed>0.001:
 		var direction: Vector3 = Vector3.FORWARD.rotated(Vector3.UP,athlete.rotation.y)
 		var candidate: Vector3 = yard.park.constrain(athlete.position+direction*speed*dt)
