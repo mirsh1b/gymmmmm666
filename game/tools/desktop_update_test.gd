@@ -15,16 +15,45 @@ func _run() -> void:
 	updater.set_process(false)
 	updater.build_number=10
 	var sha: String="a".repeat(40)
-	var assets: Array=[{"name":"DVOR-Windows-x64.zip"},{"name":"update.json"}]
-	feed(updater,{"tag_name":"dvor-win-9-"+sha,"assets":assets})
-	check(updater.pending_tag.is_empty(),"Never offer older build")
-	feed(updater,{"tag_name":"dvor-win-11-"+sha,"assets":assets,"draft":true})
-	check(updater.pending_tag.is_empty(),"Draft cannot be installed")
-	feed(updater,{"tag_name":"dvor-win-11-"+sha,"assets":[{"name":"DVOR-Windows-x64.zip"}]})
-	check(updater.pending_tag.is_empty(),"Manifest is required")
-	feed(updater,{"tag_name":"dvor-win-11-"+sha,"assets":assets})
-	check(updater.pending_tag=="dvor-win-11-"+sha,"Offer published newer build")
+	feed(updater,{"tag_name":"dvor-win-9-"+sha,"assets":[{"name":"DVOR-Windows-x64.zip","size":100},{"name":"update.json","size":200}]})
+	check(updater.release_tag.is_empty(),"Never offer older build")
+	feed(updater,{"tag_name":"dvor-win-11-"+sha,"assets":[{"name":"DVOR-Windows-x64.zip","size":100}]})
+	check(updater.release_tag.is_empty(),"Manifest asset is required")
+	feed(updater,{"tag_name":"dvor-win-11-"+sha,"assets":[{"name":"DVOR-Windows-x64.zip","size":100},{"name":"update.json","size":200}],"draft":true})
+	check(updater.release_tag.is_empty(),"Draft cannot be installed")
+	feed(updater,{"tag_name":"dvor-win-11-"+sha,"assets":[{"name":"DVOR-Windows-x64.zip","size":100},{"name":"update.json","size":200}]})
+	check(updater.release_tag=="dvor-win-11-"+sha and updater.request_state=="manifest","Startup checks the release manifest")
+	var folder: String="user://dvor_update_integrity_test"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
+	updater.root_dir=ProjectSettings.globalize_path(folder)
+	updater.release_build=11
+	updater.release_sha=sha
+	updater.build_number=11
+	updater.release_assets={"DVOR-Windows-x64.zip":100}
+	var files: Array=[]
+	for name in Update.REQUIRED:
+		var path:=updater.root_dir.path_join(name)
+		var file:=FileAccess.open(path,FileAccess.WRITE)
+		var content: PackedByteArray=(sha if name=="version.txt" else "11" if name=="build_number.txt" else "verified "+name).to_utf8_buffer()
+		file.store_buffer(content)
+		file.close()
+		var read:=FileAccess.open(path,FileAccess.READ)
+		var size:=read.get_length()
+		read.close()
+		files.append({"name":name,"size":size,"sha256":FileAccess.get_sha256(path)})
+		updater.release_assets[name]=size
+	var manifest: Dictionary={"tag":"dvor-win-11-"+sha,"sha":sha,"build":11,"archive":"DVOR-Windows-x64.zip","size":100,"sha256":"b".repeat(64),"files":files}
+	check(updater.validate_manifest(manifest),"Valid full file manifest")
+	check(not updater.needs_update(manifest),"Every local managed file is checked")
+	var damaged:=FileAccess.open(updater.root_dir.path_join("Dvor.pck"),FileAccess.WRITE)
+	damaged.store_string("damaged")
+	damaged.close()
+	check(updater.needs_update(manifest),"Corrupted PCK triggers repair at same build")
+	check(updater.evaluate_manifest(manifest) and updater.pending_tag=="dvor-win-11-"+sha,"Same build can repair damaged files")
 	updater.queue_free()
 	await process_frame
-	print("Desktop updater checks: ",failures," failures")
+	for name in Update.REQUIRED:
+		DirAccess.remove_absolute(updater.root_dir.path_join(name))
+	DirAccess.remove_absolute(updater.root_dir)
+	print("Desktop updater integrity checks: ",failures," failures")
 	quit(0 if failures==0 else 1)
