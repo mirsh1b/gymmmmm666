@@ -2,6 +2,7 @@ extends SceneTree
 const F = preload("res://combat_fighter.gd")
 const Pose = preload("res://combat_animation.gd")
 const Athlete = preload("res://athlete.gd")
+const Contact = preload("res://combat_contact.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -213,7 +214,7 @@ func _run() -> void:
 	fighter.age=fighter.duration
 	var stand:=Pose.targets(fighter,0.0,0.0)
 	check(Vector3(stand.hip).y>0.80,"Finisher returns to standing")
-	check_finish_variants(fighter)
+	check_finish_variants(fighter,actor,muscles)
 	fighter.configure({})
 	for i in range(45):
 		Pose.pose(actor,fighter,muscles,3.0+float(i)/60.0,0.0,1.0/60.0,1.0,0.0)
@@ -276,26 +277,48 @@ func _run() -> void:
 	print("Combat animation tests: ",failures," failures")
 	quit(0 if failures==0 else 1)
 
-func check_finish_variants(fighter) -> void:
+func check_finish_variants(fighter,actor,muscles: Array) -> void:
 	var seen: Dictionary={}
 	for variant in range(F.FinishStyles.COUNT):
 		fighter.configure({})
 		fighter.begin(F.FINISH)
 		fighter.finish_variant=variant
+		actor.motion_mode=-1
+		if actor.has_meta("combat_ragdoll"):
+			actor.remove_meta("combat_ragdoll")
+		actor.position=Vector3.ZERO
+		actor.rotation.y=0.0
+		actor.walk(0.0,0.0,muscles)
 		var signature: Array=[]
 		for strike in range(F.FINISH_CUES.size()):
 			var cue: float=float(F.FINISH_CUES[strike])
-			fighter.age=fighter.duration*(cue-0.043)
+			fighter.age=fighter.duration*(cue-0.075)
 			var chamber:=Pose.targets(fighter,0.0,0.0)
 			signature.append([chamber.hip,chamber.hands])
+			for sample_time in [cue-0.055,cue,cue+0.070]:
+				fighter.age=fighter.duration*sample_time
+				var p:=Pose.targets(fighter,0.0,0.0)
+				Pose.aim_strike(p,fighter,Vector3(0.0,0.34,-0.48))
+				Pose.fit_rig(p,actor.anatomical_model)
+				actor.draw_targets(p,muscles,-1,0,0.0)
+				for error in actor.anatomical_model.last_target_errors:
+					check(float(error)<0.020,"Finisher wrists stay reachable for variant "+str(variant))
+				var bends: Vector4=actor.anatomical_model.joint_bends
+				check(bends.x>0.025 and bends.y>0.025,"Both finisher elbows remain flexed for variant "+str(variant))
+				var left_shoulder: Vector3=actor.to_local(Contact.joint(actor.anatomical_model,2))
+				var left_elbow: Vector3=actor.to_local(Contact.joint(actor.anatomical_model,3))
+				var right_shoulder: Vector3=actor.to_local(Contact.joint(actor.anatomical_model,8))
+				var right_elbow: Vector3=actor.to_local(Contact.joint(actor.anatomical_model,9))
+				check(left_elbow.x<left_shoulder.x+0.02,"Left elbow stays outside the torso for variant "+str(variant))
+				check(right_elbow.x>right_shoulder.x-0.02,"Right elbow stays outside the torso for variant "+str(variant))
 			fighter.age=fighter.duration*cue
-			var p:=Pose.targets(fighter,0.0,0.0)
+			var sample:=Pose.targets(fighter,0.0,0.0)
 			var arm: int=F.FinishStyles.arm(variant,strike)
-			check(Vector3(p.hands[arm]).y<0.46,"Selected contact arm reaches authored key")
-			check(Vector3(p.ankles[0]).x<Vector3(p.ankles[1]).x,"Finish support order")
-			for v in [p.hip,p.head,p.shoulder]+p.hands+p.knees+p.ankles:
+			check(Vector3(sample.hands[arm]).y<0.46,"Selected contact arm reaches authored key")
+			check(Vector3(sample.ankles[0]).x<Vector3(sample.ankles[1]).x,"Finish support order")
+			for v in [sample.hip,sample.head,sample.shoulder]+sample.hands+sample.knees+sample.ankles:
 				check(Vector3(v).is_finite(),"Finite finisher target")
-			signature.append([p.hip,arm])
+			signature.append([sample.hip,arm])
 		var key:=str(signature)
 		check(not seen.has(key),"Distinct finisher choreography "+str(variant))
 		seen[key]=true
