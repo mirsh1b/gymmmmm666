@@ -32,7 +32,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m unittest discover -s tools -p test_windows_updater.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p test_launcher.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m PyInstaller --noconfirm --clean --onefile --console --name DvorUpdater tools/windows_updater.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m PyInstaller --noconfirm --clean --onefile --noconsole --name DvorLauncher tools/launcher.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:DVOR_TEST_HELPER = (Resolve-Path dist/DvorServer.exe).Path
           Push-Location online
@@ -68,10 +72,13 @@ jobs:
           if (-not (Test-Path ready-dist/Dvor.pck)) { throw "Missing external resource pack" }
           Copy-Item dist/DvorServer.exe ready-dist/
           Copy-Item dist/DvorUpdater.exe ready-dist/
+          Copy-Item dist/DvorLauncher.exe ready-dist/
           Copy-Item desktop_version.txt ready-dist/version.txt
           Set-Content -Encoding ascii ready-dist/build_number.txt "0"
           Copy-Item ../START_GAME.cmd ready-dist/
           Copy-Item docs/PC_EDITION.md ready-dist/README.md
+          & (Resolve-Path ready-dist/DvorLauncher.exe).Path --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Launcher self-test failed" }
           $log = Join-Path $PWD "startup.log"
           $p = Start-Process -FilePath (Resolve-Path ready-dist/Dvor.exe) -ArgumentList @('--headless','--quit-after','90','--log-file',('"' + $log + '"')) -PassThru
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Boot timed out" }

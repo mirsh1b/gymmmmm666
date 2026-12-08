@@ -357,7 +357,7 @@ def main():
     if getattr(sys, "frozen", False):
         root = Path(sys.executable).resolve().parent
     else:
-        root = Path(__file__).resolve().parents[1].parent
+        root = Path(__file__).resolve().parents[1]
     if args.self_test:
         return self_test(root)
     if os.name != "nt":
