@@ -123,12 +123,26 @@ func _run() -> void:
 	var upper_mid_belly: float=Heavy.limb(upper_mid,upper_mid,Heavy.UPPER_A,Heavy.UPPER_B,Heavy.FULL_ARM_SHIFT,0).length()
 	var upper_joint_belly: float=Heavy.limb(upper_joint,upper_joint,Heavy.UPPER_A,Heavy.UPPER_B,Heavy.FULL_ARM_SHIFT,0).length()
 	check(upper_mid_belly>upper_joint_belly+0.006,"Upper-arm muscle belly tapers before the elbow")
+	var upper_front:=Heavy.UPPER_A+(Heavy.UPPER_B-Heavy.UPPER_A)*0.48+Vector3(0,0,-0.050)
+	var upper_back:=Heavy.UPPER_A+(Heavy.UPPER_B-Heavy.UPPER_A)*0.48+Vector3(0,0,0.050)
+	var biceps_head: float=Heavy.limb(upper_front,upper_front,Heavy.UPPER_A,Heavy.UPPER_B,Heavy.FULL_ARM_SHIFT,0).length()
+	var triceps_head: float=Heavy.limb(upper_back,upper_back,Heavy.UPPER_A,Heavy.UPPER_B,Heavy.FULL_ARM_SHIFT,0).length()
+	check(biceps_head>0.0 and triceps_head>0.0,"Separate anterior biceps and posterior triceps volumes")
 	var fore_axis: Vector3=Heavy.FORE_B-Heavy.UPPER_B
 	var fore_start:=Heavy.UPPER_B+fore_axis*0.04+upper_radial
 	var fore_mid:=Heavy.UPPER_B+fore_axis*0.43+upper_radial
 	var fore_start_belly: float=Heavy.limb(fore_start,fore_start,Heavy.UPPER_B,Heavy.FORE_B,Heavy.FULL_ARM_SHIFT,1).length()
 	var fore_mid_belly: float=Heavy.limb(fore_mid,fore_mid,Heavy.UPPER_B,Heavy.FORE_B,Heavy.FULL_ARM_SHIFT,1).length()
 	check(fore_mid_belly>fore_start_belly+0.004,"Forearm volume grows smoothly away from the elbow")
+	var thigh_axis: Vector3=(Heavy.KNEE-Heavy.HIP).normalized()
+	var thigh_front: Vector3=Vector3.FORWARD-thigh_axis*Vector3.FORWARD.dot(thigh_axis)
+	thigh_front=thigh_front.normalized()
+	var thigh_center: Vector3=Heavy.HIP+(Heavy.KNEE-Heavy.HIP)*0.46
+	var quad_sample: Vector3=thigh_center+thigh_front*0.075
+	var ham_sample: Vector3=thigh_center-thigh_front*0.075
+	var quad_head: float=Heavy.limb(quad_sample,quad_sample,Heavy.HIP,Heavy.KNEE,0.0,2).length()
+	var ham_head: float=Heavy.limb(ham_sample,ham_sample,Heavy.HIP,Heavy.KNEE,0.0,2).length()
+	check(quad_head>0.0 and ham_head>0.0,"Anterior quadriceps and posterior hamstrings have distinct volume")
 	for ex in [0,1,5,6]:
 		for phase in [0.0,0.5,1.0]:
 			a.pose(ex,phase,0.0,1.0,60.0 if ex==6 else 0.0,maxed)

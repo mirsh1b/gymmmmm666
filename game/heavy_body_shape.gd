@@ -55,17 +55,30 @@ static func limb(p: Vector3,c: Vector3,a: Vector3,b: Vector3,shift: float,kind: 
 	var outer: float=absf(direction.dot(axis.cross(front_axis).normalized()))
 	var belly: float=0.0
 	match kind:
-		0: # Upper arm: rounded heads with a longer, cleaner taper into the elbow.
+		0: # Upper arm: separate biceps and triceps heads, with soft insertions.
 			var cap: float=bell(t,0.17,0.22)*smoothstep(0.0,0.14,t)
-			var bi: float=bell(t,0.46,0.29)*maxf(front,0.0)
-			var tri: float=bell(t,0.43,0.30)*maxf(-front,0.0)
-			belly=(0.015*cap+0.021*bi+0.022*tri+0.010*outer*bell(t,0.46,0.28))*envelope(t,0.12,0.68)
+			var bi_long: float=bell(t,0.47,0.27)*maxf(front,0.0)*(0.78+0.22*outer)
+			var bi_short: float=bell(t,0.42,0.25)*maxf(front,0.0)*(0.82+0.18*(1.0-outer))
+			var tri_long: float=bell(t,0.40,0.29)*maxf(-front,0.0)*(0.80+0.20*outer)
+			var tri_lateral: float=bell(t,0.51,0.24)*maxf(-front,0.0)*outer
+			var tri_medial: float=bell(t,0.68,0.20)*maxf(-front,0.0)*(1.0-0.45*outer)
+			var bi_groove: float=bell(t,0.49,0.28)*pow(maxf(0.0,1.0-outer),9.0)
+			var tri_groove: float=bell(t,0.48,0.27)*pow(maxf(0.0,1.0-outer),8.0)
+			belly=(0.015*cap+0.011*bi_long+0.009*bi_short+0.011*tri_long+0.008*tri_lateral+0.006*tri_medial-0.0018*bi_groove-0.0015*tri_groove+0.008*outer*bell(t,0.46,0.28))*envelope(t,0.12,0.68)
 		1: # Forearm: brachioradialis/flexor mass, tapered at both wrist and elbow.
 			belly=(0.017*bell(t,0.34,0.28)*(0.72+0.28*maxf(front,0.0))+0.0045*outer*bell(t,0.46,0.27))*envelope(t,0.16,0.70)
-		2: # Thigh: quads and hamstrings; avoid forcing the inner thighs together.
+		2: # Thigh: rectus femoris, vasti and hamstring bellies.
 			var inner: float=1.0-smoothstep(-0.65,-0.10,direction.x)
-			belly=(0.028*bell(t,0.42,0.34)*(0.75+0.25*maxf(front,0.0))+0.010*maxf(-front,0.0)*bell(t,0.25,0.34))*envelope(t,0.12,0.76)
-			belly*=1.0-0.45*inner
+			var quad_front: float=maxf(front,0.0)
+			var ham_back: float=maxf(-front,0.0)
+			var rectus: float=bell(t,0.44,0.31)*quad_front
+			var vastus_lateral: float=bell(t,0.43,0.33)*quad_front*(0.68+0.32*outer)
+			var vastus_medial: float=bell(t,0.65,0.23)*quad_front*(1.0-0.30*outer)
+			var ham_lateral: float=bell(t,0.39,0.31)*ham_back*(0.72+0.28*outer)
+			var ham_medial: float=bell(t,0.48,0.32)*ham_back*(0.82+0.18*(1.0-outer))
+			var quad_groove: float=bell(t,0.49,0.30)*pow(maxf(0.0,1.0-outer),8.0)
+			belly=(0.013*rectus+0.012*vastus_lateral+0.010*vastus_medial+0.007*ham_lateral+0.006*ham_medial-0.0016*quad_groove)*envelope(t,0.12,0.76)
+			belly*=1.0-0.30*inner
 		3: # Calf: high gastrocnemius, slim Achilles transition.
 			belly=(0.025*bell(t,0.33,0.28)*maxf(-front,0.0)+0.012*bell(t,0.40,0.30)*outer)*envelope(t,0.10,0.68)
 	return direction*belly

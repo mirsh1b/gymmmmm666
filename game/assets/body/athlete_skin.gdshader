@@ -156,7 +156,12 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float pec_upper=region_bell(px,0.114,0.081)*region_bell(y,1.393-0.20*px,0.036);
 	float pec_edge=region_bell(y,1.250+0.25*px+0.11*px*px,0.011)*region_bell(px,0.105,0.084);
 	float sternum=region_bell(x,0.0,0.013)*region_bell(y,1.335,0.082);
-	float value=pec*chest*(0.0115*pec_lower+0.0048*pec_upper-0.0044*pec_edge-0.0040*sternum);
+	float pec_clavicular=region_bell(px,0.116,0.075)*region_bell(y,1.410-0.17*px,0.034);
+	float pec_sternal=region_bell(px,0.102,0.076)*region_bell(y,1.337+0.12*px,0.052);
+	float pec_insertion=region_bell(px,0.187,0.024)*region_bell(y,1.300+0.16*px,0.043);
+	float pec_active=clamp(activation_0.x,0.0,1.0);
+	float value=pec*chest*(0.0117*pec_lower+0.0056*pec_upper+0.0018*pec_clavicular+0.0010*pec_sternal-0.0048*pec_edge-0.0038*sternum-0.0012*pec_insertion);
+	value+=pec*chest*pec_active*(0.0015*pec_lower+0.0010*pec_clavicular-0.0007*pec_edge);
 	// Abdomen: individualized height and mild left/right offsets.
 	// Convex bellies fade toward the soft lower abdomen.
 	float waist=smoothstep(0.985,1.022,y)*(1.0-smoothstep(1.214,1.256,y))*trunk;
@@ -164,12 +169,15 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float abx=0.052+0.024*(1.15-ay);
 	float ab_rows=region_bell(ay,1.041,0.024)*0.68+region_bell(ay,1.101,0.026)+region_bell(ay,1.162,0.025)+0.74*region_bell(ay,1.216,0.022);
 	float ab_sep=region_bell(ay,1.071+0.08*x,0.008)+region_bell(ay,1.132+0.06*x,0.009)+0.8*region_bell(ay,1.190+0.09*x,0.009);
-	value+=abs_dev*front*waist*(0.0095*ab_rows*region_bell(x,abx,0.043)-0.0026*ab_sep*region_bell(x,0.055,0.050)-0.0030*region_bell(x,0.0,0.010)-0.0026*region_bell(x,0.112+0.13*(y-1.1),0.013));
+	float ab_lateral=region_bell(x,0.103+0.10*(y-1.10),0.010)*waist;
+	value+=abs_dev*front*waist*(0.0098*ab_rows*region_bell(x,abx,0.043)-0.0028*ab_sep*region_bell(x,0.055,0.050)-0.0031*region_bell(x,0.0,0.010)-0.0028*region_bell(x,0.112+0.13*(y-1.1),0.013)-0.0012*ab_lateral);
+	value+=abs_dev*front*waist*clamp(activation_0.w,0.0,1.0)*0.0012*ab_rows*region_bell(x,abx,0.043);
 	float side_wall=region_bell(x,0.139,0.040)*waist;
 	value+=oblique*side_wall*(0.0065*region_bell(y,1.075,0.075)-0.0023*front*region_bell(y+0.58*(x-0.11),1.145,0.013));
 	float serratus=region_bell(x,0.169,0.035)*front*trunk;
 	float serr_y=y+0.55*(x-0.15);
-	value+=max(oblique,lat*0.7)*serratus*0.0048*(region_bell(serr_y,1.180,0.017)+region_bell(serr_y,1.229,0.017)+region_bell(serr_y,1.275,0.016));
+	float serr_digitations=region_bell(serr_y,1.174,0.016)+0.94*region_bell(serr_y,1.218,0.016)+0.82*region_bell(serr_y,1.260,0.015)+0.58*region_bell(serr_y,1.296,0.014);
+	value+=max(oblique,lat*0.7)*serratus*0.0052*serr_digitations;
 	// Back: upper/lower trapezius, scapular heads, lats and erector ridges.
 	float back_gate=rear*trunk*smoothstep(0.98,1.055,y)*(1.0-smoothstep(1.46,1.51,y));
 	float lat_belly=region_bell(x,0.137+0.18*(y-1.18),0.065)*region_bell(y,1.218,0.128);
@@ -177,7 +185,11 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float scapular=region_bell(x,0.112,0.061)*region_bell(y,1.365-0.21*x,0.047);
 	float trap_belly=region_bell(x,0.066+0.23*(y-1.28),0.051)*region_bell(y,1.406,0.079);
 	float erector=region_bell(x,0.038,0.027)*region_bell(y,1.127,0.138);
-	value+=back_gate*(lat*(0.0118*lat_belly-0.0028*lat_edge+0.0048*scapular)+trap*(0.0075*trap_belly+0.0062*erector-0.0030*region_bell(x,0.0,0.012)));
+	float infraspinatus=region_bell(x,0.108,0.057)*region_bell(y,1.352-0.10*x,0.046);
+	float teres_major=region_bell(x,0.160,0.036)*region_bell(y,1.255,0.064);
+	float lower_trap=region_bell(x,0.052+0.18*(y-1.28),0.030)*region_bell(y,1.285,0.105);
+	float spine_groove=region_bell(x,0.014,0.010)*region_bell(y,1.18,0.15);
+	value+=back_gate*(lat*(0.0122*lat_belly-0.0030*lat_edge+0.0050*scapular+0.0020*teres_major)+trap*(0.0077*trap_belly+0.0065*erector+0.0022*infraspinatus+0.0020*lower_trap-0.0034*region_bell(x,0.0,0.012)-0.0010*spine_groove));
 	// Round deltoid heads wrap over the arm instead of sharing one cap.
 	float cap=region_bell(x,0.225,0.063)*region_bell(y,1.414,0.070)*(1.0-smoothstep(1.48,1.53,y));
 	float delt_split=region_bell(z,-0.032,0.014)+0.8*region_bell(z,0.023,0.015);
@@ -185,7 +197,9 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float delt_front_head=region_bell(z,-0.064,0.030)*region_bell(y,1.421,0.050);
 	float delt_side_head=region_bell(z,-0.004,0.036)*region_bell(y,1.408,0.055);
 	float delt_rear_head=region_bell(z,0.054,0.032)*region_bell(y,1.389,0.054);
-	value+=delt*cap*(0.0094+0.0045*front+0.0038*rear+0.0010*delt_front_head+0.0012*delt_side_head+0.0010*delt_rear_head-0.0040*delt_split)-delt*0.0050*delt_edge;
+	float delt_active=clamp(mix(activation_2.y,activation_2.z,right),0.0,1.0);
+	value+=delt*cap*(0.0095+0.0046*front+0.0039*rear+0.0020*delt_front_head+0.0023*delt_side_head+0.0020*delt_rear_head-0.0047*delt_split)-delt*0.0054*delt_edge;
+	value+=delt*cap*delt_active*(0.0011*(delt_front_head+delt_side_head+delt_rear_head)-0.0007*delt_split);
 	// Bone-aligned lobes: biceps long/short, brachialis, triceps
 	// long/lateral/medial and longitudinal forearm flexors/extensors.
 	vec3 ua=vec3(0.1916,1.4251,-0.0218),ub=vec3(0.3618,1.2300,-0.0196),fa=vec3(0.4971,1.1013,-0.2106);
@@ -199,14 +213,18 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float brachialis=contour_lobe(upper.xy,vec2(0.72,0.70),7.0)*region_bell(ut,0.66,0.24);
 	float biceps_groove=contour_lobe(upper.xy,vec2(0.98,0.02),18.0)*region_bell(ut,0.52,0.27);
 	float triceps_groove=contour_lobe(upper.xy,vec2(-0.98,0.02),17.0)*region_bell(ut,0.49,0.29);
-	value+=upper.z*(bi*(0.0125*b1+0.0105*b2+0.0050*contour_lobe(upper.xy,vec2(0.08,1.0),5.0)*region_bell(ut,0.68,0.22)+0.0032*brachialis-0.0017*biceps_groove)+tri*(0.0102*tr1+0.0112*tr2+0.0058*tr3-0.0016*triceps_groove));
+	float bi_active=clamp(mix(activation_2.w,activation_3.x,right),0.0,1.0);
+	float tri_active=clamp(mix(activation_3.y,activation_3.z,right),0.0,1.0);
+	float brachialis_belly=contour_lobe(upper.xy,vec2(0.72,0.70),7.0)*region_bell(ut,0.66,0.24);
+	value+=upper.z*(bi*(0.0127*b1+0.0107*b2+0.0052*contour_lobe(upper.xy,vec2(0.08,1.0),5.0)*region_bell(ut,0.68,0.22)+0.0034*brachialis_belly-0.0019*biceps_groove+bi_active*(0.0020*b1+0.0016*b2+0.0010*brachialis_belly-0.0010*biceps_groove))+tri*(0.0105*tr1+0.0114*tr2+0.0060*tr3-0.0018*triceps_groove+tri_active*(0.0017*tr1+0.0018*tr2+0.0010*tr3-0.0008*triceps_groove)));
 	vec3 lower=contour_limb(p,ub,fa,0.067);
 	float ft=contour_length(p,ub,fa);
 	float brachioradialis=contour_lobe(lower.xy,vec2(0.86,0.52),7.0)*region_bell(ft,0.27,0.22);
 	float flexor_belly=contour_lobe(lower.xy,vec2(0.68,-0.73),6.0)*region_bell(ft,0.42,0.27);
 	float extensor_belly=contour_lobe(lower.xy,vec2(-0.70,0.70),6.0)*region_bell(ft,0.48,0.29);
 	float forearm_groove=contour_lobe(lower.xy,vec2(0.02,1.0),15.0)*region_bell(ft,0.49,0.27);
-	value+=fore*lower.z*(0.0072*contour_lobe(lower.xy,vec2(0.92,0.38),5.0)*region_bell(ft,0.37,0.31)+0.0056*flexor_belly+0.0052*extensor_belly+0.0060*brachioradialis-0.0020*forearm_groove);
+	float fore_active=clamp(activation_3.w,0.0,1.0);
+	value+=fore*lower.z*(0.0074*contour_lobe(lower.xy,vec2(0.92,0.38),5.0)*region_bell(ft,0.37,0.31)+0.0058*flexor_belly+0.0054*extensor_belly+0.0062*brachioradialis-0.0022*forearm_groove+fore_active*(0.0013*flexor_belly+0.0011*extensor_belly+0.0010*brachioradialis-0.0007*forearm_groove));
 	// Legs: separate vasti, rectus femoris and the two calf bellies.
 	vec3 ha=vec3(0.1118,0.9503,0.0039),ka=vec3(0.1553,0.5165,-0.0313),aa=vec3(0.1999,0.0736,-0.0193);
 	vec3 thigh=contour_limb(p,ha,ka,0.122);
@@ -217,17 +235,21 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float quad_separation=contour_lobe(thigh.xy,vec2(0.02,1.0),16.0)*region_bell(qt,0.50,0.31);
 	float ham_lateral=contour_lobe(thigh.xy,vec2(-0.83,0.55),6.0)*region_bell(qt,0.43,0.32);
 	float ham_medial=contour_lobe(thigh.xy,vec2(-0.83,-0.55),6.0)*region_bell(qt,0.49,0.34);
-	value+=thigh.z*(quad*(0.0108*vastus_lateralis+0.0100*rectus_femoris+0.0092*vastus_medialis-0.0018*quad_separation)+ham*(0.0070*ham_lateral+0.0062*ham_medial));
+	float quad_active=clamp(activation_1.z,0.0,1.0);
+	float ham_active=clamp(activation_1.w,0.0,1.0);
+	value+=thigh.z*(quad*(0.0111*vastus_lateralis+0.0103*rectus_femoris+0.0095*vastus_medialis-0.0020*quad_separation+quad_active*(0.0015*vastus_lateralis+0.0014*rectus_femoris+0.0012*vastus_medialis-0.0008*quad_separation))+ham*(0.0072*ham_lateral+0.0064*ham_medial+ham_active*(0.0011*ham_lateral+0.0010*ham_medial)));
 	vec3 shin=contour_limb(p,ka,aa,0.090);
 	float ct=contour_length(p,ka,aa);
 	float gastro_medial=contour_lobe(shin.xy,vec2(-0.90,0.44),6.0)*region_bell(ct,0.31,0.27);
 	float gastro_lateral=contour_lobe(shin.xy,vec2(-0.88,-0.47),6.0)*region_bell(ct,0.39,0.26);
 	float soleus=contour_lobe(shin.xy,vec2(-0.48,0.88),5.0)*region_bell(ct,0.58,0.28);
 	float calf_separation=contour_lobe(shin.xy,vec2(-1.0,0.0),16.0)*region_bell(ct,0.36,0.25);
-	value+=calf*shin.z*(0.0118*gastro_medial+0.0100*gastro_lateral+0.0042*soleus-0.0017*calf_separation);
+	float calf_active=clamp(activation_2.x,0.0,1.0);
+	value+=calf*shin.z*(0.0120*gastro_medial+0.0102*gastro_lateral+0.0044*soleus-0.0019*calf_separation+calf_active*(0.0016*gastro_medial+0.0013*gastro_lateral+0.0008*soleus-0.0006*calf_separation));
 	float glute_belly=region_bell(x,0.12,0.078)*region_bell(y,0.925,0.065);
 	float glute_fold=region_bell(y,0.868+0.08*x,0.012)*region_bell(x,0.12,0.075);
-	value+=glute*rear*(0.0072*glute_belly-0.0014*glute_fold);
+	float glute_active=clamp(activation_1.y,0.0,1.0);
+	value+=glute*rear*(0.0074*glute_belly-0.0016*glute_fold+glute_active*0.0010*glute_belly);
 	return clamp(value*tone,-0.007,0.023);
 }
 // Signed rest-space garment mask. The 30 cm lateral gate includes every
@@ -317,7 +339,8 @@ void vertex() {
 	float ab_convex=block*region_bell(x,0.049,0.039)*front*waist;
 	float sternum=region_bell(x,0.0,0.015)*region_bell(y,1.33,0.076)*front;
 	float pec_shape=pec*(0.64+0.36*region_bell(y,1.29+0.22*x,0.052));
-	float serratus_ribs=serratus*(0.35+0.65*pow(0.5+0.5*cos((y+x*0.45)*112.0),2.0));
+	float serratus_axis=y+0.55*(x-0.15);
+	float serratus_ribs=serratus*(0.52*region_bell(serratus_axis,1.174,0.017)+0.60*region_bell(serratus_axis,1.218,0.017)+0.53*region_bell(serratus_axis,1.260,0.016)+0.30*region_bell(serratus_axis,1.296,0.015));
 	float shoulder_heads=delt*(0.50+0.28*front+0.22*rear);
 	float relief=(ab_convex*0.009+pec_shape*0.008+shoulder_heads*0.009+serratus_ribs*0.006+lat*0.006+bi_belly*front*0.007+upper*rear*0.006-sternum*0.004);
 	float shape_relief=detail_level>=2 ? anatomical_relief(rest_point,local_growth,local_tension)*relief_strength : relief*developed*lean;

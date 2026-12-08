@@ -11,11 +11,15 @@ Owner priority: native Forward+ and realistic body progression; see AGENTS.md.
   gameplay and all 54 tissue simulations at their existing pose cadence.
 - 54 independent reduced-order tissue bundles remain the physical source.
   Their surface fields are combined through a fat/fascia transfer function;
-  added convex anatomical silhouettes for pecs, abs, serratus, delts,
-  latissimus and arm muscles. The F4 anatomy diagnostic draws 54 actual
-  separate ellipsoid muscle meshes on skeletal attachments; their dimensions
-  use the same tissue states as the skin shader. This is not volumetric FEM
-  or a collision-driven wrapping solver.
+  the Forward+ skin silhouette now separates clavicular/sternal pecs,
+  abdominal blocks and semilunaris, serratus digitations, scapular/teres/lat
+  back planes, three deltoid heads, biceps/triceps heads, forearm flexors,
+  quadriceps/hamstrings and split calf bellies. Local activation adds a
+  restrained belly contraction and insertion relief rather than a global
+  inflated look. The F4 anatomy diagnostic draws 54 actual separate
+  ellipsoid muscle meshes on skeletal attachments; their dimensions use
+  the same tissue states as the skin shader. This is not volumetric FEM or
+  a collision-driven wrapping solver.
 - Stable identity and height derive modest belly, abdominal spacing, chest
   breadth, fat-distribution, muscle fullness and insertion differences,
   without a new save schema or network/save fields.
