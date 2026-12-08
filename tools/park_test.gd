@@ -43,7 +43,13 @@ func _run() -> void:
 	yard.weather.set_weather(2)
 	yard.weather.follow(Vector3(12,0,10))
 	check(yard.weather.snow.position.is_equal_approx(Vector3(12,6,10)), "Precipitation follows player")
+	park.set_visuals(2,2)
+	check(park.scenery_materials.size()>=6,"Distinct batched surface types")
+	for mat in park.scenery_materials:
+		check(float(mat.get_shader_parameter("weather"))==2.0,"District materials follow snow")
 	park.set_quality(0)
+	for mat in park.scenery_materials:
+		check(float(mat.get_shader_parameter("detail"))==0.0,"Low quality disables fine scenery shader")
 	for node in park.detail_nodes:
 		check(not node.visible, "Low graphics hides secondary detail")
 	yard.target = Vector3(0,1.6,-9)

@@ -1,5 +1,6 @@
 extends Node3D
 const Surface = preload("res://weather_surface.gdshader")
+const SkyShader = preload("res://yard_sky.gdshader")
 const WEATHER_NAMES = ["Ясно", "Дождь", "Снег"]
 const BodyModel = preload("res://body_model.gd")
 const QUALITY_NAMES = ["Низкая", "Средняя", "Высокая", "Ультра"]
@@ -22,7 +23,8 @@ var show_veins := true
 var custom_quality := false
 var environment: Environment
 var sun: DirectionalLight3D
-var sky_material: ProceduralSkyMaterial
+var sky_material: ShaderMaterial
+var bounce: DirectionalLight3D
 var surfaces: Array[ShaderMaterial] = []
 var rain: CPUParticles3D
 var snow: CPUParticles3D
@@ -30,22 +32,29 @@ var snow: CPUParticles3D
 func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, court: MeshInstance3D) -> void:
 	environment = env
 	sun = light
-	sky_material = ProceduralSkyMaterial.new()
+	sky_material = ShaderMaterial.new()
+	sky_material.shader = SkyShader
+	bounce = DirectionalLight3D.new()
+	bounce.name = "CoolSkyFill"
+	bounce.rotation_degrees = Vector3(-28,142,0)
+	bounce.shadow_enabled = false
+	add_child(bounce)
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
 	register_surface(ground, Color("#64765a"), 0.0)
-	register_surface(court, Color("#42484a"), 1.0)
+	register_surface(court, Color("#414a47"), 1.0,1)
 	rain = make_particles(false)
 	snow = make_particles(true)
 	apply_visuals()
 
-func register_surface(node: MeshInstance3D, color: Color, pavement: float) -> void:
+func register_surface(node: MeshInstance3D, color: Color, pavement: float, surface_kind: int=0) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = Surface
 	mat.set_shader_parameter("dry_color", color)
 	mat.set_shader_parameter("pavement", pavement)
+	mat.set_shader_parameter("surface_kind",surface_kind)
 	node.material_override = mat
 	surfaces.append(mat)
 
@@ -152,30 +161,40 @@ func set_graphics_option(option: String, value: int) -> void:
 func apply_visuals() -> void:
 	if not is_instance_valid(sun):
 		return
-	var sky_top := Color("#6995bf")
-	var horizon := Color("#d3e2ed")
-	var ambient := Color("#d6e4ef")
-	var light_color := Color("#ffe4c5")
-	var energy := 1.44
-	var fill := 0.54
+	var sky_top := Color("#5488ba")
+	var horizon := Color("#d9e3e7")
+	var ambient := Color("#c7dbef")
+	var light_color := Color("#ffe1b8")
+	var energy := 1.30
+	var fill := 0.49
+	var cloud_cover := 0.48
+	var cloud_color := Color("#f4f3ef")
 	if mode == 1:
 		sky_top = Color("#515d6b")
 		horizon = Color("#a0a9b0")
 		ambient = Color("#b7c8db")
 		light_color = Color("#d4e0ed")
-		energy = 0.63
-		fill = 0.73
+		energy = 0.58
+		fill = 0.66
+		cloud_cover = 0.77
+		cloud_color = Color("#aab5c2")
 	elif mode == 2:
 		sky_top = Color("#879bac")
 		horizon = Color("#e0e6ea")
 		ambient = Color("#d9e8f4")
 		light_color = Color("#e4ecff")
-		energy = 0.82
-		fill = 0.73
-	sky_material.sky_top_color = sky_top
-	sky_material.sky_horizon_color = horizon
-	sky_material.ground_bottom_color = horizon.darkened(0.35)
-	sky_material.ground_horizon_color = horizon
+		energy = 0.75
+		fill = 0.68
+		cloud_cover = 0.72
+		cloud_color = Color("#e2e8ef")
+	sky_material.set_shader_parameter("top_color",sky_top)
+	sky_material.set_shader_parameter("horizon_color",horizon)
+	sky_material.set_shader_parameter("cloud_color",cloud_color)
+	sky_material.set_shader_parameter("cloud_cover",cloud_cover)
+	sky_material.set_shader_parameter("detail",0.0 if quality==0 else 1.0)
+	bounce.visible=quality>=2
+	bounce.light_color=Color("#b9d8fa")
+	bounce.light_energy=0.23 if mode==0 else 0.12
 	environment.fog_enabled = true
 	environment.fog_light_color = horizon
 	environment.fog_density = 0.009 if mode == 0 else (0.023 if mode == 1 else 0.017)
@@ -187,7 +206,11 @@ func apply_visuals() -> void:
 	sun.directional_shadow_max_distance = maxf(10.0,float(SHADOW_DISTANCES[shadow_quality]))
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if shadow_quality>=2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.shadow_bias = 0.045
-	sun.shadow_normal_bias = 0.55
+	sun.shadow_normal_bias = 0.45
+	sun.directional_shadow_split_1 = 0.12
+	sun.directional_shadow_split_2 = 0.32
+	sun.directional_shadow_split_3 = 0.62
+	sun.directional_shadow_blend_splits = shadow_quality>=2
 	var viewport: Viewport = get_viewport()
 	viewport.msaa_3d = aa_quality as Viewport.MSAA
 	viewport.scaling_3d_scale = float(SCALE_VALUES[scale_index])
@@ -202,7 +225,7 @@ func apply_visuals() -> void:
 	get_tree().call_group("body_visuals","apply_skin_quality",skin_detail,show_veins)
 	for mat in surfaces:
 		mat.set_shader_parameter("weather", float(mode))
-		mat.set_shader_parameter("detail", 0.0 if quality == 0 else 1.0)
+		mat.set_shader_parameter("detail", 0.0 if quality == 0 else (0.45 if quality==1 else 1.0))
 	configure_particles(rain, mode == 1, [220, 520, 900, 1200][quality])
 	configure_particles(snow, mode == 2, [160, 360, 600, 800][quality])
 

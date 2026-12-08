@@ -1,5 +1,16 @@
 name: Graphics and skin regression
 on:
+  push:
+    branches: [main]
+    paths:
+      - "yard.gd"
+      - "workout_park.gd"
+      - "district_map.gd"
+      - "visual_weather.gd"
+      - "weather_surface.gdshader"
+      - "yard_*.gdshader"
+      - "tools/yard_review.gd"
+      - ".github/workflows/graphics-regression.yml"
   pull_request:
     paths:
       - 'assets/body/athlete_skin.gdshader'
@@ -18,7 +29,7 @@ permissions:
 jobs:
   graphics:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot 4.4.1
@@ -47,6 +58,19 @@ jobs:
           if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:' /tmp/skin.log; then exit 1; fi
           test -f /tmp/skin-review/100_3_0.png
           test -f /tmp/skin-review/100_pump.png
+      - name: Render courtyard, park, gym and boxing district in all weather
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/yard-review
+          timeout 90s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/yard_review.gd -- --output=/tmp/yard-review 2>&1 | tee /tmp/yard.log
+          if grep -E "SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:" /tmp/yard.log; then exit 1; fi
+          test "$(find /tmp/yard-review -name 'yard_*.png' | wc -l)" -eq 12
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: yard-review
+          path: /tmp/yard-review/*.png
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
