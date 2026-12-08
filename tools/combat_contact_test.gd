@@ -44,5 +44,24 @@ func _initialize() -> void:
 	f.tick(1.0)
 	f.begin(F.QUICK)
 	check(not f.physical_resolved and f.physical_hits==0,"New action clears collision latch")
+	var early:=guard.duplicate()
+	early.guard=false
+	early.guardable=true
+	var late:=guard.duplicate()
+	late.guardable=true
+	var before:=sample(Vector3.ZERO,[torso,early])
+	var after:=sample(Vector3.ZERO,[torso,late])
+	before.guard_weight=0.0
+	after.guard_weight=1.0
+	var quick:=C.query(sample(front,[]),sample(back,[]),before,after,0,F.QUICK,0.15,0.21,0.19,0.50,0.06)
+	check(not quick.is_empty() and not quick.guard,"Late guard cannot block early collision")
+	check(quick.has("anchor") and quick.has("shape") and quick.has("closing_speed"),"Anatomical contact anchor")
+	var volumes: Array=[torso,torso,torso,torso,torso]
+	var close_body:=C.capsule(Vector3(0.1,0.9,0),Vector3(0.1,1.5,0),0.14,"body")
+	var near:=sample(Vector3.ZERO,[close_body,close_body,close_body,close_body,close_body])
+	var far:=sample(Vector3.ZERO,[shifted,shifted,shifted,shifted,shifted])
+	var correction:=C.trunk_separation(sample(Vector3.ZERO,volumes),near)
+	check(correction.x<0.0 and correction.length()<=0.1001,"Overlapping trunks separate")
+	check(C.trunk_separation(sample(Vector3.ZERO,volumes),far)==Vector3.ZERO,"Separated trunks do not push")
 	print("Physical combat contact tests: ",failures," failures")
 	quit(0 if failures==0 else 1)
