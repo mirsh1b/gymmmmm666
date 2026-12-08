@@ -25,7 +25,6 @@ func setup(allowed: Callable, quit_callback: Callable) -> void:
 	request_node.timeout=REQUEST_TIMEOUT
 	request_node.body_size_limit=1048576
 	add_child(request_node)
-	request_node.request_completed.connect(checked)
 
 func check_before_launch() -> bool:
 	# Called by startup.gd before creating the main menu. Network failure never
@@ -37,7 +36,8 @@ func check_before_launch() -> bool:
 	if error!=OK:
 		push_warning("DVOR update check could not start: %s" % error)
 		return false
-	await request_node.request_completed
+	var response: Array = await request_node.request_completed
+	checked(int(response[0]),int(response[1]),response[2],response[3])
 	if pending_tag.is_empty():
 		return false
 	# No prompt: install the tested release automatically, then relaunch Dvor.exe.
