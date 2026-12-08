@@ -164,6 +164,15 @@ static func query(before: Dictionary,after: Dictionary,def_before: Dictionary,de
 			best=found
 	return best
 
+# Shared physical momentum direction; preserve the real swept normal.
+static func impact_direction(collision: Dictionary) -> Vector3:
+	var d: Vector3=Vector3(collision.get("direction",Vector3.BACK)).normalized()
+	if d.length_squared()<0.0001:
+		d=Vector3.BACK
+	var normal: Vector3=Vector3(collision.get("normal",-d)).normalized()
+	var mixed: Vector3=d.lerp(-normal,0.35)
+	return mixed.normalized() if mixed.length_squared()>0.0001 else d
+
 static func action_info(fighter) -> Dictionary:
 	if fighter.state not in [F.QUICK,F.HEAVY,F.FINISH] or fighter.physical_resolved:
 		return {}

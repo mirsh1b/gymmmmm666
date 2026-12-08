@@ -119,17 +119,18 @@ func resolve(side: int,info: Dictionary,contacts: Array,dt: float) -> void:
 				if action!=Fighter.FINISH:
 					f.clean_hits+=1
 			var rig=target.get_meta("combat_ragdoll",null)
-			var direction: Vector3=Vector3(collision.direction).rotated(Vector3.UP,-target.global_rotation.y)
+			var world_direction: Vector3=Contact.impact_direction(collision)
+			var direction: Vector3=world_direction.rotated(Vector3.UP,-target.global_rotation.y)
+			var transfer: float=clampf(float(collision.get("closing_speed",3.0))/3.0,0.65,1.25)
 			if rig!=null:
 				rig.rebase(target)
+				rig.impact(direction,f.attack_damage(action)*transfer,action==Fighter.HEAVY,out=="block",target.to_local(Vector3(collision.point)))
 				if out in ["down","ko"] and action!=Fighter.FINISH:
 					other.ko_source=target.last_pose.duplicate(true)
 					other.ko_side=float(f.side)
 					rig.release(direction,action==Fighter.HEAVY)
-				else:
-					rig.impact(direction,f.attack_damage(action),action==Fighter.HEAVY,out=="block",target.to_local(Vector3(collision.point)))
 			if out in ["hit","block"]:
-				RootMotion.add_recoil(target,Vector3(collision.direction),f.attack_damage(action),action==Fighter.HEAVY,out=="block",clampf(float(collision.get("closing_speed",3.0))/3.0,0.65,1.25))
+				RootMotion.add_recoil(target,world_direction,f.attack_damage(action),action==Fighter.HEAVY,out=="block",transfer)
 				Pose.react(target,float(f.side),action==Fighter.HEAVY,out=="block",collision)
 		if action!=Fighter.FINISH:
 			f.physical_resolved=true

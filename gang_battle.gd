@@ -67,8 +67,12 @@ func target_for(i:int)->int:
 	if f.state in [F.KO,F.DOWN,F.GETUP]:
 		return -1
 	var previous:int=targets[i]
-	if previous>=0 and previous<10 and (i<5)!=(previous<5) and fighters[previous].state not in [F.KO,F.DOWN,F.GETUP]:
-		if f.state in [F.QUICK,F.HEAVY,F.DODGE] or actors[i].position.distance_to(actors[previous].position)<5.5:
+	var valid: bool=previous>=0 and previous<10 and (i<5)!=(previous<5) and fighters[previous].state not in [F.KO,F.DOWN,F.GETUP]
+	# A committed animation cannot switch opponents halfway through.
+	if f.state in [F.QUICK,F.HEAVY]:
+		return previous if valid else -1
+	if valid:
+		if f.state==F.DODGE or actors[i].position.distance_to(actors[previous].position)<5.5:
 			return previous
 	var best:=-1
 	var score:=INF
@@ -121,17 +125,18 @@ func resolve(i:int,j:int,info:Dictionary,contacts:Array,dt:float)->void:
 			var target:Node3D=actors[j]
 			Damage.apply_contact(target,collision,amount,out)
 			var rig=target.get_meta("combat_ragdoll",null)
+			var world_direction: Vector3=Contact.impact_direction(collision)
+			var transfer: float=clampf(float(collision.get("closing_speed",3.0))/3.0,0.65,1.25)
 			if rig!=null:
-				var direction:Vector3=Vector3(collision.direction).rotated(Vector3.UP,-target.global_rotation.y)
+				var direction:Vector3=world_direction.rotated(Vector3.UP,-target.global_rotation.y)
 				rig.rebase(target)
+				rig.impact(direction,amount*transfer,action==F.HEAVY,out=="block",target.to_local(Vector3(collision.point)))
 				if out in ["down","ko"]:
 					other.ko_source=target.last_pose.duplicate(true)
 					other.ko_side=float(f.side)
 					rig.release(direction,action==F.HEAVY)
-				else:
-					rig.impact(direction,amount,action==F.HEAVY,out=="block",target.to_local(Vector3(collision.point)))
 			if out in ["hit","block"]:
-				RootMotion.add_recoil(target,Vector3(collision.direction),amount,action==F.HEAVY,out=="block",clampf(float(collision.get("closing_speed",3.0))/3.0,0.65,1.25))
+				RootMotion.add_recoil(target,world_direction,amount,action==F.HEAVY,out=="block",transfer)
 				Pose.react(target,float(f.side),action==F.HEAVY,out=="block",collision)
 		break
 	if float(info.age)+dt>=Contact.active_window(action,float(info.contact),float(info.duration)).y: f.physical_resolved=true

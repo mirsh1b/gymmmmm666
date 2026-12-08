@@ -14,6 +14,51 @@ func capture(name: String) -> void:
 	if im==null or im.is_empty() or im.save_png(output.path_join(name+".png"))!=OK:
 		push_error("Cannot save "+name)
 		quit(1)
+# Short, actual rendering pass for native PC review of the revised solver.
+func polish_review(actor: Athlete,f: F,shape: Array) -> void:
+	for id in range(5):
+		f.configure({})
+		f.configure_visual({},id)
+		if actor.has_meta("combat_ragdoll"):
+			actor.remove_meta("combat_ragdoll")
+		actor.motion_mode=-1
+		actor.walk(0.0,0.0,shape)
+		for frame in range(30):
+			P.pose(actor,f,shape,float(frame)/60.0,0.0,1.0/60.0,1.0,0.0)
+		await capture("personal_style_%d"%id)
+	f.configure({})
+	actor.remove_meta("combat_ragdoll")
+	actor.motion_mode=-1
+	actor.walk(0.0,0.0,shape)
+	for frame in range(30):
+		P.pose(actor,f,shape,0.3,0.0,1.0/60.0,1.0,0.0)
+	await capture("fresh_stance")
+	f.stamina=0.0
+	for frame in range(45):
+		P.pose(actor,f,shape,0.3+float(frame)/60.0,0.0,1.0/60.0,1.0,0.0)
+	await capture("fatigued_stance")
+	var rag=actor.get_meta("combat_ragdoll",null)
+	if rag==null or rag.points.size()!=15:
+		push_error("Active rig unavailable for native polish review")
+		quit(1)
+		return
+	f.ko_source=actor.last_pose.duplicate(true)
+	f.knockdown(true)
+	rag.impact(Vector3(0.65,0,1).normalized(),25.0,true,false,Vector3(actor.last_pose.head))
+	rag.release(Vector3(0.65,0,1),true)
+	for frame in range(100):
+		P.pose(actor,f,shape,float(frame)/60.0,0.0,1.0/60.0,1.0,0.0)
+		if frame in [12,35,99]:
+			await capture("physical_fall_%02d"%frame)
+	f.state=F.GETUP
+	f.duration=F.GETUP_TIME
+	for frame in range(64):
+		f.age=minf(f.duration,float(frame)/60.0)
+		P.pose(actor,f,shape,2.0+float(frame)/60.0,0.0,1.0/60.0,1.0,0.0)
+		if frame in [20,62]:
+			await capture("physical_recovery_%02d"%frame)
+	print("Native combat polish review complete")
+
 func _run() -> void:
 	output=ProjectSettings.globalize_path("user://boxing-review")
 	for arg in OS.get_cmdline_user_args():
@@ -59,6 +104,10 @@ func _run() -> void:
 	cam.current=true
 	var f:=F.new()
 	var shape: Array=[0.7,0.7,0.7,0.7,0.7,0.7]
+	if "--polish-only" in OS.get_cmdline_user_args():
+		await polish_review(actor,f,shape)
+		quit(0)
+		return
 	for action in [F.QUICK,F.HEAVY,F.DODGE,F.STAGGER]:
 		f.configure({})
 		actor.walk(0.0,0.0,shape)

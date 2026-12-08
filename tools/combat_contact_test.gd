@@ -17,6 +17,10 @@ func _initialize() -> void:
 	var back:=Vector3(0,1.2,0.5)
 	var hit:=trace(front,back,[torso],[torso])
 	check(not hit.is_empty() and float(hit.t)>0.0 and float(hit.t)<1.0,"Fast crossing between frames")
+	if not hit.is_empty():
+		var direction: Vector3=C.impact_direction(hit)
+		check(direction.is_finite() and is_equal_approx(direction.length(),1.0),"Shared impulse direction is normalized")
+		check(direction.dot(Vector3(hit.direction))>0.0,"Impulse follows incoming collision")
 	check(trace(front+Vector3.RIGHT,back+Vector3.RIGHT,[torso],[torso]).is_empty(),"Root distance alone cannot hit")
 	check(trace(front,back,[torso],[torso],0.0,0.05).is_empty(),"Windup never hits")
 	check(trace(front,back,[torso],[torso],0.4,0.46).is_empty(),"Recovery never hits")

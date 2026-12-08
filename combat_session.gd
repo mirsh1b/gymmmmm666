@@ -395,9 +395,7 @@ func move_actor(actor: Node3D, other: Node3D, vector: Vector3, speed: float, dt:
 	actor.set_meta("boxing_root_velocity",(actor.position-old)/maxf(dt,0.0001))
 	return old.distance_to(actor.position)/maxf(dt,0.0001)
 
-# Root travel is restricted to this private arena and the short authored
-# sequence. The ordinary upright collision gap is intentionally bypassed
-# only for a valid ground action; obstacles still block root motion.
+# Simultaneous root proposals avoid bias from player/enemy update order.
 func move_pair(player_input: Vector3,enemy_input: Vector3,dt: float) -> Array:
 	var actors: Array=[game.athlete,opponent]
 	var fighters: Array=[player,enemy]
@@ -416,6 +414,8 @@ func move_pair(player_input: Vector3,enemy_input: Vector3,dt: float) -> Array:
 			speed[i]=finish_speeds[i]
 	return speed
 
+# The existing ground action owns its root; ordinary body gap is bypassed
+# only during this action. Static geometry continues to block movement.
 func finish_move(actor: Node3D,other: Node3D,fighter: Fighter,dt: float) -> float:
 	var old: Vector3=actor.position
 	if not actor.has_meta("finish_origin") or fighter.age<=0.0001:
@@ -484,9 +484,7 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 		var direction: Vector3 = -Vector3(collision.direction)
 		# Glancing contacts transfer less visual momentum; damage is unchanged.
 		var transfer:=clampf(float(collision.get("closing_speed",3.0))/3.0,0.65,1.25)
-		var impulse_direction:=(-direction).lerp(-Vector3(collision.get("normal",direction)),0.35).normalized()
-		if impulse_direction.length_squared()<0.001:
-			impulse_direction=-direction
+		var impulse_direction:=Contact.impact_direction(collision)
 		outcome = defender.receive(attacker.attack_damage(action),action==Fighter.HEAVY,bool(collision.guard),true)
 		if outcome in ["hit","block","down","ko"]:
 			var rig=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
