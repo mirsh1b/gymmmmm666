@@ -74,6 +74,10 @@ func checked(result: int,code: int,_headers: PackedStringArray,body: PackedByteA
 
 func checked_release(result: int,code: int,body: PackedByteArray) -> void:
 	request_state="idle"
+	release_tag=""
+	release_sha=""
+	release_build=0
+	release_assets.clear()
 	if result!=HTTPRequest.RESULT_SUCCESS or code!=200:
 		print("DVOR update check unavailable; continuing with installed build: ",code)
 		return
