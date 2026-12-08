@@ -143,10 +143,15 @@ func _run() -> void:
 				for frame in range(13):
 					var p: float = float(frame)/12.0
 					athlete.position = Vector3(0,sin(p*PI)*0.50,sin(p*PI)*0.32)
-					athlete.rotation.y = p*turn
-					athlete.airborne_pose(p,growth)
+					athlete.rotation.y = smoothstep(0.0,1.0,p)*turn
+					athlete.airborne_pose(p,growth,turn>PI+0.1)
 					await capture(label+"trick_"+str(int(rad_to_deg(turn)))+"_%02d"%frame)
 				athlete.position = Vector3.ZERO
 				athlete.rotation = Vector3.ZERO
+			apparatus(-1)
+			athlete.pose(0,0.0,0.0,1.0,0.0,growth)
+			for frame in range(13):
+				athlete.fall_pose(float(frame)/12.0,growth)
+				await capture(label+"fall_%02d"%frame)
 	print("Animation review frames saved: ",output)
 	quit(0)
