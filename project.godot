@@ -2,7 +2,8 @@
 config_version=5
 
 [application]
-config/name="Двор | Workout Simulator"
+config/name="Двор | Workout Simulator 0.2"
+config/version="0.2.0"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.0", "GL Compatibility")
 
