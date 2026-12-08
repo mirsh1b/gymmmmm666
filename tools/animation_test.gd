@@ -209,9 +209,9 @@ func _run() -> void:
 			check(pace>=prior_speed,"Acceleration must be monotonic")
 		else:
 			check(pace<=prior_speed,"Braking must be monotonic")
-		if frame==35:
+		if frame==23:
 			check(pace>0.25 and pace<0.9,"Initial sprint launch is too abrupt")
-		if frame==107:
+		if frame==71:
 			check(pace>1.5 and pace<3.0,"Launch must pass through intermediate paces")
 		if first_full<0 and is_equal_approx(pace,Athlete.RUN_SPEED):
 			first_full=frame
@@ -228,7 +228,7 @@ func _run() -> void:
 				check(point.y>=-0.008,"Launch/stop sole penetrates ground")
 		prior_speed=pace
 		await process_frame
-	check(first_full>=174 and first_full<=204,"Sprint should reach full speed in 2.9–3.4 seconds")
+	check(first_full>=114 and first_full<=138,"Sprint should reach full speed in 1.9–2.3 seconds")
 	check(max_launch>0.6,"Acceleration-specific body drive did not engage")
 	check(pace<0.001 and a.gait_settle>=0.999,"Braking must return to a stable idle")
 	print("Launch: full speed at ",float(first_full+1)*dt," s, drive=",max_launch)
