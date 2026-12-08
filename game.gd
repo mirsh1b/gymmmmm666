@@ -480,6 +480,10 @@ func update_racks() -> void:
 		occupied.append(station_id)
 		if exercise==6:
 			yard.set_rack_stack(0 if station_id==2 else 1,bench_stack)
+	if is_instance_valid(online_connection) and online_connection.ready_online:
+		for row in range(mini(2,online_connection.rack_stacks.size())):
+			if online_connection.rack_stacks[row] is Array:
+				yard.set_rack_stack(row,online_connection.rack_stacks[row])
 	yard.update_bench_racks(occupied)
 
 func nearby_station_hint(id: int) -> String:
@@ -702,8 +706,8 @@ func _process(delta: float) -> void:
 	var airborne := -1.0
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
-	var walking := net_walk_speed if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not npc_dialogue.visible and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
-	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":clampf(1.0-slip_time/0.60,0.0,1.0) if slip_time>0.0 else -1.0,"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock}, "state": [
+	var walking := net_walk_speed if not mounted and not wardrobe_open and not tree_panel.visible and not record_book.visible and not visual_settings.visible and not npc_dialogue.visible and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
+	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock}, "state": [
 		p.x, p.y, p.z, wrapf(athlete.rotation.y, -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
 		mass, grip, int(bench_failed), clampf(mount_blend, 0.0, 1.0), growth,
