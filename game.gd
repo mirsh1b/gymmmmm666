@@ -461,7 +461,7 @@ func walk_step(dt: float) -> void:
 	var speed := 0.0
 	if local.length() > 0.01:
 		resting = false
-		var direction := local.normalized().rotated(Vector3.UP, yard.yaw)
+		var direction := local.normalized().rotated(Vector3.UP, yard.rendered_yaw)
 		speed = 2.6
 		var candidate := athlete.position + direction * speed * dt
 		candidate.x = clampf(candidate.x, -6.2, 6.2)
