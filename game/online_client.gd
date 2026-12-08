@@ -62,11 +62,13 @@ var retry_delay := 0.0
 const MAX_RETRIES = 4
 const PACKETS_PER_FRAME = 64
 const PING_INTERVAL: float = 3.0
-const PONG_TIMEOUT_MS: int = 20000
-const SAVE_ACK_TIMEOUT_MS: int = 12000
+const PONG_TIMEOUT_MS: int = 60000
+const SAVE_ACK_TIMEOUT_MS: int = 15000
+const SAVE_RETRIES = 3
 var ping_clock: float = 0.0
 var heartbeat_supported: bool = false
 var last_pong_ms: int = 0
+var last_packet_ms: int = 0
 
 func connect_browser() -> void:
 	if not OS.has_feature("web"):
@@ -96,8 +98,9 @@ func connect_to_world(url: String, token: String, version: String) -> void:
 
 func open_socket() -> void:
 	peer = WebSocketPeer.new()
-	peer.inbound_buffer_size = 2097152
-	peer.outbound_buffer_size = 2097152
+	peer.inbound_buffer_size = 8388608
+	peer.max_queued_packets = 2048
+	peer.outbound_buffer_size = 4194304
 	hello_sent = false
 	var err := peer.connect_to_url(world_url)
 	if err != OK:
@@ -149,6 +152,7 @@ func clear_world() -> void:
 	denied_station=-1
 	last_world_frame_ms=0
 	last_pong_ms=0
+	last_packet_ms=0
 	ping_clock=0.0
 	heartbeat_supported=false
 	world_warning=""
@@ -162,6 +166,7 @@ func clear_world() -> void:
 func fail_connection(reason: String) -> void:
 	reconnecting=false
 	clear_world()
+	print("Online failure: ",reason)
 	status=reason + (" Есть неподтверждённые сохранения." if not pending_operations.is_empty() else "")
 	connection_failed.emit(status)
 
@@ -173,6 +178,7 @@ func schedule_retry(reason: String) -> void:
 	reconnecting=true
 	retry_delay=2.0+float(retries)*2.0
 	status="Связь потеряна · переподключение %d/%d"% [retries+1, MAX_RETRIES]
+	print("Online retry: ",reason)
 
 func _process(dt: float) -> void:
 	if reconnecting and not connecting and not ready_online:
@@ -194,6 +200,7 @@ func _process(dt: float) -> void:
 			processed+=1
 			var data = JSON.parse_string(peer.get_packet().get_string_from_utf8())
 			if data is Dictionary:
+				last_packet_ms=Time.get_ticks_msec()
 				handle_packet(data)
 				if not connecting and not ready_online:
 					return
@@ -207,12 +214,11 @@ func _process(dt: float) -> void:
 			if ping_clock>=PING_INTERVAL:
 				ping_clock=0.0
 				send({"type":"ping"})
-		if heartbeat_supported and last_pong_ms>0 and now-last_pong_ms>PONG_TIMEOUT_MS:
+		if heartbeat_supported and last_pong_ms>0 and now-maxi(last_pong_ms,last_packet_ms)>PONG_TIMEOUT_MS:
 			schedule_retry("Сервер перестал отвечать на проверку связи.")
 			return
 		if save_ack_expired(now):
-			schedule_retry("Сервер не подтвердил сохранение. Повторяем подключение.")
-			return
+			retry_pending_saves(now)
 	if connecting:
 		elapsed += dt
 		if elapsed > 15.0:
@@ -226,6 +232,24 @@ func save_ack_expired(now: int) -> bool:
 		if entry.has("sent_ms") and now-int(entry.get("sent_ms", now))>SAVE_ACK_TIMEOUT_MS:
 			return true
 	return false
+
+func retry_pending_saves(now: int) -> void:
+	# Replaying ordered idempotent writes must not reset a healthy connection.
+	var ids: Array=pending_operations.keys()
+	ids.sort()
+	for op in ids:
+		var entry: Dictionary=pending_operations[op]
+		if int(entry.get("attempts",0))>=SAVE_RETRIES:
+			status="Сохранение ожидает ответа сервера. Не закрывай игру."
+			entry.sent_ms=now
+			continue
+		var packet: Dictionary={"type":"delete" if entry.data==null else "save","slot":int(entry.slot),"op":int(op)}
+		if entry.data!=null:
+			packet.data=entry.data
+		if send(packet)!=OK:
+			break
+		entry.attempts=int(entry.get("attempts",0))+1
+		entry.sent_ms=now
 
 func accept_player_revision(data: Dictionary,id: String) -> bool:
 	if id not in ["host","guest"]:
@@ -278,6 +302,7 @@ func handle_packet(data: Dictionary) -> void:
 			ready_online = true
 			heartbeat_supported=bool(data.get("heartbeat",false))
 			last_pong_ms=Time.get_ticks_msec()
+			last_packet_ms=last_pong_ms
 			ping_clock=PING_INTERVAL
 			connecting = false
 			status = "В сети"
@@ -294,6 +319,7 @@ func handle_packet(data: Dictionary) -> void:
 						schedule_retry("Не удалось отправить сохранения после восстановления связи.")
 						return
 					entry.sent_ms=Time.get_ticks_msec()
+					entry.attempts=0
 					saves[int(entry.slot)]=entry.data
 			# Do not reset the retry budget until the replayed writes are acknowledged.
 			if pending_operations.is_empty():
