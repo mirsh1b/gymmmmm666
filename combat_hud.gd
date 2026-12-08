@@ -53,10 +53,12 @@ func group(parent: Node, right: bool) -> VBoxContainer:
 	col.add_theme_constant_override("separation",5)
 	panel.add_child(col)
 	var name_label := make_label(col,"",17)
+	name_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var hp := meter(col,Color("#eeeeee"))
 	var stamina := meter(col,Color("#9a9a9a"))
 	if right:
 		enemy_style = make_label(col,"",12)
+		enemy_style.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		enemy_style.modulate = Color(0.72,0.72,0.72)
 		enemy_name = name_label
 		enemy_health = hp
@@ -95,7 +97,7 @@ func _ready() -> void:
 	group(row,true)
 	controls = make_label(root,"WASD — движение  ·  ЛКМ — быстрый  ·  Q — сильный  ·  Shift — блок  ·  Space — уклонение  ·  C / F — добивание  ·  B — выход  ·  Esc — меню",15)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	controls.offset_top = -65
+	controls.offset_top = -84
 	controls.offset_bottom = -12
 	controls.text += "\nV — камера  ·  ПКМ — поворот  ·  Колесо — зум  ·  R — сброс  ·  M — звук  ·  F4 — кровь  ·  F5 — отдача"
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

@@ -199,6 +199,7 @@ var readiness_timing_bar: ProgressBar
 var bottom_panel: Control
 var hud_tools: Control
 var hud_visual_row: HFlowContainer
+var active_set_actions: HBoxContainer
 var hud_text_index: int = 0
 var gait_preview_button: Button
 var hud_root: Control
@@ -1782,6 +1783,11 @@ func _input(event: InputEvent) -> void:
 	if not session_ready or returning_to_menu:
 		return
 	var escape: bool=event is InputEventKey and (event.keycode==KEY_ESCAPE or event.physical_keycode==KEY_ESCAPE)
+	if escape and event.pressed and not event.echo:
+		for menu in [visual_settings,pause_panel,record_book,npc_dialogue,wardrobe_panel,league_menu,physique_studio]:
+			if UI.dismiss_dropdown(menu):
+				get_viewport().set_input_as_handled()
+				return
 	# Escape is never a direct exit. Each modal owns its own back action.
 	if pause_interface_active():
 		if escape and event.pressed:
@@ -1810,7 +1816,7 @@ func _input(event: InputEvent) -> void:
 			physique_studio.close_studio()
 			get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F4:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F4 and not combat.active and not modal_ui_open():
 		toggle_physique_studio()
 		get_viewport().set_input_as_handled()
 		return
@@ -1920,7 +1926,7 @@ func cycle_camera() -> void:
 
 func toggle_audio() -> void:
 	courtyard_audio.set_muted(not courtyard_audio.muted)
-	hud_root.set_meta(UI.MUTED_META,courtyard_audio.muted)
+	set_meta(UI.MUTED_META,courtyard_audio.muted)
 	audio_button.text = "Звук [M]: выкл." if courtyard_audio.muted else "Звук [M]: вкл."
 
 func label(parent: Node, value: String, size: int = 16) -> Label:
@@ -2059,7 +2065,7 @@ func refresh_readiness() -> void:
 		line.modulate = Color("#82d6a0") if current >= target else (Color("#f0cf88") if fresh >= target else Color("#ffaaa1"))
 	readiness_meter.value = clampf(score*100.0,0.0,100.0)
 	readiness_title.text = "ГОТОВНОСТЬ"
-	readiness_summary.text = "%d%% сейчас · %d%% после отдыха" % [floori(clampf(score,0.0,1.0)*100.0),floori(clampf(fresh_score,0.0,1.0)*100.0)]
+	readiness_summary.text = "%d%% сейчас"%floori(clampf(score,0.0,1.0)*100.0) if compact else "%d%% сейчас · %d%% после отдыха" % [floori(clampf(score,0.0,1.0)*100.0),floori(clampf(fresh_score,0.0,1.0)*100.0)]
 	if not weakest.is_empty():
 		readiness_tip.text = "Прокачать: %s. %s." % [str(weakest["name"]),str(weakest["tip"])]
 	elif score < 1.0:
@@ -2161,7 +2167,7 @@ func sync_hud_visibility() -> void:
 	var modal := modal_ui_open()
 	var alive := death_time <= 0.0
 	hud_tools.visible = not modal and alive and watch_id < 0
-	left_panel.visible = not modal and mounted and alive
+	left_panel.visible = not modal and mounted and alive and not active
 	right_panel.visible = not modal and scale_active and not mounted and alive and watch_id < 0
 	bottom_panel.visible = not modal
 	readiness_panel.visible = not modal and mounted and alive
@@ -2187,7 +2193,7 @@ func build_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = make_hud_theme()
 	hud_root = root
-	hud_root.set_meta(UI.MUTED_META,courtyard_audio.muted)
+	set_meta(UI.MUTED_META,courtyard_audio.muted)
 	var left_shell := panel(root, Vector4(0, 0, 0, 1), Vector4(16, 16, 306, -16))
 	left_panel = left_shell.get_parent() as Control
 	var left := hud_scroll(left_shell)
@@ -2325,6 +2331,13 @@ func build_hud() -> void:
 	e.button_up.connect(func(): effort_touch = false)
 	c.button_down.connect(func(): control_touch = true)
 	c.button_up.connect(func(): control_touch = false)
+	active_set_actions=HBoxContainer.new()
+	bottom.add_child(active_set_actions)
+	var finish_action:=button(active_set_actions,"Завершить подход",func(): finish_set(); refresh_hud())
+	var dismount_action:=button(active_set_actions,"Слезть [E]",func(): toggle_mount(); refresh_hud())
+	finish_action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	dismount_action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	active_set_actions.hide()
 	talk_button=button(bottom,"Поговорить [G]",toggle_npc_dialogue)
 	talk_button.hide()
 	watch_button=button(bottom,"Смотреть тренировку [V]",toggle_npc_watch)
@@ -2881,10 +2894,16 @@ func toggle_tree() -> void:
 
 
 func refresh_hud() -> void:
+	wardrobe_panel.visible=wardrobe_open
+	if modal_ui_open():
+		sync_hud_visibility()
+		return
+	var compact: bool=mounted and active
 	if is_instance_valid(wallet_label):
 		wallet_label.text="КОШЕЛЁК · %d ₽" % economy.balance
 	if is_instance_valid(recovery_shop_button) and is_instance_valid(combat) and is_instance_valid(npc_crowd):
 		recovery_shop_button.disabled=not can_buy_recovery()
+		recovery_shop_button.visible=max_fatigue()>=30.0
 	var record := float(records.get(record_key(), 0.0))
 	if exercise not in Balance.STATICS and exercise != 9:
 		counter.text = "%s  ·  %d повт.  /  рекорд %d" % [NAMES[exercise], reps, roundi(record)]
@@ -2909,24 +2928,25 @@ func refresh_hud() -> void:
 		if ratio<1.12:
 			grip_text += " · НА ПРЕДЕЛЕ!"
 	var tempo := " · Подъём: %.2f с" % last_ascent_time if last_ascent_time > 0.0 else ""
-	motion_label.text = grip_text + " · Взрывной запас: %.0f%%" % (100.0 - power_fatigue) + tempo + " · Мастерство: %d%%" % roundi(float(mastery[exercise]))
+	motion_label.text = grip_text + " · Взрывной запас: %.0f%%" % (100.0 - power_fatigue) + tempo
+	if not compact:
+		motion_label.text += " · Мастерство: %d%%" % roundi(float(mastery[exercise]))
 	rest_button.text = "Прервать отдых" if resting else "Отдых"
 	hint.text = HINTS[exercise] if mounted else ""
 	hint.visible = mounted
 	recovery_label.visible = mounted or resting or max_fatigue() >= 1.0
 	hud_tools.visible = not modal_ui_open() and death_time <= 0.0 and watch_id < 0
-	var compact: bool=mounted and active
 	hud_visual_row.visible=not compact
 	goal.visible=mounted and not compact
 	if goal.visible:
 		goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
 	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [PREVIEW_MASS[preview_stage],body_mass()]) if preview_stage >= 0 else ("%d см  /  %.1f кг\nПадения: %d" % [height_cm,body_mass(), deaths])
 	preview_button.text = "Следующая стадия [F2]" if preview_stage >= 0 else "Осмотр 50–130 кг [F2]"
-	wardrobe_panel.visible = wardrobe_open
 	wardrobe_open_button.visible = not mounted and locker_near() and not wardrobe_open
 	refresh_readiness()
 	counter.visible = mounted
 	effort_controls.visible = mounted and death_time <= 0.0
+	active_set_actions.visible=compact and death_time<=0.0
 	free_controls.visible = watch_id<0 and not mounted and death_time <= 0.0 and slip_time <= 0.0
 	weight_row.visible = exercise < 7 and exercise!=6
 	bench_plate_panel.visible=mounted and exercise==6
@@ -2958,8 +2978,9 @@ func refresh_hud() -> void:
 	front_select.select(Balance.FRONT_VARIANTS.find(exercise) + 1)
 	muscle_up_select.visible = station == 0
 	muscle_up_select.select(Balance.MUSCLE_UPS.find(exercise) + 1)
+	var choices: Array=station_options() if mounted and not compact else []
 	for i in range(Balance.EXERCISE_COUNT):
-		exercise_buttons[i].visible = i in station_options() and i not in Balance.FRONT_VARIANTS and i not in Balance.MUSCLE_UPS
+		exercise_buttons[i].visible = i in choices and i not in Balance.FRONT_VARIANTS and i not in Balance.MUSCLE_UPS
 		exercise_buttons[i].disabled = i == exercise or in_duel
 	if not modal_ui_open() and scale_active and not mounted and watch_id<0:
 		refresh_scale_stats()

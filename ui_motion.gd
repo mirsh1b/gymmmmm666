@@ -38,6 +38,18 @@ static func focus_if_open(menu: Control,first_focus: Control) -> void:
 	if focused==null or not menu.is_ancestor_of(focused):
 		first_focus.grab_focus()
 
+# Escape dismisses a dropdown before closing its parent modal.
+static func dismiss_dropdown(menu: Control) -> bool:
+	if not is_instance_valid(menu) or not menu.is_visible_in_tree():
+		return false
+	for node in menu.find_children("*","OptionButton",true,false):
+		var option:=node as OptionButton
+		var popup:=option.get_popup()
+		if is_instance_valid(popup) and popup.visible:
+			popup.hide()
+			return true
+	return false
+
 static func enable_menu_focus(node: Node) -> void:
 	if node is BaseButton:
 		node.focus_mode=Control.FOCUS_ALL
