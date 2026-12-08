@@ -4,11 +4,13 @@ signal connection_failed(reason: String)
 signal save_failed(reason: String)
 signal saves_confirmed
 signal roster_changed
+signal record_board_changed
 const PROTOCOL = 1
 var peer := WebSocketPeer.new()
 var ready_online := false
 var role := ""
 var players: Dictionary = {}
+var record_board: Array = []
 var npc_owner := ""
 var npc_profiles: Array = []
 var npc_states: Array = []
@@ -60,6 +62,8 @@ func fail_connection(reason: String) -> void:
 	connecting = false
 	status = reason + (" Есть неподтверждённые сохранения." if not pending_operations.is_empty() else "")
 	players.clear()
+	record_board.clear()
+	record_board_changed.emit()
 	npc_owner = ""
 	npc_profiles.clear()
 	npc_states.clear()
@@ -104,6 +108,11 @@ func handle_packet(data: Dictionary) -> void:
 			status = "В сети"
 			connected.emit()
 			roster_changed.emit()
+		"record_board":
+			var entries: Variant = data.get("entries",[])
+			if entries is Array:
+				record_board = entries
+				record_board_changed.emit()
 		"npc_roster":
 			npc_owner = str(data.get("owner",""))
 			npc_profiles = data.get("profiles",[])

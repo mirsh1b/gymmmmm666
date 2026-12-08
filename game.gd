@@ -86,6 +86,9 @@ var tree_panel: Control
 var tree_columns: HBoxContainer
 var last_t := false
 var records: Dictionary = {}
+var record_details: Dictionary = {}
+var set_quality_sum := 0.0
+var set_quality_units := 0.0
 var mastery: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var mastered: Array = [false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]
 var station := -1
@@ -962,6 +965,7 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 			if exercise == 5:
 				if sway <= 0.84:
 					reps += 1
+					record_clean_rep()
 					credit_work(3.2)
 					credit_mastery()
 					update_record(float(reps))
@@ -988,6 +992,7 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 			if reached_top:
 				if technique >= 0.80 and sway <= 0.84:
 					reps += 1
+					record_clean_rep()
 					credit_work(3.2)
 					credit_mastery()
 					update_record(float(reps))
@@ -1040,6 +1045,7 @@ func static_step(dt: float, effort: bool, tap: bool) -> void:
 		hold_broken = true
 	if not hold_broken:
 		hold_time += dt
+		record_clean_hold(dt)
 		credit_hold()
 		best_hold = maxf(best_hold, hold_time)
 		update_record(best_hold)
@@ -1054,6 +1060,48 @@ func fail(reason: String) -> void:
 func record_key() -> String:
 	return str(exercise) + ":" + str(roundi(mass * 2.0)) + (":" + str(grip) if exercise == 0 else "")
 
+# Advanced statistics are measured only on credited units; legacy records
+# stay valid, but unobserved timing/volume cannot be reconstructed.
+func detail_entry() -> Dictionary:
+	var key: String = str(exercise)
+	if not record_details.has(key):
+		record_details[key] = {}
+	return record_details[key]
+
+func record_clean_rep() -> void:
+	var d: Dictionary = detail_entry()
+	d["reps"] = float(d.get("reps",0.0))+1.0
+	d["volume"] = float(d.get("volume",0.0))+mass
+	if mass > 0.0:
+		d["relative"] = maxf(float(d.get("relative",0.0)),mass/body_mass())
+	if exercise not in [7,8] and last_ascent_time > 0.0:
+		if not d.has("fastest") or last_ascent_time < float(d["fastest"]):
+			d["fastest"] = last_ascent_time
+			d["fastest_kg"] = mass
+	var quality: float = 1.0 if exercise in [7,8] else clampf(minf(technique,1.0-sway*0.5),0.0,1.0)
+	set_quality_sum += quality
+	set_quality_units += 1.0
+
+func record_clean_hold(dt: float) -> void:
+	var d: Dictionary = detail_entry()
+	d["hold"] = float(d.get("hold",0.0))+dt
+	set_quality_sum += clampf(form,0.0,1.0)*dt
+	set_quality_units += dt
+	if mass > 0.0:
+		d["relative"] = maxf(float(d.get("relative",0.0)),mass/body_mass())
+
+func finish_record_details() -> void:
+	if set_quality_units > 0.0:
+		var d: Dictionary = detail_entry()
+		d["sets"] = float(d.get("sets",0.0))+1.0
+		d["quality"] = maxf(float(d.get("quality",0.0)),set_quality_sum/set_quality_units)
+	if exercise in [7,8] and active:
+		var d: Dictionary = detail_entry()
+		var streak: float = float(d.get("streak",0.0))+1.0 if reps > 0 else 0.0
+		d["streak"] = streak
+		d["best_streak"] = maxf(float(d.get("best_streak",0.0)),streak)
+		d["attempts"] = float(d.get("attempts",0.0))+1.0
+
 func update_record(value: float) -> void:
 	var key := record_key()
 	records[key] = maxf(float(records.get(key, 0.0)), value)
@@ -1064,6 +1112,7 @@ func update_record(value: float) -> void:
 
 func finish_set() -> void:
 	if active:
+		finish_record_details()
 		last_load = work.duplicate()
 		var total := 0.0
 		for i in range(6):
@@ -1088,6 +1137,8 @@ func finish_set() -> void:
 	save_game()
 
 func reset_set() -> void:
+	set_quality_sum = 0.0
+	set_quality_units = 0.0
 	bench_failed = false
 	trick_phase = 0
 	trick_time = 0.0
@@ -1170,7 +1221,7 @@ func change_weight(direction: int) -> void:
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 8, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
+	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 9, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1185,6 +1236,7 @@ func load_game() -> void:
 				set(key, data[key])
 		if data.get("records", {}) is Dictionary:
 			records = data.get("records", {})
+		record_details = RecordBook.clean_details(data.get("record_details",{}))
 		total_training = float(data.get("training", 0.0))
 		deaths = int(data.get("deaths", 0))
 		var saved_style: Variant = data.get("hairstyle",2)
@@ -1699,6 +1751,8 @@ func build_hud() -> void:
 	build_tree(root)
 	record_book = RecordBook.new()
 	root.add_child(record_book)
+	if is_instance_valid(online_connection):
+		online_connection.record_board_changed.connect(refresh_yard_board)
 	build_visual_settings(root)
 	npc_dialogue=NPCDialogue.new()
 	root.add_child(npc_dialogue)
@@ -1755,6 +1809,24 @@ func save_visual_preferences() -> void:
 	var err := yard.weather.save_preferences()
 	visual_notice.text = "Настройки сохранены." if err == OK else "Применено, но сохранить настройки не удалось."
 
+func yard_competitors() -> Array:
+	var result: Array = [{"name":"Ты","records":records}]
+	var profiles: Array = []
+	if is_instance_valid(npc_crowd):
+		profiles = npc_crowd.profiles if npc_crowd.authority else []
+	if is_instance_valid(online_connection) and online_connection.ready_online:
+		if profiles.is_empty():
+			profiles = online_connection.npc_profiles
+		result.append_array(online_connection.record_board)
+	for profile in profiles:
+		if profile is Dictionary and profile.get("records") is Dictionary:
+			result.append({"name":str(profile.get("name","NPC"))+" · NPC","records":profile["records"]})
+	return result
+
+func refresh_yard_board() -> void:
+	if is_instance_valid(record_book) and record_book.visible:
+		record_book.set_competitors(yard_competitors())
+
 func toggle_record_book() -> void:
 	if wardrobe_open or mounted or death_time > 0.0 or slip_time > 0.0:
 		return
@@ -1762,7 +1834,9 @@ func toggle_record_book() -> void:
 		record_book.hide()
 	else:
 		tree_panel.hide()
-		record_book.open_book(records)
+		record_book.open_book(records,record_details,yard_competitors())
+		if is_instance_valid(online_connection) and online_connection.ready_online:
+			online_connection.send({"type":"record_board"})
 
 func build_tree(root: Control) -> void:
 	var content := panel(root, Vector4(0.5, 0.5, 0.5, 0.5), Vector4(-565, -320, 565, 320))
@@ -1901,6 +1975,7 @@ func hang_step(dt: float, effort: bool) -> void:
 	# Shoulder/back support still has a small cost.
 	consume(dt, w, 0.16 if effort else 0.10, true)
 	hold_time += dt
+	record_clean_hold(dt)
 	credit_hold()
 	best_hold = maxf(best_hold, hold_time)
 	update_record(best_hold)
@@ -1945,6 +2020,7 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 			height = 0.0
 			sway = 0.0
 			reps += 1
+			record_clean_rep()
 			credit_work(3.2)
 			credit_mastery()
 			update_record(float(reps))

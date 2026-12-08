@@ -66,6 +66,11 @@ def valid_save(data: object) -> bool:
         a = data["mastery"]
         if not isinstance(a, list) or len(a) not in (10, 17, 20, 22) or not all(number(v, 0, 100) for v in a):
             return False
+    details = data.get("record_details", {})
+    if not isinstance(details, dict) or len(details) > 22:
+        return False
+    if not all(isinstance(k, str) and k.isdigit() and len(k) <= 2 and int(k) < 22 and isinstance(v, dict) and len(v) <= 11 and all(isinstance(field, str) and len(field) <= 20 and number(n, 0, 1e9) for field, n in v.items()) for k, v in details.items()):
+        return False
     records = data.get("records", {})
     return isinstance(records, dict) and len(records) <= 1500 and all(
         isinstance(k, str) and len(k) <= 40 and number(v, 0, 1e7) for k, v in records.items())
@@ -248,6 +253,16 @@ class World:
                             last_state = now
                             self.states[role] = state
                             await self.broadcast({"type": "state", "role": role, "state": state}, role)
+                    elif kind == "record_board":
+                        # Only the partner\'s public competition records, never their save or keys.
+                        entries = []
+                        other = "guest" if role == "host" else "host"
+                        for slot in range(3):
+                            saved = load_json(self.profile_path(other, slot), None)
+                            if valid_save(saved):
+                                label = "Друг" if other == "guest" else "Хозяин"
+                                entries.append({"name": f"{label} · слот {slot+1}", "records": saved.get("records", {})})
+                        await ws.send_json({"type": "record_board", "entries": entries})
                     elif kind == "npc_join":
                         await self.npc_join(role)
                     elif kind == "npc_update" and role == self.npc_owner:

@@ -190,6 +190,34 @@ func _run() -> void:
 	g.fatigue.fill(0.0)
 	g.dynamic_step(0.1,true,false)
 	check(g.form>0.0 and g.height==0.0 and g.reps==0,"Front pull enters lever first")
+	# Detailed records must count measured clean units only.
+	g.record_details.clear()
+	g.exercise = 0
+	g.mass = 10.0
+	g.reset_set()
+	g.last_ascent_time = 0.9
+	g.record_clean_rep()
+	g.last_ascent_time = 1.1
+	g.record_clean_rep()
+	g.finish_record_details()
+	var measured: Dictionary = g.record_details["0"]
+	check(float(measured["reps"])==2.0 and float(measured["volume"])==20.0,"Clean repetition count and tonnage")
+	check(is_equal_approx(float(measured["fastest"]),0.9),"Fastest measured rep")
+	check(float(measured["sets"])==1.0,"One measured set")
+	g.exercise = 20
+	g.reset_set()
+	g.record_clean_hold(0.5)
+	g.record_clean_hold(0.5)
+	check(is_equal_approx(float(g.record_details["20"]["hold"]),1.0),"Hold time counted incrementally")
+	var Book = preload("res://record_book.gd")
+	var ranking: Array = Book.rank_records([{"name":"Ты","records":{"0:0:0":5,"0:20:0":100}},{"name":"NPC","records":{"0:0:0":7,"0:0:2":99}}],0,0.0,0)
+	check(ranking.size()==2 and ranking[0]["name"]=="NPC" and float(ranking[1]["value"])==5.0,"Board compares same grip and load")
+	g.record_book.open_book(g.records,g.record_details,[{"name":"Ты","records":g.records}])
+	g.record_book.mode.select(1)
+	g.record_book.rebuild_loads()
+	g.record_book.mode.select(2)
+	g.record_book.rebuild_loads()
+	check(g.record_book.visible,"Detailed and competition views render")
 	g.queue_free()
 	await process_frame
 	if failures == 0:

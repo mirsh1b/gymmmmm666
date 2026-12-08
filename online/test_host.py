@@ -111,6 +111,22 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await host.close()
         await guest.close()
 
+    async def test_record_board_only_partner_records(self):
+        host, _ = await self.join("host")
+        guest, _ = await self.join("guest")
+        data = sample(45)
+        data["mastery"] = [0]*22
+        data["record_details"] = {"0": {"reps": 5, "quality": 0.9}}
+        await guest.send_json({"type":"save","slot":1,"data":data,"op":1})
+        await until(guest,"saved")
+        await host.send_json({"type":"record_board"})
+        result = await until(host,"record_board")
+        self.assertEqual(len(result["entries"]),1)
+        self.assertEqual(result["entries"][0]["records"],data["records"])
+        self.assertEqual(set(result["entries"][0]),{"name","records"})
+        await host.close()
+        await guest.close()
+
     async def test_static_and_version(self):
         response = await self.client.get("/")
         self.assertEqual(await response.text(),"game")
