@@ -4,6 +4,7 @@ on:
     branches: [main, pc-combat-premium, pc-integrated-host]
     paths:
       - '**.gd'
+      - '**.gdshader'
       - 'online/**'
       - 'project.godot'
       - 'export_presets.cfg'

@@ -33,6 +33,7 @@ const SPECIALTIES = [[1,9,0,5,10],[0,2,7,8,4,10,11,12,13,17,18,19],[6,5,1],[1,5,
 signal duel_requested(id: int,ex: int,kg: float)
 signal shared_requested(id: int,ex: int,kg: float)
 signal watch_requested(id: int)
+signal gang_requested(id: int,kind: String)
 var bench_input: SpinBox
 var target_id := -1
 var source: Callable
@@ -142,6 +143,11 @@ func _ready() -> void:
 	action_scroll.add_child(choices)
 	for topic in TOPICS:
 		make_button(choices,str(topic[1]),ask.bind(str(topic[0])))
+	choices.add_child(HSeparator.new())
+	make_label(choices,"БАНДЫ / РАЙОН",12,Color("#a3a3a3"))
+	make_button(choices,"Банды, ранги и территории",ask.bind("gangs"))
+	for item in [["gang_join","Вступить в банду"],["gang_leave","Покинуть банду"],["gang_lead","Претендовать на лидерство"],["gang_train","Собрать командную тренировку"],["gang_contest","Назначить территориальную встречу"]]:
+		make_button(choices,str(item[1]),emit_gang.bind(str(item[0])))
 	make_button(choices,"Смотреть тренировку [V]",func(): watch_requested.emit(target_id))
 	make_button(choices,"Совместный подход · подтягивания",func(): shared_requested.emit(target_id,0,0.0))
 	make_button(choices,"Совместный подход · передний вис",func(): shared_requested.emit(target_id,4,0.0))
@@ -165,6 +171,9 @@ func _ready() -> void:
 	body.add_child(HSeparator.new())
 	make_label(body,"Парк продолжает жить во время разговора. Результаты основаны на данных NPC.",12,Color("#999999"))
 	hide()
+
+func emit_gang(kind: String) -> void:
+	gang_requested.emit(target_id,kind)
 
 func open_for(id: int,provider: Callable,own_records: Dictionary) -> void:
 	target_id=id
@@ -211,6 +220,8 @@ func ask(topic: String) -> void:
 	elif topic=="relationship":
 		var rel: Dictionary=data.get("relation",{})
 		response.text="Доверие: %d/100 · Уважение: %d/100 · Соперничество: %d/100\nВстреч: %d · Совместных подходов: %d\nТвои победы: %d · Поражения: %d · Ничьи: %d" % [int(rel.get("trust",0)),int(rel.get("respect",0)),int(rel.get("rivalry",0)),int(rel.get("meetings",0)),int(rel.get("shared",0)),int(rel.get("wins",0)),int(rel.get("losses",0)),int(rel.get("draws",0))]
+	elif topic=="gangs":
+		response.text=str(data.get("gang_status","Нет данных района."))
 	elif topic=="neighbors":
 		var contacts: Array=data.get("contacts",[])
 		var names:=PackedStringArray()
