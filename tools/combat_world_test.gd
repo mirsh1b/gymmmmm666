@@ -177,7 +177,10 @@ func _run() -> void:
 			check(not g.yard.combat_camera_active and not g.combat.fight_camera.active,"ordinary camera restored")
 			check(not g.combat.active and g.hud_root.visible and not g.combat.hud.visible,"exit restores UI")
 			check(g.athlete.position.is_equal_approx(old),"exit restores position")
-			check(g.strength==strength and g.fatigue==old_fatigue,"practice leaves workout stats unchanged")
+			check(g.strength==strength and float(g.fatigue[2])>float(old_fatigue[2]),"Practice preserves strength and transfers real fatigue")
+			var saved_fatigue: Array=g.fatigue.duplicate()
+			g.combat.stop()
+			check(g.fatigue==saved_fatigue,"Repeated stop cannot double fatigue")
 			check(g.npc_crowd.visible,"NPC visibility restored")
 			check(g.combat.start(),"second sparring starts")
 			if g.combat.active:

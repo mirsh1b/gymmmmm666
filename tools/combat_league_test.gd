@@ -35,9 +35,36 @@ func _run() -> void:
 		if stage<2:
 			check(l.active_cup() and l.tournament.ids.size()==(4>>stage),"bracket advances")
 	check(l.cups==1 and l.finals==1 and l.tournament.status=="champion" and "gold" in l.awards,"champion reward")
+	var learner:=Fighter.new()
+	var partner:=Fighter.new()
+	learner.configure({})
+	partner.configure({})
+	check(l.learn_bout(0,learner,partner,90.0)==[0.0,0.0,0.0],"Idle bout earns nothing")
+	learner.clean_hits=6
+	learner.blocks=3
+	learner.energy_spent=70.0
+	partner.clean_hits=3
+	var gain: Array=l.learn_bout(0,learner,partner,35.0)
+	check(float(gain[0])>0.0 and float(gain[1])>0.0 and float(gain[2])>0.0,"Earned skills split by action")
+	check(float(l.rival_skills[0][0])>0.0 and float(l.rival_skills[1][0])==0.0,"Opponent learns independently")
+	var simulated:=Fighter.new()
+	var fallen:=Fighter.new()
+	simulated.configure({})
+	fallen.configure({})
+	fallen.knockdown(true)
+	fallen.age=0.8
+	fallen.ko_landed=true
+	simulated.begin(Fighter.FINISH)
+	var elapsed: float=0.0
+	for cue in Fighter.FINISH_CUES:
+		simulated.age=simulated.duration*float(cue)+0.001
+		League.simulated_ground_contacts(simulated,fallen,elapsed)
+		elapsed=simulated.age
+	check(simulated.hits==5 and is_equal_approx(fallen.health,50.0),"Tournament uses all five contacts")
 	var restored:=League.new()
 	restored.restore(JSON.parse_string(JSON.stringify(l.snapshot())))
 	check(restored.rating==l.rating and restored.cups==1 and restored.history.size()==l.history.size(),"JSON persistence")
+	check(restored.skills==l.skills and restored.rival_skills==l.rival_skills,"Experience survives save/load")
 	check(restored.start_cup(roster),"next tournament")
 	id=restored.next_opponent()
 	restored.begin("cup",id,"NPC")
@@ -47,6 +74,7 @@ func _run() -> void:
 	check(loaded.tournament.status=="eliminated" and loaded.pending.is_empty() and loaded.losses==restored.losses+1,"interrupted cup forfeit")
 	loaded.restore({"ratings":[null,"bad"],"history":[null,{}],"tournament":{"status":"active","ids":[0]}})
 	check(loaded.ratings.size()==30 and loaded.history.is_empty() and not loaded.active_cup(),"corrupt optional data sanitized")
+	check(loaded.skills==[0.0,0.0,0.0] and loaded.rival_skills.size()==30,"Legacy save starts with no skill")
 	var dir:="user://league_test_%d" % OS.get_process_id()
 	var store:=Slots.new(dir,dir.path_join("legacy.json"))
 	var g:=Game.new()

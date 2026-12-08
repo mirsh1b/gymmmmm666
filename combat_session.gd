@@ -30,6 +30,7 @@ var enemy_profile: Dictionary = {}
 var match_mode := "practice"
 var opponent_id := -1
 var match_recorded := false
+var workload_applied := false
 var center := Vector3.ZERO
 var return_position := Vector3.ZERO
 var return_yaw := 0.0
@@ -140,12 +141,14 @@ func start(selected_id: int = -1, mode: String = "practice") -> bool:
 	match_mode=mode
 	opponent_id=id
 	match_recorded=false
+	workload_applied=false
 	hud.set_mode(mode,game.fight_league.stage_name() if mode=="cup" else "",game.fight_league.title())
 	var enemy_stats: Dictionary = enemy_profile.duplicate(true)
 	enemy_stats.mass = Train.mass(enemy_profile)
+	enemy_stats.combat_skill=game.fight_league.skill_for(id)
 	enemy.configure(enemy_stats)
 	enemy_ai.configure(enemy_profile,rng.randi(),id)
-	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"power_fatigue":game.power_fatigue,"mass":game.body_mass()})
+	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"power_fatigue":game.power_fatigue,"mass":game.body_mass(),"combat_skill":game.fight_league.skill_for(-1)})
 	return_position = game.athlete.position
 	return_yaw = game.athlete.rotation.y
 	game.preview_stage = -1
@@ -210,6 +213,9 @@ func stop() -> void:
 	if not match_recorded and result.is_empty() and match_mode!="practice":
 		result="ПОРАЖЕНИЕ · ВЫХОД"
 		commit_result("loss","forfeit")
+	if not workload_applied:
+		apply_workout_fatigue()
+		game.save_game()
 	active = false
 	requested = Fighter.IDLE
 	finish_pending = false
@@ -426,6 +432,7 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 				CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block")
 		if outcome in ["hit","ko","down"]:
 			attacker.hits += 1
+			attacker.clean_hits+=1
 			var heavy := action==Fighter.HEAVY
 			var hit_point: Vector3=collision.point
 			fight_audio.play("ko" if outcome=="ko" else ("heavy" if heavy else "quick"),hit_point,-3.0 if outcome=="ko" else (-5.0 if heavy else -9.0),3 if outcome=="ko" else 2)
@@ -528,11 +535,25 @@ func finish_round() -> void:
 	note = "Чистые попадания: %d / %d · B или Esc — вернуться" % [player.hits,enemy.hits]
 	commit_result("draw" if absf(p-e)<0.001 else ("win" if p>e else "loss"),"ko" if player.state==Fighter.KO or enemy.state==Fighter.KO else "points")
 
+func apply_workout_fatigue() -> void:
+	if workload_applied:
+		return
+	workload_applied=true
+	var added: Array=player.workout_fatigue()
+	for i in range(6):
+		game.fatigue[i]=clampf(float(game.fatigue[i])+float(added[i]),0.0,100.0)
+	game.power_fatigue=clampf(game.power_fatigue+float(added[6]),0.0,100.0)
+
 func commit_result(outcome: String, method: String) -> void:
 	if match_recorded:
 		return
 	match_recorded=true
 	var update: Dictionary=game.fight_league.record(match_mode,opponent_id,str(enemy_profile.name),outcome,method,player.hits,enemy.hits,ROUND_TIME-round_left,roster())
+	apply_workout_fatigue()
+	if not update.is_empty() and method!="forfeit":
+		var gains: Array=game.fight_league.learn_bout(opponent_id,player,enemy,ROUND_TIME-round_left)
+		if float(gains[0])+float(gains[1])+float(gains[2])>0.0:
+			note+=" · Опыт: +%.1f / +%.1f / +%.1f" % gains
 	if not update.is_empty() and match_mode!="practice":
 		note += " · %+d ELO" % int(update.delta)
 		if not update.awards.is_empty():
