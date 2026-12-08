@@ -31,8 +31,10 @@ func _run() -> void:
 	updater.build_number=11
 	updater.release_assets={"DVOR-Windows-x64.zip":100}
 	var files: Array=[]
-	for name in Update.REQUIRED:
+	var test_names: Array[String]=Update.REQUIRED+["online/host.py","online/requirements.txt"]
+	for name in test_names:
 		var path:=updater.root_dir.path_join(name)
+		DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 		var file:=FileAccess.open(path,FileAccess.WRITE)
 		var content: PackedByteArray=(sha if name=="version.txt" else "11" if name=="build_number.txt" else "verified "+name).to_utf8_buffer()
 		file.store_buffer(content)
@@ -40,8 +42,9 @@ func _run() -> void:
 		var read:=FileAccess.open(path,FileAccess.READ)
 		var size:=read.get_length()
 		read.close()
-		files.append({"name":name,"size":size,"sha256":FileAccess.get_sha256(path)})
-		updater.release_assets[name]=size
+		var asset_name: String=updater.asset_name_for(name)
+		files.append({"name":name,"asset":asset_name,"size":size,"sha256":FileAccess.get_sha256(path)})
+		updater.release_assets[asset_name]=size
 	var manifest: Dictionary={"tag":"dvor-win-11-"+sha,"sha":sha,"build":11,"archive":"DVOR-Windows-x64.zip","size":100,"sha256":"b".repeat(64),"files":files}
 	check(updater.validate_manifest(manifest),"Valid full file manifest")
 	check(not updater.needs_update(manifest),"Every local managed file is checked")
@@ -53,8 +56,9 @@ func _run() -> void:
 	var cleanup_dir: String=updater.root_dir
 	updater.queue_free()
 	await process_frame
-	for name in Update.REQUIRED:
+	for name in test_names:
 		DirAccess.remove_absolute(cleanup_dir.path_join(name))
+	DirAccess.remove_absolute(cleanup_dir.path_join("online"))
 	DirAccess.remove_absolute(cleanup_dir)
 	print("Desktop updater integrity checks: ",failures," failures")
 	quit(0 if failures==0 else 1)

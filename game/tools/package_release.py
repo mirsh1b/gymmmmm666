@@ -6,7 +6,7 @@ import shutil
 import sys
 import zipfile
 
-from windows_updater import ARCHIVE, MANIFEST, REQUIRED, ALLOWED, TAG, MAX_ZIP, MAX_EXPANDED
+from windows_updater import ARCHIVE, MANIFEST, REQUIRED, ALLOWED, LEGACY_ALLOWED, TAG, MAX_ZIP, MAX_EXPANDED
 
 
 def main():
@@ -40,14 +40,15 @@ def main():
             raise ValueError(f"Invalid file size: {name}")
         with path.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        shutil.copy2(path, assets_dir / name)
-        files.append({"name": name, "size": size, "sha256": digest})
+        asset = name.replace("/", "__")
+        shutil.copy2(path, assets_dir / asset)
+        files.append({"name": name, "asset": asset, "size": size, "sha256": digest})
         total += size
     if not REQUIRED <= {item["name"] for item in files} or total > MAX_EXPANDED:
         raise ValueError("Incomplete or oversized Windows package")
     archive = output / ARCHIVE
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
-        for name in sorted(ALLOWED):
+        for name in sorted(LEGACY_ALLOWED):
             path = source / name
             if path.is_file():
                 z.write(path, name)

@@ -4,7 +4,7 @@ const API="https://api.github.com/repos/mirsh1b/gymmmmm666/releases/latest"
 const MANIFEST="update.json"
 const ARCHIVE="DVOR-Windows-x64.zip"
 const REQUIRED: Array[String]=["Dvor.exe","Dvor.pck","DvorServer.exe","DvorUpdater.exe","version.txt","build_number.txt"]
-const OPTIONAL: Array[String]=["START_GAME.cmd","SAFE_GAME.cmd","Host.bat","README.txt","README.md","Запустить игру.bat"]
+const OPTIONAL: Array[String]=["START_GAME.cmd","SAFE_GAME.cmd","Host.bat","README.txt","README.md","Запустить игру.bat","online/host.py","online/requirements.txt"]
 const ALLOWED: Array[String]=REQUIRED+OPTIONAL
 const MAX_FILE_SIZE:=250*1024*1024
 const MAX_TOTAL_SIZE:=512*1024*1024
@@ -130,6 +130,9 @@ func checked_manifest(result: int,code: int,body: PackedByteArray) -> void:
 	else:
 		print("DVOR startup check: all managed files match the installed release.")
 
+func asset_name_for(path: String) -> String:
+	return path.replace("/","__")
+
 func valid_sha256(value: String) -> bool:
 	if value.length()!=64:
 		return false
@@ -161,7 +164,7 @@ func validate_manifest(data: Dictionary) -> bool:
 		var digest:=str(item.get("sha256",""))
 		if not ALLOWED.has(name) or seen.has(name) or size<=0 or size>MAX_FILE_SIZE or not valid_sha256(digest):
 			return false
-		if int(release_assets.get(name,-1))!=size:
+		if str(item.get("asset",""))!=asset_name_for(name) or int(release_assets.get(asset_name_for(name),-1))!=size:
 			return false
 		seen[name]=true
 		total+=size
@@ -213,7 +216,7 @@ func install_update() -> void:
 	var helper:=temp.path_join("DvorUpdater.exe")
 	var helper_item: Dictionary={}
 	for item in pending_manifest.get("files",[]):
-		if str(item.get("name",""))=="DvorUpdater.exe":
+		if item is Dictionary and str(item.get("name",""))=="DvorUpdater.exe":
 			helper_item=item
 			break
 	if helper_item.is_empty():

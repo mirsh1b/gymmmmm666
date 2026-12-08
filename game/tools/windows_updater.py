@@ -21,7 +21,9 @@ ARCHIVE = "DVOR-Windows-x64.zip"
 MANIFEST = "update.json"
 REQUIRED = {"Dvor.exe", "Dvor.pck", "DvorServer.exe", "DvorUpdater.exe", "version.txt", "build_number.txt"}
 OPTIONAL = {"START_GAME.cmd", "SAFE_GAME.cmd", "Host.bat", "README.txt", "README.md", "Запустить игру.bat"}
-ALLOWED = REQUIRED | OPTIONAL
+NESTED_OPTIONAL = {"online/host.py", "online/requirements.txt"}
+LEGACY_ALLOWED = REQUIRED | OPTIONAL
+ALLOWED = LEGACY_ALLOWED | NESTED_OPTIONAL
 MAX_ZIP = 250 * 1024 * 1024
 MAX_FILE = 250 * 1024 * 1024
 MAX_EXPANDED = 512 * 1024 * 1024
@@ -39,6 +41,10 @@ def read_json(url):
     if len(raw) > 2_000_000:
         raise ValueError("Oversized metadata")
     return json.loads(raw)
+
+
+def asset_name(name):
+    return name.replace("/", "__")
 
 
 def asset_url(tag, name):
@@ -61,10 +67,13 @@ def validate_file_manifest(manifest, assets):
             raise ValueError(f"Invalid file size: {name}")
         if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
             raise ValueError(f"Invalid file hash: {name}")
-        asset = assets.get(name)
-        if not asset or asset.get("browser_download_url") != asset_url(manifest["tag"], name):
+        asset = asset_name(name)
+        if item.get("asset") != asset:
+            raise ValueError(f"Unexpected asset name: {name}")
+        asset_info = assets.get(asset)
+        if not asset_info or asset_info.get("browser_download_url") != asset_url(manifest["tag"], asset):
             raise ValueError(f"Missing or unexpected file asset: {name}")
-        if asset.get("size") != size:
+        if asset_info.get("size") != size:
             raise ValueError(f"File asset size mismatch: {name}")
         names.add(name)
         total += size
@@ -113,7 +122,7 @@ def download_file(tag, item, target):
     digest = hashlib.sha256()
     size = 0
     target.parent.mkdir(parents=True, exist_ok=True)
-    with request(asset_url(tag, item["name"])) as response, target.open("xb") as out:
+    with request(asset_url(tag, item["asset"])) as response, target.open("xb") as out:
         while True:
             chunk = response.read(1024 * 1024)
             if not chunk:
@@ -129,9 +138,15 @@ def download_file(tag, item, target):
         raise ValueError(f"Size or SHA-256 mismatch: {item['name']}")
 
 
-def safe_target(path):
+def safe_target(path, root=None):
     if path.is_symlink():
         raise ValueError(f"Refusing symbolic link: {path.name}")
+    if root is not None:
+        for parent in path.parents:
+            if parent == root:
+                break
+            if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
+                raise ValueError(f"Refusing unsafe parent directory: {parent}")
     if path.exists():
         info = path.stat()
         if not path.is_file() or getattr(info, "st_file_attributes", 0) & 0x400:
@@ -143,7 +158,7 @@ def stage_files(manifest, root, stage):
     for item in manifest["files"]:
         name = item["name"]
         target = root / name
-        safe_target(target)
+        safe_target(target, root)
         if local_matches(target, item):
             continue
         staged = stage / name
@@ -159,26 +174,33 @@ def stage_files(manifest, root, stage):
 
 
 def install(stage, root, backup):
-    names = sorted(p.name for p in stage.iterdir() if p.is_file())
+    names = sorted(p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file())
     if not names or not set(names) <= ALLOWED:
         raise ValueError("Unexpected or empty staged update")
     for name in names:
-        safe_target(root / name)
+        safe_target(root / name, root)
     moved, installed = [], []
     try:
         for name in names:
             target = root / name
+            backup_target = backup / name
+            backup_target.parent.mkdir(parents=True, exist_ok=True)
+            target.parent.mkdir(parents=True, exist_ok=True)
             if target.exists():
-                os.replace(target, backup / name)
+                os.replace(target, backup_target)
                 moved.append(name)
         for name in names:
-            os.replace(stage / name, root / name)
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(stage / name, target)
             installed.append(name)
     except BaseException:
         for name in reversed(installed):
             (root / name).unlink(missing_ok=True)
         for name in reversed(moved):
-            os.replace(backup / name, root / name)
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(backup / name, target)
         raise
 
 
