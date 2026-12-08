@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
 from host import SNAPSHOT_BACKLOG_BYTES, World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, valid_save
@@ -140,6 +140,45 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         finally:
             self.world.peers.clear()
             self.world.peer_transports.clear()
+
+    async def test_delayed_snapshot_does_not_disconnect_guest(self):
+        slow = Mock(closed=False)
+        slow.send_str = AsyncMock(side_effect=asyncio.TimeoutError)
+        transport = Mock()
+        transport.is_closing.return_value = False
+        transport.get_write_buffer_size.return_value = 0
+        self.world.peers["guest"] = slow
+        self.world.peer_transports["guest"] = transport
+        try:
+            await self.world.broadcast({"type":"npc_roster"}, replaceable=True)
+            transport.abort.assert_not_called()
+            self.assertIs(self.world.peers["guest"], slow)
+            slow.send_str.side_effect = None
+            await self.world.send_to("guest", {"type":"saved","slot":0,"op":7})
+            self.assertEqual(json.loads(slow.send_str.await_args.args[0])["op"], 7)
+        finally:
+            self.world.peers.clear()
+            self.world.peer_transports.clear()
+
+    async def test_guest_save_replay_with_live_host(self):
+        host, _ = await self.join("host")
+        guest, _ = await self.join("guest")
+        snapshot = sample(47)
+        snapshot["progress_history"] = [[float(i)]*38 for i in range(180)]
+        await guest.send_json({"type":"save","slot":0,"op":1,"data":snapshot})
+        self.assertEqual((await until(guest,"saved"))["op"],1)
+        await guest.send_json({"type":"save","slot":0,"op":1,"data":snapshot})
+        self.assertEqual((await until(guest,"saved"))["op"],1)
+        await guest.send_json({"type":"ping"})
+        await until(guest,"pong")
+        self.assertEqual(self.world.profiles("guest")[0],snapshot)
+        self.assertIsNone(self.world.profiles("host")[0])
+        self.assertEqual(len(self.world.peers),2)
+        await guest.close()
+        guest, reply = await self.join("guest")
+        self.assertEqual(reply["saves"][0],snapshot)
+        await host.close()
+        await guest.close()
 
     async def test_gang_checkpoint_validation(self):
         from host import valid_gang
