@@ -19,6 +19,9 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
+WORLD_SYNC = 2
+STATION_CENTERS = ((0,0),(2.75,0),(-3.7,.6),(0,-8.5),(2.75,-8.5),(-3.7,-7.9))
+STATION_TYPES = (0,5,6,0,5,6)
 ROLES = ("host", "guest")
 MAX_SAVE_BYTES = 90_000
 SHA = re.compile(r"[a-f0-9]{40}")
@@ -143,6 +146,63 @@ def valid_npcs(value: object) -> bool:
             return False
     return True
 
+def station_for(state: list, requested: object = None) -> int:
+    if state[4] != 1:
+        return -1
+    ex = int(state[5])
+    kind = 0 if ex in (0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21) else ex if ex in (5,6) else -1
+    if kind < 0:
+        return -1
+    if number(requested, 0, 5) and int(requested) == requested:
+        sid = int(requested)
+        x,z = STATION_CENTERS[sid]
+        if STATION_TYPES[sid] == kind and math.hypot(state[0]-x,state[2]-z) <= 3.2:
+            return sid
+    distances = [(math.hypot(state[0]-x,state[2]-z), i) for i,(x,z) in enumerate(STATION_CENTERS) if STATION_TYPES[i] == kind]
+    distance, sid = min(distances)
+    return sid if distance <= 1.65 else -1
+
+
+def clean_motion(value: object) -> dict:
+    if not isinstance(value, dict):
+        return {}
+    result = {}
+    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("walk_phase", 0, 1), ("idle_clock", 0, 60)):
+        v = value.get(key)
+        if number(v, low, high):
+            result[key] = v
+    return result
+
+
+def valid_checkpoint(value: object) -> bool:
+    # Full simulation checkpoint: path, timers, earned work and current set.
+    # Only accept finite JSON and the expected vector/phase structure.
+    if not isinstance(value, list) or len(value) != 5:
+        return False
+    def vec(v):
+        return isinstance(v,list) and len(v)==3 and all(number(n,-100,100) for n in v)
+    for a in value:
+        if not isinstance(a,dict) or len(a)>100:
+            return False
+        if a.get("phase") not in ("rest","walk","mount","train","exit","failed","fall"):
+            return False
+        if not all(vec(a.get(k)) for k in ("pos","exit_from","exit_to")):
+            return False
+        path = a.get("path")
+        if not isinstance(path,list) or len(path)>300 or not all(vec(v) for v in path):
+            return False
+        for key in ("yaw","timer","station","ex","kg","reps","hold","height","air","blend","speed","intensity","grip","target"):
+            if not number(a.get(key),-100,1e7):
+                return False
+        for key in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g"):
+            v=a.get(key)
+            if not isinstance(v,list) or len(v)!=6 or not all(number(n,0,1e7) for n in v):
+                return False
+    try:
+        return len(json.dumps(value,allow_nan=False)) < 100000
+    except (ValueError,TypeError):
+        return False
+
 
 class World:
     def __init__(self, data: Path, builds: Path):
@@ -167,6 +227,21 @@ class World:
         self.npc_profiles = load_json(data / "npc_profiles.json", [])
         self.npc_states: list = []
         self.npc_saved_at = 0.0
+        self.npc_epoch = 0
+        self.npc_sequence = 0
+        self.npc_checkpoint: list = []
+        self.npc_stations: list = []
+        self.player_stations: dict[str, int] = {}
+        self.player_motion: dict[str, dict] = {}
+        saved_world = load_json(data / "world_sync.json", {})
+        self.weather = int(saved_world.get("weather", 0)) if isinstance(saved_world,dict) and number(saved_world.get("weather",0),0,2) else 0
+        if isinstance(saved_world,dict) and valid_npcs(saved_world.get("profiles")) and valid_checkpoint(saved_world.get("checkpoint")):
+            states = saved_world.get("states")
+            if isinstance(states,list) and len(states)==5 and all(clean_state(v) is not None for v in states):
+                self.npc_profiles = saved_world["profiles"]
+                self.npc_states = states
+                self.npc_checkpoint = saved_world["checkpoint"]
+                self.npc_stations = saved_world.get("stations",[])
         self.current = ""
         pointer = builds / "current.txt"
         if pointer.exists():
@@ -204,17 +279,23 @@ class World:
 
     def npc_packet(self) -> dict:
         return {"type": "npc_roster", "owner": self.npc_owner,
-                "profiles": self.npc_profiles, "states": self.npc_states}
+                "profiles": self.npc_profiles, "states": self.npc_states,
+                "epoch": self.npc_epoch, "sequence": self.npc_sequence,
+                "checkpoint": self.npc_checkpoint, "stations": self.npc_stations}
 
     def save_npcs(self) -> None:
         if valid_npcs(self.npc_profiles):
             atomic_json(self.data / "npc_profiles.json", self.npc_profiles)
             self.npc_saved_at = time.monotonic()
+        atomic_json(self.data / "world_sync.json", {"weather":self.weather,"profiles":self.npc_profiles,
+            "states":self.npc_states,"checkpoint":self.npc_checkpoint,"stations":self.npc_stations})
 
     async def npc_join(self, role: str) -> None:
         self.npc_members.add(role)
         if not self.npc_owner:
             self.npc_owner = role
+            self.npc_epoch += 1
+            self.npc_sequence = 0
         await self.broadcast(self.npc_packet())
 
     async def npc_leave(self, role: str) -> None:
@@ -222,6 +303,8 @@ class World:
         if self.npc_owner == role:
             self.save_npcs()
             self.npc_owner = next((r for r in ROLES if r in self.npc_members), "")
+            self.npc_epoch += 1
+            self.npc_sequence = 0
             await self.broadcast(self.npc_packet())
 
     async def socket(self, request: web.Request) -> web.WebSocketResponse:
@@ -254,7 +337,9 @@ class World:
             self.peers[role] = ws
             claimed = True
             await ws.send_json({"type": "welcome", "role": role, "saves": profiles,
-                                "players": self.states, "outfits": self.outfits, "player_plates": self.player_plates, "count": len(self.peers)})
+                                "players": self.states, "outfits": self.outfits, "player_plates": self.player_plates,
+                                "player_stations":self.player_stations,"player_motion":self.player_motion,
+                                "world_sync":WORLD_SYNC,"weather":self.weather,"count": len(self.peers)})
             await self.broadcast({"type": "count", "count": len(self.peers)})
             last_state = 0.0
             async for msg in ws:
@@ -274,6 +359,12 @@ class World:
                         state = clean_state(data.get("state"))
                         if state is not None:
                             last_state = now
+                            station = station_for(state,data.get("station"))
+                            if station >= 0 and station in (sid for other,sid in self.player_stations.items() if other != role):
+                                await ws.send_json({"type":"station_denied","station":station})
+                                continue
+                            self.player_stations[role] = station
+                            self.player_motion[role] = clean_motion(data.get("motion"))
                             self.states[role] = state
                             plates = clean_plates(data.get("plates"), state[9]) if state[4] == 1 and state[5] == 6 else None
                             if plates is None:
@@ -281,7 +372,7 @@ class World:
                             else:
                                 self.player_plates[role] = plates
                             self.outfits[role] = clean_outfit(data.get("outfit"))
-                            await self.broadcast({"type": "state", "role": role, "state": state, "plates": plates, "outfit": self.outfits[role]}, role)
+                            await self.broadcast({"type": "state", "role": role, "state": state, "plates": plates, "outfit": self.outfits[role], "station":station,"motion":self.player_motion[role]}, role)
                     elif kind == "record_board":
                         # Only the partner\'s public competition records, never their save or keys.
                         entries = []
@@ -294,18 +385,33 @@ class World:
                         await ws.send_json({"type": "record_board", "entries": entries})
                     elif kind == "npc_join":
                         await self.npc_join(role)
-                    elif kind == "npc_update" and role == self.npc_owner:
+                    elif kind == "npc_update" and role == self.npc_owner and role in self.npc_members:
                         profiles, states = data.get("profiles"), data.get("states")
-                        if valid_npcs(profiles) and isinstance(states, list) and len(states) == 5 and all(clean_state(s) is not None for s in states):
+                        checkpoint = data.get("checkpoint")
+                        seq = data.get("sequence")
+                        if data.get("epoch") != self.npc_epoch or not number(seq,1,1e12) or int(seq)!=seq or seq<=self.npc_sequence:
+                            continue
+                        if valid_npcs(profiles) and isinstance(states,list) and len(states)==5 and all(clean_state(s) is not None for s in states) and valid_checkpoint(checkpoint):
                             self.npc_profiles, self.npc_states = profiles, states
+                            self.npc_checkpoint = checkpoint
+                            self.npc_sequence = int(seq)
+                            self.npc_stations = sorted({int(a["station"]) for a in checkpoint if number(a["station"],0,5) and a["phase"] in ("mount","train","exit","failed","fall")})
                             if time.monotonic() - self.npc_saved_at >= 5.0:
                                 self.save_npcs()
-                            await self.broadcast(self.npc_packet(), role)
+                            await self.broadcast(self.npc_packet())
+                    elif kind == "weather" and role in self.npc_members:
+                        mode = data.get("mode")
+                        if number(mode,0,2) and int(mode)==mode:
+                            self.weather=int(mode)
+                            self.save_npcs()
+                            await self.broadcast({"type":"weather","mode":self.weather})
                     elif kind == "leave_world":
                         await self.npc_leave(role)
                         self.states.pop(role, None)
                         self.outfits.pop(role, None)
                         self.player_plates.pop(role, None)
+                        self.player_stations.pop(role,None)
+                        self.player_motion.pop(role,None)
                         await self.broadcast({"type": "left", "role": role}, role)
                     elif kind in ("save", "delete"):
                         slot = data.get("slot")
@@ -331,6 +437,8 @@ class World:
                 self.states.pop(role, None)
                 self.outfits.pop(role, None)
                 self.player_plates.pop(role, None)
+                self.player_stations.pop(role,None)
+                self.player_motion.pop(role,None)
                 await self.npc_leave(role)
                 await self.broadcast({"type": "left", "role": role})
                 await self.broadcast({"type": "count", "count": len(self.peers)})
