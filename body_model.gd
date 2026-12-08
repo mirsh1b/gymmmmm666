@@ -21,6 +21,7 @@ var bone_names: Array = []
 var binds: Skin
 var last_target_errors: PackedFloat32Array = PackedFloat32Array([0.0,0.0])
 var last_shoulder_corrections: PackedFloat32Array = PackedFloat32Array([0.0,0.0])
+var last_foot_errors: PackedFloat32Array = PackedFloat32Array([0.0,0.0])
 var bone_indices: PackedInt32Array = PackedInt32Array()
 var bone_weights: PackedFloat32Array = PackedFloat32Array()
 var masks: Array[PackedFloat32Array] = []
@@ -336,28 +337,33 @@ func basis_along(a: Vector3,b: Vector3,reference: Vector3) -> Basis:
 	var x: Vector3 = y.cross(z).normalized()
 	return Basis(x,y,x.cross(y).normalized())
 
-func drive_bone(index: int, a: Vector3, b: Vector3, back: Vector3, stretch: bool = true) -> Transform3D:
+# All poses use rigid transforms. The rest length is never scaled by animation.
+func drive_bone(index: int, a: Vector3, b: Vector3, back: Vector3) -> Transform3D:
 	var source: Basis = basis_along(rest_a[index],rest_b[index],Vector3.BACK)
 	var target: Basis = basis_along(a,b,back)
-	var length_ratio: float = clampf(a.distance_to(b)/maxf(rest_a[index].distance_to(rest_b[index]),0.001),0.70,1.22) if stretch else 1.0
-	# Rest basis points along the anatomical bone; scale only along that axis.
 	rig.set_bone_pose_position(index,a)
 	rig.set_bone_pose_rotation(index,target.get_rotation_quaternion())
-	rig.set_bone_pose_scale(index,Vector3(1.0,length_ratio,1.0))
-	var deformation: Basis = target*Basis.from_scale(Vector3(1.0,length_ratio,1.0))*source.transposed()
+	rig.set_bone_pose_scale(index,Vector3.ONE)
+	var deformation: Basis = target*source.transposed()
 	return Transform3D(deformation,a-deformation*rest_a[index])
 
-func solve_elbow(s: Vector3,wrist: Vector3,pole: Vector3,l1: float,l2: float) -> Vector3:
-	var d: Vector3 = wrist-s
-	var raw: float = maxf(0.0001,d.length())
-	var axis: Vector3 = d/raw
-	var length: float = clampf(raw,absf(l1-l2)+0.001,l1+l2-0.001)
-	var projection: float = (l1*l1-l2*l2+length*length)/(2.0*length)
+func bone_length(index: int) -> float:
+	return rest_a[index].distance_to(rest_b[index])
+
+# Project the target before solving either joint. Never stretch a limb to
+# satisfy an unreachable controller target; the reported residual is explicit.
+func solve_limb(origin: Vector3, goal: Vector3, pole: Vector3, l1: float, l2: float) -> PackedVector3Array:
+	var delta: Vector3 = goal-origin
+	var raw: float = delta.length()
+	var axis: Vector3 = delta/raw if raw > 0.00001 else Vector3.DOWN
+	var distance: float = clampf(raw,absf(l1-l2)+0.001,l1+l2-0.001)
+	var projection: float = (l1*l1-l2*l2+distance*distance)/(2.0*distance)
 	var bend: float = sqrt(maxf(0.0,l1*l1-projection*projection))
 	var direction: Vector3 = pole-axis*pole.dot(axis)
-	if direction.length_squared()<0.0001:
-		direction = Vector3.RIGHT-axis*axis.x
-	return s+axis*projection+direction.normalized()*bend
+	if direction.length_squared() < 0.000001:
+		var fallback: Vector3 = Vector3.RIGHT if absf(axis.x)<0.8 else Vector3.FORWARD
+		direction = fallback-axis*fallback.dot(axis)
+	return PackedVector3Array([origin+axis*projection+direction.normalized()*bend,origin+axis*distance])
 
 func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> Vector3:
 	if exercise == 2:
@@ -402,7 +408,7 @@ func drive_hand(index: int,side: int,wrist: Vector3,direction: Vector3,palm: Vec
 	rig.set_bone_pose_scale(index,Vector3.ONE)
 	return t
 
-func curl_fingers(side: int,hand_t: Transform3D,exercise: int) -> void:
+func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float) -> void:
 	var amount: float = 0.0
 	if exercise in [0,2,3,4,5]:
 		amount = 0.76
@@ -412,6 +418,7 @@ func curl_fingers(side: int,hand_t: Transform3D,exercise: int) -> void:
 		amount = 0.14
 	elif exercise == 7:
 		amount = 0.03
+	amount = lerpf(0.14,amount,contact)
 	var angles: Array = [48.0,65.0,34.0]
 	for digit in range(5):
 		var chain: Transform3D = hand_t
@@ -430,70 +437,124 @@ func curl_fingers(side: int,hand_t: Transform3D,exercise: int) -> void:
 			rig.set_bone_pose_rotation(index,(chain.basis*rest_frame).get_rotation_quaternion())
 			rig.set_bone_pose_scale(index,Vector3.ONE)
 
-func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, exercise: int, grip: int) -> void:
+func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, exercise: int, grip: int, contact: float = 1.0, foot_pitch: Array = [], twist: float = 0.0) -> void:
 	if not loaded:
 		return
 	update_growth(g)
+	contact = clampf(contact,0.0,1.0)
 	var up: Vector3 = (shoulder-hip).normalized()
-	var back: Vector3 = Vector3.RIGHT.cross(up).normalized()
-	# The bench pose faces up. The prone exercises face down.
-	if exercise==6:
-		back = -back
-	drive_bone(0,hip,shoulder,back)
-	var head_t: Transform3D = drive_bone(1,shoulder,head,back,false)
-	if is_instance_valid(head_accessories):
-		head_accessories.transform = head_t
+	if up.length_squared()<0.001:
+		up = Vector3.UP
+	var head_direction: Vector3 = (head-shoulder).normalized()
+	if head_direction.length_squared()<0.001:
+		head_direction = up
+	# Keep the torso rigid. Standing keeps the pelvis in place; apparatus
+	# poses prioritize the shoulder line so the grip remains reachable.
+	if exercise == -1:
+		shoulder = hip+up*bone_length(0)
+	else:
+		var rooted_hip: Vector3 = shoulder-up*bone_length(0)
+		var rooted_shoulder: Vector3 = hip+up*bone_length(0)
+		hip = hip.lerp(rooted_hip,contact)
+		shoulder = rooted_shoulder.lerp(shoulder,contact)
+	var right: Vector3 = Vector3.RIGHT.rotated(up,twist+(PI*contact if exercise==6 else 0.0))
+	var back: Vector3 = right.cross(up).normalized()
+	right = up.cross(back).normalized()
+	var wrist_goals: Array[Vector3] = []
+	var directions: Array[Vector3] = []
+	var palms: Array[Vector3] = []
+	var radii: Array[float] = []
+	var shoulders: Array[Vector3] = []
+	var poles: Array[Vector3] = []
 	for i in range(2):
 		var side: float = -1.0 if i==0 else 1.0
-		var x: Vector3 = Vector3.RIGHT*side
+		var x: Vector3 = right*side
 		var offset: int = 2+i*6
-		var upper_width: float = absf(rest_a[offset].x)
-		var s: Vector3 = shoulder+x*upper_width
+		var s: Vector3 = shoulder+x*absf(rest_a[offset].x)
 		var h: Vector3 = hands[i]
 		var pole: Vector3 = x*(0.9 if grip==1 or exercise==6 else 0.30)+back*0.7
-		if exercise==-1:
-			pole = back*0.4+x*0.18
-		elif exercise==6:
+		if exercise==6:
 			pole = x-Vector3.UP
 		elif exercise==0 and grip==2:
 			pole = back*0.8-x*0.1
 		elif exercise==1 or exercise==5:
 			pole = x*0.25+back
+		var relaxed_pole: Vector3 = back*0.4+x*0.18
+		poles.append(relaxed_pole.lerp(pole,contact) if exercise!=-1 else relaxed_pole)
+		var relaxed_direction: Vector3 = (h-s).normalized()
+		if relaxed_direction.length_squared()<0.001:
+			relaxed_direction = -up
 		var direction: Vector3 = hand_axis(exercise,grip,back,s,h)
-		var palm: Vector3 = desired_palm(exercise,grip,side,direction)
-		var palm_offset: float = rest_a[offset+2].distance_to(rest_b[offset+2])*0.52
+		if direction.length_squared()<0.001:
+			direction = relaxed_direction
+		# Interpolate complete hand frames rather than vectors that can cancel
+		# when the grip points in the opposite direction to the relaxed hand.
+		var relaxed_frame: Basis = basis_along(Vector3.ZERO,relaxed_direction,-x)
+		var grip_frame: Basis = basis_along(Vector3.ZERO,direction,desired_palm(exercise,grip,side,direction) if exercise!=-1 else -x)
+		var frame: Basis = relaxed_frame.slerp(grip_frame,contact)
+		direction = frame.y
+		var palm: Vector3 = frame.z
 		var grip_radius: float = 0.0
 		if exercise in [0,2,3,4]:
 			grip_radius = 0.030
 		elif exercise == 6:
 			grip_radius = 0.018
-		# Rail and floor targets already include their surface height.
-		var wrist: Vector3 = h-direction*palm_offset-palm*grip_radius
-		var l1: float = rest_a[offset].distance_to(rest_b[offset])
-		var l2: float = rest_a[offset+1].distance_to(rest_b[offset+1])
-		# Existing animation controller sometimes puts the shoulder outside
-		# reach. Move the shoulder toward the locked grip rather than stretch
-		# the hand away from the bar. Remaining correction is exposed in tests.
-		var reach: float = s.distance_to(wrist)
-		last_shoulder_corrections[i] = maxf(0.0,reach-(l1+l2-0.003))
-		if reach > l1+l2-0.003:
-			s = s.move_toward(wrist,last_shoulder_corrections[i])
-		var e: Vector3 = solve_elbow(s,wrist,pole,l1,l2)
-		drive_bone(offset,s,e,back)
-		drive_bone(offset+1,e,wrist,back)
-		var hand_t: Transform3D = drive_hand(offset+2,i,wrist,direction,palm)
-		curl_fingers(i,hand_t,exercise)
+		grip_radius *= contact
+		directions.append(direction)
+		palms.append(palm)
+		radii.append(grip_radius)
+		wrist_goals.append(h-direction*bone_length(offset+2)*0.52-palm*grip_radius)
+		shoulders.append(s)
+		last_shoulder_corrections[i] = 0.0
+	# If the grip is just out of reach, translate the entire torso instead
+	# of detaching a shoulder. Bound the adjustment; IK clips the remainder.
+	var correction: Vector3 = Vector3.ZERO
+	if exercise>=0 and exercise!=7:
+		for iteration in range(6):
+			for i in range(2):
+				var offset: int = 2+i*6
+				var delta: Vector3 = wrist_goals[i]-(shoulders[i]+correction)
+				var limit: float = bone_length(offset)+bone_length(offset+1)-0.002
+				if delta.length()>limit:
+					correction = (correction+delta.normalized()*(delta.length()-limit)).limit_length(0.035*contact)
+	hip += correction
+	shoulder += correction
+	drive_bone(0,hip,shoulder,back)
+	var head_t: Transform3D = drive_bone(1,shoulder,shoulder+head_direction*bone_length(1),back)
+	if is_instance_valid(head_accessories):
+		head_accessories.transform = head_t
+	for i in range(2):
+		var side: float = -1.0 if i==0 else 1.0
+		var x: Vector3 = right*side
+		var offset: int = 2+i*6
+		var s: Vector3 = shoulders[i]+correction
+		last_shoulder_corrections[i] = correction.length()
+		var arm: PackedVector3Array = solve_limb(s,wrist_goals[i],poles[i],bone_length(offset),bone_length(offset+1))
+		drive_bone(offset,s,arm[0],back)
+		drive_bone(offset+1,arm[0],arm[1],back)
+		var hand_t: Transform3D = drive_hand(offset+2,i,arm[1],directions[i],palms[i])
+		curl_fingers(i,hand_t,exercise,contact)
 		var rest_palm: Vector3 = rest_a[offset+2].lerp(rest_b[offset+2],0.52)
 		var source_palm: Vector3 = vector_from(finger_data["palms"][i])
 		var source_direction: Vector3 = (rest_b[offset+2]-rest_a[offset+2]).normalized()
 		source_palm = (source_palm-source_direction*source_palm.dot(source_direction)).normalized()
-		last_target_errors[i] = (hand_t*(rest_palm+source_palm*grip_radius)).distance_to(h)
+		last_target_errors[i] = (hand_t*(rest_palm+source_palm*radii[i])).distance_to(hands[i])
 		var thigh: Vector3 = hip+x*absf(rest_a[offset+3].x)
-		var k: Vector3 = knees[i]
-		var a: Vector3 = ankles[i]
-		drive_bone(offset+3,thigh,k,back)
-		drive_bone(offset+4,k,a,back)
-		var toe: Vector3 = a+Vector3(0,-0.035,-0.085)
+		var ankle: Vector3 = ankles[i]
+		# Knee targets specify the bend plane, not an independently movable
+		# joint. Bias towards the anatomical forward direction at extension.
+		var knee_pole: Vector3 = Vector3(knees[i])-thigh
+		var leg_axis: Vector3 = (ankle-thigh).normalized()
+		var projected_pole: Vector3 = knee_pole-leg_axis*knee_pole.dot(leg_axis)
+		if projected_pole.length_squared()<0.0004:
+			knee_pole = -back+x*0.12
+		var leg: PackedVector3Array = solve_limb(thigh,ankle,knee_pole,bone_length(offset+3),bone_length(offset+4))
+		drive_bone(offset+3,thigh,leg[0],back)
+		drive_bone(offset+4,leg[0],leg[1],back)
+		last_foot_errors[i] = leg[1].distance_to(ankle)
+		var toe_direction: Vector3 = Vector3(0,-0.035,-0.085)
 		if exercise in [0,2,3,4,7]:
-			toe = a-up*0.06-back*0.055
-		drive_bone(offset+5,a,toe,Vector3.UP,false)
+			toe_direction = toe_direction.lerp(-up*0.06-back*0.055,contact)
+		if foot_pitch.size()==2:
+			toe_direction = toe_direction.rotated(Vector3.RIGHT,float(foot_pitch[i]))
+		drive_bone(offset+5,leg[1],leg[1]+toe_direction,Vector3.UP)
