@@ -40,6 +40,14 @@ func _run() -> void:
 	check(net.npc_duel_actions.is_empty() and net.npc_owner=="guest","Authority change drops stale requests")
 	net.handle_packet({"type":"npc_roster","owner":"host","epoch":1,"sequence":99})
 	check(net.npc_owner=="guest","Stale authority cannot reclaim the world")
+	net.arena_slots=[{"token":"stale"},{}]
+	net.arena_replies.append({"slot":0})
+	net.pending_operations[5]={"slot":0,"data":newest}
+	net.clear_world()
+	check(net.arena_slots==[{},{}] and net.arena_replies.is_empty(),"Disconnected client discards arena leases")
+	check(net.npc_epoch==-1 and net.npc_checkpoint.is_empty(),"Disconnected client drops old world authority")
+	check(net.pending_operations.has(5),"Unacknowledged save survives a lost connection")
+	check(net.write_slot(-1,newest)==ERR_INVALID_PARAMETER and net.delete_slot(3)==ERR_INVALID_PARAMETER,"Invalid slots are rejected locally")
 	net.queue_free()
 	await process_frame
 	if failures==0:
