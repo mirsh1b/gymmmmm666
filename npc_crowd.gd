@@ -182,7 +182,7 @@ func restore_checkpoint(value: Array) -> void:
 			agents[i].social_kind="arrive"
 
 func init_social(a: Dictionary,i: int) -> void:
-	var defaults: Dictionary={"visit_left":180.0+float(i)*35.0,"social_kind":"","social_time":0.0,"social_duration":0.0,"social_target":-1,"seat":-1,"speech":"","speech_left":0.0,"invite_left":45.0+float(i)*12.0,"rest_count":0,"away":false,"social_next":"","social_cooldown":0.0}
+	var defaults: Dictionary={"visit_left":95.0+float((i*37)%101),"social_kind":"","social_time":0.0,"social_duration":0.0,"social_target":-1,"seat":-1,"speech":"","speech_left":0.0,"invite_left":45.0+float(i)*12.0,"rest_count":0,"away":false,"social_next":"","social_cooldown":0.0}
 	for key in defaults:
 		if not a.has(key):
 			a[key]=defaults[key]
@@ -387,10 +387,10 @@ func begin_social(i: int,humans: Array=[]) -> bool:
 	var p: Dictionary=profiles[i]
 	var l: Dictionary=a.life
 	if float(a.visit_left)<=0.0:
-		a.visit_left=180.0+float(i%7)*35.0
+		a.visit_left=100.0+float((i*37+int(l.breaks)*13)%95)
 		a.rest_count=0
 		p.visits=int(p.visits)+1
-		if social_route(i,home_point(i,true) if i>=5 else GATE,"water",6.0):
+		if social_route(i,stroll_point(i),"water",6.0):
 			return true
 		a.timer=3.0
 		return false
