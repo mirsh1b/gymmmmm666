@@ -61,7 +61,7 @@ jobs:
           mkdir -p ultimate-preview
           timeout 160s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/pbr_skin_render.gd 2>&1 | tee /tmp/pbr-skin.log
           if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/pbr-skin.log; then exit 1; fi
-          for shot in skin_115_dry skin_130_dry skin_130_wet skin_face_front skin_face_backlight skin_face_dark; do test -s "ultimate-preview/$shot.png" || exit 1; done
+          for shot in skin_115_dry skin_130_dry skin_130_wet skin_face_front skin_face_backlight skin_face_dark skin_pec_close skin_arm_close; do test -s "ultimate-preview/$shot.png" || exit 1; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
