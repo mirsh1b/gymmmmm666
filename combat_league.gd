@@ -1,4 +1,5 @@
 extends RefCounted
+const Origins = preload("res://npc_origins.gd")
 # Per-save district league. All official bouts share the existing combat rules.
 # Real tournament pairs are played in the arena; legacy unit simulations remain available.
 const Fighter = preload("res://combat_fighter.gd")
@@ -82,7 +83,7 @@ static func integer(v: Variant, fallback: int, lo: int, hi: int) -> int:
 	return int(clampf(float(v),float(lo),float(hi)))
 
 static func names(roster: Array, id: int) -> String:
-	return "Ты" if id==-1 else (str(roster[id].get("name","NPC")).left(40) if id>=0 and id<roster.size() and roster[id] is Dictionary else "NPC %d" % (id+1))
+	return "Ты" if id==-1 else (Origins.display_name(roster[id],id).left(40) if id>=0 and id<roster.size() and roster[id] is Dictionary else "NPC %d" % (id+1))
 
 func snapshot() -> Dictionary:
 	return {"rating":rating,"ratings":ratings.duplicate(),"wins":wins,"losses":losses,"draws":draws,"kos":kos,"streak":streak,"best_streak":best_streak,"peak":peak,"cups":cups,"finals":finals,"serial":serial,"history":history.duplicate(true),"tournament":tournament.duplicate(true),"pending":pending.duplicate(true),"skills":skills.duplicate(),"rival_skills":rival_skills.duplicate(true)}

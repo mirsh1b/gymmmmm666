@@ -1,4 +1,5 @@
 extends Node3D
+const Origins = preload("res://npc_origins.gd")
 const Wire=preload("res://arena_wire.gd")
 const Relations=preload("res://arena_relationships.gd")
 const Life=preload("res://npc_life.gd")
@@ -374,7 +375,7 @@ func update_audience() -> void:
 								favorite=int(id)
 						var line: String="Вот это бой!" if event==2 else ("Браво!" if event==3 else ["Давай!","Хорошо!","Вперёд!","Ох!"][choice])
 						if event==1 and favorite>=0 and best>0.0:
-							line="Давай, %s!"%str(crowd.profiles[favorite].name)
+							line="Давай, %s!"%Origins.display_name(crowd.profiles[favorite],favorite)
 						crowd.say(i,line)
 	for slot in range(CAPACITY):
 		if slots[slot].is_empty():
@@ -510,12 +511,12 @@ func upcoming_pair(roster: Array) -> Array:
 	if game.npc_crowd.authority:
 		for id in travel_pair:
 			if int(id)<roster.size():
-				result.append(str(roster[int(id)].name))
+				result.append(Origins.display_name(roster[int(id)],int(id)))
 	elif online():
 		var checkpoint: Array=game.online_connection.npc_checkpoint
 		for i in range(mini(checkpoint.size(),roster.size())):
 			if str(checkpoint[i].get("social_kind",""))=="arena_prepare":
-				result.append(str(roster[i].name))
+				result.append(Origins.display_name(roster[i],i))
 	return result
 
 func update_proxies(dt: float) -> void:
@@ -536,7 +537,7 @@ func update_proxies(dt: float) -> void:
 		if str(s.kind)=="player":
 			names.append("Ты" if local else "Друг")
 		for id in s.ids:
-			names.append(str(roster[int(id)].get("name","NPC")) if int(id)<roster.size() else "NPC")
+			names.append(Origins.display_name(roster[int(id)],int(id)) if int(id)<roster.size() else "NPC")
 		signs[slot].text="РИНГ %d · %s" % [slot+1," — ".join(names)]
 		if frame.size()==2:
 			signs[slot].text+="\n%d%%  /  %d%%" % [roundi(float(frame[0][4])*100.0),roundi(float(frame[1][4])*100.0)]

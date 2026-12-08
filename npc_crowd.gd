@@ -1016,9 +1016,9 @@ func react_to_set(i: int,failed: bool) -> void:
 	var other: Dictionary=agents[best]
 	other.life.notice_left=maxf(float(other.life.notice_left),15.0)
 	if failed:
-		say(best,str(p.name)+", всё нормально? Восстановись.")
+		say(best,Origins.display_name(p)+", всё нормально? Восстановись.")
 	else:
-		say(best,str(p.name)+", новый личный рекорд! Отлично.")
+		say(best,Origins.display_name(p)+", новый личный рекорд! Отлично.")
 	face_point(other,a.pos,0.10)
 
 func finish(i: int) -> void:
@@ -1230,7 +1230,7 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 		actors[i].set_social(social_state)
 		if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(i)>=0:
 			actors[i].hide()
-		actors[i].set_npc_snapshot(state,str(p.name),str(p.get("role",Train.STYLES[int(p.style)])),authority,refresh_metadata)
+		actors[i].set_npc_snapshot(state,Origins.display_name(p,i),str(p.get("role",Train.STYLES[int(p.style)])),authority,refresh_metadata)
 		if not authority and checkpoint.size()==COUNT and checkpoint[i] is Dictionary:
 			var motion: Variant=checkpoint[i].get("motion",{})
 			if motion is Dictionary:
@@ -1447,7 +1447,7 @@ func conversation_data(id: int) -> Dictionary:
 	for key in memory:
 		var j:=int(key)
 		if j>=0 and j<roster.size() and j!=id:
-			contacts.append({"name":str(roster[j].name),"meetings":int(memory[key]),"arena":roster[id].get("arena_relations",{}).get(str(j),{})})
+			contacts.append({"name":Origins.display_name(roster[j],j),"meetings":int(memory[key]),"arena":roster[id].get("arena_relations",{}).get(str(j),{})})
 	contacts.sort_custom(func(x,y): return x.meetings>y.meetings)
 	return {"id":id,"profile":roster[id],"state":state,"social":a,"relation":Social.relationship(roster[id],role_key()),"goal":Social.goal_text(roster[id]),"contacts":contacts}
 
@@ -1482,7 +1482,7 @@ func start_duel(i: int,ex: int,kg: float,humans: Array,shared: bool=false) -> St
 		var data: Dictionary=conversation_data(i)
 		if data.is_empty():
 			return "Спортсмен недоступен."
-		guest_duel={"id":i,"name":str(data.profile.name),"ex":ex,"kg":kg,"station":-1,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared,"role":role_key()}
+		guest_duel={"id":i,"name":Origins.display_name(data.profile,i),"ex":ex,"kg":kg,"station":-1,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared,"role":role_key()}
 		duel_pending=5.0
 		if owner_game.online_connection.send({"type":"npc_duel_action","action":"request","id":i,"ex":ex,"kg":kg,"shared":shared})!=OK:
 			guest_duel.clear()
@@ -1517,7 +1517,7 @@ func start_world_duel(i: int,ex: int,kg: float,humans: Array,shared: bool,partic
 	release_pair(i)
 	a.social_kind=""
 	a.life.observed=-1
-	world_duel={"id":i,"name":str(profiles[i].name),"ex":ex,"kg":kg,"station":id,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared,"role":participant}
+	world_duel={"id":i,"name":Origins.display_name(profiles[i],i),"ex":ex,"kg":kg,"station":id,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared,"role":participant}
 	duel_lease=180.0
 	a.ex=ex
 	a.kg=kg
