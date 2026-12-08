@@ -1,0 +1,7 @@
+# 100STYLE walking data
+
+**The 100STYLE Dataset - Ian Mason** (Ian Mason, Sebastian Starke and Taku Komura, 2022). CC BY 4.0: https://creativecommons.org/licenses/by/4.0/ . Original: https://www.ianxmason.com/100style/ ; archive: https://zenodo.org/records/8127870 ; publication DOI: 10.1145/3522618.
+
+Source mirror: https://github.com/tomcatmew/simple_motion_matching/tree/10938b4881b55c5801faded89e427407ddf14bce/data/100style . The mirror trims the original BVH using Frame_Cuts.csv and rounds channels to 0.01. No third-party program code is included.
+
+Derived asset: walk_capture_data.gd. Zero-based frames of the mirror files: Neutral_FW.bvh 248–329; Neutral_FW.bvh 491–571; Neutral_FW.bvh 659–742; Old_FW.bvh 618–727; LimpLeft_FW.bvh 277–351; LimpRight_FW.bvh 228–294. Forward kinematics uses the BVH Y-X-Z channel order, converts cm to metres, aligns to mean travel heading and maps to Godot's -Z-forward frame. Cycles are selected at left-foot forward maxima, then resampled to 32 phase keys and endpoint drift removed. Independent arm directions, pelvis and chest angles, body displacement, ankle pitch and swing clearance are retained. The existing game's floor IK, speed-dependent stride, contact anchoring and reach limits adapt the recording to the athlete's own dimensions. Style blends and asymmetry attenuation are additional modifications; they are not untouched clips. All derived capture data retains CC BY 4.0 attribution.
