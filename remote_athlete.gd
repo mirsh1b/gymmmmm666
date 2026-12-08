@@ -15,6 +15,7 @@ var visual_speed := 0.0
 var visual_ex := -1
 var visual_mounted := false
 var visual_ready := false
+var motion: Dictionary = {}
 
 func _ready() -> void:
 	actor = Athlete.new()
@@ -43,6 +44,16 @@ func set_snapshot(value: Array, id: String) -> void:
 		return
 	tag.text = ("Хозяин" if id == "host" else "Друг") + ("  ·  %d повт." % int(value[17]) if int(value[4]) == 1 and int(value[17]) > 0 else "")
 
+func set_motion(value: Dictionary) -> void:
+	motion=value
+	if not is_instance_valid(actor):
+		return
+	if value.has("walk_phase"):
+		var phase := float(value.walk_phase)
+		actor.walk_phase=fposmod(actor.walk_phase+wrapf(phase-actor.walk_phase,-0.5,0.5)*0.45,1.0)
+	if value.has("idle_clock"):
+		actor.idle_clock=float(value.idle_clock)
+
 func _process(dt: float) -> void:
 	if snapshot.size() != 19:
 		return
@@ -65,7 +76,7 @@ func _process(dt: float) -> void:
 	var blend_value := float(snapshot[12])
 	var airborne := float(snapshot[15])
 	var speed_value := float(snapshot[16])
-	if npc:
+	if npc or not snapshot.is_empty():
 		# Smooth continuous pose channels between network samples. Reset only
 		# on real exercise/mount transitions; never interpolate the -1 sentinel.
 		var changed := not visual_ready or ex != visual_ex or mounted != visual_mounted
@@ -81,6 +92,12 @@ func _process(dt: float) -> void:
 		blend_value=visual_mount
 		airborne=visual_air
 		speed_value=visual_speed
+	if not npc and float(motion.get("fall",-1.0))>=0.0:
+		actor.fall_pose(float(motion.fall),muscles)
+		return
+	if not npc and float(motion.get("slip",-1.0))>=0.0:
+		actor.pose(0,0.0,0.0,1.0,0.0,muscles,0,false,1.0-float(motion.slip),dt)
+		return
 	if npc and not mounted and int(snapshot[11])==1 and airborne>=0.0:
 		actor.fall_pose(airborne,muscles)
 		return
