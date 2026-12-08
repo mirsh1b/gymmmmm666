@@ -13,6 +13,17 @@ const DEFAULTS={"window":1,"vsync":0,"fps":0,"resolution":0,"sensitivity":2,"fov
 static func native_display() -> bool:
 	return not OS.has_feature("web") and DisplayServer.get_name()!="headless"
 
+# Identify the shortcut independently of display backend, for headless tests.
+static func shortcut(event: InputEvent) -> int:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return 0
+	var key: int=event.physical_keycode if event.physical_keycode!=0 else event.keycode
+	if key==KEY_F11 or (event.alt_pressed and key in [KEY_ENTER,KEY_KP_ENTER]):
+		return KEY_F11
+	if key==KEY_F10:
+		return KEY_F10
+	return 0
+
 static func clean(raw: Dictionary) -> Dictionary:
 	var result: Dictionary=DEFAULTS.duplicate()
 	for key in result:
@@ -57,7 +68,7 @@ static func apply_values(data: Dictionary,resize: bool=true) -> void:
 		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_RESIZE_DISABLED,true)
 		if int(safe.window)==0:
 			var screen: Rect2i=DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
-			var wanted: Vector2i=FIXED_RESOLUTION
+			var wanted: Vector2i=Vector2i(mini(FIXED_RESOLUTION.x,maxi(320,screen.size.x-32)),mini(FIXED_RESOLUTION.y,maxi(240,screen.size.y-80)))
 			DisplayServer.window_set_size(wanted)
 			DisplayServer.window_set_position(screen.position+(screen.size-wanted)/2)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if int(safe.vsync)==1 else DisplayServer.VSYNC_DISABLED)
@@ -72,17 +83,21 @@ func _ready() -> void:
 	apply_values(load_values())
 
 func _input(event: InputEvent) -> void:
-	if not native_display() or not event is InputEventKey or not event.pressed or event.echo:
+	if not native_display():
 		return
+	var action:=shortcut(event)
+	if action==0:
+		return
+	get_viewport().set_input_as_handled()
 	var values: Dictionary=load_values()
-	if event.physical_keycode==KEY_F11:
+	if action==KEY_F11:
 		var mode:=DisplayServer.window_get_mode()
 		values.window=0 if mode in [DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN] else 1
-	elif event.physical_keycode==KEY_F10:
+	elif action==KEY_F10:
 		values.vsync=1 if DisplayServer.window_get_vsync_mode()==DisplayServer.VSYNC_DISABLED else 0
 	else:
 		return
-	apply_values(values,event.physical_keycode==KEY_F11)
+	apply_values(values,action==KEY_F11)
 	save_values(values)
 	get_tree().call_group("desktop_settings_panels","refresh")
 	var world: Node=get_parent().get("game")

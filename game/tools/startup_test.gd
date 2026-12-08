@@ -225,6 +225,9 @@ func _run() -> void:
 			check(game.athlete.anatomical_model.cosmetic_head.cap.visible and game.athlete.anatomical_model.cosmetic_head.headphones.visible, "Headgear must be actual visible geometry")
 			check(not game.athlete.anatomical_model.head_accessories.hair.visible, "Cap must hide clipping hair")
 			app.game.strength[0] = 45.0
+			game.athlete.position=game.yard.locker_position+Vector3(0,0,-0.65)
+			game.open_wardrobe()
+			check(game.wardrobe_open,"Exit regression starts in the wardrobe")
 			app.game.leave_to_menu()
 			for i in range(4):
 				await process_frame

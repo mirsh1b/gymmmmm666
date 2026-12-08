@@ -59,7 +59,7 @@ func refresh() -> void:
 	for key in fields:
 		(fields[key] as OptionButton).select(int(values[key]))
 	volume.set_value_no_signal(float(values.volume))
-	note.text="1920 × 1080 · интерфейс 85% (фиксировано). F11 — полный экран · F10 — VSync."
+	note.text="1920 × 1080 · интерфейс 85% (фиксировано). Alt+Enter / F11 — полный экран · F10 — VSync."
 func change(value: int,key: String) -> void:
 	values=PC.load_values()
 	values[key]=value

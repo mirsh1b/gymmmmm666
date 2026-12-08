@@ -10,6 +10,22 @@ func check(ok: bool,msg: String) -> void:
 		failures+=1
 		push_error(msg)
 func _run() -> void:
+	var fullscreen:=InputEventKey.new()
+	fullscreen.physical_keycode=KEY_ENTER
+	fullscreen.pressed=true
+	check(PC.shortcut(fullscreen)==0,"Plain Enter is not a display shortcut")
+	fullscreen.alt_pressed=true
+	check(PC.shortcut(fullscreen)==KEY_F11,"Alt+Enter toggles fullscreen")
+	fullscreen.physical_keycode=KEY_KP_ENTER
+	check(PC.shortcut(fullscreen)==KEY_F11,"Numpad Alt+Enter toggles fullscreen")
+	fullscreen.echo=true
+	check(PC.shortcut(fullscreen)==0,"Holding the shortcut does not toggle repeatedly")
+	fullscreen.echo=false
+	fullscreen.alt_pressed=false
+	fullscreen.physical_keycode=KEY_F11
+	check(PC.shortcut(fullscreen)==KEY_F11,"F11 remains supported")
+	fullscreen.physical_keycode=KEY_F10
+	check(PC.shortcut(fullscreen)==KEY_F10,"F10 remains supported")
 	var path: String="user://desktop_test_%d.cfg"%OS.get_process_id()
 	var cleaned: Dictionary=PC.clean({"window":99,"fps":-20,"sensitivity":99,"volume":-3,"fov":"bad"})
 	check(cleaned.window==3 and cleaned.fps==0 and cleaned.volume==0 and cleaned.sensitivity==5 and cleaned.fov==1,"Desktop settings clamp invalid data")

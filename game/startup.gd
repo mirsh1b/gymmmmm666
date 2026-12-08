@@ -16,6 +16,8 @@ var connection_screen: Label
 const LocalHost=preload("res://pc_local_host.gd")
 var local_host: LocalHost
 var quitting := false
+var quit_after_start := false
+var quit_warning: ConfirmationDialog
 var smoke_save := false
 
 func _ready() -> void:
@@ -77,30 +79,82 @@ func run_save_smoke() -> void:
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and Desktop.native_display():
-		request_quit()
+		# Defer scene teardown outside OS notification propagation.
+		request_quit.call_deferred()
 
 func request_quit() -> void:
-	if quitting or starting:
+	if quitting or (is_instance_valid(quit_warning) and quit_warning.visible):
 		return
+	if starting:
+		quit_after_start=true
+		return
+	quit_after_start=false
 	quitting=true
 	if is_instance_valid(game):
-		await game.leave_to_menu()
+		if game.returning_to_menu:
+			# An earlier return-to-menu may still be awaiting its save ACK.
+			var deadline:=Time.get_ticks_msec()+11000
+			while is_instance_valid(game) and game.returning_to_menu and Time.get_ticks_msec()<deadline:
+				await get_tree().process_frame
+		if is_instance_valid(game) and not game.returning_to_menu:
+			await game.leave_to_menu()
 		await get_tree().process_frame
 		if is_instance_valid(game):
-			quitting=false
+			show_quit_warning(game.message)
 			return
 	if is_instance_valid(online) and not online.pending_operations.is_empty():
 		if not await online.wait_for_saves(online.save_error_revision):
-			if is_instance_valid(menu):
-				menu.notice.text="Сохранение не подтверждено. Восстанови связь перед выходом."
-			quitting=false
+			show_quit_warning("Сервер не подтвердил сохранение.")
 			return
+	await finish_quit()
+
+func show_quit_warning(reason: String) -> void:
+	quitting=false
+	if not is_instance_valid(game) and is_instance_valid(menu):
+		menu.refresh()
+		menu.show()
+		menu.suspend_showcase(false)
+	if not is_instance_valid(quit_warning):
+		quit_warning=ConfirmationDialog.new()
+		quit_warning.title="Не удалось сохранить прогресс"
+		quit_warning.ok_button_text="Выйти без сохранения"
+		quit_warning.cancel_button_text="Остаться"
+		quit_warning.confirmed.connect(quit_without_save)
+		add_child(quit_warning)
+	quit_warning.dialog_text=reason+"\nМожно остаться в игре и повторить сохранение или выйти без неподтверждённого прогресса."
+	quit_warning.popup_centered(Vector2i(540,200))
+
+func quit_without_save() -> void:
+	if quitting:
+		return
+	quitting=true
+	if is_instance_valid(game):
+		game.returning_to_menu=true
+		game.set_physics_process(false)
+	await finish_quit()
+
+func finish_quit() -> void:
+	# Stop reconnect attempts and drain the final world messages before closing.
+	if is_instance_valid(online):
+		online.set_process(false)
+		var deadline:=Time.get_ticks_msec()+1000
+		while online.peer.get_ready_state()==WebSocketPeer.STATE_OPEN and online.peer.get_current_outbound_buffered_amount()>0 and Time.get_ticks_msec()<deadline:
+			online.peer.poll()
+			await get_tree().process_frame
+		online.peer.close()
+		deadline=Time.get_ticks_msec()+500
+		while online.peer.get_ready_state()==WebSocketPeer.STATE_CLOSING and Time.get_ticks_msec()<deadline:
+			online.peer.poll()
+			await get_tree().process_frame
 	if is_instance_valid(local_host):
 		local_host.request_stop()
-		# Let the server flush its world and close peer sessions; bounded wait.
-		var deadline:=Time.get_ticks_msec()+8000
+		# The helper monitors the parent too; allow its own stop timeout to run.
+		var deadline:=Time.get_ticks_msec()+9000
 		while local_host.state!="idle" and Time.get_ticks_msec()<deadline:
 			await get_tree().process_frame
+	quit_tree()
+
+func quit_tree() -> void:
 	get_tree().quit()
 
 func setup_connection() -> void:
@@ -311,6 +365,8 @@ func start_slot(slot: int) -> void:
 	starting = false
 	menu.cards.process_mode = Node.PROCESS_MODE_INHERIT
 	menu.hide()
+	if quit_after_start:
+		request_quit.call_deferred()
 
 func start_failed(reason: String) -> void:
 	starting = false
@@ -319,6 +375,8 @@ func start_failed(reason: String) -> void:
 	menu.refresh()
 	menu.notice.text = reason
 	push_error("Workout startup: " + reason)
+	if quit_after_start:
+		request_quit.call_deferred()
 
 func end_game() -> void:
 	if not is_instance_valid(game):
@@ -328,6 +386,9 @@ func end_game() -> void:
 	remove_child(game)
 	game.queue_free()
 	game = null
+	# Do not recreate the expensive 3D menu preview just to exit the process.
+	if quitting:
+		return
 	menu.refresh()
 	menu.notice.text = "Сохранение отправлено на сервер…" if is_instance_valid(online) and not online.pending_operations.is_empty() else "Прогресс сохранён."
 	menu.show()

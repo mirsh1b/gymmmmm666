@@ -1686,7 +1686,6 @@ func leave_to_menu() -> void:
 		npc_crowd.cancel_duel()
 	if wardrobe_open:
 		close_wardrobe(false)
-		return
 	if returning_to_menu:
 		return
 	var error_revision := online_connection.save_error_revision if is_instance_valid(online_connection) else 0
@@ -1780,6 +1779,9 @@ func journal_typing() -> bool:
 	return is_instance_valid(record_book) and record_book.visible and is_instance_valid(record_book.search) and record_book.search.has_focus()
 
 func _input(event: InputEvent) -> void:
+	# Leave desktop shortcuts to the global handler even during combat.
+	if PCSettings.native_display() and PCSettings.shortcut(event)!=0:
+		return
 	if not session_ready or returning_to_menu:
 		return
 	var escape: bool=event is InputEventKey and (event.keycode==KEY_ESCAPE or event.physical_keycode==KEY_ESCAPE)
@@ -1916,9 +1918,8 @@ func _notification(what: int) -> void:
 		effort_touch=false
 		control_touch=false
 		net_walk_speed=0.0
-	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		if is_instance_valid(load_label) and not returning_to_menu:
-			finish_set()
+	# Startup owns window close; do not settle the same set twice or
+	# mutate the world while a save/quit request is already in progress.
 
 func cycle_camera() -> void:
 	var mode := yard.cycle_camera()
