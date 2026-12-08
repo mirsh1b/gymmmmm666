@@ -71,6 +71,22 @@ func _run() -> void:
 		quit(1)
 		return
 	print("Native grass instances: ",yard.desktop_landscape.instance_total())
+	for view in [[Vector3(-21,0,6),"facades",0,2],[Vector3(0,0,-12),"gym",0,4],[Vector3(23,0,25),"boxing",1,4],[Vector3(-22,0,26),"park",0,2],[Vector3(-22,0,48),"west",1,4]]:
+		var focus: Vector3=view[0]
+		w.set_weather(int(view[2]))
+		w.set_time_mode(int(view[3]))
+		yard.camera.position=focus+Vector3(5,3,5)
+		yard.camera.look_at(focus+Vector3(0,1.5,0))
+		w.follow(focus)
+		yard.sync_time_visuals()
+		for frame in range(5):
+			await process_frame
+			await RenderingServer.frame_post_draw
+		var shot: Image=root.get_texture().get_image()
+		if shot==null or shot.is_empty() or shot.save_png(output.path_join("architecture_"+str(view[1])+".png"))!=OK:
+			push_error("Architecture render capture failed")
+			quit(1)
+			return
 	w.set_weather(2)
 	if not w.snow_gpu.emitting or w.snow.emitting or w.snow_gpu.amount!=7000:
 		push_error("Native Ultra snow must use GPU particles")

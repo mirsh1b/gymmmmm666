@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - "yard.gd"
+      - "district_architecture.gd"
+      - "district_architecture.gdshader"
       - "desktop_landscape.gd"
       - "desktop_grass.gdshader"
       - "workout_park.gd"
@@ -27,6 +29,9 @@ on:
       - 'yard*.gdshader'
       - 'district_map.gd'
       - 'workout_park.gd'
+      - 'district_architecture.gd'
+      - 'district_architecture.gdshader'
+      - 'tools/desktop_graphics_review.gd'
       - 'tools/visual_audio_test.gd'
       - 'game.gd'
       - 'tools/graphics_test.gd'
@@ -129,6 +134,7 @@ jobs:
           test -f /tmp/desktop-review/rain.png
           test -f /tmp/desktop-review/night.png
           test -f /tmp/desktop-review/landscape.png
+          test "$(find /tmp/desktop-review -name 'architecture_*.png' | wc -l)" -eq 5
       - uses: actions/upload-artifact@v4
         if: always()
         with:
