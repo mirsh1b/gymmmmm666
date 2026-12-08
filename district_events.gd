@@ -135,6 +135,7 @@ static func begin(crowd: Node,e: Dictionary,kind: String) -> bool:
 		var ids:=pool(crowd,Vector3.ZERO,38.0 if kind=="strong" else 21.0)
 		ids=ids.filter(func(id): return Train.can_train(crowd.profiles[int(id)],1,0.0))
 		if kind=="strong":
+			ids=ids.filter(func(id): return Train.reserve(crowd.profiles[int(id)],1,0.0)>=1.40)
 			ids.sort_custom(func(x,y): return Train.reserve(crowd.profiles[int(x)],1,0.0)>Train.reserve(crowd.profiles[int(y)],1,0.0))
 		else:
 			ids.shuffle()
@@ -243,7 +244,7 @@ static func record_arena(crowd: Node,pair: Array,winner: int) -> void:
 				e.line="Полуфинал %d · победил %s"%( [i+1,name_of(crowd,winner)] )
 			return
 
-static func tick_cup(crowd: Node,e: Dictionary) -> void:
+static func tick_cup(crowd: Node,e: Dictionary,allow_schedule: bool) -> void:
 	var game: Node=crowd.owner_game
 	if not is_instance_valid(game) or not "arena" in game or not is_instance_valid(game.arena) or float(e.left)<=0.0:
 		announce(e,"Кубок прерван.")
@@ -262,7 +263,7 @@ static func tick_cup(crowd: Node,e: Dictionary) -> void:
 	if not arena.travel_pair.is_empty() or not arena.pending.is_empty():
 		e.line+=" · подготовка"
 		return
-	if arena.free_slot()<0 or game.fight_league.waiting_for_pairs():
+	if not allow_schedule or arena.free_slot()<0 or game.fight_league.waiting_for_pairs():
 		return
 	var candidates: Array=arena.npc_candidates()
 	if int(pair[0]) in candidates and int(pair[1]) in candidates and arena.plan_travel(pair):
@@ -272,10 +273,11 @@ static func tick(crowd: Node,dt: float) -> void:
 	if not crowd.authority or crowd.agents.is_empty():
 		return
 	var e:=state(crowd)
-	e.left=maxf(0.0,float(e.left)-dt)
+	var previous_left:=float(e.left)
+	e.left=maxf(0.0,previous_left-dt)
 	match str(e.stage):
 		"cup":
-			tick_cup(crowd,e)
+			tick_cup(crowd,e,floori(previous_left)!=floori(float(e.left)))
 		"sets":
 			var pending:=false
 			var running:=false
