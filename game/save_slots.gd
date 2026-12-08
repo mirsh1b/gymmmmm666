@@ -1,14 +1,25 @@
 extends RefCounted
 # Each slot is isolated. Store path is injectable for headless tests.
-const DEFAULT_DIR = "user://workout_saves"
+const LEGACY_DIR = "user://workout_saves"
 const LEGACY_PATH = "user://workout_save.json"
 const SLOT_COUNT = 4
 const Genetics = preload("res://genetics.gd")
 var directory: String
 var legacy: String
 
-func _init(path: String = DEFAULT_DIR, legacy_path: String = LEGACY_PATH) -> void:
-	directory = path
+static func persistent_directory() -> String:
+	# Keep native saves outside the install folder and Godot project cache.
+	# LocalAppData survives game updates, archive replacement and reinstalls.
+	if not OS.has_feature("web") and OS.get_name()=="Windows":
+		var local_app_data:=OS.get_environment("LOCALAPPDATA")
+		if not local_app_data.is_empty():
+			return local_app_data.path_join("Dvor").path_join("Profiles")
+	if OS.has_feature("web"):
+		return "user://workout_saves"
+	return OS.get_user_data_dir().path_join("Dvor").path_join("Profiles")
+
+func _init(path: String = "", legacy_path: String = LEGACY_PATH) -> void:
+	directory = persistent_directory() if path.is_empty() else path
 	legacy = legacy_path
 
 func valid_slot(slot: int) -> bool:
@@ -178,6 +189,23 @@ func migrate_legacy() -> Error:
 	var err := ensure_directory()
 	if err != OK:
 		return err
+	# One-time, non-destructive migration from the old Godot user:// folder.
+	# Keep the original bytes as a second recovery copy; never overwrite a
+	# destination slot that has already been created in the new location.
+	var old_dir:=LEGACY_DIR
+	if ProjectSettings.globalize_path(old_dir)!=ProjectSettings.globalize_path(directory):
+		for slot in range(SLOT_COUNT):
+			for suffix in ["", ".bak"]:
+				var source:=old_dir.path_join("slot_%d.json" % (slot+1))+suffix
+				var destination:=path_for(slot)+suffix
+				if FileAccess.file_exists(source) and not FileAccess.file_exists(destination):
+					var copy_error:=DirAccess.copy_absolute(ProjectSettings.globalize_path(source),ProjectSettings.globalize_path(destination))
+					if copy_error!=OK:
+						return copy_error
+			if occupied(slot) and read_slot(slot).is_empty():
+				# Preserve corrupt originals for manual recovery; do not silently
+				# replace them with a fresh character.
+				continue
 	var marker := directory.path_join("legacy_migrated.json")
 	if FileAccess.file_exists(marker):
 		return OK

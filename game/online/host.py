@@ -603,24 +603,32 @@ class World:
 
     def save_state(self, role: str, slot: int) -> dict:
         path=self.save_state_path(role,slot)
+        # The backup is written before the primary. A process can die in that
+        # narrow window while the old primary is still valid. Select the newest
+        # valid revision across BOTH files, otherwise a committed delete could
+        # be forgotten and an old profile resurrected on the next launch.
+        candidates=[]
         for candidate in (path,path.with_suffix(path.suffix+".bak")):
             try:
                 value=load_json(candidate,None)
             except (OSError,ValueError):
                 continue
             if valid_save_state(value):
-                if value["deleted"]:
-                    return value
-                # A crash can happen after the atomic profile write but before
-                # its manifest update. The profile revision is also durable.
-                try:
-                    profile=read_profile(self.profile_path(role,slot))
-                except (OSError,ValueError):
-                    profile=None
-                profile_revision=profile.get("_coop_revision",0) if isinstance(profile,dict) else 0
-                if type(profile_revision) is int and profile_revision>value["revision"]:
-                    return {"revision":profile_revision,"deleted":False}
+                candidates.append(value)
+        if candidates:
+            value=max(candidates,key=lambda item:(item["revision"],bool(item["deleted"])))
+            if value["deleted"]:
                 return value
+            # A crash can happen after the atomic profile write but before
+            # its manifest update. The profile revision is also durable.
+            try:
+                profile=read_profile(self.profile_path(role,slot))
+            except (OSError,ValueError):
+                profile=None
+            profile_revision=profile.get("_coop_revision",0) if isinstance(profile,dict) else 0
+            if type(profile_revision) is int and profile_revision>value["revision"]:
+                return {"revision":profile_revision,"deleted":False}
+            return value
         # Migrate old server profiles that predate the durable revision ledger.
         try:
             profile=read_profile(self.profile_path(role,slot))

@@ -42,6 +42,7 @@ func _run() -> void:
 	var store:=Slots.new()
 	check(store.configure(net,root_path)==OK,"Co-op local mirror creates a private AppData-style directory")
 	check(not store.local_directory().contains(net.key),"Local mirror path never contains the invite secret")
+	check(store.local_directory().contains("CoopProfiles") or store.local_directory().contains("online_slots_test"),"Co-op profile journal uses the dedicated persistent data root")
 	var profile: Dictionary={"strength":[41,41,41,41,41,41],"endurance":[32,32,32,32,32,32],"records":{"0:0:0":41}}
 	check(store.write_slot(3,profile)==OK,"Fourth co-op profile writes locally while disconnected")
 	check(store.read_slot(3).get("strength",[0])[0]==41,"Offline outbox immediately exposes local progress")

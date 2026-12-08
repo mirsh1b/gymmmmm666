@@ -249,6 +249,23 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.world.profiles("host")[0],recovered)
         await host.close()
 
+    async def test_delete_tombstone_wins_if_process_crashes_between_backup_and_primary(self):
+        host, _ = await self.join("host")
+        profile=sample(58)
+        profile["_coop_revision"]=7
+        path=self.world.profile_path("host",0)
+        from host import atomic_json
+        atomic_json(path,profile)
+        state_path=self.world.save_state_path("host",0)
+        atomic_json(state_path,{"revision":7,"deleted":False})
+        # Exact crash window: new deletion tombstone reached .bak, but the
+        # previous valid primary manifest was not yet replaced.
+        atomic_json(state_path.with_suffix(state_path.suffix+".bak"),{"revision":8,"deleted":True})
+        restored=World(self.world.data,self.world.builds)
+        self.assertEqual(restored.save_state("host",0),{"revision":8,"deleted":True})
+        self.assertIsNone(restored.profiles("host")[0])
+        await host.close()
+
     async def test_profile_revision_recovers_manifest_write_crash(self):
         host, _ = await self.join("host", session="f"*32)
         self.world.write_save_state("host",0,4,False)

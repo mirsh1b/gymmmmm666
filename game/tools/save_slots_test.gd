@@ -21,6 +21,7 @@ func _run() -> void:
 	var test_dir := "user://save_slots_test_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	var store := Slots.new(test_dir, test_dir.path_join("legacy.json"))
 	check(store.ensure_directory() == OK, "Test storage should be created")
+	check(Slots.persistent_directory().find("Dvor")>=0 or OS.has_feature("web"), "Default saves live in a dedicated per-user persistent data folder")
 	check(store.write_document(store.legacy, sample(44.0)) == OK, "Legacy fixture should be written")
 	check(store.migrate_legacy() == OK, "Legacy save should migrate")
 	check(float(store.read_slot(0).get("training", 0.0)) == 100.0, "Slot one should contain legacy training")

@@ -3,13 +3,13 @@ extends "res://save_slots.gd"
 # The directory is keyed by a one-way hash of the private invite token.
 const OnlineClient = preload("res://online_client.gd")
 const SaveSlots = preload("res://save_slots.gd")
-const MIRROR_ROOT = "user://persistent_data/coop_profiles"
+const LEGACY_MIRROR_ROOT = "user://persistent_data/coop_profiles"
 var connection: OnlineClient
 var mirror: SaveSlots
 var sync_warning := ""
 var recovery_files: Array[String] = []
 
-func configure(client: OnlineClient, root_path: String = MIRROR_ROOT) -> Error:
+func configure(client: OnlineClient, root_path: String = "") -> Error:
 	if not is_instance_valid(client) or client.key.is_empty() or client.role not in ["host","guest"]:
 		return ERR_INVALID_PARAMETER
 	connection=client
@@ -19,8 +19,17 @@ func configure(client: OnlineClient, root_path: String = MIRROR_ROOT) -> Error:
 		return err
 	context.update((client.key+"\n"+client.role).to_utf8_buffer())
 	var fingerprint:=context.finish().hex_encode().substr(0,24)
-	directory=root_path.path_join(fingerprint).path_join(client.role)
+	var selected_root:=root_path if not root_path.is_empty() else SaveSlots.persistent_directory().get_base_dir().path_join("CoopProfiles")
+	directory=selected_root.path_join(fingerprint).path_join(client.role)
 	legacy=directory.path_join("legacy.json")
+	# Preserve previous co-op journals from the old user:// location. The
+	# invitation fingerprint and role remain unchanged, so host and guest
+	# can never merge their private character slots.
+	var old_directory:=LEGACY_MIRROR_ROOT.path_join(fingerprint).path_join(client.role)
+	if root_path.is_empty() and ProjectSettings.globalize_path(old_directory)!=ProjectSettings.globalize_path(directory) and DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(old_directory)) and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(directory)):
+		var copy_error:=copy_directory(old_directory,directory)
+		if copy_error!=OK:
+			return copy_error
 	mirror=SaveSlots.new(directory,legacy)
 	err=mirror.ensure_directory()
 	if err!=OK:
@@ -29,6 +38,32 @@ func configure(client: OnlineClient, root_path: String = MIRROR_ROOT) -> Error:
 		connection.saves_confirmed.connect(confirm_server_saves)
 	if not connection.save_acknowledged.is_connected(on_server_save_ack):
 		connection.save_acknowledged.connect(on_server_save_ack)
+	return OK
+
+func copy_directory(source: String,destination: String) -> Error:
+	var absolute:=ProjectSettings.globalize_path(destination)
+	var err:=DirAccess.make_dir_recursive_absolute(absolute)
+	if err!=OK and not DirAccess.dir_exists_absolute(absolute):
+		return err
+	var dir:=DirAccess.open(source)
+	if dir==null:
+		return ERR_CANT_OPEN
+	dir.list_dir_begin()
+	var name:=dir.get_next()
+	while not name.is_empty():
+		if name not in [".",".."]:
+			var from:=source.path_join(name)
+			var to:=destination.path_join(name)
+			if dir.current_is_dir():
+				err=copy_directory(from,to)
+			else:
+				if not FileAccess.file_exists(to):
+					err=DirAccess.copy_absolute(ProjectSettings.globalize_path(from),ProjectSettings.globalize_path(to))
+			if err!=OK:
+				dir.list_dir_end()
+				return err
+		name=dir.get_next()
+	dir.list_dir_end()
 	return OK
 
 func local_directory() -> String:
