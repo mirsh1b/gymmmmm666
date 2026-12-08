@@ -43,9 +43,24 @@ func _run() -> void:
 	var day_angle: Vector3=w.sun.rotation_degrees
 	w.set_time_mode(4)
 	check(w.daylight<0.05 and w.sun.light_energy<day_energy and w.night_lights.size()>0,"Night dims sun and activates lamps")
-	check(w.night_lights[0].visible and w.night_lights[0].light_energy>0.5,"Night light")
+	var active_count: int=0
+	for lamp in w.night_lights:
+		if lamp.visible:
+			active_count+=1
+			check(lamp.light_energy>0.5,"Night light")
+	check(active_count>0 and active_count<=w.LIGHT_BUDGET,"Bounded local lights")
+	w.follow(Vector3(23,1.0,25))
+	check(w.lamp_focus.x>20.0,"Light budget follows player")
+	check(yard.park.surface_at(Vector3(0,0,0))=="rubber","Court footstep surface")
+	check(yard.park.surface_at(Vector3(20,0,-19))=="asphalt","Street surface")
+	check(yard.park.surface_at(Vector3(-25,0,29))=="grass","Park surface")
+	yard.park.set_night(1.0)
+	for mat in yard.park.scenery_materials:
+		check(float(mat.get_shader_parameter("night"))==1.0,"Night emission propagates")
 	w.set_time_mode(3)
 	check(w.sun.rotation_degrees!=day_angle,"Sun direction changes")
+	check(w.sun.light_color.r>w.sun.light_color.b and w.sun.light_energy>0.35,"Warm readable sunset")
+	check(yard.park.surface_at(Vector3(-10.8,0,0))=="asphalt","Path rendering and audio agree")
 	w.set_time_mode(0)
 	var previous: float=w.hour
 	w.advance_time(60.0)

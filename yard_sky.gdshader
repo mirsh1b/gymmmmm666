@@ -28,16 +28,22 @@ void sky() {
 		float cloud=smoothstep(1.0-cloud_cover,1.13-cloud_cover,n)*smoothstep(0.02,0.22,h);
 		col=mix(col,cloud_color.rgb*(0.80+0.20*n),cloud*0.87);
 	}
-	if (LIGHT0_ENABLED) {
+	if (LIGHT0_ENABLED && night<0.98) {
 		float sun_dot=max(dot(dir,LIGHT0_DIRECTION),0.0);
 		float sun_glow=pow(sun_dot,36.0)*0.15*(1.0-cloud_cover);
 		float sun_disc=smoothstep(0.9996,0.99985,sun_dot)*(1.0-cloud_cover);
-		col+=LIGHT0_COLOR*(sun_glow+sun_disc*0.65);
+		col+=LIGHT0_COLOR*(sun_glow+sun_disc*0.65)*(1.0-night);
 	}
 	if (night>0.0 && h>0.08 && detail>0.0) {
 		vec2 star_uv=dir.xz/(h+0.12)*180.0;
 		float star=step(0.996,hash21(floor(star_uv)))*(1.0-smoothstep(0.03,0.18,length(fract(star_uv)-0.5)));
 		col+=vec3(0.42,0.49,0.65)*star*night*(1.0-cloud_cover);
+	}
+	if (night>0.05) {
+		vec3 moon_dir=normalize(vec3(-0.45,0.60,0.66));
+		float md=max(dot(dir,moon_dir),0.0);
+		float moon=smoothstep(0.99966,0.99989,md);
+		col+=vec3(0.56,0.68,0.88)*(moon*0.70+pow(md,120.0)*0.055)*night*(1.0-cloud_cover);
 	}
 	COLOR=col;
 }
