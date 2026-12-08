@@ -136,6 +136,11 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			var grind: float=strain*ascent*mid*mid
 			if exercise in [0,1,5,6]:
 				pole+=x*grind*(0.14 if exercise==6 else 0.10)+back*grind*0.04
+		if exercise==0 and gait.has("exercise_capture_poles"):
+			var recorded: Vector3=gait.exercise_capture_poles[i]
+			var contact_envelope:=sin(PI*clampf(float(gait.get("exercise_phase",0.0)),0.0,1.0))
+			if recorded.length_squared()>0.0001:
+				pole=pole.lerp(recorded.normalized(),0.24*contact_envelope)
 		var relaxed_pole: Vector3 = back*0.4+x*0.18
 		if use_gait_arms:
 			relaxed_pole = gait["arm_poles"][i]

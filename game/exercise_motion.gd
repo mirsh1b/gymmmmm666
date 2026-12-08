@@ -1,4 +1,5 @@
 extends RefCounted
+const PullupMocap=preload("res://pullup_mocap.gd")
 # Secondary exercise motion is strictly presentation. Rep progress, contacts,
 # strength, stamina and timing are never modified by this controller.
 var kind: int=-1
@@ -21,6 +22,7 @@ var breath_phase: float=0.0
 var breath_level: float=0.0
 var drive_blend: float=0.0
 var shake_gain: float=0.0
+var capture_descent: float=0.0
 
 static func clean_ratio(value: float) -> float:
 	return clampf(value,0.0,4.0) if is_finite(value) else 1.65
@@ -114,6 +116,7 @@ func reset(ex: int,p: float) -> void:
 	breath_level=0.0
 	drive_blend=0.0
 	shake_gain=0.0
+	capture_descent=0.0
 	clock=0.0
 	weight_angle=0.0
 	weight_velocity=0.0
@@ -138,6 +141,8 @@ func step(ex: int,p: float,dt: float,form: float,sway: float,mass: float,mounted
 	# the trunk, eccentric motion restores breath; statics breathe continuously.
 	var ascent:=smoothstep(0.025,0.30,speed)
 	var descent:=smoothstep(0.025,0.30,-speed)
+	if absf(speed)>0.025:
+		capture_descent=lerpf(capture_descent,1.0 if speed<0.0 else 0.0,1.0-exp(-dt*12.0))
 	drive_blend=lerpf(drive_blend,ascent,1.0-exp(-dt*9.0))
 	breath_phase=fposmod(breath_phase+dt*TAU*lerpf(0.26,0.47,strain_blend),TAU)
 	var breathing:=sin(breath_phase)
@@ -239,6 +244,10 @@ func pose_overlay(target: Dictionary,p: float,form: float,sway: float) -> Dictio
 	apply_strength_style(out,p)
 	# The IK solver still owns all limb lengths and palm contact constraints.
 	out.gait={"exercise_drive":brace,"exercise_speed":speed,"exercise_phase":p,"exercise_strain":strain_blend,"exercise_ascent":drive_blend}
+	if kind==0:
+		var captured_poles:=PullupMocap.apply(out,p,capture_descent,strain_blend)
+		if captured_poles.size()==2:
+			out.gait["exercise_capture_poles"]=captured_poles
 	return out
 
 func pendulum(anchor: Vector3,dt: float,mass: float) -> float:

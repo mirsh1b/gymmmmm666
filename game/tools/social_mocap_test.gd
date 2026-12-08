@@ -2,6 +2,8 @@ extends SceneTree
 const Motion=preload("res://social_mocap.gd")
 const Bank=preload("res://social_capture_bank.gd")
 const Athlete=preload("res://athlete.gd")
+const Pull=preload("res://pullup_mocap.gd")
+const PullBank=preload("res://pullup_capture_bank.gd")
 var failures:=0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -37,6 +39,17 @@ func _run() -> void:
 			a.draw_targets(p,muscles,-1,0,0.0)
 		check(moved,"Visible captured action "+kind)
 	check(Motion.phase_for("sit",2.0,8.0)==Motion.phase_for("sit",5.0,8.0),"Rest holds seated recording")
+	check(PullBank.CLIP.rise_m>0.4,"Measured rise in original captured trial")
+	for i in range(61):
+		var p:=float(i)/60.0
+		a.pose(0,p,0.0,1.0,0.0,muscles,0,false,1.0,1.0/60.0,0,1.2)
+		var original: Dictionary=a.last_pose.duplicate(true)
+		var hands: Array=original.hands.duplicate()
+		Pull.apply(original,p,0.5,0.8)
+		check(original.hands==hands,"Capture never moves fixed bar grip")
+		for v in [original.hip,original.head,original.shoulder]+original.knees+original.ankles:
+			check(Vector3(v).is_finite(),"Captured pull-up is finite")
+		check(Pull.sample(p,0.0).size()==8 and Pull.sample(p,1.0).size()==8,"Separate recorded rise and descent")
 	a.queue_free()
 	await process_frame
 	print("Social mocap failures=",failures)
