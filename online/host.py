@@ -225,6 +225,9 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
             return False
         if "face_damage" in p and not valid_face_damage(p["face_damage"]):
             return False
+        for key,lo,hi in (("arena_elo",100,3000),("arena_ranked_wins",0,100000),("arena_ranked_losses",0,100000)):
+            if key in p and (not number(p[key],lo,hi) or int(p[key])!=p[key]):
+                return False
         arena_skill=p.get("arena_skill",[0,0,0])
         if not isinstance(arena_skill,list) or len(arena_skill)!=3 or not all(number(v,0,100) for v in arena_skill):
             return False
@@ -515,7 +518,7 @@ class World:
                 changed=True
         return changed
 
-    def arena_claim(self, role: str, kind: object, ids: object, now: float) -> int:
+    def arena_claim(self, role: str, kind: object, ids: object, now: float, mode: object = "practice") -> int:
         self.arena_expire(now)
         if role not in self.npc_members or kind not in ("player","npc","cup") or not isinstance(ids,list) or len(ids)!=(1 if kind=="player" else 2) or not all(type(v) is int and 0<=v<NPC_COUNT for v in ids) or len(set(ids))!=len(ids):
             return -1
@@ -530,7 +533,7 @@ class World:
             return -1
         for i,s in enumerate(self.arena_slots):
             if not s:
-                self.arena_slots[i]={"owner":role,"kind":kind,"ids":ids.copy(),"token":secrets.token_hex(8),"frame":[],"event":0,"pulse":0,"seen":now}
+                self.arena_slots[i]={"owner":role,"kind":kind,"mode":"ranked" if kind=="npc" and mode=="ranked" else "practice","ids":ids.copy(),"token":secrets.token_hex(8),"frame":[],"event":0,"pulse":0,"seen":now}
                 return i
         return -1
 
@@ -797,7 +800,7 @@ class World:
                             if leader and not leader.closed:
                                 await leader.send_json({"type":"npc_social_event","role":role,"kind":event_kind,"pos":state[:3],**dict(zip(("id","ex","kg","grip","value"),fields))})
                     elif kind == "arena_claim":
-                        slot=self.arena_claim(role,data.get("kind"),data.get("ids"),time.monotonic())
+                        slot=self.arena_claim(role,data.get("kind"),data.get("ids"),time.monotonic(),data.get("mode","practice"))
                         state=self.arena_packet()["slots"][slot] if slot>=0 else {}
                         await ws.send_json({"type":"arena_reply","request":data.get("request"),"slot":slot,"token":state.get("token",""),"state":state})
                         await self.broadcast(self.arena_packet())

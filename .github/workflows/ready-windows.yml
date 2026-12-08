@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/ready-windows.yml'
+      - 'export_presets.cfg'
+      - 'tools/sign_windows.ps1'
 permissions:
   contents: read
 jobs:
@@ -54,6 +56,7 @@ jobs:
           & $env:GODOT_EXE --headless --path . --export-release "Windows PC" ready-dist/Dvor.exe 2>&1 | Tee-Object export.log
           if ($LASTEXITCODE -ne 0 -or (Select-String export.log -Pattern 'SCRIPT ERROR:|Parse Error:|ERROR:')) { throw "Godot export failed" }
           if (-not (Test-Path ready-dist/Dvor.exe)) { throw "Missing Windows executable" }
+          if (-not (Test-Path ready-dist/Dvor.pck)) { throw "Missing external resource pack" }
           Copy-Item dist/DvorServer.exe ready-dist/
           Copy-Item desktop_version.txt ready-dist/version.txt
           Copy-Item START_GAME.cmd ready-dist/
@@ -62,6 +65,12 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path ready-dist/Dvor.exe) -ArgumentList @('--headless','--quit-after','90','--log-file',('"' + $log + '"')) -PassThru
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Boot timed out" }
           if ($p.ExitCode -ne 0 -or -not (Test-Path $log) -or (Select-String $log -Pattern 'SCRIPT ERROR:|Parse Error:|ERROR:')) { throw "Packaged game failed startup" }
+      - name: Sign executables when a trusted signing identity is configured
+        shell: pwsh
+        env:
+          DVOR_SIGN_PFX: ${{ secrets.DVOR_SIGN_PFX }}
+          DVOR_SIGN_PASSWORD: ${{ secrets.DVOR_SIGN_PASSWORD }}
+        run: ./tools/sign_windows.ps1 -Folder ready-dist
       - uses: actions/upload-artifact@v4
         with:
           name: DVOR-Ready-Windows-x64

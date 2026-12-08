@@ -91,11 +91,15 @@ func _run() -> void:
 	root.add_child(serial_actor)
 	root.add_child(threaded_actor)
 	threaded_actor.anatomical_model.parallel_tissue=true
+	threaded_actor.anatomical_model.parallel_pose=true
 	for frame in range(12):
 		var height: float=float(frame)/12.0
 		serial_actor.pose(0,height,0.0,1.0,20.0,g)
 		threaded_actor.pose(0,height,0.0,1.0,20.0,g)
+		threaded_actor.anatomical_model.finish_pose_frame()
 		threaded_actor.anatomical_model.finish_tissue_frame()
+		for bone in range(serial_actor.anatomical_model.rig.get_bone_count()):
+			check(serial_actor.anatomical_model.rig.get_bone_pose(bone)==threaded_actor.anatomical_model.rig.get_bone_pose(bone),"Parallel IK bone parity")
 	check(serial_actor.anatomical_model.tissue.radius==threaded_actor.anatomical_model.tissue.radius,"Pose pipeline tissue parity")
 	threaded_actor.pose(0,0.2,0.0,1.0,20.0,g)
 	threaded_actor.free() # Exit joins outstanding worker.

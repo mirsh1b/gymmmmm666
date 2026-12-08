@@ -2,6 +2,31 @@ extends RefCounted
 const Fighter=preload("res://combat_fighter.gd")
 const Life=preload("res://npc_life.gd")
 const COUNT=30
+const BASE_ELO=1000
+
+static func elo(p: Dictionary) -> int:
+	var value: Variant=p.get("arena_elo",BASE_ELO)
+	if not (value is int or value is float) or not is_finite(float(value)):
+		return BASE_ELO
+	return clampi(int(value),100,3000)
+
+static func rated_result(roster: Array,ids: Array,winner: int) -> int:
+	if ids.size()!=2 or ids[0]==ids[1] or winner not in ids:
+		return 0
+	var loser:=int(ids[1] if winner==int(ids[0]) else ids[0])
+	if winner<0 or winner>=roster.size() or loser<0 or loser>=roster.size():
+		return 0
+	var a: Dictionary=roster[winner]
+	var b: Dictionary=roster[loser]
+	var ra:=elo(a)
+	var rb:=elo(b)
+	var expected:=1.0/(1.0+pow(10.0,float(rb-ra)/400.0))
+	var delta:=mini(roundi(32.0*(1.0-expected)),mini(3000-ra,rb-100))
+	a.arena_elo=ra+delta
+	b.arena_elo=rb-delta
+	a.arena_ranked_wins=mini(100000,int(a.get("arena_ranked_wins",0))+1)
+	b.arena_ranked_losses=mini(100000,int(b.get("arena_ranked_losses",0))+1)
+	return delta
 
 static func skills(raw: Variant) -> Array:
 	var result: Array=[0.0,0.0,0.0]

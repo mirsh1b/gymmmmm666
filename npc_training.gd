@@ -134,15 +134,35 @@ static func weight_unlocked(p: Dictionary,ex: int) -> bool:
 	var thresholds := [5.0,10.0,1.0,5.0,3.0,5.0,1.0]
 	return Progression.best(p.records,ex,0.0)>=float(thresholds[ex])
 
-static func load_for(p: Dictionary,ex: int,intensity: int=1,grip: int=0) -> float:
+static func load_for(p: Dictionary,ex: int,intensity: int=1,grip: int=0,threaded: bool=true) -> float:
 	var minimum := 20.0 if ex==6 else 0.0
 	if not weight_unlocked(p,ex):
 		return minimum
 	var desired := float([1.60,1.33,1.13,0.99][intensity])
 	var chosen := minimum
 	var best_error := INF
-	var limit := Balance.max_weight(ex)
-	for step in range(roundi(minimum/2.5),roundi(limit/2.5)+1):
+	var first: int=roundi(minimum/2.5)
+	var last: int=roundi(Balance.max_weight(ex)/2.5)+1
+	# Ordered reduction retains the original strict first-best comparison.
+	var count: int=ceili(float(last-first)/16.0)
+	var results: Array=[]
+	results.resize(count)
+	if threaded and count>=3 and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-ai"):
+		var task: int=WorkerThreadPool.add_group_task(load_chunk.bind(p,ex,intensity,grip,desired,first,last,results),count,-1,true,"NPC training weight decision")
+		WorkerThreadPool.wait_for_group_task_completion(task)
+	else:
+		for chunk in range(count):
+			load_chunk(chunk,p,ex,intensity,grip,desired,first,last,results)
+	for result in results:
+		if float(result[1])<best_error:
+			best_error=float(result[1])
+			chosen=float(result[0])
+	return chosen
+
+static func load_chunk(chunk: int,p: Dictionary,ex: int,intensity: int,grip: int,desired: float,first: int,last: int,results: Array) -> void:
+	var best_error:=INF
+	var chosen:=0.0
+	for step in range(first+chunk*16,mini(first+(chunk+1)*16,last)):
 		var kg := float(step)*2.5
 		var r := reserve(p,ex,kg,grip)
 		if r<(0.94 if intensity==3 else 1.05):
@@ -151,7 +171,7 @@ static func load_for(p: Dictionary,ex: int,intensity: int=1,grip: int=0) -> floa
 		if error<best_error:
 			best_error=error
 			chosen=kg
-	return chosen
+	results[chunk]=[chosen,best_error]
 
 static func duration(p: Dictionary,ex: int,kg: float) -> float:
 	if is_hold(ex):

@@ -130,7 +130,7 @@ func _process(dt: float) -> void:
 	if refresh_clock<0.7:
 		return
 	refresh_clock=0.0
-	var sig:=str([game.arena.slots[0].get("ids",[]),game.arena.slots[1].get("ids",[]),game.fight_league.tournament])
+	var sig:=str([game.arena.slots[0].get("ids",[]),game.arena.slots[1].get("ids",[]),game.fight_league.tournament,game.arena.upcoming_pair(game.combat.roster()),game.combat.roster().map(func(p): return ArenaRelations.elo(p))])
 	if sig!=arena_signature:
 		arena_signature=sig
 		rebuild()
@@ -141,21 +141,24 @@ func rebuild() -> void:
 	heading.text="%s  ·  ELO %d  ·  %d побед / %d поражений / %d ничьих  ·  Кубки: %d  ·  Ринги %d/2" % [l.title(),l.rating,l.wins,l.losses,l.draws,l.cups,game.arena.occupied()]
 	for col in [ranking,bracket,history,rewards,career]:
 		clear(col)
-	make_label(ranking,"Личный рейтинг против 30 NPC. Рейтинговые бои и турниры учитываются; спарринги — нет.",13)
+	make_label(ranking,"Рейтинг 30 NPC меняется после их очных рейтинговых боёв. В таблице также учитывается твоя личная история встреч. Спарринги — без ELO.",13)
+	var upcoming: Array=game.arena.upcoming_pair(roster)
+	if upcoming.size()==2:
+		make_label(ranking,"Записаны на арену: "+" — ".join(upcoming),14)
 	var own:=Fighter.new()
 	own.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"power_fatigue":game.power_fatigue,"mass":game.body_mass(),"combat_skill":l.skill_for(-1)})
 	make_label(ranking,"Твоя форма: "+fighter_text(own),14)
 	var ids: Array=range(roster.size())
 	ids.append(-1)
 	ids.sort_custom(func(a,b):
-		var ra:int=l.rating if a==-1 else int(l.ratings[a])
-		var rb:int=l.rating if b==-1 else int(l.ratings[b])
+		var ra:int=l.rating if a==-1 else l.rival_rating(int(a),roster)
+		var rb:int=l.rating if b==-1 else l.rival_rating(int(b),roster)
 		return a<b if ra==rb else ra>rb)
 	for i in range(ids.size()):
 		var id:=int(ids[i])
 		var row:=HBoxContainer.new()
 		ranking.add_child(row)
-		var name:=make_label(row,"%02d  ·  %s  ·  %d%s" % [i+1,League.names(roster,id),l.rating if id==-1 else int(l.ratings[id]),"" if id==-1 else "  /  "+Personalities.title(roster[id],id)],15)
+		var name:=make_label(row,"%02d  ·  %s  ·  %d%s" % [i+1,League.names(roster,id),l.rating if id==-1 else l.rival_rating(id,roster),"" if id==-1 else "  /  "+Personalities.title(roster[id],id)],15)
 		name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		if id>=0:
 			var rival:=Fighter.new()
@@ -163,7 +166,7 @@ func rebuild() -> void:
 			stats.mass=Train.mass(stats)
 			stats.combat_skill=ArenaRelations.merged(stats,l.skill_for(id))
 			rival.configure(stats)
-			name.text+="\n"+fighter_text(rival)
+			name.text+="\n"+fighter_text(rival)+" · Рейтинг NPC: %d / %d П–П" % [int(roster[id].get("arena_ranked_wins",0)),int(roster[id].get("arena_ranked_losses",0))]
 			var challenge:=make_button(row,"Вызов",start_ranked.bind(id))
 			challenge.custom_minimum_size.x=124
 			challenge.size_flags_vertical=Control.SIZE_SHRINK_CENTER
