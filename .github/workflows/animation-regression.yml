@@ -25,6 +25,7 @@ on:
       - 'game/body_model.gd'
       - 'game/assets/body/**'
       - 'game/tools/animation_test.gd'
+      - 'game/tools/athlete_parse_probe.gd'
       - 'game/tools/walk_style_test.gd'
       - 'game/tools/animation_review.gd'
       - '.github/workflows/animation-regression.yml'
@@ -126,6 +127,10 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp/godot
           chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
+      - name: Direct athlete script parse probe
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/athlete_parse_probe.gd 2>&1 | tee /tmp/athlete-probe.log
       - name: Import project
         run: |
           set -o pipefail
