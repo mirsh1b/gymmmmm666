@@ -33,13 +33,15 @@ static func mass(p: Dictionary) -> float:
 
 # Legacy NPC saves keep all earned statistics. New fields start at zero.
 static func migrate(p: Dictionary) -> void:
-	var skill: Array = p.get("mastery",[]).duplicate()
+	var previous: Variant=p.get("mastery",[])
+	var skill: Array=previous.duplicate() if previous is Array else []
 	skill.resize(Balance.EXERCISE_COUNT)
 	for i in range(skill.size()):
 		skill[i] = clampf(float(skill[i]) if skill[i] is int or skill[i] is float else 0.0,0.0,100.0)
 	p.mastery=skill
 	for field in ["power_fatigue","recent_grip","recent_power","failures","deaths"]:
-		if not p.has(field):
+		var value: Variant=p.get(field)
+		if not (value is int or value is float) or not is_finite(float(value)):
 			p[field]=0.0
 
 static func skill(p: Dictionary,ex: int) -> float:

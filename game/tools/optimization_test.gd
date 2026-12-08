@@ -101,7 +101,19 @@ func _run() -> void:
 	var disk=preload("res://npc_disk_save.gd")
 	var task: int=WorkerThreadPool.add_task(disk.write.bind(save_path,save_data.duplicate(true)))
 	WorkerThreadPool.wait_for_task_completion(task)
-	check(JSON.parse_string(FileAccess.get_file_as_string(save_path))==save_data,"Worker checkpoint contents")
-	DirAccess.remove_absolute(save_path)
+	check(disk.read(save_path)==save_data,"Worker checkpoint contents")
+	var changed_save: Dictionary=save_data.duplicate(true)
+	changed_save.profiles[0].records["0"]=14
+	check(disk.write(save_path,changed_save)==OK,"Second checkpoint write")
+	check(disk.read(save_path+".bak")==save_data,"Previous NPC checkpoint retained")
+	var corrupt:=FileAccess.open(save_path,FileAccess.WRITE)
+	if corrupt!=null:
+		corrupt.store_string("{truncated")
+		corrupt.close()
+	check(disk.read(save_path)==null and disk.read(save_path+".bak")==save_data,"Corrupt primary does not prevent backup recovery")
+	check(disk.write(save_path,changed_save)==OK and disk.read(save_path+".bak")==save_data,"Corrupt primary cannot replace readable backup")
+	for suffix in ["",".bak",".tmp",".bak.tmp"]:
+		if FileAccess.file_exists(save_path+suffix):
+			DirAccess.remove_absolute(save_path+suffix)
 	print("Optimization: first actor usec=",first_time," five cached actors usec=",cached_time," assets=",BodyModel.asset_decode_count," max vertex error=",max_error," cache entries=",BodyModel.shape_cache.size()," failures=",failures)
 	quit(0 if failures==0 else 1)

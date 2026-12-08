@@ -1,6 +1,7 @@
 extends Node3D
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Train = preload("res://npc_training.gd")
+const CheckpointBalance=preload("res://training_balance.gd")
 const Origins = preload("res://npc_origins.gd")
 const Physique=preload("res://anatomical_physique.gd")
 const Genetics = preload("res://genetics.gd")
@@ -146,14 +147,24 @@ func prepare_navigation() -> void:
 func load_local_roster() -> void:
 	var saved: Array = []
 	var checkpoint: Array = []
-	if local_storage and FileAccess.file_exists(roster_path()):
-		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(roster_path()))
-		if parsed is Array:
-			saved = parsed
-		elif parsed is Dictionary and parsed.get("profiles") is Array and parsed.get("checkpoint") is Array:
-			saved=parsed.profiles
-			checkpoint=parsed.checkpoint
+	if local_storage:
+		for suffix in ["",".bak"]:
+			var parsed: Variant=DiskSave.read(roster_path()+suffix)
+			var candidate: Array=[]
+			var states: Array=[]
+			if parsed is Array:
+				candidate=parsed
+			elif parsed is Dictionary:
+				candidate=parsed.profiles
+				states=parsed.checkpoint
+			if valid_profiles(candidate,true):
+				saved=candidate
+				checkpoint=states
+				break
 	become_authority(saved,checkpoint)
+
+static func finite_number(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value))
 
 func valid_profiles(value: Array, legacy: bool = false) -> bool:
 	if value.size()!=COUNT and not (legacy and value.size()==5):
@@ -162,13 +173,20 @@ func valid_profiles(value: Array, legacy: bool = false) -> bool:
 		if not value[i] is Dictionary:
 			return false
 		var p: Dictionary = value[i]
-		if int(p.get("style",-1))<0 or int(p.get("style",-1))>=Train.STYLES.size() or (i<5 and int(p.style)!=i) or not p.has("name") or not p.has("records"):
+		var style: Variant=p.get("style",-1)
+		if not finite_number(style) or int(style)<0 or int(style)>=Train.STYLES.size() or (i<5 and int(style)!=i) or not p.get("name") is String or not p.get("records") is Dictionary:
 			return false
 		for field in ["strength","endurance","growth","fatigue","recent"]:
 			if not p.get(field) is Array or p[field].size()!=6:
 				return false
+			for item in p[field]:
+				if not finite_number(item):
+					return false
 		for field in ["grip","grip_endurance","grip_fatigue","power","training","cursor","sets","hair"]:
-			if not p.has(field):
+			if not finite_number(p.get(field)):
+				return false
+		for record in p.records.values():
+			if not finite_number(record):
 				return false
 	return true
 
@@ -233,23 +251,56 @@ func checkpoint_data() -> Array:
 func decode_vector(v: Array) -> Vector3:
 	return Vector3(float(v[0]),float(v[1]),float(v[2]))
 
+static func valid_vector_data(value: Variant) -> bool:
+	if not value is Array or value.size()!=3:
+		return false
+	for item in value:
+		if not finite_number(item):
+			return false
+	return true
+
 func restore_checkpoint(value: Array) -> void:
-	var restored := value.duplicate(true)
-	for a in restored:
-		if not a is Dictionary:
+	if value.size() not in [5,COUNT] or value.size()>agents.size():
+		return
+	var restored: Array=[]
+	for i in range(value.size()):
+		if not value[i] is Dictionary:
 			return
+		var a: Dictionary=value[i].duplicate(true)
+		# Reject a malformed motion checkpoint without discarding the
+		# validated athlete progression. Missing legacy fields get defaults.
 		for field in ["pos","exit_from","exit_to"]:
-			if not a.get(field) is Array or a[field].size()!=3:
+			if not valid_vector_data(a.get(field)):
 				return
 			a[field]=decode_vector(a[field])
 		if not a.get("path") is Array:
 			return
 		var path: Array=[]
 		for v in a.path:
-			if not v is Array or v.size()!=3:
+			if not valid_vector_data(v):
 				return
 			path.append(decode_vector(v))
 		a.path=path
+		var defaults: Dictionary=agents[i]
+		for field in defaults:
+			var fallback: Variant=defaults[field]
+			if not a.has(field):
+				a[field]=fallback.duplicate(true) if fallback is Array or fallback is Dictionary else fallback
+			elif (fallback is int or fallback is float) and not finite_number(a[field]):
+				return
+			elif fallback is String and not a[field] is String:
+				return
+			elif fallback is Array and not a[field] is Array:
+				return
+		if int(a.ex)<0 or int(a.ex)>=CheckpointBalance.EXERCISE_COUNT:
+			return
+		for field in ["pending_s","pending_e","pending_g","earned_s","earned_e","earned_g"]:
+			if a[field].size()!=6:
+				return
+			for item in a[field]:
+				if not finite_number(item):
+					return
+		restored.append(a)
 		# A disconnected player's private world_duel ends, but the NPC's set
 		# and earned work continue without teleporting or resetting stats.
 		a.erase("duel_state")

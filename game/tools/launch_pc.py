@@ -28,19 +28,26 @@ def revision() -> str:
         digest.update(hashlib.sha256(content).digest())
     return digest.hexdigest()
 
+def console_engine(path: str) -> str:
+    engine = Path(path).resolve()
+    sibling = engine.with_name(engine.stem + "_console" + engine.suffix)
+    if os.name == "nt" and not engine.stem.lower().endswith("_console") and sibling.is_file():
+        return str(sibling)
+    return str(engine)
+
 def godot() -> str | None:
     configured = os.environ.get("GODOT_EXE", "").strip('"')
     if configured and Path(configured).is_file():
-        return configured
-    for name in ("godot4", "godot", "Godot_v4.4.1-stable_win64.exe"):
+        return console_engine(configured)
+    for name in ("godot4", "godot", "Godot_v4.4.1-stable_win64_console.exe", "Godot_v4.4.1-stable_win64.exe"):
         found = shutil.which(name)
         if found:
-            return found
+            return console_engine(found)
     for folder in (ROOT, ROOT / "tools", ROOT.parent, Path.home() / "Downloads"):
-        for pattern in ("Godot_v4*_win64.exe", "Godot_v4*_win64_console.exe", "Godot.exe"):
+        for pattern in ("Godot_v4*_win64_console.exe", "Godot_v4*_win64.exe", "Godot.exe"):
             matches = sorted(folder.glob(pattern), reverse=True)
             if matches:
-                return str(matches[0])
+                return console_engine(str(matches[0]))
     return None
 
 def host_python() -> str | None:
@@ -49,7 +56,7 @@ def host_python() -> str | None:
     if subprocess.run(probe, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
         return sys.executable
     location = CACHE / "coop-venv"
-    exe = location / "Scripts" / "python.exe"
+    exe = location / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if not exe.is_file():
         venv.EnvBuilder(with_pip=True).create(location)
     if subprocess.run([str(exe), "-c", "import aiohttp"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
@@ -79,17 +86,17 @@ def main() -> int:
         print("Server setup failed:", exc, "- guest / offline mode is still available.")
     # The moved project has its own res:// root. Include the engine and
     # absolute project path in the import cache key.
-    version = subprocess.run([engine, "--version"], capture_output=True, text=True)
+    version = subprocess.run([engine, "--version"], capture_output=True, text=True, errors="replace", timeout=15)
     if version.returncode or not version.stdout.strip().startswith("4."):
         print("Godot 4.4.1 or newer is required. Check GODOT_EXE.")
         return 1
     try:
         version_parts = version.stdout.strip().split(".")
-        engine_version = (int(version_parts[0]), int(version_parts[1]))
+        engine_version = (int(version_parts[0]), int(version_parts[1]), int(version_parts[2]) if len(version_parts)>2 and version_parts[2].isdigit() else 0)
     except (ValueError, IndexError):
         print("Cannot identify Godot version:", version.stdout)
         return 1
-    if engine_version < (4, 4):
+    if engine_version < (4, 4, 1):
         print("Godot 4.4.1 or newer is required. Found:", version.stdout.strip())
         return 1
     stamp = CACHE / "dvor-launch-import.txt"
@@ -99,7 +106,7 @@ def main() -> int:
         log = CACHE / "dvor-import.log"
         with log.open("w", encoding="utf-8") as output:
             result = subprocess.run([engine, "--headless", "--editor", "--path", str(ROOT), "--import"],
-                                    env=env, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT)
+                                    env=env, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, timeout=300)
         report = log.read_text(encoding="utf-8", errors="replace")
         if result.returncode or "SCRIPT ERROR:" in report or "Parse Error:" in report:
             print("Godot import failed. See", log)
@@ -111,7 +118,7 @@ def main() -> int:
         # Check the reported dependency first, then the actual startup graph.
         for script in ("res://online_client.gd", "res://startup.gd"):
             checked = subprocess.run([engine, "--headless", "--path", str(ROOT), "--script", script, "--check-only"],
-                                     env=env, cwd=ROOT, capture_output=True, text=True, errors="replace")
+                                     env=env, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=120)
             diagnostics = checked.stdout + checked.stderr
             if checked.returncode or "SCRIPT ERROR:" in diagnostics or "Parse Error:" in diagnostics:
                 print("Script check failed:", script, flush=True)
