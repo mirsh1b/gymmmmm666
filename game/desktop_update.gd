@@ -9,6 +9,10 @@ const ALLOWED: Array[String]=REQUIRED+OPTIONAL
 const MAX_FILE_SIZE:=250*1024*1024
 const MAX_TOTAL_SIZE:=512*1024*1024
 var request_node: HTTPRequest
+var bootstrap_node: HTTPRequest
+var bootstrap_temp: String=""
+var bootstrap_item: Dictionary={}
+var pending_manifest: Dictionary={}
 var root_dir: String
 var build_number: int=0
 var release_tag: String=""
@@ -31,15 +35,16 @@ func setup(allowed: Callable,quit_callback: Callable) -> void:
 		return
 	var raw:=FileAccess.get_file_as_string(root_dir.path_join("build_number.txt")).strip_edges()
 	build_number=int(raw) if raw.is_valid_int() and int(raw)>=0 else 0
-	if not FileAccess.file_exists(root_dir.path_join("DvorUpdater.exe")):
-		push_warning("DVOR updater helper is missing; install a complete current Windows package once.")
-		set_process(false)
-		return
 	request_node=HTTPRequest.new()
 	request_node.timeout=25.0
 	request_node.body_size_limit=2*1024*1024
 	add_child(request_node)
 	request_node.request_completed.connect(checked)
+	bootstrap_node=HTTPRequest.new()
+	bootstrap_node.timeout=90.0
+	bootstrap_node.body_size_limit=64*1024*1024
+	add_child(bootstrap_node)
+	bootstrap_node.request_completed.connect(bootstrap_completed)
 	set_process(true)
 	check_release()
 
@@ -105,8 +110,14 @@ func checked_manifest(result: int,code: int,body: PackedByteArray) -> void:
 	if result!=HTTPRequest.RESULT_SUCCESS or code!=200:
 		print("DVOR update manifest unavailable; continuing with installed build: ",code)
 		return
+	if body.size()!=int(release_assets.get(MANIFEST,-1)):
+		push_warning("DVOR update manifest size does not match release metadata.")
+		return
 	var data: Variant=JSON.parse_string(body.get_string_from_utf8())
-	if not data is Dictionary or not validate_manifest(data):
+	if not data is Dictionary:
+		push_warning("DVOR update manifest is invalid; continuing with installed build.")
+		return
+	if not validate_manifest(data):
 		push_warning("DVOR update manifest is invalid; continuing with installed build.")
 		return
 	if evaluate_manifest(data):
@@ -180,6 +191,7 @@ func evaluate_manifest(data: Dictionary) -> bool:
 	if not validate_manifest(data) or not needs_update(data):
 		return false
 	pending_tag=release_tag
+	pending_manifest=data.duplicate(true)
 	update_ready=true
 	return true
 
@@ -191,8 +203,49 @@ func install_update() -> void:
 		OS.alert("Не удалось создать временную папку обновления.","ДВОР · Обновление")
 		return
 	var helper:=temp.path_join("DvorUpdater.exe")
-	if DirAccess.copy_absolute(root_dir.path_join("DvorUpdater.exe"),helper)!=OK:
-		OS.alert("Не удалось подготовить обновлятор.","ДВОР · Обновление")
+	var helper_item: Dictionary={}
+	for item in pending_manifest.get("files",[]):
+		if str(item.get("name",""))=="DvorUpdater.exe":
+			helper_item=item
+			break
+	if helper_item.is_empty():
+		OS.alert("В манифесте отсутствует обновлятор.","ДВОР · Обновление")
+		return
+	if file_matches("DvorUpdater.exe",helper_item):
+		if DirAccess.copy_absolute(root_dir.path_join("DvorUpdater.exe"),helper)!=OK:
+			OS.alert("Не удалось подготовить обновлятор.","ДВОР · Обновление")
+			return
+		start_helper(helper)
+		return
+	bootstrap_temp=temp
+	bootstrap_item=helper_item.duplicate(true)
+	var url: String="https://github.com/mirsh1b/gymmmmm666/releases/download/"+pending_tag+"/DvorUpdater.exe"
+	var error:=bootstrap_node.request(url,PackedStringArray(["User-Agent: DVOR-Windows-Updater/2"]))
+	if error!=OK:
+		push_warning("Could not bootstrap updater helper: "+str(error))
+
+func bootstrap_completed(result: int,code: int,_headers: PackedStringArray,body: PackedByteArray) -> void:
+	if result!=HTTPRequest.RESULT_SUCCESS or code!=200 or body.size()!=int(bootstrap_item.get("size",0)):
+		push_warning("DVOR updater helper download failed; the installed game will remain available.")
+		return
+	var hash:=HashingContext.new()
+	if hash.start(HashingContext.HASH_SHA256)!=OK:
+		return
+	hash.update(body)
+	if hash.finish().hex_encode()!=str(bootstrap_item.get("sha256","")):
+		push_warning("DVOR updater helper failed SHA-256 verification.")
+		return
+	var helper:=bootstrap_temp.path_join("DvorUpdater.exe")
+	var file:=FileAccess.open(helper,FileAccess.WRITE)
+	if file==null:
+		push_warning("Cannot write temporary updater helper.")
+		return
+	file.store_buffer(body)
+	file.close()
+	start_helper(helper)
+
+func start_helper(helper: String) -> void:
+	if launch_started:
 		return
 	var pid:=OS.create_process(helper,PackedStringArray(["--root",root_dir,"--pid",str(OS.get_process_id()),"--tag",pending_tag]),true)
 	if pid<=0:

@@ -50,10 +50,11 @@ func _run() -> void:
 	damaged.close()
 	check(updater.needs_update(manifest),"Corrupted PCK triggers repair at same build")
 	check(updater.evaluate_manifest(manifest) and updater.pending_tag=="dvor-win-11-"+sha,"Same build can repair damaged files")
+	var cleanup_dir: String=updater.root_dir
 	updater.queue_free()
 	await process_frame
 	for name in Update.REQUIRED:
-		DirAccess.remove_absolute(updater.root_dir.path_join(name))
-	DirAccess.remove_absolute(updater.root_dir)
+		DirAccess.remove_absolute(cleanup_dir.path_join(name))
+	DirAccess.remove_absolute(cleanup_dir)
 	print("Desktop updater integrity checks: ",failures," failures")
 	quit(0 if failures==0 else 1)
