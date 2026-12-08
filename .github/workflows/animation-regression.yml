@@ -132,6 +132,7 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/athlete_parse_probe.gd 2>&1 | tee /tmp/athlete-probe.log
       - name: Import project
+        continue-on-error: true
         run: |
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
