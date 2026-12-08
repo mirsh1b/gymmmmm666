@@ -205,7 +205,7 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 			p.pitch[hand]=lerpf(float(p.pitch[hand]),-0.18,mount)
 			gait.foot_yaws[hand]=lerpf(float(gait.foot_yaws[hand]),-side*0.18,mount)
 			var support_hand:=Vector3(side*(0.35+spread*0.18+support_offset.x),0.46+support_offset.y,-0.18+step*0.30+support_offset.z)
-			var support_pole:=Vector3(side*(0.78+elbow_bias.x),-0.24+elbow_bias.y,0.50+elbow_bias.z).normalized()
+			var support_pole:=Vector3(side*(0.92+elbow_bias.x*0.28),-0.12+elbow_bias.y*0.25,0.34+elbow_bias.z*0.25).normalized()
 			support_hands.append(support_hand)
 			support_poles.append(support_pole)
 			p.hands[hand]=Vector3(p.hands[hand]).lerp(support_hand,mount)
@@ -214,12 +214,12 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 			gait.hand_palms[hand]=Vector3(gait.hand_palms[hand]).lerp(Vector3(0,0.96,0.28).normalized(),mount).normalized()
 		# Each strike lifts from a supported hand, chambers beside the shoulder,
 		# drives toward the live target and recoils before the next contact cue.
-		var chamber_axis:=Vector3(0,0.82,-0.57).normalized()
-		var impact_axis:=Vector3(0,-0.94,-0.34).normalized()
-		var support_axis:=Vector3(0,-0.88,-0.47).normalized()
-		var chamber_palm:=Vector3(0,0.20,0.98).normalized()
-		var impact_palm:=Vector3(0,0.12,0.99).normalized()
-		var support_palm:=Vector3(0,0.96,0.28).normalized()
+		var chamber_axis:=Vector3(0,0.94,-0.34).normalized()
+		var impact_axis:=Vector3(0,-0.98,-0.18).normalized()
+		var support_axis:=Vector3(0,-0.96,-0.28).normalized()
+		var chamber_palm:=Vector3(0,0.08,1.0).normalized()
+		var impact_palm:=Vector3(0,0.02,1.0).normalized()
+		var support_palm:=Vector3(0,1.0,0.12).normalized()
 		for strike in range(Fighter.FINISH_CUES.size()):
 			var peak: float=float(Fighter.FINISH_CUES[strike])
 			var arm: int=Fighter.FinishStyles.arm(variant,strike)
@@ -230,10 +230,10 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 				recovery_time=minf(recovery_time,0.030)
 			var chamber: float=smoothstep(peak-lead,peak-0.035,t)*(1.0-smoothstep(peak+0.012,peak+recovery_time,t))
 			var impact: float=finish_pulse(t,peak)
-			var chamber_hand:=Vector3(side*(0.39+chamber_offset.x),0.92+chamber_offset.y,-0.02+chamber_offset.z)+shoulder_offset*0.12
-			var impact_hand:=Vector3(side*(0.08+impact_offset.x),0.37+impact_offset.y,-0.46+impact_offset.z)
-			var chamber_pole:=Vector3(side*(0.82+elbow_bias.x),-0.18+elbow_bias.y,0.54+elbow_bias.z).normalized()
-			var impact_pole:=Vector3(side*(0.72+elbow_bias.x*0.55),-0.28+elbow_bias.y,0.62+elbow_bias.z).normalized()
+			var chamber_hand:=Vector3(side*(0.43+chamber_offset.x*0.55),0.84+chamber_offset.y*0.55,0.015+chamber_offset.z*0.55)+shoulder_offset*0.08
+			var impact_hand:=Vector3(side*(0.10+impact_offset.x*0.55),0.34+impact_offset.y*0.55,-0.43+impact_offset.z*0.55)
+			var chamber_pole:=Vector3(side*(0.96+elbow_bias.x*0.25),-0.10+elbow_bias.y*0.20,0.28+elbow_bias.z*0.20).normalized()
+			var impact_pole:=Vector3(side*(0.91+elbow_bias.x*0.25),-0.26+elbow_bias.y*0.20,0.30+elbow_bias.z*0.20).normalized()
 			p.hands[arm]=Vector3(support_hands[arm]).lerp(chamber_hand,chamber*mount)
 			p.hands[arm]=Vector3(p.hands[arm]).lerp(impact_hand,impact*mount)
 			gait.arm_poles[arm]=Vector3(support_poles[arm]).lerp(chamber_pole,chamber*mount).lerp(impact_pole,impact*mount).normalized()
@@ -306,7 +306,10 @@ static func aim_strike(p: Dictionary,fighter,target: Vector3) -> void:
 			p.hands[arm]=fist+(target-fist).limit_length(0.30)*weight
 			var aim_axis: Vector3=(target-Vector3(p.shoulder)).normalized()
 			if aim_axis.length_squared()>0.001:
-				p.gait.hand_axes[arm]=Vector3(p.gait.hand_axes[arm]).lerp(aim_axis,0.28*weight).normalized()
+				p.gait.hand_axes[arm]=Vector3(p.gait.hand_axes[arm]).lerp(aim_axis,0.20*weight).normalized()
+				var side: float=-1.0 if arm==0 else 1.0
+				var safe_pole:=Vector3(side*0.94,-0.16,0.30).normalized()
+				p.gait.arm_poles[arm]=Vector3(p.gait.arm_poles[arm]).lerp(safe_pole,0.24*weight).normalized()
 		return
 	var t:=clip_time(fighter)
 	var w:=smoothstep(0.18,0.45,t)*(1.0-smoothstep(0.49,0.76,t))
