@@ -49,6 +49,37 @@ func _run() -> void:
 	fighter.side=1
 	var right := Pose.targets(fighter,0.0,0.0)
 	check(Vector3(left.hands[0]).z<Vector3(left.hands[1]).z and Vector3(right.hands[1]).z<Vector3(right.hands[0]).z,"Alternating strike arms")
+	# Actual skinned rig errors, not only authored target coordinates.
+	for growth in [0.0,0.5,1.0]:
+		var shape := [growth,growth,growth,growth,growth,growth]
+		for action in [F.QUICK,F.HEAVY]:
+			for side in [-1,1]:
+				fighter.configure({})
+				fighter.begin(action)
+				fighter.side=side
+				for frame in range(31):
+					fighter.age=fighter.duration*float(frame)/30.0
+					Pose.pose(actor,fighter,shape,0.0,0.0,1.0/60.0,1.0,0.0)
+					var model=actor.anatomical_model
+					if model.loaded:
+						for e in model.last_target_errors:
+							check(float(e)<0.012,"Reach-fitted boxing hands")
+						for e in model.last_foot_errors:
+							check(float(e)<0.012,"Reach-fitted boxing feet")
+	fighter.configure({})
+	fighter.begin(F.QUICK)
+	fighter.side=1
+	fighter.age=fighter.contact
+	var straight:=Pose.targets(fighter,0.0,0.0)
+	fighter.configure({})
+	fighter.begin(F.HEAVY)
+	fighter.age=fighter.contact
+	var hook:=Pose.targets(fighter,0.0,0.0)
+	check(Vector3(straight.gait.arm_poles[1]).distance_to(Vector3(hook.gait.arm_poles[1]))>0.3,"Hook uses distinct elbow path")
+	check(absf(float(hook.twist))>absf(float(straight.twist)),"Hook has distinct body rotation")
+	var left_step:=Pose.stance(0.0,1.6,Vector3.LEFT,0.0)
+	var right_step:=Pose.stance(0.0,1.6,Vector3.RIGHT,0.0)
+	check(Vector3(left_step.ankles[0]).x<Vector3(right_step.ankles[0]).x,"Directional footwork")
 	actor.queue_free()
 	await process_frame
 	print("Combat animation tests: ",failures," failures")

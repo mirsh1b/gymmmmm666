@@ -305,6 +305,8 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 		var direction := (from.position-to.position).normalized()
 		var facing := Vector3.FORWARD.rotated(Vector3.UP,to.rotation.y).dot(direction)>0.35
 		outcome = defender.receive(attacker.attack_damage(action),action==Fighter.HEAVY,facing)
+		if outcome in ["hit","block"]:
+			CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block")
 		if outcome in ["hit","ko"]:
 			attacker.hits += 1
 			var heavy := action==Fighter.HEAVY

@@ -560,7 +560,10 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 			direction = relaxed_direction
 		# Interpolate complete hand frames rather than vectors that can cancel
 		# when the grip points in the opposite direction to the relaxed hand.
-		var relaxed_frame: Basis = basis_along(Vector3.ZERO,relaxed_direction,-x)
+		var relaxed_palm: Vector3 = -x
+		if locomotion and gait.has("hand_palms"):
+			relaxed_palm = gait["hand_palms"][i]
+		var relaxed_frame: Basis = basis_along(Vector3.ZERO,relaxed_direction,relaxed_palm)
 		var grip_frame: Basis = basis_along(Vector3.ZERO,direction,desired_palm(exercise,grip,side,direction) if exercise!=-1 else -x)
 		var hand_contact: float = 0.0 if exercise == 19 and i == 0 else contact
 		var frame: Basis = relaxed_frame.slerp(grip_frame,hand_contact)
