@@ -88,6 +88,7 @@ var slip_ex: int = -1
 var slip_grip: int = 0
 var last_grip: int = 0
 var last_mount: float = 0.0
+var bench_entry_style: int = 0
 var last_pose: Dictionary = {}
 var mount_source: Dictionary = {}
 var return_source: Dictionary = {}
@@ -858,6 +859,65 @@ func blend_targets(from: Dictionary, to: Dictionary, weight: float, turn: float 
 	out["pitch"] = [lerpf(float(from["pitch"][0]),float(to["pitch"][0]),weight),lerpf(float(from["pitch"][1]),float(to["pitch"][1]),weight)]
 	out["twist"] = lerpf(float(from["twist"]),float(to["twist"]),weight)
 	return out
+
+func bench_mount_targets(from: Dictionary,to: Dictionary,progress: float,style: int,turn: float=0.0) -> Dictionary:
+	# Four quick, reversible entry paths. The same path is played backwards
+	# when leaving the bench, so mounting and dismounting share exact endpoints.
+	var p:=clampf(progress,0.0,1.0)
+	if p<=0.00001:
+		return from
+	if p>=0.99999:
+		return to
+	var id:=posmod(style,4)
+	var mid_fraction: float=[0.42,0.46,0.38,0.52][id]
+	var split: float=[0.52,0.58,0.43,0.55][id]
+	var mid: Dictionary=blend_targets(from,to,mid_fraction)
+	var knees: Array=mid["knees"].duplicate()
+	var ankles: Array=mid["ankles"].duplicate()
+	match id:
+		0:
+			# Sit at the edge, brace lightly, then lower the shoulders and feet.
+			mid["hip"]=Vector3(mid["hip"])+Vector3(0,0.025,0.018)
+			mid["shoulder"]=Vector3(mid["shoulder"])+Vector3(0,0.015,0.010)
+			mid["head"]=Vector3(mid["head"])+Vector3(0,0.025,0.010)
+			for side in range(2):
+				knees[side]=Vector3(knees[side])+Vector3(0,-0.035,0.035)
+				ankles[side]=Vector3(ankles[side])+Vector3(0,0,0.025)
+		1:
+			# Slight side-on entry with a staggered knee and shoulder line.
+			mid["hip"]=Vector3(mid["hip"])+Vector3(-0.055,0.015,0.025)
+			mid["shoulder"]=Vector3(mid["shoulder"])+Vector3(-0.030,0.040,0.020)
+			mid["head"]=Vector3(mid["head"])+Vector3(-0.030,0.050,0.020)
+			mid["twist"]=float(mid["twist"])+0.085
+			knees[0]=Vector3(knees[0])+Vector3(-0.035,-0.055,0.045)
+			knees[1]=Vector3(knees[1])+Vector3(0.018,-0.015,-0.025)
+			ankles[0]=Vector3(ankles[0])+Vector3(-0.030,0,0.050)
+			ankles[1]=Vector3(ankles[1])+Vector3(0.015,0,-0.020)
+	2:
+			# Reach the bar and lower the upper back first; hips and feet follow.
+			mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.31)
+			mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.69)
+			mid["head"]=Vector3(from["head"]).lerp(Vector3(to["head"]),0.74)
+			for side in range(2):
+				knees[side]=Vector3(from["knees"][side]).lerp(Vector3(to["knees"][side]),0.22)
+				ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.12)
+				mid["hands"][side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.72)
+			mid["pitch"]=[0.045,0.045]
+	3:
+			# Sit first with bent knees, then roll the torso back under the bar.
+			mid["hip"]=Vector3(from["hip"]).lerp(Vector3(to["hip"]),0.62)
+			mid["shoulder"]=Vector3(from["shoulder"]).lerp(Vector3(to["shoulder"]),0.25)
+			mid["head"]=Vector3(from["head"]).lerp(Vector3(to["head"]),0.22)
+			for side in range(2):
+				knees[side]=Vector3(from["knees"][side]).lerp(Vector3(to["knees"][side]),0.68)
+				ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.35)
+				mid["hands"][side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.43)
+			mid["pitch"]=[0.02,0.02]
+	mid["knees"]=knees
+	mid["ankles"]=ankles
+	if p<=split:
+		return blend_targets(from,mid,smoothstep(0.0,split,p),turn*mid_fraction)
+	return blend_targets(mid,to,smoothstep(split,1.0,p),turn*(1.0-mid_fraction))
 
 func draw_targets(target: Dictionary, muscles: Array, ex: int, grip: int, contact: float) -> void:
 	draw_body(target["hip"],target["shoulder"],target["head"],target["knees"],target["ankles"],target["hands"],muscles,ex,grip,contact,target["pitch"],target["twist"],target.get("gait",{}))
