@@ -621,6 +621,12 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	var right: Vector3 = Vector3.RIGHT.rotated(up,twist+(PI*contact if exercise==6 else 0.0))
 	var back: Vector3 = right.cross(up).normalized()
 	right = up.cross(back).normalized()
+	if exercise==-1 and gait.has("ragdoll_right"):
+		right=Vector3(gait["ragdoll_right"]).normalized()
+		back=right.cross(up).normalized()
+		if back.length_squared()<0.001:
+			back=Vector3(gait.get("ragdoll_back",Vector3.BACK)).normalized()
+		right=up.cross(back).normalized()
 	var locomotion: bool = exercise==-1 and not gait.is_empty()
 	var stable_stride: bool = locomotion and bool(gait.get("stride_frame",false))
 	var pelvis_right: Vector3 = right
@@ -628,6 +634,9 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	if locomotion:
 		pelvis_right = Vector3.RIGHT.rotated(Vector3.UP,float(gait["pelvis_yaw"])).rotated(Vector3.BACK,float(gait["pelvis_roll"]))
 		pelvis_back = Vector3.BACK.rotated(Vector3.UP,float(gait["pelvis_yaw"]))
+		if gait.has("ragdoll_pelvis"):
+			pelvis_right=Vector3(gait["ragdoll_pelvis"]).normalized()
+			pelvis_back=pelvis_right.cross(up).normalized()
 	var wrist_goals: Array[Vector3] = []
 	var directions: Array[Vector3] = []
 	var palms: Array[Vector3] = []
@@ -720,6 +729,8 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	shoulder += correction
 	drive_bone(0,hip,shoulder,back)
 	var head_back: Vector3 = Vector3.BACK.rotated(Vector3.UP,twist*0.12+float(gait.get("head_yaw",0.0))) if locomotion else back
+	if gait.has("ragdoll_back"):
+		head_back=Vector3(gait["ragdoll_back"])
 	var head_t: Transform3D = drive_bone(1,shoulder,shoulder+head_direction*bone_length(1),head_back)
 	if is_instance_valid(head_accessories):
 		head_accessories.transform = head_t

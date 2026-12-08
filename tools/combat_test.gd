@@ -47,5 +47,20 @@ func _initialize() -> void:
 	p.set_guard(true)
 	p.stamina=5.0
 	check(p.receive(40.0,true)=="hit" and p.state==F.STAGGER,"guard break")
+	p.configure({})
+	p.health=73.0
+	check(p.receive(22.0,true)=="down" and p.state==F.DOWN,"Strong clean hit causes knockdown")
+	check(not p.begin(F.QUICK) and p.movement_factor()==0.0,"Downed fighter cannot attack or move")
+	check(p.receive(11.0,false)=="miss","Standing strike cannot hit ground state")
+	check(p.receive_finish(18.0)=="miss","Follow-up requires ground contact")
+	p.ko_landed=true
+	p.tick(0.8)
+	check(p.can_finish(),"Ground window opens")
+	check(p.receive_finish(18.0)=="ground_hit" and p.health>0.0,"One follow-up uses remaining health")
+	check(p.receive_finish(18.0)=="miss","Cannot spam ground strikes")
+	p.tick(F.DOWN_TIME)
+	check(p.state==F.GETUP,"Knockdown transitions to get-up")
+	p.tick(F.GETUP_TIME)
+	check(p.state==F.IDLE,"Fighter stands again")
 	print("Combat unit tests: ",failures," failures")
 	quit(0 if failures==0 else 1)

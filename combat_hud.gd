@@ -87,7 +87,7 @@ func _ready() -> void:
 	details = make_label(middle,"",14)
 	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	group(row,true)
-	controls = make_label(root,"WASD — движение  ·  ЛКМ — быстрый  ·  Q — сильный  ·  Shift — блок  ·  Space — уклонение  ·  B / Esc — выход",15)
+	controls = make_label(root,"WASD — движение  ·  ЛКМ — быстрый  ·  Q — сильный  ·  Shift — блок  ·  Space — уклонение  ·  F — добивание  ·  B / Esc — выход",15)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	controls.offset_top = -65
 	controls.offset_bottom = -12

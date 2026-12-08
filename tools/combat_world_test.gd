@@ -71,6 +71,30 @@ func _run() -> void:
 			g.combat.opponent.rotation.y = PI*0.5
 			g.combat.enemy.state = Fighter.IDLE
 			g.combat.enemy.guarding = false
+			g.combat.enemy.health = 73.0
+			g.combat.attack(g.combat.player,g.combat.enemy,g.athlete,g.combat.opponent,Fighter.HEAVY,true)
+			check(g.combat.enemy.state==Fighter.DOWN,"Heavy hit triggers physical knockdown")
+			var rag=g.combat.opponent.get_meta("combat_ragdoll",null)
+			check(rag!=null and rag.points.size()==15,"Physical ragdoll created from rig")
+			g.combat.ai_wait=100.0
+			for i in range(100):
+				g.combat.step(1.0/60.0)
+			check(g.combat.enemy.can_finish() and rag.landed,"Ragdoll lands and opens follow-up window")
+			for point in rag.points:
+				check(Vector3(point).is_finite() and Vector3(point).y>=0.025,"Ragdoll stays above floor")
+			check(g.combat.opponent.last_pose.head.y<0.45,"Knockdown collapses")
+			g.combat.enemy.health=10.0
+			g.combat.attack(g.combat.player,g.combat.enemy,g.athlete,g.combat.opponent,Fighter.FINISH,true)
+			# Reset the fixture for the existing standing KO regression.
+			check(g.combat.enemy.state==Fighter.KO or g.combat.ground_distance(g.athlete,g.combat.opponent)>1.05,"Follow-up resolves against a downed fighter only in reach")
+			g.combat.opponent.remove_meta("combat_ragdoll")
+			g.combat.enemy.configure({})
+			g.combat.result=""
+			g.combat.result_clock=0.0
+			g.combat.fight_audio.reset_round()
+			g.combat.opponent.walk(0.0,0.0,g.combat.enemy_profile.growth)
+			g.combat.opponent.position = g.combat.center+Vector3(0.5,0,0)
+			g.athlete.position = g.combat.center+Vector3(-0.5,0,0)
 			g.combat.enemy.health = 1.0
 			g.combat.attack(g.combat.player,g.combat.enemy,g.athlete,g.combat.opponent,Fighter.HEAVY,true)
 			check(g.combat.effects.droplets.size()>0,"KO contact creates bounded cosmetic droplets")
