@@ -274,7 +274,7 @@ func _update_camera(blend: float) -> void:
 			var allowed: float=park.camera_distance(focus,eye)
 			# Contract immediately to prevent clipping; return smoothly so
 			# crossing a doorway never causes an abrupt zoom-out.
-			if camera_clearance<0.0 or snap or locker_changed:
+			if camera_clearance<0.0 or locker_changed:
 				camera_clearance=allowed
 			elif allowed<camera_clearance:
 				camera_clearance=allowed
