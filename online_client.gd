@@ -73,6 +73,9 @@ func connect_to_world(url: String, token: String, version: String) -> void:
 	connecting = true
 	elapsed = 0.0
 
+func can_send_snapshot() -> bool:
+	return ready_online and peer.get_ready_state()==WebSocketPeer.STATE_OPEN and peer.get_current_outbound_buffered_amount()<=SNAPSHOT_BACKLOG
+
 func send(data: Dictionary) -> Error:
 	if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return ERR_CONNECTION_ERROR
@@ -173,6 +176,10 @@ func handle_packet(data: Dictionary) -> void:
 			var sequence := int(data.get("sequence",-1))
 			if epoch < npc_epoch or (epoch == npc_epoch and sequence < npc_sequence):
 				return
+			if epoch!=npc_epoch:
+				npc_social_events.clear()
+				npc_duel_actions.clear()
+				npc_duel_replies.clear()
 			npc_epoch = epoch
 			npc_sequence = sequence
 			npc_owner = str(data.get("owner",""))
