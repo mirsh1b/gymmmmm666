@@ -337,6 +337,13 @@ def _clean_motion_base(value: object) -> dict:
         v = value.get(key)
         if number(v, low, high) and (key != "height_cm" or valid_height(v)):
             result[key] = int(v) if key in ("walk_style", "run_style", "equipment_entry_style", "bench_entry_style", "height_cm") else v
+    # Replicate a normalized local travel vector so remote peers animate
+    # backpedals and side-steps instead of assuming every stride is forward.
+    direction = value.get("gait_direction")
+    if isinstance(direction, list) and len(direction) == 2 and all(number(v, -1, 1) for v in direction):
+        magnitude = math.hypot(float(direction[0]), float(direction[1]))
+        if 0.001 <= magnitude <= math.sqrt(2.0):
+            result["gait_direction"] = [float(direction[0]) / magnitude, float(direction[1]) / magnitude]
     return result
 
 
