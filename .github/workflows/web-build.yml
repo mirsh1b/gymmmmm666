@@ -84,6 +84,11 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_animation_test.gd 2>&1 | tee /tmp/combat-animation.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/combat-animation.log; then exit 1; fi
+      - name: Test bundled motion capture and retargeted rig
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_mocap_test.gd 2>&1 | tee /tmp/mocap.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/mocap.log; then exit 1; fi
       - name: Test league persistence
         run: |
           set -o pipefail
