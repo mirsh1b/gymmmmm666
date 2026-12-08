@@ -12,6 +12,7 @@ var growth: Array = [0.0,0.0,0.0,0.0,0.0,0.0]
 var sprint_only: bool = false
 var native_motion: bool=false
 var exercise_only: bool=false
+var mount_review_only: bool=false
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -76,6 +77,8 @@ func _run() -> void:
 			sprint_only=true
 		if arg=="--exercise-only":
 			exercise_only=true
+		if arg=="--mount-review":
+			mount_review_only=true
 		if arg=="--native-motion":
 			native_motion=true
 			sprint_only=true
@@ -123,6 +126,10 @@ func _run() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 3.65
 	camera.current = true
+	if mount_review_only:
+		await mount_review()
+		quit(0)
+		return
 	if exercise_only:
 		await exercise_review()
 		quit(0)
@@ -316,6 +323,39 @@ func _run() -> void:
 				await capture(label+"fall_%02d"%frame)
 	print("Animation review frames saved: ",output)
 	quit(0)
+
+
+# Review every entry style from the actual skinned rig. Captures both mounting
+# and the exact reverse path used by the dismount controller.
+func mount_review() -> void:
+	root.size=Vector2i(512,512)
+	growth=[0.72,0.72,0.72,0.72,0.72,0.72]
+	athlete.anatomical_model.apply_skin_quality(3,true)
+	var labels: Dictionary={0:"pullup",5:"dips",6:"bench"}
+	for ex in [0,5,6]:
+		for style in range(4):
+			athlete.position=Vector3.ZERO
+			athlete.rotation=Vector3.ZERO
+			athlete.walk(0.0,0.0,growth)
+			apparatus(ex)
+			if ex==6:
+				athlete.bench_entry_style=style
+			else:
+				athlete.equipment_entry_style=style
+			camera.size=3.35 if ex==0 else (2.65 if ex==5 else 2.55)
+			camera.position=Vector3(3.65,1.85,-3.0) if ex!=6 else Vector3(3.25,1.65,-2.65)
+			camera.look_at(Vector3(0,1.55,0.20) if ex==0 else (Vector3(0,0.95,0.18) if ex==5 else Vector3(0,0.82,0.24)))
+			for frame in range(37):
+				var progress:=float(frame)/36.0
+				athlete.pose(ex,0.0,0.0,1.0,60.0 if ex==6 else 0.0,growth,0,false,progress,1.0/60.0,ex)
+				if frame in [0,9,18,27,36]:
+					await capture("mount_%s_s%d_%02d"%[labels[ex],style,frame])
+			for frame in range(1,37):
+				var progress:=1.0-float(frame)/36.0
+				athlete.pose(ex,0.0,0.0,1.0,60.0 if ex==6 else 0.0,growth,0,false,progress,1.0/60.0,ex)
+				if frame in [9,18,27,36]:
+					await capture("mount_%s_s%d_exit_%02d"%[labels[ex],style,frame])
+	print("Equipment mount/dismount review complete: 3 apparatuses x 4 styles")
 
 # Native visual samples of a complete ascent and eccentric return, not
 # isolated static targets. The underlying real mesh and weights are rendered.
