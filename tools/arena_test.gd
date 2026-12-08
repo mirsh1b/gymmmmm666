@@ -99,7 +99,18 @@ func _run() -> void:
 	FaceDamage.apply_contact(bout.actors[0],{"zone":"head","guard":true,"point":bout.actors[0].global_position+Vector3.UP*1.65},22.0,"block")
 	check(model.face_damage==untouched,"Blocks do not create face marks")
 	FaceDamage.apply_contact(bout.actors[0],{"zone":"head","point":bout.actors[0].global_position+Vector3.UP*1.65},22.0,"ko")
-	check(FaceDamage.severity(model.face_damage)>=0.66,"Head knockout leaves persistent visible marks")
+	check(FaceDamage.severity(model.face_damage)>=0.90,"Head knockout leaves persistent visible marks")
+	var one: Array=FaceDamage.hit([],0,22.0,"hit")
+	var two: Array=FaceDamage.hit(one,0,22.0,"hit")
+	check(float(two[0])>float(one[0]) and float(two[4])>float(one[4]),"Repeated facial hits accumulate independently")
+	var saturated: Array=two
+	for impact in range(20):
+		saturated=FaceDamage.hit(saturated,0,100.0,"hit")
+	check(FaceDamage.severity(saturated)<=1.0,"Visual damage stays capped")
+	var bruises: Array=model.face_damage.duplicate()
+	model.set_injury_blood_visible(false)
+	check(model.material_slots[0].get_shader_parameter("injury_blood_visible")==false and model.face_damage==bruises,"Blood toggle preserves injury state")
+	model.set_injury_blood_visible(true)
 	check(bout.frame()[0].size()==10 and bout.frame()[0][9]==model.face_damage,"Arena wire carries injuries")
 	check(FaceDamage.severity(FaceDamage.recover(model.face_damage,30.0))<FaceDamage.severity(model.face_damage),"Injuries heal gradually")
 	# Complete the actual simulation rather than injecting a winner.

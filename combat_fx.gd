@@ -37,7 +37,10 @@ func material(c: Color) -> StandardMaterial3D:
 
 func add_drop(point: Vector3, velocity: Vector3, size: float, is_blood: bool) -> void:
 	if droplets.size()>=MAX_DROPS:
-		return
+		# Recycle the oldest visual particle so a new impact is never silent.
+		var oldest: Dictionary=droplets.pop_front()
+		oldest.node.hide()
+		oldest.node.queue_free()
 	var node := MeshInstance3D.new()
 	node.mesh = drop_mesh
 	node.material_override = red if is_blood else dust
@@ -64,7 +67,7 @@ func set_blood(value: bool) -> void:
 func hit(point: Vector3, direction: Vector3, heavy: bool, knockout: bool) -> void:
 	if not enabled:
 		return
-	var n := 15 if knockout else (9 if heavy else 4)
+	var n := 20 if knockout else (12 if heavy else 4)
 	for i in range(n):
 		var velocity := direction*rng.randf_range(0.75,2.1)+Vector3(rng.randf_range(-0.65,0.65),rng.randf_range(0.15,1.10),rng.randf_range(-0.65,0.65))
 		add_drop(point,velocity,rng.randf_range(0.013,0.028)*(1.2 if knockout else 1.0),true)
@@ -73,7 +76,7 @@ func finish_burst(point: Vector3,knockout: bool) -> void:
 	if not enabled:
 		return
 	# Dense stylized bursts reuse the existing bounded effect budget.
-	var count: int=22 if knockout else 15
+	var count: int=24 if knockout else 16
 	for i in range(count):
 		var angle: float=rng.randf_range(0.0,TAU)
 		var velocity:=Vector3(cos(angle)*rng.randf_range(0.5,1.8),rng.randf_range(0.35,1.5),sin(angle)*rng.randf_range(0.5,1.8))

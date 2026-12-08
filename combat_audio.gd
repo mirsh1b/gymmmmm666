@@ -74,7 +74,10 @@ static func make_sample(kind: String, variant: int) -> AudioStreamWAV:
 				var crack := (high*0.48+band*0.70)*exp(-t*(115.0/weight))
 				var slap := band*0.46*exp(-absf(t-0.012)*82.0)
 				var tail := (slow*0.55+mid*0.22)*exp(-t*22.0)
-				sample = low*0.57+crack+slap+tail
+				sample = low*(0.57 if kind=="quick" else 0.83)+crack+slap+tail
+				if kind!="quick":
+					var impact_body := sin(TAU*62.0*variant_pitch*t)*0.24*exp(-t*32.0)
+					sample+=impact_body
 				if kind=="ko":
 					sample += sin(TAU*48.0*t)*0.17*exp(-t*15.0)
 			"guard":

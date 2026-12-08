@@ -2,9 +2,19 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from host import World, ARENA_LEASE
+from host import World, ARENA_LEASE, valid_height, clean_motion, valid_save
 
 class ArenaTest(unittest.TestCase):
+    def test_height_validation(self):
+        for value in (167, 178, 195):
+            self.assertTrue(valid_height(value))
+            self.assertEqual(clean_motion({"height_cm":value})["height_cm"],value)
+            self.assertTrue(valid_save({"strength":[30]*6,"endurance":[30]*6,"height_cm":value}))
+        for value in (166, 196, 170.5, None, "180", float("nan"), True):
+            self.assertFalse(valid_height(value))
+            self.assertNotIn("height_cm",clean_motion({"height_cm":value}))
+            self.assertFalse(valid_save({"strength":[30]*6,"endurance":[30]*6,"height_cm":value}))
+
     def test_capacity_identity_frames_and_expiry(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
@@ -27,6 +37,13 @@ class ArenaTest(unittest.TestCase):
                 frame[1][5]=[0.2]*size
                 self.assertTrue(w.arena_frame("guest",data,now))
                 self.assertEqual(w.arena_packet()["slots"][1]["frame"][0][5],[0.1]*size)
+            frame[0].append([0.2]*8)
+            frame[1].append([0.7]*8)
+            self.assertTrue(w.arena_frame("guest",data,now))
+            self.assertEqual(w.arena_packet()["slots"][1]["frame"][1][9],[0.7]*8)
+            frame[1][9]=[1.1]*8
+            self.assertFalse(w.arena_frame("guest",data,now))
+            frame[1][9]=[0.7]*8
             frame[0][5]=[0]*62
             self.assertFalse(w.arena_frame("guest",data,now))
             self.assertFalse(w.arena_release("host",1,s["token"]))

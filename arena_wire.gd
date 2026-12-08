@@ -24,7 +24,7 @@ static func pack(actor: Node3D,id: int,fighter,profile: Dictionary) -> Array:
 			for channel in ["ragdoll_right","ragdoll_pelvis","ragdoll_back"]:
 				var q: Vector3=g[channel]
 				pose.append_array([q.x,q.y,q.z])
-	return [id,actor.global_position.x,actor.global_position.z,wrapf(actor.global_rotation.y,-PI,PI),clampf(fighter.health/maxf(1.0,fighter.max_health),0.0,1.0),pose,profile.get("growth",[0,0,0,0,0,0]),int(profile.get("hair",0)),profile.get("outfit",[0,0,0,0]),actor.anatomical_model.face_damage.duplicate()]
+	return [id,actor.global_position.x,actor.global_position.z,wrapf(actor.global_rotation.y,-PI,PI),clampf(fighter.health/maxf(1.0,fighter.max_health),0.0,1.0),pose,profile.get("growth",[0,0,0,0,0,0]),int(profile.get("hair",0)),profile.get("outfit",[0,0,0,0]),actor.anatomical_model.face_damage.duplicate(),int(actor.height_cm)]
 static func vector(a: Array,i: int) -> Vector3:
 	return Vector3(float(a[i]),float(a[i+1]),float(a[i+2]))
 static func unpack(a: Array) -> Dictionary:

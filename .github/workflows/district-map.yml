@@ -3,7 +3,7 @@ on:
   push:
     branches: ['mapping/**']
   pull_request:
-    paths: ['game.gd', 'npc_info.gd', 'tools/startup_test.gd', 'district_map.gd', 'district_population.gd', 'npc_crowd.gd', 'online_client.gd', 'tools/district_population_test.gd', 'npc_life.gd', 'npc_origins.gd', 'npc_dialogue.gd', 'npc_info.gd', 'tools/npc_origins_test.gd', 'npc_social.gd', 'remote_athlete.gd', 'tools/npc_life_test.gd', 'workout_park.gd', 'tools/park_test.gd', 'online/**', '.github/workflows/district-map.yml']
+    paths: ['game.gd', 'tools/startup_test.gd', 'district_map.gd', 'district_population.gd', 'npc_crowd.gd', 'online_client.gd', 'tools/district_population_test.gd', 'npc_life.gd', 'npc_origins.gd', 'npc_dialogue.gd', 'npc_info.gd', 'tools/npc_origins_test.gd', 'npc_social.gd', 'remote_athlete.gd', 'tools/npc_life_test.gd', 'workout_park.gd', 'tools/park_test.gd', 'online/**', '.github/workflows/district-map.yml']
 permissions:
   contents: read
 jobs:
@@ -22,7 +22,8 @@ jobs:
         run: |
           set -o pipefail
           Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
+          Godot_v4.4.1-stable_linux.x86_64 --headless --path . --check-only --script res://game.gd 2>&1 | tee /tmp/game-parse.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log /tmp/game-parse.log; then exit 1; fi
           Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/park_test.gd 2>&1 | tee /tmp/park.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/park.log; then exit 1; fi
       - name: Verify unchanged exercise stations and NPCs

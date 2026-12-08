@@ -3,6 +3,7 @@ extends RefCounted
 const DEFAULT_DIR = "user://workout_saves"
 const LEGACY_PATH = "user://workout_save.json"
 const SLOT_COUNT = 3
+const Genetics = preload("res://genetics.gd")
 var directory: String
 var legacy: String
 
@@ -47,6 +48,8 @@ func read_document(path: String) -> Dictionary:
 		for value in values:
 			if not (value is float or value is int) or not is_finite(float(value)) or float(value) <= 0.0:
 				return {}
+	if data.has("height_cm") and not Genetics.valid(data.height_cm):
+		return {}
 	# Optional arrays from a damaged save must not crash the game on load.
 	for key in ["fatigue", "growth", "recent_dose"]:
 		if data.has(key):

@@ -56,11 +56,18 @@ void fragment() {
 			bark=noise2(p*17.0+world_pos.y*vec2(0.34,0.55));
 		}
 		base*=0.77+0.36*bark;
+		if (detail>0.5) {
+			float ridge=noise2(p*35.0+world_pos.y*vec2(0.7,0.35));
+			base*=0.87+0.25*ridge;
+		}
 	} else if (kind==3) {
 		vec2 uv=vec2(world_pos.x+world_pos.z,world_pos.y);
 		float panels=abs(fract(uv.y/2.65)-0.5);
 		float joint=smoothstep(0.482,0.499,panels);
-		base*=0.90+0.20*variation-joint*0.12;
+		float footprint=max(length(dFdx(world_pos)),length(dFdy(world_pos)));
+		float grain=mix(0.5,noise2(uv*42.0),detail*(1.0-smoothstep(0.015,0.07,footprint)));
+		float streak=noise2(vec2(uv.x*3.6,uv.y*0.28));
+		base*=0.86+0.19*variation+0.10*streak+0.13*(grain-0.5)-joint*0.12;
 		rough=0.83;
 	} else if (kind==4) {
 		float gradient=clamp(local_pos.y+0.5,0.0,1.0);
@@ -90,7 +97,7 @@ void fragment() {
 		if (weather>0.5 && weather<1.5) {
 			float puddle=smoothstep(0.5,0.74,noise2(p*1.2));
 			base*=mix(0.68,0.46,puddle);
-			rough=mix(0.63,0.20,puddle);
+			rough=mix(0.63,0.12,puddle);
 			spec=0.48;
 		} else if (weather>1.5) {
 			base=mix(base,vec3(0.85,0.89,0.94),0.68+0.22*variation);

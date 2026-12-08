@@ -1647,8 +1647,14 @@ func _input(event: InputEvent) -> void:
 			yard.reset_camera()
 			get_viewport().set_input_as_handled()
 			return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_TAB and not mounted and not wardrobe_open:
+		set_world_menu(not world_menu_open)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		if wardrobe_open:
+		if world_menu_open:
+			set_world_menu(false)
+		elif wardrobe_open:
 			close_wardrobe(false)
 		elif record_book.visible:
 			record_book.hide()
@@ -1913,20 +1919,20 @@ func modal_ui_open() -> bool:
 
 # One visibility owner for the world HUD. Modal screens must never leak world
 # controls or steal clicks from a dialogue, journal, or settings screen.
-func set_world_menu(open: bool) -> void:
-	world_menu_open=open
-	world_menu.visible=open
-	world_menu_toggle.text="Закрыть меню  ×" if open else "Меню действий  ≡"
+func set_world_menu(expanded: bool) -> void:
+	world_menu_open=expanded
+	world_menu.visible=expanded
+	world_menu_toggle.text="Закрыть меню  ×" if expanded else "Меню действий  ≡"
 
 func world_layout() -> void:
-	var free := not mounted and death_time<=0.0 and watch_id<0
+	var roaming_mode: bool = not mounted and death_time<=0.0 and watch_id<0
 	# Keep the middle of the screen empty. Training controls keep their own layout.
 	var dock: Control=bottom_panel.get_parent() as Control
 	dock.offset_left=-310.0 if mounted else -210.0
 	dock.offset_right=310.0 if mounted else 210.0
-	if not free and world_menu_open:
+	if not roaming_mode and world_menu_open:
 		set_world_menu(false)
-	if free:
+	if roaming_mode:
 		if bottom_panel.get_theme_stylebox("panel")!=world_surface:
 			bottom_panel.add_theme_stylebox_override("panel",world_surface)
 	else:
@@ -2172,6 +2178,7 @@ func build_hud() -> void:
 	hud_tools.custom_minimum_size.x=168
 	hud_tools.add_theme_stylebox_override("panel",world_surface)
 	world_menu_toggle=button(tool_content,"Меню действий  ≡",func(): set_world_menu(not world_menu_open))
+	world_menu_toggle.tooltip_text="Tab — меню действий; Esc — закрыть"
 	world_menu=VBoxContainer.new()
 	tool_content.add_child(world_menu)
 	world_menu.custom_minimum_size.x=270
@@ -2266,10 +2273,11 @@ func sync_graphics_ui() -> void:
 			"skin": selected = w.skin_detail
 			"shadows": selected = w.shadow_quality
 			"aa": selected = w.aa_quality
+			"effects": selected = w.effects_quality
 			"scale": selected = w.scale_index
 			"veins": selected = int(w.show_veins)
 		(graphics_options[key] as OptionButton).select(selected)
-	graphics_info.text = "Рендер: "+("Forward+ · AO доступно" if RenderingServer.get_current_rendering_method()=="forward_plus" else "Compatibility · веб и ПК") + " · %d%% 3D" % roundi(float(w.SCALE_VALUES[w.scale_index])*100.0)
+	graphics_info.text = "Рендер: "+("Forward+ · ПК" if w.native_advanced else "Compatibility · резерв / веб") + " · %d%% 3D · %d FPS" % [roundi(float(w.SCALE_VALUES[w.scale_index])*100.0),Engine.get_frames_per_second()]
 
 func build_visual_settings(root: Control) -> void:
 	visual_settings = ColorRect.new()
@@ -2320,7 +2328,14 @@ func build_visual_settings(root: Control) -> void:
 	add_graphics_option(options,"Рельеф тела","skin",["Без деталей","Базовый","Рельеф + нормали","Максимум + микрокожа"])
 	add_graphics_option(options,"Сосудистость","veins",["Выключена","Включена"])
 	add_graphics_option(options,"Тени","shadows",["Выкл.","Средние","Высокие","Ультра"])
-	add_graphics_option(options,"Сглаживание","aa",["Выкл.","MSAA 2×","MSAA 4×"])
+	add_graphics_option(options,"Сглаживание","aa",["Выкл.","MSAA 2×","MSAA 4×","TAA · ПК","MSAA 8× · ПК"])
+	add_graphics_option(options,"Освещение и отражения","effects",["Базовое","Контактные тени","HDR + AO","Ультра · SSIL / SSR"])
+	if not yard.weather.native_advanced:
+		(graphics_options["aa"] as OptionButton).set_item_disabled(3,true)
+		(graphics_options["aa"] as OptionButton).set_item_disabled(4,true)
+		for index in range(1,4):
+			(graphics_options["effects"] as OptionButton).set_item_disabled(index,true)
+		label(options,"Расширенное освещение доступно в Forward+ на ПК.",12)
 	add_graphics_option(options,"Разрешение 3D","scale",["75%","85%","100%","115%"])
 	label(options,"ВРЕМЯ СУТОК · локальное",14)
 	time_select=OptionButton.new()
@@ -2545,7 +2560,7 @@ func refresh_hud() -> void:
 	if world_action.visible:
 		world_action.disabled=all_occupied_stations().has(near)
 		world_action.text="Занято" if world_action.disabled else "Занять [E]"
-	var contextual:=resting or toast_time>0.0 or preview_stage>=0 or locker_near() or scale_active or near>=0
+	var contextual: bool=resting or toast_time>0.0 or preview_stage>=0 or locker_near() or scale_active or near>=0 or returning_to_menu
 	status.visible=not roaming or contextual
 	if roaming and contextual and near>=0 and not (resting or toast_time>0.0 or preview_stage>=0 or locker_near() or scale_active):
 		status.text=nearby_station_hint(near).get_slice(" · ",0)
@@ -2571,7 +2586,8 @@ func refresh_hud() -> void:
 	if is_instance_valid(online_label):
 		online_label.visible=mounted or watch_id>=0 or death_time>0.0
 	hud_tools.visible = not modal_ui_open() and death_time <= 0.0 and watch_id < 0
-	goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
+	if mounted:
+		goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
 	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [50+25*preview_stage,body_mass()]) if preview_stage >= 0 else ("%d см  /  %.1f кг\nПадения: %d" % [height_cm,body_mass(), deaths])
 	preview_button.text = "Следующая стадия [F2]" if preview_stage >= 0 else "Осмотр 50 / 75 / 100 кг [F2]"
 	wardrobe_panel.visible = wardrobe_open
@@ -2602,7 +2618,7 @@ func refresh_hud() -> void:
 	var in_duel := str(npc_crowd.duel.get("phase",""))=="player"
 	minus.disabled = in_duel or exercise >= 7 or not weight_available() or mass <= (20.0 if exercise == 6 else 0.0)
 	plus.disabled = in_duel or exercise >= 7 or not weight_available() or mass >= Balance.max_weight(exercise)
-	if exercise == 6:
+	if mounted and exercise == 6:
 		goal.text = "Максимум ≈ %.0f кг\nЦель: 200 кг · %.1f мин" % [bench_limit(), total_training / 60.0]
 	front_select.disabled=in_duel
 	muscle_up_select.disabled=in_duel
@@ -2613,6 +2629,9 @@ func refresh_hud() -> void:
 	for i in range(Balance.EXERCISE_COUNT):
 		exercise_buttons[i].visible = i in station_options() and i not in Balance.FRONT_VARIANTS and i not in Balance.MUSCLE_UPS
 		exercise_buttons[i].disabled = i == exercise or in_duel
+	if not scale_active or mounted:
+		sync_hud_visibility()
+		return
 	for i in range(6):
 		stats[i].text = "%s  %d/%d · %d%%" % [MUSCLES[i], roundi(float(strength[i])), roundi(float(endurance[i])), roundi(float(growth[i]) * 100.0)]
 		bars[i].value = float(fatigue[i])
