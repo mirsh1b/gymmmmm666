@@ -15,6 +15,7 @@ func _ready() -> void:
 	add_option("Чувствительность мыши","sensitivity",["45%","70%","100%","135%","180%","240%"])
 	add_option("Угол обзора камеры","fov",["48°","52°","60°","68°","76°"])
 	add_option("Инверсия по вертикали","invert",["Обычная","Инверсия"])
+	add_option("Размер текста HUD","hud_text",["85%","100%","110%"])
 	var row:=HBoxContainer.new()
 	add_child(row)
 	var title:=Label.new()

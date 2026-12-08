@@ -67,6 +67,14 @@ func test_ui_layout(game: Node) -> void:
 		for i in range(3):
 			await process_frame
 		check(game.record_book.visible and not game.bottom_panel.visible,"Journal must exclusively own modal input")
+		game.record_book.select_page(1)
+		game.record_book.search.grab_focus()
+		var letter:=InputEventKey.new()
+		letter.physical_keycode=KEY_J
+		letter.pressed=true
+		game._input(letter)
+		check(game.record_book.visible,"Typing in journal search must not close journal")
+		game.record_book.search.release_focus()
 		game.toggle_record_book()
 		game.toggle_tree()
 		for i in range(3):
@@ -80,6 +88,7 @@ func test_ui_layout(game: Node) -> void:
 		game.net_walk_speed=5.0
 		game.toggle_visual_settings()
 		check(game.visual_settings.visible and not game.hud_tools.visible,"Settings must hide world controls")
+		check(not is_instance_valid(game.walk_style_preview),"Settings does not eagerly construct 3D preview")
 		check(game.net_walk_speed==0.0 and game.yard.camera_input_blocked,"Modal stops locomotion and blocks orbit")
 		var zoom_before: float=game.yard.zoom
 		var wheel:=InputEventMouseButton.new()

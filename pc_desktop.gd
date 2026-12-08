@@ -6,7 +6,8 @@ const FPS=[0,60,120,144,165,240]
 const RESOLUTIONS=[Vector2i(1280,720),Vector2i(1600,900),Vector2i(1920,1080),Vector2i(2560,1440),Vector2i(3840,2160)]
 const SENSITIVITY=[0.45,0.70,1.0,1.35,1.8,2.4]
 const FOV=[48.0,52.0,60.0,68.0,76.0]
-const DEFAULTS={"window":0,"vsync":0,"fps":0,"resolution":2,"sensitivity":2,"fov":1,"invert":0,"volume":100}
+const HUD_TEXT=[0.85,1.0,1.10]
+const DEFAULTS={"window":0,"vsync":0,"fps":0,"resolution":2,"sensitivity":2,"fov":1,"invert":0,"volume":100,"hud_text":1}
 static func native_display() -> bool:
 	return not OS.has_feature("web") and DisplayServer.get_name()!="headless"
 
@@ -24,6 +25,7 @@ static func clean(raw: Dictionary) -> Dictionary:
 			"sensitivity": upper=SENSITIVITY.size()-1
 			"fov": upper=FOV.size()-1
 			"volume": upper=100
+			"hud_text": upper=HUD_TEXT.size()-1
 		result[key]=clampi(int(value),0,upper)
 	return result
 

@@ -1,4 +1,5 @@
 extends CanvasLayer
+const UI=preload("res://ui_motion.gd")
 var root: Control
 var player_name: Label
 var enemy_name: Label
@@ -100,6 +101,10 @@ func _ready() -> void:
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hide()
+
+func apply_text_scale(factor: float) -> void:
+	if is_instance_valid(root):
+		UI.scale_text(root,factor)
 
 func set_mode(mode: String, stage: String, title: String) -> void:
 	mode_title.text = ("ТУРНИР · "+stage.to_upper()) if mode=="cup" else ("РЕЙТИНГ · "+title.to_upper()) if mode=="ranked" else "ЛИЧНЫЙ СПАРРИНГ"

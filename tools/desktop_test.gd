@@ -31,7 +31,8 @@ func _run() -> void:
 		check(Invite.parse_link(link).is_empty(),"Reject unsafe or malformed invitation")
 	var panel:=SettingsPanel.new()
 	root.add_child(panel)
-	check(panel.fields.size()==7,"All native controls exist")
+	check(panel.fields.size()==8 and panel.fields.has("hud_text"),"All native controls exist")
+	check(PC.clean({"hud_text":99}).hud_text==2 and PC.clean({}).hud_text==1,"HUD text preference clamps and migrates")
 	panel.queue_free()
 	await process_frame
 	print("PC settings and invitations failures=",failures)
