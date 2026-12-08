@@ -229,8 +229,11 @@ def write_update_status(root, status, tag="", detail=""):
                "updated_at_utc": __import__("time").strftime("%Y-%m-%dT%H:%M:%SZ", __import__("time").gmtime())}
     target = root / "launcher-update-status.json"
     temporary = target.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.replace(target)
+    try:
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary.replace(target)
+    except OSError as error:
+        print(f"Warning: could not persist launcher update status: {error}", flush=True)
 
 
 def launch(root):

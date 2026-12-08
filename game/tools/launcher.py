@@ -70,8 +70,11 @@ def write_health(root: Path, status: str, game_pid: int = 0, log_path: Path | No
     }
     target = root / "launcher-health.json"
     temporary = target.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.replace(target)
+    try:
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary.replace(target)
+    except OSError:
+        pass
 
 
 def self_test(root: Path) -> int:
