@@ -31,7 +31,7 @@ static func remote_station(snapshot: Array) -> int:
 	if snapshot.size() != 19 or int(snapshot[4]) != 1:
 		return -1
 	var ex := int(snapshot[5])
-	var kind := 0 if ex in [0,2,3,4,7,8,9] else ex if ex in [5,6] else -1
+	var kind := 0 if ex in [0,2,3,4,7,8,9,10,11,12,13] else ex if ex in [5,6] else -1
 	if kind < 0:
 		return -1
 	return nearest(Vector3(float(snapshot[0]),0,float(snapshot[2])),kind)

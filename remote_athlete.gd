@@ -77,8 +77,8 @@ func _process(dt: float) -> void:
 		if airborne >= 0.0:
 			actor.airborne_pose(airborne, muscles,ex==8)
 		else:
-			var pose_ex := 0 if ex >= 7 else ex
-			var h := height_value if ex < 7 else (height_value * 0.4 if ex != 9 else 0.0)
+			var pose_ex := 0 if ex in [7,8,9] else ex
+			var h := height_value * 0.4 if ex in [7,8] else (0.0 if ex == 9 else height_value)
 			actor.pose(pose_ex, h, float(snapshot[7]), float(snapshot[8]), float(snapshot[9]), muscles, int(snapshot[10]), bool(int(snapshot[11])), blend_value)
 	else:
 		actor.walk(dt, speed_value, muscles)

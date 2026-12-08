@@ -39,6 +39,12 @@ static func dose_decay(current: float, dt: float) -> float:
 	# Recover adaptation capacity gradually during play, not by reload.
 	return maxf(0.0, current - dt * 0.075)
 
+# Stable IDs preserve old saves and multiplayer.
+const EXERCISE_COUNT = 17
+const FRONT_VARIANTS = [10, 11, 12, 13, 4]
+const FLOOR_STATICS = [14, 15, 16]
+const STATICS = [3, 4, 10, 11, 12, 13, 14, 15, 16]
+
 # Exercise-specific skill: 100 clean reps, 200 seconds of holds, or 20 tricks.
 static func mastery_gain(exercise: int) -> float:
 	return 5.0 if exercise in [7, 8] else 1.0

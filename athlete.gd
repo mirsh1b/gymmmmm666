@@ -1,6 +1,7 @@
 extends Node3D
 
 const BodyModel = preload("res://body_model.gd")
+const Balance = preload("res://training_balance.gd")
 var anatomical_model: BodyModel
 # A layered procedural character. All dimensions in metres.
 var parts: Dictionary = {}
@@ -449,7 +450,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		ankle = knee + Vector3(0, -0.42, 0.02)
 		head = shoulder + Vector3(0, 0.22, 0)
 		hand_width = 0.32
-	elif exercise == 3 or exercise == 4:
+	elif exercise == 3 or exercise in Balance.FRONT_VARIANTS:
 		# L-sit rotates the legs; front lever rotates the straight body.
 		var quality: float = clampf(form,0.0,1.0)
 		var angle: float = p*PI*0.5*quality
@@ -463,6 +464,41 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		knee = hip+axis*links.x+Vector3(0,0.0,-0.012)
 		ankle = hip+axis*(links.x+links.y-knee_bend)
 		head = shoulder-torso_axis*0.275
+	elif exercise in Balance.FLOOR_STATICS:
+		hand = Vector3(0,0.052,0)
+		hand_width = 0.25
+		var links: Vector2 = hold_leg_lengths(muscles)
+		var reach: float = 0.526
+		var width: float = 0.192
+		var palm: float = 0.153
+		if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+			reach = anatomical_model.bone_length(2)+anatomical_model.bone_length(3)-0.002
+			width = absf(anatomical_model.rest_a[2].x)
+			palm = anatomical_model.bone_length(4)
+		var q: float = smoothstep(0.0,1.0,p)
+		var wrist: Vector3 = hand-Vector3(0,-0.26,-0.97).normalized()*palm*0.52
+		var shoulder_z: float = lerpf(-0.09,-0.20,q) if exercise != 16 else lerpf(-0.09,wrist.z,q)
+		var sy: float = wrist.y+sqrt(maxf(0.0,reach*reach-pow(hand_width-width,2.0)-pow(shoulder_z-wrist.z,2.0)))
+		shoulder = Vector3(0,sy,shoulder_z)
+		var angle: float = lerpf(-0.36,0.0 if exercise != 16 else PI*0.5,q)
+		angle -= (1.0-clampf(form,0.0,1.0))*0.45*q
+		var axis := Vector3(0,sin(angle),cos(angle))
+		hip = shoulder+axis*0.475486
+		head = shoulder-axis*0.275
+		knee = hip+axis*links.x
+		ankle = hip+axis*(links.x+links.y-0.003)
+		if exercise == 14:
+			var thigh: Vector3 = axis.rotated(Vector3.RIGHT, q*2.15)
+			var shin: Vector3 = axis.rotated(Vector3.RIGHT,-q*0.25)
+			knee = hip+thigh*links.x
+			ankle = knee+shin*links.y
+		if exercise == 16:
+			var start_knee := Vector3(0,0.23,0.58)
+			var start_ankle := Vector3(0,0.075,0.70)
+			knee = start_knee.lerp(knee,q)
+			ankle = start_ankle.lerp(ankle,q)
+		else:
+			ankle.y = maxf(0.075,ankle.y)
 	elif exercise == 5:
 		# Hands stay on the actual 1.20m rails; shoulder leads the descent.
 		var q: float = smoothstep(0.0,1.0,p)
@@ -508,7 +544,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		hand = Vector3(0,lerpf(bottom_y,top_y,q),bar_z)
 		if failed:
 			hand.y -= 0.025*(1.0-q)
-	if exercise in [0,2,3,4,5]:
+	if exercise in [0,2,3,4,5,10,11,12,13]:
 		var fixed_hip: Vector3 = shoulder-(shoulder-hip).normalized()*0.475486
 		var shift: Vector3 = fixed_hip-hip
 		knee += shift
@@ -526,8 +562,27 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		var offset := Vector3(sign_x*0.112,0,0)
 		if exercise==6:
 			offset.x *= 1.7
-		knees.append(knee+offset)
-		ankles.append(ankle+offset)
+		if exercise in [10,11,12,13]:
+			var links: Vector2 = hold_leg_lengths(muscles)
+			var axis: Vector3 = (hip-shoulder).normalized()
+			var front: Vector3 = Vector3(0,-axis.z,axis.y)
+			var bend: float = smoothstep(0.0,1.0,p)
+			var thigh: Vector3 = axis
+			var shin: Vector3 = axis
+			if exercise == 10 or exercise == 11 or (exercise == 12 and side == 1):
+				var tuck_angle: float = 2.25 if exercise == 10 or exercise == 12 else 1.50
+				thigh = (axis*cos(tuck_angle*bend)+front*sin(tuck_angle*bend)).normalized()
+				shin = (axis*cos(0.55*bend)-front*sin(0.55*bend)).normalized()
+			elif exercise == 13:
+				var spread: float = 0.65*bend
+				thigh = (axis*cos(spread)+Vector3.RIGHT*sign_x*sin(spread)).normalized()
+				shin = thigh
+			var k: Vector3 = hip+offset+thigh*links.x
+			knees.append(k)
+			ankles.append(k+shin*(links.y-0.003))
+		else:
+			knees.append(knee+offset)
+			ankles.append(ankle+offset)
 		hands.append(hand+Vector3(sign_x*hand_width,0,0))
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":0.0}
 	if mount<1.0:

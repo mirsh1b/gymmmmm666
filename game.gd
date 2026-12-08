@@ -17,7 +17,7 @@ const SaveSlots = preload("res://save_slots.gd")
 const PASSIVE_RECOVERY = 1.5
 const REST_RECOVERY = 5.0
 const CONTROL_INTERVAL = 0.65
-const NAMES = ["Подтягивания", "Отжимания", "Выход силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис"]
+const NAMES = ["Подтягивания", "Отжимания", "Выход силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках"]
 const GRIPS = ["Обычный", "Широкий", "На бицепс"]
 const Stations = preload("res://station_layout.gd")
 const MUSCLES = ["Спина", "Грудь", "Плечи", "Сгибатели рук", "Трицепсы", "Кор"]
@@ -31,7 +31,14 @@ const HINTS = [
 	"Пробел — жми штангу. Отпусти для опускания. Не хватит силы — штанга упадёт на грудь!",
 	"Пробел — раскачка. Shift на достаточном разгоне — отпустить турник. Shift в конце вращения — поймать.",
 	"Пробел — мощная раскачка. Shift — отпускание и повторно захват в конце оборота.",
-	"Пробел — держись за перекладину. Если силы или выносливости не хватает, сорвёшься."
+	"Пробел — держись за перекладину. Если силы или выносливости не хватает, сорвёшься.",
+	"Пробел — подними таз и подтяни колени к груди. Shift — держи форму.",
+	"Пробел — подними спину горизонтально, колени согнуты. Shift — держи форму.",
+	"Пробел — выпрями одну ногу. Shift — удерживай горизонталь.",
+	"Пробел — выпрями ноги врозь. Shift — удерживай горизонталь.",
+	"Пробел — перенеси вес на прямые руки, подтяни колени. Shift — баланс.",
+	"Пробел — оторви ноги и держи прямое тело. Shift — баланс.",
+	"Пробел — выйди в стойку. Shift — корректируй баланс до потери формы."
 ]
 var slot_index := -1
 var save_store: SaveSlots = SaveSlots.new()
@@ -71,8 +78,8 @@ var tree_panel: Control
 var tree_columns: HBoxContainer
 var last_t := false
 var records: Dictionary = {}
-var mastery: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-var mastered: Array = [false, false, false, false, false, false, true, false, false, false]
+var mastery: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var mastered: Array = [false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false]
 var station := -1
 var station_id := -1
 var slip_origin := Vector3.ZERO
@@ -81,6 +88,7 @@ var left_panel: Control
 var right_panel: Control
 var bottom_panel: Control
 var floor_button: Button
+var front_select: OptionButton
 var rest_button: Button
 var exit_button: Button
 var scale_active := false
@@ -212,7 +220,9 @@ func weights() -> Array:
 				return [0.10, 0.55, 0.48, 0.12, 0.98, 0.38]
 			return [1.0, 0.04, 0.40, 0.95, 0.06, 0.48]
 		3: return [0.18, 0.01, 0.22, 0.08, 0.01, 1.0]
-		4: return [1.0, 0.05, 0.60, 0.35, 0.10, 0.86]
+		4,10,11,12,13: return [1.0, 0.05, 0.60, 0.35, 0.10, 0.86]
+		14,15: return [0.16, 0.77, 1.0, 0.30, 0.75, 0.90]
+		16: return [0.24, 0.34, 1.0, 0.10, 0.85, 0.60]
 		5: return [0.05, 0.80, 0.45, 0.04, 1.0, 0.27]
 		6: return [0.04, 1.0, 0.50, 0.02, 0.85, 0.12]
 		7,8: return [1.0, 0.04, 0.72, 0.80, 0.10, 0.85]
@@ -253,11 +263,18 @@ func demand() -> float:
 		7: required = 48.0
 		8: required = 65.0
 		9: required = 33.0
+		10: required = 23.0
+		11: required = 35.0
+		12: required = 46.0
+		13: required = 55.0
+		14: required = 25.0
+		15: required = 59.0
+		16: required = 25.0
 	return required * (1.0 + (body_mass() - 50.0) / 105.0 + mass / 50.0)
 
 # Grip is independent of the six muscle channels used by the body model.
 func uses_grip() -> bool:
-	return exercise in [0,2,3,4,7,8,9]
+	return exercise in [0,2,3,4,7,8,9,10,11,12,13]
 
 func grip_load() -> float:
 	var multiplier := 1.0
@@ -265,7 +282,9 @@ func grip_load() -> float:
 		0: multiplier = 1.08 + 0.08 * maxf(velocity, 0.0) + (0.06 if grip == 1 else 0.0)
 		2: multiplier = 0.80 if transitioned else 1.20 + 0.10 * maxf(velocity, 0.0)
 		3: multiplier = 1.06
-		4: multiplier = 1.17
+		4,13: multiplier = 1.17
+		10,11: multiplier = 1.08
+		12: multiplier = 1.13
 		7,8: multiplier = 1.05 + absf(sway) * 0.22
 	return (body_mass() + mass) * multiplier
 
@@ -451,8 +470,8 @@ func nearby_station_hint(id: int) -> String:
 
 func station_options() -> Array:
 	match station:
-		0: return [9,0,2,3,4,7,8]
-		1: return [1]
+		0: return [9,0,2,3,4,7,8,10,11,12,13]
+		1: return [1,14,15,16]
 		5: return [5]
 		6: return [6]
 		_: return []
@@ -705,7 +724,7 @@ func _physics_process(delta: float) -> void:
 		var blend := smoothstep(0.0, 1.0, mount_blend)
 		var destination: Vector3 = floor_position if station == 1 else Stations.center(station_id)
 		athlete.position = mount_from.lerp(destination, blend)
-		yard.target = athlete.position + Vector3(0, 0.95 if exercise in [1,6] else 1.65, 0)
+		yard.target = athlete.position + Vector3(0, 0.95 if exercise in [1,6,14,15,16] else 1.65, 0)
 		if mount_blend >= 1.0:
 			courtyard_audio.exert(delta, athlete.position + Vector3(0,1.55,0), effort and not failed, max_fatigue())
 			if (effort or exercise == 9) and not active and not failed:
@@ -728,7 +747,7 @@ func _physics_process(delta: float) -> void:
 				var prior_phase := trick_phase
 				if effort or height > 0.0 or exercise == 9 or (exercise in [7,8] and trick_phase == 1):
 					total_training += delta
-				if exercise in [3,4]:
+				if exercise in Balance.STATICS:
 					static_step(delta, effort, tap)
 				elif exercise in [7,8]:
 					trick_step(delta, effort, tap)
@@ -753,8 +772,8 @@ func _physics_process(delta: float) -> void:
 		else:
 			if not (exercise == 7 and trick_phase == 2):
 				athlete.rotation = Vector3.ZERO
-			var pose_ex := 0 if exercise >= 7 else exercise
-			var pose_height := height if exercise < 7 else (height * 0.40 if exercise != 9 else 0.0)
+			var pose_ex := 0 if exercise in [7,8,9] else exercise
+			var pose_height := height * 0.40 if exercise in [7,8] else (0.0 if exercise == 9 else height)
 			athlete.pose(pose_ex, pose_height, sway, form, mass, growth, grip, bench_failed, blend)
 	hud_timer += delta
 	if hud_timer >= 0.1:
@@ -919,7 +938,7 @@ func static_step(dt: float, effort: bool, tap: bool) -> void:
 		credit_hold()
 		best_hold = maxf(best_hold, hold_time)
 		update_record(best_hold)
-		message = "Держи горизонталь. Корректируй до нарушения формы."
+		message = "Держи вертикаль. Shift — баланс." if exercise == 16 else "Держи горизонталь. Корректируй до нарушения формы."
 	if form < 0.58 or ratio < 0.43:
 		fail("Удержание сорвано: мышцы устали.")
 
@@ -934,7 +953,7 @@ func update_record(value: float) -> void:
 	var key := record_key()
 	records[key] = maxf(float(records.get(key, 0.0)), value)
 	if mass == 0.0:
-		var thresholds := [5.0, 10.0, 1.0, 5.0, 3.0, 5.0, 1.0, 1.0, 1.0, 8.0]
+		var thresholds := [5.0, 10.0, 1.0, 5.0, 3.0, 5.0, 1.0, 1.0, 1.0, 8.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0]
 		if value >= thresholds[exercise]:
 			mastered[exercise] = true
 
@@ -1045,7 +1064,7 @@ func change_weight(direction: int) -> void:
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 6, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
+	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 7, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1081,12 +1100,12 @@ func load_game() -> void:
 		recent_power = clampf(float(data.get("recent_power", 0.0)), 0.0, 48.0)
 		bench_weight = clampf(float(data.get("bench_weight", 50.0)), 20.0, Balance.max_weight(6))
 		if data.get("mastered", []) is Array:
-			for i in range(mini(10, data.get("mastered", []).size())):
+			for i in range(mini(Balance.EXERCISE_COUNT, data.get("mastered", []).size())):
 				mastered[i] = bool(data["mastered"][i])
 		mastered[6] = true
 		var saved_mastery: Variant = data.get("mastery", [])
-		if saved_mastery is Array and saved_mastery.size() == 10:
-			for i in range(10):
+		if saved_mastery is Array:
+			for i in range(mini(Balance.EXERCISE_COUNT, saved_mastery.size())):
 				var value: Variant = saved_mastery[i]
 				if (value is int or value is float) and is_finite(float(value)):
 					mastery[i] = clampf(float(value), 0.0, 100.0)
@@ -1223,8 +1242,16 @@ func build_hud() -> void:
 	left_panel = left.get_parent() as Control
 	label(left, "ТРЕНИРОВКА", 19)
 	
-	for i in range(10):
+	for i in range(Balance.EXERCISE_COUNT):
 		exercise_buttons.append(button(left, NAMES[i], choose.bind(i)))
+	front_select = OptionButton.new()
+	front_select.add_item("Передний вис: варианты", -1)
+	for id in Balance.FRONT_VARIANTS:
+		front_select.add_item(NAMES[id], id)
+	front_select.item_selected.connect(func(index: int):
+		if index > 0:
+			choose(front_select.get_item_id(index)))
+	left.add_child(front_select)
 	grip_button = button(left, "Хват: обычный", change_grip)
 	interact_button = button(left, "Взаимодействие [E]", toggle_mount)
 	goal = label(left, "", 14)
@@ -1288,7 +1315,7 @@ func build_hud() -> void:
 	var free_row := HBoxContainer.new()
 	bottom.add_child(free_row)
 	free_controls = free_row
-	floor_button = button(free_row, "Отжимания [F]", start_floor)
+	floor_button = button(free_row, "Упражнения на полу [F]", start_floor)
 	rest_button = button(free_row, "Отдых", rest)
 	wardrobe_open_button = button(free_row,"Шкафчик [E]",open_wardrobe)
 	var tree_button := button(free_row, "Прогресс [T]", toggle_tree)
@@ -1446,7 +1473,7 @@ func toggle_tree() -> void:
 
 func refresh_hud() -> void:
 	var record := float(records.get(record_key(), 0.0))
-	if exercise not in [3,4,9]:
+	if exercise not in Balance.STATICS and exercise != 9:
 		counter.text = "%s  ·  %d повт.  /  рекорд %d" % [NAMES[exercise], reps, roundi(record)]
 	else:
 		counter.text = "%s  ·  %.1f с  /  рекорд %.1f с" % [NAMES[exercise], hold_time, record]
@@ -1460,7 +1487,7 @@ func refresh_hud() -> void:
 	var tempo := " · Подъём: %.2f с" % last_ascent_time if last_ascent_time > 0.0 else ""
 	motion_label.text = grip_text + " · Взрывной запас: %.0f%%" % (100.0 - power_fatigue) + tempo + " · Мастерство: %d%%" % roundi(float(mastery[exercise]))
 	rest_button.text = "Прервать отдых" if resting else "Отдых"
-	hint.text = HINTS[exercise] if mounted else "F2 — осмотр тела. E — снаряд / шкафчик. J — дневник. T — прогресс."
+	hint.text = HINTS[exercise] if mounted else "F — упражнения на полу. E — снаряд. J — дневник. T — прогресс. F2 — тело."
 	goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
 	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [50+25*preview_stage,body_mass()]) if preview_stage >= 0 else ("178 см  /  %.1f кг\nПадения: %d" % [body_mass(), deaths])
 	preview_button.text = "Следующая стадия [F2]" if preview_stage >= 0 else "Осмотр 50 / 75 / 100 кг [F2]"
@@ -1487,8 +1514,10 @@ func refresh_hud() -> void:
 	plus.disabled = exercise >= 7 or not weight_available() or mass >= Balance.max_weight(exercise)
 	if exercise == 6:
 		goal.text = "Максимум ≈ %.0f кг\nЦель: 200 кг · %.1f мин" % [bench_limit(), total_training / 60.0]
-	for i in range(10):
-		exercise_buttons[i].visible = i in station_options()
+	front_select.visible = station == 0
+	front_select.select(Balance.FRONT_VARIANTS.find(exercise) + 1)
+	for i in range(Balance.EXERCISE_COUNT):
+		exercise_buttons[i].visible = i in station_options() and i not in Balance.FRONT_VARIANTS
 		exercise_buttons[i].disabled = i == exercise
 	for i in range(6):
 		stats[i].text = "%s  %d/%d · %d%%" % [MUSCLES[i], roundi(float(strength[i])), roundi(float(endurance[i])), roundi(float(growth[i]) * 100.0)]

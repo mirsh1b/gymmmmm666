@@ -1,7 +1,7 @@
 extends Control
 const Balance = preload("res://training_balance.gd")
 # A read-only view over the existing record dictionary. No separate save.
-const EXERCISES = ["Подтягивания", "Отжимания", "Выход силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис"]
+const EXERCISES = ["Подтягивания", "Отжимания", "Выход силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках"]
 const GRIPS = ["Обычный хват", "Широкий хват", "Обратный хват"]
 var rows: Array = []
 var filter: OptionButton
@@ -154,7 +154,7 @@ func render_rows() -> void:
 			detail += " / " + GRIPS[int(row["grip"])]
 		text_label(left, detail, 13, "#b5b5b5")
 		var value := float(row["value"])
-		text_label(line, "%.1f с" % value if ex in [3,4,9] else "%d повт." % roundi(value), 24)
+		text_label(line, "%.1f с" % value if (ex in Balance.STATICS or ex == 9) else "%d повт." % roundi(value), 24)
 	summary.text = "%d рекордов · показано %d" % [rows.size(), shown]
 	if shown == 0:
 		text_label(list, "Пока нет рекордов. Выполни чистый повтор или удержание.", 18, "#aaaaaa")

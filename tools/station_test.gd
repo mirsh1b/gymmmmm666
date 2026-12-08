@@ -79,6 +79,28 @@ func _run() -> void:
 			var mesh := plate.mesh as CylinderMesh
 			check(absf(plate.position.x) + mesh.height * 0.5 <= 1.21, "Plate fits the bar sleeve")
 	check(bench_count == 12, "300 kg bench uses six actual plates per side")
+	# New statics must be reachable and use independent record IDs.
+	g.station = 0
+	check(g.station_options().has(10) and g.station_options().has(13), "Front lever progressions on both bars")
+	g.station = 1
+	check(g.station_options().has(14) and g.station_options().has(15) and g.station_options().has(16), "Floor statics accessible")
+	var last_demand := 0.0
+	for ex in Balance.FRONT_VARIANTS:
+		g.exercise = ex
+		g.mass = 0.0
+		check(g.demand() > last_demand, "Front lever progressions increase demand")
+		last_demand = g.demand()
+		check(g.uses_grip(), "Front lever requires grip")
+		g.update_record(5.0)
+		check(g.records.has("%d:0" % ex), "Independent static record")
+	for ex in [14,15,16]:
+		g.exercise = ex
+		check(not g.uses_grip(), "Floor supports use palms, not hanging grip")
+	for ex in [10,11,12,13,14,15,16]:
+		for step in range(11):
+			g.athlete.pose(ex,float(step)/10.0,0.0,1.0,0.0,g.growth)
+			check(Vector3(g.athlete.last_pose["hip"]).is_finite(), "Finite new pose")
+		check(g.athlete.last_pose["hands"].size() == 2, "Two hand targets")
 	g.queue_free()
 	await process_frame
 	if failures == 0:

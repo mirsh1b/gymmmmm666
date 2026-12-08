@@ -187,8 +187,8 @@ func _update_camera(blend: float) -> void:
 		desired_fov = 46.0
 	elif camera_mode == 2 or (camera_mode == 0 and camera_mounted and camera_time >= manual_until):
 		# Side/three-quarter views expose full range of motion and the bar.
-		desired_yaw = PI * 0.5 if camera_mode == 2 else (1.25 if camera_exercise in [1,3,4,6] else 0.93)
-		desired_pitch = 0.13 if camera_exercise in [1,6] else 0.20
+		desired_yaw = PI * 0.5 if camera_mode == 2 else (1.25 if camera_exercise in [1,3,4,6,10,11,12,13,14,15,16] else 0.93)
+		desired_pitch = 0.13 if camera_exercise in [1,6,14,15,16] else 0.20
 		desired_zoom = zoom
 		desired_fov = 49.0
 	var snap := locker_view != previous_locker

@@ -41,7 +41,7 @@ const PATHS = [
 		["lsit", "Уголок 10 с", 3, 0, 10, ["hang"]],
 		["lsit15", "Уголок 20 с", 3, 0, 20, ["lsit"]],
 		["spin180", "Чистый трюк 180°", 7, 0, 1, ["pull"]],
-		["front", "Передний вис 8 с", 4, 0, 8, ["lsit", "pull"]],
+		["front", "Передний вис 8 с", 4, 0, 8, ["lsit", "pull", "straddle"]],
 		["lsit30", "Уголок 30 с", 3, 0, 30, ["lsit15"]],
 		["lsitw", "Уголок +10 кг / 15 с", 3, 10, 15, ["lsit15"]],
 		["spin360", "Чистый трюк 360°", 8, 0, 1, ["spin180", "mu"]],
@@ -49,13 +49,20 @@ const PATHS = [
 		["front25", "Передний вис 25 с", 4, 0, 25, ["front10"]],
 		["frontw", "Передний вис +10 кг / 12 с", 4, 10, 12, ["front10"]],
 		["lsit30w", "Уголок +30 кг / 20 с", 3, 30, 20, ["lsitw", "lsit30"]],
-		["front30w", "Передний вис +30 кг / 15 с", 4, 30, 15, ["frontw", "front25"]]
+		["front30w", "Передний вис +30 кг / 15 с", 4, 30, 15, ["frontw", "front25"]],
+		["tuckfront", "Вис в группировке 5 с", 10, 0, 5, []],
+		["advtuck", "Продв. группировка 8 с", 11, 0, 8, ["tuckfront"]],
+		["oneleg", "Вис: одна нога 8 с", 12, 0, 8, ["advtuck"]],
+		["straddle", "Вис: ноги врозь 8 с", 13, 0, 8, ["oneleg"]],
+		["tuckplanche", "Горизонт в группировке 5 с", 14, 0, 5, []],
+		["handstand", "Стойка на руках 10 с", 16, 0, 10, ["tuckplanche"]],
+		["planche", "Горизонт 8 с", 15, 0, 8, ["tuckplanche", "handstand"]]
 	]]
 ]
 
 # Interleave strength, endurance, grip, static control and explosive skills.
 # All prerequisite nodes precede their dependents.
-const PRIORITY = ["hang", "push", "pull", "dip", "bench", "lsit", "hang30", "pull10", "dip10", "push40", "pullw", "mu", "bench80", "lsit15", "spin180", "pushw", "dipw", "front", "bench100", "spin360", "hang60", "pull25", "pull20w", "mu8", "muw", "lsit30", "lsitw", "front10", "push30w", "dip30w", "bench140", "front25", "frontw", "pull30w", "bench180", "lsit30w", "bench200", "mu30w", "front30w", "bench220"]
+const PRIORITY = ["hang", "push", "pull", "dip", "bench", "lsit", "tuckfront", "tuckplanche", "hang30", "pull10", "dip10", "push40", "pullw", "mu", "bench80", "lsit15", "spin180", "advtuck", "handstand", "pushw", "dipw", "oneleg", "straddle", "front", "bench100", "spin360", "hang60", "pull25", "pull20w", "mu8", "muw", "lsit30", "lsitw", "front10", "push30w", "dip30w", "bench140", "front25", "planche", "frontw", "pull30w", "bench180", "lsit30w", "bench200", "mu30w", "front30w", "bench220"]
 
 static func best(records: Dictionary, ex: int, kg: float) -> float:
 	var result := 0.0
