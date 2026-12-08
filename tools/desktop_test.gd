@@ -1,7 +1,7 @@
 extends SceneTree
 const PC=preload("res://pc_desktop.gd")
 const Invite=preload("res://desktop_connection.gd")
-const Panel=preload("res://desktop_settings_panel.gd")
+const SettingsPanel=preload("res://desktop_settings_panel.gd")
 var failures: int=0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -26,7 +26,7 @@ func _run() -> void:
 	check(Invite.parse_link("http://127.0.0.1:8765/#key="+token).get("url")=="ws://127.0.0.1:8765/ws","Host invitation")
 	for link in ["http://example.com/#key="+token,"https://a.com/#key=short","https://a.com@bad.com/#key="+token]:
 		check(Invite.parse_link(link).is_empty(),"Reject unsafe or malformed invitation")
-	var panel:=Panel.new()
+	var panel:=SettingsPanel.new()
 	root.add_child(panel)
 	check(panel.fields.size()==7,"All native controls exist")
 	panel.queue_free()
