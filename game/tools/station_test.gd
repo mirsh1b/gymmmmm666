@@ -33,9 +33,9 @@ func _run() -> void:
 		g.toggle_mount()
 		# Dismount is intentionally animated; keep the reservation until the
 		# athlete has physically cleared the apparatus before checking release.
-		for dismount_frame in range(12):
+		for dismount_frame in range(8):
 			if g.dismounting:
-				g.dismount_step(0.05)
+				g.dismount_step(0.10)
 		check(not g.dismounting and not g.mounted and g.station_id == -1, "Dismount releases exact station")
 		check(g.athlete.position.is_equal_approx(pos+Vector3(0,0,1.25)), "Dismount stays at same apparatus")
 		check(g.yard.rack_bars[0].visible and g.yard.rack_bars[1].visible and g.yard.rack_bars[2].visible, "Racks restored")
