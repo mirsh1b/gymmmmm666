@@ -58,6 +58,10 @@ func set_motion(value: Dictionary) -> void:
 			actor.synchronize_gait_phase(phase,not visual_ready)
 	if value.has("idle_clock"):
 		actor.idle_clock=float(value.idle_clock)
+	if not npc and value.has("walk_style"):
+		actor.set_walk_style(Athlete.WalkStyle.clean(value.walk_style))
+	if not npc and value.has("run_style"):
+		actor.set_run_style(Athlete.RunStyle.clean(value.run_style))
 
 func _process(dt: float) -> void:
 	if snapshot.size() != 19:

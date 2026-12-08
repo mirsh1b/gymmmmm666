@@ -146,7 +146,7 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	center=ArenaWire.CENTERS[reserved_slot]
 	enemy_profile = roster()[id].duplicate(true)
 	if mode!="practice":
-		if not game.fight_league.begin(mode,id,Origins.display_name(enemy_profile,opponent_id)):
+		if not game.fight_league.begin(mode,id,Origins.display_name(enemy_profile,id)):
 			game.arena.release(reserved_slot)
 			return false
 		if not game.save_game():
