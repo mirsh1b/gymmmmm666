@@ -61,6 +61,8 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         received = await until(guest, "state")
         self.assertEqual(received["state"], state)
         self.assertEqual(received["role"], "host")
+        # Respect the server 35 ms packet rate limit.
+        await asyncio.sleep(.06)
         state[0], state[2] = 12.5, -9.5
         await host.send_json({"type":"state","state":state})
         self.assertEqual((await until(guest, "state"))["state"], state)

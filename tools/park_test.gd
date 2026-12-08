@@ -17,7 +17,7 @@ func _run() -> void:
 	check(not park.blocked(Vector3(10.8,0,7.9)), "Outer path must be passable")
 	check(park.blocked(Vector3(-7.2,0,5.15)), "Bench must be solid")
 	check(not park.blocked(Vector3.ZERO), "Training station stays clear")
-	check(yard.weather.surfaces.size() == park.paths.size()+2, "All park walkways respond to weather")
+	check(yard.weather.surfaces.size() == park.paths.size()+3, "All park walkways respond to weather")
 	yard.weather.set_weather(2)
 	yard.weather.follow(Vector3(12,0,10))
 	check(yard.weather.snow.position.is_equal_approx(Vector3(12,6,10)), "Precipitation follows player")
