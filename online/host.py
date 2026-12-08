@@ -19,12 +19,14 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
-WORLD_SYNC = 4
+WORLD_SYNC = 5
+NPC_LEASE_SECONDS = 12.0
+MAX_WIRE_BYTES = 2_097_152
 NPC_COUNT = 30
 STATION_CENTERS = ((0,0),(2.75,0),(-3.7,.6),(0,-8.5),(2.75,-8.5),(-3.7,-7.9))
 STATION_TYPES = (0,5,6,0,5,6)
 ROLES = ("host", "guest")
-MAX_SAVE_BYTES = 90_000
+MAX_SAVE_BYTES = 524_288
 SHA = re.compile(r"[a-f0-9]{40}")
 ASSET = re.compile(r"[A-Za-z0-9_.-]+")
 VERSION_FILE = "version.txt"
@@ -47,7 +49,11 @@ def load_json(path: Path, default: object) -> object:
 
 
 def number(value: object, low: float, high: float) -> bool:
-    return type(value) in (int, float) and math.isfinite(value) and low <= value <= high
+    return type(value) in (int, float) and low <= value <= high and math.isfinite(value)
+
+
+def compact_json(value: object) -> str:
+    return json.dumps(value,ensure_ascii=False,allow_nan=False,separators=(",",":"))
 
 
 def clean_outfit(value: object) -> list:
@@ -261,6 +267,8 @@ class World:
         self.npc_saved_at = 0.0
         self.npc_epoch = 0
         self.npc_sequence = 0
+        self.npc_last_update = 0.0
+        self.player_last_state: dict[str, float] = {}
         self.npc_checkpoint: list = []
         self.npc_stations: list = []
         self.player_stations: dict[str, int] = {}
@@ -308,10 +316,11 @@ class World:
         return result
 
     async def broadcast(self, data: dict, skip: str = "") -> None:
+        payload = compact_json(data)
         for role, ws in list(self.peers.items()):
             if role != skip and not ws.closed:
                 with contextlib.suppress(ConnectionError, RuntimeError, asyncio.TimeoutError):
-                    await asyncio.wait_for(ws.send_json(data), 2.0)
+                    await asyncio.wait_for(ws.send_str(payload), 2.0)
 
     def npc_packet(self) -> dict:
         return {"type": "npc_roster", "owner": self.npc_owner,
@@ -326,12 +335,28 @@ class World:
         atomic_json(self.data / "world_sync.json", {"weather":self.weather,"profiles":self.npc_profiles,
             "states":self.npc_states,"checkpoint":self.npc_checkpoint,"stations":self.npc_stations,"racks":self.rack_stacks})
 
+    async def refresh_authority(self, active_role: str, now: float) -> None:
+        if active_role not in self.npc_members or not self.npc_owner or active_role == self.npc_owner:
+            return
+        if now-self.npc_last_update < NPC_LEASE_SECONDS:
+            return
+        # The other tab is active but the leader stopped sending valid frames.
+        # Preserve its last checkpoint; old epoch packets can never resume it.
+        old = self.npc_owner
+        self.npc_owner = active_role
+        self.npc_epoch += 1
+        self.npc_sequence = 0
+        self.npc_last_update = now
+        print("NPC authority transferred after timeout:",old,"->",active_role,flush=True)
+        await self.broadcast(self.npc_packet())
+
     async def npc_join(self, role: str) -> None:
         self.npc_members.add(role)
         if not self.npc_owner:
             self.npc_owner = role
             self.npc_epoch += 1
             self.npc_sequence = 0
+            self.npc_last_update = time.monotonic()
         await self.broadcast(self.npc_packet())
 
     async def npc_leave(self, role: str) -> None:
@@ -344,10 +369,11 @@ class World:
             self.npc_owner = next((r for r in ROLES if r in self.npc_members), "")
             self.npc_epoch += 1
             self.npc_sequence = 0
+            self.npc_last_update = time.monotonic()
             await self.broadcast(self.npc_packet())
 
     async def socket(self, request: web.Request) -> web.WebSocketResponse:
-        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=2_097_152, compress=False)
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=MAX_WIRE_BYTES, compress=True)
         await ws.prepare(request)
         role = None
         claimed = False
@@ -383,11 +409,13 @@ class World:
             last_state = 0.0
             last_social = 0.0
             last_duel = 0.0
+            last_world_error = 0.0
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
                     if msg.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
                         break
                     continue
+                data = None
                 try:
                     data = json.loads(msg.data)
                     if not isinstance(data, dict):
@@ -400,6 +428,8 @@ class World:
                         state = clean_state(data.get("state"))
                         if state is not None:
                             last_state = now
+                            self.player_last_state[role] = now
+                            await self.refresh_authority(role,now)
                             station = station_for(state,data.get("station"))
                             contest=self.npc_checkpoint[0].get("duel_state",{}) if len(self.npc_checkpoint)==NPC_COUNT else {}
                             reserved=contest.get("phase") in ("ready","player") and contest.get("station")==station and contest.get("role")!=role
@@ -483,6 +513,7 @@ class World:
                             self.npc_profiles, self.npc_states = profiles, states
                             self.npc_checkpoint = checkpoint
                             self.npc_sequence = int(seq)
+                            self.npc_last_update = time.monotonic()
                             self.npc_stations = sorted({int(a["station"]) for a in checkpoint if number(a["station"],0,5) and a["phase"] in ("mount","train","exit","failed","fall")})
                             for a,state in zip(checkpoint,states):
                                 sid=int(a["station"])
@@ -491,6 +522,9 @@ class World:
                             if time.monotonic() - self.npc_saved_at >= 5.0:
                                 self.save_npcs()
                             await self.broadcast(self.npc_packet())
+                        elif time.monotonic()-last_world_error>=5.0:
+                            last_world_error=time.monotonic()
+                            await ws.send_json({"type":"world_error","message":"Сервер отклонил состояние NPC. Проверь версии игры и сервера."})
                     elif kind == "weather" and role in self.npc_members:
                         mode = data.get("mode")
                         if number(mode,0,2) and int(mode)==mode:
@@ -504,23 +538,27 @@ class World:
                         self.player_plates.pop(role, None)
                         self.player_stations.pop(role,None)
                         self.player_motion.pop(role,None)
+                        self.player_last_state.pop(role,None)
                         await self.broadcast({"type": "left", "role": role}, role)
                     elif kind in ("save", "delete"):
                         slot = data.get("slot")
                         if type(slot) is not int or not 0 <= slot < 3:
+                            await ws.send_json({"type":"save_error","op":data.get("op"),"slot":slot,"message":"Неверный слот."})
                             continue
                         path = self.profile_path(role, slot)
                         if kind == "save":
                             snapshot = data.get("data")
                             if len(msg.data.encode("utf-8")) > MAX_SAVE_BYTES or not valid_save(snapshot):
-                                await ws.send_json({"type": "save_error", "message": "Сейв отклонён сервером."})
+                                await ws.send_json({"type": "save_error", "op":data.get("op"),"slot":slot,"message": "Сейв отклонён сервером."})
                                 continue
                             atomic_json(path, snapshot)
                         else:
                             path.unlink(missing_ok=True)
                         await ws.send_json({"type": "saved", "slot": slot, "op": data.get("op")})
-                except (ValueError, TypeError, OSError, OverflowError):
-                    await ws.send_json({"type": "save_error", "message": "Сервер не смог обработать запрос."})
+                except (ValueError, TypeError, OSError, OverflowError) as exc:
+                    print("Rejected message:",role,type(exc).__name__,flush=True)
+                    if isinstance(data,dict) and data.get("type") in ("save","delete"):
+                        await ws.send_json({"type":"save_error","op":data.get("op"),"slot":data.get("slot"),"message":"Сервер не смог записать сохранение."})
         except (asyncio.TimeoutError, ValueError, ConnectionError):
             pass
         finally:
@@ -531,6 +569,7 @@ class World:
                 self.player_plates.pop(role, None)
                 self.player_stations.pop(role,None)
                 self.player_motion.pop(role,None)
+                self.player_last_state.pop(role,None)
                 await self.npc_leave(role)
                 await self.broadcast({"type": "left", "role": role})
                 await self.broadcast({"type": "count", "count": len(self.peers)})
@@ -589,6 +628,9 @@ class World:
                 raise RuntimeError("Incomplete web artifact")
             shutil.rmtree(self.builds / sha, ignore_errors=True)
             temp.rename(self.builds / sha)
+        requirement=self.builds / sha / "world-sync.txt"
+        if requirement.is_file() and int(requirement.read_text().strip()) > WORLD_SYNC:
+            raise RuntimeError("New browser build requires updated online/host.py; keeping current compatible build")
         if self.peers or time.monotonic() - self.last_http < 15:
             return
         pointer = self.builds / "current.txt"
