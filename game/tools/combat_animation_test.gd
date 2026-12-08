@@ -310,7 +310,9 @@ func check_finish_variants(fighter,actor,muscles: Array) -> void:
 				var right_shoulder: Vector3=actor.to_local(Contact.joint(actor.anatomical_model,8))
 				var right_elbow: Vector3=actor.to_local(Contact.joint(actor.anatomical_model,9))
 				check(left_elbow.x<left_shoulder.x+0.02,"Left elbow stays outside the torso for variant "+str(variant))
+				check(left_shoulder.distance_to(left_elbow)>0.08,"Left arm keeps a visible elbow bend for variant "+str(variant))
 				check(right_elbow.x>right_shoulder.x-0.02,"Right elbow stays outside the torso for variant "+str(variant))
+				check(right_shoulder.distance_to(right_elbow)>0.08,"Right arm keeps a visible elbow bend for variant "+str(variant))
 			fighter.age=fighter.duration*cue
 			var sample:=Pose.targets(fighter,0.0,0.0)
 			var arm: int=F.FinishStyles.arm(variant,strike)
