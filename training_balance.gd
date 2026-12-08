@@ -24,17 +24,17 @@ static func reserve_factor(recent: float) -> float:
 
 static func strength_gain(current: float, base: float, dose: float) -> float:
 	var progress := maxf(current - base, 0.0)
-	return maxf(dose, 0.0) * (0.022 + 0.125 / (1.0 + progress / 19.0))
+	return maxf(dose, 0.0) * (0.009 + 0.070 / (1.0 + progress / 17.0))
 
 static func endurance_gain(current: float, base: float, dose: float) -> float:
-	return maxf(dose, 0.0) * (0.025 + 0.105 / (1.0 + maxf(current - base, 0.0) / 30.0))
+	return maxf(dose, 0.0) * (0.012 + 0.060 / (1.0 + maxf(current - base, 0.0) / 30.0))
 
 static func muscle_gain(current: float, dose: float) -> float:
-	return maxf(dose, 0.0) * 0.00029 * pow(maxf(1.0 - current, 0.0), 0.85)
+	return maxf(dose, 0.0) * 0.00016 * pow(maxf(1.0 - current, 0.0), 0.85)
 
 static func attribute_gain(current: float, base: float, dose: float, rate: float, scale: float) -> float:
 	return maxf(dose, 0.0) * rate / (1.0 + maxf(current - base, 0.0) / scale)
 
 static func dose_decay(current: float, dt: float) -> float:
-	# Recover adaptation capacity in a few minutes of play, not by reload.
+	# Recover adaptation capacity gradually during play, not by reload.
 	return maxf(0.0, current - dt * 0.075)
