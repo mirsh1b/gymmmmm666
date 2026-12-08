@@ -140,7 +140,7 @@ func consume(delta: float, w: Array, factor: float) -> void:
 		work[i] += load
 		var cost := load * 145.0 / maxf(float(endurance[i]), 1.0)
 		if exercise == 0:
-			cost *= 1.45
+			cost *= 2.35
 		elif exercise == 1:
 			cost *= 0.85
 		elif exercise == 6:
