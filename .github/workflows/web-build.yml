@@ -7,11 +7,12 @@ permissions:
   contents: read
 concurrency:
   group: web-main
-  cancel-in-progress: true
+  # A burst of development commits must not starve the last usable build.
+  cancel-in-progress: false
 jobs:
   web:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot and Web templates
@@ -53,6 +54,11 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/station_test.gd 2>&1 | tee /tmp/station.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/station.log; then exit 1; fi
+      - name: Test all 30 active district NPCs
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/district_population_test.gd 2>&1 | tee /tmp/population.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/population.log; then exit 1; fi
       - name: Test NPC progression
         run: |
           set -o pipefail
@@ -73,6 +79,11 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_animation_test.gd 2>&1 | tee /tmp/combat-animation.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/combat-animation.log; then exit 1; fi
+      - name: Test league persistence
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_league_test.gd 2>&1 | tee /tmp/league.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/league.log; then exit 1; fi
       - name: Test client save acknowledgements and network epoch
         run: |
           set -o pipefail
@@ -108,4 +119,4 @@ jobs:
         with:
           name: workout-web
           path: web-dist/
-          retention-days: 7
+          retention-days: 30
