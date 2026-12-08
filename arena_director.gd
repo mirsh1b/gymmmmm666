@@ -1,4 +1,5 @@
 extends Node3D
+const Origins = preload("res://npc_origins.gd")
 const Wire=preload("res://arena_wire.gd")
 const Relations=preload("res://arena_relationships.gd")
 const Life=preload("res://npc_life.gd")
@@ -323,6 +324,8 @@ func record_bout(b: Bout) -> void:
 	b.recorded=true
 	var crowd=game.npc_crowd
 	Relations.remember_result(crowd.profiles,b.ids,b.fighters,b.winner)
+	for side in range(2):
+		crowd.profiles[int(b.ids[side])].face_damage=b.actors[side].anatomical_model.face_damage.duplicate()
 	if b.dispute_reason>=0:
 		for id in b.ids:
 			var other: int=int(b.ids[1] if id==b.ids[0] else b.ids[0])
@@ -374,7 +377,7 @@ func update_audience() -> void:
 								favorite=int(id)
 						var line: String="Вот это бой!" if event==2 else ("Браво!" if event==3 else ["Давай!","Хорошо!","Вперёд!","Ох!"][choice])
 						if event==1 and favorite>=0 and best>0.0:
-							line="Давай, %s!"%str(crowd.profiles[favorite].name)
+							line="Давай, %s!"%Origins.display_name(crowd.profiles[favorite],favorite)
 						crowd.say(i,line)
 	for slot in range(CAPACITY):
 		if slots[slot].is_empty():
@@ -510,12 +513,12 @@ func upcoming_pair(roster: Array) -> Array:
 	if game.npc_crowd.authority:
 		for id in travel_pair:
 			if int(id)<roster.size():
-				result.append(str(roster[int(id)].name))
+				result.append(Origins.display_name(roster[int(id)],int(id)))
 	elif online():
 		var checkpoint: Array=game.online_connection.npc_checkpoint
 		for i in range(mini(checkpoint.size(),roster.size())):
 			if str(checkpoint[i].get("social_kind",""))=="arena_prepare":
-				result.append(str(roster[i].name))
+				result.append(Origins.display_name(roster[i],i))
 	return result
 
 func update_proxies(dt: float) -> void:
@@ -536,7 +539,7 @@ func update_proxies(dt: float) -> void:
 		if str(s.kind)=="player":
 			names.append("Ты" if local else "Друг")
 		for id in s.ids:
-			names.append(str(roster[int(id)].get("name","NPC")) if int(id)<roster.size() else "NPC")
+			names.append(Origins.display_name(roster[int(id)],int(id)) if int(id)<roster.size() else "NPC")
 		signs[slot].text="РИНГ %d · %s" % [slot+1," — ".join(names)]
 		if frame.size()==2:
 			signs[slot].text+="\n%d%%  /  %d%%" % [roundi(float(frame[0][4])*100.0),roundi(float(frame[1][4])*100.0)]
@@ -544,7 +547,7 @@ func update_proxies(dt: float) -> void:
 			continue
 		for i in range(frame.size()):
 			var f: Array=frame[i]
-			if f.size()!=9 or not f[5] is Array or not f[5].size() in Wire.POSE_SIZES:
+			if f.size() not in [9,10,11] or not f[5] is Array or not f[5].size() in Wire.POSE_SIZES:
 				continue
 			var key: String="%d:%d:%s" % [slot,i,str(s.get("token",""))]
 			wanted[key]=true
@@ -555,8 +558,10 @@ func update_proxies(dt: float) -> void:
 				a.rotation.y=float(f[3])
 				a.anatomical_model.set_hairstyle(int(f[7]))
 				a.anatomical_model.set_outfit(f[8])
+				a.set_height_cm(f[10] if f.size()>=11 else 178)
 				proxies[key]=a
 			var actor: Node3D=proxies[key]
+			actor.anatomical_model.set_face_damage(f[9] if f.size()>=10 else [])
 			var k:=1.0-exp(-dt*17.0)
 			actor.position=actor.position.lerp(Vector3(float(f[1]),0,float(f[2])),k)
 			actor.rotation.y=lerp_angle(actor.rotation.y,float(f[3]),k)

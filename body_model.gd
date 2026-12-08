@@ -30,6 +30,10 @@ var material_slots: Array[Material] = []
 # Local graphics preferences are shared with subsequently spawned NPCs.
 static var preferred_skin_detail: int = 2
 static var preferred_veins: bool = true
+const FaceDamage=preload("res://face_damage.gd")
+static var preferred_blood_visible: bool=true
+var face_damage: Array=[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
+var rendered_face_damage: Array=[]
 var visual_pump: float = 0.0
 var last_growth: Array = []
 # Immutable topology is decoded once; bind anchors and materials are local.
@@ -231,6 +235,8 @@ func _ready() -> void:
 	loaded = true
 	add_to_group("body_visuals")
 	apply_skin_quality(preferred_skin_detail,preferred_veins)
+	set_injury_blood_visible(preferred_blood_visible)
+	update_face_uniforms()
 	set_outfit(outfit)
 	update_growth([0.0,0.0,0.0,0.0,0.0,0.0])
 
@@ -240,6 +246,31 @@ func apply_skin_quality(detail: int, veins: bool) -> void:
 	var mat: ShaderMaterial = material_slots[0] as ShaderMaterial
 	mat.set_shader_parameter("detail_level",clampi(detail,0,3))
 	mat.set_shader_parameter("veins_enabled",veins)
+
+func set_injury_blood_visible(value: bool) -> void:
+	preferred_blood_visible=value
+	if not material_slots.is_empty():
+		(material_slots[0] as ShaderMaterial).set_shader_parameter("injury_blood_visible",value)
+
+func set_face_damage(raw: Variant) -> void:
+	var next: Array=FaceDamage.clean(raw)
+	if next==face_damage:
+		return
+	face_damage=next
+	update_face_uniforms()
+
+func update_face_uniforms() -> void:
+	if material_slots.is_empty():
+		return
+	var quantized: Array=[]
+	for value in face_damage:
+		quantized.append(snappedf(float(value),0.01))
+	if rendered_face_damage==quantized:
+		return
+	rendered_face_damage=quantized
+	var mat: ShaderMaterial=material_slots[0] as ShaderMaterial
+	mat.set_shader_parameter("face_bruise",Vector4(float(face_damage[0]),float(face_damage[1]),float(face_damage[2]),float(face_damage[3])))
+	mat.set_shader_parameter("face_blood",Vector4(float(face_damage[4]),float(face_damage[5]),float(face_damage[6]),float(face_damage[7])))
 
 func set_visual_pump(value: float) -> void:
 	var next: float = clampf(value,0.0,1.0)

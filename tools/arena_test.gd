@@ -4,6 +4,7 @@ const Slots=preload("res://save_slots.gd")
 const Wire=preload("res://arena_wire.gd")
 const Relations=preload("res://arena_relationships.gd")
 const Fighter=preload("res://combat_fighter.gd")
+const FaceDamage=preload("res://face_damage.gd")
 var failures:=0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -26,6 +27,38 @@ func _run() -> void:
 	g.arena.automatic=false
 	check(g.combat.clear_circle(Wire.CENTERS[0]) and g.combat.clear_circle(Wire.CENTERS[1]),"both physical rings unobstructed")
 	check(Wire.CENTERS[0].distance_to(Wire.CENTERS[1])>2.0*Wire.RADIUS,"rings do not overlap")
+	# Real map grid: each crossing must go around, even while rings are empty.
+	var crowd: Node=g.npc_crowd
+	for center in Wire.CENTERS:
+		check(crowd.grid.is_point_solid(crowd.cell(center)),"Ring centre is forbidden to NPC navigation")
+		var from: Vector3=center+Vector3(-5.0,0,0)
+		var to: Vector3=center+Vector3(5.0,0,0)
+		var path: Array=crowd.route(from,to)
+		check(not path.is_empty(),"Walkway connects opposite sides of ring")
+		var previous: Vector3=from
+		for point in path:
+			check(not crowd.ring_segment_blocked(previous,point),"NPC route bypasses ring")
+			previous=point
+		var safe: Vector3=crowd.safe_destination(center)
+		check(not crowd.ring_blocked(safe),"Forbidden destination snaps outside ring")
+		var redirected: Array=crowd.route(from,center)
+		check(not redirected.is_empty() and not crowd.ring_blocked(Vector3(redirected[-1])),"Route never appends forbidden goal")
+	var walker: Dictionary=crowd.agents[5]
+	walker.pos=Wire.CENTERS[0]+Vector3(-4.0,0,0)
+	walker.path=[Wire.CENTERS[0]+Vector3(4.0,0,0)]
+	walker.phase="social_walk"
+	walker.speed=3.5
+	for step in range(600):
+		var previous: Vector3=walker.pos
+		if crowd.advance_path(5,1.0/60.0,1.5):
+			break
+		check(not crowd.ring_segment_blocked(previous,walker.pos),"Saved straight route is rerouted at runtime")
+	check(Vector3(walker.pos).distance_to(Wire.CENTERS[0]+Vector3(4.0,0,0))<0.3,"Rerouted pedestrian reaches opposite side")
+	walker.pos=Wire.CENTERS[0]
+	walker.phase="rest"
+	walker.path=[]
+	crowd.evacuate_ring(5)
+	check(not crowd.ring_blocked(walker.pos),"Legacy checkpoint inside ring is repaired")
 	check(g.combat.start(0,"practice"),"player on ring one")
 	var slot: int=g.arena.request("npc",[10,11])
 	check(slot==1,"second bout on ring two")
@@ -55,7 +88,24 @@ func _run() -> void:
 	check(decoded.has("gait") and decoded.gait.hand_axes.size()==2,"Wire preserves hand orientation")
 	check(Wire.unpack([0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]).has("hip"),"Legacy frames remain readable")
 	check(g.npc_crowd.agents[10].get("arena_fighting",false),"NPC training paused during fight")
+	for id in range(crowd.agents.size()):
+		if g.arena.npc_slot(id)<0:
+			check(not crowd.ring_blocked(crowd.agents[id].pos),"Nonfighters remain outside both active rings")
 	var bout=g.arena.bouts[1]
+	var model=bout.actors[0].anatomical_model
+	var untouched: Array=model.face_damage.duplicate()
+	FaceDamage.apply_contact(bout.actors[0],{"zone":"body","point":bout.actors[0].global_position+Vector3.UP},22.0,"hit")
+	check(model.face_damage==untouched,"Body impacts cannot bruise face")
+	FaceDamage.apply_contact(bout.actors[0],{"zone":"head","guard":true,"point":bout.actors[0].global_position+Vector3.UP*1.65},22.0,"block")
+	check(model.face_damage==untouched,"Blocks do not create face marks")
+	FaceDamage.apply_contact(bout.actors[0],{"zone":"head","point":bout.actors[0].global_position+Vector3.UP*1.65},22.0,"ko")
+	check(FaceDamage.severity(model.face_damage)>=0.90,"Head knockout leaves persistent visible marks")
+	var bruises: Array=model.face_damage.duplicate()
+	model.set_injury_blood_visible(false)
+	check(model.material_slots[0].get_shader_parameter("injury_blood_visible")==false and model.face_damage==bruises,"Blood toggle preserves injury state")
+	model.set_injury_blood_visible(true)
+	check(bout.frame()[0].size()==10 and bout.frame()[0][9]==model.face_damage,"Arena wire carries injuries")
+	check(FaceDamage.severity(FaceDamage.recover(model.face_damage,30.0))<FaceDamage.severity(model.face_damage),"Injuries heal gradually")
 	# Complete the actual simulation rather than injecting a winner.
 	for step in range(60*100):
 		bout.step(1.0/60.0)
@@ -75,8 +125,17 @@ func _run() -> void:
 	check(float(first_skill[0])+float(first_skill[1])+float(second_skill[0])+float(second_skill[1])>0.0,"Public fight develops skill")
 	check(float(g.npc_crowd.profiles[a_id].fatigue[2])+float(g.npc_crowd.profiles[b_id].fatigue[2])>0.0,"Public fight causes fatigue")
 	check(g.npc_crowd.agents[a_id].arena_cooldown>0.0,"Cooldown prevents immediate repeat")
+	check(g.npc_crowd.profiles[10].face_damage==bout.actors[0].anatomical_model.face_damage,"NPC retains damage after combat")
+	g.face_damage=FaceDamage.hit([],2,22.0,"ko")
+	g.save_game()
+	g.face_damage=FaceDamage.clean([])
+	g.load_game()
+	check(FaceDamage.severity(g.face_damage)>=0.66,"Face injuries survive save and load")
 	g.combat.stop()
 	g.arena.release(1)
+	g.npc_crowd.simulate(1.0/60.0,[])
+	for id in [10,11]:
+		check(not crowd.ring_blocked(crowd.agents[id].pos),"Finished fighters leave the ring")
 	g.arena.update_audience()
 	check(g.arena.occupied()==0,"both rings released")
 	for a in g.npc_crowd.agents:

@@ -6,6 +6,9 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 uniform int detail_level : hint_range(0,3) = 2;
 uniform bool veins_enabled = true;
 uniform float pump : hint_range(0.0,1.0) = 0.0;
+uniform vec4 face_bruise = vec4(0.0);
+uniform vec4 face_blood = vec4(0.0);
+uniform bool injury_blood_visible = true;
 uniform bool pants = false;
 uniform int pants_pattern = 0;
 uniform vec4 pants_color : source_color = vec4(0.1,0.1,0.1,1.0);
@@ -76,6 +79,18 @@ float muscle_valleys(vec3 p) {
 	return clamp(front*(mid*0.68+blocks*0.80+edge*0.45+oblique*0.45+pec_bottom*0.82+pec_center*0.65)+delt*0.64+rear*(spine*0.65+lat*0.66+scapula*0.48)+biceps*0.55+triceps*0.42+quad*0.55+calf*0.42,0.0,1.0);
 }
 
+// Soft irregular marks in anatomical rest coordinates, so they follow the
+// skinned face in every pose. Separate localised bruise and dried-blood masks.
+vec4 face_masks(vec3 p) {
+	float front=1.0-smoothstep(-0.035,0.012,p.z);
+	float head=smoothstep(1.54,1.60,p.y)*(1.0-smoothstep(1.80,1.83,p.y));
+	float wobble=0.005*sin(p.y*160.0+p.x*97.0);
+	float left=bell(p.x+wobble,-0.047,0.039)*bell(p.y,1.68,0.055);
+	float right=bell(p.x+wobble,0.047,0.039)*bell(p.y,1.68,0.055);
+	float nose=bell(p.x+wobble,0.0,0.026)*bell(p.y,1.657,0.039);
+	float lips=bell(p.x+wobble,0.0,0.042)*bell(p.y,1.595,0.029);
+	return vec4(left,right,nose,lips)*front*head;
+}
 void fragment() {
 	vec3 p = rest_point;
 	float x = abs(p.x);
@@ -140,8 +155,24 @@ void fragment() {
 		NORMAL = normalize(n-gradient*min(1.0,0.80/max(gradient_length,0.0001)));
 	}
 	skin = mix(skin,skin*vec3(1.09,0.91,0.88),visible_pump*0.32);
+	float injury_wet=0.0;
+	if (y>1.54 && y<1.83 && (dot(face_bruise,vec4(1.0))+dot(face_blood,vec4(1.0)))>0.001) {
+		vec4 masks=face_masks(p);
+		float bruise=clamp(dot(masks,face_bruise),0.0,0.88);
+		float irregular=0.65+0.35*sin(p.x*190.0+sin(p.y*130.0))*sin(p.y*205.0);
+		skin=mix(skin,skin*vec3(0.47,0.31,0.46),bruise*0.82);
+		skin=mix(skin,vec3(0.27,0.11,0.10),bruise*bruise*0.20);
+		if (injury_blood_visible) {
+			float mark=clamp(dot(masks,face_blood)*irregular,0.0,1.0);
+			float trail=bell(p.x+0.004*sin(p.y*105.0),0.009,0.010)*bell(p.y,1.615,0.037)*masks.z;
+			mark=max(mark,trail*face_blood.z*0.82);
+			injury_wet=smoothstep(0.12,0.75,mark);
+			skin=mix(skin,vec3(0.20,0.032,0.026),injury_wet*0.87);
+		}
+	}
 	ALBEDO = skin;
 	ROUGHNESS = clamp(0.75-0.13*maturity-0.17*visible_pump-0.04*vein_core+micro*0.025,0.43,0.85);
+	ROUGHNESS=mix(ROUGHNESS,0.42,injury_wet*0.55);
 	SPECULAR = 0.27+0.10*visible_pump;
 	if (pants && y < 0.80 && y > 0.085) {
 		float seam = 1.0-smoothstep(0.003,0.010,abs(x-0.155));

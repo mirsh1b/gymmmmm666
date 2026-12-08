@@ -2,8 +2,10 @@ extends Node3D
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Train = preload("res://npc_training.gd")
 const Origins = preload("res://npc_origins.gd")
+const Genetics = preload("res://genetics.gd")
 const Social = preload("res://npc_social.gd")
 const Life = preload("res://npc_life.gd")
+const FaceDamage = preload("res://face_damage.gd")
 const Events = preload("res://district_events.gd")
 var event_banner: Label
 var human_points: Dictionary = {}
@@ -17,6 +19,11 @@ const AthleteWalkStyle = preload("res://walk_style.gd")
 const AthleteRunStyle = preload("res://run_style.gd")
 const DistrictPopulation = preload("res://district_population.gd")
 const District = preload("res://district_map.gd")
+const ArenaWire = preload("res://arena_wire.gd")
+# Reserve both rings even when empty. Extra clearance accounts for the
+# athlete radius and the half-metre navigation grid.
+const RING_CLEARANCE = ArenaWire.RADIUS+0.38
+const RING_NAV_CLEARANCE = ArenaWire.RADIUS+0.60
 const COUNT = DistrictPopulation.COUNT
 var floor_points: Array[Vector3] = []
 var rest_points: Array[Vector3] = []
@@ -101,7 +108,8 @@ func prepare_navigation() -> void:
 	grid.update()
 	for x in range(grid.region.position.x,grid.region.end.x):
 		for z in range(grid.region.position.y,grid.region.end.y):
-			if owner_game.walk_blocked(Vector3(float(x)*0.5,0,float(z)*0.5)):
+			var point:=Vector3(float(x)*0.5,0,float(z)*0.5)
+			if owner_game.walk_blocked(point) or ring_blocked(point,RING_NAV_CLEARANCE):
 				grid.set_point_solid(Vector2i(x,z),true)
 	build_home_points()
 	build_training_spots()
@@ -313,7 +321,7 @@ func social_route(i: int,destination: Vector3,kind: String,duration: float) -> b
 
 
 func safe_destination(p: Vector3) -> Vector3:
-	if is_instance_valid(owner_game) and owner_game.walk_blocked(p):
+	if ring_blocked(p,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and owner_game.walk_blocked(p)):
 		var id := open_cell(p)
 		return Vector3(float(id.x)*0.5,0,float(id.y)*0.5)
 	return p
@@ -727,6 +735,21 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 	if points.is_empty():
 		return true
 	var goal: Vector3=points[0]
+	# Replan saved paths and paths made before the ring was reserved.
+	if ring_segment_blocked(pos,goal):
+		a.path=route(pos,Vector3(points[-1]))
+		points=a.path
+		a.speed=0.0
+		while not points.is_empty() and pos.distance_to(Vector3(points[0]))<0.035:
+			points.pop_front()
+		if points.is_empty() or ring_segment_blocked(pos,Vector3(points[0])):
+			a.path=[]
+			a.phase="rest"
+			a.station=-1
+			a.social_kind=""
+			a.timer=1.0
+			return false
+		goal=points[0]
 	var remaining:=pos.distance_to(Vector3(points[-1]))
 	var desired:=minf(limit,sqrt(2.0*4.0*remaining))
 	# Only the authoritative simulation decides when to jog: open long
@@ -745,6 +768,9 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 	while not points.is_empty() and budget>0.0:
 		goal=points[0]
 		var distance:=pos.distance_to(goal)
+		if ring_segment_blocked(pos,goal):
+			# Stop at a safe corner; replan on the next simulation step.
+			break
 		if distance<=budget:
 			pos=goal
 			budget-=distance
@@ -754,7 +780,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 			budget=0.0
 	if i<traffic.size() and remaining>1.1 and not points.is_empty() and is_instance_valid(owner_game):
 		var adjusted:=pos+traffic[i]*dt
-		if not owner_game.walk_blocked(adjusted):
+		if not owner_game.walk_blocked(adjusted) and not ring_segment_blocked(pos,adjusted):
 			pos=adjusted
 	var moved:=pos-Vector3(a.pos)
 	if moved.length_squared()>0.0000001:
@@ -827,17 +853,66 @@ func notice_players() -> void:
 func cell(p: Vector3) -> Vector2i:
 	return Vector2i(roundi(p.x*2.0),roundi(p.z*2.0))
 
+# These are NPC-only obstacles; the player and ArenaDirector's live
+# fighters use their original movement and the public arena stays accessible.
+static func ring_blocked(p: Vector3,radius: float=RING_CLEARANCE) -> bool:
+	for center in ArenaWire.CENTERS:
+		if Vector2(p.x-center.x,p.z-center.z).length_squared()<radius*radius:
+			return true
+	return false
+
+static func ring_segment_blocked(from: Vector3,to: Vector3) -> bool:
+	var a:=Vector2(from.x,from.z)
+	var b:=Vector2(to.x,to.z)
+	var d:=b-a
+	for center in ArenaWire.CENTERS:
+		var c:=Vector2(center.x,center.z)
+		var nearest:=a+d*clampf((c-a).dot(d)/maxf(d.length_squared(),0.000001),0.0,1.0)
+		if nearest.distance_squared_to(c)<RING_CLEARANCE*RING_CLEARANCE:
+			return true
+	return false
+
+func cell_available(id: Vector2i) -> bool:
+	return grid.region.has_point(id) and not grid.is_point_solid(id) and not ring_blocked(Vector3(float(id.x)*0.5,0,float(id.y)*0.5),RING_NAV_CLEARANCE)
+
 func open_cell(p: Vector3) -> Vector2i:
 	var id := cell(p)
-	if grid.region.has_point(id) and not grid.is_point_solid(id):
+	if cell_available(id):
 		return id
-	for r in range(1,5):
-		for x in range(-r,r+1):
-			for z in range(-r,r+1):
-				var c := id+Vector2i(x,z)
-				if grid.region.has_point(c) and not grid.is_point_solid(c):
-					return c
-	return Vector2i.ZERO
+	var best:=Vector2i.ZERO
+	var distance:=INF
+	# Nearest valid cell rather than the first corner of a search square.
+	# Eight cells also suffice to relocate an old checkpoint at ring centre.
+	for x in range(-8,9):
+		for z in range(-8,9):
+			var c:=id+Vector2i(x,z)
+			if not cell_available(c):
+				continue
+			var d:=Vector2(float(c.x)*0.5-p.x,float(c.y)*0.5-p.z).length_squared()
+			if d<distance:
+				best=c
+				distance=d
+	return best
+
+# Repair legacy checkpoints and release fighters to the nearest free
+# walkway when their bout ends. An active bout bypasses this function.
+func evacuate_ring(i: int) -> void:
+	var a: Dictionary=agents[i]
+	if not ring_blocked(a.pos):
+		return
+	var destination: Vector3=safe_destination(a.pos)
+	if ring_blocked(destination):
+		return
+	var moving: bool=str(a.phase) in ["walk","social_walk"] and not a.path.is_empty()
+	var goal: Vector3=a.path[-1] if moving else destination
+	a.pos=destination
+	a.speed=0.0
+	a.path=route(destination,goal) if moving else []
+	if moving and a.path.is_empty():
+		a.phase="rest"
+		a.station=-1
+		a.social_kind=""
+		a.timer=1.0
 
 func home_point(i: int, alternate: bool) -> Vector3:
 	if i<5:
@@ -875,6 +950,10 @@ func build_home_points() -> void:
 		rest_points.append(Vector3(float(c.x)*0.5,0,float(c.y)*0.5))
 
 func route(from: Vector3,to: Vector3) -> Array:
+	# Do not append the original forbidden destination after A* found a
+	# safe end cell (the old code did exactly that for blocked points).
+	if ring_blocked(to,RING_NAV_CLEARANCE):
+		to=safe_destination(to)
 	var start := open_cell(from)
 	var end := open_cell(to)
 	var key := "%s:%s"%[str(start),str(end)]
@@ -895,7 +974,7 @@ func route(from: Vector3,to: Vector3) -> Array:
 			previous=id
 		route_cache[key]=path
 	var result: Array = route_cache[key].duplicate()
-	if not result.is_empty():
+	if not result.is_empty() and not ring_segment_blocked(Vector3(result[-1]),to):
 		result.append(to)
 	return result
 
@@ -1016,9 +1095,9 @@ func react_to_set(i: int,failed: bool) -> void:
 	var other: Dictionary=agents[best]
 	other.life.notice_left=maxf(float(other.life.notice_left),15.0)
 	if failed:
-		say(best,str(p.name)+", всё нормально? Восстановись.")
+		say(best,Origins.display_name(p)+", всё нормально? Восстановись.")
 	else:
-		say(best,str(p.name)+", новый личный рекорд! Отлично.")
+		say(best,Origins.display_name(p)+", новый личный рекорд! Отлично.")
 	face_point(other,a.pos,0.10)
 
 func finish(i: int) -> void:
@@ -1076,11 +1155,19 @@ func simulate(dt: float, humans: Array) -> void:
 					if int(f[0])==i:
 						a.pos=Vector3(float(f[1]),0,float(f[2]))
 						a.yaw=float(f[3])
+						if f.size()==10:
+							p.face_damage=FaceDamage.clean(f[9])
 				continue
 			elif bool(a.get("arena_fighting",false)):
 				a.erase("arena_fighting")
 				a.phase="rest"
 				a.timer=8.0
+		# Only the live arena slot above may occupy a ring. Includes old saves,
+		# post-fight residents, and non-participating spectators.
+		if navigation_ready:
+			evacuate_ring(i)
+		if p.has("face_damage") and FaceDamage.severity(p.face_damage)>0.0:
+			p.face_damage=FaceDamage.recover(p.face_damage,dt)
 		var l: Dictionary=a.life
 		l.elapsed=fposmod(float(l.elapsed)+dt,100000.0)
 		l.training_left=maxf(0.0,float(l.training_left)-dt)
@@ -1225,17 +1312,19 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			actor.actor.idle_clock=float(i)*1.71
 			actors.append(actor)
 		var p: Dictionary = ps[i]
+		actors[i].actor.set_height_cm(Genetics.clean(p.get("height_cm"),Genetics.npc_height(i)))
 		var state: Array = states[i]
 		var social_state: Dictionary=agents[i] if authority else (checkpoint[i] if checkpoint.size()==COUNT and checkpoint[i] is Dictionary else {})
 		actors[i].set_social(social_state)
 		if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(i)>=0:
 			actors[i].hide()
-		actors[i].set_npc_snapshot(state,str(p.name),str(p.get("role",Train.STYLES[int(p.style)])),authority,refresh_metadata)
+		actors[i].set_npc_snapshot(state,Origins.display_name(p,i),str(p.get("role",Train.STYLES[int(p.style)])),authority,refresh_metadata)
 		if not authority and checkpoint.size()==COUNT and checkpoint[i] is Dictionary:
 			var motion: Variant=checkpoint[i].get("motion",{})
 			if motion is Dictionary:
 				actors[i].set_motion(motion)
 		if refresh_metadata or not actors[i].has_meta("cosmetic_records"):
+			actors[i].actor.anatomical_model.set_face_damage(p.get("face_damage",[]))
 			var signature := hash([p.get("records",{}),p.get("outfit",[])])
 			if not actors[i].has_meta("cosmetic_records") or int(actors[i].get_meta("cosmetic_records")) != signature:
 				actors[i].set_meta("cosmetic_records",signature)
@@ -1447,7 +1536,7 @@ func conversation_data(id: int) -> Dictionary:
 	for key in memory:
 		var j:=int(key)
 		if j>=0 and j<roster.size() and j!=id:
-			contacts.append({"name":str(roster[j].name),"meetings":int(memory[key]),"arena":roster[id].get("arena_relations",{}).get(str(j),{})})
+			contacts.append({"name":Origins.display_name(roster[j],j),"meetings":int(memory[key]),"arena":roster[id].get("arena_relations",{}).get(str(j),{})})
 	contacts.sort_custom(func(x,y): return x.meetings>y.meetings)
 	return {"id":id,"profile":roster[id],"state":state,"social":a,"relation":Social.relationship(roster[id],role_key()),"goal":Social.goal_text(roster[id]),"contacts":contacts}
 
@@ -1482,7 +1571,7 @@ func start_duel(i: int,ex: int,kg: float,humans: Array,shared: bool=false) -> St
 		var data: Dictionary=conversation_data(i)
 		if data.is_empty():
 			return "Спортсмен недоступен."
-		guest_duel={"id":i,"name":str(data.profile.name),"ex":ex,"kg":kg,"station":-1,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared,"role":role_key()}
+		guest_duel={"id":i,"name":Origins.display_name(data.profile,i),"ex":ex,"kg":kg,"station":-1,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared,"role":role_key()}
 		duel_pending=5.0
 		if owner_game.online_connection.send({"type":"npc_duel_action","action":"request","id":i,"ex":ex,"kg":kg,"shared":shared})!=OK:
 			guest_duel.clear()
@@ -1517,7 +1606,7 @@ func start_world_duel(i: int,ex: int,kg: float,humans: Array,shared: bool,partic
 	release_pair(i)
 	a.social_kind=""
 	a.life.observed=-1
-	world_duel={"id":i,"name":str(profiles[i].name),"ex":ex,"kg":kg,"station":id,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared,"role":participant}
+	world_duel={"id":i,"name":Origins.display_name(profiles[i],i),"ex":ex,"kg":kg,"station":id,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared,"role":participant}
 	duel_lease=180.0
 	a.ex=ex
 	a.kg=kg

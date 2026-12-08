@@ -95,6 +95,8 @@ jobs:
           timeout 90s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/boxing_review.gd -- --output=/tmp/boxing-review 2>&1 | tee /tmp/boxing-render.log
           if grep -E 'SHADER ERROR|SCRIPT ERROR:|Parse Error:' /tmp/boxing-render.log; then exit 1; fi
           test -f /tmp/boxing-review/ko_1_24.png
+          test -f /tmp/boxing-review/face_2_accumulated.png
+          test -f /tmp/boxing-review/face_3_blood_off.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:

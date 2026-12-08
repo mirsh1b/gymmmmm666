@@ -1,4 +1,5 @@
 extends Node3D
+const Origins = preload("res://npc_origins.gd")
 signal return_to_menu
 
 const Yard = preload("res://yard.gd")
@@ -29,6 +30,8 @@ const LeagueMenu = preload("res://combat_league_menu.gd")
 var fight_league := FightLeague.new()
 var league_menu: LeagueMenu
 const Athlete = preload("res://athlete.gd")
+const Genetics = preload("res://genetics.gd")
+var height_cm: int = Genetics.REFERENCE_HEIGHT
 const WalkStyle = preload("res://walk_style.gd")
 const RunStyle = preload("res://run_style.gd")
 var run_style_id := 0
@@ -102,8 +105,7 @@ var recent_dose: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var recent_grip := 0.0
 var recent_power := 0.0
 var record_book: RecordBook
-# Compatibility for modules that still check the old achievement modal.
-# Both names refer to the same journal; no second UI or duplicated state.
+# Legacy combat modules read this alias; there is only one real window.
 var tree_panel: Control:
 	get: return record_book
 var last_j := false
@@ -118,6 +120,9 @@ var quality_select: OptionButton
 var time_select: OptionButton
 var graphics_options: Dictionary = {}
 var graphics_info: Label
+const FaceDamage=preload("res://face_damage.gd")
+var face_damage: Array=[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
+var injury_save_clock:=0.0
 var skin_pump: float = 0.0
 var visual_notice: Label
 var last_t := false
@@ -282,9 +287,11 @@ func _ready() -> void:
 		world_weather_revision=online_connection.weather_revision
 	athlete = Athlete.new()
 	add_child(athlete)
+	athlete.set_height_cm(height_cm)
 	if is_instance_valid(online_connection) and online_connection.role == "guest":
 		walk_pos.x = 1.6
 	athlete.position = walk_pos
+	athlete.anatomical_model.set_face_damage(face_damage)
 	athlete.anatomical_model.set_hairstyle(hairstyle)
 	athlete.anatomical_model.set_outfit(outfit)
 	athlete.set_walk_style(walk_style_id)
@@ -768,6 +775,7 @@ func _process(delta: float) -> void:
 		remote_players[id].set_snapshot(online_connection.players[id], str(id))
 		remote_players[id].set_outfit(online_connection.outfits.get(id,[]))
 		remote_players[id].set_motion(online_connection.player_motion.get(id,{}))
+		remote_players[id].actor.anatomical_model.set_face_damage(online_connection.player_motion.get(id,{}).get("face_damage",[]))
 		remote_players[id].actor.set_bench_stack(online_connection.player_plates.get(id,null),float(online_connection.players[id][9]))
 	# Arena leases publish the actual position and a separate pose stream.
 	var p := combat.network_position()
@@ -775,7 +783,7 @@ func _process(delta: float) -> void:
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
 	var walking := net_walk_speed if not combat.active and not mounted and not wardrobe_open and not record_book.visible and not visual_settings.visible and not npc_dialogue.visible and not (is_instance_valid(league_menu) and league_menu.visible) and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 else 0.0
-	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock,"walk_style":walk_style_id,"run_style":run_style_id}, "state": [
+	online_connection.send({"type": "state", "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock,"walk_style":walk_style_id,"run_style":run_style_id,"height_cm":height_cm,"face_damage":face_damage.duplicate()}, "state": [
 		p.x, p.y, p.z, wrapf(combat.network_yaw(), -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
 		mass, grip, int(bench_failed), clampf(mount_blend, 0.0, 1.0), growth,
@@ -788,6 +796,13 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(combat) and combat.active:
 		combat.step(delta)
 		return
+	if FaceDamage.severity(face_damage)>0.0:
+		face_damage=FaceDamage.recover(face_damage,delta)
+		athlete.anatomical_model.set_face_damage(face_damage)
+		injury_save_clock+=delta
+		if injury_save_clock>=10.0 or FaceDamage.severity(face_damage)<=0.0:
+			injury_save_clock=0.0
+			save_game()
 	if watch_id<0:
 		yard.set_camera_context(mounted, exercise)
 	control_cooldown = maxf(0.0, control_cooldown - delta)
@@ -1420,7 +1435,7 @@ func edit_bench_plates(action: int) -> void:
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "walk_style":walk_style_id,"run_style":run_style_id, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue, "fight_league": fight_league.snapshot()}
+	var snapshot := {"height_cm":height_cm,"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "walk_style":walk_style_id,"run_style":run_style_id, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue, "fight_league": fight_league.snapshot(),"face_damage":face_damage.duplicate()}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1429,7 +1444,9 @@ func save_game() -> bool:
 
 func load_game() -> void:
 	var data := save_store.read_slot(slot_index)
+	height_cm=Genetics.clean(data.get("height_cm",Genetics.REFERENCE_HEIGHT))
 	fight_league.restore(data.get("fight_league",{}))
+	face_damage=FaceDamage.clean(data.get("face_damage",[]))
 	if not data.is_empty():
 		for key in ["strength", "endurance", "fatigue", "growth"]:
 			if data.has(key) and data[key] is Array and data[key].size() == 6:
@@ -2302,7 +2319,7 @@ func yard_competitors() -> Array:
 		result.append_array(online_connection.record_board)
 	for profile in profiles:
 		if profile is Dictionary and profile.get("records") is Dictionary:
-			result.append({"name":str(profile.get("name","NPC"))+" · NPC","records":profile["records"]})
+			result.append({"name":Origins.display_name(profile)+" · NPC","records":profile["records"]})
 	return result
 
 func refresh_yard_board() -> void:
@@ -2317,7 +2334,7 @@ func journal_available() -> bool:
 	return not wardrobe_open and not mounted and death_time<=0.0 and slip_time<=0.0 and not npc_dialogue.visible and not visual_settings.visible and watch_id<0 and not combat.active and not (is_instance_valid(league_menu) and league_menu.visible)
 
 func open_journal(page: int) -> void:
-	record_book.open_book(records,record_details,yard_competitors(),progress_history,record_history,{"mass":body_mass(),"training":total_training},page)
+	record_book.open_book(records,record_details,yard_competitors(),progress_history,record_history,{"mass":body_mass(),"training":total_training,"height":height_cm},page)
 	if is_instance_valid(online_connection) and online_connection.ready_online:
 		online_connection.send({"type":"record_board"})
 
@@ -2355,7 +2372,7 @@ func refresh_hud() -> void:
 	watch_button.text="Вернуться к себе [V]" if watch_id>=0 else "Смотреть тренировку [V]"
 	if talk_id>=0:
 		var data: Dictionary=npc_crowd.conversation_data(talk_id)
-		talk_button.text="Поговорить: %s [G]" % str(data.profile.name)
+		talk_button.text="Поговорить: %s [G]" % Origins.display_name(data.profile,talk_id)
 	recovery_label.text = ("Контроль: %.1f с до готовности" % control_cooldown if control_cooldown > 0.0 else "Контроль готов · гаси раскачку в нужный момент") if mounted else ("Усталость: %.0f%% · отдых ещё %.0f с" % [max_fatigue(), ceilf(max_fatigue() / REST_RECOVERY)] if resting else "Усталость: %.0f%% · пассивное восстановление" % max_fatigue())
 	performance_label.text = "Хват: %.1f / выносливость %.1f\nВзрывная сила: %.1f" % [grip_strength, grip_endurance, explosive_power]
 	motion_label.visible = mounted
@@ -2370,7 +2387,7 @@ func refresh_hud() -> void:
 	recovery_label.visible = mounted or resting or max_fatigue() >= 1.0
 	hud_tools.visible = not modal_ui_open() and death_time <= 0.0 and watch_id < 0
 	goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
-	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [50+25*preview_stage,body_mass()]) if preview_stage >= 0 else ("178 см  /  %.1f кг\nПадения: %d" % [body_mass(), deaths])
+	body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [50+25*preview_stage,body_mass()]) if preview_stage >= 0 else ("%d см  /  %.1f кг\nПадения: %d" % [height_cm,body_mass(), deaths])
 	preview_button.text = "Следующая стадия [F2]" if preview_stage >= 0 else "Осмотр 50 / 75 / 100 кг [F2]"
 	wardrobe_panel.visible = wardrobe_open
 	wardrobe_open_button.visible = not mounted and locker_near() and not wardrobe_open

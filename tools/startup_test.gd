@@ -118,13 +118,18 @@ func _run() -> void:
 	check(is_instance_valid(create), "Create button must exist")
 	if is_instance_valid(create):
 		create.pressed.emit()
-		for i in range(8):
-			await process_frame
+		for i in range(180):
+			if is_instance_valid(app.game):
+				break
+			await create_timer(0.02).timeout
 		check(is_instance_valid(app.game), "Create must start the game")
 		check(store.occupied(0) and not store.read_slot(0).is_empty(), "Create must persist a valid save")
+		var rolled_height: int=int(store.read_slot(0).get("height_cm",0))
+		check(rolled_height>=167 and rolled_height<=195,"New player rolled height")
 		check(not app.menu.visible, "Menu must hide after successful start")
 		if is_instance_valid(app.game):
 			check(app.game.session_ready, "World and HUD must be initialized")
+			check(app.game.height_cm==rolled_height and is_equal_approx(app.game.athlete.scale.y,float(rolled_height)/178.0),"Rolled height applied to actual model")
 			var game = app.game
 			game.refresh_hud()
 			check(not game.hint.visible and not game.readiness_panel.visible, "Free walk HUD must hide exercise guidance")
@@ -169,12 +174,15 @@ func _run() -> void:
 				await process_frame
 			check(app.menu.visible and not is_instance_valid(app.game), "Return to menu must unload game")
 			check(float(store.read_slot(0).get("strength", [0.0])[0]) == 45.0, "Return must preserve progress")
+			check(int(store.read_slot(0).get("height_cm",0))==rolled_height,"Height persists after leaving")
 			check(Catalog.clean(store.read_slot(0).get("outfit",[])) == [2,3,1,1], "Outfit must survive save")
 			check(Catalog.unlocked_outfit(store.read_slot(0).get("outfit",[]),store.read_slot(0).get("records",{})) == [2,3,1,1], "Saved outfit and earned unlock must reload")
 			check(Catalog.npc_outfit({"style":2,"records":{}}) != Catalog.npc_outfit({"style":0,"records":{}}), "NPC specialties must have distinct starter looks")
 			app.menu.select_slot(1)
-			for i in range(8):
-				await process_frame
+			for i in range(180):
+				if is_instance_valid(app.game):
+					break
+				await create_timer(0.02).timeout
 			check(is_instance_valid(app.game), "Second slot must launch")
 			if is_instance_valid(app.game):
 				check(float(app.game.strength[0]) == 32.0, "Second slot must start fresh")

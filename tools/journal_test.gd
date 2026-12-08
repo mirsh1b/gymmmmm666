@@ -31,6 +31,7 @@ func _run() -> void:
 	book.change_search("жим лёжа")
 	check(book.list.get_child_count()==1,"Specific exercise search")
 	book.change_search("")
+	(book.list.get_child(3) as Button).pressed.emit()
 	book.open_exercise(6)
 	check(book.detail_ex==6 and book.by_ex[6].size()>12,"All weight variants retained")
 	var featured: Dictionary=Book.featured_row(book.by_ex[6],6)

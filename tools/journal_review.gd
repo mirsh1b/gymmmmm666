@@ -35,7 +35,7 @@ func _run() -> void:
 		sample[1]=50.0+1.6*float(i)
 		samples.append(sample)
 	var people: Array=[{"name":"Ты","records":records},{"name":"Макс","records":{"0:0:0":18.0}},{"name":"Илья","records":{"0:0:0":9.0}}]
-	book.open_book(records,advanced,people,samples,events,{"mass":64.4,"training":3600.0})
+	book.open_book(records,advanced,people,samples,events,{"mass":64.4,"training":3600.0,"height":182})
 	for page in range(5):
 		book.select_page(page)
 		await shot("page_%d"%page)

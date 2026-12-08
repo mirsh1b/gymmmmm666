@@ -25,6 +25,7 @@ func _run() -> void:
 	var bios: Dictionary={}
 	var plans: Dictionary={}
 	var names: Dictionary={}
+	var aliases: Dictionary={}
 	var initial_profiles: Array=crowd.profiles.duplicate(true)
 	var initial_states: Array=crowd.snapshots()
 	var remote := Remote.new()
@@ -39,6 +40,10 @@ func _run() -> void:
 		check(lowest>0.0,"Every resident starts with trained muscles %d"%i)
 		physiques[JSON.stringify(resident.growth)]=true
 		names[resident.name]=true
+		var alias:=Origins.nickname(resident)
+		aliases[alias]=true
+		check(not alias.is_empty() and Origins.display_name(resident)==str(resident.name)+" «"+alias+"»","Unique displayed alias %d"%i)
+		check(Dialogue.answer(resident,[],{},"nickname")==Origins.nickname_story(resident) and Origins.nickname_story(resident).length()>50,"Personal nickname story %d"%i)
 		var bio: String=Origins.biography(resident)
 		check(bio.length()>100 and not Origins.advice(resident).is_empty(),"Individual lore %d"%i)
 		bios[bio]=true
@@ -70,6 +75,7 @@ func _run() -> void:
 				check(is_equal_approx(float(actual[k]),float(resident.growth[k])),"Replicated body morph %d/%d"%[i,k])
 		check(remote.actor.anatomical_model.loaded,"Real anatomical mesh loaded")
 		await process_frame
+	check(aliases.size()==30,"Thirty unique nicknames")
 	check(physiques.size()==30 and bios.size()==30 and plans.size()==30 and names.size()==30,"All 30 residents have distinct bodies, stories, programs and names")
 	check(Train.mass(crowd.profiles[9])>Train.mass(crowd.profiles[17])+20.0,"Experienced coach differs visibly from newcomer")
 	# Goal advancement uses actual records, not biography claims.
@@ -98,6 +104,7 @@ func _run() -> void:
 	check(next.agents.size()==30,"Handoff keeps roster")
 	for i in range(30):
 		check(int(next.profiles[i].origin_slot)==i and Origins.biography(next.profiles[i])==Origins.biography(crowd.profiles[i]),"Handoff keeps identity")
+		check(Origins.display_name(next.profiles[i])==Origins.display_name(crowd.profiles[i]),"Handoff keeps nickname")
 		check(next.agents[i].pos.is_equal_approx(crowd.agents[i].pos),"Handoff keeps position")
 		for j in range(6):
 			check(is_equal_approx(float(next.profiles[i].growth[j]),float(crowd.profiles[i].growth[j])),"Handoff keeps muscle growth")

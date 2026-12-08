@@ -1,7 +1,9 @@
 extends Node
+const Origins = preload("res://npc_origins.gd")
 const Fighter = preload("res://combat_fighter.gd")
 const ArenaWire = preload("res://arena_wire.gd")
 const ArenaRelations = preload("res://arena_relationships.gd")
+const FaceDamage = preload("res://face_damage.gd")
 const FightAI = preload("res://combat_ai.gd")
 const CombatPose = preload("res://combat_animation.gd")
 const Knockout = preload("res://combat_knockout.gd")
@@ -145,7 +147,7 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	center=ArenaWire.CENTERS[reserved_slot]
 	enemy_profile = roster()[id].duplicate(true)
 	if mode!="practice":
-		if not game.fight_league.begin(mode,id,str(enemy_profile.name)):
+		if not game.fight_league.begin(mode,id,Origins.display_name(enemy_profile,id)):
 			game.arena.release(reserved_slot)
 			return false
 		if not game.save_game():
@@ -178,8 +180,11 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	# The shared arena remains visible; only the leased opponent is replaced.
 	opponent = Athlete.new()
 	game.add_child(opponent)
+	opponent.set_height_cm(enemy_profile.get("height_cm",178))
 	opponent.anatomical_model.set_hairstyle(int(enemy_profile.get("hair",2)))
 	opponent.anatomical_model.set_outfit(Cosmetics.npc_outfit(enemy_profile))
+	opponent.anatomical_model.set_face_damage(enemy_profile.get("face_damage",[]))
+	game.athlete.anatomical_model.set_face_damage(game.face_damage)
 	game.athlete.position = center+Vector3(-0.88,0,0)
 	opponent.position = center+Vector3(0.88,0,0)
 	game.athlete.rotation.y = -PI*0.5
@@ -220,7 +225,7 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	game.yard.set_camera_context(false,-1)
 	fight_camera.begin(game.athlete.position,opponent.position)
 	hud.show()
-	hud.render(player,enemy,str(enemy_profile.name),note,result,round_left,enemy_ai.name_of_style())
+	hud.render(player,enemy,Origins.display_name(enemy_profile,opponent_id),note,result,round_left,enemy_ai.name_of_style())
 	publish_arena()
 	return true
 
@@ -246,6 +251,13 @@ func stop() -> void:
 	if is_instance_valid(ring):
 		ring.hide()
 		ring.queue_free()
+	# Publish the final visible damage before releasing the ring.
+	# publish_arena checks active, so use the existing packed frame directly.
+	if arena_slot>=0 and is_instance_valid(opponent):
+		var p: Dictionary={"growth":game.growth,"hair":game.hairstyle,"outfit":game.outfit}
+		var e: Dictionary=enemy_profile.duplicate()
+		e.outfit=Cosmetics.npc_outfit(enemy_profile)
+		game.arena.publish(arena_slot,[ArenaWire.pack(game.athlete,-1,player,p),ArenaWire.pack(opponent,opponent_id,enemy,e)],0)
 	game.arena.release(arena_slot)
 	arena_slot=-1
 	if game.athlete.has_meta("combat_ragdoll"):
@@ -302,6 +314,7 @@ func handle_input(event: InputEvent) -> bool:
 				note_time = 1.4
 			elif event.physical_keycode==KEY_F4:
 				blood_enabled = not blood_enabled
+				get_tree().call_group("body_visuals","set_injury_blood_visible",blood_enabled)
 				if is_instance_valid(effects):
 					effects.set_blood(blood_enabled)
 				note = "Кровь: " + ("вкл." if blood_enabled else "выкл.")
@@ -484,9 +497,14 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 		elif outcome=="block":
 			fight_audio.play("guard",collision.point,-11.0,2)
 			fight_camera.impact(0.12,-direction,yours)
+	FaceDamage.apply_contact(to,collision,attacker.attack_damage(action),outcome)
+	if to==game.athlete:
+		game.face_damage=game.athlete.anatomical_model.face_damage.duplicate()
+	elif game.npc_crowd.authority and opponent_id>=0 and opponent_id<game.npc_crowd.profiles.size():
+		game.npc_crowd.profiles[opponent_id].face_damage=opponent.anatomical_model.face_damage.duplicate()
 	# Swing foley already occurs just before contact, including misses.
 	var labels := {"miss":"мимо","dodge":"уклонение","block":"блок","hit":"попадание","ko":"нокаут","down":"нокдаун","ground_hit":"добивание"}
-	note = ("Ты: " if yours else str(enemy_profile.name)+": ")+str(labels[outcome])
+	note = ("Ты: " if yours else Origins.display_name(enemy_profile,opponent_id)+": ")+str(labels[outcome])
 	note_time = 0.85
 
 func finish_contact_point(actor: Node3D) -> Vector3:
@@ -521,7 +539,7 @@ func resolve_contacts(attacker: Fighter,defender: Fighter,from: Node3D,to: Node3
 	var end:=Contact.active_window(action,float(info.contact),float(info.duration)).y
 	if float(info.age)+dt>=end:
 		if attacker.physical_hits==0:
-			note=("Ты: " if yours else str(enemy_profile.name)+": ")+"мимо"
+			note=("Ты: " if yours else Origins.display_name(enemy_profile,opponent_id)+": ")+"мимо"
 			note_time=0.85
 		attacker.physical_resolved=true
 
@@ -586,7 +604,7 @@ func commit_result(outcome: String, method: String) -> void:
 		return
 	match_recorded=true
 	arena_event=3
-	var update: Dictionary=game.fight_league.record(match_mode,opponent_id,str(enemy_profile.name),outcome,method,player.hits,enemy.hits,ROUND_TIME-round_left,roster(),true)
+	var update: Dictionary=game.fight_league.record(match_mode,opponent_id,Origins.display_name(enemy_profile,opponent_id),outcome,method,player.hits,enemy.hits,ROUND_TIME-round_left,roster(),true)
 	apply_workout_fatigue()
 	if not update.is_empty():
 		var gains: Array=[0.0,0.0,0.0]
@@ -784,4 +802,4 @@ func step_frame(dt: float) -> void:
 		hint="НОКДАУН · C / F — добивание (автосближение)"
 	elif result.is_empty() and player.state in [Fighter.DOWN,Fighter.GETUP]:
 		hint="НОКДАУН · восстановление %.1f с" % maxf(0.0,player.duration-player.age)
-	hud.render(player,enemy,str(enemy_profile.name),hint,result,round_left,enemy_ai.name_of_style())
+	hud.render(player,enemy,Origins.display_name(enemy_profile,opponent_id),hint,result,round_left,enemy_ai.name_of_style())

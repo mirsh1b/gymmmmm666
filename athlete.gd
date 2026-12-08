@@ -1,6 +1,9 @@
 extends Node3D
 
 const BodyModel = preload("res://body_model.gd")
+const Genetics = preload("res://genetics.gd")
+var height_cm: int = Genetics.REFERENCE_HEIGHT
+var stature_scale: float = 1.0
 const RunCapture = preload("res://run_capture.gd")
 const WalkStyle = preload("res://walk_style.gd")
 const RunStyle = preload("res://run_style.gd")
@@ -149,6 +152,24 @@ func torso_mesh() -> ArrayMesh:
 	st.index()
 	return st.commit()
 
+# A uniform root transform preserves the skinned mesh and bone proportions.
+# Apparatus targets compensate for fixed world dimensions.
+func set_height_cm(value: Variant) -> void:
+	var next: int = Genetics.clean(value)
+	if next==height_cm and is_equal_approx(scale.x,Genetics.body_scale(next)):
+		return
+	height_cm=next
+	stature_scale=Genetics.body_scale(next)
+	scale=Vector3.ONE*stature_scale
+	gait_history=false
+	planted=[false,false]
+	gait_was_support=[false,false]
+	swing_offsets=[Vector3.ZERO,Vector3.ZERO]
+	if is_instance_valid(bar):
+		bar.scale=Vector3.ONE/stature_scale
+	if is_instance_valid(hanging):
+		hanging.scale=Vector3.ONE/stature_scale
+
 func _ready() -> void:
 	anatomical_model = BodyModel.new()
 	anatomical_model.name = "AthleteBody"
@@ -207,6 +228,8 @@ func _ready() -> void:
 	bar.visible = false
 	hanging.visible = false
 	parts["belt"].visible = false
+	bar.scale=Vector3.ONE/stature_scale
+	hanging.scale=Vector3.ONE/stature_scale
 
 func build_fallback_body() -> void:
 	for n in ["ribcage", "waist", "neck", "head", "nose"]:
@@ -435,10 +458,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var walk_stance: float=lerpf(0.67,float(style.stance),amount)
 	var walk_cycle: float=lerpf(1.04,0.60,amount)*float(style.cadence)
 	# Preserve anatomical reach even at the game\'s high walking speed.
-	walk_cycle=minf(walk_cycle,0.78/maxf(gait_speed*walk_stance,0.01))
+	walk_cycle=minf(walk_cycle,0.78*stature_scale/maxf(gait_speed*walk_stance,0.01))
 	var cycle: float = lerpf(walk_cycle,RunCapture.CYCLE*float(sprint[0]),running)*(1.0-0.09*launch)
 	var stance: float = lerpf(walk_stance,RunCapture.STANCE,running)
-	var half_stride: float = gait_speed*cycle*stance*0.5
+	var half_stride: float = gait_speed*cycle*stance*0.5/stature_scale
 	if dt>0.0 and gait_speed>0.01:
 		var advance: float = dt/cycle*smoothstep(0.0,0.85,gait_speed)
 		var correction: float = clampf(gait_phase_error*(1.0-exp(-dt*5.0)),-advance*0.28,advance*0.28)
@@ -514,7 +537,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			pitch = lerpf(walk_pitch,gait_profile(RunCapture.SUPPORT_PITCH,support),running)*moving
 		else:
 			swing = (phase-stance)/(1.0-stance)
-			var tangent: float = gait_speed*cycle*(1.0-stance)
+			var tangent: float = gait_speed*cycle*(1.0-stance)/stature_scale
 			var s2: float = swing*swing
 			var s3: float = s2*swing
 			z = (2.0*s3-3.0*s2+1.0)*half_stride+(s3-2.0*s2+swing)*tangent+(-2.0*s3+3.0*s2)*(-half_stride)+(s3-s2)*tangent
@@ -1029,7 +1052,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		# Hands stay on the actual 1.20m rails; shoulder leads the descent.
 		var q: float = smoothstep(0.0,1.0,p)
 		hand = Vector3(0,1.20,0)
-		hand_width = 0.35
+		hand_width = 0.35/stature_scale
 		var shoulder_z: float = lerpf(-0.19,-0.015,q)
 		var top_y: float = exercise_shoulder_y(5,grip,hand,hand_width,shoulder_z,0.994,true,muscles)
 		shoulder = Vector3(0,lerpf(1.40,top_y,q),shoulder_z)
@@ -1156,6 +1179,26 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 			hands.append(shoulder+Vector3(-0.40-0.09*sweep,-0.31+0.13*sweep,-0.06-0.16*sweep))
 		else:
 			hands.append(hand+Vector3(sign_x*hand_width,0,0))
+	# Convert fixed apparatus anchors back into normalized skeleton space.
+	# Apply before blending: previous poses are already in that space.
+	var anchor_shift := Vector3.ZERO
+	if exercise in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,21]:
+		anchor_shift.y=2.65/stature_scale-2.65
+	elif exercise==5:
+		anchor_shift.y=1.20/stature_scale-1.20
+	elif exercise==20:
+		anchor_shift=Vector3(-1.22,1.60,0)*(1.0/stature_scale-1.0)
+	elif exercise==6:
+		anchor_shift.y=0.52/stature_scale-0.52
+	hip+=anchor_shift
+	shoulder+=anchor_shift
+	head+=anchor_shift
+	hand+=anchor_shift
+	for i in range(2):
+		knees[i]=Vector3(knees[i])+anchor_shift
+		hands[i]=Vector3(hands[i])+anchor_shift
+		if exercise!=6:
+			ankles[i]=Vector3(ankles[i])+anchor_shift
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":pose_twist}
 	if mount<1.0:
 		target = blend_targets(mount_source if not mount_source.is_empty() else standing_targets(),target,mount,PI if exercise==6 and is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0)
