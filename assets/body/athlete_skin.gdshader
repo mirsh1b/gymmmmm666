@@ -406,7 +406,7 @@ void fragment() {
 	ROUGHNESS=mix(ROUGHNESS,0.22,drop*0.65);
 	SPECULAR = 0.27+0.10*visible_pump+0.13*wetness;
 	CLEARCOAT=wetness*0.30+drop*0.32;
-	CLEARCOAT_GLOSS=0.72;
+	CLEARCOAT_ROUGHNESS=0.28;
 	#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	SSS_STRENGTH=detail_level>=2 ? 0.13*(1.0-0.18*beard) : 0.0;
 	SSS_TRANSMITTANCE_COLOR=vec4(skin*vec3(1.0,0.48,0.36),1.0);
