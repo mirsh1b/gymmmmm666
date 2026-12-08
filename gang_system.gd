@@ -7,6 +7,9 @@ const PREP_WINDOW=60.0
 const RETRY_DELAY=90.0
 const REQUEST_LIMIT=120.0
 const TRAINING_DELAY=135.0
+const GATHER_LIMIT=120.0
+const RESULT_TIME=12.0
+const ARRIVAL_RADIUS=0.9
 const Life=preload("res://npc_life.gd")
 const CORE=[[21,22,23],[24,25,26]]
 const RECRUITS=[[10,12],[11,7]]
@@ -63,8 +66,11 @@ static func owner(s: Dictionary,z: int) -> int:
 static func shift(s: Dictionary,z: int,t: int,amount: float) -> void:
 	s.control[z]=clampf(float(s.control[z])+amount*(-1.0 if t==0 else 1.0),-100.0,100.0)
 static func action(crowd: Node,role: String,kind: String,id: int,point: Vector3) -> String:
-	if not crowd.authority or role not in ROLES or id<0 or id>=crowd.profiles.size() or id>=crowd.agents.size() or Vector3(crowd.agents[id].pos).distance_to(point)>4.0 or reserved(crowd,id):
+	if not crowd.authority or role not in ROLES or not point.is_finite() or id<0 or id>=crowd.profiles.size() or id>=crowd.agents.size() or Vector3(crowd.agents[id].pos).distance_to(point)>4.0 or reserved(crowd,id):
 		return ""
+	var a: Dictionary=crowd.agents[id]
+	if bool(a.get("away",false)) or bool(a.get("arena_fighting",false)) or Events.reserved(crowd,id) or (crowd.talk_busy(id) and crowd.talk_role_for(id)!=role):
+		return "Сейчас не могу говорить."
 	var t:=team(crowd.profiles[id])
 	if t<0: return "Я не состою в банде."
 	var s:=state(crowd)
@@ -81,9 +87,10 @@ static func action(crowd: Node,role: String,kind: String,id: int,point: Vector3)
 			return "Ты принят в «%s». Докажи себя на тренировках."%TEAMS[t]
 		"gang_leave":
 			if current!=t: return "Ты не состоишь в нашей команде."
-			if s.leaders[t]==role: s.leaders[t]=""
+			var was_leader: bool=str(s.leaders[t])==role
+			if was_leader: s.leaders[t]=""
 			s.members.erase(role)
-			return "Ты покинул команду. Лидерство вернулось NPC."
+			return "Ты покинул команду. Лидерство вернулось NPC." if was_leader else "Ты покинул команду."
 		"gang_lead":
 			if current!=t or not senior: return "Обратись к старшим своей команды."
 			if not str(s.leaders[t]).is_empty() and s.leaders[t]!=role: return "У команды уже есть лидер-игрок."
@@ -152,6 +159,8 @@ static func description(s: Dictionary,ps: Array,role: String,id: int) -> String:
 		var side: String="нейтральная" if influence==0 else TEAMS[0 if float(s.control[z])<0.0 else 1]
 		lines.append("%s: %s · %s %d/100"%[TERRITORIES[z],"спорная" if o<0 else TEAMS[o],side,influence])
 	if not str(s.line).is_empty(): lines.append(str(s.line))
+	if s.kind=="gather" or not str(s.request).is_empty():
+		lines.append("На сбор: %d сек."%ceili(float(s.left)))
 	if str(s.kind).is_empty() and str(s.request).is_empty():
 		lines.append("Следующая встреча: через %d сек."%ceili(float(s.next)))
 	lines.append("Подходы со своими и спортивные победы над соперниками повышают ранг.")
@@ -173,12 +182,14 @@ static func patrol_point(crowd: Node,id: int) -> Variant:
 	var t:=team(crowd.profiles[id])
 	if t<0 or reserved(crowd,id): return null
 	var s:=state(crowd)
-	var zone:=int(s.serial+id)%3
-	if owner(s,zone)!=t: return null
-	return POINTS[zone]+Vector3(float(id%3-1)*1.8,0,2.0)
+	for offset in range(3):
+		var zone:=int(s.serial+id+offset)%3
+		if owner(s,zone)==t:
+			return POINTS[zone]+Vector3(float(id%3-1)*1.8,0,2.0)
+	return null
 static func finish(s: Dictionary,line: String) -> void:
 	s.kind=""
-	s.left=0.0
+	s.left=RESULT_TIME
 	s.ids=[]
 	s.scores=[]
 	s.line=line
@@ -213,6 +224,7 @@ static func choose_zone(s: Dictionary,t: int=-1) -> int:
 	return best
 
 static func available(crowd: Node,id: int) -> bool:
+	if id<0 or id>=crowd.agents.size() or id>=crowd.profiles.size(): return false
 	var a: Dictionary=crowd.agents[id]
 	if crowd.talk_busy(id):
 		return false
@@ -222,7 +234,7 @@ static func available(crowd: Node,id: int) -> bool:
 		return false
 	if str(a.phase) not in ["rest","social","social_walk"] or str(a.social_kind) in ["chat","chat_wait","argument","arena_prepare","invite"]:
 		return false
-	if Events.reserved(crowd,id) or (crowd.world_duel_active() and int(crowd.world_duel.id)==id):
+	if Events.reserved(crowd,id) or Events.cup_member(crowd,id) or (crowd.world_duel_active() and int(crowd.world_duel.id)==id):
 		return false
 	if Life.fatigue(crowd.profiles[id])>=55.0:
 		return false
@@ -237,13 +249,14 @@ static func release(crowd:Node,s:Dictionary,line:String)->void:
 	for id in s.ids:
 		if int(id)<0 or int(id)>=crowd.agents.size(): continue
 		var a:Dictionary=crowd.agents[int(id)]
+		if s.kind!="battle" and (crowd.talk_busy(int(id)) or int(a.station)>=0 or str(a.phase) in ["walk","mount","train","exit","failed","fall"]): continue
 		a.phase="rest"
 		a.social_kind=""
 		a.path=[]
 		a.station=-1
 		a.speed=0.0
-		a.timer=8.0
-		a.arena_cooldown=55.0
+		a.timer=8.0 if s.kind=="battle" else 2.0
+		a.arena_cooldown=55.0 if s.kind=="battle" else 12.0
 		a.social_target=-1
 		a.social_time=0.0
 		a.erase("gang_fighting")
@@ -266,14 +279,14 @@ static func prepare(crowd:Node,s:Dictionary)->bool:
 	for i in range(10):
 		var target:=Battle.start_point(field(s),i)
 		var path:Array=crowd.route(crowd.agents[ids[i]].pos,target)
-		if path.is_empty():
+		if path.is_empty() or Vector3(path[-1]).distance_to(target)>ARRIVAL_RADIUS:
 			s.zone=old_zone
 			return false
 		paths.append(path)
 	s.ids=ids
 	s.scores=[]
 	s.kind="gather"
-	s.left=120.0
+	s.left=GATHER_LIMIT
 	s.line="Сходка 5×5 · "+TERRITORIES[int(s.zone)]
 	for i in range(10):
 		var id:int=ids[i]
@@ -283,7 +296,7 @@ static func prepare(crowd:Node,s:Dictionary)->bool:
 		a.life.look_left=0.0
 		a.seat=-1
 		a.social_kind="stroll"
-		a.social_duration=2.0
+		a.social_duration=GATHER_LIMIT+5.0
 		a.social_time=0.0
 		a.path=paths[i]
 		a.phase="social_walk"
@@ -294,12 +307,42 @@ static func prepare(crowd:Node,s:Dictionary)->bool:
 	s.request_team=-1
 	return true
 
+# Early arrivals stay at their assigned point until the entire team is ready.
+# Restore a lost route at most once per second; never teleport a resident.
+static func gather_member(crowd: Node,id: int,target: Vector3,center: Vector3,retry: bool) -> bool:
+	var a: Dictionary=crowd.agents[id]
+	if crowd.talk_busy(id) or int(a.station)>=0 or str(a.phase) in ["walk","mount","train","exit","failed","fall"] or bool(a.get("arena_fighting",false)):
+		return false
+	if Vector3(a.pos).distance_to(target)<ARRIVAL_RADIUS:
+		a.phase="social"
+		a.social_kind="stroll"
+		a.social_duration=GATHER_LIMIT+5.0
+		a.social_time=0.0
+		a.life.look_left=0.0
+		a.path=[]
+		a.speed=0.0
+		a.yaw=-PI*0.5 if target.x<center.x else PI*0.5
+		return true
+	if retry and (str(a.phase)!="social_walk" or a.path.is_empty()):
+		var path: Array=crowd.route(a.pos,target)
+		if not path.is_empty() and Vector3(path[-1]).distance_to(target)<=ARRIVAL_RADIUS:
+			a.phase="social_walk"
+			a.social_kind="stroll"
+			a.social_time=0.0
+			a.social_duration=GATHER_LIMIT+5.0
+			a.life.look_left=0.0
+			a.path=path
+			a.speed=0.0
+	return false
+
 static func begin_training(crowd: Node,s: Dictionary,e: Dictionary) -> bool:
 	if e.stage!="idle": return false
 	var teams:Array=[[],[]]
 	for t in range(2):
-		for id in roster(crowd.profiles,t):
-			if teams[t].size()<2 and available(crowd,int(id)) and Events.available(crowd,int(id)) and Train.can_train(crowd.profiles[id],1,0.0):
+		var candidates:=roster(crowd.profiles,t)
+		for offset in range(candidates.size()):
+			var id:int=candidates[(int(e.serial)+offset)%candidates.size()]
+			if teams[t].size()<2 and available(crowd,id) and Events.available(crowd,id) and Train.can_train(crowd.profiles[id],1,0.0):
 				teams[t].append(id)
 	if teams[0].size()!=2 or teams[1].size()!=2: return false
 	if not Events.begin_sets(crowd,e,"district",teams[0]+teams[1]): return false
@@ -364,11 +407,12 @@ static func tick(crowd: Node,dt: float) -> void:
 			release(crowd,s,"Сходка отменена: состав изменился.")
 			s.next=RETRY_DELAY
 			return
-		s.left=maxf(0.0,float(s.left)-dt)
+		var previous_left:=float(s.left)
+		s.left=maxf(0.0,previous_left-dt)
+		var retry:=floori(previous_left)!=floori(float(s.left))
 		var ready:=0
 		for i in range(10):
-			var a:Dictionary=crowd.agents[int(s.ids[i])]
-			if Vector3(a.pos).distance_to(Battle.start_point(field(s),i))<0.9: ready+=1
+			if gather_member(crowd,int(s.ids[i]),Battle.start_point(field(s),i),field(s),retry): ready+=1
 		s.line="Сходка 5×5 · собрались %d/10 · %s"%[ready,"Западный двор" if field(s).x<0 else "Восточный двор"]
 		if ready==10 and float(s.next)<=0.0:
 			var b:=Battle.new()
@@ -391,6 +435,8 @@ static func tick(crowd: Node,dt: float) -> void:
 			s.next=RETRY_DELAY
 			crowd.persist()
 		return
+	if str(s.request).is_empty():
+		s.left=maxf(0.0,float(s.left)-dt)
 	var game:Node=crowd.owner_game
 	if not is_instance_valid(game) or not "arena" in game or not is_instance_valid(game.arena): return
 	# A request is a bounded queue, not a permanent reservation of all ten NPCs.
@@ -415,11 +461,11 @@ static func tick(crowd: Node,dt: float) -> void:
 	# time to other activities instead of monopolising the district indefinitely.
 	var attempt: bool=floori(previous)!=floori(float(s.next)) or (previous==0.0 and request_tick)
 	if attempt and e.stage in ["idle","result"] and prepare(crowd,s): return
-	if float(s.next)<=0.0:
+	if float(s.next)<=0.0 and not pending:
 		s.next=RETRY_DELAY
-		if not pending:
-			s.line="Встреча перенесена: спортсмены заняты."
+		s.line="Встреча перенесена: спортсмены заняты."
+		s.left=RESULT_TIME
 
 static func banner(s: Dictionary) -> String:
-	if str(s.get("kind","")).is_empty() and str(s.get("request","")).is_empty(): return ""
+	if str(s.get("kind","")).is_empty() and str(s.get("request","")).is_empty() and float(s.get("left",0.0))<=0.0: return ""
 	return "БАНДЫ · "+str(s.get("line",""))
