@@ -43,6 +43,11 @@ const Weather = preload("res://visual_weather.gd")
 var navigation_ready := false
 var render_metadata_clock := 1.0
 const PATH = "user://park_npcs.json"
+
+func roster_path() -> String:
+	if OS.get_cmdline_user_args().has("--smoke-save"):
+		return "user://park_npcs_smoke_%d.json" % OS.get_process_id()
+	return PATH
 const SPAWNS = [Vector3(-1.6,0,5.4),Vector3(1.8,0,5.5),Vector3(4.0,0,-4.4),Vector3(-4.4,0,-4.4),Vector3(0,0,-4.1)]
 const FLOOR = [Vector3(-2.2,0,2.8),Vector3(1.2,0,3.0),Vector3(5.5,0,2.1),Vector3(-2.1,0,-4.0),Vector3(1.2,0,-4.0)]
 var profiles: Array = []
@@ -141,8 +146,8 @@ func prepare_navigation() -> void:
 func load_local_roster() -> void:
 	var saved: Array = []
 	var checkpoint: Array = []
-	if local_storage and FileAccess.file_exists(PATH):
-		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
+	if local_storage and FileAccess.file_exists(roster_path()):
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(roster_path()))
 		if parsed is Array:
 			saved = parsed
 		elif parsed is Dictionary and parsed.get("profiles") is Array and parsed.get("checkpoint") is Array:
@@ -1900,9 +1905,9 @@ func persist(background: bool=false) -> void:
 		owner_game.online_connection.send({"type":"npc_update","epoch":world_epoch,"sequence":world_sequence,"profiles":profiles,"states":snapshots(),"checkpoint":checkpoint_data()})
 	elif local_storage:
 		wait_disk_save()
-		var target: String=ProjectSettings.globalize_path(PATH)
+		var target: String=ProjectSettings.globalize_path(roster_path())
 		var data: Dictionary={"profiles":profiles,"checkpoint":checkpoint_data()}
-		if background and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-save"):
+		if background and OS.get_cmdline_user_args().has("--experimental-workers") and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-save"):
 			# Deep copy all live state before handing it to the disk worker.
 			disk_save_task=WorkerThreadPool.add_task(DiskSave.write.bind(target,data.duplicate(true)),false,"NPC checkpoint save")
 		else:
