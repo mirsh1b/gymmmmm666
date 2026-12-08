@@ -70,7 +70,15 @@ func _run() -> void:
 	check(m.Traits.muscle_for_identity(1,m.stature)!=m.Traits.muscle_for_identity(2,m.stature),"Resident muscle shape variation")
 	for component in [muscle_traits.x,muscle_traits.y,muscle_traits.z,muscle_traits.w]:
 		check(component>=0.95 and component<=1.05,"Muscle traits stay subtle")
-	check(m.shared_skin_microdetail.get_width()==4096 and m.shared_skin_microdetail.get_height()==4096,"Shared 4K microdetail resource")
+	var pigment: Texture2D=m.material_slots[0].get_shader_parameter("skin_pigment_map") as Texture2D
+	var normal_map: Texture2D=m.material_slots[0].get_shader_parameter("skin_normal_map") as Texture2D
+	var surface_map: Texture2D=m.material_slots[0].get_shader_parameter("skin_surface_map") as Texture2D
+	check(is_instance_valid(pigment) and is_instance_valid(normal_map) and is_instance_valid(surface_map),"All shared PBR skin maps are bound")
+	if is_instance_valid(pigment) and is_instance_valid(normal_map) and is_instance_valid(surface_map):
+		check(pigment.get_width()==4096 and pigment.get_height()==4096,"4K pigment map")
+		check(normal_map.get_width()==4096 and normal_map.get_height()==4096,"4K normal map")
+		check(surface_map.get_width()==4096 and surface_map.get_height()==4096,"4K surface map")
+		check(pigment==b.anatomical_model.material_slots[0].get_shader_parameter("skin_pigment_map"),"PBR textures are shared between bodies")
 	m.apply_skin_quality(2,true)
 	check(m.body.mesh==original,"Lower preset returns original geometry")
 	print("Original vertices: ",base[Mesh.ARRAY_VERTEX].size()," One-level: ",once[Mesh.ARRAY_VERTEX].size()," Ultra vertices: ",fine[Mesh.ARRAY_VERTEX].size()," Ultra triangles: ",fine[Mesh.ARRAY_INDEX].size()/3)
