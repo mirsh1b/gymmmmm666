@@ -225,7 +225,16 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	# Flight occurs only between alternate stance phases, not at mid-stance.
 	var half_phase: float = fposmod(walk_phase,0.5)
 	var flight: float = sin(PI*clampf((half_phase-stance)/maxf(0.001,0.5-stance),0.0,1.0)) if stance<0.5 else 0.0
-	var hip := Vector3(0.024*wave*amount*(1.0-running*0.55)+0.009*weight_shift,0.938-0.017*amount+0.006*cos(walk_phase*TAU*2.0)*amount*(1.0-running)+0.035*flight*running,0.0)
+	var ankle_height: float = 0.074
+	var leg_reach: float = 0.880
+	var hip_width: float = 0.112
+	if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+		anatomical_model.update_growth(muscles)
+		ankle_height = (anatomical_model.rest_a[7].y+anatomical_model.rest_a[13].y)*0.5
+		leg_reach = minf(anatomical_model.bone_length(5)+anatomical_model.bone_length(6),anatomical_model.bone_length(11)+anatomical_model.bone_length(12))-0.0015
+		hip_width = absf(anatomical_model.rest_a[5].x)
+	var standing_height: float = ankle_height+leg_reach-0.002
+	var hip := Vector3(0.024*wave*amount*(1.0-running*0.55)+0.009*weight_shift,standing_height-0.020*amount+0.006*cos(walk_phase*TAU*2.0)*amount*(1.0-running)+0.035*flight*running,0.0)
 	var knees: Array = []
 	var ankles: Array = []
 	var hands: Array = []
@@ -250,7 +259,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			z = (2.0*s3-3.0*s2+1.0)*half_stride+(s3-2.0*s2+swing)*tangent+(-2.0*s3+3.0*s2)*(-half_stride)+(s3-s2)*tangent
 			lift = pow(sin(swing*PI),1.35)*lerpf(0.13,0.25,running)*amount
 			pitch = lerpf(-0.32,0.18,smoothstep(0.0,1.0,swing))*amount-0.18*running*sin(swing*PI)
-		var ankle := Vector3(side*0.115,0.085+lift+maxf(0.0,-pitch)*0.10+maxf(0.0,pitch)*0.045,z)
+		var ankle := Vector3(side*lerpf(hip_width+0.030,hip_width+0.003,amount),ankle_height+lift+maxf(0.0,-pitch)*0.10+maxf(0.0,pitch)*0.045,z)
 		# Store the ground contact in world space. Keep the stance foot still
 		# as the player turns; release extreme targets rather than cross legs.
 		if phase<stance and speed>0.05 and amount>0.75 and is_inside_tree():
@@ -268,16 +277,16 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		ankles.append(ankle)
 		pitches.append(pitch)
 		# Lower the pelvis only enough to stay within the anatomical leg reach.
-		var horizontal: float = Vector2(ankle.x-hip.x-side*0.112,ankle.z-hip.z).length()
-		var max_height: float = ankle.y+sqrt(maxf(0.0,0.866*0.866-horizontal*horizontal))
+		var horizontal: float = Vector2(ankle.x-hip.x-side*hip_width,ankle.z-hip.z).length()
+		var max_height: float = ankle.y+sqrt(maxf(0.0,leg_reach*leg_reach-horizontal*horizontal))
 		hip.y = minf(hip.y,max_height)
 	var shoulder: Vector3 = hip+Vector3(-hip.x*0.65,0.475,-0.035*amount-0.075*running-0.004*breath)
 	var head: Vector3 = shoulder+Vector3(-hip.x*0.20,0.284,-0.012+0.045*running+0.003*breath)
 	for n in range(2):
 		var side: float = -1.0 if n==0 else 1.0
 		var ankle: Vector3 = ankles[n]
-		var thigh: Vector3 = hip+Vector3(side*0.112,0,0)
-		knees.append(thigh.lerp(ankle,0.49)+Vector3(side*0.025,0,-0.09-0.07*amount))
+		var thigh: Vector3 = hip+Vector3(side*hip_width,0,0)
+		knees.append(thigh.lerp(ankle,0.49)+Vector3(side*0.025,0,-0.035-0.125*amount))
 		var hand_space: float = 0.25+(float(muscles[0])+float(muscles[2]))*0.025
 		# Opposite arm leads the swing leg. Running flexes the elbow and
 		# carries the hand forward rather than raising a straight arm.

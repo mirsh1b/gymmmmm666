@@ -74,6 +74,8 @@ func _run() -> void:
 		push_error("Cannot create review directory")
 		quit(1)
 		return
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	root.min_size = Vector2i(0,0)
 	root.size = Vector2i(640,640)
 	stage = Node3D.new()
 	root.add_child(stage)
@@ -111,8 +113,10 @@ func _run() -> void:
 		var prefix: String = str(int(shape*100))
 		for view in range(2):
 			camera.position = Vector3(4.0,1.65,0.0) if view==0 else Vector3(3.0,2.0,-3.0)
-			camera.look_at(Vector3(0,1.47,0))
+			camera.look_at(Vector3(0,1.70,0))
 			var label: String = prefix+"_"+str(view)+"_"
+			camera.size = 2.45
+			camera.look_at(Vector3(0,0.95,0))
 			apparatus(-1)
 			for speed in [0.0,2.6,3.9]:
 				athlete.walk(0.0,speed,growth)
@@ -122,6 +126,8 @@ func _run() -> void:
 						athlete.walk(1.0/60.0,speed,growth)
 					await capture(label+name+"_%02d"%frame)
 			for ex in range(7):
+				camera.size = 3.60 if ex in [0,2,3,4] else 2.50
+				camera.look_at(Vector3(0,1.80 if ex in [0,2,3,4] else 0.70,0.45 if ex in [1,6] else 0.0))
 				apparatus(ex)
 				for grip in range(3 if ex==0 else 1):
 					athlete.walk(0.0,0.0,growth)
@@ -129,6 +135,8 @@ func _run() -> void:
 						var p: float = float(frame)/8.0
 						athlete.pose(ex,p,0.0,1.0,40.0 if ex==6 else 0.0,growth,grip)
 						await capture(label+str(NAMES[ex])+"_"+str(grip)+"_%02d"%frame)
+			camera.size = 3.65
+			camera.look_at(Vector3(0,1.75,0))
 			apparatus(7)
 			for turn in [PI,TAU]:
 				athlete.pose(0,0.0,0.0,1.0,0.0,growth)

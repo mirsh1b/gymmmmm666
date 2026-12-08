@@ -552,9 +552,26 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		drive_bone(offset+3,thigh,leg[0],back)
 		drive_bone(offset+4,leg[0],leg[1],back)
 		last_foot_errors[i] = leg[1].distance_to(ankle)
-		var toe_direction: Vector3 = Vector3(0,-0.035,-0.085)
-		if exercise in [0,2,3,4,7]:
-			toe_direction = toe_direction.lerp(-up*0.06-back*0.055,contact)
+		# Preserve the actual shoe's rest frame. Using UP as the reference for
+		# a downward-sloping rest bone flipped the shoe around its long axis.
+		var neutral: Vector3 = (rest_b[offset+5]-rest_a[offset+5]).normalized()
+		var toe_direction: Vector3 = neutral
+		var yaw: float = PI*contact if exercise==6 else 0.0
+		var foot_yaw := Quaternion(Vector3.UP,yaw)
+		var foot_reference: Vector3 = foot_yaw*Vector3.BACK
+		neutral = foot_yaw*neutral
+		toe_direction = neutral
+		if exercise in [0,2,7]:
+			toe_direction = neutral.lerp((-up*0.06-back*0.055).normalized(),contact).normalized()
+		elif exercise in [3,4]:
+			# Point toes along the extended leg, not down from the torso.
+			var shin_direction: Vector3 = (leg[1]-leg[0]).normalized()
+			toe_direction = neutral.lerp((shin_direction-back*0.12).normalized(),contact).normalized()
+		if toe_direction.length_squared()<0.0001:
+			toe_direction = neutral
+		foot_reference = Quaternion(neutral,toe_direction)*foot_reference
 		if foot_pitch.size()==2:
-			toe_direction = toe_direction.rotated(Vector3.RIGHT,float(foot_pitch[i]))
-		drive_bone(offset+5,leg[1],leg[1]+toe_direction,Vector3.UP)
+			var roll := Quaternion(Vector3.RIGHT,float(foot_pitch[i]))
+			toe_direction = roll*toe_direction
+			foot_reference = roll*foot_reference
+		drive_bone(offset+5,leg[1],leg[1]+toe_direction,foot_reference)
