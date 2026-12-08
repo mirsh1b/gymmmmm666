@@ -332,6 +332,8 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         for key in ("yaw","timer","station","ex","kg","reps","hold","height","air","blend","speed","intensity","grip","target"):
             if not number(a.get(key),-100,1e7):
                 return False
+        if not number(a["station"],-1,len(STATION_TYPES)-1) or int(a["station"]) != a["station"]:
+            return False
         for key,lo,hi in (("visit_left",0,10000),("social_time",0,10000),("social_duration",0,10000),("social_target",-1,NPC_COUNT-1),("seat",-1,21),("speech_left",0,10),("invite_left",0,10000),("rest_count",0,1e9),("social_cooldown",0,10000)):
             if key in a and not number(a[key],lo,hi):
                 return False
@@ -458,7 +460,8 @@ class World:
                 self.npc_profiles = saved_world["profiles"]
                 self.npc_states = states
                 self.npc_checkpoint = saved_world["checkpoint"]
-                self.npc_stations = saved_world.get("stations",[])
+                self.npc_stations = sorted({int(a["station"]) for a in self.npc_checkpoint
+                                            if a["station"] >= 0 and a["phase"] in ("mount","train","exit","failed","fall")})
         self.current = ""
         pointer = builds / "current.txt"
         if pointer.exists():

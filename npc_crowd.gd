@@ -252,6 +252,8 @@ func restore_checkpoint(value: Array) -> void:
 			agents[i]=restored[i]
 	elif restored.size()==COUNT:
 		agents=restored
+	var claimed_mats: Array[int]=[]
+	var restored_pushup:=false
 	for i in range(agents.size()):
 		init_social(agents[i],i)
 		Life.migrate(agents[i],i,profiles[i])
@@ -270,16 +272,27 @@ func restore_checkpoint(value: Array) -> void:
 			var a: Dictionary=agents[i]
 			var phase:=str(a.phase)
 			var goal: Vector3=a.path[-1] if phase in ["walk","social_walk"] and not a.path.is_empty() else a.pos
-			if int(a.station)<0 and phase in ["walk","mount","train","failed"] and (not Life.training_zone(District.zone_at(goal)) or (Train.is_floor(int(a.ex)) and not floor_spot_allowed(goal))):
-				if phase in ["train","failed"]:
+			var floor_active:=int(a.station)<0 and Train.is_floor(int(a.ex)) and phase in FLOOR_RESERVATION_PHASES
+			if floor_active and phase in ["fall","exit"]:
+				goal=a.exit_from
+			var mat_id:=floor_spot_index(goal) if floor_active else -1
+			var duplicate_floor:=floor_active and (mat_id<0 or claimed_mats.has(mat_id) or (int(a.ex)==1 and restored_pushup))
+			if duplicate_floor or (int(a.station)<0 and phase in ["walk","mount","train","failed"] and not Life.training_zone(District.zone_at(goal))):
+				if phase in ["train","failed","fall"]:
 					Train.apply_earned(profiles[i],a)
 				Train.reset_set(a)
 				a.phase="rest"
+				a.station=-1
 				a.timer=0.5
 				a.path=[]
 				a.speed=0.0
 				a.height=0.0
 				a.blend=0.0
+				a.air=-1.0
+			elif floor_active:
+				claimed_mats.append(mat_id)
+				if int(a.ex)==1:
+					restored_pushup=true
 			elif int(a.get("arena_ring",-1))<0 and phase in ["social","social_walk"] and not Life.allows(str(a.social_kind),District.zone_at(goal)):
 				a.phase="rest"
 				a.timer=0.5
@@ -567,11 +580,15 @@ func build_training_spots() -> void:
 			continue
 		training_spots.append(dest)
 
-func floor_spot_allowed(point: Vector3) -> bool:
-	for spot in training_spots:
+func floor_spot_index(point: Vector3) -> int:
+	for i in range(training_spots.size()):
+		var spot: Vector3=training_spots[i]
 		if Vector2(point.x-spot.x,point.z-spot.z).length()<=0.55:
-			return true
-	return false
+			return i
+	return -1
+
+func floor_spot_allowed(point: Vector3) -> bool:
+	return floor_spot_index(point)>=0
 
 func pushup_reserved(i: int) -> bool:
 	for j in range(agents.size()):
@@ -599,12 +616,14 @@ func floor_training_point(i: int) -> Variant:
 			if j==i:
 				continue
 			var other: Dictionary=agents[j]
-			if int(other.station)>=0 or str(other.phase) not in ["walk","mount","train","exit","failed","fall"]:
+			if int(other.station)>=0 or not Train.is_floor(int(other.ex)) or str(other.phase) not in FLOOR_RESERVATION_PHASES:
 				continue
 			var reserved: Vector3=other.pos
 			if str(other.phase)=="walk" and not other.path.is_empty():
 				reserved=other.path[-1]
-			if reserved.distance_to(dest)<1.4:
+			elif str(other.phase) in ["fall","exit"]:
+				reserved=other.exit_from
+			if Vector2(reserved.x-dest.x,reserved.z-dest.z).length()<1.4:
 				occupied=true
 				break
 		if occupied:
@@ -1386,7 +1405,9 @@ func begin_plan(i: int, humans: Array) -> void:
 		return
 	var destination: Vector3 = floor_point if Train.is_floor(ex) else Layout.center(id)+Vector3(0,0,1.25)
 	var points := route(a.pos,destination)
-	if points.is_empty():
+	# A route can legally end at a nearby free cell. Training cannot: it
+	# needs the exact apparatus approach or a marked floor mat.
+	if points.is_empty() or Vector3(points[-1]).distance_to(destination)>0.08:
 		a.timer=3.0
 		return
 	a.ex=ex
@@ -1606,6 +1627,13 @@ func simulate(dt: float, humans: Array) -> void:
 			"walk":
 				Train.recover(p,dt,false)
 				if advance_path(i,dt,Life.walk_speed(p,i,false)):
+					var reached:=floor_spot_allowed(a.pos) if id<0 else Vector3(a.pos).distance_to(Layout.center(id)+Vector3(0,0,1.25))<0.15
+					if not reached:
+						a.phase="rest"
+						a.station=-1
+						a.speed=0.0
+						a.timer=2.0
+						continue
 					a.phase="mount"
 					a.speed=0.0
 					a.height=1.0 if int(a.ex)==5 else 0.0

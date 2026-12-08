@@ -278,6 +278,20 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(station_for(state,sid),sid)
             self.assertEqual(station_for(state),sid)
 
+    async def test_third_rack_sync_and_exclusivity(self):
+        host, hello = await self.join("host")
+        self.assertEqual(len(hello["racks"]), 3)
+        guest, _ = await self.join("guest")
+        state = [-3.7,0,-12.4,0,1,6,.4,.1,1,50,0,0,1,[0]*6,2,-1,0,3,0]
+        await host.send_json({"type":"state","state":state,"station":8,"plates":[10,5]})
+        packet = await until(guest,"state")
+        self.assertEqual(packet["station"],8)
+        self.assertEqual(packet["racks"],[[15],[15],[10,5]])
+        await guest.send_json({"type":"state","state":state,"station":8,"plates":[15]})
+        self.assertEqual((await until(guest,"station_denied"))["station"],8)
+        await host.close()
+        await guest.close()
+
     async def test_exclusive_station_and_motion(self):
         host, hello = await self.join("host")
         self.assertEqual(hello["world_sync"],WORLD_SYNC)

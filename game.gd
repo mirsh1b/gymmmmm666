@@ -571,14 +571,17 @@ func all_occupied_stations() -> Array:
 
 func update_racks() -> void:
 	var occupied := all_occupied_stations()
+	var local_rack: int=-1
 	if mounted and station_id >= 0:
 		occupied.append(station_id)
 		if exercise==6:
-			yard.set_rack_stack(Stations.rack_index(station_id),bench_stack)
+			local_rack=Stations.rack_index(station_id)
 	if is_instance_valid(online_connection) and online_connection.ready_online:
 		for row in range(mini(yard.rack_bars.size(),online_connection.rack_stacks.size())):
-			if online_connection.rack_stacks[row] is Array:
+			if row!=local_rack and online_connection.rack_stacks[row] is Array:
 				yard.set_rack_stack(row,online_connection.rack_stacks[row])
+	if local_rack>=0:
+		yard.set_rack_stack(local_rack,bench_stack)
 	yard.update_bench_racks(occupied)
 
 func nearby_station_hint(id: int) -> String:
