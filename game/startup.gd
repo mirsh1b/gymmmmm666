@@ -57,7 +57,7 @@ func _ready() -> void:
 			run_save_smoke.call_deferred()
 
 func can_install_update() -> bool:
-	return not quitting and not starting and not is_instance_valid(game) and not is_instance_valid(online) and is_instance_valid(menu) and menu.visible and (not is_instance_valid(local_host) or local_host.state=="idle")
+	return not quitting and not starting and not is_instance_valid(game) and not is_instance_valid(online) and (not is_instance_valid(menu) or menu.visible) and (not is_instance_valid(local_host) or local_host.state=="idle")
 
 func run_save_smoke() -> void:
 	print("SAVE_SMOKE create")
