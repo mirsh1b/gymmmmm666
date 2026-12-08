@@ -609,6 +609,17 @@ class World:
             except (OSError,ValueError):
                 continue
             if valid_save_state(value):
+                if value["deleted"]:
+                    return value
+                # A crash can happen after the atomic profile write but before
+                # its manifest update. The profile revision is also durable.
+                try:
+                    profile=read_profile(self.profile_path(role,slot))
+                except (OSError,ValueError):
+                    profile=None
+                profile_revision=profile.get("_coop_revision",0) if isinstance(profile,dict) else 0
+                if type(profile_revision) is int and profile_revision>value["revision"]:
+                    return {"revision":profile_revision,"deleted":False}
                 return value
         # Migrate old server profiles that predate the durable revision ledger.
         try:

@@ -249,6 +249,16 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.world.profiles("host")[0],recovered)
         await host.close()
 
+    async def test_profile_revision_recovers_manifest_write_crash(self):
+        host, _ = await self.join("host", session="f"*32)
+        snapshot = sample(77)
+        snapshot["_coop_revision"] = 5
+        # Simulate a process crash after the profile's atomic replace but
+        # before the separate revision manifest is advanced.
+        self.world.profile_path("host",0).write_text(json.dumps(snapshot),encoding="utf-8")
+        self.assertEqual(self.world.save_state("host",0),{"revision":5,"deleted":False})
+        await host.close()
+
     async def test_old_epoch_actions_are_not_relabelled(self):
         host, _ = await self.join("host")
         guest, _ = await self.join("guest")
