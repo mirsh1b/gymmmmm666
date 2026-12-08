@@ -271,6 +271,13 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(path.with_suffix(".json.bak").exists())
         await host.close()
 
+    async def test_third_station_row(self):
+        from host import station_for
+        for sid, (x, z, ex) in enumerate(((0,-13,0),(2.75,-13,5),(-3.7,-12.4,6)), start=6):
+            state = [x,0,z,0,1,ex]
+            self.assertEqual(station_for(state,sid),sid)
+            self.assertEqual(station_for(state),sid)
+
     async def test_exclusive_station_and_motion(self):
         host, hello = await self.join("host")
         self.assertEqual(hello["world_sync"],WORLD_SYNC)

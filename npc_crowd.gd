@@ -77,9 +77,9 @@ const BENCHES = [Vector3(-3.42,0,-2.95),Vector3(-2.58,0,-2.95),Vector3(2.58,0,-2
 	Vector3(-6,0,22),Vector3(6,0,22),Vector3(-6,0,32),Vector3(6,0,32),
 	Vector3(-29,0,44),Vector3(-15,0,44),Vector3(15,0,44),Vector3(29,0,44),
 	Vector3(16.5,0,32),Vector3(29.5,0,32),Vector3(-5.7,0,51),Vector3(5.7,0,51)]
-const TRAINING_SPOTS = [Vector3(-2.2,0,2.8),Vector3(1.2,0,3.0),Vector3(5.5,0,2.1),Vector3(-2.1,0,-4),Vector3(1.2,0,-4),
-	Vector3(-4.5,0,7),Vector3(-1.5,0,7),Vector3(1.5,0,7),Vector3(4.5,0,7),Vector3(-4.5,0,10),Vector3(0,0,10),Vector3(4.5,0,10),
-	Vector3(-3.5,0,-12),Vector3(0,0,-12),Vector3(3.5,0,-12),Vector3(-3.5,0,-14),Vector3(0,0,-14),Vector3(3.5,0,-14)]
+const TRAINING_SPOTS = Layout.FLOOR_POINTS
+const PUSHUP_CHANCE := 0.12
+const FLOOR_RESERVATION_PHASES = ["walk","mount","train","exit","failed","fall"]
 var training_spots: Array[Vector3] = []
 const GATE = Vector3(0,0,8.5)
 
@@ -270,7 +270,7 @@ func restore_checkpoint(value: Array) -> void:
 			var a: Dictionary=agents[i]
 			var phase:=str(a.phase)
 			var goal: Vector3=a.path[-1] if phase in ["walk","social_walk"] and not a.path.is_empty() else a.pos
-			if int(a.station)<0 and phase in ["walk","mount","train","failed"] and not Life.training_zone(District.zone_at(goal)):
+			if int(a.station)<0 and phase in ["walk","mount","train","failed"] and (not Life.training_zone(District.zone_at(goal)) or (Train.is_floor(int(a.ex)) and not floor_spot_allowed(goal))):
 				if phase in ["train","failed"]:
 					Train.apply_earned(profiles[i],a)
 				Train.reset_set(a)
@@ -561,13 +561,26 @@ func take_seat(i: int,duration: float) -> bool:
 func build_training_spots() -> void:
 	training_spots.clear()
 	for point in TRAINING_SPOTS:
-		var id:=open_cell(point)
-		var dest:=Vector3(float(id.x)*0.5,0,float(id.y)*0.5)
-		if not Life.training_zone(District.zone_at(dest)):
-			continue
-		if training_spots.has(dest):
+		var dest: Vector3=point
+		var cell:=Vector2i(roundi(dest.x*2.0),roundi(dest.z*2.0))
+		if not grid.region.has_point(cell) or grid.is_point_solid(cell):
 			continue
 		training_spots.append(dest)
+
+func floor_spot_allowed(point: Vector3) -> bool:
+	for spot in training_spots:
+		if Vector2(point.x-spot.x,point.z-spot.z).length()<=0.55:
+			return true
+	return false
+
+func pushup_reserved(i: int) -> bool:
+	for j in range(agents.size()):
+		if j==i:
+			continue
+		var other: Dictionary=agents[j]
+		if int(other.ex)==1 and int(other.station)<0 and str(other.phase) in FLOOR_RESERVATION_PHASES:
+			return true
+	return false
 
 func floor_training_point(i: int) -> Variant:
 	var a: Dictionary=agents[i]
@@ -575,7 +588,7 @@ func floor_training_point(i: int) -> Variant:
 	var preferred: String="gym" if Life.home(p) in ["gym","boxing"] else "workout"
 	var best: Variant=null
 	var score:=INF
-	var options: Array=training_spots if not training_spots.is_empty() else TRAINING_SPOTS
+	var options: Array=training_spots if navigation_ready else TRAINING_SPOTS
 	for point in options:
 		var dest: Vector3=point
 		var zone:=District.zone_at(dest)
@@ -1313,7 +1326,7 @@ func pick_station(ex: int, i: int, humans: Array) -> int:
 	var best := -1
 	var dist := INF
 	var pos: Vector3 = agents[i].pos
-	for id in range(6):
+	for id in range(Layout.CENTERS.size()):
 		if Layout.station_type(id)!=kind or taken.has(id):
 			continue
 		var d := pos.distance_to(Layout.center(id))
@@ -1330,9 +1343,25 @@ func begin_plan(i: int, humans: Array) -> void:
 		return
 	var ex := Social.planned_exercise(p)
 	var id := -1 if Train.is_floor(ex) else pick_station(ex,i,humans)
-	if not Train.is_floor(ex) and id<0:
-		ex=1
-		id=-1
+	# Push-ups are occasional planned work, never a fallback for full racks.
+	# Reserve at most one NPC push-up set (including the approach and exit).
+	var skip_pushup:=ex==1 and (pushup_reserved(i) or randf()>=PUSHUP_CHANCE)
+	if skip_pushup or (not Train.is_floor(ex) and id<0):
+		ex=-1
+		var alternatives: Array=[6,5,0] if int(p.style) in [2,3] else [0,5,6]
+		for candidate in alternatives:
+			var kind: int=int(candidate)
+			if not Train.can_train(p,kind,20.0 if kind==6 else 0.0):
+				continue
+			var free_id:=pick_station(kind,i,humans)
+			if free_id>=0:
+				ex=kind
+				id=free_id
+				break
+		if ex<0:
+			a.timer=randf_range(3.0,7.0)
+			a.life.leisure_left=maxi(1,int(a.life.leisure_left))
+			return
 	var intensity := Train.choose_intensity(int(p.style),randf())
 	var grip := randi_range(0,2) if ex==0 and int(p.style)!=0 else 0
 	var kg := Train.load_for(p,ex,intensity,grip)

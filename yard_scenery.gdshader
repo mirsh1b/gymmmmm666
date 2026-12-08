@@ -113,6 +113,21 @@ void fragment() {
 		} else if (weather>1.5) {
 			base=mix(base,vec3(0.85,0.89,0.94),0.68+0.22*variation);
 		}
+	} else if (kind==9) {
+		// World-space running bond, with filtered mortar and worn clay.
+		vec2 uv=vec2(world_pos.x+world_pos.z,world_pos.y);
+		float row=floor(uv.y/0.085);
+		vec2 brick=vec2(uv.x/0.24+mod(row,2.0)*0.5,uv.y/0.085);
+		vec2 tile=fract(brick);
+		float edge=min(min(tile.x,1.0-tile.x)*0.24,min(tile.y,1.0-tile.y)*0.085);
+		float aa=max(fwidth(edge),0.0015);
+		float mortar=1.0-smoothstep(0.004-aa,0.004+aa,edge);
+		float tone=hash21(floor(brick));
+		float footprint=max(length(dFdx(uv)),length(dFdy(uv)));
+		float grain=mix(0.5,noise2(uv*63.0),detail*(1.0-smoothstep(0.012,0.065,footprint)));
+		base=mix(base*(0.78+0.38*tone+0.14*(grain-0.5)),vec3(0.24,0.22,0.20),mortar);
+		relief=(1.0-mortar)*0.0035+(grain-0.5)*0.001;
+		rough=0.89;
 	} else if (kind==8) {
 		EMISSION=vec3(1.0,0.70,0.36)*night*1.5;
 		rough=0.36;

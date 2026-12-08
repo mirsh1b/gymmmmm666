@@ -129,6 +129,7 @@ jobs:
           test -f /tmp/desktop-review/rain.png
           test -f /tmp/desktop-review/night.png
           test -f /tmp/desktop-review/landscape.png
+          test -f /tmp/desktop-review/iron_gym.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:

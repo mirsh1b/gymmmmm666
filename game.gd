@@ -569,9 +569,9 @@ func update_racks() -> void:
 	if mounted and station_id >= 0:
 		occupied.append(station_id)
 		if exercise==6:
-			yard.set_rack_stack(0 if station_id==2 else 1,bench_stack)
+			yard.set_rack_stack(Stations.rack_index(station_id),bench_stack)
 	if is_instance_valid(online_connection) and online_connection.ready_online:
-		for row in range(mini(2,online_connection.rack_stacks.size())):
+		for row in range(mini(yard.rack_bars.size(),online_connection.rack_stacks.size())):
 			if online_connection.rack_stacks[row] is Array:
 				yard.set_rack_stack(row,online_connection.rack_stacks[row])
 	yard.update_bench_racks(occupied)

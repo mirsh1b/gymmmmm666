@@ -14,8 +14,8 @@ func _run() -> void:
 	var g := Game.new()
 	root.add_child(g)
 	g.set_physics_process(false)
-	check(g.yard.rack_bars.size() == 2, "Two independent bench racks")
-	for id in range(6):
+	check(g.yard.rack_bars.size() == 3, "Three independent bench racks")
+	for id in range(Layout.CENTERS.size()):
 		var pos := Layout.center(id)
 		check(g.yard.park.constrain(pos).is_equal_approx(pos), "Station inside park")
 		check(Layout.nearest(pos) == id, "Distinct interaction target")
@@ -25,20 +25,23 @@ func _run() -> void:
 		check(g.mounted and g.station_id == id, "Mount exact apparatus")
 		check(g.station == Layout.station_type(id), "Correct exercise family")
 		if g.station == 6:
-			var row := 0 if id == 2 else 1
+			var row := Layout.rack_index(id)
 			check(not g.yard.rack_bars[row].visible, "Only mounted rack is hidden")
-			check(g.yard.rack_bars[1-row].visible, "Other bench remains available")
+			for other in range(3):
+				if other!=row:
+					check(g.yard.rack_bars[other].visible, "Other bench remains available")
 		g.toggle_mount()
 		check(not g.mounted and g.station_id == -1, "Dismount releases exact station")
 		check(g.athlete.position.is_equal_approx(pos+Vector3(0,0,1.25)), "Dismount stays at same apparatus")
-		check(g.yard.rack_bars[0].visible and g.yard.rack_bars[1].visible, "Racks restored")
+		check(g.yard.rack_bars[0].visible and g.yard.rack_bars[1].visible and g.yard.rack_bars[2].visible, "Racks restored")
 	var snapshot := [0,0,-8.5,0,1,9,0,0,1,0,0,0,1,[0,0,0,0,0,0],2,-1,0,0,0]
 	check(Layout.remote_station(snapshot) == 3, "Remote uses second pull-up bar")
 	snapshot[4] = 0
 	check(Layout.remote_station(snapshot) == -1, "Walking player does not occupy equipment")
 	check(Layout.blocked(Layout.center(3)+Vector3(1.22,0,0)), "Second bar posts are solid")
-	g.yard.update_bench_racks([2,5])
-	check(not g.yard.rack_bars[0].visible and not g.yard.rack_bars[1].visible, "Both benches can be occupied")
+	g.yard.update_bench_racks([2,5,8])
+	check(not g.yard.rack_bars[0].visible and not g.yard.rack_bars[1].visible and not g.yard.rack_bars[2].visible, "All three benches can be occupied")
+	check(Layout.nearest(Vector3(0,0,-13))==6 and Layout.number(8)==3, "Third row has stable IDs")
 	# Skill is local, capped and credited only by clean units.
 	g.exercise = 0
 	g.mastery.fill(0.0)

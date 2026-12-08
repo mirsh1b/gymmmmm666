@@ -6,7 +6,7 @@ signal saves_confirmed
 signal roster_changed
 signal record_board_changed
 const PROTOCOL = 1
-const WORLD_SYNC = 10
+const WORLD_SYNC = 11
 var arena_slots: Array=[{},{}]
 var arena_replies: Array=[]
 const SNAPSHOT_BACKLOG = 262144
@@ -34,7 +34,7 @@ var player_stations: Dictionary = {}
 var player_motion: Dictionary = {}
 var denied_station := -1
 var weather_mode := 0
-var rack_stacks: Array = [[15],[15]]
+var rack_stacks: Array = [[15],[15],[15]]
 var weather_revision := 0
 var saves: Array = [null, null, null]
 var count := 0
@@ -146,7 +146,7 @@ func handle_packet(data: Dictionary) -> void:
 			if int(data.get("world_sync",0)) < WORLD_SYNC:
 				fail_connection("Обнови online/host.py на компьютере хозяина и перезапусти сервер. Эта версия требует синхронизацию мира %d." % WORLD_SYNC)
 				return
-			rack_stacks = data.get("racks",[[15],[15]])
+			rack_stacks = data.get("racks",[[15],[15],[15]])
 			weather_mode = clampi(int(data.get("weather",0)),0,2)
 			weather_revision += 1
 			player_stations = data.get("player_stations",{})

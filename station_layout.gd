@@ -1,8 +1,10 @@
 extends RefCounted
 # Stable IDs for players, remote occupancy and future NPCs.
-const TYPES = [0,5,6,0,5,6]
-const CENTERS = [Vector3(0,0,0), Vector3(2.75,0,0), Vector3(-3.7,0,0.6), Vector3(0,0,-8.5), Vector3(2.75,0,-8.5), Vector3(-3.7,0,-7.9)]
+const TYPES = [0,5,6,0,5,6,0,5,6]
+const CENTERS = [Vector3(0,0,0), Vector3(2.75,0,0), Vector3(-3.7,0,0.6), Vector3(0,0,-8.5), Vector3(2.75,0,-8.5), Vector3(-3.7,0,-7.9), Vector3(0,0,-13), Vector3(2.75,0,-13), Vector3(-3.7,0,-12.4)]
 const SECOND_ROW = Vector3(0,0,-8.5)
+const THIRD_ROW = Vector3(0,0,-13)
+const FLOOR_POINTS = [Vector3(-2,0,3), Vector3(1,0,3), Vector3(5,0,-10.5)]
 const REACH = 1.65
 
 static func station_type(id: int) -> int:
@@ -12,7 +14,10 @@ static func center(id: int) -> Vector3:
 	return CENTERS[id] if id >= 0 and id < CENTERS.size() else Vector3.ZERO
 
 static func number(id: int) -> int:
-	return 1 if id < 3 else 2
+	return floori(float(id)/3.0)+1
+
+static func rack_index(id: int) -> int:
+	return number(id)-1 if station_type(id)==6 else -1
 
 static func nearest(p: Vector3, required_type: int = -1) -> int:
 	var result := -1
