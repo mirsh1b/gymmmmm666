@@ -56,10 +56,7 @@ func _run() -> void:
 	book.select_page(Book.RANKING)
 	check(book.rank_exercise.item_count==Book.MAIN_EXERCISES.size()+1 and not book.load_filter.visible,"Ranking keeps the compact selector without load filters")
 	var board: Dictionary=Book.compact_rankings([{"name":"А","records":{"0:0:0":8.0,"0:0:2":99.0,"0:20:0":50.0,"6:120":5.0,"6:160":1.0}},{"name":"Б","records":{"0:0:0":10.0,"6:140":20.0}}])
-	var bodyweight_pullups: Array=[]
-	for row in board[0]:
-		if is_zero_approx(float(row["kg"])) and int(row["grip"])==0:
-			bodyweight_pullups.append(row)
+	var bodyweight_pullups: Array=board[0]
 	check(bodyweight_pullups.size()==2 and str(bodyweight_pullups[0]["name"])=="Б" and float(bodyweight_pullups[1]["value"])==8.0,"Compact pull-up board compares same load and grip")
 	check(board[6][0].name=="А" and float(board[6][0].value)==80.0,"Bench board compares max weight, not repetitions")
 	check(board.size()==Book.MAIN_EXERCISES.size(),"Compact ranking builds only the original selected exercises when no body masses are supplied")
