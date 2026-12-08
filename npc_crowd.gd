@@ -10,6 +10,8 @@ const COUNT = DistrictPopulation.COUNT
 var floor_points: Array[Vector3] = []
 var rest_points: Array[Vector3] = []
 var route_cache: Dictionary = {}
+var navigation_ready := false
+var render_metadata_clock := 1.0
 const PATH = "user://park_npcs.json"
 const SPAWNS = [Vector3(-1.6,0,5.4),Vector3(1.8,0,5.5),Vector3(4.0,0,-4.4),Vector3(-4.4,0,-4.4),Vector3(0,0,-4.1)]
 const FLOOR = [Vector3(-2.2,0,2.8),Vector3(1.2,0,3.0),Vector3(5.5,0,2.1),Vector3(-2.1,0,-4.0),Vector3(1.2,0,-4.0)]
@@ -47,28 +49,38 @@ func setup(game: Node) -> void:
 	owner_game = game
 	online = is_instance_valid(game.online_connection)
 	local_storage = not online and DisplayServer.get_name()!="headless"
+	if not online:
+		prepare_navigation()
+	if online:
+		game.online_connection.send({"type":"npc_join"})
+	else:
+		load_local_roster()
+
+func prepare_navigation() -> void:
+	if navigation_ready or not is_instance_valid(owner_game):
+		return
 	grid.region = Rect2i(int(District.MIN_X*2),int(District.MIN_Z*2),int((District.MAX_X-District.MIN_X)*2)+1,int((District.MAX_Z-District.MIN_Z)*2)+1)
 	grid.cell_size = Vector2(0.5,0.5)
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	grid.update()
 	for x in range(grid.region.position.x,grid.region.end.x):
 		for z in range(grid.region.position.y,grid.region.end.y):
-			if game.walk_blocked(Vector3(float(x)*0.5,0,float(z)*0.5)):
+			if owner_game.walk_blocked(Vector3(float(x)*0.5,0,float(z)*0.5)):
 				grid.set_point_solid(Vector2i(x,z),true)
 	build_home_points()
-	if online:
-		game.online_connection.send({"type":"npc_join"})
-	else:
-		var saved: Array = []
-		var checkpoint: Array = []
-		if local_storage and FileAccess.file_exists(PATH):
-			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
-			if parsed is Array:
-				saved = parsed
-			elif parsed is Dictionary and parsed.get("profiles") is Array and parsed.get("checkpoint") is Array:
-				saved=parsed.profiles
-				checkpoint=parsed.checkpoint
-		become_authority(saved,checkpoint)
+	navigation_ready=true
+
+func load_local_roster() -> void:
+	var saved: Array = []
+	var checkpoint: Array = []
+	if local_storage and FileAccess.file_exists(PATH):
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
+		if parsed is Array:
+			saved = parsed
+		elif parsed is Dictionary and parsed.get("profiles") is Array and parsed.get("checkpoint") is Array:
+			saved=parsed.profiles
+			checkpoint=parsed.checkpoint
+	become_authority(saved,checkpoint)
 
 func valid_profiles(value: Array, legacy: bool = false) -> bool:
 	if value.size()!=COUNT and not (legacy and value.size()==5):
@@ -88,6 +100,7 @@ func valid_profiles(value: Array, legacy: bool = false) -> bool:
 	return true
 
 func become_authority(saved: Array, checkpoint: Array = []) -> void:
+	prepare_navigation()
 	world_duel.clear()
 	guest_duel.clear()
 	duel_pending=0.0
@@ -655,7 +668,7 @@ func snapshots() -> Array:
 		result.append([pos.x,pos.y,pos.z,float(a.yaw),int(mounted),int(a.ex),float(a.height),clampf(float(a.sway),0.0,1.0),clampf(float(a.form),0.0,1.0),float(a.kg),int(a.grip),int(str(a.phase) in ["fall","failed"]),smoothstep(0.0,1.0,float(a.blend)),p.growth,int(p.hair),float(a.fall) if str(a.phase)=="fall" else float(a.air),float(a.speed),int(a.reps),float(a.hold)])
 	return result
 
-func render_roster(ps: Array, states: Array, checkpoint: Array = []) -> void:
+func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_metadata: bool = true) -> void:
 	if not valid_profiles(ps) or states.size()!=COUNT:
 		return
 	for i in range(COUNT):
@@ -667,18 +680,20 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = []) -> void:
 		var state: Array = states[i]
 		var social_state: Dictionary=agents[i] if authority else (checkpoint[i] if checkpoint.size()==COUNT and checkpoint[i] is Dictionary else {})
 		actors[i].set_social(social_state)
-		actors[i].set_npc_snapshot(state,str(p.name),str(p.get("role",Train.STYLES[int(p.style)])),authority)
+		actors[i].set_npc_snapshot(state,str(p.name),str(p.get("role",Train.STYLES[int(p.style)])),authority,refresh_metadata)
 		if not authority and checkpoint.size()==COUNT and checkpoint[i] is Dictionary:
 			var motion: Variant=checkpoint[i].get("motion",{})
 			if motion is Dictionary:
 				actors[i].set_motion(motion)
-		var signature := hash(p.get("records",{}))
-		if not actors[i].has_meta("cosmetic_records") or int(actors[i].get_meta("cosmetic_records")) != signature:
-			actors[i].set_meta("cosmetic_records",signature)
-			actors[i].set_outfit(Cosmetics.npc_outfit(p))
+		if refresh_metadata or not actors[i].has_meta("cosmetic_records"):
+			var signature := hash(p.get("records",{}))
+			if not actors[i].has_meta("cosmetic_records") or int(actors[i].get_meta("cosmetic_records")) != signature:
+				actors[i].set_meta("cosmetic_records",signature)
+				actors[i].set_outfit(Cosmetics.npc_outfit(p))
 		if is_instance_valid(owner_game) and is_instance_valid(owner_game.athlete):
 			var distance: float = actors[i].position.distance_to(owner_game.athlete.position)
-			actors[i].pose_interval = 0.0 if distance<18.0 else 1.0/20.0
+			# Only visual skeleton work is throttled. All 30 agents simulate at MAX_STEP.
+			actors[i].pose_interval = 0.0 if distance<12.0 else (1.0/20.0 if distance<30.0 else 1.0/8.0)
 			actors[i].tag.visible=distance<9.0
 
 func persist() -> void:
@@ -810,7 +825,11 @@ func step(dt: float, humans: Array) -> void:
 		var tick := minf(remaining,MAX_STEP)
 		simulate(tick,humans)
 		remaining-=tick
-	render_roster(profiles,snapshots())
+	render_metadata_clock+=dt
+	var refresh_metadata := render_metadata_clock>=0.25
+	if refresh_metadata:
+		render_metadata_clock=fposmod(render_metadata_clock,0.25)
+	render_roster(profiles,snapshots(),[],refresh_metadata)
 	if is_instance_valid(owner_game) and not world_duel_active() and not owner_game.mounted and not owner_game.modal_ui_open():
 		for i in range(agents.size()):
 			var a: Dictionary=agents[i]
