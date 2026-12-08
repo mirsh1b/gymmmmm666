@@ -2,12 +2,59 @@ extends Node
 const Game = preload("res://game.gd")
 const SaveMenu = preload("res://save_menu.gd")
 const Slots = preload("res://save_slots.gd")
+const OnlineClient = preload("res://online_client.gd")
+const OnlineSlots = preload("res://online_slots.gd")
 var menu: SaveMenu
 var game: Game
 var starting := false
 var store: Slots = Slots.new()
+var online: OnlineClient
+var connection_screen: Label
 
 func _ready() -> void:
+	if OS.has_feature("web"):
+		connection_screen = Label.new()
+		add_child(connection_screen)
+		connection_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		connection_screen.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		connection_screen.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		connection_screen.text = "ДВОР / Подключение к единственному серверу…"
+		connection_screen.add_theme_font_size_override("font_size", 22)
+		online = OnlineClient.new()
+		add_child(online)
+		online.connected.connect(online_ready)
+		online.connection_failed.connect(online_failed)
+		online.save_failed.connect(online_save_failed)
+		online.connect_browser()
+	else:
+		build_menu()
+
+func online_ready() -> void:
+	var remote_store := OnlineSlots.new()
+	remote_store.connection = online
+	store = remote_store
+	connection_screen.hide()
+	build_menu()
+
+func online_failed(reason: String) -> void:
+	if is_instance_valid(connection_screen):
+		connection_screen.text = reason + "\nОбнови страницу по своей приватной ссылке."
+		connection_screen.show()
+	if is_instance_valid(game):
+		game.message = reason
+		game.refresh_hud()
+	if is_instance_valid(menu):
+		menu.notice.text = reason
+		menu.cards.process_mode = Node.PROCESS_MODE_DISABLED
+
+func online_save_failed(reason: String) -> void:
+	if is_instance_valid(game):
+		game.message = reason
+		game.refresh_hud()
+	if is_instance_valid(menu):
+		menu.notice.text = reason
+
+func build_menu() -> void:
 	menu = SaveMenu.new()
 	menu.store = store
 	menu.slot_selected.connect(start_slot)
@@ -29,6 +76,7 @@ func start_slot(slot: int) -> void:
 		return
 	candidate.slot_index = slot
 	candidate.save_store = menu.store
+	candidate.online_connection = online
 	# Persist the initial athlete before initializing the expensive 3D scene.
 	if is_new and not candidate.save_game():
 		var reason := candidate.message
@@ -62,6 +110,8 @@ func start_failed(reason: String) -> void:
 func end_game() -> void:
 	if not is_instance_valid(game):
 		return
+	if is_instance_valid(online):
+		online.leave_world()
 	remove_child(game)
 	game.queue_free()
 	game = null
