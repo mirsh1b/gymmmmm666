@@ -10,6 +10,7 @@ var extra: Label
 func make_label(parent: Node,value: String,size: int,color: Color=Color.WHITE) -> Label:
 	var item := Label.new()
 	item.text=value
+	item.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	item.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	item.add_theme_font_size_override("font_size",size)
 	item.add_theme_color_override("font_color",color)
@@ -21,7 +22,7 @@ func _ready() -> void:
 	anchor_top=0.0
 	offset_left=16
 	offset_top=16
-	offset_right=286
+	offset_right=300
 	var style := StyleBoxFlat.new()
 	style.bg_color=Color(0.055,0.055,0.055,0.94)
 	style.border_color=Color("#414141")
@@ -34,6 +35,7 @@ func _ready() -> void:
 	add_theme_stylebox_override("panel",style)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var box := VBoxContainer.new()
+	box.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation",4)
 	add_child(box)
 	make_label(box,"СПОРТСМЕН РЯДОМ",11,Color("#ababab"))

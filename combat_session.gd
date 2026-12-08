@@ -145,7 +145,7 @@ func start() -> bool:
 	dodge_direction = Vector3.ZERO
 	enemy_dodge = Vector3.ZERO
 	active = true
-	game.workout_ui.hide()
+	game.hud_root.hide()
 	game.yard.camera_mode = 1
 	game.yard.yaw = 0.25
 	game.yard.pitch = 0.22
@@ -190,7 +190,7 @@ func stop() -> void:
 	game.last_t = Input.is_physical_key_pressed(KEY_T)
 	game.previous_control = Input.is_physical_key_pressed(KEY_SHIFT)
 	hud.hide()
-	game.workout_ui.show()
+	game.hud_root.show()
 	tell(result if not result.is_empty() else "Спарринг завершён.")
 	game.refresh_hud()
 

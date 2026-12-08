@@ -36,7 +36,7 @@ func _run() -> void:
 		var started: bool = g.combat.start()
 		check(started,"clear arena must exist")
 		if started:
-			check(g.combat.active and not g.workout_ui.visible and g.combat.hud.visible,"combat HUD isolation")
+			check(g.combat.active and not g.hud_root.visible and g.combat.hud.visible,"combat HUD isolation")
 			check(g.combat.network_position().is_equal_approx(old),"network position anchored")
 			for i in range(120):
 				g.combat.step(1.0/60.0)
@@ -47,7 +47,7 @@ func _run() -> void:
 			for i in range(65):
 				g.combat.step(1.0/60.0)
 			g.combat.stop()
-			check(not g.combat.active and g.workout_ui.visible and not g.combat.hud.visible,"exit restores UI")
+			check(not g.combat.active and g.hud_root.visible and not g.combat.hud.visible,"exit restores UI")
 			check(g.athlete.position.is_equal_approx(old),"exit restores position")
 			check(g.strength==strength and g.fatigue==old_fatigue,"practice leaves workout stats unchanged")
 			check(g.npc_crowd.visible,"NPC visibility restored")
