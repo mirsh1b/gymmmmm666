@@ -567,12 +567,12 @@ func set_stature(value: float) -> void:
 func density_radius() -> float:
 	return radius_density
 
-# Existing 50/75/100 kg morphs stay exact at reference height. Extend flesh
-# only beyond the old cap, with bounded displacement and fixed joint centres.
+# Existing 50/75/100 kg morphs stay exact. Heavyweight geometry is generated
+# in the worker from region-specific envelopes and actual skin weights.
 func flesh_at(a: Vector3,b: Vector3,c: Vector3,t: float) -> Vector3:
 	if t<=1.0:
 		return shape_at(a,b,c,t)
-	return c+(c-b).limit_length(0.060)*((t-1.0)*1.8)
+	return c # See heavy_body_shape.gd and the shared worker.
 
 func flesh_radial(point: Vector3,bone: int) -> Vector3:
 	if bone not in [0,2,3,5,6,8,9,11,12]:

@@ -95,4 +95,26 @@ func _run() -> void:
 		a.anatomical_model.set_high_geometry(true)
 		a.walk(0.0,0.0,elite)
 	await capture("anatomy-preview/130kg_height_comparison.png")
+	for node in world.get_children():
+		if node is Athlete:
+			node.queue_free()
+	await process_frame
+	actors.clear()
+	camera.size=2.65
+	for i in range(3):
+		var a:=Athlete.new()
+		world.add_child(a)
+		a.position.x=(i-1)*1.45
+		var amount: float=[1.0,1.3,1.6][i]
+		var stage: Array=[amount,amount,amount,amount,amount,amount]
+		var profile:=P.clean({"fat":14.0,"tone":3},stage)
+		a.anatomical_model.set_physique(profile,stage)
+		a.anatomical_model.apply_skin_quality(3,true)
+		a.anatomical_model.set_high_geometry(true)
+		a.walk(0.0,0.0,stage)
+		actors.append(a)
+	for angle in [0,45,90,180]:
+		for a in actors:
+			a.rotation_degrees.y=float(angle)
+		await capture("anatomy-preview/heavy_100_115_130_%03d.png"%angle)
 	quit(0)

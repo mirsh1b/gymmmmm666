@@ -281,6 +281,10 @@ void vertex() {
 	float shoulder_heads=delt*(0.50+0.28*front+0.22*rear);
 	float relief=(ab_convex*0.009+pec_shape*0.008+shoulder_heads*0.009+serratus_ribs*0.006+lat*0.006+bi_belly*front*0.007+upper*rear*0.006-sternum*0.004);
 	float shape_relief=detail_level>=2 ? anatomical_relief(rest_point,local_growth,local_tension)*relief_strength : relief*developed*lean;
+	// Heavyweight base geometry already contains the broad muscle bellies.
+	// Avoid stacking excessive inflation on top of it while keeping flex detail.
+	float heavy_shape=smoothstep(1.0,1.6,local_growth);
+	volume*=mix(1.0,0.88,heavy_shape);
 	volume+=shape_relief;
 	// Pose-space joint corrective shapes in rest-space, separately per limb.
 	// Smoothly restore the outer contour and compress the crease side.
@@ -379,7 +383,7 @@ void fragment() {
 	float leanness=1.0-smoothstep(11.0,28.0,body_fat);
 	leanness*=1.0-0.25*local_fat;
 	float elite = smoothstep(0.85,1.60,local_growth);
-	float defined = smoothstep(0.08,0.78,local_growth)*(0.35+0.65*leanness)*(1.0+elite*0.60+local_tension*0.22);
+	float defined = smoothstep(0.08,0.78,local_growth)*(0.35+0.65*leanness)*(1.0+elite*0.60+local_tension*0.22-0.18*smoothstep(1.0,1.6,local_growth));
 	vec3 skin = clamp(COLOR.rgb*skin_filter,vec3(0.0),vec3(1.0));
 	float mottling=sin(p.x*49.0+sin(p.y*37.0))*sin(p.z*58.0+p.y*22.0);
 	float redness=region_bell(y,1.40,0.18)*region_bell(x,0.20,0.10);

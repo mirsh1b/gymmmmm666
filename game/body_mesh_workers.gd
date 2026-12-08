@@ -2,6 +2,7 @@ extends RefCounted
 # Worker-only numeric data. Inputs are immutable for the duration of a
 # group; each worker writes one preallocated result slot with private arrays.
 const NpcFaces=preload("res://npc_faces.gd")
+const Heavy=preload("res://heavy_body_shape.gd")
 const CHUNK=1024
 var base_vertices: PackedVector3Array
 var mid_vertices: PackedVector3Array
@@ -54,6 +55,13 @@ func morph_chunk(chunk: int) -> void:
 		for k in range(6):
 			amount += mask[k]*float(key[k])
 		vertices[dst] = flesh_at(p,mid_vertices[i],full_vertices[i],amount)
+		if amount>1.0:
+			var extra:=Vector3.ZERO
+			for j in range(4):
+				var weight: float=bone_weights[i*4+j]
+				if weight>0.0:
+					extra+=Heavy.offset(p,mid_vertices[i],full_vertices[i],bone_indices[i*4+j],amount)*weight
+			vertices[dst]+=extra
 		# Keep facial proportions and scalp contact stable at all body weights.
 		vertices[dst] = vertices[dst].lerp(p,face_blends[i])
 		if absf(frame_breadth)>0.00001:
@@ -135,7 +143,7 @@ func shape_at(a: Vector3,b: Vector3,c: Vector3,t: float) -> Vector3:
 func flesh_at(a: Vector3,b: Vector3,c: Vector3,t: float) -> Vector3:
 	if t<=1.0:
 		return shape_at(a,b,c,t)
-	return c+(c-b).limit_length(0.060)*((t-1.0)*1.8)
+	return c # The heavyweight sculpt is applied using the actual skin weights.
 
 func flesh_radial(point: Vector3,bone: int) -> Vector3:
 	if bone not in [0,2,3,5,6,8,9,11,12]:

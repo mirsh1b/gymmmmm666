@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - '**.gd'
-      - 'assets/body/**'
+      - 'game/assets/body/**'
       - '.github/workflows/anatomical-body.yml'
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
         run: |
           set +e
           failed=0
-          for script in anatomical_physique physique_subdivision physique_traits body_model athlete physique_studio game startup npc_training npc_crowd arena_wire arena_director; do
+          for script in heavy_body_shape body_mesh_workers anatomical_physique physique_subdivision physique_traits body_model athlete physique_studio game startup npc_training npc_crowd arena_wire arena_director; do
             echo "CHECK_SCRIPT $script"
             timeout 30s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --check-only --script "res://$script.gd" > "/tmp/$script.log" 2>&1
             if [ $? -ne 0 ]; then failed=1; fi
@@ -58,6 +58,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/anatomy-render.log; then exit 1; fi
           test -s anatomy-preview/tones.png
           test -s anatomy-preview/pullup.png
+          for angle in 000 045 090 180; do test -s "anatomy-preview/heavy_100_115_130_$angle.png" || exit 1; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

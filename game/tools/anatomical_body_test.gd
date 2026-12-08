@@ -2,6 +2,7 @@ extends SceneTree
 const P=preload("res://anatomical_physique.gd")
 const A=preload("res://athlete.gd")
 const Body=preload("res://body_model.gd")
+const Heavy=preload("res://heavy_body_shape.gd")
 var failures:=0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -75,8 +76,41 @@ func _run() -> void:
 	a.set_height_cm(178)
 	a.walk(0.0,0.0,previous)
 	var classic:=torso_section(model)
+	var classic_vertices: PackedVector3Array=model.source_body_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var classic_anchors: PackedVector3Array=model.rest_a.duplicate()
+	var mid_heavy: Array=[1.3,1.3,1.3,1.3,1.3,1.3]
+	a.walk(0.0,0.0,mid_heavy)
+	var intermediate_section:=torso_section(model)
+	var intermediate_vertices: PackedVector3Array=model.source_body_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	a.walk(0.0,0.0,maxed)
 	var elite_section:=torso_section(model)
+	var elite_vertices: PackedVector3Array=model.source_body_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	check(is_equal_approx(P.Balance.body_mass(mid_heavy),115.0),"Intermediate stage stays 115 kg")
+	check(intermediate_section.x>classic.x and intermediate_section.y>classic.y,"115 kg has a distinct chest section")
+	check(elite_section.x>intermediate_section.x and elite_section.y>intermediate_section.y,"130 kg grows past 115 kg")
+	check(model.rest_a==classic_anchors,"Heavyweight sculpt keeps bind anchors")
+	var changed:=0
+	var leg_changed:=0
+	var arm_changed:=0
+	for i in range(elite_vertices.size()):
+		var delta: float=classic_vertices[i].distance_to(elite_vertices[i])
+		check(elite_vertices[i].is_finite() and delta<0.054,"Finite, bounded heavyweight displacement")
+		if delta>0.003:
+			changed+=1
+			if model.base_vertices[i].y<0.85:
+				leg_changed+=1
+			if absf(model.base_vertices[i].x)>0.26 and model.base_vertices[i].y>1.0:
+				arm_changed+=1
+		if model.base_vertices[i].y>1.60:
+			check(delta<0.00001,"Face and scalp remain identical")
+		check(classic_vertices[i].distance_to(intermediate_vertices[i])<=delta+0.001,"Smooth heavy progression")
+	check(changed>500 and leg_changed>100 and arm_changed>100,"Regional growth includes arms, legs and torso")
+	for bone in [4,7,10,13,14,29]:
+		check(Heavy.offset(Vector3(0.5,1.1,0),Vector3.ZERO,Vector3.ONE,bone,1.6)==Vector3.ZERO,"Hands, fingers and feet remain fixed")
+	for ex in [0,1,5,6]:
+		for phase in [0.0,0.5,1.0]:
+			a.pose(ex,phase,0.0,1.0,60.0 if ex==6 else 0.0,maxed)
+			check(model.last_target_errors[0]<0.04 and model.last_target_errors[1]<0.04,"Heavyweight grip stays aligned")
 	check(elite_section.x>classic.x and elite_section.y>classic.y,"130 kg mesh gains actual chest width and depth")
 	a.set_height_cm(167)
 	b.set_height_cm(190)

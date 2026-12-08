@@ -1,0 +1,121 @@
+extends RefCounted
+# Regional rest-space sculpt for the post-100 kg athlete. All coordinates
+# are in metres on the original mesh, not on the posed character.
+# No random values, saved fields, bone scaling or renderer dependencies.
+const UPPER_A=Vector3(0.1916056,1.4251211,-0.0218080)
+const UPPER_B=Vector3(0.3617634,1.2300166,-0.0195768)
+const FORE_B=Vector3(0.4971487,1.1012613,-0.2106007)
+const HIP=Vector3(0.1117661,0.9503302,0.0038998)
+const KNEE=Vector3(0.1553082,0.5164645,-0.0313106)
+const ANKLE=Vector3(0.1999373,0.0736461,-0.0192598)
+const FULL_ARM_SHIFT=0.05004384
+
+static func bell(v: float,center: float,width: float) -> float:
+	var d: float=(v-center)/width
+	return exp(-d*d)
+
+static func envelope(t: float,lo: float,hi: float) -> float:
+	return smoothstep(0.0,lo,t)*(1.0-smoothstep(hi,1.0,t))
+
+# Chest/back are not uniformly inflated: the ribcage widens more than
+# the waist; pectoral, lat and trapezius heads have separate directions.
+static func torso(p: Vector3,c: Vector3) -> Vector3:
+	var x: float=absf(p.x)
+	var y: float=p.y
+	var z: float=p.z
+	var front: float=1.0-smoothstep(-0.075,0.018,z)
+	var rear: float=smoothstep(0.005,0.085,z)
+	var trunk: float=1.0-smoothstep(0.19,0.31,x)
+	var pec: float=bell(x,0.105,0.095)*bell(y,1.33,0.092)*front*trunk
+	var lat: float=bell(x,0.155,0.086)*bell(y,1.24,0.135)*rear*trunk
+	var flank: float=bell(x,0.167,0.063)*bell(y,1.245,0.145)*trunk
+	var trap: float=bell(x,0.083,0.085)*bell(y,1.43,0.074)*rear
+	var core: float=bell(y,1.095,0.105)*trunk
+	var lower: float=bell(y,0.945,0.085)*trunk
+	var lateral: float=clampf(c.x/0.18,-1.0,1.0)
+	var depth: float=clampf(c.z/0.10,-1.0,1.0)
+	return Vector3(
+		lateral*(0.012*pec+0.026*lat+0.021*flank+0.006*core+0.007*lower),
+		0.010*trap,
+		depth*(0.038*pec+0.027*lat+0.023*trap+0.010*core+0.008*lower))
+
+# Directional muscle cross-sections along the full limb. Taper at joints
+# so elbows/knees remain believable and fingers/feet retain their fit.
+static func limb(p: Vector3,c: Vector3,a: Vector3,b: Vector3,shift: float,kind: int) -> Vector3:
+	var axis: Vector3=(b-a).normalized()
+	var length: float=a.distance_to(b)
+	var t: float=clampf((p-a).dot(axis)/length,0.0,1.0)
+	var origin: Vector3=a+Vector3(shift,0,0)
+	var radial: Vector3=c-origin-axis*(c-origin).dot(axis)
+	if radial.length_squared()<0.00000001:
+		return Vector3.ZERO
+	var direction: Vector3=radial.normalized()
+	var front_axis: Vector3=(Vector3.FORWARD-axis*Vector3.FORWARD.dot(axis)).normalized()
+	var front: float=clampf(direction.dot(front_axis),-1.0,1.0)
+	var outer: float=absf(direction.dot(axis.cross(front_axis).normalized()))
+	var belly: float=0.0
+	match kind:
+		0: # Upper arm: broad deltoid into biceps/brachialis/triceps.
+			var cap: float=bell(t,0.18,0.23)*smoothstep(0.0,0.12,t)
+			var bi: float=bell(t,0.48,0.32)*maxf(front,0.0)
+			var tri: float=bell(t,0.40,0.33)*maxf(-front,0.0)
+			belly=(0.019*cap+0.028*bi+0.031*tri+0.016*outer*bell(t,0.48,0.30))*envelope(t,0.10,0.78)
+		1: # Forearm: proximal flexor belly and gradual wrist taper.
+			belly=(0.022*bell(t,0.33,0.31)*(0.72+0.28*maxf(front,0.0))+0.006*outer*bell(t,0.48,0.30))*envelope(t,0.11,0.66)
+		2: # Thigh: quads and hamstrings; avoid forcing the inner thighs together.
+			var inner: float=1.0-smoothstep(-0.65,-0.10,direction.x)
+			belly=(0.028*bell(t,0.42,0.34)*(0.75+0.25*maxf(front,0.0))+0.010*maxf(-front,0.0)*bell(t,0.25,0.34))*envelope(t,0.12,0.76)
+			belly*=1.0-0.45*inner
+		3: # Calf: high gastrocnemius, slim Achilles transition.
+			belly=(0.025*bell(t,0.33,0.28)*maxf(-front,0.0)+0.012*bell(t,0.40,0.30)*outer)*envelope(t,0.10,0.68)
+	return direction*belly
+
+static func offset(source: Vector3,mid: Vector3,full: Vector3,bone: int,growth: float) -> Vector3:
+	if growth<=1.0:
+		return Vector3.ZERO
+	var q: float=clampf((growth-1.0)/0.6,0.0,1.0)
+	var side: float=-1.0 if source.x<0.0 else 1.0
+	var p:=Vector3(absf(source.x),source.y,source.z)
+	var c:=Vector3(absf(full.x),full.y,full.z)
+	var regional:=Vector3.ZERO
+	var carry: float=0.0
+	var t: float=0.0
+	match bone:
+		0:
+			regional=torso(source,full)
+			carry=smoothstep(0.86,1.02,source.y)*(1.0-smoothstep(1.46,1.54,source.y))
+		1: # Neck only. Never change the face, jaw or scalp.
+			carry=0.25*bell(source.y,1.49,0.055)*(1.0-smoothstep(1.51,1.55,source.y))
+			regional=Vector3(clampf(source.x/0.08,-1.0,1.0)*0.007,0,clampf(source.z/0.08,-1.0,1.0)*0.004)*carry
+		2,8:
+			t=(p-UPPER_A).dot(UPPER_B-UPPER_A)/(UPPER_B-UPPER_A).length_squared()
+			carry=envelope(clampf(t,0.0,1.0),0.12,0.78)
+			regional=limb(p,c,UPPER_A,UPPER_B,FULL_ARM_SHIFT,0)
+			regional.x*=side
+		3,9:
+			t=(p-UPPER_B).dot(FORE_B-UPPER_B)/(FORE_B-UPPER_B).length_squared()
+			carry=envelope(clampf(t,0.0,1.0),0.12,0.70)
+			regional=limb(p,c,UPPER_B,FORE_B,FULL_ARM_SHIFT,1)
+			regional.x*=side
+		5,11:
+			t=(p-HIP).dot(KNEE-HIP)/(KNEE-HIP).length_squared()
+			carry=envelope(clampf(t,0.0,1.0),0.12,0.80)
+			regional=limb(p,c,HIP,KNEE,0.0,2)
+			regional.x*=side
+		6,12:
+			t=(p-KNEE).dot(ANKLE-KNEE)/(ANKLE-KNEE).length_squared()
+			carry=envelope(clampf(t,0.0,1.0),0.12,0.72)
+			regional=limb(p,c,KNEE,ANKLE,0.0,3)
+			regional.x*=side
+		_: # Palms, fingers and feet: original 100 kg surface/rig fit.
+			return Vector3.ZERO
+	# Preserve part of the existing muscle shape gradient at the 100 kg
+	# boundary, then gradually favour the specific sculpt at larger weights.
+	var inherited: Vector3=full-mid
+	if bone in [2,3,8,9]:
+		# The original morph translates the complete arm with the clavicle.
+		# Do not extrapolate that translation past the fixed max bind anchor.
+		inherited.x-=side*(0.05004384-0.02677888)
+	var old_shape: Vector3=inherited.limit_length(0.060)*carry*(q*0.68*(1.0-0.24*q))
+	var sculpt: Vector3=regional*(q*(0.65+0.35*q))
+	return (old_shape+sculpt).limit_length(0.052)
