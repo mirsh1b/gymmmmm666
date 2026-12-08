@@ -210,7 +210,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			yaw = rendered_yaw
 			pitch = rendered_pitch
 		yaw = wrapf(yaw - event.relative.x * 0.006, -PI, PI)
-		pitch = clampf(pitch - event.relative.y * 0.005, -0.10, 0.85)
+		# Mouse up looks up: lowering the orbit eye raises the view direction.
+		pitch = clampf(pitch + event.relative.y * 0.005, -0.10, 0.85)
 		manual_until = camera_time + 8.0
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
