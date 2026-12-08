@@ -7,6 +7,7 @@ const Train=preload("res://npc_training.gd")
 const Cosmetics=preload("res://cosmetic_catalog.gd")
 const Wire=preload("res://arena_wire.gd")
 const Contact=preload("res://combat_contact.gd")
+const RootMotion=preload("res://combat_motion.gd")
 const Relations=preload("res://arena_relationships.gd")
 const FaceDamage=preload("res://face_damage.gd")
 var ids: Array=[]
@@ -128,6 +129,7 @@ func resolve(side: int,info: Dictionary,contacts: Array,dt: float) -> void:
 				else:
 					rig.impact(direction,f.attack_damage(action),action==Fighter.HEAVY,out=="block",target.to_local(Vector3(collision.point)))
 			if out in ["hit","block"]:
+				RootMotion.add_recoil(target,Vector3(collision.direction),f.attack_damage(action),action==Fighter.HEAVY,out=="block",clampf(float(collision.get("closing_speed",3.0))/3.0,0.65,1.25))
 				Pose.react(target,float(f.side),action==Fighter.HEAVY,out=="block",collision)
 		if action!=Fighter.FINISH:
 			f.physical_resolved=true
@@ -165,10 +167,10 @@ func step(dt: float) -> void:
 				continue
 			var direction: Vector3=b.position-a.position
 			a.rotation.y=rotate_toward(a.rotation.y,atan2(-direction.x,-direction.z),dt*10.0)
-			var next: Vector3=center+(a.position+Vector3(moves[i])*dt-center).limit_length(2.27)
-			if next.distance_to(b.position)>=0.72:
-				speed[i]=a.position.distance_to(next)/maxf(dt,0.0001)
-				a.position=next
+		var actual: Array=RootMotion.move_all(actors,fighters,moves,center,2.27,dt)
+		for i in range(2):
+			if fighters[i].state!=Fighter.FINISH:
+				speed[i]=actual[i]
 		for i in range(2):
 			var f: Fighter=fighters[i]
 			var other: Fighter=fighters[1-i]
@@ -185,6 +187,11 @@ func step(dt: float) -> void:
 		if result_time>=2.2:
 			finished=true
 	var aims: Array=[aim(actors[0],actors[1],fighters[0].state),aim(actors[1],actors[0],fighters[1].state)]
+	var current: Array=[Contact.snapshot(actors[0],fighters[0].guarding),Contact.snapshot(actors[1],fighters[1].guarding)]
+	for i in range(2):
+		var rig=actors[i].get_meta("combat_ragdoll",null)
+		if rig!=null and rig.has_active_contacts():
+			rig.follow_contacts(current[1-i])
 	for i in range(2):
 		Pose.pose(actors[i],fighters[i],profiles[i].growth,clock,float(speed[i]),dt,1.0,result_time,aims[i])
 	if winner>=0:
@@ -194,19 +201,19 @@ func step(dt: float) -> void:
 		if rig!=null and rig.try_support_fall(actors[i],fighters[i]):
 			event=maxi(event,2)
 	var after: Array=[Contact.snapshot(actors[0],fighters[0].guarding),Contact.snapshot(actors[1],fighters[1].guarding)]
-	# Same contact-resistance and body spacing as player bouts.
-	for i in range(2):
-		var rig=actors[i].get_meta("combat_ragdoll",null)
-		if rig!=null and rig.has_active_contacts():
-			rig.follow_contacts(after[1-i])
+	var contacts: Array=[Contact.contacts(info[0],before[0],after[0],before[1],after[1],dt),Contact.contacts(info[1],before[1],after[1],before[0],after[0],dt)]
+	var first: int=1 if not contacts[0].is_empty() and not contacts[1].is_empty() and float(contacts[1][0].t)<float(contacts[0][0].t) else 0
+	var second: int=1-first
+	resolve(first,info[first],contacts[first],dt)
+	if contacts[first].is_empty() or contacts[second].is_empty() or absf(float(contacts[first][0].t)-float(contacts[second][0].t))<=0.08 or fighters[second].state not in [Fighter.STAGGER,Fighter.DOWN,Fighter.KO]:
+		resolve(second,info[second],contacts[second],dt)
+	# Geometry correction happens only after collision queries, so no
+	# root change can invalidate the saved current skeleton snapshots.
 	if fighters[0].state in [Fighter.IDLE,Fighter.DODGE] and fighters[1].state in [Fighter.IDLE,Fighter.DODGE]:
 		var correction: Vector3=Contact.trunk_separation(after[0],after[1]).limit_length(dt*1.8)
 		for i in range(2):
 			var actor: Node3D=actors[i]
-			actor.position=center+(actor.position-center+correction*(0.5 if i==0 else -0.5)).limit_length(2.27)
-	var contacts: Array=[Contact.contacts(info[0],before[0],after[0],before[1],after[1],dt),Contact.contacts(info[1],before[1],after[1],before[0],after[0],dt)]
-	for i in range(2):
-		resolve(i,info[i],contacts[i],dt)
+			actor.position=RootMotion.in_bounds(actor.position+correction*(0.5 if i==0 else -0.5),center,2.27)
 	var fa: Fighter=fighters[0]
 	var fb: Fighter=fighters[1]
 	if (fa.state==Fighter.KO or fb.state==Fighter.KO or clock>=90.0) and fa.state!=Fighter.FINISH and fb.state!=Fighter.FINISH:

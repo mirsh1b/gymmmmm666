@@ -9,6 +9,7 @@ const CombatPose = preload("res://combat_animation.gd")
 const Knockout = preload("res://combat_knockout.gd")
 const Ragdoll = preload("res://combat_ragdoll.gd")
 const Contact = preload("res://combat_contact.gd")
+const RootMotion = preload("res://combat_motion.gd")
 const FightFX = preload("res://combat_fx.gd")
 const FightAudio = preload("res://combat_audio.gd")
 const FightCamera = preload("res://combat_camera.gd")
@@ -375,11 +376,7 @@ func move_actor(actor: Node3D, other: Node3D, vector: Vector3, speed: float, dt:
 		return 0.0
 	var velocity: Vector3=actor.get_meta("boxing_root_velocity",Vector3.ZERO)
 	var desired:=vector.limit_length(1.0)*speed
-	var acceleration:=15.0 if desired.length_squared()>0.01 else 21.0
-	if fighter.state==Fighter.STAGGER:
-		acceleration=5.0
-	velocity=velocity.move_toward(desired,acceleration*dt)
-	velocity=velocity.limit_length(3.75)
+	velocity=RootMotion.next_velocity(velocity,desired,fighter.state==Fighter.STAGGER,dt)
 	var next:=old+velocity*dt
 	var radius:=next-center
 	radius.y=0.0
@@ -479,9 +476,7 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 				rig.rebase(to)
 				rig.impact(impulse_direction.rotated(Vector3.UP,-to.global_rotation.y),attacker.attack_damage(action)*transfer,action==Fighter.HEAVY,outcome=="block",to.to_local(Vector3(collision.point)))
 			if outcome in ["hit","block"]:
-				var velocity: Vector3=to.get_meta("boxing_root_velocity",Vector3.ZERO)
-				var kick:=clampf(attacker.attack_damage(action)/22.0,0.3,1.8)*(0.85 if action==Fighter.HEAVY else 0.38)*(0.30 if outcome=="block" else 1.0)
-				to.set_meta("boxing_root_velocity",(velocity+Vector3(impulse_direction.x,0,impulse_direction.z)*kick*transfer).limit_length(2.0))
+				RootMotion.add_recoil(to,impulse_direction,attacker.attack_damage(action),action==Fighter.HEAVY,outcome=="block",transfer)
 				CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block",collision)
 		if outcome in ["hit","ko","down"]:
 			attacker.hits += 1

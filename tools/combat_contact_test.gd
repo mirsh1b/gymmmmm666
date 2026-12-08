@@ -1,6 +1,7 @@
 extends SceneTree
 const C = preload("res://combat_contact.gd")
 const F = preload("res://combat_fighter.gd")
+const Motion=preload("res://combat_motion.gd")
 var failures:=0
 func check(ok: bool,msg: String) -> void:
 	if not ok:
@@ -63,5 +64,25 @@ func _initialize() -> void:
 	var correction:=C.trunk_separation(sample(Vector3.ZERO,volumes),near)
 	check(correction.x<0.0 and correction.length()<=0.1001,"Overlapping trunks separate")
 	check(C.trunk_separation(sample(Vector3.ZERO,volumes),far)==Vector3.ZERO,"Separated trunks do not push")
+	# Scale-aware impact position uses the actual fist radius.
+	var tall_before:=sample(front,[])
+	var tall_after:=sample(back,[])
+	tall_after.fist_radius=0.09
+	var tall_hit:=C.query(tall_before,tall_after,sample(Vector3.ZERO,[torso]),sample(Vector3.ZERO,[torso]),0,F.QUICK,0.15,0.21,0.19,0.50,0.06)
+	check(not tall_hit.is_empty(),"Tall fighter contact exists")
+	if not tall_hit.is_empty():
+		check(is_equal_approx(Vector3(tall_hit.point).distance_to(Vector3(tall_hit.center)),0.09),"Impact point uses scaled fist radius")
+	check(C.query(tall_before,tall_after,sample(Vector3.ZERO,[torso]),sample(Vector3.ZERO,[]),0,F.QUICK,0.15,0.21,0.19,0.50,0.06).is_empty(),"Mismatched snapshots fail safely")
+	var ordered:=C.ordered_events([[{"t":0.8}],[{"t":0.1}],[{"t":0.4}]],[1,2,0])
+	check(int(ordered[0].from)==1 and int(ordered[2].from)==0,"Group collision ordering follows physical time")
+	var prior: Array=[Vector3(-0.4,0,0),Vector3(0.4,0,0)]
+	var wanted: Array=[Vector3(-0.32,0,0),Vector3(0.32,0,0)]
+	var projected:=Motion.project_positions(prior,wanted,[true,true],[true,true],Vector3.ZERO,3.0,1.0/60.0)
+	check(Vector3(projected[0]).distance_to(Vector3(projected[1]))>=Motion.GAP-0.0001,"Simultaneous approaches cannot overlap")
+	check((Vector3(projected[0])+Vector3(projected[1])).length()<0.0001,"Symmetric root contact has no index bias")
+	var fixed:=Motion.project_positions(prior,wanted,[true,false],[true,true],Vector3.ZERO,3.0,1.0/60.0)
+	check(Vector3(fixed[1]).is_equal_approx(Vector3(wanted[1])),"Root projection never moves fixed actors")
+	check(Motion.next_velocity(Vector3.ZERO,Vector3.RIGHT*2.0,false,1.0/60.0).length()<0.30,"Acceleration is gradual")
+	check(Motion.next_velocity(Vector3.RIGHT,Vector3.ZERO,true,1.0/60.0).length()>0.90,"Stagger retains bounded inertia")
 	print("Physical combat contact tests: ",failures," failures")
 	quit(0 if failures==0 else 1)

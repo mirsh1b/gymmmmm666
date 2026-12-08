@@ -92,6 +92,8 @@ static func active_window(action: int,contact: float,duration: float) -> Vector2
 static func query(before: Dictionary,after: Dictionary,def_before: Dictionary,def_after: Dictionary,side: int,action: int,age0: float,age1: float,contact: float,duration: float,dt: float) -> Dictionary:
 	if before.is_empty() or after.is_empty() or def_before.is_empty() or def_after.is_empty() or dt<=0.0 or age1<=age0:
 		return {}
+	if side<0 or side>=before.fists.size() or side>=after.fists.size() or def_before.shapes.size()!=def_after.shapes.size():
+		return {}
 	var window:=active_window(action,contact,duration)
 	if age1<window.x or age0>window.y:
 		return {}
@@ -114,7 +116,8 @@ static func query(before: Dictionary,after: Dictionary,def_before: Dictionary,de
 		var a1:=Vector3(start.a).lerp(Vector3(end.a),hi)
 		var b0:=Vector3(start.b).lerp(Vector3(end.b),lo)
 		var b1:=Vector3(start.b).lerp(Vector3(end.b),hi)
-		var radius:=float(after.get("fist_radius",FIST_RADIUS))+maxf(float(start.r),float(end.r))
+		var fist_radius: float=float(after.get("fist_radius",FIST_RADIUS))
+		var radius:=fist_radius+maxf(float(start.r),float(end.r))
 		# Broad phase over the entire interval, including target motion.
 		var low:=a0.min(a1).min(b0).min(b1)-Vector3.ONE*radius
 		var high:=a0.max(a1).max(b0).max(b1)+Vector3.ONE*radius
@@ -127,6 +130,12 @@ static func query(before: Dictionary,after: Dictionary,def_before: Dictionary,de
 			continue
 		var normal: Vector3=found.normal
 		var relative: Vector3=(p1-p0)-(closest(p1,a1,b1)-closest(p0,a0,b0))
+		if normal.length_squared()<0.0001:
+			normal=-relative.normalized()
+		if normal.length_squared()<0.0001:
+			continue
+		found.normal=normal
+		found.point=Vector3(found.center)-normal*fist_radius
 		if float(found.t)<=0.00001 and relative.dot(normal)>=-0.0001:
 			continue
 		var fraction:=float(found.t)
@@ -175,6 +184,19 @@ static func contacts(info: Dictionary,old: Dictionary,current: Dictionary,target
 		if not found.is_empty():
 			found.index=i
 			result.append(found)
+	return result
+
+# Stable ordering for a group frame. Contacts within the same small
+# fraction of a frame can trade; interrupted later actions are discarded.
+static func ordered_events(contacts: Array,targets: Array) -> Array:
+	var result: Array=[]
+	for i in range(contacts.size()):
+		for hit in contacts[i]:
+			result.append({"from":i,"to":int(targets[i]),"hit":hit,"time":float(hit.t)})
+	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		if absf(float(a.time)-float(b.time))<0.000001:
+			return int(a.from)<int(b.from)
+		return float(a.time)<float(b.time))
 	return result
 
 # Small symmetric correction for overlapping upright trunks, not damage.

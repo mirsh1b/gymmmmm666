@@ -182,6 +182,8 @@ func resist_hand(actor,side: int,center: Vector3,normal: Vector3,fist_world: Vec
 	var n:=normal.normalized()
 	var wrist_world:=frame*points[9+side]
 	hand_contacts[side]={"point":center-(fist_world-wrist_world),"normal":n,"remaining":0.095}
+	if hit.has("target_index"):
+		hand_contacts[side].target_index=int(hit.target_index)
 	if hit.has("shape") and hit.has("anchor"):
 		hand_contacts[side].shape=int(hit.shape)
 		hand_contacts[side].along=float(hit.along)
@@ -196,26 +198,43 @@ func has_active_contacts() -> bool:
 # Track the original anatomical capsule rather than a fixed world point.
 func follow_contacts(target: Dictionary) -> void:
 	for side in range(2):
+		follow_contact_side(side,target)
+
+func follow_contact_side(side: int,target: Dictionary) -> void:
+	if side<0 or side>1:
+		return
+	var contact: Dictionary=hand_contacts[side]
+	if contact.is_empty() or not contact.has("shape"):
+		return
+	var index:=int(contact.shape)
+	if target.is_empty() or index<0 or index>=target.shapes.size():
+		hand_contacts[side]={}
+		return
+	var shape: Dictionary=target.shapes[index]
+	var anchor:=Vector3(shape.a).lerp(Vector3(shape.b),float(contact.along))
+	var old_anchor: Vector3=contact.anchor
+	if anchor.distance_to(old_anchor)>0.20:
+		hand_contacts[side]={}
+		return
+	var next_basis: Basis=target.get("basis",Basis.IDENTITY)
+	var old_basis: Basis=contact.basis
+	var rotation:=next_basis*old_basis.inverse()
+	contact.point=anchor+rotation*(Vector3(contact.point)-old_anchor)
+	contact.normal=(rotation*Vector3(contact.normal)).normalized()
+	contact.anchor=anchor
+	contact.basis=next_basis
+
+# Each hand tracks its own contact partner even in a crowded group fight.
+func follow_group_contacts(targets: Array) -> void:
+	for side in range(2):
 		var contact: Dictionary=hand_contacts[side]
-		if contact.is_empty() or not contact.has("shape"):
+		if contact.is_empty():
 			continue
-		var index:=int(contact.shape)
-		if target.is_empty() or index<0 or index>=target.shapes.size():
+		var index: int=int(contact.get("target_index",-1))
+		if index<0 or index>=targets.size():
 			hand_contacts[side]={}
-			continue
-		var shape: Dictionary=target.shapes[index]
-		var anchor:=Vector3(shape.a).lerp(Vector3(shape.b),float(contact.along))
-		var old_anchor: Vector3=contact.anchor
-		if anchor.distance_to(old_anchor)>0.20:
-			hand_contacts[side]={}
-			continue
-		var next_basis: Basis=target.get("basis",Basis.IDENTITY)
-		var old_basis: Basis=contact.basis
-		var rotation:=next_basis*old_basis.inverse()
-		contact.point=anchor+rotation*(Vector3(contact.point)-old_anchor)
-		contact.normal=(rotation*Vector3(contact.normal)).normalized()
-		contact.anchor=anchor
-		contact.basis=next_basis
+		else:
+			follow_contact_side(side,targets[index])
 
 func project_hand(side: int,strength: float) -> void:
 	var contact: Dictionary=hand_contacts[side]
@@ -255,14 +274,14 @@ func release(direction: Vector3,heavy: bool) -> void:
 		velocity.y=0.11 if i==CHEST else -0.10
 		if i in [7,8,9,10]:
 			velocity+=Vector3(-0.45 if i%2==1 else 0.45,0.15,0)
-		if premium:
-			# Retain a fraction of the incoming motion and torque; a side hit
-			# rotates the upper body instead of duplicating a canned fall.
-			var lever: Vector3=points[i]-points[HIP]
-			var arm: Vector3=recent_point-points[HIP] if recent_point.is_finite() else Vector3(0,0.4,0)
-			var spin:=arm.cross(recent_impulse).limit_length(2.4)
-			velocity+=spin.cross(lever)*0.46+recent_impulse*0.16
-		old[i]-=velocity*STEP
+		# Retain incoming velocity and bounded torque on every platform.
+		# Extra desktop iterations change quality, not these contact rules.
+		var lever: Vector3=points[i]-points[HIP]
+		var arm: Vector3=recent_point-points[HIP] if recent_point.is_finite() else Vector3(0,0.4,0)
+		var spin:=arm.cross(recent_impulse).limit_length(2.4)
+		velocity+=spin.cross(lever)*0.46+recent_impulse*0.16
+		var incoming: Vector3=((points[i]-old[i])/STEP).limit_length(3.0)
+		old[i]=points[i]-(incoming+velocity).limit_length(5.5)*STEP
 	impulse_count+=1
 
 func solve_link(link: Array) -> void:
@@ -273,7 +292,7 @@ func solve_link(link: Array) -> void:
 	if length<0.00001:
 		return
 	var correction:=delta*((length-float(link[2]))/length*0.5*float(link[3]))
-	if premium and not driven:
+	if not driven:
 		var wa:=1.0/float(MASS[a])
 		var wb:=1.0/float(MASS[b])
 		points[a]+=correction*2.0*wa/(wa+wb)
@@ -292,7 +311,7 @@ func floor_contact(i: int) -> void:
 		landed=true
 	var velocity:=points[i]-old[i]
 	points[i].y=floor_y
-	if premium and not driven:
+	if not driven:
 		var speed:=maxf(0.0,-velocity.y/STEP)
 		if speed>0.85:
 			ground_impacts+=1
@@ -437,7 +456,7 @@ func substep() -> void:
 				var correction:=delta*((limit-d)/d*0.35)
 				points[a]-=correction
 				points[b]+=correction
-		if premium and not driven:
+		if not driven:
 			passive_contacts()
 		# Bound horizontal drift to the clear sparring area around the actor.
 		var flat:=Vector3(points[HIP].x,0,points[HIP].z)
@@ -463,7 +482,7 @@ func substep() -> void:
 		support_loss_time=support_loss_time+STEP if support_unstable() else maxf(0.0,support_loss_time-STEP*2.0)
 	else:
 		support_loss_time=0.0
-	if premium and not driven and landed:
+	if not driven and landed:
 		var maximum:=0.0
 		for i in range(points.size()):
 			maximum=maxf(maximum,points[i].distance_to(old[i])/STEP)
@@ -558,11 +577,22 @@ static func fit_output(p: Dictionary,m) -> void:
 
 # Detect a body whose center of mass has moved beyond the current support
 # segment. Use both pelvis height and tilt; never fall merely for stepping.
+func center_of_mass(use_prior: bool=false) -> Vector3:
+	var positions: Array[Vector3]=old if use_prior else points
+	if positions.size()!=MASS.size():
+		return Vector3.ZERO
+	var weighted:=Vector3.ZERO
+	var mass_sum:=0.0
+	for i in range(positions.size()):
+		weighted+=positions[i]*float(MASS[i])
+		mass_sum+=float(MASS[i])
+	return weighted/maxf(mass_sum,0.0001)
+
 func support_unstable() -> bool:
 	if points.size()!=15 or not driven:
 		return false
-	var body: Vector3=points[0].lerp(points[1],0.42)
-	var prior: Vector3=old[0].lerp(old[1],0.42)
+	var body: Vector3=center_of_mass()
+	var prior: Vector3=center_of_mass(true)
 	var drift: Vector3=((body-prior)/STEP).limit_length(2.0)*0.075
 	var foot_a:=Vector2(points[13].x,points[13].z)
 	var foot_b:=Vector2(points[14].x,points[14].z)

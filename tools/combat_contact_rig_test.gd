@@ -91,6 +91,34 @@ func _run() -> void:
 				guarded+=1
 		check(guarded==4,"Raised guard has four actual hand/forearm volumes")
 		check(C.snapshot(other,false).shapes.size()==target.shapes.size(),"Guard toggle preserves geometric volumes")
+	# Actual tall/short athletes have distinct radii and finite joint snapshots.
+	actor.set_height_cm(195)
+	other.set_height_cm(165)
+	reset_pair(thin,thin,0.76,false)
+	var tall:=C.snapshot(actor,false)
+	var short_actor:=C.snapshot(other,false)
+	check(float(tall.fist_radius)>float(short_actor.fist_radius),"Physical fist radius follows stature")
+	var rig=actor.get_meta("combat_ragdoll",null)
+	check(rig!=null and rig.center_of_mass().is_finite(),"Actual active rig has finite weighted center of mass")
+	if rig!=null:
+		var hand: Vector3=rig.frame*rig.points[9]
+		var target_a: Dictionary=C.snapshot(other,false)
+		var target_b: Dictionary=target_a.duplicate(true)
+		var cap: Dictionary=target_b.shapes[2]
+		cap.a=Vector3(cap.a)+Vector3.RIGHT*0.05
+		cap.b=Vector3(cap.b)+Vector3.RIGHT*0.05
+		var anchor_a: Vector3=Vector3(target_a.shapes[2].a).lerp(Vector3(target_a.shapes[2].b),0.5)
+		var contact: Dictionary={"shape":2,"along":0.5,"anchor":anchor_a,"target_basis":target_a.basis,"target_index":0}
+		rig.resist_hand(actor,0,hand,Vector3.BACK,hand,contact)
+		contact=contact.duplicate()
+		contact.target_index=1
+		var right_hand: Vector3=rig.frame*rig.points[10]
+		rig.resist_hand(actor,1,right_hand,Vector3.BACK,right_hand,contact)
+		var left_prior: Vector3=rig.hand_contacts[0].point
+		var right_prior: Vector3=rig.hand_contacts[1].point
+		rig.follow_group_contacts([target_a,target_b])
+		check(Vector3(rig.hand_contacts[0].point).distance_to(left_prior)<0.001,"Left hand follows original opponent")
+		check(Vector3(rig.hand_contacts[1].point).distance_to(right_prior)>0.03,"Right hand independently follows second opponent")
 	print("Physical contact rig matrix: ",hits,"/",total," reachable contacts; ",failures," failures")
 	actor.queue_free()
 	other.queue_free()
