@@ -49,7 +49,17 @@ var duel: Dictionary:
 			return guest_duel
 		return world_duel if str(world_duel.get("role",role_key()))==role_key() else {}
 var local_event_clock := 0.0
-const BENCHES = [Vector3(-3.42,0,-2.95),Vector3(-2.58,0,-2.95),Vector3(2.58,0,-2.95),Vector3(3.42,0,-2.95)]
+# Stable seat IDs: first four are legacy save-compatible.
+const BENCHES = [Vector3(-3.42,0,-2.95),Vector3(-2.58,0,-2.95),Vector3(2.58,0,-2.95),Vector3(3.42,0,-2.95),
+	Vector3(-29.42,0,20),Vector3(-29.42,0,32),Vector3(-14.66,0,20),Vector3(-14.66,0,32),
+	Vector3(-7.8,0,-25.5),Vector3(7.8,0,-25.5),
+	Vector3(-6,0,22),Vector3(6,0,22),Vector3(-6,0,32),Vector3(6,0,32),
+	Vector3(-29,0,44),Vector3(-15,0,44),Vector3(15,0,44),Vector3(29,0,44),
+	Vector3(16.5,0,32),Vector3(29.5,0,32),Vector3(-5.7,0,51),Vector3(5.7,0,51)]
+const TRAINING_SPOTS = [Vector3(-2.2,0,2.8),Vector3(1.2,0,3.0),Vector3(5.5,0,2.1),Vector3(-2.1,0,-4),Vector3(1.2,0,-4),
+	Vector3(-4.5,0,7),Vector3(-1.5,0,7),Vector3(1.5,0,7),Vector3(4.5,0,7),Vector3(-4.5,0,10),Vector3(0,0,10),Vector3(4.5,0,10),
+	Vector3(-3.5,0,-12),Vector3(0,0,-12),Vector3(3.5,0,-12),Vector3(-3.5,0,-14),Vector3(0,0,-14),Vector3(3.5,0,-14)]
+var training_spots: Array[Vector3] = []
 const GATE = Vector3(0,0,8.5)
 
 func setup(game: Node) -> void:
@@ -75,6 +85,7 @@ func prepare_navigation() -> void:
 			if owner_game.walk_blocked(Vector3(float(x)*0.5,0,float(z)*0.5)):
 				grid.set_point_solid(Vector2i(x,z),true)
 	build_home_points()
+	build_training_spots()
 	navigation_ready=true
 
 func load_local_roster() -> void:
@@ -198,6 +209,27 @@ func restore_checkpoint(value: Array) -> void:
 			agents[i].timer=1.0
 		if agents[i].social_kind=="leave":
 			agents[i].social_kind="arrive"
+		if navigation_ready:
+			var a: Dictionary=agents[i]
+			var phase:=str(a.phase)
+			var goal: Vector3=a.path[-1] if phase in ["walk","social_walk"] and not a.path.is_empty() else a.pos
+			if int(a.station)<0 and phase in ["walk","mount","train","failed"] and not Life.training_zone(District.zone_at(goal)):
+				if phase in ["train","failed"]:
+					Train.apply_earned(profiles[i],a)
+				Train.reset_set(a)
+				a.phase="rest"
+				a.timer=0.5
+				a.path=[]
+				a.speed=0.0
+				a.height=0.0
+				a.blend=0.0
+			elif int(a.get("arena_ring",-1))<0 and phase in ["social","social_walk"] and not Life.allows(str(a.social_kind),District.zone_at(goal)):
+				a.phase="rest"
+				a.timer=0.5
+				a.social_kind=""
+				a.seat=-1
+				a.path=[]
+				a.speed=0.0
 
 func init_social(a: Dictionary,i: int) -> void:
 	var defaults: Dictionary={"visit_left":95.0+float((i*37)%101),"social_kind":"","social_time":0.0,"social_duration":0.0,"social_target":-1,"seat":-1,"speech":"","speech_left":0.0,"invite_left":45.0+float(i)*12.0,"rest_count":0,"away":false,"social_next":"","social_cooldown":0.0}
@@ -282,17 +314,88 @@ func face_point(a: Dictionary,to: Vector3,dt: float) -> void:
 	if diff.length_squared()>0.003:
 		a.yaw=lerp_angle(float(a.yaw),atan2(-diff.x,-diff.z),1.0-exp(-dt*5.0))
 
+func local_point(i: int,alternate: bool=false) -> Vector3:
+	var h:=Life.home(profiles[i])
+	var point:=home_point(i,alternate)
+	if District.zone_at(point)==h or h=="street":
+		return point
+	var anchor: Vector3=District.ANCHORS.get(h,point)
+	return safe_destination(anchor+Vector3(float(i%3)-1.0,0,float(i%5)-2.0))
+
 func stroll_point(i: int) -> Vector3:
 	var a: Dictionary=agents[i]
-	var p: Dictionary=profiles[i]
-	var first:=home_point(i,false)
-	var second:=home_point(i,true) if i>=5 else GATE
-	if Life.home(p) in Life.CIVIL and Life.roll(a.life)<0.24:
-		var zones:=["central_square","peace_park","north_square"]
-		var zone:=str(Life.choose(a.life,zones))
-		var dest: Vector3=District.ANCHORS[zone]
-		return safe_destination(dest+Vector3(float(i%5)-2.0,0,float(i%3)-1.0))
+	var first:=local_point(i,false)
+	var second:=local_point(i,true) if i>=5 else GATE
 	return second if Vector3(a.pos).distance_to(first)<Vector3(a.pos).distance_to(second) else first
+
+func take_seat(i: int,duration: float) -> bool:
+	var a: Dictionary=agents[i]
+	var zone:=District.zone_at(a.pos)
+	var options: Array=[]
+	for seat in range(BENCHES.size()):
+		var bench: Vector3=BENCHES[seat]
+		if District.zone_at(bench)!=zone:
+			continue
+		var taken:=false
+		for other in agents:
+			if int(other.get("seat",-1))==seat:
+				taken=true
+				break
+		if not taken:
+			options.append([Vector3(a.pos).distance_to(bench),seat])
+	options.sort_custom(func(x,y): return x[0]<y[0])
+	for option in options:
+		var seat:=int(option[1])
+		var target: Vector3=BENCHES[seat]+Vector3(0,0,0.52)
+		if social_route(i,target,"sit",duration):
+			a.seat=seat
+			return true
+	return false
+
+func build_training_spots() -> void:
+	training_spots.clear()
+	for point in TRAINING_SPOTS:
+		var id:=open_cell(point)
+		var dest:=Vector3(float(id.x)*0.5,0,float(id.y)*0.5)
+		if not Life.training_zone(District.zone_at(dest)):
+			continue
+		if training_spots.has(dest):
+			continue
+		training_spots.append(dest)
+
+func floor_training_point(i: int) -> Variant:
+	var a: Dictionary=agents[i]
+	var p: Dictionary=profiles[i]
+	var preferred: String="gym" if Life.home(p) in ["gym","boxing"] else "workout"
+	var best: Variant=null
+	var score:=INF
+	var options: Array=training_spots if not training_spots.is_empty() else TRAINING_SPOTS
+	for point in options:
+		var dest: Vector3=point
+		var zone:=District.zone_at(dest)
+		if not Life.training_zone(zone):
+			continue
+		var occupied:=false
+		for j in range(agents.size()):
+			if j==i:
+				continue
+			var other: Dictionary=agents[j]
+			if int(other.station)>=0 or str(other.phase) not in ["walk","mount","train","exit","failed","fall"]:
+				continue
+			var reserved: Vector3=other.pos
+			if str(other.phase)=="walk" and not other.path.is_empty():
+				reserved=other.path[-1]
+			if reserved.distance_to(dest)<1.4:
+				occupied=true
+				break
+		if occupied:
+			continue
+		var distance:=Vector3(a.pos).distance_to(dest)+(0.0 if zone==preferred else 25.0)
+		if distance<score:
+			score=distance
+			best=dest
+	return best
+
 
 func can_chat(i: int) -> bool:
 	if i<0 or i>=agents.size():
@@ -384,7 +487,10 @@ func seek_observation(i: int,kind: String,duration: float) -> bool:
 	var best:=-1
 	var distance:=8.0
 	for j in range(agents.size()):
-		if i==j or str(agents[j].phase)!="train":
+		if i==j or str(agents[j].phase) not in ["train","social"]:
+			continue
+		var other: Dictionary=agents[j]
+		if District.zone_at(other.pos)!=District.zone_at(a.pos) or (str(other.phase)=="social" and str(other.social_kind)!="shadowbox"):
 			continue
 		var d:=Vector3(a.pos).distance_to(Vector3(agents[j].pos))
 		if d<distance and d>0.5 and clear_view(a.pos,agents[j].pos):
@@ -406,27 +512,41 @@ func begin_social(i: int,humans: Array=[]) -> bool:
 	var a: Dictionary=agents[i]
 	var p: Dictionary=profiles[i]
 	var l: Dictionary=a.life
-	if float(a.visit_left)<=0.0:
+	var home:=Life.home(p)
+	var zone:=District.zone_at(a.pos)
+	var regular:=Life.training_regular(p)
+	# Non-sport residents return to their district after a real training trip.
+	if not regular and zone!=home:
+		if social_route(i,local_point(i,false),"stroll",2.0):
+			return true
+		a.timer=3.0
+		return false
+	if not regular and float(l.training_left)<=0.0 and Life.fatigue(p)<35.0:
+		begin_plan(i,humans)
+		if str(a.phase)=="walk":
+			l.training_left=Life.training_interval(p,l)
+			return true
+		l.training_left=18.0
+	if regular and float(a.visit_left)<=0.0:
 		a.visit_left=100.0+float((i*37+int(l.breaks)*13)%95)
 		a.rest_count=0
 		p.visits=int(p.visits)+1
 		if social_route(i,stroll_point(i),"water",6.0):
 			return true
-		a.timer=3.0
-		return false
-	if world_duel_active() and int(world_duel.id)!=i and str(world_duel.phase) in ["npc","player"] and Vector3(a.pos).distance_to(Layout.center(int(world_duel.station)))<9.0 and Life.roll(l)<0.25:
+	if regular and Life.training_zone(zone) and world_duel_active() and int(world_duel.id)!=i and str(world_duel.phase) in ["npc","player"] and Vector3(a.pos).distance_to(Layout.center(int(world_duel.station)))<9.0 and Life.roll(l)<0.25:
 		var pos: Vector3=Layout.center(int(world_duel.station))+Vector3(-1.6+float(i%5)*0.7,0,2.1)
 		if social_route(i,pos,"watch",10.0):
 			return true
-	if int(l.leisure_left)<=0 and int(l.attempts)<Life.quota(p,i) and Life.fatigue(p)<48.0:
+	if regular and int(l.leisure_left)<=0 and int(l.attempts)<Life.quota(p,i) and Life.fatigue(p)<48.0:
 		begin_plan(i,humans)
 		return true
-	if int(l.leisure_left)<=0:
-		l.attempts=0
-		l.leisure_left=Life.leisure_count(p,l)
-	l.leisure_left=maxi(0,int(l.leisure_left)-1)
+	if regular:
+		if int(l.leisure_left)<=0:
+			l.attempts=0
+			l.leisure_left=Life.leisure_count(p,l)
+		l.leisure_left=maxi(0,int(l.leisure_left)-1)
 	a.rest_count=int(a.rest_count)+1
-	var kind:=Life.next_break(p,l)
+	var kind:=Life.next_break(p,l,zone)
 	var duration:=Life.duration(kind,l,p)
 	if kind=="chat":
 		if seek_chat(i):
@@ -435,25 +555,23 @@ func begin_social(i: int,humans: Array=[]) -> bool:
 	if kind in ["coach","spectate"]:
 		if seek_observation(i,kind,duration):
 			return true
-		kind="lookaround"
+		kind="shadowbox" if zone=="boxing" else "lookaround"
 	if kind in ["stroll","patrol"]:
 		if social_route(i,stroll_point(i),kind,duration):
 			return true
 		kind="lookaround"
 	if kind=="shadowbox":
-		if Life.home(p)=="boxing" and District.zone_at(a.pos)!="boxing":
-			if social_route(i,home_point(i,false),kind,duration):
+		if zone=="boxing" and Vector3(a.pos).distance_to(local_point(i,false))>1.0:
+			if social_route(i,local_point(i,false),kind,duration):
 				return true
-			kind="stretch"
-	if kind=="phone" and Vector3(a.pos).distance_to(Vector3.ZERO)<12.0 and Life.roll(l)<0.6:
-		for seat in range(BENCHES.size()):
-			var taken:=false
-			for other in agents:
-				if int(other.get("seat",-1))==seat:
-					taken=true
-			if not taken and social_route(i,BENCHES[seat]+Vector3(0,0,0.52),"sit",duration+5.0):
-				a.seat=seat
-				return true
+		elif zone!="boxing":
+			kind="lookaround"
+	if kind=="sit" or (kind=="phone" and zone in Life.SPORT and Life.roll(l)<0.5):
+		if take_seat(i,duration+5.0):
+			return true
+		kind="phone"
+	if not Life.allows(kind,zone):
+		kind="lookaround"
 	a.social_kind=kind
 	a.social_duration=duration
 	a.phase="social"
@@ -505,6 +623,9 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 				a.yaw=PI
 			else:
 				a.social_kind="phone"
+		elif int(a.get("arena_ring",-1))<0 and not Life.allows(str(a.social_kind),District.zone_at(a.pos)):
+			a.social_kind="lookaround"
+			a.social_duration=2.0
 		elif a.social_kind=="chat" and not arrive_chat(i):
 			a.social_kind="lookaround"
 			a.social_duration=2.0
@@ -543,13 +664,15 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 					l.chat_turn=turn+1
 	elif kind in ["coach","spectate"]:
 		var j:=int(l.observed)
-		if j<0 or j>=agents.size() or str(agents[j].phase) not in ["train","failed","fall"] or Vector3(a.pos).distance_to(Vector3(agents[j].pos))>9.0:
+		if j<0 or j>=agents.size() or (str(agents[j].phase) not in ["train","failed","fall"] and not (str(agents[j].phase)=="social" and str(agents[j].social_kind)=="shadowbox")) or Vector3(a.pos).distance_to(Vector3(agents[j].pos))>9.0:
 			a.social_time=a.social_duration
 		else:
 			face_point(a,agents[j].pos,dt)
 			if float(a.social_time)>=float(l.next_comment):
-				say(i,Life.observe_line(p,profiles[j],agents[j],l))
+				say(i,"Держи стойку, возвращай руки к подбородку." if str(agents[j].social_kind)=="shadowbox" else Life.observe_line(p,profiles[j],agents[j],l))
 				l.next_comment=float(a.social_time)+6.0
+	elif kind=="arena_watch":
+		face_point(a,District.ANCHORS["arena"],dt)
 	elif kind=="watch" and world_duel_active():
 		face_point(a,Layout.center(int(world_duel.station)),dt)
 	if float(a.social_time)>=float(a.social_duration):
@@ -561,11 +684,13 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 		a.phase="rest"
 		a.timer=0.5
 		l.observed=-1
-		if float(a.visit_left)>0.0:
+		if Life.training_regular(p) and float(a.visit_left)>0.0:
 			if int(l.leisure_left)>0:
 				begin_social(i,humans)
 			else:
 				begin_plan(i,humans)
+		else:
+			a.timer=1.0+Life.roll(l)*2.0
 
 # Traffic steering is bounded and does not change training or station reservations.
 func advance_path(i: int,dt: float,limit: float) -> bool:
@@ -793,7 +918,11 @@ func begin_plan(i: int, humans: Array) -> void:
 	if Train.reserve(p,ex,kg,grip)<(0.94 if intensity==3 else 1.05):
 		a.timer=4.0
 		return
-	var destination: Vector3 = home_point(i,false) if Train.is_floor(ex) else Layout.center(id)+Vector3(0,0,1.25)
+	var floor_point: Variant=floor_training_point(i) if Train.is_floor(ex) else null
+	if Train.is_floor(ex) and floor_point==null:
+		a.timer=4.0
+		return
+	var destination: Vector3 = floor_point if Train.is_floor(ex) else Layout.center(id)+Vector3(0,0,1.25)
 	var points := route(a.pos,destination)
 	if points.is_empty():
 		a.timer=3.0
@@ -915,6 +1044,7 @@ func simulate(dt: float, humans: Array) -> void:
 				a.timer=8.0
 		var l: Dictionary=a.life
 		l.elapsed=fposmod(float(l.elapsed)+dt,100000.0)
+		l.training_left=maxf(0.0,float(l.training_left)-dt)
 		l.notice_left=maxf(0.0,float(l.notice_left)-dt)
 		l.look_left=maxf(0.0,float(l.look_left)-dt)
 		var attending:=false
@@ -1219,7 +1349,7 @@ func step(dt: float, humans: Array) -> void:
 	if is_instance_valid(owner_game) and not world_duel_active() and not owner_game.mounted and not owner_game.modal_ui_open():
 		for i in range(agents.size()):
 			var a: Dictionary=agents[i]
-			if str(a.phase)=="rest" and float(a.invite_left)<=0.0 and float(a.life.look_left)<=0.0 and nearby_player_for_invite(a):
+			if str(a.phase)=="rest" and Life.training_zone(District.zone_at(a.pos)) and float(a.invite_left)<=0.0 and float(a.life.look_left)<=0.0 and nearby_player_for_invite(a):
 				a.invite_left=120.0
 				a.social_kind="invite"
 				a.social_time=0.0
