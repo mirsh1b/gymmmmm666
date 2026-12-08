@@ -1,5 +1,6 @@
-"""Windows update helper. Trust boundary: public releases of this repository over HTTPS."""
+"""Incremental, SHA-256 verified updater for published DVOR Windows releases."""
 import argparse
+import ctypes
 import hashlib
 import json
 import os
@@ -10,8 +11,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+from urllib.parse import quote
 import urllib.request
-import zipfile
 
 REPO = "mirsh1b/gymmmmm666"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -22,12 +23,13 @@ REQUIRED = {"Dvor.exe", "Dvor.pck", "DvorServer.exe", "DvorUpdater.exe", "versio
 OPTIONAL = {"START_GAME.cmd", "SAFE_GAME.cmd", "Host.bat", "README.txt", "Запустить игру.bat"}
 ALLOWED = REQUIRED | OPTIONAL
 MAX_ZIP = 250 * 1024 * 1024
+MAX_FILE = 250 * 1024 * 1024
 MAX_EXPANDED = 512 * 1024 * 1024
 
 
 def request(url):
     return urllib.request.urlopen(urllib.request.Request(url, headers={
-        "User-Agent": "DVOR-Windows-Updater/1", "Accept": "application/vnd.github+json"
+        "User-Agent": "DVOR-Windows-Updater/2", "Accept": "application/vnd.github+json"
     }), timeout=45)
 
 
@@ -40,7 +42,34 @@ def read_json(url):
 
 
 def asset_url(tag, name):
-    return f"https://github.com/{REPO}/releases/download/{tag}/{name}"
+    return f"https://github.com/{REPO}/releases/download/{quote(tag, safe='')}/{quote(name, safe='')}"
+
+
+def validate_file_manifest(manifest, assets):
+    files = manifest.get("files")
+    if not isinstance(files, list) or not files:
+        raise ValueError("Release does not contain a per-file update manifest")
+    names = set()
+    total = 0
+    for item in files:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid file entry")
+        name, size, digest = item.get("name"), item.get("size"), item.get("sha256")
+        if not isinstance(name, str) or name not in ALLOWED or name in names:
+            raise ValueError("Unexpected or duplicate managed file")
+        if type(size) is not int or not 0 < size <= MAX_FILE:
+            raise ValueError(f"Invalid file size: {name}")
+        if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ValueError(f"Invalid file hash: {name}")
+        asset = assets.get(name)
+        if not asset or asset.get("browser_download_url") != asset_url(manifest["tag"], name):
+            raise ValueError(f"Missing or unexpected file asset: {name}")
+        if asset.get("size") != size:
+            raise ValueError(f"File asset size mismatch: {name}")
+        names.add(name)
+        total += size
+    if not REQUIRED <= names or total > MAX_EXPANDED:
+        raise ValueError("Incomplete or oversized managed file set")
 
 
 def release_info(expected, current_build):
@@ -50,60 +79,54 @@ def release_info(expected, current_build):
     if not match or tag != expected or release.get("draft") or release.get("prerelease"):
         raise ValueError("Release changed or is not a stable DVOR release. Check again.")
     build = int(match[1])
-    if build <= current_build:
-        raise ValueError("Refusing to downgrade or reinstall current build")
-    names = {a["name"]: a for a in release["assets"]}
+    if build < current_build:
+        raise ValueError("Refusing to downgrade the installed game")
+    assets = {a["name"]: a for a in release.get("assets", []) if isinstance(a, dict) and "name" in a}
     for name in (ARCHIVE, MANIFEST):
-        if names[name]["browser_download_url"] != asset_url(tag, name):
-            raise ValueError("Unexpected release asset URL")
+        if name not in assets or assets[name].get("browser_download_url") != asset_url(tag, name):
+            raise ValueError(f"Missing or unexpected release asset: {name}")
     manifest = read_json(asset_url(tag, MANIFEST))
     if (manifest.get("tag") != tag or manifest.get("sha") != match[2]
             or manifest.get("build") != build or manifest.get("archive") != ARCHIVE
             or type(manifest.get("size")) is not int or not 0 < manifest["size"] <= MAX_ZIP
-            or manifest["size"] != names[ARCHIVE]["size"]
-            or not re.fullmatch(r"[a-f0-9]{64}", manifest.get("sha256", ""))):
-        raise ValueError("Invalid release manifest")
+            or manifest["size"] != assets[ARCHIVE].get("size")
+            or not isinstance(manifest.get("sha256"), str)
+            or not re.fullmatch(r"[a-f0-9]{64}", manifest["sha256"])):
+        raise ValueError("Invalid legacy-compatible release manifest")
+    validate_file_manifest(manifest, assets)
     return manifest
 
 
-def download(manifest, target):
+def file_hash(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def local_matches(path, item):
+    if not path.is_file() or path.is_symlink():
+        return False
+    info = path.stat()
+    return info.st_size == item["size"] and file_hash(path) == item["sha256"]
+
+
+def download_file(tag, item, target):
     digest = hashlib.sha256()
     size = 0
-    with request(asset_url(manifest["tag"], ARCHIVE)) as response, target.open("wb") as out:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with request(asset_url(tag, item["name"])) as response, target.open("xb") as out:
         while True:
             chunk = response.read(1024 * 1024)
             if not chunk:
                 break
             size += len(chunk)
-            if size > manifest["size"]:
-                raise ValueError("Archive exceeds expected size")
+            if size > item["size"]:
+                raise ValueError(f"Download exceeds expected size: {item['name']}")
             digest.update(chunk)
             out.write(chunk)
-            print(f"\rDownloading: {size * 100 // manifest['size']}%", end="", flush=True)
+            print(f"\rDownloading {item['name']}: {size * 100 // item['size']}%", end="", flush=True)
     print()
-    if size != manifest["size"] or digest.hexdigest() != manifest["sha256"]:
-        raise ValueError("Archive size or SHA-256 mismatch")
-
-
-def stage_archive(archive, stage, manifest):
-    with zipfile.ZipFile(archive) as z:
-        entries = z.infolist()
-        names = [entry.filename for entry in entries]
-        if len(names) != len(set(names)) or not REQUIRED <= set(names) <= ALLOWED:
-            raise ValueError("Missing or unexpected archive files")
-        if sum(entry.file_size for entry in entries) > MAX_EXPANDED:
-            raise ValueError("Expanded archive is too large")
-        for entry in entries:
-            if entry.is_dir() or stat.S_ISLNK(entry.external_attr >> 16):
-                raise ValueError("Invalid archive entry")
-            with z.open(entry) as source, (stage / entry.filename).open("xb") as dest:
-                shutil.copyfileobj(source, dest)
-    if ((stage / "version.txt").read_text().strip() != manifest["sha"]
-            or (stage / "build_number.txt").read_text().strip() != str(manifest["build"])):
-        raise ValueError("Archive version does not match release")
-    for name in REQUIRED - {"version.txt", "build_number.txt"}:
-        if (stage / name).stat().st_size == 0:
-            raise ValueError("Empty required file")
+    if size != item["size"] or digest.hexdigest() != item["sha256"]:
+        raise ValueError(f"Size or SHA-256 mismatch: {item['name']}")
 
 
 def safe_target(path):
@@ -115,11 +138,30 @@ def safe_target(path):
             raise ValueError(f"Refusing non-regular file: {path.name}")
 
 
+def stage_files(manifest, root, stage):
+    changed = []
+    for item in manifest["files"]:
+        name = item["name"]
+        target = root / name
+        safe_target(target)
+        if local_matches(target, item):
+            continue
+        staged = stage / name
+        download_file(manifest["tag"], item, staged)
+        if not local_matches(staged, item):
+            raise ValueError(f"Staged file failed verification: {name}")
+        changed.append(name)
+    for name, expected in (("version.txt", manifest["sha"]), ("build_number.txt", str(manifest["build"]))):
+        candidate = stage / name if (stage / name).is_file() else root / name
+        if not candidate.is_file() or candidate.read_text(encoding="ascii").strip() != expected:
+            raise ValueError(f"Version metadata mismatch: {name}")
+    return changed
+
+
 def install(stage, root, backup):
-    # Only game-distribution files are touched. Saves and unknown files are excluded.
-    names = sorted(p.name for p in stage.iterdir())
-    if not REQUIRED <= set(names) <= ALLOWED:
-        raise ValueError("Unexpected staged files")
+    names = sorted(p.name for p in stage.iterdir() if p.is_file())
+    if not names or not set(names) <= ALLOWED:
+        raise ValueError("Unexpected or empty staged update")
     for name in names:
         safe_target(root / name)
     moved, installed = [], []
@@ -141,7 +183,6 @@ def install(stage, root, backup):
 
 
 def wait_game(pid):
-    import ctypes
     from ctypes import wintypes
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
@@ -151,7 +192,7 @@ def wait_game(pid):
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     handle = kernel.OpenProcess(0x00100000, False, pid)
     if not handle:
-        if ctypes.get_last_error() == 87:  # already exited
+        if ctypes.get_last_error() == 87:
             return
         raise OSError("Cannot wait for running game")
     try:
@@ -172,12 +213,18 @@ def main():
     parser.add_argument("--tag", required=True)
     args = parser.parse_args()
     root = args.root.resolve(strict=True)
-    for name in ("Dvor.exe", "Dvor.pck", "version.txt", "build_number.txt"):
+    for name in ("Dvor.exe", "Dvor.pck"):
         safe_target(root / name)
         if not (root / name).is_file():
             raise ValueError("Invalid game directory")
-    current = int((root / "build_number.txt").read_text().strip())
-    # Lock is released even if the updater process terminates.
+    build_path = root / "build_number.txt"
+    safe_target(build_path)
+    try:
+        current = int(build_path.read_text(encoding="ascii").strip())
+        if current < 0:
+            current = 0
+    except (OSError, ValueError):
+        current = 0
     import msvcrt
     lock_path = root / ".dvor-update.lock"
     safe_target(lock_path)
@@ -189,25 +236,24 @@ def main():
         lock.seek(0)
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         wait_game(args.pid)
-        # Keep recovery files on the same volume; preserve them on failed rollback.
         work = Path(tempfile.mkdtemp(prefix=".dvor-update-", dir=root))
         stage, backup = work / "stage", work / "backup"
         stage.mkdir()
         backup.mkdir()
         try:
-            print("Checking verified DVOR release...", flush=True)
+            print("Checking verified DVOR files...", flush=True)
             manifest = release_info(args.tag, current)
-            download(manifest, work / ARCHIVE)
-            stage_archive(work / ARCHIVE, stage, manifest)
-            print("Installing update...", flush=True)
-            install(stage, root, backup)
+            changed = stage_files(manifest, root, stage)
+            if changed:
+                print("Installing changed files: " + ", ".join(changed), flush=True)
+                install(stage, root, backup)
+            else:
+                print("All managed files already match this release.", flush=True)
         except Exception as exc:
             print(f"Update failed: {exc}. Recovery folder: {work}", flush=True)
-            # If rollback itself failed, do not launch a partially installed game.
             if not any(backup.iterdir()):
                 shutil.rmtree(work, ignore_errors=True)
                 launch(root)
-            import ctypes
             ctypes.windll.user32.MessageBoxW(0, f"Update failed: {exc}\nRecovery: {work}", "DVOR Update", 0x10)
             return 1
         shutil.rmtree(work, ignore_errors=True)
@@ -222,6 +268,5 @@ if __name__ == "__main__":
     except Exception as error:
         print(f"DVOR update could not start: {error}", flush=True)
         if os.name == "nt":
-            import ctypes
             ctypes.windll.user32.MessageBoxW(0, str(error), "DVOR Update", 0x10)
         sys.exit(1)
