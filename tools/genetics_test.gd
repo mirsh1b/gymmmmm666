@@ -1,0 +1,103 @@
+extends SceneTree
+const Athlete = preload("res://athlete.gd")
+const Genetics = preload("res://genetics.gd")
+const Origins = preload("res://npc_origins.gd")
+const Crowd = preload("res://npc_crowd.gd")
+const Remote = preload("res://remote_athlete.gd")
+const Contact = preload("res://combat_contact.gd")
+const Balance = preload("res://training_balance.gd")
+var failures: int=0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		failures+=1
+		push_error(message)
+
+func _run() -> void:
+	var rolled: Dictionary={}
+	for i in range(1500):
+		var cm: int=Genetics.roll()
+		check(Genetics.valid(cm),"Dice produced an invalid height")
+		rolled[cm]=true
+	check(rolled.size()==29,"Every integer centimetre is possible")
+	check(not Genetics.valid(166) and not Genetics.valid(196) and not Genetics.valid(175.5),"Reject invalid genetic values")
+	var crowd:=Crowd.new()
+	crowd.become_authority([])
+	var heights: Dictionary={}
+	for i in range(30):
+		var profile: Dictionary=crowd.profiles[i]
+		check(int(profile.height_cm)==Genetics.npc_height(i),"Stable height for NPC %d"%i)
+		heights[int(profile.height_cm)]=true
+	check(heights.size()==29 and heights.has(167) and heights.has(195),"Complete height range")
+	var saved: Array=JSON.parse_string(JSON.stringify(crowd.profiles))
+	crowd.become_authority(saved)
+	for i in range(30):
+		check(int(crowd.profiles[i].height_cm)==int(saved[i].height_cm),"Save handoff preserves height")
+	crowd.free()
+	var remote:=Remote.new()
+	root.add_child(remote)
+	remote.set_process(false)
+	remote.set_motion({"height_cm":195})
+	check(remote.actor.height_cm==195 and is_equal_approx(remote.actor.scale.y,195.0/178.0),"Remote player stature applied")
+	remote.queue_free()
+	var athlete:=Athlete.new()
+	root.add_child(athlete)
+	var model=athlete.anatomical_model
+	var max_contact: float=0.0
+	for cm in [167,178,195]:
+		athlete.set_height_cm(cm)
+		var factor: float=float(cm)/178.0
+		check(athlete.scale.is_equal_approx(Vector3.ONE*factor),"Uniform skeletal scale")
+		for shape in [0.0,0.5,1.0]:
+			var growth: Array=[shape,shape,shape,shape,shape,shape]
+			for pace in [0.0,Athlete.WALK_SPEED,Athlete.RUN_SPEED]:
+				athlete.position=Vector3.ZERO
+				athlete.walk(0.0,pace,growth)
+				for frame in range(90):
+					athlete.position+=Vector3.FORWARD*pace/60.0
+					athlete.walk(1.0/60.0,pace,growth)
+					for side in range(2):
+						var bone: int=7+side*6
+						var deform: Transform3D=model.rig.get_bone_pose(bone)*model.rig.get_bone_rest(bone).affine_inverse()
+						for sample in Athlete.SOLE_PROFILE:
+							var point: Vector3=athlete.to_global(deform*(model.rest_a[bone]+Vector3(0,sample.y,sample.x)))
+							check(point.is_finite() and point.y>=-0.009,"Stature sole penetration %d / %s"%[cm,pace])
+			athlete.position=Vector3.ZERO
+			for ex in range(Balance.EXERCISE_COUNT):
+				if ex in [7,8]:
+					for frame in range(21):
+						athlete.airborne_pose(float(frame)/20.0,growth,ex==8)
+						check(athlete.last_pose.hip.is_finite(),"Finite airborne trick")
+					continue
+				for grip in range(3 if ex==0 else 1):
+					for frame in range(11):
+						athlete.pose(ex,float(frame)/10.0,0.0,1.0,0.0,growth,grip)
+						for side in range(2):
+							var hand: Vector3=athlete.to_global(athlete.last_pose.hands[side])
+							check(hand.is_finite(),"Finite exercise hand")
+							if ex==19 and side==0:
+								continue
+							var error: float=float(model.last_target_errors[side])*factor
+							max_contact=maxf(max_contact,error)
+							if ex in [0,2,3,4,5,6,9,10,11,12,13,14,15,16,17,18,19,20,21]:
+								check(error<0.018,"Grip error %.4f: %d cm ex=%d grip=%d frame=%d side=%d"%[error,cm,ex,grip,frame,side])
+							if ex in [0,2,3,4,9,10,11,12,13,17,18,19,21]:
+								check(absf(hand.y-2.65)<0.001,"Crossbar stays at 2.65 m")
+							elif ex==5:
+								check(absf(hand.y-1.20)<0.001 and absf(absf(hand.x)-0.35)<0.001,"Fixed dip rails")
+							elif ex==20:
+								check(absf(hand.x+1.22)<0.001,"Fixed flag pole")
+							elif ex==6:
+								check(absf(hand.y-athlete.bar.global_position.y)<0.001 and athlete.bar.global_basis.x.length()>0.999 and athlete.bar.global_basis.x.length()<1.001,"Fixed-size bench bar")
+			athlete.walk(0.0,0.0,growth)
+			var snapshot: Dictionary=Contact.snapshot(athlete,false)
+			check(not snapshot.is_empty(),"Combat contacts exist")
+			check(is_equal_approx(float(snapshot.fist_radius),0.065*factor),"Combat radius scales with body")
+			await process_frame
+	print("Height regression: max grip error=",max_contact," failures=",failures)
+	athlete.queue_free()
+	await process_frame
+	quit(0 if failures==0 else 1)

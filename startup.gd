@@ -94,7 +94,7 @@ func start_slot(slot: int) -> void:
 		# One committed result. The brief animation has no effect on the roll.
 		candidate.height_cm=Genetics.roll()
 		for face in range(5):
-			menu.notice.text="КУБИК ГЕНЕТИКИ  ·  [%d]  ·  %d см"%(face+1,Genetics.roll())
+			menu.notice.text="КУБИК ГЕНЕТИКИ  ·  [%d]  ·  %d см"% [face+1,Genetics.roll()]
 			await get_tree().create_timer(0.08).timeout
 		menu.notice.text="КУБИК ГЕНЕТИКИ  ·  ВЫПАЛО %d СМ"%candidate.height_cm
 		await get_tree().create_timer(0.30).timeout

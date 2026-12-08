@@ -49,6 +49,8 @@ func setup(parent: Node, slot: int,pair: Array,roster: Array,seed_value: int,exp
 		actor.anatomical_model.set_hairstyle(int(p.hair))
 		actor.anatomical_model.set_outfit(p.outfit)
 		actor.anatomical_model.set_face_damage(p.get("face_damage",[]))
+		actor.anatomical_model.set_physique(p.get("physique",{}),p.growth,int(ids[i]))
+		actor.anatomical_model.set_physiology(p.get("local_pump",[]),0.0)
 		actor.set_meta("boxing_arena_center",center)
 		actor.walk(0.0,0.0,p.growth)
 		actors.append(actor)
