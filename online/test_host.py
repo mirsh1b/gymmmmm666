@@ -1,0 +1,97 @@
+import asyncio
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from aiohttp.test_utils import TestClient, TestServer
+from host import World
+
+BUILD = "a" * 40
+
+
+def sample(value):
+    return {"strength": [value]*6, "endurance": [32]*6, "records": {"0:0:0": value}}
+
+
+async def until(ws, kind):
+    for _ in range(10):
+        data = await ws.receive_json(timeout=3)
+        if data.get("type") == kind:
+            return data
+    raise AssertionError(f"Missing message: {kind}")
+
+
+class CoopTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        path = Path(self.temp.name)
+        self.world = World(path / "data", path / "builds")
+        self.world.current = BUILD
+        build = self.world.builds / BUILD
+        build.mkdir()
+        (build / "index.html").write_text("game")
+        self.client = TestClient(TestServer(self.world.app()))
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+        self.temp.cleanup()
+
+    async def join(self, role, key=None, build=BUILD):
+        ws = await self.client.ws_connect("/ws")
+        await ws.send_json({"type":"hello","protocol":1,
+                            "key":key or self.world.keys[role],"build":build})
+        return ws, await ws.receive_json(timeout=3)
+
+    async def test_single_world_two_private_profiles(self):
+        invalid, response = await self.join("host", "bad")
+        self.assertEqual(response["type"], "error")
+        await invalid.close()
+        host, response = await self.join("host")
+        self.assertEqual(response["type"], "welcome")
+        guest, response = await self.join("guest")
+        self.assertEqual(response["count"], 2)
+        duplicate, response = await self.join("host")
+        self.assertEqual(response["type"], "error")
+        await duplicate.close()
+        self.assertEqual(len(self.world.peers), 2)
+        state = [1,0,2,0,1,0,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,3,0]
+        await host.send_json({"type":"state","state":state})
+        received = await until(guest, "state")
+        self.assertEqual(received["state"], state)
+        self.assertEqual(received["role"], "host")
+        await host.send_json({"type":"save","slot":0,"data":sample(45),"op":1})
+        await until(host,"saved")
+        await guest.send_json({"type":"save","slot":0,"data":sample(32),"op":2})
+        await until(guest,"saved")
+        self.assertEqual(self.world.profiles("host")[0]["strength"][0],45)
+        self.assertEqual(self.world.profiles("guest")[0]["strength"][0],32)
+        await host.send_json({"type":"leave_world"})
+        self.assertEqual((await until(guest,"left"))["role"],"host")
+        await host.close()
+        await guest.close()
+        for _ in range(50):
+            if not self.world.peers:
+                break
+            await asyncio.sleep(.02)
+        host, response = await self.join("host")
+        self.assertEqual(response["saves"][0]["strength"][0],45)
+        await host.send_json({"type":"delete","slot":0,"op":3})
+        await until(host,"saved")
+        self.assertIsNone(self.world.profiles("host")[0])
+        self.assertIsNotNone(self.world.profiles("guest")[0])
+        await host.close()
+
+    async def test_static_and_version(self):
+        response = await self.client.get("/")
+        self.assertEqual(await response.text(),"game")
+        old, response = await self.join("host", build="b"*40)
+        self.assertEqual(response["type"],"error")
+        await old.close()
+        response = await self.client.get("/build/"+BUILD+"/keys.json")
+        self.assertEqual(response.status,404)
+
+
+if __name__ == "__main__":
+    unittest.main()
