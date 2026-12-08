@@ -39,6 +39,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pyinstaller --noconfirm --clean --onefile --console --name DvorUpdater tools/windows_updater.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pyinstaller --noconfirm --clean --onefile --noconsole --name DvorLauncher tools/launcher.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Resolve-Path dist/DvorLauncher.exe).Path --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test the actual packaged server
         shell: pwsh
         run: |
@@ -51,6 +55,7 @@ jobs:
           path: |
             game/dist/DvorServer.exe
             game/dist/DvorUpdater.exe
+            game/dist/DvorLauncher.exe
   desktop:
     needs: host
     runs-on: ubuntu-latest

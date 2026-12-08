@@ -104,6 +104,11 @@ def build() -> None:
              "--console", "--name", "DvorUpdater", "--distpath", str(stage),
              "--workpath", str(work / "pyi-updater"), "--specpath", str(work),
              str(ROOT / "tools" / "windows_updater.py")], cwd=work)
+        run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
+             "--noconsole", "--name", "DvorLauncher", "--distpath", str(stage),
+             "--workpath", str(work / "pyi-launcher"), "--specpath", str(work),
+             str(ROOT / "tools" / "launcher.py")], cwd=work)
+        run([str(stage / "DvorLauncher.exe"), "--self-test"], cwd=stage, timeout=30)
         run([sys.executable, "-m", "unittest", "-v", "test_embedded_host", "test_native_mode", "test_arena"],
             cwd=ROOT / "online", env=env, timeout=240)
         version = ROOT / "desktop_version.txt"
@@ -119,7 +124,7 @@ def build() -> None:
                 version.unlink(missing_ok=True)
             else:
                 version.write_bytes(previous)
-        for name in ("Dvor.exe", "Dvor.pck", "DvorServer.exe", "DvorUpdater.exe"):
+        for name in ("Dvor.exe", "Dvor.pck", "DvorServer.exe", "DvorUpdater.exe", "DvorLauncher.exe"):
             if not (stage / name).is_file() or not (stage / name).stat().st_size:
                 raise RuntimeError(f"Missing output: {name}")
         # Godot may export a console wrapper too; it is not needed to play.

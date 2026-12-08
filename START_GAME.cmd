@@ -20,6 +20,11 @@ py -3 tools\launch_pc.py
 if errorlevel 1 goto failed
 goto done
 :packaged
+if exist "%GAME_DIR%\DvorLauncher.exe" (
+    start "" /D "%GAME_DIR%" "%GAME_DIR%\DvorLauncher.exe"
+    if errorlevel 1 goto failed
+    goto done
+)
 if not exist "%GAME_DIR%\Dvor.pck" if exist "%GAME_DIR%\version.txt" (
     echo WARNING: Dvor.pck is missing. Extract the entire archive if the game fails to open.
 )
