@@ -55,6 +55,18 @@ func _run() -> void:
 		check(float(rows[1]["kg"]) == 2.5 and int(rows[1]["grip"]) == 1, "Book should decode additional weight and grip")
 		check(float(rows[2]["value"]) == 6.25, "Book should preserve static hold time")
 		check(float(rows[3]["kg"]) == 100.0, "Book should decode total bench weight")
+	var competitors: Array = [
+		{"name":"Ты","records":{"0:0:0":10.0,"6:200":1.0},"mass":75.0,"human":true},
+		{"name":"Друг · слот 1","records":{"0:10:0":12.0,"1:0":20.0,"6:240":2.0},"mass":90.0,"human":true},
+		{"name":"NPC","records":{"5:0":8.0},"mass":70.0,"human":false},
+		{"name":"NPC без рекордов","mass":65.0,"human":false}
+	]
+	var board: Dictionary=Book.compact_rankings(competitors)
+	check(board.has(Book.BODY_MASS_RANK) and board[Book.BODY_MASS_RANK].size()==4, "Body-mass board includes every human and NPC profile")
+	check(str(board[Book.BODY_MASS_RANK][0]["name"])=="Друг · слот 1" and is_equal_approx(float(board[Book.BODY_MASS_RANK][0]["value"]),90.0), "Body-mass ranking sorts all participants by current mass")
+	check(board.has(0) and board[0].size()==2 and str(board[0][0]["name"])=="Друг · слот 1", "Weighted pull-up records include the partner even without a bodyweight set")
+	check(board.has(1) and board[1].size()==1 and str(board[1][0]["name"])=="Друг · слот 1", "All exercise families contribute to rankings")
+	check(board.has(6) and is_equal_approx(float(board[6][0]["value"]),120.0), "Bench ranking uses the heaviest saved load")
 	# Instantiate the actual UI to catch initialization/rendering regressions.
 	var book := Book.new()
 	root.add_child(book)
@@ -65,6 +77,9 @@ func _run() -> void:
 	check(book.list.get_child_count() == 1, "Exercise filter should hide unrelated rows")
 	book.open_book({})
 	check(book.rows.is_empty(), "Empty save should render without errors")
+	book.open_book({}, {}, competitors, [], [], {"mass":75.0}, Book.RANKING)
+	check(book.rank_exercise.get_selected_id()==Book.BODY_MASS_RANK, "Ranking page opens on the new body-mass leaderboard")
+	check(book.list.get_child_count()>0, "Body-mass leaderboard renders in the actual diary UI")
 	book.queue_free()
 	if failures == 0:
 		print("Training balance and record book tests OK")

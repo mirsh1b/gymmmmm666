@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import encode_npc_packet, decode_npc_packet, MAX_WIRE_BYTES, SNAPSHOT_BACKLOG_BYTES, World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, valid_save
+from host import encode_npc_packet, decode_npc_packet, MAX_WIRE_BYTES, SNAPSHOT_BACKLOG_BYTES, World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, valid_save, body_mass_from_growth
 
 BUILD = "a" * 40
 
@@ -24,6 +24,12 @@ async def until(ws, kind):
 
 
 class WorldCompressionTest(unittest.TestCase):
+    def test_body_mass_mirrors_training_balance(self):
+        self.assertEqual(body_mass_from_growth([0]*6),50.0)
+        self.assertEqual(body_mass_from_growth([1.0]*6),100.0)
+        self.assertEqual(body_mass_from_growth([1.6]*6),130.0)
+        self.assertEqual(body_mass_from_growth(None),50.0)
+
     def test_roundtrip_and_bounded_inflate(self):
         data={"type":"npc_update","profiles":[{"name":"Атлет","value":[0]*500} for _ in range(30)]}
         source=json.dumps(data, ensure_ascii=False)
@@ -175,6 +181,9 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
     async def test_fourth_character_slot_roundtrip_and_partner_board(self):
         host, welcome = await self.join("host")
         guest, guest_welcome = await self.join("guest")
+        for _ in range(2):
+            await until(host,"record_board")
+        await until(guest,"record_board")
         self.assertEqual(len(welcome["saves"]), 4)
         self.assertEqual(len(guest_welcome["saves"]), 4)
         snapshot = sample(74)
@@ -182,16 +191,18 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await until(host,"saved"))["slot"],3)
         self.assertEqual(len(self.world.profiles("host")),4)
         self.assertEqual(self.world.profiles("host")[3],snapshot)
-        # The public partner board must include the fourth character, but
-        # never expose private save data beyond its competition records.
-        await guest.send_json({"type":"record_board"})
+        # The partner receives the public record board automatically after a save.
         board = await until(guest,"record_board")
         self.assertEqual(len(board["entries"]),1)
         self.assertIn("слот 4",board["entries"][0]["name"])
         self.assertEqual(board["entries"][0]["records"],snapshot["records"])
+        self.assertEqual(board["entries"][0]["mass"],50.0)
+        self.assertTrue(board["entries"][0]["human"])
+        self.assertEqual(set(board["entries"][0]),{"name","records","mass","human"})
         await host.send_json({"type":"delete","slot":3,"op":2})
         self.assertEqual((await until(host,"saved"))["slot"],3)
         self.assertIsNone(self.world.profiles("host")[3])
+        self.assertEqual((await until(guest,"record_board"))["entries"],[])
         await host.send_json({"type":"save","slot":4,"op":3,"data":sample(99)})
         error = await until(host,"save_error")
         self.assertEqual((error["slot"],error["op"]),(4,3))
@@ -735,21 +746,30 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await host.close()
         await guest.close()
 
-    async def test_record_board_only_partner_records(self):
+    async def test_record_board_pushes_public_records_and_body_mass(self):
         host, _ = await self.join("host")
         guest, _ = await self.join("guest")
+        for _ in range(2):
+            await until(host,"record_board")
+        await until(guest,"record_board")
         data = sample(45)
+        data["growth"] = [1.0]*6
+        data["economy"] = {"cash": 999999}
         data["mastery"] = [0]*22
         data["record_details"] = {"0": {"reps": 5, "quality": 0.9}}
         data["progress_history"] = [[0]*38]
         data["record_history"] = [[0,0,0,0,5]]
         await guest.send_json({"type":"save","slot":1,"data":data,"op":1})
         await until(guest,"saved")
-        await host.send_json({"type":"record_board"})
         result = await until(host,"record_board")
         self.assertEqual(len(result["entries"]),1)
         self.assertEqual(result["entries"][0]["records"],data["records"])
-        self.assertEqual(set(result["entries"][0]),{"name","records"})
+        self.assertEqual(set(result["entries"][0]),{"name","records","mass","human"})
+        self.assertAlmostEqual(result["entries"][0]["mass"],100.0)
+        self.assertTrue(result["entries"][0]["human"])
+        await host.send_json({"type":"record_board"})
+        refreshed = await until(host,"record_board")
+        self.assertEqual(refreshed["entries"],result["entries"])
         await host.close()
         await guest.close()
 

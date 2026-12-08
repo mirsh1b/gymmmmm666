@@ -16,6 +16,7 @@ const TAB_NAMES = ["Обзор","Рекорды","Достижения","Ист�
 const MAIN_EXERCISES = [0,1,5,6,2,4,9,3,16]
 const GROUP_NAMES = ["Основные","Тяга","Жим","Статика","Трюки","Все"]
 const BOARD_LIMIT = 5
+const BODY_MASS_RANK = -100
 const EX_GROUPS = [[0,2,9,17,18,19,21],[1,5,6],[3,4,10,11,12,13,14,15,16,20],[7,8]]
 const MUTED = "#a3a3a3"
 const GOLD = "#eeeeee"
@@ -298,7 +299,8 @@ func _ready() -> void:
 	goal_status=choice(toolbar,["Ближайшие цели","Выполненные","Все достижения"],change_status)
 	filter=choice(toolbar,["Все упражнения"]+EXERCISES,func(_i: int): history_offset=0; ranking_offset=0; rebuild_loads())
 	rank_exercise=choice(toolbar,[],func(_i: int): rebuild_loads())
-	for ex in MAIN_EXERCISES:
+	rank_exercise.add_item("Масса тела",BODY_MASS_RANK)
+	for ex in range(EXERCISES.size()):
 		rank_exercise.add_item(EXERCISES[ex],ex)
 	rank_exercise.select(0)
 	metric=choice(toolbar,["Повторы / секунды","Максимальный вес"],func(_i: int): ranking_offset=0; rebuild_loads())
@@ -463,28 +465,56 @@ func change_search(value: String) -> void:
 	page_offset=0
 	render_rows(false)
 
-# Normalize each athlete once per update rather than on every filter and render.
+# Normalize each athlete once per update. Keep the actual load beside the
+# result so weighted sets remain visible instead of silently disappearing.
 static func compact_rankings(people: Array) -> Dictionary:
 	var board: Dictionary={}
 	for person in people:
-		if not person is Dictionary or not person.get("records") is Dictionary:
+		if not person is Dictionary:
 			continue
-		var best: Dictionary={}
-		for row in record_rows(person.records):
-			var ex: int=int(row.ex)
-			if ex!=6 and (float(row.kg)!=0.0 or int(row.grip)!=0):
+		var athlete_name: String=str(person.get("name","Спортсмен"))
+		var human: bool=bool(person.get("human",athlete_name=="Ты" or athlete_name.begins_with("Друг") or athlete_name.begins_with("Хозяин")))
+		var raw_mass: Variant=person.get("mass",0.0)
+		if raw_mass is int or raw_mass is float:
+			var body_weight: float=float(raw_mass)
+			if is_finite(body_weight) and body_weight>=35.0 and body_weight<=Balance.MAX_BODY_MASS:
+				if not board.has(BODY_MASS_RANK):
+					board[BODY_MASS_RANK]=[]
+				board[BODY_MASS_RANK].append({"name":athlete_name,"value":body_weight,"kg":body_weight,"grip":0,"human":human})
+		var records: Variant=person.get("records",{})
+		if not records is Dictionary:
+			continue
+		var grouped: Dictionary={}
+		for row in record_rows(records):
+			var ex: int=int(row["ex"])
+			if not grouped.has(ex):
+				grouped[ex]=[]
+			grouped[ex].append(row)
+		for ex_key in grouped:
+			var ex: int=int(ex_key)
+			var candidates: Array=grouped[ex_key]
+			var selected: Dictionary=candidates[0]
+			if ex==6:
+				selected=featured_row(candidates,ex)
+			else:
+				for candidate in candidates:
+					var candidate_value: float=float(candidate["value"])
+					var selected_value: float=float(selected["value"])
+					if candidate_value>selected_value or (is_equal_approx(candidate_value,selected_value) and float(candidate["kg"])>float(selected["kg"])):
+						selected=candidate
+			var score: float=float(selected["kg"]) if ex==6 else float(selected["value"])
+			if score<0.0:
 				continue
-			var value: float=float(row.kg) if ex==6 else float(row.value)
-			best[ex]=maxf(float(best.get(ex,0.0)),value)
-		for ex in best:
 			if not board.has(ex):
 				board[ex]=[]
-			board[ex].append({"name":str(person.get("name","Спортсмен")),"value":best[ex]})
+			board[ex].append({"name":athlete_name,"value":score,"kg":float(selected["kg"]),"grip":int(selected["grip"]),"human":human})
 	for ex in board:
 		board[ex].sort_custom(func(a,b):
-			if float(a.value)==float(b.value):
-				return str(a.name)<str(b.name)
-			return float(a.value)>float(b.value))
+			if not is_equal_approx(float(a["value"]),float(b["value"])):
+				return float(a["value"])>float(b["value"])
+			if not is_equal_approx(float(a.get("kg",0.0)),float(b.get("kg",0.0))):
+				return float(a.get("kg",0.0))>float(b.get("kg",0.0))
+			return str(a["name"])<str(b["name"]))
 	return board
 
 func set_competitors(people: Array) -> void:
@@ -777,11 +807,12 @@ func detail_card(title: String,description: String) -> void:
 func render_board() -> void:
 	var ex: int=rank_exercise.get_selected_id()
 	var ranked: Array=compact_board.get(ex,[])
+	var body_mass_board: bool=ex==BODY_MASS_RANK
 	summary.text="Топ-%d · %d участников"%[BOARD_LIMIT,ranked.size()]
-	var rule: String="Максимальный вес штанги" if ex==6 else ("Свой вес · обычный хват" if ex==0 else "Свой вес")
+	var rule: String="Масса тела · текущий вес профиля" if body_mass_board else ("Максимальный вес штанги" if ex==6 else "Лучший результат · нагрузка указана в строке")
 	text_label(list,rule,14,MUTED)
 	if ranked.is_empty():
-		empty_state("Пока нет результатов","Здесь появятся сопоставимые рекорды.")
+		empty_state("Пока нет результатов","Здесь появятся рекорды игроков и NPC.")
 		return
 	var table:=card(list)
 	var header:=table_row(table)
@@ -795,12 +826,15 @@ func render_board() -> void:
 	var last: float=-1.0
 	for i in range(ranked.size()):
 		var row: Dictionary=ranked[i]
-		var value: float=float(row.value)
+		var value: float=float(row["value"])
 		if i==0 or not is_equal_approx(last,value):
 			place=i+1
 		last=value
-		var mine: bool=str(row.name)=="Ты"
-		if i>=BOARD_LIMIT and not mine:
+		var athlete_name: String=str(row.get("name","Спортсмен"))
+		var mine: bool=athlete_name=="Ты"
+		var pinned: bool=bool(row.get("human",mine))
+		# Keep both co-op players visible even when NPCs push them below the top five.
+		if i>=BOARD_LIMIT and not pinned:
 			continue
 		if i>=BOARD_LIMIT:
 			table.add_child(HSeparator.new())
@@ -808,8 +842,17 @@ func render_board() -> void:
 		line.name="RankingRow%d"%i
 		var rank:=table_cell(line,"%02d"%place,15,48.0,false,MUTED)
 		rank.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		table_cell(line,str(row.name),17,0.0,true,"#ffffff" if mine else "#dedede")
-		var result:=table_cell(line,"%.1f кг"%value if ex==6 else value_caption(ex,value),18,156.0)
+		table_cell(line,athlete_name,17,0.0,true,"#ffffff" if mine else ("#e5e5e5" if pinned else "#dedede"))
+		var result_text: String=""
+		if body_mass_board or ex==6:
+			result_text="%.1f кг"%value
+		else:
+			result_text=value_caption(ex,value)
+			var load_kg: float=float(row.get("kg",0.0))
+			result_text+=" · +%.1f кг"%load_kg if load_kg>0.0 else " · свой вес"
+			if ex==0:
+				result_text+=" · "+GRIPS[clampi(int(row.get("grip",0)),0,GRIPS.size()-1)]
+		var result:=table_cell(line,result_text,18,156.0)
 		result.name="RankingValue"
 		if i<BOARD_LIMIT-1 and i<ranked.size()-1:
 			table.add_child(HSeparator.new())

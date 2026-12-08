@@ -23,6 +23,12 @@ func _run() -> void:
 	check(not net.shared_time_supported,"Legacy welcome remains compatible")
 	check(net.saves.size()==4 and net.confirmed_saves.size()==4 and net.saves[3]==null,"Legacy three-slot welcome is padded without shifting profiles")
 	check(net.save_states.size()==4 and net.save_states[0].revision==0,"Missing save manifest is safely initialized for older saves")
+	net.handle_packet({"type":"record_board","revision":4,"entries":[{"name":"Друг · слот 1","records":{"0:0:0":8.0},"mass":92.5,"human":true}]})
+	check(net.record_board.size()==1 and is_equal_approx(float(net.record_board[0].mass),92.5) and net.record_board_revision==4,"Partner leaderboard includes the public body mass")
+	net.handle_packet({"type":"record_board","revision":3,"entries":[]})
+	check(net.record_board.size()==1 and net.record_board_revision==4,"Stale partner leaderboard cannot erase newer records")
+	net.handle_packet({"type":"record_board","revision":5,"entries":[]})
+	check(net.record_board.is_empty() and net.record_board_revision==5,"New partner leaderboard revision clears deleted profiles")
 	net.handle_packet({"type":"weather","mode":1,"revision":5,"time_mode":4,"hour":23.0,"sample":10.0})
 	check(net.shared_time_supported and net.weather_mode==1 and net.weather_time_mode==4 and net.weather_hour_now()==23.0,"Authoritative rain and night")
 	var weather_revision_before: int=net.weather_revision

@@ -216,6 +216,18 @@ def valid_save(data: object) -> bool:
         isinstance(k, str) and len(k) <= 40 and number(v, 0, 1e7) for k, v in records.items())
 
 
+def body_mass_from_growth(growth: object) -> float:
+    """Mirror training_balance.gd without exposing the full private save."""
+    weights = (0.23, 0.20, 0.15, 0.11, 0.13, 0.18)
+    total = 0.0
+    if isinstance(growth, list):
+        for index, weight in enumerate(weights):
+            value = growth[index] if index < len(growth) else 0.0
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+                total += max(0.0, min(1.6, float(value))) * weight
+    return round(min(130.0, 50.0 + 50.0 * total), 2)
+
+
 PLATE_VALUES = (1.25, 2.5, 5, 10, 15, 20, 25, 30, 35, 40, 50)
 
 
@@ -521,6 +533,7 @@ class World:
         self.party_input_marks = {}
         self.party_input_times = {}
         self.player_revision = {role: 0 for role in ROLES}
+        self.record_board_revision = 0
         self.rack_revision = 0
         self.weather_revision = 0
         self.npc_owner = ""
@@ -761,6 +774,35 @@ class World:
         ws = self.peers.get(role)
         if ws is not None:
             await self.deliver(role, ws, compact_json(data))
+
+    def record_board_entries(self, role: str) -> list:
+        # Competition data is public to the co-op partner; private save fields,
+        # economy, keys and progression internals never leave the host.
+        other = "guest" if role == "host" else "host"
+        label = "Друг" if other == "guest" else "Хозяин"
+        try:
+            profiles = self.profiles(other)
+        except (OSError, ValueError):
+            profiles = []
+        entries = []
+        for slot, saved in enumerate(profiles):
+            if not valid_save(saved):
+                continue
+            entries.append({
+                "name": f"{label} · слот {slot+1}",
+                "records": saved.get("records", {}),
+                "mass": body_mass_from_growth(saved.get("growth", [])),
+                "human": True,
+            })
+        return entries
+
+    async def send_record_board(self, role: str) -> None:
+        self.record_board_revision += 1
+        await self.send_to(role, {
+            "type": "record_board",
+            "revision": self.record_board_revision,
+            "entries": self.record_board_entries(role),
+        })
 
     def arena_packet(self) -> dict:
         return {"type":"arena_state","revision":self.arena_revision,"slots":[{k:v for k,v in s.items() if k not in ("seen","input_marks")} for s in self.arena_slots]}
@@ -1233,6 +1275,10 @@ class World:
                                 "player_revision":self.player_revision,"rack_revision":self.rack_revision,
                                 "weather_revision":self.weather_revision,"weather_state":self.weather_state()})
             await self.broadcast({"type": "count", "count": len(self.peers)})
+            await self.send_record_board(role)
+            other_role = "guest" if role == "host" else "host"
+            if other_role in self.peers:
+                await self.send_record_board(other_role)
             last_state = 0.0
             last_social = 0.0
             last_duel = 0.0
@@ -1312,18 +1358,7 @@ class World:
                             else:
                                 await self.broadcast(packet, skip=role)
                     elif kind == "record_board":
-                        # Only the partner\'s public competition records, never their save or keys.
-                        entries = []
-                        other = "guest" if role == "host" else "host"
-                        try:
-                            other_profiles=self.profiles(other)
-                        except (OSError,ValueError):
-                            other_profiles=[]
-                        for slot,saved in enumerate(other_profiles):
-                            if valid_save(saved):
-                                label = "Друг" if other == "guest" else "Хозяин"
-                                entries.append({"name": f"{label} · слот {slot+1}", "records": saved.get("records", {})})
-                        await ws.send_json({"type": "record_board", "entries": entries})
+                        await self.send_record_board(role)
                     elif kind == "npc_duel_action" and role in self.npc_members and role != self.npc_owner:
                         action=data.get("action")
                         now=time.monotonic()
@@ -1520,6 +1555,9 @@ class World:
                         if op is not None:
                             save_marks[slot] = op
                         await ws.send_json({"type": "saved", "slot": slot, "op": op, "revision":revision, "deleted":kind=="delete"})
+                        other_role = "guest" if role == "host" else "host"
+                        if other_role in self.peers:
+                            await self.send_record_board(other_role)
                 except (ValueError, TypeError, OSError, OverflowError) as exc:
                     print("Rejected message:",role,type(exc).__name__,flush=True)
                     if isinstance(data,dict) and data.get("type") in ("save","delete"):

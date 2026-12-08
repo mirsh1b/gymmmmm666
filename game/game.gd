@@ -2987,7 +2987,7 @@ func save_visual_preferences() -> void:
 	visual_notice.text = "Настройки сохранены." if err == OK else "Применено, но сохранить настройки не удалось."
 
 func yard_competitors() -> Array:
-	var result: Array = [{"name":"Ты","records":records}]
+	var result: Array = [{"name":"Ты","records":records,"mass":body_mass(),"human":true}]
 	var profiles: Array = []
 	if is_instance_valid(npc_crowd):
 		profiles = npc_crowd.profiles if npc_crowd.authority else []
@@ -2996,8 +2996,13 @@ func yard_competitors() -> Array:
 			profiles = online_connection.npc_profiles
 		result.append_array(online_connection.record_board)
 	for profile in profiles:
-		if profile is Dictionary and profile.get("records") is Dictionary:
-			result.append({"name":Origins.display_name(profile)+" · NPC","records":profile["records"]})
+		if profile is Dictionary:
+			var npc_records: Variant=profile.get("records",{})
+			if not npc_records is Dictionary:
+				npc_records={}
+			var npc_growth: Variant=profile.get("growth",[])
+			var npc_mass: float=Balance.body_mass(npc_growth) if npc_growth is Array else 50.0
+			result.append({"name":Origins.display_name(profile)+" · NPC","records":npc_records,"mass":npc_mass,"human":false})
 	return result
 
 func refresh_yard_board() -> void:

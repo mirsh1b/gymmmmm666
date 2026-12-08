@@ -38,6 +38,7 @@ var npc_sample_ms: int=-1
 var outfits: Dictionary = {}
 var player_plates: Dictionary = {}
 var record_board: Array = []
+var record_board_revision: int = -1
 var npc_owner := ""
 var npc_profiles: Array = []
 var npc_states: Array = []
@@ -210,6 +211,7 @@ func clear_world() -> void:
 	weather_ping_ms=-1
 	outfits.clear()
 	player_plates.clear()
+	record_board_revision=-1
 	player_stations.clear()
 	player_motion.clear()
 	record_board.clear()
@@ -574,8 +576,10 @@ func handle_packet(data: Dictionary) -> void:
 			if arena_replies.size()<8:
 				arena_replies.append(data)
 		"record_board":
+			var revision: int=int(data.get("revision",record_board_revision+1))
 			var entries: Variant = data.get("entries",[])
-			if entries is Array:
+			if revision>record_board_revision and entries is Array:
+				record_board_revision=revision
 				record_board = entries
 				record_board_changed.emit()
 		"npc_talk_action":
