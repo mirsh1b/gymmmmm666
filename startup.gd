@@ -25,6 +25,7 @@ func _ready() -> void:
 		online.connected.connect(online_ready)
 		online.connection_failed.connect(online_failed)
 		online.save_failed.connect(online_save_failed)
+		online.saves_confirmed.connect(online_saves_confirmed)
 		online.connect_browser()
 	else:
 		build_menu()
@@ -53,6 +54,10 @@ func online_save_failed(reason: String) -> void:
 		game.refresh_hud()
 	if is_instance_valid(menu):
 		menu.notice.text = reason
+
+func online_saves_confirmed() -> void:
+	if is_instance_valid(menu) and menu.visible:
+		menu.notice.text = "Сохранение подтверждено сервером."
 
 func build_menu() -> void:
 	menu = SaveMenu.new()
@@ -116,5 +121,5 @@ func end_game() -> void:
 	game.queue_free()
 	game = null
 	menu.refresh()
-	menu.notice.text = "Прогресс сохранён."
+	menu.notice.text = "Сохранение отправлено на сервер…" if is_instance_valid(online) and not online.pending_operations.is_empty() else "Прогресс сохранён."
 	menu.show()
