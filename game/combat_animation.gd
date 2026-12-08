@@ -173,7 +173,6 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 		var t: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
 		var variant: int=fighter.finish_variant
 		var style: Array=Fighter.FinishStyles.family(variant)
-		var pattern: int=variant%5
 		var entry: float=float(style[5])
 		var exit: float=float(style[6])
 		var mount: float=smoothstep(0.19+entry,0.34,t)*(1.0-smoothstep(0.84+exit,0.99,t))
@@ -181,14 +180,22 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 		var step_pose:=stance(clock,movement,travel,phase)
 		p=blend_pose_targets(p,step_pose,stepping)
 		gait=p.gait
-		# Wide kneeling mount, then alternating authored strike arcs.
+		# Six distinct mount families. Keep the torso low, then solve both arms
+		# from reachable support points instead of folding the wrists into the
+		# shoulder sockets (the old pose made the elbows collapse inward).
 		var hip_offset: Vector3=style[0]
 		var shoulder_offset: Vector3=style[1]
+		var support_offset: Vector3=Fighter.FinishStyles.support_offset(variant)
+		var chamber_offset: Vector3=Fighter.FinishStyles.chamber_offset(variant)
+		var impact_offset: Vector3=Fighter.FinishStyles.impact_offset(variant)
+		var elbow_bias: Vector3=Fighter.FinishStyles.elbow_bias(variant)
 		p.hip=Vector3(p.hip).lerp(Vector3(0,0.43,0.11)+hip_offset,mount)
 		p.shoulder=Vector3(p.shoulder).lerp(Vector3(0,0.74,-0.23)+shoulder_offset,mount)
 		p.head=Vector3(p.head).lerp(Vector3(0,0.93,-0.43)+shoulder_offset,mount)
 		p.twist+=hip_offset.x*1.6*mount
 		gait.pelvis_yaw+=hip_offset.x*0.9*mount
+		var support_hands: Array=[]
+		var support_poles: Array=[]
 		for hand in range(2):
 			var side: float=-1.0 if hand==0 else 1.0
 			var spread: float=float(style[2])
@@ -197,23 +204,46 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 			p.ankles[hand]=Vector3(p.ankles[hand]).lerp(Vector3(side*(0.29+spread),0.09,0.37+step),mount)
 			p.pitch[hand]=lerpf(float(p.pitch[hand]),-0.18,mount)
 			gait.foot_yaws[hand]=lerpf(float(gait.foot_yaws[hand]),-side*0.18,mount)
-			p.hands[hand]=Vector3(p.hands[hand]).lerp(Vector3(side*0.20,0.76,-0.23)+shoulder_offset*0.55,mount)
-			gait.arm_poles[hand]=Vector3(gait.arm_poles[hand]).lerp(Vector3(side*0.58,-0.35,0.40),mount)
+			var support_hand:=Vector3(side*(0.35+spread*0.18+support_offset.x),0.46+support_offset.y,-0.18+step*0.30+support_offset.z)
+			var support_pole:=Vector3(side*(0.78+elbow_bias.x),-0.24+elbow_bias.y,0.50+elbow_bias.z).normalized()
+			support_hands.append(support_hand)
+			support_poles.append(support_pole)
+			p.hands[hand]=Vector3(p.hands[hand]).lerp(support_hand,mount)
+			gait.arm_poles[hand]=Vector3(gait.arm_poles[hand]).lerp(support_pole,mount).normalized()
+			gait.hand_axes[hand]=Vector3(gait.hand_axes[hand]).lerp(Vector3(0,-0.88,-0.47).normalized(),mount).normalized()
+			gait.hand_palms[hand]=Vector3(gait.hand_palms[hand]).lerp(Vector3(0,0.96,0.28).normalized(),mount).normalized()
+		# Each strike lifts from a supported hand, chambers beside the shoulder,
+		# drives toward the live target and recoils before the next contact cue.
+		var chamber_axis:=Vector3(0,0.82,-0.57).normalized()
+		var impact_axis:=Vector3(0,-0.94,-0.34).normalized()
+		var support_axis:=Vector3(0,-0.88,-0.47).normalized()
+		var chamber_palm:=Vector3(0,0.20,0.98).normalized()
+		var impact_palm:=Vector3(0,0.12,0.99).normalized()
+		var support_palm:=Vector3(0,0.96,0.28).normalized()
 		for strike in range(Fighter.FINISH_CUES.size()):
 			var peak: float=float(Fighter.FINISH_CUES[strike])
 			var arm: int=Fighter.FinishStyles.arm(variant,strike)
 			var side: float=-1.0 if arm==0 else 1.0
-			var chamber_start: float=0.075 if pattern==0 else [0.075,0.080,0.070,0.082,0.076][pattern]
-			var chamber: float=smoothstep(peak-chamber_start,peak-0.043,t)*(1.0-smoothstep(peak-0.043,peak,t))
+			var lead: float=Fighter.FinishStyles.chamber_lead(variant)
+			var recovery_time: float=Fighter.FinishStyles.recovery_time(variant)
+			if strike+1<Fighter.FINISH_CUES.size() and Fighter.FinishStyles.arm(variant,strike+1)==arm:
+				recovery_time=minf(recovery_time,0.030)
+			var chamber: float=smoothstep(peak-lead,peak-0.035,t)*(1.0-smoothstep(peak+0.012,peak+recovery_time,t))
 			var impact: float=finish_pulse(t,peak)
-			var arc: Vector3=style[4]
-			p.hands[arm]=Vector3(p.hands[arm]).lerp(Vector3(side*(0.30+arc.x),0.98+arc.y,-0.10+arc.z)+shoulder_offset*0.35,chamber*mount)
-			p.hands[arm]=Vector3(p.hands[arm]).lerp(Vector3(side*0.035,0.30,-0.52),impact*mount)
-			gait.hand_axes[arm]=Vector3(gait.hand_axes[arm]).lerp(Vector3(0,-0.88,-0.47),impact*mount).normalized()
-			p.shoulder+=Vector3(-side*0.035,-0.075,-0.06)*impact*mount
-			p.head+=Vector3(-side*0.028,-0.065,-0.04)*impact*mount
-			p.twist+=side*0.24*impact*mount
-			gait.pelvis_yaw+=side*0.10*impact*mount
+			var chamber_hand:=Vector3(side*(0.39+chamber_offset.x),0.92+chamber_offset.y,-0.02+chamber_offset.z)+shoulder_offset*0.12
+			var impact_hand:=Vector3(side*(0.08+impact_offset.x),0.37+impact_offset.y,-0.46+impact_offset.z)
+			var chamber_pole:=Vector3(side*(0.82+elbow_bias.x),-0.18+elbow_bias.y,0.54+elbow_bias.z).normalized()
+			var impact_pole:=Vector3(side*(0.72+elbow_bias.x*0.55),-0.28+elbow_bias.y,0.62+elbow_bias.z).normalized()
+			p.hands[arm]=Vector3(support_hands[arm]).lerp(chamber_hand,chamber*mount)
+			p.hands[arm]=Vector3(p.hands[arm]).lerp(impact_hand,impact*mount)
+			gait.arm_poles[arm]=Vector3(support_poles[arm]).lerp(chamber_pole,chamber*mount).lerp(impact_pole,impact*mount).normalized()
+			gait.hand_axes[arm]=support_axis.lerp(chamber_axis,chamber*mount).lerp(impact_axis,impact*mount).normalized()
+			gait.hand_palms[arm]=support_palm.lerp(chamber_palm,chamber*mount).lerp(impact_palm,impact*mount).normalized()
+			p.shoulder+=Vector3(-side*0.028,-0.040,-0.040)*impact*mount
+			p.head+=Vector3(-side*0.020,-0.045,-0.025)*impact*mount
+			p.hip+=Vector3(-side*0.012,-0.018,-0.022)*impact*mount
+			p.twist+=side*0.18*impact*mount
+			gait.pelvis_yaw+=side*0.08*impact*mount
 	elif action==Fighter.DODGE:
 		var t: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
 		var dip: float=smoothstep(0.0,0.19,t)*(1.0-smoothstep(0.58,1.0,t))
