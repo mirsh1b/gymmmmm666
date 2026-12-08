@@ -233,9 +233,9 @@ func decorate_yard() -> void:
 	for i in range(-2,3):
 		var x := float(i)*5.4
 		for floor_index in range(4):
-			var y := 0.85 + floor_index*1.3
+			var y: float = 0.85 + float(floor_index)*1.3
 			for j in range(3):
-				var wx := x-1.4+j*1.4
+				var wx: float = x-1.4+float(j)*1.4
 				box_at(Vector3(wx,y,-6.79),Vector3(0.035,0.85,0.045),Color("#b9c3c4"))
 				box_at(Vector3(wx,y-0.42,-6.76),Vector3(0.83,0.06,0.13),Color("#cbc6b8"))
 			if floor_index > 0:
