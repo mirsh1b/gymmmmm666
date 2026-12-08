@@ -260,7 +260,9 @@ var dismount_start_blend := 0.0
 var dismount_from := Vector3.ZERO
 var dismount_to := Vector3.ZERO
 var dismount_yaw := 0.0
-const EQUIPMENT_DISMOUNT_DURATION := 0.46
+const EQUIPMENT_MOUNT_DURATION := 0.62
+const EQUIPMENT_DISMOUNT_DURATION := 0.62
+var equipment_entry_variant := 0
 var bench_entry_variant := 0
 var last_e := false
 const PlateLoad = preload("res://plate_load.gd")
@@ -645,6 +647,8 @@ func mount_here() -> void:
 	dismounting = false
 	dismount_elapsed = 0.0
 	mount_blend = 0.0
+	athlete.equipment_entry_style=equipment_entry_variant
+	equipment_entry_variant=(equipment_entry_variant+1)%4
 	if exercise==6:
 		athlete.bench_entry_style=bench_entry_variant
 		bench_entry_variant=(bench_entry_variant+1)%4
@@ -1095,7 +1099,7 @@ func _physics_process(delta: float) -> void:
 		recover_step(delta)
 	else:
 		var prior_blend := mount_blend
-		mount_blend = minf(1.0, mount_blend + delta * 2.0)
+		mount_blend = minf(1.0, mount_blend + delta / EQUIPMENT_MOUNT_DURATION)
 		if prior_blend < 1.0 and mount_blend >= 1.0:
 			courtyard_audio.play_at("grip" if uses_grip() else "cloth", athlete.position + Vector3(0,1.1,0), -11.0)
 			if mass > 0.0:
