@@ -86,6 +86,14 @@ var slip_origin := Vector3.ZERO
 var floor_position := Vector3.ZERO
 var left_panel: Control
 var right_panel: Control
+var readiness_panel: Control
+var readiness_title: Label
+var readiness_summary: Label
+var readiness_meter: ProgressBar
+var readiness_lines: Array[Label] = []
+var readiness_tip: Label
+var readiness_timing: Label
+var readiness_timing_bar: ProgressBar
 var bottom_panel: Control
 var floor_button: Button
 var front_select: OptionButton
@@ -207,7 +215,7 @@ func _ready() -> void:
 	refresh_hud()
 	session_ready = is_instance_valid(record_book) and is_instance_valid(status) and is_instance_valid(athlete) and is_instance_valid(yard.camera)
 
-func weights() -> Array:
+func weights(phase: int = -1) -> Array:
 	match exercise:
 		0:
 			match grip:
@@ -216,7 +224,7 @@ func weights() -> Array:
 				_: return [0.90, 0.02, 0.22, 0.83, 0.02, 0.22]
 		1: return [0.02, 0.77, 0.26, 0.02, 0.75, 0.30]
 		2:
-			if transitioned:
+			if (transitioned if phase == -1 else phase == 1):
 				return [0.10, 0.55, 0.48, 0.12, 0.98, 0.38]
 			return [1.0, 0.04, 0.40, 0.95, 0.06, 0.48]
 		3: return [0.18, 0.01, 0.22, 0.08, 0.01, 1.0]
@@ -242,20 +250,20 @@ func body_mass() -> float:
 		sum += float(growth[i]) * float(fractions[i])
 	return 50.0 + 50.0 * clampf(sum, 0.0, 1.0)
 
-func bench_limit() -> float:
+func bench_limit(rested: bool = false) -> float:
 	var chest := float(strength[1]) / 30.0
 	var triceps := float(strength[4]) / 28.0
 	var shoulders := float(strength[2]) / 28.0
 	var potential := 57.0 * minf(chest, minf(triceps * 1.08, shoulders * 1.40))
-	var tired := maxf(float(fatigue[1]), maxf(float(fatigue[4]) * 0.85, float(fatigue[2]) * 0.5))
+	var tired := 0.0 if rested else maxf(float(fatigue[1]), maxf(float(fatigue[4]) * 0.85, float(fatigue[2]) * 0.5))
 	return potential * (1.0 - tired * 0.0065)
 
-func demand() -> float:
+func demand(phase: int = -1) -> float:
 	var required := 0.0
 	match exercise:
 		0: required = 25.0
 		1: required = 18.0
-		2: required = 40.0 if transitioned else 42.0
+		2: required = 40.0 if (transitioned if phase == -1 else phase == 1) else 42.0
 		3: required = 24.0
 		4: required = 67.0
 		5: required = 27.0
@@ -1231,6 +1239,118 @@ func panel(root: Control, anchor: Vector4, offsets: Vector4) -> VBoxContainer:
 	p.add_child(v)
 	return v
 
+# Advisory targets include a small reserve for fatigue during the movement.
+# They are not new unlocks, exact repetition predictions or a guarantee.
+func readiness_rows() -> Array:
+	var result: Array = []
+	var required: float = demand(0)
+	var ratio: float = 1.10
+	if exercise in Balance.STATICS:
+		ratio = 1.15
+	elif exercise in [7,8]:
+		ratio = 1.15
+	var w: Array = weights(0)
+	var targets: Array = [0.0,0.0,0.0,0.0,0.0,0.0]
+	if exercise == 6:
+		# Invert the actual bench_limit() formula for each limiting muscle.
+		targets[1] = mass * 1.10 * 30.0 / 57.0
+		targets[2] = mass * 1.10 * 28.0 / (57.0 * 1.40)
+		targets[4] = mass * 1.10 * 28.0 / (57.0 * 1.08)
+	else:
+		for i in range(6):
+			if float(w[i]) >= 0.48 and exercise != 9:
+				targets[i] = required * float(w[i]) * ratio
+		if exercise == 2:
+			var press: Array = weights(1)
+			for i in range(6):
+				if float(press[i]) >= 0.48:
+					targets[i] = maxf(float(targets[i]), demand(1) * float(press[i]) * ratio)
+	var names: Array = ["Спина", "Грудь", "Плечи", "Сгибатели рук", "Трицепсы", "Кор"]
+	var practice: Array = ["Подтягивания или вис в группировке", "Отжимания или жим", "Стойка, отжимания или брусья", "Подтягивания обратным хватом", "Брусья или отжимания", "Уголок или вис в группировке"]
+	var bench_tired: float = maxf(float(fatigue[1]),maxf(float(fatigue[4])*0.85,float(fatigue[2])*0.5))
+	for i in range(6):
+		if float(targets[i]) > 0.0:
+			var tired: float = bench_tired if exercise == 6 else float(fatigue[i])
+			var fresh: float = float(strength[i])
+			result.append({"name":names[i],"now":fresh*(1.0-tired*0.0065),"fresh":fresh,"target":float(targets[i]),"tip":practice[i]})
+	if uses_grip():
+		var load: float = grip_load()
+		var tired: float = grip_fatigue
+		if exercise in [7,8]:
+			# Catch uses 1.38x body + external load and adds five fatigue points.
+			load = maxf(load,(body_mass()+mass)*1.38)
+			tired = minf(100.0,tired+5.0)
+		elif exercise == 2:
+			load = maxf(load,(body_mass()+mass)*1.30)
+		var fresh_grip: float = grip_strength * (0.9625 if exercise in [7,8] else 1.0)
+		result.append({"name":"Хват","now":grip_strength*(1.0-tired*0.0075),"fresh":fresh_grip,"target":load*1.10,"tip":"Обычный вис и подтягивания"})
+	if exercise in [7,8]:
+		# Convert the same power_factor() used by trick_step into effective points.
+		var minimum: float = 0.82 if exercise == 7 else 1.02
+		var goal_power: float = WorkoutPerformance.BASE_POWER*pow(minimum*1.10,1.0/0.45)
+		var effective: float = WorkoutPerformance.BASE_POWER*pow(WorkoutPerformance.power_factor(explosive_power,local_power_fatigue(w)),1.0/0.45)
+		var fresh_power: float = WorkoutPerformance.BASE_POWER*pow(WorkoutPerformance.power_factor(explosive_power,0.0),1.0/0.45)
+		result.append({"name":"Взрывная сила","now":effective,"fresh":fresh_power,"target":goal_power,"tip":"Быстрые чистые подтягивания и отжимания"})
+	return result
+
+func refresh_readiness() -> void:
+	readiness_panel.visible = mounted and death_time <= 0.0 and not wardrobe_open
+	if not readiness_panel.visible:
+		return
+	var rows: Array = readiness_rows()
+	var score: float = 1.0
+	var fresh_score: float = 1.0
+	var weakest: Dictionary = {}
+	var worst: float = 1.0
+	for i in range(readiness_lines.size()):
+		var line: Label = readiness_lines[i]
+		line.visible = i < rows.size()
+		if i >= rows.size():
+			continue
+		var row: Dictionary = rows[i]
+		var current: float = float(row["now"])
+		var fresh: float = float(row["fresh"])
+		var target: float = maxf(float(row["target"]),0.01)
+		score = minf(score,current/target)
+		fresh_score = minf(fresh_score,fresh/target)
+		if fresh/target < worst:
+			worst = fresh/target
+			weakest = row
+		var extra: String = ""
+		if fresh < target:
+			extra = " · +%d" % ceili(target-fresh)
+		elif current < target:
+			extra = " · отдых"
+		line.text = "%s: %.1f / %.1f%s" % [str(row["name"]),current,target,extra]
+		line.modulate = Color("#82d6a0") if current >= target else (Color("#f0cf88") if fresh >= target else Color("#ffaaa1"))
+	readiness_meter.value = clampf(score*100.0,0.0,100.0)
+	readiness_title.text = "ГОТОВНОСТЬ · " + str(NAMES[exercise])
+	readiness_summary.text = "%d%% сейчас · %d%% после отдыха" % [floori(clampf(score,0.0,1.0)*100.0),floori(clampf(fresh_score,0.0,1.0)*100.0)]
+	if not weakest.is_empty():
+		readiness_tip.text = "Прокачать: %s. %s." % [str(weakest["name"]),str(weakest["tip"])]
+	elif score < 1.0:
+		readiness_tip.text = "Силы в запасе достаточно. Отдохни перед попыткой."
+	else:
+		readiness_tip.text = "Есть рекомендуемый запас. Следи за техникой и таймингом."
+	if exercise == 9:
+		readiness_tip.text += " Длительность виса зависит от выносливости хвата."
+	readiness_timing.visible = exercise in [7,8] or exercise in Balance.STATICS
+	readiness_timing_bar.visible = readiness_timing.visible
+	if exercise in [7,8]:
+		if trick_phase == 0:
+			readiness_timing.text = "Разгон: %d / 72%% · %s" % [floori(trick_power*100.0),"Shift — отпускание" if trick_power >= 0.72 else "держи пробел"]
+			readiness_timing_bar.value = minf(100.0,trick_power/0.72*100.0)
+		elif trick_phase == 1:
+			var flight: float = trick_time/trick_duration()
+			readiness_timing.text = "SHIFT — ЗАХВАТ!" if flight >= 0.79 and flight <= 1.04 else "Летим… готовь Shift"
+			readiness_timing_bar.value = minf(100.0,flight/0.79*100.0)
+		else:
+			readiness_timing.text = "Трюк выполнен!"
+			readiness_timing_bar.value = 100.0
+	elif exercise in Balance.STATICS:
+		readiness_timing.text = "Форма: %d%% · держи выше 90%%" % floori(clampf(form,0.0,1.0)*100.0)
+		readiness_timing_bar.value = clampf(form*100.0,0.0,100.0)
+
 func build_hud() -> void:
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
@@ -1293,6 +1413,27 @@ func build_hud() -> void:
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(bar)
 		load_bars.append(bar)
+	var readiness := panel(root, Vector4(1,0,1,0), Vector4(-310,16,-16,16))
+	readiness_panel = readiness.get_parent() as Control
+	readiness_title = label(readiness,"ГОТОВНОСТЬ",17)
+	readiness_summary = label(readiness,"",14)
+	readiness_meter = ProgressBar.new()
+	readiness_meter.max_value = 100.0
+	readiness_meter.show_percentage = false
+	readiness_meter.custom_minimum_size.y = 8.0
+	readiness.add_child(readiness_meter)
+	label(readiness,"Сейчас / ориентир · + сколько качать",12)
+	for i in range(8):
+		readiness_lines.append(label(readiness,"",13))
+	readiness_tip = label(readiness,"",13)
+	readiness_timing = label(readiness,"",14)
+	readiness_timing_bar = ProgressBar.new()
+	readiness_timing_bar.max_value = 100.0
+	readiness_timing_bar.show_percentage = false
+	readiness_timing_bar.custom_minimum_size.y = 8.0
+	readiness.add_child(readiness_timing_bar)
+	label(readiness,"Оценка на одну попытку с запасом. Не обязательное условие.",11)
+	readiness_panel.hide()
 	var bottom := panel(root, Vector4(0.5, 1, 0.5, 1), Vector4(-365, -212, 365, -16))
 	bottom_panel = bottom.get_parent() as Control
 	counter = label(bottom, "", 23)
@@ -1496,6 +1637,7 @@ func refresh_hud() -> void:
 	wardrobe_panel.visible = wardrobe_open
 	wardrobe_open_button.visible = not mounted and locker_near() and not wardrobe_open
 	right_panel.visible = scale_active and not mounted and death_time <= 0.0 and not wardrobe_open
+	refresh_readiness()
 	counter.visible = mounted
 	effort_controls.visible = mounted and death_time <= 0.0
 	free_controls.visible = not mounted and death_time <= 0.0 and slip_time <= 0.0
@@ -1556,8 +1698,12 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 			var ratio := capacity(w) / demand()
 			trick_phase = 1
 			trick_time = 0.0
-			if ratio < 0.92 or trick_power < 0.72 or WorkoutPerformance.power_factor(explosive_power, local_power_fatigue(w)) < (0.82 if exercise == 7 else 1.02):
-				die("Не хватило силы или разгона для трюка.")
+			if trick_power < 0.72:
+				die("Рано отпустил перекладину: нужен разгон 72%.")
+			elif ratio < 0.92:
+				die("Не хватило силы мышц для трюка. Проверь готовность.")
+			elif WorkoutPerformance.power_factor(explosive_power, local_power_fatigue(w)) < (0.82 if exercise == 7 else 1.02):
+				die("Не хватило взрывной силы. Отдохни или тренируй быстрые повторы.")
 			else:
 				message = "Поймай перекладину вторым Shift!"
 		return
@@ -1576,7 +1722,14 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 			athlete.rotation.y = PI if exercise == 7 else 0.0
 			message = "Чистый захват!"
 		else:
-			die("Промахнулся мимо перекладины.")
+			if p < 0.79:
+				die("Слишком рано нажал Shift для захвата.")
+			elif p > 1.04:
+				die("Опоздал с захватом перекладины.")
+			elif capacity(w)/demand() < 0.80:
+				die("Не хватило силы при захвате.")
+			else:
+				die("Хват слишком слабый для приземления на перекладину.")
 	elif p > 1.04:
 		die("Не поймал перекладину.")
 	elif p > 0.79:

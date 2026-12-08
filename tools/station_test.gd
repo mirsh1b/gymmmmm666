@@ -101,6 +101,41 @@ func _run() -> void:
 			g.athlete.pose(ex,float(step)/10.0,0.0,1.0,0.0,g.growth)
 			check(Vector3(g.athlete.last_pose["hip"]).is_finite(), "Finite new pose")
 		check(g.athlete.last_pose["hands"].size() == 2, "Two hand targets")
+	# Readiness uses the actual exercise demand, both muscle-up phases and fatigue.
+	g.exercise = 7
+	g.mass = 0.0
+	g.growth.fill(0.0)
+	g.fatigue.fill(0.0)
+	g.grip_fatigue = 0.0
+	g.power_fatigue = 0.0
+	var requirements: Array = g.readiness_rows()
+	check(requirements.size() == 6, "180 requires four muscle groups, grip and power")
+	var back: Dictionary = requirements[0]
+	check(is_equal_approx(float(back["target"]),48.0*1.15), "180 target derives from actual demand")
+	g.fatigue[0] = 50.0
+	var tired_rows: Array = g.readiness_rows()
+	check(float(tired_rows[0]["now"]) < float(back["now"]) and is_equal_approx(float(tired_rows[0]["fresh"]),float(back["fresh"])), "Rest and training deficits are separate")
+	g.exercise = 8
+	check(float(g.readiness_rows()[0]["target"]) > float(back["target"]), "360 requires more strength")
+	g.exercise = 2
+	var muscle_up: Array = g.readiness_rows()
+	var has_press := false
+	for row in muscle_up:
+		if row["name"] == "Трицепсы":
+			has_press = true
+	check(has_press, "Muscle-up requirements include press phase")
+	for ex in range(Balance.EXERCISE_COUNT):
+		g.exercise = ex
+		g.mass = 50.0 if ex == 6 else 0.0
+		check(not g.readiness_rows().is_empty(), "Every exercise has a readiness estimate")
+	g.exercise = 7
+	g.mass = 0.0
+	g.mounted = true
+	g.refresh_readiness()
+	check(g.readiness_panel.visible and g.readiness_timing.visible, "Readiness UI visible for tricks")
+	g.mounted = false
+	g.refresh_readiness()
+	check(not g.readiness_panel.visible, "Readiness UI hidden during walking")
 	g.queue_free()
 	await process_frame
 	if failures == 0:
