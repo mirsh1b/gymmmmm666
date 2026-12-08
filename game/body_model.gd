@@ -15,6 +15,8 @@ var pose_task: int=-1
 var pose_job: PoseSolver
 const Traits=preload("res://physique_traits.gd")
 static var shared_skin_maps: Array[Texture2D]=[]
+static var shared_skin_microdetail_map: Texture2D
+var shared_skin_microdetail: Texture2D
 var source_body_mesh: ArrayMesh
 var high_geometry:=false
 var geometry_level:int=0
@@ -291,6 +293,11 @@ func apply_skin_quality(detail: int, veins: bool) -> void:
 	skin_quality=clampi(detail,0,3)
 	if skin_quality>0:
 		bind_skin_maps(mat)
+	if skin_quality>=2:
+		bind_skin_microdetail(mat)
+		shared_skin_microdetail=shared_skin_microdetail_map
+	else:
+		shared_skin_microdetail=null
 	if is_instance_valid(source_body_mesh):
 		assign_body_mesh(source_body_mesh)
 
@@ -319,6 +326,12 @@ static func bind_skin_maps(mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("skin_pigment_map",shared_skin_maps[0])
 	mat.set_shader_parameter("skin_normal_map",shared_skin_maps[1])
 	mat.set_shader_parameter("skin_surface_map",shared_skin_maps[2])
+
+static func bind_skin_microdetail(mat: ShaderMaterial) -> void:
+	if not is_instance_valid(shared_skin_microdetail_map):
+		shared_skin_microdetail_map=load(DATA_DIR+"skin_microdetail.tres") as Texture2D
+	if is_instance_valid(shared_skin_microdetail_map):
+		mat.set_shader_parameter("skin_microdetail_map",shared_skin_microdetail_map)
 
 func set_injury_blood_visible(value: bool) -> void:
 	preferred_blood_visible=value

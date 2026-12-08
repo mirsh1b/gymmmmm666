@@ -75,10 +75,12 @@ func _run() -> void:
 	var surface_map: Texture2D=m.material_slots[0].get_shader_parameter("skin_surface_map") as Texture2D
 	check(is_instance_valid(pigment) and is_instance_valid(normal_map) and is_instance_valid(surface_map),"All shared PBR skin maps are bound")
 	if is_instance_valid(pigment) and is_instance_valid(normal_map) and is_instance_valid(surface_map):
-		check(pigment.get_width()==4096 and pigment.get_height()==4096,"4K pigment map")
-		check(normal_map.get_width()==4096 and normal_map.get_height()==4096,"4K normal map")
-		check(surface_map.get_width()==4096 and surface_map.get_height()==4096,"4K surface map")
+		check(pigment.get_width()==512 and pigment.get_height()==512,"512 px pigment map")
+		check(normal_map.get_width()==512 and normal_map.get_height()==512,"512 px normal map")
+		check(surface_map.get_width()==512 and surface_map.get_height()==512,"512 px surface map")
 		check(pigment==b.anatomical_model.material_slots[0].get_shader_parameter("skin_pigment_map"),"PBR textures are shared between bodies")
+	check(is_instance_valid(m.shared_skin_microdetail) and m.shared_skin_microdetail.get_width()==4096 and m.shared_skin_microdetail.get_height()==4096,"Shared 4K seamless microdetail is loaded")
+	check(m.shared_skin_microdetail==b.anatomical_model.shared_skin_microdetail,"4K microdetail is shared between bodies")
 	m.apply_skin_quality(2,true)
 	check(m.body.mesh==original,"Lower preset returns original geometry")
 	print("Original vertices: ",base[Mesh.ARRAY_VERTEX].size()," One-level: ",once[Mesh.ARRAY_VERTEX].size()," Ultra vertices: ",fine[Mesh.ARRAY_VERTEX].size()," Ultra triangles: ",fine[Mesh.ARRAY_INDEX].size()/3)
