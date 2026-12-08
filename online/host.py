@@ -98,8 +98,14 @@ def clean_outfit(value: object) -> list:
 def valid_face_damage(value: object) -> bool:
     return isinstance(value,list) and len(value)==8 and all(number(v,0,1) for v in value)
 
+def valid_height(value: object) -> bool:
+    return number(value, 167, 195) and int(value) == value
+
+
 def valid_save(data: object) -> bool:
     if not isinstance(data, dict):
+        return False
+    if "height_cm" in data and not valid_height(data["height_cm"]):
         return False
     for field in ("strength", "endurance"):
         a = data.get(field)
@@ -181,6 +187,8 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
     for i, p in enumerate(value):
         if not isinstance(p, dict) or not number(p.get("style"),0,4) or int(p["style"]) != p["style"] or (i < 5 and p["style"] != i) or not isinstance(p.get("name"), str) or not 1 <= len(p["name"]) <= 32:
             return False
+        if "height_cm" in p and not valid_height(p["height_cm"]):
+            return False
         for key in ("strength", "endurance", "growth", "fatigue", "recent"):
             a = p.get(key)
             limit = 1 if key == "growth" else 100 if key == "fatigue" else 48 if key == "recent" else 1e6
@@ -251,10 +259,10 @@ def _clean_motion_base(value: object) -> dict:
     if not isinstance(value, dict):
         return {}
     result = {}
-    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("walk_phase", 0, 1), ("idle_clock", 0, 60), ("walk_style", 0, 7), ("run_style", 0, 4)):
+    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("walk_phase", 0, 1), ("idle_clock", 0, 60), ("walk_style", 0, 7), ("run_style", 0, 4), ("height_cm", 167, 195)):
         v = value.get(key)
-        if number(v, low, high):
-            result[key] = int(v) if key in ("walk_style", "run_style") else v
+        if number(v, low, high) and (key != "height_cm" or valid_height(v)):
+            result[key] = int(v) if key in ("walk_style", "run_style", "height_cm") else v
     return result
 
 
@@ -469,7 +477,7 @@ class World:
             return False
         expected=([-1]+s["ids"]) if s["kind"]=="player" else s["ids"]
         for f,id in zip(frame,expected):
-            if not isinstance(f,list) or len(f) not in (9,10) or (len(f)==10 and not valid_face_damage(f[9])) or type(f[0]) is not int or f[0]!=id or not number(f[1],-3,3) or not number(f[2],ARENA_CENTERS[i]-3,ARENA_CENTERS[i]+3) or not number(f[3],-3.15,3.15) or not number(f[4],0,1):
+            if not isinstance(f,list) or len(f) not in (9,10,11) or (len(f)>=10 and not valid_face_damage(f[9])) or (len(f)==11 and not valid_height(f[10])) or type(f[0]) is not int or f[0]!=id or not number(f[1],-3,3) or not number(f[2],ARENA_CENTERS[i]-3,ARENA_CENTERS[i]+3) or not number(f[3],-3.15,3.15) or not number(f[4],0,1):
                 return False
             if not isinstance(f[5],list) or len(f[5]) not in (30,54,63) or not all(number(v,-4,4) for v in f[5]) or not isinstance(f[6],list) or len(f[6])!=6 or not all(number(v,0,1) for v in f[6]) or not number(f[7],0,20) or type(f[8]) is not list or clean_outfit(f[8])!=f[8]:
                 return False

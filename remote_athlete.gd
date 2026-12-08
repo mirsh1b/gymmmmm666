@@ -52,6 +52,8 @@ func set_motion(value: Dictionary) -> void:
 	motion=value
 	if not is_instance_valid(actor):
 		return
+	if not npc and value.has("height_cm"):
+		actor.set_height_cm(value.height_cm)
 	if value.has("walk_phase"):
 		var phase := float(value.walk_phase)
 		if prior_phase==null or not is_equal_approx(float(prior_phase),phase):
@@ -184,8 +186,8 @@ func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, dir
 		tag.text = title
 	if tag.font_size != 34:
 		tag.font_size = 34
-	var label_y := 2.95 if int(value[4])==1 and int(value[5]) in [0,2,3,4,7,8,9] else 2.1
-	tag.position.y = 1.55 if kind=="sit" and str(social_state.get("phase",""))=="social" else label_y
+	var label_y := 2.95 if int(value[4])==1 and int(value[5]) in [0,2,3,4,7,8,9] else 2.1*actor.stature_scale
+	tag.position.y = 1.55*actor.stature_scale if kind=="sit" and str(social_state.get("phase",""))=="social" else label_y
 
 # One rig draw per frame; a real pose is blended in and the normal walk
 # controller handles the exit. Animation clocks interpolate between packets.

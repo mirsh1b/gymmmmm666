@@ -1,5 +1,6 @@
 extends Node
 const Game = preload("res://game.gd")
+const Genetics = preload("res://genetics.gd")
 const SaveMenu = preload("res://save_menu.gd")
 const Slots = preload("res://save_slots.gd")
 const OnlineClient = preload("res://online_client.gd")
@@ -89,6 +90,14 @@ func start_slot(slot: int) -> void:
 	candidate.slot_index = slot
 	candidate.save_store = menu.store
 	candidate.online_connection = online
+	if is_new:
+		# One committed result. The brief animation has no effect on the roll.
+		candidate.height_cm=Genetics.roll()
+		for face in range(5):
+			menu.notice.text="КУБИК ГЕНЕТИКИ  ·  [%d]  ·  %d см"%(face+1,Genetics.roll())
+			await get_tree().create_timer(0.08).timeout
+		menu.notice.text="КУБИК ГЕНЕТИКИ  ·  ВЫПАЛО %d СМ"%candidate.height_cm
+		await get_tree().create_timer(0.30).timeout
 	# Persist the initial athlete before initializing the expensive 3D scene.
 	var error_revision := online.save_error_revision if is_instance_valid(online) else 0
 	if is_new and not candidate.save_game():

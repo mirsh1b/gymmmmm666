@@ -51,7 +51,7 @@ func _run() -> void:
 	var camera := Camera3D.new()
 	stage.add_child(camera)
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
-	camera.size=2.06
+	camera.size=2.20
 	camera.position=Vector3(1.55,1.42,-4.0)
 	camera.look_at(Vector3(0,0.90,0))
 	camera.current=true
@@ -69,6 +69,7 @@ func _run() -> void:
 		athlete.anatomical_model.set_hairstyle(int(p.hair))
 		athlete.anatomical_model.set_outfit(Cosmetics.npc_outfit(p))
 		athlete.idle_clock=0.0
+		athlete.set_height_cm(p.get("height_cm",178))
 		athlete.walk(0.0,0.0,p.growth)
 		await process_frame
 		await RenderingServer.frame_post_draw
@@ -78,8 +79,8 @@ func _run() -> void:
 			quit(1)
 			return
 		camera.size=0.36
-		camera.position=Vector3(0.19,1.68,-1.0)
-		camera.look_at(Vector3(0,1.66,-0.05))
+		camera.position=athlete.to_global(Vector3(0.19,1.68,-1.0))
+		camera.look_at(athlete.to_global(Vector3(0,1.66,-0.05)))
 		await process_frame
 		await RenderingServer.frame_post_draw
 		var face_image: Image=root.get_texture().get_image()
@@ -87,10 +88,10 @@ func _run() -> void:
 			push_error("Cannot capture face %d"%i)
 			quit(1)
 			return
-		camera.size=2.06
+		camera.size=2.20
 		camera.position=Vector3(1.55,1.42,-4.0)
 		camera.look_at(Vector3(0,0.90,0))
-		metadata.append({"slot":i,"name":p.name,"role":p.get("role",Train.STYLES[int(p.style)]),"mass":Train.mass(p),"growth":p.growth,"bio":Origins.biography(p)})
+		metadata.append({"slot":i,"name":p.name,"role":p.get("role",Train.STYLES[int(p.style)]),"mass":Train.mass(p),"height_cm":p.get("height_cm",178),"growth":p.growth,"bio":Origins.biography(p)})
 	var file:=FileAccess.open(output.path_join("roster.json"),FileAccess.WRITE)
 	if file==null:
 		quit(1)

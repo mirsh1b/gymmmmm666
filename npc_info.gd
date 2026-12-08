@@ -63,7 +63,7 @@ func render(data: Dictionary,watching: bool) -> void:
 	var p: Dictionary=data.profile
 	var s: Array=data.state
 	heading.text="%s · %.1f кг" % [Origins.display_name(p),Train.mass(p)]
-	activity.text=str(p.get("role",Train.STYLES[int(p.style)]))+"\n"+Dialogue.activity(s)+"\nСтиль боя: "+FightPersonalities.title(p,int(data.get("id",-1)))
+	activity.text=str(p.get("role",Train.STYLES[int(p.style)]))+" · %d см\n"%int(p.get("height_cm",178))+Dialogue.activity(s)+"\nСтиль боя: "+FightPersonalities.title(p,int(data.get("id",-1)))
 	for i in range(6):
 		rows[i].text="%s %d/%d · %.0f%%" % [Dialogue.MUSCLES[i],roundi(float(p.strength[i])),roundi(float(p.endurance[i])),float(p.growth[i])*100.0]
 		bars[i].value=float(p.fatigue[i])
