@@ -288,6 +288,28 @@ def clean_motion(value: object) -> dict:
         result["physique"]=value["physique"]
     return result
 
+def valid_gang(g):
+    if not isinstance(g,dict) or set(g)!={"control","members","leaders","next","serial","kind","left","zone","ids","scores","line","request","request_team"}:
+        return False
+    if not isinstance(g["control"],list) or len(g["control"])!=3 or not all(number(v,-100,100) for v in g["control"]):
+        return False
+    members=g["members"]
+    if not isinstance(members,dict) or not set(members)<= {"solo","host","guest"}:
+        return False
+    for m in members.values():
+        if not isinstance(m,dict) or set(m)!={"team","rep","sessions","wins"} or not number(m["team"],0,1) or int(m["team"])!=m["team"] or not number(m["rep"],0,100) or not all(number(m[k],0,100000) and int(m[k])==m[k] for k in ("sessions","wins")):
+            return False
+    leaders=g["leaders"]
+    if not isinstance(leaders,list) or len(leaders)!=2 or any(not isinstance(r,str) or (r and (r not in members or members[r]["team"]!=i)) for i,r in enumerate(leaders)):
+        return False
+    if g["kind"] not in ("","training","contest") or g["request"] not in ("","training","contest") or not number(g["next"],0,600) or not number(g["left"],0,600) or not number(g["serial"],0,1e9) or not number(g["zone"],0,2) or int(g["zone"])!=g["zone"] or not number(g["request_team"],-1,1) or int(g["request_team"])!=g["request_team"] or not isinstance(g["line"],str) or len(g["line"])>220:
+        return False
+    ids,scores=g["ids"],g["scores"]
+    if not isinstance(ids,list) or not isinstance(scores,list) or len(ids)>4 or len(scores)>2 or not all(number(i,0,NPC_COUNT-1) and int(i)==i for i in ids) or len(set(ids))!=len(ids) or not all(number(v,-1,1) and int(v)==v for v in scores):
+        return False
+    return (len(ids)==4 and len(scores)==2) if g["kind"]=="contest" else not ids and not scores
+
+
 def valid_checkpoint(value: object, legacy: bool = False) -> bool:
     # Full simulation checkpoint: path, timers, earned work and current set.
     # Only accept finite JSON and the expected vector/phase structure.
@@ -335,6 +357,9 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
             if key in life and not number(life[key],lo,hi):
                 return False
         if life.get("look_role","") not in ("","solo","host","guest") or not isinstance(life.get("last_kind",""),str) or len(life.get("last_kind",""))>32:
+            return False
+        gang=a.get("gang_state")
+        if gang is not None and not valid_gang(gang):
             return False
         event=a.get("district_event")
         if event is not None:
@@ -718,7 +743,7 @@ class World:
                         state=self.states.get(role)
                         fields=[data.get(k) for k in ("id","ex","kg","grip","value")]
                         now=time.monotonic()
-                        if now-last_social>=0.5 and event_kind in ("hello","record","fall") and state and all(number(v,lo,hi) for v,(lo,hi) in zip(fields,((-1,NPC_COUNT-1),(0,21),(0,300),(0,2),(0,1e7)))) and all(int(fields[i])==fields[i] for i in (0,1,3)):
+                        if now-last_social>=0.5 and event_kind in ("hello","record","fall","gang_join","gang_leave","gang_lead","gang_train","gang_contest") and state and all(number(v,lo,hi) for v,(lo,hi) in zip(fields,((-1,NPC_COUNT-1),(0,21),(0,300),(0,2),(0,1e7)))) and all(int(fields[i])==fields[i] for i in (0,1,3)):
                             last_social=now
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:

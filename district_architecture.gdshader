@@ -58,6 +58,11 @@ void fragment() {
 		rough=0.24;
 		EMISSION=base*night*2.3;
 		relief=0.0;
+	} else if(surface_kind==6) {
+		// Polished dark wall panels, reflected by the native environment.
+		metal=0.76;
+		rough=0.16;
+		relief=0.0;
 	} else if(surface_kind==5) {
 		// Rubber upholstery and vinyl with small pebbled grain.
 		base*=0.85+0.30*grain;
@@ -67,7 +72,7 @@ void fragment() {
 		float grime=smoothstep(0.58,0.83,noise2(uv*vec2(3.0,0.35)));
 		base*=1.0-0.21*grime;
 	}
-	if(surface_kind!=3 && surface_kind!=4 && surface_kind!=5) {
+	if(surface_kind!=3 && surface_kind!=4 && surface_kind!=5 && surface_kind!=6) {
 		base*=mix(1.0,0.76,wetness*0.75);
 		rough=mix(rough,0.46,wetness*0.6);
 	}

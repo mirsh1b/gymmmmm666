@@ -5,6 +5,7 @@ const Relations=preload("res://arena_relationships.gd")
 const Life=preload("res://npc_life.gd")
 const Conflict=preload("res://npc_conflict.gd")
 const Events=preload("res://district_events.gd")
+const Gangs=preload("res://gang_system.gd")
 const Bout=preload("res://arena_bout.gd")
 const Athlete=preload("res://athlete.gd")
 const Cosmetics=preload("res://cosmetic_catalog.gd")
@@ -227,7 +228,7 @@ func schedule() -> void:
 				begin_npc(slot,pair,"cup")
 			return
 		return
-	if not automatic or not game.npc_crowd.authority or Events.cup_active(game.npc_crowd):
+	if not automatic or not game.npc_crowd.authority or Events.cup_active(game.npc_crowd) or Gangs.active(game.npc_crowd):
 		return
 	var pool:=npc_candidates()
 	if pool.size()<2:
@@ -333,6 +334,7 @@ func record_bout(b: Bout) -> void:
 			relation.grudge=clampf(float(relation.get("grudge",0.0))+(-8.0 if int(id)==b.winner else 3.0),0.0,100.0)
 			crowd.say(int(id),"Ладно, всё, разобрались." if int(id)==b.winner else "Ещё увидимся.",4.0)
 	Events.record_arena(crowd,b.ids,b.winner)
+	Gangs.record_bout(crowd,b.ids,b.winner)
 	for id in b.ids:
 		crowd.agents[int(id)].arena_cooldown=75.0+float(int(id)%5)*8.0
 	crowd.persist()

@@ -11,6 +11,7 @@ var nodes: Array[MultiMeshInstance3D]=[]
 var materials: Array[ShaderMaterial]=[]
 var lights: Array[SpotLight3D]=[]
 var signs: Array[Label3D]=[]
+var leaf_nodes: Array[MultiMeshInstance3D]=[]
 var count:=0
 var quality: int=-1
 var last_weather: int=-1
@@ -53,6 +54,7 @@ func fixture(pos: Vector3,tint: Color,energy: float) -> void:
 	lamp.rotation_degrees.x=-90.0
 	lamp.light_color=tint
 	lamp.light_energy=energy
+	lamp.set_meta("base_energy",energy)
 	lamp.spot_range=8.0
 	lamp.spot_angle=55.0
 	lamp.spot_attenuation=1.3
@@ -102,7 +104,7 @@ func gym() -> void:
 	for x in [-6.19,6.19]:
 		var side:=signf(x)
 		for z in [-14.5,-11.5,-8.5]:
-			piece(Vector3(x,1.52,z),Vector3(0.055,1.3,1.9),Color("#7e929b"),3)
+			piece(Vector3(x,1.52,z),Vector3(0.055,1.3,1.9),Color("#7e929b"),6)
 			for zz in [-0.96,0.96]:
 				piece(Vector3(x-side*0.035,1.52,z+zz),Vector3(0.06,1.39,0.06),STEEL,2)
 			for y in [0.85,2.19]:
@@ -161,6 +163,44 @@ func park_detail() -> void:
 		for x in [-23.56,-20.44]:
 			piece(Vector3(x,0.023,float(z)+0.5),Vector3(0.10,0.014,0.95),PLASTER,0)
 
+func street_detail() -> void:
+	# Flat asphalt details and plaza paving. No new obstacles or collision.
+	for z in [-19.0,38.2,57.5]:
+		for x in [-22.0,0.0,23.0]:
+			for stripe in range(7):
+				piece(Vector3(x-1.4+float(stripe)*0.46,0.038,z),Vector3(0.23,0.008,2.8),Color("#c1bba8"),0)
+	for x in [-35.5,35.5]:
+		for z in range(-26,57,9):
+			var drain:=Vector3(x+1.35,0.037,float(z))
+			piece(drain,Vector3(0.40,0.01,0.55),BLACK,2)
+			for j in range(5):
+				piece(drain+Vector3(0,0.008,-0.2+0.1*float(j)),Vector3(0.36,0.007,0.025),STEEL,2)
+	for x in range(-8,9):
+		piece(Vector3(float(x),0.027,27),Vector3(0.012,0.006,18.3),Color("#797366"))
+	for z in range(19,36):
+		piece(Vector3(0,0.028,float(z)),Vector3(17.5,0.006,0.012),Color("#797366"))
+	# Fallen leaves stay low enough that they never alter the walk surface.
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=51531
+	for x in [-31.0,-13.0]:
+		for z in [20.0,32.0]:
+			for i in range(80):
+				var angle:=rng.randf_range(0,TAU)
+				var radius:=rng.randf_range(0.45,2.2)
+				var p:=Vector3(x+cos(angle)*radius,0.031,z+sin(angle)*radius)
+				var tint:=Color("#ad763b").lerp(Color("#70552e"),rng.randf())
+				piece(p,Vector3(0.075,0.007,0.13),tint,7,angle,true)
+
+func ring_detail() -> void:
+	for center in [Vector3(23,0,25),Vector3(0,0,44.5),Vector3(0,0,51.5)]:
+		var half:=3.0 if center.x>0 else 3.2
+		for side in [-1,1]:
+			for end in [-1,1]:
+				var corner:=center+Vector3(float(side)*half,0.88,float(end)*half)
+				piece(corner,Vector3(0.21,0.92,0.21),Color("#953f38") if side<0 else Color("#385c83"),5)
+			piece(center+Vector3(float(side)*2.65,0.041,0),Vector3(0.045,0.008,5.3),LIGHT)
+			piece(center+Vector3(0,0.041,float(side)*2.65),Vector3(5.3,0.008,0.045),LIGHT)
+
 func gang() -> void:
 	for x in [-22.0,22.0]:
 		var tint:=Color("#985f42") if x<0 else Color("#4c7187")
@@ -182,6 +222,8 @@ func build() -> void:
 	boxing()
 	park_detail()
 	gang()
+	street_detail()
+	ring_detail()
 	for x in [-5.7,5.7]:
 		for z in [43.0,53.0]:
 			# Additional light mounted on the existing lamp head.
@@ -217,6 +259,8 @@ func flush() -> void:
 		node.multimesh=mm
 		add_child(node)
 		nodes.append(node)
+		if parts[0]=="7":
+			leaf_nodes.append(node)
 	batches.clear()
 
 func update_visuals(value: int,mode: int,night: float) -> void:
@@ -228,8 +272,10 @@ func update_visuals(value: int,mode: int,night: float) -> void:
 	if mode!=last_weather or absf(night-last_night)>0.008:
 		last_weather=mode
 		last_night=night
+		for node in leaf_nodes:
+			node.visible=mode!=2
 		for mat in materials:
 			mat.set_shader_parameter("wetness",1.0 if mode==1 else 0.0)
 			mat.set_shader_parameter("night",night)
 		for lamp in lights:
-			lamp.light_energy=0.3+night*1.6
+			lamp.light_energy=float(lamp.get_meta("base_energy",1.0))*(0.25+night*0.85)

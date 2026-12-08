@@ -8,6 +8,7 @@ const Social = preload("res://npc_social.gd")
 const Life = preload("res://npc_life.gd")
 const FaceDamage = preload("res://face_damage.gd")
 const Events = preload("res://district_events.gd")
+const Gangs = preload("res://gang_system.gd")
 var event_banner: Label
 var human_points: Dictionary = {}
 var notice_clock := 0.0
@@ -279,6 +280,12 @@ func say(i: int,words: String,duration: float=4.5) -> void:
 
 func event_for(role: String,kind: String,point: Vector3,id: int=-1,ex: int=0,kg: float=0.0,grip: int=0,value: float=0.0) -> void:
 	if not authority:
+		return
+	if kind.begins_with("gang_"):
+		var reply:=Gangs.action(self,role,kind,id,point)
+		if not reply.is_empty():
+			say(id,reply.left(180),8.0)
+			persist()
 		return
 	var nearest: int=-1
 	var distance: float=5.0
@@ -1436,7 +1443,8 @@ func refresh_event_banner() -> void:
 		var cp: Array=owner_game.online_connection.npc_checkpoint
 		if cp.size()==COUNT:
 			e=cp[0].get("district_event",{})
-	event_banner.text=Events.banner(e)
+	var gang_line:=Gangs.banner(Gangs.view(self))
+	event_banner.text=gang_line if not gang_line.is_empty() else Events.banner(e)
 	event_banner.visible=not event_banner.text.is_empty() and not owner_game.modal_ui_open() and not owner_game.combat.active
 
 func step(dt: float, humans: Array) -> void:
@@ -1506,7 +1514,9 @@ func step(dt: float, humans: Array) -> void:
 				event_for(str(event.role),str(event.kind),decode_vector(pos),int(event.id),int(event.ex),float(event.kg),int(event.grip),float(event.value))
 		owner_game.online_connection.npc_social_events.clear()
 	collect_humans()
-	Events.tick(self,minf(dt,0.20))
+	Gangs.tick(self,minf(dt,0.20))
+	if not Gangs.active(self):
+		Events.tick(self,minf(dt,0.20))
 	for role in player_notice:
 		player_notice[role]=maxf(0.0,float(player_notice[role])-dt)
 	notice_clock+=dt
@@ -1571,7 +1581,7 @@ func conversation_data(id: int) -> Dictionary:
 		if j>=0 and j<roster.size() and j!=id:
 			contacts.append({"name":Origins.display_name(roster[j],j),"meetings":int(memory[key]),"arena":roster[id].get("arena_relations",{}).get(str(j),{})})
 	contacts.sort_custom(func(x,y): return x.meetings>y.meetings)
-	return {"id":id,"profile":roster[id],"state":state,"social":a,"relation":Social.relationship(roster[id],role_key()),"goal":Social.goal_text(roster[id]),"contacts":contacts}
+	return {"gang_status":Gangs.description(Gangs.view(self),roster,role_key(),id),"id":id,"profile":roster[id],"state":state,"social":a,"relation":Social.relationship(roster[id],role_key()),"goal":Social.goal_text(roster[id]),"contacts":contacts}
 
 func can_converse(id: int,point: Vector3,radius: float=2.4) -> bool:
 	return not conversation_data(id).is_empty() and actors[id].position.distance_to(point)<=radius
@@ -1692,6 +1702,7 @@ func submit_world_duel(ex: int,kg: float,grip: int,reps: int,hold: float) -> boo
 	world_duel.player_score=score(ex,reps,hold)
 	world_duel.phase="done"
 	var result: String="draw" if is_equal_approx(float(world_duel.player_score),float(world_duel.npc_score)) else ("win" if float(world_duel.player_score)>float(world_duel.npc_score) else "loss")
+	Gangs.award(self,str(world_duel.get("role",role_key())),int(world_duel.id),bool(world_duel.get("shared",false)),result,float(world_duel.player_score))
 	say(int(world_duel.id),Social.apply_event(profiles[int(world_duel.id)],str(world_duel.get("role",role_key())),"shared" if bool(world_duel.get("shared",false)) else result))
 	return true
 
