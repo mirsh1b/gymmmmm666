@@ -89,6 +89,7 @@ func _process(dt: float) -> void:
 func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, direct: bool = false) -> void:
 	npc=true
 	local_npc=direct
+	actor.set_bench_stack(null,float(value[9]))
 	set_snapshot(value,"npc")
 	var activity := ""
 	if int(value[11])==1:

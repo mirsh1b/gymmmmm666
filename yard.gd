@@ -5,6 +5,9 @@ const WorkoutPark = preload("res://workout_park.gd")
 var park: WorkoutPark
 const Stations = preload("res://station_layout.gd")
 var rack_bars: Array[Node3D] = []
+const PlateLoad = preload("res://plate_load.gd")
+var rack_plates: Array = []
+var rack_stacks: Array = []
 
 var camera: Camera3D
 var yaw := 0.62
@@ -133,22 +136,25 @@ func build_equipment_row(offset: Vector3, row: int) -> void:
 	var rod_mesh := CylinderMesh.new()
 	rod_mesh.top_radius = 0.016
 	rod_mesh.bottom_radius = 0.016
-	rod_mesh.height = 2.15
+	rod_mesh.height = PlateLoad.BAR_LENGTH
 	rod.mesh = rod_mesh
 	rod.rotation_degrees.z = 90
 	rod.material_override = material(Color("#cbd2d5"))
 	bar_rack.add_child(rod)
-	for sign_value in [-1, 1]:
-		var plate := MeshInstance3D.new()
-		var cylinder := CylinderMesh.new()
-		cylinder.top_radius = 0.20
-		cylinder.bottom_radius = 0.20
-		cylinder.height = 0.09
-		plate.mesh = cylinder
-		plate.rotation_degrees.z = 90
-		plate.position.x = sign_value * 0.94
-		plate.material_override = material(Color("#30383d"))
-		bar_rack.add_child(plate)
+	var stack_nodes: Array = []
+	for side in range(2):
+		for n in range(PlateLoad.MAX_PAIRS):
+			var plate := MeshInstance3D.new()
+			var cylinder := CylinderMesh.new()
+			cylinder.radial_segments=32
+			plate.mesh=cylinder
+			plate.rotation_degrees.z=90
+			plate.material_override=material(Color("#30383d"))
+			bar_rack.add_child(plate)
+			stack_nodes.append(plate)
+	rack_plates.append(stack_nodes)
+	rack_stacks.append([])
+	set_rack_stack(row,PlateLoad.for_weight(50.0))
 	station_label("ТУРНИК %d" % (row+1), offset + Vector3(0, 3.02, 0))
 	station_label("БРУСЬЯ %d" % (row+1), offset + Vector3(2.75, 1.85, 0))
 	station_label("ЖИМ ЛЁЖА %d" % (row+1), bench + Vector3(0, 1.95, -0.4))
@@ -235,6 +241,14 @@ func station_label(value: String, p: Vector3) -> void:
 	add_child(l)
 	l.position = p
 
+func set_rack_stack(row: int,stack: Array) -> void:
+	if row<0 or row>=rack_plates.size() or not PlateLoad.valid(stack):
+		return
+	if rack_stacks[row]==stack:
+		return
+	rack_stacks[row]=stack.duplicate()
+	PlateLoad.layout(rack_plates[row],stack)
+
 func set_bench_active(value: bool) -> void:
 	rack_bar.visible = not value
 
@@ -289,7 +303,9 @@ func decorate_yard() -> void:
 		tube(Vector3(x,0.42,-1.0),Vector3(x,0.42,0.5),0.03,Color("#d4ad65"))
 	box_at(Vector3(-5.2,0.05,2.7),Vector3(0.9,0.1,0.5),steel)
 	for i in range(5):
-		tube(Vector3(-5.5+i*0.14,0.22,2.7),Vector3(-5.43+i*0.14,0.22,2.7),0.19,Color("#343940") if i%2==0 else Color("#405e83"))
+		var index := 2+i
+		var radius := float(PlateLoad.RADII[index])
+		tube(Vector3(-5.5+i*0.14,radius+0.05,2.7),Vector3(-5.43+i*0.14,radius+0.05,2.7),radius,Color(PlateLoad.COLORS[index]))
 	tube(Vector3(-4.6,0.04,2.9),Vector3(-4.6,0.25,2.9),0.035,Color("#669eab"))
 	# Planters, clusters of shrubs and additional greenery outside paths.
 	for x in [-6.7,6.7]:

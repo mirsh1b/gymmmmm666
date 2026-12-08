@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import World
+from host import World, clean_plates
 
 BUILD = "a" * 40
 
@@ -20,6 +20,15 @@ async def until(ws, kind):
         if data.get("type") == kind:
             return data
     raise AssertionError(f"Missing message: {kind}")
+
+
+class PlateTest(unittest.TestCase):
+    def test_symmetric_load(self):
+        self.assertEqual(clean_plates([10, 5], 50), [10, 5])
+        self.assertEqual(clean_plates([], 20), [])
+        self.assertIsNone(clean_plates([10, 5], 60))
+        self.assertIsNone(clean_plates([5]*6, 80))
+        self.assertIsNone(clean_plates([True], 22))
 
 
 class CoopTest(unittest.IsolatedAsyncioTestCase):
@@ -66,6 +75,10 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         state[0], state[2] = 12.5, -9.5
         await host.send_json({"type":"state","state":state})
         self.assertEqual((await until(guest, "state"))["state"], state)
+        await asyncio.sleep(.06)
+        state[5], state[9] = 6, 50
+        await host.send_json({"type":"state","state":state,"plates":[10,5]})
+        self.assertEqual((await until(guest,"state"))["plates"],[10,5])
         await host.send_json({"type":"save","slot":0,"data":sample(45),"op":1})
         await until(host,"saved")
         await guest.send_json({"type":"save","slot":0,"data":sample(32),"op":2})
