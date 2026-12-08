@@ -5,7 +5,7 @@ const SETTINGS="user://visual_settings.cfg"
 const FPS=[0,60,120,144,165,240]
 const FIXED_RESOLUTION=Vector2i(1920,1080)
 # Keep index 0 as Full HD so existing desktop preferences remain compatible.
-const RESOLUTIONS=[FIXED_RESOLUTION,Vector2i(1024,576),Vector2i(1280,720),Vector2i(1366,768),Vector2i(1600,900),Vector2i(2560,1440),Vector2i(3840,2160)]
+const RESOLUTIONS=[FIXED_RESOLUTION,Vector2i(1280,960)]
 const UI_SCALE=0.85
 const SENSITIVITY=[0.45,0.70,1.0,1.35,1.8,2.4]
 const FOV=[48.0,52.0,60.0,68.0,76.0]
