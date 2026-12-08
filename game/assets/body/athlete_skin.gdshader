@@ -556,8 +556,8 @@ void fragment() {
 			float arm_lines=pow(0.5+0.5*cos(arm_phase),5.0)*arm_fibre*(1.0-smoothstep(0.35,1.2,fwidth(arm_phase)));
 			float lat_lines=pow(0.5+0.5*cos(lat_phase),5.0)*back_fibre*(1.0-smoothstep(0.35,1.2,fwidth(lat_phase)));
 			float striation=clamp(chest_lines+del_lines*0.65+arm_lines*0.42+lat_lines*0.50,0.0,1.0)*elite*leanness*pow(1.0-smoothstep(10.0,22.0,body_fat),1.3)*(0.40+0.60*skin_strain);
-			height_field-=striation*0.00085;
-			skin*=1.0-striation*0.028;
+			height_field-=striation*0.00042;
+			skin*=1.0-striation*0.014;
 		}
 		if (veins_enabled) {
 			vec3 q = vec3(x,y,z);
@@ -646,7 +646,7 @@ void fragment() {
 	METALLIC=0.0;
 	// Sebum-rich T zone is more reflective; joints/limbs stay matte.
 	float oil_zone=clamp(nose*0.85+forehead*0.65+shoulders*0.36,0.0,1.0);
-	ROUGHNESS = clamp(surface_data.r+0.07*folds-0.11*oil_zone-0.035*visible_pump-0.025*skin_strain,0.43,0.87);
+	ROUGHNESS = clamp(surface_data.r+0.11*folds-0.08*oil_zone-0.025*visible_pump-0.015*skin_strain,0.50,0.90);
 	// Micro-AO affects indirect light only, not painted-in shadows.
 	AO=mix(1.0,surface_data.g,detail_level>0?0.55:0.0);
 	AO_LIGHT_AFFECT=0.0;
@@ -654,15 +654,15 @@ void fragment() {
 	ROUGHNESS=mix(ROUGHNESS,0.42,injury_wet*0.55);
 	float wet_zone=clamp(0.24+0.52*region_bell(y,1.36,0.30)+0.40*forehead+0.20*shoulders,0.0,1.0);
 	float wetness=clamp(sweat*wet_zone*(0.88+0.24*surface_data.r),0.0,1.0);
-	ROUGHNESS=mix(ROUGHNESS,0.32,wetness*0.62);
+	ROUGHNESS=mix(ROUGHNESS,0.38,wetness*0.58);
 	// Sweat forms a separate dielectric clearcoat and tiny irregular droplets.
 	float drop_cell=sin((p.x+p.z*0.43)*480.0)*sin(p.y*370.0+sin(p.x*97.0));
 	float drop=smoothstep(0.88,0.99,drop_cell)*wetness;
-	ROUGHNESS=mix(ROUGHNESS,0.22,drop*0.65);
+	ROUGHNESS=mix(ROUGHNESS,0.29,drop*0.55);
 	// Dielectric skin (IOR near 1.4) with a thin water film when sweating.
-	SPECULAR = 0.40+0.04*oil_zone+0.045*wetness;
-	CLEARCOAT=wetness*0.18+drop*0.23;
-	CLEARCOAT_ROUGHNESS=0.34;
+	SPECULAR = 0.34+0.03*oil_zone+0.035*wetness;
+	CLEARCOAT=wetness*0.12+drop*0.18;
+	CLEARCOAT_ROUGHNESS=0.42;
 	#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	// Real Forward+ skin scattering. Thickness is regional, modulated by
 	// the material map, not simply tied to muscle size or brightness.
