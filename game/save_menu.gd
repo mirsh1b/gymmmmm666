@@ -258,7 +258,7 @@ func open_connection() -> void:
 	if cards.process_mode==Node.PROCESS_MODE_DISABLED:
 		return
 	if is_instance_valid(connection_dialog):
-		connection_dialog.popup_centered(Vector2i(640,180))
+		connection_dialog.popup_centered(Vector2i(640,280))
 		return
 	connection_dialog=ConfirmationDialog.new()
 	connection_dialog.title="Кооператив · нативный ПК"
@@ -266,18 +266,20 @@ func open_connection() -> void:
 	connection_dialog.cancel_button_text="Отмена"
 	var content:=VBoxContainer.new()
 	connection_dialog.add_child(content)
-	text_label(content,"Вставь приватное приглашение от хозяина (в том числе Radmin VPN). Оба компьютера должны быть в одной VPN или локальной сети. Сохранения остаются на сервере.",14)
+	text_label(content,"Вставь приглашение от хозяина.\nОба компьютера должны быть в одной сети Radmin VPN.\nСохранения остаются на сервере.",14).autowrap_mode=TextServer.AUTOWRAP_OFF
 	connection_link=LineEdit.new()
 	connection_link.placeholder_text="http://26.x.x.x:8765/#key=..."
 	connection_link.secret=true
 	content.add_child(connection_link)
+	action(content,"Подключиться",func(): connection_dialog.hide(); connection_dialog.confirmed.emit(),true)
+	connection_link.text_submitted.connect(func(_value: String): connection_dialog.hide(); connection_dialog.confirmed.emit())
 	connection_dialog.confirmed.connect(func():
 		var value:String=connection_link.text
 		connection_link.clear()
 		connect_requested.emit(value))
 	connection_dialog.canceled.connect(func(): connection_link.clear())
 	add_child(connection_dialog)
-	connection_dialog.popup_centered(Vector2i(640,180))
+	connection_dialog.popup_centered(Vector2i(640,280))
 
 func copy_invitation() -> void:
 	if not guest_invitation.is_empty():
@@ -295,7 +297,7 @@ func open_host() -> void:
 	host_dialog.cancel_button_text="Отмена"
 	var content:=VBoxContainer.new()
 	host_dialog.add_child(content)
-	text_label(content,"Открой Radmin VPN и подключись к общей сети. Выбери свой IPv4 (обычно 26.x.x.x). Для обычной домашней сети выбери её адрес.",15)
+	text_label(content,"Подключись к общей сети Radmin VPN.\nВыбери свой IPv4 (обычно 26.x.x.x).",15).autowrap_mode=TextServer.AUTOWRAP_OFF
 	host_address=OptionButton.new()
 	for address in LocalHost.addresses():
 		host_address.add_item(address+(" · Radmin VPN" if address.begins_with("26.") else (" · только этот ПК" if address=="127.0.0.1" else " · LAN / VPN")))
@@ -307,7 +309,9 @@ func open_host() -> void:
 	host_port.max_value=65535
 	host_port.value=LocalHost.PORT
 	content.add_child(host_port)
-	text_label(content,"Один сервер, два приватных профиля. При запросе Windows разреши DvorServer.exe только для нужной сети. Не открывай порт в Интернет.",14,"#aaaaaa")
+	var launch:=action(content,"Запустить сервер",func(): host_dialog.hide(); host_dialog.confirmed.emit(),true)
+	text_label(content,"Разреши DvorServer.exe только для нужной сети.\nНе открывай порт в Интернет.",14,"#aaaaaa").autowrap_mode=TextServer.AUTOWRAP_OFF
 	host_dialog.confirmed.connect(func(): host_requested.emit(str(host_address.get_item_metadata(host_address.selected)),int(host_port.value)))
 	add_child(host_dialog)
 	host_dialog.popup_centered(Vector2i(640,320))
+	launch.grab_focus()
