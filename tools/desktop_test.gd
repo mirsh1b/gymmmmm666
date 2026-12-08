@@ -31,8 +31,11 @@ func _run() -> void:
 		check(Invite.parse_link(link).is_empty(),"Reject unsafe or malformed invitation")
 	var panel:=SettingsPanel.new()
 	root.add_child(panel)
-	check(panel.fields.size()==8 and panel.fields.has("hud_text"),"All native controls exist")
-	check(PC.clean({"hud_text":99}).hud_text==2 and PC.clean({}).hud_text==1,"HUD text preference clamps and migrates")
+	check(panel.fields.size()==6 and not panel.fields.has("hud_text") and not panel.fields.has("resolution"),"Fixed display controls are not selectable")
+	check(PC.clean({"hud_text":99,"resolution":4}).hud_text==0 and PC.clean({"resolution":4}).resolution==0,"Old display preferences migrate to fixed settings")
+	check(PC.FIXED_RESOLUTION==Vector2i(1920,1080) and is_equal_approx(PC.UI_SCALE,0.85),"Fixed desktop display contract")
+	check(int(ProjectSettings.get_setting("display/window/size/viewport_width"))==1920 and int(ProjectSettings.get_setting("display/window/size/viewport_height"))==1080,"Full HD project canvas")
+	check(is_equal_approx(float(ProjectSettings.get_setting("display/window/stretch/scale")),0.85),"Global UI scale")
 	panel.queue_free()
 	await process_frame
 	print("PC settings and invitations failures=",failures)

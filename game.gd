@@ -199,7 +199,7 @@ var readiness_timing_bar: ProgressBar
 var bottom_panel: Control
 var hud_tools: Control
 var hud_visual_row: HFlowContainer
-var hud_text_index: int = 1
+var hud_text_index: int = 0
 var gait_preview_button: Button
 var hud_root: Control
 var hud_top: VBoxContainer
@@ -2443,7 +2443,7 @@ func add_graphics_option(parent: VBoxContainer, title: String, key: String, item
 	choice.item_selected.connect(change_graphics_option.bind(key))
 
 func apply_desktop_settings(values: Dictionary) -> void:
-	hud_text_index=int(values.get("hud_text",1))
+	hud_text_index=0
 	apply_hud_text_scale()
 	if not is_instance_valid(yard):
 		return
@@ -2457,7 +2457,9 @@ func apply_desktop_settings(values: Dictionary) -> void:
 func apply_hud_text_scale() -> void:
 	if not is_instance_valid(hud_root):
 		return
-	var factor: float=float(PCSettings.HUD_TEXT[clampi(hud_text_index,0,PCSettings.HUD_TEXT.size()-1)])
+	# The entire canvas is already scaled to 85% in project.godot.
+	# Do not multiply individual HUD font sizes a second time.
+	var factor: float=1.0
 	for item in [left_panel,right_panel,readiness_panel,bottom_panel,hud_tools,duel_panel,record_popup,invitation_panel,npc_info]:
 		if is_instance_valid(item):
 			UI.scale_text(item,factor)
