@@ -30,6 +30,7 @@ func _run() -> void:
 		quit(1)
 		return
 	w.set_quality(3)
+	w.set_graphics_option("cinematic",0) # CI uses software Vulkan
 	# Keep the software renderer's workload bounded while testing all passes.
 	w.set_graphics_option("scale",2)
 	yard.camera.position=Vector3(4.5,2.4,5.5)

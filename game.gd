@@ -2183,7 +2183,8 @@ func sync_graphics_ui() -> void:
 			"cinematic": selected = int(w.cinematic)
 			"display": selected = int(DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN)
 			"vsync": selected = int(DisplayServer.window_get_vsync_mode()!=DisplayServer.VSYNC_DISABLED)
-			"fps": selected = [0,60,120,144,240].find(Engine.max_fps)
+			"fps":
+				selected = [0,60,120,144,240].find(Engine.max_fps)
 				if selected<0: selected=0
 		(graphics_options[key] as OptionButton).select(selected)
 	graphics_info.text = "Рендер: "+("Forward+ · ПК" if w.native_advanced else "Compatibility · резерв / веб") + " · %d%% 3D · %d FPS" % [roundi(float(w.SCALE_VALUES[w.scale_index])*100.0),Engine.get_frames_per_second()]
@@ -2349,6 +2350,7 @@ func change_graphics_option(value: int, key: String) -> void:
 			"vsync": DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if value==1 else DisplayServer.VSYNC_DISABLED)
 			"fps": Engine.max_fps=[0,60,120,144,240][clampi(value,0,4)]
 		sync_graphics_ui()
+		save_visual_preferences()
 		return
 	yard.weather.set_graphics_option(key,value)
 	sync_graphics_ui()

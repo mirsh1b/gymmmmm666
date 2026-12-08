@@ -63,7 +63,10 @@ func build_desktop_launcher() -> void:
 	desktop_solo=Button.new()
 	desktop_solo.text="Одиночная игра"
 	box.add_child(desktop_solo)
-	desktop_solo.pressed.connect(func(): desktop_panel.hide(); build_menu())
+	desktop_solo.pressed.connect(func():
+		desktop_panel.hide()
+		build_menu()
+	)
 	invitation=LineEdit.new()
 	invitation.placeholder_text="Вставь приватную ссылку HOST / GUEST"
 	invitation.secret=true

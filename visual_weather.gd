@@ -140,6 +140,10 @@ func load_preferences() -> void:
 			effects_quality = clampi(int(cfg.get_value("graphics","effects",effects_quality)),0,3)
 			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,5 if native_advanced else 3)
 			show_veins = bool(cfg.get_value("graphics","veins",show_veins))
+	if not OS.has_feature("web") and DisplayServer.get_name()!="headless" and cfg.has_section("display"):
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if bool(cfg.get_value("display","fullscreen",false)) else DisplayServer.WINDOW_MODE_WINDOWED)
+		DisplayServer.window_set_vsync_mode(clampi(int(cfg.get_value("display","vsync",1)),0,3) as DisplayServer.VSyncMode)
+		Engine.max_fps=clampi(int(cfg.get_value("display","fps",0)),0,240)
 	apply_visuals()
 
 func save_preferences() -> Error:
@@ -156,6 +160,10 @@ func save_preferences() -> Error:
 	cfg.set_value("graphics","effects",effects_quality)
 	cfg.set_value("graphics","scale",scale_index)
 	cfg.set_value("graphics","veins",show_veins)
+	if not OS.has_feature("web") and DisplayServer.get_name()!="headless":
+		cfg.set_value("display","fullscreen",DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN)
+		cfg.set_value("display","vsync",int(DisplayServer.window_get_vsync_mode()))
+		cfg.set_value("display","fps",Engine.max_fps)
 	return cfg.save(SETTINGS_PATH)
 
 func set_weather(value: int) -> void:
