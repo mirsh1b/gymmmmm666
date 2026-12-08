@@ -530,8 +530,13 @@ class World:
 
     async def broadcast(self, data: dict, skip: str = "", *, replaceable: bool = False) -> None:
         payload = compact_json(data)
-        await asyncio.gather(*(self.deliver(role, ws, payload, replaceable)
-                               for role, ws in list(self.peers.items()) if role != skip))
+        # Keep reliable control notifications inline, including disconnect cleanup.
+        targets = [(role, ws) for role, ws in list(self.peers.items()) if role != skip]
+        if replaceable:
+            await asyncio.gather(*(self.deliver(role, ws, payload, True) for role, ws in targets))
+        else:
+            for role, ws in targets:
+                await self.deliver(role, ws, payload)
 
     async def send_to(self, role: str, data: dict) -> None:
         ws = self.peers.get(role)
