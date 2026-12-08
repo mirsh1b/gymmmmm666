@@ -37,6 +37,9 @@ func _run() -> void:
 		check(started,"clear arena must exist")
 		if started:
 			check(g.combat.active and not g.hud_root.visible and g.combat.hud.visible,"combat HUD isolation")
+			var launch_speed: float=g.combat.move_actor(g.athlete,g.combat.opponent,Vector3.BACK,2.25,1.0/60.0)
+			check(launch_speed>0.0 and launch_speed<1.0,"Root accelerates rather than snapping to full speed")
+			g.athlete.set_meta("boxing_root_velocity",Vector3.ZERO)
 			check(g.athlete.get_meta("combat_ragdoll").driven and g.combat.opponent.get_meta("combat_ragdoll").driven,"Both fighters start with active physical bodies")
 			check(g.combat.network_position().is_equal_approx(old),"network position anchored")
 			check(g.combat.enemy_ai.style==int(g.combat.enemy_profile.style),"NPC style selected from profile")

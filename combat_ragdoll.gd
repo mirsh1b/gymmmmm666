@@ -303,3 +303,17 @@ static func fit_output(p: Dictionary,m) -> void:
 		var leg: PackedVector3Array=m.solve_limb(thigh,Vector3(p.ankles[i]),Vector3(p.knees[i])-thigh,m.bone_length(n+3),m.bone_length(n+4))
 		p.ankles[i]=leg[1]
 		p.knees[i]=leg[0]
+
+# Detect a body whose center of mass has moved beyond the current support
+# segment. Use both pelvis height and tilt; never fall merely for stepping.
+func lost_support() -> bool:
+	if points.size()!=15 or not driven:
+		return false
+	var body: Vector3=points[0].lerp(points[1],0.42)
+	var foot_a:=Vector2(points[13].x,points[13].z)
+	var foot_b:=Vector2(points[14].x,points[14].z)
+	var flat:=Vector2(body.x,body.z)
+	var delta:=foot_b-foot_a
+	var nearest:=foot_a+delta*clampf((flat-foot_a).dot(delta)/maxf(delta.length_squared(),0.0001),0.0,1.0)
+	var up: Vector3=(points[1]-points[0]).normalized()
+	return points[0].y<0.44 or (flat.distance_to(nearest)>0.26 and up.y<0.76)

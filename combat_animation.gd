@@ -389,9 +389,7 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 			var gait:=blend_gait({},stand.gait,smoothstep(0.80,1.0,t))
 			recovery.gait=gait
 		actor.motion_mode=-5
-		if rag!=null and rag.fallen and t>0.0:
-			recovery=rag.drive(actor,recovery,dt,lerpf(0.32,1.0,smoothstep(0.0,1.0,t)))
-		elif rag!=null and not rag.fallen and t>0.0:
+		if rag!=null and t>0.0:
 			recovery=rag.drive(actor,recovery,dt,lerpf(0.32,1.0,smoothstep(0.0,1.0,t)))
 		actor.draw_targets(recovery,muscles,-1,0,0.0)
 		actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)
