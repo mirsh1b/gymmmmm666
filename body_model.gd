@@ -25,7 +25,7 @@ var bone_indices: PackedInt32Array = PackedInt32Array()
 var bone_weights: PackedFloat32Array = PackedFloat32Array()
 var masks: Array[PackedFloat32Array] = []
 var tints: PackedColorArray = PackedColorArray()
-var material_slots: Array[StandardMaterial3D] = []
+var material_slots: Array[Material] = []
 var last_growth: Array = []
 var eye_nodes: Array[Node3D] = []
 var eye_centers: PackedVector3Array = PackedVector3Array()
@@ -139,12 +139,8 @@ func _ready() -> void:
 	body.skin = binds
 	body.skeleton = body.get_path_to(rig)
 	body.custom_aabb = AABB(Vector3(-2,-1,-2), Vector3(4,5,4))
-	var skin_mat: StandardMaterial3D = StandardMaterial3D.new()
-	skin_mat.albedo_color = Color.WHITE
-	skin_mat.vertex_color_use_as_albedo = true
-	skin_mat.roughness = 0.72
-	skin_mat.metallic_specular = 0.22
-	skin_mat.cull_mode = BaseMaterial3D.CULL_BACK
+	var skin_mat: ShaderMaterial = ShaderMaterial.new()
+	skin_mat.shader = preload("res://assets/body/athlete_skin.gdshader")
 	material_slots.append(skin_mat)
 	var cloth: StandardMaterial3D = StandardMaterial3D.new()
 	cloth.albedo_color = Color("#19232d")
@@ -300,6 +296,10 @@ func update_growth(g: Array) -> void:
 	vertices.resize(base_vertices.size())
 	var normals: PackedVector3Array = PackedVector3Array()
 	normals.resize(base_vertices.size())
+	var rest_uv: PackedVector2Array = PackedVector2Array()
+	var detail_uv: PackedVector2Array = PackedVector2Array()
+	rest_uv.resize(base_vertices.size())
+	detail_uv.resize(base_vertices.size())
 	for i in range(base_vertices.size()):
 		var p: Vector3 = base_vertices[i]
 		var mask: PackedFloat32Array = masks[i]
@@ -307,6 +307,8 @@ func update_growth(g: Array) -> void:
 		for k in range(6):
 			amount += mask[k]*clampf(float(g[k]),0.0,1.0)
 		vertices[i] = shape_at(p,mid_vertices[i],full_vertices[i],amount)
+		rest_uv[i] = Vector2(p.x,p.y)
+		detail_uv[i] = Vector2(p.z,amount)
 	for ix in faces:
 		for i in range(0,ix.size(),3):
 			var a: int = ix[i]
@@ -327,6 +329,8 @@ func update_growth(g: Array) -> void:
 		arrays[Mesh.ARRAY_VERTEX] = vertices
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		arrays[Mesh.ARRAY_COLOR] = tints
+		arrays[Mesh.ARRAY_TEX_UV] = rest_uv
+		arrays[Mesh.ARRAY_TEX_UV2] = detail_uv
 		arrays[Mesh.ARRAY_BONES] = bone_indices
 		arrays[Mesh.ARRAY_WEIGHTS] = bone_weights
 		arrays[Mesh.ARRAY_INDEX] = faces[surface]
