@@ -102,6 +102,10 @@ var recent_dose: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var recent_grip := 0.0
 var recent_power := 0.0
 var record_book: RecordBook
+# Compatibility for modules that still check the old achievement modal.
+# Both names refer to the same journal; no second UI or duplicated state.
+var tree_panel: Control:
+	get: return record_book
 var last_j := false
 var credited_hold := 0.0
 var control_cooldown := 0.0
