@@ -2,6 +2,7 @@ extends CanvasLayer
 var root: Control
 var player_name: Label
 var enemy_name: Label
+var enemy_style: Label
 var player_health: ProgressBar
 var player_stamina: ProgressBar
 var enemy_health: ProgressBar
@@ -53,6 +54,8 @@ func group(parent: Node, right: bool) -> VBoxContainer:
 	var hp := meter(col,Color("#eeeeee"))
 	var stamina := meter(col,Color("#9a9a9a"))
 	if right:
+		enemy_style = make_label(col,"",12)
+		enemy_style.modulate = Color(0.72,0.72,0.72)
 		enemy_name = name_label
 		enemy_health = hp
 		enemy_stamina = stamina
@@ -96,7 +99,8 @@ func _ready() -> void:
 	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hide()
 
-func render(p, e, enemy: String, note: String, result: String, seconds: float) -> void:
+func render(p, e, enemy: String, note: String, result: String, seconds: float, style_name: String = "") -> void:
+	enemy_style.text = "СТИЛЬ · " + style_name.to_upper()
 	player_name.text = "ТЫ · HP %d / %d · SP %d" % [ceili(p.health),ceili(p.max_health),ceili(p.stamina)]
 	enemy_name.text = "%s · HP %d / %d · SP %d" % [enemy,ceili(e.health),ceili(e.max_health),ceili(e.stamina)]
 	player_health.max_value = p.max_health

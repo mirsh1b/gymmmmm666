@@ -1,5 +1,6 @@
 extends Node
 const Fighter = preload("res://combat_fighter.gd")
+const FightAI = preload("res://combat_ai.gd")
 const CombatPose = preload("res://combat_animation.gd")
 const Knockout = preload("res://combat_knockout.gd")
 const Ragdoll = preload("res://combat_ragdoll.gd")
@@ -30,11 +31,10 @@ var return_position := Vector3.ZERO
 var return_yaw := 0.0
 var requested := Fighter.IDLE
 var dodge_direction := Vector3.ZERO
-var enemy_dodge := Vector3.ZERO
+var enemy_ai := FightAI.new()
 var clock := 0.0
 var result_clock := 0.0
 var ai_wait := 0.0
-var ai_guard := 0.0
 var round_left := ROUND_TIME
 var result := ""
 var note := ""
@@ -119,6 +119,7 @@ func start() -> bool:
 	var enemy_stats: Dictionary = enemy_profile.duplicate(true)
 	enemy_stats.mass = Train.mass(enemy_profile)
 	enemy.configure(enemy_stats)
+	enemy_ai.configure(enemy_profile,rng.randi())
 	player.configure({"strength":game.strength,"endurance":game.endurance,"fatigue":game.fatigue,"power":game.explosive_power,"mass":game.body_mass()})
 	return_position = game.athlete.position
 	return_yaw = game.athlete.rotation.y
@@ -158,19 +159,17 @@ func start() -> bool:
 	result_clock = 0.0
 	round_left = ROUND_TIME
 	result = ""
-	note = "Личная тренировка · реальные показатели NPC"
+	note = FightAI.DESCRIPTIONS[enemy_ai.style]
 	note_time = 2.0
 	ai_wait = 0.65
-	ai_guard = 0.0
 	requested = Fighter.IDLE
 	dodge_direction = Vector3.ZERO
-	enemy_dodge = Vector3.ZERO
 	active = true
 	game.hud_root.hide()
 	game.yard.set_camera_context(false,-1)
 	fight_camera.begin(game.athlete.position,opponent.position)
 	hud.show()
-	hud.render(player,enemy,str(enemy_profile.name),note,result,round_left)
+	hud.render(player,enemy,str(enemy_profile.name),note,result,round_left,enemy_ai.name_of_style())
 	return true
 
 func stop() -> void:
@@ -295,39 +294,9 @@ func face(actor: Node3D, other: Node3D, dt: float) -> void:
 	if d.length_squared()>0.0001:
 		actor.rotation.y = lerp_angle(actor.rotation.y,atan2(-d.x,-d.z),minf(1.0,dt*15.0))
 
-func ai_action(dt: float, distance: float) -> Vector3:
+func ai_action(dt: float, _distance: float) -> Vector3:
 	ai_wait = maxf(0.0,ai_wait-dt)
-	ai_guard = maxf(0.0,ai_guard-dt)
-	var direction: Vector3 = (game.athlete.position-opponent.position).normalized()
-	enemy.set_guard(ai_guard>0.0)
-	if player.state in [Fighter.DOWN,Fighter.GETUP]:
-		enemy.set_guard(false)
-		if player.can_finish() and enemy.state==Fighter.IDLE and ground_distance(opponent,game.athlete)<0.95 and ai_wait<=0.0:
-			if rng.randf()<0.55:
-				enemy.begin(Fighter.FINISH)
-			ai_wait=0.55
-		return direction if player.can_finish() and ground_distance(opponent,game.athlete)>0.88 else Vector3.ZERO
-	if enemy.state==Fighter.IDLE and ai_wait<=0.0 and distance<1.38:
-		var roll := rng.randf()
-		if player.state in [Fighter.QUICK,Fighter.HEAVY] and not player.emitted and roll<0.44:
-			if roll<0.13 and enemy.stamina>28.0:
-				if enemy.begin(Fighter.DODGE):
-					enemy_dodge = -direction
-			else:
-				ai_guard = rng.randf_range(0.35,0.68)
-				enemy.set_guard(true)
-		elif not enemy.guarding and enemy.stamina>=18.0:
-			enemy.begin(Fighter.HEAVY if distance<1.25 and roll>0.72 and enemy.stamina>33.0 else Fighter.QUICK)
-		ai_wait = rng.randf_range(0.28,0.68)
-	if enemy.state==Fighter.DODGE:
-		return enemy_dodge
-	if enemy.stamina<17.0:
-		return -direction if distance<1.65 else Vector3.ZERO
-	if distance>1.10:
-		return direction
-	if distance<0.87:
-		return -direction
-	return Vector3.ZERO
+	return enemy_ai.step(dt,enemy,player,opponent.position,game.athlete.position,center,RADIUS-0.18,ground_distance(opponent,game.athlete),ai_wait<=0.0)
 
 func ground_distance(from: Node3D,to: Node3D) -> float:
 	var local: Vector3=to.last_pose.get("hip",Vector3.ZERO)
@@ -507,4 +476,4 @@ func step(dt: float) -> void:
 		hint="НОКДАУН · F — добивание" if ground_distance(game.athlete,opponent)<=1.05 else "НОКДАУН · подойди ближе или дай сопернику встать"
 	elif result.is_empty() and player.state in [Fighter.DOWN,Fighter.GETUP]:
 		hint="НОКДАУН · восстановление %.1f с" % maxf(0.0,player.duration-player.age)
-	hud.render(player,enemy,str(enemy_profile.name),hint,result,round_left)
+	hud.render(player,enemy,str(enemy_profile.name),hint,result,round_left,enemy_ai.name_of_style())

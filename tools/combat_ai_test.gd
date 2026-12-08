@@ -1,0 +1,83 @@
+extends SceneTree
+const AI = preload("res://combat_ai.gd")
+const Fighter = preload("res://combat_fighter.gd")
+var failures := 0
+const DT = 1.0/60.0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		failures += 1
+		push_error(message)
+
+# Identical stats, fixed spacing, scripted visible opponent; count actual
+# accepted actions, not merely attempted decisions. Repeat multiple seeds.
+func simulate(style: int, seed_value: int, seconds: float) -> Dictionary:
+	var ai := AI.new()
+	ai.configure({"style":style,"name":"Fixture"},seed_value)
+	var npc := Fighter.new()
+	var human := Fighter.new()
+	npc.configure({})
+	human.configure({})
+	var quick := 0
+	var heavy := 0
+	var last := Fighter.IDLE
+	for i in range(roundi(seconds*60.0)):
+		if human.state==Fighter.IDLE and i%87==0:
+			human.begin(Fighter.HEAVY if i%174==0 else Fighter.QUICK)
+		ai.step(DT,npc,human,Vector3.ZERO,Vector3(1.12,0,0),Vector3.ZERO,2.27,1.12)
+		if npc.state!=last:
+			if npc.state==Fighter.QUICK:
+				quick += 1
+			elif npc.state==Fighter.HEAVY:
+				heavy += 1
+		last = npc.state
+		npc.tick(DT)
+		human.tick(DT)
+		check(npc.stamina>=0.0 and npc.stamina<=npc.max_stamina,"bounded stamina")
+	return {"quick":quick,"heavy":heavy,"dodges":ai.dodges,"blocks":ai.blocks,"rests":ai.rests,"attacks":ai.attacks,"counters":ai.counters}
+
+func _run() -> void:
+	var totals: Array = []
+	for style in range(5):
+		var sum := {"quick":0,"heavy":0,"dodges":0,"blocks":0,"rests":0,"attacks":0,"counters":0}
+		for seed_value in range(6):
+			var data := simulate(style,seed_value+11,45.0)
+			for k in sum:
+				sum[k] += data[k]
+		totals.append(sum)
+		check(sum.attacks>12,"every style attacks")
+		check(sum.rests>0,"every style recovers stamina")
+		print(AI.NAMES[style],": ",sum)
+	check(float(totals[2].heavy)/maxf(1.0,totals[2].attacks)>float(totals[0].heavy)/maxf(1.0,totals[0].attacks)+0.12,"power style favors heavy strikes")
+	check(totals[1].dodges>totals[2].dodges,"mobile style dodges more than power style")
+	check(totals[4].blocks+totals[4].dodges>totals[0].blocks+totals[0].dodges,"counter style defends more than beginner")
+	check(simulate(1,42,12.0)==simulate(1,42,12.0),"seeded tactical decisions repeat")
+	var ai := AI.new()
+	var npc := Fighter.new()
+	var human := Fighter.new()
+	npc.configure({})
+	human.configure({})
+	ai.configure({"style":1},8)
+	human.begin(Fighter.HEAVY)
+	ai.step(DT,npc,human,Vector3.ZERO,Vector3.RIGHT,Vector3.ZERO,2.27,1.0)
+	check(ai.seen.is_empty() and npc.state==Fighter.IDLE and not npc.guarding,"no frame-zero input reading")
+	npc.stamina = 1.0
+	var move := ai.step(DT,npc,human,Vector3(2.2,0,0),Vector3(1.1,0,0),Vector3.ZERO,2.27,1.1)
+	check(ai.resting and npc.state==Fighter.IDLE,"exhausted fighter recovers")
+	check(move.x<=0.001,"edge retreat steers inward")
+	npc.state = Fighter.DOWN
+	check(ai.step(DT,npc,human,Vector3.ZERO,Vector3.RIGHT,Vector3.ZERO,2.27,1.0)==Vector3.ZERO,"down fighter cannot move")
+	npc.configure({})
+	human.configure({})
+	ai.configure({"style":3},3)
+	for i in range(240):
+		ai.step(DT,npc,human,Vector3.ZERO,Vector3(3.0,0,0),Vector3.ZERO,2.27,3.0)
+		npc.tick(DT)
+	check(ai.attacks==0,"no attacks outside reach")
+	ai.configure({"style":0},5)
+	check(ai.attacks==0 and ai.history.is_empty() and ai.seen.is_empty(),"round resets tactical memory")
+	print("NPC combat AI failures: ",failures)
+	quit(0 if failures==0 else 1)

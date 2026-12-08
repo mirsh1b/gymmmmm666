@@ -1,7 +1,7 @@
 name: Combat foundation tests
 on:
   push:
-    branches: [main, combat-foundation-1-0, combat-knockout-fx, combat-audio-camera]
+    branches: [main, combat-foundation-1-0, combat-knockout-fx, combat-audio-camera, combat-npc-styles]
     paths:
       - '**.gd'
       - '**.tscn'
@@ -32,6 +32,11 @@ jobs:
           set -o pipefail
           Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_test.gd 2>&1 | tee /tmp/combat.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/combat.log; then exit 1; fi
+      - name: NPC combat tactics tests
+        run: |
+          set -o pipefail
+          Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/combat_ai_test.gd 2>&1 | tee /tmp/combat-ai.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/combat-ai.log; then exit 1; fi
       - name: Combat world integration
         run: |
           set -o pipefail
