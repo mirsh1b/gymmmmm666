@@ -65,6 +65,7 @@ func _run()->void:
 		await finish()
 		return
 	check(store.occupied(0) and not store.read_slot(0).is_empty(),"profile is persisted in the local mirror")
+	print("COOP SAVE DEBUG role=",net.role," meta=",store.read_meta(0)," state=",net.save_states[0]," local=",store.read_slot(0)," remote=",net.saves[0])
 	check(net.save_states[0].revision>=1 and not store.has_pending_local_backups(),"server confirms the same durable revision")
 	root.add_child(game)
 	if not game.session_ready:
