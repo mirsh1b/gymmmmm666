@@ -194,8 +194,12 @@ class UpdaterTest(unittest.TestCase):
             self.assertEqual(entries["online/host.py"]["asset"], "online__host.py")
             self.assertTrue((output / "assets" / "online__host.py").is_file())
             with zipfile.ZipFile(output / updater.ARCHIVE) as archive:
-                self.assertIn("Dvor.exe", archive.namelist())
-                self.assertNotIn("online/host.py", archive.namelist())
+                archive_names = set(archive.namelist())
+                self.assertIn("Dvor.exe", archive_names)
+                self.assertNotIn("DvorLauncher.exe", archive_names)
+                self.assertNotIn("README.md", archive_names)
+                self.assertNotIn("online/host.py", archive_names)
+            self.assertTrue((output / "assets" / "DvorLauncher.exe").is_file())
 
     def test_safe_target_rejects_symlink(self):
         outside = self.base / "outside"

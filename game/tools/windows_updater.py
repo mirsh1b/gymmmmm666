@@ -22,8 +22,10 @@ MANIFEST = "update.json"
 REQUIRED = {"Dvor.exe", "Dvor.pck", "DvorServer.exe", "DvorUpdater.exe", "DvorLauncher.exe", "version.txt", "build_number.txt"}
 OPTIONAL = {"START_GAME.cmd", "SAFE_GAME.cmd", "Host.bat", "README.txt", "README.md", "Запустить игру.bat"}
 NESTED_OPTIONAL = {"online/host.py", "online/requirements.txt"}
-LEGACY_ALLOWED = REQUIRED | (OPTIONAL - {"README.md"})
-ALLOWED = LEGACY_ALLOWED | NESTED_OPTIONAL
+# Keep the full ZIP readable by the updater shipped before DvorLauncher existed.
+# The new launcher is distributed as a separately verified per-file asset.
+LEGACY_ALLOWED = (REQUIRED - {"DvorLauncher.exe"}) | (OPTIONAL - {"README.md"})
+ALLOWED = REQUIRED | OPTIONAL | NESTED_OPTIONAL
 MAX_ZIP = 250 * 1024 * 1024
 MAX_FILE = 250 * 1024 * 1024
 MAX_EXPANDED = 512 * 1024 * 1024
