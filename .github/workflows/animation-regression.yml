@@ -13,6 +13,7 @@ on:
       - 'game/tools/build_motion_bank.mjs'
       - 'game/walk_style.gd'
       - 'game/tools/motion_matching_test.gd'
+      - 'game/tools/motion_bank_check.mjs'
       - 'game/game.gd'
       - 'game/run_capture.gd'
       - 'game/remote_athlete.gd'
@@ -31,6 +32,7 @@ on:
       - 'game/tools/build_motion_bank.mjs'
       - 'game/walk_style.gd'
       - 'game/tools/motion_matching_test.gd'
+      - 'game/tools/motion_bank_check.mjs'
       - 'game/game.gd'
       - 'game/run_capture.gd'
       - 'game/remote_athlete.gd'
@@ -131,6 +133,8 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/walk_style_test.gd 2>&1 | tee /tmp/walk-styles.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/walk-styles.log; then exit 1; fi
+      - name: Capture data and independent reference matcher
+        run: node tools/motion_bank_check.mjs
       - name: Phase-constrained motion matching and fatigue
         run: |
           set -o pipefail
