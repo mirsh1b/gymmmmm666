@@ -763,7 +763,7 @@ func finish_set() -> void:
 		grip_strength += Balance.attribute_gain(grip_strength, WorkoutPerformance.BASE_GRIP, earned_grip, 0.14, 50.0)
 		grip_endurance += Balance.attribute_gain(grip_endurance, WorkoutPerformance.BASE_GRIP_ENDURANCE, earned_grip, 0.12, 45.0)
 		explosive_power += Balance.attribute_gain(explosive_power, WorkoutPerformance.BASE_POWER, earned_power, 0.13, 35.0)
-		var limiting := "Хват" if uses_grip() and WorkoutPerformance.grip_ratio(grip_strength, grip_fatigue, grip_load()) < 1.05 else (MUSCLES[first_tired] if first_tired >= 0 else "нет")
+		var limiting: String = "Хват" if uses_grip() and WorkoutPerformance.grip_ratio(grip_strength, grip_fatigue, grip_load()) < 1.05 else (str(MUSCLES[first_tired]) if first_tired >= 0 else "нет")
 		load_label.text = "Последний подход · лимит: " + limiting
 		message = "Подход завершён. Прогресс сохранён." if reps > 0 or best_hold >= 2.0 else "Нет чистых повторов / удержания 2 с — только усталость."
 	reset_set()
