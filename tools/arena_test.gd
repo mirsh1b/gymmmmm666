@@ -50,7 +50,10 @@ func _run() -> void:
 		g.npc_crowd.simulate(1.0/60.0,[])
 		g.combat.step(1.0/60.0)
 	check(g.arena.bouts.has(1) and g.arena.slots[1].frame.size()==2,"live NPC frames generated")
-	check(g.arena.slots[0].frame[0][5].size()==30,"player pose encoded")
+	check(g.arena.slots[0].frame[0][5].size() in [54,63],"player pose includes joint orientation")
+	var decoded:=Wire.unpack(g.arena.slots[0].frame[0][5])
+	check(decoded.has("gait") and decoded.gait.hand_axes.size()==2,"Wire preserves hand orientation")
+	check(Wire.unpack([0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]).has("hip"),"Legacy frames remain readable")
 	check(g.npc_crowd.agents[10].get("arena_fighting",false),"NPC training paused during fight")
 	var bout=g.arena.bouts[1]
 	check(bout.contact_count>=bout.hits,"No damage without a physical contact")
