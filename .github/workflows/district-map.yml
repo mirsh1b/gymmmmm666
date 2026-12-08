@@ -1,7 +1,7 @@
 name: District map regression
 on:
   push:
-    branches: ['mapping/**']
+    branches: ['mapping/**', npc-conversation-life]
   pull_request:
     paths: ['district_map.gd', 'district_population.gd', 'npc_crowd.gd', 'online_client.gd', 'tools/district_population_test.gd', 'npc_life.gd', 'npc_social.gd', 'remote_athlete.gd', 'tools/npc_life_test.gd', 'workout_park.gd', 'tools/park_test.gd', 'online/**', '.github/workflows/district-map.yml']
 permissions:
@@ -28,12 +28,12 @@ jobs:
       - name: Verify unchanged exercise stations and NPCs
         run: |
           set -o pipefail
-          for test in district_population_test npc_life_test station_test npc_test startup_test; do
+          for test in district_population_test npc_life_test npc_conversation_test station_test npc_test startup_test; do
             Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/$test.gd 2>&1 | tee /tmp/$test.log
-            if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/$test.log; then exit 1; fi
+            if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/$test.log; then exit 1; fi
           done
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install -r online/requirements.txt
-      - run: cd online && python -m unittest test_host
+      - run: cd online && python -m unittest test_host test_arena test_conversation

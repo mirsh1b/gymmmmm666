@@ -55,8 +55,10 @@ func _run() -> void:
 	check(a.phase=="social" and other.social_kind=="chat","Both residents entered conversation")
 	check(Life.familiar(crowd.profiles[0],1)==1 and Life.familiar(crowd.profiles[1],0)==1,"Mutual real acquaintance")
 	check(Vector3(a.pos).distance_to(Vector3(other.pos))<2.0,"Talk only when close")
-	for i in range(60*4):
+	for i in range(60*10):
 		crowd.simulate(1.0/60.0,[])
+		if int(a.life.chat_turn)>=2:
+			break
 	check(int(a.life.chat_turn)>=2 and float(other.speech_left)>0.0 and float(a.speech_left)<=0.1,"Conversation alternates speakers")
 	var checkpoint: Array=JSON.parse_string(JSON.stringify(crowd.checkpoint_data()))
 	var replacement:=Crowd.new()

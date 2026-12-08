@@ -6,7 +6,7 @@ signal saves_confirmed
 signal roster_changed
 signal record_board_changed
 const PROTOCOL = 1
-const WORLD_SYNC = 7
+const WORLD_SYNC = 8
 var arena_slots: Array=[{},{}]
 var arena_replies: Array=[]
 const SNAPSHOT_BACKLOG = 262144
@@ -27,6 +27,8 @@ var npc_checkpoint: Array = []
 var npc_social_events: Array = []
 var npc_duel_actions: Array = []
 var npc_duel_replies: Array = []
+var npc_talk_actions: Array = []
+var npc_talk_replies: Array = []
 var npc_stations: Array = []
 var player_stations: Dictionary = {}
 var player_motion: Dictionary = {}
@@ -104,6 +106,8 @@ func fail_connection(reason: String) -> void:
 	npc_social_events.clear()
 	npc_duel_actions.clear()
 	npc_duel_replies.clear()
+	npc_talk_actions.clear()
+	npc_talk_replies.clear()
 	npc_stations.clear()
 	npc_epoch = -1
 	npc_sequence = -1
@@ -171,6 +175,12 @@ func handle_packet(data: Dictionary) -> void:
 			if entries is Array:
 				record_board = entries
 				record_board_changed.emit()
+		"npc_talk_action":
+			if npc_talk_actions.size()<32:
+				npc_talk_actions.append(data)
+		"npc_talk_reply":
+			if npc_talk_replies.size()<8:
+				npc_talk_replies.append(data)
 		"npc_duel_action":
 			if npc_duel_actions.size()<16:
 				npc_duel_actions.append(data)
@@ -189,6 +199,8 @@ func handle_packet(data: Dictionary) -> void:
 				npc_social_events.clear()
 				npc_duel_actions.clear()
 				npc_duel_replies.clear()
+				npc_talk_actions.clear()
+				npc_talk_replies.clear()
 			npc_epoch = epoch
 			npc_sequence = sequence
 			npc_owner = str(data.get("owner",""))
