@@ -136,6 +136,42 @@ func _run() -> void:
 	g.mounted = false
 	g.refresh_readiness()
 	check(not g.readiness_panel.visible, "Readiness UI hidden during walking")
+	# Four muscle-up variants have distinct demand, timing and records.
+	g.station = 0
+	var previous_demand := 0.0
+	g.mass = 0.0
+	g.growth.fill(0.0)
+	g.fatigue.fill(0.0)
+	for ex in Balance.MUSCLE_UPS:
+		g.exercise = ex
+		g.reset_set()
+		check(g.station_options().has(ex) and g.uses_grip(),"Muscle-up available at pull-up bar")
+		check(g.demand(0)>previous_demand,"Muscle-up difficulty increases")
+		previous_demand = g.demand(0)
+		check(g.readiness_rows().size() >= 4,"Both muscle-up phases have readiness targets")
+		g.update_record(1.0)
+		check(g.records.has("%d:0" % ex),"Distinct muscle-up record")
+		g.athlete.pose(ex,0.5,0.0,1.0,0.0,g.growth)
+		check(Vector3(g.athlete.last_pose["hip"]).is_finite(),"Muscle-up pose finite")
+		if ex == 19:
+			check(Vector3(g.athlete.last_pose["hands"][0]).distance_to(Vector3(-0.32,2.65,0))>0.15,"One arm stays free")
+	g.exercise = 18
+	g.reset_set()
+	g.dynamic_step(0.1,true,false)
+	check(g.kip_charge>0.0 and g.height==0.0 and g.reps==0,"Kip must wind up before lifting")
+	g.exercise = 17
+	g.reset_set()
+	g.strength.fill(100.0)
+	g.height = 0.40
+	g.velocity = 0.5
+	g.dynamic_step(0.01,true,true)
+	check(g.transitioned and not g.failed,"Assisted crossover accepts early transfer")
+	g.exercise = 19
+	g.reset_set()
+	g.height = 0.40
+	g.velocity = 0.5
+	g.dynamic_step(0.01,true,true)
+	check(g.failed and not g.transitioned,"One-arm crossover requires tighter timing")
 	g.queue_free()
 	await process_frame
 	if failures == 0:

@@ -366,7 +366,7 @@ func solve_limb(origin: Vector3, goal: Vector3, pole: Vector3, l1: float, l2: fl
 	return PackedVector3Array([origin+axis*projection+direction.normalized()*bend,origin+axis*distance])
 
 func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> Vector3:
-	if exercise == 2:
+	if exercise in [2,17,18,19]:
 		var turnover: float = smoothstep(h.y-0.09,h.y+0.24,s.y)
 		var angle: float = lerpf(0.36,PI-0.30,turnover)
 		return Vector3(0,cos(angle),-sin(angle))
@@ -383,7 +383,7 @@ func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> V
 # The palm reference frame is anatomical, not an arbitrary world-Z axis.
 func desired_palm(exercise: int,grip: int,side: float,direction: Vector3) -> Vector3:
 	var normal: Vector3 = Vector3(-side,0,0)
-	if exercise in [0,2,3,4,10,11,12,13]:
+	if exercise in [0,2,3,4,10,11,12,13,17,18,19]:
 		normal = Vector3(0,direction.z,-direction.y)
 		if exercise==0 and grip==2:
 			normal = Vector3(0,-direction.z,direction.y)
@@ -410,7 +410,7 @@ func drive_hand(index: int,side: int,wrist: Vector3,direction: Vector3,palm: Vec
 
 func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,relaxed: float = 0.14) -> void:
 	var amount: float = 0.0
-	if exercise in [0,2,3,4,5,10,11,12,13]:
+	if exercise in [0,2,3,4,5,10,11,12,13,17,18,19]:
 		amount = 0.76
 	elif exercise == 6:
 		amount = 0.93
@@ -505,17 +505,18 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		# when the grip points in the opposite direction to the relaxed hand.
 		var relaxed_frame: Basis = basis_along(Vector3.ZERO,relaxed_direction,-x)
 		var grip_frame: Basis = basis_along(Vector3.ZERO,direction,desired_palm(exercise,grip,side,direction) if exercise!=-1 else -x)
-		var frame: Basis = relaxed_frame.slerp(grip_frame,contact)
+		var hand_contact: float = 0.0 if exercise == 19 and i == 0 else contact
+		var frame: Basis = relaxed_frame.slerp(grip_frame,hand_contact)
 		direction = frame.y
 		var palm: Vector3 = frame.z
 		var grip_radius: float = 0.0
-		if exercise in [0,2,3,4,10,11,12,13]:
+		if exercise in [0,2,3,4,10,11,12,13,17,18,19]:
 			grip_radius = 0.034
 		elif exercise == 5:
 			grip_radius = 0.035
 		elif exercise == 6:
 			grip_radius = 0.014
-		grip_radius *= contact
+		grip_radius *= hand_contact
 		directions.append(direction)
 		palms.append(palm)
 		radii.append(grip_radius)
@@ -528,6 +529,8 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	if exercise>=0 and exercise!=7:
 		for iteration in range(6):
 			for i in range(2):
+				if exercise == 19 and i == 0:
+					continue
 				var offset: int = 2+i*6
 				var delta: Vector3 = wrist_goals[i]-(shoulders[i]+correction)
 				var limit: float = bone_length(offset)+bone_length(offset+1)-0.002
@@ -550,7 +553,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		drive_bone(offset,s,arm[0],back)
 		drive_bone(offset+1,arm[0],arm[1],back)
 		var hand_t: Transform3D = drive_hand(offset+2,i,arm[1],directions[i],palms[i])
-		curl_fingers(i,hand_t,exercise,contact,float(gait["curl"]) if locomotion else 0.14)
+		curl_fingers(i,hand_t,exercise,0.0 if exercise == 19 and i == 0 else contact,float(gait["curl"]) if locomotion else 0.14)
 		var rest_palm: Vector3 = rest_a[offset+2].lerp(rest_b[offset+2],0.52)
 		var source_palm: Vector3 = vector_from(finger_data["palms"][i])
 		var source_direction: Vector3 = (rest_b[offset+2]-rest_a[offset+2]).normalized()
@@ -578,7 +581,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var foot_reference: Vector3 = foot_yaw*Vector3.BACK
 		neutral = foot_yaw*neutral
 		toe_direction = neutral
-		if exercise in [0,2,7]:
+		if exercise in [0,2,7,17,18,19]:
 			toe_direction = neutral.lerp((-up*0.06-back*0.055).normalized(),contact).normalized()
 		elif exercise in [3,4,10,11,12,13,14,15,16]:
 			# Point toes along the extended leg, not down from the torso.

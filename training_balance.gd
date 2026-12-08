@@ -40,7 +40,8 @@ static func dose_decay(current: float, dt: float) -> float:
 	return maxf(0.0, current - dt * 0.075)
 
 # Stable IDs preserve old saves and multiplayer.
-const EXERCISE_COUNT = 17
+const EXERCISE_COUNT = 20
+const MUSCLE_UPS = [17, 18, 2, 19]
 const FRONT_VARIANTS = [10, 11, 12, 13, 4]
 const FLOOR_STATICS = [14, 15, 16]
 const STATICS = [3, 4, 10, 11, 12, 13, 14, 15, 16]

@@ -505,7 +505,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		head = shoulder + Vector3(0, 0.09, -0.22)
 		hand = Vector3(0, 0.052, 0.16)
 		hand_width = 0.27
-	elif exercise == 2:
+	elif exercise in Balance.MUSCLE_UPS:
 		var pull := smoothstep(0.0, 0.54, p)
 		var turnover := smoothstep(0.43, 0.70, p)
 		var press := smoothstep(0.64, 1.0, p)
@@ -515,6 +515,28 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		ankle = knee + Vector3(0, -0.42, 0.02)
 		head = shoulder + Vector3(0, 0.22, 0)
 		hand_width = 0.32
+		var links: Vector2 = hold_leg_lengths(muscles)
+		if exercise == 17:
+			# Right elbow leads the crossover. Both palms keep their grip.
+			var lead: float = smoothstep(0.24,0.48,p)*(1.0-smoothstep(0.60,0.88,p))
+			hip.x += 0.12*lead
+			shoulder.x -= 0.13*lead
+			head.x = shoulder.x
+			knee.x = hip.x
+			ankle.x = hip.x
+		elif exercise == 18:
+			# Visible forward leg drive during wind-up and high pull.
+			var kick: float = maxf(absf(sway)*0.90,sin(clampf(p/0.75,0.0,1.0)*PI)*0.90)
+			knee = hip+Vector3(0,-cos(kick)*links.x,-sin(kick)*links.x)
+			ankle = knee+Vector3(0,-cos(kick*0.70)*links.y,sin(kick*0.70)*links.y)
+		elif exercise == 19:
+			# Align the supporting right arm beneath its fixed palm.
+			var lean: float = sin(p*PI)*0.10
+			hip.x = 0.17+lean
+			shoulder.x = 0.13
+			head.x = shoulder.x
+			knee.x = hip.x
+			ankle.x = hip.x
 	elif exercise == 3 or exercise in Balance.FRONT_VARIANTS:
 		# L-sit rotates the legs; front lever rotates the straight body.
 		var quality: float = clampf(form,0.0,1.0)
@@ -609,7 +631,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		hand = Vector3(0,lerpf(bottom_y,top_y,q),bar_z)
 		if failed:
 			hand.y -= 0.025*(1.0-q)
-	if exercise in [0,2,3,4,5,10,11,12,13]:
+	if exercise in [0,2,3,4,5,10,11,12,13,17,18,19]:
 		var fixed_hip: Vector3 = shoulder-(shoulder-hip).normalized()*0.475486
 		var shift: Vector3 = fixed_hip-hip
 		knee += shift
@@ -648,7 +670,10 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		else:
 			knees.append(knee+offset)
 			ankles.append(ankle+offset)
-		hands.append(hand+Vector3(sign_x*hand_width,0,0))
+		if exercise == 19 and side == -1:
+			hands.append(shoulder+Vector3(-0.43,-0.30,0.12))
+		else:
+			hands.append(hand+Vector3(sign_x*hand_width,0,0))
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":0.0}
 	if mount<1.0:
 		target = blend_targets(mount_source if not mount_source.is_empty() else standing_targets(),target,mount,PI if exercise==6 and is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0)

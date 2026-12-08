@@ -17,7 +17,7 @@ const SaveSlots = preload("res://save_slots.gd")
 const PASSIVE_RECOVERY = 1.5
 const REST_RECOVERY = 5.0
 const CONTROL_INTERVAL = 0.65
-const NAMES = ["Подтягивания", "Отжимания", "Выход силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках"]
+const NAMES = ["Подтягивания", "Отжимания", "Выход на две силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках", "Выход через одну", "Выход с раскачкой", "Выход на одной руке"]
 const GRIPS = ["Обычный", "Широкий", "На бицепс"]
 const Stations = preload("res://station_layout.gd")
 const MUSCLES = ["Спина", "Грудь", "Плечи", "Сгибатели рук", "Трицепсы", "Кор"]
@@ -38,7 +38,10 @@ const HINTS = [
 	"Пробел — выпрями ноги врозь. Shift — удерживай горизонталь.",
 	"Пробел — перенеси вес на прямые руки, подтяни колени. Shift — баланс.",
 	"Пробел — оторви ноги и держи прямое тело. Shift — баланс.",
-	"Пробел — выйди в стойку. Shift — корректируй баланс до потери формы."
+	"Пробел — выйди в стойку. Shift — корректируй баланс до потери формы.",
+	"Пробел — тяни, Shift — сначала переведи один локоть, затем дожим двумя руками.",
+	"Пробел — накопи раскачку и тяни. Shift в момент перехода, затем дожим.",
+	"Пробел — тяга одной рукой. Shift точно в зоне перехода. Свободная рука не помогает."
 ]
 var slot_index := -1
 var save_store: SaveSlots = SaveSlots.new()
@@ -78,8 +81,8 @@ var tree_panel: Control
 var tree_columns: HBoxContainer
 var last_t := false
 var records: Dictionary = {}
-var mastery: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-var mastered: Array = [false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false]
+var mastery: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var mastered: Array = [false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false]
 var station := -1
 var station_id := -1
 var slip_origin := Vector3.ZERO
@@ -101,6 +104,8 @@ var readiness_toggle: Button
 var readiness_expanded := false
 var floor_button: Button
 var front_select: OptionButton
+var muscle_up_select: OptionButton
+var kip_charge := 0.0
 var rest_button: Button
 var exit_button: Button
 var scale_active := false
@@ -231,6 +236,12 @@ func weights(phase: int = -1) -> Array:
 			if (transitioned if phase == -1 else phase == 1):
 				return [0.10, 0.55, 0.48, 0.12, 0.98, 0.38]
 			return [1.0, 0.04, 0.40, 0.95, 0.06, 0.48]
+		17:
+			return [0.15,0.65,0.60,0.20,1.0,0.45] if (transitioned if phase == -1 else phase == 1) else [0.95,0.06,0.50,0.90,0.05,0.48]
+		18:
+			return [0.10,0.55,0.48,0.12,0.98,0.45] if (transitioned if phase == -1 else phase == 1) else [1.0,0.04,0.45,0.88,0.06,0.75]
+		19:
+			return [0.20,0.70,0.85,0.30,1.0,0.80] if (transitioned if phase == -1 else phase == 1) else [1.0,0.08,0.75,1.0,0.10,0.85]
 		3: return [0.18, 0.01, 0.22, 0.08, 0.01, 1.0]
 		4,10,11,12,13: return [1.0, 0.05, 0.60, 0.35, 0.10, 0.86]
 		14,15: return [0.16, 0.77, 1.0, 0.30, 0.75, 0.90]
@@ -268,6 +279,9 @@ func demand(phase: int = -1) -> float:
 		0: required = 25.0
 		1: required = 18.0
 		2: required = 40.0 if (transitioned if phase == -1 else phase == 1) else 42.0
+		17: required = 29.0 if (transitioned if phase == -1 else phase == 1) else 30.0
+		18: required = 32.0 if (transitioned if phase == -1 else phase == 1) else 34.0
+		19: required = 76.0 if (transitioned if phase == -1 else phase == 1) else 83.0
 		3: required = 24.0
 		4: required = 67.0
 		5: required = 27.0
@@ -286,13 +300,16 @@ func demand(phase: int = -1) -> float:
 
 # Grip is independent of the six muscle channels used by the body model.
 func uses_grip() -> bool:
-	return exercise in [0,2,3,4,7,8,9,10,11,12,13]
+	return exercise in [0,2,3,4,7,8,9,10,11,12,13,17,18,19]
 
 func grip_load() -> float:
 	var multiplier := 1.0
 	match exercise:
 		0: multiplier = 1.08 + 0.08 * maxf(velocity, 0.0) + (0.06 if grip == 1 else 0.0)
 		2: multiplier = 0.80 if transitioned else 1.20 + 0.10 * maxf(velocity, 0.0)
+		17: multiplier = 0.90 if transitioned else 1.10 + 0.08 * maxf(velocity,0.0)
+		18: multiplier = 0.85 if transitioned else 1.18 + 0.12 * maxf(velocity,0.0)
+		19: multiplier = 1.45 if transitioned else 1.80 + 0.10 * maxf(velocity,0.0)
 		3: multiplier = 1.06
 		4,13: multiplier = 1.17
 		10,11: multiplier = 1.08
@@ -482,7 +499,7 @@ func nearby_station_hint(id: int) -> String:
 
 func station_options() -> Array:
 	match station:
-		0: return [9,0,2,3,4,7,8,10,11,12,13]
+		0: return [9,0,2,3,4,7,8,10,11,12,13,17,18,19]
 		1: return [1,14,15,16]
 		5: return [5]
 		6: return [6]
@@ -792,9 +809,38 @@ func _physics_process(delta: float) -> void:
 		hud_timer = 0.0
 		refresh_hud()
 
+# A broader crossover window is forgiving; the strict one-arm transfer is exacting.
+func muscle_up_window() -> Vector2:
+	match exercise:
+		17: return Vector2(0.35,0.69)
+		18: return Vector2(0.39,0.64)
+		19: return Vector2(0.48,0.57)
+		_: return Vector2(0.43,0.61)
+
+func muscle_up_min_speed() -> float:
+	match exercise:
+		17: return 0.16
+		18: return 0.28
+		19: return 0.38
+		_: return 0.32
+
 func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 	var w := weights()
 	var corrected := false
+	# A kip needs a deliberate wind-up before each ascent. No skill is
+	# awarded for swinging without completing the full repetition.
+	if exercise == 18 and height <= 0.0 and not reached_top and not transitioned and kip_charge < 1.0:
+		if effort:
+			kip_charge = minf(1.0,kip_charge+dt*1.6*WorkoutPerformance.power_factor(explosive_power,local_power_fatigue(w)))
+			sway = 0.5*absf(sin(kip_charge*PI))
+			consume(dt,w,0.30)
+			if kip_charge >= 1.0:
+				sway = 0.12
+			message = "Разгон для выхода: %d%%" % floori(kip_charge*100.0)
+		else:
+			kip_charge = move_toward(kip_charge,0.0,dt*1.5)
+			sway = 0.0
+		return
 	if exercise == 5 and not dip_lowered:
 		if effort:
 			message = "Отпусти пробел, опустись, затем жми вверх."
@@ -807,17 +853,20 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 				message = "Нижняя точка. Пробел — дожим."
 		return
 	var ratio := (bench_limit() if exercise == 6 else capacity(w)) / maxf(demand(), 1.0)
-	if exercise == 2 and not transitioned and tap:
-		if height < 0.43:
+	var window: Vector2 = muscle_up_window()
+	if exercise in Balance.MUSCLE_UPS and not transitioned and tap:
+		if height < window.x:
 			fail("Слишком рано: грудь упёрлась в перекладину.")
 			return
-		if height > 0.61 or velocity < 0.32:
+		if height > window.y or velocity < muscle_up_min_speed():
 			fail("Опоздал с переходом.")
 			return
 		if not effort:
 			fail("Переход без тяги: потеря высоты.")
 			return
 		transitioned = true
+		w = weights()
+		ratio = capacity(w)/maxf(demand(),1.0)
 		message = "Переход! Продолжай дожим."
 	elif tap:
 		corrected = control_attempt(w, sway >= 0.27)
@@ -829,27 +878,27 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 			message = "Верхняя точка. Отпусти усилие."
 			consume(dt, w, 0.28)
 			return
-		if exercise == 2 and not transitioned and height >= 0.62:
+		if exercise in Balance.MUSCLE_UPS and not transitioned and height > window.y + 0.01:
 			fail("Опоздал с переходом: потерял высоту.")
 			return
 		if ratio < (0.97 if exercise == 6 else 0.87):
 			var limit := clampf(ratio * 0.61, 0.07, 0.52)
 			if exercise == 6:
 				limit = clampf(ratio * 0.52, 0.06, 0.48)
-			if exercise == 2 and transitioned:
+			if exercise in Balance.MUSCLE_UPS and transitioned:
 				limit = 0.66
 			if height >= limit or ratio < 0.28:
 				if exercise == 6:
 					bench_failed = true
 					fail("Не выжал! Штанга рухнула на грудь.")
 				else:
-					fail("Не хватило силы трицепсов для дожима." if exercise == 2 and transitioned else "Не хватило высоты / силы.")
+					fail("Не хватило силы трицепсов для дожима." if exercise in Balance.MUSCLE_UPS and transitioned else "Не хватило высоты / силы.")
 				return
 		var tired := local_power_fatigue(w)
 		var speed := WorkoutPerformance.concentric_speed(ratio, explosive_power, tired, height, maxf(mass - 20.0, 0.0) / 200.0 if exercise == 6 else mass / 70.0)
 		# Preserve a readable transition window in the muscle-up.
-		if exercise == 2 and not transitioned and height >= 0.35:
-			speed = minf(speed, 1.30)
+		if exercise in Balance.MUSCLE_UPS and not transitioned and height >= window.x - 0.08:
+			speed = minf(speed, 0.85 if exercise == 19 else 1.30)
 		if ratio < 0.87:
 			speed *= maxf(0.35, 1.0 - height * 1.4)
 		velocity = move_toward(velocity, speed, dt * WorkoutPerformance.acceleration(explosive_power, tired))
@@ -860,7 +909,7 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 		var strain := clampf(1.35 - ratio, 0.0, 0.65)
 		sway = clampf(sway + dt * (0.12 + strain * 0.60 + maxf(velocity - 1.6, 0.0) * 0.10) * (1.0 - 0.20 * skill_ratio()), 0.0, 1.0)
 		consume(dt, w, (1.0 + (mass / 150.0 if exercise == 6 else mass / 65.0)) * (1.0 + sway * 0.40), true)
-		if exercise == 2 and not transitioned and height >= 0.43:
+		if exercise in Balance.MUSCLE_UPS and not transitioned and height >= window.x:
 			message = "Перекладина у груди — переход!"
 		if height >= 1.0:
 			height = 1.0
@@ -902,12 +951,13 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 					message = "Чистый повтор!"
 				else:
 					message = "Повтор не засчитан: раскачка."
-			elif exercise == 2 and transitioned:
+			elif exercise in Balance.MUSCLE_UPS and transitioned:
 				message = "Незавершённый дожим."
 			discard_pending()
 			ascent_time = 0.0
 			reached_top = false
 			transitioned = false
+			kip_charge = 0.0
 			sway = 0.0
 			technique = 1.0
 			velocity = 0.0
@@ -965,7 +1015,7 @@ func update_record(value: float) -> void:
 	var key := record_key()
 	records[key] = maxf(float(records.get(key, 0.0)), value)
 	if mass == 0.0:
-		var thresholds := [5.0, 10.0, 1.0, 5.0, 3.0, 5.0, 1.0, 1.0, 1.0, 8.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0]
+		var thresholds := [5.0, 10.0, 1.0, 5.0, 3.0, 5.0, 1.0, 1.0, 1.0, 8.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 1.0, 1.0, 1.0]
 		if value >= thresholds[exercise]:
 			mastered[exercise] = true
 
@@ -999,6 +1049,7 @@ func reset_set() -> void:
 	trick_phase = 0
 	trick_time = 0.0
 	trick_power = 0.0
+	kip_charge = 0.0
 	dip_lowered = false
 	active = false
 	failed = false
@@ -1076,7 +1127,7 @@ func change_weight(direction: int) -> void:
 func save_game() -> bool:
 	if not save_store.valid_slot(slot_index):
 		return false
-	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 7, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
+	var snapshot := {"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "version": 8, "hairstyle": hairstyle, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1257,7 +1308,7 @@ func readiness_rows() -> Array:
 		for i in range(6):
 			if float(w[i]) >= 0.48 and exercise != 9:
 				targets[i] = required * float(w[i]) * ratio
-		if exercise == 2:
+		if exercise in Balance.MUSCLE_UPS:
 			var press: Array = weights(1)
 			for i in range(6):
 				if float(press[i]) >= 0.48:
@@ -1277,8 +1328,9 @@ func readiness_rows() -> Array:
 			# Catch uses 1.38x body + external load and adds five fatigue points.
 			load = maxf(load,(body_mass()+mass)*1.38)
 			tired = minf(100.0,tired+5.0)
-		elif exercise == 2:
-			load = maxf(load,(body_mass()+mass)*1.30)
+		elif exercise in Balance.MUSCLE_UPS:
+			var grip_multiplier: float = 1.95 if exercise == 19 else (1.35 if exercise == 18 else 1.30)
+			load = maxf(load,(body_mass()+mass)*grip_multiplier)
 		var fresh_grip: float = grip_strength * (0.9625 if exercise in [7,8] else 1.0)
 		result.append({"name":"Хват","now":grip_strength*(1.0-tired*0.0075),"fresh":fresh_grip,"target":load*1.10,"tip":"Обычный вис и подтягивания"})
 	if exercise in [7,8]:
@@ -1333,7 +1385,7 @@ func refresh_readiness() -> void:
 		readiness_tip.text = "Есть рекомендуемый запас. Следи за техникой и таймингом."
 	if exercise == 9:
 		readiness_tip.text += " Длительность виса зависит от выносливости хвата."
-	readiness_timing.visible = exercise in [7,8] or exercise in Balance.STATICS
+	readiness_timing.visible = exercise in [7,8] or exercise in Balance.STATICS or exercise in Balance.MUSCLE_UPS
 	readiness_timing_bar.visible = readiness_timing.visible
 	if exercise in [7,8]:
 		if trick_phase == 0:
@@ -1346,6 +1398,18 @@ func refresh_readiness() -> void:
 		else:
 			readiness_timing.text = "Трюк выполнен!"
 			readiness_timing_bar.value = 100.0
+	elif exercise in Balance.MUSCLE_UPS:
+		var window: Vector2 = muscle_up_window()
+		if exercise == 18 and kip_charge < 1.0 and height <= 0.0:
+			readiness_timing.text = "Раскачка: %d%% · держи пробел" % floori(kip_charge*100.0)
+			readiness_timing_bar.value = kip_charge*100.0
+		elif transitioned:
+			readiness_timing.text = "Дожим / плавное опускание"
+			readiness_timing_bar.value = height*100.0
+		else:
+			var ready: bool = height >= window.x and height <= window.y and velocity >= muscle_up_min_speed()
+			readiness_timing.text = "SHIFT — ПЕРЕХОД!" if ready else "Тяга: %d%% · переход %d–%d%%" % [floori(height*100.0),roundi(window.x*100.0),roundi(window.y*100.0)]
+			readiness_timing_bar.value = clampf(height/window.x*100.0,0.0,100.0)
 	elif exercise in Balance.STATICS:
 		readiness_timing.text = "Форма: %d%% · держи выше 90%%" % floori(clampf(form,0.0,1.0)*100.0)
 		readiness_timing_bar.value = clampf(form*100.0,0.0,100.0)
@@ -1426,6 +1490,14 @@ func build_hud() -> void:
 		if index > 0:
 			choose(front_select.get_item_id(index)))
 	left.add_child(front_select)
+	muscle_up_select = OptionButton.new()
+	muscle_up_select.add_item("Выходы: варианты",-1)
+	for id in Balance.MUSCLE_UPS:
+		muscle_up_select.add_item(NAMES[id],id)
+	muscle_up_select.item_selected.connect(func(index: int):
+		if index > 0:
+			choose(muscle_up_select.get_item_id(index)))
+	left.add_child(muscle_up_select)
 	grip_button = button(left, "Хват: обычный", change_grip)
 	interact_button = button(left, "Взаимодействие [E]", toggle_mount)
 	goal = label(left, "", 14)
@@ -1730,8 +1802,10 @@ func refresh_hud() -> void:
 		goal.text = "Максимум ≈ %.0f кг\nЦель: 200 кг · %.1f мин" % [bench_limit(), total_training / 60.0]
 	front_select.visible = station == 0
 	front_select.select(Balance.FRONT_VARIANTS.find(exercise) + 1)
+	muscle_up_select.visible = station == 0
+	muscle_up_select.select(Balance.MUSCLE_UPS.find(exercise) + 1)
 	for i in range(Balance.EXERCISE_COUNT):
-		exercise_buttons[i].visible = i in station_options() and i not in Balance.FRONT_VARIANTS
+		exercise_buttons[i].visible = i in station_options() and i not in Balance.FRONT_VARIANTS and i not in Balance.MUSCLE_UPS
 		exercise_buttons[i].disabled = i == exercise
 	for i in range(6):
 		stats[i].text = "%s  %d/%d · %d%%" % [MUSCLES[i], roundi(float(strength[i])), roundi(float(endurance[i])), roundi(float(growth[i]) * 100.0)]
