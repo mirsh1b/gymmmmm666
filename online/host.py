@@ -66,6 +66,10 @@ def valid_save(data: object) -> bool:
         a = data["mastery"]
         if not isinstance(a, list) or len(a) not in (10, 17, 20, 22) or not all(number(v, 0, 100) for v in a):
             return False
+    for field, limit, width in (("progress_history", 180, 38), ("record_history", 300, 5)):
+        history = data.get(field, [])
+        if not isinstance(history, list) or len(history) > limit or not all(isinstance(row, list) and len(row) == width and all(number(v, 0, 1e9) for v in row) for row in history):
+            return False
     details = data.get("record_details", {})
     if not isinstance(details, dict) or len(details) > 22:
         return False

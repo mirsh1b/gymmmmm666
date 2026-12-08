@@ -217,6 +217,26 @@ func _run() -> void:
 	g.record_book.rebuild_loads()
 	g.record_book.mode.select(2)
 	g.record_book.rebuild_loads()
+	g.progress_history.clear()
+	g.record_history.clear()
+	g.total_training=0.0
+	g.capture_progress(true)
+	g.total_training=61.0
+	g.strength[0]+=2.0
+	g.capture_progress()
+	check(g.progress_history.size()==2 and g.progress_history[0].size()==38,"Measured progress snapshots")
+	g.exercise=0
+	g.mass=0.0
+	g.reset_set()
+	g.records.erase(g.record_key())
+	g.update_record(1.0)
+	g.update_record(2.0)
+	g.commit_record_notice()
+	check(g.record_history.size()==1 and float(g.record_history[0][4])==2.0,"One notice per improved set")
+	g.record_book.open_book(g.records,g.record_details,[],g.progress_history,g.record_history)
+	g.record_book.mode.select(3)
+	g.record_book.rebuild_loads()
+	check(g.record_book.list.get_child_count()>0,"History chart renders")
 	check(g.record_book.visible,"Detailed and competition views render")
 	g.queue_free()
 	await process_frame

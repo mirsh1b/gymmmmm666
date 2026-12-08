@@ -4,6 +4,9 @@ const Balance = preload("res://training_balance.gd")
 const EXERCISES = ["Подтягивания", "Отжимания", "Выход на две силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках", "Выход через одну", "Выход с раскачкой", "Выход на одной руке", "Флажок", "Подтягивания в переднем висе"]
 const GRIPS = ["Обычный хват", "Широкий хват", "Обратный хват"]
 var rows: Array = []
+var history: Array = []
+var history_records: Array = []
+var history_metric: OptionButton
 var details: Dictionary = {}
 var competitors: Array = []
 var mode: OptionButton
@@ -142,7 +145,7 @@ func _ready() -> void:
 	top.add_child(close)
 	summary = text_label(content, "", 15, "#bdbdbd")
 	mode = OptionButton.new()
-	for title in ["Рекорды по весам","Детальные рекорды","Соревнования двора"]:
+	for title in ["Рекорды по весам","Детальные рекорды","Соревнования двора","История прогресса"]:
 		mode.add_item(title)
 	mode.item_selected.connect(func(_index: int): rebuild_loads())
 	content.add_child(mode)
@@ -163,6 +166,12 @@ func _ready() -> void:
 	load_filter = OptionButton.new()
 	load_filter.item_selected.connect(func(_index: int): render_rows())
 	content.add_child(load_filter)
+	history_metric=OptionButton.new()
+	for title in ["Масса тела","Сила мышц","Выносливость мышц","Сила хвата","Взрывная сила","Мастерство","История личных рекордов"]:
+		history_metric.add_item(title)
+	history_metric.item_selected.connect(func(_index: int): render_rows())
+	content.add_child(history_metric)
+	history_metric.hide()
 	metric.hide()
 	load_filter.hide()
 	var header := HBoxContainer.new()
@@ -181,7 +190,9 @@ func _ready() -> void:
 	text_label(content, "Засчитанные повторы и чистые удержания. Каждый вес и хват — отдельный рекорд.", 13, "#999999")
 	hide()
 
-func open_book(records: Dictionary, advanced: Dictionary = {}, people: Array = []) -> void:
+func open_book(records: Dictionary, advanced: Dictionary = {}, people: Array = [], samples: Array = [], events: Array = []) -> void:
+	history=clean_history(samples,false)
+	history_records=clean_history(events,true)
 	rows = record_rows(records)
 	details = clean_details(advanced)
 	competitors = people
@@ -197,6 +208,7 @@ func set_competitors(people: Array) -> void:
 
 func rebuild_loads() -> void:
 	var board: bool = mode.selected == 2
+	history_metric.visible=mode.selected==3
 	metric.visible = board
 	load_filter.visible = board
 	if board:
@@ -232,6 +244,9 @@ func render_rows() -> void:
 	for child in list.get_children():
 		list.remove_child(child)
 		child.queue_free()
+	if mode.selected == 3:
+		render_history()
+		return
 	if mode.selected == 1:
 		render_details()
 		return
@@ -347,3 +362,121 @@ func render_board() -> void:
 		detail_card("До лидера","%.1f%s до равенства" % [difference,suffix])
 	if ranked.is_empty():
 		text_label(list,"Нет сопоставимых результатов.",18,"#aaaaaa")
+
+# Compact numeric rows prevent unbounded save growth and reject malformed history.
+static func clean_history(raw: Variant, events: bool) -> Array:
+	var result: Array = []
+	if not raw is Array:
+		return result
+	var limit: int = 300 if events else 180
+	var width: int = 5 if events else 16+Balance.EXERCISE_COUNT
+	for item in raw.slice(maxi(0,raw.size()-limit)):
+		if not item is Array or item.size()!=width:
+			continue
+		var valid: bool = true
+		for value in item:
+			if not (value is int or value is float) or not is_finite(float(value)) or float(value)<0.0 or float(value)>1e9:
+				valid=false
+				break
+		if not valid:
+			continue
+		if events and (int(item[1])<0 or int(item[1])>=Balance.EXERCISE_COUNT or float(item[2])>Balance.max_weight(int(item[1])) or int(item[3])>2):
+			continue
+		result.append(item.duplicate())
+	result.sort_custom(func(a,b): return float(a[0])<float(b[0]))
+	return result
+
+class HistoryPlot extends Control:
+	var series: Array = []
+	var names: Array = []
+	var colors: Array[Color] = [Color("#e7e7e7"),Color("#e3bd6d"),Color("#8ec9a3"),Color("#83b8e4"),Color("#d49fc9"),Color("#a9a9a9")]
+	func _ready() -> void:
+		custom_minimum_size.y=230.0
+		size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	func _draw() -> void:
+		if series.is_empty():
+			return
+		var min_x: float = INF
+		var max_x: float = -INF
+		var min_y: float = INF
+		var max_y: float = -INF
+		for line in series:
+			for pt in line:
+				min_x=minf(min_x,pt.x)
+				max_x=maxf(max_x,pt.x)
+				min_y=minf(min_y,pt.y)
+				max_y=maxf(max_y,pt.y)
+		if not is_finite(min_x):
+			return
+		if max_y-min_y<0.01:
+			max_y=min_y+1.0
+		max_x=maxf(max_x,min_x+1.0)
+		var area := Rect2(Vector2(62,12),Vector2(maxf(size.x-86,30),maxf(size.y-45,30)))
+		var font: Font = ThemeDB.fallback_font
+		for i in range(5):
+			var y: float = area.position.y+area.size.y*float(i)/4.0
+			draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Color("#353535"),1.0)
+			draw_string(font,Vector2(4,y+4),"%.1f" % lerpf(max_y,min_y,float(i)/4.0),HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#bdbdbd"))
+		draw_string(font,Vector2(area.position.x,area.end.y+21),"%.1f мин" % (min_x/60.0),HORIZONTAL_ALIGNMENT_LEFT,-1,12)
+		draw_string(font,Vector2(maxf(area.end.x-90,area.position.x),area.end.y+21),"%.1f мин" % (max_x/60.0),HORIZONTAL_ALIGNMENT_LEFT,-1,12)
+		for j in range(series.size()):
+			var coords := PackedVector2Array()
+			for pt in series[j]:
+				coords.append(Vector2(area.position.x+(pt.x-min_x)/(max_x-min_x)*area.size.x,area.end.y-(pt.y-min_y)/(max_y-min_y)*area.size.y))
+			if coords.size()>1:
+				draw_polyline(coords,colors[j%colors.size()],2.0,true)
+			if not coords.is_empty():
+				draw_circle(coords[-1],3.5,colors[j%colors.size()])
+
+func render_history() -> void:
+	var metric_id: int = history_metric.selected
+	var ex: int = filter.selected-1
+	summary.text="История с момента обновления · горизонтальная ось: минуты чистого игрового времени"
+	if metric_id==6:
+		var recent: Array = history_records.duplicate()
+		recent.reverse()
+		var count: int = 0
+		for row in recent:
+			var id: int = int(row[1])
+			if ex>=0 and ex!=id:
+				continue
+			var unit: String = "%.1f с" % float(row[4]) if id==9 or id in Balance.STATICS else "%d повт." % roundi(float(row[4]))
+			var variant: String = " · %.1f кг" % float(row[2]) if float(row[2])>0.0 else " · свой вес"
+			if id==0:
+				variant+=" · "+GRIPS[int(row[3])]
+			detail_card(EXERCISES[id]+variant,"%.1f мин тренировки · %s" % [float(row[0])/60.0,unit])
+			count+=1
+		if count==0:
+			text_label(list,"Новых рекордов пока нет.",18,"#aaaaaa")
+		return
+	if history.is_empty():
+		text_label(list,"История начнёт собираться после тренировки.",18,"#aaaaaa")
+		return
+	var columns: Array = []
+	var labels: Array = []
+	match metric_id:
+		0: columns=[1]; labels=["Масса тела, кг"]
+		1: columns=[4,5,6,7,8,9]; labels=["Спина","Грудь","Плечи","Сгибатели","Трицепсы","Кор"]
+		2: columns=[10,11,12,13,14,15]; labels=["Спина","Грудь","Плечи","Сгибатели","Трицепсы","Кор"]
+		3: columns=[2]; labels=["Хват"]
+		4: columns=[3]; labels=["Взрывная сила"]
+		5:
+			if ex<0:
+				text_label(list,"Выбери упражнение, чтобы увидеть его мастерство.",18,"#aaaaaa")
+				return
+			columns=[16+ex]
+			labels=[EXERCISES[ex]+" · мастерство %"]
+	var plot := HistoryPlot.new()
+	for column in columns:
+		var line: Array = []
+		for row in history:
+			line.append(Vector2(float(row[0]),float(row[column])))
+		plot.series.append(line)
+	list.add_child(plot)
+	for i in range(columns.size()):
+		var first: float = float(history[0][columns[i]])
+		var latest: float = float(history[-1][columns[i]])
+		var label_item := text_label(list,"%s: %.2f → %.2f (%+.2f)" % [str(labels[i]),first,latest,latest-first],14)
+		label_item.modulate=plot.colors[i%plot.colors.size()]
+	if history.size()==1:
+		text_label(list,"Пока одна точка. Продолжай тренировку, чтобы увидеть изменения.",14,"#aaaaaa")
