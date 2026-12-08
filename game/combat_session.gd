@@ -510,7 +510,7 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 			fight_audio.play("ko" if outcome=="ko" else ("heavy" if heavy else "quick"),hit_point,-3.0 if outcome=="ko" else (-5.0 if heavy else -9.0),3 if outcome=="ko" else 2)
 			var impact_weight: float=clampf(attacker.attack_damage(action)/22.0,0.55,1.65)
 			fight_camera.impact(1.0 if outcome=="ko" else (0.88 if outcome=="down" else clampf((0.63 if heavy else 0.22)*impact_weight,0.12,0.86)),-direction,yours)
-			if is_instance_valid(effects) and (heavy or outcome=="ko" or defender.health<defender.max_health*0.52):
+			if is_instance_valid(effects):
 				effects.hit(hit_point,-direction,heavy,outcome=="ko")
 			if outcome in ["ko","down"]:
 				defender.ko_source = to.last_pose.duplicate(true)
