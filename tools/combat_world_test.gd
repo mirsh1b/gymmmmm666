@@ -61,6 +61,13 @@ func _run() -> void:
 			var launch_speed: float=g.combat.move_actor(g.athlete,g.combat.opponent,Vector3.BACK,2.25,1.0/60.0)
 			check(launch_speed>0.0 and launch_speed<1.0,"Root accelerates rather than snapping to full speed")
 			g.athlete.set_meta("boxing_root_velocity",Vector3.ZERO)
+			var saved_position: Vector3=g.athlete.position
+			g.athlete.position=g.combat.opponent.position+Vector3(-0.45,0,0)
+			var previous_gap: float=g.athlete.position.distance_to(g.combat.opponent.position)
+			g.combat.move_actor(g.athlete,g.combat.opponent,Vector3.LEFT,2.25,1.0/60.0)
+			check(g.athlete.position.distance_to(g.combat.opponent.position)>previous_gap,"Fighter can escape existing overlap")
+			g.athlete.position=saved_position
+			g.athlete.set_meta("boxing_root_velocity",Vector3.ZERO)
 			check(g.athlete.get_meta("combat_ragdoll").driven and g.combat.opponent.get_meta("combat_ragdoll").driven,"Both fighters start with active physical bodies")
 			check(g.combat.network_position().is_equal_approx(g.athlete.position),"arena position shared")
 			check(g.arena.occupied()==1 and g.arena.npc_slot(g.combat.opponent_id)>=0,"arena lease reserved")

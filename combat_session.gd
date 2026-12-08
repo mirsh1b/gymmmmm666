@@ -363,7 +363,7 @@ func move_actor(actor: Node3D, other: Node3D, vector: Vector3, speed: float, dt:
 	var radius:=next-center
 	radius.y=0.0
 	next=center+radius.limit_length(RADIUS-0.18)
-	if next.distance_to(other.position)<BODY_GAP:
+	if next.distance_to(other.position)<BODY_GAP and next.distance_to(other.position)<=old.distance_to(other.position):
 		var separation:=old-other.position
 		separation.y=0.0
 		if separation.length_squared()>0.0001:
@@ -438,7 +438,7 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 	var outcome := "miss"
 	var attacking_rig=from.get_meta("combat_ragdoll") if from.has_meta("combat_ragdoll") else null
 	if attacking_rig!=null and collision.has("center"):
-		attacking_rig.resist_hand(from,int(collision.side),Vector3(collision.center),Vector3(collision.normal),Contact.fist(from.anatomical_model,int(collision.side)))
+		attacking_rig.resist_hand(from,int(collision.side),Vector3(collision.center),Vector3(collision.normal),Contact.fist(from.anatomical_model,int(collision.side)),collision)
 	if action==Fighter.FINISH:
 		outcome=defender.receive_finish(attacker.attack_damage(action),attacker.state==Fighter.FINISH)
 		if outcome!="miss":
@@ -446,16 +446,21 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 			finish_impact(attacker,to,yours,outcome=="ko",collision.point)
 	else:
 		var direction: Vector3 = -Vector3(collision.direction)
+		# Glancing contacts transfer less visual momentum; damage is unchanged.
+		var transfer:=clampf(float(collision.get("closing_speed",3.0))/3.0,0.65,1.25)
+		var impulse_direction:=(-direction).lerp(-Vector3(collision.get("normal",direction)),0.35).normalized()
+		if impulse_direction.length_squared()<0.001:
+			impulse_direction=-direction
 		outcome = defender.receive(attacker.attack_damage(action),action==Fighter.HEAVY,bool(collision.guard),true)
 		if outcome in ["hit","block","down","ko"]:
 			var rig=to.get_meta("combat_ragdoll") if to.has_meta("combat_ragdoll") else null
 			if rig!=null:
 				rig.rebase(to)
-				rig.impact((-direction).rotated(Vector3.UP,-to.global_rotation.y),attacker.attack_damage(action),action==Fighter.HEAVY,outcome=="block",to.to_local(Vector3(collision.point)))
+				rig.impact(impulse_direction.rotated(Vector3.UP,-to.global_rotation.y),attacker.attack_damage(action)*transfer,action==Fighter.HEAVY,outcome=="block",to.to_local(Vector3(collision.point)))
 			if outcome in ["hit","block"]:
 				var velocity: Vector3=to.get_meta("boxing_root_velocity",Vector3.ZERO)
 				var kick:=clampf(attacker.attack_damage(action)/22.0,0.3,1.8)*(0.85 if action==Fighter.HEAVY else 0.38)*(0.30 if outcome=="block" else 1.0)
-				to.set_meta("boxing_root_velocity",(velocity-direction*kick).limit_length(2.0))
+				to.set_meta("boxing_root_velocity",(velocity+Vector3(impulse_direction.x,0,impulse_direction.z)*kick*transfer).limit_length(2.0))
 				CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block")
 		if outcome in ["hit","ko","down"]:
 			attacker.hits += 1
@@ -624,6 +629,31 @@ func step(dt: float) -> void:
 		step_frame(tick)
 		remaining-=tick
 
+func follow_contact_pair() -> void:
+	var p=game.athlete.get_meta("combat_ragdoll") if game.athlete.has_meta("combat_ragdoll") else null
+	var e=opponent.get_meta("combat_ragdoll") if opponent.has_meta("combat_ragdoll") else null
+	if p!=null and p.has_active_contacts():
+		p.follow_contacts(Contact.snapshot(opponent,enemy.guarding))
+	if e!=null and e.has_active_contacts():
+		e.follow_contacts(Contact.snapshot(game.athlete,player.guarding))
+
+func separate_upright_bodies(dt: float) -> void:
+	if player.state not in [Fighter.IDLE,Fighter.DODGE] or enemy.state not in [Fighter.IDLE,Fighter.DODGE]:
+		return
+	if game.athlete.position.distance_to(opponent.position)>1.05:
+		return
+	var correction:=Contact.trunk_separation(Contact.snapshot(game.athlete,player.guarding),Contact.snapshot(opponent,enemy.guarding)).limit_length(dt*1.8)
+	if correction.length_squared()<0.000001:
+		return
+	var a: Vector3=game.athlete.position
+	var b: Vector3=opponent.position
+	var next_a:=center+(a+correction*0.5-center).limit_length(RADIUS-0.18)
+	var next_b:=center+(b-correction*0.5-center).limit_length(RADIUS-0.18)
+	if not game.walk_blocked(next_a):
+		game.athlete.position=next_a
+	if not game.walk_blocked(next_b):
+		opponent.position=next_b
+
 func step_frame(dt: float) -> void:
 	if not active:
 		return
@@ -680,6 +710,7 @@ func step_frame(dt: float) -> void:
 			face(opponent,game.athlete,dt)
 		p_speed = move_actor(game.athlete,opponent,dodge_direction if player.state==Fighter.DODGE else d,2.25*player.movement_factor(),dt)
 		e_speed = move_actor(opponent,game.athlete,enemy_move,2.05*enemy.movement_factor(),dt)
+		separate_upright_bodies(dt)
 		swing_audio(player,game.athlete,dt)
 		swing_audio(enemy,opponent,dt)
 		var hold_player: bool=enemy.state==Fighter.FINISH and player.state==Fighter.DOWN
@@ -702,6 +733,7 @@ func step_frame(dt: float) -> void:
 		player_aim=game.athlete.to_local(finish_contact_point(opponent))
 	if enemy.state==Fighter.FINISH:
 		enemy_aim=opponent.to_local(finish_contact_point(game.athlete))
+	follow_contact_pair()
 	CombatPose.pose(game.athlete,player,game.growth,clock,p_speed,dt,1.0,result_clock,player_aim)
 	CombatPose.pose(opponent,enemy,enemy_profile.growth,clock+0.7,e_speed,dt,1.0,result_clock,enemy_aim)
 	if was_fighting:

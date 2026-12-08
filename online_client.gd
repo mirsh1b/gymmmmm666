@@ -6,7 +6,7 @@ signal saves_confirmed
 signal roster_changed
 signal record_board_changed
 const PROTOCOL = 1
-const WORLD_SYNC = 6
+const WORLD_SYNC = 7
 var arena_slots: Array=[{},{}]
 var arena_replies: Array=[]
 const SNAPSHOT_BACKLOG = 262144
