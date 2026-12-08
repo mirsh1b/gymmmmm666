@@ -103,8 +103,8 @@ func _run() -> void:
 	model.set_physique(profile,growth)
 	model.set_physiology([0.75,0.65,0.55,0.85,0.48,0.2],0.35)
 	camera.size=1.55
-	camera.position=Vector3(0.7,2.45,-4)
-	camera.look_at(Vector3(0,2.45,0))
+	camera.position=Vector3(0.7,1.22,-4)
+	camera.look_at(Vector3(0,1.22,0))
 	var pose: Dictionary=a.standing_targets()
 	var gait: Dictionary={
 		"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":[-0.09,0.09],
