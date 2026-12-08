@@ -1,6 +1,7 @@
 extends SceneTree
 const Yard = preload("res://yard.gd")
-const Population = preload("res://district_population.gd")
+const Crowd = preload("res://npc_crowd.gd")
+const Train = preload("res://npc_training.gd")
 const Stations = preload("res://station_layout.gd")
 var failures := 0
 class MockGame extends Node:
@@ -19,44 +20,59 @@ func check(value: bool, message: String) -> void:
 		push_error(message)
 
 func _run() -> void:
+	seed(154)
 	var game := MockGame.new()
 	root.add_child(game)
 	game.yard=Yard.new()
 	game.add_child(game.yard)
 	game.athlete=Node3D.new()
 	game.add_child(game.athlete)
-	var population := Population.new()
-	game.add_child(population)
-	population.setup(game)
-	population.set_process(false)
-	check(population.profiles.size()==25,"25 additional NPCs")
+	var crowd := Crowd.new()
+	game.add_child(crowd)
+	crowd.setup(game)
+	check(crowd.profiles.size()==30 and crowd.agents.size()==30,"Thirty real profiles and agents")
+	var original := Train.create_roster()
+	original[0].strength[0]=123.0
+	crowd.become_authority(original)
+	check(crowd.profiles.size()==30 and crowd.profiles[0].strength[0]==123.0,"Legacy profile migration")
 	var names := {}
-	var groups := {}
-	for i in range(25):
-		var p: Dictionary = population.profiles[i]
+	for p in crowd.profiles:
 		names[p.name]=true
-		groups[p.home]=int(groups.get(p.home,0))+1
-		check(p.strength.size()==6 and p.endurance.size()==6 and p.growth.size()==6,"Physical attributes")
-		var plan: Dictionary = population.plans[i]
-		check(plan.way.size()>1 and plan.distance>0.0,"Nonempty route %d"%i)
-		var cycle := float(plan.work)+float(plan.rest)+2.0*float(plan.travel)
-		for j in range(ceili(cycle*5)):
-			var t := 1234567.0+float(j)*0.2
-			var a := population.sample(i,t)
-			var b := population.sample(i,t)
-			check(a==b,"Deterministic sample")
-			check(not game.walk_blocked(a.position),"Walkable route %d %s"%[i,str(a.position)])
-	check(names.size()==25,"Unique names")
-	check(groups=={"gym":5,"boxing":4,"peace_park":3,"north_square":2,"central_square":2,"west_gang":3,"east_gang":3,"arena":1,"street":2},"District distribution")
-	for p in population.profiles:
-		check(p.id.begins_with("district_"),"Independent NPC IDs")
-	population._process(0.3)
-	check(population.actors.size()<=Population.FULL_BUDGET,"Near-model budget")
-	game.athlete.position=Vector3(23,0,25)
-	population._process(0.3)
-	check(population.actors.size()<=Population.FULL_BUDGET and population.actors.size()+population.free_actors.size()<=Population.FULL_BUDGET,"Pool bounded after travel")
-	check(not population.nearby_profiles(Vector3(23,0,25),20).is_empty(),"Nearby profile API")
+	check(names.size()==30,"Unique names")
+	for i in range(5,30):
+		var a: Dictionary = crowd.agents[i]
+		var p: Dictionary = crowd.profiles[i]
+		a.phase="train"
+		a.ex=1
+		a.kg=0.0
+		a.target=8
+		a.blend=1.0
+		a.station=-1
+		Train.reset_set(a)
+		var before := float(p.fatigue[1])
+		crowd.simulate(1.0/60.0,[])
+		check(float(p.fatigue[1])>before,"Every district NPC spends actual fatigue %d"%i)
+		var path: Array = crowd.route(crowd.home_point(i,false),crowd.home_point(i,true))
+		check(not path.is_empty(),"Resident route %d"%i)
+		for point in path:
+			check(not game.walk_blocked(point),"Route avoids obstacles %d"%i)
+	for j in range(60*35):
+		crowd.simulate(1.0/60.0,[])
+	var earned := 0
+	for i in range(5,30):
+		if not crowd.profiles[i].records.is_empty():
+			earned+=1
+	check(earned>15,"Training earns real records across district")
+	var checkpoint: Array = JSON.parse_string(JSON.stringify(crowd.checkpoint_data()))
+	var replacement := Crowd.new()
+	replacement.become_authority(crowd.profiles,checkpoint)
+	check(replacement.agents.size()==30 and replacement.profiles==crowd.profiles,"Complete 30-NPC handoff")
+	check(replacement.agents[29].pos==crowd.agents[29].pos,"Last NPC checkpoint retained")
+	replacement.free()
+	crowd.render_roster(crowd.profiles,crowd.snapshots())
+	check(crowd.actors.size()==30,"All 30 have full character models")
+	check(not crowd.conversation_data(29).is_empty(),"Last NPC has dialogue and stats")
 	game.queue_free()
 	await process_frame
-	print("District population tests: ",failures," failures")
+	print("Active district population tests: ",failures," failures")
 	quit(0 if failures==0 else 1)

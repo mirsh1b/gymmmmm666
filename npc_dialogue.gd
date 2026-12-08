@@ -181,7 +181,7 @@ func ask(topic: String) -> void:
 	var state: Array=data.state
 	var role := clampi(int(p.get("style",0)),0,Train.STYLES.size()-1)
 	heading.text=str(p.get("name","Спортсмен"))
-	subtitle.text=str(Train.STYLES[role])+" · "+activity(state)
+	subtitle.text=str(p.get("role",Train.STYLES[role]))+" · "+activity(state)
 	current_topic=topic
 	response.text=answer(p,state,player_records,topic,chat_index)
 	if topic=="chat":
@@ -307,4 +307,4 @@ static func answer(p: Dictionary,state: Array,own: Dictionary,topic: String,chat
 			var replies := ["Нормально, тренировку продолжаю. Удачи тебе с подходами!","В этом дворе хорошо заниматься. Интересно, кто из нас первым поставит следующий рекорд.","Не спешу. Главное — чистые повторения и регулярность."]
 			return str(replies[chat_turn%replies.size()])
 		_:
-			return "Привет! Я %s, %s. %s" % [str(p.get("name","спортсмен")),str(Train.STYLES[role]).to_lower(),"Я сейчас в подходе, но можешь посмотреть мои результаты." if state.size()==19 and int(state[4])==1 else "Что хочешь узнать?"]
+			return "Привет! Я %s, %s. %s" % [str(p.get("name","спортсмен")),str(p.get("role",Train.STYLES[role])).to_lower(),"Я сейчас в подходе, но можешь посмотреть мои результаты." if state.size()==19 and int(state[4])==1 else "Что хочешь узнать?"]

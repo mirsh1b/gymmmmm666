@@ -19,7 +19,8 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
-WORLD_SYNC = 3
+WORLD_SYNC = 4
+NPC_COUNT = 30
 STATION_CENTERS = ((0,0),(2.75,0),(-3.7,.6),(0,-8.5),(2.75,-8.5),(-3.7,-7.9))
 STATION_TYPES = (0,5,6,0,5,6)
 ROLES = ("host", "guest")
@@ -121,11 +122,11 @@ def clean_state(s: object) -> list | None:
     return s
 
 
-def valid_npcs(value: object) -> bool:
-    if not isinstance(value, list) or len(value) != 5:
+def valid_npcs(value: object, legacy: bool = False) -> bool:
+    if not isinstance(value, list) or len(value) not in ((5, NPC_COUNT) if legacy else (NPC_COUNT,)):
         return False
     for i, p in enumerate(value):
-        if not isinstance(p, dict) or p.get("style") != i or not isinstance(p.get("name"), str) or not 1 <= len(p["name"]) <= 32:
+        if not isinstance(p, dict) or type(p.get("style")) is not int or not 0 <= p["style"] < 5 or (i < 5 and p["style"] != i) or not isinstance(p.get("name"), str) or not 1 <= len(p["name"]) <= 32:
             return False
         for key in ("strength", "endurance", "growth", "fatigue", "recent"):
             a = p.get(key)
@@ -184,10 +185,10 @@ def clean_motion(value: object) -> dict:
     return result
 
 
-def valid_checkpoint(value: object) -> bool:
+def valid_checkpoint(value: object, legacy: bool = False) -> bool:
     # Full simulation checkpoint: path, timers, earned work and current set.
     # Only accept finite JSON and the expected vector/phase structure.
-    if not isinstance(value, list) or len(value) != 5:
+    if not isinstance(value, list) or len(value) not in ((5, NPC_COUNT) if legacy else (NPC_COUNT,)):
         return False
     def vec(v):
         return isinstance(v,list) and len(v)==3 and all(number(n,-100,100) for n in v)
@@ -199,7 +200,7 @@ def valid_checkpoint(value: object) -> bool:
         if not all(vec(a.get(k)) for k in ("pos","exit_from","exit_to")):
             return False
         path = a.get("path")
-        if not isinstance(path,list) or len(path)>300 or not all(vec(v) for v in path):
+        if not isinstance(path,list) or len(path)>450 or not all(vec(v) for v in path):
             return False
         for key in ("yaw","timer","station","ex","kg","reps","hold","height","air","blend","speed","intensity","grip","target"):
             if not number(a.get(key),-100,1e7):
@@ -209,7 +210,7 @@ def valid_checkpoint(value: object) -> bool:
             if not isinstance(v,list) or len(v)!=6 or not all(number(n,0,1e7) for n in v):
                 return False
     try:
-        return len(json.dumps(value,allow_nan=False)) < 100000
+        return len(json.dumps(value,allow_nan=False)) < 600000
     except (ValueError,TypeError):
         return False
 
@@ -249,9 +250,9 @@ class World:
         racks = saved_world.get("racks") if isinstance(saved_world,dict) else None
         if isinstance(racks,list) and len(racks)==2 and all(isinstance(v,list) and len(v)<=5 and all(type(n) in (int,float) and n in PLATE_VALUES for n in v) and sum(v)<=140 for v in racks):
             self.rack_stacks=racks
-        if isinstance(saved_world,dict) and valid_npcs(saved_world.get("profiles")) and valid_checkpoint(saved_world.get("checkpoint")):
+        if isinstance(saved_world,dict) and valid_npcs(saved_world.get("profiles"), True) and valid_checkpoint(saved_world.get("checkpoint"), True):
             states = saved_world.get("states")
-            if isinstance(states,list) and len(states)==5 and all(clean_state(v) is not None for v in states):
+            if isinstance(states,list) and len(states)==len(saved_world["profiles"])==len(saved_world["checkpoint"]) and all(clean_state(v) is not None for v in states):
                 self.npc_profiles = saved_world["profiles"]
                 self.npc_states = states
                 self.npc_checkpoint = saved_world["checkpoint"]
@@ -298,7 +299,7 @@ class World:
                 "checkpoint": self.npc_checkpoint, "stations": self.npc_stations, "racks":self.rack_stacks}
 
     def save_npcs(self) -> None:
-        if valid_npcs(self.npc_profiles):
+        if valid_npcs(self.npc_profiles, True):
             atomic_json(self.data / "npc_profiles.json", self.npc_profiles)
             self.npc_saved_at = time.monotonic()
         atomic_json(self.data / "world_sync.json", {"weather":self.weather,"profiles":self.npc_profiles,
@@ -325,7 +326,7 @@ class World:
             await self.broadcast(self.npc_packet())
 
     async def socket(self, request: web.Request) -> web.WebSocketResponse:
-        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=524_288, compress=False)
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=2_097_152, compress=False)
         await ws.prepare(request)
         role = None
         claimed = False
@@ -359,7 +360,6 @@ class World:
                                 "world_sync":WORLD_SYNC,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers)})
             await self.broadcast({"type": "count", "count": len(self.peers)})
             last_state = 0.0
-            last_district_clock = -100.0
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
                     if msg.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
@@ -370,12 +370,7 @@ class World:
                     if not isinstance(data, dict):
                         continue
                     kind = data.get("type")
-                    if kind == "district_clock":
-                        now = time.monotonic()
-                        if now - last_district_clock >= 0.25:
-                            last_district_clock = now
-                            await ws.send_json({"type":"district_clock","seconds":time.time()})
-                    elif kind == "state":
+                    if kind == "state":
                         now = time.monotonic()
                         if now - last_state < 0.035:
                             continue
@@ -416,7 +411,7 @@ class World:
                         seq = data.get("sequence")
                         if data.get("epoch") != self.npc_epoch or not number(seq,1,1e12) or int(seq)!=seq or seq<=self.npc_sequence:
                             continue
-                        if valid_npcs(profiles) and isinstance(states,list) and len(states)==5 and all(clean_state(s) is not None for s in states) and valid_checkpoint(checkpoint):
+                        if valid_npcs(profiles) and isinstance(states,list) and len(states)==NPC_COUNT and all(clean_state(s) is not None for s in states) and valid_checkpoint(checkpoint):
                             self.npc_profiles, self.npc_states = profiles, states
                             self.npc_checkpoint = checkpoint
                             self.npc_sequence = int(seq)

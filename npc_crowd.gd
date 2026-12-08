@@ -4,7 +4,11 @@ const Train = preload("res://npc_training.gd")
 const Layout = preload("res://station_layout.gd")
 const Remote = preload("res://remote_athlete.gd")
 const DistrictPopulation = preload("res://district_population.gd")
-var district_population: DistrictPopulation
+const District = preload("res://district_map.gd")
+const COUNT = DistrictPopulation.COUNT
+var floor_points: Array[Vector3] = []
+var rest_points: Array[Vector3] = []
+var route_cache: Dictionary = {}
 const PATH = "user://park_npcs.json"
 const SPAWNS = [Vector3(-1.6,0,5.4),Vector3(1.8,0,5.5),Vector3(4.0,0,-4.4),Vector3(-4.4,0,-4.4),Vector3(0,0,-4.1)]
 const FLOOR = [Vector3(-2.2,0,2.8),Vector3(1.2,0,3.0),Vector3(5.5,0,2.1),Vector3(-2.1,0,-4.0),Vector3(1.2,0,-4.0)]
@@ -16,7 +20,7 @@ var authority := false
 var online := false
 var grid := AStarGrid2D.new()
 const MAX_STEP = 1.0 / 60.0
-const NETWORK_INTERVAL = 0.085
+const NETWORK_INTERVAL = 0.17
 var network_clock := 0.0
 var save_clock := 0.0
 var last_packet := -1
@@ -31,14 +35,15 @@ func setup(game: Node) -> void:
 	owner_game = game
 	online = is_instance_valid(game.online_connection)
 	local_storage = not online and DisplayServer.get_name()!="headless"
-	grid.region = Rect2i(-26,-20,53,47)
+	grid.region = Rect2i(int(District.MIN_X*2),int(District.MIN_Z*2),int((District.MAX_X-District.MIN_X)*2)+1,int((District.MAX_Z-District.MIN_Z)*2)+1)
 	grid.cell_size = Vector2(0.5,0.5)
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	grid.update()
-	for x in range(-26,27):
-		for z in range(-20,27):
+	for x in range(grid.region.position.x,grid.region.end.x):
+		for z in range(grid.region.position.y,grid.region.end.y):
 			if game.walk_blocked(Vector3(float(x)*0.5,0,float(z)*0.5)):
 				grid.set_point_solid(Vector2i(x,z),true)
+	build_home_points()
 	if online:
 		game.online_connection.send({"type":"npc_join"})
 	else:
@@ -48,18 +53,15 @@ func setup(game: Node) -> void:
 			if parsed is Array:
 				saved = parsed
 		become_authority(saved)
-	district_population=DistrictPopulation.new()
-	add_child(district_population)
-	district_population.setup(game)
 
-func valid_profiles(value: Array) -> bool:
-	if value.size()!=5:
+func valid_profiles(value: Array, legacy: bool = false) -> bool:
+	if value.size()!=COUNT and not (legacy and value.size()==5):
 		return false
-	for i in range(5):
+	for i in range(value.size()):
 		if not value[i] is Dictionary:
 			return false
 		var p: Dictionary = value[i]
-		if int(p.get("style",-1))!=i or not p.has("name") or not p.has("records"):
+		if int(p.get("style",-1))<0 or int(p.get("style",-1))>=Train.STYLES.size() or (i<5 and int(p.style)!=i) or not p.has("name") or not p.has("records"):
 			return false
 		for field in ["strength","endurance","growth","fatigue","recent"]:
 			if not p.get(field) is Array or p[field].size()!=6:
@@ -71,14 +73,17 @@ func valid_profiles(value: Array) -> bool:
 
 func become_authority(saved: Array, checkpoint: Array = []) -> void:
 	duel.clear()
-	profiles = saved.duplicate(true) if valid_profiles(saved) else Train.create_roster()
+	profiles = saved.duplicate(true) if valid_profiles(saved,true) else Train.create_roster()
+	if profiles.size()==5:
+		profiles.append_array(DistrictPopulation.make_profiles())
 	for p in profiles:
 		Train.migrate(p)
 	agents.clear()
-	for i in range(5):
-		agents.append({"pos":SPAWNS[i],"yaw":0.0,"phase":"rest","timer":1.0+float(i)*1.2,"station":-1,"ex":1,"kg":0.0,"reps":0,"hold":0.0,"unit":0.0,"duration":2.0,"target":5,"path":[],"speed":0.0,"height":0.0,"air":-1.0,"blend":0.0,"mount_yaw":0.0,"exit_from":Vector3.ZERO,"exit_to":Vector3.ZERO,"intensity":1,"grip":0})
+	for i in range(COUNT):
+		var spawn: Vector3 = SPAWNS[i] if i<5 else home_point(i,false)
+		agents.append({"pos":spawn,"yaw":0.0,"phase":"rest","timer":1.0+float(i)*1.2,"station":-1,"ex":1,"kg":0.0,"reps":0,"hold":0.0,"unit":0.0,"duration":2.0,"target":5,"path":[],"speed":0.0,"height":0.0,"air":-1.0,"blend":0.0,"mount_yaw":0.0,"exit_from":Vector3.ZERO,"exit_to":Vector3.ZERO,"intensity":1,"grip":0})
 		Train.reset_set(agents[i])
-	if valid_profiles(saved) and checkpoint.size()==5:
+	if valid_profiles(saved,true) and checkpoint.size()==saved.size():
 		restore_checkpoint(checkpoint)
 	authority = true
 	network_clock = 1.0
@@ -124,7 +129,11 @@ func restore_checkpoint(value: Array) -> void:
 		a.challenge=false
 		if int(a.target)>=100000:
 			a.target=maxi(1,int(a.reps)+1)
-	agents=restored
+	if restored.size()==5 and agents.size()==COUNT:
+		for i in range(5):
+			agents[i]=restored[i]
+	elif restored.size()==COUNT:
+		agents=restored
 
 func cell(p: Vector3) -> Vector2i:
 	return Vector2i(roundi(p.x*2.0),roundi(p.z*2.0))
@@ -141,11 +150,53 @@ func open_cell(p: Vector3) -> Vector2i:
 					return c
 	return Vector2i.ZERO
 
+func home_point(i: int, alternate: bool) -> Vector3:
+	if i<5:
+		return FLOOR[i]
+	var points := rest_points if alternate else floor_points
+	return points[i-5] if points.size()==COUNT-5 else DistrictPopulation.home(i,alternate)
+
+func build_home_points() -> void:
+	floor_points.clear()
+	rest_points.clear()
+	for i in range(5,COUNT):
+		var home := DistrictPopulation.home(i,false)
+		var alternate := DistrictPopulation.home(i,true)
+		var a := open_cell(home)
+		var c := open_cell(alternate)
+		var best := a
+		var distance := INF
+		for x in range(-5,6):
+			for z in range(-5,6):
+				var candidate := a+Vector2i(x,z)
+				var clear := true
+				for dx in range(-1,2):
+					for dz in range(-2,3):
+						var id := candidate+Vector2i(dx,dz)
+						if not grid.region.has_point(id) or grid.is_point_solid(id):
+							clear=false
+				var p := Vector3(float(candidate.x)*0.5,0,float(candidate.y)*0.5)
+				for other in floor_points:
+					if p.distance_to(other)<1.9:
+						clear=false
+				if clear and p.distance_to(home)<distance:
+					best=candidate
+					distance=p.distance_to(home)
+		floor_points.append(Vector3(float(best.x)*0.5,0,float(best.y)*0.5))
+		rest_points.append(Vector3(float(c.x)*0.5,0,float(c.y)*0.5))
+
 func route(from: Vector3,to: Vector3) -> Array:
-	var result: Array = []
-	var points := grid.get_id_path(open_cell(from),open_cell(to))
-	for id in points:
-		result.append(Vector3(float(id.x)*0.5,0,float(id.y)*0.5))
+	var start := open_cell(from)
+	var end := open_cell(to)
+	var key := "%s:%s"%[str(start),str(end)]
+	if not route_cache.has(key):
+		if route_cache.size()>=256:
+			route_cache.clear()
+		var path: Array = []
+		for id in grid.get_id_path(start,end):
+			path.append(Vector3(float(id.x)*0.5,0,float(id.y)*0.5))
+		route_cache[key]=path
+	var result: Array = route_cache[key].duplicate()
 	if not result.is_empty():
 		result.append(to)
 	return result
@@ -190,6 +241,16 @@ func begin_plan(i: int, humans: Array) -> void:
 	var p: Dictionary = profiles[i]
 	var a: Dictionary = agents[i]
 	var ex := Train.next_exercise(p)
+	if i>=5 and int(p.cursor)%3==1:
+		var points := route(a.pos,home_point(i,true) if int(p.cursor)%2==1 else home_point(i,false))
+		if not points.is_empty():
+			a.station=-1
+			a.path=points
+			a.phase="walk"
+			a.roam=true
+			a.speed=0.0
+			return
+	a.roam=false
 	var id := -1 if Train.is_floor(ex) else pick_station(ex,i,humans)
 	if not Train.is_floor(ex) and id<0:
 		ex=1
@@ -199,7 +260,7 @@ func begin_plan(i: int, humans: Array) -> void:
 	if Train.reserve(p,ex,kg,grip)<(0.94 if intensity==3 else 1.05):
 		a.timer=4.0
 		return
-	var destination: Vector3 = FLOOR[i] if Train.is_floor(ex) else Layout.center(id)+Vector3(0,0,1.25)
+	var destination: Vector3 = home_point(i,false) if Train.is_floor(ex) else Layout.center(id)+Vector3(0,0,1.25)
 	var points := route(a.pos,destination)
 	if points.is_empty():
 		a.timer=3.0
@@ -251,7 +312,7 @@ func finish(i: int) -> void:
 	a.blend=0.0
 
 func simulate(dt: float, humans: Array) -> void:
-	for i in range(5):
+	for i in range(agents.size()):
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
 		var id := int(a.station)
@@ -292,6 +353,8 @@ func simulate(dt: float, humans: Array) -> void:
 					a.station=-1
 					a.phase="rest"
 					a.timer=randf_range(10.0,20.0) if int(a.intensity)>=2 or bool(a.failed) else randf_range(6.0,12.0)
+					if i>=5 and str(p.get("home","")) in ["peace_park","north_square","central_square","street"]:
+						a.timer+=20.0
 					a.failed=false
 					a.height=0.0
 			"rest":
@@ -310,6 +373,12 @@ func simulate(dt: float, humans: Array) -> void:
 				while not points.is_empty() and pos.distance_to(Vector3(points[0]))<0.015:
 					points.pop_front()
 				if points.is_empty():
+					if bool(a.get("roam",false)):
+						a.phase="rest"
+						a.timer=8.0+float(i%5)*2.0
+						a.speed=0.0
+						a.roam=false
+						continue
 					a.phase="mount"
 					a.speed=0.0
 					a.height=1.0 if int(a.ex)==5 else 0.0
@@ -374,7 +443,7 @@ func start_failure(i: int,fall: bool) -> void:
 
 func snapshots() -> Array:
 	var result: Array = []
-	for i in range(5):
+	for i in range(agents.size()):
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
 		var pos: Vector3 = a.pos
@@ -383,17 +452,17 @@ func snapshots() -> Array:
 	return result
 
 func render_roster(ps: Array, states: Array, checkpoint: Array = []) -> void:
-	if not valid_profiles(ps) or states.size()!=5:
+	if not valid_profiles(ps) or states.size()!=COUNT:
 		return
-	for i in range(5):
+	for i in range(COUNT):
 		if actors.size()<=i:
 			var actor := Remote.new()
 			add_child(actor)
 			actors.append(actor)
 		var p: Dictionary = ps[i]
 		var state: Array = states[i]
-		actors[i].set_npc_snapshot(state,str(p.name),str(Train.STYLES[i]),authority)
-		if not authority and checkpoint.size()==5 and checkpoint[i] is Dictionary:
+		actors[i].set_npc_snapshot(state,str(p.name),str(p.get("role",Train.STYLES[int(p.style)])),authority)
+		if not authority and checkpoint.size()==COUNT and checkpoint[i] is Dictionary:
 			var motion: Variant=checkpoint[i].get("motion",{})
 			if motion is Dictionary:
 				actors[i].set_motion(motion)
@@ -401,9 +470,13 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = []) -> void:
 		if not actors[i].has_meta("cosmetic_records") or int(actors[i].get_meta("cosmetic_records")) != signature:
 			actors[i].set_meta("cosmetic_records",signature)
 			actors[i].set_outfit(Cosmetics.npc_outfit(p))
+		if is_instance_valid(owner_game) and is_instance_valid(owner_game.athlete):
+			var distance: float = actors[i].position.distance_to(owner_game.athlete.position)
+			actors[i].pose_interval = 0.0 if distance<18.0 else 1.0/20.0
+			actors[i].tag.visible=distance<9.0
 
 func persist() -> void:
-	if not authority or profiles.size()!=5:
+	if not authority or profiles.size()!=COUNT:
 		return
 	if online:
 		world_sequence+=1
@@ -481,7 +554,7 @@ func nearest_conversation(point: Vector3,radius: float=2.4) -> int:
 	var nearest := -1
 	var best := radius
 	for id in range(actors.size()):
-		if conversation_data(id).is_empty():
+		if not is_instance_valid(actors[id]) or actors[id].snapshot.size()!=19:
 			continue
 		var distance: float=actors[id].position.distance_to(point)
 		if distance<=best:
@@ -529,6 +602,7 @@ func start_duel(i: int,ex: int,kg: float,humans: Array) -> String:
 	a.blend=0.0
 	Train.reset_set(a)
 	a.challenge=true
+	a.roam=false
 	a.bad_unit=randf()<Train.risk(profiles[i],a)
 	# No planned repetition cap: stop on actual strength, form or grip failure.
 	a.target=100000

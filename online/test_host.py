@@ -64,19 +64,6 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
                             "key":key or self.world.keys[role],"build":build})
         return ws, await ws.receive_json(timeout=3)
 
-    async def test_district_clock_shared_by_both_clients(self):
-        host, welcome = await self.join("host")
-        self.assertEqual(welcome["world_sync"], 3)
-        guest, welcome = await self.join("guest")
-        self.assertEqual(welcome["world_sync"], 3)
-        await host.send_json({"type":"district_clock"})
-        await guest.send_json({"type":"district_clock"})
-        a = await until(host,"district_clock")
-        b = await until(guest,"district_clock")
-        self.assertLess(abs(a["seconds"]-b["seconds"]),1.0)
-        await host.close()
-        await guest.close()
-
     async def test_single_world_two_private_profiles(self):
         invalid, response = await self.join("host", "bad")
         self.assertEqual(response["type"], "error")
@@ -135,25 +122,25 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await host.send_json({"type":"npc_join"})
         await until(host,"npc_roster")
         await until(guest,"npc_roster")
-        profiles = [{"name":f"NPC {i}","style":i,"hair":i,"strength":[32]*6,"endurance":[32]*6,
+        profiles = [{"name":f"NPC {i}","style":i%5,"hair":i%10,"strength":[32]*6,"endurance":[32]*6,
                      "growth":[0]*6,"fatigue":[0]*6,"recent":[0]*6,"grip":78,"grip_endurance":32,
-                     "grip_fatigue":0,"power":32,"training":0,"cursor":0,"sets":0,"records":{}} for i in range(5)]
+                     "grip_fatigue":0,"power":32,"training":0,"cursor":0,"sets":0,"records":{}} for i in range(30)]
         state = [1,0,2,0,0,1,0,0,1,0,0,0,0,[0]*6,2,-1,0,0,0]
         epoch = self.world.npc_epoch
-        checkpoint = [{"pos":[1,0,2],"exit_from":[0,0,0],"exit_to":[0,0,0],"path":[[2,0,3]],"phase":"walk","yaw":0,"timer":4,"station":0,"ex":1,"kg":0,"reps":3,"hold":0,"height":0,"air":-1,"blend":0,"speed":1,"intensity":1,"grip":0,"target":8,**{k:[0]*6 for k in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g")}} for _ in range(5)]
-        update = {"type":"npc_update","epoch":epoch,"sequence":1,"profiles":profiles,"states":[state]*5,"checkpoint":checkpoint}
+        checkpoint = [{"pos":[1,0,2],"exit_from":[0,0,0],"exit_to":[0,0,0],"path":[[2,0,3]],"phase":"walk","yaw":0,"timer":4,"station":0,"ex":1,"kg":0,"reps":3,"hold":0,"height":0,"air":-1,"blend":0,"speed":1,"intensity":1,"grip":0,"target":8,**{k:[0]*6 for k in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g")}} for _ in range(30)]
+        update = {"type":"npc_update","epoch":epoch,"sequence":1,"profiles":profiles,"states":[state]*30,"checkpoint":checkpoint}
         await guest.send_json(update)
         packet = await until(host,"npc_roster")
         self.assertEqual(packet["profiles"],profiles)
         self.assertEqual(packet["checkpoint"],checkpoint)
         self.assertEqual((await until(guest,"npc_roster"))["states"],packet["states"])
         await host.send_json({**update,"sequence":99}) # follower cannot publish
-        await guest.send_json({**update,"sequence":1,"states":[[0,0,*state[2:]]]*5}) # stale frame
+        await guest.send_json({**update,"sequence":1,"states":[[0,0,*state[2:]]]*30}) # stale frame
         await guest.send_json({"type":"weather","mode":2})
         self.assertEqual((await until(host,"weather"))["mode"],2)
         self.assertEqual((await until(guest,"weather"))["mode"],2)
         self.assertEqual(self.world.npc_sequence,1)
-        self.assertEqual(self.world.npc_states,[state]*5)
+        self.assertEqual(self.world.npc_states,[state]*30)
         await guest.send_json({"type":"leave_world"})
         packet = await until(host,"npc_roster")
         self.assertEqual(packet["owner"],"host")
@@ -169,7 +156,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_exclusive_station_and_motion(self):
         host, hello = await self.join("host")
-        self.assertEqual(hello["world_sync"],3)
+        self.assertEqual(hello["world_sync"],4)
         guest, _ = await self.join("guest")
         state = [0,0,0,0,1,0,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,3,0]
         await host.send_json({"type":"state","state":state,"station":0,"motion":{"walk_phase":.3}})

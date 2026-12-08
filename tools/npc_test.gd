@@ -114,7 +114,7 @@ func _run() -> void:
 	var checkpoint: Array = JSON.parse_string(JSON.stringify(crowd.checkpoint_data()))
 	var successor := Crowd.new()
 	successor.become_authority(crowd.profiles,checkpoint)
-	check(successor.agents.size()==5 and successor.profiles==crowd.profiles,"Handoff retains NPC roster")
+	check(successor.agents.size()==30 and successor.profiles==crowd.profiles,"Handoff retains NPC roster")
 	check(Vector3(successor.agents[0].pos).is_equal_approx(crowd.agents[0].pos),"Handoff retains exact location")
 	check(successor.agents[0].phase==crowd.agents[0].phase and is_equal_approx(float(successor.agents[0].timer),float(crowd.agents[0].timer)),"Handoff retains current phase and timer")
 	check(successor.agents[0].earned_s==crowd.agents[0].earned_s,"Handoff retains earned training")
