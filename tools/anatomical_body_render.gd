@@ -48,6 +48,7 @@ func _run() -> void:
 		p.fat=11.0+float(i%3)*4.0
 		a.anatomical_model.set_physique(p,g)
 		a.anatomical_model.apply_skin_quality(3,true)
+		a.anatomical_model.set_high_geometry(true)
 		actors.append(a)
 	camera.position.y=2.0
 	camera.look_at(Vector3(0,2.0,0))
@@ -69,7 +70,9 @@ func _run() -> void:
 		a.anatomical_model.set_physique(p,g)
 		a.anatomical_model.set_physiology([0.85,0.0,0.25,0.9,0.0,0.5],0.7)
 		a.anatomical_model.apply_skin_quality(3,true)
-		a.pose(0,float(i)*0.5,0.0,1.0,0.0,g)
+		a.anatomical_model.set_high_geometry(true)
+		for frame in range(45):
+			a.pose(0,float(i)*0.5,0.0,1.0,20.0,g)
 		a.anatomical_model.refresh_muscle_uniforms(true)
 	await capture("anatomy-preview/pullup.png")
 	for node in world.get_children():
@@ -89,6 +92,7 @@ func _run() -> void:
 		p.fat=11.0
 		a.anatomical_model.set_physique(p,elite)
 		a.anatomical_model.apply_skin_quality(3,true)
+		a.anatomical_model.set_high_geometry(true)
 		a.walk(0.0,0.0,elite)
 	await capture("anatomy-preview/130kg_height_comparison.png")
 	quit(0)
