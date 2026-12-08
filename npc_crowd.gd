@@ -4,6 +4,8 @@ const Train = preload("res://npc_training.gd")
 const Origins = preload("res://npc_origins.gd")
 const Social = preload("res://npc_social.gd")
 const Life = preload("res://npc_life.gd")
+const Events = preload("res://district_events.gd")
+var event_banner: Label
 var human_points: Dictionary = {}
 var notice_clock := 0.0
 var traffic_clock := 0.0
@@ -64,6 +66,21 @@ const GATE = Vector3(0,0,8.5)
 
 func setup(game: Node) -> void:
 	owner_game = game
+	if "hud_root" in game and is_instance_valid(game.hud_root):
+		event_banner=Label.new()
+		game.hud_root.add_child(event_banner)
+		event_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		event_banner.offset_left=-260.0
+		event_banner.offset_right=260.0
+		event_banner.offset_top=10.0
+		event_banner.offset_bottom=64.0
+		event_banner.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		event_banner.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		event_banner.add_theme_font_size_override("font_size",15)
+		event_banner.add_theme_color_override("font_outline_color",Color.BLACK)
+		event_banner.add_theme_constant_override("outline_size",7)
+		event_banner.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		event_banner.hide()
 	online = is_instance_valid(game.online_connection)
 	local_storage = not online and DisplayServer.get_name()!="headless"
 	if not online:
@@ -398,7 +415,7 @@ func floor_training_point(i: int) -> Variant:
 
 
 func can_chat(i: int) -> bool:
-	if i<0 or i>=agents.size():
+	if i<0 or i>=agents.size() or Events.reserved(self,i):
 		return false
 	var a: Dictionary=agents[i]
 	if world_duel_active() and int(world_duel.id)==i:
@@ -986,6 +1003,7 @@ func react_to_set(i: int,failed: bool) -> void:
 	face_point(other,a.pos,0.10)
 
 func finish(i: int) -> void:
+	Events.finish_set(self,i)
 	var a: Dictionary = agents[i]
 	var p: Dictionary = profiles[i]
 	Train.apply_earned(p,a)
@@ -1263,7 +1281,21 @@ func nearby_player_for_invite(a: Dictionary) -> bool:
 				return true
 	return false
 
+func refresh_event_banner() -> void:
+	if not is_instance_valid(event_banner):
+		return
+	var e: Dictionary={}
+	if authority and not agents.is_empty():
+		e=agents[0].get("district_event",{})
+	elif online and owner_game.online_connection.ready_online:
+		var cp: Array=owner_game.online_connection.npc_checkpoint
+		if cp.size()==COUNT:
+			e=cp[0].get("district_event",{})
+	event_banner.text=Events.banner(e)
+	event_banner.visible=not event_banner.text.is_empty() and not owner_game.modal_ui_open() and not owner_game.combat.active
+
 func step(dt: float, humans: Array) -> void:
+	refresh_event_banner()
 	if online:
 		var pending_before: float=duel_pending
 		duel_pending=maxf(0.0,duel_pending-dt)
@@ -1329,6 +1361,7 @@ func step(dt: float, humans: Array) -> void:
 				event_for(str(event.role),str(event.kind),decode_vector(pos),int(event.id),int(event.ex),float(event.kg),int(event.grip),float(event.value))
 		owner_game.online_connection.npc_social_events.clear()
 	collect_humans()
+	Events.tick(self,minf(dt,0.20))
 	for role in player_notice:
 		player_notice[role]=maxf(0.0,float(player_notice[role])-dt)
 	notice_clock+=dt
@@ -1447,6 +1480,8 @@ func start_world_duel(i: int,ex: int,kg: float,humans: Array,shared: bool,partic
 	if ex!=6 and kg!=0.0:
 		return "В этом соревновании используется собственный вес."
 	var a: Dictionary=agents[i]
+	if Events.reserved(self,i):
+		return "Сейчас я участвую в районном соревновании."
 	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","") in ["sit","arena_prepare"]:
 		return "Я сейчас в подходе. Давай после него!"
 	var id := pick_station(ex,i,humans)

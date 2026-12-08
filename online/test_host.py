@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import World, WORLD_SYNC, clean_plates, clean_state, clean_outfit
+from host import World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint
 
 BUILD = "a" * 40
 
@@ -147,6 +147,14 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         checkpoint[0]["arena_cooldown"]=75.0
         checkpoint[1].update({"phase":"social_walk","station":-1,"social_kind":"arena_prepare","social_duration":60.0})
         checkpoint[2].update({"phase":"social","station":-1,"social_kind":"watch","arena_ring":1,"arena_seat":3,"arena_pulse":4,"arena_emote":"clap","arena_emote_left":1.5})
+        checkpoint[0]["district_event"]={"serial":4,"kind":"cup","stage":"cup","left":380.0,"ids":[0,1,2,3],"scores":[1,-1,-1],"line":"Полуфинал"}
+        self.assertTrue(valid_checkpoint(checkpoint))
+        invalid=json.loads(json.dumps(checkpoint))
+        invalid[0]["district_event"]["ids"]=[0,0,2,3]
+        self.assertFalse(valid_checkpoint(invalid))
+        invalid=json.loads(json.dumps(checkpoint))
+        invalid[0]["district_event"]["scores"]=[99,-1,-1]
+        self.assertFalse(valid_checkpoint(invalid))
         update = {"type":"npc_update","epoch":epoch,"sequence":1,"profiles":profiles,"states":[state]*30,"checkpoint":checkpoint}
         await guest.send_json(update)
         packet = await until(host,"npc_roster")

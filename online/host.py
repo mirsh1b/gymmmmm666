@@ -297,6 +297,23 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
                 return False
         if life.get("look_role","") not in ("","solo","host","guest") or not isinstance(life.get("last_kind",""),str) or len(life.get("last_kind",""))>32:
             return False
+        event=a.get("district_event")
+        if event is not None:
+            if not isinstance(event,dict) or set(event)!={"serial","kind","stage","left","ids","scores","line"}:
+                return False
+            if event["kind"] not in ("","cup","strong","rivalry","shared","record","district") or event["stage"] not in ("idle","sets","arena","invite","result","cup"):
+                return False
+            if not number(event["serial"],0,1e9) or not number(event["left"],0,600) or not isinstance(event["line"],str) or len(event["line"])>220:
+                return False
+            ids,scores=event["ids"],event["scores"]
+            if not isinstance(ids,list) or len(ids)>4 or not all(number(i,0,NPC_COUNT-1) and int(i)==i for i in ids) or len(set(ids))!=len(ids):
+                return False
+            if not isinstance(scores,list) or len(scores)>4 or not all(number(s,-1,1000) for s in scores):
+                return False
+            if event["stage"]=="sets" and (not ids or len(scores)!=len(ids)):
+                return False
+            if event["stage"]=="cup" and (event["kind"]!="cup" or len(ids)!=4 or len(scores)!=3 or any(s!=-1 and s not in ids for s in scores)):
+                return False
         duel=a.get("duel_state",{})
         if not isinstance(duel,dict) or len(json.dumps(duel))>2000:
             return False
