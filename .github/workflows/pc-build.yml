@@ -73,7 +73,7 @@ jobs:
           set -o pipefail
           Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
-          for test in pc_local_host_test pc_combat_test desktop_connection_test combat_contact_rig_test combat_animation_test online_client_test save_slots_test startup_test; do
+          for test in pc_local_host_test pc_combat_test desktop_connection_test desktop_update_test combat_contact_rig_test combat_animation_test online_client_test save_slots_test startup_test; do
             timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/$test.gd 2>&1 | tee /tmp/$test.log
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/$test.log; then exit 1; fi
           done
