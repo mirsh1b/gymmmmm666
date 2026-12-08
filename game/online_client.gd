@@ -170,7 +170,7 @@ func schedule_retry(reason: String) -> void:
 	clear_world()
 	reconnecting=true
 	retry_delay=2.0+float(retries)*2.0
-	status="Связь потеряна · переподключение %d/%d"%(retries+1,MAX_RETRIES)
+	status="Связь потеряна · переподключение %d/%d"% [retries+1, MAX_RETRIES]
 
 func _process(dt: float) -> void:
 	if reconnecting and not connecting and not ready_online:
