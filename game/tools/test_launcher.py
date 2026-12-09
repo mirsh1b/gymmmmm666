@@ -23,7 +23,7 @@ class LauncherTests(unittest.TestCase):
             (downloads / "DvorLauncher.exe").write_bytes(b"launcher")
             app_data = base / "AppData" / "Local"
             result = launcher.resolve_install_root(downloads, local_app_data=app_data)
-            self.assertEqual(result, app_data / "DVOR")
+            self.assertEqual(result, (app_data / "DVOR").resolve())
             self.assertFalse((downloads / "Dvor.exe").exists())
 
     def test_partial_existing_game_is_repaired_in_place(self):
