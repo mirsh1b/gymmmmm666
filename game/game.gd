@@ -834,6 +834,9 @@ func try_npc_collision(displacement: Vector3,speed: float) -> bool:
 			continue
 		if resident.social_collision_fall>=0.0:
 			continue
+		var resident_social: Dictionary=resident.social_state
+		if int(resident_social.get("arena_ring",-1))>=0 or float(resident_social.get("speech_left",0.0))>0.0 or str(resident_social.get("social_kind",""))=="player_chat":
+			continue
 		if resident.snapshot.size()==19 and (int(resident.snapshot[4])==1 or int(resident.snapshot[11])==1):
 			continue
 		var fraction:=CharacterCollision.contact_fraction(athlete.position,displacement,resident.position)
