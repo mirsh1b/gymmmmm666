@@ -25,12 +25,60 @@ static func fresh() -> Dictionary:
 		"treasury":[0,0],"treasury_ledger":[],"treasury_bonus":[0.0,0.0,0.0],"treasury_support":[false,false],"treasury_revision":0,"treasury_processed":[]}
 
 static func ensure_treasury(s: Dictionary) -> void:
-	if not s.get("treasury") is Array or s.treasury.size()!=2: s.treasury=[0,0]
-	if not s.get("treasury_ledger") is Array: s.treasury_ledger=[]
-	if not s.get("treasury_bonus") is Array or s.treasury_bonus.size()!=3: s.treasury_bonus=[0.0,0.0,0.0]
-	if not s.get("treasury_support") is Array or s.treasury_support.size()!=2: s.treasury_support=[false,false]
-	if not s.get("treasury_processed") is Array: s.treasury_processed=[]
-	if not s.get("treasury_revision") is int: s.treasury_revision=0
+	var raw_balance: Variant=s.get("treasury",[])
+	var clean_balance: Array=[0,0]
+	if raw_balance is Array and raw_balance.size()==2:
+		for i in range(2):
+			var value: Variant=raw_balance[i]
+			if (value is int or value is float) and is_finite(float(value)):
+				clean_balance[i]=clampi(int(value),0,1000000)
+	s.treasury=clean_balance
+	var raw_bonus: Variant=s.get("treasury_bonus",[])
+	var clean_bonus: Array=[0.0,0.0,0.0]
+	if raw_bonus is Array and raw_bonus.size()==3:
+		for i in range(3):
+			var value: Variant=raw_bonus[i]
+			if (value is int or value is float) and is_finite(float(value)):
+				clean_bonus[i]=clampf(float(value),-20.0,20.0)
+	s.treasury_bonus=clean_bonus
+	var raw_support: Variant=s.get("treasury_support",[])
+	var clean_support: Array=[false,false]
+	if raw_support is Array and raw_support.size()==2:
+		for i in range(2):
+			clean_support[i]=raw_support[i] is bool and bool(raw_support[i])
+	s.treasury_support=clean_support
+	var raw_ledger: Variant=s.get("treasury_ledger",[])
+	var clean_ledger: Array=[]
+	if raw_ledger is Array:
+		for row in raw_ledger:
+			if not row is Dictionary:
+				continue
+			var id:=str(row.get("id","")).left(96)
+			var team_id:=int(row.get("team",-1))
+			var amount:=int(row.get("amount",0))
+			var kind:=str(row.get("kind",""))
+			var reason:=str(row.get("reason","")).left(80)
+			var actor:=str(row.get("actor","system"))
+			var balance:=int(row.get("balance",-1))
+			var at:=int(row.get("at",-1))
+			if not id.is_empty() and team_id in [0,1] and amount!=0 and kind in ["event_training","event_contest","support_purchase"] and actor in ["solo","host","guest","system"] and balance>=0 and balance<=1000000 and at>=0:
+				clean_ledger.append({"id":id,"team":team_id,"amount":clampi(amount,-1000000,1000000),"kind":kind,"reason":reason,"actor":actor,"balance":balance,"at":at})
+	while clean_ledger.size()>24:
+		clean_ledger.pop_front()
+	s.treasury_ledger=clean_ledger
+	var raw_processed: Variant=s.get("treasury_processed",[])
+	var clean_processed: Array=[]
+	if raw_processed is Array:
+		for item in raw_processed:
+			if item is String and not item.strip_edges().is_empty():
+				var key: String=item.left(96)
+				if key not in clean_processed:
+					clean_processed.append(key)
+	while clean_processed.size()>128:
+		clean_processed.pop_front()
+	s.treasury_processed=clean_processed
+	var raw_revision: Variant=s.get("treasury_revision",0)
+	s.treasury_revision=clampi(int(raw_revision),0,1000000000) if (raw_revision is int or raw_revision is float) and is_finite(float(raw_revision)) else 0
 
 static func apply_treasury_data(s: Dictionary,data: Variant) -> void:
 	if not data is Dictionary: return
@@ -189,15 +237,16 @@ static func append_treasury_row(s: Dictionary,team_id: int,amount: int,event_id:
 
 static func credit_treasury(s: Dictionary,team_id: int,amount: int,event_id: String,reason: String,actor: String="solo") -> int:
 	ensure_treasury(s)
-	if team_id not in [0,1] or amount<=0 or event_id.strip_edges().is_empty() or event_id in s.treasury_processed:
+	var key: String=event_id.strip_edges().left(96)
+	if team_id not in [0,1] or amount<=0 or key.is_empty() or key in s.treasury_processed:
 		return 0
-	s.treasury_processed.append(event_id.left(96))
+	s.treasury_processed.append(key)
 	while s.treasury_processed.size()>128:
 		s.treasury_processed.pop_front()
 	var credited: int=mini(amount,maxi(0,1000000-int(s.treasury[team_id])))
 	s.treasury[team_id]=int(s.treasury[team_id])+credited
 	if credited>0:
-		append_treasury_row(s,team_id,credited,event_id,"event_training" if reason=="Командная тренировка" else "event_contest",reason,actor if actor in ROLES else "solo")
+		append_treasury_row(s,team_id,credited,key,"event_training" if reason=="Командная тренировка" else "event_contest",reason,actor if actor in ROLES else "solo")
 	s.treasury_revision=int(s.treasury_revision)+1
 	return credited
 
