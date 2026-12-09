@@ -258,6 +258,7 @@ func _ready() -> void:
 	var skin_mat: ShaderMaterial = ShaderMaterial.new()
 	skin_mat.shader = preload("res://assets/body/athlete_skin.gdshader")
 	skin_mat.set_shader_parameter("pump",0.0)
+	skin_mat.set_shader_parameter("muscle_scale",1.55)
 	material_slots.append(skin_mat)
 	# The original shorts and skin are adjacent triangles of one indexed
 	# body, not separate garments. Use one material across both surfaces:

@@ -67,7 +67,7 @@ func _run() -> void:
 		print("Physique GPU debug density=",density," physique_groups=",model.physique.groups," activation=",model.muscle_activation," pump=",model.local_pump," uniforms=",[m0,m1,m2,m3]," cached=",model.last_muscle_uniforms)
 	var default_scale: Variant = material.get_shader_parameter("muscle_scale")
 	var default_clay: Variant = material.get_shader_parameter("clay_preview")
-	check(default_scale == null or close_to(float(default_scale), 1.0), "In-game muscle scale defaults to neutral")
+	check(default_scale != null and close_to(float(default_scale), 1.55), "In-game muscle scale defaults to approved 1.55")
 	check(default_clay == null or not bool(default_clay), "Clay preview is disabled in the game by default")
 
 	var packet: Array = model.physique_packet()
@@ -81,9 +81,9 @@ func _run() -> void:
 	var updated_m0: Vector4 = material.get_shader_parameter("muscle_0")
 	check(close_to(updated_m0.x, m0.x) and updated_m0.y > m0.y, "Changing lats does not inflate the chest channel")
 	check(close_to(updated_m0.z, m0.z) and close_to(updated_m0.w, m0.w), "Unchanged torso channels remain unchanged")
-	material.set_shader_parameter("muscle_scale", 1.55)
+	material.set_shader_parameter("muscle_scale", 1.0)
 	material.set_shader_parameter("clay_preview", true)
-	check(close_to(float(material.get_shader_parameter("muscle_scale")), 1.55) and bool(material.get_shader_parameter("clay_preview")), "Sculpt preview controls are adjustable per material")
+	check(close_to(float(material.get_shader_parameter("muscle_scale")), 1.0) and bool(material.get_shader_parameter("clay_preview")), "Sculpt preview controls are adjustable per material")
 	check(model.body.mesh == mesh_before and model.rig.get_bone_count() == rig_bones, "Sculpt preview controls do not rebuild geometry or skeleton")
 
 	print("Physique group profile failures=", failures)

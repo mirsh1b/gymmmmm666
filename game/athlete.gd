@@ -830,15 +830,23 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var elbow: Vector3 = socket+upper*upper_arm
 		var wrist: Vector3 = elbow+lower*forearm
 		# Adapt to wide lats/pecs instead of intersecting a muscular chest.
-		if moving>0.001:
-			var torso_growth: float = clampf(maxf(float(muscles[0]),maxf(float(muscles[1]),float(muscles[5]))),0.0,1.6)
-			var radius: float = 0.030+0.012*maxf(float(muscles[3]),float(muscles[4]))
+		var torso_growth: float = clampf(maxf(float(muscles[0]),maxf(float(muscles[1]),float(muscles[5]))),0.0,1.6)
+		var muscle_clearance: float = smoothstep(0.45,1.60,torso_growth)
+		if moving>0.001 or muscle_clearance>0.001:
+			var radius: float = 0.030+0.012*maxf(float(muscles[3]),float(muscles[4]))+0.012*muscle_clearance
+			# Keep the upper arm outside the enlarged lats even in idle.
+			var upper_push: float = 0.0
+			for k in range(2,5):
+				upper_push=maxf(upper_push,run_arm_clearance(socket.lerp(elbow,float(k)/4.0),shoulder,up,chest_right,chest_back,side,torso_growth,radius))
+			upper=(upper+chest_right*side*minf(0.42,upper_push/maxf(upper_arm,0.01))*muscle_clearance).normalized()
+			elbow=socket+upper*upper_arm
+			wrist=elbow+lower*forearm
 			var push: float = 0.0
 			for i in range(1,5):
 				var t: float = float(i)/4.0
 				push = maxf(push,run_arm_clearance(elbow.lerp(wrist,t),shoulder,up,chest_right,chest_back,side,torso_growth,radius))
 			push = maxf(push,run_arm_clearance(wrist+lower*hand_length*0.55,shoulder,up,chest_right,chest_back,side,torso_growth,0.040))
-			lower = (lower+chest_right*side*minf(0.32,push/maxf(forearm,0.01))*maxf(running,moving*0.85)).normalized()
+			lower = (lower+chest_right*side*minf(0.32,push/maxf(forearm,0.01))*maxf(muscle_clearance,maxf(running,moving*0.85))).normalized()
 			wrist = elbow+lower*forearm
 		# The relaxed hand follows the forearm, then trails it slightly at
 		# each reversal. Bounded flexion avoids the rigid right-angle wrist.

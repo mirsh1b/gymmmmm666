@@ -62,11 +62,9 @@ func _scaled_groups(source: Array, factor: float) -> Array:
 	return result
 
 func _apply_sculpt_preview() -> void:
-	for material_value in actor.anatomical_model.material_slots:
-		if material_value is ShaderMaterial:
-			material_value.set_shader_parameter("muscle_scale", PREVIEW_MUSCLE_SCALE)
-			material_value.set_shader_parameter("clay_preview", true)
-			material_value.set_shader_parameter("veins_enabled", false)
+	var skin: ShaderMaterial = actor.anatomical_model.material_slots[0]
+	skin.set_shader_parameter("muscle_scale", PREVIEW_MUSCLE_SCALE)
+	skin.set_shader_parameter("clay_preview", false)
 
 func _set_growth(growth: Array, fat: float, groups: Array) -> void:
 	actor.walk(0.0, 0.0, growth)
@@ -136,9 +134,8 @@ func _render_relief_comparison() -> void:
 	var sheet := _new_sheet(2)
 	var scales: Array = [1.0, PREVIEW_MUSCLE_SCALE]
 	for i in range(scales.size()):
-		for material_value in actor.anatomical_model.material_slots:
-			if material_value is ShaderMaterial:
-				material_value.set_shader_parameter("muscle_scale", float(scales[i]))
+		var skin: ShaderMaterial = actor.anatomical_model.material_slots[0]
+		skin.set_shader_parameter("muscle_scale", float(scales[i]))
 		var label := "100 КГ · БОДИБИЛДЕР V · x%.2f" % float(scales[i])
 		var frame := await _capture(label)
 		_place(sheet, frame, i)
@@ -234,7 +231,7 @@ func _run() -> void:
 	await _render_profile_sheets()
 	await _render_relief_comparison()
 
-	print("Physique preview: 5 exact weight classes, 4 distinct 100 kg 16-channel physiques, 3 camera angles, clay sculpt scale x", PREVIEW_MUSCLE_SCALE, ". Gameplay default remains x1.0.")
+	print("Physique preview: 5 exact weight classes, 4 distinct 100 kg 16-channel physiques, 3 camera angles, clay sculpt scale x", PREVIEW_MUSCLE_SCALE, ". Gameplay default is x1.55.")
 	print("Preview failures: ", failures)
 	actor.queue_free()
 	await process_frame
