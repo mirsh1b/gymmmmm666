@@ -95,7 +95,7 @@ static func limb(p: Vector3,c: Vector3,a: Vector3,b: Vector3,shift: float,kind: 
 			var flexor_mass: float=bell(t,0.44,0.28)*maxf(front,0.0)*(0.76+0.24*(1.0-outer))
 			var extensor_mass: float=bell(t,0.47,0.29)*maxf(-front,0.0)*(0.74+0.26*outer)
 			var compartment_groove: float=bell(t,0.46,0.26)*pow(maxf(0.0,1.0-outer),9.0)
-			belly=(0.0068*brachioradialis+0.0040*flexor_mass+0.0043*extensor_mass+0.0018*outer*bell(t,0.40,0.30)-0.0017*compartment_groove)*envelope(t,0.16,0.70)
+			belly=(0.0085*brachioradialis+0.0062*flexor_mass+0.0060*extensor_mass+0.0030*outer*bell(t,0.40,0.30)-0.0011*compartment_groove)*envelope(t,0.16,0.70)
 		2: # Thigh: rectus femoris, vasti and hamstring bellies.
 			var inner: float=1.0-smoothstep(-0.65,-0.10,direction.x)
 			var quad_front: float=maxf(front,0.0)

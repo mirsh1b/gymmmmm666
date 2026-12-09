@@ -135,6 +135,19 @@ func _run() -> void:
 	var r: Vector3=Sculpt.offset(right,8,1.0)
 	var l: Vector3=Sculpt.offset(left,2,1.0)
 	check(r.length()>0.0001 and (r*Vector3(-1,1,1)).distance_to(l)<0.000001,"Left and right sculpt are mirror symmetric")
+	# The correction is a bounded radial subtraction, not a new overall scale.
+	var shin_a:=Vector3(0.1553082,0.5164645,-0.0313106)
+	var shin_b:=Vector3(0.1999373,0.0736461,-0.0192598)
+	var sample: Vector3=shin_a.lerp(shin_b,0.40)+Vector3.BACK*0.06
+	var expanded: Vector3=sample+Vector3.BACK*0.05
+	var trim: Vector3=Sculpt.trim_bulge(sample,expanded,12,1.0)
+	check(trim.dot(Vector3.BACK)<0.0 and trim.length()<0.0251,"Calf correction reduces excess radius without inverting contour")
+	check(Sculpt.trim_bulge(sample,expanded,12,0.0)==Vector3.ZERO,"Neutral body never loses calf volume")
+	check(Sculpt.trim_bulge(sample,expanded,13,1.0)==Vector3.ZERO,"Foot remains unaffected")
+	var mirror:=Vector3(-1,1,1)
+	check((trim*mirror).distance_to(Sculpt.trim_bulge(sample*mirror,expanded*mirror,6,1.0))<0.000001,"Calf correction is mirror symmetric")
+	var ankle_sample: Vector3=shin_a.lerp(shin_b,0.99)+Vector3.BACK*0.04
+	check(Sculpt.trim_bulge(ankle_sample,ankle_sample+Vector3.BACK*0.05,12,1.0).length()<0.000001,"Trim fades completely before ankle joint")
 	print("Physique group profile failures=", failures)
 	athlete.queue_free()
 	await process_frame

@@ -83,10 +83,12 @@ func _run() -> void:
 		var p: Vector3 = m.base_vertices[i]
 		var development := clampf(amount / 1.6, 0.25, 1.0)
 		var sculpt := Vector3.ZERO
+		var shaped: Vector3=m.shape_at(p,m.mid_vertices[i],m.full_vertices[i],amount)
 		for j in range(4):
 			var weight: float = m.bone_weights[i * 4 + j]
 			if weight > 0.0:
 				sculpt += BodySculpt.offset(p, m.bone_indices[i * 4 + j], development) * weight
+				sculpt += BodySculpt.trim_bulge(p,shaped,m.bone_indices[i * 4 + j],amount)*weight
 		var exposed: float = m.tints[i].a if i < m.tints.size() else 1.0
 		sculpt *= clampf(exposed, 0.0, 1.0)
 		var expected: Vector3 = (m.shape_at(p, m.mid_vertices[i], m.full_vertices[i], amount) + sculpt).lerp(p, m.face_blends[i])
