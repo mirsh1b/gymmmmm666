@@ -49,7 +49,7 @@ func test_economy() -> void:
 	var before := e.balance
 	check(e.outfit_cost(outfit)==240 and e.purchase_outfit(outfit),"Buy optional clothes")
 	check(e.balance==before-240 and e.outfit_cost(outfit)==0,"Owned clothes never charged twice")
-	check(e.item_price(0,1)==35 and e.item_price(3,5)==60,"Expanded cosmetic shop prices")
+	check(e.item_price(0,1)==35 and e.item_price(3,5)==60 and e.item_price(3,7)==180,"Expanded cosmetic shop prices")
 	check(Economy.recovery_price("drink")==10 and Economy.recovery_price("meal")==18 and Economy.recovery_price("massage")==25,"Recovery service prices")
 	var job := Economy.new()
 	var offer := job.offer_contract(7,"Сосед",0.0,false,false)
