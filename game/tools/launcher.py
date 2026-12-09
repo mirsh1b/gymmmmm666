@@ -513,8 +513,7 @@ class Launcher:
         self.checking = True
         self.check_button.configure(state="disabled")
         self.update_button.configure(state="disabled")
-        if self.install_mode:
-            self.play_button.configure(state="disabled")
+        self.play_button.configure(state="disabled")
         self.set_status("ПРОВЕРЯЮ РЕЛИЗ И ФАЙЛЫ")
         self.set_detail("Получаю стабильный релиз и сверяю SHA-256 каждого файла. Игра и сохранения не изменяются.")
         self.set_progress(0, "Проверка целостности", indeterminate=True)
@@ -728,6 +727,13 @@ class Launcher:
         if self.process is not None and self.process.poll() is None:
             self.set_status("ИГРА УЖЕ ЗАПУЩЕНА")
             return
+        try:
+            if game_is_running():
+                self.set_status("ИГРА УЖЕ ЗАПУЩЕНА")
+                self.set_detail("Обнаружен работающий Dvor.exe. Переключись в окно игры.")
+                return
+        except (OSError, subprocess.SubprocessError):
+            pass
         if not game_core_installed(self.root_dir) or self.game_launch_blocked:
             self.install_mode = not game_core_installed(self.root_dir)
             self.set_status("ФАЙЛЫ ИГРЫ НУЖНО ВОССТАНОВИТЬ")
