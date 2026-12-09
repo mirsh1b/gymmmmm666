@@ -659,7 +659,7 @@ func commit_result(outcome: String, method: String) -> void:
 		var bout_number: int=game.fight_league.wins+game.fight_league.losses+game.fight_league.draws
 		var event_id: String="official-bout:%d" % bout_number
 		var cash: int=game.economy.award_bout(match_mode,outcome,method,int(update.delta),champion,event_id)
-		if match_mode=="ranked" and outcome=="win":
+		if match_mode=="ranked" and outcome=="win" and method!="forfeit":
 			cash+=game.economy.advance_contract("ranked",game.total_training)
 		if cash>0:
 			note += " · +%d ₽" % cash
