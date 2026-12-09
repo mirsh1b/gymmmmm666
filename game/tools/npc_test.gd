@@ -42,6 +42,26 @@ func _run() -> void:
 	for resident in roster:
 		for ex in range(Balance.EXERCISE_COUNT):
 			check(is_equal_approx(float(resident.mastery[ex]),0.0) and is_equal_approx(float(resident.mastery_work_seconds[ex]),0.0),"Every new NPC starts with zero mastery")
+	# Save migration is idempotent and a valid rep must never lower legacy mastery.
+	var mastery_probe: Dictionary=p.duplicate(true)
+	mastery_probe.mastery[1]=40.0
+	mastery_probe.mastery_work_seconds[1]=12.0
+	mastery_probe.mastery[2]=NAN
+	mastery_probe.mastery_work_seconds[2]=540.0
+	mastery_probe.mastery[3]=25.0
+	mastery_probe.mastery_work_seconds[3]=null
+	Train.migrate(mastery_probe)
+	check(is_equal_approx(float(mastery_probe.mastery[1]),40.0) and is_equal_approx(float(mastery_probe.mastery_work_seconds[1]),12.0),"Handoff preserves existing valid mastery pair")
+	check(is_equal_approx(float(mastery_probe.mastery[2]),10.0),"Invalid mastery recovers from productive time")
+	check(is_equal_approx(float(mastery_probe.mastery_work_seconds[3]),1350.0),"Damaged work slot recovers from visible mastery")
+	var mastery_snapshot: Dictionary=mastery_probe.duplicate(true)
+	Train.migrate(mastery_probe)
+	check(mastery_probe.mastery==mastery_snapshot.mastery and mastery_probe.mastery_work_seconds==mastery_snapshot.mastery_work_seconds,"Mastery migration is idempotent")
+	var mastery_unit:=athlete_set(1,0.0)
+	mastery_unit.pending_mastery_seconds=2.5
+	Train.credit(mastery_probe,mastery_unit,1.0,1.0)
+	check(float(mastery_probe.mastery[1])>40.0 and is_equal_approx(float(mastery_probe.mastery_work_seconds[1]),2162.5),"First valid unit after handoff cannot lower mastery")
+	check(is_equal_approx(float(mastery_probe.mastery[2]),10.0),"Other exercise mastery remains unchanged")
 	var human := Game.new()
 	for ex in range(Balance.EXERCISE_COUNT):
 		human.exercise=ex

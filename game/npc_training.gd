@@ -36,24 +36,24 @@ static func mass(p: Dictionary) -> float:
 # from rounded work seconds during a host handoff or save migration.
 static func migrate(p: Dictionary) -> void:
 	var previous: Variant=p.get("mastery",[])
-	var has_saved_mastery: bool=previous is Array and previous.size()==Balance.EXERCISE_COUNT
-	var skill: Array=previous.duplicate() if previous is Array else []
-	skill.resize(Balance.EXERCISE_COUNT)
-	for i in range(skill.size()):
-		skill[i] = clampf(float(skill[i]) if skill[i] is int or skill[i] is float else 0.0,0.0,100.0)
 	var saved_work: Variant=p.get("mastery_work_seconds",[])
 	var has_saved_work: bool=saved_work is Array and saved_work.size()==Balance.EXERCISE_COUNT
-	var mastery_time: Array=saved_work.duplicate() if has_saved_work else []
-	if not has_saved_work:
-		mastery_time.resize(Balance.EXERCISE_COUNT)
-		for i in range(Balance.EXERCISE_COUNT):
-			mastery_time[i]=Balance.legacy_mastery_seconds(i,float(skill[i]))
+	var skill: Array=[]
+	var mastery_time: Array=[]
 	for i in range(Balance.EXERCISE_COUNT):
-		var raw: Variant=mastery_time[i]
-		var seconds: float=float(raw) if (raw is int or raw is float) and is_finite(float(raw)) else 0.0
-		mastery_time[i]=clampf(seconds,0.0,Balance.MASTERY_FULL_SECONDS)
-		if not has_saved_mastery:
-			skill[i]=Balance.mastery_gain(i,float(mastery_time[i]))
+		# Recover each damaged slot independently; other exercises are untouched.
+		var old_skill: Variant=previous[i] if previous is Array and i<previous.size() else null
+		var valid_skill: bool=(old_skill is int or old_skill is float) and is_finite(float(old_skill))
+		var points: float=clampf(float(old_skill),0.0,100.0) if valid_skill else 0.0
+		var raw: Variant=saved_work[i] if saved_work is Array and i<saved_work.size() else null
+		var valid_work: bool=(raw is int or raw is float) and is_finite(float(raw))
+		var seconds: float=0.0
+		if valid_work:
+			seconds=clampf(float(raw),0.0,Balance.MASTERY_FULL_SECONDS)
+		elif valid_skill:
+			seconds=points/100.0*Balance.MASTERY_FULL_SECONDS if has_saved_work else Balance.legacy_mastery_seconds(i,points)
+		skill.append(points if valid_skill else Balance.mastery_gain(i,seconds))
+		mastery_time.append(seconds)
 	p.mastery_work_seconds=mastery_time
 	p.mastery=skill
 	for field in ["power_fatigue","recent_grip","recent_power","failures","deaths"]:
@@ -321,11 +321,18 @@ static func credit(p: Dictionary,a: Dictionary,cap: float,value: float) -> void:
 	p.recent_power=minf(48.0,float(p.recent_power)+power)
 	var ex := int(a.ex)
 	var mastery_time: Variant=p.get("mastery_work_seconds",[])
-	if not mastery_time is Array or mastery_time.size()!=Balance.EXERCISE_COUNT:
+	var mastery_points: Variant=p.get("mastery",[])
+	if not mastery_time is Array or mastery_time.size()!=Balance.EXERCISE_COUNT or not mastery_points is Array or mastery_points.size()!=Balance.EXERCISE_COUNT:
 		migrate(p)
-	var work_seconds: float=maxf(0.0,float(a.get("pending_mastery_seconds",0.0)))
+	var pending: Variant=a.get("pending_mastery_seconds",0.0)
+	var work_seconds: float=maxf(0.0,float(pending)) if (pending is int or pending is float) and is_finite(float(pending)) else 0.0
 	if ex>=0 and ex<Balance.EXERCISE_COUNT and work_seconds>0.0:
-		p.mastery_work_seconds[ex]=minf(Balance.MASTERY_FULL_SECONDS,float(p.mastery_work_seconds[ex])+work_seconds)
+		# Older checkpoints can contain mismatched but valid work/skill pairs.
+		# Reconcile on the next earned unit without losing the visible mastery.
+		var stored_seconds: float=float(p.mastery_work_seconds[ex])
+		var stored_points: float=float(p.mastery[ex])
+		var baseline: float=maxf(stored_seconds,clampf(stored_points,0.0,100.0)*Balance.MASTERY_FULL_SECONDS/100.0)
+		p.mastery_work_seconds[ex]=minf(Balance.MASTERY_FULL_SECONDS,baseline+work_seconds)
 		p.mastery[ex]=Balance.mastery_gain(ex,float(p.mastery_work_seconds[ex]))
 	record(p,a,value)
 	discard(a)
