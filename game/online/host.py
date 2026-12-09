@@ -1395,6 +1395,9 @@ class World:
                          "message":existing["message"],"treasury":self.gang_treasury_public()},False)
             return ({"type":"gang_treasury_reply","request_id":request_id,"ok":False,
                      "message":"Идентификатор уже использован для другой операции.","treasury":self.gang_treasury_public()},False)
+        if action!="support":
+            return ({"type":"gang_treasury_reply","request_id":request_id,"ok":False,
+                     "message":"Неизвестная операция с казной.","treasury":self.gang_treasury_public()},False)
         before=json.loads(compact_json(self.gang_treasury))
         ok=False
         message="Неизвестная операция."
