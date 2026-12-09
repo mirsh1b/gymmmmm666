@@ -44,8 +44,8 @@ if baseline:
     if not direct:
         lines.append("**Important:** current source did not run on 4.4.1, so the historical project snapshot is used. This is an end-to-end before/after comparison, not a pure engine-only A/B test.")
     lines.append("")
-    lines.append("| Scene | Avg FPS old -> new | Avg FPS delta | 1% low old -> new | P95 frametime old -> new | P95 delta | Draw calls old -> new |")
-    lines.append("|---|---:|---:|---:|---:|---:|---:|")
+    lines.append("| Scene | Avg FPS old -> new | FPS delta | 1% low old -> new | P95 ms old -> new | P95 delta | RAM MB old -> new | VRAM MB old -> new | Draw calls old -> new |")
+    lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
     comparisons = {}
     common = sorted(set(baseline.get("scenarios", {})) & set(current.get("scenarios", {})))
     for scene in common:
@@ -61,6 +61,8 @@ if baseline:
             f"| {scene} | {old_fps:.1f} -> {new_fps:.1f} | {fps_delta:+.1f}% | "
             f"{float(old.get('fps_1_percent_low',0)):.1f} -> {float(new.get('fps_1_percent_low',0)):.1f} | "
             f"{old_p95:.2f} -> {new_p95:.2f} ms | {p95_delta:+.1f}% | "
+            f"{float(old.get('system_memory_mb_avg',0)):.0f} -> {float(new.get('system_memory_mb_avg',0)):.0f} | "
+            f"{float(old.get('video_memory_mb_avg',0)):.0f} -> {float(new.get('video_memory_mb_avg',0)):.0f} | "
             f"{float(old.get('draw_calls_avg',0)):.0f} -> {float(new.get('draw_calls_avg',0)):.0f} |"
         )
         comparisons[scene] = {
@@ -76,6 +78,8 @@ if baseline:
             "new_draw_calls_avg": float(new.get("draw_calls_avg",0)),
             "old_video_memory_mb_avg": float(old.get("video_memory_mb_avg",0)),
             "new_video_memory_mb_avg": float(new.get("video_memory_mb_avg",0)),
+            "old_system_memory_mb_avg": float(old.get("system_memory_mb_avg",0)),
+            "new_system_memory_mb_avg": float(new.get("system_memory_mb_avg",0)),
         }
     lines.append("")
 else:

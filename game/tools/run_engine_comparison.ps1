@@ -137,26 +137,26 @@ try {
 }
 
 if ([string]::IsNullOrEmpty($baselineFolder)) {
-    $legacyCommit = "638f6c919edbcc99eafbb5b7b338bd7cbcbf5262"
-    $legacyZip = Join-Path $WorkRoot "legacy-source.zip"
-    $legacyExtract = Join-Path $WorkRoot "legacy-source"
-    New-Item -ItemType Directory -Force -Path $legacyExtract | Out-Null
-    Write-Host "Downloading the pre-migration project snapshot..."
-    Invoke-WebRequest -Uri "https://github.com/mirsh1b/gymmmmm666/archive/$legacyCommit.zip" -OutFile $legacyZip -UseBasicParsing
-    Expand-Archive -Path $legacyZip -DestinationPath $legacyExtract -Force
-    $legacyRoot = Get-ChildItem -Path $legacyExtract -Directory | Select-Object -First 1
-    $legacyProject = Join-Path $legacyRoot.FullName "game"
-    Copy-Item -Path (Join-Path $ProjectRoot "tools/engine_benchmark.gd") -Destination (Join-Path $legacyProject "tools/engine_benchmark.gd") -Force
-    $legacyLog = Join-Path $OutputPath "legacy-4.4.1-import.log"
-    if (Invoke-Import -Engine $godot441 -Project $legacyProject -LogPath $legacyLog) {
-        try {
+    try {
+        $legacyCommit = "638f6c919edbcc99eafbb5b7b338bd7cbcbf5262"
+        $legacyZip = Join-Path $WorkRoot "legacy-source.zip"
+        $legacyExtract = Join-Path $WorkRoot "legacy-source"
+        New-Item -ItemType Directory -Force -Path $legacyExtract | Out-Null
+        Write-Host "Downloading the pre-migration project snapshot..."
+        Invoke-WebRequest -Uri "https://github.com/mirsh1b/gymmmmm666/archive/$legacyCommit.zip" -OutFile $legacyZip -UseBasicParsing
+        Expand-Archive -Path $legacyZip -DestinationPath $legacyExtract -Force
+        $legacyRoot = Get-ChildItem -Path $legacyExtract -Directory | Select-Object -First 1
+        $legacyProject = Join-Path $legacyRoot.FullName "game"
+        Copy-Item -Path (Join-Path $ProjectRoot "tools/engine_benchmark.gd") -Destination (Join-Path $legacyProject "tools/engine_benchmark.gd") -Force
+        $legacyLog = Join-Path $OutputPath "legacy-4.4.1-import.log"
+        if (Invoke-Import -Engine $godot441 -Project $legacyProject -LogPath $legacyLog) {
             Invoke-Benchmark -Engine $godot441 -Project $legacyProject -ResultFolder (Join-Path $OutputPath "legacy-4.4.1") -Label "Godot 4.4.1 historical"
             $baselineFolder = "legacy-4.4.1"
-        } catch {
-            Write-Warning "Historical Godot 4.4.1 benchmark failed: $_"
+        } else {
+            Write-Warning "Historical project did not import in Godot 4.4.1. See $legacyLog"
         }
-    } else {
-        Write-Warning "Historical project did not import in Godot 4.4.1. See $legacyLog"
+    } catch {
+        Write-Warning "Historical Godot 4.4.1 fallback was unavailable: $_"
     }
 }
 
