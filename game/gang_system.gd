@@ -54,13 +54,19 @@ static func ensure_treasury(s: Dictionary) -> void:
 			if not row is Dictionary:
 				continue
 			var id:=str(row.get("id","")).left(96)
-			var team_id:=int(row.get("team",-1))
-			var amount:=int(row.get("amount",0))
+			var team_raw: Variant=row.get("team",-1)
+			var amount_raw: Variant=row.get("amount",0)
+			var balance_raw: Variant=row.get("balance",-1)
+			var at_raw: Variant=row.get("at",-1)
+			if not ((team_raw is int or team_raw is float) and is_finite(float(team_raw)) and (amount_raw is int or amount_raw is float) and is_finite(float(amount_raw)) and (balance_raw is int or balance_raw is float) and is_finite(float(balance_raw)) and (at_raw is int or at_raw is float) and is_finite(float(at_raw)):
+				continue
+			var team_id:=int(team_raw)
+			var amount:=int(amount_raw)
 			var kind:=str(row.get("kind",""))
 			var reason:=str(row.get("reason","")).left(80)
 			var actor:=str(row.get("actor","system"))
-			var balance:=int(row.get("balance",-1))
-			var at:=int(row.get("at",-1))
+			var balance:=int(balance_raw)
+			var at:=int(at_raw)
 			if not id.is_empty() and team_id in [0,1] and amount!=0 and kind in ["event_training","event_contest","support_purchase"] and actor in ["solo","host","guest","system"] and balance>=0 and balance<=1000000 and at>=0:
 				clean_ledger.append({"id":id,"team":team_id,"amount":clampi(amount,-1000000,1000000),"kind":kind,"reason":reason,"actor":actor,"balance":balance,"at":at})
 	while clean_ledger.size()>24:
