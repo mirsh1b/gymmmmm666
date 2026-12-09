@@ -210,6 +210,8 @@ func _process(dt: float) -> void:
 		airborne=visual_air
 		speed_value=visual_speed
 	# Presentation only; simulation and positions never pause.
+	if npc and not local_npc and social_collision_fall>=0.0:
+		social_collision_fall+=dt
 	pose_elapsed+=dt
 	if pose_interval>0.0 and pose_elapsed<pose_interval:
 		return
@@ -220,6 +222,23 @@ func _process(dt: float) -> void:
 		return
 	if not npc and float(motion.get("slip",-1.0))>=0.0:
 		actor.slip_pose(float(motion.slip),muscles)
+		return
+	if not npc and float(motion.get("collision_fall",-1.0))>=0.0:
+		var elapsed:=float(motion.collision_fall)
+		var direction_data: Variant=motion.get("collision_direction",[0.0,0.0])
+		var direction:=Vector3.ZERO
+		if direction_data is Array and direction_data.size()>=2:
+			direction=Vector3(float(direction_data[0]),0.0,float(direction_data[1])).normalized()
+		if elapsed<1.20:
+			actor.physical_fall_pose(minf(1.0,elapsed/0.75),muscles,dt,direction,bool(motion.get("collision_heavy",false)))
+		else:
+			actor.physical_getup_pose((elapsed-1.20)/0.70,muscles)
+		return
+	if npc and not mounted and social_collision_fall>=0.0:
+		if social_collision_fall<1.20:
+			actor.physical_fall_pose(minf(1.0,social_collision_fall/0.75),muscles,dt,social_collision_direction,social_collision_heavy)
+		else:
+			actor.physical_getup_pose((social_collision_fall-1.20)/0.70,muscles)
 		return
 	if npc and not mounted and int(snapshot[11])==1 and airborne>=0.0:
 		actor.physical_fall_pose(airborne,muscles,dt)
@@ -246,6 +265,11 @@ var social_gesture_clock:=0.0
 var social_speech_blend:=0.0
 var social_source: Dictionary = {}
 var social_visual_kind := ""
+var social_emote_key := ""
+var social_emote_clock := 0.0
+var social_collision_fall := -1.0
+var social_collision_direction := Vector3.ZERO
+var social_collision_heavy := false
 var social_prop_kind := ""
 var npc_identity := 0
 
@@ -260,6 +284,33 @@ func set_social(data: Dictionary,show_actor: bool=true) -> void:
 	else:
 		social_clock=lerpf(social_clock,time,0.24)
 	social_key=key
+	# Emotion timers arrive in 350 ms NPC checkpoints. Smooth the remote
+	# clock locally and restart the pose blend only when the emotion changes.
+	var emote_left:=clampf(float(data.get("arena_emote_left",0.0)),0.0,2.2)
+	var emote_key:=str(data.get("arena_emote",""))
+	if str(data.get("phase",""))!="social" or str(data.get("social_kind","")) not in ["watch","spectate","arena_watch"] or emote_left<=0.0:
+		emote_key=""
+	if emote_key!=social_emote_key:
+		social_emote_key=emote_key
+		social_emote_clock=0.0
+	elif not emote_key.is_empty():
+		var emote_goal:=2.2-emote_left
+		social_emote_clock=emote_goal if local_npc else maxf(social_emote_clock,lerpf(social_emote_clock,emote_goal,0.35))
+	else:
+		social_emote_clock=0.0
+	var collision_time:=float(data.get("collision_fall",-1.0))
+	if collision_time<0.0:
+		social_collision_fall=-1.0
+		social_collision_direction=Vector3.ZERO
+		social_collision_heavy=false
+	elif local_npc or social_collision_fall<0.0:
+		social_collision_fall=collision_time
+	else:
+		social_collision_fall=maxf(social_collision_fall,lerpf(social_collision_fall,collision_time,0.45))
+	var collision_dir: Variant=data.get("collision_direction",[0.0,0.0,0.0])
+	if collision_dir is Array and collision_dir.size()>=3:
+		social_collision_direction=Vector3(float(collision_dir[0]),0.0,float(collision_dir[2])).normalized()
+	social_collision_heavy=bool(data.get("collision_heavy",false))
 	social_state=data
 	var next_visible: bool=show_actor and not bool(data.get("away",false))
 	if visible!=next_visible:
@@ -335,9 +386,10 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 		social_gesture_clock=0.0
 		social_speech_blend=0.0
 		return false
-	if social_visual_kind!=kind or actor.motion_mode!=-9:
+	var visual_key:=kind+":"+social_emote_key
+	if social_visual_kind!=visual_key or actor.motion_mode!=-9:
 		social_source=actor.last_pose.duplicate(true)
-		social_visual_kind=kind
+		social_visual_kind=visual_key
 		social_pose_blend=0.0
 		social_gesture_clock=0.0
 		social_speech_blend=0.0
@@ -348,6 +400,8 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 	else:
 		social_gesture_clock=0.0
 	social_clock+=dt
+	if not social_emote_key.is_empty():
+		social_emote_clock+=dt
 	social_pose_blend=minf(1.0,social_pose_blend+dt/0.32)
 	var elapsed:=social_clock
 	var mood:=float(npc_identity)*1.71
@@ -396,7 +450,7 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 			target.hands=[Vector3(-0.15,1.08,-0.13),Vector3(0.15,1.06,-0.13)]
 			head_turn=0.08*wave
 			if int(social_state.get("arena_ring",-1))>=0 and float(social_state.get("arena_emote_left",0.0))>0.0:
-				var t: float=2.2-float(social_state.arena_emote_left)
+				var t: float=social_emote_clock
 				match str(social_state.get("arena_emote","")):
 					"clap":
 						var spread:=0.045+0.12*absf(sin(t*11.0))
