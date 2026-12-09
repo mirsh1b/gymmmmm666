@@ -398,9 +398,15 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 		refresh_muscle_uniforms(true)
 
 func set_physiology(value: Array,wet: float) -> void:
-	local_pump=Physique.clean_pump(value)
+	var next_pump: Array=Physique.clean_pump(value)
+	var next_sweat: float=clampf(wet,0.0,1.0)
+	if next_pump==local_pump and next_sweat==sweat:
+		# Pose/tissue updates upload contraction independently. Do not join
+		# worker jobs again for an identical idle appearance packet.
+		return
+	local_pump=next_pump
 	set_visual_pump(float(local_pump.max()))
-	sweat=clampf(wet,0.0,1.0)
+	sweat=next_sweat
 	refresh_muscle_uniforms()
 
 func physique_packet() -> Array:

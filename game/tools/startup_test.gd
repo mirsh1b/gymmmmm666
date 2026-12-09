@@ -176,9 +176,33 @@ func _run() -> void:
 		await process_frame
 		check(is_instance_valid(app.menu.nickname_dialog) and app.menu.nickname_dialog.visible, "Creating a character must request a nickname")
 		if is_instance_valid(app.menu.nickname_input):
-			app.menu.nickname_input.text="Миша"
-			app.menu.nickname_dialog.get_ok_button().disabled=false
-			app.menu.nickname_dialog.confirmed.emit()
+			var dialog=app.menu.nickname_dialog
+			var prior_size: Vector2i=root.size
+			for dimensions in [Vector2i(640,720),Vector2i(1024,768),Vector2i(1920,1080)]:
+				root.size=dimensions
+				for frame in range(3):
+					await process_frame
+				var bounds: Rect2=app.menu.get_global_rect()
+				check(inside(dialog.input,bounds) and inside(dialog.ok,bounds) and inside(dialog.cancel,bounds),"Create controls fit viewport "+str(dimensions))
+				check(dialog.ok.visible and dialog.cancel.visible and disjoint(dialog.input,dialog.ok),"Create buttons are visible and separate from input")
+			root.size=prior_size
+			check(dialog.get_ok_button().disabled,"Blank nickname disables creation")
+			dialog.input.text="Я"
+			dialog.input.text_changed.emit("Я")
+			dialog.input.text_submitted.emit("Я")
+			check(dialog.visible and dialog.get_ok_button().disabled and not store.occupied(0),"Invalid Enter keeps form open")
+			dialog.cancel.pressed.emit()
+			check(not dialog.visible and not store.occupied(0),"Cancel does not create profile")
+			app.menu.select_slot(3)
+			await process_frame
+			check(dialog.visible and app.menu.pending_create_slot==3,"Fourth slot opens same form")
+			dialog.cancel.pressed.emit()
+			app.menu.select_slot(0)
+			await process_frame
+			dialog.input.text="Миша"
+			dialog.input.text_changed.emit("Миша")
+			check(not dialog.get_ok_button().disabled,"Valid Cyrillic nickname enables creation")
+			dialog.get_ok_button().pressed.emit()
 		for i in range(180):
 			if is_instance_valid(app.game):
 				break

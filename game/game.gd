@@ -1116,13 +1116,14 @@ func _process(delta: float) -> void:
 	if not session_ready or returning_to_menu:
 		return
 	advance_autosave(delta)
-	athlete.set_gait_fatigue(max_fatigue()/100.0)
+	var current_fatigue: float=max_fatigue()
+	athlete.set_gait_fatigue(current_fatigue/100.0)
 	# Local muscle pump persists after sets; visual only, not a strength bonus.
 	Physique.decay(local_pump,delta)
-	var sweating: float=clampf(max_fatigue()/85.0,0.0,1.0) if (mounted and active) or combat.active else 0.0
+	var sweating: float=clampf(current_fatigue/85.0,0.0,1.0) if (mounted and active) or combat.active else 0.0
 	skin_sweat=move_toward(skin_sweat,sweating,delta*(0.14 if sweating>skin_sweat else 0.008))
 	athlete.anatomical_model.set_physiology(local_pump,skin_sweat)
-	var exertion: float = clampf(max_fatigue()/85.0,0.0,1.0) if mounted and active and not failed else 0.0
+	var exertion: float = clampf(current_fatigue/85.0,0.0,1.0) if mounted and active and not failed else 0.0
 	skin_pump = move_toward(skin_pump,exertion,delta*(0.6 if exertion>skin_pump else 0.025))
 	athlete.anatomical_model.set_visual_pump(maxf(skin_pump,float(local_pump.max())))
 	if is_instance_valid(online_connection):
@@ -3504,9 +3505,10 @@ func refresh_hud() -> void:
 		save_game()
 	if is_instance_valid(wallet_label):
 		wallet_label.text="КОШЕЛЁК · %d ₽" % economy.balance
-		wallet_label.tooltip_text=economy.history_text()
-	if is_instance_valid(wallet_history_label):
-		wallet_history_label.text=economy.history_text()
+		var history_text: String=economy.history_text()
+		wallet_label.tooltip_text=history_text
+		if is_instance_valid(wallet_history_label):
+			wallet_history_label.text=history_text
 	if is_instance_valid(contract_label):
 		contract_label.text=economy.contract_text()
 	if is_instance_valid(recovery_water_button):

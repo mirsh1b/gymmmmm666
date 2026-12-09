@@ -19,6 +19,7 @@ var clip_time:=0.0
 var frame_time:=0.0
 var paused:=false
 var suspended:=true
+var dialog_open:=false
 var viewport: SubViewport
 var stage: Node3D
 var athlete: Athlete
@@ -111,13 +112,18 @@ func set_suspended(value: bool) -> void:
 	suspended=value
 	sync_activity()
 
+func set_dialog_open(value: bool) -> void:
+	dialog_open=value
+	sync_activity()
+
 func sync_activity() -> void:
 	if not is_node_ready():
 		return
 	if suspended or not is_visible_in_tree():
 		release_scene()
 		return
-	if DisplayServer.get_name()=="headless":
+	if dialog_open or DisplayServer.get_name()=="headless":
+		set_process(false)
 		return
 	if not is_instance_valid(viewport):
 		# Let the profile UI finish layout before creating its optional stage.
@@ -125,7 +131,7 @@ func sync_activity() -> void:
 	set_process(not paused and is_instance_valid(viewport))
 
 func build_scene() -> void:
-	if suspended or not is_visible_in_tree() or is_instance_valid(viewport) or DisplayServer.get_name()=="headless":
+	if suspended or dialog_open or not is_visible_in_tree() or is_instance_valid(viewport) or DisplayServer.get_name()=="headless":
 		return
 	viewport=SubViewport.new()
 	viewport.size=PREVIEW_SIZE
@@ -204,7 +210,7 @@ func step_clip(direction: int) -> void:
 func toggle_pause() -> void:
 	paused=not paused
 	pause_button.text="Продолжить" if paused else "Пауза"
-	set_process(not paused and not suspended and is_visible_in_tree() and is_instance_valid(viewport))
+	set_process(not paused and not suspended and not dialog_open and is_visible_in_tree() and is_instance_valid(viewport))
 
 # Smooth periodic motion with endpoint holds. The static example rises,
 # stays horizontal, and returns to a hang without jumping between frames.
@@ -254,7 +260,7 @@ func render_pose(dt: float) -> void:
 	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 
 func _process(dt: float) -> void:
-	if not is_instance_valid(athlete) or suspended or paused or not is_visible_in_tree():
+	if not is_instance_valid(athlete) or suspended or dialog_open or paused or not is_visible_in_tree():
 		return
 	clip_time+=minf(dt,0.10)
 	if clip_time>=duration_for(CLIPS[clip_index]):
