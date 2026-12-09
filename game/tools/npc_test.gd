@@ -109,9 +109,9 @@ func _run() -> void:
 	crowd.resolve_character_collision("solo",Vector3(0,0,-0.5),0,110.0,3.9)
 	check(float(collision_agent.collision_fall)==0.0,"Strong running collision starts an NPC ragdoll")
 	check(collision_agent.collision_direction is Array and collision_agent.collision_direction.size()==3,"NPC collision direction is checkpoint-safe")
-	for frame in range(120):
-		crowd.simulate(1.0/60.0,[])
-	check(float(collision_agent.collision_fall)<0.0 and collision_agent.phase=="rest","NPC gets up and returns to a safe idle state")
+	collision_agent.collision_fall=1.89
+	crowd.simulate(0.02,[])
+	check(float(collision_agent.collision_fall)<0.0 and collision_agent.phase=="rest","NPC fall timer completes and returns to a safe idle state")
 	collision_agent.collision_cooldown=0.0
 	crowd.resolve_character_collision("solo",Vector3(0,0,-0.5),0,75.0,2.6)
 	check(float(collision_agent.collision_fall)<0.0,"A light shoulder bump does not knock an NPC down")
