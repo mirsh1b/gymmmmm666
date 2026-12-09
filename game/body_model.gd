@@ -1026,6 +1026,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	job.palm_frames=palm_frames
 	job.palm_normals=palm_normals
 	job.finger_axes=finger_axes
+	job.previous_arm_rotations=[rig.get_bone_pose_rotation(2),rig.get_bone_pose_rotation(3),rig.get_bone_pose_rotation(8),rig.get_bone_pose_rotation(9)]
 	job.external_load=external_load
 	job.dt=contraction_dt
 	job.pump=local_pump.duplicate()

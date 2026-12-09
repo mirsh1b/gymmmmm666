@@ -12,6 +12,7 @@ var palm_normals: PackedVector3Array
 var finger_axes: PackedVector3Array
 var positions:=PackedVector3Array()
 var rotations: Array[Quaternion]=[]
+var previous_arm_rotations: Array[Quaternion]=[]
 var last_target_errors:=PackedFloat32Array([0.0,0.0])
 var last_shoulder_corrections:=PackedFloat32Array([0.0,0.0])
 var last_foot_errors:=PackedFloat32Array([0.0,0.0])
@@ -61,14 +62,14 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 	var return_arms: Dictionary = gait.get("return_arm_state",{})
 	var returning: bool = not return_arms.is_empty()
 	var return_weight: float = float(gait.get("return_arm_blend",0.0))
-	var locomotion: bool = exercise==-1 and not gait.is_empty() and not returning
+	var locomotion: bool = exercise==-1 and gait.has("pelvis_yaw") and gait.has("pelvis_roll") and not returning
 	var stable_stride: bool = locomotion and bool(gait.get("stride_frame",false))
 	var use_gait_arms: bool = locomotion or returning
 	var pelvis_right: Vector3 = right
 	var pelvis_back: Vector3 = back
 	if locomotion:
-		pelvis_right = Vector3.RIGHT.rotated(Vector3.UP,float(gait["pelvis_yaw"])).rotated(Vector3.BACK,float(gait["pelvis_roll"]))
-		pelvis_back = Vector3.BACK.rotated(Vector3.UP,float(gait["pelvis_yaw"]))
+		pelvis_right = Vector3.RIGHT.rotated(Vector3.UP,float(gait.get("pelvis_yaw",0.0))).rotated(Vector3.BACK,float(gait.get("pelvis_roll",0.0)))
+		pelvis_back = Vector3.BACK.rotated(Vector3.UP,float(gait.get("pelvis_yaw",0.0)))
 		if gait.has("ragdoll_pelvis"):
 			pelvis_right=Vector3(gait["ragdoll_pelvis"]).normalized()
 			pelvis_back=pelvis_right.cross(up).normalized()
@@ -231,18 +232,18 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		if returning:
 			drive_return_arm(offset,s,arm[0],right,return_arms["rotations"][i][0],return_weight)
 			drive_return_arm(offset+1,arm[0],arm[1],right,return_arms["rotations"][i][1],return_weight)
-		elif stable_stride or exercise==5:
-			# Dips keep a fixed bar grip while the elbow pole steers joint
-			# position. Use the torso lateral axis for continuous bone roll.
+		elif stable_stride:
 			drive_stride_limb(offset,s,arm[0],right)
 			drive_stride_limb(offset+1,arm[0],arm[1],right)
-		elif exercise in [2,6,16,17,18,19]:
-			# Bench, handstand and muscle-up transitions rotate the trunk through
-			# near-horizontal poses. Keep arm roll tied to the character-local
-			# side axis rather than the changing torso-back axis.
-			var stable_lateral: Vector3=Vector3.RIGHT.rotated(Vector3.UP,twist)
-			drive_stride_limb(offset,s,arm[0],stable_lateral)
-			drive_stride_limb(offset+1,arm[0],arm[1],stable_lateral)
+		elif exercise>=0 and previous_arm_rotations.size()==4:
+			# Exercise grips rotate the arm axes through changing planes. Carry
+			# the previous bone frames to the new axes to preserve twist continuity.
+			var previous_index: int=i*2
+			drive_transported_limb(offset,s,arm[0],previous_arm_rotations[previous_index])
+			drive_transported_limb(offset+1,arm[0],arm[1],previous_arm_rotations[previous_index+1])
+		elif exercise>=0:
+			drive_stride_limb(offset,s,arm[0],right)
+			drive_stride_limb(offset+1,arm[0],arm[1],right)
 		else:
 			drive_bone(offset,s,arm[0],back)
 			drive_bone(offset+1,arm[0],arm[1],back)
@@ -370,13 +371,19 @@ func drive_stride_limb(index: int, a: Vector3, b: Vector3, lateral: Vector3) -> 
 	rotations[index]=stride_limb_rotation(index,a,b,lateral)
 
 
-func drive_return_arm(index: int, a: Vector3, b: Vector3, lateral: Vector3, original: Quaternion, weight: float) -> void:
+func transported_limb_rotation(a: Vector3, b: Vector3, original: Quaternion) -> Quaternion:
 	var axis: Vector3 = (b-a).normalized()
 	var source: Basis = Basis(original)
 	var transport: Quaternion = Quaternion(source.y,axis) if source.y.dot(axis)>-0.9999 else Quaternion(source.z,PI)
-	var carried: Quaternion = transport*original
+	return transport*original
+
+func drive_transported_limb(index: int, a: Vector3, b: Vector3, original: Quaternion) -> void:
 	positions[index]=a
-	rotations[index]=carried.slerp(stride_limb_rotation(index,a,b,lateral),weight)
+	rotations[index]=transported_limb_rotation(a,b,original)
+
+func drive_return_arm(index: int, a: Vector3, b: Vector3, lateral: Vector3, original: Quaternion, weight: float) -> void:
+	positions[index]=a
+	rotations[index]=transported_limb_rotation(a,b,original).slerp(stride_limb_rotation(index,a,b,lateral),weight)
 
 
 func bone_length(index: int) -> float:

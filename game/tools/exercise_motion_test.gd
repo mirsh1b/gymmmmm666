@@ -11,7 +11,7 @@ func _initialize() -> void:
 func check(ok: bool,msg: String) -> void:
 	if not ok:
 		failures+=1
-		if failures<=20:
+		if failures<=100:
 			push_error(msg)
 func _run() -> void:
 	var a:=Athlete.new()
