@@ -346,7 +346,7 @@ static func choose_zone(s: Dictionary,t: int=-1) -> int:
 	var score:=INF
 	for offset in range(3):
 		var z: int=(int(s.serial)+offset)%3
-		var value:=float(s.control[z])
+		var value:=influence_value(s,z)
 		var candidate: float=absf(value) if t<0 else value*(-1.0 if t==0 else 1.0)
 		if candidate<score:
 			score=candidate
