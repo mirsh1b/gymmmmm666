@@ -1418,6 +1418,8 @@ class World:
                 message="Сначала вступи в одну из банд."
             elif gang.get("leaders",["",""])[team]!=role:
                 message="Распоряжаться казной может только лидер банды."
+            elif gang.get("request") or gang.get("kind") in ("training","gather","battle"):
+                message="Дождись завершения текущего командного события."
             elif self.gang_treasury["pending_event"]:
                 message="Дождись завершения текущего командного события."
             elif self.gang_treasury["pending_support"][team]:
