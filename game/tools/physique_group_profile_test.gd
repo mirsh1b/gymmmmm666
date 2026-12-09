@@ -32,6 +32,10 @@ func _run() -> void:
 		quit(1)
 		return
 
+	model.muscle_flex.fill(0.0)
+	model.muscle_activation.fill(0.0)
+	model.muscle_velocity.fill(0.0)
+	model.set_physiology(Physique.zero6(), 0.0)
 	var mesh_before: ArrayMesh = model.body.mesh
 	var rig_bones: int = model.rig.get_bone_count()
 	var mesh_builds: int = BodyModel.mesh_build_count
@@ -59,6 +63,8 @@ func _run() -> void:
 	check(BodyModel.mesh_build_count == mesh_builds, "Muscle profile does not add a mesh build")
 	check(model.rig.get_bone_count() == rig_bones, "Muscle profile preserves the existing skeleton")
 	check(close_to(Physique.Balance.body_mass(growth), 100.0), "Independent muscle channels do not change body mass")
+	check(close_to(float(material.get_shader_parameter("muscle_scale")), 1.0), "In-game muscle scale defaults to neutral")
+	check(not bool(material.get_shader_parameter("clay_preview")), "Clay preview is disabled in the game by default")
 
 	var packet: Array = model.physique_packet()
 	check(packet.size() == 25, "Sixteen muscle groups remain inside the existing appearance packet")
@@ -71,6 +77,10 @@ func _run() -> void:
 	var updated_m0: Vector4 = material.get_shader_parameter("muscle_0")
 	check(close_to(updated_m0.x, m0.x) and updated_m0.y > m0.y, "Changing lats does not inflate the chest channel")
 	check(close_to(updated_m0.z, m0.z) and close_to(updated_m0.w, m0.w), "Unchanged torso channels remain unchanged")
+	material.set_shader_parameter("muscle_scale", 1.55)
+	material.set_shader_parameter("clay_preview", true)
+	check(close_to(float(material.get_shader_parameter("muscle_scale")), 1.55) and bool(material.get_shader_parameter("clay_preview")), "Sculpt preview controls are adjustable per material")
+	check(model.body.mesh == mesh_before and model.rig.get_bone_count() == rig_bones, "Sculpt preview controls do not rebuild geometry or skeleton")
 
 	print("Physique group profile failures=", failures)
 	athlete.queue_free()

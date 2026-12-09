@@ -9,14 +9,15 @@ const CELL := Vector2i(420, 720)
 const WEIGHTS := [50.0, 75.0, 100.0, 115.0, 130.0]
 const LEVELS := [0.0, 0.5, 1.0, 1.3, 1.6]
 const GROUP_SCALES := [0.20, 0.58, 1.0, 1.14, 1.28]
+const PREVIEW_MUSCLE_SCALE := 1.55
 const VIEW_NAMES := ["СПЕРЕДИ", "СБОКУ", "СЗАДИ"]
 const VIEW_SLUGS := ["front", "side", "back"]
 # Channel order is AnatomicalPhysique.NAMES: chest, lats, traps, abs,
 # obliques, glutes, quads, hamstrings, calves, delts L/R, biceps L/R,
 # triceps L/R and forearms. Values are visual growth, not kilograms.
 const MAIN_PROFILE_GROUPS := [
-	1.05, 1.20, 1.05, 0.72, 0.84, 0.96, 1.02, 0.98,
-	0.98, 1.20, 1.20, 1.15, 1.15, 1.12, 1.12, 1.05
+	1.12, 1.30, 1.18, 0.72, 0.82, 0.95, 1.08, 1.04,
+	1.02, 1.28, 1.28, 1.22, 1.22, 1.20, 1.20, 1.12
 ]
 # Four 100 kg physiques use identical mass and growth stats. Only the
 # independent muscle distribution and fat percentage change.
@@ -25,17 +26,17 @@ const PROFILES := [
 		1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
 		1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0
 	]},
-	{"name": "БОДИБИЛДЕР V", "fat": 8.0, "groups": [
-		1.05, 1.20, 1.05, 0.72, 0.84, 0.96, 1.02, 0.98,
-		0.98, 1.20, 1.20, 1.15, 1.15, 1.12, 1.12, 1.05
+	{"name": "БОДИБИЛДЕР V", "fat": 9.0, "groups": [
+		1.12, 1.30, 1.18, 0.72, 0.82, 0.95, 1.08, 1.04,
+		1.02, 1.28, 1.28, 1.22, 1.22, 1.20, 1.20, 1.12
 	]},
 	{"name": "СИЛОВИК", "fat": 20.0, "groups": [
-		1.08, 1.12, 1.18, 1.10, 1.12, 1.20, 1.18, 1.16,
-		1.12, 1.08, 1.08, 1.08, 1.08, 1.08, 1.08, 1.10
+		1.12, 1.16, 1.25, 1.05, 1.08, 1.24, 1.24, 1.22,
+		1.16, 1.10, 1.10, 1.10, 1.10, 1.10, 1.10, 1.12
 	]},
 	{"name": "ГРУДЬ + РУКИ", "fat": 10.0, "groups": [
-		1.42, 0.88, 1.05, 0.90, 0.92, 0.98, 1.00, 0.98,
-		0.98, 1.20, 1.20, 1.35, 1.35, 1.28, 1.28, 1.16
+		1.50, 0.90, 1.05, 0.90, 0.92, 0.98, 1.00, 0.98,
+		0.98, 1.35, 1.35, 1.45, 1.45, 1.40, 1.40, 1.25
 	]}
 ]
 var actor: Athlete
@@ -59,6 +60,13 @@ func _scaled_groups(source: Array, factor: float) -> Array:
 	for value in source:
 		result.append(clampf(float(value) * factor, 0.0, Balance.MAX_GROWTH))
 	return result
+
+func _apply_sculpt_preview() -> void:
+	for material_value in actor.anatomical_model.material_slots:
+		if material_value is ShaderMaterial:
+			material_value.set_shader_parameter("muscle_scale", PREVIEW_MUSCLE_SCALE)
+			material_value.set_shader_parameter("clay_preview", true)
+			material_value.set_shader_parameter("veins_enabled", false)
 
 func _set_growth(growth: Array, fat: float, groups: Array) -> void:
 	actor.walk(0.0, 0.0, growth)
@@ -204,12 +212,13 @@ func _run() -> void:
 	actor.set_height_cm(178)
 	actor.anatomical_model.apply_skin_quality(3, true)
 	actor.anatomical_model.set_high_geometry(true)
+	_apply_sculpt_preview()
 	await _set_growth(_growth_level(0.0), 9.0, _scaled_groups(MAIN_PROFILE_GROUPS, 0.20))
 
 	await _render_weight_sheets()
 	await _render_profile_sheets()
 
-	print("Physique preview: 5 exact weight classes, 4 distinct 100 kg 16-channel physiques, 3 camera angles.")
+	print("Physique preview: 5 exact weight classes, 4 distinct 100 kg 16-channel physiques, 3 camera angles, clay sculpt scale x", PREVIEW_MUSCLE_SCALE, ". Gameplay default remains x1.0.")
 	print("Preview failures: ", failures)
 	actor.queue_free()
 	await process_frame

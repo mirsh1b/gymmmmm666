@@ -15,6 +15,9 @@ uniform vec3 skin_filter = vec3(1.0);
 uniform float body_fat = 14.0;
 // Surface contour only; does not change training stats or collision shapes.
 uniform float relief_strength : hint_range(0.0,1.0) = 1.0;
+// Preview-only controls. Defaults preserve the in-game appearance.
+uniform float muscle_scale : hint_range(0.5,2.0) = 1.0;
+uniform bool clay_preview = false;
 uniform float sweat = 0.0;
 uniform vec4 shape_traits=vec4(1.0,0.42,1.0,1.0);
 uniform vec4 muscle_traits=vec4(1.0);
@@ -332,6 +335,7 @@ void vertex() {
 	local_fat=clamp((body_fat-9.0)/19.0*(0.62+0.38*(fat_waist+fat_hip)),0.0,1.0);
 	float fascia=1.0-0.46*local_fat;
 	volume+=clamp(tissue_volume,-0.012,0.024)*fascia;
+	volume*=muscle_scale;
 	local_tension=clamp(dot(activation_0,m0)+dot(activation_1,m1)+dot(activation_2,m2)+dot(activation_3,m3),0.0,1.0);
 	float adipose=clamp((body_fat-14.0)/14.0,-0.36,1.0);
 	float soft=adipose*(fat_waist*0.018+fat_hip*0.010+pec*0.004+thigh*0.008*(2.0-shape_traits.w));
@@ -348,7 +352,7 @@ void vertex() {
 	float serratus_ribs=serratus*(0.52*region_bell(serratus_axis,1.174,0.017)+0.60*region_bell(serratus_axis,1.218,0.017)+0.53*region_bell(serratus_axis,1.260,0.016)+0.30*region_bell(serratus_axis,1.296,0.015));
 	float shoulder_heads=delt*(0.50+0.28*front+0.22*rear);
 	float relief=(ab_convex*0.009+pec_shape*0.008+shoulder_heads*0.009+serratus_ribs*0.006+lat*0.006+bi_belly*front*0.007+upper*rear*0.006-sternum*0.004);
-	float shape_relief=detail_level>=2 ? anatomical_relief(rest_point,local_growth,local_tension)*relief_strength : relief*developed*lean;
+	float shape_relief=(detail_level>=2 ? anatomical_relief(rest_point,local_growth,local_tension)*relief_strength : relief*developed*lean)*muscle_scale;
 	// Heavyweight base geometry already contains the broad muscle bellies.
 	// Avoid stacking excessive inflation on top of it while keeping flex detail.
 	float heavy_shape=smoothstep(1.0,1.6,local_growth);
@@ -711,4 +715,20 @@ void fragment() {
 		SSS_TRANSMITTANCE_BOOST*=1.0-coverage;
 		#endif
 	}
+	// Neutral clay is enabled only by the render-only anatomy preview.
+	if (clay_preview) {
+		float clay_luma=dot(ALBEDO,vec3(0.2126,0.7152,0.0722));
+		ALBEDO=vec3(clay_luma*0.82+0.12);
+		ROUGHNESS=0.78;
+		SPECULAR=0.22;
+		CLEARCOAT=0.0;
+	}
+	#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+	if (clay_preview) {
+		SSS_STRENGTH=0.0;
+		SSS_TRANSMITTANCE_COLOR=vec4(ALBEDO,0.0);
+		SSS_TRANSMITTANCE_DEPTH=0.0;
+		SSS_TRANSMITTANCE_BOOST=0.0;
+	}
+	#endif
 }
