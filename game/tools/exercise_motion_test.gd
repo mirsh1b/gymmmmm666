@@ -66,7 +66,8 @@ func _run() -> void:
 					var bone_index: int = [2,3,8,9][arm_index]
 					var current_rotation: Quaternion=model.rig.get_bone_pose_rotation(bone_index)
 					if previous_arm_rotations.size()==4:
-						check(absf(current_rotation.dot(previous_arm_rotations[arm_index]))>0.80,"Exercise shoulder/forearm roll discontinuity ex=%d frame=%d bone=%d"%[ex,frame,bone_index])
+						var alignment: float=absf(current_rotation.dot(previous_arm_rotations[arm_index]))
+						check(alignment>0.80,"Exercise shoulder/forearm roll discontinuity ex=%d frame=%d bone=%d dot=%.3f"%[ex,frame,bone_index,alignment])
 					if previous_arm_rotations.size()<4:
 						previous_arm_rotations.append(current_rotation)
 					else:
