@@ -1819,7 +1819,7 @@ class World:
                             target=self.peers.get(recipient)
                             if target and not target.closed:
                                 await self.send_to(recipient, {"type":"npc_talk_reply","epoch":self.npc_epoch,"id":ident,"error":error})
-                    elif kind == "gang_treasury_action" and role in self.npc_members:
+                    elif kind == "gang_treasury_action":
                         reply,changed=self.apply_gang_treasury_action(role,data)
                         await self.send_to(role,reply)
                         if changed:
