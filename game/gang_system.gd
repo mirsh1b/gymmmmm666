@@ -299,7 +299,7 @@ static func treasury_description(s: Dictionary,team_id: int,role: String) -> Str
 	lines.append("Баланс: %d ₽"%int(s.treasury[team_id]))
 	lines.append("Поддержка следующего боя: %s"%("оплачена" if bool(s.treasury_support[team_id]) else "не куплена"))
 	lines.append("Поддержка стоит 80 ₽ и даёт +8 влияния при победе в следующем территориальном бою.")
-	lines.append("Распоряжаться средствами может только лидер банды.")
+	lines.append("Ты можешь оплатить поддержку как лидер." if rank(s,role)==3 else "Оплатить поддержку может только лидер банды.")
 	var recent: Array=s.treasury_ledger
 	var shown:=0
 	for i in range(recent.size()-1,-1,-1):
