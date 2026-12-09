@@ -2060,11 +2060,18 @@ func persist(background: bool=false) -> void:
 		world_sequence+=1
 		owner_game.online_connection.send({"type":"npc_update","sample_ms":Time.get_ticks_msec(),"epoch":world_epoch,"sequence":world_sequence,"profiles":profiles,"states":snapshots(),"checkpoint":checkpoint_data()})
 	elif local_storage:
+		var use_worker: bool=background and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-save")
+		# Never wait for disk I/O in a periodic frame callback. Keep at most
+		# one in-flight write and retry with fresh state after one second.
+		# Explicit saves and scene teardown still join before continuing.
+		if use_worker and disk_save_task>=0 and not WorkerThreadPool.is_task_completed(disk_save_task):
+			save_clock=9.0
+			return
 		wait_disk_save()
 		var target: String=ProjectSettings.globalize_path(roster_path())
 		var data: Dictionary={"profiles":profiles,"checkpoint":checkpoint_data()}
-		if background and OS.get_cmdline_user_args().has("--experimental-workers") and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-save"):
-			# Deep copy all live state before handing it to the disk worker.
+		if use_worker:
+			# The worker owns a deep copy; all live simulation stays on main.
 			disk_save_task=WorkerThreadPool.add_task(DiskSave.write.bind(target,data.duplicate(true)),false,"NPC checkpoint save")
 		else:
 			DiskSave.write(target,data)

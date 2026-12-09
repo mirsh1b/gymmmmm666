@@ -143,14 +143,17 @@ func prepare_morph_inputs() -> void:
 		if face_identity>=0:
 			face_offsets[i]=NpcFaces.sculpt(p,face_profile)-p if p.y>1.545 and p.y<1.715 else Vector3.ZERO
 		# Subtle rest-space anatomy contour; skip cloth, face, hands and feet.
-		var development:=clampf(amount/1.6,0.25,1.0)
+		var exposed: float=clampf(tints[i].a if i<tints.size() else 1.0,0.0,1.0)
 		var sculpt:=Vector3.ZERO
-		for j in range(4):
-			var weight: float=bone_weights[i*4+j]
-			if weight>0.0:
-				sculpt+=BodySculpt.offset(p,bone_indices[i*4+j],development)*weight
-		var exposed: float=tints[i].a if i<tints.size() else 1.0
-		surface_sculpt_offsets[i]=sculpt*clampf(exposed,0.0,1.0)
+		# Fully masked cloth vertices previously evaluated the entire
+		# anatomy contour only to multiply it by zero.
+		if exposed>0.0:
+			var development:=clampf(amount/1.6,0.25,1.0)
+			for j in range(4):
+				var weight: float=bone_weights[i*4+j]
+				if weight>0.0:
+					sculpt+=BodySculpt.offset(p,bone_indices[i*4+j],development)*weight
+		surface_sculpt_offsets[i]=sculpt*exposed
 		if amount>1.0:
 			var extra:=Vector3.ZERO
 			for j in range(4):

@@ -42,9 +42,15 @@ static func remote_station(snapshot: Array) -> int:
 	return nearest(Vector3(float(snapshot[0]),0,float(snapshot[2])),kind)
 
 static func blocked(p: Vector3) -> bool:
+	# Conservative broad phase: every existing post and bench rectangle is
+	# strictly inside these bounds. Keep the original narrow phase unchanged.
+	if p.x < -6.0 or p.x > 5.0 or p.z < -15.0 or p.z > 2.0:
+		return false
 	for id in range(CENTERS.size()):
-		var local := p-center(id)
-		match station_type(id):
+		var local: Vector3=p-CENTERS[id]
+		if absf(local.x)>1.5 or absf(local.z)>1.2:
+			continue
+		match TYPES[id]:
 			0:
 				for x in [-1.22,1.22]:
 					if Vector2(local.x-float(x),local.z).length()<0.25:

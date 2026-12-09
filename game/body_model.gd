@@ -802,6 +802,8 @@ func update_growth(g: Array) -> void:
 	for i in range(normals.size()):
 		normals[i] = normals[i].normalized() if normals[i].length_squared()>0.0000000001 else Vector3.UP
 	var mesh: ArrayMesh = ArrayMesh.new()
+	# All morphs share the same immutable indexed rest topology.
+	mesh.set_meta("dvor_body_topology","anatomy_v1")
 	for surface in range(faces.size()):
 		var arrays: Array = []
 		arrays.resize(Mesh.ARRAY_MAX)

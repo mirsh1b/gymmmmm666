@@ -3,39 +3,60 @@ extends RefCounted
 var agents: Array=[]
 var humans: Array=[]
 var traffic: Array[Vector3]=[]
+var positions:=PackedVector3Array()
+var walking:=PackedByteArray()
+var yaws:=PackedFloat64Array()
+var human_positions:=PackedVector3Array()
+var result_lock:=Mutex.new()
 static func enabled() -> bool:
 	return OS.get_cmdline_user_args().has("--experimental-workers") and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-ai")
 
 func traffic_one(i: int) -> Vector3:
 	var push:=Vector3.ZERO
-	var a: Dictionary=agents[i]
-	if str(a.phase) in ["walk","social_walk"]:
-		for j in range(agents.size()):
+	var origin: Vector3=positions[i]
+	if walking[i]!=0:
+		for j in range(positions.size()):
 			if j==i:
 				continue
-			var diff:=Vector3(a.pos)-Vector3(agents[j].pos)
+			var diff:=origin-positions[j]
 			diff.y=0.0
 			var squared:=diff.length_squared()
 			if squared<0.85*0.85:
 				var d:=sqrt(squared)
-				var side:=Vector3.RIGHT.rotated(Vector3.UP,float(a.yaw))
-				if d>0.02:
-					side=diff/d
+				var side:=diff/d if d>0.02 else Vector3.RIGHT.rotated(Vector3.UP,yaws[i])
 				push+=side*(0.85-d)*0.9
-		for point in humans:
-			var diff:=Vector3(a.pos)-Vector3(point)
+		for point in human_positions:
+			var diff:=origin-point
 			diff.y=0.0
 			var squared:=diff.length_squared()
 			if squared<1.0:
 				var d:=sqrt(squared)
-				push+=(diff/d if d>0.02 else Vector3.RIGHT.rotated(Vector3.UP,float(a.yaw)))*(1.0-d)*0.8
+				push+=(diff/d if d>0.02 else Vector3.RIGHT.rotated(Vector3.UP,yaws[i]))*(1.0-d)*0.8
 	return push.limit_length(0.42)
 
 func traffic_chunk(chunk: int) -> void:
-	for i in range(chunk*5,mini(chunk*5+5,agents.size())):
-		traffic[i]=traffic_one(i)
+	var start: int=chunk*5
+	var stop: int=mini(start+5,positions.size())
+	var computed:=PackedVector3Array()
+	for i in range(start,stop):
+		computed.append(traffic_one(i))
+	# Publish only after computation; no concurrent writes to shared Array.
+	result_lock.lock()
+	for i in range(start,stop):
+		traffic[i]=computed[i-start]
+	result_lock.unlock()
 
 func calculate(threaded: bool) -> Array[Vector3]:
+	# Convert each dictionary exactly once, rather than at every pair.
+	positions.resize(agents.size())
+	walking.resize(agents.size())
+	yaws.resize(agents.size())
+	for i in range(agents.size()):
+		var a: Dictionary=agents[i]
+		positions[i]=a.pos
+		walking[i]=int(str(a.phase) in ["walk","social_walk"])
+		yaws[i]=float(a.yaw)
+	human_positions=PackedVector3Array(humans)
 	traffic.resize(agents.size())
 	var count: int=ceili(float(agents.size())/5.0)
 	if threaded and count>1:

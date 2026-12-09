@@ -20,6 +20,7 @@ func _run() -> void:
 	var original: ArrayMesh=m.body.mesh
 	var base: Array=original.surface_get_arrays(0)
 	var bones: int=m.rig.get_bone_count()
+	var topology_builds_before: int=S.topology_build_count
 	var once_mesh: ArrayMesh=S.refined(original,1)
 	var once: Array=once_mesh.surface_get_arrays(0)
 	var twice_mesh: ArrayMesh=S.refined(original,2)
@@ -34,6 +35,15 @@ func _run() -> void:
 	check(serial==parallel,"Threaded second-level subdivision identical to serial geometry")
 	check(refined==twice_mesh and m.geometry_level==2,"Ultra player uses two refinement levels")
 	check(S.refined(original,1)==once_mesh and S.refined(original,2)==twice_mesh,"Both refinement levels are cached")
+	check(S.topology_build_count-topology_builds_before==2,"Only two immutable topology levels built")
+	# A different growth mesh has the same edge table and skin weights.
+	# Switching levels used to discard the first table and rebuild it.
+	b.walk(0.0,0.0,[0.61,0.6,0.6,0.6,0.6,0.6])
+	var other_base: ArrayMesh=b.anatomical_model.source_body_mesh
+	var other_once: ArrayMesh=S.refined(other_base,1)
+	check(other_once!=once_mesh,"Different growth retains distinct vertex geometry")
+	check(S.topology_build_count-topology_builds_before==2 and S.topology_cache.size()==2,"Alternating growth meshes reuse both topology levels")
+	b.walk(0.0,0.0,g)
 	check(refined.get_surface_count()==original.get_surface_count(),"Same material surfaces")
 	check(once[Mesh.ARRAY_VERTEX].size()>base[Mesh.ARRAY_VERTEX].size()*3,"First refinement increases surface density")
 	check(fine[Mesh.ARRAY_VERTEX].size()>once[Mesh.ARRAY_VERTEX].size()*3,"Second refinement increases surface density")

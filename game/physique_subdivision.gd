@@ -3,7 +3,11 @@ const MeshWorkers=preload("res://body_mesh_workers.gd")
 # Up to two indexed refinement passes. All material surfaces share edge
 # indices, bind data and rest coordinates, so clothing seams stay closed.
 # This is a refined MakeHuman mesh, not a new scan or a replacement rig.
+# Keep both levels resident; alternating near-player NPCs must not
+# rebuild the same edge table and skin weights over and over.
 static var topology: Dictionary={}
+static var topology_cache: Dictionary={}
+static var topology_build_count:=0
 static var build_count:=0
 
 static func make_topology(mesh: ArrayMesh) -> Dictionary:
@@ -83,8 +87,17 @@ static func refine_once(mesh: ArrayMesh) -> ArrayMesh:
 	var positions: PackedVector3Array=src[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array=src[Mesh.ARRAY_NORMAL]
 	var uv2: PackedVector2Array=src[Mesh.ARRAY_TEX_UV2]
-	if topology.is_empty() or int(topology.n)!=positions.size():
+	# Only explicitly tagged body meshes share topology. Unrelated meshes
+	# with the same vertex count are not assumed to be interchangeable.
+	var family: String=str(mesh.get_meta("dvor_body_topology",""))
+	var shared: bool=family in ["anatomy_v1","anatomy_v1:1"]
+	if shared and topology_cache.has(family) and int(topology_cache[family].n)==positions.size():
+		topology=topology_cache[family]
+	else:
 		topology=make_topology(mesh)
+		topology_build_count+=1
+		if shared:
+			topology_cache[family]=topology
 	var n: int=topology.n
 	var pairs: PackedInt32Array=topology.pairs
 	var colors: PackedColorArray=topology.colors
@@ -94,6 +107,8 @@ static func refine_once(mesh: ArrayMesh) -> ArrayMesh:
 	normals=geometry[1]
 	uv2=geometry[2]
 	var result:=ArrayMesh.new()
+	if family=="anatomy_v1":
+		result.set_meta("dvor_body_topology","anatomy_v1:1")
 	for ix in topology.indices:
 		var arrays: Array=[]
 		arrays.resize(Mesh.ARRAY_MAX)
