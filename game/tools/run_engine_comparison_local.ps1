@@ -8,8 +8,8 @@ param(
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $WorkRoot = Join-Path $env:TEMP "DvorGodotEngineComparison"
-$env:APPDATA = Join-Path $WorkRoot "AppData\\Roaming"
-$env:LOCALAPPDATA = Join-Path $WorkRoot "AppData\\Local"
+$env:APPDATA = Join-Path $WorkRoot "AppData\Roaming"
+$env:LOCALAPPDATA = Join-Path $WorkRoot "AppData\Local"
 New-Item -ItemType Directory -Force -Path $env:APPDATA,$env:LOCALAPPDATA | Out-Null
 $OutputPath = [System.IO.Path]::GetFullPath($OutputPath)
 
@@ -114,7 +114,7 @@ function Invoke-Benchmark {
 function Get-GpuTelemetrySummary {
     param([string]$CsvPath)
     if (-not (Test-Path $CsvPath)) { return "NVIDIA telemetry unavailable (nvidia-smi not installed or did not start)" }
-    $rows = @(Import-Csv -Path $CsvPath -Header timestamp,name,utilization,memory,temperature,power | Where-Object { $_.utilization -match '\\d' })
+    $rows = @(Import-Csv -Path $CsvPath -Header timestamp,name,utilization,memory,temperature,power | Where-Object { $_.utilization -match '\d' })
     if ($rows.Count -eq 0) { return "NVIDIA telemetry produced no samples" }
     $util = @($rows | ForEach-Object { [double](($_.utilization -replace '[^0-9.]','')) })
     $mem = @($rows | ForEach-Object { [double](($_.memory -replace '[^0-9.]','')) })
@@ -128,7 +128,7 @@ function Get-GpuTelemetrySummary {
 function Get-ProcessMemorySummary {
     param([string]$CsvPath)
     if (-not (Test-Path $CsvPath)) { return "process memory samples unavailable" }
-    $rows = @(Import-Csv -Path $CsvPath | Where-Object { $_.working_set_mb -match '\\d' })
+    $rows = @(Import-Csv -Path $CsvPath | Where-Object { $_.working_set_mb -match '\d' })
     if ($rows.Count -eq 0) { return "process memory samples unavailable" }
     $working = @($rows | ForEach-Object { [double]$_.working_set_mb })
     $private = @($rows | ForEach-Object { [double]$_.private_mb })
