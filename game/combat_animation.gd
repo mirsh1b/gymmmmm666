@@ -230,6 +230,10 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 				recovery_time=minf(recovery_time,0.030)
 			var chamber: float=smoothstep(peak-lead,peak-0.035,t)*(1.0-smoothstep(peak+0.012,peak+recovery_time,t))
 			var impact: float=finish_pulse(t,peak)
+			# Later inactive cues may reuse this arm. Do not reset a live strike
+			# to its support pose when this cue has no blend weight.
+			if chamber<=0.0001 and impact<=0.0001:
+				continue
 			var chamber_hand:=Vector3(side*(0.43+chamber_offset.x*0.55),0.84+chamber_offset.y*0.55,0.015+chamber_offset.z*0.55)+shoulder_offset*0.08
 			var impact_hand:=Vector3(side*(0.10+impact_offset.x*0.55),0.34+impact_offset.y*0.55,-0.43+impact_offset.z*0.55)
 			var chamber_pole:=Vector3(side*(0.96+elbow_bias.x*0.25),-0.10+elbow_bias.y*0.20,0.28+elbow_bias.z*0.20).normalized()
