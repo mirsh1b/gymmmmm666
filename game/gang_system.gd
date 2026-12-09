@@ -84,10 +84,6 @@ static func apply_treasury_data(s: Dictionary,data: Variant,force_server: bool=f
 	if not data is Dictionary: return
 	var revision: Variant=data.get("revision",-1)
 	if not (revision is int or revision is float) or not is_finite(float(revision)): return
-	if force_server:
-		if float(revision)==float(s.get("treasury_revision",-1)): return
-	elif float(revision)<=float(s.get("treasury_revision",-1)):
-		return
 	var team_value: Variant=data.get("team",-1)
 	var balance: Variant=data.get("balance",0)
 	var bonus: Variant=data.get("influence_bonus",[])
@@ -98,14 +94,23 @@ static func apply_treasury_data(s: Dictionary,data: Variant,force_server: bool=f
 	for value in bonus:
 		if not (value is int or value is float) or not is_finite(float(value)) or absf(float(value))>20.0: return
 	var team_id:=int(team_value)
-	s.treasury=[0,0]
-	s.treasury_support=[false,false]
+	var expected_balance: Array=[0,0]
+	var expected_support: Array=[false,false]
 	if team_id in [0,1]:
-		s.treasury[team_id]=int(balance)
-		s.treasury_support[team_id]=support
-	s.treasury_bonus=[float(bonus[0]),float(bonus[1]),float(bonus[2])]
+		expected_balance[team_id]=int(balance)
+		expected_support[team_id]=support
+	var expected_bonus: Array=[float(bonus[0]),float(bonus[1]),float(bonus[2])]
 	var ledger: Variant=data.get("ledger",[])
-	s.treasury_ledger=ledger.duplicate(true).slice(maxi(0,ledger.size()-24)) if team_id in [0,1] and ledger is Array else []
+	var expected_ledger: Array=ledger.duplicate(true).slice(maxi(0,ledger.size()-24)) if team_id in [0,1] and ledger is Array else []
+	if force_server:
+		if float(revision)==float(s.get("treasury_revision",-1)) and s.get("treasury",[])==expected_balance and s.get("treasury_support",[])==expected_support and s.get("treasury_bonus",[])==expected_bonus and s.get("treasury_ledger",[])==expected_ledger:
+			return
+	elif float(revision)<=float(s.get("treasury_revision",-1)):
+		return
+	s.treasury=expected_balance
+	s.treasury_support=expected_support
+	s.treasury_bonus=expected_bonus
+	s.treasury_ledger=expected_ledger
 	s.treasury_revision=int(revision)
 
 static func state(crowd: Node) -> Dictionary:
