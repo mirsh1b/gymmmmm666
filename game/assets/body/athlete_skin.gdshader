@@ -18,6 +18,8 @@ uniform float relief_strength : hint_range(0.0,1.0) = 1.0;
 // Production muscle relief; clay remains an optional inspection material.
 uniform float muscle_scale : hint_range(0.5,2.0) = 1.55;
 uniform bool clay_preview = false;
+// A/B review can disable only the additional abdominal sculpt, not the physique.
+uniform bool core_refinement = true;
 uniform float sweat = 0.0;
 uniform vec4 shape_traits=vec4(1.0,0.42,1.0,1.0);
 uniform vec4 muscle_traits=vec4(1.0);
@@ -133,6 +135,41 @@ vec3 contour_limb(vec3 p,vec3 a,vec3 b,float radius) {
 float contour_length(vec3 p,vec3 a,vec3 b) {
 	return dot(p-a,b-a)/max(dot(b-a,b-a),0.00001);
 }
+// Extra contour, not a second bulk morph. Rest-space ownership is shared
+// by geometry and the lighting height field. Each channel uses its own size.
+float core_sculpt_delta(vec3 p,float growth,vec2 owner) {
+	if (!core_refinement || growth<=0.55 || p.y<=1.005 || p.y>=1.29 || owner.x<=0.0 || p.z>=0.075) {
+		return 0.0;
+	}
+	float x=abs(p.x), y=p.y, z=p.z;
+	float maturity=smoothstep(0.55,1.35,growth);
+	float lean=1.0-smoothstep(10.0,28.0,body_fat);
+	float gate=owner.x*maturity*lean*smoothstep(1.005,1.045,y)*(1.0-smoothstep(1.235,1.29,y))*(1.0-smoothstep(0.175,0.225,x));
+	float front=1.0-smoothstep(-0.075,-0.025,z);
+	float flank=smoothstep(-0.115,-0.050,z)*(1.0-smoothstep(0.018,0.075,z));
+	float abs_strength=contour_development(muscle_0.w*muscle_traits.w,growth);
+	float oblique_strength=contour_development(muscle_1.x*muscle_traits.w,growth);
+	float ay=1.10+(y-1.10)/max(shape_traits.x,0.7)+0.004*(smoothstep(-0.012,0.012,p.x)-0.5);
+	// Rounded paired rectus bellies with a soft lower row, a narrow linea
+	// alba and gently arched tendinous intersections; no painted stripes.
+	float center=0.052+0.024*(1.15-ay);
+	float rows=0.55*region_bell(ay,1.042,0.021)+region_bell(ay,1.101,0.022)+region_bell(ay,1.162,0.022)+0.72*region_bell(ay,1.216,0.021);
+	float bellies=rows*region_bell(x,center,0.035);
+	float cross_seams=(region_bell(ay,1.071+0.08*x,0.009)+region_bell(ay,1.132+0.06*x,0.009)+0.72*region_bell(ay,1.190+0.09*x,0.010))*region_bell(x,0.053,0.047);
+	float central_seam=region_bell(x,0.0,0.012);
+	float lateral_seam=region_bell(x,0.106+0.10*(y-1.10),0.012);
+	float rectus=front*abs_strength*(0.0044*bellies-0.0021*cross_seams-0.0018*central_seam-0.0015*lateral_seam);
+	// The external oblique fans down and medially into the iliac crest.
+	// Its diagonal relief is distinct from the oppositely angled serratus.
+	float side=region_bell(x,0.145,0.039)*max(0.72*front,flank);
+	float axis=y-0.65*(x-0.13);
+	float slips=0.64*region_bell(axis,1.066,0.025)+region_bell(axis,1.128,0.026)+0.78*region_bell(axis,1.193,0.025);
+	float divisions=region_bell(axis,1.097,0.010)+0.75*region_bell(axis,1.161,0.011);
+	float lower_v=region_bell(x,0.108+0.46*(y-1.06),0.013)*region_bell(y,1.067,0.046)*front;
+	float oblique_shape=oblique_strength*(side*(0.0052*slips-0.0023*divisions-0.0012*region_bell(y,1.11,0.10))-0.0014*lower_v);
+	return clamp((rectus+oblique_shape)*gate,-0.0055,0.0080);
+}
+
 float anatomical_relief(vec3 source,float growth,float tension) {
 	vec3 p=vec3(abs(source.x),source.y,source.z);
 	float x=p.x,y=p.y,z=p.z;
@@ -260,7 +297,7 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float glute_fold=region_bell(y,0.868+0.08*x,0.012)*region_bell(x,0.12,0.075);
 	float glute_active=clamp(activation_1.y,0.0,1.0);
 	value+=glute*rear*(0.0074*glute_belly-0.0016*glute_fold+glute_active*0.0010*glute_belly);
-	return clamp(value*tone,-0.007,0.023);
+	return clamp(clamp(value*tone,-0.007,0.023)+core_sculpt_delta(source,growth,muscle_owner),-0.007,0.026);
 }
 // Signed rest-space garment mask. The 30 cm lateral gate includes every
 // leg vertex but excludes hands (neutral hand x exceeds 0.51 m here).
@@ -290,7 +327,7 @@ void vertex() {
 	float waist=smoothstep(0.98,1.04,y)*(1.0-smoothstep(1.19,1.25,y))*torso;
 	float pec=region_bell(y,1.31,0.079)*region_bell(x,0.105*shape_traits.z,0.09*shape_traits.z)*(1.0-smoothstep(-0.075,-0.012,z))*torso*(1.0-smoothstep(0.145,0.225,x))*0.78;
 	float lat=region_bell(y,1.25,0.12)*region_bell(x,0.15,0.08)*rear*torso;
-	float trap=region_bell(y,1.43,0.07)*region_bell(x,0.095,0.075)*rear;
+	float trap=region_bell(y,1.43,0.07)*region_bell(x,0.095,0.075)*rear*muscle_owner.x;
 	float abs_m=waist*region_bell(x,0.057,0.055)*front;
 	float oblique=waist*region_bell(x,0.135,0.04);
 	float thigh=region_bell(x,0.16,0.09)*smoothstep(0.53,0.59,y)*(1.0-smoothstep(0.72,0.80,y));
@@ -363,7 +400,7 @@ void vertex() {
 	float serratus_ribs=serratus*(0.52*region_bell(serratus_axis,1.174,0.017)+0.60*region_bell(serratus_axis,1.218,0.017)+0.53*region_bell(serratus_axis,1.260,0.016)+0.30*region_bell(serratus_axis,1.296,0.015));
 	float shoulder_heads=delt*(0.50+0.28*front+0.22*rear);
 	float relief=(ab_convex*0.009+pec_shape*0.008+shoulder_heads*0.009+serratus_ribs*0.006+lat*0.006+bi_belly*front*0.007+upper*rear*0.006-sternum*0.004);
-	float shape_relief=(detail_level>=2 ? anatomical_relief(rest_point,local_growth,local_tension)*relief_strength : relief*developed*lean)*muscle_scale;
+	float shape_relief=(detail_level>=2 ? anatomical_relief(rest_point,local_growth,local_tension)*relief_strength : relief*developed*lean+core_sculpt_delta(rest_point,local_growth,muscle_owner))*muscle_scale;
 	// Heavyweight base geometry already contains the broad muscle bellies.
 	// Avoid stacking excessive inflation on top of it while keeping flex detail.
 	float heavy_shape=smoothstep(1.0,1.6,local_growth);
@@ -428,7 +465,7 @@ float muscle_valleys(vec3 p) {
 	float x = abs(p.x);
 	float y = p.y;
 	float z = p.z;
-	float trunk = 1.0-smoothstep(0.19,0.28,x);
+	float trunk = (1.0-smoothstep(0.19,0.28,x))*muscle_owner.x;
 	float front = 1.0-smoothstep(-0.075,-0.025,z);
 	float rear = smoothstep(0.015,0.075,z);
 	float ab = smoothstep(0.985,1.025,y)*(1.0-smoothstep(1.195,1.235,y))*trunk;
@@ -437,13 +474,13 @@ float muscle_valleys(vec3 p) {
 	float edge = bell(x,0.113+0.11*(y-1.10),0.014)*ab;
 	float oblique_y = y+0.65*(x-0.10);
 	float oblique = (bell(oblique_y,1.08,0.008)+bell(oblique_y,1.14,0.009)+bell(oblique_y,1.20,0.009))*bell(x,0.133,0.032)*ab;
-	float pec_bottom = bell(y,1.252+0.19*x,0.012)*bell(x,0.092,0.097);
-	float pec_center = bell(x,0.0,0.012)*smoothstep(1.26,1.29,y)*(1.0-smoothstep(1.40,1.43,y));
-	float delt = bell(y,1.405-0.39*(x-0.18),0.013)*bell(x,0.225,0.047);
+	float pec_bottom = bell(y,1.252+0.19*x,0.012)*bell(x,0.092,0.097)*trunk;
+	float pec_center = bell(x,0.0,0.012)*smoothstep(1.26,1.29,y)*(1.0-smoothstep(1.40,1.43,y))*trunk;
+	float delt = bell(y,1.405-0.39*(x-0.18),0.013)*bell(x,0.225,0.047)*muscle_owner.y;
 	float spine = bell(x,0.0,0.012)*smoothstep(1.00,1.10,y)*(1.0-smoothstep(1.43,1.48,y));
 	float lat = bell(x,0.09+0.32*(y-1.08),0.017)*smoothstep(1.05,1.17,y)*(1.0-smoothstep(1.38,1.46,y));
 	float scapula = bell(y,1.31+0.40*x,0.015)*bell(x,0.105,0.075);
-	float arm_gate = smoothstep(0.215,0.27,x)*(1.0-smoothstep(0.36,0.40,x));
+	float arm_gate = smoothstep(0.215,0.27,x)*(1.0-smoothstep(0.36,0.40,x))*muscle_owner.y;
 	float biceps = bell(z,-0.038-0.21*(x-0.27),0.012)*arm_gate*bell(y,1.32,0.093);
 	float triceps = bell(z,0.025+0.16*(x-0.28),0.014)*arm_gate*bell(y,1.31,0.095);
 	float thigh_gate = smoothstep(0.53,0.61,y)*(1.0-smoothstep(0.82,0.89,y));

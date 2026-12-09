@@ -81,6 +81,22 @@ func _run() -> void:
 	var updated_m0: Vector4 = material.get_shader_parameter("muscle_0")
 	check(close_to(updated_m0.x, m0.x) and updated_m0.y > m0.y, "Changing lats does not inflate the chest channel")
 	check(close_to(updated_m0.z, m0.z) and close_to(updated_m0.w, m0.w), "Unchanged torso channels remain unchanged")
+	# Rectus and oblique groups must never alter each other or the torso mesh.
+	var baseline_core: Vector4 = material.get_shader_parameter("muscle_1")
+	updated_groups[3] = 1.55
+	model.set_physique({"tone": 3, "fat": 12.0, "groups": updated_groups}, growth)
+	model.refresh_muscle_uniforms(true)
+	var rectus_m0: Vector4 = material.get_shader_parameter("muscle_0")
+	var rectus_m1: Vector4 = material.get_shader_parameter("muscle_1")
+	check(rectus_m0.w > updated_m0.w and close_to(rectus_m1.x, baseline_core.x), "Rectus growth must not inflate obliques")
+	updated_groups[4] = 1.55
+	model.set_physique({"tone": 3, "fat": 12.0, "groups": updated_groups}, growth)
+	model.refresh_muscle_uniforms(true)
+	var oblique_m0: Vector4 = material.get_shader_parameter("muscle_0")
+	var oblique_m1: Vector4 = material.get_shader_parameter("muscle_1")
+	check(oblique_m1.x > rectus_m1.x and close_to(oblique_m0.w, rectus_m0.w), "Oblique growth must not inflate rectus")
+	check(model.body.mesh == mesh_before and BodyModel.mesh_build_count == mesh_builds, "Core contour does not rebuild shared geometry")
+	check(Physique.unpack(model.physique_packet(), growth) == model.physique, "Core channels survive the appearance packet")
 	material.set_shader_parameter("muscle_scale", 1.0)
 	material.set_shader_parameter("clay_preview", true)
 	check(close_to(float(material.get_shader_parameter("muscle_scale")), 1.0) and bool(material.get_shader_parameter("clay_preview")), "Sculpt preview controls are adjustable per material")

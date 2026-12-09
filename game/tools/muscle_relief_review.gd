@@ -26,6 +26,50 @@ func difference(a: Image,b: Image) -> float:
 			var d: Color=b.get_pixel(x,y)
 			sum+=absf(c.r-d.r)+absf(c.g-d.g)+absf(c.b-d.b)
 	return sum/float(ceili(float(a.get_height())/3.0)*ceili(float(a.get_width())/3.0)*3)
+# Toggle only the new core relief. Same skin, pose, camera and lighting.
+func core_pair(material: ShaderMaterial,tag: String) -> float:
+	material.set_shader_parameter("core_refinement",false)
+	var before: Image=await capture("core_"+tag+"_before")
+	material.set_shader_parameter("core_refinement",true)
+	var after: Image=await capture("core_"+tag+"_after")
+	var delta: float=difference(before,after)
+	print("CORE_AB ",tag," delta=",delta)
+	return delta
+
+func review_core(a: Athlete,camera: Camera3D) -> void:
+	var model=a.anatomical_model
+	var material: ShaderMaterial=model.material_slots[0]
+	camera.size=0.78
+	camera.position=Vector3(1.3,1.17,-4)
+	camera.look_at(Vector3(0,1.17,0))
+	var lean_delta: float=0.0
+	for level in [1.0,1.3,1.6]:
+		var growth: Array=[level,level,level,level,level,level]
+		a.walk(0.0,0.0,growth)
+		var profile: Dictionary=Physique.clean({},growth)
+		profile.fat=9.0
+		model.set_physique(profile,growth)
+		model.set_physiology(Physique.zero6(),0.0)
+		model.refresh_muscle_uniforms(true)
+		var tag: String=str(roundi(Physique.Balance.body_mass(growth)))
+		lean_delta=await core_pair(material,tag)
+		check(lean_delta>0.000002,"Core relief must visibly affect trained "+tag+" kg physique")
+	# Same final weight, pose and camera; higher fat hides the new relief.
+	var heavy: Array=[1.6,1.6,1.6,1.6,1.6,1.6]
+	var soft_profile: Dictionary=Physique.clean({},heavy)
+	soft_profile.fat=28.0
+	model.set_physique(soft_profile,heavy)
+	model.refresh_muscle_uniforms(true)
+	var soft_delta: float=await core_pair(material,"130_soft")
+	check(soft_delta<lean_delta,"Body fat must suppress the extra abdominal relief")
+	soft_profile.fat=9.0
+	model.set_physique(soft_profile,heavy)
+	model.refresh_muscle_uniforms(true)
+	camera.position=Vector3(0,1.17,4)
+	camera.look_at(Vector3(0,1.17,0))
+	var rear_delta: float=await core_pair(material,"130_back")
+	print("Rear core delta (includes indirect shadow changes)=",rear_delta)
+
 func _run() -> void:
 	check(RenderingServer.get_current_rendering_method()=="forward_plus","Native renderer required")
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_DISABLED
@@ -130,5 +174,10 @@ func _run() -> void:
 	check(contraction_delta>0.000002,"Muscle contraction changes the actual rendered silhouette")
 	print("Relaxed-to-flexed surface delta=",contraction_delta)
 	await capture("relief_loaded")
+	# Clear contraction before the controlled abdomen/oblique review.
+	model.muscle_flex.fill(0.0)
+	model.muscle_activation.fill(0.0)
+	model.muscle_velocity.fill(0.0)
+	await review_core(a,camera)
 	print("Muscle relief visual checks: failures=",failures)
 	quit(0 if failures==0 else 1)
