@@ -222,7 +222,10 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		var offset: int = 2+i*6
 		var s: Vector3 = shoulders[i]+correction
 		last_shoulder_corrections[i] = correction.length()
-		var previous_elbow_bend: Vector3 = previous_bend_directions[i] if previous_bend_directions.size()==4 else Vector3.ZERO
+		# Temporal elbow continuity is needed for bar turnover only. Free
+		# locomotion, combat and other exercises use their authored bend poles;
+		# inheriting the last pose can lock an elbow on the wrong side of the torso.
+		var previous_elbow_bend: Vector3 = previous_bend_directions[i] if exercise in [2,17,18,19] and previous_bend_directions.size()==4 else Vector3.ZERO
 		var arm: PackedVector3Array = solve_limb(s,wrist_goals[i],poles[i],bone_length(offset),bone_length(offset+1),previous_elbow_bend,dt)
 		var upper_axis: Vector3=(arm[0]-s).normalized()
 		var fore_axis_flex: Vector3=(arm[1]-arm[0]).normalized()
@@ -282,7 +285,8 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		var projected_pole: Vector3 = knee_pole-leg_axis*knee_pole.dot(leg_axis)
 		if projected_pole.length_squared()<0.0004:
 			knee_pole = -back+x*0.12
-		var previous_knee_bend: Vector3 = previous_bend_directions[i+2] if previous_bend_directions.size()==4 else Vector3.ZERO
+		# Legs always honor their current anatomical pole (including sprint).
+		var previous_knee_bend: Vector3 = Vector3.ZERO
 		var social_legs: bool=exercise==-1 and bool(gait.get("social_legs",false))
 		if social_legs:
 			# A planted social stance has an anatomical forward knee plane.
