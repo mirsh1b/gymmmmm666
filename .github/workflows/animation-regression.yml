@@ -24,6 +24,11 @@ on:
       - 'game/npc_crowd.gd'
       - 'game/run_capture.gd'
       - 'game/remote_athlete.gd'
+      - 'game/character_collision.gd'
+      - 'game/tools/character_collision_test.gd'
+      - 'game/tools/social_mocap_test.gd'
+      - 'game/tools/social_collision_review.gd'
+      - 'game/tools/npc_test.gd'
       - 'game/body_model.gd'
       - 'game/body_pose_solver.gd'
       - 'game/assets/body/**'
@@ -49,6 +54,11 @@ on:
       - 'game/npc_training.gd'
       - 'game/run_capture.gd'
       - 'game/remote_athlete.gd'
+      - 'game/character_collision.gd'
+      - 'game/tools/character_collision_test.gd'
+      - 'game/tools/social_mocap_test.gd'
+      - 'game/tools/social_collision_review.gd'
+      - 'game/tools/npc_test.gd'
       - 'game/body_model.gd'
       - 'game/body_pose_solver.gd'
       - 'game/tools/animation_test.gd'
@@ -175,6 +185,16 @@ jobs:
           set -o pipefail
           timeout 120s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/social_mocap_test.gd 2>&1 | tee /tmp/social-mocap.log
           if grep -E "SCRIPT ERROR:|Parse Error:|ERROR:" /tmp/social-mocap.log; then exit 1; fi
+      - name: Momentum collision rules
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/character_collision_test.gd 2>&1 | tee /tmp/character-collision.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/character-collision.log; then exit 1; fi
+      - name: NPC ragdoll and get-up regression
+        run: |
+          set -o pipefail
+          timeout 120s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/npc_test.gd 2>&1 | tee /tmp/npc-collision.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/npc-collision.log; then exit 1; fi
       - name: Existing character regression
         run: |
           set -o pipefail
@@ -193,6 +213,15 @@ jobs:
           test -f /tmp/animation-review/100_1_front_lever_pullup_0_12.png
           test -f /tmp/animation-review/100_1_flag_slip_12.png
           test -f /tmp/animation-review/50_1_locomotion_89.png
+      - name: Render spectator emotions and collision ragdoll recovery
+        run: |
+          set -o pipefail
+          timeout 240s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/social_collision_review.gd -- --output=/tmp/animation-review 2>&1 | tee /tmp/social-collision-review.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/social-collision-review.log; then exit 1; fi
+          test -f /tmp/animation-review/emotion_cheer_000.png
+          test -f /tmp/animation-review/emotion_clap_000.png
+          test -f /tmp/animation-review/collision_fall_000.png
+          test -f /tmp/animation-review/collision_getup_023.png
       - name: Render all equipment mount and dismount styles
         run: |
           set -o pipefail
