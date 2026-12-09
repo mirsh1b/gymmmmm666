@@ -1,6 +1,7 @@
 extends SceneTree
 const Athlete = preload("res://athlete.gd")
 const BodyModel = preload("res://body_model.gd")
+const BodySculpt = preload("res://body_surface_sculpt.gd")
 var failures: int = 0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -80,8 +81,16 @@ func _run() -> void:
 		for k in range(6):
 			amount += m.masks[i][k]*float(growth[k])
 		var p: Vector3 = m.base_vertices[i]
-		var expected: Vector3 = m.shape_at(p,m.mid_vertices[i],m.full_vertices[i],amount).lerp(p,smoothstep(1.54,1.60,p.y))
-		max_error = maxf(max_error,expected.distance_to(before[i]))
+		var development := clampf(amount / 1.6, 0.25, 1.0)
+		var sculpt := Vector3.ZERO
+		for j in range(4):
+			var weight: float = m.bone_weights[i * 4 + j]
+			if weight > 0.0:
+				sculpt += BodySculpt.offset(p, m.bone_indices[i * 4 + j], development) * weight
+		var exposed: float = m.tints[i].a if i < m.tints.size() else 1.0
+		sculpt *= clampf(exposed, 0.0, 1.0)
+		var expected: Vector3 = (m.shape_at(p, m.mid_vertices[i], m.full_vertices[i], amount) + sculpt).lerp(p, m.face_blends[i])
+		max_error = maxf(max_error, expected.distance_to(before[i]))
 		check(absf(detail[i].y-amount)<0.000002,"Local shader growth changed")
 	check(max_error<0.000002,"Cached morph changed vertices")
 	# Partial uniform updates must yield the same values as a forced full upload.
