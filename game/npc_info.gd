@@ -56,14 +56,26 @@ func _ready() -> void:
 	extra=make_label(box,"",12,Color("#c5c5c5"))
 	hide()
 
+func render_player(profile: Dictionary,state: Array,role: String) -> void:
+	var slot := 0 if role=="host" else 1
+	render({"profile":profile,"state":state,"id":slot,"player":true},false)
+
 func render(data: Dictionary,watching: bool) -> void:
-	if data.is_empty():
+	var profile_value: Variant=data.get("profile",{})
+	var state_value: Variant=data.get("state",[])
+	if data.is_empty() or not profile_value is Dictionary or not state_value is Array or state_value.size()!=19:
 		hide()
 		return
-	var p: Dictionary=data.profile
-	var s: Array=data.state
-	heading.text="%s · %.1f кг" % [Origins.display_name(p),Train.mass(p)]
-	activity.text=str(p.get("role",Train.STYLES[int(p.style)]))+" · %d см\n"%int(p.get("height_cm",178))+Dialogue.activity(s)+"\nСтиль боя: "+FightPersonalities.title(p,int(data.get("id",-1)))
+	var p: Dictionary=profile_value
+	var s: Array=state_value
+	var player: bool=bool(data.get("player",false))
+	var display_name: String=str(p.get("nickname","")).strip_edges() if player else Origins.display_name(p)
+	if display_name.is_empty():
+		display_name="Игрок" if player else "Спортсмен"
+	var style_id:=clampi(int(p.get("style",0)),0,Train.STYLES.size()-1)
+	var fight_style: String="Игрок" if player else FightPersonalities.title(p,int(data.get("id",-1)))
+	heading.text="%s · %.1f кг" % [display_name,Train.mass(p)]
+	activity.text=str(p.get("role",Train.STYLES[style_id]))+" · %d см\n"%int(p.get("height_cm",178))+Dialogue.activity(s)+"\nСтиль боя: "+fight_style
 	for i in range(6):
 		rows[i].text="%s %d/%d · %.0f%%" % [Dialogue.MUSCLES[i],roundi(float(p.strength[i])),roundi(float(p.endurance[i])),float(p.growth[i])*62.5]
 		bars[i].value=float(p.fatigue[i])
@@ -75,5 +87,6 @@ func render(data: Dictionary,watching: bool) -> void:
 		current="\nПодход: "+Dialogue.result_text(ex,value)
 		if ex>=0 and ex<mastery.size():
 			current+=" · мастерство %.0f%%" % float(mastery[ex])
-	extra.text="Хват %.0f / %.0f · взрыв %.0f\nУсталость хвата %.0f%% · падения %d%s\n%s" % [float(p.grip),float(p.grip_endurance),float(p.power),float(p.grip_fatigue),int(p.get("deaths",0)),current,"V / Esc — вернуться к себе" if watching else "G — разговор · V — наблюдать"]
+	var hint: String="Данные друга обновляются онлайн." if player else ("V / Esc — вернуться к себе" if watching else "G — разговор · V — наблюдать")
+	extra.text="Хват %.0f / %.0f · взрыв %.0f\nУсталость хвата %.0f%% · падения %d%s\n%s" % [float(p.get("grip",0.0)),float(p.get("grip_endurance",0.0)),float(p.get("power",0.0)),float(p.get("grip_fatigue",0.0)),int(p.get("deaths",0)),current,hint]
 	show()

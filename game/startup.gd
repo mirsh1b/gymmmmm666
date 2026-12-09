@@ -335,7 +335,7 @@ func build_menu() -> void:
 	menu.slot_selected.connect(start_slot)
 	add_child(menu)
 
-func start_slot(slot: int) -> void:
+func start_slot(slot: int,nickname: String="") -> void:
 	if quitting or starting or is_instance_valid(game) or menu.cards.process_mode==Node.PROCESS_MODE_DISABLED or not menu.store.valid_slot(slot):
 		return
 	starting = true
@@ -360,6 +360,11 @@ func start_slot(slot: int) -> void:
 	candidate.save_store = menu.store
 	candidate.online_connection = online
 	if is_new:
+		if not Slots.valid_nickname(nickname):
+			candidate.free()
+			start_failed("Для нового персонажа нужен ник от 2 до 18 символов.")
+			return
+		candidate.nickname=Slots.clean_nickname(nickname)
 		# One committed result. The brief animation has no effect on the roll.
 		candidate.height_cm=Genetics.roll()
 		for face in range(5):

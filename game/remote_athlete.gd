@@ -9,6 +9,7 @@ var last_style := -1
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 var current_outfit: Array = [0,0,0,0]
 var npc := false
+var player_id := ""
 var npc_strength_ratio: float=1.65
 var local_npc := false
 var visual_height := 0.0
@@ -53,6 +54,20 @@ func _ready() -> void:
 	add_child(speech_tag)
 	speech_tag.hide()
 
+func update_player_tag() -> void:
+	if npc or not is_instance_valid(tag):
+		return
+	var profile: Variant=motion.get("profile",{})
+	var display_name: String=""
+	if profile is Dictionary:
+		display_name=str(profile.get("nickname","")).strip_edges()
+	if display_name.is_empty():
+		display_name="Хозяин" if player_id=="host" else "Друг"
+	var activity: String=""
+	if snapshot.size()==19 and int(snapshot[4])==1 and int(snapshot[17])>0:
+		activity="  ·  %d повт."%int(snapshot[17])
+	tag.text=display_name+activity
+
 func set_outfit(value: Variant) -> void:
 	var clean := Cosmetics.clean(value)
 	if clean != current_outfit and is_instance_valid(actor):
@@ -76,6 +91,7 @@ func freeze_network_motion() -> void:
 func set_snapshot(value: Array, id: String, sample_ms: int=-1, stream_epoch: int=-1, arrival_ms: int=-1) -> void:
 	if value.size()!=19:
 		return
+	player_id=id
 	var direct:=npc and local_npc
 	if network_frozen or remote_stream_epoch!=stream_epoch or remote_was_direct!=direct:
 		network_frozen=false
@@ -92,12 +108,13 @@ func set_snapshot(value: Array, id: String, sample_ms: int=-1, stream_epoch: int
 		return
 	if is_instance_valid(actor) and actor.anatomical_model.skin_quality>=3:
 		actor.anatomical_model.set_geometry_level(1)
-	tag.text = ("Хозяин" if id == "host" else "Друг") + ("  ·  %d повт." % int(value[17]) if int(value[4]) == 1 and int(value[17]) > 0 else "")
+	update_player_tag()
 
 func set_motion(value: Dictionary) -> void:
 	var prior_phase: Variant = motion.get("walk_phase",null)
 	var prior_idle: Variant=motion.get("idle_clock",null)
 	motion=value
+	update_player_tag()
 	if not is_instance_valid(actor):
 		return
 	if not npc and value.has("height_cm"):

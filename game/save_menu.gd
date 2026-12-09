@@ -1,7 +1,7 @@
 extends Control
 const UI=preload("res://ui_motion.gd")
 const Showcase=preload("res://menu_showcase.gd")
-signal slot_selected(slot: int)
+signal slot_selected(slot: int,nickname: String)
 signal connect_requested(link: String)
 signal offline_requested
 signal quit_requested
@@ -27,6 +27,9 @@ var showcase_suspended:=false
 var notice: Label
 var confirm: ConfirmationDialog
 var pending_delete := -1
+var nickname_dialog: ConfirmationDialog
+var nickname_input: LineEdit
+var pending_create_slot := -1
 
 func style(bg: String, edge: String, radius: int = 12) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -207,7 +210,10 @@ func refresh() -> void:
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(info)
 		if not data.is_empty():
-			text_label(info, "Спортсмен %02d" % (slot + 1), 21)
+			var display_name := Slots.clean_nickname(data.get("nickname",""))
+			if display_name.is_empty():
+				display_name="Игрок %02d" % (slot+1)
+			text_label(info, display_name, 21)
 			var seconds := maxi(0, int(data.get("training", 0.0)))
 			var duration := "%d ч %02d мин" % [floori(seconds / 3600.0), floori(seconds / 60.0) % 60]
 			text_label(info, "%d см  ·  %.1f кг  ·  %s тренировок" % [Genetics.clean(data.get("height_cm")),body_mass(data), duration], 14, "#bbbbbb")
@@ -225,7 +231,7 @@ func refresh() -> void:
 	UI.wire_feedback(self)
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not visible or not is_instance_valid(cards) or cards.process_mode==Node.PROCESS_MODE_DISABLED or (is_instance_valid(confirm) and confirm.visible) or (is_instance_valid(connection_dialog) and connection_dialog.visible) or (is_instance_valid(host_dialog) and host_dialog.visible) or (is_instance_valid(settings_dialog) and settings_dialog.visible):
+	if not visible or not is_instance_valid(cards) or cards.process_mode==Node.PROCESS_MODE_DISABLED or (is_instance_valid(confirm) and confirm.visible) or (is_instance_valid(nickname_dialog) and nickname_dialog.visible) or (is_instance_valid(connection_dialog) and connection_dialog.visible) or (is_instance_valid(host_dialog) and host_dialog.visible) or (is_instance_valid(settings_dialog) and settings_dialog.visible):
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var code: int = event.physical_keycode
@@ -234,11 +240,62 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			select_slot(code-KEY_1)
 
 func select_slot(slot: int) -> void:
-	if store.occupied(slot) and store.read_slot(slot).is_empty():
-		notice.text = "Сохранение повреждено."
-		refresh()
+	if not store.valid_slot(slot):
 		return
-	slot_selected.emit(slot)
+	if store.occupied(slot):
+		if store.read_slot(slot).is_empty():
+			notice.text = "Сохранение повреждено."
+			refresh()
+			return
+		slot_selected.emit(slot,"")
+		return
+	request_create(slot)
+
+func request_create(slot: int) -> void:
+	if not store.valid_slot(slot) or store.occupied(slot):
+		return
+	pending_create_slot=slot
+	if not is_instance_valid(nickname_dialog):
+		nickname_dialog=ConfirmationDialog.new()
+		nickname_dialog.title="Новый спортсмен"
+		nickname_dialog.ok_button_text="Создать персонажа"
+		nickname_dialog.cancel_button_text="Отмена"
+		var content:=VBoxContainer.new()
+		content.add_theme_constant_override("separation",8)
+		nickname_dialog.add_child(content)
+		text_label(content,"Придумай ник — он будет виден другу над персонажем и в карточке характеристик.\nОт 2 до 18 символов.",14,"#bbbbbb")
+		nickname_input=LineEdit.new()
+		nickname_input.placeholder_text="Например, Миша"
+		nickname_input.max_length=18
+		nickname_input.custom_minimum_size.y=38
+		content.add_child(nickname_input)
+		nickname_input.text_changed.connect(func(value: String):
+			nickname_dialog.get_ok_button().disabled=not Slots.valid_nickname(value.strip_edges()))
+		nickname_dialog.confirmed.connect(confirm_create)
+		nickname_dialog.canceled.connect(cancel_create)
+		add_child(nickname_dialog)
+	nickname_input.clear()
+	nickname_dialog.get_ok_button().disabled=true
+	nickname_dialog.popup_centered(Vector2i(500,220))
+	nickname_input.grab_focus.call_deferred()
+
+func confirm_create() -> void:
+	if pending_create_slot<0 or not Slots.valid_nickname(nickname_input.text.strip_edges()):
+		notice.text="Ник должен содержать от 2 до 18 символов."
+		nickname_dialog.call_deferred("popup_centered",Vector2i(500,220))
+		nickname_input.grab_focus.call_deferred()
+		return
+	var slot:=pending_create_slot
+	var cleaned := Slots.clean_nickname(nickname_input.text)
+	pending_create_slot=-1
+	nickname_dialog.hide()
+	nickname_input.clear()
+	slot_selected.emit(slot,cleaned)
+
+func cancel_create() -> void:
+	pending_create_slot=-1
+	if is_instance_valid(nickname_input):
+		nickname_input.clear()
 
 func request_delete(slot: int) -> void:
 	pending_delete = slot

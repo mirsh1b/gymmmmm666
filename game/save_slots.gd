@@ -25,6 +25,28 @@ func _init(path: String = "", legacy_path: String = LEGACY_PATH) -> void:
 func valid_slot(slot: int) -> bool:
 	return slot >= 0 and slot < SLOT_COUNT
 
+static func clean_nickname(value: Variant) -> String:
+	if not value is String:
+		return ""
+	var result := ""
+	var last_space := true
+	for character in value:
+		var code: int = character.unicode_at(0)
+		if code==32 or code==9:
+			if not last_space and not result.is_empty():
+				result+=" "
+			last_space=true
+		elif code>=32 and code!=127 and code not in [10,11,12,13,47,92]:
+			result+=character
+			last_space=false
+	return result.strip_edges().left(18)
+
+static func valid_nickname(value: Variant) -> bool:
+	if not value is String:
+		return false
+	var cleaned := clean_nickname(value)
+	return cleaned.length()>=2 and cleaned.length()<=18 and cleaned==value.strip_edges()
+
 # Offline stores are durable as soon as write_slot returns. Online stores
 # override this contract to wait for the server or rely on their local journal.
 func wait_for_saves(_error_revision: int, _timeout_ms: int = 10000) -> bool:
@@ -58,6 +80,8 @@ func read_document(path: String) -> Dictionary:
 		return {}
 	var data: Variant=parser.data
 	if not data is Dictionary:
+		return {}
+	if data.has("nickname") and not valid_nickname(data.get("nickname")):
 		return {}
 	# Reject a truncated or unrelated document, while accepting old saves.
 	for key in ["strength", "endurance"]:
