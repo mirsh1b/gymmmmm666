@@ -3,6 +3,7 @@ extends RefCounted
 # access, no global RNG and no mutation of the shared rest-frame inputs.
 const Physique=preload("res://anatomical_physique.gd")
 const Tissue=preload("res://muscle_tissue.gd")
+const BodyClearance=preload("res://body_clearance.gd")
 var rest_a: PackedVector3Array
 var rest_b: PackedVector3Array
 var rest_frames: Array[Basis]
@@ -227,6 +228,8 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		# inheriting the last pose can lock an elbow on the wrong side of the torso.
 		var previous_elbow_bend: Vector3 = previous_bend_directions[i] if exercise in [2,17,18,19] and previous_bend_directions.size()==4 else Vector3.ZERO
 		var arm: PackedVector3Array = solve_limb(s,wrist_goals[i],poles[i],bone_length(offset),bone_length(offset+1),previous_elbow_bend,dt)
+		if exercise==-1 and bool(gait.get("social_legs",false)) and gait.has("social_clearance"):
+			arm=fit_social_arm(arm,s,wrist_goals[i],poles[i],previous_elbow_bend,offset,directions[i],shoulder,up,right,back,side,gait.social_clearance)
 		var upper_axis: Vector3=(arm[0]-s).normalized()
 		var fore_axis_flex: Vector3=(arm[1]-arm[0]).normalized()
 		var bend:=0.5*(1.0-upper_axis.dot(fore_axis_flex))
@@ -244,7 +247,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		elif stable_stride:
 			drive_stride_limb(offset,s,arm[0],right)
 			drive_stride_limb(offset+1,arm[0],arm[1],right)
-		elif exercise>=0 and previous_arm_rotations.size()==4:
+		elif (exercise>=0 or bool(gait.get("social_legs",false))) and previous_arm_rotations.size()==4:
 			# Exercise grips rotate the arm axes through changing planes. Carry
 			# the previous bone frames to the new axes to preserve twist continuity.
 			var previous_index: int=i*2
@@ -344,6 +347,33 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 	limp=gait.has("ragdoll_right") and exercise<0 and float(gait.get("curl",0.15))<0.40
 	if tissue!=null:
 		tissue.step(dt,muscle_flex,tissue_motion_result,pump,Physique.SOURCE,held,limp)
+
+# First try an outward elbow plane, then bounded lateral/forward wrist
+# corrections. Select only an improvement; never stretch the bone chain.
+func fit_social_arm(original: PackedVector3Array,socket: Vector3,goal: Vector3,pole: Vector3,previous: Vector3,offset: int,axis: Vector3,shoulder: Vector3,up: Vector3,right: Vector3,back: Vector3,side: float,shape: Dictionary) -> PackedVector3Array:
+	var palm_length: float=bone_length(offset+2)*0.52
+	var best: PackedVector3Array=original
+	var best_error: float=BodyClearance.arm_penalty(socket,best,axis,palm_length,shoulder,up,right,back,side,shape)
+	if best_error<0.000004:
+		return best
+	var outward: Vector3=right*side
+	var adjustment: float=clampf(sqrt(best_error)*0.65,0.012,0.10)
+	for step in range(3):
+		var candidate_goal: Vector3=goal
+		var candidate_pole: Vector3=pole+outward*(0.6+0.25*float(step))
+		if step==1:
+			candidate_goal+=outward*adjustment
+		elif step==2:
+			# Hands in front of the chest (clap, phone) may stay together.
+			candidate_goal-=back*adjustment
+		var candidate: PackedVector3Array=solve_limb(socket,candidate_goal,candidate_pole,bone_length(offset),bone_length(offset+1),previous,dt)
+		var error: float=BodyClearance.arm_penalty(socket,candidate,axis,palm_length,shoulder,up,right,back,side,shape)
+		# Prefer the authored wrist target if two solutions are equally good.
+		error+=candidate_goal.distance_squared_to(goal)*0.12
+		if error<best_error:
+			best=candidate
+			best_error=error
+	return best
 
 func basis_along(a: Vector3,b: Vector3,reference: Vector3) -> Basis:
 	var y: Vector3 = (b-a).normalized()

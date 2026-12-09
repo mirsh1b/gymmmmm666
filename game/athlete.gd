@@ -86,6 +86,7 @@ var pose_clock: float = 0.0
 var switch_source: Dictionary = {}
 var switch_time: float = 0.0
 var switch_ex: int = -1
+var last_visual_kind: int = -1
 var switch_grip: int = 0
 var slip_source: Dictionary = {}
 var slip_ex: int = -1
@@ -370,28 +371,13 @@ func synchronize_gait_phase(phase: float, immediate: bool = false) -> void:
 
 # Cross-sections measured from torso-weighted vertices of all anatomy morphs.
 # X radius, front depth, back depth; rows from pelvis to shoulders.
-const ARM_TORSO_SLIM = [Vector3(0.120,0.111,0.055),Vector3(0.149,0.106,0.055),Vector3(0.132,0.109,0.031),Vector3(0.133,0.140,0.046),Vector3(0.139,0.148,0.061),Vector3(0.149,0.146,0.070),Vector3(0.149,0.132,0.071)]
-const ARM_TORSO_MID = [Vector3(0.152,0.129,0.085),Vector3(0.153,0.142,0.076),Vector3(0.143,0.144,0.055),Vector3(0.168,0.152,0.081),Vector3(0.201,0.171,0.097),Vector3(0.206,0.178,0.101),Vector3(0.177,0.176,0.102)]
-const ARM_TORSO_FULL = [Vector3(0.152,0.136,0.094),Vector3(0.153,0.154,0.085),Vector3(0.148,0.159,0.067),Vector3(0.208,0.172,0.109),Vector3(0.254,0.200,0.126),Vector3(0.244,0.218,0.126),Vector3(0.205,0.218,0.127)]
+const BodyClearance=preload("res://body_clearance.gd")
+const ARM_TORSO_SLIM=BodyClearance.ARM_TORSO_SLIM
+const ARM_TORSO_MID=BodyClearance.ARM_TORSO_MID
+const ARM_TORSO_FULL=BodyClearance.ARM_TORSO_FULL
 
 func run_arm_clearance(point: Vector3, shoulder: Vector3, up: Vector3, right: Vector3, back: Vector3, side: float, growth: float, radius: float) -> float:
-	var delta: Vector3 = point-shoulder
-	var height: float = delta.dot(up)+0.475
-	if height<0.0 or height>0.46:
-		return 0.0
-	var h: float = clampf(height/0.075,0.0,6.0)
-	var i: int = mini(int(h),5)
-	var slim: Vector3 = ARM_TORSO_SLIM[i].lerp(ARM_TORSO_SLIM[i+1],h-float(i))
-	var mid: Vector3 = ARM_TORSO_MID[i].lerp(ARM_TORSO_MID[i+1],h-float(i))
-	var full: Vector3 = ARM_TORSO_FULL[i].lerp(ARM_TORSO_FULL[i+1],h-float(i))
-	var size: Vector3 = slim.lerp(mid,growth*2.0) if growth<0.5 else mid.lerp(full,growth*2.0-1.0)
-	var breadth: float=Genetics.frame_breadth(height_cm)
-	size*=pow(stature_scale,-1.5)
-	var z: float = delta.dot(back)
-	var depth: float = (size.y if z<0.0 else size.z)*(1.0+breadth*0.46)+radius
-	var ratio: float = clampf(absf(z)/depth,0.0,1.0)
-	var edge: float = (size.x*(1.0+breadth)+radius)*sqrt(maxf(0.0,1.0-ratio*ratio))
-	return maxf(0.0,edge-delta.dot(right)*side) if ratio<1.0 else 0.0
+	return BodyClearance.lateral_push(point,shoulder,up,right,back,side,growth,radius,Genetics.frame_breadth(height_cm),pow(stature_scale,-1.5))
 
 func set_walk_style(value: int,identity: int=-1) -> void:
 	var clean := WalkStyle.clean(value)
@@ -558,7 +544,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	# Prefer longer, less hurried steps at everyday NPC speeds. The reach
 	# cap still prevents hyperextension at the fast playable walk speed.
 	var capture_cadence: float=lerpf(motion_matching.cadence_scale(),1.0,directional_weight)
-	var walk_cycle: float=lerpf(1.17,0.73,smoothstep(0.55,2.4,gait_speed))*float(style.cadence)*capture_cadence*(1.0-0.085*tired)
+	# More developed torsos have slightly slower natural cadence and
+	# quieter counter-rotation; world movement and reach limits are unchanged.
+	var build: float=smoothstep(0.35,1.60,(float(muscles[0])+float(muscles[1])+float(muscles[2])+float(muscles[5]))*0.25)
+	var walk_cycle: float=lerpf(1.17,0.73,smoothstep(0.55,2.4,gait_speed))*float(style.cadence)*capture_cadence*(1.0-0.085*tired)*(1.0+0.045*build)
 	walk_cycle=minf(walk_cycle,0.84*stature_scale/maxf(gait_speed*walk_stance,0.01))
 	var cycle: float=lerpf(lerpf(walk_cycle,RunCapture.CYCLE*float(sprint[0]),running)*(1.0-0.09*launch),0.72*float(style.cadence),directional_weight)
 	var stance: float=lerpf(lerpf(walk_stance,RunCapture.STANCE,running),0.58,directional_weight)
@@ -616,7 +605,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var pelvis_roll: float=lerpf(matched_walk_channel("body",walk_phase,4)*float(style.rotation),RunCapture.channel(capture_phase,4)*float(sprint[6]),running)*amount-0.018*gait_direction.x*side_weight
 	var pelvis_right: Vector3 = Vector3.RIGHT.rotated(Vector3.UP,pelvis_yaw).rotated(Vector3.BACK,pelvis_roll)
 	var walk_twist: float=lerpf(-pelvis_yaw*0.85,matched_walk_channel("body",walk_phase,3)*float(style.rotation)*amount,0.38)
-	var twist: float = lerpf(walk_twist,RunCapture.channel(capture_phase,3)*float(sprint[6]),running)+0.012*weight_shift
+	var twist: float = lerpf(walk_twist,RunCapture.channel(capture_phase,3)*float(sprint[6]),running)*(1.0-0.10*build)+0.012*weight_shift
 	var knees: Array = []
 	var ankles: Array = []
 	var hands: Array = []
@@ -1179,11 +1168,12 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	var p := clampf(height, 0, 1)
 	mount = clampf(mount,0.0,1.0)
 	var kind: int=exercise if visual_kind<0 else visual_kind
-	if motion_mode<0 or motion_mode!=exercise or last_grip!=grip:
+	var changed: bool = motion_mode!=exercise or last_grip!=grip or last_visual_kind!=kind
+	if changed:
 		exercise_dynamics.reset()
 		exercise_motion.reset(kind,p)
 	exercise_motion.step(kind,p,visual_dt,form,sway,mass,mount,failed)
-	var changed: bool = motion_mode!=exercise or last_grip!=grip
+	last_visual_kind=kind
 	if changed:
 		pose_clock = 0.0
 		if motion_mode!=exercise:
@@ -1584,15 +1574,19 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	if not switch_source.is_empty():
 		switch_time += clampf(visual_dt,0.0,0.10)
 		var mix: float = smoothstep(0.0,1.0,switch_time/0.32)
-		target = blend_targets(switch_source,target,mix)
+		var destination: Dictionary=target
+		target = blend_targets(switch_source,destination,mix)
 		if mix<0.5:
 			render_ex = switch_ex
 			render_grip = switch_grip
 			render_contact = 1.0-smoothstep(0.0,0.5,mix)
+			target.gait=switch_source.get("gait",{})
 		else:
 			render_contact = smoothstep(0.5,1.0,mix)
+			target.gait=destination.get("gait",{})
 		if mix>=1.0:
 			switch_source.clear()
+			target=destination
 	draw_targets(target,muscles,render_ex,render_grip,render_contact)
 	hip = target["hip"]
 	shoulder = target["shoulder"]

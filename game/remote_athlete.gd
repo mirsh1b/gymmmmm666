@@ -265,6 +265,7 @@ var social_gesture_clock:=0.0
 var social_speech_blend:=0.0
 var social_source: Dictionary = {}
 var social_visual_kind := ""
+var social_action_kind := ""
 var social_emote_key := ""
 var social_emote_clock := 0.0
 var social_emote_left := 0.0
@@ -387,17 +388,21 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 		if is_instance_valid(social_prop):
 			social_prop.hide()
 		social_visual_kind=""
+		social_action_kind=""
 		social_pose_blend=0.0
 		social_gesture_clock=0.0
 		social_speech_blend=0.0
 		return false
 	var visual_key:=kind+":"+social_emote_key+":"+str(social_emote_serial)
 	if social_visual_kind!=visual_key or actor.motion_mode!=-9:
+		var action_changed: bool=social_action_kind!=kind or actor.motion_mode!=-9
 		social_source=actor.last_pose.duplicate(true)
 		social_visual_kind=visual_key
+		social_action_kind=kind
 		social_pose_blend=0.0
-		social_gesture_clock=0.0
-		social_speech_blend=0.0
+		if action_changed:
+			social_gesture_clock=0.0
+			social_speech_blend=0.0
 	var speech_goal:=1.0 if speaking else 0.0
 	social_speech_blend=lerpf(social_speech_blend,speech_goal,1.0-exp(-maxf(dt,0.0)*9.0))
 	if speaking or social_speech_blend>0.01:
@@ -410,9 +415,11 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 	social_pose_blend=minf(1.0,social_pose_blend+dt/0.32)
 	var elapsed:=social_clock
 	var mood:=float(npc_identity)*1.71
-	var wave:=sin(elapsed*2.7+mood)
-	var breathing:=sin(elapsed*2.1+mood)*0.009
-	var shift:=sin(elapsed*1.12+mood)*0.016
+	var individuality: float=float(posmod(npc_identity*7,11))/10.0
+	var build: float=smoothstep(0.35,1.60,(float(muscles[0])+float(muscles[1])+float(muscles[2])+float(muscles[5]))*0.25)
+	var wave:=sin(elapsed*(2.45+individuality*0.45)+mood)
+	var breathing:=sin(elapsed*(1.85+individuality*0.35)+mood)*0.009*(1.0+0.20*build)
+	var shift:=sin(elapsed*(0.95+individuality*0.28)+mood)*0.016*(1.0-0.18*build)
 	var target: Dictionary=actor.standing_targets()
 	target.hip+=Vector3(shift,breathing,0)
 	target.shoulder+=Vector3(shift*0.65,breathing*1.2,-0.009)
@@ -456,6 +463,8 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 			head_turn=0.08*wave
 			if int(social_state.get("arena_ring",-1))>=0 and float(social_state.get("arena_emote_left",0.0))>0.0:
 				var t: float=social_emote_clock
+				var calm_hands: Array=target.hands.duplicate()
+				var emote_weight: float=SocialMocap.emotion_envelope(t)
 				match str(social_state.get("arena_emote","")):
 					"clap":
 						var spread:=0.045+0.12*absf(sin(t*11.0))
@@ -468,6 +477,10 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 						target.hands=[Vector3(-0.17,1.65,-0.17),Vector3(0.17,1.65,-0.17)]
 					"tense":
 						target.hands=[Vector3(-0.20,1.27,-0.31),Vector3(0.19,1.30,-0.30)]
+				for i in range(2):
+					target.hands[i]=Vector3(calm_hands[i]).lerp(Vector3(target.hands[i]),emote_weight)
+				target.shoulder.z-=0.018*emote_weight
+				target.head.z-=0.012*emote_weight
 		"shadowbox":
 			var tempo:=fposmod(elapsed*(0.72+float(npc_identity%3)*0.07),1.0)
 			var strike:=sin(PI*clampf((tempo-0.08)/0.70,0.0,1.0))
@@ -507,7 +520,7 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 			target.ankles[i]=ankle
 	var weight:=smoothstep(0.0,1.0,social_pose_blend)
 	var pose: Dictionary=actor.blend_targets(social_source,target,weight)
-	pose.gait={"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":[0.0,0.0],"arm_poles":[Vector3(-0.4,-0.8,0.25),Vector3(0.4,-0.8,0.25)],"hand_axes":[Vector3.DOWN,Vector3.DOWN],"curl":0.95 if kind=="shadowbox" else (0.65 if kind in ["phone","water"] else 0.15),"head_yaw":head_turn*weight}
+	pose.gait={"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":[0.0,0.0],"arm_poles":[Vector3(-0.4,-0.8,0.25),Vector3(0.4,-0.8,0.25)],"hand_axes":[Vector3.DOWN,Vector3.DOWN],"curl":0.95 if kind=="shadowbox" else (0.65 if kind in ["phone","water"] else 0.15),"head_yaw":head_turn}
 	if kind=="shadowbox":
 		pose.gait.hand_axes=[Vector3(0,0.85,-0.52),Vector3(0,0.85,-0.52)]
 	elif kind in ["phone","water"]:
@@ -517,18 +530,36 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 	# Previous walking/ragdoll pole history must not invert a standing knee.
 	pose.gait.social_legs=true
 	var source_gait: Dictionary=social_source.get("gait",{})
+	SocialMocap.blend_gait(source_gait,pose.gait,weight)
+	# If arriving from a stride, move one foot at a time instead of sliding
+	# both shoes across the ground into a generic standing pose.
+	if bool(source_gait.get("stride_frame",false)) and not social_source.is_empty():
+		SocialMocap.settle_feet(social_source,target,pose,social_pose_blend)
 	var source_yaws: Array=source_gait.get("foot_yaws",[0.0,0.0])
 	if source_yaws.size()==2:
 		for i in range(2):
 			pose.gait.foot_yaws[i]=lerp_angle(float(source_yaws[i]),0.0,weight)
 	SocialMocap.fit_support(pose,actor)
+	if is_instance_valid(model) and model.loaded:
+		pose.gait.social_clearance={"growth":clampf(maxf(float(muscles[0]),maxf(float(muscles[1]),float(muscles[5]))),0.0,1.6),"radius":0.030+0.012*maxf(float(muscles[3]),float(muscles[4])),"breadth":model.frame_breadth,"density":model.density_radius()}
+		model.contraction_dt=clampf(dt,0.001,0.125)
+		model.external_load=0.0
 	actor.motion_mode=-9
 	actor.draw_targets(pose,muscles,-1,0,0.0)
 	actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)
 	if kind in ["phone","water"]:
 		# The original dialing recording holds the phone in the left hand.
 		var prop_side: int=0 if kind=="phone" else 1
-		update_social_prop(kind,Vector3(pose.hands[prop_side]),Vector3(pose.head),Vector3(pose.gait.hand_axes[prop_side]))
+		var hand: Vector3=pose.hands[prop_side]
+		var hand_axis: Vector3=pose.gait.hand_axes[prop_side]
+		if is_instance_valid(model) and model.loaded:
+			# Attach props to the solved hand, not an unreachable mocap target.
+			model.finish_pose_frame()
+			var bone: int=4+prop_side*6
+			var hand_frame: Basis=Basis(model.rig.get_bone_pose_rotation(bone))*model.rest_frames[bone].transposed()*model.palm_frames[prop_side]
+			hand_axis=hand_frame.y.normalized()
+			hand=model.rig.get_bone_pose_position(bone)+hand_axis*model.bone_length(bone)*0.52
+		update_social_prop(kind,hand,Vector3(pose.head),hand_axis)
 	elif is_instance_valid(social_prop):
 		social_prop.hide()
 	return true

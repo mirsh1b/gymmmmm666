@@ -13,6 +13,9 @@ func check(ok: bool,msg: String) -> void:
 		failures+=1
 		push_error(msg)
 func _run() -> void:
+	check(Motion.emotion_envelope(0.0)==0.0 and Motion.emotion_envelope(2.2)==0.0 and Motion.emotion_envelope(0.8)>0.99,"Emotion enters and releases smoothly")
+	var opposite: Vector3=Motion.blend_direction(Vector3.DOWN,Vector3.UP,0.5)
+	check(opposite.is_finite() and absf(opposite.length()-1.0)<0.0001,"Opposing hand directions never collapse at mid blend")
 	var a:=Athlete.new()
 	root.add_child(a)
 	var muscles: Array=[0.0,0.0,0.0,0.0,0.0,0.0]
@@ -89,7 +92,8 @@ func _run() -> void:
 	# All arena gestures, multiple physiques and the height limits.
 	for cm in [167,181,195]:
 		remote.actor.set_height_cm(cm)
-		var sample_growth: Array=[0.0,0.0,0.0,0.0,0.0,0.0] if cm==167 else [1.0,1.0,1.0,1.0,1.0,1.0]
+		var development: float=0.0 if cm==167 else (1.0 if cm==181 else 1.6)
+		var sample_growth: Array=[development,development,development,development,development,development]
 		remote.actor.walk(0.0,0.0,sample_growth)
 		for kind in ["cheer","clap","raise","surprise","tense",""]:
 			for frame in range(34):
@@ -99,6 +103,12 @@ func _run() -> void:
 				var model=remote.actor.anatomical_model
 				model.finish_pose_frame()
 				var rig: Skeleton3D=model.rig
+				for arm in [2,8]:
+					var socket: Vector3=rig.get_bone_pose_position(arm)
+					var elbow: Vector3=rig.get_bone_pose_position(arm+1)
+					var wrist: Vector3=rig.get_bone_pose_position(arm+2)
+					check(socket.is_finite() and elbow.is_finite() and wrist.is_finite(),"Emotion arm finite")
+					check(absf(socket.distance_to(elbow)-model.bone_length(arm))<0.0001 and absf(elbow.distance_to(wrist)-model.bone_length(arm+1))<0.0001,"Emotion arm lengths preserved")
 				for side in range(2):
 					var bone:=5+side*6
 					var hip: Vector3=rig.get_bone_pose_position(bone)

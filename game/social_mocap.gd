@@ -168,3 +168,44 @@ static func fit_support(pose: Dictionary,actor) -> void:
 		var socket: Vector3=Vector3(pose.hip)+lateral*side*absf(model.rest_a[index].x)
 		var forward:=Vector3.FORWARD.rotated(Vector3.UP,yaw)
 		pose.knees[i]=socket.lerp(Vector3(pose.ankles[i]),0.5)+forward*0.12+lateral*side*0.025
+
+# The 2.2 s replicated emotion event is presentation only. Ease out before
+# the next checkpoint clears it, rather than abruptly dropping both arms.
+static func emotion_envelope(elapsed: float) -> float:
+	return smoothstep(0.0,0.16,elapsed)*(1.0-smoothstep(1.78,2.20,elapsed))
+
+static func blend_direction(from: Vector3,to: Vector3,weight: float) -> Vector3:
+	if from.length_squared()<0.0001 or to.length_squared()<0.0001:
+		return to
+	var a: Vector3=from.normalized()
+	var b: Vector3=to.normalized()
+	var angle: float=a.angle_to(b)
+	if angle<0.0001:
+		return b
+	var axis: Vector3=a.cross(b)
+	if axis.length_squared()<0.000001:
+		axis=a.cross(Vector3.RIGHT if absf(a.x)<0.8 else Vector3.UP)
+	return a.rotated(axis.normalized(),angle*clampf(weight,0.0,1.0)).normalized()
+
+static func blend_gait(source: Dictionary,destination: Dictionary,weight: float) -> void:
+	for key in ["arm_poles","hand_axes"]:
+		var prior: Array=source.get(key,[])
+		if prior.size()==2:
+			for i in range(2):
+				destination[key][i]=blend_direction(Vector3(prior[i]),Vector3(destination[key][i]),weight)
+	destination.head_yaw=lerp_angle(float(source.get("head_yaw",0.0)),float(destination.get("head_yaw",0.0)),weight)
+	destination.pelvis_yaw=lerp_angle(float(source.get("pelvis_yaw",0.0)),float(destination.get("pelvis_yaw",0.0)),weight)
+	destination.curl=lerpf(float(source.get("curl",0.15)),float(destination.curl),weight)
+
+static func settle_feet(source: Dictionary,target: Dictionary,pose: Dictionary,progress: float) -> void:
+	var first: int=0 if Vector3(source.ankles[0]).y>=Vector3(source.ankles[1]).y else 1
+	for i in range(2):
+		var delay: float=0.0 if i==first else 0.50
+		var w: float=smoothstep(0.0,1.0,clampf((progress-delay)/0.50,0.0,1.0))
+		var start: Vector3=source.ankles[i]
+		var goal: Vector3=target.ankles[i]
+		var step: Vector3=start.lerp(goal,w)
+		var distance: float=Vector2(start.x-goal.x,start.z-goal.z).length()
+		step.y+=minf(0.035,distance*0.30)*sin(PI*w)
+		pose.ankles[i]=step
+		pose.pitch[i]=lerpf(float(source.pitch[i]),float(target.pitch[i]),w)
