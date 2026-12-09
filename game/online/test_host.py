@@ -178,7 +178,7 @@ class PublicPlayerProfileTest(unittest.TestCase):
         self.assertIsNone(clean_public_profile(self.profile("../bad")))
         self.assertNotIn("profile",clean_motion({"profile":self.profile("../bad")}))
         self.assertFalse(valid_save({**sample(40),"nickname":"../bad"}))
-        self.assertEqual(WORLD_SYNC,13)
+        self.assertEqual(WORLD_SYNC,14)
 
 
 class PlateTest(unittest.TestCase):
