@@ -47,25 +47,28 @@ func _run() -> void:
 	g.yard.update_bench_racks([2,5,8])
 	check(not g.yard.rack_bars[0].visible and not g.yard.rack_bars[1].visible and not g.yard.rack_bars[2].visible, "All three benches can be occupied")
 	check(Layout.nearest(Vector3(0,0,-13))==6 and Layout.number(8)==3, "Third row has stable IDs")
-	# Skill is local, capped and credited only by clean units.
+	# Mastery is local to an exercise and accumulates productive time on a five-hour scale.
 	g.exercise = 0
 	g.mastery.fill(0.0)
+	g.mastery_work_seconds.fill(0.0)
 	g.reset_set()
 	g.consume(0.5, g.weights(), 1.0, true)
-	check(float(g.mastery[0]) == 0.0, "Partial effort grants no mastery")
+	check(float(g.mastery[0]) == 0.0, "Uncredited partial effort does not change mastery")
 	g.credit_mastery()
-	check(float(g.mastery[0]) == 1.0 and float(g.mastery[1]) == 0.0, "Mastery is specific to the exercise")
-	for i in range(120):
-		g.credit_mastery()
-	check(float(g.mastery[0]) == 100.0, "Mastery is capped")
+	check(is_equal_approx(float(g.mastery[0]),Balance.mastery_gain(0,0.5)) and float(g.mastery[1]) == 0.0, "Mastery is specific to the exercise and based on productive seconds")
+	g.pending_mastery_seconds=Balance.MASTERY_FULL_SECONDS
+	g.credit_mastery()
+	check(float(g.mastery[0]) == 100.0, "Mastery is capped at five hours of productive work")
 	g.exercise = 3
 	g.hold_time = 1.0
+	g.pending_mastery_seconds=1.0
 	g.credit_hold()
 	check(float(g.mastery[3]) == 0.0, "Short hold grants no mastery")
 	g.hold_time = 2.0
+	g.pending_mastery_seconds=2.0
 	g.credit_hold()
 	g.credit_hold()
-	check(float(g.mastery[3]) == 1.0, "Continuous hold credits mastery once per two seconds")
+	check(is_equal_approx(float(g.mastery[3]),Balance.mastery_gain(3,2.0)), "Continuous hold credits mastery once per two seconds")
 	check(Balance.max_weight(0) == 80.0 and Balance.max_weight(1) == 50.0 and Balance.max_weight(6) == 300.0, "Extended weight limits")
 	var actor = g.athlete
 	actor.show_weights(0, 80.0, Vector3(0,1.3,0), Vector3.ZERO, false)
