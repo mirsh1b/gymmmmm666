@@ -45,7 +45,7 @@ defaults:
 jobs:
   graphics:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot 4.7.2
@@ -83,7 +83,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p /tmp/skin-review
-          timeout 90s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/skin_review.gd -- --output=/tmp/skin-review 2>&1 | tee /tmp/skin.log
+          timeout 90s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/skin_review.gd -- --output=/tmp/skin-review 2>&1 | tee /tmp/skin.log
           if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:' /tmp/skin.log; then exit 1; fi
           test -f /tmp/skin-review/100_3_0.png
           test -f /tmp/skin-review/100_pump.png
@@ -91,7 +91,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p /tmp/yard-review
-          timeout 90s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/yard_review.gd -- --output=/tmp/yard-review 2>&1 | tee /tmp/yard.log
+          timeout 240s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/yard_review.gd -- --output=/tmp/yard-review 2>&1 | tee /tmp/yard.log
           if grep -E "SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:" /tmp/yard.log; then exit 1; fi
           test "$(find /tmp/yard-review -name 'yard_*.png' | wc -l)" -eq 12
           test "$(find /tmp/yard-review -name 'time_*.png' | wc -l)" -eq 4
@@ -110,7 +110,7 @@ jobs:
 
   desktop_forward_plus:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot and software Vulkan

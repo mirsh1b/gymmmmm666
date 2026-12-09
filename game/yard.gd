@@ -8,6 +8,8 @@ var park: WorkoutPark
 const Stations = preload("res://station_layout.gd")
 var rack_bars: Array[Node3D] = []
 var squat_bars: Array[Node3D] = []
+var equipment_labels: Array[Label3D]=[]
+var label_clock: float=0.0
 const PlateLoad = preload("res://plate_load.gd")
 var rack_plates: Array = []
 var rack_stacks: Array = []
@@ -207,6 +209,10 @@ func build_equipment_row(offset: Vector3, row: int) -> void:
 
 func _process(delta: float) -> void:
 	camera_time += delta
+	label_clock+=delta
+	if label_clock>=0.10:
+		label_clock=0.0
+		update_equipment_labels()
 	if not combat_camera_active:
 		_update_camera(1.0 - exp(-delta * 7.0))
 	if is_instance_valid(weather):
@@ -341,13 +347,31 @@ func build_squat_rack(p: Vector3,index: int) -> void:
 func station_label(value: String, p: Vector3) -> void:
 	var l := Label3D.new()
 	l.text = value
-	l.font_size = 40
-	l.pixel_size = 0.006
+	l.font_size = 30
+	l.pixel_size = 0.0030
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.modulate = Color("#fff1c9")
-	l.outline_size = 8
+	l.outline_size = 4
 	add_child(l)
 	l.position = p
+	equipment_labels.append(l)
+
+func update_equipment_labels() -> void:
+	if not is_instance_valid(camera):
+		return
+	for title in equipment_labels:
+		if not is_instance_valid(title):
+			continue
+		var point: Vector3=title.global_position
+		var wanted: bool=not combat_camera_active and not locker_view and camera.global_position.distance_squared_to(point)<24.0*24.0 and not camera.is_position_behind(point)
+		if title.visible!=wanted:
+			title.visible=wanted
+		if not wanted:
+			continue
+		var pixels_per_meter: float=camera.unproject_position(point).distance_to(camera.unproject_position(point+camera.global_basis.y*0.1))*10.0
+		var desired: float=minf(0.0030,25.0/maxf(1.0,pixels_per_meter*float(title.font_size)))
+		if absf(title.pixel_size-desired)>0.00002:
+			title.pixel_size=desired
 
 func set_rack_stack(row: int,stack: Array) -> void:
 	if row<0 or row>=rack_plates.size() or not PlateLoad.valid(stack):

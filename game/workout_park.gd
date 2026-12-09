@@ -41,12 +41,13 @@ func _ready() -> void:
 func build_floor_mats() -> void:
 	# Thin, walkable training mats; no navigation blockers or new exercises.
 	for point in Stations.FLOOR_POINTS:
-		var pos: Vector3=point
-		box(pos+Vector3(0,0.041,0),Vector3(1.48,0.014,2.1),Color("#25292b"))
-		for x in [-0.70,0.70]:
-			box(pos+Vector3(float(x),0.052,0),Vector3(0.035,0.008,2.02),Color("#9a8566"))
+		var pos: Vector3=point+Stations.FLOOR_MAT_OFFSET
+		var dimensions: Vector2=Stations.FLOOR_MAT_SIZE
+		box(pos+Vector3(0,0.041,0),Vector3(dimensions.x,0.014,dimensions.y),Color("#25292b"))
+		for x in [-1.0,1.0]:
+			box(pos+Vector3(float(x)*(dimensions.x*0.5-0.04),0.052,0),Vector3(0.035,0.008,dimensions.y-0.08),Color("#9a8566"))
 		for z in [-1.0,1.0]:
-			box(pos+Vector3(0,0.052,float(z)),Vector3(1.40,0.008,0.035),Color("#9a8566"))
+			box(pos+Vector3(0,0.052,float(z)*(dimensions.y*0.5-0.04)),Vector3(dimensions.x-0.08,0.008,0.035),Color("#9a8566"))
 
 func zone_at(point: Vector3) -> String:
 	return District.zone_at(point)

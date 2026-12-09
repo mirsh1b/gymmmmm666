@@ -36,6 +36,7 @@ func _run() -> void:
 		check(not game.walk_blocked(approach),"Approach clear %d"%id)
 		check(not crowd.route(Vector3(0,0,6),approach).is_empty(),"Reachable station %d"%id)
 	check(crowd.training_spots.size()==3,"Three explicit floor mats")
+	check(Layout.FLOOR_MAT_SIZE.y>=2.8 and Layout.FLOOR_MAT_OFFSET.z>0.5,"Mats cover hands, head and feet of the longest floor pose")
 	for point in Layout.FLOOR_POINTS:
 		check(crowd.floor_spot_allowed(point),"Reserved mat")
 		check(not game.walk_blocked(point),"Mat is walkable")

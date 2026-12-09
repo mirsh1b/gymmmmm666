@@ -4,7 +4,10 @@ const TYPES = [0,5,6,0,5,6,0,5,6,22,22,22]
 const CENTERS = [Vector3(0,0,0), Vector3(2.75,0,0), Vector3(-3.7,0,0.6), Vector3(0,0,-8.5), Vector3(2.75,0,-8.5), Vector3(-3.7,0,-7.9), Vector3(0,0,-13), Vector3(2.75,0,-13), Vector3(-3.7,0,-12.4), Vector3(9.4,0,-7.5), Vector3(9.4,0,-11), Vector3(9.4,0,-14.5)]
 const SECOND_ROW = Vector3(0,0,-8.5)
 const THIRD_ROW = Vector3(0,0,-13)
-const FLOOR_POINTS = [Vector3(-2,0,3), Vector3(1,0,3), Vector3(5,0,-10.5)]
+const FLOOR_POINTS = [Vector3(-2,0,1.5), Vector3(1,0,1.5), Vector3(5,0,-10.5)]
+# Floor pose origin is near the palms, not the middle of the body.
+const FLOOR_MAT_OFFSET=Vector3(0,0,0.70)
+const FLOOR_MAT_SIZE=Vector2(1.55,3.0)
 const REACH = 1.65
 
 static func station_type(id: int) -> int:

@@ -720,7 +720,7 @@ func start_floor() -> void:
 		toggle_mount()
 		return
 	if not floor_training_safe(athlete.position):
-		message="Здесь неровно или тесно. Найди свободную ровную площадку для упражнения."
+		message="Здесь неровно или тесно. Перейди на свободный участок резиновой площадки или тренировочный мат [F]."
 		toast=message
 		toast_time=3.0
 		refresh_hud()
@@ -2978,7 +2978,7 @@ func build_hud() -> void:
 	duel_label=label(duel_box,"",15)
 	duel_cancel=button(duel_box,"Отменить соревнование",cancel_npc_duel)
 	duel_panel.hide()
-	var invitation_dock:=hud_dock(root,Vector4(1,0,1,0),Vector4(-410,16,-16,440),false)
+	var invitation_dock:=hud_dock(root,Vector4(1,0,1,0),Vector4(-410,134,-16,490),false)
 	var invitation_box := panel(invitation_dock,Vector4.ZERO,Vector4.ZERO)
 	invitation_panel=invitation_box.get_parent() as Control
 	label(invitation_box,"ПРИГЛАШЕНИЕ",12)

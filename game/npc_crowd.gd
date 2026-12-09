@@ -117,11 +117,12 @@ func setup(game: Node) -> void:
 	if "hud_root" in game and is_instance_valid(game.hud_root):
 		event_banner=Label.new()
 		game.hud_root.add_child(event_banner)
-		event_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-		event_banner.offset_left=-260.0
-		event_banner.offset_right=260.0
-		event_banner.offset_top=10.0
-		event_banner.offset_bottom=64.0
+		# Separate district events from the wallet and invitation dock.
+		event_banner.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		event_banner.offset_left=-420.0
+		event_banner.offset_right=-16.0
+		event_banner.offset_top=8.0
+		event_banner.offset_bottom=78.0
 		event_banner.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		event_banner.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		event_banner.add_theme_font_size_override("font_size",15)
