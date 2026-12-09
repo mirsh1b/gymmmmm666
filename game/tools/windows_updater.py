@@ -9,6 +9,8 @@ import os
 from pathlib import Path
 import re
 import shutil
+import ssl
+from functools import lru_cache
 import stat
 import subprocess
 import sys
@@ -17,6 +19,11 @@ import threading
 import time
 from urllib.parse import quote
 import urllib.request
+
+try:
+    import certifi
+except ImportError:
+    certifi = None  # Source-only tools may run without packaging dependencies.
 
 REPO = "mirsh1b/gymmmmm666"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -35,6 +42,19 @@ MAX_FILE = 250 * 1024 * 1024
 MAX_EXPANDED = 512 * 1024 * 1024
 
 
+@lru_cache(maxsize=1)
+def tls_context():
+    """Trust Windows/system roots plus the packaged public CA bundle.
+
+    A fresh Windows installation may lack a public root that GitHub needs.
+    Never disable certificate validation or hostname checks.
+    """
+    context = ssl.create_default_context()
+    if certifi is not None:
+        context.load_verify_locations(cafile=certifi.where())
+    return context
+
+
 def request(url, headers=None):
     request_headers = {
         "User-Agent": "DVOR-Windows-Updater/3",
@@ -42,7 +62,8 @@ def request(url, headers=None):
     }
     if headers:
         request_headers.update(headers)
-    return urllib.request.urlopen(urllib.request.Request(url, headers=request_headers), timeout=45)
+    return urllib.request.urlopen(urllib.request.Request(url, headers=request_headers),
+                                  timeout=45, context=tls_context())
 
 
 def read_json(url):

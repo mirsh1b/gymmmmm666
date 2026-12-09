@@ -62,6 +62,34 @@ class UpdaterTest(unittest.TestCase):
         if progress:
             progress(len(payload))
 
+    def test_tls_context_loads_bundled_roots_without_disabling_validation(self):
+        updater.tls_context.cache_clear()
+        self.addCleanup(updater.tls_context.cache_clear)
+        from types import SimpleNamespace
+        with patch.object(updater, "certifi", SimpleNamespace(where=lambda: "bundled.pem")), \
+             patch.object(updater.ssl, "create_default_context") as factory:
+            context = updater.tls_context()
+            context.load_verify_locations.assert_called_once_with(cafile="bundled.pem")
+            self.assertIs(context, updater.tls_context())
+            factory.assert_called_once_with()
+
+    def test_tls_context_keeps_certificate_and_hostname_verification(self):
+        updater.tls_context.cache_clear()
+        self.addCleanup(updater.tls_context.cache_clear)
+        context = updater.tls_context()
+        self.assertEqual(context.verify_mode, updater.ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+        self.assertGreater(context.cert_store_stats()["x509_ca"], 0)
+
+    def test_requests_use_verified_tls_context_and_preserve_range(self):
+        with patch.object(updater, "tls_context") as context, \
+             patch.object(updater.urllib.request, "urlopen") as open_url:
+            updater.request(updater.API, {"Range": "bytes=10-"})
+            req = open_url.call_args.args[0]
+            self.assertEqual(req.get_header("Range"), "bytes=10-")
+            self.assertIs(open_url.call_args.kwargs["context"], context.return_value)
+            self.assertEqual(open_url.call_args.kwargs["timeout"], 45)
+
     def test_empty_directory_is_allowed_only_for_first_install(self):
         with self.assertRaises(ValueError):
             updater.validate_game_directory(self.root)

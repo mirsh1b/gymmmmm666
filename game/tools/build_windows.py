@@ -88,7 +88,7 @@ def build() -> None:
     if subprocess.run([sys.executable, "-m", "pip", "--version"], stdout=subprocess.DEVNULL).returncode:
         run([sys.executable, "-m", "ensurepip", "--upgrade"])
     run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check",
-         "-r", str(ROOT / "online" / "requirements.txt"), "pyinstaller>=6.10,<7"])
+         "-r", str(ROOT / "online" / "requirements.txt"), "pyinstaller>=6.10,<7", "certifi>=2025.1.31"])
     with tempfile.TemporaryDirectory(prefix="dvor-", dir=CACHE) as folder:
         work = Path(folder)
         stage = work / "package"
@@ -101,11 +101,11 @@ def build() -> None:
         env["DVOR_TEST_HELPER"] = str(stage / "DvorServer.exe")
         run([sys.executable, "-m", "unittest", "-v", "test_windows_updater", "test_launcher"], cwd=ROOT / "tools", timeout=120)
         run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
-             "--console", "--name", "DvorUpdater", "--distpath", str(stage),
+             "--console", "--collect-data", "certifi", "--name", "DvorUpdater", "--distpath", str(stage),
              "--workpath", str(work / "pyi-updater"), "--specpath", str(work),
              str(ROOT / "tools" / "windows_updater.py")], cwd=work)
         run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
-             "--noconsole", "--name", "DvorLauncher", "--distpath", str(stage),
+             "--noconsole", "--collect-data", "certifi", "--name", "DvorLauncher", "--distpath", str(stage),
              "--workpath", str(work / "pyi-launcher"), "--specpath", str(work),
              str(ROOT / "tools" / "launcher.py")], cwd=work)
         run([sys.executable, "-m", "unittest", "-v", "test_embedded_host", "test_native_mode", "test_arena"],
