@@ -122,8 +122,7 @@ func _run() -> void:
 	Engine.max_fps=0
 	Engine.physics_ticks_per_second=60
 	var compare_workers: bool=OS.get_cmdline_user_args().has("--benchmark-workers")
-	if compare_workers:
-		seed(4722026)
+	seed(4722026)
 	var game: Node=Game.new()
 	root.add_child(game)
 	var ready:=false
@@ -136,7 +135,7 @@ func _run() -> void:
 			var raw_actors: Variant=crowd.get("actors")
 			if raw_actors is Array:
 				actor_count=raw_actors.size()
-				if actor_count>=(30 if compare_workers else 5):
+				if actor_count>=30:
 					ready=true
 					break
 	if not ready:
@@ -180,7 +179,7 @@ func _run() -> void:
 		"cpu_cores":OS.get_processor_count(),
 		"worker_comparison":compare_workers,
 		"user_args":OS.get_cmdline_user_args(),
-		"benchmark_seed":4722026 if compare_workers else -1,
+		"benchmark_seed":4722026,
 		"resolution":"1920x1080",
 		"physics_hz":Engine.physics_ticks_per_second,
 		"quality_preset":3,

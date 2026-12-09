@@ -35,7 +35,7 @@ if not current:
     lines += ["**The Godot 4.7.2 benchmark did not produce benchmark.json.** Check current-4.7.2/run.log and import.log in the artifact."]
     report_path.write_text("\n".join(lines), encoding="utf-8")
     json_path.write_text(json.dumps({"current_available": False}, indent=2), encoding="utf-8")
-    raise SystemExit(0)
+    raise SystemExit(1)
 
 lines.append(f"Current engine: **{current.get('engine', 'unknown')}** · adapter: **{current.get('adapter_name', 'unknown')}** · CPU: **{current.get('cpu', 'unknown')}**.")
 lines.append("")
@@ -137,3 +137,6 @@ json_path.write_text(json.dumps({
     "visual_differences": visuals,
 }, indent=2), encoding="utf-8")
 print("\n".join(lines))
+
+if not baseline or len(comparisons) != 4 or len(visuals) != 4:
+    raise SystemExit('Incomplete engine comparison: expected four paired scenarios and screenshots')

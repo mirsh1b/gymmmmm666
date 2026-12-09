@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
@@ -73,7 +73,7 @@ jobs:
           else
             benchmark_status=1
           fi
-          if [ "$import_status" -eq 0 ] && [ "$benchmark_status" -eq 0 ]; then
+          if [ "$import_status" -eq 0 ] && [ "$benchmark_status" -eq 0 ] && [ -s benchmark-output/current-4.4.1/benchmark.json ] && ! grep -Eq "SCRIPT ERROR:|Parse Error:" benchmark-output/current-4.4.1/{import,run}.log; then
             echo "available=true" >> "$GITHUB_OUTPUT"
             echo "Current source runs on Godot 4.4.1."
           else
