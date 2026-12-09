@@ -352,6 +352,12 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(packet["epoch"],epoch)
         self.assertEqual(clean_motion({"gait_fatigue":.8}),{"gait_fatigue":.8})
         self.assertEqual(clean_motion({"gait_fatigue":1.1}),{})
+        collision=clean_motion({"collision_fall":0.65,"collision_direction":[0.6,0.8],"collision_heavy":True})
+        self.assertEqual(collision["collision_fall"],0.65)
+        self.assertEqual(collision["collision_direction"],[0.6,0.8])
+        self.assertTrue(collision["collision_heavy"])
+        self.assertNotIn("collision_fall",clean_motion({"collision_fall":4.0}))
+        self.assertNotIn("collision_direction",clean_motion({"collision_direction":[2.0,0.0]}))
         await guest.close()
         await host.close()
 
@@ -590,7 +596,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         checkpoint[0]["arena_cooldown"]=75.0
         checkpoint[3].update({"phase":"social","station":-1,"social_kind":"argument","social_target":4,"conflict_cooldown":100.0})
         checkpoint[1].update({"phase":"social_walk","station":-1,"social_kind":"arena_prepare","social_duration":60.0})
-        checkpoint[2].update({"phase":"social","station":-1,"social_kind":"watch","arena_ring":1,"arena_seat":3,"arena_pulse":4,"arena_emote":"clap","arena_emote_left":1.5})
+        checkpoint[2].update({"phase":"social","station":-1,"social_kind":"watch","arena_ring":1,"arena_seat":3,"arena_pulse":4,"arena_emote":"clap","arena_emote_left":1.5,"collision_fall":0.45,"collision_direction":[0.0,0.0,-1.0],"collision_heavy":True,"collision_cooldown":1.2})
         checkpoint[0]["district_event"]={"serial":4,"kind":"cup","stage":"cup","left":380.0,"ids":[0,1,2,3],"scores":[1,-1,-1],"line":"Полуфинал"}
         self.assertTrue(valid_checkpoint(checkpoint))
         invalid=json.loads(json.dumps(checkpoint))
@@ -598,6 +604,9 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(valid_checkpoint(invalid))
         invalid=json.loads(json.dumps(checkpoint))
         invalid[0]["district_event"]["scores"]=[99,-1,-1]
+        self.assertFalse(valid_checkpoint(invalid))
+        invalid=json.loads(json.dumps(checkpoint))
+        invalid[2]["collision_direction"]=[0.0,0.0]
         self.assertFalse(valid_checkpoint(invalid))
         update = {"type":"npc_update","epoch":epoch,"sequence":1,"profiles":profiles,"states":[state]*30,"checkpoint":checkpoint}
         await guest.send_json(update)
@@ -611,6 +620,12 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         event=await until(guest,"npc_social_event")
         self.assertEqual(event["role"],"host")
         self.assertEqual(event["pos"],state[:3])
+        await asyncio.sleep(0.55)
+        await host.send_json({"type":"npc_social_event","kind":"collision","id":2,"ex":0,"kg":90.0,"grip":0,"value":3.9})
+        collision_event=await until(guest,"npc_social_event")
+        self.assertEqual(collision_event["kind"],"collision")
+        self.assertEqual(collision_event["kg"],90.0)
+        self.assertEqual(collision_event["value"],3.9)
         await host.send_json({"type":"npc_duel_action","action":"request","id":29,"ex":0,"kg":0,"shared":True})
         action=await until(guest,"npc_duel_action")
         self.assertEqual(action["role"],"host")
@@ -768,6 +783,11 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(packet["station"],0)
         self.assertEqual(packet["motion"]["walk_phase"],.3)
         self.assertEqual(packet["motion"]["gait_direction"],[0.0,1.0])
+        await host.send_json({"type":"state","state":state,"station":0,"motion":{"collision_fall":0.7,"collision_direction":[0.6,0.8],"collision_heavy":True}})
+        collision_packet=await until(guest,"state")
+        self.assertEqual(collision_packet["motion"]["collision_fall"],0.7)
+        self.assertEqual(collision_packet["motion"]["collision_direction"],[0.6,0.8])
+        self.assertTrue(collision_packet["motion"]["collision_heavy"])
         self.assertNotIn("gait_direction",clean_motion({"gait_direction":[0,0]}))
         self.assertNotIn("gait_direction",clean_motion({"gait_direction":[2,0]}))
         self.assertEqual(clean_motion({"gait_direction":[0.6,0.8]})["gait_direction"],[0.6,0.8])
