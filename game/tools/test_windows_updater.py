@@ -341,6 +341,19 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual(executable.read_bytes(), b"new committed executable")
         self.assertFalse(work.exists())
 
+
+    def test_update_status_persists_live_transfer_metrics(self):
+        updater.write_update_status(
+            self.root, "downloading", TAG, "Downloading files",
+            percent=47, downloaded_bytes=470, total_bytes=1000,
+            speed_bytes_sec=1250000, current_file="Dvor.exe")
+        status = json.loads((self.root / "launcher-update-status.json").read_text(encoding="utf-8"))
+        self.assertEqual(status["status"], "downloading")
+        self.assertEqual(status["percent"], 47)
+        self.assertEqual(status["downloaded_bytes"], 470)
+        self.assertEqual(status["speed_bytes_sec"], 1250000)
+        self.assertEqual(status["current_file"], "Dvor.exe")
+
     def test_release_info_reuses_already_fetched_release_response(self):
         release = {"tag_name": TAG, "draft": False, "prerelease": False,
                    "assets": list(self.assets().values())}
