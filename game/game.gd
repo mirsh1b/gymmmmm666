@@ -634,7 +634,7 @@ func remote_occupied_stations() -> Array:
 			continue
 		var snapshot: Variant = online_connection.players[id]
 		if snapshot is Array:
-			var remote_id := int(online_connection.player_stations.get(id, Stations.remote_station(snapshot)))
+			var remote_id: int=int(online_connection.player_stations[id]) if online_connection.player_stations.has(id) else Stations.remote_station(snapshot)
 			if remote_id >= 0 and not occupied.has(remote_id):
 				occupied.append(remote_id)
 	return occupied
@@ -3532,8 +3532,13 @@ func refresh_hud() -> void:
 	watch_button.visible=talk_id>=0 or watch_id>=0
 	watch_button.text="Вернуться к себе [V]" if watch_id>=0 else "Смотреть тренировку [V]"
 	if talk_id>=0:
-		var data: Dictionary=npc_crowd.conversation_data(talk_id)
-		talk_button.text="Поговорить: %s [G]" % Origins.display_name(data.profile,talk_id)
+		var roster: Array=npc_crowd.profiles
+		if npc_crowd.online and not npc_crowd.authority and is_instance_valid(online_connection):
+			roster=online_connection.npc_profiles
+		if talk_id<roster.size() and roster[talk_id] is Dictionary:
+			talk_button.text="Поговорить: %s [G]" % Origins.display_name(roster[talk_id],talk_id)
+		else:
+			talk_button.visible=false
 	recovery_label.text = ("Контроль: %.1f с до готовности" % control_cooldown if control_cooldown > 0.0 else "Контроль готов · гаси раскачку в нужный момент") if mounted else ("Усталость: %.0f%% · отдых ещё %.0f с" % [max_fatigue(), ceilf(max_fatigue() / REST_RECOVERY)] if resting else "Усталость: %.0f%% · пассивное восстановление" % max_fatigue())
 	performance_label.text = "Хват: %.1f / выносливость %.1f\nВзрывная сила: %.1f" % [grip_strength, grip_endurance, explosive_power]
 	motion_label.visible = mounted

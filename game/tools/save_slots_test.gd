@@ -27,6 +27,16 @@ func _run() -> void:
 	check(store.migrate_legacy() == OK, "Legacy save should migrate")
 	check(float(store.read_slot(0).get("training", 0.0)) == 100.0, "Slot one should contain legacy training")
 	check(not store.occupied(1) and not store.occupied(2) and not store.occupied(3), "Other slots should remain empty")
+	# Crash during first creation: valid temp is recoverable; a malformed
+	# temp is not an occupied profile. Subsequent save preserves recovery.
+	check(store.write_document(store.path_for(1)+".tmp",sample(55.12345678901234))==OK,"Interrupted initial write fixture")
+	check(store.occupied(1) and is_equal_approx(float(store.read_slot(1).strength[0]),55.12345678901234),"Recover first save from valid temporary file")
+	check(store.write_slot(1,sample(55.23456789012345))==OK,"Recovery can be saved again")
+	check(is_equal_approx(float(store.read_document(store.path_for(1)+".bak").strength[0]),55.12345678901234),"Previous valid temp preserved as backup")
+	check(store.delete_slot(1)==OK and not store.occupied(1),"Recovered slot deletes all generations")
+	check(store.write_document(store.path_for(2)+".tmp",{"broken":true})==OK,"Invalid temporary fixture")
+	check(not store.occupied(2),"Invalid temporary file does not occupy a free slot")
+	store.remove_file(store.path_for(2)+".tmp")
 	check(store.write_slot(1, sample(55.0)) == OK, "Second slot should be writable")
 	check(store.write_slot(2, sample(66.0)) == OK, "Third slot should be writable")
 	check(store.write_slot(3, sample(77.0)) == OK, "Fourth slot should be writable")

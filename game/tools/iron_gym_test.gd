@@ -28,8 +28,8 @@ func _run() -> void:
 	var crowd:=Crowd.new()
 	game.add_child(crowd)
 	crowd.setup(game)
-	check(Layout.CENTERS.size()==9 and game.yard.rack_bars.size()==3,"Nine stations and three racks")
-	for kind in [0,5,6]:
+	check(Layout.CENTERS.size()==12 and game.yard.rack_bars.size()==3 and game.yard.squat_bars.size()==3,"Twelve stations including three squat racks")
+	for kind in [0,5,6,22]:
 		check(Layout.TYPES.count(kind)==3,"Three of each station")
 	for id in range(Layout.CENTERS.size()):
 		var approach:=Layout.center(id)+Vector3(0,0,1.25)
@@ -54,6 +54,8 @@ func _run() -> void:
 	check(crowd.pick_station(5,1,[1,4])==7,"NPC finds third dips station")
 	check(crowd.pick_station(0,1,[0,3])==6,"NPC finds third pull-up bar")
 	check(crowd.pick_station(6,1,[2,5,8])==-1,"Occupied benches not double booked")
+	check(crowd.pick_station(22,1,[9,10])==11,"Third squat rack is reachable and distinct")
+	check(crowd.pick_station(22,1,[9,10,11])==-1,"Occupied squat racks not double booked")
 	# Older saves may contain multiple NPCs already doing push-ups.
 	for i in range(2):
 		var agent: Dictionary=crowd.agents[i]

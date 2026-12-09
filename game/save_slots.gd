@@ -104,7 +104,7 @@ func read_document(path: String) -> Dictionary:
 					return {}
 				if float(value) < 0.0:
 					return {}
-	for key in ["training", "deaths", "bench_weight", "grip_strength", "grip_endurance", "grip_fatigue", "explosive_power", "power_fatigue", "recent_grip", "recent_power"]:
+	for key in ["training", "deaths", "bench_weight", "squat_weight", "grip_strength", "grip_endurance", "grip_fatigue", "explosive_power", "power_fatigue", "recent_grip", "recent_power"]:
 		if data.has(key):
 			var value = data[key]
 			if not (value is int or value is float) or not is_finite(float(value)):
@@ -125,13 +125,17 @@ func read_slot(slot: int) -> Dictionary:
 	var data := read_document(path)
 	if not data.is_empty():
 		return data
-	return read_document(path + ".bak")
+	var backup:=read_document(path + ".bak")
+	if not backup.is_empty():
+		return backup
+	# First save can be interrupted before its final atomic rename.
+	return read_document(path + ".tmp")
 
 func occupied(slot: int) -> bool:
 	if not valid_slot(slot):
 		return false
 	var path := path_for(slot)
-	return FileAccess.file_exists(path) or FileAccess.file_exists(path + ".bak")
+	return FileAccess.file_exists(path) or FileAccess.file_exists(path + ".bak") or not read_document(path+".tmp").is_empty()
 
 func remove_file(path: String) -> Error:
 	if not FileAccess.file_exists(path):
@@ -145,7 +149,7 @@ func write_document(path: String, data: Dictionary) -> Error:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
-	var payload := JSON.stringify(data)
+	var payload := JSON.stringify(data,"",true,true)
 	file.store_string(payload)
 	file.flush()
 	var err := file.get_error()
@@ -166,8 +170,21 @@ func write_slot(slot: int, data: Dictionary) -> Error:
 	var path := path_for(slot)
 	var tmp := path + ".tmp"
 	var backup := path + ".bak"
+	var primary:=read_document(path)
+	var prior: Dictionary=primary if not primary.is_empty() else read_document(backup)
+	if prior.is_empty():
+		# Do not truncate the only valid temporary profile while recovering.
+		prior=read_document(tmp)
+		if not prior.is_empty():
+			err=remove_file(path)
+			if err!=OK:
+				return err
+			err=rename_file(tmp,path)
+			if err!=OK:
+				return err
+			primary=prior
 	var snapshot := data.duplicate(true)
-	if bool(read_slot(slot).get("legacy_import", false)):
+	if bool(prior.get("legacy_import", false)):
 		snapshot["legacy_import"] = true
 	snapshot["saved_at"] = Time.get_datetime_string_from_system(false, true)
 	err = write_document(tmp, snapshot)
@@ -177,7 +194,7 @@ func write_slot(slot: int, data: Dictionary) -> Error:
 		return ERR_FILE_CORRUPT
 	# Keep the last known-good save. Never replace a valid backup with
 	# a corrupt primary file; recover from backup after interrupted writes.
-	if not read_document(path).is_empty():
+	if not primary.is_empty():
 		err = remove_file(backup)
 		if err != OK:
 			return err

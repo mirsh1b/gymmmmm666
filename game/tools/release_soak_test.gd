@@ -6,6 +6,14 @@ const Slots=preload("res://save_slots.gd")
 const Movement=preload("res://movement_guard.gd")
 const Balance=preload("res://training_balance.gd")
 var failures: int=0
+func same_numeric_stats(a: Array,b: Array) -> bool:
+	if a.size()!=b.size():
+		return false
+	for i in range(a.size()):
+		if not is_equal_approx(float(a[i]),float(b[i])):
+			return false
+	return true
+
 func _initialize() -> void:
 	call_deferred("_run")
 func check(ok: bool,msg: String) -> void:
@@ -54,7 +62,7 @@ func _run() -> void:
 		g.decay_training_dose(35.0)
 		for i in range(6):
 			check(is_finite(float(g.strength[i])) and float(g.strength[i])>=float(first[i]),"Finite nondecreasing strength")
-			check(float(g.growth[i])>=0.0 and float(g.growth[i])<=1.0,"Growth in range")
+			check(float(g.growth[i])>=0.0 and float(g.growth[i])<=Balance.MAX_GROWTH,"Growth in range")
 			check(float(g.recent_dose[i])>=0.0 and float(g.recent_dose[i])<=48.0,"Dose in range")
 	check(float(g.strength[0])>float(first[0])+1.0,"Long session rewards training")
 	check(g.progress_history.size()==180 and float(g.progress_history[0][0])==0.0,"Bounded history retains baseline")
@@ -84,14 +92,14 @@ func _run() -> void:
 	check(g.advance_autosave(0.2),"Active workout autosaves without waiting for set completion")
 	check(is_equal_approx(float(store.read_slot(0).get("training",0.0)),g.total_training),"Active workout elapsed time is durable")
 	check(is_equal_approx(float(store.read_slot(0).get("fatigue",[0.0])[0]),42.0),"Active workout fatigue is durable")
-	check(store.read_slot(0).get("strength",[])==committed_strength,"Autosave never awards unfinished set progress")
+	check(same_numeric_stats(store.read_slot(0).get("strength",[]),committed_strength),"Autosave never awards unfinished set progress")
 	check(is_equal_approx(g.autosave_clock,0.0),"Successful autosave resets its interval")
 	var crash_recovery:=Game.new()
 	crash_recovery.save_store=store
 	crash_recovery.slot_index=0
 	crash_recovery.load_game()
 	check(is_equal_approx(crash_recovery.total_training,g.total_training),"Abrupt restart recovers the latest autosaved time")
-	check(crash_recovery.strength==committed_strength and is_equal_approx(float(crash_recovery.fatigue[0]),42.0),"Abrupt restart recovers committed stats without inventing an active set")
+	check(same_numeric_stats(crash_recovery.strength,committed_strength) and is_equal_approx(float(crash_recovery.fatigue[0]),42.0),"Abrupt restart recovers committed stats without inventing an active set")
 	check(not crash_recovery.active,"Interrupted set is not resumed as completed work")
 	crash_recovery.free()
 	g.active=false

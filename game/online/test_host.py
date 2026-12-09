@@ -937,6 +937,23 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await host.close()
         await guest.close()
 
+    async def test_squat_station_exclusivity(self):
+        from host import station_for
+        for sid, z in enumerate((-7.5,-11,-14.5),start=9):
+            state=[9.4,0,z,0,1,22,1,0,1,20,0,0,1,[0]*6,2,-1,0,0,0]
+            self.assertIsNotNone(clean_state(state))
+            self.assertEqual(station_for(state,sid),sid)
+            self.assertEqual(station_for(state),sid)
+        host, _ = await self.join("host")
+        guest, _ = await self.join("guest")
+        state=[9.4,0,-11,0,1,22,1,0,1,20,0,0,1,[0]*6,2,-1,0,0,0]
+        await host.send_json({"type":"state","state":state,"station":10})
+        self.assertEqual((await until(guest,"state"))["station"],10)
+        await guest.send_json({"type":"state","state":state,"station":10})
+        self.assertEqual((await until(guest,"station_denied"))["station"],10)
+        await host.close()
+        await guest.close()
+
     async def test_exclusive_station_and_motion(self):
         host, hello = await self.join("host")
         self.assertEqual(hello["world_sync"],WORLD_SYNC)
@@ -947,6 +964,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(packet["station"],0)
         self.assertEqual(packet["motion"]["walk_phase"],.3)
         self.assertEqual(packet["motion"]["gait_direction"],[0.0,1.0])
+        await asyncio.sleep(0.05)  # Match the production state rate limit (35 ms).
         await host.send_json({"type":"state","state":state,"station":0,"motion":{"collision_fall":0.7,"collision_direction":[0.6,0.8],"collision_heavy":True}})
         collision_packet=await until(guest,"state")
         self.assertEqual(collision_packet["motion"]["collision_fall"],0.7)
