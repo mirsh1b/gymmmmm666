@@ -74,6 +74,9 @@ func _run() -> void:
 	var prior_clock:=remote.social_emote_clock
 	remote.set_social({"phase":"social","social_kind":"watch","social_time":0.70,"arena_ring":1,"arena_emote":"cheer","arena_emote_left":1.50,"away":false})
 	check(remote.social_emote_clock>prior_clock and remote.social_emote_clock<0.70,"Interpolated emotion clock advances monotonically")
+	remote.set_social({"phase":"social","social_kind":"watch","social_time":0.71,"arena_ring":1,"arena_emote":"cheer","arena_emote_left":2.2,"away":false})
+	check(is_equal_approx(remote.social_emote_clock,0.0),"Repeating the same emotion restarts its gesture clock")
+	remote.set_social({"phase":"social","social_kind":"watch","social_time":0.72,"arena_ring":1,"arena_emote":"cheer","arena_emote_left":1.85,"away":false})
 	remote.apply_social_pose(1.0/60.0,muscles,0.0)
 	var before_switch: Array=remote.actor.last_pose.hands.duplicate()
 	remote.set_social({"phase":"social","social_kind":"watch","social_time":0.72,"arena_ring":1,"arena_emote":"clap","arena_emote_left":2.2,"away":false})
