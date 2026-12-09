@@ -12,7 +12,7 @@ const VIEW_SLUGS := ["front", "side", "back"]
 # They are visual prototypes, not final balance values.
 const PROFILES := [
 	{"name": "АТЛЕТ", "fat": 12.0, "ratio": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]},
-	{"name": "БОДИБИЛДЕР", "fat": 8.0, "ratio": [0.55, 1.35, 1.45, 1.40, 1.35, 0.50]},
+	{"name": "БОДИБИЛДЕР", "fat": 9.0, "ratio": [0.55, 1.35, 1.45, 1.40, 1.35, 0.50]},
 	{"name": "СИЛОВИК", "fat": 22.0, "ratio": [0.65, 1.15, 0.80, 0.70, 0.70, 1.45]},
 	{"name": "ШИРОКАЯ СПИНА", "fat": 12.0, "ratio": [1.45, 0.70, 0.95, 0.70, 0.75, 0.70]}
 ]
