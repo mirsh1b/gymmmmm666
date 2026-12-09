@@ -1672,14 +1672,17 @@ func pose_squat(height: float,mass: float,muscles: Array,mount: float,dt: float,
 	var knee_y: float=ankle_y+shin_plane*cos(knee_angle)
 	var knee_z: float=-shin_plane*sin(knee_angle)
 	var hip:=Vector3(0,knee_y+thigh_plane*cos(thigh_angle),knee_z+thigh_plane*sin(thigh_angle))
-	var lean: float=lerpf(0.06,0.40,depth)
+	// Solve the bar trajectory over the planted feet rather than drifting back.
+	var bar_offset: float=0.075
+	var bar_link: float=maxf(0.10,torso_length-0.035)
+	var lean: float=clampf(atan2(bar_offset,bar_link)+asin(clampf((hip.z-0.005)/Vector2(bar_link,bar_offset).length(),-0.65,0.65)),0.08,0.76)
 	var up:=Vector3(0,cos(lean),-sin(lean))
 	var shoulder: Vector3=hip+up*torso_length
 	var head: Vector3=shoulder+Vector3(0,0.275,-0.020-depth*0.035)
 	var back:=Vector3(0,sin(lean),cos(lean))
-	var bar_center: Vector3=shoulder-up*0.035+back*0.105
+	var bar_center: Vector3=shoulder-up*0.035+back*bar_offset
 	var grip_width: float=maxf(0.31,shoulder_width+0.115)
-	var target: Dictionary={"hip":hip,"shoulder":shoulder,"head":head,"knees":[Vector3(-knee_width,knee_y,knee_z),Vector3(knee_width,knee_y,knee_z)],"ankles":[Vector3(-stance,ankle_y,0),Vector3(stance,ankle_y,0)],"hands":[bar_center+Vector3(-grip_width,0,0),bar_center+Vector3(grip_width,0,0)],"pitch":[0.0,0.0],"twist":0.0}
+	var target: Dictionary={"hip":hip,"shoulder":shoulder,"head":head,"knees":[Vector3(-knee_width,knee_y,knee_z),Vector3(knee_width,knee_y,knee_z)],"ankles":[Vector3(-stance,ankle_y,0),Vector3(stance,ankle_y,0)],"hands":[bar_center+Vector3(-grip_width,0,0),bar_center+Vector3(grip_width,0,0)],"pitch":[0.0,0.0],"twist":0.0,"gait":{"exercise_phase":p,"exercise_speed":exercise_motion.speed,"exercise_strain":exercise_motion.strain_blend,"foot_yaws":[-0.12,0.12]}}
 	if contact<1.0:
 		target=blend_targets(mount_source,target,contact)
 	draw_targets(target,muscles,Balance.SQUAT,0,contact)

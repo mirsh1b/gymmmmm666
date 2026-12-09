@@ -79,6 +79,8 @@ static func unpack(raw: Variant,g: Array,identity: int=-1) -> Dictionary:
 static func training_focus(ex: int,grip: int=0) -> String:
 	if ex==Balance.SQUAT:
 		return "Основные: квадрицепсы, ягодицы, задняя поверхность бедра. Дополнительно: икры и кор."
+	if ex==9:
+		return "Основные: хват и выносливость хвата. Дополнительно: стабилизация плеч и спины."
 	var weights: Array=Balance.exercise_weights(ex,grip,false)
 	if ex in Balance.MUSCLE_UPS:
 		var press: Array=Balance.exercise_weights(ex,grip,true)

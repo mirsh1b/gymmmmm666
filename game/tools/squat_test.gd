@@ -4,6 +4,7 @@ const Physique=preload("res://anatomical_physique.gd")
 const Layout=preload("res://station_layout.gd")
 const Athlete=preload("res://athlete.gd")
 const Book=preload("res://record_book.gd")
+const Game=preload("res://game.gd")
 var failures:=0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -39,6 +40,26 @@ func _run() -> void:
 	history.append(old_row)
 	var clean_history: Array=Book.clean_history(history,false)
 	check(clean_history.size()==1 and clean_history[0].size()==39 and float(clean_history[0][16])==42.0,"Old mastery graph is migrated intact")
+	var game:=Game.new()
+	game.exercise=Balance.SQUAT
+	game.mass=20.0
+	game.strength[5]=80.0
+	game.physique=Physique.clean({},zero)
+	game.reset_set()
+	# Partial descent and reversal must not produce a rep.
+	for i in range(20):
+		game.squat_step(1.0/60.0,false,false)
+	for i in range(120):
+		game.squat_step(1.0/60.0,true,false)
+	check(game.reps==0 and float(game.earned_growth[5])==0.0,"Partial squat does not credit a repetition")
+	game.fatigue.fill(0.0)
+	game.reset_set()
+	for i in range(150):
+		game.squat_step(1.0/60.0,false,false)
+	for i in range(180):
+		game.squat_step(1.0/60.0,true,false)
+	check(game.reps==1 and float(game.earned_growth[5])>0.0 and game.records.has("22:40"),"Full squat credits exactly one rep and its record")
+	game.free()
 	var actor:=Athlete.new()
 	root.add_child(actor)
 	for growth in [zero,[1.0,1.0,1.0,1.0,1.0,1.0],[1.6,1.6,1.6,1.6,1.6,1.6]]:
@@ -58,6 +79,7 @@ func _run() -> void:
 			if i==10:
 				check(Vector3(pose.hip).y-bottom_y>0.30,"Full depth to standing travel")
 			check(actor.bar.position.is_equal_approx((Vector3(pose.hands[0])+Vector3(pose.hands[1]))*0.5),"Bar follows both hands")
+			check(absf(actor.bar.position.z)<0.035,"Bar stays above the planted stance")
 	actor.queue_free()
 	await process_frame
 	print("Squat regression failures=",failures)

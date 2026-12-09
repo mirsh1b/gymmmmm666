@@ -311,6 +311,8 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		var neutral: Vector3 = (rest_b[offset+5]-rest_a[offset+5]).normalized()
 		var toe_direction: Vector3 = neutral
 		var yaw: float = PI*contact if exercise==6 else (float(gait["foot_yaws"][i]) if locomotion else 0.0)
+		if exercise==Physique.Balance.SQUAT:
+			yaw=float(gait.get("foot_yaws",[-0.12,0.12])[i])*contact
 		var foot_yaw := Quaternion(Vector3.UP,yaw)
 		var foot_reference: Vector3 = foot_yaw*Vector3.BACK
 		neutral = foot_yaw*neutral
@@ -332,6 +334,10 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		var knee_bend:=0.5*(1.0-(leg[0]-thigh).normalized().dot((leg[1]-leg[0]).normalized()))
 		muscle_flex[6]=maxf(muscle_flex[6],knee_bend*exertion*0.85)
 		muscle_flex[7]=maxf(muscle_flex[7],knee_bend*exertion*0.65)
+		if exercise==Physique.Balance.SQUAT:
+			muscle_flex[5]=maxf(muscle_flex[5],knee_bend*exertion)
+			muscle_flex[6]=maxf(muscle_flex[6],exertion*(0.6+0.4*knee_bend))
+			muscle_flex[7]=maxf(muscle_flex[7],exertion*(0.35+0.5*knee_bend))
 		var upper_leg: Vector3=(leg[0]-thigh).normalized()
 		var shin: Vector3=(leg[1]-leg[0]).normalized()
 		var elbow_angle:=acos(clampf(upper_axis.dot(fore_axis_flex),-1.0,1.0))/PI

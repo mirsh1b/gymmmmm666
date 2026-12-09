@@ -1,0 +1,48 @@
+name: Squat animation visual review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'game/athlete.gd'
+      - 'game/body_pose_solver.gd'
+      - 'game/yard.gd'
+      - 'game/tools/squat_render.gd'
+      - '.github/workflows/squat-review.yml'
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: game
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot and rendering tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb mesa-vulkan-drivers ffmpeg
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          echo /tmp/godot >> "$GITHUB_PATH"
+      - name: Import project
+        run: |
+          set -o pipefail
+          Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
+      - name: Render actual squat animation
+        run: |
+          set -o pipefail
+          timeout 360s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/squat_render.gd 2>&1 | tee /tmp/squat.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|ERROR:' /tmp/squat.log; then exit 1; fi
+          ffmpeg -y -framerate 15 -i squat-review/frame_%03d.png -vf "split[a][b];[a]palettegen[p];[b][p]paletteuse" -loop 0 squat-review/squat.gif
+          test -s squat-review/squat.gif
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: squat-native-review
+          path: game/squat-review/
+          if-no-files-found: ignore

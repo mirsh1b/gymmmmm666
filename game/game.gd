@@ -713,7 +713,7 @@ func mount_here() -> void:
 		mass=PlateLoad.total(bench_stack)
 		athlete.set_bench_stack(bench_stack,mass)
 	update_racks()
-	message = "Занимаешь исходное положение."
+	message = "Пробел — начать подход; затем отпусти для приседания." if exercise==Balance.SQUAT else "Занимаешь исходное положение."
 
 func toggle_mount() -> void:
 	if watch_id>=0 or dismounting:
@@ -1363,7 +1363,7 @@ func _physics_process(delta: float) -> void:
 			courtyard_audio.loaded_bar(delta,athlete.position+Vector3(0,1.20 if exercise==5 else 2.65,0),clampf(0.28+height*0.42+float(effort)*0.25+mass/150.0,0.0,1.0),gripping)
 			if (effort or exercise == 9) and not active and not failed:
 				active = true
-				message = "Подход начат"
+				message = "Отпусти пробел, чтобы присесть." if exercise==Balance.SQUAT else "Подход начат"
 			if exercise == 5 and not active and not failed:
 				message = "Ты в упоре. Пробел — начать, отпусти для опускания."
 			# Grip is loaded even between reps, before a set, and after failure.
@@ -1739,7 +1739,7 @@ func update_record(value: float) -> void:
 	records[key] = maxf(previous, value)
 	if mass == 0.0:
 		var thresholds := [5.0, 10.0, 1.0, 5.0, 3.0, 5.0, 1.0, 1.0, 1.0, 8.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 1.0, 1.0, 1.0, 5.0, 1.0]
-		if value >= thresholds[exercise]:
+		if exercise<thresholds.size() and value >= thresholds[exercise]:
 			mastered[exercise] = true
 
 # History uses measured training time, not the wall clock or invented past data.
