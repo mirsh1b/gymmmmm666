@@ -30,7 +30,7 @@ func _run() -> void:
 			var weight: float=80.0 if ex==6 else (15.0 if ex in [0,1,2,5] else 0.0)
 			var base: Array=[]
 			var prior: Vector3=Vector3.ZERO
-			var previous_arm_rotations: Array[Quaternion]=[]
+			var previous_arm_transforms: Array[Transform3D]=[]
 			for frame in range(61):
 				var t: float=float(frame)/60.0
 				var p: float=0.5-0.5*cos(t*TAU) if ex not in Balance.STATICS else smoothstep(0.0,0.5,t)
@@ -64,14 +64,23 @@ func _run() -> void:
 					check(model.rig.get_bone_pose_scale(bone).is_equal_approx(Vector3.ONE),"Rigid bone")
 				for arm_index in range(4):
 					var bone_index: int = [2,3,8,9][arm_index]
-					var current_rotation: Quaternion=model.rig.get_bone_pose_rotation(bone_index)
-					if previous_arm_rotations.size()==4:
-						var alignment: float=absf(current_rotation.dot(previous_arm_rotations[arm_index]))
-						check(alignment>0.80,"Exercise shoulder/forearm roll discontinuity ex=%d frame=%d bone=%d dot=%.3f"%[ex,frame,bone_index,alignment])
-					if previous_arm_rotations.size()<4:
-						previous_arm_rotations.append(current_rotation)
+					var current_transform: Transform3D=model.rig.get_bone_global_pose(bone_index)
+					var current_basis: Basis=current_transform.basis.orthonormalized()
+					if previous_arm_transforms.size()==4:
+						var previous_transform: Transform3D=previous_arm_transforms[arm_index]
+						var previous_basis: Basis=previous_transform.basis.orthonormalized()
+						var axis_alignment: float=current_basis.y.normalized().dot(previous_basis.y.normalized())
+						var delta_rotation: Quaternion=(previous_basis.get_rotation_quaternion().inverse()*current_basis.get_rotation_quaternion()).normalized()
+						var twist_length: float=sqrt(delta_rotation.y*delta_rotation.y+delta_rotation.w*delta_rotation.w)
+						var twist_angle: float=0.0
+						if twist_length>0.0001:
+							twist_angle=absf(wrapf(2.0*atan2(delta_rotation.y/twist_length,delta_rotation.w/twist_length),-PI,PI))
+						check(axis_alignment>0.70,"Exercise arm direction jump ex=%d frame=%d bone=%d axis=%.3f"%[ex,frame,bone_index,axis_alignment])
+						check(twist_angle<1.20,"Exercise arm roll jump ex=%d frame=%d bone=%d twist=%.3f"%[ex,frame,bone_index,twist_angle])
+					if previous_arm_transforms.size()<4:
+						previous_arm_transforms.append(current_transform)
 					else:
-						previous_arm_rotations[arm_index]=current_rotation
+						previous_arm_transforms[arm_index]=current_transform
 				if a.hanging.visible:
 					var top: Vector3=a.hanging.transform*(a.chain.position+Vector3.UP*0.115)
 					var anchor: Vector3=Vector3(pose.hip)+Vector3(0,-0.025,-0.20)
