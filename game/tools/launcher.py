@@ -16,6 +16,29 @@ import traceback
 from windows_updater import API, REQUIRED, read_json, release_info, local_matches, download_file
 
 ERROR_MARKERS = ("SCRIPT ERROR:", "Parse Error:", "ERROR:")
+INSTALL_MARKERS = ("Dvor.exe", "Dvor.pck", "DvorServer.exe", "DvorUpdater.exe",
+                   "version.txt", "build_number.txt", "START_GAME.cmd")
+
+
+def resolve_install_root(launcher_dir: Path, local_app_data=None, home=None) -> Path:
+    """Use an existing game folder, otherwise install under the current user's LocalAppData."""
+    launcher_dir = Path(launcher_dir).resolve()
+    if not inspect_package(launcher_dir) or any((launcher_dir / name).exists() for name in INSTALL_MARKERS):
+        return launcher_dir
+    if local_app_data is None:
+        local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        base = Path(local_app_data)
+    else:
+        base = Path(home or Path.home()) / "AppData" / "Local"
+    return (base / "DVOR").resolve()
+
+
+def updater_command(helper: Path, root: Path, pid: int, tag: str, install: bool = False) -> list[str]:
+    command = [str(helper), "--root", str(root), "--pid", str(pid), "--tag", tag]
+    if install:
+        command.append("--install")
+    return command
 
 
 def build_number(root: Path) -> int:
@@ -108,6 +131,7 @@ class Launcher:
         from tkinter import ttk
         self.tk, self.ttk = tk, ttk
         self.root_dir = root.resolve()
+        self.install_mode = bool(inspect_package(self.root_dir))
         self.process = None
         self.game_log = self.root_dir / "dvor-session.log"
         self.manifest = None
@@ -143,7 +167,12 @@ class Launcher:
         ttk.Label(outer, textvariable=self.build, style="Muted.TLabel").pack(anchor="w", pady=(0, 22))
         buttons = ttk.Frame(outer)
         buttons.pack(fill="x", pady=(0, 20))
-        self.play_button = ttk.Button(buttons, text="▶  ИГРАТЬ", command=self.play, style="Accent.TButton")
+        self.play_button = ttk.Button(
+            buttons,
+            text="⬇  СКАЧАТЬ ИГРУ" if self.install_mode else "▶  ИГРАТЬ",
+            command=self.update if self.install_mode else self.play,
+            state="disabled" if self.install_mode else "normal",
+            style="Accent.TButton")
         self.play_button.pack(side="left", padx=(0, 8))
         self.check_button = ttk.Button(buttons, text="ПРОВЕРИТЬ ОБНОВЛЕНИЯ", command=self.check)
         self.check_button.pack(side="left", padx=8)
@@ -166,8 +195,8 @@ class Launcher:
                 self.log("Previous update status file is invalid.")
         missing = inspect_package(self.root_dir)
         if missing:
-            self.set_status("ПАКЕТ НЕПОЛНЫЙ")
-            self.set_detail("Не найдены обязательные файлы: " + ", ".join(missing))
+            self.set_status("ИГРА НЕ УСТАНОВЛЕНА")
+            self.set_detail("После проверки можно скачать игру целиком. Папка установки: " + str(self.root_dir))
         self.root.after(500, self.check)
         self.root.after(1000, self.poll_game)
         write_health(self.root_dir, "launcher_ready")
@@ -212,6 +241,8 @@ class Launcher:
         self.checking = True
         self.check_button.configure(state="disabled")
         self.update_button.configure(state="disabled")
+        if self.install_mode:
+            self.play_button.configure(state="disabled")
         self.set_status("Проверяю GitHub и SHA-256 файлов…")
         self.set_detail("Сверяю стабильный релиз и каждый распространяемый файл.")
         self.async_job(lambda: check_updates(self.root_dir), self.checked)
@@ -220,13 +251,34 @@ class Launcher:
         self.checking = False
         self.check_button.configure(state="normal")
         if error:
+            self.install_mode = bool(inspect_package(self.root_dir))
+            if self.install_mode:
+                self.play_button.configure(text="⬇  СКАЧАТЬ ИГРУ", command=self.update, state="disabled")
+            else:
+                self.play_button.configure(text="▶  ИГРАТЬ", command=self.play, state="normal")
+            self.update_button.configure(state="disabled")
             self.set_status("НЕ УДАЛОСЬ ПРОВЕРИТЬ")
             self.set_detail("Игра не изменена. Проверь интернет и повтори проверку. " + error)
             write_health(self.root_dir, "update_check_failed")
             return
         self.manifest, self.changed = result
         self.update_tag = self.manifest["tag"]
+        self.install_mode = bool(inspect_package(self.root_dir))
         self.build.set(f"Установлена сборка: {build_number(self.root_dir)}   ·   Последняя: {self.manifest['build']}")
+        if self.install_mode:
+            self.play_button.configure(text="⬇  СКАЧАТЬ ИГРУ", command=self.update,
+                                       state="normal" if self.changed else "disabled")
+            self.update_button.configure(state="disabled")
+            if self.changed:
+                self.set_status("ГОТОВО К УСТАНОВКЕ")
+                self.set_detail(f"Сборка {self.update_tag} будет скачана и установлена в: {self.root_dir}")
+                self.log(f"First install available: {self.update_tag}; files={len(self.changed)}")
+                write_health(self.root_dir, "install_available")
+            else:
+                self.set_status("ПАКЕТ НЕПОЛНЫЙ")
+                self.set_detail("Манифест не содержит файлов для восстановления. Повтори проверку позже.")
+            return
+        self.play_button.configure(text="▶  ИГРАТЬ", command=self.play, state="normal")
         if self.changed:
             self.set_status("ДОСТУПНО ОБНОВЛЕНИЕ")
             self.set_detail(f"Нужно обновить файлов: {len(self.changed)} — " + ", ".join(self.changed[:5]))
@@ -256,10 +308,15 @@ class Launcher:
                 helper = Path(tempfile.mkdtemp(prefix="dvor-launcher-")) / "DvorUpdater.exe"
                 download_file(self.update_tag, item, helper)
             self.log("Starting verified updater helper.")
-            subprocess.Popen([str(helper), "--root", str(self.root_dir), "--pid", str(os.getpid()),
-                              "--tag", self.update_tag], cwd=str(self.root_dir), close_fds=True)
-            self.set_status("ОБНОВЛЕНИЕ ЗАПУЩЕНО")
-            self.set_detail("Проверенный обновлятор заменит только изменённые файлы и перезапустит игру.")
+            command = updater_command(helper, self.root_dir, os.getpid(), self.update_tag,
+                                      install=self.install_mode)
+            subprocess.Popen(command, cwd=str(self.root_dir), close_fds=True)
+            if self.install_mode:
+                self.set_status("СКАЧИВАЮ И УСТАНАВЛИВАЮ ИГРУ")
+                self.set_detail("Загружаю полную сборку. Каждый файл проверяется по SHA-256. После установки откроется новый лаунчер.")
+            else:
+                self.set_status("ОБНОВЛЕНИЕ ЗАПУЩЕНО")
+                self.set_detail("Проверенный обновлятор заменит только изменённые файлы и перезапустит игру.")
             write_health(self.root_dir, "updater_handoff")
             self.root.after(500, self.root.destroy)
         except Exception as exc:
@@ -397,6 +454,8 @@ def main():
     if os.name != "nt":
         _console_report("DVOR Launcher is intended for Windows.")
         return 2
+    root = resolve_install_root(root)
+    root.mkdir(parents=True, exist_ok=True)
     Launcher(root).run()
     return 0
 

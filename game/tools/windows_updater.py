@@ -221,6 +221,15 @@ def install(stage, root, backup):
         raise
 
 
+def validate_game_directory(root: Path, install: bool = False):
+    """Validate an existing game root, or allow an empty root for first install."""
+    for name in ("Dvor.exe", "Dvor.pck"):
+        target = root / name
+        safe_target(target, root)
+        if not install and not target.is_file():
+            raise ValueError("Invalid game directory")
+
+
 def wait_game(pid):
     from ctypes import wintypes
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -256,7 +265,13 @@ def write_update_status(root, status, tag="", detail=""):
 def launch(root):
     launcher = root / "DvorLauncher.exe"
     executable = launcher if launcher.is_file() else root / "Dvor.exe"
-    subprocess.Popen([str(executable)], cwd=str(root), close_fds=True)
+    if not executable.is_file():
+        return False
+    try:
+        subprocess.Popen([str(executable)], cwd=str(root), close_fds=True)
+        return True
+    except OSError:
+        return False
 
 
 def main():
@@ -264,12 +279,11 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--tag", required=True)
+    parser.add_argument("--install", action="store_true",
+                        help="Install the verified game package into an empty directory.")
     args = parser.parse_args()
     root = args.root.resolve(strict=True)
-    for name in ("Dvor.exe", "Dvor.pck"):
-        safe_target(root / name)
-        if not (root / name).is_file():
-            raise ValueError("Invalid game directory")
+    validate_game_directory(root, install=args.install)
     build_path = root / "build_number.txt"
     safe_target(build_path)
     try:
@@ -294,8 +308,9 @@ def main():
         stage.mkdir()
         backup.mkdir()
         try:
-            write_update_status(root, "started", args.tag, "Checking release manifest and file hashes")
-            print("Checking verified DVOR files...", flush=True)
+            detail = "Preparing first installation" if args.install else "Checking release manifest and file hashes"
+            write_update_status(root, "started", args.tag, detail)
+            print("Installing verified DVOR game package..." if args.install else "Checking verified DVOR files...", flush=True)
             manifest = release_info(args.tag, current)
             changed = stage_files(manifest, root, stage)
             if changed:
@@ -314,7 +329,11 @@ def main():
         shutil.rmtree(work, ignore_errors=True)
         print("Update complete.", flush=True)
         write_update_status(root, "success", args.tag, "All changed files passed SHA-256 verification and were installed.")
-        launch(root)
+        if not launch(root):
+            detail = "Files installed, but the game launcher could not be started."
+            write_update_status(root, "failed", args.tag, detail)
+            ctypes.windll.user32.MessageBoxW(0, detail, "DVOR Update", 0x10)
+            return 1
     return 0
 
 

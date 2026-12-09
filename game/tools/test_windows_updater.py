@@ -57,6 +57,15 @@ class UpdaterTest(unittest.TestCase):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(self.payloads[item["name"]])
 
+    def test_empty_directory_is_allowed_only_for_first_install(self):
+        with self.assertRaises(ValueError):
+            updater.validate_game_directory(self.root)
+        updater.validate_game_directory(self.root, install=True)
+        (self.root / "Dvor.exe").write_bytes(b"existing")
+        (self.root / "Dvor.pck").write_bytes(b"existing")
+        updater.validate_game_directory(self.root)
+        updater.validate_game_directory(self.root, install=True)
+
     def test_only_changed_files_are_downloaded(self):
         for name, value in self.payloads.items():
             if name.startswith("online/"):

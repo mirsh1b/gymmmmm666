@@ -15,6 +15,37 @@ class LauncherTests(unittest.TestCase):
                 (root / name).write_bytes(b"ok")
             self.assertEqual(launcher.inspect_package(root), [])
 
+    def test_standalone_launcher_uses_writable_user_install_directory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            downloads = base / "Downloads"
+            downloads.mkdir()
+            (downloads / "DvorLauncher.exe").write_bytes(b"launcher")
+            app_data = base / "AppData" / "Local"
+            result = launcher.resolve_install_root(downloads, local_app_data=app_data)
+            self.assertEqual(result, app_data / "DVOR")
+            self.assertFalse((downloads / "Dvor.exe").exists())
+
+    def test_partial_existing_game_is_repaired_in_place(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Dvor.pck").write_bytes(b"partial install")
+            self.assertEqual(launcher.resolve_install_root(root, local_app_data=root / "AppData"), root.resolve())
+
+    def test_complete_existing_game_stays_in_its_current_directory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in launcher.REQUIRED:
+                (root / name).write_bytes(b"valid")
+            self.assertEqual(launcher.resolve_install_root(root, local_app_data=root / "AppData"), root.resolve())
+
+    def test_updater_command_enables_first_install_mode(self):
+        command = launcher.updater_command(Path("DvorUpdater.exe"), Path("C:/Games/DVOR"), 123, "release-tag", install=True)
+        self.assertEqual(command[-1], "--install")
+        self.assertIn("--root", command)
+        regular = launcher.updater_command(Path("DvorUpdater.exe"), Path("C:/Games/DVOR"), 123, "release-tag")
+        self.assertNotIn("--install", regular)
+
     def test_self_test_accepts_complete_package(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
