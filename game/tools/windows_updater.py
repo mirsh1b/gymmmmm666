@@ -3,6 +3,7 @@ import argparse
 import concurrent.futures
 import ctypes
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -209,7 +210,7 @@ def download_file(tag, item, target, progress=None, retries=3):
                 progress(size)
             _write_progress("\n")
             return
-        except (OSError, TimeoutError, ValueError) as exc:
+        except (OSError, TimeoutError, ValueError, http.client.HTTPException) as exc:
             last_error = exc
             if isinstance(exc, ValueError) and "Download exceeds expected size" in str(exc):
                 part.unlink(missing_ok=True)
@@ -323,6 +324,7 @@ def install(stage, root, backup):
         raise ValueError("Unexpected or empty staged update")
     entries = []
     for name in names:
+        safe_target(stage / name, stage)
         target = root / name
         safe_target(target, root)
         entries.append({"name": name, "had_original": target.exists()})
@@ -500,8 +502,8 @@ def write_update_status(root, status, tag="", detail="", **extra):
 
 
 def launch(root):
-    launcher = root / "DvorLauncher.exe"
-    executable = launcher if launcher.is_file() else root / "Dvor.exe"
+    # Never start the game as a fallback for a failed launcher update.
+    executable = root / "DvorLauncher.exe"
     if not executable.is_file():
         return False
     try:
