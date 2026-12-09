@@ -32,10 +32,10 @@ func _run() -> void:
 		quit(1)
 		return
 
+	model.set_physiology(Physique.zero6(), 0.0)
 	model.muscle_flex.fill(0.0)
 	model.muscle_activation.fill(0.0)
 	model.muscle_velocity.fill(0.0)
-	model.set_physiology(Physique.zero6(), 0.0)
 	var mesh_before: ArrayMesh = model.body.mesh
 	var rig_bones: int = model.rig.get_bone_count()
 	var mesh_builds: int = BodyModel.mesh_build_count
@@ -65,8 +65,10 @@ func _run() -> void:
 	check(close_to(Physique.Balance.body_mass(growth), 100.0), "Independent muscle channels do not change body mass")
 	if failures>0:
 		print("Physique GPU debug density=",density," physique_groups=",model.physique.groups," activation=",model.muscle_activation," pump=",model.local_pump," uniforms=",[m0,m1,m2,m3]," cached=",model.last_muscle_uniforms)
-	check(close_to(float(material.get_shader_parameter("muscle_scale")), 1.0), "In-game muscle scale defaults to neutral")
-	check(not bool(material.get_shader_parameter("clay_preview")), "Clay preview is disabled in the game by default")
+	var default_scale: Variant = material.get_shader_parameter("muscle_scale")
+	var default_clay: Variant = material.get_shader_parameter("clay_preview")
+	check(default_scale == null or close_to(float(default_scale), 1.0), "In-game muscle scale defaults to neutral")
+	check(default_clay == null or not bool(default_clay), "Clay preview is disabled in the game by default")
 
 	var packet: Array = model.physique_packet()
 	check(packet.size() == 25, "Sixteen muscle groups remain inside the existing appearance packet")

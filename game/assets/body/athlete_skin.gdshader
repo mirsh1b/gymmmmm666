@@ -717,8 +717,7 @@ void fragment() {
 	}
 	// Neutral clay is enabled only by the render-only anatomy preview.
 	if (clay_preview) {
-		float clay_luma=dot(ALBEDO,vec3(0.2126,0.7152,0.0722));
-		ALBEDO=vec3(clay_luma*0.82+0.12);
+		ALBEDO=vec3(0.58);
 		ROUGHNESS=0.78;
 		SPECULAR=0.22;
 		CLEARCOAT=0.0;
