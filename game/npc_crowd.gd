@@ -26,6 +26,7 @@ var traffic: Array[Vector3] = []
 var player_notice: Dictionary = {}
 const Layout = preload("res://station_layout.gd")
 const Remote = preload("res://remote_athlete.gd")
+const CharacterCollision=preload("res://character_collision.gd")
 const AthleteWalkStyle = preload("res://walk_style.gd")
 const AthleteRunStyle = preload("res://run_style.gd")
 const DistrictPopulation = preload("res://district_population.gd")
@@ -374,7 +375,7 @@ func restore_checkpoint(value: Array) -> void:
 				a.speed=0.0
 
 func init_social(a: Dictionary,i: int) -> void:
-	var defaults: Dictionary={"visit_left":95.0+float((i*37)%101),"social_kind":"","social_time":0.0,"social_duration":0.0,"social_target":-1,"seat":-1,"speech":"","speech_left":0.0,"invite_left":45.0+float(i)*12.0,"rest_count":0,"away":false,"social_next":"","social_cooldown":0.0}
+	var defaults: Dictionary={"visit_left":95.0+float((i*37)%101),"social_kind":"","social_time":0.0,"social_duration":0.0,"social_target":-1,"seat":-1,"speech":"","speech_left":0.0,"invite_left":45.0+float(i)*12.0,"rest_count":0,"away":false,"social_next":"","social_cooldown":0.0,"collision_fall":-1.0,"collision_direction":[0.0,0.0,0.0],"collision_heavy":false,"collision_cooldown":0.0}
 	for key in defaults:
 		if not a.has(key):
 			a[key]=defaults[key]
@@ -531,8 +532,59 @@ func say(i: int,words: String,duration: float=4.5) -> void:
 	agents[i].speech=words
 	agents[i].speech_left=duration
 
+func resolve_character_collision(role: String,point: Vector3,id: int,attacker_mass: float,speed: float) -> void:
+	if id<0 or id>=agents.size() or id>=profiles.size() or not point.is_finite():
+		return
+	if not is_finite(attacker_mass) or not is_finite(speed) or speed<CharacterCollision.MIN_IMPACT_SPEED:
+		return
+	var a: Dictionary=agents[id]
+	var phase:=str(a.get("phase",""))
+	if bool(a.get("away",false)) or talk_busy(id) or bool(a.get("gang_fighting",false)) or bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0:
+		return
+	if phase in ["mount","train","exit","failed","fall"] or float(a.get("collision_fall",-1.0))>=0.0 or float(a.get("collision_cooldown",0.0))>0.0:
+		return
+	var target_position: Vector3=Vector3(a.pos)
+	if point.distance_to(target_position)>2.0:
+		return
+	var attacker_power: float=35.0
+	if is_instance_valid(owner_game):
+		if role==role_key():
+			attacker_power=float(owner_game.explosive_power)
+		elif online and is_instance_valid(owner_game.online_connection):
+			var remote_motion: Dictionary=owner_game.online_connection.player_motion.get(role,{})
+			var profile: Variant=remote_motion.get("profile",{})
+			if profile is Dictionary:
+				attacker_power=float(profile.get("power",35.0))
+	var defender: Dictionary=profiles[id]
+	var result: Dictionary=CharacterCollision.resolve(attacker_mass,attacker_power,Train.mass(defender),float(defender.get("power",35.0)),speed,1.0)
+	a.collision_cooldown=2.0
+	if str(result.get("result","block"))!="defender_falls":
+		return
+	var direction:=target_position-point
+	direction.y=0.0
+	if direction.length_squared()<0.0001:
+		direction=Vector3.FORWARD.rotated(Vector3.UP,float(a.yaw))
+	direction=direction.normalized()
+	a.phase="rest"
+	a.station=-1
+	a.path=[]
+	a.social_kind=""
+	a.social_target=-1
+	a.speech=""
+	a.speech_left=0.0
+	a.speed=0.0
+	a.air=-1.0
+	a.blend=0.0
+	a.timer=4.0
+	a.collision_fall=0.0
+	a.collision_direction=[direction.x,0.0,direction.z]
+	a.collision_heavy=bool(result.get("heavy",false))
+
 func event_for(role: String,kind: String,point: Vector3,id: int=-1,ex: int=0,kg: float=0.0,grip: int=0,value: float=0.0) -> void:
 	if not authority:
+		return
+	if kind=="collision":
+		resolve_character_collision(role,point,id,kg,value)
 		return
 	if kind.begins_with("gang_"):
 		var reply:=Gangs.action(self,role,kind,id,point)
@@ -1672,6 +1724,16 @@ func simulate(dt: float, humans: Array) -> void:
 		var a: Dictionary = agents[i]
 		var p: Dictionary = profiles[i]
 		if bool(a.get("gang_fighting",false)):
+			continue
+		if float(a.get("collision_cooldown",0.0))>0.0:
+			a.collision_cooldown=maxf(0.0,float(a.collision_cooldown)-dt)
+		if float(a.get("collision_fall",-1.0))>=0.0:
+			a.collision_fall+=dt
+			if float(a.collision_fall)>=1.90:
+				a.collision_fall=-1.0
+				a.collision_direction=[0.0,0.0,0.0]
+				a.collision_heavy=false
+				a.timer=maxf(float(a.timer),2.0)
 			continue
 		if float(a.get("conflict_cooldown",0.0))>0.0:
 			a.conflict_cooldown=maxf(0.0,float(a.conflict_cooldown)-dt)
