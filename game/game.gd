@@ -193,6 +193,8 @@ var record_popup_time := 0.0
 var set_quality_sum := 0.0
 var set_quality_units := 0.0
 var mastery: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var mastery_work_seconds: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var pending_mastery_seconds := 0.0
 var mastered: Array = [false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]
 var station := -1
 var station_id := -1
@@ -476,10 +478,17 @@ func skill_ratio() -> float:
 	return Balance.mastery_ratio(float(mastery[exercise]))
 
 func credit_mastery() -> void:
-	mastery[exercise] = minf(100.0, float(mastery[exercise]) + Balance.mastery_gain(exercise))
+	var work_seconds: float = maxf(0.0, pending_mastery_seconds)
+	pending_mastery_seconds = 0.0
+	if exercise < 0 or exercise >= Balance.EXERCISE_COUNT or work_seconds <= 0.0:
+		return
+	mastery_work_seconds[exercise] = minf(Balance.MASTERY_FULL_SECONDS, float(mastery_work_seconds[exercise]) + work_seconds)
+	mastery[exercise] = Balance.mastery_gain(exercise, float(mastery_work_seconds[exercise]))
 
 func consume(delta: float, w: Array, factor: float, productive: bool = false) -> void:
 	Physique.charge(local_pump,w,maxf(0.0,factor*delta))
+	if productive:
+		pending_mastery_seconds += maxf(delta, 0.0)
 	for i in range(6):
 		var load := float(w[i]) * factor * delta
 		work[i] += load
@@ -528,6 +537,7 @@ func discard_pending() -> void:
 	pending_growth.fill(0.0)
 	pending_grip = 0.0
 	pending_power = 0.0
+	pending_mastery_seconds = 0.0
 
 func decay_training_dose(dt: float) -> void:
 	for i in range(6):
@@ -538,8 +548,8 @@ func decay_training_dose(dt: float) -> void:
 func credit_hold() -> void:
 	# Two continuous valid seconds are needed before any static stimulus.
 	if hold_time - credited_hold >= 2.0:
-		credit_work(1.6)
 		credit_mastery()
+		credit_work(1.6)
 		credited_hold = hold_time
 
 func control_attempt(w: Array, useful: bool) -> bool:
@@ -1367,8 +1377,8 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 				if sway <= 0.84:
 					reps += 1
 					record_clean_rep()
-					credit_work(3.2)
 					credit_mastery()
+					credit_work(3.2)
 					update_record(float(reps))
 				else:
 					discard_pending()
@@ -1394,8 +1404,8 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 				if technique >= 0.80 and sway <= 0.84:
 					reps += 1
 					record_clean_rep()
-					credit_work(3.2)
 					credit_mastery()
+					credit_work(3.2)
 					update_record(float(reps))
 					message = "Чистый повтор!"
 				else:
@@ -1809,7 +1819,7 @@ func save_game() -> bool:
 		clean_name="Игрок %02d" % (slot_index+1)
 	nickname=clean_name
 	physique=Physique.clean(physique,growth)
-	var snapshot := {"nickname":nickname,"physique":physique,"height_cm":height_cm,"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 10, "hairstyle": hairstyle, "outfit": outfit, "walk_style":walk_style_id,"run_style":run_style_id, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue, "fight_league": fight_league.snapshot(),"economy":economy.snapshot(),"face_damage":face_damage.duplicate()}
+	var snapshot := {"nickname":nickname,"physique":physique,"height_cm":height_cm,"strength": strength, "endurance": endurance, "fatigue": fatigue, "records": records, "record_details": record_details, "progress_history": progress_history, "record_history": record_history, "mastered": mastered, "mastery": mastery, "mastery_work_seconds": mastery_work_seconds, "training": total_training, "growth": growth, "bench_weight": bench_weight, "bench_plates": bench_stack, "version": 11, "hairstyle": hairstyle, "outfit": outfit, "walk_style":walk_style_id,"run_style":run_style_id, "recent_dose": recent_dose, "recent_grip": recent_grip, "recent_power": recent_power, "deaths": deaths, "grip_strength": grip_strength, "grip_endurance": grip_endurance, "grip_fatigue": grip_fatigue, "explosive_power": explosive_power, "power_fatigue": power_fatigue, "fight_league": fight_league.snapshot(),"economy":economy.snapshot(),"face_damage":face_damage.duplicate()}
 	var err := save_store.write_slot(slot_index, snapshot)
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
@@ -1871,6 +1881,18 @@ func load_game() -> void:
 				var value: Variant = saved_mastery[i]
 				if (value is int or value is float) and is_finite(float(value)):
 					mastery[i] = clampf(float(value), 0.0, 100.0)
+		var saved_mastery_time: Variant = data.get("mastery_work_seconds", [])
+		if saved_mastery_time is Array and saved_mastery_time.size() == Balance.EXERCISE_COUNT:
+			for i in range(Balance.EXERCISE_COUNT):
+				var value: Variant = saved_mastery_time[i]
+				if (value is int or value is float) and is_finite(float(value)):
+					mastery_work_seconds[i] = clampf(float(value), 0.0, Balance.MASTERY_FULL_SECONDS)
+				mastery[i] = Balance.mastery_gain(i, float(mastery_work_seconds[i]))
+		else:
+			# Version 10 and older stored mastery as rep/hold counters, not time.
+			for i in range(Balance.EXERCISE_COUNT):
+				mastery_work_seconds[i] = Balance.legacy_mastery_seconds(i, float(mastery[i]))
+				mastery[i] = Balance.mastery_gain(i, float(mastery_work_seconds[i]))
 		if not data.has("growth"):
 			for i in range(6):
 				growth[i] = clampf((float(strength[i]) - 30.0) / 110.0, 0.0, 1.0)
@@ -3296,11 +3318,12 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 	if trick_phase == 0:
 		if effort:
 			var power_drive := WorkoutPerformance.power_factor(explosive_power, local_power_fatigue(w))
+			var was_charging := trick_power < 1.0
 			trick_power = minf(1.0, trick_power + dt * 0.55 * power_drive)
 			power_work(dt, capacity(w) / maxf(demand(), 1.0), power_drive)
 			height = absf(sin(trick_power * PI * 2.0)) * 0.7
 			sway = sin(trick_power * PI * 2.0)
-			consume(dt, w, 0.85, true)
+			consume(dt, w, 0.85, was_charging)
 			message = "Shift — отпусти перекладину!" if trick_power >= 0.72 else "Набери раскачку…"
 		if tap:
 			var ratio := capacity(w) / demand()
@@ -3316,6 +3339,7 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 				message = "Поймай перекладину вторым Shift!"
 		return
 	trick_time += dt
+	pending_mastery_seconds += maxf(dt, 0.0)
 	var p := trick_time / trick_duration()
 	if tap:
 		if p >= 0.79 and p <= 1.04 and capacity(w) / demand() >= 0.80 and WorkoutPerformance.grip_ratio(grip_strength, minf(100.0, grip_fatigue + 5.0), (body_mass() + mass) * 1.38) >= 1.0:
@@ -3325,8 +3349,8 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 			sway = 0.0
 			reps += 1
 			record_clean_rep()
-			credit_work(3.2)
 			credit_mastery()
+			credit_work(3.2)
 			update_record(float(reps))
 			athlete.rotation.y = PI if exercise == 7 else 0.0
 			message = "Чистый захват!"

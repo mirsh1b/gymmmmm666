@@ -66,12 +66,30 @@ const FRONT_VARIANTS = [10, 11, 12, 13, 4]
 const FLOOR_STATICS = [14, 15, 16]
 const STATICS = [3, 4, 10, 11, 12, 13, 14, 15, 16, 20]
 
-# Exercise-specific skill: 100 clean reps, 200 seconds of holds, or 20 tricks.
-static func mastery_gain(exercise: int) -> float:
-	return 5.0 if exercise in [7, 8] else 1.0
+# Full mastery takes five hours of valid, productive work on each exercise.
+# Rest, failed reps, incomplete holds and idle time are not included.
+const MASTERY_FULL_SECONDS = 18000.0
+const LEGACY_REP_SECONDS = 2.5
+const LEGACY_HOLD_SECONDS = 2.0
+const LEGACY_TRICK_SECONDS = 2.4
+
+static func mastery_gain(exercise: int, productive_seconds: float) -> float:
+	if exercise < 0 or exercise >= EXERCISE_COUNT:
+		return 0.0
+	return clampf(maxf(productive_seconds, 0.0) / MASTERY_FULL_SECONDS * 100.0, 0.0, 100.0)
 
 static func mastery_ratio(points: float) -> float:
 	return clampf(points / 100.0, 0.0, 1.0)
+
+# Old saves counted reps, tricks and hold chunks. Convert their progress to
+# a conservative estimate of the productive time already earned.
+static func legacy_mastery_seconds(exercise: int, legacy_points: float) -> float:
+	var points := clampf(legacy_points, 0.0, 100.0)
+	if exercise in [7, 8]:
+		return points / 5.0 * LEGACY_TRICK_SECONDS
+	if exercise in STATICS or exercise == 9:
+		return points * LEGACY_HOLD_SECONDS
+	return points * LEGACY_REP_SECONDS
 
 static func max_weight(exercise: int) -> float:
 	match exercise:
