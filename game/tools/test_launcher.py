@@ -61,6 +61,22 @@ class LauncherTests(unittest.TestCase):
             with patch.object(launcher.sys, "stdout", None):
                 self.assertEqual(launcher.self_test(root), 0)
 
+    def test_clean_install_label_does_not_claim_build_zero_is_installed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.assertEqual(launcher.format_build_label(root, install=True), "Игра не установлена")
+            self.assertEqual(
+                launcher.format_build_label(root, latest_build=412, install=True),
+                "Игра не установлена   ·   Доступна сборка: 412")
+
+    def test_installed_build_label_shows_current_and_latest_versions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "build_number.txt").write_text("399", encoding="ascii")
+            self.assertEqual(
+                launcher.format_build_label(root, latest_build=412),
+                "Установленная сборка: 399   ·   Последняя: 412")
+
     def test_build_number_fails_safe(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
