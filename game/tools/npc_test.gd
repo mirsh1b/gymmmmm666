@@ -101,6 +101,25 @@ func _run() -> void:
 	check(Train.tick(fresh,hang,0.02)=="fall","Exhausted grip releases bar")
 	var crowd := Crowd.new()
 	crowd.become_authority([])
+	var collision_agent: Dictionary=crowd.agents[0]
+	collision_agent.pos=Vector3.ZERO
+	collision_agent.phase="rest"
+	collision_agent.away=false
+	collision_agent.arena_ring=-1
+	crowd.resolve_character_collision("solo",Vector3(0,0,-0.5),0,110.0,3.9)
+	check(float(collision_agent.collision_fall)==0.0,"Strong running collision starts an NPC ragdoll")
+	check(collision_agent.collision_direction is Array and collision_agent.collision_direction.size()==3,"NPC collision direction is checkpoint-safe")
+	for frame in range(120):
+		crowd.simulate(1.0/60.0,[])
+	check(float(collision_agent.collision_fall)<0.0 and collision_agent.phase=="rest","NPC gets up and returns to a safe idle state")
+	collision_agent.collision_cooldown=0.0
+	crowd.resolve_character_collision("solo",Vector3(0,0,-0.5),0,75.0,2.6)
+	check(float(collision_agent.collision_fall)<0.0,"A light shoulder bump does not knock an NPC down")
+	collision_agent.collision_cooldown=0.0
+	collision_agent.phase="train"
+	crowd.resolve_character_collision("solo",Vector3(0,0,-0.5),0,110.0,3.9)
+	check(float(collision_agent.collision_fall)<0.0,"Collision cannot interrupt an NPC exercise")
+	collision_agent.phase="rest"
 	var events=preload("res://district_events.gd")
 	var ev: Dictionary=events.state(crowd)
 	ev.kind="district"
