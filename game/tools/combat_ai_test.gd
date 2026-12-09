@@ -87,6 +87,24 @@ func _run() -> void:
 	check(ai.attacks==0,"no attacks outside reach")
 	ai.configure({"style":0},5)
 	check(ai.attacks==0 and ai.history.is_empty() and ai.seen.is_empty(),"round resets tactical memory")
+	# Regression: every personality must be able to close a real knockdown.
+	# The defender's landing/window state is authored exactly as Fighter expects.
+	for finish_style in range(5):
+		var finisher := Fighter.new()
+		var grounded := Fighter.new()
+		finisher.configure({})
+		grounded.configure({})
+		grounded.state=Fighter.DOWN
+		grounded.ko_landed=true
+		grounded.age=1.0
+		grounded.duration=Fighter.DOWN_TIME
+		var finisher_ai := AI.new()
+		finisher_ai.configure({"style":finish_style,"name":"Finish regression"},finish_style+101)
+		for attempt in range(240):
+			finisher_ai.step(DT,finisher,grounded,Vector3.ZERO,Vector3(0.72,0,0),Vector3.ZERO,2.27,0.72)
+			if finisher.state==Fighter.FINISH:
+				break
+		check(finisher.state==Fighter.FINISH,"all five AI styles can initiate a grounded finisher")
 	var roster := Train.create_roster()
 	roster.append_array(Population.make_profiles())
 	check(roster.size()==30 and Personalities.ROSTER.size()==30,"all thirty residents have profiles")
