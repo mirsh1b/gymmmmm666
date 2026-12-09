@@ -109,6 +109,7 @@ func _run() -> void:
 	check(net.arena_revision==9 and net.arena_slots[0].get("token")=="new","Claim reply applies full revision before older echoes")
 	var frame: Array=[]
 	frame.resize(19)
+	frame.fill(0)
 	var public_profile: Dictionary={"nickname":"Миша","height_cm":178,"role":"Игрок","style":0,"strength":[40,40,40,40,40,40],"endurance":[35,35,35,35,35,35],"growth":[0.2,0.2,0.2,0.2,0.2,0.2],"fatigue":[0,0,0,0,0,0],"grip":50,"grip_endurance":40,"grip_fatigue":0,"power":45,"power_fatigue":0,"deaths":0,"mastery":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
 	net.handle_packet({"type":"state","role":"guest","revision":10,"state":frame,"motion":{"profile":public_profile},"rack_revision":4,"racks":[[5],[15],[15]]})
 	check(str(net.player_motion.get("guest",{}).get("profile",{}).get("nickname",""))=="Миша", "Public player nickname and stats arrive with the world state")
