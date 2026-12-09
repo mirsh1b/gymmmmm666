@@ -177,6 +177,27 @@ func _run() -> void:
 	var far_pose:=Pose.targets(fighter,0.0,0.0)
 	Pose.aim_strike(far_pose,fighter,Vector3(0,1.5,-100))
 	check(Vector3(far_pose.hands[0]).distance_to(original)<=0.1601,"Visual reach adjustment bounded")
+	# The fixed target correction must preserve the authored fist motion at
+	# contact, rather than pinning the palm in space and cancelling impact.
+	for move in [[F.QUICK,-1],[F.QUICK,1],[F.HEAVY,1]]:
+		fighter.configure({})
+		fighter.begin(int(move[0]))
+		fighter.side=int(move[1])
+		var arm: int=0 if fighter.state==F.QUICK and fighter.side<0 else 1
+		fighter.age=fighter.contact
+		var peak:=Pose.targets(fighter,0.0,0.0)
+		var aim: Vector3=peak.hands[arm]+Vector3(0.03,0.02,0.02)
+		fighter.age=fighter.contact-0.007
+		var pre:=Pose.targets(fighter,0.0,0.0)
+		fighter.age=fighter.contact+0.007
+		var post:=Pose.targets(fighter,0.0,0.0)
+		var uncorrected: float=Vector3(pre.hands[arm]).distance_to(Vector3(post.hands[arm]))
+		fighter.age=fighter.contact-0.007
+		Pose.aim_strike(pre,fighter,aim)
+		fighter.age=fighter.contact+0.007
+		Pose.aim_strike(post,fighter,aim)
+		var corrected: float=Vector3(pre.hands[arm]).distance_to(Vector3(post.hands[arm]))
+		check(corrected>=uncorrected*0.65,"Aimed fist preserves contact-phase velocity")
 	fighter.configure({})
 	for frame in range(120):
 		var movement:=Vector3.RIGHT if frame<60 else Vector3.LEFT

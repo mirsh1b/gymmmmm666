@@ -41,6 +41,10 @@ func attempt(shape: Array,target_shape: Array,distance: float,action: int,side: 
 	attacker.begin(action)
 	attacker.side=side
 	var result: Dictionary={}
+	var minimum_gap: float=INF
+	var closest_time: float=0.0
+	var max_speed: float=0.0
+	var arm: int=0 if action==F.QUICK and side<0 else 1
 	for frame in range(ceili(attacker.duration/dt)+2):
 		var a:=C.snapshot(actor,false)
 		var b:=C.snapshot(other,guard)
@@ -48,13 +52,25 @@ func attempt(shape: Array,target_shape: Array,distance: float,action: int,side: 
 		attacker.tick(dt)
 		var aim: Vector3=actor.to_local(other.to_global(Vector3(other.last_pose.shoulder).lerp(Vector3(other.last_pose.head),0.50)+Vector3(0,0,-0.10)))
 		Pose.pose(actor,attacker,shape,0.0,0.0,dt,1.0,0.0,aim)
-		var hits:=C.contacts(info,a,C.snapshot(actor,false),b,C.snapshot(other,guard),dt)
+		var current:=C.snapshot(actor,false)
+		var window:=C.active_window(action,attacker.contact,attacker.duration,dt)
+		if attacker.age>=window.x-dt and attacker.age<=window.y+dt:
+			var p: Vector3=current.fists[arm]
+			max_speed=maxf(max_speed,p.distance_to(Vector3(a.fists[arm]))/dt)
+			for volume in b.shapes:
+				var gap: float=p.distance_to(C.closest(p,volume.a,volume.b))-float(volume.r)-float(current.fist_radius)
+				if gap<minimum_gap:
+					minimum_gap=gap
+					closest_time=attacker.age
+		var hits:=C.contacts(info,a,current,b,C.snapshot(other,guard),dt)
 		if not hits.is_empty():
 			result=hits[0]
 			check(Vector3(result.point).is_finite(),"Finite collision point")
 			check(float(result.t)>=0.0 and float(result.t)<=1.0,"Bounded collision time")
 			check(int(result.side)==(0 if action==F.QUICK and side<0 else 1),"Correct striking arm")
 			break
+	if result.is_empty() and distance<1.0:
+		print("MISSED CONTACT ex=",action," arm=",side," shape=",shape[0]," dt=",dt," gap=",minimum_gap," age=",closest_time," max_speed=",max_speed)
 	return result
 
 func _run() -> void:

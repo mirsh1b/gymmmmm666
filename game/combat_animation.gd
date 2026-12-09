@@ -364,7 +364,12 @@ static func aim_strike(p: Dictionary,fighter,target: Vector3) -> void:
 	var arm:=0 if fighter.state==Fighter.QUICK and fighter.side<0 else 1
 	var fist: Vector3=p.hands[arm]
 	var aim_limit: float=0.24 if fighter.state==Fighter.HEAVY else 0.16
-	var adjustment: Vector3=(target-fist).limit_length(aim_limit)*w
+	var clip: Array=clip_for(fighter)
+	# Aim the impact key, not every instantaneous hand position. A full
+	# blend to a stationary target erased fist velocity exactly at impact,
+	# so the continuous collision solver rejected otherwise reachable hits.
+	var impact_reference: Vector3=fist+track(clip,0.45,4)-track(clip,t,4)
+	var adjustment: Vector3=(target-impact_reference).limit_length(aim_limit)*w
 	p.hands[arm]=fist+adjustment
 	var direction: Vector3=(target-Vector3(p.shoulder)).normalized()
 	if direction.length_squared()>0.001:
