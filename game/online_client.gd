@@ -187,7 +187,7 @@ func apply_gang_treasury(data: Variant) -> void:
 	if not data is Dictionary:
 		return
 	var revision: Variant=data.get("revision",-1)
-	if not (revision is int or revision is float) or not is_finite(float(revision)) or float(revision)<float(gang_treasury.get("revision",-1)):
+	if not (revision is int or revision is float) or not is_finite(float(revision)) or float(revision)<=float(gang_treasury.get("revision",-1)):
 		return
 	var balances: Variant=data.get("balances",[])
 	var bonus: Variant=data.get("influence_bonus",[])
