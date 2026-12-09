@@ -10,6 +10,7 @@ const Knockout = preload("res://combat_knockout.gd")
 const Ragdoll = preload("res://combat_ragdoll.gd")
 const Contact = preload("res://combat_contact.gd")
 const FightFX = preload("res://combat_fx.gd")
+const BodyModel = preload("res://body_model.gd")
 const FightAudio = preload("res://combat_audio.gd")
 const FightCamera = preload("res://combat_camera.gd")
 const HUD = preload("res://combat_hud.gd")
@@ -63,6 +64,19 @@ func setup(owner_game: Node) -> void:
 	add_child(fight_camera)
 	fight_camera.setup(game)
 	rng.randomize()
+
+func sync_blood_preference() -> void:
+	blood_enabled = BodyModel.preferred_blood_visible
+	if is_instance_valid(effects):
+		effects.set_blood(blood_enabled)
+
+func set_blood_preference(value: bool) -> void:
+	blood_enabled = value
+	BodyModel.preferred_blood_visible = value
+	if is_inside_tree():
+		get_tree().call_group("body_visuals","set_injury_blood_visible",value)
+	if is_instance_valid(effects):
+		effects.set_blood(value)
 
 func roster() -> Array:
 	if is_instance_valid(game.online_connection):
@@ -205,6 +219,7 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	opponent.walk(0.0,0.0,enemy_profile.growth)
 	CombatPose.pose(game.athlete,player,game.growth,0.0,0.0,1.0/60.0,1.0,0.0)
 	CombatPose.pose(opponent,enemy,enemy_profile.growth,0.0,0.0,1.0/60.0,1.0,0.0)
+	sync_blood_preference()
 	effects = FightFX.new()
 	game.add_child(effects)
 	effects.enabled = blood_enabled
@@ -321,10 +336,7 @@ func handle_input(event: InputEvent) -> bool:
 				note = "Отдача камеры: " + ("вкл." if fight_camera.shake_enabled else "выкл.")
 				note_time = 1.4
 			elif event.physical_keycode==KEY_F4:
-				blood_enabled = not blood_enabled
-				get_tree().call_group("body_visuals","set_injury_blood_visible",blood_enabled)
-				if is_instance_valid(effects):
-					effects.set_blood(blood_enabled)
+				set_blood_preference(not BodyModel.preferred_blood_visible)
 				note = "Кровь: " + ("вкл." if blood_enabled else "выкл.")
 				note_time = 1.4
 			elif result.is_empty() and requested==Fighter.IDLE:
