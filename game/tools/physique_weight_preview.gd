@@ -64,6 +64,10 @@ func _capture(label_text: String) -> Image:
 	await RenderingServer.frame_post_draw
 	var frame: Image = root.get_texture().get_image()
 	_check(frame != null and not frame.is_empty(), "Empty render: " + label_text)
+	# Forward+ captures may be RGBA16F while the contact sheet is RGBA8.
+	# Convert before blitting; Image.blit_rect requires identical formats.
+	if frame != null and not frame.is_empty():
+		frame.convert(Image.FORMAT_RGBA8)
 	return frame
 
 func _new_sheet(columns: int) -> Image:
