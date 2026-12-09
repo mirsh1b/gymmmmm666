@@ -89,7 +89,7 @@ func _set_view(index: int) -> void:
 
 func _capture(label_text: String) -> Image:
 	header_label.text = label_text
-	for frame_index in range(7):
+	for frame_index in range(4):
 		await process_frame
 	await RenderingServer.frame_post_draw
 	var frame: Image = root.get_texture().get_image()
@@ -128,6 +128,21 @@ func _render_weight_sheets() -> void:
 			var frame := await _capture("%d КГ · БОДИБИЛДЕР V · %s" % [int(WEIGHTS[i]), VIEW_NAMES[view]])
 			_place(sheet, frame, i)
 		_save_sheet(sheet, "physique_weights_" + VIEW_SLUGS[view] + ".png")
+
+func _render_relief_comparison() -> void:
+	_set_view(0)
+	var growth := _growth_level(1.0)
+	await _set_growth(growth, 9.0, MAIN_PROFILE_GROUPS)
+	var sheet := _new_sheet(2)
+	var scales: Array = [1.0, PREVIEW_MUSCLE_SCALE]
+	for i in range(scales.size()):
+		for material_value in actor.anatomical_model.material_slots:
+			if material_value is ShaderMaterial:
+				material_value.set_shader_parameter("muscle_scale", float(scales[i]))
+		var label := "100 КГ · БОДИБИЛДЕР V · x%.2f" % float(scales[i])
+		var frame := await _capture(label)
+		_place(sheet, frame, i)
+	_save_sheet(sheet, "physique_relief_compare.png")
 
 func _render_profile_sheets() -> void:
 	for view in range(3):
@@ -217,6 +232,7 @@ func _run() -> void:
 
 	await _render_weight_sheets()
 	await _render_profile_sheets()
+	await _render_relief_comparison()
 
 	print("Physique preview: 5 exact weight classes, 4 distinct 100 kg 16-channel physiques, 3 camera angles, clay sculpt scale x", PREVIEW_MUSCLE_SCALE, ". Gameplay default remains x1.0.")
 	print("Preview failures: ", failures)
