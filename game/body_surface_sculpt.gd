@@ -99,3 +99,29 @@ static func offset(p: Vector3,bone: int,development: float) -> Vector3:
 			return limb(q,Vector3(0.1553082,0.5164645,-0.0313106),Vector3(0.1999373,0.0736461,-0.0192598),3,d)*mirrored
 		_:
 			return Vector3.ZERO
+
+# Rebalance the authored morph's exaggerated forearm/calf circumference,
+# without changing bind anchors or moving the untrained original mesh.
+static func trim_bulge(p: Vector3,shaped: Vector3,bone: int,amount: float) -> Vector3:
+	if amount<=0.0 or bone not in [3,9,6,12]:
+		return Vector3.ZERO
+	var forearm: bool=bone in [3,9]
+	var mirror: float=-1.0 if p.x<0.0 else 1.0
+	var q:=Vector3(absf(p.x),p.y,p.z)
+	var c:=Vector3(absf(shaped.x),shaped.y,shaped.z)
+	var a:=Vector3(0.3617634,1.2300166,-0.0195768) if forearm else Vector3(0.1553082,0.5164645,-0.0313106)
+	var end:=Vector3(0.4971487,1.1012613,-0.2106007) if forearm else Vector3(0.1999373,0.0736461,-0.0192598)
+	var axis: Vector3=(end-a).normalized()
+	var t: float=(q-a).dot(axis)/a.distance_to(end)
+	var radial: Vector3=q-a-axis*(q-a).dot(axis)
+	if radial.length_squared()<0.000001:
+		return Vector3.ZERO
+	var direction: Vector3=radial.normalized()
+	var delta: Vector3=c-q
+	if forearm:
+		var g: float=clampf(amount,0.0,1.0)
+		delta.x-=lerpf(0.0,0.02677888,g*2.0) if g<=0.5 else lerpf(0.02677888,0.05004384,(g-0.5)*2.0)
+	var expanded: float=maxf(0.0,delta.dot(direction))
+	var gate: float=smoothstep(0.08,0.24,t)*(1.0-smoothstep(0.66,0.94,t))
+	var lean_out: float=minf(expanded*(0.33 if forearm else 0.38),0.025)*gate
+	return -direction*lean_out*Vector3(mirror,1.0,1.0)

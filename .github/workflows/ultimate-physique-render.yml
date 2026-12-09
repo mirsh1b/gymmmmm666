@@ -58,12 +58,15 @@ jobs:
       - name: Verify actual surface relief under directional light
         run: |
           set -o pipefail
-          timeout 300s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/muscle_relief_review.gd 2>&1 | tee /tmp/relief.log
+          timeout 420s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/muscle_relief_review.gd 2>&1 | tee /tmp/relief.log
           if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/relief.log; then exit 1; fi
           test -s ultimate-preview/relief_front.png
           test -s ultimate-preview/relief_back.png
           test -s ultimate-preview/relief_soft.png
           test -s ultimate-preview/relief_loaded.png
+          for angle in 000 045 090 180; do
+            test -s "ultimate-preview/polish_${angle}_before.png" && test -s "ultimate-preview/polish_${angle}_after.png" || exit 1
+          done
           for tag in 100 115 130 130_soft 130_back; do
             test -s "ultimate-preview/core_${tag}_before.png" && test -s "ultimate-preview/core_${tag}_after.png" || exit 1
           done

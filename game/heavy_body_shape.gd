@@ -95,7 +95,7 @@ static func limb(p: Vector3,c: Vector3,a: Vector3,b: Vector3,shift: float,kind: 
 			var flexor_mass: float=bell(t,0.44,0.28)*maxf(front,0.0)*(0.76+0.24*(1.0-outer))
 			var extensor_mass: float=bell(t,0.47,0.29)*maxf(-front,0.0)*(0.74+0.26*outer)
 			var compartment_groove: float=bell(t,0.46,0.26)*pow(maxf(0.0,1.0-outer),9.0)
-			belly=(0.0085*brachioradialis+0.0062*flexor_mass+0.0060*extensor_mass+0.0030*outer*bell(t,0.40,0.30)-0.0011*compartment_groove)*envelope(t,0.16,0.70)
+			belly=(0.0068*brachioradialis+0.0040*flexor_mass+0.0043*extensor_mass+0.0018*outer*bell(t,0.40,0.30)-0.0017*compartment_groove)*envelope(t,0.16,0.70)
 		2: # Thigh: rectus femoris, vasti and hamstring bellies.
 			var inner: float=1.0-smoothstep(-0.65,-0.10,direction.x)
 			var quad_front: float=maxf(front,0.0)
@@ -113,7 +113,7 @@ static func limb(p: Vector3,c: Vector3,a: Vector3,b: Vector3,shift: float,kind: 
 			var lateral_gastroc: float=bell(t,0.38,0.26)*maxf(-front,0.0)*(0.68+0.32*outer)
 			var soleus: float=bell(t,0.57,0.24)*maxf(-front,0.0)
 			var achilles_groove: float=bell(t,0.36,0.25)*pow(maxf(0.0,1.0-outer),8.0)
-			belly=(0.016*medial_gastroc+0.015*lateral_gastroc+0.0065*soleus+0.006*outer*bell(t,0.40,0.30)-0.0012*achilles_groove)*envelope(t,0.10,0.68)
+			belly=(0.012*medial_gastroc+0.0105*lateral_gastroc+0.0040*soleus+0.003*outer*bell(t,0.40,0.30)-0.0020*achilles_groove)*envelope(t,0.10,0.68)
 	if kind in [0,1]:
 		belly*=1.0-0.60*smoothstep(0.12,0.82,-direction.x)
 	return direction*belly
@@ -177,5 +177,7 @@ static func offset(source: Vector3,mid: Vector3,full: Vector3,bone: int,growth: 
 	if bone in [2,8]:
 		maximum=0.046
 	elif bone in [3,9]:
-		maximum=0.042
+		maximum=0.032
+	elif bone in [6,12]:
+		maximum=0.035
 	return (old_shape+sculpt).limit_length(maximum)

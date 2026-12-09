@@ -20,6 +20,8 @@ uniform float muscle_scale : hint_range(0.5,2.0) = 1.55;
 uniform bool clay_preview = false;
 // A/B review can disable only the additional abdominal sculpt, not the physique.
 uniform bool core_refinement = true;
+// Additional regional definition, independently switchable for visual A/B.
+uniform bool sculpt_polish = true;
 uniform float sweat = 0.0;
 uniform vec4 shape_traits=vec4(1.0,0.42,1.0,1.0);
 uniform vec4 muscle_traits=vec4(1.0);
@@ -74,7 +76,7 @@ varying float local_tension;
 varying float skin_strain;
 varying float local_fat;
 // Skin ownership prevents a nearby limb's analytic field from deforming torso vertices.
-varying vec2 muscle_owner;
+varying vec4 muscle_owner; // torso, arm, thigh, shin
 
 // Original region masks inspired by superficial anatomy; no atlas geometry.
 // Smooth envelopes fade before tendons, skin/clothing boundaries and joints.
@@ -284,7 +286,7 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float ham_medial=contour_lobe(thigh.xy,vec2(-0.83,-0.55),6.0)*region_bell(qt,0.49,0.34);
 	float quad_active=clamp(activation_1.z,0.0,1.0);
 	float ham_active=clamp(activation_1.w,0.0,1.0);
-	value+=thigh.z*(quad*(0.0111*vastus_lateralis+0.0103*rectus_femoris+0.0095*vastus_medialis-0.0020*quad_separation+quad_active*(0.0015*vastus_lateralis+0.0014*rectus_femoris+0.0012*vastus_medialis-0.0008*quad_separation))+ham*(0.0072*ham_lateral+0.0064*ham_medial+ham_active*(0.0011*ham_lateral+0.0010*ham_medial)));
+	value+=thigh.z*muscle_owner.z*(quad*(0.0111*vastus_lateralis+0.0103*rectus_femoris+0.0095*vastus_medialis-0.0020*quad_separation+quad_active*(0.0015*vastus_lateralis+0.0014*rectus_femoris+0.0012*vastus_medialis-0.0008*quad_separation))+ham*(0.0072*ham_lateral+0.0064*ham_medial+ham_active*(0.0011*ham_lateral+0.0010*ham_medial)));
 	vec3 shin=contour_limb(p,ka,aa,0.090);
 	float ct=contour_length(p,ka,aa);
 	float gastro_medial=contour_lobe(shin.xy,vec2(-0.90,0.44),6.0)*region_bell(ct,0.31,0.27);
@@ -292,12 +294,30 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float soleus=contour_lobe(shin.xy,vec2(-0.48,0.88),5.0)*region_bell(ct,0.58,0.28);
 	float calf_separation=contour_lobe(shin.xy,vec2(-1.0,0.0),16.0)*region_bell(ct,0.36,0.25);
 	float calf_active=clamp(activation_2.x,0.0,1.0);
-	value+=calf*shin.z*(0.0120*gastro_medial+0.0102*gastro_lateral+0.0044*soleus-0.0019*calf_separation+calf_active*(0.0016*gastro_medial+0.0013*gastro_lateral+0.0008*soleus-0.0006*calf_separation));
+	value+=calf*shin.z*muscle_owner.w*(0.0120*gastro_medial+0.0102*gastro_lateral+0.0044*soleus-0.0019*calf_separation+calf_active*(0.0016*gastro_medial+0.0013*gastro_lateral+0.0008*soleus-0.0006*calf_separation));
 	float glute_belly=region_bell(x,0.12,0.078)*region_bell(y,0.925,0.065);
 	float glute_fold=region_bell(y,0.868+0.08*x,0.012)*region_bell(x,0.12,0.075);
 	float glute_active=clamp(activation_1.y,0.0,1.0);
 	value+=glute*rear*(0.0074*glute_belly-0.0016*glute_fold+glute_active*0.0010*glute_belly);
-	return clamp(clamp(value*tone,-0.007,0.023)+core_sculpt_delta(source,growth,muscle_owner),-0.007,0.026);
+	// Shape contrast rather than more overall circumference. Every addition
+	// uses its existing independent muscle channel, with smooth joint fades.
+	if (sculpt_polish) {
+		float mature=smoothstep(0.30,1.15,growth);
+		float definition=1.0-smoothstep(10.0,26.0,body_fat);
+		float pec_division=region_bell(y,1.365-0.15*px,0.013)*region_bell(px,0.138,0.054);
+		float axilla=region_bell(px,0.176,0.018)*region_bell(y,1.338,0.046);
+		float chest_detail=pec*chest*(0.0030*pec_clavicular+0.0020*pec_sternal-0.0024*pec_division-0.0022*axilla-0.0016*pec_edge);
+		float back_division=region_bell(y,1.305+0.34*x,0.018)*region_bell(x,0.115,0.053);
+		float back_detail=back_gate*(lat*(0.0035*teres_major+0.0030*lat_sweep-0.0032*lat_edge-0.0020*back_division)+trap*(0.0034*lower_trap+0.0028*rhomboid+0.0020*infraspinatus-0.0022*spine_groove));
+		float shoulder_detail=delt*cap*(0.0030*(delt_front_head+delt_side_head+delt_rear_head)-0.0030*delt_split-0.0015);
+		float arm_detail=muscle_owner.y*upper.z*(bi*(0.0025*b1+0.0024*b2+0.0020*brachialis-0.0024*biceps_groove)+tri*(0.0026*tr1+0.0027*tr2+0.0016*tr3-0.0028*triceps_groove));
+		float fore_detail=fore*muscle_owner.y*lower.z*(0.0025*brachioradialis+0.0018*flexor_belly+0.0016*extensor_belly-0.0033*forearm_groove-0.0020*region_bell(ft,0.58,0.26));
+		float quad_detail=muscle_owner.z*thigh.z*(quad*(0.0024*rectus_femoris+0.0026*vastus_medialis+0.0024*vastus_lateralis-0.0030*quad_separation)+ham*(0.0024*ham_lateral+0.0024*ham_medial-0.0026*contour_lobe(thigh.xy,vec2(-1.0,0.0),14.0)*region_bell(qt,0.50,0.31)));
+		float tibial=contour_lobe(shin.xy,vec2(0.96,0.16),9.0)*region_bell(ct,0.52,0.29);
+		float calf_detail=calf*muscle_owner.w*shin.z*(0.0025*gastro_medial+0.0023*gastro_lateral+0.0020*tibial+0.0018*soleus-0.0038*calf_separation-0.0020*region_bell(ct,0.63,0.27));
+		value+=clamp(chest_detail+back_detail+shoulder_detail+arm_detail+fore_detail+quad_detail+calf_detail,-0.006,0.007)*mature*definition;
+	}
+	return clamp(clamp(value*tone,-0.009,0.026)+core_sculpt_delta(source,growth,muscle_owner.xy),-0.009,0.029);
 }
 // Signed rest-space garment mask. The 30 cm lateral gate includes every
 // leg vertex but excludes hands (neutral hand x exceeds 0.51 m here).
@@ -309,13 +329,17 @@ void vertex() {
 	rest_point = vec3(UV.x, UV.y, UV2.x);
 	float trunk_weight=0.0;
 	float arm_weight=0.0;
+	float thigh_weight=0.0;
+	float shin_weight=0.0;
 	for (int i=0; i<4; i++) {
 		uint bone=BONE_INDICES[i];
 		float weight=BONE_WEIGHTS[i];
 		if (bone==0u) { trunk_weight+=weight; }
 		if (bone==2u || bone==3u || bone==8u || bone==9u) { arm_weight+=weight; }
+		if (bone==5u || bone==11u) { thigh_weight+=weight; }
+		if (bone==6u || bone==12u) { shin_weight+=weight; }
 	}
-	muscle_owner=vec2(smoothstep(0.35,0.85,trunk_weight),smoothstep(0.45,0.90,arm_weight));
+	muscle_owner=vec4(smoothstep(0.35,0.85,trunk_weight),smoothstep(0.45,0.90,arm_weight),smoothstep(0.30,0.82,thigh_weight),smoothstep(0.30,0.82,shin_weight));
 	local_growth = UV2.y;
 	vec3 p=vec3(abs(rest_point.x),rest_point.y,rest_point.z);
 	float x=p.x;
@@ -330,8 +354,8 @@ void vertex() {
 	float trap=region_bell(y,1.43,0.07)*region_bell(x,0.095,0.075)*rear*muscle_owner.x;
 	float abs_m=waist*region_bell(x,0.057,0.055)*front;
 	float oblique=waist*region_bell(x,0.135,0.04);
-	float thigh=region_bell(x,0.16,0.09)*smoothstep(0.53,0.59,y)*(1.0-smoothstep(0.72,0.80,y));
-	float calf=region_bell(x,0.18,0.08)*region_bell(y,0.36,0.15)*smoothstep(0.13,0.23,y)*(1.0-smoothstep(0.47,0.53,y))*0.72;
+	float thigh=region_bell(x,0.16,0.09)*smoothstep(0.53,0.59,y)*(1.0-smoothstep(0.72,0.80,y))*muscle_owner.z;
+	float calf=region_bell(x,0.18,0.08)*region_bell(y,0.36,0.15)*smoothstep(0.13,0.23,y)*(1.0-smoothstep(0.47,0.53,y))*0.72*muscle_owner.w;
 	float glute=region_bell(y,0.94,0.07)*region_bell(x,0.12,0.085)*rear*smoothstep(0.89,0.99,y);
 	vec2 upper_region=limb_region(p,vec3(0.1916,1.4251,-0.0218),vec3(0.3618,1.23,-0.0196),0.085);
 	float upper=upper_region.x*muscle_owner.y;
@@ -348,6 +372,10 @@ void vertex() {
 	vec4 m2=vec4(calf,delt*left,delt*right,bi_belly*front*left);
 	vec4 m3=vec4(bi_belly*front*right,upper*rear*left,upper*rear*right,lower);
 	float volume=dot(muscle_0,m0)+dot(muscle_1,m1)+dot(muscle_2,m2)+dot(muscle_3,m3);
+	if (sculpt_polish) {
+		// The base mesh supplies circumference; keep forearm/calf relief directional.
+		volume-=muscle_3.w*lower*0.34+muscle_2.x*calf*0.38;
+	}
 	// Independent fiber bellies: bilateral subregions blend continuously.
 	// These are length/volume-driven tissue displacements, not growth stats.
 	float tissue_side=smoothstep(-0.022,0.022,rest_point.x);
@@ -400,7 +428,7 @@ void vertex() {
 	float serratus_ribs=serratus*(0.52*region_bell(serratus_axis,1.174,0.017)+0.60*region_bell(serratus_axis,1.218,0.017)+0.53*region_bell(serratus_axis,1.260,0.016)+0.30*region_bell(serratus_axis,1.296,0.015));
 	float shoulder_heads=delt*(0.50+0.28*front+0.22*rear);
 	float relief=(ab_convex*0.009+pec_shape*0.008+shoulder_heads*0.009+serratus_ribs*0.006+lat*0.006+bi_belly*front*0.007+upper*rear*0.006-sternum*0.004);
-	float shape_relief=(detail_level>=2 ? anatomical_relief(rest_point,local_growth,local_tension)*relief_strength : relief*developed*lean+core_sculpt_delta(rest_point,local_growth,muscle_owner))*muscle_scale;
+	float shape_relief=(detail_level>=2 ? anatomical_relief(rest_point,local_growth,local_tension)*relief_strength : relief*developed*lean+core_sculpt_delta(rest_point,local_growth,muscle_owner.xy))*muscle_scale;
 	// Heavyweight base geometry already contains the broad muscle bellies.
 	// Avoid stacking excessive inflation on top of it while keeping flex detail.
 	float heavy_shape=smoothstep(1.0,1.6,local_growth);
@@ -429,6 +457,10 @@ void vertex() {
 	float core_zone=waist*region_bell(x,0.09,0.11);
 	max_volume=mix(max_volume,0.033,clamp(pec*1.6+core_zone*0.72,0.0,1.0));
 	max_volume=mix(max_volume,0.030,clamp(calf*1.25,0.0,1.0));
+	if (sculpt_polish) {
+		max_volume=mix(max_volume,0.026,clamp(lower*1.25,0.0,1.0));
+		max_volume=mix(max_volume,0.023,clamp(calf*1.6,0.0,1.0));
+	}
 	float bounded=clamp(volume+soft,-0.012,max_volume);
 	VERTEX+=NORMAL*bounded*exposed*COLOR.a;
 	float beard=beard_mask(rest_point);
@@ -599,19 +631,19 @@ void fragment() {
 			// Increase the actual lit surface displacement (not a painted
 			// dark overlay) so trained muscle groups read clearly at gameplay
 			// distance. The growth masks still localize each muscle belly.
-			float macro=anatomical_relief(p,local_growth,local_tension)*relief_strength*COLOR.a*0.86;
+			float macro=anatomical_relief(p,local_growth,local_tension)*relief_strength*COLOR.a*(sculpt_polish?1.12:0.86);
 			height_field+=macro;
 			skin*=1.0-clamp(max(-macro,0.0)*8.0,0.0,0.065);
 		}
 		// Fine striation on developed deltoids/pecs, distance-filtered.
 		if (detail_level>=2) {
 			float front=1.0-smoothstep(-0.06,0.015,z);
-			float region=region_bell(y,1.33,0.075)*region_bell(x,0.16,0.11)*front;
+			float region=region_bell(y,1.33,0.075)*region_bell(x,0.16,0.11)*front*muscle_owner.x;
 			float fibre_phase=(y+0.22*x+0.035*sin(x*22.0))*530.0;
 			float fade=1.0-smoothstep(0.35,1.2,fwidth(fibre_phase));
-			float shoulder_fibre=region_bell(x,0.225,0.064)*region_bell(y,1.40,0.087);
-			float arm_fibre=region_bell(x,0.30,0.072)*region_bell(y,1.32,0.10);
-			float back_fibre=region_bell(x,0.13,0.11)*region_bell(y,1.25,0.14)*smoothstep(0.0,0.06,z);
+			float shoulder_fibre=region_bell(x,0.225,0.064)*region_bell(y,1.40,0.087)*muscle_owner.y;
+			float arm_fibre=region_bell(x,0.30,0.072)*region_bell(y,1.32,0.10)*muscle_owner.y;
+			float back_fibre=region_bell(x,0.13,0.11)*region_bell(y,1.25,0.14)*smoothstep(0.0,0.06,z)*muscle_owner.x;
 			// Fine fibres follow the local muscle direction rather than
 			// a single repeated pattern across the entire torso and arms.
 			float del_phase=(atan(z+0.02,max(x-0.19,0.012))+y*1.7)*32.0;
@@ -686,7 +718,7 @@ void fragment() {
 	vec3 gradient = (r1*relief_derivatives.x+r2*relief_derivatives.y)/safe_det;
 	float gradient_length = length(gradient);
 	if (detail_level>=2) {
-		NORMAL = normalize(n-gradient*min(1.0,(0.64+elite*0.28)/max(gradient_length,0.0001)));
+		NORMAL = normalize(n-gradient*min(1.0,(sculpt_polish?(0.76+elite*0.33):(0.64+elite*0.28))/max(gradient_length,0.0001)));
 	}
 	skin = mix(skin,skin*vec3(1.09,0.91,0.88),visible_pump*0.32);
 	float injury_wet=0.0;

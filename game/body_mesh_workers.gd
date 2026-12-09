@@ -181,10 +181,13 @@ func prepare_morph_inputs() -> void:
 		# anatomy contour only to multiply it by zero.
 		if exposed>0.0:
 			var development:=clampf(amount/1.6,0.25,1.0)
+			var shaped: Vector3=flesh_at(p,mid_vertices[i],full_vertices[i],amount)
 			for j in range(4):
 				var weight: float=bone_weights[i*4+j]
 				if weight>0.0:
 					sculpt+=BodySculpt.offset(p,bone_indices[i*4+j],development)*weight
+					if bone_indices[i*4+j] in [3,9,6,12]:
+						sculpt+=BodySculpt.trim_bulge(p,shaped,bone_indices[i*4+j],amount)*weight
 		surface_sculpt_offsets[i]=sculpt*exposed
 		if amount>1.0:
 			var extra:=Vector3.ZERO

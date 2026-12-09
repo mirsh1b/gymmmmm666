@@ -70,6 +70,28 @@ func review_core(a: Athlete,camera: Camera3D) -> void:
 	var rear_delta: float=await core_pair(material,"130_back")
 	print("Rear core delta (includes indirect shadow changes)=",rear_delta)
 
+func review_polish(a: Athlete,camera: Camera3D) -> void:
+	var model=a.anatomical_model
+	var material: ShaderMaterial=model.material_slots[0]
+	var growth: Array=[1.6,1.6,1.6,1.6,1.6,1.6]
+	var profile:=Physique.clean({"fat":9.0},growth)
+	model.set_physique(profile,growth)
+	model.set_physiology(Physique.zero6(),0.0)
+	a.walk(0.0,0.0,growth)
+	model.refresh_muscle_uniforms(true)
+	camera.size=2.1
+	for angle in [0,45,90,180]:
+		var direction:=Vector3(0,0,-1).rotated(Vector3.UP,deg_to_rad(float(angle)))
+		camera.position=Vector3(0,1.05,0)+direction*4.0
+		camera.look_at(Vector3(0,1.05,0))
+		material.set_shader_parameter("sculpt_polish",false)
+		var before: Image=await capture("polish_%03d_before"%angle)
+		material.set_shader_parameter("sculpt_polish",true)
+		var after: Image=await capture("polish_%03d_after"%angle)
+		var delta: float=difference(before,after)
+		print("SCULPT_POLISH angle=",angle," pixel_delta=",delta)
+		check(delta>0.000001,"Regional polish is visible at angle "+str(angle))
+
 func _run() -> void:
 	check(RenderingServer.get_current_rendering_method()=="forward_plus","Native renderer required")
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_DISABLED
@@ -179,5 +201,6 @@ func _run() -> void:
 	model.muscle_activation.fill(0.0)
 	model.muscle_velocity.fill(0.0)
 	await review_core(a,camera)
+	await review_polish(a,camera)
 	print("Muscle relief visual checks: failures=",failures)
 	quit(0 if failures==0 else 1)
