@@ -70,25 +70,26 @@ def inspect_package(root: Path) -> list[str]:
                   if not (root / name).is_file() or (root / name).stat().st_size <= 0)
 
 
+def _probe_writable(path: Path) -> None:
+    with tempfile.NamedTemporaryFile(prefix=".dvor-write-test-", dir=path, delete=False) as stream:
+        probe = Path(stream.name)
+        stream.write(b"ok")
+    probe.unlink(missing_ok=True)
+
+
 def prepare_install_root(root: Path) -> Path:
     """Create a writable install directory, falling back only for a clean install."""
     root = Path(root).resolve()
     try:
         root.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(prefix=".dvor-write-test-", dir=root, delete=False) as stream:
-            probe = Path(stream.name)
-            stream.write(b"ok")
-        probe.unlink(missing_ok=True)
+        _probe_writable(root)
         return root
     except OSError:
         if any((root / name).exists() for name in INSTALL_MARKERS):
             raise
         fallback = (Path.home() / "Games" / "DVOR").resolve()
         fallback.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(prefix=".dvor-write-test-", dir=fallback, delete=False) as stream:
-            probe = Path(stream.name)
-            stream.write(b"ok")
-        probe.unlink(missing_ok=True)
+        _probe_writable(fallback)
         return fallback
 
 
