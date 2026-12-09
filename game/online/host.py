@@ -727,7 +727,7 @@ class World:
                 self.npc_checkpoint = saved_world["checkpoint"]
                 self.npc_stations = sorted({int(a["station"]) for a in self.npc_checkpoint
                                             if a["station"] >= 0 and a["phase"] in ("mount","train","exit","failed","fall")})
-        self.inject_gang_treasury(self.npc_checkpoint)
+        self.strip_gang_treasury(self.npc_checkpoint)
         if damaged_snapshots:
             if not valid_npcs(self.npc_profiles, True):
                 raise ValueError("NPC world snapshots are corrupt; restore server data before continuing.")
@@ -1258,32 +1258,59 @@ class World:
                 atomic_json(path.with_suffix(path.suffix+".bak"),previous)
         atomic_json(path,self.gang_treasury)
 
-    def gang_treasury_public(self) -> dict:
+    def gang_team_for_role(self, role: str, checkpoint: list | None=None) -> int:
+        checkpoint=self.npc_checkpoint if checkpoint is None else checkpoint
+        if role not in ROLES or not isinstance(checkpoint,list) or not checkpoint or not isinstance(checkpoint[0],dict):
+            return -1
+        gang=checkpoint[0].get("gang_state")
+        if not isinstance(gang,dict):
+            return -1
+        members=gang.get("members",{})
+        member=members.get(role,{}) if isinstance(members,dict) else {}
+        raw=member.get("team",-1) if isinstance(member,dict) else -1
+        return int(raw) if number(raw,0,1) and int(raw)==raw else -1
+
+    def gang_treasury_public(self, role: str) -> dict:
+        team=self.gang_team_for_role(role)
         return {
             "revision":self.gang_treasury["revision"],
-            "balances":self.gang_treasury["balances"].copy(),
+            "team":team,
+            "balance":self.gang_treasury["balances"][team] if team in (0,1) else 0,
             "influence_bonus":self.gang_treasury["influence_bonus"].copy(),
-            "pending_support":self.gang_treasury["pending_support"].copy(),
-            "ledger":self.gang_treasury["ledger"][-24:],
-            "processed_events":self.gang_treasury["processed_events"][-128:],
+            "pending_support":self.gang_treasury["pending_support"][team] if team in (0,1) else False,
+            "ledger":[row for row in self.gang_treasury["ledger"] if row["team"]==team][-24:] if team in (0,1) else [],
         }
 
-    def gang_treasury_packet(self) -> dict:
-        return {"type":"gang_treasury",**self.gang_treasury_public()}
+    def gang_treasury_packet(self, role: str) -> dict:
+        return {"type":"gang_treasury",**self.gang_treasury_public(role)}
 
-    def inject_gang_treasury(self, checkpoint: list) -> None:
+    async def broadcast_gang_treasury(self) -> None:
+        for role in ROLES:
+            await self.send_to(role,self.gang_treasury_packet(role))
+
+    def strip_gang_treasury(self, checkpoint: list) -> None:
         if not isinstance(checkpoint,list) or not checkpoint or not isinstance(checkpoint[0],dict):
             return
         gang=checkpoint[0].get("gang_state")
         if not isinstance(gang,dict):
             return
-        public=self.gang_treasury_public()
-        gang["treasury"]=public["balances"]
-        gang["treasury_ledger"]=public["ledger"]
-        gang["treasury_bonus"]=public["influence_bonus"]
-        gang["treasury_support"]=public["pending_support"]
-        gang["treasury_revision"]=public["revision"]
-        gang["treasury_processed"]=public["processed_events"]
+        for key in ("treasury","treasury_ledger","treasury_bonus","treasury_support","treasury_revision","treasury_processed"):
+            gang.pop(key,None)
+
+    def gang_membership_signature(self, checkpoint: list) -> tuple:
+        if not isinstance(checkpoint,list) or not checkpoint or not isinstance(checkpoint[0],dict):
+            return ()
+        gang=checkpoint[0].get("gang_state")
+        if not isinstance(gang,dict):
+            return ()
+        members=gang.get("members",{})
+        leaders=gang.get("leaders",["",""])
+        result=[]
+        for role in ROLES:
+            team=self.gang_team_for_role(role,checkpoint)
+            leader=bool(team in (0,1) and isinstance(leaders,list) and len(leaders)==2 and leaders[team]==role)
+            result.append((role,team,leader))
+        return tuple(result)
 
     def add_gang_transaction(self, team: int, amount: int, event_id: str, kind: str,
                              reason: str, actor: str="system") -> int:
@@ -1396,17 +1423,17 @@ class World:
         request_id=data.get("request_id")
         action=data.get("action")
         if not isinstance(request_id,str) or not re.fullmatch(r"[a-f0-9]{32}",request_id):
-            return ({"type":"gang_treasury_reply","request_id":"","ok":False,"message":"Неверный идентификатор операции.","treasury":self.gang_treasury_public()},False)
+            return ({"type":"gang_treasury_reply","request_id":"","ok":False,"message":"Неверный идентификатор операции.","treasury":self.gang_treasury_public(role)},False)
         existing=self.gang_treasury["receipts"].get(request_id)
         if existing:
             if existing["role"]==role and existing["action"]==action:
                 return ({"type":"gang_treasury_reply","request_id":request_id,"ok":existing["ok"],
-                         "message":existing["message"],"treasury":self.gang_treasury_public()},False)
+                         "message":existing["message"],"treasury":self.gang_treasury_public(role)},False)
             return ({"type":"gang_treasury_reply","request_id":request_id,"ok":False,
-                     "message":"Идентификатор уже использован для другой операции.","treasury":self.gang_treasury_public()},False)
+                     "message":"Идентификатор уже использован для другой операции.","treasury":self.gang_treasury_public(role)},False)
         if action!="support":
             return ({"type":"gang_treasury_reply","request_id":request_id,"ok":False,
-                     "message":"Неизвестная операция с казной.","treasury":self.gang_treasury_public()},False)
+                     "message":"Неизвестная операция с казной.","treasury":self.gang_treasury_public(role)},False)
         before=json.loads(compact_json(self.gang_treasury))
         ok=False
         message="Неизвестная операция."
@@ -1445,16 +1472,16 @@ class World:
         except OSError:
             self.gang_treasury=before
             return ({"type":"gang_treasury_reply","request_id":request_id,"ok":False,
-                     "message":"Сервер не смог сохранить казну. Средства не списаны.","treasury":self.gang_treasury_public()},False)
+                     "message":"Сервер не смог сохранить казну. Средства не списаны.","treasury":self.gang_treasury_public(role)},False)
         return ({"type":"gang_treasury_reply","request_id":request_id,"ok":ok,
-                 "message":message,"treasury":self.gang_treasury_public()},changed)
+                 "message":message,"treasury":self.gang_treasury_public(role)},changed)}
 
     def npc_packet(self) -> dict:
         return {"type": "npc_roster", "owner": self.npc_owner,
                 "profiles": self.npc_profiles, "states": self.npc_states,
                 "epoch": self.npc_epoch, "sequence": self.npc_sequence, "sample_ms":self.npc_sample_ms,
                 "checkpoint": self.npc_checkpoint, "stations": self.npc_stations, "racks":self.rack_stacks,
-                "rack_revision":self.rack_revision,"gang_treasury":self.gang_treasury_public()}
+                "rack_revision":self.rack_revision}
 
     def weather_hour(self, now: float | None = None) -> float:
         if self.weather_time_mode:
@@ -1572,6 +1599,7 @@ class World:
             self.npc_last_update = time.monotonic()
         await self.broadcast(self.npc_packet())
         await self.broadcast(self.arena_packet())
+        await self.send_to(role,self.gang_treasury_packet(role))
         await self.send_to(role,self.party_packet())
 
     async def npc_leave(self, role: str) -> None:
@@ -1648,7 +1676,7 @@ class World:
                                 "world_sync":WORLD_SYNC,"heartbeat":True,"compressed_world":True,"npc_ack":role in self.npc_ack_peers,"party_supported":True,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
                                 "player_revision":self.player_revision,"rack_revision":self.rack_revision,
                                 "weather_revision":self.weather_revision,"weather_state":self.weather_state(),
-                                "gang_treasury":self.gang_treasury_public()})
+                                "gang_treasury":self.gang_treasury_public(role)})
             await self.broadcast({"type": "count", "count": len(self.peers)})
             await self.send_record_board(role)
             other_role = "guest" if role == "host" else "host"
@@ -1789,12 +1817,12 @@ class World:
                         reply,changed=self.apply_gang_treasury_action(role,data)
                         await self.send_to(role,reply)
                         if changed:
-                            self.inject_gang_treasury(self.npc_checkpoint)
+                            self.strip_gang_treasury(self.npc_checkpoint)
                             try:
                                 self.save_npcs()
                             except OSError as exc:
                                 print("Gang treasury checkpoint save failed:",type(exc).__name__,flush=True)
-                            await self.broadcast(self.gang_treasury_packet())
+                            await self.broadcast_gang_treasury()
                     elif kind == "npc_social_event" and role in self.npc_members:
                         event_kind=data.get("kind")
                         state=self.states.get(role)
@@ -1845,10 +1873,12 @@ class World:
                         states_ok = isinstance(states,list) and len(states)==NPC_COUNT and all(clean_state(s) is not None for s in states)
                         checkpoint_ok = valid_checkpoint(checkpoint)
                         if profiles_ok and states_ok and checkpoint_ok:
+                            old_membership=self.gang_membership_signature(self.npc_checkpoint)
                             treasury_changed=self.observe_gang_checkpoint(checkpoint)
-                            self.inject_gang_treasury(checkpoint)
+                            self.strip_gang_treasury(checkpoint)
                             self.npc_profiles, self.npc_states = profiles, states
                             self.npc_checkpoint = checkpoint
+                            membership_changed=old_membership!=self.gang_membership_signature(checkpoint)
                             self.npc_sequence = int(seq)
                             self.npc_sample_ms = self.sample_stamp(data)
                             self.npc_last_update = time.monotonic()
@@ -1868,11 +1898,11 @@ class World:
                             # an acknowledgement and authoritative equipment revisions.
                             if role in self.npc_ack_peers:
                                 self.queue_snapshot(self.npc_packet(), skip=role)
-                                self.queue_snapshot({"type":"npc_ack","epoch":self.npc_epoch,"sequence":self.npc_sequence,"rack_revision":self.rack_revision,"racks":self.rack_stacks,"gang_treasury":self.gang_treasury_public()}, skip="guest" if role=="host" else "host")
+                                self.queue_snapshot({"type":"npc_ack","epoch":self.npc_epoch,"sequence":self.npc_sequence,"rack_revision":self.rack_revision,"racks":self.rack_stacks,"gang_treasury":self.gang_treasury_public(role)}, skip="guest" if role=="host" else "host")
                             else:
                                 self.queue_snapshot(self.npc_packet())
-                            if treasury_changed:
-                                await self.broadcast(self.gang_treasury_packet())
+                            if treasury_changed or membership_changed:
+                                await self.broadcast_gang_treasury()
                         elif time.monotonic()-last_world_error>=5.0:
                             last_world_error=time.monotonic()
                             parts = ", ".join(label for label, ok in (("profiles", profiles_ok), ("states", states_ok), ("checkpoint", checkpoint_ok)) if not ok)
