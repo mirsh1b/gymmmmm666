@@ -166,7 +166,7 @@ def self_test(root: Path) -> int:
 
 
 class Launcher:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, auto_check: bool = True):
         import tkinter as tk
         from tkinter import ttk
 
@@ -190,7 +190,7 @@ class Launcher:
 
         self.root = tk.Tk()
         self.root.title("ДВОР  |  Launcher")
-        self.root.geometry("1040x720")
+        self.root.geometry("1000x690")
         self.root.minsize(920, 640)
         self.root.configure(bg="#0b1017")
         self.root.protocol("WM_DELETE_WINDOW", self.close)
@@ -221,7 +221,8 @@ class Launcher:
             self.set_detail("После проверки можно скачать полную сборку. Сохранения останутся отдельно от файлов игры.")
 
         self.root.after(80, self._drain_queue)
-        self.root.after(450, self.check)
+        if auto_check:
+            self.root.after(450, self.check)
         self.root.after(1000, self.poll_game)
         write_health(self.root_dir, "launcher_ready")
 
@@ -923,6 +924,8 @@ class Launcher:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--ui-self-test", action="store_true",
+                        help="Create and close the real launcher window for CI validation.")
     args = parser.parse_args()
     if getattr(sys, "frozen", False):
         root = Path(sys.executable).resolve().parent
@@ -933,6 +936,13 @@ def main():
     if os.name != "nt":
         _console_report("DVOR Launcher is intended for Windows.")
         return 2
+
+    if args.ui_self_test:
+        with tempfile.TemporaryDirectory(prefix="dvor-launcher-ui-test-") as folder:
+            app = Launcher(Path(folder), auto_check=False)
+            app.root.after(300, app.close)
+            app.run()
+        return 0
 
     root = resolve_install_root(root)
     try:
