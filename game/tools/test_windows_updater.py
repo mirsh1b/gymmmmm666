@@ -3,6 +3,8 @@ import json
 import tempfile
 from pathlib import Path
 import sys
+import threading
+import time
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -163,10 +165,12 @@ class UpdaterTest(unittest.TestCase):
                 updater.download_file(TAG, item, target)
             self.assertEqual(target.read_bytes(), response.payload)
             bad = dict(item, sha256="0" * 64)
-            response = Response()
-            response.payload = self.payloads[item["name"]]
-            with patch.object(updater, "request", return_value=response):
-                with self.assertRaises(ValueError):
+            def fresh_bad_response(*_args, **_kwargs):
+                response = Response()
+                response.payload = self.payloads[item["name"]]
+                return response
+            with patch.object(updater, "request", side_effect=fresh_bad_response), patch.object(updater.time, "sleep"):
+                with self.assertRaises(RuntimeError):
                     updater.download_file(TAG, bad, Path(folder) / "bad.exe")
 
     def test_download_works_without_console_stdout(self):
@@ -215,6 +219,125 @@ class UpdaterTest(unittest.TestCase):
                 self.assertNotIn("README.md", archive_names)
                 self.assertNotIn("online/host.py", archive_names)
             self.assertTrue((output / "assets" / "DvorLauncher.exe").is_file())
+
+
+    def test_download_resumes_partial_file_after_network_interruption(self):
+        item = self.manifest["files"][0]
+        payload = self.payloads[item["name"]]
+        calls = []
+
+        class Response:
+            def __init__(self, chunks, status=200, headers=None):
+                self.chunks = list(chunks)
+                self.status = status
+                self.headers = headers or {}
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def read(self, _size=-1):
+                if not self.chunks:
+                    return b""
+                chunk = self.chunks.pop(0)
+                if isinstance(chunk, Exception):
+                    raise chunk
+                return chunk
+
+        def fake_request(_url, headers=None):
+            calls.append(headers or {})
+            if len(calls) == 1:
+                return Response([payload[:5], OSError("connection dropped")])
+            return Response(
+                [payload[5:]], status=206,
+                headers={"Content-Range": f"bytes 5-{len(payload) - 1}/{len(payload)}"})
+
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "resumed.bin"
+            with patch.object(updater, "request", side_effect=fake_request), patch.object(updater.time, "sleep"):
+                updater.download_file(TAG, item, target)
+            self.assertEqual(target.read_bytes(), payload)
+            self.assertEqual(calls[0], {})
+            self.assertEqual(calls[1].get("Range"), "bytes=5-")
+            self.assertFalse(target.with_name(target.name + ".part").exists())
+
+    def test_stage_downloads_in_parallel_and_reports_aggregate_progress(self):
+        active = 0
+        peak = 0
+        guard = threading.Lock()
+        progress = []
+
+        def parallel_download(tag, item, target, progress=None):
+            nonlocal active, peak
+            with guard:
+                active += 1
+                peak = max(peak, active)
+            time.sleep(0.03)
+            self.fake_download(tag, item, target, progress)
+            with guard:
+                active -= 1
+
+        with patch.object(updater, "download_file", side_effect=parallel_download):
+            changed = updater.stage_files(
+                self.manifest, self.root, self.stage,
+                progress_callback=progress.append, max_workers=4)
+        self.assertEqual(set(changed), set(self.payloads))
+        self.assertGreaterEqual(peak, 2)
+        self.assertTrue(progress)
+        self.assertEqual(progress[-1]["percent"], 100)
+        self.assertEqual(progress[-1]["completed_files"], len(self.payloads))
+
+    def test_interrupted_install_is_rolled_back_on_next_launcher_start(self):
+        work = self.root / ".dvor-update-crashed"
+        stage, backup = work / "stage", work / "backup"
+        stage.mkdir(parents=True)
+        backup.mkdir()
+        original = self.root / "Dvor.exe"
+        original.write_bytes(b"old game executable")
+        (backup / "Dvor.exe").write_bytes(original.read_bytes())
+        original.write_bytes(b"partially installed executable")
+        (self.root / "Dvor.pck").write_bytes(b"new first-install resource")
+        save = self.root / "save.json"
+        save.write_text("player progress", encoding="utf-8")
+        journal = {
+            "version": 1,
+            "state": "installing",
+            "entries": [
+                {"name": "Dvor.exe", "had_original": True},
+                {"name": "Dvor.pck", "had_original": False},
+            ],
+        }
+        (work / "transaction.json").write_text(json.dumps(journal), encoding="utf-8")
+
+        recovered = updater.recover_interrupted_updates(self.root)
+
+        self.assertIn(work.name, recovered)
+        self.assertEqual(original.read_bytes(), b"old game executable")
+        self.assertFalse((self.root / "Dvor.pck").exists())
+        self.assertEqual(save.read_text(encoding="utf-8"), "player progress")
+        self.assertFalse(work.exists())
+
+    def test_committed_update_journal_is_cleaned_without_rollback(self):
+        work = self.root / ".dvor-update-committed"
+        (work / "stage").mkdir(parents=True)
+        (work / "backup").mkdir()
+        executable = self.root / "Dvor.exe"
+        executable.write_bytes(b"new committed executable")
+        journal = {
+            "version": 1,
+            "state": "committed",
+            "entries": [{"name": "Dvor.exe", "had_original": True}],
+        }
+        (work / "transaction.json").write_text(json.dumps(journal), encoding="utf-8")
+
+        updater.recover_interrupted_updates(self.root)
+
+        self.assertEqual(executable.read_bytes(), b"new committed executable")
+        self.assertFalse(work.exists())
+
+    def test_release_info_reuses_already_fetched_release_response(self):
+        release = {"tag_name": TAG, "draft": False, "prerelease": False,
+                   "assets": list(self.assets().values())}
+        with patch.object(updater, "read_json", return_value=self.manifest) as read:
+            self.assertEqual(updater.release_info(TAG, 9, release_payload=release), self.manifest)
+        read.assert_called_once_with(updater.asset_url(TAG, updater.MANIFEST))
 
     def test_safe_target_rejects_symlink(self):
         outside = self.base / "outside"
