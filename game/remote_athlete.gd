@@ -496,6 +496,15 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 		capture=SocialMocap.apply(target,actor,speech_clip,social_gesture_clock,4.0,social_speech_blend)
 	else:
 		capture=SocialMocap.apply(target,actor,kind,elapsed,maxf(0.9,float(social_state.get("social_duration",6.0))))
+	# Ground the target using this rig's actual shoe rest height. Preserve
+	# the authored seated/staggered foot positions, not a generic ankle height.
+	var model=actor.anatomical_model
+	if is_instance_valid(model) and model.loaded:
+		model.update_growth(muscles)
+		for i in range(2):
+			var ankle: Vector3=target.ankles[i]
+			ankle.y=model.rest_a[7+i*6].y
+			target.ankles[i]=ankle
 	var weight:=smoothstep(0.0,1.0,social_pose_blend)
 	var pose: Dictionary=actor.blend_targets(social_source,target,weight)
 	pose.gait={"pelvis_yaw":0.0,"pelvis_roll":0.0,"foot_yaws":[0.0,0.0],"arm_poles":[Vector3(-0.4,-0.8,0.25),Vector3(0.4,-0.8,0.25)],"hand_axes":[Vector3.DOWN,Vector3.DOWN],"curl":0.95 if kind=="shadowbox" else (0.65 if kind in ["phone","water"] else 0.15),"head_yaw":head_turn*weight}
@@ -504,6 +513,15 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 	elif kind in ["phone","water"]:
 		pose.gait.hand_axes=[Vector3(0,0.65,-0.76),Vector3(0,0.65,-0.76)]
 	SocialMocap.apply_gait(pose.gait,capture,weight)
+	# Keep shoes and knees in the same anatomical plane through every gesture.
+	# Previous walking/ragdoll pole history must not invert a standing knee.
+	pose.gait.social_legs=true
+	var source_gait: Dictionary=social_source.get("gait",{})
+	var source_yaws: Array=source_gait.get("foot_yaws",[0.0,0.0])
+	if source_yaws.size()==2:
+		for i in range(2):
+			pose.gait.foot_yaws[i]=lerp_angle(float(source_yaws[i]),0.0,weight)
+	SocialMocap.fit_support(pose,actor)
 	actor.motion_mode=-9
 	actor.draw_targets(pose,muscles,-1,0,0.0)
 	actor.show_weights(-1,0.0,Vector3.ZERO,Vector3.ZERO,false)

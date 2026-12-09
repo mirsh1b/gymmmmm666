@@ -283,8 +283,14 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		if projected_pole.length_squared()<0.0004:
 			knee_pole = -back+x*0.12
 		var previous_knee_bend: Vector3 = previous_bend_directions[i+2] if previous_bend_directions.size()==4 else Vector3.ZERO
+		var social_legs: bool=exercise==-1 and bool(gait.get("social_legs",false))
+		if social_legs:
+			# A planted social stance has an anatomical forward knee plane.
+			# Do not inherit a reversed bend sign from a fall or exercise.
+			knee_pole=-pelvis_back+pelvis_right*side*0.16
+			previous_knee_bend=Vector3.ZERO
 		var leg: PackedVector3Array = solve_limb(thigh,ankle,knee_pole,bone_length(offset+3),bone_length(offset+4),previous_knee_bend,dt)
-		if stable_stride:
+		if stable_stride or social_legs:
 			drive_stride_limb(offset+3,thigh,leg[0],pelvis_right)
 			drive_stride_limb(offset+4,leg[0],leg[1],pelvis_right)
 		else:

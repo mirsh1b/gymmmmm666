@@ -85,6 +85,44 @@ func _run() -> void:
 	var after_switch: Array=remote.actor.last_pose.hands.duplicate()
 	check(remote.social_visual_kind.begins_with("watch:clap:") and remote.social_pose_blend<0.1,"New emotion uses a fresh short pose blend")
 	check(Vector3(before_switch[0]).distance_to(Vector3(after_switch[0]))<0.25 and Vector3(before_switch[1]).distance_to(Vector3(after_switch[1]))<0.25,"Emotion change does not snap either hand")
+	# Exercise the actual skinned legs, not merely the input pose dictionaries.
+	# All arena gestures, multiple physiques and the height limits.
+	for cm in [167,181,195]:
+		remote.actor.set_height_cm(cm)
+		var sample_growth: Array=[0.0,0.0,0.0,0.0,0.0,0.0] if cm==167 else [1.0,1.0,1.0,1.0,1.0,1.0]
+		remote.actor.walk(0.0,0.0,sample_growth)
+		for kind in ["cheer","clap","raise","surprise","tense",""]:
+			for frame in range(34):
+				var elapsed:=float(frame)/15.0
+				remote.set_social({"phase":"social","social_kind":"watch","social_time":elapsed,"arena_ring":1,"arena_emote":kind,"arena_emote_left":maxf(0.0,2.2-elapsed) if kind!="" else 0.0,"away":false})
+				remote.apply_social_pose(1.0/15.0,sample_growth,0.0)
+				var model=remote.actor.anatomical_model
+				model.finish_pose_frame()
+				var rig: Skeleton3D=model.rig
+				for side in range(2):
+					var bone:=5+side*6
+					var hip: Vector3=rig.get_bone_pose_position(bone)
+					var knee: Vector3=rig.get_bone_pose_position(bone+1)
+					var foot: Vector3=rig.get_bone_pose_position(bone+2)
+					var axis: Vector3=(foot-hip).normalized()
+					var bend: Vector3=knee-hip-axis*(knee-hip).dot(axis)
+					check(bend.dot(Vector3.FORWARD)>0.0,"Forward knee: "+kind)
+					check(absf(hip.distance_to(knee)-model.bone_length(bone))<0.0001,"Fixed thigh length")
+					check(absf(knee.distance_to(foot)-model.bone_length(bone+1))<0.0001,"Fixed shin length")
+					check(model.last_foot_errors[side]<0.004,"Reachable social foot: "+kind)
+					if frame>=6:
+						check(absf(foot.y-model.rest_a[bone+2].y)<0.004,"Grounded emotion shoe: "+kind)
+						check(absf(rig.get_bone_pose_rotation(bone+2).dot(rig.get_bone_rest(bone+2).basis.get_rotation_quaternion()))>0.999,"No emotion shoe twist")
+	# Check the other live social actions, including seated and staggered poses.
+	for kind in ["warmup","stretch","water","phone","sit","chat","chat_wait","player_chat","watch","invite","shadowbox","coach","spectate","arena_watch","lookaround","breathe","stroll","patrol","argument","greet"]:
+		for frame in range(25):
+			var elapsed:=float(frame)/12.0
+			remote.set_social({"phase":"rest" if kind=="greet" else "social","social_kind":kind,"social_time":elapsed,"social_duration":4.0,"speech_left":1.0,"away":false})
+			check(remote.apply_social_pose(1.0/12.0,muscles,0.0),"Live social pose: "+kind)
+			var model=remote.actor.anatomical_model
+			model.finish_pose_frame()
+			for side in range(2):
+				check(model.last_foot_errors[side]<0.008,"Reachable social action foot: "+kind)
 	remote.queue_free()
 	await process_frame
 	a.queue_free()

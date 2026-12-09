@@ -137,3 +137,34 @@ static func apply_gait(gait: Dictionary,capture: Dictionary,entry_weight: float)
 		if axis.length_squared()>0.0001:
 			gait.hand_axes[i]=axis.normalized()
 	gait.pelvis_yaw=float(capture.pelvis_yaw)*entry_weight
+
+# Fit the pelvis to the two real leg lengths without changing the shoes or
+# the captured upper-body shape. Coordinates are in the unscaled rig space.
+static func fit_support(pose: Dictionary,actor) -> void:
+	var model=actor.anatomical_model
+	if not is_instance_valid(model) or not model.loaded:
+		return
+	var yaw: float=float(pose.gait.get("pelvis_yaw",0.0))
+	var lateral:=Vector3.RIGHT.rotated(Vector3.UP,yaw)
+	var hip: Vector3=pose.hip
+	var ceiling: float=INF
+	for i in range(2):
+		var index:=5+i*6
+		var side: float=-1.0 if i==0 else 1.0
+		var socket: Vector3=lateral*side*absf(model.rest_a[index].x)
+		var ankle: Vector3=pose.ankles[i]
+		var reach: float=model.bone_length(index)+model.bone_length(index+1)-0.006
+		var offset: Vector3=ankle-hip-socket
+		var horizontal_sq: float=offset.x*offset.x+offset.z*offset.z
+		ceiling=minf(ceiling,ankle.y+sqrt(maxf(0.0,reach*reach-horizontal_sq)))
+	var correction:=Vector3(0,minf(0.0,ceiling-hip.y),0)
+	for key in ["hip","shoulder","head"]:
+		pose[key]=Vector3(pose[key])+correction
+	for i in range(2):
+		pose.hands[i]=Vector3(pose.hands[i])+correction
+		# Retarget the bend plane to the same pelvis basis as the IK solver.
+		var index:=5+i*6
+		var side: float=-1.0 if i==0 else 1.0
+		var socket: Vector3=Vector3(pose.hip)+lateral*side*absf(model.rest_a[index].x)
+		var forward:=Vector3.FORWARD.rotated(Vector3.UP,yaw)
+		pose.knees[i]=socket.lerp(Vector3(pose.ankles[i]),0.5)+forward*0.12+lateral*side*0.025

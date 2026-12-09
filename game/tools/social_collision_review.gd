@@ -100,21 +100,29 @@ func _run() -> void:
 
 	# Cheer -> clap -> neutral: each emotion switch is blended from the
 	# currently displayed pose, not snapped to the next arm target.
-	for frame in range(28):
-		var elapsed:=float(frame)/30.0
-		set_emotion("cheer",maxf(0.0,2.2-elapsed),elapsed)
-		await capture("emotion_cheer_%03d"%frame)
-	for frame in range(28):
-		var elapsed:=float(frame)/30.0
-		set_emotion("clap",maxf(0.0,2.2-elapsed),2.2+elapsed)
-		await capture("emotion_clap_%03d"%frame)
+	# Keep the entire NPC visible, including the feet, and capture every gesture.
+	player.hide()
+	camera.size=2.65
+	camera.position=resident.position+Vector3(2.6,1.8,3.8)
+	camera.look_at(resident.position+Vector3(0,0.95,0))
+	var start_time:=0.0
+	for kind in ["cheer","clap","raise","surprise","tense"]:
+		for frame in range(67):
+			var elapsed:=float(frame)/30.0
+			set_emotion(kind,maxf(0.0,2.2-elapsed),start_time+elapsed)
+			await capture("emotion_%s_%03d"%[kind,frame])
+		start_time+=2.2
 	for frame in range(18):
 		var elapsed:=float(frame)/30.0
-		set_emotion("",0.0,4.4+elapsed)
+		set_emotion("",0.0,start_time+elapsed)
 		await capture("emotion_neutral_%03d"%frame)
 
 	# Use the same momentum rule as gameplay, then drive the actual rig's
 	# position-based ragdoll and recovery sequence.
+	player.show()
+	camera.size=3.9
+	camera.position=Vector3(3.55,2.15,3.55)
+	camera.look_at(Vector3(0,1.05,0))
 	var impact: Dictionary=Collision.resolve(95.0,35.0,65.0,35.0,3.9,1.0)
 	if impact.result!="defender_falls":
 		push_error("Review collision did not select the expected weaker target")

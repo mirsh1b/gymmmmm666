@@ -220,6 +220,9 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/social-collision-review.log; then exit 1; fi
           test -f /tmp/animation-review/emotion_cheer_000.png
           test -f /tmp/animation-review/emotion_clap_000.png
+          for emotion in cheer clap raise surprise tense; do
+            test -f "/tmp/animation-review/emotion_${emotion}_066.png"
+          done
           test -f /tmp/animation-review/collision_fall_000.png
           test -f /tmp/animation-review/collision_getup_023.png
       - name: Render all equipment mount and dismount styles
