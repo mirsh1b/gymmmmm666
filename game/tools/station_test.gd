@@ -58,7 +58,7 @@ func _run() -> void:
 	check(is_equal_approx(float(g.mastery[0]),Balance.mastery_gain(0,0.5)) and float(g.mastery[1]) == 0.0, "Mastery is specific to the exercise and based on productive seconds")
 	g.pending_mastery_seconds=Balance.MASTERY_FULL_SECONDS
 	g.credit_mastery()
-	check(float(g.mastery[0]) == 100.0, "Mastery is capped at five hours of productive work")
+	check(is_equal_approx(float(g.mastery[0]),100.0) and is_equal_approx(float(g.mastery_work_seconds[0]),Balance.MASTERY_FULL_SECONDS), "Mastery is capped at five hours of productive work (seconds=%s mastery=%s pending=%s)" % [g.mastery_work_seconds[0],g.mastery[0],g.pending_mastery_seconds])
 	g.exercise = 3
 	g.hold_time = 1.0
 	g.pending_mastery_seconds=1.0
