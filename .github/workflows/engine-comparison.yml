@@ -3,7 +3,16 @@ on:
   push:
     branches: [main]
     paths:
-      - 'game/**'
+      - 'game/project.godot'
+      - 'game/visual_weather.gd'
+      - 'game/yard.gd'
+      - 'game/body_model.gd'
+      - 'game/body_pose_solver.gd'
+      - 'game/athlete.gd'
+      - 'game/npc_crowd.gd'
+      - 'game/desktop_landscape.gd'
+      - 'game/pc_settings.gd'
+      - 'game/tools/engine_benchmark.gd'
       - '.github/workflows/engine-comparison.yml'
       - '.github/scripts/compare_engine_benchmarks.py'
   workflow_dispatch:
@@ -11,7 +20,7 @@ permissions:
   contents: read
 concurrency:
   group: godot-engine-comparison-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   compare:
     runs-on: ubuntu-latest
