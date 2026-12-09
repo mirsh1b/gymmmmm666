@@ -43,6 +43,7 @@ function Get-GodotEngine {
 
 function Copy-GameProject {
     param([string]$Source, [string]$Destination)
+    if (Test-Path $Destination) { Remove-Item -Recurse -Force $Destination }
     New-Item -ItemType Directory -Force -Path $Destination | Out-Null
     & robocopy $Source $Destination /E /XD .godot build /NFL /NDL /NJH /NJS | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Could not copy the game project to $Destination" }
@@ -184,6 +185,7 @@ if ([string]::IsNullOrEmpty($baselineFolder)) {
         $legacyCommit = "638f6c919edbcc99eafbb5b7b338bd7cbcbf5262"
         $legacyZip = Join-Path $WorkRoot "legacy-source.zip"
         $legacyExtract = Join-Path $WorkRoot "legacy-source"
+        if (Test-Path $legacyExtract) { Remove-Item -Recurse -Force $legacyExtract }
         New-Item -ItemType Directory -Force -Path $legacyExtract | Out-Null
         Write-Host "Downloading the pre-migration project snapshot..."
         Invoke-WebRequest -Uri "https://github.com/mirsh1b/gymmmmm666/archive/$legacyCommit.zip" -OutFile $legacyZip -UseBasicParsing
