@@ -137,6 +137,8 @@ jobs:
           $launcherPath = Join-Path (Split-Path $exe) "DvorLauncher.exe"
           $launcherTest = Start-Process -FilePath $launcherPath -ArgumentList @("--self-test") -WorkingDirectory (Split-Path $exe) -Wait -PassThru
           if ($launcherTest.ExitCode -ne 0) { throw "Launcher self-test failed: exit $($launcherTest.ExitCode)" }
+          $launcherUiTest = Start-Process -FilePath $launcherPath -ArgumentList @("--ui-self-test") -WorkingDirectory (Split-Path $exe) -Wait -PassThru
+          if ($launcherUiTest.ExitCode -ne 0) { throw "Launcher UI self-test failed: exit $($launcherUiTest.ExitCode)" }
           $updaterPath = Join-Path (Split-Path $exe) "DvorUpdater.exe"
           $updaterHelp = (& $updaterPath --help 2>&1 | Out-String)
           if ($LASTEXITCODE -ne 0 -or $updaterHelp -notmatch "--install") { throw "Updater first-install mode is missing" }
