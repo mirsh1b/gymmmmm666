@@ -125,7 +125,7 @@ jobs:
         with:
           name: DVOR-Windows-x64
           path: game/windows-dist
-remove duplicate Windows test      - name: Boot packaged Windows executable
+      - name: Boot packaged Windows executable
         shell: pwsh
         run: |
           $log = Join-Path $PWD "windows-start.log"
