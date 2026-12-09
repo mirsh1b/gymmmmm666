@@ -64,7 +64,8 @@ func update_player_tag() -> void:
 	if display_name.is_empty():
 		display_name="Хозяин" if player_id=="host" else "Друг"
 	var activity: String=""
-	if snapshot.size()==19 and int(snapshot[4])==1 and int(snapshot[17])>0:
+	var active_set: bool=snapshot.size()==19 and (snapshot[4] is int or snapshot[4] is float) and int(snapshot[4])==1 and (snapshot[17] is int or snapshot[17] is float) and int(snapshot[17])>0
+	if active_set:
 		activity="  ·  %d повт."%int(snapshot[17])
 	tag.text=display_name+activity
 
