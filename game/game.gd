@@ -3874,7 +3874,7 @@ func process_gang_request_reward() -> void:
 			amount=25
 		elif line.contains("выиграл командный бой"):
 			amount=15
-	var online_treasury: bool=is_instance_valid(online_connection) and online_connection.ready_online
+	var online_treasury: bool=npc_crowd.online
 	var treasury_cash:=0
 	var contract_cash:=0
 	if amount>0:
@@ -3913,9 +3913,12 @@ func request_gang_treasury(id: int,action: String) -> void:
 	elif action=="support":
 		if GangSystem.rank(gang_state,role)!=3:
 			reply="Распоряжаться казной может только лидер банды."
-		elif is_instance_valid(online_connection) and online_connection.ready_online:
-			var request_id: String=online_connection.request_gang_treasury("support")
-			reply="Запрос отправлен серверу. Списание произойдёт только после подтверждения." if not request_id.is_empty() else "Не удалось отправить операцию. Проверь соединение."
+		elif npc_crowd.online:
+			if is_instance_valid(online_connection) and online_connection.ready_online:
+				var request_id: String=online_connection.request_gang_treasury("support")
+				reply="Запрос отправлен серверу. Списание произойдёт только после подтверждения." if not request_id.is_empty() else "Не удалось отправить операцию. Проверь соединение."
+			else:
+				reply="Нет связи с сервером казны. Переподключись и повтори запрос."
 		else:
 			reply=GangSystem.purchase_support(gang_state,role,team)
 			npc_crowd.persist()
