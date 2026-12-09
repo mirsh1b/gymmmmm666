@@ -768,6 +768,27 @@ func walk_blocked(candidate: Vector3) -> bool:
 		blocked = true
 	if absf(candidate.x-yard.locker_position.x)<0.68 and absf(candidate.z-yard.locker_position.z)<0.42:
 		blocked = true
+	# Characters occupy real space too. Keep a little shoulder clearance so
+	# the player cannot walk through a resident or another co-op athlete.
+	# Use interpolated remote positions (the same transforms currently drawn)
+	# to avoid jitter from raw network snapshots.
+	if is_instance_valid(npc_crowd):
+		for resident in npc_crowd.actors:
+			if not is_instance_valid(resident) or not resident.visible:
+				continue
+			var other: Vector3=resident.position
+			if absf(candidate.y-other.y)<0.75 and Vector2(candidate.x-other.x,candidate.z-other.z).length_squared()<0.58*0.58:
+				blocked=true
+				break
+	if not blocked:
+		for id in remote_players:
+			var remote=remote_players[id]
+			if not is_instance_valid(remote) or not remote.visible:
+				continue
+			var other: Vector3=remote.position
+			if absf(candidate.y-other.y)<0.75 and Vector2(candidate.x-other.x,candidate.z-other.z).length_squared()<0.62*0.62:
+				blocked=true
+				break
 	return blocked
 
 # Recover only invalid locker overlaps (old saves/teleports); ordinary
