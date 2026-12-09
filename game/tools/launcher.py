@@ -49,6 +49,18 @@ def build_number(root: Path) -> int:
         return 0
 
 
+def format_build_label(root: Path, latest_build: int | None = None, install: bool = False) -> str:
+    """Describe the installed build accurately, including a clean first install."""
+    if install:
+        if latest_build is None:
+            return "Игра не установлена"
+        return f"Игра не установлена   ·   Доступна сборка: {latest_build}"
+    installed = build_number(root)
+    if latest_build is None:
+        return f"Установленная сборка: {installed}"
+    return f"Установленная сборка: {installed}   ·   Последняя: {latest_build}"
+
+
 def inspect_package(root: Path) -> list[str]:
     return sorted(name for name in REQUIRED
                   if not (root / name).is_file() or (root / name).stat().st_size <= 0)
@@ -147,7 +159,7 @@ class Launcher:
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.status = tk.StringVar(value="Готов к запуску")
         self.detail = tk.StringVar(value="Проверка обновлений ещё не выполнялась.")
-        self.build = tk.StringVar(value=f"Установленная сборка: {build_number(self.root_dir)}")
+        self.build = tk.StringVar(value=format_build_label(self.root_dir, install=self.install_mode))
         style = ttk.Style(self.root)
         style.theme_use("clam")
         style.configure("TFrame", background="#101318")
@@ -264,7 +276,8 @@ class Launcher:
         self.manifest, self.changed = result
         self.update_tag = self.manifest["tag"]
         self.install_mode = bool(inspect_package(self.root_dir))
-        self.build.set(f"Установлена сборка: {build_number(self.root_dir)}   ·   Последняя: {self.manifest['build']}")
+        self.build.set(format_build_label(self.root_dir, latest_build=self.manifest["build"],
+                                          install=self.install_mode))
         if self.install_mode:
             self.play_button.configure(text="⬇  СКАЧАТЬ ИГРУ", command=self.update,
                                        state="normal" if self.changed else "disabled")
