@@ -1289,13 +1289,16 @@ class World:
             await self.send_to(role,self.gang_treasury_packet(role))
 
     def strip_gang_treasury(self, checkpoint: list) -> None:
-        if not isinstance(checkpoint,list) or not checkpoint or not isinstance(checkpoint[0],dict):
+        if not isinstance(checkpoint,list):
             return
-        gang=checkpoint[0].get("gang_state")
-        if not isinstance(gang,dict):
-            return
-        for key in ("treasury","treasury_ledger","treasury_bonus","treasury_support","treasury_revision","treasury_processed"):
-            gang.pop(key,None)
+        for agent in checkpoint:
+            if not isinstance(agent,dict):
+                continue
+            gang=agent.get("gang_state")
+            if not isinstance(gang,dict):
+                continue
+            for key in ("treasury","treasury_ledger","treasury_bonus","treasury_support","treasury_revision","treasury_processed"):
+                gang.pop(key,None)
 
     def gang_membership_signature(self, checkpoint: list) -> tuple:
         if not isinstance(checkpoint,list) or not checkpoint or not isinstance(checkpoint[0],dict):
