@@ -274,6 +274,15 @@ def stage_files(manifest, root, stage, progress_callback=None, max_workers=4):
             changed_items.append(item)
 
     if changed_items:
+        required_bytes = sum(item["size"] for item in changed_items)
+        reserve_bytes = max(16 * 1024 * 1024, min(128 * 1024 * 1024, required_bytes // 20))
+        free_bytes = shutil.disk_usage(root).free
+        if free_bytes < required_bytes + reserve_bytes:
+            required = required_bytes + reserve_bytes
+            raise OSError(
+                f"Not enough free disk space: need {required} bytes "
+                f"(including safety margin), have {free_bytes} bytes.")
+
         tracker = _DownloadProgress(changed_items, progress_callback)
 
         def download_one(item):
