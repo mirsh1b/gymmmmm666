@@ -52,10 +52,13 @@ class UpdaterTest(unittest.TestCase):
                                     "browser_download_url": updater.asset_url(TAG, updater.MANIFEST)}
         return assets
 
-    def fake_download(self, tag, item, target):
+    def fake_download(self, tag, item, target, progress=None):
         self.assertEqual(tag, TAG)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(self.payloads[item["name"]])
+        payload = self.payloads[item["name"]]
+        target.write_bytes(payload)
+        if progress:
+            progress(len(payload))
 
     def test_empty_directory_is_allowed_only_for_first_install(self):
         with self.assertRaises(ValueError):
