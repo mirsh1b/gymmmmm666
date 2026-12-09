@@ -57,6 +57,27 @@ func _run() -> void:
 			push_error("Desktop screenshot capture failed")
 			quit(1)
 			return
+		if str(state[2])=="day":
+			# Same camera, weather, athlete and output resolution as day.png.
+			w.set_quality(0)
+			yard.park.set_visuals(0,0)
+			yard.sync_time_visuals()
+			if not is_equal_approx(root.scaling_3d_scale,0.67) or w.last_directional_atlas_size!=1024 or root.positional_shadow_atlas_size!=0:
+				push_error("Low preset did not apply native render budgets")
+				quit(1)
+				return
+			for frame in range(10):
+				await process_frame
+				await RenderingServer.frame_post_draw
+			var low_img: Image=root.get_texture().get_image()
+			if low_img==null or low_img.is_empty() or low_img.save_png(output.path_join("day_low.png"))!=OK:
+				quit(1)
+				return
+			w.set_quality(3)
+			if not is_equal_approx(root.scaling_3d_scale,1.0) or w.last_directional_atlas_size!=8192:
+				push_error("Ultra did not restore native render budgets")
+				quit(1)
+				return
 	w.set_weather(0)
 	w.set_time_mode(2)
 	a.position=Vector3(0,0,-10.5)

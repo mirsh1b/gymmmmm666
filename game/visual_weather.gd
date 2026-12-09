@@ -5,7 +5,10 @@ const SkyShader = preload("res://yard_sky.gdshader")
 const WEATHER_NAMES = ["Ясно", "Дождь", "Снег"]
 const BodyModel = preload("res://body_model.gd")
 const QUALITY_NAMES = ["Низкая", "Средняя", "Высокая", "Ультра"]
-const SCALE_VALUES = [0.75,0.85,1.0,1.15,1.5,2.0] # Legacy preset indices; desktop is locked to native scale.
+const SCALE_VALUES = [0.75,0.85,1.0,1.15,0.67,0.50] # Preserve legacy selectable indices 0..3.
+const SCALE_LABELS = ["75%","85%","100%","115%","67%","50%"]
+const DESKTOP_PRESET_SCALES = [4,1,2,2]
+const DESKTOP_SHADOW_ATLASES = [1024,2048,8192,8192]
 const NATIVE_SCALE_INDEX=2
 const FPS_VALUES = [0,60,120,144,165,240]
 const PHYSICS_VALUES = [60,120]
@@ -38,6 +41,7 @@ var aa_quality := 2
 # 0 portable, 1 AO, 2 HDR/AO, 3 additional indirect light and rain reflections.
 var effects_quality := 2
 var native_advanced := false
+var last_directional_atlas_size := -1
 # Visual skeleton frequency only; world simulation remains authoritative at 60 Hz.
 var npc_pose_quality := 0
 var rain_gpu: GPUParticles3D
@@ -69,8 +73,8 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	add_child(bounce)
 	var sky := Sky.new()
 	native_advanced=RenderingServer.get_current_rendering_method()=="forward_plus" and DisplayServer.get_name()!="headless"
-	if native_advanced:
-		apply_preset_values(3)
+	if PC.native_display():
+		apply_preset_values(default_quality_for(true))
 	if native_advanced:
 		sky.process_mode=Sky.PROCESS_MODE_INCREMENTAL
 		sky.radiance_size=Sky.RADIANCE_SIZE_256
@@ -185,17 +189,24 @@ static func pose_interval_for(distance: float,full_quality: bool) -> float:
 		return 0.0
 	return 1.0/20.0 if distance<30.0 else 1.0/8.0
 
-func load_preferences() -> void:
+static func default_quality_for(desktop: bool) -> int:
+	return 1 if desktop else 2
+
+static func preset_scale_for(preset: int, web: bool) -> int:
+	var index := clampi(preset,0,3)
+	return int(PRESETS[index][3]) if web else int(DESKTOP_PRESET_SCALES[index])
+
+func load_preferences(path: String=SETTINGS_PATH) -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(SETTINGS_PATH) == OK:
+	var default_quality := default_quality_for(PC.native_display())
+	quality=default_quality
+	if cfg.load(path) == OK:
 		var w: Variant = cfg.get_value("visual", "weather", 0)
-		var q: Variant = cfg.get_value("visual", "quality", 3 if native_advanced else 2)
+		var q: Variant = cfg.get_value("visual", "quality", default_quality)
 		mode = clampi(int(w),0,2) if w is int else 0
-		quality = clampi(int(q),0,3) if q is int else 2
+		quality = clampi(int(q),0,3) if q is int else default_quality
 		time_mode = clampi(int(cfg.get_value("visual","time_mode",0)),0,4)
 		hour = fposmod(float(cfg.get_value("visual","hour",12.0)),24.0) if time_mode==0 else float(TIME_HOURS[time_mode])
-	elif native_advanced:
-		quality=3
 	apply_preset_values(quality)
 	if cfg.has_section("graphics"):
 		custom_quality = bool(cfg.get_value("graphics","custom",false))
@@ -204,20 +215,20 @@ func load_preferences() -> void:
 			shadow_quality = clampi(int(cfg.get_value("graphics","shadows",shadow_quality)),0,3)
 			aa_quality = clampi(int(cfg.get_value("graphics","aa",aa_quality)),0,4)
 			effects_quality = clampi(int(cfg.get_value("graphics","effects",effects_quality)),0,3)
-			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,3) if OS.has_feature("web") else NATIVE_SCALE_INDEX
+			scale_index = clampi(int(cfg.get_value("graphics","scale",scale_index)),0,3 if OS.has_feature("web") else SCALE_VALUES.size()-1)
 			show_veins = bool(cfg.get_value("graphics","veins",show_veins))
 			npc_pose_quality=clampi(int(cfg.get_value("graphics","npc_pose",npc_pose_quality)),0,1)
 	if not OS.has_feature("web"):
 		window_mode=clampi(int(cfg.get_value("desktop","window",0)),0,3)
 		vsync_mode=clampi(int(cfg.get_value("desktop","vsync",0)),0,1)
 		fps_index=clampi(int(cfg.get_value("desktop","fps",0)),0,FPS_VALUES.size()-1)
-		physics_index=clampi(int(cfg.get_value("desktop","physics",1 if native_advanced else 0)),0,1)
+		physics_index=clampi(int(cfg.get_value("desktop","physics",0)),0,1)
 		apply_physics_rate()
 	apply_visuals()
 
-func save_preferences(save_environment: bool=true) -> Error:
+func save_preferences(save_environment: bool=true,path: String=SETTINGS_PATH) -> Error:
 	var cfg := ConfigFile.new()
-	cfg.load(SETTINGS_PATH)
+	cfg.load(path)
 	if save_environment:
 		cfg.set_value("visual", "weather", mode)
 		cfg.set_value("visual","time_mode",time_mode)
@@ -235,7 +246,7 @@ func save_preferences(save_environment: bool=true) -> Error:
 	cfg.set_value("desktop","vsync",vsync_mode)
 	cfg.set_value("desktop","fps",fps_index)
 	cfg.set_value("desktop","physics",physics_index)
-	return cfg.save(SETTINGS_PATH)
+	return cfg.save(path)
 
 func set_weather(value: int) -> void:
 	mode = clampi(value, 0, 2)
@@ -249,7 +260,7 @@ func apply_preset_values(value: int) -> void:
 	aa_quality = 3 if native_advanced and quality>=2 else int(settings[2])
 	effects_quality=quality
 	npc_pose_quality=1 if native_advanced and quality>=2 else 0
-	scale_index = int(settings[3]) if OS.has_feature("web") else NATIVE_SCALE_INDEX
+	scale_index = preset_scale_for(quality,OS.has_feature("web"))
 	show_veins = bool(settings[4])
 	custom_quality = false
 
@@ -264,10 +275,10 @@ func set_graphics_option(option: String, value: int) -> void:
 		"aa": aa_quality = clampi(value,0,4)
 		"effects": effects_quality=clampi(value,0,3)
 		"scale":
-			if not OS.has_feature("web"):
-				scale_index=NATIVE_SCALE_INDEX
+			var requested := clampi(value,0,3 if OS.has_feature("web") else SCALE_VALUES.size()-1)
+			if requested==scale_index:
 				return
-			scale_index=clampi(value,0,3)
+			scale_index=requested
 		"window":
 			window_mode=clampi(value,0,3)
 			apply_display()
@@ -467,9 +478,16 @@ func apply_visuals() -> void:
 	var msaa: int=aa_quality if aa_quality<=2 else (3 if aa_quality==4 and advanced else (0 if aa_quality==3 and advanced else 2))
 	viewport.msaa_3d=msaa as Viewport.MSAA
 	viewport.use_taa=advanced and aa_quality==3
-	viewport.scaling_3d_mode=Viewport.SCALING_3D_MODE_FSR if advanced and scale_index<2 else Viewport.SCALING_3D_MODE_BILINEAR
-	viewport.scaling_3d_scale=float(SCALE_VALUES[scale_index])
-	viewport.positional_shadow_atlas_size=8192 if advanced and shadow_quality==3 else 2048
+	var render_scale: float=float(SCALE_VALUES[scale_index])
+	# Bilinear is the cheaper upscaler for the lowest preset; Forward+ may use FSR on the others.
+	viewport.scaling_3d_mode=Viewport.SCALING_3D_MODE_FSR if advanced and render_scale<1.0 and quality>0 else Viewport.SCALING_3D_MODE_BILINEAR
+	viewport.scaling_3d_scale=render_scale
+	if PC.native_display():
+		var atlas_size: int=int(DESKTOP_SHADOW_ATLASES[shadow_quality])
+		if atlas_size!=last_directional_atlas_size:
+			RenderingServer.directional_shadow_atlas_set_size(atlas_size,bool(ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/16_bits",true)))
+			last_directional_atlas_size=atlas_size
+	viewport.positional_shadow_atlas_size=0 if PC.native_display() and shadow_quality<2 else (8192 if advanced and shadow_quality==3 else 2048)
 	apply_desktop_effects(advanced)
 	refresh_lamps()
 	BodyModel.preferred_skin_detail = skin_detail

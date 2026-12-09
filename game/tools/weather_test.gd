@@ -26,7 +26,7 @@ func _run() -> void:
 	w.set_graphics_option("veins",0)
 	check(w.custom_quality and not w.show_veins,"Custom vein toggle")
 	w.set_graphics_option("scale",0)
-	check(w.scale_index==2,"Desktop ignores legacy render scale changes")
+	check(w.scale_index==0 and w.custom_quality,"Desktop accepts 75% render scale")
 	w.set_quality(2)
 	check(not w.custom_quality and w.show_veins,"Preset resets overrides")
 	w.set_weather(2)

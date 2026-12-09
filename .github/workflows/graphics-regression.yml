@@ -133,6 +133,7 @@ jobs:
           timeout 240s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/desktop_graphics_review.gd -- --output=/tmp/desktop-review 2>&1 | tee /tmp/desktop-render.log
           if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:' /tmp/desktop-render.log; then exit 1; fi
           test -f /tmp/desktop-review/day.png
+          test -f /tmp/desktop-review/day_low.png
           test -f /tmp/desktop-review/rain.png
           test -f /tmp/desktop-review/night.png
           test -f /tmp/desktop-review/landscape.png
