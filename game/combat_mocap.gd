@@ -61,11 +61,19 @@ static func sample(name: String,t: float,joint: int) -> Vector3:
 static func sample_vector(row: Array,n: int) -> Vector3:
 	return Vector3(float(row[n]),float(row[n+1]),float(row[n+2]))
 
+# Heavy-shot variation is driven by the existing deterministic attack counter.
+# It is presentation only: contact still uses the same right-hand collision.
+static func heavy_style(fighter) -> int:
+	return posmod(maxi(0,int(fighter.attacks_started)-1),3)
+
 # Select by action and direction, without changing damage, AI or input.
 static func select(fighter,travel: Vector3,speed: float,guard: float,phase: float) -> String:
 	if fighter.state==Fighter.QUICK:
 		return "jab_left" if fighter.side<0 else "cross_right"
 	if fighter.state==Fighter.HEAVY:
+		match heavy_style(fighter):
+			1: return "upper_cut_right"
+			2: return "body_hook_right"
 		return "hook_right"
 	if fighter.state==Fighter.DODGE:
 		if absf(travel.x)>0.42:
@@ -130,7 +138,10 @@ static func apply_contact_motion(p: Dictionary,reference: Dictionary,name: Strin
 		# chamber and recovery shape the fist path; the other hand stays near guard.
 		var hand_weight:=w*(1.0-impact_lock) if striking else w*0.52
 		var candidate:=hand.lerp(captured_hand,hand_weight)
-		p.hands[i]=hand+(candidate-hand).limit_length(0.075 if striking else 0.035)
+		var hand_limit: float=0.035
+		if striking:
+			hand_limit=0.12 if name in ["upper_cut_right","body_hook_right"] else 0.075
+		p.hands[i]=hand+(candidate-hand).limit_length(hand_limit)
 		var pole: Vector3=p.gait.arm_poles[i]
 		var captured_elbow:=sample(name,t,9+i)-sample(name,t,1)
 		var adjusted:=pole+captured_elbow.limit_length(0.33)*w*1.6
@@ -191,10 +202,15 @@ static func apply_locomotion(p: Dictionary,travel: Vector3,speed: float,guard: f
 	apply_track(p,"bounce",fposmod(clock*0.65,1.0),0.18*(1.0-guard)*still,true)
 	apply_track(p,"block_middle_high",0.45,0.24*guard,true)
 
-static func block_reaction(p: Dictionary,side: float,phase: float,weight: float) -> void:
-	# Use the recorded lateral blocks for the responding forearm, while
-	# preserving the current foot targets and the existing hit response.
-	var name: String="block_left_middle" if side<0.0 else "block_right_middle"
+static func block_reaction(p: Dictionary,side: float,phase: float,weight: float,zone: String="guard") -> void:
+	# Match the forearm path to the actual incoming height. Feet and strike
+	# timing remain untouched; only the presentation layer changes.
+	var height: String="middle"
+	if zone in ["head","neck"]:
+		height="high"
+	elif zone in ["body","hips"]:
+		height="low"
+	var name: String="block_left_%s" % height if side<0.0 else "block_right_%s" % height
 	apply_track(p,name,clampf(phase,0.0,1.0),0.28*clampf(weight,0.0,1.0),true)
 
 static func apply(p: Dictionary,fighter,travel: Vector3,speed: float,guard: float,phase: float,clock: float,attack_phase: float,reference: Dictionary={}) -> String:

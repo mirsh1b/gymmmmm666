@@ -3,6 +3,7 @@ const F = preload("res://combat_fighter.gd")
 const Pose = preload("res://combat_animation.gd")
 const Athlete = preload("res://athlete.gd")
 const Contact = preload("res://combat_contact.gd")
+const Motion = preload("res://combat_mocap.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -42,6 +43,48 @@ func _run() -> void:
 			for value in [actor.last_pose.hip,actor.last_pose.shoulder,actor.last_pose.head]+actor.last_pose.hands+actor.last_pose.ankles:
 				check(Vector3(value).is_finite(),"Finite combat pose")
 		check(hits==1,"Exactly one gameplay contact")
+	# Three heavy-shot families reuse the same gameplay contact hand but have
+	# visibly different authored trajectories and capture tracks.
+	var heavy_heights: Array=[]
+	var heavy_clips: Array=[]
+	var reference_heavy_duration: float=-1.0
+	var reference_heavy_contact: float=-1.0
+	for style in range(3):
+		fighter.configure({})
+		fighter.attacks_started=style
+		check(fighter.begin(F.HEAVY),"Heavy variation begins")
+		fighter.age=fighter.contact
+		var heavy_pose:=Pose.targets(fighter,0.0,0.0)
+		var clip:=Motion.select(fighter,Vector3.FORWARD,0.0,0.0,0.0)
+		heavy_clips.append(clip)
+		heavy_heights.append(Vector3(heavy_pose.hands[1]).y)
+		if style==0:
+			reference_heavy_duration=fighter.duration
+			reference_heavy_contact=fighter.contact
+		else:
+			check(is_equal_approx(fighter.duration,reference_heavy_duration) and is_equal_approx(fighter.contact,reference_heavy_contact),"Heavy animation variants preserve strike timing")
+		var info: Dictionary=Contact.action_info(fighter)
+		check(int(info.get("side",-1))==1,"Heavy animation variants preserve the right-hand contact channel")
+		check(clip==["hook_right","upper_cut_right","body_hook_right"][style],"Heavy variation selects matching capture")
+		check(Motion.load_tracks().has(clip),"Heavy variation has a bundled source capture")
+	check(heavy_heights[1]>heavy_heights[0]+0.12,"Uppercut rises above the hook")
+	check(heavy_heights[2]<heavy_heights[0]-0.18,"Body hook stays below the hook")
+	check(heavy_clips.size()==3 and heavy_clips[0]!=heavy_clips[1] and heavy_clips[1]!=heavy_clips[2],"Heavy variations remain distinct")
+
+	fighter.configure({})
+	fighter.state=F.STAGGER
+	fighter.duration=0.34
+	fighter.age=0.10
+	var head_stagger:=Pose.targets(fighter,0.0,0.0,Vector3.FORWARD,0.0,-1.0,"head")
+	var body_stagger:=Pose.targets(fighter,0.0,0.0,Vector3.FORWARD,0.0,-1.0,"body")
+	check(Vector3(head_stagger.head).distance_to(Vector3(body_stagger.head))>0.08,"Head and body hits use different recoil")
+	check(Vector3(body_stagger.hands[0]).y<Vector3(head_stagger.hands[0]).y-0.015,"Body hit draws elbows toward the ribs")
+	actor.last_pose=Pose.stance(0.0,0.0,Vector3.ZERO,0.0)
+	check(Pose.reaction_zone(actor,{"zone":"guard","point":actor.to_global(Vector3(0,1.68,0))})=="head","High guard contact is classified as a head shot")
+	check(Pose.reaction_zone(actor,{"zone":"guard","point":actor.to_global(Vector3(0,0.95,0))})=="body","Low guard contact is classified as a body shot")
+	check(Pose.reaction_zone(actor,{"zone":"guard","point":actor.to_global(Vector3(0,1.25,0))})=="mid_guard","Chest-height guard contact keeps the middle block")
+	check(Pose.reaction_zone(actor,{"zone":"arm","point":actor.to_global(Vector3(0,1.25,0))})=="arm","Unblocked arm contact remains localized")
+
 	fighter.configure({})
 	fighter.begin(F.QUICK)
 	fighter.age=fighter.contact
@@ -67,6 +110,27 @@ func _run() -> void:
 							check(float(e)<0.012,"Reach-fitted boxing hands")
 						for e in model.last_foot_errors:
 							check(float(e)<0.012,"Reach-fitted boxing feet")
+	# The new captured heavy styles must stay inside the same anatomical reach
+	# envelope at the load, launch, contact, follow-through and recovery keys.
+	for style in range(3):
+		actor.motion_mode=-1
+		if actor.has_meta("combat_ragdoll"):
+			actor.remove_meta("combat_ragdoll")
+		actor.position=Vector3.ZERO
+		actor.rotation=Vector3.ZERO
+		actor.walk(0.0,0.0,muscles)
+		fighter.configure({})
+		fighter.attacks_started=style
+		fighter.begin(F.HEAVY)
+		for phase in [0.0,0.12,0.27,0.45,0.55,0.74,1.0]:
+			fighter.age=fighter.duration*float(phase)
+			Pose.pose(actor,fighter,muscles,float(phase),0.0,1.0/60.0,1.0,0.0)
+			var model=actor.anatomical_model
+			if model.loaded:
+				for e in model.last_target_errors:
+					check(float(e)<0.012,"Heavy variant keeps hands inside anatomical reach")
+				for e in model.last_foot_errors:
+					check(float(e)<0.012,"Heavy variant preserves planted foot reach")
 	fighter.configure({})
 	fighter.begin(F.QUICK)
 	fighter.side=1

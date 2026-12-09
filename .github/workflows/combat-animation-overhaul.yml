@@ -1,0 +1,90 @@
+name: Combat animation visual regression
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'game/combat_animation.gd'
+      - 'game/combat_mocap.gd'
+      - 'game/combat_session.gd'
+      - 'game/arena_bout.gd'
+      - 'game/tools/combat_animation*'
+      - 'game/tools/combat_mocap_test.gd'
+      - 'game/assets/combat/accad_tracks.json'
+      - '.github/workflows/combat-animation-overhaul.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve before revision
+        id: base
+        run: |
+          BASE="${{ github.event.before }}"
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            BASE="$(git rev-parse "$GITHUB_SHA^")"
+          fi
+          echo "sha=$BASE" >> "$GITHUB_OUTPUT"
+
+      - name: Install Godot, Xvfb and GIF tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          echo /tmp/godot >> "$GITHUB_PATH"
+          python3 -m venv /tmp/gifenv
+          /tmp/gifenv/bin/pip install --disable-pip-version-check pillow
+
+      - name: Render baseline animation
+        working-directory: game
+        env:
+          GODOT_SILENCE_ROOT_WARNING: '1'
+        run: |
+          set -euo pipefail
+          git checkout --detach "${{ steps.base.outputs.sha }}"
+          git show "${GITHUB_SHA}:game/tools/combat_animation_review.gd" > tools/combat_animation_review.gd
+          rm -rf .godot
+          Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import
+          mkdir -p /tmp/combat-animation/before
+          timeout 240s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/combat_animation_review.gd -- --output=/tmp/combat-animation/before 2>&1 | tee /tmp/combat-animation-before.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|ERROR:' /tmp/combat-animation-before.log; then exit 1; fi
+
+      - name: Render updated animation
+        working-directory: game
+        env:
+          GODOT_SILENCE_ROOT_WARNING: '1'
+        run: |
+          set -euo pipefail
+          rm -f tools/combat_animation_review.gd
+          git checkout --detach "$GITHUB_SHA"
+          rm -rf .godot
+          Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import
+          mkdir -p /tmp/combat-animation/after
+          timeout 240s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/combat_animation_review.gd -- --output=/tmp/combat-animation/after 2>&1 | tee /tmp/combat-animation-after.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|ERROR:' /tmp/combat-animation-after.log; then exit 1; fi
+
+      - name: Assemble before and after GIFs
+        run: |
+          /tmp/gifenv/bin/python game/tools/combat_animation_diff.py --before /tmp/combat-animation/before --after /tmp/combat-animation/after --output /tmp/combat-animation/result
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combat-animation-before-after
+          path: |
+            /tmp/combat-animation/result/*.gif
+            /tmp/combat-animation/result/*.png
+            /tmp/combat-animation-before.log
+            /tmp/combat-animation-after.log
+          retention-days: 7

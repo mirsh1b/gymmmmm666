@@ -76,11 +76,18 @@ func dispose() -> void:
 			a.queue_free()
 	actors.clear()
 
-func aim(a: Node3D,b: Node3D,action: int) -> Vector3:
+func aim(a: Node3D,b: Node3D,fighter: Fighter) -> Vector3:
 	var p: Dictionary=b.last_pose
 	var shoulder: Vector3=p.get("shoulder",Vector3(0,1.4,0))
 	var head: Vector3=p.get("head",Vector3(0,1.7,0))
-	return a.to_local(b.to_global(shoulder.lerp(head,0.72) if action==Fighter.FINISH else shoulder.lerp(head,0.50)+Vector3(0,0,-0.10)))
+	var local_point: Vector3
+	if fighter.state==Fighter.FINISH:
+		local_point=shoulder.lerp(head,0.72)
+	elif fighter.state==Fighter.HEAVY and Pose.heavy_style(fighter)==2:
+		local_point=Vector3(p.get("hip",Vector3(0,0.88,0))).lerp(shoulder,0.40)+Vector3(0,0.04,-0.08)
+	else:
+		local_point=shoulder.lerp(head,0.50)+Vector3(0,0,-0.10)
+	return a.to_local(b.to_global(local_point))
 
 func finish_move(a: Node3D,b: Node3D,f: Fighter,dt: float) -> float:
 	var old: Vector3=a.position
@@ -149,7 +156,7 @@ func resolve(side: int,info: Dictionary,contacts: Array,dt: float) -> void:
 				else:
 					rig.impact(direction,f.attack_damage(action),action==Fighter.HEAVY,out=="block",target.to_local(Vector3(collision.point)))
 			if out in ["hit","block"]:
-				Pose.react(target,float(f.side),action==Fighter.HEAVY,out=="block")
+				Pose.react(target,float(f.side),action==Fighter.HEAVY,out=="block",Pose.reaction_zone(target,collision),float(collision.get("closing_speed",3.0)))
 		if action!=Fighter.FINISH:
 			f.physical_resolved=true
 			return
@@ -232,7 +239,7 @@ func step(dt: float) -> void:
 				f.tick(dt)
 		if result_time>=2.2:
 			finished=true
-	var aims: Array=[aim(actors[0],actors[1],fighters[0].state),aim(actors[1],actors[0],fighters[1].state)]
+	var aims: Array=[aim(actors[0],actors[1],fighters[0]),aim(actors[1],actors[0],fighters[1])]
 	for i in range(2):
 		Pose.pose(actors[i],fighters[i],profiles[i].growth,clock,float(speed[i]),dt,1.0,result_time,aims[i])
 	if winner>=0:

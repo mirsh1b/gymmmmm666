@@ -512,7 +512,7 @@ func attack(attacker: Fighter, defender: Fighter, from: Node3D, to: Node3D, acti
 				var velocity: Vector3=to.get_meta("boxing_root_velocity",Vector3.ZERO)
 				var kick:=clampf(attacker.attack_damage(action)/22.0,0.3,1.8)*(0.85 if action==Fighter.HEAVY else 0.38)*(0.30 if outcome=="block" else 1.0)
 				to.set_meta("boxing_root_velocity",(velocity+Vector3(impulse_direction.x,0,impulse_direction.z)*kick*transfer).limit_length(2.0))
-				CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block")
+				CombatPose.react(to,float(attacker.side),action==Fighter.HEAVY,outcome=="block",CombatPose.reaction_zone(to,collision),float(collision.get("closing_speed",3.0)))
 		if outcome in ["hit","ko","down"]:
 			attacker.hits += 1
 			attacker.clean_hits+=1
@@ -667,12 +667,15 @@ func commit_result(outcome: String, method: String) -> void:
 			result="ЧЕМПИОН РАЙОНА"
 	game.save_game()
 
-func boxing_aim(from: Node3D,to: Node3D) -> Vector3:
+func boxing_aim(from: Node3D,to: Node3D,body_target: bool=false) -> Vector3:
 	# Aim at the near surface, not the centre of the opponent's mesh.
 	var local_point:=Vector3(0,1.48,-0.12)
 	var last: Dictionary=to.last_pose
 	if not last.is_empty():
-		local_point=Vector3(last.shoulder).lerp(Vector3(last.head),0.50)+Vector3(0,0,-0.10)
+		if body_target:
+			local_point=Vector3(last.hip).lerp(Vector3(last.shoulder),0.40)+Vector3(0,0.04,-0.08)
+		else:
+			local_point=Vector3(last.shoulder).lerp(Vector3(last.head),0.50)+Vector3(0,0,-0.10)
 	return from.to_local(to.to_global(local_point))
 
 func check_physical_support(fighter: Fighter,actor: Node3D) -> void:
@@ -796,8 +799,8 @@ func step_frame(dt: float) -> void:
 			enemy.tick(dt)
 	# Sample both targets before drawing either athlete so render order does
 	# not influence the opponent's visual strike.
-	var player_aim:=boxing_aim(game.athlete,opponent)
-	var enemy_aim:=boxing_aim(opponent,game.athlete)
+	var player_aim:=boxing_aim(game.athlete,opponent,player.state==Fighter.HEAVY and CombatPose.heavy_style(player)==2)
+	var enemy_aim:=boxing_aim(opponent,game.athlete,enemy.state==Fighter.HEAVY and CombatPose.heavy_style(enemy)==2)
 	if player.state==Fighter.FINISH:
 		player_aim=game.athlete.to_local(finish_contact_point(opponent))
 	if enemy.state==Fighter.FINISH:

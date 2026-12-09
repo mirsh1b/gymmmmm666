@@ -35,8 +35,34 @@ const HOOK = [
 	[Vector3(-0.023,-0.030,-0.032),Vector3(-0.035,-0.025,-0.045),Vector3(-0.030,-0.024,-0.029),Vector3(0.25,0.38,-0.03),Vector3(0.10,1.39,-0.39),Vector3(0.52,-0.67,0.29),Vector3(-0.22,0.69,-0.69),Vector3(-0.17,0.32,0.07)],
 	[Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Vector3(0.15,1.46,-0.255),Vector3(0.30,-0.92,0.32),Vector3(0,0.87,-0.49),Vector3.ZERO]]
 
+const UPPERCUT = [
+	[Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Vector3(0.15,1.46,-0.255),Vector3(0.30,-0.92,0.32),Vector3(0,0.87,-0.49),Vector3.ZERO],
+	[Vector3(0.018,-0.030,0.028),Vector3(0.025,-0.038,0.035),Vector3(0.014,-0.026,0.020),Vector3(-0.16,-0.24,-0.025),Vector3(0.23,1.38,-0.20),Vector3(0.74,-0.44,0.32),Vector3(0.08,0.82,-0.56),Vector3(0.02,-0.10,0.02)],
+	[Vector3(0.008,-0.064,-0.020),Vector3(0.018,-0.070,-0.040),Vector3(0.010,-0.050,-0.030),Vector3(-0.06,-0.12,-0.02),Vector3(0.28,1.22,-0.34),Vector3(0.90,-0.35,0.25),Vector3(0.08,0.26,-0.96),Vector3(-0.10,0.28,0.05)],
+	[Vector3(-0.018,-0.026,-0.105),Vector3(-0.012,0.038,-0.145),Vector3(-0.008,-0.012,-0.080),Vector3(0.18,0.68,-0.055),Vector3(0.16,1.72,-0.54),Vector3(0.78,-0.32,0.26),Vector3(-0.08,0.94,-0.34),Vector3(-0.20,0.48,0.10)],
+	[Vector3(-0.022,-0.020,-0.115),Vector3(-0.018,0.046,-0.160),Vector3(-0.012,-0.008,-0.092),Vector3(0.22,0.76,-0.05),Vector3(0.14,1.76,-0.57),Vector3(0.74,-0.36,0.25),Vector3(-0.06,0.95,-0.31),Vector3(-0.18,0.50,0.10)],
+	[Vector3(-0.008,-0.012,-0.038),Vector3(-0.008,0.010,-0.052),Vector3(-0.004,-0.008,-0.030),Vector3(0.10,0.28,-0.02),Vector3(0.16,1.59,-0.39),Vector3(0.46,-0.70,0.30),Vector3(-0.02,0.70,-0.71),Vector3(-0.08,0.16,0.03)],
+	[Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Vector3(0.15,1.46,-0.255),Vector3(0.30,-0.92,0.32),Vector3(0,0.87,-0.49),Vector3.ZERO]]
+
+const BODY_HOOK = [
+	[Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Vector3(0.15,1.46,-0.255),Vector3(0.30,-0.92,0.32),Vector3(0,0.87,-0.49),Vector3.ZERO],
+	[Vector3(0.045,-0.035,0.035),Vector3(0.050,-0.040,0.040),Vector3(0.020,-0.030,0.020),Vector3(-0.22,-0.32,-0.05),Vector3(0.28,1.38,-0.16),Vector3(0.76,-0.48,0.35),Vector3(0.12,0.78,-0.61),Vector3(0.04,-0.18,0.01)],
+	[Vector3(0.045,-0.060,-0.020),Vector3(0.075,-0.040,-0.035),Vector3(0.025,-0.050,-0.040),Vector3(-0.12,-0.12,-0.08),Vector3(0.48,1.30,-0.34),Vector3(0.95,-0.22,0.18),Vector3(-0.45,0.20,-0.87),Vector3(-0.12,0.16,0.03)],
+	[Vector3(-0.060,-0.060,-0.080),Vector3(-0.050,0.000,-0.150),Vector3(-0.030,-0.030,-0.090),Vector3(0.58,0.92,-0.06),Vector3(0.17,1.16,-0.62),Vector3(0.95,-0.16,0.22),Vector3(-0.70,0.05,-0.71),Vector3(-0.42,0.70,0.16)],
+	[Vector3(-0.065,-0.055,-0.085),Vector3(-0.055,0.005,-0.160),Vector3(-0.035,-0.030,-0.095),Vector3(0.64,1.00,-0.05),Vector3(0.13,1.14,-0.66),Vector3(0.92,-0.20,0.20),Vector3(-0.72,0.02,-0.69),Vector3(-0.40,0.72,0.16)],
+	[Vector3(-0.020,-0.020,-0.035),Vector3(-0.020,-0.010,-0.050),Vector3(-0.010,-0.015,-0.030),Vector3(0.22,0.35,-0.03),Vector3(0.17,1.34,-0.40),Vector3(0.50,-0.68,0.30),Vector3(-0.20,0.68,-0.70),Vector3(-0.12,0.22,0.04)],
+	[Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Vector3(0.15,1.46,-0.255),Vector3(0.30,-0.92,0.32),Vector3(0,0.87,-0.49),Vector3.ZERO]]
+
+static func heavy_style(fighter) -> int:
+	return Motion.heavy_style(fighter)
+
 static func clip_for(fighter) -> Array:
-	return HOOK if fighter.state==Fighter.HEAVY else LEAD if fighter.side<0 else REAR
+	if fighter.state==Fighter.HEAVY:
+		match heavy_style(fighter):
+			1: return UPPERCUT
+			2: return BODY_HOOK
+		return HOOK
+	return LEAD if fighter.side<0 else REAR
 
 static func clip_time(fighter) -> float:
 	var t: float=clampf(fighter.age/maxf(fighter.duration,0.001),0.0,1.0)
@@ -134,7 +160,7 @@ static func blend_pose_targets(a: Dictionary,b: Dictionary,w: float) -> Dictiona
 	a.gait=blend_gait(a.gait,b.gait,w)
 	return a
 
-static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3.FORWARD,phase: float=0.0,guard_weight: float=-1.0) -> Dictionary:
+static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3.FORWARD,phase: float=0.0,guard_weight: float=-1.0,reaction_zone: String="head") -> Dictionary:
 	var action: int=fighter.state
 	var p:=stance(clock,movement if action in [Fighter.IDLE,Fighter.DODGE] else 0.0,travel,phase)
 	var gait: Dictionary=p.gait
@@ -273,12 +299,30 @@ static func targets(fighter,clock: float,movement: float,travel: Vector3=Vector3
 		var recoil:=smoothstep(0.0,0.18,t)*(1.0-smoothstep(0.32,1.0,t))
 		var heavy: bool=fighter.duration>0.27
 		var amount: float=1.0 if heavy else 0.66
-		p.hip+=Vector3(0,-0.047,0.042)*recoil*amount
-		p.shoulder+=Vector3(0,-0.014,0.13)*recoil*amount
-		p.head+=Vector3(0,0.015,0.17)*recoil*amount
-		p.twist+=0.12*recoil*amount
-		p.hands[0]=Vector3(p.hands[0]).lerp(Vector3(-0.19,1.40,-0.13),recoil*amount)
-		p.hands[1]=Vector3(p.hands[1]).lerp(Vector3(0.19,1.40,-0.13),recoil*amount)
+		if reaction_zone in ["body","chest","hips"]:
+			# Body shots fold the midsection and pull the elbows toward the ribs.
+			p.hip+=Vector3(0,-0.075,0.085)*recoil*amount
+			p.shoulder+=Vector3(0,-0.055,0.075)*recoil*amount
+			p.head+=Vector3(0,-0.010,0.025)*recoil*amount
+			for i in range(2):
+				var side: float=-1.0 if i==0 else 1.0
+				p.hands[i]=Vector3(p.hands[i]).lerp(Vector3(side*0.14,1.30,-0.12),recoil*amount*0.58)
+				gait.arm_poles[i]=Vector3(gait.arm_poles[i]).lerp(Vector3(side*0.16,-0.96,0.20),recoil*amount*0.45)
+		elif reaction_zone=="arm":
+			# A forearm hit turns the shoulder without a full head snap.
+			p.hip+=Vector3(0,-0.020,0.030)*recoil*amount
+			p.shoulder+=Vector3(0.025,-0.020,0.075)*recoil*amount
+			p.head+=Vector3(0,0.005,0.035)*recoil*amount
+			p.hands[0]=Vector3(p.hands[0]).lerp(Vector3(-0.22,1.42,-0.10),recoil*amount*0.35)
+			p.hands[1]=Vector3(p.hands[1]).lerp(Vector3(0.22,1.42,-0.10),recoil*amount*0.35)
+		else:
+			# Head and neck shots snap the head first; the torso follows late.
+			p.hip+=Vector3(0,-0.047,0.042)*recoil*amount
+			p.shoulder+=Vector3(0,-0.014,0.13)*recoil*amount
+			p.head+=Vector3(0,0.015,0.17)*recoil*amount
+			p.twist+=0.12*recoil*amount
+			p.hands[0]=Vector3(p.hands[0]).lerp(Vector3(-0.19,1.40,-0.13),recoil*amount)
+			p.hands[1]=Vector3(p.hands[1]).lerp(Vector3(0.19,1.40,-0.13),recoil*amount)
 	# A tired guard settles slightly, without changing any strike timing.
 	var tired:=1.0-smoothstep(0.12,0.68,float(fighter.stamina)/maxf(float(fighter.max_stamina),1.0))
 	if action==Fighter.IDLE:
@@ -443,8 +487,31 @@ static func fit_rig(p: Dictionary,model) -> void:
 		p.hands[i]=wrist+axis*palm_length
 
 # Impact response is a transient visual overlay; health/guarding are untouched.
-static func react(actor,side: float,heavy: bool,blocked: bool) -> void:
-	actor.set_meta("boxing_reaction",Vector3(0.0,side,0.7 if blocked else 1.0 if heavy else 0.82))
+static func reaction_zone(actor,collision: Dictionary) -> String:
+	var zone: String=str(collision.get("zone","head"))
+	if zone!="guard":
+		return zone
+	var point: Vector3=Vector3(collision.get("point",Vector3.ZERO))
+	if not point.is_finite():
+		return "mid_guard"
+	var local: Vector3=actor.to_local(point)
+	var pose: Dictionary=actor.last_pose
+	var hip: Vector3=Vector3(pose.get("hip",Vector3(0,0.88,0)))
+	var shoulder: Vector3=Vector3(pose.get("shoulder",Vector3(0,1.35,0)))
+	var head: Vector3=Vector3(pose.get("head",Vector3(0,1.63,0)))
+	var high: float=lerpf(shoulder.y,head.y,0.42)
+	var low: float=lerpf(hip.y,shoulder.y,0.42)
+	if local.y>=high:
+		return "head"
+	if local.y<=low:
+		return "body"
+	return "mid_guard"
+
+static func react(actor,side: float,heavy: bool,blocked: bool,zone: String="head",impact: float=3.0) -> void:
+	var base: float=0.7 if blocked else 1.0 if heavy else 0.82
+	var intensity: float=clampf(impact/3.0,0.45,1.35)
+	actor.set_meta("boxing_reaction",Vector3(0.0,side,base*intensity))
+	actor.set_meta("boxing_reaction_zone",zone)
 	actor.set_meta("boxing_blocked",blocked)
 
 # Choose the recovery side from the settled physical pose, not from a
@@ -578,7 +645,8 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 	var goal: float=1.0 if fighter.guarding and fighter.state==Fighter.IDLE else 0.0
 	guard=lerpf(guard,goal,1.0-exp(-maxf(dt,0.0)*(20.0 if goal>guard else 13.0)))
 	actor.set_meta("boxing_guard_weight",guard)
-	var target:=targets(fighter,clock,speed,direction,phase,guard)
+	var reaction_zone: String=str(actor.get_meta("boxing_reaction_zone","head"))
+	var target:=targets(fighter,clock,speed,direction,phase,guard,reaction_zone)
 	var reference:=stance(clock,speed if fighter.state==Fighter.DODGE else 0.0,direction,phase)
 	actor.set_meta("boxing_mocap",Motion.apply(target,fighter,direction,speed,guard,phase,clock,clip_time(fighter),reference))
 	aim_strike(target,fighter,aim)
@@ -588,23 +656,58 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		var impulse:=smoothstep(0.0,0.032,reaction.x)*(1.0-smoothstep(0.055,0.25,reaction.x))*reaction.z
 		var blocked: bool=bool(actor.get_meta("boxing_blocked",false))
 		if blocked:
-			# Forearms absorb a blocked strike: short compression, little head snap.
-			target.hip+=Vector3(0,-0.012,0.018)*impulse
-			target.shoulder+=Vector3(reaction.y*0.018,-0.012,0.030)*impulse
-			target.head+=Vector3(reaction.y*0.012,-0.018,0.023)*impulse
-			for i in range(2):
-				var side: float=-1.0 if i==0 else 1.0
-				target.hands[i]=Vector3(target.hands[i])+Vector3(-side*0.025,0.025,0.055)*impulse
-			Motion.block_reaction(target,reaction.y,reaction.x/0.25,impulse)
+			# The forearm path follows the incoming height; the head stays braced.
+			if reaction_zone in ["head","neck"]:
+				target.hip+=Vector3(0,-0.012,0.018)*impulse
+				target.shoulder+=Vector3(reaction.y*0.018,-0.012,0.030)*impulse
+				target.head+=Vector3(reaction.y*0.012,-0.018,0.023)*impulse
+				for i in range(2):
+					var side: float=-1.0 if i==0 else 1.0
+					target.hands[i]=Vector3(target.hands[i])+Vector3(-side*0.025,0.035,0.055)*impulse
+			elif reaction_zone in ["body","chest","hips"]:
+				target.hip+=Vector3(0,-0.025,0.040)*impulse
+				target.shoulder+=Vector3(reaction.y*0.012,-0.035,0.035)*impulse
+				for i in range(2):
+					var side: float=-1.0 if i==0 else 1.0
+					target.hands[i]=Vector3(target.hands[i])+Vector3(-side*0.012,-0.035,0.050)*impulse
+			else:
+				target.hip+=Vector3(0,-0.010,0.020)*impulse
+				target.shoulder+=Vector3(reaction.y*0.020,-0.012,0.035)*impulse
+				target.head+=Vector3(reaction.y*0.010,-0.008,0.018)*impulse
+			Motion.block_reaction(target,reaction.y,reaction.x/0.25,impulse,reaction_zone)
 		else:
-			# Recoil direction follows the striking side; the pelvis lags.
-			target.hip+=Vector3(reaction.y*0.018,-0.014,0.016)*impulse
-			target.head+=Vector3(reaction.y*0.09,0.012,0.095)*impulse
-			target.shoulder+=Vector3(reaction.y*0.055,-0.008,0.060)*impulse
-			target.twist+=reaction.y*0.20*impulse
-			target.gait.pelvis_yaw+=reaction.y*0.08*impulse
+			match reaction_zone:
+				"head","neck":
+					# Head snaps first; the shoulders and pelvis lag behind.
+					target.hip+=Vector3(reaction.y*0.018,-0.014,0.016)*impulse
+					target.shoulder+=Vector3(reaction.y*0.055,-0.008,0.060)*impulse
+					target.head+=Vector3(reaction.y*0.09,0.012,0.095)*impulse
+					target.twist+=reaction.y*0.20*impulse
+					target.gait.head_yaw+=reaction.y*0.16*impulse
+					target.gait.pelvis_yaw+=reaction.y*0.08*impulse
+				"body","chest","hips":
+					# Absorb the shot through the core; keep the head comparatively stable.
+					target.hip+=Vector3(reaction.y*0.025,-0.070,0.085)*impulse
+					target.shoulder+=Vector3(reaction.y*0.035,-0.045,0.060)*impulse
+					target.head+=Vector3(reaction.y*0.020,0.015,0.025)*impulse
+					for i in range(2):
+						var side: float=-1.0 if i==0 else 1.0
+						target.hands[i]=Vector3(target.hands[i])+Vector3(-side*0.012,-0.045,0.045)*impulse
+						target.gait.arm_poles[i]=Vector3(target.gait.arm_poles[i]).lerp(Vector3(side*0.16,-0.96,0.20),0.18*impulse)
+				"arm":
+					# Localize a forearm hit instead of recoiling the whole body.
+					var struck_arm: int=0 if reaction.y<0.0 else 1
+					target.hands[struck_arm]=Vector3(target.hands[struck_arm])+Vector3(-reaction.y*0.050,0.020,0.065)*impulse
+					target.shoulder+=Vector3(reaction.y*0.035,-0.015,0.045)*impulse
+					target.head+=Vector3(reaction.y*0.020,0.0,0.020)*impulse
+				_:
+					target.hip+=Vector3(reaction.y*0.018,-0.014,0.016)*impulse
+					target.head+=Vector3(reaction.y*0.09,0.012,0.095)*impulse
+					target.shoulder+=Vector3(reaction.y*0.055,-0.008,0.060)*impulse
+					target.twist+=reaction.y*0.20*impulse
 		if reaction.x>=0.25:
 			reaction=Vector3.ZERO
+			actor.set_meta("boxing_reaction_zone","")
 		actor.set_meta("boxing_reaction",reaction)
 	var model=actor.anatomical_model
 	var loaded: bool=is_instance_valid(model) and model.loaded
@@ -624,7 +727,7 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		ground_feet(actor,target,model)
 	var elapsed: float=float(actor.get_meta("combat_pose_time",0.0))+maxf(dt,0.0)
 	actor.set_meta("combat_pose_time",elapsed)
-	var transition: float=0.045 if attacking else 0.055 if fighter.state==Fighter.STAGGER else 0.18
+	var transition: float=0.085 if attacking else 0.090 if fighter.state==Fighter.STAGGER else 0.20
 	if elapsed<transition:
 		var start: Dictionary=actor.get_meta("combat_pose_from",{})
 		var w:=smoothstep(0.0,transition,elapsed)*clampf(blend,0.0,1.0)
