@@ -392,7 +392,8 @@ func _ready() -> void:
 	league_menu.visibility_changed.connect(sync_hud_visibility)
 	if not fight_league.pending.is_empty():
 		fight_league.recover_interrupted(combat.roster())
-		save_game()
+		if not OS.get_cmdline_user_args().has("--benchmark"):
+			save_game()
 	apply_hud_text_scale()
 	refresh_hud()
 	session_ready = is_instance_valid(record_book) and is_instance_valid(status) and is_instance_valid(athlete) and is_instance_valid(yard.camera)

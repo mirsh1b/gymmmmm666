@@ -129,7 +129,8 @@ func setup(game: Node) -> void:
 		event_banner.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		event_banner.hide()
 	online = is_instance_valid(game.online_connection)
-	local_storage = not online and DisplayServer.get_name()!="headless"
+	# Benchmarks use a fresh in-memory resident roster and never touch player saves.
+	local_storage = not online and DisplayServer.get_name()!="headless" and not OS.get_cmdline_user_args().has("--benchmark")
 	if not online:
 		prepare_navigation()
 	if online:

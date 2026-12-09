@@ -1,0 +1,122 @@
+name: Godot engine performance and graphics comparison
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'game/**'
+      - '.github/workflows/engine-comparison.yml'
+      - '.github/scripts/compare_engine_benchmarks.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: godot-engine-comparison-\${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install software Vulkan renderer and image tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb mesa-vulkan-drivers vulkan-tools libvulkan1
+          python -m pip install --upgrade pip pillow numpy
+          VK_ICD="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name '*lvp*.json' | head -n 1)"
+          if [ -z "$VK_ICD" ]; then echo "Lavapipe Vulkan ICD was not found"; exit 1; fi
+          echo "VK_ICD_FILENAMES=$VK_ICD" >> "$GITHUB_ENV"
+          echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV"
+          vulkaninfo --summary || true
+      - name: Download Godot 4.4.1 and 4.7.2
+        run: |
+          mkdir -p /tmp/godot-441 /tmp/godot-472 benchmark-output
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o /tmp/godot-441.zip
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip -o /tmp/godot-472.zip
+          unzip -q /tmp/godot-441.zip -d /tmp/godot-441
+          unzip -q /tmp/godot-472.zip -d /tmp/godot-472
+          chmod +x /tmp/godot-441/Godot_v4.4.1-stable_linux.x86_64
+          chmod +x /tmp/godot-472/Godot_v4.7.2-stable_linux.x86_64
+      - name: Test current source on old Godot 4.4.1
+        id: same_source_old
+        run: |
+          set +e
+          mkdir -p /tmp/current-441 benchmark-output/current-4.4.1
+          cp -a game/. /tmp/current-441/
+          sed -i 's/"4.7"/"4.4"/' /tmp/current-441/project.godot
+          mkdir -p "$RUNNER_TEMP/441-current-home" "$RUNNER_TEMP/441-current-data" "$RUNNER_TEMP/441-current-config"
+          HOME="$RUNNER_TEMP/441-current-home" XDG_DATA_HOME="$RUNNER_TEMP/441-current-data" XDG_CONFIG_HOME="$RUNNER_TEMP/441-current-config" \
+            /tmp/godot-441/Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path /tmp/current-441 --import \
+            > benchmark-output/current-4.4.1/import.log 2>&1
+          import_status=$?
+          if [ "$import_status" -eq 0 ]; then
+            timeout 900s xvfb-run -a -s "-screen 0 1920x1080x24" env \
+              HOME="$RUNNER_TEMP/441-current-home" XDG_DATA_HOME="$RUNNER_TEMP/441-current-data" XDG_CONFIG_HOME="$RUNNER_TEMP/441-current-config" \
+              /tmp/godot-441/Godot_v4.4.1-stable_linux.x86_64 --path /tmp/current-441 \
+              --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy \
+              --script res://tools/engine_benchmark.gd -- --benchmark --output="$GITHUB_WORKSPACE/benchmark-output/current-4.4.1" \
+              > benchmark-output/current-4.4.1/run.log 2>&1
+            benchmark_status=$?
+          else
+            benchmark_status=1
+          fi
+          if [ "$import_status" -eq 0 ] && [ "$benchmark_status" -eq 0 ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "Current source runs on Godot 4.4.1."
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Current source is not compatible with Godot 4.4.1; inspect import.log and run.log."
+          fi
+      - name: Benchmark historical pre-migration project on Godot 4.4.1
+        if: steps.same_source_old.outputs.available != 'true'
+        run: |
+          set +e
+          git worktree add --detach /tmp/legacy-441 638f6c919edbcc99eafbb5b7b338bd7cbcbf5262
+          mkdir -p /tmp/legacy-441/game/tools benchmark-output/legacy-4.4.1
+          cp game/tools/engine_benchmark.gd /tmp/legacy-441/game/tools/engine_benchmark.gd
+          mkdir -p "$RUNNER_TEMP/441-legacy-home" "$RUNNER_TEMP/441-legacy-data" "$RUNNER_TEMP/441-legacy-config"
+          HOME="$RUNNER_TEMP/441-legacy-home" XDG_DATA_HOME="$RUNNER_TEMP/441-legacy-data" XDG_CONFIG_HOME="$RUNNER_TEMP/441-legacy-config" \
+            /tmp/godot-441/Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path /tmp/legacy-441/game --import \
+            > benchmark-output/legacy-4.4.1/import.log 2>&1
+          import_status=$?
+          if [ "$import_status" -eq 0 ]; then
+            timeout 900s xvfb-run -a -s "-screen 0 1920x1080x24" env \
+              HOME="$RUNNER_TEMP/441-legacy-home" XDG_DATA_HOME="$RUNNER_TEMP/441-legacy-data" XDG_CONFIG_HOME="$RUNNER_TEMP/441-legacy-config" \
+              /tmp/godot-441/Godot_v4.4.1-stable_linux.x86_64 --path /tmp/legacy-441/game \
+              --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy \
+              --script res://tools/engine_benchmark.gd -- --benchmark --output="$GITHUB_WORKSPACE/benchmark-output/legacy-4.4.1" \
+              > benchmark-output/legacy-4.4.1/run.log 2>&1
+            benchmark_status=$?
+          else
+            benchmark_status=1
+          fi
+          echo "Historical Godot 4.4.1 import=$import_status benchmark=$benchmark_status"
+      - name: Benchmark current project on Godot 4.7.2
+        run: |
+          set -e
+          mkdir -p benchmark-output/current-4.7.2 "$RUNNER_TEMP/472-home" "$RUNNER_TEMP/472-data" "$RUNNER_TEMP/472-config"
+          HOME="$RUNNER_TEMP/472-home" XDG_DATA_HOME="$RUNNER_TEMP/472-data" XDG_CONFIG_HOME="$RUNNER_TEMP/472-config" \
+            /tmp/godot-472/Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path game --import \
+            > benchmark-output/current-4.7.2/import.log 2>&1
+          timeout 900s xvfb-run -a -s "-screen 0 1920x1080x24" env \
+            HOME="$RUNNER_TEMP/472-home" XDG_DATA_HOME="$RUNNER_TEMP/472-data" XDG_CONFIG_HOME="$RUNNER_TEMP/472-config" \
+            /tmp/godot-472/Godot_v4.7.2-stable_linux.x86_64 --path game \
+            --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy \
+            --script res://tools/engine_benchmark.gd -- --benchmark --output="$GITHUB_WORKSPACE/benchmark-output/current-4.7.2" \
+            > benchmark-output/current-4.7.2/run.log 2>&1
+      - name: Build comparison report and visual diffs
+        if: always()
+        run: |
+          python .github/scripts/compare_engine_benchmarks.py benchmark-output
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot-engine-comparison
+          path: benchmark-output/
+          if-no-files-found: warn
+          retention-days: 14
