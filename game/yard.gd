@@ -329,7 +329,9 @@ func set_bench_active(value: bool) -> void:
 
 func update_bench_racks(occupied: Array) -> void:
 	for row in range(rack_bars.size()):
-		rack_bars[row].visible = not occupied.has(2+row*3)
+		var visible_now: bool=not occupied.has(2+row*3)
+		if rack_bars[row].visible!=visible_now:
+			rack_bars[row].visible=visible_now
 
 func decorate_yard() -> void:
 	var concrete := Color("#a2a19a")

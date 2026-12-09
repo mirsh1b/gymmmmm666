@@ -863,44 +863,51 @@ func try_npc_collision(displacement: Vector3,speed: float) -> bool:
 	return true
 
 func walk_blocked(candidate: Vector3) -> bool:
-	var blocked := yard.park.blocked(candidate) or Stations.blocked(candidate)
+	# Return immediately for a static obstacle. No character can make a
+	# blocked point walkable, so the dynamic checks would only waste work.
+	if yard.park.blocked(candidate) or Stations.blocked(candidate):
+		return true
 	for x in [-3.0, 3.0]:
 		if absf(candidate.x-float(x))<1.10 and absf(candidate.z+2.95)<0.42:
-			blocked = true
+			return true
 	for x in [-6.7, 6.7]:
 		for z in [-1.8, 1.3, 4.0]:
 			if absf(candidate.x-float(x))<0.63 and absf(candidate.z-float(z))<0.63:
-				blocked = true
+				return true
 	if absf(candidate.x+5.4)<0.7 and absf(candidate.z+1.0)<0.25:
-		blocked = true
+		return true
 	if absf(candidate.x-yard.locker_position.x)<0.68 and absf(candidate.z-yard.locker_position.z)<0.42:
-		blocked = true
-	# Characters occupy real space too. Keep a little shoulder clearance so
-	# the player cannot walk through a resident or another co-op athlete.
-	# Use interpolated remote positions (the same transforms currently drawn)
-	# to avoid jitter from raw network snapshots.
+		return true
+	# Use the same rendered positions, vertical gates and contact radii.
+	# Compute the current distance only for a candidate inside contact range.
+	var origin: Vector3=athlete.position if is_instance_valid(athlete) else candidate
 	if is_instance_valid(npc_crowd):
 		for resident in npc_crowd.actors:
 			if not is_instance_valid(resident) or not resident.visible:
 				continue
-			var resident_position: Vector3=resident.position
-			var resident_candidate_distance:=Vector2(candidate.x-resident_position.x,candidate.z-resident_position.z).length_squared()
-			var resident_current_distance:=Vector2(athlete.position.x-resident_position.x,athlete.position.z-resident_position.z).length_squared()
-			if absf(candidate.y-resident_position.y)<0.75 and CharacterCollision.should_block_approach(resident_current_distance,resident_candidate_distance):
-				blocked=true
-				break
-	if not blocked:
-		for id in remote_players:
-			var remote=remote_players[id]
-			if not is_instance_valid(remote) or not remote.visible:
+			var point: Vector3=resident.position
+			if absf(candidate.y-point.y)>=0.75:
 				continue
-			var remote_position: Vector3=remote.position
-			var remote_candidate_distance:=Vector2(candidate.x-remote_position.x,candidate.z-remote_position.z).length_squared()
-			var remote_current_distance:=Vector2(athlete.position.x-remote_position.x,athlete.position.z-remote_position.z).length_squared()
-			if absf(candidate.y-remote_position.y)<0.75 and CharacterCollision.should_block_approach(remote_current_distance,remote_candidate_distance,0.78):
-				blocked=true
-				break
-	return blocked
+			var candidate_distance:=Vector2(candidate.x-point.x,candidate.z-point.z).length_squared()
+			if candidate_distance>=CharacterCollision.CONTACT_RADIUS*CharacterCollision.CONTACT_RADIUS:
+				continue
+			var current_distance:=Vector2(origin.x-point.x,origin.z-point.z).length_squared()
+			if CharacterCollision.should_block_approach(current_distance,candidate_distance):
+				return true
+	for id in remote_players:
+		var remote=remote_players[id]
+		if not is_instance_valid(remote) or not remote.visible:
+			continue
+		var point: Vector3=remote.position
+		if absf(candidate.y-point.y)>=0.75:
+			continue
+		var candidate_distance:=Vector2(candidate.x-point.x,candidate.z-point.z).length_squared()
+		if candidate_distance>=0.78*0.78:
+			continue
+		var current_distance:=Vector2(origin.x-point.x,origin.z-point.z).length_squared()
+		if CharacterCollision.should_block_approach(current_distance,candidate_distance,0.78):
+			return true
+	return false
 
 # Recover only invalid locker overlaps (old saves/teleports); ordinary
 # walking still uses the existing swept movement guard.

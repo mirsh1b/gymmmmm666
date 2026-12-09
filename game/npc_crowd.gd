@@ -2023,7 +2023,6 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 			actors[i].actor.set_gait_intent(visual_gait_intent(state,social_state))
 			var pump: Array=Physique.clean_pump(p.get("local_pump",[]))
 			actors[i].actor.anatomical_model.set_physiology(pump,clampf(float(p.fatigue.max())/100.0,0.0,1.0))
-			actors[i].actor.anatomical_model.set_visual_pump(float(pump.max()))
 			var signature := hash([p.get("records",{}),p.get("outfit",[])])
 			if not actors[i].has_meta("cosmetic_records") or int(actors[i].get_meta("cosmetic_records")) != signature:
 				actors[i].set_meta("cosmetic_records",signature)

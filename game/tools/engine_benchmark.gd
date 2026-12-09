@@ -121,6 +121,9 @@ func _run() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps=0
 	Engine.physics_ticks_per_second=60
+	var compare_workers: bool=OS.get_cmdline_user_args().has("--benchmark-workers")
+	if compare_workers:
+		seed(4722026)
 	var game: Node=Game.new()
 	root.add_child(game)
 	var ready:=false
@@ -133,7 +136,7 @@ func _run() -> void:
 			var raw_actors: Variant=crowd.get("actors")
 			if raw_actors is Array:
 				actor_count=raw_actors.size()
-				if actor_count>=5:
+				if actor_count>=(30 if compare_workers else 5):
 					ready=true
 					break
 	if not ready:
@@ -161,6 +164,8 @@ func _run() -> void:
 	weather.call("set_weather",0)
 	if weather.has_method("set_graphics_option"):
 		weather.call("set_graphics_option","npc_pose",1)
+		if compare_workers:
+			weather.call("set_graphics_option","physics",1)
 	var version_info: Dictionary=Engine.get_version_info()
 	var adapter_name: String=str(RenderingServer.call("get_video_adapter_name")) if RenderingServer.has_method("get_video_adapter_name") else "unreported"
 	var adapter_vendor: String=str(RenderingServer.call("get_video_adapter_vendor")) if RenderingServer.has_method("get_video_adapter_vendor") else "unreported"
@@ -173,6 +178,9 @@ func _run() -> void:
 		"os":OS.get_name(),
 		"cpu":OS.get_processor_name(),
 		"cpu_cores":OS.get_processor_count(),
+		"worker_comparison":compare_workers,
+		"user_args":OS.get_cmdline_user_args(),
+		"benchmark_seed":4722026 if compare_workers else -1,
 		"resolution":"1920x1080",
 		"physics_hz":Engine.physics_ticks_per_second,
 		"quality_preset":3,

@@ -56,8 +56,9 @@ static func charge(pump: Array,w: Array,amount: float) -> void:
 		var a:=maxf(0.0,float(w[i])*amount)
 		pump[i]=minf(1.0,float(pump[i])+a*(1.0-float(pump[i]))*0.16)
 static func decay(pump: Array,dt: float) -> void:
+	var factor: float=exp(-maxf(dt,0.0)/65.0)
 	for i in range(6):
-		pump[i]=float(pump[i])*exp(-maxf(dt,0.0)/65.0)
+		pump[i]=float(pump[i])*factor
 static func clean_pump(raw: Variant) -> Array:
 	var result:=zero6()
 	if raw is Array and raw.size()==6:

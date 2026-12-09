@@ -63,6 +63,7 @@ func calculate(threaded: bool) -> Array[Vector3]:
 		var task: int=WorkerThreadPool.add_group_task(traffic_chunk,count,-1,true,"NPC crowd perception")
 		WorkerThreadPool.wait_for_group_task_completion(task)
 	else:
-		for i in range(count):
-			traffic_chunk(i)
+		# Serial execution needs neither a temporary chunk nor a mutex.
+		for i in range(positions.size()):
+			traffic[i]=traffic_one(i)
 	return traffic
