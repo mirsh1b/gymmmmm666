@@ -105,9 +105,41 @@ func _run() -> void:
 	check(partner_in_mass_table,"Partner is present in the body-mass leaderboard")
 	book.select_page(Book.HISTORY)
 	check(book.history_metric.visible,"History controls retained")
+	var sample_fight: Dictionary={
+		"rating":1060,"peak":1120,"wins":3,"losses":1,"draws":1,"streak":2,"best_streak":3,"cups":1,"finals":2,
+		"skills":[42.0,28.0,61.0],
+		"career_stats":{
+			"bouts":4.0,"wins":2.0,"losses":1.0,"draws":1.0,
+			"damage":240.0,"received":160.0,"attempts":40.0,"clean":24.0,
+			"blocks":8.0,"attempts_against":32.0,"spent":80.0,
+			"knockdowns":4.0,"knockdowns_received":2.0,"ko_wins":2.0,"ko_losses":1.0,
+			"seconds":240.0,"dodges":6.0,"ground_hits":2.0
+		},
+		"history":[{"time":"2026-12-09T08:00:00","name":"Соперник","mode":"ranked","outcome":"win","method":"ko","delta":16,"hits":7,"against":2,"seconds":45,"details":{"damage":64.0,"knockdowns":2.0}}]
+	}
+	var metrics: Dictionary=Book.combat_metrics(sample_fight)
+	check(is_equal_approx(float(metrics.adr),60.0),"ADR uses actual damage per completed bout")
+	check(is_equal_approx(float(metrics.accuracy),60.0),"Accuracy uses clean hits over attempts")
+	check(is_equal_approx(float(metrics.block_rate),25.0),"Block rate uses incoming attack attempts")
+	check(is_equal_approx(float(metrics.win_rate),50.0) and is_equal_approx(float(metrics.ko_ratio),2.0),"Win rate and K/D formulas")
+	book.open_book(records,advanced,[],[],[],{
+		"mass":64.5,"training":5400.0,"height":180,
+		"strength":[40,42,38,36,39,41],"endurance":[45,48,42,40,44,43],"fatigue":[5,8,2,0,4,3],
+		"grip":48.0,"grip_endurance":52.0,"grip_fatigue":4.0,"power":45.0,"power_fatigue":7.0,
+		"mastery":[100.0,75.0,50.0],"fight":sample_fight
+	},Book.STATISTICS)
+	check(book.page==Book.STATISTICS and book.tabs.size()==6 and not book.toolbar.visible,"Statistics page is a first-class journal tab")
+	var has_adr:=false
+	var has_kd:=false
+	var has_physical_table:=false
+	for item in book.list.find_children("*","Label",true,false):
+		has_adr=has_adr or item.text=="ADR"
+		has_kd=has_kd or item.text=="K/D"
+		has_physical_table=has_physical_table or item.text=="ВЫНОСЛИВОСТЬ"
+	check(has_adr and has_kd and has_physical_table,"Statistics page exposes combat and physical indicators")
 	for resolution in [Vector2i(1280,720),Vector2i(1024,768),Vector2i(1920,1080),Vector2i(2560,1440),Vector2i(3840,2160)]:
 		root.size=resolution
-		for page in range(5):
+		for page in range(Book.TAB_NAMES.size()):
 			book.select_page(page)
 			for i in range(3):
 				await process_frame
