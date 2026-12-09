@@ -130,7 +130,8 @@ func _process(dt: float) -> void:
 	if refresh_clock<0.7:
 		return
 	refresh_clock=0.0
-	var sig:=str([game.arena.slots[0].get("ids",[]),game.arena.slots[1].get("ids",[]),game.fight_league.tournament,game.arena.upcoming_pair(game.combat.roster()),game.combat.roster().map(func(p): return ArenaRelations.elo(p))])
+	var public_history: Array=game.npc_crowd.profiles[0].get("arena_history",[]) if not game.npc_crowd.profiles.is_empty() else []
+	var sig:=str([game.arena.slots[0].get("ids",[]),game.arena.slots[1].get("ids",[]),game.fight_league.tournament,game.arena.upcoming_pair(game.combat.roster()),game.combat.roster().map(func(p): return ArenaRelations.elo(p)),public_history.size(),public_history.back() if not public_history.is_empty() else {}])
 	if sig!=arena_signature:
 		arena_signature=sig
 		rebuild()
@@ -189,7 +190,20 @@ func rebuild() -> void:
 	if not l.tournament.is_empty():
 		for entry in l.tournament.log:
 			make_label(bracket,str(entry),13)
-	make_label(history,"Последние %d боёв · включая спарринги" % League.MAX_HISTORY,14)
+	make_label(history,"ОБЩАЯ ИСТОРИЯ АРЕНЫ · последние 160 боёв района",16)
+	var public_history: Array=game.npc_crowd.profiles[0].get("arena_history",[]) if not game.npc_crowd.profiles.is_empty() else []
+	if public_history.is_empty():
+		make_label(history,"Публичные бои появятся после первых поединков NPC.",13)
+	for i in range(public_history.size()-1,-1,-1):
+		var h: Dictionary=public_history[i]
+		var a_id:=int(h.get("a",-1))
+		var b_id:=int(h.get("b",-1))
+		var winner_id:=int(h.get("winner",-1))
+		var mode_name: String="Рейтинг" if str(h.get("mode",""))=="ranked" else "Спарринг"
+		var hits: Array=h.get("hits",[0,0])
+		var line: String="%s · %s — %s\nПобедитель: %s · %s · %d с · попадания %d:%d" % [mode_name,League.names(roster,a_id),League.names(roster,b_id),League.names(roster,winner_id),str(h.get("time","")),int(h.get("seconds",0)),int(hits[0]) if hits.size()>0 else 0,int(hits[1]) if hits.size()>1 else 0]
+		make_label(history,line,13)
+	make_label(history,"ТВОИ ЛИЧНЫЕ БОИ · последние %d" % League.MAX_HISTORY,16)
 	if l.history.is_empty():
 		make_label(history,"Пока нет боёв.")
 	for i in range(l.history.size()-1,-1,-1):
