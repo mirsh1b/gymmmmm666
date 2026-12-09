@@ -72,8 +72,11 @@ def inspect_package(root: Path) -> list[str]:
 
 def game_core_installed(root: Path) -> bool:
     """The game itself can still launch when an optional helper needs repair."""
-    return all((root / name).is_file() and (root / name).stat().st_size > 0
-               for name in ("Dvor.exe", "Dvor.pck"))
+    try:
+        return all((root / name).is_file() and (root / name).stat().st_size > 0
+                   for name in ("Dvor.exe", "Dvor.pck"))
+    except OSError:
+        return False
 
 
 def _probe_writable(path: Path) -> None:
@@ -447,7 +450,7 @@ class Launcher:
         lowered = value.lower()
         if any(token in lowered for token in ("ошиб", "не удалось", "повреж", "недоступ")):
             color = "#ff8585"
-        elif any(token in lowered for token in ("провер", "скач", "установ", "обновлен")):
+        elif any(token in lowered for token in ("не установ", "провер", "скач", "установ", "обновлен")):
             color = "#79baff"
         else:
             color = "#72d6a0"
