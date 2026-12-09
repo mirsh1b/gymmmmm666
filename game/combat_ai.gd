@@ -196,20 +196,28 @@ func step(dt: float, own: Fighter, other: Fighter, pos: Vector3, target: Vector3
 	if resting and energy>reserve+0.22:
 		resting = false
 	if other.state in [Fighter.DOWN,Fighter.GETUP,Fighter.KO]:
-		# Respect the existing game's ground-action window. No repeated hits
-		# on a helpless target, and cautious styles generally give space.
+		# A grounded opponent is a short, explicit tactical opportunity. Every
+		# personality may take it; aggression changes the decision, not access
+		# to the move. Do not reserve the cost of an unrelated quick punch.
 		own.set_guard(false)
 		guard_until = 0.0
 		burst_left = 0
 		intent = "Пауза"
-		if attacks_allowed and style in [2,3] and not resting and other.can_finish() and own.stamina>=own.action_cost(Fighter.FINISH)+own.action_cost(Fighter.QUICK):
-			if ground_gap>0.88:
-				return safe_move(forward*0.65,pos,center,radius)
-			if clock>=decision_at:
-				decision_at = clock+0.95
-				if rng.randf()<0.32:
-					start_attack(own,Fighter.FINISH,false)
-		return safe_move(-forward*0.55,pos,center,radius) if distance<1.10 else Vector3.ZERO
+		if attacks_allowed and not resting and other.can_finish():
+			var finish_cost := own.action_cost(Fighter.FINISH)
+			if own.stamina>=finish_cost+2.0:
+				if ground_gap>0.94:
+					intent = "Добивание · сближение"
+					return safe_move(forward*0.78,pos,center,radius)
+				if clock>=decision_at:
+					# Try promptly while the knockdown window is still open.
+					# Cautious fighters are less eager, but never excluded.
+					var chance := clampf(0.52+float(config[2])*0.34,0.58,0.84)
+					decision_at = clock+0.38
+					if rng.randf()<chance and start_attack(own,Fighter.FINISH,false):
+						intent = "Добивание"
+						return Vector3.ZERO
+		return safe_move(-forward*0.40,pos,center,radius) if distance<1.10 else Vector3.ZERO
 	# An observed windup may be defended once, and only if enough reaction
 	# time remains. Quick blows can beat a slow fighter's reaction.
 	if not seen.is_empty() and int(seen.state) in [Fighter.QUICK,Fighter.HEAVY] and not bool(seen.emitted) and int(seen.serial)!=handled_attack:
