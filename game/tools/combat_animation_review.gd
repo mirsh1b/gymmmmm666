@@ -129,12 +129,25 @@ func render_attack(name: String,action: int,style: int) -> void:
 		push_error("Could not start review attack: "+name)
 		return
 	var body_target: bool=action==Fighter.HEAVY and style==2
+	Pose.pose(defender_actor,defender,SHAPE,0.0,0.0,1.0/60.0,1.0,0.0)
+	var hit_done:=false
+	var contact_frame:=roundi(float(FRAME_COUNT-1)*attacker.contact/maxf(attacker.duration,0.001))
 	for frame in range(FRAME_COUNT):
 		attacker.age=attacker.duration*float(frame)/float(FRAME_COUNT-1)
-		if frame==10:
+		if frame==contact_frame:
+			attacker.age=attacker.contact
+		if not hit_done and attacker.age>=attacker.contact:
+			hit_done=true
+			var zone: String="body" if body_target else "head"
 			defender.receive(11.0 if action==Fighter.QUICK else 22.0,action==Fighter.HEAVY,true,true)
-			Pose.react(defender_actor,float(attacker.side),action==Fighter.HEAVY,false)
-			defender_actor.set_meta("boxing_reaction_zone","body" if body_target else "head")
+			Pose.react(defender_actor,float(attacker.side),action==Fighter.HEAVY,false,zone,3.5 if action==Fighter.HEAVY else 2.8)
+			var rig: Variant=defender_actor.get_meta("combat_ragdoll",null)
+			if rig!=null:
+				var point:=Vector3(0,1.08,-0.08) if body_target else Vector3(0,1.43,-0.10)
+				var direction:=defender_actor.to_local(defender_actor.global_position+Vector3.RIGHT)
+				rig.impact(direction,22.0 if action==Fighter.HEAVY else 11.0,action==Fighter.HEAVY,false,point)
+		if defender.state==Fighter.STAGGER:
+			defender.age=minf(defender.duration,defender.age+1.0/60.0)
 		var aim_local:=Vector3(0,1.43,-0.10)
 		if body_target:
 			aim_local=Vector3(0,1.08,-0.08)
@@ -147,9 +160,12 @@ func render_reaction(name: String,zone: String,blocked: bool,heavy: bool) -> voi
 	reset_pair()
 	if blocked:
 		defender.set_guard(true)
+	Pose.pose(defender_actor,defender,SHAPE,0.0,0.0,1.0/60.0,1.0,0.0)
 	defender.receive(14.0,heavy,true,true)
-	Pose.react(defender_actor,-1.0,heavy,blocked)
-	defender_actor.set_meta("boxing_reaction_zone",zone)
+	Pose.react(defender_actor,-1.0,heavy,blocked,zone,3.2)
+	var rig: Variant=defender_actor.get_meta("combat_ragdoll",null)
+	if rig!=null:
+		rig.impact(Vector3.FORWARD,14.0,heavy,blocked,Vector3(0,1.25,-0.10))
 	for frame in range(FRAME_COUNT):
 		if defender.state==Fighter.STAGGER:
 			defender.age=defender.duration*float(frame)/float(FRAME_COUNT-1)

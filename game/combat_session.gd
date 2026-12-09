@@ -574,7 +574,7 @@ func resolve_contacts(attacker: Fighter,defender: Fighter,from: Node3D,to: Node3
 		if action!=Fighter.FINISH:
 			attacker.physical_resolved=true
 			return
-	var end:=Contact.active_window(action,float(info.contact),float(info.duration)).y
+	var end:=Contact.active_window(action,float(info.contact),float(info.duration),dt).y
 	if float(info.age)+dt>=end:
 		if attacker.physical_hits==0:
 			note=("Ты: " if yours else Origins.display_name(enemy_profile,opponent_id)+": ")+"мимо"
@@ -710,7 +710,7 @@ func follow_contact_pair() -> void:
 		e.follow_contacts(Contact.snapshot(game.athlete,player.guarding))
 
 func separate_upright_bodies(dt: float) -> void:
-	if player.state not in [Fighter.IDLE,Fighter.DODGE] or enemy.state not in [Fighter.IDLE,Fighter.DODGE]:
+	if not Contact.upright_for_separation(player.state) or not Contact.upright_for_separation(enemy.state):
 		return
 	if game.athlete.position.distance_to(opponent.position)>1.05:
 		return

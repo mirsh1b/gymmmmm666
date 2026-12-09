@@ -18,7 +18,14 @@ func _initialize() -> void:
 	check(not hit.is_empty() and float(hit.t)>0.0 and float(hit.t)<1.0,"Fast crossing between frames")
 	check(trace(front+Vector3.RIGHT,back+Vector3.RIGHT,[torso],[torso]).is_empty(),"Root distance alone cannot hit")
 	check(trace(front,back,[torso],[torso],0.0,0.05).is_empty(),"Windup never hits")
-	check(trace(front,back,[torso],[torso],0.4,0.46).is_empty(),"Recovery never hits")
+	check(trace(front,back,[torso],[torso],0.10,0.14).is_empty(),"The fist cannot damage before its authored impact key")
+	check(trace(front,back,[torso],[torso],0.24,0.28).is_empty(),"The fist cannot damage after its short impact cue")
+	var cue:=C.active_window(F.QUICK,0.19,0.50,1.0/60.0)
+	check(cue.x>=0.178 and cue.y<=0.202 and cue.y-cue.x<=0.0241,"Quick impact window stays aligned to the authored key")
+	var finish_cue:=C.active_window(F.FINISH,1.368,3.8,1.0/60.0)
+	check(finish_cue.y-finish_cue.x<=0.0241,"Finisher impacts use the same precise contact tolerance")
+	check(C.upright_for_separation(F.QUICK) and C.upright_for_separation(F.HEAVY) and C.upright_for_separation(F.STAGGER),"Attacking and staggered fighters remain physically separated")
+	check(not C.upright_for_separation(F.DOWN) and not C.upright_for_separation(F.GETUP) and not C.upright_for_separation(F.KO) and not C.upright_for_separation(F.FINISH),"Grounded and finisher states do not receive upright separation")
 	check(trace(Vector3.ZERO,Vector3.ZERO,[torso],[torso]).is_empty(),"Idle fist cannot hurt")
 	var guard:=C.capsule(Vector3(0,0.9,-0.30),Vector3(0,1.5,-0.30),0.07,"guard",true)
 	var first:=trace(front,back,[torso,guard],[torso,guard])
@@ -53,7 +60,7 @@ func _initialize() -> void:
 	var after:=sample(Vector3.ZERO,[torso,late])
 	before.guard_weight=0.0
 	after.guard_weight=1.0
-	var quick:=C.query(sample(front,[]),sample(back,[]),before,after,0,F.QUICK,0.15,0.21,0.19,0.50,0.06)
+	var quick:=C.query(sample(front,[]),sample(back,[]),before,after,0,F.QUICK,0.18,0.21,0.19,0.50,0.03)
 	check(not quick.is_empty() and not quick.guard,"Late guard cannot block early collision")
 	check(quick.has("anchor") and quick.has("shape") and quick.has("closing_speed"),"Anatomical contact anchor")
 	var volumes: Array=[torso,torso,torso,torso,torso]

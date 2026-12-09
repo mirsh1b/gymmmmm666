@@ -43,6 +43,27 @@ func _run() -> void:
 			r.impact(direction,10.0,false)
 			check(not r.sleeping,"impact wakes settled body")
 	check(Vector3(finals[0]).distance_to(Vector3(finals[1]))>0.12,"different directions yield different falls")
+	# A confirmed hit keeps the driven skeleton continuous before the same
+	# rig is released into the fall; release itself must not snap joints.
+	actor.walk(0.0,0.0,shapes[1])
+	var transition:=Rig.new()
+	transition.premium=true
+	transition.setup(actor,shapes[1])
+	var standing: Dictionary=actor.last_pose.duplicate(true)
+	transition.set_target(actor,standing,0.85)
+	transition.advance(1.0/60.0)
+	var before_hit: Dictionary=transition.pose()
+	transition.impact(Vector3.FORWARD,22.0,true,false,transition.points[2])
+	transition.set_target(actor,standing,0.42)
+	transition.advance(1.0/60.0)
+	var after_hit: Dictionary=transition.pose()
+	check(Vector3(before_hit.head).distance_to(Vector3(after_hit.head))<0.20,"Hit recoil blends through the existing driven pose")
+	transition.release(Vector3.FORWARD,true)
+	var before_release: Dictionary=transition.pose()
+	check(Vector3(before_release.head).distance_to(Vector3(after_hit.head))<0.001,"Ragdoll release preserves the impact pose without a hard switch")
+	transition.advance(1.0/60.0)
+	for joint in transition.points:
+		check(joint.is_finite() and joint.y>=-0.01,"Transition ragdoll remains finite and above the floor")
 	actor.queue_free()
 	await process_frame
 	print("PC physical ragdoll tests: ",failures," failures")

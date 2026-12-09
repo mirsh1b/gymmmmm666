@@ -23,6 +23,11 @@ func _run() -> void:
 	for action in [F.QUICK,F.HEAVY]:
 		fighter.configure({})
 		check(fighter.begin(action),"Attack begins")
+		var cue_window:=Contact.active_window(action,fighter.contact,fighter.duration,1.0/60.0)
+		check(cue_window.x>=fighter.contact-0.0121 and cue_window.y<=fighter.contact+0.0121,"Damage cue remains centered on authored contact time")
+		fighter.age=fighter.contact
+		check(is_equal_approx(Pose.clip_time(fighter),0.45),"Visible fist impact and gameplay contact share one animation key")
+		fighter.age=0.0
 		var hand := 0 if fighter.side<0 else 1
 		var initial := Pose.targets(fighter,0.0,0.0)
 		fighter.age=fighter.contact

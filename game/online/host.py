@@ -562,6 +562,10 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
             return False
         if "collision_direction" in a and not vec(a["collision_direction"]):
             return False
+        if "collision_velocity" in a:
+            velocity=a["collision_velocity"]
+            if not vec(velocity) or sum(float(v)*float(v) for v in velocity)>2.25:
+                return False
         if "collision_heavy" in a and type(a["collision_heavy"]) is not bool:
             return False
         if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","shadowbox","coach","spectate","lookaround","chat_wait","greet","breathe","arena_prepare","arena_watch","argument","player_chat"):

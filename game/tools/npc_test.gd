@@ -147,6 +147,37 @@ func _run() -> void:
 	collision_agent.collision_cooldown=0.0
 	crowd.resolve_character_collision("solo",Vector3(0,0,-0.5),0,75.0,2.6)
 	check(float(collision_agent.collision_fall)<0.0,"A light shoulder bump does not knock an NPC down")
+	var bump_velocity: Vector3=Vector3(collision_agent.get("collision_velocity",Vector3.ZERO))
+	check(bump_velocity.length()>0.1,"A light bump transfers momentum into the NPC")
+	var bump_crowd:=Crowd.new()
+	bump_crowd.become_authority([])
+	for other_id in range(bump_crowd.agents.size()):
+		bump_crowd.agents[other_id].pos=Vector3(10.0+float(other_id),0,10.0)
+		bump_crowd.agents[other_id].phase="rest"
+		bump_crowd.agents[other_id].speed=0.0
+		bump_crowd.agents[other_id].path=[]
+	var bump_agent: Dictionary=bump_crowd.agents[0]
+	bump_agent.pos=Vector3.ZERO
+	bump_agent.phase="rest"
+	bump_agent.away=false
+	bump_agent.arena_ring=-1
+	bump_agent.timer=1000.0
+	bump_agent.visit_left=1000.0
+	bump_agent.social_cooldown=1000.0
+	bump_agent.social_kind=""
+	bump_agent.path=[]
+	bump_agent.speed=0.0
+	bump_crowd.resolve_character_collision("solo",Vector3(0,0,-0.5),0,75.0,2.6)
+	var bump_origin: Vector3=Vector3(bump_agent.pos)
+	bump_crowd.simulate(1.0/60.0,[])
+	check(Vector3(bump_agent.pos).distance_to(bump_origin)>0.001,"NPC impulse produces a real world-space displacement")
+	var collision_checkpoint: Array=bump_crowd.checkpoint_data()
+	check(collision_checkpoint[0].collision_velocity is Array and collision_checkpoint[0].collision_velocity.size()==3,"Co-op checkpoint serializes the active collision impulse")
+	var restored_crowd:=Crowd.new()
+	restored_crowd.become_authority(bump_crowd.profiles,collision_checkpoint)
+	check(Vector3(restored_crowd.agents[0].collision_velocity).distance_to(Vector3(bump_agent.collision_velocity))<0.001,"Co-op checkpoint restores collision momentum without loss")
+	restored_crowd.free()
+	bump_crowd.free()
 	collision_agent.collision_cooldown=0.0
 	collision_agent.phase="train"
 	crowd.resolve_character_collision("solo",Vector3(0,0,-0.5),0,110.0,3.9)

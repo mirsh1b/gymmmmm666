@@ -84,15 +84,19 @@ static func sweep(p0: Vector3,p1: Vector3,a0: Vector3,a1: Vector3,b0: Vector3,b1
 			return {}
 	return {}
 
-static func active_window(action: int,contact: float,duration: float) -> Vector2:
-	if action==F.FINISH:
-		return Vector2(contact-duration*0.045,contact+duration*0.045)
-	return Vector2(contact*0.57,contact+(duration-contact)*0.21)
+static func active_window(_action: int,contact: float,duration: float,dt: float=1.0/60.0) -> Vector2:
+	# Damage is resolved at the authored impact key, with only a small
+	# sub-frame tolerance for swept collision interpolation.
+	var tolerance:=clampf(maxf(dt,1.0/120.0)*0.55,0.004,0.012)
+	return Vector2(maxf(0.0,contact-tolerance),minf(duration,contact+tolerance))
+
+static func upright_for_separation(state: int) -> bool:
+	return state in [F.IDLE,F.DODGE,F.QUICK,F.HEAVY,F.STAGGER]
 
 static func query(before: Dictionary,after: Dictionary,def_before: Dictionary,def_after: Dictionary,side: int,action: int,age0: float,age1: float,contact: float,duration: float,dt: float) -> Dictionary:
 	if before.is_empty() or after.is_empty() or def_before.is_empty() or def_after.is_empty() or dt<=0.0 or age1<=age0:
 		return {}
-	var window:=active_window(action,contact,duration)
+	var window:=active_window(action,contact,duration,dt)
 	if age1<window.x or age0>window.y:
 		return {}
 	var lo:=clampf((window.x-age0)/(age1-age0),0.0,1.0)

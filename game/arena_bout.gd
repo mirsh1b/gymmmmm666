@@ -160,27 +160,32 @@ func resolve(side: int,info: Dictionary,contacts: Array,dt: float) -> void:
 		if action!=Fighter.FINISH:
 			f.physical_resolved=true
 			return
-	if float(info.age)+dt>=Contact.active_window(action,float(info.contact),float(info.duration)).y:
+	if float(info.age)+dt>=Contact.active_window(action,float(info.contact),float(info.duration),dt).y:
 		f.physical_resolved=true
 
 # Ground animations can leave the two roots closer than the normal gap.
 # Never require a full gap in a single movement step to escape an overlap.
 func repair_upright_overlap(dt: float) -> void:
 	for f in fighters:
-		if f.state not in [Fighter.IDLE,Fighter.DODGE,Fighter.STAGGER]:
+		if not Contact.upright_for_separation(f.state):
 			return
 	var a: Node3D=actors[0]
 	var b: Node3D=actors[1]
 	var delta:=a.position-b.position
 	delta.y=0.0
 	var gap:=delta.length()
-	if gap>=0.72: return
-	var outward:=delta.normalized()
-	if gap<0.0001:
-		var radial:=a.position-center
-		radial.y=0.0
-		outward=Vector3(-radial.z,0,radial.x).normalized() if radial.length_squared()>0.01 else Vector3.RIGHT
-	var correction:=outward*minf((0.72-gap)*0.5,maxf(dt,0.0)*2.5)
+	var anatomical:=Contact.trunk_separation(Contact.snapshot(a,fighters[0].guarding),Contact.snapshot(b,fighters[1].guarding)).limit_length(maxf(dt,0.0)*1.8)
+	if gap>=0.72 and anatomical.length_squared()<0.000001:
+		return
+	var root_correction:=Vector3.ZERO
+	if gap<0.72:
+		var outward:=delta.normalized()
+		if gap<0.0001:
+			var radial:=a.position-center
+			radial.y=0.0
+			outward=Vector3(-radial.z,0,radial.x).normalized() if radial.length_squared()>0.01 else Vector3.RIGHT
+		root_correction=outward*minf((0.72-gap)*0.5,maxf(dt,0.0)*2.5)
+	var correction:=root_correction+anatomical*0.5
 	var next_a:=center+(a.position+correction-center).limit_length(2.27)
 	var next_b:=center+(b.position-correction-center).limit_length(2.27)
 	if next_a.distance_to(next_b)>gap:
@@ -244,6 +249,7 @@ func step(dt: float) -> void:
 		Pose.pose(actors[i],fighters[i],profiles[i].growth,clock,float(speed[i]),dt,1.0,result_time,aims[i])
 	if winner>=0:
 		return
+	repair_upright_overlap(dt)
 	var after: Array=[Contact.snapshot(actors[0],fighters[0].guarding),Contact.snapshot(actors[1],fighters[1].guarding)]
 	var contacts: Array=[Contact.contacts(info[0],before[0],after[0],before[1],after[1],dt),Contact.contacts(info[1],before[1],after[1],before[0],after[0],dt)]
 	for i in range(2):

@@ -121,6 +121,7 @@ var online_label: Label
 var net_timer := 0.0
 var net_walk_speed := 0.0
 var character_collision_cooldown:=0.0
+var collision_recoil_velocity:=Vector3.ZERO
 var collision_fall_time: float=-1.0
 var collision_fall_direction:=Vector3.ZERO
 var collision_fall_heavy:=false
@@ -802,6 +803,7 @@ func begin_collision_fall(direction: Vector3,heavy: bool=false) -> void:
 	collision_fall_direction=direction.normalized()
 	collision_fall_heavy=heavy
 	collision_fall_time=0.0
+	collision_recoil_velocity=Vector3.ZERO
 	character_collision_cooldown=1.15
 	net_walk_speed=0.0
 	walk_angular_velocity=0.0
@@ -820,12 +822,14 @@ func collision_fall_step(dt: float) -> void:
 		collision_fall_direction=Vector3.ZERO
 		collision_fall_heavy=false
 
-func try_npc_collision(displacement: Vector3,speed: float) -> bool:
-	if speed<CharacterCollision.MIN_IMPACT_SPEED or character_collision_cooldown>0.0 or not is_instance_valid(npc_crowd):
+func try_npc_collision(displacement: Vector3,dt: float) -> bool:
+	if athlete.motion_mode!=-1 or character_collision_cooldown>0.0 or not is_instance_valid(npc_crowd) or dt<=0.0:
 		return false
+	var player_velocity:=displacement/maxf(dt,0.0001)
 	var best_fraction:=INF
 	var best_id:=-1
 	var best_position:=Vector3.ZERO
+	var best_velocity:=Vector3.ZERO
 	for i in range(npc_crowd.actors.size()):
 		var resident=npc_crowd.actors[i]
 		if not is_instance_valid(resident) or not resident.visible or i>=npc_crowd.profiles.size():
@@ -839,27 +843,46 @@ func try_npc_collision(displacement: Vector3,speed: float) -> bool:
 			continue
 		if resident.snapshot.size()==19 and (int(resident.snapshot[4])==1 or int(resident.snapshot[11])==1):
 			continue
-		var fraction:=CharacterCollision.contact_fraction(athlete.position,displacement,resident.position)
+		var resident_speed:=clampf(float(resident.visual_speed),0.0,4.0)
+		var resident_direction:=Vector3.FORWARD
+		if is_instance_valid(resident.actor):
+			resident_direction=Vector3.FORWARD.rotated(Vector3.UP,resident.actor.rotation.y)
+		var resident_velocity:=resident_direction*resident_speed
+		var fraction:=CharacterCollision.contact_fraction(athlete.position,displacement,resident.position,CharacterCollision.CONTACT_RADIUS,resident_velocity*dt)
 		if fraction>=0.0 and fraction<best_fraction:
 			best_fraction=fraction
 			best_id=i
 			best_position=resident.position
+			best_velocity=resident_velocity
 	if best_id<0:
 		return false
-	var approach: Vector3=displacement.normalized()
 	var to_target: Vector3=(best_position-athlete.position).normalized()
-	var approach_dot:=approach.dot(to_target)
+	var relative_motion:=player_velocity-best_velocity
+	var approach_dot:=relative_motion.normalized().dot(to_target) if relative_motion.length_squared()>0.0001 else 0.0
 	var profile: Dictionary=npc_crowd.profiles[best_id]
 	var npc_growth: Variant=profile.get("growth",[])
 	if not npc_growth is Array or npc_growth.size()!=6:
+		character_collision_cooldown=0.25
 		return true
-	var result: Dictionary=CharacterCollision.resolve(body_mass(),explosive_power,Balance.body_mass(npc_growth),float(profile.get("power",35.0)),speed,approach_dot)
-	character_collision_cooldown=0.75
-	match str(result.get("result","block")):
+	var result: Dictionary=CharacterCollision.resolve_motion(body_mass(),explosive_power,Balance.body_mass(npc_growth),float(profile.get("power",35.0)),player_velocity,best_velocity,to_target,approach_dot)
+	var outcome:=str(result.get("result","block"))
+	character_collision_cooldown=0.55 if outcome=="block" else 1.15
+	match outcome:
 		"attacker_falls":
 			begin_collision_fall(athlete.position-best_position,bool(result.get("heavy",false)))
 		"defender_falls":
-			npc_crowd.player_event("collision",athlete.position,best_id,0,body_mass(),0,speed)
+			var server_speed:=maxf(0.0,player_velocity.dot(to_target))
+			if approach_dot<CharacterCollision.MIN_HEAD_ON_DOT:
+				server_speed=minf(server_speed,CharacterCollision.MIN_IMPACT_SPEED*0.90)
+			npc_crowd.player_event("collision",athlete.position,best_id,0,body_mass(),0,server_speed)
+		_:
+			var recoil:=float(result.get("attacker_recoil",0.0))
+			if recoil>0.0:
+				collision_recoil_velocity=(collision_recoil_velocity-to_target*recoil).limit_length(1.05)
+			var server_speed:=maxf(0.0,player_velocity.dot(to_target))
+			if approach_dot<CharacterCollision.MIN_HEAD_ON_DOT:
+				server_speed=minf(server_speed,CharacterCollision.MIN_IMPACT_SPEED*0.90)
+			npc_crowd.player_event("collision",athlete.position,best_id,0,body_mass(),0,server_speed)
 	return true
 
 func walk_blocked(candidate: Vector3) -> bool:
@@ -938,6 +961,12 @@ func recover_locker_overlap() -> void:
 
 func walk_step(dt: float) -> void:
 	recover_locker_overlap()
+	var recoil_delta:=Vector3.ZERO
+	if athlete.motion_mode==-1:
+		recoil_delta=collision_recoil_velocity*dt
+		collision_recoil_velocity=collision_recoil_velocity.move_toward(Vector3.ZERO,dt*3.2)
+	else:
+		collision_recoil_velocity=Vector3.ZERO
 	# Input axes use forward = -Y and retreat = +Y.
 	var local := Vector2.ZERO
 	local.x=float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A))
@@ -991,20 +1020,23 @@ func walk_step(dt: float) -> void:
 		if target_speed>0.08:
 			walk_motion_direction=LocomotionSteering.blend_direction(walk_motion_direction,target_direction,speed,dt)
 		speed=Athlete.locomotion_speed(speed,target_speed,dt)
-	if speed>0.001:
-		var displacement:=walk_motion_direction*speed*dt
-		var candidate: Vector3
-		if try_npc_collision(displacement,speed):
-			candidate=athlete.position
-			speed=0.0
-		else:
-			candidate=MovementGuard.move(athlete.position,displacement,walk_blocked,yard.park.constrain)
-		var actual_delta: Vector3=candidate-athlete.position
-		speed=actual_delta.length()/maxf(dt,0.00001)
-		athlete.position=candidate
-		if actual_delta.length_squared()>0.000001:
-			walk_motion_direction=actual_delta.normalized()
-	if speed>0.04:
+	var displacement:=walk_motion_direction*speed*dt
+	var base_candidate:=athlete.position
+	if try_npc_collision(displacement,dt):
+		speed=0.0
+	else:
+		base_candidate=MovementGuard.move(athlete.position,displacement,walk_blocked,yard.park.constrain)
+		var base_delta:=base_candidate-athlete.position
+		speed=base_delta.length()/maxf(dt,0.00001)
+	var recoil_candidate:=MovementGuard.move(base_candidate,recoil_delta,walk_blocked,yard.park.constrain)
+	var actual_delta:=recoil_candidate-athlete.position
+	var recoil_actual:=recoil_candidate-base_candidate
+	athlete.position=recoil_candidate
+	if actual_delta.length_squared()>0.000001:
+		walk_motion_direction=actual_delta.normalized()
+	var recoil_speed:=recoil_actual.length()/maxf(dt,0.00001)
+	var visual_speed:=maxf(speed,recoil_speed*0.55)
+	if visual_speed>0.04:
 		# Convert world velocity back into the athlete's local X/Z plane.
 		walk_gait_direction=Vector2(walk_motion_direction.x,walk_motion_direction.z).rotated(-athlete.rotation.y).normalized()
 		if walk_gait_direction.length_squared()<0.0001:
@@ -1024,9 +1056,9 @@ func walk_step(dt: float) -> void:
 		display_physique=Physique.clean({"tone":physique.tone,"fat":physique.fat},display_growth)
 	athlete.anatomical_model.set_physique(display_physique,display_growth)
 	athlete.set_gait_intent(intended_turn)
-	athlete.walk(dt, speed, display_growth)
-	courtyard_audio.walk_pose(athlete,speed,yard.park)
-	courtyard_audio.exert(dt, athlete.position + Vector3(0,1.55,0), speed>Athlete.WALK_SPEED+0.2, maxf(max_fatigue(),30.0 if speed>Athlete.WALK_SPEED+0.2 else 0.0))
+	athlete.walk(dt, visual_speed, display_growth)
+	courtyard_audio.walk_pose(athlete,visual_speed,yard.park)
+	courtyard_audio.exert(dt, athlete.position + Vector3(0,1.55,0), visual_speed>Athlete.WALK_SPEED+0.2, maxf(max_fatigue(),30.0 if visual_speed>Athlete.WALK_SPEED+0.2 else 0.0))
 	courtyard_audio.loaded_bar(dt,athlete.position,0.0,false)
 	yard.target = athlete.position + Vector3(0, 1.14, 0)
 	scale_active = athlete.position.distance_to(yard.scale_position) < 0.28
@@ -3287,7 +3319,22 @@ func journal_available() -> bool:
 	return not wardrobe_open and not mounted and death_time<=0.0 and slip_time<=0.0 and not npc_dialogue.visible and not visual_settings.visible and watch_id<0 and not combat.active and not (is_instance_valid(league_menu) and league_menu.visible)
 
 func open_journal(page: int) -> void:
-	record_book.open_book(records,record_details,yard_competitors(),progress_history,record_history,{"mass":body_mass(),"training":total_training,"height":height_cm},page)
+	var profile: Dictionary={
+		"mass":body_mass(),
+		"training":total_training,
+		"height":height_cm,
+		"strength":strength.duplicate(),
+		"endurance":endurance.duplicate(),
+		"fatigue":fatigue.duplicate(),
+		"grip":grip_strength,
+		"grip_endurance":grip_endurance,
+		"grip_fatigue":grip_fatigue,
+		"power":explosive_power,
+		"power_fatigue":power_fatigue,
+		"mastery":mastery.duplicate(),
+		"fight":fight_league.snapshot()
+	}
+	record_book.open_book(records,record_details,yard_competitors(),progress_history,record_history,profile,page)
 	if is_instance_valid(online_connection) and online_connection.ready_online:
 		online_connection.send({"type":"record_board"})
 

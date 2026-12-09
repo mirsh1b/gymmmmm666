@@ -248,7 +248,7 @@ func checkpoint_data() -> Array:
 		var a: Dictionary=result[i]
 		if i<actors.size() and is_instance_valid(actors[i]):
 			a.motion={"walk_phase":actors[i].actor.walk_phase,"idle_clock":actors[i].actor.idle_clock}
-		for field in ["pos","exit_from","exit_to"]:
+		for field in ["pos","exit_from","exit_to","collision_velocity"]:
 			var v: Vector3 = a[field]
 			a[field]=[v.x,v.y,v.z]
 		var path: Array = []
@@ -280,8 +280,11 @@ func restore_checkpoint(value: Array) -> void:
 			return
 		var a: Dictionary=value[i].duplicate(true)
 		# Reject a malformed motion checkpoint without discarding the
-		# validated athlete progression. Missing legacy fields get defaults.
-		for field in ["pos","exit_from","exit_to"]:
+		# validated athlete progression. Older checkpoints have no transient
+		# collision impulse, so restore that one field to a neutral vector.
+		if not a.has("collision_velocity"):
+			a.collision_velocity=[0.0,0.0,0.0]
+		for field in ["pos","exit_from","exit_to","collision_velocity"]:
 			if not valid_vector_data(a.get(field)):
 				return
 			a[field]=decode_vector(a[field])
@@ -375,7 +378,7 @@ func restore_checkpoint(value: Array) -> void:
 				a.speed=0.0
 
 func init_social(a: Dictionary,i: int) -> void:
-	var defaults: Dictionary={"visit_left":95.0+float((i*37)%101),"social_kind":"","social_time":0.0,"social_duration":0.0,"social_target":-1,"seat":-1,"speech":"","speech_left":0.0,"invite_left":45.0+float(i)*12.0,"rest_count":0,"away":false,"social_next":"","social_cooldown":0.0,"collision_fall":-1.0,"collision_direction":[0.0,0.0,0.0],"collision_heavy":false,"collision_cooldown":0.0}
+	var defaults: Dictionary={"visit_left":95.0+float((i*37)%101),"social_kind":"","social_time":0.0,"social_duration":0.0,"social_target":-1,"seat":-1,"speech":"","speech_left":0.0,"invite_left":45.0+float(i)*12.0,"rest_count":0,"away":false,"social_next":"","social_cooldown":0.0,"collision_fall":-1.0,"collision_direction":[0.0,0.0,0.0],"collision_heavy":false,"collision_cooldown":0.0,"collision_velocity":Vector3.ZERO}
 	for key in defaults:
 		if not a.has(key):
 			a[key]=defaults[key]
@@ -533,7 +536,7 @@ func say(i: int,words: String,duration: float=4.5) -> void:
 func resolve_character_collision(role: String,point: Vector3,id: int,attacker_mass: float,speed: float) -> void:
 	if id<0 or id>=agents.size() or id>=profiles.size() or not point.is_finite():
 		return
-	if not is_finite(attacker_mass) or not is_finite(speed) or speed<CharacterCollision.MIN_IMPACT_SPEED:
+	if not is_finite(attacker_mass) or not is_finite(speed) or speed<0.0 or speed>4.5:
 		return
 	var a: Dictionary=agents[id]
 	var phase:=str(a.get("phase",""))
@@ -544,6 +547,11 @@ func resolve_character_collision(role: String,point: Vector3,id: int,attacker_ma
 	var target_position: Vector3=Vector3(a.pos)
 	if point.distance_to(target_position)>2.0:
 		return
+	var direction:=target_position-point
+	direction.y=0.0
+	if direction.length_squared()<0.0001:
+		direction=Vector3.FORWARD.rotated(Vector3.UP,float(a.yaw))
+	direction=direction.normalized()
 	var attacker_power: float=35.0
 	if is_instance_valid(owner_game):
 		if role==role_key():
@@ -554,15 +562,24 @@ func resolve_character_collision(role: String,point: Vector3,id: int,attacker_ma
 			if profile is Dictionary:
 				attacker_power=float(profile.get("power",35.0))
 	var defender: Dictionary=profiles[id]
-	var result: Dictionary=CharacterCollision.resolve(attacker_mass,attacker_power,Train.mass(defender),float(defender.get("power",35.0)),speed,1.0)
-	a.collision_cooldown=2.0
-	if str(result.get("result","block"))!="defender_falls":
+	var attacker_velocity:=direction*clampf(speed,0.0,4.5)
+	var defender_direction:=Vector3.FORWARD.rotated(Vector3.UP,float(a.yaw))
+	var defender_velocity:=defender_direction*clampf(float(a.get("speed",0.0)),0.0,4.0)
+	var result: Dictionary=CharacterCollision.resolve_motion(attacker_mass,attacker_power,Train.mass(defender),float(defender.get("power",35.0)),attacker_velocity,defender_velocity,direction,1.0)
+	var outcome:=str(result.get("result","block"))
+	a.collision_cooldown=0.55 if outcome=="block" else 2.0
+	if outcome=="block":
+		var impulse:=float(result.get("defender_recoil",0.0))
+		if impulse>0.0:
+			var carried:=Vector3(a.get("collision_velocity",Vector3.ZERO))+direction*impulse
+			a.collision_velocity=carried.limit_length(1.05)
+			a.speed=maxf(0.0,float(a.speed)-impulse*0.18)
+		if online:
+			network_clock=NETWORK_INTERVAL
 		return
-	var direction:=target_position-point
-	direction.y=0.0
-	if direction.length_squared()<0.0001:
-		direction=Vector3.FORWARD.rotated(Vector3.UP,float(a.yaw))
-	direction=direction.normalized()
+	if outcome!="defender_falls":
+		return
+	a.collision_velocity=Vector3.ZERO
 	a.phase="rest"
 	a.station=-1
 	a.path=[]
@@ -1819,6 +1836,20 @@ func simulate(dt: float, humans: Array) -> void:
 				a.collision_heavy=false
 				a.timer=maxf(float(a.timer),2.0)
 			continue
+		var current_phase:=str(a.get("phase",""))
+		var collision_velocity: Vector3=Vector3(a.get("collision_velocity",Vector3.ZERO))
+		if current_phase in ["mount","train","exit","failed","fall"]:
+			collision_velocity=Vector3.ZERO
+			a.collision_velocity=Vector3.ZERO
+		if collision_velocity.length_squared()>0.0001:
+			var pushed:=Vector3(a.pos)+collision_velocity*dt
+			var blocked:=ring_blocked(pushed) or not pedestrian_clear(i,Vector3(a.pos),pushed)
+			if is_instance_valid(owner_game) and is_instance_valid(owner_game.yard):
+				blocked=blocked or owner_game.yard.park.blocked(pushed)
+			if not blocked:
+				a.pos=pushed
+			collision_velocity=collision_velocity.move_toward(Vector3.ZERO,dt*3.2)
+			a.collision_velocity=Vector3.ZERO if collision_velocity.length_squared()<0.0004 else collision_velocity
 		if float(a.get("conflict_cooldown",0.0))>0.0:
 			a.conflict_cooldown=maxf(0.0,float(a.conflict_cooldown)-dt)
 		if float(a.get("arena_cooldown",0.0))>0.0:

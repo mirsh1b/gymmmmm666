@@ -728,7 +728,7 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 		ground_feet(actor,target,model)
 	var elapsed: float=float(actor.get_meta("combat_pose_time",0.0))+maxf(dt,0.0)
 	actor.set_meta("combat_pose_time",elapsed)
-	var transition: float=0.085 if attacking else 0.090 if fighter.state==Fighter.STAGGER else 0.20
+	var transition: float=0.105 if attacking else 0.125 if fighter.state==Fighter.STAGGER else 0.14 if fighter.state==Fighter.DODGE else 0.20
 	if elapsed<transition:
 		var start: Dictionary=actor.get_meta("combat_pose_from",{})
 		var w:=smoothstep(0.0,transition,elapsed)*clampf(blend,0.0,1.0)

@@ -733,7 +733,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
                      "grip_fatigue":0,"power":32,"training":0,"cursor":0,"sets":0,"records":{}} for i in range(30)]
         state = [1,0,2,0,0,1,0,0,1,0,0,0,0,[0]*6,2,-1,0,0,0]
         epoch = self.world.npc_epoch
-        checkpoint = [{"pos":[1,0,2],"exit_from":[0,0,0],"exit_to":[0,0,0],"path":[[2,0,3]],"phase":"walk","yaw":0,"timer":4,"station":0,"ex":1,"kg":0,"reps":3,"hold":0,"height":0,"air":-1,"blend":0,"speed":1,"intensity":1,"grip":0,"target":8,**{k:[0]*6 for k in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g")}} for _ in range(30)]
+        checkpoint = [{"pos":[1,0,2],"exit_from":[0,0,0],"exit_to":[0,0,0],"collision_velocity":[0,0,0],"path":[[2,0,3]],"phase":"walk","yaw":0,"timer":4,"station":0,"ex":1,"kg":0,"reps":3,"hold":0,"height":0,"air":-1,"blend":0,"speed":1,"intensity":1,"grip":0,"target":8,**{k:[0]*6 for k in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g")}} for _ in range(30)]
         checkpoint[0].update({"phase":"social","station":-1,"social_kind":"water","social_time":1.0,"social_duration":4.0,"visit_left":140.0,"away":False,"speech":"Привет!","speech_left":3.0})
         profiles[0]["relations"]={"host":{"trust":2.0},"guest":{"trust":5.0}}
         checkpoint[0]["life"]={"rng":7919,"attempts":2,"breaks":3,"last_kind":"chat","last_partner":29,"chat_turn":1,"chat_count":2,"notice_left":12,"look_left":0,"look_role":"","elapsed":100,"observed":-1,"next_comment":0,"leisure_left":1,"training_left":123.0}
@@ -765,6 +765,12 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(valid_checkpoint(invalid))
         invalid=json.loads(json.dumps(checkpoint))
         invalid[2]["collision_direction"]=[0.0,0.0]
+        self.assertFalse(valid_checkpoint(invalid))
+        invalid=json.loads(json.dumps(checkpoint))
+        invalid[2]["collision_velocity"]=[0.0,0.0]
+        self.assertFalse(valid_checkpoint(invalid))
+        invalid=json.loads(json.dumps(checkpoint))
+        invalid[2]["collision_velocity"]=[0.0,0.0,2.0]
         self.assertFalse(valid_checkpoint(invalid))
         update = {"type":"npc_update","epoch":epoch,"sequence":1,"profiles":profiles,"states":[state]*30,"checkpoint":checkpoint}
         await guest.send_json(update)
