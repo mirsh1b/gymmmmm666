@@ -1672,7 +1672,7 @@ func pose_squat(height: float,mass: float,muscles: Array,mount: float,dt: float,
 	var knee_y: float=ankle_y+shin_plane*cos(knee_angle)
 	var knee_z: float=-shin_plane*sin(knee_angle)
 	var hip:=Vector3(0,knee_y+thigh_plane*cos(thigh_angle),knee_z+thigh_plane*sin(thigh_angle))
-	// Solve the bar trajectory over the planted feet rather than drifting back.
+	# Solve the bar trajectory over the planted feet rather than drifting back.
 	var bar_offset: float=0.075
 	var bar_link: float=maxf(0.10,torso_length-0.035)
 	var lean: float=clampf(atan2(bar_offset,bar_link)+asin(clampf((hip.z-0.005)/Vector2(bar_link,bar_offset).length(),-0.65,0.65)),0.08,0.76)
