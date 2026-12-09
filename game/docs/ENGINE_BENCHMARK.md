@@ -8,11 +8,11 @@ Scenes cover clear daylight, rain, snow and night lighting. The JSON report reco
 
 The --benchmark flag prevents the resident roster from loading or writing its normal local checkpoint and prevents interrupted-fight recovery from saving over the player profile. The benchmark only reads the active player profile.
 
-On Windows, run from the project directory with a Godot console executable:
+On Windows, run the full old/new comparison from the repository root:
 
-    Godot_v4.7.2-stable_win64_console.exe --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/engine_benchmark.gd -- --benchmark --output=C:/Temp/DvorEngineBenchmark
+    powershell -ExecutionPolicy Bypass -File .\\game\\tools\\run_engine_comparison.ps1
 
-The output directory contains benchmark.json and one PNG per weather/time scene.
+The script downloads Godot 4.4.1 and 4.7.2, tries the same current source on both, falls back to the historical pre-migration snapshot if 4.4.1 cannot load the current source, and records NVIDIA telemetry with nvidia-smi when available. It writes comparison.md and a ZIP under your TEMP directory. The benchmark runs read-only with respect to the player save.
 
 ## CI comparison
 

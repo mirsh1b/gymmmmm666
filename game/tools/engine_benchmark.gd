@@ -57,6 +57,8 @@ func sample_scenario(weather: Node, scenario: Dictionary) -> Dictionary:
 	var video_memory: Array[float] = []
 	var texture_memory: Array[float] = []
 	var buffer_memory: Array[float] = []
+	var system_memory: Array[float] = []
+	var system_memory_peak: Array[float] = []
 	for i in range(SAMPLE_FRAMES):
 		var started := Time.get_ticks_usec()
 		await process_frame
@@ -71,6 +73,8 @@ func sample_scenario(weather: Node, scenario: Dictionary) -> Dictionary:
 		video_memory.append(float(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))/1048576.0)
 		texture_memory.append(float(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED))/1048576.0)
 		buffer_memory.append(float(Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED))/1048576.0)
+		system_memory.append(float(Performance.get_monitor(Performance.MEMORY_STATIC))/1048576.0)
+		system_memory_peak.append(float(Performance.get_monitor(Performance.MEMORY_STATIC_MAX))/1048576.0)
 	var mean_frame := average(frame_ms)
 	var p50 := percentile(frame_ms,0.50)
 	var p95 := percentile(frame_ms,0.95)
@@ -96,6 +100,8 @@ func sample_scenario(weather: Node, scenario: Dictionary) -> Dictionary:
 		"video_memory_mb_avg":average(video_memory),
 		"texture_memory_mb_avg":average(texture_memory),
 		"buffer_memory_mb_avg":average(buffer_memory),
+		"system_memory_mb_avg":average(system_memory),
+		"system_memory_mb_peak":percentile(system_memory_peak,1.0),
 		"frame_times_ms":frame_ms
 	}
 

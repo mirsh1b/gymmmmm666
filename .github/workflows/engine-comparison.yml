@@ -13,6 +13,7 @@ on:
       - 'game/desktop_landscape.gd'
       - 'game/pc_settings.gd'
       - 'game/tools/engine_benchmark.gd'
+      - 'game/tools/run_engine_comparison.ps1'
       - '.github/workflows/engine-comparison.yml'
       - '.github/scripts/compare_engine_benchmarks.py'
   workflow_dispatch:
