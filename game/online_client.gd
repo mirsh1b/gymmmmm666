@@ -16,7 +16,7 @@ var party_state:Dictionary={}
 var party_revision: int=-1
 var party_inputs:Array=[]
 var party_error: String=""
-var gang_treasury: Dictionary={"revision":-1,"team":-1,"balance":0,"balances":[0,0],"influence_bonus":[0.0,0.0,0.0],"pending_support":[false,false],"team_support":false,"ledger":[]}
+var gang_treasury: Dictionary={"revision":-1,"team":-1,"balance":0,"balances":[0,0],"influence_bonus":[0.0,0.0,0.0],"pending_support":false,"team_support":false,"ledger":[]}
 var gang_treasury_replies: Array=[]
 var arena_replies: Array=[]
 var arena_revision := -1
@@ -204,14 +204,12 @@ func apply_gang_treasury(data: Variant) -> void:
 		if not (value is int or value is float) or not is_finite(float(value)) or absf(float(value))>20.0:
 			return
 	var balances: Array=[0,0]
-	var supports: Array=[false,false]
 	if team_id in [0,1]:
 		balances[team_id]=int(balance)
-		supports[team_id]=support
 	var ledger: Variant=data.get("ledger",[])
 	gang_treasury={"revision":int(revision),"team":team_id,"balance":int(balance),
 		"balances":balances,"influence_bonus":[float(bonus[0]),float(bonus[1]),float(bonus[2])],
-		"pending_support":supports,"team_support":support,
+		"pending_support":support,"team_support":support,
 		"ledger":ledger.duplicate(true) if ledger is Array else []}
 	gang_treasury_changed.emit()
 
@@ -269,7 +267,7 @@ func clear_world() -> void:
 	npc_talk_actions.clear()
 	npc_talk_replies.clear()
 	npc_stations.clear()
-	gang_treasury={"revision":-1,"team":-1,"balance":0,"balances":[0,0],"influence_bonus":[0.0,0.0,0.0],"pending_support":[false,false],"team_support":false,"ledger":[]}
+	gang_treasury={"revision":-1,"team":-1,"balance":0,"balances":[0,0],"influence_bonus":[0.0,0.0,0.0],"pending_support":false,"team_support":false,"ledger":[]}
 	gang_treasury_replies.clear()
 	arena_slots=[{},{}]
 	party_supported=false
