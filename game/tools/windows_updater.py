@@ -1,5 +1,6 @@
 """Incremental, SHA-256 verified updater for published DVOR Windows releases."""
 import argparse
+import concurrent.futures
 import ctypes
 import hashlib
 import json
@@ -11,6 +12,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from urllib.parse import quote
 import urllib.request
 
@@ -31,10 +34,14 @@ MAX_FILE = 250 * 1024 * 1024
 MAX_EXPANDED = 512 * 1024 * 1024
 
 
-def request(url):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={
-        "User-Agent": "DVOR-Windows-Updater/2", "Accept": "application/vnd.github+json"
-    }), timeout=45)
+def request(url, headers=None):
+    request_headers = {
+        "User-Agent": "DVOR-Windows-Updater/3",
+        "Accept": "application/vnd.github+json",
+    }
+    if headers:
+        request_headers.update(headers)
+    return urllib.request.urlopen(urllib.request.Request(url, headers=request_headers), timeout=45)
 
 
 def read_json(url):
@@ -86,8 +93,9 @@ def validate_file_manifest(manifest, assets):
         raise ValueError("Incomplete or oversized managed file set")
 
 
-def release_info(expected, current_build):
-    release = read_json(API)
+def release_info(expected, current_build, release_payload=None):
+    # Reuse the already fetched release response in the launcher; one API round-trip is enough.
+    release = release_payload if release_payload is not None else read_json(API)
     tag = release.get("tag_name", "")
     match = TAG.fullmatch(tag)
     if not match or tag != expected or release.get("draft") or release.get("prerelease"):
@@ -135,24 +143,110 @@ def _write_progress(value):
         pass
 
 
-def download_file(tag, item, target):
-    digest = hashlib.sha256()
-    size = 0
+def download_file(tag, item, target, progress=None, retries=3):
+    """Download to a resumable .part file, verify it, then atomically expose the result."""
+    target = Path(target)
+    part = target.with_name(target.name + ".part")
     target.parent.mkdir(parents=True, exist_ok=True)
-    with request(asset_url(tag, item["asset"])) as response, target.open("xb") as out:
-        while True:
-            chunk = response.read(1024 * 1024)
-            if not chunk:
-                break
-            size += len(chunk)
-            if size > item["size"]:
-                raise ValueError(f"Download exceeds expected size: {item['name']}")
-            digest.update(chunk)
-            out.write(chunk)
-            _write_progress(f"\rDownloading {item['name']}: {size * 100 // item['size']}%")
-    _write_progress("\n")
-    if size != item["size"] or digest.hexdigest() != item["sha256"]:
-        raise ValueError(f"Size or SHA-256 mismatch: {item['name']}")
+    if target.is_symlink() or part.is_symlink():
+        raise ValueError(f"Refusing symbolic link: {target.name}")
+    attempts = max(1, int(retries))
+    last_error = None
+
+    for attempt in range(attempts):
+        offset = part.stat().st_size if part.is_file() else 0
+        if offset > item["size"]:
+            part.unlink(missing_ok=True)
+            offset = 0
+        if offset == item["size"] and offset:
+            if file_hash(part) == item["sha256"]:
+                os.replace(part, target)
+                if progress:
+                    progress(offset)
+                return
+            part.unlink(missing_ok=True)
+            offset = 0
+
+        headers = {"Range": f"bytes={offset}-"} if offset else None
+        try:
+            with request(asset_url(tag, item["asset"]), headers=headers) as response:
+                status = getattr(response, "status", getattr(response, "code", 200))
+                if offset:
+                    response_headers = getattr(response, "headers", {})
+                    content_range = response_headers.get("Content-Range", "") if response_headers else ""
+                    if status != 206 or not content_range.startswith(f"bytes {offset}-"):
+                        # Some mirrors ignore Range. Restart cleanly rather than append a full body.
+                        part.unlink(missing_ok=True)
+                        if progress:
+                            progress(0)
+                        continue
+                elif status == 206:
+                    raise ValueError(f"Unexpected partial response for {item['name']}")
+
+                size = offset
+                if progress:
+                    progress(size)
+                with part.open("ab" if offset else "wb") as out:
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        size += len(chunk)
+                        if size > item["size"]:
+                            raise ValueError(f"Download exceeds expected size: {item['name']}")
+                        out.write(chunk)
+                        if progress:
+                            progress(size)
+                        _write_progress(f"\rDownloading {item['name']}: {size * 100 // item['size']}%")
+
+            if size != item["size"] or file_hash(part) != item["sha256"]:
+                part.unlink(missing_ok=True)
+                if progress:
+                    progress(0)
+                raise ValueError(f"Size or SHA-256 mismatch: {item['name']}")
+            os.replace(part, target)
+            if progress:
+                progress(size)
+            _write_progress("\n")
+            return
+        except (OSError, TimeoutError, ValueError) as exc:
+            last_error = exc
+            if isinstance(exc, ValueError) and "Download exceeds expected size" in str(exc):
+                part.unlink(missing_ok=True)
+                if progress:
+                    progress(0)
+            if attempt + 1 < attempts:
+                time.sleep(min(2 ** attempt, 4))
+
+    raise RuntimeError(f"Download failed after {attempts} attempts for {item['name']}: {last_error}") from last_error
+
+
+class _DownloadProgress:
+    def __init__(self, items, callback):
+        self.sizes = {item["name"]: item["size"] for item in items}
+        self.current = {name: 0 for name in self.sizes}
+        self.callback = callback
+        self.started = time.monotonic()
+        self.lock = threading.Lock()
+
+    def update(self, name, downloaded):
+        if not self.callback:
+            return
+        with self.lock:
+            self.current[name] = max(0, min(self.sizes[name], int(downloaded)))
+            total = sum(self.sizes.values())
+            complete = sum(self.current[key] >= self.sizes[key] for key in self.sizes)
+            received = sum(self.current.values())
+            elapsed = max(0.001, time.monotonic() - self.started)
+            self.callback({
+                "current_file": name,
+                "downloaded_bytes": received,
+                "total_bytes": total,
+                "percent": min(100, int(received * 100 / max(1, total))),
+                "speed_bytes_sec": int(received / elapsed),
+                "completed_files": complete,
+                "total_files": len(self.sizes),
+            })
 
 
 def safe_target(path, root=None):
@@ -170,19 +264,37 @@ def safe_target(path, root=None):
             raise ValueError(f"Refusing non-regular file: {path.name}")
 
 
-def stage_files(manifest, root, stage):
-    changed = []
+def stage_files(manifest, root, stage, progress_callback=None, max_workers=4):
+    changed_items = []
     for item in manifest["files"]:
         name = item["name"]
         target = root / name
         safe_target(target, root)
-        if local_matches(target, item):
-            continue
-        staged = stage / name
-        download_file(manifest["tag"], item, staged)
-        if not local_matches(staged, item):
-            raise ValueError(f"Staged file failed verification: {name}")
-        changed.append(name)
+        if not local_matches(target, item):
+            changed_items.append(item)
+
+    if changed_items:
+        tracker = _DownloadProgress(changed_items, progress_callback)
+
+        def download_one(item):
+            name = item["name"]
+            staged = stage / name
+            safe_target(staged, stage)
+            download_file(
+                manifest["tag"], item, staged,
+                progress=lambda amount: tracker.update(name, amount))
+            if not local_matches(staged, item):
+                raise ValueError(f"Staged file failed verification: {name}")
+            return name
+
+        worker_count = max(1, min(8, int(max_workers), len(changed_items)))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as pool:
+            futures = [pool.submit(download_one, item) for item in changed_items]
+            # Resolve every future so a failed worker is surfaced before installation.
+            for future in futures:
+                future.result()
+
+    changed = [item["name"] for item in changed_items]
     for name, expected in (("version.txt", manifest["sha"]), ("build_number.txt", str(manifest["build"]))):
         candidate = stage / name if (stage / name).is_file() else root / name
         if not candidate.is_file() or candidate.read_text(encoding="ascii").strip() != expected:
@@ -190,12 +302,25 @@ def stage_files(manifest, root, stage):
     return changed
 
 
+def _write_transaction(path, payload):
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(path)
+
+
 def install(stage, root, backup):
     names = sorted(p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file())
     if not names or not set(names) <= ALLOWED:
         raise ValueError("Unexpected or empty staged update")
+    entries = []
     for name in names:
-        safe_target(root / name, root)
+        target = root / name
+        safe_target(target, root)
+        entries.append({"name": name, "had_original": target.exists()})
+    transaction = stage.parent / "transaction.json"
+    journal = {"version": 1, "state": "installing", "entries": entries}
+    _write_transaction(transaction, journal)
+
     moved, installed = [], []
     try:
         for name in names:
@@ -211,6 +336,8 @@ def install(stage, root, backup):
             target.parent.mkdir(parents=True, exist_ok=True)
             os.replace(stage / name, target)
             installed.append(name)
+        journal["state"] = "committed"
+        _write_transaction(transaction, journal)
     except BaseException:
         for name in reversed(installed):
             (root / name).unlink(missing_ok=True)
@@ -218,7 +345,83 @@ def install(stage, root, backup):
             target = root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             os.replace(backup / name, target)
+        journal["state"] = "rolled_back"
+        _write_transaction(transaction, journal)
         raise
+
+
+def recover_interrupted_updates(root):
+    """Recover or discard abandoned updater work only while no updater owns the lock."""
+    root = Path(root).resolve()
+    if not root.is_dir():
+        return []
+    lock_path = root / ".dvor-update.lock"
+    safe_target(lock_path)
+    recovered = []
+    with lock_path.open("a+b") as lock:
+        lock.seek(0)
+        if lock.read(1) == b"":
+            lock.write(b"0")
+            lock.flush()
+        lock.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return []
+
+        try:
+            for work in sorted(root.glob(".dvor-update-*")):
+                if work.is_symlink():
+                    raise ValueError(f"Refusing updater recovery symlink: {work.name}")
+                if not work.is_dir():
+                    continue
+                transaction = work / "transaction.json"
+                if transaction.is_file():
+                    payload = json.loads(transaction.read_text(encoding="utf-8"))
+                    if payload.get("version") != 1 or payload.get("state") not in {"installing", "committed", "rolled_back"}:
+                        raise ValueError(f"Invalid interrupted update journal: {work.name}")
+                    entries = payload.get("entries")
+                    if not isinstance(entries, list):
+                        raise ValueError(f"Invalid interrupted update entries: {work.name}")
+                    if payload["state"] == "installing":
+                        backup = work / "backup"
+                        for entry in reversed(entries):
+                            if not isinstance(entry, dict):
+                                raise ValueError("Invalid update journal entry")
+                            name = entry.get("name")
+                            had_original = entry.get("had_original")
+                            if name not in ALLOWED or type(had_original) is not bool:
+                                raise ValueError("Unsafe update journal entry")
+                            target = root / name
+                            safe_target(target, root)
+                            saved = backup / name
+                            if had_original:
+                                if saved.exists():
+                                    safe_target(saved, work)
+                                    target.unlink(missing_ok=True)
+                                    target.parent.mkdir(parents=True, exist_ok=True)
+                                    os.replace(saved, target)
+                            else:
+                                target.unlink(missing_ok=True)
+                shutil.rmtree(work)
+                recovered.append(work.name)
+        finally:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+    return recovered
 
 
 def validate_game_directory(root: Path, install: bool = False):
@@ -228,6 +431,26 @@ def validate_game_directory(root: Path, install: bool = False):
         safe_target(target, root)
         if not install and not target.is_file():
             raise ValueError("Invalid game directory")
+
+
+def process_is_running(pid):
+    """Return whether a parent process still exists; access-denied is treated as running."""
+    if not pid:
+        return False
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x00100000, False, pid)
+    if not handle:
+        return ctypes.get_last_error() != 87
+    try:
+        return kernel.WaitForSingleObject(handle, 0) == 0x00000102
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def wait_game(pid):
@@ -250,9 +473,10 @@ def wait_game(pid):
         kernel.CloseHandle(handle)
 
 
-def write_update_status(root, status, tag="", detail=""):
+def write_update_status(root, status, tag="", detail="", **extra):
     payload = {"status": status, "tag": tag, "detail": detail,
-               "updated_at_utc": __import__("time").strftime("%Y-%m-%dT%H:%M:%SZ", __import__("time").gmtime())}
+               "updated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    payload.update(extra)
     target = root / "launcher-update-status.json"
     temporary = target.with_suffix(".json.tmp")
     try:
@@ -292,6 +516,7 @@ def main():
             current = 0
     except (OSError, ValueError):
         current = 0
+
     import msvcrt
     lock_path = root / ".dvor-update.lock"
     safe_target(lock_path)
@@ -302,30 +527,46 @@ def main():
             lock.flush()
         lock.seek(0)
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        wait_game(args.pid)
         work = Path(tempfile.mkdtemp(prefix=".dvor-update-", dir=root))
         stage, backup = work / "stage", work / "backup"
         stage.mkdir()
         backup.mkdir()
         try:
             detail = "Preparing first installation" if args.install else "Checking release manifest and file hashes"
-            write_update_status(root, "started", args.tag, detail)
-            print("Installing verified DVOR game package..." if args.install else "Checking verified DVOR files...", flush=True)
+            write_update_status(root, "started", args.tag, detail, percent=0,
+                                downloaded_bytes=0, total_bytes=0, speed_bytes_sec=0)
+            print("Preparing verified DVOR package...", flush=True)
             manifest = release_info(args.tag, current)
-            changed = stage_files(manifest, root, stage)
+            changed = stage_files(
+                manifest, root, stage,
+                progress_callback=lambda state: write_update_status(
+                    root, "downloading", args.tag, "Downloading and verifying files", **state),
+                max_workers=4)
             if changed:
-                print("Installing changed files: " + ", ".join(changed), flush=True)
+                write_update_status(root, "ready_to_install", args.tag,
+                                    "All changed files passed SHA-256 verification.",
+                                    percent=100, downloaded_bytes=sum(
+                                        item["size"] for item in manifest["files"] if item["name"] in changed),
+                                    total_bytes=sum(
+                                        item["size"] for item in manifest["files"] if item["name"] in changed),
+                                    speed_bytes_sec=0, changed_files=changed)
+                print("All changed files verified. Waiting for launcher to close...", flush=True)
+                wait_game(args.pid)
+                write_update_status(root, "installing", args.tag, "Replacing verified files.")
                 install(stage, root, backup)
             else:
-                print("All managed files already match this release.", flush=True)
+                write_update_status(root, "ready_to_install", args.tag, "Files already match this release.",
+                                    percent=100, downloaded_bytes=0, total_bytes=0, speed_bytes_sec=0)
+                wait_game(args.pid)
         except Exception as exc:
             print(f"Update failed: {exc}. Recovery folder: {work}", flush=True)
             write_update_status(root, "failed", args.tag, f"{exc}; recovery={work}")
-            if not any(path.is_file() for path in backup.rglob("*")):
+            if not any(path.is_file() for path in backup.rglob("*")) and not process_is_running(args.pid):
                 shutil.rmtree(work, ignore_errors=True)
                 launch(root)
             ctypes.windll.user32.MessageBoxW(0, f"Update failed: {exc}\nRecovery: {work}", "DVOR Update", 0x10)
             return 1
+
         shutil.rmtree(work, ignore_errors=True)
         print("Update complete.", flush=True)
         write_update_status(root, "success", args.tag, "All changed files passed SHA-256 verification and were installed.")
