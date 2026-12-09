@@ -98,16 +98,14 @@ static func apply_treasury_data(s: Dictionary,data: Variant,force_server: bool=f
 	for value in bonus:
 		if not (value is int or value is float) or not is_finite(float(value)) or absf(float(value))>20.0: return
 	var team_id:=int(team_value)
+	s.treasury=[0,0]
+	s.treasury_support=[false,false]
 	if team_id in [0,1]:
 		s.treasury[team_id]=int(balance)
 		s.treasury_support[team_id]=support
-	else:
-		s.treasury=[0,0]
-		s.treasury_support=[false,false]
 	s.treasury_bonus=[float(bonus[0]),float(bonus[1]),float(bonus[2])]
 	var ledger: Variant=data.get("ledger",[])
-	if ledger is Array:
-		s.treasury_ledger=ledger.duplicate(true).slice(maxi(0,ledger.size()-24))
+	s.treasury_ledger=ledger.duplicate(true).slice(maxi(0,ledger.size()-24)) if team_id in [0,1] and ledger is Array else []
 	s.treasury_revision=int(revision)
 
 static func state(crowd: Node) -> Dictionary:
