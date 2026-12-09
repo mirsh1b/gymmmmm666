@@ -187,10 +187,10 @@ func _run() -> void:
 	successor.become_authority(crowd.profiles,checkpoint)
 	var roster_handoff_ok: bool=successor.agents.size()==30 and successor.profiles.size()==crowd.profiles.size()
 	for i in range(mini(successor.profiles.size(),crowd.profiles.size())):
-		var before: Dictionary=crowd.profiles[i]
-		var after: Dictionary=successor.profiles[i]
+		var source_profile: Dictionary=crowd.profiles[i]
+		var restored_profile: Dictionary=successor.profiles[i]
 		for field in ["name","strength","endurance","growth","records","mastery","mastery_work_seconds"]:
-			if before.get(field)!=after.get(field):
+			if source_profile.get(field)!=restored_profile.get(field):
 				roster_handoff_ok=false
 				print("NPC handoff mismatch · profile %d · %s" % [i,field])
 	check(roster_handoff_ok,"Handoff retains NPC roster, stats and mastery progression")
