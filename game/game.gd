@@ -776,8 +776,8 @@ func walk_blocked(candidate: Vector3) -> bool:
 		for resident in npc_crowd.actors:
 			if not is_instance_valid(resident) or not resident.visible:
 				continue
-			var other: Vector3=resident.position
-			if absf(candidate.y-other.y)<0.75 and Vector2(candidate.x-other.x,candidate.z-other.z).length_squared()<0.58*0.58:
+			var resident_position: Vector3=resident.position
+			if absf(candidate.y-resident_position.y)<0.75 and Vector2(candidate.x-resident_position.x,candidate.z-resident_position.z).length_squared()<0.58*0.58:
 				blocked=true
 				break
 	if not blocked:
@@ -785,8 +785,8 @@ func walk_blocked(candidate: Vector3) -> bool:
 			var remote=remote_players[id]
 			if not is_instance_valid(remote) or not remote.visible:
 				continue
-			var other: Vector3=remote.position
-			if absf(candidate.y-other.y)<0.75 and Vector2(candidate.x-other.x,candidate.z-other.z).length_squared()<0.62*0.62:
+			var remote_position: Vector3=remote.position
+			if absf(candidate.y-remote_position.y)<0.75 and Vector2(candidate.x-remote_position.x,candidate.z-remote_position.z).length_squared()<0.62*0.62:
 				blocked=true
 				break
 	return blocked
