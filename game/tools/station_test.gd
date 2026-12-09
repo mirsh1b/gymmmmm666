@@ -47,7 +47,7 @@ func _run() -> void:
 	g.yard.update_bench_racks([2,5,8])
 	check(not g.yard.rack_bars[0].visible and not g.yard.rack_bars[1].visible and not g.yard.rack_bars[2].visible, "All three benches can be occupied")
 	check(Layout.nearest(Vector3(0,0,-13))==6 and Layout.number(8)==3, "Third row has stable IDs")
-	# Mastery is local to an exercise and accumulates productive time on a five-hour scale.
+	# Mastery is local to an exercise and accumulates productive time on a 90-minute scale.
 	g.exercise = 0
 	g.mastery.fill(0.0)
 	g.mastery_work_seconds.fill(0.0)
@@ -58,7 +58,7 @@ func _run() -> void:
 	check(is_equal_approx(float(g.mastery[0]),Balance.mastery_gain(0,0.5)) and float(g.mastery[1]) == 0.0, "Mastery is specific to the exercise and based on productive seconds")
 	g.pending_mastery_seconds=Balance.MASTERY_FULL_SECONDS
 	g.credit_mastery()
-	check(is_equal_approx(float(g.mastery[0]),100.0) and is_equal_approx(float(g.mastery_work_seconds[0]),Balance.MASTERY_FULL_SECONDS), "Mastery is capped at five hours of productive work (seconds=%s mastery=%s pending=%s)" % [g.mastery_work_seconds[0],g.mastery[0],g.pending_mastery_seconds])
+	check(is_equal_approx(float(g.mastery[0]),100.0) and is_equal_approx(float(g.mastery_work_seconds[0]),Balance.MASTERY_FULL_SECONDS), "Mastery is capped at 90 minutes of productive work (seconds=%s mastery=%s pending=%s)" % [g.mastery_work_seconds[0],g.mastery[0],g.pending_mastery_seconds])
 	g.exercise = 3
 	g.hold_time = 1.0
 	g.pending_mastery_seconds=1.0

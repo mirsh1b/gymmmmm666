@@ -39,6 +39,9 @@ func _run() -> void:
 	var p: Dictionary = roster[0]
 	check(p.growth==[0.0,0.0,0.0,0.0,0.0,0.0],"Beginner starts untrained")
 	check(p.mastery.size()==Balance.EXERCISE_COUNT,"Mastery covers new exercises")
+	for resident in roster:
+		for ex in range(Balance.EXERCISE_COUNT):
+			check(is_equal_approx(float(resident.mastery[ex]),0.0) and is_equal_approx(float(resident.mastery_work_seconds[ex]),0.0),"Every new NPC starts with zero mastery")
 	var human := Game.new()
 	for ex in range(Balance.EXERCISE_COUNT):
 		human.exercise=ex

@@ -66,9 +66,9 @@ const FRONT_VARIANTS = [10, 11, 12, 13, 4]
 const FLOOR_STATICS = [14, 15, 16]
 const STATICS = [3, 4, 10, 11, 12, 13, 14, 15, 16, 20]
 
-# Full mastery takes five hours of valid, productive work on each exercise.
+# Full mastery takes 90 minutes of valid, productive work on each exercise.
 # Rest, failed reps, incomplete holds and idle time are not included.
-const MASTERY_FULL_SECONDS = 18000.0
+const MASTERY_FULL_SECONDS = 5400.0
 const LEGACY_REP_SECONDS = 2.5
 const LEGACY_HOLD_SECONDS = 2.0
 const LEGACY_TRICK_SECONDS = 2.4

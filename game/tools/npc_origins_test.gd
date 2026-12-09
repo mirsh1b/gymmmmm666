@@ -49,6 +49,8 @@ func _run() -> void:
 		bios[bio]=true
 		plans[JSON.stringify(Origins.plan(resident))]=true
 		check(resident.records.is_empty() and int(resident.sets)==0 and float(resident.training)==0.0,"Prior experience is not a fabricated live record")
+		for ex in range(Balance.EXERCISE_COUNT):
+			check(is_equal_approx(float(resident.mastery[ex]),0.0) and is_equal_approx(float(resident.mastery_work_seconds[ex]),0.0),"NPC %d starts exercise %d at zero mastery"%(i,ex))
 		check(Dialogue.answer(resident,[],{},"personality")==bio,"Biography available in dialogue")
 		var goal: Array=Social.goal(resident)
 		check(goal==Origins.goals(resident)[0],"Individual initial goal")
@@ -92,11 +94,16 @@ func _run() -> void:
 	original[0].records={"0:0:0":7.0}
 	original[0].sets=11
 	original[0].mastery[0]=87.0
+	original[0].mastery_work_seconds=[]
+	original[0].origin_version=1
 	original[0].relations={"solo":{"trust":13.0}}
 	var old_name: String=original[0].name
 	crowd.become_authority(original)
 	check(crowd.profiles.size()==30 and crowd.profiles[0].strength[0]==123.0,"Legacy profile migration")
-	check(crowd.profiles[0].name==old_name and crowd.profiles[0].growth[0]==0.97 and crowd.profiles[0].records==original[0].records and crowd.profiles[0].sets==11 and crowd.profiles[0].mastery[0]==87.0 and crowd.profiles[0].relations.solo.trust==13.0,"Migration preserves prior progress and memory")
+	check(crowd.profiles[0].name==old_name and crowd.profiles[0].growth[0]==0.97 and crowd.profiles[0].records==original[0].records and crowd.profiles[0].sets==11 and crowd.profiles[0].mastery[0]==0.0 and crowd.profiles[0].mastery_work_seconds[0]==0.0 and crowd.profiles[0].relations.solo.trust==13.0,"Migration preserves NPC progress and memory while resetting free mastery")
+	# Once the one-time origin migration has run, genuinely earned NPC mastery persists.
+	crowd.profiles[0].mastery_work_seconds[0]=1080.0
+	crowd.profiles[0].mastery[0]=Balance.mastery_gain(0,1080.0)
 	var saved: Array=JSON.parse_string(JSON.stringify(crowd.profiles))
 	var checkpoint: Array=JSON.parse_string(JSON.stringify(crowd.checkpoint_data()))
 	var next := Crowd.new()
@@ -106,6 +113,7 @@ func _run() -> void:
 		check(int(next.profiles[i].origin_slot)==i and Origins.biography(next.profiles[i])==Origins.biography(crowd.profiles[i]),"Handoff keeps identity")
 		check(Origins.display_name(next.profiles[i])==Origins.display_name(crowd.profiles[i]),"Handoff keeps nickname")
 		check(next.agents[i].pos.is_equal_approx(crowd.agents[i].pos),"Handoff keeps position")
+		check(is_equal_approx(float(next.profiles[i].mastery[0]),float(crowd.profiles[i].mastery[0])) and is_equal_approx(float(next.profiles[i].mastery_work_seconds[0]),float(crowd.profiles[i].mastery_work_seconds[0])),"Handoff keeps earned mastery")
 		for j in range(6):
 			check(is_equal_approx(float(next.profiles[i].growth[j]),float(crowd.profiles[i].growth[j])),"Handoff keeps muscle growth")
 	next.free()

@@ -5,7 +5,7 @@ extends RefCounted
 # power, training program, goals, personality, biography, habit, advice.
 const Balance = preload("res://training_balance.gd")
 const Genetics = preload("res://genetics.gd")
-const VERSION = 1
+const VERSION = 2
 const ROSTER = [
 	["Артём",4,[0.14,0.11,0.09,0.16,0.08,0.12],0.65,88,39,35,[1,9,0,1,5,3,10],[[0,0,5],[9,0,30],[0,0,10]],"Любопытный","Четыре месяца назад вернулся к спорту. Сначала мог только висеть на перекладине, теперь учится подтягиваться чисто. Не стесняется спрашивать старших.","Начинаю с простых упражнений и записываю каждое чистое повторение.","Не сравнивай свой первый месяц с чужим третьим годом."],
 	["Максим",36,[0.72,0.29,0.48,0.69,0.34,0.64],1.02,148,82,63,[0,9,17,10,0,11,18,12,2,13,4,7,8,21],[[0,0,15],[0,15,5],[2,0,5],[4,0,10]],"Упорный","Три года занимается воркаутом. Начинал на школьной перекладине, освоил выходы силой. Его сильная сторона — тяга и хват; жимовые движения отстают.","Чередую строгую тягу и статику, а не только трюки.","Для переднего виса сначала укрепи лопатки и кор в простой прогрессии."],
@@ -212,13 +212,10 @@ static func initialize(p: Dictionary, slot: int, fresh: bool = false) -> void:
 	p.grip=maxf(float(p.grip),float(row[4]))
 	p.grip_endurance=maxf(float(p.grip_endurance),float(row[5]))
 	p.power=maxf(float(p.power),float(row[6]))
-	# Prior practice is mastery, not a fictional score on the record board.
-	var program: Array = row[7]
-	for ex in program:
-		var i: int = int(ex)
-		var repetitions: int = program.count(ex)
-		var experience: float = clampf(float(row[1])*0.35+float(repetitions)*3.0,3.0,58.0)
-		p.mastery[i]=maxf(float(p.mastery[i]),experience)
+	# Every NPC starts with zero exercise mastery. Their background history
+	# still informs their physique and training plan, but never grants free skill.
+	p.mastery.fill(0.0)
+	p.mastery_work_seconds.fill(0.0)
 	p.origin_version=VERSION
 
 static func plan(p: Dictionary) -> Array:
