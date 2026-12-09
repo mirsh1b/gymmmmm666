@@ -1,5 +1,7 @@
 extends SceneTree
 const Book=preload("res://record_book.gd")
+const HUD=preload("res://combat_hud.gd")
+const Fighter=preload("res://combat_fighter.gd")
 var output: String
 var book: Book
 func _initialize() -> void:
@@ -78,5 +80,33 @@ func _run() -> void:
 	await shot("compact")
 	book.open_book({}, {}, [], [], [])
 	await shot("empty")
-	print("Journal render complete")
+	book.hide()
+	var hud=HUD.new()
+	root.add_child(hud)
+	await process_frame
+	var player=Fighter.new()
+	var enemy=Fighter.new()
+	player.configure({})
+	enemy.configure({})
+	player.health=78.0
+	player.stamina=62.0
+	player.balance=0.82
+	player.clean_hits=6
+	player.attacks_started=9
+	player.blocks=3
+	player.knockdowns=1
+	player.dodges_started=4
+	enemy.health=54.0
+	enemy.stamina=49.0
+	enemy.balance=0.64
+	enemy.attacks_started=10
+	enemy.knockdowns=2
+	hud.set_mode("ranked","","Претендент")
+	hud.render(player,enemy,"Макс","Контратака · точные удары","",42.0,"Давление")
+	hud.show()
+	hud.live_stats.hide()
+	await shot("combat_before")
+	hud.live_stats.show()
+	await shot("combat_after")
+	print("Journal and combat HUD render complete")
 	quit(0)
