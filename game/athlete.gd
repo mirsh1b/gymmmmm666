@@ -29,6 +29,7 @@ var exercise_dynamics:=BodyDynamics.new()
 var turn_motion := TurnMotion.new()
 var physical_fall: FallPhysics
 var physical_fall_progress: float = -1.0
+var physical_recovery_source: Dictionary = {}
 const Balance = preload("res://training_balance.gd")
 const ExerciseMotion = preload("res://exercise_motion.gd")
 var exercise_motion:=ExerciseMotion.new()
@@ -453,6 +454,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		reset_gait_contacts()
 		physical_fall = null
 		physical_fall_progress = -1.0
+		physical_recovery_source.clear()
 		return_source = last_pose.duplicate(true)
 		return_arm_state = anatomical_model.capture_running_return_arms() if is_instance_valid(anatomical_model) and anatomical_model.loaded else {}
 		return_time = 0.0
@@ -1800,12 +1802,13 @@ func airborne_pose(progress: float, muscles: Array, full_turn: bool = true) -> v
 # Reuse the combat position-based solver for uncontrolled training falls.
 # The same progress and fixed substeps are available to local/remote actors.
 # Keep the keyed fallback for missing rigs and deterministic review tools.
-func physical_fall_pose(progress: float,muscles: Array,dt: float) -> void:
+func physical_fall_pose(progress: float,muscles: Array,dt: float,impulse: Vector3=Vector3(0.12,0,1),heavy: bool=false) -> void:
 	var p: float=clampf(progress,0.0,1.0)
 	if motion_mode!=MOTION_FALL or physical_fall==null or p+0.001<physical_fall_progress:
 		physical_fall=FallPhysics.new()
-		physical_fall.setup(self,muscles,Vector3(0.12,0,1),false)
+		physical_fall.setup(self,muscles,impulse,heavy)
 		physical_fall_progress=-1.0
+		physical_recovery_source.clear()
 	if physical_fall.points.size()!=15:
 		fall_pose(p,muscles)
 		return
@@ -1825,6 +1828,33 @@ func physical_fall_pose(progress: float,muscles: Array,dt: float) -> void:
 	var target: Dictionary=physical_fall.pose()
 	draw_targets(target,muscles,-1,0,0.0)
 	show_weights(-1,0,target.hip,Vector3.ZERO,false)
+
+# A short physical-fall recovery: settle into a crouch, then regain a stable
+# standing pose from the actual ragdoll output rather than snapping upright.
+func physical_getup_pose(progress: float,muscles: Array) -> void:
+	var p: float=clampf(progress,0.0,1.0)
+	if motion_mode!=MOTION_FALL or physical_recovery_source.is_empty():
+		physical_recovery_source=last_pose.duplicate(true) if not last_pose.is_empty() else (physical_fall.pose() if physical_fall!=null else standing_targets())
+	motion_mode=MOTION_FALL
+	switch_source.clear()
+	var crouch: Dictionary={
+		"hip":Vector3(0,0.48,0.16),"shoulder":Vector3(0,0.90,0.02),"head":Vector3(0,1.15,-0.05),
+		"knees":[Vector3(-0.15,0.42,-0.22),Vector3(0.15,0.42,-0.22)],
+		"ankles":[Vector3(-0.16,0.074,0.02),Vector3(0.16,0.074,0.02)],
+		"hands":[Vector3(-0.34,0.55,-0.25),Vector3(0.34,0.55,-0.25)],"pitch":[0.0,0.0],"twist":0.0}
+	var stand: Dictionary=standing_targets()
+	var target: Dictionary
+	if p<0.58:
+		target=blend_targets(physical_recovery_source,crouch,smoothstep(0.0,0.58,p))
+	else:
+		target=blend_targets(crouch,stand,smoothstep(0.58,1.0,p))
+	draw_targets(target,muscles,-1,last_grip,0.0)
+	show_weights(-1,0,target.hip,Vector3.ZERO,false)
+	if p>=0.999:
+		motion_mode=-1
+		physical_fall=null
+		physical_fall_progress=-1.0
+		physical_recovery_source.clear()
 
 func fall_pose(progress: float, muscles: Array) -> void:
 	var p: float = clampf(progress,0.0,1.0)
