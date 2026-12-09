@@ -68,9 +68,11 @@ func apply_strength_style(out: Dictionary,p: float) -> void:
 			angle=-0.065*grind-0.025*drive
 			knee_angle=0.14*grind
 		5:
-			# Dip: lean into the press and counterbalance with the lower legs.
-			angle=0.065*grind+0.025*drive
-			knee_angle=0.10*grind
+			# Dips stay stacked over the bars. A large chest-led pitch makes
+			# the shoulder line rotate while the hands remain pinned to the rails.
+			# Keep the torso correction subtle; the IK solver handles the arm path.
+			angle=0.032*grind+0.010*drive
+			knee_angle=0.075*grind
 		1:
 			# Push-up: upper-body drive without moving palm or toe anchors.
 			var shift:=Vector3(0,0,-0.020*drive)
@@ -215,9 +217,9 @@ func pose_overlay(target: Dictionary,p: float,form: float,sway: float) -> Dictio
 		4,10,11,12,13,21: # front lever variations
 			tilt=0.006*breathe*p+0.005*shake*p+0.012*inertia*envelope
 			foot=0.025*breathe*p
-		5: # dips: pelvis follows shoulder drive; no rail movement
-			tilt=0.040*inertia*envelope+0.009*breathe+0.005*shake
-			foot=0.055*inertia*envelope
+		5: # dips: keep the shoulder girdle stable above fixed parallel bars
+			tilt=0.018*inertia*envelope+0.006*breathe+0.003*shake
+			foot=0.035*inertia*envelope
 		6: # bench: planted pelvis, head and feet stay stable
 			out.head=Vector3(out.head)+Vector3(0,0.006*breathe,0.005*inertia*envelope)
 			# Keep both hands on the bar: strain is expressed in breathing and bracing,
