@@ -10,9 +10,9 @@ The --benchmark flag prevents the resident roster from loading or writing its no
 
 On Windows, run the full old/new comparison from the repository root:
 
-    powershell -ExecutionPolicy Bypass -File ./game/tools/run_engine_comparison.ps1
+    powershell -ExecutionPolicy Bypass -File ./game/tools/run_engine_comparison_local.ps1
 
-The script downloads Godot 4.4.1 and 4.7.2, tries the same current source on both, falls back to the historical pre-migration snapshot if 4.4.1 cannot load the current source, and records NVIDIA telemetry with nvidia-smi when available. It writes comparison.md and a ZIP under your TEMP directory. The benchmark runs read-only with respect to the player save.
+The script downloads Godot 4.4.1 and 4.7.2, tries the same current source on both, falls back to the historical pre-migration snapshot if 4.4.1 cannot load the current source, and records process RAM plus NVIDIA GPU utilization, VRAM, temperature and power with nvidia-smi when available. It isolates APPDATA/LOCALAPPDATA in TEMP, writes comparison.md and a ZIP, and cannot overwrite the player's real save data.
 
 ## CI comparison
 
