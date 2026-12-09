@@ -30,6 +30,7 @@ func _run() -> void:
 			var weight: float=80.0 if ex==6 else (15.0 if ex in [0,1,2,5] else 0.0)
 			var base: Array=[]
 			var prior: Vector3=Vector3.ZERO
+			var previous_dip_rotations: Array[Quaternion]=[]
 			for frame in range(61):
 				var t: float=float(frame)/60.0
 				var p: float=0.5-0.5*cos(t*TAU) if ex not in Balance.STATICS else smoothstep(0.0,0.5,t)
@@ -61,6 +62,18 @@ func _run() -> void:
 				for bone in range(14):
 					check(model.rig.get_bone_pose_rotation(bone).is_finite(),"Finite joint")
 					check(model.rig.get_bone_pose_scale(bone).is_equal_approx(Vector3.ONE),"Rigid bone")
+				if ex==5:
+					# A pinned parallel-bar grip must not cause the upper arm or
+					# forearm to roll abruptly as the torso passes through the rep.
+					for arm_index in range(4):
+						var bone_index:= [2,3,8,9][arm_index]
+						var current_rotation: Quaternion=model.rig.get_bone_pose_rotation(bone_index)
+						if previous_dip_rotations.size()==4:
+							check(absf(current_rotation.dot(previous_dip_rotations[arm_index]))>0.80,"Dip shoulder/forearm roll discontinuity at frame %d bone %d"%[frame,bone_index])
+						if previous_dip_rotations.size()<4:
+							previous_dip_rotations.append(current_rotation)
+						else:
+							previous_dip_rotations[arm_index]=current_rotation
 				if a.hanging.visible:
 					var top: Vector3=a.hanging.transform*(a.chain.position+Vector3.UP*0.115)
 					var anchor: Vector3=Vector3(pose.hip)+Vector3(0,-0.025,-0.20)
