@@ -129,6 +129,8 @@ jobs:
         shell: pwsh
         run: |
           $log = Join-Path $PWD "windows-start.log"
+          $stdout = Join-Path $PWD "windows-start.stdout.log"
+          $stderr = Join-Path $PWD "windows-start.stderr.log"
           $exe = Join-Path $env:GITHUB_WORKSPACE "game/windows-dist/Dvor.exe"
           if (-not (Test-Path (Join-Path (Split-Path $exe) "DvorUpdater.exe"))) { throw "Missing updater" }
           if (-not (Test-Path (Join-Path (Split-Path $exe) "DvorLauncher.exe"))) { throw "Missing launcher" }
@@ -140,13 +142,16 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $updaterHelp -notmatch "--install") { throw "Updater first-install mode is missing" }
           if (-not (Test-Path $exe)) { throw "Missing packaged executable: $exe" }
           if (-not (Test-Path (Join-Path (Split-Path $exe) "Dvor.pck"))) { throw "Missing packaged resources" }
-          $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList @("--headless","--log-file",('"' + $log + '"'),"--","--smoke-save") -PassThru
+          $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList @("--headless","--log-file",('"' + $log + '"'),"--","--smoke-save") -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
           if (-not $p.WaitForExit(150000)) { $p.Kill(); throw "Windows boot timed out" }
+          foreach ($output in @($stdout, $stderr, $log)) {
+            if (Test-Path $output) { Get-Content $output }
+          }
+          $combined = (@($stdout, $stderr, $log) | Where-Object { Test-Path $_ } | ForEach-Object { Get-Content $_ -Raw }) -join "`n"
+          if ($combined -match "SCRIPT ERROR:|Parse Error:|ERROR:") { throw "Native startup error" }
           if ($p.ExitCode -ne 0) { throw "Windows exit code $($p.ExitCode)" }
-          if (-not (Test-Path $log)) { throw "Missing native startup log" }
-          Get-Content $log
-          if (Select-String -Path $log -Pattern "SCRIPT ERROR:|Parse Error:|ERROR:") { throw "Native startup error" }
-          if (-not (Select-String -Path $log -SimpleMatch "SAVE_SMOKE PASS")) { throw "Save reload test did not complete" }
+          if (-not (Test-Path $log) -or $log.Length -eq 0) { throw "Missing native startup log" }
+          if ($combined -notmatch "SAVE_SMOKE PASS") { throw "Save reload test did not complete" }
 
   publish:
     needs: windows_smoke
