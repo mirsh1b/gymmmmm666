@@ -114,6 +114,30 @@ class GangTreasuryServerTest(unittest.TestCase):
             self.assertEqual(restored.gang_treasury["balances"],[20,0])
             self.assertEqual(restored.gang_treasury["pending_support"],[True,False])
 
+    def test_treasury_replay_after_receipt_eviction(self):
+        with tempfile.TemporaryDirectory() as temp:
+            world=self.make_world(Path(temp))
+            world.gang_treasury["balances"]=[200,0]
+            request={"action":"support","request_id":"a"*32}
+            self.assertTrue(world.apply_gang_treasury_action("host",request)[0]["ok"])
+            world.gang_treasury["receipts"].clear()
+            world.gang_treasury["pending_support"][0]=False
+            reply,changed=world.apply_gang_treasury_action("host",request)
+            self.assertFalse(reply["ok"])
+            self.assertFalse(changed)
+            self.assertEqual(world.gang_treasury["balances"],[120,0])
+            self.assertFalse(world.gang_treasury["pending_support"][0])
+
+    def test_abandoned_request_clears_pending_event(self):
+        with tempfile.TemporaryDirectory() as temp:
+            world=self.make_world(Path(temp))
+            requested=self.sample_gang()
+            requested.update({"request":"training","request_team":0})
+            world.observe_gang_checkpoint([{"gang_state":requested}])
+            self.assertTrue(world.observe_gang_checkpoint([{"gang_state":self.sample_gang()}]))
+            self.assertFalse(world.gang_treasury["pending_event"])
+            self.assertEqual(world.gang_treasury["balances"],[0,0])
+
     def test_each_member_only_receives_their_own_treasury_balance_and_ledger(self):
         with tempfile.TemporaryDirectory() as temp:
             world=self.make_world(Path(temp))
