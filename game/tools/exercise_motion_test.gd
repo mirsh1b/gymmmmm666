@@ -75,10 +75,7 @@ func _run() -> void:
 						var twist_angle: float=0.0
 						if twist_length>0.0001:
 							twist_angle=absf(wrapf(2.0*atan2(delta_rotation.y/twist_length,delta_rotation.w/twist_length),-PI,PI))
-						# Muscle-up turnover deliberately swings the arm through a large arc;
-						# keep the axial-roll guard there, and use the direction guard elsewhere.
-						if ex not in [2,17,18,19]:
-							check(axis_alignment>0.70,"Exercise arm direction jump ex=%d frame=%d bone=%d axis=%.3f"%[ex,frame,bone_index,axis_alignment])
+						check(axis_alignment>0.70,"Exercise arm direction jump ex=%d frame=%d bone=%d axis=%.3f dt=%.4f"%[ex,frame,bone_index,axis_alignment,dt])
 						check(twist_angle<1.20,"Exercise arm roll jump ex=%d frame=%d bone=%d twist=%.3f"%[ex,frame,bone_index,twist_angle])
 					if previous_arm_transforms.size()<4:
 						previous_arm_transforms.append(current_transform)

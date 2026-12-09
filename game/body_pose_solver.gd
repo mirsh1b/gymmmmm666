@@ -13,6 +13,7 @@ var finger_axes: PackedVector3Array
 var positions:=PackedVector3Array()
 var rotations: Array[Quaternion]=[]
 var previous_arm_rotations: Array[Quaternion]=[]
+var previous_elbow_positions: Array[Vector3]=[]
 var last_target_errors:=PackedFloat32Array([0.0,0.0])
 var last_shoulder_corrections:=PackedFloat32Array([0.0,0.0])
 var last_foot_errors:=PackedFloat32Array([0.0,0.0])
@@ -221,7 +222,8 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		var offset: int = 2+i*6
 		var s: Vector3 = shoulders[i]+correction
 		last_shoulder_corrections[i] = correction.length()
-		var arm: PackedVector3Array = solve_limb(s,wrist_goals[i],poles[i],bone_length(offset),bone_length(offset+1))
+		var previous_elbow: Vector3 = previous_elbow_positions[i] if previous_elbow_positions.size()==2 else Vector3.ZERO
+		var arm: PackedVector3Array = solve_limb(s,wrist_goals[i],poles[i],bone_length(offset),bone_length(offset+1),previous_elbow,dt)
 		var upper_axis: Vector3=(arm[0]-s).normalized()
 		var fore_axis_flex: Vector3=(arm[1]-arm[0]).normalized()
 		var bend:=0.5*(1.0-upper_axis.dot(fore_axis_flex))
@@ -396,7 +398,7 @@ func bone_length(index: int) -> float:
 # Project the target before solving either joint. Never stretch a limb to
 # satisfy an unreachable controller target; the reported residual is explicit.
 
-func solve_limb(origin: Vector3, goal: Vector3, pole: Vector3, l1: float, l2: float) -> PackedVector3Array:
+func solve_limb(origin: Vector3, goal: Vector3, pole: Vector3, l1: float, l2: float, previous_joint: Vector3=Vector3.ZERO, delta_time: float=1.0/60.0) -> PackedVector3Array:
 	var delta: Vector3 = goal-origin
 	var raw: float = delta.length()
 	var axis: Vector3 = delta/raw if raw > 0.00001 else Vector3.DOWN
@@ -404,10 +406,25 @@ func solve_limb(origin: Vector3, goal: Vector3, pole: Vector3, l1: float, l2: fl
 	var projection: float = (l1*l1-l2*l2+distance*distance)/(2.0*distance)
 	var bend: float = sqrt(maxf(0.0,l1*l1-projection*projection))
 	var direction: Vector3 = pole-axis*pole.dot(axis)
+	var previous_direction: Vector3 = previous_joint-origin
+	previous_direction -= axis*previous_direction.dot(axis)
+	if previous_direction.length_squared()>0.0001:
+		previous_direction=previous_direction.normalized()
+		if direction.length_squared()<0.000001:
+			direction=previous_direction
+		else:
+			direction=direction.normalized()
+			if direction.dot(previous_direction)<0.0:
+				direction=-direction
+			var angle: float=previous_direction.angle_to(direction)
+			var max_angle: float=clampf(delta_time*18.0,0.06,0.60)
+			if angle>max_angle:
+				direction=previous_direction.slerp(direction,max_angle/angle)
 	if direction.length_squared() < 0.000001:
 		var fallback: Vector3 = Vector3.RIGHT if absf(axis.x)<0.8 else Vector3.FORWARD
 		direction = fallback-axis*fallback.dot(axis)
-	return PackedVector3Array([origin+axis*projection+direction.normalized()*bend,origin+axis*distance])
+	direction=direction.normalized()
+	return PackedVector3Array([origin+axis*projection+direction*bend,origin+axis*distance])
 
 func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> Vector3:
 	if exercise in [2,17,18,19]:
