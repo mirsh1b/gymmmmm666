@@ -267,6 +267,7 @@ var social_source: Dictionary = {}
 var social_visual_kind := ""
 var social_emote_key := ""
 var social_emote_clock := 0.0
+var social_emote_left := 0.0
 var social_collision_fall := -1.0
 var social_collision_direction := Vector3.ZERO
 var social_collision_heavy := false
@@ -290,7 +291,8 @@ func set_social(data: Dictionary,show_actor: bool=true) -> void:
 	var emote_key:=str(data.get("arena_emote",""))
 	if str(data.get("phase",""))!="social" or str(data.get("social_kind","")) not in ["watch","spectate","arena_watch"] or emote_left<=0.0:
 		emote_key=""
-	if emote_key!=social_emote_key:
+	var emote_restarted:=not emote_key.is_empty() and emote_key==social_emote_key and emote_left>social_emote_left+0.25
+	if emote_key!=social_emote_key or emote_restarted:
 		social_emote_key=emote_key
 		social_emote_clock=0.0
 	elif not emote_key.is_empty():
@@ -298,6 +300,7 @@ func set_social(data: Dictionary,show_actor: bool=true) -> void:
 		social_emote_clock=emote_goal if local_npc else maxf(social_emote_clock,lerpf(social_emote_clock,emote_goal,0.35))
 	else:
 		social_emote_clock=0.0
+	social_emote_left=emote_left if not emote_key.is_empty() else 0.0
 	var collision_time:=float(data.get("collision_fall",-1.0))
 	if collision_time<0.0:
 		social_collision_fall=-1.0
