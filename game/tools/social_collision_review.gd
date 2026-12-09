@@ -85,7 +85,7 @@ func _run() -> void:
 	stage.add_child(resident)
 	resident.set_process(false)
 	resident.npc_identity=3
-	resident.set_npc_snapshot([0.0,0.0,-0.86,PI,0,0,0.0,0.0,1.0,0.0,0,0,0.0,[0.0,0.0,0.0,0.0,0.0,0.0],2,-1.0,0.0,0,0.0],"Пауэрлифтер","Наблюдает",true)
+	resident.set_npc_snapshot([0.0,0.0,-0.86,PI,0,0,0.0,0.0,1.0,0.0,0,0,0.0,growth,2,-1.0,0.0,0,0.0],"Пауэрлифтер","Наблюдает",true)
 	resident.actor.set_height_cm(181)
 	resident.actor.anatomical_model.apply_skin_quality(3,true)
 	resident.actor.walk(0.0,0.0,growth)
