@@ -16,7 +16,7 @@ var party_state:Dictionary={}
 var party_revision: int=-1
 var party_inputs:Array=[]
 var party_error: String=""
-var gang_treasury: Dictionary={"revision":-1,"balances":[0,0],"influence_bonus":[0.0,0.0,0.0],"pending_support":[false,false],"ledger":[],"processed_events":[]}
+var gang_treasury: Dictionary={"revision":-1,"team":-1,"balance":0,"balances":[0,0],"influence_bonus":[0.0,0.0,0.0],"pending_support":[false,false],"team_support":false,"ledger":[]}
 var gang_treasury_replies: Array=[]
 var arena_replies: Array=[]
 var arena_revision := -1
@@ -189,27 +189,30 @@ func apply_gang_treasury(data: Variant) -> void:
 	var revision: Variant=data.get("revision",-1)
 	if not (revision is int or revision is float) or not is_finite(float(revision)) or float(revision)<=float(gang_treasury.get("revision",-1)):
 		return
-	var balances: Variant=data.get("balances",[])
-	var bonus: Variant=data.get("influence_bonus",[])
-	var support: Variant=data.get("pending_support",[])
-	if not balances is Array or balances.size()!=2 or not bonus is Array or bonus.size()!=3 or not support is Array or support.size()!=2:
+	var team_value: Variant=data.get("team",-1)
+	if not (team_value is int or team_value is float) or not is_finite(float(team_value)) or int(team_value)!=team_value or int(team_value)<-1 or int(team_value)>1:
 		return
-	for value in balances:
-		if not (value is int or value is float) or not is_finite(float(value)) or float(value)<0.0 or float(value)>1000000.0:
-			return
+	var team_id:=int(team_value)
+	var balance: Variant=data.get("balance",0)
+	var bonus: Variant=data.get("influence_bonus",[])
+	var support: Variant=data.get("pending_support",false)
+	if not (balance is int or balance is float) or not is_finite(float(balance)) or float(balance)<0.0 or float(balance)>1000000.0:
+		return
+	if not bonus is Array or bonus.size()!=3 or not support is bool:
+		return
 	for value in bonus:
 		if not (value is int or value is float) or not is_finite(float(value)) or absf(float(value))>20.0:
 			return
-	for value in support:
-		if not value is bool:
-			return
+	var balances: Array=[0,0]
+	var supports: Array=[false,false]
+	if team_id in [0,1]:
+		balances[team_id]=int(balance)
+		supports[team_id]=support
 	var ledger: Variant=data.get("ledger",[])
-	var processed: Variant=data.get("processed_events",[])
-	gang_treasury={"revision":int(revision),"balances":[int(balances[0]),int(balances[1])],
-		"influence_bonus":[float(bonus[0]),float(bonus[1]),float(bonus[2])],
-		"pending_support":[bool(support[0]),bool(support[1])],
-		"ledger":ledger.duplicate(true) if ledger is Array else [],
-		"processed_events":processed.duplicate() if processed is Array else []}
+	gang_treasury={"revision":int(revision),"team":team_id,"balance":int(balance),
+		"balances":balances,"influence_bonus":[float(bonus[0]),float(bonus[1]),float(bonus[2])],
+		"pending_support":supports,"team_support":support,
+		"ledger":ledger.duplicate(true) if ledger is Array else []}
 	gang_treasury_changed.emit()
 
 static func compress_npc_packet(packet: String) -> String:
@@ -266,7 +269,7 @@ func clear_world() -> void:
 	npc_talk_actions.clear()
 	npc_talk_replies.clear()
 	npc_stations.clear()
-	gang_treasury={"revision":-1,"balances":[0,0],"influence_bonus":[0.0,0.0,0.0],"pending_support":[false,false],"ledger":[],"processed_events":[]}
+	gang_treasury={"revision":-1,"team":-1,"balance":0,"balances":[0,0],"influence_bonus":[0.0,0.0,0.0],"pending_support":[false,false],"team_support":false,"ledger":[]}
 	gang_treasury_replies.clear()
 	arena_slots=[{},{}]
 	party_supported=false
