@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import encode_npc_packet, decode_npc_packet, MAX_WIRE_BYTES, SNAPSHOT_BACKLOG_BYTES, World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, clean_public_profile, valid_save, body_mass_from_growth
+from host import encode_npc_packet, decode_npc_packet, MAX_WIRE_BYTES, SNAPSHOT_BACKLOG_BYTES, World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, clean_public_profile, valid_save, body_mass_from_growth, fresh_gang_treasury, valid_gang, valid_gang_treasury
 
 BUILD = "a" * 40
 
@@ -45,6 +45,110 @@ class WorldCompressionTest(unittest.TestCase):
         wrong=base64.b64encode(gzip.compress(b'{"type":"save"}')).decode()
         with self.assertRaises(ValueError):
             decode_npc_packet({"payload":wrong})
+
+
+class GangTreasuryValidationTest(unittest.TestCase):
+    def sample_gang(self):
+        return {
+            "control":[-60.0,0.0,60.0],"members":{"host":{"team":0,"rep":80.0,"sessions":4,"wins":2}},
+            "leaders":["host",""],"next":300.0,"serial":0,"kind":"","left":0.0,"zone":1,
+            "ids":[],"scores":[],"line":"","request":"","request_team":-1
+        }
+
+    def test_legacy_and_treasury_checkpoints_are_validated(self):
+        legacy=self.sample_gang()
+        self.assertTrue(valid_gang(legacy))
+        upgraded={**legacy,"treasury":[120,0],"treasury_ledger":[],"treasury_bonus":[0.0,0.0,0.0],
+                  "treasury_support":[False,False],"treasury_revision":3,"treasury_processed":["evt-1"]}
+        self.assertTrue(valid_gang(upgraded))
+        upgraded["treasury"][0]=-1
+        self.assertFalse(valid_gang(upgraded))
+        self.assertTrue(valid_gang_treasury(fresh_gang_treasury()))
+        corrupt=fresh_gang_treasury()
+        corrupt["balances"]=[-10,0]
+        self.assertFalse(valid_gang_treasury(corrupt))
+
+
+class GangTreasuryServerTest(unittest.TestCase):
+    def sample_gang(self):
+        return {
+            "control":[-60.0,0.0,60.0],"members":{"host":{"team":0,"rep":80.0,"sessions":4,"wins":2}},
+            "leaders":["host",""],"next":300.0,"serial":0,"kind":"","left":0.0,"zone":1,
+            "ids":[],"scores":[],"line":"","request":"","request_team":-1
+        }
+
+    def make_world(self,path):
+        world=World(path/"data",path/"builds")
+        world.npc_members.add("host")
+        world.npc_owner="host"
+        world.npc_checkpoint=[{"gang_state":self.sample_gang()}]
+        return world
+
+    def test_server_checks_leader_and_ignores_client_supplied_amount_or_team(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)
+            world=self.make_world(path)
+            world.gang_treasury["balances"]=[100,0]
+            reply,changed=world.apply_gang_treasury_action("host",{
+                "type":"gang_treasury_action","action":"support","request_id":"a"*32,"team":1,"amount":999999
+            })
+            self.assertTrue(reply["ok"])
+            self.assertTrue(changed)
+            self.assertEqual(world.gang_treasury["balances"],[20,0])
+            self.assertEqual(world.gang_treasury["pending_support"],[True,False])
+            duplicate,changed=world.apply_gang_treasury_action("host",{
+                "type":"gang_treasury_action","action":"support","request_id":"a"*32,"team":1,"amount":999999
+            })
+            self.assertTrue(duplicate["ok"])
+            self.assertFalse(changed)
+            self.assertEqual(world.gang_treasury["balances"],[20,0])
+            world.npc_checkpoint[0]["gang_state"]["leaders"][0]=""
+            denied,changed=world.apply_gang_treasury_action("host",{
+                "type":"gang_treasury_action","action":"support","request_id":"b"*32
+            })
+            self.assertFalse(denied["ok"])
+            self.assertIn("только лидер",denied["message"].lower())
+            self.assertFalse(changed)
+            self.assertEqual(world.gang_treasury["balances"],[20,0])
+            restored=World(path/"data",path/"builds")
+            self.assertEqual(restored.gang_treasury["balances"],[20,0])
+            self.assertEqual(restored.gang_treasury["pending_support"],[True,False])
+
+    def test_requested_events_pay_once_and_support_adds_influence_only_on_victory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            world=self.make_world(Path(temp))
+            world.gang_treasury["pending_support"][0]=True
+            requested=self.sample_gang()
+            requested.update({"request":"contest","request_team":0})
+            self.assertTrue(world.observe_gang_checkpoint([{"gang_state":requested}]))
+            started=self.sample_gang()
+            started.update({"kind":"gather","zone":1})
+            self.assertTrue(world.observe_gang_checkpoint([{"gang_state":started}]))
+            battle=self.sample_gang()
+            battle.update({"kind":"battle","zone":1})
+            self.assertFalse(world.observe_gang_checkpoint([{"gang_state":battle}]))
+            result=self.sample_gang()
+            result["line"]="Запад выиграл командный бой · Южная улица"
+            self.assertTrue(world.observe_gang_checkpoint([{"gang_state":result}]))
+            self.assertEqual(world.gang_treasury["balances"],[65,0])
+            self.assertEqual(world.gang_treasury["influence_bonus"],[0.0,-8.0,0.0])
+            self.assertEqual(world.gang_treasury["pending_support"],[False,False])
+            self.assertFalse(world.gang_treasury["pending_event"])
+            self.assertFalse(world.observe_gang_checkpoint([{"gang_state":result}]))
+            training_request=self.sample_gang()
+            training_request.update({"request":"training","request_team":0})
+            world.observe_gang_checkpoint([{"gang_state":training_request}])
+            training_started=self.sample_gang()
+            training_started["kind"]="training"
+            world.observe_gang_checkpoint([{"gang_state":training_started}])
+            training_result=self.sample_gang()
+            training_result["line"]="Командная тренировка · Запад 12 : 9 Восток"
+            world.observe_gang_checkpoint([{"gang_state":training_result}])
+            self.assertEqual(world.gang_treasury["balances"],[85,0])
+            self.assertEqual(len(world.gang_treasury["ledger"]),2)
+            restored=World(Path(temp)/"data",Path(temp)/"builds")
+            self.assertEqual(restored.gang_treasury["balances"],[85,0])
+            self.assertEqual(restored.gang_treasury["influence_bonus"],[0.0,-8.0,0.0])
 
 
 class OutfitTest(unittest.TestCase):
