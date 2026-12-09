@@ -155,8 +155,28 @@ jobs:
           if (-not (Test-Path $log) -or $log.Length -eq 0) { throw "Missing native startup log" }
           if ($combined -notmatch "SAVE_SMOKE PASS") { throw "Save reload test did not complete" }
 
+  npc_gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot for NPC regression
+        run: |
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          echo /tmp/godot >> "$GITHUB_PATH"
+      - name: Verify NPC routines before publishing
+        run: |
+          set -o pipefail
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/npc-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/npc-import.log; then exit 1; fi
+          for script in npc_test npc_conversation_test npc_life_test arena_test; do
+            timeout 240s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log" || exit 1
+            if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$script.log"; then exit 1; fi
+          done
   publish:
-    needs: windows_smoke
+    needs: [windows_smoke, npc_gate]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

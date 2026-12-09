@@ -157,6 +157,18 @@ static func effort_mode(p: Dictionary,roll: float) -> String:
 		return "easy"
 	return "balanced"
 
+# When a planned apparatus is busy, favor a different, recovered muscle group.
+static func alternative_score(p: Dictionary,ex: int,previous: int) -> float:
+	var w:=weights(ex)
+	var fatigue_sum:=0.0
+	var total:=0.0
+	for k in range(6):
+		fatigue_sum+=float(w[k])*float(p.fatigue[k])
+		total+=float(w[k])
+	var tired:=fatigue_sum/maxf(0.01,total)
+	var margin:=reserve(p,ex,20.0 if ex==6 else 0.0)
+	return minf(margin,2.0)*12.0-tired*0.65-(8.0 if previous==ex else 0.0)
+
 static func effort_intensity(p: Dictionary,mode: String,roll: float) -> int:
 	if mode=="easy":
 		return 0 if roll<0.72 else 1

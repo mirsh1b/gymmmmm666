@@ -137,8 +137,13 @@ func _run() -> void:
 	check(crowd.pedestrian_clear(0,a.pos,Vector3(0,0,6.20)),"Existing overlap can separate")
 	a.station=0
 	a.path=[Vector3(0,0,6.65)]
-	crowd.abandon_walk(0)
-	check(a.phase=="rest" and a.station==-1 and a.path.is_empty(),"Blocked route releases station")
+	a.phase="walk"
+	a.speed=0.0
+	for frame in range(720):
+		if a.phase!="walk":
+			break
+		crowd.advance_path(0,1.0/60.0,1.25)
+	check(a.phase=="rest" and a.station==-1 and a.path.is_empty(),"Blocked route releases station without teleport")
 
 	# Run an actual four-minute district without forcing sets or activities.
 	crowd.human_points.clear()

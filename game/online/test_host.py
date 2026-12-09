@@ -748,7 +748,15 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         checkpoint[1].update({"phase":"social_walk","station":-1,"social_kind":"arena_prepare","social_duration":60.0})
         checkpoint[2].update({"phase":"social","station":-1,"social_kind":"watch","arena_ring":1,"arena_seat":3,"arena_pulse":4,"arena_emote":"clap","arena_emote_left":1.5,"collision_fall":0.45,"collision_direction":[0.0,0.0,-1.0],"collision_heavy":True,"collision_cooldown":1.2})
         checkpoint[0]["district_event"]={"serial":4,"kind":"cup","stage":"cup","left":380.0,"ids":[0,1,2,3],"scores":[1,-1,-1],"line":"Полуфинал"}
+        checkpoint[0]["effort_mode"]="failure"
+        checkpoint[0]["walk_stall"]=2.5
         self.assertTrue(valid_checkpoint(checkpoint))
+        invalid_effort=[dict(a) for a in checkpoint]
+        invalid_effort[0]["effort_mode"]="invented"
+        self.assertFalse(valid_checkpoint(invalid_effort))
+        invalid_stall=[dict(a) for a in checkpoint]
+        invalid_stall[0]["walk_stall"]=-1.0
+        self.assertFalse(valid_checkpoint(invalid_stall))
         invalid=json.loads(json.dumps(checkpoint))
         invalid[0]["district_event"]["ids"]=[0,0,2,3]
         self.assertFalse(valid_checkpoint(invalid))

@@ -775,7 +775,7 @@ func can_chat(i: int) -> bool:
 	if bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0 or str(a.get("social_kind","")) in ["arena_prepare","argument"] or not str(a.get("talk_role","")).is_empty():
 		return false
 	var available:=str(a.phase)=="rest" or (str(a.phase)=="social" and str(a.social_kind) in ["lookaround","stroll","patrol","breathe"])
-	return available and not bool(a.away) and int(a.station)<0 and float(a.life.look_left)<=0.0 and float(a.speech_left)<=0.0
+	return available and not bool(a.away) and int(a.station)<0 and float(a.get("collision_fall",-1.0))<0.0 and float(a.life.look_left)<=0.0 and float(a.speech_left)<=0.0
 
 func seek_chat(i: int) -> bool:
 	var a: Dictionary=agents[i]
@@ -1225,7 +1225,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 			var forward: Vector3=(goal-pos).normalized()
 			var lateral:=Vector3(-forward.z,0,forward.x)
 			for sign_value in [1.0,-1.0]:
-				var side_step: Vector3=pos+(forward*0.25+lateral*float(sign_value)).normalized()*minf(budget,1.1*dt)
+				var side_step: Vector3=pos+(-forward*0.12+lateral*float(sign_value)).normalized()*minf(budget,1.1*dt)
 				if pedestrian_clear(i,pos,side_step) and not ring_segment_blocked(pos,side_step) and clear_view(pos,side_step) and (not is_instance_valid(owner_game) or not owner_game.walk_blocked(side_step)):
 					pos=side_step
 					break
@@ -1672,18 +1672,22 @@ func begin_plan(i: int, humans: Array) -> void:
 	# Push-ups are occasional planned work, never a fallback for full racks.
 	# Reserve at most one NPC push-up set (including the approach and exit).
 	var skip_pushup:=ex==1 and (pushup_reserved(i) or randf()>=PUSHUP_CHANCE)
-	if skip_pushup or (not Train.is_floor(ex) and id<0):
+	if skip_pushup or (not Train.is_floor(ex) and id<0) or not Train.can_train(p,ex,20.0 if ex==6 else 0.0):
 		ex=-1
 		var alternatives: Array=[6,5,0] if int(p.style) in [2,3] else [0,5,6]
+		var best_score: float=-INF
 		for candidate in alternatives:
 			var kind: int=int(candidate)
 			if not Train.can_train(p,kind,20.0 if kind==6 else 0.0):
 				continue
 			var free_id:=pick_station(kind,i,humans)
 			if free_id>=0:
-				ex=kind
-				id=free_id
-				break
+				var previous: int=int(a.ex) if int(a.life.attempts)>0 else -1
+				var score: float=Train.alternative_score(p,kind,previous)
+				if score>best_score:
+					best_score=score
+					ex=kind
+					id=free_id
 		if ex<0:
 			a.timer=randf_range(3.0,7.0)
 			a.life.leisure_left=maxi(1,int(a.life.leisure_left))
@@ -1754,7 +1758,7 @@ func react_to_set(i: int,failed: bool) -> void:
 	var best:=-1
 	var distance:=5.0
 	for j in range(agents.size()):
-		if j==i or not can_chat(j):
+		if j==i or not can_chat(j) or float(agents[j].social_cooldown)>0.0:
 			continue
 		var d:=Vector3(a.pos).distance_to(Vector3(agents[j].pos))
 		if d<distance and d>0.6 and clear_view(agents[j].pos,a.pos):
@@ -1764,6 +1768,7 @@ func react_to_set(i: int,failed: bool) -> void:
 		return
 	var other: Dictionary=agents[best]
 	other.life.notice_left=maxf(float(other.life.notice_left),15.0)
+	other.social_cooldown=18.0
 	if failed:
 		say(best,Origins.display_name(p)+", всё нормально? Восстановись.")
 	else:
