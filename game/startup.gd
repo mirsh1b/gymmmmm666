@@ -61,7 +61,8 @@ func can_install_update() -> bool:
 
 func run_save_smoke() -> void:
 	print("SAVE_SMOKE create")
-	await start_slot(0)
+	# New profiles now require a valid nickname; use a deterministic smoke-test name.
+	await start_slot(0, "SmokeTest")
 	if not is_instance_valid(game) or not game.session_ready:
 		get_tree().quit(1)
 		return
