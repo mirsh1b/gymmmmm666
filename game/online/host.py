@@ -1879,6 +1879,12 @@ class World:
                             self.npc_profiles, self.npc_states = profiles, states
                             self.npc_checkpoint = checkpoint
                             membership_changed=old_membership!=self.gang_membership_signature(checkpoint)
+                            if membership_changed and not treasury_changed:
+                                self.gang_treasury["revision"]+=1
+                                try:
+                                    self.save_gang_treasury()
+                                except OSError as exc:
+                                    print("Gang treasury membership revision save failed:",type(exc).__name__,flush=True)
                             self.npc_sequence = int(seq)
                             self.npc_sample_ms = self.sample_stamp(data)
                             self.npc_last_update = time.monotonic()
