@@ -1010,6 +1010,14 @@ func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,rel
 			rig.set_bone_pose_rotation(index,(chain.basis*rest_frame).get_rotation_quaternion())
 			rig.set_bone_pose_scale(index,Vector3.ONE)
 
+func capture_bend_direction(upper_index: int,middle_index: int,lower_index: int) -> Vector3:
+	var upper: Vector3=rig.get_bone_global_pose(upper_index).origin
+	var middle: Vector3=rig.get_bone_global_pose(middle_index).origin
+	var lower: Vector3=rig.get_bone_global_pose(lower_index).origin
+	var axis: Vector3=(lower-upper).normalized()
+	var bend: Vector3=middle-upper
+	return bend-axis*bend.dot(axis)
+
 # One private numeric job per NPC; next actor can prepare targets while
 # this one computes the full skeleton and tissue.
 func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, exercise: int, grip: int, contact: float = 1.0, foot_pitch: Array = [], twist: float = 0.0, gait: Dictionary = {}) -> void:
@@ -1027,7 +1035,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	job.palm_normals=palm_normals
 	job.finger_axes=finger_axes
 	job.previous_arm_rotations=[rig.get_bone_pose_rotation(2),rig.get_bone_pose_rotation(3),rig.get_bone_pose_rotation(8),rig.get_bone_pose_rotation(9)]
-	job.previous_elbow_positions=[rig.get_bone_global_pose(3).origin,rig.get_bone_global_pose(9).origin]
+	job.previous_bend_directions=[capture_bend_direction(2,3,4),capture_bend_direction(8,9,10),capture_bend_direction(5,6,7),capture_bend_direction(11,12,13)]
 	job.external_load=external_load
 	job.dt=contraction_dt
 	job.pump=local_pump.duplicate()
