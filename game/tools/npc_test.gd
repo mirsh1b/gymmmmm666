@@ -185,7 +185,15 @@ func _run() -> void:
 	var checkpoint: Array = JSON.parse_string(JSON.stringify(crowd.checkpoint_data()))
 	var successor := Crowd.new()
 	successor.become_authority(crowd.profiles,checkpoint)
-	check(successor.agents.size()==30 and successor.profiles==crowd.profiles,"Handoff retains NPC roster")
+	var roster_handoff_ok: bool=successor.agents.size()==30 and successor.profiles.size()==crowd.profiles.size()
+	for i in range(mini(successor.profiles.size(),crowd.profiles.size())):
+		var before: Dictionary=crowd.profiles[i]
+		var after: Dictionary=successor.profiles[i]
+		for field in ["name","strength","endurance","growth","records","mastery","mastery_work_seconds"]:
+			if before.get(field)!=after.get(field):
+				roster_handoff_ok=false
+				print("NPC handoff mismatch · profile %d · %s" % [i,field])
+	check(roster_handoff_ok,"Handoff retains NPC roster, stats and mastery progression")
 	check(Vector3(successor.agents[0].pos).is_equal_approx(crowd.agents[0].pos),"Handoff retains exact location")
 	check(successor.agents[0].phase==crowd.agents[0].phase and is_equal_approx(float(successor.agents[0].timer),float(crowd.agents[0].timer)),"Handoff retains current phase and timer")
 	check(successor.agents[0].earned_s==crowd.agents[0].earned_s,"Handoff retains earned training")
