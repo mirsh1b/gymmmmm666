@@ -2808,6 +2808,7 @@ func build_hud() -> void:
 	npc_dialogue.dialogue_closed.connect(end_player_conversation)
 	npc_dialogue.spoken.connect(func(id: int,line: String): npc_crowd.talk_action(id,"line",line))
 	npc_dialogue.gang_requested.connect(request_gang_action)
+	npc_dialogue.gang_treasury_requested.connect(request_gang_treasury)
 	npc_dialogue.contract_requested.connect(request_npc_contract)
 	npc_dialogue.contract_cancel_requested.connect(cancel_npc_contract)
 	for modal in [npc_dialogue,record_book,visual_settings,wardrobe_panel,pause_panel]:
@@ -3842,7 +3843,7 @@ func process_gang_request_reward() -> void:
 	var description := "Командное событие"
 	if line.contains("отмен") or line.contains("сорвал") or line.contains("прерван") or line.contains("без полного результата"):
 		amount=0
-	elif kind=="training" and line.begins_with("Командная тренировка · "):
+	elif kind=="training" and line.begins_with("Командная тренировка · Запад "):
 		amount=20
 		description="Командная тренировка"
 	elif kind=="contest":
@@ -3853,18 +3854,70 @@ func process_gang_request_reward() -> void:
 			amount=25
 		elif line.contains("выиграл командный бой"):
 			amount=15
+	var online_treasury: bool=is_instance_valid(online_connection) and online_connection.ready_online
+	var treasury_cash:=0
+	var contract_cash:=0
 	if amount>0:
-		var cash: int=economy.complete_gang_request(amount,description)
-		var contract_cash: int=economy.advance_contract("gang",total_training)
-		if cash+contract_cash>0:
-			toast="Банда · %s · +%d ₽" % [description.to_lower(),cash+contract_cash]
+		if not online_treasury:
+			treasury_cash=GangSystem.credit_treasury(state,team,amount,str(pending.get("id","")),description,npc_crowd.role_key())
+			npc_crowd.persist()
+		contract_cash=economy.advance_contract("gang",total_training)
+		if online_treasury:
+			toast="Командное событие завершено · награда поступает в общую казну."
+		elif treasury_cash>0:
+			toast="Казна «%s» · +%d ₽" % [GangSystem.TEAMS[team],treasury_cash]
+		if contract_cash>0:
+			toast+=" · +%d ₽ за поручение" % contract_cash
+		if not toast.is_empty():
 			toast_time=3.5
 	economy.clear_gang_request()
 	save_game()
 
+func request_gang_treasury(id: int,action: String) -> void:
+	if mounted or not npc_crowd.can_converse(id,athlete.position,3.8):
+		return
+	var npc_data: Dictionary=npc_crowd.conversation_data(id)
+	if npc_data.is_empty():
+		return
+	var gang_state: Dictionary=GangSystem.view(npc_crowd)
+	var role: String=npc_crowd.role_key()
+	var member: Dictionary=GangSystem.member(gang_state,role)
+	var team: int=int(member.get("team",-1))
+	var npc_team: int=GangSystem.team(npc_data.get("profile",{}))
+	var reply: String=""
+	if team not in [0,1] or npc_team!=team:
+		reply="Казна доступна только участникам своей банды. Поговори со старшим, чтобы вступить."
+	elif action=="view":
+		reply=GangSystem.treasury_description(gang_state,team,role)
+	elif action=="support":
+		if GangSystem.rank(gang_state,role)!=3:
+			reply="Распоряжаться казной может только лидер банды."
+		elif is_instance_valid(online_connection) and online_connection.ready_online:
+			var request_id: String=online_connection.request_gang_treasury("support")
+			reply="Запрос отправлен серверу. Списание произойдёт только после подтверждения." if not request_id.is_empty() else "Не удалось отправить операцию. Проверь соединение."
+		else:
+			reply=GangSystem.purchase_support(gang_state,role,team)
+			npc_crowd.persist()
+	else:
+		reply="Неизвестная операция с казной."
+	npc_dialogue.response.text=reply
+	npc_dialogue.spoken.emit(id,reply)
+
+func drain_gang_treasury_replies() -> void:
+	if not is_instance_valid(online_connection) or online_connection.gang_treasury_replies.is_empty():
+		return
+	for reply in online_connection.gang_treasury_replies:
+		var line: String=str(reply.get("message","Операция с казной завершена."))
+		if is_instance_valid(npc_dialogue) and npc_dialogue.visible:
+			npc_dialogue.response.text=line
+		toast=line
+		toast_time=4.0
+	online_connection.gang_treasury_replies.clear()
+
 func update_economy_events() -> void:
 	process_street_duel_reward()
 	process_gang_request_reward()
+	drain_gang_treasury_replies()
 
 func player_can_receive_invitation() -> bool:
 	return session_ready and not returning_to_menu and not mounted and not combat.active and watch_id<0 and death_time<=0.0 and slip_time<=0.0 and not modal_ui_open() and not npc_crowd.duel_active() and not resting and preview_stage<0 and not scale_active and not locker_near() and absf(net_walk_speed)<0.25
