@@ -24,7 +24,6 @@ func _initialize() -> void:
 	check(q.health>95.0 and q.stamina<q.max_stamina,"chip and guard cost")
 	q.set_guard(false)
 	check(q.begin(F.DODGE),"dodge")
-	check(q.dodges_started==1,"dodge action telemetry")
 	q.tick(q.duration*0.3)
 	var before: float = q.health
 	check(q.receive(20.0,true)=="dodge" and q.health==before,"dodge contact")

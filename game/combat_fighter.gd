@@ -44,7 +44,6 @@ var hits := 0
 var clean_hits := 0
 var blocks := 0
 var attacks_started := 0
-var dodges_started := 0
 var energy_spent := 0.0
 # Presentation only: capture the actual contact pose for each KO.
 var ko_source: Dictionary = {}
@@ -138,7 +137,6 @@ func configure(p: Dictionary) -> void:
 	clean_hits=0
 	blocks=0
 	attacks_started=0
-	dodges_started=0
 	energy_spent=0.0
 	ko_source.clear()
 	ko_side = 1.0
@@ -178,8 +176,6 @@ func begin(action: int) -> bool:
 		finish_serial+=1
 	if action in [QUICK,HEAVY]:
 		attacks_started+=1
-	elif action==DODGE:
-		dodges_started+=1
 	age = 0.0
 	emitted = false
 	physical_hits=0

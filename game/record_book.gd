@@ -11,10 +11,8 @@ const RECORDS = 1
 const ACHIEVEMENTS = 2
 const HISTORY = 3
 const RANKING = 4
-const STATISTICS = 5
 const PAGE_SIZE = 12
-const TAB_NAMES = ["Обзор","Рекорды","Достижения","История","Рейтинг","Статистика"]
-const MUSCLES = ["Спина","Грудь","Плечи","Бицепс","Трицепс","Кор"]
+const TAB_NAMES = ["Обзор","Рекорды","Достижения","История","Рейтинг"]
 const MAIN_EXERCISES = [0,1,5,6,2,4,9,3,16]
 const GROUP_NAMES = ["Основные","Тяга","Жим","Статика","Трюки","Все"]
 const BOARD_LIMIT = 5
@@ -36,8 +34,6 @@ var completed_count: int = 0
 var body_kg: float = 0.0
 var stature: int = 0
 var training_seconds: float = 0.0
-var athlete_profile: Dictionary = {}
-var fight_profile: Dictionary = {}
 var page: int = OVERVIEW
 var tabs: Array[Button] = []
 var page_title: Label
@@ -402,9 +398,6 @@ func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samp
 		goal_titles[entry.id]=entry.title
 		if entry.done:
 			completed_count+=1
-	athlete_profile=profile.duplicate(true)
-	var raw_fight: Variant=profile.get("fight",{})
-	fight_profile=raw_fight.duplicate(true) if raw_fight is Dictionary else {}
 	body_kg=float(profile.get("mass",float(history[-1][1]) if not history.is_empty() else 0.0))
 	stature=int(profile.get("height",0))
 	training_seconds=float(profile.get("training",float(history[-1][0]) if not history.is_empty() else 0.0))
@@ -432,7 +425,7 @@ func focus_search() -> void:
 
 func select_page(value: int) -> void:
 	var prior_page: int=page
-	page=clampi(value,OVERVIEW,STATISTICS)
+	page=clampi(value,OVERVIEW,RANKING)
 	if page==HISTORY and prior_page!=HISTORY:
 		filter.select(0)
 	detail_ex=-1
@@ -543,7 +536,7 @@ func rebuild_loads(reset_scroll: bool=true) -> void:
 	rank_exercise.visible=board
 	metric.hide()
 	load_filter.hide()
-	toolbar.visible=page!=OVERVIEW and page!=STATISTICS and not (page==RECORDS and detail_ex>=0)
+	toolbar.visible=page!=OVERVIEW and not (page==RECORDS and detail_ex>=0)
 	if board:
 		load_options.clear()
 		load_filter.clear()
@@ -561,7 +554,6 @@ func render_rows(reset_scroll: bool=true) -> void:
 		ACHIEVEMENTS: render_achievements()
 		HISTORY: render_history()
 		RANKING: render_board()
-		STATISTICS: render_statistics()
 	if reset_scroll:
 		scroll.scroll_vertical=0
 		scroll.set_deferred("scroll_vertical",0)
@@ -578,208 +570,12 @@ func load_caption(ex: int,kg: float,grip_id: int,include_grip: bool=true) -> Str
 		title+=" · "+GRIPS[grip_id]
 	return title
 
-func stat(parent: Node,title: String,value: String,subtitle: String="",tooltip: String="") -> void:
+func stat(parent: Node,title: String,value: String,subtitle: String="") -> void:
 	var v:=card(parent)
-	if not tooltip.is_empty():
-		v.tooltip_text=tooltip
 	text_label(v,title,13,MUTED)
 	text_label(v,value,26)
 	if not subtitle.is_empty():
 		text_label(v,subtitle,12,MUTED)
-
-static func metric_number(data: Dictionary,key: String) -> float:
-	var value: Variant=data.get(key,0.0)
-	if (value is int or value is float) and is_finite(float(value)):
-		return maxf(0.0,float(value))
-	return 0.0
-
-static func metric_array(raw: Variant,index: int,fallback: float=0.0) -> float:
-	if raw is Array and index>=0 and index<raw.size():
-		var value: Variant=raw[index]
-		if (value is int or value is float) and is_finite(float(value)):
-			return maxf(0.0,float(value))
-	return fallback
-
-static func combat_metrics(fight: Dictionary) -> Dictionary:
-	var raw: Variant=fight.get("career_stats",{})
-	var career: Dictionary=raw if raw is Dictionary else {}
-	var bouts: float=metric_number(career,"bouts")
-	var wins: float=metric_number(career,"wins")
-	var losses: float=metric_number(career,"losses")
-	var draws: float=metric_number(career,"draws")
-	var damage: float=metric_number(career,"damage")
-	var received: float=metric_number(career,"received")
-	var attempts: float=metric_number(career,"attempts")
-	var clean: float=metric_number(career,"clean")
-	var blocks: float=metric_number(career,"blocks")
-	var attempts_against: float=metric_number(career,"attempts_against")
-	var spent: float=metric_number(career,"spent")
-	var ko_wins: float=metric_number(career,"ko_wins")
-	var ko_losses: float=metric_number(career,"ko_losses")
-	var total: float=wins+losses+draws
-	var ko_ratio: float=ko_wins/ko_losses if ko_losses>0.0 else (-1.0 if ko_wins>0.0 else 0.0)
-	return {
-		"bouts":bouts,"wins":wins,"losses":losses,"draws":draws,
-		"damage":damage,"received":received,"attempts":attempts,"clean":clean,
-		"blocks":blocks,"attempts_against":attempts_against,"spent":spent,
-		"knockdowns":metric_number(career,"knockdowns"),
-		"knockdowns_received":metric_number(career,"knockdowns_received"),
-		"ko_wins":ko_wins,"ko_losses":ko_losses,"ko_ratio":ko_ratio,
-		"dodges":metric_number(career,"dodges"),
-		"ground_hits":metric_number(career,"ground_hits"),
-		"seconds":metric_number(career,"seconds"),
-		"adr":damage/bouts if bouts>0.0 else 0.0,
-		"win_rate":wins/total*100.0 if total>0.0 else 0.0,
-		"accuracy":clean/attempts*100.0 if attempts>0.0 else 0.0,
-		"block_rate":blocks/attempts_against*100.0 if attempts_against>0.0 else 0.0,
-		"energy_efficiency":damage/spent if spent>0.0 else 0.0,
-		"avg_seconds":metric_number(career,"seconds")/bouts if bouts>0.0 else 0.0
-	}
-
-func metric_row() -> HBoxContainer:
-	var row:=HBoxContainer.new()
-	row.add_theme_constant_override("separation",8)
-	row.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	list.add_child(row)
-	return row
-
-func render_statistics() -> void:
-	var metrics: Dictionary=combat_metrics(fight_profile)
-	var bouts: int=int(metrics.get("bouts",0.0))
-	var wins: int=int(metrics.get("wins",0.0))
-	var losses: int=int(metrics.get("losses",0.0))
-	var draws: int=int(metrics.get("draws",0.0))
-	summary.text="%d завершённых боёв · один раунд = 90 секунд" % bouts
-
-	section("БОЕВАЯ КАРЬЕРА","Все завершённые спарринги и официальные поединки. Выходы из боя не входят в ADR и точность.")
-	var row:=metric_row()
-	stat(row,"БОИ",str(bouts),"%d побед · %d поражений · %d ничьих" % [wins,losses,draws])
-	stat(row,"WIN RATE","%.1f%%" % float(metrics.win_rate) if bouts>0 else "—","Доля побед во всех завершённых боях","Победы / победы, поражения и ничьи.")
-	stat(row,"ADR","%.1f" % float(metrics.adr) if bouts>0 else "—","Средний фактический урон за бой","ADR = нанесённый урон по HP / число завершённых боёв. В текущем режиме один бой — один раунд на 90 секунд.")
-	var ko_wins: int=int(metrics.ko_wins)
-	var ko_losses: int=int(metrics.ko_losses)
-	var kd_ratio_text: String="∞" if float(metrics.ko_ratio)<0.0 else ("—" if ko_wins==0 and ko_losses==0 else "%.2f" % float(metrics.ko_ratio))
-	stat(row,"K/D",kd_ratio_text,"KO %d / %d" % [ko_wins,ko_losses],"Победы нокаутом / поражения нокаутом. ∞ означает, что поражений нокаутом пока нет.")
-
-	row=metric_row()
-	stat(row,"УРОН НАНЕСЁН","%.0f" % float(metrics.damage),"Суммарный урон по соперникам")
-	stat(row,"УРОН ПОЛУЧЕН","%.0f" % float(metrics.received),"Суммарная потеря HP")
-	stat(row,"ТОЧНОСТЬ","%.1f%%" % float(metrics.accuracy) if float(metrics.attempts)>0.0 else "—","%.0f чистых попаданий / %.0f атак" % [float(metrics.clean),float(metrics.attempts)],"Чистые попадания / попытки быстрых и тяжёлых ударов. Добивания учитываются отдельно.")
-	stat(row,"БЛОКИ","%.1f%%" % float(metrics.block_rate) if float(metrics.attempts_against)>0.0 else "—","%.0f успешных блоков" % float(metrics.blocks),"Успешные блоки / атаки соперника.")
-
-	row=metric_row()
-	stat(row,"KD","%.0f : %.0f" % [float(metrics.knockdowns),float(metrics.knockdowns_received)],"Нокдауны: нанесено / получено","Первое число — сколько раз ты отправил соперника на настил; второе — сколько раз уронили тебя.")
-	stat(row,"УКЛОНЕНИЯ","%.0f" % float(metrics.dodges),"Использовано действий уклонения")
-	stat(row,"УРОН / ЭНЕРГИЯ","%.2f" % float(metrics.energy_efficiency) if float(metrics.spent)>0.0 else "—","Урон на единицу потраченной выносливости")
-	stat(row,"СРЕДНЯЯ ДЛИТЕЛЬНОСТЬ","%.1f с" % float(metrics.avg_seconds) if bouts>0 else "—","Время активного боя")
-
-	section("ОФИЦИАЛЬНАЯ ЛИГА","Только рейтинговые бои и турнир влияют на ELO; обычный спарринг не меняет рейтинг.")
-	row=metric_row()
-	var elo: int=int(fight_profile.get("rating",1000))
-	var peak_elo: int=int(fight_profile.get("peak",elo))
-	var official_wins: int=int(fight_profile.get("wins",0))
-	var official_losses: int=int(fight_profile.get("losses",0))
-	var official_draws: int=int(fight_profile.get("draws",0))
-	stat(row,"ELO",str(elo),"Пиковый рейтинг: %d" % peak_elo)
-	stat(row,"РЕКОРД", "%d–%d–%d" % [official_wins,official_losses,official_draws],"Победы – поражения – ничьи")
-	stat(row,"СЕРИЯ",str(int(fight_profile.get("streak",0))),"Лучшая: %d" % int(fight_profile.get("best_streak",0)))
-	stat(row,"КУБКИ",str(int(fight_profile.get("cups",0))),"Финалы: %d" % int(fight_profile.get("finals",0)))
-
-	section("БОЕВЫЕ НАВЫКИ","Опыт растёт за чистые попадания, успешные блоки и грамотное распределение сил.")
-	var skill_row:=metric_row()
-	var skill_names: Array=["АТАКА","ЗАЩИТА","РАСПРЕДЕЛЕНИЕ СИЛ"]
-	var raw_skills: Variant=fight_profile.get("skills",[])
-	for i in range(3):
-		var skill_card:=card(skill_row)
-		var skill_value: float=clampf(metric_array(raw_skills,i),0.0,100.0)
-		text_label(skill_card,str(skill_names[i]),13,MUTED)
-		text_label(skill_card,"%.0f / 100" % skill_value,22)
-		progress_bar(skill_card,skill_value,100.0)
-
-	section("ФИЗИЧЕСКАЯ ФОРМА","Текущие характеристики персонажа; усталость снижает боевую эффективность.")
-	row=metric_row()
-	stat(row,"МАССА ТЕЛА","%.1f кг" % body_kg if body_kg>0.0 else "—","Рост: %d см" % stature if stature>0 else "")
-	stat(row,"ТРЕНИРОВКА","%.1f ч" % (training_seconds/3600.0),"Общее время занятий")
-	stat(row,"ХВАТ","%.1f" % metric_number(athlete_profile,"grip"),"Выносливость %.1f · усталость %.0f%%" % [metric_number(athlete_profile,"grip_endurance"),metric_number(athlete_profile,"grip_fatigue")])
-	stat(row,"ВЗРЫВНАЯ СИЛА","%.1f" % metric_number(athlete_profile,"power"),"Усталость %.0f%%" % metric_number(athlete_profile,"power_fatigue"))
-
-	var raw_mastery: Variant=athlete_profile.get("mastery",[])
-	var mastery_total: float=0.0
-	var mastery_count: int=0
-	var mastered_count: int=0
-	if raw_mastery is Array:
-		for value in raw_mastery:
-			if (value is int or value is float) and is_finite(float(value)):
-				var clean_value: float=clampf(float(value),0.0,100.0)
-				mastery_total+=clean_value
-				mastery_count+=1
-				if clean_value>=99.9:
-					mastered_count+=1
-	row=metric_row()
-	stat(row,"СРЕДНЕЕ МАСТЕРСТВО","%.1f%%" % (mastery_total/float(mastery_count)) if mastery_count>0 else "—","По всем упражнениям")
-	stat(row,"УПРАЖНЕНИЙ НА 100%",str(mastered_count),"%d из %d упражнений" % [mastered_count,mastery_count])
-
-	var muscle_table:=card(list)
-	var muscle_header:=table_row(muscle_table)
-	muscle_header.custom_minimum_size.y=30
-	table_cell(muscle_header,"МЫШЕЧНАЯ ГРУППА",13,0.0,true,MUTED)
-	table_cell(muscle_header,"СИЛА",13,105.0,false,MUTED)
-	table_cell(muscle_header,"ВЫНОСЛИВОСТЬ",13,135.0,false,MUTED)
-	table_cell(muscle_header,"УСТАЛОСТЬ",13,110.0,false,MUTED)
-	var raw_strength: Variant=athlete_profile.get("strength",[])
-	var raw_endurance: Variant=athlete_profile.get("endurance",[])
-	var raw_fatigue: Variant=athlete_profile.get("fatigue",[])
-	for i in range(MUSCLES.size()):
-		var muscle_row:=table_row(muscle_table)
-		table_cell(muscle_row,MUSCLES[i],15,0.0,true)
-		table_cell(muscle_row,"%.1f" % metric_array(raw_strength,i),15,105.0)
-		table_cell(muscle_row,"%.1f" % metric_array(raw_endurance,i),15,135.0)
-		table_cell(muscle_row,"%.0f%%" % metric_array(raw_fatigue,i),15,110.0)
-
-	section("ПОСЛЕДНИЕ БОИ","Последние сохранённые результаты с уроном, попаданиями и изменением рейтинга.")
-	var raw_history: Variant=fight_profile.get("history",[])
-	var recent: Array=raw_history.duplicate(true) if raw_history is Array else []
-	recent.reverse()
-	var shown: int=0
-	for i in range(mini(6,recent.size())):
-		var entry: Variant=recent[i]
-		if not entry is Dictionary:
-			continue
-		var raw_details: Variant=entry.get("details",{})
-		var bout_details: Dictionary=raw_details if raw_details is Dictionary else {}
-		var mode: String=str(entry.get("mode","practice"))
-		var mode_name: String="СПАРРИНГ"
-		if mode=="ranked":
-			mode_name="РЕЙТИНГ"
-		elif mode=="cup":
-			mode_name="КУБОК"
-		var outcome: String=str(entry.get("outcome","draw"))
-		var outcome_name: String="НИЧЬЯ"
-		if outcome=="win":
-			outcome_name="ПОБЕДА"
-		elif outcome=="loss":
-			outcome_name="ПОРАЖЕНИЕ"
-		if str(entry.get("method",""))=="ko":
-			outcome_name+=" · KO"
-		var title_text: String="%s · %s · %s" % [str(entry.get("name","Соперник")),outcome_name,mode_name]
-		var time_text: String=str(entry.get("time",""))
-		if not time_text.is_empty():
-			title_text+=" · "+time_text.left(16)
-		var description: String="Урон %.0f · попадания %d / %d · KD %.0f · %d с" % [
-			metric_number(bout_details,"damage"),
-			int(entry.get("hits",0)),
-			int(entry.get("against",0)),
-			metric_number(bout_details,"knockdowns"),
-			int(entry.get("seconds",0))
-		]
-		if mode!="practice":
-			description+=" · ELO %+d" % int(entry.get("delta",0))
-		var bout_card:=card(list)
-		text_label(bout_card,title_text,15)
-		text_label(bout_card,description,13,MUTED)
-		shown+=1
-	if shown==0:
-		empty_state("История боёв пока пуста","Начни спарринг или рейтинговый бой — здесь появится подробная статистика.")
 
 func render_overview() -> void:
 	summary.text="Тренировки и личный прогресс"

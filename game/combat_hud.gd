@@ -10,7 +10,6 @@ var enemy_health: ProgressBar
 var enemy_stamina: ProgressBar
 var verdict: Label
 var details: Label
-var live_stats: Label
 var controls: Label
 var mode_title: Label
 
@@ -99,10 +98,6 @@ func _ready() -> void:
 	details = make_label(middle,"",14)
 	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	live_stats = make_label(middle,"",13)
-	live_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	live_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	live_stats.modulate = Color(0.72,0.72,0.72)
 	group(row,true)
 	controls = make_label(root,"WASD — движение  ·  ЛКМ — быстрый  ·  Q — сильный  ·  Shift — блок  ·  Space — уклонение  ·  C / F — добивание  ·  B — выход  ·  Esc — меню",15)
 	controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -134,10 +129,3 @@ func render(p, e, enemy: String, note: String, result: String, seconds: float, s
 	enemy_stamina.value = e.stamina
 	verdict.text = result if not result.is_empty() else "%02d:%02d" % [floori(seconds/60.0),int(seconds)%60]
 	details.text = note
-	var elapsed: float=clampf(90.0-seconds,0.0,90.0)
-	var dealt: float=maxf(0.0,e.max_health-e.health)
-	var taken: float=maxf(0.0,p.max_health-p.health)
-	var adr_text: String="%.0f" % (dealt*90.0/maxf(elapsed,1.0)) if elapsed>=8.0 else "—"
-	var accuracy_text: String="%.0f%%" % (100.0*float(p.clean_hits)/float(p.attacks_started)) if p.attacks_started>0 else "—"
-	var block_text: String="%.0f%%" % (100.0*float(p.blocks)/float(e.attacks_started)) if e.attacks_started>0 else "—"
-	live_stats.text="УРОН %.0f / %.0f · ADR %s · ТОЧНОСТЬ %s · KD %d:%d · БЛОК %s · УКЛОНЫ %d" % [dealt,taken,adr_text,accuracy_text,e.knockdowns,p.knockdowns,block_text,p.dodges_started]

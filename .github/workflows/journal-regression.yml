@@ -59,7 +59,7 @@ jobs:
           mkdir -p /tmp/journal-review
           timeout 90s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/journal_review.gd -- --output=/tmp/journal-review 2>&1 | tee /tmp/journal-render.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/journal-render.log; then exit 1; fi
-          test "$(find /tmp/journal-review -name '*.png' | wc -l)" -eq 13
+          test "$(find /tmp/journal-review -name '*.png' | wc -l)" -eq 10
       - uses: actions/upload-artifact@v4
         if: always()
         with:
