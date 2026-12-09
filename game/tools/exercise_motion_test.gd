@@ -66,7 +66,7 @@ func _run() -> void:
 					# A pinned parallel-bar grip must not cause the upper arm or
 					# forearm to roll abruptly as the torso passes through the rep.
 					for arm_index in range(4):
-						var bone_index:= [2,3,8,9][arm_index]
+						var bone_index: int = [2,3,8,9][arm_index]
 						var current_rotation: Quaternion=model.rig.get_bone_pose_rotation(bone_index)
 						if previous_dip_rotations.size()==4:
 							check(absf(current_rotation.dot(previous_dip_rotations[arm_index]))>0.80,"Dip shoulder/forearm roll discontinuity at frame %d bone %d"%[frame,bone_index])
