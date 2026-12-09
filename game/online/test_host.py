@@ -114,6 +114,28 @@ class GangTreasuryServerTest(unittest.TestCase):
             self.assertEqual(restored.gang_treasury["balances"],[20,0])
             self.assertEqual(restored.gang_treasury["pending_support"],[True,False])
 
+    def test_each_member_only_receives_their_own_treasury_balance_and_ledger(self):
+        with tempfile.TemporaryDirectory() as temp:
+            world=self.make_world(Path(temp))
+            gang=world.npc_checkpoint[0]["gang_state"]
+            gang["members"]["guest"]={"team":1,"rep":80.0,"sessions":4,"wins":2}
+            gang["leaders"][1]="guest"
+            world.gang_treasury["balances"]=[125,40]
+            world.gang_treasury["ledger"]=[
+                {"id":"west-1","team":0,"amount":125,"kind":"event_training","reason":"Командная тренировка","actor":"system","balance":125,"at":1},
+                {"id":"east-1","team":1,"amount":40,"kind":"event_contest","reason":"Территориальный бой","actor":"system","balance":40,"at":2},
+            ]
+            west=world.gang_treasury_public("host")
+            east=world.gang_treasury_public("guest")
+            self.assertEqual((west["team"],west["balance"]),(0,125))
+            self.assertEqual((east["team"],east["balance"]),(1,40))
+            self.assertEqual([row["id"] for row in west["ledger"]],["west-1"])
+            self.assertEqual([row["id"] for row in east["ledger"]],["east-1"])
+            self.assertNotIn("balances",west)
+            checkpoint=[{"gang_state":{**gang,"treasury":[125,40],"treasury_ledger":[],"treasury_bonus":[0.0,0.0,0.0],"treasury_support":[False,False],"treasury_revision":1,"treasury_processed":[]}}]
+            world.strip_gang_treasury(checkpoint)
+            self.assertNotIn("treasury",checkpoint[0]["gang_state"])
+
     def test_requested_events_pay_once_and_support_adds_influence_only_on_victory(self):
         with tempfile.TemporaryDirectory() as temp:
             world=self.make_world(Path(temp))
