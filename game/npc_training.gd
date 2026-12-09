@@ -31,16 +31,20 @@ static func create_roster() -> Array:
 static func mass(p: Dictionary) -> float:
 	return Balance.body_mass(p.growth)
 
-# Legacy NPC saves keep all earned statistics. New fields start at zero.
+# Legacy NPC saves keep all earned mastery. Derive only whichever of the
+# paired progress fields is missing; never rewrite a valid saved skill value
+# from rounded work seconds during a host handoff or save migration.
 static func migrate(p: Dictionary) -> void:
 	var previous: Variant=p.get("mastery",[])
+	var has_saved_mastery: bool=previous is Array and previous.size()==Balance.EXERCISE_COUNT
 	var skill: Array=previous.duplicate() if previous is Array else []
 	skill.resize(Balance.EXERCISE_COUNT)
 	for i in range(skill.size()):
 		skill[i] = clampf(float(skill[i]) if skill[i] is int or skill[i] is float else 0.0,0.0,100.0)
 	var saved_work: Variant=p.get("mastery_work_seconds",[])
-	var mastery_time: Array=saved_work.duplicate() if saved_work is Array and saved_work.size()==Balance.EXERCISE_COUNT else []
-	if mastery_time.is_empty():
+	var has_saved_work: bool=saved_work is Array and saved_work.size()==Balance.EXERCISE_COUNT
+	var mastery_time: Array=saved_work.duplicate() if has_saved_work else []
+	if not has_saved_work:
 		mastery_time.resize(Balance.EXERCISE_COUNT)
 		for i in range(Balance.EXERCISE_COUNT):
 			mastery_time[i]=Balance.legacy_mastery_seconds(i,float(skill[i]))
@@ -48,7 +52,8 @@ static func migrate(p: Dictionary) -> void:
 		var raw: Variant=mastery_time[i]
 		var seconds: float=float(raw) if (raw is int or raw is float) and is_finite(float(raw)) else 0.0
 		mastery_time[i]=clampf(seconds,0.0,Balance.MASTERY_FULL_SECONDS)
-		skill[i]=Balance.mastery_gain(i,float(mastery_time[i]))
+		if not has_saved_mastery:
+			skill[i]=Balance.mastery_gain(i,float(mastery_time[i]))
 	p.mastery_work_seconds=mastery_time
 	p.mastery=skill
 	for field in ["power_fatigue","recent_grip","recent_power","failures","deaths"]:
