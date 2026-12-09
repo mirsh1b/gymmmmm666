@@ -359,7 +359,7 @@ def _clean_motion_base(value: object) -> dict:
     if not isinstance(value, dict):
         return {}
     result = {}
-    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("walk_phase", 0, 1), ("idle_clock", 0, 60), ("gait_fatigue", 0, 1), ("walk_style", 0, 7), ("run_style", 0, 4), ("equipment_entry_style", 0, 3), ("bench_entry_style", 0, 3), ("height_cm", 167, 195), ("strength_ratio", 0, 4)):
+    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("collision_fall", -1, 3), ("walk_phase", 0, 1), ("idle_clock", 0, 60), ("gait_fatigue", 0, 1), ("walk_style", 0, 7), ("run_style", 0, 4), ("equipment_entry_style", 0, 3), ("bench_entry_style", 0, 3), ("height_cm", 167, 195), ("strength_ratio", 0, 4)):
         v = value.get(key)
         if number(v, low, high) and (key != "height_cm" or valid_height(v)):
             result[key] = int(v) if key in ("walk_style", "run_style", "equipment_entry_style", "bench_entry_style", "height_cm") else v
@@ -370,6 +370,13 @@ def _clean_motion_base(value: object) -> dict:
         magnitude = math.hypot(float(direction[0]), float(direction[1]))
         if 0.001 <= magnitude <= math.sqrt(2.0):
             result["gait_direction"] = [float(direction[0]) / magnitude, float(direction[1]) / magnitude]
+    collision_direction = value.get("collision_direction")
+    if isinstance(collision_direction, list) and len(collision_direction) == 2 and all(number(v, -1, 1) for v in collision_direction):
+        magnitude = math.hypot(float(collision_direction[0]), float(collision_direction[1]))
+        if magnitude <= math.sqrt(2.0):
+            result["collision_direction"] = [float(collision_direction[0]) / magnitude, float(collision_direction[1]) / magnitude] if magnitude > 0.001 else [0.0, 0.0]
+    if isinstance(value, dict) and type(value.get("collision_heavy")) is bool:
+        result["collision_heavy"] = value["collision_heavy"]
     return result
 
 
@@ -452,9 +459,13 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
                 return False
         if not number(a["station"],-1,len(STATION_TYPES)-1) or int(a["station"]) != a["station"]:
             return False
-        for key,lo,hi in (("visit_left",0,10000),("social_time",0,10000),("social_duration",0,10000),("social_target",-1,NPC_COUNT-1),("seat",-1,21),("speech_left",0,10),("invite_left",0,10000),("rest_count",0,1e9),("social_cooldown",0,10000)):
+        for key,lo,hi in (("visit_left",0,10000),("social_time",0,10000),("social_duration",0,10000),("social_target",-1,NPC_COUNT-1),("seat",-1,21),("speech_left",0,10),("invite_left",0,10000),("rest_count",0,1e9),("social_cooldown",0,10000),("collision_fall",-1,3),("collision_cooldown",0,10)):
             if key in a and not number(a[key],lo,hi):
                 return False
+        if "collision_direction" in a and not vec(a["collision_direction"]):
+            return False
+        if "collision_heavy" in a and type(a["collision_heavy"]) is not bool:
+            return False
         if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","shadowbox","coach","spectate","lookaround","chat_wait","greet","breathe","arena_prepare","arena_watch","argument","player_chat"):
             return False
         if a.get("talk_role","") not in ("","solo","host","guest"):
@@ -1454,7 +1465,7 @@ class World:
                         state=self.states.get(role)
                         fields=[data.get(k) for k in ("id","ex","kg","grip","value")]
                         now=time.monotonic()
-                        if now-last_social>=0.5 and event_kind in ("hello","record","fall","gang_join","gang_leave","gang_lead","gang_train","gang_contest") and state and all(number(v,lo,hi) for v,(lo,hi) in zip(fields,((-1,NPC_COUNT-1),(0,21),(0,300),(0,2),(0,1e7)))) and all(int(fields[i])==fields[i] for i in (0,1,3)):
+                        if now-last_social>=0.5 and event_kind in ("hello","record","fall","collision","gang_join","gang_leave","gang_lead","gang_train","gang_contest") and state and all(number(v,lo,hi) for v,(lo,hi) in zip(fields,((-1,NPC_COUNT-1),(0,21),(0,300),(0,2),(0,1e7)))) and all(int(fields[i])==fields[i] for i in (0,1,3)):
                             last_social=now
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:
