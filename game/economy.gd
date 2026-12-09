@@ -13,18 +13,18 @@ const DRINK_PRICE := 10
 const DRINK_POINTS := 25.0
 const MEAL_PRICE := 18
 const MEAL_POINTS := 35.0
-const CONTRACT_INTERVAL := 300.0
-const CONTRACT_DURATION := 2400.0
-const STREET_DUEL_INTERVAL := 180.0
+const CONTRACT_INTERVAL := 600.0
+const CONTRACT_DURATION := 3600.0
+const STREET_DUEL_INTERVAL := 300.0
 const ROLES := ["solo","host","guest"]
 const CONTRACT_ORDER := ["training","record","duel","ranked","gang","coop"]
 const CONTRACTS := {
-	"training":{"title":"Чистая работа","description":"Заверши 4 чистых подхода","target":4,"reward":35},
-	"record":{"title":"Личный рекорд","description":"Улучши любой личный рекорд","target":1,"reward":50},
-	"duel":{"title":"Уличный вызов","description":"Победи NPC в спортивной дуэли","target":1,"reward":50},
-	"ranked":{"title":"Официальный бой","description":"Выиграй рейтинговый поединок","target":1,"reward":65},
-	"gang":{"title":"Дело команды","description":"Заверши командное событие своей банды","target":1,"reward":55},
-	"coop":{"title":"Работа в паре","description":"Выиграй один кооперативный бой","target":1,"reward":65}
+	"training":{"title":"Чистая работа","description":"Заверши 4 чистых подхода","target":4,"reward":25},
+	"record":{"title":"Личный рекорд","description":"Улучши любой личный рекорд","target":1,"reward":35},
+	"duel":{"title":"Уличный вызов","description":"Победи NPC в спортивной дуэли","target":1,"reward":35},
+	"ranked":{"title":"Официальный бой","description":"Выиграй рейтинговый поединок","target":1,"reward":45},
+	"gang":{"title":"Дело команды","description":"Заверши командное событие своей банды","target":1,"reward":40},
+	"coop":{"title":"Работа в паре","description":"Выиграй один кооперативный бой","target":1,"reward":45}
 }
 # Basic alternatives are cheaper; achievement-gated cosmetics remain free.
 const PRICES = {
@@ -237,7 +237,7 @@ func award_bout(mode: String, outcome: String, method: String, rating_delta: int
 func award_street_duel(event_id: String, outcome: String, training: float) -> int:
 	if outcome!="win" or not is_finite(training) or training<street_duel_cooldown_until:
 		return 0
-	var reward := credit_once(event_id,18,"Победа в уличном вызове")
+	var reward := credit_once(event_id,10,"Победа в уличном вызове")
 	if reward>0:
 		street_duel_cooldown_until=minf(MAX_TRAINING_TIME,training+STREET_DUEL_INTERVAL)
 	return reward
@@ -265,7 +265,7 @@ func offer_contract(npc_id: int, npc_name: String, training: float, has_gang: bo
 		giver="Спортсмен"
 	contract={"id":contract_serial,"type":selected,"title":str(definition.title),"target":int(definition.target),"progress":0,"reward":int(definition.reward),"giver":giver,"giver_id":clampi(npc_id,-1,100000),"expires_at":minf(MAX_TRAINING_TIME,training+CONTRACT_DURATION)}
 	next_contract_at=minf(MAX_TRAINING_TIME,training+CONTRACT_INTERVAL)
-	return "%s: %s. Награда — %d ₽. Срок — 40 минут активной тренировки." % [giver,str(definition.description),int(definition.reward)]
+	return "%s: %s. Награда — %d ₽. Срок — 60 минут активной тренировки." % [giver,str(definition.description),int(definition.reward)]
 
 func contract_text() -> String:
 	if contract.is_empty():
