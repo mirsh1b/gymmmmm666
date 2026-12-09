@@ -517,8 +517,10 @@ def valid_gang_treasury(value: object) -> bool:
                 or type(row["ok"]) is not bool or not isinstance(row["message"],str) or len(row["message"])>180):
             return False
     pending=value["pending_event"]
+    if not isinstance(pending,dict):
+        return False
     if pending:
-        if (not isinstance(pending,dict) or set(pending)!={"id","kind","team","started","started_at","zone"}
+        if (set(pending)!={"id","kind","team","started","started_at","zone"}
                 or not isinstance(pending["id"],str) or not 1<=len(pending["id"])<=96
                 or pending["kind"] not in ("training","contest")
                 or type(pending["team"]) is not int or pending["team"] not in (0,1)
