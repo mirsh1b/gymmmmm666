@@ -114,9 +114,13 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			var turnover: float = smoothstep(2.40,2.90,s.y)
 			pole = (x*0.30+Vector3.BACK*0.60-Vector3.UP*0.90).lerp(x*0.20+Vector3.BACK*0.95-Vector3.UP*0.22,turnover)
 			if exercise==17:
-				pole += x*0.30*sin(PI*turnover)
+				pole += x*0.18*sin(PI*turnover)
 			elif exercise==19 and i==0:
 				pole = x*0.80+Vector3.BACK*0.30
+			elif exercise==19 and i==1:
+				# Keep the loaded one-arm elbow closer to the torso through the
+				# pull-to-support transition instead of sweeping it sideways.
+				pole = (x*0.16+Vector3.BACK*0.75-Vector3.UP*0.72).lerp(x*0.08+Vector3.BACK*0.98-Vector3.UP*0.16,turnover)
 		elif exercise==20:
 			pole = Vector3.RIGHT*(-0.55 if i==0 else 0.55)+Vector3.BACK*0.85
 		elif exercise==21:
