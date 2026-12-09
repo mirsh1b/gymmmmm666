@@ -564,9 +564,9 @@ def main():
                 wait_game(args.pid)
         except Exception as exc:
             print(f"Update failed: {exc}. Recovery folder: {work}", flush=True)
-            write_update_status(root, "failed", args.tag, f"{exc}; recovery={work}")
             transaction_path = work / "transaction.json"
             pending_recovery = False
+            recovery_detail = ""
             if transaction_path.is_file() and not transaction_path.is_symlink():
                 try:
                     pending_recovery = json.loads(transaction_path.read_text(encoding="utf-8")).get("state") == "installing"
@@ -583,13 +583,16 @@ def main():
                 try:
                     recover_interrupted_updates(root)
                 except Exception as recovery_error:
-                    print(f"Automatic recovery is still required: {recovery_error}", flush=True)
+                    recovery_detail = f"; automatic recovery also failed: {recovery_error}"
+                    print(recovery_detail, flush=True)
             elif not backup_has_files:
                 shutil.rmtree(work, ignore_errors=True)
 
+            status_detail = f"{exc}{recovery_detail}; recovery={work}"
+            write_update_status(root, "failed", args.tag, status_detail)
             if not parent_alive:
                 launch(root)
-            ctypes.windll.user32.MessageBoxW(0, f"Update failed: {exc}\nRecovery: {work}", "DVOR Update", 0x10)
+            ctypes.windll.user32.MessageBoxW(0, f"Update failed: {exc}{recovery_detail}\nRecovery: {work}", "DVOR Update", 0x10)
             return 1
 
         shutil.rmtree(work, ignore_errors=True)
