@@ -17,6 +17,7 @@ func _run() -> void:
 	check(g.yard.rack_bars.size() == 3, "Three independent bench racks")
 	check(not g.floor_training_safe(Vector3(0,0,3.8)),"Floor pose may not cross courtyard curb")
 	check(not g.floor_training_safe(Vector3(-3.7,0,0.6)),"Floor pose may not intersect bench")
+	check(g.floor_training_safe(Vector3(1.0,0,1.0)),"Clear level rubber court accepts floor training")
 	for id in range(Layout.CENTERS.size()):
 		var pos := Layout.center(id)
 		check(g.yard.park.constrain(pos).is_equal_approx(pos), "Station inside park")

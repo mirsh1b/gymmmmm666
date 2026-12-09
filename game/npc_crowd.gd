@@ -2151,17 +2151,13 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 		if player_available:
 			# Only visual skeleton work is throttled. All 30 agents simulate at MAX_STEP.
 			actors[i].pose_interval = Weather.pose_interval_for(distance,full_pose)
-			# Visibility budget is resolved together below rather than per actor.
-			actors[i].tag.visible=false
-			actors[i].speech_distance=false
-			actors[i].speech_tag.visible=false
 	if player_available:
 		update_nameplates()
 
 func update_nameplates() -> void:
 	var camera: Camera3D=owner_game.get_viewport().get_camera_3d()
 	var candidates: Array=[]
-	var modal: bool=owner_game.modal_ui_open()
+	var modal: bool=owner_game.modal_ui_open() if owner_game.has_method("modal_ui_open") else false
 	for resident in actors:
 		if not is_instance_valid(resident) or not resident.visible:
 			continue
@@ -2175,6 +2171,7 @@ func update_nameplates() -> void:
 	var used: Array[Rect2]=[]
 	var shown: int=0
 	var speech_used: bool=false
+	var chosen: Dictionary={}
 	for item in candidates:
 		if shown>=3:
 			break
@@ -2193,11 +2190,20 @@ func update_nameplates() -> void:
 			if overlaps:
 				continue
 			used.append(rect)
-		resident.tag.visible=true
-		resident.speech_distance=talking
-		resident.speech_tag.visible=talking
+		chosen[resident.get_instance_id()]=talking
 		speech_used=speech_used or talking
 		shown+=1
+	for resident in actors:
+		if not is_instance_valid(resident):
+			continue
+		var id: int=resident.get_instance_id()
+		var name_visible: bool=chosen.has(id)
+		var speech_visible: bool=bool(chosen.get(id,false))
+		if resident.tag.visible!=name_visible:
+			resident.tag.visible=name_visible
+		resident.speech_distance=speech_visible
+		if resident.speech_tag.visible!=speech_visible:
+			resident.speech_tag.visible=speech_visible
 
 func wait_disk_save() -> void:
 	if disk_save_task>=0:

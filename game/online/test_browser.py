@@ -80,6 +80,14 @@ async def main():
                             if role in world.states or world.profiles(role)[0] is not None:
                                 break
                             await page.keyboard.press("Digit1")
+                            # A new empty slot opens the nickname form. Submit
+                            # the real UI, rather than repeatedly typing 1 into
+                            # its focused LineEdit. If loading hasn't started
+                            # yet, Escape/click retries are unnecessary.
+                            await asyncio.sleep(.8)
+                            await page.keyboard.press("ControlOrMeta+a")
+                            await page.keyboard.type(f"QA_{role}",delay=45)
+                            await page.keyboard.press("Enter")
                             await asyncio.sleep(1)
                         await wait_until(lambda: world.profiles(role)[0] is not None, 45, f"{role} first slot save")
                         await wait_until(lambda: role in world.states, 120, f"{role} world entry")
