@@ -136,6 +136,23 @@ class LauncherTests(unittest.TestCase):
             read.assert_called_once_with(launcher.API)
             info.assert_called_once_with(tag, 0, release_payload=release)
 
+
+    def test_game_core_remains_launchable_when_optional_helpers_are_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Dvor.exe").write_bytes(b"game")
+            (root / "Dvor.pck").write_bytes(b"resources")
+            self.assertTrue(launcher.game_core_installed(root))
+            self.assertIn("DvorUpdater.exe", launcher.inspect_package(root))
+
+    def test_game_core_is_not_installed_when_executable_or_resources_are_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Dvor.exe").write_bytes(b"game")
+            self.assertFalse(launcher.game_core_installed(root))
+            (root / "Dvor.pck").write_bytes(b"resources")
+            self.assertTrue(launcher.game_core_installed(root))
+
     def test_health_file_is_atomic_and_contains_runtime_state(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
