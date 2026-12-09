@@ -1711,7 +1711,7 @@ class World:
                     kind = data.get("type")
                     # Reject actions queued for a previous authority epoch.
                     # Legacy clients omitted epoch; exact-build native clients stamp it.
-                    if kind in ("npc_talk_action","npc_talk_reply","npc_duel_action","npc_duel_reply","npc_social_event","gang_treasury_action") and data.get("epoch", self.npc_epoch) != self.npc_epoch:
+                    if kind in ("npc_talk_action","npc_talk_reply","npc_duel_action","npc_duel_reply","npc_social_event") and data.get("epoch", self.npc_epoch) != self.npc_epoch:
                         continue
                     if kind == "ping":
                         now = time.monotonic()
