@@ -45,7 +45,7 @@ func _run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--output="):
 			output=arg.trim_prefix("--output=")
-	if DirAccess.make_dir_recursive_absolute(output)!=OK:
+	if not DirAccess.dir_exists_absolute(output) and DirAccess.make_dir_recursive_absolute(output)!=OK:
 		push_error("Cannot create review output")
 		quit(1)
 		return
