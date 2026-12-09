@@ -3280,7 +3280,22 @@ func journal_available() -> bool:
 	return not wardrobe_open and not mounted and death_time<=0.0 and slip_time<=0.0 and not npc_dialogue.visible and not visual_settings.visible and watch_id<0 and not combat.active and not (is_instance_valid(league_menu) and league_menu.visible)
 
 func open_journal(page: int) -> void:
-	record_book.open_book(records,record_details,yard_competitors(),progress_history,record_history,{"mass":body_mass(),"training":total_training,"height":height_cm},page)
+	var profile: Dictionary={
+		"mass":body_mass(),
+		"training":total_training,
+		"height":height_cm,
+		"strength":strength.duplicate(),
+		"endurance":endurance.duplicate(),
+		"fatigue":fatigue.duplicate(),
+		"grip":grip_strength,
+		"grip_endurance":grip_endurance,
+		"grip_fatigue":grip_fatigue,
+		"power":explosive_power,
+		"power_fatigue":power_fatigue,
+		"mastery":mastery.duplicate(),
+		"fight":fight_league.snapshot()
+	}
+	record_book.open_book(records,record_details,yard_competitors(),progress_history,record_history,profile,page)
 	if is_instance_valid(online_connection) and online_connection.ready_online:
 		online_connection.send({"type":"record_board"})
 

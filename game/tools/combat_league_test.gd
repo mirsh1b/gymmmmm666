@@ -55,8 +55,27 @@ func _run() -> void:
 	check(float(l.rival_skills[0][0])>0.0 and float(l.rival_skills[1][0])>0.0,"Opponents learn from their own contacts")
 	check(float(l.rival_skills[2][0])==0.0,"Unplayed NPC remains unchanged")
 	learner.attacks_started=8
+	learner.dodges_started=3
+	learner.health=70.0
+	learner.knockdowns=2
+	learner.ground_hits=1
+	partner.attacks_started=10
+	partner.clean_hits=4
+	partner.blocks=2
+	partner.energy_spent=55.0
+	partner.dodges_started=2
+	partner.health=62.0
+	partner.knockdowns=1
+	partner.ground_hits=2
 	l.attach_bout_details(learner,partner,gain)
 	check(float(l.history[-1].details.clean)==6.0 and float(l.history[-1].details.attempts)==8.0,"Bout telemetry retains true attempts and hits")
+	check(float(l.history[-1].details.attempts_against)==10.0 and float(l.history[-1].details.knockdowns_received)==2.0,"Opponent attempts and knockdowns received are recorded")
+	check(float(l.history[-1].details.dodges)==3.0 and float(l.history[-1].details.ground_hits_against)==2.0,"Dodge and ground-hit telemetry is recorded")
+	check(is_equal_approx(float(l.career_stats.bouts),1.0) and is_equal_approx(float(l.career_stats.damage),38.0) and is_equal_approx(float(l.career_stats.received),30.0),"Lifetime career totals aggregate real HP damage")
+	check(is_equal_approx(float(l.career_stats.ko_wins),1.0) and is_equal_approx(float(l.career_stats.knockdowns),1.0) and is_equal_approx(float(l.career_stats.knockdowns_received),2.0),"KO and knockdown ratios aggregate correctly")
+	var career_bouts_before: float=float(l.career_stats.bouts)
+	l.attach_bout_details(learner,partner,gain)
+	check(is_equal_approx(float(l.career_stats.bouts),career_bouts_before),"Attaching telemetry twice cannot double-count a bout")
 	var simulated:=Fighter.new()
 	var fallen:=Fighter.new()
 	simulated.configure({})
@@ -79,6 +98,7 @@ func _run() -> void:
 		for rival in range(League.COUNT):
 			check(is_equal_approx(float(restored.rival_skills[rival][channel]),float(l.rival_skills[rival][channel])),"Rival skill survives JSON save/load")
 	check(restored.history[-1].details.clean==6.0,"Bout telemetry survives JSON roundtrip")
+	check(is_equal_approx(float(restored.career_stats.damage),float(l.career_stats.damage)) and is_equal_approx(float(restored.career_stats.bouts),float(l.career_stats.bouts)),"Lifetime career telemetry survives JSON roundtrip")
 	check(restored.start_cup(roster),"next tournament")
 	id=restored.next_opponent()
 	restored.begin("cup",id,"NPC")
@@ -89,6 +109,9 @@ func _run() -> void:
 	loaded.restore({"ratings":[null,"bad"],"history":[null,{}],"tournament":{"status":"active","ids":[0]}})
 	check(loaded.ratings.size()==30 and loaded.history.is_empty() and not loaded.active_cup(),"corrupt optional data sanitized")
 	check(loaded.skills==[0.0,0.0,0.0] and loaded.rival_skills.size()==30,"Legacy save starts with no skill")
+	var legacy_stats:=League.new()
+	legacy_stats.restore({"history":[{"mode":"practice","outcome":"win","method":"ko","seconds":30,"details":{"attempts":5,"clean":3,"damage":40,"received":10,"knockdowns":1}}]})
+	check(is_equal_approx(float(legacy_stats.career_stats.bouts),1.0) and is_equal_approx(float(legacy_stats.career_stats.damage),40.0),"Legacy saves rebuild career totals from retained bout telemetry")
 	var live:=League.new()
 	check(live.start_cup(roster),"Live tournament starts")
 	var rival_id:=live.next_opponent()

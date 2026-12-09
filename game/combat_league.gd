@@ -36,6 +36,34 @@ var pending: Dictionary = {}
 var awards: Array = []
 var skills: Array=[0.0,0.0,0.0]
 var rival_skills: Array=[]
+var career_stats: Dictionary = {
+	"bouts":0.0,"wins":0.0,"losses":0.0,"draws":0.0,
+	"damage":0.0,"received":0.0,"attempts":0.0,"clean":0.0,
+	"blocks":0.0,"attempts_against":0.0,"clean_against":0.0,"blocks_against":0.0,
+	"spent":0.0,"spent_against":0.0,"knockdowns":0.0,"knockdowns_received":0.0,
+	"ko_wins":0.0,"ko_losses":0.0,"seconds":0.0,
+	"dodges":0.0,"dodges_against":0.0,"ground_hits":0.0,"ground_hits_against":0.0
+}
+
+static func empty_career_stats() -> Dictionary:
+	return {
+		"bouts":0.0,"wins":0.0,"losses":0.0,"draws":0.0,
+		"damage":0.0,"received":0.0,"attempts":0.0,"clean":0.0,
+		"blocks":0.0,"attempts_against":0.0,"clean_against":0.0,"blocks_against":0.0,
+		"spent":0.0,"spent_against":0.0,"knockdowns":0.0,"knockdowns_received":0.0,
+		"ko_wins":0.0,"ko_losses":0.0,"seconds":0.0,
+		"dodges":0.0,"dodges_against":0.0,"ground_hits":0.0,"ground_hits_against":0.0
+	}
+
+static func clean_career_stats(raw: Variant) -> Dictionary:
+	var result: Dictionary=empty_career_stats()
+	if not raw is Dictionary:
+		return result
+	for field in result.keys():
+		var value: Variant=raw.get(field,0.0)
+		if (value is int or value is float) and is_finite(float(value)):
+			result[field]=clampf(float(value),0.0,1.0e12)
+	return result
 
 func _init() -> void:
 	ratings.resize(COUNT)
@@ -87,7 +115,7 @@ static func names(roster: Array, id: int) -> String:
 	return "Ты" if id==-1 else (Origins.display_name(roster[id],id).left(40) if id>=0 and id<roster.size() and roster[id] is Dictionary else "NPC %d" % (id+1))
 
 func snapshot() -> Dictionary:
-	return {"rating":rating,"ratings":ratings.duplicate(),"wins":wins,"losses":losses,"draws":draws,"kos":kos,"streak":streak,"best_streak":best_streak,"peak":peak,"cups":cups,"finals":finals,"serial":serial,"history":history.duplicate(true),"tournament":tournament.duplicate(true),"pending":pending.duplicate(true),"skills":skills.duplicate(),"rival_skills":rival_skills.duplicate(true)}
+	return {"rating":rating,"ratings":ratings.duplicate(),"wins":wins,"losses":losses,"draws":draws,"kos":kos,"streak":streak,"best_streak":best_streak,"peak":peak,"cups":cups,"finals":finals,"serial":serial,"history":history.duplicate(true),"tournament":tournament.duplicate(true),"pending":pending.duplicate(true),"skills":skills.duplicate(),"rival_skills":rival_skills.duplicate(true),"career_stats":career_stats.duplicate(true)}
 
 func restore(raw: Variant) -> void:
 	if not raw is Dictionary:
@@ -125,7 +153,17 @@ func restore(raw: Variant) -> void:
 			var entry: Dictionary={"time":str(r.get("time","")).left(25),"name":str(r.get("name","NPC")).left(40),"mode":str(r.mode),"outcome":str(r.outcome),"method":str(r.get("method","points")).left(16),"delta":integer(r.get("delta"),0,-32,32),"hits":integer(r.get("hits"),0,0,1000),"against":integer(r.get("against"),0,0,1000),"seconds":integer(r.get("seconds"),0,0,90)}
 			if r.get("details") is Dictionary:
 				entry.details=clean_bout_details(r.details)
+				entry.details_committed=bool(r.get("details_committed",true))
 			history.append(entry)
+	var saved_career: Variant=raw.get("career_stats",null)
+	if saved_career is Dictionary and not saved_career.is_empty():
+		career_stats=clean_career_stats(saved_career)
+	else:
+		career_stats=empty_career_stats()
+		for entry in history:
+			var old_details: Variant=entry.get("details",{})
+			if old_details is Dictionary and not old_details.is_empty():
+				accumulate_career_bout(entry,old_details)
 	tournament={}
 	var t: Variant=raw.get("tournament",{})
 	if t is Dictionary and str(t.get("status")) in ["active","champion","eliminated"]:
@@ -169,7 +207,7 @@ func restore(raw: Variant) -> void:
 
 static func clean_bout_details(raw: Dictionary) -> Dictionary:
 	var result: Dictionary={}
-	for field in ["attempts","clean","blocks","spent","damage","received","knockdowns"]:
+	for field in ["attempts","clean","blocks","spent","damage","received","knockdowns","attempts_against","clean_against","blocks_against","spent_against","knockdowns_received","dodges","dodges_against","ground_hits","ground_hits_against"]:
 		var value: Variant=raw.get(field)
 		if (value is int or value is float) and is_finite(float(value)):
 			result[field]=clampf(float(value),0.0,10000.0)
@@ -180,9 +218,50 @@ static func clean_bout_details(raw: Dictionary) -> Dictionary:
 	return result
 
 func attach_bout_details(player: Fighter,enemy: Fighter,gains: Array) -> void:
-	if history.is_empty():
+	if history.is_empty() or bool(history[-1].get("details_committed",false)):
 		return
-	history[-1].details=clean_bout_details({"attempts":player.attacks_started,"clean":player.clean_hits,"blocks":player.blocks,"spent":player.energy_spent,"damage":enemy.max_health-enemy.health,"received":player.max_health-player.health,"knockdowns":enemy.knockdowns,"gains":gains})
+	var details: Dictionary=clean_bout_details({
+		"attempts":player.attacks_started,
+		"clean":player.clean_hits,
+		"blocks":player.blocks,
+		"spent":player.energy_spent,
+		"damage":enemy.max_health-enemy.health,
+		"received":player.max_health-player.health,
+		"knockdowns":enemy.knockdowns,
+		"attempts_against":enemy.attacks_started,
+		"clean_against":enemy.clean_hits,
+		"blocks_against":enemy.blocks,
+		"spent_against":enemy.energy_spent,
+		"knockdowns_received":player.knockdowns,
+		"dodges":player.dodges_started,
+		"dodges_against":enemy.dodges_started,
+		"ground_hits":player.ground_hits,
+		"ground_hits_against":enemy.ground_hits,
+		"gains":gains
+	})
+	history[-1].details=details
+	history[-1].details_committed=true
+	accumulate_career_bout(history[-1],details)
+
+func accumulate_career_bout(entry: Dictionary,details: Dictionary) -> void:
+	var seconds: float=maxf(0.0,float(entry.get("seconds",0.0)))
+	if seconds<=0.0 or str(entry.get("method",""))=="forfeit":
+		return
+	career_stats["bouts"]=float(career_stats.get("bouts",0.0))+1.0
+	match str(entry.get("outcome","")):
+		"win": career_stats["wins"]=float(career_stats.get("wins",0.0))+1.0
+		"loss": career_stats["losses"]=float(career_stats.get("losses",0.0))+1.0
+		"draw": career_stats["draws"]=float(career_stats.get("draws",0.0))+1.0
+	if str(entry.get("method",""))=="ko":
+		if str(entry.get("outcome",""))=="win":
+			career_stats["ko_wins"]=float(career_stats.get("ko_wins",0.0))+1.0
+		elif str(entry.get("outcome",""))=="loss":
+			career_stats["ko_losses"]=float(career_stats.get("ko_losses",0.0))+1.0
+	for field in ["damage","received","attempts","clean","blocks","spent","attempts_against","clean_against","blocks_against","spent_against","knockdowns","knockdowns_received","dodges","dodges_against","ground_hits","ground_hits_against"]:
+		var value: Variant=details.get(field,0.0)
+		if value is int or value is float:
+			career_stats[field]=float(career_stats.get(field,0.0))+maxf(0.0,float(value))
+	career_stats["seconds"]=float(career_stats.get("seconds",0.0))+seconds
 
 func active_cup() -> bool:
 	return str(tournament.get("status",""))=="active"

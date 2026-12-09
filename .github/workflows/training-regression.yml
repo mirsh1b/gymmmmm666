@@ -31,7 +31,7 @@ jobs:
       - name: Training formulas, actual movement, and record book
         run: |
           set -o pipefail
-          for script in gameplay_test training_balance_test performance_test; do
+          for script in gameplay_test training_balance_test performance_test journal_test; do
             timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/${script}.gd" 2>&1 | tee "/tmp/${script}.log" || exit 1
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/${script}.log"; then exit 1; fi
           done
