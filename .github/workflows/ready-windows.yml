@@ -49,17 +49,17 @@ jobs:
       - name: Install pinned Godot and export template
         shell: pwsh
         run: |
-          $base = "https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable"
-          curl.exe -fL --retry 3 "$base/Godot_v4.4.1-stable_win64.exe.zip" -o "$env:RUNNER_TEMP/godot.zip"
+          $base = "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable"
+          curl.exe -fL --retry 3 "$base/Godot_v4.7.2-stable_win64.exe.zip" -o "$env:RUNNER_TEMP/godot.zip"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Expand-Archive "$env:RUNNER_TEMP/godot.zip" "$env:RUNNER_TEMP/godot" -Force
           $engine = Get-ChildItem "$env:RUNNER_TEMP/godot" -Filter "*_console.exe" -Recurse | Select-Object -First 1
           if (-not $engine) { throw "Missing Godot console executable" }
           "GODOT_EXE=$($engine.FullName)" >> $env:GITHUB_ENV
-          curl.exe -fL --retry 3 "$base/Godot_v4.4.1-stable_export_templates.tpz" -o "$env:RUNNER_TEMP/templates.zip"
+          curl.exe -fL --retry 3 "$base/Godot_v4.7.2-stable_export_templates.tpz" -o "$env:RUNNER_TEMP/templates.zip"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Expand-Archive "$env:RUNNER_TEMP/templates.zip" "$env:RUNNER_TEMP/templates" -Force
-          $target = Join-Path $env:APPDATA "Godot/export_templates/4.4.1.stable"
+          $target = Join-Path $env:APPDATA "Godot/export_templates/4.7.2.stable"
           New-Item -ItemType Directory -Force $target | Out-Null
           Copy-Item "$env:RUNNER_TEMP/templates/templates/windows_release_x86_64.exe" $target
       - name: Import, export and smoke-test actual executable

@@ -7,4 +7,4 @@
 - `Проверить игру.bat` — локальные проверки Godot.
 - `Host.bat` — сервер из готовой Windows-сборки.
 
-Вся разработка находится в [`game/`](game/). Для ручного запуска откройте `game/project.godot` в Godot 4.4.1+ или выполните `godot --path game`. Подробное [описание игры](game/README.md), [документация](game/docs/), [сетевая инструкция](game/ONLINE.md).
+Вся разработка находится в [`game/`](game/). Для ручного запуска откройте `game/project.godot` в Godot 4.7.2+ или выполните `godot --path game`. Подробное [описание игры](game/README.md), [документация](game/docs/), [сетевая инструкция](game/ONLINE.md).

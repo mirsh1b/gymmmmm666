@@ -18,11 +18,11 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Install Godot 4.4.1
+      - name: Install Godot 4.7.2
         run: |
-          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
-          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
       - name: Direct script compilation
         run: |
@@ -30,7 +30,7 @@ jobs:
           failed=0
           for script in heavy_body_shape body_mesh_workers anatomical_physique physique_subdivision physique_traits body_model athlete physique_studio game startup npc_training npc_crowd arena_wire arena_director; do
             echo "CHECK_SCRIPT $script"
-            timeout 30s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --check-only --script "res://$script.gd" > "/tmp/$script.log" 2>&1
+            timeout 30s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --check-only --script "res://$script.gd" > "/tmp/$script.log" 2>&1
             if [ $? -ne 0 ]; then failed=1; fi
             cat "/tmp/$script.log"
             if grep -E 'SCRIPT ERROR:|Parse Error:' "/tmp/$script.log"; then failed=1; fi
@@ -40,13 +40,13 @@ jobs:
         id: import_project
         run: |
           set -o pipefail
-          Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
       - name: Anatomy and shared-mesh regressions
         run: |
           set -o pipefail
           for script in physique_studio_test physique_subdivision_test muscle_tissue_test anatomical_body_test optimization_test; do
-            timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log"
+            timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log"
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$script.log"; then exit 1; fi
           done
       - name: Render real Godot anatomy images
@@ -56,7 +56,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y xvfb libgl1-mesa-dri
           mkdir -p anatomy-preview
-          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1200x720 --script res://tools/anatomical_body_render.gd 2>&1 | tee /tmp/anatomy-render.log
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1200x720 --script res://tools/anatomical_body_render.gd 2>&1 | tee /tmp/anatomy-render.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/anatomy-render.log; then exit 1; fi
           test -s anatomy-preview/tones.png
           test -s anatomy-preview/pullup.png

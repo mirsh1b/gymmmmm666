@@ -13,7 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path(os.environ["LOCALAPPDATA"]) / "DvorBuildCache"
-GODOT = "4.4.1"
+GODOT = "4.7.2"
 BASE = f"https://github.com/godotengine/godot-builds/releases/download/{GODOT}-stable"
 OUT = ROOT / "pc-dist"
 

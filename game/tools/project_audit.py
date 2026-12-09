@@ -110,7 +110,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--logs", type=Path, default=None)
-    parser.add_argument("--godot", help="Godot 4.4.1+ console executable or PATH command")
+    parser.add_argument("--godot", help="Godot 4.7.2+ console executable or PATH command")
     parser.add_argument("--network", action="store_true", help="Also execute the native server unit/integration suite (requires aiohttp)")
     parser.add_argument("--animation-only", action="store_true")
     parser.add_argument("--shard", type=int, default=0)

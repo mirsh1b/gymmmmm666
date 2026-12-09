@@ -13,7 +13,7 @@ BVH mirror: https://github.com/tomcatmew/simple_motion_matching/tree/10938b4881b
 
 ## Verification
 
-From the repository root, run Godot 4.4.1+ headless: `godot --headless --path game --script res://tools/motion_matching_test.gd`; existing animation and walk-style tests remain in the CI workflow. Native Forward+ animation review is still required to judge visual quality on PC.
+From the repository root, run Godot 4.7.2+ headless: `godot --headless --path game --script res://tools/motion_matching_test.gd`; existing animation and walk-style tests remain in the CI workflow. Native Forward+ animation review is still required to judge visual quality on PC.
 
 The importer additionally extracts 16 non-looping neutral starts and stops from Neutral_TR1.bvh by detecting low-speed local minima and checking measured speed change before/after. Each transition retains 17 sampled upper-body poses and original frame range. The runtime can overlay these bounded transition channels without replacing authoritative foot placement.
 

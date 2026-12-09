@@ -10,6 +10,6 @@ This integration keeps 30 residents, full-rate NPC mode, all geometry, materials
 - Route cache bounded and distance calculations shortened only when decision thresholds saturate.
 
 ## Verify on Windows
-Use the same native Godot 4.4.1+ Forward+ renderer, resolution, quality, NPC full-rate, time/weather, and save for both main and this branch. Disable VSync and frame cap for measurement only; warm up shaders before sampling. Compare the workout park, a crowded arena, and walking between neighborhoods. F3 displays FPS, CPU process/physics times, draw calls, rendered primitives and video memory. CPU timings are not GPU timings; use Godot's profiler/visual profiler for stage attribution, and test at the same camera pose. Do not equate headless performance with native GPU FPS.
+Use the same native Godot 4.7.2+ Forward+ renderer, resolution, quality, NPC full-rate, time/weather, and save for both main and this branch. Disable VSync and frame cap for measurement only; warm up shaders before sampling. Compare the workout park, a crowded arena, and walking between neighborhoods. F3 displays FPS, CPU process/physics times, draw calls, rendered primitives and video memory. CPU timings are not GPU timings; use Godot's profiler/visual profiler for stage attribution, and test at the same camera pose. Do not equate headless performance with native GPU FPS.
 
 Regression: tools/park_test.gd, tools/optimization_test.gd, tools/npc_conversation_test.gd and the existing arena/online tests. No numerical FPS improvement is claimed without comparable native measurements.

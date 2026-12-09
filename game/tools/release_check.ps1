@@ -14,7 +14,7 @@ if (-not $Godot) {
 }
 if (-not $Godot) {
     $Folders = @($Root, (Split-Path -Parent $Root))
-    if ($env:LOCALAPPDATA) { $Folders += (Join-Path $env:LOCALAPPDATA 'DvorBuildCache\godot-4.4.1') }
+    if ($env:LOCALAPPDATA) { $Folders += (Join-Path $env:LOCALAPPDATA 'DvorBuildCache\godot-4.7.2') }
     foreach ($Folder in $Folders) {
         if (-not (Test-Path -LiteralPath $Folder)) { continue }
         $candidate = Get-ChildItem -LiteralPath $Folder -File -Filter 'Godot*console.exe' | Select-Object -First 1
@@ -22,7 +22,7 @@ if (-not $Godot) {
     }
 }
 if (-not $Godot -or -not (Test-Path -LiteralPath $Godot -PathType Leaf)) {
-    Write-Host 'Godot 4.4.1+ console executable required. Pass -Godot "C:\path\Godot_v4.4.1-stable_win64_console.exe".'
+    Write-Host 'Godot 4.7.2+ console executable required. Pass -Godot "C:\path\Godot_v4.7.2-stable_win64_console.exe".'
     exit 2
 }
 $Godot = (Resolve-Path -LiteralPath $Godot).Path

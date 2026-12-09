@@ -30,17 +30,17 @@ jobs:
         group: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
-      - name: Install Godot 4.4.1
+      - name: Install Godot 4.7.2
         run: |
-          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
-          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
       - name: Compile every script and run all discovered regressions
         env:
           GROUP: ${{ matrix.group }}
         run: |
-          python3 tools/project_audit.py --godot Godot_v4.4.1-stable_linux.x86_64 --shard "$GROUP" --shards 4 --logs /tmp/release-logs
+          python3 tools/project_audit.py --godot Godot_v4.7.2-stable_linux.x86_64 --shard "$GROUP" --shards 4 --logs /tmp/release-logs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

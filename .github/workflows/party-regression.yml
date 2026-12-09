@@ -36,20 +36,20 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
-      - name: Install Godot 4.4.1
+      - name: Install Godot 4.7.2
         run: |
-          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
-          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
       - name: Import and run party integration
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
-          timeout 120s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/party_test.gd 2>&1 | tee /tmp/party.log
+          timeout 120s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/party_test.gd 2>&1 | tee /tmp/party.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/party.log; then exit 1; fi
       - name: Two real Godot players on a private localhost server
         run: |
           python -m pip install -r online/requirements.txt
-          python online/run_party_coop_test.py Godot_v4.4.1-stable_linux.x86_64
+          python online/run_party_coop_test.py Godot_v4.7.2-stable_linux.x86_64

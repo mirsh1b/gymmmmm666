@@ -61,22 +61,22 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Install Godot 4.4.1
+      - name: Install Godot 4.7.2
         run: |
-          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
-          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
       - name: Import project
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
       - name: Render sprint launch and braking
         run: |
           set -o pipefail
           mkdir -p /tmp/sprint-preview
-          timeout 120s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/animation_review.gd -- --sprint-only --output=/tmp/sprint-preview 2>&1 | tee /tmp/sprint.log
+          timeout 120s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/animation_review.gd -- --sprint-only --output=/tmp/sprint-preview 2>&1 | tee /tmp/sprint.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/sprint.log; then exit 1; fi
           test -f /tmp/sprint-preview/sprint_179.png
           test -f /tmp/sprint-preview/arms_039.png
@@ -95,20 +95,20 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y mesa-vulkan-drivers xvfb
-          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
-          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
       - name: Import project
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
       - name: Render native Forward+ locomotion
         run: |
           set -o pipefail
           mkdir -p /tmp/desktop-motion
-          timeout 240s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/animation_review.gd -- --native-motion --output=/tmp/desktop-motion 2>&1 | tee /tmp/desktop-motion.log
+          timeout 240s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/animation_review.gd -- --native-motion --output=/tmp/desktop-motion 2>&1 | tee /tmp/desktop-motion.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|Shader compilation failed' /tmp/desktop-motion.log; then exit 1; fi
           test -f /tmp/desktop-motion/desktop_motion_107.png
       - uses: actions/upload-artifact@v4
@@ -121,64 +121,64 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Install Godot 4.4.1
+      - name: Install Godot 4.7.2
         run: |
-          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
-          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
       - name: Direct athlete script parse probe
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/athlete_parse_probe.gd 2>&1 | tee /tmp/athlete-probe.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/athlete_parse_probe.gd 2>&1 | tee /tmp/athlete-probe.log
       - name: Import project
         continue-on-error: true
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
       - name: Segment mass, inertial body and passive fall regression
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/body_dynamics_test.gd 2>&1 | tee /tmp/body-dynamics.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/body_dynamics_test.gd 2>&1 | tee /tmp/body-dynamics.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/body-dynamics.log; then exit 1; fi
       - name: Fixed-length and gait regression
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/animation_test.gd 2>&1 | tee /tmp/animation.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/animation_test.gd 2>&1 | tee /tmp/animation.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/animation.log; then exit 1; fi
       - name: All individual walk and run styles
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/walk_style_test.gd 2>&1 | tee /tmp/walk-styles.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/walk_style_test.gd 2>&1 | tee /tmp/walk-styles.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/walk-styles.log; then exit 1; fi
       - name: Capture data and independent reference matcher
         run: node tools/motion_bank_check.mjs
       - name: Phase-constrained motion matching and fatigue
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/motion_matching_test.gd 2>&1 | tee /tmp/motion-matching.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/motion_matching_test.gd 2>&1 | tee /tmp/motion-matching.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/motion-matching.log; then exit 1; fi
       - name: Live exercise motion at different heights and frame rates
         run: |
           set -o pipefail
-          timeout 120s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/exercise_motion_test.gd 2>&1 | tee /tmp/exercise-motion.log
+          timeout 120s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/exercise_motion_test.gd 2>&1 | tee /tmp/exercise-motion.log
           if grep -E "SCRIPT ERROR:|Parse Error:|ERROR:" /tmp/exercise-motion.log; then exit 1; fi
       - name: Captured social and exercise retargeting
         run: |
           set -o pipefail
-          timeout 120s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/social_mocap_test.gd 2>&1 | tee /tmp/social-mocap.log
+          timeout 120s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/social_mocap_test.gd 2>&1 | tee /tmp/social-mocap.log
           if grep -E "SCRIPT ERROR:|Parse Error:|ERROR:" /tmp/social-mocap.log; then exit 1; fi
       - name: Existing character regression
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/smoke_test.gd 2>&1 | tee /tmp/smoke.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/smoke_test.gd 2>&1 | tee /tmp/smoke.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/smoke.log; then exit 1; fi
       - name: Render character animation review
         run: |
           set -o pipefail
           mkdir -p /tmp/animation-review
-          timeout 360s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/animation_review.gd -- --output=/tmp/animation-review 2>&1 | tee /tmp/review.log
+          timeout 360s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/animation_review.gd -- --output=/tmp/animation-review 2>&1 | tee /tmp/review.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/review.log; then exit 1; fi
           test -f /tmp/animation-review/100_1_bench_0_08.png
           test -f /tmp/animation-review/100_1_handstand_0_12.png
@@ -190,7 +190,7 @@ jobs:
       - name: Render all equipment mount and dismount styles
         run: |
           set -o pipefail
-          timeout 240s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/animation_review.gd -- --mount-review --output=/tmp/animation-review 2>&1 | tee /tmp/mount-review.log
+          timeout 240s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tools/animation_review.gd -- --mount-review --output=/tmp/animation-review 2>&1 | tee /tmp/mount-review.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/mount-review.log; then exit 1; fi
           test -f /tmp/animation-review/mount_pullup_s0_36.png
           test -f /tmp/animation-review/mount_dips_s3_exit_36.png
@@ -210,17 +210,17 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y mesa-vulkan-drivers xvfb
-          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
-          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
       - name: Import and render all 22 exercises in Forward+
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
           mkdir -p /tmp/desktop-exercises
-          timeout 300s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/animation_review.gd -- --exercise-only --output=/tmp/desktop-exercises 2>&1 | tee /tmp/exercises.log
+          timeout 300s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/animation_review.gd -- --exercise-only --output=/tmp/desktop-exercises 2>&1 | tee /tmp/exercises.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|Shader compilation failed' /tmp/exercises.log; then exit 1; fi
           test "$(find /tmp/desktop-exercises -name 'pc_*.png' | wc -l)" -eq 110
       - uses: actions/upload-artifact@v4

@@ -48,29 +48,29 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Install Godot 4.4.1
+      - name: Install Godot 4.7.2
         run: |
-          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
-          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
       - name: Import
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
       - name: Graphics settings and body regression
         run: |
           set -o pipefail
           for script in optimization_test graphics_test weather_test smoke_test startup_test; do
-            timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/$script.gd 2>&1 | tee /tmp/$script.log
+            timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/$script.gd 2>&1 | tee /tmp/$script.log
             if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/$script.log; then exit 1; fi
           done
       - name: Audio regression and sample export
         run: |
           set -o pipefail
           mkdir -p /tmp/yard-audio
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script res://tools/visual_audio_test.gd -- --audio-output=/tmp/yard-audio 2>&1 | tee /tmp/audio.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/visual_audio_test.gd -- --audio-output=/tmp/yard-audio 2>&1 | tee /tmp/audio.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/audio.log; then exit 1; fi
           test "$(find /tmp/yard-audio -name '*.wav' | wc -l)" -eq 13
       - uses: actions/upload-artifact@v4
@@ -83,7 +83,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p /tmp/skin-review
-          timeout 90s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/skin_review.gd -- --output=/tmp/skin-review 2>&1 | tee /tmp/skin.log
+          timeout 90s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/skin_review.gd -- --output=/tmp/skin-review 2>&1 | tee /tmp/skin.log
           if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:' /tmp/skin.log; then exit 1; fi
           test -f /tmp/skin-review/100_3_0.png
           test -f /tmp/skin-review/100_pump.png
@@ -91,7 +91,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p /tmp/yard-review
-          timeout 90s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/yard_review.gd -- --output=/tmp/yard-review 2>&1 | tee /tmp/yard.log
+          timeout 90s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/yard_review.gd -- --output=/tmp/yard-review 2>&1 | tee /tmp/yard.log
           if grep -E "SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:" /tmp/yard.log; then exit 1; fi
           test "$(find /tmp/yard-review -name 'yard_*.png' | wc -l)" -eq 12
           test "$(find /tmp/yard-review -name 'time_*.png' | wc -l)" -eq 4
@@ -117,20 +117,20 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y mesa-vulkan-drivers xvfb
-          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
-          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
       - name: Import project
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/desktop-import.log
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/desktop-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/desktop-import.log; then exit 1; fi
       - name: Render actual Forward+ day rain and night
         run: |
           set -o pipefail
           mkdir -p /tmp/desktop-review
-          timeout 240s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/desktop_graphics_review.gd -- --output=/tmp/desktop-review 2>&1 | tee /tmp/desktop-render.log
+          timeout 240s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/desktop_graphics_review.gd -- --output=/tmp/desktop-review 2>&1 | tee /tmp/desktop-render.log
           if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:' /tmp/desktop-render.log; then exit 1; fi
           test -f /tmp/desktop-review/day.png
           test -f /tmp/desktop-review/rain.png

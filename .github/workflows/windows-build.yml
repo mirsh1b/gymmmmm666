@@ -66,22 +66,22 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Godot and desktop export templates
         run: |
-          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
-          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
-          curl -fL --retry 2 -o /tmp/templates.tpz https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz
-          mkdir -p ~/.local/share/godot/export_templates/4.4.1.stable
-          unzip -q -j /tmp/templates.tpz 'templates/windows_release_x86_64.exe' -d ~/.local/share/godot/export_templates/4.4.1.stable
+          curl -fL --retry 2 -o /tmp/templates.tpz https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates/4.7.2.stable
+          unzip -q -j /tmp/templates.tpz 'templates/windows_release_x86_64.exe' -d ~/.local/share/godot/export_templates/4.7.2.stable
       - name: Verify native startup before publishing
         run: |
           set -o pipefail
           printf '%s\n' "$GITHUB_SHA" > desktop_version.txt
-          Godot_v4.4.1-stable_linux.x86_64 --headless --path . --check-only --script res://online_client.gd
-          timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          Godot_v4.7.2-stable_linux.x86_64 --headless --path . --check-only --script res://online_client.gd
+          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
           for script in pc_local_host_test desktop_connection_test desktop_update_test desktop_test startup_test graphics_test desktop_physics_test visual_audio_test; do
-            timeout 90s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log" || exit 1
+            timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log" || exit 1
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$script.log"; then exit 1; fi
           done
       - name: Test native-only server handshake
@@ -93,7 +93,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build/windows
-          timeout 120s Godot_v4.4.1-stable_linux.x86_64 --headless --path . --export-release "Windows PC" build/windows/Dvor.exe 2>&1 | tee /tmp/export.log
+          timeout 120s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-release "Windows PC" build/windows/Dvor.exe 2>&1 | tee /tmp/export.log
           test -s build/windows/Dvor.exe
           test -s build/windows/Dvor.pck
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/export.log; then exit 1; fi

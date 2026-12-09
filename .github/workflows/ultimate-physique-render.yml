@@ -25,31 +25,31 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Install Godot 4.4.1 and desktop Vulkan
+      - name: Install Godot 4.7.2 and desktop Vulkan
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y xvfb mesa-vulkan-drivers
-          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
-          chmod +x /tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
       - name: Import
         run: |
           set -o pipefail
-          Godot_v4.4.1-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
       - name: Render physique and muscle volumes on real Forward+
         run: |
           set -o pipefail
           mkdir -p ultimate-preview
-          timeout 240s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --resolution 1280x720 --script res://tools/ultimate_physique_render.gd 2>&1 | tee /tmp/ultimate.log
+          timeout 240s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --resolution 1280x720 --script res://tools/ultimate_physique_render.gd 2>&1 | tee /tmp/ultimate.log
           if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/ultimate.log; then exit 1; fi
           test -s ultimate-preview/studio.png
           test -s ultimate-preview/muscles.png
       - name: Render five weight classes and four 100 kg physiques
         run: |
           set -o pipefail
-          timeout 240s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --resolution 420x720 --script res://tools/physique_weight_preview.gd 2>&1 | tee /tmp/physique-weights.log
+          timeout 240s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --resolution 420x720 --script res://tools/physique_weight_preview.gd 2>&1 | tee /tmp/physique-weights.log
           if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/physique-weights.log; then exit 1; fi
           for view in front side back; do
             test -s "ultimate-preview/physique_weights_$view.png" || exit 1
@@ -58,7 +58,7 @@ jobs:
       - name: Verify actual surface relief under directional light
         run: |
           set -o pipefail
-          timeout 150s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/muscle_relief_review.gd 2>&1 | tee /tmp/relief.log
+          timeout 150s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/muscle_relief_review.gd 2>&1 | tee /tmp/relief.log
           if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/relief.log; then exit 1; fi
           test -s ultimate-preview/relief_front.png
           test -s ultimate-preview/relief_back.png
@@ -69,7 +69,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p ultimate-preview
-          timeout 160s xvfb-run -a Godot_v4.4.1-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/pbr_skin_render.gd 2>&1 | tee /tmp/pbr-skin.log
+          timeout 160s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/pbr_skin_render.gd 2>&1 | tee /tmp/pbr-skin.log
           if grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/pbr-skin.log; then exit 1; fi
           for shot in skin_115_dry skin_130_dry skin_130_wet skin_face_front skin_face_backlight skin_face_dark skin_pec_close skin_arm_close; do test -s "ultimate-preview/$shot.png" || exit 1; done
       - uses: actions/upload-artifact@v4
