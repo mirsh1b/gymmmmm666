@@ -127,6 +127,37 @@ func subdivision_chunk(chunk: int) -> void:
 # A worker previously produced a visibly different facial vertex from the
 # serial path. Precompute nested Variant coefficients and calls into shared
 # script helpers on the main thread. Both paths use identical packed inputs.
+# The old six-stat mesh used core plus upper-body conditioning for all
+# leg vertices. Only explicit profiles replace that contribution; the
+# transition uses skin ownership and keeps the pelvis/feet continuous.
+func independent_leg_amount(i: int,p: Vector3,legacy: float) -> float:
+	if key.size()<13 or p.y>=1.04 or p.y<=0.055:
+		return legacy
+	var thigh: float=0.0
+	var shin: float=0.0
+	var pelvis: float=0.0
+	for j in range(4):
+		var bone: int=bone_indices[i*4+j]
+		var weight: float=bone_weights[i*4+j]
+		if bone in [5,11]:
+			thigh+=weight
+		elif bone in [6,12]:
+			shin+=weight
+		elif bone==0:
+			pelvis+=weight
+	var front: float=1.0-smoothstep(-0.055,0.035,p.z)
+	var thigh_growth: float=lerpf(float(key[11]),float(key[10]),front)
+	var glute_gate: float=smoothstep(0.82,0.95,p.y)*smoothstep(-0.005,0.065,p.z)
+	thigh_growth=lerpf(thigh_growth,float(key[9]),glute_gate)
+	var calf_growth: float=float(key[12])
+	var fade: float=smoothstep(0.06,0.17,p.y)*(1.0-smoothstep(0.95,1.04,p.y))
+	var glute_owner: float=pelvis*glute_gate*(1.0-smoothstep(0.96,1.04,p.y))
+	var own: float=clampf(thigh+shin+glute_owner,0.0,1.0)
+	if own<=0.00001:
+		return legacy
+	var amount: float=(thigh*thigh_growth+shin*calf_growth+glute_owner*float(key[9]))/maxf(thigh+shin+glute_owner,0.00001)
+	return lerpf(legacy,amount,own*fade)
+
 func prepare_morph_inputs() -> void:
 	var count: int=base_vertices.size()
 	amounts.resize(count)
@@ -138,8 +169,9 @@ func prepare_morph_inputs() -> void:
 		var amount: float=0.0
 		for k in range(6):
 			amount+=mask[k]*float(key[k])
-		amounts[i]=amount
 		var p: Vector3=base_vertices[i]
+		amount=independent_leg_amount(i,p,amount)
+		amounts[i]=amount
 		if face_identity>=0:
 			face_offsets[i]=NpcFaces.sculpt(p,face_profile)-p if p.y>1.545 and p.y<1.715 else Vector3.ZERO
 		# Subtle rest-space anatomy contour; skip cloth, face, hands and feet.

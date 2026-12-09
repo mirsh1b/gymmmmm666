@@ -33,8 +33,8 @@ static func torso(p: Vector3,development: float) -> Vector3:
 	var depth: float=signf(z)
 	var strength: float=development
 	return Vector3(
-		lateral*(0.0030*pec+0.0035*lat+0.0025*oblique),
-		0.0025*trap,
+		lateral*strength*(0.0021*pec+0.0035*lat+0.0025*oblique),
+		0.0025*trap*strength,
 		depth*strength*(0.0058*pec+0.0015*clavicular-0.0010*pec_edge-0.0010*sternum+0.0028*abs_gate*abs_rows*abs_center-0.0010*abs_gate*abs_separation-0.0008*abs_gate*linea+0.0022*serratus+0.0040*lat+0.0030*trap+0.0018*scapula+0.0018*erector))
 
 static func limb(p: Vector3,a: Vector3,b: Vector3,kind: int,development: float) -> Vector3:
@@ -73,24 +73,29 @@ static func limb(p: Vector3,a: Vector3,b: Vector3,kind: int,development: float) 
 			var soleus: float=bell(t,0.57,0.23)*maxf(-front,0.0)
 			belly=0.0030*gastroc+0.0016*soleus
 	var joint_fade: float=1.0-smoothstep(0.82,1.0,t)
+	if kind in [0,1]:
+		belly*=1.0-0.58*smoothstep(0.10,0.85,-direction.x)
 	return direction*belly*taper*joint_fade*development
 
 static func offset(p: Vector3,bone: int,development: float) -> Vector3:
 	var d:=clampf(development,0.0,1.0)
 	if d<=0.0:
 		return Vector3.ZERO
+	var side: float=-1.0 if p.x<0.0 else 1.0
+	var q:=Vector3(absf(p.x),p.y,p.z)
+	var mirrored:=Vector3(side,1.0,1.0)
 	match bone:
 		0:
 			if p.y<0.86 or p.y>1.50:
 				return Vector3.ZERO
 			return torso(p,d)
 		2,8:
-			return limb(p,Vector3(0.1916056,1.4251211,-0.0218080),Vector3(0.3617634,1.2300166,-0.0195768),0,d)
+			return limb(q,Vector3(0.1916056,1.4251211,-0.0218080),Vector3(0.3617634,1.2300166,-0.0195768),0,d)*mirrored
 		3,9:
-			return limb(p,Vector3(0.3617634,1.2300166,-0.0195768),Vector3(0.4971487,1.1012613,-0.2106007),1,d)
+			return limb(q,Vector3(0.3617634,1.2300166,-0.0195768),Vector3(0.4971487,1.1012613,-0.2106007),1,d)*mirrored
 		5,11:
-			return limb(p,Vector3(0.1117661,0.9503302,0.0038998),Vector3(0.1553082,0.5164645,-0.0313106),2,d)
+			return limb(q,Vector3(0.1117661,0.9503302,0.0038998),Vector3(0.1553082,0.5164645,-0.0313106),2,d)*mirrored
 		6,12:
-			return limb(p,Vector3(0.1553082,0.5164645,-0.0313106),Vector3(0.1999373,0.0736461,-0.0192598),3,d)
+			return limb(q,Vector3(0.1553082,0.5164645,-0.0313106),Vector3(0.1999373,0.0736461,-0.0192598),3,d)*mirrored
 		_:
 			return Vector3.ZERO

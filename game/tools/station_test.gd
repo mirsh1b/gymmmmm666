@@ -252,7 +252,7 @@ func _run() -> void:
 	g.total_training=61.0
 	g.strength[0]+=2.0
 	g.capture_progress()
-	check(g.progress_history.size()==2 and g.progress_history[0].size()==38,"Measured progress snapshots")
+	check(g.progress_history.size()==2 and g.progress_history[0].size()==16+Balance.EXERCISE_COUNT,"Measured progress snapshots")
 	g.exercise=0
 	g.mass=0.0
 	g.reset_set()

@@ -61,6 +61,8 @@ var muscle_flex:=PackedFloat32Array()
 var last_muscle_uniforms: Array=[]
 var physiology_time: int=0
 var last_growth: Array = []
+var physique_growth: Array = []
+var last_leg_shape: Array = []
 var frame_breadth: float = 0.0
 var stature: float=1.0
 var radius_density: float=1.0
@@ -384,6 +386,7 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	if identity>=0:
 		set_face_identity(identity)
 	var next:=Physique.clean(value,g,identity)
+	physique_growth=g.duplicate()
 	if next==physique:
 		return
 	physique=next
@@ -734,11 +737,30 @@ func skin_tint(p: Vector3) -> Color:
 	c = c.lerp(Color("#8d6858"),jaw*0.17)
 	return c
 
+# Explicit appearance profiles own lower-body geometry. Legacy callers
+# that only supply the six growth stats retain their original silhouette.
+func leg_shape_for(g: Array) -> Array:
+	if physique_growth.size()!=6 or physique.is_empty():
+		return []
+	for i in range(6):
+		if absf(float(physique_growth[i])-float(g[i]))>0.00001:
+			return []
+	var result: Array=[]
+	for i in range(5,9):
+		result.append(float(physique.groups[i]))
+	return result
+
 func growth_changed(g: Array) -> bool:
 	if last_growth.size() != 6:
 		return true
 	for i in range(6):
 		if absf(float(g[i])-float(last_growth[i])) > 0.002:
+			return true
+	var legs: Array=leg_shape_for(g)
+	if legs.size()!=last_leg_shape.size():
+		return true
+	for i in range(legs.size()):
+		if absf(float(legs[i])-float(last_leg_shape[i]))>0.002:
 			return true
 	return false
 
@@ -769,6 +791,7 @@ func update_growth(g: Array) -> void:
 		return
 	finish_pose_frame()
 	last_growth = g.duplicate()
+	last_leg_shape=leg_shape_for(g)
 	update_bind_anchors(g)
 	cache_rest_frames()
 	# Exact keys: no rounding, no reduced mesh quality.
@@ -779,6 +802,7 @@ func update_growth(g: Array) -> void:
 	key.append(frame_breadth)
 	key.append(stature)
 	key.append(face_identity)
+	key.append_array(last_leg_shape)
 	if shape_cache.has(key):
 		shape_cache_order.erase(key)
 		shape_cache_order.append(key)

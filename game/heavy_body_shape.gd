@@ -29,7 +29,7 @@ static func torso(p: Vector3,c: Vector3) -> Vector3:
 	# Pectoralis major is split into a clavicular shelf and a fuller
 	# sternocostal belly. A narrow inferior fold keeps the chest from
 	# reading as one inflated oval when the athlete is viewed obliquely.
-	var pec: float=bell(x,0.105,0.095)*bell(y,1.33,0.092)*front*trunk
+	var pec: float=bell(x,0.105,0.095)*bell(y,1.33,0.092)*front*trunk*(1.0-smoothstep(0.155,0.245,x))
 	var pec_clavicular: float=bell(x,0.112,0.086)*bell(y,1.397-0.12*x,0.043)*front*trunk
 	var pec_lower: float=bell(x,0.112,0.086)*bell(y,1.292+0.16*x,0.048)*front*trunk
 	var pec_fold: float=bell(x,0.108,0.092)*bell(y,1.248+0.22*x,0.013)*front*trunk
@@ -114,6 +114,8 @@ static func limb(p: Vector3,c: Vector3,a: Vector3,b: Vector3,shift: float,kind: 
 			var soleus: float=bell(t,0.57,0.24)*maxf(-front,0.0)
 			var achilles_groove: float=bell(t,0.36,0.25)*pow(maxf(0.0,1.0-outer),8.0)
 			belly=(0.016*medial_gastroc+0.015*lateral_gastroc+0.0065*soleus+0.006*outer*bell(t,0.40,0.30)-0.0012*achilles_groove)*envelope(t,0.10,0.68)
+	if kind in [0,1]:
+		belly*=1.0-0.60*smoothstep(0.12,0.82,-direction.x)
 	return direction*belly
 
 static func offset(source: Vector3,mid: Vector3,full: Vector3,bone: int,growth: float) -> Vector3:
@@ -166,6 +168,9 @@ static func offset(source: Vector3,mid: Vector3,full: Vector3,bone: int,growth: 
 		# The original morph translates the complete arm with the clavicle.
 		# Do not extrapolate that translation past the fixed max bind anchor.
 		inherited.x-=side*(0.05004384-0.02677888)
+		# Suppress medial bulk from the legacy extrapolation as well.
+		if inherited.x*side<0.0:
+			inherited.x*=0.45
 	var old_shape: Vector3=inherited.limit_length(0.060)*carry*(q*inherited_gain*(1.0-0.24*q))
 	var sculpt: Vector3=regional*(q*(0.65+0.35*q))
 	var maximum: float=0.052

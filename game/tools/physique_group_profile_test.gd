@@ -36,10 +36,11 @@ func _run() -> void:
 	model.muscle_flex.fill(0.0)
 	model.muscle_activation.fill(0.0)
 	model.muscle_velocity.fill(0.0)
+	model.set_physique({"tone": 3, "fat": 12.0, "groups": groups}, growth)
+	model.update_growth(growth)
 	var mesh_before: ArrayMesh = model.body.mesh
 	var rig_bones: int = model.rig.get_bone_count()
 	var mesh_builds: int = BodyModel.mesh_build_count
-	model.set_physique({"tone": 3, "fat": 12.0, "groups": groups}, growth)
 	model.refresh_muscle_uniforms(true)
 	var material: ShaderMaterial = model.material_slots[0] as ShaderMaterial
 	var m0: Vector4 = material.get_shader_parameter("muscle_0")
@@ -59,7 +60,7 @@ func _run() -> void:
 	check(close_to(m3.y, groups[13] * 0.015 * density) and close_to(m3.z, groups[14] * 0.015 * density), "Left and right triceps are independently driven")
 	check(close_to(m3.w, groups[15] * 0.015 * density), "Forearm channel reaches the GPU")
 	check(m2.y < m2.z and m2.w < m3.y, "Asymmetric muscle values survive channel packing")
-	check(model.body.mesh == mesh_before, "Changing muscle profile does not rebuild shared body geometry")
+	check(model.body.mesh == mesh_before, "Stable leg profile retains shared body geometry")
 	check(BodyModel.mesh_build_count == mesh_builds, "Muscle profile does not add a mesh build")
 	check(model.rig.get_bone_count() == rig_bones, "Muscle profile preserves the existing skeleton")
 	check(close_to(Physique.Balance.body_mass(growth), 100.0), "Independent muscle channels do not change body mass")
@@ -102,6 +103,38 @@ func _run() -> void:
 	check(close_to(float(material.get_shader_parameter("muscle_scale")), 1.0) and bool(material.get_shader_parameter("clay_preview")), "Sculpt preview controls are adjustable per material")
 	check(model.body.mesh == mesh_before and model.rig.get_bone_count() == rig_bones, "Sculpt preview controls do not rebuild geometry or skeleton")
 
+	# Compare real mesh vertices, not only GPU uniforms, at fixed torso growth.
+	var legs_low: Array=updated_groups.duplicate()
+	for i in range(5,9):
+		legs_low[i]=0.0
+	model.set_physique({"tone":3,"fat":12.0,"groups":legs_low},growth)
+	model.update_growth(growth)
+	var low: PackedVector3Array=model.source_body_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var low_mesh: ArrayMesh=model.source_body_mesh
+	var legs_high: Array=legs_low.duplicate()
+	for i in range(5,9):
+		legs_high[i]=1.60
+	model.set_physique({"tone":3,"fat":12.0,"groups":legs_high},growth)
+	model.update_growth(growth)
+	var high: PackedVector3Array=model.source_body_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var changed_legs: int=0
+	for i in range(low.size()):
+		var y: float=model.base_vertices[i].y
+		var delta: float=low[i].distance_to(high[i])
+		if y>1.05:
+			check(delta<0.00001,"Leg training must not change upper torso geometry")
+		elif y>0.17 and y<0.85 and delta>0.003:
+			changed_legs+=1
+	check(changed_legs>100,"Trained legs have independent real mesh volume")
+	model.set_physique({"tone":3,"fat":12.0,"groups":legs_low},growth)
+	model.update_growth(growth)
+	check(model.source_body_mesh==low_mesh,"Identical leg profile reuses immutable mesh")
+	const Sculpt=preload("res://body_surface_sculpt.gd")
+	var right:=Vector3(0.29,1.32,-0.07)
+	var left:=Vector3(-right.x,right.y,right.z)
+	var r: Vector3=Sculpt.offset(right,8,1.0)
+	var l: Vector3=Sculpt.offset(left,2,1.0)
+	check(r.length()>0.0001 and (r*Vector3(-1,1,1)).distance_to(l)<0.000001,"Left and right sculpt are mirror symmetric")
 	print("Physique group profile failures=", failures)
 	athlete.queue_free()
 	await process_frame

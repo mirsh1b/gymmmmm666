@@ -29,7 +29,7 @@ func _run() -> void:
 		for ex in range(Balance.EXERCISE_COUNT):
 			a.walk(0.0,0.0,growth)
 			var pose_ex: int=0 if ex in [7,8,9] else ex
-			var weight: float=80.0 if ex==6 else (15.0 if ex in [0,1,2,5] else 0.0)
+			var weight: float=80.0 if ex in [6,Balance.SQUAT] else (15.0 if ex in [0,1,2,5] else 0.0)
 			var base: Array=[]
 			var prior: Vector3=Vector3.ZERO
 			var previous_arm_transforms: Array[Transform3D]=[]
@@ -47,7 +47,13 @@ func _run() -> void:
 				if frame>0:
 					max_step=maxf(max_step,prior.distance_to(Vector3(pose.hip)))
 				prior=pose.hip
-				if ex!=6:
+				if ex==Balance.SQUAT:
+					if base.is_empty():
+						base=pose.ankles.duplicate()
+					for side in range(2):
+						check(Vector3(base[side]).distance_to(Vector3(pose.ankles[side]))<0.0001,"Squat keeps both feet planted")
+						check(Vector3(pose.hands[side]).y-a.bar.position.y<0.001,"Squat hands follow carried bar")
+				elif ex!=6:
 					if base.is_empty():
 						base=pose.hands.duplicate()
 					for side in range(2):
