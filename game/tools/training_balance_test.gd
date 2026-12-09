@@ -3,6 +3,7 @@ extends SceneTree
 const Balance = preload("res://training_balance.gd")
 const Book = preload("res://record_book.gd")
 const Game = preload("res://game.gd")
+const NPCTraining = preload("res://npc_training.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -73,6 +74,21 @@ func _run() -> void:
 	g.hold_time = 2.0
 	g.credit_hold()
 	check(is_equal_approx(float(g.mastery_work_seconds[3]), 2.0), "Valid static hold credits its actual work time")
+	var npc: Dictionary=NPCTraining.create_roster()[0]
+	var npc_action: Dictionary={"ex":0,"kg":0.0,"grip":0,"transition":false}
+	NPCTraining.reset_set(npc_action)
+	NPCTraining.consume(npc,npc_action,2.0,1.0,true)
+	check(is_equal_approx(float(npc_action.pending_mastery_seconds),2.0), "NPC productive work is timed once per frame")
+	NPCTraining.credit(npc,npc_action,3.2,1.0)
+	check(is_equal_approx(float(npc.mastery_work_seconds[0]),2.0), "NPC mastery stores actual productive time")
+	check(is_equal_approx(float(npc.mastery[0]),Balance.mastery_gain(0,2.0)), "NPC mastery uses the shared five-hour curve")
+	var legacy_mastery: Array=[]
+	legacy_mastery.resize(Balance.EXERCISE_COUNT)
+	legacy_mastery.fill(0.0)
+	legacy_mastery[0]=100.0
+	var legacy_npc: Dictionary={"mastery":legacy_mastery}
+	NPCTraining.migrate(legacy_npc)
+	check(is_equal_approx(float(legacy_npc.mastery_work_seconds[0]),250.0), "Old NPC saves rebase rep mastery to estimated work time")
 	g.free()
 	var rows := Book.record_rows({"0:0": 4.0, "0:0:0": 5.0, "0:5:1": 3.0, "4:0": 6.25, "6:200": 1.0, "bad": 99.0, "99:0": 1.0})
 	check(rows.size() == 4, "Book should deduplicate old standard grip and ignore invalid entries")

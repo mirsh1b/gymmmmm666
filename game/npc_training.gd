@@ -38,6 +38,18 @@ static func migrate(p: Dictionary) -> void:
 	skill.resize(Balance.EXERCISE_COUNT)
 	for i in range(skill.size()):
 		skill[i] = clampf(float(skill[i]) if skill[i] is int or skill[i] is float else 0.0,0.0,100.0)
+	var saved_work: Variant=p.get("mastery_work_seconds",[])
+	var mastery_time: Array=saved_work.duplicate() if saved_work is Array and saved_work.size()==Balance.EXERCISE_COUNT else []
+	if mastery_time.is_empty():
+		mastery_time.resize(Balance.EXERCISE_COUNT)
+		for i in range(Balance.EXERCISE_COUNT):
+			mastery_time[i]=Balance.legacy_mastery_seconds(i,float(skill[i]))
+	for i in range(Balance.EXERCISE_COUNT):
+		var raw: Variant=mastery_time[i]
+		var seconds: float=float(raw) if (raw is int or raw is float) and is_finite(float(raw)) else 0.0
+		mastery_time[i]=clampf(seconds,0.0,Balance.MASTERY_FULL_SECONDS)
+		skill[i]=Balance.mastery_gain(i,float(mastery_time[i]))
+	p.mastery_work_seconds=mastery_time
 	p.mastery=skill
 	for field in ["power_fatigue","recent_grip","recent_power","failures","deaths"]:
 		var value: Variant=p.get(field)
@@ -232,6 +244,7 @@ static func reset_set(a: Dictionary) -> void:
 	a.stop=false
 	a.bad_unit=false
 	a.work_time=0.0
+	a.pending_mastery_seconds=0.0
 
 static func discard(a: Dictionary) -> void:
 	a.pending_s=zero_six()
@@ -239,6 +252,7 @@ static func discard(a: Dictionary) -> void:
 	a.pending_g=zero_six()
 	a.pending_grip=0.0
 	a.pending_power=0.0
+	a.pending_mastery_seconds=0.0
 
 # The same local fatigue, intensity and stimulus equations as game.gd.
 static func consume(p: Dictionary,a: Dictionary,dt: float,factor: float,productive: bool) -> void:
@@ -249,6 +263,8 @@ static func consume(p: Dictionary,a: Dictionary,dt: float,factor: float,producti
 	if not p.has("local_pump"):
 		p.local_pump=Physique.zero6()
 	Physique.charge(p.local_pump,w,maxf(0.0,dt*factor))
+	if productive:
+		a.pending_mastery_seconds=float(a.get("pending_mastery_seconds",0.0))+maxf(dt,0.0)
 	for i in range(6):
 		var load := float(w[i])*factor*dt
 		var relative := load_required*float(w[i])/maxf(float(p.strength[i]),1.0)
@@ -299,7 +315,13 @@ static func credit(p: Dictionary,a: Dictionary,cap: float,value: float) -> void:
 	p.recent_grip=minf(48.0,float(p.recent_grip)+grip)
 	p.recent_power=minf(48.0,float(p.recent_power)+power)
 	var ex := int(a.ex)
-	p.mastery[ex]=minf(100.0,float(p.mastery[ex])+Balance.mastery_gain(ex))
+	var mastery_time: Variant=p.get("mastery_work_seconds",[])
+	if not mastery_time is Array or mastery_time.size()!=Balance.EXERCISE_COUNT:
+		migrate(p)
+	var work_seconds: float=maxf(0.0,float(a.get("pending_mastery_seconds",0.0)))
+	if ex>=0 and ex<Balance.EXERCISE_COUNT and work_seconds>0.0:
+		p.mastery_work_seconds[ex]=minf(Balance.MASTERY_FULL_SECONDS,float(p.mastery_work_seconds[ex])+work_seconds)
+		p.mastery[ex]=Balance.mastery_gain(ex,float(p.mastery_work_seconds[ex]))
 	record(p,a,value)
 	discard(a)
 
@@ -361,10 +383,11 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 	if ex in [7,8]:
 		if int(a.trick_phase)==0:
 			var drive := WorkoutPerformance.power_factor(float(p.power),tired)
+			var was_charging := float(a.trick_power)<1.0
 			a.trick_power=minf(1.0,float(a.trick_power)+dt*0.55*drive)
 			a.height=absf(sin(float(a.trick_power)*TAU))*0.7
 			a.sway=absf(sin(float(a.trick_power)*TAU))
-			consume(p,a,dt,0.85,true)
+			consume(p,a,dt,0.85,was_charging)
 			power_work(p,a,dt,r,drive)
 			if float(a.trick_power)>=0.72:
 				if ratio(p,ex,kg,int(a.grip))<0.92 or WorkoutPerformance.power_factor(float(p.power),local_power(p,w))<(0.82 if ex==7 else 1.02):
@@ -373,6 +396,7 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 				a.unit=0.0
 			return "continue"
 		a.unit+=dt
+		a.pending_mastery_seconds=float(a.get("pending_mastery_seconds",0.0))+maxf(dt,0.0)
 		a.air=clampf(float(a.unit)/((0.94 if ex==7 else 1.18)*0.79),0.0,1.0)
 		if float(a.air)>=1.0:
 			if bool(a.bad_unit) or r<0.80 or WorkoutPerformance.grip_ratio(float(p.grip),minf(100.0,float(p.grip_fatigue)+5.0),mass(p)*1.38)<1.0:
