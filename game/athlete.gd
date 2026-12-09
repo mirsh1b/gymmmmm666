@@ -426,6 +426,17 @@ func matched_walk_channel(kind: String,phase: float,index: int) -> float:
 	var base: float=WalkStyle.channel(walk_style_profile[kind],phase,index)
 	return motion_matching.channel(kind,phase,index,base)
 
+# Deterministic look-and-hold rather than constant metronomic head sway.
+# Twelve five-second slots form a seamless 60 s replicated idle clock.
+static func idle_gaze(clock: float,identity: int) -> float:
+	var offset: float=float(maxi(identity,0))*0.73
+	var elapsed: float=fposmod(clock+offset,60.0)
+	var slot: int=floori(elapsed/5.0)
+	var from: float=sin(float(slot)*2.399+offset)*0.13
+	var to: float=sin(float(posmod(slot+1,12))*2.399+offset)*0.13
+	var weight: float=smoothstep(0.55,1.75,fposmod(elapsed,5.0))
+	return lerpf(from,to,weight)
+
 func walk(dt: float, speed: float, muscles: Array) -> void:
 	if is_instance_valid(anatomical_model):
 		anatomical_model.contraction_dt=dt if dt>0.0 else 1.0/60.0
@@ -850,7 +861,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
-	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"direction":gait_direction,"backward":backward_weight,"strafe":side_weight,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40+idle*0.047*sin(idle_clock*TAU/10.0+person_phase),-0.26,0.26),"turn_bank":gait_turn_bank}
+	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"direction":gait_direction,"backward":backward_weight,"strafe":side_weight,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40+idle*idle_gaze(idle_clock,walk_identity),-0.26,0.26),"turn_bank":gait_turn_bank}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
 	var ex: int = -1
 	var contact: float = 0.0

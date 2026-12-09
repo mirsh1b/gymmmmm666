@@ -155,9 +155,16 @@ static func settle_channel(current: float, goal: float, factor: float, epsilon: 
 	var next:=lerpf(current,goal,factor)
 	return goal if absf(next-goal)<=epsilon else next
 
+# Actual rendered displacement is the correct travel direction when the
+# body is still turning toward a route corner or moving around traffic.
+static func local_travel_direction(delta: Vector3,yaw: float) -> Vector2:
+	var local: Vector3=Vector3(delta.x,0.0,delta.z).rotated(Vector3.UP,-yaw)
+	return Vector2(local.x,local.z).normalized()
+
 func _process(dt: float) -> void:
 	if snapshot.size() != 19:
 		return
+	var prior_position: Vector3=position
 	var k := 1.0 - exp(-dt * 14.0)
 	var buffered_speed: float=float(snapshot[16])
 	var desired := Vector3(float(snapshot[0]), float(snapshot[1]), float(snapshot[2]))
@@ -189,6 +196,20 @@ func _process(dt: float) -> void:
 	var blend_value := float(snapshot[12])
 	var airborne := float(snapshot[15])
 	var speed_value := buffered_speed
+	if npc and visual_ready and not mounted and dt>0.0 and dt<=0.20:
+		var phase: String=str(social_state.get("phase",""))
+		var displacement: Vector3=position-prior_position
+		var distance: float=Vector2(displacement.x,displacement.z).length()
+		var plausible: bool=distance<=(maxf(0.0,buffered_speed)+1.2)*dt+0.08
+		if phase in ["walk","social_walk"] and plausible:
+			if distance>0.0001:
+				actor.set_gait_direction(local_travel_direction(displacement,actor.rotation.y))
+			# The authoritative actor already moved. Avoid walking in place
+			# against a blocked route when the AI still requests speed.
+			if local_npc:
+				speed_value=clampf(distance/dt,0.0,Athlete.RUN_SPEED)
+		elif phase not in ["walk","social_walk"]:
+			actor.set_gait_direction(Vector2(0.0,-1.0))
 	if npc or not snapshot.is_empty():
 		# Smooth continuous pose channels between network samples. Reset only
 		# on real exercise/mount transitions; never interpolate the -1 sentinel.

@@ -5,6 +5,8 @@ const Athlete=preload("res://athlete.gd")
 const Pull=preload("res://pullup_mocap.gd")
 const PullBank=preload("res://pullup_capture_bank.gd")
 const Remote=preload("res://remote_athlete.gd")
+const Clearance=preload("res://body_clearance.gd")
+const Solver=preload("res://body_pose_solver.gd")
 var failures:=0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -12,12 +14,42 @@ func check(ok: bool,msg: String) -> void:
 	if not ok:
 		failures+=1
 		push_error(msg)
+func test_arm_clearance(a: Athlete) -> void:
+	var model=a.anatomical_model
+	var solver:=Solver.new()
+	solver.rest_lengths=model.rest_lengths
+	var shoulder:=Vector3(0,1.413,0)
+	var socket:=shoulder+Vector3.RIGHT*absf(model.rest_a[8].x)
+	var goal:=Vector3(0.11,1.05,-0.01)
+	var pole:=Vector3(-0.4,-0.5,0.3)
+	var shape: Dictionary={"growth":1.6,"radius":0.052,"breadth":0.09,"density":1.0}
+	var original: PackedVector3Array=solver.solve_limb(socket,goal,pole,model.bone_length(8),model.bone_length(9))
+	var corrected: PackedVector3Array=solver.fit_social_arm(original,socket,goal,pole,Vector3.ZERO,8,Vector3.DOWN,shoulder,Vector3.UP,Vector3.RIGHT,Vector3.BACK,1.0,shape)
+	var palm_length: float=model.bone_length(10)*0.52
+	var before: float=Clearance.arm_penalty(socket,original,Vector3.DOWN,palm_length,shoulder,Vector3.UP,Vector3.RIGHT,Vector3.BACK,1.0,shape)
+	var after: float=Clearance.arm_penalty(socket,corrected,Vector3.DOWN,palm_length,shoulder,Vector3.UP,Vector3.RIGHT,Vector3.BACK,1.0,shape)
+	check(before>0.0001 and after<before,"Heavy social arm correction reduces torso penetration penalty")
+	check(absf(socket.distance_to(corrected[0])-model.bone_length(8))<0.0001 and absf(corrected[0].distance_to(corrected[1])-model.bone_length(9))<0.0001,"Clearance preserves actual upper and lower arm lengths")
+	print("Heavy social arm penetration penalty: ",before," -> ",after)
+
 func _run() -> void:
 	check(Motion.emotion_envelope(0.0)==0.0 and Motion.emotion_envelope(2.2)==0.0 and Motion.emotion_envelope(0.8)>0.99,"Emotion enters and releases smoothly")
 	var opposite: Vector3=Motion.blend_direction(Vector3.DOWN,Vector3.UP,0.5)
 	check(opposite.is_finite() and absf(opposite.length()-1.0)<0.0001,"Opposing hand directions never collapse at mid blend")
 	var a:=Athlete.new()
 	root.add_child(a)
+	test_arm_clearance(a)
+	var source: Dictionary=a.standing_targets()
+	var target: Dictionary=source.duplicate(true)
+	source.ankles[0]=Vector3(-0.18,0.12,-0.18)
+	source.ankles[1]=Vector3(0.18,0.085,0.18)
+	var settled: Dictionary=source.duplicate(true)
+	Motion.settle_feet(source,target,settled,0.25)
+	check(settled.ankles[1]==source.ankles[1],"Second foot stays fixed while first foot settles")
+	Motion.settle_feet(source,target,settled,0.75)
+	check(settled.ankles[0]==target.ankles[0],"First foot supports the second step")
+	Motion.settle_feet(source,target,settled,1.0)
+	check(Vector3(settled.ankles[0]).is_equal_approx(target.ankles[0]) and Vector3(settled.ankles[1]).is_equal_approx(target.ankles[1]),"Both feet settle at authored targets")
 	var muscles: Array=[0.0,0.0,0.0,0.0,0.0,0.0]
 	for kind in ["water","stretch","sit","talk_a","talk_b","argument","phone","warmup"]:
 		var clip: Dictionary=Bank.CLIPS[kind]
