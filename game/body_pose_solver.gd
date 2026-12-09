@@ -454,12 +454,15 @@ func solve_limb(origin: Vector3, goal: Vector3, pole: Vector3, l1: float, l2: fl
 			direction=previous_direction
 		else:
 			direction=direction.normalized()
-			if direction.dot(previous_direction)<0.0:
-				direction=-direction
-			var angle: float=previous_direction.angle_to(direction)
-			var max_angle: float=clampf(delta_time*18.0,0.06,0.60)
-			if angle>max_angle:
-				direction=previous_direction.slerp(direction,max_angle/angle)
+			# A bend pole is an oriented direction, not an unoriented plane.
+			# Negating the target would permanently trap an elbow on the
+			# wrong side. Rotate along the reachable circle towards it.
+			var sine: float=axis.dot(previous_direction.cross(direction))
+			var cosine: float=clampf(previous_direction.dot(direction),-1.0,1.0)
+			var angle: float=PI if absf(sine)<0.000001 and cosine<0.0 else atan2(sine,cosine)
+			var max_angle: float=clampf(delta_time*18.0,0.0,0.60)
+			if absf(angle)>max_angle:
+				direction=previous_direction.rotated(axis,clampf(angle,-max_angle,max_angle))
 	if direction.length_squared() < 0.000001:
 		var fallback: Vector3 = Vector3.RIGHT if absf(axis.x)<0.8 else Vector3.FORWARD
 		direction = fallback-axis*fallback.dot(axis)

@@ -1,6 +1,7 @@
 extends SceneTree
 const Athlete=preload("res://athlete.gd")
 const Motion=preload("res://exercise_motion.gd")
+const PoseSolver=preload("res://body_pose_solver.gd")
 const Remote=preload("res://remote_athlete.gd")
 const Balance=preload("res://training_balance.gd")
 var failures:=0
@@ -14,6 +15,7 @@ func check(ok: bool,msg: String) -> void:
 		if failures<=100:
 			push_error(msg)
 func _run() -> void:
+	check_bend_plane_convergence()
 	var a:=Athlete.new()
 	root.add_child(a)
 	var model=a.anatomical_model
@@ -126,6 +128,26 @@ func _run() -> void:
 	check(grip_motion.grip_tension>0.80,"Near-limit grip tightens smoothly")
 	print("Exercise motion: samples=",total," max contact=",max_contact," max hip step=",max_step," grip tension=",grip_motion.grip_tension," failures=",failures)
 	quit(0 if failures==0 else 1)
+
+# Exercise elbow history must converge to the authored pole even when
+# the prior bend is exactly opposite. This reproduces a stuck turnover.
+func check_bend_plane_convergence() -> void:
+	var solver:=PoseSolver.new()
+	var goal:=Vector3(0,0.35,0)
+	var wanted:=Vector3.RIGHT
+	for hz in [30,60,120]:
+		var delta: float=1.0/float(hz)
+		var previous:=Vector3.LEFT
+		for frame in range(hz):
+			var points: PackedVector3Array=solver.solve_limb(Vector3.ZERO,goal,wanted,0.26,0.27,previous,delta)
+			var projected: Vector3=points[0]-Vector3.UP*points[0].y
+			var bend: Vector3=projected.normalized()
+			check(bend.is_finite(),"Bend direction is finite")
+			check(previous.angle_to(bend)<=18.0*delta+0.001,"Bend change remains rate limited")
+			check(absf(points[0].length()-0.26)<0.00001 and absf(points[0].distance_to(points[1])-0.27)<0.00001,"Bend smoothing preserves both bone lengths")
+			check(points[1].distance_to(goal)<0.00001,"Bend smoothing preserves the equipment anchor")
+			previous=bend
+		check(previous.dot(wanted)>0.999,"Opposite elbow pole converges at %d Hz"%hz)
 
 # Shared strength blend: no roster-specific variation and no contact drift.
 func check_dead_hang_grip(growth: Array) -> void:

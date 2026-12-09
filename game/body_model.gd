@@ -1038,7 +1038,10 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	job.palm_normals=palm_normals
 	job.finger_axes=finger_axes
 	job.previous_arm_rotations=[rig.get_bone_pose_rotation(2),rig.get_bone_pose_rotation(3),rig.get_bone_pose_rotation(8),rig.get_bone_pose_rotation(9)]
-	job.previous_bend_directions=[capture_bend_direction(2,3,4),capture_bend_direction(8,9,10),capture_bend_direction(5,6,7),capture_bend_direction(11,12,13)]
+	# Only muscle-up elbow turnover uses temporal bend history. Avoid six
+	# unnecessary global bone reads for legs on every actor and frame.
+	if exercise in [2,17,18,19]:
+		job.previous_bend_directions=[capture_bend_direction(2,3,4),capture_bend_direction(8,9,10),Vector3.ZERO,Vector3.ZERO]
 	job.external_load=external_load
 	job.dt=contraction_dt
 	job.pump=local_pump.duplicate()
