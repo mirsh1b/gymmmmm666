@@ -19,9 +19,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: godot-engine-comparison-${{ github.ref }}
-  cancel-in-progress: false
 jobs:
   compare:
     runs-on: ubuntu-latest
