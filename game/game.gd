@@ -777,7 +777,9 @@ func walk_blocked(candidate: Vector3) -> bool:
 			if not is_instance_valid(resident) or not resident.visible:
 				continue
 			var resident_position: Vector3=resident.position
-			if absf(candidate.y-resident_position.y)<0.75 and Vector2(candidate.x-resident_position.x,candidate.z-resident_position.z).length_squared()<0.58*0.58:
+			var candidate_distance:=Vector2(candidate.x-resident_position.x,candidate.z-resident_position.z).length_squared()
+			var current_distance:=Vector2(athlete.position.x-resident_position.x,athlete.position.z-resident_position.z).length_squared()
+			if absf(candidate.y-resident_position.y)<0.75 and candidate_distance<0.58*0.58 and candidate_distance>=current_distance:
 				blocked=true
 				break
 	if not blocked:
@@ -786,7 +788,9 @@ func walk_blocked(candidate: Vector3) -> bool:
 			if not is_instance_valid(remote) or not remote.visible:
 				continue
 			var remote_position: Vector3=remote.position
-			if absf(candidate.y-remote_position.y)<0.75 and Vector2(candidate.x-remote_position.x,candidate.z-remote_position.z).length_squared()<0.62*0.62:
+			var candidate_distance:=Vector2(candidate.x-remote_position.x,candidate.z-remote_position.z).length_squared()
+			var current_distance:=Vector2(athlete.position.x-remote_position.x,athlete.position.z-remote_position.z).length_squared()
+			if absf(candidate.y-remote_position.y)<0.75 and candidate_distance<0.62*0.62 and candidate_distance>=current_distance:
 				blocked=true
 				break
 	return blocked
