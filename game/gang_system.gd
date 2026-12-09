@@ -80,10 +80,14 @@ static func ensure_treasury(s: Dictionary) -> void:
 	var raw_revision: Variant=s.get("treasury_revision",0)
 	s.treasury_revision=clampi(int(raw_revision),0,1000000000) if (raw_revision is int or raw_revision is float) and is_finite(float(raw_revision)) else 0
 
-static func apply_treasury_data(s: Dictionary,data: Variant) -> void:
+static func apply_treasury_data(s: Dictionary,data: Variant,force_server: bool=false) -> void:
 	if not data is Dictionary: return
 	var revision: Variant=data.get("revision",-1)
-	if not (revision is int or revision is float) or not is_finite(float(revision)) or float(revision)<=float(s.get("treasury_revision",-1)): return
+	if not (revision is int or revision is float) or not is_finite(float(revision)): return
+	if force_server:
+		if float(revision)==float(s.get("treasury_revision",-1)): return
+	elif float(revision)<=float(s.get("treasury_revision",-1)):
+		return
 	var team_value: Variant=data.get("team",-1)
 	var balance: Variant=data.get("balance",0)
 	var bonus: Variant=data.get("influence_bonus",[])
@@ -114,7 +118,7 @@ static func state(crowd: Node) -> Dictionary:
 	var s:Dictionary=crowd.agents[0].gang_state
 	ensure_treasury(s)
 	if crowd.online and is_instance_valid(crowd.owner_game) and is_instance_valid(crowd.owner_game.online_connection):
-		apply_treasury_data(s,crowd.owner_game.online_connection.gang_treasury)
+		apply_treasury_data(s,crowd.owner_game.online_connection.gang_treasury,true)
 	if s.kind=="contest":
 		finish(s,"Старая встреча отменена после обновления.")
 		s.next=RETRY_DELAY
@@ -227,7 +231,7 @@ static func view(crowd: Node) -> Dictionary:
 		if not cp.is_empty():
 			var result: Dictionary=cp[0].get("gang_state",fresh()).duplicate(true)
 			ensure_treasury(result)
-			apply_treasury_data(result,crowd.owner_game.online_connection.gang_treasury)
+			apply_treasury_data(result,crowd.owner_game.online_connection.gang_treasury,true)
 			return result
 	return fresh()
 
