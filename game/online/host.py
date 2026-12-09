@@ -1321,9 +1321,10 @@ class World:
             changed=True
         if not pending:
             request=gang.get("request","")
-            team=gang.get("request_team",-1)
+            team_raw=gang.get("request_team",-1)
+            team=int(team_raw) if number(team_raw,0,1) and int(team_raw)==team_raw else -1
             members=gang.get("members",{})
-            has_member=any(isinstance(member,dict) and member.get("team")==team for member in members.values()) if isinstance(members,dict) else False
+            has_member=any(isinstance(member,dict) and int(member.get("team",-1))==team for member in members.values()) if isinstance(members,dict) and team in (0,1) else False
             if request in ("training","contest") and team in (0,1) and has_member:
                 pending={"id":secrets.token_hex(16),"kind":request,"team":team,"started":False,
                          "started_at":now,"zone":int(gang.get("zone",1))}
@@ -1411,7 +1412,8 @@ class World:
             gang=self.npc_checkpoint[0].get("gang_state",{}) if self.npc_checkpoint and isinstance(self.npc_checkpoint[0],dict) else {}
             members=gang.get("members",{}) if isinstance(gang,dict) else {}
             member=members.get(role,{}) if isinstance(members,dict) else {}
-            team=member.get("team",-1) if isinstance(member,dict) else -1
+            team_raw=member.get("team",-1) if isinstance(member,dict) else -1
+            team=int(team_raw) if number(team_raw,0,1) and int(team_raw)==team_raw else -1
             if role not in self.npc_members or team not in (0,1):
                 message="Сначала вступи в одну из банд."
             elif gang.get("leaders",["",""])[team]!=role:
