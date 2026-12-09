@@ -8,11 +8,13 @@ const WEIGHTS := [50.0, 75.0, 100.0, 115.0, 130.0]
 const LEVELS := [0.0, 0.5, 1.0, 1.3, 1.6]
 const VIEW_NAMES := ["СПЕРЕДИ", "СБОКУ", "СЗАДИ"]
 const VIEW_SLUGS := ["front", "side", "back"]
+# Deliberately pronounced test presets: lats, pecs, delts, biceps, triceps, core.
+# They are visual prototypes, not final balance values.
 const PROFILES := [
-	{"name": "АТЛЕТ", "ratio": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]},
-	{"name": "БОДИБИЛДЕР", "ratio": [1.10, 1.15, 1.20, 1.20, 1.10, 0.80]},
-	{"name": "СИЛОВИК", "ratio": [0.85, 0.90, 0.85, 0.80, 0.80, 1.40]},
-	{"name": "ШИРОКАЯ СПИНА", "ratio": [1.35, 0.85, 1.00, 0.85, 0.90, 0.85]}
+	{"name": "АТЛЕТ", "fat": 12.0, "ratio": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]},
+	{"name": "БОДИБИЛДЕР", "fat": 8.0, "ratio": [0.55, 1.35, 1.45, 1.40, 1.35, 0.50]},
+	{"name": "СИЛОВИК", "fat": 22.0, "ratio": [0.65, 1.15, 0.80, 0.70, 0.70, 1.45]},
+	{"name": "ШИРОКАЯ СПИНА", "fat": 12.0, "ratio": [1.45, 0.70, 0.95, 0.70, 0.75, 0.70]}
 ]
 var actor: Athlete
 var camera: Camera3D
@@ -39,8 +41,8 @@ func _normalized_profile(ratio: Array) -> Array:
 		result.append(clampf(float(ratio[i]) / maxf(weighted, 0.0001), 0.0, Balance.MAX_GROWTH))
 	return result
 
-func _set_growth(growth: Array) -> void:
-	actor.anatomical_model.set_physique({"tone": 3, "fat": 12.0}, growth)
+func _set_growth(growth: Array, fat: float = 12.0) -> void:
+	actor.anatomical_model.set_physique({"tone": 3, "fat": fat}, growth)
 	actor.walk(0.0, 0.0, growth)
 	actor.anatomical_model.set_physiology([0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 0.0)
 	actor.anatomical_model.set_visual_pump(0.0)
@@ -105,9 +107,10 @@ func _render_profile_sheets() -> void:
 			var profile: Dictionary = PROFILES[i]
 			var growth := _normalized_profile(profile["ratio"])
 			var mass := Balance.body_mass(growth)
+			var fat := float(profile["fat"])
 			_check(absf(mass - 100.0) < 0.02, "100 kg archetype mapping mismatch: " + str(profile["name"]))
-			await _set_growth(growth)
-			var frame := await _capture("100 КГ · " + str(profile["name"]) + " · " + VIEW_NAMES[view])
+			await _set_growth(growth, fat)
+			var frame := await _capture("100 КГ · " + str(profile["name"]) + " · ЖИР " + str(int(fat)) + "% · " + VIEW_NAMES[view])
 			_place(sheet, frame, i)
 		_save_sheet(sheet, "physique_profiles_" + VIEW_SLUGS[view] + ".png")
 
@@ -128,20 +131,20 @@ func _run() -> void:
 	environment.background_color = Color("#252a31")
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("#dce4ef")
-	environment.ambient_light_energy = 0.46
+	environment.ambient_light_energy = 0.30
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	world.environment = environment
 	stage.add_child(world)
 
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-34.0, -36.0, 0.0)
-	key.light_energy = 1.55
+	key.light_energy = 1.18
 	key.light_color = Color("#fff0df")
 	key.shadow_enabled = true
 	stage.add_child(key)
 	var rim := DirectionalLight3D.new()
 	rim.rotation_degrees = Vector3(-22.0, 142.0, 0.0)
-	rim.light_energy = 0.78
+	rim.light_energy = 0.52
 	rim.light_color = Color("#c4dcff")
 	stage.add_child(rim)
 
