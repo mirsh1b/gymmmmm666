@@ -268,6 +268,7 @@ var social_visual_kind := ""
 var social_emote_key := ""
 var social_emote_clock := 0.0
 var social_emote_left := 0.0
+var social_emote_serial:=0
 var social_collision_fall := -1.0
 var social_collision_direction := Vector3.ZERO
 var social_collision_heavy := false
@@ -295,6 +296,7 @@ func set_social(data: Dictionary,show_actor: bool=true) -> void:
 	if emote_key!=social_emote_key or emote_restarted:
 		social_emote_key=emote_key
 		social_emote_clock=0.0
+		social_emote_serial+=1
 	elif not emote_key.is_empty():
 		var emote_goal:=2.2-emote_left
 		social_emote_clock=emote_goal if local_npc else maxf(social_emote_clock,lerpf(social_emote_clock,emote_goal,0.35))
@@ -389,7 +391,7 @@ func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 		social_gesture_clock=0.0
 		social_speech_blend=0.0
 		return false
-	var visual_key:=kind+":"+social_emote_key
+	var visual_key:=kind+":"+social_emote_key+":"+str(social_emote_serial)
 	if social_visual_kind!=visual_key or actor.motion_mode!=-9:
 		social_source=actor.last_pose.duplicate(true)
 		social_visual_kind=visual_key
