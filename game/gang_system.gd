@@ -307,8 +307,6 @@ static func treasury_description(s: Dictionary,team_id: int,role: String) -> Str
 static func description(s: Dictionary,ps: Array,role: String,id: int) -> String:
 	if s.is_empty(): s=fresh()
 	ensure_treasury(s)
-static func description(s: Dictionary,ps: Array,role: String,id: int) -> String:
-	if s.is_empty(): s=fresh()
 	var lines:=PackedStringArray()
 	var m:=member(s,role)
 	var r:=rank(s,role)
