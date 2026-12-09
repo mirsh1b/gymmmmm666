@@ -75,8 +75,8 @@ def prepare_install_root(root: Path) -> Path:
     root = Path(root).resolve()
     try:
         root.mkdir(parents=True, exist_ok=True)
-        probe = root / ".dvor-write-test"
-        with probe.open("wb") as stream:
+        with tempfile.NamedTemporaryFile(prefix=".dvor-write-test-", dir=root, delete=False) as stream:
+            probe = Path(stream.name)
             stream.write(b"ok")
         probe.unlink(missing_ok=True)
         return root
@@ -85,8 +85,8 @@ def prepare_install_root(root: Path) -> Path:
             raise
         fallback = (Path.home() / "Games" / "DVOR").resolve()
         fallback.mkdir(parents=True, exist_ok=True)
-        probe = fallback / ".dvor-write-test"
-        with probe.open("wb") as stream:
+        with tempfile.NamedTemporaryFile(prefix=".dvor-write-test-", dir=fallback, delete=False) as stream:
+            probe = Path(stream.name)
             stream.write(b"ok")
         probe.unlink(missing_ok=True)
         return fallback
@@ -627,7 +627,9 @@ class Launcher:
                 download_file(self.update_tag, helper_item, helper)
             command = updater_command(helper, self.root_dir, os.getpid(), self.update_tag,
                                       install=self.install_mode)
-            return subprocess.Popen(command, cwd=str(self.root_dir), close_fds=True)
+            return subprocess.Popen(
+                command, cwd=str(self.root_dir), close_fds=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
         self.async_job(prepare_and_start, self.update_started)
 
