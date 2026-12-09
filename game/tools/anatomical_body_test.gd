@@ -15,12 +15,19 @@ func torso_section(model: Body) -> Vector2:
 	var vertices: PackedVector3Array=model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	var lo:=Vector2(INF,INF)
 	var hi:=Vector2(-INF,-INF)
-	for i in range(vertices.size()):
-		# Subdivision appends hero vertices beyond the source array. Measure
-		# each refined rest-space vertex directly instead of indexing the
-		# original MakeHuman vertex buffer with the expanded mesh index.
+	# Subdivision keeps the original vertices first. Use their actual skin
+	# weights to isolate the torso and avoid clipping its outer chest contour
+	# with a fixed X limit or accidentally measuring the upper arms.
+	var source_count:=mini(vertices.size(),model.base_vertices.size())
+	for i in range(source_count):
+		var torso_weight:=0.0
+		for j in range(4):
+			if model.bone_indices[i*4+j]==0:
+				torso_weight+=model.bone_weights[i*4+j]
+		if torso_weight<0.30:
+			continue
 		var p: Vector3=vertices[i]
-		if p.y<1.20 or p.y>1.36 or absf(p.x)>0.24:
+		if p.y<1.20 or p.y>1.36:
 			continue
 		var point:=Vector2(p.x,p.z)
 		lo=lo.min(point)
