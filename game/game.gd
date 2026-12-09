@@ -658,7 +658,20 @@ func update_racks() -> void:
 				yard.set_rack_stack(row,online_connection.rack_stacks[row])
 	if local_rack>=0:
 		yard.set_rack_stack(local_rack,bench_stack)
-	yard.update_bench_racks(occupied)
+	# Reservations and rendered bar attachment are different: reserve a
+	# rack during entry/exit, but keep its rod visible until it is in hands.
+	var carried: Array=occupied.duplicate()
+	if mounted and exercise==Balance.SQUAT and station_id>=9:
+		if not athlete.bar.visible or smoothstep(0.0,1.0,mount_blend)<Athlete.SQUAT_BAR_CONTACT:
+			carried.erase(station_id)
+	for id in remote_players:
+		var remote=remote_players[id]
+		if not is_instance_valid(remote) or remote.snapshot.size()!=19 or int(remote.snapshot[5])!=Balance.SQUAT:
+			continue
+		var sid: int=Stations.remote_station(remote.snapshot)
+		if sid>=9 and not remote.actor.bar.visible:
+			carried.erase(sid)
+	yard.update_bench_racks(occupied,carried)
 
 func nearby_station_hint(id: int) -> String:
 	var name_value: String = "Турник" if Stations.station_type(id) == 0 else str(NAMES[Stations.station_type(id)])
@@ -727,7 +740,10 @@ func toggle_mount() -> void:
 	if record_book.visible or death_time > 0.0 or slip_time > 0.0:
 		return
 	if mounted:
+		var last_height: float=height
 		finish_set()
+		if exercise==Balance.SQUAT:
+			height=last_height
 		dismounting=true
 		dismount_elapsed=0.0
 		dismount_start_blend=clampf(mount_blend,0.0,1.0)
@@ -784,14 +800,14 @@ func dismount_step(dt: float) -> void:
 	# has actually released the apparatus. Movement and pose share one short arc.
 	dismount_elapsed=minf(EQUIPMENT_DISMOUNT_DURATION,dismount_elapsed+clampf(dt,0.0,0.10))
 	var progress:=clampf(dismount_elapsed/EQUIPMENT_DISMOUNT_DURATION,0.0,1.0)
-	var move:=smoothstep(0.0,1.0,progress)
+	var move:=smoothstep(0.24,1.0,progress) if exercise==Balance.SQUAT else smoothstep(0.0,1.0,progress)
 	mount_blend=dismount_start_blend*(1.0-progress)
 	athlete.position=dismount_from.lerp(dismount_to,move)
 	athlete.rotation.y=lerp_angle(dismount_yaw,0.0,move)
 	var pose_ex:=0 if exercise in [7,8,9] else exercise
 	var pose_height:=height*0.40 if exercise in [7,8] else (0.0 if exercise==9 else height)
 	athlete.pose(pose_ex,pose_height,sway,form,mass,growth,grip,bench_failed,smoothstep(0.0,1.0,mount_blend),dt,exercise,visual_strength_ratio())
-	yard.target=athlete.position+Vector3(0,0.95 if exercise in [1,6,14,15,16] else 1.65,0)
+	yard.target=athlete.position+Vector3(0,1.10 if exercise==Balance.SQUAT else (0.95 if exercise in [1,6,14,15,16] else 1.65),0)
 	if progress>=1.0:
 		athlete.position=dismount_to
 		athlete.rotation=Vector3.ZERO
@@ -1356,8 +1372,9 @@ func _physics_process(delta: float) -> void:
 				courtyard_audio.play_at("plate_clink", athlete.position + Vector3(0,0.8,0), -14.0)
 		var blend := smoothstep(0.0, 1.0, mount_blend)
 		var destination: Vector3 = floor_position if station == 1 else Stations.center(station_id)
-		athlete.position = mount_from.lerp(destination, blend)
-		yard.target = athlete.position + Vector3(0, 0.95 if exercise in [1,6,14,15,16] else 1.65, 0)
+		var approach: float=smoothstep(0.0,0.76,mount_blend) if exercise==Balance.SQUAT else blend
+		athlete.position = mount_from.lerp(destination,approach)
+		yard.target = athlete.position + Vector3(0,1.10 if exercise==Balance.SQUAT else (0.95 if exercise in [1,6,14,15,16] else 1.65),0)
 		if mount_blend >= 1.0:
 			courtyard_audio.exert(delta, athlete.position + Vector3(0,1.55,0), effort and not failed, max_fatigue())
 			var gripping: bool=uses_grip() and not (exercise in [7,8] and trick_phase==1)
@@ -4237,7 +4254,7 @@ func update_npc_features(dt: float) -> void:
 			var actor_position: Vector3=npc_crowd.actors[watch_id].position
 			var ex := int(s[5])
 			yard.set_camera_context(int(s[4])==1,ex)
-			yard.target=actor_position+Vector3(0,0.95 if ex in [1,6,14,15,16] and int(s[4])==1 else 1.45,0)
+			yard.target=actor_position+Vector3(0,1.10 if ex==Balance.SQUAT and int(s[4])==1 else (0.95 if ex in [1,6,14,15,16] and int(s[4])==1 else 1.45),0)
 	duel_ui_clock+=dt
 	if duel_ui_clock<0.12:
 		return

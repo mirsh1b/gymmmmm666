@@ -1628,6 +1628,8 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 
 # Anatomical back squat: fixed shoe contacts, a linked knee/hip trajectory
 # and a bar carried by the shoulder line. Phase is shared with remote actors.
+const SQUAT_BAR_CONTACT: float=0.88
+
 func pose_squat(height: float,mass: float,muscles: Array,mount: float,dt: float,ratio: float,failed: bool) -> void:
 	var p: float=clampf(height,0.0,1.0)
 	var contact: float=clampf(mount,0.0,1.0)
@@ -1684,10 +1686,17 @@ func pose_squat(height: float,mass: float,muscles: Array,mount: float,dt: float,
 	var grip_width: float=clampf(maxf(0.51,shoulder_width+0.28),0.51,0.63)
 	var target: Dictionary={"hip":hip,"shoulder":shoulder,"head":head,"knees":[Vector3(-knee_width,knee_y,knee_z),Vector3(knee_width,knee_y,knee_z)],"ankles":[Vector3(-stance,ankle_y,0),Vector3(stance,ankle_y,0)],"hands":[bar_center+Vector3(-grip_width,0,0),bar_center+Vector3(grip_width,0,0)],"pitch":[0.0,0.0],"twist":0.0,"gait":{"exercise_phase":p,"exercise_speed":exercise_motion.speed,"exercise_strain":exercise_motion.strain_blend,"foot_yaws":[-0.12,0.12]}}
 	if contact<1.0:
+		var grip_target: Array=target.hands.duplicate()
 		target=blend_targets(mount_source,target,contact)
+		# Reach the bar before carrying it. Do not spawn a loaded rod at
+		# waist height during entry or drag it along the exit walkway.
+		if not mount_source.is_empty():
+			var grip_blend: float=smoothstep(0.12,SQUAT_BAR_CONTACT,contact)
+			for i in range(2):
+				target.hands[i]=Vector3(mount_source.hands[i]).lerp(Vector3(grip_target[i]),grip_blend)
 	draw_targets(target,muscles,Balance.SQUAT,0,contact)
 	var center: Vector3=(Vector3(target.hands[0])+Vector3(target.hands[1]))*0.5
-	show_weights(Balance.SQUAT if contact>=0.20 else -1,mass,Vector3(target.hip),center,failed)
+	show_weights(Balance.SQUAT if contact>=SQUAT_BAR_CONTACT else -1,mass,Vector3(target.hip),center,failed)
 
 func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, ex: int, grip: int, contact: float = 1.0, foot_pitch: Array = [0.0,0.0], twist: float = 0.0, gait: Dictionary = {}) -> void:
 	last_pose = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":foot_pitch,"twist":twist,"gait":gait}

@@ -255,8 +255,8 @@ func _update_camera(blend: float) -> void:
 		desired_fov = 46.0
 	elif camera_mode == 2 or (camera_mode == 0 and camera_mounted and camera_time >= manual_until):
 		# Side/three-quarter views expose full range of motion and the bar.
-		desired_yaw = PI * 0.5 if camera_mode == 2 else (1.25 if camera_exercise in [1,3,4,6,10,11,12,13,14,15,16] else 0.93)
-		desired_pitch = 0.13 if camera_exercise in [1,6,14,15,16] else 0.20
+		desired_yaw = PI*0.5 if camera_mode==2 else (2.45 if camera_exercise==22 else (1.25 if camera_exercise in [1,3,4,6,10,11,12,13,14,15,16] else 0.93))
+		desired_pitch = 0.13 if camera_exercise in [1,6,14,15,16,22] else 0.20
 		desired_zoom = zoom
 		desired_fov = clampf(camera_fov-3.0,46.0,72.0)
 	var snap := locker_view != previous_locker
@@ -325,7 +325,7 @@ func build_squat_rack(p: Vector3,index: int) -> void:
 	box_at(p+Vector3(0,2.12,0.82),Vector3(1.82,0.12,0.12),steel)
 	var bar_node:=Node3D.new()
 	add_child(bar_node)
-	bar_node.position=p+Vector3(0,1.47,0.15)
+	bar_node.position=p+Vector3(0,1.42,0.025)
 	var rod:=MeshInstance3D.new()
 	var mesh:=CylinderMesh.new()
 	mesh.top_radius=0.014
@@ -360,9 +360,12 @@ func set_rack_stack(row: int,stack: Array) -> void:
 func set_bench_active(value: bool) -> void:
 	rack_bar.visible = not value
 
-func update_bench_racks(occupied: Array) -> void:
+func update_bench_racks(occupied: Array,squat_carried: Variant=null) -> void:
+	var attached: Array=occupied if squat_carried==null else squat_carried
 	for row in range(squat_bars.size()):
-		squat_bars[row].visible=not occupied.has(9+row)
+		var visible_now: bool=not attached.has(9+row)
+		if squat_bars[row].visible!=visible_now:
+			squat_bars[row].visible=visible_now
 	for row in range(rack_bars.size()):
 		var visible_now: bool=not occupied.has(2+row*3)
 		if rack_bars[row].visible!=visible_now:

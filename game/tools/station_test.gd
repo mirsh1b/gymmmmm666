@@ -24,6 +24,15 @@ func _run() -> void:
 		g.toggle_mount()
 		check(g.mounted and g.station_id == id, "Mount exact apparatus")
 		check(g.station == Layout.station_type(id), "Correct exercise family")
+		if g.station==Balance.SQUAT:
+			check(g.yard.squat_bars[id-9].visible,"Reserved rack retains bar before pickup")
+			g.athlete.pose(Balance.SQUAT,1.0,0.0,1.0,20.0,g.growth,0,false,0.3)
+			check(not g.athlete.bar.visible,"No floating bar on early mount")
+			g.mount_blend=1.0
+			g.athlete.position=pos
+			g.athlete.pose(Balance.SQUAT,1.0,0.0,1.0,20.0,g.growth)
+			g.update_racks()
+			check(g.athlete.bar.visible and not g.yard.squat_bars[id-9].visible,"Exactly one bar after pickup")
 		if g.station == 6:
 			var row := Layout.rack_index(id)
 			check(not g.yard.rack_bars[row].visible, "Only mounted rack is hidden")

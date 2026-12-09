@@ -158,14 +158,21 @@ func _run() -> void:
 			check(landed==0 or not g.combat.enemy.can_finish(),"One successful sequence per knockdown")
 			# Reset the fixture for the existing standing KO regression.
 			g.combat.player.configure({})
-			g.combat.opponent.remove_meta("combat_ragdoll")
+			# The preceding finisher turns and moves both actors. Reset BOTH
+			# bodies and facing directions before this independent standing KO.
+			for actor in [g.athlete,g.combat.opponent]:
+				if actor.has_meta("combat_ragdoll"):
+					actor.remove_meta("combat_ragdoll")
 			g.combat.enemy.configure({})
 			g.combat.result=""
 			g.combat.result_clock=0.0
 			g.combat.fight_audio.reset_round()
-			g.combat.opponent.walk(0.0,0.0,g.combat.enemy_profile.growth)
 			g.combat.opponent.position = g.combat.center+Vector3(0.39,0,0)
 			g.athlete.position = g.combat.center+Vector3(-0.39,0,0)
+			g.athlete.rotation.y=-PI*0.5
+			g.combat.opponent.rotation.y=PI*0.5
+			g.athlete.walk(0.0,0.0,g.growth)
+			g.combat.opponent.walk(0.0,0.0,g.combat.enemy_profile.growth)
 			g.combat.enemy.health = 1.0
 			check(strike(g,Fighter.HEAVY),"Actual fist makes contact")
 			check(g.combat.effects.droplets.size()>0,"KO contact creates bounded cosmetic droplets")
