@@ -656,7 +656,11 @@ func commit_result(outcome: String, method: String) -> void:
 		if not update.awards.is_empty():
 			note += " · Награда: "+str(update.awards.back())
 		var champion: bool=match_mode=="cup" and game.fight_league.tournament.status=="champion"
-		var cash: int=game.economy.award_bout(match_mode,outcome,method,int(update.delta),champion)
+		var bout_number: int=game.fight_league.wins+game.fight_league.losses+game.fight_league.draws
+		var event_id: String="official-bout:%d" % bout_number
+		var cash: int=game.economy.award_bout(match_mode,outcome,method,int(update.delta),champion,event_id)
+		if match_mode=="ranked" and outcome=="win":
+			cash+=game.economy.advance_contract("ranked",game.total_training)
 		if cash>0:
 			note += " · +%d ₽" % cash
 		if champion:

@@ -13,6 +13,7 @@ var walk_gait_direction: Vector2=Vector2(0.0,-1.0)
 const OnlineClient = preload("res://online_client.gd")
 const RemoteAthlete = preload("res://remote_athlete.gd")
 const NPCCrowd = preload("res://npc_crowd.gd")
+const GangSystem = preload("res://gang_system.gd")
 var npc_crowd: NPCCrowd
 const NPCDialogue = preload("res://npc_dialogue.gd")
 const NPCInvitation = preload("res://npc_invitation.gd")
@@ -61,7 +62,13 @@ const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Economy = preload("res://economy.gd")
 var economy := Economy.new()
 var wallet_label: Label
+var wallet_history_label: Label
+var contract_label: Label
+var recovery_water_button: Button
+var recovery_food_button: Button
 var recovery_shop_button: Button
+var duel_reward_pending := false
+var duel_reward_key := ""
 var wardrobe_wallet: Label
 const Progression = preload("res://progression.gd")
 const WorkoutPerformance = preload("res://performance.gd")
@@ -978,6 +985,7 @@ func _process(delta: float) -> void:
 		arena.tick(delta)
 		if is_instance_valid(party):
 			party.tick(delta)
+		update_economy_events()
 		update_player_invitation(delta,humans)
 		update_racks()
 		if not combat.active:
@@ -1601,9 +1609,17 @@ func finish_set() -> void:
 		if is_instance_valid(load_label):
 			load_label.text = "Последний подход · лимит: " + limiting
 		message = "Подход завершён. Прогресс сохранён." if reps > 0 or best_hold >= 2.0 else "Нет чистых повторов / удержания 2 с — только усталость."
-		var reward := economy.award_training(total_training,set_quality_units,exercise==9 or exercise in Balance.STATICS)
+		var is_hold_reward: bool=exercise==9 or exercise in Balance.STATICS
+		var reward := economy.award_training(total_training,set_quality_units,is_hold_reward)
+		if set_quality_units >= (8.0 if is_hold_reward else 3.0):
+			reward += economy.advance_contract("training",total_training)
+		var new_record: bool=set_record_before>=0.0 and set_record_after>set_record_before
+		if is_hold_reward:
+			new_record=new_record and set_record_after>=1.0 and floori(set_record_after*10.0)>floori(set_record_before*10.0)
 		if set_record_before>=0.0:
 			reward += economy.award_achievements(records)
+			if new_record:
+				reward += economy.advance_contract("record",total_training)
 		if reward>0:
 			message += " · +%d ₽" % reward
 		capture_progress(set_record_before>=0.0)
@@ -1658,29 +1674,51 @@ func rest() -> void:
 	save_game()
 	refresh_hud()
 
-func can_buy_recovery() -> bool:
-	return not mounted and not modal_ui_open() and not combat.active and watch_id<0 and death_time<=0.0 and slip_time<=0.0 and not npc_crowd.duel_active() and max_fatigue()>=30.0 and economy.balance>=Economy.RECOVERY_PRICE
+func can_buy_recovery(kind: String = "massage") -> bool:
+	var price: int=Economy.recovery_price(kind)
+	if price<0 or not is_instance_valid(combat) or not is_instance_valid(npc_crowd) or mounted or modal_ui_open() or combat.active or watch_id>=0 or death_time>0.0 or slip_time>0.0 or npc_crowd.duel_active() or economy.balance<price:
+		return false
+	match kind:
+		"drink":
+			return maxf(grip_fatigue,power_fatigue)>=20.0
+		"meal":
+			return max_fatigue()>=20.0
+		"massage":
+			return max_fatigue()>=30.0
+	return false
 
-func buy_recovery() -> void:
-	if not can_buy_recovery():
+func buy_recovery(kind: String = "massage") -> void:
+	if not can_buy_recovery(kind):
 		return
+	var price: int=Economy.recovery_price(kind)
+	var points: float=Economy.recovery_points(kind)
 	var before := economy.snapshot()
 	var old_fatigue := fatigue.duplicate()
 	var old_grip := grip_fatigue
 	var old_power := power_fatigue
-	if not economy.spend(Economy.RECOVERY_PRICE):
+	if not economy.spend(price,Economy.recovery_name(kind)):
 		return
-	for i in range(6):
-		fatigue[i]=maxf(0.0,float(fatigue[i])-Economy.RECOVERY_POINTS)
-	grip_fatigue=maxf(0.0,grip_fatigue-Economy.RECOVERY_POINTS)
-	power_fatigue=maxf(0.0,power_fatigue-Economy.RECOVERY_POINTS)
+	match kind:
+		"drink":
+			grip_fatigue=maxf(0.0,grip_fatigue-points)
+			power_fatigue=maxf(0.0,power_fatigue-points)
+		"meal":
+			for i in range(6):
+				fatigue[i]=maxf(0.0,float(fatigue[i])-points)
+			grip_fatigue=maxf(0.0,grip_fatigue-points*0.60)
+			power_fatigue=maxf(0.0,power_fatigue-points*0.60)
+		"massage":
+			for i in range(6):
+				fatigue[i]=maxf(0.0,float(fatigue[i])-points)
+			grip_fatigue=maxf(0.0,grip_fatigue-points)
+			power_fatigue=maxf(0.0,power_fatigue-points)
 	if not save_game():
 		economy.restore(before,records,outfit,total_training)
 		fatigue=old_fatigue
 		grip_fatigue=old_grip
 		power_fatigue=old_power
 	else:
-		message="Спортивное восстановление · −%d ₽" % Economy.RECOVERY_PRICE
+		message="%s · −%d ₽" % [Economy.recovery_name(kind),price]
 	refresh_hud()
 
 func choose(index: int) -> void:
@@ -2553,8 +2591,12 @@ func build_hud() -> void:
 	free_controls = free_row
 	floor_button = button(free_row, "[F] Пол", start_floor)
 	rest_button = button(free_row, "Отдых", rest)
-	recovery_shop_button=button(free_row,"Восстановление · %d ₽" % Economy.RECOVERY_PRICE,buy_recovery)
-	recovery_shop_button.tooltip_text="Снижает усталость мышц, хвата и взрывной силы на 60 пунктов. Обычный отдых бесплатный."
+	recovery_water_button=button(free_row,"Вода · %d ₽" % Economy.DRINK_PRICE,buy_recovery.bind("drink"))
+	recovery_water_button.tooltip_text="−25 усталости хвата и взрывной силы. Не повышает характеристики."
+	recovery_food_button=button(free_row,"Питание · %d ₽" % Economy.MEAL_PRICE,buy_recovery.bind("meal"))
+	recovery_food_button.tooltip_text="−35 усталости мышц и −21 хвата / взрывной силы."
+	recovery_shop_button=button(free_row,"Массаж · %d ₽" % Economy.RECOVERY_PRICE,buy_recovery.bind("massage"))
+	recovery_shop_button.tooltip_text="−60 усталости мышц, хвата и взрывной силы. Обычный отдых бесплатный."
 	wardrobe_open_button = button(free_row,"Шкафчик [E]",open_wardrobe)
 	var book_button := button(free_row, "[J] Дневник", toggle_record_book)
 	button(free_row,"Арена [U]",open_league)
@@ -2571,7 +2613,11 @@ func build_hud() -> void:
 	var tool_content := panel(hud_top, Vector4.ZERO, Vector4.ZERO)
 	hud_tools = tool_content.get_parent() as Control
 	wallet_label=label(tool_content,"",14)
-	wallet_label.tooltip_text="Доход: чистые подходы, достижения, рейтинговые победы и кубки."
+	wallet_label.tooltip_text="Доход: тренировки, достижения, бои, поручения и командные события."
+	wallet_history_label=label(tool_content,"",11)
+	wallet_history_label.modulate=Color("#bdbdbd")
+	contract_label=label(tool_content,"",12)
+	contract_label.modulate=Color("#d2d2d2")
 	var visual_row := HFlowContainer.new()
 	hud_visual_row=visual_row
 	visual_row.add_theme_constant_override("h_separation",5)
@@ -2640,6 +2686,8 @@ func build_hud() -> void:
 	npc_dialogue.dialogue_closed.connect(end_player_conversation)
 	npc_dialogue.spoken.connect(func(id: int,line: String): npc_crowd.talk_action(id,"line",line))
 	npc_dialogue.gang_requested.connect(request_gang_action)
+	npc_dialogue.contract_requested.connect(request_npc_contract)
+	npc_dialogue.contract_cancel_requested.connect(cancel_npc_contract)
 	for modal in [npc_dialogue,record_book,visual_settings,wardrobe_panel,pause_panel]:
 		modal.visibility_changed.connect(sync_hud_visibility)
 	apply_hud_text_scale()
@@ -3119,10 +3167,23 @@ func refresh_hud() -> void:
 		sync_hud_visibility()
 		return
 	var compact: bool=mounted and active
+	if economy.expire_contract(total_training):
+		save_game()
 	if is_instance_valid(wallet_label):
 		wallet_label.text="КОШЕЛЁК · %d ₽" % economy.balance
+		wallet_label.tooltip_text=economy.history_text()
+	if is_instance_valid(wallet_history_label):
+		wallet_history_label.text=economy.history_text()
+	if is_instance_valid(contract_label):
+		contract_label.text=economy.contract_text()
+	if is_instance_valid(recovery_water_button):
+		recovery_water_button.visible=maxf(grip_fatigue,power_fatigue)>=20.0
+		recovery_water_button.disabled=not can_buy_recovery("drink")
+	if is_instance_valid(recovery_food_button):
+		recovery_food_button.visible=max_fatigue()>=20.0
+		recovery_food_button.disabled=not can_buy_recovery("meal")
 	if is_instance_valid(recovery_shop_button) and is_instance_valid(combat) and is_instance_valid(npc_crowd):
-		recovery_shop_button.disabled=not can_buy_recovery()
+		recovery_shop_button.disabled=not can_buy_recovery("massage")
 		recovery_shop_button.visible=max_fatigue()>=30.0
 	var record := float(records.get(record_key(), 0.0))
 	if exercise not in Balance.STATICS and exercise != 9:
@@ -3564,13 +3625,122 @@ func toggle_npc_watch() -> void:
 	if id>=0:
 		start_npc_watch(id)
 
+func request_npc_contract(id: int) -> void:
+	if mounted or not npc_crowd.can_converse(id,athlete.position,3.8):
+		return
+	var data: Dictionary=npc_crowd.conversation_data(id)
+	if data.is_empty():
+		return
+	var role: String=npc_crowd.role_key()
+	var gang_state: Dictionary=GangSystem.view(npc_crowd)
+	var has_gang: bool=int(GangSystem.member(gang_state,role).get("team",-1))>=0
+	var has_coop: bool=is_instance_valid(online_connection) and online_connection.ready_online and online_connection.party_supported
+	var reply: String=economy.offer_contract(id,Origins.display_name(data.profile,id),total_training,has_gang,has_coop)
+	npc_dialogue.response.text=reply
+	npc_dialogue.spoken.emit(id,reply.left(160))
+	save_game()
+
+func cancel_npc_contract(id: int) -> void:
+	if mounted or not npc_crowd.can_converse(id,athlete.position,3.8):
+		return
+	var reply: String="Поручение отменено без штрафа." if economy.cancel_contract() else "Сейчас у тебя нет активного поручения."
+	npc_dialogue.response.text=reply
+	npc_dialogue.spoken.emit(id,reply)
+	save_game()
+
 func request_gang_action(id: int,kind: String) -> void:
 	if mounted or not npc_crowd.can_converse(id,athlete.position,3.8):
 		return
+	if kind in ["gang_train","gang_contest"] and economy.pending_gang.is_empty():
+		var gang_state: Dictionary=GangSystem.view(npc_crowd)
+		var role: String=npc_crowd.role_key()
+		var member: Dictionary=GangSystem.member(gang_state,role)
+		var team: int=int(member.get("team",-1))
+		var npc_data: Dictionary=npc_crowd.conversation_data(id)
+		var npc_team: int=GangSystem.team(npc_data.get("profile",{})) if not npc_data.is_empty() else -1
+		var allowed: bool=team in [0,1] and team==npc_team and str(gang_state.get("kind","")).is_empty() and str(gang_state.get("request","")).is_empty()
+		if kind=="gang_contest":
+			allowed=allowed and GangSystem.rank(gang_state,role)>=2
+		if allowed and economy.begin_gang_request("training" if kind=="gang_train" else "contest",team,role,Time.get_unix_time_from_system()):
+			save_game()
 	npc_crowd.player_event(kind,athlete.position,id)
 	npc_dialogue.close_dialogue()
 	toast="Запрос отправлен. Ответ NPC и статус — в разговоре [G]."
 	toast_time=4.0
+
+func begin_street_duel_reward() -> void:
+	duel_reward_pending=true
+	duel_reward_key=economy.new_event_id("street-duel")
+
+func process_street_duel_reward() -> void:
+	if not duel_reward_pending or not is_instance_valid(npc_crowd):
+		return
+	var duel: Dictionary=npc_crowd.duel
+	var phase: String=str(duel.get("phase",""))
+	if phase=="done":
+		var outcome: String="draw" if is_equal_approx(float(duel.get("player_score",0.0)),float(duel.get("npc_score",0.0))) else ("win" if float(duel.get("player_score",0.0))>float(duel.get("npc_score",0.0)) else "loss")
+		if not bool(duel.get("shared",false)):
+			var cash: int=economy.award_street_duel(duel_reward_key,outcome,total_training)
+			var contract_cash: int=economy.advance_contract("duel",total_training) if outcome=="win" else 0
+			if cash+contract_cash>0:
+				toast="Победа в уличном вызове · +%d ₽" % (cash+contract_cash)
+				toast_time=3.0
+		duel_reward_pending=false
+		duel_reward_key=""
+		save_game()
+	elif phase=="cancelled" or duel.is_empty():
+		duel_reward_pending=false
+		duel_reward_key=""
+
+func process_gang_request_reward() -> void:
+	if economy.pending_gang.is_empty() or not is_instance_valid(npc_crowd):
+		return
+	var pending: Dictionary=economy.pending_gang.duplicate(true)
+	var state: Dictionary=GangSystem.view(npc_crowd)
+	if state.is_empty():
+		return
+	var team: int=int(pending.get("team",-1))
+	var kind: String=str(pending.get("kind",""))
+	if not bool(pending.get("seen",false)):
+		var request_match: bool=str(state.get("request",""))==kind and int(state.get("request_team",-1))==team
+		var event_match: bool=(kind=="training" and str(state.get("kind",""))=="training") or (kind=="contest" and str(state.get("kind","")) in ["gather","battle"] and int(state.get("request_team",-1))==team)
+		if request_match or event_match:
+			economy.mark_gang_seen()
+			save_game()
+		elif Time.get_unix_time_from_system()-float(pending.get("started_at",0.0))>30.0:
+			economy.clear_gang_request()
+			save_game()
+		return
+	if not str(state.get("kind","")).is_empty() or not str(state.get("request","")).is_empty() or float(state.get("left",0.0))<=0.0:
+		return
+	var line: String=str(state.get("line",""))
+	var amount := 0
+	var description := "Командное событие"
+	if line.contains("отмен") or line.contains("сорвал") or line.contains("прерван") or line.contains("без полного результата"):
+		amount=0
+	elif kind=="training" and line.begins_with("Командная тренировка · "):
+		amount=20
+		description="Командная тренировка"
+	elif kind=="contest":
+		description="Территориальный бой"
+		if team>=0 and team<GangSystem.TEAMS.size() and line.begins_with(GangSystem.TEAMS[team]+" выиграл командный бой"):
+			amount=65
+		elif line.begins_with("Ничья"):
+			amount=25
+		elif line.contains("выиграл командный бой"):
+			amount=15
+	if amount>0:
+		var cash: int=economy.complete_gang_request(amount,description)
+		var contract_cash: int=economy.advance_contract("gang",total_training)
+		if cash+contract_cash>0:
+			toast="Банда · %s · +%d ₽" % [description.to_lower(),cash+contract_cash]
+			toast_time=3.5
+	economy.clear_gang_request()
+	save_game()
+
+func update_economy_events() -> void:
+	process_street_duel_reward()
+	process_gang_request_reward()
 
 func player_can_receive_invitation() -> bool:
 	return session_ready and not returning_to_menu and not mounted and not combat.active and watch_id<0 and death_time<=0.0 and slip_time<=0.0 and not modal_ui_open() and not npc_crowd.duel_active() and not resting and preview_stage<0 and not scale_active and not locker_near() and absf(net_walk_speed)<0.25
@@ -3630,6 +3800,8 @@ func answer_player_invitation(accepted: bool) -> void:
 		toast=error
 		toast_time=3.0
 		return
+	if not bool(current.shared):
+		begin_street_duel_reward()
 	start_npc_watch(id)
 
 func request_npc_duel(id: int,ex: int,kg: float,shared: bool=false) -> void:
@@ -3639,6 +3811,8 @@ func request_npc_duel(id: int,ex: int,kg: float,shared: bool=false) -> void:
 	if not error.is_empty():
 		npc_dialogue.response.text=error
 		return
+	if not shared:
+		begin_street_duel_reward()
 	npc_dialogue.close_dialogue()
 	start_npc_watch(id)
 

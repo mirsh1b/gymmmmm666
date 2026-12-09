@@ -36,6 +36,7 @@ var requested_attack:=0
 var requested_target:=0
 var last_hits:=0
 var last_result: String=""
+var last_winner: int=-2
 var result_published:=false
 var cached_frame:Array=[]
 var cached_status:Array=[]
@@ -262,7 +263,7 @@ func start_selected()->void:
 	local_serial+=1
 	var participants:Array=[-1]
 	participants.append_array(ids)
-	var s:Dictionary={"kind":"party","owner":game.arena.role(),"members":["local"],"participants":participants,"ids":ids,"mode":mode,"split":west,"token":"local-party-%d"%local_serial,"frame":[],"event":0,"pulse":0,"winner":-2,"profiles":{}}
+	var s:Dictionary={"kind":"party","owner":game.arena.role(),"members":["local"],"participants":participants,"ids":ids,"mode":mode,"split":west,"token":game.economy.new_event_id("local-party"),"frame":[],"event":0,"pulse":0,"winner":-2,"profiles":{}}
 	game.arena.slots[slot]=s
 	enter_bout(slot,s)
 
@@ -311,6 +312,7 @@ func enter_bout(slot:int,s:Dictionary)->void:
 	requested_target=0
 	last_hits=0
 	last_result=""
+	last_winner=-2
 	result_published=false
 	cached_frame.clear()
 	cached_status.clear()
@@ -381,6 +383,14 @@ func request_exit()->void:
 		end_bout("Бой завершён.")
 
 func end_bout(result:String)->void:
+	var finished_token: String=token
+	var won: bool=result.begins_with("Победа команды!") or last_winner==0 or (battle!=null and battle.winner==0)
+	if won and not finished_token.is_empty():
+		var cash: int=game.economy.credit_once("party:"+finished_token,35,"Победа в кооперативе")
+		var contract_cash: int=game.economy.advance_contract("coop",game.total_training)
+		if cash+contract_cash>0:
+			result+=" · +%d ₽" % (cash+contract_cash)
+			game.save_game()
 	if battle!=null:
 		battle.dispose()
 		battle=null
@@ -415,6 +425,7 @@ func publish()->void:
 	var event:int=1 if battle.hits>last_hits else 0
 	if battle.winner!=-2 and not result_published:
 		event=3
+		last_winner=battle.winner
 		last_result=result_text(battle.winner)
 	last_hits=battle.hits
 	if online():
@@ -486,6 +497,7 @@ func render_status(s:Dictionary)->void:
 			target_name=fighter_name(target_id)
 		board_text.text+="\nВыносливость %d%% · Цель: %s"%[roundi(float(status[own_index][0])*100.0),target_name]
 	if winner!=-2:
+		last_winner=winner
 		last_result=result_text(winner)
 	if exit_pending:
 		board_text.text+="\nВыход из боя…"
