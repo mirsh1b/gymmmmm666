@@ -37,8 +37,8 @@ SNAPSHOT_BACKLOG_BYTES = 262_144
 SNAPSHOT_SEND_TIMEOUT = 1.5
 CONTROL_SEND_TIMEOUT = 15.0
 NPC_COUNT = 30
-STATION_CENTERS = ((0,0),(2.75,0),(-3.7,.6),(0,-8.5),(2.75,-8.5),(-3.7,-7.9),(0,-13),(2.75,-13),(-3.7,-12.4))
-STATION_TYPES = (0,5,6,0,5,6,0,5,6)
+STATION_CENTERS = ((0,0),(2.75,0),(-3.7,.6),(0,-8.5),(2.75,-8.5),(-3.7,-7.9),(0,-13),(2.75,-13),(-3.7,-12.4),(9.4,-7.5),(9.4,-11),(9.4,-14.5))
+STATION_TYPES = (0,5,6,0,5,6,0,5,6,22,22,22)
 ROLES = ("host", "guest")
 # Two authenticated game clients can field teams of up to five fighters each.
 PARTY_SIZES = {"1v2":(1,2),"2v2":(2,2),"2v3":(2,3),"3v3":(3,3),"3v4":(3,4),"4v4":(4,4),"4v5":(4,5),"5v5":(5,5)}
@@ -201,11 +201,11 @@ def valid_save(data: object) -> bool:
             return False
     if "mastery" in data:
         a = data["mastery"]
-        if not isinstance(a, list) or len(a) not in (10, 17, 20, 22) or not all(number(v, 0, 100) for v in a):
+        if not isinstance(a, list) or len(a) not in (10, 17, 20, 22, 23) or not all(number(v, 0, 100) for v in a):
             return False
-    for field, limit, width in (("progress_history", 180, 38), ("record_history", 300, 5)):
+    for field, limit, width in (("progress_history", 180, 39), ("record_history", 300, 5)):
         history = data.get(field, [])
-        if not isinstance(history, list) or len(history) > limit or not all(isinstance(row, list) and len(row) == width and all(number(v, 0, 1e9) for v in row) for row in history):
+        if not isinstance(history, list) or len(history) > limit or not all(isinstance(row, list) and (len(row) == width or field == "progress_history" and len(row) == width-1) and all(number(v, 0, 1e9) for v in row) for row in history):
             return False
     league = data.get("fight_league", {})
     if not isinstance(league, dict):
@@ -221,9 +221,9 @@ def valid_save(data: object) -> bool:
     if "face_damage" in data and not valid_face_damage(data["face_damage"]):
         return False
     details = data.get("record_details", {})
-    if not isinstance(details, dict) or len(details) > 22:
+    if not isinstance(details, dict) or len(details) > 23:
         return False
-    if not all(isinstance(k, str) and k.isdigit() and len(k) <= 2 and int(k) < 22 and isinstance(v, dict) and len(v) <= 11 and all(isinstance(field, str) and len(field) <= 20 and number(n, 0, 1e9) for field, n in v.items()) for k, v in details.items()):
+    if not all(isinstance(k, str) and k.isdigit() and len(k) <= 2 and int(k) < 23 and isinstance(v, dict) and len(v) <= 11 and all(isinstance(field, str) and len(field) <= 20 and number(n, 0, 1e9) for field, n in v.items()) for k, v in details.items()):
         return False
     records = data.get("records", {})
     return isinstance(records, dict) and len(records) <= 1500 and all(
@@ -259,7 +259,7 @@ def clean_state(s: object) -> list | None:
     if not isinstance(s, list) or len(s) != 19:
         return None
     bounds = {0: (-38, 38), 1: (-3, 5), 2: (-32, 60), 3: (-20, 20),
-              4: (0, 1), 5: (0, 21), 6: (0, 1), 7: (0, 1),
+              4: (0, 1), 5: (0, 22), 6: (0, 1), 7: (0, 1),
               8: (0, 1), 9: (0, 300), 10: (0, 2), 11: (0, 1),
               12: (0, 1), 14: (0, 100), 15: (-1, 1), 16: (0, 4),
               17: (0, 100000), 18: (0, 100000)}
@@ -294,7 +294,7 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
             if key in p and not number(p[key], 0, 100 if key == "power_fatigue" else 48 if key.startswith("recent") else 1e9):
                 return False
         mastery = p.get("mastery")
-        if mastery is not None and (not isinstance(mastery, list) or len(mastery) not in (17, 20, 22) or not all(number(v, 0, 100) for v in mastery)):
+        if mastery is not None and (not isinstance(mastery, list) or len(mastery) not in (17, 20, 22, 23) or not all(number(v, 0, 100) for v in mastery)):
             return False
         relations=p.get("relations",{})
         if not isinstance(relations,dict) or not set(relations).issubset({"solo","host","guest"}):
@@ -342,7 +342,7 @@ def station_for(state: list, requested: object = None) -> int:
     if state[4] != 1:
         return -1
     ex = int(state[5])
-    kind = 0 if ex in (0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21) else ex if ex in (5,6) else -1
+    kind = 0 if ex in (0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21) else ex if ex in (5,6,22) else -1
     if kind < 0:
         return -1
     if number(requested, 0, len(STATION_TYPES)-1) and int(requested) == requested:
@@ -395,7 +395,7 @@ def clean_public_profile(value: object) -> dict | None:
             return None
         result[key]=int(number_value) if key=="deaths" else float(number_value)
     mastery=value.get("mastery")
-    if not isinstance(mastery,list) or len(mastery) not in (17,20,22) or not all(number(v,0,100) for v in mastery):
+    if not isinstance(mastery,list) or len(mastery) not in (17,20,22,23) or not all(number(v,0,100) for v in mastery):
         return None
     result["mastery"]=[float(v) for v in mastery]
     return result
@@ -1842,7 +1842,7 @@ class World:
                         state=self.states.get(role)
                         fields=[data.get(k) for k in ("id","ex","kg","grip","value")]
                         now=time.monotonic()
-                        if now-last_social>=0.5 and event_kind in ("hello","record","fall","collision","gang_join","gang_leave","gang_lead","gang_train","gang_contest") and state and all(number(v,lo,hi) for v,(lo,hi) in zip(fields,((-1,NPC_COUNT-1),(0,21),(0,300),(0,2),(0,1e7)))) and all(int(fields[i])==fields[i] for i in (0,1,3)):
+                        if now-last_social>=0.5 and event_kind in ("hello","record","fall","collision","gang_join","gang_leave","gang_lead","gang_train","gang_contest") and state and all(number(v,lo,hi) for v,(lo,hi) in zip(fields,((-1,NPC_COUNT-1),(0,22),(0,300),(0,2),(0,1e7)))) and all(int(fields[i])==fields[i] for i in (0,1,3)):
                             last_social=now
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:

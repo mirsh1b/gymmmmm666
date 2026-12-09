@@ -110,6 +110,7 @@ const PlateLoad = preload("res://plate_load.gd")
 var bench_stack: Array = []
 var bench_stack_explicit := false
 var plate_signature := -1.0
+var plate_exercise := -1
 var hanging_signature := -1.0
 var vest: Node3D
 var vest_blocks: Array[MeshInstance3D] = []
@@ -1172,6 +1173,9 @@ func muscle_up_endpoint_y(width: float, z: float, above: bool, one_arm: bool, mu
 	return wrist.y+vertical*(1.0 if above else -1.0)
 
 func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0, visual_dt: float = 0.0, visual_kind: int = -1, strength_ratio: float = 1.65) -> void:
+	if exercise==Balance.SQUAT:
+		pose_squat(height,mass,muscles,mount,visual_dt,strength_ratio,failed)
+		return
 	exercise_motion.strength_ratio=ExerciseMotion.clean_ratio(strength_ratio)
 	if is_instance_valid(anatomical_model):
 		anatomical_model.contraction_dt=visual_dt if visual_dt>0.0 else 1.0/60.0
@@ -1622,6 +1626,66 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		vest.scale = Vector3(1.0 + float(muscles[0]) * 0.33, 1.0, 1.0 + float(muscles[1]) * 0.35)
 		vest.quaternion = Quaternion(Vector3.UP, (shoulder - hip).normalized())
 
+# Anatomical back squat: fixed shoe contacts, a linked knee/hip trajectory
+# and a bar carried by the shoulder line. Phase is shared with remote actors.
+func pose_squat(height: float,mass: float,muscles: Array,mount: float,dt: float,ratio: float,failed: bool) -> void:
+	var p: float=clampf(height,0.0,1.0)
+	var contact: float=clampf(mount,0.0,1.0)
+	if motion_mode!=Balance.SQUAT:
+		mount_source=last_pose.duplicate(true) if not last_pose.is_empty() else standing_targets()
+		exercise_motion.reset(Balance.SQUAT,p)
+		pose_clock=0.0
+	elif contact<last_mount and last_mount>=0.999:
+		mount_source=standing_targets()
+	motion_mode=Balance.SQUAT
+	last_grip=0
+	last_mount=contact
+	gait_history=false
+	return_source.clear()
+	switch_source.clear()
+	exercise_motion.strength_ratio=ExerciseMotion.clean_ratio(ratio)
+	exercise_motion.step(Balance.SQUAT,p,dt,1.0,0.0,mass,contact,failed)
+	pose_clock+=maxf(0.0,dt)
+	var thigh: float=0.435
+	var shin: float=0.444
+	var ankle_y: float=0.085
+	var hip_width: float=0.112
+	var shoulder_width: float=0.192
+	var torso_length: float=0.475486
+	if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+		anatomical_model.update_growth(muscles)
+		anatomical_model.contraction_dt=dt if dt>0.0 else 1.0/60.0
+		anatomical_model.external_load=clampf(mass/150.0+0.25,0.0,1.0)
+		thigh=anatomical_model.bone_length(5)
+		shin=anatomical_model.bone_length(6)
+		ankle_y=anatomical_model.rest_a[7].y
+		hip_width=absf(anatomical_model.rest_a[5].x)
+		shoulder_width=absf(anatomical_model.rest_a[2].x)
+		torso_length=anatomical_model.bone_length(0)
+	var depth: float=1.0-smoothstep(0.0,1.0,p)
+	var knee_angle: float=lerpf(0.09,0.48,depth)
+	var thigh_angle: float=lerpf(0.10,1.52,depth)
+	var stance: float=hip_width+0.055
+	var knee_width: float=hip_width+lerpf(0.038,0.084,depth)
+	var shin_plane: float=sqrt(maxf(0.001,shin*shin-pow(knee_width-stance,2.0)))
+	var thigh_plane: float=sqrt(maxf(0.001,thigh*thigh-pow(knee_width-hip_width,2.0)))
+	var knee_y: float=ankle_y+shin_plane*cos(knee_angle)
+	var knee_z: float=-shin_plane*sin(knee_angle)
+	var hip:=Vector3(0,knee_y+thigh_plane*cos(thigh_angle),knee_z+thigh_plane*sin(thigh_angle))
+	var lean: float=lerpf(0.06,0.40,depth)
+	var up:=Vector3(0,cos(lean),-sin(lean))
+	var shoulder: Vector3=hip+up*torso_length
+	var head: Vector3=shoulder+Vector3(0,0.275,-0.020-depth*0.035)
+	var back:=Vector3(0,sin(lean),cos(lean))
+	var bar_center: Vector3=shoulder-up*0.035+back*0.105
+	var grip_width: float=maxf(0.31,shoulder_width+0.115)
+	var target: Dictionary={"hip":hip,"shoulder":shoulder,"head":head,"knees":[Vector3(-knee_width,knee_y,knee_z),Vector3(knee_width,knee_y,knee_z)],"ankles":[Vector3(-stance,ankle_y,0),Vector3(stance,ankle_y,0)],"hands":[bar_center+Vector3(-grip_width,0,0),bar_center+Vector3(grip_width,0,0)],"pitch":[0.0,0.0],"twist":0.0}
+	if contact<1.0:
+		target=blend_targets(mount_source,target,contact)
+	draw_targets(target,muscles,Balance.SQUAT,0,contact)
+	var center: Vector3=(Vector3(target.hands[0])+Vector3(target.hands[1]))*0.5
+	show_weights(Balance.SQUAT if contact>=0.20 else -1,mass,Vector3(target.hip),center,failed)
+
 func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, ex: int, grip: int, contact: float = 1.0, foot_pitch: Array = [0.0,0.0], twist: float = 0.0, gait: Dictionary = {}) -> void:
 	last_pose = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":foot_pitch,"twist":twist,"gait":gait}
 	if is_instance_valid(anatomical_model) and anatomical_model.loaded:
@@ -1704,8 +1768,8 @@ func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ank
 		joint("foot" + suffix, a + Vector3(0, -0.025, -0.055), Vector3(0.12, 0.11, 0.235))
 
 func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: bool) -> void:
-	bar.visible = ex == 6
-	hanging.visible = ex >= 0 and ex != 6 and ex != 1 and mass > 0.0
+	bar.visible = ex in [6,Balance.SQUAT]
+	hanging.visible = ex >= 0 and ex not in [6,1,Balance.SQUAT] and mass > 0.0
 	vest.visible = ex == 1 and mass > 0.0
 	if vest.visible and mass!=vest_signature:
 		vest_signature = mass
@@ -1720,9 +1784,13 @@ func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: boo
 		bar.position = hand
 		# Both hand targets are on this same horizontal bar axis.
 		bar.rotation_degrees.z = 0.0
-		if absf(plate_signature - mass) > 0.01:
+		if absf(plate_signature - mass) > 0.01 or plate_exercise!=ex:
 			plate_signature = mass
-			layout_plates(mass)
+			plate_exercise=ex
+			if ex==Balance.SQUAT:
+				PlateLoad.layout(plates,PlateLoad.for_weight(mass))
+			else:
+				layout_plates(mass)
 		weight_label.position = hand + Vector3(0, 0.26, 0)
 		weight_label.text = "%.1f кг" % mass
 	elif hanging.visible:

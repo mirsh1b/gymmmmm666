@@ -60,7 +60,8 @@ static func dose_decay(current: float, dt: float) -> float:
 	return maxf(0.0, current - dt * 0.075)
 
 # Stable IDs preserve old saves and multiplayer.
-const EXERCISE_COUNT = 22
+const SQUAT = 22
+const EXERCISE_COUNT = 23
 const MUSCLE_UPS = [17, 18, 2, 19]
 const FRONT_VARIANTS = [10, 11, 12, 13, 4]
 const FLOOR_STATICS = [14, 15, 16]
@@ -95,7 +96,7 @@ static func max_weight(exercise: int) -> float:
 	match exercise:
 		0, 2, 5: return 80.0
 		1, 3, 4: return 50.0
-		6: return 300.0
+		6, SQUAT: return 300.0
 		_: return 0.0
 
 static func exercise_weights(exercise: int, grip: int, transitioned: bool) -> Array:
@@ -116,6 +117,7 @@ static func exercise_weights(exercise: int, grip: int, transitioned: bool) -> Ar
 			return [0.10,0.55,0.48,0.12,0.98,0.45] if transitioned else [1.0,0.04,0.45,0.88,0.06,0.75]
 		19:
 			return [0.20,0.70,0.85,0.30,1.0,0.80] if transitioned else [1.0,0.08,0.75,1.0,0.10,0.85]
+		SQUAT: return [0.25,0.0,0.12,0.0,0.0,1.0]
 		20: return [0.85,0.20,1.0,0.50,0.80,1.0]
 		21: return [1.0,0.05,0.70,0.88,0.10,1.0]
 		3: return [0.18, 0.01, 0.22, 0.08, 0.01, 1.0]
@@ -140,6 +142,7 @@ static func exercise_demand(exercise: int, mass: float, body: float, transitione
 		4: required = 67.0
 		5: required = 27.0
 		6: return mass
+		SQUAT: return mass+body*0.25
 		7: required = 48.0
 		8: required = 65.0
 		9: required = 33.0
@@ -222,3 +225,10 @@ static func muscle_up_press_speed_cap(exercise: int) -> float:
 		18: return 0.86
 		19: return 0.62
 		_: return 0.78
+
+# Squat readiness is primarily determined by actual lower-body development.
+static func squat_capacity(groups: Array,core_strength: float,tired: float) -> float:
+	var legs: float=0.0
+	if groups.size()==16:
+		legs=0.45*float(groups[6])+0.27*float(groups[5])+0.20*float(groups[7])+0.08*float(groups[8])
+	return minf(48.0+legs*145.0,52.0+maxf(0.0,core_strength-30.0)*2.5)*(1.0-clampf(tired,0.0,100.0)*0.0065)

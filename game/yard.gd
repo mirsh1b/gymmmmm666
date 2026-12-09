@@ -7,6 +7,7 @@ const WorkoutPark = preload("res://workout_park.gd")
 var park: WorkoutPark
 const Stations = preload("res://station_layout.gd")
 var rack_bars: Array[Node3D] = []
+var squat_bars: Array[Node3D] = []
 const PlateLoad = preload("res://plate_load.gd")
 var rack_plates: Array = []
 var rack_stacks: Array = []
@@ -115,6 +116,8 @@ func _ready() -> void:
 	build_equipment_row(Vector3.ZERO, 0)
 	build_equipment_row(Stations.SECOND_ROW, 1)
 	build_equipment_row(Stations.THIRD_ROW, 2)
+	for id in range(9,12):
+		build_squat_rack(Stations.center(id),id-8)
 	var second_court := box_at(Vector3(0, 0.009, -11.3), Vector3(12.4, 0.04, 8.8), Color("#303337"))
 	park = WorkoutPark.new()
 	add_child(park)
@@ -305,6 +308,36 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			zoom = minf(3.8 if locker_view else 7.0, zoom + (0.10 if locker_view else 0.35))
 
+func build_squat_rack(p: Vector3,index: int) -> void:
+	var steel:=Color("#343e46")
+	var safety:=Color("#ca9f57")
+	box_at(p+Vector3(0,0.012,0.12),Vector3(2.55,0.025,2.4),Color("#252a2d"))
+	for x in [-0.86,0.86]:
+		for z in [-0.54,0.82]:
+			box_at(p+Vector3(x,1.08,z),Vector3(0.09,2.16,0.09),steel)
+			box_at(p+Vector3(x,0.05,z),Vector3(0.25,0.10,0.36),steel)
+			for i in range(12):
+				box_at(p+Vector3(x,0.64+i*0.115,z+0.047),Vector3(0.033,0.034,0.006),Color("#161d22"))
+		box_at(p+Vector3(x,0.79,0.14),Vector3(0.10,0.085,1.45),safety)
+		box_at(p+Vector3(x,2.12,0.14),Vector3(0.12,0.12,1.45),steel)
+		box_at(p+Vector3(x,1.40,0.07),Vector3(0.13,0.11,0.20),safety)
+	box_at(p+Vector3(0,2.12,-0.54),Vector3(1.82,0.12,0.12),steel)
+	box_at(p+Vector3(0,2.12,0.82),Vector3(1.82,0.12,0.12),steel)
+	var bar_node:=Node3D.new()
+	add_child(bar_node)
+	bar_node.position=p+Vector3(0,1.47,0.15)
+	var rod:=MeshInstance3D.new()
+	var mesh:=CylinderMesh.new()
+	mesh.top_radius=0.014
+	mesh.bottom_radius=0.014
+	mesh.height=PlateLoad.BAR_LENGTH
+	rod.mesh=mesh
+	rod.rotation_degrees.z=90
+	rod.material_override=material(Color("#cbd2d5"),0.72,0.30)
+	bar_node.add_child(rod)
+	squat_bars.append(bar_node)
+	station_label("ПРИСЕДАНИЯ %d" % index,p+Vector3(0,2.42,0.0))
+
 func station_label(value: String, p: Vector3) -> void:
 	var l := Label3D.new()
 	l.text = value
@@ -328,6 +361,8 @@ func set_bench_active(value: bool) -> void:
 	rack_bar.visible = not value
 
 func update_bench_racks(occupied: Array) -> void:
+	for row in range(squat_bars.size()):
+		squat_bars[row].visible=not occupied.has(9+row)
 	for row in range(rack_bars.size()):
 		var visible_now: bool=not occupied.has(2+row*3)
 		if rack_bars[row].visible!=visible_now:

@@ -127,6 +127,8 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			pole = Vector3.RIGHT*(-0.55 if i==0 else 0.55)+Vector3.BACK*0.85
 		elif exercise==21:
 			pole = x*0.40+Vector3.BACK*0.75-Vector3.UP*0.45
+		elif exercise==Physique.Balance.SQUAT:
+			pole=x*0.72+back*0.55-up*0.95
 		elif exercise in [14,15,16]:
 			pole = x*0.08+Vector3.BACK*0.90
 		elif exercise==5:
@@ -188,7 +190,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			grip_radius = 0.034
 		elif exercise == 5:
 			grip_radius = 0.035
-		elif exercise == 6:
+		elif exercise in [6,Physique.Balance.SQUAT]:
 			grip_radius = 0.014
 		grip_radius *= hand_contact
 		directions.append(direction)
@@ -484,6 +486,8 @@ func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> V
 		return Vector3(0,-0.60,-0.80).normalized()
 	if exercise == 6:
 		return Vector3(0,0.90,-0.43).normalized()
+	if exercise==Physique.Balance.SQUAT:
+		return Vector3(0,0.92,0.39).normalized()
 	return (h-s).normalized()
 
 # The palm reference frame is anatomical, not an arbitrary world-Z axis.
@@ -500,6 +504,8 @@ func desired_palm(exercise: int,grip: int,side: float,direction: Vector3) -> Vec
 		normal = Vector3.DOWN
 	elif exercise==6:
 		normal = Vector3(0,0.45,0.89)
+	elif exercise==Physique.Balance.SQUAT:
+		normal=Vector3(0,0.39,-0.92)
 	normal = normal-direction*normal.dot(direction)
 	if normal.length_squared()<0.0001:
 		normal = Vector3.BACK-direction*direction.z
@@ -520,7 +526,7 @@ func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,rel
 	var amount: float = 0.0
 	if exercise in [0,2,3,4,5,9,10,11,12,13,17,18,19,20,21]:
 		amount = 0.76
-	elif exercise == 6:
+	elif exercise in [6,Physique.Balance.SQUAT]:
 		amount = 0.93
 	elif exercise == -1:
 		amount = 0.14

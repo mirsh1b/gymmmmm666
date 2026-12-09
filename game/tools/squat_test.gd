@@ -1,0 +1,64 @@
+extends SceneTree
+const Balance=preload("res://training_balance.gd")
+const Physique=preload("res://anatomical_physique.gd")
+const Layout=preload("res://station_layout.gd")
+const Athlete=preload("res://athlete.gd")
+const Book=preload("res://record_book.gd")
+var failures:=0
+func _initialize() -> void:
+	call_deferred("_run")
+func check(ok: bool,msg: String) -> void:
+	if not ok:
+		failures+=1
+		push_error(msg)
+func _run() -> void:
+	check(Balance.EXERCISE_COUNT==23 and Book.EXERCISES.size()==23,"Append new exercise without renumbering legacy records")
+	var zero: Array=Physique.zero6()
+	var profile: Dictionary=Physique.clean({},zero)
+	var dose: Array=[1.0,1.0,1.0,1.0,1.0,2.0]
+	Physique.growth_step(profile,dose,0,0,false)
+	check(float(profile.groups[3])>0.0,"Pullups still develop core")
+	for i in [5,6,7,8]:
+		check(float(profile.groups[i])==0.0,"Non-leg exercises do not credit leg group growth")
+	Physique.growth_step(profile,dose,Balance.SQUAT,0,false)
+	for i in [5,6,7,8]:
+		check(float(profile.groups[i])>0.0,"Squat grows lower-body group "+str(i))
+	check(float(profile.groups[6])>float(profile.groups[8]),"Squat targets quadriceps more than calves")
+	check(Balance.squat_capacity(profile.groups,30.0,0.0)>Balance.squat_capacity(profile.groups,30.0,50.0),"Fatigue reduces squat capacity")
+	for id in range(9,12):
+		check(Layout.station_type(id)==Balance.SQUAT and Layout.nearest(Layout.center(id))==id,"Distinct squat station")
+		check(Layout.blocked(Layout.center(id)+Vector3(0.86,0,0.82)),"Rack post blocks walking")
+		var pos: Vector3=Layout.center(id)
+		var snap: Array=[pos.x,0,pos.z,0,1,Balance.SQUAT,1,0,1,20,0,0,1,zero,2,-1,0,0,0]
+		check(Layout.remote_station(snap)==id,"Network squat occupancy")
+	var history: Array=[]
+	var old_row: Array=[]
+	old_row.resize(38)
+	old_row.fill(0.0)
+	old_row[16]=42.0
+	history.append(old_row)
+	var clean_history: Array=Book.clean_history(history,false)
+	check(clean_history.size()==1 and clean_history[0].size()==39 and float(clean_history[0][16])==42.0,"Old mastery graph is migrated intact")
+	var actor:=Athlete.new()
+	root.add_child(actor)
+	for growth in [zero,[1.0,1.0,1.0,1.0,1.0,1.0],[1.6,1.6,1.6,1.6,1.6,1.6]]:
+		var reference: Array=[]
+		var bottom_y: float=0.0
+		for i in range(11):
+			var phase: float=float(i)/10.0
+			actor.pose(Balance.SQUAT,phase,0.0,1.0,60.0,growth,0,false,1.0,1.0/60.0)
+			var pose: Dictionary=actor.last_pose
+			check(Vector3(pose.hip).is_finite() and Vector3(pose.shoulder).is_finite(),"Finite squat trajectory")
+			check(actor.bar.visible and not actor.hanging.visible,"Back squat uses shoulder bar, not hanging belt")
+			if i==0:
+				reference=pose.ankles.duplicate()
+				bottom_y=Vector3(pose.hip).y
+			else:
+				check(pose.ankles==reference,"Both squat feet stay planted")
+			if i==10:
+				check(Vector3(pose.hip).y-bottom_y>0.30,"Full depth to standing travel")
+			check(actor.bar.position.is_equal_approx((Vector3(pose.hands[0])+Vector3(pose.hands[1]))*0.5),"Bar follows both hands")
+	actor.queue_free()
+	await process_frame
+	print("Squat regression failures=",failures)
+	quit(0 if failures==0 else 1)

@@ -2,7 +2,7 @@ extends Control
 const UI=preload("res://ui_motion.gd")
 const Balance = preload("res://training_balance.gd")
 # A read-only view over the existing record dictionary. No separate save.
-const EXERCISES = ["Подтягивания", "Отжимания", "Выход на две силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках", "Выход через одну", "Выход с раскачкой", "Выход на одной руке", "Флажок", "Подтягивания в переднем висе"]
+const EXERCISES = ["Подтягивания", "Отжимания", "Выход на две силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках", "Выход через одну", "Выход с раскачкой", "Выход на одной руке", "Флажок", "Подтягивания в переднем висе","Приседания со штангой"]
 const GRIPS = ["Обычный хват", "Широкий хват", "Обратный хват"]
 const Progress = preload("res://progression.gd")
 const Catalog = preload("res://cosmetic_catalog.gd")
@@ -13,7 +13,7 @@ const HISTORY = 3
 const RANKING = 4
 const PAGE_SIZE = 12
 const TAB_NAMES = ["Обзор","Рекорды","Достижения","История","Рейтинг"]
-const MAIN_EXERCISES = [0,1,5,6,2,4,9,3,16]
+const MAIN_EXERCISES = [0,1,5,6,2,4,9,3,16,22]
 const GROUP_NAMES = ["Основные","Тяга","Жим","Статика","Трюки","Все"]
 const BOARD_LIMIT = 5
 const BODY_MASS_RANK = -100
@@ -71,7 +71,7 @@ static func record_rows(records: Dictionary) -> Array:
 		var half_kg := int(pieces[1])
 		if ex < 0 or ex >= EXERCISES.size() or half_kg < 0:
 			continue
-		if float(half_kg) / 2.0 > Balance.max_weight(ex) or (ex == 6 and half_kg < 40):
+		if float(half_kg) / 2.0 > Balance.max_weight(ex) or (ex in [6,22] and half_kg < 40):
 			continue
 		if pieces.size() == 3 and ex != 0:
 			continue
@@ -865,7 +865,12 @@ static func clean_history(raw: Variant, events: bool) -> Array:
 	var limit: int = 300 if events else 180
 	var width: int = 5 if events else 16+Balance.EXERCISE_COUNT
 	for item in raw.slice(maxi(0,raw.size()-limit)):
-		if not item is Array or item.size()!=width:
+		if not item is Array:
+			continue
+		if not events and item.size()==width-1:
+			item=item.duplicate()
+			item.append(0.0)
+		if item.size()!=width:
 			continue
 		var valid: bool = true
 		for value in item:

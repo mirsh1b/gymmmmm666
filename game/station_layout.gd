@@ -1,7 +1,7 @@
 extends RefCounted
 # Stable IDs for players, remote occupancy and future NPCs.
-const TYPES = [0,5,6,0,5,6,0,5,6]
-const CENTERS = [Vector3(0,0,0), Vector3(2.75,0,0), Vector3(-3.7,0,0.6), Vector3(0,0,-8.5), Vector3(2.75,0,-8.5), Vector3(-3.7,0,-7.9), Vector3(0,0,-13), Vector3(2.75,0,-13), Vector3(-3.7,0,-12.4)]
+const TYPES = [0,5,6,0,5,6,0,5,6,22,22,22]
+const CENTERS = [Vector3(0,0,0), Vector3(2.75,0,0), Vector3(-3.7,0,0.6), Vector3(0,0,-8.5), Vector3(2.75,0,-8.5), Vector3(-3.7,0,-7.9), Vector3(0,0,-13), Vector3(2.75,0,-13), Vector3(-3.7,0,-12.4), Vector3(9.4,0,-7.5), Vector3(9.4,0,-11), Vector3(9.4,0,-14.5)]
 const SECOND_ROW = Vector3(0,0,-8.5)
 const THIRD_ROW = Vector3(0,0,-13)
 const FLOOR_POINTS = [Vector3(-2,0,3), Vector3(1,0,3), Vector3(5,0,-10.5)]
@@ -14,7 +14,7 @@ static func center(id: int) -> Vector3:
 	return CENTERS[id] if id >= 0 and id < CENTERS.size() else Vector3.ZERO
 
 static func number(id: int) -> int:
-	return floori(float(id)/3.0)+1
+	return id-8 if id>=9 else floori(float(id)/3.0)+1
 
 static func rack_index(id: int) -> int:
 	return number(id)-1 if station_type(id)==6 else -1
@@ -36,7 +36,7 @@ static func remote_station(snapshot: Array) -> int:
 	if snapshot.size() != 19 or int(snapshot[4]) != 1:
 		return -1
 	var ex := int(snapshot[5])
-	var kind := 0 if ex in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21] else ex if ex in [5,6] else -1
+	var kind := 0 if ex in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21] else ex if ex in [5,6,22] else -1
 	if kind < 0:
 		return -1
 	return nearest(Vector3(float(snapshot[0]),0,float(snapshot[2])),kind)
@@ -44,7 +44,7 @@ static func remote_station(snapshot: Array) -> int:
 static func blocked(p: Vector3) -> bool:
 	# Conservative broad phase: every existing post and bench rectangle is
 	# strictly inside these bounds. Keep the original narrow phase unchanged.
-	if p.x < -6.0 or p.x > 5.0 or p.z < -15.0 or p.z > 2.0:
+	if p.x < -6.0 or p.x > 11.0 or p.z < -15.0 or p.z > 2.0:
 		return false
 	for id in range(CENTERS.size()):
 		var local: Vector3=p-CENTERS[id]
@@ -59,6 +59,11 @@ static func blocked(p: Vector3) -> bool:
 				for x in [-0.35,0.35]:
 					for z in [-0.8,0.9]:
 						if Vector2(local.x-float(x),local.z-float(z)).length()<0.25:
+							return true
+			22:
+				for x in [-0.86,0.86]:
+					for z in [-0.54,0.82]:
+						if Vector2(local.x-float(x),local.z-float(z)).length()<0.22:
 							return true
 			6:
 				for x in [-0.76,0.76]:

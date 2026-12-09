@@ -40,9 +40,12 @@ static func growth_step(p: Dictionary,dose: Array,ex: int,grip: int,transitioned
 			0: scale=1.15 if ex in [1,5,6,14,15] else 0.72
 			1: scale=1.15 if ex in [0,4,10,11,12,13,17,18,19,21] else 0.72
 			2: scale=0.78 if ex in [0,9,17,18,19] else 0.40
-			3: scale=1.0 if ex in [3,4,10,11,12,13,14,15,16,20,21] else 0.64
-			4: scale=1.0 if ex in [7,8,19,20,21] else 0.58
-			5,6,7,8: scale=0.12 if ex in [0,1,5,6,9] else 0.32
+			3: scale=0.24 if ex==Balance.SQUAT else (1.0 if ex in [3,4,10,11,12,13,14,15,16,20,21] else 0.64)
+			4: scale=0.22 if ex==Balance.SQUAT else (1.0 if ex in [7,8,19,20,21] else 0.58)
+			5: scale=1.20 if ex==Balance.SQUAT else 0.0
+			6: scale=1.45 if ex==Balance.SQUAT else 0.0
+			7: scale=0.90 if ex==Balance.SQUAT else 0.0
+			8: scale=0.40 if ex==Balance.SQUAT else 0.0
 			11,12: scale=1.12 if grip==2 and ex==0 else 1.0
 			15: scale=1.12 if ex in [0,9,17,18,19,20,21] else 0.50
 		if i in [9,10,11,12,13,14]:
@@ -71,3 +74,22 @@ static func unpack(raw: Variant,g: Array,identity: int=-1) -> Dictionary:
 	if raw is Array and raw.size()==25:
 		return clean({"tone":raw[0],"fat":raw[1],"groups":raw.slice(2,18)},g,identity)
 	return clean({},g,identity)
+
+# Describe primary and supporting loads from the existing exercise table.
+static func training_focus(ex: int,grip: int=0) -> String:
+	if ex==Balance.SQUAT:
+		return "Основные: квадрицепсы, ягодицы, задняя поверхность бедра. Дополнительно: икры и кор."
+	var weights: Array=Balance.exercise_weights(ex,grip,false)
+	if ex in Balance.MUSCLE_UPS:
+		var press: Array=Balance.exercise_weights(ex,grip,true)
+		for i in range(6):
+			weights[i]=maxf(float(weights[i]),float(press[i]))
+	var names: Array=["Спина","Грудь","Плечи","Сгибатели рук","Трицепсы","Кор (пресс, косые)"]
+	var main:=PackedStringArray()
+	var support:=PackedStringArray()
+	for i in range(6):
+		if float(weights[i])>=0.48:
+			main.append(names[i])
+		elif float(weights[i])>=0.12:
+			support.append(names[i])
+	return "Основные: "+", ".join(main)+(". Дополнительно: "+", ".join(support) if not support.is_empty() else "")
