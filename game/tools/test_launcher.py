@@ -1,3 +1,4 @@
+import json
 import tempfile
 from pathlib import Path
 import unittest
@@ -85,6 +86,67 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(launcher.build_number(root), 12)
             (root / "build_number.txt").write_text("invalid")
             self.assertEqual(launcher.build_number(root), 0)
+
+
+    def test_prepare_install_root_creates_writable_location(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "AppData" / "Local" / "DVOR"
+            result = launcher.prepare_install_root(root)
+            self.assertEqual(result, root.resolve())
+            self.assertTrue(result.is_dir())
+            self.assertFalse((result / ".dvor-write-test").exists())
+
+    def test_clean_install_falls_back_when_local_app_data_is_not_writable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            blocked = base / "blocked" / "DVOR"
+            home = base / "user"
+            original_mkdir = Path.mkdir
+
+            def selective_mkdir(path, *args, **kwargs):
+                if path == blocked:
+                    raise PermissionError("test: LocalAppData is read-only")
+                return original_mkdir(path, *args, **kwargs)
+
+            with patch.object(Path, "mkdir", new=selective_mkdir), patch.object(Path, "home", return_value=home):
+                result = launcher.prepare_install_root(blocked)
+            self.assertEqual(result, (home / "Games" / "DVOR").resolve())
+            self.assertTrue(result.is_dir())
+
+    def test_existing_install_is_not_silently_moved_when_folder_is_read_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "DVOR"
+            root.mkdir()
+            (root / "Dvor.exe").write_bytes(b"existing game")
+            original_mkdir = Path.mkdir
+
+            def selective_mkdir(path, *args, **kwargs):
+                if path == root:
+                    raise PermissionError("test: install folder is read-only")
+                return original_mkdir(path, *args, **kwargs)
+
+            with patch.object(Path, "mkdir", new=selective_mkdir):
+                with self.assertRaises(PermissionError):
+                    launcher.prepare_install_root(root)
+
+    def test_check_updates_fetches_release_metadata_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            tag = "dvor-win-412-" + "a" * 40
+            release = {"tag_name": tag}
+            manifest = {
+                "tag": tag,
+                "build": 412,
+                "files": [{"name": "Dvor.exe", "size": 1, "sha256": "0" * 64}],
+            }
+            with patch.object(launcher, "read_json", side_effect=[release, manifest]) as read, \
+                 patch.object(launcher, "build_number", return_value=0), \
+                 patch.object(launcher, "local_matches", return_value=True):
+                result, changed = launcher.check_updates(root)
+            self.assertEqual(result, manifest)
+            self.assertEqual(changed, [])
+            self.assertEqual(read.call_count, 2)
+            self.assertEqual(read.call_args_list[0].args[0], launcher.API)
 
     def test_health_file_is_atomic_and_contains_runtime_state(self):
         with tempfile.TemporaryDirectory() as folder:
