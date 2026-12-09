@@ -238,7 +238,7 @@ jobs:
           mkdir -p /tmp/desktop-exercises
           timeout 300s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/animation_review.gd -- --exercise-only --output=/tmp/desktop-exercises 2>&1 | tee /tmp/exercises.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|Shader compilation failed' /tmp/exercises.log; then exit 1; fi
-          test "$(find /tmp/desktop-exercises -name 'pc_*.png' | wc -l)" -eq 110
+          test "$(find /tmp/desktop-exercises -name 'pc_*.png' | wc -l)" -eq 334
       - uses: actions/upload-artifact@v4
         if: always()
         with:
