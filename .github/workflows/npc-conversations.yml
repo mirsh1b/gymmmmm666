@@ -35,7 +35,7 @@ defaults:
 jobs:
   dialogue:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot
@@ -59,6 +59,11 @@ jobs:
           set -o pipefail
           timeout 120s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/npc_test.gd 2>&1 | tee /tmp/npc-collision.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/npc-collision.log; then exit 1; fi
+      - name: Four-minute living district and invitation regression
+        run: |
+          set -o pipefail
+          timeout 240s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/npc_life_test.gd 2>&1 | tee /tmp/npc-life.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/npc-life.log; then exit 1; fi
       - name: Body geometry and per-instance materials
         run: |
           set -o pipefail

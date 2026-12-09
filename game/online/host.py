@@ -556,6 +556,10 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         for key,lo,hi in (("visit_left",0,10000),("social_time",0,10000),("social_duration",0,10000),("social_target",-1,NPC_COUNT-1),("seat",-1,21),("speech_left",0,10),("invite_left",0,10000),("rest_count",0,1e9),("social_cooldown",0,10000),("collision_fall",-1,3),("collision_cooldown",0,10)):
             if key in a and not number(a[key],lo,hi):
                 return False
+        if a.get("effort_mode","balanced") not in ("easy","balanced","failure"):
+            return False
+        if "walk_stall" in a and not number(a["walk_stall"],0,4.1):
+            return False
         if "collision_direction" in a and not vec(a["collision_direction"]):
             return False
         if "collision_heavy" in a and type(a["collision_heavy"]) is not bool:

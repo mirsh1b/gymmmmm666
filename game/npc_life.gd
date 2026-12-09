@@ -136,7 +136,10 @@ static func next_break(p: Dictionary,l: Dictionary,zone: String="") -> String:
 		choices.append("lookaround")
 	var kind:=str(choose(l,choices))
 	if kind==str(l.last_kind):
-		kind=str(choices[(choices.find(kind)+1)%choices.size()])
+		while choices.has(kind):
+			choices.erase(kind)
+		if not choices.is_empty():
+			kind=str(choose(l,choices))
 	l.last_kind=kind
 	l.breaks=int(l.breaks)+1
 	return kind

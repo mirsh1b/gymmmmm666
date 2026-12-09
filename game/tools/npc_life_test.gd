@@ -40,6 +40,7 @@ func test_invitation() -> void:
 	check(not invite.ready(),"Declining also starts global cooldown")
 	check(Invitation.available_state({"phase":"rest","station":-1}),"Idle resident available")
 	check(not Invitation.available_state({"phase":"train","station":0}),"No mid-set invitations")
+	check(not Invitation.available_state({"phase":"rest","collision_fall":0.2}),"No invitation during knockdown")
 	check(not Invitation.available_state({"phase":"social","social_kind":"chat"}),"No interruption of NPC chat")
 	check(not Invitation.available_state({"phase":"rest","away":true}),"Absent residents cannot invite")
 	check(Invitation.available_state({"phase":"social","social_kind":"invite"},true),"Own invitation stays available")
@@ -127,6 +128,17 @@ func _run() -> void:
 	a.life.look_left=0.0
 	crowd.update_traffic()
 	check(crowd.traffic[0].length()<=0.421,"Avoidance is bounded")
+	a.pos=Vector3(0,0,6)
+	other.pos=Vector3(0,0,6.65)
+	crowd.human_points.clear()
+	check(not crowd.pedestrian_clear(0,a.pos,Vector3(0,0,6.10)),"NPC cannot enter occupied body shell")
+	check(crowd.pedestrian_clear(0,a.pos,Vector3(0,0,5.90)),"NPC can retreat from contact")
+	a.pos=Vector3(0,0,6.30)
+	check(crowd.pedestrian_clear(0,a.pos,Vector3(0,0,6.20)),"Existing overlap can separate")
+	a.station=0
+	a.path=[Vector3(0,0,6.65)]
+	crowd.abandon_walk(0)
+	check(a.phase=="rest" and a.station==-1 and a.path.is_empty(),"Blocked route releases station")
 
 	# Run an actual four-minute district without forcing sets or activities.
 	crowd.human_points.clear()

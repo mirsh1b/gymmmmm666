@@ -406,6 +406,8 @@ func begin_player_talk(id: int,role: String,point: Vector3) -> String:
 	var a: Dictionary=agents[id]
 	if bool(a.away) or Vector3(a.pos).distance_to(point)>3.5:
 		return "Подойди ближе к спортсмену."
+	if str(a.phase) in ["mount","train","exit","failed","fall"] or float(a.get("collision_fall",-1.0))>=0.0:
+		return "Я заканчиваю подход. Поговорим после него."
 	if world_duel_active() and int(world_duel.id)==id:
 		return "Сейчас идёт соревнование. Поговорим после него."
 	if str(a.social_kind) in ["arena_prepare","argument"] or Events.reserved(self,id) or Events.cup_member(self,id) or Gangs.reserved(self,id) or bool(a.get("gang_fighting",false)):
@@ -428,11 +430,7 @@ func begin_player_talk(id: int,role: String,point: Vector3) -> String:
 		a.life.observed=-1
 		a.speech_left=0.0
 		Social.apply_event(profiles[id],role,"hello")
-		# Mounted/training states first use the regular exit transition.
-		if str(a.phase) in ["mount","train"]:
-			finish(id)
-		elif str(a.phase) not in ["fall","failed","exit"]:
-			enter_player_talk(id,point)
+		enter_player_talk(id,point)
 	return ""
 
 func enter_player_talk(id: int,point: Vector3) -> void:
@@ -484,8 +482,8 @@ func player_talk_tick(i: int,dt: float) -> bool:
 	if str(a.phase) in ["fall","failed","exit"]:
 		return false
 	if str(a.phase) in ["mount","train"]:
-		finish(i)
-		return true
+		end_player_talk(i,role)
+		return false
 	if str(a.social_kind)!="player_chat":
 		enter_player_talk(i,point)
 	Train.recover(profiles[i],dt)
@@ -598,6 +596,8 @@ func event_for(role: String,kind: String,point: Vector3,id: int=-1,ex: int=0,kg:
 	var distance: float=5.0
 	for i in range(agents.size()):
 		if bool(agents[i].get("away",false)) or (id>=0 and i!=id) or talk_busy(i) or str(agents[i].social_kind) in ["chat","chat_wait"]:
+			continue
+		if kind in ["hello","record","fall"] and (not can_chat(i) or float(agents[i].social_cooldown)>0.0 or not clear_view(agents[i].pos,point)):
 			continue
 		var dist: float=Vector3(agents[i].pos).distance_to(point)
 		if dist<distance:
@@ -780,9 +780,11 @@ func can_chat(i: int) -> bool:
 func seek_chat(i: int) -> bool:
 	var a: Dictionary=agents[i]
 	var p: Dictionary=profiles[i]
+	if float(a.social_cooldown)>0.0 or Life.fatigue(p)>55.0:
+		return false
 	var candidates: Array=[]
 	for j in range(agents.size()):
-		if j==i or not can_chat(j):
+		if j==i or not can_chat(j) or float(agents[j].social_cooldown)>0.0 or Life.fatigue(profiles[j])>55.0:
 			continue
 		var distance:=Vector3(a.pos).distance_to(Vector3(agents[j].pos))
 		if distance<0.4 or distance>6.5 or not clear_view(a.pos,agents[j].pos):
@@ -825,8 +827,11 @@ func release_pair(i: int) -> void:
 		other.timer=1.5
 		other.speed=0.0
 		other.life.chat_turn=0
+		other.social_cooldown=maxf(float(other.social_cooldown),24.0)
 		other.speech_left=0.0
 		other.erase("chat_next")
+	if j>=0:
+		a.social_cooldown=maxf(float(a.social_cooldown),24.0)
 	a.social_target=-1
 	a.life.chat_turn=0
 	a.speech_left=0.0
@@ -1096,8 +1101,10 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 		else:
 			face_point(a,agents[j].pos,dt)
 			if float(a.social_time)>=float(l.next_comment):
-				say(i,"Держи стойку, возвращай руки к подбородку." if str(agents[j].social_kind)=="shadowbox" else Life.observe_line(p,profiles[j],agents[j],l))
-				l.next_comment=float(a.social_time)+6.0
+				var line:= "Держи стойку, возвращай руки к подбородку." if str(agents[j].social_kind)=="shadowbox" else Life.observe_line(p,profiles[j],agents[j],l)
+				if line!=str(a.speech) and float(a.speech_left)<=0.0:
+					say(i,line)
+				l.next_comment=float(a.social_time)+12.0+Life.roll(l)*6.0
 	elif kind=="arena_watch":
 		face_point(a,District.ANCHORS["arena"],dt)
 	elif kind=="watch" and world_duel_active():
@@ -1111,13 +1118,8 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 		a.phase="rest"
 		a.timer=0.5
 		l.observed=-1
-		if Life.training_regular(p) and float(a.visit_left)>0.0:
-			if int(l.leisure_left)>0:
-				begin_social(i,humans)
-			else:
-				begin_plan(i,humans)
-		else:
-			a.timer=1.0+Life.roll(l)*2.0
+		# Re-enter the shared quota/fatigue gate after any social action.
+		a.timer=1.0+Life.roll(l)*2.0
 
 # Traffic steering is bounded and does not change training or station reservations.
 func near_walk_blocked(from: Vector3,to: Vector3) -> bool:
@@ -1129,6 +1131,44 @@ func near_walk_blocked(from: Vector3,to: Vector3) -> bool:
 			return true
 	return false
 
+# Walking contacts use the same closing-gap rule as the player.
+func pedestrian_clear(i: int,from: Vector3,to: Vector3) -> bool:
+	const GAP:=0.64
+	for j in range(agents.size()):
+		if j==i:
+			continue
+		var other: Dictionary=agents[j]
+		if bool(other.get("away",false)) or absf(Vector3(other.pos).y-from.y)>0.8:
+			continue
+		var p: Vector3=other.pos
+		if CharacterCollision.should_block_approach(Vector2(from.x-p.x,from.z-p.z).length_squared(),Vector2(to.x-p.x,to.z-p.z).length_squared(),GAP):
+			return false
+	for point in human_points.values():
+		var p: Vector3=point
+		if absf(p.y-from.y)>0.8:
+			continue
+		if CharacterCollision.should_block_approach(Vector2(from.x-p.x,from.z-p.z).length_squared(),Vector2(to.x-p.x,to.z-p.z).length_squared(),GAP):
+			return false
+	return true
+
+func abandon_walk(i: int) -> void:
+	var a: Dictionary=agents[i]
+	if str(a.social_kind) in ["chat","chat_wait"]:
+		release_pair(i)
+	clear_arena_spectator(i)
+	a.path=[]
+	a.station=-1
+	a.seat=-1
+	a.social_kind=""
+	a.phase="rest"
+	a.speed=0.0
+	a.timer=1.5+float(i%5)*0.25
+	a.erase("walk_stall")
+	if world_duel_active() and int(world_duel.id)==i and str(world_duel.phase)=="npc":
+		world_duel.phase="cancelled"
+		world_duel.reason="Не удалось безопасно подойти к снаряду."
+		a.challenge=false
+
 func advance_path(i: int,dt: float,limit: float) -> bool:
 	var a: Dictionary=agents[i]
 	var points: Array=a.path
@@ -1136,6 +1176,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 	while not points.is_empty() and pos.distance_to(Vector3(points[0]))<0.035:
 		points.pop_front()
 	if points.is_empty():
+		a.erase("walk_stall")
 		return true
 	var goal: Vector3=points[0]
 	# Replan saved paths and paths made before the ring was reserved.
@@ -1146,12 +1187,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 		while not points.is_empty() and pos.distance_to(Vector3(points[0]))<0.035:
 			points.pop_front()
 		if points.is_empty() or ring_segment_blocked(pos,Vector3(points[0])) or near_walk_blocked(pos,Vector3(points[0])):
-			clear_arena_spectator(i)
-			a.path=[]
-			a.phase="rest"
-			a.station=-1
-			a.social_kind=""
-			a.timer=1.0
+			abandon_walk(i)
 			return false
 		goal=points[0]
 	var remaining: float=pos.distance_to(Vector3(points[0]))
@@ -1176,24 +1212,45 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 			desired=maxf(desired,minf(run_limit,sqrt(2.0*2.7*maxf(0.0,pos.distance_to(goal)-1.0))))
 	a.speed=move_toward(float(a.speed),desired,dt*(2.5 if desired>float(a.speed) else 4.5))
 	var budget:=maxf(0.02,float(a.speed))*dt
+	var blocked_by_body:=false
 	while not points.is_empty() and budget>0.0:
 		goal=points[0]
 		var distance:=pos.distance_to(goal)
 		if ring_segment_blocked(pos,goal) or near_walk_blocked(pos,goal):
 			# Stop at a safe corner; replan on the next simulation step.
 			break
+		var candidate:=pos.move_toward(goal,budget)
+		if not pedestrian_clear(i,pos,candidate):
+			blocked_by_body=true
+			var forward: Vector3=(goal-pos).normalized()
+			var lateral:=Vector3(-forward.z,0,forward.x)
+			for sign_value in [1.0,-1.0]:
+				var side_step: Vector3=pos+(forward*0.25+lateral*float(sign_value)).normalized()*minf(budget,1.1*dt)
+				if pedestrian_clear(i,pos,side_step) and not ring_segment_blocked(pos,side_step) and clear_view(pos,side_step) and (not is_instance_valid(owner_game) or not owner_game.walk_blocked(side_step)):
+					pos=side_step
+					break
+			break
 		if distance<=budget:
 			pos=goal
 			budget-=distance
 			points.pop_front()
 		else:
-			pos=pos.move_toward(goal,budget)
+			pos=candidate
 			budget=0.0
 	if i<traffic.size() and (remaining>1.1 or (arena_nearby(pos) and remaining>0.25 and int(a.get("seat",-1))<0)) and not points.is_empty() and is_instance_valid(owner_game):
 		var adjusted:=pos+traffic[i]*dt
-		if not owner_game.walk_blocked(adjusted) and not ring_segment_blocked(pos,adjusted) and clear_view(pos,adjusted):
+		if pedestrian_clear(i,pos,adjusted) and not owner_game.walk_blocked(adjusted) and not ring_segment_blocked(pos,adjusted) and clear_view(pos,adjusted):
 			pos=adjusted
 	var moved:=pos-Vector3(a.pos)
+	if blocked_by_body:
+		a.speed=minf(float(a.speed),moved.length()/maxf(dt,0.0001))
+		a.walk_stall=float(a.get("walk_stall",0.0))+dt
+	else:
+		a.walk_stall=maxf(0.0,float(a.get("walk_stall",0.0))-dt*2.0)
+	if float(a.walk_stall)>4.0:
+		a.pos=pos
+		abandon_walk(i)
+		return false
 	if moved.length_squared()>0.0000001:
 		a.yaw=lerp_angle(float(a.yaw),atan2(-moved.x,-moved.z),1.0-exp(-dt*10.0))
 	a.pos=pos
@@ -1582,7 +1639,23 @@ func pick_station(ex: int, i: int, humans: Array) -> int:
 	for id in range(Layout.CENTERS.size()):
 		if Layout.station_type(id)!=kind or taken.has(id):
 			continue
-		var d := pos.distance_to(Layout.center(id))
+		var approach: Vector3=Layout.center(id)+Vector3(0,0,1.25)
+		var d := pos.distance_to(approach)
+		if navigation_ready:
+			var points:=route(pos,approach)
+			if points.is_empty() or Vector3(points[-1]).distance_to(approach)>0.08:
+				continue
+			d=0.0
+			var previous:=pos
+			for point in points:
+				d+=previous.distance_to(Vector3(point))
+				previous=point
+		for j in range(agents.size()):
+			if j!=i and not bool(agents[j].get("away",false)) and Vector3(agents[j].pos).distance_to(approach)<1.1:
+				d+=3.0
+		for person in human_points.values():
+			if Vector3(person).distance_to(approach)<1.1:
+				d+=4.0
 		if d<dist:
 			dist=d
 			best=id
@@ -1615,7 +1688,8 @@ func begin_plan(i: int, humans: Array) -> void:
 			a.timer=randf_range(3.0,7.0)
 			a.life.leisure_left=maxi(1,int(a.life.leisure_left))
 			return
-	var intensity := Train.choose_intensity(int(p.style),randf())
+	var effort:=Train.effort_mode(p,Life.roll(a.life))
+	var intensity := Train.effort_intensity(p,effort,Life.roll(a.life))
 	var grip := randi_range(0,2) if ex==0 and int(p.style)!=0 else 0
 	var kg := Train.load_for(p,ex,intensity,grip)
 	var goal: Array=Social.goal(p)
@@ -1646,6 +1720,7 @@ func begin_plan(i: int, humans: Array) -> void:
 	a.hold=0.0
 	a.blend=0.0
 	Train.reset_set(a)
+	a.effort_mode=effort
 	a.life.record_before=record_value(p,a)
 	a.challenge=false
 	a.bad_unit=randf()<Train.risk(p,a)
@@ -1662,6 +1737,8 @@ func begin_plan(i: int, humans: Array) -> void:
 		a.target=randi_range(3,6)
 	else:
 		a.target=randi_range(1,3)
+	if effort=="easy" and ex not in [7,8]:
+		a.target=maxi(2,roundi(float(a.target)*0.55))
 	a.duration=Train.duration(p,ex,kg)
 
 func record_value(p: Dictionary,a: Dictionary) -> float:
@@ -1852,6 +1929,8 @@ func simulate(dt: float, humans: Array) -> void:
 					a.station=-1
 					a.phase="rest"
 					a.timer=Life.rest_seconds(p,l)
+					if bool(a.failed) or str(a.get("effort_mode","balanced"))=="failure":
+						a.timer+=4.0+minf(8.0,Life.fatigue(p)*0.10)
 					a.failed=false
 					a.height=0.0
 					a.blend=0.0
@@ -2171,7 +2250,7 @@ func make_player_invitation(last_id: int, humans: Array, bench_limit: float, fro
 	var repeat: Dictionary={}
 	var distance:=3.2
 	for id in range(mini(actors.size(),roster.size())):
-		if not invitation_valid(id):
+		if not invitation_valid(id) or Life.fatigue(roster[id])>45.0:
 			continue
 		var point: Vector3=actors[id].position
 		var d:=point.distance_to(owner_game.athlete.position)

@@ -490,7 +490,7 @@ func update_audience() -> void:
 					if pulse!=int(a.get("arena_pulse",-1)) and int(slots[slot].get("event",0))>0:
 						a.arena_pulse=pulse
 						var event:=int(slots[slot].event)
-						if event==1 and float(a.get("arena_emote_left",0.0))>0.6:
+						if event==1 and (float(a.get("arena_emote_left",0.0))>0.0 or posmod(i*7+pulse,5)>=2):
 							continue
 						var choice: int=(i+pulse)%4
 						a.arena_emote= "surprise" if event==2 else ("clap" if event==3 else ["cheer","clap","raise","tense"][choice])
@@ -506,7 +506,8 @@ func update_audience() -> void:
 						var line: String="Вот это бой!" if event==2 else ("Браво!" if event==3 else ["Давай!","Хорошо!","Вперёд!","Ох!"][choice])
 						if event==1 and favorite>=0 and best>0.0:
 							line="Давай, %s!"%Origins.display_name(crowd.profiles[favorite],favorite)
-						crowd.say(i,line)
+						if float(a.speech_left)<=0.0 and str(a.speech)!=line and (event!=1 or posmod(i+pulse,3)==0):
+							crowd.say(i,line)
 	for slot in range(CAPACITY):
 		if slots[slot].is_empty():
 			continue
@@ -514,7 +515,7 @@ func update_audience() -> void:
 			if taken[slot].size()>=SEATS:
 				break
 			var a: Dictionary=crowd.agents[i]
-			if Events.reserved(crowd,i) or Events.cup_member(crowd,i) or Gangs.reserved(crowd,i) or int(a.get("arena_ring",-1))>=0 or float(a.get("arena_spectator_cooldown",0.0))>0.0 or npc_slot(i)>=0 or crowd.talk_busy(i) or int(a.station)>=0 or bool(a.away) or str(a.phase) not in ["rest","social"] or str(a.social_kind) in ["sit","chat","chat_wait","arena_prepare","argument"] or not interested(crowd.profiles[i],i):
+			if Events.reserved(crowd,i) or Events.cup_member(crowd,i) or Gangs.reserved(crowd,i) or int(a.get("arena_ring",-1))>=0 or float(a.get("arena_spectator_cooldown",0.0))>0.0 or npc_slot(i)>=0 or crowd.talk_busy(i) or int(a.station)>=0 or bool(a.away) or str(a.phase) not in ["rest","social"] or str(a.social_kind) in ["sit","chat","chat_wait","player_chat","invite","arena_prepare","argument"] or float(a.get("collision_fall",-1.0))>=0.0 or not interested(crowd.profiles[i],i):
 				continue
 			if crowd.world_duel_active() and int(crowd.world_duel.id)==i:
 				continue

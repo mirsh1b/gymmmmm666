@@ -145,6 +145,28 @@ static func choose_intensity(style: int,roll: float) -> int:
 		return 2 # heavy
 	return 3 # limit attempt
 
+# Select intention once per set, without inventing failed repetitions.
+static func effort_mode(p: Dictionary,roll: float) -> String:
+	var name:=str(p.get("personality",""))
+	var hard: bool=name in ["Упорный","Амбициозный","Требовательный","Упрямый","Напористый","Самоуверенный","Суровый"]
+	var easy: bool=name in ["Спокойный","Расслабленный","Осторожный","Сдержанный","Молчаливый"]
+	var threshold: float=0.68 if hard else (0.18 if easy else 0.43)
+	if roll<threshold:
+		return "failure"
+	if roll>(0.62 if easy else (0.88 if hard else 0.76)):
+		return "easy"
+	return "balanced"
+
+static func effort_intensity(p: Dictionary,mode: String,roll: float) -> int:
+	if mode=="easy":
+		return 0 if roll<0.72 else 1
+	if mode=="failure":
+		return 1 if roll<0.58 else 2
+	return choose_intensity(int(p.style),roll)
+
+static func target_reached(a: Dictionary,value: float,target: float) -> bool:
+	return str(a.get("effort_mode","balanced"))!="failure" and value>=target
+
 static func weight_unlocked(p: Dictionary,ex: int) -> bool:
 	if ex in [1,5,6]:
 		return true
@@ -250,6 +272,7 @@ static func reset_set(a: Dictionary) -> void:
 	a.bad_unit=false
 	a.work_time=0.0
 	a.pending_mastery_seconds=0.0
+	a.effort_mode="balanced"
 
 static func discard(a: Dictionary) -> void:
 	a.pending_s=zero_six()
@@ -373,7 +396,12 @@ static func should_stop(p: Dictionary,a: Dictionary) -> bool:
 		return false
 	var ex := int(a.ex)
 	var margin := reserve(p,ex,float(a.kg),int(a.grip))
+	var mode:=str(a.get("effort_mode","balanced"))
+	if mode=="failure":
+		return float(a.work_time)>110.0
 	var threshold := float([1.35,1.16,1.05,0.91][int(a.intensity)])
+	if mode=="easy":
+		threshold=maxf(threshold,1.38)
 	if ex==9:
 		threshold=maxf(threshold,1.12)
 	return margin<threshold or float(a.work_time)>110.0
@@ -447,7 +475,7 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 		if float(a.hold)-float(a.credited_hold)>=2.0:
 			a.credited_hold=float(a.hold)
 			credit(p,a,1.6,float(a.hold))
-			if float(a.hold)>=float(a.target)*2.0 or should_stop(p,a):
+			if target_reached(a,float(a.hold),float(a.target)*2.0) or should_stop(p,a):
 				return "done"
 		return "continue"
 	if ex==21 and float(a.form)<0.999 and float(a.height)<=0.0 and not bool(a.down):
@@ -484,7 +512,7 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 					credit(p,a,3.2,float(a.reps))
 				else:
 					return "failed"
-				if int(a.reps)>=int(a.target) or should_stop(p,a):
+				if target_reached(a,float(a.reps),float(a.target)) or should_stop(p,a):
 					return "done"
 			a.down=false
 			a.kip_charge=0.0
@@ -538,6 +566,6 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 				return "failed"
 			a.reps=int(a.reps)+1
 			credit(p,a,3.2,float(a.reps))
-			if int(a.reps)>=int(a.target) or should_stop(p,a):
+			if target_reached(a,float(a.reps),float(a.target)) or should_stop(p,a):
 				return "done"
 	return "continue"

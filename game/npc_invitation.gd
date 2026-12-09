@@ -64,7 +64,7 @@ func close() -> Dictionary:
 static func available_state(a: Dictionary, own_pending: bool=false) -> bool:
 	if a.is_empty() or bool(a.get("away",false)) or int(a.get("station",-1))>=0 or int(a.get("arena_ring",-1))>=0 or bool(a.get("arena_fighting",false)) or bool(a.get("gang_fighting",false)) or bool(a.get("challenge",false)):
 		return false
-	if not str(a.get("talk_role","")).is_empty() or int(a.get("seat",-1))>=0:
+	if float(a.get("collision_fall",-1.0))>=0.0 or not str(a.get("talk_role","")).is_empty() or int(a.get("seat",-1))>=0:
 		return false
 	var phase:=str(a.get("phase",""))
 	var kind:=str(a.get("social_kind",""))

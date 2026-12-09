@@ -23,7 +23,13 @@ static func count_unique() -> int:
 static func pick_topic(p: Dictionary,other: Dictionary,random: float,previous: int=-1) -> int:
 	var pool: Array=HOME_TOPICS.get(str(p.get("home","workout")),HOME_TOPICS.workout).duplicate()
 	pool.append_array(HOME_TOPICS.get(str(other.get("home","workout")),HOME_TOPICS.workout))
-	pool.append_array([6,9,17,19,20,21,23,25,26,27,30,31])
+	var other_pool: Array=HOME_TOPICS.get(str(other.get("home","workout")),HOME_TOPICS.workout)
+	var common: Array=[]
+	for topic in HOME_TOPICS.get(str(p.get("home","workout")),HOME_TOPICS.workout):
+		if other_pool.has(topic):
+			common.append(topic)
+	pool=common if not common.is_empty() else [17,19,20,21,23]
+	pool.append_array([17,19,20,21,23])
 	if pool.has(previous):
 		while pool.has(previous):
 			pool.erase(previous)

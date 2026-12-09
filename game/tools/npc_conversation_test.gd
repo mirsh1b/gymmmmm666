@@ -96,7 +96,7 @@ func _run() -> void:
 	check(g.npc_dialogue.exchanges.size()==2 and not g.npc_dialogue.response.text.is_empty(),"conversation transcript")
 	g.npc_dialogue.close_dialogue()
 	check(not c.talk_busy(0) and a.phase=="rest","closing releases NPC")
-	# Interrupt a real mounted training state without granting artificial reps.
+	# Conversation requests must not interrupt a real approach.
 	a.phase="train"
 	a.station=0
 	a.pos=Layout.center(0)
@@ -104,11 +104,13 @@ func _run() -> void:
 	a.hold=0.0
 	g.athlete.position=Layout.center(0)+Vector3(0,0,1.3)
 	c.collect_humans()
-	check(c.begin_player_talk(0,"solo",g.athlete.position).is_empty(),"request interrupts mounted set")
-	check(a.phase=="exit","uses normal dismount")
-	for i in range(60):
-		c.simulate(1.0/60.0,[])
-	check(c.talk_ready(0) and a.station==-1 and c.snapshots()[0][4]==0,"standing conversation after dismount")
+	check(not c.begin_player_talk(0,"solo",g.athlete.position).is_empty(),"Request does not interrupt mounted set")
+	check(a.phase=="train" and a.station==0 and not c.talk_busy(0),"Training reservation retained")
+	a.phase="rest"
+	a.station=-1
+	a.pos=g.athlete.position+Vector3(0,0,0.9)
+	check(c.begin_player_talk(0,"solo",g.athlete.position).is_empty(),"Talk after set ends")
+	check(c.talk_ready(0),"Standing conversation after set")
 	for i in range(60*11):
 		c.simulate(1.0/60.0,[])
 	check(not c.talk_busy(0),"lease expires without heartbeat")

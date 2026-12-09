@@ -97,6 +97,18 @@ func _run() -> void:
 		var outcome := run_unit(trained,move,15.0)
 		check(outcome=="done" and (int(move.reps)>0 or float(move.hold)>=2.0),"Trained NPC can complete new move %d" % ex)
 		Train.recover(trained,30.0)
+	var determined: Dictionary=roster[1].duplicate(true)
+	determined.personality="Упорный"
+	var relaxed: Dictionary=roster[1].duplicate(true)
+	relaxed.personality="Спокойный"
+	check(Train.effort_mode(determined,0.5)=="failure" and Train.effort_mode(relaxed,0.8)=="easy","Personality affects real training intentions")
+	var effort_set:=athlete_set(1,0.0)
+	effort_set.effort_mode="failure"
+	check(not Train.target_reached(effort_set,12.0,12.0) and not Train.should_stop(determined,effort_set),"Failure mode attempts next real unit")
+	effort_set.work_time=111.0
+	check(Train.should_stop(determined,effort_set),"Failure mode has a finite time budget")
+	effort_set.effort_mode="easy"
+	check(Train.target_reached(effort_set,4.0,4.0),"Relaxed set respects shorter goal")
 	var a := athlete_set(1,0.0)
 	Train.tick(p,a,0.1)
 	check(float(p.fatigue[1])>0.0,"Partial effort spends stamina immediately")
