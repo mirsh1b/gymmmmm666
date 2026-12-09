@@ -579,6 +579,8 @@ func resolve_character_collision(role: String,point: Vector3,id: int,attacker_ma
 	a.collision_fall=0.0
 	a.collision_direction=[direction.x,0.0,direction.z]
 	a.collision_heavy=bool(result.get("heavy",false))
+	if online:
+		network_clock=NETWORK_INTERVAL
 
 func event_for(role: String,kind: String,point: Vector3,id: int=-1,ex: int=0,kg: float=0.0,grip: int=0,value: float=0.0) -> void:
 	if not authority:
