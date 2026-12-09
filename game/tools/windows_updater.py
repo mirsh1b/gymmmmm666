@@ -381,6 +381,8 @@ def recover_interrupted_updates(root):
                 if not work.is_dir():
                     continue
                 transaction = work / "transaction.json"
+                if transaction.is_symlink():
+                    raise ValueError(f"Refusing updater journal symlink: {work.name}")
                 if transaction.is_file():
                     payload = json.loads(transaction.read_text(encoding="utf-8"))
                     if payload.get("version") != 1 or payload.get("state") not in {"installing", "committed", "rolled_back"}:
@@ -390,13 +392,15 @@ def recover_interrupted_updates(root):
                         raise ValueError(f"Invalid interrupted update entries: {work.name}")
                     if payload["state"] == "installing":
                         backup = work / "backup"
+                        seen = set()
                         for entry in reversed(entries):
                             if not isinstance(entry, dict):
                                 raise ValueError("Invalid update journal entry")
                             name = entry.get("name")
                             had_original = entry.get("had_original")
-                            if name not in ALLOWED or type(had_original) is not bool:
+                            if not isinstance(name, str) or name not in ALLOWED or name in seen or type(had_original) is not bool:
                                 raise ValueError("Unsafe update journal entry")
+                            seen.add(name)
                             target = root / name
                             safe_target(target, root)
                             saved = backup / name
@@ -561,8 +565,29 @@ def main():
         except Exception as exc:
             print(f"Update failed: {exc}. Recovery folder: {work}", flush=True)
             write_update_status(root, "failed", args.tag, f"{exc}; recovery={work}")
-            if not any(path.is_file() for path in backup.rglob("*")) and not process_is_running(args.pid):
+            transaction_path = work / "transaction.json"
+            pending_recovery = False
+            if transaction_path.is_file() and not transaction_path.is_symlink():
+                try:
+                    pending_recovery = json.loads(transaction_path.read_text(encoding="utf-8")).get("state") == "installing"
+                except (OSError, ValueError):
+                    pending_recovery = True
+            backup_has_files = any(path.is_file() for path in backup.rglob("*"))
+            parent_alive = process_is_running(args.pid)
+
+            if pending_recovery:
+                # The in-process rollback could not finish. Release the lock and run
+                # the same journal recovery used at launcher startup before retrying.
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+                try:
+                    recover_interrupted_updates(root)
+                except Exception as recovery_error:
+                    print(f"Automatic recovery is still required: {recovery_error}", flush=True)
+            elif not backup_has_files:
                 shutil.rmtree(work, ignore_errors=True)
+
+            if not parent_alive:
                 launch(root)
             ctypes.windll.user32.MessageBoxW(0, f"Update failed: {exc}\nRecovery: {work}", "DVOR Update", 0x10)
             return 1
