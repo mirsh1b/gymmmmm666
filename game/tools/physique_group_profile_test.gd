@@ -1,0 +1,78 @@
+extends SceneTree
+const Physique = preload("res://anatomical_physique.gd")
+const Athlete = preload("res://athlete.gd")
+const BodyModel = preload("res://body_model.gd")
+var failures := 0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		failures += 1
+		push_error(message)
+
+func close_to(a: float, b: float) -> bool:
+	return absf(a - b) < 0.000001
+
+func _run() -> void:
+	var growth: Array = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+	var groups: Array = [
+		0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90,
+		1.00, 1.10, 1.20, 1.30, 1.40, 1.50, 1.55, 1.60
+	]
+	var athlete := Athlete.new()
+	root.add_child(athlete)
+	athlete.walk(0.0, 0.0, growth)
+	var model = athlete.anatomical_model
+	check(is_instance_valid(model) and model.loaded, "Anatomical model loads for group-channel test")
+	if not is_instance_valid(model) or not model.loaded:
+		athlete.queue_free()
+		await process_frame
+		quit(1)
+		return
+
+	var mesh_before: ArrayMesh = model.body.mesh
+	var rig_bones: int = model.rig.get_bone_count()
+	var mesh_builds: int = BodyModel.mesh_build_count
+	model.set_physique({"tone": 3, "fat": 12.0, "groups": groups}, growth)
+	model.refresh_muscle_uniforms(true)
+	var material: ShaderMaterial = model.material_slots[0] as ShaderMaterial
+	var m0: Vector4 = material.get_shader_parameter("muscle_0")
+	var m1: Vector4 = material.get_shader_parameter("muscle_1")
+	var m2: Vector4 = material.get_shader_parameter("muscle_2")
+	var m3: Vector4 = material.get_shader_parameter("muscle_3")
+	var density: float = model.density_radius()
+	check(close_to(m0.x, groups[0] * 0.015 * density), "Chest channel reaches the first GPU slot")
+	check(close_to(m0.y, groups[1] * 0.015 * density), "Lat channel reaches the second GPU slot")
+	check(close_to(m0.z, groups[2] * 0.015 * density), "Trap channel reaches the third GPU slot")
+	check(close_to(m0.w, groups[3] * 0.015 * density), "Abdominal channel reaches the fourth GPU slot")
+	check(close_to(m1.x, groups[4] * 0.015 * density) and close_to(m1.y, groups[5] * 0.015 * density), "Oblique and glute channels remain independent")
+	check(close_to(m1.z, groups[6] * 0.015 * density) and close_to(m1.w, groups[7] * 0.015 * density), "Quad and hamstring channels remain independent")
+	check(close_to(m2.x, groups[8] * 0.015 * density), "Calf channel reaches the GPU")
+	check(close_to(m2.y, groups[9] * 0.015 * density) and close_to(m2.z, groups[10] * 0.015 * density), "Left and right deltoids are independently driven")
+	check(close_to(m2.w, groups[11] * 0.015 * density) and close_to(m3.x, groups[12] * 0.015 * density), "Left and right biceps are independently driven")
+	check(close_to(m3.y, groups[13] * 0.015 * density) and close_to(m3.z, groups[14] * 0.015 * density), "Left and right triceps are independently driven")
+	check(close_to(m3.w, groups[15] * 0.015 * density), "Forearm channel reaches the GPU")
+	check(m2.y < m2.z and m2.w < m3.y, "Asymmetric muscle values survive channel packing")
+	check(model.body.mesh == mesh_before, "Changing muscle profile does not rebuild shared body geometry")
+	check(BodyModel.mesh_build_count == mesh_builds, "Muscle profile does not add a mesh build")
+	check(model.rig.get_bone_count() == rig_bones, "Muscle profile preserves the existing skeleton")
+	check(close_to(Physique.Balance.body_mass(growth), 100.0), "Independent muscle channels do not change body mass")
+
+	var packet: Array = model.physique_packet()
+	check(packet.size() == 25, "Sixteen muscle groups remain inside the existing appearance packet")
+	check(Physique.unpack(packet, growth) == model.physique, "All muscle channels survive appearance packet roundtrip")
+
+	var updated_groups: Array = groups.duplicate()
+	updated_groups[1] = 0.70
+	model.set_physique({"tone": 3, "fat": 12.0, "groups": updated_groups}, growth)
+	model.refresh_muscle_uniforms(true)
+	var updated_m0: Vector4 = material.get_shader_parameter("muscle_0")
+	check(close_to(updated_m0.x, m0.x) and updated_m0.y > m0.y, "Changing lats does not inflate the chest channel")
+	check(close_to(updated_m0.z, m0.z) and close_to(updated_m0.w, m0.w), "Unchanged torso channels remain unchanged")
+
+	print("Physique group profile failures=", failures)
+	athlete.queue_free()
+	await process_frame
+	quit(0 if failures == 0 else 1)

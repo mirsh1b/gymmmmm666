@@ -1,20 +1,42 @@
 extends SceneTree
 # Render-only comparison harness. It does not change gameplay, saves or the
 # multiplayer protocol. All cells use the actual in-game MakeHuman body mesh.
+# Weight is still measured by the six progression stats; the 16 visual channels
+# below independently shape superficial muscle groups for a fair silhouette review.
 const Athlete = preload("res://athlete.gd")
 const Balance = preload("res://training_balance.gd")
 const CELL := Vector2i(420, 720)
 const WEIGHTS := [50.0, 75.0, 100.0, 115.0, 130.0]
 const LEVELS := [0.0, 0.5, 1.0, 1.3, 1.6]
+const GROUP_SCALES := [0.20, 0.58, 1.0, 1.14, 1.28]
 const VIEW_NAMES := ["СПЕРЕДИ", "СБОКУ", "СЗАДИ"]
 const VIEW_SLUGS := ["front", "side", "back"]
-# Deliberately pronounced test presets: lats, pecs, delts, biceps, triceps, core.
-# They are visual prototypes, not final balance values.
+# Channel order is AnatomicalPhysique.NAMES: chest, lats, traps, abs,
+# obliques, glutes, quads, hamstrings, calves, delts L/R, biceps L/R,
+# triceps L/R and forearms. Values are visual growth, not kilograms.
+const MAIN_PROFILE_GROUPS := [
+	1.05, 1.20, 1.05, 0.72, 0.84, 0.96, 1.02, 0.98,
+	0.98, 1.20, 1.20, 1.15, 1.15, 1.12, 1.12, 1.05
+]
+# Four 100 kg physiques use identical mass and growth stats. Only the
+# independent muscle distribution and fat percentage change.
 const PROFILES := [
-	{"name": "АТЛЕТ", "fat": 12.0, "ratio": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]},
-	{"name": "БОДИБИЛДЕР", "fat": 9.0, "ratio": [0.55, 1.35, 1.45, 1.40, 1.35, 0.50]},
-	{"name": "СИЛОВИК", "fat": 22.0, "ratio": [0.65, 1.15, 0.80, 0.70, 0.70, 1.45]},
-	{"name": "ШИРОКАЯ СПИНА", "fat": 12.0, "ratio": [1.45, 0.70, 0.95, 0.70, 0.75, 0.70]}
+	{"name": "АТЛЕТ", "fat": 12.0, "groups": [
+		1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+		1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0
+	]},
+	{"name": "БОДИБИЛДЕР V", "fat": 8.0, "groups": [
+		1.05, 1.20, 1.05, 0.72, 0.84, 0.96, 1.02, 0.98,
+		0.98, 1.20, 1.20, 1.15, 1.15, 1.12, 1.12, 1.05
+	]},
+	{"name": "СИЛОВИК", "fat": 20.0, "groups": [
+		1.08, 1.12, 1.18, 1.10, 1.12, 1.20, 1.18, 1.16,
+		1.12, 1.08, 1.08, 1.08, 1.08, 1.08, 1.08, 1.10
+	]},
+	{"name": "ГРУДЬ + РУКИ", "fat": 10.0, "groups": [
+		1.42, 0.88, 1.05, 0.90, 0.92, 0.98, 1.00, 0.98,
+		0.98, 1.20, 1.20, 1.35, 1.35, 1.28, 1.28, 1.16
+	]}
 ]
 var actor: Athlete
 var camera: Camera3D
@@ -32,18 +54,16 @@ func _check(condition: bool, message: String) -> void:
 func _growth_level(value: float) -> Array:
 	return [value, value, value, value, value, value]
 
-func _normalized_profile(ratio: Array) -> Array:
-	var weighted := 0.0
-	for i in range(6):
-		weighted += float(ratio[i]) * float(Balance.MASS_WEIGHTS[i])
+func _scaled_groups(source: Array, factor: float) -> Array:
 	var result: Array = []
-	for i in range(6):
-		result.append(clampf(float(ratio[i]) / maxf(weighted, 0.0001), 0.0, Balance.MAX_GROWTH))
+	for value in source:
+		result.append(clampf(float(value) * factor, 0.0, Balance.MAX_GROWTH))
 	return result
 
-func _set_growth(growth: Array, fat: float = 12.0) -> void:
-	actor.anatomical_model.set_physique({"tone": 3, "fat": fat}, growth)
+func _set_growth(growth: Array, fat: float, groups: Array) -> void:
 	actor.walk(0.0, 0.0, growth)
+	var appearance: Dictionary = {"tone": 3, "fat": fat, "groups": groups.duplicate()}
+	actor.anatomical_model.set_physique(appearance, growth)
 	actor.anatomical_model.set_physiology([0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 0.0)
 	actor.anatomical_model.set_visual_pump(0.0)
 	actor.anatomical_model.refresh_muscle_uniforms(true)
@@ -93,9 +113,11 @@ func _render_weight_sheets() -> void:
 		for i in range(WEIGHTS.size()):
 			var growth := _growth_level(float(LEVELS[i]))
 			var mass := Balance.body_mass(growth)
+			var groups := _scaled_groups(MAIN_PROFILE_GROUPS, float(GROUP_SCALES[i]))
 			_check(absf(mass - float(WEIGHTS[i])) < 0.01, "Weight mapping mismatch at " + str(WEIGHTS[i]))
-			await _set_growth(growth)
-			var frame := await _capture("%d КГ · %s" % [int(WEIGHTS[i]), VIEW_NAMES[view]])
+			_check(groups.size() == 16, "V-bodybuilder profile must drive all 16 muscle groups")
+			await _set_growth(growth, 9.0, groups)
+			var frame := await _capture("%d КГ · БОДИБИЛДЕР V · %s" % [int(WEIGHTS[i]), VIEW_NAMES[view]])
 			_place(sheet, frame, i)
 		_save_sheet(sheet, "physique_weights_" + VIEW_SLUGS[view] + ".png")
 
@@ -105,11 +127,13 @@ func _render_profile_sheets() -> void:
 		var sheet := _new_sheet(PROFILES.size())
 		for i in range(PROFILES.size()):
 			var profile: Dictionary = PROFILES[i]
-			var growth := _normalized_profile(profile["ratio"])
+			var growth := _growth_level(1.0)
+			var groups: Array = profile["groups"]
 			var mass := Balance.body_mass(growth)
 			var fat := float(profile["fat"])
 			_check(absf(mass - 100.0) < 0.02, "100 kg archetype mapping mismatch: " + str(profile["name"]))
-			await _set_growth(growth, fat)
+			_check(groups.size() == 16, "Sixteen-channel profile mismatch: " + str(profile["name"]))
+			await _set_growth(growth, fat, groups)
 			var frame := await _capture("100 КГ · " + str(profile["name"]) + " · ЖИР " + str(int(fat)) + "% · " + VIEW_NAMES[view])
 			_place(sheet, frame, i)
 		_save_sheet(sheet, "physique_profiles_" + VIEW_SLUGS[view] + ".png")
@@ -180,12 +204,12 @@ func _run() -> void:
 	actor.set_height_cm(178)
 	actor.anatomical_model.apply_skin_quality(3, true)
 	actor.anatomical_model.set_high_geometry(true)
-	await _set_growth(_growth_level(0.0))
+	await _set_growth(_growth_level(0.0), 9.0, _scaled_groups(MAIN_PROFILE_GROUPS, 0.20))
 
 	await _render_weight_sheets()
 	await _render_profile_sheets()
 
-	print("Physique preview: 5 exact weight classes, 4 distinct 100 kg muscle profiles, 3 camera angles.")
+	print("Physique preview: 5 exact weight classes, 4 distinct 100 kg 16-channel physiques, 3 camera angles.")
 	print("Preview failures: ", failures)
 	actor.queue_free()
 	await process_frame
