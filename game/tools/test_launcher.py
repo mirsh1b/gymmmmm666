@@ -101,14 +101,8 @@ class LauncherTests(unittest.TestCase):
             base = Path(folder)
             blocked = base / "blocked" / "DVOR"
             home = base / "user"
-            original_mkdir = Path.mkdir
-
-            def selective_mkdir(path, *args, **kwargs):
-                if path == blocked:
-                    raise PermissionError("test: LocalAppData is read-only")
-                return original_mkdir(path, *args, **kwargs)
-
-            with patch.object(Path, "mkdir", new=selective_mkdir), patch.object(Path, "home", return_value=home):
+            with patch.object(launcher, "_probe_writable", side_effect=[PermissionError("read-only"), None]), \
+                 patch.object(Path, "home", return_value=home):
                 result = launcher.prepare_install_root(blocked)
             self.assertEqual(result, (home / "Games" / "DVOR").resolve())
             self.assertTrue(result.is_dir())
@@ -118,14 +112,7 @@ class LauncherTests(unittest.TestCase):
             root = Path(folder) / "DVOR"
             root.mkdir()
             (root / "Dvor.exe").write_bytes(b"existing game")
-            original_mkdir = Path.mkdir
-
-            def selective_mkdir(path, *args, **kwargs):
-                if path == root:
-                    raise PermissionError("test: install folder is read-only")
-                return original_mkdir(path, *args, **kwargs)
-
-            with patch.object(Path, "mkdir", new=selective_mkdir):
+            with patch.object(launcher, "_probe_writable", side_effect=PermissionError("read-only")):
                 with self.assertRaises(PermissionError):
                     launcher.prepare_install_root(root)
 
