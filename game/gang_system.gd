@@ -58,7 +58,7 @@ static func ensure_treasury(s: Dictionary) -> void:
 			var amount_raw: Variant=row.get("amount",0)
 			var balance_raw: Variant=row.get("balance",-1)
 			var at_raw: Variant=row.get("at",-1)
-			if not ((team_raw is int or team_raw is float) and is_finite(float(team_raw)) and (amount_raw is int or amount_raw is float) and is_finite(float(amount_raw)) and (balance_raw is int or balance_raw is float) and is_finite(float(balance_raw)) and (at_raw is int or at_raw is float) and is_finite(float(at_raw)):
+			if not ((team_raw is int or team_raw is float) and is_finite(float(team_raw)) and (amount_raw is int or amount_raw is float) and is_finite(float(amount_raw)) and (balance_raw is int or balance_raw is float) and is_finite(float(balance_raw)) and (at_raw is int or at_raw is float) and is_finite(float(at_raw))):
 				continue
 			var team_id:=int(team_raw)
 			var amount:=int(amount_raw)
