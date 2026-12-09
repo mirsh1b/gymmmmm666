@@ -4,6 +4,7 @@ const Bank=preload("res://social_capture_bank.gd")
 const Athlete=preload("res://athlete.gd")
 const Pull=preload("res://pullup_mocap.gd")
 const PullBank=preload("res://pullup_capture_bank.gd")
+const Remote=preload("res://remote_athlete.gd")
 var failures:=0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -61,6 +62,28 @@ func _run() -> void:
 		for v in [original.hip,original.head,original.shoulder]+original.knees+original.ankles:
 			check(Vector3(v).is_finite(),"Captured pull-up is finite")
 		check(Pull.sample(p,0.0).size()==8 and Pull.sample(p,1.0).size()==8,"Separate recorded rise and descent")
+	var remote:=Remote.new()
+	root.add_child(remote)
+	await process_frame
+	remote.npc=true
+	remote.actor.walk(0.0,0.0,muscles)
+	remote.set_social({"phase":"social","social_kind":"watch","social_time":0.0,"arena_ring":1,"arena_emote":"cheer","arena_emote_left":2.2,"away":false})
+	check(remote.social_emote_key=="cheer" and is_equal_approx(remote.social_emote_clock,0.0),"New spectator emotion starts at a stable local clock")
+	remote.set_social({"phase":"social","social_kind":"watch","social_time":0.35,"arena_ring":1,"arena_emote":"cheer","arena_emote_left":1.85,"away":false})
+	check(remote.social_emote_clock>0.0 and remote.social_emote_clock<0.35,"Remote emotion timer interpolates between NPC checkpoints")
+	var prior_clock:=remote.social_emote_clock
+	remote.set_social({"phase":"social","social_kind":"watch","social_time":0.70,"arena_ring":1,"arena_emote":"cheer","arena_emote_left":1.50,"away":false})
+	check(remote.social_emote_clock>prior_clock and remote.social_emote_clock<0.70,"Interpolated emotion clock advances monotonically")
+	remote.apply_social_pose(1.0/60.0,muscles,0.0)
+	var before_switch: Array=remote.actor.last_pose.hands.duplicate()
+	remote.set_social({"phase":"social","social_kind":"watch","social_time":0.72,"arena_ring":1,"arena_emote":"clap","arena_emote_left":2.2,"away":false})
+	check(is_equal_approx(remote.social_emote_clock,0.0),"Changing emotion restarts only its local animation clock")
+	remote.apply_social_pose(1.0/60.0,muscles,0.0)
+	var after_switch: Array=remote.actor.last_pose.hands.duplicate()
+	check(remote.social_visual_kind=="watch:clap" and remote.social_pose_blend<0.1,"New emotion uses a fresh short pose blend")
+	check(Vector3(before_switch[0]).distance_to(Vector3(after_switch[0]))<0.25 and Vector3(before_switch[1]).distance_to(Vector3(after_switch[1]))<0.25,"Emotion change does not snap either hand")
+	remote.queue_free()
+	await process_frame
 	a.queue_free()
 	await process_frame
 	print("Social mocap failures=",failures)
