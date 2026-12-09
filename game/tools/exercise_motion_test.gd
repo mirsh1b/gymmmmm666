@@ -121,11 +121,12 @@ func check_dead_hang_grip(growth: Array) -> void:
 	var actor:=Athlete.new()
 	root.add_child(actor)
 	actor.walk(0.0,0.0,growth)
-	actor.pose(-1,0.0,0.0,1.0,0.0,growth,0,false,1.0,1.0/60.0,-1)
 	var neutral: Array[Quaternion]=[]
 	for bone in range(14,44):
 		neutral.append(actor.anatomical_model.rig.get_bone_pose_rotation(bone))
-	actor.pose(9,0.0,0.0,1.0,0.0,growth,0,false,1.0,1.0/60.0,9)
+	# game.gd deliberately routes the dead hang through pull-up IK while
+	# retaining visual kind 9 for its passive-hang body motion.
+	actor.pose(0,0.0,0.0,1.0,0.0,growth,0,false,1.0,1.0/60.0,9)
 	var max_curl:=0.0
 	for i in range(30):
 		var current: Quaternion=actor.anatomical_model.rig.get_bone_pose_rotation(14+i)

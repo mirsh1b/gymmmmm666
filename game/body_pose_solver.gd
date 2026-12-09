@@ -231,10 +231,10 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		if returning:
 			drive_return_arm(offset,s,arm[0],right,return_arms["rotations"][i][0],return_weight)
 			drive_return_arm(offset+1,arm[0],arm[1],right,return_arms["rotations"][i][1],return_weight)
-		elif stable_stride or exercise==5:
-			# Dips keep a fixed bar grip while the elbow pole steers joint
-			# position. It can become parallel to either arm segment mid-rep,
-			# so use the torso lateral axis for continuous bone roll instead.
+		elif stable_stride or exercise in [2,5,6,17,18,19]:
+			# Bench, dips and muscle-up transitions keep the hands on fixed bars
+			# while the torso rotates. The back axis can approach an arm segment,
+			# so use the torso lateral axis to prevent a forearm roll flip.
 			drive_stride_limb(offset,s,arm[0],right)
 			drive_stride_limb(offset+1,arm[0],arm[1],right)
 		else:
