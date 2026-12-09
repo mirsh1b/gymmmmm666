@@ -83,7 +83,7 @@ func _run() -> void:
 	check(is_equal_approx(remote.social_emote_clock,0.0),"Changing emotion restarts only its local animation clock")
 	remote.apply_social_pose(1.0/60.0,muscles,0.0)
 	var after_switch: Array=remote.actor.last_pose.hands.duplicate()
-	check(remote.social_visual_kind=="watch:clap" and remote.social_pose_blend<0.1,"New emotion uses a fresh short pose blend")
+	check(remote.social_visual_kind.begins_with("watch:clap:") and remote.social_pose_blend<0.1,"New emotion uses a fresh short pose blend")
 	check(Vector3(before_switch[0]).distance_to(Vector3(after_switch[0]))<0.25 and Vector3(before_switch[1]).distance_to(Vector3(after_switch[1]))<0.25,"Emotion change does not snap either hand")
 	remote.queue_free()
 	await process_frame
