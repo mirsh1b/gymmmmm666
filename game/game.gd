@@ -1893,6 +1893,14 @@ func load_game() -> void:
 			for i in range(Balance.EXERCISE_COUNT):
 				mastery_work_seconds[i] = Balance.legacy_mastery_seconds(i, float(mastery[i]))
 				mastery[i] = Balance.mastery_gain(i, float(mastery_work_seconds[i]))
+			# Keep the journal graph on the same rebased scale as current mastery.
+			for history_row in progress_history:
+				if not history_row is Array or history_row.size() != 16 + Balance.EXERCISE_COUNT:
+					continue
+				for i in range(Balance.EXERCISE_COUNT):
+					var history_value: Variant = history_row[16 + i]
+					if (history_value is int or history_value is float) and is_finite(float(history_value)):
+						history_row[16 + i] = Balance.mastery_gain(i, Balance.legacy_mastery_seconds(i, float(history_value)))
 		if not data.has("growth"):
 			for i in range(6):
 				growth[i] = clampf((float(strength[i]) - 30.0) / 110.0, 0.0, 1.0)
