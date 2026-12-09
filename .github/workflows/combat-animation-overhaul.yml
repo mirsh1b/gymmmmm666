@@ -67,7 +67,8 @@ jobs:
         run: |
           set -euo pipefail
           rm -f tools/combat_animation_review.gd
-          git checkout --detach "$GITHUB_SHA"
+          git reset --hard "$GITHUB_SHA"
+          test -f tools/combat_animation_review.gd
           rm -rf .godot
           Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import
           mkdir -p /tmp/combat-animation/after
