@@ -84,6 +84,18 @@ func _run() -> void:
 	check(Pose.reaction_zone(actor,{"zone":"guard","point":actor.to_global(Vector3(0,0.95,0))})=="body","Low guard contact is classified as a body shot")
 	check(Pose.reaction_zone(actor,{"zone":"guard","point":actor.to_global(Vector3(0,1.25,0))})=="mid_guard","Chest-height guard contact keeps the middle block")
 	check(Pose.reaction_zone(actor,{"zone":"arm","point":actor.to_global(Vector3(0,1.25,0))})=="arm","Unblocked arm contact remains localized")
+	fighter.configure({})
+	fighter.state=F.STAGGER
+	fighter.duration=0.34
+	fighter.age=0.30
+	actor.motion_mode=-1
+	actor.set_meta("boxing_reaction_zone","body")
+	actor.set_meta("boxing_reaction",Vector3.ZERO)
+	Pose.pose(actor,fighter,muscles,0.30,0.0,1.0/60.0,1.0,0.0)
+	check(actor.get_meta("boxing_reaction_zone","")=="body","Body-shot reaction type persists through the full stagger")
+	fighter.configure({})
+	Pose.pose(actor,fighter,muscles,0.32,0.0,1.0/60.0,1.0,0.0)
+	check(actor.get_meta("boxing_reaction_zone","")=="","Reaction type clears after stagger recovery")
 
 	fighter.configure({})
 	fighter.begin(F.QUICK)

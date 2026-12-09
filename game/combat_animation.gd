@@ -707,8 +707,9 @@ static func pose(actor,fighter,muscles: Array,clock: float,movement: float,dt: f
 					target.twist+=reaction.y*0.20*impulse
 		if reaction.x>=0.25:
 			reaction=Vector3.ZERO
-			actor.set_meta("boxing_reaction_zone","")
 		actor.set_meta("boxing_reaction",reaction)
+	if fighter.state!=Fighter.STAGGER and Vector3(actor.get_meta("boxing_reaction",Vector3.ZERO)).z<=0.0:
+		actor.set_meta("boxing_reaction_zone","")
 	var model=actor.anatomical_model
 	var loaded: bool=is_instance_valid(model) and model.loaded
 	if loaded:
