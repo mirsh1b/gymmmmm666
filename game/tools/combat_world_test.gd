@@ -4,6 +4,7 @@ const Slots = preload("res://save_slots.gd")
 const Fighter = preload("res://combat_fighter.gd")
 const Contact = preload("res://combat_contact.gd")
 const Pose = preload("res://combat_animation.gd")
+const FX = preload("res://combat_fx.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -179,7 +180,7 @@ func _run() -> void:
 			check(g.combat.effects.droplets.size()>=15,"Heavy KO creates a visible bounded burst")
 			for burst in range(8):
 				g.combat.effects.hit(g.combat.opponent.position+Vector3.UP,Vector3.RIGHT,true,true)
-			check(g.combat.effects.droplets.size()==56,"Repeated impacts recycle particles within fixed budget")
+			check(g.combat.effects.droplets.size()==FX.MAX_DROPS,"Repeated impacts fill the configured particle budget")
 			check(not g.combat.enemy.ko_source.is_empty(),"KO captures the exact contact pose")
 			g.combat.step(1.0/60.0)
 			check(not g.combat.result.is_empty(),"KO ends fight")
@@ -189,7 +190,7 @@ func _run() -> void:
 			check(int(g.combat.fight_audio.events.get("fall",0))==1,"single landing sound")
 			check(g.yard.camera.position.is_finite() and g.yard.camera.fov>=44.0 and g.yard.camera.fov<=72.0,"finite bounded camera")
 			check(g.combat.opponent.last_pose.head.y<0.35,"KO ends on the ground")
-			check(g.combat.effects.droplets.size()<=56 and g.combat.effects.marks.size()<=24,"FX limits")
+			check(g.combat.effects.droplets.size()<=FX.MAX_DROPS and g.combat.effects.marks.size()<=FX.MAX_MARKS,"FX limits")
 			g.combat.stop()
 			check(not is_instance_valid(g.combat.effects),"FX detached on exit")
 			check(not g.yard.combat_camera_active and not g.combat.fight_camera.active,"ordinary camera restored")

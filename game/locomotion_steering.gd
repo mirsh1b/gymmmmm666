@@ -14,7 +14,7 @@ static func intent(input: Vector2,camera_yaw: float,facing_yaw: float) -> Dictio
 	var world: Vector3=Vector3(stick.x,0.0,stick.y).rotated(Vector3.UP,reference_yaw).normalized()
 	# Convert the world-space X/Z vector back into the body's local frame.
 	# Godot's Vector2 rotation uses the opposite sign from Vector3's Y yaw.
-	var local: Vector2=Vector2(world.x,world.z).rotated(-facing_yaw).normalized()
+	var local: Vector2=Vector2(world.x,world.z).rotated(facing_yaw).normalized()
 	return {"world":world,"heading":atan2(-world.x,-world.z),"rotate":rotate_to_direction,"local":local}
 
 static func reversing(current: Vector3,target: Vector3,speed: float) -> bool:
