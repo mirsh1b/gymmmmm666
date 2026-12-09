@@ -387,6 +387,6 @@ func exercise_review() -> void:
 			else:
 				var kind: int=0 if ex==9 else ex
 				athlete.pose(kind,0.0 if ex==9 else p,0.18*sin(t*TAU),0.97,65.0 if ex==6 else (15.0 if ex in [0,5] else 0.0),growth,0,false,1.0,1.0/60.0,ex)
-			if frame in [0,15,30,45,60]:
+			if frame in [0,15,30,45,60] or ex in [2,17,18,19]:
 				await capture("pc_%02d_%s_%02d"%[ex,NAMES[ex],frame])
-	print("Native exercise review: 22 exercises, 110 samples")
+	print("Native exercise review: 22 exercises, 334 samples")
