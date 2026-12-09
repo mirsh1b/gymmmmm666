@@ -1,0 +1,111 @@
+name: Core Stability Audit
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'game/game.gd'
+      - 'game/npc_disk_save.gd'
+      - 'game/save_slots.gd'
+      - 'game/startup.gd'
+      - 'game/npc_crowd.gd'
+      - 'game/online_slots.gd'
+      - 'game/online_client.gd'
+      - 'game/character_collision.gd'
+      - 'game/movement_guard.gd'
+      - 'game/arena_director.gd'
+      - 'game/combat_session.gd'
+      - 'game/tools/release_soak_test.gd'
+      - 'game/tools/npc_disk_save_test.gd'
+      - '.github/workflows/core-stability.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: core-stability-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  godot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    defaults:
+      run:
+        working-directory: game
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.7.2
+        run: |
+          curl -fL --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          echo /tmp/godot >> "$GITHUB_PATH"
+      - name: Compile every script and run the complete regression suite
+        run: |
+          python3 tools/project_audit.py --godot Godot_v4.7.2-stable_linux.x86_64 --shard "${{ matrix.shard }}" --shards 4 --logs "/tmp/core-stability-${{ matrix.shard }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-stability-logs-${{ matrix.shard }}
+          path: /tmp/core-stability-${{ matrix.shard }}/
+          retention-days: 14
+
+  windows-persistence:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: game
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.7.2 console
+        shell: pwsh
+        run: |
+          $base = "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable"
+          curl.exe -fL --retry 3 "$base/Godot_v4.7.2-stable_win64.exe.zip" -o "$env:RUNNER_TEMP/godot.zip"
+          if ($LASTEXITCODE -ne 0) { throw "Godot download failed" }
+          Expand-Archive "$env:RUNNER_TEMP/godot.zip" "$env:RUNNER_TEMP/godot" -Force
+          $engine = Get-ChildItem "$env:RUNNER_TEMP/godot" -Filter "*_console.exe" -Recurse | Select-Object -First 1
+          if (-not $engine) { throw "Missing Godot console executable" }
+          "GODOT_EXE=$($engine.FullName)" >> $env:GITHUB_ENV
+      - name: Import project and test Windows save replacement and crash recovery
+        shell: pwsh
+        run: |
+          & $env:GODOT_EXE --headless --editor --path . --import 2>&1 | Tee-Object "$env:RUNNER_TEMP/core-import.log"
+          if ($LASTEXITCODE -ne 0) { throw "Godot import failed" }
+          foreach ($test in @("npc_disk_save_test", "save_slots_test", "release_soak_test")) {
+            & $env:GODOT_EXE --headless --path . --script "res://tools/$test.gd" 2>&1 | Tee-Object "$env:RUNNER_TEMP/$test.log"
+            if ($LASTEXITCODE -ne 0) { throw "$test failed on Windows" }
+            if (Select-String "$env:RUNNER_TEMP/$test.log" -Pattern "SCRIPT ERROR:|Parse Error:|ERROR:") { throw "$test reported an engine error" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-stability-windows-logs
+          path: ${{ runner.temp }}/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: game
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run co-op save and network durability tests
+        run: |
+          python -m pip install -r online/requirements.txt
+          python tools/project_audit.py --network --logs /tmp/core-stability-network
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-stability-network-logs
+          path: /tmp/core-stability-network/
+          retention-days: 14

@@ -119,27 +119,13 @@ jobs:
   windows_smoke:
     needs: export
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: DVOR-Windows-x64
           path: game/windows-dist
-      - name: Test repeated NPC checkpoint writes on Windows
-        shell: pwsh
-        run: |
-          $base = "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable"
-          curl.exe -fL --retry 3 "$base/Godot_v4.7.2-stable_win64.exe.zip" -o "$env:RUNNER_TEMP/godot.zip"
-          if ($LASTEXITCODE -ne 0) { throw "Godot download failed" }
-          Expand-Archive "$env:RUNNER_TEMP/godot.zip" "$env:RUNNER_TEMP/godot" -Force
-          $engine = Get-ChildItem "$env:RUNNER_TEMP/godot" -Filter "*_console.exe" -Recurse | Select-Object -First 1
-          if (-not $engine) { throw "Missing Godot console executable" }
-          & $engine.FullName --headless --editor --path . --import
-          if ($LASTEXITCODE -ne 0) { throw "Godot project import failed" }
-          & $engine.FullName --headless --path . --script res://tools/npc_disk_save_test.gd
-          if ($LASTEXITCODE -ne 0) { throw "NPC checkpoint durability failed on Windows" }
-      - name: Boot packaged Windows executable
+remove duplicate Windows test      - name: Boot packaged Windows executable
         shell: pwsh
         run: |
           $log = Join-Path $PWD "windows-start.log"
