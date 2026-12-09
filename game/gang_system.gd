@@ -35,7 +35,7 @@ static func ensure_treasury(s: Dictionary) -> void:
 static func apply_treasury_data(s: Dictionary,data: Variant) -> void:
 	if not data is Dictionary: return
 	var revision: Variant=data.get("revision",-1)
-	if not (revision is int or revision is float) or not is_finite(float(revision)) or float(revision)<float(s.get("treasury_revision",-1)): return
+	if not (revision is int or revision is float) or not is_finite(float(revision)) or float(revision)<=float(s.get("treasury_revision",-1)): return
 	var balances: Variant=data.get("balances",[])
 	var bonus: Variant=data.get("influence_bonus",[])
 	var support: Variant=data.get("pending_support",[])
