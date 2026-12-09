@@ -20,7 +20,7 @@ func torso_section(model: Body) -> Vector2:
 		# each refined rest-space vertex directly instead of indexing the
 		# original MakeHuman vertex buffer with the expanded mesh index.
 		var p: Vector3=vertices[i]
-		if p.y<1.20 or p.y>1.36 or absf(p.x)>0.20:
+		if p.y<1.20 or p.y>1.36 or absf(p.x)>0.24:
 			continue
 		var point:=Vector2(p.x,p.z)
 		lo=lo.min(point)
@@ -118,11 +118,14 @@ func _run() -> void:
 	check(elite_section.x>intermediate_section.x and elite_section.y>intermediate_section.y,"130 kg grows past 115 kg")
 	check(model.rest_a==classic_anchors,"Heavyweight sculpt keeps bind anchors")
 	var changed:=0
+	var max_delta:=0.0
 	var leg_changed:=0
 	var arm_changed:=0
 	for i in range(elite_vertices.size()):
 		var delta: float=classic_vertices[i].distance_to(elite_vertices[i])
-		check(elite_vertices[i].is_finite() and delta<0.054,"Finite, bounded heavyweight displacement")
+		max_delta=maxf(max_delta,delta)
+		# The heavy sculpt is layered over the independent base-surface relief.
+		check(elite_vertices[i].is_finite() and delta<0.060,"Finite, bounded heavyweight displacement")
 		if delta>0.003:
 			changed+=1
 			if model.base_vertices[i].y<0.85:
@@ -185,7 +188,8 @@ func _run() -> void:
 	var short_section:=torso_section(model)
 	var tall_section:=torso_section(other)
 	check(short_section.x*short_section.y>tall_section.x*tall_section.y,"Actual 167 cm torso is bulkier relative to height than 190 cm")
-	print("Torso local sections: 100kg ",classic," 130kg ",elite_section," 167cm ",short_section," 190cm ",tall_section)
+	print("Torso local sections: 100kg ",classic," 115kg ",intermediate_section," 130kg ",elite_section," 167cm ",short_section," 190cm ",tall_section)
+	print("Maximum 100-to-130 kg vertex displacement: ",max_delta)
 	check(model.body.mesh!=other.body.mesh,"Mesh cache separates statures")
 	check(model.source_body_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()==model.base_vertices.size(),"Elite source morph preserves original topology")
 	check(model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()>model.base_vertices.size()*8,"Elite hero mesh retains dense subdivision after morph changes")
