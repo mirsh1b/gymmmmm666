@@ -1480,7 +1480,7 @@ class World:
             return ({"type":"gang_treasury_reply","request_id":request_id,"ok":False,
                      "message":"Сервер не смог сохранить казну. Средства не списаны.","treasury":self.gang_treasury_public(role)},False)
         return ({"type":"gang_treasury_reply","request_id":request_id,"ok":ok,
-                 "message":message,"treasury":self.gang_treasury_public(role)},changed)}
+                 "message":message,"treasury":self.gang_treasury_public(role)},changed)
 
     def npc_packet(self) -> dict:
         return {"type": "npc_roster", "owner": self.npc_owner,
