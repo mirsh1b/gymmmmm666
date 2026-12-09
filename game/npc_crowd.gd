@@ -2151,11 +2151,53 @@ func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_met
 		if player_available:
 			# Only visual skeleton work is throttled. All 30 agents simulate at MAX_STEP.
 			actors[i].pose_interval = Weather.pose_interval_for(distance,full_pose)
-			actors[i].tag.visible=distance<5.5
-			actors[i].speech_distance=distance<12.0
-			var speech_visible: bool=distance<12.0 and float(social_state.get("speech_left",0.0))>0.0 and not actors[i].speech_tag.text.is_empty()
-			if actors[i].speech_tag.visible!=speech_visible:
-				actors[i].speech_tag.visible=speech_visible
+			# Visibility budget is resolved together below rather than per actor.
+			actors[i].tag.visible=false
+			actors[i].speech_distance=false
+			actors[i].speech_tag.visible=false
+	if player_available:
+		update_nameplates()
+
+func update_nameplates() -> void:
+	var camera: Camera3D=owner_game.get_viewport().get_camera_3d()
+	var candidates: Array=[]
+	var modal: bool=owner_game.modal_ui_open()
+	for resident in actors:
+		if not is_instance_valid(resident) or not resident.visible:
+			continue
+		var distance: float=resident.position.distance_to(owner_game.athlete.position)
+		if distance>=5.5 or modal:
+			continue
+		if is_instance_valid(camera) and camera.is_position_behind(resident.tag.global_position):
+			continue
+		candidates.append({"resident":resident,"distance":distance})
+	candidates.sort_custom(func(a: Dictionary,b: Dictionary): return float(a.distance)<float(b.distance))
+	var used: Array[Rect2]=[]
+	var shown: int=0
+	var speech_used: bool=false
+	for item in candidates:
+		if shown>=3:
+			break
+		var resident=item.resident
+		var talking: bool=not resident.speech_tag.text.is_empty() and not speech_used and float(item.distance)<3.5
+		if is_instance_valid(camera):
+			var anchor: Vector2=camera.unproject_position(resident.tag.global_position)
+			var rect:=Rect2(anchor-Vector2(105,28),Vector2(210,60))
+			if talking:
+				rect=rect.merge(Rect2(camera.unproject_position(resident.speech_tag.global_position)-Vector2(145,40),Vector2(290,80)))
+			var overlaps: bool=false
+			for prior in used:
+				if prior.intersects(rect):
+					overlaps=true
+					break
+			if overlaps:
+				continue
+			used.append(rect)
+		resident.tag.visible=true
+		resident.speech_distance=talking
+		resident.speech_tag.visible=talking
+		speech_used=speech_used or talking
+		shown+=1
 
 func wait_disk_save() -> void:
 	if disk_save_task>=0:

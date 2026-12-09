@@ -159,6 +159,7 @@ func _run() -> void:
 	await process_frame
 	check(app.menu.visible and app.menu.cards.get_child_count() == 4, "Startup must display four character slots")
 	check(is_instance_valid(app.menu.showcase),"Startup contains exercise showcase")
+	check(app.menu.showcase.count_label.autowrap_mode==TextServer.AUTOWRAP_OFF and app.menu.showcase.count_label.custom_minimum_size.x>=70.0,"Demo counter stays on one line")
 	app.menu.showcase.step_clip(1)
 	check(app.menu.showcase.clip_index==1,"Showcase can change clip without selecting a slot")
 	app.menu.showcase.toggle_pause()
@@ -269,6 +270,7 @@ func _run() -> void:
 				await process_frame
 			check(app.menu.visible and not is_instance_valid(app.game), "Return to menu must unload game")
 			check(not app.menu.showcase_suspended,"Return restores optional showcase")
+			check(app.menu.notice.text=="Прогресс сохранён локально.","Offline save notice does not claim server sync")
 			check(float(store.read_slot(0).get("strength", [0.0])[0]) == 45.0, "Return must preserve progress")
 			check(int(store.read_slot(0).get("height_cm",0))==rolled_height,"Height persists after leaving")
 			check(Catalog.clean(store.read_slot(0).get("outfit",[])) == [2,3,1,1], "Outfit must survive save")

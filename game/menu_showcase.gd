@@ -68,6 +68,9 @@ func _ready() -> void:
 	var heading:=caption(top,"ТРЕНИРОВКИ  /  ДЕМОНСТРАЦИЯ",13,"#b8b8b8")
 	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	count_label=caption(top,"",13,"#999999")
+	count_label.autowrap_mode=TextServer.AUTOWRAP_OFF
+	count_label.custom_minimum_size.x=76
+	count_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	var frame:=PanelContainer.new()
 	frame.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	frame.custom_minimum_size.y=210

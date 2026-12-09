@@ -15,6 +15,7 @@ func _ready() -> void:
 	add_option("Чувствительность мыши","sensitivity",["45%","70%","100%","135%","180%","240%"])
 	add_option("Угол обзора камеры","fov",["48°","52°","60°","68°","76°"])
 	add_option("Инверсия по вертикали","invert",["Обычная","Инверсия"])
+	add_option("Размер текста HUD","hud_text",["115% · стандарт","100% · компактный","130% · крупный"])
 	var row:=HBoxContainer.new()
 	add_child(row)
 	var title:=Label.new()
@@ -69,7 +70,7 @@ func sync_resolution_control() -> void:
 	choice.tooltip_text="Выбери оконный режим, чтобы изменить разрешение." if choice.disabled else "Размер игрового окна; большие варианты подгоняются под рабочую область монитора."
 
 func display_note() -> String:
-	var shortcut_hint: String="Интерфейс 85% · Alt+Enter / F11 — полный экран · F10 — VSync."
+	var shortcut_hint: String="Размер текста HUD: %d%% · Alt+Enter / F11 — полный экран · F10 — VSync." % roundi(float(PC.HUD_TEXT[int(values.hud_text)])*100.0)
 	if int(values.window)!=0:
 		return "Размер окна сохранён. Полноэкранный и развёрнутый режимы используют размер экрана.\n"+shortcut_hint
 	if PC.native_display():

@@ -47,7 +47,7 @@ func _run() -> void:
 		check(Invite.parse_link(link).is_empty(),"Reject unsafe or malformed invitation")
 	var panel:=SettingsPanel.new()
 	root.add_child(panel)
-	check(panel.fields.size()==7 and not panel.fields.has("hud_text") and panel.fields.has("resolution"),"Window resolution selectable; HUD scale remains fixed")
+	check(panel.fields.size()==8 and panel.fields.has("hud_text") and panel.fields.has("resolution"),"Window resolution and HUD text scale are selectable")
 	var choice: OptionButton=panel.fields.resolution
 	check(choice.item_count==2 and PC.RESOLUTIONS.size()==2,"All window presets exposed")
 	panel.values.window=1
@@ -56,7 +56,7 @@ func _run() -> void:
 	panel.values.window=0
 	panel.sync_resolution_control()
 	check(not choice.disabled,"Resolution enabled in windowed mode")
-	check(PC.clean({"hud_text":99,"resolution":1}).hud_text==0 and PC.clean({"resolution":1}).resolution==1,"Window resolution is preserved")
+	check(PC.clean({"hud_text":99,"resolution":1}).hud_text==PC.HUD_TEXT.size()-1 and PC.clean({"resolution":1}).resolution==1,"Window resolution is preserved")
 	check(PC.clean({"resolution":99}).resolution==PC.RESOLUTIONS.size()-1 and PC.clean({"resolution":-1}).resolution==0,"Resolution index clamped")
 	check(PC.FIXED_RESOLUTION==Vector2i(1920,1080) and PC.RESOLUTIONS[0]==PC.FIXED_RESOLUTION and is_equal_approx(PC.UI_SCALE,0.85),"Legacy default and fixed canvas preserved")
 	check(PC.window_size_for(1,Vector2i(1920,1080))==Vector2i(1280,960),"1280x960 fits exactly on Full HD screen")

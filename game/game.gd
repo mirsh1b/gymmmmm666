@@ -687,6 +687,30 @@ func station_options() -> Array:
 		22: return [22]
 		_: return []
 
+# Floor poses face -Z and extend towards +Z (push-up ankles at 1.54 m).
+# Test the whole conservative footprint once, at interaction time.
+func floor_training_safe(origin: Vector3) -> bool:
+	var material: String=yard.park.surface_at(origin)
+	for x in [-0.48,0.0,0.48]:
+		for z in [-0.40,0.0,0.40,0.80,1.20,1.60,1.92]:
+			var point: Vector3=origin+Vector3(x,0,z)*athlete.stature_scale
+			if not yard.park.constrain(point).is_equal_approx(point) or walk_blocked(point):
+				return false
+			if yard.park.surface_at(point)!=material:
+				return false
+			if Vector2(point.x-yard.scale_position.x,point.z-yard.scale_position.z).length()<0.45:
+				return false
+	# Detect crossings even when a narrow raised curb is between samples.
+	var radius: float=0.56*athlete.stature_scale
+	var near_z: float=origin.z-0.44*athlete.stature_scale
+	var far_z: float=origin.z+1.98*athlete.stature_scale
+	for curb in [4.1,-2.55]:
+		if absf(origin.x)<5.6+radius and near_z<float(curb)+0.10 and far_z>float(curb)-0.10:
+			return false
+	if near_z<2.95 and far_z>-2.75 and absf(absf(origin.x)-5.0)<radius+0.08:
+		return false
+	return true
+
 func start_floor() -> void:
 	if watch_id>=0 or npc_crowd.duel_active():
 		return
@@ -694,6 +718,12 @@ func start_floor() -> void:
 		return
 	if mounted:
 		toggle_mount()
+		return
+	if not floor_training_safe(athlete.position):
+		message="Здесь неровно или тесно. Найди свободную ровную площадку для упражнения."
+		toast=message
+		toast_time=3.0
+		refresh_hud()
 		return
 	scale_active = false
 	floor_position = athlete.position
@@ -2869,6 +2899,7 @@ func build_hud() -> void:
 	bottom.add_child(free_row)
 	free_controls = free_row
 	floor_button = button(free_row, "[F] Пол", start_floor)
+	floor_button.tooltip_text="Нужна ровная свободная площадка перед и позади спортсмена."
 	rest_button = button(free_row, "Отдых", rest)
 	recovery_water_button=button(free_row,"Вода · %d ₽" % Economy.DRINK_PRICE,buy_recovery.bind("drink"))
 	recovery_water_button.tooltip_text="−25 усталости хвата и взрывной силы. Не повышает характеристики."
@@ -2947,7 +2978,8 @@ func build_hud() -> void:
 	duel_label=label(duel_box,"",15)
 	duel_cancel=button(duel_box,"Отменить соревнование",cancel_npc_duel)
 	duel_panel.hide()
-	var invitation_box := panel(hud_top,Vector4.ZERO,Vector4.ZERO)
+	var invitation_dock:=hud_dock(root,Vector4(1,0,1,0),Vector4(-410,16,-16,440),false)
+	var invitation_box := panel(invitation_dock,Vector4.ZERO,Vector4.ZERO)
 	invitation_panel=invitation_box.get_parent() as Control
 	label(invitation_box,"ПРИГЛАШЕНИЕ",12)
 	invitation_text=label(invitation_box,"",15)
@@ -2981,29 +3013,30 @@ func build_character_menu(root: Control) -> void:
 	root.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	character_panel=shade
-	var shell:=panel(shade,Vector4(0.5,0.0,0.5,1.0),Vector4(-285,20,285,-20))
+	var shell:=panel(shade,Vector4(0.23,0.0,0.77,1.0),Vector4(12,28,-12,-28))
 	var top:=HBoxContainer.new()
 	shell.add_child(top)
 	var title:=label(top,"МЕНЮ ПЕРСОНАЖА",22)
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	button(top,"Закрыть [Esc]",close_character_menu)
 	var list:=hud_scroll(shell)
-	character_summary=label(list,"",15)
-	label(list,"МЫШЕЧНОЕ РАЗВИТИЕ · от максимума",15)
+	character_summary=label(list,"",18)
+	list.add_child(HSeparator.new())
+	label(list,"МЫШЕЧНОЕ РАЗВИТИЕ · от максимума",19)
 	for i in range(Physique.NAMES.size()):
 		var line:=HBoxContainer.new()
 		list.add_child(line)
-		var name_label:=label(line,Physique.NAMES[i],13)
-		name_label.custom_minimum_size.x=195
+		var name_label:=label(line,Physique.NAMES[i],16)
+		name_label.custom_minimum_size.x=240
 		var bar:=ProgressBar.new()
 		bar.max_value=100.0
 		bar.show_percentage=false
-		bar.custom_minimum_size.y=12
+		bar.custom_minimum_size.y=18
 		bar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		line.add_child(bar)
 		character_bars.append(bar)
-		var value:=label(line,"0%",13)
-		value.custom_minimum_size.x=56
+		var value:=label(line,"0%",16)
+		value.custom_minimum_size.x=78
 		value.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		character_values.append(value)
 	label(list,"Характеристики и рост — разные показатели. 100% означает предел развития мышечной группы в игре.",12)
@@ -3044,7 +3077,7 @@ func add_graphics_option(parent: VBoxContainer, title: String, key: String, item
 	choice.item_selected.connect(change_graphics_option.bind(key))
 
 func apply_desktop_settings(values: Dictionary) -> void:
-	hud_text_index=0
+	hud_text_index=clampi(int(values.get("hud_text",0)),0,PCSettings.HUD_TEXT.size()-1)
 	apply_hud_text_scale()
 	if not is_instance_valid(yard):
 		return
@@ -3058,10 +3091,9 @@ func apply_desktop_settings(values: Dictionary) -> void:
 func apply_hud_text_scale() -> void:
 	if not is_instance_valid(hud_root):
 		return
-	# The entire canvas is already scaled to 85% in project.godot.
-	# Do not multiply individual HUD font sizes a second time.
-	var factor: float=1.0
-	for item in [left_panel,right_panel,readiness_panel,bottom_panel,hud_tools,duel_panel,record_popup,invitation_panel,npc_info]:
+	# Keep existing panel geometry, scale text from original font metadata.
+	var factor: float=float(PCSettings.HUD_TEXT[hud_text_index])
+	for item in [left_panel,right_panel,readiness_panel,bottom_panel,hud_tools,duel_panel,record_popup,invitation_panel,npc_info,character_panel]:
 		if is_instance_valid(item):
 			UI.scale_text(item,factor)
 	if is_instance_valid(combat) and is_instance_valid(combat.hud):

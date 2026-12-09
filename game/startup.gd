@@ -426,6 +426,13 @@ func end_game() -> void:
 	if quitting:
 		return
 	menu.refresh()
-	menu.notice.text = "Локальная копия сохранена. Синхронизация ожидает подключения." if store.has_pending_local_backups() else ("Сохранение отправлено на сервер…" if is_instance_valid(online) and not online.pending_operations.is_empty() else "Прогресс сохранён локально и на сервере.")
+	if not is_instance_valid(online):
+		menu.notice.text="Прогресс сохранён локально."
+	elif store.has_pending_local_backups():
+		menu.notice.text="Локальная копия сохранена. Синхронизация ожидает подключения."
+	elif not online.pending_operations.is_empty():
+		menu.notice.text="Сохранение отправлено на сервер…"
+	else:
+		menu.notice.text="Прогресс сохранён локально и на сервере."
 	menu.show()
 	menu.suspend_showcase(false)
