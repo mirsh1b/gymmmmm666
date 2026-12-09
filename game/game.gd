@@ -1996,7 +1996,11 @@ func buy_recovery(kind: String = "massage") -> void:
 func choose(index: int) -> void:
 	if str(npc_crowd.duel.get("phase",""))=="player":
 		return
-	if not mounted or index not in station_options() or death_time > 0.0:
+	if not mounted or index not in station_options() or death_time > 0.0 or dismounting:
+		return
+	if station==1 and not floor_training_safe(floor_position):
+		message="Площадка занята или неровная. Заверши упражнение и найди свободное место."
+		refresh_hud()
 		return
 	finish_set()
 	exercise = index

@@ -171,6 +171,13 @@ func fit_label(label: Label3D,camera: Camera3D,base_size: float,max_px: float) -
 	var upper: Vector2=camera.unproject_position(point+camera.global_basis.y*0.1)
 	var pixels_per_meter: float=projected.distance_to(upper)*10.0
 	var desired: float=minf(base_size,max_px/maxf(1.0,pixels_per_meter*float(label.font_size)))
+	# Limit total line width too: long names or speech must not blanket the view.
+	var longest: int=1
+	for line in label.text.split("\n"):
+		longest=maxi(longest,line.length())
+	var line_width: float=float(mini(longest,28) if label==speech_tag else longest)*float(label.font_size)*0.62
+	var width_cap: float=240.0 if label==speech_tag else 190.0
+	desired=minf(desired,width_cap/maxf(1.0,pixels_per_meter*line_width))
 	if absf(label.pixel_size-desired)>0.00002:
 		label.pixel_size=desired
 

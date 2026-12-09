@@ -2170,6 +2170,19 @@ func update_nameplates() -> void:
 		candidates.append({"resident":resident,"distance":distance})
 	candidates.sort_custom(func(a: Dictionary,b: Dictionary): return float(a.distance)<float(b.distance))
 	var used: Array[Rect2]=[]
+	# Reserve the projected player silhouette before placing any NPC label.
+	# Use viewport coordinates so the exclusion follows camera zoom and stature.
+	if is_instance_valid(camera):
+		var player=owner_game.athlete
+		var base: Vector3=player.global_position
+		if not camera.is_position_behind(base+Vector3.UP):
+			var feet: Vector2=camera.unproject_position(base)
+			var top: Vector2=camera.unproject_position(base+Vector3.UP*2.0*player.stature_scale)
+			var side: Vector2=camera.unproject_position(base+Vector3.UP+camera.global_basis.x*0.52*player.stature_scale)
+			var middle: Vector2=camera.unproject_position(base+Vector3.UP)
+			var width: float=maxf(30.0,side.distance_to(middle))
+			var body_rect:=Rect2(Vector2(minf(feet.x,top.x)-width,minf(feet.y,top.y)-12.0),Vector2(absf(feet.x-top.x)+width*2.0,absf(feet.y-top.y)+24.0))
+			used.append(body_rect)
 	var shown: int=0
 	var speech_used: bool=false
 	var chosen: Dictionary={}
@@ -2181,6 +2194,8 @@ func update_nameplates() -> void:
 		if is_instance_valid(camera):
 			var anchor: Vector2=camera.unproject_position(resident.tag.global_position)
 			var rect:=Rect2(anchor-Vector2(105,28),Vector2(210,60))
+			if not owner_game.get_viewport().get_visible_rect().encloses(rect):
+				continue
 			if talking:
 				rect=rect.merge(Rect2(camera.unproject_position(resident.speech_tag.global_position)-Vector2(145,40),Vector2(290,80)))
 			var overlaps: bool=false
