@@ -1813,6 +1813,9 @@ func public_player_profile() -> Dictionary:
 	}
 
 func save_game() -> bool:
+	# Benchmark runs are read-only with respect to the player's save slot.
+	if OS.get_cmdline_user_args().has("--benchmark"):
+		return true
 	if not save_store.valid_slot(slot_index):
 		return false
 	var clean_name := SaveSlots.clean_nickname(nickname)

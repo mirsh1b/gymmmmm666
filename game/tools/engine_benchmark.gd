@@ -44,7 +44,8 @@ func sample_scenario(weather: Node, scenario: Dictionary) -> Dictionary:
 		await process_frame
 		await RenderingServer.frame_post_draw
 	var image_path := output_dir.path_join(str(scenario.name)+".png")
-	if not await capture(image_path):
+	var captured: bool=await capture(image_path)
+	if not captured:
 		push_error("Could not capture "+str(scenario.name))
 		return {}
 	var frame_ms: Array[float] = []

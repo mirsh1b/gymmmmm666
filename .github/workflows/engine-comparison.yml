@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: godot-engine-comparison-\${{ github.ref }}
+  group: godot-engine-comparison-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   compare:
