@@ -139,14 +139,15 @@ class LauncherTests(unittest.TestCase):
                 "build": 412,
                 "files": [{"name": "Dvor.exe", "size": 1, "sha256": "0" * 64}],
             }
-            with patch.object(launcher, "read_json", side_effect=[release, manifest]) as read, \
+            with patch.object(launcher, "read_json", return_value=release) as read, \
+                 patch.object(launcher, "release_info", return_value=manifest) as info, \
                  patch.object(launcher, "build_number", return_value=0), \
                  patch.object(launcher, "local_matches", return_value=True):
                 result, changed = launcher.check_updates(root)
             self.assertEqual(result, manifest)
             self.assertEqual(changed, [])
-            self.assertEqual(read.call_count, 2)
-            self.assertEqual(read.call_args_list[0].args[0], launcher.API)
+            read.assert_called_once_with(launcher.API)
+            info.assert_called_once_with(tag, 0, release_payload=release)
 
     def test_health_file_is_atomic_and_contains_runtime_state(self):
         with tempfile.TemporaryDirectory() as folder:
