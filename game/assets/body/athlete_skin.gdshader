@@ -533,7 +533,10 @@ void fragment() {
 			skin*=1.0-clamp(valley*0.13,0.0,0.24);
 			height_field-=valley*0.0038;
 		} else {
-			float macro=anatomical_relief(p,local_growth,local_tension)*relief_strength*COLOR.a;
+			// Increase the actual lit surface displacement (not a painted
+			// dark overlay) so trained muscle groups read clearly at gameplay
+			// distance. The growth masks still localize each muscle belly.
+			float macro=anatomical_relief(p,local_growth,local_tension)*relief_strength*COLOR.a*1.22;
 			height_field+=macro;
 			skin*=1.0-clamp(max(-macro,0.0)*8.0,0.0,0.065);
 		}
