@@ -429,6 +429,21 @@ func record_bout(b: Bout) -> void:
 	Gangs.record_bout(crowd,b.ids,b.winner)
 	for id in b.ids:
 		crowd.agents[int(id)].arena_cooldown=rng.randf_range(RANKED_REST_MIN,RANKED_REST_MAX) if b.ranked else 75.0+float(int(id)%5)*8.0
+	# The authoritative NPC roster is already persisted and replicated to every
+	# co-op client. Keep one bounded public ledger there so the Arena tab can
+	# show NPC-vs-NPC bouts as well as the viewer's personal league history.
+	if not crowd.profiles.is_empty() and crowd.profiles[0] is Dictionary:
+		var history: Array=crowd.profiles[0].get("arena_history",[])
+		history.append({
+			"time":Time.get_datetime_string_from_system(false,true),
+			"a":int(b.ids[0]),"b":int(b.ids[1]),"winner":int(b.winner),
+			"mode":"ranked" if b.ranked else "practice",
+			"seconds":clampi(roundi(b.clock),0,90),
+			"hits":[int(b.fighters[0].hits),int(b.fighters[1].hits)]
+		})
+		while history.size()>160:
+			history.pop_front()
+		crowd.profiles[0].arena_history=history
 	crowd.persist()
 
 func spectator_point(slot: int,seat: int) -> Vector3:
