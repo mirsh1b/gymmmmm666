@@ -70,6 +70,12 @@ def inspect_package(root: Path) -> list[str]:
                   if not (root / name).is_file() or (root / name).stat().st_size <= 0)
 
 
+def game_core_installed(root: Path) -> bool:
+    """The game itself can still launch when an optional helper needs repair."""
+    return all((root / name).is_file() and (root / name).stat().st_size > 0
+               for name in ("Dvor.exe", "Dvor.pck"))
+
+
 def _probe_writable(path: Path) -> None:
     with tempfile.NamedTemporaryFile(prefix=".dvor-write-test-", dir=path, delete=False) as stream:
         probe = Path(stream.name)
@@ -172,7 +178,8 @@ class Launcher:
 
         self.tk, self.ttk = tk, ttk
         self.root_dir = root.resolve()
-        self.install_mode = bool(inspect_package(self.root_dir))
+        self.install_mode = not game_core_installed(self.root_dir)
+        self.game_launch_blocked = self.install_mode
         self.process = None
         self.updater_process = None
         self.game_log = self.root_dir / "dvor-session.log"
@@ -519,7 +526,8 @@ class Launcher:
         self.progressbar.configure(mode="determinate")
         self.check_button.configure(state="normal")
         if error:
-            self.install_mode = bool(inspect_package(self.root_dir))
+            self.install_mode = not game_core_installed(self.root_dir)
+            self.game_launch_blocked = self.install_mode
             self.play_button.configure(
                 text="⬇  СКАЧАТЬ ИГРУ" if self.install_mode else "▶  ИГРАТЬ",
                 command=self.update if self.install_mode else self.play,
@@ -534,7 +542,9 @@ class Launcher:
 
         self.manifest, self.changed = result
         self.update_tag = self.manifest["tag"]
-        self.install_mode = bool(inspect_package(self.root_dir))
+        self.install_mode = not game_core_installed(self.root_dir)
+        self.game_launch_blocked = self.install_mode or any(
+            name in {"Dvor.exe", "Dvor.pck"} for name in self.changed)
         self.repair_mode = (not self.install_mode and bool(self.changed)
                             and build_number(self.root_dir) >= self.manifest["build"])
         self.build.set(format_build_label(self.root_dir, latest_build=self.manifest["build"],
@@ -543,7 +553,7 @@ class Launcher:
             text="⬇  СКАЧАТЬ ИГРУ" if self.install_mode else "▶  ИГРАТЬ",
             command=self.update if self.install_mode else self.play,
             state="normal" if self.install_mode and self.changed else
-                  ("disabled" if self.install_mode else "normal"))
+                  ("disabled" if self.game_launch_blocked else "normal"))
 
         if self.install_mode:
             self.update_button.configure(text="УСТАНОВИТЬ", state="disabled")
@@ -583,7 +593,8 @@ class Launcher:
             self.play_button.configure(text="⬇  СКАЧАТЬ ИГРУ", command=self.update,
                                        state="normal" if self.changed else "disabled")
         else:
-            self.play_button.configure(text="▶  ИГРАТЬ", command=self.play, state="normal")
+            self.play_button.configure(text="▶  ИГРАТЬ", command=self.play,
+                                       state="disabled" if self.game_launch_blocked else "normal")
         self.check_button.configure(state="normal")
         self.update_button.configure(
             text="ВОССТАНОВИТЬ" if self.repair_mode else "ОБНОВИТЬ",
@@ -717,12 +728,12 @@ class Launcher:
         if self.process is not None and self.process.poll() is None:
             self.set_status("ИГРА УЖЕ ЗАПУЩЕНА")
             return
-        if inspect_package(self.root_dir) or not (self.root_dir / "Dvor.exe").is_file() \
-                or not (self.root_dir / "Dvor.pck").is_file():
-            self.install_mode = True
-            self.set_status("ФАЙЛЫ ИГРЫ НЕПОЛНЫЕ")
-            self.set_detail("Нажми «Проверить файлы», чтобы найти и восстановить отсутствующие компоненты.")
-            self.play_button.configure(text="⬇  СКАЧАТЬ ИГРУ", command=self.update, state="disabled")
+        if not game_core_installed(self.root_dir) or self.game_launch_blocked:
+            self.install_mode = not game_core_installed(self.root_dir)
+            self.set_status("ФАЙЛЫ ИГРЫ НУЖНО ВОССТАНОВИТЬ")
+            self.set_detail("Нажми «Проверить файлы», затем восстанови повреждённые компоненты. Сохранения останутся на месте.")
+            if self.install_mode:
+                self.play_button.configure(text="⬇  СКАЧАТЬ ИГРУ", command=self.update, state="disabled")
             return
         try:
             self.game_log.unlink(missing_ok=True)
