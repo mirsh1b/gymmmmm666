@@ -244,7 +244,7 @@ class UpdaterTest(unittest.TestCase):
         def fake_request(_url, headers=None):
             calls.append(headers or {})
             if len(calls) == 1:
-                return Response([payload[:5], OSError("connection dropped")])
+                return Response([payload[:5], updater.http.client.IncompleteRead(b"", len(payload) - 5)])
             return Response(
                 [payload[5:]], status=206,
                 headers={"Content-Range": f"bytes 5-{len(payload) - 1}/{len(payload)}"})
@@ -360,6 +360,26 @@ class UpdaterTest(unittest.TestCase):
         with patch.object(updater, "read_json", return_value=self.manifest) as read:
             self.assertEqual(updater.release_info(TAG, 9, release_payload=release), self.manifest)
         read.assert_called_once_with(updater.asset_url(TAG, updater.MANIFEST))
+
+
+    def test_install_rejects_symlink_in_staging(self):
+        outside = self.base / "outside.exe"
+        outside.write_bytes(b"untouched external file")
+        staged = self.stage / "Dvor.exe"
+        try:
+            staged.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks are unavailable")
+        with self.assertRaises(ValueError):
+            updater.install(self.stage, self.root, self.backup)
+        self.assertEqual(outside.read_bytes(), b"untouched external file")
+        self.assertFalse((self.root / "Dvor.exe").exists())
+
+    def test_failed_update_never_falls_back_to_launching_the_game(self):
+        (self.root / "Dvor.exe").write_bytes(b"game executable")
+        with patch.object(updater.subprocess, "Popen") as start:
+            self.assertFalse(updater.launch(self.root))
+        start.assert_not_called()
 
     def test_safe_target_rejects_symlink(self):
         outside = self.base / "outside"
