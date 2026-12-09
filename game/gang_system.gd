@@ -84,25 +84,26 @@ static func apply_treasury_data(s: Dictionary,data: Variant) -> void:
 	if not data is Dictionary: return
 	var revision: Variant=data.get("revision",-1)
 	if not (revision is int or revision is float) or not is_finite(float(revision)) or float(revision)<=float(s.get("treasury_revision",-1)): return
-	var balances: Variant=data.get("balances",[])
+	var team_value: Variant=data.get("team",-1)
+	var balance: Variant=data.get("balance",0)
 	var bonus: Variant=data.get("influence_bonus",[])
-	var support: Variant=data.get("pending_support",[])
-	if not balances is Array or balances.size()!=2 or not bonus is Array or bonus.size()!=3 or not support is Array or support.size()!=2: return
-	for value in balances:
-		if not (value is int or value is float) or not is_finite(float(value)) or float(value)<0.0 or float(value)>1000000.0: return
+	var support: Variant=data.get("pending_support",false)
+	if not (team_value is int or team_value is float) or not is_finite(float(team_value)) or int(team_value)!=team_value or int(team_value)<-1 or int(team_value)>1: return
+	if not (balance is int or balance is float) or not is_finite(float(balance)) or float(balance)<0.0 or float(balance)>1000000.0: return
+	if not bonus is Array or bonus.size()!=3 or not support is bool: return
 	for value in bonus:
 		if not (value is int or value is float) or not is_finite(float(value)) or absf(float(value))>20.0: return
-	for value in support:
-		if not value is bool: return
-	s.treasury=[int(balances[0]),int(balances[1])]
+	var team_id:=int(team_value)
+	if team_id in [0,1]:
+		s.treasury[team_id]=int(balance)
+		s.treasury_support[team_id]=support
+	else:
+		s.treasury=[0,0]
+		s.treasury_support=[false,false]
 	s.treasury_bonus=[float(bonus[0]),float(bonus[1]),float(bonus[2])]
-	s.treasury_support=[bool(support[0]),bool(support[1])]
 	var ledger: Variant=data.get("ledger",[])
 	if ledger is Array:
 		s.treasury_ledger=ledger.duplicate(true).slice(maxi(0,ledger.size()-24))
-	var processed: Variant=data.get("processed_events",[])
-	if processed is Array:
-		s.treasury_processed=processed.duplicate().slice(maxi(0,processed.size()-128))
 	s.treasury_revision=int(revision)
 
 static func state(crowd: Node) -> Dictionary:
