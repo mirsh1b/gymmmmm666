@@ -3875,6 +3875,7 @@ func process_gang_request_reward() -> void:
 	var treasury_cash:=0
 	var contract_cash:=0
 	if amount>0:
+		toast=""
 		if not online_treasury:
 			treasury_cash=GangSystem.credit_treasury(state,team,amount,str(pending.get("id","")),description,npc_crowd.role_key())
 			npc_crowd.persist()
