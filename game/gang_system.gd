@@ -21,13 +21,51 @@ const TERRITORIES=["Западный квартал","Южная улица","В
 const POINTS=[Vector3(-22,0,48),Vector3(0,0,57.5),Vector3(22,0,48)]
 const RANKS=["Новичок","Участник","Авторитет","Лидер"]
 static func fresh() -> Dictionary:
-	return {"control":[-60.0,0.0,60.0],"members":{},"leaders":["",""],"next":300.0,"serial":0,"kind":"","left":0.0,"zone":1,"ids":[],"scores":[],"line":"","request":"","request_team":-1}
+	return {"control":[-60.0,0.0,60.0],"members":{},"leaders":["",""],"next":300.0,"serial":0,"kind":"","left":0.0,"zone":1,"ids":[],"scores":[],"line":"","request":"","request_team":-1,
+		"treasury":[0,0],"treasury_ledger":[],"treasury_bonus":[0.0,0.0,0.0],"treasury_support":[false,false],"treasury_revision":0,"treasury_processed":[]}
+
+static func ensure_treasury(s: Dictionary) -> void:
+	if not s.get("treasury") is Array or s.treasury.size()!=2: s.treasury=[0,0]
+	if not s.get("treasury_ledger") is Array: s.treasury_ledger=[]
+	if not s.get("treasury_bonus") is Array or s.treasury_bonus.size()!=3: s.treasury_bonus=[0.0,0.0,0.0]
+	if not s.get("treasury_support") is Array or s.treasury_support.size()!=2: s.treasury_support=[false,false]
+	if not s.get("treasury_processed") is Array: s.treasury_processed=[]
+	if not s.get("treasury_revision") is int: s.treasury_revision=0
+
+static func apply_treasury_data(s: Dictionary,data: Variant) -> void:
+	if not data is Dictionary: return
+	var revision: Variant=data.get("revision",-1)
+	if not (revision is int or revision is float) or not is_finite(float(revision)) or float(revision)<float(s.get("treasury_revision",-1)): return
+	var balances: Variant=data.get("balances",[])
+	var bonus: Variant=data.get("influence_bonus",[])
+	var support: Variant=data.get("pending_support",[])
+	if not balances is Array or balances.size()!=2 or not bonus is Array or bonus.size()!=3 or not support is Array or support.size()!=2: return
+	for value in balances:
+		if not (value is int or value is float) or not is_finite(float(value)) or float(value)<0.0 or float(value)>1000000.0: return
+	for value in bonus:
+		if not (value is int or value is float) or not is_finite(float(value)) or absf(float(value))>20.0: return
+	for value in support:
+		if not value is bool: return
+	s.treasury=[int(balances[0]),int(balances[1])]
+	s.treasury_bonus=[float(bonus[0]),float(bonus[1]),float(bonus[2])]
+	s.treasury_support=[bool(support[0]),bool(support[1])]
+	var ledger: Variant=data.get("ledger",[])
+	if ledger is Array:
+		s.treasury_ledger=ledger.duplicate(true).slice(maxi(0,ledger.size()-24))
+	var processed: Variant=data.get("processed_events",[])
+	if processed is Array:
+		s.treasury_processed=processed.duplicate().slice(maxi(0,processed.size()-128))
+	s.treasury_revision=int(revision)
+
 static func state(crowd: Node) -> Dictionary:
 	if crowd.agents.is_empty():
 		return {}
 	if not crowd.agents[0].get("gang_state") is Dictionary:
 		crowd.agents[0].gang_state=fresh()
 	var s:Dictionary=crowd.agents[0].gang_state
+	ensure_treasury(s)
+	if crowd.online and is_instance_valid(crowd.owner_game) and is_instance_valid(crowd.owner_game.online_connection):
+		apply_treasury_data(s,crowd.owner_game.online_connection.gang_treasury)
 	if s.kind=="contest":
 		finish(s,"Старая встреча отменена после обновления.")
 		s.next=RETRY_DELAY
@@ -60,8 +98,15 @@ static func rank(s: Dictionary,role: String) -> int:
 	if t<0 or t>1: return -1
 	if str(s.leaders[t])==role: return 3
 	return 2 if float(m.rep)>=40.0 else (1 if float(m.rep)>=15.0 else 0)
+static func influence_value(s: Dictionary,z: int) -> float:
+	var raw: float=float(s.control[z]) if z>=0 and z<3 else 0.0
+	var bonus: Variant=s.get("treasury_bonus",[0.0,0.0,0.0])
+	if bonus is Array and z>=0 and z<bonus.size() and (bonus[z] is int or bonus[z] is float):
+		raw+=float(bonus[z])
+	return clampf(raw,-100.0,100.0)
+
 static func owner(s: Dictionary,z: int) -> int:
-	var value:=float(s.control[z])
+	var value:=influence_value(s,z)
 	return 0 if value<=-20.0 else (1 if value>=20.0 else -1)
 static func shift(s: Dictionary,z: int,t: int,amount: float) -> void:
 	s.control[z]=clampf(float(s.control[z])+amount*(-1.0 if t==0 else 1.0),-100.0,100.0)
@@ -128,10 +173,91 @@ static func award(crowd: Node,role: String,id: int,shared: bool,result: String,v
 		m.rep=minf(100.0,float(m.rep)+18.0)
 static func view(crowd: Node) -> Dictionary:
 	if crowd.authority: return state(crowd)
-	if crowd.online and is_instance_valid(crowd.owner_game):
+	if crowd.online and is_instance_valid(crowd.owner_game) and is_instance_valid(crowd.owner_game.online_connection):
 		var cp: Array=crowd.owner_game.online_connection.npc_checkpoint
-		if not cp.is_empty(): return cp[0].get("gang_state",fresh())
+		if not cp.is_empty():
+			var result: Dictionary=cp[0].get("gang_state",fresh()).duplicate(true)
+			ensure_treasury(result)
+			apply_treasury_data(result,crowd.owner_game.online_connection.gang_treasury)
+			return result
 	return fresh()
+
+static func append_treasury_row(s: Dictionary,team_id: int,amount: int,event_id: String,kind: String,reason: String,actor: String) -> void:
+	s.treasury_ledger.append({"id":event_id.left(96),"team":team_id,"amount":amount,"kind":kind,"reason":reason.left(80),"actor":actor,"balance":int(s.treasury[team_id]),"at":int(Time.get_unix_time_from_system())})
+	while s.treasury_ledger.size()>24:
+		s.treasury_ledger.pop_front()
+
+static func credit_treasury(s: Dictionary,team_id: int,amount: int,event_id: String,reason: String,actor: String="solo") -> int:
+	ensure_treasury(s)
+	if team_id not in [0,1] or amount<=0 or event_id.strip_edges().is_empty() or event_id in s.treasury_processed:
+		return 0
+	s.treasury_processed.append(event_id.left(96))
+	while s.treasury_processed.size()>128:
+		s.treasury_processed.pop_front()
+	var credited: int=mini(amount,maxi(0,1000000-int(s.treasury[team_id])))
+	s.treasury[team_id]=int(s.treasury[team_id])+credited
+	if credited>0:
+		append_treasury_row(s,team_id,credited,event_id,"event_training" if reason=="Командная тренировка" else "event_contest",reason,actor if actor in ROLES else "solo")
+	s.treasury_revision=int(s.treasury_revision)+1
+	return credited
+
+static func purchase_support(s: Dictionary,role: String,team_id: int) -> String:
+	ensure_treasury(s)
+	if team_id not in [0,1] or int(member(s,role).get("team",-1))!=team_id:
+		return "Сначала вступи в эту банду."
+	if rank(s,role)!=3:
+		return "Распоряжаться казной может только лидер банды."
+	if not str(s.kind).is_empty() or not str(s.request).is_empty():
+		return "Дождись завершения текущего командного события."
+	if bool(s.treasury_support[team_id]):
+		return "Поддержка следующего боя уже оплачена."
+	if int(s.treasury[team_id])<80:
+		return "В казне недостаточно средств: нужно 80 ₽."
+	s.treasury[team_id]=int(s.treasury[team_id])-80
+	s.treasury_support[team_id]=true
+	var event_id: String="local-support:"+role+":"+str(Time.get_unix_time_from_system())+":"+str(int(s.treasury_revision)+1)
+	append_treasury_row(s,team_id,-80,event_id,"support_purchase","Поддержка следующего боя",role if role in ROLES else "solo")
+	s.treasury_revision=int(s.treasury_revision)+1
+	return "Поддержка оплачена. При победе в следующем территориальном бою банда получит +8 влияния."
+
+static func settle_support(s: Dictionary,zone: int,winner: int) -> void:
+	ensure_treasury(s)
+	var changed:=false
+	for team_id in range(2):
+		if bool(s.treasury_support[team_id]):
+			if winner==team_id and zone in [0,1,2]:
+				var signed: float=-8.0 if team_id==0 else 8.0
+				s.treasury_bonus[zone]=clampf(float(s.treasury_bonus[zone])+signed,-20.0,20.0)
+			s.treasury_support[team_id]=false
+			changed=true
+	if changed:
+		s.treasury_revision=int(s.treasury_revision)+1
+
+static func treasury_description(s: Dictionary,team_id: int,role: String) -> String:
+	ensure_treasury(s)
+	if team_id not in [0,1]:
+		return "Ты пока не состоишь в банде. Вступи к старшему, чтобы открыть общую казну."
+	var lines:=PackedStringArray()
+	lines.append("КАЗНА БАНДЫ · "+TEAMS[team_id])
+	lines.append("Баланс: %d ₽"%int(s.treasury[team_id]))
+	lines.append("Поддержка следующего боя: %s"%("оплачена" if bool(s.treasury_support[team_id]) else "не куплена"))
+	lines.append("Поддержка стоит 80 ₽ и даёт +8 влияния при победе в следующем территориальном бою.")
+	lines.append("Распоряжаться средствами может только лидер банды.")
+	var recent: Array=s.treasury_ledger
+	var shown:=0
+	for i in range(recent.size()-1,-1,-1):
+		var row: Variant=recent[i]
+		if row is Dictionary and int(row.get("team",-1))==team_id:
+			var amount:=int(row.get("amount",0))
+			lines.append("%s%d ₽ · %s"%["+" if amount>0 else "−",absi(amount),str(row.get("reason","Операция"))])
+			shown+=1
+			if shown>=3: break
+	if shown==0: lines.append("Операций пока нет.")
+	return "\n".join(lines)
+
+static func description(s: Dictionary,ps: Array,role: String,id: int) -> String:
+	if s.is_empty(): s=fresh()
+	ensure_treasury(s)
 static func description(s: Dictionary,ps: Array,role: String,id: int) -> String:
 	if s.is_empty(): s=fresh()
 	var lines:=PackedStringArray()
@@ -154,10 +280,14 @@ static func description(s: Dictionary,ps: Array,role: String,id: int) -> String:
 		lines.append("%s · %d NPC · лидер: %s"%[TEAMS[t],ids.size(),chief])
 	lines.append("ТЕРРИТОРИИ")
 	for z in range(TERRITORIES.size()):
+		var value:=influence_value(s,z)
 		var o:=owner(s,z)
-		var influence:=absi(roundi(float(s.control[z])))
-		var side: String="нейтральная" if influence==0 else TEAMS[0 if float(s.control[z])<0.0 else 1]
+		var influence:=absi(roundi(value))
+		var side: String="нейтральная" if influence==0 else TEAMS[0 if value<0.0 else 1]
 		lines.append("%s: %s · %s %d/100"%[TERRITORIES[z],"спорная" if o<0 else TEAMS[o],side,influence])
+	if r>=0:
+		lines.append("КАЗНА БАНДЫ · %d ₽"%int(s.treasury[int(m.team)]))
+		if bool(s.treasury_support[int(m.team)]): lines.append("Поддержка следующего боя оплачена.")
 	if not str(s.line).is_empty(): lines.append(str(s.line))
 	if s.kind=="gather" or not str(s.request).is_empty():
 		lines.append("На сбор: %d сек."%ceili(float(s.left)))
@@ -408,6 +538,8 @@ static func tick(crowd: Node,dt: float) -> void:
 			if winner>=0:
 				shift(s,int(s.zone),winner,45.0)
 				line=TEAMS[winner]+" выиграл командный бой · "+TERRITORIES[int(s.zone)]
+			if not crowd.online:
+				settle_support(s,int(s.zone),winner)
 			release(crowd,s,line)
 			crowd.persist()
 		return
