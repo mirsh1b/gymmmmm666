@@ -338,12 +338,11 @@ func outfit_cost(items: Array) -> int:
 			value+=item_price(category,int(items[category]))
 	return value
 
-func purchase_outfit(items: Array) -> bool:
+func purchase_outfit(items: Array, records: Dictionary = {}) -> bool:
 	var cleaned: Array=Catalog.clean(items)
 	# A zero-price locked achievement item must not become an unlock bypass.
-	for category in range(Catalog.ITEMS.size()):
-		if not Catalog.available(category,int(cleaned[category]),claimed):
-			return false
+	if Catalog.unlocked_outfit(cleaned,records)!=cleaned:
+		return false
 	if not spend(outfit_cost(cleaned),"Одежда"):
 		return false
 	for category in range(Catalog.ITEMS.size()):

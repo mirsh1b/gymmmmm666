@@ -18,9 +18,8 @@ func test_economy() -> void:
 	check(e.balance==200,"Starter balance")
 	check(e.item_price(2,4)==0,"Achievement cosmetics stay free")
 	check(not e.purchase_outfit([3,0,0,0]),"Locked achievement cosmetics cannot be purchased")
-	var unlocked := Economy.new()
-	unlocked.claimed["dip30w"]=true
-	check(unlocked.item_price(0,3)==0 and unlocked.purchase_outfit([3,0,0,0]),"Unlocked achievement cosmetic remains free")
+	var unlocked_records := {"6:360":3.0}
+	check(e.item_price(1,3)==0 and e.purchase_outfit([0,3,0,0],unlocked_records),"Unlocked achievement cosmetic remains free")
 	for category in range(Catalog.ITEMS.size()):
 		for item in range(Catalog.item_count(category)):
 			if not str(Catalog.REQUIREMENTS[category][item]).is_empty():

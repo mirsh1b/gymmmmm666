@@ -3593,7 +3593,7 @@ func close_wardrobe(apply: bool) -> void:
 		var selected := Cosmetics.unlocked_outfit(outfit_preview,records)
 		var cost := economy.outfit_cost(selected)
 		var old_wallet := economy.snapshot()
-		if not economy.purchase_outfit(selected):
+		if not economy.purchase_outfit(selected,records):
 			outfit_note.text="Недостаточно денег. Нужно %d ₽, есть %d ₽." % [cost,economy.balance]
 			return
 		var previous_style: int = hairstyle
