@@ -21,6 +21,7 @@ func _run() -> void:
 	var test_dir := "user://save_slots_test_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	var store := Slots.new(test_dir, test_dir.path_join("legacy.json"))
 	check(store.ensure_directory() == OK, "Test storage should be created")
+	check(Slots.valid_nickname("Миша") and Slots.valid_nickname("Gym Rat") and not Slots.valid_nickname("А") and not Slots.valid_nickname("bad/name") and not Slots.valid_nickname(""), "Nicknames accept readable names and reject invalid lengths or separators")
 	check(Slots.persistent_directory().find("Dvor")>=0 or OS.has_feature("web"), "Default saves live in a dedicated per-user persistent data folder")
 	check(store.write_document(store.legacy, sample(44.0)) == OK, "Legacy fixture should be written")
 	check(store.migrate_legacy() == OK, "Legacy save should migrate")
@@ -61,7 +62,15 @@ func _run() -> void:
 	fresh.save_store = store
 	fresh.load_game()
 	check(float(fresh.strength[0]) == 32.0 and fresh.records.is_empty(), "Empty slot must create default athlete")
+	fresh.nickname="Тренер"
 	check(fresh.save_game(), "New athlete should be persisted")
+	check(str(store.read_slot(0).get("nickname",""))=="Тренер", "Character nickname is persisted with the save")
+	var reload := Game.new()
+	reload.slot_index=0
+	reload.save_store=store
+	reload.load_game()
+	check(reload.nickname=="Тренер", "Character nickname survives loading the save")
+	reload.free()
 	fresh.free()
 
 	var menu := Menu.new()

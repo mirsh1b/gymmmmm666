@@ -173,12 +173,19 @@ func _run() -> void:
 	check(is_instance_valid(create), "Create button must exist")
 	if is_instance_valid(create):
 		create.pressed.emit()
+		await process_frame
+		check(is_instance_valid(app.menu.nickname_dialog) and app.menu.nickname_dialog.visible, "Creating a character must request a nickname")
+		if is_instance_valid(app.menu.nickname_input):
+			app.menu.nickname_input.text="Миша"
+			app.menu.nickname_dialog.get_ok_button().disabled=false
+			app.menu.nickname_dialog.confirmed.emit()
 		for i in range(180):
 			if is_instance_valid(app.game):
 				break
 			await create_timer(0.02).timeout
 		check(is_instance_valid(app.game), "Create must start the game")
 		check(store.occupied(0) and not store.read_slot(0).is_empty(), "Create must persist a valid save")
+		check(str(store.read_slot(0).get("nickname",""))=="Миша" and app.game.nickname=="Миша", "New character nickname is saved and loaded")
 		var rolled_height: int=int(store.read_slot(0).get("height_cm",0))
 		check(rolled_height>=167 and rolled_height<=195,"New player rolled height")
 		check(not app.menu.visible, "Menu must hide after successful start")
@@ -188,6 +195,11 @@ func _run() -> void:
 			check(app.game.height_cm==rolled_height and is_equal_approx(app.game.athlete.scale.y,float(rolled_height)/178.0),"Rolled height applied to actual model")
 			var game = app.game
 			game.refresh_hud()
+			var public_profile: Dictionary=game.public_player_profile()
+			public_profile.nickname="Тестовый друг"
+			game.npc_info.render_player(public_profile,game.npc_crowd.snapshots()[0],"guest")
+			check(game.npc_info.visible and game.npc_info.heading.text.begins_with("Тестовый друг"), "Nearby co-op player uses the NPC-style stats panel")
+			game.npc_info.hide()
 			check(not game.hint.visible and not game.readiness_panel.visible, "Free walk HUD must hide exercise guidance")
 			check(game.hud_tools.visible and game.free_controls.visible, "Free walk must retain tools and navigation")
 			game.mounted = true
@@ -239,6 +251,10 @@ func _run() -> void:
 			check(Catalog.unlocked_outfit(store.read_slot(0).get("outfit",[]),store.read_slot(0).get("records",{})) == [2,3,1,1], "Saved outfit and earned unlock must reload")
 			check(Catalog.npc_outfit({"style":2,"records":{}}) != Catalog.npc_outfit({"style":0,"records":{}}), "NPC specialties must have distinct starter looks")
 			app.menu.select_slot(1)
+			await process_frame
+			app.menu.nickname_input.text="Второй"
+			app.menu.nickname_dialog.get_ok_button().disabled=false
+			app.menu.nickname_dialog.confirmed.emit()
 			for i in range(180):
 				if is_instance_valid(app.game):
 					break
@@ -256,6 +272,10 @@ func _run() -> void:
 			fourth_key.physical_keycode=KEY_4
 			fourth_key.pressed=true
 			app.menu._unhandled_key_input(fourth_key)
+			await process_frame
+			app.menu.nickname_input.text="Четвёртый"
+			app.menu.nickname_dialog.get_ok_button().disabled=false
+			app.menu.nickname_dialog.confirmed.emit()
 			for i in range(180):
 				if is_instance_valid(app.game):
 					break

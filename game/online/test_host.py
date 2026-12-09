@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import encode_npc_packet, decode_npc_packet, MAX_WIRE_BYTES, SNAPSHOT_BACKLOG_BYTES, World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, valid_save, body_mass_from_growth
+from host import encode_npc_packet, decode_npc_packet, MAX_WIRE_BYTES, SNAPSHOT_BACKLOG_BYTES, World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, clean_public_profile, valid_save, body_mass_from_growth
 
 BUILD = "a" * 40
 
@@ -53,6 +53,28 @@ class OutfitTest(unittest.TestCase):
         self.assertEqual(clean_outfit([10, -1, True, 4.5]), [0, 0, 0, 0])
         self.assertEqual(clean_outfit([2, 1, 3, 0]), [2, 1, 3, 0])
         self.assertEqual(clean_outfit([8]), [0, 0, 0, 0])
+
+
+class PublicPlayerProfileTest(unittest.TestCase):
+    def profile(self, nickname="Миша"):
+        return {
+            "nickname":nickname,"height_cm":178,
+            "strength":[40]*6,"endurance":[35]*6,"growth":[0.2]*6,"fatigue":[0]*6,
+            "grip":50,"grip_endurance":40,"grip_fatigue":0,"power":45,"power_fatigue":0,
+            "deaths":0,"mastery":[0]*22
+        }
+
+    def test_public_profile_is_validated_and_keeps_unicode_nickname(self):
+        profile=self.profile()
+        cleaned=clean_public_profile(profile)
+        self.assertIsNotNone(cleaned)
+        self.assertEqual(cleaned["nickname"],"Миша")
+        self.assertEqual(cleaned["role"],"Игрок")
+        self.assertEqual(clean_motion({"profile":profile})["profile"],cleaned)
+        self.assertIsNone(clean_public_profile(self.profile("../bad")))
+        self.assertNotIn("profile",clean_motion({"profile":self.profile("../bad")}))
+        self.assertFalse(valid_save({**sample(40),"nickname":"../bad"}))
+        self.assertEqual(WORLD_SYNC,13)
 
 
 class PlateTest(unittest.TestCase):
@@ -122,6 +144,28 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(arena["revision"],revision)
         self.assertEqual(arena["slots"],[{},{}])
         self.assertNotIn("host",self.world.player_stations)
+        await host.close()
+        await guest.close()
+
+    async def test_public_player_name_and_stats_reach_partner(self):
+        host, _ = await self.join("host")
+        profile = {
+            "nickname":"Миша","height_cm":178,
+            "strength":[42]*6,"endurance":[36]*6,"growth":[0.2]*6,"fatigue":[3]*6,
+            "grip":52,"grip_endurance":41,"grip_fatigue":2,"power":46,"power_fatigue":1,
+            "deaths":0,"mastery":[0]*22
+        }
+        state = [0,0,0,0,0,0,.4,.1,1,50,0,0,1,[0]*6,2,-1,0,0,0]
+        await host.send_json({"type":"state","state":state,"motion":{"profile":profile}})
+        await asyncio.sleep(.06)
+        guest, welcome = await self.join("guest")
+        self.assertEqual(welcome["player_motion"]["host"]["profile"]["nickname"],"Миша")
+        self.assertEqual(welcome["player_motion"]["host"]["profile"]["strength"],[42.0]*6)
+        profile["nickname"]="Атлет"
+        await host.send_json({"type":"state","state":state,"motion":{"profile":profile}})
+        packet = await until(guest,"state")
+        self.assertEqual(packet["motion"]["profile"]["nickname"],"Атлет")
+        self.assertEqual(packet["motion"]["profile"]["grip"],52.0)
         await host.close()
         await guest.close()
 

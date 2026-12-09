@@ -22,7 +22,7 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
-WORLD_SYNC = 12
+WORLD_SYNC = 13
 SAVE_SLOT_COUNT = 4
 WEATHER_TIME_HOURS = (12.0, 6.25, 12.0, 17.80, 23.0)
 WEATHER_SECONDS_PER_HOUR = 60.0
@@ -165,8 +165,22 @@ def valid_physique_packet(p: object) -> bool:
     return isinstance(p,list) and len(p)==25 and valid_physique({"tone":p[0],"fat":p[1],"groups":p[2:18]}) and all(number(v,0,1) for v in p[18:])
 
 
+def clean_nickname(value: object) -> str:
+    if not isinstance(value,str):
+        return ""
+    normalized=" ".join(value.split())
+    normalized="".join(ch for ch in normalized if ch.isprintable() and ch not in "/\\")
+    return normalized[:18]
+
+
+def valid_nickname(value: object) -> bool:
+    return isinstance(value,str) and 2<=len(value)<=18 and clean_nickname(value)==value
+
+
 def valid_save(data: object) -> bool:
     if not isinstance(data, dict):
+        return False
+    if "nickname" in data and not valid_nickname(data["nickname"]):
         return False
     if "_coop_revision" in data and (type(data["_coop_revision"]) is not int or not 0 <= data["_coop_revision"] <= 2**53-1):
         return False
@@ -359,12 +373,37 @@ def _clean_motion_base(value: object) -> dict:
     return result
 
 
+def clean_public_profile(value: object) -> dict | None:
+    if not isinstance(value,dict) or not valid_nickname(value.get("nickname")) or not valid_height(value.get("height_cm")):
+        return None
+    result={"nickname":value["nickname"],"height_cm":int(value["height_cm"]),"role":"Игрок","style":0}
+    for key,low,high in (("strength",0.001,1e6),("endurance",0.001,1e6),("growth",0,1.6),("fatigue",0,100)):
+        values=value.get(key)
+        if not isinstance(values,list) or len(values)!=6 or not all(number(v,low,high) for v in values):
+            return None
+        result[key]=[float(v) for v in values]
+    for key,low,high in (("grip",0,1000),("grip_endurance",0,1000),("grip_fatigue",0,100),("power",0,1000),("power_fatigue",0,100),("deaths",0,1e9)):
+        number_value=value.get(key)
+        if not number(number_value,low,high):
+            return None
+        result[key]=int(number_value) if key=="deaths" else float(number_value)
+    mastery=value.get("mastery")
+    if not isinstance(mastery,list) or len(mastery) not in (17,20,22) or not all(number(v,0,100) for v in mastery):
+        return None
+    result["mastery"]=[float(v) for v in mastery]
+    return result
+
+
 def clean_motion(value: object) -> dict:
     result=_clean_motion_base(value)
     if isinstance(value,dict) and valid_face_damage(value.get("face_damage")):
         result["face_damage"]=value["face_damage"]
     if isinstance(value,dict) and valid_physique_packet(value.get("physique")):
         result["physique"]=value["physique"]
+    if isinstance(value,dict):
+        profile=clean_public_profile(value.get("profile"))
+        if profile is not None:
+            result["profile"]=profile
     return result
 
 def valid_gang(g):

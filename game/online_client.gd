@@ -7,7 +7,7 @@ signal saves_confirmed
 signal roster_changed
 signal record_board_changed
 const PROTOCOL = 1
-const WORLD_SYNC = 12
+const WORLD_SYNC = 13
 const SaveSlots = preload("res://save_slots.gd")
 var arena_slots: Array=[{},{}]
 var party_supported:=false

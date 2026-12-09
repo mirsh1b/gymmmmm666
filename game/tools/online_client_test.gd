@@ -109,10 +109,13 @@ func _run() -> void:
 	check(net.arena_revision==9 and net.arena_slots[0].get("token")=="new","Claim reply applies full revision before older echoes")
 	var frame: Array=[]
 	frame.resize(19)
-	net.handle_packet({"type":"state","role":"guest","revision":10,"state":frame,"rack_revision":4,"racks":[[5],[15],[15]]})
+	var public_profile: Dictionary={"nickname":"Миша","height_cm":178,"role":"Игрок","style":0,"strength":[40,40,40,40,40,40],"endurance":[35,35,35,35,35,35],"growth":[0.2,0.2,0.2,0.2,0.2,0.2],"fatigue":[0,0,0,0,0,0],"grip":50,"grip_endurance":40,"grip_fatigue":0,"power":45,"power_fatigue":0,"deaths":0,"mastery":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}
+	net.handle_packet({"type":"state","role":"guest","revision":10,"state":frame,"motion":{"profile":public_profile},"rack_revision":4,"racks":[[5],[15],[15]]})
+	check(str(net.player_motion.get("guest",{}).get("profile",{}).get("nickname",""))=="Миша", "Public player nickname and stats arrive with the world state")
 	net.handle_packet({"type":"left","role":"guest","revision":11})
 	net.handle_packet({"type":"state","role":"guest","revision":10,"state":frame,"rack_revision":3,"racks":[[50],[15],[15]]})
 	check(not net.players.has("guest"),"Old player frame cannot undo disconnect")
+	check(not net.player_motion.has("guest"),"Disconnect also clears the public player profile")
 	check(net.rack_stacks[0]==[5],"Old packet cannot roll back rack plates")
 	check(net.take_player_poses("guest").is_empty(),"Departed player cannot retain buffered poses")
 	for i in range(12,42):
@@ -135,8 +138,10 @@ func _run() -> void:
 	resident.set_motion({"idle_clock":20.0,"walk_phase":0.2})
 	check(is_equal_approx(resident.actor.idle_clock,20.15),"Cached motion packet does not repeatedly rewind idle clock")
 	resident.npc=false
-	resident.set_motion({"gait_fatigue":0.8})
+	resident.set_snapshot(frame,"guest")
+	resident.set_motion({"gait_fatigue":0.8,"profile":public_profile})
 	check(is_equal_approx(resident.actor.gait_fatigue_target,0.8),"Remote player receives visual fatigue")
+	check(resident.tag.text=="Миша","Remote player nameplate shows the saved nickname")
 	resident.queue_free()
 	net.handle_packet({"type":"npc_roster","owner":"host","epoch":3,"sequence":0})
 	var ack_revision:=net.npc_revision
