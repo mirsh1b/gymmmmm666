@@ -229,6 +229,7 @@ jobs:
           timeout 120s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/exercise_motion_test.gd 2>&1 | tee /tmp/exercise-motion.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/exercise-motion.log; then exit 1; fi
       - name: Render all 22 exercises in Forward+
+        if: always()
         run: |
           set -o pipefail
           mkdir -p /tmp/desktop-exercises
