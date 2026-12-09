@@ -27,7 +27,7 @@ func _run() -> void:
 	check(net.gang_treasury.get("revision",-1)==2 and net.gang_treasury.balances==[125,40] and net.gang_treasury.pending_support==[false,true],"Server treasury snapshot updates both gang balances")
 	net.handle_packet({"type":"gang_treasury","revision":1,"balances":[999,999],"influence_bonus":[0.0,0.0,0.0],"pending_support":[false,false]})
 	check(net.gang_treasury.balances==[125,40],"Stale treasury snapshot cannot roll back funds")
-	net.handle_packet({"type":"gang_treasury_reply","request_id":"a".repeat(32),"ok":true,"message":"Оплачено","treasury":{"revision":3,"balances":[45,40],"influence_bonus":[0.0,-8.0,0.0],"pending_support":[true,true],"ledger":[],"processed_events":[]}})
+	net.handle_packet({"type":"gang_treasury_reply","request_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ok":true,"message":"Оплачено","treasury":{"revision":3,"balances":[45,40],"influence_bonus":[0.0,-8.0,0.0],"pending_support":[true,true],"ledger":[],"processed_events":[]}})
 	check(net.gang_treasury_replies.size()==1 and net.gang_treasury.balances==[45,40],"Confirmed treasury purchase is delivered once and updates the shared balance")
 	net.handle_packet({"type":"record_board","revision":4,"entries":[{"name":"Друг · слот 1","records":{"0:0:0":8.0},"mass":92.5,"human":true}]})
 	check(net.record_board.size()==1 and is_equal_approx(float(net.record_board[0].mass),92.5) and net.record_board_revision==4,"Partner leaderboard includes the public body mass")
