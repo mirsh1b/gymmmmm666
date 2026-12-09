@@ -22,7 +22,7 @@ from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = 1
-WORLD_SYNC = 13
+WORLD_SYNC = 14
 SAVE_SLOT_COUNT = 4
 WEATHER_TIME_HOURS = (12.0, 6.25, 12.0, 17.80, 23.0)
 WEATHER_SECONDS_PER_HOUR = 60.0
@@ -414,7 +414,9 @@ def clean_motion(value: object) -> dict:
     return result
 
 def valid_gang(g):
-    if not isinstance(g,dict) or set(g)!={"control","members","leaders","next","serial","kind","left","zone","ids","scores","line","request","request_team"}:
+    base={"control","members","leaders","next","serial","kind","left","zone","ids","scores","line","request","request_team"}
+    treasury={"treasury","treasury_ledger","treasury_bonus","treasury_support","treasury_revision","treasury_processed"}
+    if not isinstance(g,dict) or set(g) not in (base,base|treasury):
         return False
     if not isinstance(g["control"],list) or len(g["control"])!=3 or not all(number(v,-100,100) for v in g["control"]):
         return False
@@ -433,8 +435,98 @@ def valid_gang(g):
     if not isinstance(ids,list) or not isinstance(scores,list) or len(ids)>10 or len(scores)>2 or not all(number(i,0,NPC_COUNT-1) and int(i)==i for i in ids) or len(set(ids))!=len(ids) or not all(number(v,-1,1) and int(v)==v for v in scores):
         return False
     if g["kind"] in ("gather","battle"):
-        return len(ids)==10 and not scores
-    return (len(ids)==4 and len(scores)==2) if g["kind"]=="contest" else not ids and not scores
+        if len(ids)!=10 or scores: return False
+    elif g["kind"]=="contest":
+        if len(ids)!=4 or len(scores)!=2: return False
+    elif ids or scores:
+        return False
+    if set(g)==base|treasury:
+        if not isinstance(g["treasury"],list) or len(g["treasury"])!=2 or not all(type(v) is int and 0<=v<=1_000_000 for v in g["treasury"]):
+            return False
+        if not isinstance(g["treasury_bonus"],list) or len(g["treasury_bonus"])!=3 or not all(number(v,-20,20) for v in g["treasury_bonus"]):
+            return False
+        if not isinstance(g["treasury_support"],list) or len(g["treasury_support"])!=2 or not all(type(v) is bool for v in g["treasury_support"]):
+            return False
+        if not number(g["treasury_revision"],0,1e9) or int(g["treasury_revision"])!=g["treasury_revision"]:
+            return False
+        processed=g["treasury_processed"]
+        if not isinstance(processed,list) or len(processed)>128 or not all(isinstance(v,str) and 1<=len(v)<=96 for v in processed):
+            return False
+        ledger=g["treasury_ledger"]
+        if not isinstance(ledger,list) or len(ledger)>24:
+            return False
+        for row in ledger:
+            if (not isinstance(row,dict) or set(row)!={"id","team","amount","kind","reason","actor","balance","at"}
+                    or not isinstance(row["id"],str) or not 1<=len(row["id"])<=96
+                    or type(row["team"]) is not int or row["team"] not in (0,1)
+                    or type(row["amount"]) is not int or not -1_000_000<=row["amount"]<=1_000_000
+                    or row["kind"] not in ("event_training","event_contest","support_purchase")
+                    or not isinstance(row["reason"],str) or len(row["reason"])>80
+                    or row["actor"] not in ("solo","host","guest","system")
+                    or type(row["balance"]) is not int or not 0<=row["balance"]<=1_000_000
+                    or type(row["at"]) is not int or row["at"]<0):
+                return False
+    return True
+
+
+def fresh_gang_treasury() -> dict:
+    return {"revision":0,"balances":[0,0],"influence_bonus":[0.0,0.0,0.0],
+            "pending_support":[False,False],"ledger":[],"processed_events":[],
+            "receipts":{},"pending_event":{}}
+
+
+def valid_gang_treasury(value: object) -> bool:
+    required={"revision","balances","influence_bonus","pending_support","ledger","processed_events","receipts","pending_event"}
+    if not isinstance(value,dict) or set(value)!=required:
+        return False
+    if type(value["revision"]) is not int or not 0<=value["revision"]<=1_000_000_000:
+        return False
+    balances=value["balances"]
+    if not isinstance(balances,list) or len(balances)!=2 or not all(type(v) is int and 0<=v<=1_000_000 for v in balances):
+        return False
+    bonus=value["influence_bonus"]
+    if not isinstance(bonus,list) or len(bonus)!=3 or not all(number(v,-20,20) for v in bonus):
+        return False
+    support=value["pending_support"]
+    if not isinstance(support,list) or len(support)!=2 or not all(type(v) is bool for v in support):
+        return False
+    ledger=value["ledger"]
+    if not isinstance(ledger,list) or len(ledger)>64:
+        return False
+    for row in ledger:
+        if (not isinstance(row,dict) or set(row)!={"id","team","amount","kind","reason","actor","balance","at"}
+                or not isinstance(row["id"],str) or not 1<=len(row["id"])<=96
+                or type(row["team"]) is not int or row["team"] not in (0,1)
+                or type(row["amount"]) is not int or not -1_000_000<=row["amount"]<=1_000_000
+                or row["kind"] not in ("event_training","event_contest","support_purchase")
+                or not isinstance(row["reason"],str) or len(row["reason"])>80
+                or row["actor"] not in ("solo","host","guest","system")
+                or type(row["balance"]) is not int or not 0<=row["balance"]<=1_000_000
+                or type(row["at"]) is not int or row["at"]<0):
+            return False
+    processed=value["processed_events"]
+    if not isinstance(processed,list) or len(processed)>256 or not all(isinstance(v,str) and 1<=len(v)<=96 for v in processed) or len(set(processed))!=len(processed):
+        return False
+    receipts=value["receipts"]
+    if not isinstance(receipts,dict) or len(receipts)>128:
+        return False
+    for key,row in receipts.items():
+        if (not isinstance(key,str) or not re.fullmatch(r"[a-f0-9]{32}",key)
+                or not isinstance(row,dict) or set(row)!={"role","action","ok","message"}
+                or row["role"] not in ROLES or row["action"]!="support"
+                or type(row["ok"]) is not bool or not isinstance(row["message"],str) or len(row["message"])>180):
+            return False
+    pending=value["pending_event"]
+    if pending:
+        if (not isinstance(pending,dict) or set(pending)!={"id","kind","team","started","started_at","zone"}
+                or not isinstance(pending["id"],str) or not 1<=len(pending["id"])<=96
+                or pending["kind"] not in ("training","contest")
+                or type(pending["team"]) is not int or pending["team"] not in (0,1)
+                or type(pending["started"]) is not bool
+                or type(pending["started_at"]) is not int or pending["started_at"]<0
+                or type(pending["zone"]) is not int or pending["zone"] not in (0,1,2)):
+            return False
+    return True
 
 
 def valid_checkpoint(value: object, legacy: bool = False) -> bool:
