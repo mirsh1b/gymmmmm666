@@ -30,7 +30,7 @@ func _run() -> void:
 			var weight: float=80.0 if ex==6 else (15.0 if ex in [0,1,2,5] else 0.0)
 			var base: Array=[]
 			var prior: Vector3=Vector3.ZERO
-			var previous_dip_rotations: Array[Quaternion]=[]
+			var previous_arm_rotations: Array[Quaternion]=[]
 			for frame in range(61):
 				var t: float=float(frame)/60.0
 				var p: float=0.5-0.5*cos(t*TAU) if ex not in Balance.STATICS else smoothstep(0.0,0.5,t)
@@ -59,21 +59,18 @@ func _run() -> void:
 					var error: float=model.last_target_errors[side]*a.stature_scale
 					max_contact=maxf(max_contact,error)
 					check(error<0.035,"Live grip %.4f, ex=%d height=%d frame=%d"%[error,ex,profile[0],frame])
-				for bone in range(14):
+				for bone in range(44):
 					check(model.rig.get_bone_pose_rotation(bone).is_finite(),"Finite joint")
 					check(model.rig.get_bone_pose_scale(bone).is_equal_approx(Vector3.ONE),"Rigid bone")
-				if ex==5:
-					# A pinned parallel-bar grip must not cause the upper arm or
-					# forearm to roll abruptly as the torso passes through the rep.
-					for arm_index in range(4):
-						var bone_index: int = [2,3,8,9][arm_index]
-						var current_rotation: Quaternion=model.rig.get_bone_pose_rotation(bone_index)
-						if previous_dip_rotations.size()==4:
-							check(absf(current_rotation.dot(previous_dip_rotations[arm_index]))>0.80,"Dip shoulder/forearm roll discontinuity at frame %d bone %d"%[frame,bone_index])
-						if previous_dip_rotations.size()<4:
-							previous_dip_rotations.append(current_rotation)
-						else:
-							previous_dip_rotations[arm_index]=current_rotation
+				for arm_index in range(4):
+					var bone_index: int = [2,3,8,9][arm_index]
+					var current_rotation: Quaternion=model.rig.get_bone_pose_rotation(bone_index)
+					if previous_arm_rotations.size()==4:
+						check(absf(current_rotation.dot(previous_arm_rotations[arm_index]))>0.80,"Exercise shoulder/forearm roll discontinuity ex=%d frame=%d bone=%d"%[ex,frame,bone_index])
+					if previous_arm_rotations.size()<4:
+						previous_arm_rotations.append(current_rotation)
+					else:
+						previous_arm_rotations[arm_index]=current_rotation
 				if a.hanging.visible:
 					var top: Vector3=a.hanging.transform*(a.chain.position+Vector3.UP*0.115)
 					var anchor: Vector3=Vector3(pose.hip)+Vector3(0,-0.025,-0.20)
@@ -105,10 +102,39 @@ func _run() -> void:
 	check_strength_styles(a)
 	check_phase_motion()
 	check_transition_endpoints(a)
-	print("Exercise motion: samples=",total," max contact=",max_contact," max hip step=",max_step," failures=",failures)
+	check_dead_hang_grip([0.0,0.0,0.0,0.0,0.0,0.0])
+	var grip_motion:=Motion.new()
+	grip_motion.strength_ratio=2.0
+	grip_motion.reset(9,0.0)
+	for i in range(90):
+		grip_motion.step(9,float(i)/60.0,1.0/60.0,1.0,0.0,0.0,1.0,false)
+	check(grip_motion.grip_tension<0.01,"Clean grip remains relaxed")
+	grip_motion.strength_ratio=0.95
+	for i in range(90):
+		grip_motion.step(9,1.5+float(i)/60.0,1.0/60.0,1.0,0.0,0.0,1.0,false)
+	check(grip_motion.grip_tension>0.80,"Near-limit grip tightens smoothly")
+	print("Exercise motion: samples=",total," max contact=",max_contact," max hip step=",max_step," grip tension=",grip_motion.grip_tension," failures=",failures)
 	quit(0 if failures==0 else 1)
 
 # Shared strength blend: no roster-specific variation and no contact drift.
+func check_dead_hang_grip(growth: Array) -> void:
+	var actor:=Athlete.new()
+	root.add_child(actor)
+	actor.walk(0.0,0.0,growth)
+	actor.pose(-1,0.0,0.0,1.0,0.0,growth,0,false,1.0,1.0/60.0,-1)
+	var neutral: Array[Quaternion]=[]
+	for bone in range(14,44):
+		neutral.append(actor.anatomical_model.rig.get_bone_pose_rotation(bone))
+	actor.pose(9,0.0,0.0,1.0,0.0,growth,0,false,1.0,1.0/60.0,9)
+	var max_curl:=0.0
+	for i in range(30):
+		var current: Quaternion=actor.anatomical_model.rig.get_bone_pose_rotation(14+i)
+		max_curl=maxf(max_curl,2.0*acos(clampf(absf(current.dot(neutral[i])),0.0,1.0)))
+	check(max_curl>0.20,"Dead hang fingers must wrap around the bar")
+	for side in range(2):
+		check(actor.anatomical_model.last_target_errors[side]*actor.stature_scale<0.035,"Dead hang grip remains anchored")
+	actor.queue_free()
+
 func check_strength_styles(a: Athlete) -> void:
 	check(is_equal_approx(Motion.strain_for_ratio(1.65),0.0),"Strong clean style")
 	check(is_equal_approx(Motion.strain_for_ratio(0.9),1.0),"Near-limit grind style")

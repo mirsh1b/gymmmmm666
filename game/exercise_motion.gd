@@ -25,6 +25,7 @@ var breath_phase: float=0.0
 var breath_level: float=0.0
 var drive_blend: float=0.0
 var shake_gain: float=0.0
+var grip_tension: float=0.0
 var capture_descent: float=0.0
 
 static func clean_ratio(value: float) -> float:
@@ -121,6 +122,7 @@ func reset(ex: int,p: float) -> void:
 	breath_level=0.0
 	drive_blend=0.0
 	shake_gain=0.0
+	grip_tension=0.0
 	capture_descent=0.0
 	clock=0.0
 	weight_angle=0.0
@@ -171,6 +173,11 @@ func step(ex: int,p: float,dt: float,form: float,sway: float,mass: float,mounted
 	if failed:
 		effort=maxf(effort,0.86)
 	brace=lerpf(brace,effort,1.0-exp(-dt*(13.0 if effort>brace else 6.0)))
+	var grip_load:=strain_blend*lerpf(0.48,1.0,maxf(ascent,descent*0.55))
+	grip_load=maxf(grip_load,clampf(absf(sway)*0.18,0.0,0.18))
+	if failed:
+		grip_load=maxf(grip_load,0.85)
+	grip_tension=lerpf(grip_tension,clampf(grip_load,0.0,1.0),1.0-exp(-dt*12.0))
 
 func breath() -> float:
 	return breath_level*(1.0-brace*0.62)
@@ -251,7 +258,7 @@ func pose_overlay(target: Dictionary,p: float,form: float,sway: float) -> Dictio
 	out.pitch=[foot,foot]
 	apply_strength_style(out,p)
 	# The IK solver still owns all limb lengths and palm contact constraints.
-	out.gait={"exercise_drive":brace,"exercise_speed":speed,"exercise_phase":p,"exercise_strain":strain_blend,"exercise_ascent":drive_blend}
+	out.gait={"exercise_drive":brace,"exercise_speed":speed,"exercise_phase":p,"exercise_strain":strain_blend,"exercise_ascent":drive_blend,"exercise_grip":grip_tension}
 	if kind==0:
 		var captured_poles:=PullupMocap.apply(out,p,capture_descent,strain_blend)
 		if captured_poles.size()==2:

@@ -74,6 +74,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			pelvis_back=pelvis_right.cross(up).normalized()
 	var effort: Array=Physique.Balance.exercise_weights(exercise,grip,false) if exercise>=0 else [0.10,0.10,0.10,0.10,0.10,0.10]
 	var exertion:=contact*clampf(0.75+external_load*0.35,0.0,1.0) if exercise>=0 else (0.82 if float(gait.get("curl",0.0))>0.8 else clampf(0.12+external_load*0.55,0.12,0.65))
+	var exercise_grip: float=clampf(float(gait.get("exercise_grip",0.0)),0.0,1.0) if exercise>=0 else 0.0
 	# The isolated physique studio can request visual co-contraction.
 	# Gameplay actors never set this channel; it cannot grant training.
 	var studio_flex:=clampf(float(gait.get("physique_flex",0.0)),0.0,1.0)
@@ -176,7 +177,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		var grip_radius: float = 0.0
 		if exercise==20:
 			grip_radius = 0.075
-		elif exercise in [0,2,3,4,10,11,12,13,17,18,19,21]:
+		elif exercise in [0,2,3,4,9,10,11,12,13,17,18,19,21]:
 			grip_radius = 0.034
 		elif exercise == 5:
 			grip_radius = 0.035
@@ -255,7 +256,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		var relaxed_curl: float = float(gait["curl"]) if use_gait_arms else 0.14
 		if (stable_stride or returning) and gait.has("hand_curls"):
 			relaxed_curl = float(gait["hand_curls"][i])
-		curl_fingers(i,hand_t,exercise,0.0 if exercise == 19 and i == 0 else contact,relaxed_curl)
+		curl_fingers(i,hand_t,exercise,0.0 if exercise == 19 and i == 0 else contact,relaxed_curl,exercise_grip)
 		var rest_palm: Vector3 = rest_a[offset+2].lerp(rest_b[offset+2],0.52)
 		var source_palm: Vector3 = palm_normals[i]
 		last_target_errors[i] = (hand_t*(rest_palm+source_palm*radii[i])).distance_to(hands[i])
@@ -398,7 +399,7 @@ func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> V
 		return Vector3(0,cos(angle),-sin(angle))
 	if exercise==20:
 		return Vector3(0,0.65 if h.y>1.60 else -0.65,-0.76).normalized()
-	if exercise in [0,3,4,10,11,12,13,21]:
+	if exercise in [0,3,4,9,10,11,12,13,21]:
 		return Vector3(0,0.86,0.51 if exercise==0 and grip==2 else -0.51).normalized()
 	if exercise in [1,14,15,16]:
 		return Vector3(0,-0.26,-0.97).normalized()
@@ -414,7 +415,7 @@ func desired_palm(exercise: int,grip: int,side: float,direction: Vector3) -> Vec
 	var normal: Vector3 = Vector3(-side,0,0)
 	if exercise==20:
 		normal = Vector3.FORWARD
-	elif exercise in [0,2,3,4,10,11,12,13,17,18,19,21]:
+	elif exercise in [0,2,3,4,9,10,11,12,13,17,18,19,21]:
 		normal = Vector3(0,direction.z,-direction.y)
 		if exercise==0 and grip==2:
 			normal = Vector3(0,-direction.z,direction.y)
@@ -438,9 +439,9 @@ func drive_hand(index: int,side: int,wrist: Vector3,direction: Vector3,palm: Vec
 
 	return t
 
-func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,relaxed: float = 0.14) -> void:
+func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,relaxed: float = 0.14,tension: float = 0.0) -> void:
 	var amount: float = 0.0
-	if exercise in [0,2,3,4,5,10,11,12,13,17,18,19,20,21]:
+	if exercise in [0,2,3,4,5,9,10,11,12,13,17,18,19,20,21]:
 		amount = 0.76
 	elif exercise == 6:
 		amount = 0.93
@@ -449,6 +450,8 @@ func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,rel
 	elif exercise == 7:
 		amount = 0.03
 	amount = lerpf(relaxed,amount,contact)
+	if exercise in [0,2,3,4,5,6,9,10,11,12,13,17,18,19,20,21]:
+		amount = minf(1.0,amount+0.07*clampf(tension,0.0,1.0)*contact)
 	var angles: Array = [48.0,65.0,34.0]
 	for digit in range(5):
 		var chain: Transform3D = hand_t

@@ -268,7 +268,7 @@ func _run() -> void:
 				athlete.rotation = Vector3.ZERO
 				camera.position = camera_offset
 			for ex in [0,1,2,3,4,5,6,10,11,12,13,14,15,16,17,18,19,20,21]:
-				var bar_ex: bool = ex in [0,2,3,4,10,11,12,13,17,18,19,20,21]
+				var bar_ex: bool = ex in [0,2,3,4,5,10,11,12,13,17,18,19,20,21]
 				camera.size = 3.80 if bar_ex else (2.65 if ex==16 else 2.50)
 				camera.look_at(Vector3(0,1.85 if bar_ex else (1.05 if ex==16 else 0.70),0.45 if ex in [1,6,14,15] else 0.0))
 				if ex==20:
@@ -368,7 +368,7 @@ func exercise_review() -> void:
 		athlete.rotation=Vector3.ZERO
 		athlete.walk(0.0,0.0,growth)
 		apparatus(ex)
-		var bar_ex: bool=ex in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21]
+		var bar_ex: bool=ex in [0,2,3,4,5,7,8,9,10,11,12,13,17,18,19,20,21]
 		camera.size=3.65 if bar_ex else (2.65 if ex==16 else 2.45)
 		camera.position=Vector3(4.0,2.0,-3.0)
 		var focus:=Vector3(0,1.8 if bar_ex else (1.0 if ex==16 else 0.7),0.35 if ex in [1,6,14,15] else 0.0)
