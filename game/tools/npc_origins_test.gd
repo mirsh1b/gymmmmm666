@@ -50,7 +50,7 @@ func _run() -> void:
 		plans[JSON.stringify(Origins.plan(resident))]=true
 		check(resident.records.is_empty() and int(resident.sets)==0 and float(resident.training)==0.0,"Prior experience is not a fabricated live record")
 		for ex in range(Balance.EXERCISE_COUNT):
-			check(is_equal_approx(float(resident.mastery[ex]),0.0) and is_equal_approx(float(resident.mastery_work_seconds[ex]),0.0),"NPC %d starts exercise %d at zero mastery"%(i,ex))
+			check(is_equal_approx(float(resident.mastery[ex]),0.0) and is_equal_approx(float(resident.mastery_work_seconds[ex]),0.0),"NPC %d starts exercise %d at zero mastery" % [i,ex])
 		check(Dialogue.answer(resident,[],{},"personality")==bio,"Biography available in dialogue")
 		var goal: Array=Social.goal(resident)
 		check(goal==Origins.goals(resident)[0],"Individual initial goal")
