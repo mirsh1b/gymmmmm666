@@ -1371,7 +1371,7 @@ class World:
                     pending["started"]=True
                     pending["zone"]=int(gang.get("zone",pending["zone"]))
                     changed=True
-                elif not request and not kind and any(word in line for word in ("Запрос отменён","Сходка сорвалась","отменена")):
+                elif not request and not kind:
                     self.gang_treasury["pending_event"]={}
                     pending={}
                     changed=True
@@ -1382,7 +1382,7 @@ class World:
                 reason="Командное событие"
                 winner=-1
                 if event_kind=="training":
-                    if line.startswith("Командная тренировка · Запад "):
+                    if re.fullmatch(r"Командная тренировка · Запад \d+ : \d+ Восток", line):
                         amount=20
                         reason="Командная тренировка"
                 else:
@@ -1434,6 +1434,9 @@ class World:
                          "message":existing["message"],"treasury":self.gang_treasury_public(role)},False)
             return ({"type":"gang_treasury_reply","request_id":request_id,"ok":False,
                      "message":"Идентификатор уже использован для другой операции.","treasury":self.gang_treasury_public(role)},False)
+        if request_id in self.gang_treasury["processed_events"]:
+            return ({"type":"gang_treasury_reply","request_id":request_id,"ok":False,
+                     "message":"Операция уже обработана.","treasury":self.gang_treasury_public(role)},False)
         if action!="support":
             return ({"type":"gang_treasury_reply","request_id":request_id,"ok":False,
                      "message":"Неизвестная операция с казной.","treasury":self.gang_treasury_public(role)},False)
