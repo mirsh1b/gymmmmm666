@@ -147,6 +147,9 @@ var last_j := false
 var credited_hold := 0.0
 var control_cooldown := 0.0
 var resting := false
+const AUTOSAVE_INTERVAL := 30.0
+const AUTOSAVE_RETRY_INTERVAL := 5.0
+var autosave_clock := 0.0
 var recovery_save_timer := 0.0
 var recovery_label: Label
 var visual_settings: Control
@@ -589,6 +592,18 @@ func recover_step(dt: float) -> void:
 		resting = false
 		toast = "Мышцы восстановлены."
 		toast_time = 2.0
+
+# A periodic durable checkpoint limits crash loss even during long active sets.
+# Unsettled repetitions are deliberately not serialized as earned progression.
+func advance_autosave(delta: float) -> bool:
+	if not session_ready or returning_to_menu:
+		return false
+	autosave_clock+=maxf(delta,0.0)
+	if autosave_clock<AUTOSAVE_INTERVAL:
+		return false
+	# Failed writes retry after a short cooldown rather than stalling every frame.
+	autosave_clock=AUTOSAVE_INTERVAL-AUTOSAVE_RETRY_INTERVAL
+	return save_game()
 
 func station_distance() -> float:
 	if mounted and station_id >= 0:
@@ -1046,6 +1061,7 @@ func _process(delta: float) -> void:
 			record_popup.modulate.a=clampf(minf((3.5-record_popup_time)/0.15,record_popup_time/0.35),0.0,1.0)
 	if not session_ready or returning_to_menu:
 		return
+	advance_autosave(delta)
 	athlete.set_gait_fatigue(max_fatigue()/100.0)
 	# Local muscle pump persists after sets; visual only, not a strength bonus.
 	Physique.decay(local_pump,delta)
@@ -1916,6 +1932,7 @@ func save_game() -> bool:
 	if err != OK:
 		message = "Ошибка сохранения: " + error_string(err)
 		return false
+	autosave_clock=0.0
 	return true
 
 func load_game() -> void:

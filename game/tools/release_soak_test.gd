@@ -72,6 +72,29 @@ func _run() -> void:
 	check(loaded.progress_history.size()==expected_history.size(),"History round trip")
 	check(is_equal_approx(loaded.total_training,g.total_training),"Training time round trip")
 	check(loaded.records==g.records,"Records round trip")
+	# An active set must still checkpoint committed stats and elapsed training.
+	# The in-flight set itself is not restored as a completed/credited set.
+	g.session_ready=true
+	g.active=true
+	g.fatigue[0]=42.0
+	g.total_training+=17.5
+	var committed_strength: Array=g.strength.duplicate()
+	g.autosave_clock=29.0
+	check(not g.advance_autosave(0.9),"Autosave waits for the full 30-second interval")
+	check(g.advance_autosave(0.2),"Active workout autosaves without waiting for set completion")
+	check(is_equal_approx(float(store.read_slot(0).get("training",0.0)),g.total_training),"Active workout elapsed time is durable")
+	check(is_equal_approx(float(store.read_slot(0).get("fatigue",[0.0])[0]),42.0),"Active workout fatigue is durable")
+	check(store.read_slot(0).get("strength",[])==committed_strength,"Autosave never awards unfinished set progress")
+	check(is_equal_approx(g.autosave_clock,0.0),"Successful autosave resets its interval")
+	var crash_recovery:=Game.new()
+	crash_recovery.save_store=store
+	crash_recovery.slot_index=0
+	crash_recovery.load_game()
+	check(is_equal_approx(crash_recovery.total_training,g.total_training),"Abrupt restart recovers the latest autosaved time")
+	check(crash_recovery.strength==committed_strength and is_equal_approx(float(crash_recovery.fatigue[0]),42.0),"Abrupt restart recovers committed stats without inventing an active set")
+	check(not crash_recovery.active,"Interrupted set is not resumed as completed work")
+	crash_recovery.free()
+	g.active=false
 	# Partial set must not grant stats even after hundreds of prior sets.
 	var before: Array=loaded.strength.duplicate()
 	loaded.slot_index=-1
