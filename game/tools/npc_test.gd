@@ -193,9 +193,19 @@ func _run() -> void:
 		var source_profile: Dictionary=crowd.profiles[i]
 		var restored_profile: Dictionary=successor.profiles[i]
 		for field in ["name","strength","endurance","growth","records","mastery","mastery_work_seconds"]:
-			if source_profile.get(field)!=restored_profile.get(field):
+			var source_value: Variant=source_profile.get(field)
+			var restored_value: Variant=restored_profile.get(field)
+			var field_matches: bool=source_value==restored_value
+			if field in ["mastery","mastery_work_seconds"] and source_value is Array and restored_value is Array:
+				field_matches=source_value.size()==restored_value.size()
+				for ex in range(mini(source_value.size(),restored_value.size())):
+					if not is_equal_approx(float(source_value[ex]),float(restored_value[ex])):
+						field_matches=false
+						print("NPC handoff mismatch · profile %d · %s[%d] · %.6f != %.6f" % [i,field,ex,float(source_value[ex]),float(restored_value[ex])])
+			if not field_matches:
 				roster_handoff_ok=false
-				print("NPC handoff mismatch · profile %d · %s" % [i,field])
+				if field not in ["mastery","mastery_work_seconds"]:
+					print("NPC handoff mismatch · profile %d · %s" % [i,field])
 	check(roster_handoff_ok,"Handoff retains NPC roster, stats and mastery progression")
 	check(Vector3(successor.agents[0].pos).is_equal_approx(crowd.agents[0].pos),"Handoff retains exact location")
 	check(successor.agents[0].phase==crowd.agents[0].phase and is_equal_approx(float(successor.agents[0].timer),float(crowd.agents[0].timer)),"Handoff retains current phase and timer")
