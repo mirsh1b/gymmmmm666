@@ -79,7 +79,21 @@ func _run() -> void:
 			if i==10:
 				check(Vector3(pose.hip).y-bottom_y>0.30,"Full depth to standing travel")
 			check(actor.bar.position.is_equal_approx((Vector3(pose.hands[0])+Vector3(pose.hands[1]))*0.5),"Bar follows both hands")
-			check(absf(actor.bar.position.z)<0.035,"Bar stays above the planted stance")
+			check(absf(actor.bar.position.z)<0.065,"Bar stays above the planted stance")
+			var model=actor.anatomical_model
+			var torso_up: Vector3=(Vector3(pose.shoulder)-Vector3(pose.hip)).normalized()
+			var torso_back: Vector3=Vector3.RIGHT.cross(torso_up).normalized()
+			check((actor.bar.position-Vector3(pose.shoulder)).dot(torso_back)>=0.14,"Bar clears upper-back tissue")
+			for side in range(2):
+				var shoulder: Vector3=model.rig.get_bone_pose_position(2+side*6)
+				var elbow: Vector3=model.rig.get_bone_pose_position(3+side*6)
+				var wrist: Vector3=model.rig.get_bone_pose_position(4+side*6)
+				var outward: float=-1.0 if side==0 else 1.0
+				check((elbow.x-shoulder.x)*outward>0.065,"Squat elbow stays outside shoulder")
+				check((wrist.x-shoulder.x)*outward>0.20,"Squat wrist has enough lateral clearance")
+				check(elbow.y<shoulder.y-0.08,"Elbow bends down, not into neck")
+				check(model.last_target_errors[side]<0.025,"Real palm holds bar")
+				check(model.last_foot_errors[side]<0.015,"Real foot keeps its target")
 	actor.queue_free()
 	await process_frame
 	print("Squat regression failures=",failures)

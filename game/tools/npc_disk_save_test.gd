@@ -11,7 +11,7 @@ func check(ok: bool,message: String) -> void:
 		push_error(message)
 
 func snapshot(revision: int) -> Dictionary:
-	return {"profiles":[{"revision":revision}],"checkpoint":[{"tick":revision}]}
+	return JSON.parse_string(JSON.stringify({"profiles":[{"revision":revision}],"checkpoint":[{"tick":revision}]}))
 
 func write_text(path: String,value: String) -> void:
 	var file:=FileAccess.open(path,FileAccess.WRITE)

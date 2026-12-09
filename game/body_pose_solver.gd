@@ -128,7 +128,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		elif exercise==21:
 			pole = x*0.40+Vector3.BACK*0.75-Vector3.UP*0.45
 		elif exercise==Physique.Balance.SQUAT:
-			pole=x*0.72+back*0.55-up*0.95
+			pole=x*0.92+back*0.85-up*1.35
 		elif exercise in [14,15,16]:
 			pole = x*0.08+Vector3.BACK*0.90
 		elif exercise==5:
@@ -247,6 +247,9 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			drive_return_arm(offset,s,arm[0],right,return_arms["rotations"][i][0],return_weight)
 			drive_return_arm(offset+1,arm[0],arm[1],right,return_arms["rotations"][i][1],return_weight)
 		elif stable_stride:
+			drive_stride_limb(offset,s,arm[0],right)
+			drive_stride_limb(offset+1,arm[0],arm[1],right)
+		elif exercise==Physique.Balance.SQUAT:
 			drive_stride_limb(offset,s,arm[0],right)
 			drive_stride_limb(offset+1,arm[0],arm[1],right)
 		elif (exercise>=0 or bool(gait.get("social_legs",false))) and previous_arm_rotations.size()==4:

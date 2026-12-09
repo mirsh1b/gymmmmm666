@@ -1277,15 +1277,15 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if is_instance_valid(anatomical_model) and anatomical_model.loaded:
 			shoulder_width = absf(anatomical_model.rest_a[2].x)
 		var center_x: float = hand_width-shoulder_width if one_arm else 0.0
-		var lead: float = smoothstep(0.24,0.46,p)*(1.0-smoothstep(0.63,0.88,p)) if lead_style else 0.0
+		var lead: float = smoothstep(0.18,0.51,p)*(1.0-smoothstep(0.60,0.94,p)) if lead_style else 0.0
 		var one_roll: float = sin(p*PI)*0.10 if one_arm else 0.0
-		shoulder = Vector3(center_x-0.045*lead,shoulder_y,shoulder_z)
+		shoulder = Vector3(center_x-0.028*lead,shoulder_y,shoulder_z)
 		# Right shoulder leads over the bar, with the pelvis counterbalancing.
 		var lean: float = lerpf(0.04,0.31,turn)*(1.0-0.65*press)-0.10*pull*(1.0-turn)
-		var torso: Vector3 = Vector3(-0.25*lead-one_roll,cos(lean),-sin(lean)).normalized()
+		var torso: Vector3 = Vector3(-0.15*lead-one_roll,cos(lean),-sin(lean)).normalized()
 		hip = shoulder-torso*0.475486
 		head = shoulder+Vector3(-0.025*lead,0.272,-0.065-0.04*turn*(1.0-press))
-		pose_twist = -0.23*lead-0.10*one_roll
+		pose_twist = -0.14*lead-0.10*one_roll
 		var links: Vector2 = hold_leg_lengths(muscles)
 		var kick: float = 0.0
 		var knee_flex: float = 0.12+0.13*sin(p*PI)
@@ -1663,8 +1663,8 @@ func pose_squat(height: float,mass: float,muscles: Array,mount: float,dt: float,
 		shoulder_width=absf(anatomical_model.rest_a[2].x)
 		torso_length=anatomical_model.bone_length(0)
 	var depth: float=1.0-smoothstep(0.0,1.0,p)
-	var knee_angle: float=lerpf(0.09,0.48,depth)
-	var thigh_angle: float=lerpf(0.10,1.52,depth)
+	var knee_angle: float=lerpf(0.18,0.64,depth)
+	var thigh_angle: float=lerpf(0.06,1.52,depth)
 	var stance: float=hip_width+0.055
 	var knee_width: float=hip_width+lerpf(0.038,0.084,depth)
 	var shin_plane: float=sqrt(maxf(0.001,shin*shin-pow(knee_width-stance,2.0)))
@@ -1673,15 +1673,15 @@ func pose_squat(height: float,mass: float,muscles: Array,mount: float,dt: float,
 	var knee_z: float=-shin_plane*sin(knee_angle)
 	var hip:=Vector3(0,knee_y+thigh_plane*cos(thigh_angle),knee_z+thigh_plane*sin(thigh_angle))
 	# Solve the bar trajectory over the planted feet rather than drifting back.
-	var bar_offset: float=0.075
+	var bar_offset: float=clampf(0.145+maxf(0.0,shoulder_width-0.192)*0.45,0.145,0.185)
 	var bar_link: float=maxf(0.10,torso_length-0.035)
-	var lean: float=clampf(atan2(bar_offset,bar_link)+asin(clampf((hip.z-0.005)/Vector2(bar_link,bar_offset).length(),-0.65,0.65)),0.08,0.76)
+	var lean: float=clampf(atan2(bar_offset,bar_link)+asin(clampf((hip.z-0.025)/Vector2(bar_link,bar_offset).length(),-0.85,0.85)),0.035,0.92)
 	var up:=Vector3(0,cos(lean),-sin(lean))
 	var shoulder: Vector3=hip+up*torso_length
-	var head: Vector3=shoulder+Vector3(0,0.275,-0.020-depth*0.035)
+	var head: Vector3=shoulder+Vector3(0,0.275,-0.020-depth*0.070)
 	var back:=Vector3(0,sin(lean),cos(lean))
 	var bar_center: Vector3=shoulder-up*0.035+back*bar_offset
-	var grip_width: float=maxf(0.31,shoulder_width+0.115)
+	var grip_width: float=clampf(maxf(0.51,shoulder_width+0.28),0.51,0.63)
 	var target: Dictionary={"hip":hip,"shoulder":shoulder,"head":head,"knees":[Vector3(-knee_width,knee_y,knee_z),Vector3(knee_width,knee_y,knee_z)],"ankles":[Vector3(-stance,ankle_y,0),Vector3(stance,ankle_y,0)],"hands":[bar_center+Vector3(-grip_width,0,0),bar_center+Vector3(grip_width,0,0)],"pitch":[0.0,0.0],"twist":0.0,"gait":{"exercise_phase":p,"exercise_speed":exercise_motion.speed,"exercise_strain":exercise_motion.strain_blend,"foot_yaws":[-0.12,0.12]}}
 	if contact<1.0:
 		target=blend_targets(mount_source,target,contact)

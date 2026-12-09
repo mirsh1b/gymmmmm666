@@ -16,6 +16,11 @@ func reference_blocked(p: Vector3) -> bool:
 					for z in [-0.8,0.9]:
 						if Vector2(local.x-float(x),local.z-float(z)).length()<0.25:
 							return true
+			22:
+				for x in [-0.86,0.86]:
+					for z in [-0.54,0.82]:
+						if Vector2(local.x-float(x),local.z-float(z)).length()<0.22:
+							return true
 			6:
 				for x in [-0.76,0.76]:
 					if Vector2(local.x-float(x),local.z+0.42).length()<0.25:

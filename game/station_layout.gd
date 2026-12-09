@@ -44,7 +44,7 @@ static func remote_station(snapshot: Array) -> int:
 static func blocked(p: Vector3) -> bool:
 	# Conservative broad phase: every existing post and bench rectangle is
 	# strictly inside these bounds. Keep the original narrow phase unchanged.
-	if p.x < -6.0 or p.x > 11.0 or p.z < -15.0 or p.z > 2.0:
+	if p.x < -6.0 or p.x > 11.0 or p.z < -15.5 or p.z > 2.0:
 		return false
 	for id in range(CENTERS.size()):
 		var local: Vector3=p-CENTERS[id]

@@ -48,7 +48,7 @@ static func write(target: String,data: Dictionary) -> Error:
 	var f:=FileAccess.open(tmp,FileAccess.WRITE)
 	if f==null:
 		return report(target,FileAccess.get_open_error())
-	var payload: String=JSON.stringify(data)
+	var payload: String=JSON.stringify(data,"",true,true)
 	f.store_string(payload)
 	f.flush()
 	f.close()

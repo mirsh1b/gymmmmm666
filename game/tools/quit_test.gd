@@ -19,7 +19,7 @@ func _run() -> void:
 	app.store=store
 	root.add_child(app)
 	await process_frame
-	app.start_slot(0)
+	app.start_slot(0,"Тест выхода")
 	check(app.starting,"Loading began before exit")
 	app.request_quit()
 	check(app.quit_after_start,"Close during loading is queued")
