@@ -63,6 +63,8 @@ func _run() -> void:
 	check(BodyModel.mesh_build_count == mesh_builds, "Muscle profile does not add a mesh build")
 	check(model.rig.get_bone_count() == rig_bones, "Muscle profile preserves the existing skeleton")
 	check(close_to(Physique.Balance.body_mass(growth), 100.0), "Independent muscle channels do not change body mass")
+	if failures>0:
+		print("Physique GPU debug density=",density," physique_groups=",model.physique.groups," activation=",model.muscle_activation," pump=",model.local_pump," uniforms=",[m0,m1,m2,m3]," cached=",model.last_muscle_uniforms)
 	check(close_to(float(material.get_shader_parameter("muscle_scale")), 1.0), "In-game muscle scale defaults to neutral")
 	check(not bool(material.get_shader_parameter("clay_preview")), "Clay preview is disabled in the game by default")
 
