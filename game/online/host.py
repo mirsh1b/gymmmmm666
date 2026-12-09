@@ -1306,6 +1306,7 @@ class World:
         return actual
 
     def observe_gang_checkpoint(self, checkpoint: list) -> bool:
+        before=json.loads(compact_json(self.gang_treasury))
         if not isinstance(checkpoint,list) or not checkpoint or not isinstance(checkpoint[0],dict):
             return False
         gang=checkpoint[0].get("gang_state")
@@ -1366,12 +1367,13 @@ class World:
                         amount=25
                     reason="Территориальный бой"
                     zone=int(pending["zone"])
-                    for support_team in (0,1):
-                        if self.gang_treasury["pending_support"][support_team]:
-                            if winner==support_team:
-                                signed=-8.0 if support_team==0 else 8.0
-                                self.gang_treasury["influence_bonus"][zone]=max(-20.0,min(20.0,self.gang_treasury["influence_bonus"][zone]+signed))
-                            self.gang_treasury["pending_support"][support_team]=False
+                    if winner in (0,1) or line.startswith("Ничья"):
+                        for support_team in (0,1):
+                            if self.gang_treasury["pending_support"][support_team]:
+                                if winner==support_team:
+                                    signed=-8.0 if support_team==0 else 8.0
+                                    self.gang_treasury["influence_bonus"][zone]=max(-20.0,min(20.0,self.gang_treasury["influence_bonus"][zone]+signed))
+                                self.gang_treasury["pending_support"][support_team]=False
                 if amount:
                     self.add_gang_transaction(team,amount,str(pending["id"]),
                                               "event_training" if event_kind=="training" else "event_contest",
@@ -1380,7 +1382,11 @@ class World:
                 changed=True
         if changed:
             self.gang_treasury["revision"]+=1
-            self.save_gang_treasury()
+            try:
+                self.save_gang_treasury()
+            except OSError:
+                self.gang_treasury=before
+                raise
         return changed
 
     def apply_gang_treasury_action(self, role: str, data: dict) -> tuple[dict,bool]:
