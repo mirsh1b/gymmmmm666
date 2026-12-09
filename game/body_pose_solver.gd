@@ -230,18 +230,15 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		if returning:
 			drive_return_arm(offset,s,arm[0],right,return_arms["rotations"][i][0],return_weight)
 			drive_return_arm(offset+1,arm[0],arm[1],right,return_arms["rotations"][i][1],return_weight)
-		elif stable_stride:
+		elif stable_stride or exercise==5:
+			# Dips keep a fixed bar grip while the elbow pole steers joint
+			# position. It can become parallel to either arm segment mid-rep,
+			# so use the torso lateral axis for continuous bone roll instead.
 			drive_stride_limb(offset,s,arm[0],right)
 			drive_stride_limb(offset+1,arm[0],arm[1],right)
 		else:
-			# On dips the elbow bend plane is the stable anatomical roll
-			# reference. Using the torso-back vector here lets the humerus and
-			# forearm roll around their long axes as the chest leans, which reads
-			# as the shoulder twisting out of its socket. Keep both segments in
-			# the same solved plane; wrist contact and bone lengths are unchanged.
-			var arm_reference: Vector3 = poles[i] if exercise==5 else back
-			drive_bone(offset,s,arm[0],arm_reference)
-			drive_bone(offset+1,arm[0],arm[1],arm_reference)
+			drive_bone(offset,s,arm[0],back)
+			drive_bone(offset+1,arm[0],arm[1],back)
 		if stable_stride or returning:
 			# Forearm roll follows the palm; bounded sine avoids PI flips.
 			var roll_weight: float = float(gait.get("arm_roll",0.0))*(return_weight if returning else 1.0)
