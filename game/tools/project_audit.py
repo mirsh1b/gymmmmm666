@@ -154,7 +154,13 @@ def main(argv=None) -> int:
                     results[name] = run_logged(base + ["--check-only", "--script", "res://" + script], project, logs / (name + ".log"), args.timeout, env, engine=True)
                 for script in tests[args.shard::args.shards]:
                     name = Path(script).stem
-                    results[name] = run_logged(base + ["--script", "res://" + script], project, logs / (name + ".log"), args.timeout, env, engine=True)
+                    if name == "party_coop_test":
+                        # This fixture requires two authenticated clients and a
+                        # real local server. Never launch it with an empty URL.
+                        command = [sys.executable, str(project / "online/run_party_coop_test.py"), engine]
+                        results[name] = run_logged(command, project, logs / (name + ".log"), max(args.timeout, 210), env, engine=True)
+                    else:
+                        results[name] = run_logged(base + ["--script", "res://" + script], project, logs / (name + ".log"), args.timeout, env, engine=True)
                 if args.shard == 0 and not args.animation_only:
                     results["boot"] = run_logged(base + ["--quit-after", "90"], project, logs / "boot.log", args.timeout, env, engine=True)
     failed = [name for name, passed in results.items() if not passed]

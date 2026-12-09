@@ -39,7 +39,7 @@ func _run() -> void:
 			quit(1)
 			return
 	# Close rear and side views: the rack must not hide the hands in review.
-	for angle in [0,90,180]:
+	for angle in [0,-90,180]:
 		var direction:=Vector3(0,0,-1).rotated(Vector3.UP,deg_to_rad(float(angle)))
 		camera.position=actor.position+direction*4.0+Vector3(0,1.55,0)
 		camera.look_at(actor.position+Vector3(0,1.08,0))

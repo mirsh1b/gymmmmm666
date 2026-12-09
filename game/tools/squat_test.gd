@@ -89,7 +89,7 @@ func _run() -> void:
 				var elbow: Vector3=model.rig.get_bone_pose_position(3+side*6)
 				var wrist: Vector3=model.rig.get_bone_pose_position(4+side*6)
 				var outward: float=-1.0 if side==0 else 1.0
-				check((elbow.x-shoulder.x)*outward>0.065,"Squat elbow stays outside shoulder")
+				check((elbow.x-shoulder.x)*outward>0.065,"Squat elbow clearance %.3f, phase %.2f, growth %.1f" % [(elbow.x-shoulder.x)*outward,phase,float(growth[0])])
 				check((wrist.x-shoulder.x)*outward>0.20,"Squat wrist has enough lateral clearance")
 				check(elbow.y<shoulder.y-0.08,"Elbow bends down, not into neck")
 				check(model.last_target_errors[side]<0.025,"Real palm holds bar")

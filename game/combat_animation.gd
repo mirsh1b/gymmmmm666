@@ -363,8 +363,12 @@ static func aim_strike(p: Dictionary,fighter,target: Vector3) -> void:
 	var w:=smoothstep(0.18,0.45,t)*(1.0-smoothstep(0.49,0.76,t))
 	var arm:=0 if fighter.state==Fighter.QUICK and fighter.side<0 else 1
 	var fist: Vector3=p.hands[arm]
-	var adjustment: Vector3=(target-fist).limit_length(0.16)*w
+	var aim_limit: float=0.24 if fighter.state==Fighter.HEAVY else 0.16
+	var adjustment: Vector3=(target-fist).limit_length(aim_limit)*w
 	p.hands[arm]=fist+adjustment
+	var direction: Vector3=(target-Vector3(p.shoulder)).normalized()
+	if direction.length_squared()>0.001:
+		p.gait.hand_axes[arm]=Vector3(p.gait.hand_axes[arm]).lerp(direction,0.32*w).normalized()
 	# Keep the torso response small enough not to overreach the planted feet.
 	var follow:=Vector3(adjustment.x*0.18,adjustment.y*0.10,adjustment.z*0.25)
 	p.shoulder+=follow

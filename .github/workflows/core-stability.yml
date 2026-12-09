@@ -14,6 +14,9 @@ on:
       - 'game/movement_guard.gd'
       - 'game/arena_director.gd'
       - 'game/combat_session.gd'
+      - 'game/body_pose_solver.gd'
+      - 'game/athlete.gd'
+      - 'game/tools/project_audit.py'
       - 'game/tools/release_soak_test.gd'
       - 'game/tools/npc_disk_save_test.gd'
       - '.github/workflows/core-stability.yml'
@@ -42,6 +45,8 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp/godot
           chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
           echo /tmp/godot >> "$GITHUB_PATH"
+      - name: Install local co-op test dependency
+        run: python3 -m pip install -r online/requirements.txt
       - name: Compile every script and run the complete regression suite
         run: |
           python3 tools/project_audit.py --godot Godot_v4.7.2-stable_linux.x86_64 --shard "${{ matrix.shard }}" --shards 4 --logs "/tmp/core-stability-${{ matrix.shard }}"

@@ -28,7 +28,8 @@ func _initialize() -> void:
 	check(not C.upright_for_separation(F.DOWN) and not C.upright_for_separation(F.GETUP) and not C.upright_for_separation(F.KO) and not C.upright_for_separation(F.FINISH),"Grounded and finisher states do not receive upright separation")
 	check(trace(Vector3.ZERO,Vector3.ZERO,[torso],[torso]).is_empty(),"Idle fist cannot hurt")
 	var guard:=C.capsule(Vector3(0,0.9,-0.30),Vector3(0,1.5,-0.30),0.07,"guard",true)
-	var first:=trace(front,back,[torso,guard],[torso,guard])
+	# Put the guard crossing inside the authored impact window, not in windup.
+	var first:=trace(Vector3(0,1.2,-1.0),Vector3(0,1.2,0.4),[torso,guard],[torso,guard])
 	check(not first.is_empty() and bool(first.guard),"Forearm intercepts before torso")
 	var off:=C.capsule(Vector3(0.6,0.9,-0.30),Vector3(0.6,1.5,-0.30),0.07,"guard",true)
 	var bypass:=trace(front,back,[torso,off],[torso,off])

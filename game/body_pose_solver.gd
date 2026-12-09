@@ -128,7 +128,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		elif exercise==21:
 			pole = x*0.40+Vector3.BACK*0.75-Vector3.UP*0.45
 		elif exercise==Physique.Balance.SQUAT:
-			pole=x*0.92+back*0.85-up*1.35
+			pole=x*2.20+Vector3.BACK*0.45-Vector3.UP*1.35
 		elif exercise in [14,15,16]:
 			pole = x*0.08+Vector3.BACK*0.90
 		elif exercise==5:
