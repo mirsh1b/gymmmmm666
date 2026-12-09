@@ -258,6 +258,15 @@ class UpdaterTest(unittest.TestCase):
             self.assertEqual(calls[1].get("Range"), "bytes=5-")
             self.assertFalse(target.with_name(target.name + ".part").exists())
 
+
+    def test_low_disk_space_fails_before_any_download_starts(self):
+        from types import SimpleNamespace
+        with patch.object(updater.shutil, "disk_usage", return_value=SimpleNamespace(free=1)), \
+             patch.object(updater, "download_file") as download:
+            with self.assertRaisesRegex(OSError, "Not enough free disk space"):
+                updater.stage_files(self.manifest, self.root, self.stage)
+        download.assert_not_called()
+
     def test_stage_downloads_in_parallel_and_reports_aggregate_progress(self):
         active = 0
         peak = 0
