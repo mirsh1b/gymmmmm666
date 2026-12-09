@@ -30,7 +30,7 @@ const CONTRACTS := {
 const PRICES = {
 	"0:1":35, "0:2":55, "0:4":75, "0:5":90,
 	"1:1":35, "1:4":180, "1:5":150,
-	"2:1":35, "2:4":70, "2:5":50, "2:8":95,
+	"2:1":35, "2:5":50, "2:8":95,
 	"3:1":45, "3:4":85, "3:5":60, "3:8":240
 }
 
@@ -323,6 +323,11 @@ func history_text() -> String:
 	return "ПОСЛЕДНЕЕ · "+"   ".join(parts)
 
 func item_price(category: int, item: int) -> int:
+	if category<0 or category>=Catalog.ITEMS.size() or item<0 or item>=Catalog.item_count(category):
+		return 0
+	# Achievement cosmetics are rewards, never store purchases.
+	if not str(Catalog.REQUIREMENTS[category][item]).is_empty():
+		return 0
 	var key := "%d:%d" % [category,item]
 	return 0 if owned.has(key) else int(PRICES.get(key,0))
 
@@ -335,6 +340,10 @@ func outfit_cost(items: Array) -> int:
 
 func purchase_outfit(items: Array) -> bool:
 	var cleaned: Array=Catalog.clean(items)
+	# A zero-price locked achievement item must not become an unlock bypass.
+	for category in range(Catalog.ITEMS.size()):
+		if not Catalog.available(category,int(cleaned[category]),claimed):
+			return false
 	if not spend(outfit_cost(cleaned),"Одежда"):
 		return false
 	for category in range(Catalog.ITEMS.size()):
