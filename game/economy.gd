@@ -340,9 +340,12 @@ func outfit_cost(items: Array) -> int:
 
 func purchase_outfit(items: Array, records: Dictionary = {}) -> bool:
 	var cleaned: Array=Catalog.clean(items)
-	# A zero-price locked achievement item must not become an unlock bypass.
-	if Catalog.unlocked_outfit(cleaned,records)!=cleaned:
-		return false
+	# Accept achievement unlocks from either the saved claim ledger or current records.
+	var completed := Progress.completed(records)
+	for category in range(Catalog.ITEMS.size()):
+		var requirement: String=str(Catalog.REQUIREMENTS[category][int(cleaned[category])])
+		if not requirement.is_empty() and not claimed.has(requirement) and not bool(completed.get(requirement,false)):
+			return false
 	if not spend(outfit_cost(cleaned),"Одежда"):
 		return false
 	for category in range(Catalog.ITEMS.size()):
