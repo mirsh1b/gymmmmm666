@@ -117,4 +117,28 @@ func _run() -> void:
 		for a in actors:
 			a.rotation_degrees.y=float(angle)
 		await capture("anatomy-preview/heavy_100_115_130_%03d.png"%angle)
+	# Compare the actual silhouettes of three equally weighted athletes with
+	# different lower-body training. No changes to lighting/camera per actor.
+	for a in actors:
+		a.queue_free()
+	await process_frame
+	actors.clear()
+	camera.size=2.65
+	var equal_growth: Array=[1.0,1.0,1.0,1.0,1.0,1.0]
+	for i in range(3):
+		var a:=Athlete.new()
+		world.add_child(a)
+		a.position.x=(i-1)*1.45
+		var profile:=P.clean({"fat":12.0,"tone":3},equal_growth)
+		for j in range(5,9):
+			profile.groups[j]=[0.0,0.8,1.6][i]
+		a.anatomical_model.set_physique(profile,equal_growth)
+		a.anatomical_model.apply_skin_quality(3,true)
+		a.anatomical_model.set_high_geometry(true)
+		a.walk(0.0,0.0,equal_growth)
+		actors.append(a)
+	for angle in [0,90,180]:
+		for a in actors:
+			a.rotation_degrees.y=float(angle)
+		await capture("anatomy-preview/independent_legs_%03d.png"%angle)
 	quit(0)

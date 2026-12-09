@@ -205,7 +205,7 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float pec_sternal=region_bell(px,0.102,0.076)*region_bell(y,1.337+0.12*px,0.052);
 	float pec_insertion=region_bell(px,0.187,0.024)*region_bell(y,1.300+0.16*px,0.043);
 	float pec_active=clamp(activation_0.x,0.0,1.0);
-	float value=pec*chest*(0.0117*pec_lower+0.0056*pec_upper+0.0018*pec_clavicular+0.0010*pec_sternal-0.0048*pec_edge-0.0038*sternum-0.0012*pec_insertion);
+	float value=pec*chest*(0.0086*pec_lower+0.0048*pec_upper+0.0022*pec_clavicular+0.0015*pec_sternal-0.0026*pec_edge-0.0027*sternum-0.0009*pec_insertion);
 	value+=pec*chest*pec_active*(0.0015*pec_lower+0.0010*pec_clavicular-0.0007*pec_edge);
 	// Abdomen: individualized height and mild left/right offsets.
 	// Convex bellies fade toward the soft lower abdomen.
@@ -213,12 +213,12 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float ay=1.10+(y-1.10)/max(shape_traits.x,0.7)+0.004*(right-0.5);
 	float abx=0.052+0.024*(1.15-ay);
 	float ab_rows=region_bell(ay,1.041,0.024)*0.68+region_bell(ay,1.101,0.026)+region_bell(ay,1.162,0.025)+0.74*region_bell(ay,1.216,0.022);
-	float ab_sep=region_bell(ay,1.071+0.08*x,0.008)+region_bell(ay,1.132+0.06*x,0.009)+0.8*region_bell(ay,1.190+0.09*x,0.009);
+	float ab_sep=region_bell(ay,1.071+0.08*x,0.012)+region_bell(ay,1.132+0.06*x,0.012)+0.8*region_bell(ay,1.190+0.09*x,0.013);
 	float ab_lateral=region_bell(x,0.103+0.10*(y-1.10),0.010)*waist;
-	value+=abs_dev*front*waist*(0.0098*ab_rows*region_bell(x,abx,0.043)-0.0028*ab_sep*region_bell(x,0.055,0.050)-0.0031*region_bell(x,0.0,0.010)-0.0028*region_bell(x,0.112+0.13*(y-1.1),0.013)-0.0012*ab_lateral);
+	value+=abs_dev*front*waist*(0.0072*ab_rows*region_bell(x,abx,0.046)-0.0019*ab_sep*region_bell(x,0.055,0.050)-0.0020*region_bell(x,0.0,0.014)-0.0019*region_bell(x,0.112+0.13*(y-1.1),0.017)-0.0008*ab_lateral);
 	value+=abs_dev*front*waist*clamp(activation_0.w,0.0,1.0)*0.0012*ab_rows*region_bell(x,abx,0.043);
-	float side_wall=region_bell(x,0.139,0.040)*waist;
-	value+=oblique*side_wall*(0.0065*region_bell(y,1.075,0.075)-0.0023*front*region_bell(y+0.58*(x-0.11),1.145,0.013));
+	float side_wall=region_bell(x,0.139,0.044)*waist*(0.35+0.65*front);
+	value+=oblique*side_wall*(0.0042*region_bell(y,1.075,0.080)-0.0015*front*region_bell(y+0.58*(x-0.11),1.145,0.017));
 	float serratus=region_bell(x,0.169,0.035)*front*trunk;
 	float serr_y=y+0.55*(x-0.15);
 	float serr_digitations=region_bell(serr_y,1.174,0.016)+0.94*region_bell(serr_y,1.218,0.016)+0.82*region_bell(serr_y,1.260,0.015)+0.58*region_bell(serr_y,1.296,0.014);
@@ -331,7 +331,7 @@ void vertex() {
 	float abs_m=waist*region_bell(x,0.057,0.055)*front;
 	float oblique=waist*region_bell(x,0.135,0.04);
 	float thigh=region_bell(x,0.16,0.09)*smoothstep(0.53,0.59,y)*(1.0-smoothstep(0.72,0.80,y));
-	float calf=region_bell(x,0.18,0.08)*region_bell(y,0.34,0.12)*smoothstep(0.16,0.21,y);
+	float calf=region_bell(x,0.18,0.08)*region_bell(y,0.36,0.15)*smoothstep(0.13,0.23,y)*(1.0-smoothstep(0.47,0.53,y))*0.72;
 	float glute=region_bell(y,0.94,0.07)*region_bell(x,0.12,0.085)*rear*smoothstep(0.89,0.99,y);
 	vec2 upper_region=limb_region(p,vec3(0.1916,1.4251,-0.0218),vec3(0.3618,1.23,-0.0196),0.085);
 	float upper=upper_region.x*muscle_owner.y;
@@ -424,7 +424,13 @@ void vertex() {
 	float arm_inner=muscle_owner.y*smoothstep(0.10,0.75,-NORMAL.x*sign(rest_point.x));
 	float chest_limit=pec*0.012;
 	float max_volume=mix(0.060-chest_limit,0.022,arm_inner);
-	VERTEX+=NORMAL*clamp(volume+soft,-0.012,max_volume)*exposed*COLOR.a;
+	// The heavyweight mesh already supplies the large form; keep the GPU
+	// addition bounded by region without removing the 1.55 user setting.
+	float core_zone=waist*region_bell(x,0.09,0.11);
+	max_volume=mix(max_volume,0.033,clamp(pec*1.6+core_zone*0.72,0.0,1.0));
+	max_volume=mix(max_volume,0.030,clamp(calf*1.25,0.0,1.0));
+	float bounded=clamp(volume+soft,-0.012,max_volume);
+	VERTEX+=NORMAL*bounded*exposed*COLOR.a;
 	float beard=beard_mask(rest_point);
 	float length_hair=beard_style==9?0.015:(beard_style==5?0.008:(beard_style==4?0.004:(beard_style==1?0.0007:0.0025)));
 	VERTEX+=NORMAL*beard*beard*length_hair*COLOR.a;
@@ -593,7 +599,7 @@ void fragment() {
 			// Increase the actual lit surface displacement (not a painted
 			// dark overlay) so trained muscle groups read clearly at gameplay
 			// distance. The growth masks still localize each muscle belly.
-			float macro=anatomical_relief(p,local_growth,local_tension)*relief_strength*COLOR.a*1.22;
+			float macro=anatomical_relief(p,local_growth,local_tension)*relief_strength*COLOR.a*0.86;
 			height_field+=macro;
 			skin*=1.0-clamp(max(-macro,0.0)*8.0,0.0,0.065);
 		}
@@ -680,7 +686,7 @@ void fragment() {
 	vec3 gradient = (r1*relief_derivatives.x+r2*relief_derivatives.y)/safe_det;
 	float gradient_length = length(gradient);
 	if (detail_level>=2) {
-		NORMAL = normalize(n-gradient*min(1.0,(0.80+elite*0.35)/max(gradient_length,0.0001)));
+		NORMAL = normalize(n-gradient*min(1.0,(0.64+elite*0.28)/max(gradient_length,0.0001)));
 	}
 	skin = mix(skin,skin*vec3(1.09,0.91,0.88),visible_pump*0.32);
 	float injury_wet=0.0;

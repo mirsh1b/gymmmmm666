@@ -15,7 +15,7 @@ defaults:
 jobs:
   anatomy:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot 4.7.2
@@ -61,6 +61,7 @@ jobs:
           test -s anatomy-preview/tones.png
           test -s anatomy-preview/pullup.png
           for angle in 000 045 090 180; do test -s "anatomy-preview/heavy_100_115_130_$angle.png" || exit 1; done
+          for angle in 000 090 180; do test -s "anatomy-preview/independent_legs_$angle.png" || exit 1; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
