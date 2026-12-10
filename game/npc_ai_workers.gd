@@ -11,14 +11,14 @@ var result_lock:=Mutex.new()
 # One-metre cells cover the 0.85 m resident interaction radius. The grid
 # is built once on the caller thread and never mutated by traffic workers.
 var traffic_candidates: Array=[]
-var all_indices: Array=[]
 static func enabled() -> bool:
 	return OS.get_cmdline_user_args().has("--experimental-workers") and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-ai")
 
-func build_candidates(walker_count: int) -> void:
+func build_candidates() -> void:
 	traffic_candidates.clear()
-	# For tiny crowds or very few walkers, the linear scan is cheaper.
-	if positions.size()<24 or walker_count<8:
+	# Measured on 30/100/300 residents: the grid overhead outweighs its
+	# savings for the current 30-NPC roster. Use it only for larger crowds.
+	if positions.size()<80 or walking.count(1)<24:
 		return
 	var bins: Dictionary={}
 	var keys: Array[Vector2i]=[]
@@ -55,8 +55,30 @@ func traffic_one(i: int) -> Vector3:
 	var push:=Vector3.ZERO
 	var origin: Vector3=positions[i]
 	if walking[i]!=0:
-		var nearby: Array=all_indices if traffic_candidates.is_empty() else traffic_candidates[i]
-		for j in nearby:
+		for j in range(positions.size()):
+			if j==i:
+				continue
+			var diff:=origin-positions[j]
+			diff.y=0.0
+			var squared:=diff.length_squared()
+			if squared<0.85*0.85:
+				var d:=sqrt(squared)
+				var side:=diff/d if d>0.02 else Vector3.RIGHT.rotated(Vector3.UP,yaws[i])
+				push+=side*(0.85-d)*0.9
+		for point in human_positions:
+			var diff:=origin-point
+			diff.y=0.0
+			var squared:=diff.length_squared()
+			if squared<1.0:
+				var d:=sqrt(squared)
+				push+=(diff/d if d>0.02 else Vector3.RIGHT.rotated(Vector3.UP,yaws[i]))*(1.0-d)*0.8
+	return push.limit_length(0.42)
+
+func traffic_one_grid(i: int) -> Vector3:
+	var push:=Vector3.ZERO
+	var origin: Vector3=positions[i]
+	if walking[i]!=0:
+		for j: int in traffic_candidates[i]:
 			if j==i:
 				continue
 			var diff:=origin-positions[j]
@@ -80,7 +102,7 @@ func traffic_chunk(chunk: int) -> void:
 	var stop: int=mini(start+5,positions.size())
 	var computed:=PackedVector3Array()
 	for i in range(start,stop):
-		computed.append(traffic_one(i))
+		computed.append(traffic_one(i) if traffic_candidates.is_empty() else traffic_one_grid(i))
 	# Publish only after computation; no concurrent writes to shared Array.
 	result_lock.lock()
 	for i in range(start,stop):
@@ -92,17 +114,13 @@ func calculate(threaded: bool) -> Array[Vector3]:
 	positions.resize(agents.size())
 	walking.resize(agents.size())
 	yaws.resize(agents.size())
-	var walker_count:=0
 	for i in range(agents.size()):
 		var a: Dictionary=agents[i]
 		positions[i]=a.pos
 		walking[i]=int(str(a.phase) in ["walk","social_walk"])
-		walker_count+=walking[i]
 		yaws[i]=float(a.yaw)
 	human_positions=PackedVector3Array(humans)
-	build_candidates(walker_count)
-	if traffic_candidates.is_empty() and all_indices.size()!=positions.size():
-		all_indices=range(positions.size())
+	build_candidates()
 	traffic.resize(agents.size())
 	var count: int=ceili(float(agents.size())/5.0)
 	if threaded and count>1:
@@ -110,6 +128,10 @@ func calculate(threaded: bool) -> Array[Vector3]:
 		WorkerThreadPool.wait_for_group_task_completion(task)
 	else:
 		# Serial execution needs neither a temporary chunk nor a mutex.
-		for i in range(positions.size()):
-			traffic[i]=traffic_one(i)
+		if traffic_candidates.is_empty():
+			for i in range(positions.size()):
+				traffic[i]=traffic_one(i)
+		else:
+			for i in range(positions.size()):
+				traffic[i]=traffic_one_grid(i)
 	return traffic
