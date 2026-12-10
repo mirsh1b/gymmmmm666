@@ -21,6 +21,8 @@ var recent: Array[int] = []
 var mix := 0.64
 var scans := 0
 var base_descriptors: Array[PackedFloat32Array] = []
+# Exact per-base distances, cached lazily and invalidated with descriptors.
+var base_distances: Array[PackedFloat64Array] = []
 var transition_id := -1
 var transition_age := 0.0
 var transition_scale := 0.0
@@ -96,6 +98,7 @@ func reset(clear_history: bool=false) -> void:
 	directional_mode=false
 	if clear_history:
 		base_descriptors.clear()
+		base_distances.clear()
 		last_transition_id=-1
 		recent.clear()
 		serial=0
@@ -112,6 +115,15 @@ func choose(base: Dictionary,side: int,speed: float,turn: float,accel: float,fat
 	if base_descriptors.is_empty():
 		base_descriptors.append(feature(base,0))
 		base_descriptors.append(feature(base,1))
+		base_distances.clear()
+	if base_distances.size()!=2:
+		for i in range(2):
+			var values:=PackedFloat64Array()
+			values.resize(Bank.CLIPS.size())
+			values.fill(-1.0)
+			base_distances.append(values)
+	var cache: PackedFloat64Array=base_distances[side]
+	var cache_changed:=false
 	var base_feature: PackedFloat32Array=base_descriptors[side]
 	var prior: PackedFloat32Array=base_feature
 	if current_id>=0:
@@ -128,6 +140,7 @@ func choose(base: Dictionary,side: int,speed: float,turn: float,accel: float,fat
 	var wanted_accel: float=clampf(accel*0.40,-1.8,1.8)
 	var family:=family_for_style(style)
 	var target_mix: float=0.66 if family==0 else 0.44
+	var preferred_stance: float=clampf(float(base.stance)+fatigue*0.025,0.55,0.65)
 	var best: float=INF
 	var selected: int=-1
 	for id in range(Bank.CLIPS.size()):
@@ -139,10 +152,18 @@ func choose(base: Dictionary,side: int,speed: float,turn: float,accel: float,fat
 		var speed_error: float=(float(clip.speed)-wanted_speed)/0.55
 		var turn_error: float=(float(clip.turn)-wanted_turn)/1.20
 		var accel_error: float=(float(clip.accel)-wanted_accel)/1.60
-		var preferred_stance: float=clampf(float(base.stance)+fatigue*0.025,0.55,0.65)
 		var stance_error: float=(float(clip.stance)-preferred_stance)/0.10
 		var cost: float=0.42*speed_error*speed_error+0.52*turn_error*turn_error+0.16*accel_error*accel_error+0.11*stance_error*stance_error
-		cost+=blended_distance(d,base_feature,prior,target_mix)*1.25+distance(d,base_feature)*0.30
+		# All remaining terms are non-negative. A losing lower bound cannot
+		# become the best clip; retain the exact scoring and order for survivors.
+		if cost>=best:
+			continue
+		var base_cost: float=cache[id]
+		if base_cost<0.0:
+			base_cost=distance(d,base_feature)
+			cache[id]=base_cost
+			cache_changed=true
+		cost+=blended_distance(d,base_feature,prior,target_mix)*1.25+base_cost*0.30
 		if clip_family!=family:
 			cost+=0.54
 		if id==current_id:
@@ -154,6 +175,8 @@ func choose(base: Dictionary,side: int,speed: float,turn: float,accel: float,fat
 		if cost<best:
 			best=cost
 			selected=id
+	if cache_changed:
+		base_distances[side]=cache
 	scans+=1
 	return selected
 
@@ -173,19 +196,32 @@ func start_transition(kind: String,phase: float,speed: float,base: Dictionary,id
 	var best: float=INF
 	var selected: int=-1
 	var source_speed: float=clampf(speed/2.6*1.48,0.15,1.55)
+	# The currently rendered pose does not depend on the candidate clip.
+	# Sample it once, using full precision and the original channel method.
+	var actual_pose: Array[PackedFloat64Array]=[]
+	for row_kind in ["body","arms"]:
+		var rows: Array=base[row_kind]
+		var scales: Array=BODY_SCALE if row_kind=="body" else ARM_SCALE
+		var samples:=PackedFloat64Array()
+		samples.resize(scales.size())
+		for i in range(scales.size()):
+			if row_kind=="body" and i in [2,3]:
+				continue
+			samples[i]=channel(row_kind,phase,i,Style.channel(rows,phase,i))
+		actual_pose.append(samples)
 	for id in range(Transitions.CLIPS.size()):
 		var clip: Dictionary=Transitions.CLIPS[id]
 		if str(clip.kind)!=kind:
 			continue
 		var cost: float=absf(float(clip.entry_speed)-source_speed)*0.55
 		for row_kind in ["body","arms"]:
-			var rows: Array=base[row_kind]
+			var actuals: PackedFloat64Array=actual_pose[0 if row_kind=="body" else 1]
 			var scales: Array=BODY_SCALE if row_kind=="body" else ARM_SCALE
 			var entry: Array=clip[row_kind][0]
 			for i in range(scales.size()):
 				if row_kind=="body" and i in [2,3]:
 					continue
-				var actual: float=channel(row_kind,phase,i,Style.channel(rows,phase,i))
+				var actual: float=actuals[i]
 				var d: float=(actual-float(entry[i]))*float(scales[i])
 				cost+=d*d*0.075
 		if id==last_transition_id:
