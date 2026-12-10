@@ -27,7 +27,8 @@ void fragment() {
 	float footprint=max(length(dFdx(p)),length(dFdy(p)));
 	float micro_fade=(1.0-smoothstep(0.012,0.055,footprint))*detail;
 	float grit=0.5;
-	if (detail>0.0) {
+	// Distant microdetail has exactly zero weight. Avoid its noise cost.
+	if (micro_fade>0.0) {
 		grit=mix(0.5,noise2(p*75.0),micro_fade);
 	}
 	vec3 base=dry_color.rgb*(0.84+0.23*broad+0.12*patch+0.15*(grit-0.5));
@@ -39,8 +40,10 @@ void fragment() {
 		base=mix(base*vec3(1.10,0.96,0.78),base*vec3(0.85,1.07,0.90),smoothstep(0.18,0.85,patch));
 		relief+=(patch-0.5)*0.006;
 	} else if (surface_kind==3) {
-		float stone=noise2(p*39.0);
-		float aggregate=mix(0.5,stone,micro_fade);
+		float aggregate=0.5;
+		if (micro_fade>0.0) {
+			aggregate=mix(0.5,noise2(p*39.0),micro_fade);
+		}
 		float wear=noise2(p*0.8);
 		float fissure=1.0-smoothstep(0.012,0.045+footprint*2.0,abs(noise2(p*1.9)-0.50));
 		fissure*=smoothstep(0.48,0.78,noise2(p*0.67));
@@ -62,7 +65,7 @@ void fragment() {
 		relief-=seam*0.0025;
 		rough=surface_kind==1?0.91:0.78;
 		spec=0.30;
-		if (surface_kind==1 && detail>0.0) {
+		if (surface_kind==1 && micro_fade>0.0) {
 			float flecks=smoothstep(0.80,0.97,hash21(floor(p*95.0)))*micro_fade;
 			base+=vec3(0.070,0.050,0.035)*flecks;
 			relief+=flecks*0.0007;
@@ -76,7 +79,7 @@ void fragment() {
 		spec=mix(0.38,0.72,pools);
 		relief*=1.0-pools*0.92;
 		// Small rain ripples, faded at distance to avoid sparkling pixels.
-		if (detail>0.5) {
+		if (detail>0.5 && micro_fade>0.0 && wet_mask>0.0) {
 			vec2 rain_cell=floor(p*3.5);
 			vec2 rain_uv=fract(p*3.5)-vec2(hash21(rain_cell),hash21(rain_cell+vec2(13.4,8.7)));
 			float life=fract(TIME*0.95+hash21(rain_cell+vec2(5.2)));

@@ -415,20 +415,31 @@ void vertex() {
 	local_tension=clamp(dot(activation_0,m0)+dot(activation_1,m1)+dot(activation_2,m2)+dot(activation_3,m3),0.0,1.0);
 	float adipose=clamp((body_fat-14.0)/14.0,-0.36,1.0);
 	float soft=adipose*(fat_waist*0.018+fat_hip*0.010+pec*0.004+thigh*0.008*(2.0-shape_traits.w));
-	// True silhouette detail on the dense mesh: convex abdominal bellies,
-	// distinct pec heads, deltoid cap, serratus and triceps ridge.
-	float developed=smoothstep(0.10,1.15,local_growth);
-	float lean=1.0-0.78*local_fat;
-	float ay=1.10+(y-1.10)/shape_traits.x;
-	float block=region_bell(ay,1.035,0.026)+region_bell(ay,1.096,0.025)+region_bell(ay,1.156,0.026)+region_bell(ay,1.207,0.023);
-	float ab_convex=block*region_bell(x,0.049,0.039)*front*waist;
-	float sternum=region_bell(x,0.0,0.015)*region_bell(y,1.33,0.076)*front;
-	float pec_shape=pec*(0.64+0.36*region_bell(y,1.29+0.22*x,0.052));
-	float serratus_axis=y+0.55*(x-0.15);
-	float serratus_ribs=serratus*(0.52*region_bell(serratus_axis,1.174,0.017)+0.60*region_bell(serratus_axis,1.218,0.017)+0.53*region_bell(serratus_axis,1.260,0.016)+0.30*region_bell(serratus_axis,1.296,0.015));
-	float shoulder_heads=delt*(0.50+0.28*front+0.22*rear);
-	float relief=(ab_convex*0.009+pec_shape*0.008+shoulder_heads*0.009+serratus_ribs*0.006+lat*0.006+bi_belly*front*0.007+upper*rear*0.006-sternum*0.004);
-	float shape_relief=(detail_level>=2 ? anatomical_relief(rest_point,local_growth,local_tension)*relief_strength : relief*developed*lean+core_sculpt_delta(rest_point,local_growth,muscle_owner.xy))*muscle_scale;
+	float exposed=1.0-smoothstep(1.50,1.56,y);
+	// Keep muscle relief out of fabric and fade it near the true waistband.
+	// Both adjacent material surfaces now deform identically at the seam.
+	exposed*=smoothstep(0.0,0.035,-bottom_distance(rest_point));
+	float shape_relief=0.0;
+	if (exposed>0.0 && COLOR.a>0.0) {
+		if (detail_level>=2) {
+			shape_relief=anatomical_relief(rest_point,local_growth,local_tension)*relief_strength*muscle_scale;
+		} else {
+			// True silhouette detail on the dense mesh: convex abdominal bellies,
+			// distinct pec heads, deltoid cap, serratus and triceps ridge.
+			float developed=smoothstep(0.10,1.15,local_growth);
+			float lean=1.0-0.78*local_fat;
+			float ay=1.10+(y-1.10)/shape_traits.x;
+			float block=region_bell(ay,1.035,0.026)+region_bell(ay,1.096,0.025)+region_bell(ay,1.156,0.026)+region_bell(ay,1.207,0.023);
+			float ab_convex=block*region_bell(x,0.049,0.039)*front*waist;
+			float sternum=region_bell(x,0.0,0.015)*region_bell(y,1.33,0.076)*front;
+			float pec_shape=pec*(0.64+0.36*region_bell(y,1.29+0.22*x,0.052));
+			float serratus_axis=y+0.55*(x-0.15);
+			float serratus_ribs=serratus*(0.52*region_bell(serratus_axis,1.174,0.017)+0.60*region_bell(serratus_axis,1.218,0.017)+0.53*region_bell(serratus_axis,1.260,0.016)+0.30*region_bell(serratus_axis,1.296,0.015));
+			float shoulder_heads=delt*(0.50+0.28*front+0.22*rear);
+			float relief=(ab_convex*0.009+pec_shape*0.008+shoulder_heads*0.009+serratus_ribs*0.006+lat*0.006+bi_belly*front*0.007+upper*rear*0.006-sternum*0.004);
+			shape_relief=(relief*developed*lean+core_sculpt_delta(rest_point,local_growth,muscle_owner.xy))*muscle_scale;
+		}
+	}
 	// Heavyweight base geometry already contains the broad muscle bellies.
 	// Avoid stacking excessive inflation on top of it while keeping flex detail.
 	float heavy_shape=smoothstep(1.0,1.6,local_growth);
@@ -443,10 +454,6 @@ void vertex() {
 	float correction=elbow*smoothstep(0.15,0.72,eb)*(rear*0.004-front*0.005)+knee*smoothstep(0.12,0.70,kb)*(front*0.004-rear*0.006);
 	volume+=correction;
 	skin_strain=clamp(local_tension*0.65+elbow*eb*0.75+knee*kb*0.8,0.0,1.0);
-	float exposed=1.0-smoothstep(1.50,1.56,y);
-	// Keep muscle relief out of fabric and fade it near the true waistband.
-	// Both adjacent material surfaces now deform identically at the seam.
-	exposed*=smoothstep(0.0,0.035,-bottom_distance(rest_point));
 	// Extra volume on the inner arm consumes the clearance to the ribcage.
 	// Keep the outer arm full while limiting inward radial displacement.
 	float arm_inner=muscle_owner.y*smoothstep(0.10,0.75,-NORMAL.x*sign(rest_point.x));
@@ -619,12 +626,12 @@ void fragment() {
 	float vein_highlight = 0.0;
 	float visible_pump = pump*smoothstep(0.05,0.60,local_growth);
 	if (detail_level > 0) {
-		vec3 detail_point=p;
-		if (p.y>0.98 && p.y<1.24 && abs(p.x)<0.18) detail_point.y=1.10+(p.y-1.10)/shape_traits.x;
-		float valley = muscle_valleys(detail_point)*defined;
 		// Macro form is lit by surface gradients, with only very soft
 		// contact tint. Do not double the old etched valleys over new lobes.
 		if (detail_level==1) {
+			vec3 detail_point=p;
+			if (p.y>0.98 && p.y<1.24 && abs(p.x)<0.18) detail_point.y=1.10+(p.y-1.10)/shape_traits.x;
+			float valley=muscle_valleys(detail_point)*defined;
 			skin*=1.0-clamp(valley*0.13,0.0,0.24);
 			height_field-=valley*0.0038;
 		} else {

@@ -36,7 +36,8 @@ void fragment() {
 	float relief=0.0;
 	vec2 p=world_pos.xz;
 	float variation=0.5;
-	if (detail>0.0) {
+	// Only the branches that consume variation need to evaluate it.
+	if (detail>0.0 && (kind==3 || kind==5 || kind==7 || kind<1 || kind>9)) {
 		variation=noise2(p*2.4+world_pos.y*vec2(0.7,1.1));
 	}
 	if (kind==1) {
@@ -68,7 +69,9 @@ void fragment() {
 		float panels=abs(fract(uv.y/2.65)-0.5);
 		float joint=smoothstep(0.482,0.499,panels);
 		float footprint=max(length(dFdx(world_pos)),length(dFdy(world_pos)));
-		float grain=mix(0.5,noise2(uv*42.0),detail*(1.0-smoothstep(0.015,0.07,footprint)));
+		float fade=detail*(1.0-smoothstep(0.015,0.07,footprint));
+		float grain=0.5;
+		if (fade>0.0) { grain=mix(0.5,noise2(uv*42.0),fade); }
 		float streak=noise2(vec2(uv.x*3.6,uv.y*0.28));
 		base*=0.86+0.19*variation+0.10*streak+0.13*(grain-0.5)-joint*0.12;
 		relief+=(grain-0.5)*0.0016-joint*0.004;
@@ -84,9 +87,10 @@ void fragment() {
 		float lit=step(0.48,hash21(instance_center.xz+instance_center.y*vec2(13.9,7.3)));
 		EMISSION=vec3(0.78,0.49,0.22)*lit*night*(0.6+0.4*gradient);
 	} else if (kind==5) {
-		float grain=noise2(p*49.0);
 		float footprint=max(length(dFdx(p)),length(dFdy(p)));
 		float fade=(1.0-smoothstep(0.013,0.06,footprint))*detail;
+		float grain=0.5;
+		if (fade>0.0) { grain=noise2(p*49.0); }
 		base*=0.88+0.22*variation+0.16*(grain-0.5)*fade;
 		relief+=(grain-0.5)*fade*0.0025;
 		rough=0.86;
@@ -100,7 +104,8 @@ void fragment() {
 	} else if (kind==7) {
 		float footprint=max(length(dFdx(p)),length(dFdy(p)));
 		float fade=(1.0-smoothstep(0.014,0.06,footprint))*detail;
-		float grain=mix(0.5,noise2(p*39.0),fade);
+		float grain=0.5;
+		if (fade>0.0) { grain=mix(0.5,noise2(p*39.0),fade); }
 		float fissure=(1.0-smoothstep(0.012,0.045+footprint*2.0,abs(noise2(p*1.9)-0.50)))*smoothstep(0.48,0.78,noise2(p*0.67));
 		base*=0.81+0.27*variation+0.35*(grain-0.5)-0.22*fissure;
 		relief+=(grain-0.5)*0.0023-fissure*0.002;
@@ -124,7 +129,9 @@ void fragment() {
 		float mortar=1.0-smoothstep(0.004-aa,0.004+aa,edge);
 		float tone=hash21(floor(brick));
 		float footprint=max(length(dFdx(uv)),length(dFdy(uv)));
-		float grain=mix(0.5,noise2(uv*63.0),detail*(1.0-smoothstep(0.012,0.065,footprint)));
+		float fade=detail*(1.0-smoothstep(0.012,0.065,footprint));
+		float grain=0.5;
+		if (fade>0.0) { grain=mix(0.5,noise2(uv*63.0),fade); }
 		base=mix(base*(0.78+0.38*tone+0.14*(grain-0.5)),vec3(0.24,0.22,0.20),mortar);
 		relief=(1.0-mortar)*0.0035+(grain-0.5)*0.001;
 		rough=0.89;

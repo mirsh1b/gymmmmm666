@@ -23,7 +23,8 @@ void vertex() {
 void fragment() {
 	vec2 q=vec2(atan(local_point.z,local_point.x),local_point.y);
 	float patch=noise2(q*vec2(8.0,13.0)+world_point.xz*0.11);
-	float scratches=smoothstep(0.82,0.98,noise2(q*vec2(88.0,3.5)))*detail;
+	float scratches=0.0;
+	if (detail>0.0) { scratches=smoothstep(0.82,0.98,noise2(q*vec2(88.0,3.5)))*detail; }
 	float chips=smoothstep(0.68,0.88,patch)*detail;
 	float worn=grip_surface?clamp(0.30+chips*0.65+scratches*0.35,0.0,1.0):clamp(chips*0.43+scratches*0.17,0.0,1.0);
 	vec3 steel=vec3(0.49,0.51,0.52);

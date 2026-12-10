@@ -8,14 +8,55 @@ var walking:=PackedByteArray()
 var yaws:=PackedFloat64Array()
 var human_positions:=PackedVector3Array()
 var result_lock:=Mutex.new()
+# One-metre cells cover the 0.85 m resident interaction radius. The grid
+# is built once on the caller thread and never mutated by traffic workers.
+var traffic_candidates: Array=[]
+var all_indices: Array=[]
 static func enabled() -> bool:
 	return OS.get_cmdline_user_args().has("--experimental-workers") and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-ai")
+
+func build_candidates(walker_count: int) -> void:
+	traffic_candidates.clear()
+	# For tiny crowds or very few walkers, the linear scan is cheaper.
+	if positions.size()<24 or walker_count<8:
+		return
+	var bins: Dictionary={}
+	var keys: Array[Vector2i]=[]
+	for i in range(positions.size()):
+		var p: Vector3=positions[i]
+		# Retain the original path for malformed/unbounded input.
+		if not p.is_finite() or absf(p.x)>1000000.0 or absf(p.z)>1000000.0:
+			return
+		var key:=Vector2i(floori(p.x),floori(p.z))
+		keys.append(key)
+		if not bins.has(key):
+			bins[key]=[]
+		var bucket: Array=bins[key]
+		bucket.append(i)
+	var by_cell: Dictionary={}
+	traffic_candidates.resize(positions.size())
+	for i in range(positions.size()):
+		if walking[i]==0:
+			continue
+		var key: Vector2i=keys[i]
+		if not by_cell.has(key):
+			var nearby: Array=[]
+			for z in range(-1,2):
+				for x in range(-1,2):
+					var neighbor:=key+Vector2i(x,z)
+					if bins.has(neighbor):
+						nearby.append_array(bins[neighbor])
+			# Preserve original ascending resident ID addition order exactly.
+			nearby.sort()
+			by_cell[key]=nearby
+		traffic_candidates[i]=by_cell[key]
 
 func traffic_one(i: int) -> Vector3:
 	var push:=Vector3.ZERO
 	var origin: Vector3=positions[i]
 	if walking[i]!=0:
-		for j in range(positions.size()):
+		var nearby: Array=all_indices if traffic_candidates.is_empty() else traffic_candidates[i]
+		for j in nearby:
 			if j==i:
 				continue
 			var diff:=origin-positions[j]
@@ -51,12 +92,17 @@ func calculate(threaded: bool) -> Array[Vector3]:
 	positions.resize(agents.size())
 	walking.resize(agents.size())
 	yaws.resize(agents.size())
+	var walker_count:=0
 	for i in range(agents.size()):
 		var a: Dictionary=agents[i]
 		positions[i]=a.pos
 		walking[i]=int(str(a.phase) in ["walk","social_walk"])
+		walker_count+=walking[i]
 		yaws[i]=float(a.yaw)
 	human_positions=PackedVector3Array(humans)
+	build_candidates(walker_count)
+	if traffic_candidates.is_empty() and all_indices.size()!=positions.size():
+		all_indices=range(positions.size())
 	traffic.resize(agents.size())
 	var count: int=ceili(float(agents.size())/5.0)
 	if threaded and count>1:
