@@ -302,7 +302,10 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			knee_pole=-pelvis_back+pelvis_right*side*0.16
 			previous_knee_bend=Vector3.ZERO
 		var leg: PackedVector3Array = solve_limb(thigh,ankle,knee_pole,bone_length(offset+3),bone_length(offset+4),previous_knee_bend,dt)
-		if stable_stride or social_legs:
+		# Horizontal thighs and shins need a lateral frame; the old back
+		# reference becomes parallel to the limb and can flip its roll.
+		# Preserve the bench-specific turning mount and planted shoe frame.
+		if stable_stride or social_legs or (exercise>=0 and exercise!=6):
 			drive_stride_limb(offset+3,thigh,leg[0],pelvis_right)
 			drive_stride_limb(offset+4,leg[0],leg[1],pelvis_right)
 		else:
@@ -333,7 +336,12 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			var roll := Quaternion(foot_yaw*Vector3.RIGHT,float(foot_pitch[i]))
 			toe_direction = roll*toe_direction
 			foot_reference = roll*foot_reference
-		drive_bone(offset+5,leg[1],leg[1]+toe_direction,foot_reference)
+		# Pointed toes share the lateral frame; shortest-arc neutral-to-toe
+		# rotation is ambiguous at inverted poses. Keep planted shoes unchanged.
+		if exercise in [0,2,3,4,7,10,11,12,13,14,15,16,17,18,19,20,21]:
+			drive_stride_limb(offset+5,leg[1],leg[1]+toe_direction,pelvis_right)
+		else:
+			drive_bone(offset+5,leg[1],leg[1]+toe_direction,foot_reference)
 		var knee_bend:=0.5*(1.0-(leg[0]-thigh).normalized().dot((leg[1]-leg[0]).normalized()))
 		muscle_flex[6]=maxf(muscle_flex[6],knee_bend*exertion*0.85)
 		muscle_flex[7]=maxf(muscle_flex[7],knee_bend*exertion*0.65)

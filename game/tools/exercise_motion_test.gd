@@ -33,6 +33,7 @@ func _run() -> void:
 			var base: Array=[]
 			var prior: Vector3=Vector3.ZERO
 			var previous_arm_transforms: Array[Transform3D]=[]
+			var previous_leg_rotations: Array[Quaternion]=[]
 			for frame in range(61):
 				var t: float=float(frame)/60.0
 				var p: float=0.5-0.5*cos(t*TAU) if ex not in Balance.STATICS else smoothstep(0.0,0.5,t)
@@ -70,6 +71,21 @@ func _run() -> void:
 				for bone in range(44):
 					check(model.rig.get_bone_pose_rotation(bone).is_finite(),"Finite joint")
 					check(model.rig.get_bone_pose_scale(bone).is_equal_approx(Vector3.ONE),"Rigid bone")
+				# Finite rigid bones can still roll 180 degrees in one frame.
+				# Measure local axial twist independently of the intended bend.
+				for leg_index in range(6):
+					var bone_index: int=[5,6,7,11,12,13][leg_index]
+					var rotation: Quaternion=model.rig.get_bone_pose_rotation(bone_index)
+					if previous_leg_rotations.size()==6:
+						var delta: Quaternion=(previous_leg_rotations[leg_index].inverse()*rotation).normalized()
+						var axial: float=absf(wrapf(2.0*atan2(delta.y,delta.w),-PI,PI))
+						check(axial<0.35,"Exercise leg roll jump ex=%d frame=%d bone=%d twist=%.3f"%[ex,frame,bone_index,axial])
+						previous_leg_rotations[leg_index]=rotation
+					else:
+						previous_leg_rotations.append(rotation)
+				if ex==16:
+					for foot_error in model.last_foot_errors:
+						check(float(foot_error)*a.stature_scale<0.035,"Handstand foot target outside IK reach at frame %d"%frame)
 				for arm_index in range(4):
 					var bone_index: int = [2,3,8,9][arm_index]
 					var current_transform: Transform3D=model.rig.get_bone_global_pose(bone_index)

@@ -1521,15 +1521,16 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 				k = hip+offset+thigh*links.x
 				foot = k+shin*(links.y-0.003)
 			else:
-				# One leg kicks first; the other follows and joins overhead.
-				var rise: float = smoothstep(0.05,0.73,p) if side==1 else smoothstep(0.24,0.97,p)
+				# One leg kicks first; the trailing leg follows before the rising
+				# pelvis pulls its planted ankle outside the available IK reach.
+				var rise: float = smoothstep(0.05,0.73,p) if side==1 else smoothstep(0.12,0.91,p)
 				var direction_angle: float = lerpf(-1.0,atan2(leg_axis.y,leg_axis.z),rise)
 				var thigh := Vector3(0,sin(direction_angle),cos(direction_angle))
 				var shin := Vector3(0,sin(direction_angle-0.35*(1.0-rise)),cos(direction_angle-0.35*(1.0-rise)))
 				k = hip+offset+thigh*links.x
 				foot = k+shin*(links.y-0.003)
-			var entry: Vector3 = Vector3(sign_x*0.16,0.074,0.56 if exercise!=16 else (0.68 if side==1 else 0.88))
-			var planted_blend: float = smoothstep(0.02,0.38,p) if exercise!=16 else (smoothstep(0.05,0.46,p) if side==1 else smoothstep(0.24,0.65,p))
+			var entry: Vector3 = Vector3(sign_x*0.16,0.074,0.56 if exercise!=16 else (0.68 if side==1 else 0.76))
+			var planted_blend: float = smoothstep(0.02,0.38,p) if exercise!=16 else (smoothstep(0.05,0.46,p) if side==1 else smoothstep(0.08,0.49,p))
 			foot = entry.lerp(foot,planted_blend)
 			foot.y = maxf(0.074,foot.y)
 			k.y = maxf(0.13,k.y)
