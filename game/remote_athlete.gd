@@ -243,8 +243,8 @@ func _process(dt: float) -> void:
 		visual_height = lerpf(visual_height,height_value,factor)
 		# Mount/release is presentation state, so even authoritative local NPCs
 		# ease it every rendered frame instead of jumping between AI snapshots.
-		var mount_factor:=1.0-exp(-dt*14.0)
-		visual_mount = settle_channel(visual_mount,blend_value,mount_factor)
+		# Same exponential coefficient as the yaw smoothing above.
+		visual_mount = settle_channel(visual_mount,blend_value,k)
 		visual_speed = settle_channel(visual_speed,speed_value,1.0 if local_npc or not visual_ready else 1.0-exp(-dt*16.0))
 		# Never smooth backwards through a new flight or through a sentinel.
 		visual_air = airborne if airborne<0.0 or visual_air<0.0 or changed or airborne+0.15<visual_air else settle_channel(visual_air,airborne,factor)

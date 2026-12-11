@@ -103,7 +103,9 @@ func subdivision_chunk(chunk: int) -> void:
 		var a:=pairs[k]
 		var b:=pairs[k+1]
 		var dst: int=index-start
-		var p:=positions[a].lerp(positions[b],0.5)
+		var pa:=positions[a]
+		var pb:=positions[b]
+		var p:=pa.lerp(pb,0.5)
 		var na:=normals[a]
 		var nb:=normals[b]
 		var normal: Vector3=(na+nb).normalized()
@@ -111,8 +113,8 @@ func subdivision_chunk(chunk: int) -> void:
 			normal=na
 		# Tangent-plane midpoint projection rounds the silhouette without
 		# moving original vertices or changing rig landmarks.
-		var tangent_a:=p-na*(p-positions[a]).dot(na)
-		var tangent_b:=p-nb*(p-positions[b]).dot(nb)
+		var tangent_a:=p-na*(p-pa).dot(na)
+		var tangent_b:=p-nb*(p-pb).dot(nb)
 		var rounding:=((tangent_a+tangent_b)*0.5-p).limit_length(0.0025)
 		var safe:=minf(colors[a].a,colors[b].a)
 		if uv[n+index].y>1.52:
@@ -181,13 +183,19 @@ func prepare_morph_inputs() -> void:
 		# anatomy contour only to multiply it by zero.
 		if exposed>0.0:
 			var development:=clampf(amount/1.6,0.25,1.0)
-			var shaped: Vector3=flesh_at(p,mid_vertices[i],full_vertices[i],amount)
+			# Compute the shaped point only if a weighted forearm/calf uses it.
+			var shaped:=Vector3.ZERO
+			var shaped_ready:=false
 			for j in range(4):
-				var weight: float=bone_weights[i*4+j]
+				var slot:=i*4+j
+				var weight: float=bone_weights[slot]
 				if weight>0.0:
-					var bone: int=bone_indices[i*4+j]
+					var bone: int=bone_indices[slot]
 					sculpt+=BodySculpt.offset(p,bone,development)*weight
 					if bone==3 or bone==9 or bone==6 or bone==12:
+						if not shaped_ready and amount>0.0:
+							shaped=flesh_at(p,mid_vertices[i],full_vertices[i],amount)
+							shaped_ready=true
 						sculpt+=BodySculpt.trim_bulge(p,shaped,bone,amount)*weight
 		surface_sculpt_offsets[i]=sculpt*exposed
 		if amount>1.0:

@@ -826,7 +826,8 @@ func update_growth(g: Array) -> void:
 			var c: int = ix[i+2]
 			# Source OBJ was reflected from +Z front to -Z front:
 			# reflected triangle winding is Godot's clockwise convention.
-			var n: Vector3 = (vertices[c]-vertices[a]).cross(vertices[b]-vertices[a])
+			var origin: Vector3 = vertices[a]
+			var n: Vector3 = (vertices[c]-origin).cross(vertices[b]-origin)
 			normals[a] += n
 			normals[b] += n
 			normals[c] += n
