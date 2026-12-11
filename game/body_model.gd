@@ -86,6 +86,7 @@ static var mesh_build_count: int = 0
 var rest_uv: PackedVector2Array = PackedVector2Array()
 var face_blends: PackedFloat64Array = PackedFloat64Array()
 var rest_frames: Array[Basis] = []
+var stride_neutral_transposes: Array[Basis] = []
 var rest_lengths: PackedFloat64Array = PackedFloat64Array()
 var finger_axes: PackedVector3Array = PackedVector3Array()
 var palm_frames: Array[Basis] = []
@@ -681,9 +682,12 @@ func update_bind_anchors(g: Array) -> void:
 
 func cache_rest_frames() -> void:
 	rest_frames.clear()
+	stride_neutral_transposes.clear()
 	rest_lengths.resize(rest_a.size())
 	for i in range(rest_a.size()):
 		rest_frames.append(basis_along(rest_a[i],rest_b[i],Vector3.BACK))
+		# Rest-space stride frames only change with the bind anchors.
+		stride_neutral_transposes.append(stride_basis(rest_b[i]-rest_a[i],Vector3.RIGHT).transposed())
 		rest_lengths[i] = rest_a[i].distance_to(rest_b[i])
 	palm_frames.clear()
 	palm_normals.clear()
@@ -1064,11 +1068,14 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	job.rest_a=rest_a
 	job.rest_b=rest_b
 	job.rest_frames=rest_frames
+	job.stride_neutral_transposes=stride_neutral_transposes
 	job.rest_lengths=rest_lengths
 	job.palm_frames=palm_frames
 	job.palm_normals=palm_normals
 	job.finger_axes=finger_axes
-	job.previous_arm_rotations=[rig.get_bone_pose_rotation(2),rig.get_bone_pose_rotation(3),rig.get_bone_pose_rotation(8),rig.get_bone_pose_rotation(9)]
+	# Only the exercise/social arm transport branch reads these rotations.
+	if exercise>=0 or bool(gait.get("social_legs",false)):
+		job.previous_arm_rotations=[rig.get_bone_pose_rotation(2),rig.get_bone_pose_rotation(3),rig.get_bone_pose_rotation(8),rig.get_bone_pose_rotation(9)]
 	# Only muscle-up elbow turnover uses temporal bend history. Avoid six
 	# unnecessary global bone reads for legs on every actor and frame.
 	if exercise in [2,17,18,19]:

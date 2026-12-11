@@ -7,6 +7,7 @@ const BodyClearance=preload("res://body_clearance.gd")
 var rest_a: PackedVector3Array
 var rest_b: PackedVector3Array
 var rest_frames: Array[Basis]
+var stride_neutral_transposes: Array[Basis]=[]
 var rest_lengths: PackedFloat64Array
 var palm_frames: Array[Basis]
 var palm_normals: PackedVector3Array
@@ -214,7 +215,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 					correction = (correction+delta.normalized()*(delta.length()-limit)).limit_length(0.035*contact)
 	hip += correction
 	shoulder += correction
-	drive_bone(0,hip,shoulder,back)
+	drive_pose_only(0,hip,shoulder,back)
 	var head_back: Vector3 = Vector3.BACK.rotated(Vector3.UP,twist*0.12+float(gait.get("head_yaw",0.0))) if locomotion else back
 	if gait.has("ragdoll_back"):
 		head_back=Vector3(gait["ragdoll_back"])
@@ -262,8 +263,8 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			drive_stride_limb(offset,s,arm[0],right)
 			drive_stride_limb(offset+1,arm[0],arm[1],right)
 		else:
-			drive_bone(offset,s,arm[0],back)
-			drive_bone(offset+1,arm[0],arm[1],back)
+			drive_pose_only(offset,s,arm[0],back)
+			drive_pose_only(offset+1,arm[0],arm[1],back)
 		if stable_stride or returning:
 			# Forearm roll follows the palm; bounded sine avoids PI flips.
 			var roll_weight: float = float(gait.get("arm_roll",0.0))*(return_weight if returning else 1.0)
@@ -309,8 +310,8 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			drive_stride_limb(offset+3,thigh,leg[0],pelvis_right)
 			drive_stride_limb(offset+4,leg[0],leg[1],pelvis_right)
 		else:
-			drive_bone(offset+3,thigh,leg[0],pelvis_back)
-			drive_bone(offset+4,leg[0],leg[1],pelvis_back)
+			drive_pose_only(offset+3,thigh,leg[0],pelvis_back)
+			drive_pose_only(offset+4,leg[0],leg[1],pelvis_back)
 		last_foot_errors[i] = leg[1].distance_to(ankle)
 		# Preserve the actual shoe's rest frame. Using UP as the reference for
 		# a downward-sloping rest bone flipped the shoe around its long axis.
@@ -341,18 +342,19 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		if exercise in [0,2,3,4,7,10,11,12,13,14,15,16,17,18,19,20,21]:
 			drive_stride_limb(offset+5,leg[1],leg[1]+toe_direction,pelvis_right)
 		else:
-			drive_bone(offset+5,leg[1],leg[1]+toe_direction,foot_reference)
-		var knee_bend:=0.5*(1.0-(leg[0]-thigh).normalized().dot((leg[1]-leg[0]).normalized()))
+			drive_pose_only(offset+5,leg[1],leg[1]+toe_direction,foot_reference)
+		var upper_leg: Vector3=(leg[0]-thigh).normalized()
+		var shin: Vector3=(leg[1]-leg[0]).normalized()
+		var knee_dot:=upper_leg.dot(shin)
+		var knee_bend:=0.5*(1.0-knee_dot)
 		muscle_flex[6]=maxf(muscle_flex[6],knee_bend*exertion*0.85)
 		muscle_flex[7]=maxf(muscle_flex[7],knee_bend*exertion*0.65)
 		if exercise==Physique.Balance.SQUAT:
 			muscle_flex[5]=maxf(muscle_flex[5],knee_bend*exertion)
 			muscle_flex[6]=maxf(muscle_flex[6],exertion*(0.6+0.4*knee_bend))
 			muscle_flex[7]=maxf(muscle_flex[7],exertion*(0.35+0.5*knee_bend))
-		var upper_leg: Vector3=(leg[0]-thigh).normalized()
-		var shin: Vector3=(leg[1]-leg[0]).normalized()
 		var elbow_angle:=acos(clampf(upper_axis.dot(fore_axis_flex),-1.0,1.0))/PI
-		var knee_angle:=acos(clampf(upper_leg.dot(shin),-1.0,1.0))/PI
+		var knee_angle:=acos(clampf(knee_dot,-1.0,1.0))/PI
 		bends[i]=elbow_angle
 		bends[i+2]=knee_angle
 		var elevation:=clampf((upper_axis.dot(up)+1.0)*0.5,0.0,1.0)
@@ -407,6 +409,11 @@ func basis_along(a: Vector3,b: Vector3,reference: Vector3) -> Basis:
 
 # All poses use rigid transforms. The rest length is never scaled by animation.
 
+func drive_pose_only(index: int, a: Vector3, b: Vector3, back: Vector3) -> void:
+	positions[index]=a
+	rotations[index]=basis_along(a,b,back).get_rotation_quaternion()
+
+# Only the head attachment consumes the extra rest-space transform.
 func drive_bone(index: int, a: Vector3, b: Vector3, back: Vector3) -> Transform3D:
 	var source: Basis = rest_frames[index]
 	var target: Basis = basis_along(a,b,back)
@@ -428,9 +435,13 @@ func stride_basis(axis: Vector3, lateral: Vector3) -> Basis:
 	return Basis(x,y,x.cross(y).normalized())
 
 func stride_limb_rotation(index: int, a: Vector3, b: Vector3, lateral: Vector3) -> Quaternion:
-	var rest_axis: Vector3 = rest_b[index]-rest_a[index]
-	var neutral: Basis = stride_basis(rest_axis,Vector3.RIGHT)
-	return (stride_basis(b-a,lateral)*neutral.transposed()*rest_frames[index]).get_rotation_quaternion()
+	# Direct numeric callers may not supply the optional rest-frame cache.
+	var neutral_t: Basis
+	if stride_neutral_transposes.size()==rest_a.size():
+		neutral_t=stride_neutral_transposes[index]
+	else:
+		neutral_t=stride_basis(rest_b[index]-rest_a[index],Vector3.RIGHT).transposed()
+	return (stride_basis(b-a,lateral)*neutral_t*rest_frames[index]).get_rotation_quaternion()
 
 func drive_stride_limb(index: int, a: Vector3, b: Vector3, lateral: Vector3) -> void:
 	positions[index]=a
@@ -552,19 +563,22 @@ func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,rel
 	amount = lerpf(relaxed,amount,contact)
 	if exercise in [0,2,3,4,5,6,9,10,11,12,13,17,18,19,20,21]:
 		amount = minf(1.0,amount+0.07*clampf(tension,0.0,1.0)*contact)
-	var angles: Array = [48.0,65.0,34.0]
+	var angles: Array[float] = [deg_to_rad(48.0)*amount,deg_to_rad(65.0)*amount,deg_to_rad(34.0)*amount]
+	var relaxed_running: bool=exercise==-1 and contact<0.001
+	var relaxed_factor: float=smoothstep(0.30,0.50,relaxed) if relaxed_running else 0.0
 	for digit in range(5):
 		var chain: Transform3D = hand_t
+		var digit_factor: float=1.0
+		if digit==0:
+			digit_factor=0.47
+		elif relaxed_running:
+			digit_factor=lerpf(1.0,0.82+0.095*float(digit),relaxed_factor)
 		for segment in range(3):
 			var id: int = side*15+digit*3+segment
 			var index: int = 14+id
 			var axis: Vector3 = finger_axes[id]
-			var angle: float = deg_to_rad(float(angles[segment]))*amount
-			if digit == 0:
-				angle *= 0.47
-			elif exercise==-1 and contact<0.001:
-				# Relaxed running fingers curl progressively toward the little finger.
-				angle *= lerpf(1.0,0.82+0.095*float(digit),smoothstep(0.30,0.50,relaxed))
+			# Same per-digit running curl, calculated once rather than per joint.
+			var angle: float=angles[segment]*digit_factor
 			var rotation: Basis = Basis(axis,angle)
 			var pivot: Vector3 = rest_a[index]
 			chain = chain*Transform3D(rotation,pivot-rotation*pivot)

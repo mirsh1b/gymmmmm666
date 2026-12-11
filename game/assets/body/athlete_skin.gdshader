@@ -371,56 +371,65 @@ void vertex() {
 	vec4 m1=vec4(oblique,glute,thigh*front,thigh*rear);
 	vec4 m2=vec4(calf,delt*left,delt*right,bi_belly*front*left);
 	vec4 m3=vec4(bi_belly*front*right,upper*rear*left,upper*rear*right,lower);
-	float volume=dot(muscle_0,m0)+dot(muscle_1,m1)+dot(muscle_2,m2)+dot(muscle_3,m3);
-	if (sculpt_polish) {
-		// The base mesh supplies circumference; keep forearm/calf relief directional.
-		volume-=muscle_3.w*lower*0.34+muscle_2.x*calf*0.38;
-	}
-	// Independent fiber bellies: bilateral subregions blend continuously.
-	// These are length/volume-driven tissue displacements, not growth stats.
-	float tissue_side=smoothstep(-0.022,0.022,rest_point.x);
-	vec4 t0=mix(tissue_l0,tissue_r0,tissue_side);
-	vec4 t1=mix(tissue_l1,tissue_r1,tissue_side);
-	vec4 t2=mix(tissue_l2,tissue_r2,tissue_side);
-	vec4 t3=mix(tissue_l3,tissue_r3,tissue_side);
-	vec4 t4=mix(tissue_l4,tissue_r4,tissue_side);
-	vec4 t5=mix(tissue_l5,tissue_r5,tissue_side);
-	vec4 t6=mix(tissue_l6,tissue_r6,tissue_side);
-	float pec_hi=smoothstep(1.28,1.38,y);
-	float lat_hi=smoothstep(1.18,1.34,y);
-	float trap_hi=smoothstep(1.36,1.46,y);
-	float abs_hi=smoothstep(1.09,1.16,y);
-	float quad_mid=region_bell(x,0.15,0.046);
-	float calf_hi=smoothstep(0.28,0.42,y);
-	float biceps_mid=region_bell(z,-0.045,0.035);
-	float triceps_mid=region_bell(z,0.045,0.035);
-	float delt_front=front*0.75;
-	float delt_rear=rear*0.75;
-	float serratus=region_bell(x,0.17,0.045)*region_bell(y,1.22,0.09)*front*muscle_owner.x;
-	float tissue_volume=dot(t0,vec4(pec*pec_hi,pec*(1.0-pec_hi),lat*lat_hi,lat*(1.0-lat_hi)));
-	tissue_volume+=dot(t1,vec4(trap*trap_hi,trap*(1.0-trap_hi),abs_m*abs_hi,abs_m*(1.0-abs_hi)));
-	tissue_volume+=dot(t2,vec4(oblique,serratus,glute,thigh*front*quad_mid));
-	tissue_volume+=dot(t3,vec4(thigh*front*(1.0-quad_mid),thigh*rear,calf*calf_hi,calf*(1.0-calf_hi)));
-	tissue_volume+=dot(t4,vec4(delt*delt_front,delt*(1.0-delt_front-delt_rear),delt*delt_rear,bi_belly*front*biceps_mid));
-	tissue_volume+=dot(t5,vec4(bi_belly*front*(1.0-biceps_mid)*0.7,upper*front*(1.0-biceps_mid)*0.3,upper*rear*triceps_mid,upper*rear*(1.0-triceps_mid)*0.65));
-	tissue_volume+=dot(t6,vec4(upper*rear*(1.0-triceps_mid)*0.35,lower*front,lower*rear,0.0));
 	// Fascial transfer: muscle volumes deform the skin through fat/soft tissue.
 	// Fat attenuates fine contours much more than total belly size.
 	float fat_waist=waist*shape_traits.w;
 	float fat_hip=glute*(2.0-shape_traits.w);
 	local_fat=clamp((body_fat-9.0)/19.0*(0.62+0.38*(fat_waist+fat_hip)),0.0,1.0);
-	float fascia=1.0-0.46*local_fat;
-	volume+=clamp(tissue_volume,-0.012,0.024)*fascia;
-	volume*=muscle_scale;
 	local_tension=clamp(dot(activation_0,m0)+dot(activation_1,m1)+dot(activation_2,m2)+dot(activation_3,m3),0.0,1.0);
-	float adipose=clamp((body_fat-14.0)/14.0,-0.36,1.0);
-	float soft=adipose*(fat_waist*0.018+fat_hip*0.010+pec*0.004+thigh*0.008*(2.0-shape_traits.w));
+	float tissue_side=smoothstep(-0.022,0.022,rest_point.x);
+	// Pose-space joint corrective shapes in rest-space, separately per limb.
+	// Smoothly restore the outer contour and compress the crease side.
+	float eb=mix(joint_bends.x,joint_bends.y,tissue_side);
+	float kb=mix(joint_bends.z,joint_bends.w,tissue_side);
+	float elbow=region_bell(y,1.23,0.041)*region_bell(x,0.362,0.065);
+	float knee=region_bell(y,0.516,0.047)*region_bell(x,0.155,0.072);
+	skin_strain=clamp(local_tension*0.65+elbow*eb*0.75+knee*kb*0.8,0.0,1.0);
 	float exposed=1.0-smoothstep(1.50,1.56,y);
 	// Keep muscle relief out of fabric and fade it near the true waistband.
 	// Both adjacent material surfaces now deform identically at the seam.
 	exposed*=smoothstep(0.0,0.035,-bottom_distance(rest_point));
-	float shape_relief=0.0;
+	// Preserve every varying for fragment shading. Only displacement-only
+	// work is skipped when its existing mask makes the final offset zero.
 	if (exposed>0.0 && COLOR.a>0.0) {
+		float volume=dot(muscle_0,m0)+dot(muscle_1,m1)+dot(muscle_2,m2)+dot(muscle_3,m3);
+		if (sculpt_polish) {
+			// The base mesh supplies circumference; keep forearm/calf relief directional.
+			volume-=muscle_3.w*lower*0.34+muscle_2.x*calf*0.38;
+		}
+		// Independent fiber bellies: bilateral subregions blend continuously.
+		// These are length/volume-driven tissue displacements, not growth stats.
+		vec4 t0=mix(tissue_l0,tissue_r0,tissue_side);
+		vec4 t1=mix(tissue_l1,tissue_r1,tissue_side);
+		vec4 t2=mix(tissue_l2,tissue_r2,tissue_side);
+		vec4 t3=mix(tissue_l3,tissue_r3,tissue_side);
+		vec4 t4=mix(tissue_l4,tissue_r4,tissue_side);
+		vec4 t5=mix(tissue_l5,tissue_r5,tissue_side);
+		vec4 t6=mix(tissue_l6,tissue_r6,tissue_side);
+		float pec_hi=smoothstep(1.28,1.38,y);
+		float lat_hi=smoothstep(1.18,1.34,y);
+		float trap_hi=smoothstep(1.36,1.46,y);
+		float abs_hi=smoothstep(1.09,1.16,y);
+		float quad_mid=region_bell(x,0.15,0.046);
+		float calf_hi=smoothstep(0.28,0.42,y);
+		float biceps_mid=region_bell(z,-0.045,0.035);
+		float triceps_mid=region_bell(z,0.045,0.035);
+		float delt_front=front*0.75;
+		float delt_rear=rear*0.75;
+		float serratus=region_bell(x,0.17,0.045)*region_bell(y,1.22,0.09)*front*muscle_owner.x;
+		float tissue_volume=dot(t0,vec4(pec*pec_hi,pec*(1.0-pec_hi),lat*lat_hi,lat*(1.0-lat_hi)));
+		tissue_volume+=dot(t1,vec4(trap*trap_hi,trap*(1.0-trap_hi),abs_m*abs_hi,abs_m*(1.0-abs_hi)));
+		tissue_volume+=dot(t2,vec4(oblique,serratus,glute,thigh*front*quad_mid));
+		tissue_volume+=dot(t3,vec4(thigh*front*(1.0-quad_mid),thigh*rear,calf*calf_hi,calf*(1.0-calf_hi)));
+		tissue_volume+=dot(t4,vec4(delt*delt_front,delt*(1.0-delt_front-delt_rear),delt*delt_rear,bi_belly*front*biceps_mid));
+		tissue_volume+=dot(t5,vec4(bi_belly*front*(1.0-biceps_mid)*0.7,upper*front*(1.0-biceps_mid)*0.3,upper*rear*triceps_mid,upper*rear*(1.0-triceps_mid)*0.65));
+		tissue_volume+=dot(t6,vec4(upper*rear*(1.0-triceps_mid)*0.35,lower*front,lower*rear,0.0));
+		float fascia=1.0-0.46*local_fat;
+		volume+=clamp(tissue_volume,-0.012,0.024)*fascia;
+		volume*=muscle_scale;
+		float adipose=clamp((body_fat-14.0)/14.0,-0.36,1.0);
+		float soft=adipose*(fat_waist*0.018+fat_hip*0.010+pec*0.004+thigh*0.008*(2.0-shape_traits.w));
+		float shape_relief=0.0;
 		if (detail_level>=2) {
 			shape_relief=anatomical_relief(rest_point,local_growth,local_tension)*relief_strength*muscle_scale;
 		} else {
@@ -439,37 +448,30 @@ void vertex() {
 			float relief=(ab_convex*0.009+pec_shape*0.008+shoulder_heads*0.009+serratus_ribs*0.006+lat*0.006+bi_belly*front*0.007+upper*rear*0.006-sternum*0.004);
 			shape_relief=(relief*developed*lean+core_sculpt_delta(rest_point,local_growth,muscle_owner.xy))*muscle_scale;
 		}
+		// Heavyweight base geometry already contains the broad muscle bellies.
+		// Avoid stacking excessive inflation on top of it while keeping flex detail.
+		float heavy_shape=smoothstep(1.0,1.6,local_growth);
+		volume*=mix(1.0,0.78,heavy_shape);
+		volume+=shape_relief;
+		float correction=elbow*smoothstep(0.15,0.72,eb)*(rear*0.004-front*0.005)+knee*smoothstep(0.12,0.70,kb)*(front*0.004-rear*0.006);
+		volume+=correction;
+		// Extra volume on the inner arm consumes the clearance to the ribcage.
+		// Keep the outer arm full while limiting inward radial displacement.
+		float arm_inner=muscle_owner.y*smoothstep(0.10,0.75,-NORMAL.x*sign(rest_point.x));
+		float chest_limit=pec*0.012;
+		float max_volume=mix(0.060-chest_limit,0.022,arm_inner);
+		// The heavyweight mesh already supplies the large form; keep the GPU
+		// addition bounded by region without removing the 1.55 user setting.
+		float core_zone=waist*region_bell(x,0.09,0.11);
+		max_volume=mix(max_volume,0.033,clamp(pec*1.6+core_zone*0.72,0.0,1.0));
+		max_volume=mix(max_volume,0.030,clamp(calf*1.25,0.0,1.0));
+		if (sculpt_polish) {
+			max_volume=mix(max_volume,0.026,clamp(lower*1.25,0.0,1.0));
+			max_volume=mix(max_volume,0.023,clamp(calf*1.6,0.0,1.0));
+		}
+		float bounded=clamp(volume+soft,-0.012,max_volume);
+		VERTEX+=NORMAL*bounded*exposed*COLOR.a;
 	}
-	// Heavyweight base geometry already contains the broad muscle bellies.
-	// Avoid stacking excessive inflation on top of it while keeping flex detail.
-	float heavy_shape=smoothstep(1.0,1.6,local_growth);
-	volume*=mix(1.0,0.78,heavy_shape);
-	volume+=shape_relief;
-	// Pose-space joint corrective shapes in rest-space, separately per limb.
-	// Smoothly restore the outer contour and compress the crease side.
-	float eb=mix(joint_bends.x,joint_bends.y,tissue_side);
-	float kb=mix(joint_bends.z,joint_bends.w,tissue_side);
-	float elbow=region_bell(y,1.23,0.041)*region_bell(x,0.362,0.065);
-	float knee=region_bell(y,0.516,0.047)*region_bell(x,0.155,0.072);
-	float correction=elbow*smoothstep(0.15,0.72,eb)*(rear*0.004-front*0.005)+knee*smoothstep(0.12,0.70,kb)*(front*0.004-rear*0.006);
-	volume+=correction;
-	skin_strain=clamp(local_tension*0.65+elbow*eb*0.75+knee*kb*0.8,0.0,1.0);
-	// Extra volume on the inner arm consumes the clearance to the ribcage.
-	// Keep the outer arm full while limiting inward radial displacement.
-	float arm_inner=muscle_owner.y*smoothstep(0.10,0.75,-NORMAL.x*sign(rest_point.x));
-	float chest_limit=pec*0.012;
-	float max_volume=mix(0.060-chest_limit,0.022,arm_inner);
-	// The heavyweight mesh already supplies the large form; keep the GPU
-	// addition bounded by region without removing the 1.55 user setting.
-	float core_zone=waist*region_bell(x,0.09,0.11);
-	max_volume=mix(max_volume,0.033,clamp(pec*1.6+core_zone*0.72,0.0,1.0));
-	max_volume=mix(max_volume,0.030,clamp(calf*1.25,0.0,1.0));
-	if (sculpt_polish) {
-		max_volume=mix(max_volume,0.026,clamp(lower*1.25,0.0,1.0));
-		max_volume=mix(max_volume,0.023,clamp(calf*1.6,0.0,1.0));
-	}
-	float bounded=clamp(volume+soft,-0.012,max_volume);
-	VERTEX+=NORMAL*bounded*exposed*COLOR.a;
 	float beard=beard_mask(rest_point);
 	float length_hair=beard_style==9?0.015:(beard_style==5?0.008:(beard_style==4?0.004:(beard_style==1?0.0007:0.0025)));
 	VERTEX+=NORMAL*beard*beard*length_hair*COLOR.a;
@@ -757,13 +759,18 @@ void fragment() {
 	AO_LIGHT_AFFECT=0.0;
 	ROUGHNESS=mix(ROUGHNESS,0.90,beard*0.85);
 	ROUGHNESS=mix(ROUGHNESS,0.42,injury_wet*0.55);
-	float wet_zone=clamp(0.24+0.52*region_bell(y,1.36,0.30)+0.40*forehead+0.20*shoulders,0.0,1.0);
-	float wetness=clamp(sweat*wet_zone*(0.88+0.24*surface_data.r),0.0,1.0);
-	ROUGHNESS=mix(ROUGHNESS,0.38,wetness*0.58);
-	// Sweat forms a separate dielectric clearcoat and tiny irregular droplets.
-	float drop_cell=sin((p.x+p.z*0.43)*480.0)*sin(p.y*370.0+sin(p.x*97.0));
-	float drop=smoothstep(0.88,0.99,drop_cell)*wetness;
-	ROUGHNESS=mix(ROUGHNESS,0.29,drop*0.55);
+	float wetness=0.0;
+	float drop=0.0;
+	// Sweat is a per-material uniform. Dry skin has no droplets or wet film;
+	// skip their procedural field without introducing derivative divergence.
+	if (sweat>0.0) {
+		float wet_zone=clamp(0.24+0.52*region_bell(y,1.36,0.30)+0.40*forehead+0.20*shoulders,0.0,1.0);
+		wetness=clamp(sweat*wet_zone*(0.88+0.24*surface_data.r),0.0,1.0);
+		ROUGHNESS=mix(ROUGHNESS,0.38,wetness*0.58);
+		float drop_cell=sin((p.x+p.z*0.43)*480.0)*sin(p.y*370.0+sin(p.x*97.0));
+		drop=smoothstep(0.88,0.99,drop_cell)*wetness;
+		ROUGHNESS=mix(ROUGHNESS,0.29,drop*0.55);
+	}
 	// Dielectric skin (IOR near 1.4) with a thin water film when sweating.
 	SPECULAR = 0.34+0.03*oil_zone+0.035*wetness;
 	CLEARCOAT=wetness*0.12+drop*0.18;
