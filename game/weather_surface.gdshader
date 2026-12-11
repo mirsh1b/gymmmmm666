@@ -72,7 +72,9 @@ void fragment() {
 		}
 	}
 	if (weather>0.5 && weather<1.5) {
-		float pools=smoothstep(0.49,0.71,noise2(p*1.1))*pavement;
+		float pools=0.0;
+		// Soil has a zero pavement mask; it still darkens in rain.
+		if (pavement!=0.0) { pools=smoothstep(0.49,0.71,noise2(p*1.1))*pavement; }
 		wet_mask=pools;
 		base*=mix(0.68,0.41,pools);
 		rough=mix(0.66,0.085,pools);
@@ -83,7 +85,8 @@ void fragment() {
 			vec2 rain_cell=floor(p*3.5);
 			vec2 rain_uv=fract(p*3.5)-vec2(hash21(rain_cell),hash21(rain_cell+vec2(13.4,8.7)));
 			float life=fract(TIME*0.95+hash21(rain_cell+vec2(5.2)));
-			float wave=sin((length(rain_uv)-life*0.46)*90.0)*exp(-pow((length(rain_uv)-life*0.46)*23.0,2.0));
+			float ripple_distance=length(rain_uv)-life*0.46;
+			float wave=sin(ripple_distance*90.0)*exp(-pow(ripple_distance*23.0,2.0));
 			relief+=wave*(1.0-life)*wet_mask*micro_fade*0.0007;
 		}
 	} else if (weather>1.5) {

@@ -19,6 +19,7 @@ const WornMetal = preload("res://yard_metal.gdshader")
 var last_park_weather := -1
 var last_park_quality := -1
 var local_lamp_material: StandardMaterial3D
+var last_local_lamp_energy: float=-1.0
 var local_lamp_points: Array[Vector3] = []
 
 var camera: Camera3D
@@ -232,7 +233,10 @@ func sync_time_visuals() -> void:
 	if is_instance_valid(desktop_landscape):
 		desktop_landscape.update_detail(weather.quality,weather.mode,weather.lamp_focus)
 	if local_lamp_material!=null:
-		local_lamp_material.emission_energy_multiplier=(1.0-weather.daylight)*1.5
+		var energy: float=(1.0-weather.daylight)*1.5
+		if energy!=last_local_lamp_energy:
+			local_lamp_material.emission_energy_multiplier=energy
+			last_local_lamp_energy=energy
 
 func set_camera_context(mounted: bool, ex: int) -> void:
 	if camera_mounted != mounted or camera_exercise != ex:
@@ -288,8 +292,9 @@ func _update_camera(blend: float) -> void:
 			else:
 				camera_clearance=lerpf(camera_clearance,allowed,clampf(factor*0.70,0.0,1.0))
 			var ray: Vector3=eye-focus
-			if ray.length()>0.0001:
-				eye=focus+ray.normalized()*minf(ray.length(),camera_clearance)
+			var ray_length: float=ray.length()
+			if ray_length>0.0001:
+				eye=focus+ray.normalized()*minf(ray_length,camera_clearance)
 	else:
 		camera_clearance=-1.0
 	camera.position = eye

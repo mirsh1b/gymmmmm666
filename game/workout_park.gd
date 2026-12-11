@@ -13,6 +13,10 @@ const RENDER_CHUNK=16.0
 var obstacle_cells: Dictionary={}
 var indexed_obstacles:=0
 var camera_padded: Array[AABB]=[]
+var camera_query_valid:=false
+var camera_query_origin:=Vector3.ZERO
+var camera_query_eye:=Vector3.ZERO
+var camera_query_result:=0.0
 var path_bounds: Array[Rect2]=[]
 var render_batches: Array[MultiMeshInstance3D]=[]
 var camera_solids: Array[AABB] = []
@@ -105,6 +109,7 @@ func obstacle(p: Vector3, size: Vector2) -> void:
 func camera_solid(center: Vector3,size: Vector3) -> void:
 	camera_solids.append(AABB(center-size*0.5,size))
 	camera_padded.append(camera_solids[-1].grow(0.13))
+	camera_query_valid=false
 
 func camera_distance(origin: Vector3,eye: Vector3) -> float:
 	var full: float=origin.distance_to(eye)
@@ -113,9 +118,20 @@ func camera_distance(origin: Vector3,eye: Vector3) -> float:
 		return full
 	if camera_padded.size()!=camera_solids.size():
 		camera_padded.clear()
+		camera_query_valid=false
 		for solid in camera_solids:
 			camera_padded.append(solid.grow(0.13))
+	if camera_query_valid and camera_query_origin==origin and camera_query_eye==eye:
+		return camera_query_result
+	# A segment cannot intersect a box outside its axis-aligned bounds.
+	# Inclusive comparisons retain face/edge hits; use the original exact
+	# segment test for every remaining candidate.
+	var ray_min:=Vector3(minf(origin.x,eye.x),minf(origin.y,eye.y),minf(origin.z,eye.z))
+	var ray_max:=Vector3(maxf(origin.x,eye.x),maxf(origin.y,eye.y),maxf(origin.z,eye.z))
 	for padded in camera_padded:
+		var box_end: Vector3=padded.end
+		if ray_max.x<padded.position.x or ray_min.x>box_end.x or ray_max.y<padded.position.y or ray_min.y>box_end.y or ray_max.z<padded.position.z or ray_min.z>box_end.z:
+			continue
 		if padded.has_point(origin):
 			# A target inside a wall can happen during a camera transition.
 			# Don't pin the camera to an invalid target; recover on exit.
@@ -123,6 +139,12 @@ func camera_distance(origin: Vector3,eye: Vector3) -> float:
 		var hit: Variant=padded.intersects_segment(origin,eye)
 		if hit is Vector3:
 			distance=minf(distance,maxf(0.28,origin.distance_to(hit)-0.07))
+			if distance<=0.28:
+				break # No later hit can reduce the existing minimum further.
+	camera_query_origin=origin
+	camera_query_eye=eye
+	camera_query_result=distance
+	camera_query_valid=true
 	return distance
 
 func shape(kind: String, p: Vector3, size: Vector3, color: Color, angle: float = 0.0, layer: int = 0) -> void:

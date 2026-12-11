@@ -32,6 +32,10 @@ var daylight: float = 1.0
 var night_lights: Array[OmniLight3D] = []
 var lamp_focus: Vector3 = Vector3.ZERO
 var lamp_clock: float = 0.0
+var lamp_selection_key: Array=[]
+var selected_lamps: Dictionary={}
+var shadowed_lamps: Dictionary={}
+var sky_parameters: Dictionary={}
 const LIGHT_BUDGET: int = 8
 var mode := 0
 var quality := 2
@@ -64,6 +68,7 @@ var snow: CPUParticles3D
 func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, court: MeshInstance3D) -> void:
 	environment = env
 	sun = light
+	sky_parameters.clear()
 	sky_material = ShaderMaterial.new()
 	sky_material.shader = SkyShader
 	bounce = DirectionalLight3D.new()
@@ -366,32 +371,52 @@ func register_lamp(point: Vector3) -> void:
 	lamp.light_energy=0.0
 	add_child(lamp)
 	night_lights.append(lamp)
+	lamp_selection_key.clear()
 
 func refresh_lamps() -> void:
 	# Keep only the nearest lights active; their visible fixtures remain
 	# emissive across the whole district. The budget limits redundant light
 	# processing; desktop lighting quality is controlled by the local preset.
-	var candidates: Array[Dictionary]=[]
+	# Selection depends on focus, settings and the daylight threshold,
+	# not on the continuously changing light energy. Retain the exact
+	# original sort and tie ordering whenever selection inputs change.
+	var dark: bool=daylight<0.92
+	var key: Array=[dark,lamp_focus,native_advanced,quality,shadow_quality,effects_quality,night_lights.size()]
+	if lamp_selection_key!=key:
+		lamp_selection_key=key
+		selected_lamps.clear()
+		shadowed_lamps.clear()
+		if dark:
+			var candidates: Array[Dictionary]=[]
+			for lamp in night_lights:
+				var distance: float=lamp.position.distance_squared_to(lamp_focus)
+				if (native_advanced and quality==3) or distance<32.0*32.0:
+					candidates.append({"lamp":lamp,"distance":distance})
+			candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
+			var budget: int=LIGHT_BUDGET if not native_advanced or quality<2 else (candidates.size() if quality==3 else 12)
+			for i in range(mini(budget,candidates.size())):
+				selected_lamps[candidates[i].lamp]=true
+			if native_advanced and shadow_quality>=2 and effects_quality>=2:
+				for i in range(mini(12 if quality==3 and shadow_quality==3 else (4 if shadow_quality==3 else 2),candidates.size())):
+					shadowed_lamps[candidates[i].lamp]=true
+	var lamp_energy: float=(1.0-daylight)*(2.1 if native_advanced and effects_quality>=2 else 1.65)
 	for lamp in night_lights:
-		var distance: float=lamp.position.distance_squared_to(lamp_focus)
-		if daylight<0.92 and ((native_advanced and quality==3) or distance<32.0*32.0):
-			candidates.append({"lamp":lamp,"distance":distance})
-	candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
-	var selected: Dictionary={}
-	var budget: int=LIGHT_BUDGET if not native_advanced or quality<2 else (candidates.size() if quality==3 else 12)
-	for i in range(mini(budget,candidates.size())):
-		selected[candidates[i].lamp]=true
-	var shadowed: Dictionary={}
-	if native_advanced and shadow_quality>=2 and effects_quality>=2:
-		for i in range(mini(12 if quality==3 and shadow_quality==3 else (4 if shadow_quality==3 else 2),candidates.size())):
-			shadowed[candidates[i].lamp]=true
-	for lamp in night_lights:
-		var enabled: bool=selected.has(lamp)
-		lamp.shadow_enabled=shadowed.has(lamp)
+		var enabled: bool=selected_lamps.has(lamp)
+		var casts_shadow: bool=shadowed_lamps.has(lamp)
+		if lamp.shadow_enabled!=casts_shadow:
+			lamp.shadow_enabled=casts_shadow
 		if lamp.visible!=enabled:
 			lamp.visible=enabled
-		if enabled:
-			lamp.light_energy=(1.0-daylight)*(2.1 if native_advanced and effects_quality>=2 else 1.65)
+		if enabled and lamp.light_energy!=lamp_energy:
+			lamp.light_energy=lamp_energy
+
+# Avoid invalidating sky radiance on repeated identical uniform uploads.
+# Store the requested values rather than comparing converted shader colors.
+func set_sky_parameter(parameter: String,value: Variant) -> void:
+	if sky_parameters.has(parameter) and sky_parameters[parameter]==value:
+		return
+	sky_material.set_shader_parameter(parameter,value)
+	sky_parameters[parameter]=value
 
 func apply_lighting() -> void:
 	if not is_instance_valid(sun):
@@ -433,13 +458,13 @@ func apply_lighting() -> void:
 	fill=lerpf(0.25,fill,daylight)
 	cloud_color=Color("#35435b").lerp(cloud_color,daylight).lerp(Color("#dc9c80"),twilight*0.50)
 	sun.rotation_degrees=Vector3(-maxf(8.0,absf(elevation)*57.0),wrapf((hour-12.0)*15.0-38.0,-180.0,180.0),0)
-	sky_material.set_shader_parameter("night",1.0-daylight)
+	set_sky_parameter("night",1.0-daylight)
 	refresh_lamps()
-	sky_material.set_shader_parameter("top_color",sky_top)
-	sky_material.set_shader_parameter("horizon_color",horizon)
-	sky_material.set_shader_parameter("cloud_color",cloud_color)
-	sky_material.set_shader_parameter("cloud_cover",cloud_cover)
-	sky_material.set_shader_parameter("detail",0.0 if quality==0 else 1.0)
+	set_sky_parameter("top_color",sky_top)
+	set_sky_parameter("horizon_color",horizon)
+	set_sky_parameter("cloud_color",cloud_color)
+	set_sky_parameter("cloud_cover",cloud_cover)
+	set_sky_parameter("detail",0.0 if quality==0 else 1.0)
 	bounce.visible=quality>=2
 	bounce.light_color=Color("#b9d8fa")
 	bounce.light_energy=(0.23 if mode==0 else 0.12)*lerpf(0.35,1.0,daylight)
@@ -447,13 +472,13 @@ func apply_lighting() -> void:
 	environment.fog_light_color = horizon
 	environment.fog_density = 0.009 if mode == 0 else (0.023 if mode == 1 else 0.017)
 	environment.ambient_light_color = ambient
-	environment.ambient_light_energy = fill
 	if native_advanced and effects_quality>=1:
 		# Retain a readable body silhouette at night. Sky radiance provides
 		# material reflections, while direct sunlight defines muscle relief.
 		environment.ambient_light_energy=fill*0.92
 		environment.ambient_light_sky_contribution=0.25
 	else:
+		environment.ambient_light_energy=fill
 		environment.ambient_light_sky_contribution=0.0
 	sun.light_color = light_color
 	sun.light_energy = energy
@@ -489,7 +514,7 @@ func apply_visuals() -> void:
 			last_directional_atlas_size=atlas_size
 	viewport.positional_shadow_atlas_size=0 if PC.native_display() and shadow_quality<2 else (8192 if advanced and shadow_quality==3 else 2048)
 	apply_desktop_effects(advanced)
-	refresh_lamps()
+	# apply_lighting already refreshed the lamp selection and energy.
 	BodyModel.preferred_skin_detail = skin_detail
 	BodyModel.preferred_veins = show_veins
 	get_tree().call_group("body_visuals","apply_skin_quality",skin_detail,show_veins)
@@ -552,8 +577,13 @@ func follow(point: Vector3) -> void:
 		lamp_focus=point
 		refresh_lamps()
 	var center := Vector3(point.x, 6.0, point.z)
-	rain.position = center
-	snow.position = center
+	if rain.position!=center:
+		rain.position=center
+	if snow.position!=center:
+		snow.position=center
 	if is_instance_valid(rain_gpu):
-		rain_gpu.position=Vector3(point.x,8.0,point.z)
-		snow_gpu.position=rain_gpu.position
+		var gpu_center:=Vector3(point.x,8.0,point.z)
+		if rain_gpu.position!=gpu_center:
+			rain_gpu.position=gpu_center
+		if snow_gpu.position!=gpu_center:
+			snow_gpu.position=gpu_center

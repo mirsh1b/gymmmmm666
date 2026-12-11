@@ -20,7 +20,7 @@ float noise2(vec2 p) {
 void vertex() {
 	local_pos=VERTEX;
 	instance_center=(MODEL_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz;
-	if (kind==1) {
+	if (kind==1 && detail>0.0) {
 		float v=sin(VERTEX.x*17.0+VERTEX.y*8.0)*sin(VERTEX.z*15.0-VERTEX.y*9.0);
 		VERTEX*=1.0+v*0.095*detail;
 		float sway=sin(TIME*0.82+instance_center.x*0.38+instance_center.z*0.19);
@@ -84,8 +84,11 @@ void fragment() {
 		base=mix(base,vec3(0.48,0.62,0.72),gradient*0.22);
 		rough=0.22;
 		spec=0.60;
-		float lit=step(0.48,hash21(instance_center.xz+instance_center.y*vec2(13.9,7.3)));
-		EMISSION=vec3(0.78,0.49,0.22)*lit*night*(0.6+0.4*gradient);
+		// In full daylight the window emission is exactly zero.
+		if (night>0.0) {
+			float lit=step(0.48,hash21(instance_center.xz+instance_center.y*vec2(13.9,7.3)));
+			EMISSION=vec3(0.78,0.49,0.22)*lit*night*(0.6+0.4*gradient);
+		}
 	} else if (kind==5) {
 		float footprint=max(length(dFdx(p)),length(dFdy(p)));
 		float fade=(1.0-smoothstep(0.013,0.06,footprint))*detail;
