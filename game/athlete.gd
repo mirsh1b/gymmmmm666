@@ -977,12 +977,35 @@ func bench_mount_targets(from: Dictionary,to: Dictionary,progress: float,style: 
 				ankles[side]=Vector3(from["ankles"][side]).lerp(Vector3(to["ankles"][side]),0.38)
 				hands[side]=Vector3(from["hands"][side]).lerp(Vector3(to["hands"][side]),0.56)
 			mid["pitch"]=[0.025,0.025]
+	# The anatomical bench pose swaps left/right in world space. Author
+	# the midpoint in the same rotating frame as both transition segments,
+	# rather than letting opposite offsets cancel in the linear waypoint.
+	if absf(turn)>0.001:
+		var axis: Vector3=(Vector3(mid["shoulder"])-Vector3(mid["hip"])).normalized()
+		if axis.length_squared()>0.001:
+			var knee_mix: float=[0.34,mid_fraction,0.20,0.72][id]
+			var ankle_mix: float=[0.22,mid_fraction,0.12,0.38][id]
+			var hand_mix: Vector2=[Vector2(0.84,0.84),Vector2(0.94,0.62),Vector2(0.97,0.97),Vector2(0.56,0.56)][id]
+			var angle: float=turn*mid_fraction
+			knees=bench_turn_pair(from["knees"],to["knees"],knees,Vector2(knee_mix,knee_mix),axis,angle,turn)
+			ankles=bench_turn_pair(from["ankles"],to["ankles"],ankles,Vector2(ankle_mix,ankle_mix),axis,angle,turn)
+			hands=bench_turn_pair(from["hands"],to["hands"],hands,hand_mix,axis,angle,turn)
 	mid["knees"]=knees
 	mid["ankles"]=ankles
 	mid["hands"]=hands
 	if p<=split:
 		return blend_targets(from,mid,smoothstep(0.0,split,p),turn*mid_fraction)
 	return blend_targets(mid,to,smoothstep(split,1.0,p),turn*(1.0-mid_fraction))
+
+func bench_turn_pair(from: Array,to: Array,authored: Array,weights: Vector2,axis: Vector3,angle: float,turn: float) -> Array:
+	# Correct only the paired offset. Keep the authored centre, asymmetric
+	# reach and stance adjustments, and all endpoint contacts unchanged.
+	var start: Vector3=(Vector3(from[1])-Vector3(from[0]))*0.5
+	var finish: Vector3=(Vector3(to[1])-Vector3(to[0]))*0.5
+	var start_delta: Vector3=start.rotated(axis,angle)-start
+	var finish_delta: Vector3=finish.rotated(axis,angle-turn)-finish
+	var correction: Vector3=(start_delta.lerp(finish_delta,weights.x)+start_delta.lerp(finish_delta,weights.y))*0.5
+	return [Vector3(authored[0])-correction,Vector3(authored[1])+correction]
 
 func bar_mount_targets(from: Dictionary,to: Dictionary,progress: float,style: int,exercise: int) -> Dictionary:
 	# Quick three-beat mount: reach, transfer body weight, settle into support.
