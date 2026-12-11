@@ -1,5 +1,9 @@
 extends Control
 const UI=preload("res://ui_motion.gd")
+const PhysiqueData=preload("res://anatomical_physique.gd")
+const TrainingBalance=preload("res://training_balance.gd")
+var development_bars: Array[ProgressBar]=[]
+var development_labels: Array[Label]=[]
 # A private inspection scene. Never modifies the actual athlete, workout
 # inputs, world state or saved growth. The photo archive is local to this PC.
 const Athlete=preload("res://athlete.gd")
@@ -65,7 +69,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	var background:=ColorRect.new()
-	background.color=Color("#101010")
+	background.color=Color("#111820")
 	background.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -80,7 +84,8 @@ func _ready() -> void:
 	var view_column:=VBoxContainer.new()
 	view_column.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	layout.add_child(view_column)
-	caption(view_column,"Форма · виртуальное зеркало",24)
+	caption(view_column,"АТЛАС ТЕЛА  /  Виртуальное зеркало",24)
+	caption(view_column,"Форма персонажа · реальные данные сохранения",14)
 	var screen:=SubViewportContainer.new()
 	screen.stretch=true
 	screen.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -125,7 +130,7 @@ func _ready() -> void:
 	sidebar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	sidebar.add_theme_constant_override("separation",7)
 	scroll.add_child(sidebar)
-	caption(sidebar,"ПОЗА И КАМЕРА",13)
+	caption(sidebar,"01  /  ПОЗА И КАМЕРА",15)
 	info=caption(sidebar,"",17)
 	pose_select=OptionButton.new()
 	for name_value in POSES:
@@ -141,7 +146,32 @@ func _ready() -> void:
 	sidebar.add_child(anatomy_toggle)
 	photo_button=action(sidebar,"Сделать фото",take_photo)
 	sidebar.add_child(HSeparator.new())
-	caption(sidebar,"Фотодневник",19)
+	caption(sidebar,"02  /  Развитие мышц",19)
+	caption(sidebar,"16 групп · доля игрового предела роста. Не измерение силы или пампа.",13)
+	for group_name in PhysiqueData.NAMES:
+		var heading:=HBoxContainer.new()
+		sidebar.add_child(heading)
+		var name_label:=caption(heading,str(group_name),13)
+		name_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var value_label:=caption(heading,"0.0%",13)
+		development_labels.append(value_label)
+		var bar:=ProgressBar.new()
+		bar.max_value=TrainingBalance.MAX_GROWTH
+		bar.step=0.0
+		bar.show_percentage=false
+		bar.custom_minimum_size.y=7
+		var track:=StyleBoxFlat.new()
+		track.bg_color=Color("#263440")
+		track.set_corner_radius_all(3)
+		var fill:=StyleBoxFlat.new()
+		fill.bg_color=Color("#70b7aa")
+		fill.set_corner_radius_all(3)
+		bar.add_theme_stylebox_override("background",track)
+		bar.add_theme_stylebox_override("fill",fill)
+		sidebar.add_child(bar)
+		development_bars.append(bar)
+	sidebar.add_child(HSeparator.new())
+	caption(sidebar,"03  /  Фотодневник",19)
 	caption(sidebar,"Снимки хранятся на этом ПК отдельно для каждого профиля.",13)
 	archive_select=OptionButton.new()
 	archive_select.fit_to_longest_item=false
@@ -189,6 +219,11 @@ func open_studio(game) -> void:
 	flex_slider.set_value_no_signal(0.9)
 	update_camera()
 	info.text="%.1f кг · %d см · жир %.0f%%"%[current_mass,game.height_cm,float(game.physique.get("fat",14.0))]
+	var groups: Array=PhysiqueData.clean(game.physique,current_growth).groups
+	for i in range(development_bars.size()):
+		var value: float=float(groups[i])
+		development_bars[i].value=value
+		development_labels[i].text="%.1f%%"%(100.0*value/TrainingBalance.MAX_GROWTH)
 	refresh_gallery()
 	viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	show()
