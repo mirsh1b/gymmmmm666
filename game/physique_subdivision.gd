@@ -22,27 +22,44 @@ static func make_topology(mesh: ArrayMesh) -> Dictionary:
 	var pairs:=PackedInt32Array()
 	var split: Array=[]
 	for surface in range(mesh.get_surface_count()):
-		var ix: PackedInt32Array=mesh.surface_get_arrays(surface)[Mesh.ARRAY_INDEX]
+		var ix: PackedInt32Array=source[Mesh.ARRAY_INDEX] if surface==0 else mesh.surface_get_arrays(surface)[Mesh.ARRAY_INDEX]
 		var out:=PackedInt32Array()
 		out.resize(ix.size()*4)
 		for k in range(0,ix.size(),3):
 			var a:=ix[k]
 			var b:=ix[k+1]
 			var c:=ix[k+2]
-			var mids:=PackedInt32Array()
-			for endpoints in [Vector2i(a,b),Vector2i(b,c),Vector2i(c,a)]:
-				var p:=Vector2i(mini(endpoints.x,endpoints.y),maxi(endpoints.x,endpoints.y))
+			var ab:=0
+			var bc:=0
+			var ca:=0
+			for edge in range(3):
+				var x: int=a if edge==0 else (b if edge==1 else c)
+				var y: int=b if edge==0 else (c if edge==1 else a)
+				var p:=Vector2i(mini(x,y),maxi(x,y))
 				if not edges.has(p):
 					edges[p]=(pairs.size() >> 1)
 					pairs.append(p.x)
 					pairs.append(p.y)
-				mids.append(n+int(edges[p]))
-			var ab:=mids[0]
-			var bc:=mids[1]
-			var ca:=mids[2]
-			var triangles: Array=[a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca]
-			for j in range(12):
-				out[k*4+j]=triangles[j]
+				var mid:=n+int(edges[p])
+				if edge==0:
+					ab=mid
+				elif edge==1:
+					bc=mid
+				else:
+					ca=mid
+			var dst:=k*4
+			out[dst]=a
+			out[dst+1]=ab
+			out[dst+2]=ca
+			out[dst+3]=ab
+			out[dst+4]=b
+			out[dst+5]=bc
+			out[dst+6]=ca
+			out[dst+7]=bc
+			out[dst+8]=c
+			out[dst+9]=ab
+			out[dst+10]=bc
+			out[dst+11]=ca
 		split.append(out)
 	var count:=n+(pairs.size() >> 1)
 	colors.resize(count); uv.resize(count); bones.resize(count*4); weights.resize(count*4)
