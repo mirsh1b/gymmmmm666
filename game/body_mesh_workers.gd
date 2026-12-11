@@ -139,9 +139,9 @@ func independent_leg_amount(i: int,p: Vector3,legacy: float) -> float:
 	for j in range(4):
 		var bone: int=bone_indices[i*4+j]
 		var weight: float=bone_weights[i*4+j]
-		if bone in [5,11]:
+		if bone==5 or bone==11:
 			thigh+=weight
-		elif bone in [6,12]:
+		elif bone==6 or bone==12:
 			shin+=weight
 		elif bone==0:
 			pelvis+=weight
@@ -185,9 +185,10 @@ func prepare_morph_inputs() -> void:
 			for j in range(4):
 				var weight: float=bone_weights[i*4+j]
 				if weight>0.0:
-					sculpt+=BodySculpt.offset(p,bone_indices[i*4+j],development)*weight
-					if bone_indices[i*4+j] in [3,9,6,12]:
-						sculpt+=BodySculpt.trim_bulge(p,shaped,bone_indices[i*4+j],amount)*weight
+					var bone: int=bone_indices[i*4+j]
+					sculpt+=BodySculpt.offset(p,bone,development)*weight
+					if bone==3 or bone==9 or bone==6 or bone==12:
+						sculpt+=BodySculpt.trim_bulge(p,shaped,bone,amount)*weight
 		surface_sculpt_offsets[i]=sculpt*exposed
 		if amount>1.0:
 			var extra:=Vector3.ZERO
@@ -228,7 +229,7 @@ func flesh_at(a: Vector3,b: Vector3,c: Vector3,t: float) -> Vector3:
 	return c # The heavyweight sculpt is applied using the actual skin weights.
 
 func flesh_radial(point: Vector3,bone: int) -> Vector3:
-	if bone not in [0,2,3,5,6,8,9,11,12]:
+	if bone!=0 and bone!=2 and bone!=3 and bone!=5 and bone!=6 and bone!=8 and bone!=9 and bone!=11 and bone!=12:
 		return Vector3.ZERO
 	var a: Vector3=rest_a[bone]
 	var axis: Vector3=rest_b[bone]-a
@@ -245,8 +246,8 @@ func frame_offset(point: Vector3,bone: int) -> Vector3:
 		var waist: float=0.25*smoothstep(0.84,1.03,point.y)*(1.0-smoothstep(1.13,1.30,point.y))
 		var envelope: float=maxf(chest,waist)
 		return Vector3(clampf(point.x,-0.24,0.24)*frame_breadth*envelope,0,point.z*frame_breadth*0.46*envelope)
-	if bone in [2,3,4] or (bone>=14 and bone<29):
+	if (bone>=2 and bone<=4) or (bone>=14 and bone<29):
 		return Vector3(-0.1916056*frame_breadth,0,0)
-	if bone in [8,9,10] or bone>=29:
+	if (bone>=8 and bone<=10) or bone>=29:
 		return Vector3(0.1916056*frame_breadth,0,0)
 	return Vector3.ZERO
