@@ -86,7 +86,11 @@ func _ready() -> void:
 	var view_column:=VBoxContainer.new()
 	view_column.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	layout.add_child(view_column)
-	caption(view_column,"Форма тела",24)
+	var header:=HBoxContainer.new()
+	view_column.add_child(header)
+	var title_label:=caption(header,"Форма тела",24)
+	title_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	action(header,"Закрыть  ×",close_studio)
 	var screen:=SubViewportContainer.new()
 	screen.stretch=true
 	screen.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -131,27 +135,26 @@ func _ready() -> void:
 	sidebar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	sidebar.add_theme_constant_override("separation",7)
 	scroll.add_child(sidebar)
-	caption(sidebar,"ПОЗА И КАМЕРА",15)
 	info=caption(sidebar,"",17)
-	pose_select=OptionButton.new()
-	for name_value in POSES:
-		pose_select.add_item(name_value)
-	pose_select.item_selected.connect(select_pose)
-	sidebar.add_child(pose_select)
-	rotation_slider=slider(sidebar,"Поворот",0.0,TAU,0.0,func(_v): update_camera())
-	zoom_slider=slider(sidebar,"Приближение",1.20,2.50,2.15,func(_v): update_camera())
-	flex_slider=slider(sidebar,"Напряжение мышц",0.0,1.0,0.9,func(_v): pass)
-	anatomy_toggle=CheckButton.new()
-	anatomy_toggle.text="Анатомия"
-	anatomy_toggle.toggled.connect(show_anatomy)
-	sidebar.add_child(anatomy_toggle)
-	photo_button=action(sidebar,"Сделать фото",take_photo)
-	sidebar.add_child(HSeparator.new())
-	caption(sidebar,"Мышцы",19)
-	caption(sidebar,"Среднее развитие группы",13)
+	var tabs:=TabContainer.new()
+	tabs.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	sidebar.add_child(tabs)
+	var muscles:=VBoxContainer.new()
+	muscles.name="Мышцы"
+	muscles.add_theme_constant_override("separation",10)
+	tabs.add_child(muscles)
+	var controls:=VBoxContainer.new()
+	controls.name="Позы"
+	controls.add_theme_constant_override("separation",8)
+	tabs.add_child(controls)
+	var gallery:=VBoxContainer.new()
+	gallery.name="Фото"
+	gallery.add_theme_constant_override("separation",8)
+	tabs.add_child(gallery)
+	caption(muscles,"Среднее развитие группы",13)
 	for group_name in DISPLAY_NAMES:
 		var heading:=HBoxContainer.new()
-		sidebar.add_child(heading)
+		muscles.add_child(heading)
 		var name_label:=caption(heading,str(group_name),13)
 		name_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var value_label:=caption(heading,"0.0%",13)
@@ -160,7 +163,7 @@ func _ready() -> void:
 		bar.max_value=TrainingBalance.MAX_GROWTH
 		bar.step=0.0
 		bar.show_percentage=false
-		bar.custom_minimum_size.y=7
+		bar.custom_minimum_size.y=10
 		var track:=StyleBoxFlat.new()
 		track.bg_color=Color("#263440")
 		track.set_corner_radius_all(3)
@@ -169,25 +172,35 @@ func _ready() -> void:
 		fill.set_corner_radius_all(3)
 		bar.add_theme_stylebox_override("background",track)
 		bar.add_theme_stylebox_override("fill",fill)
-		sidebar.add_child(bar)
+		muscles.add_child(bar)
 		development_bars.append(bar)
-	sidebar.add_child(HSeparator.new())
-	caption(sidebar,"Фотодневник",19)
-	caption(sidebar,"Снимки хранятся на этом ПК отдельно для каждого профиля.",13)
+	pose_select=OptionButton.new()
+	for name_value in POSES:
+		pose_select.add_item(name_value)
+	pose_select.item_selected.connect(select_pose)
+	controls.add_child(pose_select)
+	rotation_slider=slider(controls,"Поворот",0.0,TAU,0.0,func(_v): update_camera())
+	zoom_slider=slider(controls,"Приближение",1.20,2.50,2.15,func(_v): update_camera())
+	flex_slider=slider(controls,"Напряжение мышц",0.0,1.0,0.9,func(_v): pass)
+	anatomy_toggle=CheckButton.new()
+	anatomy_toggle.text="Анатомия"
+	anatomy_toggle.toggled.connect(show_anatomy)
+	controls.add_child(anatomy_toggle)
+	photo_button=action(controls,"Сделать фото",take_photo)
+	caption(gallery,"Снимки хранятся на этом ПК отдельно для каждого профиля.",13)
 	archive_select=OptionButton.new()
 	archive_select.fit_to_longest_item=false
 	archive_select.item_selected.connect(show_photo)
-	sidebar.add_child(archive_select)
+	gallery.add_child(archive_select)
 	archive_image=TextureRect.new()
 	archive_image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	archive_image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	archive_image.custom_minimum_size=Vector2(260,220)
-	sidebar.add_child(archive_image)
-	action(sidebar,"Вернуться [F4 / Esc]",close_studio)
+	gallery.add_child(archive_image)
 	visibility_changed.connect(func(): set_process(is_visible_in_tree()))
 	hide()
 	set_process(false)
-	UI.attach(self,pose_select)
+	UI.attach(self,tabs)
 
 func open_studio(game) -> void:
 	if visible:
