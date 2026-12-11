@@ -2,6 +2,8 @@ extends Control
 const UI=preload("res://ui_motion.gd")
 const PhysiqueData=preload("res://anatomical_physique.gd")
 const TrainingBalance=preload("res://training_balance.gd")
+const DISPLAY_GROUPS=[[0],[1,2],[9,10],[11,12],[13,14],[15],[3,4],[5,6,7,8]]
+const DISPLAY_NAMES=["Грудь","Спина","Плечи","Бицепс","Трицепс","Предплечья","Пресс","Ноги"]
 var development_bars: Array[ProgressBar]=[]
 var development_labels: Array[Label]=[]
 # A private inspection scene. Never modifies the actual athlete, workout
@@ -84,8 +86,7 @@ func _ready() -> void:
 	var view_column:=VBoxContainer.new()
 	view_column.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	layout.add_child(view_column)
-	caption(view_column,"АТЛАС ТЕЛА  /  Виртуальное зеркало",24)
-	caption(view_column,"Форма персонажа · реальные данные сохранения",14)
+	caption(view_column,"Форма тела",24)
 	var screen:=SubViewportContainer.new()
 	screen.stretch=true
 	screen.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -130,7 +131,7 @@ func _ready() -> void:
 	sidebar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	sidebar.add_theme_constant_override("separation",7)
 	scroll.add_child(sidebar)
-	caption(sidebar,"01  /  ПОЗА И КАМЕРА",15)
+	caption(sidebar,"ПОЗА И КАМЕРА",15)
 	info=caption(sidebar,"",17)
 	pose_select=OptionButton.new()
 	for name_value in POSES:
@@ -141,14 +142,14 @@ func _ready() -> void:
 	zoom_slider=slider(sidebar,"Приближение",1.20,2.50,2.15,func(_v): update_camera())
 	flex_slider=slider(sidebar,"Напряжение мышц",0.0,1.0,0.9,func(_v): pass)
 	anatomy_toggle=CheckButton.new()
-	anatomy_toggle.text="Анатомический слой · 54 пучка"
+	anatomy_toggle.text="Анатомия"
 	anatomy_toggle.toggled.connect(show_anatomy)
 	sidebar.add_child(anatomy_toggle)
 	photo_button=action(sidebar,"Сделать фото",take_photo)
 	sidebar.add_child(HSeparator.new())
-	caption(sidebar,"02  /  Развитие мышц",19)
-	caption(sidebar,"16 групп · доля игрового предела роста. Не измерение силы или пампа.",13)
-	for group_name in PhysiqueData.NAMES:
+	caption(sidebar,"Мышцы",19)
+	caption(sidebar,"Среднее развитие группы",13)
+	for group_name in DISPLAY_NAMES:
 		var heading:=HBoxContainer.new()
 		sidebar.add_child(heading)
 		var name_label:=caption(heading,str(group_name),13)
@@ -171,7 +172,7 @@ func _ready() -> void:
 		sidebar.add_child(bar)
 		development_bars.append(bar)
 	sidebar.add_child(HSeparator.new())
-	caption(sidebar,"03  /  Фотодневник",19)
+	caption(sidebar,"Фотодневник",19)
 	caption(sidebar,"Снимки хранятся на этом ПК отдельно для каждого профиля.",13)
 	archive_select=OptionButton.new()
 	archive_select.fit_to_longest_item=false
@@ -221,7 +222,10 @@ func open_studio(game) -> void:
 	info.text="%.1f кг · %d см · жир %.0f%%"%[current_mass,game.height_cm,float(game.physique.get("fat",14.0))]
 	var groups: Array=PhysiqueData.clean(game.physique,current_growth).groups
 	for i in range(development_bars.size()):
-		var value: float=float(groups[i])
+		var value: float=0.0
+		for index in DISPLAY_GROUPS[i]:
+			value+=float(groups[index])
+		value/=float(DISPLAY_GROUPS[i].size())
 		development_bars[i].value=value
 		development_labels[i].text="%.1f%%"%(100.0*value/TrainingBalance.MAX_GROWTH)
 	refresh_gallery()
