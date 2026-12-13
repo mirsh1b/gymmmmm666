@@ -154,7 +154,7 @@ func _render_profile_sheets() -> void:
 			_check(absf(mass - 100.0) < 0.02, "100 kg archetype mapping mismatch: " + str(profile["name"]))
 			_check(groups.size() == 16, "Sixteen-channel profile mismatch: " + str(profile["name"]))
 			await _set_growth(growth, fat, groups)
-			var frame := await _capture("100 КГ · " + str(profile["name"]) + " · ЖИР " + str(int(fat)) + "% · " + VIEW_NAMES[view])
+			var frame := await _capture("100 КГ · " + str(profile["name"]) + " · " + VIEW_NAMES[view])
 			_place(sheet, frame, i)
 		_save_sheet(sheet, "physique_profiles_" + VIEW_SLUGS[view] + ".png")
 

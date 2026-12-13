@@ -56,6 +56,9 @@ var face_damage: Array=[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
 var rendered_face_damage: Array=[]
 var visual_pump: float = 0.0
 const Physique=preload("res://anatomical_physique.gd")
+# Appearance only. The original physique.fat stays intact for saves,
+# remote snapshots and NPC identity even while its control is disabled.
+const VISUAL_FAT:=12.0
 var physique: Dictionary={}
 var local_pump: Array=Physique.zero6()
 var sweat:=0.0
@@ -405,7 +408,7 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	if not material_slots.is_empty():
 		var mat: ShaderMaterial=material_slots[0]
 		mat.set_shader_parameter("skin_filter",Physique.TONES[int(physique.tone)])
-		mat.set_shader_parameter("body_fat",float(physique.fat))
+		mat.set_shader_parameter("body_fat",VISUAL_FAT)
 		refresh_muscle_uniforms(true)
 
 func set_physiology(value: Array,wet: float) -> void:

@@ -12,7 +12,7 @@ uniform int detail_level : hint_range(0,3) = 2;
 uniform bool veins_enabled = true;
 uniform float pump : hint_range(0.0,1.0) = 0.0;
 uniform vec3 skin_filter = vec3(1.0);
-uniform float body_fat = 14.0;
+uniform float body_fat = 12.0;
 // Surface contour only; does not change training stats or collision shapes.
 uniform float relief_strength : hint_range(0.0,1.0) = 1.0;
 // Production muscle relief; clay remains an optional inspection material.

@@ -82,7 +82,16 @@ func _run() -> void:
 		p.tone=tone
 		p.fat=9.0+tone*2.0
 		model.set_physique(p,g)
+		check(model.material_slots[0].get_shader_parameter("body_fat")==12.0,"Saved appearance cannot override the common visual baseline")
+		check(model.physique_packet()[1]==p.fat,"Saved physiology survives the visual lock")
 		check(model.material_slots[0].get_shader_parameter("skin_filter")==P.TONES[tone],"Skin tone applied")
+	for id in [-1,0,17,29]:
+		var source:=P.clean({},g,id)
+		var packet:=P.packet(source,pump,0.7)
+		other.set_physique_packet(packet,g,id)
+		check(other.physique_packet()==packet,"Remote/NPC saved packet retained")
+		check(other.material_slots[0].get_shader_parameter("body_fat")==12.0,"Remote/NPC visual baseline")
+	other.set_physique_packet([],g)
 	model.set_physiology(pump,0.7)
 	model.refresh_muscle_uniforms(true)
 	check(float(other.material_slots[0].get_shader_parameter("sweat"))==0.0,"Sweat is per athlete")

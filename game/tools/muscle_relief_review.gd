@@ -49,6 +49,7 @@ func review_core(a: Athlete,camera: Camera3D) -> void:
 		var profile: Dictionary=Physique.clean({},growth)
 		profile.fat=9.0
 		model.set_physique(profile,growth)
+		material.set_shader_parameter("body_fat",profile.fat)
 		model.set_physiology(Physique.zero6(),0.0)
 		model.refresh_muscle_uniforms(true)
 		var tag: String=str(roundi(Physique.Balance.body_mass(growth)))
@@ -59,11 +60,14 @@ func review_core(a: Athlete,camera: Camera3D) -> void:
 	var soft_profile: Dictionary=Physique.clean({},heavy)
 	soft_profile.fat=28.0
 	model.set_physique(soft_profile,heavy)
+	# Exercise the dormant diagnostic range directly, never via save data.
+	material.set_shader_parameter("body_fat",soft_profile.fat)
 	model.refresh_muscle_uniforms(true)
 	var soft_delta: float=await core_pair(material,"130_soft")
 	check(soft_delta<lean_delta,"Body fat must suppress the extra abdominal relief")
 	soft_profile.fat=9.0
 	model.set_physique(soft_profile,heavy)
+	material.set_shader_parameter("body_fat",soft_profile.fat)
 	model.refresh_muscle_uniforms(true)
 	camera.position=Vector3(0,1.17,4)
 	camera.look_at(Vector3(0,1.17,0))
@@ -76,6 +80,7 @@ func review_polish(a: Athlete,camera: Camera3D) -> void:
 	var growth: Array=[1.6,1.6,1.6,1.6,1.6,1.6]
 	var profile:=Physique.clean({"fat":9.0},growth)
 	model.set_physique(profile,growth)
+	material.set_shader_parameter("body_fat",profile.fat)
 	model.set_physiology(Physique.zero6(),0.0)
 	a.walk(0.0,0.0,growth)
 	model.refresh_muscle_uniforms(true)
@@ -137,6 +142,7 @@ func _run() -> void:
 	model.set_high_geometry(true)
 	model.refresh_muscle_uniforms(true)
 	var material: ShaderMaterial=model.material_slots[0]
+	material.set_shader_parameter("body_fat",profile.fat)
 	material.set_shader_parameter("relief_strength",0.0)
 	var base: Image=await capture("relief_reference")
 	material.set_shader_parameter("relief_strength",1.0)
@@ -157,6 +163,7 @@ func _run() -> void:
 	camera.look_at(Vector3(0,1.22,0))
 	profile.fat=28.0
 	model.set_physique(profile,growth)
+	material.set_shader_parameter("body_fat",profile.fat)
 	model.refresh_muscle_uniforms(true)
 	material.set_shader_parameter("relief_strength",0.0)
 	var soft_base: Image=await capture("relief_soft_reference")
@@ -167,6 +174,7 @@ func _run() -> void:
 	print("Fat-attenuated relief image delta=",soft_delta)
 	profile.fat=9.0
 	model.set_physique(profile,growth)
+	material.set_shader_parameter("body_fat",profile.fat)
 	model.set_physiology([0.75,0.65,0.55,0.85,0.48,0.2],0.35)
 	camera.size=1.55
 	camera.position=Vector3(0.7,1.22,-4)
