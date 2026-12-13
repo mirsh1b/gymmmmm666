@@ -236,7 +236,7 @@ func open_studio(game) -> void:
 	zoom_slider.set_value_no_signal(2.15)
 	flex_slider.set_value_no_signal(0.9)
 	update_camera()
-	info.text="%.1f кг · %d см · жир %.0f%%"%[current_mass,game.height_cm,float(game.physique.get("fat",14.0))]
+	info.text="%.1f кг · %d см"%[current_mass,game.height_cm]
 	var groups: Array=PhysiqueData.clean(game.physique,current_growth).groups
 	for i in range(development_bars.size()):
 		var value: float=0.0
