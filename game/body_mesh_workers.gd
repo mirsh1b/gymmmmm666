@@ -183,7 +183,7 @@ func prepare_morph_inputs() -> void:
 		# anatomy contour only to multiply it by zero.
 		if exposed>0.0:
 			var development:=clampf(amount/1.6,0.25,1.0)
-			# Compute the shaped point only if a weighted forearm/calf uses it.
+			# Compute the shaped point only if an arm or calf needs it.
 			var shaped:=Vector3.ZERO
 			var shaped_ready:=false
 			for j in range(4):
@@ -192,12 +192,16 @@ func prepare_morph_inputs() -> void:
 				if weight>0.0:
 					var bone: int=bone_indices[slot]
 					sculpt+=BodySculpt.offset(p,bone,development)*weight
-					if bone==3 or bone==9 or bone==6 or bone==12:
+					if bone==0 and amount<0.45:
+						sculpt+=BodySculpt.flank_taper(p,amount)*weight
+					if bone==2 or bone==8 or bone==3 or bone==9 or bone==6 or bone==12:
 						if not shaped_ready and amount>0.0:
 							shaped=flesh_at(p,mid_vertices[i],full_vertices[i],amount)
 							shaped_ready=true
 						sculpt+=BodySculpt.trim_bulge(p,shaped,bone,amount)*weight
 		surface_sculpt_offsets[i]=sculpt*exposed
+		if amount<0.45 and p.y>0.17 and p.y<0.852:
+			surface_sculpt_offsets[i]+=BodySculpt.starter_leg(p,amount)
 		if amount>1.0:
 			var extra:=Vector3.ZERO
 			for j in range(4):

@@ -100,17 +100,25 @@ static func offset(p: Vector3,bone: int,development: float) -> Vector3:
 		_:
 			return Vector3.ZERO
 
-# Rebalance the authored morph's exaggerated forearm/calf circumference,
-# without changing bind anchors or moving the untrained original mesh.
+# A second visual shell is added on top of the existing authored arm and
+# calf morphs. Limit their radial overlap along the real rest-bone axis,
+# preserving the joint ends and the athlete's own shoulder translation.
 static func trim_bulge(p: Vector3,shaped: Vector3,bone: int,amount: float) -> Vector3:
-	if amount<=0.0 or bone not in [3,9,6,12]:
+	if bone not in [2,8,3,9,6,12]:
 		return Vector3.ZERO
+	var upper: bool=bone in [2,8]
 	var forearm: bool=bone in [3,9]
 	var mirror: float=-1.0 if p.x<0.0 else 1.0
 	var q:=Vector3(absf(p.x),p.y,p.z)
 	var c:=Vector3(absf(shaped.x),shaped.y,shaped.z)
-	var a:=Vector3(0.3617634,1.2300166,-0.0195768) if forearm else Vector3(0.1553082,0.5164645,-0.0313106)
-	var end:=Vector3(0.4971487,1.1012613,-0.2106007) if forearm else Vector3(0.1999373,0.0736461,-0.0192598)
+	var a:=Vector3(0.1553082,0.5164645,-0.0313106)
+	var end:=Vector3(0.1999373,0.0736461,-0.0192598)
+	if upper:
+		a=Vector3(0.1916056,1.4251211,-0.0218080)
+		end=Vector3(0.3617634,1.2300166,-0.0195768)
+	elif forearm:
+		a=Vector3(0.3617634,1.2300166,-0.0195768)
+		end=Vector3(0.4971487,1.1012613,-0.2106007)
 	var axis: Vector3=(end-a).normalized()
 	var t: float=(q-a).dot(axis)/a.distance_to(end)
 	var radial: Vector3=q-a-axis*(q-a).dot(axis)
@@ -118,10 +126,42 @@ static func trim_bulge(p: Vector3,shaped: Vector3,bone: int,amount: float) -> Ve
 		return Vector3.ZERO
 	var direction: Vector3=radial.normalized()
 	var delta: Vector3=c-q
-	if forearm:
+	if upper or forearm:
 		var g: float=clampf(amount,0.0,1.0)
 		delta.x-=lerpf(0.0,0.02677888,g*2.0) if g<=0.5 else lerpf(0.02677888,0.05004384,(g-0.5)*2.0)
-	var expanded: float=maxf(0.0,delta.dot(direction))
-	var gate: float=smoothstep(0.08,0.24,t)*(1.0-smoothstep(0.66,0.94,t))
-	var lean_out: float=minf(expanded*(0.33 if forearm else 0.38),0.025)*gate
+	var expanded: float=maxf(0.0,delta.dot(direction)) if amount>0.0 else 0.0
+	var gate: float=smoothstep(0.08,0.28,t)*(1.0-smoothstep(0.66,0.94,t))
+	var lean_out: float=minf(expanded*(0.39 if forearm else 0.42),0.029)*gate
+	if upper:
+		lean_out=minf(expanded*0.31,0.027)*gate
+		lean_out-=0.004*gate*(1.0-smoothstep(0.0,0.36,amount))
 	return -direction*lean_out*Vector3(mirror,1.0,1.0)
+
+# At the low end of the authored morph the waist loses 50 mm of radius
+# over a single 6 cm interval. Redistribute that transition laterally;
+# no added front depth, abdominal definition or change to the hip binds.
+static func flank_taper(p: Vector3,amount: float) -> Vector3:
+	var x:=absf(p.x)
+	if p.y<0.985 or p.y>1.205 or x<0.04 or x>0.185 or amount>=0.45:
+		return Vector3.ZERO
+	var low_hip:=0.147-0.051*smoothstep(1.042,1.097,p.y)
+	var gradual:=0.147-0.027*smoothstep(0.990,1.111,p.y)
+	var taper: float=(gradual-low_hip)*(1.0-smoothstep(1.098,1.188,p.y))
+	var gate:=smoothstep(0.040,0.101,x)*(1.0-smoothstep(0.157,0.185,x))
+	var early:=1.0-smoothstep(0.0,0.45,amount)
+	return Vector3(signf(p.x)*taper*gate*early,0.0,0.0)
+
+# On the leanest source mesh the thigh is narrower than its knee while
+# the shin has a sharp step. A lateral-only correction crosses the shorts
+# seam continuously and fades out well before hip, knee and shoe contacts.
+static func starter_leg(p: Vector3,amount: float) -> Vector3:
+	var x:=absf(p.x)
+	if x<0.042 or x>0.275 or amount>=0.45:
+		return Vector3.ZERO
+	var thigh:=p.y>0.51646
+	var centre:=0.15531-(p.y-0.51646)*0.1004
+	var gate:=smoothstep(0.523,0.653,p.y)*(1.0-smoothstep(0.717,0.852,p.y)) if thigh else smoothstep(0.17,0.32,p.y)*(1.0-smoothstep(0.35,0.48,p.y))
+	var offset:=x-centre
+	var early:=1.0-smoothstep(0.0,0.45,amount)
+	var rise: float=(0.014 if thigh else 0.0045)*gate*early
+	return Vector3(signf(p.x)*signf(offset)*rise*smoothstep(0.0,0.047,absf(offset)),0,0)

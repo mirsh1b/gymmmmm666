@@ -249,12 +249,12 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	// Round deltoid heads wrap over the arm instead of sharing one cap.
 	float cap=muscle_owner.y*region_bell(x,0.225,0.063)*region_bell(y,1.414,0.070)*(1.0-smoothstep(1.48,1.53,y));
 	float delt_split=region_bell(z,-0.032,0.014)+0.8*region_bell(z,0.023,0.015);
-	float delt_edge=region_bell(y,1.391-0.40*(x-0.20),0.013)*region_bell(x,0.235,0.051);
+	float delt_edge=region_bell(y,1.391-0.40*(x-0.20),0.022)*region_bell(x,0.235,0.051);
 	float delt_front_head=region_bell(z,-0.064,0.030)*region_bell(y,1.421,0.050);
 	float delt_side_head=region_bell(z,-0.004,0.036)*region_bell(y,1.408,0.055);
 	float delt_rear_head=region_bell(z,0.054,0.032)*region_bell(y,1.389,0.054);
 	float delt_active=clamp(mix(activation_2.y,activation_2.z,right),0.0,1.0);
-	value+=delt*cap*(0.0095+0.0046*front+0.0039*rear+0.0020*delt_front_head+0.0023*delt_side_head+0.0020*delt_rear_head-0.0047*delt_split)-muscle_owner.y*delt*0.0054*delt_edge;
+	value+=delt*cap*(0.0095+0.0046*front+0.0039*rear+0.0020*delt_front_head+0.0023*delt_side_head+0.0020*delt_rear_head-0.0047*delt_split)-muscle_owner.y*delt*0.0025*delt_edge;
 	value+=delt*cap*delt_active*(0.0011*(delt_front_head+delt_side_head+delt_rear_head)-0.0007*delt_split);
 	// Bone-aligned lobes: biceps long/short, brachialis, triceps
 	// long/lateral/medial and longitudinal forearm flexors/extensors.
@@ -487,7 +487,24 @@ void vertex() {
 		outer_flank*=smoothstep(1.015,1.060,y)*(1.0-smoothstep(1.225,1.29,y));
 		float broad_volume=0.005+0.022*region_bell(y,1.158,0.065);
 		float developed_core=smoothstep(0.33,1.05,local_growth);
+		// Blend the deltoid and upper-arm shells through a soft limit instead
+		// of clipping both full bellies onto the same narrow insertion.
+		float shoulder_arm=muscle_owner.y*(1.0-smoothstep(0.315,0.400,x))*smoothstep(1.19,1.26,y);
+		float chest_front=muscle_owner.x*front*(1.0-smoothstep(0.185,0.235,x))*smoothstep(1.225,1.280,y)*(1.0-smoothstep(1.40,1.49,y));
+		float upper_limit=max(0.011,0.020-0.009*chest_front-0.008*arm_inner);
+		float roundness=clamp(shoulder_arm+chest_front,0.0,1.0);
+		// Blend back and extremity contours progressively into the shared
+		// weight morph rather than adding another full muscle shell.
+		float back=muscle_owner.x*rear*smoothstep(1.05,1.20,y)*(1.0-smoothstep(1.39,1.47,y));
+		float forearm=muscle_owner.y*smoothstep(0.33,0.39,x)*smoothstep(1.06,1.14,y);
+		float shank=muscle_owner.w*smoothstep(0.12,0.24,y)*(1.0-smoothstep(0.43,0.54,y));
+		float extremity=clamp(forearm+shank,0.0,1.0);
+		upper_limit=mix(upper_limit,0.014,extremity);
+		upper_limit=mix(upper_limit,0.023,back);
+		roundness=max(roundness,max(back,extremity));
 		float bounded=clamp(volume+soft,-0.012,max_volume);
+		float rounded=upper_limit*tanh(max(volume+soft,0.0)/upper_limit);
+		bounded=mix(bounded,rounded,roundness*smoothstep(0.0,0.008,bounded));
 		bounded=mix(bounded,broad_volume+soft,outer_flank*developed_core);
 		VERTEX+=NORMAL*bounded*exposed*COLOR.a;
 	}

@@ -148,6 +148,22 @@ func _run() -> void:
 	check((trim*mirror).distance_to(Sculpt.trim_bulge(sample*mirror,expanded*mirror,6,1.0))<0.000001,"Calf correction is mirror symmetric")
 	var ankle_sample: Vector3=shin_a.lerp(shin_b,0.99)+Vector3.BACK*0.04
 	check(Sculpt.trim_bulge(ankle_sample,ankle_sample+Vector3.BACK*0.05,12,1.0).length()<0.000001,"Trim fades completely before ankle joint")
+	# Shape corrections operate only on the appearance mesh, not on grip,
+	# footwear, or the user's muscle and mass channels.
+	var waist_point:=Vector3(0.097,1.104,-0.030)
+	var beginner: Vector3=Sculpt.flank_taper(waist_point,0.0)
+	check(beginner.x>0.010 and beginner.z==0.0 and beginner.y==0.0,"Starter taper restores lateral width only")
+	check(Sculpt.flank_taper(waist_point*mirror,0.0).is_equal_approx(beginner*mirror),"Mirrored waist taper")
+	check(Sculpt.flank_taper(waist_point,0.5)==Vector3.ZERO,"Starter correction releases before the middle morph")
+	var thigh:=Vector3(0.184,0.676,-0.02)
+	check(Sculpt.starter_leg(thigh,0.0).x>0.01 and Sculpt.starter_leg(thigh,0.5)==Vector3.ZERO,"Untrained thigh is not pinched above the knee")
+	for point in [shin_b,shin_a,Vector3(0.112,0.950,0.004)]:
+		check(Sculpt.starter_leg(point,0.0)==Vector3.ZERO,"Starter silhouette keeps leg landmarks")
+	var arm_point:=Vector3(0.28,1.32,-0.060)
+	var expanded_arm:=arm_point+Vector3(0.05004,0.0,-0.065)
+	var arm_trim: Vector3=Sculpt.trim_bulge(arm_point,expanded_arm,8,1.0)
+	check(arm_trim.z>0.0 and arm_trim.length()<=0.0271,"Bounded upper arm shaping")
+	check((arm_trim*mirror).is_equal_approx(Sculpt.trim_bulge(arm_point*mirror,expanded_arm*mirror,2,1.0)),"Mirrored upper arms")
 	print("Physique group profile failures=", failures)
 	athlete.queue_free()
 	await process_frame
