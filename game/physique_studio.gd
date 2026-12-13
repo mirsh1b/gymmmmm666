@@ -25,6 +25,9 @@ var zoom_slider: HSlider
 var flex_slider: HSlider
 var archive_select: OptionButton
 var archive_image: TextureRect
+var old_archive: CheckButton
+var old_folder: String=""
+var gallery_folder: String=""
 var info: Label
 var photo_button: Button
 var current_growth: Array=[]
@@ -190,6 +193,12 @@ func _ready() -> void:
 	controls.add_child(anatomy_toggle)
 	photo_button=action(controls,"Сделать фото",take_photo)
 	caption(gallery,"Снимки хранятся на этом ПК отдельно для каждого профиля.",13)
+	old_archive=CheckButton.new()
+	old_archive.text="Старый общий архив"
+	old_archive.tooltip_text="До разделения серверов снимки этой роли и слота хранились вместе. Здесь их можно только смотреть."
+	old_archive.toggled.connect(func(_value: bool): refresh_gallery())
+	old_archive.hide()
+	gallery.add_child(old_archive)
 	archive_select=OptionButton.new()
 	archive_select.fit_to_longest_item=false
 	archive_select.item_selected.connect(show_photo)
@@ -224,7 +233,17 @@ func open_studio(game) -> void:
 	athlete.anatomical_model.apply_skin_quality(3,true)
 	athlete.anatomical_model.set_high_geometry(true)
 	athlete.walk(0.0,0.0,current_growth)
-	folder=profile_folder(game.slot_index,str(game.online_connection.role) if is_instance_valid(game.online_connection) else "local")
+	var online:=is_instance_valid(game.online_connection)
+	folder=profile_folder(game.slot_index,str(game.online_connection.role) if online else "local")
+	old_archive.set_pressed_no_signal(false)
+	old_folder=""
+	if online:
+		# Use the existing, opaque co-op save directory, never the invitation
+		# or network address. Leave unscoped photos untouched and opt-in.
+		old_folder=folder
+		var scope:=str(game.save_store.directory).get_base_dir().get_file()
+		folder=old_folder+scope+"/"
+	old_archive.visible=not old_folder.is_empty() and not _photo_files(old_folder).is_empty()
 	volume_view=null
 	anatomy_toggle.set_pressed_no_signal(false)
 	pose_index=0
@@ -350,6 +369,8 @@ func take_photo() -> void:
 		if not frame.is_empty():
 			var result:=write_photo(destination,frame,metadata)
 			photo_button.text="Фото сохранено" if result==OK else "Ошибка записи фото"
+			if result==OK:
+				old_archive.set_pressed_no_signal(false)
 			refresh_gallery()
 	pending_photo=false
 	photo_button.disabled=false
@@ -372,19 +393,25 @@ static func write_photo(destination: String,frame: Image,metadata: Dictionary) -
 	file.close()
 	return OK
 
+func _photo_files(path: String) -> Array[String]:
+	var files: Array[String]=[]
+	var directory:=DirAccess.open(path)
+	if directory!=null:
+		# Only this directory: co-op subfolders must never enter the old list.
+		for name_value in directory.get_files():
+			if name_value.ends_with(".png") and FileAccess.file_exists(path+name_value.get_basename()+".json"):
+				files.append(name_value)
+	return files
+
 func refresh_gallery() -> void:
-	photos.clear()
 	archive_select.clear()
 	archive_image.texture=null
-	var directory:=DirAccess.open(folder)
-	if directory!=null:
-		for name_value in directory.get_files():
-			if name_value.ends_with(".png") and FileAccess.file_exists(folder+name_value.get_basename()+".json"):
-				photos.append(name_value)
+	gallery_folder=old_folder if old_archive.visible and old_archive.button_pressed else folder
+	photos=_photo_files(gallery_folder)
 	photos.sort()
 	photos.reverse()
 	for i in range(mini(photos.size(),100)):
-		var data: Variant=JSON.parse_string(FileAccess.get_file_as_string(folder+photos[i].get_basename()+".json"))
+		var data: Variant=JSON.parse_string(FileAccess.get_file_as_string(gallery_folder+photos[i].get_basename()+".json"))
 		archive_select.add_item("%s · %.1f кг"%[str(data.get("date","")).replace("T"," ").substr(0,16),float(data.get("mass",0.0))] if data is Dictionary else photos[i])
 	if photos.is_empty():
 		archive_select.add_item("Снимков пока нет")
@@ -397,6 +424,6 @@ func refresh_gallery() -> void:
 func show_photo(index: int) -> void:
 	if index<0 or index>=photos.size():
 		return
-	var frame:=Image.load_from_file(folder+photos[index])
+	var frame:=Image.load_from_file(gallery_folder+photos[index])
 	if frame!=null and not frame.is_empty():
 		archive_image.texture=ImageTexture.create_from_image(frame)
