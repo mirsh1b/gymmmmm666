@@ -73,6 +73,9 @@ var gait_pelvis_height: float=-1.0
 var previous_requested_speed: float = 0.0
 var gait_settle: float = 1.0
 var settle_source: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
+var settle_world: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
+var settle_keep: Array[bool] = [false,false]
+var gait_restart: float = 1.0
 var settle_pitches: Array = [0.0,0.0]
 var settle_yaws: Array = [0.0,0.0]
 var settle_first: int = 0
@@ -409,7 +412,21 @@ func reset_gait_contacts() -> void:
 	plant_points=[Vector3.ZERO,Vector3.ZERO]
 	last_gait_world=[Vector3.ZERO,Vector3.ZERO]
 	last_gait_ankles=[Vector3.ZERO,Vector3.ZERO]
+	settle_keep=[false,false]
+	gait_restart=1.0
+	gait_settle=1.0
 	turn_motion.reset()
+
+# Keep both coordinates: the last actual contact for pinning and its
+# initial local offset for deciding whether a recovery step is necessary.
+func _remember_step() -> void:
+	settle_pitches = last_pose.get("pitch",[0.0,0.0]).duplicate()
+	var prior_gait: Dictionary = last_pose.get("gait",{})
+	settle_yaws = prior_gait.get("foot_yaws",[0.0,0.0]).duplicate()
+	for n in range(2):
+		settle_world[n]=last_gait_world[n]
+		settle_source[n]=to_local(settle_world[n]) if is_inside_tree() else last_gait_ankles[n]
+		settle_keep[n]=false
 
 func set_gait_fatigue(normalized: float) -> void:
 	gait_fatigue_target=clampf(normalized,0.0,1.0) if is_finite(normalized) else 0.0
@@ -472,12 +489,12 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		gait_turn = 0.0
 		gait_accel = 0.0
 		gait_history = true
-		gait_settle = 1.0
 		gait_turn_bank=0.0
 		gait_head_lead=0.0
 		gait_pelvis_height=-1.0
 	var origin: Vector3 = global_position if is_inside_tree() else position
 	var yaw: float = global_rotation.y if is_inside_tree() else rotation.y
+	var begin_stop: bool=false
 	if dt>0.0:
 		var expected_motion: float=maxf(absf(speed),maxf(absf(previous_requested_speed),absf(gait_speed)))*dt
 		var discontinuity_limit: float=maxf(0.18,expected_motion*1.25+0.08)
@@ -486,7 +503,6 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			reset_gait_contacts()
 			gait_dynamics.reset()
 			motion_matching.reset()
-			gait_settle = 1.0
 			gait_turn = 0.0
 			gait_accel = 0.0
 			gait_turn_bank=0.0
@@ -497,17 +513,21 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			gait_turn = lerpf(gait_turn,clampf(wrapf(yaw-previous_gait_yaw,-PI,PI)/dt,-8.0,8.0),response)
 			gait_accel = lerpf(gait_accel,clampf((speed-previous_requested_speed)/dt,-12.0,12.0),response)
 			if speed<0.08 and previous_requested_speed>=0.08:
-				gait_settle = 0.0
-				settle_pitches = last_pose.get("pitch",[0.0,0.0]).duplicate()
-				var prior_gait: Dictionary = last_pose.get("gait",{})
-				settle_yaws = prior_gait.get("foot_yaws",[0.0,0.0]).duplicate()
-				for n in range(2):
-					settle_source[n] = to_local(last_gait_world[n]) if is_inside_tree() else last_gait_ankles[n]
-				settle_first = 0 if settle_source[0].y+absf(settle_source[0].z)*0.3 > settle_source[1].y+absf(settle_source[1].z)*0.3 else 1
-			if speed>=0.08:
-				gait_settle = 1.0
-			else:
-				gait_settle = minf(1.0,gait_settle+dt/0.48)
+				begin_stop=true
+				_remember_step()
+				gait_settle=0.0
+				gait_restart=1.0
+				# Finish the swing before relocating the support foot.
+				if gait_was_support[0]!=gait_was_support[1]:
+					settle_first=1 if gait_was_support[0] else 0
+				else:
+					settle_first=0 if settle_source[0].y+absf(settle_source[0].z)*0.3 > settle_source[1].y+absf(settle_source[1].z)*0.3 else 1
+			elif speed>=0.08 and previous_requested_speed<0.08:
+				_remember_step()
+				gait_restart=0.0
+				gait_settle=1.0
+			gait_restart=minf(1.0,gait_restart+dt/0.14)
+			gait_settle=minf(1.0,gait_settle+dt/0.48)
 	previous_gait_origin = origin
 	previous_gait_yaw = yaw
 	previous_requested_speed = speed
@@ -689,7 +709,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var ankle := Vector3(ankle_planar.x,ankle_height+lift,ankle_planar.y)
 		var roll: Vector3 = shoe_roll_offset(pitch,foot_yaw,ankle_height)
 		# Preserve the contact patch and shoe heading through stance.
-		if support_phase and speed>0.10 and amount>0.28 and is_inside_tree():
+		# Do not release a loaded foot midway through braking. Previously
+		# both soles slid with the body below 28% of walking speed.
+		var keep_contact: bool=amount>0.28 or planted[n] or gait_accel < -0.3
+		if support_phase and speed>=0.08 and keep_contact and gait_restart>=1.0 and is_inside_tree():
 			if not planted[n]:
 				# Keep touchdown continuous with the last airborne sample.
 				# Limit the correction to avoid pulling the leg out of reach.
@@ -730,16 +753,40 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		if not support_phase:
 			ankle += swing_offsets[n]*(1.0-smoothstep(0.0,0.40,swing))*moving
 			ankle.y=maxf(ankle.y,ankle_height+roll.y)
-		if gait_settle<1.0:
-			var end: Vector3 = Vector3(side*(hip_width+0.030),ankle_height,0)
-			var delay: float = 0.0 if n==settle_first else 0.50
-			var q: float = smoothstep(0.0,1.0,clampf((gait_settle-delay)/0.50,0.0,1.0))
-			ankle = settle_source[n].lerp(end,q)
-			pitch = lerpf(float(settle_pitches[n]),0.0,q)
-			foot_yaw = lerpf(float(settle_yaws[n]),0.0,q)
-			var floor_height: float = ankle_height+shoe_roll_offset(pitch,foot_yaw,ankle_height).y
-			ankle.y = maxf(floor_height,ankle.y)+0.022*sin(PI*q)*(1.0 if n==0 else 0.5)
-			planted[n] = false
+		if gait_settle<1.0 or settle_keep[n]:
+			var end:=Vector3(side*(hip_width+0.030),ankle_height,0)
+			var start: Vector3=to_local(settle_world[n]) if is_inside_tree() else settle_source[n]
+			var travel: float=Vector2(settle_source[n].x-end.x,settle_source[n].z).length()
+			# A foot already close to a relaxed stance can stay where it
+			# landed. Only a genuinely displaced foot needs a closing step.
+			if begin_stop:
+				settle_keep[n]=travel<0.095 and settle_source[n].y-ankle_height<0.035
+			var delay: float=0.0 if n==settle_first or settle_keep[n] else 0.50
+			var q: float=smoothstep(delay,delay+0.50,gait_settle)
+			var arc: float=0.0
+			if settle_keep[n]:
+				var drift: float=start.distance_to(settle_source[n])
+				var lock: float=1.0-smoothstep(0.016,0.08,drift)
+				end.x=lerpf(end.x,start.x,lock)
+				end.z=lerpf(end.z,start.z,lock)
+				if lock<=0.0:
+					settle_keep[n]=false
+			else:
+				arc=0.036*smoothstep(0.055,0.22,travel)*(1.0-smoothstep(0.012,0.09,settle_source[n].y-ankle_height))
+			ankle=start.lerp(end,q)
+			pitch=lerpf(float(settle_pitches[n]),0.0,q)
+			foot_yaw=lerp_angle(float(settle_yaws[n]),0.0,q)
+			ankle.y=maxf(ankle_height+shoe_roll_offset(pitch,foot_yaw,ankle_height).y,ankle.y)+arc*sin(PI*q)
+			planted[n]=false
+		elif gait_restart<1.0:
+			# A new intent can interrupt either closing step. Blend from
+			# that actual placement, without restarting the network phase.
+			var start: Vector3=to_local(settle_world[n]) if is_inside_tree() else settle_source[n]
+			var q: float=smoothstep(0.0,1.0,gait_restart)
+			ankle=start.lerp(ankle,q)
+			pitch=lerpf(float(settle_pitches[n]),pitch,q)
+			foot_yaw=lerp_angle(float(settle_yaws[n]),foot_yaw,q)
+			ankle.y=maxf(ankle_height+shoe_roll_offset(pitch,foot_yaw,ankle_height).y,ankle.y)
 		gait_was_support[n] = support_phase
 		last_gait_ankles[n] = ankle
 		last_gait_world[n] = to_global(ankle) if is_inside_tree() else ankle
@@ -766,6 +813,11 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	# alternating pivot steps rather than rotating both planted shoes.
 	var pivot: Dictionary = turn_motion.sample(self,dt,maxf(speed,gait_speed),ankles,pitches,foot_yaws,ankle_height,hip_width+0.030)
 	if not pivot.is_empty():
+		# Pivot owns contacts until it returns both feet to neutral.
+		gait_settle=1.0
+		gait_restart=1.0
+		settle_keep[0]=false
+		settle_keep[1]=false
 		var support: int=int(pivot.support)
 		var weight: float=float(pivot.weight)
 		hip.x=lerpf(hip.x,Vector3(ankles[support]).x*0.28,weight)
