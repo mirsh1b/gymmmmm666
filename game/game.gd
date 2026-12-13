@@ -72,6 +72,7 @@ var recovery_shop_button: Button
 var duel_reward_pending := false
 var duel_reward_key := ""
 var wardrobe_wallet: Label
+var wardrobe_save: Button
 const Progression = preload("res://progression.gd")
 const WorkoutPerformance = preload("res://performance.gd")
 const Balance = preload("res://training_balance.gd")
@@ -297,6 +298,9 @@ var bench_weight := 50.0
 var squat_weight := 20.0
 var character_panel: Control
 var character_summary: Label
+var character_stats: Array[Label]=[]
+var character_strength: Array[Label]=[]
+var character_endurance: Array[Label]=[]
 var character_values: Array[Label]=[]
 var character_bars: Array[ProgressBar]=[]
 var exercise_focus: Label
@@ -3084,49 +3088,110 @@ func build_hud() -> void:
 		modal.visibility_changed.connect(sync_hud_visibility)
 	apply_hud_text_scale()
 
+func character_section(parent: VBoxContainer,title: String) -> void:
+	var heading:=label(parent,title,19)
+	heading.add_theme_color_override("font_color",Color("#baf36a"))
+
+func character_number(row: HBoxContainer,width: int) -> Label:
+	var value:=label(row,"",18)
+	value.custom_minimum_size.x=width
+	value.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	return value
+
 func build_character_menu(root: Control) -> void:
 	var shade:=ColorRect.new()
-	shade.color=Color(0.025,0.035,0.045,0.96)
+	shade.color=Color(0.025,0.035,0.045,0.80)
 	shade.mouse_filter=Control.MOUSE_FILTER_STOP
 	root.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	character_panel=shade
-	var shell:=panel(shade,Vector4(0.23,0.0,0.77,1.0),Vector4(12,28,-12,-28))
+	var shell:=panel(shade,Vector4(0.13,0.125,0.87,0.875),Vector4.ZERO)
+	shell.add_theme_constant_override("separation",14)
 	var top:=HBoxContainer.new()
 	shell.add_child(top)
-	var title:=label(top,"МЕНЮ ПЕРСОНАЖА",22)
-	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	button(top,"Закрыть [Esc]",close_character_menu)
+	character_summary=label(top,"",27)
+	character_summary.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var close:=button(top,"Закрыть [Esc]",close_character_menu)
+	close.add_theme_font_size_override("font_size",18)
+	close.custom_minimum_size=Vector2(185,44)
+	close.focus_mode=Control.FOCUS_ALL
+	shell.add_child(HSeparator.new())
 	var list:=hud_scroll(shell)
-	character_summary=label(list,"",18)
-	list.add_child(HSeparator.new())
-	label(list,"МЫШЕЧНОЕ РАЗВИТИЕ · от максимума",19)
-	for i in range(Physique.NAMES.size()):
+	# On a narrow viewport the two cards wrap, while the close action stays put.
+	var columns:=hud_action_row(list)
+	columns.add_theme_constant_override("h_separation",16)
+	var stats:=panel(columns,Vector4.ZERO,Vector4.ZERO)
+	var stats_card:=stats.get_parent() as PanelContainer
+	stats_card.custom_minimum_size.x=554
+	stats_card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	stats.add_theme_constant_override("separation",12)
+	character_section(stats,"ТЕЛОСЛОЖЕНИЕ")
+	for name_value in ["Рост","Масса тела","Процент жира","Сила хвата","Выносливость хвата","Взрывная сила"]:
+		if character_stats.size()==3:
+			stats.add_child(HSeparator.new())
+			character_section(stats,"ХАРАКТЕРИСТИКИ")
 		var line:=HBoxContainer.new()
-		list.add_child(line)
-		var name_label:=label(line,Physique.NAMES[i],16)
-		name_label.custom_minimum_size.x=240
+		stats.add_child(line)
+		var title:=label(line,name_value,18)
+		title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		character_stats.append(character_number(line,154))
+	stats.add_child(HSeparator.new())
+	character_section(stats,"РАБОТА МЫШЦ")
+	var head:=HBoxContainer.new()
+	stats.add_child(head)
+	var muscle:=label(head,"Группа",16)
+	muscle.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	for heading in ["Сила","Выносливость"]:
+		var title:=character_number(head,100 if heading=="Сила" else 190)
+		title.add_theme_font_size_override("font_size",16)
+		title.text=heading
+	for name_value in MUSCLES:
+		var line:=HBoxContainer.new()
+		stats.add_child(line)
+		var title:=label(line,name_value,18)
+		title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		character_strength.append(character_number(line,100))
+		character_endurance.append(character_number(line,190))
+	var growth_list:=panel(columns,Vector4.ZERO,Vector4.ZERO)
+	var growth_card:=growth_list.get_parent() as PanelContainer
+	growth_card.custom_minimum_size.x=638
+	growth_card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	growth_card.size_flags_stretch_ratio=1.3
+	growth_list.add_theme_constant_override("separation",10)
+	character_section(growth_list,"МЫШЕЧНОЕ РАЗВИТИЕ")
+	for muscle_name in Physique.NAMES:
+		var line:=HBoxContainer.new()
+		growth_list.add_child(line)
+		var name_label:=label(line,muscle_name,18)
+		name_label.custom_minimum_size.x=324
 		var bar:=ProgressBar.new()
 		bar.max_value=100.0
 		bar.show_percentage=false
-		bar.custom_minimum_size.y=18
+		bar.custom_minimum_size.y=14
 		bar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		bar.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		line.add_child(bar)
 		character_bars.append(bar)
-		var value:=label(line,"0%",16)
-		value.custom_minimum_size.x=78
-		value.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-		character_values.append(value)
-	label(list,"Характеристики и рост — разные показатели. 100% означает предел развития мышечной группы в игре.",12)
+		character_values.append(character_number(line,104))
+	growth_list.add_child(HSeparator.new())
+	var note:=label(growth_list,"100% означает предел развития группы мышц. Сила и выносливость учитываются отдельно.",16)
+	note.add_theme_color_override("font_color",Color("#b0c5d2"))
 	shade.hide()
 
 func open_character_menu() -> void:
 	if mounted or death_time>0.0 or modal_ui_open() or (is_instance_valid(combat) and combat.active):
 		return
 	var groups: Array=Physique.clean(physique,growth).groups
-	character_summary.text="%s · %d см · %.1f кг · жир %.0f%%\nХват %.1f · выносливость хвата %.1f · взрывная сила %.1f" % [nickname,height_cm,body_mass(),float(physique.get("fat",14.0)),grip_strength,grip_endurance,explosive_power]
-	for i in range(6):
-		character_summary.text+="\n%s: сила %.1f · выносл. %.1f" % [MUSCLES[i],float(strength[i]),float(endurance[i])]
+	character_summary.text="Профиль спортсмена   /   "+nickname
+	character_stats[0].text="%d см" % height_cm
+	character_stats[1].text="%.1f кг" % body_mass()
+	character_stats[2].text="%.0f%%" % float(physique.get("fat",14.0))
+	character_stats[3].text="%.1f" % grip_strength
+	character_stats[4].text="%.1f" % grip_endurance
+	character_stats[5].text="%.1f" % explosive_power
+	for i in range(MUSCLES.size()):
+		character_strength[i].text="%.1f" % float(strength[i])
+		character_endurance[i].text="%.1f" % float(endurance[i])
 	for i in range(groups.size()):
 		var pct: float=clampf(float(groups[i])/Balance.MAX_GROWTH*100.0,0.0,100.0)
 		character_bars[i].value=pct
@@ -3939,48 +4004,57 @@ func locker_near() -> bool:
 	return is_instance_valid(yard) and is_instance_valid(athlete) and athlete.position.distance_to(yard.locker_position+Vector3(0,0,-0.65)) < 1.05
 
 func build_wardrobe(root: Control) -> void:
-	var wardrobe_shell := panel(root,Vector4(0,0,0,1),Vector4(16,16,374,-16))
+	var wardrobe_shell := panel(root,Vector4(0,0,0,1),Vector4(16,16,522,-16))
 	wardrobe_panel = wardrobe_shell.get_parent() as Control
+	wardrobe_shell.add_theme_constant_override("separation",10)
+	label(wardrobe_shell,"Шкафчик",30)
+	wardrobe_wallet=label(wardrobe_shell,"",20)
+	wardrobe_wallet.add_theme_color_override("font_color",Color("#baf36a"))
+	wardrobe_shell.add_child(HSeparator.new())
 	var menu := hud_scroll(wardrobe_shell)
-	label(menu,"Шкафчик",24)
-	menu.add_child(HSeparator.new())
-	label(menu,"ВНЕШНОСТЬ  /  МАГАЗИН  /  НАГРАДЫ",12)
-	wardrobe_wallet=label(menu,"",16)
-	label(menu,"Открытый торс · одежда и аксессуары",12)
-	wardrobe_title = label(menu,"Причёска",14)
+	label(menu,"ВНЕШНОСТЬ",17).add_theme_color_override("font_color",Color("#baf36a"))
+	wardrobe_title = label(menu,"Причёска",19)
 	hair_select = OptionButton.new()
 	for title in HeadAccessories.STYLE_NAMES:
 		hair_select.add_item(str(title))
 	hair_select.item_selected.connect(select_hairstyle)
 	menu.add_child(hair_select)
-	label(menu,"Тон кожи",14)
+	label(menu,"Тон кожи",19)
 	tone_select=OptionButton.new()
 	for name in Physique.TONE_NAMES:
 		tone_select.add_item(name)
 	tone_select.item_selected.connect(preview_skin_tone)
 	menu.add_child(tone_select)
-	fat_caption=label(menu,"Рельеф · условный процент жира",13)
+	fat_caption=label(menu,"Рельеф · условный процент жира",18)
 	fat_select=HSlider.new()
 	fat_select.min_value=9.0
 	fat_select.max_value=28.0
 	fat_select.step=1.0
 	fat_select.value_changed.connect(preview_body_fat)
+	fat_select.custom_minimum_size.y=28
 	menu.add_child(fat_select)
-	label(menu,"Внешний вид; без изменения силы и массы.",12)
+	label(menu,"Рельеф не меняет силу или массу.",17)
+	menu.add_child(HSeparator.new())
+	label(menu,"ОДЕЖДА И АКСЕССУАРЫ",17).add_theme_color_override("font_color",Color("#baf36a"))
 	for i in range(4):
-		label(menu,str(Cosmetics.CATEGORIES[i]),14)
+		label(menu,str(Cosmetics.CATEGORIES[i]),19)
 		var choice := OptionButton.new()
-		choice.custom_minimum_size.y = 30
+		choice.custom_minimum_size.y = 43
+		choice.add_theme_font_size_override("font_size",19)
 		choice.fit_to_longest_item = false
 		choice.item_selected.connect(select_outfit_item.bind(i))
 		menu.add_child(choice)
 		outfit_selects.append(choice)
-	outfit_note = label(menu,"",13)
-	button(menu,"Камера: лицо / полный рост",toggle_wardrobe_camera)
-	label(menu,"ПКМ — поворот · Колесо — зум",12)
-	button(menu,"Сохранить образ / купить",close_wardrobe.bind(true))
-	button(menu,"Отмена [Esc]",close_wardrobe.bind(false))
-	label(menu,"Награды за рекорды бесплатны. Ценники — покупка навсегда при сохранении образа; примерка бесплатна.",12)
+	for choice in [hair_select,tone_select]:
+		choice.custom_minimum_size.y=43
+		choice.add_theme_font_size_override("font_size",19)
+	hud_action(menu,"Камера: лицо / полный рост",toggle_wardrobe_camera)
+	label(menu,"ПКМ — поворот · Колесо — зум",17)
+	label(menu,"Примерка и награды за рекорды бесплатны. Платные вещи покупаются навсегда при сохранении.",17)
+	wardrobe_shell.add_child(HSeparator.new())
+	outfit_note=label(wardrobe_shell,"",18)
+	wardrobe_save=hud_action(wardrobe_shell,"Сохранить образ",close_wardrobe.bind(true),true)
+	hud_action(wardrobe_shell,"Отмена [Esc]",close_wardrobe.bind(false))
 	UI.enable_menu_focus(wardrobe_panel)
 	wardrobe_panel.hide()
 	UI.attach(wardrobe_panel,hair_select)
@@ -4011,7 +4085,9 @@ func select_outfit_item(item: int, category: int) -> void:
 	refresh_wardrobe_wallet()
 
 func refresh_wardrobe_wallet() -> void:
-	wardrobe_wallet.text="Баланс: %d ₽ · к оплате: %d ₽" % [economy.balance,economy.outfit_cost(outfit_preview)]
+	var cost:=economy.outfit_cost(outfit_preview)
+	wardrobe_wallet.text="Баланс: %d ₽ · к оплате: %d ₽" % [economy.balance,cost]
+	wardrobe_save.text=("Купить за %d ₽ и сохранить" % cost) if cost>0 else "Сохранить образ"
 
 func toggle_wardrobe_camera() -> void:
 	if not wardrobe_open:

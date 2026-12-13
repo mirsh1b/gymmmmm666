@@ -18,8 +18,8 @@ const GROUP_NAMES = ["Основные","Тяга","Жим","Статика","Т
 const BOARD_LIMIT = 5
 const BODY_MASS_RANK = -100
 const EX_GROUPS = [[0,2,9,17,18,19,21],[1,5,6],[3,4,10,11,12,13,14,15,16,20],[7,8]]
-const MUTED = "#a3a3a3"
-const GOLD = "#eeeeee"
+const MUTED = "#b0c5d2"
+const GOLD = "#baf36a"
 var rows: Array = []
 var by_ex: Dictionary = {}
 var history: Array = []
@@ -152,11 +152,11 @@ func style(bg: String, edge: String, radius: int = 8, padding: int = 12) -> Styl
 	style_cache[key]=box
 	return box
 
-func text_label(parent: Node, value: String, size: int = 16, color: String = "#f4f4f4") -> Label:
+func text_label(parent: Node, value: String, size: int = 16, color: String = "#eef5fa") -> Label:
 	var item := Label.new()
 	item.text = value
 	item.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	item.add_theme_font_size_override("font_size",size)
+	item.add_theme_font_size_override("font_size",maxi(size,17))
 	item.add_theme_color_override("font_color",Color(color))
 	item.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	parent.add_child(item)
@@ -164,7 +164,7 @@ func text_label(parent: Node, value: String, size: int = 16, color: String = "#f
 
 # Single-line cells must report an intrinsic width to HBoxContainer.
 # Flexible names can shrink, values cannot collapse into letter columns.
-func table_cell(parent: Node,value: String,font_size: int=16,width: float=0.0,expand: bool=false,color: String="#f4f4f4") -> Label:
+func table_cell(parent: Node,value: String,font_size: int=16,width: float=0.0,expand: bool=false,color: String="#eef5fa") -> Label:
 	var item:=text_label(parent,value,font_size,color)
 	item.autowrap_mode=TextServer.AUTOWRAP_OFF
 	item.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -181,7 +181,7 @@ func table_cell(parent: Node,value: String,font_size: int=16,width: float=0.0,ex
 
 func table_row(parent: Node) -> HBoxContainer:
 	var line:=HBoxContainer.new()
-	line.custom_minimum_size.y=42
+	line.custom_minimum_size.y=48
 	line.add_theme_constant_override("separation",16)
 	parent.add_child(line)
 	return line
@@ -189,15 +189,10 @@ func table_row(parent: Node) -> HBoxContainer:
 func action(parent: Node,title: String,callback: Callable,primary: bool=false) -> Button:
 	var btn:=Button.new()
 	btn.text=title
-	btn.custom_minimum_size.y=36
-	btn.add_theme_stylebox_override("normal",style("#eeeeee" if primary else "#202020","#eeeeee" if primary else "#373737",7,8))
-	btn.add_theme_stylebox_override("hover",style("#dddddd" if primary else "#303030","#858585",7,8))
-	btn.add_theme_stylebox_override("pressed",style("#bcbcbc","#bbbbbb",7,8))
-	btn.add_theme_stylebox_override("focus",style("#24242400","#aaaaaa",7,8))
-	btn.add_theme_color_override("font_color",Color("#111111" if primary else "#f0f0f0"))
-	btn.add_theme_color_override("font_hover_color",Color("#111111" if primary else "#ffffff"))
-	btn.add_theme_color_override("font_pressed_color",Color("#111111"))
-	btn.add_theme_color_override("font_focus_color",Color("#111111" if primary else "#f0f0f0"))
+	btn.custom_minimum_size.y=44
+	btn.add_theme_font_size_override("font_size",19)
+	if primary:
+		btn.theme_type_variation=&"DvorPrimary"
 	btn.pressed.connect(callback)
 	parent.add_child(btn)
 	return btn
@@ -209,9 +204,9 @@ func stack(parent: Node,spacing: int=6) -> VBoxContainer:
 	parent.add_child(v)
 	return v
 
-func card(parent: Node,bg: String="#181818") -> VBoxContainer:
+func card(parent: Node,bg: String="#1b2b35") -> VBoxContainer:
 	var panel:=PanelContainer.new()
-	panel.add_theme_stylebox_override("panel",style(bg,"#2c2c2c",8,8))
+	panel.add_theme_stylebox_override("panel",style(bg,"#354957",8,14))
 	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	parent.add_child(panel)
 	return stack(panel)
@@ -219,7 +214,8 @@ func card(parent: Node,bg: String="#181818") -> VBoxContainer:
 func choice(parent: Node,items: Array,callback: Callable) -> OptionButton:
 	var option:=OptionButton.new()
 	option.fit_to_longest_item=false
-	option.custom_minimum_size=Vector2(185,36)
+	option.custom_minimum_size=Vector2(215,44)
+	option.add_theme_font_size_override("font_size",19)
 	option.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	for title in items:
 		option.add_item(str(title))
@@ -254,12 +250,12 @@ func _ready() -> void:
 	shell.anchor_bottom=0.5
 	resize_shell()
 	resized.connect(resize_shell)
-	shell.add_theme_stylebox_override("panel",style("#101010","#303030",12,16))
+	shell.add_theme_stylebox_override("panel",style("#101b24","#405360",10,18))
 	var content:=stack(shell,8)
 	var top:=HBoxContainer.new()
 	content.add_child(top)
 	var heading:=stack(top,2)
-	var book_title:=text_label(heading,"ДНЕВНИК СПОРТСМЕНА",25)
+	var book_title:=text_label(heading,"Дневник спортсмена",30)
 	book_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	book_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var close:=action(top,"Закрыть  [J / Esc]",hide)
@@ -270,13 +266,14 @@ func _ready() -> void:
 	for i in range(TAB_NAMES.size()):
 		var btn:=action(nav,TAB_NAMES[i],select_page.bind(i))
 		btn.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size.y=38
+		btn.custom_minimum_size.y=48
+		btn.add_theme_font_size_override("font_size",20)
 		tabs.append(btn)
 	var divider:=HSeparator.new()
 	content.add_child(divider)
 	var page_heading:=HBoxContainer.new()
 	content.add_child(page_heading)
-	page_title=text_label(page_heading,"",21)
+	page_title=text_label(page_heading,"",23,GOLD)
 	page_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	summary=text_label(page_heading,"",13,MUTED)
 	summary.autowrap_mode=TextServer.AUTOWRAP_OFF
@@ -292,7 +289,8 @@ func _ready() -> void:
 	search=LineEdit.new()
 	search.placeholder_text="Поиск упражнения…"
 	search.clear_button_enabled=true
-	search.custom_minimum_size=Vector2(190,36)
+	search.custom_minimum_size=Vector2(250,44)
+	search.add_theme_font_size_override("font_size",19)
 	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	search.text_changed.connect(change_search)
 	toolbar.add_child(search)
@@ -312,7 +310,7 @@ func _ready() -> void:
 	scroll.follow_focus=true
 	content.add_child(scroll)
 	list=stack(scroll,6)
-	text_label(content,"Tab — навигация   ·   Ctrl+F — поиск   ·   Esc — закрыть",12,"#858585")
+	text_label(content,"Tab — навигация   ·   Ctrl+F — поиск   ·   Esc — закрыть",17,MUTED)
 	hide()
 	UI.attach(self)
 
@@ -321,8 +319,8 @@ func resize_shell() -> void:
 		return
 	# Full HD is a roomy canvas, not a reason to stretch a five-row table
 	# across the entire monitor. At small sizes keep the viewport margins.
-	var w: float=minf(1360.0,maxf(0.0,size.x-68.0))
-	var h: float=minf(920.0,maxf(0.0,size.y-44.0))
+	var w: float=minf(1500.0,maxf(0.0,size.x-68.0))
+	var h: float=minf(980.0,maxf(0.0,size.y-44.0))
 	shell.offset_left=-w*0.5
 	shell.offset_right=w*0.5
 	shell.offset_top=-h*0.5
@@ -434,11 +432,7 @@ func select_page(value: int) -> void:
 	ranking_offset=0
 	for i in range(tabs.size()):
 		var active: bool=i==page
-		tabs[i].add_theme_stylebox_override("normal",style("#eeeeee" if active else "#202020","#eeeeee" if active else "#303030",7,8))
-		tabs[i].add_theme_stylebox_override("hover",style("#dddddd" if active else "#303030","#888888",7,8))
-		tabs[i].add_theme_color_override("font_color",Color("#151515" if active else "#dddddd"))
-		tabs[i].add_theme_color_override("font_hover_color",Color("#151515" if active else "#ffffff"))
-		tabs[i].add_theme_color_override("font_focus_color",Color("#151515" if active else "#dddddd"))
+		tabs[i].theme_type_variation=&"DvorPrimary" if active else &""
 	category.clear()
 	var categories: Array=["Все","Тяга","Жим","Статика и трюки"] if page==ACHIEVEMENTS else GROUP_NAMES
 	for title in categories:
@@ -573,7 +567,7 @@ func load_caption(ex: int,kg: float,grip_id: int,include_grip: bool=true) -> Str
 func stat(parent: Node,title: String,value: String,subtitle: String="") -> void:
 	var v:=card(parent)
 	text_label(v,title,13,MUTED)
-	text_label(v,value,26)
+	text_label(v,value,32)
 	if not subtitle.is_empty():
 		text_label(v,subtitle,12,MUTED)
 
@@ -590,21 +584,23 @@ func render_overview() -> void:
 	list.add_child(cols)
 	var left:=stack(cols,8)
 	var right:=stack(cols,8)
-	text_label(left,"Ближайшие цели",20)
+	text_label(left,"Ближайшие цели",22)
 	var upcoming: Array=next_goals(goals,3)
 	for entry in upcoming:
 		goal_card(left,entry,false)
 	if upcoming.is_empty():
 		text_label(left,"Все доступные цели выполнены.",16,MUTED)
 	action(left,"Все достижения",select_page.bind(ACHIEVEMENTS))
-	text_label(right,"Личные рекорды",20)
+	text_label(right,"Личные рекорды",22)
 	var count: int=0
 	for ex in MAIN_EXERCISES:
 		if by_ex.has(ex) and count<3:
 			record_line(right,ex,featured_row(by_ex[ex],ex))
 			count+=1
 	if count==0:
-		text_label(right,"Здесь появятся твои первые рекорды.",16,MUTED)
+		var intro:=card(right)
+		text_label(intro,"Пока нет рекордов",21)
+		text_label(intro,"Заверши подход. Здесь появятся лучшие результаты по упражнениям.",18,MUTED)
 	action(right,"Все рекорды",select_page.bind(RECORDS))
 	if not history_records.is_empty():
 		var last: Array=history_records[-1]
@@ -615,9 +611,9 @@ func record_line(parent: Node,ex: int,best: Dictionary) -> void:
 	# The entire row is a real focusable button, not only a tiny arrow.
 	var btn:=action(parent,"",open_exercise.bind(ex))
 	btn.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size.y=58
+	btn.custom_minimum_size.y=69
 	btn.tooltip_text=EXERCISES[ex]+" · открыть подробности"
-	btn.add_theme_stylebox_override("normal",style("#181818","#2c2c2c",7,8))
+	btn.add_theme_stylebox_override("normal",style("#1b2b35","#354957",7,8))
 	var line:=HBoxContainer.new()
 	line.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	btn.add_child(line)
@@ -629,7 +625,7 @@ func record_line(parent: Node,ex: int,best: Dictionary) -> void:
 	var left:=stack(line,0)
 	left.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	left.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	var title:=text_label(left,EXERCISES[ex],17)
+	var title:=text_label(left,EXERCISES[ex],19)
 	title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var subtitle: Label
@@ -719,12 +715,12 @@ func pager(total: int,offset: int,callback: Callable) -> void:
 
 func progress_bar(parent: Node,value: float,target: float,done: bool=false) -> void:
 	var progress:=ProgressBar.new()
-	progress.custom_minimum_size.y=5
+	progress.custom_minimum_size.y=9
 	progress.max_value=maxf(1.0,target)
 	progress.value=clampf(value,0.0,progress.max_value)
 	progress.show_percentage=false
-	progress.add_theme_stylebox_override("background",style("#303030","#303030",3,0))
-	progress.add_theme_stylebox_override("fill",style(GOLD if done else "#d7d7d7",GOLD if done else "#d7d7d7",3,0))
+	progress.add_theme_stylebox_override("background",style("#314655","#314655",4,0))
+	progress.add_theme_stylebox_override("fill",style(GOLD if done else "#7ecaff",GOLD if done else "#7ecaff",4,0))
 	parent.add_child(progress)
 
 func reward_names(id: String) -> Array:
@@ -744,7 +740,7 @@ func goal_card(parent: Node,entry: Dictionary,expandable: bool=true) -> void:
 	var line:=HBoxContainer.new()
 	v.add_child(line)
 	var left:=stack(line,2)
-	text_label(left,("✓  " if entry.done else "")+str(entry.title),17,GOLD if entry.done else "#f4f4f4")
+	text_label(left,("✓  " if entry.done else "")+str(entry.title),20,GOLD if entry.done else "#eef5fa")
 	var unit: String="с" if int(entry.ex) in Balance.STATICS or int(entry.ex)==9 else "повт."
 	var current: float=minf(float(entry.best),float(entry.target))
 	var progress_text: String=("%.1f / %.1f с"%[current,float(entry.target)]) if unit=="с" else ("%d / %d повт."%[int(current),int(entry.target)])
@@ -850,11 +846,11 @@ func render_board() -> void:
 		var rank_text: String="%02d"%place if has_record else "—"
 		var rank:=table_cell(line,rank_text,15,48.0,false,MUTED)
 		rank.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		table_cell(line,athlete_name,17,0.0,true,"#ffffff" if mine else ("#e5e5e5" if pinned else "#dedede"))
+		table_cell(line,athlete_name,19,0.0,true,GOLD if mine else ("#92d3ff" if pinned else "#eef5fa"))
 		var result_text: String="Нет рекорда"
 		if has_record:
 			result_text="%.1f кг"%value if body_mass_board or ex==6 else value_caption(ex,value)
-		var result:=table_cell(line,result_text,18,156.0)
+		var result:=table_cell(line,result_text,20,156.0)
 		result.name="RankingValue"
 
 # Compact numeric rows prevent unbounded save growth and reject malformed history.
@@ -914,8 +910,8 @@ class HistoryPlot extends Control:
 		var font: Font = ThemeDB.fallback_font
 		for i in range(5):
 			var y: float = area.position.y+area.size.y*float(i)/4.0
-			draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Color("#353535"),1.0)
-			draw_string(font,Vector2(4,y+4),"%.1f" % lerpf(max_y,min_y,float(i)/4.0),HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#bdbdbd"))
+			draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Color("#354957"),1.0)
+			draw_string(font,Vector2(4,y+4),"%.1f" % lerpf(max_y,min_y,float(i)/4.0),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color(MUTED))
 		draw_string(font,Vector2(area.position.x,area.end.y+21),"%.1f мин" % (min_x/60.0),HORIZONTAL_ALIGNMENT_LEFT,-1,12)
 		draw_string(font,Vector2(maxf(area.end.x-90,area.position.x),area.end.y+21),"%.1f мин" % (max_x/60.0),HORIZONTAL_ALIGNMENT_LEFT,-1,12)
 		for j in range(series.size()):
@@ -949,10 +945,10 @@ func render_history() -> void:
 			count+=1
 		pager(count,history_offset,func(value: int): history_offset=value; render_rows())
 		if count==0:
-			text_label(list,"Новых рекордов пока нет.",18,"#aaaaaa")
+			text_label(list,"Новых рекордов пока нет.",18,MUTED)
 		return
 	if history.is_empty():
-		text_label(list,"История начнёт собираться после тренировки.",18,"#aaaaaa")
+		text_label(list,"История начнёт собираться после тренировки.",18,MUTED)
 		return
 	var columns: Array = []
 	var labels: Array = []
@@ -964,7 +960,7 @@ func render_history() -> void:
 		4: columns=[3]; labels=["Взрывная сила"]
 		5:
 			if ex<0:
-				text_label(list,"Выбери упражнение, чтобы увидеть его мастерство.",18,"#aaaaaa")
+				text_label(list,"Выбери упражнение, чтобы увидеть его мастерство.",18,MUTED)
 				return
 			columns=[16+ex]
 			labels=[EXERCISES[ex]+" · мастерство %"]
@@ -981,4 +977,4 @@ func render_history() -> void:
 		var label_item := text_label(list,"%s: %.2f → %.2f (%+.2f)" % [str(labels[i]),first,latest,latest-first],14)
 		label_item.modulate=plot.colors[i%plot.colors.size()]
 	if history.size()==1:
-		text_label(list,"Пока одна точка. Продолжай тренировку, чтобы увидеть изменения.",14,"#aaaaaa")
+		text_label(list,"Пока одна точка. Продолжай тренировку, чтобы увидеть изменения.",17,MUTED)

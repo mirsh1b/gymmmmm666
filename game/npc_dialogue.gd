@@ -43,6 +43,8 @@ signal dialogue_closed(id: int)
 signal spoken(id: int,line: String)
 var waiting := false
 var choices_panel: VBoxContainer
+var shortcuts: HFlowContainer
+var availability: Label
 var transcript: Label
 var exchanges: Array=[]
 var bench_input: SpinBox
@@ -70,7 +72,8 @@ func make_label(parent: Node,value: String,size: int,color: Color=Color.WHITE) -
 func make_button(parent: Node,value: String,callback: Callable) -> Button:
 	var item := Button.new()
 	item.text=value
-	item.custom_minimum_size.y=36
+	item.custom_minimum_size.y=43
+	item.add_theme_font_size_override("font_size",19)
 	item.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	item.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	item.focus_mode=Control.FOCUS_ALL
@@ -78,6 +81,23 @@ func make_button(parent: Node,value: String,callback: Callable) -> Button:
 	item.pressed.connect(callback)
 	parent.add_child(item)
 	return item
+
+# Jump within the same list. No topic, trade or competition is activated
+# until its original button is pressed, even when navigating by keyboard.
+func action_group(short_title: String, title: String) -> void:
+	var target:=make_label(choices_panel,title,17,Color("#baf36a"))
+	var jump:=make_button(shortcuts,short_title,focus_group.bind(target))
+	jump.add_theme_font_size_override("font_size",17)
+	jump.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	jump.custom_minimum_size.y=38
+
+func focus_group(target: Label) -> void:
+	if waiting or not is_visible_in_tree():
+		return
+	var first:=choices_panel.get_child(target.get_index()+1) as Button
+	if first!=null and not first.disabled:
+		first.grab_focus()
+	action_scroll.scroll_vertical=roundi(target.position.y)
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -93,15 +113,15 @@ func _ready() -> void:
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shell.anchor_left=0.06
 	shell.anchor_right=0.94
-	shell.anchor_top=0.43
+	shell.anchor_top=0.41
 	shell.anchor_bottom=0.98
 	shell.offset_left=0
 	shell.offset_right=0
 	shell.offset_top=0
 	shell.offset_bottom=0
 	var style := StyleBoxFlat.new()
-	style.bg_color=Color("#101010")
-	style.border_color=Color("#505050")
+	style.bg_color=Color("#101b24")
+	style.border_color=Color("#405360")
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(6)
 	style.content_margin_left=22
@@ -117,12 +137,12 @@ func _ready() -> void:
 	var identity := VBoxContainer.new()
 	identity.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	header.add_child(identity)
-	make_label(identity,"РАЗГОВОР ЛИЦОМ К ЛИЦУ",12,Color("#a3a3a3"))
-	heading=make_label(identity,"Спортсмен",27)
-	subtitle=make_label(identity,"",14,Color("#bdbdbd"))
+	make_label(identity,"РАЗГОВОР ЛИЦОМ К ЛИЦУ",17,Color("#baf36a"))
+	heading=make_label(identity,"Спортсмен",30)
+	subtitle=make_label(identity,"",18,Color("#bdd0da"))
 	var close := make_button(header,"Пока [G / Esc]",close_dialogue)
 	close.size_flags_horizontal=Control.SIZE_SHRINK_END
-	close.custom_minimum_size.x=146
+	close.custom_minimum_size.x=183
 	close.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	body.add_child(HSeparator.new())
 	var columns := HBoxContainer.new()
@@ -131,9 +151,9 @@ func _ready() -> void:
 	body.add_child(columns)
 	var reply := VBoxContainer.new()
 	reply.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	reply.size_flags_stretch_ratio=1.65
+	reply.size_flags_stretch_ratio=1.25
 	columns.add_child(reply)
-	make_label(reply,"ДИАЛОГ",12,Color("#a3a3a3"))
+	make_label(reply,"ДИАЛОГ",17,Color("#baf36a"))
 	scroll=ScrollContainer.new()
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -141,15 +161,16 @@ func _ready() -> void:
 	var conversation:=VBoxContainer.new()
 	conversation.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	scroll.add_child(conversation)
-	transcript=make_label(conversation,"",13,Color("#aaaaaa"))
+	transcript=make_label(conversation,"",18,Color("#adc3d0"))
 	transcript.hide()
-	response=make_label(conversation,"",17,Color("#eeeeee"))
+	response=make_label(conversation,"",22,Color("#edf3f7"))
 	response.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	columns.add_child(VSeparator.new())
 	var actions := VBoxContainer.new()
 	actions.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	columns.add_child(actions)
-	make_label(actions,"ДЕЙСТВИЯ",12,Color("#a3a3a3"))
+	shortcuts=HFlowContainer.new()
+	actions.add_child(shortcuts)
 	action_scroll=ScrollContainer.new()
 	action_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	action_scroll.follow_focus=true
@@ -160,30 +181,33 @@ func _ready() -> void:
 	choices.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	choices.add_theme_constant_override("separation",6)
 	action_scroll.add_child(choices)
+	action_group("Темы","ТЕМЫ РАЗГОВОРА")
 	for topic in TOPICS:
 		make_button(choices,str(topic[1]),ask.bind(str(topic[0])))
 	choices.add_child(HSeparator.new())
-	make_label(choices,"ПОРУЧЕНИЯ",12,Color("#a3a3a3"))
+	action_group("Поручения","ПОРУЧЕНИЯ")
 	make_button(choices,"Попросить спортивное поручение",func(): contract_requested.emit(target_id))
 	make_button(choices,"Отказаться от поручения",func(): contract_cancel_requested.emit(target_id))
 	choices.add_child(HSeparator.new())
-	make_label(choices,"БАНДЫ / РАЙОН",12,Color("#a3a3a3"))
+	action_group("Район","БАНДЫ / РАЙОН")
 	make_button(choices,"Банды, ранги и территории",ask.bind("gangs"))
 	for item in [["gang_join","Вступить в банду"],["gang_leave","Покинуть банду"],["gang_lead","Претендовать на лидерство"],["gang_train","Собрать командную тренировку"],["gang_contest","Назначить территориальную встречу"]]:
 		make_button(choices,str(item[1]),emit_gang.bind(str(item[0])))
-	make_label(choices,"ОБЩАЯ КАЗНА",12,Color("#a3a3a3"))
+	make_label(choices,"ОБЩАЯ КАЗНА",17,Color("#baf36a"))
 	make_button(choices,"Посмотреть баланс и операции",func(): gang_treasury_requested.emit(target_id,"view"))
 	make_button(choices,"Поддержка следующего боя · 80 ₽",func(): gang_treasury_requested.emit(target_id,"support"))
+	choices.add_child(HSeparator.new())
+	action_group("Вместе","СОВМЕСТНАЯ ТРЕНИРОВКА")
 	make_button(choices,"Смотреть тренировку [V]",func(): watch_requested.emit(target_id))
 	make_button(choices,"Совместный подход · подтягивания",func(): shared_requested.emit(target_id,0,0.0))
 	make_button(choices,"Совместный подход · передний вис",func(): shared_requested.emit(target_id,4,0.0))
 	choices.add_child(HSeparator.new())
-	make_label(choices,"СОРЕВНОВАНИЯ",12,Color("#a3a3a3"))
+	action_group("Дуэли","СОРЕВНОВАНИЯ")
 	make_button(choices,"Подтягивания",func(): duel_requested.emit(target_id,0,0.0))
 	make_button(choices,"Передний вис",func(): duel_requested.emit(target_id,4,0.0))
 	var bench_row := HBoxContainer.new()
 	choices.add_child(bench_row)
-	var bench_caption := make_label(bench_row,"Вес жима, кг",14)
+	var bench_caption := make_label(bench_row,"Вес жима, кг",19)
 	bench_caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	bench_caption.autowrap_mode=TextServer.AUTOWRAP_OFF
 	bench_caption.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -197,7 +221,7 @@ func _ready() -> void:
 	make_button(choices,"Жим на повторы",func(): duel_requested.emit(target_id,6,bench_input.value))
 	make_button(choices,"Совместный подход · жим",func(): shared_requested.emit(target_id,6,bench_input.value))
 	body.add_child(HSeparator.new())
-	make_label(body,"Собеседник остановился. Остальные жители продолжают свои дела.",12,Color("#999999"))
+	availability=make_label(body,"",17,Color("#adc3d0"))
 	hide()
 	UI.attach(self,close)
 
@@ -215,6 +239,8 @@ func open_for(id: int,provider: Callable,own_records: Dictionary,awaiting: bool=
 	action_scroll.scroll_vertical=0
 	waiting=awaiting
 	choices_panel.visible=not waiting
+	shortcuts.visible=not waiting
+	availability.text="Ждём собеседника. Остальные жители продолжают свои дела." if waiting else "Собеседник остановился. Остальные жители продолжают свои дела."
 	show()
 	if waiting:
 		var data: Dictionary=source.call()
@@ -229,6 +255,8 @@ func confirm_ready() -> void:
 		return
 	waiting=false
 	choices_panel.show()
+	shortcuts.show()
+	availability.text="Собеседник остановился. Остальные жители продолжают свои дела."
 	ask("hello")
 
 func close_dialogue() -> void:
