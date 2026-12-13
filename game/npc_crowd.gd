@@ -53,6 +53,9 @@ func roster_path() -> String:
 const SPAWNS = [Vector3(-1.6,0,5.4),Vector3(1.8,0,5.5),Vector3(4.0,0,-4.4),Vector3(-4.4,0,-4.4),Vector3(0,0,-4.1)]
 const FLOOR = [Vector3(-2.2,0,2.8),Vector3(1.2,0,3.0),Vector3(5.5,0,2.1),Vector3(-2.1,0,-4.0),Vector3(1.2,0,-4.0)]
 var profiles: Array = []
+# Only the host's private, migrated copy can use the local presentation path.
+# External/network callers always pass through render_roster's full validation.
+var _checked_local_profiles: Array = []
 var agents: Array = []
 var actors: Array = []
 var owner_game: Node
@@ -208,6 +211,7 @@ func become_authority(saved: Array, checkpoint: Array = []) -> void:
 	guest_duel.clear()
 	duel_pending=0.0
 	var has_saved: bool = valid_profiles(saved,true)
+	_checked_local_profiles=[]
 	profiles = saved.duplicate(true) if has_saved else Train.create_roster()
 	var saved_count: int = profiles.size() if has_saved else 0
 	if profiles.size()==5:
@@ -236,7 +240,7 @@ func become_authority(saved: Array, checkpoint: Array = []) -> void:
 	traffic.fill(Vector3.ZERO)
 	traffic_clock=0.0
 	notice_clock=0.0
-	if valid_profiles(saved,true) and checkpoint.size()==saved.size():
+	if has_saved and checkpoint.size()==saved.size():
 		restore_checkpoint(checkpoint)
 	authority = true
 	network_clock = 1.0
@@ -1156,9 +1160,14 @@ func pedestrian_clear(i: int,from: Vector3,to: Vector3) -> bool:
 		if j==i:
 			continue
 		var other: Dictionary=agents[j]
-		if bool(other.get("away",false)) or absf(Vector3(other.pos).y-from.y)>0.8:
+		if bool(other.get("away",false)):
 			continue
 		var p: Vector3=other.pos
+		# The exact rule requires the destination to be inside GAP. Reject
+		# distant residents before computing both distances. Leave a margin
+		# for conversion to Vector2 real_t at the contact boundary.
+		if absf(to.x-p.x)>GAP+0.001 or absf(to.z-p.z)>GAP+0.001 or absf(p.y-from.y)>0.8:
+			continue
 		if CharacterCollision.should_block_approach(Vector2(from.x-p.x,from.z-p.z).length_squared(),Vector2(to.x-p.x,to.z-p.z).length_squared(),GAP):
 			return false
 	for point in human_points.values():
@@ -2076,6 +2085,22 @@ func visual_gait_intent(state: Array,a: Dictionary) -> float:
 func render_roster(ps: Array, states: Array, checkpoint: Array = [], refresh_metadata: bool = true, sample_ms: int=-1, stream_epoch: int=-1, pose_frames: Array=[]) -> void:
 	if not valid_profiles(ps) or states.size()!=COUNT:
 		return
+	_present_roster(ps, states, checkpoint, refresh_metadata, sample_ms, stream_epoch, pose_frames)
+
+func _render_local_roster(refresh_metadata: bool) -> void:
+	if not authority or profiles.size()!=COUNT or agents.size()!=COUNT:
+		return
+	# Never trust an incoming roster by a caller-supplied flag. Recheck on
+	# ownership/array change, after an invalid result, and on every existing
+	# metadata refresh. No snapshot, pose or training value is cached.
+	if refresh_metadata or not is_same(_checked_local_profiles,profiles):
+		if not valid_profiles(profiles):
+			_checked_local_profiles=[]
+			return
+		_checked_local_profiles=profiles
+	_present_roster(profiles, snapshots(), [], refresh_metadata, -1, -1, [])
+
+func _present_roster(ps: Array, states: Array, checkpoint: Array, refresh_metadata: bool, sample_ms: int, stream_epoch: int, pose_frames: Array) -> void:
 	# Resolve shared scene state once per render pass, not once per resident.
 	var arena_available: bool=is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena)
 	var player_available: bool=is_instance_valid(owner_game) and is_instance_valid(owner_game.athlete)
@@ -2588,7 +2613,7 @@ func step(dt: float, humans: Array) -> void:
 	var refresh_metadata := render_metadata_clock>=0.25
 	if refresh_metadata:
 		render_metadata_clock=fposmod(render_metadata_clock,0.25)
-	render_roster(profiles,snapshots(),[],refresh_metadata)
+	_render_local_roster(refresh_metadata)
 	network_clock+=dt
 	save_clock+=dt
 	if online:
