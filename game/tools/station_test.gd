@@ -281,6 +281,7 @@ func _run() -> void:
 	check(g.record_book.visible,"Detailed and competition views render")
 	g.record_book.hide()
 	check_hang_entry(g)
+	check_transfer_prompt(g)
 	g.queue_free()
 	await process_frame
 	if failures == 0:
@@ -322,4 +323,48 @@ func check_hang_entry(g: Game) -> void:
 	g.effort_touch = true
 	g._physics_process(dt)
 	check(g.active, "Releasing and pressing again starts a fresh hang")
+	g.effort_touch = false
+
+
+# Keep all other prerequisites satisfied to exercise the exact Shift power gate.
+func check_transfer_prompt(g: Game) -> void:
+	g.exercise = 2
+	g.station = 0
+	g.mounted = true
+	g.mount_blend = 1.0
+	g.mass = 0.0
+	g.grip_strength = 180.0
+	g.strength.fill(200.0)
+	var threshold := Balance.muscle_up_min_power(g.exercise)
+	var cue := "SHIFT — ПЕРЕХОД!"
+	for points: float in [32.0, threshold - 0.01, threshold, 64.0]:
+		g.reset_set()
+		g.fatigue.fill(0.0)
+		g.grip_fatigue = 0.0
+		g.power_fatigue = 20.0
+		g.explosive_power = points
+		g.active = true
+		g.height = 0.5
+		g.velocity = 0.9
+		g.previous_control = false
+		g.effort_touch = false
+		g.refresh_readiness()
+		check(g.readiness_timing.text != cue, "No transition without an active pull")
+		g.effort_touch = true
+		g.velocity = Balance.muscle_up_min_speed(g.exercise) - 0.01
+		g.refresh_readiness()
+		check(g.readiness_timing.text != cue, "No transition below the speed threshold")
+		g.velocity = 0.9
+		g.refresh_readiness()
+		var available := points >= threshold
+		check((g.readiness_timing.text == cue) == available, "Shift follows raw power: %s" % points)
+		check((g.readiness_meter.theme_type_variation == &"DvorFatigue") != available, "Warn on unmet raw power gate")
+		if points == threshold - 0.01:
+			check(g.readiness_timing.text.contains(Game.power_text(points)) and Game.power_text(points) != Game.power_text(threshold), "Never round an unmet threshold up")
+		g.dynamic_step(1.0 / 60.0, true, true)
+		g.refresh_hud()
+		check(g.readiness_meter.visible == available, "No green readiness meter after failure")
+		check((g.finish_attempt.theme_type_variation == &"DvorPrimary") == g.failed, "Primary action follows attempt state")
+		check(g.transitioned == available and g.failed != available, "Prompt agrees with the actual transfer: %s" % points)
+		check(g.readiness_timing.text != cue, "No stale Shift in press or failure state")
 	g.effort_touch = false

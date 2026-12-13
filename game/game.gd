@@ -233,6 +233,7 @@ var readiness_toggle: Button
 var readiness_expanded := false
 var floor_button: Button
 var effort_button: Button
+var finish_attempt: Button
 var station_button: Button
 var station_open_for_training := false
 var preparation_finish: Button
@@ -1501,9 +1502,14 @@ func _physics_process(delta: float) -> void:
 			athlete.set_muscle_power(explosive_power)
 			athlete.pose(pose_ex, pose_height, sway, form, mass, growth, grip, bench_failed, blend, delta,exercise,visual_strength_ratio())
 	hud_timer += delta
-	if hud_timer >= 0.1:
+	var transfer_active := mounted and active and exercise in Balance.MUSCLE_UPS and is_instance_valid(readiness_timing)
+	if hud_timer >= 0.1 or (transfer_active and failed and readiness_title.visible):
 		hud_timer = 0.0
 		refresh_hud()
+	elif transfer_active and not failed:
+		# The narrowest transfer window can pass between two 10 Hz HUD ticks.
+		refresh_transfer_timing(effort)
+		status.text = message
 
 # A broader crossover window is forgiving; the strict one-arm transfer is exacting.
 func muscle_up_window() -> Vector2:
@@ -1511,6 +1517,20 @@ func muscle_up_window() -> Vector2:
 
 func muscle_up_min_speed() -> float:
 	return Balance.muscle_up_min_speed(exercise)
+
+# One source of truth for the Shift prompt and the actual transfer.
+# This is the original order of rejection, including the unadjusted power gate.
+func transfer_blocker(effort: bool) -> String:
+	var window := muscle_up_window()
+	if height < window.x:
+		return "Слишком рано: грудь упёрлась в перекладину."
+	if height > window.y or velocity < muscle_up_min_speed():
+		return "Опоздал с переходом."
+	if not effort:
+		return "Переход без тяги: потеря высоты."
+	if explosive_power < Balance.muscle_up_min_power(exercise):
+		return "Не хватает взрывной силы. Тренируй быстрые подтягивания и выходы."
+	return ""
 
 # Descend from standing, then drive through the full range. Partial attempts
 # spend energy but never credit a repetition; no bench failure path.
@@ -1609,17 +1629,9 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 			return
 	var window: Vector2 = muscle_up_window()
 	if exercise in Balance.MUSCLE_UPS and not transitioned and tap:
-		if height < window.x:
-			fail("Слишком рано: грудь упёрлась в перекладину.")
-			return
-		if height > window.y or velocity < muscle_up_min_speed():
-			fail("Опоздал с переходом.")
-			return
-		if not effort:
-			fail("Переход без тяги: потеря высоты.")
-			return
-		if explosive_power < Balance.muscle_up_min_power(exercise):
-			fail("Не хватает взрывной силы. Тренируй быстрые подтягивания и выходы.")
+		var blocker := transfer_blocker(effort)
+		if not blocker.is_empty():
+			fail(blocker)
 			return
 		transitioned = true
 		w = weights()
@@ -1668,7 +1680,7 @@ func dynamic_step(dt: float, effort: bool, tap: bool) -> void:
 		sway = clampf(sway + dt * (0.12 + strain * 0.60 + maxf(velocity - 1.6, 0.0) * 0.10) * (1.0 - 0.20 * skill_ratio()), 0.0, 1.0)
 		consume(dt, w, (1.0 + (mass / 150.0 if exercise == 6 else mass / 65.0)) * (1.0 + sway * 0.40), true)
 		if exercise in Balance.MUSCLE_UPS and not transitioned and height >= window.x:
-			message = "Перекладина у груди — переход!"
+			message = "Перекладина у груди."
 		if height >= 1.0:
 			height = 1.0
 			last_ascent_time = ascent_time
@@ -2599,20 +2611,58 @@ func readiness_rows() -> Array:
 			tired = minf(100.0,tired+5.0)
 		var fresh_grip: float = grip_strength * (0.9625 if exercise in [7,8] else 1.0)
 		result.append({"name":"Хват","now":grip_strength*(1.0-tired*0.0075),"fresh":fresh_grip,"target":load*1.10,"tip":"Обычный вис и подтягивания"})
-	if exercise in [7,8] or exercise in Balance.MUSCLE_UPS:
-		var goal_power: float
+	if exercise in Balance.MUSCLE_UPS:
+		# Fatigue affects pulling speed, but resting cannot unlock this raw threshold.
+		result.append({"name":"Взрывная сила","now":explosive_power,"fresh":explosive_power,
+			"target":Balance.muscle_up_min_power(exercise),"tip":"Для выхода: взрывные подтягивания и дожим","threshold":true})
+	elif exercise in [7,8]:
 		var tip: String = "Взрывные подтягивания и быстрые отжимания"
-		if exercise in Balance.MUSCLE_UPS:
-			goal_power = Balance.muscle_up_min_power(exercise)
-			tip = "Для выхода: взрывные подтягивания и дожим"
-		else:
-			# Convert the same power_factor() used by trick_step into effective points.
-			var minimum: float = 0.82 if exercise == 7 else 1.02
-			goal_power = WorkoutPerformance.BASE_POWER * pow(minimum * 1.10, 1.0 / WorkoutPerformance.POWER_EXPONENT)
+		# Convert the same power_factor() used by trick_step into effective points.
+		var minimum: float = 0.82 if exercise == 7 else 1.02
+		var goal_power := WorkoutPerformance.BASE_POWER * pow(minimum * 1.10, 1.0 / WorkoutPerformance.POWER_EXPONENT)
 		var effective: float = WorkoutPerformance.BASE_POWER * pow(WorkoutPerformance.power_factor(explosive_power, local_power_fatigue(w)), 1.0 / WorkoutPerformance.POWER_EXPONENT)
 		var fresh_power: float = WorkoutPerformance.BASE_POWER * pow(WorkoutPerformance.power_factor(explosive_power, 0.0), 1.0 / WorkoutPerformance.POWER_EXPONENT)
 		result.append({"name":"Взрывная сила","now":effective,"fresh":fresh_power,"target":goal_power,"tip":tip})
 	return result
+
+# Truncate rather than round up across a progression threshold.
+static func power_text(points: float) -> String:
+	return ("%.2f" % (floorf(points * 100.0) / 100.0)).replace(".", ",")
+
+func refresh_transfer_timing(effort: bool) -> void:
+	var window := muscle_up_window()
+	var required := Balance.muscle_up_min_power(exercise)
+	var low_power := explosive_power < required
+	var color := Color.WHITE
+	var cue: String
+	var progress := clampf(height / window.x * 100.0, 0.0, 100.0)
+	if failed:
+		cue = "Отказ · заверши подход"
+		color = Color("#ffaaa1")
+	elif transitioned or reached_top:
+		cue = "Плавно опускайся" if reached_top or not effort else "Дожим · держи пробел"
+		progress = height * 100.0
+	elif low_power:
+		cue = "Взрывная сила: %s из %s" % [power_text(explosive_power), power_text(required)]
+		color = Color("#ffbd87")
+	elif exercise == 18 and kip_charge < 1.0 and height <= 0.0:
+		cue = "Раскачка: %d%% · держи пробел" % floori(kip_charge * 100.0)
+		progress = kip_charge * 100.0
+	elif active and not dismounting and mount_blend >= 1.0 and transfer_blocker(effort).is_empty():
+		cue = "Отпусти Shift и нажми снова" if previous_control else "SHIFT — ПЕРЕХОД!"
+		color = Color("#baf36a")
+	elif active and not effort and height > 0.0:
+		cue = "Нет тяги · держи пробел"
+	elif active and height > window.y:
+		cue = "Окно перехода закрыто"
+	elif active and height >= window.x and velocity < muscle_up_min_speed():
+		cue = "Не хватает скорости тяги"
+	else:
+		cue = "Тяга: %d%% · переход %d–%d%%" % [floori(height * 100.0), roundi(window.x * 100.0), roundi(window.y * 100.0)]
+	readiness_timing.text = cue
+	readiness_timing.modulate = color
+	readiness_timing_bar.visible = not failed and not low_power
+	readiness_timing_bar.value = progress
 
 func refresh_readiness() -> void:
 	readiness_panel.visible = mounted and death_time <= 0.0 and not wardrobe_open
@@ -2621,6 +2671,12 @@ func refresh_readiness() -> void:
 	if not readiness_panel.visible:
 		return
 	var compact: bool=mounted and active
+	var show_score := not (failed and exercise in Balance.MUSCLE_UPS)
+	readiness_title.visible = show_score
+	readiness_summary.visible = show_score
+	readiness_meter.visible = show_score
+	var power_shortfall := exercise in Balance.MUSCLE_UPS and explosive_power < Balance.muscle_up_min_power(exercise)
+	readiness_meter.theme_type_variation = &"DvorFatigue" if power_shortfall else &""
 	readiness_tip.visible=not compact
 	readiness_toggle.visible=not compact
 	readiness_details.visible=readiness_expanded and not compact
@@ -2650,7 +2706,10 @@ func refresh_readiness() -> void:
 			extra = " · отдых"
 		if compact:
 			continue
-		line.text = "%s: %.1f / %.1f%s" % [str(row["name"]),current,target,extra]
+		if row.get("threshold", false):
+			line.text = "%s: %s / %s · порог" % [row.name, power_text(current), power_text(target)]
+		else:
+			line.text = "%s: %.1f / %.1f%s" % [str(row["name"]),current,target,extra]
 		line.modulate = Color("#82d6a0") if current >= target else (Color("#f0cf88") if fresh >= target else Color("#ffaaa1"))
 	readiness_meter.value = clampf(score*100.0,0.0,100.0)
 	readiness_title.text = "ГОТОВНОСТЬ"
@@ -2665,6 +2724,7 @@ func refresh_readiness() -> void:
 		readiness_tip.text += " Длительность виса зависит от выносливости хвата."
 	readiness_timing.visible = exercise in [7,8,21] or exercise in Balance.STATICS or exercise in Balance.MUSCLE_UPS
 	readiness_timing_bar.visible = readiness_timing.visible
+	readiness_timing.modulate = Color.WHITE
 	if exercise in [7,8]:
 		if trick_phase == 0:
 			readiness_timing.text = "Разгон: %d / 72%% · %s" % [floori(trick_power*100.0),"Shift — отпускание" if trick_power >= 0.72 else "держи пробел"]
@@ -2677,17 +2737,7 @@ func refresh_readiness() -> void:
 			readiness_timing.text = "Трюк выполнен!"
 			readiness_timing_bar.value = 100.0
 	elif exercise in Balance.MUSCLE_UPS:
-		var window: Vector2 = muscle_up_window()
-		if exercise == 18 and kip_charge < 1.0 and height <= 0.0:
-			readiness_timing.text = "Раскачка: %d%% · держи пробел" % floori(kip_charge*100.0)
-			readiness_timing_bar.value = kip_charge*100.0
-		elif transitioned:
-			readiness_timing.text = "Дожим / плавное опускание"
-			readiness_timing_bar.value = height*100.0
-		else:
-			var ready: bool = height >= window.x and height <= window.y and velocity >= muscle_up_min_speed()
-			readiness_timing.text = "SHIFT — ПЕРЕХОД!" if ready else "Тяга: %d%% · переход %d–%d%%" % [floori(height*100.0),roundi(window.x*100.0),roundi(window.y*100.0)]
-			readiness_timing_bar.value = clampf(height/window.x*100.0,0.0,100.0)
+		refresh_transfer_timing(Input.is_physical_key_pressed(KEY_SPACE) or effort_touch)
 	elif exercise == 21:
 		readiness_timing.text = "Горизонталь: %d%% · тяга %d%%" % [floori(form*100.0),floori(height*100.0)]
 		readiness_timing_bar.value = form*100.0
@@ -2961,7 +3011,7 @@ func build_hud() -> void:
 	label(readiness_details,"Сейчас / ориентир · + сколько качать",15)
 	for i in range(8):
 		readiness_lines.append(label(readiness_details,"",15))
-	label(readiness_details,"Оценка на одну попытку с запасом, не обязательное условие.",14)
+	label(readiness_details,"Ориентиры даны с запасом. Строки с пометкой «порог» обязательны.",14)
 	readiness_details.hide()
 	readiness_timing = label(readiness,"",17)
 	readiness_timing_bar = ProgressBar.new()
@@ -3012,7 +3062,7 @@ func build_hud() -> void:
 	c.button_up.connect(func(): control_touch = false)
 	active_set_actions=HBoxContainer.new()
 	bottom.add_child(active_set_actions)
-	hud_action(active_set_actions, "Завершить подход", func(): finish_set(); refresh_hud())
+	finish_attempt = hud_action(active_set_actions, "Завершить подход", func(): finish_set(); refresh_hud())
 	hud_action(active_set_actions, "Слезть [E]", func(): toggle_mount(); refresh_hud())
 	active_set_actions.hide()
 	# Social controls sit beneath the nearby athlete, away from training
@@ -3267,7 +3317,7 @@ func open_character_menu() -> void:
 	character_stats[1].text="%.1f кг" % body_mass()
 	character_stats[2].text="%.1f" % grip_strength
 	character_stats[3].text="%.1f" % grip_endurance
-	character_stats[4].text="%.1f" % explosive_power
+	character_stats[4].text=power_text(explosive_power)
 	for i in range(MUSCLES.size()):
 		character_strength[i].text="%.1f" % float(strength[i])
 		character_endurance[i].text="%.1f" % float(endurance[i])
@@ -3828,7 +3878,7 @@ func refresh_hud() -> void:
 	var record := float(records.get(record_key(), 0.0))
 	training_header.visible=mounted
 	if mounted:
-		output_state.text="ПОДХОД" if active else "ПОДГОТОВКА"
+		output_state.text="ОТКАЗ" if failed else ("ПОДХОД" if active else "ПОДГОТОВКА")
 		movement_name.text=NAMES[exercise]
 		var timed:=exercise in Balance.STATICS or exercise==9
 		counter.text="%.1f с" % hold_time if timed else "%d повт." % reps
@@ -3848,7 +3898,7 @@ func refresh_hud() -> void:
 		else:
 			talk_button.visible=false
 	recovery_label.text = ("Контроль: %.1f с до готовности" % control_cooldown if control_cooldown > 0.0 else "Контроль готов · гаси раскачку в нужный момент") if mounted else ("Усталость: %.0f%% · отдых ещё %.0f с" % [max_fatigue(), ceilf(max_fatigue() / REST_RECOVERY)] if resting else "Усталость: %.0f%% · пассивное восстановление" % max_fatigue())
-	performance_label.text = "Хват: %.1f / выносливость %.1f\nВзрывная сила: %.1f" % [grip_strength, grip_endurance, explosive_power]
+	performance_label.text = "Хват: %.1f / выносливость %.1f\nВзрывная сила: %s" % [grip_strength, grip_endurance, power_text(explosive_power)]
 	fatigue_strip.visible=mounted
 	if mounted:
 		var using_grip:=uses_grip()
@@ -3874,7 +3924,19 @@ func refresh_hud() -> void:
 	hint.text = HINTS[exercise] if mounted else ""
 	hint.visible = mounted
 	recovery_label.visible = mounted or resting or max_fatigue() >= 1.0
+	if mounted and exercise in Balance.MUSCLE_UPS:
+		recovery_label.visible = false
+		if failed:
+			# fail() already explains why the attempt ended and how to recover.
+			hint.hide()
+		elif explosive_power < Balance.muscle_up_min_power(exercise):
+			hint.text = "Для перехода тренируй взрывную силу быстрыми подтягиваниями."
+		elif active:
+			hint.text = "Дожми вверх и плавно опустись." if transitioned else "Держи пробел и следи за подсказкой справа."
 	var hanging := mounted and exercise == 9
+	var finish_primary := mounted and active and failed
+	effort_button.theme_type_variation = &"" if finish_primary else &"DvorPrimary"
+	finish_attempt.theme_type_variation = &"DvorPrimary" if finish_primary else &""
 	effort_button.text = "Начать вис [Пробел]" if hanging and not active else "Усилие [Пробел]"
 	if hanging:
 		# A dead hang has no swing correction. Explain what actually starts the timer.
