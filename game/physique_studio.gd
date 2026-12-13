@@ -159,6 +159,7 @@ func _ready() -> void:
 		var name_label:=caption(heading,str(group_name),13)
 		name_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var value_label:=caption(heading,"0.0%",13)
+		value_label.autowrap_mode=TextServer.AUTOWRAP_OFF
 		development_labels.append(value_label)
 		var bar:=ProgressBar.new()
 		bar.max_value=TrainingBalance.MAX_GROWTH
@@ -201,7 +202,9 @@ func _ready() -> void:
 	visibility_changed.connect(func(): set_process(is_visible_in_tree()))
 	hide()
 	set_process(false)
-	UI.attach(self,tabs)
+	var tab_bar:=tabs.get_tab_bar()
+	tab_bar.focus_mode=Control.FOCUS_ALL
+	UI.attach(self,tab_bar)
 
 func open_studio(game) -> void:
 	if visible:
