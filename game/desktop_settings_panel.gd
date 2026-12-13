@@ -4,6 +4,7 @@ signal changed(values: Dictionary)
 var values: Dictionary={}
 var fields: Dictionary={}
 var volume: HSlider
+var volume_caption: Label
 var note: Label
 func _ready() -> void:
 	add_to_group("desktop_settings_panels")
@@ -18,24 +19,26 @@ func _ready() -> void:
 	add_option("Размер текста HUD","hud_text",["115% · стандарт","100% · компактный","130% · крупный"])
 	var row:=HBoxContainer.new()
 	add_child(row)
-	var title:=Label.new()
-	title.text="Общая громкость"
-	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	row.add_child(title)
+	volume_caption=Label.new()
+	volume_caption.add_theme_font_size_override("font_size",20)
+	volume_caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	row.add_child(volume_caption)
 	volume=HSlider.new()
 	volume.min_value=0
 	volume.max_value=100
 	volume.step=1
-	volume.custom_minimum_size=Vector2(210,30)
+	volume.custom_minimum_size=Vector2(335,40)
 	row.add_child(volume)
 	volume.value_changed.connect(func(value: float): change(int(value),"volume"))
 	note=Label.new()
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	note.add_theme_font_size_override("font_size",12)
+	note.add_theme_font_size_override("font_size",17)
+	note.add_theme_color_override("font_color",Color("#bbd0dc"))
 	add_child(note)
 	var reset:=Button.new()
 	reset.text="Сбросить параметры ПК"
-	reset.custom_minimum_size.y=34
+	reset.custom_minimum_size.y=44
+	reset.add_theme_font_size_override("font_size",18)
 	reset.pressed.connect(reset_settings)
 	add_child(reset)
 	refresh()
@@ -44,13 +47,15 @@ func add_option(title: String,key: String,items: Array) -> void:
 	add_child(row)
 	var caption:=Label.new()
 	caption.text=title
+	caption.add_theme_font_size_override("font_size",20)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	row.add_child(caption)
 	var choice:=OptionButton.new()
 	choice.fit_to_longest_item=false
+	choice.add_theme_font_size_override("font_size",19)
 	choice.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	choice.custom_minimum_size=Vector2(210,34)
+	choice.custom_minimum_size=Vector2(335,44)
 	for item in items:
 		choice.add_item(str(item))
 	row.add_child(choice)
@@ -61,6 +66,7 @@ func refresh() -> void:
 	for key in fields:
 		(fields[key] as OptionButton).select(int(values[key]))
 	volume.set_value_no_signal(float(values.volume))
+	volume_caption.text="Общая громкость   %d%%" % int(values.volume)
 	sync_resolution_control()
 	note.text=display_note()
 
@@ -89,6 +95,7 @@ func change(value: int,key: String) -> void:
 	values=PC.clean(values)
 	PC.apply_values(values,key in ["window","resolution"])
 	var err:=PC.save_values(values)
+	volume_caption.text="Общая громкость   %d%%" % int(values.volume)
 	sync_resolution_control()
 	note.text=display_note() if err==OK else "Применено, но файл настроек не записан."
 	changed.emit(values.duplicate())

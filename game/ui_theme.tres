@@ -1,4 +1,4 @@
-[gd_resource type="Theme" load_steps=22 format=3]
+[gd_resource type="Theme" load_steps=24 format=3]
 
 [sub_resource type="StyleBoxFlat" id="normal"]
 bg_color = Color(0.1373, 0.1882, 0.2314, 1)
@@ -291,6 +291,28 @@ corner_radius_top_right = 3
 corner_radius_bottom_right = 3
 corner_radius_bottom_left = 3
 
+[sub_resource type="StyleBoxFlat" id="slider_track"]
+bg_color = Color(0.2392, 0.3216, 0.3804, 1)
+content_margin_top = 4.0
+content_margin_bottom = 4.0
+content_margin_left = 4.0
+content_margin_right = 4.0
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
+[sub_resource type="StyleBoxFlat" id="slider_fill"]
+bg_color = Color(0.7294, 0.9529, 0.4157, 1)
+content_margin_top = 4.0
+content_margin_bottom = 4.0
+content_margin_left = 4.0
+content_margin_right = 4.0
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
 [resource]
 default_font_size = 16
 Button/styles/normal = SubResource("normal")
@@ -371,12 +393,12 @@ TabBar/colors/font_disabled_color = Color(0.5843, 0.6627, 0.7098, 1)
 TabContainer/styles/panel = SubResource("panel")
 ProgressBar/styles/background = SubResource("track")
 ProgressBar/styles/fill = SubResource("fill")
-HSlider/styles/slider = SubResource("track")
-HSlider/styles/grabber_area = SubResource("fill")
-HSlider/styles/grabber_area_highlight = SubResource("fill")
-VSlider/styles/slider = SubResource("track")
-VSlider/styles/grabber_area = SubResource("fill")
-VSlider/styles/grabber_area_highlight = SubResource("fill")
+HSlider/styles/slider = SubResource("slider_track")
+HSlider/styles/grabber_area = SubResource("slider_fill")
+HSlider/styles/grabber_area_highlight = SubResource("slider_fill")
+VSlider/styles/slider = SubResource("slider_track")
+VSlider/styles/grabber_area = SubResource("slider_fill")
+VSlider/styles/grabber_area_highlight = SubResource("slider_fill")
 HScrollBar/styles/scroll = SubResource("scroll_track")
 HScrollBar/styles/grabber = SubResource("scroll_knob")
 HScrollBar/styles/grabber_highlight = SubResource("scroll_hover")

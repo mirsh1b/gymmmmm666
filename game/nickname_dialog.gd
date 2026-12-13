@@ -29,44 +29,51 @@ func _ready() -> void:
 	panel=PanelContainer.new()
 	center.add_child(panel)
 	var style:=StyleBoxFlat.new()
-	style.bg_color=Color("#151719")
-	style.border_color=Color("#51565b")
+	style.bg_color=Color("#101b24")
+	style.border_color=Color("#405360")
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(10)
 	for side in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]:
-		style.set_content_margin(side,18)
+		style.set_content_margin(side,24)
 	panel.add_theme_stylebox_override("panel",style)
 	var body:=VBoxContainer.new()
-	body.add_theme_constant_override("separation",10)
+	body.add_theme_constant_override("separation",14)
 	panel.add_child(body)
 	title_label=Label.new()
-	title_label.add_theme_font_size_override("font_size",22)
+	title_label.add_theme_font_size_override("font_size",29)
+	title_label.add_theme_color_override("font_color",Color("#baf36a"))
 	title_label.text="НОВЫЙ СПОРТСМЕН"
 	body.add_child(title_label)
 	var description:=Label.new()
 	description.text="Ник будет виден в кооперативе и карточке персонажа."
+	description.add_theme_font_size_override("font_size",20)
 	description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(description)
 	input=LineEdit.new()
 	input.placeholder_text="Например, Диман"
 	input.max_length=18
-	input.custom_minimum_size.y=42
+	input.custom_minimum_size.y=56
+	input.add_theme_font_size_override("font_size",23)
 	body.add_child(input)
 	error_label=Label.new()
 	error_label.text="От 2 до 18 символов."
+	error_label.add_theme_font_size_override("font_size",18)
 	error_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(error_label)
 	var actions:=HBoxContainer.new()
-	actions.add_theme_constant_override("separation",10)
+	actions.add_theme_constant_override("separation",14)
 	body.add_child(actions)
 	cancel=Button.new()
 	cancel.text="Отмена"
-	cancel.custom_minimum_size.y=44
+	cancel.custom_minimum_size.y=50
+	cancel.add_theme_font_size_override("font_size",19)
 	cancel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	actions.add_child(cancel)
 	ok=Button.new()
 	ok.text="Создать персонажа"
-	ok.custom_minimum_size.y=44
+	ok.custom_minimum_size.y=50
+	ok.add_theme_font_size_override("font_size",20)
+	ok.theme_type_variation=&"DvorPrimary"
 	ok.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	actions.add_child(ok)
 	input.text_changed.connect(validate)
@@ -86,7 +93,7 @@ func _ready() -> void:
 func sync_size() -> void:
 	if not is_instance_valid(panel):
 		return
-	panel.custom_minimum_size.x=minf(510.0,maxf(280.0,size.x-32.0))
+	panel.custom_minimum_size.x=minf(685.0,maxf(280.0,size.x-32.0))
 
 func open(slot: int) -> void:
 	submitting=false
@@ -104,7 +111,7 @@ func validate(value: String) -> void:
 	var valid: bool=Slots.valid_nickname(value.strip_edges())
 	ok.disabled=not valid or submitting
 	error_label.text=("%d / 18 символов" % value.strip_edges().length()) if valid else "От 2 до 18 символов, без / и обратной косой черты."
-	error_label.modulate=Color("#a8b4bf") if valid or value.is_empty() else Color("#ffaaa1")
+	error_label.modulate=Color("#bfd2dc") if valid or value.is_empty() else Color("#ffaaa1")
 
 func submit() -> void:
 	if not visible or submitting or not Slots.valid_nickname(input.text.strip_edges()):

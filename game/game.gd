@@ -3142,12 +3142,13 @@ func close_character_menu() -> void:
 func add_graphics_option(parent: VBoxContainer, title: String, key: String, items: Array) -> void:
 	var row := HBoxContainer.new()
 	parent.add_child(row)
-	var caption := label(row,title,14)
+	var caption := label(row,title,20)
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var choice := OptionButton.new()
 	choice.fit_to_longest_item=false
 	choice.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	choice.custom_minimum_size.x = 220
+	choice.custom_minimum_size = Vector2(335, 44)
+	choice.add_theme_font_size_override("font_size", 19)
 	for item in items:
 		choice.add_item(str(item))
 	row.add_child(choice)
@@ -3236,35 +3237,36 @@ func build_pause_menu(root: Control) -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var content:=panel(center,Vector4.ZERO,Vector4.ZERO)
-	(content.get_parent() as Control).custom_minimum_size.x=420
-	content.add_theme_constant_override("separation",10)
-	var heading:=label(content,"ДВОР  /  МЕНЮ",24)
+	(content.get_parent() as Control).custom_minimum_size.x=580
+	content.add_theme_constant_override("separation",14)
+	var heading:=label(content,"ДВОР   /   Меню",31)
 	heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(HSeparator.new())
 	pause_actions=VBoxContainer.new()
-	pause_actions.add_theme_constant_override("separation",8)
+	pause_actions.add_theme_constant_override("separation",10)
 	content.add_child(pause_actions)
-	pause_resume=button(pause_actions,"Продолжить игру   [Esc]",close_pause_menu)
-	button(pause_actions,"Настройки",open_pause_settings)
-	pause_save_button=button(pause_actions,"Сохранить прогресс",save_from_pause)
-	button(pause_actions,"Выбрать персонажа",request_pause_exit.bind("characters"))
+	pause_resume=hud_action(pause_actions,"Продолжить игру   [Esc]",close_pause_menu,true)
+	hud_action(pause_actions,"Настройки",open_pause_settings)
+	pause_save_button=hud_action(pause_actions,"Сохранить прогресс",save_from_pause)
+	hud_action(pause_actions,"Выбрать персонажа",request_pause_exit.bind("characters"))
 	if not OS.has_feature("web"):
-		button(pause_actions,"Выйти из игры",request_pause_exit.bind("quit"))
+		hud_action(pause_actions,"Выйти из игры",request_pause_exit.bind("quit"))
 	for item in pause_actions.get_children():
-		(item as Button).custom_minimum_size.y=42
+		(item as Button).custom_minimum_size.y=58 if item==pause_resume else 50
+		(item as Button).add_theme_font_size_override("font_size",22 if item==pause_resume else 20)
 	pause_confirmation=VBoxContainer.new()
-	pause_confirmation.add_theme_constant_override("separation",10)
+	pause_confirmation.add_theme_constant_override("separation",14)
 	content.add_child(pause_confirmation)
-	pause_exit_text=label(pause_confirmation,"",16)
-	pause_exit_text.custom_minimum_size.x=380
-	pause_cancel_exit=button(pause_confirmation,"Остаться в игре   [Esc]",cancel_pause_exit)
-	pause_confirm_exit=button(pause_confirmation,"Сохранить и выйти",confirm_pause_exit)
-	pause_cancel_exit.custom_minimum_size.y=42
-	pause_confirm_exit.custom_minimum_size.y=42
+	pause_exit_text=label(pause_confirmation,"",21)
+	pause_exit_text.custom_minimum_size.x=510
+	pause_cancel_exit=hud_action(pause_confirmation,"Остаться в игре   [Esc]",cancel_pause_exit,true)
+	pause_confirm_exit=hud_action(pause_confirmation,"Сохранить и выйти",confirm_pause_exit)
+	pause_cancel_exit.custom_minimum_size.y=54
+	pause_confirm_exit.custom_minimum_size.y=50
 	pause_confirmation.hide()
-	pause_notice=label(content,"",13)
-	pause_notice.custom_minimum_size.x=380
-	pause_notice.modulate=Color("#bdbdbd")
+	pause_notice=label(content,"",17)
+	pause_notice.custom_minimum_size.x=510
+	pause_notice.modulate=Color("#c5dbe8")
 	UI.enable_menu_focus(pause_panel)
 	pause_panel.hide()
 	UI.attach(pause_panel,pause_resume)
@@ -3361,54 +3363,69 @@ func save_from_pause() -> void:
 	pause_busy=false
 	pause_save_button.disabled=false
 
+# Every section owns its scroll and keyboard focus path. The section strip,
+# local/online scope notice and exit stay visible for every resolution.
+func settings_section(pages: TabContainer, tab_title: String, title: String) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.follow_focus=true
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	pages.add_child(scroll)
+	pages.set_tab_title(pages.get_tab_count()-1,tab_title)
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation",12)
+	scroll.add_child(content)
+	var heading := label(content,title,21)
+	heading.add_theme_color_override("font_color",Color("#baf36a"))
+	return content
+
 func build_visual_settings(root: Control) -> void:
 	visual_settings = ColorRect.new()
 	root.add_child(visual_settings)
 	visual_settings.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	(visual_settings as ColorRect).color = Color(0.0,0.0,0.0,0.55)
+	(visual_settings as ColorRect).color = Color(0.01,0.03,0.04,0.69)
 	visual_settings.mouse_filter = Control.MOUSE_FILTER_STOP
-	var content := panel(visual_settings,Vector4(0.5,0.5,0.5,0.5),Vector4(-330,-310,330,310))
-	label(content,"Настройки",24)
-	content.add_child(HSeparator.new())
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	content.add_child(scroll)
-	var options := VBoxContainer.new()
-	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	options.add_theme_constant_override("separation",10)
-	scroll.add_child(options)
+	var content := panel(visual_settings,Vector4(0.25,0.12,0.75,0.88),Vector4.ZERO)
+	content.add_theme_constant_override("separation",17)
+	label(content,"Настройки",31)
+	var pages := TabContainer.new()
+	pages.name="SettingsPages"
+	pages.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	pages.add_theme_font_size_override("font_size",21)
+	pages.get_tab_bar().focus_mode=Control.FOCUS_ALL
+	content.add_child(pages)
+	var options: VBoxContainer
 	if not OS.has_feature("web"):
-		label(options,"ЭКРАН, УПРАВЛЕНИЕ И ЗВУК · ПК",14)
+		options=settings_section(pages,"Экран и звук","ЭКРАН, УПРАВЛЕНИЕ И ЗВУК")
 		pc_panel=PCPanel.new()
 		options.add_child(pc_panel)
 		pc_panel.changed.connect(apply_desktop_settings)
-	label(options,"ПОХОДКА ПЕРСОНАЖА",14)
+	options=settings_section(pages,"Движение","ПОХОДКА ПЕРСОНАЖА")
 	walk_style_select=OptionButton.new()
 	for name_value in WalkStyle.NAMES:
 		walk_style_select.add_item(name_value)
 	options.add_child(walk_style_select)
 	walk_style_select.select(walk_style_id)
-	walk_style_description=label(options,WalkStyle.DESCRIPTION[walk_style_id],13)
+	walk_style_description=label(options,WalkStyle.DESCRIPTION[walk_style_id],18)
 	walk_style_description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	walk_style_select.item_selected.connect(change_walk_style)
-	label(options,"100STYLE · Ian Mason · CC BY 4.0",12)
-	label(options,"СТИЛЬ БЕГА",14)
+	label(options,"100STYLE · Ian Mason · CC BY 4.0",17)
+	label(options,"СТИЛЬ БЕГА",20)
 	run_style_select=OptionButton.new()
 	for name_value in RunStyle.NAMES:
 		run_style_select.add_item(name_value)
 	options.add_child(run_style_select)
 	run_style_select.select(run_style_id)
-	run_style_description=label(options,RunStyle.DESCRIPTIONS[run_style_id],13)
+	run_style_description=label(options,RunStyle.DESCRIPTIONS[run_style_id],18)
 	run_style_description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	run_style_select.item_selected.connect(change_run_style)
-	gait_preview_button=button(options,"Показать предпросмотр походки",toggle_gait_preview)
+	gait_preview_button=hud_action(options,"Показать предпросмотр походки",toggle_gait_preview)
 	var preview_slot:=VBoxContainer.new()
 	preview_slot.name="WalkPreviewSlot"
 	options.add_child(preview_slot)
-	label(options,"ПРЕСЕТ КАЧЕСТВА",14)
+	options=settings_section(pages,"Графика","КАЧЕСТВО ГРАФИКИ")
 	if not OS.has_feature("web"):
-		label(options,"ПК: F11 — полноэкранный режим · F10 — VSync вкл./выкл.",13)
+		label(options,"ПК: F11 — полноэкранный режим · F10 — VSync вкл./выкл.",18)
 	quality_select = OptionButton.new()
 	for name_value in ["Низкая · FPS","Средняя · баланс","Высокая · качество","Ультра · максимум","Пользовательская"]:
 		quality_select.add_item(name_value)
@@ -3427,30 +3444,43 @@ func build_visual_settings(root: Control) -> void:
 		(graphics_options["aa"] as OptionButton).set_item_disabled(4,true)
 		for index in range(1,4):
 			(graphics_options["effects"] as OptionButton).set_item_disabled(index,true)
-		label(options,"Расширенное освещение доступно в Forward+ на ПК.",12)
+		label(options,"Расширенное освещение доступно в Forward+ на ПК.",17)
 	add_graphics_option(options,"Масштаб рендера 3D","scale",["75%","85%","100%","115%"] if OS.has_feature("web") else yard.weather.SCALE_LABELS)
 	if not OS.has_feature("web"):
-		label(options,"Для слабого ПК: низкий пресет, 50–67% 3D, физика 60 Гц. Интерфейс остаётся чётким.",12)
+		label(options,"Для слабого ПК: низкий пресет, 50–67% 3D, физика 60 Гц. Интерфейс остаётся чётким.",17)
 	if not OS.has_feature("web"):
-		label(options,"ЧАСТОТА СИМУЛЯЦИИ",14)
+		label(options,"ЧАСТОТА СИМУЛЯЦИИ",20)
 		add_graphics_option(options,"Частота управления и физики","physics",["60 Гц","120 Гц · ПК"])
-	label(options,"ВРЕМЯ СУТОК · общее" if is_instance_valid(online_connection) and online_connection.shared_time_supported else "ВРЕМЯ СУТОК",14)
+	options=settings_section(pages,"Погода и время","ВРЕМЯ СУТОК · общее" if is_instance_valid(online_connection) and online_connection.shared_time_supported else "ВРЕМЯ СУТОК")
 	time_select=OptionButton.new()
 	for name_value in yard.weather.TIME_NAMES:
 		time_select.add_item(name_value)
 	options.add_child(time_select)
 	time_select.select(yard.weather.time_mode)
 	time_select.item_selected.connect(change_time_mode)
-	label(options,"ПОГОДА · общая" if is_instance_valid(online_connection) else "ПОГОДА",14)
+	label(options,"ПОГОДА · общая" if is_instance_valid(online_connection) else "ПОГОДА",20)
 	weather_select = OptionButton.new()
 	for name_value in ["Ясно","Дождь","Снег"]:
 		weather_select.add_item(name_value)
 	options.add_child(weather_select)
 	weather_select.select(yard.weather.mode)
 	weather_select.item_selected.connect(change_weather)
-	graphics_info = label(content,"",13)
-	visual_notice = label(content,"Погода и время общие, качество графики локальное." if is_instance_valid(online_connection) and online_connection.shared_time_supported else "Графика локальная. Настройки применяются сразу.",13)
-	var close_settings:=button(content,"Назад [F3 / Esc]",toggle_visual_settings)
+	if is_instance_valid(online_connection):
+		label(options,"Погодой во дворе управляет сервер. После выбора дождись его подтверждения.",18)
+	else:
+		label(options,"Погода и время суток меняются сразу. Для смены дня и ночи выбери автоматический режим.",18)
+	for choice in [walk_style_select,run_style_select,quality_select,time_select,weather_select]:
+		choice.custom_minimum_size.y=44
+		choice.add_theme_font_size_override("font_size",19)
+	options=settings_section(pages,"Система","СИСТЕМА   /   ДАННЫЕ РЕНДЕРА")
+	graphics_info = label(options,"",19)
+	options.add_child(HSeparator.new())
+	label(options,"Это снимок показателей, не график в реальном времени. Время обработки и физики относится к CPU, а не к видеокарте.",18)
+	hud_action(options,"Обновить показатели",sync_graphics_ui)
+	content.add_child(HSeparator.new())
+	visual_notice = label(content,"Погода и время общие, качество графики локальное." if is_instance_valid(online_connection) and online_connection.shared_time_supported else "Графика локальная. Настройки применяются сразу.",18)
+	var close_settings:=hud_action(content,"Назад [F3 / Esc]",toggle_visual_settings,true)
+	close_settings.custom_minimum_size.y=48
 	UI.enable_menu_focus(visual_settings)
 	sync_graphics_ui()
 	visual_settings.hide()

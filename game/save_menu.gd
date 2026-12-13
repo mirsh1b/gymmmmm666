@@ -176,6 +176,10 @@ func open_pc_settings() -> void:
 		settings_dialog.title="Настройки ПК"
 		settings_dialog.ok_button_text="Готово"
 		add_child(settings_dialog)
+		var done:=settings_dialog.get_ok_button()
+		done.theme_type_variation=&"DvorPrimary"
+		done.custom_minimum_size=Vector2(210,44)
+		done.add_theme_font_size_override("font_size",19)
 		var scroll:=ScrollContainer.new()
 		scroll.custom_minimum_size=Vector2(470,380)
 		scroll.follow_focus=true
@@ -184,7 +188,7 @@ func open_pc_settings() -> void:
 		var options:=PCPanel.new()
 		options.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		scroll.add_child(options)
-	settings_dialog.popup_centered(Vector2i(550,530))
+	settings_dialog.popup_centered_clamped(Vector2i(790,660),0.9)
 
 func body_mass(data: Dictionary) -> float:
 	var weights := [0.23,0.20,0.15,0.11,0.13,0.18]
