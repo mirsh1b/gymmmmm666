@@ -106,7 +106,16 @@ func read_meta(slot: int) -> Dictionary:
 			return int(a.revision)<int(b.revision)
 		return not bool(a.deleted) and bool(b.deleted)
 	)
-	return candidates.back()
+	var state: Dictionary=candidates.back()
+	if bool(state.deleted):
+		# Creating a replacement athlete commits its primary before the new
+		# journal. An older tombstone must not delete that newer write on
+		# reconnect. Never revive on a tie, or from a stray backup/temp.
+		var primary:=mirror.read_document(mirror.path_for(slot))
+		var committed_revision:=profile_revision(primary)
+		if committed_revision>int(state.revision):
+			return {"revision":committed_revision,"deleted":false,"pending":true}
+	return state
 
 func write_meta(slot: int, data: Dictionary) -> Error:
 	if mirror==null or not valid_slot(slot):
@@ -271,8 +280,13 @@ func reconcile() -> bool:
 		var meta:=read_meta(slot)
 		var local:=mirror.read_slot(slot)
 		var local_exists:=not local.is_empty()
-		var local_revision:=maxi(int(meta.revision),profile_revision(local))
 		var local_deleted:=bool(meta.deleted)
+		# A fallback .bak can be older than the local sync journal. Never
+		# promote that payload to the journal's revision and overwrite a
+		# newer server save. Tombstones and unversioned saves keep their ledger.
+		var local_revision:=int(meta.revision)
+		if local_exists and not local_deleted and local.has("_coop_revision"):
+			local_revision=profile_revision(local)
 		var remote: Variant=connection.saves[slot] if slot<connection.saves.size() else null
 		var remote_exists:=remote is Dictionary
 		var state: Dictionary=connection.save_states[slot] if slot<connection.save_states.size() else {"revision":profile_revision(remote) if remote_exists else 0,"deleted":false}
@@ -316,7 +330,18 @@ func reconcile() -> bool:
 				mirror.delete_slot(slot)
 			write_meta(slot,{"revision":server_revision,"deleted":true,"pending":false})
 			continue
-		if remote_exists:
+		# A corrupt server primary may be served as its previous backup,
+		# alongside the current server ledger. Only an acknowledged local
+		# copy at that exact revision may repair a clearly older tagged backup.
+		var confirmed_copy: bool=(
+			local_exists and not local_deleted and not bool(meta.pending)
+			and int(meta.revision)==server_revision and profile_revision(local)==server_revision
+		)
+		var stale_backup: bool=(
+			remote_exists and confirmed_copy and remote.has("_coop_revision")
+			and profile_revision(remote)<server_revision
+		)
+		if remote_exists and not stale_backup:
 			if not local_exists:
 				mirror.write_slot(slot,remote)
 			elif not same_profile(local,remote):
@@ -325,8 +350,8 @@ func reconcile() -> bool:
 			write_meta(slot,{"revision":server_revision,"deleted":false,"pending":false})
 			continue
 		if local_exists:
-			# Recover a local profile if the server file is missing but its
-			# tombstone does not say that the player deleted it.
+			# Restore the missing or stale server copy with a fresh revision.
+			# The server deletion case has already returned above.
 			var recovery_revision:=server_revision+1
 			local["_coop_revision"]=recovery_revision
 			var local_error:=mirror.write_slot(slot,local)
