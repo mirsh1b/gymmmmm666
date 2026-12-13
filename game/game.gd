@@ -96,7 +96,7 @@ const HINTS = [
 	"Пробел — жми штангу. Отпусти для опускания. Не хватит силы — штанга упадёт на грудь!",
 	"Пробел — раскачка. Shift на достаточном разгоне — отпустить турник. Shift в конце вращения — поймать.",
 	"Пробел — мощная раскачка. Shift — отпускание и повторно захват в конце оборота.",
-	"Пробел — держись за перекладину. Если силы или выносливости не хватает, сорвёшься.",
+	"Пробел — начать вис. Отпускать можно. Если хват ослабеет, сорвёшься.",
 	"Пробел — подними таз и подтяни колени к груди. Shift — держи форму.",
 	"Пробел — подними спину горизонтально, колени согнуты. Shift — держи форму.",
 	"Пробел — выпрями одну ногу. Shift — удерживай горизонталь.",
@@ -324,6 +324,7 @@ var failed := false
 var technique := 1.0
 var first_tired := -1
 var effort_touch := false
+var hang_wait_release := false
 var control_touch := false
 var previous_control := false
 var message := "Выбери упражнение и начинай."
@@ -824,6 +825,8 @@ func toggle_mount() -> void:
 	exercise = 9 if station == 0 else station
 	mass = bench_weight if exercise == 6 else (squat_weight if exercise==Balance.SQUAT else 0.0)
 	mount_here()
+	if station == 0:
+		message = "Выбери упражнение слева или нажми пробел для виса."
 
 func dismount_step(dt: float) -> void:
 	# Keep the station reserved and the exercise pose active until the body
@@ -1387,6 +1390,10 @@ func _physics_process(delta: float) -> void:
 	if wardrobe_open:
 		return
 	var effort := Input.is_physical_key_pressed(KEY_SPACE) or effort_touch
+	# A held key/button from mounting or ending the last hang is not a new start.
+	if hang_wait_release:
+		hang_wait_release = effort
+		effort = false
 	var control := Input.is_physical_key_pressed(KEY_SHIFT) or control_touch
 	var tap := control and not previous_control
 	previous_control = control
@@ -1411,7 +1418,7 @@ func _physics_process(delta: float) -> void:
 			courtyard_audio.exert(delta, athlete.position + Vector3(0,1.55,0), effort and not failed, max_fatigue())
 			var gripping: bool=uses_grip() and not (exercise in [7,8] and trick_phase==1)
 			courtyard_audio.loaded_bar(delta,athlete.position+Vector3(0,1.20 if exercise==5 else 2.65,0),clampf(0.28+height*0.42+float(effort)*0.25+mass/150.0,0.0,1.0),gripping)
-			if (effort or exercise == 9) and not active and not failed:
+			if effort and not active and not failed:
 				active = true
 				message = "Отпусти пробел, чтобы присесть." if exercise==Balance.SQUAT else "Подход начат"
 			if exercise == 5 and not active and not failed:
@@ -1912,6 +1919,7 @@ func reset_set() -> void:
 	kip_charge = 0.0
 	dip_lowered = false
 	active = false
+	hang_wait_release = exercise == 9 and (effort_touch or Input.is_physical_key_pressed(KEY_SPACE))
 	failed = false
 	height = 1.0 if exercise in [5,Balance.SQUAT] else 0.0
 	velocity = 0.0
