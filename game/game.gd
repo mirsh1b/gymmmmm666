@@ -947,9 +947,9 @@ func try_npc_collision(displacement: Vector3,dt: float) -> bool:
 			npc_crowd.player_event("collision",athlete.position,best_id,0,body_mass(),0,server_speed)
 	return true
 
-func walk_blocked(candidate: Vector3) -> bool:
-	# Return immediately for a static obstacle. No character can make a
-	# blocked point walkable, so the dynamic checks would only waste work.
+# Fixed scenery only. A navigation query has no player origin and cannot
+# decide whether a moving character is closing an existing gap.
+func walk_static_blocked(candidate: Vector3) -> bool:
 	if yard.park.blocked(candidate) or Stations.blocked(candidate):
 		return true
 	for x in [-3.0, 3.0]:
@@ -962,6 +962,11 @@ func walk_blocked(candidate: Vector3) -> bool:
 	if absf(candidate.x+5.4)<0.7 and absf(candidate.z+1.0)<0.25:
 		return true
 	if absf(candidate.x-yard.locker_position.x)<0.68 and absf(candidate.z-yard.locker_position.z)<0.42:
+		return true
+	return false
+
+func walk_blocked(candidate: Vector3) -> bool:
+	if walk_static_blocked(candidate):
 		return true
 	# Use the same rendered positions, vertical gates and contact radii.
 	# Compute the current distance only for a candidate inside contact range.

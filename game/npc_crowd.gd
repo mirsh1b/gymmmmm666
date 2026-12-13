@@ -143,6 +143,16 @@ func setup(game: Node) -> void:
 	else:
 		load_local_roster()
 
+# Only scenery belongs in the path grid and lookahead. The player movement
+# query uses the player's origin and includes this resident's own visible
+# model, so even the first few centimetres would be rejected. Actual steps
+# still go through pedestrian_clear() against all peers and human players.
+func _path_blocked(candidate: Vector3) -> bool:
+	if owner_game.has_method(&"walk_static_blocked"):
+		return owner_game.walk_static_blocked(candidate)
+	# Lightweight park-only owners expose the original scenery query.
+	return owner_game.walk_blocked(candidate)
+
 func prepare_navigation() -> void:
 	if navigation_ready or not is_instance_valid(owner_game):
 		return
@@ -153,7 +163,7 @@ func prepare_navigation() -> void:
 	for x in range(grid.region.position.x,grid.region.end.x):
 		for z in range(grid.region.position.y,grid.region.end.y):
 			var point:=Vector3(float(x)*0.5,0,float(z)*0.5)
-			if owner_game.walk_blocked(point) or ring_blocked(point,RING_NAV_CLEARANCE):
+			if _path_blocked(point) or ring_blocked(point,RING_NAV_CLEARANCE):
 				grid.set_point_solid(Vector2i(x,z),true)
 	build_home_points()
 	build_training_spots()
@@ -666,7 +676,7 @@ func social_route(i: int,destination: Vector3,kind: String,duration: float) -> b
 
 
 func safe_destination(p: Vector3) -> Vector3:
-	if ring_blocked(p,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and owner_game.walk_blocked(p)):
+	if ring_blocked(p,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and _path_blocked(p)):
 		var id := open_cell(p)
 		return Vector3(float(id.x)*0.5,0,float(id.y)*0.5)
 	return p
@@ -676,7 +686,7 @@ func clear_view(from: Vector3,to: Vector3) -> bool:
 		return true
 	var steps:=maxi(2,ceili(from.distance_to(to)/0.5))
 	for j in range(1,steps):
-		if owner_game.walk_blocked(from.lerp(to,float(j)/steps)):
+		if _path_blocked(from.lerp(to,float(j)/steps)):
 			return false
 	return true
 
@@ -1149,7 +1159,7 @@ func near_walk_blocked(from: Vector3,to: Vector3) -> bool:
 	var end:=from.move_toward(to,0.65)
 	var count:=maxi(1,ceili(from.distance_to(end)/0.20))
 	for step in range(1,count+1):
-		if owner_game.walk_blocked(from.lerp(end,float(step)/float(count))):
+		if _path_blocked(from.lerp(end,float(step)/float(count))):
 			return true
 	return false
 
@@ -1253,7 +1263,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 			var lateral:=Vector3(-forward.z,0,forward.x)
 			for sign_value in [1.0,-1.0]:
 				var side_step: Vector3=pos+(-forward*0.12+lateral*float(sign_value)).normalized()*minf(budget,1.1*dt)
-				if pedestrian_clear(i,pos,side_step) and not ring_segment_blocked(pos,side_step) and clear_view(pos,side_step) and (not is_instance_valid(owner_game) or not owner_game.walk_blocked(side_step)):
+				if pedestrian_clear(i,pos,side_step) and not ring_segment_blocked(pos,side_step) and clear_view(pos,side_step) and (not is_instance_valid(owner_game) or not _path_blocked(side_step)):
 					pos=side_step
 					break
 			break
@@ -1266,7 +1276,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 			budget=0.0
 	if i<traffic.size() and (remaining>1.1 or (arena_nearby(pos) and remaining>0.25 and int(a.get("seat",-1))<0)) and not points.is_empty() and is_instance_valid(owner_game):
 		var adjusted:=pos+traffic[i]*dt
-		if pedestrian_clear(i,pos,adjusted) and not owner_game.walk_blocked(adjusted) and not ring_segment_blocked(pos,adjusted) and clear_view(pos,adjusted):
+		if pedestrian_clear(i,pos,adjusted) and not _path_blocked(adjusted) and not ring_segment_blocked(pos,adjusted) and clear_view(pos,adjusted):
 			pos=adjusted
 	var moved:=pos-Vector3(a.pos)
 	if blocked_by_body:
@@ -1580,7 +1590,7 @@ func cached_route(start: Vector2i,end: Vector2i) -> Array:
 func route(from: Vector3,to: Vector3) -> Array:
 	# Blocked targets (including rings) must resolve to a reachable cell,
 	# not simply the nearest free cell, which may be on an isolated island.
-	var forbidden: bool=ring_blocked(to,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and owner_game.walk_blocked(to))
+	var forbidden: bool=ring_blocked(to,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and _path_blocked(to))
 	var start:=open_cell(from)
 	var end:=open_cell(to)
 	if not cell_available(start) or not cell_available(end): return []
