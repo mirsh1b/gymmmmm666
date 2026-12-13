@@ -13,6 +13,7 @@ const VolumeView=preload("res://physique_volume_view.gd")
 var volume_view: VolumeView
 var anatomy_toggle: CheckButton
 const POSES=["Расслабленная","Двойной бицепс спереди","Двойной бицепс сзади","Грудь сбоку","Широчайшие","Пресс и бедро"]
+const SaveSlots=preload("res://save_slots.gd")
 const ARCHIVE="user://physique_photos/"
 var viewport: SubViewport
 var scene: Node3D
@@ -38,7 +39,7 @@ var pending_photo:=false
 
 static func profile_folder(slot: int,role: String) -> String:
 	var safe_role:=role if role in ["host","guest"] else "local"
-	return ARCHIVE+safe_role+"/slot_%d/"%clampi(slot,0,2)
+	return ARCHIVE+safe_role+"/slot_%d/"%clampi(slot,0,SaveSlots.SLOT_COUNT-1)
 
 func caption(parent: Control,value: String,size: int=16) -> Label:
 	var l:=Label.new()
