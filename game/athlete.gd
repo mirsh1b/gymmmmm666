@@ -583,6 +583,13 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	walk_cycle=minf(walk_cycle,0.84*stature_scale/maxf(gait_speed*walk_stance,0.01))
 	var cycle: float=lerpf(lerpf(walk_cycle,RunCapture.CYCLE*float(sprint[0]),running)*(1.0-0.09*launch),0.72*float(style.cadence),directional_weight)
 	var stance: float=lerpf(lerpf(walk_stance,RunCapture.STANCE,running),0.58,directional_weight)
+	# A lateral step brings the trailing foot in, not through the lead
+	# leg. Bound the travel in one support interval, not the player speed.
+	var shuffle: float=smoothstep(0.08,0.68,side_weight)
+	var side_cycle: float=lerpf(0.68,0.49,smoothstep(0.30,1.9,gait_speed))*float(style.cadence)
+	side_cycle=minf(side_cycle,(0.79+0.11*smoothstep(1.9,3.0,gait_speed))*stature_scale/maxf(gait_speed,0.01))
+	cycle=lerpf(cycle,side_cycle,shuffle)
+	stance=lerpf(stance,lerpf(0.55,0.355,smoothstep(0.2,1.9,gait_speed)),shuffle)
 	var half_stride: float = gait_speed*cycle*stance*0.5/stature_scale
 	if dt>0.0 and gait_speed>0.01:
 		var advance: float = dt/cycle*smoothstep(0.0,0.85,gait_speed)
@@ -633,6 +640,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var running_bob: float = RunCapture.channel(capture_phase,0)*float(sprint[6])
 	var loading: float = lerpf(walking_bob,running_bob,running)*amount
 	var hip := Vector3(lateral+0.014*gait_direction.x*side_weight,standing_height-lerpf(0.026,0.039,running)*amount+loading-0.018*launch-0.012*brake_drive-0.012*tired*(1.0-running)*moving,(-0.027+0.012*sin(2.0*phase_angle-0.60))*running-0.013*braking-0.026*launch+0.022*brake_drive)
+	hip.y-=0.033*shuffle*moving
 	var pelvis_yaw: float=lerpf(matched_walk_channel("body",walk_phase,2)*float(style.rotation),RunCapture.channel(capture_phase,2)*float(sprint[6]),running)*amount+0.025*gait_direction.x*side_weight
 	var pelvis_roll: float=lerpf(matched_walk_channel("body",walk_phase,4)*float(style.rotation),RunCapture.channel(capture_phase,4)*float(sprint[6]),running)*amount-0.018*gait_direction.x*side_weight
 	var pelvis_right: Vector3 = Vector3.RIGHT.rotated(Vector3.UP,pelvis_yaw).rotated(Vector3.BACK,pelvis_roll)
@@ -646,7 +654,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	# Keep left/right foot identity stable through a 180-degree change of travel.
 	# Forward/back uses the body-right axis; a side shuffle gradually staggers
 	# the feet along the body-forward axis instead of crossing the legs.
-	var across_axis: Vector2=Vector2(1.0-side_weight,side_weight).normalized()
+	var across_axis: Vector2=Vector2(1.0,0.13*shuffle*moving).normalized()
 	var travel_yaw: float=atan2(-gait_direction.x,-gait_direction.y)
 	var arm_poles: Array = []
 	var hand_axes: Array = []
@@ -680,7 +688,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			# back to the Hermite path at each edge to preserve contact velocity.
 			var capture_z: float=motion_matching.foot_channel(n,"travel",swing,z/maxf(half_stride,0.001))*half_stride
 			var swing_interior: float=smoothstep(0.07,0.25,swing)*smoothstep(0.07,0.25,1.0-swing)
-			z=lerpf(z,capture_z,swing_interior*(1.0-running)*0.85)
+			z=lerpf(z,capture_z,swing_interior*(1.0-running)*0.85*(1.0-shuffle))
 			# First fold the heel behind the pelvis, then drive the knee,
 			# then open the shin and retract just before contact. Match the
 			# derivative of the planted path at both boundaries.
@@ -695,12 +703,15 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			var walk_pitch: float=lerpf(gait_profile([-0.34,-0.29,-0.17,-0.04,0.07,0.13,0.18,0.19,0.17],swing),motion_matching.foot_channel(n,"swing",swing,gait_profile(foot_track.swing,swing)),0.68)
 			pitch = lerpf(walk_pitch,gait_profile(RunCapture.SWING_PITCH,swing),running)*moving
 		pitch=lerpf(pitch,-pitch*0.28,backward_weight)
-		lift*=1.0+0.12*side_weight
+		pitch*=1.0-0.70*shuffle
+		lift=lerpf(lift,0.065*pow(maxf(0.0,sin(PI*swing)),1.5)*moving,shuffle)
 		z += 0.045*running
 		var body_width: float=0.012*clampf(maxf(float(muscles[0]),float(muscles[1])),0.0,1.0)
 		var style_width: float=clampf((motion_matching.foot_width(n,float(foot_track.width))-0.082)*0.45+float(style.width)+body_width,-0.024,0.055)
 		var base_width: float=lerpf(hip_width+0.030,hip_width-0.008+style_width*(1.0-running),amount)+(-0.014+float(sprint[5]))*running
-		var width: float=lerpf(base_width,maxf(base_width,0.18),side_weight)
+		# Reserve a half-stride on each side so the feet can meet without
+		# swapping sides. Retain the captured stance for straight travel.
+		var width: float=maxf(base_width,0.076*shuffle+side_weight*half_stride*1.14)
 		var toe_adjust: float=clampf(travel_yaw,-PI*0.5,PI*0.5)*side_weight*0.10
 		var foot_yaw: float=-side*lerpf(0.0,lerpf(float(style.toe),0.085,running),moving)+toe_adjust
 		var stride_offset: Vector2=-gait_direction*z
@@ -733,8 +744,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			var locked_planar: Vector2=Vector2(locked.x,locked.z)
 			var along_distance: float=absf(locked_planar.dot(-gait_direction))
 			var across_distance: float=absf(locked_planar.dot(across_axis))
-			var across_limit: float=lerpf(0.25,0.32,side_weight)
-			var side_order_release: float=(1.0-smoothstep(0.012,0.055,locked_planar.dot(across_axis)*side))*(1.0-side_weight)
+			var across_limit: float=lerpf(0.25,0.56,shuffle)
+			var side_order_release: float=1.0-smoothstep(0.012+0.023*shuffle,0.055+0.025*shuffle,locked.x*side)
 			var release: float=maxf(smoothstep(limit,limit+0.12,along_distance),maxf(smoothstep(across_limit,across_limit+0.12,across_distance),side_order_release))
 			ankle.x = lerpf(locked.x,ankle.x,release)
 			ankle.z = lerpf(locked.z,ankle.z,release)
@@ -787,6 +798,15 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			pitch=lerpf(float(settle_pitches[n]),pitch,q)
 			foot_yaw=lerp_angle(float(settle_yaws[n]),foot_yaw,q)
 			ankle.y=maxf(ankle_height+shoe_roll_offset(pitch,foot_yaw,ankle_height).y,ankle.y)
+		# Keep an airborne foot from snapping across the stance while
+		# turning mid-step. Never smooth a loaded foot off its anchor.
+		if shuffle>0.0:
+			if not support_phase and gait_restart>=1.0 and gait_settle>=1.0 and dt>0.0:
+				var previous: Vector3=last_gait_ankles[n]
+				var travel:=Vector2(ankle.x-previous.x,ankle.z-previous.z).limit_length(4.6*dt)
+				ankle.x=lerpf(ankle.x,previous.x+travel.x,shuffle)
+				ankle.z=lerpf(ankle.z,previous.z+travel.y,shuffle)
+			ankle.x=side*maxf(0.070*shuffle,ankle.x*side)
 		gait_was_support[n] = support_phase
 		last_gait_ankles[n] = ankle
 		last_gait_world[n] = to_global(ankle) if is_inside_tree() else ankle
