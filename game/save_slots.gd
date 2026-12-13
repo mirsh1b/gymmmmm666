@@ -226,6 +226,43 @@ func delete_slot(slot: int) -> Error:
 			return err
 	return OK
 
+# Leave the previous installation untouched. Only publish complete copies:
+# an interrupted relocation must not create a truncated, occupied profile.
+func _copy_for_relocation(source: String, destination: String) -> Error:
+	var stage:=destination+".relocating"
+	var err:=DirAccess.copy_absolute(ProjectSettings.globalize_path(source), ProjectSettings.globalize_path(stage))
+	if err!=OK:
+		return err
+	var digest:=FileAccess.get_sha256(source)
+	if digest.is_empty() or FileAccess.get_sha256(stage)!=digest:
+		return ERR_FILE_CORRUPT
+	if FileAccess.file_exists(destination):
+		return ERR_ALREADY_IN_USE
+	return rename_file(stage,destination)
+
+func _relocate_slot(slot: int, old_path: String) -> Error:
+	# A primary, backup and recoverable temporary file belong to one athlete.
+	# Never fill gaps in an existing family with a different installation's data.
+	if occupied(slot):
+		return OK
+	var destination:=path_for(slot)
+	var source:=old_path
+	if read_document(source).is_empty():
+		# Use the same priority as read_slot. Publish the good generation first
+		# so a crash cannot leave a corrupt primary hiding its recovery file.
+		if not read_document(old_path+".bak").is_empty():
+			source=old_path+".bak"
+		elif not read_document(old_path+".tmp").is_empty():
+			source=old_path+".tmp"
+		elif not FileAccess.file_exists(old_path):
+			source=old_path+".bak" # A damaged existing save must still look occupied.
+	if not FileAccess.file_exists(source):
+		return OK
+	var err:=_copy_for_relocation(source,destination)
+	if err==OK and source==old_path and FileAccess.file_exists(old_path+".bak"):
+		err=_copy_for_relocation(old_path+".bak",destination+".bak")
+	return err
+
 func migrate_legacy() -> Error:
 	var err := ensure_directory()
 	if err != OK:
@@ -237,14 +274,17 @@ func migrate_legacy() -> Error:
 	var relocation_marker: String=directory.path_join("old_directory_migrated.json")
 	if not FileAccess.file_exists(relocation_marker) and ProjectSettings.globalize_path(old_dir)!=ProjectSettings.globalize_path(directory):
 		for slot in range(SLOT_COUNT):
-			for suffix_value in ["", ".bak"]:
-				var suffix: String=str(suffix_value)
-				var source: String=old_dir.path_join("slot_%d.json" % (slot+1))+suffix
-				var destination: String=path_for(slot)+suffix
-				if FileAccess.file_exists(source) and not FileAccess.file_exists(destination):
-					var copy_error:=DirAccess.copy_absolute(ProjectSettings.globalize_path(source),ProjectSettings.globalize_path(destination))
-					if copy_error!=OK:
-						return copy_error
+			err=_relocate_slot(slot,old_dir.path_join("slot_%d.json" % (slot+1)))
+			if err!=OK:
+				return err
+		# The pre-slot save is intentionally retained after import and deletion.
+		# Its one-time marker must move too, or a deleted athlete can reappear.
+		var old_marker:=old_dir.path_join("legacy_migrated.json")
+		var new_marker:=directory.path_join("legacy_migrated.json")
+		if legacy==LEGACY_PATH and FileAccess.file_exists(old_marker) and not FileAccess.file_exists(new_marker):
+			err=_copy_for_relocation(old_marker,new_marker)
+			if err!=OK:
+				return err
 		var relocation_error:=write_document(relocation_marker,{"migrated":true,"source":ProjectSettings.globalize_path(old_dir)})
 		if relocation_error!=OK:
 			return relocation_error
