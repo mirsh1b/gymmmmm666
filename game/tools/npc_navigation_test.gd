@@ -1,16 +1,13 @@
 extends SceneTree
-# Run with: godot --headless --path game --script res://tools/npc_navigation_test.gd -- --benchmark
+# Run with: godot --headless --path game --script res://tools/npc_navigation_test.gd
 # The real player collision query sees rendered residents. Park-only fixtures
 # do not reproduce the self-block that appeared after the first snapshot.
 const Game = preload("res://game.gd")
+const Slots = preload("res://save_slots.gd")
 const STEP := 1.0 / 60.0
 var failures := 0
 
 func _initialize() -> void:
-	if not OS.get_cmdline_user_args().has("--benchmark"):
-		printerr("Use -- --benchmark to keep the player's saves untouched.")
-		quit(2)
-		return
 	call_deferred("_run")
 
 func check(ok: bool, message: String) -> void:
@@ -21,6 +18,11 @@ func check(ok: bool, message: String) -> void:
 func _run() -> void:
 	seed(4722026)
 	var game := Game.new()
+	# The audit runner discovers *_test.gd without passing user flags.
+	# Bind no athlete before _ready() and keep even fallback I/O off the
+	# player's directory. SaveSlots rejects -1 before touching the disk.
+	game.save_store=Slots.new("user://npc_navigation_%d" % OS.get_process_id(),"")
+	game.slot_index=-1
 	root.add_child(game)
 	# Drive the real crowd and actor below with identical, bounded steps.
 	game.set_process(false)
