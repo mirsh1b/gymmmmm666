@@ -1,6 +1,7 @@
 extends Node
 # Camera owns the existing Camera3D only during a private match. No global
 # time scale changes, no effect on simulation, no camera roll.
+const District = preload("res://district_map.gd")
 const AUTO = 0
 const ORBIT = 1
 var yard: Node
@@ -33,6 +34,10 @@ func setup(owner_game: Node) -> void:
 
 func begin(p: Vector3, e: Vector3) -> void:
 	saved = {"mode":yard.camera_mode,"yaw":yard.yaw,"pitch":yard.pitch,"zoom":yard.zoom,"manual":yard.manual_until,"fov":yard.camera.fov,"rendered_yaw":yard.rendered_yaw,"rendered_pitch":yard.rendered_pitch,"rendered_zoom":yard.rendered_zoom}
+	# The personal HUD already shows the matchup. Suppress floating signs
+	# only in this camera, never on another viewport or for spectators.
+	saved.guide_layer = yard.camera.cull_mask & District.GUIDE_LAYER
+	yard.camera.cull_mask &= ~District.GUIDE_LAYER
 	yard.combat_camera_active = true
 	active = true
 	mode = AUTO
@@ -63,6 +68,7 @@ func end() -> void:
 	if not active:
 		return
 	active = false
+	yard.camera.cull_mask = (yard.camera.cull_mask & ~District.GUIDE_LAYER) | int(saved.guide_layer)
 	yard.combat_camera_active = false
 	yard.camera_mode = int(saved.mode)
 	yard.yaw = float(saved.yaw)

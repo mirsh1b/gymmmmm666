@@ -1,5 +1,8 @@
 extends RefCounted
 # Map coordinates are shared by all peers. No random layout or network state.
+# Floating navigation and spectator labels share a dedicated 3D layer.
+# Geometry, architectural signs and spectator views keep their normal layers.
+const GUIDE_LAYER := 1 << 19
 const MIN_X = -38.0
 const MAX_X = 38.0
 const MIN_Z = -32.0
@@ -58,6 +61,7 @@ static func wall(p, x: float, z: float, w: float, d: float, h: float, color: Col
 
 static func landmark_sign(p, value: String, pos: Vector3, color: Color = Color("#f0e2c7")) -> void:
 	var label := Label3D.new()
+	label.layers = GUIDE_LAYER
 	label.text = value
 	label.font_size = 56
 	label.pixel_size = 0.006

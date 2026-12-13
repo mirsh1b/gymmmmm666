@@ -1,6 +1,7 @@
 extends Node3D
 const Origins = preload("res://npc_origins.gd")
 const Wire=preload("res://arena_wire.gd")
+const District = preload("res://district_map.gd")
 const Population=preload("res://district_population.gd")
 const Relations=preload("res://arena_relationships.gd")
 const Life=preload("res://npc_life.gd")
@@ -54,6 +55,7 @@ func setup(owner: Node) -> void:
 	add_child(audio)
 	for i in range(CAPACITY):
 		var label:=Label3D.new()
+		label.layers = District.GUIDE_LAYER
 		label.position=CENTERS[i]+Vector3(0,2.65,-2.8)
 		label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 		label.font_size=42

@@ -55,10 +55,13 @@ func _run() -> void:
 		check(not g.combat.can_start(),"no combat on station")
 		g.mounted = false
 		check(g.combat.can_start(),"combat must be available")
+		var prior_mask: int = g.yard.camera.cull_mask
+		var guide_layer: int = g.arena.signs[0].layers
 		var started: bool = g.combat.start()
 		check(started,"clear arena must exist")
 		if started:
 			check(g.combat.active and not g.hud_root.visible and g.combat.hud.visible,"combat HUD isolation")
+			check((prior_mask & guide_layer)!=0 and g.yard.camera.cull_mask==(prior_mask & ~guide_layer),"Only floating ring and map signs are excluded")
 			var before_blood: bool=g.combat.blood_enabled
 			var f4:=InputEventKey.new()
 			f4.physical_keycode=KEY_F4
@@ -201,6 +204,7 @@ func _run() -> void:
 			g.combat.stop()
 			check(not is_instance_valid(g.combat.effects),"FX detached on exit")
 			check(not g.yard.combat_camera_active and not g.combat.fight_camera.active,"ordinary camera restored")
+			check(g.yard.camera.cull_mask==prior_mask,"Walking and spectator labels return after sparring")
 			check(not g.combat.active and g.hud_root.visible and not g.combat.hud.visible,"exit restores UI")
 			check(g.athlete.position.is_equal_approx(old),"exit restores position")
 			check(g.strength==strength and float(g.fatigue[2])>float(old_fatigue[2]),"Practice preserves strength and transfers real fatigue")
