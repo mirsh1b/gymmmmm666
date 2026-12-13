@@ -233,6 +233,10 @@ var readiness_details: VBoxContainer
 var readiness_toggle: Button
 var readiness_expanded := false
 var floor_button: Button
+var effort_button: Button
+var station_button: Button
+var station_open_for_training := false
+var preparation_finish: Button
 var front_select: OptionButton
 var muscle_up_select: OptionButton
 var kip_charge := 0.0
@@ -675,9 +679,9 @@ func update_racks() -> void:
 			carried.erase(sid)
 	yard.update_bench_racks(occupied,carried)
 
-func nearby_station_hint(id: int) -> String:
+func nearby_station_hint(id: int, available: bool) -> String:
 	var name_value: String = "Турник" if Stations.station_type(id) == 0 else str(NAMES[Stations.station_type(id)])
-	var result: String="%s %d · %s" % [name_value, Stations.number(id), "занят" if all_occupied_stations().has(id) else "E — занять"]
+	var result: String="%s %d · %s" % [name_value, Stations.number(id), "E — занять" if available else "занят"]
 	return result+"\n"+("Тяга, руки, кор — зависит от упражнения" if Stations.station_type(id)==0 else Physique.training_focus(Stations.station_type(id)))
 
 func station_options() -> Array:
@@ -1132,13 +1136,16 @@ func walk_step(dt: float) -> void:
 	yard.target = athlete.position + Vector3(0, 1.14, 0)
 	scale_active = athlete.position.distance_to(yard.scale_position) < 0.28
 	var near := Stations.nearest(athlete.position)
+	# Reuse one availability decision for the prompt and the mouse shortcut.
+	# toggle_mount still checks live reservations again at input time.
+	station_open_for_training = near >= 0 and not all_occupied_stations().has(near)
 	if resting:
 		message = "Восстанавливаешься… Движение или E отменят отдых."
 	elif toast_time > 0.0:
 		toast_time = maxf(0.0, toast_time - dt)
 		message = toast
 	else:
-		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (PREVIEW_MASS[preview_stage])) if preview_stage >= 0 else ("E — шкафчик / причёски" if locker_near() else ("Весы · твои показатели" if scale_active else (nearby_station_hint(near) if near >= 0 else "W — вперёд · S — назад · A/D — боком · Shift — бег · F — отжимания · F2 — осмотр тела")))
+		message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (PREVIEW_MASS[preview_stage])) if preview_stage >= 0 else ("E — шкафчик / причёски" if locker_near() else ("Весы · твои показатели" if scale_active else (nearby_station_hint(near, station_open_for_training) if near >= 0 else "W/S — вперёд и назад  ·  A/D — вбок  ·  Shift — бег  ·  F2 — осмотр")))
 
 func sync_world_weather() -> void:
 	if not is_instance_valid(online_connection) or not is_instance_valid(yard) or not is_instance_valid(yard.weather) or not online_connection.ready_online:
@@ -2723,6 +2730,14 @@ func hud_scroll(parent: VBoxContainer) -> VBoxContainer:
 	scroll.add_child(content)
 	return content
 
+# The exercise list changes between stations and text sizes. Keep it as short
+# as its contents allow, but scroll rather than pushing actions below the screen.
+func fit_exercise_list(content: VBoxContainer) -> void:
+	if not is_instance_valid(left_panel) or not is_instance_valid(content) or not left_panel.visible:
+		return
+	var padding := left_panel.get_theme_stylebox("panel").get_minimum_size().y
+	left_panel.offset_bottom = minf(hud_root.size.y - 16.0, left_panel.offset_top + padding + content.get_combined_minimum_size().y + 2.0)
+
 func modal_ui_open() -> bool:
 	return (is_instance_valid(character_panel) and character_panel.visible) or (is_instance_valid(party) and (party.menu_visible() or party.in_bout())) or pause_interface_active() or (is_instance_valid(physique_studio) and physique_studio.visible) or wardrobe_open or record_book.visible or visual_settings.visible or npc_dialogue.visible or (is_instance_valid(league_menu) and league_menu.visible)
 
@@ -2778,13 +2793,18 @@ func build_hud() -> void:
 	root.theme = make_hud_theme()
 	hud_root = root
 	set_meta(UI.MUTED_META,courtyard_audio.muted)
-	var left_shell := panel(root, Vector4(0, 0, 0, 1), Vector4(16, 16, 306, -16))
+	var left_shell := panel(root, Vector4.ZERO, Vector4(16, 16, 408, 860))
 	left_panel = left_shell.get_parent() as Control
 	var left := hud_scroll(left_shell)
-	label(left, "УПРАЖНЕНИЯ", 16)
-	
+	var fit_list := fit_exercise_list.bind(left)
+	left.minimum_size_changed.connect(fit_list, CONNECT_DEFERRED)
+	left_panel.visibility_changed.connect(fit_list, CONNECT_DEFERRED)
+	root.resized.connect(fit_list, CONNECT_DEFERRED)
+	left.add_theme_constant_override("separation", 8)
+	label(left, "УПРАЖНЕНИЯ", 20).add_theme_color_override("font_color", Color("#baf36a"))
+	left.add_child(HSeparator.new())
 	for i in range(Balance.EXERCISE_COUNT):
-		var exercise_button := button(left, NAMES[i], choose.bind(i))
+		var exercise_button := hud_action(left, NAMES[i], choose.bind(i))
 		exercise_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		exercise_button.tooltip_text = NAMES[i]+"\n"+Physique.training_focus(i)
 		exercise_buttons.append(exercise_button)
@@ -2806,20 +2826,27 @@ func build_hud() -> void:
 		if index > 0:
 			choose(muscle_up_select.get_item_id(index)))
 	left.add_child(muscle_up_select)
-	exercise_focus=label(left,"",13)
-	exercise_focus.modulate=Color("#a6d9c2")
-	grip_button = button(left, "Хват: обычный", change_grip)
-	interact_button = button(left, "Взаимодействие [E]", toggle_mount)
-	goal = label(left, "", 14)
+	for selector in [front_select, muscle_up_select]:
+		selector.custom_minimum_size.y = 42
+		selector.add_theme_font_size_override("font_size", 17)
+	left.add_child(HSeparator.new())
+	exercise_focus=label(left,"",16)
+	exercise_focus.add_theme_color_override("font_color", Color("#bed0de"))
+	grip_button = hud_action(left, "Хват: обычный", change_grip)
+	goal = label(left, "", 16)
 	var row := HBoxContainer.new()
 	left.add_child(row)
 	weight_row = row
+	row.add_theme_constant_override("separation", 10)
 	minus = button(row, "−", change_weight.bind(-1))
 	weight_text = label(row, "0 кг", 17)
 	weight_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	weight_text.autowrap_mode=TextServer.AUTOWRAP_OFF
 	weight_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	plus = button(row, "+", change_weight.bind(1))
+	for adjust in [minus, plus]:
+		adjust.custom_minimum_size = Vector2(62, 42)
+		adjust.add_theme_font_size_override("font_size", 19)
 	bench_plate_panel=VBoxContainer.new()
 	left.add_child(bench_plate_panel)
 	bench_plate_summary=label(bench_plate_panel,"",14)
@@ -2833,21 +2860,25 @@ func build_hud() -> void:
 	bench_remove=button(bench_plate_panel,"Снять крайнюю пару",edit_bench_plates.bind(-1))
 	bench_clear=button(bench_plate_panel,"Снять все · гриф 20 кг",edit_bench_plates.bind(0))
 	bench_plate_panel.hide()
-	button(left, "Завершить подход", finish_set)
-	button(left, "Слезть и отдохнуть", rest)
-	button(left, "Меню [Esc]", open_pause_menu)
-	var right_shell := panel(root, Vector4(1, 0, 1, 1), Vector4(-306, 16, -16, -16))
+	left.add_child(HSeparator.new())
+	interact_button = hud_action(left, "Взаимодействие [E]", toggle_mount)
+	preparation_finish = hud_action(left, "Завершить подход", finish_set)
+	preparation_finish.tooltip_text = "Сначала начни подход. В соревновании можно завершить попытку без результата."
+	hud_action(left, "Слезть и отдохнуть", rest)
+	hud_action(left, "Меню [Esc]", open_pause_menu)
+	var right_shell := panel(root, Vector4(1, 0, 1, 1), Vector4(-408, 16, -16, -16))
 	right_panel = right_shell.get_parent() as Control
 	var right := hud_scroll(right_shell)
 	label(right, "СТАТИСТИКА / ВЕСЫ", 19)
 	body_label = label(right, "", 21)
-	performance_label = label(right, "", 13)
+	performance_label = label(right, "", 16)
 	preview_button = button(right, "Осмотр 50–130 кг [F2]", toggle_model_preview)
-	label(right, "Сила / выносливость · рост %\nПолосы — усталость", 12)
+	label(right, "Сила / выносливость · рост %\nПолосы — усталость", 16)
 	for i in range(6):
-		stats.append(label(right, "", 14))
+		stats.append(label(right, "", 17))
 		var bar := ProgressBar.new()
 		bar.max_value = 100
+		bar.theme_type_variation = &"DvorFatigue"
 		bar.show_percentage = false
 		bar.custom_minimum_size.y = 7
 		right.add_child(bar)
@@ -2856,8 +2887,8 @@ func build_hud() -> void:
 	for i in range(6):
 		var line := HBoxContainer.new()
 		right.add_child(line)
-		var l := label(line, MUSCLES[i], 11)
-		l.custom_minimum_size.x = 94
+		var l := label(line, MUSCLES[i], 15)
+		l.custom_minimum_size.x = 130
 		var bar := ProgressBar.new()
 		bar.max_value = 30
 		bar.show_percentage = false
@@ -2865,26 +2896,27 @@ func build_hud() -> void:
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(bar)
 		load_bars.append(bar)
-	var readiness_dock := hud_dock(root, Vector4(1,0,1,0), Vector4(-306,16,-16,540), false)
+	var readiness_dock := hud_dock(root, Vector4(1,0,1,0), Vector4(-408,16,-16,540), false)
 	var readiness := panel(readiness_dock, Vector4.ZERO, Vector4.ZERO)
 	readiness_panel = readiness.get_parent() as Control
-	readiness_title = label(readiness,"ГОТОВНОСТЬ",17)
-	readiness_summary = label(readiness,"",14)
+	readiness_title = label(readiness,"ГОТОВНОСТЬ",20)
+	readiness_title.add_theme_color_override("font_color", Color("#baf36a"))
+	readiness_summary = label(readiness,"",17)
 	readiness_meter = ProgressBar.new()
 	readiness_meter.max_value = 100.0
 	readiness_meter.show_percentage = false
 	readiness_meter.custom_minimum_size.y = 8.0
 	readiness.add_child(readiness_meter)
-	readiness_tip = label(readiness,"",13)
-	readiness_toggle = button(readiness, "Подробнее · что прокачать", toggle_readiness_details)
+	readiness_tip = label(readiness,"",16)
+	readiness_toggle = hud_action(readiness, "Подробнее · что прокачать", toggle_readiness_details)
 	readiness_details = VBoxContainer.new()
 	readiness.add_child(readiness_details)
-	label(readiness_details,"Сейчас / ориентир · + сколько качать",12)
+	label(readiness_details,"Сейчас / ориентир · + сколько качать",15)
 	for i in range(8):
-		readiness_lines.append(label(readiness_details,"",13))
-	label(readiness_details,"Оценка на одну попытку с запасом, не обязательное условие.",11)
+		readiness_lines.append(label(readiness_details,"",15))
+	label(readiness_details,"Оценка на одну попытку с запасом, не обязательное условие.",14)
 	readiness_details.hide()
-	readiness_timing = label(readiness,"",14)
+	readiness_timing = label(readiness,"",17)
 	readiness_timing_bar = ProgressBar.new()
 	readiness_timing_bar.max_value = 100.0
 	readiness_timing_bar.show_percentage = false
@@ -2911,10 +2943,10 @@ func build_hud() -> void:
 	var controls := HBoxContainer.new()
 	bottom.add_child(controls)
 	effort_controls = controls
-	var e := hud_action(controls, "Усилие [Пробел]", func(): pass, true)
+	effort_button = hud_action(controls, "Усилие [Пробел]", func(): pass, true)
 	var c := hud_action(controls, "Контроль [Shift]", func(): pass)
-	e.button_down.connect(func(): effort_touch = true)
-	e.button_up.connect(func(): effort_touch = false)
+	effort_button.button_down.connect(func(): effort_touch = true)
+	effort_button.button_up.connect(func(): effort_touch = false)
 	c.button_down.connect(func(): control_touch = true)
 	c.button_up.connect(func(): control_touch = false)
 	active_set_actions=HBoxContainer.new()
@@ -2930,17 +2962,19 @@ func build_hud() -> void:
 	watch_button.hide()
 	combat_button = hud_action(nearby_actions, "Спарринг [B]", func(): combat.start())
 	combat_button.hide()
-	var free := VBoxContainer.new()
-	free.add_theme_constant_override("separation", 8)
-	bottom.add_child(free)
-	free_controls = free
-	var training := hud_action_row(free)
+	var free_stack := VBoxContainer.new()
+	free_stack.add_theme_constant_override("separation", 8)
+	bottom.add_child(free_stack)
+	free_controls = free_stack
+	var training := hud_action_row(free_stack)
+	station_button = hud_action(training, "К снаряду [E]", toggle_mount, true)
+	station_button.hide()
 	floor_button = hud_action(training, "Упражнения на полу [F]", start_floor, true)
 	floor_button.tooltip_text = "Нужна ровная свободная площадка перед и позади спортсмена."
 	rest_button = hud_action(training, "Отдых", rest)
 	rest_button.tooltip_text = "Бесплатное восстановление. Повторное нажатие прерывает отдых."
 	wardrobe_open_button = hud_action(training, "Шкафчик [E]", open_wardrobe)
-	recovery_actions = hud_action_row(free)
+	recovery_actions = hud_action_row(free_stack)
 	var recovery_title := label(recovery_actions, "Восстановление", 16)
 	recovery_title.autowrap_mode = TextServer.AUTOWRAP_OFF
 	recovery_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -2952,8 +2986,8 @@ func build_hud() -> void:
 	recovery_shop_button = hud_action(recovery_actions, "Массаж · %d ₽" % Economy.RECOVERY_PRICE, buy_recovery.bind("massage"))
 	recovery_shop_button.tooltip_text = "−60 усталости мышц, хвата и взрывной силы. Обычный отдых бесплатный."
 	recovery_actions.hide()
-	free.add_child(HSeparator.new())
-	var navigation := hud_action_row(free)
+	free_stack.add_child(HSeparator.new())
+	var navigation := hud_action_row(free_stack)
 	hud_action(navigation, "Дневник [J]", toggle_record_book)
 	hud_action(navigation, "Арена [U]", open_league)
 	hud_action(navigation, "Персонаж", open_character_menu)
@@ -2965,13 +2999,20 @@ func build_hud() -> void:
 	hud_top.add_theme_constant_override("separation",6)
 	var tool_content := panel(hud_top, Vector4.ZERO, Vector4.ZERO)
 	hud_tools = tool_content.get_parent() as Control
-	wallet_label=label(tool_content,"",18)
+	var wallet_row := HBoxContainer.new()
+	tool_content.add_child(wallet_row)
+	wallet_label=label(wallet_row,"",18)
+	wallet_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	wallet_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	wallet_label.add_theme_color_override("font_color", Color("#baf36a"))
 	wallet_label.tooltip_text="Доход: тренировки, достижения, бои, поручения и командные события."
+	contract_label=label(wallet_row,"",16)
+	contract_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	contract_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	contract_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	contract_label.add_theme_color_override("font_color", Color("#d0dfea"))
 	wallet_history_label=label(tool_content,"",15)
-	wallet_history_label.modulate=Color("#bdbdbd")
-	contract_label=label(tool_content,"",15)
-	contract_label.modulate=Color("#d2d2d2")
+	wallet_history_label.add_theme_color_override("font_color", Color("#adc1ce"))
 	hud_visual_row = hud_action_row(tool_content)
 	camera_button = hud_action(hud_visual_row, "Камера [C]: Авто", cycle_camera)
 	audio_button = hud_action(hud_visual_row, "Звук [M]: вкл.", toggle_audio)
@@ -3645,6 +3686,17 @@ func refresh_hud() -> void:
 	hint.text = HINTS[exercise] if mounted else ""
 	hint.visible = mounted
 	recovery_label.visible = mounted or resting or max_fatigue() >= 1.0
+	var hanging := mounted and exercise == 9
+	effort_button.text = "Начать вис [Пробел]" if hanging and not active else "Усилие [Пробел]"
+	if hanging:
+		# A dead hang has no swing correction. Explain what actually starts the timer.
+		recovery_label.visible = false
+		if active:
+			hint.text = "Пробел можно отпустить. Пока держишь его, мышцы устают быстрее."
+		elif hang_wait_release:
+			hint.text = "Отпусти пробел, затем нажми ещё раз для старта."
+		else:
+			hint.text = "До старта время не идёт, но хват устаёт. Чтобы слезть, нажми E."
 	hud_tools.visible = not modal_ui_open() and death_time <= 0.0 and watch_id < 0
 	hud_visual_row.visible=not compact
 	goal.visible=mounted and not compact
@@ -3676,9 +3728,12 @@ func refresh_hud() -> void:
 	grip_button.visible = exercise == 0
 	grip_button.disabled = exercise != 0 or str(npc_crowd.duel.get("phase",""))=="player"
 	interact_button.text = "Слезть / встать [E]" if mounted else "Занять положение [E]"
-	interact_button.disabled = not mounted and station_distance() > 1.65
+	interact_button.disabled = not mounted and station_distance() > Stations.REACH
+	station_button.visible = station_open_for_training and not mounted and not interact_button.disabled and not scale_active and not wardrobe_open_button.visible
+	floor_button.theme_type_variation = &"" if station_button.visible else &"DvorPrimary"
 	weight_text.text = ("Жилет +%.1f кг" % mass if exercise == 1 else ("Пояс +%.1f кг" % mass if exercise == 5 else "%.1f кг" % mass)) if weight_available() else "Вес закрыт"
 	var in_duel := str(npc_crowd.duel.get("phase",""))=="player"
+	preparation_finish.disabled = not active and not in_duel
 	minus.disabled = in_duel or (exercise==Balance.SQUAT and active) or (exercise >= 7 and exercise!=Balance.SQUAT) or not weight_available() or mass <= (20.0 if exercise in [6,Balance.SQUAT] else 0.0)
 	plus.disabled = in_duel or (exercise==Balance.SQUAT and active) or (exercise >= 7 and exercise!=Balance.SQUAT) or not weight_available() or mass >= Balance.max_weight(exercise)
 	if exercise==Balance.SQUAT and goal.visible:
@@ -3695,6 +3750,8 @@ func refresh_hud() -> void:
 	for i in range(Balance.EXERCISE_COUNT):
 		exercise_buttons[i].visible = i in choices and i not in Balance.FRONT_VARIANTS and i not in Balance.MUSCLE_UPS
 		exercise_buttons[i].disabled = i == exercise or in_duel
+		if exercise_buttons[i].visible:
+			exercise_buttons[i].theme_type_variation = &"DvorSelection" if i == exercise else &""
 	if not modal_ui_open() and scale_active and not mounted and watch_id<0:
 		refresh_scale_stats()
 	sync_hud_visibility()

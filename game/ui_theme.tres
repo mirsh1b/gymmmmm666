@@ -1,4 +1,4 @@
-[gd_resource type="Theme" load_steps=20 format=3]
+[gd_resource type="Theme" load_steps=22 format=3]
 
 [sub_resource type="StyleBoxFlat" id="normal"]
 bg_color = Color(0.1373, 0.1882, 0.2314, 1)
@@ -271,6 +271,26 @@ corner_radius_top_right = 6
 corner_radius_bottom_right = 6
 corner_radius_bottom_left = 6
 
+[sub_resource type="StyleBoxFlat" id="selected_exercise"]
+bg_color = Color(0.1373, 0.2196, 0.1647, 1)
+border_color = Color(0.7294, 0.9529, 0.4157, 1)
+border_width_left = 4
+content_margin_left = 4.0
+content_margin_right = 4.0
+content_margin_top = 4.0
+content_margin_bottom = 4.0
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="fatigue"]
+bg_color = Color(1, 0.6569, 0.349, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
 [resource]
 default_font_size = 16
 Button/styles/normal = SubResource("normal")
@@ -284,6 +304,11 @@ Button/colors/font_pressed_color = Color(0.0667, 0.0667, 0.0667, 1)
 Button/colors/font_hover_pressed_color = Color(0.0667, 0.0667, 0.0667, 1)
 Button/colors/font_focus_color = Color(0.9333, 0.9569, 0.9804, 1)
 Button/colors/font_disabled_color = Color(0.5843, 0.6627, 0.7098, 1)
+DvorSelection/base_type = &"Button"
+DvorSelection/styles/disabled = SubResource("selected_exercise")
+DvorSelection/colors/font_disabled_color = Color(0.7922, 0.9725, 0.5373, 1)
+DvorFatigue/base_type = &"ProgressBar"
+DvorFatigue/styles/fill = SubResource("fatigue")
 DvorPrimary/base_type = &"Button"
 DvorPrimary/styles/normal = SubResource("pressed")
 DvorPrimary/styles/hover = SubResource("primary_hover")

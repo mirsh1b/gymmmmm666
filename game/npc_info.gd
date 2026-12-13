@@ -24,10 +24,10 @@ func _ready() -> void:
 	anchor_top=0.0
 	offset_left=16
 	offset_top=16
-	offset_right=300
+	offset_right=408
 	var style := StyleBoxFlat.new()
-	style.bg_color=Color(0.055,0.055,0.055,0.94)
-	style.border_color=Color("#414141")
+	style.bg_color=Color("#101b24f7")
+	style.border_color=Color("#405360")
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(8)
 	style.content_margin_left=12
@@ -40,20 +40,24 @@ func _ready() -> void:
 	box.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation",4)
 	add_child(box)
-	make_label(box,"СПОРТСМЕН РЯДОМ",11,Color("#ababab"))
-	heading=make_label(box,"",20)
-	activity=make_label(box,"",13,Color("#cccccc"))
-	make_label(box,"Сила / выносливость · рост %",12,Color("#ababab"))
+	make_label(box,"СПОРТСМЕН РЯДОМ",16,Color("#baf36a"))
+	heading=make_label(box,"",23)
+	activity=make_label(box,"",16,Color("#cadde8"))
+	box.add_child(HSeparator.new())
+	make_label(box,"Сила / выносливость · рост %",15,Color("#bed0de"))
+	make_label(box,"Полосы показывают усталость",14,Color("#ffb371"))
 	for i in range(6):
-		rows.append(make_label(box,"",13))
+		rows.append(make_label(box,"",16))
 		var bar := ProgressBar.new()
 		bar.max_value=100.0
+		bar.theme_type_variation = &"DvorFatigue"
 		bar.show_percentage=false
-		bar.custom_minimum_size.y=5.0
+		bar.custom_minimum_size.y=6.0
 		bar.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		box.add_child(bar)
 		bars.append(bar)
-	extra=make_label(box,"",12,Color("#c5c5c5"))
+	box.add_child(HSeparator.new())
+	extra=make_label(box,"",15,Color("#bfd2e0"))
 	hide()
 
 func render_player(profile: Dictionary,state: Array,role: String) -> void:

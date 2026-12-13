@@ -279,8 +279,47 @@ func _run() -> void:
 	g.record_book.rebuild_loads()
 	check(g.record_book.list.get_child_count()>0,"History chart renders")
 	check(g.record_book.visible,"Detailed and competition views render")
+	g.record_book.hide()
+	check_hang_entry(g)
 	g.queue_free()
 	await process_frame
 	if failures == 0:
 		print("Equipment tests OK")
 	quit(0 if failures == 0 else 1)
+
+# Use the same offline session and normal mount/effort paths as the HUD.
+func check_hang_entry(g: Game) -> void:
+	g.athlete.position = Layout.center(0) + Vector3(0, 0, 1.1)
+	g.walk_pos = g.athlete.position
+	g.grip_fatigue = 0.0
+	var before := g.total_training
+	var records_before := g.records.duplicate(true)
+	var dt := 1.0 / 60.0
+	g.toggle_mount()
+	check(g.mounted and g.exercise == 9, "Enter bar in the default dead-hang pose")
+	g.mount_blend = 1.0
+	g._physics_process(dt)
+	g.refresh_hud()
+	check(not g.active and g.left_panel.visible, "Bar entry keeps the exercise picker open")
+	check(g.hold_time == 0.0 and g.total_training == before and g.records == records_before, "Bar selection alone grants no time or records")
+	g.choose(0)
+	check(g.exercise == 0 and not g.active, "Pull-ups selectable without starting a hang")
+	g.choose(9)
+	g._physics_process(dt)
+	check(g.exercise == 9 and not g.active, "Selecting a dead hang does not start it")
+	g.effort_touch = true
+	g._physics_process(dt)
+	g.effort_touch = false
+	g._physics_process(dt)
+	check(g.active and g.hold_time > dt, "A deliberate press starts the hang and release does not end it")
+	g.effort_touch = true
+	g.finish_set()
+	var after := g.total_training
+	g._physics_process(dt)
+	check(not g.active and g.total_training == after, "Held effort must not restart a finished hang")
+	g.effort_touch = false
+	g._physics_process(dt)
+	g.effort_touch = true
+	g._physics_process(dt)
+	check(g.active, "Releasing and pressing again starts a fresh hang")
+	g.effort_touch = false
