@@ -47,6 +47,7 @@ var plates: Array[MeshInstance3D] = []
 var hanging: Node3D
 var hang_plates: Array[MeshInstance3D] = []
 var chain: MeshInstance3D
+var dip_chain_extension: MeshInstance3D
 var weight_label: Label3D
 var walk_phase := 0.0
 var gait_phase_error: float = 0.0
@@ -1454,6 +1455,8 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 				# the heels back rather than driving through the plates.
 				kick=-drive*(0.08*lift+0.15*trail)
 				knee_flex=0.12+drive*(0.68*fold+0.21*trail)
+				# Keep the belt and its chain behind the rail in support.
+				lean=lerpf(lean,0.42,smoothstep(0.68,0.95,p))
 			# Coil under the pull, then counterbalance behind the rail.
 			var coil: float=smoothstep(start,0.34,p)*(1.0-smoothstep(0.34,0.52,p))
 			lean+=drive*(0.075*trail-0.12*coil)
@@ -1778,6 +1781,17 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	if hanging.visible:
 		var anchor: Vector3=hip+Vector3(0,-0.025,-0.20)
 		var angle: float=exercise_motion.pendulum(anchor,visual_dt,mass)
+		# A second section lets a dip belt pass below the rail at lockout.
+		# Keep the standard upper attachment and the original angle limit.
+		if exercise==2:
+			if not is_instance_valid(dip_chain_extension):
+				dip_chain_extension=cylinder(chain,0.012,0.20,Color("#a5aaad"))
+				dip_chain_extension.position.y=-0.215
+			var thickness: float=maxf(0.0,-chain.position.z-0.025)
+			angle=clampf(0.06+thickness*2.15+0.30*angle,-0.36,0.36)
+		if is_instance_valid(dip_chain_extension):
+			dip_chain_extension.visible=exercise==2
+			chain.position.y=0.33 if exercise==2 else 0.13
 		hanging.rotation=Vector3(angle,0,exercise_motion.lateral_weight_angle)
 		var top: Vector3=chain.position+Vector3.UP*0.115
 		hanging.position=anchor-hanging.quaternion*(top/stature_scale)
