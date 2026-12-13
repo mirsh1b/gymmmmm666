@@ -1095,8 +1095,10 @@ func walk_step(dt: float) -> void:
 	var recoil_speed:=recoil_actual.length()/maxf(dt,0.00001)
 	var visual_speed:=maxf(speed,recoil_speed*0.55)
 	if visual_speed>0.04:
-		# Convert world velocity back into the athlete's local X/Z plane.
-		walk_gait_direction=Vector2(walk_motion_direction.x,walk_motion_direction.z).rotated(-athlete.rotation.y).normalized()
+		# Project onto the athlete's local axes. Positive 3D yaw rotates
+		# clockwise on X/Z, the opposite of a positive Vector2 angle.
+		var local_motion:=walk_motion_direction.rotated(Vector3.UP,-athlete.rotation.y)
+		walk_gait_direction=Vector2(local_motion.x,local_motion.z).normalized()
 		if walk_gait_direction.length_squared()<0.0001:
 			walk_gait_direction=Vector2(0.0,-1.0)
 	else:
