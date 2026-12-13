@@ -859,6 +859,7 @@ func dismount_step(dt: float) -> void:
 	athlete.rotation.y=lerp_angle(dismount_yaw,0.0,move)
 	var pose_ex:=0 if exercise in [7,8,9] else exercise
 	var pose_height:=height*0.40 if exercise in [7,8] else (0.0 if exercise==9 else height)
+	athlete.set_muscle_power(explosive_power)
 	athlete.pose(pose_ex,pose_height,sway,form,mass,growth,grip,bench_failed,smoothstep(0.0,1.0,mount_blend),dt,exercise,visual_strength_ratio())
 	yard.target=athlete.position+Vector3(0,1.10 if exercise==Balance.SQUAT else (0.95 if exercise in [1,6,14,15,16] else 1.65),0)
 	if progress>=1.0:
@@ -1497,6 +1498,7 @@ func _physics_process(delta: float) -> void:
 				athlete.rotation = Vector3.ZERO
 			var pose_ex := 0 if exercise in [7,8,9] else exercise
 			var pose_height := height * 0.40 if exercise in [7,8] else (0.0 if exercise == 9 else height)
+			athlete.set_muscle_power(explosive_power)
 			athlete.pose(pose_ex, pose_height, sway, form, mass, growth, grip, bench_failed, blend, delta,exercise,visual_strength_ratio())
 	hud_timer += delta
 	if hud_timer >= 0.1:

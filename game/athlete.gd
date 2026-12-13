@@ -11,6 +11,8 @@ var motion_matching := MotionMatching.new()
 # Visual context only: never affects player movement or training scores.
 var gait_fatigue_target := 0.0
 var gait_fatigue := 0.0
+# Presentation only. Older profiles without power use the mixed technique.
+var visual_muscle_power := 60.0
 var gait_intent_turn := 0.0
 var gait_breath_phase := 0.0
 var gait_breath_ready := false
@@ -427,6 +429,10 @@ func _remember_step() -> void:
 		settle_world[n]=last_gait_world[n]
 		settle_source[n]=to_local(settle_world[n]) if is_inside_tree() else last_gait_ankles[n]
 		settle_keep[n]=false
+
+func set_muscle_power(value: Variant) -> void:
+	var power: float=float(value) if value is float or value is int else 60.0
+	visual_muscle_power=power if is_finite(power) else 60.0
 
 func set_gait_fatigue(normalized: float) -> void:
 	gait_fatigue_target=clampf(normalized,0.0,1.0) if is_finite(normalized) else 0.0
@@ -1415,11 +1421,6 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 			lower_build=maxf(lower_build,float(anatomical_model.last_leg_shape[1]))
 		var support_lean: float=clampf(0.12+0.115*lower_build+0.50*(1.0-stature_scale),0.10,0.35)
 		var lean: float=lerpf(lerpf(0.04,0.31,turn)-0.10*pull*(1.0-turn),support_lean,press)
-		var torso: Vector3 = Vector3(-0.15*lead-one_roll,cos(lean),-sin(lean)).normalized()
-		hip = shoulder-torso*0.475486
-		head = shoulder+Vector3(-0.025*lead,0.272,-0.065-0.04*turn*(1.0-press))
-		pose_twist = -0.14*lead-0.10*one_roll
-		var links: Vector2 = hold_leg_lengths(muscles)
 		var kick: float = 0.0
 		var knee_flex: float = 0.12+0.13*sin(p*PI)
 		if kip:
@@ -1431,7 +1432,36 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 			kick = 0.12*sin(p*PI)
 			knee_flex += 0.12*sin(p*PI)
 		else:
-			kick = 0.09*sin(p*PI)
+			# Blend three techniques, not unlock tiers. Only the free chain
+			# moves: no change to shoulder path, grip, rep timing or effort.
+			# The manual kip and one-arm balance above retain their controls.
+			var tuck: float=1.0-smoothstep(44.0,60.0,visual_muscle_power)
+			var strict: float=smoothstep(60.0,84.0,visual_muscle_power)
+			var mixed: float=1.0-tuck-strict
+			var amplitude: float=1.00*tuck+0.56*mixed+0.17*strict
+			var start: float=0.055*tuck+0.11*mixed+0.18*strict
+			# The knee comes up first; the shins catch up as the hips
+			# open, then heels trail through the turnover. On the way down
+			# recover a quiet hang rather than replaying the launch in reverse.
+			var lift: float=smoothstep(start,0.44,p)*(1.0-smoothstep(0.45,0.73,p))
+			var fold: float=smoothstep(start+0.06,0.49,p)*(1.0-smoothstep(0.51,0.86,p))
+			var trail: float=smoothstep(0.53,0.74,p)*(1.0-smoothstep(0.74,0.98,p))
+			var drive: float=amplitude*(1.0-0.80*exercise_motion.capture_descent)
+			kick=drive*(lift-0.23*trail)
+			knee_flex=0.12+drive*(1.04*fold+0.12*trail)
+			if mass>0.0:
+				# A loaded dip belt hangs in front of the thighs. Fold
+				# the heels back rather than driving through the plates.
+				kick=-drive*(0.08*lift+0.15*trail)
+				knee_flex=0.12+drive*(0.68*fold+0.21*trail)
+			# Coil under the pull, then counterbalance behind the rail.
+			var coil: float=smoothstep(start,0.34,p)*(1.0-smoothstep(0.34,0.52,p))
+			lean+=drive*(0.075*trail-0.12*coil)
+		var torso: Vector3 = Vector3(-0.15*lead-one_roll,cos(lean),-sin(lean)).normalized()
+		hip = shoulder-torso*0.475486
+		head = shoulder+Vector3(-0.025*lead,0.272,-0.065-0.04*turn*(1.0-press))
+		pose_twist = -0.14*lead-0.10*one_roll
+		var links: Vector2 = hold_leg_lengths(muscles)
 		var thigh := Vector3(0,-cos(kick),-sin(kick))
 		var shin := Vector3(0,-cos(kick-knee_flex),-sin(kick-knee_flex))
 		knee = hip+thigh*links.x

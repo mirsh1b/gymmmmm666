@@ -2155,6 +2155,7 @@ func _present_roster(ps: Array, states: Array, checkpoint: Array, refresh_metada
 			var kg: float=float(state[9])
 			var grip: int=int(state[10])
 			var transition: bool=bool(social_state.get("transition",false))
+			actors[i].actor.set_muscle_power(p.get("power"))
 			ratio=Train.ratio(p,ex,kg,grip,transition) if ex!=9 else Train.reserve(p,ex,kg,grip)
 		# Intermediate packets contribute position samples only. The newest
 		# checkpoint still owns all social, training and reservation state.

@@ -118,6 +118,10 @@ func set_motion(value: Dictionary) -> void:
 	update_player_tag()
 	if not is_instance_valid(actor):
 		return
+	if not npc:
+		var profile: Variant=value.get("profile",{})
+		if profile is Dictionary and profile.has("power"):
+			actor.set_muscle_power(profile.power)
 	if not npc and value.has("height_cm"):
 		actor.set_height_cm(value.height_cm)
 	if not npc and value.has("physique") and snapshot.size()==19:
