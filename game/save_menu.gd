@@ -32,6 +32,23 @@ var nickname_dialog: NicknameDialog
 var nickname_input: LineEdit
 var pending_create_slot := -1
 
+# Original pull-up silhouette for the title; vector geometry scales with
+# the desktop canvas and never intercepts input.
+class YardMark extends Control:
+	func _draw() -> void:
+		var color:=Color("#baf36a")
+		var ink:=Color("#101b24")
+		var center:=size*0.5
+		var unit:=minf(size.x,size.y)/100.0
+		draw_set_transform(center,0.0,Vector2.ONE*unit)
+		draw_colored_polygon(PackedVector2Array([Vector2(-48,-35),Vector2(-34,-48),Vector2(48,-48),Vector2(48,35),Vector2(34,48),Vector2(-48,48)]),color)
+		draw_line(Vector2(-36,-25),Vector2(36,-25),ink,6.0,true)
+		draw_polyline(PackedVector2Array([Vector2(-27,-24),Vector2(-27,-3),Vector2(-12,5),Vector2(12,5),Vector2(27,-3),Vector2(27,-24)]),ink,8.0,true)
+		draw_circle(Vector2(0,-8),9.0,ink,true,-1.0,true)
+		draw_colored_polygon(PackedVector2Array([Vector2(-15,3),Vector2(15,3),Vector2(7,28),Vector2(0,34),Vector2(-7,28)]),ink)
+
+var profile_count: Label
+
 func style(bg: String, edge: String, radius: int = 12) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = Color(bg)
@@ -89,11 +106,16 @@ func _ready() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 20)
 	content.add_child(header)
+	var mark:=YardMark.new()
+	mark.custom_minimum_size=Vector2(114,114)
+	mark.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	header.add_child(mark)
 	var identity := VBoxContainer.new()
-	identity.custom_minimum_size.x = 448
+	identity.custom_minimum_size.x = 400
+	identity.add_theme_constant_override("separation",0)
 	header.add_child(identity)
-	text_label(identity, "WORKOUT SIMULATOR    /    ГЛАВНОЕ МЕНЮ", 17, "#baf36a")
-	text_label(identity, "ДВОР", 68)
+	text_label(identity, "ДВОР", 65)
+	text_label(identity, "УЛИЧНЫЕ ТРЕНИРОВКИ", 18, "#baf36a")
 	var head := HFlowContainer.new()
 	head.alignment = FlowContainer.ALIGNMENT_END
 	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -124,8 +146,15 @@ func _ready() -> void:
 	profiles.size_flags_stretch_ratio=1.10
 	profiles.add_theme_constant_override("separation",10)
 	body.add_child(profiles)
-	text_label(profiles, "Кооп · локальная копия + сервер" if desktop_online or OS.has_feature("web") else "Локальные сохранения", 34)
-	text_label(profiles, "Выбери спортсмена клавишами 1–4  ·  Автосохранение", 19, "#b0c5d3")
+	var section:=HBoxContainer.new()
+	profiles.add_child(section)
+	var title:=text_label(section,"Твои спортсмены",36)
+	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	profile_count=text_label(section,"",19,"#baf36a")
+	profile_count.autowrap_mode=TextServer.AUTOWRAP_OFF
+	profile_count.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	var mode:="Кооп · локальная копия + сервер" if desktop_online or OS.has_feature("web") else "Локальные сохранения"
+	text_label(profiles,mode+"   /   Клавиши 1–4   /   Автосохранение",19,"#b0c5d3")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -208,6 +237,8 @@ func refresh() -> void:
 	for child in cards.get_children():
 		cards.remove_child(child)
 		child.queue_free()
+	var occupied_count:=0
+	var first_empty: Button
 	for slot in range(Slots.SLOT_COUNT):
 		var data := store.read_slot(slot)
 		var present := store.occupied(slot)
@@ -222,8 +253,12 @@ func refresh() -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 16)
 		card.add_child(row)
-		var number := text_label(row, "%02d" % (slot + 1), 42, "#baf36a" if occupied else "#93acbe")
-		number.custom_minimum_size.x = 85
+		var lane:=PanelContainer.new()
+		lane.add_theme_stylebox_override("panel",style("#19362e" if occupied else "#0f1b24","#4d7054" if occupied else "#314654",8))
+		lane.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		row.add_child(lane)
+		var number := text_label(lane, "%02d" % (slot + 1), 38, "#baf36a" if occupied else "#93acbe")
+		number.custom_minimum_size = Vector2(63,72)
 		number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		number.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -233,6 +268,7 @@ func refresh() -> void:
 		info.add_theme_constant_override("separation", 9)
 		row.add_child(info)
 		if not data.is_empty():
+			occupied_count+=1
 			var display_name := Slots.clean_nickname(data.get("nickname",""))
 			if display_name.is_empty():
 				display_name="Игрок %02d" % (slot+1)
@@ -249,8 +285,13 @@ func refresh() -> void:
 			action(row, "Удалить", request_delete.bind(slot), false, true)
 		else:
 			text_label(info, "Свободный слот", 25, "#edf3f7")
-			text_label(info, "Новый спортсмен · 50 кг · случайный рост (167–195 см)", 18, "#acc2d1")
-			action(row, "Создать", select_slot.bind(slot), true)
+			text_label(info, "50 кг на старте  ·  Рост от 167 до 195 см", 19, "#acc2d1")
+			var create:=action(row,"Создать",select_slot.bind(slot))
+			if first_empty==null:
+				first_empty=create
+	if occupied_count==0 and first_empty!=null:
+		first_empty.theme_type_variation=&"DvorPrimary"
+	profile_count.text="Спортсменов: %d / %d" % [occupied_count,Slots.SLOT_COUNT]
 	UI.wire_feedback(self)
 
 func _unhandled_key_input(event: InputEvent) -> void:

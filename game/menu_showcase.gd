@@ -3,16 +3,56 @@ extends PanelContainer
 # No game session, saves, NPCs, networking or training progression are created.
 const Athlete=preload("res://athlete.gd")
 const CLIPS=[
-	{"ex":0,"title":"Подтягивания","desc":"Турник · чистая амплитуда","period":3.4,"hold":false,"mass":0.0,"target":Vector3(0,1.66,0),"camera":Vector3(3.2,2.0,-5.2),"zoom":3.35},
+	{"ex":0,"title":"Подтягивания","desc":"Турник · чистая амплитуда","period":3.4,"hold":false,"mass":0.0,"target":Vector3(0,1.39,0),"camera":Vector3(3.2,2.28,-5.2),"zoom":3.56},
 	{"ex":1,"title":"Отжимания","desc":"Пол · контроль корпуса","period":3.0,"hold":false,"mass":0.0,"target":Vector3(0,0.46,0.7),"camera":Vector3(3.6,2.0,-2.8),"zoom":2.25},
 	{"ex":5,"title":"Брусья","desc":"Собственный вес · полный повтор","period":3.2,"hold":false,"mass":0.0,"target":Vector3(0,1.04,0),"camera":Vector3(3.5,1.75,-4.5),"zoom":2.48},
 	{"ex":6,"title":"Жим лёжа","desc":"Штанга · 60 кг","period":3.5,"hold":false,"mass":60.0,"target":Vector3(0,0.74,0.1),"camera":Vector3(3.7,2.1,-3.0),"zoom":2.55},
-	{"ex":4,"title":"Передний вис","desc":"Статика · удержание положения","period":5.5,"hold":true,"mass":0.0,"target":Vector3(0,1.84,-0.35),"camera":Vector3(4.0,2.15,-3.0),"zoom":3.15},
-	{"ex":2,"title":"Выход силой","desc":"Турник · тяга и переход","period":4.4,"hold":false,"mass":0.0,"target":Vector3(0,2.02,0),"camera":Vector3(3.3,2.3,-5.0),"zoom":4.05},
+	{"ex":4,"title":"Передний вис","desc":"Статика · удержание положения","period":5.5,"hold":true,"mass":0.0,"target":Vector3(0,1.42,-0.25),"camera":Vector3(4.0,2.22,-3.0),"zoom":3.61},
+	{"ex":2,"title":"Выход силой","desc":"Турник · тяга и переход","period":4.4,"hold":false,"mass":0.0,"target":Vector3(0,1.79,0),"camera":Vector3(3.3,2.5,-5.0),"zoom":4.16},
 ]
 const MIN_CLIP_SECONDS=9.0
 const FRAME_STEP=1.0/24.0
-const PREVIEW_SIZE=Vector2i(640,400)
+const PREVIEW_SIZE=Vector2i(640,456)
+# Static vector scenery, drawn once on layout. The athlete, equipment and
+# exercise poses remain the live, isolated 3D showcase rendered over it.
+class CourtyardSky extends Control:
+	func _draw() -> void:
+		var w:=size.x
+		var h:=size.y
+		var horizon:=h*0.76
+		draw_rect(Rect2(Vector2.ZERO,size),Color("#101b25"))
+		var sun:=Vector2(w*0.5,h*0.48)
+		var radius:=minf(w*0.29,h*0.39)
+		draw_circle(sun,radius*1.14,Color("#162b36"))
+		draw_circle(sun,radius,Color("#1c3b44"))
+		draw_arc(sun,radius*1.08,-2.62,-0.55,64,Color("#5c8c8a"),2.0,true)
+		draw_arc(sun,radius*1.08,-2.62,-2.20,24,Color("#baf36a"),4.0,true)
+		# Distant residential blocks behind the workout pad.
+		var heights:=[0.35,0.42,0.31,0.24,0.17,0.10,0.14,0.22,0.37,0.31,0.44,0.35]
+		var step:=w/heights.size()
+		for i in range(heights.size()):
+			var x:=float(i)*step
+			var y:=horizon-h*float(heights[i])
+			var wall:=Color("#1b303e") if i%2==0 else Color("#142835")
+			draw_rect(Rect2(x,y,step+1.0,horizon-y),wall)
+			draw_rect(Rect2(x+step*0.16,y-6,step*0.4,6),wall)
+			for floor_id in range(floori((horizon-y)/25.0)):
+				for col in range(3):
+					var lit:=(i*17+floor_id*3+col*7)%13 in [0,2,7]
+					var hue:=Color("#547777") if lit else Color("#233f4b")
+					draw_rect(Rect2(x+step*(0.14+col*0.28),y+9+floor_id*25,step*0.12,8),hue)
+		draw_rect(Rect2(0,horizon,w,h-horizon),Color("#0c1720"))
+		for i in range(-9,10):
+			draw_line(Vector2(w*0.5+float(i)*w*0.077,horizon),Vector2(w*0.5+float(i)*w*0.18,h),Color("#233744"),1.0,true)
+		for t in [0.0,0.1,0.25,0.5,0.9]:
+			var y:=lerpf(horizon,h,float(t))
+			draw_line(Vector2(0,y),Vector2(w,y),Color("#233744"),1.2,true)
+		# Upper corners carry the same lane marks as the title.
+		for i in range(3):
+			var x:=25+17*i
+			draw_line(Vector2(x,49),Vector2(x+12,23),Color("#baf36a") if i==0 else Color("#446671"),7.0,true)
+
+var clip_buttons: Array[Button]=[]
 var growth: Array=[0.58,0.56,0.42,0.48,0.46,0.42]
 var clip_index:=0
 var clip_time:=0.0
@@ -22,6 +62,7 @@ var suspended:=true
 var dialog_open:=false
 var viewport: SubViewport
 var stage: Node3D
+var platform: Node3D
 var athlete: Athlete
 var camera: Camera3D
 var equipment: Node3D
@@ -46,6 +87,7 @@ func action(parent: Node,value: String,callback: Callable) -> Button:
 	var b:=Button.new()
 	b.text=value
 	b.custom_minimum_size=Vector2(58,48)
+	b.add_theme_font_size_override("font_size",19)
 	b.pressed.connect(callback)
 	parent.add_child(b)
 	return b
@@ -65,7 +107,7 @@ func _ready() -> void:
 	add_child(content)
 	var top:=HBoxContainer.new()
 	content.add_child(top)
-	var heading:=caption(top,"ТРЕНИРОВКИ  /  ДЕМОНСТРАЦИЯ",17,"#baf36a")
+	var heading:=caption(top,"ТЕХНИКА ДВИЖЕНИЙ",20,"#baf36a")
 	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	count_label=caption(top,"",17,"#c4d5e0")
 	count_label.autowrap_mode=TextServer.AUTOWRAP_OFF
@@ -79,6 +121,7 @@ func _ready() -> void:
 	backing.bg_color=Color("#101a21")
 	backing.set_corner_radius_all(6)
 	frame.add_theme_stylebox_override("panel",backing)
+	frame.clip_contents=true
 	screen=TextureRect.new()
 	screen.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	screen.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -91,20 +134,25 @@ func _ready() -> void:
 	fallback.add_theme_font_size_override("font_size",24)
 	fallback.modulate=Color("#777777")
 	frame.add_child(fallback)
-	title_label=caption(content,"",30)
+	title_label=caption(content,"",34)
 	detail_label=caption(content,"",19,"#bfd1dc")
 	progress=ProgressBar.new()
 	progress.max_value=duration_for(CLIPS[0])
 	progress.show_percentage=false
 	progress.custom_minimum_size.y=5
 	content.add_child(progress)
-	var controls:=HBoxContainer.new()
+	var controls:=HFlowContainer.new()
 	content.add_child(controls)
 	action(controls,"‹",step_clip.bind(-1)).tooltip_text="Предыдущий пример"
-	pause_button=action(controls,"Пауза",toggle_pause)
-	pause_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	for i in range(CLIPS.size()):
+		var jump:=action(controls,"%02d" % (i+1),select_clip.bind(i))
+		jump.tooltip_text=str(CLIPS[i].title)
+		jump.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		clip_buttons.append(jump)
 	action(controls,"›",step_clip.bind(1)).tooltip_text="Следующий пример"
-	caption(content,"Движения из игры · автоматический показ",16,"#a4bbc8")
+	pause_button=action(controls,"Пауза",toggle_pause)
+	pause_button.custom_minimum_size.x=168
+	caption(content,"Выбери номер упражнения или оставь автоматический показ.",17,"#b0c5d2")
 	select_clip(0)
 	visibility_changed.connect(sync_activity)
 	set_process(false)
@@ -141,12 +189,21 @@ func build_scene() -> void:
 	viewport.own_world_3d=true
 	viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	add_child(viewport)
+	# Render the skyline behind the athlete in one opaque viewport. Forward+
+	# disables skin scattering if a transparent 3D viewport is composited on top.
+	var backdrop:=CanvasLayer.new()
+	backdrop.layer=-1
+	viewport.add_child(backdrop)
+	var sky:=CourtyardSky.new()
+	sky.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	sky.size=Vector2(PREVIEW_SIZE)
+	backdrop.add_child(sky)
 	stage=Node3D.new()
 	viewport.add_child(stage)
 	var world:=WorldEnvironment.new()
 	var env:=Environment.new()
-	env.background_mode=Environment.BG_COLOR
-	env.background_color=Color("#101a21")
+	env.background_mode=Environment.BG_CANVAS
+	env.background_canvas_max_layer=-1
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color=Color("#dce4ef")
 	env.ambient_light_energy=0.64
@@ -158,13 +215,25 @@ func build_scene() -> void:
 	stage.add_child(key)
 	var rim:=DirectionalLight3D.new()
 	rim.rotation_degrees=Vector3(-22,145,0)
-	rim.light_color=Color("#aebdd0")
-	rim.light_energy=0.75
+	rim.light_color=Color("#bce9e8")
+	rim.light_energy=0.95
 	stage.add_child(rim)
-	box(stage,Vector3(0,-0.07,0),Vector3(12,0.12,12),Color("#252525"))
-	for i in range(-4,5):
-		box(stage,Vector3(float(i),-0.007,0),Vector3(0.012,0.005,8.0),Color("#333333"))
-		box(stage,Vector3(0,-0.007,float(i)),Vector3(8.0,0.005,0.012),Color("#333333"))
+	# A raised circular mat replaces the old coplanar grid which shimmered
+	# under the orthographic camera, particularly at 720p.
+	platform=Node3D.new()
+	stage.add_child(platform)
+	var pad:=CylinderMesh.new()
+	pad.radial_segments=64
+	pad.top_radius=1.48
+	pad.bottom_radius=1.5
+	pad.height=0.07
+	mesh_item(platform,pad,Color("#1a313b")).position=Vector3(0,-0.043,0)
+	var rim_mesh:=TorusMesh.new()
+	rim_mesh.inner_radius=1.45
+	rim_mesh.outer_radius=1.48
+	rim_mesh.rings=64
+	rim_mesh.ring_segments=8
+	mesh_item(platform,rim_mesh,Color("#74a990")).position=Vector3(0,-0.011,0)
 	athlete=Athlete.new()
 	stage.add_child(athlete)
 	athlete.anatomical_model.set_high_geometry(false)
@@ -188,6 +257,7 @@ func release_scene() -> void:
 		viewport.queue_free()
 	viewport=null
 	stage=null
+	platform=null
 	athlete=null
 	camera=null
 	equipment=null
@@ -196,6 +266,8 @@ func release_scene() -> void:
 
 func select_clip(index: int) -> void:
 	clip_index=posmod(index,CLIPS.size())
+	for i in range(clip_buttons.size()):
+		clip_buttons[i].theme_type_variation=&"DvorPrimary" if i==clip_index else &""
 	clip_time=0.0
 	frame_time=0.0
 	var clip: Dictionary=CLIPS[clip_index]
@@ -234,12 +306,13 @@ func configure_clip() -> void:
 		equipment.queue_free()
 	equipment=Node3D.new()
 	stage.add_child(equipment)
-	var steel:=Color("#757b80")
-	var posts:=Color("#41474b")
+	var steel:=Color("#c1daca")
+	var posts:=Color("#506d7a")
 	var ex: int=int(clip.ex)
 	if ex in [0,2,4]:
 		for side in [-1.0,1.0]:
 			tube(equipment,Vector3(side*0.98,0,0),Vector3(side*0.98,2.68,0),0.045,posts)
+			tube(equipment,Vector3(side*0.98,2.55,0),Vector3(side*0.98,2.68,0),0.049,Color("#acf062"))
 		tube(equipment,Vector3(-1.0,2.65,0),Vector3(1.0,2.65,0),0.016,steel)
 	elif ex==5:
 		for side in [-1.0,1.0]:
@@ -251,6 +324,7 @@ func configure_clip() -> void:
 		for z in [-0.4,0.65]:
 			box(equipment,Vector3(0,0.22,z),Vector3(0.10,0.44,0.12),posts)
 	athlete.walk(0.0,0.0,growth)
+	platform.position.z=clip.target.z if ex in [1,6] else 0.0
 	camera.position=clip.camera
 	camera.look_at(clip.target,Vector3.UP)
 	camera.size=float(clip.zoom)
