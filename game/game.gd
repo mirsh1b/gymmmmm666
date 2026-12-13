@@ -188,8 +188,6 @@ var physique_preview: Dictionary={}
 var local_pump: Array=Physique.zero6()
 var skin_sweat:=0.0
 var tone_select: OptionButton
-var fat_select: HSlider
-var fat_caption: Label
 var visual_notice: Label
 var last_t := false
 var records: Dictionary = {}
@@ -3126,8 +3124,8 @@ func build_character_menu(root: Control) -> void:
 	stats_card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	stats.add_theme_constant_override("separation",12)
 	character_section(stats,"ТЕЛОСЛОЖЕНИЕ")
-	for name_value in ["Рост","Масса тела","Процент жира","Сила хвата","Выносливость хвата","Взрывная сила"]:
-		if character_stats.size()==3:
+	for name_value in ["Рост","Масса тела","Сила хвата","Выносливость хвата","Взрывная сила"]:
+		if character_stats.size()==2:
 			stats.add_child(HSeparator.new())
 			character_section(stats,"ХАРАКТЕРИСТИКИ")
 		var line:=HBoxContainer.new()
@@ -3185,10 +3183,9 @@ func open_character_menu() -> void:
 	character_summary.text="Профиль спортсмена   /   "+nickname
 	character_stats[0].text="%d см" % height_cm
 	character_stats[1].text="%.1f кг" % body_mass()
-	character_stats[2].text="%.0f%%" % float(physique.get("fat",14.0))
-	character_stats[3].text="%.1f" % grip_strength
-	character_stats[4].text="%.1f" % grip_endurance
-	character_stats[5].text="%.1f" % explosive_power
+	character_stats[2].text="%.1f" % grip_strength
+	character_stats[3].text="%.1f" % grip_endurance
+	character_stats[4].text="%.1f" % explosive_power
 	for i in range(MUSCLES.size()):
 		character_strength[i].text="%.1f" % float(strength[i])
 		character_endurance[i].text="%.1f" % float(endurance[i])
@@ -4025,15 +4022,6 @@ func build_wardrobe(root: Control) -> void:
 		tone_select.add_item(name)
 	tone_select.item_selected.connect(preview_skin_tone)
 	menu.add_child(tone_select)
-	fat_caption=label(menu,"Рельеф · условный процент жира",18)
-	fat_select=HSlider.new()
-	fat_select.min_value=9.0
-	fat_select.max_value=28.0
-	fat_select.step=1.0
-	fat_select.value_changed.connect(preview_body_fat)
-	fat_select.custom_minimum_size.y=28
-	menu.add_child(fat_select)
-	label(menu,"Рельеф не меняет силу или массу.",17)
 	menu.add_child(HSeparator.new())
 	label(menu,"ОДЕЖДА И АКСЕССУАРЫ",17).add_theme_color_override("font_color",Color("#baf36a"))
 	for i in range(4):
@@ -4111,8 +4099,6 @@ func open_wardrobe() -> void:
 	outfit_preview = outfit.duplicate()
 	physique_preview=physique.duplicate(true)
 	tone_select.select(int(physique.tone))
-	fat_select.set_value_no_signal(float(physique.fat))
-	fat_caption.text="Рельеф · %.0f%% жира (визуально)"%float(physique.fat)
 	refresh_outfit_options()
 	outfit_note.text = "Закрытые предметы показывают нужный рекорд."
 	refresh_wardrobe_wallet()
@@ -4134,13 +4120,6 @@ func preview_skin_tone(value: int) -> void:
 	if not wardrobe_open:
 		return
 	physique_preview.tone=clampi(value,0,7)
-	athlete.anatomical_model.set_physique(physique_preview,growth)
-
-func preview_body_fat(value: float) -> void:
-	if not wardrobe_open:
-		return
-	physique_preview.fat=clampf(value,9.0,28.0)
-	fat_caption.text="Рельеф · %.0f%% жира (визуально)"%value
 	athlete.anatomical_model.set_physique(physique_preview,growth)
 
 func select_hairstyle(value: int) -> void:
