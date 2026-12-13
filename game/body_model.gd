@@ -414,11 +414,23 @@ func physique_packet() -> Array:
 	return Physique.packet(physique,local_pump,sweat) if not physique.is_empty() else Physique.packet(Physique.clean({},last_growth),local_pump,sweat)
 
 func set_physique_packet(value: Variant,g: Array,identity: int=-1) -> void:
-	if value is Array and value.size()==25:
-		set_physique(Physique.unpack(value,g,identity),g,identity)
-		set_physiology(value.slice(18,24),Physique.numeric(value[24],0,0,1))
-	else:
-		set_physique({},g,identity)
+	# A packet is a complete appearance snapshot, not an incremental update.
+	# Stage its transient state before set_physique uploads the new shape.
+	# Legacy snapshots carry neither six-channel pump nor sweat.
+	var complete: bool=value is Array and value.size()==25
+	var next_pump: Array=Physique.clean_pump(value.slice(18,24)) if complete else Physique.zero6()
+	var next_sweat: float=Physique.numeric(value[24],0,0,1) if complete else 0.0
+	var changed: bool=next_pump!=local_pump or next_sweat!=sweat
+	local_pump=next_pump
+	sweat=next_sweat
+	set_visual_pump(float(local_pump.max()))
+	var previous: Dictionary=physique
+	set_physique(Physique.unpack(value,g,identity),g,identity)
+	# Shape changes already flushed all channels. Physiology-only packets
+	# must reach the material even between two pose updates, including when
+	# playback freezes without another pose to trigger a refresh.
+	if changed and physique==previous:
+		refresh_muscle_uniforms(false,true)
 
 # Sixteen independent critically damped muscle bellies. Joint/load
 # activation is integrated analytically, stable under frame spikes.
@@ -457,14 +469,14 @@ func _exit_tree() -> void:
 		pose_job=null
 	wait_tissue()
 
-func refresh_muscle_uniforms(force: bool=false) -> void:
+func refresh_muscle_uniforms(force: bool=false,immediate: bool=false) -> void:
 	finish_pose_frame()
 	wait_tissue()
 	if material_slots.is_empty() or physique.is_empty() or muscle_flex.size()!=16:
 		return
 	var now:=Time.get_ticks_msec()
 	var interval:=16 # Desktop muscle uniforms update at up to 60 Hz.
-	if not force and now-physiology_time<interval:
+	if not force and not immediate and now-physiology_time<interval:
 		return
 	physiology_time=now
 	var values: Array=[]
@@ -510,7 +522,7 @@ func refresh_muscle_uniforms(force: bool=false) -> void:
 
 func set_visual_pump(value: float) -> void:
 	var next: float = clampf(value,0.0,1.0)
-	if absf(next-visual_pump)<0.004 or material_slots.is_empty():
+	if material_slots.is_empty() or next==visual_pump or (next>0.0 and absf(next-visual_pump)<0.004):
 		return
 	visual_pump = next
 	(material_slots[0] as ShaderMaterial).set_shader_parameter("pump",visual_pump)

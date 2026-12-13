@@ -86,6 +86,25 @@ func _run() -> void:
 	model.set_physiology(pump,0.7)
 	model.refresh_muscle_uniforms(true)
 	check(float(other.material_slots[0].get_shader_parameter("sweat"))==0.0,"Sweat is per athlete")
+	# A reused model can receive a new profile and an older sender's
+	# appearance in one frame, without a subsequent animation tick.
+	var skin: ShaderMaterial=model.material_slots[0]
+	var dry:=P.clean({},g)
+	var wet:=P.packet(dry,[1.0,0.2,0.3,0.4,0.5,0.6],0.85)
+	model.set_physique_packet(wet,g)
+	check(model.physique_packet()==wet and is_equal_approx(float(skin.get_shader_parameter("sweat")),0.85),"New shape and sweat appear together")
+	for legacy in [[],wet.slice(0,24),null]:
+		model.set_physique_packet(wet,g)
+		var loaded_muscle: Vector4=skin.get_shader_parameter("muscle_0")
+		model.set_physique_packet(legacy,g)
+		check(model.physique_packet()==P.packet(dry,P.zero6(),0.0),"Legacy snapshot clears pump and sweat")
+		check(float(skin.get_shader_parameter("sweat"))==0.0 and float(skin.get_shader_parameter("pump"))==0.0,"Legacy snapshot clears skin immediately")
+		var rested_muscle: Vector4=skin.get_shader_parameter("muscle_0")
+		check(rested_muscle.y<loaded_muscle.y,"Legacy snapshot clears lat swelling without a pose tick")
+	model.set_visual_pump(0.008)
+	model.set_visual_pump(0.002)
+	model.set_physique_packet([],g)
+	check(model.visual_pump==0.0,"Reset bypasses visual pump threshold")
 	check(Body.mesh_build_count==builds and model.rig.get_bone_count()==old_rig,"No mesh or rig rebuild on appearance changes")
 	a.pose(0,0.0,0.0,1.0,0.0,g)
 	var straight:=float(model.muscle_flex[11])
