@@ -104,6 +104,8 @@ static func offset(p: Vector3,bone: int,development: float) -> Vector3:
 # calf morphs. Limit their radial overlap along the real rest-bone axis,
 # preserving the joint ends and the athlete's own shoulder translation.
 static func trim_bulge(p: Vector3,shaped: Vector3,bone: int,amount: float) -> Vector3:
+	if bone==0:
+		return upper_frame(p,shaped,bone,amount)
 	if bone not in [2,8,3,9,6,12]:
 		return Vector3.ZERO
 	var upper: bool=bone in [2,8]
@@ -135,7 +137,14 @@ static func trim_bulge(p: Vector3,shaped: Vector3,bone: int,amount: float) -> Ve
 	if upper:
 		lean_out=minf(expanded*0.31,0.027)*gate
 		lean_out-=0.004*gate*(1.0-smoothstep(0.0,0.36,amount))
-	return -direction*lean_out*Vector3(mirror,1.0,1.0)
+	var trim: Vector3=-direction*lean_out*Vector3(mirror,1.0,1.0)
+	if upper and amount>0.50:
+		trim+=upper_frame(p,shaped+trim,bone,amount)
+	elif forearm and amount>0.50:
+		var forearm_gate:=smoothstep(0.02,0.24,t)*(1.0-smoothstep(0.48,0.90,t))
+		var breadth:=minf(0.012,expanded*0.23)*clampf((amount-0.50)*2.0,0.0,1.0)
+		trim-=direction*Vector3(mirror,1.0,1.0)*breadth*forearm_gate
+	return trim
 
 # At the low end of the authored morph the waist loses 50 mm of radius
 # over a single 6 cm interval. Redistribute that transition laterally;
@@ -165,3 +174,27 @@ static func starter_leg(p: Vector3,amount: float) -> Vector3:
 	var early:=1.0-smoothstep(0.0,0.45,amount)
 	var rise: float=(0.014 if thigh else 0.0045)*gate*early
 	return Vector3(signf(p.x)*signf(offset)*rise*smoothstep(0.0,0.047,absf(offset)),0,0)
+
+# At the dense end of the range the original chest and arm shells meet
+# twice, once in the 100 kg morph and again in the heavyweight overlay.
+# Ease only the visual radial excess; shoulder binds and joints stay put.
+static func upper_frame(p: Vector3,c: Vector3,bone: int,amount: float) -> Vector3:
+	if amount<=0.50 or p.y<=1.075 or p.y>=1.53:
+		return Vector3.ZERO
+	var rise:=clampf((amount-0.50)*2.0,0.0,1.0)
+	var gate:=smoothstep(1.075,1.27,p.y)*(1.0-smoothstep(1.375,1.490,p.y))
+	if bone==0:
+		var depth:=lerpf(0.145,0.090,smoothstep(-0.035,0.035,c.z))
+		return -Vector3(c.x*0.125,0.0,c.z*depth)*gate*rise
+	if bone!=2 and bone!=8:
+		return Vector3.ZERO
+	var side:=signf(p.x)
+	var a:=Vector3(0.1916056,1.4251211,-0.0218080)
+	var axis:=Vector3(0.3617634,1.2300166,-0.0195768)-a
+	var q:=Vector3(absf(p.x),p.y,p.z)
+	var t: float=(q-a).dot(axis)/axis.length_squared()
+	var shifted:=Vector3(absf(c.x)-lerpf(0.02677888,0.05004384,clampf(amount*2.0-1.0,0.0,1.0)),c.y,c.z)-a
+	var radial: Vector3=shifted-axis*shifted.dot(axis)/axis.length_squared()
+	var envelope:=smoothstep(-0.21,0.25,t)*(1.0-smoothstep(0.58,0.95,t))
+	var outer:=smoothstep(0.062,0.124,radial.length())
+	return -radial*Vector3(side,1.0,1.0)*rise*0.21*envelope*outer

@@ -194,7 +194,7 @@ func prepare_morph_inputs() -> void:
 					sculpt+=BodySculpt.offset(p,bone,development)*weight
 					if bone==0 and amount<0.45:
 						sculpt+=BodySculpt.flank_taper(p,amount)*weight
-					if bone==2 or bone==8 or bone==3 or bone==9 or bone==6 or bone==12:
+					if (bone==0 and amount>0.50) or bone==2 or bone==8 or bone==3 or bone==9 or bone==6 or bone==12:
 						if not shaped_ready and amount>0.0:
 							shaped=flesh_at(p,mid_vertices[i],full_vertices[i],amount)
 							shaped_ready=true
@@ -207,7 +207,20 @@ func prepare_morph_inputs() -> void:
 			for j in range(4):
 				var weight: float=bone_weights[i*4+j]
 				if weight>0.0:
-					extra+=Heavy.offset(p,mid_vertices[i],full_vertices[i],bone_indices[i*4+j],amount)*weight
+					var bone: int=bone_indices[i*4+j]
+					var layer: Vector3=Heavy.offset(p,mid_vertices[i],full_vertices[i],bone,amount)
+					# Keep all regional growth, but blend the overlay into the
+					# softened chest and arm section instead of inflating it twice.
+					if bone==0:
+						var transition:=smoothstep(1.095,1.275,p.y)*(1.0-smoothstep(1.39,1.51,p.y))
+						layer*=1.0-0.44*transition
+					elif bone in [2,8]:
+						layer*=0.42
+					elif bone in [3,9]:
+						layer*=0.38
+					elif bone in [6,12]:
+						layer*=0.70
+					extra+=layer*weight
 			heavy_offsets[i]=extra
 
 func morph(threaded: bool) -> Array:

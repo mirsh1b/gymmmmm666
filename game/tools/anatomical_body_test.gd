@@ -137,6 +137,15 @@ func _run() -> void:
 	check(is_equal_approx(P.Balance.body_mass(maxed),130.0),"New max mass is 130")
 	check(P.Balance.muscle_gain(1.0,10)>0.0 and P.Balance.muscle_gain(1.6,10)==0.0,"Progress continues past legacy cap")
 	a.set_height_cm(178)
+	# Width and depth must both grow through the second authored morph.
+	# In particular, too strong a contour taper can invert depth at 85–95 kg.
+	var last_section:=Vector2.ZERO
+	for index in range(10,21):
+		var g_step: float=index*0.05
+		a.walk(0.0,0.0,[g_step,g_step,g_step,g_step,g_step,g_step])
+		var section:=torso_section(model)
+		check(section.x>last_section.x and section.y>last_section.y,"Chest section stays progressive through 75–100 kg")
+		last_section=section
 	a.walk(0.0,0.0,previous)
 	var classic:=torso_section(model)
 	var classic_vertices: PackedVector3Array=model.source_body_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
