@@ -70,6 +70,23 @@ func box_at(p: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 	node.position = p
 	return node
 
+# One draw per local row of *identical* fixed details, not one per tile.
+# Keep the real mesh dimensions, material and shadows; never group movable
+# bars, weather surfaces, lamp lenses or other independently updated nodes.
+func _fixed_boxes(points: Array[Vector3], size: Vector3, color: Color) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = mesh
+	batch.instance_count = points.size()
+	for i in range(points.size()):
+		batch.set_instance_transform(i, Transform3D(Basis.IDENTITY, points[i]))
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = batch
+	node.material_override = material(color)
+	add_child(node)
+
 func worn_metal(color: Color,grip: bool) -> ShaderMaterial:
 	var key: String=color.to_html()+str(grip)
 	if not metal_materials.has(key):
@@ -112,10 +129,14 @@ func _ready() -> void:
 	add_child(sun)
 	var ground := box_at(Vector3(0, -0.12, 0), Vector3(240, 0.22, 240), Color("#697d66"))
 	var court := box_at(Vector3(0, 0.005, 0.8), Vector3(11, 0.04, 6.7), Color("#414a49"))
+	var vertical: Array[Vector3] = []
+	var horizontal: Array[Vector3] = []
 	for i in range(-3, 4):
-		box_at(Vector3(i, 0.031, 0.8), Vector3(0.012, 0.006, 5.7), Color("#535e5a"))
+		vertical.append(Vector3(i, 0.031, 0.8))
 	for i in range(-2, 4):
-		box_at(Vector3(0, 0.031, i), Vector3(6, 0.006, 0.012), Color("#535e5a"))
+		horizontal.append(Vector3(0, 0.031, i))
+	_fixed_boxes(vertical, Vector3(0.012, 0.006, 5.7), Color("#535e5a"))
+	_fixed_boxes(horizontal, Vector3(6, 0.006, 0.012), Color("#535e5a"))
 	build_equipment_row(Vector3.ZERO, 0)
 	build_equipment_row(Stations.SECOND_ROW, 1)
 	build_equipment_row(Stations.THIRD_ROW, 2)
@@ -322,16 +343,18 @@ func _unhandled_input(event: InputEvent) -> void:
 func build_squat_rack(p: Vector3,index: int) -> void:
 	var steel:=Color("#343e46")
 	var safety:=Color("#ca9f57")
+	var holes: Array[Vector3] = []
 	box_at(p+Vector3(0,0.012,0.12),Vector3(2.55,0.025,2.4),Color("#252a2d"))
 	for x in [-0.86,0.86]:
 		for z in [-0.54,0.82]:
 			box_at(p+Vector3(x,1.08,z),Vector3(0.09,2.16,0.09),steel)
 			box_at(p+Vector3(x,0.05,z),Vector3(0.25,0.10,0.36),steel)
 			for i in range(12):
-				box_at(p+Vector3(x,0.64+i*0.115,z+0.047),Vector3(0.033,0.034,0.006),Color("#161d22"))
+				holes.append(p+Vector3(x,0.64+i*0.115,z+0.047))
 		box_at(p+Vector3(x,0.79,0.14),Vector3(0.10,0.085,1.45),safety)
 		box_at(p+Vector3(x,2.12,0.14),Vector3(0.12,0.12,1.45),steel)
 		box_at(p+Vector3(x,1.40,0.07),Vector3(0.13,0.11,0.20),safety)
+	_fixed_boxes(holes, Vector3(0.033,0.034,0.006), Color("#161d22"))
 	box_at(p+Vector3(0,2.12,-0.54),Vector3(1.82,0.12,0.12),steel)
 	box_at(p+Vector3(0,2.12,0.82),Vector3(1.82,0.12,0.12),steel)
 	var bar_node:=Node3D.new()
@@ -406,12 +429,19 @@ func decorate_yard() -> void:
 	var wood := Color("#946b45")
 	var rubber := Color("#333b3d")
 	# Tiled perimeter paths, curbs and rubber workout lanes.
-	for i in range(-9, 10):
-		for z in [-3.35, 4.65]:
-			box_at(Vector3(i * 0.75, 0.015, z), Vector3(0.73, 0.04, 0.64), concrete if i % 3 != 0 else Color("#8d918f"))
-	for i in range(-5, 6):
-		box_at(Vector3(i, 0.041, 4.1), Vector3(0.96, 0.06, 0.08), Color("#b7b6ac"))
-		box_at(Vector3(i, 0.041, -2.55), Vector3(0.96, 0.06, 0.08), Color("#b7b6ac"))
+	for z in [-3.35, 4.65]:
+		var tiles: Array[Vector3] = []
+		var accents: Array[Vector3] = []
+		for i in range(-9, 10):
+			var row := tiles if i % 3 != 0 else accents
+			row.append(Vector3(i * 0.75, 0.015, z))
+		_fixed_boxes(tiles, Vector3(0.73, 0.04, 0.64), concrete)
+		_fixed_boxes(accents, Vector3(0.73, 0.04, 0.64), Color("#8d918f"))
+	for z in [4.1, -2.55]:
+		var curb: Array[Vector3] = []
+		for i in range(-5, 6):
+			curb.append(Vector3(i, 0.041, z))
+		_fixed_boxes(curb, Vector3(0.96, 0.06, 0.08), Color("#b7b6ac"))
 	for x in [-5.0, 5.0]:
 		for z in [-1.4, 1.6]:
 			box_at(Vector3(x, 0.035, z), Vector3(0.08, 0.04, 2.5), Color("#b7b6ac"))
@@ -426,10 +456,14 @@ func decorate_yard() -> void:
 		var origin := Vector3(x,0,-2.95)
 		for a in [-0.66, 0.66]:
 			box_at(origin + Vector3(a,0.22,0), Vector3(0.09,0.44,0.36), steel)
+		var seat: Array[Vector3] = []
+		var back: Array[Vector3] = []
 		for k in range(4):
-			box_at(origin + Vector3(0,0.45,-0.17+k*0.11),Vector3(1.65,0.07,0.09),wood)
+			seat.append(origin + Vector3(0,0.45,-0.17+k*0.11))
 		for k in range(3):
-			box_at(origin + Vector3(0,0.67+k*0.12,-0.21),Vector3(1.65,0.09,0.06),wood)
+			back.append(origin + Vector3(0,0.67+k*0.12,-0.21))
+		_fixed_boxes(seat, Vector3(1.65,0.07,0.09), wood)
+		_fixed_boxes(back, Vector3(1.65,0.09,0.06), wood)
 		box_at(origin + Vector3(1.08,0.33,0), Vector3(0.32,0.66,0.32), steel)
 		box_at(origin + Vector3(1.08,0.69,0), Vector3(0.35,0.07,0.35), rubber)
 	for x in [-6.0, 6.0]:
@@ -484,8 +518,10 @@ func build_locker() -> void:
 	for side in [-1,1]:
 		var x: float = float(side)*0.262
 		box_at(p+Vector3(x,0.99,-0.278),Vector3(0.492,1.74,0.045),door)
+		var vents: Array[Vector3] = []
 		for j in range(5):
-			box_at(p+Vector3(x,1.71-float(j)*0.052,-0.304),Vector3(0.30,0.019,0.012),trim)
+			vents.append(p+Vector3(x,1.71-float(j)*0.052,-0.304))
+		_fixed_boxes(vents, Vector3(0.30,0.019,0.012), trim)
 		var handle_x: float = x-float(side)*0.16
 		box_at(p+Vector3(handle_x,1.01,-0.316),Vector3(0.035,0.16,0.038),Color("#c1c6c8"))
 		box_at(p+Vector3(handle_x,0.88,-0.306),Vector3(0.038,0.038,0.016),trim)
