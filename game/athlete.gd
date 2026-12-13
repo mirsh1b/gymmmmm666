@@ -1247,6 +1247,29 @@ func muscle_up_endpoint_y(width: float, z: float, above: bool, one_arm: bool, mu
 	var vertical: float = sqrt(maxf(0.0,pow(reach-0.002,2.0)-dx*dx-pow(wrist.z-z,2.0)))
 	return wrist.y+vertical*(1.0 if above else -1.0)
 
+# Clamped cubic spline through hang, high pull, turnover and lockout.
+# The shared slopes match both speed and acceleration at the two joins;
+# only the endpoints stop. Progress still comes from the rep controller.
+static func _muscle_up_rise(p: float, pull_end: float, turn_end: float, bottom: float, top: float) -> float:
+	const HIGH_PULL := 2.55
+	const TURNOVER := 2.85
+	# Phase widths a/b/c. Solve the two interior tangent equations
+	# together, then use the corresponding cubic Bezier handles.
+	var a:=pull_end
+	var b:=turn_end-pull_end
+	var c:=1.0-turn_end
+	var rise: float=(TURNOVER-HIGH_PULL)/b
+	var u: float=3.0*(b*(HIGH_PULL-bottom)/a+a*rise)
+	var v: float=3.0*(c*rise+b*(top-TURNOVER)/c)
+	var divisor: float=4.0*(a+b)*(b+c)-a*c
+	var first: float=(2.0*(b+c)*u-a*v)/divisor
+	var second: float=(2.0*(a+b)*v-c*u)/divisor
+	if p<pull_end:
+		return bezier_interpolate(bottom,bottom,HIGH_PULL-first*a/3.0,HIGH_PULL,p/a)
+	if p<turn_end:
+		return bezier_interpolate(HIGH_PULL,HIGH_PULL+first*b/3.0,TURNOVER-second*b/3.0,TURNOVER,(p-pull_end)/b)
+	return bezier_interpolate(TURNOVER,TURNOVER+second*c/3.0,top,top,(p-turn_end)/c)
+
 func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0, visual_dt: float = 0.0, visual_kind: int = -1, strength_ratio: float = 1.65) -> void:
 	if exercise==Balance.SQUAT:
 		pose_squat(height,mass,muscles,mount,visual_dt,strength_ratio,failed)
@@ -1337,17 +1360,25 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		var kip: bool = exercise==18
 		var pull_end: float = 0.44 if lead_style else (0.50 if one_arm else 0.48)
 		var turn_end: float = 0.72 if lead_style else (0.75 if one_arm else 0.70)
-		var pull: float = smoothstep(0.0,pull_end,p)
-		var turn: float = smoothstep(pull_end-0.045,turn_end,p)
-		var press: float = smoothstep(turn_end-0.025,1.0,p)
+		var pull: float=smoothstep(0.0,pull_end-0.035,p)
+		var turn: float=smoothstep(pull_end-0.08,turn_end+0.065,p)
+		var press: float=smoothstep(turn_end-0.065,1.0,p)
 		var bottom_z: float = 0.11
 		var top_z: float = 0.115
 		var bottom_y: float = muscle_up_endpoint_y(hand_width,bottom_z,false,one_arm,muscles)
 		var top_y: float = muscle_up_endpoint_y(hand_width,top_z,true,one_arm,muscles)
-		var shoulder_z: float = bottom_z+0.15*pull*(1.0-turn)-0.07*sin(turn*PI)
-		shoulder_z = lerpf(shoulder_z,top_z,press)
-		var shoulder_y: float = lerpf(bottom_y,2.55,pull)+0.30*turn
-		shoulder_y = lerpf(shoulder_y,top_y,press)
+		var shoulder_y: float=_muscle_up_rise(p,pull_end,turn_end,bottom_y,top_y)
+		# Keep the torso behind the bar until the chest has cleared it.
+		# Approaching too early wedges the wrist against the shoulder and
+		# can flip the elbow, especially on the one-arm variation.
+		var build: float=clampf(maxf(float(muscles[0]),float(muscles[1])),0.0,Balance.MAX_GROWTH)
+		var depth: float=lerpf(ARM_TORSO_SLIM[5].y,ARM_TORSO_MID[5].y,build*2.0)
+		if build>0.5:
+			depth=lerpf(ARM_TORSO_MID[5].y,ARM_TORSO_FULL[5].y,build*2.0-1.0)
+		var clearance: float=maxf(0.245,depth*pow(stature_scale,-1.5)+0.034/stature_scale+0.052)
+		var pass_height: float=2.62+0.05*smoothstep(0.45,1.35,build)
+		var approach: float=smoothstep(pass_height,pass_height+0.44,shoulder_y)
+		var shoulder_z: float=lerpf(lerpf(bottom_z,clearance,pull),top_z,approach)
 		var shoulder_width: float = 0.192
 		if is_instance_valid(anatomical_model) and anatomical_model.loaded:
 			shoulder_width = absf(anatomical_model.rest_a[2].x)
@@ -1356,7 +1387,14 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		var one_roll: float = sin(p*PI)*0.10 if one_arm else 0.0
 		shoulder = Vector3(center_x-0.028*lead,shoulder_y,shoulder_z)
 		# Right shoulder leads over the bar, with the pelvis counterbalancing.
-		var lean: float = lerpf(0.04,0.31,turn)*(1.0-0.65*press)-0.10*pull*(1.0-turn)
+		# The bar passes the upper thigh in support; leave clearance
+		# for leg growth and the fixed world radius on shorter frames.
+		var lower_build: float=maxf(build,float(muscles[5]))
+		if is_instance_valid(anatomical_model) and anatomical_model.last_leg_shape.size()==4:
+			# Explicit physiques can develop the quads independently of core.
+			lower_build=maxf(lower_build,float(anatomical_model.last_leg_shape[1]))
+		var support_lean: float=clampf(0.12+0.115*lower_build+0.50*(1.0-stature_scale),0.10,0.35)
+		var lean: float=lerpf(lerpf(0.04,0.31,turn)-0.10*pull*(1.0-turn),support_lean,press)
 		var torso: Vector3 = Vector3(-0.15*lead-one_roll,cos(lean),-sin(lean)).normalized()
 		hip = shoulder-torso*0.475486
 		head = shoulder+Vector3(-0.025*lead,0.272,-0.065-0.04*turn*(1.0-press))
