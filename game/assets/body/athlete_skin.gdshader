@@ -165,16 +165,16 @@ float core_sculpt_delta(vec3 p,float growth,float ownership) {
 	float bellies=rows*region_bell(u,0.51,0.44);
 	float intersections=(0.42*region_bell(arch,1.063,0.013)+region_bell(arch,1.124,0.010)+0.86*region_bell(arch,1.181,0.010))*region_bell(u,0.54,0.49);
 	float center=region_bell(x,0.0,0.009);
-	float outer=region_bell(u,1.02,0.14);
-	float rectus=front*abs_strength*(0.0055*bellies-0.0032*intersections-0.0025*center-0.0032*outer);
+	float outer=region_bell(u,1.02,0.21);
+	float rectus=front*abs_strength*(0.0055*bellies-0.0032*intersections-0.0025*center-0.0012*outer);
 	// Slips wrap from the lower ribs down and inward. Unlike a constant-X
 	// stripe this stays on the flank as the front and back surfaces turn.
-	float side=region_bell(x,half_width+0.026,0.024)*flank;
+	float side=region_bell(x,half_width+0.025,0.028)*flank;
 	float axis=y-0.91*(x-0.096)-0.30*(z+0.069);
 	float slips=0.5*region_bell(axis,1.061,0.047)+region_bell(axis,1.134,0.036)+0.82*region_bell(axis,1.197,0.024);
 	float grooves=0.42*region_bell(axis,1.088,0.013)+region_bell(axis,1.169,0.011)+0.68*region_bell(axis,1.225,0.012);
 	float lower_v=region_bell(x,0.075+0.87*(y-1.047),0.014)*region_bell(y,1.063,0.049)*front;
-	float oblique=oblique_strength*(side*(0.0066*slips-0.0050*grooves)-0.0026*lower_v);
+	float oblique=oblique_strength*(side*(0.0025*slips-0.0014*grooves)-0.0007*lower_v);
 	return clamp((rectus+oblique)*gate,-0.0065,0.009);
 }
 
@@ -224,7 +224,7 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float ab_rows=region_bell(ay,1.041,0.024)*0.68+region_bell(ay,1.101,0.026)+region_bell(ay,1.162,0.025)+0.74*region_bell(ay,1.216,0.022);
 	float ab_sep=region_bell(ay,1.071+0.08*x,0.012)+region_bell(ay,1.132+0.06*x,0.012)+0.8*region_bell(ay,1.190+0.09*x,0.013);
 	float ab_lateral=region_bell(x,0.103+0.10*(y-1.10),0.010)*waist;
-	value+=abs_dev*front*waist*(0.0072*ab_rows*ab_radial-0.0019*ab_sep*ab_radial-0.0020*region_bell(x,0.0,0.014)-0.0019*region_bell(x,0.112+0.13*(y-1.1),0.017)-0.0008*ab_lateral);
+	value+=abs_dev*front*waist*(0.0059*ab_rows*ab_radial-0.0015*ab_sep*ab_radial-0.0020*region_bell(x,0.0,0.014)-0.0008*region_bell(x,0.112+0.13*(y-1.1),0.026)-0.0003*ab_lateral);
 	value+=abs_dev*front*waist*clamp(activation_0.w,0.0,1.0)*0.0012*ab_rows*ab_radial;
 	float side_wall=region_bell(x,0.139,0.044)*waist*(0.35+0.65*front);
 	value+=oblique*side_wall*(0.0042*region_bell(y,1.075,0.080)-0.0015*front*region_bell(y+0.58*(x-0.11),1.145,0.017));
@@ -480,7 +480,15 @@ void vertex() {
 			max_volume=mix(max_volume,0.026,clamp(lower*1.25,0.0,1.0));
 			max_volume=mix(max_volume,0.023,clamp(calf*1.6,0.0,1.0));
 		}
+		// Side silhouette: a smooth rib-to-pelvis transition instead of
+		// extruding each abdominal slip separately along the flank.
+		float outer_flank=muscle_owner.x*smoothstep(0.055,0.104,x)*(1.0-smoothstep(0.155,0.182,x));
+		outer_flank*=smoothstep(-0.094,-0.041,z)*(1.0-smoothstep(0.015,0.055,z));
+		outer_flank*=smoothstep(1.015,1.060,y)*(1.0-smoothstep(1.225,1.29,y));
+		float broad_volume=0.005+0.022*region_bell(y,1.158,0.065);
+		float developed_core=smoothstep(0.33,1.05,local_growth);
 		float bounded=clamp(volume+soft,-0.012,max_volume);
+		bounded=mix(bounded,broad_volume+soft,outer_flank*developed_core);
 		VERTEX+=NORMAL*bounded*exposed*COLOR.a;
 	}
 	float beard=beard_mask(rest_point);
