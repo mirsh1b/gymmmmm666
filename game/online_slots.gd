@@ -146,21 +146,26 @@ func same_profile(a: Dictionary,b: Dictionary) -> bool:
 	right.erase("saved_at")
 	return left==right
 
-func preserve_conflict(slot: int, data: Dictionary) -> void:
+func preserve_conflict(slot: int, data: Dictionary) -> bool:
 	if mirror==null or data.is_empty():
-		return
+		return false
 	var recovery_dir:=directory.path_join("recovery")
 	var absolute:=ProjectSettings.globalize_path(recovery_dir)
 	if DirAccess.make_dir_recursive_absolute(absolute)!=OK and not DirAccess.dir_exists_absolute(absolute):
 		sync_warning="Локальная копия отличается от сервера, но папку восстановления создать не удалось."
-		return
-	var path:=recovery_dir.path_join("slot_%d_conflict_%d.json" % [slot+1,Time.get_ticks_usec()])
-	var err:=mirror.write_document(path,data)
-	if err==OK:
-		recovery_files.append(ProjectSettings.globalize_path(path))
-		sync_warning="Обнаружена дополнительная локальная версия. Она сохранена в папке recovery."
-	else:
+		return false
+	# An unresolved case may survive many reconnects. Keep one verified copy
+	# per distinct payload, not a new file every time the menu is opened.
+	var digest:=JSON.stringify(data,"",true,true).sha256_text().substr(0,24)
+	var path:=recovery_dir.path_join("slot_%d_conflict_%s.json" % [slot+1,digest])
+	if mirror.read_document(path)!=data and mirror.write_document(path,data)!=OK:
 		sync_warning="Обнаружена дополнительная локальная версия, но не удалось записать её в recovery."
+		return false
+	var full_path:=ProjectSettings.globalize_path(path)
+	if full_path not in recovery_files:
+		recovery_files.append(full_path)
+	sync_warning="Обнаружена дополнительная локальная версия. Она сохранена в папке recovery."
+	return true
 
 func read_slot(slot: int) -> Dictionary:
 	if not valid_slot(slot):
@@ -276,6 +281,8 @@ func reconcile() -> bool:
 		return false
 	sync_warning=""
 	var sent:=false
+	var uncertain_slots:=PackedStringArray()
+	var recovery_ok:=true
 	for slot in range(SLOT_COUNT):
 		var meta:=read_meta(slot)
 		var local:=mirror.read_slot(slot)
@@ -283,10 +290,13 @@ func reconcile() -> bool:
 		var local_deleted:=bool(meta.deleted)
 		# A fallback .bak can be older than the local sync journal. Never
 		# promote that payload to the journal's revision and overwrite a
-		# newer server save. Tombstones and unversioned saves keep their ledger.
+		# newer server save. Only a healthy legacy primary may use its ledger.
 		var local_revision:=int(meta.revision)
-		if local_exists and not local_deleted and local.has("_coop_revision"):
-			local_revision=profile_revision(local)
+		if local_exists and not local_deleted:
+			if local.has("_coop_revision"):
+				local_revision=profile_revision(local)
+			elif mirror.read_document(mirror.path_for(slot)).is_empty():
+				local_revision=0
 		var remote: Variant=connection.saves[slot] if slot<connection.saves.size() else null
 		var remote_exists:=remote is Dictionary
 		var state: Dictionary=connection.save_states[slot] if slot<connection.save_states.size() else {"revision":profile_revision(remote) if remote_exists else 0,"deleted":false}
@@ -305,6 +315,16 @@ func reconcile() -> bool:
 				sent=true
 			else:
 				sync_warning="Локальный сейв сохранён, но сервер пока недоступен."
+			continue
+		# An older server backup is not the newer version promised by the
+		# server ledger. Keep the intermediate local profile available, but
+		# do not silently publish it over a revision we have never seen.
+		if (server_revision>local_revision and not server_deleted and not local_deleted
+			and local.has("_coop_revision") and remote_exists and remote.has("_coop_revision")
+			and profile_revision(remote)<local_revision):
+			if not preserve_conflict(slot,local):
+				recovery_ok=false
+			uncertain_slots.append("%02d" % (slot+1))
 			continue
 		if server_revision>local_revision:
 			if server_deleted:
@@ -368,6 +388,9 @@ func reconcile() -> bool:
 			confirm_server_saves()
 		elif has_pending_local_backups():
 			sync_warning="Есть локальные копии, ожидающие синхронизации с сервером."
+	if not uncertain_slots.is_empty():
+		var backup:="Копия в recovery." if recovery_ok else "Не удалось записать копию в recovery!"
+		sync_warning="%s: резерв сервера старее. %s Вход в слот может обновить сервер локальной версией." % [", ".join(uncertain_slots),backup]
 	return true
 
 func wait_for_saves(error_revision: int, timeout_ms: int = 10000) -> bool:
