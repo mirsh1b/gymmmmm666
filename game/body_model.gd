@@ -7,6 +7,8 @@ const BONES = ["torso", "head", "upper_r", "fore_r", "hand_r", "thigh_r", "shin_
 var loaded: bool = false
 var rig: Skeleton3D
 var body: MeshInstance3D
+const Footwear=preload("res://athlete_footwear.gd")
+var shoes: MeshInstance3D
 const Subdivision=preload("res://physique_subdivision.gd")
 const MeshWorkers=preload("res://body_mesh_workers.gd")
 const PoseSolver=preload("res://body_pose_solver.gd")
@@ -271,6 +273,14 @@ func _ready() -> void:
 	shoe.shader = preload("res://assets/body/cosmetic_fabric.gdshader")
 	shoe.set_shader_parameter("footwear",true)
 	material_slots.append(shoe)
+	shoes=MeshInstance3D.new()
+	shoes.name="TrainingShoes"
+	body.add_child(shoes)
+	shoes.mesh=Footwear.mesh(rest_a)
+	shoes.skin=binds
+	shoes.skeleton=shoes.get_path_to(rig)
+	shoes.custom_aabb=body.custom_aabb
+	shoes.material_override=shoe
 	head_accessories = HeadAccessories.new()
 	head_accessories.hairstyle = hairstyle
 	add_child(head_accessories)

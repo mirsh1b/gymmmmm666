@@ -587,6 +587,7 @@ vec2 skin_micro_derivatives(vec3 p,vec3 w,float tile) {
 		dot(sx,dpdy.zy)*w.x+dot(sy,dpdy.xz)*w.y+dot(sz,dpdy.xy)*w.z);
 }
 
+#include "res://assets/body/ankle_knit.gdshaderinc"
 void fragment() {
 	vec3 p = rest_point;
 	float x = abs(p.x);
@@ -834,6 +835,22 @@ void fragment() {
 		SSS_STRENGTH*=1.0-coverage;
 		SSS_TRANSMITTANCE_COLOR.a*=1.0-coverage;
 		SSS_TRANSMITTANCE_BOOST*=1.0-coverage;
+		#endif
+	}
+	// The foot and calf are different surfaces in the rest model. Keep the
+	// top of the sock horizontal across both, also when joggers are worn.
+	if (y<0.147) {
+		float sock=1.0-smoothstep(0.143-edge_aa,0.143+edge_aa,y);
+		ALBEDO=mix(ALBEDO,ankle_knit(p),sock);
+		NORMAL=normalize(mix(NORMAL,n,sock));
+		ROUGHNESS=mix(ROUGHNESS,0.94,sock);
+		SPECULAR=mix(SPECULAR,0.12,sock);
+		CLEARCOAT*=1.0-sock;
+		AO=mix(AO,1.0,sock);
+		#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+		SSS_STRENGTH*=1.0-sock;
+		SSS_TRANSMITTANCE_COLOR.a*=1.0-sock;
+		SSS_TRANSMITTANCE_BOOST*=1.0-sock;
 		#endif
 	}
 	// Neutral clay is enabled only by the render-only anatomy preview.
