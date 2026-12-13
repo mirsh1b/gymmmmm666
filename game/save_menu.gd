@@ -53,17 +53,18 @@ func text_label(parent: Node, value: String, font_size: int, color: String = "#f
 	parent.add_child(item)
 	return item
 
-func action(parent: Node, title: String, callback: Callable, primary: bool = false) -> Button:
+func action(parent: Node, title: String, callback: Callable, primary: bool = false, destructive: bool = false) -> Button:
 	var b := Button.new()
 	b.text = title
-	b.custom_minimum_size = Vector2(130, 44)
-	b.add_theme_font_size_override("font_size", 15)
-	b.add_theme_stylebox_override("normal", style("#eeeeee" if primary else "#1c1c1c", "#eeeeee" if primary else "#373737", 6))
-	b.add_theme_stylebox_override("hover", style("#ffffff" if primary else "#393939", "#aaaaaa", 8))
-	b.add_theme_stylebox_override("pressed", style("#bbbbbb" if primary else "#151515", "#aaaaaa", 8))
+	b.custom_minimum_size = Vector2(166, 56)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.add_theme_font_size_override("font_size", 19)
 	if primary:
-		for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			b.add_theme_color_override(key, Color("#101010"))
+		b.theme_type_variation = &"DvorPrimary"
+	elif destructive:
+		b.add_theme_color_override("font_color", Color("#ffb8ad"))
+		b.add_theme_stylebox_override("normal", style("#342329", "#78474b", 6))
+		b.add_theme_stylebox_override("hover", style("#623139", "#ff9d90", 6))
 	b.pressed.connect(callback)
 	parent.add_child(b)
 	return b
@@ -73,25 +74,33 @@ func _ready() -> void:
 	var bg := ColorRect.new()
 	add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color("#0c0c0c")
+	bg.color = Color("#0c141b")
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var margin := MarginContainer.new()
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + side, 48)
+		margin.add_theme_constant_override("margin_" + side, 64)
 	for side in ["top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 24)
+		margin.add_theme_constant_override("margin_" + side, 44)
 	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 13)
+	content.add_theme_constant_override("separation", 22)
 	margin.add_child(content)
-	text_label(content, "WORKOUT SIMULATOR  /  ГЛАВНОЕ МЕНЮ", 13, "#a0a0a0")
-	var brand := text_label(content, "ДВОР", 54)
-	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 20)
+	content.add_child(header)
+	var identity := VBoxContainer.new()
+	identity.custom_minimum_size.x = 448
+	header.add_child(identity)
+	text_label(identity, "WORKOUT SIMULATOR    /    ГЛАВНОЕ МЕНЮ", 17, "#baf36a")
+	text_label(identity, "ДВОР", 68)
 	var head := HFlowContainer.new()
-	head.add_theme_constant_override("h_separation",8)
-	head.add_theme_constant_override("v_separation",6)
-	content.add_child(head)
+	head.alignment = FlowContainer.ALIGNMENT_END
+	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_theme_constant_override("h_separation", 12)
+	head.add_theme_constant_override("v_separation", 8)
+	header.add_child(head)
 	if not OS.has_feature("web"):
 		action(head,"Настройки ПК",open_pc_settings)
 		if desktop_online:
@@ -112,11 +121,11 @@ func _ready() -> void:
 	content.add_child(body)
 	var profiles:=VBoxContainer.new()
 	profiles.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	profiles.size_flags_stretch_ratio=1.15
+	profiles.size_flags_stretch_ratio=1.10
 	profiles.add_theme_constant_override("separation",10)
 	body.add_child(profiles)
-	text_label(profiles, "Кооп · локальная копия + сервер" if desktop_online or OS.has_feature("web") else "Локальные сохранения", 24)
-	text_label(profiles, "Выбери спортсмена  ·  1–4  ·  Автосохранение", 14, "#aaaaaa")
+	text_label(profiles, "Кооп · локальная копия + сервер" if desktop_online or OS.has_feature("web") else "Локальные сохранения", 34)
+	text_label(profiles, "Выбери спортсмена клавишами 1–4  ·  Автосохранение", 19, "#b0c5d3")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -124,7 +133,7 @@ func _ready() -> void:
 	profiles.add_child(scroll)
 	cards = VBoxContainer.new()
 	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cards.add_theme_constant_override("separation", 10)
+	cards.add_theme_constant_override("separation", 16)
 	scroll.add_child(cards)
 	showcase=Showcase.new()
 	showcase.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -133,7 +142,7 @@ func _ready() -> void:
 	resized.connect(sync_showcase_layout)
 	visibility_changed.connect(sync_showcase_layout)
 	sync_showcase_layout.call_deferred()
-	notice = text_label(content, "", 14, "#bbbbbb")
+	notice = text_label(content, "", 18, "#c8dae5")
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	confirm = ConfirmationDialog.new()
 	confirm.title = "Удаление сохранения"
@@ -199,35 +208,44 @@ func refresh() -> void:
 		var data := store.read_slot(slot)
 		var present := store.occupied(slot)
 		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", style("#191919" if present else "#121212", "#444444" if present else "#303030"))
+		var occupied := not data.is_empty()
+		var surface := style("#1b2b35" if occupied else "#15222c", "#405968" if occupied else "#30424e")
+		surface.border_width_left = 5
+		surface.border_color = Color("#baf36a" if occupied else ("#ff9d90" if present else "#354957"))
+		card.add_theme_stylebox_override("panel", surface)
+		card.custom_minimum_size.y = 171
 		cards.add_child(card)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 16)
 		card.add_child(row)
-		var number := text_label(row, "%02d" % (slot + 1), 32, "#777777")
-		number.custom_minimum_size.x = 62
+		var number := text_label(row, "%02d" % (slot + 1), 42, "#baf36a" if occupied else "#93acbe")
+		number.custom_minimum_size.x = 85
+		number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		number.autowrap_mode = TextServer.AUTOWRAP_OFF
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.alignment = BoxContainer.ALIGNMENT_CENTER
+		info.add_theme_constant_override("separation", 9)
 		row.add_child(info)
 		if not data.is_empty():
 			var display_name := Slots.clean_nickname(data.get("nickname",""))
 			if display_name.is_empty():
 				display_name="Игрок %02d" % (slot+1)
-			text_label(info, display_name, 21)
+			text_label(info, display_name, 26)
 			var seconds := maxi(0, int(data.get("training", 0.0)))
 			var duration := "%d ч %02d мин" % [floori(seconds / 3600.0), floori(seconds / 60.0) % 60]
-			text_label(info, "%d см  ·  %.1f кг  ·  %s тренировок" % [Genetics.clean(data.get("height_cm")),body_mass(data), duration], 14, "#bbbbbb")
-			text_label(info, "Сохранено: " + str(data.get("saved_at", "ранее")), 12, "#888888")
+			text_label(info, "%d см  ·  %.1f кг  ·  %s тренировок" % [Genetics.clean(data.get("height_cm")),body_mass(data), duration], 18, "#cbdae2")
+			text_label(info, "Сохранено: " + str(data.get("saved_at", "ранее")), 16, "#9cb6c5")
 			action(row, "Продолжить", select_slot.bind(slot), true)
-			action(row, "Удалить", request_delete.bind(slot))
+			action(row, "Удалить", request_delete.bind(slot), false, true)
 		elif present:
-			text_label(info, "Повреждённое сохранение", 21)
-			text_label(info, "Загрузка невозможна. Можно удалить этот слот.", 14, "#aaaaaa")
-			action(row, "Удалить", request_delete.bind(slot))
+			text_label(info, "Повреждённое сохранение", 24, "#ffb8ad")
+			text_label(info, "Загрузка невозможна. Можно удалить этот слот.", 18, "#b5c7d7")
+			action(row, "Удалить", request_delete.bind(slot), false, true)
 		else:
-			text_label(info, "Свободный слот", 21, "#bdbdbd")
-			text_label(info, "Новый спортсмен · 50 кг · случайный рост (167–195 см)", 14, "#777777")
+			text_label(info, "Свободный слот", 25, "#edf3f7")
+			text_label(info, "Новый спортсмен · 50 кг · случайный рост (167–195 см)", 18, "#acc2d1")
 			action(row, "Создать", select_slot.bind(slot), true)
 	UI.wire_feedback(self)
 

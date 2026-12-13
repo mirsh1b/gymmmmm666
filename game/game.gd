@@ -65,6 +65,7 @@ var economy := Economy.new()
 var wallet_label: Label
 var wallet_history_label: Label
 var contract_label: Label
+var recovery_actions: HFlowContainer
 var recovery_water_button: Button
 var recovery_food_button: Button
 var recovery_shop_button: Button
@@ -2511,8 +2512,8 @@ func panel(root: Control, anchor: Vector4, offsets: Vector4) -> VBoxContainer:
 	p.offset_right = offsets.z
 	p.offset_bottom = offsets.w
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.045, 0.045, 0.045, 0.94)
-	style.border_color = Color("#363636")
+	style.bg_color = Color("#101b24f7")
+	style.border_color = Color("#405360")
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(6)
 	style.content_margin_left = 12
@@ -2665,7 +2666,7 @@ func refresh_readiness() -> void:
 		readiness_timing.text = "Форма: %d%% · держи выше 90%%" % floori(clampf(form,0.0,1.0)*100.0)
 		readiness_timing_bar.value = clampf(form*100.0,0.0,100.0)
 
-# One monochrome theme for in-world controls; only functional warnings use color.
+# Shared dark surfaces; the high-contrast accent identifies the main action.
 func hud_style(bg: Color, edge: Color, radius: int = 5, padding: float = 6.0) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
@@ -2693,6 +2694,8 @@ func hud_dock(root: Control, anchor: Vector4, offsets: Vector4, at_bottom: bool)
 	dock.offset_top = offsets.y
 	dock.offset_right = offsets.z
 	dock.offset_bottom = offsets.w
+	if at_bottom:
+		dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	dock.alignment = BoxContainer.ALIGNMENT_END if at_bottom else BoxContainer.ALIGNMENT_BEGIN
 	dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return dock
@@ -2742,6 +2745,23 @@ func sync_hud_visibility() -> void:
 		net_walk_speed=0.0
 		effort_touch = false
 		control_touch = false
+
+# Group related actions while allowing the largest desktop text preset to wrap.
+func hud_action_row(parent: Control) -> HFlowContainer:
+	var actions := HFlowContainer.new()
+	actions.add_theme_constant_override("h_separation", 8)
+	actions.add_theme_constant_override("v_separation", 6)
+	parent.add_child(actions)
+	return actions
+
+func hud_action(parent: Control, title: String, callback: Callable, primary: bool = false) -> Button:
+	var item := button(parent, title, callback)
+	item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	item.custom_minimum_size.y = 42 if primary else 37
+	item.add_theme_font_size_override("font_size", 19 if primary else 17)
+	if primary:
+		item.theme_type_variation = &"DvorPrimary"
+	return item
 
 func build_hud() -> void:
 	var canvas := CanvasLayer.new()
@@ -2866,95 +2886,93 @@ func build_hud() -> void:
 	readiness_timing_bar.custom_minimum_size.y = 8.0
 	readiness.add_child(readiness_timing_bar)
 	readiness_panel.hide()
-	var bottom_dock := hud_dock(root, Vector4(0.5,1,0.5,1), Vector4(-310,-310,310,-16), true)
+	var bottom_dock := hud_dock(root, Vector4(0.5,1,0.5,1), Vector4(-448,-388,448,-20), true)
 	var bottom := panel(bottom_dock, Vector4.ZERO, Vector4.ZERO)
 	bottom_panel = bottom.get_parent() as Control
 	counter = label(bottom, "", 26)
 	counter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	respawn_text = label(bottom, "", 23)
-	status = label(bottom, "", 15)
+	status = label(bottom, "", 18)
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	recovery_label = label(bottom, "", 13)
-	recovery_label.modulate = Color("#bcbcbc")
+	recovery_label = label(bottom, "", 16)
+	recovery_label.add_theme_color_override("font_color", Color("#c7ef93"))
 	recovery_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	motion_label = label(bottom, "", 13)
-	motion_label.modulate = Color("#bcbcbc")
+	motion_label = label(bottom, "", 16)
+	motion_label.add_theme_color_override("font_color", Color("#bed0de"))
 	motion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint = label(bottom, "", 13)
-	hint.modulate = Color("#bcbcbc")
+	hint = label(bottom, "", 16)
+	hint.add_theme_color_override("font_color", Color("#bed0de"))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var controls := HBoxContainer.new()
 	bottom.add_child(controls)
 	effort_controls = controls
-	var e := button(controls, "Усилие [Пробел]", func(): pass)
-	var c := button(controls, "Контроль [Shift]", func(): pass)
-	e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var e := hud_action(controls, "Усилие [Пробел]", func(): pass, true)
+	var c := hud_action(controls, "Контроль [Shift]", func(): pass)
 	e.button_down.connect(func(): effort_touch = true)
 	e.button_up.connect(func(): effort_touch = false)
 	c.button_down.connect(func(): control_touch = true)
 	c.button_up.connect(func(): control_touch = false)
 	active_set_actions=HBoxContainer.new()
 	bottom.add_child(active_set_actions)
-	var finish_action:=button(active_set_actions,"Завершить подход",func(): finish_set(); refresh_hud())
-	var dismount_action:=button(active_set_actions,"Слезть [E]",func(): toggle_mount(); refresh_hud())
-	finish_action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	dismount_action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	hud_action(active_set_actions, "Завершить подход", func(): finish_set(); refresh_hud())
+	hud_action(active_set_actions, "Слезть [E]", func(): toggle_mount(); refresh_hud())
 	active_set_actions.hide()
-	talk_button=button(bottom,"Поговорить [G]",toggle_npc_dialogue)
+	# Watching still needs a way back when free movement controls are hidden.
+	var nearby_actions := hud_action_row(bottom)
+	talk_button = hud_action(nearby_actions, "Поговорить [G]", toggle_npc_dialogue)
 	talk_button.hide()
-	watch_button=button(bottom,"Смотреть тренировку [V]",toggle_npc_watch)
+	watch_button = hud_action(nearby_actions, "Смотреть тренировку [V]", toggle_npc_watch)
 	watch_button.hide()
-	combat_button = button(bottom,"Спарринг [B]",func(): combat.start())
+	combat_button = hud_action(nearby_actions, "Спарринг [B]", func(): combat.start())
 	combat_button.hide()
-	var free_row := HFlowContainer.new()
-	free_row.add_theme_constant_override("h_separation",5)
-	free_row.add_theme_constant_override("v_separation",5)
-	bottom.add_child(free_row)
-	free_controls = free_row
-	floor_button = button(free_row, "[F] Пол", start_floor)
-	floor_button.tooltip_text="Нужна ровная свободная площадка перед и позади спортсмена."
-	rest_button = button(free_row, "Отдых", rest)
-	recovery_water_button=button(free_row,"Вода · %d ₽" % Economy.DRINK_PRICE,buy_recovery.bind("drink"))
-	recovery_water_button.tooltip_text="−25 усталости хвата и взрывной силы. Не повышает характеристики."
-	recovery_food_button=button(free_row,"Питание · %d ₽" % Economy.MEAL_PRICE,buy_recovery.bind("meal"))
-	recovery_food_button.tooltip_text="−35 усталости мышц и −21 хвата / взрывной силы."
-	recovery_shop_button=button(free_row,"Массаж · %d ₽" % Economy.RECOVERY_PRICE,buy_recovery.bind("massage"))
-	recovery_shop_button.tooltip_text="−60 усталости мышц, хвата и взрывной силы. Обычный отдых бесплатный."
-	wardrobe_open_button = button(free_row,"Шкафчик [E]",open_wardrobe)
-	var book_button := button(free_row, "[J] Дневник", toggle_record_book)
-	button(free_row,"Арена [U]",open_league)
-	button(free_row,"Меню персонажа",open_character_menu)
-	var menu_button := button(free_row, "[Esc] Меню", open_pause_menu)
-	menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	book_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	floor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var free := VBoxContainer.new()
+	free.add_theme_constant_override("separation", 8)
+	bottom.add_child(free)
+	free_controls = free
+	var training := hud_action_row(free)
+	floor_button = hud_action(training, "Упражнения на полу [F]", start_floor, true)
+	floor_button.tooltip_text = "Нужна ровная свободная площадка перед и позади спортсмена."
+	rest_button = hud_action(training, "Отдых", rest)
+	rest_button.tooltip_text = "Бесплатное восстановление. Повторное нажатие прерывает отдых."
+	wardrobe_open_button = hud_action(training, "Шкафчик [E]", open_wardrobe)
+	recovery_actions = hud_action_row(free)
+	var recovery_title := label(recovery_actions, "Восстановление", 16)
+	recovery_title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	recovery_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	recovery_title.add_theme_color_override("font_color", Color("#b7cbdc"))
+	recovery_water_button = hud_action(recovery_actions, "Вода · %d ₽" % Economy.DRINK_PRICE, buy_recovery.bind("drink"))
+	recovery_water_button.tooltip_text = "−25 усталости хвата и взрывной силы. Не повышает характеристики."
+	recovery_food_button = hud_action(recovery_actions, "Питание · %d ₽" % Economy.MEAL_PRICE, buy_recovery.bind("meal"))
+	recovery_food_button.tooltip_text = "−35 усталости мышц и −21 хвата / взрывной силы."
+	recovery_shop_button = hud_action(recovery_actions, "Массаж · %d ₽" % Economy.RECOVERY_PRICE, buy_recovery.bind("massage"))
+	recovery_shop_button.tooltip_text = "−60 усталости мышц, хвата и взрывной силы. Обычный отдых бесплатный."
+	recovery_actions.hide()
+	free.add_child(HSeparator.new())
+	var navigation := hud_action_row(free)
+	hud_action(navigation, "Дневник [J]", toggle_record_book)
+	hud_action(navigation, "Арена [U]", open_league)
+	hud_action(navigation, "Персонаж", open_character_menu)
+	hud_action(navigation, "Меню [Esc]", open_pause_menu)
 	build_wardrobe(root)
 	if is_instance_valid(online_connection):
 		online_label = label(bottom, "ОНЛАЙН • Подключение", 13)
-	hud_top = hud_dock(root, Vector4(0.5,0,0.5,0), Vector4(-310,16,310,350), false)
+	hud_top = hud_dock(root, Vector4(0.5,0,0.5,0), Vector4(-448,20,448,350), false)
 	hud_top.add_theme_constant_override("separation",6)
 	var tool_content := panel(hud_top, Vector4.ZERO, Vector4.ZERO)
 	hud_tools = tool_content.get_parent() as Control
-	wallet_label=label(tool_content,"",14)
+	wallet_label=label(tool_content,"",18)
+	wallet_label.add_theme_color_override("font_color", Color("#baf36a"))
 	wallet_label.tooltip_text="Доход: тренировки, достижения, бои, поручения и командные события."
-	wallet_history_label=label(tool_content,"",11)
+	wallet_history_label=label(tool_content,"",15)
 	wallet_history_label.modulate=Color("#bdbdbd")
-	contract_label=label(tool_content,"",12)
+	contract_label=label(tool_content,"",15)
 	contract_label.modulate=Color("#d2d2d2")
-	var visual_row := HFlowContainer.new()
-	hud_visual_row=visual_row
-	visual_row.add_theme_constant_override("h_separation",5)
-	visual_row.add_theme_constant_override("v_separation",5)
-	tool_content.add_child(visual_row)
-	camera_button = button(visual_row, "Камера [C]: Авто", cycle_camera)
-	audio_button = button(visual_row, "Звук [M]: вкл.", toggle_audio)
-	camera_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	audio_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button(visual_row, "Сброс [R]", func(): yard.reset_camera())
-	button(visual_row, "Настройки [F3]", toggle_visual_settings)
-	button(visual_row, "Зеркало [F4]", toggle_physique_studio)
+	hud_visual_row = hud_action_row(tool_content)
+	camera_button = hud_action(hud_visual_row, "Камера [C]: Авто", cycle_camera)
+	audio_button = hud_action(hud_visual_row, "Звук [M]: вкл.", toggle_audio)
+	hud_action(hud_visual_row, "Сброс [R]", func(): yard.reset_camera())
+	hud_action(hud_visual_row, "Настройки [F3]", toggle_visual_settings)
+	hud_action(hud_visual_row, "Зеркало [F4]", toggle_physique_studio)
 	var notice := panel(hud_top,Vector4.ZERO,Vector4.ZERO)
 	record_popup=notice.get_parent() as Control
 	record_popup.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -3584,6 +3602,8 @@ func refresh_hud() -> void:
 	if is_instance_valid(recovery_shop_button) and is_instance_valid(combat) and is_instance_valid(npc_crowd):
 		recovery_shop_button.disabled=not can_buy_recovery("massage")
 		recovery_shop_button.visible=max_fatigue()>=30.0
+	if is_instance_valid(recovery_actions):
+		recovery_actions.visible = recovery_water_button.visible or recovery_food_button.visible or recovery_shop_button.visible
 	var record := float(records.get(record_key(), 0.0))
 	if exercise not in Balance.STATICS and exercise != 9:
 		counter.text = "%s  ·  %d повт.  /  рекорд %d" % [NAMES[exercise], reps, roundi(record)]

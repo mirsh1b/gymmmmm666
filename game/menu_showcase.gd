@@ -45,7 +45,7 @@ func caption(parent: Node,value: String,points: int,color: String="#eeeeee") -> 
 func action(parent: Node,value: String,callback: Callable) -> Button:
 	var b:=Button.new()
 	b.text=value
-	b.custom_minimum_size=Vector2(48,38)
+	b.custom_minimum_size=Vector2(58,48)
 	b.pressed.connect(callback)
 	parent.add_child(b)
 	return b
@@ -53,8 +53,8 @@ func action(parent: Node,value: String,callback: Callable) -> Button:
 func _ready() -> void:
 	custom_minimum_size.x=360
 	var bg:=StyleBoxFlat.new()
-	bg.bg_color=Color("#121212")
-	bg.border_color=Color("#333333")
+	bg.bg_color=Color("#15222c")
+	bg.border_color=Color("#354957")
 	bg.set_border_width_all(1)
 	bg.set_corner_radius_all(8)
 	for side in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]:
@@ -65,9 +65,9 @@ func _ready() -> void:
 	add_child(content)
 	var top:=HBoxContainer.new()
 	content.add_child(top)
-	var heading:=caption(top,"ТРЕНИРОВКИ  /  ДЕМОНСТРАЦИЯ",13,"#b8b8b8")
+	var heading:=caption(top,"ТРЕНИРОВКИ  /  ДЕМОНСТРАЦИЯ",17,"#baf36a")
 	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	count_label=caption(top,"",13,"#999999")
+	count_label=caption(top,"",17,"#c4d5e0")
 	count_label.autowrap_mode=TextServer.AUTOWRAP_OFF
 	count_label.custom_minimum_size.x=76
 	count_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
@@ -76,7 +76,7 @@ func _ready() -> void:
 	frame.custom_minimum_size.y=210
 	content.add_child(frame)
 	var backing:=StyleBoxFlat.new()
-	backing.bg_color=Color("#0c0c0c")
+	backing.bg_color=Color("#101a21")
 	backing.set_corner_radius_all(6)
 	frame.add_theme_stylebox_override("panel",backing)
 	screen=TextureRect.new()
@@ -92,7 +92,7 @@ func _ready() -> void:
 	fallback.modulate=Color("#777777")
 	frame.add_child(fallback)
 	title_label=caption(content,"",30)
-	detail_label=caption(content,"",15,"#aaaaaa")
+	detail_label=caption(content,"",19,"#bfd1dc")
 	progress=ProgressBar.new()
 	progress.max_value=duration_for(CLIPS[0])
 	progress.show_percentage=false
@@ -104,7 +104,7 @@ func _ready() -> void:
 	pause_button=action(controls,"Пауза",toggle_pause)
 	pause_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	action(controls,"›",step_clip.bind(1)).tooltip_text="Следующий пример"
-	caption(content,"Движения из игры · автоматический показ",12,"#858585")
+	caption(content,"Движения из игры · автоматический показ",16,"#a4bbc8")
 	select_clip(0)
 	visibility_changed.connect(sync_activity)
 	set_process(false)
@@ -146,7 +146,7 @@ func build_scene() -> void:
 	var world:=WorldEnvironment.new()
 	var env:=Environment.new()
 	env.background_mode=Environment.BG_COLOR
-	env.background_color=Color("#141414")
+	env.background_color=Color("#101a21")
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color=Color("#dce4ef")
 	env.ambient_light_energy=0.64
