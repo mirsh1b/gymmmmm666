@@ -196,7 +196,7 @@ void vertex() {
 		float belly=muscle_owner.x*smoothstep(0.963,1.024,y)*(1.0-smoothstep(1.214,1.292,y))*(1.0-smoothstep(0.005,0.071,z));
 		float smooth_soft=0.013*max(adipose,0.0)*fat_waist;
 		float braced=0.0015+0.0030*clamp(local_tension,0.0,1.0);
-		bounded=mix(bounded,braced+smooth_soft+0.14*shape_relief,belly);
+		bounded=mix(bounded,braced+smooth_soft+0.24*shape_relief,belly);
 		// Animate only rib-cage skin, not neck, arms, waistband, rig or IK.
 		float ribs = torso * smoothstep(1.10,1.22,y) * (1.0-smoothstep(1.39,1.48,y));
 		float breath_offset = 0.0;
