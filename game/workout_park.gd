@@ -31,6 +31,8 @@ var rng := RandomNumberGenerator.new()
 var detail_nodes: Array[MultiMeshInstance3D] = []
 var instance_count := 0
 var scenery_materials: Array[ShaderMaterial] = []
+var resource_pool:=preload("res://environment/scenery_resources.gd").new()
+const SolidOccluders=preload("res://environment/solid_occluders.gd")
 var current_quality := 2
 var current_weather := 0
 
@@ -372,37 +374,14 @@ func building(p: Vector3,angle: float,floors: int,width: float,depth: float,dist
 			box(p+rot*Vector3(0,float(f)*2.65+0.12,depth*0.5+0.37),Vector3(2.6,0.18,0.85),color.darkened(0.1),angle,1)
 
 func flush_batches() -> void:
+	if is_inside_tree() and get_viewport().use_occlusion_culling:
+		SolidOccluders.install(self,batches)
 	for key in batches:
 		var parts := str(key).split(":")
 		var layer := int(parts[1])
-		var mesh: PrimitiveMesh
-		match parts[0]:
-			"evergreen":
-				var cone:=CylinderMesh.new()
-				cone.top_radius=.025;cone.bottom_radius=.50;cone.height=1.0;cone.radial_segments=9;cone.rings=1
-				mesh=cone
-			"leaf":
-				var sphere := SphereMesh.new()
-				sphere.radius = 0.5
-				sphere.height = 1.0
-				sphere.radial_segments = 8 if layer==2 else 12
-				sphere.rings = 4 if layer==2 else 6
-				mesh = sphere
-			"cylinder":
-				var trunk := CylinderMesh.new()
-				trunk.top_radius = 0.34
-				trunk.bottom_radius = 0.5
-				trunk.height = 1.0
-				trunk.radial_segments = 8
-				mesh = trunk
-			_:
-				mesh = BoxMesh.new()
-		var mat := ShaderMaterial.new()
-		mat.shader=preload("res://campus_glazing.gdshader") if parts[0]=="campus_glass" else Scenery
-		var kinds: Dictionary={"leaf":1,"evergreen":1,"cylinder":2,"facade":3,"glass":4,"ground":5,"wood":6,"asphalt":7,"lamp":8,"brick":9,"polymer":10}
-		if parts[0]!="campus_glass":mat.set_shader_parameter("kind",int(kinds.get(parts[0],0)))
-		scenery_materials.append(mat)
-		mesh.material = mat
+		var mesh:=resource_pool.mesh_for(parts[0],layer)
+		var mat:ShaderMaterial=mesh.material
+		if not scenery_materials.has(mat):scenery_materials.append(mat)
 		var entries: Array=batches[key]
 		# A district-wide MultiMesh cannot be frustum culled per instance.
 		# Spatially partition only large repeated batches; preserve every mesh,
