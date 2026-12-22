@@ -16,6 +16,12 @@ on:
       - 'game/tools/run_engine_comparison.ps1'
       - '.github/workflows/engine-comparison.yml'
       - '.github/scripts/compare_engine_benchmarks.py'
+      - 'game/weather/**'
+      - 'game/athlete_modules/body_geometry.gd'
+      - 'game/athlete_modules/body_pose_ik.gd'
+      - 'game/athlete_modules/athlete_*.gd'
+      - 'game/athlete_modules/mount_targets.gd'
+      - 'game/npc/**'
   workflow_dispatch:
 permissions:
   contents: read

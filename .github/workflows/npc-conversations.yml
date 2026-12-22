@@ -24,6 +24,10 @@ on:
       - 'game/character_collision.gd'
       - 'game/tools/character_collision_test.gd'
       - '.github/workflows/npc-conversations.yml'
+      - 'game/core/**'
+      - 'game/athlete_modules/remote_social_pose.gd'
+      - 'game/athlete_modules/body_geometry.gd'
+      - 'game/athlete_modules/body_pose_ik.gd'
   workflow_dispatch:
 permissions:
   contents: read

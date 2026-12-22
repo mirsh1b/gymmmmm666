@@ -18,6 +18,12 @@ on:
       - 'game/tools/release_soak_test.gd'
       - 'game/tools/npc_disk_save_test.gd'
       - '.github/workflows/core-stability.yml'
+      - 'game/core/**'
+      - 'game/npc/**'
+      - 'game/online_client_state.gd'
+      - 'game/athlete_modules/body_pose_ik.gd'
+      - 'game/athlete_modules/athlete_*.gd'
+      - 'game/athlete_modules/mount_targets.gd'
   workflow_dispatch:
 permissions:
   contents: read

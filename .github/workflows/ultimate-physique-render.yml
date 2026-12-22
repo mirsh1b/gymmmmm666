@@ -14,6 +14,8 @@ on:
       - 'game/tools/muscle_relief_review.gd'
       - 'game/tools/physique_weight_preview.gd'
       - '.github/workflows/ultimate-physique-render.yml'
+      - 'game/athlete_modules/body_geometry.gd'
+      - 'game/assets/body/skin/**'
 permissions:
   contents: read
 defaults:

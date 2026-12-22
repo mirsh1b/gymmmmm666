@@ -9,6 +9,9 @@ on:
       - 'game/yard.gd'
       - 'game/tools/squat_render.gd'
       - '.github/workflows/squat-review.yml'
+      - 'game/athlete_modules/athlete_*.gd'
+      - 'game/athlete_modules/mount_targets.gd'
+      - 'game/athlete_modules/body_pose_ik.gd'
 permissions:
   contents: read
 defaults:

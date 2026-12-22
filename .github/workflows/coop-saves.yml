@@ -5,15 +5,18 @@ on:
     paths:
       - 'game/save_slots.gd'
       - 'game/online_slots.gd'
-      - 'game/online_client.gd'
+      - 'game/online_client*.gd'
       - 'game/startup.gd'
       - 'game/game.gd'
-      - 'game/online/host.py'
+      - 'game/online/host*.py'
       - 'game/online/test_host.py'
+      - 'game/online/coop_test_*.py'
       - 'game/tools/online_client_test.gd'
       - 'game/tools/online_slots_test.gd'
       - 'game/tools/save_slots_test.gd'
       - '.github/workflows/coop-saves.yml'
+      - 'game/core/**'
+      - 'game/online/test_host_bundle.py'
   workflow_dispatch:
 permissions:
   contents: read

@@ -11,6 +11,8 @@ on:
       - 'game/project.godot'
       - 'game/tools/journal*.gd'
       - '.github/workflows/journal-regression.yml'
+      - 'game/journal/**'
+      - 'game/core/**'
   pull_request:
     paths:
       - 'game/record_book.gd'
@@ -22,6 +24,8 @@ on:
       - 'game/tools/journal*.gd'
       - 'game/tools/startup_test.gd'
       - '.github/workflows/journal-regression.yml'
+      - 'game/journal/**'
+      - 'game/core/**'
   workflow_dispatch:
 permissions:
   contents: read

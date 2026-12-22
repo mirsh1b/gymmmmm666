@@ -11,6 +11,7 @@ on:
       - '**.gdshader'
       - 'game/online/**'
       - '.github/workflows/release-regression.yml'
+      - '**.gdshaderinc'
   workflow_dispatch:
 permissions:
   contents: read

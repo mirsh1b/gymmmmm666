@@ -6,14 +6,15 @@ on:
       - '**.gd'
       - '**.gdshader'
       - 'game/online/**'
-      - 'game/tools/launcher.py'
-      - 'game/tools/windows_updater.py'
+      - 'game/tools/launcher*.py'
+      - 'game/tools/windows_updater*.py'
       - 'game/tools/test_launcher.py'
       - 'Запустить игру.bat'
       - 'START_GAME.cmd'
       - 'game/project.godot'
       - 'game/export_presets.cfg'
       - '.github/workflows/pc-build.yml'
+      - '**.gdshaderinc'
   workflow_dispatch:
 permissions:
   contents: read

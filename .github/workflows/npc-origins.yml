@@ -11,6 +11,8 @@ on:
       - 'game/tools/npc_origins_test.gd'
       - 'game/tools/npc_origins_review.gd'
       - '.github/workflows/npc-origins.yml'
+      - 'game/npc/training*.gd'
+      - 'game/npc/**'
   workflow_dispatch:
 permissions:
   contents: read

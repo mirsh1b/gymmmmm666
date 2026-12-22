@@ -19,6 +19,10 @@ on:
       - "game/tools/desktop_graphics_review.gd"
       - "game/project.godot"
       - ".github/workflows/graphics-regression.yml"
+      - 'game/athlete_modules/body_geometry.gd'
+      - 'game/athlete_modules/athlete_*.gd'
+      - 'game/athlete_modules/mount_targets.gd'
+      - 'game/weather/**'
   pull_request:
     paths:
       - 'game/assets/body/athlete_skin.gdshader'
@@ -36,6 +40,12 @@ on:
       - 'game/tools/graphics_test.gd'
       - 'game/tools/skin_review.gd'
       - '.github/workflows/graphics-regression.yml'
+      - 'game/assets/body/skin/**'
+      - 'game/athlete_modules/body_geometry.gd'
+      - 'game/athlete_modules/athlete_*.gd'
+      - 'game/athlete_modules/mount_targets.gd'
+      - 'game/weather/**'
+      - 'game/core/**'
   workflow_dispatch:
 permissions:
   contents: read

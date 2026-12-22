@@ -35,10 +35,20 @@ on:
       - 'game/body_pose_solver.gd'
       - 'game/assets/body/**'
       - 'game/tools/animation_test.gd'
+      - 'game/tools/animation_cases/**'
       - 'game/tools/athlete_parse_probe.gd'
       - 'game/tools/walk_style_test.gd'
       - 'game/tools/animation_review.gd'
       - '.github/workflows/animation-regression.yml'
+      - 'game/physics/fall_constraints.gd'
+      - 'game/athlete_modules/athlete_*.gd'
+      - 'game/athlete_modules/mount_targets.gd'
+      - 'game/athlete_modules/body_pose_ik.gd'
+      - 'game/core/**'
+      - 'game/npc/training*.gd'
+      - 'game/npc/**'
+      - 'game/athlete_modules/remote_social_pose.gd'
+      - 'game/athlete_modules/body_geometry.gd'
   pull_request:
     paths:
       - 'game/athlete.gd'
@@ -66,9 +76,17 @@ on:
       - 'game/body_model.gd'
       - 'game/body_pose_solver.gd'
       - 'game/tools/animation_test.gd'
+      - 'game/tools/animation_cases/**'
       - 'game/tools/walk_style_test.gd'
       - 'game/tools/animation_review.gd'
       - '.github/workflows/animation-regression.yml'
+      - 'game/athlete_modules/athlete_*.gd'
+      - 'game/athlete_modules/mount_targets.gd'
+      - 'game/athlete_modules/body_pose_ik.gd'
+      - 'game/core/**'
+      - 'game/npc/training*.gd'
+      - 'game/athlete_modules/remote_social_pose.gd'
+      - 'game/athlete_modules/body_geometry.gd'
   workflow_dispatch:
 permissions:
   contents: read

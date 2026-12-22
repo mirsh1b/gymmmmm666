@@ -2,9 +2,9 @@ name: District map regression
 on:
   push:
     branches: [main, 'mapping/**', npc-conversation-life, fix/dialogue-perf-integration]
-    paths: ['game/district_map.gd', 'game/station_layout.gd', 'game/yard.gd', 'game/workout_park.gd', 'game/npc_crowd.gd', 'game/game.gd', 'game/online_client.gd', 'game/online/**', 'game/tools/iron_gym_test.gd', 'game/tools/station_test.gd', '.github/workflows/district-map.yml']
+    paths: ['game/district_map.gd', 'game/station_layout.gd', 'game/yard.gd', 'game/workout_park.gd', 'game/npc_crowd.gd', 'game/game.gd', 'game/online_client.gd', 'game/online/**', 'game/tools/iron_gym_test.gd', 'game/tools/station_test.gd', '.github/workflows/district-map.yml', 'game/npc/**', 'game/core/**', 'game/online_client_state.gd']
   pull_request:
-    paths: ['game/district_map.gd', 'game/district_population.gd', 'game/npc_crowd.gd', 'game/online_client.gd', 'game/tools/district_population_test.gd', 'game/npc_life.gd', 'game/npc_origins.gd', 'game/npc_dialogue.gd', 'game/npc_info.gd', 'game/tools/npc_origins_test.gd', 'game/npc_social.gd', 'game/remote_athlete.gd', 'game/tools/npc_life_test.gd', 'game/workout_park.gd', 'game/desktop_landscape.gd', 'game/tools/park_test.gd', 'game/online/**', '.github/workflows/district-map.yml']
+    paths: ['game/district_map.gd', 'game/district_population.gd', 'game/npc_crowd.gd', 'game/online_client.gd', 'game/tools/district_population_test.gd', 'game/npc_life.gd', 'game/npc_origins.gd', 'game/npc_dialogue.gd', 'game/npc_info.gd', 'game/tools/npc_origins_test.gd', 'game/npc_social.gd', 'game/remote_athlete.gd', 'game/tools/npc_life_test.gd', 'game/workout_park.gd', 'game/desktop_landscape.gd', 'game/tools/park_test.gd', 'game/online/**', '.github/workflows/district-map.yml', 'game/npc/**', 'game/online_client_state.gd', 'game/athlete_modules/remote_social_pose.gd']
 permissions:
   contents: read
 defaults:

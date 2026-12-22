@@ -11,19 +11,32 @@ import venv
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / ".godot"
-RUNTIME_SUFFIXES = {".gd", ".gdshader", ".tscn", ".tres", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".glb", ".gltf", ".ogg", ".wav", ".ttf", ".otf"}
+RUNTIME_SUFFIXES = {".gd", ".gdshader", ".gdshaderinc", ".tscn", ".tres", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".glb", ".gltf", ".ogg", ".wav", ".ttf", ".otf"}
+
+# User data, developer tooling and build outputs must not change the co-op identity.
+_NON_RUNTIME_DIRS = {"tools", "tests", "docs", "online", "build", "builds", "dist",
+                     "pc-dist", "ready-dist", "web-dist", "windows-dist", "__pycache__", "data"}
+
 
 def revision() -> str:
-    files = [ROOT / "project.godot", ROOT / "online" / "host.py",
-             ROOT / "online" / "embedded_host.py", ROOT / "online" / "requirements.txt"]
-    files += [p for p in ROOT.iterdir() if p.is_file() and p.suffix.lower() in RUNTIME_SUFFIXES]
-    assets = ROOT / "assets"
-    files += [p for p in assets.rglob("*") if p.is_file() and p.suffix.lower() in RUNTIME_SUFFIXES]
+    online = ROOT / "online"
+    files = [ROOT / "project.godot", online / "host.py", online / "embedded_host.py",
+             online / "requirements.txt", *online.glob("host_*.py")]
+    # Path-filter before descent: never scan a Godot import cache, venv or save tree.
+    for directory, children, names in os.walk(ROOT):
+        parent = Path(directory)
+        children[:] = [name for name in children if not name.startswith((".", "data_"))
+                       and name not in _NON_RUNTIME_DIRS
+                       and not (parent / name / ".gdignore").exists()]
+        for name in names:
+            path = parent / name
+            if not name.startswith(".") and path.suffix.lower() in RUNTIME_SUFFIXES:
+                files.append(path)
     digest = hashlib.sha1()
     for path in sorted(set(files), key=lambda p: p.relative_to(ROOT).as_posix()):
         digest.update(path.relative_to(ROOT).as_posix().encode("utf-8") + b"\0")
         content = path.read_bytes()
-        if path.suffix.lower() in {".gd", ".gdshader", ".tscn", ".tres", ".json", ".svg", ".py", ".txt", ".godot"}:
+        if path.suffix.lower() in {".gd", ".gdshader", ".gdshaderinc", ".tscn", ".tres", ".json", ".svg", ".py", ".txt", ".godot"}:
             content = content.replace(b"\r\n", b"\n")
         digest.update(hashlib.sha256(content).digest())
     return digest.hexdigest()

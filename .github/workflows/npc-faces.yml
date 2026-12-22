@@ -10,6 +10,8 @@ on:
       - 'game/assets/body/eye.gdshader'
       - 'game/tools/npc_faces_*.gd'
       - '.github/workflows/npc-faces.yml'
+      - 'game/athlete_modules/body_geometry.gd'
+      - 'game/assets/body/skin/**'
   workflow_dispatch:
 permissions:
   contents: read

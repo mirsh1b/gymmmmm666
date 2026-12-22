@@ -4,6 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 import launcher
+import launch_pc
 
 
 class LauncherTests(unittest.TestCase):
@@ -162,6 +163,47 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(data["status"], "game_running")
             self.assertEqual(data["game_pid"], 1234)
             self.assertTrue(data["game_running"])
+
+
+class SourceRevisionTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        patched = patch.object(launch_pc, "ROOT", self.root)
+        patched.start()
+        self.addCleanup(patched.stop)
+        for name in ("project.godot", "online/host.py", "online/embedded_host.py",
+                     "online/requirements.txt"):
+            self.write(name, b"initial")
+
+    def write(self, name, content):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+    def test_revision_tracks_nested_gameplay_shaders_and_host_modules(self):
+        previous = launch_pc.revision()
+        for name in ("world/npc/brain.gd", "assets/body/skin.gdshaderinc",
+                     "online/host_protocol.py", "online/host_socket.py"):
+            with self.subTest(name=name):
+                self.write(name, b"initial\n")
+                current = launch_pc.revision()
+                self.assertNotEqual(current, previous)
+                self.write(name, b"initial\r\n")
+                self.assertEqual(launch_pc.revision(), current)
+                self.write(name, b"modified\n")
+                previous = launch_pc.revision()
+                self.assertNotEqual(current, previous)
+
+    def test_revision_ignores_test_tools_caches_profiles_and_godot_ignored_folders(self):
+        before = launch_pc.revision()
+        for name in ("tools/animation_cases/gait.gd", "online/coop_test_socket.py",
+                     "online/test_host.py", ".godot/edited.gd", "build/transient.gd",
+                     "data_a/profile.json", "world/tests/assertions.gd",
+                     "scratch/.gdignore", "scratch/test_model.gd"):
+            self.write(name, b"not part of the game")
+        self.assertEqual(launch_pc.revision(), before)
 
 
 if __name__ == "__main__":

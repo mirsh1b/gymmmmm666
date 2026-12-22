@@ -12,6 +12,19 @@ on:
       - 'game/visual_weather.gd'
       - 'game/tools/desktop*.gd'
       - '.github/workflows/windows-build.yml'
+      - 'game/core/**'
+      - 'game/weather/**'
+      - 'game/online/**'
+      - 'game/online_client*.gd'
+      - 'game/tools/launcher*.py'
+      - 'game/tools/windows_updater*.py'
+      - 'game/tools/build_windows.py'
+      - 'game/tools/animation_cases/**'
+      - 'game/journal/**'
+      - 'game/npc/**'
+      - 'game/athlete_modules/**'
+      - 'game/physics/**'
+      - 'game/assets/body/skin/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -105,7 +118,8 @@ jobs:
           cp ../SAFE_GAME.cmd build/windows/SAFE_GAME.cmd
           cp ../Host.bat build/windows/Host.bat
           mkdir -p build/windows/online
-          cp online/host.py online/requirements.txt build/windows/online/
+          python3 online/bundle_host.py build/windows/online/host.py
+          cp online/requirements.txt build/windows/online/
       - uses: actions/download-artifact@v4
         with:
           name: DVOR-Server-Helper

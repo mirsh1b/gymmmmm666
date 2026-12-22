@@ -9,6 +9,7 @@ on:
       - 'game/project.godot'
       - 'game/assets/body/**'
       - '.github/workflows/godot-startup.yml'
+      - '**.gdshaderinc'
   workflow_dispatch:
 permissions:
   contents: read
