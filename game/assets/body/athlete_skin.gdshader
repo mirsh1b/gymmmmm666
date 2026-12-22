@@ -87,6 +87,7 @@ float bottom_distance(vec3 p) {
 	float hem = pants ? pants_hem : shorts_hem+0.010*smoothstep(0.120,0.185,abs(p.x));
 	return min(min(bottom_waist-p.y,p.y-hem),bottom_half_width-abs(p.x));
 }
+#include "res://assets/body/skin/workout_surface.gdshaderinc"
 #include "res://assets/body/skin/vertex_deformation.gdshaderinc"
 
 #include "res://assets/body/skin/surface_sampling.gdshaderinc"
@@ -160,7 +161,8 @@ void fragment() {
 	height_field+=pore_height;
 	float vein_core = 0.0;
 	float vein_highlight = 0.0;
-	float visible_pump = pump*smoothstep(0.05,0.60,local_growth);
+	// Do not substitute global fatigue or permanent muscle size for local load.
+	float visible_pump = trained_region;
 	if (detail_level > 0) {
 		// Macro form is lit by surface gradients, with only very soft
 		// contact tint. Do not double the old etched valleys over new lobes.
@@ -267,7 +269,7 @@ void fragment() {
 	if (detail_level>=2) {
 		NORMAL = normalize(n-gradient*min(1.0,(sculpt_polish?(0.76+elite*0.33):(0.64+elite*0.28))/max(gradient_length,0.0001)));
 	}
-	skin = mix(skin,skin*vec3(1.09,0.91,0.88),visible_pump*0.32);
+	skin = workout_bloodflow(skin, visible_pump, sweat, forehead, shoulders);
 	float injury_wet=0.0;
 	if (y>1.54 && y<1.83 && (dot(face_bruise,vec4(1.0))+dot(face_blood,vec4(1.0)))>0.001) {
 		vec4 masks=face_masks(p);
@@ -305,9 +307,12 @@ void fragment() {
 		float wet_zone=clamp(0.24+0.52*region_bell(y,1.36,0.30)+0.40*forehead+0.20*shoulders,0.0,1.0);
 		wetness=clamp(sweat*wet_zone*(0.88+0.24*surface_data.r),0.0,1.0);
 		ROUGHNESS=mix(ROUGHNESS,0.38,wetness*0.58);
-		float drop_cell=sin((p.x+p.z*0.43)*480.0)*sin(p.y*370.0+sin(p.x*97.0));
-		drop=smoothstep(0.88,0.99,drop_cell)*wetness;
-		ROUGHNESS=mix(ROUGHNESS,0.29,drop*0.55);
+		// A wet film appears first; distinct beads need sustained sweating.
+		if (detail_level >= 2 && sweat > 0.24) {
+			float drop_cell=sin((p.x+p.z*0.43)*480.0)*sin(p.y*370.0+sin(p.x*97.0));
+			drop=smoothstep(0.88,0.99,drop_cell)*wetness*smoothstep(0.24,0.69,sweat);
+			ROUGHNESS=mix(ROUGHNESS,0.29,drop*0.55);
+		}
 	}
 	// Dielectric skin (IOR near 1.4) with a thin water film when sweating.
 	SPECULAR = 0.31+0.03*oil_zone+0.035*wetness-0.09*lip_contact;
