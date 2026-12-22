@@ -4,6 +4,14 @@ extends RefCounted
 const CELL := 3.0
 const BASE_Y := -0.01
 var cells := {}
+var sole_cells := {}
+var riser_cells := {}
+
+func predicts_riser(p:Vector3)->bool:
+	return riser_cells.has(Vector2i(floori(p.x/CELL),floori(p.z/CELL)))
+
+func needs_sole_envelope(p:Vector3)->bool:
+	return sole_cells.has(Vector2i(floori(p.x/CELL),floori(p.z/CELL)))
 
 func register_top(center: Vector3, size: Vector3, yaw: float = 0.0, local_grade := Vector2.ZERO) -> void:
 	var half := Vector2(size.x, size.z) * 0.5
@@ -21,6 +29,18 @@ func register_top(center: Vector3, size: Vector3, yaw: float = 0.0, local_grade 
 			var key := Vector2i(x, z)
 			if not cells.has(key): cells[key] = []
 			cells[key].append(top)
+
+	# Most of a large court is flat. Only border cells, small pads and
+	# slopes require seven surface probes per shoe. Include neighbouring toes.
+	var pad:=Vector2.ONE*.45
+	var start:=Vector2i(((xz-extent-pad)/CELL).floor())
+	var end:=Vector2i(((xz+extent+pad)/CELL).floor())
+	for x in range(start.x,end.x+1):
+		for z in range(start.y,end.y+1):
+			if local_grade!=Vector2.ZERO or absf(sn)>.001 and absf(cs)>.001 or x==start.x or x==end.x or z==start.y or z==end.y:
+				sole_cells[Vector2i(x,z)]=true
+				if not local_grade.is_zero_approx() or center.y+size.y*.5-BASE_Y>.075:
+					riser_cells[Vector2i(x,z)]=true
 
 func height_at(point: Vector3) -> float:
 	return sample(point).w

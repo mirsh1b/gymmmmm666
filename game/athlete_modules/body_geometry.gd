@@ -69,6 +69,8 @@ const RegionSurface=preload("res://athlete_regional_surface.gd")
 static var regional_surface_atlas:Array=[]
 const Planes=preload("res://athlete_modules/anatomical_planes.gd")
 static var surface_atlas: Planes
+const Thorax=preload("res://athlete_modules/thoracic_envelope.gd")
+static var thorax_atlas: Thorax
 const SportingLegs=preload("res://athletic_leg_surface.gd")
 static var sporting_leg_atlas:Array=[]
 var last_upper_shape:Array=[]
@@ -504,6 +506,12 @@ func build_morph_vertices(key: Array,threaded: bool) -> Array:
 	if surface_atlas==null:
 		surface_atlas=Planes.new()
 		surface_atlas.build(base_vertices,bone_indices,bone_weights,tints)
+	if thorax_atlas==null:
+		thorax_atlas=Thorax.new()
+		thorax_atlas.build(base_vertices,bone_indices,bone_weights)
+	job.chest_mask=thorax_atlas.influence
+	job.chest_cage=thorax_atlas.cage
+	job.chest_fan=thorax_atlas.fan
 	job.relief=surface_atlas.relief
 	job.palm_detail=surface_atlas.palm_detail
 	job.hand_pin=surface_atlas.hand_pin

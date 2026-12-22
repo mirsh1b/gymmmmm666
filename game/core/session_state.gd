@@ -287,6 +287,8 @@ const PREVIEW_MASS = Composition.PREVIEW_KG
 # Legacy scene API: normalized six-channel presets, corresponding to PREVIEW_MASS.
 const PREVIEW_STAGES = [0.0,0.2,0.4,0.5,0.5,0.7,1.0,1.3,1.6]
 # Transient inspection only; never saved or replicated.
+var inspect_target_profile:Dictionary={}
+var inspect_duration:=0.6
 var inspect_stage := -1
 var inspect_age := 0.0
 var inspect_last_sample := -1

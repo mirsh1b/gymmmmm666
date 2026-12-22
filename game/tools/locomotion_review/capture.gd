@@ -65,8 +65,8 @@ func start(shot:String,pos:Vector3,yaw:float,offset:Vector3)->void:
 func lane()->Vector3:
 	# Pick a real unobstructed outdoor lane for the gait comparison. No collider
 	# or resident is removed. Test the complete length and the camera side.
-	for x:int in [19,22,28,30,-25,-29,12,16,6]:
-		for z:int in [32,28,24,16,8]:
+	for x:int in [0,19,22,28,30,-25,-29,12,16,6]:
+		for z:int in [30,32,28,24,16,8]:
 			var clear:=true
 			for i in 42:
 				var point:=Vector3(x,0,z-float(i)*0.25)

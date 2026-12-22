@@ -41,6 +41,15 @@ jobs:
           timeout 1500s xvfb-run -a "$engine" --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --resolution 768x432 --fixed-fps 60 --script res://tools/locomotion_review/capture.gd 2>&1 | tee /tmp/dvor-motion-art/engine.log
           grep -F 'Locomotion photography done:' /tmp/dvor-motion-art/engine.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR:' /tmp/dvor-motion-art/{engine,import}.log; then exit 1; fi
+      - name: Measure true shoe geometry and ballistic poses
+        working-directory: game
+        env:
+          XDG_DATA_HOME: /tmp/dvor-motion-review/data
+          XDG_CACHE_HOME: /tmp/dvor-motion-review/cache
+          XDG_CONFIG_HOME: /tmp/dvor-motion-review/config
+        run: |
+          set -o pipefail
+          timeout 240s /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/terrain_sole_contacts_test.gd | tee /tmp/dvor-motion-art/contacts.log
       - name: Encode unretimed footage and contact sheets
         run: |
           set -eu

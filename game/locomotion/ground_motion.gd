@@ -6,6 +6,8 @@ const MAX_STEP := 0.22
 const SLOW := 1.12
 const JOG := 3.15
 var surfaces: RefCounted
+var flight_pose:=preload("res://locomotion/air_pose.gd").new()
+var contact_envelope:=preload("res://locomotion/sole_contact.gd").new()
 var airborne := false
 var vertical_speed := 0.0
 var landing := 0.0
@@ -21,6 +23,8 @@ static func pace(slow: bool, jog: bool, sprint: bool, walk_speed: float, run_spe
 	return JOG if jog else walk_speed
 
 func reset(held: bool = false) -> void:
+	contact_envelope.reset()
+	flight_pose.reset()
 	airborne = false
 	vertical_speed = 0.0
 	landing = 0.0
@@ -63,7 +67,7 @@ func resolve_surfaces(actor: Node3D) -> bool:
 		if is_instance_valid(park): surfaces = park.footing
 	return is_instance_valid(surfaces)
 
-func apply_targets(actor: Node3D, pose: Dictionary, scale_y: float) -> void:
+func apply_targets(actor: Node3D, pose: Dictionary, scale_y: float, dt:float=0.0) -> void:
 	if not resolve_surfaces(actor): return
 	var base: float = surfaces.height_at(actor.global_position)
 	var unit := maxf(0.1, scale_y)
@@ -76,15 +80,17 @@ func apply_targets(actor: Node3D, pose: Dictionary, scale_y: float) -> void:
 	for side in range(2):
 		var ankle: Vector3 = pose.ankles[side]
 		var world := actor.to_global(ankle)
+		var source_pitch:float=pose.pitch[side]
+		var foot_yaw:float=pose.gait.foot_yaws[side]
 		var support: Vector4 = surfaces.sample(world)
 		var dy: float = (support.w - actor.global_position.y) / unit
 		if not flying and support.y < 0.99999:
 			var n := Vector3(support.x,support.y,support.z)
-			var foot_yaw: float = float(pose.gait.foot_yaws[side])
 			var heading := actor.global_basis.orthonormalized() * Basis(Vector3.UP,foot_yaw)
 			pose.pitch[side] += clampf(atan2(n.dot(heading.z),n.y),-0.35,0.35)
 			sole_rolls[side] = clampf(atan2(-n.dot(heading.x),n.y),-0.35,0.35)
 		if flying: dy = 0.10 * tuck
+		else: dy=contact_envelope.vertical(actor,surfaces,side,ankle,foot_yaw,source_pitch,float(pose.pitch[side]),sole_rolls[side],dy,dt)
 		dy = clampf(dy, -MAX_STEP * 2.0, MAX_STEP * 2.0)
 		offsets[side] = dy
 		pose.ankles[side] = ankle + Vector3.UP * dy
@@ -95,6 +101,8 @@ func apply_targets(actor: Node3D, pose: Dictionary, scale_y: float) -> void:
 		pose[key] = Vector3(pose[key]) + Vector3.UP * pelvis
 	for side in range(2):
 		pose.hands[side] = Vector3(pose.hands[side]) + Vector3.UP * (pelvis + 0.07 * tuck)
+
+	flight_pose.apply(actor,pose,flying,gap,vertical_speed,driven,landing)
 
 func pin_apparatus_floor(actor: Node3D, pose: Dictionary, exercise: int, contact: float) -> void:
 	if exercise != 1 and exercise != 22: return

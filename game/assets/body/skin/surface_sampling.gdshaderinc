@@ -8,22 +8,33 @@ float stripe(float distance_to_line, float width) {
 	return 1.0-smoothstep(width-aa, width+aa, abs(distance_to_line));
 }
 
-// Angular veins on a bone-aligned cylinder, tapered before the joints.
-// The mask is evaluated on actual skin pixels, not separate tubes.
-vec2 limb_veins(vec3 p, vec3 a, vec3 b, float phase, float branch_strength) {
-	vec3 axis = normalize(b-a);
-	float t = dot(p-a,b-a)/max(dot(b-a,b-a),0.00001);
-	vec3 radial = p-a-axis*dot(p-a,axis);
-	vec3 front = normalize(vec3(0.0,0.0,-1.0)-axis*dot(axis,vec3(0.0,0.0,-1.0)));
-	vec3 tangent = normalize(cross(axis,front));
-	float angle = atan(dot(radial,tangent),dot(radial,front));
-	float envelope = smoothstep(0.04,0.17,t)*(1.0-smoothstep(0.83,0.98,t));
-	float main_path = phase+0.16*sin(t*8.5)+0.055*sin(t*19.0);
-	float fork = main_path+0.54*max(t-0.42,0.0);
-	float branch_mask = smoothstep(0.42,0.56,t)*(1.0-smoothstep(0.78,0.92,t));
-	float core = stripe(angle-main_path,0.045)+branch_strength*branch_mask*stripe(angle-fork,0.028);
-	float halo = stripe(angle-main_path+0.043,0.025)+branch_strength*branch_mask*stripe(angle-fork+0.034,0.019);
-	return vec2(core,halo)*envelope*smoothstep(0.018,0.030,length(radial));
+// A vessel is a soft, submerged ridge, not two painted outline strokes.
+// Measurements are in neutral-mesh metres so calibre stays consistent as the
+// limb tapers. The footprint filter preserves the coverage at a distance.
+float vessel_profile(float d, float width, float footprint) {
+	float spread = sqrt(width*width + 0.18*footprint*footprint);
+	return (width/spread) * exp2(-1.45*d*d/(spread*spread));
+}
+vec2 limb_veins(vec3 p, vec3 a, vec3 b, float phase, float branch, float outer) {
+	vec3 ab=b-a;
+	float t=dot(p-a,ab)/dot(ab,ab);
+	vec3 axis=normalize(ab);
+	vec3 radial=p-a-ab*t;
+	float radius=length(radial);
+	vec3 front=normalize(vec3(0.0,0.0,-1.0)-axis*dot(axis,vec3(0.0,0.0,-1.0)));
+	float angle=atan(dot(radial,cross(axis,front)),dot(radial,front));
+	float path=phase+0.18*sin(7.5*t+phase)+0.085*sin(15.7*t-0.8);
+	float d=(angle-path)*radius;
+	float side=d-0.28*smoothstep(0.34,0.88,t)*radius;
+	float px=min(fwidth(d),0.015);
+	float bx=min(fwidth(side),0.015);
+	float end=smoothstep(0.06,0.24,t)*(1.0-smoothstep(0.72,0.99,t));
+	float limb=smoothstep(0.014,0.028,radius)*(1.0-smoothstep(outer*0.78,outer,radius));
+	float width=mix(0.00145,0.00212,smoothstep(0.12,0.52,t));
+	float fork=branch*smoothstep(0.43,0.57,t)*(1.0-smoothstep(0.73,0.89,t));
+	float crest=max(vessel_profile(d,width,px),fork*vessel_profile(side,width*0.71,bx));
+	float under=max(vessel_profile(d,width*2.35,px),fork*vessel_profile(side,width*1.72,bx));
+	return vec2(crest,under)*end*limb;
 }
 
 // Rest-space muscle valleys follow the original anatomical surface.

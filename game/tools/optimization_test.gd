@@ -104,12 +104,23 @@ func _run() -> void:
 		if amount<0.45 and p.y>0.17 and p.y<0.852:sculpt+=BodySculpt.starter_leg(p,amount)
 		var legacy: Vector3 = m.shape_at(p, m.mid_vertices[i], m.full_vertices[i], amount) + sculpt
 		var plane: Vector3 = reference_atlas.relief[i]*(0.17+0.83*smoothstep(0.0,1.6,amount))
-		var expected: Vector3 = (legacy+plane).lerp(p,m.face_blends[i])
+		var unfitted:Vector3=legacy+plane
+		var expected:=unfitted
+		var torso_owner:=0.0
+		for j in 4:
+			if m.bone_indices[i*4+j]==0:torso_owner+=m.bone_weights[i*4+j]
+		var thorax:Array=preload("res://athlete_modules/thoracic_envelope.gd").coordinates(p,torso_owner)
+		if not thorax.is_empty():
+			var gain:=1.28*(amount/1.6)-0.28*pow(amount/1.6,2)
+			var delta:Vector3=unfitted-p
+			var chest:Vector3=p+Vector3(delta.x*0.44,delta.y*0.12,delta.z*0.10)+(Vector3(thorax[1])+Vector3(thorax[2]))*gain
+			expected=unfitted.lerp(chest,float(thorax[0])*smoothstep(0.0,0.38,amount))
+		expected=expected.lerp(p,m.face_blends[i])
 		var pin: float=reference_atlas.hand_pin[i]
 		if not is_zero_approx(pin):
 			expected=expected.lerp(p+wrist_shifts[0 if pin<0.0 else 1]+reference_atlas.palm_detail[i],absf(pin))
 			if absf(pin)>0.999:pinned_hands+=1
-		elif plane==Vector3.ZERO:
+		elif plane==Vector3.ZERO and thorax.is_empty():
 			unchanged_regions+=1
 		expected+=preload("res://npc_faces.gd").facial_planes(p)
 		max_error = maxf(max_error, expected.distance_to(before[i]))
