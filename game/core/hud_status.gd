@@ -239,6 +239,7 @@ static func open_journal(g: State, page: int) -> void:
 	var profile: Dictionary={
 		"mass":g.body_mass(),
 		"training":g.total_training,
+		"sport_quests":g.sport_quests.rows(is_instance_valid(g.npc_crowd) and g.npc_crowd.has_method("resident_event_total")),
 		"region_development":State.Physique.region_values(State.Physique.clean(g.physique,g.growth)),
 		"height":g.height_cm,
 		"strength":g.strength.duplicate(),

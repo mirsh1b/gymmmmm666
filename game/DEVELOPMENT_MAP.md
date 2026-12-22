@@ -8,6 +8,7 @@
 | Освещение парка, суточные оттенки и износ покрытий | `world/lighting_cycle.gd`, `world/surface_wear.gdshaderinc`, `visual_weather.gd`, `yard_*gdshader` | `tools/park_material_light_test.gd`, `tools/weather_test.gd` (численные проверки), `tools/desktop_graphics_review.gd` (настоящие кадры) |
 | Цикл игрока и связи подсистем | `game.gd` | `tools/gameplay_test.gd`, `tools/apparatus_controls_test.gd` |
 | Снаряды, упражнения и требования к тренировкам | `station_layout.gd`, `training_balance.gd` | `tools/station_test.gd`, `tools/training_balance_test.gd` |
+| Спортивные задания: реальные подходы, наставник, официальные старты | `career/sport_quests.gd`, `career/quest_runtime.gd`, `career/quest_board_ui.gd` | `tools/sport_quests_test.gd`, `tools/sport_quest_career_test.gd` |
 | Личная карьера, соревнования, награды | `sport_meet_controller.gd`, `sport_meet.gd` | `tools/meet_career_test.gd`, `tools/competition_wallet_test.gd` |
 | Темп, усилие и длительность подхода | `core/set_plan.gd`, `core/set_plan_panel.gd` | `tools/set_plan_controls_test.gd`, `tools/set_plan_scene_test.gd` |
 | Утомление и честная доза для восьми мышечных групп | `training_dose.gd`, `anatomical_physique.gd` | `tools/muscle_development_test.gd`, `tools/regional_training_test.gd` |
