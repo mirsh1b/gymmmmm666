@@ -1,0 +1,51 @@
+name: Controlled exercise motion films (Forward+)
+on:
+  push:
+    branches: ['qa/dot-exercise-motion-film-20261222']
+    paths: ['game/tools/character_qa/**', '.github/workflows/agent-motion-films.yml', 'game/athlete*.gd', 'game/core/exercise.gd', 'game/exercise_motion.gd', 'game/body_pose_solver.gd']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  film:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      max-parallel: 3
+      fail-fast: false
+      matrix:
+        group: [pull, push, dip, skills-a, skills-b]
+    env:
+      DVOR_FILM_GROUP: ${{ matrix.group }}
+      DVOR_MODEL_CAPTURE_DIR: /tmp/dvor-exercise-films
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      LP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Godot / Vulkan software driver
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install --no-install-recommends xvfb xauth mesa-vulkan-drivers
+          curl -fsSL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot; chmod +x /tmp/godot/Godot*
+          echo /tmp/godot >> "$GITHUB_PATH"
+      - name: Isolate profiles and import resources
+        run: |
+          mkdir -p "$RUNNER_TEMP/qa-data" "$DVOR_MODEL_CAPTURE_DIR"
+          echo "XDG_DATA_HOME=$RUNNER_TEMP/qa-data" >> "$GITHUB_ENV"
+          echo "XDG_CONFIG_HOME=$RUNNER_TEMP/qa-config" >> "$GITHUB_ENV"
+          XDG_DATA_HOME="$RUNNER_TEMP/qa-data" Godot_v4.7.2-stable_linux.x86_64 --headless --path game --editor --import > "$DVOR_MODEL_CAPTURE_DIR/import.log" 2>&1
+          ! grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR' "$DVOR_MODEL_CAPTURE_DIR/import.log"
+      - name: Capture actual observed frames using native Forward+
+        run: |
+          set -o pipefail
+          timeout 1100s xvfb-run -a -s '-screen 0 640x480x24' Godot_v4.7.2-stable_linux.x86_64 --path game --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --resolution 336x300 --script res://tools/character_qa/forward_film.gd 2>&1 | tee "$DVOR_MODEL_CAPTURE_DIR/render.log"
+          grep 'FORWARD_FILM .*failures=0' "$DVOR_MODEL_CAPTURE_DIR/render.log"
+          ! grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|ERROR:' "$DVOR_MODEL_CAPTURE_DIR/render.log"
+          test -s "$DVOR_MODEL_CAPTURE_DIR/motion-$DVOR_FILM_GROUP.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exercise-film-${{ matrix.group }}
+          path: /tmp/dvor-exercise-films/
+          retention-days: 7
