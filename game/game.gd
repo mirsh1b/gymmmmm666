@@ -45,6 +45,7 @@ func _ready() -> void:
 	athlete.set_run_style(run_style_id)
 	athlete.set_bench_stack(bench_stack,bench_weight)
 	courtyard_audio = YardAudio.new()
+	courtyard_audio.nature = yard.wildlife
 	add_child(courtyard_audio)
 	build_hud()
 	npc_crowd = NPCCrowd.new()
@@ -362,7 +363,7 @@ func _physics_process(delta: float) -> void:
 		if mount_blend >= 1.0:
 			courtyard_audio.exert(delta, athlete.position + Vector3(0,1.55,0), effort and not failed, max_fatigue())
 			var gripping: bool=uses_grip() and not (exercise in [7,8] and trick_phase==1)
-			courtyard_audio.loaded_bar(delta,athlete.position+Vector3(0,1.20 if exercise==5 else 2.65,0),clampf(0.28+height*0.42+float(effort)*0.25+mass/150.0,0.0,1.0),gripping)
+			courtyard_audio.exercise_equipment(delta,athlete,exercise,mass,height,effort,gripping)
 			if effort and not active and not failed:
 				active = true
 				message = "Отпусти пробел, чтобы присесть." if exercise==Balance.SQUAT else "Подход начат"

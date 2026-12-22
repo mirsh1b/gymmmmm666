@@ -81,6 +81,7 @@ varying vec4 muscle_owner; // torso, arm, thigh, shin
 
 #include "res://assets/body/skin/anatomical_relief.gdshaderinc"
 #include "res://assets/body/skin/facial_performance.gdshaderinc"
+#include "res://assets/body/portrait/face_material.gdshaderinc"
 // Signed rest-space garment mask. The 30 cm lateral gate includes every
 // leg vertex but excludes hands (neutral hand x exceeds 0.51 m here).
 float bottom_distance(vec3 p) {
@@ -163,12 +164,30 @@ void fragment() {
 	// and shadowed lip contact carry them at gameplay camera distances.
 	float eyelid=region_bell(x,0.031,0.019)*region_bell(y,1.676,0.005)*facial_front;
 	float philtrum=region_bell(x,0.0,0.008)*region_bell(y,1.618,0.005)*facial_front;
-	float lip_edge=region_bell(x,0.014,0.019)*region_bell(y,1.607-0.045*x,0.005)*facial_front;
-	float lip_contact=(1.0-smoothstep(0.018,0.035,x))*region_bell(y,1.606-0.06*x,0.0019)*facial_front;
+	float lip_contact=(1.0-smoothstep(0.018,0.035,x))*region_bell(y,1.5997-0.055*x,0.0019)*facial_front;
 	skin*=vec3(1.0)-eyelid*vec3(0.16,0.20,0.20)-0.07*philtrum;
-	skin*=mix(vec3(1.0),vec3(1.04,0.82,0.83),lip_edge);
-	skin*=1.0-0.26*lip_contact;
+	// The native UV pigment owns the vermilion shape; do not paint a
+	// second red stripe at the obsolete pre-registration lip coordinate.
 	skin=face_complexion(skin,p);
+	float registered=restored_portrait_weight(p);
+	if(registered>0.){
+		skin*=mix(vec3(1.),restored_portrait(p),registered*.94);
+	}
+	float face_detail=portrait_weight(p);
+	float face_ao=1.0;
+	float portrait_rough=.65;
+	if(face_detail>0.0){
+		vec2 fuv=portrait_uv(p);
+		vec4 pigment=texture(face_pigment_ao,fuv);
+		skin*=mix(vec3(1.),pigment.rgb*2.,face_detail*.58);
+		face_ao=mix(1.,pigment.a,face_detail);
+		vec3 material=texture(face_slope_rough,fuv).rgb;
+		portrait_rough=material.b;
+		if(detail_level>=2){
+			vec2 slope=(material.rg-vec2(.5))*1.36;
+			pore_derivatives+=face_detail*vec2(dot(slope,dFdx(p.xy)),dot(slope,dFdy(p.xy)));
+		}
+	}
 	float height_field = 0.0;
 	float core_occlusion=0.0;
 	height_field+=pore_height;
@@ -248,16 +267,16 @@ void fragment() {
 	}
 	float beard=beard_mask(p);
 	if (beard>0.001) {
-		// Irregular short strands, distance-filtered to avoid moire.
-		vec2 uv=vec2(p.x+p.z*0.41,p.y);
-		float phase=uv.x*1700.0+sin(uv.y*480.0)*1.6;
-		float fade=1.0-smoothstep(0.6,2.4,fwidth(phase));
-		float strand=0.5+0.5*sin(phase);
-		float grain=0.5+0.5*sin(uv.y*1050.0+sin(uv.x*1380.0));
-		float fiber=mix(0.5,strand*0.7+grain*0.3,fade);
-		float density=beard_style==1?0.68:0.94;
-		skin=mix(skin,beard_color.rgb*(0.62+0.72*fiber),beard*density);
-		height_field+=beard*(fiber-0.5)*(beard_style==1?0.00014:0.00055)*fade;
+		// Isolated tapered follicles, laid in facial flow and mip filtered.
+		// Keep skin and pigment visible between hairs. Optical coverage
+		// still distinguishes first stubble from a full grey or black beard.
+		float fiber=texture(face_slope_rough,portrait_uv(p)).a;
+		float fullness=beard_style==1?.11:(beard_style==5||beard_style==9?.56:.35);
+		float coverage=clamp(fullness+fiber*(beard_style==1?1.00:1.55),0.,.98);
+		float density=beard*mix(.36,1.,smoothstep(.0,.72,beard));
+		vec3 shaft=beard_color.rgb*(.44+.92*fiber);
+		skin=mix(skin,shaft,density*coverage);
+		height_field+=density*fiber*(beard_style==1?.000055:.00022);
 	}
 	// Screen derivatives of the scalar height field produce a true surface
 	// gradient in the deformed view-space mesh, even during skinning.
@@ -303,7 +322,9 @@ void fragment() {
 	ROUGHNESS = clamp(surface_data.r+0.11*folds-0.08*oil_zone-0.025*visible_pump-0.015*skin_strain,0.50,0.90);
 	// Micro-AO affects indirect light only, not painted-in shadows.
 	AO=mix(1.0,surface_data.g,detail_level>0?0.55:0.0)*(1.0-core_occlusion);
-	AO_LIGHT_AFFECT=0.0;
+	AO*=face_ao;
+	ROUGHNESS=mix(ROUGHNESS,portrait_rough,face_detail*.88);
+	AO_LIGHT_AFFECT=0.16*face_detail;
 	ROUGHNESS=mix(ROUGHNESS,0.90,beard*0.85);
 	ROUGHNESS=mix(ROUGHNESS,0.42,injury_wet*0.55);
 	float wetness=0.0;
@@ -322,6 +343,12 @@ void fragment() {
 	SPECULAR=0.29+0.035*oil_zone+0.045*wetness-0.09*lip_contact;
 	CLEARCOAT=wetness*0.025+drop*0.26;
 	CLEARCOAT_ROUGHNESS=mix(0.49,0.22,drop);
+	float aperture=aperture_surface(p);
+	float grazing=1.-smoothstep(.08,.38,abs(dot(n,normalize(VIEW))));
+	float facial_glare=clamp(aperture+registered*.85*grazing,0.,1.);
+	SPECULAR*=1.-facial_glare;
+	CLEARCOAT*=1.-facial_glare;
+	ROUGHNESS=mix(ROUGHNESS,.97,facial_glare);
 	#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	// Real Forward+ skin scattering. Thickness is regional, modulated by
 	// the material map, not simply tied to muscle size or brightness.

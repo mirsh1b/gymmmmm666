@@ -2,6 +2,8 @@ extends Node3D
 const VisualWeather = preload("res://visual_weather.gd")
 const DesktopLandscape = preload("res://desktop_landscape.gd")
 var desktop_landscape: DesktopLandscape
+const Wildlife = preload("res://environment/courtyard_wildlife.gd")
+var wildlife: Wildlife
 var weather: VisualWeather
 const WorkoutPark = preload("res://workout_park.gd")
 var park: WorkoutPark
@@ -192,6 +194,13 @@ func _ready() -> void:
 		# All registered yard shaders implement the tested wetness contract.
 		if mat!=null:
 			wet_materials.append(mat)
+	wildlife=Wildlife.new()
+	add_child(wildlife)
+	for mat in park.scenery_materials:
+		if mat.shader==park.Scenery and mat.get_shader_parameter("kind")==1:
+			wildlife.register_wind(mat)
+	if is_instance_valid(desktop_landscape):
+		wildlife.register_wind(desktop_landscape.grass_material)
 
 func build_bar(offset: Vector3, number: int) -> void:
 	var steel := Color("#c2c7ca") if number>1 else Color("#d1ac61")
@@ -274,6 +283,7 @@ func _process(delta: float) -> void:
 		if last_water_step!=weather.wet_step:
 			last_water_step=weather.wet_step
 			for mat in wet_materials: mat.set_shader_parameter("wetness",float(last_water_step)/128.0)
+		if is_instance_valid(wildlife):wildlife.advance(delta,weather.lamp_focus,weather.quality,weather.daylight,weather.mode,weather)
 		sync_time_visuals()
 		if last_park_quality!=weather.quality or last_park_weather!=weather.mode:
 			last_park_quality=weather.quality

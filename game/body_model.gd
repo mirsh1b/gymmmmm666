@@ -81,6 +81,8 @@ func apply_skin_quality(detail: int, veins: bool) -> void:
 	skin_quality=clampi(detail,0,3)
 	if skin_quality>0:
 		bind_skin_maps(mat)
+	else:
+		bind_portrait_maps(mat)
 	if skin_quality>=2:
 		bind_skin_microdetail(mat)
 		shared_skin_microdetail=shared_skin_microdetail_map
@@ -92,20 +94,9 @@ func apply_skin_quality(detail: int, veins: bool) -> void:
 # Import once and share across all players/NPCs. Explicit mip generation
 # also covers fresh imports where the editor has not detected 3D usage.
 static func load_skin_map(path: String,fallback: Color,normal: bool=false) -> Texture2D:
-	var texture: Texture2D=load(path) as Texture2D if ResourceLoader.exists(path) else null
-	var pixels: Image=texture.get_image() if is_instance_valid(texture) else null
-	if pixels==null or pixels.is_empty():
-		push_warning("Missing skin PBR texture: "+path)
-		pixels=Image.create(4,4,false,Image.FORMAT_RGB8)
-		pixels.fill(fallback)
-	if pixels.is_compressed():
-		if pixels.decompress()!=OK:
-			pixels=Image.create(4,4,false,Image.FORMAT_RGB8)
-			pixels.fill(fallback)
-	if not pixels.has_mipmaps():
-		pixels.generate_mipmaps(normal)
-	return ImageTexture.create_from_image(pixels)
+	return preload("res://assets/body/portrait/material_map.gd").read(path,fallback,normal)
 
+static var shared_portrait_maps: Array[Texture2D] = []
 static func bind_skin_maps(mat: ShaderMaterial) -> void:
 	if shared_skin_maps.is_empty():
 		shared_skin_maps.append(load_skin_map(DATA_DIR+"skin_pigment.png",Color(0.5,0.5,0.5)))
@@ -114,6 +105,18 @@ static func bind_skin_maps(mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("skin_pigment_map",shared_skin_maps[0])
 	mat.set_shader_parameter("skin_normal_map",shared_skin_maps[1])
 	mat.set_shader_parameter("skin_surface_map",shared_skin_maps[2])
+
+	bind_portrait_maps(mat)
+
+static func bind_portrait_maps(mat:ShaderMaterial)->void:
+	# Base pigmentation/follicles remain valid at Low; only micro-slope is optional.
+	if shared_portrait_maps.is_empty():
+		shared_portrait_maps.append(load_skin_map(DATA_DIR+"portrait/face_pigment_ao.png",Color(.5,.5,.5,1.)))
+		shared_portrait_maps.append(load_skin_map(DATA_DIR+"portrait/face_slope_rough.png",Color(.5,.5,.65,0.)))
+		shared_portrait_maps.append(load_skin_map(DATA_DIR+"portrait/source_face_pigment.png",Color(.5,.5,.5)))
+	mat.set_shader_parameter("face_source_pigment",shared_portrait_maps[2])
+	mat.set_shader_parameter("face_pigment_ao",shared_portrait_maps[0])
+	mat.set_shader_parameter("face_slope_rough",shared_portrait_maps[1])
 
 static func bind_skin_microdetail(mat: ShaderMaterial) -> void:
 	if not is_instance_valid(shared_skin_microdetail_map):

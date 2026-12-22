@@ -10,6 +10,7 @@ const SPORTS=[0,4,6]
 const NAMES=["Подтягивания","Передний вис","Жим лёжа"]
 const RULES=["Один подход на турнике. Побеждает тот, кто сделает больше повторов.","По очереди удерживайте передний вис. Сравниваем время с точностью до 0,1 с.","Одна штанга, одинаковый вес. Побеждает тот, кто сделает больше повторов."]
 signal duel_requested(id: int,ex: int,kg: float)
+signal shared_requested(id: int,ex: int,kg: float)
 signal dialogue_closed(id: int)
 var target_id: int = -1
 var waiting:=false
@@ -27,6 +28,7 @@ var entry_col: VBoxContainer
 var weight_row: HBoxContainer
 var bench_input: SpinBox
 var send: Button
+var together: Button
 var back: Button
 var sports: Array[Button]=[]
 
@@ -94,6 +96,7 @@ func _ready() -> void:
 	status_text=caption(outer,"",16,Club.TICKET)
 	var footer:=HBoxContainer.new();footer.add_theme_constant_override("separation",8);outer.add_child(footer)
 	back=action(footer,"Назад");back.tooltip_text="Закрыть без приглашения · Esc";back.pressed.connect(close_dialogue)
+	together=action(footer,"Подход вместе");together.tooltip_text="Один снаряд, два реальных подхода по очереди, без турнирной награды.";together.pressed.connect(submit.bind(true))
 	send=action(footer,"Вызвать на 1×1");send.theme_type_variation=&"DvorPrimary";send.size_flags_stretch_ratio=1.5;send.pressed.connect(submit)
 	dialogue_shell.minimum_size_changed.connect(fit,CONNECT_DEFERRED)
 	get_viewport().size_changed.connect(fit,CONNECT_DEFERRED)
@@ -153,6 +156,7 @@ func present() -> void:
 		sports[i].disabled=waiting or submitting
 		sports[i].set_pressed_no_signal(SPORTS[i]==selected_ex)
 	send.disabled=waiting or submitting
+	together.disabled=waiting or submitting
 	bench_input.editable=not waiting and not submitting
 	status_text.visible=waiting or submitting
 	status_text.text="Проверяем, свободен ли соперник…" if waiting else ("Приглашение отправляется…" if submitting else "")
@@ -177,12 +181,14 @@ func refresh_rules() -> void:
 		if int(row.ex)==selected_ex and int(row.grip)==0 and is_equal_approx(float(row.kg),kg):
 			mark.text="Личный результат соперника в этих условиях: "+result_text(selected_ex,float(row.value));break
 
-func submit() -> void:
+func submit(shared:bool=false) -> void:
 	if not visible or waiting or submitting or target_id<0 or selected_ex not in SPORTS:return
 	if not source.is_valid() or (source.call() as Dictionary).is_empty():close_dialogue();return
 	if selected_ex==6 and bench_input.get_line_edit().has_focus():bench_input.apply()
 	var weight:=bench_input.value if selected_ex==6 else 0.0
-	submitting=true;present();duel_requested.emit(target_id,selected_ex,weight)
+	submitting=true;present()
+	if shared:shared_requested.emit(target_id,selected_ex,weight)
+	else:duel_requested.emit(target_id,selected_ex,weight)
 
 func show_error(message:String) -> void:
 	if not visible:return

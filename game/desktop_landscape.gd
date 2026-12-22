@@ -108,7 +108,6 @@ func update_detail(quality: int,mode: int,focus: Vector3) -> void:
 	last_focus=focus
 	if changed:
 		grass_material.set_shader_parameter("weather",float(mode))
-		grass_material.set_shader_parameter("wind",0.7 if mode==1 else 0.26)
 	for chunk in chunks:
 		var distance: float=chunk.position.distance_to(focus)
 		var visible_now: bool=quality>=2 and distance<(MAX_DISTANCE if quality==3 else 21.0)

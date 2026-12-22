@@ -20,9 +20,12 @@ var hair: MeshInstance3D
 static var hair_meshes: Dictionary = {}
 static var face_data: Dictionary = {}
 static var eye_mesh: SphereMesh
-var hair_material: StandardMaterial3D
-var brow_material: StandardMaterial3D
+static var groom_field:Texture2D
+static var optical_field:Texture2D
+var hair_material: ShaderMaterial
+var brow_material: ShaderMaterial
 var eye_material: ShaderMaterial
+var inner_tissue:StandardMaterial3D
 var ready_for_style: bool = false
 
 func read_json(path: String) -> Variant:
@@ -35,21 +38,20 @@ func vector_from(p: Array) -> Vector3:
 	return Vector3(float(p[0]),float(p[1]),float(p[2]))
 
 func _ready() -> void:
-	hair_material = StandardMaterial3D.new()
-	hair_material.albedo_color = Color.WHITE
-	hair_material.vertex_color_use_as_albedo = true
-	hair_material.vertex_color_is_srgb = true
-	hair_material.roughness = 0.82
-	hair_material.metallic_specular = 0.24
-	hair_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	brow_material = StandardMaterial3D.new()
-	brow_material.albedo_color = Color("#50392c")
-	brow_material.vertex_color_use_as_albedo = true
-	brow_material.vertex_color_is_srgb = true
-	brow_material.roughness = 0.94
-	brow_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	hair_material=ShaderMaterial.new()
+	hair_material.shader=preload("res://assets/body/portrait/hair.gdshader")
+	brow_material=ShaderMaterial.new()
+	brow_material.shader=preload("res://assets/body/portrait/brow.gdshader")
+	if not is_instance_valid(groom_field):
+		groom_field=preload("res://assets/body/portrait/material_map.gd").read(DATA_DIR+"portrait/groom_field.png",Color(.55,.55,.5))
+	hair_material.set_shader_parameter("groom_field",groom_field)
+	brow_material.set_shader_parameter("groom_field",groom_field)
+	inner_tissue=preload("res://head_insets.gd").build(self)
 	eye_material = ShaderMaterial.new()
 	eye_material.shader = preload("res://assets/body/eye.gdshader")
+	if not is_instance_valid(optical_field):
+		optical_field=preload("res://assets/body/portrait/material_map.gd").read(DATA_DIR+"portrait/eye_optics.png",Color(.53,.53,.53))
+	eye_material.set_shader_parameter("eye_optics",optical_field)
 	hair = MeshInstance3D.new()
 	hair.name = "Hair"
 	hair.material_override = hair_material
@@ -72,6 +74,8 @@ func bind_performance(actor: Node, skin: ShaderMaterial) -> void:
 	live_skin=skin
 
 func set_complexion(filter: Vector3) -> void:
+	if inner_tissue!=null:
+		inner_tissue.albedo_color=Color(clampf(filter.x,.30,1.2),clampf(filter.y,.25,1.2),clampf(filter.z,.22,1.2))
 	if eye_material!=null:
 		eye_material.set_shader_parameter("lid_skin",Vector3(0.44,0.25,0.18)*filter)
 
@@ -135,7 +139,7 @@ func make_eye(center: Vector3,radii: Vector3) -> void:
 	eye.material_override = eye_material
 	add_child(eye)
 	eye.position = center
-	eye.scale = radii/0.0151
+	eye.scale = radii*Vector3(1.09,1.0,1.025)/0.0151
 
 func set_face_identity(id: int) -> void:
 	if face_identity==id:
@@ -153,11 +157,8 @@ func set_face_identity(id: int) -> void:
 	for strip in face_data.get("brows",[]):
 		make_brow(strip)
 	var tint: Color=NpcFaces.HAIR_COLORS[int(row[8])]
-	hair_material.vertex_color_is_srgb=true # baked strand colours are sRGB for player and residents alike
-	# The vertex colors already include natural scalp fade. Use a restrained
-	# tint multiplier in linear lighting rather than brightening to white.
-	hair_material.albedo_color=Color.WHITE if face_identity<0 else Color(clampf(tint.r/0.28,0.28,1.0),clampf(tint.g/0.20,0.28,1.0),clampf(tint.b/0.15,0.28,1.0))
-	brow_material.albedo_color=Color("#50392c") if face_identity<0 else tint.lightened(0.10)
+	hair_material.set_shader_parameter("tint_gain",Vector3.ONE if face_identity<0 else Vector3(clampf(tint.r/0.24,0.24,2.6),clampf(tint.g/0.17,0.25,2.5),clampf(tint.b/0.12,0.27,2.4)))
+	brow_material.set_shader_parameter("brow_tint",Color("#48332b") if face_identity<0 else tint.darkened(.1))
 	eye_material.set_shader_parameter("iris_color",NpcFaces.IRIS_COLORS[int(row[9])])
 
 func make_brow(strip: Array) -> void:
@@ -166,24 +167,27 @@ func make_brow(strip: Array) -> void:
 	var indices: PackedInt32Array = PackedInt32Array()
 	var row: Array=NpcFaces.profile(face_identity)
 	var colors:=PackedColorArray()
+	var coords:=PackedVector2Array()
 	for i in strip.size():
 		var v: Vector3=vector_from(strip[i])
 		var along:=float(i>>1)/maxf(1.0,float((strip.size()>>1)-1))
 		# Taper each end; a dense middle and irregular, fine ends replace
 		# the solid painted rectangular brow in the old player portrait.
 		var middle:Vector3=(vector_from(strip[i&~1])+vector_from(strip[(i&~1)+1]))*0.5
-		var thick:=0.30+0.60*sin(PI*along)
+		var thick:=0.62+0.83*sin(PI*along)
+		coords.append(Vector2(along,float(i%2)))
 		v=middle.lerp(v,thick)
 		var shade:=clampf(0.76+0.19*sin(float(i)*2.12)+0.13*absf(2.0*along-1.0),0.50,1.0)
-		colors.append(Color(shade,shade,shade))
+		colors.append(Color(shade,shade,0.0 if v.x<0 else 1.0))
 		if face_identity>=0:
 			v=NpcFaces.sculpt(v,row)
 			v.y+=(v.y-1.688)*float(row[5])*0.24
 			v.z-=0.0007
+		v.z-=0.00115
 		vertices.append(v)
-		normals.append(Vector3.FORWARD)
+		normals.append(Vector3(signf(v.x)*0.41,0.06,-0.91).normalized())
 	for i in range(0,vertices.size()-2,2):
-		indices.append_array(PackedInt32Array([i,i+2,i+1,i+1,i+2,i+3]))
+		indices.append_array(PackedInt32Array([i,i+2,i+1,i+1,i+2,i+3]) if vertices[0].x<0 else PackedInt32Array([i,i+1,i+2,i+1,i+3,i+2]))
 	# Use the brow's own local pivot, not the athlete's feet.
 	var center:=Vector3.ZERO
 	for point in vertices:
@@ -195,6 +199,7 @@ func make_brow(strip: Array) -> void:
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = coords
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh: ArrayMesh = ArrayMesh.new()
@@ -202,6 +207,7 @@ func make_brow(strip: Array) -> void:
 	var brow: MeshInstance3D = MeshInstance3D.new()
 	brow.mesh = mesh
 	brow.material_override = brow_material
+	brow.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	brow.position=center
 	add_child(brow)
 	brows.append(brow)
@@ -247,6 +253,7 @@ func load_hair(style: int) -> ArrayMesh:
 		if index<0 or index>=vertices.size():
 			return null
 		indices.append(index)
+	preload("res://head_insets.gd").feather_hairline(vertices,normals,colors,indices)
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
