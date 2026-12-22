@@ -325,6 +325,10 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			var roll := Quaternion(foot_yaw*Vector3.RIGHT,float(foot_pitch[i]))
 			toe_direction = roll*toe_direction
 			foot_reference = roll*foot_reference
+		if locomotion and gait.has("terrain_rolls"):
+			var bank := Quaternion(foot_yaw*Vector3.BACK,float(gait.terrain_rolls[i]))
+			toe_direction = bank*toe_direction
+			foot_reference = bank*foot_reference
 		# Pointed toes share the lateral frame; shortest-arc neutral-to-toe
 		# rotation is ambiguous at inverted poses. Keep planted shoes unchanged.
 		if exercise in [0,2,3,4,7,10,11,12,13,14,15,16,17,18,19,20,21]:

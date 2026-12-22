@@ -1,5 +1,6 @@
 extends "res://athlete_modules/athlete_rig.gd"
 ## Ground locomotion and contact history on the shared character rig.
+var ground_motion := preload("res://locomotion/ground_motion.gd").new()
 
 # A uniform root transform preserves the skinned mesh and bone proportions.
 # Apparatus targets compensate for fixed world dimensions.
@@ -470,7 +471,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		# Do not release a loaded foot midway through braking. Previously
 		# both soles slid with the body below 28% of walking speed.
 		var keep_contact: bool=amount>0.28 or planted[n] or gait_accel < -0.3
-		if support_phase and speed>=0.08 and keep_contact and gait_restart>=1.0 and is_inside_tree():
+		if not ground_motion.airborne and support_phase and speed>=0.08 and keep_contact and gait_restart>=1.0 and is_inside_tree():
 			if not planted[n]:
 				# Keep touchdown continuous with the last airborne sample.
 				# Limit the correction to avoid pulling the leg out of reach.
@@ -690,6 +691,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hand_axes.append(axis)
 	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"direction":gait_direction,"backward":backward_weight,"strafe":side_weight,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40+idle*idle_gaze(idle_clock,walk_identity),-0.26,0.26),"turn_bank":gait_turn_bank}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
+	ground_motion.apply_targets(self,target,stature_scale)
 	var ex: int = -1
 	var contact: float = 0.0
 	if not return_source.is_empty():

@@ -100,7 +100,7 @@ static func floor_training_safe(g: State, origin: Vector3) -> bool:
 	return true
 
 static func start_floor(g: State) -> void:
-	if g.watch_id>=0 or g.npc_crowd.duel_active():
+	if g.athlete.ground_motion.airborne or g.watch_id>=0 or g.npc_crowd.duel_active():
 		return
 	if g.wardrobe_open or g.record_book.visible or g.death_time > 0.0 or g.slip_time > 0.0:
 		return
@@ -124,6 +124,7 @@ static func start_floor(g: State) -> void:
 	g.mount_here()
 
 static func mount_here(g: State) -> void:
+	g.athlete.ground_motion.reset(Input.is_physical_key_pressed(KEY_SPACE))
 	g.resting = false
 	g.preview_stage = -1
 	g.mounted = true
@@ -139,7 +140,7 @@ static func mount_here(g: State) -> void:
 	g.net_walk_speed = 0.0
 	g.walk_motion_direction=Vector3.FORWARD
 	g.walk_gait_direction=Vector2(0.0,-1.0)
-	g.athlete.rotation = Vector3.ZERO
+	g.athlete.ground_motion.mount_from_yaw=g.athlete.rotation.y
 	g.reset_set()
 	if g.exercise==23 and g.athlete.has_method("set_scott_stack"):g.athlete.call("set_scott_stack",g.scott_stack)
 	if g.exercise==6:
@@ -150,7 +151,7 @@ static func mount_here(g: State) -> void:
 	g.message = "Пробел — начать подход; затем отпусти для приседания." if g.exercise==State.Balance.SQUAT else "Занимаешь исходное положение."
 
 static func toggle_mount(g: State) -> void:
-	if g.watch_id>=0 or g.dismounting:
+	if g.athlete.ground_motion.airborne or g.watch_id>=0 or g.dismounting:
 		return
 	if not g.mounted and str(g.npc_crowd.duel.get("phase","")) in ["npc","exit"]:
 		g.message="Сначала заверши попытку соперника."
@@ -237,6 +238,7 @@ static func dismount_step(g: State, dt: float) -> void:
 	g.yard.target=g.athlete.position+Vector3(0,1.10 if g.exercise==State.Balance.SQUAT else (0.95 if g.exercise in [1,6,14,15,16] else 1.65),0)
 	if progress>=1.0:
 		g.athlete.position=g.dismount_to
+		g.athlete.ground_motion.reset(Input.is_physical_key_pressed(KEY_SPACE))
 		g.athlete.rotation=Vector3.ZERO
 		g.mounted=false
 		g.dismounting=false
@@ -353,6 +355,9 @@ static func walk_static_blocked(g: State, candidate: Vector3) -> bool:
 static func walk_blocked(g: State, candidate: Vector3) -> bool:
 	if g.walk_static_blocked(candidate):
 		return true
+	# A player may climb a riser, but not enter the deck through a tall side.
+	if is_instance_valid(g.athlete) and g.yard.park.footing.height_at(candidate)>maxf(g.athlete.position.y,g.yard.park.footing.height_at(g.athlete.position))+preload("res://locomotion/ground_motion.gd").MAX_STEP:
+		return true
 	# Use the same rendered positions, vertical gates and contact radii.
 	# Compute the current distance only for a candidate inside contact range.
 	var origin: Vector3=g.athlete.position if is_instance_valid(g.athlete) else candidate
@@ -411,119 +416,5 @@ static func recover_locker_overlap(g: State) -> void:
 		g.walk_motion_direction=Vector3.FORWARD.rotated(Vector3.UP,g.athlete.rotation.y)
 		g.walk_gait_direction=Vector2(0.0,-1.0)
 
-static func walk_step(g: State, dt: float) -> void:
-	g.recover_locker_overlap()
-	var recoil_delta:=Vector3.ZERO
-	if g.athlete.motion_mode==-1:
-		recoil_delta=g.collision_recoil_velocity*dt
-		g.collision_recoil_velocity=g.collision_recoil_velocity.move_toward(Vector3.ZERO,dt*3.2)
-	else:
-		g.collision_recoil_velocity=Vector3.ZERO
-	# Input axes use forward = -Y and retreat = +Y.
-	var local := Vector2.ZERO
-	local.x=float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A))
-	local.y=float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W))
-	local=local.limit_length(1.0)
-	var speed: float=g.net_walk_speed
-	if g.athlete.motion_mode!=-1:
-		g.walk_angular_velocity=0.0
-	var target_speed: float=0.0
-	var intended_turn: float=0.0
-	var target_direction: Vector3=g.walk_motion_direction
-	if local.length_squared()>0.0001:
-		g.resting=false
-		var move_intent: Dictionary=State.LocomotionSteering.intent(local,g.yard.rendered_yaw,g.athlete.rotation.y)
-		var rotate_to_direction: bool=bool(move_intent.rotate)
-		var sprinting: bool=Input.is_physical_key_pressed(KEY_SHIFT)
-		var desired: float=State.Athlete.RUN_SPEED if sprinting else State.Athlete.WALK_SPEED
-		# Backpedalling and lateral movement are controlled, not full-speed
-		# sprinting. Diagonals are normalized before the speed is applied.
-		var backward_amount: float=clampf(local.y,0.0,1.0)
-		var lateral_amount: float=absf(local.x)
-		var directional_slowdown: float=maxf(backward_amount*(0.32 if sprinting else 0.34),lateral_amount*(0.24 if sprinting else 0.28))
-		desired*=1.0-directional_slowdown
-		if rotate_to_direction:
-			var heading: float=float(move_intent.heading)
-			intended_turn=wrapf(heading-g.athlete.rotation.y,-PI,PI)
-			if speed<0.01:
-				g.walk_angular_velocity=0.0
-			var steering: Dictionary=State.LocomotionSteering.step(g.athlete.rotation.y,g.walk_angular_velocity,heading,speed,desired,dt)
-			g.athlete.rotation.y=float(steering.yaw)
-			g.walk_angular_velocity=float(steering.angular)
-			target_speed=float(steering.speed)
-			# Forward locomotion follows the body as it turns, never the
-			# unachieved camera heading.
-			target_direction=Vector3.FORWARD.rotated(Vector3.UP,g.athlete.rotation.y)
-		else:
-			g.walk_angular_velocity=State.LocomotionSteering.release(g.walk_angular_velocity,dt)
-			g.athlete.rotation.y+=g.walk_angular_velocity*dt
-			target_speed=desired
-			target_direction=move_intent.world
-	else:
-		g.walk_angular_velocity=State.LocomotionSteering.release(g.walk_angular_velocity,dt)
-		g.athlete.rotation.y+=g.walk_angular_velocity*dt
-	# A full reversal brakes before changing travel direction. Side changes
-	# blend velocity smoothly, so collision recovery never snaps through props.
-	if State.LocomotionSteering.reversing(g.walk_motion_direction,target_direction,speed):
-		speed=move_toward(speed,0.0,4.05*dt)
-		if speed<=0.08:
-			g.walk_motion_direction=target_direction.normalized()
-	else:
-		if target_speed>0.08:
-			g.walk_motion_direction=State.LocomotionSteering.blend_direction(g.walk_motion_direction,target_direction,speed,dt)
-		speed=State.Athlete.locomotion_speed(speed,target_speed,dt)
-	var displacement:=g.walk_motion_direction*speed*dt
-	var base_candidate:=g.athlete.position
-	if g.try_npc_collision(displacement,dt):
-		speed=0.0
-	else:
-		base_candidate=State.MovementGuard.move(g.athlete.position,displacement,g.walk_blocked,g.yard.park.constrain)
-		var base_delta:=base_candidate-g.athlete.position
-		speed=base_delta.length()/maxf(dt,0.00001)
-	var recoil_candidate:=State.MovementGuard.move(base_candidate,recoil_delta,g.walk_blocked,g.yard.park.constrain)
-	var actual_delta:=recoil_candidate-g.athlete.position
-	var recoil_actual:=recoil_candidate-base_candidate
-	g.athlete.position=recoil_candidate
-	if actual_delta.length_squared()>0.000001:
-		g.walk_motion_direction=actual_delta.normalized()
-	var recoil_speed:=recoil_actual.length()/maxf(dt,0.00001)
-	var visual_speed:=maxf(speed,recoil_speed*0.55)
-	if visual_speed>0.04:
-		# Project onto the athlete's local axes. Positive 3D yaw rotates
-		# clockwise on X/Z, the opposite of a positive Vector2 angle.
-		var local_motion:=g.walk_motion_direction.rotated(Vector3.UP,-g.athlete.rotation.y)
-		g.walk_gait_direction=Vector2(local_motion.x,local_motion.z).normalized()
-		if g.walk_gait_direction.length_squared()<0.0001:
-			g.walk_gait_direction=Vector2(0.0,-1.0)
-	else:
-		g.walk_gait_direction=Vector2(0.0,-1.0)
-	g.athlete.set_gait_direction(g.walk_gait_direction)
-	g.net_walk_speed=speed
-	if speed>0.0:
-		g.preview_stage=-1
-	var display_growth: Array = g.growth
-	if g.preview_stage >= 0:
-		var value: float = float(State.PREVIEW_STAGES[g.preview_stage])
-		display_growth = [value,value,value,value,value,value]
-	var display_physique: Dictionary=g.physique
-	if g.preview_stage>=0:
-		display_physique=State.Physique.clean({"tone":g.physique.tone,"fat":g.physique.fat},display_growth)
-	g.athlete.anatomical_model.set_physique(display_physique,display_growth)
-	g.athlete.set_gait_intent(intended_turn)
-	g.athlete.walk(dt, visual_speed, display_growth)
-	g.courtyard_audio.walk_pose(g.athlete,visual_speed,g.yard.park)
-	g.courtyard_audio.exert(dt, g.athlete.position + Vector3(0,1.55,0), visual_speed>State.Athlete.WALK_SPEED+0.2, maxf(g.max_fatigue(),30.0 if visual_speed>State.Athlete.WALK_SPEED+0.2 else 0.0))
-	g.courtyard_audio.loaded_bar(dt,g.athlete.position,0.0,false)
-	g.yard.target = g.athlete.position + Vector3(0, 1.14, 0)
-	g.scale_active = g.athlete.position.distance_to(g.yard.scale_position) < 0.28
-	var near := State.Stations.nearest(g.athlete.position)
-	# Reuse one availability decision for the prompt and the mouse shortcut.
-	# toggle_mount still checks live reservations again at input time.
-	g.station_open_for_training = near >= 0 and not g.all_occupied_stations().has(near)
-	if g.resting:
-		g.message = "Восстанавливаешься… Движение или E отменят отдых."
-	elif g.toast_time > 0.0:
-		g.toast_time = maxf(0.0, g.toast_time - dt)
-		g.message = g.toast
-	else:
-		g.message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (State.PREVIEW_MASS[g.preview_stage])) if g.preview_stage >= 0 else ("E — шкафчик / причёски" if g.locker_near() else ("Весы · твои показатели" if g.scale_active else (g.nearby_station_hint(near, g.station_open_for_training) if near >= 0 else "W/S — вперёд и назад  ·  A/D — вбок  ·  Shift — бег  ·  F2 — осмотр")))
+static func walk_step(g: State,dt: float) -> void:
+	preload("res://locomotion/player_controller.gd").walk_step(g,dt)

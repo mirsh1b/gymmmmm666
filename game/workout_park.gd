@@ -7,6 +7,7 @@ const MIN_X = District.MIN_X
 const MAX_X = District.MAX_X
 const MIN_Z = District.MIN_Z
 const MAX_Z = District.MAX_Z
+var footing = preload("res://locomotion/footing.gd").new()
 var obstacles: Array[Rect2] = []
 const OBSTACLE_CELL=4.0
 const RENDER_CHUNK=16.0
@@ -35,9 +36,11 @@ var current_quality := 2
 var current_weather := 0
 
 func _ready() -> void:
+	add_to_group("dvor_walkable_surface")
 	rng.seed = 192703
 	District.build(self)
 	build_floor_mats()
+	footing.add_mobility_steps(self)
 	flush_batches()
 
 func build_floor_mats() -> void:
@@ -45,6 +48,7 @@ func build_floor_mats() -> void:
 	for point in Stations.FLOOR_POINTS:
 		var pos: Vector3=point+Stations.FLOOR_MAT_OFFSET
 		var dimensions: Vector2=Stations.FLOOR_MAT_SIZE
+		footing.register_top(pos+Vector3(0,0.041,0),Vector3(dimensions.x,0.014,dimensions.y))
 		box(pos+Vector3(0,0.041,0),Vector3(dimensions.x,0.014,dimensions.y),Color("#25292b"))
 		for x in [-1.0,1.0]:
 			box(pos+Vector3(float(x)*(dimensions.x*0.5-0.04),0.052,0),Vector3(0.035,0.008,dimensions.y-0.08),Color("#9a8566"))
@@ -158,10 +162,12 @@ func box(p: Vector3,size: Vector3,color: Color,angle: float = 0.0,layer: int = 0
 
 func surface_box(p: Vector3,size: Vector3,color: Color,layer: int=2) -> void:
 	shape("ground",p,size,color,0.0,layer)
+	footing.register_top(p,size)
 	paving_bounds.append(Rect2(Vector2(p.x,p.z)-Vector2(size.x,size.z)*0.5,Vector2(size.x,size.z)))
 
 func road(p: Vector3,size: Vector3,color: Color) -> void:
 	shape("asphalt",p,size,color,0.0,2)
+	footing.register_top(p,size)
 	road_bounds.append(Rect2(Vector2(p.x,p.z)-Vector2(size.x,size.z)*0.5,Vector2(size.x,size.z)))
 
 func surface_at(point: Vector3) -> String:
@@ -213,6 +219,7 @@ func campus_path(a:Vector2,b:Vector2,width:float) -> void:
 	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.position=Vector3(center.x,0.003+paths.size()*0.00015,center.y)
 	node.rotation.y=angle
+	footing.register_top(node.position,mesh.size,angle)
 	add_child(node)
 	paths.append(node)
 	path_local.append(node.transform.affine_inverse())

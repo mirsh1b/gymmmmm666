@@ -570,6 +570,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if mix>=1.0:
 			switch_source.clear()
 			target=destination
+	ground_motion.pin_apparatus_floor(self,target,render_ex,render_contact)
 	draw_targets(target,muscles,render_ex,render_grip,render_contact)
 	hip = target["hip"]
 	shoulder = target["shoulder"]
@@ -739,6 +740,7 @@ func pose_squat(height: float,mass: float,muscles: Array,mount: float,dt: float,
 			var grip_blend: float=smoothstep(0.12,SQUAT_BAR_CONTACT,contact)
 			for i in range(2):
 				target.hands[i]=Vector3(mount_source.hands[i]).lerp(Vector3(grip_target[i]),grip_blend)
+	ground_motion.pin_apparatus_floor(self,target,Balance.SQUAT,contact)
 	draw_targets(target,muscles,Balance.SQUAT,0,contact)
 	var center: Vector3=(Vector3(target.hands[0])+Vector3(target.hands[1]))*0.5
 	show_weights(Balance.SQUAT if contact>=SQUAT_BAR_CONTACT else -1,mass,Vector3(target.hip),center,failed)

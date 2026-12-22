@@ -408,7 +408,7 @@ func _physics_process(delta: float) -> void:
 			athlete.airborne_pose(p, growth,exercise==8)
 		else:
 			if not (exercise == 7 and trick_phase == 2):
-				athlete.rotation = Vector3.ZERO
+				athlete.rotation = Vector3(0,lerp_angle(athlete.ground_motion.mount_from_yaw,0.0,approach),0)
 			var pose_ex := 0 if exercise in [7,8,9] else exercise
 			var pose_height := height * 0.40 if exercise in [7,8] else (0.0 if exercise == 9 else height)
 			athlete.set_muscle_power(explosive_power)

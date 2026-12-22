@@ -156,6 +156,8 @@ func _ready() -> void:
 	var second_court := box_at(Vector3(2, 0.009, -12.5), Vector3(22.0, 0.04, 15.0), Color("#303337"))
 	park = WorkoutPark.new()
 	add_child(park)
+	for deck in [court,second_court]:
+		park.footing.register_top(deck.position,(deck.mesh as BoxMesh).size,deck.rotation.y)
 	build_scale()
 	build_locker()
 	camera = Camera3D.new()
