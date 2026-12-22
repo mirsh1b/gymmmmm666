@@ -180,6 +180,7 @@ void vertex() {
 		bounded=mix(bounded,broad_volume+soft,outer_flank*developed_core);
 		VERTEX+=NORMAL*bounded*exposed*COLOR.a;
 	}
+	VERTEX+=facial_motion(rest_point,NORMAL)*COLOR.a;
 	float beard=beard_mask(rest_point);
 	float length_hair=beard_style==9?0.015:(beard_style==5?0.008:(beard_style==4?0.004:(beard_style==1?0.0007:0.0025)));
 	VERTEX+=NORMAL*beard*beard*length_hair*COLOR.a;

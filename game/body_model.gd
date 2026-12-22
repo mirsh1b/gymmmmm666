@@ -46,6 +46,7 @@ func _ready() -> void:
 	head_accessories = HeadAccessories.new()
 	head_accessories.hairstyle = hairstyle
 	add_child(head_accessories)
+	head_accessories.bind_performance(get_parent(),skin_mat)
 	cosmetic_head = CosmeticHead.new()
 	head_accessories.add_child(cosmetic_head)
 	loaded = true
@@ -176,6 +177,8 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	if not material_slots.is_empty():
 		var mat: ShaderMaterial=material_slots[0]
 		mat.set_shader_parameter("skin_filter",Physique.TONES[int(physique.tone)])
+		if is_instance_valid(head_accessories):
+			head_accessories.set_complexion(Physique.TONES[int(physique.tone)])
 		# Use the actual cleaned appearance; a freshly connected guest and the
 		# owner now see the same saved fat and independently trained abdomen.
 		mat.set_shader_parameter("body_fat",float(physique.fat))

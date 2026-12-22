@@ -147,6 +147,16 @@ static func process_sport_match_reward(g: State) -> void:
 	var duel: Dictionary=g.npc_crowd.duel
 	var phase: String=str(duel.get("phase",""))
 	if phase=="done":
+		# A draw or shared session is not a win/loss. Result faces are local
+		# visual events only; scores, persistence, wallet and packets are unchanged.
+		var player_score:=float(duel.get("player_score",0.0))
+		var npc_score:=float(duel.get("npc_score",0.0))
+		if not bool(duel.get("shared",false)) and not is_equal_approx(player_score,npc_score):
+			var won:=player_score>npc_score
+			show_match_face(g.athlete,won)
+			var id:=int(duel.get("id",-1))
+			if id>=0 and id<g.npc_crowd.actors.size() and is_instance_valid(g.npc_crowd.actors[id]):
+				show_match_face(g.npc_crowd.actors[id].actor,not won)
 		# Casual 1×1 retains its score and progression, never mints cash.
 		g.duel_reward_pending=false
 		g.duel_reward_key=""
@@ -154,6 +164,13 @@ static func process_sport_match_reward(g: State) -> void:
 	elif phase=="cancelled" or duel.is_empty():
 		g.duel_reward_pending=false
 		g.duel_reward_key=""
+
+static func show_match_face(actor, won: bool) -> void:
+	if not is_instance_valid(actor) or not is_instance_valid(actor.anatomical_model):
+		return
+	var face=actor.anatomical_model.head_accessories
+	if is_instance_valid(face):
+		face.react_to_result(won)
 
 static func update_economy_events(g: State) -> void:
 	g.process_sport_match_reward()
