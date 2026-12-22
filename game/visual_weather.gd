@@ -1,4 +1,5 @@
 extends "res://weather/precipitation.gd"
+const LightingCycle = preload("res://world/lighting_cycle.gd")
 const Surface = preload("res://weather_surface.gdshader")
 const PC=preload("res://pc_desktop.gd")
 const SkyShader = preload("res://yard_sky.gdshader")
@@ -37,6 +38,9 @@ var selected_lamps: Dictionary={}
 var shadowed_lamps: Dictionary={}
 var sky_parameters: Dictionary={}
 const LIGHT_BUDGET: int = 8
+# Emissive fixtures still show across the district. Limit the real lights/shadows nearby.
+const NATIVE_LAMP_BUDGET := [8,8,12,16]
+const NATIVE_SHADOW_LAMP_BUDGET := [0,0,2,6]
 var mode := 0
 var quality := 2
 var skin_detail := 2
@@ -97,6 +101,9 @@ func register_surface(node: MeshInstance3D, color: Color, pavement: float, surfa
 	mat.set_shader_parameter("dry_color", color)
 	mat.set_shader_parameter("pavement", pavement)
 	mat.set_shader_parameter("surface_kind",surface_kind)
+	if is_instance_valid(node.mesh):
+		var span:Vector3=node.mesh.get_aabb().size*node.scale.abs()
+		mat.set_shader_parameter("pavement_size",Vector2(span.x,span.z))
 	node.material_override = mat
 	surfaces.append(mat)
 
@@ -301,14 +308,16 @@ func refresh_lamps() -> void:
 			var candidates: Array[Dictionary]=[]
 			for lamp in night_lights:
 				var distance: float=lamp.position.distance_squared_to(lamp_focus)
-				if (native_advanced and quality==3) or distance<32.0*32.0:
+				var radius:float=46.0 if native_advanced and quality==3 else 32.0
+				if distance<radius*radius:
 					candidates.append({"lamp":lamp,"distance":distance})
 			candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
-			var budget: int=LIGHT_BUDGET if not native_advanced or quality<2 else (candidates.size() if quality==3 else 12)
+			var budget:int=int(NATIVE_LAMP_BUDGET[quality]) if native_advanced else LIGHT_BUDGET
 			for i in range(mini(budget,candidates.size())):
 				selected_lamps[candidates[i].lamp]=true
 			if native_advanced and shadow_quality>=2 and effects_quality>=2:
-				for i in range(mini(12 if quality==3 and shadow_quality==3 else (4 if shadow_quality==3 else 2),candidates.size())):
+				var casters:int=mini(int(NATIVE_SHADOW_LAMP_BUDGET[quality]),6 if shadow_quality==3 else 2)
+				for i in range(mini(casters,candidates.size())):
 					shadowed_lamps[candidates[i].lamp]=true
 	var lamp_energy: float=(1.0-daylight)*(2.1 if native_advanced and effects_quality>=2 else 1.65)
 	for lamp in night_lights:
@@ -358,17 +367,19 @@ func apply_lighting() -> void:
 		fill = 0.68
 		cloud_cover = 0.72
 		cloud_color = Color("#e2e8ef")
-	var elevation: float=sin((hour-6.0)*TAU/24.0)
-	daylight=smoothstep(-0.15,0.32,elevation)
-	var twilight: float=(1.0-smoothstep(0.10,0.42,absf(elevation)))*smoothstep(-0.25,-0.02,elevation)
+	var elevation: Dictionary=LightingCycle.sample(hour)
+	daylight=elevation.daylight
+	var twilight: float=elevation.low_sun
 	sky_top=Color("#101b39").lerp(sky_top,daylight).lerp(Color("#55658d"),twilight*0.52)
-	horizon=Color("#28354c").lerp(horizon,daylight).lerp(Color("#e79c72"),twilight*(0.78 if mode==0 else 0.32))
+	horizon=Color("#28354c").lerp(horizon,daylight).lerp(elevation.horizon_edge,twilight*(0.78 if mode==0 else 0.32))
 	ambient=Color("#8baddb").lerp(ambient,daylight)
-	light_color=Color("#a8bce9").lerp(light_color,daylight).lerp(Color("#ffb16d"),twilight*0.80)
+	light_color=Color("#a8bce9").lerp(light_color,daylight).lerp(elevation.edge_light,twilight*0.80)
+	var morning_warmth:float=float(elevation.morning_warmth)*(.26 if mode==0 else .10)
+	light_color=light_color.lerp(Color("#ffcd9c"),morning_warmth)
 	energy=lerpf(0.12,energy,daylight)+0.30*twilight
 	fill=lerpf(0.25,fill,daylight)
 	cloud_color=Color("#35435b").lerp(cloud_color,daylight).lerp(Color("#dc9c80"),twilight*0.50)
-	sun.rotation_degrees=Vector3(-maxf(8.0,absf(elevation)*57.0),wrapf((hour-12.0)*15.0-38.0,-180.0,180.0),0)
+	sun.rotation_degrees=Vector3(-float(elevation.altitude),float(elevation.heading),0.)
 	set_sky_parameter("night",1.0-daylight)
 	refresh_lamps()
 	set_sky_parameter("top_color",sky_top)
@@ -382,6 +393,8 @@ func apply_lighting() -> void:
 	environment.fog_enabled = true
 	environment.fog_light_color = horizon
 	environment.fog_density = 0.009 if mode == 0 else (0.023 if mode == 1 else 0.017)
+	# A slight clear-weather dawn haze; do not fight a weather override.
+	if mode==0: environment.fog_density+=.0018*float(elevation.mist)
 	environment.ambient_light_color = ambient
 	if native_advanced and effects_quality>=1:
 		# Retain a readable body silhouette at night. Sky radiance provides
@@ -463,16 +476,16 @@ func apply_desktop_effects(advanced: bool) -> void:
 	environment.volumetric_fog_length=64.0
 	environment.volumetric_fog_anisotropy=0.40
 	environment.glow_enabled=hdr
-	environment.glow_intensity=0.42
-	environment.glow_strength=0.72
+	environment.glow_intensity=0.25
+	environment.glow_strength=0.56
 	environment.glow_bloom=0.0
-	environment.glow_hdr_threshold=1.1
+	environment.glow_hdr_threshold=1.32
 	environment.tonemap_mode=Environment.TONE_MAPPER_ACES if hdr else Environment.TONE_MAPPER_LINEAR
-	environment.tonemap_exposure=1.12 if hdr else 1.0
+	environment.tonemap_exposure=1.05 if hdr else 1.0
 	environment.adjustment_enabled=hdr
-	environment.adjustment_brightness=1.02
-	environment.adjustment_contrast=1.035
-	environment.adjustment_saturation=1.04
+	environment.adjustment_brightness=1.0
+	environment.adjustment_contrast=1.015
+	environment.adjustment_saturation=1.0
 
 func follow(point: Vector3) -> void:
 	if lamp_focus.distance_squared_to(point)>4.0:
