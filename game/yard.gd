@@ -5,6 +5,7 @@ var desktop_landscape: DesktopLandscape
 var weather: VisualWeather
 const WorkoutPark = preload("res://workout_park.gd")
 var park: WorkoutPark
+const ShelterMap = preload("res://district_map.gd")
 const Stations = preload("res://station_layout.gd")
 var rack_bars: Array[Node3D] = []
 var specialty:=preload("res://campus_apparatus.gd").new()
@@ -98,16 +99,17 @@ func fixed_bar_fasteners(centers:Array[Vector3]) -> void:
 	batch.transform_format=MultiMesh.TRANSFORM_3D;batch.mesh=shape;batch.instance_count=centers.size()
 	var origin:=centers[0]
 	for i in centers.size():batch.set_instance_transform(i,Transform3D(Basis.IDENTITY,centers[i]-origin))
-	var group:=MultiMeshInstance3D.new();group.multimesh=batch;group.material_override=worn_metal(Color("#b5bcc0"),false)
+	var group:=MultiMeshInstance3D.new();group.multimesh=batch;group.material_override=worn_metal(Color("#b5bcc0"),false,ShelterMap.sheltered_at(origin))
 	add_child(group);group.position=origin
 
-func worn_metal(color: Color,grip: bool) -> ShaderMaterial:
-	var key: String=color.to_html()+str(grip)
+func worn_metal(color: Color,grip: bool,under_roof: bool=false) -> ShaderMaterial:
+	var key: String=color.to_html()+str(grip)+str(under_roof)
 	if not metal_materials.has(key):
 		var mat:=ShaderMaterial.new()
 		mat.shader=WornMetal
 		mat.set_shader_parameter("paint",color)
 		mat.set_shader_parameter("grip_surface",grip)
+		mat.set_shader_parameter("under_roof",under_roof)
 		metal_materials[key]=mat
 	return metal_materials[key]
 
@@ -119,7 +121,7 @@ func tube(a: Vector3, b: Vector3, radius: float, color: Color) -> void:
 	mesh.height = a.distance_to(b)
 	mesh.radial_segments = 40 if RenderingServer.get_current_rendering_method()=="forward_plus" else 20
 	node.mesh = mesh
-	node.material_override = worn_metal(color,radius>=0.03 and absf(a.y-b.y)<0.02)
+	node.material_override = worn_metal(color,radius>=0.03 and absf(a.y-b.y)<0.02,ShelterMap.sheltered_at((a+b)*.5))
 	add_child(node)
 	node.position = (a + b) * 0.5
 	var direction := (b - a).normalized()

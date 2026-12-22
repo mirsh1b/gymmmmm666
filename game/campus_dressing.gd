@@ -159,7 +159,7 @@ static func arrivals(p)->void:
 	# Compact municipal bins, located alongside planted beds rather than the path.
 	for pair in [[Vector3(-15.9,0,24.0),GREEN],[Vector3(-16.55,0,24),Color("#4a6772")],[Vector3(21.3,0,-1.7),INK]]:
 		var q:Vector3=pair[0];var tone:Color=pair[1]
-		p.box(q+Vector3(0,.46,0),Vector3(.52,.84,.50),tone)
+		p.shape("polymer",q+Vector3(0,.46,0),Vector3(.52,.84,.50),tone)
 		p.box(q+Vector3(0,.89,0),Vector3(.56,.075,.54),ZINC)
 		p.box(q+Vector3(0,.72,.253),Vector3(.33,.10,.025),INK)
 		p.obstacle(q,Vector2(.54,.54))
