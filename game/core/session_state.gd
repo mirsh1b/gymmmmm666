@@ -27,6 +27,8 @@ var nutrition:=SportNutrition.new()
 const MeetController=preload("res://sport_meet_controller.gd")
 const MeetPanel=preload("res://competition_panel.gd")
 var sport_meet:=MeetController.new()
+var sport_quests:=preload("res://career/sport_quests.gd").new()
+var quest_runtime:=preload("res://career/quest_runtime.gd").new()
 var competition_panel:MeetPanel
 var meet_career_key:String="career:%d:%d"%[int(Time.get_unix_time_from_system()*1000),Time.get_ticks_usec()]
 var earned_visual_grip:=0.0

@@ -318,7 +318,8 @@ static func make_record_chime(_g: State) -> AudioStreamWAV:
 	return stream
 
 static func finish_set(g: State) -> void:
-	if g.sport_meet.locked():g.sport_meet.finish(g.station_id,g.exercise,g.mass,g.grip,g.reps if g.active else 0)
+	var official_attempt:=g.sport_meet.locked()
+	if official_attempt:g.sport_meet.finish(g.station_id,g.exercise,g.mass,g.grip,g.reps if g.active else 0)
 	if is_instance_valid(g.npc_crowd):
 		g.npc_crowd.submit_duel_player(g.exercise,g.mass,g.grip,g.reps,g.best_hold)
 	if g.active:
@@ -353,6 +354,7 @@ static func finish_set(g: State) -> void:
 			g.load_label.text = "Последний подход · лимит: " + limiting
 		g.message = "Подход завершён. Прогресс сохранён." if g.reps > 0 or g.best_hold >= 2.0 else "Нет чистых повторов / удержания 2 с — только усталость."
 		if g.set_record_before>=0.0:g.economy.award_achievements(g.records)
+		g.sport_quests.set_completed(g.exercise,g.mass,g.reps,g.best_hold,g.set_quality_units,g.set_record_before,g.set_record_after,official_attempt,g.economy,g.exercise==9 or g.exercise in State.Balance.STATICS or (g.has_method("timed_technique") and g.call("timed_technique")))
 		g.capture_progress(g.set_record_before>=0.0)
 	g.reset_set()
 	g.save_game()

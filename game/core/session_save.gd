@@ -63,10 +63,12 @@ static func save_game(g: State) -> bool:
 	var snapshot := {"meet_career_key":g.meet_career_key,"sport_meet":g.sport_meet.meet.snapshot(),"nutrition":g.nutrition.status(),"yard_population":g.saved_population,"nickname":g.nickname,"physique":g.physique,"height_cm":g.height_cm,"strength": g.strength, "endurance": g.endurance, "fatigue": g.fatigue, "records": g.records, "record_details": g.record_details, "progress_history": g.progress_history, "record_history": g.record_history, "mastered": g.mastered, "mastery": g.mastery, "mastery_work_seconds": g.mastery_work_seconds, "training": g.total_training, "growth": g.growth, "bench_weight": g.bench_weight, "squat_weight": g.squat_weight, "bench_plates": g.bench_stack,"scott_stack":g.scott_stack,"dumbbells":g.bell_loads,"ring_weight":g.ring_weight, "version": 11, "hairstyle": g.hairstyle, "outfit": g.outfit, "walk_style":g.walk_style_id,"run_style":g.run_style_id, "recent_dose": g.recent_dose, "recent_grip": g.recent_grip, "recent_power": g.recent_power, "deaths": g.deaths, "grip_strength": g.grip_strength, "grip_endurance": g.grip_endurance, "grip_fatigue": g.grip_fatigue, "explosive_power": g.explosive_power, "power_fatigue": g.power_fatigue, "economy":g.economy.snapshot()}
 	if not is_instance_valid(g.online_connection) and is_instance_valid(g.yard):
 		snapshot["yard_climate"]=g.yard.weather.climate.snapshot()
+	snapshot["sport_quests"]=g.sport_quests.snapshot()
 	var err := g.save_store.write_slot(g.slot_index, snapshot)
 	if err != OK:
 		g.message = "Ошибка сохранения: " + error_string(err)
 		return false
+	g.sport_quests.dirty=false
 	g.autosave_clock=0.0
 	return true
 
@@ -164,6 +166,8 @@ static func load_game(g: State) -> void:
 			if str(key).begins_with("0:") and str(key).split(":").size() == 2 and not g.records.has(str(key) + ":0"):
 				g.records[str(key) + ":0"] = g.records[key]
 	g.economy.restore(data.get("economy",null),g.records,g.outfit,g.total_training)
+	g.sport_quests.restore(data.get("sport_quests"),g.records,g.economy)
+	g.quest_runtime.clear()
 	g.physique=State.Physique.clean(data.get("physique",{}),g.growth)
 
 static func leave_to_menu(g: State) -> void:

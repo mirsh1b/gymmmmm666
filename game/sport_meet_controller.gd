@@ -38,7 +38,9 @@ func enrollment(tier:int)->bool:
 		if not used.has(sid):st=int(sid);break
 	if st<0:return false
 	if not meet.enroll(tier,game.records,st):return false
+	game.sport_quests.enrolled(meet.id(),game.economy)
 	if not game.save_game():
+		game.sport_quests.prepared_entry=""
 		meet.registered=-1;meet.station=-1;return false
 	start_heat()
 	return true
@@ -79,11 +81,14 @@ func tick(dt:float)->void:
 		if meet.field.is_empty() and relay_retry<=0:
 			relay_retry=2.0;start_heat()
 		if meet.settle(game.economy,game.nickname):
+			game.sport_quests.meet_completed(meet.last,game.economy)
 			stop_heat(old_id);dirty=true;announce("Соревнования: место %d · приз %d ₽. Таблица у стойки."%[int(meet.last.place),int(meet.last.paid)])
 	# A live clean movement counts at the horn, without free repetitions for an unfinished phase.
 	if meet.registered>=0 and meet.entered and not meet.submitted and meet.local_time()+dt>=Meet.CYCLE and game.mounted and game.active:
 		meet.record_set(game.station_id,game.exercise,game.mass,game.grip,game.reps)
+	var needs_deadline_result:bool=meet.registered>=0 and not meet.finalized
 	if meet.advance(dt,game.economy,game.nickname):
+		if needs_deadline_result and int(meet.last.get("id",-1))==old_id:game.sport_quests.meet_completed(meet.last,game.economy)
 		stop_heat(old_id);dirty=true;announce("Открыта регистрация: %s. Стойка соревнований у восточной аллеи."%("зал" if meet.is_gym() else "воркаут"))
 	elif prev<Meet.REGISTRATION and meet.local_time()>=Meet.REGISTRATION and meet.registered>=0:
 		announce("Твой старт! %s · один чистый подход."%str(data().station_name))

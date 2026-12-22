@@ -122,6 +122,7 @@ func _process(delta: float) -> void:
 	if not session_ready or returning_to_menu:
 		return
 	sport_meet.tick(delta)
+	quest_runtime.tick(self,delta)
 	advance_autosave(delta)
 	var current_fatigue: float=max_fatigue()
 	athlete.set_gait_fatigue(current_fatigue/100.0)
@@ -696,6 +697,13 @@ func save_visual_preferences() -> void: Menus.save_visual_preferences(self)
 func yard_competitors() -> Array: return HudStatus.yard_competitors(self)
 func refresh_yard_board() -> void: HudStatus.refresh_yard_board(self)
 func journal_available() -> bool: return HudStatus.journal_available(self)
+func quest_contest_result(duel: Dictionary) -> void: sport_quests.cup_completed(duel,economy)
+
+func open_quest_board() -> void:
+	if not is_instance_valid(record_book) or not journal_available():return
+	open_journal(RecordBook.ACHIEVEMENTS)
+	record_book.toggle_sport_quests(true)
+
 func open_journal(page: int) -> void: HudStatus.open_journal(self, page)
 func toggle_record_book() -> void: HudStatus.toggle_record_book(self)
 func toggle_tree() -> void: HudStatus.toggle_tree(self)

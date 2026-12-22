@@ -246,6 +246,8 @@ static func request_npc_duel(g: State, id: int,ex: int,kg: float,shared: bool=fa
 		return
 	if not shared:
 		g.begin_sport_match_reward()
+	else:
+		g.quest_runtime.start_shared(id)
 	g.npc_dialogue.close_dialogue()
 	g.start_npc_watch(id)
 

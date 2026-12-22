@@ -1,6 +1,13 @@
 extends "res://journal/record_layout.gd"
 ## Public record-book entry point: navigation, filters and page rendering.
 
+var sport_quest_rows:Array=[]
+var sport_quests_open:=false
+
+func toggle_sport_quests(value:bool)->void:
+	sport_quests_open=value
+	select_page(ACHIEVEMENTS)
+
 func _ready() -> void:
 	build_layout(select_page, change_category, change_search, change_status, rebuild_loads, render_rows)
 
@@ -30,6 +37,8 @@ static func clean_history(raw: Variant, events: bool) -> Array:
 	return Data.clean_history(raw, events)
 
 func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samples: Array=[],events: Array=[],profile: Dictionary={},initial_page: int=OVERVIEW) -> void:
+	sport_quest_rows=profile.get("sport_quests",[]) if profile.get("sport_quests") is Array else []
+	sport_quests_open=false
 	history=clean_history(samples,false)
 	history_records=clean_history(events,true)
 	rows=record_rows(records)
@@ -80,6 +89,7 @@ func focus_search() -> void:
 func select_page(value: int) -> void:
 	var prior_page: int=page
 	page=clampi(value,OVERVIEW,RANKING)
+	if page!=ACHIEVEMENTS:sport_quests_open=false
 	jump_to_page.select(page)
 	if page==HISTORY and prior_page!=HISTORY:
 		filter.select(0)
@@ -129,13 +139,14 @@ func rebuild_loads(reset_scroll: bool=true) -> void:
 	var board: bool=page==RANKING
 	category.visible=page==ACHIEVEMENTS or (page==RECORDS and detail_ex<0)
 	search.visible=page==RECORDS and detail_ex<0
-	goal_status.visible=page==ACHIEVEMENTS
+	goal_status.visible=page==ACHIEVEMENTS and not sport_quests_open
+	if page==ACHIEVEMENTS and sport_quests_open:category.hide()
 	history_metric.visible=page==HISTORY
 	filter.visible=page==HISTORY and history_metric.selected in [0,6]
 	rank_exercise.visible=board
 	metric.hide()
 	load_filter.hide()
-	toolbar.visible=page!=OVERVIEW and not (page==RECORDS and detail_ex>=0)
+	toolbar.visible=page!=OVERVIEW and not (page==RECORDS and detail_ex>=0) and not (page==ACHIEVEMENTS and sport_quests_open)
 	if board:
 		load_options.clear()
 		load_filter.clear()
@@ -182,6 +193,7 @@ func render_overview() -> void:
 		goal_card(left,entry,false)
 	if upcoming.is_empty():
 		text_label(left,"Все доступные цели выполнены.",16,MUTED)
+	if not sport_quest_rows.is_empty():action(left,"Спортивные задания",toggle_sport_quests.bind(true))
 	action(left,"Все достижения",select_page.bind(ACHIEVEMENTS))
 	text_label(right,"Личные рекорды",22)
 	var count: int=0
@@ -337,6 +349,11 @@ func goal_card(parent: Node,entry: Dictionary,expandable: bool=true) -> void:
 		text_label(v,"Выполнено" if entry.done else ("Можно выполнить сейчас" if entry.ready else "Подготовка рекомендуется, но не обязательна"),13,MUTED)
 
 func render_achievements() -> void:
+	if not sport_quest_rows.is_empty():
+		if sport_quests_open:
+			preload("res://career/quest_board_ui.gd").draw(self)
+			return
+		action(list,"Спортивные задания",toggle_sport_quests.bind(true))
 	summary.text="%d из %d выполнено · цели засчитываются автоматически"%[completed_count,goals.size()]
 	var stats:=HBoxContainer.new()
 	list.add_child(stats)
