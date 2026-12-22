@@ -331,7 +331,9 @@ func _physics_process(delta: float) -> void:
 	last_e = e
 	if wardrobe_open or (is_instance_valid(campus_shop) and campus_shop.visible):
 		return
-	var effort := Input.is_physical_key_pressed(KEY_SPACE) or effort_touch
+	var editing_plan := is_instance_valid(set_plan_panel) and set_plan_panel.editing_options()
+	var raw_effort := (not editing_plan and Input.is_physical_key_pressed(KEY_SPACE)) or effort_touch
+	var effort := set_plan.effort(raw_effort)
 	# A held key/button from mounting or ending the last hang is not a new start.
 	if hang_wait_release:
 		hang_wait_release = effort
@@ -398,6 +400,11 @@ func _physics_process(delta: float) -> void:
 					courtyard_audio.play_at("grip", athlete.position + Vector3(0,2.4,0), -9.0)
 			elif failed:
 				height = move_toward(height, 0.0, delta * (3.4 if exercise == 6 else 1.4))
+		if set_plan.should_stop(self):
+			var achieved:=hold_time
+			finish_set()
+			message="Цель удержания выполнена · %.1f с. Подход завершён." % achieved
+			refresh_hud()
 		if death_time > 0.0 or slip_time > 0.0:
 			return
 		if exercise in [7,8] and trick_phase == 1:
@@ -611,8 +618,15 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+# Num +/- use the same validated, visible buttons as the station preparation UI.
+func _unhandled_key_input(event:InputEvent) -> void:
+	if not session_ready or returning_to_menu or not event is InputEventKey or not event.pressed or event.echo:return
+	var dir:=1 if event.keycode==KEY_KP_ADD else (-1 if event.keycode==KEY_KP_SUBTRACT else 0)
+	if dir!=0 and not (is_instance_valid(set_plan_panel) and set_plan_panel.editing_options()) and SetPlanPanel.adjust_load(self,dir):get_viewport().set_input_as_handled()
+
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		if set_plan!=null:set_plan.reset(Input.is_physical_key_pressed(KEY_SPACE))
 		effort_touch=false
 		control_touch=false
 		net_walk_speed=0.0

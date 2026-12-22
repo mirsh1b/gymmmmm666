@@ -33,7 +33,7 @@ static func squat_step(g: State, dt: float,effort: bool,tap: bool) -> void:
 		g.sway*=0.35
 	if not effort:
 		if g.height>0.0:
-			g.velocity=move_toward(g.velocity,-0.65,dt*2.7)
+			g.velocity=move_toward(g.velocity,g.set_plan.limit_speed(-0.65,g.exercise),dt*2.7)
 			g.height=maxf(0.0,g.height+g.velocity*dt)
 			g.consume(dt,w,0.40,true)
 		if g.height<=0.0:
@@ -49,7 +49,7 @@ static func squat_step(g: State, dt: float,effort: bool,tap: bool) -> void:
 		g.fail("Ноги не держат вес. Опусти штангу на страховку.")
 		return
 	var speed: float=clampf(State.WorkoutPerformance.concentric_speed(ratio,g.explosive_power,float(g.fatigue[5]),g.height,g.mass/200.0),0.18,1.05)
-	g.velocity=move_toward(g.velocity,speed,dt*2.8)
+	g.velocity=move_toward(g.velocity,g.set_plan.limit_speed(speed,g.exercise),dt*2.8)
 	g.height=minf(1.0,g.height+g.velocity*dt)
 	g.ascent_time+=dt
 	g.sway=clampf(g.sway+dt*maxf(0.04,1.05-ratio)*0.45,0.0,1.0)
@@ -178,7 +178,7 @@ static func dynamic_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 			speed*=State.Burst.drive(g.explosive_power,tired)
 		if ratio < 0.87:
 			speed *= maxf(0.35, 1.0 - g.height * 1.4)
-		g.velocity = move_toward(g.velocity, speed, dt * State.WorkoutPerformance.acceleration(g.explosive_power, tired) * (State.Burst.drive(g.explosive_power,tired) if g.burst_active else 1.0))
+		g.velocity = move_toward(g.velocity, g.set_plan.limit_speed(speed,g.exercise) if not g.burst_active else speed, dt * State.WorkoutPerformance.acceleration(g.explosive_power, tired) * (State.Burst.drive(g.explosive_power,tired) if g.burst_active else 1.0))
 		if g.burst_active:g.burst_peak_speed=maxf(g.burst_peak_speed,g.velocity)
 		g.height += g.velocity * dt
 		g.ascent_time += dt
@@ -219,7 +219,7 @@ static func dynamic_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 			g.message = "Верхняя точка. Плавно опускайся."
 	else:
 		if not g.reached_top:g.burst_active=false
-		g.velocity = move_toward(g.velocity, -0.75, dt * 2.8)
+		g.velocity = move_toward(g.velocity, g.set_plan.limit_speed(-0.75,g.exercise), dt * 2.8)
 		if corrected:
 			g.velocity = maxf(g.velocity, -0.52)
 		g.height = maxf(0.0, g.height + g.velocity * dt)

@@ -366,6 +366,7 @@ static func finish_set(g: State) -> void:
 	g.save_game()
 
 static func reset_set(g: State) -> void:
+	g.set_plan.reset(g.effort_touch or Input.is_physical_key_pressed(KEY_SPACE))
 	g.burst_active=false;g.burst_used=false;g.burst_height=1.0;g.burst_peak_speed=0.0
 	g.set_record_before=-1.0
 	g.set_record_after=0.0
