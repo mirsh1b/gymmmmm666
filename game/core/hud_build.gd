@@ -493,6 +493,7 @@ static func build_hud(g: State) -> void:
 	g.npc_dialogue=State.NPCDialogue.new()
 	root.add_child(g.npc_dialogue)
 	g.npc_dialogue.duel_requested.connect(g.request_npc_duel)
+	g.npc_dialogue.shared_requested.connect(g.request_npc_duel.bind(true))
 	g.npc_dialogue.dialogue_closed.connect(g.end_player_conversation)
 	for modal in [g.npc_dialogue,g.record_book,g.visual_settings,g.wardrobe_panel,g.pause_panel]:
 		modal.visibility_changed.connect(g.sync_hud_visibility)

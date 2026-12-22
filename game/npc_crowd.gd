@@ -9,6 +9,14 @@ const Presentation = preload("res://npc/presentation.gd")
 const Duels = preload("res://npc/duels.gd")
 const Tick = preload("res://npc/tick.gd")
 
+const ResidentEvents=preload("res://npc/resident_events.gd")
+signal resident_sport_event(id:int,kind:String,data:Dictionary)
+var sport_replica_seq: int=-1
+func resident_event_total(role:String,kind:String)->int:
+	return ResidentEvents.total(self,role,kind)
+func record_sport_event(id:int,kind:String,data:Dictionary={})->bool:
+	return ResidentEvents.collect(self,id,kind,data)
+
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Train = preload("res://npc_training.gd")
 const Meet=preload("res://meet_residents.gd")

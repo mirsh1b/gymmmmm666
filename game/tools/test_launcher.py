@@ -185,7 +185,7 @@ class SourceRevisionTests(unittest.TestCase):
     def test_revision_tracks_nested_gameplay_shaders_and_host_modules(self):
         previous = launch_pc.revision()
         for name in ("world/npc/brain.gd", "assets/body/skin.gdshaderinc",
-                     "online/host_protocol.py", "online/host_socket.py"):
+                     "online/host_protocol.py", "online/host_socket.py", "online/host_resident_sports.py"):
             with self.subTest(name=name):
                 self.write(name, b"initial\n")
                 current = launch_pc.revision()

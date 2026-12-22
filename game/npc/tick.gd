@@ -51,6 +51,7 @@ static func step(crowd: Crowd, dt: float, humans: Array) -> void:
 				crowd.owner_game.toast_time=3.0
 		var net = crowd.owner_game.online_connection
 		if not net.ready_online:
+			crowd.sport_replica_seq=-1
 			crowd.authority=false
 			crowd.guest_duel.clear()
 			crowd.duel_pending=0.0
@@ -74,11 +75,14 @@ static func step(crowd: Crowd, dt: float, humans: Array) -> void:
 			crowd.last_packet=net.npc_revision
 			var should_lead: bool = net.npc_owner==net.role and not net.npc_owner.is_empty()
 			if should_lead and (not crowd.authority or crowd.world_epoch!=net.npc_epoch):
+				crowd.sport_replica_seq=-1
 				crowd.world_epoch=net.npc_epoch
 				crowd.world_sequence=maxi(0,net.npc_sequence)
 				crowd.become_authority(net.npc_profiles,net.npc_checkpoint)
 			elif not should_lead:
+				if crowd.authority:crowd.sport_replica_seq=-1
 				crowd.authority=false
+				Crowd.ResidentEvents.replica(crowd,net.npc_checkpoint)
 				crowd.render_roster(net.npc_profiles,net.npc_states,net.npc_checkpoint,true,net.npc_sample_ms,net.npc_epoch,net.take_npc_poses())
 				if crowd.duel_pending<=0.0:
 					var state: Dictionary=net.npc_checkpoint[0].get("duel_state",{}) if net.npc_checkpoint.size()==Crowd.COUNT else {}

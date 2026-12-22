@@ -90,6 +90,9 @@ static func begin_plan(crowd: Crowd, i: int, humans: Array) -> void:
 		a.timer=2.0
 		return
 	var ex := Crowd.Social.planned_exercise(p)
+	var lesson:Variant=a.get("resident_lesson")
+	if lesson is Dictionary and float(lesson.get("left",0))>0.0 and Crowd.ResidentEvents.rookie(p,int(lesson.get("ex",-1))):
+		ex=int(lesson.ex)
 	var id := -1 if Crowd.Train.is_floor(ex) else crowd.pick_station(ex,i,humans)
 	# Push-ups are occasional planned work, never a fallback for full racks.
 	# The approach, work and exit reserve a physical mat, never every mat.
@@ -212,6 +215,7 @@ static func finish(crowd: Crowd, i: int) -> void:
 	a.challenge=false
 	if int(a.reps)>0 or float(a.hold)>=2.0:
 		p.sets=int(p.sets)+1
+		Crowd.ResidentEvents.finish_lesson(crowd,i,a,p)
 	var was_on_equipment:=str(a.phase) in ["mount","train","failed"]
 	a.exit_from=a.pos
 	a.exit_to=Crowd.Layout.center(int(a.station))+Vector3(0,0,1.25) if int(a.station)>=0 else a.pos
@@ -231,6 +235,9 @@ static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
 		var a: Dictionary = crowd.agents[i]
 		if bool(a.get("population_absent",false)):continue
 		var p: Dictionary = crowd.profiles[i]
+		if a.get("resident_lesson") is Dictionary:
+			a.resident_lesson.left=float(a.resident_lesson.get("left",0))-dt
+			if float(a.resident_lesson.left)<=0.0:a.erase("resident_lesson")
 		if float(a.get("collision_cooldown",0.0))>0.0:
 			a.collision_cooldown=maxf(0.0,float(a.collision_cooldown)-dt)
 		if float(a.get("collision_fall",-1.0))>=0.0:

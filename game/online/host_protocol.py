@@ -6,6 +6,7 @@ import zlib
 import json
 import math
 import re
+from host_resident_sports import marks as resident_marks, optional as resident_checkpoint
 
 PROTOCOL = 1
 WORLD_SYNC = 14
@@ -207,6 +208,8 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
     for i, p in enumerate(value):
         if not isinstance(p, dict) or not number(p.get("style"),0,4) or int(p["style"]) != p["style"] or (i < 5 and p["style"] != i) or not isinstance(p.get("name"), str) or not 1 <= len(p["name"]) <= 32:
             return False
+        if not resident_marks(p):
+            return False
         if "height_cm" in p and not valid_height(p["height_cm"]):
             return False
         for key in ("strength", "endurance", "growth", "fatigue", "recent"):
@@ -337,6 +340,8 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         return isinstance(v,list) and len(v)==3 and all(number(n,-100,100) for n in v)
     for a in value:
         if not isinstance(a,dict) or len(a)>100:
+            return False
+        if not resident_checkpoint(a):
             return False
         if any(key.startswith(("arena_", "gang_")) for key in a):
             return False
