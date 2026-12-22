@@ -1,6 +1,9 @@
 extends RefCounted
 # Small presentation-only transitions. Never delay closing a modal: gameplay
 # input and camera ownership return immediately, even during an opening tween.
+const SportCues=preload("res://audio/sport_cues.gd")
+static var taps:=preload("res://audio/variation_deck.gd").new()
+static var tap_rng:=RandomNumberGenerator.new()
 const OPEN_SECONDS=0.15
 const FONT_BASE_META="hud_base_font_size"
 const TWEEN_META="ui_open_tween"
@@ -91,6 +94,7 @@ static func prepare_feedback(menu: Control) -> void:
 	if not menu.has_meta(SOUND_META):
 		var player:=AudioStreamPlayer.new()
 		player.name="MenuClick"
+		player.bus=&"Interface"
 		player.stream=make_click()
 		player.volume_db=-28.0
 		menu.add_child(player)
@@ -122,20 +126,9 @@ static func play_click(menu: Control) -> void:
 		return
 	var player:=menu.get_meta(SOUND_META) as AudioStreamPlayer
 	if is_instance_valid(player):
+		var sounds:=SportCues.samples("ui_tap")
+		player.stream=sounds[taps.next("ui_tap",sounds.size(),tap_rng)]
 		player.play()
 
 static func make_click() -> AudioStreamWAV:
-	const RATE=22050
-	const COUNT=882
-	var pcm:=PackedByteArray()
-	pcm.resize(COUNT*2)
-	for i in range(COUNT):
-		var t: float=float(i)/float(RATE)
-		var envelope: float=minf(1.0,t/0.003)*pow(maxf(0.0,1.0-t/0.04),3.0)
-		var value: float=(0.7*sin(TAU*680.0*t)+0.3*sin(TAU*1020.0*t))*envelope
-		pcm.encode_s16(i*2,roundi(value*10000.0))
-	var stream:=AudioStreamWAV.new()
-	stream.format=AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate=RATE
-	stream.data=pcm
-	return stream
+	return SportCues.samples("ui_tap")[0]

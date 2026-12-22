@@ -4,6 +4,7 @@ const PC=preload("res://pc_desktop.gd")
 signal changed(values: Dictionary)
 var values: Dictionary={}
 var fields: Dictionary={}
+var mixes:=preload("res://audio/mix_controls.gd").new()
 var volume: HSlider
 var volume_caption: Label
 var note: Label
@@ -35,6 +36,7 @@ func _ready() -> void:
 	volume.custom_minimum_size=Vector2(240,40)
 	row.add_child(volume)
 	volume.value_changed.connect(func(value: float): change(int(value),"volume"))
+	mixes.build(bank,change)
 	note=Label.new()
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size",17)
@@ -81,6 +83,7 @@ func refresh() -> void:
 		(fields[key] as OptionButton).select(int(values[key]))
 	volume.set_value_no_signal(float(values.volume))
 	volume_caption.text="Общая громкость   %d%%" % int(values.volume)
+	mixes.refresh(values)
 	sync_resolution_control()
 	note.text=display_note()
 
@@ -110,6 +113,7 @@ func change(value: int,key: String) -> void:
 	PC.apply_values(values,key in ["window","resolution"])
 	var err:=PC.save_values(values)
 	volume_caption.text="Общая громкость   %d%%" % int(values.volume)
+	mixes.refresh(values)
 	sync_resolution_control()
 	note.text=display_note() if err==OK else "Применено, но файл настроек не записан."
 	changed.emit(values.duplicate())
