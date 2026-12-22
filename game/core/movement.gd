@@ -502,12 +502,13 @@ static func walk_step(g: State, dt: float) -> void:
 	if speed>0.0:
 		g.preview_stage=-1
 	var display_growth: Array = g.growth
+	var display_physique: Dictionary = g.physique
 	if g.preview_stage >= 0:
-		var value: float = float(State.PREVIEW_STAGES[g.preview_stage])
-		display_growth = [value,value,value,value,value,value]
-	var display_physique: Dictionary=g.physique
-	if g.preview_stage>=0:
-		display_physique=State.Physique.clean({"tone":g.physique.tone,"fat":g.physique.fat},display_growth)
+		update_inspection(g, dt)
+		display_growth = g.inspect_draw_growth
+		display_physique = g.inspect_draw_profile
+	else:
+		g.inspect_stage = -1
 	g.athlete.anatomical_model.set_physique(display_physique,display_growth)
 	g.athlete.set_gait_intent(intended_turn)
 	g.athlete.walk(dt, visual_speed, display_growth)
@@ -526,4 +527,38 @@ static func walk_step(g: State, dt: float) -> void:
 		g.toast_time = maxf(0.0, g.toast_time - dt)
 		g.message = g.toast
 	else:
-		g.message = ("ОСМОТР · %d кг · F2 — следующий · ПКМ — камера" % (State.PREVIEW_MASS[g.preview_stage])) if g.preview_stage >= 0 else ("E — шкафчик / причёски" if g.locker_near() else ("Весы · твои показатели" if g.scale_active else (g.nearby_station_hint(near, g.station_open_for_training) if near >= 0 else "W/S — вперёд и назад  ·  A/D — вбок  ·  Shift — бег  ·  F2 — осмотр")))
+		g.message = ("ОСМОТР · %s · F2 — следующий · ПКМ — камера" % (State.Composition.preview_name(g.preview_stage))) if g.preview_stage >= 0 else ("E — шкафчик / причёски" if g.locker_near() else ("Весы · твои показатели" if g.scale_active else (g.nearby_station_hint(near, g.station_open_for_training) if near >= 0 else "W/S — вперёд и назад  ·  A/D — вбок  ·  Shift — бег  ·  F2 — осмотр")))
+
+# Only the privately inspected athlete changes. Limit shape reconstruction during
+# an F2 transition; on completion reuse the same arrays instead of allocating per frame.
+static func update_inspection(g: State, dt: float) -> void:
+	if g.inspect_stage != g.preview_stage:
+		var continuing := g.inspect_stage >= 0 and not g.inspect_draw_profile.is_empty()
+		g.inspect_start_growth = (g.inspect_draw_growth if continuing else g.growth).duplicate()
+		g.inspect_start_profile = (g.inspect_draw_profile if continuing else State.Physique.clean(g.physique,g.growth)).duplicate(true)
+		g.inspect_draw_growth = g.inspect_start_growth.duplicate()
+		g.inspect_draw_profile = g.inspect_start_profile.duplicate(true)
+		g.inspect_stage = g.preview_stage
+		g.inspect_age = 0.0
+		g.inspect_last_sample = -1
+	const DURATION := 0.6
+	const STEPS := 12
+	g.inspect_age = minf(DURATION, g.inspect_age + maxf(dt,0.0))
+	var sample := mini(STEPS, floori(g.inspect_age/DURATION*STEPS))
+	if sample == g.inspect_last_sample:
+		return
+	g.inspect_last_sample = sample
+	var t := smoothstep(0.0,1.0,float(sample)/STEPS)
+	var value := State.Composition.preview_growth(g.inspect_stage)
+	var target_growth: Array = [value,value,value,value,value,value]
+	var fat := float(State.Composition.PREVIEW_FAT[g.inspect_stage])
+	var target := State.Physique.clean({"tone":g.inspect_start_profile.tone,"fat":fat},target_growth)
+	# At the same total mass, extra fat displaces muscle. The authored regional
+	# mesh coordinates stay within the existing sixteen-channel data contract.
+	var lean_ratio := (100.0-fat)/(100.0-State.Composition.REFERENCE_FAT)
+	for i in range(16):
+		var amount := clampf(float(target.groups[i])*lean_ratio,0.0,State.Balance.MAX_GROWTH)
+		g.inspect_draw_profile.groups[i] = lerpf(float(g.inspect_start_profile.groups[i]),amount,t)
+	for i in range(6):
+		g.inspect_draw_growth[i] = lerpf(float(g.inspect_start_growth[i]),value,t)
+	g.inspect_draw_profile.fat = lerpf(float(g.inspect_start_profile.fat),fat,t)

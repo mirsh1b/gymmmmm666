@@ -339,6 +339,10 @@ static func finish_set(g: State) -> void:
 			g.strength[i] += State.Balance.strength_gain(float(g.strength[i]), float(State.Balance.BASE_STRENGTH[i]), float(g.earned_work[i]))
 			g.endurance[i] += State.Balance.endurance_gain(float(g.endurance[i]), float(State.Balance.BASE_ENDURANCE[i]), float(g.earned_endurance[i]))
 			g.growth[i] = minf(State.Balance.MAX_GROWTH, float(g.growth[i]) + State.Balance.muscle_gain(float(g.growth[i]), float(g.earned_growth[i])))
+		var paid_dose := 0.0
+		for i in range(6):
+			paid_dose += maxf(float(g.earned_growth[i]),float(g.earned_endurance[i]))
+		g.physique.fat = State.Composition.adapted_fat(float(g.physique.fat), paid_dose, g.nutrition.kcal/State.SportNutrition.MAX_KCAL)
 		State.Physique.growth_step(g.physique,g.earned_growth,g.exercise,g.grip,g.transitioned,-1,g.earned_visual_grip)
 		if is_instance_valid(g.athlete) and is_instance_valid(g.athlete.anatomical_model):
 			g.athlete.anatomical_model.set_physique(g.physique,g.growth)
