@@ -57,7 +57,10 @@ func run()->void:
 	var low:=ShaderMaterial.new();low.shader=mat.shader;Model.bind_portrait_maps(low)
 	check(low.get_shader_parameter("face_source_pigment")==source_atlas and low.get_shader_parameter("face_pigment_ao")==mat.get_shader_parameter("face_pigment_ao"),"Low still has real eye/lip/skin pigment, without body texture setup")
 	var head:=Face.new();root.add_child(head)
-	check(head.has_node("OralInterior") and head.has_node("CanthusLeft") and head.has_node("CanthusRight"),"Socket backings inherit head motion")
+	var interior:=head.get_node_or_null("FaceInteriors") as MeshInstance3D
+	check(interior!=null and interior.mesh.get_surface_count()==1 and interior.mesh.get_aabb().size.y>.065,"All socket backings share a draw, rig and complexion")
+	var optic:=head.eye_material.get_shader_parameter("eye_optics") as Texture2D
+	check(optic!=null and optic.get_width()==320,"Original iris/sclera data bound to living eyes")
 	var groom:=head.brow_material.get_shader_parameter("groom_field") as Texture2D
 	check(groom!=null and groom.get_width()==384 and groom==head.hair_material.get_shader_parameter("groom_field"),"No painted fallback, both actual eyebrow masks and scalp share the groom")
 	for style in range(11):

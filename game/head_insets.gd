@@ -1,32 +1,39 @@
 extends RefCounted
 ## Low-luminance oral/canthus backing only shows through open boundaries of
 ## the source head. Actual skin, eyelids and lips remain the front surfaces.
-static func patch(parent:Node3D, tag:String, center:Vector3, scale:Vector3, tint:Color, bend:float) -> void:
-	var vertices:=PackedVector3Array()
-	var normals:=PackedVector3Array()
-	var indices:=PackedInt32Array()
+static var shared_mesh:ArrayMesh
+
+static func patch(vertices:PackedVector3Array,normals:PackedVector3Array,colors:PackedColorArray,indices:PackedInt32Array,center:Vector3,scale:Vector2,tint:Color,bend:float)->void:
 	const N=24
+	var base:=vertices.size()
 	for i in N+1:
 		var t:=float(i)/N*2.0-1.0
 		var thick:=sqrt(maxf(0.0,1.0-t*t))
 		for sign_y:float in [-1.,1.]:
 			vertices.append(center+Vector3(scale.x*t,sign_y*scale.y*thick-scale.y*.22*t*t,bend*t*t))
-			normals.append(Vector3.FORWARD)
+			normals.append(Vector3.FORWARD);colors.append(tint)
 		if i<N:
-			var a:=i*2
+			var a:=base+i*2
 			indices.append_array(PackedInt32Array([a,a+1,a+2,a+1,a+3,a+2]))
-	var arrays:=[];arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX]=vertices;arrays[Mesh.ARRAY_NORMAL]=normals;arrays[Mesh.ARRAY_INDEX]=indices
-	var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	var mat:=StandardMaterial3D.new();mat.albedo_color=tint;mat.cull_mode=BaseMaterial3D.CULL_DISABLED
-	mat.roughness=.97;mat.metallic_specular=.04
-	var node:=MeshInstance3D.new();node.name=tag;node.mesh=mesh;node.material_override=mat
-	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;parent.add_child(node)
 
-static func build(parent:Node3D) -> void:
-	patch(parent,"OralInterior",Vector3(0,1.598,-.148),Vector3(.034,.009,0.),Color("#42252b"),.013)
-	for side:int in [-1,1]:
-		patch(parent,"CanthusLeft" if side<0 else "CanthusRight",Vector3(.031*side,1.668,-.133),Vector3(.022,.007,0.),Color("#985f58"),.003)
+static func build(parent:Node3D)->StandardMaterial3D:
+	# The mouth and both inner eye corners never need separate draws:
+	# each head uses one shared mesh and one matte, complexion-aware material.
+	if shared_mesh==null:
+		var vertices:=PackedVector3Array();var normals:=PackedVector3Array()
+		var colors:=PackedColorArray();var indices:=PackedInt32Array()
+		patch(vertices,normals,colors,indices,Vector3(0,1.598,-.148),Vector2(.034,.009),Color("#42252b"),.013)
+		for side:int in [-1,1]:
+			patch(vertices,normals,colors,indices,Vector3(.031*side,1.668,-.133),Vector2(.022,.007),Color("#985f58"),.003)
+		var arrays:=[];arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX]=vertices;arrays[Mesh.ARRAY_NORMAL]=normals
+		arrays[Mesh.ARRAY_COLOR]=colors;arrays[Mesh.ARRAY_INDEX]=indices
+		shared_mesh=ArrayMesh.new();shared_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var mat:=StandardMaterial3D.new();mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+	mat.vertex_color_use_as_albedo=true;mat.vertex_color_is_srgb=true;mat.roughness=.97;mat.metallic_specular=0.
+	var node:=MeshInstance3D.new();node.name="FaceInteriors";node.mesh=shared_mesh;node.material_override=mat
+	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;parent.add_child(node)
+	return mat
 
 # Fray the open scalp perimeter, not the top seams/style accessories. Small
 # tapered ribbons share the hair draw call and are cached with each haircut.

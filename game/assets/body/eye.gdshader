@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 varying vec3 eye_direction;
 uniform vec4 iris_color : source_color=vec4(.34,.21,.11,1.);
+uniform sampler2D eye_optics : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec4 eye_activity=vec4(0.); // binocular gaze XY; closure; strain/squint
 uniform vec3 lid_skin=vec3(.44,.25,.18);
 void vertex(){eye_direction=normalize(VERTEX);}
@@ -9,20 +10,20 @@ void fragment(){
 	vec3 d=normalize(eye_direction);
 	float facing=max(0.,-d.z);
 	vec2 fixation=d.xy-eye_activity.xy*facing;
-	float r=length(fixation),a=atan(fixation.y,fixation.x);
+	float r=length(fixation);
 	float front=smoothstep(.03,.42,facing);
-	float iris=(1.-smoothstep(.405,.442,r))*front;
-	float pupil=(1.-smoothstep(.159,.183,r))*front;
-	float spokes=.5+.5*cos(a*42.+2.2*sin(a*13.)+r*23.);
-	float crypts=.5+.5*cos(a*23.+6.*r+1.6*sin(a*9.));
-	float collarette=1.-smoothstep(.015,.059,abs(r-.255-.022*sin(a*13.)));
-	float limbus=smoothstep(.345,.446,r);
-	vec3 pigment=iris_color.rgb*(.78+.67*spokes+.38*crypts);
-	pigment=mix(pigment,pigment*vec3(1.35,1.10,.74),collarette*.71);
-	pigment=mix(pigment,vec3(.034,.030,.026),.84*limbus);
-	// Only the far corners warm slightly; the sclera isn't pure white.
-	float corner=smoothstep(.54,.91,abs(d.x));
-	vec3 sclera=mix(vec3(.64,.62,.56),vec3(.44,.31,.29),corner*.86);
+	float iris=(1.-smoothstep(.404,.451,r))*front;
+	float pupil=(1.-smoothstep(.119,.143,r))*front;
+	// Source iris crypts, collarette, limbus and tiny scleral vessels all
+	// rotate with fixation. Recolour the neutral iris without recolouring
+	// sclera or synthesizing stamped radial spokes.
+	vec2 optic_uv=.5+vec2(fixation.x,-fixation.y)*.5;
+	vec3 optic=texture(eye_optics,optic_uv).rgb;
+	float fibres=clamp(dot(optic,vec3(.2126,.7152,.0722))*4.3,.14,2.4);
+	vec3 pigment=iris_color.rgb*fibres;
+	pigment=mix(pigment,optic*.32,.10);
+	float corner=smoothstep(.65,.97,abs(d.x));
+	vec3 sclera=mix(optic*.98+vec3(.028,.026,.023),vec3(.41,.285,.255),corner*.48);
 	float span=sqrt(max(0.,1.-d.x*d.x));
 	float upper=(.57-eye_activity.w)*span+.04, lower=-.40*span+.018;
 	float closed_line=lower+.20*span;

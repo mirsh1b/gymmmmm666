@@ -21,9 +21,11 @@ static var hair_meshes: Dictionary = {}
 static var face_data: Dictionary = {}
 static var eye_mesh: SphereMesh
 static var groom_field:Texture2D
+static var optical_field:Texture2D
 var hair_material: ShaderMaterial
 var brow_material: ShaderMaterial
 var eye_material: ShaderMaterial
+var inner_tissue:StandardMaterial3D
 var ready_for_style: bool = false
 
 func read_json(path: String) -> Variant:
@@ -44,9 +46,12 @@ func _ready() -> void:
 		groom_field=preload("res://assets/body/portrait/material_map.gd").read(DATA_DIR+"portrait/groom_field.png",Color(.55,.55,.5))
 	hair_material.set_shader_parameter("groom_field",groom_field)
 	brow_material.set_shader_parameter("groom_field",groom_field)
-	preload("res://head_insets.gd").build(self)
+	inner_tissue=preload("res://head_insets.gd").build(self)
 	eye_material = ShaderMaterial.new()
 	eye_material.shader = preload("res://assets/body/eye.gdshader")
+	if not is_instance_valid(optical_field):
+		optical_field=preload("res://assets/body/portrait/material_map.gd").read(DATA_DIR+"portrait/eye_optics.png",Color(.53,.53,.53))
+	eye_material.set_shader_parameter("eye_optics",optical_field)
 	hair = MeshInstance3D.new()
 	hair.name = "Hair"
 	hair.material_override = hair_material
@@ -69,6 +74,8 @@ func bind_performance(actor: Node, skin: ShaderMaterial) -> void:
 	live_skin=skin
 
 func set_complexion(filter: Vector3) -> void:
+	if inner_tissue!=null:
+		inner_tissue.albedo_color=Color(clampf(filter.x,.30,1.2),clampf(filter.y,.25,1.2),clampf(filter.z,.22,1.2))
 	if eye_material!=null:
 		eye_material.set_shader_parameter("lid_skin",Vector3(0.44,0.25,0.18)*filter)
 
