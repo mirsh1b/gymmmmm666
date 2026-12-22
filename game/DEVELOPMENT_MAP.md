@@ -7,7 +7,16 @@
 | Запуск, открытие слота, вход в игру | `startup.gd` (`main.tscn` → `startup.gd`) | `tools/startup_test.gd`, `tools/save_slots_test.gd` |
 | Цикл игрока и связи подсистем | `game.gd` | `tools/gameplay_test.gd`, `tools/apparatus_controls_test.gd` |
 | Снаряды, упражнения и требования к тренировкам | `station_layout.gd`, `training_balance.gd` | `tools/station_test.gd`, `tools/training_balance_test.gd` |
+| Шесть фаз повторения, пауза между повторами и отказ | `repetition_biomechanics.gd` (часы фаз), `core/repetition_step.gd` (загрузка и зачёт через прежнюю механику), `exercise_motion.gd` (поза и дыхание) | `tools/repetition_biomechanics_test.gd`, `tools/repetition_contacts_test.gd` |
 | Личная карьера, соревнования, награды | `sport_meet_controller.gd`, `sport_meet.gd` | `tools/meet_career_test.gd`, `tools/competition_wallet_test.gd` |
+| Шаг, бег, прыжок и приземление | `locomotion/player_controller.gd`, `locomotion/ground_motion.gd` | `tools/terrain_play_test.gd`, `tools/terrain_locomotion_test.gd` |
+| Уклон пандуса, высота ступеней и матов | `locomotion/footing.gd`, `workout_park.gd` | `tools/terrain_locomotion_test.gd` |
+| Камера и фактическое направление WASD | `third_person_camera.gd`, `locomotion/player_controller.gd` | `tools/third_person_camera_test.gd`, `tools/terrain_play_test.gd` |
+| Осмотр телосложения (F2), отдельно от движения | `core/physique_inspection.gd` | `tools/body_composition_test.gd` |
+| Техника упражнения, реальные контакты и отрыв при хлопке | `exercise_variants.gd`, `locomotion/ground_motion.gd` | `tools/terrain_variant_contacts_test.gd`, `tools/exercise_variants_test.gd` |
+| Темп и длительность подхода | `core/set_plan.gd`, `core/set_plan_panel.gd` | `tools/set_plan_scene_test.gd`, `tools/set_plan_controls_test.gd` |
+| Доза восьми групп, зачёт чистого повторения | `anatomical_physique.gd`, `training_dose.gd` | `tools/muscle_development_test.gd`, `tools/terrain_variant_contacts_test.gd` |
+| Матрица движений и внешности, 34 упражнения × 2 телосложения | `tools/character_qa/run.py` | `tools/character_qa/motion_matrix.gd` |
 | Дневник: навигация, фильтры, пять страниц | `record_book.gd` | `tools/journal_test.gd` |
 | Дневник: как считаются рекорды, история и рейтинг | `journal/record_data.gd` | `tools/journal_test.gd` |
 | Дневник: адаптивное окно, таблицы и график | `journal/record_layout.gd` | `tools/journal_test.gd`, `tools/desktop_navigation_test.gd` |

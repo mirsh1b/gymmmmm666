@@ -249,6 +249,10 @@ var readiness_details: VBoxContainer
 var readiness_toggle: Button
 var readiness_expanded := false
 var floor_button: Button
+const SetPlan = preload("res://core/set_plan.gd")
+const SetPlanPanel = preload("res://core/set_plan_panel.gd")
+var set_plan := SetPlan.new()
+var set_plan_panel: SetPlanPanel
 var effort_button: Button
 var finish_attempt: Button
 var station_button: Button
@@ -291,6 +295,20 @@ var inspect_draw_growth: Array = []
 var inspect_start_profile: Dictionary = {}
 var inspect_draw_profile: Dictionary = {}
 var growth: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+const Techniques=preload("res://exercise_variants.gd")
+var selected_technique_for := -1
+var selected_technique := 0
+
+func current_technique() -> int:
+	if exercise != selected_technique_for or sport_meet.locked():
+		return 0
+	if is_instance_valid(npc_crowd) and npc_crowd.duel_active():
+		return 0
+	return Techniques.clean(exercise,selected_technique)
+
+func timed_technique() -> bool:
+	return exercise in Balance.STATICS or Techniques.is_hold(exercise,current_technique())
+
 var grip := 0
 var grip_strength := WorkoutPerformance.BASE_GRIP
 var grip_endurance := WorkoutPerformance.BASE_GRIP_ENDURANCE

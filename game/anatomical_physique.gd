@@ -99,15 +99,16 @@ const SUPINATED_PULL=[0,.74,.17,.18,1,0,.64,0]
 # Supporting muscles share a small portion of the movement's earned local dose;
 # forearms use ONLY actually earned grip exposure, never a biceps proxy.
 const REGION_SOURCE=[1,0,2,5,3,4,-1,5]
-static func region_loads(ex: int,grip: int=0) -> Array:
+static func region_loads(ex: int,grip: int=0,variation: int=0) -> Array:
 	if ex<0 or ex>=REGION_LOADS.size(): return []
+	if variation!=0: return preload("res://exercise_variants.gd").regional_loads(ex,variation,REGION_LOADS[ex])
 	if ex==0 and grip==1: return WIDE_PULL
 	if ex==0 and grip==2: return SUPINATED_PULL
 	return REGION_LOADS[ex]
 
-static func region_doses(dose: Array,grip_dose: float,ex: int,grip: int=0) -> Array:
+static func region_doses(dose: Array,grip_dose: float,ex: int,grip: int=0,variation: int=0) -> Array:
 	var result: Array=[0.,0.,0.,0.,0.,0.,0.,0.]
-	var loads:=region_loads(ex,grip)
+	var loads:=region_loads(ex,grip,variation)
 	if dose.size()!=6 or loads.is_empty(): return result
 	var peak:=0.0
 	for v in dose: peak=maxf(peak,float(v))
@@ -119,8 +120,8 @@ static func region_doses(dose: Array,grip_dose: float,ex: int,grip: int=0) -> Ar
 		result[region]=amount*float(loads[region])
 	return result
 
-static func growth_step(p: Dictionary,dose: Array,ex: int,grip: int,_transitioned: bool,identity: int=-1,grip_dose: float=0.0) -> void:
-	var amounts:=region_doses(dose,grip_dose,ex,grip)
+static func growth_step(p: Dictionary,dose: Array,ex: int,grip: int,_transitioned: bool,identity: int=-1,grip_dose: float=0.0,variation: int=0) -> void:
+	var amounts:=region_doses(dose,grip_dose,ex,grip,variation)
 	var groups: Array=p.groups
 	var old:=region_values(p)
 	for region in range(REGION_NAMES.size()):
@@ -178,8 +179,8 @@ static func unpack(raw: Variant,g: Array,identity: int=-1) -> Dictionary:
 	return clean({},g,identity)
 
 # Display the same author-defined groups as the earned adaptation, in plain language.
-static func training_focus(ex: int,grip: int=0) -> String:
-	var loads:=region_loads(ex,grip)
+static func training_focus(ex: int,grip: int=0,variation: int=0) -> String:
+	var loads:=region_loads(ex,grip,variation)
 	if loads.is_empty(): return ""
 	var primary:=PackedStringArray()
 	var support:=PackedStringArray()

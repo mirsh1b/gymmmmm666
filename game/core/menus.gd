@@ -240,6 +240,7 @@ static func apply_desktop_settings(g: State, values: Dictionary) -> void:
 	g.yard.mouse_sensitivity=float(State.PCSettings.SENSITIVITY[int(values.sensitivity)])
 	g.yard.camera_fov=float(State.PCSettings.FOV[int(values.fov)])
 	g.yard.invert_vertical=int(values.invert)!=0
+	g.yard.set_camera_preferences(float(State.PCSettings.ORBIT_DISTANCES[int(values.get("orbit_distance",2))]),int(values.get("camera_shake",0))!=0)
 	g.yard.weather.window_mode=int(values.window)
 	g.yard.weather.vsync_mode=int(values.vsync)
 	g.yard.weather.fps_index=int(values.fps)

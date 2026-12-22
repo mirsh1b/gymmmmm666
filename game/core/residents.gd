@@ -268,7 +268,7 @@ static func update_npc_features(g: State, dt: float) -> void:
 			var s: Array=data.state
 			var actor_position: Vector3=g.npc_crowd.actors[g.watch_id].position
 			var ex := int(s[5])
-			g.yard.set_camera_context(int(s[4])==1,ex)
+			g.yard.set_camera_context(int(s[4])==1,ex,float(s[3]))
 			g.yard.target=actor_position+Vector3(0,1.10 if ex==State.Balance.SQUAT and int(s[4])==1 else (0.95 if ex in [1,6,14,15,16] and int(s[4])==1 else 1.45),0)
 	g.duel_ui_clock+=dt
 	if g.duel_ui_clock<0.12:

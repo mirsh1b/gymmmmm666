@@ -9,7 +9,7 @@ static func readiness_rows(g: State) -> Array:
 	var result: Array = []
 	var required: float = g.demand(0)
 	var ratio: float = 1.10
-	if g.exercise in State.Balance.STATICS:
+	if g.timed_technique():
 		ratio = 1.15
 	elif g.exercise in [7,8]:
 		ratio = 1.15
@@ -154,7 +154,7 @@ static func refresh_readiness(g: State) -> void:
 		g.readiness_tip.text = "Есть рекомендуемый запас. Следи за техникой и таймингом."
 	if g.exercise == 9:
 		g.readiness_tip.text += " Длительность виса зависит от выносливости хвата."
-	g.readiness_timing.visible = g.exercise in [7,8,21] or g.exercise in State.Balance.STATICS or State.Balance.has_transfer(g.exercise)
+	g.readiness_timing.visible = g.exercise in [7,8,21] or g.timed_technique() or State.Balance.has_transfer(g.exercise)
 	g.readiness_timing_bar.visible = g.readiness_timing.visible
 	g.readiness_timing.modulate = Color.WHITE
 	if g.exercise in [7,8]:
@@ -173,7 +173,7 @@ static func refresh_readiness(g: State) -> void:
 	elif g.exercise == 21:
 		g.readiness_timing.text = "Горизонталь: %d%% · тяга %d%%" % [floori(g.form*100.0),floori(g.height*100.0)]
 		g.readiness_timing_bar.value = g.form*100.0
-	elif g.exercise in State.Balance.STATICS:
+	elif g.timed_technique():
 		g.readiness_timing.text = "Форма: %d%% · держи выше 90%%" % floori(clampf(g.form,0.0,1.0)*100.0)
 		g.readiness_timing_bar.value = clampf(g.form*100.0,0.0,100.0)
 
@@ -204,6 +204,7 @@ static func sync_hud_visibility(g: State) -> void:
 	if is_instance_valid(g.yard):
 		g.yard.camera_input_blocked=modal and not g.wardrobe_open
 	if modal:
+		g.set_plan.latched=false
 		g.net_walk_speed=0.0
 		g.effort_touch = false
 		g.control_touch = false
@@ -327,8 +328,8 @@ static func refresh_hud(g: State) -> void:
 	g.workout_wallet_row.visible=not compact
 	if g.mounted:
 		g.output_state.text="ОТКАЗ" if g.failed else ("ПОДХОД" if g.active else "ПОДГОТОВКА")
-		g.movement_name.text=State.NAMES[g.exercise]
-		var timed:=g.exercise in State.Balance.STATICS or g.exercise==9
+		g.movement_name.text=State.NAMES[g.exercise] if g.current_technique() == 0 else State.Techniques.name_for(g.exercise,g.current_technique())
+		var timed:=g.timed_technique() or g.exercise==9
 		g.counter.text="%.1f с" % g.hold_time if timed else "%d повт." % g.reps
 		# The comparison is the completed personal mark at the start of
 		# this set; never display an empty career as a recorded zero.
@@ -374,6 +375,8 @@ static func refresh_hud(g: State) -> void:
 	g.hint.text = State.HINTS[g.exercise] if g.mounted else ""
 	if g.mounted and g.exercise in [0,28,29] and "burst_active" in g:
 		g.hint.text+=" Shift в начале тяги — взрывной подъём. Вернись в чистый вис."
+	if is_instance_valid(g.set_plan_panel):
+		g.set_plan_panel.refresh()
 	g.hint.visible = g.mounted
 	g.recovery_label.visible = g.mounted or g.resting or g.max_fatigue() >= 1.0
 	if g.mounted and State.Balance.has_transfer(g.exercise):
@@ -399,6 +402,10 @@ static func refresh_hud(g: State) -> void:
 			g.hint.text = "Отпусти пробел, затем нажми ещё раз для старта."
 		else:
 			g.hint.text = "До старта время не идёт, но хват устаёт. Чтобы слезть, нажми E."
+	if g.mounted and g.set_plan.hold_goal>0 and State.SetPlan.timed(g):
+		g.hint.text+="  Цель: %.1f / %d с."%[g.hold_time,g.set_plan.hold_goal]
+		if g.set_plan.goal_reached(g.hold_time):
+			g.hint.text+=" Достигнута: можно продолжить или завершить."
 	g.hud_tools.visible = not g.modal_ui_open() and g.death_time <= 0.0 and g.watch_id < 0
 	g.tools_disclosure.visible=not compact
 	g.hud_visual_row.visible=not compact and g.tools_expanded
@@ -419,7 +426,9 @@ static func refresh_hud(g: State) -> void:
 	g.weight_row.visible=(g.exercise<7 and g.exercise!=6) or g.exercise==State.Balance.SQUAT or bell or ring_belt
 	g.load_unit.visible=g.weight_row.visible
 	g.load_unit.text="Вес одной гантели" if bell else ("Дополнительный вес на поясе" if ring_belt else "Рабочий вес")
-	g.exercise_focus.text=State.Physique.training_focus(g.exercise,g.grip)
+	g.exercise_focus.text=State.Physique.training_focus(g.exercise,g.grip,g.current_technique())
+	if g.current_technique() != 0:
+		g.exercise_focus.text = State.Techniques.name_for(g.exercise,g.current_technique())+" · "+g.exercise_focus.text
 	g.bench_plate_panel.visible=g.mounted and (g.exercise==6 or scott)
 	if g.bench_plate_panel.visible:
 		var options:Array=State.FreeWeights.SCOTT_VALUES if scott else State.PlateLoad.VALUES
@@ -446,9 +455,10 @@ static func refresh_hud(g: State) -> void:
 	g.rest_button.visible = not g.mounted and g.death_time <= 0.0
 	g.respawn_text.visible = g.death_time > 0.0
 	g.respawn_text.text = "ТЫ УПАЛ · РЕСПАВН"
-	g.grip_button.text = "Хват: " + State.GRIPS[g.grip]
-	g.grip_button.visible = g.exercise == 0
-	g.grip_button.disabled = g.exercise != 0 or str(g.npc_crowd.duel.get("phase",""))=="player"
+	var variant := g.current_technique()
+	g.grip_button.text = "Хват: " + State.GRIPS[g.grip] if g.exercise == 0 and variant == 0 else "Техника: " + State.Techniques.name_for(g.exercise,variant)
+	g.grip_button.visible = State.Techniques.LABELS.has(g.exercise)
+	g.grip_button.disabled = g.npc_crowd.duel_active() or g.sport_meet.locked()
 	g.interact_button.text = "Слезть / встать [E]" if g.mounted else "Занять положение [E]"
 	g.interact_button.disabled = not g.mounted and g.station_distance() > State.Stations.REACH
 	g.station_button.visible = g.station_open_for_training and not g.mounted and not g.interact_button.disabled and not g.scale_active and not g.wardrobe_open_button.visible

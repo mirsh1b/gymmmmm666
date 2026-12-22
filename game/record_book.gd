@@ -1,6 +1,9 @@
 extends "res://journal/record_layout.gd"
 ## Public record-book entry point: navigation, filters and page rendering.
 
+const Techniques=preload("res://exercise_variants.gd")
+var technique_rows: Dictionary={}
+
 func _ready() -> void:
 	build_layout(select_page, change_category, change_search, change_status, rebuild_loads, render_rows)
 
@@ -33,6 +36,7 @@ func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samp
 	history=clean_history(samples,false)
 	history_records=clean_history(events,true)
 	rows=record_rows(records)
+	technique_rows=Techniques.journal_rows(records)
 	by_ex.clear()
 	for row in rows:
 		var ex: int=int(row.ex)
@@ -239,7 +243,7 @@ func record_line(parent: Node,ex: int,best: Dictionary) -> void:
 	if not best.is_empty():
 		subtitle=text_label(left,value_caption(ex,float(best.value)) if ex==6 else load_caption(ex,float(best.kg),int(best.grip)),12,MUTED)
 	else:
-		subtitle=text_label(left,"Подробная статистика",12,MUTED)
+		subtitle=text_label(left,"Рекорды техник" if technique_rows.has(ex) else "Подробная статистика",12,MUTED)
 	subtitle.autowrap_mode=TextServer.AUTOWRAP_OFF
 	subtitle.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var value: String="—"
@@ -266,7 +270,7 @@ func render_records() -> void:
 	summary.text="Лучший результат на упражнение"
 	var visible_ex: Array=[]
 	for ex in range(EXERCISES.size()):
-		if not by_ex.has(ex):
+		if not by_ex.has(ex) and not technique_rows.has(ex):
 			continue
 		if record_group==0 and search_query.is_empty() and ex not in MAIN_EXERCISES:
 			continue
@@ -288,7 +292,17 @@ func render_exercise() -> void:
 	action(list,"‹ Все упражнения",select_page.bind(RECORDS))
 	var exercise_rows: Array=by_ex.get(ex,[])
 	var best: Dictionary=featured_row(exercise_rows,ex)
+	if technique_rows.has(ex):
+		section("Результаты по техникам")
+		var variants:=card(list)
+		for entry in technique_rows[ex]:
+			var line:=table_row(variants)
+			var kg:float=entry.kg
+			table_cell(line,Techniques.name_for(ex,entry.id)+(" · +%.1f кг"%kg if kg>0.0 else ""),15,0.0,true)
+			var timed:=ex in Balance.STATICS or Techniques.is_hold(ex,entry.id)
+			table_cell(line,"%.1f с"%entry.value if timed else "%d повт."%roundi(entry.value),17,156.0)
 	if best.is_empty():
+		if technique_rows.has(ex): return
 		empty_state("Пока нет рекорда","Выполни чистый подход.")
 		return
 	var headline:=HBoxContainer.new()

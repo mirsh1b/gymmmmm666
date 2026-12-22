@@ -7,12 +7,14 @@ const MIN_X = District.MIN_X
 const MAX_X = District.MAX_X
 const MIN_Z = District.MIN_Z
 const MAX_Z = District.MAX_Z
+var footing = preload("res://locomotion/footing.gd").new()
 var obstacles: Array[Rect2] = []
 const OBSTACLE_CELL=4.0
 const RENDER_CHUNK=16.0
 var obstacle_cells: Dictionary={}
 var indexed_obstacles:=0
 var camera_padded: Array[AABB]=[]
+var camera_query_optical:=false
 var camera_query_valid:=false
 var camera_query_origin:=Vector3.ZERO
 var camera_query_eye:=Vector3.ZERO
@@ -35,9 +37,11 @@ var current_quality := 2
 var current_weather := 0
 
 func _ready() -> void:
+	add_to_group("dvor_walkable_surface")
 	rng.seed = 192703
 	District.build(self)
 	build_floor_mats()
+	footing.add_mobility_steps(self)
 	flush_batches()
 
 func build_floor_mats() -> void:
@@ -45,6 +49,7 @@ func build_floor_mats() -> void:
 	for point in Stations.FLOOR_POINTS:
 		var pos: Vector3=point+Stations.FLOOR_MAT_OFFSET
 		var dimensions: Vector2=Stations.FLOOR_MAT_SIZE
+		footing.register_top(pos+Vector3(0,0.041,0),Vector3(dimensions.x,0.014,dimensions.y))
 		box(pos+Vector3(0,0.041,0),Vector3(dimensions.x,0.014,dimensions.y),Color("#25292b"))
 		for x in [-1.0,1.0]:
 			box(pos+Vector3(float(x)*(dimensions.x*0.5-0.04),0.052,0),Vector3(0.035,0.008,dimensions.y-0.08),Color("#9a8566"))
@@ -109,7 +114,7 @@ func camera_solid(center: Vector3,size: Vector3) -> void:
 	camera_padded.append(camera_solids[-1].grow(0.13))
 	camera_query_valid=false
 
-func camera_distance(origin: Vector3,eye: Vector3) -> float:
+func camera_distance(origin: Vector3,eye: Vector3,optical: bool=false) -> float:
 	var full: float=origin.distance_to(eye)
 	var distance: float=full
 	if full<0.0001:
@@ -119,28 +124,33 @@ func camera_distance(origin: Vector3,eye: Vector3) -> float:
 		camera_query_valid=false
 		for solid in camera_solids:
 			camera_padded.append(solid.grow(0.13))
-	if camera_query_valid and camera_query_origin==origin and camera_query_eye==eye:
+	if camera_query_valid and camera_query_optical==optical and camera_query_origin==origin and camera_query_eye==eye:
 		return camera_query_result
 	# A segment cannot intersect a box outside its axis-aligned bounds.
 	# Inclusive comparisons retain face/edge hits; use the original exact
 	# segment test for every remaining candidate.
 	var ray_min:=Vector3(minf(origin.x,eye.x),minf(origin.y,eye.y),minf(origin.z,eye.z))
 	var ray_max:=Vector3(maxf(origin.x,eye.x),maxf(origin.y,eye.y),maxf(origin.z,eye.z))
-	for padded in camera_padded:
+	for i in camera_padded.size():
+		var padded:=camera_padded[i]
 		var box_end: Vector3=padded.end
 		if ray_max.x<padded.position.x or ray_min.x>box_end.x or ray_max.y<padded.position.y or ray_min.y>box_end.y or ray_max.z<padded.position.z or ray_min.z>box_end.z:
 			continue
 		if padded.has_point(origin):
-			# A target inside a wall can happen during a camera transition.
-			# Don't pin the camera to an invalid target; recover on exit.
-			continue
+			# Near a facade the focus may already be in the clearance
+			# margin. Don't skip the actual wall when orbiting toward it.
+			if not optical or camera_solids[i].has_point(origin):
+				continue
+			padded=camera_solids[i]
 		var hit: Variant=padded.intersects_segment(origin,eye)
 		if hit is Vector3:
-			distance=minf(distance,maxf(0.28,origin.distance_to(hit)-0.07))
-			if distance<=0.28:
+			var minimum:=0.0 if optical else 0.28
+			distance=minf(distance,maxf(minimum,origin.distance_to(hit)-0.07))
+			if distance<=minimum:
 				break # No later hit can reduce the existing minimum further.
 	camera_query_origin=origin
 	camera_query_eye=eye
+	camera_query_optical=optical
 	camera_query_result=distance
 	camera_query_valid=true
 	return distance
@@ -158,10 +168,12 @@ func box(p: Vector3,size: Vector3,color: Color,angle: float = 0.0,layer: int = 0
 
 func surface_box(p: Vector3,size: Vector3,color: Color,layer: int=2) -> void:
 	shape("ground",p,size,color,0.0,layer)
+	footing.register_top(p,size)
 	paving_bounds.append(Rect2(Vector2(p.x,p.z)-Vector2(size.x,size.z)*0.5,Vector2(size.x,size.z)))
 
 func road(p: Vector3,size: Vector3,color: Color) -> void:
 	shape("asphalt",p,size,color,0.0,2)
+	footing.register_top(p,size)
 	road_bounds.append(Rect2(Vector2(p.x,p.z)-Vector2(size.x,size.z)*0.5,Vector2(size.x,size.z)))
 
 func surface_at(point: Vector3) -> String:
@@ -213,6 +225,7 @@ func campus_path(a:Vector2,b:Vector2,width:float) -> void:
 	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.position=Vector3(center.x,0.003+paths.size()*0.00015,center.y)
 	node.rotation.y=angle
+	footing.register_top(node.position,mesh.size,angle)
 	add_child(node)
 	paths.append(node)
 	path_local.append(node.transform.affine_inverse())
