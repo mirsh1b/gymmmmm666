@@ -1,5 +1,6 @@
 extends "res://athlete_modules/athlete_rig.gd"
 ## Ground locomotion and contact history on the shared character rig.
+var turn_support := preload("res://locomotion/turn_support.gd").new()
 var ground_motion := preload("res://locomotion/ground_motion.gd").new()
 
 # A uniform root transform preserves the skinned mesh and bone proportions.
@@ -121,6 +122,7 @@ func set_run_style(value: int,identity: int=-1) -> void:
 # anchor after a teleport, height change or exercise transition can pull a
 # leg toward the previous location on the next stance frame.
 func reset_gait_contacts() -> void:
+	turn_support.reset()
 	planted=[false,false]
 	gait_was_support=[false,false]
 	swing_offsets=[Vector3.ZERO,Vector3.ZERO]
@@ -473,6 +475,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		# Preserve the contact patch and shoe heading through stance.
 		# Do not release a loaded foot midway through braking. Previously
 		# both soles slid with the body below 28% of walking speed.
+		var was_down: bool=planted[n]
+		var loaded_yaw: float=sole_yaws[n]
 		var keep_contact: bool=amount>0.28 or planted[n] or gait_accel < -0.3
 		if not ground_motion.airborne and support_phase and speed>=0.08 and keep_contact and gait_restart>=1.0 and is_inside_tree():
 			if not planted[n]:
@@ -558,6 +562,13 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 				ankle.x=lerpf(ankle.x,previous.x+travel.x,shuffle)
 				ankle.z=lerpf(ankle.z,previous.z+travel.y,shuffle)
 			ankle.x=side*maxf(0.070*shuffle,ankle.x*side)
+		if not ground_motion.airborne:
+			var support:=turn_support.sample(self,n,dt,last_gait_world[n],ankle,was_down,planted[n],gait_turn,speed,loaded_yaw,yaw+foot_yaw)
+			if not support.is_empty():
+				ankle=support.ankle;foot_yaw=support.yaw
+				if turn_support.catching[n] and not turn_support.holding[n]:planted[n]=false
+				if turn_support.holding[n]:
+					sole_anchors[n]=to_global(ankle-shoe_roll_offset(pitch,foot_yaw,ankle_height));sole_yaws[n]=yaw+foot_yaw
 		gait_was_support[n] = support_phase
 		last_gait_ankles[n] = ankle
 		last_gait_world[n] = to_global(ankle) if is_inside_tree() else ankle

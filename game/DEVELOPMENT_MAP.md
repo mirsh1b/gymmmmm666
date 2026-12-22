@@ -11,6 +11,7 @@
 | Личная карьера, соревнования, награды | `sport_meet_controller.gd`, `sport_meet.gd` | `tools/meet_career_test.gd`, `tools/competition_wallet_test.gd` |
 | Шаг, бег, прыжок и приземление | `locomotion/player_controller.gd`, `locomotion/ground_motion.gd` | `tools/terrain_play_test.gd`, `tools/terrain_locomotion_test.gd` |
 | Уклон пандуса, высота ступеней и матов | `locomotion/footing.gd`, `workout_park.gd` | `tools/terrain_locomotion_test.gd` |
+| Повторная визуальная приёмка разворота и опоры стоп | `locomotion/turn_support.gd`, `tools/locomotion_review/capture.gd` | `tools/locomotion_review/metrics.py` по `motion.csv`; снимки/клипы Forward+ в workflow «Locomotion visual acceptance» |
 | Камера и фактическое направление WASD | `third_person_camera.gd`, `locomotion/player_controller.gd` | `tools/third_person_camera_test.gd`, `tools/terrain_play_test.gd` |
 | Осмотр телосложения (F2), отдельно от движения | `core/physique_inspection.gd` | `tools/body_composition_test.gd` |
 | Техника упражнения, реальные контакты и отрыв при хлопке | `exercise_variants.gd`, `locomotion/ground_motion.gd` | `tools/terrain_variant_contacts_test.gd`, `tools/exercise_variants_test.gd` |

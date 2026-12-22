@@ -41,7 +41,7 @@ func record()->void:
 	eye=Camera3D.new();eye.fov=38.0;root.add_child(eye);eye.make_current()
 	# Never modify actor population, skin quality or project renderer to pass.
 	print("Review: ",RenderingServer.get_current_rendering_method()," · ",RenderingServer.get_video_adapter_name()," · crowd=",g.npc_crowd.actors.size())
-	await shoot_flat();await shoot_turn();await shoot_stairs();await shoot_bar()
+	await shoot_flat();await shoot_turn();await shoot_stairs();await shoot_bar();await shoot_ramp()
 	trace.close();print("Locomotion photography done: ",captured," non-synthetic Forward+ frames; trace ticks=",frames,", capture errors=",empty_frames)
 	g.free();eye.free();quit(1 if empty_frames else 0)
 
@@ -83,7 +83,7 @@ func sample(k:int)->void:
 	var focus:Vector3=a.position+Vector3.UP*(1.17 if route=="04_bar" else 0.96)
 	# Keep ground art visibly measurable; no vertical-follow compensation on
 	# jumps/steps, nor a camera following the actor's idle bob.
-	if route!="04_bar":focus.y=0.98
+	if route!="04_bar":focus.y=0.78 if route=="05_ramp" else 0.98
 	eye.position=focus+camera_side;eye.look_at(focus);eye.make_current()
 	await process_frame;await RenderingServer.frame_post_draw
 	var img:=root.get_texture().get_image()
@@ -94,7 +94,7 @@ func sample(k:int)->void:
 
 func shoot_flat()->void:
 	start("01_paces",lane(),0.0,Vector3(3.10,0.24,1.30))
-	for k in 234:
+	for k in 284:
 		await tick(k,Vector2.UP if k<192 else Vector2.ZERO,k<55,k>=103 and k<148,k>=148 and k<192)
 
 func shoot_turn()->void:
@@ -122,3 +122,8 @@ func shoot_bar()->void:
 			if k==100:g.toggle_mount()
 			if g.dismounting:g.dismount_step(DT)
 		await sample(k)
+
+func shoot_ramp()->void:
+	start("05_ramp",Vector3(20.35,0,24.64),-PI/2,Vector3(0.75,0.22,-2.62))
+	for k in 146:
+		await tick(k,Vector2.UP if k<114 else Vector2.ZERO,k<55)
