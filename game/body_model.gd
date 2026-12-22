@@ -1,6 +1,16 @@
 extends "res://athlete_modules/body_geometry.gd"
 ## Live anatomical model: appearance, skeleton and application of pose jobs.
 ## Decoded rest geometry, morph inputs and bind-frame helpers are inherited.
+const WorkoutSurface = preload("res://athlete_modules/workout_surface.gd")
+var workout_surface := WorkoutSurface.new()
+
+func set_workout_fatigue(value: float) -> void:
+	if workout_surface.set_fatigue(value) and not material_slots.is_empty():
+		workout_surface.upload(material_slots[0], local_pump, face_identity)
+
+func _upload_workout_surface() -> void:
+	if not material_slots.is_empty():
+		workout_surface.upload(material_slots[0], local_pump, face_identity)
 
 func _ready() -> void:
 	if not load_assets():
@@ -27,6 +37,7 @@ func _ready() -> void:
 	skin_mat.set_shader_parameter("pump",0.0)
 	skin_mat.set_shader_parameter("muscle_scale",1.55)
 	material_slots.append(skin_mat)
+	_upload_workout_surface()
 	# The original shorts and skin are adjacent triangles of one indexed
 	# body, not separate garments. Use one material across both surfaces:
 	# the waistband is a continuous rest-space curve, never a triangle edge.
@@ -139,6 +150,7 @@ func set_face_identity(id: int) -> void:
 	if face_identity==next:
 		return
 	face_identity=next
+	_upload_workout_surface()
 	face_profile=NpcFaces.profile(next)
 	last_growth.clear()
 	refresh_shape_traits()
@@ -185,13 +197,18 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 func set_physiology(value: Array,wet: float) -> void:
 	var next_pump: Array=Physique.clean_pump(value)
 	var next_sweat: float=clampf(wet,0.0,1.0)
+	var first_region_sample := not workout_surface.has_regional_sample
+	workout_surface.has_regional_sample = true
 	if next_pump==local_pump and next_sweat==sweat:
+		if first_region_sample:
+			_upload_workout_surface()
 		# Pose/tissue updates upload contraction independently. Do not join
 		# worker jobs again for an identical idle appearance packet.
 		return
 	local_pump=next_pump
 	set_visual_pump(float(local_pump.max()))
 	sweat=next_sweat
+	_upload_workout_surface()
 	refresh_muscle_uniforms()
 
 func physique_packet() -> Array:
@@ -204,9 +221,12 @@ func set_physique_packet(value: Variant,g: Array,identity: int=-1) -> void:
 	var complete: bool=value is Array and value.size()==25
 	var next_pump: Array=Physique.clean_pump(value.slice(18,24)) if complete else Physique.zero6()
 	var next_sweat: float=Physique.numeric(value[24],0,0,1) if complete else 0.0
-	var changed: bool=next_pump!=local_pump or next_sweat!=sweat
+	var changed: bool=next_pump!=local_pump or next_sweat!=sweat or complete!=workout_surface.has_regional_sample
+	workout_surface.has_regional_sample = complete
 	local_pump=next_pump
 	sweat=next_sweat
+	if changed:
+		_upload_workout_surface()
 	set_visual_pump(float(local_pump.max()))
 	var previous: Dictionary=physique
 	set_physique(Physique.unpack(value,g,identity),g,identity)

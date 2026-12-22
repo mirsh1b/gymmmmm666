@@ -44,6 +44,12 @@ void vertex() {
 	vec4 m1=vec4(oblique,glute,thigh*front,thigh*rear);
 	vec4 m2=vec4(calf,delt*left,delt*right,bi_belly*front*left);
 	vec4 m3=vec4(bi_belly*front*right,upper*rear*left,upper*rear*right,lower);
+	trained_region = regional_workout_pump(m0, m1, m2, m3);
+	// Preserve the established standalone pump preview if no regional sample is
+	// available. Actual workouts use earned regional channels, including novices.
+	if (!workout_regional) {
+		trained_region = pump * smoothstep(0.05,0.60,local_growth);
+	}
 	// Fascial transfer: muscle volumes deform the skin through fat/soft tissue.
 	// Fat attenuates fine contours much more than total belly size.
 	float fat_waist=waist*shape_traits.w;
@@ -178,7 +184,12 @@ void vertex() {
 		float rounded=upper_limit*tanh(max(volume+soft,0.0)/upper_limit);
 		bounded=mix(bounded,rounded,roundness*smoothstep(0.0,0.008,bounded));
 		bounded=mix(bounded,broad_volume+soft,outer_flank*developed_core);
-		VERTEX+=NORMAL*bounded*exposed*COLOR.a;
+		// Animate only rib-cage skin, not neck, arms, waistband, rig or IK.
+		float ribs = torso * smoothstep(1.10,1.22,y) * (1.0-smoothstep(1.39,1.48,y));
+		float breath_offset = 0.0;
+		if (ribs > 0.0) { breath_offset = ribs * workout_breath(TIME, workout_lower.w); }
+		float shake = workout_tremor(TIME, local_tension, y, left);
+		VERTEX+=NORMAL*(bounded+breath_offset+shake)*exposed*COLOR.a;
 	}
 	float beard=beard_mask(rest_point);
 	float length_hair=beard_style==9?0.015:(beard_style==5?0.008:(beard_style==4?0.004:(beard_style==1?0.0007:0.0025)));

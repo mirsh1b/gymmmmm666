@@ -22,6 +22,30 @@ func set_shape(amount: float,tone: int=3,wet: float=0.0) -> void:
 	actor.anatomical_model.set_physiology([wet,wet,wet,wet,wet,wet],wet)
 	actor.anatomical_model.set_visual_pump(wet*0.75)
 	actor.anatomical_model.refresh_muscle_uniforms(true)
+# Opt in with -- --workout-review: compare exactly the same body, camera
+# and lighting. Load and recovery go through the gameplay pump equations.
+func capture_workout_series() -> void:
+	const P=preload("res://anatomical_physique.gd")
+	var m=actor.anatomical_model
+	var local:=P.zero6()
+	set_shape(0.45)
+	actor.set_gait_fatigue(0.0)
+	await capture("workout_rest")
+	P.charge(local,[0.,0.,0.,1.,0.,0.],5.0)
+	m.set_physiology(local,0.0)
+	m.refresh_muscle_uniforms(true)
+	await capture("workout_flexors")
+	actor.set_gait_fatigue(0.90)
+	m.set_physiology(local,0.85)
+	m.refresh_muscle_uniforms(true)
+	await capture("workout_fatigue_wet")
+	P.decay(local,130.0)
+	actor.set_gait_fatigue(0.15)
+	m.set_physiology(local,0.10)
+	m.refresh_muscle_uniforms(true)
+	await capture("workout_recovery")
+	actor.set_gait_fatigue(0.0)
+
 func _run() -> void:
 	if RenderingServer.get_current_rendering_method()!="forward_plus":
 		push_error("Expected real Forward+ for SSS")
@@ -63,6 +87,8 @@ func _run() -> void:
 	camera.position=Vector3(0.5,1.28,-3.0)
 	camera.look_at(Vector3(0,1.25,0))
 	camera.current=true
+	if OS.get_cmdline_user_args().has("--workout-review"):
+		await capture_workout_series()
 	set_shape(1.3)
 	await capture("skin_115_dry")
 	set_shape(1.6)
