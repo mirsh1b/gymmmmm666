@@ -23,6 +23,9 @@ static func build_curve(equivalent_kg: float) -> float:
 			return lerpf(LANDMARK_BUILD[i-1], LANDMARK_BUILD[i], smoothstep(LANDMARK_KG[i-1], LANDMARK_KG[i], equivalent_kg))
 	return LANDMARK_BUILD.back()
 
+static func frame_mass(total:float,lean:float,height_cm:int)->float:
+	return minf(lean*.80,23.8*pow(Genetics.body_scale(height_cm),1.8)+.20*(total-50.0))
+
 static func describe(height_cm: int, growth: Array, physique: Dictionary, pump: float = 0.0, conditioning: float = 0.5) -> Dictionary:
 	var safe_growth := []
 	for i in range(6):
@@ -33,7 +36,7 @@ static func describe(height_cm: int, growth: Array, physique: Dictionary, pump: 
 	var lean := total - adipose
 	var stature := Genetics.body_scale(height_cm)
 	# Non-muscular lean tissue includes the frame and organs. It is not counted twice.
-	var frame := minf(lean * 0.80, 23.8 * pow(stature, 1.8) + 0.20 * (total - 50.0))
+	var frame := frame_mass(total,lean,height_cm)
 	var muscle := lean - frame
 	var normalized := lean / ((1.0 - REFERENCE_FAT * 0.01) * stature * stature)
 	var build := build_curve(normalized)
@@ -71,6 +74,27 @@ static func adapted_fat(current: float, paid_dose: float, reserve: float) -> flo
 
 static func preview_growth(stage: int) -> float:
 	return (float(PREVIEW_KG[clampi(stage,0,PREVIEW_KG.size()-1)])-50.0)/50.0
+
+## Deliberately separate an authored balanced athlete from migrating a legacy save.
+## Legacy growth[5] conflates core/legs, so Physique.channels() gives unrecorded legs
+## only 62% of that channel. There is NO missing leg history for these known reference
+## bodies. Give all sixteen compartments the same starting development. Actual squat,
+## calf and pull training still change real groups independently; this never edits them.
+static func preview_profile(stage:int,tone:int,height_cm:int)->Dictionary:
+	var index:=clampi(stage,0,PREVIEW_KG.size()-1)
+	var kg:=float(PREVIEW_KG[index])
+	var fat:=float(PREVIEW_FAT[index])
+	var lean:=kg*(1.0-fat*.01)
+	var ref_lean:=kg*(1.0-REFERENCE_FAT*.01)
+	# Compare muscle to muscle, not all lean tissue: fixed skeleton/organs do not
+	# grow when replacing fat at equal total mass. Stature already scales the rig,
+	# so it enters this budget but is not applied a second time to the geometry.
+	var ratio:float=(lean-frame_mass(kg,lean,height_cm))/(ref_lean-frame_mass(kg,ref_lean,height_cm))
+	var amount:=clampf(preview_growth(index)*ratio,0.0,Balance.MAX_GROWTH)
+	var explicit:Array=[]
+	explicit.resize(16)
+	explicit.fill(amount)
+	return {"tone":clampi(tone,0,7),"fat":fat,"groups":explicit}
 
 static func preview_name(stage: int) -> String:
 	if stage==0:return "50 кг · худощавое телосложение"
