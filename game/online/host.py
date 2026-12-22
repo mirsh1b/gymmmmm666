@@ -29,6 +29,7 @@ from host_protocol import (
 from host_storage import (
     atomic_json, load_json, read_profile, write_profile, same_profile,
 )
+from host_climate import CLIMATE_PERIOD, WEATHER_AUTO
 from host_socket import WorldSocketMixin
 from host_authority import WorldAuthorityMixin
 
@@ -105,7 +106,13 @@ class World(WorldSocketMixin, WorldAuthorityMixin):
         self.meet_seconds = float(old_clock) if number(old_clock,0,1.1e11) else 0.0
         old_key = saved_world.get("meet_key",0) if isinstance(saved_world,dict) else 0
         self.meet_key = int(old_key) if type(old_key) is int and 0<old_key<1e15 else int(time.time()*1000)
-        self.weather = int(saved_world.get("weather", 0)) if isinstance(saved_world,dict) and number(saved_world.get("weather",0),0,2) else 0
+        saved_climate = saved_world if isinstance(saved_world, dict) else {}
+        choice = saved_climate.get("weather", 0)
+        self.weather = int(choice) if number(choice, 0, WEATHER_AUTO) and int(choice) == choice else 0
+        wetness, age = saved_climate.get("wetness", 0.), saved_climate.get("climate_age", 0.)
+        self.water_anchor = float(wetness) if number(wetness, 0, 1) else 0.
+        self.climate_age_anchor = float(age) % CLIMATE_PERIOD if number(age, 0, CLIMATE_PERIOD) else 0.
+        self.climate_anchor = time.monotonic()
         saved_time = saved_world.get("weather_time_mode", 0) if isinstance(saved_world, dict) else 0
         saved_hour = saved_world.get("weather_hour", 12.0) if isinstance(saved_world, dict) else 12.0
         self.weather_time_mode = int(saved_time) if number(saved_time, 0, 4) and int(saved_time) == saved_time else 0

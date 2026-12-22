@@ -216,6 +216,7 @@ static func begin_social(crowd: Crowd, i: int,humans: Array=[]) -> bool:
 	a.rest_count=int(a.rest_count)+1
 	var kind:=Crowd.Life.next_break(p,l,zone)
 	var duration:=Crowd.Life.duration(kind,l,p)
+	if preload("res://weather/resident_response.gd").try_break(crowd,i,duration): return true
 	if kind=="chat":
 		if crowd.seek_chat(i):
 			return true

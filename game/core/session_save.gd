@@ -22,11 +22,11 @@ static func sync_world_weather(g: State) -> void:
 		return
 	g.world_weather_revision=g.online_connection.weather_revision
 	if g.online_connection.shared_time_supported:
-		g.yard.weather.set_world_environment(g.online_connection.weather_mode,g.online_connection.weather_time_mode,g.online_connection.weather_hour_now())
+		g.yard.weather.set_world_environment(g.online_connection.weather_mode,g.online_connection.weather_time_mode,g.online_connection.weather_hour_now(),g.online_connection.weather_wetness,g.online_connection.weather_climate_age)
 	elif g.yard.weather.mode!=g.online_connection.weather_mode:
 		g.yard.weather.set_weather(g.online_connection.weather_mode)
 	if is_instance_valid(g.weather_select):
-		g.weather_select.select(g.yard.weather.mode)
+		g.weather_select.select(g.yard.weather.climate.selection)
 	if is_instance_valid(g.time_select):
 		g.time_select.select(g.yard.weather.time_mode)
 
@@ -61,6 +61,8 @@ static func save_game(g: State) -> bool:
 	g.nickname=clean_name
 	g.physique=State.Physique.clean(g.physique,g.growth)
 	var snapshot := {"meet_career_key":g.meet_career_key,"sport_meet":g.sport_meet.meet.snapshot(),"nutrition":g.nutrition.status(),"yard_population":g.saved_population,"nickname":g.nickname,"physique":g.physique,"height_cm":g.height_cm,"strength": g.strength, "endurance": g.endurance, "fatigue": g.fatigue, "records": g.records, "record_details": g.record_details, "progress_history": g.progress_history, "record_history": g.record_history, "mastered": g.mastered, "mastery": g.mastery, "mastery_work_seconds": g.mastery_work_seconds, "training": g.total_training, "growth": g.growth, "bench_weight": g.bench_weight, "squat_weight": g.squat_weight, "bench_plates": g.bench_stack,"scott_stack":g.scott_stack,"dumbbells":g.bell_loads,"ring_weight":g.ring_weight, "version": 11, "hairstyle": g.hairstyle, "outfit": g.outfit, "walk_style":g.walk_style_id,"run_style":g.run_style_id, "recent_dose": g.recent_dose, "recent_grip": g.recent_grip, "recent_power": g.recent_power, "deaths": g.deaths, "grip_strength": g.grip_strength, "grip_endurance": g.grip_endurance, "grip_fatigue": g.grip_fatigue, "explosive_power": g.explosive_power, "power_fatigue": g.power_fatigue, "economy":g.economy.snapshot()}
+	if not is_instance_valid(g.online_connection) and is_instance_valid(g.yard):
+		snapshot["yard_climate"]=g.yard.weather.climate.snapshot()
 	var err := g.save_store.write_slot(g.slot_index, snapshot)
 	if err != OK:
 		g.message = "Ошибка сохранения: " + error_string(err)
@@ -70,6 +72,7 @@ static func save_game(g: State) -> bool:
 
 static func load_game(g: State) -> void:
 	var data := g.save_store.read_slot(g.slot_index)
+	g.saved_yard_front=data.get("yard_climate")
 	g.nutrition.restore(data.get("nutrition",null))
 	g.sport_meet.meet.restore(data.get("sport_meet",null))
 	var slot_meet_identity:Variant=data.get("meet_career_key","")

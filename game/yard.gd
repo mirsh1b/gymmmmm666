@@ -18,6 +18,8 @@ var rack_stacks: Array = []
 var material_cache: Dictionary = {}
 var metal_materials: Dictionary = {}
 const WornMetal = preload("res://yard_metal.gdshader")
+var last_water_step:=-1
+var wet_materials:Array[ShaderMaterial]=[]
 var last_park_weather := -1
 var last_park_quality := -1
 var local_lamp_material: StandardMaterial3D
@@ -181,6 +183,13 @@ func _ready() -> void:
 		add_child(desktop_landscape)
 		desktop_landscape.build(park)
 		desktop_landscape.update_detail(weather.quality,weather.mode,target)
+	var materials:Array=park.scenery_materials.duplicate()
+	materials.append_array(metal_materials.values())
+	if is_instance_valid(desktop_landscape): materials.append(desktop_landscape.grass_material)
+	for mat:ShaderMaterial in materials:
+		# All registered yard shaders implement the tested wetness contract.
+		if mat!=null:
+			wet_materials.append(mat)
 
 func build_bar(offset: Vector3, number: int) -> void:
 	var steel := Color("#c2c7ca") if number>1 else Color("#d1ac61")
@@ -260,13 +269,16 @@ func _process(delta: float) -> void:
 	if is_instance_valid(weather):
 		weather.follow(target)
 		weather.advance_time(delta)
+		if last_water_step!=weather.wet_step:
+			last_water_step=weather.wet_step
+			for mat in wet_materials: mat.set_shader_parameter("wetness",float(last_water_step)/128.0)
 		sync_time_visuals()
 		if last_park_quality!=weather.quality or last_park_weather!=weather.mode:
 			last_park_quality=weather.quality
 			last_park_weather=weather.mode
-			park.set_visuals(last_park_quality,last_park_weather)
+			park.set_visuals(last_park_quality,last_park_weather if last_park_weather<=2 else 0)
 			for mat in metal_materials.values():
-				mat.set_shader_parameter("weather",float(last_park_weather))
+				mat.set_shader_parameter("weather",float(last_park_weather if last_park_weather<=2 else 0))
 				mat.set_shader_parameter("detail",0.0 if last_park_quality==0 else 1.0)
 
 func sync_time_visuals() -> void:

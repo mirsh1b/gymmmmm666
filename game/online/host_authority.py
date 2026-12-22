@@ -7,6 +7,7 @@ from host_protocol import (
     PLAYER_LEASE_SECONDS, ROLES, STATION_TYPES, WEATHER_SECONDS_PER_HOUR,
     WEATHER_TIME_HOURS, number, valid_npcs,
 )
+from host_climate import WEATHER_AUTO, climate_at
 from host_storage import atomic_json
 
 
@@ -26,9 +27,13 @@ class WorldAuthorityMixin:
         now = time.monotonic() if now is None else now
         return (self.weather_hour_anchor + max(0.0, now - self.weather_clock_anchor) / WEATHER_SECONDS_PER_HOUR) % 24.0
 
+    def climate_now(self, now: float) -> tuple[float, float]:
+        return climate_at(self.weather, self.climate_age_anchor, self.water_anchor, now - self.climate_anchor)
+
     def weather_state(self) -> dict:
         now = time.monotonic()
-        return {"mode": self.weather, "revision": self.weather_revision,
+        age, wet = self.climate_now(now)
+        return {"mode": self.weather, "wetness": wet, "climate_age": age, "revision": self.weather_revision,
                 "time_mode": self.weather_time_mode, "hour": self.weather_hour(now), "sample": now}
 
     async def change_weather(self, role: str, data: dict) -> None:
@@ -37,13 +42,16 @@ class WorldAuthorityMixin:
         mode = data.get("mode", self.weather)
         time_mode = data.get("time_mode", self.weather_time_mode)
         valid = (role in self.npc_members and ("mode" in data or "time_mode" in data)
-                 and number(mode, 0, 2) and int(mode) == mode
+                 and number(mode, 0, WEATHER_AUTO) and int(mode) == mode
                  and number(time_mode, 0, 4) and int(time_mode) == time_mode)
         if not valid or (mode == self.weather and time_mode == self.weather_time_mode):
             await self.send_to(role, {"type": "weather", **self.weather_state()})
             return
         now = time.monotonic()
         current_hour = self.weather_hour(now)
+        age, self.water_anchor = self.climate_now(now)
+        self.climate_age_anchor = age if mode == self.weather else 0.
+        self.climate_anchor = now
         self.weather = int(mode)
         self.weather_time_mode = int(time_mode)
         self.weather_hour_anchor = WEATHER_TIME_HOURS[self.weather_time_mode] if self.weather_time_mode else current_hour
@@ -59,7 +67,8 @@ class WorldAuthorityMixin:
         if valid_npcs(self.npc_profiles, True):
             atomic_json(self.data / "npc_profiles.json", self.npc_profiles)
             self.npc_saved_at = time.monotonic()
-        atomic_json(self.data / "world_sync.json", {"weather":self.weather,"weather_time_mode":self.weather_time_mode,
+        age, wet = self.climate_now(time.monotonic())
+        atomic_json(self.data / "world_sync.json", {"weather":self.weather,"wetness":wet,"climate_age":age,"weather_time_mode":self.weather_time_mode,
             "meet_clock":self.meet_time(),"meet_key":self.meet_key,"weather_hour":self.weather_hour(),"profiles":self.npc_profiles,
             "states":self.npc_states,"checkpoint":self.npc_checkpoint,"stations":self.npc_stations,"racks":self.rack_stacks})
 

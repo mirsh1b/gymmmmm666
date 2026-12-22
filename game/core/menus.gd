@@ -564,10 +564,10 @@ static func build_visual_settings(g: State, root: Control) -> void:
 	g.time_select.item_selected.connect(g.change_time_mode)
 	g.label(options,"ПОГОДА · общая" if is_instance_valid(g.online_connection) else "ПОГОДА",20)
 	g.weather_select = OptionButton.new()
-	for name_value in ["Ясно","Дождь","Снег"]:
+	for name_value in g.yard.weather.WEATHER_NAMES:
 		g.weather_select.add_item(name_value)
 	options.add_child(g.weather_select)
-	g.weather_select.select(g.yard.weather.mode)
+	g.weather_select.select(g.yard.weather.climate.selection)
 	g.weather_select.item_selected.connect(g.change_weather)
 	if is_instance_valid(g.online_connection):
 		g.label(options,"Погодой во дворе управляет сервер. После выбора дождись его подтверждения.",18)
@@ -654,7 +654,7 @@ static func toggle_visual_settings(g: State) -> void:
 static func request_world_weather(g: State, data: Dictionary) -> void:
 	# Show only confirmed server values, including while reconnecting.
 	if is_instance_valid(g.weather_select):
-		g.weather_select.select(g.yard.weather.mode)
+		g.weather_select.select(g.yard.weather.climate.selection)
 	if is_instance_valid(g.time_select):
 		g.time_select.select(g.yard.weather.time_mode)
 	var ok: bool=g.online_connection.ready_online and g.online_connection.send(data)==OK
