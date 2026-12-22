@@ -142,6 +142,16 @@ void fragment() {
 			skin*=1.0+micrograin*0.014+poregrain*0.006;
 			surface_data.r=clamp(surface_data.r+micrograin*0.075+poregrain*0.026,0.22,0.92);
 			pore_height+=micrograin*0.00012+poregrain*0.000035;
+			// The face retains its own complexion treatment. On the body,
+			// preserve the hue of the existing pigment tile, not neutral noise.
+			float skin_body=(1.0-smoothstep(1.46,1.56,y))*COLOR.a;
+			float luminance=dot(pigment,vec3(0.2126,0.7152,0.0722));
+			vec3 pigment_field=clamp((luminance-0.5)*2.65+(pigment-vec3(luminance))*3.10,vec3(-0.115),vec3(0.115));
+			vec2 follicle=epidermal_openings(p)*skin_body*(0.62+0.36*muscle_owner.y);
+			skin*=vec3(1.0)+skin_body*pigment_field;
+			skin*=vec3(1.0)-follicle.x*vec3(0.095,0.112,0.12)-follicle.y*vec3(0.017,0.027,0.030);
+			surface_data.r=clamp(surface_data.r+follicle.x*0.048+skin_body*(surface_data.b-0.5)*0.13,0.25,0.92);
+			pore_height-=follicle.x*0.000095;
 		}
 	}
 	skin=mix(skin,skin*vec3(1.07,0.92,0.91),flush*0.55);

@@ -49,10 +49,31 @@ float workout_film(vec3 p, vec4 owner, float damp, float forehead, float shoulde
 	float chest=owner.x*smoothstep(1.00,1.22,p.y)*(1.0-smoothstep(1.41,1.53,p.y));
 	float sternum=chest*(1.0-smoothstep(0.035,0.155,abs(p.x)));
 	float leg=clamp(owner.z+owner.w,0.0,1.0);
-	float sweat_zone=clamp(0.09+0.39*chest+0.29*sternum+0.38*forehead+0.32*shoulder+0.12*owner.y+0.06*leg,0.0,1.0);
+	float sweat_zone=clamp(0.09+0.39*chest+0.29*sternum+0.38*forehead+0.32*shoulder+0.19*owner.y+0.06*leg,0.0,1.0);
 	float patches=0.5+0.25*sin(p.y*40.0+sin(p.x*25.0)+p.z*16.0)+0.25*sin(p.x*48.0-p.z*36.0+p.y*17.0);
 	float onset=0.56-0.44*sweat_zone-0.10*patches;
 	return smoothstep(onset,1.0,damp)*(0.18+0.73*sweat_zone)*(0.75+0.25*patches);
+}
+
+// The pore map provides fine slopes, but a real epidermis also retains
+// low-frequency pigmentation in the shadow between specular highlights.
+// Rest-space jittered openings are attenuated before they are subpixel; a
+// lump-free, non-repeating distribution is preferable to a uniform speckle.
+vec2 epidermal_openings(vec3 p) {
+	vec2 uv=vec2(p.x+0.74*p.z+0.13*p.y,p.y-0.18*p.x+0.11*p.z)*208.0;
+	vec2 id=floor(uv);
+	vec3 h=fract(vec3(id.xyx)*vec3(0.11369,0.13787,0.12143));
+	h+=dot(h,h.yzx+19.19);
+	vec3 r=fract((h.xxy+h.yzz)*h.zyx);
+	vec2 xy=fract(uv)-(0.21+0.58*r.xy);
+	float px=max(length(fwidth(uv)),0.008);
+	float near_view=1.0-smoothstep(0.31,0.92,px);
+	float density=smoothstep(0.45,0.84,r.z);
+	float rr=mix(0.040,0.13,r.y);
+	float d=length(xy*vec2(1.0,0.84));
+	float dot_mask=1.0-smoothstep(max(rr-0.30*px,0.0),rr+0.55*px,d);
+	float soft=exp2(-dot(xy,xy)*13.0)*density;
+	return vec2(dot_mask*density,soft)*near_view;
 }
 
 // Irregular, stationary beads. All jitter stays inside its cell and the

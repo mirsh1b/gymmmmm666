@@ -25,6 +25,41 @@ func paired_stage(profile: String, stage: String) -> void:
 		view_at(Vector3(0.20,1.31,-0.95),Vector3(0.10,1.31,0),0.36)
 		await shot(profile+"_chest_"+stage)
 
+# Compare actual changes of the anterior rib silhouette. No deforming the
+# render, fake shader time override, or breathing controls in the simulation.
+func chest_edge(img: Image) -> float:
+	var sum:=0.0
+	var rows:=0
+	for iy in range(248,382,7):
+		var backdrop:=img.get_pixel(0,iy)
+		for ix in range(img.get_width()-1,0,-1):
+			var px:=img.get_pixel(ix,iy)
+			if absf(px.r-backdrop.r)+absf(px.g-backdrop.g)+absf(px.b-backdrop.b)>0.105:
+				sum+=ix;rows+=1;break
+	return sum/maxi(rows,1)
+
+func capture_breath(tag:String, fatigue:float) -> float:
+	actor.set_gait_fatigue(fatigue)
+	view_at(Vector3(3.20,1.28,-0.56),Vector3(0,1.28,0),0.63)
+	var lo:=INF;var hi:=-INF
+	var least: Image;var most: Image
+	# Full quiet breath is ~4.1 s. Sample for > one full cycle at 30 Hz.
+	for k in range(34):
+		for t in range(4): await process_frame
+		await RenderingServer.frame_post_draw
+		var frame:=root.get_texture().get_image()
+		var edge:=chest_edge(frame)
+		if edge<lo:lo=edge;least=frame
+		if edge>hi:hi=edge;most=frame
+	for sample in [["out",least],["in",most]]:
+		var img:Image=sample[1]
+		if img.save_png("ultimate-preview/breath_"+tag+"_"+sample[0]+".png")!=OK:
+			push_error("Unable to write breathing capture")
+			failures+=1
+		images_saved+=1
+	print("Chest edge ",tag," (pixels, 800x800 / 0.63 m): ",lo," ... ",hi,"; span ",hi-lo)
+	return hi-lo
+
 func _run() -> void:
 	if RenderingServer.get_current_rendering_method()!="forward_plus" or DisplayServer.get_name()=="headless":
 		push_error("A real Forward+ graphics context is required")
@@ -91,5 +126,16 @@ func _run() -> void:
 		actor.set_gait_fatigue(0.15)
 		m.set_physiology(dose,0.10);m.refresh_muscle_uniforms(true)
 		await paired_stage(key_name,"recovery")
+	# Only the breathing solver is allowed to change this fixed side view.
+	var lean: Array=[0.6,0.6,0.6,0.6,0.6,0.6]
+	actor.walk(0.0,0.0,lean)
+	m.set_physique(Physiology.clean({"fat":15.0,"tone":3},lean),lean)
+	m.set_physiology(Physiology.zero6(),0.0)
+	m.refresh_muscle_uniforms(true)
+	var quiet_span:=await capture_breath("rest",0.0)
+	var tired_span:=await capture_breath("tired",0.92)
+	if quiet_span<=0.0 or tired_span<=quiet_span:
+		push_error("Tired breathing should move the front chest edge farther than quiet breathing")
+		failures+=1
 	print("Matched native workout review: ",images_saved," images; failures=",failures)
-	quit(1 if failures>0 or images_saved!=20 else 0)
+	quit(1 if failures>0 or images_saved!=24 else 0)
