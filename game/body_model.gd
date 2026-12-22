@@ -106,6 +106,7 @@ static func load_skin_map(path: String,fallback: Color,normal: bool=false) -> Te
 		pixels.generate_mipmaps(normal)
 	return ImageTexture.create_from_image(pixels)
 
+static var shared_portrait_maps: Array[Texture2D] = []
 static func bind_skin_maps(mat: ShaderMaterial) -> void:
 	if shared_skin_maps.is_empty():
 		shared_skin_maps.append(load_skin_map(DATA_DIR+"skin_pigment.png",Color(0.5,0.5,0.5)))
@@ -114,6 +115,12 @@ static func bind_skin_maps(mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("skin_pigment_map",shared_skin_maps[0])
 	mat.set_shader_parameter("skin_normal_map",shared_skin_maps[1])
 	mat.set_shader_parameter("skin_surface_map",shared_skin_maps[2])
+
+	if shared_portrait_maps.is_empty():
+		shared_portrait_maps.append(load_skin_map(DATA_DIR+"portrait/face_pigment_ao.png",Color(.5,.5,.5,1.)))
+		shared_portrait_maps.append(load_skin_map(DATA_DIR+"portrait/face_slope_rough.png",Color(.5,.5,.65)))
+	mat.set_shader_parameter("face_pigment_ao",shared_portrait_maps[0])
+	mat.set_shader_parameter("face_slope_rough",shared_portrait_maps[1])
 
 static func bind_skin_microdetail(mat: ShaderMaterial) -> void:
 	if not is_instance_valid(shared_skin_microdetail_map):

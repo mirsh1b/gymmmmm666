@@ -81,6 +81,7 @@ varying vec4 muscle_owner; // torso, arm, thigh, shin
 
 #include "res://assets/body/skin/anatomical_relief.gdshaderinc"
 #include "res://assets/body/skin/facial_performance.gdshaderinc"
+#include "res://assets/body/portrait/face_material.gdshaderinc"
 // Signed rest-space garment mask. The 30 cm lateral gate includes every
 // leg vertex but excludes hands (neutral hand x exceeds 0.51 m here).
 float bottom_distance(vec3 p) {
@@ -156,6 +157,21 @@ void fragment() {
 	skin*=mix(vec3(1.0),vec3(1.04,0.82,0.83),lip_edge);
 	skin*=1.0-0.26*lip_contact;
 	skin=face_complexion(skin,p);
+	float face_detail=portrait_weight(p);
+	float face_ao=1.0;
+	float portrait_rough=.65;
+	if(face_detail>0.0){
+		vec2 fuv=portrait_uv(p);
+		vec4 pigment=texture(face_pigment_ao,fuv);
+		skin*=mix(vec3(1.),pigment.rgb*2.,face_detail);
+		face_ao=mix(1.,pigment.a,face_detail);
+		vec3 material=texture(face_slope_rough,fuv).rgb;
+		portrait_rough=material.b;
+		if(detail_level>=2){
+			vec2 slope=(material.rg-vec2(.5))*1.36;
+			pore_derivatives+=face_detail*vec2(dot(slope,dFdx(p.xy)),dot(slope,dFdy(p.xy)));
+		}
+	}
 	float height_field = 0.0;
 	float core_occlusion=0.0;
 	height_field+=pore_height;
@@ -296,7 +312,9 @@ void fragment() {
 	ROUGHNESS = clamp(surface_data.r+0.11*folds-0.08*oil_zone-0.025*visible_pump-0.015*skin_strain,0.50,0.90);
 	// Micro-AO affects indirect light only, not painted-in shadows.
 	AO=mix(1.0,surface_data.g,detail_level>0?0.55:0.0)*(1.0-core_occlusion);
-	AO_LIGHT_AFFECT=0.0;
+	AO*=face_ao;
+	ROUGHNESS=mix(ROUGHNESS,portrait_rough,face_detail*.88);
+	AO_LIGHT_AFFECT=0.16*face_detail;
 	ROUGHNESS=mix(ROUGHNESS,0.90,beard*0.85);
 	ROUGHNESS=mix(ROUGHNESS,0.42,injury_wet*0.55);
 	float wetness=0.0;
