@@ -380,7 +380,9 @@ func _physics_process(delta: float) -> void:
 				var prior_phase := trick_phase
 				if (effort or height > 0.0 or exercise == 9 or (exercise in [7,8] and trick_phase == 1)) and (exercise!=Balance.SQUAT or height<0.999):
 					total_training += delta
-				if exercise in Balance.STATICS:
+				if npc_crowd.duel.get("phase")=="player" and npc_crowd.duel.get("mode")==preload("res://competition/rules.gd").PLANK:
+					preload("res://competition/plank.gd").player(self,delta,effort)
+				elif exercise in Balance.STATICS:
 					static_step(delta, effort, tap)
 					if hold_broken and str(npc_crowd.duel.get("phase",""))=="player":
 						npc_crowd.submit_duel_player(exercise,mass,grip,reps,best_hold)

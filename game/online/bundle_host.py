@@ -11,7 +11,7 @@ import sys
 
 SOURCE = Path(__file__).resolve().parent
 # Dependencies first: all local imports are 'from module import name' without aliases.
-MODULES = ("host_protocol", "host_storage", "host_socket", "host_authority", "host")
+MODULES = ("host_contest", "host_protocol", "host_storage", "host_socket", "host_authority", "host")
 
 
 def standalone_source() -> str:

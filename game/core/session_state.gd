@@ -40,6 +40,7 @@ var watch_id := -1
 var watch_button: Button
 var duel_panel: Control
 var duel_label: Label
+var duel_again: Button
 var duel_cancel: Button
 var duel_ui_clock := 0.0
 var talk_button: Button

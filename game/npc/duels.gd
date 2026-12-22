@@ -1,4 +1,6 @@
 extends RefCounted
+const Rules=preload("res://competition/rules.gd")
+const Series=preload("res://competition/series.gd")
 const Crowd = preload("res://npc_crowd.gd")
 
 static func handle_duel_action(crowd: Crowd, data: Dictionary,humans: Array) -> void:
@@ -18,9 +20,11 @@ static func handle_duel_action(crowd: Crowd, data: Dictionary,humans: Array) -> 
 		error="Соревнование уже завершено или отменено."
 	else:
 		match action:
+			"next":
+				error=continue_world(crowd,humans)
 			"begin":
 				var pos: Array=data.get("pos",[])
-				if str(crowd.world_duel.phase)=="ready" and int(data.station)==int(crowd.world_duel.station) and pos.size()==3 and crowd.decode_vector(pos).distance_to(Crowd.Layout.center(int(data.station)))<=2.1:
+				if str(crowd.world_duel.phase)=="ready" and float(crowd.world_duel.get("ready_in",0.0))<=0.0 and int(data.station)==int(crowd.world_duel.station) and pos.size()==3 and crowd.decode_vector(pos).distance_to(Rules.location(crowd.world_duel))<=2.1:
 					crowd.world_duel.phase="player"
 					crowd.duel_lease=180.0
 				else:
@@ -162,7 +166,7 @@ static func start_duel(crowd: Crowd, i: int,ex: int,kg: float,humans: Array,shar
 		var data: Dictionary=crowd.conversation_data(i)
 		if data.is_empty():
 			return "Спортсмен недоступен."
-		crowd.guest_duel={"id":i,"name":Crowd.Origins.display_name(data.profile,i),"ex":ex,"kg":kg,"station":-1,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared,"role":crowd.role_key()}
+		crowd.guest_duel={"id":i,"name":Crowd.Origins.display_name(data.profile,i),"ex":Rules.exercise(ex),"mode":ex,"kg":kg,"station":-1,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared,"role":crowd.role_key()}
 		crowd.duel_pending=5.0
 		if crowd.owner_game.online_connection.send({"type":"npc_duel_action","action":"request","id":i,"ex":ex,"kg":kg,"shared":shared})!=OK:
 			crowd.guest_duel.clear()
@@ -172,15 +176,22 @@ static func start_duel(crowd: Crowd, i: int,ex: int,kg: float,humans: Array,shar
 	return crowd.start_world_duel(i,ex,kg,humans,shared,crowd.role_key())
 
 static func start_world_duel(crowd: Crowd, i: int,ex: int,kg: float,humans: Array,shared: bool,participant: String) -> String:
-	if Crowd.Meet.active(crowd):return "Сначала закончи турнир."
-	if crowd.world_duel_active():
-		return "Сначала закончи текущее соревнование."
-	if i<0 or i>=crowd.agents.size() or bool(crowd.agents[i].get("population_absent",false)) or ex not in [0,4,6]:
-		return "Недоступное соревнование."
-	if ex==6 and (kg<20.0 or kg>300.0 or not is_equal_approx(kg/2.5,roundf(kg/2.5))):
-		return "Выбери общий вес от 20 до 300 кг."
-	if ex!=6 and kg!=0.0:
-		return "В этом соревновании используется собственный вес."
+	if not Rules.legal(ex,kg): return "Недопустимый вид или вес соревнования."
+	if shared and ex not in [0,4,6]: return "Совместный подход недоступен для этой дисциплины."
+	if not Series.calendar(crowd,ex,participant): return "Ты уже использовал попытку этого периода."
+	var seeds:Array=Series.seeds(crowd,i) if ex in [Rules.WEEKLY,Rules.SEASON] else [i]
+	if seeds.is_empty(): return "Для сетки нужны ещё два свободных спортсмена."
+	var error:=start_leg(crowd,ex,kg,humans,shared,participant,0,seeds,[])
+	if error.is_empty(): Series.calendar(crowd,ex,participant,true)
+	return error
+
+static func start_leg(crowd:Crowd, mode:int, kg:float, humans:Array, shared:bool, participant:String, leg:int, seeds:Array, rounds:Array) -> String:
+	if Crowd.Meet.active(crowd):return "Сначала закончи турнир у стойки."
+	if crowd.world_duel_active():return "Сначала закончи текущее соревнование."
+	var i:=int(seeds[leg] if mode in [Rules.WEEKLY,Rules.SEASON] else seeds[0])
+	var ex:=Rules.exercise(mode,leg)
+	if i<0 or i>=crowd.agents.size() or bool(crowd.agents[i].get("population_absent",false)) or crowd.agents[i].get("away",false):
+		return "Спортсмен сейчас недоступен."
 	var a: Dictionary=crowd.agents[i]
 	if not str(a.get("talk_role","")).is_empty() and str(a.talk_role)!=participant:
 		return "У этого спортсмена уже есть приглашение."
@@ -188,18 +199,29 @@ static func start_world_duel(crowd: Crowd, i: int,ex: int,kg: float,humans: Arra
 		return "Сейчас я участвую в районном соревновании."
 	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","")=="sit":
 		return "Я сейчас в подходе. Давай после него!"
-	var id := crowd.pick_station(ex,i,humans)
-	if id<0:
-		return "Подожди, пока освободится снаряд."
-	var destination := Crowd.Layout.center(id)+Vector3(0,0,1.25)
-	var points := crowd.route(a.pos,destination)
-	if points.is_empty():
+	var floor_event:=Crowd.Train.is_floor(ex)
+	var mat:Variant=crowd.floor_training_point(i) if floor_event else null
+	var id:=-1 if floor_event else crowd.pick_station(ex,i,humans)
+	if (floor_event and mat==null) or (not floor_event and id<0):
+		return "Подожди, пока освободится снаряд или мат."
+	var destination:Vector3=mat if floor_event else Crowd.Layout.center(id)+Vector3(0,0,1.25)
+	var points:=crowd.route(a.pos,destination)
+	if points.is_empty() or Vector3(points[-1]).distance_to(destination)>0.08:
 		return "Не могу добраться до снаряда."
 	crowd.end_player_talk(i,participant)
 	crowd.release_pair(i)
 	a.social_kind=""
 	a.life.observed=-1
+	var series_key:String=crowd.world_duel.get("series_key","") if leg>0 else ""
+	if series_key.is_empty():
+		var serial:=int(crowd.agents[0].get("contest_serial",0))+1
+		crowd.agents[0].contest_serial=serial
+		series_key="%s:%s:%d"%[str(Crowd.Meet.scope(crowd)).left(16),participant,serial]
 	crowd.world_duel={"id":i,"name":Crowd.Origins.display_name(crowd.profiles[i],i),"ex":ex,"kg":kg,"station":id,"phase":"npc","npc_score":0.0,"player_score":0.0,"shared":shared,"role":participant}
+	var names:Array=[]
+	for seed_id:int in seeds: names.append(Crowd.Origins.display_name(crowd.profiles[seed_id],seed_id))
+	crowd.world_duel.merge({"series_key":series_key,"mode":mode,"leg":leg,"seeds":seeds,"seed_names":names,"rounds":rounds,"ready_in":Rules.COUNTDOWN,"confirmed":false})
+	if floor_event: crowd.world_duel.mat=[destination.x,destination.y,destination.z]
 	crowd.duel_lease=180.0
 	a.ex=ex
 	a.kg=kg
@@ -221,13 +243,16 @@ static func start_world_duel(crowd: Crowd, i: int,ex: int,kg: float,humans: Arra
 
 static func begin_duel_player(crowd: Crowd, station: int) -> bool:
 	var current: Dictionary=crowd.duel
-	if str(current.get("phase",""))!="ready" or station!=int(current.get("station",-1)):
+	if str(current.get("phase",""))!="ready" or float(current.get("ready_in",0.0))>0.0 or station!=int(current.get("station",-1)):
 		return false
 	if not crowd.authority:
 		if crowd.owner_game.online_connection.send({"type":"npc_duel_action","action":"begin","station":station})!=OK:
 			return false
 		crowd.duel_pending=5.0
 	current.phase="player"
+	var game=crowd.owner_game
+	if is_instance_valid(game) and "courtyard_audio" in game and is_instance_valid(game.courtyard_audio) and game.courtyard_audio.has_method("sport_event") and is_instance_valid(game.athlete):
+		game.courtyard_audio.sport_event("crowd_start",game.athlete.global_position)
 	return true
 
 static func submit_duel_player(crowd: Crowd, ex: int,kg: float,grip: int,reps: int,hold: float) -> bool:
@@ -236,8 +261,8 @@ static func submit_duel_player(crowd: Crowd, ex: int,kg: float,grip: int,reps: i
 	if not crowd.authority:
 		if crowd.owner_game.online_connection.send({"type":"npc_duel_action","action":"submit","ex":ex,"kg":kg,"grip":grip,"reps":reps,"hold":hold})!=OK:
 			return false
-		crowd.guest_duel.player_score=Crowd.score(ex,reps,hold)
-		crowd.guest_duel.phase="done"
+		crowd.guest_duel.confirmed=false # host reply alone finalizes result
+		crowd.guest_duel.phase="player"
 		crowd.duel_pending=5.0
 		return true
 	return crowd.submit_world_duel(ex,kg,grip,reps,hold)
@@ -249,11 +274,34 @@ static func submit_world_duel(crowd: Crowd, ex: int,kg: float,grip: int,reps: in
 		crowd.world_duel.phase="cancelled"
 		crowd.world_duel.reason="Условия подхода изменились."
 		return false
-	crowd.world_duel.player_score=Crowd.score(ex,reps,hold)
-	crowd.world_duel.phase="done"
+	crowd.world_duel.player_score=Rules.score(int(crowd.world_duel.get("mode",ex)),ex,reps,hold)
+	Series.settle(crowd.world_duel)
+	if not crowd.world_duel.get("shared",false):
+		var witness:=Series.spectators(crowd,crowd.world_duel)
+		if crowd.has_method("record_sport_event"):
+			var d:=crowd.world_duel
+			var result_for_npc:="draw" if is_equal_approx(d.npc_score,d.player_score) else ("win" if d.npc_score>d.player_score else "loss")
+			crowd.call("record_sport_event",int(d.id),"contest_result",{"mode":int(d.get("mode",ex)),"exercise":ex,"npc_score":d.npc_score,"player_score":d.player_score,"outcome":result_for_npc,"final":not d.more,"spectator":witness,"event_key":str(d.get("series_key",""))+":"+str(d.rounds.size()),"role":str(d.role)})
+	crowd.network_clock=crowd.NETWORK_INTERVAL
 	var result: String="draw" if is_equal_approx(float(crowd.world_duel.player_score),float(crowd.world_duel.npc_score)) else ("win" if float(crowd.world_duel.player_score)>float(crowd.world_duel.npc_score) else "loss")
 	crowd.say(int(crowd.world_duel.id),Crowd.Social.apply_event(crowd.profiles[int(crowd.world_duel.id)],str(crowd.world_duel.get("role",crowd.role_key())),"shared" if bool(crowd.world_duel.get("shared",false)) else result))
 	return true
+
+static func continue_world(crowd:Crowd, humans:Array) -> String:
+	var d:=crowd.world_duel
+	if d.get("phase")!="done" or not d.get("confirmed",false): return "Судья ещё не зафиксировал результат."
+	var mode:=int(d.get("mode",d.ex))
+	if d.get("more",false):
+		return start_leg(crowd,mode,float(d.kg),humans,false,str(d.role),int(d.leg)+1,d.seeds,d.rounds)
+	if mode in [Rules.WEEKLY,Rules.SEASON]: return "Одна сетка на период."
+	return start_world_duel(crowd,int(d.id),mode,float(d.kg),humans,false,str(d.role))
+
+static func continue_duel(crowd:Crowd, humans:Array) -> String:
+	if crowd.authority: return continue_world(crowd,humans)
+	if crowd.duel_pending>0.0: return "Ждём судью."
+	if crowd.owner_game.online_connection.send({"type":"npc_duel_action","action":"next"})!=OK: return "Нет связи с судьёй."
+	crowd.duel_pending=5.0
+	return ""
 
 static func cancel_duel(crowd: Crowd) -> void:
 	if not crowd.duel_active():

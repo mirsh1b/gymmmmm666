@@ -63,10 +63,10 @@ static func discard(a: Dictionary) -> void:
 	a.pending_mastery_seconds=0.0
 
 # The same local fatigue, intensity and stimulus equations as game.gd.
-static func consume(p: Dictionary,a: Dictionary,dt: float,factor: float,productive: bool) -> void:
+static func consume(p: Dictionary,a: Dictionary,dt: float,factor: float,productive: bool, contest_weights: Array = []) -> void:
 	var ex := int(a.ex)
 	var kg := float(a.kg)
-	var w := weights(ex,int(a.grip),bool(a.transition))
+	var w := weights(ex,int(a.grip),bool(a.transition)) if contest_weights.is_empty() else contest_weights
 	var load_required := demand(p,ex,kg,bool(a.transition))
 	var pull_fatigue := 2.35 * Balance.pull_set_fatigue(int(a.get("reps",0))) if ex in [0,28,29] else 1.0
 	if not p.has("local_pump"):

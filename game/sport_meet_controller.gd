@@ -12,6 +12,9 @@ func at_board()->bool:
 	return is_instance_valid(game) and game.session_ready and is_instance_valid(game.athlete) and Venue.competition_at(game.athlete.position) and not game.mounted and not game.dismounting
 func data()->Dictionary:
 	var x:=meet.display(game.records,at_board(),game.nickname)
+	var rules=preload("res://competition/rules.gd")
+	var career=meet.contest_career
+	x.contest={"week":rules.week(meet.clock),"season":rules.season(meet.clock),"weekly":career.eligible(rules.WEEKLY,meet.clock),"seasonal":career.eligible(rules.SEASON,meet.clock),"standings":career.standings(),"history":career.history.duplicate(true)}
 	x.station_name=("Скамья" if meet.is_gym() else "Турник")+" №%d"%Layout.number(meet.station) if meet.station>=0 else "Снаряд назначается при регистрации"
 	x.notice+=" Время указано в секундах игры."
 	if meet.registered>=0 and not meet.finalized:

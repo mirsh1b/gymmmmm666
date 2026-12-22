@@ -22,6 +22,8 @@ SNAPSHOT_SEND_TIMEOUT = 1.5
 CONTROL_SEND_TIMEOUT = 15.0
 NPC_COUNT = 30
 STATION_CENTERS = ((0,0),(2.75,0),(-3.7,-16.2),(-5.5,0),(-9.7,0),(-3.7,-7.9),(7.5,0),(11,0),(-3.7,-12.4),(9.4,-7.5),(9.4,-11),(9.4,-14.5),(-9,6.6),(-5,8),(7.6,6.6),(11,7.5),(2.9,-15),(2.9,-9.6),(-15.8,3.5))
+from host_contest import CONTEST_EXERCISES, CONTEST_MODES, contest_location
+
 STATION_TYPES = (0,5,6,0,5,6,0,5,6,22,22,22,0,5,0,5,23,24,28)
 EXERCISE_COUNT = 34
 ROLES = ("host", "guest")
@@ -406,9 +408,9 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
             if event["stage"]=="sets" and (not ids or len(scores)!=len(ids)):
                 return False
         duel=a.get("duel_state",{})
-        if not isinstance(duel,dict) or len(json.dumps(duel))>2000:
+        if not isinstance(duel,dict) or len(json.dumps(duel, ensure_ascii=False))>3000:
             return False
-        if duel and (duel.get("role") not in ("host","guest","solo") or duel.get("phase") not in ("npc","exit","ready","player","done","cancelled") or not number(duel.get("station"),0,len(STATION_TYPES)-1) or not number(duel.get("id"),0,NPC_COUNT-1) or duel.get("ex") not in (0,4,6) or not number(duel.get("kg"),0,300)):
+        if duel and (duel.get("role") not in ("host","guest","solo") or duel.get("phase") not in ("npc","exit","ready","player","done","cancelled") or not number(duel.get("station"),-1,len(STATION_TYPES)-1) or (duel.get("station")==-1 and not contest_location(duel,-1,duel.get("mat"))) or not number(duel.get("id"),0,NPC_COUNT-1) or duel.get("ex") not in CONTEST_EXERCISES or duel.get("mode",duel.get("ex")) not in CONTEST_MODES or not number(duel.get("kg"),0,300)):
             return False
         for key in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g"):
             v=a.get(key)

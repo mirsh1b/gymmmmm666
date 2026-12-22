@@ -472,6 +472,7 @@ static func build_hud(g: State) -> void:
 	g.duel_panel=duel_box.get_parent() as Control
 	g.hud_top.move_child(g.duel_panel,1)
 	g.duel_label=g.label(duel_box,"",18)
+	g.duel_again=g.hud_action(duel_box,"Реванш",func():preload("res://core/residents.gd").continue_contest(g))
 	g.duel_cancel=g.hud_action(duel_box,"Отменить соревнование",g.cancel_npc_duel)
 	g.duel_panel.hide()
 	var invitation_dock:=g.hud_dock(root,Vector4(1,0,1,0),Vector4(-410,134,-16,490),false)

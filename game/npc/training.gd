@@ -1,4 +1,5 @@
 extends RefCounted
+const Contest=preload("res://competition/rules.gd")
 const Crowd = preload("res://npc_crowd.gd")
 
 static func start_meet_heat(crowd: Crowd, event_id:int,tier:int,ex:int,kg:float,player_station:int) -> bool:
@@ -207,7 +208,7 @@ static func finish(crowd: Crowd, i: int) -> void:
 	if crowd.record_value(p,a)>float(a.life.get("record_before",0.0))+0.01 and not bool(a.failed):
 		crowd.react_to_set(i,false)
 	if str(crowd.world_duel.get("phase",""))=="npc" and int(crowd.world_duel.id)==i and bool(a.get("challenge",false)):
-		crowd.world_duel.npc_score=Crowd.score(int(a.ex),int(a.reps),float(a.hold))
+		crowd.world_duel.npc_score=Contest.score(int(crowd.world_duel.get("mode",a.ex)),int(a.ex),int(a.reps),float(a.hold))
 		crowd.world_duel.phase="exit"
 	a.challenge=false
 	if int(a.reps)>0 or float(a.hold)>=2.0:
@@ -215,6 +216,13 @@ static func finish(crowd: Crowd, i: int) -> void:
 	var was_on_equipment:=str(a.phase) in ["mount","train","failed"]
 	a.exit_from=a.pos
 	a.exit_to=Crowd.Layout.center(int(a.station))+Vector3(0,0,1.25) if int(a.station)>=0 else a.pos
+	if int(a.station)<0 and crowd.world_duel.get("phase")=="exit" and crowd.world_duel.get("id")==i:
+		# Hand the floor mat over instead of leaving the opponent standing
+		# on the player's exact exercise footprint until the match ends.
+		for offset:Vector3 in [Vector3(1.35,0,0),Vector3(-1.35,0,0),Vector3(0,0,-1.35)]:
+			var side:Vector3=a.pos+offset
+			if not crowd._path_blocked(side):
+				a.exit_to=side;break
 	a.phase="exit"
 	a.timer=0.0
 	a.speed=0.0
@@ -222,6 +230,8 @@ static func finish(crowd: Crowd, i: int) -> void:
 	a.blend=1.0 if was_on_equipment else 0.0
 
 static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
+	if crowd.world_duel.get("phase")=="ready":
+		crowd.world_duel.ready_in=maxf(0.0, float(crowd.world_duel.get("ready_in",0.0))-dt)
 	crowd.traffic_clock+=dt
 	if crowd.traffic_clock>=0.15:
 		crowd.traffic_clock=0.0
@@ -362,7 +372,10 @@ static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
 					if Crowd.Train.uses_grip(int(a.ex)) and not Crowd.Train.grip_step(p,a,dt,false):
 						crowd.start_failure(i,true)
 			"train":
-				var outcome := Crowd.Train.tick(p,a,dt)
+				var contest:bool=a.get("challenge",false) and crowd.world_duel.get("phase")=="npc" and int(crowd.world_duel.get("id",-1))==i
+				var plank:bool=contest and crowd.world_duel.get("mode")==Contest.PLANK
+				var outcome:String=preload("res://competition/plank.gd").resident(p,a,dt) if plank else Crowd.Train.tick(p,a,dt)
+				if contest and (float(a.work_time)>=Contest.LIMIT_SECONDS or float(a.hold)>=Contest.LIMIT_SECONDS): outcome="done"
 				if float(a.air)>=0.0 and int(a.ex) in [7,8]:
 					var flight := float(a.air)
 					a.pos=Crowd.Layout.center(id)+Vector3(0,sin(flight*PI)*(0.62 if int(a.ex)==8 else 0.46),sin(flight*PI)*0.32)

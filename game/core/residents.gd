@@ -1,6 +1,8 @@
 extends RefCounted
 ## Resident interactions, competitions, invitations and NPC observation.
 
+const Contest=preload("res://competition/rules.gd")
+const Series=preload("res://competition/series.gd")
 const State = preload("res://core/session_state.gd")
 
 static func competition_scope(g: State) -> String:
@@ -140,6 +142,8 @@ static func toggle_npc_watch(g: State) -> void:
 static func begin_sport_match_reward(g: State) -> void:
 	g.duel_reward_pending=true
 	g.duel_reward_key=g.economy.new_event_id("sports-1x1")
+	if is_instance_valid(g.npc_crowd) and g.npc_crowd.duel.get("mode") in [Contest.WEEKLY,Contest.SEASON]:
+		g.save_game()
 
 static func process_sport_match_reward(g: State) -> void:
 	if not g.duel_reward_pending or not is_instance_valid(g.npc_crowd):
@@ -147,10 +151,26 @@ static func process_sport_match_reward(g: State) -> void:
 	var duel: Dictionary=g.npc_crowd.duel
 	var phase: String=str(duel.get("phase",""))
 	if phase=="done":
+		if duel.get("more",false) or (not g.npc_crowd.authority and duel.has("mode") and not duel.get("confirmed",false)): return
+		var career=g.sport_meet.meet.contest_career
+		if duel.has("rounds") and career.record(str(duel.get("series_key",g.duel_reward_key)),duel,g.nickname):
+			if g.has_method("quest_contest_result"):g.call("quest_contest_result",duel)
+			if int(duel.get("mode",-1)) in [Contest.WEEKLY,Contest.SEASON]:
+				var clock:float=g.sport_meet.meet.clock
+				career.mark_start(duel.mode,clock)
+				if duel.rounds.size()==3 and float(duel.player_score)>float(duel.npc_score):
+					var weekly:bool=int(duel.mode)==Contest.WEEKLY
+					var period:int=Contest.week(clock) if weekly else Contest.season(clock)
+					g.economy.credit_once("cup:%s:%d:%d"%[g.economy.meet_scope,int(duel.mode),period],180 if weekly else 450,"Кубок недели" if weekly else "Чемпионат сезона")
 		# A draw or shared session is not a win/loss. Result faces are local
 		# visual events only; scores, persistence, wallet and packets are unchanged.
 		var player_score:=float(duel.get("player_score",0.0))
 		var npc_score:=float(duel.get("npc_score",0.0))
+		if duel.get("mode")==Contest.MEDLEY and duel.get("rounds",[]).size()==3:
+			player_score=Contest.count_points(duel.rounds,true)
+			npc_score=Contest.count_points(duel.rounds,false)
+		if not bool(duel.get("shared",false)) and is_instance_valid(g.courtyard_audio) and g.courtyard_audio.has_method("sport_event") and is_instance_valid(g.athlete):
+			g.courtyard_audio.call("sport_event","victory" if player_score>npc_score else "crowd_finish",g.athlete.global_position)
 		if not bool(duel.get("shared",false)) and not is_equal_approx(player_score,npc_score):
 			var won:=player_score>npc_score
 			show_match_face(g.athlete,won)
@@ -249,6 +269,18 @@ static func request_npc_duel(g: State, id: int,ex: int,kg: float,shared: bool=fa
 	g.npc_dialogue.close_dialogue()
 	g.start_npc_watch(id)
 
+static func continue_contest(g:State) -> void:
+	if g.mounted or g.dismounting: return
+	var d:Dictionary=g.npc_crowd.duel
+	if d.get("phase")!="done": return
+	var more:bool=d.get("more",false)
+	var id:int=d.get("id",-1)
+	var err:=preload("res://npc/duels.gd").continue_duel(g.npc_crowd,g.remote_occupied_stations())
+	if not err.is_empty(): g.toast=err;g.toast_time=3.0;return
+	if not more: g.begin_sport_match_reward()
+	if g.npc_crowd.authority: id=int(g.npc_crowd.duel.get("id",id))
+	g.start_npc_watch(id)
+
 static func cancel_npc_duel(g: State) -> void:
 	if g.npc_crowd.duel_active():
 		g.npc_crowd.cancel_duel()
@@ -299,26 +331,39 @@ static func update_npc_features(g: State, dt: float) -> void:
 	if not g.duel_panel.visible:
 		return
 	var ex := int(duel.ex)
-	var title := ("%s · %s · %s" % ["СОВМЕСТНЫЙ ПОДХОД" if bool(duel.get("shared",false)) else "ДУЭЛЬ",str(duel.name),State.NAMES[ex]])
-	if ex==6:
+	var mode:=int(duel.get("mode",ex))
+	var title := ("%s · %s · %s" % ["СОВМЕСТНЫЙ ПОДХОД" if bool(duel.get("shared",false)) else "ДУЭЛЬ",str(duel.name),Contest.title(mode) if mode not in [Contest.MEDLEY,Contest.WEEKLY,Contest.SEASON] else State.NAMES[ex]])
+	if float(duel.kg)>0.0:
 		title+=" · %.1f кг" % float(duel.kg)
 	var npc_score := float(duel.npc_score)
 	if phase=="npc" and int(duel.id)<g.npc_crowd.agents.size():
 		var a: Dictionary=g.npc_crowd.agents[int(duel.id)]
-		npc_score=g.npc_crowd.score(ex,int(a.reps),float(a.hold))
+		npc_score=Contest.score(mode,ex,int(a.reps),float(a.hold))
 	elif phase=="npc" and int(duel.id)<g.npc_crowd.actors.size() and is_instance_valid(g.npc_crowd.actors[int(duel.id)]):
 		var state: Array=g.npc_crowd.actors[int(duel.id)].snapshot
 		if state.size()==19:
-			npc_score=g.npc_crowd.score(ex,int(state[17]),float(state[18]))
-	var yours := g.npc_crowd.score(ex,g.reps,g.best_hold) if phase=="player" else float(duel.player_score)
-	var summary := "%s: %s  /  Ты: %s" % [str(duel.name),State.NPCDialogue.result_text(ex,npc_score),State.NPCDialogue.result_text(ex,yours)]
+			npc_score=Contest.score(mode,ex,int(state[17]),float(state[18]))
+	var yours := Contest.score(mode,ex,g.reps,g.best_hold) if phase=="player" else float(duel.player_score)
+	var summary := "%s: %s  /  Ты: %s" % [str(duel.name),Contest.format_score(mode,ex,npc_score),Contest.format_score(mode,ex,yours)]
 	match phase:
 		"npc","exit": summary+="\nПопытка соперника. V — вернуться к себе."
-		"ready": summary+="\nТвой ход: подойди к свободному %s и нажми E." % ("жиму" if ex==6 else "турнику")
+		"ready":
+			var wait:=ceili(float(duel.get("ready_in",0.0)))
+			var target:="мат (%.1f, %.1f)"%[Contest.location(duel).x,Contest.location(duel).z] if duel.has("mat") else "снаряд №%d"%State.Stations.number(int(duel.station))
+			summary+="\n"+("До старта: %d"%wait if wait>0 else "Твой ход: "+target+" · E")
 		"player": summary+="\nОдин подход. Заверши его кнопкой или E."
 		"done":
 			var verdict := "Ничья!" if is_equal_approx(yours,npc_score) else "Ты победил!" if yours>npc_score else "%s победил." % str(duel.name)
+			if mode==Contest.MEDLEY and not duel.get("more",false):
+				var advantage:=Contest.count_points(duel.get("rounds",[]),true)-Contest.count_points(duel.get("rounds",[]),false)
+				verdict="Многоборье: ничья!" if is_zero_approx(advantage) else ("Ты выиграл многоборье!" if advantage>0 else "Многоборье выиграл соперник.")
 			summary+="\n"+("Совместная тренировка завершена!" if bool(duel.get("shared",false)) else verdict)
 		"cancelled": summary+="\n"+str(duel.get("reason","Соревнование отменено."))
+	var series_text:=Series.summary(duel)
+	if not series_text.is_empty(): summary+="\n"+series_text
 	g.duel_label.text=title+"\n"+summary
+	if is_instance_valid(g.duel_again):
+		g.duel_again.visible=phase=="done" and (duel.get("more",false) or mode not in [Contest.WEEKLY,Contest.SEASON])
+		g.duel_again.text="Следующий раунд" if duel.get("more",false) else "Реванш"
+		g.duel_again.disabled=g.mounted or g.dismounting or g.npc_crowd.duel_pending>0.0
 	g.duel_cancel.text="Отменить соревнование" if g.npc_crowd.duel_active() else "Закрыть результат"

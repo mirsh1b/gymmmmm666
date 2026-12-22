@@ -7,6 +7,7 @@ const REGISTRATION:=36.0
 const NAMES:=["Начинающие","Средний уровень","Сильнейшие"]
 const WEIGHTS:=[35.0,70.0,120.0]
 const PULL_GATES:=[0,10,22]
+var contest_career:=preload("res://competition/career.gd").new()
 var clock:=0.0
 var registered:=-1
 var station:=-1
@@ -76,12 +77,13 @@ func advance(dt:float,wallet:RefCounted,nickname:String)->bool:
 	clock=next;registered=-1;station=-1;entered=false;submitted=false;player_score=0;field=[];finalized=false
 	return true
 func snapshot()->Dictionary:
-	return {"clock":clock,"registered":registered,"station":station,"entered":entered,"submitted":submitted,"score":player_score,"last":last.duplicate(true),"field":field.duplicate(true),"finalized":finalized}
+	return {"contest_career":contest_career.snapshot(),"clock":clock,"registered":registered,"station":station,"entered":entered,"submitted":submitted,"score":player_score,"last":last.duplicate(true),"field":field.duplicate(true),"finalized":finalized}
 func restore(value:Variant)->void:
 	if not value is Dictionary:return
 	var time:Variant=value.get("clock",0.0)
 	if not (time is int or time is float) or not is_finite(float(time)) or float(time)<0 or float(time)>CYCLE*999999998:return
 	clock=float(time)
+	contest_career.restore(value.get("contest_career",{}))
 	var tier:Variant=value.get("registered",-1);var slot:Variant=value.get("station",-1)
 	if (tier is int or tier is float) and tier in [0,1,2] and (slot is int or slot is float) and int(slot)==slot and int(slot)>=0 and int(slot)<19:registered=int(tier);station=int(slot)
 	entered=registered>=0 and value.get("entered",false)==true

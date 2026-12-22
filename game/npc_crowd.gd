@@ -461,7 +461,7 @@ func nearest_conversation(point: Vector3,radius: float=2.4) -> int:
 	return PlayerInteractions.nearest_conversation(self, point, radius)
 
 static func score(ex: int,reps: int,hold: float) -> float:
-	return floorf(maxf(hold,0.0)*10.0)/10.0 if ex==4 else float(maxi(reps,0))
+	return preload("res://competition/rules.gd").score(ex,ex,reps,hold)
 
 func world_duel_active() -> bool:
 	return Duels.world_duel_active(self)

@@ -8,6 +8,7 @@ import shutil
 import time
 from aiohttp import web, WSMsgType
 
+from host_contest import CONTEST_MODES, CONTEST_EXERCISES, ContestReferee, contest_location
 from host_protocol import (
     PROTOCOL, WORLD_SYNC, SAVE_SLOT_COUNT, MAX_WIRE_BYTES, NPC_COUNT, STATION_TYPES,
     EXERCISE_COUNT, MAX_SAVE_BYTES, number, decode_npc_packet, clean_outfit, valid_save,
@@ -83,6 +84,7 @@ class WorldSocketMixin:
             last_state = 0.0
             last_social = 0.0
             last_duel = 0.0
+            referee = None
             last_talk = 0.0
             last_world_error = 0.0
             last_ping = 0.0
@@ -141,6 +143,8 @@ class WorldSocketMixin:
                             self.player_stations[role] = station
                             self.player_motion[role] = clean_motion(data.get("motion"))
                             self.states[role] = state
+                            if referee is not None and referee.epoch == self.npc_epoch:
+                                referee.observe(state, station, now)
                             plates = clean_plates(data.get("plates"), state[9], int(state[5])) if state[4] == 1 else None
                             if plates is None:
                                 self.player_plates.pop(role, None)
@@ -166,17 +170,27 @@ class WorldSocketMixin:
                         valid=False
                         if action=="request":
                             ident,ex,kg=data.get("id"),data.get("ex"),data.get("kg")
-                            valid=type(ident) is int and 0<=ident<NPC_COUNT and type(ex) is int and ex in (0,4,6) and number(kg,0,300) and type(data.get("shared",False)) is bool and state is not None
+                            valid=type(ident) is int and 0<=ident<NPC_COUNT and type(ex) is int and ex in CONTEST_MODES and number(kg,0,300) and type(data.get("shared",False)) is bool and state is not None
                             packet.update(id=ident,ex=ex,kg=kg,shared=data.get("shared",False))
                         elif action=="begin":
                             station=data.get("station")
-                            valid=type(station) is int and 0<=station<len(STATION_TYPES) and state is not None
+                            duel = self.npc_checkpoint[0].get("duel_state", {}) if len(self.npc_checkpoint) == NPC_COUNT else {}
+                            valid=(type(station) is int and -1<=station<len(STATION_TYPES) and state is not None
+                                   and duel.get("phase")=="ready" and duel.get("role")==role and contest_location(duel,station,state))
+                            if valid:
+                                referee=ContestReferee(duel,self.npc_epoch,now)
                             packet["station"]=station
                         elif action=="submit":
                             ex,kg,grip,reps,hold=(data.get(k) for k in ("ex","kg","grip","reps","hold"))
-                            valid=type(ex) is int and ex in (0,4,6) and number(kg,0,300) and type(grip) is int and 0<=grip<=2 and type(reps) is int and 0<=reps<=100000 and number(hold,0,100000)
+                            valid=type(ex) is int and ex in CONTEST_EXERCISES and number(kg,0,300) and type(grip) is int and 0<=grip<=2 and type(reps) is int and 0<=reps<=100000 and number(hold,0,100000)
+                            if valid and referee is not None and referee.epoch == self.npc_epoch:
+                                reps,hold=referee.certify(ex,kg,grip,reps,hold,now)
+                                referee=None
+                            else:
+                                valid=False
                             packet.update(ex=ex,kg=kg,grip=grip,reps=reps,hold=hold)
-                        elif action in ("cancel","dismiss"):
+                        elif action in ("cancel","dismiss","next"):
+                            referee=None
                             valid=True
                         if valid and (action!="request" or now-last_duel>=0.5):
                             last_duel=now
@@ -187,7 +201,7 @@ class WorldSocketMixin:
                         recipient=data.get("recipient")
                         error=data.get("error")
                         duel=data.get("duel")
-                        if recipient in self.npc_members and recipient!=role and isinstance(error,str) and len(error)<=240 and isinstance(duel,dict) and len(json.dumps(duel))<2000:
+                        if recipient in self.npc_members and recipient!=role and isinstance(error,str) and len(error)<=240 and isinstance(duel,dict) and len(json.dumps(duel, ensure_ascii=False))<3000:
                             peer=self.peers.get(recipient)
                             if peer and not peer.closed:
                                 await self.send_to(recipient, {"type":"npc_duel_reply","epoch":self.npc_epoch,"error":error,"duel":duel})

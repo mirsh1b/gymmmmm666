@@ -3,7 +3,7 @@ extends Control
 ## clock belong to Game; browsing pages never starts, records or pays an attempt.
 const Club=preload("res://club_ui.gd")
 const UI=preload("res://ui_motion.gd")
-const PAGES=["Участие","Таблица","Прошлый турнир"]
+const PAGES=["Участие","Таблица","Прошлый турнир","Карьера 1×1"]
 var game:Node
 var frame:PanelContainer
 var body:VBoxContainer
@@ -99,7 +99,7 @@ func _process(dt:float)->void:
 	if timer>=.3:timer=0.0;refresh()
 
 func select_page(index:int)->void:
-	page=clampi(index,0,2);scroll.scroll_vertical=0;present()
+	page=clampi(index,0,PAGES.size()-1);scroll.scroll_vertical=0;present()
 func register_tier(index:int)->void:
 	if index<0 or index>=tiers.size() or not is_instance_valid(game) or not visible:return
 	refresh()
@@ -148,7 +148,18 @@ func present()->void:
 		row.prize.text="Призы: "+"   /   ".join(prizes) if not prizes.is_empty() else "Без денежного приза"
 		row.action.text="Вы записаны" if registered==id else ("Записаться" if phase=="registration" and registered<0 and eligible else "Недоступно")
 		row.action.disabled=phase!="registration" or registered>=0 or not eligible
-	if page==0:
+	if page==3:
+		var career:Dictionary=state.get("contest",{})
+		result_title.text="Рейтинг спортсменов района"
+		render_standings(career.get("standings",[]),"очк.")
+		caption(result_rows,"Последние встречи",18,Club.TICKET)
+		var history:Array=career.get("history",[]).duplicate()
+		history.reverse()
+		if history.is_empty():caption(result_rows,"Матчей пока нет: подойди к спортсмену во дворе.",16,Club.MUTED)
+		for row:Dictionary in history:
+			caption(result_rows,"%s · %s · %s"%[preload("res://competition/rules.gd").title(int(row.mode)),str(row.name),str(row.summary)],16,Club.PAPER)
+		notice.text="Неделя %d: %s · Сезон %d: %s. Выбери кубок в заявке 1×1 у спортсмена. Призы за победу: 180 / 450 ₽."%[int(career.get("week",1)),"регистрация открыта" if career.get("weekly",true) else "попытка использована",int(career.get("season",1)),"регистрация открыта" if career.get("seasonal",true) else "попытка использована"]
+	elif page==0:
 		notice.text=feedback if not feedback.is_empty() else str(state.get("notice",""))
 		if notice.text.is_empty() and bool(state.get("attempt_available",false)):notice.text="Попытка доступна у указанного снаряда."
 	else:

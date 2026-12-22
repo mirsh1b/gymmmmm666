@@ -100,6 +100,7 @@ static func floor_training_safe(g: State, origin: Vector3) -> bool:
 	return true
 
 static func start_floor(g: State) -> void:
+	if g.watch_id<0 and not g.mounted and mount_contest_mat(g): return
 	if g.watch_id>=0 or g.npc_crowd.duel_active():
 		return
 	if g.wardrobe_open or g.record_book.visible or g.death_time > 0.0 or g.slip_time > 0.0:
@@ -122,6 +123,21 @@ static func start_floor(g: State) -> void:
 	g.exercise = 1
 	g.mass = 0.0
 	g.mount_here()
+
+static func mount_contest_mat(g:State) -> bool:
+	var duel: Dictionary=g.npc_crowd.duel
+	if duel.get("phase")!="ready" or not duel.has("mat"): return false
+	var mat:=preload("res://competition/rules.gd").location(duel)
+	if g.athlete.position.distance_to(mat)>1.65 or not g.floor_training_safe(mat):
+		g.message="Подойди к соревновательному мату и нажми E или F."
+		return true
+	if not g.npc_crowd.begin_duel_player(-1):
+		g.message="Дождись сигнала судьи."
+		return true
+	g.scale_active=false;g.floor_position=mat;g.station_id=-1;g.station=1
+	g.exercise=int(duel.ex);g.mass=0.;g.grip=0;g.mount_here()
+	g.message=preload("res://competition/rules.gd").rules(int(duel.get("mode",duel.ex)))
+	return true
 
 static func mount_here(g: State) -> void:
 	g.resting = false
@@ -183,6 +199,7 @@ static func toggle_mount(g: State) -> void:
 		return
 	if g.scale_active:
 		return
+	if mount_contest_mat(g):return
 	g.station_id = State.Stations.nearest(g.athlete.position)
 	if g.station_id == -1:
 		g.message = "Подойди к турнику, брусьям, скамье или стойке для приседаний."
@@ -195,7 +212,7 @@ static func toggle_mount(g: State) -> void:
 	if g.sport_meet.mount_if_entered(g.station_id):return
 	if str(g.npc_crowd.duel.get("phase",""))=="ready":
 		var duel: Dictionary=g.npc_crowd.duel
-		var required := 6 if int(duel.ex)==6 else 0
+		var required := State.Stations.family(int(duel.ex))
 		if g.station!=required or g.station_id!=int(duel.station):
 			g.station=-1
 			g.station_id=-1

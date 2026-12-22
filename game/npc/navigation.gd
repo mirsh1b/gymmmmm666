@@ -92,6 +92,8 @@ static func floor_training_point(crowd: Crowd, i: int) -> Variant:
 		var zone:=Crowd.District.zone_at(dest)
 		if zone!="workout":
 			continue
+		var held:=crowd.world_duel
+		if held.get("phase") in ["exit","ready","player"] and held.has("mat") and preload("res://competition/rules.gd").location(held).distance_to(dest)<1.4: continue
 		var occupied:=false
 		for human in crowd.human_points.values():
 			if Vector3(human).distance_to(dest)<1.6:

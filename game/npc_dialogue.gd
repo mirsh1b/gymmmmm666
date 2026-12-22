@@ -6,9 +6,9 @@ const Train=preload("res://npc_training.gd")
 const Origins=preload("res://npc_origins.gd")
 const Book=preload("res://record_book.gd")
 const MUSCLES=["Спина","Грудь","Плечи","Сгибатели рук","Трицепсы","Кор"]
-const SPORTS=[0,4,6]
-const NAMES=["Подтягивания","Передний вис","Жим лёжа"]
-const RULES=["Один подход на турнике. Побеждает тот, кто сделает больше повторов.","По очереди удерживайте передний вис. Сравниваем время с точностью до 0,1 с.","Одна штанга, одинаковый вес. Побеждает тот, кто сделает больше повторов."]
+const Contest=preload("res://competition/rules.gd")
+const SPORTS=Contest.MODES
+const NAMES=Contest.TITLES
 signal duel_requested(id: int,ex: int,kg: float)
 signal dialogue_closed(id: int)
 var target_id: int = -1
@@ -25,10 +25,12 @@ var status_text: Label
 var body_scroll: ScrollContainer
 var entry_col: VBoxContainer
 var weight_row: HBoxContainer
+var weight_title: Label
 var bench_input: SpinBox
 var send: Button
 var back: Button
 var sports: Array[Button]=[]
+var more_sports: OptionButton
 
 func caption(parent: Control,words: String,points: int,tone: Color) -> Label:
 	var label:=Label.new()
@@ -77,14 +79,20 @@ func _ready() -> void:
 	body_scroll.add_child(entry_col)
 	caption(entry_col,"ДИСЦИПЛИНА",15,Club.WATER)
 	var group:=ButtonGroup.new()
-	for i in range(SPORTS.size()):
-		var b:=action(entry_col,"%02d   %s" % [i+1,NAMES[i]])
+	var quick:=HBoxContainer.new();entry_col.add_child(quick)
+	for i in range(3):
+		var b:=action(quick,"%02d   %s" % [i+1,NAMES[i]])
 		b.name="Sport%d"%int(SPORTS[i]);b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		b.toggle_mode=true;b.button_group=group
 		b.pressed.connect(select_sport.bind(int(SPORTS[i])))
 		sports.append(b)
+	more_sports=OptionButton.new()
+	entry_col.add_child(more_sports);more_sports.add_item("Другие дисциплины и кубки",0)
+	for i in range(3,SPORTS.size()):more_sports.add_item(NAMES[i],SPORTS[i])
+	more_sports.item_selected.connect(func(index:int):
+		if index>0:select_sport(more_sports.get_item_id(index)))
 	weight_row=HBoxContainer.new();entry_col.add_child(weight_row)
-	var weight_title:=caption(weight_row,"Общий вес штанги, кг",17,Club.PAPER)
+	weight_title=caption(weight_row,"Общий вес штанги, кг",17,Club.PAPER)
 	weight_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	bench_input=SpinBox.new();bench_input.min_value=20;bench_input.max_value=300;bench_input.step=2.5;bench_input.value=50
 	bench_input.custom_minimum_size.x=125;weight_row.add_child(bench_input)
@@ -146,12 +154,18 @@ func open_for(id:int,provider:Callable,awaiting:bool=false) -> void:
 
 func confirm_ready() -> void:
 	if visible and waiting:
-		waiting=false;present();sports[SPORTS.find(selected_ex)].grab_focus()
+		waiting=false;present()
+		var idx:=SPORTS.find(selected_ex)
+		if idx>=0 and idx<sports.size():sports[idx].grab_focus()
+		else:more_sports.grab_focus()
 
 func present() -> void:
 	for i in range(sports.size()):
 		sports[i].disabled=waiting or submitting
 		sports[i].set_pressed_no_signal(SPORTS[i]==selected_ex)
+	more_sports.disabled=waiting or submitting
+	var index:=more_sports.get_item_index(selected_ex)
+	more_sports.select(maxi(0,index))
 	send.disabled=waiting or submitting
 	bench_input.editable=not waiting and not submitting
 	status_text.visible=waiting or submitting
@@ -160,28 +174,34 @@ func present() -> void:
 
 func select_sport(ex:int) -> void:
 	if waiting or submitting or not visible or ex not in SPORTS:return
-	selected_ex=ex;present()
+	selected_ex=ex
+	if ex in [Contest.WEIGHTED,6]:
+		bench_input.min_value=2.5 if ex==Contest.WEIGHTED else 20.0
+		bench_input.max_value=80.0 if ex==Contest.WEIGHTED else 300.0
+		bench_input.value=10.0 if ex==Contest.WEIGHTED else 50.0
+	present()
 
 func refresh_rules() -> void:
 	if not is_instance_valid(mark):return
 	var idx:=SPORTS.find(selected_ex)
 	if idx<0:return
-	weight_row.visible=selected_ex==6
-	rules.text=RULES[idx]
+	weight_row.visible=selected_ex in [6,Contest.WEIGHTED]
+	weight_title.text="Дополнительный вес, кг" if selected_ex==Contest.WEIGHTED else "Общий вес штанги, кг"
+	rules.text=Contest.rules(selected_ex)
 	if not source.is_valid():mark.text="";return
 	var data:Dictionary=source.call()
 	var p:Dictionary=data.get("profile",{})
-	var kg:=bench_input.value if selected_ex==6 else 0.0
+	var kg:=bench_input.value if selected_ex in [6,Contest.WEIGHTED] else 0.0
 	mark.text="Личный результат соперника в этих условиях: пока нет записи."
 	for row in Book.record_rows(p.get("records",{})):
-		if int(row.ex)==selected_ex and int(row.grip)==0 and is_equal_approx(float(row.kg),kg):
+		if selected_ex not in [Contest.PLANK,Contest.MEDLEY,Contest.WEEKLY,Contest.SEASON] and int(row.ex)==Contest.exercise(selected_ex) and int(row.grip)==0 and is_equal_approx(float(row.kg),kg):
 			mark.text="Личный результат соперника в этих условиях: "+result_text(selected_ex,float(row.value));break
 
 func submit() -> void:
 	if not visible or waiting or submitting or target_id<0 or selected_ex not in SPORTS:return
 	if not source.is_valid() or (source.call() as Dictionary).is_empty():close_dialogue();return
-	if selected_ex==6 and bench_input.get_line_edit().has_focus():bench_input.apply()
-	var weight:=bench_input.value if selected_ex==6 else 0.0
+	if selected_ex in [6,Contest.WEIGHTED] and bench_input.get_line_edit().has_focus():bench_input.apply()
+	var weight:=bench_input.value if selected_ex in [6,Contest.WEIGHTED] else 0.0
 	submitting=true;present();duel_requested.emit(target_id,selected_ex,weight)
 
 func show_error(message:String) -> void:
