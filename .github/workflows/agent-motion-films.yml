@@ -2,7 +2,7 @@ name: Controlled exercise motion films (Forward+)
 on:
   push:
     branches: ['qa/dot-exercise-motion-film-20261222']
-    paths: ['game/tools/character_qa/**', '.github/workflows/agent-motion-films.yml', 'game/athlete*.gd', 'game/core/exercise.gd', 'game/exercise_motion.gd', 'game/body_pose_solver.gd']
+    paths: ['game/tools/character_qa/forward_film.gd', 'game/tools/character_qa/control_timeline.gd', '.github/workflows/agent-motion-films.yml', 'game/athlete*.gd', 'game/core/exercise.gd', 'game/exercise_motion.gd', 'game/body_pose_solver.gd']
   workflow_dispatch:
 permissions:
   contents: read

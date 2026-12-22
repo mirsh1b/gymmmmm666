@@ -21,7 +21,7 @@ func _render_weight_sheets()->void:
 	if part=="pull":
 		dossier=[["pull",0,0,0,0.,0.,0],["pull-shoulder",0,0,0,0.,0.,1],["pull-wide",0,0,1,0.,0.,0],["pull-narrow",0,1,0,0.,0.,0],["pull-supinated",0,0,2,0.,0.,0],["pull-loaded",0,0,0,15.,0.,0],["pull-tired",0,0,0,15.,89.,0],["pull-incomplete",0,0,0,35.,99.,0],["hang",9,0,0,0.,0.,0],["muscle-up",2,0,0,0.,0.,0]]
 	elif part=="push":
-		dossier=[["push",1,0,0,0.,0.,0],["push-upper",1,0,0,0.,0.,1],["push-diamond",1,1,0,0.,0.,0],["push-wide",1,2,0,0.,0.,0],["push-clap",1,3,0,0.,0.,0],["push-clap-upper",1,3,0,0.,0.,1],["push-tired",1,0,0,0.,88.,0]]
+		dossier=[["push",1,0,0,0.,0.,0],["push-upper",1,0,0,0.,0.,1],["push-toes",1,0,0,0.,0.,2],["push-diamond",1,1,0,0.,0.,0],["push-wide",1,2,0,0.,0.,0],["push-clap",1,3,0,0.,0.,0],["push-clap-upper",1,3,0,0.,0.,1],["push-tired",1,0,0,0.,88.,0]]
 	elif part=="dip":
 		dossier=[["dip",5,0,0,0.,0.,0],["dip-upper",5,0,0,0.,0.,1],["dip-chest",5,1,0,0.,0.,0],["dip-triceps",5,2,0,0.,0.,0],["dip-loaded",5,0,0,15.,0.,0],["dip-Lsit",5,3,0,0.,0.,0],["dip-support",5,4,0,0.,0.,0],["front-lever",4,0,0,0.,0.,0],["back-lever",4,1,0,0.,0.,0]]
 	else:
@@ -65,6 +65,7 @@ func _render_weight_sheets()->void:
 			for tick in range(n):
 				var s:Array=data.frames[tick];var t:=float(tick)/maxf(float(n-1),1.)
 				actor.set_gait_fatigue(s[4])
+				actor.exercise_motion.authority_phase=-1 if is_sweep else int(s[6])
 				if ex in [7,8]:
 					actor.position=place+Vector3(0,sin(t*PI)*.46,sin(t*PI)*.32);actor.rotation.y=smoothstep(0.,1.,t)*(TAU if ex==8 else PI);actor.airborne_pose(t,growth,ex==8)
 				else:actor.pose(0 if ex==9 else ex,0. if ex==9 else float(s[0]),s[1],s[2],kg,growth,grip,false,1.,1./60.,ex,s[3])
@@ -73,6 +74,8 @@ func _render_weight_sheets()->void:
 				var center:=place+Vector3(0,1.45,0);var eye:=Vector3(2.7,.50,-3.6);camera.size=2.90
 				if ex in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,21] or ex>=28:center.y+=.63;camera.size=3.35
 				if ex in [1,14,15,16]:center=place+Vector3(0,.61,.66);eye=Vector3(3.1,1.2,-1.7);camera.size=2.22
+				if ex==16:center=place+Vector3(0,1.05,.08);eye=Vector3(3.2,.35,-2.05);camera.size=2.85
+				if ex==22:center=place+Vector3(0,1.02,0);eye=Vector3(2.2,.72,-6.0);camera.size=3.05
 				if ex in [2,17,18,19]:center.y+=.34;camera.size=3.65
 				if ex==4 or ex in [10,11,12,13,21]:eye=Vector3(3.5,.4,-1.4)
 				if ex==5:center=place+Vector3(0,1.26,-.12);eye=Vector3(2.85,.56,-2.62);camera.size=2.65
@@ -85,6 +88,8 @@ func _render_weight_sheets()->void:
 				if int(row[6])==1:
 					center=actor.to_global(Vector3(pose.shoulder)*actor.stature_scale).lerp(actor.to_global(Vector3(pose.hands[0])*actor.stature_scale),.34)
 					camera.size=1.48;eye=Vector3(2.8,1.29,-3.7)
+				if int(row[6])==2:
+					center=place+Vector3(0,.27,1.30)*actor.stature_scale;eye=Vector3(2.4,.15,.45);camera.size=.94
 				camera.position=center+eye;camera.look_at(center)
 				var im:Image=await _capture("%s · %02d/%02d · %.2f s"%[slug,pick+1,7,float(tick)/60.])
 				if im!=null:

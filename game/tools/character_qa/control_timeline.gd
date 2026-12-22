@@ -12,7 +12,7 @@ static func record(ex:int,variant:int,grip:int,kg:float,phys:Array,tired:float)-
 	for tick in range(330):
 		var effort:=true;var tap:=false
 		if g.failed:
-			pass # The game suspends attempts after a failed rep.
+			g.height=move_toward(g.height,0.0,DT*(3.4 if ex==6 else 1.4)) # Same controlled release as Game._physics_process.
 		elif ex==9:
 			g.hang_step(DT,true)
 		elif g.timed_technique():
@@ -28,7 +28,7 @@ static func record(ex:int,variant:int,grip:int,kg:float,phys:Array,tired:float)-
 			g.RepetitionStep.advance(g,g.rep_cycle,DT,effort,tap,false)
 		if top<0 and g.height>.98 and (ex!=5 or g.dip_lowered or g.reps>0):top=tick
 		if first_clap<0 and ex==1 and variant==3 and g.height>=.88:first_clap=tick
-		frames.append([g.height,g.sway,g.form,g.visual_strength_ratio(),g.max_fatigue()*.01,g.failed,int(g.rep_cycle.phase),g.reps,g.hold_time])
+		frames.append([g.height,g.sway,g.form,g.visual_strength_ratio(),g.max_fatigue()*.01,g.failed,int(g.rep_cycle.phase) if g.rep_cycle.exercise_id==ex else -1,g.reps,g.hold_time])
 		if g.failed or g.reps>0:stayed+=1
 		if stayed>=16 or (ex==9 and tick>=98) or (g.timed_technique() and tick>=207):break
 	var data:={"frames":frames,"rep":g.reps,"failed":g.failed,"best":g.best_hold,"top_tick":top,"clap_tick":first_clap}
