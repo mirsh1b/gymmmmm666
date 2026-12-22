@@ -27,6 +27,8 @@ var amounts := PackedFloat64Array()
 var face_offsets := PackedVector3Array()
 var heavy_offsets := PackedVector3Array()
 var surface_sculpt_offsets := PackedVector3Array()
+var region_offsets:=PackedVector3Array()
+var leg_atlas:Array=[]
 var positions: PackedVector3Array
 var normals: PackedVector3Array
 var uv2: PackedVector2Array
@@ -64,6 +66,7 @@ func morph_chunk(chunk: int) -> void:
 		if amount>1.0:
 			vertices[dst]+=heavy_offsets[i]
 		vertices[dst]+=surface_sculpt_offsets[i]
+		if not region_offsets.is_empty():vertices[dst]+=region_offsets[i]
 		# Keep facial proportions and scalp contact stable at all body weights.
 		vertices[dst] = vertices[dst].lerp(p,face_blends[i])
 		if absf(frame_breadth)>0.00001:
@@ -224,8 +227,20 @@ func prepare_morph_inputs() -> void:
 					extra+=layer*weight
 			heavy_offsets[i]=extra
 
+func replace_legacy_leg_shell()->void:
+	if leg_atlas.size()!=4 or key.size()<13:return
+	var ids:PackedInt32Array=leg_atlas[0];var neutral:PackedVector3Array=leg_atlas[1];var trained:PackedVector3Array=leg_atlas[2];var mixv:PackedFloat32Array=leg_atlas[3]
+	var development:=pow(clampf((float(key[9])+float(key[10])+float(key[11])+float(key[12]))/6.4,0,1),0.90)
+	for k in ids.size():
+		var i:=ids[k];var p:=base_vertices[i];var old:=flesh_at(p,mid_vertices[i],full_vertices[i],amounts[i])-p+surface_sculpt_offsets[i]+heavy_offsets[i]
+		var wanted:Vector3=neutral[k]+trained[k]*development
+		# Resolve attachment cuffs with the same offsets on cloth and bare skin.
+		# No vertex is deleted, split, or double-inflated by an old heavy morph.
+		surface_sculpt_offsets[i]+=(wanted-old)*mixv[k]
+
 func morph(threaded: bool) -> Array:
 	prepare_morph_inputs()
+	replace_legacy_leg_shell()
 	dispatch(morph_chunk,base_vertices.size(),threaded,"Body vertex morph")
 	var vertices:=PackedVector3Array()
 	var detail_uv:=PackedVector2Array()

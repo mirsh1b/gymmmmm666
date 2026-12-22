@@ -40,4 +40,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r online/requirements.txt
-      - run: cd online && python -m unittest test_host test_arena test_conversation
+      - run: cd online && python -m unittest test_host test_conversation

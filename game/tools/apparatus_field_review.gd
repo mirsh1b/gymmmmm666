@@ -3,28 +3,26 @@ extends "res://tools/physique_field_review.gd"
 # Each exercise runs continuously on the same actor from entry to exit. Three
 # rendered moments per exercise accompany the separate all-station L/R tests.
 const Layout=preload("res://station_layout.gd")
-const Game=preload("res://game.gd")
+const Records=preload("res://record_book.gd")
 const PANEL:=Vector2i(624,468)
 
 class FixtureYard extends "res://yard.gd":
-	var floor_node:MeshInstance3D
+	func _ready()->void:
+		set_process(false);set_process_unhandled_input(false)
+		box_at(Vector3(0,-.062,0),Vector3(45,.12,45),Color("#313b3d"))
 	func isolate(id:int)->void:
-		var center:Vector3=Stations.center(id)
-		for child in get_children():
-			if child==floor_node or child is Label3D:continue
-			if child is MultiMeshInstance3D: child.visible=id==9
-			elif child is Node3D: child.visible=id>=0 and absf(child.position.x-center.x)<1.48
-		update_bench_racks([id])
-		# update_bench_racks deliberately restores unoccupied bars in gameplay;
-		# the adjacent, unreviewed stand should remain off stage in this view.
+		if id<0:return
+		var place:Vector3=Stations.center(id);var number:int=Stations.number(id)
+		match Stations.station_type(id):
+			0:build_bar(place,number)
+			5:build_dips(place,number)
+			6:build_bench(place,number-1)
+			22:build_squat_rack(place,number)
+			23,24,28:
+				specialty.build(self,id,place,Stations.station_type(id));specialty.occupancy([id],[5.0,2.5])
 		for bar_node in rack_bars:bar_node.hide()
 		for bar_node in squat_bars:bar_node.hide()
-	func _ready()->void:
-		set_process(false)
-		set_process_unhandled_input(false)
-		build_equipment_row(Vector3.ZERO,0)
-		build_squat_rack(Stations.center(9),1)
-		floor_node=box_at(Vector3(0,-0.062,0),Vector3(45,0.12,45),Color("#313b3d"))
+		for label in equipment_labels:label.hide()
 
 class FloorSlice extends "res://workout_park.gd":
 	func _ready()->void:
@@ -47,9 +45,9 @@ func _render_weight_sheets()->void:
 	header_label.add_theme_font_size_override("font_size",19)
 	await process_frame
 	var stage:=actor.get_parent()
-	var yard:=FixtureYard.new();stage.add_child(yard)
+	var yard:FixtureYard
 	var floor_slice:=FloorSlice.new();stage.add_child(floor_slice)
-	for label in yard.equipment_labels: label.hide()
+	
 	var g:=_growth_level(0.65)
 	actor.anatomical_model.set_physique({"fat":16.0,"tone":2,"groups":_scaled_groups(MAIN_PROFILE_GROUPS,0.65)},g)
 	var bounds:=OS.get_environment("DVOR_EXERCISE_IDS")
@@ -64,10 +62,14 @@ func _render_weight_sheets()->void:
 		if ex==5:station=1
 		elif ex==6:station=2
 		elif ex==22:station=9
+		elif ex==23:station=16
+		elif ex in [24,25,26,27]:station=17
+		elif ex in [28,29,30,31,32,33]:station=18
 		elif ex==1 or ex in Balance.FLOOR_STATICS:station=-1
 		var place:Vector3=Layout.center(station) if station>=0 else Layout.FLOOR_POINTS[0]
 		actor.position=place;actor.rotation.y=0.0;actor.walk(0.0,0.0,g)
-		yard.isolate(station)
+		if is_instance_valid(yard):yard.free()
+		yard=FixtureYard.new();stage.add_child(yard);yard.isolate(station)
 		floor_slice.visible=station==-1
 		var target:=place+Vector3(0,1.58,0)
 		var offset:=Vector3(3.2,0.64,-4.4)
@@ -85,8 +87,15 @@ func _render_weight_sheets()->void:
 			# hang-height camera clips the head under its caption.
 			target.y=place.y+2.42;camera.size=3.55
 		elif ex==20:target+=Vector3(-1.22,0,0.52);camera.size=3.55
+		if ex==23:target=place+Vector3(0,.97,0);offset=Vector3(3.2,1.05,-2.16);camera.size=2.15
+		elif ex==24:target=place+Vector3(0,.80,.12);offset=Vector3(2.85,1.5,-1.7);camera.size=2.35
+		elif ex in [25,26,27]:target=place+Vector3(1.25,1.05,0);offset=Vector3(3.16,1.12,-4.0);camera.size=2.55
+		elif ex>=28:target=place+Vector3(0,1.92,0);offset=Vector3(3.40,.63,-5.45);camera.size=4.03
 		camera.position=target+offset;camera.look_at(target)
 		var mass:=60.0 if ex in [6,22] else (10.0 if ex in [0,5] else 0.0)
+		if ex==23:actor.set_scott_stack([5.0,2.5]);mass=23.0
+		elif ex in [24,25,26,27]:mass=14.0
+		elif ex==29:mass=12.5
 		var pe:=0 if ex in [7,8,9] else ex
 		for i in range(25): actor.pose(pe,0.0,0.0,1.0,mass,g,0,false,1.0,1.0/60,ex,1.4)
 		var sheet:=_new_sheet(3);var slot:=0
@@ -100,7 +109,7 @@ func _render_weight_sheets()->void:
 			else:
 				actor.pose(pe,0.0 if ex==9 else p,0.06*sin(t*TAU),1.0,mass,g,0,false,1.0,1.0/60,ex,1.4)
 			if i in [0,15,30]:
-				_place(sheet,await _capture("%s · %02d/60"%[Game.NAMES[ex],i]),slot);slot+=1
+				_place(sheet,await _capture("%s · %02d/60"%[Records.EXERCISES[ex],i]),slot);slot+=1
 		_dump(sheet,"field_ex_%02d.png"%ex)
 
 func _render_profile_sheets()->void: pass

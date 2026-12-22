@@ -72,7 +72,7 @@ func run() -> void:
 	for dimensions in [Vector2i(1024,768),Vector2i(1280,720),Vector2i(1920,1080)]:
 		root.size=dimensions
 		await frames()
-		require(book.index_rail.vertical==(book.shell.size.x>=1100),"Journal index changes orientation")
+		require(book.index_rail.vertical==(book.physical_width>=1080),"Journal index changes orientation")
 		for page in range(Book.TAB_NAMES.size()):
 			book.select_page(page)
 			await frames()
@@ -119,6 +119,17 @@ func run() -> void:
 					contained(item,game.hud_root.get_global_rect(),"Workout controls at "+str(dimensions)+" scale "+str(preset))
 				for widget in game.left_panel.find_children("*","Button",true,false):
 					button_width(widget)
+	game.mounted=false
+	game.station=-1
+	game.npc_info.render_player(game.npc_crowd.profiles[0],game.npc_crowd.snapshots()[0],"host")
+	await frames()
+	var condensed:float=game.npc_info.size.y
+	game.npc_info.detail_button.button_pressed=true
+	await frames()
+	require(game.npc_info.body_details.visible and game.npc_info.size.y>condensed+30,"Six detailed measures remain available")
+	game.npc_info.detail_button.button_pressed=false
+	await frames()
+	require(not game.npc_info.body_details.visible and absf(game.npc_info.size.y-condensed)<2,"Collapse releases screen space")
 	game.queue_free()
 	book.queue_free()
 	menu.queue_free()

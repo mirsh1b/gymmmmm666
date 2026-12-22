@@ -2,7 +2,6 @@ extends SceneTree
 const Athlete=preload("res://athlete.gd")
 const Faces=preload("res://npc_faces.gd")
 const Crowd=preload("res://npc_crowd.gd")
-const Bout=preload("res://arena_bout.gd")
 var failures:int=0
 func _initialize()->void:
 	call_deferred("_run")
@@ -60,13 +59,7 @@ func _run()->void:
 	check(int(model.material_slots[0].get_shader_parameter("beard_style"))==0,"Player stays clean shaven")
 	var crowd:=Crowd.new()
 	crowd.become_authority([])
-	var saved:Array=JSON.parse_string(JSON.stringify(crowd.profiles))
-	var bout:=Bout.new()
-	bout.setup(root,0,[5,9],saved,42)
-	check(bout.actors[0].anatomical_model.face_identity==5 and bout.actors[1].anatomical_model.face_identity==9,"Combat duplicate uses same identity")
-	var frame:Array=bout.frame()
-	check(int(frame[0][0])==5 and int(frame[1][0])==9,"Existing arena wire identifies faces")
-	bout.dispose()
+	check(crowd.profiles.size()==30,"Full workout crowd remains")
 	crowd.free()
 	athlete.queue_free()
 	await process_frame

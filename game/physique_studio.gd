@@ -3,8 +3,11 @@ const ClubUI=preload("res://club_ui.gd")
 const UI=preload("res://ui_motion.gd")
 const PhysiqueData=preload("res://anatomical_physique.gd")
 const TrainingBalance=preload("res://training_balance.gd")
-const DISPLAY_GROUPS=[[0],[1,2],[9,10],[11,12],[13,14],[15],[3,4],[5,6,7,8]]
-const DISPLAY_NAMES=["Грудь","Спина","Плечи","Бицепс","Трицепс","Предплечья","Пресс","Ноги"]
+var mirror_margin:MarginContainer
+var mirror_sidebar:ScrollContainer
+var mirror_tabs:TabContainer
+var mirror_groups:VBoxContainer
+var mirror_flex:=1.0
 var development_bars: Array[ProgressBar]=[]
 var development_labels: Array[Label]=[]
 # A private inspection scene. Never modifies the actual athlete, workout
@@ -80,7 +83,7 @@ func _ready() -> void:
 	background.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var margin:=MarginContainer.new()
+	var margin:=MarginContainer.new();mirror_margin=margin
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for edge in ["left","right","top","bottom"]:
@@ -132,7 +135,7 @@ func _ready() -> void:
 	camera.size=2.15
 	scene.add_child(camera)
 	camera.current=true
-	var scroll:=ScrollContainer.new()
+	var scroll:=ScrollContainer.new();mirror_sidebar=scroll
 	scroll.follow_focus=true
 	scroll.custom_minimum_size.x=370
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -143,10 +146,10 @@ func _ready() -> void:
 	scroll.add_child(sidebar)
 	ClubUI.folio(sidebar,"ID","КАРТА ФОРМЫ")
 	info=caption(sidebar,"",17)
-	var tabs:=TabContainer.new()
+	var tabs:=TabContainer.new();mirror_tabs=tabs
 	tabs.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	sidebar.add_child(tabs)
-	var muscles:=VBoxContainer.new()
+	var muscles:=VBoxContainer.new();mirror_groups=muscles
 	muscles.name="Мышцы"
 	muscles.add_theme_constant_override("separation",10)
 	tabs.add_child(muscles)
@@ -158,13 +161,13 @@ func _ready() -> void:
 	gallery.name="Фото"
 	gallery.add_theme_constant_override("separation",8)
 	tabs.add_child(gallery)
-	caption(muscles,"Среднее развитие группы",13)
-	for group_name in DISPLAY_NAMES:
+	caption(muscles,"Развитие групп мышц",16)
+	for group_name in PhysiqueData.REGION_NAMES:
 		var heading:=HBoxContainer.new()
 		muscles.add_child(heading)
-		var name_label:=caption(heading,str(group_name),13)
+		var name_label:=caption(heading,str(group_name),17)
 		name_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		var value_label:=caption(heading,"0.0%",13)
+		var value_label:=caption(heading,"0.0%",17)
 		value_label.autowrap_mode=TextServer.AUTOWRAP_OFF
 		development_labels.append(value_label)
 		var bar:=ProgressBar.new()
@@ -217,6 +220,23 @@ func _ready() -> void:
 	var tab_bar:=tabs.get_tab_bar()
 	tab_bar.focus_mode=Control.FOCUS_ALL
 	UI.attach(self,tab_bar)
+	resized.connect(fit_mirror,CONNECT_DEFERRED)
+	get_viewport().size_changed.connect(fit_mirror,CONNECT_DEFERRED)
+
+func fit_mirror()->void:
+	if not visible or not is_instance_valid(mirror_tabs):return
+	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y)
+	var f:=clampf(.9/px,1.0,3.8)
+	var pad:=roundi(clampf(size.y*px*.022,7.0,16.0)/px)
+	for edge in ["left","right","top","bottom"]:mirror_margin.add_theme_constant_override("margin_"+edge,pad)
+	mirror_sidebar.custom_minimum_size.x=clampf(size.x*.34,265/px,400/px)
+	# Scale only UI nodes, not the athlete's independent 3D viewport.
+	UI.scale_text(mirror_margin,f*mirror_flex)
+	var bar:=mirror_tabs.get_tab_bar()
+	bar.add_theme_font_size_override("font_size",roundi(17*f*mirror_flex))
+	mirror_groups.add_theme_constant_override("separation",roundi(5*f))
+	for meter in development_bars:meter.custom_minimum_size.y=6*f
+	for b in mirror_margin.find_children("*","Button",true,false):b.custom_minimum_size.y=37*f
 
 func open_studio(game) -> void:
 	if visible:
@@ -231,7 +251,6 @@ func open_studio(game) -> void:
 	athlete.anatomical_model.set_physique(game.physique,current_growth)
 	athlete.anatomical_model.set_outfit(game.outfit)
 	athlete.anatomical_model.set_hairstyle(game.hairstyle)
-	athlete.anatomical_model.set_face_damage(game.face_damage)
 	athlete.anatomical_model.set_physiology(game.local_pump,game.skin_sweat)
 	athlete.anatomical_model.apply_skin_quality(3,true)
 	athlete.anatomical_model.set_high_geometry(true)
@@ -259,17 +278,15 @@ func open_studio(game) -> void:
 	flex_slider.set_value_no_signal(0.9)
 	update_camera()
 	info.text="%.1f кг · %d см"%[current_mass,game.height_cm]
-	var groups: Array=PhysiqueData.clean(game.physique,current_growth).groups
+	var groups: Array=PhysiqueData.region_values(PhysiqueData.clean(game.physique,current_growth))
 	for i in range(development_bars.size()):
-		var value: float=0.0
-		for index in DISPLAY_GROUPS[i]:
-			value+=float(groups[index])
-		value/=float(DISPLAY_GROUPS[i].size())
+		var value:=float(groups[i])
 		development_bars[i].value=value
 		development_labels[i].text="%.1f%%"%(100.0*value/TrainingBalance.MAX_GROWTH)
 	refresh_gallery()
 	viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
-	show()
+	if "hud_text_index" in game:mirror_flex=float(preload("res://pc_desktop.gd").HUD_TEXT[game.hud_text_index])
+	show();fit_mirror()
 
 func close_studio() -> void:
 	viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED

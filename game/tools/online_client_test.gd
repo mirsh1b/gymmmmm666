@@ -23,12 +23,6 @@ func _run() -> void:
 	check(not net.shared_time_supported,"Legacy welcome remains compatible")
 	check(net.saves.size()==4 and net.confirmed_saves.size()==4 and net.saves[3]==null,"Legacy three-slot welcome is padded without shifting profiles")
 	check(net.save_states.size()==4 and net.save_states[0].revision==0,"Missing save manifest is safely initialized for older saves")
-	net.handle_packet({"type":"gang_treasury","revision":2,"team":0,"balance":125,"influence_bonus":[0.0,-8.0,0.0],"pending_support":false,"ledger":[]})
-	check(net.gang_treasury.get("revision",-1)==2 and net.gang_treasury.team==0 and net.gang_treasury.balance==125 and net.gang_treasury.team_support==false,"Server sends only the local gang member's balance")
-	net.handle_packet({"type":"gang_treasury","revision":1,"team":0,"balance":999,"influence_bonus":[0.0,0.0,0.0],"pending_support":false})
-	check(net.gang_treasury.balance==125,"Stale treasury snapshot cannot roll back funds")
-	net.handle_packet({"type":"gang_treasury_reply","request_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ok":true,"message":"Оплачено","treasury":{"revision":3,"team":0,"balance":45,"influence_bonus":[0.0,-8.0,0.0],"pending_support":true,"ledger":[]}})
-	check(net.gang_treasury_replies.size()==1 and net.gang_treasury.balance==45 and net.gang_treasury.team_support,"Confirmed treasury purchase is delivered once and updates the shared balance")
 	net.handle_packet({"type":"record_board","revision":4,"entries":[{"name":"Друг · слот 1","records":{"0:0:0":8.0},"mass":92.5,"human":true}]})
 	check(net.record_board.size()==1 and is_equal_approx(float(net.record_board[0].mass),92.5) and net.record_board_revision==4,"Partner leaderboard includes the public body mass")
 	net.handle_packet({"type":"record_board","revision":3,"entries":[]})
@@ -107,12 +101,6 @@ func _run() -> void:
 	net.handle_packet({"type":"npc_roster","owner":"host","epoch":2,"sequence":0})
 	check(net.npc_revision==accepted_revision and net.npc_owner=="guest","Duplicate world frame cannot overwrite authority")
 	# Old packets delivered after a newer lease/tombstone cannot resurrect actors.
-	net.handle_packet({"type":"arena_state","revision":8,"slots":[{},{}]})
-	net.handle_packet({"type":"arena_state","revision":7,"slots":[{"token":"old"},{}]})
-	check(net.arena_slots==[{},{}],"Old arena packet cannot resurrect released ring")
-	net.handle_packet({"type":"arena_reply","revision":9,"slot":0,"slots":[{"token":"new"},{}]})
-	net.handle_packet({"type":"arena_state","revision":8,"slots":[{},{}]})
-	check(net.arena_revision==9 and net.arena_slots[0].get("token")=="new","Claim reply applies full revision before older echoes")
 	var frame: Array=[]
 	frame.resize(19)
 	frame.fill(0)
@@ -154,8 +142,6 @@ func _run() -> void:
 	var ack_revision:=net.npc_revision
 	net.handle_packet({"type":"npc_ack","epoch":3,"sequence":7,"rack_revision":5,"racks":[[10],[15],[15]]})
 	check(net.npc_sequence==7 and net.npc_revision==ack_revision and net.rack_stacks[0]==[10],"Owner acknowledgement updates lease progress without replaying the world")
-	net.arena_slots=[{"token":"stale"},{}]
-	net.arena_replies.append({"slot":0})
 	var now:=Time.get_ticks_msec()
 	net.pending_operations[5]={"slot":0,"data":newest,"sent_ms":now}
 	check(not net.save_ack_expired(now),"Fresh save is not considered lost")
@@ -167,9 +153,7 @@ func _run() -> void:
 	check(net.retries==0,"Acknowledged replay restores reconnect budget")
 	net.pending_operations[5]={"slot":0,"data":newest}
 	net.clear_world()
-	check(net.arena_slots==[{},{}] and net.arena_replies.is_empty(),"Disconnected client discards arena leases")
 	check(net.npc_epoch==-1 and net.npc_checkpoint.is_empty(),"Disconnected client drops old world authority")
-	check(net.gang_treasury.get("revision",-1)==-1 and net.gang_treasury_replies.is_empty(),"Disconnected client discards stale treasury state and replies")
 	check(net.pending_operations.has(5),"Unacknowledged save survives a lost connection")
 	check(net.write_slot(-1,newest)==ERR_INVALID_PARAMETER and net.write_slot(4,newest)==ERR_INVALID_PARAMETER and net.delete_slot(4)==ERR_INVALID_PARAMETER,"Only slots one through four are accepted locally")
 	net.queue_free()

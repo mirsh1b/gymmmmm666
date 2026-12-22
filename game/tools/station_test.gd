@@ -15,9 +15,9 @@ func _run() -> void:
 	root.add_child(g)
 	g.set_physics_process(false)
 	check(g.yard.rack_bars.size() == 3, "Three independent bench racks")
-	check(not g.floor_training_safe(Vector3(0,0,3.8)),"Floor pose may not cross courtyard curb")
-	check(not g.floor_training_safe(Vector3(-3.7,0,0.6)),"Floor pose may not intersect bench")
-	check(g.floor_training_safe(Vector3(1.0,0,1.0)),"Clear level rubber court accepts floor training")
+	check(not g.floor_training_safe(Vector3(0,0,11.3)),"Floor pose may not cross courtyard curb")
+	check(not g.floor_training_safe(Layout.center(2)),"Floor pose may not intersect bench")
+	check(g.floor_training_safe(Layout.FLOOR_POINTS[1]),"Clear level rubber court accepts floor training")
 	for id in range(Layout.CENTERS.size()):
 		var pos := Layout.center(id)
 		check(g.yard.park.constrain(pos).is_equal_approx(pos), "Station inside park")
@@ -51,14 +51,14 @@ func _run() -> void:
 		check(not g.dismounting and not g.mounted and g.station_id == -1, "Dismount releases exact station")
 		check(g.athlete.position.is_equal_approx(pos+Vector3(0,0,1.25)), "Dismount stays at same apparatus")
 		check(g.yard.rack_bars[0].visible and g.yard.rack_bars[1].visible and g.yard.rack_bars[2].visible, "Racks restored")
-	var snapshot := [0,0,-8.5,0,1,9,0,0,1,0,0,0,1,[0,0,0,0,0,0],2,-1,0,0,0]
+	var snapshot := [Layout.center(3).x,0,Layout.center(3).z,0,1,9,0,0,1,0,0,0,1,[0,0,0,0,0,0],2,-1,0,0,0]
 	check(Layout.remote_station(snapshot) == 3, "Remote uses second pull-up bar")
 	snapshot[4] = 0
 	check(Layout.remote_station(snapshot) == -1, "Walking player does not occupy equipment")
 	check(Layout.blocked(Layout.center(3)+Vector3(1.22,0,0)), "Second bar posts are solid")
 	g.yard.update_bench_racks([2,5,8])
 	check(not g.yard.rack_bars[0].visible and not g.yard.rack_bars[1].visible and not g.yard.rack_bars[2].visible, "All three benches can be occupied")
-	check(Layout.nearest(Vector3(0,0,-13))==6 and Layout.number(8)==3, "Third row has stable IDs")
+	check(Layout.nearest(Layout.center(6))==6 and Layout.number(8)==3, "Third row has stable IDs")
 	# Mastery is local to an exercise and accumulates productive time on a 90-minute scale.
 	g.exercise = 0
 	g.mastery.fill(0.0)

@@ -28,7 +28,7 @@ jobs:
         run: |
           set +e
           failed=0
-          for script in heavy_body_shape body_mesh_workers anatomical_physique physique_subdivision physique_traits body_model athlete physique_studio game startup npc_training npc_crowd arena_wire arena_director; do
+          for script in heavy_body_shape body_mesh_workers anatomical_physique physique_subdivision physique_traits body_model athlete physique_studio game startup npc_training npc_crowd npc_dialogue club_ui; do
             echo "CHECK_SCRIPT $script"
             timeout 30s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --check-only --script "res://$script.gd" > "/tmp/$script.log" 2>&1
             if [ $? -ne 0 ]; then failed=1; fi

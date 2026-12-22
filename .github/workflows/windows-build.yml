@@ -38,7 +38,7 @@ jobs:
         run: |
           $env:DVOR_TEST_HELPER = (Resolve-Path dist/DvorServer.exe).Path
           cd online
-          python -m unittest -v test_embedded_host test_native_mode test_host test_arena
+          python -m unittest -v test_embedded_host test_native_mode test_host test_conversation
       - name: Build and verify standalone updater
         run: |
           python -m unittest discover -s tools -p test_windows_updater.py
@@ -171,7 +171,7 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/npc-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/npc-import.log; then exit 1; fi
-          for script in npc_test npc_conversation_test npc_life_test arena_test; do
+          for script in npc_test npc_conversation_test sport_invite_test npc_life_test no_fights_test; do
             timeout 240s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log" || exit 1
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$script.log"; then exit 1; fi
           done

@@ -51,7 +51,21 @@ func _run() -> void:
 	check(not w.bounce.visible and float(w.sky_material.get_shader_parameter("detail"))==0.0,"Low quality disables extra fill and clouds")
 	w.set_weather(0)
 	check(not w.snow.visible and not w.rain.visible, "Return to clear")
-	check(int(w.surfaces[4].get_shader_parameter("surface_kind"))==3,"Asphalt material registered")
+	# The district now renders the street in a dedicated spatial batch, not in
+	# the ordered array of paths. Check the real road mesh and weather shader together.
+	var road_pos:=Vector3(0,0,41)
+	var found_road:=false
+	for batch in yard.park.render_batches:
+		if not batch.name.begins_with("Park_asphalt"):continue
+		var shader_mat:ShaderMaterial=batch.multimesh.mesh.material
+		# The dummy renderer does not retain per-instance transforms. road_bounds
+		# come from the same world transform passed to shape("asphalt",...) in road().
+		var street:Rect2=yard.park.road_bounds[0] if not yard.park.road_bounds.is_empty() else Rect2()
+		found_road=int(shader_mat.get_shader_parameter("kind"))==7 and batch.multimesh.instance_count==1 and street.has_point(Vector2(road_pos.x,road_pos.z)) and street.size.y>5.0
+		yard.park.set_visuals(2,1)
+		check(float(shader_mat.get_shader_parameter("weather"))==1.0,"Actual street receives rain material state")
+		yard.park.set_visuals(2,0)
+	check(found_road,"Asphalt material on the district street mesh")
 	w.set_time_mode(2)
 	var day_energy: float=w.sun.light_energy
 	var day_angle: Vector3=w.sun.rotation_degrees
@@ -66,7 +80,7 @@ func _run() -> void:
 	w.follow(Vector3(23,1.0,25))
 	check(w.lamp_focus.x>20.0,"Light budget follows player")
 	check(yard.park.surface_at(Vector3(0,0,0))=="rubber","Court footstep surface")
-	check(yard.park.surface_at(Vector3(20,0,-19))=="asphalt","Street surface")
+	check(yard.park.surface_at(road_pos)=="asphalt","Street surface")
 	check(yard.park.surface_at(Vector3(-25,0,29))=="grass","Park surface")
 	yard.park.set_night(1.0)
 	for mat in yard.park.scenery_materials:
@@ -74,7 +88,13 @@ func _run() -> void:
 	w.set_time_mode(3)
 	check(w.sun.rotation_degrees!=day_angle,"Sun direction changes")
 	check(w.sun.light_color.r>w.sun.light_color.b and w.sun.light_energy>0.35,"Warm readable sunset")
-	check(yard.park.surface_at(Vector3(-10.8,0,0))=="asphalt","Path rendering and audio agree")
+	var walk_point:=Vector3(-4.25,0,19) # Main promenade to grocery doorway.
+	var paver_found:=false
+	for path in yard.park.paths:
+		if path.position.distance_to(walk_point)<.05:
+			paver_found=int(path.material_override.get_shader_parameter("surface_kind"))==2
+	check(paver_found and yard.park.surface_at(walk_point)=="concrete","Real grocery walkway material and footstep agree")
+	check(yard.park.surface_at(Vector3(-4.25,0,21))=="grass","Walkway edge returns to grass")
 	w.set_time_mode(0)
 	var previous: float=w.hour
 	w.advance_time(60.0)

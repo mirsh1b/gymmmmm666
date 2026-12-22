@@ -13,7 +13,7 @@ func check(ok: bool,msg: String) -> void:
 		failures+=1
 		push_error(msg)
 func _run() -> void:
-	check(Balance.EXERCISE_COUNT==23 and Book.EXERCISES.size()==23,"Append new exercise without renumbering legacy records")
+	check(Balance.SQUAT==22 and Balance.EXERCISE_COUNT>=23 and Book.EXERCISES.size()==Balance.EXERCISE_COUNT,"Append new exercise without renumbering legacy records")
 	var zero: Array=Physique.zero6()
 	var profile: Dictionary=Physique.clean({},zero)
 	var dose: Array=[1.0,1.0,1.0,1.0,1.0,2.0]
@@ -39,7 +39,7 @@ func _run() -> void:
 	old_row[16]=42.0
 	history.append(old_row)
 	var clean_history: Array=Book.clean_history(history,false)
-	check(clean_history.size()==1 and clean_history[0].size()==39 and float(clean_history[0][16])==42.0,"Old mastery graph is migrated intact")
+	check(clean_history.size()==1 and clean_history[0].size()==16+Balance.EXERCISE_COUNT and float(clean_history[0][16])==42.0,"Old mastery graph is migrated intact")
 	var game:=Game.new()
 	game.exercise=Balance.SQUAT
 	game.mass=20.0

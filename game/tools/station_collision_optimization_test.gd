@@ -21,6 +21,13 @@ func reference_blocked(p: Vector3) -> bool:
 					for z in [-0.54,0.82]:
 						if Vector2(local.x-float(x),local.z-float(z)).length()<0.22:
 							return true
+			23:
+				if Rect2(-0.48,-0.75,.96,1.57).has_point(Vector2(local.x,local.z)) and absf(local.x)<.48 and local.z>-.75: return true
+			24:
+				if absf(local.x)<.40 and absf(local.z-.15)<.90 or absf(local.x+1.35)<.35 and absf(local.z)<1.02: return true
+			28:
+				for x in [-1.65,1.65]:
+					if absf(local.x-float(x))<.22 and absf(local.z)<.24: return true
 			6:
 				for x in [-0.76,0.76]:
 					if Vector2(local.x-float(x),local.z+0.42).length()<0.25:

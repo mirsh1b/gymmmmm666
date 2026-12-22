@@ -81,7 +81,7 @@ func _run() -> void:
 	check(cells.size()==Book.BOARD_LIMIT+1,"All ranking result cells exist")
 	for cell in cells:
 		check(cell.autowrap_mode==TextServer.AUTOWRAP_OFF and cell.size.x>=155.0,"Ranking result cannot collapse to vertical text")
-		check(cell.get_parent().size.y<=64.0,"Ranking row remains compact")
+		check(cell.get_parent().size.y<=64.0*book.readable_scale,"Ranking row remains compact")
 		check(cell.get_parent().get_global_rect().grow(1.0).encloses(cell.get_global_rect()),"Result stays inside row")
 	var co_op_people: Array=[
 		{"name":"Ты","records":{"0:0:0":12.0},"mass":75.0,"human":true},
@@ -116,7 +116,7 @@ func _run() -> void:
 			check(book.scroll.size.y>100.0,"Readable content region %s page=%d scroll=%s"%[str(resolution),page,str(book.scroll.size)])
 			if page==Book.RANKING:
 				for cell in book.list.find_children("RankingValue","Label",true,false):
-					check(cell.size.x>=155.0 and cell.get_parent().size.y<=64.0,"Compact ranking at %s"%str(resolution))
+					check(cell.size.x>=155.0 and cell.get_parent().size.y<=64.0*book.readable_scale,"Compact ranking at %s"%str(resolution))
 	book.hide()
 	check(is_equal_approx(book.modulate.a,1.0),"Closing during fade restores opacity immediately")
 	check(records==before,"Journal never mutates records")

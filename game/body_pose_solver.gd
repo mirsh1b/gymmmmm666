@@ -77,6 +77,8 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			pelvis_right=Vector3(gait["ragdoll_pelvis"]).normalized()
 			pelvis_back=pelvis_right.cross(up).normalized()
 	var effort: Array=Physique.Balance.exercise_weights(exercise,grip,false) if exercise>=0 else [0.10,0.10,0.10,0.10,0.10,0.10]
+	if gait.has("tool_kind") and int(gait.tool_kind)<Physique.Balance.EXERCISE_COUNT:
+		effort=Physique.Balance.exercise_weights(int(gait.tool_kind),grip,float(gait.get("exercise_phase",0.0))>0.55)
 	var exertion:=contact*clampf(0.75+external_load*0.35,0.0,1.0) if exercise>=0 else (0.82 if float(gait.get("curl",0.0))>0.8 else clampf(0.12+external_load*0.55,0.12,0.65))
 	var exercise_grip: float=clampf(float(gait.get("exercise_grip",0.0)),0.0,1.0) if exercise>=0 else 0.0
 	# The isolated physique studio can request visual co-contraction.
@@ -164,6 +166,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			var contact_envelope:=sin(PI*clampf(float(gait.get("exercise_phase",0.0)),0.0,1.0))
 			if recorded.length_squared()>0.0001:
 				pole=pole.lerp(recorded.normalized(),0.24*contact_envelope)
+		if gait.has("tool_poles"):pole=Vector3(gait.tool_poles[i])
 		var relaxed_pole: Vector3 = back*0.4+x*0.18
 		if use_gait_arms:
 			relaxed_pole = gait["arm_poles"][i]
@@ -179,7 +182,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			relaxed_direction = gait["hand_axes"][i]
 		if relaxed_direction.length_squared()<0.001:
 			relaxed_direction = -up
-		var direction: Vector3 = hand_axis(exercise,grip,back,s,h)
+		var direction: Vector3 = Vector3(gait.tool_axes[i]) if gait.has("tool_axes") else hand_axis(exercise,grip,back,s,h)
 		if direction.length_squared()<0.001:
 			direction = relaxed_direction
 		# Interpolate complete hand frames rather than vectors that can cancel
@@ -188,7 +191,8 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		if use_gait_arms and gait.has("hand_palms"):
 			relaxed_palm = gait["hand_palms"][i]
 		var relaxed_frame: Basis = basis_along(Vector3.ZERO,relaxed_direction,relaxed_palm)
-		var grip_frame: Basis = basis_along(Vector3.ZERO,direction,desired_palm(exercise,grip,side,direction) if exercise!=-1 else -x)
+		var grip_palm:Vector3=Vector3(gait.tool_palms[i]) if gait.has("tool_palms") else (desired_palm(exercise,grip,side,direction) if exercise!=-1 else -x)
+		var grip_frame: Basis = basis_along(Vector3.ZERO,direction,grip_palm)
 		var hand_contact: float = 0.0 if exercise == 19 and i == 0 else contact
 		var frame: Basis = relaxed_frame.slerp(grip_frame,hand_contact)
 		if returning:
@@ -205,6 +209,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			grip_radius = 0.035
 		elif exercise in [6,Physique.Balance.SQUAT]:
 			grip_radius = 0.014
+		if gait.has("tool_radii"):grip_radius=float(gait.tool_radii[i])
 		grip_radius *= hand_contact
 		directions.append(direction)
 		palms.append(palm)
@@ -241,7 +246,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		# Temporal elbow continuity is needed for bar turnover only. Free
 		# locomotion, combat and other exercises use their authored bend poles;
 		# inheriting the last pose can lock an elbow on the wrong side of the torso.
-		var previous_elbow_bend: Vector3 = previous_bend_directions[i] if exercise in [2,17,18,19] and previous_bend_directions.size()==4 else Vector3.ZERO
+		var previous_elbow_bend: Vector3 = previous_bend_directions[i] if (exercise in [2,17,18,19] or int(gait.get("tool_kind",-1)) in [28,29,30,31]) and previous_bend_directions.size()==4 else Vector3.ZERO
 		var arm: PackedVector3Array = solve_limb(s,wrist_goals[i],poles[i],bone_length(offset),bone_length(offset+1),previous_elbow_bend,dt)
 		if exercise==-1 and bool(gait.get("social_legs",false)) and gait.has("social_clearance"):
 			arm=fit_social_arm(arm,s,wrist_goals[i],poles[i],previous_elbow_bend,offset,directions[i],shoulder,up,right,back,side,gait.social_clearance)

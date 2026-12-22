@@ -44,6 +44,10 @@ var dark := Color("#263038")
 var hair := Color("#352a25")
 var bar: Node3D
 var plates: Array[MeshInstance3D] = []
+const SpecialMotion=preload("res://special_apparatus_motion.gd")
+const HandEquipment=preload("res://athlete_hand_equipment.gd")
+var hand_equipment:HandEquipment
+var pending_scott_stack:Array=[]
 var hanging: Node3D
 var hang_plates: Array[MeshInstance3D] = []
 var chain: MeshInstance3D
@@ -599,7 +603,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	stance=lerpf(stance,lerpf(0.55,0.355,smoothstep(0.2,1.9,gait_speed)),shuffle)
 	var half_stride: float = gait_speed*cycle*stance*0.5/stature_scale
 	if dt>0.0 and gait_speed>0.01:
-		var advance: float = dt/cycle*smoothstep(0.0,0.85,gait_speed)
+		# The support foot travels speed * cycle * stance in body space.
+		# Applying a second speed fade to phase made slow walkers slide
+		# past a pinned shoe, then hurry through an unnaturally short swing.
+		var advance: float = dt/cycle*lerpf(0.30,1.0,smoothstep(0.04,0.50,gait_speed))
 		var correction: float = clampf(gait_phase_error*(1.0-exp(-dt*5.0)),-advance*0.28,advance*0.28)
 		walk_phase = fposmod(walk_phase+advance+correction,1.0)
 		gait_phase_error -= correction
@@ -610,6 +617,12 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		swing_offsets = [Vector3.ZERO,Vector3.ZERO]
 	motion_matching.update(dt,walk_phase,gait_speed,gait_turn+gait_intent_turn*1.2,gait_accel,tired,walk_style_id,walk_identity,style,running,directional_weight)
 	var phase_angle: float = walk_phase*TAU
+	# Weight acceptance is not the same as the full-speed run blend. A
+	# resident walking at 1.15 m/s already fully loads each leg. Previously
+	# its pelvis, arm swing and toe clearance were all scaled by 1.15/2.6.
+	var walking_weight:float=smoothstep(0.10,1.10,gait_speed)*(1.0-running)*(1.0-directional_weight*0.90)
+	var load_wave:float=-sin(phase_angle-0.18)
+	var load_event:float=sin(phase_angle*2.0-1.42)
 	# The captured phase starts at right-foot contact; left is half a cycle later.
 	var capture_phase: float = fposmod(walk_phase+0.5,1.0)
 	var ankle_height: float = 0.074
@@ -646,10 +659,20 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var walking_bob: float = matched_walk_channel("body",walk_phase,0)*0.85*(1.0-0.14*tired)
 	var running_bob: float = RunCapture.channel(capture_phase,0)*float(sprint[6])
 	var loading: float = lerpf(walking_bob,running_bob,running)*amount
+	# Peak lateral load occurs after acceptance, not at heel strike.
+	# Let the COM travel above the loaded foot before unloading onto the
+	# other. Keep individual styles and running/side-step capture intact.
+	lateral=lerpf(lateral,0.0265*load_wave+0.29*walk_lateral-turn_lean*0.35,walking_weight)
+	loading=lerpf(loading,0.016*load_event+0.36*walking_bob,walking_weight)
 	var hip := Vector3(lateral+0.014*gait_direction.x*side_weight,standing_height-lerpf(0.026,0.039,running)*amount+loading-0.018*launch-0.012*brake_drive-0.012*tired*(1.0-running)*moving,(-0.027+0.012*sin(2.0*phase_angle-0.60))*running-0.013*braking-0.026*launch+0.022*brake_drive)
-	hip.y-=0.033*shuffle*moving
+	# First yield at the knee, then pass taller over the planted shoe;
+	# a continuously locked knee reads as a walking mannequin.
+	hip.y-=0.017*walking_weight+0.033*shuffle*moving
+	hip.z+=0.008*walking_weight*sin(phase_angle*2.0+0.25)
 	var pelvis_yaw: float=lerpf(matched_walk_channel("body",walk_phase,2)*float(style.rotation),RunCapture.channel(capture_phase,2)*float(sprint[6]),running)*amount+0.025*gait_direction.x*side_weight
 	var pelvis_roll: float=lerpf(matched_walk_channel("body",walk_phase,4)*float(style.rotation),RunCapture.channel(capture_phase,4)*float(sprint[6]),running)*amount-0.018*gait_direction.x*side_weight
+	pelvis_yaw=lerpf(pelvis_yaw,-0.077*cos(phase_angle-0.07)*float(style.rotation)+0.29*pelvis_yaw,walking_weight)
+	pelvis_roll=lerpf(pelvis_roll,0.054*load_wave+0.24*pelvis_roll,walking_weight)
 	var pelvis_right: Vector3 = Vector3.RIGHT.rotated(Vector3.UP,pelvis_yaw).rotated(Vector3.BACK,pelvis_roll)
 	var walk_twist: float=lerpf(-pelvis_yaw*0.85,matched_walk_channel("body",walk_phase,3)*float(style.rotation)*amount,0.38)
 	var twist: float = lerpf(walk_twist,RunCapture.channel(capture_phase,3)*float(sprint[6]),running)*(1.0-0.10*build)+0.012*weight_shift
@@ -684,6 +707,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			# Walk lands on heel; run lands closer to mid-foot.
 			var recorded_pitch: float=motion_matching.foot_channel(n,"support",support,gait_profile(foot_track.support,support))
 			var walk_pitch: float=lerpf(gait_profile([0.17,0.06,0.0,0.0,0.0,-0.04,-0.14,-0.26,-0.34],support),recorded_pitch,0.68)
+			# Heel, full sole, then metatarsal rocker. The pivot offset below
+			# keeps the relevant shoe patch fixed in the world.
+			var rocker:float=gait_profile([0.235,0.045,0.0,0.0,0.0,-0.040,-0.145,-0.285,-0.435],support)
+			walk_pitch=lerpf(walk_pitch,rocker,0.78*walking_weight)
 			pitch = lerpf(walk_pitch,gait_profile(RunCapture.SUPPORT_PITCH,support),running)*moving
 		else:
 			swing = (phase-stance)/(1.0-stance)
@@ -708,6 +735,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 			var run_lift: float = gait_profile(RunCapture.SWING_Y,swing)*float(sprint[1])
 			lift = lerpf(walk_lift,run_lift,running)*amount
 			var walk_pitch: float=lerpf(gait_profile([-0.34,-0.29,-0.17,-0.04,0.07,0.13,0.18,0.19,0.17],swing),motion_matching.foot_channel(n,"swing",swing,gait_profile(foot_track.swing,swing)),0.68)
+			walk_pitch=lerpf(walk_pitch,gait_profile([-0.435,-0.377,-0.23,-0.09,0.015,0.093,0.165,0.226,0.235],swing),0.78*walking_weight)
+			# Early heel recovery, then low passing clearance, extending the
+			# shin in late swing instead of lifting a stiff straight leg.
+			lift=lerpf(lift,gait_profile([0.0,0.059,0.108,0.113,0.086,0.051,0.024,0.008,0.0],swing)*clampf(float(style.lift),0.78,1.30),walking_weight*0.70)
 			pitch = lerpf(walk_pitch,gait_profile(RunCapture.SWING_PITCH,swing),running)*moving
 		pitch=lerpf(pitch,-pitch*0.28,backward_weight)
 		pitch*=1.0-0.70*shuffle
@@ -896,15 +927,22 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var directional_arm_scale: float=1.0-0.34*backward_weight-0.24*side_weight
 		var swing_angle: float=(lerpf(walk_arm,sprint_arm,running)*amount+0.16*launch*cos(ph-0.42))*(1.0-0.19*brake_drive)*directional_arm_scale
 		var walk_elbow: float=lerpf(0.13,clampf(matched_walk_channel("arms",walk_phase,n*4+1)*(1.0-0.10*tired),0.08,0.74),moving)
+		# The arm opposite the stepping leg is forward. Shoulder drives
+		# the upper arm; the forearm follows later instead of swinging as
+		# a rigid pole. Preserve genuine style differences in both tracks.
+		swing_angle=lerpf(swing_angle,0.65*walk_arm+0.23*cos(ph-0.10),walking_weight)
+		walk_elbow=lerpf(walk_elbow,0.38+0.115*cos(ph-0.62)+0.31*(walk_elbow-0.35),walking_weight)
 		var elbow_flex: float=lerpf(walk_elbow,RunCapture.arm_channel(recorded_phase-0.024,n,1)+float(sprint[3]),running)+0.34*launch*(1.0-running)+0.10*backward_weight+0.05*side_weight
 		var walk_flare: float=lerpf(0.18,clampf(matched_walk_channel("arms",walk_phase,n*4+2)+float(style.flare),0.12,0.40),moving)
 		var flare: float=lerpf(walk_flare,RunCapture.arm_channel(recorded_phase,n,2)+float(sprint[7]),running)+lerpf(0.10,0.055,running)*float(muscles[2])+0.045*side_weight
 		var upper: Vector3 = (-up*cos(swing_angle)+chest_back*sin(swing_angle)+chest_right*side*flare).normalized()
 		var walk_lower: float=lerpf(-0.055,matched_walk_channel("arms",walk_phase,n*4+3),moving)
 		var lower_lateral: float = lerpf(walk_lower,RunCapture.arm_channel(recorded_phase-0.024,n,3),running)
-		var lower: Vector3 = (-up*cos(swing_angle-elbow_flex)+chest_back*sin(swing_angle-elbow_flex)+chest_right*side*lower_lateral).normalized()
+		var distal_angle:float=swing_angle-elbow_flex+0.069*sin(ph-0.17)*walking_weight
+		var lower: Vector3 = (-up*cos(distal_angle)+chest_back*sin(distal_angle)+chest_right*side*lower_lateral).normalized()
 		# A small scapular glide accompanies the upper-arm drive.
 		var glide: Vector3 = (chest_back*sin(swing_angle)*0.018+up*0.004*cos(ph-0.4))*lerpf(moving*0.35,running,running)
+		glide+=walking_weight*(chest_back*0.0075*cos(ph-0.12)+up*0.0035*sin(ph-0.28))
 		shoulder_offsets.append(glide)
 		var socket: Vector3 = shoulder+chest_right*side*shoulder_width+glide
 		var elbow: Vector3 = socket+upper*upper_arm
@@ -1298,6 +1336,9 @@ static func _muscle_up_rise(p: float, pull_end: float, turn_end: float, bottom: 
 	return bezier_interpolate(TURNOVER,TURNOVER+second*c/3.0,top,top,(p-turn_end)/c)
 
 func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0, visual_dt: float = 0.0, visual_kind: int = -1, strength_ratio: float = 1.65) -> void:
+	if exercise>=SpecialMotion.SCOTT and exercise<=SpecialMotion.LAST_RING:
+		pose_special(exercise,height,sway,form,mass,muscles,mount,visual_dt,strength_ratio,failed)
+		return
 	if exercise==Balance.SQUAT:
 		pose_squat(height,mass,muscles,mount,visual_dt,strength_ratio,failed)
 		return
@@ -1355,9 +1396,10 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		# at the top the torso leans back so the chin clears the bar.
 		var q: float = smoothstep(0.0,1.0,p)
 		var strain: float = clampf(absf(sway),0.0,1.0)
-		var shoulder_z: float = lerpf(0.10,0.22,q)+0.022*strain*sin(p*PI)
+		var extra_pull:=clampf(height-1.0,0.0,0.28) if kind==0 else 0.0
+		var shoulder_z: float = lerpf(0.10,0.22,q)+0.022*strain*sin(p*PI)-0.16*extra_pull
 		var bottom_y: float = exercise_shoulder_y(0,grip,hand,hand_width,shoulder_z,0.994,false,muscles)
-		var top_y: float = 2.53 if grip!=1 else 2.50
+		var top_y: float = (2.53 if grip!=1 else 2.50)+0.52*extra_pull
 		shoulder = Vector3(0,lerpf(bottom_y,top_y,q),shoulder_z)
 		var lean: float = lerpf(0.025,0.18,q)+strain*0.055*sin(p*PI)+0.014*breath*(1.0-q)
 		var torso_axis := Vector3(0,cos(lean),sin(lean))
@@ -1808,6 +1850,65 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 # and a bar carried by the shoulder line. Phase is shared with remote actors.
 const SQUAT_BAR_CONTACT: float=0.88
 
+func set_scott_stack(values:Array)->void:
+	if pending_scott_stack==values:return
+	pending_scott_stack=values.duplicate()
+	if is_instance_valid(hand_equipment):hand_equipment.set_scott_stack(pending_scott_stack)
+
+func pose_special(ex:int,phase:float,sway:float,form:float,mass:float,g:Array,mount:float,dt:float,ratio:float,failed:bool)->void:
+	var contact:=clampf(mount,0.0,1.0)
+	var p:=clampf(phase,0.0,1.0)
+	var changed:=ex!=motion_mode
+	if changed:
+		mount_source=last_pose.duplicate(true) if not last_pose.is_empty() else standing_targets()
+		if last_mount>=0.999 and motion_mode>=0 and contact>=0.999 and dt>0.0:
+			switch_source=mount_source.duplicate(true);switch_time=0.0
+		else:switch_source.clear()
+		exercise_motion.reset(ex,p);pose_clock=0.0
+	elif contact<last_mount and last_mount>=0.999:
+		mount_source=standing_targets();switch_source.clear()
+	motion_mode=ex;last_visual_kind=ex;last_grip=0;last_mount=contact;return_source.clear()
+	gait_history=false;gait_speed=0.0;planted=[false,false]
+	exercise_motion.strength_ratio=ExerciseMotion.clean_ratio(ratio)
+	exercise_motion.step(ex,p,dt,form,sway,mass,contact,failed)
+	var upper:=0.26;var fore:=0.265;var palm:=0.153;var torso:=0.475486;var width:=0.192
+	if is_instance_valid(anatomical_model) and anatomical_model.loaded:
+		anatomical_model.update_growth(g);anatomical_model.contraction_dt=clampf(dt,1.0/120.0,0.1);anatomical_model.external_load=clampf(mass/75.0+0.35,0,1)
+		upper=anatomical_model.bone_length(2);fore=anatomical_model.bone_length(3);palm=anatomical_model.bone_length(4);torso=anatomical_model.bone_length(0);width=absf(anatomical_model.rest_a[2].x)
+	var target:Dictionary=SpecialMotion.target(ex,clampf(phase,0.0,1.28) if ex in [28,29] else p,sway,form,stature_scale,Vector2(upper,fore),palm,torso,width,mass)
+	target.gait["exercise_phase"]=p
+	var alias:=SpecialMotion.ik_kind(ex)
+	var live:=contact
+	if contact<0.999:
+		var gait:Dictionary=target.gait
+		if ex==24:target=bench_mount_targets(mount_source,target,contact,bench_entry_style,PI)
+		else:target=blend_targets(mount_source,target,smoothstep(0.0,1.0,contact))
+		target.gait=gait
+	elif not switch_source.is_empty():
+		switch_time+=clampf(dt,0,0.1);var f:=smoothstep(0,1,switch_time/0.32)
+		var gait:Dictionary=target.gait;target=blend_targets(switch_source,target,f);target.gait=gait
+		live=f
+		if f>=1.0:switch_source.clear()
+	draw_targets(target,g,alias,0,live)
+	# Pendant belongs only to weighted rings; free dumbbells or the preacher
+	# bar must never acquire a second phantom belt, bar or prop.
+	show_weights(0 if ex==29 and live>=0.98 else -1,mass,Vector3(target.hip),Vector3.ZERO,failed,false)
+	if live<0.999 and is_instance_valid(hand_equipment):hand_equipment.clear()
+	if ex==29 and hanging.visible:
+		var anchor:=Vector3(target.hip)+Vector3(0,-0.025,-0.20)
+		var swing:float=exercise_motion.pendulum(anchor,dt,mass)
+		# The ring can swing; the top of the athlete's own belt chain may not detach.
+		if is_instance_valid(dip_chain_extension):dip_chain_extension.hide()
+		chain.position.y=0.13
+		hanging.rotation=Vector3(swing,0.0,exercise_motion.lateral_weight_angle)
+		var top:Vector3=chain.position+Vector3.UP*0.115
+		hanging.position=anchor-hanging.quaternion*(top/stature_scale)
+		weight_label.position=hanging.position+Vector3(0,-0.18,0)
+	if live>=0.999:
+		if not is_instance_valid(hand_equipment):
+			hand_equipment=HandEquipment.new();hand_equipment.name="ActiveHandEquipment";add_child(hand_equipment);hand_equipment.set_scott_stack(pending_scott_stack)
+		hand_equipment.draw(ex,target,p,sway,form,mass,stature_scale)
+
 func pose_squat(height: float,mass: float,muscles: Array,mount: float,dt: float,ratio: float,failed: bool) -> void:
 	var p: float=clampf(height,0.0,1.0)
 	var contact: float=clampf(mount,0.0,1.0)
@@ -1964,7 +2065,8 @@ func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ank
 		joint("kneecap" + suffix, k + front * 0.018, Vector3(0.105, 0.12, 0.095))
 		joint("foot" + suffix, a + Vector3(0, -0.025, -0.055), Vector3(0.12, 0.11, 0.235))
 
-func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: bool) -> void:
+func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: bool, clear_special:bool=true) -> void:
+	if clear_special and is_instance_valid(hand_equipment) and hand_equipment.visible:hand_equipment.clear()
 	bar.visible = ex in [6,Balance.SQUAT]
 	hanging.visible = ex >= 0 and ex not in [6,1,Balance.SQUAT] and mass > 0.0
 	vest.visible = ex == 1 and mass > 0.0

@@ -68,6 +68,11 @@ func _run() -> void:
 	crowd.setup(game)
 	crowd.set_process(false)
 	check(crowd.agents.size()==30,"30 real residents")
+	for bad in ["patrol","arena_watch","shadowbox","argument","not-a-live-action"]:
+		for zone in District.ZONES:
+			check(not Life.allows(bad,zone),"No retired/unknown action in any campus zone")
+	for center in crowd.BENCHES:
+		check(game.yard.park.blocked(center) and not game.walk_blocked(center+Vector3(0,0,0.68)),"Actual solid seat with clear approach")
 	check(Life.quota(crowd.profiles[5],5)>Life.quota(crowd.profiles[14],14),"Sports and civilian training quotas differ")
 	check(Life.temperament(crowd.profiles[15])!=Life.temperament(crowd.profiles[16]),"Personalities affect choices")
 	var a: Dictionary=crowd.agents[0]
@@ -185,12 +190,12 @@ func _run() -> void:
 				moves[i]=true
 	print("Living district sample: ",seen.keys()," training=",trained.size()," moving=",moves.size())
 	check(seen.size()>=8,"Diverse spontaneous activities")
-	check(seen.has("patrol") and seen.has("stroll") and seen.has("shadowbox"),"Role-specific routines occur naturally")
+	check(not seen.has("patrol") and not seen.has("arena_watch") and seen.has("stroll") and seen.has("stretch") and not seen.has("shadowbox"),"Role-specific routines occur naturally")
 	check(trained.size()>=8,"Sport residents still take real training sets")
 	check(civilian_workouts==0,"Civilians primarily use their leisure zones in first four minutes")
 	check(wrong_zone==0,"No training or restricted social activities in wrong zones")
 	check(by_zone.has("peace_park") and by_zone.peace_park.has("sit"),"Park benches actually used")
-	check(by_zone.has("boxing") and by_zone.boxing.has("shadowbox"),"Boxers practice at boxing club")
+	check(by_zone.has("mobility_walk") and by_zone.mobility_walk.has("stretch"),"Athletes stretch in the mobility area")
 	print("Zone activities: ",by_zone)
 	check(moves.size()==30,"Everyone moves through the district")
 	check(crowd.profiles.size()==30,"Roster never replaced")
@@ -204,7 +209,7 @@ func _run() -> void:
 	snapshot[11]=0
 	snapshot[15]=-1
 	snapshot[16]=0.0
-	for kind in ["stretch","water","phone","sit","chat","chat_wait","coach","spectate","shadowbox","lookaround","breathe","stroll","patrol"]:
+	for kind in ["stretch","water","phone","sit","chat","chat_wait","coach","spectate","warmup","lookaround","breathe","stroll"]:
 		actor.set_social({"phase":"social","social_kind":kind,"social_time":0.0,"social_duration":10.0,"speech_left":2.0,"away":false})
 		actor.set_npc_snapshot(snapshot,"Test","NPC",true)
 		for frame in range(40):

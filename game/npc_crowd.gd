@@ -1,6 +1,7 @@
 extends Node3D
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Train = preload("res://npc_training.gd")
+const Meet=preload("res://meet_residents.gd")
 const CheckpointBalance=preload("res://training_balance.gd")
 const Origins = preload("res://npc_origins.gd")
 const Physique=preload("res://anatomical_physique.gd")
@@ -8,20 +9,14 @@ const Genetics = preload("res://genetics.gd")
 const Social = preload("res://npc_social.gd")
 const Life = preload("res://npc_life.gd")
 const Invitation = preload("res://npc_invitation.gd")
-const FaceDamage = preload("res://face_damage.gd")
 const Events = preload("res://district_events.gd")
-const Gangs = preload("res://gang_system.gd")
 const Conversation = preload("res://npc_conversation_bank.gd")
 var event_banner: Label
-var gang_signs: Array[Label3D]=[]
-var gang_bout: RefCounted
-var gang_proxies: Dictionary={}
-const GangBattle=preload("res://gang_battle.gd")
 var human_points: Dictionary = {}
 var notice_clock := 0.0
 var traffic_clock := 0.0
-var arena_spacing_clock := 0.0
-const ARENA_BODY_GAP := 0.85
+var court_spacing_clock := 0.0
+const COURT_BODY_GAP := 0.85
 var traffic: Array[Vector3] = []
 var player_notice: Dictionary = {}
 const Layout = preload("res://station_layout.gd")
@@ -31,11 +26,6 @@ const AthleteWalkStyle = preload("res://walk_style.gd")
 const AthleteRunStyle = preload("res://run_style.gd")
 const DistrictPopulation = preload("res://district_population.gd")
 const District = preload("res://district_map.gd")
-const ArenaWire = preload("res://arena_wire.gd")
-# Reserve both rings even when empty. Extra clearance accounts for the
-# athlete radius and the half-metre navigation grid.
-const RING_CLEARANCE = ArenaWire.RADIUS+0.38
-const RING_NAV_CLEARANCE = ArenaWire.RADIUS+0.60
 const COUNT = DistrictPopulation.COUNT
 var floor_points: Array[Vector3] = []
 var rest_points: Array[Vector3] = []
@@ -58,6 +48,99 @@ var profiles: Array = []
 var _checked_local_profiles: Array = []
 var agents: Array = []
 var actors: Array = []
+# Slots are stable network identities, not a population headcount. Dormant slots
+# own their career history but no scene node, collision, station or simulation.
+var population_target: int=COUNT
+var population_retry:=0.0
+var population_requested:=-1
+var request_expiry:=0
+
+func population_count(rows: Array) -> int:
+	var n:=0
+	for a in rows:
+		if a is Dictionary and not bool(a.get("population_absent",false)):n+=1
+	return n
+
+func population_settings() -> Dictionary:
+	var rows:=agents
+	if not authority:
+		rows=owner_game.online_connection.npc_checkpoint if online and is_instance_valid(owner_game.online_connection) else []
+	var n:=population_count(rows)
+	var ready:=rows.size()==COUNT
+	var can_edit:bool=ready and (authority if not online else role_key()=="host" and owner_game.online_connection.ready_online and not owner_game.online_connection.npc_owner.is_empty())
+	var result:={"min":1,"max":COUNT,"current":n,"editable":can_edit}
+	if not can_edit:result.reason="Число спортсменов задаёт хозяин двора." if ready else "Состав двора загружается."
+	var target:=int(rows[0].get("population_target",n)) if ready else n
+	if not authority and population_requested>0:
+		if population_requested==target or Time.get_ticks_msec()>request_expiry:
+			population_requested=-1
+		else:target=population_requested
+	if target!=n:result.pending=target
+	return result
+
+func request_population(n:int) -> bool:
+	if n<1 or n>COUNT or not bool(population_settings().editable):return false
+	if not authority:
+		if owner_game.online_connection.send({"type":"npc_population_request","count":n})!=OK:return false
+		population_requested=n;request_expiry=Time.get_ticks_msec()+6000
+		return true
+	apply_population_target(n)
+	return true
+
+func apply_population_target(n:int)->void:
+	if n<1 or n>COUNT or not authority:return
+	population_target=n
+	agents[0].population_target=n
+	reconcile_population()
+	network_clock=NETWORK_INTERVAL
+
+func protected_resident(id:int) -> bool:
+	if Meet.protected(self,id):return true
+	var a:Dictionary=agents[id]
+	if (world_duel_active() and int(world_duel.get("id",-1))==id) or Events.reserved(self,id) or not str(a.get("talk_role","")).is_empty():return true
+	if str(a.phase) in ["mount","train","failed","fall","exit"] or float(a.get("collision_fall",-1.0))>=0:return true
+	if is_instance_valid(owner_game) and "watch_id" in owner_game:
+		if owner_game.watch_id==id or (is_instance_valid(owner_game.npc_dialogue) and owner_game.npc_dialogue.target_id==id) or int(owner_game.npc_invitation.offer.get("id",-1))==id:return true
+	return false
+
+func population_spawn(id:int) -> Vector3:
+	var p:Vector3=District.resident_spawn(id)
+	if not navigation_ready:return p
+	# If the existing yard resident or either player is already at this entry,
+	# use an adjacent walkable cell rather than piling bodies onto one point.
+	for distance in range(0,7):
+		for step in range(1 if distance==0 else 8):
+			var q:Vector3=p+Vector3.RIGHT.rotated(Vector3.UP,float(step)*PI/4)*float(distance)*.8
+			if _path_blocked(q) or not pedestrian_clear(id,q+Vector3(1,0,1),q):continue
+			return q
+	return safe_destination(p)
+
+func reconcile_population() -> void:
+	if not authority or agents.size()!=COUNT:return
+	var n:=population_count(agents)
+	if n==population_target:return
+	if n>population_target:
+		for id in range(COUNT-1,-1,-1):
+			var a:Dictionary=agents[id]
+			if bool(a.get("population_absent",false)) or protected_resident(id):continue
+			release_pair(id)
+			a.merge({"population_absent":true,"away":true,"phase":"away","station":-1,"path":[],"speed":0.0,"seat":-1,"social_kind":"","social_target":-1,"speech":"","speech_left":0.0},true)
+			a.erase("party_id")
+			if id<actors.size() and is_instance_valid(actors[id]):
+				remove_child(actors[id]);actors[id].queue_free();actors[id]=null
+			n-=1
+			if n==population_target:break
+	else:
+		for id in range(COUNT):
+			var a:Dictionary=agents[id]
+			if not bool(a.get("population_absent",false)):continue
+			a.erase("population_absent")
+			a.merge({"away":false,"phase":"rest","timer":1.0+float(id%3)*.25,"pos":population_spawn(id),"collision_velocity":Vector3.ZERO},true)
+			n+=1
+			if n==population_target:break
+	_render_local_roster(true)
+	network_clock=NETWORK_INTERVAL
+
 var owner_game: Node
 var authority := false
 var online := false
@@ -93,13 +176,8 @@ var duel: Dictionary:
 			return guest_duel
 		return world_duel if str(world_duel.get("role",role_key()))==role_key() else {}
 var local_event_clock := 0.0
-# Stable seat IDs: first four are legacy save-compatible.
-const BENCHES = [Vector3(-3.42,0,-2.95),Vector3(-2.58,0,-2.95),Vector3(2.58,0,-2.95),Vector3(3.42,0,-2.95),
-	Vector3(-29.42,0,20),Vector3(-29.42,0,32),Vector3(-14.66,0,20),Vector3(-14.66,0,32),
-	Vector3(-7.8,0,-25.5),Vector3(7.8,0,-25.5),
-	Vector3(-6,0,22),Vector3(6,0,22),Vector3(-6,0,32),Vector3(6,0,32),
-	Vector3(-29,0,44),Vector3(-15,0,44),Vector3(15,0,44),Vector3(29,0,44),
-	Vector3(16.5,0,32),Vector3(29.5,0,32),Vector3(-5.7,0,51),Vector3(5.7,0,51)]
+# Use the actual built benches. One reservation per physical bench.
+const BENCHES = District.SEAT_CENTERS
 const TRAINING_SPOTS = Layout.FLOOR_POINTS
 const PUSHUP_CHANCE := 0.12
 const FLOOR_RESERVATION_PHASES = ["walk","mount","train","exit","failed","fall"]
@@ -108,15 +186,6 @@ const GATE = Vector3(0,0,8.5)
 
 func setup(game: Node) -> void:
 	owner_game = game
-	for z in range(Gangs.TERRITORIES.size()):
-		var sign_node:=Label3D.new()
-		sign_node.position=Gangs.POINTS[z]+Vector3(0,2.9,0)
-		sign_node.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-		sign_node.font_size=42
-		sign_node.pixel_size=0.005
-		sign_node.outline_size=8
-		add_child(sign_node)
-		gang_signs.append(sign_node)
 	if "hud_root" in game and is_instance_valid(game.hud_root):
 		event_banner=Label.new()
 		game.hud_root.add_child(event_banner)
@@ -163,7 +232,7 @@ func prepare_navigation() -> void:
 	for x in range(grid.region.position.x,grid.region.end.x):
 		for z in range(grid.region.position.y,grid.region.end.y):
 			var point:=Vector3(float(x)*0.5,0,float(z)*0.5)
-			if _path_blocked(point) or ring_blocked(point,RING_NAV_CLEARANCE):
+			if _path_blocked(point):
 				grid.set_point_solid(Vector2i(x,z),true)
 	build_home_points()
 	build_training_spots()
@@ -228,19 +297,17 @@ func become_authority(saved: Array, checkpoint: Array = []) -> void:
 		profiles.append_array(DistrictPopulation.make_profiles())
 	for i in range(profiles.size()):
 		var p: Dictionary = profiles[i]
+		for key in ["arena_skill","arena_elo","arena_ranked_wins","arena_ranked_losses","arena_relations","face_damage"]: p.erase(key)
+		DistrictPopulation.civilian_profile(p)
 		Train.migrate(p)
 		Origins.initialize(p,i,i>=saved_count)
 		p.physique_id=i
 		p.physique=Physique.clean(p.get("physique",{}),p.growth,i)
 		p.local_pump=Physique.clean_pump(p.get("local_pump",[]))
 		Social.migrate(p)
-	Gangs.assign(profiles)
-	if gang_bout!=null:
-		gang_bout.dispose()
-		gang_bout=null
 	agents.clear()
 	for i in range(COUNT):
-		var spawn: Vector3 = SPAWNS[i] if i<5 else home_point(i,false)
+		var spawn: Vector3 = District.resident_spawn(i)
 		agents.append({"pos":spawn,"yaw":0.0,"phase":"rest","timer":0.8+float((i*7)%13)*0.63,"station":-1,"ex":1,"kg":0.0,"reps":0,"hold":0.0,"unit":0.0,"duration":2.0,"target":5,"path":[],"speed":0.0,"height":0.0,"air":-1.0,"blend":0.0,"mount_yaw":0.0,"exit_from":Vector3.ZERO,"exit_to":Vector3.ZERO,"intensity":1,"grip":0})
 		Train.reset_set(agents[i])
 		init_social(agents[i],i)
@@ -253,6 +320,7 @@ func become_authority(saved: Array, checkpoint: Array = []) -> void:
 	if has_saved and checkpoint.size()==saved.size():
 		restore_checkpoint(checkpoint)
 	authority = true
+	population_target=clampi(int(agents[0].get("population_target",population_count(agents))),1,COUNT)
 	network_clock = 1.0
 	npc_alive_clock=2.0
 
@@ -272,8 +340,25 @@ func checkpoint_data() -> Array:
 		a.path=path
 	if not result.is_empty():
 		result[0]["duel_state"]=world_duel.duplicate(true)
-		if gang_bout!=null: result[0]["gang_frame"]=gang_bout.frame()
 	return result
+
+# Retire transient reservations only. Do not disturb a workout, its station,
+# earned repetitions, progression, neighbours, position or team membership.
+static func retire_fight_state(a: Dictionary, id: int, old_gang: Dictionary) -> void:
+	var retired: bool=bool(a.get("gang_fighting",false)) or bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0 or a.get("social_kind","") in ["argument","arena_prepare","arena_watch","shadowbox"] or (old_gang.get("kind","") in ["gather","battle"] and id in old_gang.get("ids",[]))
+	if retired and a.get("phase","rest") in ["social","social_walk","rest"]:
+		a.merge({"phase":"rest","social_kind":"","path":[],"seat":-1,"social_target":-1,"speed":0.0,"timer":2.0,"speech":"","speech_left":0.0},true)
+	for k in a.keys():
+		if str(k).begins_with("arena_") or k in ["gang_fighting","gang_frame","conflict_cooldown"]: a.erase(k)
+	var e: Dictionary=a.get("district_event",{})
+	if e.get("kind","") in ["cup","rivalry"] or e.get("stage","") in ["cup","arena"]:
+		a.district_event=Events.fresh()
+		a.district_event.serial=e.get("serial",0)
+	var g: Dictionary=a.get("gang_state",{})
+	if g.get("kind","") in ["gather","battle"] or g.get("request","")=="contest":
+		if not a.has("retired_group_v11"): a.retired_group_v11=g.duplicate(true)
+		# Keep historic balances/receipts and normalize only the obsolete pending event.
+		g.merge({"kind":"","left":12.0,"ids":[],"scores":[],"line":"","request":"","request_team":-1,"next":300.0},true)
 
 func decode_vector(v: Array) -> Vector3:
 	return Vector3(float(v[0]),float(v[1]),float(v[2]))
@@ -330,6 +415,7 @@ func restore_checkpoint(value: Array) -> void:
 			for item in a[field]:
 				if not finite_number(item):
 					return
+		retire_fight_state(a, i, value[0].get("gang_state",{}))
 		restored.append(a)
 		# A disconnected player's private world_duel ends, but the NPC's set
 		# and earned work continue without teleporting or resetting stats.
@@ -342,17 +428,24 @@ func restore_checkpoint(value: Array) -> void:
 			agents[i]=restored[i]
 	elif restored.size()==COUNT:
 		agents=restored
+	if agents[0].has("meet_field") and not Meet.valid(agents[0].meet_field,agents.size()):agents[0].erase("meet_field")
+	Meet.sync_scope(self)
 	var claimed_mats: Array[int]=[]
-	var restored_pushup:=false
 	for i in range(agents.size()):
 		init_social(agents[i],i)
 		Life.migrate(agents[i],i,profiles[i])
 		Invitation.clear_stale_hold(agents[i])
-		# Player conversations are ephemeral; the active client renews the lease.
+		# Never restore an interactive invite, old dialogue or queued speech from disk.
 		if not str(agents[i].get("talk_role","")).is_empty():
 			end_player_talk(i,str(agents[i].talk_role))
+		elif str(agents[i].get("social_kind",""))=="player_chat":
+			agents[i].phase="rest"
+			agents[i].social_kind=""
+			agents[i].speech=""
+			agents[i].speech_left=0.0
+			agents[i].erase("talk_lease")
 		# Legacy away state becomes a visible on-map rest; no residents disappear.
-		if bool(agents[i].away) or str(agents[i].phase)=="away":
+		if not bool(agents[i].get("population_absent",false)) and (bool(agents[i].away) or str(agents[i].phase)=="away"):
 			agents[i].away=false
 			agents[i].phase="rest"
 			agents[i].social_kind=""
@@ -367,7 +460,7 @@ func restore_checkpoint(value: Array) -> void:
 			if floor_active and phase in ["fall","exit"]:
 				goal=a.exit_from
 			var mat_id:=floor_spot_index(goal) if floor_active else -1
-			var duplicate_floor:=floor_active and (mat_id<0 or claimed_mats.has(mat_id) or (int(a.ex)==1 and restored_pushup))
+			var duplicate_floor:=floor_active and (mat_id<0 or claimed_mats.has(mat_id))
 			if duplicate_floor or (int(a.station)<0 and phase in ["walk","mount","train","failed"] and not Life.training_zone(District.zone_at(goal))):
 				if phase in ["train","failed","fall"]:
 					Train.apply_earned(profiles[i],a)
@@ -382,9 +475,7 @@ func restore_checkpoint(value: Array) -> void:
 				a.air=-1.0
 			elif floor_active:
 				claimed_mats.append(mat_id)
-				if int(a.ex)==1:
-					restored_pushup=true
-			elif int(a.get("arena_ring",-1))<0 and phase in ["social","social_walk"] and not Life.allows(str(a.social_kind),District.zone_at(goal)):
+			elif phase in ["social","social_walk"] and not Life.allows(str(a.social_kind),District.zone_at(goal)):
 				a.phase="rest"
 				a.timer=0.5
 				a.social_kind=""
@@ -419,21 +510,20 @@ func talk_busy(id: int) -> bool:
 	return not talk_role_for(id).is_empty()
 
 func begin_player_talk(id: int,role: String,point: Vector3) -> String:
+	if Meet.active(self):return "Сейчас идёт турнир. Личный вызов доступен после него."
 	if not authority or id<0 or id>=agents.size():
 		return "Спортсмен недоступен."
 	var a: Dictionary=agents[id]
 	if bool(a.away) or Vector3(a.pos).distance_to(point)>3.5:
 		return "Подойди ближе к спортсмену."
 	if str(a.phase) in ["mount","train","exit","failed","fall"] or float(a.get("collision_fall",-1.0))>=0.0:
-		return "Я заканчиваю подход. Поговорим после него."
+		return "Спортсмен заканчивает подход. Вызови его после отдыха."
 	if world_duel_active() and int(world_duel.id)==id:
-		return "Сейчас идёт соревнование. Поговорим после него."
-	if str(a.social_kind) in ["arena_prepare","argument"] or Events.reserved(self,id) or Events.cup_member(self,id) or Gangs.reserved(self,id) or bool(a.get("gang_fighting",false)):
-		return "Я сейчас занят районным событием. Поговорим после него."
-	if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(id)>=0:
-		return "Я сейчас на ринге. Поговорим после боя."
+		return "Соперник уже выступает. Дождись конца старта."
+	if Events.reserved(self,id):
+		return "Спортсмен участвует в другом событии."
 	if not str(a.get("talk_role","")).is_empty() and str(a.talk_role)!=role:
-		return "Спортсмен уже разговаривает с другим игроком."
+		return "Другой игрок уже выбирает дисциплину с этим спортсменом."
 	for j in range(agents.size()):
 		if j!=id and str(agents[j].get("talk_role",""))==role:
 			end_player_talk(j,role)
@@ -443,11 +533,9 @@ func begin_player_talk(id: int,role: String,point: Vector3) -> String:
 	if first:
 		if str(a.social_kind) in ["chat","chat_wait"]:
 			release_pair(id)
-		clear_arena_spectator(id)
 		a.life.look_left=0.0
 		a.life.observed=-1
 		a.speech_left=0.0
-		Social.apply_event(profiles[id],role,"hello")
 		enter_player_talk(id,point)
 	return ""
 
@@ -467,7 +555,8 @@ func enter_player_talk(id: int,point: Vector3) -> void:
 	a.fall=-1.0
 	a.failed=false
 	face_point(a,point,0.2)
-	say(id,Life.greeting(profiles[id],Social.relationship(profiles[id],str(a.talk_role)),a.life),4.0)
+	a.speech=""
+	a.speech_left=0.0
 
 func end_player_talk(id: int,role: String) -> void:
 	if id<0 or id>=agents.size():
@@ -482,6 +571,7 @@ func end_player_talk(id: int,role: String) -> void:
 		a.social_kind=""
 		a.timer=2.0
 		a.speed=0.0
+		a.speech=""
 		a.speech_left=0.0
 
 func player_talk_tick(i: int,dt: float) -> bool:
@@ -510,17 +600,17 @@ func player_talk_tick(i: int,dt: float) -> bool:
 	face_point(a,point,dt)
 	return true
 
-func talk_action(id: int,action: String,line: String="") -> String:
+func talk_action(id: int,action: String) -> String:
 	if id<0 or id>=COUNT:
 		return "Спортсмен недоступен."
 	if authority:
-		return apply_talk_action(id,role_key(),action,owner_game.athlete.position,line)
+		return apply_talk_action(id,role_key(),action,owner_game.athlete.position)
 	if not online or not owner_game.online_connection.ready_online:
 		return "Нет связи с районом."
-	var error: Error=owner_game.online_connection.send({"type":"npc_talk_action","id":id,"action":action,"line":line.left(160)})
+	var error: Error=owner_game.online_connection.send({"type":"npc_talk_action","id":id,"action":action})
 	return "" if error==OK else "Не удалось связаться с районом."
 
-func apply_talk_action(id: int,role: String,action: String,point: Vector3,line: String="") -> String:
+func apply_talk_action(id: int,role: String,action: String,point: Vector3,_legacy_line: String="") -> String:
 	if id<0 or id>=agents.size():
 		return "Спортсмен недоступен."
 	var a: Dictionary=agents[id]
@@ -532,11 +622,10 @@ func apply_talk_action(id: int,role: String,action: String,point: Vector3,line: 
 		"keep":
 			if str(a.get("talk_role",""))==role and Vector3(a.pos).distance_to(point)<=4.8:
 				a.talk_lease=10.0
-			elif str(a.get("talk_role","")).is_empty():
-				return begin_player_talk(id,role,point)
-		"line":
-			if str(a.get("talk_role",""))==role and str(a.social_kind)=="player_chat" and Vector3(a.pos).distance_to(point)<=4.8:
-				say(id,line.left(160),Conversation.duration(line))
+			else:
+				return "Приглашение больше не активно."
+		_:
+			return "Недоступное действие приглашения."
 	return ""
 
 func role_key() -> String:
@@ -549,13 +638,13 @@ func say(i: int,words: String,duration: float=4.5) -> void:
 	agents[i].speech_left=duration
 
 func resolve_character_collision(role: String,point: Vector3,id: int,attacker_mass: float,speed: float) -> void:
-	if id<0 or id>=agents.size() or id>=profiles.size() or not point.is_finite():
+	if id<0 or id>=agents.size() or id>=profiles.size() or bool(agents[id].get("population_absent",false)) or not point.is_finite():
 		return
 	if not is_finite(attacker_mass) or not is_finite(speed) or speed<0.0 or speed>4.5:
 		return
 	var a: Dictionary=agents[id]
 	var phase:=str(a.get("phase",""))
-	if bool(a.get("away",false)) or talk_busy(id) or bool(a.get("gang_fighting",false)) or bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0:
+	if bool(a.get("away",false)) or talk_busy(id):
 		return
 	if phase in ["mount","train","exit","failed","fall"] or float(a.get("collision_fall",-1.0))>=0.0 or float(a.get("collision_cooldown",0.0))>0.0:
 		return
@@ -594,6 +683,7 @@ func resolve_character_collision(role: String,point: Vector3,id: int,attacker_ma
 		return
 	if outcome!="defender_falls":
 		return
+	Meet.finalize(self,id)
 	a.collision_velocity=Vector3.ZERO
 	a.phase="rest"
 	a.station=-1
@@ -618,11 +708,8 @@ func event_for(role: String,kind: String,point: Vector3,id: int=-1,ex: int=0,kg:
 	if kind=="collision":
 		resolve_character_collision(role,point,id,kg,value)
 		return
-	if kind.begins_with("gang_"):
-		var reply:=Gangs.action(self,role,kind,id,point)
-		if not reply.is_empty():
-			say(id,reply.left(180),8.0)
-			persist()
+	# Only the three live social notifications may change attention or relationships.
+	if kind not in ["hello","record","fall"]:
 		return
 	var nearest: int=-1
 	var distance: float=5.0
@@ -641,7 +728,7 @@ func event_for(role: String,kind: String,point: Vector3,id: int=-1,ex: int=0,kg:
 	if float(a.social_cooldown)>0.0 and kind in ["hello","record","fall"]:
 		return
 	a.social_cooldown=12.0 if kind=="hello" else 6.0
-	if str(a.phase) in ["rest","social","walk","social_walk"] and not bool(a.get("challenge",false)) and str(a.social_kind) not in ["sit","chat","chat_wait","argument","arena_prepare"]:
+	if str(a.phase) in ["rest","social","walk","social_walk"] and not bool(a.get("challenge",false)) and str(a.social_kind) not in ["sit","chat","chat_wait"]:
 		a.life.look_left=7.0 if kind=="hello" else 3.0
 		if str(a.phase)=="rest":
 			a.timer=maxf(float(a.timer),float(a.life.look_left))
@@ -657,9 +744,9 @@ func player_event(kind: String,point: Vector3,id: int=-1,ex: int=0,kg: float=0.0
 func social_route(i: int,destination: Vector3,kind: String,duration: float) -> bool:
 	var a: Dictionary=agents[i]
 	destination=safe_destination(destination)
-	# Unreserved leisure goals must not reuse occupied arena tiles.
-	if arena_nearby(destination) and kind in ["stroll","patrol","water","lookaround","arena_watch","shadowbox","coach","spectate"]:
-		var available: Variant=arena_free_destination(i,destination)
+	# Leave room for other residents on the south exercise court.
+	if on_south_court(destination) and kind in ["stroll","water","lookaround","coach","spectate"]:
+		var available: Variant=open_court_destination(i,destination)
 		if available==null: return false
 		destination=available
 	var points: Array=route(a.pos,destination)
@@ -676,7 +763,7 @@ func social_route(i: int,destination: Vector3,kind: String,duration: float) -> b
 
 
 func safe_destination(p: Vector3) -> Vector3:
-	if ring_blocked(p,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and _path_blocked(p)):
+	if is_instance_valid(owner_game) and _path_blocked(p):
 		var id := open_cell(p)
 		return Vector3(float(id.x)*0.5,0,float(id.y)*0.5)
 	return p
@@ -728,7 +815,7 @@ func take_seat(i: int,duration: float) -> bool:
 	options.sort_custom(func(x,y): return x[0]<y[0])
 	for option in options:
 		var seat:=int(option[1])
-		var target: Vector3=BENCHES[seat]+Vector3(0,0,0.52)
+		var target: Vector3=BENCHES[seat]+Vector3(0,0,0.68)
 		if social_route(i,target,"sit",duration):
 			a.seat=seat
 			return true
@@ -753,28 +840,22 @@ func floor_spot_index(point: Vector3) -> int:
 func floor_spot_allowed(point: Vector3) -> bool:
 	return floor_spot_index(point)>=0
 
-func pushup_reserved(i: int) -> bool:
-	for j in range(agents.size()):
-		if j==i:
-			continue
-		var other: Dictionary=agents[j]
-		if int(other.ex)==1 and int(other.station)<0 and str(other.phase) in FLOOR_RESERVATION_PHASES:
-			return true
-	return false
-
 func floor_training_point(i: int) -> Variant:
 	var a: Dictionary=agents[i]
-	var p: Dictionary=profiles[i]
-	var preferred: String="gym" if Life.home(p) in ["gym","boxing"] else "workout"
+
 	var best: Variant=null
 	var score:=INF
 	var options: Array=training_spots if navigation_ready else TRAINING_SPOTS
 	for point in options:
 		var dest: Vector3=point
 		var zone:=District.zone_at(dest)
-		if not Life.training_zone(zone):
+		if zone!="workout":
 			continue
 		var occupied:=false
+		for human in human_points.values():
+			if Vector3(human).distance_to(dest)<1.6:
+				occupied=true
+				break
 		for j in range(agents.size()):
 			if j==i:
 				continue
@@ -791,7 +872,7 @@ func floor_training_point(i: int) -> Variant:
 				break
 		if occupied:
 			continue
-		var distance:=Vector3(a.pos).distance_to(dest)+(0.0 if zone==preferred else 25.0)
+		var distance:=Vector3(a.pos).distance_to(dest)
 		if distance<score:
 			score=distance
 			best=dest
@@ -799,14 +880,15 @@ func floor_training_point(i: int) -> Variant:
 
 
 func can_chat(i: int) -> bool:
-	if i<0 or i>=agents.size() or Events.reserved(self,i) or Gangs.reserved(self,i):
+	if Meet.protected(self,i):return false
+	if i<0 or i>=agents.size() or Events.reserved(self,i):
 		return false
 	var a: Dictionary=agents[i]
 	if world_duel_active() and int(world_duel.id)==i:
 		return false
-	if bool(a.get("arena_fighting",false)) or int(a.get("arena_ring",-1))>=0 or str(a.get("social_kind","")) in ["arena_prepare","argument"] or not str(a.get("talk_role","")).is_empty():
+	if not str(a.get("talk_role","")).is_empty():
 		return false
-	var available:=str(a.phase)=="rest" or (str(a.phase)=="social" and str(a.social_kind) in ["lookaround","stroll","patrol","breathe"])
+	var available:=str(a.phase)=="rest" or (str(a.phase)=="social" and str(a.social_kind) in ["lookaround","stroll","breathe"])
 	return available and not bool(a.away) and int(a.station)<0 and float(a.get("collision_fall",-1.0))<0.0 and float(a.life.look_left)<=0.0 and float(a.speech_left)<=0.0
 
 func seek_chat(i: int) -> bool:
@@ -910,7 +992,7 @@ func seek_observation(i: int,kind: String,duration: float) -> bool:
 		if i==j or str(agents[j].phase) not in ["train","social"]:
 			continue
 		var other: Dictionary=agents[j]
-		if District.zone_at(other.pos)!=District.zone_at(a.pos) or (str(other.phase)=="social" and str(other.social_kind)!="shadowbox"):
+		if District.zone_at(other.pos)!=District.zone_at(a.pos) or (str(other.phase)=="social" and str(other.social_kind)!="stretch"):
 			continue
 		var d:=Vector3(a.pos).distance_to(Vector3(agents[j].pos))
 		if d<distance and d>0.5 and clear_view(a.pos,agents[j].pos):
@@ -935,11 +1017,6 @@ func begin_social(i: int,humans: Array=[]) -> bool:
 	var home:=Life.home(p)
 	var zone:=District.zone_at(a.pos)
 	var regular:=Life.training_regular(p)
-	if Gangs.reserved(self,i) or Gangs.due(self,i):
-		a.phase="rest"
-		a.timer=2.0
-		a.speed=0.0
-		return true
 	# Non-sport residents return to their district after a real training trip.
 	if not regular and zone!=home:
 		if social_route(i,local_point(i,false),"stroll",2.0):
@@ -980,22 +1057,14 @@ func begin_social(i: int,humans: Array=[]) -> bool:
 	if kind in ["coach","spectate"]:
 		if seek_observation(i,kind,duration):
 			return true
-		kind="shadowbox" if zone=="boxing" else "lookaround"
-	if kind in ["stroll","patrol"]:
-		var turf: Variant=Gangs.patrol_point(self,i) if kind=="patrol" else null
-		if turf is Vector3:
-			var patrol_kind: String="patrol" if District.zone_at(safe_destination(turf)) in Life.GANG else "stroll"
-			if social_route(i,turf,patrol_kind,duration):
-				return true
+		kind="stretch" if zone=="mobility_walk" else "lookaround"
+	if kind=="stroll":
 		if social_route(i,stroll_point(i),kind,duration):
 			return true
 		kind="lookaround"
-	if kind=="shadowbox":
-		if zone=="boxing" and Vector3(a.pos).distance_to(local_point(i,false))>1.0:
-			if social_route(i,local_point(i,false),kind,duration):
-				return true
-		elif zone!="boxing":
-			kind="lookaround"
+	if kind=="stretch" and zone=="mobility_walk" and Vector3(a.pos).distance_to(local_point(i,false))>1.0:
+		if social_route(i,local_point(i,false),kind,duration):
+			return true
 	if kind=="sit" or (kind=="phone" and zone in Life.SPORT and Life.roll(l)<0.5):
 		if take_seat(i,duration+5.0):
 			return true
@@ -1008,21 +1077,6 @@ func begin_social(i: int,humans: Array=[]) -> bool:
 	a.social_time=0.0
 	a.speed=0.0
 	return true
-
-func clear_arena_spectator(i: int) -> void:
-	var a: Dictionary=agents[i]
-	if int(a.get("arena_ring",-1))<0:
-		return
-	for key in ["arena_ring","arena_seat","arena_emote","arena_emote_left","arena_pulse","arena_walk_stall","arena_walk_time"]:
-		a.erase(key)
-	a.arena_spectator_cooldown=12.0
-	# Do not cancel a new activity that already replaced this spectator.
-	if str(a.phase) in ["social","social_walk"] and str(a.social_kind)=="watch":
-		a.path=[]
-		a.phase="rest"
-		a.social_kind=""
-		a.speed=0.0
-		a.timer=3.0
 
 func social_tick(i: int,dt: float,humans: Array) -> void:
 	var a: Dictionary=agents[i]
@@ -1041,27 +1095,8 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 			a.timer=1.0
 			a.speed=0.0
 			return
-		var arena_walk: bool=int(a.get("arena_ring",-1))>=0 or str(a.social_kind)=="arena_prepare"
-		var before: Vector3=a.pos
 		if not advance_path(i,dt,Life.walk_speed(p,i,true)):
-			if arena_walk:
-				a.arena_walk_time=float(a.get("arena_walk_time",0.0))+dt
-				a.arena_walk_stall=float(a.get("arena_walk_stall",0.0))+dt if before.distance_squared_to(a.pos)<0.000001 else 0.0
-				if str(a.phase)!="social_walk" or float(a.arena_walk_stall)>=4.0 or float(a.arena_walk_time)>=45.0:
-					if int(a.get("arena_ring",-1))>=0:
-						clear_arena_spectator(i)
-					else:
-						a.arena_cooldown=15.0
-					a.path=[]
-					a.phase="rest"
-					a.social_kind=""
-					a.speed=0.0
-					a.timer=3.0
-					a.erase("arena_walk_stall")
-					a.erase("arena_walk_time")
 			return
-		a.erase("arena_walk_stall")
-		a.erase("arena_walk_time")
 		a.speed=0.0
 		a.phase="social"
 		a.social_time=0.0
@@ -1075,7 +1110,7 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 				a.yaw=PI
 			else:
 				a.social_kind="phone"
-		elif int(a.get("arena_ring",-1))<0 and not Life.allows(str(a.social_kind),District.zone_at(a.pos)):
+		elif not Life.allows(str(a.social_kind),District.zone_at(a.pos)):
 			a.social_kind="lookaround"
 			a.social_duration=2.0
 		elif a.social_kind=="chat" and not arrive_chat(i):
@@ -1083,27 +1118,11 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 			a.social_duration=2.0
 		return
 	a.social_time=float(a.social_time)+dt
-	if int(a.get("arena_ring",-1))>=0:
-		var slot: int=int(a.arena_ring)
-		if not is_instance_valid(owner_game) or not "arena" in owner_game or not is_instance_valid(owner_game.arena) or slot>=2 or owner_game.arena.slots[slot].is_empty():
-			clear_arena_spectator(i)
-			return
-		var diff: Vector3=owner_game.arena.CENTERS[slot]-Vector3(a.pos)
-		a.yaw=lerp_angle(float(a.yaw),atan2(-diff.x,-diff.z),1.0-exp(-dt*6.0))
-		a.social_time=fposmod(float(a.social_time),30.0)
-		a.arena_emote_left=maxf(0.0,float(a.get("arena_emote_left",0.0))-dt)
-		return
 	var kind:=str(a.social_kind)
-	if kind=="argument":
-		var opponent:=int(a.social_target)
-		if opponent>=0 and opponent<agents.size() and str(agents[opponent].social_kind)=="argument":
-			face_point(a,agents[opponent].pos,dt)
-		if float(a.social_time)<float(a.social_duration):
-			return
 	if kind=="sit" and int(a.seat)>=0 and int(a.seat)<BENCHES.size():
 		var bench: Vector3=BENCHES[int(a.seat)]
 		var seated:=smoothstep(0.0,0.9,float(a.social_time))*(1.0-smoothstep(float(a.social_duration)-0.9,float(a.social_duration),float(a.social_time)))
-		a.pos=(bench+Vector3(0,0,0.52)).lerp(bench,seated)
+		a.pos=(bench+Vector3(0,0,0.68)).lerp(bench,seated)
 	if kind in ["chat","chat_wait"]:
 		var j:=int(a.social_target)
 		if not pair_valid(i,j):
@@ -1128,22 +1147,20 @@ func social_tick(i: int,dt: float,humans: Array) -> void:
 						l.chat_turn=turn+1
 	elif kind in ["coach","spectate"]:
 		var j:=int(l.observed)
-		if j<0 or j>=agents.size() or (str(agents[j].phase) not in ["train","failed","fall"] and not (str(agents[j].phase)=="social" and str(agents[j].social_kind)=="shadowbox")) or Vector3(a.pos).distance_to(Vector3(agents[j].pos))>9.0:
+		if j<0 or j>=agents.size() or (str(agents[j].phase) not in ["train","failed","fall"] and not (str(agents[j].phase)=="social" and str(agents[j].social_kind)=="stretch")) or Vector3(a.pos).distance_to(Vector3(agents[j].pos))>9.0:
 			a.social_time=a.social_duration
 		else:
 			face_point(a,agents[j].pos,dt)
 			if float(a.social_time)>=float(l.next_comment):
-				var line:= "Держи стойку, возвращай руки к подбородку." if str(agents[j].social_kind)=="shadowbox" else Life.observe_line(p,profiles[j],agents[j],l)
+				var line:= "Тянись плавно, дыши ровно." if str(agents[j].social_kind)=="stretch" else Life.observe_line(p,profiles[j],agents[j],l)
 				if line!=str(a.speech) and float(a.speech_left)<=0.0:
 					say(i,line)
 				l.next_comment=float(a.social_time)+12.0+Life.roll(l)*6.0
-	elif kind=="arena_watch":
-		face_point(a,District.ANCHORS["arena"],dt)
 	elif kind=="watch" and world_duel_active():
 		face_point(a,Layout.center(int(world_duel.station)),dt)
 	if float(a.social_time)>=float(a.social_duration):
 		if a.social_kind=="sit" and int(a.seat)>=0 and int(a.seat)<BENCHES.size():
-			a.pos=BENCHES[int(a.seat)]+Vector3(0,0,0.52)
+			a.pos=BENCHES[int(a.seat)]+Vector3(0,0,0.68)
 		release_pair(i)
 		a.seat=-1
 		a.social_kind=""
@@ -1189,10 +1206,10 @@ func pedestrian_clear(i: int,from: Vector3,to: Vector3) -> bool:
 	return true
 
 func abandon_walk(i: int) -> void:
+	Meet.finalize(self,i)
 	var a: Dictionary=agents[i]
 	if str(a.social_kind) in ["chat","chat_wait"]:
 		release_pair(i)
-	clear_arena_spectator(i)
 	a.path=[]
 	a.station=-1
 	a.seat=-1
@@ -1216,14 +1233,14 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 		a.erase("walk_stall")
 		return true
 	var goal: Vector3=points[0]
-	# Replan saved paths and paths made before the ring was reserved.
-	if ring_segment_blocked(pos,goal) or near_walk_blocked(pos,goal):
+	# A saved path may no longer fit the current scenery.
+	if near_walk_blocked(pos,goal):
 		a.path=route(pos,Vector3(points[-1]))
 		points=a.path
 		a.speed=0.0
 		while not points.is_empty() and pos.distance_to(Vector3(points[0]))<0.035:
 			points.pop_front()
-		if points.is_empty() or ring_segment_blocked(pos,Vector3(points[0])) or near_walk_blocked(pos,Vector3(points[0])):
+		if points.is_empty() or near_walk_blocked(pos,Vector3(points[0])):
 			abandon_walk(i)
 			return false
 		goal=points[0]
@@ -1253,7 +1270,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 	while not points.is_empty() and budget>0.0:
 		goal=points[0]
 		var distance:=pos.distance_to(goal)
-		if ring_segment_blocked(pos,goal) or near_walk_blocked(pos,goal):
+		if near_walk_blocked(pos,goal):
 			# Stop at a safe corner; replan on the next simulation step.
 			break
 		var candidate:=pos.move_toward(goal,budget)
@@ -1263,7 +1280,7 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 			var lateral:=Vector3(-forward.z,0,forward.x)
 			for sign_value in [1.0,-1.0]:
 				var side_step: Vector3=pos+(-forward*0.12+lateral*float(sign_value)).normalized()*minf(budget,1.1*dt)
-				if pedestrian_clear(i,pos,side_step) and not ring_segment_blocked(pos,side_step) and clear_view(pos,side_step) and (not is_instance_valid(owner_game) or not _path_blocked(side_step)):
+				if pedestrian_clear(i,pos,side_step) and clear_view(pos,side_step) and (not is_instance_valid(owner_game) or not _path_blocked(side_step)):
 					pos=side_step
 					break
 			break
@@ -1274,9 +1291,9 @@ func advance_path(i: int,dt: float,limit: float) -> bool:
 		else:
 			pos=candidate
 			budget=0.0
-	if i<traffic.size() and (remaining>1.1 or (arena_nearby(pos) and remaining>0.25 and int(a.get("seat",-1))<0)) and not points.is_empty() and is_instance_valid(owner_game):
+	if i<traffic.size() and (remaining>1.1 or (on_south_court(pos) and remaining>0.25 and int(a.get("seat",-1))<0)) and not points.is_empty() and is_instance_valid(owner_game):
 		var adjusted:=pos+traffic[i]*dt
-		if pedestrian_clear(i,pos,adjusted) and not _path_blocked(adjusted) and not ring_segment_blocked(pos,adjusted) and clear_view(pos,adjusted):
+		if pedestrian_clear(i,pos,adjusted) and not _path_blocked(adjusted) and clear_view(pos,adjusted):
 			pos=adjusted
 	var moved:=pos-Vector3(a.pos)
 	if blocked_by_body:
@@ -1297,10 +1314,16 @@ func update_traffic() -> void:
 	const AI=preload("res://npc_ai_workers.gd")
 	var worker:=AI.new()
 	# Only the read-only numeric fields needed by collision avoidance.
-	for a in agents:
+	var ids:Array[int]=[]
+	for i in range(agents.size()):
+		var a:Dictionary=agents[i]
+		if bool(a.get("population_absent",false)):continue
+		ids.append(i)
 		worker.agents.append({"pos":a.pos,"phase":a.phase,"yaw":a.yaw})
 	worker.humans=human_points.values()
-	traffic=worker.calculate(AI.enabled())
+	var moves:=worker.calculate(AI.enabled())
+	traffic.resize(agents.size());traffic.fill(Vector3.ZERO)
+	for k in range(ids.size()):traffic[ids[k]]=moves[k]
 
 func collect_humans() -> void:
 	human_points.clear()
@@ -1341,60 +1364,14 @@ func notice_players() -> void:
 func cell(p: Vector3) -> Vector2i:
 	return Vector2i(roundi(p.x*2.0),roundi(p.z*2.0))
 
-# These are NPC-only obstacles; the player and ArenaDirector's live
-# fighters use their original movement and the public arena stays accessible.
-# The combat disk is smaller than the actual square 6.4 m fence.
-# NPCs must remain outside the entire enclosure, including its corners.
-static func ring_blocked(p: Vector3,radius: float=RING_CLEARANCE) -> bool:
-	var half:=radius+0.60
-	for center in ArenaWire.CENTERS:
-		if absf(p.x-center.x)<half and absf(p.z-center.z)<half:
-			return true
-	return false
-
-static func ring_segment_blocked(from: Vector3,to: Vector3) -> bool:
-	var a:=Vector2(from.x,from.z)
-	var delta:=Vector2(to.x-from.x,to.z-from.z)
-	var half:=RING_CLEARANCE+0.60
-	# Segment / expanded square slab intersection; no corner shortcuts.
-	for center in ArenaWire.CENTERS:
-		var c:=Vector2(center.x,center.z)
-		var lo:=0.0
-		var hi:=1.0
-		var intersects:=true
-		for axis in range(2):
-			if absf(delta[axis])<0.000001:
-				if absf(a[axis]-c[axis])>=half:
-					intersects=false
-					break
-				continue
-			var first: float=(c[axis]-half-a[axis])/delta[axis]
-			var last: float=(c[axis]+half-a[axis])/delta[axis]
-			lo=maxf(lo,minf(first,last))
-			hi=minf(hi,maxf(first,last))
-			if lo>hi:
-				intersects=false
-				break
-		if intersects:
-			return true
-	return false
-
 # Local, authoritative crowd spacing. No physics bodies or extra agents.
-static func arena_nearby(p: Vector3) -> bool:
-	return absf(p.x)<=9.0 and p.z>=38.0 and p.z<=58.0
+static func on_south_court(p: Vector3) -> bool:
+	return absf(p.x)<=9.0 and p.z>=26.0 and p.z<=35.0
 
-func arena_pedestrian(i: int) -> bool:
-	var a: Dictionary=agents[i]
-	if bool(a.get("away",false)) or bool(a.get("gang_fighting",false)) or bool(a.get("arena_fighting",false)):
-		return false
-	if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena):
-		if owner_game.arena.npc_slot(i)>=0: return false
-	return true
-
-func arena_gap(i: int,point: Vector3,reserve_goals: bool=false) -> float:
+func court_clearance(i: int,point: Vector3,reserve_goals: bool=false) -> float:
 	var gap:=INF
 	for j in range(agents.size()):
-		if j==i or not arena_pedestrian(j): continue
+		if j==i or bool(agents[j].get("away",false)): continue
 		var other: Dictionary=agents[j]
 		gap=minf(gap,Vector2(point.x-Vector3(other.pos).x,point.z-Vector3(other.pos).z).length())
 		if reserve_goals and not other.path.is_empty():
@@ -1405,30 +1382,25 @@ func arena_gap(i: int,point: Vector3,reserve_goals: bool=false) -> float:
 		gap=minf(gap,Vector2(point.x-p.x,point.z-p.z).length())
 	return gap
 
-func arena_free_destination(i: int,desired: Vector3,extra: Array=[]) -> Variant:
+func open_court_destination(i: int,desired: Vector3) -> Variant:
 	# Prefer the requested point, then deterministic nearby alternatives.
 	# Check both physical occupants and already assigned destinations.
 	for shell in range(5):
 		for step in range(1 if shell==0 else 16):
 			var angle:=TAU*float((step+i*5)%16)/16.0
 			var candidate:=desired+Vector3(cos(angle),0,sin(angle))*float(shell)*0.45
-			if ring_blocked(candidate,RING_NAV_CLEARANCE) or not cell_available(cell(candidate)) or owner_game.walk_blocked(candidate):
+			if not cell_available(cell(candidate)) or owner_game.walk_blocked(candidate):
 				continue
-			if arena_gap(i,candidate,true)<ARENA_BODY_GAP: continue
-			var free:=true
-			for point in extra:
-				if candidate.distance_to(Vector3(point))<1.10:
-					free=false
-					break
-			if free: return candidate
+			if court_clearance(i,candidate,true)<COURT_BODY_GAP: continue
+			return candidate
 	return null
 
-func arena_spacing_priority(a: Dictionary) -> int:
-	if int(a.get("seat",-1))>=0 or (int(a.get("arena_ring",-1))>=0 and str(a.phase)=="social") or not str(a.get("talk_role","")).is_empty():
+func court_spacing_priority(a: Dictionary) -> int:
+	if int(a.get("seat",-1))>=0 or not str(a.get("talk_role","")).is_empty():
 		return 2
 	return 0 if str(a.phase) in ["walk","social_walk"] else 1
 
-func repair_arena_crowding() -> void:
+func resolve_court_crowding() -> void:
 	if not navigation_ready or not is_instance_valid(owner_game): return
 	# Walkers yield before standing NPCs; seats and conversations yield last.
 	# Only actual close contacts trigger repair, so normal NPC routines are untouched.
@@ -1436,10 +1408,10 @@ func repair_arena_crowding() -> void:
 		for i in range(agents.size()):
 			var a: Dictionary=agents[i]
 			var pos: Vector3=a.pos
-			if not arena_nearby(pos) or not arena_pedestrian(i) or arena_spacing_priority(a)!=priority:
+			if not on_south_court(pos) or bool(a.get("away",false)) or court_spacing_priority(a)!=priority:
 				continue
 			if int(a.station)>=0 or str(a.phase) not in ["rest","social","social_walk","walk"]: continue
-			var gap:=arena_gap(i,pos)
+			var gap:=court_clearance(i,pos)
 			if gap>=0.72: continue
 			# Do not displace a seated NPC from its bench animation.
 			if int(a.get("seat",-1))>=0 and str(a.social_kind)=="sit": continue
@@ -1449,16 +1421,14 @@ func repair_arena_crowding() -> void:
 				for step in range(16):
 					var angle:=TAU*float((step+i*5)%16)/16.0
 					var candidate:=pos+Vector3(cos(angle),0,sin(angle))*float(shell)*0.30
-					if ring_blocked(candidate,RING_NAV_CLEARANCE) or not cell_available(cell(candidate)) or owner_game.walk_blocked(candidate):
+					if not cell_available(cell(candidate)) or owner_game.walk_blocked(candidate):
 						continue
-					if ring_segment_blocked(pos,candidate) or not clear_view(pos,candidate):
+					if not clear_view(pos,candidate):
 						continue
-					if arena_gap(i,candidate)<ARENA_BODY_GAP: continue
+					if court_clearance(i,candidate)<COURT_BODY_GAP: continue
 					# If the assigned endpoint is occupied, do not immediately walk back into it.
-					if not a.path.is_empty() and candidate.distance_to(Vector3(a.path[-1]))<2.0 and arena_gap(i,Vector3(a.path[-1]))<0.72:
-						if int(a.get("arena_ring",-1))>=0:
-							clear_arena_spectator(i)
-						elif str(a.social_kind)!="arena_prepare" and not Events.reserved(self,i) and not Gangs.reserved(self,i) and str(a.social_kind) not in ["chat","chat_wait"]:
+					if not a.path.is_empty() and candidate.distance_to(Vector3(a.path[-1]))<2.0 and court_clearance(i,Vector3(a.path[-1]))<0.72:
+						if not Events.reserved(self,i) and str(a.social_kind) not in ["chat","chat_wait"]:
 							a.path=[]
 							a.phase="rest"
 							a.social_kind=""
@@ -1470,7 +1440,7 @@ func repair_arena_crowding() -> void:
 				if found: break
 
 func cell_available(id: Vector2i) -> bool:
-	return grid.region.has_point(id) and not grid.is_point_solid(id) and not ring_blocked(Vector3(float(id.x)*0.5,0,float(id.y)*0.5),RING_NAV_CLEARANCE)
+	return grid.region.has_point(id) and not grid.is_point_solid(id)
 
 func open_cell(p: Vector3) -> Vector2i:
 	var id := cell(p)
@@ -1479,7 +1449,6 @@ func open_cell(p: Vector3) -> Vector2i:
 	var best:=id
 	var distance:=INF
 	# Nearest valid cell rather than the first corner of a search square.
-	# Eight cells also suffice to relocate an old checkpoint at ring centre.
 	for x in range(-8,9):
 		for z in range(-8,9):
 			var c:=id+Vector2i(x,z)
@@ -1490,58 +1459,6 @@ func open_cell(p: Vector3) -> Vector2i:
 				best=c
 				distance=d
 	return best
-
-# Repair legacy checkpoints and release fighters to the nearest free
-# walkway when their bout ends. An active bout bypasses this function.
-func arena_exit_point(i: int,origin: Vector3) -> Vector3:
-	# Spread released fighters and legacy residents across reachable walkways.
-	# Two occupants of the same ring centre must never be ejected to one cell.
-	var center: Vector3=ArenaWire.CENTERS[0] if origin.distance_squared_to(ArenaWire.CENTERS[0])<origin.distance_squared_to(ArenaWire.CENTERS[1]) else ArenaWire.CENTERS[1]
-	var best:=origin
-	var best_score:=INF
-	for shell in range(3):
-		for step in range(24):
-			var angle:=TAU*float((step+i*7)%24)/24.0
-			var raw: Vector3=center+Vector3(cos(angle),0,sin(angle))*(RING_NAV_CLEARANCE+0.45+float(shell)*0.65)
-			var c:=cell(raw)
-			if not cell_available(c): continue
-			var candidate:=Vector3(float(c.x)*0.5,0,float(c.y)*0.5)
-			if ring_blocked(candidate,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and owner_game.walk_blocked(candidate)): continue
-			var score:=origin.distance_squared_to(candidate)
-			for j in range(agents.size()):
-				if j==i: continue
-				var other: Dictionary=agents[j]
-				var gap:=candidate.distance_to(Vector3(other.pos))
-				if gap<1.10: score+=100.0+(1.10-gap)*100.0
-				if int(other.get("arena_ring",-1))>=0 and not other.path.is_empty() and candidate.distance_to(Vector3(other.path[-1]))<1.10:
-					score+=100.0
-			for point in human_points.values():
-				if candidate.distance_to(Vector3(point))<1.10: score+=100.0
-			if score<best_score:
-				best_score=score
-				best=candidate
-	return best
-
-func evacuate_ring(i: int) -> void:
-	var a: Dictionary=agents[i]
-	# Match the navigation grid's full body-clearance envelope. The smaller
-	# legacy threshold left idle residents in the 22 cm band beside the ropes.
-	if not ring_blocked(a.pos,RING_NAV_CLEARANCE):
-		return
-	var destination:=arena_exit_point(i,Vector3(a.pos))
-	if ring_blocked(destination,RING_NAV_CLEARANCE):
-		return
-	var moving: bool=str(a.phase) in ["walk","social_walk"] and not a.path.is_empty()
-	var goal: Vector3=a.path[-1] if moving else destination
-	a.pos=destination
-	a.speed=0.0
-	a.path=route(destination,goal) if moving else []
-	if moving and a.path.is_empty():
-		clear_arena_spectator(i)
-		a.phase="rest"
-		a.station=-1
-		a.social_kind=""
-		a.timer=1.0
 
 func home_point(i: int, alternate: bool) -> Vector3:
 	if i<5:
@@ -1588,14 +1505,14 @@ func cached_route(start: Vector2i,end: Vector2i) -> Array:
 	return route_cache[key].duplicate()
 
 func route(from: Vector3,to: Vector3) -> Array:
-	# Blocked targets (including rings) must resolve to a reachable cell,
+	# Blocked targets must resolve to a reachable cell,
 	# not simply the nearest free cell, which may be on an isolated island.
-	var forbidden: bool=ring_blocked(to,RING_NAV_CLEARANCE) or (is_instance_valid(owner_game) and _path_blocked(to))
+	var forbidden: bool=is_instance_valid(owner_game) and _path_blocked(to)
 	var start:=open_cell(from)
 	var end:=open_cell(to)
 	if not cell_available(start) or not cell_available(end): return []
 	var start_point:=Vector3(float(start.x)*0.5,0,float(start.y)*0.5)
-	if not ring_blocked(from) and (ring_segment_blocked(from,start_point) or not clear_view(from,start_point)):
+	if not clear_view(from,start_point):
 		var origin:=cell(from)
 		var best_distance:=INF
 		for x in range(-4,5):
@@ -1604,7 +1521,7 @@ func route(from: Vector3,to: Vector3) -> Array:
 				if not cell_available(candidate): continue
 				var p:=Vector3(float(candidate.x)*0.5,0,float(candidate.y)*0.5)
 				var d:=from.distance_squared_to(p)
-				if d<best_distance and not ring_segment_blocked(from,p) and clear_view(from,p):
+				if d<best_distance and clear_view(from,p):
 					best_distance=d
 					start=candidate
 		if best_distance==INF: return []
@@ -1625,7 +1542,7 @@ func route(from: Vector3,to: Vector3) -> Array:
 			if not result.is_empty():
 				break
 	# Never append a physical obstacle or an original forbidden goal.
-	if not forbidden and not result.is_empty() and not ring_segment_blocked(Vector3(result[-1]),to) and clear_view(Vector3(result[-1]),to):
+	if not forbidden and not result.is_empty() and clear_view(Vector3(result[-1]),to):
 		result.append(to)
 	return result
 
@@ -1644,6 +1561,33 @@ func compress_route(ids: Array[Vector2i]) -> Array:
 		previous=id
 	return result
 
+func start_meet_heat(event_id:int,tier:int,ex:int,kg:float,player_station:int)->bool:
+	return Meet.start(self,event_id,tier,ex,kg,player_station)
+
+func meet_scores(event_id:int)->Array:
+	if authority:return Meet.scores(agents,profiles,event_id,true,Meet.scope(self))
+	if online and is_instance_valid(owner_game.online_connection):
+		return Meet.scores(owner_game.online_connection.npc_checkpoint,owner_game.online_connection.npc_profiles,event_id,false,Meet.scope(self))
+	return []
+
+# Mount entry checks this independently of rendered bar ownership: until a
+# resident actually mounts, the physical bar stays visible on its rack.
+func meet_lane_reserved(station:int)->bool:
+	if station<0:return false
+	var f:Dictionary={}
+	if authority:f=Meet.state(self)
+	elif online and is_instance_valid(owner_game.online_connection):
+		var rows:Array=owner_game.online_connection.npc_checkpoint
+		if rows.is_empty() or not rows[0] is Dictionary or not Meet.valid(rows[0].get("meet_field"),rows.size()):return false
+		f=rows[0].meet_field
+	if not f.get("active",false) or f.get("scope","")!=Meet.scope(self):return false
+	for lane in f.lanes:
+		if int(lane.station)==station and not lane.done:return true
+	return false
+
+func end_meet_heat(event_id:int)->void:
+	Meet.close(self,event_id)
+
 func occupied() -> Array:
 	var result: Array = []
 	if authority:
@@ -1659,8 +1603,9 @@ func occupied() -> Array:
 	return result
 
 func pick_station(ex: int, i: int, humans: Array) -> int:
-	var kind := 0 if Train.uses_grip(ex) else ex
+	var kind := Layout.family(ex)
 	var taken := humans.duplicate()
+	if Meet.active(self):taken.append(int(Meet.state(self).player_station))
 	if str(world_duel.get("phase","")) in ["ready","player"]:
 		taken.append(int(world_duel.station))
 	for j in range(agents.size()):
@@ -1701,14 +1646,14 @@ func pick_station(ex: int, i: int, humans: Array) -> int:
 func begin_plan(i: int, humans: Array) -> void:
 	var p: Dictionary = profiles[i]
 	var a: Dictionary = agents[i]
-	if Gangs.reserved(self,i) or int(a.get("arena_ring",-1))>=0 or bool(a.get("arena_fighting",false)) or talk_busy(i) or str(a.social_kind)=="arena_prepare":
+	if talk_busy(i):
 		a.timer=2.0
 		return
 	var ex := Social.planned_exercise(p)
 	var id := -1 if Train.is_floor(ex) else pick_station(ex,i,humans)
 	# Push-ups are occasional planned work, never a fallback for full racks.
-	# Reserve at most one NPC push-up set (including the approach and exit).
-	var skip_pushup:=ex==1 and (pushup_reserved(i) or randf()>=PUSHUP_CHANCE)
+	# The approach, work and exit reserve a physical mat, never every mat.
+	var skip_pushup:=ex==1 and (floor_training_point(i)==null or randf()>=PUSHUP_CHANCE)
 	if skip_pushup or (not Train.is_floor(ex) and id<0) or not Train.can_train(p,ex,20.0 if ex==6 else 0.0):
 		ex=-1
 		var alternatives: Array=[6,5,0] if int(p.style) in [2,3] else [0,5,6]
@@ -1813,6 +1758,7 @@ func react_to_set(i: int,failed: bool) -> void:
 	face_point(other,a.pos,0.10)
 
 func finish(i: int) -> void:
+	Meet.finalize(self,i)
 	Events.finish_set(self,i)
 	var a: Dictionary = agents[i]
 	var p: Dictionary = profiles[i]
@@ -1840,12 +1786,11 @@ func simulate(dt: float, humans: Array) -> void:
 	if traffic_clock>=0.15:
 		traffic_clock=0.0
 		update_traffic()
-	arena_spacing_clock+=dt
+	court_spacing_clock+=dt
 	for i in range(agents.size()):
 		var a: Dictionary = agents[i]
+		if bool(a.get("population_absent",false)):continue
 		var p: Dictionary = profiles[i]
-		if bool(a.get("gang_fighting",false)):
-			continue
 		if float(a.get("collision_cooldown",0.0))>0.0:
 			a.collision_cooldown=maxf(0.0,float(a.collision_cooldown)-dt)
 		if float(a.get("collision_fall",-1.0))>=0.0:
@@ -1863,62 +1808,13 @@ func simulate(dt: float, humans: Array) -> void:
 			a.collision_velocity=Vector3.ZERO
 		if collision_velocity.length_squared()>0.0001:
 			var pushed:=Vector3(a.pos)+collision_velocity*dt
-			var blocked:=ring_blocked(pushed) or not pedestrian_clear(i,Vector3(a.pos),pushed)
+			var blocked:=not pedestrian_clear(i,Vector3(a.pos),pushed)
 			if is_instance_valid(owner_game) and is_instance_valid(owner_game.yard):
 				blocked=blocked or owner_game.yard.park.blocked(pushed)
 			if not blocked:
 				a.pos=pushed
 			collision_velocity=collision_velocity.move_toward(Vector3.ZERO,dt*3.2)
 			a.collision_velocity=Vector3.ZERO if collision_velocity.length_squared()<0.0004 else collision_velocity
-		if float(a.get("conflict_cooldown",0.0))>0.0:
-			a.conflict_cooldown=maxf(0.0,float(a.conflict_cooldown)-dt)
-		if float(a.get("arena_cooldown",0.0))>0.0:
-			a.arena_cooldown=maxf(0.0,float(a.arena_cooldown)-dt)
-		if float(a.get("arena_spectator_cooldown",0.0))>0.0:
-			a.arena_spectator_cooldown=maxf(0.0,float(a.arena_spectator_cooldown)-dt)
-		if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena):
-			var slot: int=owner_game.arena.npc_slot(i)
-			if slot>=0:
-				if not str(a.get("talk_role","")).is_empty():
-					end_player_talk(i,str(a.talk_role))
-				var frame: Array=owner_game.arena.slots[slot].get("frame",[])
-				if not bool(a.get("arena_fighting",false)):
-					if str(a.phase) in ["mount","train","failed","fall"]:
-						finish(i)
-					if str(a.social_kind) in ["chat","chat_wait"]:
-						release_pair(i)
-					clear_arena_spectator(i)
-					a.social_kind=""
-					a.life.look_left=0.0
-					a.arena_fighting=true
-					a.station=-1
-					a.path=[]
-					a.phase="rest"
-					a.speed=0.0
-				for f in frame:
-					if int(f[0])==i:
-						a.pos=Vector3(float(f[1]),0,float(f[2]))
-						a.yaw=float(f[3])
-						if f.size()>=10:
-							p.face_damage=FaceDamage.clean(f[9])
-				continue
-		if bool(a.get("arena_fighting",false)):
-			a.erase("arena_fighting")
-			a.phase="rest"
-			a.social_kind=""
-			a.station=-1
-			a.path=[]
-			a.speed=0.0
-			a.height=0.0
-			a.blend=0.0
-			a.timer=8.0
-			a.arena_cooldown=maxf(20.0,float(a.get("arena_cooldown",0.0)))
-		# Only the live arena slot above may occupy a ring. Includes old saves,
-		# post-fight residents, and non-participating spectators.
-		if navigation_ready:
-			evacuate_ring(i)
-		if p.has("face_damage") and FaceDamage.severity(p.face_damage)>0.0:
-			p.face_damage=FaceDamage.recover(p.face_damage,dt)
 		if player_talk_tick(i,dt):
 			continue
 		var l: Dictionary=a.life
@@ -1927,7 +1823,7 @@ func simulate(dt: float, humans: Array) -> void:
 		l.notice_left=maxf(0.0,float(l.notice_left)-dt)
 		l.look_left=maxf(0.0,float(l.look_left)-dt)
 		var attending:=false
-		if float(l.look_left)>0.0 and str(a.phase) in ["rest","social","walk","social_walk"] and str(a.social_kind) not in ["sit","chat","chat_wait","arena_prepare"] and int(a.get("arena_ring",-1))<0 and human_points.has(l.look_role):
+		if float(l.look_left)>0.0 and str(a.phase) in ["rest","social","walk","social_walk"] and str(a.social_kind) not in ["sit","chat","chat_wait"] and human_points.has(l.look_role):
 			var person: Vector3=human_points[l.look_role]
 			if Vector3(a.pos).distance_to(person)<4.0:
 				face_point(a,person,dt)
@@ -1953,6 +1849,7 @@ func simulate(dt: float, humans: Array) -> void:
 				world_duel.reason="Снаряд занял другой игрок."
 				a.challenge=false
 			if str(a.phase)=="walk":
+				Meet.finalize(self,i)
 				a.station=-1
 				a.phase="rest"
 				a.timer=2.0
@@ -2003,6 +1900,7 @@ func simulate(dt: float, humans: Array) -> void:
 				if advance_path(i,dt,Life.walk_speed(p,i,false)):
 					var reached:=floor_spot_allowed(a.pos) if id<0 else Vector3(a.pos).distance_to(Layout.center(id)+Vector3(0,0,1.25))<0.15
 					if not reached:
+						Meet.finalize(self,i)
 						a.phase="rest"
 						a.station=-1
 						a.speed=0.0
@@ -2034,9 +1932,9 @@ func simulate(dt: float, humans: Array) -> void:
 					"failed": start_failure(i,false)
 					"fall": start_failure(i,true)
 
-	if arena_spacing_clock>=0.15:
-		arena_spacing_clock=0.0
-		repair_arena_crowding()
+	if court_spacing_clock>=0.15:
+		court_spacing_clock=0.0
+		resolve_court_crowding()
 
 func start_failure(i: int,fall: bool) -> void:
 	var a: Dictionary = agents[i]
@@ -2112,11 +2010,16 @@ func _render_local_roster(refresh_metadata: bool) -> void:
 
 func _present_roster(ps: Array, states: Array, checkpoint: Array, refresh_metadata: bool, sample_ms: int, stream_epoch: int, pose_frames: Array) -> void:
 	# Resolve shared scene state once per render pass, not once per resident.
-	var arena_available: bool=is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena)
 	var player_available: bool=is_instance_valid(owner_game) and is_instance_valid(owner_game.athlete)
 	var full_pose: bool=player_available and is_instance_valid(owner_game.yard) and is_instance_valid(owner_game.yard.weather) and owner_game.yard.weather.npc_pose_quality==1
+	actors.resize(COUNT)
 	for i in range(COUNT):
-		if actors.size()<=i:
+		var social_state: Dictionary=agents[i] if authority else (checkpoint[i] if checkpoint.size()==COUNT and checkpoint[i] is Dictionary else {})
+		if bool(social_state.get("population_absent",false)):
+			if is_instance_valid(actors[i]):
+				remove_child(actors[i]);actors[i].queue_free();actors[i]=null
+			continue
+		if not is_instance_valid(actors[i]):
 			var actor := Remote.new()
 			add_child(actor)
 			actor.npc_identity=i
@@ -2126,14 +2029,12 @@ func _present_roster(ps: Array, states: Array, checkpoint: Array, refresh_metada
 			actor.actor.bench_entry_style=posmod(i+int(ps[i].style),4)
 			actor.actor.equipment_entry_style=posmod(i*3+int(ps[i].style)+int(ps[i].get("hair",0)),4)
 			actor.actor.idle_clock=float(i)*1.71
-			actors.append(actor)
+			actors[i]=actor
 		var p: Dictionary = ps[i]
 		actors[i].actor.set_height_cm(Genetics.clean(p.get("height_cm"),Genetics.npc_height(i)))
 		var state: Array = states[i]
-		var social_state: Dictionary=agents[i] if authority else (checkpoint[i] if checkpoint.size()==COUNT and checkpoint[i] is Dictionary else {})
 		var previous_phase:=str(actors[i].get_meta("rendered_training_phase",""))
-		var in_arena: bool=arena_available and owner_game.arena.npc_slot(i)>=0
-		actors[i].set_social(social_state,not in_arena and not bool(social_state.get("gang_fighting",false)))
+		actors[i].set_social(social_state,true)
 		# Pick a fresh but deterministic entry variant only when a new set starts.
 		# Keep it unchanged throughout training and the reverse dismount path.
 		var current_phase:=str(social_state.get("phase",""))
@@ -2169,7 +2070,6 @@ func _present_roster(ps: Array, states: Array, checkpoint: Array, refresh_metada
 			if motion is Dictionary:
 				actors[i].set_motion(motion)
 		if refresh_metadata or not actors[i].has_meta("cosmetic_records"):
-			actors[i].actor.anatomical_model.set_face_damage(p.get("face_damage",[]))
 			actors[i].actor.anatomical_model.set_physique(p.get("physique",{}),p.growth,i)
 			actors[i].actor.set_gait_fatigue(Life.fatigue(p)/100.0)
 			actors[i].actor.set_gait_intent(visual_gait_intent(state,social_state))
@@ -2337,11 +2237,11 @@ func invitation_agent(id: int) -> Dictionary:
 
 func invitation_busy() -> bool:
 	if authority:
-		return world_duel_active()
+		return world_duel_active() or Meet.active(self)
 	if online and is_instance_valid(owner_game.online_connection) and owner_game.online_connection.ready_online:
 		var cp: Array=owner_game.online_connection.npc_checkpoint
 		if cp.size()==COUNT and cp[0] is Dictionary:
-			return str(cp[0].get("duel_state",{}).get("phase","")) in ["npc","exit","ready","player"]
+			return str(cp[0].get("duel_state",{}).get("phase","")) in ["npc","exit","ready","player"] or (Meet.valid(cp[0].get("meet_field"),cp.size()) and cp[0].meet_field.active and cp[0].meet_field.scope==Meet.scope(self))
 	return true
 
 func invitation_valid(id: int, pending: bool=false) -> bool:
@@ -2351,7 +2251,7 @@ func invitation_valid(id: int, pending: bool=false) -> bool:
 	var own_hold: bool=pending and authority and str(a.get("life",{}).get("look_role",""))==role_key()
 	if not Invitation.available_state(a,own_hold):
 		return false
-	if authority and (Events.reserved(self,id) or Gangs.reserved(self,id)):
+	if authority and (Events.reserved(self,id)):
 		return false
 	var point: Vector3=actors[id].position
 	var player: Vector3=owner_game.athlete.position
@@ -2406,7 +2306,7 @@ func make_player_invitation(last_id: int, humans: Array, bench_limit: float, fro
 			kg=0.0
 		if not Train.can_train(p,ex,kg) or not invitation_station_available(ex,id,humans):
 			continue
-		var candidate: Dictionary={"id":id,"name":Origins.display_name(p,id),"ex":ex,"kg":kg,"shared":int(p.style) in [0,3]}
+		var candidate: Dictionary={"id":id,"name":Origins.display_name(p,id),"ex":ex,"kg":kg,"shared":false}
 		if id==last_id:
 			repeat=candidate
 		else:
@@ -2448,15 +2348,8 @@ func refresh_event_banner() -> void:
 		var cp: Array=owner_game.online_connection.npc_checkpoint
 		if cp.size()==COUNT:
 			e=cp[0].get("district_event",{})
-	var gs:=Gangs.view(self)
-	if not gs.is_empty():
-		for z in range(gang_signs.size()):
-			var t:=Gangs.owner(gs,z)
-			gang_signs[z].text=Gangs.TERRITORIES[z]+"\n"+("СПОРНАЯ" if t<0 else Gangs.TEAMS[t].to_upper())
-			gang_signs[z].modulate=Color("#dedede") if t<0 else (Color("#77b9ff") if t==0 else Color("#ff9274"))
-	var gang_line:=Gangs.banner(gs)
-	event_banner.text=gang_line if not gang_line.is_empty() else Events.banner(e)
-	event_banner.visible=not event_banner.text.is_empty() and not owner_game.modal_ui_open() and not owner_game.combat.active
+	event_banner.text=Events.banner(e)
+	event_banner.visible=not event_banner.text.is_empty() and not owner_game.modal_ui_open()
 
 # Rare, authority-owned leisure groups. Membership is presentation-only
 # and expires as soon as a member leaves the shared walk.
@@ -2477,7 +2370,7 @@ func tick_parties(dt:float)->void:
 		var valid:bool=members.size()>=2 and members.size()<=3
 		for i in members:
 			var a:Dictionary=agents[i]
-			if str(a.phase)!="social_walk" or str(a.social_kind)!="stroll" or Gangs.reserved(self,i) or Events.reserved(self,i) or talk_busy(i) or bool(a.get("arena_fighting",false)):
+			if str(a.phase)!="social_walk" or str(a.social_kind)!="stroll" or Events.reserved(self,i) or talk_busy(i):
 				valid=false
 		if not valid:
 			for i in members: agents[i].erase("party_id")
@@ -2486,10 +2379,10 @@ func tick_parties(dt:float)->void:
 	if party_clock>0.0: return
 	party_clock=90.0+randf()*90.0
 	for i in range(agents.size()):
-		if not can_chat(i) or str(agents[i].phase)!="rest" or arena_nearby(agents[i].pos): continue
+		if not can_chat(i) or str(agents[i].phase)!="rest" or on_south_court(agents[i].pos): continue
 		var members:Array=[i]
 		for j in range(i+1,agents.size()):
-			if not can_chat(j) or str(agents[j].phase)!="rest" or arena_nearby(agents[j].pos): continue
+			if not can_chat(j) or str(agents[j].phase)!="rest" or on_south_court(agents[j].pos): continue
 			if Vector3(agents[i].pos).distance_to(agents[j].pos)>3.5: continue
 			if Life.match_score(profiles[i],profiles[j],agents[i].life,j,Vector3(agents[i].pos).distance_to(agents[j].pos))>6.0: continue
 			members.append(j)
@@ -2497,11 +2390,11 @@ func tick_parties(dt:float)->void:
 		if members.size()<2: continue
 		if members.size()==3 and randf()<0.65: members.pop_back()
 		var destination:Vector3=stroll_point(i)
-		if arena_nearby(destination): continue
+		if on_south_court(destination): continue
 		var plans:Array=[]
 		for k in range(members.size()):
 			var goal:Vector3=safe_destination(destination+Vector3(float(k)*1.25,0,0))
-			if arena_nearby(goal): break
+			if on_south_court(goal): break
 			var path_points:Array=route(agents[members[k]].pos,goal)
 			if path_points.is_empty(): break
 			plans.append(path_points)
@@ -2521,7 +2414,6 @@ func tick_parties(dt:float)->void:
 
 func step(dt: float, humans: Array) -> void:
 	refresh_event_banner()
-	update_gang_proxies(dt)
 	if online:
 		var pending_before: float=duel_pending
 		duel_pending=maxf(0.0,duel_pending-dt)
@@ -2545,7 +2437,7 @@ func step(dt: float, humans: Array) -> void:
 						actor.freeze_network_motion()
 				return
 			for actor in actors:
-				actor.queue_free()
+				if is_instance_valid(actor):actor.queue_free()
 			actors.clear()
 			return
 		if net.npc_owner.is_empty():
@@ -2579,11 +2471,13 @@ func step(dt: float, humans: Array) -> void:
 				guest_duel=state.duplicate(true)
 		net.npc_duel_replies.clear()
 	if not authority:
-		if gang_bout!=null:
-			gang_bout.dispose()
-			gang_bout=null
 		return
+	Meet.sync_scope(self)
 	if online:
+		var target:int=owner_game.online_connection.requested_population
+		if target>0:
+			owner_game.online_connection.requested_population=-1
+			apply_population_target(target)
 		for action in owner_game.online_connection.npc_duel_actions:
 			handle_duel_action(action,humans)
 		owner_game.online_connection.npc_duel_actions.clear()
@@ -2604,10 +2498,11 @@ func step(dt: float, humans: Array) -> void:
 				event_for(str(event.role),str(event.kind),decode_vector(pos),int(event.id),int(event.ex),float(event.kg),int(event.grip),float(event.value))
 		owner_game.online_connection.npc_social_events.clear()
 	collect_humans()
+	population_retry+=dt
+	if population_retry>=0.5:
+		population_retry=0.0;reconcile_population()
 	tick_parties(minf(dt,0.20))
-	Gangs.tick(self,minf(dt,0.20))
-	if not Gangs.active(self) and (float(Gangs.state(self).next)>60.0 or Events.state(self).stage not in ["idle","result"] or Gangs.state(self).kind=="training"):
-		Events.tick(self,minf(dt,0.20))
+	Events.tick(self,minf(dt,0.20))
 	for role in player_notice:
 		player_notice[role]=maxf(0.0,float(player_notice[role])-dt)
 	notice_clock+=dt
@@ -2658,20 +2553,10 @@ func conversation_data(id: int) -> Dictionary:
 			roster=owner_game.online_connection.npc_profiles
 	if not valid_profiles(roster) or id>=roster.size():
 		return {}
-	if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(id)>=0:
-		return {}
 	var state: Array=actors[id].snapshot
 	if state.size()!=19 or not actors[id].visible:
 		return {}
-	var a: Dictionary=agents[id] if authority else (owner_game.online_connection.npc_checkpoint[id] if online and owner_game.online_connection.npc_checkpoint.size()==COUNT else {})
-	var contacts: Array=[]
-	var memory: Dictionary=roster[id].get("neighbors",{})
-	for key in memory:
-		var j:=int(key)
-		if j>=0 and j<roster.size() and j!=id:
-			contacts.append({"name":Origins.display_name(roster[j],j),"meetings":int(memory[key]),"arena":roster[id].get("arena_relations",{}).get(str(j),{})})
-	contacts.sort_custom(func(x,y): return x.meetings>y.meetings)
-	return {"gang_status":Gangs.description(Gangs.view(self),roster,role_key(),id),"id":id,"profile":roster[id],"state":state,"social":a,"relation":Social.relationship(roster[id],role_key()),"goal":Social.goal_text(roster[id]),"contacts":contacts}
+	return {"id":id,"profile":roster[id],"state":state}
 
 func can_converse(id: int,point: Vector3,radius: float=2.4) -> bool:
 	# Range checks run every rendered frame; do not build contacts, sort or format dialogue text here.
@@ -2687,7 +2572,7 @@ func can_converse(id: int,point: Vector3,radius: float=2.4) -> bool:
 			roster=owner_game.online_connection.npc_profiles
 	if not valid_profiles(roster) or id>=roster.size():
 		return false
-	return not (is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(id)>=0)
+	return true
 
 func nearest_conversation(point: Vector3,radius: float=2.4) -> int:
 	var nearest := -1
@@ -2727,22 +2612,21 @@ func start_duel(i: int,ex: int,kg: float,humans: Array,shared: bool=false) -> St
 	return start_world_duel(i,ex,kg,humans,shared,role_key())
 
 func start_world_duel(i: int,ex: int,kg: float,humans: Array,shared: bool,participant: String) -> String:
+	if Meet.active(self):return "Сначала закончи турнир."
 	if world_duel_active():
 		return "Сначала закончи текущее соревнование."
-	if i<0 or i>=agents.size() or ex not in [0,4,6]:
+	if i<0 or i>=agents.size() or bool(agents[i].get("population_absent",false)) or ex not in [0,4,6]:
 		return "Недоступное соревнование."
-	if is_instance_valid(owner_game) and "arena" in owner_game and is_instance_valid(owner_game.arena) and owner_game.arena.npc_slot(i)>=0:
-		return "Спортсмен сейчас на ринге."
 	if ex==6 and (kg<20.0 or kg>300.0 or not is_equal_approx(kg/2.5,roundf(kg/2.5))):
 		return "Выбери общий вес от 20 до 300 кг."
 	if ex!=6 and kg!=0.0:
 		return "В этом соревновании используется собственный вес."
 	var a: Dictionary=agents[i]
 	if not str(a.get("talk_role","")).is_empty() and str(a.talk_role)!=participant:
-		return "Спортсмен сейчас разговаривает."
-	if Events.reserved(self,i) or Gangs.reserved(self,i):
+		return "У этого спортсмена уже есть приглашение."
+	if Events.reserved(self,i):
 		return "Сейчас я участвую в районном соревновании."
-	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","") in ["sit","arena_prepare","argument"]:
+	if str(a.phase) not in ["rest","walk","social"] or a.get("social_kind","")=="sit":
 		return "Я сейчас в подходе. Давай после него!"
 	var id := pick_station(ex,i,humans)
 	if id<0:
@@ -2808,7 +2692,6 @@ func submit_world_duel(ex: int,kg: float,grip: int,reps: int,hold: float) -> boo
 	world_duel.player_score=score(ex,reps,hold)
 	world_duel.phase="done"
 	var result: String="draw" if is_equal_approx(float(world_duel.player_score),float(world_duel.npc_score)) else ("win" if float(world_duel.player_score)>float(world_duel.npc_score) else "loss")
-	Gangs.award(self,str(world_duel.get("role",role_key())),int(world_duel.id),bool(world_duel.get("shared",false)),result,float(world_duel.player_score))
 	say(int(world_duel.id),Social.apply_event(profiles[int(world_duel.id)],str(world_duel.get("role",role_key())),"shared" if bool(world_duel.get("shared",false)) else result))
 	return true
 
@@ -2848,40 +2731,3 @@ func cancel_world_duel() -> void:
 			a.timer=2.0
 		elif str(a.phase) in ["mount","train"]:
 			finish(i)
-
-func update_gang_proxies(dt:float)->void:
-	var frame:Array=[]
-	if online and not authority and is_instance_valid(owner_game.online_connection) and owner_game.online_connection.ready_online:
-		var cp:Array=owner_game.online_connection.npc_checkpoint
-		if cp.size()==COUNT and cp[0].get("gang_state",{}).get("kind","")=="battle":
-			frame=cp[0].get("gang_frame",[])
-	var wanted:Dictionary={}
-	for f in frame:
-		var id:int=f[0]
-		wanted[id]=true
-		if not gang_proxies.has(id):
-			var a:=preload("res://athlete.gd").new()
-			add_child(a)
-			a.position=Vector3(float(f[1]),0,float(f[2]))
-			a.rotation.y=float(f[3])
-			a.set_height_cm(f[10])
-			a.anatomical_model.set_face_identity(id)
-			a.anatomical_model.set_hairstyle(int(f[7]))
-			a.anatomical_model.set_outfit(f[8])
-			a.walk(0.0,0.0,f[6])
-			gang_proxies[id]=a
-		var actor:Node3D=gang_proxies[id]
-		actor.anatomical_model.set_face_damage(f[9])
-		actor.anatomical_model.set_physique_packet(f[11],f[6],id)
-		var k:=1.0-exp(-dt*17.0)
-		actor.position=actor.position.lerp(Vector3(float(f[1]),0,float(f[2])),k)
-		actor.rotation.y=lerp_angle(actor.rotation.y,float(f[3]),k)
-		var pose:=ArenaWire.unpack(f[5])
-		var blended:Dictionary=actor.blend_targets(actor.last_pose,pose,k)
-		blended.gait=ArenaWire.blend_gait(actor.last_pose.get("gait",{}),pose.get("gait",{}),k)
-		actor.draw_targets(blended,f[6],-1,0,0.0)
-	for id in gang_proxies.keys():
-		if not wanted.has(id):
-			gang_proxies[id].hide()
-			gang_proxies[id].queue_free()
-			gang_proxies.erase(id)

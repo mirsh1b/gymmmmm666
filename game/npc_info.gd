@@ -1,13 +1,21 @@
 extends PanelContainer
+const Club=preload("res://club_ui.gd")
 const Dialogue = preload("res://npc_dialogue.gd")
 const Train = preload("res://npc_training.gd")
+const Physique=preload("res://anatomical_physique.gd")
 const Origins = preload("res://npc_origins.gd")
-const FightPersonalities = preload("res://combat_personalities.gd")
 var heading: Label
 var activity: Label
 var rows: Array[Label] = []
 var bars: Array[ProgressBar] = []
 var extra: Label
+var condition_details:VBoxContainer
+var muscle_details:VBoxContainer
+var detail_kind:OptionButton
+var region_labels:Array[Label]=[]
+var region_source:Dictionary={}
+var body_details: VBoxContainer
+var detail_button: Button
 
 func make_label(parent: Node,value: String,size: int,color: Color=Color.WHITE) -> Label:
 	var item := Label.new()
@@ -25,44 +33,82 @@ func _ready() -> void:
 	offset_left=16
 	offset_top=16
 	offset_right=408
-	var style := StyleBoxFlat.new()
-	style.bg_color=Color("#101b24f7")
-	style.border_color=Color("#405360")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(8)
-	style.content_margin_left=12
-	style.content_margin_right=12
-	style.content_margin_top=10
-	style.content_margin_bottom=10
-	add_theme_stylebox_override("panel",style)
+	add_theme_stylebox_override("panel",Club.plate(Color("#18272cf7"),Club.LINE,12,true))
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var box := VBoxContainer.new()
 	box.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation",4)
 	add_child(box)
-	make_label(box,"СПОРТСМЕН РЯДОМ",16,Color("#baf36a"))
+	Club.folio(box,"ID","СПОРТСМЕН РЯДОМ")
 	heading=make_label(box,"",23)
 	activity=make_label(box,"",16,Color("#cadde8"))
-	box.add_child(HSeparator.new())
-	make_label(box,"Сила / выносливость · рост %",15,Color("#bed0de"))
-	make_label(box,"Полосы показывают усталость",14,Color("#ffb371"))
+	detail_button=Button.new()
+	detail_button.text="Показать показатели"
+	detail_button.toggle_mode=true
+	detail_button.custom_minimum_size.y=36
+	detail_button.focus_mode=Control.FOCUS_ALL
+	box.add_child(detail_button)
+	body_details=VBoxContainer.new()
+	body_details.add_theme_constant_override("separation",3)
+	body_details.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	box.add_child(body_details)
+	body_details.add_child(HSeparator.new())
+	detail_kind=OptionButton.new()
+	detail_kind.add_item("Развитие мышц")
+	detail_kind.add_item("Сила и усталость")
+	detail_kind.focus_mode=Control.FOCUS_ALL
+	body_details.add_child(detail_kind)
+	detail_kind.item_selected.connect(show_detail_kind)
+	muscle_details=VBoxContainer.new()
+	body_details.add_child(muscle_details)
+	for title in Physique.REGION_NAMES:
+		var row:=HBoxContainer.new();muscle_details.add_child(row)
+		var heading_cell:=make_label(row,str(title),16,Club.MUTED)
+		heading_cell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var cell:=make_label(row,"—",16,Club.WATER)
+		cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		region_labels.append(cell)
+	condition_details=VBoxContainer.new();body_details.add_child(condition_details)
+	make_label(condition_details,"Сила / выносливость",15,Color("#bed0de"))
+	make_label(condition_details,"Полосы показывают усталость",14,Color("#ffb371"))
 	for i in range(6):
-		rows.append(make_label(box,"",16))
+		rows.append(make_label(condition_details,"",16))
 		var bar := ProgressBar.new()
 		bar.max_value=100.0
 		bar.theme_type_variation = &"DvorFatigue"
 		bar.show_percentage=false
 		bar.custom_minimum_size.y=6.0
 		bar.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		box.add_child(bar)
+		condition_details.add_child(bar)
 		bars.append(bar)
-	box.add_child(HSeparator.new())
-	extra=make_label(box,"",15,Color("#bfd2e0"))
+	body_details.add_child(HSeparator.new())
+	extra=make_label(condition_details,"",15,Color("#bfd2e0"))
+	body_details.hide()
+	detail_button.toggled.connect(show_details)
+	minimum_size_changed.connect(fit_height,CONNECT_DEFERRED)
 	hide()
 
-func render_player(profile: Dictionary,state: Array,role: String) -> void:
+func show_detail_kind(index:int)->void:
+	muscle_details.visible=index==0
+	condition_details.visible=index!=0
+	if not muscle_details.visible or not body_details.visible:return
+	var values:Array=Physique.region_values(region_source) if not region_source.is_empty() else []
+	for i in range(region_labels.size()):
+		region_labels[i].text="%.1f%%"%(100.0*float(values[i])/Physique.Balance.MAX_GROWTH) if values.size()==region_labels.size() else "—"
+
+func show_details(value:bool)->void:
+	body_details.visible=value
+	if value:show_detail_kind(detail_kind.selected)
+	detail_button.text="Скрыть показатели" if value else "Показать показатели"
+	fit_height.call_deferred()
+
+func fit_height()->void:
+	if not is_queued_for_deletion():
+		size.y=get_combined_minimum_size().y
+
+func render_player(profile: Dictionary,state: Array,role: String,packet:Variant=[]) -> void:
 	var slot := 0 if role=="host" else 1
-	render({"profile":profile,"state":state,"id":slot,"player":true},false)
+	render({"profile":profile,"state":state,"id":slot,"player":true,"physique_packet":packet},false)
 
 func render(data: Dictionary,watching: bool) -> void:
 	var profile_value: Variant=data.get("profile",{})
@@ -72,16 +118,25 @@ func render(data: Dictionary,watching: bool) -> void:
 		return
 	var p: Dictionary=profile_value
 	var s: Array=state_value
+	# A missing remote appearance packet is unknown, not zero development.
+	# Show no invented estimate from six distinct strength/legacy channels.
+	var look:Variant=p.get("physique",{})
+	var packet:Variant=data.get("physique_packet",[])
+	if packet is Array and packet.size()==25:look={"groups":packet.slice(2,18)}
+	region_source=look if look is Dictionary and look.get("groups") is Array and look.groups.size()==16 else {}
+	var disabled:=region_source.is_empty()
+	detail_kind.set_item_disabled(0,disabled)
+	if disabled and detail_kind.selected==0:detail_kind.select(1)
+	if body_details.visible:show_detail_kind(detail_kind.selected)
 	var player: bool=bool(data.get("player",false))
 	var display_name: String=str(p.get("nickname","")).strip_edges() if player else Origins.display_name(p)
 	if display_name.is_empty():
 		display_name="Игрок" if player else "Спортсмен"
 	var style_id:=clampi(int(p.get("style",0)),0,Train.STYLES.size()-1)
-	var fight_style: String="Игрок" if player else FightPersonalities.title(p,int(data.get("id",-1)))
 	heading.text="%s · %.1f кг" % [display_name,Train.mass(p)]
-	activity.text=str(p.get("role",Train.STYLES[style_id]))+" · %d см\n"%int(p.get("height_cm",178))+Dialogue.activity(s)+"\nСтиль боя: "+fight_style
+	activity.text=str(p.get("role",Train.STYLES[style_id]))+" · %d см\n"%int(p.get("height_cm",178))+Dialogue.activity(s)
 	for i in range(6):
-		rows[i].text="%s %d/%d · %.0f%%" % [Dialogue.MUSCLES[i],roundi(float(p.strength[i])),roundi(float(p.endurance[i])),float(p.growth[i])*62.5]
+		rows[i].text="%s %d / %d" % [Dialogue.MUSCLES[i],roundi(float(p.strength[i])),roundi(float(p.endurance[i]))]
 		bars[i].value=float(p.fatigue[i])
 	var current := ""
 	if s.size()==19 and int(s[4])==1:
@@ -91,6 +146,6 @@ func render(data: Dictionary,watching: bool) -> void:
 		current="\nПодход: "+Dialogue.result_text(ex,value)
 		if ex>=0 and ex<mastery.size():
 			current+=" · мастерство %.0f%%" % float(mastery[ex])
-	var hint: String="Данные друга обновляются онлайн." if player else ("V / Esc — вернуться к себе" if watching else "G — разговор · V — наблюдать")
+	var hint: String="Данные друга обновляются онлайн." if player else ("V / Esc — вернуться к себе" if watching else "G — вызов 1×1 · V — наблюдать")
 	extra.text="Хват %.0f / %.0f · взрыв %.0f\nУсталость хвата %.0f%% · падения %d%s\n%s" % [float(p.get("grip",0.0)),float(p.get("grip_endurance",0.0)),float(p.get("power",0.0)),float(p.get("grip_fatigue",0.0)),int(p.get("deaths",0)),current,hint]
 	show()

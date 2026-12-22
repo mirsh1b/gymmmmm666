@@ -1,37 +1,34 @@
 extends RefCounted
-# Map coordinates are shared by all peers. No random layout or network state.
-# Floating navigation and spectator labels share a dedicated 3D layer.
-# Geometry, architectural signs and spectator views keep their normal layers.
+# North is negative Z. Site plan in metres; the four public facilities share no interiors.
 const GUIDE_LAYER := 1 << 19
-const MIN_X = -38.0
-const MAX_X = 38.0
-const MIN_Z = -32.0
-const MAX_Z = 60.0
-const ZONES = {
-	"workout": Rect2(-13.7,-6.5,27.4,20.15),
-	"gym": Rect2(-7,-16,14,9.5),
-	"north_square": Rect2(-16,-29,32,12),
-	"peace_park": Rect2(-34,16,24,20),
-	"boxing": Rect2(12,16,22,20),
-	"central_square": Rect2(-9,18,18,19),
-	"west_gang": Rect2(-34,40,25,16),
-	"east_gang": Rect2(9,40,25,16),
-	"arena": Rect2(-7,40,14,16)
-}
-const ANCHORS = {
-	"workout": Vector3(0,0,6), "gym": Vector3(0,0,-12),
-	"north_square": Vector3(0,0,-23), "peace_park": Vector3(-22,0,25),
-	"boxing": Vector3(23,0,25), "central_square": Vector3(0,0,27),
-	"west_gang": Vector3(-22,0,48), "east_gang": Vector3(22,0,48),
-	"arena": Vector3(0,0,48)
-}
-const SAFE_ZONES = ["workout","gym","north_square","peace_park","central_square"]
-const SPORT_ZONES = ["boxing","arena"]
-const GANG_ZONES = ["west_gang","east_gang"]
-const STONE = Color("#a7a69a")
-const DARK = Color("#3d4949")
-const STEEL = Color("#46585b")
-const WOOD = Color("#986f4e")
+const MIN_X := -38.0
+const MAX_X := 38.0
+const MIN_Z := -32.0
+const MAX_Z := 36.0
+const HALL := Rect2(-9,-20,22,15)
+const COURT := Rect2(-19,-3.3,32,15.3)
+const MARKET := Rect2(-15.5,15,7,8)
+const SPORTS := Rect2(8.5,15,7,8)
+const SEAT_CENTERS := [Vector3(-28,0,1),Vector3(-28,0,9),Vector3(-28,0,20),Vector3(28,0,1),Vector3(28,0,9),Vector3(28,0,20),
+	Vector3(-22.8,0,10.6),Vector3(-18.2,0,24),Vector3(-13.2,0,31.1),Vector3(18.2,0,10.6),Vector3(18.2,0,24),Vector3(13.2,0,31.1),
+	Vector3(-6.6,0,-17.5),Vector3(6.8,0,-17.5),Vector3(-11.1,0,12.85),Vector3(11.1,0,12.85)]
+const GATE := Vector3(0,0,34)
+const SHOP_DOORS := {"grocery":Vector3(-8.5,0,19),"sports":Vector3(8.5,0,19)}
+const SHOP_POINTS := {"grocery":Vector3(-11.8,0,19),"sports":Vector3(11.8,0,19)}
+# An event uses the actual park/hall apparatus, not a second workout facility.
+const EVENT_BOARD:=Vector3(17.25,0,4)
+const EVENT_ENTRY:=Vector3(15.90,0,4)
+const EVENT_WAIT:=[Vector3(18.9,0,0.2),Vector3(18.9,0,2.0),Vector3(18.9,0,6.0),Vector3(18.9,0,7.8)]
+const EVENT_STATIONS:={"outdoor":[6,7,14,15,18],"gym":[5,9,16,17]}
+const EVENT_SPACE:=Rect2(15.6,-1.2,4.7,10)
+const FACILITIES := {"gym":HALL,"workout":COURT,"grocery":MARKET,"sports":SPORTS}
+const ZONES := {"gym":HALL,"workout":Rect2(-19.1,-4.75,33.1,18.75),"grocery":MARKET,"sports":SPORTS,"north_square":Rect2(-19,-31.5,38,11),"peace_park":Rect2(-34,13,18,14),"mobility_walk":Rect2(16,13,18,14),"central_square":Rect2(-8,14,16,13),"west_walk":Rect2(-34,27,24,8),"east_walk":Rect2(10,27,24,8),"gate_lawn":Rect2(-10,27,20,8.75)}
+const ANCHORS := {"gym":Vector3(1,0,-10.7),"workout":Vector3(0,0,6),"grocery":SHOP_POINTS.grocery,"sports":SHOP_POINTS.sports,"north_square":Vector3(0,0,-24),"peace_park":Vector3(-25,0,20),"mobility_walk":Vector3(25,0,20),"central_square":Vector3(0,0,19),"west_walk":Vector3(-20,0,28),"east_walk":Vector3(20,0,28),"gate_lawn":Vector3(0,0,30)}
+const STEEL := Color("#304344")
+const BRICK := Color("#aa775e")
+const PLINTH := Color("#716b61")
+const FLOOR := Color("#e1ceb0")
+const GLASS := Color("#73999a")
 
 static func zone_at(point: Vector3) -> String:
 	for id in ZONES:
@@ -39,282 +36,289 @@ static func zone_at(point: Vector3) -> String:
 			return str(id)
 	return "street"
 
-static func zone_kind(point: Vector3) -> String:
-	var id := zone_at(point)
-	if id in SAFE_ZONES:
-		return "safe"
-	if id in SPORT_ZONES:
-		return "sport"
-	if id in GANG_ZONES:
-		return "gang"
-	return "neutral"
+static func zone_kind(_point: Vector3) -> String:
+	return "safe"
 
-static func surface(p, x: float, z: float, w: float, d: float, color: Color, level: float = 0.008) -> void:
-	p.surface_box(Vector3(x,level,z),Vector3(w,0.025,d),color,2)
+static func shop_at(point: Vector3) -> String:
+	if absf(point.y)>1.0:
+		return ""
+	for id in SHOP_POINTS:
+		var s:Vector3=SHOP_POINTS[id]
+		if Vector2(point.x-s.x,point.z-s.z).length()<=1.35:
+			return str(id)
+	return ""
 
-static func wall(p, x: float, z: float, w: float, d: float, h: float, color: Color) -> void:
-	var pos := Vector3(x,0,z)
-	p.box(pos+Vector3(0,h*0.5,0),Vector3(w,h,d),color)
-	p.box(pos+Vector3(0,h+0.07,0),Vector3(w+0.08,0.14,d+0.08),color.darkened(0.23))
-	p.obstacle(pos,Vector2(w,d))
-	p.camera_solid(pos+Vector3(0,h*0.5,0),Vector3(w,h+0.14,d))
+static func competition_at(p:Vector3)->bool:
+	return absf(p.y)<=1.0 and p.x<EVENT_BOARD.x-0.4 and Vector2(p.x-EVENT_ENTRY.x,p.z-EVENT_ENTRY.z).length()<=1.05
 
-static func landmark_sign(p, value: String, pos: Vector3, color: Color = Color("#f0e2c7")) -> void:
-	var label := Label3D.new()
-	label.layers = GUIDE_LAYER
-	label.text = value
-	label.font_size = 56
-	label.pixel_size = 0.006
-	label.outline_size = 6
-	label.modulate = color
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position = pos
+static func resident_spawn(id: int) -> Vector3:
+	# The ten training regulars enter at clear waiting areas by the gym and
+	# court. Other residents enter on the circulation loop, not in an apparatus.
+	var slot:=clampi(id,0,29)
+	const TRAINING_ENTRIES:=[Vector3(-6.5,0,4.0),Vector3(-6.6,0,11),Vector3(5.4,0,10.5),Vector3(6,0,3.2),Vector3(0,0,-4),
+		Vector3(-5.4,0,-10.65),Vector3(-1.6,0,-10.65),Vector3(5.5,0,-10.7),Vector3(5.8,0,-15.5),Vector3(0,0,-17.8)]
+	if slot<TRAINING_ENTRIES.size():
+		return TRAINING_ENTRIES[slot]
+	var resident:=slot-10
+	return Vector3(25.0 if resident>=10 else -25.0,0,-4+float(resident%10)*4.0)
+
+static func sheltered_at(point: Vector3) -> bool:
+	var xz:=Vector2(point.x,point.z)
+	return HALL.has_point(xz) or MARKET.has_point(xz) or SPORTS.has_point(xz)
+
+static func wall(p, x:float,z:float,w:float,d:float,h:float,kind:String,color:Color) -> void:
+	var size:=Vector3(w,h,d)
+	var c:=Vector3(x,h/2,z)
+	p.shape(kind,c,size,color)
+	p.obstacle(Vector3(x,0,z),Vector2(w,d))
+	p.camera_solid(c,size)
+
+static func roof(p,x:float,z:float,w:float,d:float,h:float) -> void:
+	var center:=Vector3(x,h,z)
+	var dims:=Vector3(w,0.22,d)
+	p.box(center,dims,STEEL)
+	p.camera_solid(center,dims)
+	# Ribbed standing-seam roof, not extra solid columns.
+	for i in range(ceili(w/1.05)):
+		p.box(Vector3(x-w/2+0.35+float(i),h+0.13,z),Vector3(0.06,0.075,d),Color("#657776"),0,1)
+
+static func plaque(p,value:String,pos:Vector3,angle:float,tone:Color,span:float) -> void:
+	var offset:=Vector3(0,0,0.09).rotated(Vector3.UP,angle)
+	p.box(pos,Vector3(span,0.56,0.14),tone,angle)
+	var label:=Label3D.new()
+	label.name="Sign_"+str(p.get_child_count())
+	label.text=value
+	label.font_size=64
+	label.pixel_size=0.0040
+	label.outline_size=3
+	label.modulate=Color("#fff5db")
+	label.position=pos+offset
+	label.rotation.y=angle
 	p.add_child(label)
 
-static func tree(p, x: float, z: float, h: float = 4.5) -> void:
-	var pos := Vector3(x,0,z)
-	p.tree(pos,h)
-	p.obstacle(pos,Vector2(0.4,0.4))
+static func glazing(p,x:float,z:float,w:float,h:float,angle:float) -> void:
+	# Static facade glazing has a low brick sill, a freestanding lintel, and mullions.
+	var b:=Basis(Vector3.UP,angle)
+	var c:=Vector3(x,0,z)
+	var size:=Vector2(w,0.19) if absf(angle)<0.01 else Vector2(0.19,w)
+	p.obstacle(c,size)
+	p.camera_solid(c+Vector3.UP*h/2,Vector3(size.x,h,size.y))
+	p.shape("brick",c+Vector3(0,0.35,0),Vector3(w,0.7,0.24),BRICK,angle)
+	p.shape("campus_glass",c+Vector3(0,(h+0.7)/2,0),Vector3(w,h-0.7,0.028),GLASS,angle)
+	for i in range(ceili(w/1.8)+1):
+		var xoff:float=lerpf(-w/2,w/2,float(i)/ceili(w/1.8))
+		p.box(c+b*Vector3(xoff,h/2,0),Vector3(0.10,h,0.22),STEEL,angle)
+	for y in [0.72,h*0.68,h]:
+		p.box(c+Vector3.UP*float(y),Vector3(w,0.095,0.24),STEEL,angle)
+
+static func light_fixture(p,pos:Vector3,span:float) -> void:
+	p.box(pos+Vector3.UP*0.08,Vector3(span+0.15,0.16,0.24),STEEL)
+	p.shape("lamp",pos,Vector3(span,0.035,0.16),Color("#fff1c8"))
+	p.lamp_positions.append(pos-Vector3.UP*0.16)
+
+static func room_light(p,pos:Vector3,radius:float) -> void:
+	var lamp:=OmniLight3D.new()
+	lamp.light_color=Color("#ffeaca")
+	lamp.light_energy=2.35 if radius>10.0 else 1.65
+	lamp.omni_attenuation=0.78 if radius>10.0 else 0.90
+	lamp.omni_range=radius
+	lamp.shadow_enabled=false
+	lamp.position=pos
+	p.add_child(lamp)
+
+static func hall(p) -> void:
+	var h:=5.4
+	wall(p,-9,-12.5,0.30,15,h,"brick",BRICK)
+	wall(p,13,-12.5,0.30,15,h,"brick",BRICK)
+	for span in [[-5.3,7.4],[7.3,11.4]]:
+		glazing(p,float(span[0]),-5,float(span[1]),4.1,0)
+		wall(p,float(span[0]),-20,float(span[1]),0.34,h,"brick",BRICK)
+	for z in [-20.0,-5.0]:
+		p.box(Vector3(2,4.76,z),Vector3(22.3,1.30,0.32),STEEL)
+		p.camera_solid(Vector3(2,4.76,z),Vector3(22.3,1.30,0.32))
+	for z in [-17.2,-11.8,-6.8]:
+		p.box(Vector3(2,5.04,z),Vector3(22.0,0.37,0.23),STEEL)
+		for x in [-4.7,2.4,9.3]:
+			light_fixture(p,Vector3(float(x),4.78,float(z)),2.6)
+	for x in [-4.0,8.0]:
+		room_light(p,Vector3(float(x),4,-12.5),12)
+	roof(p,2,-12.5,22.7,15.7,h+0.14)
+	# High north light windows read clearly without obstructing the rear escape.
+	for x in [-7.3,-4.4,3.8,6.7,9.6,12.0]:
+		p.shape("glass",Vector3(float(x),3.7,-19.80),Vector3(2.1,1.35,0.08),GLASS)
+	plaque(p,"ЗАЛ  /  01",Vector3(0,4.15,-4.78),0,Color("#27574f"),3.65)
+
+static func planted_border(p,c:Vector3,length:float) -> void:
+	# Planting separates lingering and circulation. Low plants keep shops and
+	# approaching pedestrians visible; planter edges block feet, never the camera.
+	p.shape("wood",c+Vector3.UP*0.17,Vector3(length,0.34,1.34),Color("#8d7453"))
+	p.box(c+Vector3.UP*0.35,Vector3(length-0.10,0.08,1.18),Color("#574d3a"))
+	p.obstacle(c,Vector2(length,1.34))
+	for i in range(ceili(length/0.55)):
+		var pos:=c+Vector3(-length*0.5+0.29+i*0.55,0.44,0.18*sin(float(i)*2.1))
+		p.leaf(pos,Vector3(0.61,0.50,0.80),[Color("#4b6253"),Color("#63806b"),Color("#73825d")][i%3],1)
+		for j in range(3):
+			var bloom:=pos+Vector3(0.22*sin(i+j),0.27+0.05*j,0.18*cos(i-j))
+			p.leaf(bloom,Vector3(0.12,0.19,0.11),[Color("#a98daa"),Color("#ceae6e"),Color("#c4c6a9")][i%3],1)
+
+static func directory(p,pos:Vector3,angle:float) -> void:
+	var rot:=Basis(Vector3.UP,angle)
+	var paint:=Color("#245044")
+	for dx in [-0.86,0.86]:
+		var post:=pos+rot*Vector3(dx,1.18,0)
+		p.box(post,Vector3(0.11,2.36,0.13),STEEL,angle)
+	p.box(pos+Vector3.UP*1.63,Vector3(1.85,1.30,0.12),paint,angle)
+	plaque(p,"ДВОР  /  КАМПУС",pos+rot*Vector3(0,1.93,0.1),angle,paint,1.72)
+	var small:=Label3D.new()
+	small.text="ЗАЛ  •  ПАРК\nМАГАЗИНЫ"
+	small.font_size=44
+	small.pixel_size=0.0031
+	small.modulate=Color("#ece5c5")
+	small.outline_size=0
+	small.position=pos+rot*Vector3(0,1.46,0.13)
+	small.rotation.y=angle
+	p.add_child(small)
+	p.obstacle(pos,Vector2(1.9,0.24))
+
+static func shop(p,side:float,id:String) -> void:
+	var door:Vector3=SHOP_DOORS[id]
+	var cz:=door.z
+	var front:=door.x
+	var back:=front+7*side
+	var mid:=front+3.5*side
+	var angle:float=-PI*0.5*side
+	var tint:=Color("#667949") if id=="grocery" else Color("#385e70")
+	p.surface_box(Vector3(mid,0.010,cz),Vector3(7,0.04,8),Color("#acaa9d"))
+	wall(p,back,cz,0.24,8,3.5,"brick",BRICK)
+	for z in [cz-4.00,cz+4.00]:
+		wall(p,mid,float(z),7,0.24,3.5,"brick",BRICK)
+	for z in [cz-2.55,cz+2.55]:
+		glazing(p,front,float(z),2.9,3.1,angle)
+	p.box(Vector3(front,3.26,cz),Vector3(0.27,0.44,8.2),STEEL)
+	roof(p,mid,cz,7.55,8.55,3.57)
+	p.box(Vector3(front-side*0.47,3.12,cz),Vector3(1.12,0.16,7.8),tint)
+	# Distinct shopfronts are recognizable even before the lettering resolves.
+	if id=="grocery":
+		for i in range(13):
+			var sign_color:=Color("#ac543d") if i%2==0 else Color("#ddd0aa")
+			var az:=cz-3.60+i*0.6
+			p.box(Vector3(front-side*0.97,2.98,az),Vector3(1.65,0.13,0.60),sign_color)
+			p.box(Vector3(front-side*1.76,2.86,az),Vector3(0.07,0.22,0.60),sign_color)
+		for z in [cz-2.70,cz+2.70]:
+			var bin:=Vector3(front-side*0.80,0,float(z))
+			p.shape("wood",bin+Vector3.UP*0.42,Vector3(0.87,0.84,1.05),Color("#9c764c"))
+			p.obstacle(bin,Vector2(0.87,1.05))
+			for j in range(9):
+				var fruit:=bin+Vector3((j%3-1)*0.20,0.91,(floori(j/3.0)-1)*0.23)
+				p.leaf(fruit,Vector3(0.20,0.18,0.20),Color("#c0a444") if z<cz else Color("#a94332"))
+	else:
+		p.box(Vector3(front-side*0.59,3.04,cz),Vector3(1.17,0.10,8.0),Color("#297e81"))
+		for z in [cz-3.32,cz+3.32]:
+			p.box(Vector3(front-side*0.20,1.45,float(z)),Vector3(0.34,2.9,0.33),Color("#366674"))
+			p.shape("lamp",Vector3(front-side*0.39,1.65,float(z)),Vector3(0.045,1.91,0.10),Color("#acd2c7"))
+	# Corner blade signs face arriving visitors rather than vanishing edge-on.
+	plaque(p,"ЕДА" if id=="grocery" else "СПОРТ",Vector3(front-side*0.70,2.55,cz+4.02),0,tint,1.45)
+	var cx:=front+4.9*side
+	p.shape("wood",Vector3(cx,0.47,cz),Vector3(0.78,0.94,3.1),Color("#aa896c"))
+	p.box(Vector3(cx,0.99,cz),Vector3(0.94,0.10,3.26),Color("#474e4b"))
+	p.obstacle(Vector3(cx,0,cz),Vector2(0.94,3.26))
+	var shelf_x:=front+6.55*side
+	for y in [0.42,1.00,1.58]:
+		p.shape("wood",Vector3(shelf_x,float(y),cz),Vector3(0.57,0.08,5.65),Color("#9a7958"))
+		for i in range(8):
+			var item:=Vector3(shelf_x,float(y)+0.20,cz-2.25+i*0.61)
+			if id=="grocery":
+				p.column(item,Vector3(0.20,0.30,0.20),[Color("#d0a460"),Color("#98ae7c"),Color("#b77863")][i%3])
+			else:
+				p.box(item,Vector3(0.28,0.26,0.34),[Color("#85a5ac"),Color("#cba977")][i%2])
+	for z in [cz-1.70,cz+1.70]:
+		light_fixture(p,Vector3(mid,3.16,float(z)),1.9)
+	room_light(p,Vector3(mid,2.8,cz),6.5)
+
+static func walk(p,a:Vector2,b:Vector2,width:float) -> void:
+	p.campus_path(a,b,width)
+
+static func event_checkin(p)->void:
+	var c:=EVENT_SPACE.get_center()
+	p.surface_box(Vector3(c.x,0.009,c.y),Vector3(EVENT_SPACE.size.x,0.03,EVENT_SPACE.size.y),Color("#afa998"))
+	# Service face opens to the west promenade; spectators wait off the walking line.
+	var b:=EVENT_BOARD
+	p.shape("wood",b+Vector3(0,.49,0),Vector3(.62,.98,1.8),Color("#77715d"))
+	p.box(b+Vector3(0,1.0,0),Vector3(.74,.08,1.95),STEEL)
+	p.obstacle(b,Vector2(.74,1.95))
+	for z in [-.79,.79]:
+		p.box(b+Vector3(.22,1.40,z),Vector3(.08,.84,.08),STEEL)
+	plaque(p,"ТУРНИРЫ  /  РЕГИСТРАЦИЯ",b+Vector3(.22,1.84,0),-PI*.5,Color("#306354"),2.7)
+	for spot in EVENT_WAIT:
+		p.box(spot+Vector3(0,.045,0),Vector3(.83,.01,.055),Color("#d6bd8b"))
+	for z in [-.55,8.0]:
+		p.box(Vector3(17.55,.032,z),Vector3(2.4,.01,.06),Color("#ae8454"))
 
 static func build(p) -> void:
-	# Two connected north/south spines with transversal streets; no loading portals.
-	for x in [-35.5,35.5]:
-		p.road(Vector3(float(x),0.008,13.5),Vector3(3.8,0.025,92),DARK)
-	for z in [-19.0,15.8,38.2,57.5]:
-		p.road(Vector3(0,0.012,float(z)),Vector3(70,0.025,3.4),DARK)
-	for x in [-8.0,8.0]:
-		surface(p,float(x),37.2,2.2,43.6,STONE,0.018)
-	p.path(Vector3(0,-0.002,16.0),Vector3(3.2,0.035,5.0))
-	p.path(Vector3(0,-0.002,38.5),Vector3(3.2,0.035,4.0))
-	for x in [-22.0,23.0]:
-		p.path(Vector3(float(x),-0.002,15.8),Vector3(3.2,0.035,5.0))
-		p.path(Vector3(float(x),-0.002,38.2),Vector3(3.2,0.035,5.0))
-	for x in range(-32,33,4):
-		for z in [-19.0,38.2,57.5]:
-			p.box(Vector3(float(x),0.032,float(z)),Vector3(1.7,0.012,0.08),Color("#c6baa0"),0.0,2)
-	for x in [-35.5,35.5]:
-		for z in range(-27,57,4):
-			p.box(Vector3(float(x),0.031,float(z)),Vector3(0.08,0.012,1.7),Color("#c6baa0"),0.0,2)
-	gym(p)
-	north_square(p)
-	peace_park(p)
-	boxing(p)
-	plaza(p)
-	gang(p,-22.0,"ЗАПАДНЫЙ КВАРТАЛ",Color("#81705c"))
-	gang(p,22.0,"ВОСТОЧНЫЙ КВАРТАЛ",Color("#586d78"))
-	arena(p)
-	for x in [-32.0,32.0]:
-		for z in [-13.0,-5.0,5.0,11.0]:
-			tree(p,float(x),float(z))
-	for x in [-21.0,21.0]:
-		for z in [-12.0,0.0,10.0]:
-			p.building(Vector3(float(x),0,float(z)),0.0 if x<0 else PI,3+int(absf(float(z)))%3,9.0,6.0,false)
-			p.obstacle(Vector3(float(x),0,float(z)),Vector2(9.0,6.0))
-	# Skyline outside the playable boundary, inexpensive distant meshes.
-	for x in range(-40,41,13):
-		p.building(Vector3(float(x),0,-40),0.0,4+abs(x)%3,10,7,true)
-		p.building(Vector3(float(x),0,68),PI,3+abs(x)%4,10,7,true)
-	for z in range(-22,57,13):
-		p.building(Vector3(-46,0,float(z)),PI*0.5,4,10,7,true)
-		p.building(Vector3(46,0,float(z)),-PI*0.5,5,10,7,true)
-	# Visual district perimeter, movement is clamped just inside it.
-	for z in [-32.6,60.6]:
-		p.fence_run(Vector3(0,0,float(z)),77.2,0.0)
-	for x in [-38.6,38.6]:
-		p.fence_run(Vector3(float(x),0,14),93.2,PI*0.5)
-	for x in [-8.0,8.0]:
-		for z in [17.0,36.0,58.0]:
-			p.lamp(Vector3(float(x),0,float(z)))
-
-static func iron_wall(p, x: float, z: float, w: float, d: float, h: float) -> void:
-	var pos:=Vector3(x,h*0.5,z)
-	p.shape("brick",pos,Vector3(w,h,d),Color("#785044"))
-	p.box(Vector3(x,0.21,z),Vector3(w+0.08,0.42,d+0.08),Color("#47484a"))
-	p.box(Vector3(x,h+0.10,z),Vector3(w+0.12,0.20,d+0.12),Color("#33383b"))
-	p.obstacle(Vector3(x,0,z),Vector2(w,d))
-	p.camera_solid(pos,Vector3(w,h+0.2,d))
-
-static func gym(p) -> void:
-	# IRON: open-front industrial training hall, two playable equipment rows.
-	# Keep the central roof open for the orbit camera and both through routes.
-	var frame:=Color("#303538")
-	var trim:=Color("#a29b8e")
-	var glass:=Color("#596d77")
-	var concrete:=Color("#64605a")
-	surface(p,0,-11.3,13.2,8.8,concrete,-0.01)
-	for x in [-6.4,6.4]:
-		var side:=float(x)
-		iron_wall(p,side,-11.4,0.38,8.6,3.65)
-		var inner:=side-signf(side)*0.215
-		for z in [-8.9,-11.4,-13.9]:
-			var center:=float(z)
-			# Deep industrial window frames, with glass backed by the wall.
-			p.shape("glass",Vector3(inner,2.55,center),Vector3(0.055,1.43,1.88),glass)
-			for dz in [-0.97,0.0,0.97]:
-				p.box(Vector3(inner-signf(side)*0.05,2.55,center+float(dz)),Vector3(0.10,1.55,0.065),frame)
-			for y in [1.80,2.55,3.30]:
-				p.box(Vector3(inner-signf(side)*0.05,float(y),center),Vector3(0.10,0.065,2.02),frame)
-			p.box(Vector3(inner-signf(side)*0.08,1.76,center),Vector3(0.22,0.10,2.08),trim)
-		for z in [-7.15,-11.4,-15.55]:
-			p.box(Vector3(side,2.08,float(z)),Vector3(0.56,4.16,0.40),frame)
-		p.box(Vector3(side,3.88,-11.4),Vector3(0.62,0.30,8.8),frame)
-	# Rear exit is unchanged at x=-1.8..1.8.
-	for x in [-4.25,4.25]:
-		iron_wall(p,float(x),-15.75,4.9,0.38,3.65)
-		for dx in [-1.25,1.25]:
-			var px:=float(x)+float(dx)
-			p.shape("glass",Vector3(px,2.55,-15.52),Vector3(1.88,1.43,0.055),glass)
-			for ox in [-0.97,0.0,0.97]:
-				p.box(Vector3(px+float(ox),2.55,-15.46),Vector3(0.065,1.55,0.10),frame)
-			for y in [1.80,2.55,3.30]:
-				p.box(Vector3(px,float(y),-15.46),Vector3(2.02,0.065,0.10),frame)
-	# Steel lintels, open trusses and suspended warm-white strip lights.
-	for z in [-7.0,-11.1,-15.75]:
-		var pz:=float(z)
-		p.box(Vector3(0,4.03,pz),Vector3(13.2,0.26,0.28),frame)
-		p.box(Vector3(0,4.55,pz),Vector3(13.2,0.16,0.18),frame)
-		for i in range(8):
-			var ax:=-6.4+float(i)*1.6
-			var first:=Vector3(ax,4.14,pz)
-			var second:=Vector3(ax+0.8,4.49,pz)
-			var third:=Vector3(ax+1.6,4.14,pz)
-			p.branch(first,second,0.075,frame)
-			p.branch(second,third,0.075,frame)
-	for z in [-9.0,-13.3]:
-		p.box(Vector3(0,4.37,float(z)),Vector3(13.0,0.16,0.22),frame)
-	for x in [-3.6,0.0,3.6]:
-		for z in [-9.0,-13.3]:
-			var fixture:=Vector3(float(x),3.7,float(z))
-			# Visible hangers join the fixtures to the transverse overhead supports.
-			p.box(Vector3(fixture.x,4.27,fixture.z),Vector3(1.88,0.15,0.17),frame)
-			for dx in [-0.62,0.62]:
-				p.box(Vector3(fixture.x+float(dx),4.0,fixture.z),Vector3(0.035,0.52,0.035),frame)
-			p.box(fixture,Vector3(1.68,0.12,0.20),frame)
-			p.shape("lamp",fixture+Vector3(0,-0.075,0),Vector3(1.55,0.035,0.13),Color("#f3e5d0"))
-			p.lamp_positions.append(fixture+Vector3(0,-0.18,0))
-	# Fixed architectural signage rather than a floating landmark label.
-	p.box(Vector3(0,3.48,-6.95),Vector3(5.3,0.76,0.20),frame)
-	p.box(Vector3(0,3.13,-6.83),Vector3(5.15,0.035,0.035),Color("#b79b72"))
-	var sign_node:=Label3D.new()
-	sign_node.text="IRON  /  WORKOUT CLUB"
-	sign_node.font_size=64
-	sign_node.pixel_size=0.005
-	sign_node.outline_size=3
-	sign_node.modulate=Color("#eee1ce")
-	p.add_child(sign_node)
-	sign_node.position=Vector3(0,3.48,-6.82)
-	# Recovery benches against the back wall; keep the two station rows clear.
-	for x in [-4.9,4.9]:
-		p.bench(Vector3(float(x),0,-14.75))
-	# Continuous, thin lane markings on the rubber floor.
-	for x in [-2.0,1.55,4.0]:
-		p.box(Vector3(float(x),0.033,-11.3),Vector3(0.025,0.008,8.1),Color("#6a6560"))
-	for z in [-10.65,-14.3]:
-		p.box(Vector3(0,0.033,float(z)),Vector3(11.8,0.008,0.025),Color("#6a6560"))
-	for x in [-5.95,5.95]:
-		p.box(Vector3(float(x),0.035,-11.3),Vector3(0.075,0.009,8.5),Color("#ab926c"))
-
-static func north_square(p) -> void:
-	surface(p,0,-23,30,10,STONE)
-	for x in [-12.0,12.0]:
-		for z in [-26.0,-21.0]:
-			tree(p,float(x),float(z),4.6)
-		p.bench(Vector3(float(x)*0.65,0,-25.5))
-		p.lamp(Vector3(float(x),0,-23))
-	landmark_sign(p,"СЕВЕРНЫЙ СКВЕР",Vector3(0,2.7,-27))
-
-static func peace_park(p) -> void:
-	surface(p,-22,26,24,20,Color("#718868"))
-	p.path(Vector3(-22,-0.002,26),Vector3(3,0.035,20))
-	p.path(Vector3(-22,-0.001,26),Vector3(24,0.035,2.6))
-	for x in [-31.0,-13.0]:
-		for z in [20.0,32.0]:
-			tree(p,float(x),float(z),5.0)
-			p.bench(Vector3(float(x)*0.82-4,0,float(z)))
-	for x in [-28.0,-16.0]:
-		p.lamp(Vector3(float(x),0,24))
-	# Low garden planters leave the center and cross paths unobstructed.
-	for z in [21.0,31.0]:
-		for x in [-26.0,-18.0]:
-			p.box(Vector3(float(x),0.2,float(z)),Vector3(2.4,0.4,1.4),Color("#858779"))
-			p.obstacle(Vector3(float(x),0,float(z)),Vector2(2.4,1.4))
-			for i in range(5):
-				p.leaf(Vector3(float(x)-0.8+float(i)*0.4,0.62,float(z)),Vector3(0.55,0.55,0.55),Color("#50724d"),1)
-	landmark_sign(p,"ПАРК / МИРНАЯ ЗОНА",Vector3(-22,2.7,18))
-
-static func boxing(p) -> void:
-	surface(p,23,26,22,20,Color("#7b746a"))
-	# Open-roof hall for the existing orbit camera; entrances at both ends.
-	for x in [13.0,33.0]:
-		wall(p,float(x),26,0.5,17,2.4,Color("#925d4c"))
-		for z in [20.0,25.0,30.0]:
-			p.box(Vector3(float(x),2.65,float(z)),Vector3(0.8,0.28,1.0),DARK)
-	for x in [17.0,29.0]:
-		wall(p,float(x),17.5,7.0,0.4,2.4,Color("#925d4c"))
-		wall(p,float(x),34.5,7.0,0.4,2.4,Color("#925d4c"))
-	landmark_sign(p,"ROUND 01 / БОКС",Vector3(23,3.0,17.7))
-	ring(p,23,25,6.0,Color("#476b84"))
-	for x in [16.5,29.5]:
-		p.bench(Vector3(float(x),0,32))
-		for z in [21.0,25.0]:
-			var pos := Vector3(float(x),0,float(z))
-			p.box(pos+Vector3(0,2.6,0),Vector3(0.12,0.12,1.5),STEEL)
-			p.column(pos+Vector3(0,1.35,0),Vector3(0.48,1.25,0.48),Color("#343337"))
-			p.obstacle(pos,Vector2(0.65,0.65))
-
-static func ring(p, x: float, z: float, width: float, color: Color) -> void:
-	surface(p,x,z,width,width,color,0.025)
-	var half := width*0.5
-	for dx in [-half,half]:
-		for dz in [-half,half]:
-			var pos := Vector3(x+float(dx),0,z+float(dz))
-			p.box(pos+Vector3(0,0.76,0),Vector3(0.18,1.52,0.18),Color("#d9d4c8"))
-			p.obstacle(pos,Vector2(0.18,0.18))
-		for h in [0.42,0.85,1.25]:
-			p.box(Vector3(x+float(dx),float(h),z),Vector3(0.045,0.045,width),Color("#d9d4c8"))
-		p.obstacle(Vector3(x+float(dx),0,z),Vector2(0.07,width))
-	# North and south have open 2 m passages so the player can enter without jumping.
-	for dz in [-half,half]:
-		for dx in [-1.0,1.0]:
-			var span := half-1.0
-			var px := x+float(dx)*(1.0+span*0.5)
-			for h in [0.42,0.85,1.25]:
-				p.box(Vector3(px,float(h),z+float(dz)),Vector3(span,0.045,0.045),Color("#d9d4c8"))
-			p.obstacle(Vector3(px,0,z+float(dz)),Vector2(span,0.07))
-
-static func plaza(p) -> void:
-	surface(p,0,27,18,19,Color("#b3aa97"))
+	# The only live geography builder. No preceding neighbourhood or arena.
+	hall(p)
+	shop(p,-1,"grocery")
+	shop(p,1,"sports")
+	event_checkin(p)
+	var segments: Array=[
+		[Vector2(0,36),Vector2(0,12),3.6],
+		[Vector2(0,19),Vector2(-8.5,19),2.8],[Vector2(0,19),Vector2(8.5,19),2.8],
+		[Vector2(0,27),Vector2(-20,27),2.8],[Vector2(0,27),Vector2(20,27),2.8],
+		[Vector2(-20,27),Vector2(-25,22),2.8],[Vector2(20,27),Vector2(25,22),2.8],
+		[Vector2(-25,22),Vector2(-25,-20),2.8],[Vector2(25,22),Vector2(25,-18),2.8],
+		[Vector2(-25,-20),Vector2(-20,-24),2.8],[Vector2(25,-18),Vector2(19,-24),2.8],
+		[Vector2(-20,-24),Vector2(19,-24),2.8],[Vector2(0,-24),Vector2(0,-20),3.0]]
+	for side in [-1,1]:
+		var x:float=-20.4 if side<0 else 14.4
+		segments.append_array([[Vector2(0,14),Vector2(x,13.8),2.2],[Vector2(x,13.8),Vector2(x,-3.8),2.5],[Vector2(x,-3.8),Vector2(0,-4),2.5]])
+	segments.append([Vector2(0,-3.8),Vector2(0,-5.35),3.0])
+	for seg in segments:
+		walk(p,seg[0],seg[1],seg[2])
+	# Community entrance with an actual six-metre aperture; world boundary stays unchanged.
+	p.fence_run(Vector3(0,0,-32.6),77.2,0)
+	for side in [-1.0,1.0]:
+		p.fence_run(Vector3(float(side)*38.6,0,2),69.2,PI*0.5)
+		p.fence_run(Vector3(float(side)*20.8,0,36.6),35.6,0)
+		p.shape("brick",Vector3(float(side)*3.15,1.05,35.72),Vector3(0.61,2.10,0.61),BRICK)
+		p.obstacle(Vector3(float(side)*3.15,0,35.72),Vector2(0.61,0.61))
+	plaque(p,"ДВОР",Vector3(-5.4,1.43,35.72),PI,STEEL,2.65)
+	for side in [-1.0,1.0]:
+		for z in range(-27,35,9):
+			for x in [30.5,34.4]:
+				var pos:=Vector3(float(side)*x+0.6*sin(z*0.7),0,z+0.6*sin(x))
+				p.tree(pos,4.1+fposmod(x+z,2.1))
+				p.obstacle(pos,Vector2(0.36,0.36))
+		for z in [-19.0,4.0,20.0,31.0]:
+			p.lamp(Vector3(float(side)*22.5,0,float(z)))
+		for z in [13.0,23.5,32.0]:
+			p.lamp(Vector3(float(side)*3.5,0,float(z)))
+	# Covered hall, service counters, seated pockets, planting beds: all have usable geometry.
+	for x in [-20.8,20.8]:
+		for z in [6.5,16.0,32.5]:
+			p.tree(Vector3(float(x),0,float(z)),4.8)
+			p.obstacle(Vector3(float(x),0,float(z)),Vector2(0.42,0.42))
+	for i in range(16):
+		p.box(Vector3(-18+i*2,0.034,11.86),Vector3(1.78,0.016,0.08),Color("#edd5a2"))
+	# Layers of planting frame the park instead of leaving a fenced empty plane.
+	for side in [-1,1]:
+		var k:=float(side)
+		for pocket in [Vector2(18.2,9.0),Vector2(18.2,22.4),Vector2(13.2,29.5)]:
+			planted_border(p,Vector3((-22.8 if k<0 and pocket.y==9 else pocket.x*k),0,pocket.y),3.2 if pocket.y==9 else 4.8)
+		for pnt in [Vector2(5.9,23.6),Vector2(8.0,32),Vector2(20.2,19.5),Vector2(13.6,-25.5),Vector2(29,32),Vector2(22.8,-7.2)]:
+			var tree_pos:=Vector3(pnt.x*k,0,pnt.y)
+			p.tree(tree_pos,4.4+fposmod(pnt.x,2.2))
+			p.obstacle(tree_pos,Vector2(0.46,0.46))
 	for x in [-6.0,6.0]:
-		for z in [22.0,32.0]:
-			p.bench(Vector3(float(x),0,float(z)))
-			tree(p,float(x),float(z)+1.5,3.7)
-		p.lamp(Vector3(float(x),0,27))
-	landmark_sign(p,"ЦЕНТРАЛЬНАЯ ПЛОЩАДЬ",Vector3(0,2.65,20))
-
-static func gang(p, x: float, title: String, color: Color) -> void:
-	surface(p,x,48,25,16,Color("#665f59"))
-	# Warehouse facade and courtyard; no faction behavior is authored here.
-	wall(p,x,55,22,0.55,3.3,color)
-	for dx in [-10.8,10.8]:
-		wall(p,x+float(dx),50.8,0.45,8,2.45,color)
-	for dx in [-8.0,0.0,8.0]:
-		p.box(Vector3(x+float(dx),1.35,54.67),Vector3(3.5,2.5,0.08),DARK)
-		for i in range(7):
-			p.box(Vector3(x+float(dx),0.3+float(i)*0.32,54.60),Vector3(3.45,0.035,0.08),color,0.0,1)
-	for dx in [-7.0,7.0]:
-		var pos := Vector3(x+float(dx),0,50.5)
-		p.box(pos+Vector3(0,0.55,0),Vector3(2.1,1.1,1.3),color.darkened(0.3))
-		p.obstacle(pos,Vector2(2.1,1.3))
-		p.bench(Vector3(x+float(dx),0,44))
-		p.lamp(Vector3(x+float(dx),0,42))
-	landmark_sign(p,title,Vector3(x,3.7,54.4),color.lightened(0.65))
-
-static func arena(p) -> void:
-	surface(p,0,48,14,16,Color("#77756d"))
-	ring(p,0,44.5,6.4,Color("#555d62"))
-	ring(p,0,51.5,6.4,Color("#555d62"))
-	for x in [-5.7,5.7]:
-		for z in [43.0,53.0]:
-			p.lamp(Vector3(float(x),0,float(z)))
-		p.bench(Vector3(float(x),0,51))
-	landmark_sign(p,"АРЕНА / ТУРНИРЫ",Vector3(0,2.8,42))
+		planted_border(p,Vector3(float(x),0,14.4),2.6)
+	directory(p,Vector3(-4.3,0,31),0)
+	directory(p,Vector3(4.0,0,15.0),0)
+	# Outside the single, bounded campus: a tree belt (not enterable buildings).
+	for i in range(19):
+		for z in [-39.0,44.0]:
+			p.tree(Vector3(-48+i*5.2,0,float(z)+sin(i*2.7)*1.5),6.5+fposmod(i*1.7,3.5),2)
+	for i in range(13):
+		for x in [-45.0,45.0]:
+			p.tree(Vector3(float(x)+sin(i),0,-29+i*5.2),6.4+fposmod(i*1.3,3.6),2)
+	for seat_center in SEAT_CENTERS:
+		p.bench(seat_center)
+	preload("res://campus_dressing.gd").build(p)

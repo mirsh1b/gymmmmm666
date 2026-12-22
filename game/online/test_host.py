@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
-from host import encode_npc_packet, decode_npc_packet, MAX_WIRE_BYTES, SNAPSHOT_BACKLOG_BYTES, World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, clean_public_profile, valid_save, body_mass_from_growth, fresh_gang_treasury, valid_gang, valid_gang_treasury
+from host import encode_npc_packet, decode_npc_packet, MAX_WIRE_BYTES, SNAPSHOT_BACKLOG_BYTES, World, WORLD_SYNC, clean_plates, clean_state, clean_outfit, valid_checkpoint, valid_physique, valid_physique_packet, clean_motion, clean_public_profile, valid_save, body_mass_from_growth
 
 BUILD = "a" * 40
 
@@ -22,6 +22,21 @@ async def until(ws, kind):
             return data
     raise AssertionError(f"Missing message: {kind}")
 
+
+class PopulationSettingsTest(unittest.TestCase):
+    def test_only_host_can_direct_current_guest_simulation(self):
+        class Lease:
+            npc_members={"host","guest"}
+            npc_owner="guest"
+            npc_epoch=9
+        lease=Lease()
+        request={"epoch":9,"count":11}
+        self.assertEqual(World.route_population(lease,"host",request),("guest",{"type":"npc_population_request",**request}))
+        for invalid in ({"count":11,"epoch":8},{"count":0,"epoch":9},{"count":31,"epoch":9},{"count":True,"epoch":9},{"count":3.5,"epoch":9}):
+            self.assertIsNone(World.route_population(lease,"host",invalid))
+        self.assertIsNone(World.route_population(lease,"guest",request))
+        lease.npc_owner="host"
+        self.assertIsNone(World.route_population(lease,"host",request))
 
 class WorldCompressionTest(unittest.TestCase):
     def test_body_mass_mirrors_training_balance(self):
@@ -47,154 +62,8 @@ class WorldCompressionTest(unittest.TestCase):
             decode_npc_packet({"payload":wrong})
 
 
-class GangTreasuryValidationTest(unittest.TestCase):
-    def sample_gang(self):
-        return {
-            "control":[-60.0,0.0,60.0],"members":{"host":{"team":0,"rep":80.0,"sessions":4,"wins":2}},
-            "leaders":["host",""],"next":300.0,"serial":0,"kind":"","left":0.0,"zone":1,
-            "ids":[],"scores":[],"line":"","request":"","request_team":-1
-        }
-
-    def test_legacy_and_treasury_checkpoints_are_validated(self):
-        legacy=self.sample_gang()
-        self.assertTrue(valid_gang(legacy))
-        upgraded={**legacy,"treasury":[120,0],"treasury_ledger":[],"treasury_bonus":[0.0,0.0,0.0],
-                  "treasury_support":[False,False],"treasury_revision":3,"treasury_processed":["evt-1"]}
-        self.assertTrue(valid_gang(upgraded))
-        upgraded["treasury"][0]=-1
-        self.assertFalse(valid_gang(upgraded))
-        self.assertTrue(valid_gang_treasury(fresh_gang_treasury()))
-        corrupt=fresh_gang_treasury()
-        corrupt["balances"]=[-10,0]
-        self.assertFalse(valid_gang_treasury(corrupt))
 
 
-class GangTreasuryServerTest(unittest.TestCase):
-    def sample_gang(self):
-        return {
-            "control":[-60.0,0.0,60.0],"members":{"host":{"team":0,"rep":80.0,"sessions":4,"wins":2}},
-            "leaders":["host",""],"next":300.0,"serial":0,"kind":"","left":0.0,"zone":1,
-            "ids":[],"scores":[],"line":"","request":"","request_team":-1
-        }
-
-    def make_world(self,path):
-        world=World(path/"data",path/"builds")
-        world.npc_members.add("host")
-        world.npc_owner="host"
-        world.npc_checkpoint=[{"gang_state":self.sample_gang()}]
-        return world
-
-    def test_server_checks_leader_and_ignores_client_supplied_amount_or_team(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path=Path(temp)
-            world=self.make_world(path)
-            world.gang_treasury["balances"]=[100,0]
-            reply,changed=world.apply_gang_treasury_action("host",{
-                "type":"gang_treasury_action","action":"support","request_id":"a"*32,"team":1,"amount":999999
-            })
-            self.assertTrue(reply["ok"])
-            self.assertTrue(changed)
-            self.assertEqual(world.gang_treasury["balances"],[20,0])
-            self.assertEqual(world.gang_treasury["pending_support"],[True,False])
-            duplicate,changed=world.apply_gang_treasury_action("host",{
-                "type":"gang_treasury_action","action":"support","request_id":"a"*32,"team":1,"amount":999999
-            })
-            self.assertTrue(duplicate["ok"])
-            self.assertFalse(changed)
-            self.assertEqual(world.gang_treasury["balances"],[20,0])
-            world.npc_checkpoint[0]["gang_state"]["leaders"][0]=""
-            denied,changed=world.apply_gang_treasury_action("host",{
-                "type":"gang_treasury_action","action":"support","request_id":"b"*32
-            })
-            self.assertFalse(denied["ok"])
-            self.assertIn("только лидер",denied["message"].lower())
-            self.assertFalse(changed)
-            self.assertEqual(world.gang_treasury["balances"],[20,0])
-            restored=World(path/"data",path/"builds")
-            self.assertEqual(restored.gang_treasury["balances"],[20,0])
-            self.assertEqual(restored.gang_treasury["pending_support"],[True,False])
-
-    def test_treasury_replay_after_receipt_eviction(self):
-        with tempfile.TemporaryDirectory() as temp:
-            world=self.make_world(Path(temp))
-            world.gang_treasury["balances"]=[200,0]
-            request={"action":"support","request_id":"a"*32}
-            self.assertTrue(world.apply_gang_treasury_action("host",request)[0]["ok"])
-            world.gang_treasury["receipts"].clear()
-            world.gang_treasury["pending_support"][0]=False
-            reply,changed=world.apply_gang_treasury_action("host",request)
-            self.assertFalse(reply["ok"])
-            self.assertFalse(changed)
-            self.assertEqual(world.gang_treasury["balances"],[120,0])
-            self.assertFalse(world.gang_treasury["pending_support"][0])
-
-    def test_abandoned_request_clears_pending_event(self):
-        with tempfile.TemporaryDirectory() as temp:
-            world=self.make_world(Path(temp))
-            requested=self.sample_gang()
-            requested.update({"request":"training","request_team":0})
-            world.observe_gang_checkpoint([{"gang_state":requested}])
-            self.assertTrue(world.observe_gang_checkpoint([{"gang_state":self.sample_gang()}]))
-            self.assertFalse(world.gang_treasury["pending_event"])
-            self.assertEqual(world.gang_treasury["balances"],[0,0])
-
-    def test_each_member_only_receives_their_own_treasury_balance_and_ledger(self):
-        with tempfile.TemporaryDirectory() as temp:
-            world=self.make_world(Path(temp))
-            gang=world.npc_checkpoint[0]["gang_state"]
-            gang["members"]["guest"]={"team":1,"rep":80.0,"sessions":4,"wins":2}
-            gang["leaders"][1]="guest"
-            world.gang_treasury["balances"]=[125,40]
-            world.gang_treasury["ledger"]=[
-                {"id":"west-1","team":0,"amount":125,"kind":"event_training","reason":"Командная тренировка","actor":"system","balance":125,"at":1},
-                {"id":"east-1","team":1,"amount":40,"kind":"event_contest","reason":"Территориальный бой","actor":"system","balance":40,"at":2},
-            ]
-            west=world.gang_treasury_public("host")
-            east=world.gang_treasury_public("guest")
-            self.assertEqual((west["team"],west["balance"]),(0,125))
-            self.assertEqual((east["team"],east["balance"]),(1,40))
-            self.assertEqual([row["id"] for row in west["ledger"]],["west-1"])
-            self.assertEqual([row["id"] for row in east["ledger"]],["east-1"])
-            self.assertNotIn("balances",west)
-            checkpoint=[{"gang_state":{**gang,"treasury":[125,40],"treasury_ledger":[],"treasury_bonus":[0.0,0.0,0.0],"treasury_support":[False,False],"treasury_revision":1,"treasury_processed":[]}}]
-            world.strip_gang_treasury(checkpoint)
-            self.assertNotIn("treasury",checkpoint[0]["gang_state"])
-
-    def test_requested_events_pay_once_and_support_adds_influence_only_on_victory(self):
-        with tempfile.TemporaryDirectory() as temp:
-            world=self.make_world(Path(temp))
-            world.gang_treasury["pending_support"][0]=True
-            requested=self.sample_gang()
-            requested.update({"request":"contest","request_team":0})
-            self.assertTrue(world.observe_gang_checkpoint([{"gang_state":requested}]))
-            started=self.sample_gang()
-            started.update({"kind":"gather","zone":1})
-            self.assertTrue(world.observe_gang_checkpoint([{"gang_state":started}]))
-            battle=self.sample_gang()
-            battle.update({"kind":"battle","zone":1})
-            self.assertFalse(world.observe_gang_checkpoint([{"gang_state":battle}]))
-            result=self.sample_gang()
-            result["line"]="Запад выиграл командный бой · Южная улица"
-            self.assertTrue(world.observe_gang_checkpoint([{"gang_state":result}]))
-            self.assertEqual(world.gang_treasury["balances"],[65,0])
-            self.assertEqual(world.gang_treasury["influence_bonus"],[0.0,-8.0,0.0])
-            self.assertEqual(world.gang_treasury["pending_support"],[False,False])
-            self.assertFalse(world.gang_treasury["pending_event"])
-            self.assertFalse(world.observe_gang_checkpoint([{"gang_state":result}]))
-            training_request=self.sample_gang()
-            training_request.update({"request":"training","request_team":0})
-            world.observe_gang_checkpoint([{"gang_state":training_request}])
-            training_started=self.sample_gang()
-            training_started["kind"]="training"
-            world.observe_gang_checkpoint([{"gang_state":training_started}])
-            training_result=self.sample_gang()
-            training_result["line"]="Командная тренировка · Запад 12 : 9 Восток"
-            world.observe_gang_checkpoint([{"gang_state":training_result}])
-            self.assertEqual(world.gang_treasury["balances"],[85,0])
-            self.assertEqual(len(world.gang_treasury["ledger"]),2)
-            restored=World(Path(temp)/"data",Path(temp)/"builds")
-            self.assertEqual(restored.gang_treasury["balances"],[85,0])
-            self.assertEqual(restored.gang_treasury["influence_bonus"],[0.0,-8.0,0.0])
 
 
 class OutfitTest(unittest.TestCase):
@@ -239,12 +108,35 @@ class PlateTest(unittest.TestCase):
 class DistrictBoundsTest(unittest.TestCase):
     def test_expanded_district_bounds(self):
         state = [0,0,0,0,0,1,0,0,1,0,0,0,0,[0]*6,0,-1,0,0,0]
-        for x,z in [(-38,-32),(38,60),(23,25),(-22,48)]:
+        for x,z in [(-38,-32),(38,36),(23,25),(-22,34)]:
             state[0], state[2] = x,z
             self.assertEqual(clean_state(state), state)
-        for x,z in [(-38.1,0),(38.1,0),(0,-32.1),(0,60.1)]:
+        for x,z in [(-38.1,0),(38.1,0),(0,-32.1),(0,36.1)]:
             state[0], state[2] = x,z
             self.assertIsNone(clean_state(state))
+
+
+class ApparatusContractTest(unittest.TestCase):
+    def test_scott_manual_plates_do_not_change_bench_rules(self):
+        for v,kg in [([],8),([15,10,5],68),([1.25,2.5],15.5)]:
+            self.assertEqual(clean_plates(v,kg,23),v)
+        for v,kg in [([True],10),([20],48),([15,15,15],98),([5]*5,58),([5],20)]:
+            self.assertIsNone(clean_plates(v,kg,23))
+        self.assertEqual(clean_plates([10,5],50),[10,5])
+        self.assertIsNone(clean_plates([5],30,25))
+
+    def test_station_families_exact_and_distinct(self):
+        from host import STATION_TYPES, STATION_CENTERS, station_for
+        self.assertEqual(len(STATION_CENTERS),19)
+        self.assertEqual(len(set(STATION_CENTERS)),19)
+        for sid,(x,z) in enumerate(STATION_CENTERS):
+            family=STATION_TYPES[sid]
+            for ex in (range(24,28) if family==24 else range(28,34) if family==28 else [family]):
+                state=[x,0,z,0,1,ex,.4,.1,1,20,0,0,1,[0]*6,2,-1,0,3,0]
+                self.assertIsNotNone(clean_state(state))
+                self.assertEqual(station_for(state,sid),sid)
+                self.assertEqual(station_for(state),sid)
+        self.assertIsNone(clean_state([0,0,0,0,1,34,0,0,1,0,0,0,1,[0]*6,0,-1,0,0,0]))
 
 
 class CoopTest(unittest.IsolatedAsyncioTestCase):
@@ -275,7 +167,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_heartbeat_releases_idle_world_leases(self):
         import time
-        from host import ARENA_LEASE, PLAYER_LEASE_SECONDS
+        from host import PLAYER_LEASE_SECONDS
         host, _ = await self.join("host")
         guest, _ = await self.join("guest")
         self.world.npc_members.update(("host","guest"))
@@ -283,16 +175,11 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         now = time.monotonic()
         self.world.player_last_state["host"] = now - PLAYER_LEASE_SECONDS - 1
         self.world.player_stations["host"] = 0
-        self.assertEqual(self.world.arena_claim("host","npc",[1,2],now-ARENA_LEASE-1),0)
-        revision = self.world.arena_revision
         await guest.send_json({"type":"ping"})
         await until(guest,"pong")
         left = await until(guest,"left")
         self.assertEqual(left["role"],"host")
         self.assertGreater(left["revision"],0)
-        arena = await until(guest,"arena_state")
-        self.assertGreater(arena["revision"],revision)
-        self.assertEqual(arena["slots"],[{},{}])
         self.assertNotIn("host",self.world.player_stations)
         await host.close()
         await guest.close()
@@ -495,10 +382,11 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await until(host,"state")
         # A stale and a fresh action arrive in TCP order. Only the fresh
         # action may reach the authority, even after a role is reused.
-        for value in (epoch-1, epoch):
-            await guest.send_json({"type":"npc_talk_action","action":"keep","id":2,"epoch":value,"line":str(value)})
+        for value,ident in ((epoch-1,2),(epoch,3)):
+            await guest.send_json({"type":"npc_talk_action","action":"keep","id":ident,"epoch":value,"line":"retired free text"})
         packet = await until(host,"npc_talk_action")
-        self.assertEqual(packet["line"],str(epoch))
+        self.assertEqual(packet["id"],3)  # A relabelled stale keep-alive would target 2.
+        self.assertNotIn("line",packet)   # The live invitation never forwards arbitrary dialogue.
         self.assertEqual(packet["epoch"],epoch)
         self.assertEqual(clean_motion({"gait_fatigue":.8}),{"gait_fatigue":.8})
         self.assertEqual(clean_motion({"gait_fatigue":1.1}),{})
@@ -531,7 +419,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
             await self.world.broadcast({"type":"state"}, replaceable=True)
             slow.send_str.assert_not_awaited()
             fast.send_str.assert_awaited_once()
-            await self.world.broadcast({"type":"arena_state"})
+            await self.world.broadcast({"type":"left"})
             slow.send_str.assert_awaited_once()
             self.assertEqual(fast.send_str.await_count, 2)
         finally:
@@ -603,25 +491,6 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         await host.close()
         await guest.close()
 
-    async def test_gang_checkpoint_validation(self):
-        from host import valid_gang
-        state={"control":[-60,0,60],"members":{"host":{"team":0,"rep":80,"sessions":4,"wins":2}},"leaders":["host",""],"next":35,"serial":0,"kind":"","left":0,"zone":1,"ids":[],"scores":[],"line":"","request":"","request_team":-1}
-        self.assertTrue(valid_gang(state))
-        state["leaders"]=["","host"]
-        self.assertFalse(valid_gang(state))
-        state["leaders"]=["host",""]
-        state["kind"]="contest"
-        state["ids"]=[21,22,24,25]
-        state["scores"]=[0,-1]
-        self.assertTrue(valid_gang(state))
-        state["ids"]=[21,21,24,25]
-        self.assertFalse(valid_gang(state))
-        state["kind"]="battle"
-        state["ids"]=[21,22,23,10,12,24,25,26,11,7]
-        state["scores"]=[]
-        self.assertTrue(valid_gang(state))
-        state["ids"].pop()
-        self.assertFalse(valid_gang(state))
 
     async def test_single_world_two_private_profiles(self):
         invalid, response = await self.join("host", "bad")
@@ -740,14 +609,10 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
         checkpoint[0]["social_kind"]="chat"
         checkpoint[0]["social_target"]=29
         profiles[0]["neighbors"]={"29":2}
-        profiles[0]["arena_skill"]=[2.5,1.0,0.8]
         profiles[0]["face_damage"]=[0.4]*8
-        profiles[0]["arena_relations"]={"29":{"wins":1,"losses":0,"draws":0,"respect":2.0,"rivalry":4.0,"arguments":2,"grudge":12.0,"last_dispute":3}}
-        checkpoint[0]["arena_cooldown"]=75.0
-        checkpoint[3].update({"phase":"social","station":-1,"social_kind":"argument","social_target":4,"conflict_cooldown":100.0})
-        checkpoint[1].update({"phase":"social_walk","station":-1,"social_kind":"arena_prepare","social_duration":60.0})
-        checkpoint[2].update({"phase":"social","station":-1,"social_kind":"watch","arena_ring":1,"arena_seat":3,"arena_pulse":4,"arena_emote":"clap","arena_emote_left":1.5,"collision_fall":0.45,"collision_direction":[0.0,0.0,-1.0],"collision_heavy":True,"collision_cooldown":1.2})
-        checkpoint[0]["district_event"]={"serial":4,"kind":"cup","stage":"cup","left":380.0,"ids":[0,1,2,3],"scores":[1,-1,-1],"line":"Полуфинал"}
+        checkpoint[3].update({"phase":"social","station":-1,"social_kind":"stretch","social_target":-1})
+        checkpoint[2].update({"phase":"social","station":-1,"social_kind":"watch","collision_fall":0.45,"collision_direction":[0.0,0.0,-1.0],"collision_heavy":True,"collision_cooldown":1.2})
+        checkpoint[0]["district_event"]={"serial":4,"kind":"record","stage":"sets","left":240.0,"ids":[0,1,2,3],"scores":[1,-1,-1,-1],"line":"Серия подходов"}
         checkpoint[0]["effort_mode"]="failure"
         checkpoint[0]["walk_stall"]=2.5
         self.assertTrue(valid_checkpoint(checkpoint))
@@ -918,7 +783,7 @@ class CoopTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_third_station_row(self):
         from host import station_for
-        for sid, (x, z, ex) in enumerate(((0,-13,0),(2.75,-13,5),(-3.7,-12.4,6)), start=6):
+        for sid, (x, z, ex) in enumerate(((7.5,0,0),(11,0,5),(-3.7,-12.4,6)), start=6):
             state = [x,0,z,0,1,ex]
             self.assertEqual(station_for(state,sid),sid)
             self.assertEqual(station_for(state),sid)

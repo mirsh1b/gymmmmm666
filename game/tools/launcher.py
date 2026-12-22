@@ -412,7 +412,7 @@ class Launcher:
                            fill="#f3f7fb", font=("Segoe UI", 25, "bold"))
         canvas.create_text(30, 78, text="Твой двор. Твоя история.", anchor="nw",
                            fill="#e1eaf3", font=("Segoe UI", 17, "bold"))
-        canvas.create_text(31, 115, text="ТРЕНИРУЙСЯ  ·  СТАНОВИСЬ СИЛЬНЕЕ  ·  ВЫХОДИ НА РИНГ",
+        canvas.create_text(31, 115, text="ТРЕНИРУЙСЯ  ·  СТАНОВИСЬ СИЛЬНЕЕ  ·  СТАВЬ РЕКОРДЫ",
                            anchor="nw", fill="#8fa5bb", font=("Segoe UI", 8, "bold"))
         canvas.create_rectangle(30, 151, 164, 154, fill="#3d91e7", outline="")
 

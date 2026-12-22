@@ -1,55 +1,12 @@
-name: District gang regression
+name: Retired sports-build legacy check (gangs)
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'game/gang_system.gd'
-      - 'game/gang_battle.gd'
-      - 'game/physique_volume_view.gd'
-      - 'game/game.gd'
-      - 'game/physique_studio.gd'
-      - 'game/district_events.gd'
-      - 'game/npc_crowd.gd'
-      - 'game/arena_director.gd'
-      - 'game/npc_dialogue.gd'
-      - 'game/online_client.gd'
-      - 'game/online/host.py'
-      - 'game/docs/GANGS.md'
-      - 'game/docs/ECONOMY.md'
-      - 'game/ONLINE.md'
-      - 'game/online/test_host.py'
-      - 'game/tools/online_client_test.gd'
-      - 'game/tools/gang_test.gd'
-      - '.github/workflows/gangs.yml'
   workflow_dispatch:
 permissions:
   contents: read
-defaults:
-  run:
-    working-directory: game
 jobs:
-  gangs:
+  verify_inactive_export:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Install Godot
-        run: |
-          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
-          unzip -q /tmp/godot.zip -d /tmp/godot
-          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
-          echo /tmp/godot >> "$GITHUB_PATH"
-      - name: Import and simulation regression
-        run: |
-          set -o pipefail
-          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
-          for script in gang_test npc_test arena_test online_client_test; do
-            timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/$script.gd 2>&1 | tee /tmp/$script.log
-            if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/$script.log; then exit 1; fi
-          done
-      - name: Validate server
-        run: |
-          python -m pip install -r online/requirements.txt
-          cd online
-          python -m unittest -v test_host test_arena
+      - name: Ensure retired fight sources remain excluded from exported builds
+        run: grep -F 'party_controller.gd' game/export_presets.cfg

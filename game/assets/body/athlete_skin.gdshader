@@ -68,7 +68,7 @@ uniform vec4 pants_color : source_color = vec4(0.1,0.1,0.1,1.0);
 // Neutral mesh has a jagged authored shorts boundary at y=0.969..1.003.
 // Skin and shorts share this material, so neither surface owns the seam.
 uniform float bottom_waist = 1.005;
-uniform float shorts_hem = 0.625;
+uniform float shorts_hem = 0.687;
 uniform float pants_hem = 0.085;
 uniform float bottom_half_width = 0.30;
 varying vec3 rest_point;
@@ -323,14 +323,35 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 		float quad_detail=muscle_owner.z*thigh.z*(quad*(0.0024*rectus_femoris+0.0026*vastus_medialis+0.0024*vastus_lateralis-0.0030*quad_separation)+ham*(0.0024*ham_lateral+0.0024*ham_medial-0.0026*contour_lobe(thigh.xy,vec2(-1.0,0.0),14.0)*region_bell(qt,0.50,0.31)));
 		float tibial=contour_lobe(shin.xy,vec2(0.96,0.16),9.0)*region_bell(ct,0.52,0.29);
 		float calf_detail=calf*muscle_owner.w*shin.z*(0.0025*gastro_medial+0.0023*gastro_lateral+0.0020*tibial+0.0018*soleus-0.0038*calf_separation-0.0020*region_bell(ct,0.63,0.27));
-		value+=clamp(chest_detail+back_detail+shoulder_detail+arm_detail+fore_detail+quad_detail+calf_detail,-0.006,0.007)*mature*definition;
+		// A trained local insertion can read even if the rest of the athlete
+		// is still a beginner. This is separate from the existing abdominal
+		// response: no new mark on the belly, no change to the fat envelope.
+		float upper_development=max(max(pec*chest,max(lat,trap)*back_gate),max(delt*cap,max(bi,tri)*muscle_owner.y*upper.z));
+		upper_development=max(upper_development,fore*muscle_owner.y*lower.z);
+		float upper_lines=clamp(chest_detail+back_detail+shoulder_detail+arm_detail+fore_detail,-0.0065,0.008);
+		// A developing bundle has a convex middle and recessed fascia on
+		// BOTH sides. The split follows its actual insertion, never a texture
+		// painted across the elbow, clavicle or insulated adipose layer.
+		float pec_fold=pec*chest*(0.0030*pec_sternal-0.0039*pec_edge-0.0025*axilla);
+		float dorsal=back_gate*(lat*(0.0052*teres_major-0.0034*back_division)+trap*(0.0050*rhomboid-0.0028*spine_groove));
+		float cap_seam=delt*cap*(0.0031*delt_side_head-0.0040*delt_split);
+		float distal_bi=region_bell(ut,0.70,0.108)*contour_lobe(upper.xy,vec2(0.82,0.56),10.0);
+		float triceps_tendon=region_bell(ut,0.61,0.09)*contour_lobe(upper.xy,vec2(-1.0,0.0),9.0);
+		float arm_insert=upper.z*muscle_owner.y*(bi*(0.0046*brachialis_belly-0.0026*distal_bi)+tri*(0.0036*tr2+0.0028*tr3-0.0049*triceps_tendon));
+		float fore_insert=fore*lower.z*muscle_owner.y*(0.0041*brachioradialis+0.0024*extensor_belly-0.0031*forearm_groove);
+		float local_gate=max(mature,upper_development)*definition;
+		value+=(1.72*upper_lines+pec_fold+dorsal+cap_seam+arm_insert+fore_insert)*local_gate;
+		value+=1.65*clamp(quad_detail+calf_detail,-0.006,0.007)*max(mature,max(quad*thigh.z,calf*shin.z))*definition;
 	}
-	return clamp(clamp(value*tone,-0.009,0.026)+core_sculpt_delta(source,growth,muscle_owner.x),-0.009,0.029);
+	float cover=1.0-smoothstep(10.0,26.0,body_fat);
+	float trained_core=smoothstep(0.55,0.96,core_definition.x)*cover;
+	float core=core_sculpt_delta(source,growth,muscle_owner.x)*(1.0+0.32*trained_core);
+	return clamp(clamp(value*tone,-0.012,0.035)+core,-0.013,0.040);
 }
 // Signed rest-space garment mask. The 30 cm lateral gate includes every
 // leg vertex but excludes hands (neutral hand x exceeds 0.51 m here).
 float bottom_distance(vec3 p) {
-	float hem = pants ? pants_hem : shorts_hem;
+	float hem = pants ? pants_hem : shorts_hem+0.010*smoothstep(0.120,0.185,abs(p.x));
 	return min(min(bottom_waist-p.y,p.y-hem),bottom_half_width-abs(p.x));
 }
 void vertex() {
@@ -503,6 +524,12 @@ void vertex() {
 		upper_limit=mix(upper_limit,0.014,extremity);
 		upper_limit=mix(upper_limit,0.023,back);
 		roundness=max(roundness,max(back,extremity));
+		// The fully sculpted lower-body mesh already carries the broad
+		// quad/hamstring/gastrocnemius heads. Apply only their fine relief to
+		// the exposed skin so the calf never becomes a second inflated shell.
+		float new_leg=clamp(muscle_owner.z+muscle_owner.w,0.0,1.0);
+		float leg_budget=mix(0.015,0.009,muscle_owner.w);
+		volume=mix(volume,leg_budget*tanh(volume/leg_budget),new_leg);
 		float bounded=clamp(volume+soft,-0.012,max_volume);
 		float rounded=upper_limit*tanh(max(volume+soft,0.0)/upper_limit);
 		bounded=mix(bounded,rounded,roundness*smoothstep(0.0,0.008,bounded));

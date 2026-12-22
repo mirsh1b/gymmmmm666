@@ -26,8 +26,6 @@ WORLD_SYNC = 14
 SAVE_SLOT_COUNT = 4
 WEATHER_TIME_HOURS = (12.0, 6.25, 12.0, 17.80, 23.0)
 WEATHER_SECONDS_PER_HOUR = 60.0
-ARENA_CENTERS = (44.5, 51.5)
-ARENA_LEASE = 12.0
 NPC_LEASE_SECONDS = 12.0
 NPC_CONGESTION_GRACE = 40.0
 NPC_ALIVE_WINDOW = 7.0
@@ -37,11 +35,11 @@ SNAPSHOT_BACKLOG_BYTES = 262_144
 SNAPSHOT_SEND_TIMEOUT = 1.5
 CONTROL_SEND_TIMEOUT = 15.0
 NPC_COUNT = 30
-STATION_CENTERS = ((0,0),(2.75,0),(-3.7,.6),(0,-8.5),(2.75,-8.5),(-3.7,-7.9),(0,-13),(2.75,-13),(-3.7,-12.4),(9.4,-7.5),(9.4,-11),(9.4,-14.5))
-STATION_TYPES = (0,5,6,0,5,6,0,5,6,22,22,22)
+STATION_CENTERS = ((0,0),(2.75,0),(-3.7,-16.2),(-5.5,0),(-9.7,0),(-3.7,-7.9),(7.5,0),(11,0),(-3.7,-12.4),(9.4,-7.5),(9.4,-11),(9.4,-14.5),(-9,6.6),(-5,8),(7.6,6.6),(11,7.5),(2.9,-15),(2.9,-9.6),(-15.8,3.5))
+STATION_TYPES = (0,5,6,0,5,6,0,5,6,22,22,22,0,5,0,5,23,24,28)
+EXERCISE_COUNT = 34
 ROLES = ("host", "guest")
 # Two authenticated game clients can field teams of up to five fighters each.
-PARTY_SIZES = {"1v2":(1,2),"2v2":(2,2),"2v3":(2,3),"3v3":(3,3),"3v4":(3,4),"4v4":(4,4),"4v5":(4,5),"5v5":(5,5)}
 MAX_SAVE_BYTES = 524_288
 SHA = re.compile(r"[a-f0-9]{40}")
 ASSET = re.compile(r"[A-Za-z0-9_.-]+")
@@ -201,29 +199,20 @@ def valid_save(data: object) -> bool:
             return False
     if "mastery" in data:
         a = data["mastery"]
-        if not isinstance(a, list) or len(a) not in (10, 17, 20, 22, 23) or not all(number(v, 0, 100) for v in a):
+        if not isinstance(a, list) or len(a) not in (10, 17, 20, 22, 23, EXERCISE_COUNT) or not all(number(v, 0, 100) for v in a):
             return False
     for field, limit, width in (("progress_history", 180, 39), ("record_history", 300, 5)):
         history = data.get(field, [])
         if not isinstance(history, list) or len(history) > limit or not all(isinstance(row, list) and (len(row) == width or field == "progress_history" and len(row) == width-1) and all(number(v, 0, 1e9) for v in row) for row in history):
             return False
-    league = data.get("fight_league", {})
-    if not isinstance(league, dict):
-        return False
-    def valid_skill(skill):
-        return isinstance(skill, list) and len(skill) == 3 and all(number(v, 0, 100) for v in skill)
-    if "skills" in league and not valid_skill(league["skills"]):
-        return False
-    if "rival_skills" in league and (not isinstance(league["rival_skills"], list) or len(league["rival_skills"]) != NPC_COUNT or not all(valid_skill(v) for v in league["rival_skills"])):
-        return False
     if "physique" in data and not valid_physique(data["physique"]):
         return False
     if "face_damage" in data and not valid_face_damage(data["face_damage"]):
         return False
     details = data.get("record_details", {})
-    if not isinstance(details, dict) or len(details) > 23:
+    if not isinstance(details, dict) or len(details) > EXERCISE_COUNT:
         return False
-    if not all(isinstance(k, str) and k.isdigit() and len(k) <= 2 and int(k) < 23 and isinstance(v, dict) and len(v) <= 11 and all(isinstance(field, str) and len(field) <= 20 and number(n, 0, 1e9) for field, n in v.items()) for k, v in details.items()):
+    if not all(isinstance(k, str) and k.isdigit() and len(k) <= 2 and int(k) < EXERCISE_COUNT and isinstance(v, dict) and len(v) <= 11 and all(isinstance(field, str) and len(field) <= 20 and number(n, 0, 1e9) for field, n in v.items()) for k, v in details.items()):
         return False
     records = data.get("records", {})
     return isinstance(records, dict) and len(records) <= 1500 and all(
@@ -245,7 +234,13 @@ def body_mass_from_growth(growth: object) -> float:
 PLATE_VALUES = (1.25, 2.5, 5, 10, 15, 20, 25, 30, 35, 40, 50)
 
 
-def clean_plates(value: object, weight: float) -> list | None:
+def clean_plates(value: object, weight: float, exercise: int = 6) -> list | None:
+    if exercise == 23:
+        if not isinstance(value, list) or len(value) > 4 or not all(type(v) in (int,float) and v in (1.25,2.5,5,10,15) for v in value):
+            return None
+        return value if 8 + 2 * sum(value) == weight and weight <= 68 else None
+    if exercise != 6:
+        return None
     if not isinstance(value, list) or len(value) > 5:
         return None
     if not all(type(v) in (int, float) and v in PLATE_VALUES for v in value):
@@ -258,8 +253,11 @@ def clean_state(s: object) -> list | None:
     # growth,hairstyle,airborne,walk_speed,reps,hold_time
     if not isinstance(s, list) or len(s) != 19:
         return None
-    bounds = {0: (-38, 38), 1: (-3, 5), 2: (-32, 60), 3: (-20, 20),
-              4: (0, 1), 5: (0, 22), 6: (0, 1), 7: (0, 1),
+    # High pulls on the bar/pair of rings have extra measured travel. Other
+    # poses retain their established 0..1 normalized range.
+    max_height = 1.4 if s[4] == 1 and s[5] in (0, 28, 29) else 1
+    bounds = {0: (-38, 38), 1: (-3, 5), 2: (-32, 36), 3: (-20, 20),
+              4: (0, 1), 5: (0, EXERCISE_COUNT-1), 6: (0, max_height), 7: (0, 1),
               8: (0, 1), 9: (0, 300), 10: (0, 2), 11: (0, 1),
               12: (0, 1), 14: (0, 100), 15: (-1, 1), 16: (0, 4),
               17: (0, 100000), 18: (0, 100000)}
@@ -294,7 +292,7 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
             if key in p and not number(p[key], 0, 100 if key == "power_fatigue" else 48 if key.startswith("recent") else 1e9):
                 return False
         mastery = p.get("mastery")
-        if mastery is not None and (not isinstance(mastery, list) or len(mastery) not in (17, 20, 22, 23) or not all(number(v, 0, 100) for v in mastery)):
+        if mastery is not None and (not isinstance(mastery, list) or len(mastery) not in (17, 20, 22, 23, EXERCISE_COUNT) or not all(number(v, 0, 100) for v in mastery)):
             return False
         relations=p.get("relations",{})
         if not isinstance(relations,dict) or not set(relations).issubset({"solo","host","guest"}):
@@ -308,18 +306,6 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
             return False
         if "face_damage" in p and not valid_face_damage(p["face_damage"]):
             return False
-        for key,lo,hi in (("arena_elo",100,3000),("arena_ranked_wins",0,100000),("arena_ranked_losses",0,100000)):
-            if key in p and (not number(p[key],lo,hi) or int(p[key])!=p[key]):
-                return False
-        arena_skill=p.get("arena_skill",[0,0,0])
-        if not isinstance(arena_skill,list) or len(arena_skill)!=3 or not all(number(v,0,100) for v in arena_skill):
-            return False
-        arena_relations=p.get("arena_relations",{})
-        if not isinstance(arena_relations,dict) or len(arena_relations)>NPC_COUNT:
-            return False
-        for k,v in arena_relations.items():
-            if k not in {str(i) for i in range(NPC_COUNT)} or not isinstance(v,dict) or not set(v).issubset({"wins","losses","draws","respect","rivalry","arguments","grudge","last_dispute"}) or not all(number(n,0,100 if field in ("respect","rivalry","grudge") else 4 if field=="last_dispute" else 100000) for field,n in v.items()):
-                return False
         neighbors=p.get("neighbors",{})
         if not isinstance(neighbors,dict) or len(neighbors)>NPC_COUNT or any(k not in {str(i) for i in range(NPC_COUNT)} or not number(v,0,10000) or int(v)!=v for k,v in neighbors.items()):
             return False
@@ -342,7 +328,7 @@ def station_for(state: list, requested: object = None) -> int:
     if state[4] != 1:
         return -1
     ex = int(state[5])
-    kind = 0 if ex in (0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21) else ex if ex in (5,6,22) else -1
+    kind = 0 if ex in (0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21) else ex if ex in (5,6,22,23) else 24 if 24 <= ex <= 27 else 28 if 28 <= ex <= 33 else -1
     if kind < 0:
         return -1
     if number(requested, 0, len(STATION_TYPES)-1) and int(requested) == requested:
@@ -395,7 +381,7 @@ def clean_public_profile(value: object) -> dict | None:
             return None
         result[key]=int(number_value) if key=="deaths" else float(number_value)
     mastery=value.get("mastery")
-    if not isinstance(mastery,list) or len(mastery) not in (17,20,22,23) or not all(number(v,0,100) for v in mastery):
+    if not isinstance(mastery,list) or len(mastery) not in (17,20,22,23,EXERCISE_COUNT) or not all(number(v,0,100) for v in mastery):
         return None
     result["mastery"]=[float(v) for v in mastery]
     return result
@@ -413,124 +399,6 @@ def clean_motion(value: object) -> dict:
             result["profile"]=profile
     return result
 
-def valid_gang(g):
-    base={"control","members","leaders","next","serial","kind","left","zone","ids","scores","line","request","request_team"}
-    treasury={"treasury","treasury_ledger","treasury_bonus","treasury_support","treasury_revision","treasury_processed"}
-    if not isinstance(g,dict) or set(g) not in (base,base|treasury):
-        return False
-    if not isinstance(g["control"],list) or len(g["control"])!=3 or not all(number(v,-100,100) for v in g["control"]):
-        return False
-    members=g["members"]
-    if not isinstance(members,dict) or not set(members)<= {"solo","host","guest"}:
-        return False
-    for m in members.values():
-        if not isinstance(m,dict) or set(m)!={"team","rep","sessions","wins"} or not number(m["team"],0,1) or int(m["team"])!=m["team"] or not number(m["rep"],0,100) or not all(number(m[k],0,100000) and int(m[k])==m[k] for k in ("sessions","wins")):
-            return False
-    leaders=g["leaders"]
-    if not isinstance(leaders,list) or len(leaders)!=2 or any(not isinstance(r,str) or (r and (r not in members or members[r]["team"]!=i)) for i,r in enumerate(leaders)):
-        return False
-    if g["kind"] not in ("","training","contest","gather","battle") or g["request"] not in ("","training","contest") or not number(g["next"],0,600) or not number(g["left"],0,600) or not number(g["serial"],0,1e9) or not number(g["zone"],0,2) or int(g["zone"])!=g["zone"] or not number(g["request_team"],-1,1) or int(g["request_team"])!=g["request_team"] or not isinstance(g["line"],str) or len(g["line"])>220:
-        return False
-    ids,scores=g["ids"],g["scores"]
-    if not isinstance(ids,list) or not isinstance(scores,list) or len(ids)>10 or len(scores)>2 or not all(number(i,0,NPC_COUNT-1) and int(i)==i for i in ids) or len(set(ids))!=len(ids) or not all(number(v,-1,1) and int(v)==v for v in scores):
-        return False
-    if g["kind"] in ("gather","battle"):
-        if len(ids)!=10 or scores: return False
-    elif g["kind"]=="contest":
-        if len(ids)!=4 or len(scores)!=2: return False
-    elif ids or scores:
-        return False
-    if set(g)==base|treasury:
-        if not isinstance(g["treasury"],list) or len(g["treasury"])!=2 or not all(type(v) is int and 0<=v<=1_000_000 for v in g["treasury"]):
-            return False
-        if not isinstance(g["treasury_bonus"],list) or len(g["treasury_bonus"])!=3 or not all(number(v,-20,20) for v in g["treasury_bonus"]):
-            return False
-        if not isinstance(g["treasury_support"],list) or len(g["treasury_support"])!=2 or not all(type(v) is bool for v in g["treasury_support"]):
-            return False
-        if not number(g["treasury_revision"],0,1e9) or int(g["treasury_revision"])!=g["treasury_revision"]:
-            return False
-        processed=g["treasury_processed"]
-        if not isinstance(processed,list) or len(processed)>128 or not all(isinstance(v,str) and 1<=len(v)<=96 for v in processed):
-            return False
-        ledger=g["treasury_ledger"]
-        if not isinstance(ledger,list) or len(ledger)>24:
-            return False
-        for row in ledger:
-            if (not isinstance(row,dict) or set(row)!={"id","team","amount","kind","reason","actor","balance","at"}
-                    or not isinstance(row["id"],str) or not 1<=len(row["id"])<=96
-                    or type(row["team"]) is not int or row["team"] not in (0,1)
-                    or type(row["amount"]) is not int or not -1_000_000<=row["amount"]<=1_000_000
-                    or row["kind"] not in ("event_training","event_contest","support_purchase")
-                    or not isinstance(row["reason"],str) or len(row["reason"])>80
-                    or row["actor"] not in ("solo","host","guest","system")
-                    or type(row["balance"]) is not int or not 0<=row["balance"]<=1_000_000
-                    or type(row["at"]) is not int or row["at"]<0):
-                return False
-    return True
-
-
-def fresh_gang_treasury() -> dict:
-    return {"revision":0,"balances":[0,0],"influence_bonus":[0.0,0.0,0.0],
-            "pending_support":[False,False],"ledger":[],"processed_events":[],
-            "receipts":{},"pending_event":{}}
-
-
-def valid_gang_treasury(value: object) -> bool:
-    required={"revision","balances","influence_bonus","pending_support","ledger","processed_events","receipts","pending_event"}
-    if not isinstance(value,dict) or set(value)!=required:
-        return False
-    if type(value["revision"]) is not int or not 0<=value["revision"]<=1_000_000_000:
-        return False
-    balances=value["balances"]
-    if not isinstance(balances,list) or len(balances)!=2 or not all(type(v) is int and 0<=v<=1_000_000 for v in balances):
-        return False
-    bonus=value["influence_bonus"]
-    if not isinstance(bonus,list) or len(bonus)!=3 or not all(number(v,-20,20) for v in bonus):
-        return False
-    support=value["pending_support"]
-    if not isinstance(support,list) or len(support)!=2 or not all(type(v) is bool for v in support):
-        return False
-    ledger=value["ledger"]
-    if not isinstance(ledger,list) or len(ledger)>64:
-        return False
-    for row in ledger:
-        if (not isinstance(row,dict) or set(row)!={"id","team","amount","kind","reason","actor","balance","at"}
-                or not isinstance(row["id"],str) or not 1<=len(row["id"])<=96
-                or type(row["team"]) is not int or row["team"] not in (0,1)
-                or type(row["amount"]) is not int or not -1_000_000<=row["amount"]<=1_000_000
-                or row["kind"] not in ("event_training","event_contest","support_purchase")
-                or not isinstance(row["reason"],str) or len(row["reason"])>80
-                or row["actor"] not in ("solo","host","guest","system")
-                or type(row["balance"]) is not int or not 0<=row["balance"]<=1_000_000
-                or type(row["at"]) is not int or row["at"]<0):
-            return False
-    processed=value["processed_events"]
-    if not isinstance(processed,list) or len(processed)>256 or not all(isinstance(v,str) and 1<=len(v)<=96 for v in processed) or len(set(processed))!=len(processed):
-        return False
-    receipts=value["receipts"]
-    if not isinstance(receipts,dict) or len(receipts)>128:
-        return False
-    for key,row in receipts.items():
-        if (not isinstance(key,str) or not re.fullmatch(r"[a-f0-9]{32}",key)
-                or not isinstance(row,dict) or set(row)!={"role","action","ok","message"}
-                or row["role"] not in ROLES or row["action"]!="support"
-                or type(row["ok"]) is not bool or not isinstance(row["message"],str) or len(row["message"])>180):
-            return False
-    pending=value["pending_event"]
-    if not isinstance(pending,dict):
-        return False
-    if pending:
-        if (set(pending)!={"id","kind","team","started","started_at","zone"}
-                or not isinstance(pending["id"],str) or not 1<=len(pending["id"])<=96
-                or pending["kind"] not in ("training","contest")
-                or type(pending["team"]) is not int or pending["team"] not in (0,1)
-                or type(pending["started"]) is not bool
-                or type(pending["started_at"]) is not int or pending["started_at"]<0
-                or type(pending["zone"]) is not int or pending["zone"] not in (0,1,2)):
-            return False
-    return True
-
-
 def valid_checkpoint(value: object, legacy: bool = False) -> bool:
     # Full simulation checkpoint: path, timers, earned work and current set.
     # Only accept finite JSON and the expected vector/phase structure.
@@ -540,6 +408,8 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         return isinstance(v,list) and len(v)==3 and all(number(n,-100,100) for n in v)
     for a in value:
         if not isinstance(a,dict) or len(a)>100:
+            return False
+        if any(key.startswith(("arena_", "gang_")) for key in a):
             return False
         if a.get("phase") not in ("rest","walk","mount","train","exit","failed","fall","social","social_walk","away"):
             return False
@@ -568,7 +438,7 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
                 return False
         if "collision_heavy" in a and type(a["collision_heavy"]) is not bool:
             return False
-        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","shadowbox","coach","spectate","lookaround","chat_wait","greet","breathe","arena_prepare","arena_watch","argument","player_chat"):
+        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","coach","spectate","lookaround","chat_wait","greet","breathe","player_chat"):
             return False
         if a.get("talk_role","") not in ("","solo","host","guest"):
             return False
@@ -577,18 +447,11 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
                 return False
         if "speech" in a and (not isinstance(a["speech"],str) or len(a["speech"])>180):
             return False
+        if "population_target" in a and (not number(a["population_target"],1,NPC_COUNT) or a["population_target"]!=int(a["population_target"])):
+            return False
+        if "population_absent" in a and (type(a["population_absent"]) is not bool or (a["population_absent"] and (a.get("away") is not True or a.get("phase")!="away" or a.get("station")!=-1))):
+            return False
         if "away" in a and type(a["away"]) is not bool:
-            return False
-        if "conflict_cooldown" in a and not number(a["conflict_cooldown"],0,300):
-            return False
-        if "arena_cooldown" in a and not number(a["arena_cooldown"],0,300):
-            return False
-        for key,lo,hi in (("arena_ring",-1,1),("arena_seat",-1,9),("arena_pulse",-1,1e9),("arena_emote_left",0,3)):
-            if key in a and not number(a[key],lo,hi):
-                return False
-        if "arena_fighting" in a and type(a["arena_fighting"]) is not bool:
-            return False
-        if a.get("arena_emote","") not in ("","surprise","clap","cheer","raise","tense"):
             return False
         life=a.get("life",{})
         if not isinstance(life,dict) or len(life)>16:
@@ -598,25 +461,11 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
                 return False
         if life.get("look_role","") not in ("","solo","host","guest") or not isinstance(life.get("last_kind",""),str) or len(life.get("last_kind",""))>32:
             return False
-        gang=a.get("gang_state")
-        if gang is not None and not valid_gang(gang):
-            return False
-        frame=a.get("gang_frame")
-        if frame is not None:
-            if gang is None or gang["kind"]!="battle" or not isinstance(frame,list) or len(frame)!=10:
-                return False
-            for f,id in zip(frame,gang["ids"]):
-                if not isinstance(f,list) or len(f)!=12 or f[0]!=id or not number(f[1],-38,38) or not number(f[2],40,56) or not number(f[3],-3.15,3.15) or not number(f[4],0,1):
-                    return False
-                if not isinstance(f[5],list) or len(f[5]) not in (30,54,63) or not all(number(v,-4,4) for v in f[5]) or not isinstance(f[6],list) or len(f[6])!=6 or not all(number(v,0,1.6) for v in f[6]) or not number(f[7],0,20) or type(f[8]) is not list or clean_outfit(f[8])!=f[8] or not valid_face_damage(f[9]) or not valid_height(f[10]) or not valid_physique_packet(f[11]):
-                    return False
-        if "gang_fighting" in a and type(a["gang_fighting"]) is not bool:
-            return False
         event=a.get("district_event")
         if event is not None:
             if not isinstance(event,dict) or set(event)!={"serial","kind","stage","left","ids","scores","line"}:
                 return False
-            if event["kind"] not in ("","cup","strong","rivalry","shared","record","district") or event["stage"] not in ("idle","sets","arena","invite","result","cup"):
+            if event["kind"] not in ("","strong","shared","record","district") or event["stage"] not in ("idle","sets","invite","result"):
                 return False
             if not number(event["serial"],0,1e9) or not number(event["left"],0,600) or not isinstance(event["line"],str) or len(event["line"])>220:
                 return False
@@ -626,8 +475,6 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
             if not isinstance(scores,list) or len(scores)>4 or not all(number(s,-1,1000) for s in scores):
                 return False
             if event["stage"]=="sets" and (not ids or len(scores)!=len(ids)):
-                return False
-            if event["stage"]=="cup" and (event["kind"]!="cup" or len(ids)!=4 or len(scores)!=3 or any(s!=-1 and s not in ids for s in scores)):
                 return False
         duel=a.get("duel_state",{})
         if not isinstance(duel,dict) or len(json.dumps(duel))>2000:
@@ -645,6 +492,7 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
 
 
 class World:
+
     def __init__(self, data: Path, builds: Path, native_revision: str = ""):
         if native_revision and not SHA.fullmatch(native_revision):
             raise ValueError("Native version must be the exact 40-character build SHA")
@@ -653,8 +501,6 @@ class World:
         self.builds = builds
         self.data.mkdir(parents=True, exist_ok=True)
         self.builds.mkdir(parents=True, exist_ok=True)
-        self.gang_treasury_path = data / "gang_treasury.json"
-        self.gang_treasury = self.load_gang_treasury()
         key_path = data / "keys.json"
         if not key_path.exists():
             atomic_json(key_path, {role: secrets.token_urlsafe(24) for role in ROLES})
@@ -679,13 +525,6 @@ class World:
         self.outfits: dict[str, list] = {}
         self.player_plates: dict[str, list] = {}
         self.npc_members: set[str] = set()
-        self.arena_slots: list[dict] = [{}, {}]
-        self.arena_revision = 0
-        self.party = {"leader":"","members":[],"invite":"","ready":[],"mode":"2v2"}
-        self.party_revision = 0
-        self.party_invite_until = 0.0
-        self.party_input_marks = {}
-        self.party_input_times = {}
         self.player_revision = {role: 0 for role in ROLES}
         self.record_board_revision = 0
         self.rack_revision = 0
@@ -716,6 +555,12 @@ class World:
         except (OSError, ValueError):
             damaged_snapshots.append(world_path)
             saved_world = {}
+        # An independent play clock; changing the time-of-day lighting never advances tournaments.
+        self.meet_stamp = time.monotonic()
+        old_clock = saved_world.get("meet_clock",0) if isinstance(saved_world,dict) else 0
+        self.meet_seconds = float(old_clock) if number(old_clock,0,1.1e11) else 0.0
+        old_key = saved_world.get("meet_key",0) if isinstance(saved_world,dict) else 0
+        self.meet_key = int(old_key) if type(old_key) is int and 0<old_key<1e15 else int(time.time()*1000)
         self.weather = int(saved_world.get("weather", 0)) if isinstance(saved_world,dict) and number(saved_world.get("weather",0),0,2) else 0
         saved_time = saved_world.get("weather_time_mode", 0) if isinstance(saved_world, dict) else 0
         saved_hour = saved_world.get("weather_hour", 12.0) if isinstance(saved_world, dict) else 12.0
@@ -735,7 +580,6 @@ class World:
                 self.npc_checkpoint = saved_world["checkpoint"]
                 self.npc_stations = sorted({int(a["station"]) for a in self.npc_checkpoint
                                             if a["station"] >= 0 and a["phase"] in ("mount","train","exit","failed","fall")})
-        self.strip_gang_treasury(self.npc_checkpoint)
         if damaged_snapshots:
             if not valid_npcs(self.npc_profiles, True):
                 raise ValueError("NPC world snapshots are corrupt; restore server data before continuing.")
@@ -905,7 +749,7 @@ class World:
                         await asyncio.sleep(.025)
                         continue
                 # A player pose is small and should not sit behind the world checkpoint.
-                key = min(pending, key=lambda k: 0 if k.startswith("state:") else 1 if k.startswith("arena_state:") else 2)
+                key = min(pending, key=lambda k: 0 if k.startswith("state:") else 1)
                 payload = pending.pop(key)
                 await self.deliver(role, ws, payload, True)
                 await asyncio.sleep(0)
@@ -959,537 +803,6 @@ class World:
             "entries": self.record_board_entries(role),
         })
 
-    def arena_packet(self) -> dict:
-        return {"type":"arena_state","revision":self.arena_revision,"slots":[{k:v for k,v in s.items() if k not in ("seen","input_marks")} for s in self.arena_slots]}
-
-    def prune_party_inputs(self) -> None:
-        tokens={s["token"] for s in self.arena_slots if s and s["kind"]=="party"}
-        self.party_input_marks={k:v for k,v in self.party_input_marks.items() if k[0] in tokens}
-        self.party_input_times={k:v for k,v in self.party_input_times.items() if k[0] in tokens}
-
-    def arena_expire(self, now: float) -> bool:
-        changed=False
-        for i,s in enumerate(self.arena_slots):
-            if s and (now-s["seen"]>ARENA_LEASE or s["owner"] not in self.npc_members or (s["kind"]=="party" and any(r not in self.npc_members or r not in self.states for r in s["members"]))):
-                self.arena_slots[i]={}
-                changed=True
-        if changed:
-            self.arena_revision += 1
-            self.prune_party_inputs()
-        return changed
-
-    def arena_claim(self, role: str, kind: object, ids: object, now: float, mode: object = "practice") -> int:
-        self.arena_expire(now)
-        if role not in self.npc_members or kind not in ("player","npc","cup") or not isinstance(ids,list) or len(ids)!=(1 if kind=="player" else 2) or not all(type(v) is int and 0<=v<NPC_COUNT for v in ids) or len(set(ids))!=len(ids):
-            return -1
-        if kind=="npc" and role!=self.npc_owner:
-            return -1
-        if len(self.npc_checkpoint)==NPC_COUNT:
-            gang=self.npc_checkpoint[0].get("gang_state",{})
-            reserved=gang.get("ids",[]) if gang.get("kind") in ("gather","battle") else []
-            if any(self.npc_checkpoint[id].get("talk_role","") or self.npc_checkpoint[id].get("gang_fighting",False) or id in reserved for id in ids):
-                return -1
-        if any(s and (set(ids).intersection(s["ids"]) or (kind=="player" and (s["kind"]=="player" and s["owner"]==role or s["kind"]=="party" and role in s["members"]))) for s in self.arena_slots):
-            return -1
-        for i,s in enumerate(self.arena_slots):
-            if not s:
-                self.arena_slots[i]={"owner":role,"kind":kind,"mode":"ranked" if kind=="npc" and mode=="ranked" else "practice","ids":ids.copy(),"token":secrets.token_hex(8),"frame":[],"event":0,"pulse":0,"impact":[],"seen":now}
-                self.arena_revision += 1
-                return i
-        return -1
-
-    def arena_frame(self,role: str,data: dict,now: float) -> bool:
-        i=data.get("slot")
-        if type(i) is not int or not 0<=i<2:
-            return False
-        s=self.arena_slots[i]
-        if not s or s["owner"]!=role or data.get("token")!=s["token"] or now-s["seen"]>ARENA_LEASE:
-            return False
-        if s["kind"]=="npc" and role!=self.npc_owner:
-            return False
-        frame=data.get("frame")
-        event=data.get("event",0)
-        expected=s["participants"] if s["kind"]=="party" else ([-1]+s["ids"] if s["kind"]=="player" else s["ids"])
-        if type(event) is not int or not 0<=event<=3 or not isinstance(frame,list) or len(frame)!=len(expected):
-            return False
-        impact=data.get("impact",[])
-        if not isinstance(impact,list) or (impact and len(impact)!=10):
-            return False
-        if impact:
-            if event==0 or not number(impact[0],-3,3) or not number(impact[1],0,2.8) or not number(impact[2],ARENA_CENTERS[i]-3.2,ARENA_CENTERS[i]+3.2):
-                return False
-            if not all(number(impact[j],-1,1) for j in (3,4,5)):
-                return False
-            if any(type(impact[j]) is not int or impact[j] not in (0,1) for j in (6,7,8)) or type(impact[9]) is not int or not 0<=impact[9]<=4:
-                return False
-            normal_sq=sum(float(impact[j])*float(impact[j]) for j in (3,4,5))
-            if not 0.20<=normal_sq<=1.80:
-                return False
-        if s["kind"]=="party":
-            seq=data.get("seq")
-            result=data.get("winner",-2)
-            status=data.get("status",[])
-            elapsed=data.get("elapsed",0.0)
-            if not number(elapsed,s.get("elapsed",0.0),95.0):
-                return False
-            if s.get("seq",-1)>=0 and now-s["seen"]<0.025:
-                return False
-            if not isinstance(status,list) or len(status)!=len(expected):
-                return False
-            for fighter_index,entry in enumerate(status):
-                if not isinstance(entry,list) or len(entry)!=3 or not number(entry[0],0,1) or type(entry[1]) is not int or not -1<=entry[1]<len(expected) or type(entry[2]) is not int or not 0<=entry[2]<=8:
-                    return False
-                if entry[1]>=0 and (fighter_index<s["split"])==(entry[1]<s["split"]):
-                    return False
-            if type(seq) is not int or not s.get("seq",-1)<seq<=2147483647 or type(result) is not int or result not in (-2,-1,0,1) or (s.get("winner",-2)!=-2 and result!=s["winner"]):
-                return False
-        for f,id in zip(frame,expected):
-            if not isinstance(f,list) or len(f) not in (9,10,11,12) or (len(f)>=10 and not valid_face_damage(f[9])) or (len(f)>=11 and not valid_height(f[10])) or (len(f)==12 and not valid_physique_packet(f[11])) or type(f[0]) is not int or f[0]!=id or not number(f[1],-3,3) or not number(f[2],ARENA_CENTERS[i]-3,ARENA_CENTERS[i]+3) or not number(f[3],-3.15,3.15) or not number(f[4],0,1):
-                return False
-            if not isinstance(f[5],list) or len(f[5]) not in (30,54,63) or not all(number(v,-4,4) for v in f[5]) or not isinstance(f[6],list) or len(f[6])!=6 or not all(number(v,0,1.6) for v in f[6]) or not number(f[7],0,20) or type(f[8]) is not list or clean_outfit(f[8])!=f[8]:
-                return False
-        s["frame"]=frame
-        s["impact"]=impact.copy()
-        s["seen"]=now
-        if s["kind"]=="party":
-            s["seq"]=seq
-            s["winner"]=result
-            s["status"]=status
-            s["elapsed"]=elapsed
-        self.arena_revision += 1
-        if event:
-            s["event"]=event
-            s["pulse"]+=1
-        return True
-
-    def arena_release(self,role: str,slot: object,token: object) -> bool:
-        if type(slot) is not int or not 0<=slot<2:
-            return False
-        s=self.arena_slots[slot]
-        if not s or s["owner"]!=role or s["token"]!=token:
-            return False
-        self.arena_slots[slot]={}
-        self.arena_revision += 1
-        self.prune_party_inputs()
-        return True
-
-    def party_packet(self) -> dict:
-        return {"type":"party_state","revision":self.party_revision,**self.party}
-
-    def party_match(self, role: str):
-        return next((s for s in self.arena_slots if s and s["kind"]=="party" and role in s["members"]), None)
-
-    def party_available(self, role: str) -> bool:
-        state=self.states.get(role)
-        motion=self.player_motion.get(role,{})
-        return (role in self.npc_members and state is not None and not state[4]
-                and motion.get("fall",-1)<0 and motion.get("slip",-1)<0
-                and state[15] < 0 and not any(s and (
-                    s["kind"]=="player" and s["owner"]==role or
-                    s["kind"]=="party" and role in s["members"]) for s in self.arena_slots))
-
-    def party_command(self,role: str,data: dict,now: float) -> tuple[bool,str]:
-        action=data.get("action")
-        p=self.party
-        if role not in self.npc_members:
-            return False,"Сначала войди во двор."
-        if action=="cancel_bout":
-            match=self.party_match(role)
-            if not match or data.get("token")!=match["token"]:
-                return False,"Бой уже завершён."
-            for i,s in enumerate(self.arena_slots):
-                if s is match:
-                    self.arena_slots[i]={}
-                    self.arena_revision+=1
-                    break
-            p["ready"]=[]
-        elif action=="leave":
-            if role in p["members"] or role==p["invite"]:
-                for i,s in enumerate(self.arena_slots):
-                    if s and s["kind"]=="party" and role in s["members"]:
-                        self.arena_slots[i]={}
-                        self.arena_revision+=1
-                self.party={"leader":"","members":[],"invite":"","ready":[],"mode":"2v2"}
-            elif self.party_match(role):
-                for i,s in enumerate(self.arena_slots):
-                    if s and s["kind"]=="party" and role in s["members"]:
-                        self.arena_slots[i]={}
-                        self.arena_revision+=1
-            else:
-                return False,"Нет активной группы."
-        elif action=="invite":
-            other=next((r for r in ROLES if r!=role),"")
-            if p["members"] or not self.party_available(role) or not self.party_available(other):
-                return False,"Друг недоступен или группа уже создана."
-            self.party={"leader":role,"members":[role],"invite":other,"ready":[],"mode":"2v2"}
-            self.party_invite_until=now+30.0
-        elif action=="accept":
-            if p["invite"]!=role or now>self.party_invite_until or not self.party_available(role) or not self.party_available(p["leader"]):
-                return False,"Приглашение истекло или игрок занят."
-            p["members"].append(role)
-            p["invite"]=""
-            p["ready"]=[]
-        elif action=="decline":
-            if p["invite"]!=role:
-                return False,"Нет приглашения."
-            self.party={"leader":"","members":[],"invite":"","ready":[],"mode":"2v2"}
-        elif action=="mode":
-            mode=data.get("mode")
-            if p["leader"]!=role or mode not in PARTY_SIZES or mode=="1v2" or self.party_match(role):
-                return False,"Только лидер выбирает режим группы."
-            p["mode"]=mode
-            p["ready"]=[]
-        elif action=="ready":
-            value=data.get("value")
-            if role not in p["members"] or len(p["members"])!=2 or type(value) is not bool or not self.party_available(role):
-                return False,"Игрок не готов к бою."
-            if value and role not in p["ready"]:
-                p["ready"].append(role)
-            elif not value and role in p["ready"]:
-                p["ready"].remove(role)
-        elif action=="start":
-            mode=data.get("mode")
-            sizes=PARTY_SIZES
-            if not isinstance(mode,str) or mode not in sizes or not self.party_available(role) or p["invite"]==role:
-                return False,"Режим недоступен."
-            members=[role]
-            if role in p["members"]:
-                if p["leader"]!=role or len(p["members"])!=2 or set(p["ready"])!=set(p["members"]) or mode!=p["mode"]:
-                    return False,"Оба игрока должны подтвердить готовность."
-                members=p["members"].copy()
-            west,east=sizes[mode]
-            if len(members)>west or any(not self.party_available(r) for r in members):
-                return False,"Участник занят."
-            ids=data.get("ids")
-            count=west+east-len(members)
-            if not isinstance(ids,list) or len(ids)!=count or not all(type(v) is int and 0<=v<NPC_COUNT for v in ids) or len(set(ids))!=count:
-                return False,"Неверный состав команды."
-            if len(self.npc_profiles)!=NPC_COUNT:
-                return False,"Ждём загрузку NPC."
-            if any(s and set(ids).intersection(s["ids"]) for s in self.arena_slots):
-                return False,"NPC уже занят."
-            if len(self.npc_checkpoint)==NPC_COUNT:
-                gang=self.npc_checkpoint[0].get("gang_state",{})
-                reserved=list(gang.get("ids",[])) if gang.get("kind") in ("gather","battle") else []
-                district=self.npc_checkpoint[0].get("district_event",{})
-                if isinstance(district,dict) and district.get("stage") in ("sets","arena","cup") and isinstance(district.get("ids"),list):
-                    reserved.extend(district["ids"])
-                duel=self.npc_checkpoint[0].get("duel_state",{})
-                if isinstance(duel,dict) and duel.get("phase") in ("ready","player"):
-                    reserved.append(duel.get("id",-1))
-                for i in ids:
-                    a=self.npc_checkpoint[i]
-                    if i in reserved or a.get("talk_role") or a.get("away") or a.get("gang_fighting") or a.get("arena_fighting") or a.get("challenge") or a.get("station",-1)>=0 or a.get("phase") not in ("rest","social","social_walk") or a.get("social_kind") in ("chat","chat_wait","argument","arena_prepare","invite") or a.get("arena_ring",-1)>=0:
-                        return False,"NPC уже занят. Повтори вызов."
-            slot=next((i for i,s in enumerate(self.arena_slots) if not s),-1)
-            if slot<0:
-                return False,"Оба ринга заняты."
-            participants=[-1 if r=="host" else -2 for r in members]+ids
-            # Copy appearance from the last accepted world snapshot; no
-            # arbitrary stats or damage values are accepted from input peers.
-            profiles={}
-            for r in members:
-                snap=self.states[r]
-                motion=self.player_motion.get(r,{})
-                profiles[r]={"growth":snap[13],"hair":snap[14],"outfit":self.outfits.get(r,[0,0,0,0]),"height_cm":motion.get("height_cm",178),"physique":motion.get("physique",[]),"face_damage":motion.get("face_damage",[])}
-            self.arena_slots[slot]={"owner":role,"kind":"party","mode":mode,"ids":ids.copy(),"members":members,"participants":participants,"split":west,"profiles":profiles,"token":secrets.token_hex(8),"frame":[],"event":0,"pulse":0,"impact":[],"seen":now,"seq":-1,"winner":-2}
-            self.arena_revision+=1
-            self.prune_party_inputs()
-            p["ready"]=[]
-        else:
-            return False,"Неизвестная команда."
-        self.prune_party_inputs()
-        self.party_revision+=1
-        return True,""
-
-    def party_input(self,role: str,data: dict,now: float) -> dict | None:
-        match=self.party_match(role)
-        if not match or data.get("token")!=match["token"] or match["winner"]!=-2:
-            return None
-        seq=data.get("seq")
-        move=data.get("move")
-        action=data.get("attack",0)
-        guard=data.get("guard",False)
-        target=data.get("target",0)
-        if (type(seq) is not int or not self.party_input_marks.get((match["token"],role),-1)<seq<=2147483647
-                or not isinstance(move,list) or len(move)!=2 or not all(number(v,-1,1) for v in move)
-                or type(action) is not int or action not in (0,1,2,3) or type(guard) is not bool
-                or type(target) is not int or not 0<=target<=5):
-            return None
-        key=(match["token"],role)
-        if now-self.party_input_times.get(key,-1e9)<0.025:
-            return None
-        self.party_input_marks[key]=seq
-        self.party_input_times[key]=now
-        return {"type":"party_input","token":match["token"],"role":role,"seq":seq,"move":move,"attack":action,"guard":guard,"target":target}
-
-    def party_disconnect(self,role: str) -> bool:
-        p=self.party
-        if role not in p["members"] and role!=p["invite"]:
-            return False
-        self.party={"leader":"","members":[],"invite":"","ready":[],"mode":"2v2"}
-        self.party_revision+=1
-        return True
-
-    def load_gang_treasury(self) -> dict:
-        path=self.gang_treasury_path
-        candidates=[]
-        damaged=[]
-        for candidate in (path,path.with_suffix(path.suffix+".bak")):
-            if not candidate.exists():
-                continue
-            try:
-                value=load_json(candidate,None)
-            except (OSError,ValueError):
-                value=None
-            if valid_gang_treasury(value):
-                candidates.append(value)
-            else:
-                damaged.append(candidate)
-        if candidates:
-            selected=max(candidates,key=lambda item:item["revision"])
-            if damaged:
-                print("Recovered gang treasury from verified backup.",flush=True)
-            return selected
-        if damaged:
-            raise RuntimeError("Gang treasury data is corrupt; restore gang_treasury.json or its backup.")
-        return fresh_gang_treasury()
-
-    def save_gang_treasury(self) -> None:
-        path=self.gang_treasury_path
-        if path.exists():
-            try:
-                previous=load_json(path,None)
-            except (OSError,ValueError):
-                previous=None
-            if valid_gang_treasury(previous):
-                atomic_json(path.with_suffix(path.suffix+".bak"),previous)
-        atomic_json(path,self.gang_treasury)
-
-    def gang_team_for_role(self, role: str, checkpoint: list | None=None) -> int:
-        checkpoint=self.npc_checkpoint if checkpoint is None else checkpoint
-        if role not in ROLES or not isinstance(checkpoint,list) or not checkpoint or not isinstance(checkpoint[0],dict):
-            return -1
-        gang=checkpoint[0].get("gang_state")
-        if not isinstance(gang,dict):
-            return -1
-        members=gang.get("members",{})
-        member=members.get(role,{}) if isinstance(members,dict) else {}
-        raw=member.get("team",-1) if isinstance(member,dict) else -1
-        return int(raw) if number(raw,0,1) and int(raw)==raw else -1
-
-    def gang_treasury_public(self, role: str) -> dict:
-        team=self.gang_team_for_role(role)
-        return {
-            "revision":self.gang_treasury["revision"],
-            "team":team,
-            "balance":self.gang_treasury["balances"][team] if team in (0,1) else 0,
-            "influence_bonus":self.gang_treasury["influence_bonus"].copy(),
-            "pending_support":self.gang_treasury["pending_support"][team] if team in (0,1) else False,
-            "ledger":[row for row in self.gang_treasury["ledger"] if row["team"]==team][-24:] if team in (0,1) else [],
-        }
-
-    def gang_treasury_packet(self, role: str) -> dict:
-        return {"type":"gang_treasury",**self.gang_treasury_public(role)}
-
-    async def broadcast_gang_treasury(self) -> None:
-        for role in ROLES:
-            await self.send_to(role,self.gang_treasury_packet(role))
-
-    def strip_gang_treasury(self, checkpoint: list) -> None:
-        if not isinstance(checkpoint,list):
-            return
-        for agent in checkpoint:
-            if not isinstance(agent,dict):
-                continue
-            gang=agent.get("gang_state")
-            if not isinstance(gang,dict):
-                continue
-            for key in ("treasury","treasury_ledger","treasury_bonus","treasury_support","treasury_revision","treasury_processed"):
-                gang.pop(key,None)
-
-    def gang_membership_signature(self, checkpoint: list) -> tuple:
-        if not isinstance(checkpoint,list) or not checkpoint or not isinstance(checkpoint[0],dict):
-            return ()
-        gang=checkpoint[0].get("gang_state")
-        if not isinstance(gang,dict):
-            return ()
-        members=gang.get("members",{})
-        leaders=gang.get("leaders",["",""])
-        result=[]
-        for role in ROLES:
-            team=self.gang_team_for_role(role,checkpoint)
-            leader=bool(team in (0,1) and isinstance(leaders,list) and len(leaders)==2 and leaders[team]==role)
-            result.append((role,team,leader))
-        return tuple(result)
-
-    def add_gang_transaction(self, team: int, amount: int, event_id: str, kind: str,
-                             reason: str, actor: str="system") -> int:
-        if team not in (0,1) or type(amount) is not int or amount==0:
-            return 0
-        key=str(event_id).strip()[:96]
-        if not key or key in self.gang_treasury["processed_events"]:
-            return 0
-        balance=self.gang_treasury["balances"][team]
-        actual=min(amount,1_000_000-balance) if amount>0 else -min(-amount,balance)
-        self.gang_treasury["processed_events"].append(key)
-        self.gang_treasury["processed_events"]=self.gang_treasury["processed_events"][-256:]
-        if actual:
-            balance+=actual
-            self.gang_treasury["balances"][team]=balance
-            self.gang_treasury["ledger"].append({
-                "id":key,"team":team,"amount":actual,"kind":kind,
-                "reason":reason[:80],"actor":actor if actor in ("solo","host","guest","system") else "system",
-                "balance":balance,"at":int(time.time())
-            })
-            self.gang_treasury["ledger"]=self.gang_treasury["ledger"][-64:]
-        return actual
-
-    def observe_gang_checkpoint(self, checkpoint: list) -> bool:
-        before=json.loads(compact_json(self.gang_treasury))
-        if not isinstance(checkpoint,list) or not checkpoint or not isinstance(checkpoint[0],dict):
-            return False
-        gang=checkpoint[0].get("gang_state")
-        if not isinstance(gang,dict):
-            return False
-        changed=False
-        now=int(time.time())
-        pending=self.gang_treasury["pending_event"]
-        if pending and now-pending["started_at"]>1800:
-            self.gang_treasury["pending_event"]={}
-            pending={}
-            changed=True
-        if not pending:
-            request=gang.get("request","")
-            team_raw=gang.get("request_team",-1)
-            team=int(team_raw) if number(team_raw,0,1) and int(team_raw)==team_raw else -1
-            members=gang.get("members",{})
-            has_member=any(isinstance(member,dict) and int(member.get("team",-1))==team for member in members.values()) if isinstance(members,dict) and team in (0,1) else False
-            if request in ("training","contest") and team in (0,1) and has_member:
-                pending={"id":secrets.token_hex(16),"kind":request,"team":team,"started":False,
-                         "started_at":now,"zone":int(gang.get("zone",1))}
-                self.gang_treasury["pending_event"]=pending
-                changed=True
-        if pending:
-            kind=gang.get("kind","")
-            request=gang.get("request","")
-            line=gang.get("line","")
-            if not pending["started"]:
-                if (pending["kind"]=="training" and kind=="training") or (pending["kind"]=="contest" and kind in ("gather","battle")):
-                    pending["started"]=True
-                    pending["zone"]=int(gang.get("zone",pending["zone"]))
-                    changed=True
-                elif not request and not kind:
-                    self.gang_treasury["pending_event"]={}
-                    pending={}
-                    changed=True
-            elif not kind and not request:
-                team=int(pending["team"])
-                event_kind=str(pending["kind"])
-                amount=0
-                reason="Командное событие"
-                winner=-1
-                if event_kind=="training":
-                    if re.fullmatch(r"Командная тренировка · Запад \d+ : \d+ Восток", line):
-                        amount=20
-                        reason="Командная тренировка"
-                else:
-                    if line.startswith("Запад выиграл командный бой"):
-                        winner=0
-                    elif line.startswith("Восток выиграл командный бой"):
-                        winner=1
-                    elif line.startswith("Ничья"):
-                        winner=-1
-                    if winner==team:
-                        amount=65
-                    elif winner in (0,1):
-                        amount=15
-                    elif line.startswith("Ничья"):
-                        amount=25
-                    reason="Территориальный бой"
-                    zone=int(pending["zone"])
-                    if winner in (0,1) or line.startswith("Ничья"):
-                        for support_team in (0,1):
-                            if self.gang_treasury["pending_support"][support_team]:
-                                if winner==support_team:
-                                    signed=-8.0 if support_team==0 else 8.0
-                                    self.gang_treasury["influence_bonus"][zone]=max(-20.0,min(20.0,self.gang_treasury["influence_bonus"][zone]+signed))
-                                self.gang_treasury["pending_support"][support_team]=False
-                if amount:
-                    self.add_gang_transaction(team,amount,str(pending["id"]),
-                                              "event_training" if event_kind=="training" else "event_contest",
-                                              reason)
-                self.gang_treasury["pending_event"]={}
-                changed=True
-        if changed:
-            self.gang_treasury["revision"]+=1
-            try:
-                self.save_gang_treasury()
-            except OSError:
-                self.gang_treasury=before
-                raise
-        return changed
-
-    def apply_gang_treasury_action(self, role: str, data: dict) -> tuple[dict,bool]:
-        request_id=data.get("request_id")
-        action=data.get("action")
-        if not isinstance(request_id,str) or not re.fullmatch(r"[a-f0-9]{32}",request_id):
-            return ({"type":"gang_treasury_reply","request_id":"","ok":False,"message":"Неверный идентификатор операции.","treasury":self.gang_treasury_public(role)},False)
-        existing=self.gang_treasury["receipts"].get(request_id)
-        if existing:
-            if existing["role"]==role and existing["action"]==action:
-                return ({"type":"gang_treasury_reply","request_id":request_id,"ok":existing["ok"],
-                         "message":existing["message"],"treasury":self.gang_treasury_public(role)},False)
-            return ({"type":"gang_treasury_reply","request_id":request_id,"ok":False,
-                     "message":"Идентификатор уже использован для другой операции.","treasury":self.gang_treasury_public(role)},False)
-        if request_id in self.gang_treasury["processed_events"]:
-            return ({"type":"gang_treasury_reply","request_id":request_id,"ok":False,
-                     "message":"Операция уже обработана.","treasury":self.gang_treasury_public(role)},False)
-        if action!="support":
-            return ({"type":"gang_treasury_reply","request_id":request_id,"ok":False,
-                     "message":"Неизвестная операция с казной.","treasury":self.gang_treasury_public(role)},False)
-        before=json.loads(compact_json(self.gang_treasury))
-        ok=False
-        message="Неизвестная операция."
-        if action=="support":
-            gang=self.npc_checkpoint[0].get("gang_state",{}) if self.npc_checkpoint and isinstance(self.npc_checkpoint[0],dict) else {}
-            members=gang.get("members",{}) if isinstance(gang,dict) else {}
-            member=members.get(role,{}) if isinstance(members,dict) else {}
-            team_raw=member.get("team",-1) if isinstance(member,dict) else -1
-            team=int(team_raw) if number(team_raw,0,1) and int(team_raw)==team_raw else -1
-            if role not in self.npc_members or team not in (0,1):
-                message="Сначала вступи в одну из банд."
-            elif gang.get("leaders",["",""])[team]!=role:
-                message="Распоряжаться казной может только лидер банды."
-            elif gang.get("request") or gang.get("kind") in ("training","gather","battle"):
-                message="Дождись завершения текущего командного события."
-            elif self.gang_treasury["pending_event"]:
-                message="Дождись завершения текущего командного события."
-            elif self.gang_treasury["pending_support"][team]:
-                message="Поддержка следующего боя уже оплачена."
-            elif self.gang_treasury["balances"][team]<80:
-                message="В казне недостаточно средств: нужно 80 ₽."
-            else:
-                self.add_gang_transaction(team,-80,request_id,"support_purchase","Поддержка следующего боя",role)
-                self.gang_treasury["pending_support"][team]=True
-                ok=True
-                message="Поддержка оплачена. При победе в следующем территориальном бою банда получит +8 влияния."
-        receipts=self.gang_treasury["receipts"]
-        receipts[request_id]={"role":role,"action":str(action),"ok":ok,"message":message}
-        while len(receipts)>128:
-            receipts.pop(next(iter(receipts)))
-        changed=ok
-        if changed:
-            self.gang_treasury["revision"]+=1
-        try:
-            self.save_gang_treasury()
-        except OSError:
-            self.gang_treasury=before
-            return ({"type":"gang_treasury_reply","request_id":request_id,"ok":False,
-                     "message":"Сервер не смог сохранить казну. Средства не списаны.","treasury":self.gang_treasury_public(role)},False)
-        return ({"type":"gang_treasury_reply","request_id":request_id,"ok":ok,
-                 "message":message,"treasury":self.gang_treasury_public(role)},changed)
-
     def npc_packet(self) -> dict:
         return {"type": "npc_roster", "owner": self.npc_owner,
                 "profiles": self.npc_profiles, "states": self.npc_states,
@@ -1537,7 +850,7 @@ class World:
             atomic_json(self.data / "npc_profiles.json", self.npc_profiles)
             self.npc_saved_at = time.monotonic()
         atomic_json(self.data / "world_sync.json", {"weather":self.weather,"weather_time_mode":self.weather_time_mode,
-            "weather_hour":self.weather_hour(),"profiles":self.npc_profiles,
+            "meet_clock":self.meet_time(),"meet_key":self.meet_key,"weather_hour":self.weather_hour(),"profiles":self.npc_profiles,
             "states":self.npc_states,"checkpoint":self.npc_checkpoint,"stations":self.npc_stations,"racks":self.rack_stacks})
 
     def set_rack(self, row: int, plates: list) -> None:
@@ -1562,17 +875,9 @@ class World:
             if role == active_role or now-self.player_last_state.get(role, now) < PLAYER_LEASE_SECONDS:
                 continue
             await self.broadcast(self.forget_player(role), role)
-            if self.party_disconnect(role):
-                await self.broadcast(self.party_packet())
 
     async def maintain_world(self, role: str, now: float) -> None:
         await self.expire_player_states("", now)
-        if self.arena_expire(now):
-            await self.broadcast(self.arena_packet())
-        if self.party["invite"] and now>self.party_invite_until:
-            self.party={"leader":"","members":[],"invite":"","ready":[],"mode":"2v2"}
-            self.party_revision+=1
-            await self.broadcast(self.party_packet())
         if role in self.npc_members and now-self.player_last_state.get(role, -1e9) < PLAYER_LEASE_SECONDS:
             await self.refresh_authority(role, now)
 
@@ -1589,18 +894,39 @@ class World:
         # Preserve its last checkpoint; old epoch packets can never resume it.
         old = self.npc_owner
         self.npc_owner = active_role
-        for i,s in enumerate(self.arena_slots):
-            if s and s["kind"]=="npc":
-                self.arena_slots[i]={}
-                self.arena_revision += 1
         self.npc_epoch += 1
         self.npc_alive_at = -1e9
         self.npc_sequence = 0
         self.npc_sample_ms = -1
         self.npc_last_update = now
-        await self.broadcast(self.arena_packet())
         print("NPC authority transferred after timeout:",old,"->",active_role,flush=True)
         await self.broadcast(self.npc_packet())
+
+    def meet_time(self):
+        now=time.monotonic()
+        if self.peers:
+            self.meet_seconds+=max(0.0,now-self.meet_stamp)
+        self.meet_stamp=now
+        return self.meet_seconds
+
+    def route_meet(self,role,data):
+        event,tier,ex,kg,sid=(data.get(k) for k in ("id","tier","exercise","kg","station"))
+        pos=self.states.get(role)
+        if role not in self.npc_members or not self.npc_owner or role==self.npc_owner or data.get("epoch")!=self.npc_epoch or not pos:
+            return None
+        clock=self.meet_time()
+        if type(event) is not int or event!=1+int(clock//120) or type(tier) is not int or tier not in (0,1,2) or type(sid) is not int or not 0<=sid<len(STATION_TYPES):return None
+        expected=6 if event%2==0 else 0
+        if type(ex) is not int or ex!=expected or STATION_TYPES[sid]!=ex or not number(kg,0,120) or kg!=((35,70,120)[tier] if ex==6 else 0):return None
+        if pos[4]!=0 or math.hypot(pos[0]-15.9,pos[2]-4)>1.65:return None
+        return self.npc_owner,{"type":"npc_meet_request","epoch":self.npc_epoch,"id":event,"tier":tier,"exercise":ex,"kg":kg,"station":sid,"role":role}
+
+    def route_population(self, role: str, data: dict):
+        """Only the host can tell the current simulator to resize the courtyard."""
+        n=data.get("count")
+        if role=="host" and role in self.npc_members and self.npc_owner=="guest" and data.get("epoch")==self.npc_epoch and type(n) is int and 1<=n<=NPC_COUNT:
+            return self.npc_owner,{"type":"npc_population_request","epoch":self.npc_epoch,"count":n}
+        return None
 
     async def npc_join(self, role: str) -> None:
         self.npc_members.add(role)
@@ -1612,15 +938,9 @@ class World:
             self.npc_sample_ms = -1
             self.npc_last_update = time.monotonic()
         await self.broadcast(self.npc_packet())
-        await self.broadcast(self.arena_packet())
-        await self.send_to(role,self.gang_treasury_packet(role))
-        await self.send_to(role,self.party_packet())
 
     async def npc_leave(self, role: str) -> None:
         self.npc_members.discard(role)
-        if self.party_disconnect(role):
-            await self.broadcast(self.party_packet())
-        changed = self.arena_expire(time.monotonic())
         owner_changed = self.npc_owner == role
         if owner_changed:
             try:
@@ -1633,8 +953,6 @@ class World:
             self.npc_sequence = 0
             self.npc_sample_ms = -1
             self.npc_last_update = time.monotonic()
-        if changed:
-            await self.broadcast(self.arena_packet())
         if owner_changed:
             await self.broadcast(self.npc_packet())
 
@@ -1676,6 +994,7 @@ class World:
             if role not in self.save_sessions or self.save_sessions[role][0] != session:
                 self.save_sessions[role] = (session, {})
             save_marks = self.save_sessions[role][1]
+            self.meet_time()
             self.peers[role] = ws
             if hello.get("compressed_world") is True:
                 self.compressed_peers.add(role)
@@ -1687,10 +1006,9 @@ class World:
             await ws.send_json({"type": "welcome", "role": role, "saves": profiles, "save_states": self.save_states(role),
                                 "players": self.states, "outfits": self.outfits, "player_plates": self.player_plates,
                                 "player_stations":self.player_stations,"player_motion":self.player_motion,"player_sample_ms":self.player_sample_ms,
-                                "world_sync":WORLD_SYNC,"heartbeat":True,"compressed_world":True,"npc_ack":role in self.npc_ack_peers,"party_supported":True,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
+                                "meet_clock":self.meet_time(),"meet_key":self.meet_key,"world_sync":WORLD_SYNC,"heartbeat":True,"compressed_world":True,"npc_ack":role in self.npc_ack_peers,"weather":self.weather,"racks":self.rack_stacks,"count": len(self.peers),
                                 "player_revision":self.player_revision,"rack_revision":self.rack_revision,
-                                "weather_revision":self.weather_revision,"weather_state":self.weather_state(),
-                                "gang_treasury":self.gang_treasury_public(role)})
+                                "weather_revision":self.weather_revision,"weather_state":self.weather_state()})
             await self.broadcast({"type": "count", "count": len(self.peers)})
             await self.send_record_board(role)
             other_role = "guest" if role == "host" else "host"
@@ -1719,7 +1037,7 @@ class World:
                     kind = data.get("type")
                     # Reject actions queued for a previous authority epoch.
                     # Legacy clients omitted epoch; exact-build native clients stamp it.
-                    if kind in ("npc_talk_action","npc_talk_reply","npc_duel_action","npc_duel_reply","npc_social_event") and data.get("epoch", self.npc_epoch) != self.npc_epoch:
+                    if kind in ("npc_talk_action","npc_talk_reply","npc_duel_action","npc_duel_reply","npc_social_event","npc_population_request","npc_meet_request") and data.get("epoch", self.npc_epoch) != self.npc_epoch:
                         continue
                     if kind == "ping":
                         now = time.monotonic()
@@ -1744,8 +1062,6 @@ class World:
                             self.player_last_state[role] = now
                             await self.expire_player_states(role,now)
                             await self.refresh_authority(role,now)
-                            if self.arena_expire(now):
-                                await self.broadcast(self.arena_packet())
                             station = station_for(state,data.get("station"))
                             prior_station = self.player_stations.get(role,-1)
                             contest=self.npc_checkpoint[0].get("duel_state",{}) if len(self.npc_checkpoint)==NPC_COUNT else {}
@@ -1759,7 +1075,7 @@ class World:
                             self.player_stations[role] = station
                             self.player_motion[role] = clean_motion(data.get("motion"))
                             self.states[role] = state
-                            plates = clean_plates(data.get("plates"), state[9]) if state[4] == 1 and state[5] == 6 else None
+                            plates = clean_plates(data.get("plates"), state[9], int(state[5])) if state[4] == 1 else None
                             if plates is None:
                                 self.player_plates.pop(role, None)
                             else:
@@ -1809,72 +1125,40 @@ class World:
                             peer=self.peers.get(recipient)
                             if peer and not peer.closed:
                                 await self.send_to(recipient, {"type":"npc_duel_reply","epoch":self.npc_epoch,"error":error,"duel":duel})
+                    elif kind == "npc_meet_request":
+                        routed=self.route_meet(role,data)
+                        if routed:await self.send_to(*routed)
+                    elif kind == "npc_population_request":
+                        routed=self.route_population(role,data)
+                        if routed:await self.send_to(*routed)
                     elif kind == "npc_talk_action" and role in self.npc_members and role != self.npc_owner:
-                        action,ident,line=data.get("action"),data.get("id"),data.get("line","")
+                        action,ident=data.get("action"),data.get("id")
                         now=time.monotonic()
                         state=self.states.get(role)
-                        if (action in ("begin","keep","end","line") and type(ident) is int and 0<=ident<NPC_COUNT
-                                and isinstance(line,str) and len(line)<=160 and state is not None
+                        if (action in ("begin","keep","end") and type(ident) is int and 0<=ident<NPC_COUNT
+                                and state is not None
                                 and (action in ("keep","end") or now-last_talk>=0.25)):
-                            if action in ("begin","line"):
+                            if action=="begin":
                                 last_talk=now
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:
-                                await self.send_to(self.npc_owner, {"type":"npc_talk_action","epoch":self.npc_epoch,"role":role,"action":action,"id":ident,"pos":state[:3],"line":line})
+                                await self.send_to(self.npc_owner, {"type":"npc_talk_action","epoch":self.npc_epoch,"role":role,"action":action,"id":ident,"pos":state[:3]})
                     elif kind == "npc_talk_reply" and role == self.npc_owner:
                         recipient,ident,error=data.get("recipient"),data.get("id"),data.get("error")
                         if recipient in self.npc_members and recipient!=role and type(ident) is int and 0<=ident<NPC_COUNT and isinstance(error,str) and len(error)<=240:
                             target=self.peers.get(recipient)
                             if target and not target.closed:
                                 await self.send_to(recipient, {"type":"npc_talk_reply","epoch":self.npc_epoch,"id":ident,"error":error})
-                    elif kind == "gang_treasury_action":
-                        reply,changed=self.apply_gang_treasury_action(role,data)
-                        await self.send_to(role,reply)
-                        if changed:
-                            self.strip_gang_treasury(self.npc_checkpoint)
-                            try:
-                                self.save_npcs()
-                            except OSError as exc:
-                                print("Gang treasury checkpoint save failed:",type(exc).__name__,flush=True)
-                            await self.broadcast_gang_treasury()
                     elif kind == "npc_social_event" and role in self.npc_members:
                         event_kind=data.get("kind")
                         state=self.states.get(role)
                         fields=[data.get(k) for k in ("id","ex","kg","grip","value")]
                         now=time.monotonic()
-                        if now-last_social>=0.5 and event_kind in ("hello","record","fall","collision","gang_join","gang_leave","gang_lead","gang_train","gang_contest") and state and all(number(v,lo,hi) for v,(lo,hi) in zip(fields,((-1,NPC_COUNT-1),(0,22),(0,300),(0,2),(0,1e7)))) and all(int(fields[i])==fields[i] for i in (0,1,3)):
+                        if now-last_social>=0.5 and event_kind in ("hello","record","fall","collision") and state and all(number(v,lo,hi) for v,(lo,hi) in zip(fields,((-1,NPC_COUNT-1),(0,EXERCISE_COUNT-1),(0,300),(0,2),(0,1e7)))) and all(int(fields[i])==fields[i] for i in (0,1,3)):
                             last_social=now
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:
                                 await self.send_to(self.npc_owner, {"type":"npc_social_event","epoch":self.npc_epoch,"role":role,"kind":event_kind,"pos":state[:3],**dict(zip(("id","ex","kg","grip","value"),fields))})
-                    elif kind == "party_command":
-                        ok,reason=self.party_command(role,data,time.monotonic())
-                        if ok:
-                            await self.broadcast(self.party_packet())
-                            await self.broadcast(self.arena_packet())
-                        else:
-                            await self.send_to(role,{"type":"party_error","message":reason})
-                    elif kind == "party_input":
-                        packet=self.party_input(role,data,time.monotonic())
-                        if packet:
-                            match=self.party_match(role)
-                            if match:
-                                await self.send_to(match["owner"],packet)
-                    elif kind == "arena_claim":
-                        slot=self.arena_claim(role,data.get("kind"),data.get("ids"),time.monotonic(),data.get("mode","practice"))
-                        snapshot=self.arena_packet()
-                        state=snapshot["slots"][slot] if slot>=0 else {}
-                        await ws.send_json({"type":"arena_reply","request":data.get("request"),"slot":slot,"token":state.get("token",""),"state":state,"revision":snapshot["revision"],"slots":snapshot["slots"]})
-                        await self.broadcast(self.arena_packet())
-                    elif kind == "arena_frame":
-                        if self.arena_frame(role,data,time.monotonic()):
-                            if data.get("event",0):
-                                await self.broadcast(self.arena_packet())
-                            else:
-                                self.queue_snapshot(self.arena_packet())
-                    elif kind == "arena_release":
-                        if self.arena_release(role,data.get("slot"),data.get("token")):
-                            await self.broadcast(self.arena_packet())
                     elif kind == "npc_join":
                         await self.npc_join(role)
                     elif kind == "npc_update" and role == self.npc_owner and role in self.npc_members:
@@ -1887,18 +1171,8 @@ class World:
                         states_ok = isinstance(states,list) and len(states)==NPC_COUNT and all(clean_state(s) is not None for s in states)
                         checkpoint_ok = valid_checkpoint(checkpoint)
                         if profiles_ok and states_ok and checkpoint_ok:
-                            old_membership=self.gang_membership_signature(self.npc_checkpoint)
-                            treasury_changed=self.observe_gang_checkpoint(checkpoint)
-                            self.strip_gang_treasury(checkpoint)
                             self.npc_profiles, self.npc_states = profiles, states
                             self.npc_checkpoint = checkpoint
-                            membership_changed=old_membership!=self.gang_membership_signature(checkpoint)
-                            if membership_changed and not treasury_changed:
-                                self.gang_treasury["revision"]+=1
-                                try:
-                                    self.save_gang_treasury()
-                                except OSError as exc:
-                                    print("Gang treasury membership revision save failed:",type(exc).__name__,flush=True)
                             self.npc_sequence = int(seq)
                             self.npc_sample_ms = self.sample_stamp(data)
                             self.npc_last_update = time.monotonic()
@@ -1918,11 +1192,9 @@ class World:
                             # an acknowledgement and authoritative equipment revisions.
                             if role in self.npc_ack_peers:
                                 self.queue_snapshot(self.npc_packet(), skip=role)
-                                self.queue_snapshot({"type":"npc_ack","epoch":self.npc_epoch,"sequence":self.npc_sequence,"rack_revision":self.rack_revision,"racks":self.rack_stacks,"gang_treasury":self.gang_treasury_public(role)}, skip="guest" if role=="host" else "host")
+                                self.queue_snapshot({"type":"npc_ack","epoch":self.npc_epoch,"sequence":self.npc_sequence,"rack_revision":self.rack_revision,"racks":self.rack_stacks}, skip="guest" if role=="host" else "host")
                             else:
                                 self.queue_snapshot(self.npc_packet())
-                            if treasury_changed or membership_changed:
-                                await self.broadcast_gang_treasury()
                         elif time.monotonic()-last_world_error>=5.0:
                             last_world_error=time.monotonic()
                             parts = ", ".join(label for label, ok in (("profiles", profiles_ok), ("states", states_ok), ("checkpoint", checkpoint_ok)) if not ok)

@@ -125,7 +125,13 @@ func _run() -> void:
 	model.set_visual_pump(0.002)
 	model.set_physique_packet([],g)
 	check(model.visual_pump==0.0,"Reset bypasses visual pump threshold")
-	check(Body.mesh_build_count==builds and model.rig.get_bone_count()==old_rig,"No mesh or rig rebuild on appearance changes")
+	# Previous steps changed actual permanent upper-body shape as well as color.
+	# Hold all groups fixed here to check that transient channels still share geometry.
+	var color_only:Dictionary=model.physique.duplicate(true)
+	color_only.tone=7;color_only.fat=25.0
+	builds=Body.mesh_build_count
+	model.set_physique(color_only,g);model.set_physiology(pump,0.4)
+	check(Body.mesh_build_count==builds and model.rig.get_bone_count()==old_rig,"No geometry build for color/fat/sweat; unchanged rig")
 	a.pose(0,0.0,0.0,1.0,0.0,g)
 	var straight:=float(model.muscle_flex[11])
 	a.pose(0,1.0,0.0,1.0,0.0,g)

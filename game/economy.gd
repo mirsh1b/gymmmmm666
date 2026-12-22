@@ -15,16 +15,12 @@ const MEAL_PRICE := 18
 const MEAL_POINTS := 35.0
 const CONTRACT_INTERVAL := 600.0
 const CONTRACT_DURATION := 3600.0
-const STREET_DUEL_INTERVAL := 300.0
-const ROLES := ["solo","host","guest"]
-const CONTRACT_ORDER := ["training","record","duel","ranked","gang","coop"]
+const SPORT_MATCH_INTERVAL := 300.0
+const CONTRACT_ORDER := ["training","record","duel"]
 const CONTRACTS := {
 	"training":{"title":"Чистая работа","description":"Заверши 4 чистых подхода","target":4,"reward":25},
 	"record":{"title":"Личный рекорд","description":"Улучши любой личный рекорд","target":1,"reward":35},
-	"duel":{"title":"Уличный вызов","description":"Победи NPC в спортивной дуэли","target":1,"reward":35},
-	"ranked":{"title":"Официальный бой","description":"Выиграй рейтинговый поединок","target":1,"reward":45},
-	"gang":{"title":"Дело команды","description":"Заверши командное событие своей банды","target":1,"reward":40},
-	"coop":{"title":"Работа в паре","description":"Выиграй один кооперативный бой","target":1,"reward":45}
+	"duel":{"title":"Спортивный вызов","description":"Победи спортсмена в соревновании 1×1","target":1,"reward":35},
 }
 # Basic alternatives are cheaper; achievement-gated cosmetics remain free.
 const PRICES = {
@@ -34,18 +30,29 @@ const PRICES = {
 	"3:1":45, "3:4":85, "3:5":60, "3:7":180, "3:8":240
 }
 
+const STOCK_LIMIT:=20
+const STOCK_IDS:=["drink","snack","meal","massage","protein","spark"]
+var stock: Dictionary={}
 var balance := START_BALANCE
+var last_competition_id:=0
+var meet_ledgers:Dictionary={}
+var meet_scope:="solo"
+func set_meet_scope(scope:String)->void:
+	if scope==meet_scope:return
+	meet_ledgers[meet_scope]=last_competition_id
+	meet_scope=scope
+	last_competition_id=int(meet_ledgers.get(scope,0))
+const PURSES:=[[45,32,22],[90,60,45],[165,110,80]]
 var claimed: Dictionary = {}
 var owned: Dictionary = {}
 var training_paid_at := 0.0
 var transactions: Array = []
 var paid_events: Dictionary = {}
 var event_serial := 0
-var street_duel_cooldown_until := 0.0
+var sport_match_cooldown_until := 0.0
 var contract: Dictionary = {}
 var contract_serial := 0
 var next_contract_at := 0.0
-var pending_gang: Dictionary = {}
 
 static func clean_number(value: Variant, fallback: float, maximum: float) -> float:
 	if not (value is int or value is float) or not is_finite(float(value)):
@@ -73,30 +80,58 @@ static func recovery_name(kind: String) -> String:
 		"massage": return "Массаж"
 		_: return "Восстановление"
 
+static func stock_price(id: String) -> int:
+	return int(preload("res://sport_nutrition.gd").ITEMS[id].price) if preload("res://sport_nutrition.gd").ITEMS.has(id) else recovery_price(id)
+
+func stock_count(id: String) -> int:
+	return int(stock.get(id,0))
+
+func purchase_stock(id: String,title: String) -> bool:
+	if id not in STOCK_IDS or stock_count(id)>=STOCK_LIMIT or not spend(stock_price(id),title): return false
+	stock[id]=stock_count(id)+1
+	return true
+
+func consume_stock(id: String) -> bool:
+	if id not in STOCK_IDS or stock_count(id)<=0:return false
+	stock[id]=stock_count(id)-1
+	return true
+
 func snapshot() -> Dictionary:
 	return {
-		"balance":balance,"claimed":claimed.duplicate(),"owned":owned.duplicate(),
+		"meet_ledgers":meet_ledgers.duplicate(),"meet_scope":meet_scope,"last_competition_id":last_competition_id,"stock":stock.duplicate(),"balance":balance,"claimed":claimed.duplicate(),"owned":owned.duplicate(),
 		"training_paid_at":training_paid_at,"transactions":transactions.duplicate(true),
 		"paid_events":paid_events.duplicate(),"event_serial":event_serial,
-		"street_duel_cooldown_until":street_duel_cooldown_until,
+		"sport_match_cooldown_until":sport_match_cooldown_until,
 		"contract":contract.duplicate(true),"contract_serial":contract_serial,
-		"next_contract_at":next_contract_at,"pending_gang":pending_gang.duplicate(true)
+		"next_contract_at":next_contract_at
 	}
 
 func restore(raw: Variant, records: Dictionary, equipped: Array, training: float) -> void:
 	balance = START_BALANCE
+	stock.clear()
 	claimed.clear()
 	owned.clear()
 	transactions.clear()
 	paid_events.clear()
 	event_serial = 0
-	street_duel_cooldown_until = 0.0
+	sport_match_cooldown_until = 0.0
 	contract.clear()
 	contract_serial = 0
 	next_contract_at = 0.0
-	pending_gang.clear()
 	training_paid_at = clean_number(training,0.0,MAX_TRAINING_TIME)
+	last_competition_id=0;meet_scope="solo";meet_ledgers.clear()
 	if raw is Dictionary:
+		var scopes:Variant=raw.get("meet_ledgers",{})
+		if scopes is Dictionary:
+			for k in scopes:
+				if k is String and (k=="solo" or k.is_valid_int()) and k.length()<=16:meet_ledgers[k]=int(clean_number(scopes[k],0,1000000000))
+		var scope_name:=str(raw.get("meet_scope","solo"))
+		if scope_name=="solo" or (scope_name.is_valid_int() and scope_name.length()<=16):meet_scope=scope_name
+		last_competition_id=int(clean_number(raw.get("last_competition_id",0),0,1000000000))
+		if raw.get("stock") is Dictionary:
+			for id in STOCK_IDS:
+				var count:=int(clean_number(raw.stock.get(id,0),0,STOCK_LIMIT))
+				if count>0:stock[id]=count
 		if raw.has("balance"):
 			balance = int(clean_number(raw.get("balance"),START_BALANCE,MAX_BALANCE))
 		training_paid_at = clean_number(raw.get("training_paid_at"),training_paid_at,training_paid_at)
@@ -129,12 +164,13 @@ func restore(raw: Variant, records: Dictionary, equipped: Array, training: float
 				if amount>0 and incoming is bool and not label.is_empty():
 					transactions.append({"amount":amount,"incoming":incoming,"label":label})
 		event_serial=int(clean_number(raw.get("event_serial",0),0.0,1000000000.0))
-		street_duel_cooldown_until=clean_number(raw.get("street_duel_cooldown_until",0.0),0.0,MAX_TRAINING_TIME)
+		sport_match_cooldown_until=clean_number(raw.get("sport_match_cooldown_until",raw.get("street_duel_cooldown_until",0.0)),0.0,MAX_TRAINING_TIME)
 		contract_serial=int(clean_number(raw.get("contract_serial",0),0.0,1000000000.0))
 		next_contract_at=clean_number(raw.get("next_contract_at",0.0),0.0,MAX_TRAINING_TIME)
 		var saved_contract: Variant=raw.get("contract",{})
 		if saved_contract is Dictionary:
 			var kind := str(saved_contract.get("type",""))
+			if kind in ["ranked","coop","gang"]: next_contract_at=minf(next_contract_at,training)
 			var definition: Dictionary=CONTRACTS.get(kind,{})
 			if not definition.is_empty():
 				var target := int(definition.target)
@@ -145,17 +181,6 @@ func restore(raw: Variant, records: Dictionary, equipped: Array, training: float
 				if id>0 and progress<target and expires>=training and expires<=MAX_TRAINING_TIME:
 					contract={"id":id,"type":kind,"title":str(definition.title),"target":target,"progress":progress,"reward":int(definition.reward),"giver":str(saved_contract.get("giver","Спортсмен")).left(28),"giver_id":int(saved_contract.get("giver_id",-1)),"expires_at":expires}
 					contract_serial=maxi(contract_serial,id)
-		var saved_gang: Variant=raw.get("pending_gang",{})
-		if saved_gang is Dictionary and not saved_gang.is_empty():
-			var gang_kind := str(saved_gang.get("kind",""))
-			var team_value: Variant=saved_gang.get("team",-1)
-			var team: int=int(team_value) if team_value is int else -1
-			var role := str(saved_gang.get("role",""))
-			var gang_id := str(saved_gang.get("id","")).left(96)
-			var started := clean_number(saved_gang.get("started_at",0.0),0.0,1000000000000000.0)
-			var seen: Variant=saved_gang.get("seen",false)
-			if gang_kind in ["training","contest"] and team in [0,1] and role in ROLES and not gang_id.is_empty() and seen is bool:
-				pending_gang={"id":gang_id,"kind":gang_kind,"team":team,"role":role,"started_at":started,"seen":seen}
 	# Old saves keep equipped items without paying again.
 	var cleaned: Array=Catalog.clean(equipped)
 	for category in range(cleaned.size()):
@@ -208,41 +233,21 @@ func award_achievements(records: Dictionary) -> int:
 		if done.get(id,false) and not claimed.has(id):
 			claimed[id]=true
 			reward+=40+floori(float(i)/10.0)*20
-	return credit(reward,"Спортивные достижения")
+	return 0 # Milestone unlocks remain; no independent source of cash.
 
-func award_training(training: float, clean_units: float, is_hold: bool) -> int:
-	if not is_finite(training) or not is_finite(clean_units) or training<0.0 or training>MAX_TRAINING_TIME:
-		return 0
-	if clean_units<(8.0 if is_hold else 3.0) or training<training_paid_at+TRAINING_INTERVAL:
-		return 0
-	training_paid_at=training
-	return credit(TRAINING_REWARD,"Чистая тренировка")
+func award_training(_training: float, _clean_units: float, _is_hold: bool) -> int:
+	return 0 # Training awards ability and mastery only.
 
-func award_bout(mode: String, outcome: String, method: String, rating_delta: int, champion: bool, event_id: String = "") -> int:
-	if outcome!="win" or method=="forfeit":
-		return 0
-	var amount := 0
-	var reason := "Победа на арене"
-	if mode=="ranked" and rating_delta>0:
-		amount=30+mini(32,rating_delta)*2
-		reason="Рейтинговая победа"
-	elif mode=="cup":
-		amount=90+(350 if champion else 0)
-		reason="Кубок · чемпионство" if champion else "Победа в кубке"
-	if amount<=0:
-		return 0
-	var key := event_id if not event_id.is_empty() else new_event_id("official-bout")
-	return credit_once(key,amount,reason)
+func award_sport_match(_event_id: String, _outcome: String, _training: float) -> int:
+	return 0 # Casual challenges are practice, not the scheduled competition.
 
-func award_street_duel(event_id: String, outcome: String, training: float) -> int:
-	if outcome!="win" or not is_finite(training) or training<street_duel_cooldown_until:
-		return 0
-	var reward := credit_once(event_id,10,"Победа в уличном вызове")
-	if reward>0:
-		street_duel_cooldown_until=minf(MAX_TRAINING_TIME,training+STREET_DUEL_INTERVAL)
-	return reward
+func award_competition(event_id:int,tier:int,place:int,score:float) -> int:
+	if event_id<=last_competition_id or event_id<=0 or event_id>1000000000 or tier<0 or tier>=PURSES.size() or place<1 or place>4 or not is_finite(score) or score<=0.0:return 0
+	last_competition_id=event_id
+	var amount:=int(PURSES[tier][place-1]) if place<=3 else 12
+	return credit(amount,"Соревнования · место %d"%place)
 
-func offer_contract(npc_id: int, npc_name: String, training: float, has_gang: bool, has_coop: bool) -> String:
+func offer_contract(npc_id: int, npc_name: String, training: float, _unused: bool, _legacy_coop: bool = false) -> String:
 	expire_contract(training)
 	if not contract.is_empty():
 		return "У тебя уже есть поручение: "+contract_text()
@@ -250,10 +255,6 @@ func offer_contract(npc_id: int, npc_name: String, training: float, has_gang: bo
 		return "Пока нет новой работы. Загляни через %d сек. активной тренировки." % ceili(maxf(0.0,next_contract_at-training))
 	var candidates: Array=[]
 	for kind in CONTRACT_ORDER:
-		if kind=="gang" and not has_gang:
-			continue
-		if kind=="coop" and not has_coop:
-			continue
 		candidates.append(kind)
 	if candidates.is_empty():
 		return "Пока нет подходящего поручения."
@@ -269,7 +270,7 @@ func offer_contract(npc_id: int, npc_name: String, training: float, has_gang: bo
 
 func contract_text() -> String:
 	if contract.is_empty():
-		return "ПОРУЧЕНИЕ · спроси NPC [G]"
+		return "СПОРТ 1×1 · вызови спортсмена [G]"
 	return "ПОРУЧЕНИЕ · %s %d/%d · %d ₽" % [str(contract.get("title","Задание")),int(contract.get("progress",0)),int(contract.get("target",1)),int(contract.get("reward",0))]
 
 func expire_contract(training: float) -> bool:
@@ -284,7 +285,7 @@ func advance_contract(event: String, training: float) -> int:
 	contract.progress=mini(int(contract.target),int(contract.progress)+1)
 	if int(contract.progress)<int(contract.target):
 		return 0
-	var reward := credit_once("contract:"+str(contract.id),int(contract.reward),"Поручение · "+str(contract.title))
+	var reward:=0 # Old optional tasks no longer pay currency.
 	contract.clear()
 	return reward
 
@@ -293,24 +294,6 @@ func cancel_contract() -> bool:
 		return false
 	contract.clear()
 	return true
-
-func begin_gang_request(kind: String, team: int, role: String, started_at: float) -> bool:
-	if not pending_gang.is_empty() or kind not in ["training","contest"] or team not in [0,1] or role not in ROLES:
-		return false
-	pending_gang={"id":new_event_id("gang-event"),"kind":kind,"team":team,"role":role,"started_at":maxf(0.0,started_at),"seen":false}
-	return true
-
-func mark_gang_seen() -> void:
-	if not pending_gang.is_empty():
-		pending_gang.seen=true
-
-func complete_gang_request(amount: int, reason: String) -> int:
-	if pending_gang.is_empty():
-		return 0
-	return credit_once(str(pending_gang.get("id","")),amount,reason)
-
-func clear_gang_request() -> void:
-	pending_gang.clear()
 
 func history_text() -> String:
 	if transactions.is_empty():

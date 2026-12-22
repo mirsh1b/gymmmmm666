@@ -4,7 +4,6 @@ const Genetics = preload("res://genetics.gd")
 const Origins = preload("res://npc_origins.gd")
 const Crowd = preload("res://npc_crowd.gd")
 const Remote = preload("res://remote_athlete.gd")
-const Contact = preload("res://combat_contact.gd")
 const Balance = preload("res://training_balance.gd")
 var failures: int=0
 
@@ -114,9 +113,6 @@ func _run() -> void:
 							elif ex==6:
 								check(absf(hand.y-athlete.bar.global_position.y)<0.001 and athlete.bar.global_basis.x.length()>0.999 and athlete.bar.global_basis.x.length()<1.001,"Fixed-size bench bar")
 			athlete.walk(0.0,0.0,growth)
-			var snapshot: Dictionary=Contact.snapshot(athlete,false)
-			check(not snapshot.is_empty(),"Combat contacts exist")
-			check(is_equal_approx(float(snapshot.fist_radius),0.065*factor),"Combat radius scales with body")
 			await process_frame
 	print("Height regression: max grip error=",max_contact," failures=",failures)
 	athlete.queue_free()

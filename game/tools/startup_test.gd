@@ -61,17 +61,17 @@ func test_ui_layout(game: Node) -> void:
 		game.mounted = false
 		game.station = -1
 		game.refresh_hud()
-		game.npc_dialogue.open_for(0,provider,{})
-		game.npc_dialogue.response.text = "Длинный ответ NPC с результатами тренировок.\n".repeat(90)
+		game.npc_dialogue.open_for(0,provider)
+		game.npc_dialogue.select_sport(6)
 		for i in range(4):
 			await process_frame
-		check(not game.bottom_panel.visible and not game.hud_tools.visible and not game.npc_info.visible,"Dialogue must hide world HUD immediately")
+		check(not game.bottom_panel.visible and not game.hud_tools.visible and not game.npc_info.visible,"Invite must hide world HUD immediately")
 		var dialogue = game.npc_dialogue
-		check(inside(dialogue.dialogue_shell,bounds),"Dialogue shell must fit viewport")
-		check(inside(dialogue.scroll,dialogue.dialogue_shell.get_global_rect()) and inside(dialogue.action_scroll,dialogue.dialogue_shell.get_global_rect()),"Both dialogue columns must remain within shell")
-		check(disjoint(dialogue.scroll,dialogue.action_scroll),"Response and actions must not overlap")
-		check(dialogue.scroll.get_v_scroll_bar().max_value > dialogue.scroll.get_v_scroll_bar().page,"Long reply must be scrollable")
-		check(dialogue.action_scroll.get_v_scroll_bar().max_value > dialogue.action_scroll.get_v_scroll_bar().page,"All actions must be reachable by scrolling")
+		check(inside(dialogue.dialogue_shell,bounds),"Invite shell must fit viewport")
+		for control in [dialogue.body_scroll,dialogue.back,dialogue.send]:
+			check(inside(control,dialogue.dialogue_shell.get_global_rect()),"Invite controls inside card")
+		check(disjoint(dialogue.back,dialogue.send) and disjoint(dialogue.body_scroll,dialogue.send),"Content cannot overlap fixed match confirmation")
+		check(dialogue.bench_input.is_visible_in_tree() and not dialogue.send.disabled,"Bench load and explicit confirmation reachable")
 		dialogue.close_dialogue()
 		game.toggle_record_book()
 		for i in range(3):
@@ -111,7 +111,7 @@ func test_ui_layout(game: Node) -> void:
 		key.physical_keycode=KEY_B
 		key.pressed=true
 		game._input(key)
-		check(not game.combat.active,"Settings must not start a fight")
+		check(game.visual_settings.visible and not game.mounted,"Unrelated hotkey cannot leave settings or start a set")
 		game.toggle_visual_settings()
 		check(game.bottom_panel.visible and game.hud_tools.visible and not game.yard.camera_input_blocked,"Closing modal must restore HUD and camera")
 		var escape:=InputEventKey.new()
@@ -252,6 +252,16 @@ func _run() -> void:
 			game.select_outfit_item(2,0)
 			game.close_wardrobe(false)
 			check(game.outfit == [0,0,0,0] and game.athlete.anatomical_model.outfit == [0,0,0,0], "Cancel must restore original outfit")
+			# The wardrobe equips owned kit. Only the campus sports counter sells it.
+			var return_to:Vector3=game.athlete.position
+			game.walk_pos=preload("res://district_map.gd").SHOP_POINTS.sports
+			game.athlete.position=game.walk_pos
+			check(game.campus_shop.enter(),"Physical sports counter opens on the fresh slot")
+			for key in ["0:2","2:1","3:1"]:
+				game.campus_shop.buy(key)
+				check(game.economy.owned.has(key),"Sports counter transaction: "+key)
+			game.campus_shop.close()
+			game.walk_pos=return_to;game.athlete.position=return_to
 			game.open_wardrobe()
 			game.select_outfit_item(2,0)
 			game.select_outfit_item(3,1)

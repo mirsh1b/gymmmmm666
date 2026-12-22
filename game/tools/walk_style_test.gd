@@ -58,7 +58,7 @@ func _run() -> void:
 	# Exercise the exact resident-specific walk/run assignments used by the
 	# crowd: every identity, home and temperament must keep feet finite and
 	# the shoe sole above the floor through start, turn, sprint and stop.
-	var homes: Array=["boxing","gym","workout","west_gang","east_gang","yard"]
+	var homes: Array=["mobility_walk","gym","workout","west_walk","east_walk","yard"]
 	for identity in range(30):
 		var resident_growth: float=0.25 if identity%2==0 else 0.85
 		var resident_muscles: Array=[resident_growth,resident_growth,resident_growth,resident_growth,resident_growth,resident_growth]

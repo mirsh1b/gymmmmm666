@@ -62,11 +62,7 @@ static func planned_exercise(p: Dictionary) -> int:
 	return Train.next_exercise(p)
 
 static func activity_label(kind: String) -> String:
-	if kind=="argument":
-		return "Выясняет отношения"
-	if kind=="arena_prepare":
-		return "Идёт на бой / ждёт соперника"
-	const EXTRA = {"stroll":"Гуляет","patrol":"Обходит квартал","stretch":"Растягивается","shadowbox":"Бой с тенью","coach":"Следит за техникой","spectate":"Наблюдает за подходом","lookaround":"Осматривается","chat_wait":"Ждёт собеседника","greet":"Здоровается","breathe":"Восстанавливает дыхание","arena_watch":"Наблюдает за ареной"}
+	const EXTRA = {"stroll":"Гуляет","patrol":"Обходит квартал","stretch":"Растягивается","coach":"Следит за техникой","spectate":"Наблюдает за подходом","lookaround":"Осматривается","chat_wait":"Ждёт собеседника","greet":"Здоровается","breathe":"Восстанавливает дыхание"}
 	return str(LABELS.get(kind,EXTRA.get(kind,"Отдыхает")))
 
 static func apply_event(p: Dictionary,role: String,kind: String,ex: int=0,kg: float=0.0,grip: int=0,value: float=0.0) -> String:

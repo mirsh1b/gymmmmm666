@@ -35,6 +35,8 @@ func _run() -> void:
 	check(sound.footstep_kind("rubber")=="step_wet","Wet footsteps")
 	sound.set_environment(1.0,2)
 	check(sound.footstep_kind("asphalt")=="step_snow","Snow footsteps")
+	check(sound.footstep_kind("rubber",true)=="step_rubber","A covered gym floor does not crunch in snow")
+	check(sound.footstep_kind("concrete",true)=="step_concrete","Covered shop footsteps stay dry")
 	for bed in [sound.ambience,sound.rain_bed,sound.city_bed]:
 		var stream: AudioStreamWAV=bed.stream
 		check(stream.loop_end==stream.data.size()/2 and stream.loop_mode==AudioStreamWAV.LOOP_FORWARD,"Seamless loop boundaries")
@@ -88,8 +90,13 @@ func _run() -> void:
 			check(sound.rain_bed.stream.save_to_wav(output.path_join("rain.wav"))==OK,"Rain export")
 			check(sound.city_bed.stream.save_to_wav(output.path_join("city.wav"))==OK,"City export")
 	# Real district geometry, not an imaginary physics collider.
-	var start:=Vector3(5.5,1.5,-11.4)
-	var eye:=Vector3(9.0,1.5,-11.4)
+	# Detail-independent collision shell of the real east hall wall, versus its
+	# open south entrance. Anchor relative to hall bounds so art cannot silently drift.
+	var hall:Rect2=preload("res://district_map.gd").HALL
+	var start:=Vector3(hall.end.x-.92,1.5,hall.get_center().y)
+	var eye:=start+Vector3.RIGHT*3.5
+	var entry:=Vector3(0,1.5,hall.end.y-1.10)
+	check(yard.park.camera_distance(entry,entry+Vector3.BACK*3.5)>3.49,"Open gym doorway must not clip the orbit")
 	var distance: float=yard.park.camera_distance(start,eye)
 	check(distance>0.28 and distance<1.0,"Gym wall limits orbit")
 	check(yard.park.camera_distance(Vector3(0,1.5,6),Vector3(0,2.5,10))>4.0,"Clear courtyard camera remains free")
@@ -102,10 +109,15 @@ func _run() -> void:
 	yard.pitch=0.0
 	yard.zoom=3.5
 	yard._update_camera(1.0)
-	check(yard.camera.position.distance_to(start)<1.0,"Camera retracts before wall")
+	var clipped:=yard.camera.position.distance_to(start)
+	check(absf(clipped-distance)<.015 and clipped<1.0,"Camera retracts to physical wall clearance")
 	yard.target=Vector3(0,1.5,6)
 	yard._update_camera(1.0)
-	check(yard.camera.position.distance_to(yard.target)<3.5,"Camera return is damped")
+	var first_return:=yard.camera.position.distance_to(yard.target)
+	check(first_return>clipped and first_return<3.49,"Camera returns progressively, not a snap")
+	for i in 12:yard._update_camera(.5)
+	var settled:=yard.camera.position.distance_to(yard.target)
+	check(settled>first_return and absf(3.5-settled)<.015,"Camera recovers full unobstructed zoom")
 	sound.queue_free()
 	yard.queue_free()
 	await process_frame

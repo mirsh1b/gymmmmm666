@@ -7,19 +7,21 @@ const Social = preload("res://npc_social.gd")
 const Book = preload("res://record_book.gd")
 const SPORT = ["workout","gym"]
 const CIVIL = ["peace_park","north_square","central_square","street"]
-const GANG = ["west_gang","east_gang"]
-const LABELS = {"stroll":"Гуляет","patrol":"Обходит квартал","stretch":"Растягивается","shadowbox":"Бой с тенью","coach":"Следит за техникой","spectate":"Наблюдает за подходом","lookaround":"Осматривается","chat_wait":"Ждёт собеседника","greet":"Здоровается","breathe":"Восстанавливает дыхание"}
+const PROMENADES = ["west_walk","east_walk"]
+const LABELS = {"stroll":"Гуляет","stretch":"Растягивается","coach":"Следит за техникой","spectate":"Наблюдает за подходом","lookaround":"Осматривается","chat_wait":"Ждёт собеседника","greet":"Здоровается","breathe":"Восстанавливает дыхание"}
 const ROUTINES = {
 	"workout":["stretch","chat","water","spectate","phone","stroll"],
 	"gym":["water","stretch","spectate","chat","breathe","phone"],
-	"boxing":["shadowbox","shadowbox","stretch","coach","shadowbox","water","chat"],
+	"mobility_walk":["warmup","stretch","coach","water","chat"],
 	"peace_park":["stroll","sit","chat","lookaround","sit","phone","stroll"],
 	"north_square":["stroll","lookaround","chat","sit","phone","stroll"],
 	"central_square":["chat","stroll","lookaround","chat","sit","phone"],
+	"grocery":["stroll","chat","lookaround","phone"],
+	"sports":["stroll","lookaround","chat","phone"],
 	"street":["stroll","lookaround","stroll","chat","phone"],
-	"west_gang":["patrol","chat","lookaround","patrol","sit","phone"],
-	"east_gang":["patrol","lookaround","chat","patrol","sit","phone"],
-	"arena":["arena_watch","stroll","lookaround","sit","chat"]
+	"west_walk":["stroll","chat","lookaround","stroll","sit","phone"],
+	"east_walk":["stroll","lookaround","chat","stroll","sit","phone"],
+	"gate_lawn":["stroll","lookaround","sit","chat"]
 }
 static func home(p: Dictionary) -> String:
 	return str(p.get("home","workout"))
@@ -32,21 +34,19 @@ static func training_zone(zone: String) -> bool:
 
 static func allows(kind: String,zone: String) -> bool:
 	match kind:
-		"shadowbox": return zone=="boxing"
-		"warmup","stretch": return zone in SPORT or zone=="boxing"
-		"coach","spectate": return zone in SPORT or zone=="boxing"
+		"warmup","stretch": return zone in SPORT or zone=="mobility_walk"
+		"coach","spectate": return zone in SPORT or zone=="mobility_walk"
 		"watch","invite": return zone in SPORT
-		"patrol": return zone in GANG
-		"arena_watch": return zone=="arena"
-		_: return true
+		"stroll","sit","water","phone","chat","chat_wait","player_chat","lookaround","greet","breathe","arrive","leave","wait": return true
+		_: return false
 
 static func training_interval(p: Dictionary,l: Dictionary) -> float:
 	var base:=330.0
-	if home(p)=="boxing":
+	if home(p)=="mobility_walk":
 		base=240.0
-	elif home(p) in GANG:
+	elif home(p) in PROMENADES:
 		base=360.0
-	elif home(p)=="arena":
+	elif home(p)=="gate_lawn":
 		base=540.0
 	return base+roll(l)*150.0
 
@@ -64,9 +64,9 @@ static func temperament(p: Dictionary) -> int:
 static func leisure_count(p: Dictionary,l: Dictionary) -> int:
 	if home(p) in CIVIL:
 		return 2+(1 if roll(l)<0.40 else 0)
-	if home(p) in GANG or home(p)=="arena":
+	if home(p) in PROMENADES or home(p)=="gate_lawn":
 		return 2
-	if home(p)=="boxing":
+	if home(p)=="mobility_walk":
 		return 1+(1 if roll(l)<0.35 else 0)
 	return 1
 
@@ -82,9 +82,9 @@ static func walk_speed(p: Dictionary,i: int,social: bool) -> float:
 
 static func quota(p: Dictionary,i: int) -> int:
 	var h := home(p)
-	if h in CIVIL or h=="arena":
+	if h in CIVIL or h=="gate_lawn":
 		return 1
-	if h in GANG or h=="boxing":
+	if h in PROMENADES or h=="mobility_walk":
 		return 1+i%2
 	return 2+i%2+(1 if temperament(p)==2 else 0)
 
@@ -98,7 +98,7 @@ static func migrate(a: Dictionary,i: int,p: Dictionary) -> void:
 	if ex==0:
 		record_key+=":"+str(int(a.get("grip",0)))
 	var current_record: float=float(p.get("records",{}).get(record_key,0.0))
-	var defaults := {"rng":(i+1)*7919+113,"attempts":quota(p,i) if i%3!=0 else 0,"breaks":0,"last_kind":"","last_partner":-1,"chat_turn":0,"chat_count":0,"notice_left":4.0+float(i%9)*1.3,"look_left":0.0,"look_role":"","elapsed":0.0,"observed":-1,"next_comment":0.0,"leisure_left":0,"record_before":current_record,"training_left":(100.0+float((i*37)%140)) if home(p)=="boxing" else 260.0+float((i*53)%180)}
+	var defaults := {"rng":(i+1)*7919+113,"attempts":quota(p,i) if i%3!=0 else 0,"breaks":0,"last_kind":"","last_partner":-1,"chat_turn":0,"chat_count":0,"notice_left":4.0+float(i%9)*1.3,"look_left":0.0,"look_role":"","elapsed":0.0,"observed":-1,"next_comment":0.0,"leisure_left":0,"record_before":current_record,"training_left":(100.0+float((i*37)%140)) if home(p)=="mobility_walk" else 260.0+float((i*53)%180)}
 	for key in defaults:
 		if not l.has(key):
 			l[key]=defaults[key]
@@ -127,8 +127,8 @@ static func next_break(p: Dictionary,l: Dictionary,zone: String="") -> String:
 	var choices: Array=ROUTINES.get(current,ROUTINES.street).duplicate()
 	if str(p.get("role","")).begins_with("Тренер") and current in SPORT:
 		choices=["coach","spectate","chat","stretch","water"]
-	elif str(p.get("role","")).begins_with("Тренер") and current=="boxing":
-		choices=["coach","shadowbox","chat","stretch","water"]
+	elif str(p.get("role","")).begins_with("Тренер") and current=="mobility_walk":
+		choices=["coach","warmup","chat","stretch","water"]
 	if temperament(p)==1:
 		choices.append_array(["chat","chat"])
 	elif temperament(p)==0:
@@ -145,7 +145,7 @@ static func next_break(p: Dictionary,l: Dictionary,zone: String="") -> String:
 	return kind
 
 static func duration(kind: String,l: Dictionary,p: Dictionary) -> float:
-	var base:=float({"stroll":4.0,"patrol":5.0,"stretch":9.0,"shadowbox":15.0,"coach":13.0,"spectate":11.0,"lookaround":9.0,"chat":12.0,"phone":7.0,"water":5.0,"breathe":12.0,"greet":3.5,"sit":20.0,"arena_watch":16.0}.get(kind,6.0))
+	var base:=float({"stroll":4.0,"stretch":9.0,"coach":13.0,"spectate":11.0,"lookaround":9.0,"chat":12.0,"phone":7.0,"water":5.0,"breathe":12.0,"greet":3.5,"sit":20.0}.get(kind,6.0))
 	var adjustment: float=1.0
 	if temperament(p)==3:
 		adjustment=1.20
@@ -154,7 +154,7 @@ static func duration(kind: String,l: Dictionary,p: Dictionary) -> float:
 	return base*(0.78+roll(l)*0.55)*adjustment+minf(fatigue(p)*0.06,5.0)
 
 static func rest_seconds(p: Dictionary,l: Dictionary) -> float:
-	var home_delay:=12.0 if home(p) in CIVIL else 4.0 if home(p) in GANG else 0.0
+	var home_delay:=12.0 if home(p) in CIVIL else 4.0 if home(p) in PROMENADES else 0.0
 	return 4.0+home_delay+roll(l)*4.0+minf(fatigue(p)*0.18,13.0)
 
 static func familiar(p: Dictionary,other: int) -> int:
@@ -168,12 +168,9 @@ static func match_score(p: Dictionary,other: Dictionary,l: Dictionary,j: int,dis
 	var score:=distance
 	if home(p)==home(other):
 		score-=0.5
-	if str(p.get("faction",""))!="" and p.get("faction")==other.get("faction",""):
-		score-=0.6
 	if int(l.last_partner)==j:
 		score+=3.0
-	var rel: Dictionary=p.get("arena_relations",{}).get(str(j),{})
-	return score-minf(float(familiar(p,j))*0.06,0.5)+float(rel.get("grudge",0.0))*0.08
+	return score-minf(float(familiar(p,j))*0.06,0.5)
 
 static func greeting(p: Dictionary,relation: Dictionary,l: Dictionary) -> String:
 	if fatigue(p)>55.0:
@@ -181,9 +178,9 @@ static func greeting(p: Dictionary,relation: Dictionary,l: Dictionary) -> String
 	if float(relation.get("meetings",0))>0.0:
 		return str(choose(l,["О, снова ты! Как прогресс?","Привет! Рад снова видеть.","Здорово! Сегодня тренируешься?"]))
 	match home(p):
-		"boxing": return str(choose(l,["Здорово! Работаешь над формой?","Привет. Заглядывай в клуб."]))
+		"mobility_walk": return str(choose(l,["Здорово! Работаешь над формой?","Привет. Встретимся на аллее."]))
 		"gym": return str(choose(l,["Привет! Сегодня силовая?","Здорово! Не забывай разминку."]))
-		"west_gang","east_gang": return str(choose(l,["Здорово. Как дела?","Привет. Осваиваешься в районе?"]))
+		"west_walk","east_walk": return str(choose(l,["Здорово. Как дела?","Привет. Осваиваешься в районе?"]))
 		_: return str(choose(l,["Привет!","Здорово! Как дела?","Хорошей тренировки!"]))
 
 static func conversation(p: Dictionary,other: Dictionary,l: Dictionary,turn: int,known: bool=false) -> String:
@@ -203,10 +200,10 @@ static func conversation(p: Dictionary,other: Dictionary,l: Dictionary,turn: int
 		var habit: String=Origins.habit(p)
 		if not habit.is_empty() and habit.length()<=80:
 			return habit
-		if home(p)=="boxing":
-			return str(choose(l,["Поработаю над движением и стойкой.","Сегодня хочу хорошо размяться."]))
-		if home(p) in GANG:
-			return str(choose(l,["После отдыха пройдусь по кварталу.","Давай потом увидимся на площадке."]))
+		if home(p)=="mobility_walk":
+			return str(choose(l,["Поработаю над подвижностью плеч.","Сегодня хочу хорошо размяться."]))
+		if home(p) in PROMENADES:
+			return str(choose(l,["После отдыха пройдусь по аллее.","Давай потом увидимся на площадке."]))
 		if home(p) in CIVIL:
 			return str(choose(l,["Погуляю ещё немного и пойду на площадку.","Сегодня хорошо на улице."]))
 		return "Моя цель — "+Social.goal_text(p)+"."

@@ -65,6 +65,16 @@ var physiology_time: int=0
 var last_growth: Array = []
 var physique_growth: Array = []
 var last_leg_shape: Array = []
+const RegionSurface=preload("res://athlete_regional_surface.gd")
+static var regional_surface_atlas:Array=[]
+const SportingLegs=preload("res://athletic_leg_surface.gd")
+static var sporting_leg_atlas:Array=[]
+var last_upper_shape:Array=[]
+var requested_upper_shape:Array=[]
+var requested_leg_shape:Array=[]
+var shape_revision:int=0
+var applied_shape_revision:int=-1
+var used_explicit_shape:=false
 var frame_breadth: float = 0.0
 var stature: float=1.0
 var radius_density: float=1.0
@@ -292,7 +302,7 @@ func _ready() -> void:
 	set_injury_blood_visible(preferred_blood_visible)
 	update_face_uniforms()
 	set_outfit(outfit)
-	update_growth([0.0,0.0,0.0,0.0,0.0,0.0])
+	# The initial explicit profile below builds the neutral mesh once.
 	muscle_flex.resize(16)
 	muscle_activation.resize(16)
 	muscle_velocity.resize(16)
@@ -401,6 +411,15 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	if next==physique:
 		return
 	physique=next
+	var upper:=RegionSurface.coordinates(physique.groups)
+	var legs:Array=physique.groups.slice(5,9)
+	if upper!=requested_upper_shape or legs!=requested_leg_shape:
+		requested_upper_shape=upper;requested_leg_shape=legs
+		shape_revision+=1
+	# Apply a durable shape immediately, even when the subject is still or
+	# received an appearance-only network packet. Fat is a shader channel:
+	# editing fat, tan, sweat or pump must never rebuild the body.
+	if loaded and g.size()==6 and growth_changed(g):update_growth(g)
 	refresh_shape_traits()
 	if not material_slots.is_empty():
 		var mat: ShaderMaterial=material_slots[0]
@@ -776,29 +795,28 @@ func skin_tint(p: Vector3) -> Color:
 
 # Explicit appearance profiles own lower-body geometry. Legacy callers
 # that only supply the six growth stats retain their original silhouette.
-func leg_shape_for(g: Array) -> Array:
-	if physique_growth.size()!=6 or physique.is_empty():
-		return []
-	for i in range(6):
-		if absf(float(physique_growth[i])-float(g[i]))>0.00001:
-			return []
-	var result: Array=[]
-	for i in range(5,9):
-		result.append(float(physique.groups[i]))
-	return result
+func explicit_shape_for(g:Array)->bool:
+	if physique_growth.size()!=6 or physique.is_empty():return false
+	for i in 6:
+		if absf(float(physique_growth[i])-float(g[i]))>0.00001:return false
+	return true
+
+func leg_shape_for(g:Array)->Array:
+	return requested_leg_shape if explicit_shape_for(g) else []
 
 func growth_changed(g: Array) -> bool:
-	if last_growth.size() != 6:
-		return true
-	for i in range(6):
-		if absf(float(g[i])-float(last_growth[i])) > 0.002:
-			return true
-	var legs: Array=leg_shape_for(g)
-	if legs.size()!=last_leg_shape.size():
-		return true
-	for i in range(legs.size()):
-		if absf(float(legs[i])-float(last_leg_shape[i]))>0.002:
-			return true
+	if last_growth.size()!=6:return true
+	for i in 6:
+		if absf(float(g[i])-float(last_growth[i]))>0.002:return true
+	var use_profile:=explicit_shape_for(g)
+	if use_profile!=used_explicit_shape:return true
+	if not use_profile or applied_shape_revision==shape_revision:return false
+	if last_leg_shape.size()!=requested_leg_shape.size() or last_upper_shape.size()!=requested_upper_shape.size():return true
+	for i in last_leg_shape.size():
+		if absf(float(last_leg_shape[i])-float(requested_leg_shape[i]))>0.002:return true
+	for i in last_upper_shape.size():
+		if absf(float(last_upper_shape[i])-float(requested_upper_shape[i]))>0.004:return true
+	applied_shape_revision=shape_revision
 	return false
 
 # Capture the read-only numeric inputs on the main thread. The group is
@@ -821,6 +839,12 @@ func build_morph_vertices(key: Array,threaded: bool) -> Array:
 	job.stature=stature
 	job.radius_density=radius_density
 	job.key=key
+	if key.size()>=21:
+		if regional_surface_atlas.is_empty():
+			regional_surface_atlas=RegionSurface.build(base_vertices,bone_indices,bone_weights,tints)
+		job.region_offsets=RegionSurface.offsets(regional_surface_atlas,key,base_vertices.size())
+		if sporting_leg_atlas.is_empty():sporting_leg_atlas=SportingLegs.build(base_vertices,bone_indices,bone_weights)
+		job.leg_atlas=sporting_leg_atlas
 	return job.morph(threaded)
 
 func update_growth(g: Array) -> void:
@@ -828,7 +852,10 @@ func update_growth(g: Array) -> void:
 		return
 	finish_pose_frame()
 	last_growth = g.duplicate()
-	last_leg_shape=leg_shape_for(g)
+	used_explicit_shape=explicit_shape_for(g)
+	last_leg_shape=requested_leg_shape if used_explicit_shape else []
+	last_upper_shape=requested_upper_shape if used_explicit_shape else []
+	applied_shape_revision=shape_revision
 	update_bind_anchors(g)
 	cache_rest_frames()
 	# Exact keys: no rounding, no reduced mesh quality.
@@ -840,6 +867,7 @@ func update_growth(g: Array) -> void:
 	key.append(stature)
 	key.append(face_identity)
 	key.append_array(last_leg_shape)
+	key.append_array(last_upper_shape)
 	if shape_cache.has(key):
 		shape_cache_order.erase(key)
 		shape_cache_order.append(key)
@@ -1105,7 +1133,7 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		job.previous_arm_rotations=[rig.get_bone_pose_rotation(2),rig.get_bone_pose_rotation(3),rig.get_bone_pose_rotation(8),rig.get_bone_pose_rotation(9)]
 	# Only muscle-up elbow turnover uses temporal bend history. Avoid six
 	# unnecessary global bone reads for legs on every actor and frame.
-	if exercise in [2,17,18,19]:
+	if exercise in [2,17,18,19] or int(gait.get("tool_kind",-1)) in [28,29,30,31]:
 		job.previous_bend_directions=[capture_bend_direction(2,3,4),capture_bend_direction(8,9,10),Vector3.ZERO,Vector3.ZERO]
 	job.external_load=external_load
 	job.dt=contraction_dt

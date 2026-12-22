@@ -21,14 +21,12 @@ func build(park: Node3D) -> void:
 	mesh.surface_set_material(0,grass_material)
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=820174
-	# Lawn strips along the original yard and the two green edges of the park.
-	# Explicit planting beds avoid the paved central square, training equipment
-	# and the gang/arena routes; surface_at and obstacles guard each candidate.
+	# The treed sides and entrance lawns of the new campus. Surface/collision
+	# testing keeps paths, the rubber court and all roofed floors clear.
 	var beds: Array[Rect2]=[
-		Rect2(-12.9,-4.7,5.1,10.7),Rect2(7.7,-4.7,5.1,10.7),
-		Rect2(-12.8,9.3,9.0,3.8),Rect2(3.8,9.3,9.0,3.8),
-		Rect2(-32.8,18.0,7.0,15.0),Rect2(-18.2,18.0,6.2,15.0),
-		Rect2(-30.8,-14.5,2.4,28.0),Rect2(28.4,-14.5,2.4,28.0)
+		Rect2(-33,-23,10,57),Rect2(23,-23,10,57),
+		Rect2(-22,13,15,12),Rect2(7,13,15,12),
+		Rect2(-29,27,22,7),Rect2(7,27,22,7)
 	]
 	var groups: Dictionary={}
 	for bed in beds:

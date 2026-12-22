@@ -20,15 +20,17 @@ static func grip_cost(max_grip: float, grip_endurance: float, load: float) -> fl
 # explosive pull-ups and muscle-ups. Static holds do not award power.
 static func power_transfer(exercise: int) -> float:
 	match exercise:
-		0: return 0.80 # pull-ups
+		0,28,29: return 0.80 # pull-ups
 		1: return 0.18 # push-ups
-		2: return 1.00 # strict muscle-up
-		5: return 0.48 # dips
+		2,30: return 1.00 # strict muscle-up
+		5,32: return 0.48 # dips
 		6: return 0.30 # bench press
+		24: return 0.24 # paired dumbbell press
+		25: return 0.28 # paired row
 		7: return 0.28 # 180-degree release
 		8: return 0.38 # 360-degree release
 		17: return 0.72 # assisted muscle-up
-		18: return 0.82 # kipping muscle-up
+		18,31: return 0.82 # kipping muscle-up
 		19: return 1.00 # one-arm muscle-up
 		_: return 0.0
 

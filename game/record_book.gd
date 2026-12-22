@@ -1,9 +1,11 @@
 extends Control
 const ClubUI=preload("res://club_ui.gd")
 const UI=preload("res://ui_motion.gd")
+const Physique=preload("res://anatomical_physique.gd")
 const Balance = preload("res://training_balance.gd")
 # A read-only view over the existing record dictionary. No separate save.
-const EXERCISES = ["Подтягивания", "Отжимания", "Выход на две силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках", "Выход через одну", "Выход с раскачкой", "Выход на одной руке", "Флажок", "Подтягивания в переднем висе","Приседания со штангой"]
+const NewTraining=preload("res://free_weights.gd")
+const EXERCISES = ["Подтягивания", "Отжимания", "Выход на две силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках", "Выход через одну", "Выход с раскачкой", "Выход на одной руке", "Флажок", "Подтягивания в переднем висе","Приседания со штангой"]+NewTraining.NAMES
 const GRIPS = ["Обычный хват", "Широкий хват", "Обратный хват"]
 const Progress = preload("res://progression.gd")
 const Catalog = preload("res://cosmetic_catalog.gd")
@@ -33,12 +35,19 @@ var goals: Array = []
 var goal_titles: Dictionary = {}
 var completed_count: int = 0
 var body_kg: float = 0.0
+var body_regions:Array=[]
+var show_regions:=false
 var stature: int = 0
 var training_seconds: float = 0.0
 var page: int = OVERVIEW
 var tabs: Array[Button] = []
 var open_spread: BoxContainer
 var index_rail: BoxContainer
+var jump_to_page:OptionButton
+var overview_columns:BoxContainer
+var helper_line:Label
+var readable_scale:=1.0
+var physical_width:=1280.0
 var page_title: Label
 var summary: Label
 var shell: PanelContainer
@@ -253,6 +262,7 @@ func _ready() -> void:
 	shell.anchor_bottom=0.5
 	resize_shell()
 	resized.connect(resize_shell)
+	get_viewport().size_changed.connect(resize_shell,CONNECT_DEFERRED)
 	shell.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.BOARD,ClubUI.LINE,18,true))
 	var content:=stack(shell,8)
 	var top:=HBoxContainer.new()
@@ -264,6 +274,12 @@ func _ready() -> void:
 	book_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var close:=action(top,"Закрыть  [J / Esc]",hide)
 	close.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var compact_names:Array=[]
+	for title in TAB_NAMES:compact_names.append("Раздел: "+str(title))
+	jump_to_page=choice(content,compact_names,select_page)
+	jump_to_page.name="CompactPagePicker"
+	jump_to_page.tooltip_text="Раздел дневника"
+	jump_to_page.hide()
 	open_spread=BoxContainer.new()
 	open_spread.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	open_spread.add_theme_constant_override("separation",16)
@@ -322,30 +338,60 @@ func _ready() -> void:
 	scroll.follow_focus=true
 	sheet.add_child(scroll)
 	list=stack(scroll,6)
-	text_label(content,"Tab — навигация   ·   Ctrl+F — поиск   ·   Esc — закрыть",17,MUTED)
+	helper_line=text_label(content,"Tab — навигация   ·   Ctrl+F — поиск   ·   Esc — закрыть",17,MUTED)
+	readable_scale=-1.0
 	resize_shell()
 	hide()
 	UI.attach(self)
 
+# Fit actual window pixels. A fixed 1920-wide logical canvas can be only
+# 800 physical pixels; multiplying control.scale would blur small glyphs.
+func fit_metrics(n:Control)->void:
+	var f:=readable_scale
+	if n is Label or n is BaseButton or n is LineEdit:
+		if not n.has_meta("journal_font"):n.set_meta("journal_font",n.get_theme_font_size("font_size"))
+		n.add_theme_font_size_override("font_size",roundi(int(n.get_meta("journal_font"))*f))
+	if not n.has_meta("journal_min"):n.set_meta("journal_min",n.custom_minimum_size)
+	n.custom_minimum_size=(Vector2(n.get_meta("journal_min"))*f).round()
+	if n is BoxContainer:
+		if not n.has_meta("journal_gap"):n.set_meta("journal_gap",n.get_theme_constant("separation"))
+		n.add_theme_constant_override("separation",roundi(int(n.get_meta("journal_gap"))*f))
+	for child in n.get_children():
+		if child is Control:fit_metrics(child)
+
 func resize_shell() -> void:
-	if not is_instance_valid(shell):
-		return
-	# Full HD is a roomy canvas, not a reason to stretch a five-row table
-	# across the entire monitor. At small sizes keep the viewport margins.
-	var w: float=minf(1500.0,maxf(0.0,size.x-68.0))
-	var h: float=minf(980.0,maxf(0.0,size.y-44.0))
+	if not is_inside_tree() or not is_instance_valid(shell):return
+	var axes:=get_viewport().get_stretch_transform().get_scale()
+	var px:=maxf(.25,minf(axes.x,axes.y))
+	var new_scale:=clampf(.90/px,1.0,3.6)
+	var changed:=not is_equal_approx(readable_scale,new_scale)
+	readable_scale=new_scale
+	var gap:=clampf(minf(size.x,size.y)*px*.02,6.0,24.0)/px
+	var w:=minf(1500.0*new_scale,maxf(1.0,size.x-2.0*gap))
+	var h:=minf(980.0*new_scale,maxf(1.0,size.y-2.0*gap))
+	physical_width=w*px
 	if is_instance_valid(index_rail):
-		var wide:=w>=1100.0
+		var wide:=physical_width>=1080
+		var compact:=physical_width<830
+		if changed:fit_metrics(shell)
+		# The compact selector has all five pages; do not let an oversized
+		# row of five tabs squeeze out the whole ranking/filter area.
+		index_rail.visible=not compact
+		jump_to_page.visible=compact
+		if is_instance_valid(page_title):page_title.visible=not compact
+		if jump_to_page.selected!=page:jump_to_page.select(page)
 		open_spread.vertical=not wide
 		index_rail.vertical=wide
-		index_rail.custom_minimum_size.x=168 if wide else 0
+		index_rail.custom_minimum_size.x=168*new_scale if wide else 0
 		for tab in tabs:
 			tab.alignment=HORIZONTAL_ALIGNMENT_LEFT if wide else HORIZONTAL_ALIGNMENT_CENTER
 			tab.size_flags_horizontal=Control.SIZE_FILL if wide else Control.SIZE_EXPAND_FILL
-	shell.offset_left=-w*0.5
-	shell.offset_right=w*0.5
-	shell.offset_top=-h*0.5
-	shell.offset_bottom=h*0.5
+		if is_instance_valid(overview_columns):overview_columns.vertical=physical_width<900
+		if is_instance_valid(helper_line):helper_line.visible=size.y*px>=540
+	shell.offset_left=-w*.5
+	shell.offset_right=w*.5
+	shell.offset_top=-h*.5
+	shell.offset_bottom=h*.5
 
 static func goal_rows(records: Dictionary) -> Array:
 	var done: Dictionary=Progress.completed(records)
@@ -417,6 +463,9 @@ func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samp
 		goal_titles[entry.id]=entry.title
 		if entry.done:
 			completed_count+=1
+	var regions:Variant=profile.get("region_development",[])
+	body_regions=regions.duplicate() if regions is Array and regions.size()==Physique.REGION_NAMES.size() else []
+	show_regions=false
 	body_kg=float(profile.get("mass",float(history[-1][1]) if not history.is_empty() else 0.0))
 	stature=int(profile.get("height",0))
 	training_seconds=float(profile.get("training",float(history[-1][0]) if not history.is_empty() else 0.0))
@@ -434,7 +483,7 @@ func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samp
 	load_options.clear()
 	select_page(initial_page)
 	show()
-	UI.focus_if_open(self,tabs[page])
+	UI.focus_if_open(self,jump_to_page if jump_to_page.visible else tabs[page])
 
 func focus_search() -> void:
 	if page!=RECORDS or detail_ex>=0:
@@ -445,6 +494,7 @@ func focus_search() -> void:
 func select_page(value: int) -> void:
 	var prior_page: int=page
 	page=clampi(value,OVERVIEW,RANKING)
+	jump_to_page.select(page)
 	if page==HISTORY and prior_page!=HISTORY:
 		filter.select(0)
 	detail_ex=-1
@@ -558,6 +608,7 @@ func rebuild_loads(reset_scroll: bool=true) -> void:
 	render_rows(reset_scroll)
 
 func render_rows(reset_scroll: bool=true) -> void:
+	overview_columns=null
 	var old_scroll: int=scroll.scroll_vertical
 	for child in list.get_children():
 		list.remove_child(child)
@@ -569,6 +620,7 @@ func render_rows(reset_scroll: bool=true) -> void:
 		ACHIEVEMENTS: render_achievements()
 		HISTORY: render_history()
 		RANKING: render_board()
+	fit_metrics(list)
 	if reset_scroll:
 		scroll.scroll_vertical=0
 		scroll.set_deferred("scroll_vertical",0)
@@ -580,7 +632,11 @@ func value_caption(ex: int,value: float) -> String:
 	return "%.1f с"%value if ex in Balance.STATICS or ex==9 else "%d повт."%roundi(value)
 
 func load_caption(ex: int,kg: float,grip_id: int,include_grip: bool=true) -> String:
-	var title: String="%.1f кг"%kg if ex==6 else ("Свой вес" if kg==0.0 else "+%.1f кг"%kg)
+	var title:String
+	if NewTraining.is_dumbbell(ex):title="%.1f кг за гантель"%kg
+	elif ex==6:title="%.1f кг"%kg
+	elif ex in [22,NewTraining.SCOTT]:title="Штанга %.1f кг"%kg
+	else:title="Свой вес" if kg==0.0 else "+%.1f кг"%kg
 	if ex==0 and include_grip:
 		title+=" · "+GRIPS[grip_id]
 	return title
@@ -600,7 +656,8 @@ func render_overview() -> void:
 	stat(stats,"МАССА ТЕЛА","%.1f кг"%body_kg if body_kg>0.0 else "—","Рост: %d см"%stature if stature>0 else "")
 	stat(stats,"ТРЕНИРОВКИ","%.1f ч"%(training_seconds/3600.0) if training_seconds>=3600.0 else "%.0f мин"%(training_seconds/60.0))
 	stat(stats,"ДОСТИЖЕНИЯ","%d / %d"%[completed_count,goals.size()])
-	var cols:=HBoxContainer.new()
+	var cols:=BoxContainer.new()
+	overview_columns=cols;cols.vertical=physical_width<900
 	cols.add_theme_constant_override("separation",12)
 	list.add_child(cols)
 	var left:=stack(cols,8)
@@ -623,10 +680,25 @@ func render_overview() -> void:
 		text_label(intro,"Пока нет рекордов",21)
 		text_label(intro,"Заверши подход. Здесь появятся лучшие результаты по упражнениям.",18,MUTED)
 	action(right,"Все рекорды",select_page.bind(RECORDS))
+	if not body_regions.is_empty():
+		var inspect:=action(right,"Скрыть развитие мышц" if show_regions else "Развитие мышц · 8 групп",toggle_regions)
+		inspect.name="RegionDetail"
+		if show_regions:
+			var details_box:=card(right)
+			for i in range(Physique.REGION_NAMES.size()):
+				var row:=HBoxContainer.new();details_box.add_child(row)
+				table_cell(row,Physique.REGION_NAMES[i],17,0,true)
+				table_cell(row,"%.1f%%"%(100.0*float(body_regions[i])/Balance.MAX_GROWTH),17,100)
 	if not history_records.is_empty():
 		var last: Array=history_records[-1]
 		var ex: int=int(last[1])
 		text_label(list,"Последний рекорд · "+EXERCISES[ex]+" — "+value_caption(ex,float(last[4])),15,GOLD)
+
+func toggle_regions()->void:
+	show_regions=not show_regions
+	render_rows(false)
+	var toggle:=list.find_child("RegionDetail",true,false) as Button
+	if is_instance_valid(toggle):toggle.grab_focus()
 
 func record_line(parent: Node,ex: int,best: Dictionary) -> void:
 	# The entire row is a real focusable button, not only a tiny arrow.
@@ -884,9 +956,9 @@ static func clean_history(raw: Variant, events: bool) -> Array:
 	for item in raw.slice(maxi(0,raw.size()-limit)):
 		if not item is Array:
 			continue
-		if not events and item.size()==width-1:
+		if not events and item.size() in [38,39] and item.size()<width:
 			item=item.duplicate()
-			item.append(0.0)
+			while item.size()<width:item.append(0.0)
 		if item.size()!=width:
 			continue
 		var valid: bool = true
@@ -958,9 +1030,7 @@ func render_history() -> void:
 			if ex>=0 and ex!=id:
 				continue
 			var unit: String = "%.1f с" % float(row[4]) if id==9 or id in Balance.STATICS else "%d повт." % roundi(float(row[4]))
-			var variant: String = " · %.1f кг" % float(row[2]) if float(row[2])>0.0 else " · свой вес"
-			if id==0:
-				variant+=" · "+GRIPS[int(row[3])]
+			var variant:String=" · "+load_caption(id,float(row[2]),int(row[3]))
 			if count>=history_offset and count<history_offset+PAGE_SIZE:
 				detail_card(EXERCISES[id]+variant,"%.1f мин · %s" % [float(row[0])/60.0,unit])
 			count+=1

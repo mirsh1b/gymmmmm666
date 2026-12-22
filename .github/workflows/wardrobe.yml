@@ -30,7 +30,7 @@ jobs:
           set -o pipefail
           Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR' /tmp/import.log; then exit 1; fi
-          for script in wardrobe_test startup_test combat_world_test; do
+          for script in wardrobe_test startup_test no_fights_test; do
             timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/$script.gd 2>&1 | tee /tmp/$script.log
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/$script.log; then exit 1; fi
           done

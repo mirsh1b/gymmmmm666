@@ -67,36 +67,18 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/npc_test.gd 2>&1 | tee /tmp/npc.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/npc.log; then exit 1; fi
-      - name: Continuous fist collision tests
+      - name: Test workout-only input and sport invitations
         run: |
           set -o pipefail
-          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/combat_contact_test.gd 2>&1 | tee /tmp/contact.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/contact.log; then exit 1; fi
-      - name: Physical contact rig matrix
-        run: |
-          set -o pipefail
-          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/combat_contact_rig_test.gd 2>&1 | tee /tmp/contact-rig.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/contact-rig.log; then exit 1; fi
+          for script in no_fights_test live_population_test shops_test sport_invite_test; do
+            timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$script.log"; then exit 1; fi
+          done
       - name: Test captured walking styles and NPC identities
         run: |
           set -o pipefail
           timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/walk_style_test.gd 2>&1 | tee /tmp/walk-style.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/walk-style.log; then exit 1; fi
-      - name: Test combat animation timing and poses
-        run: |
-          set -o pipefail
-          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/combat_animation_test.gd 2>&1 | tee /tmp/combat-animation.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/combat-animation.log; then exit 1; fi
-      - name: Test bundled motion capture and retargeted rig
-        run: |
-          set -o pipefail
-          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/combat_mocap_test.gd 2>&1 | tee /tmp/mocap.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/mocap.log; then exit 1; fi
-      - name: Test league persistence
-        run: |
-          set -o pipefail
-          timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/combat_league_test.gd 2>&1 | tee /tmp/league.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/league.log; then exit 1; fi
       - name: Test client save acknowledgements and network epoch
         run: |
           set -o pipefail

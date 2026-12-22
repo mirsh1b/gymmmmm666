@@ -21,6 +21,8 @@ var path_bounds: Array[Rect2]=[]
 var render_batches: Array[MultiMeshInstance3D]=[]
 var camera_solids: Array[AABB] = []
 var paths: Array[MeshInstance3D] = []
+var path_local: Array[Transform3D]=[]
+var path_half: Array[Vector2]=[]
 var road_bounds: Array[Rect2] = []
 var paving_bounds: Array[Rect2] = []
 var current_night: float = -1.0
@@ -33,11 +35,7 @@ var current_quality := 2
 var current_weather := 0
 
 func _ready() -> void:
-	rng.seed = 72619
-	build_paths()
-	build_boundary()
-	build_recreation()
-	build_landscape()
+	rng.seed = 192703
 	District.build(self)
 	build_floor_mats()
 	flush_batches()
@@ -168,20 +166,20 @@ func road(p: Vector3,size: Vector3,color: Color) -> void:
 
 func surface_at(point: Vector3) -> String:
 	var xy:=Vector2(point.x,point.z)
-	if Rect2(-5.5,-2.55,11.0,6.7).has_point(xy) or Rect2(-6.2,-15.7,12.4,8.8).has_point(xy):
+	if District.COURT.has_point(xy) or District.HALL.has_point(xy):
 		return "rubber"
 	for index in range(paths.size()):
-		var rect: Rect2=path_bounds[index]
-		if rect.has_point(xy):
-			return "asphalt" if index in [1,2,3] else "concrete"
-	for rect in road_bounds:
-		if rect.has_point(xy):
-			return "asphalt"
-	if zone_at(point)=="peace_park":
-		return "grass"
+		if not path_bounds[index].has_point(xy):
+			continue
+		var local:Vector3=path_local[index]*point
+		if absf(local.x)<=path_half[index].x and absf(local.z)<=path_half[index].y:
+			return "concrete"
 	for rect in paving_bounds:
 		if rect.has_point(xy):
 			return "concrete"
+	for rect in road_bounds:
+		if rect.has_point(xy):
+			return "asphalt"
 	return "grass"
 
 func branch(a: Vector3,b: Vector3,width: float,color: Color,layer: int=1) -> void:
@@ -198,33 +196,29 @@ func leaf(p: Vector3,size: Vector3,color: Color,layer: int = 0) -> void:
 func column(p: Vector3,size: Vector3,color: Color,layer: int = 0) -> void:
 	shape("cylinder",p,size,color,0.0,layer)
 
-func path(p: Vector3,size: Vector3) -> void:
-	var node := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	node.mesh = mesh
+func campus_path(a:Vector2,b:Vector2,width:float) -> void:
+	var direction:=b-a
+	var length:=direction.length()
+	if length<0.01:
+		return
+	var angle:=atan2(direction.x,direction.y)
+	var center:=(a+b)*0.5
+	var node:=MeshInstance3D.new()
+	var mesh:=BoxMesh.new()
+	# Adjacent pieces overlap just enough to seal the joins. Distinct heights
+	# (sub-millimetre variation) avoid coplanar surface shimmer at turns.
+	var half:=Vector2(width/2,(length+width*0.52)/2)
+	mesh.size=Vector3(width,0.036,half.y*2)
+	node.mesh=mesh
+	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.position=Vector3(center.x,0.003+paths.size()*0.00015,center.y)
+	node.rotation.y=angle
 	add_child(node)
-	node.position = p
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	paths.append(node)
-	path_bounds.append(Rect2(Vector2(p.x,p.z)-Vector2(size.x,size.z)*0.5,Vector2(size.x,size.z)))
-
-func build_paths() -> void:
-	# Continuous outer walking loop and connections to the training court.
-	path(Vector3(0,-0.003,7.9),Vector3(24.6,0.035,2.4))
-	path(Vector3(0,-0.003,-6.2),Vector3(24.6,0.035,2.4))
-	for x in [-10.8,10.8]:
-		path(Vector3(x,-0.005,0.85),Vector3(2.4,0.035,11.7))
-	path(Vector3(0,-0.003,11.3),Vector3(3.2,0.035,4.4))
-	path(Vector3(0,-0.004,5.9),Vector3(3.2,0.035,3.8))
-	for x in [-7.8,7.8]:
-		path(Vector3(x,-0.004,0.8),Vector3(3.6,0.035,1.8))
-	for z in [-7.45,-4.95,6.65,9.15]:
-		for i in range(-9,9):
-			if (z == 9.15 or z == 6.65) and absf(float(i)+0.5)<1.8:
-				continue
-			box(Vector3(float(i)+0.5,0.018,z),Vector3(0.96,0.035,0.10),Color("#a3a6a0"),0.0,1)
-
+	path_local.append(node.transform.affine_inverse())
+	path_half.append(half)
+	var extent:=Vector2(absf(cos(angle))*half.x+absf(sin(angle))*half.y,absf(sin(angle))*half.x+absf(cos(angle))*half.y)
+	path_bounds.append(Rect2(center-extent,extent*2))
 func fence_run(center: Vector3,length: float,angle: float) -> void:
 	var metal := Color("#354746")
 	var forward := Vector3.RIGHT.rotated(Vector3.UP,angle)
@@ -312,7 +306,17 @@ func build_recreation() -> void:
 func tree(p: Vector3,height: float,layer: int = 0) -> void:
 	var green := Color("#536f4c").lerp(Color("#81945a"),rng.randf())
 	column(p+Vector3(0,height*0.35,0),Vector3(height*0.055,height*0.70,height*0.055),Color("#655542"),layer)
-	leaf(p+Vector3(0,height*0.77,0),Vector3(height*0.48,height*0.58,height*0.46),green,layer)
+	# Beyond the fence the skyline alternates narrow evergreens, spreading
+	# double crowns and lighter young trees. All remain instanced far scenery.
+	var variant:int=absi(hash(Vector2(p.x,p.z)))%4
+	if layer==2 and variant==0:
+		shape("evergreen",p+Vector3(0,height*.55,0),Vector3(height*.48,height*.53,height*.47),Color("#4c6959"),0,2)
+		shape("evergreen",p+Vector3(0,height*.75,0),Vector3(height*.34,height*.55,height*.34),Color("#5e7765"),0,2)
+	elif layer==2 and variant==1:
+		leaf(p+Vector3(-height*.095,height*.66,height*.035),Vector3(height*.45,height*.43,height*.45),green,2)
+		leaf(p+Vector3(height*.10,height*.77,-height*.045),Vector3(height*.41,height*.53,height*.43),green.lightened(.05),2)
+	else:
+		leaf(p+Vector3(0,height*0.77,0),Vector3(height*0.48,height*0.58,height*0.46),green,layer)
 	if layer != 2:
 		for i in range(3):
 			var a := float(i)*TAU/3.0+rng.randf_range(-0.5,0.5)
@@ -373,6 +377,10 @@ func flush_batches() -> void:
 		var layer := int(parts[1])
 		var mesh: PrimitiveMesh
 		match parts[0]:
+			"evergreen":
+				var cone:=CylinderMesh.new()
+				cone.top_radius=.025;cone.bottom_radius=.50;cone.height=1.0;cone.radial_segments=9;cone.rings=1
+				mesh=cone
 			"leaf":
 				var sphere := SphereMesh.new()
 				sphere.radius = 0.5
@@ -390,9 +398,9 @@ func flush_batches() -> void:
 			_:
 				mesh = BoxMesh.new()
 		var mat := ShaderMaterial.new()
-		mat.shader=Scenery
-		var kinds: Dictionary={"leaf":1,"cylinder":2,"facade":3,"glass":4,"ground":5,"wood":6,"asphalt":7,"lamp":8,"brick":9}
-		mat.set_shader_parameter("kind",int(kinds.get(parts[0],0)))
+		mat.shader=preload("res://campus_glazing.gdshader") if parts[0]=="campus_glass" else Scenery
+		var kinds: Dictionary={"leaf":1,"evergreen":1,"cylinder":2,"facade":3,"glass":4,"ground":5,"wood":6,"asphalt":7,"lamp":8,"brick":9}
+		if parts[0]!="campus_glass":mat.set_shader_parameter("kind",int(kinds.get(parts[0],0)))
 		scenery_materials.append(mat)
 		mesh.material = mat
 		var entries: Array=batches[key]
@@ -422,7 +430,7 @@ func flush_batches() -> void:
 			var node:=MultiMeshInstance3D.new()
 			node.name="Park_%s_%d_%d"%[str(key).replace(":","_"),chunk.x,chunk.y]
 			node.multimesh=mm
-			if layer!=0 and not (layer==1 and parts[0]=="leaf"):
+			if parts[0]=="campus_glass" or (layer!=0 and not (layer==1 and parts[0]=="leaf")):
 				node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(node)
 			render_batches.append(node)

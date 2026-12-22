@@ -1,0 +1,37 @@
+extends SceneTree
+const N=preload("res://sport_nutrition.gd")
+const Game=preload("res://game.gd")
+const E=preload("res://economy.gd")
+var fails:=0
+var checks:=0
+func ck(value:bool,detail:String) -> void:
+	checks+=1
+	if not value:fails+=1;push_error(detail)
+func _initialize() -> void:
+	var n:=N.new()
+	ck(n.kcal==2400.0,"fresh reserve")
+	n.pay_work(0);n.pay_work(-2);n.pay_work(NAN)
+	ck(n.kcal==2400.0,"idle and invalid do not pay")
+	ck(n.consume("meal") and n.kcal==3400 and n.consume("snack") and n.kcal==3900,"two real foods")
+	for i in range(6):n.consume("meal")
+	ck(n.kcal==6000 and not n.consume("snack"),"no overfill or waste")
+	for id in ["protein","spark"]:
+		ck(n.consume(id) and not n.consume("spark") and not n.consume("protein"),"one active effect")
+		var mirror:=N.new();mirror.restore(n.status())
+		ck(mirror.status()==n.status(),"effect save roundtrip")
+		for i in range(int(N.ITEMS[id].units)):
+			var m:=n.pay_work(1.0);ck(is_equal_approx(m.strength,N.ITEMS[id].strength) and is_equal_approx(m.growth,N.ITEMS[id].growth) and is_equal_approx(m.power,N.ITEMS[id].power),"earned effect only")
+		ck(n.remaining==0 and n.pay_work(1.0).strength==1.0,"exact expiry")
+	n.restore({"kcal":0})
+	var dry:=n.pay_work(2.0)
+	ck(dry.growth>0 and dry.growth<1.0 and dry.strength==1.0 and dry.power==1.0,"empty wallet can still progress")
+	var g:=Game.new();g.nutrition.consume("spark");var stock:int=g.nutrition.remaining
+	g.credit_work(2.0)
+	ck(g.nutrition.remaining==stock and g.nutrition.kcal==2400,"empty Game credit cannot farm or consume")
+	g.pending_work[0]=1.0;g.pending_growth[0]=1.0;g.pending_power=1.0;g.pending_grip=1.0
+	g.credit_work(2.0)
+	ck(g.earned_work[0]>1.35 and g.earned_growth[0]>1.35 and g.earned_power>1.35 and g.earned_grip==1 and g.earned_visual_grip>1.35,"only legitimate units enhance indicated development")
+	ck(g.nutrition.remaining==stock-1 and g.nutrition.kcal==2398,"one unit debits once")
+	g.free()
+	ck(E.stock_price("spark")==160 and E.stock_price("protein")==45 and E.stock_price("snack")==12 and E.stock_price("meal")==18,"honest store prices")
+	print("Sport nutrition: ",checks," checks, ",fails," failures");quit(fails)

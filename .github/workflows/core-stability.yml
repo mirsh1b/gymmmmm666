@@ -12,8 +12,6 @@ on:
       - 'game/online_client.gd'
       - 'game/character_collision.gd'
       - 'game/movement_guard.gd'
-      - 'game/arena_director.gd'
-      - 'game/combat_session.gd'
       - 'game/body_pose_solver.gd'
       - 'game/athlete.gd'
       - 'game/tools/project_audit.py'

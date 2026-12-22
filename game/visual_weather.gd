@@ -87,7 +87,7 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
 	register_surface(ground, Color("#64765a"), 0.0)
-	register_surface(court, Color("#414a47"), 1.0,1)
+	register_surface(court, Color("#ae6c50"), 1.0,1)
 	rain = make_particles(false)
 	snow = make_particles(true)
 	if native_advanced:
@@ -576,6 +576,12 @@ func follow(point: Vector3) -> void:
 	if lamp_focus.distance_squared_to(point)>4.0:
 		lamp_focus=point
 		refresh_lamps()
+	# Local precipitation is centered on the actor. Hide it beneath a solid
+	# campus roof; outdoor wetness, ambient light, and the shared clock persist.
+	var exposed:=not preload("res://district_map.gd").sheltered_at(point)
+	for emitter in [rain,snow,rain_gpu,snow_gpu]:
+		if is_instance_valid(emitter) and emitter.visible!=exposed:
+			emitter.visible=exposed
 	var center := Vector3(point.x, 6.0, point.z)
 	if rain.position!=center:
 		rain.position=center

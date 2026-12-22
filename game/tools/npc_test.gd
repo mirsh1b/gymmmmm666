@@ -73,7 +73,7 @@ func _run() -> void:
 		check(human.uses_grip()==Train.uses_grip(ex),"Identical grip rule %d" % ex)
 		check(is_equal_approx(human.grip_load(),Train.grip_load(p,ex,human.mass)),"Identical grip load %d" % ex)
 		check(is_equal_approx(human.capacity(human.weights()) if ex!=6 else human.bench_limit(),Train.capacity(p,ex)),"Identical strength capacity %d" % ex)
-		if ex in Balance.MUSCLE_UPS:
+		if Balance.has_transfer(ex):
 			human.transitioned=true
 			check(human.weights()==Train.weights(ex,0,true) and is_equal_approx(human.demand(),Train.demand(p,ex,0.0,true)),"Identical press phase")
 	human.free()
@@ -227,18 +227,7 @@ func _run() -> void:
 		event_crowd.finish(id)
 	events.tick(event_crowd,0.01)
 	check(live.stage=="result" and float(live.scores[0])>0.0,"Real sets determine event result")
-	live.stage="cup"
-	live.kind="cup"
-	live.ids=[0,1,2,3]
-	live.scores=[-1.0,-1.0,-1.0]
-	check(events.cup_pair(live)==[0,1],"Street cup starts with semifinal one")
-	events.record_arena(event_crowd,[0,1],1)
-	events.record_arena(event_crowd,[0,1],0)
-	check(events.cup_pair(live)==[2,3] and live.scores[0]==1.0,"Duplicate bout cannot change bracket")
-	events.record_arena(event_crowd,[2,3],2)
-	check(events.cup_pair(live)==[1,2],"Actual winners meet in final")
-	events.record_arena(event_crowd,[1,2],2)
-	check(live.stage=="result" and live.scores[2]==2.0,"Street cup records final winner")
+	check(str(live.kind)=="district" and not events.reserved(event_crowd,0),"Finished exercise releases the athlete")
 	event_crowd.free()
 	crowd.agents[0].erase("district_event")
 	crowd.agents[0].reps=0
@@ -316,25 +305,20 @@ func _run() -> void:
 	remote.queue_free()
 	await process_frame
 	var speaker: Dictionary=Train.create_roster()[0]
-	var own := {"0:0:0":4.0,"0:20:0":99.0,"6:100":3.0}
-	check(Dialogue.record_answer(speaker).contains("нет записанных"),"No fabricated records")
-	speaker.records={"0:0:0":5.0,"0:20:1":6.0,"6:100":2.0}
-	var compared := Dialogue.compare_answer(speaker,own)
-	check(compared.contains("Мои победы: 1 · твои: 1 · ничьи: 0"),"Compare matching weights and grips only")
-	check(not compared.contains("99 повт."),"Different grips excluded")
-	check(Dialogue.record_answer(speaker).contains("5 повт."),"Actual record shown")
-	check(Dialogue.stats_answer(speaker).contains("Вес тела: %.1f" % Train.mass(speaker)),"Real athlete stats shown")
 	var panel := Dialogue.new()
 	root.add_child(panel)
-	panel.open_for(0,func(): return {"profile":speaker,"state":snapshot},own)
-	check(panel.visible and panel.heading.text==speaker.name,"Dialogue opens with name")
-	panel.ask("records")
-	check(panel.response.text.contains("5 повт."),"Record question renders")
-	speaker.records["0:0:0"]=9.0
-	panel.ask("records")
-	check(panel.response.text.contains("9 повт."),"Question uses latest record")
+	panel.open_for(0,func(): return {"profile":speaker,"state":snapshot})
+	check(panel.visible and panel.heading.text.contains(str(speaker.name)),"Invite names its opponent")
+	check(panel.mark.text.contains("нет записи"),"No fabricated personal best")
+	speaker.records={"0:0:0":5.0,"0:20:1":99.0,"6:100":2.0}
+	panel.select_sport(0)
+	check(panel.mark.text.contains("5 повт.") and not panel.mark.text.contains("99"),"Compare exact weight and grip only")
+	panel.select_sport(6)
+	check(panel.mark.text.contains("2 повт."),"Common bench weight selects the real personal best")
+	panel.bench_input.value=52.5
+	check(panel.mark.text.contains("нет записи"),"No record is borrowed from a different weight")
 	panel.close_dialogue()
-	check(not panel.visible and panel.target_id==-1,"Dialogue closes cleanly")
+	check(not panel.visible and panel.target_id==-1,"Close without sending")
 	panel.queue_free()
 	await process_frame
 	var match_crowd := Crowd.new()
@@ -403,6 +387,53 @@ func _run() -> void:
 	var ready_move := athlete_set(2,0.0)
 	ready_move.target=1
 	check(run_unit(ready_power,ready_move,15.0)=="done" and int(ready_move.reps)>0,"NPC with trained explosive power completes strict muscle-up")
+
+	# A bar veteran is not already a ring expert. Identical player/NPC histories
+	# must carry the same partial coordination, not bypass the two-phase exit.
+	for ring_ex in [28,29,30,31,32,33]:
+		var ring_human:=Game.new()
+		var peer:Dictionary=Train.create_roster()[0]
+		var related:int=preload("res://ring_training.gd").base_exercise(ring_ex)
+		ring_human.exercise=ring_ex
+		var initial:float=Train.capacity(peer,ring_ex)
+		peer.mastery[related]=100.0
+		ring_human.mastery[related]=100.0
+		var bar_only:float=Train.capacity(peer,ring_ex)
+		check(is_equal_approx(ring_human.capacity(ring_human.weights()),bar_only),"Shared partial bar-to-ring carryover")
+		peer.mastery[ring_ex]=100.0
+		ring_human.mastery[ring_ex]=100.0
+		check(is_equal_approx(ring_human.capacity(ring_human.weights()),Train.capacity(peer,ring_ex)) and initial<bar_only and bar_only<Train.capacity(peer,ring_ex),"Specific ring mastery closes the remaining capacity gap")
+		ring_human.free()
+	for ring_ex in [30,31]:
+		var ring_athlete:Dictionary=Train.create_roster()[0]
+		ring_athlete.strength.fill(105.0);ring_athlete.endurance.fill(110.0);ring_athlete.grip=205.0
+		ring_athlete.power=20.0
+		var weak_exit:=athlete_set(ring_ex,0.0)
+		weak_exit.target=1
+		check(not Train.can_train(ring_athlete,ring_ex,0.0) and run_unit(ring_athlete,weak_exit,12.0)=="failed" and int(weak_exit.reps)==0,"NPC cannot skip ring power gate")
+		ring_athlete.power=100.0
+		Train.recover(ring_athlete,60.0)
+		var good_exit:=athlete_set(ring_ex,0.0)
+		good_exit.target=1
+		var saw_press:=false
+		var saw_windup:=false
+		for f in 720:
+			var outcome:=Train.tick(ring_athlete,good_exit,1.0/60.0)
+			saw_press=saw_press or bool(good_exit.transition)
+			saw_windup=saw_windup or float(good_exit.kip_charge)>0.0
+			if outcome!="continue":break
+		check(saw_press and int(good_exit.reps)==1 and (saw_windup==(ring_ex==31)),"NPC completes both ring phases; only kipping winds up")
+	var dipping:Dictionary=Train.create_roster()[1]
+	dipping.strength.fill(90.0);dipping.endurance.fill(85.0);dipping.grip=160.0
+	var dip:=athlete_set(32,0.0)
+	dip.target=1
+	var reached_bottom:=false
+	check(float(dip.height)==1.0 and bool(dip.down),"Ring dips start in top support")
+	for f in 720:
+		var outcome:=Train.tick(dipping,dip,1.0/60.0)
+		reached_bottom=reached_bottom or float(dip.height)<=0.01
+		if outcome!="continue":break
+	check(reached_bottom and int(dip.reps)==1 and float(dip.height)>=0.99,"Ring dip counted only on return to support")
 
 	if failures==0:
 		print("NPC training, dialogue and duel tests OK")

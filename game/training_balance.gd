@@ -73,12 +73,14 @@ static func dose_decay(current: float, dt: float) -> float:
 	return maxf(0.0, current - dt * 0.075)
 
 # Stable IDs preserve old saves and multiplayer.
+const Iron=preload("res://free_weights.gd")
+const Rings=preload("res://ring_training.gd")
 const SQUAT = 22
-const EXERCISE_COUNT = 23
+const EXERCISE_COUNT = 34
 const MUSCLE_UPS = [17, 18, 2, 19]
 const FRONT_VARIANTS = [10, 11, 12, 13, 4]
 const FLOOR_STATICS = [14, 15, 16]
-const STATICS = [3, 4, 10, 11, 12, 13, 14, 15, 16, 20]
+const STATICS = [3, 4, 10, 11, 12, 13, 14, 15, 16, 20, 33]
 
 # Full mastery takes 90 minutes of valid, productive work on each exercise.
 # Rest, failed reps, incomplete holds and idle time are not included.
@@ -105,7 +107,12 @@ static func legacy_mastery_seconds(exercise: int, legacy_points: float) -> float
 		return points * LEGACY_HOLD_SECONDS
 	return points * LEGACY_REP_SECONDS
 
+static func has_transfer(ex: int)->bool:return ex in MUSCLE_UPS or ex in [30,31]
+
 static func max_weight(exercise: int) -> float:
+	if exercise==23:return Iron.SCOTT_MAX
+	if Iron.is_dumbbell(exercise):return float(Iron.DB_LOADS.back())
+	if exercise==29:return 60.0
 	match exercise:
 		0, 2, 5: return 80.0
 		1, 3, 4: return 50.0
@@ -113,6 +120,8 @@ static func max_weight(exercise: int) -> float:
 		_: return 0.0
 
 static func exercise_weights(exercise: int, grip: int, transitioned: bool) -> Array:
+	if Iron.is_iron(exercise):return Iron.weights(exercise)
+	if Rings.is_ring(exercise):return Rings.weights(exercise,grip,transitioned)
 	match exercise:
 		0:
 			match grip:
@@ -146,6 +155,8 @@ static func exercise_weights(exercise: int, grip: int, transitioned: bool) -> Ar
 		_: return [0.82, 0.01, 0.40, 0.88, 0.01, 0.22]
 
 static func exercise_demand(exercise: int, mass: float, body: float, transitioned: bool) -> float:
+	if Iron.is_iron(exercise):return Iron.demand(exercise,mass)
+	if Rings.is_ring(exercise):return Rings.demand(exercise,mass,body,transitioned)
 	var required := 0.0
 	match exercise:
 		0: required = 25.0
@@ -174,6 +185,8 @@ static func exercise_demand(exercise: int, mass: float, body: float, transitione
 	return required * (1.0 + (body - 50.0) / 105.0 + mass / 50.0)
 
 static func exercise_grip_load(exercise: int, mass: float, body: float, grip: int, velocity: float, transitioned: bool, sway: float) -> float:
+	if Iron.is_iron(exercise):return Iron.grip_load(exercise,mass,velocity)
+	if Rings.is_ring(exercise):return Rings.grip_load(exercise,mass,body,velocity,transitioned,sway)
 	var multiplier := 1.0
 	match exercise:
 		0: multiplier = 1.08 + 0.08 * maxf(velocity, 0.0) + (0.06 if grip == 1 else 0.0)
@@ -195,16 +208,18 @@ static func exercise_grip_load(exercise: int, mass: float, body: float, grip: in
 static func planned_grip_load(exercise: int, mass: float, body: float, grip: int) -> float:
 	if exercise in [7,8]:
 		return (body+mass)*1.38
-	if exercise in MUSCLE_UPS:
+	if has_transfer(exercise):
 		var multiplier: float=1.95 if exercise==19 else (1.35 if exercise==18 else (1.22 if exercise==17 else 1.33))
-		return (body+mass)*multiplier
+		return maxf((body+mass)*multiplier,exercise_grip_load(exercise,mass,body,grip,1.3,false,0.2)) if Rings.is_ring(exercise) else (body+mass)*multiplier
 	var velocity: float=1.3 if exercise in [0,21] else 0.0
 	return exercise_grip_load(exercise,mass,body,grip,velocity,false,0.0)
 
 static func exercise_uses_grip(exercise: int) -> bool:
+	if Iron.is_iron(exercise) or Rings.is_ring(exercise):return true
 	return exercise in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21]
 
 static func muscle_up_window(exercise: int) -> Vector2:
+	if exercise in [30,31]:exercise=2 if exercise==30 else 18
 	match exercise:
 		17: return Vector2(0.35,0.69)
 		18: return Vector2(0.39,0.64)
@@ -212,6 +227,7 @@ static func muscle_up_window(exercise: int) -> Vector2:
 		_: return Vector2(0.43,0.61)
 
 static func muscle_up_min_speed(exercise: int) -> float:
+	if exercise in [30,31]:exercise=2 if exercise==30 else 18
 	match exercise:
 		17: return 0.34
 		18: return 0.46
@@ -222,6 +238,7 @@ static func muscle_up_min_speed(exercise: int) -> float:
 # The assisted variant remains accessible; strict, kip and one-arm versions
 # have progressively higher explosive-power requirements.
 static func muscle_up_min_power(exercise: int) -> float:
+	if exercise in [30,31]:exercise=2 if exercise==30 else 18
 	match exercise:
 		17: return 30.0
 		18: return 38.0
@@ -229,6 +246,7 @@ static func muscle_up_min_power(exercise: int) -> float:
 		_: return 44.0
 
 static func muscle_up_pull_speed_cap(exercise: int) -> float:
+	if exercise in [30,31]:exercise=2 if exercise==30 else 18
 	match exercise:
 		17: return 1.15
 		18: return 1.10
@@ -236,6 +254,7 @@ static func muscle_up_pull_speed_cap(exercise: int) -> float:
 		_: return 1.05
 
 static func muscle_up_press_speed_cap(exercise: int) -> float:
+	if exercise in [30,31]:exercise=2 if exercise==30 else 18
 	match exercise:
 		17: return 0.92
 		18: return 0.86

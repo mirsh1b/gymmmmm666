@@ -1,0 +1,82 @@
+extends RefCounted
+# Build the lower body on the *neutral leg*, not on a radial extrapolation of
+# the heavyweight torso mesh. The knee, ankle and shoe remain anatomical
+# landmarks at all weights. Fine insertions are part of the lit surface.
+const HIP:=Vector3(0.1117661,0.9503302,0.0038998)
+const KNEE:=Vector3(0.1553082,0.5164645,-0.0313106)
+const ANKLE:=Vector3(0.1999373,0.0736461,-0.0192598)
+
+static func bell(v:float,c:float,w:float)->float:
+	var x:float=(v-c)/w
+	return exp(-x*x)
+static func band(t:float,a:float,b:float,c:float,d:float)->float:
+	return smoothstep(a,b,t)*(1.0-smoothstep(c,d,t))
+
+static func frame(p:Vector3,a:Vector3,b:Vector3)->Array:
+	var axis:Vector3=b-a;var t:float=(p-a).dot(axis)/axis.length_squared()
+	var radial:Vector3=(p-a-axis*t).normalized()
+	var forward:Vector3=(Vector3.FORWARD-axis*(axis.dot(Vector3.FORWARD)/axis.length_squared())).normalized()
+	return [t,radial,radial.dot(forward)]
+
+# Return pinned reference + trained delta, profiled for each individual vertex.
+# A lateral and a medial vastus peak at different heights. The calf carries
+# two posterior heads and a long soleus rather than a ball around the shin.
+static func parts(p:Vector3,thigh:float,shin:float,pelvis:float)->Array:
+	var x:=absf(p.x);var y:=p.y
+	if y<0.064 or y>1.025 or x>0.32:return []
+	var q:=Vector3(x,y,p.z);var mirror:=Vector3(signf(p.x),1,1)
+	var base:=Vector3.ZERO;var trained:=Vector3.ZERO
+	var lower_owner:float=clampf(thigh+shin,0,1)
+	if thigh>0.0001:
+		var f:=frame(q,HIP,KNEE);var t:float=f[0];var dir:Vector3=f[1];var ant:float=f[2]
+		var lateral:=clampf(dir.x,0,1);var medial:=clampf(-dir.x,0,1)
+		var anterior:=maxf(ant,0);var posterior:=maxf(-ant,0)
+		var belly:=band(t,-0.13,0.11,0.79,1.02)
+		var quad_front:=bell(t,0.43,0.33)*pow(anterior,1.3)
+		var vastus_lat:=bell(t,0.45,0.29)*lateral*(0.39+0.61*anterior)
+		var teardrop:=bell(t,0.76,0.144)*medial*(0.33+0.67*anterior)
+		var ham_outer:=bell(t,0.39,0.31)*posterior*(0.47+0.53*lateral)
+		var ham_inner:=bell(t,0.57,0.25)*posterior*(0.49+0.51*medial)
+		var adduct:=bell(t,0.21,0.24)*medial
+		var muscle:=0.035*quad_front+0.035*vastus_lat+0.021*teardrop+0.029*ham_outer+0.022*ham_inner+0.016*adduct
+		# Keep the extreme inner thigh well clear at the neutral stance.
+		muscle*=1.0-0.21*medial
+		trained+=dir*mirror*thigh*belly*muscle
+		base+=dir*mirror*thigh*belly*(0.0040*quad_front+0.004*ham_outer+0.003*adduct)
+	if shin>0.0001:
+		var f:=frame(q,KNEE,ANKLE);var t:float=f[0];var dir:Vector3=f[1];var ant:float=f[2]
+		var lat:=clampf(dir.x,0,1);var med:=clampf(-dir.x,0,1)
+		var rear:=clampf(-ant,0,1);var front:=clampf(ant,0,1)
+		var gast_lat:=bell(t,0.29,0.182)*lat*(0.32+0.68*rear)
+		var gast_med:=bell(t,0.38,0.208)*med*(0.32+0.68*rear)
+		var rear_belly:=bell(t,0.335,0.231)*rear
+		var soleus:=bell(t,0.56,0.24)*(0.52*rear+0.34*lat+0.22*med)
+		var tibial:=bell(t,0.44,0.27)*front*(0.25+0.75*lat)
+		var long_taper:=band(t,0.02,0.14,0.70,0.92)
+		var muscle:=0.021*gast_lat+0.023*gast_med+0.022*rear_belly+0.012*soleus+0.005*tibial
+		trained+=dir*mirror*shin*long_taper*muscle
+		base+=dir*mirror*shin*long_taper*(0.003*rear_belly+0.002*soleus)
+	var glute_gate:=smoothstep(-0.027,0.033,p.z)*band(y,0.805,0.899,0.960,1.025)*pelvis
+	if glute_gate>0.0:
+		var seat:=bell(x,0.092,0.072)*glute_gate
+		trained+=Vector3(signf(p.x)*0.008*seat,0.002*seat,0.039*seat)
+		base+=Vector3(0,0,0.003*seat)
+	var blend:=clampf(lower_owner+glute_gate,0,1)*smoothstep(0.064,0.116,y)*(1.0-smoothstep(0.955,1.025,y))
+	if blend<0.0001:return []
+	return [base,trained,blend]
+
+static func build(vertices:PackedVector3Array,bones:PackedInt32Array,weights:PackedFloat32Array)->Array:
+	var ix:=PackedInt32Array();var neutral:=PackedVector3Array();var trained:=PackedVector3Array();var mixv:=PackedFloat32Array()
+	for i in vertices.size():
+		var p:Vector3=vertices[i]
+		if p.y<0.064 or p.y>1.025:continue
+		var thigh:=0.0;var shin:=0.0;var pelvis:=0.0
+		for j in 4:
+			var id:int=bones[i*4+j];var w:float=weights[i*4+j]
+			if id in [5,11]:thigh+=w
+			elif id in [6,12]:shin+=w
+			elif id==0:pelvis+=w
+		var result:=parts(p,thigh,shin,pelvis)
+		if result.is_empty():continue
+		ix.append(i);neutral.append(result[0]);trained.append(result[1]);mixv.append(result[2])
+	return [ix,neutral,trained,mixv]

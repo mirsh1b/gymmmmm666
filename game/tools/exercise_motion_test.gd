@@ -30,6 +30,9 @@ func _run() -> void:
 			a.walk(0.0,0.0,growth)
 			var pose_ex: int=0 if ex in [7,8,9] else ex
 			var weight: float=80.0 if ex in [6,Balance.SQUAT] else (15.0 if ex in [0,1,2,5] else 0.0)
+			if ex==23:weight=18.0
+			elif ex in [24,25,26,27]:weight=8.0
+			elif ex==29:weight=7.5
 			var base: Array=[]
 			var prior: Vector3=Vector3.ZERO
 			var previous_arm_transforms: Array[Transform3D]=[]
@@ -54,6 +57,17 @@ func _run() -> void:
 					for side in range(2):
 						check(Vector3(base[side]).distance_to(Vector3(pose.ankles[side]))<0.0001,"Squat keeps both feet planted")
 						check(Vector3(pose.hands[side]).y-a.bar.position.y<0.001,"Squat hands follow carried bar")
+				elif ex>=23:
+					# A dumbbell, preacher bar or suspended ring travels with its user's hands.
+					# Verify contact against the live rendered prop rather than a fixed world point.
+					check(a.hand_equipment!=null and a.hand_equipment.visible and a.hand_equipment.active_ex==ex,"Correct carried apparatus %d"%ex)
+					for side in range(2):
+						var hand:Vector3=Vector3(pose.hands[side])*a.stature_scale
+						check(hand.distance_to(a.hand_equipment.contact_points[side])<0.00001,"Moving apparatus lost palm: %d"%ex)
+						if ex>=28:
+							var strap=a.hand_equipment.straps[side]
+							var fixed:Vector3=Vector3((-1 if side==0 else 1)*preload("res://special_apparatus_motion.gd").RING_TOP_X,preload("res://special_apparatus_motion.gd").RING_TOP_Y,0)
+							check((strap.position+strap.basis.y*.5).distance_to(fixed)<0.00001,"Strap lost fixed rail: %d"%ex)
 				elif ex!=6:
 					if base.is_empty():
 						base=pose.hands.duplicate()

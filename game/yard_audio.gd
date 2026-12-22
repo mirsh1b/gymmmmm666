@@ -231,7 +231,9 @@ func walk(dt: float, speed: float, position: Vector3) -> void:
 		var rubber := absf(position.x) < 5.0 and position.z > -2.5 and position.z < 4.0
 		play_at("step_rubber" if rubber else "step_concrete", position + Vector3(0,0.06,0), -11.0)
 
-func footstep_kind(surface: String) -> String:
+func footstep_kind(surface: String,sheltered:bool=false) -> String:
+	# A roof keeps actual contacts dry for residents and players alike.
+	if sheltered:return "step_"+surface
 	if weather_mode==2:
 		return "step_snow"
 	if weather_mode==1 and surface!="grass":
@@ -255,7 +257,7 @@ func walk_pose(actor,speed: float,park) -> void:
 		if on_floor and not previous_support[i]:
 			var point: Vector3=actor.to_global(Vector3(actor.last_pose.ankles[i]))
 			contact_count+=1
-			var kind: String=footstep_kind(park.surface_at(point))
+			var kind: String=footstep_kind(park.surface_at(point),preload("res://district_map.gd").sheltered_at(point))
 			play_at(kind,point,-14.0+clampf(speed/4.0,0.0,1.0)*5.0)
 		previous_support[i]=on_floor
 
@@ -283,7 +285,7 @@ func resident_walk_pose(actor,id: int,speed: float,park) -> void:
 		if (mask & (1 << side))!=0 and (previous_mask & (1 << side))==0:
 			var point: Vector3=actor.to_global(Vector3(actor.last_pose.ankles[side]))
 			resident_contact_count+=1
-			play_at(footstep_kind(park.surface_at(point)),point,-20.0+clampf(speed/4.0,0.0,1.0)*5.0,1.0,true)
+			play_at(footstep_kind(park.surface_at(point),preload("res://district_map.gd").sheltered_at(point)),point,-20.0+clampf(speed/4.0,0.0,1.0)*5.0,1.0,true)
 
 func update_residents(actors: Array,park) -> void:
 	for i in range(actors.size()):

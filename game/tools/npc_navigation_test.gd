@@ -44,6 +44,8 @@ func _run() -> void:
 	check(game.walk_blocked(start),"Player must not enter the resident's body")
 	check(not crowd.near_walk_blocked(start,step),"Resident must not hit its own rendered body")
 	check(crowd.clear_view(start,step),"Local sight line must be free of self-occlusion")
+	for removed in [Vector3(-6.7,0,4),Vector3(6.7,0,1.3),Vector3(3,0,-2.95),Vector3(-5.4,0,-1)]:
+		check(not game.walk_static_blocked(removed),"Removed physical prop must not still block navigation")
 	var locker: Vector3=game.yard.locker_position
 	check(game.walk_blocked(locker) and crowd.near_walk_blocked(locker+Vector3.RIGHT*0.72,locker),"Locker still blocks both paths")
 	var occupied:=start+Vector3.RIGHT*0.70

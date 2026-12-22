@@ -32,6 +32,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
                 await host.send_json({"type":"npc_talk_reply","recipient":"guest","id":3,"error":"Занят"})
                 reply=await until(guest,"npc_talk_reply")
                 self.assertEqual(reply["error"],"Занят")
+                await guest.send_json({"type":"npc_talk_action","action":"line","id":3,"line":"legacy text"})
                 await guest.send_json({"type":"npc_talk_action","action":"end","id":3})
                 self.assertEqual((await until(host,"npc_talk_action"))["action"],"end")
                 await host.close()

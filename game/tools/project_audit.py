@@ -24,6 +24,62 @@ ERROR = re.compile(r"SCRIPT ERROR:|Parse Error:|SHADER ERROR|\bERROR:")
 ANIMATION = re.compile(r"^(smoke|animation|exercise_motion|walk_style|combat|pc_combat|arena|npc_life|npc_conversation|muscle_tissue|anatomical_body|genetics|optimization|performance)")
 
 
+# Inert source remains available at its historical paths for old branch references.
+# The ordinary two-player mode and exercise-fall ragdoll are current, not retired.
+RETIRED_SPORT_SCOPE=frozenset((
+    'arena_bout.gd',
+    'arena_director.gd',
+    'arena_relationships.gd',
+    'arena_wire.gd',
+    'combat_ai.gd',
+    'combat_animation.gd',
+    'combat_audio.gd',
+    'combat_camera.gd',
+    'combat_contact.gd',
+    'combat_fighter.gd',
+    'combat_fx.gd',
+    'combat_hud.gd',
+    'combat_knockout.gd',
+    'combat_league.gd',
+    'combat_league_menu.gd',
+    'combat_mocap.gd',
+    'combat_personalities.gd',
+    'combat_session.gd',
+    'finish_styles.gd',
+    'gang_battle.gd',
+    'gang_system.gd',
+    'npc_conflict.gd',
+    'party_controller.gd',
+    'tools/arena_test.gd',
+    'tools/boxing_review.gd',
+    'tools/combat_ai_test.gd',
+    'tools/combat_animation_review.gd',
+    'tools/combat_animation_test.gd',
+    'tools/combat_contact_rig_test.gd',
+    'tools/combat_contact_test.gd',
+    'tools/combat_fx_test.gd',
+    'tools/combat_league_test.gd',
+    'tools/combat_mocap_test.gd',
+    'tools/combat_test.gd',
+    'tools/combat_world_test.gd',
+    'tools/finisher_review.gd',
+    'tools/gang_test.gd',
+    'tools/party_coop_test.gd',
+    'tools/party_test.gd',
+))
+def validate_release_scope(root):
+    import fnmatch
+    presets=(root/"export_presets.cfg").read_text(encoding="utf-8")
+    sets=[entry.split(",") for entry in re.findall(r'^exclude_filter="([^"]*)"',presets,re.M)]
+    violations=[]
+    for path in RETIRED_SPORT_SCOPE:
+        if not (root/path).exists():continue
+        if not sets or not all(any(fnmatch.fnmatchcase(path, glob) for glob in group) for group in sets):
+            violations.append("retired path not excluded by every game export: "+path)
+    if "combat_ragdoll.gd" in RETIRED_SPORT_SCOPE or "tools/pc_combat_test.gd" in RETIRED_SPORT_SCOPE:
+        violations.append("workout falls must remain in the release and its tests")
+    return violations
+
 def sources(root: Path):
     for folder, dirs, names in os.walk(root):
         dirs[:] = sorted(d for d in dirs if d not in SKIP and not d.startswith("data_"))
@@ -34,7 +90,7 @@ def sources(root: Path):
 
 
 def audit(root: Path) -> tuple[list[str], int]:
-    errors = []
+    errors = validate_release_scope(root)
     count = 0
     for path in sources(root):
         count += 1
@@ -131,7 +187,7 @@ def main(argv=None) -> int:
     for error in errors:
         print(error, flush=True)
     if args.network:
-        results["network"] = run_logged([sys.executable, "-m", "unittest", "-v", "test_host", "test_arena", "test_conversation", "test_native_mode", "test_embedded_host"], root / "online", logs / "network.log", max(300, args.timeout))
+        results["network"] = run_logged([sys.executable, "-m", "unittest", "-v", "test_host", "test_arena", "test_conversation", "test_native_mode", "test_embedded_host", "test_high_pull_state", "test_meet_clock"], root / "online", logs / "network.log", max(300, args.timeout))
     if args.godot:
         engine = shutil.which(args.godot) or str(Path(args.godot).resolve())
         with tempfile.TemporaryDirectory(prefix="dvor-audit-project-") as temp:
@@ -142,8 +198,8 @@ def main(argv=None) -> int:
             base = [engine, "--headless", "--path", str(project)]
             results["import"] = run_logged(base + ["--editor", "--import"], project, logs / "import.log", max(240, args.timeout), env, engine=True)
             if results["import"]:
-                scripts = sorted(p.relative_to(project).as_posix() for p in sources(project) if p.suffix == ".gd" and not p.name.endswith("_test.gd"))
-                tests = sorted(p.relative_to(project).as_posix() for p in (project / "tools").glob("*_test.gd"))
+                scripts = sorted(p.relative_to(project).as_posix() for p in sources(project) if p.suffix == ".gd" and not p.name.endswith("_test.gd") and p.relative_to(project).as_posix() not in RETIRED_SPORT_SCOPE)
+                tests = sorted(p.relative_to(project).as_posix() for p in (project / "tools").glob("*_test.gd") if p.relative_to(project).as_posix() not in RETIRED_SPORT_SCOPE)
                 if args.animation_only:
                     scripts = []
                     tests = [p for p in tests if ANIMATION.match(Path(p).stem)]
@@ -154,13 +210,7 @@ def main(argv=None) -> int:
                     results[name] = run_logged(base + ["--check-only", "--script", "res://" + script], project, logs / (name + ".log"), args.timeout, env, engine=True)
                 for script in tests[args.shard::args.shards]:
                     name = Path(script).stem
-                    if name == "party_coop_test":
-                        # This fixture requires two authenticated clients and a
-                        # real local server. Never launch it with an empty URL.
-                        command = [sys.executable, str(project / "online/run_party_coop_test.py"), engine]
-                        results[name] = run_logged(command, project, logs / (name + ".log"), max(args.timeout, 210), env, engine=True)
-                    else:
-                        results[name] = run_logged(base + ["--script", "res://" + script], project, logs / (name + ".log"), args.timeout, env, engine=True)
+                    results[name] = run_logged(base + ["--script", "res://" + script], project, logs / (name + ".log"), args.timeout, env, engine=True)
                 if args.shard == 0 and not args.animation_only:
                     results["boot"] = run_logged(base + ["--quit-after", "90"], project, logs / "boot.log", args.timeout, env, engine=True)
     failed = [name for name, passed in results.items() if not passed]

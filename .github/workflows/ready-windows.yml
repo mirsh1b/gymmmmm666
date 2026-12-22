@@ -43,7 +43,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:DVOR_TEST_HELPER = (Resolve-Path dist/DvorServer.exe).Path
           Push-Location online
-          python -m unittest -v test_embedded_host test_native_mode test_arena
+          python -m unittest -v test_embedded_host test_native_mode test_conversation
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
       - name: Install pinned Godot and export template

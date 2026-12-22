@@ -26,10 +26,10 @@ static func npc_style(identity: int) -> int:
 static func resident_style(identity: int,home: String,temperament: int) -> int:
 	var choices: Array
 	match home:
-		"boxing": choices=[4,3,4,0]
+		"mobility_walk": choices=[4,3,4,0]
 		"gym": choices=[2,4,2,1]
 		"workout": choices=[0,1,4,3]
-		"west_gang","east_gang": choices=[2,0,3,1]
+		"west_walk","east_walk": choices=[2,0,3,1]
 		_: choices=[0,1,3,5]
 	return int(choices[posmod(identity*7+temperament,choices.size())])
 

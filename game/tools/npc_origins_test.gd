@@ -3,7 +3,6 @@ const Crowd = preload("res://npc_crowd.gd")
 const Train = preload("res://npc_training.gd")
 const Origins = preload("res://npc_origins.gd")
 const Social = preload("res://npc_social.gd")
-const Dialogue = preload("res://npc_dialogue.gd")
 const Remote = preload("res://remote_athlete.gd")
 const Balance = preload("res://training_balance.gd")
 var failures: int = 0
@@ -43,7 +42,7 @@ func _run() -> void:
 		var alias:=Origins.nickname(resident)
 		aliases[alias]=true
 		check(not alias.is_empty() and Origins.display_name(resident)==str(resident.name)+" «"+alias+"»","Unique displayed alias %d"%i)
-		check(Dialogue.answer(resident,[],{},"nickname")==Origins.nickname_story(resident) and Origins.nickname_story(resident).length()>50,"Personal nickname story %d"%i)
+		check(Origins.nickname_story(resident).length()>50,"Personal nickname story %d"%i)
 		var bio: String=Origins.biography(resident)
 		check(bio.length()>100 and not Origins.advice(resident).is_empty(),"Individual lore %d"%i)
 		bios[bio]=true
@@ -51,7 +50,7 @@ func _run() -> void:
 		check(resident.records.is_empty() and int(resident.sets)==0 and float(resident.training)==0.0,"Prior experience is not a fabricated live record")
 		for ex in range(Balance.EXERCISE_COUNT):
 			check(is_equal_approx(float(resident.mastery[ex]),0.0) and is_equal_approx(float(resident.mastery_work_seconds[ex]),0.0),"NPC %d starts exercise %d at zero mastery" % [i,ex])
-		check(Dialogue.answer(resident,[],{},"personality")==bio,"Biography available in dialogue")
+		check(bio!=Origins.nickname_story(resident),"Biography and nickname story remain distinct source data")
 		var goal: Array=Social.goal(resident)
 		check(goal==Origins.goals(resident)[0],"Individual initial goal")
 		check(initial_states[i][13]==resident.growth,"Real physique in replicated pose")

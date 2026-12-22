@@ -1,1 +1,211 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="920" viewBox="0 0 760 920"><rect width="760" height="920" fill="#222b2c"/><g transform="translate(380 320) scale(10)"><rect x="-38" y="-32" width="76" height="92" fill="#3c4848" stroke="#abb8ad" stroke-width=".2"/><g fill="#737e6d" stroke="#a8bd9b" stroke-width=".18"><rect x="-16" y="-29" width="32" height="12"/><rect x="-13.7" y="-6.5" width="27.4" height="20.15"/><rect x="-7" y="-16" width="14" height="9.5"/><rect x="-34" y="16" width="24" height="20"/><rect x="-9" y="18" width="18" height="19"/></g><g fill="#4a687d" stroke="#9bb6cb" stroke-width=".18"><rect x="12" y="16" width="22" height="20"/><rect x="-7" y="40" width="14" height="16"/></g><g fill="#8a6555" stroke="#d3a68e" stroke-width=".18"><rect x="-34" y="40" width="25" height="16"/><rect x="9" y="40" width="25" height="16"/></g><g fill="#b3aa97" opacity=".8"><rect x="-1.6" y="13.65" width="3.2" height="4.35"/><rect x="-1.6" y="37" width="3.2" height="3"/><rect x="-23.6" y="13.5" width="3.2" height="2.5"/><rect x="21.4" y="13.5" width="3.2" height="2.5"/><rect x="-23.6" y="36" width="3.2" height="4"/><rect x="21.4" y="36" width="3.2" height="4"/></g><g fill="#273336" stroke="#a1a7a0" stroke-width=".12"><rect x="-25.5" y="-15" width="9" height="6"/><rect x="-25.5" y="-3" width="9" height="6"/><rect x="-25.5" y="7" width="9" height="6"/><rect x="16.5" y="-15" width="9" height="6"/><rect x="16.5" y="-3" width="9" height="6"/><rect x="16.5" y="7" width="9" height="6"/></g><g fill="none" stroke="#d1d8d2" stroke-width=".18"><rect x="20" y="22" width="6" height="6"/><rect x="-4" y="44" width="8" height="8"/></g><g font-family="sans-serif" font-size="1.38" font-weight="bold" fill="#f3f0e8" text-anchor="middle"><text x="0" y="-23">СЕВЕРНЫЙ СКВЕР</text><text x="0" y="-12">IRON / КАЧАЛКА</text><text x="0" y="2">СТАРЫЙ ДВОР</text><text x="0" y="4">6 СНАРЯДОВ*</text><text x="-22" y="26">МИРНЫЙ ПАРК</text><text x="23" y="20">БОКСЕРСКИЙ КЛУБ</text><text x="0" y="27">ПЛОЩАДЬ</text><text x="-21.5" y="48">ЗАПАДНЫЙ</text><text x="-21.5" y="50">КВАРТАЛ</text><text x="21.5" y="48">ВОСТОЧНЫЙ</text><text x="21.5" y="50">КВАРТАЛ</text><text x="0" y="48.5">АРЕНА</text></g><g fill="#e2bb79" font-size="1.2" font-family="sans-serif"><text x="-36" y="-30">С ↑</text><text x="-36" y="59">76 × 92 м  ·  *включая качалку</text></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000">
+<rect x="0.00" y="0.00" width="1440.00" height="1000.00" rx="0" fill="#f6f3eb" stroke="none" stroke-width="1"/>
+<text x="73.00" y="45.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="18" fill="#2a5546" font-weight="700" letter-spacing="2">ДВОР   /   ПЛАН КАМПУСА</text>
+<text x="70.00" y="98.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="53" fill="#243b35" font-weight="700" letter-spacing="0">Компактный двор</text>
+<text x="937.00" y="72.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#2a5546" font-weight="700" letter-spacing="1">ПЛАН ПО КООРДИНАТАМ ИГРЫ</text>
+<rect x="74.40" y="151.60" width="851.20" height="761.60" rx="0" fill="#dae4d4" stroke="#778c7c" stroke-width="2"/>
+<circle cx="158.06" cy="202.27" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="155.06" cy="198.27" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="114.38" cy="208.65" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="111.38" cy="204.65" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="841.26" cy="202.27" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="838.26" cy="198.27" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="884.94" cy="208.65" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="881.94" cy="204.65" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="158.17" cy="303.07" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="155.17" cy="299.07" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="114.49" cy="309.45" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="111.49" cy="305.45" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="841.37" cy="303.07" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="838.37" cy="299.07" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="885.05" cy="309.45" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="882.05" cy="305.45" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="158.29" cy="403.87" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="155.29" cy="399.87" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="114.61" cy="410.25" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="111.61" cy="406.25" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="841.49" cy="403.87" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="838.49" cy="399.87" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="885.17" cy="410.25" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="882.17" cy="406.25" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="158.40" cy="504.67" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="155.40" cy="500.67" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="114.72" cy="511.05" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="111.72" cy="507.05" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="841.60" cy="504.67" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="838.60" cy="500.67" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="885.28" cy="511.05" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="882.28" cy="507.05" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="158.51" cy="605.47" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="155.51" cy="601.47" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="114.83" cy="611.85" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="111.83" cy="607.85" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="841.71" cy="605.47" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="838.71" cy="601.47" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="885.39" cy="611.85" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="882.39" cy="607.85" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="158.63" cy="706.27" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="155.63" cy="702.27" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="114.95" cy="712.65" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="111.95" cy="708.65" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="841.83" cy="706.27" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="838.83" cy="702.27" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="885.51" cy="712.65" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="882.51" cy="708.65" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="158.74" cy="807.07" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="155.74" cy="803.07" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="115.06" cy="813.45" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="112.06" cy="809.45" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="841.94" cy="807.07" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="838.94" cy="803.07" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<circle cx="885.62" cy="813.45" r="17" fill="#bad0b1" stroke="none" stroke-width="1"/>
+<circle cx="882.62" cy="809.45" r="9" fill="#abc3a4" stroke="none" stroke-width="1"/>
+<path d="M500.00 913.20 L500.00 644.40" fill="none" stroke="#c0aa8a" stroke-width="42.336" stroke-linecap="round"/>
+<path d="M500.00 722.80 L404.80 722.80" fill="none" stroke="#c0aa8a" stroke-width="33.376" stroke-linecap="round"/>
+<path d="M500.00 722.80 L595.20 722.80" fill="none" stroke="#c0aa8a" stroke-width="33.376" stroke-linecap="round"/>
+<path d="M500.00 812.40 L276.00 812.40" fill="none" stroke="#c0aa8a" stroke-width="33.376" stroke-linecap="round"/>
+<path d="M500.00 812.40 L724.00 812.40" fill="none" stroke="#c0aa8a" stroke-width="33.376" stroke-linecap="round"/>
+<path d="M276.00 812.40 L220.00 756.40" fill="none" stroke="#c0aa8a" stroke-width="33.376" stroke-linecap="round"/>
+<path d="M724.00 812.40 L780.00 756.40" fill="none" stroke="#c0aa8a" stroke-width="33.376" stroke-linecap="round"/>
+<path d="M220.00 756.40 L220.00 286.00" fill="none" stroke="#c0aa8a" stroke-width="33.376" stroke-linecap="round"/>
+<path d="M780.00 756.40 L780.00 308.40" fill="none" stroke="#c0aa8a" stroke-width="33.376" stroke-linecap="round"/>
+<path d="M220.00 286.00 L276.00 241.20" fill="none" stroke="#c0aa8a" stroke-width="33.376" stroke-linecap="round"/>
+<path d="M780.00 308.40 L712.80 241.20" fill="none" stroke="#c0aa8a" stroke-width="33.376" stroke-linecap="round"/>
+<path d="M276.00 241.20 L712.80 241.20" fill="none" stroke="#c0aa8a" stroke-width="33.376" stroke-linecap="round"/>
+<path d="M500.00 241.20 L500.00 286.00" fill="none" stroke="#c0aa8a" stroke-width="35.616" stroke-linecap="round"/>
+<path d="M500.00 467.44 L500.00 450.08" fill="none" stroke="#c0aa8a" stroke-width="35.616" stroke-linecap="round"/>
+<path d="M500.00 666.80 L271.52 664.56" fill="none" stroke="#c0aa8a" stroke-width="26.656000000000002" stroke-linecap="round"/>
+<path d="M271.52 664.56 L271.52 467.44" fill="none" stroke="#c0aa8a" stroke-width="30.016" stroke-linecap="round"/>
+<path d="M271.52 467.44 L500.00 465.20" fill="none" stroke="#c0aa8a" stroke-width="30.016" stroke-linecap="round"/>
+<path d="M500.00 666.80 L661.28 664.56" fill="none" stroke="#c0aa8a" stroke-width="26.656000000000002" stroke-linecap="round"/>
+<path d="M661.28 664.56 L661.28 467.44" fill="none" stroke="#c0aa8a" stroke-width="30.016" stroke-linecap="round"/>
+<path d="M661.28 467.44 L500.00 465.20" fill="none" stroke="#c0aa8a" stroke-width="30.016" stroke-linecap="round"/>
+<path d="M500.00 913.20 L500.00 644.40" fill="none" stroke="#eaddc2" stroke-width="40.32" stroke-linecap="round"/>
+<path d="M500.00 722.80 L404.80 722.80" fill="none" stroke="#eaddc2" stroke-width="31.359999999999996" stroke-linecap="round"/>
+<path d="M500.00 722.80 L595.20 722.80" fill="none" stroke="#eaddc2" stroke-width="31.359999999999996" stroke-linecap="round"/>
+<path d="M500.00 812.40 L276.00 812.40" fill="none" stroke="#eaddc2" stroke-width="31.359999999999996" stroke-linecap="round"/>
+<path d="M500.00 812.40 L724.00 812.40" fill="none" stroke="#eaddc2" stroke-width="31.359999999999996" stroke-linecap="round"/>
+<path d="M276.00 812.40 L220.00 756.40" fill="none" stroke="#eaddc2" stroke-width="31.359999999999996" stroke-linecap="round"/>
+<path d="M724.00 812.40 L780.00 756.40" fill="none" stroke="#eaddc2" stroke-width="31.359999999999996" stroke-linecap="round"/>
+<path d="M220.00 756.40 L220.00 286.00" fill="none" stroke="#eaddc2" stroke-width="31.359999999999996" stroke-linecap="round"/>
+<path d="M780.00 756.40 L780.00 308.40" fill="none" stroke="#eaddc2" stroke-width="31.359999999999996" stroke-linecap="round"/>
+<path d="M220.00 286.00 L276.00 241.20" fill="none" stroke="#eaddc2" stroke-width="31.359999999999996" stroke-linecap="round"/>
+<path d="M780.00 308.40 L712.80 241.20" fill="none" stroke="#eaddc2" stroke-width="31.359999999999996" stroke-linecap="round"/>
+<path d="M276.00 241.20 L712.80 241.20" fill="none" stroke="#eaddc2" stroke-width="31.359999999999996" stroke-linecap="round"/>
+<path d="M500.00 241.20 L500.00 286.00" fill="none" stroke="#eaddc2" stroke-width="33.599999999999994" stroke-linecap="round"/>
+<path d="M500.00 467.44 L500.00 450.08" fill="none" stroke="#eaddc2" stroke-width="33.599999999999994" stroke-linecap="round"/>
+<path d="M500.00 666.80 L271.52 664.56" fill="none" stroke="#eaddc2" stroke-width="24.64" stroke-linecap="round"/>
+<path d="M271.52 664.56 L271.52 467.44" fill="none" stroke="#eaddc2" stroke-width="28.0" stroke-linecap="round"/>
+<path d="M271.52 467.44 L500.00 465.20" fill="none" stroke="#eaddc2" stroke-width="28.0" stroke-linecap="round"/>
+<path d="M500.00 666.80 L661.28 664.56" fill="none" stroke="#eaddc2" stroke-width="24.64" stroke-linecap="round"/>
+<path d="M661.28 664.56 L661.28 467.44" fill="none" stroke="#eaddc2" stroke-width="28.0" stroke-linecap="round"/>
+<path d="M661.28 467.44 L500.00 465.20" fill="none" stroke="#eaddc2" stroke-width="28.0" stroke-linecap="round"/>
+<rect x="287.20" y="473.04" width="358.40" height="171.36" rx="0" fill="#d9a288" stroke="#ae6954" stroke-width="2"/>
+<rect x="399.20" y="286.00" width="246.40" height="168.00" rx="0" fill="#dbe7db" stroke="#2a5546" stroke-width="2"/>
+<rect x="326.40" y="678.00" width="78.40" height="89.60" rx="0" fill="#efe0b3" stroke="#94651f" stroke-width="2"/>
+<rect x="595.20" y="678.00" width="78.40" height="89.60" rx="0" fill="#cee1e4" stroke="#426d7b" stroke-width="2"/>
+<rect x="674.72" y="496.56" width="52.64" height="112.00" rx="0" fill="#e5d6bf" stroke="#907454" stroke-width="2"/>
+<path d="M482.08 454.00 L517.92 454.00" fill="none" stroke="#f8f6df" stroke-width="5.04" stroke-linecap="round"/>
+<path d="M482.08 286.00 L517.92 286.00" fill="none" stroke="#f8f6df" stroke-width="5.04" stroke-linecap="round"/>
+<path d="M404.80 711.60 L404.80 734.00" fill="none" stroke="#fcf8de" stroke-width="5.04" stroke-linecap="round"/>
+<path d="M595.20 711.60 L595.20 734.00" fill="none" stroke="#fcf8de" stroke-width="5.04" stroke-linecap="round"/>
+<path d="M486.34 510.00 L513.66 510.00" fill="none" stroke="#613a2c" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<circle cx="486.34" cy="510.00" r="2.7" fill="#53382e" stroke="none" stroke-width="1"/>
+<circle cx="513.66" cy="510.00" r="2.7" fill="#53382e" stroke="none" stroke-width="1"/>
+<path d="M526.88 501.04 L526.88 520.08" fill="none" stroke="#673c30" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<path d="M534.72 501.04 L534.72 520.08" fill="none" stroke="#673c30" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<rect x="455.20" y="320.16" width="6.72" height="21.28" rx="0" fill="#2a5546" stroke="#2a5546" stroke-width="1"/>
+<path d="M449.04 324.08 L468.08 324.08" fill="none" stroke="#2a5546" stroke-width="1.904" stroke-linecap="round"/>
+<path d="M424.74 510.00 L452.06 510.00" fill="none" stroke="#613a2c" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<circle cx="424.74" cy="510.00" r="2.7" fill="#53382e" stroke="none" stroke-width="1"/>
+<circle cx="452.06" cy="510.00" r="2.7" fill="#53382e" stroke="none" stroke-width="1"/>
+<path d="M387.44 501.04 L387.44 520.08" fill="none" stroke="#673c30" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<path d="M395.28 501.04 L395.28 520.08" fill="none" stroke="#673c30" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<rect x="455.20" y="413.12" width="6.72" height="21.28" rx="0" fill="#2a5546" stroke="#2a5546" stroke-width="1"/>
+<path d="M449.04 417.04 L468.08 417.04" fill="none" stroke="#2a5546" stroke-width="1.904" stroke-linecap="round"/>
+<path d="M570.34 510.00 L597.66 510.00" fill="none" stroke="#613a2c" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<circle cx="570.34" cy="510.00" r="2.7" fill="#53382e" stroke="none" stroke-width="1"/>
+<circle cx="597.66" cy="510.00" r="2.7" fill="#53382e" stroke="none" stroke-width="1"/>
+<path d="M619.28 501.04 L619.28 520.08" fill="none" stroke="#673c30" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<path d="M627.12 501.04 L627.12 520.08" fill="none" stroke="#673c30" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<rect x="455.20" y="362.72" width="6.72" height="21.28" rx="0" fill="#2a5546" stroke="#2a5546" stroke-width="1"/>
+<path d="M449.04 366.64 L468.08 366.64" fill="none" stroke="#2a5546" stroke-width="1.904" stroke-linecap="round"/>
+<rect x="595.65" y="419.95" width="19.26" height="15.23" rx="0" fill="none" stroke="#2a5546" stroke-width="2"/>
+<rect x="595.65" y="380.75" width="19.26" height="15.23" rx="0" fill="none" stroke="#2a5546" stroke-width="2"/>
+<rect x="595.65" y="341.55" width="19.26" height="15.23" rx="0" fill="none" stroke="#2a5546" stroke-width="2"/>
+<path d="M385.54 583.92 L412.86 583.92" fill="none" stroke="#613a2c" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<circle cx="385.54" cy="583.92" r="2.7" fill="#53382e" stroke="none" stroke-width="1"/>
+<circle cx="412.86" cy="583.92" r="2.7" fill="#53382e" stroke="none" stroke-width="1"/>
+<path d="M440.08 590.64 L440.08 609.68" fill="none" stroke="#673c30" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<path d="M447.92 590.64 L447.92 609.68" fill="none" stroke="#673c30" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<path d="M571.46 583.92 L598.78 583.92" fill="none" stroke="#613a2c" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<circle cx="571.46" cy="583.92" r="2.7" fill="#53382e" stroke="none" stroke-width="1"/>
+<circle cx="598.78" cy="583.92" r="2.7" fill="#53382e" stroke="none" stroke-width="1"/>
+<path d="M619.28 585.04 L619.28 604.08" fill="none" stroke="#673c30" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<path d="M627.12 585.04 L627.12 604.08" fill="none" stroke="#673c30" stroke-width="2.2399999999999998" stroke-linecap="round"/>
+<rect x="527.22" y="334.50" width="10.53" height="16.13" rx="0" fill="#88aaa4" stroke="#2a5546" stroke-width="1"/>
+<rect x="529.12" y="394.08" width="6.72" height="21.28" rx="0" fill="#2a5546" stroke="#2a5546" stroke-width="1"/>
+<path d="M522.96 398.00 L542.00 398.00" fill="none" stroke="#2a5546" stroke-width="1.904" stroke-linecap="round"/>
+<path d="M304.56 549.20 L341.52 549.20" fill="none" stroke="#523d2d" stroke-width="1.68" stroke-linecap="round"/>
+<circle cx="318.67" cy="553.20" r="3.8" fill="#e7c288" stroke="#614c31" stroke-width="1.6"/>
+<circle cx="327.41" cy="553.20" r="3.8" fill="#e7c288" stroke="#614c31" stroke-width="1.6"/>
+<rect x="461.14" y="559.28" width="17.36" height="33.60" rx="0" fill="#765d4d" stroke="none" stroke-width="1"/>
+<rect x="491.38" y="559.28" width="17.36" height="33.60" rx="0" fill="#765d4d" stroke="none" stroke-width="1"/>
+<rect x="521.62" y="559.28" width="17.36" height="33.60" rx="0" fill="#765d4d" stroke="none" stroke-width="1"/>
+<rect x="468.98" y="604.08" width="17.36" height="33.60" rx="0" fill="#765d4d" stroke="none" stroke-width="1"/>
+<rect x="504.82" y="604.08" width="17.36" height="33.60" rx="0" fill="#765d4d" stroke="none" stroke-width="1"/>
+<rect x="344.66" y="704.88" width="10.53" height="35.84" rx="0" fill="#766849" stroke="none" stroke-width="1"/>
+<rect x="644.82" y="704.88" width="10.53" height="35.84" rx="0" fill="#766849" stroke="none" stroke-width="1"/>
+<rect x="689.06" y="543.82" width="8.29" height="21.84" rx="0" fill="#857253" stroke="none" stroke-width="1"/>
+<text x="500.00" y="218.80" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="14" fill="#53685d" font-weight="600" letter-spacing="1">СЕВЕРНАЯ АЛЛЕЯ</text>
+<text x="220.00" y="838.16" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="14" fill="#53685d" font-weight="600" letter-spacing="1">ПРОГУЛОЧНАЯ</text>
+<text x="777.76" y="838.16" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="14" fill="#53685d" font-weight="600" letter-spacing="1">ПЕТЛЯ</text>
+<circle cx="400.32" cy="288.24" r="13.5" fill="#2a5546" stroke="#f7f5ea" stroke-width="1.4"/>
+<text x="400.32" y="293.24" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="13" fill="#fff7e6" font-weight="700" letter-spacing="0">01</text>
+<circle cx="288.32" cy="475.28" r="13.5" fill="#aa5e42" stroke="#f7f5ea" stroke-width="1.4"/>
+<text x="288.32" y="480.28" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="13" fill="#fff7e6" font-weight="700" letter-spacing="0">02</text>
+<circle cx="327.52" cy="680.24" r="13.5" fill="#94651f" stroke="#f7f5ea" stroke-width="1.4"/>
+<text x="327.52" y="685.24" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="13" fill="#fff7e6" font-weight="700" letter-spacing="0">03</text>
+<circle cx="672.48" cy="680.24" r="13.5" fill="#426d7b" stroke="#f7f5ea" stroke-width="1.4"/>
+<text x="672.48" y="685.24" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="13" fill="#fff7e6" font-weight="700" letter-spacing="0">04</text>
+<circle cx="729.60" cy="498.80" r="13.5" fill="#735842" stroke="#f7f5ea" stroke-width="1.4"/>
+<text x="729.60" y="503.80" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="13" fill="#fff7e6" font-weight="700" letter-spacing="0">05</text>
+<path d="M482.08 913.20 L517.92 913.20" fill="none" stroke="#f6f3eb" stroke-width="5.6" stroke-linecap="round"/>
+<text x="500.00" y="892.80" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="20" fill="#2a5546" font-weight="700" letter-spacing="0">▲</text>
+<text x="500.00" y="911.80" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="14" fill="#2a5546" font-weight="700" letter-spacing="1">ВХОД</text>
+<text x="87.00" y="182.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#2a5546" font-weight="700" letter-spacing="0">С ↑</text>
+<path d="M96.80 885.20 L208.80 885.20" fill="none" stroke="#243b35" stroke-width="2" stroke-linecap="round"/>
+<text x="96.80" y="877.20" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="13" fill="#243b35" font-weight="400" letter-spacing="0">10 м</text>
+<text x="955.00" y="165.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="30" fill="#243b35" font-weight="700" letter-spacing="0">76 × 68 м</text>
+<text x="955.00" y="192.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="17" fill="#243731" font-weight="400" letter-spacing="0">Север сверху • масштаб в метрах</text>
+<circle cx="971.00" cy="248.00" r="16" fill="#2a5546" stroke="none" stroke-width="1"/>
+<text x="971.00" y="254.00" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="15" fill="#fff9ec" font-weight="700" letter-spacing="0">01</text>
+<text x="999.00" y="255.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="22" fill="#243b35" font-weight="700" letter-spacing="0">Крытый зал</text>
+<text x="998.00" y="285.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#243731" font-weight="400" letter-spacing="0">Три жима лёжа, три стойки ног,</text>
+<text x="998.00" y="309.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#243731" font-weight="400" letter-spacing="0">скамья Скотта и зона гантелей.</text>
+<text x="998.00" y="333.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#243731" font-weight="400" letter-spacing="0">Двери на юг и на север.</text>
+<circle cx="971.00" cy="383.00" r="16" fill="#aa5e42" stroke="none" stroke-width="1"/>
+<text x="971.00" y="389.00" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="15" fill="#fff9ec" font-weight="700" letter-spacing="0">02</text>
+<text x="999.00" y="390.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="22" fill="#243b35" font-weight="700" letter-spacing="0">Воркаут-парк</text>
+<text x="998.00" y="420.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#243731" font-weight="400" letter-spacing="0">Пять турников, пять пар брусьев,</text>
+<text x="998.00" y="444.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#243731" font-weight="400" letter-spacing="0">пять матов. Кольца отдельно,</text>
+<text x="998.00" y="468.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#243731" font-weight="400" letter-spacing="0">с пространством для раскачки.</text>
+<circle cx="971.00" cy="518.00" r="16" fill="#94651f" stroke="none" stroke-width="1"/>
+<text x="971.00" y="524.00" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="15" fill="#fff9ec" font-weight="700" letter-spacing="0">03</text>
+<text x="999.00" y="525.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="22" fill="#243b35" font-weight="700" letter-spacing="0">Продукты</text>
+<text x="998.00" y="555.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#243731" font-weight="400" letter-spacing="0">Вход справа, с центральной аллеи.</text>
+<circle cx="971.00" cy="603.00" r="16" fill="#426d7b" stroke="none" stroke-width="1"/>
+<text x="971.00" y="609.00" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="15" fill="#fff9ec" font-weight="700" letter-spacing="0">04</text>
+<text x="999.00" y="610.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="22" fill="#243b35" font-weight="700" letter-spacing="0">Спорттовары</text>
+<text x="998.00" y="640.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#243731" font-weight="400" letter-spacing="0">Вход слева, напротив продуктов.</text>
+<circle cx="971.00" cy="688.00" r="16" fill="#735842" stroke="none" stroke-width="1"/>
+<text x="971.00" y="694.00" text-anchor="middle" font-family="DejaVu Sans,sans-serif" font-size="15" fill="#fff9ec" font-weight="700" letter-spacing="0">05</text>
+<text x="999.00" y="695.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="22" fill="#243b35" font-weight="700" letter-spacing="0">Турнирная площадка</text>
+<text x="998.00" y="725.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#243731" font-weight="400" letter-spacing="0">Стойка регистрации и места зрителей.</text>
+<text x="998.00" y="749.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#243731" font-weight="400" letter-spacing="0">Выступления на настоящих снарядах.</text>
+<rect x="952.00" y="806.00" width="426.00" height="108.00" rx="9" fill="#e4e9dc" stroke="none" stroke-width="1"/>
+<text x="972.00" y="837.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="15" fill="#2a5546" font-weight="700" letter-spacing="1">КОРОЧЕ ДО МАГАЗИНОВ</text>
+<text x="972.00" y="868.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="20" fill="#243b35" font-weight="600" letter-spacing="0">От дверей зала: 49 → 30 м</text>
+<text x="972.00" y="893.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#243b35" font-weight="400" letter-spacing="0">От уличного турника: 42 → 23–24 м</text>
+<text x="76.00" y="962.00" text-anchor="start" font-family="DejaVu Sans,sans-serif" font-size="16" fill="#56665b" font-weight="400" letter-spacing="0">Схема действующей геометрии, не кадр геймплея. Все четыре здания/площадки и регистрация соединены пешком.</text>
+</svg>

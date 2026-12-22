@@ -6,20 +6,9 @@ signal save_acknowledged(slot: int, revision: int, deleted: bool)
 signal saves_confirmed
 signal roster_changed
 signal record_board_changed
-signal gang_treasury_changed
 const PROTOCOL = 1
 const WORLD_SYNC = 14
 const SaveSlots = preload("res://save_slots.gd")
-var arena_slots: Array=[{},{}]
-var party_supported:=false
-var party_state:Dictionary={}
-var party_revision: int=-1
-var party_inputs:Array=[]
-var party_error: String=""
-var gang_treasury: Dictionary={"revision":-1,"team":-1,"balance":0,"balances":[0,0],"influence_bonus":[0.0,0.0,0.0],"pending_support":false,"team_support":false,"ledger":[]}
-var gang_treasury_replies: Array=[]
-var arena_replies: Array=[]
-var arena_revision := -1
 var player_revisions: Dictionary = {}
 var rack_revision := -1
 var server_weather_revision := -1
@@ -53,6 +42,12 @@ var npc_social_events: Array = []
 var npc_duel_actions: Array = []
 var npc_duel_replies: Array = []
 var npc_talk_actions: Array = []
+var npc_meet_requests:Array=[]
+var meet_clock:float=0.0
+var meet_ms:int=0
+var meet_key:String=""
+func meet_now()->float:return meet_clock+maxf(0.0,float(Time.get_ticks_msec()-meet_ms)/1000.0)
+var requested_population: int=-1
 var npc_talk_replies: Array = []
 var npc_stations: Array = []
 var player_stations: Dictionary = {}
@@ -153,7 +148,7 @@ func open_socket() -> void:
 func can_send_snapshot() -> bool:
 	return ready_online and peer.get_ready_state()==WebSocketPeer.STATE_OPEN and peer.get_current_outbound_buffered_amount()<=SNAPSHOT_BACKLOG
 
-const WORLD_COMMANDS = ["npc_talk_action","npc_talk_reply","npc_duel_action","npc_duel_reply","npc_social_event","gang_treasury_action"]
+const WORLD_COMMANDS = ["npc_talk_action","npc_talk_reply","npc_duel_action","npc_duel_reply","npc_social_event","npc_population_request","npc_meet_request"]
 
 func stamp_world_command(data: Dictionary) -> Dictionary:
 	if str(data.get("type","")) not in WORLD_COMMANDS:
@@ -166,7 +161,7 @@ func send(data: Dictionary) -> Error:
 	if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return ERR_CONNECTION_ERROR
 	# State snapshots replace older frames; never queue them behind a slow link.
-	if (str(data.get("type","")) in ["state","npc_update"] or (str(data.get("type",""))=="party_input" and int(data.get("attack",0))==0 and int(data.get("target",0))==0) or (str(data.get("type",""))=="arena_frame" and int(data.get("event",0))==0)) and peer.get_current_outbound_buffered_amount() > SNAPSHOT_BACKLOG:
+	if str(data.get("type","")) in ["state","npc_update"] and peer.get_current_outbound_buffered_amount() > SNAPSHOT_BACKLOG:
 		return ERR_BUSY
 	if str(data.get("type","")) in WORLD_COMMANDS and npc_epoch<0:
 		return ERR_UNAVAILABLE
@@ -174,44 +169,6 @@ func send(data: Dictionary) -> Error:
 	if compressed_world and str(data.get("type",""))=="npc_update":
 		packet=compress_npc_packet(packet)
 	return peer.send_text(packet)
-
-func request_gang_treasury(action: String) -> String:
-	if not ready_online or action!="support":
-		return ""
-	var request_id: String=Crypto.new().generate_random_bytes(16).hex_encode()
-	if send({"type":"gang_treasury_action","action":action,"request_id":request_id})!=OK:
-		return ""
-	return request_id
-
-func apply_gang_treasury(data: Variant) -> void:
-	if not data is Dictionary:
-		return
-	var revision: Variant=data.get("revision",-1)
-	if not (revision is int or revision is float) or not is_finite(float(revision)) or float(revision)<=float(gang_treasury.get("revision",-1)):
-		return
-	var team_value: Variant=data.get("team",-1)
-	if not (team_value is int or team_value is float) or not is_finite(float(team_value)) or int(team_value)!=team_value or int(team_value)<-1 or int(team_value)>1:
-		return
-	var team_id:=int(team_value)
-	var balance: Variant=data.get("balance",0)
-	var bonus: Variant=data.get("influence_bonus",[])
-	var support: Variant=data.get("pending_support",false)
-	if not (balance is int or balance is float) or not is_finite(float(balance)) or float(balance)<0.0 or float(balance)>1000000.0:
-		return
-	if not bonus is Array or bonus.size()!=3 or not support is bool:
-		return
-	for value in bonus:
-		if not (value is int or value is float) or not is_finite(float(value)) or absf(float(value))>20.0:
-			return
-	var balances: Array=[0,0]
-	if team_id in [0,1]:
-		balances[team_id]=int(balance)
-	var ledger: Variant=data.get("ledger",[])
-	gang_treasury={"revision":int(revision),"team":team_id,"balance":int(balance),
-		"balances":balances,"influence_bonus":[float(bonus[0]),float(bonus[1]),float(bonus[2])],
-		"pending_support":support,"team_support":support,
-		"ledger":ledger.duplicate(true) if ledger is Array else []}
-	gang_treasury_changed.emit()
 
 static func compress_npc_packet(packet: String) -> String:
 	var raw:=packet.to_utf8_buffer()
@@ -245,7 +202,6 @@ func clear_world() -> void:
 	npc_pose_frames.clear()
 	npc_sample_ms=-1
 	player_revisions.clear()
-	arena_revision=-1
 	rack_revision=-1
 	server_weather_revision=-1
 	server_weather_sample=-1.0
@@ -264,18 +220,9 @@ func clear_world() -> void:
 	npc_social_events.clear()
 	npc_duel_actions.clear()
 	npc_duel_replies.clear()
-	npc_talk_actions.clear()
+	npc_talk_actions.clear();requested_population=-1;npc_meet_requests.clear()
 	npc_talk_replies.clear()
 	npc_stations.clear()
-	gang_treasury={"revision":-1,"team":-1,"balance":0,"balances":[0,0],"influence_bonus":[0.0,0.0,0.0],"pending_support":false,"team_support":false,"ledger":[]}
-	gang_treasury_replies.clear()
-	arena_slots=[{},{}]
-	party_supported=false
-	party_state.clear()
-	party_revision=-1
-	party_inputs.clear()
-	party_error=""
-	arena_replies.clear()
 	denied_station=-1
 	last_world_frame_ms=0
 	last_pong_ms=0
@@ -519,7 +466,7 @@ func handle_packet(data: Dictionary) -> void:
 		if data.is_empty():
 			return
 	var kind:=str(data.get("type",""))
-	if kind in ["npc_talk_action","npc_talk_reply","npc_duel_action","npc_duel_reply","npc_social_event"] and int(data.get("epoch",npc_epoch))!=npc_epoch:
+	if kind in ["npc_talk_action","npc_talk_reply","npc_duel_action","npc_duel_reply","npc_social_event","npc_population_request","npc_meet_request"] and int(data.get("epoch",npc_epoch))!=npc_epoch:
 		return
 	match kind:
 		"pong":
@@ -531,11 +478,11 @@ func handle_packet(data: Dictionary) -> void:
 					latency=float(last_pong_ms-weather_ping_ms)/2000.0
 				apply_weather_state(sample,latency)
 		"welcome":
+			meet_clock=float(data.get("meet_clock",0));meet_ms=Time.get_ticks_msec();meet_key=str(int(data.get("meet_key",0)))
 			if int(data.get("world_sync",0)) < WORLD_SYNC:
 				fail_connection("Обнови online/host.py на компьютере хозяина и перезапусти сервер. Эта версия требует синхронизацию мира %d." % WORLD_SYNC)
 				return
 			apply_racks(data)
-			apply_gang_treasury(data.get("gang_treasury",{}))
 			player_revisions=data.get("player_revision",{}).duplicate(true)
 			server_weather_revision=-1
 			server_weather_sample=-1.0
@@ -567,7 +514,6 @@ func handle_packet(data: Dictionary) -> void:
 			player_plates=data.get("player_plates",{})
 			count = int(data.get("count", 1))
 			ready_online = true
-			party_supported=bool(data.get("party_supported",false))
 			heartbeat_supported=bool(data.get("heartbeat",false))
 			compressed_world=bool(data.get("compressed_world",false))
 			npc_ack_supported=bool(data.get("npc_ack",false))
@@ -596,35 +542,6 @@ func handle_packet(data: Dictionary) -> void:
 				retries=0
 			connected.emit()
 			roster_changed.emit()
-		"gang_treasury":
-			apply_gang_treasury(data)
-		"gang_treasury_reply":
-			apply_gang_treasury(data.get("treasury",{}))
-			if gang_treasury_replies.size()<16:
-				gang_treasury_replies.append(data.duplicate(true))
-		"party_state":
-			var rev:int=int(data.get("revision",-1))
-			if rev>party_revision:
-				party_revision=rev
-				party_state=data.duplicate(true)
-		"party_input":
-			if party_inputs.size()<64:
-				party_inputs.append(data.duplicate(true))
-		"party_error":
-			party_error=str(data.get("message","Группа недоступна."))
-		"arena_state":
-			var rings: Variant=data.get("slots",[])
-			var revision:=int(data.get("revision",arena_revision+1))
-			if revision>arena_revision and rings is Array and rings.size()==2 and rings[0] is Dictionary and rings[1] is Dictionary:
-				arena_revision=revision
-				arena_slots=rings
-		"arena_reply":
-			# Claim replies carry the entire authoritative arena snapshot, not
-			# just the local slot. Apply it before the director consumes the reply.
-			if data.has("slots") and data.has("revision"):
-				handle_packet({"type":"arena_state","slots":data.slots,"revision":data.revision})
-			if arena_replies.size()<8:
-				arena_replies.append(data)
 		"record_board":
 			var revision: int=int(data.get("revision",record_board_revision+1))
 			var entries: Variant = data.get("entries",[])
@@ -632,6 +549,12 @@ func handle_packet(data: Dictionary) -> void:
 				record_board_revision=revision
 				record_board = entries
 				record_board_changed.emit()
+		"npc_meet_request":
+			if role==npc_owner and npc_meet_requests.size()<8:npc_meet_requests.append(data)
+		"npc_population_request":
+			var amount:Variant=data.get("count")
+			if (amount is int or amount is float) and is_finite(float(amount)) and int(amount)==amount and amount>=1 and amount<=30 and role==npc_owner:
+				requested_population=int(amount)
 		"npc_talk_action":
 			if npc_talk_actions.size()<32:
 				npc_talk_actions.append(data)
@@ -656,7 +579,6 @@ func handle_packet(data: Dictionary) -> void:
 					last_world_frame_ms=npc_ack_ms
 					world_warning=""
 					apply_racks(data)
-					apply_gang_treasury(data.get("gang_treasury",{}))
 		"npc_roster":
 			var epoch := int(data.get("epoch",-1))
 			var sequence := int(data.get("sequence",-1))
@@ -667,7 +589,7 @@ func handle_packet(data: Dictionary) -> void:
 				npc_social_events.clear()
 				npc_duel_actions.clear()
 				npc_duel_replies.clear()
-				npc_talk_actions.clear()
+				npc_talk_actions.clear();requested_population=-1;npc_meet_requests.clear()
 				npc_talk_replies.clear()
 			npc_epoch = epoch
 			npc_sequence = sequence
@@ -682,7 +604,6 @@ func handle_packet(data: Dictionary) -> void:
 			npc_checkpoint = data.get("checkpoint",[])
 			npc_stations = data.get("stations",[])
 			apply_racks(data)
-			apply_gang_treasury(data.get("gang_treasury",{}))
 			npc_revision += 1
 			last_world_frame_ms = Time.get_ticks_msec()
 			world_warning = ""
