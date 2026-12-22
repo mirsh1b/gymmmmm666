@@ -1,0 +1,37 @@
+name: Matched face material evidence
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [feature/dot-face-texture-repair-20261222]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: candidate}
+      - uses: actions/checkout@v4
+        with: {path: reference, ref: 3a4e0834b0feb81e8f5b368bd54141b4925365fe}
+      - name: Install stock Godot and CPU Vulkan
+        run: |
+          sudo apt-get -qy update
+          sudo apt-get -qy install xvfb mesa-vulkan-drivers
+          curl -fsSL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -qo /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot*
+      - name: Render equal camera, light, skin tone and fixed animation poses
+        run: |
+          set -euo pipefail
+          cp candidate/game/tools/face_material_review.gd reference/game/tools/face_material_review.gd
+          for variant in reference candidate; do
+            mkdir -p "$PWD/evidence/$variant"
+            /tmp/godot/Godot* --headless --path "$variant/game" --editor --import >/tmp/import-$variant.log 2>&1
+            xvfb-run -a /tmp/godot/Godot* --path "$variant/game" --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 30 --resolution 640x640 --script res://tools/face_material_review.gd -- --output="$PWD/evidence/$variant" 2>&1 | tee /tmp/face-$variant.log
+            ! grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/face-$variant.log
+            test "$(find evidence/$variant -name '*.png' | wc -l)" -eq 59
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: matched-face-material-photos, path: evidence, if-no-files-found: error}
