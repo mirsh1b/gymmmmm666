@@ -9,11 +9,26 @@ const HEIGHTS:=[167,178,195]
 const OUT:="composition-preview/"
 var specimen:=Game.new() # Deliberately never enters the tree: no slot/world I/O.
 var manifest:Array=[]
+var checkpoint_frames:=0
+func _initialize()->void:
+	print("F2_NATIVE initialize cpu_usec=",Time.get_ticks_usec())
+	super._initialize()
+func _run()->void:
+	print("F2_NATIVE preparing live actor/scene cpu_usec=",Time.get_ticks_usec())
+	await super._run()
+func _capture(label_text:String)->Image:
+	print("F2_NATIVE before frame ",checkpoint_frames+1," ",label_text," cpu_usec=",Time.get_ticks_usec())
+	var im:=await super._capture(label_text)
+	checkpoint_frames+=1
+	print("F2_NATIVE after frame ",checkpoint_frames," ",label_text," cpu_usec=",Time.get_ticks_usec())
+	if im!=null and checkpoint_frames in [1,6,18,39]: im.save_png(OUT+"milestone_%02d.png"%checkpoint_frames)
+	return im
 func _apply_sculpt_preview() -> void:
 	# The older artistic review overrides muscle_scale. This acceptance run must not.
 	pass
 
 func _prepare_actor_geometry() -> void:
+	print("F2_NATIVE live actor ready cpu_usec=",Time.get_ticks_usec())
 	actor.anatomical_model.apply_skin_quality(3,true)
 	actor.anatomical_model.set_high_geometry(true)
 	actor.anatomical_model.set_face_identity(7)
@@ -31,6 +46,7 @@ func configure_camera(angle:float)->void:
 	camera.look_at(Vector3(0,.96,0))
 
 func game_frame(cm:int,index:int,camera_angle:float,sample:float=1.0)->Image:
+	print("F2_NATIVE configure ",cm," cm stage ",index," angle ",camera_angle," cpu_usec=",Time.get_ticks_usec())
 	specimen.height_cm=cm
 	specimen.inspect_stage=-1
 	specimen.preview_stage=index
