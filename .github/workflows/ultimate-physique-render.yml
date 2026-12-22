@@ -15,6 +15,11 @@ on:
       - 'game/tools/physique_weight_preview.gd'
       - '.github/workflows/ultimate-physique-render.yml'
       - 'game/athlete_modules/body_geometry.gd'
+      - 'game/athlete_modules/anatomical_planes.gd'
+      - 'game/athletic_leg_surface.gd'
+      - 'game/body_mesh_workers.gd'
+      - 'game/head_accessories.gd'
+      - 'game/tools/optimization_test.gd'
       - 'game/assets/body/skin/**'
 permissions:
   contents: read

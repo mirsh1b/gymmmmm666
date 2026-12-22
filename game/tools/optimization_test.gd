@@ -76,6 +76,15 @@ func _run() -> void:
 	var before: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var detail: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
 	var max_error: float = 0.0
+	# Independent uncached reference built from the authored rest mesh, not
+	# the production cache or a second call to build_morph_vertices().
+	var reference_atlas := preload("res://athlete_modules/anatomical_planes.gd").new()
+	reference_atlas.build(m.base_vertices,m.bone_indices,m.bone_weights,m.tints)
+	var wrist_shifts: Array[Vector3] = [
+		m.rest_a[4]-m.vector_from(m.shape_anchors[0][4][0]),
+		m.rest_a[10]-m.vector_from(m.shape_anchors[0][10][0])]
+	var pinned_hands := 0
+	var unchanged_regions := 0
 	for i in range(before.size()):
 		var amount: float = 0.0
 		for k in range(6):
@@ -93,10 +102,19 @@ func _run() -> void:
 		var exposed: float = m.tints[i].a if i < m.tints.size() else 1.0
 		sculpt *= clampf(exposed, 0.0, 1.0)
 		if amount<0.45 and p.y>0.17 and p.y<0.852:sculpt+=BodySculpt.starter_leg(p,amount)
-		var expected: Vector3 = (m.shape_at(p, m.mid_vertices[i], m.full_vertices[i], amount) + sculpt).lerp(p, m.face_blends[i])
+		var legacy: Vector3 = m.shape_at(p, m.mid_vertices[i], m.full_vertices[i], amount) + sculpt
+		var plane: Vector3 = reference_atlas.relief[i]*(0.17+0.83*smoothstep(0.0,1.6,amount))
+		var expected: Vector3 = (legacy+plane).lerp(p,m.face_blends[i])
+		var pin: float=reference_atlas.hand_pin[i]
+		if not is_zero_approx(pin):
+			expected=expected.lerp(p+wrist_shifts[0 if pin<0.0 else 1]+reference_atlas.palm_detail[i],absf(pin))
+			if absf(pin)>0.999:pinned_hands+=1
+		elif plane==Vector3.ZERO:
+			unchanged_regions+=1
 		expected+=preload("res://npc_faces.gd").facial_planes(p)
 		max_error = maxf(max_error, expected.distance_to(before[i]))
 		check(absf(detail[i].y-amount)<0.000002,"Local shader growth changed")
+	check(pinned_hands>400 and unchanged_regions>1000,"Exact reference covers both new pinned hands and unchanged areas")
 	check(max_error<0.000002,"Cached morph changed vertices")
 	# Partial uniform updates must yield the same values as a forced full upload.
 	m.refresh_muscle_uniforms(true)
