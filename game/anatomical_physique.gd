@@ -30,6 +30,12 @@ static func clean(raw: Variant,g: Array,identity: int=-1) -> Dictionary:
 			base[i]=clampf(float(base[i])*(0.96 if identity%2==0 else 1.04),0.0,Balance.MAX_GROWTH)
 			base[i+1]=clampf(float(base[i+1])*(1.04 if identity%2==0 else 0.96),0.0,Balance.MAX_GROWTH)
 	return {"tone":int(numeric(source.get("tone",tone),tone,0,7)),"fat":numeric(source.get("fat",fat),fat,9,28),"groups":base}
+# Surface definition is independent of total mass. Low fat, temporary pump or
+# a trained chest alone cannot carve six rigid blocks into a novice abdomen.
+static func core_definition(p: Dictionary) -> Vector2:
+	var cover:=1.0-smoothstep(12.0,27.0,float(p.fat))
+	return Vector2(smoothstep(0.20,0.93,float(p.groups[3])),smoothstep(0.18,0.90,float(p.groups[4])))*cover
+
 static func growth_step(p: Dictionary,dose: Array,ex: int,grip: int,transitioned: bool,identity: int=-1) -> void:
 	var groups: Array=p.groups
 	var dominant:=1 if identity<0 or identity%3!=0 else -1

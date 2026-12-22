@@ -17,11 +17,8 @@ static func torso(p: Vector3,development: float) -> Vector3:
 	var clavicular: float=bell(x,0.112,0.075)*bell(y,1.405-0.16*x,0.040)*front*trunk
 	var pec_edge: float=bell(x,0.108,0.086)*bell(y,1.252+0.20*x,0.012)*front
 	var sternum: float=bell(x,0.0,0.012)*bell(y,1.335,0.080)*front
-	var abs_gate: float=smoothstep(0.985,1.025,y)*(1.0-smoothstep(1.215,1.255,y))*front*trunk
-	var abs_rows: float=bell(y,1.045,0.027)+bell(y,1.105,0.027)+bell(y,1.165,0.026)+0.65*bell(y,1.211,0.022)
-	var abs_center: float=bell(x,0.052,0.043)
-	var abs_separation: float=bell(y,1.075+0.07*x,0.009)+bell(y,1.135+0.07*x,0.009)+0.7*bell(y,1.193+0.08*x,0.009)
-	var linea: float=bell(x,0.0,0.010)
+	# Individual ab blocks must follow the actual trained rectus and fat
+	# (material core_definition), not this shared, group-independent mesh.
 	var oblique: float=bell(x,0.151,0.047)*bell(y,1.105,0.105)*trunk
 	var serr_axis: float=y+0.55*(x-0.15)
 	var serratus: float=bell(x,0.166,0.034)*front*trunk*(bell(serr_axis,1.174,0.017)+0.9*bell(serr_axis,1.218,0.017)+0.7*bell(serr_axis,1.260,0.016))
@@ -29,13 +26,21 @@ static func torso(p: Vector3,development: float) -> Vector3:
 	var trap: float=bell(x,0.083,0.078)*bell(y,1.425,0.078)*rear
 	var scapula: float=bell(x,0.112,0.058)*bell(y,1.365-0.20*x,0.050)*rear
 	var erector: float=bell(x,0.037,0.024)*bell(y,1.13,0.135)*rear
+	# The lateral ribcage runs into the armpit, not a second sphere. Its
+	# broad wing is strongest above the waist and wraps around to the back.
+	var side_band:=smoothstep(0.096,0.158,x)*(1.0-smoothstep(0.201,0.237,x))
+	var side_lat:=side_band*bell(y,1.255,0.101)*smoothstep(-0.073,0.056,z)
+	var clavicle:=bell(y,1.448-0.10*x,0.016)*bell(x,0.107,0.068)*front
+	var lower_pec:=bell(x,0.099,0.068)*bell(y,1.281+0.14*x,0.040)*front
+	var groove:=bell(x,0.163+0.42*(y-1.34),0.015)*bell(y,1.356,0.065)*front
+	var scapular_spine:=bell(y,1.392+0.30*(x-0.11),0.018)*bell(x,0.112,0.067)*rear
 	var lateral: float=signf(p.x)
 	var depth: float=signf(z)
 	var strength: float=development
 	return Vector3(
-		lateral*strength*(0.0021*pec+0.0035*lat+0.0025*oblique),
-		0.0025*trap*strength,
-		depth*strength*(0.0058*pec+0.0015*clavicular-0.0010*pec_edge-0.0010*sternum+0.0028*abs_gate*abs_rows*abs_center-0.0010*abs_gate*abs_separation-0.0008*abs_gate*linea+0.0022*serratus+0.0040*lat+0.0030*trap+0.0018*scapula+0.0018*erector))
+		lateral*strength*(0.0021*pec+0.0035*lat+0.0025*oblique+0.016*side_lat),
+		(0.0025*trap+0.0040*clavicle)*strength,
+		depth*strength*(0.0058*pec+0.0042*lower_pec-0.0028*groove+0.0045*scapular_spine+0.0030*side_lat+0.0015*clavicular-0.0010*pec_edge-0.0010*sternum+0.0022*serratus+0.0040*lat+0.0030*trap+0.0018*scapula+0.0018*erector))
 
 static func limb(p: Vector3,a: Vector3,b: Vector3,kind: int,development: float) -> Vector3:
 	var axis: Vector3=(b-a).normalized()
@@ -58,7 +63,12 @@ static func limb(p: Vector3,a: Vector3,b: Vector3,kind: int,development: float) 
 			var biceps: float=bell(t,0.47,0.26)*maxf(front,0.0)*(0.8+0.2*side)
 			var triceps: float=bell(t,0.44,0.28)*maxf(-front,0.0)*(0.8+0.2*side)
 			var brachialis: float=bell(t,0.62,0.20)*maxf(front,0.0)*side
-			belly=0.0038*biceps+0.0035*triceps+0.0018*brachialis
+			# Separate anterior shoulder cap, lateral insertion and posterior head.
+			# Whole-limb bulking here would thicken the elbow as well as the shoulder.
+			var outer:=maxf(direction.x,0.0)
+			var deltoid:=bell(t,0.205,0.175)*(0.65*outer+0.24*maxf(front,0.0)+0.34*maxf(-front,0.0))
+			var insertion:=bell(t,0.44,0.095)*outer
+			belly=0.0056*biceps+0.0048*triceps+0.0026*brachialis+0.015*deltoid-0.0028*insertion
 		1:
 			var flexors: float=bell(t,0.44,0.27)*maxf(front,0.0)
 			var extensors: float=bell(t,0.46,0.28)*maxf(-front,0.0)
@@ -73,6 +83,8 @@ static func limb(p: Vector3,a: Vector3,b: Vector3,kind: int,development: float) 
 			var soleus: float=bell(t,0.57,0.23)*maxf(-front,0.0)
 			belly=0.0030*gastroc+0.0016*soleus
 	var joint_fade: float=1.0-smoothstep(0.82,1.0,t)
+	if kind==0:
+		taper=smoothstep(-0.01,0.15,t)*(1.0-smoothstep(0.72,0.94,t))
 	if kind in [0,1]:
 		belly*=1.0-0.58*smoothstep(0.10,0.85,-direction.x)
 	return direction*belly*taper*joint_fade*development

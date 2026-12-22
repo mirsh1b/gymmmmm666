@@ -156,7 +156,7 @@ func step(ex: int,p: float,dt: float,form: float,sway: float,mass: float,mounted
 	drive_blend=lerpf(drive_blend,ascent,1.0-exp(-dt*9.0))
 	breath_phase=fposmod(breath_phase+dt*TAU*lerpf(0.26,0.47,strain_blend),TAU)
 	var breathing:=sin(breath_phase)
-	if ex in [0,1,2,5,6,17,18,19,21]:
+	if ex in [0,1,2,5,6,17,18,19,21,22]:
 		var inhale:=sin(PI*clampf(p,0.0,1.0))
 		breathing=lerpf(breathing,inhale,descent*0.82)
 		breathing*=1.0-ascent*lerpf(0.40,0.82,strain_blend)
@@ -257,6 +257,19 @@ func pose_overlay(target: Dictionary,p: float,form: float,sway: float) -> Dictio
 	out.shoulder=shoulder
 	out.pitch=[foot,foot]
 	apply_strength_style(out,p)
+	# The eyes/head lead the press or clear the bar during a repetition,
+	# rather than moving rigidly with the torso. Pivot around shoulder,
+	# preserve head/neck length, never move either equipment anchor.
+	var gaze: float=0.0
+	var guide: float=envelope*envelope
+	match kind:
+		0,2,17,18,19: gaze=-guide*(0.095+0.050*drive_blend)
+		5: gaze=guide*(0.062+0.040*drive_blend)
+		1: gaze=-guide*(0.066+0.024*drive_blend)
+		3,4,10,11,12,13,20,21: gaze=0.040*smoothstep(0.28,0.95,p)
+		14,15,16: gaze=-0.065*smoothstep(0.35,0.92,p)
+	if not is_zero_approx(gaze):
+		out.head=Vector3(out.shoulder)+(Vector3(out.head)-Vector3(out.shoulder)).rotated(Vector3.RIGHT,gaze)
 	# The IK solver still owns all limb lengths and palm contact constraints.
 	out.gait={"exercise_drive":brace,"exercise_speed":speed,"exercise_phase":p,"exercise_strain":strain_blend,"exercise_ascent":drive_blend,"exercise_grip":grip_tension}
 	if kind==0:

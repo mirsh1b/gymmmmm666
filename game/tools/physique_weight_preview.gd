@@ -158,9 +158,19 @@ func _render_profile_sheets() -> void:
 			_place(sheet, frame, i)
 		_save_sheet(sheet, "physique_profiles_" + VIEW_SLUGS[view] + ".png")
 
+func _prepare_actor_geometry() -> void:
+	actor.anatomical_model.apply_skin_quality(3, true)
+	actor.anatomical_model.set_high_geometry(true)
+
+func _report_summary() -> void:
+	print("Physique preview: 5 weight classes, 4 equal-mass profiles, 3 camera angles; sculpt scale x", PREVIEW_MUSCLE_SCALE)
+
+func _renderer_supported(method:String)->bool:
+	return method=="forward_plus"
+
 func _run() -> void:
-	if RenderingServer.get_current_rendering_method() != "forward_plus":
-		push_error("Physique preview requires the Forward+ renderer")
+	if not _renderer_supported(RenderingServer.get_current_rendering_method()):
+		push_error("Unsupported renderer for this physique review")
 		quit(1)
 		return
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
@@ -222,8 +232,7 @@ func _run() -> void:
 	await process_frame
 	_check(is_instance_valid(actor.anatomical_model) and actor.anatomical_model.loaded, "Anatomical body failed to load")
 	actor.set_height_cm(178)
-	actor.anatomical_model.apply_skin_quality(3, true)
-	actor.anatomical_model.set_high_geometry(true)
+	_prepare_actor_geometry()
 	_apply_sculpt_preview()
 	await _set_growth(_growth_level(0.0), 9.0, _scaled_groups(MAIN_PROFILE_GROUPS, 0.20))
 
@@ -231,7 +240,7 @@ func _run() -> void:
 	await _render_profile_sheets()
 	await _render_relief_comparison()
 
-	print("Physique preview: 5 exact weight classes, 4 distinct 100 kg 16-channel physiques, 3 camera angles, clay sculpt scale x", PREVIEW_MUSCLE_SCALE, ". Gameplay default is x1.55.")
+	_report_summary()
 	print("Preview failures: ", failures)
 	actor.queue_free()
 	await process_frame

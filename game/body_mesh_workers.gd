@@ -80,7 +80,7 @@ func morph_chunk(chunk: int) -> void:
 				if weight>0.0:
 					radial+=flesh_radial(vertices[dst],bone_indices[i*4+j])*weight
 			vertices[dst]+=radial*(1.0-face_blends[i])
-		if face_identity>=0:
+		if not face_offsets.is_empty():
 			vertices[dst]+=face_offsets[i]
 		detail_uv[dst] = Vector2(p.z,amount)
 	# Serialize publication of the Variant arrays; all heavy numeric work
@@ -163,7 +163,7 @@ func independent_leg_amount(i: int,p: Vector3,legacy: float) -> float:
 func prepare_morph_inputs() -> void:
 	var count: int=base_vertices.size()
 	amounts.resize(count)
-	face_offsets.resize(count if face_identity>=0 else 0)
+	face_offsets.resize(count)
 	heavy_offsets.resize(count)
 	surface_sculpt_offsets.resize(count)
 	for i in range(count):
@@ -174,8 +174,9 @@ func prepare_morph_inputs() -> void:
 		var p: Vector3=base_vertices[i]
 		amount=independent_leg_amount(i,p,amount)
 		amounts[i]=amount
-		if face_identity>=0:
-			face_offsets[i]=NpcFaces.sculpt(p,face_profile)-p if p.y>1.545 and p.y<1.715 else Vector3.ZERO
+		if p.y>1.545 and p.y<1.715:
+			face_offsets[i]=NpcFaces.facial_planes(p)
+			if face_identity>=0: face_offsets[i]+=NpcFaces.sculpt(p,face_profile)-p
 		# Subtle rest-space anatomy contour; skip cloth, face, hands and feet.
 		var exposed: float=clampf(tints[i].a if i<tints.size() else 1.0,0.0,1.0)
 		var sculpt:=Vector3.ZERO

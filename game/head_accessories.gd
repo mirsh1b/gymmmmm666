@@ -29,11 +29,14 @@ func _ready() -> void:
 	hair_material = StandardMaterial3D.new()
 	hair_material.albedo_color = Color.WHITE
 	hair_material.vertex_color_use_as_albedo = true
+	hair_material.vertex_color_is_srgb = true
 	hair_material.roughness = 0.82
 	hair_material.metallic_specular = 0.24
 	hair_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	brow_material = StandardMaterial3D.new()
-	brow_material.albedo_color = Color("#392a24")
+	brow_material.albedo_color = Color("#50392c")
+	brow_material.vertex_color_use_as_albedo = true
+	brow_material.vertex_color_is_srgb = true
 	brow_material.roughness = 0.94
 	brow_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	eye_material = ShaderMaterial.new()
@@ -83,11 +86,11 @@ func set_face_identity(id: int) -> void:
 	for strip in face_data.get("brows",[]):
 		make_brow(strip)
 	var tint: Color=NpcFaces.HAIR_COLORS[int(row[8])]
-	hair_material.vertex_color_is_srgb=face_identity>=0
+	hair_material.vertex_color_is_srgb=true # baked strand colours are sRGB for player and residents alike
 	# The vertex colors already include natural scalp fade. Use a restrained
 	# tint multiplier in linear lighting rather than brightening to white.
 	hair_material.albedo_color=Color.WHITE if face_identity<0 else Color(clampf(tint.r/0.28,0.28,1.0),clampf(tint.g/0.20,0.28,1.0),clampf(tint.b/0.15,0.28,1.0))
-	brow_material.albedo_color=Color("#392a24") if face_identity<0 else tint
+	brow_material.albedo_color=Color("#50392c") if face_identity<0 else tint.lightened(0.10)
 	eye_material.set_shader_parameter("iris_color",NpcFaces.IRIS_COLORS[int(row[9])])
 
 func make_brow(strip: Array) -> void:
@@ -95,8 +98,17 @@ func make_brow(strip: Array) -> void:
 	var normals: PackedVector3Array = PackedVector3Array()
 	var indices: PackedInt32Array = PackedInt32Array()
 	var row: Array=NpcFaces.profile(face_identity)
-	for point in strip:
-		var v: Vector3=vector_from(point)
+	var colors:=PackedColorArray()
+	for i in strip.size():
+		var v: Vector3=vector_from(strip[i])
+		var along:=float(i>>1)/maxf(1.0,float((strip.size()>>1)-1))
+		# Taper each end; a dense middle and irregular, fine ends replace
+		# the solid painted rectangular brow in the old player portrait.
+		var middle:Vector3=(vector_from(strip[i&~1])+vector_from(strip[(i&~1)+1]))*0.5
+		var thick:=0.30+0.60*sin(PI*along)
+		v=middle.lerp(v,thick)
+		var shade:=clampf(0.76+0.19*sin(float(i)*2.12)+0.13*absf(2.0*along-1.0),0.50,1.0)
+		colors.append(Color(shade,shade,shade))
 		if face_identity>=0:
 			v=NpcFaces.sculpt(v,row)
 			v.y+=(v.y-1.688)*float(row[5])*0.24
@@ -109,6 +121,7 @@ func make_brow(strip: Array) -> void:
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh: ArrayMesh = ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
@@ -130,14 +143,24 @@ func load_hair(style: int) -> ArrayMesh:
 	var normals: PackedVector3Array = PackedVector3Array()
 	var colors: PackedColorArray = PackedColorArray()
 	var indices: PackedInt32Array = PackedInt32Array()
-	for row in entry["vertices"]:
-		vertices.append(Vector3(float(row[0]),float(row[1]),float(row[2]))/100000.0)
+	var source:Array=entry["vertices"]
+	var short_cut:Array=data[0]["vertices"] if style==2 else []
+	for i in source.size():
+		var row:Array=source[i]
+		var point:=Vector3(float(row[0]),float(row[1]),float(row[2]))/100000.0
+		if style==2 and short_cut.size()==source.size():
+			# The everyday crew cut closely follows the crown. Other selectable
+			# silhouettes (quiff, undercut, bun...) retain their authored volume.
+			var anchor:Array=short_cut[i]
+			var cropped:=Vector3(float(anchor[0]),float(anchor[1]),float(anchor[2]))/100000.0
+			point=point.lerp(cropped,0.64)
+		vertices.append(point)
 		var n: Vector3 = Vector3(float(row[3]),float(row[4]),float(row[5]))/10000.0
 		normals.append(n.normalized() if n.length_squared()>0.00001 else Vector3.UP)
 		var shade: float = float(row[6])/255.0
 		var fade: float = float(row[7])/255.0 if row.size()>7 else 0.0
-		var dark: Color = Color("#49362c")*Color(shade,shade,shade,1.0)
-		var scalp: Color = Color("#986e54")
+		var dark: Color = Color("#3d2c24")*Color(shade,shade,shade,1.0)
+		var scalp: Color = Color("#594235")
 		colors.append(dark.lerp(scalp,fade))
 	for value in entry["indices"]:
 		var index: int = int(value)

@@ -48,6 +48,19 @@ static func bell(v: float,c: float,w: float) -> float:
 	var q: float=(v-c)/w
 	return exp(-q*q)
 
+# Common rest-space planes, not a substitute identity. Gives the cheek a
+# malar shelf and the lower face a softer hollow, preserving the eye socket,
+# brow attachment, mouth, scalp and every identity's expressive proportions.
+static func facial_planes(p:Vector3)->Vector3:
+	if p.y<1.574 or p.y>1.662 or p.z> -0.07: return Vector3.ZERO
+	var ax:=absf(p.x)
+	var front:=1.0-smoothstep(-0.15,-0.07,p.z)
+	var side:=smoothstep(0.026,0.042,ax)*(1.0-smoothstep(0.075,0.090,ax))
+	var cheek:=bell(p.y,1.643-0.18*(ax-0.05),0.012)*bell(ax,0.054,0.025)
+	var hollow:=bell(p.y,1.613,0.017)*bell(ax,0.058,0.015)
+	var jaw:=bell(p.y,1.594,0.012)*bell(ax,0.060,0.017)
+	return Vector3(signf(p.x)*(0.0025*cheek-0.0028*hollow+0.0015*jaw),0.0010*cheek,-0.0032*cheek+0.0027*hollow)*side*front
+
 # Keep the eye sockets, ears, scalp, neck and head bone pivot stable.
 static func sculpt(p: Vector3,row: Array) -> Vector3:
 	if p.y<1.545 or p.y>1.715 or p.z> -0.06:

@@ -12,7 +12,8 @@ uniform int detail_level : hint_range(0,3) = 2;
 uniform bool veins_enabled = true;
 uniform float pump : hint_range(0.0,1.0) = 0.0;
 uniform vec3 skin_filter = vec3(1.0);
-uniform float body_fat = 12.0;
+uniform float body_fat = 14.0;
+uniform vec2 core_definition = vec2(0.0); // permanently trained rectus / obliques, with adipose cover
 // Surface contour only; does not change training stats or collision shapes.
 uniform float relief_strength : hint_range(0.0,1.0) = 1.0;
 // Production muscle relief; clay remains an optional inspection material.
@@ -152,8 +153,8 @@ float core_sculpt_delta(vec3 p,float growth,float ownership) {
 	float flank=1.0-smoothstep(-0.030,0.036,z);
 	// A person's rectus and external obliques progress separately. Never
 	// infer definition from body mass alone, or stamp it on an untrained NPC.
-	float abs_strength=smoothstep(0.002,0.014,muscle_0.w*muscle_traits.w);
-	float oblique_strength=smoothstep(0.002,0.014,muscle_1.x*muscle_traits.w);
+	float abs_strength=core_definition.x*smoothstep(0.002,0.014,muscle_0.w*muscle_traits.w);
+	float oblique_strength=core_definition.y*smoothstep(0.002,0.014,muscle_1.x*muscle_traits.w);
 	float ay=1.10+(y-1.10)/max(shape_traits.x,0.7)+0.005*(smoothstep(-0.012,0.012,p.x)-0.5);
 	float waist=region_bell(y,1.108,0.070);
 	float half_width=0.076-0.013*waist+0.011*smoothstep(1.15,1.24,y);
@@ -189,8 +190,8 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float pec=contour_development(muscle_0.x*muscle_traits.w,growth);
 	float lat=contour_development(muscle_0.y*muscle_traits.w,growth);
 	float trap=contour_development(muscle_0.z*muscle_traits.x,growth);
-	float abs_dev=contour_development(muscle_0.w*muscle_traits.w,growth);
-	float oblique=contour_development(muscle_1.x*muscle_traits.w,growth);
+	float abs_dev=core_definition.x*contour_development(muscle_0.w*muscle_traits.w,growth);
+	float oblique=core_definition.y*contour_development(muscle_1.x*muscle_traits.w,growth);
 	float delt=contour_development(mix(muscle_2.y,muscle_2.z,right)*muscle_traits.x,growth);
 	float bi=contour_development(mix(muscle_2.w,muscle_3.x,right)*muscle_traits.y,growth);
 	float tri=contour_development(mix(muscle_3.y,muscle_3.z,right)*muscle_traits.y,growth);
@@ -446,7 +447,7 @@ void vertex() {
 			float lean=1.0-0.78*local_fat;
 			float ay=1.10+(y-1.10)/shape_traits.x;
 			float block=region_bell(ay,1.035,0.026)+region_bell(ay,1.096,0.025)+region_bell(ay,1.156,0.026)+region_bell(ay,1.207,0.023);
-			float ab_convex=block*region_bell(x,0.049,0.039)*front*waist;
+			float ab_convex=core_definition.x*block*region_bell(x,0.049,0.039)*front*waist;
 			float sternum=region_bell(x,0.0,0.015)*region_bell(y,1.33,0.076)*front;
 			float pec_shape=pec*(0.64+0.36*region_bell(y,1.29+0.22*x,0.052));
 			float serratus_axis=y+0.55*(x-0.15);
@@ -569,7 +570,7 @@ float muscle_valleys(vec3 p) {
 	float thigh_gate = smoothstep(0.53,0.61,y)*(1.0-smoothstep(0.82,0.89,y));
 	float quad = bell(x,0.151-0.10*(y-0.60),0.014)*thigh_gate*(1.0-smoothstep(-0.045,0.0,z));
 	float calf = bell(x,0.178,0.014)*bell(y,0.36,0.13)*rear;
-	return clamp(front*(mid*0.68+blocks*0.80+edge*0.45+oblique*0.45+pec_bottom*0.82+pec_center*0.65)+delt*0.64+rear*(spine*0.65+lat*0.66+scapula*0.48)+biceps*0.55+triceps*0.42+quad*0.55+calf*0.42,0.0,1.0);
+	return clamp(front*(core_definition.x*(mid*0.68+blocks*0.80+edge*0.45)+core_definition.y*oblique*0.45+pec_bottom*0.82+pec_center*0.65)+delt*0.64+rear*(spine*0.65+lat*0.66+scapula*0.48)+biceps*0.55+triceps*0.42+quad*0.55+calf*0.42,0.0,1.0);
 }
 
 // Soft irregular marks in anatomical rest coordinates, so they follow the
@@ -624,6 +625,12 @@ void fragment() {
 	float elite = smoothstep(0.85,1.60,local_growth);
 	float defined = smoothstep(0.08,0.78,local_growth)*(0.35+0.65*leanness)*(1.0+elite*0.60+local_tension*0.22-0.18*smoothstep(1.0,1.6,local_growth));
 	vec3 skin = clamp(COLOR.rgb*skin_filter,vec3(0.0),vec3(1.0));
+	// Vertex attributes deliberately carry physical linear reflectance.
+	// Godot Compatibility shades into an sRGB target; only that pipeline
+	// needs the standard display transfer after the individual tone filter.
+	if (OUTPUT_IS_SRGB) {
+		skin=mix(skin*12.92,1.055*pow(skin,vec3(1.0/2.4))-0.055,step(vec3(0.0031308),skin));
+	}
 	float mottling=sin(p.x*49.0+sin(p.y*37.0))*sin(p.z*58.0+p.y*22.0);
 	float face=smoothstep(1.54,1.61,y);
 	float facial_front=1.0-smoothstep(-0.09,-0.025,z);
@@ -659,6 +666,16 @@ void fragment() {
 		}
 	}
 	skin=mix(skin,skin*vec3(1.07,0.92,0.91),flush*0.55);
+	// Orbital crease and the vermilion border follow the neutral mesh. Do
+	// not paint the eyes or mouth onto the face; the actual curved forms
+	// and shadowed lip contact carry them at gameplay camera distances.
+	float eyelid=region_bell(x,0.031,0.019)*region_bell(y,1.676,0.005)*facial_front;
+	float philtrum=region_bell(x,0.0,0.008)*region_bell(y,1.618,0.005)*facial_front;
+	float lip_edge=region_bell(x,0.014,0.019)*region_bell(y,1.607-0.045*x,0.005)*facial_front;
+	float lip_contact=(1.0-smoothstep(0.018,0.035,x))*region_bell(y,1.606-0.06*x,0.0019)*facial_front;
+	skin*=vec3(1.0)-eyelid*vec3(0.16,0.20,0.20)-0.07*philtrum;
+	skin*=mix(vec3(1.0),vec3(1.04,0.82,0.83),lip_edge);
+	skin*=1.0-0.26*lip_contact;
 	float height_field = 0.0;
 	float core_occlusion=0.0;
 	height_field+=pore_height;
@@ -814,7 +831,7 @@ void fragment() {
 		ROUGHNESS=mix(ROUGHNESS,0.29,drop*0.55);
 	}
 	// Dielectric skin (IOR near 1.4) with a thin water film when sweating.
-	SPECULAR = 0.34+0.03*oil_zone+0.035*wetness;
+	SPECULAR = 0.31+0.03*oil_zone+0.035*wetness-0.09*lip_contact;
 	CLEARCOAT=wetness*0.12+drop*0.18;
 	CLEARCOAT_ROUGHNESS=0.42;
 	#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
@@ -847,6 +864,19 @@ void fragment() {
 		if (pants_pattern==3) cloth = mix(cloth,vec3(0.20),max(side_line,cuff)*0.78);
 		if (pants_pattern==4) cloth *= 0.88+0.12*sin(y*76.0+x*42.0);
 		if (pants_pattern==5) cloth = mix(cloth,vec3(0.61,0.42,0.17),side_line*0.9);
+		// A cut-and-sewn panel rather than painted-on training shorts. The
+		// opening arcs from the hip toward the side seam in rest coordinates.
+		float panel_x=0.185+0.20*(bottom_waist-y);
+		float panel= smoothstep(panel_x-0.020,panel_x+0.028,x);
+		float pocket_x=0.132+0.54*(0.953-y);
+		float pocket= stripe(x-pocket_x,0.0028)*smoothstep(0.797,0.819,y)*(1.0-smoothstep(0.951,0.969,y))*(1.0-smoothstep(-0.035,0.018,p.z));
+		float rail= stripe(x-panel_x+0.005,0.0012)*(1.0-band);
+		float weave_phase=(y+0.29*p.z)*1490.0;
+		float weave_fade=1.0-smoothstep(0.5,2.1,fwidth(weave_phase));
+		float knit=sin(weave_phase)*weave_fade;
+		cloth*=1.0+0.11*panel-0.40*pocket+0.026*knit;
+		cloth=mix(cloth,cloth*1.35+vec3(0.009),rail*0.82);
+		cloth=mix(cloth,cloth*1.26+vec3(0.004),band*(0.5+0.5*knit));
 		cloth=mix(cloth,cloth*0.81,band);
 		cloth=mix(cloth,cloth*1.16,clamp(top_stitch+bottom_stitch,0.0,1.0)*0.45);
 		cloth=mix(cloth,cloth*0.67,cuff*0.75);

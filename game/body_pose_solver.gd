@@ -137,6 +137,18 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		elif exercise==1:
 			pole = x*0.25+back
 		if exercise in [0,1,2,5,6,17,18,19,21] and gait.has("exercise_speed"):
+			# Technical elbow tracking is local to the moving upper arm. It
+			# must never relocate the palms or move a loaded bar independently.
+			var progress:=clampf(float(gait.get("exercise_phase",0.0)),0.0,1.0)
+			var loaded_arc:=sin(PI*progress)
+			var rising:=clampf(float(gait.get("exercise_ascent",0.0)),0.0,1.0)
+			match exercise:
+				6: # Tuck toward the lower ribs at the chest; open over the shoulder.
+					pole+=x*(0.14*smoothstep(0.23,0.83,progress)-0.07)*(loaded_arc)+Vector3.BACK*0.09*(1.0-progress)*loaded_arc
+				5: # Elbows travel rearward at the bottom, gather under the rails on the drive.
+					pole+=back*(0.13-0.09*rising)*loaded_arc-x*0.045*loaded_arc
+				1: # On descent follow the rib cage; flare less during the floor push.
+					pole+=x*(0.065-0.10*rising)*loaded_arc+back*0.085*loaded_arc
 			var motion: float=clampf(float(gait["exercise_speed"])/2.0,-1.0,1.0)
 			var mid: float=sin(PI*clampf(float(gait.get("exercise_phase",0.0)),0.0,1.0))
 			pole+=x*motion*mid*0.08+back*absf(motion)*mid*0.055

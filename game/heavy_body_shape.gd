@@ -34,13 +34,8 @@ static func torso(p: Vector3,c: Vector3) -> Vector3:
 	var pec_lower: float=bell(x,0.112,0.086)*bell(y,1.292+0.16*x,0.048)*front*trunk
 	var pec_fold: float=bell(x,0.108,0.092)*bell(y,1.248+0.22*x,0.013)*front*trunk
 	var sternum: float=bell(x,0.0,0.012)*bell(y,1.335,0.075)*front
-	# Rectus abdominis: four soft paired rows with a subtle linea alba and
-	# tendinous intersections; the grooves are deliberately shallow.
-	var abs_gate: float=smoothstep(0.985,1.025,y)*(1.0-smoothstep(1.215,1.255,y))*trunk*front
-	var abs_rows: float=bell(y,1.045,0.027)+bell(y,1.105,0.027)+bell(y,1.165,0.026)+0.68*bell(y,1.211,0.022)
-	var abs_bellies: float=abs_gate*abs_rows*bell(x,0.050,0.043)
-	var abs_intersections: float=abs_gate*(bell(y,1.075+0.07*x,0.009)+bell(y,1.135+0.07*x,0.009)+0.75*bell(y,1.193+0.08*x,0.009))*bell(x,0.053,0.045)
-	var linea_alba: float=abs_gate*bell(x,0.0,0.010)
+	# Keep broad abdominal volume here. Discrete rows belong to the actual
+	# rectus development and adipose cover in the private material, not kg.
 	# Serratus slips descend diagonally from the ribs; the oblique wall
 	# wraps around the flank instead of widening the entire waist.
 	var serratus_axis: float=y+0.55*(x-0.15)
@@ -62,7 +57,7 @@ static func torso(p: Vector3,c: Vector3) -> Vector3:
 	return Vector3(
 		lateral*(0.012*pec+0.026*lat+0.021*flank+0.006*core+0.007*lower+0.004*oblique),
 		0.010*trap+0.002*scapular,
-		depth*(0.038*pec+0.0045*pec_clavicular+0.0025*pec_lower-0.0022*pec_fold-0.0015*sternum+0.0042*abs_bellies-0.0014*abs_intersections-0.0010*linea_alba+0.0040*serratus+0.027*lat+0.0035*lat_sweep+0.023*trap+0.0030*scapular+0.0028*erector-0.0014*spine_groove+0.010*core+0.008*lower))
+		depth*(0.038*pec+0.0045*pec_clavicular+0.0025*pec_lower-0.0022*pec_fold-0.0015*sternum+0.0040*serratus+0.027*lat+0.0035*lat_sweep+0.023*trap+0.0030*scapular+0.0028*erector-0.0014*spine_groove+0.010*core+0.008*lower))
 
 # Directional muscle cross-sections along the full limb. Taper at joints
 # so elbows/knees remain believable and fingers/feet retain their fit.

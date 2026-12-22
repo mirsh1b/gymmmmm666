@@ -56,9 +56,6 @@ var face_damage: Array=[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
 var rendered_face_damage: Array=[]
 var visual_pump: float = 0.0
 const Physique=preload("res://anatomical_physique.gd")
-# Appearance only. The original physique.fat stays intact for saves,
-# remote snapshots and NPC identity even while its control is disabled.
-const VISUAL_FAT:=12.0
 var physique: Dictionary={}
 var local_pump: Array=Physique.zero6()
 var sweat:=0.0
@@ -408,7 +405,10 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	if not material_slots.is_empty():
 		var mat: ShaderMaterial=material_slots[0]
 		mat.set_shader_parameter("skin_filter",Physique.TONES[int(physique.tone)])
-		mat.set_shader_parameter("body_fat",VISUAL_FAT)
+		# Use the actual cleaned appearance; a freshly connected guest and the
+		# owner now see the same saved fat and independently trained abdomen.
+		mat.set_shader_parameter("body_fat",float(physique.fat))
+		mat.set_shader_parameter("core_definition",Physique.core_definition(physique))
 		refresh_muscle_uniforms(true)
 
 func set_physiology(value: Array,wet: float) -> void:
@@ -770,7 +770,9 @@ func skin_tint(p: Vector3) -> Color:
 	c = c.lerp(Color("#815b4b"),eye_shadow*0.18)
 	var jaw: float = exp(-pow((p.y-1.568)/0.025,2.0))*front*smoothstep(0.012,0.033,absf(p.x))
 	c = c.lerp(Color("#8d6858"),jaw*0.17)
-	return c
+	# Authored tints above are display colours. Custom spatial shaders consume
+	# linear reflectance, unlike an albedo texture marked source_color.
+	return c.srgb_to_linear()
 
 # Explicit appearance profiles own lower-body geometry. Legacy callers
 # that only supply the six growth stats retain their original silhouette.

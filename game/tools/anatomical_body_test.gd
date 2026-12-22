@@ -82,15 +82,26 @@ func _run() -> void:
 		p.tone=tone
 		p.fat=9.0+tone*2.0
 		model.set_physique(p,g)
-		check(model.material_slots[0].get_shader_parameter("body_fat")==12.0,"Saved appearance cannot override the common visual baseline")
-		check(model.physique_packet()[1]==p.fat,"Saved physiology survives the visual lock")
+		check(model.material_slots[0].get_shader_parameter("body_fat")==p.fat,"Saved fat reaches the native body material")
+		check(model.physique_packet()[1]==p.fat,"Rendering never alters the saved physiology")
 		check(model.material_slots[0].get_shader_parameter("skin_filter")==P.TONES[tone],"Skin tone applied")
+	var zero:=P.clean({},[0,0,0,0,0,0]);zero.fat=9.0
+	model.set_physique(zero,[0,0,0,0,0,0]);model.set_physiology([1,1,1,1,1,1],1.0)
+	check(model.material_slots[0].get_shader_parameter("core_definition")==Vector2.ZERO,"Lean novice and temporary pump do not create abdominal blocks")
+	var isolated:=P.clean({"fat":12.0},[1,1,1,1,1,1]);isolated.groups[3]=0.0;isolated.groups[4]=1.20
+	model.set_physique(isolated,g)
+	check(model.material_slots[0].get_shader_parameter("core_definition")==Vector2(0,1),"Oblique training does not silently train rectus")
+	isolated.groups[3]=1.20;isolated.fat=26.0
+	model.set_physique(isolated,g)
+	var covered:Vector2=model.material_slots[0].get_shader_parameter("core_definition")
+	check(covered.x>0.0 and covered.x<0.03 and is_equal_approx(covered.x,covered.y),"Stored fat covers even trained abdominal definition")
+	model.set_physiology([0,0,0,0,0,0],0.0)
 	for id in [-1,0,17,29]:
 		var source:=P.clean({},g,id)
 		var packet:=P.packet(source,pump,0.7)
 		other.set_physique_packet(packet,g,id)
 		check(other.physique_packet()==packet,"Remote/NPC saved packet retained")
-		check(other.material_slots[0].get_shader_parameter("body_fat")==12.0,"Remote/NPC visual baseline")
+		check(other.material_slots[0].get_shader_parameter("body_fat")==source.fat,"Remote/NPC uses the transmitted fat, not a local fallback")
 	other.set_physique_packet([],g)
 	model.set_physiology(pump,0.7)
 	model.refresh_muscle_uniforms(true)
@@ -126,7 +137,7 @@ func _run() -> void:
 	var ab_sculpt: Vector3=Sculpt.offset(Vector3(0.052,1.105,-0.08),0,1.0)
 	var back_sculpt: Vector3=Sculpt.offset(Vector3(0.155,1.24,0.08),0,1.0)
 	check(chest_sculpt.z< -0.003,"Base sculpt adds a distinct pectoral surface plane")
-	check(ab_sculpt.z< -0.001,"Base sculpt gives the rectus abdominis physical relief")
+	check(absf(ab_sculpt.z)<0.0008,"Shared mesh may not carve rectus rows independently of the appearance")
 	check(back_sculpt.z>0.002,"Base sculpt refines latissimus surface from the rear")
 	check(Sculpt.offset(Vector3(0.5,1.1,0),4,1.0)==Vector3.ZERO,"Base sculpt never changes hands")
 	check(Sculpt.offset(Vector3(0.5,0.05,0),7,1.0)==Vector3.ZERO,"Base sculpt never changes feet")
@@ -188,7 +199,7 @@ func _run() -> void:
 	var lat_surface: Vector3=Heavy.torso(Vector3(0.155,1.24,0.08),Vector3(0.155,1.24,0.08))
 	var scapular_surface: Vector3=Heavy.torso(Vector3(0.112,1.365,0.08),Vector3(0.112,1.365,0.08))
 	check(pec_surface.z< -0.02 and pec_clavicular.z<0.0,"Pectoral sternocostal and clavicular bellies have real volume")
-	check(abdominal_surface.z< -0.006,"Rectus abdominis has paired surface volume")
+	check(abdominal_surface.z< -0.006,"Heavy abdomen retains its broad supporting volume")
 	check(lat_surface.z>0.015 and scapular_surface.z>0.0,"Posterior lats and scapular shelf have real volume")
 	var upper_axis: Vector3=Heavy.UPPER_B-Heavy.UPPER_A
 	var upper_radial:=Vector3(0,0,-0.050)

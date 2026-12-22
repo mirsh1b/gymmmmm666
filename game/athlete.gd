@@ -1843,8 +1843,15 @@ func pose_squat(height: float,mass: float,muscles: Array,mount: float,dt: float,
 		shoulder_width=absf(anatomical_model.rest_a[2].x)
 		torso_length=anatomical_model.bone_length(0)
 	var depth: float=1.0-smoothstep(0.0,1.0,p)
-	var knee_angle: float=lerpf(0.18,0.64,depth)
-	var thigh_angle: float=lerpf(0.06,1.52,depth)
+	# On the way down the knees lead; on the return the hip/shoulder
+	# drive is briefly slower at the sticking point. Solve the linked leg
+	# lengths and balance below from this phase, not independent offsets.
+	# Feet, bar midline, full depth/lockout and the rep clock stay exact.
+	var middle:=sin(PI*p);middle*=middle
+	var eccentric:=exercise_motion.capture_descent
+	var drive:=exercise_motion.drive_blend*exercise_motion.strain_blend
+	var knee_angle: float=lerpf(0.18,0.64,depth)+middle*(0.050*eccentric-0.025*drive)
+	var thigh_angle: float=lerpf(0.06,1.52,depth)+middle*(0.050*drive-0.022*eccentric)
 	var stance: float=hip_width+0.055
 	var knee_width: float=hip_width+lerpf(0.038,0.084,depth)
 	var shin_plane: float=sqrt(maxf(0.001,shin*shin-pow(knee_width-stance,2.0)))
@@ -1862,7 +1869,7 @@ func pose_squat(height: float,mass: float,muscles: Array,mount: float,dt: float,
 	var back:=Vector3(0,sin(lean),cos(lean))
 	var bar_center: Vector3=shoulder-up*0.035+back*bar_offset
 	var grip_width: float=clampf(maxf(0.51,shoulder_width+0.28),0.51,0.63)
-	var target: Dictionary={"hip":hip,"shoulder":shoulder,"head":head,"knees":[Vector3(-knee_width,knee_y,knee_z),Vector3(knee_width,knee_y,knee_z)],"ankles":[Vector3(-stance,ankle_y,0),Vector3(stance,ankle_y,0)],"hands":[bar_center+Vector3(-grip_width,0,0),bar_center+Vector3(grip_width,0,0)],"pitch":[0.0,0.0],"twist":0.0,"gait":{"exercise_phase":p,"exercise_speed":exercise_motion.speed,"exercise_strain":exercise_motion.strain_blend,"foot_yaws":[-0.12,0.12]}}
+	var target: Dictionary={"hip":hip,"shoulder":shoulder,"head":head,"knees":[Vector3(-knee_width,knee_y,knee_z),Vector3(knee_width,knee_y,knee_z)],"ankles":[Vector3(-stance,ankle_y,0),Vector3(stance,ankle_y,0)],"hands":[bar_center+Vector3(-grip_width,0,0),bar_center+Vector3(grip_width,0,0)],"pitch":[0.0,0.0],"twist":0.0,"gait":{"exercise_phase":p,"exercise_speed":exercise_motion.speed,"exercise_strain":exercise_motion.strain_blend,"exercise_ascent":exercise_motion.drive_blend,"exercise_drive":exercise_motion.brace,"exercise_grip":exercise_motion.grip_tension,"foot_yaws":[-0.12,0.12]}}
 	if contact<1.0:
 		var grip_target: Array=target.hands.duplicate()
 		target=blend_targets(mount_source,target,contact)
