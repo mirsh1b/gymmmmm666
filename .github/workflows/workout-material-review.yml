@@ -1,0 +1,57 @@
+name: Matched workout material review
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feature/dot-workout-skin-review-*']
+    paths:
+      - 'game/assets/body/**'
+      - 'game/tools/workout_material_review.gd'
+      - '.github/workflows/workout-material-review.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    name: Godot Forward+ / ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [baseline, candidate]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: 3a4e0834b0feb81e8f5b368bd54141b4925365fe
+          path: baseline
+      - name: Install pinned editor and software Vulkan
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y xvfb mesa-vulkan-drivers
+          curl -fsSL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+      - name: Stage identical capture harness and render all twenty original frames
+        shell: bash
+        run: |
+          set -eo pipefail
+          cmp -s candidate/game/tools/workout_material_review.gd baseline/game/tools/workout_material_review.gd || cp candidate/game/tools/workout_material_review.gd baseline/game/tools/workout_material_review.gd
+          cd '${{ matrix.version }}/game'
+          mkdir -p ultimate-preview
+          e=/tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          "$e" --headless --editor --path . --import > /tmp/import.log 2>&1
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
+          timeout 400s xvfb-run -a "$e" --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 30 --resolution 800x800 --script res://tools/workout_material_review.gd 2>&1 | tee /tmp/review.log
+          if grep -E 'SCRIPT ERROR:|SHADER ERROR|Shader compilation failed|ERROR:' /tmp/review.log; then exit 1; fi
+          test "$(find ultimate-preview -type f -name '*.png' | wc -l)" -eq 20
+          for physique in novice lean power lean_arm lean_chest; do
+            for state in rest flexors sweat recovery; do test -s "ultimate-preview/${physique}_${state}.png"; done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workout-material-${{ matrix.version }}
+          path: ${{ matrix.version }}/game/ultimate-preview/*.png
+          if-no-files-found: error
+          retention-days: 7
