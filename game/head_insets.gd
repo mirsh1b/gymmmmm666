@@ -40,7 +40,7 @@ static func feather_hairline(vertices:PackedVector3Array, normals:PackedVector3A
 	for key:Vector2i in counts:
 		if counts[key]!=1:continue
 		var a:=vertices[key.x];var b:=vertices[key.y];var center:=(a+b)*.5
-		if center.y<1.632 or center.y>1.754 or center.z>-.005:continue
+		if center.y<1.666 or center.y>1.754 or center.z>-.005:continue
 		var v:=b-a;var length:=v.length()
 		if length<.001 or length>.028:continue
 		var tangent:=v/length
@@ -50,13 +50,13 @@ static func feather_hairline(vertices:PackedVector3Array, normals:PackedVector3A
 			var n:=normals[key.x].lerp(normals[key.y],t).normalized()
 			var seed_value:=sin((key.x+3)*17.31+(j+2)*83.71)*4783.213
 			var jitter:=seed_value-floorf(seed_value)
-			var pos:=a.lerp(b,t)+n*.00040
-			var w:=tangent*(.00032+.00013*jitter)
-			var reach:=.0010+.0020*jitter
+			var pos:=a.lerp(b,t)+n*.00026
+			var w:=tangent*(.00023+.00012*jitter)
+			var reach:=.00065+.00145*jitter
 			var root_pos:=pos+Vector3.UP*.0008
 			var tip:=pos+Vector3.DOWN*reach+tangent*(reach*(.20+.40*jitter))
 			var start:=vertices.size()
 			vertices.append_array(PackedVector3Array([root_pos-w,root_pos+w,tip]))
 			var c:Color=colors[key.x].lerp(colors[key.y],t)
-			for k in 3: normals.append(n);colors.append(c.darkened(.11))
+			for k in 3: normals.append(n);colors.append(c.darkened(.04))
 			indices.append_array(PackedInt32Array([start,start+1,start+2]))

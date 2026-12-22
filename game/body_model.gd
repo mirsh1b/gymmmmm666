@@ -92,21 +92,7 @@ func apply_skin_quality(detail: int, veins: bool) -> void:
 # Import once and share across all players/NPCs. Explicit mip generation
 # also covers fresh imports where the editor has not detected 3D usage.
 static func load_skin_map(path: String,fallback: Color,normal: bool=false) -> Texture2D:
-	var texture: Texture2D=load(path) as Texture2D if ResourceLoader.exists(path) else null
-	var pixels: Image=texture.get_image() if is_instance_valid(texture) else null
-	if pixels!=null and pixels.is_compressed() and pixels.decompress()!=OK:
-		pixels=null
-	# Source launches may start before the editor imported PNGs. Preserve
-	# real material data there too. Exported PCKs normally load the remap above.
-	if (pixels==null or pixels.is_empty()) and FileAccess.file_exists(path):
-		pixels=Image.load_from_file(path)
-	if pixels==null or pixels.is_empty():
-		push_warning("Missing skin PBR texture: "+path)
-		pixels=Image.create(4,4,false,Image.FORMAT_RGBA8)
-		pixels.fill(fallback)
-	if not pixels.has_mipmaps():
-		pixels.generate_mipmaps(normal)
-	return ImageTexture.create_from_image(pixels)
+	return preload("res://assets/body/portrait/material_map.gd").read(path,fallback,normal)
 
 static var shared_portrait_maps: Array[Texture2D] = []
 static func bind_skin_maps(mat: ShaderMaterial) -> void:

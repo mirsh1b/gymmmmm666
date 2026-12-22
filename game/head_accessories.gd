@@ -20,6 +20,7 @@ var hair: MeshInstance3D
 static var hair_meshes: Dictionary = {}
 static var face_data: Dictionary = {}
 static var eye_mesh: SphereMesh
+static var groom_field:Texture2D
 var hair_material: ShaderMaterial
 var brow_material: ShaderMaterial
 var eye_material: ShaderMaterial
@@ -39,6 +40,10 @@ func _ready() -> void:
 	hair_material.shader=preload("res://assets/body/portrait/hair.gdshader")
 	brow_material=ShaderMaterial.new()
 	brow_material.shader=preload("res://assets/body/portrait/brow.gdshader")
+	if not is_instance_valid(groom_field):
+		groom_field=preload("res://assets/body/portrait/material_map.gd").read(DATA_DIR+"portrait/groom_field.png",Color(.55,.55,.5))
+	hair_material.set_shader_parameter("groom_field",groom_field)
+	brow_material.set_shader_parameter("groom_field",groom_field)
 	preload("res://head_insets.gd").build(self)
 	eye_material = ShaderMaterial.new()
 	eye_material.shader = preload("res://assets/body/eye.gdshader")
@@ -166,7 +171,7 @@ func make_brow(strip: Array) -> void:
 		coords.append(Vector2(along,float(i%2)))
 		v=middle.lerp(v,thick)
 		var shade:=clampf(0.76+0.19*sin(float(i)*2.12)+0.13*absf(2.0*along-1.0),0.50,1.0)
-		colors.append(Color(shade,shade,shade))
+		colors.append(Color(shade,shade,0.0 if v.x<0 else 1.0))
 		if face_identity>=0:
 			v=NpcFaces.sculpt(v,row)
 			v.y+=(v.y-1.688)*float(row[5])*0.24
@@ -195,6 +200,7 @@ func make_brow(strip: Array) -> void:
 	var brow: MeshInstance3D = MeshInstance3D.new()
 	brow.mesh = mesh
 	brow.material_override = brow_material
+	brow.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	brow.position=center
 	add_child(brow)
 	brows.append(brow)
