@@ -80,6 +80,7 @@ varying float local_fat;
 varying vec4 muscle_owner; // torso, arm, thigh, shin
 
 #include "res://assets/body/skin/anatomical_relief.gdshaderinc"
+#include "res://assets/body/skin/facial_performance.gdshaderinc"
 // Signed rest-space garment mask. The 30 cm lateral gate includes every
 // leg vertex but excludes hands (neutral hand x exceeds 0.51 m here).
 float bottom_distance(vec3 p) {
@@ -153,6 +154,7 @@ void fragment() {
 	skin*=vec3(1.0)-eyelid*vec3(0.16,0.20,0.20)-0.07*philtrum;
 	skin*=mix(vec3(1.0),vec3(1.04,0.82,0.83),lip_edge);
 	skin*=1.0-0.26*lip_contact;
+	skin=face_complexion(skin,p);
 	float height_field = 0.0;
 	float core_occlusion=0.0;
 	height_field+=pore_height;

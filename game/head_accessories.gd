@@ -2,6 +2,15 @@ extends Node3D
 # All positions are in the neutral anatomical mesh space. The head bone
 # deformation transforms this entire node, keeping hair and face attached.
 const DATA_DIR = "res://assets/body/"
+const FacePerformance=preload("res://face_performance.gd")
+var performance:=FacePerformance.new()
+var driver: Node
+var live_skin: ShaderMaterial
+var brow_centers:=PackedVector3Array()
+var face_elapsed:=0.0
+var sent_weights:=Vector4(-1,-1,-1,-1)
+var sent_blink:=-1.0
+var sent_up:=Vector3.ZERO
 const NpcFaces=preload("res://npc_faces.gd")
 var face_identity: int=-1
 var brows: Array[MeshInstance3D]=[]
@@ -58,6 +67,62 @@ func _ready() -> void:
 	ready_for_style = true
 	set_hairstyle(hairstyle)
 
+func bind_performance(actor: Node, skin: ShaderMaterial) -> void:
+	driver=actor if is_instance_valid(actor) and "exercise_motion" in actor else null
+	live_skin=skin
+
+func set_complexion(filter: Vector3) -> void:
+	if eye_material!=null:
+		eye_material.set_shader_parameter("lid_skin",Vector3(0.44,0.25,0.18)*filter)
+
+func react_to_result(won: bool) -> void:
+	performance.react(won)
+
+func _process(dt: float) -> void:
+	face_elapsed+=dt
+	# Only facial rendering is sampled less often at distance. No world actors,
+	# simulation or network state are enabled/disabled by this visual LOD.
+	if face_elapsed<0.025 or not ready_for_style:
+		return
+	var camera:=get_viewport().get_camera_3d()
+	if camera!=null and global_position.distance_squared_to(camera.global_position)>81.0 and face_elapsed<0.09:
+		return
+	var effort:=0.0
+	var fatigue:=0.0
+	if is_instance_valid(driver):
+		fatigue=clampf(float(driver.gait_fatigue_target),0.0,1.0)
+		if int(driver.motion_mode)>=0:
+			effort=clampf(float(driver.exercise_motion.brace)*0.63+float(driver.exercise_motion.strain_blend)*0.37,0.0,1.0)
+			effort*=clampf(float(driver.last_mount),0.0,1.0)
+	performance.advance(face_elapsed,effort,fatigue)
+	face_elapsed=0.0
+	apply_performance()
+
+func apply_performance() -> void:
+	var w:=performance.weights
+	var eye:=performance.eyes(face_identity)
+	eye_material.set_shader_parameter("eye_activity",eye)
+	var weights_changed:=not w.is_equal_approx(sent_weights)
+	if live_skin!=null:
+		if not is_equal_approx(eye.z,sent_blink):
+			live_skin.set_shader_parameter("facial_blink",eye.z)
+			sent_blink=eye.z
+		if weights_changed:
+			live_skin.set_shader_parameter("facial_expression",w)
+		if w.length_squared()>0.00001 or eye.z>0.0:
+			var up:=transform.basis.y.normalized()
+			if not up.is_equal_approx(sent_up):
+				live_skin.set_shader_parameter("facial_up",up)
+				sent_up=up
+	if not weights_changed:
+		return
+	sent_weights=w
+	for i in brows.size():
+		var origin:=brow_centers[i]
+		var side:=signf(origin.x)
+		brows[i].position=origin+Vector3(-side*0.0015*w.x,0.0018*w.z-0.0025*w.x-0.0014*w.y+0.0007*w.w,0)
+		brows[i].rotation.z=side*(0.075*w.x-0.10*w.w-0.04*w.z)
+
 func make_eye(center: Vector3,radii: Vector3) -> void:
 	var eye: MeshInstance3D = MeshInstance3D.new()
 	if eye_mesh==null:
@@ -83,6 +148,8 @@ func set_face_identity(id: int) -> void:
 		brow.hide()
 		brow.queue_free()
 	brows.clear()
+	brow_centers.clear()
+	sent_weights=Vector4(-1,-1,-1,-1)
 	for strip in face_data.get("brows",[]):
 		make_brow(strip)
 	var tint: Color=NpcFaces.HAIR_COLORS[int(row[8])]
@@ -117,6 +184,13 @@ func make_brow(strip: Array) -> void:
 		normals.append(Vector3.FORWARD)
 	for i in range(0,vertices.size()-2,2):
 		indices.append_array(PackedInt32Array([i,i+2,i+1,i+1,i+2,i+3]))
+	# Use the brow's own local pivot, not the athlete's feet.
+	var center:=Vector3.ZERO
+	for point in vertices:
+		center+=point
+	center/=maxi(vertices.size(),1)
+	for i in vertices.size():
+		vertices[i]-=center
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -128,8 +202,10 @@ func make_brow(strip: Array) -> void:
 	var brow: MeshInstance3D = MeshInstance3D.new()
 	brow.mesh = mesh
 	brow.material_override = brow_material
+	brow.position=center
 	add_child(brow)
 	brows.append(brow)
+	brow_centers.append(center)
 
 func load_hair(style: int) -> ArrayMesh:
 	if hair_meshes.has(style):
@@ -161,7 +237,11 @@ func load_hair(style: int) -> ArrayMesh:
 		var fade: float = float(row[7])/255.0 if row.size()>7 else 0.0
 		var dark: Color = Color("#3d2c24")*Color(shade,shade,shade,1.0)
 		var scalp: Color = Color("#594235")
-		colors.append(dark.lerp(scalp,fade))
+		# Use the authored scalp-edge fade as the mask. Vary only the
+		# hairline, leaving the crown, styles and selectable bald head alone.
+		var hairline:=clampf(fade,0.0,1.0)
+		var strands:=0.5+0.5*sin(point.x*730.0+point.z*509.0+point.y*117.0)
+		colors.append(dark.lerp(scalp,hairline*(0.65+0.35*strands)))
 	for value in entry["indices"]:
 		var index: int = int(value)
 		if index<0 or index>=vertices.size():

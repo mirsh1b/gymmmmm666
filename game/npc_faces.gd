@@ -52,14 +52,26 @@ static func bell(v: float,c: float,w: float) -> float:
 # malar shelf and the lower face a softer hollow, preserving the eye socket,
 # brow attachment, mouth, scalp and every identity's expressive proportions.
 static func facial_planes(p:Vector3)->Vector3:
-	if p.y<1.574 or p.y>1.662 or p.z> -0.07: return Vector3.ZERO
+	if p.y<1.557 or p.y>1.690 or p.z>0.0: return Vector3.ZERO
 	var ax:=absf(p.x)
 	var front:=1.0-smoothstep(-0.15,-0.07,p.z)
 	var side:=smoothstep(0.026,0.042,ax)*(1.0-smoothstep(0.075,0.090,ax))
 	var cheek:=bell(p.y,1.643-0.18*(ax-0.05),0.012)*bell(ax,0.054,0.025)
 	var hollow:=bell(p.y,1.613,0.017)*bell(ax,0.058,0.015)
 	var jaw:=bell(p.y,1.594,0.012)*bell(ax,0.060,0.017)
-	return Vector3(signf(p.x)*(0.0025*cheek-0.0028*hollow+0.0015*jaw),0.0010*cheek,-0.0032*cheek+0.0027*hollow)*side*front
+	var planes:=Vector3(signf(p.x)*(0.0025*cheek-0.0028*hollow+0.0015*jaw),0.0010*cheek,-0.0032*cheek+0.0027*hollow)*side*front
+	# Nasal tip and alar wings, a split upper lip and a soft chin pad.
+	# Gate by depth as well as height: the back of the head never changes.
+	var nose_front:=1.0-smoothstep(-0.164,-0.149,p.z)
+	var tip:=bell(p.y,1.634,0.009)*bell(ax,0.0,0.009)*nose_front
+	var wing:=bell(p.y,1.628,0.007)*bell(ax,0.013,0.005)*nose_front
+	var lip:=bell(p.y,1.610,0.0038)*bell(ax,0.007,0.005)*front
+	var chin_pad:=bell(p.y,1.579,0.011)*bell(ax,0.0,0.027)*front
+	planes+=Vector3(signf(p.x)*0.0014*wing,-0.0006*tip,-0.0019*tip-0.0011*wing-0.0009*lip-0.0013*chin_pad)
+	# Roll the helix toward its outer edge and recess the centre of the pinna.
+	var ear_depth:=bell(p.z,-0.046,0.014)*smoothstep(0.067,0.080,ax)
+	planes.x+=signf(p.x)*ear_depth*(0.0017*bell(p.y,1.668,0.011)-0.0015*bell(p.y,1.650,0.010))
+	return planes
 
 # Keep the eye sockets, ears, scalp, neck and head bone pivot stable.
 static func sculpt(p: Vector3,row: Array) -> Vector3:
