@@ -26,6 +26,7 @@ func _ready() -> void:
 	yard = Yard.new()
 	add_child(yard)
 	yard.weather.load_preferences()
+	if not is_instance_valid(online_connection): yard.weather.restore_local_front(saved_yard_front)
 	apply_desktop_settings(PCSettings.load_values())
 	if is_instance_valid(online_connection):
 		sync_world_weather()
@@ -107,7 +108,7 @@ func sync_world_weather() -> void: SessionSave.sync_world_weather(self)
 func _process(delta: float) -> void:
 	sync_world_weather()
 	if is_instance_valid(yard) and is_instance_valid(yard.weather) and is_instance_valid(courtyard_audio):
-		courtyard_audio.set_environment(yard.weather.daylight,yard.weather.mode,athlete.position if is_instance_valid(athlete) else Vector3.ZERO,yard.park.zone_at(athlete.position) if is_instance_valid(athlete) else "workout")
+		courtyard_audio.set_environment(yard.weather.daylight,yard.weather.mode,athlete.position if is_instance_valid(athlete) else Vector3.ZERO,yard.park.zone_at(athlete.position) if is_instance_valid(athlete) else "workout",yard.weather.climate.wetness,yard.weather.wind_strength())
 	if is_instance_valid(visual_settings) and visual_settings.visible:
 		pc_stats_clock+=delta
 		if pc_stats_clock>=0.5:

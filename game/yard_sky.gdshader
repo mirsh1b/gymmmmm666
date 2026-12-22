@@ -3,6 +3,7 @@ uniform vec4 top_color : source_color = vec4(0.28,0.48,0.70,1.0);
 uniform vec4 horizon_color : source_color = vec4(0.78,0.84,0.89,1.0);
 uniform vec4 cloud_color : source_color = vec4(0.96,0.97,1.0,1.0);
 uniform float cloud_cover = 0.38;
+uniform vec2 cloud_offset=vec2(0.0);
 uniform float detail = 1.0;
 uniform float night = 0.0;
 float hash21(vec2 p) {
@@ -23,7 +24,7 @@ void sky() {
 		col=mix(horizon_color.rgb,horizon_color.rgb*0.63,smoothstep(0.0,0.7,-dir.y));
 	}
 	if (detail>0.0 && h>0.015) {
-		vec2 uv=dir.xz/(h+0.26)*2.1+vec2(5.2,9.3);
+		vec2 uv=dir.xz/(h+0.26)*2.1+vec2(5.2,9.3)+cloud_offset;
 		float n=noise2(uv)*0.58+noise2(uv*2.13)*0.28+noise2(uv*4.29)*0.14;
 		float cloud=smoothstep(1.0-cloud_cover,1.13-cloud_cover,n)*smoothstep(0.02,0.22,h);
 		col=mix(col,cloud_color.rgb*(0.80+0.20*n),cloud*0.87);

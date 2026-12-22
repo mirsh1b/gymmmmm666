@@ -366,6 +366,7 @@ var control_touch := false
 var previous_control := false
 var message := "Выбери упражнение и начинай."
 var total_training := 0.0
+var saved_yard_front:Variant
 var yard: Yard
 var courtyard_audio: YardAudio
 var audio_button: Button

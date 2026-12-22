@@ -5,6 +5,7 @@ uniform float pavement = 0.0;
 // 0 soil/grass, 1 rubber tiles, 2 concrete pavers, 3 asphalt.
 uniform int surface_kind = 0;
 uniform float weather = 0.0;
+uniform float wetness : hint_range(-1.,1.) = -1.;
 uniform float detail = 1.0;
 varying vec3 world_pos;
 float hash21(vec2 p) {
@@ -71,17 +72,22 @@ void fragment() {
 			relief+=flecks*0.0007;
 		}
 	}
-	if (weather>0.5 && weather<1.5) {
+	bool raining=abs(weather-1.)<.5;
+	float damp=wetness<0.?float(raining):wetness;
+	if (damp>0. && abs(weather-2.)>=.5) {
 		float pools=0.0;
 		// Soil has a zero pavement mask; it still darkens in rain.
-		if (pavement!=0.0) { pools=smoothstep(0.49,0.71,noise2(p*1.1))*pavement; }
+		if (pavement>0. && damp>.36) {
+			float hollow=noise2(p*1.1)*.72+broad*.28;
+			pools=smoothstep(.72-damp*.12,.81-damp*.12,hollow)*smoothstep(.36,.88,damp)*pavement;
+		}
 		wet_mask=pools;
-		base*=mix(0.68,0.41,pools);
-		rough=mix(0.66,0.085,pools);
-		spec=mix(0.38,0.72,pools);
+		base*=mix(1.,mix(.69,.46,pools),damp);
+		rough=mix(rough,mix(.55,.085,pools),damp);
+		spec=mix(spec,mix(.40,.72,pools),damp);
 		relief*=1.0-pools*0.92;
 		// Small rain ripples, faded at distance to avoid sparkling pixels.
-		if (detail>0.5 && micro_fade>0.0 && wet_mask>0.0) {
+		if (raining && detail>0.5 && micro_fade>0.0 && wet_mask>0.0) {
 			vec2 rain_cell=floor(p*3.5);
 			vec2 rain_uv=fract(p*3.5)-vec2(hash21(rain_cell),hash21(rain_cell+vec2(13.4,8.7)));
 			float life=fract(TIME*0.95+hash21(rain_cell+vec2(5.2)));
@@ -89,7 +95,7 @@ void fragment() {
 			float wave=sin(ripple_distance*90.0)*exp(-pow(ripple_distance*23.0,2.0));
 			relief+=wave*(1.0-life)*wet_mask*micro_fade*0.0007;
 		}
-	} else if (weather>1.5) {
+	} else if (abs(weather-2.)<.5) {
 		float cover=mix(0.94,smoothstep(0.20,0.67,patch),pavement*0.75);
 		vec3 snow_color=vec3(0.88,0.92,0.97)*(0.94+0.06*grit);
 		base=mix(base,snow_color,cover);

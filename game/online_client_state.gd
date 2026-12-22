@@ -54,6 +54,8 @@ var npc_stations: Array = []
 var player_stations: Dictionary = {}
 var player_motion: Dictionary = {}
 var denied_station := -1
+var weather_wetness:=-1.0
+var weather_climate_age:=-1.0
 var weather_mode := 0
 var weather_time_mode := 0
 var shared_time_supported := false
@@ -237,7 +239,7 @@ func acknowledge_save(op: int,reported_slot: int,reported_revision: int = -1) ->
 func apply_weather_state(data: Dictionary, latency_seconds: float=0.0) -> void:
 	var raw_mode: Variant=data.get("mode")
 	var raw_revision: Variant=data.get("revision",server_weather_revision+1)
-	if not (raw_mode is int or raw_mode is float) or not is_finite(float(raw_mode)) or float(raw_mode)<0.0 or float(raw_mode)>2.0 or float(raw_mode)!=floorf(float(raw_mode)):
+	if not (raw_mode is int or raw_mode is float) or not is_finite(float(raw_mode)) or float(raw_mode)<0.0 or float(raw_mode)>7.0 or float(raw_mode)!=floorf(float(raw_mode)):
 		return
 	if not (raw_revision is int or raw_revision is float) or not is_finite(float(raw_revision)) or float(raw_revision)<0.0 or float(raw_revision)!=floorf(float(raw_revision)):
 		return
@@ -255,6 +257,18 @@ func apply_weather_state(data: Dictionary, latency_seconds: float=0.0) -> void:
 			return
 		if revision==server_weather_revision and (int(raw_mode)!=weather_mode or int(raw_time)!=weather_time_mode):
 			return
+		var water:Variant=data.get("wetness",-1.0)
+		var age:Variant=data.get("climate_age",-1.0)
+		if data.has("wetness") or data.has("climate_age"):
+			if not (water is int or water is float) or not (age is int or age is float) or not is_finite(float(water)) or not is_finite(float(age)) or float(water)<0.0 or float(water)>1.0 or float(age)<0.0 or float(age)>=480.0: return
+			var climate:=preload("res://weather/climate.gd").new()
+			climate.choose(int(raw_mode),float(water),float(age))
+			climate.advance(clampf(latency_seconds,0.0,2.0))
+			weather_wetness=climate.wetness
+			weather_climate_age=climate.age
+		else:
+			weather_wetness=-1.0
+			weather_climate_age=-1.0
 		shared_time_supported=true
 		weather_time_mode=int(raw_time)
 		weather_hour_anchor=fposmod(float(raw_hour)+(clampf(latency_seconds,0.0,2.0)/60.0 if weather_time_mode==0 else 0.0),24.0)

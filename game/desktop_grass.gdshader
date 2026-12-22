@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 uniform float wind=0.26;
 uniform float weather=0.0;
+uniform float wetness : hint_range(-1.,1.) = -1.;
 varying float blade_height;
 void vertex() {
 	blade_height=UV.y;
@@ -13,10 +14,11 @@ void vertex() {
 }
 void fragment() {
 	vec3 base=COLOR.rgb*mix(0.48,1.18,smoothstep(0.0,1.0,blade_height));
-	if (weather>0.5 && weather<1.5) base*=0.77;
-	if (weather>1.5) base=mix(base,vec3(0.77,0.84,0.89),0.53+0.31*blade_height);
+	float damp=wetness<0.?float(abs(weather-1.)<.5):wetness;
+	base*=mix(1.,.77,damp);
+	if (abs(weather-2.0)<0.5) base=mix(base,vec3(0.77,0.84,0.89),0.53+0.31*blade_height);
 	ALBEDO=base;
-	ROUGHNESS=weather>0.5 && weather<1.5?0.65:0.91;
+	ROUGHNESS=mix(.91,.65,damp);
 	SPECULAR=0.24;
 	BACKLIGHT=base*0.18;
 }
