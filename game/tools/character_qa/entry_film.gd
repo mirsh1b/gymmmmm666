@@ -10,6 +10,7 @@ var eye:Camera3D
 var out:=""
 var bad:=0
 var count:=0
+var detail_frames:=0
 func _initialize()->void:call_deferred("run")
 func check(v:bool,msg:String)->void:
 	if not v:bad+=1;push_error(msg)
@@ -46,6 +47,7 @@ func run()->void:
 			var sheet:=Image.create(SIZE.x*9,SIZE.y,false,Image.FORMAT_RGBA8)
 			var slug:=("floor" if floor_entry else "dips")+"-entry-exit-"+str(cm)
 			var k:=0;var metrics:Array=[]
+			var sequence:=out.path_join(slug);if floor_entry:DirAccess.make_dir_recursive_absolute(sequence)
 			var entry_ticks:=ceili((Session.Athlete.FloorPushup.ENTRY_SECONDS if floor_entry else Session.EQUIPMENT_MOUNT_DURATION)/DT)
 			var exit_ticks:=ceili((Session.Athlete.FloorPushup.EXIT_SECONDS if floor_entry else Session.EQUIPMENT_DISMOUNT_DURATION)/DT)
 			var leave:=entry_ticks+8
@@ -55,14 +57,19 @@ func run()->void:
 				else:
 					if t==leave:g.toggle_mount();check(g.dismounting,"Real exit did not start")
 					if g.dismounting:g.dismount_step(DT)
-				if t not in expose:continue
+				var detail:=floor_entry and t%4==0
+				if t not in expose and not detail:continue
 				eye.make_current();await process_frame;await RenderingServer.frame_post_draw
 				var im:=root.get_texture().get_image();check(im!=null and not im.is_empty(),"No pixels from viewport")
 				if im==null or im.is_empty():continue
-				im.convert(Image.FORMAT_RGBA8);sheet.blit_rect(im,Rect2i(Vector2i.ZERO,SIZE),Vector2i(k*SIZE.x,0));k+=1;count+=1
+				im.convert(Image.FORMAT_RGBA8)
+				if detail:
+					check(im.save_png(sequence.path_join("%03d.png"%t))==OK,"Frame save failed");detail_frames+=1
+				if t not in expose:continue
+				sheet.blit_rect(im,Rect2i(Vector2i.ZERO,SIZE),Vector2i(k*SIZE.x,0));k+=1;count+=1
 				metrics.append({"tick":t,"blend":g.mount_blend,"position":str(g.athlete.position),"yaw":g.athlete.rotation.y})
 			check(not g.mounted and k==9,"Real exit or exposure incomplete");check(sheet.save_png(out.path_join(slug+".png"))==OK,"Film save failed")
 			receipt.append({"slug":slug,"frames":metrics})
 	var f:=FileAccess.open(out.path_join("motion-entry.json"),FileAccess.WRITE);if f:f.store_string(JSON.stringify(receipt,"  "))
-	print("FORWARD_FILM films=",receipt.size()," frames=",count," render=",RenderingServer.get_current_rendering_method()," adapter=",RenderingServer.get_video_adapter_name()," failures=",bad)
+	print("FORWARD_FILM films=",receipt.size()," frames=",count," additional_15fps=",detail_frames," render=",RenderingServer.get_current_rendering_method()," adapter=",RenderingServer.get_video_adapter_name()," failures=",bad)
 	g.free();eye.free();quit(1 if bad else 0)

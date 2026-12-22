@@ -622,6 +622,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		var source: Dictionary=mount_source if not mount_source.is_empty() else standing_targets()
 		if exercise==1:
 			target=FloorPushup.entry(source,target,mount,stature_scale)
+			FloorPushup.support_entry(self,target,mount)
 		elif exercise==6:
 			var turn: float=PI if is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0
 			target=bench_mount_targets(source,target,mount,bench_entry_style,turn)
