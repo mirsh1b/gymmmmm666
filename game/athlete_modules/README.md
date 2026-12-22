@@ -13,5 +13,4 @@
 | Декодирование исходной модели, маски роста, геометрия и привязки | `body_geometry.gd` |
 | Сборка численной задачи позы / двухзвенная IK, кисти и пальцы | `../body_pose_solver.gd` / `body_pose_ik.gd` |
 | Поза удалённого игрока по сетевым снимкам / социальные жесты | `../remote_athlete.gd` / `remote_social_pose.gd` |
-| Применение боевой анимации / выборка ключевых поз | `../combat_animation.gd` / `combat_pose_targets.gd` |
 | Uniform-параметры и окраска кожи / рельеф, деформация вершин и семплирование | `../assets/body/athlete_skin.gdshader` / `../assets/body/skin/` |
