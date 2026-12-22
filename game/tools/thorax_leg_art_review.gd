@@ -89,5 +89,14 @@ func _run()->void:
 	for r in rows:
 		r.a.anatomical_model.body.set_surface_override_material(0,plain)
 	await capture("owner_chest_plain")
+	for r in rows:
+		r.a.anatomical_model.body.set_surface_override_material(0,r.a.anatomical_model.material_slots[0])
+		r.a.set_height_cm(195)
+		r.a.rotation_degrees.y=26
+	for fraction:float in [0.0,0.22,0.63,1.0,0.18,0.0]:
+		for r in rows:
+			for f in 12:r.a.pose(0,fraction,0,1.0,15.0,r.g,0,false,1,1.0/60,0,1.08)
+		setup_camera(2.42,1.23)
+		await capture("pull_elbow_%03d"%roundi(fraction*100))
 	game.free()
 	quit(0 if failures==0 else 1)

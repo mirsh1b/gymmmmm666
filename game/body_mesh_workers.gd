@@ -77,13 +77,14 @@ func morph_chunk(chunk: int) -> void:
 		if not relief.is_empty():vertices[dst]+=relief[i]*(0.17+0.83*smoothstep(0.0,1.6,amount))
 		if not region_offsets.is_empty():vertices[dst]+=region_offsets[i]
 		if not chest_mask.is_empty() and chest_mask[i]>0.0:
-			var local_gain:=Thorax.gain(float(key[19]) if key.size()>=21 else amount)
+			var local_amount:float=float(key[19]) if key.size()>=21 else amount
+			var local_gain:=Thorax.gain(local_amount)
 			var grow:=Thorax.gain(amount)
 			var original:Vector3=vertices[dst]-p
 			# Keep some rib-width/shoulder expansion but do not inherit the
 			# deep local Z folds or vertical compression of the strength target.
 			var shell:=p+Vector3(original.x*0.44,original.y*0.12,original.z*0.10)+chest_cage[i]*grow+chest_fan[i]*local_gain
-			vertices[dst]=vertices[dst].lerp(shell,chest_mask[i]*smoothstep(0.0,0.38,amount))
+			vertices[dst]=vertices[dst].lerp(shell,chest_mask[i]*smoothstep(0.0,0.38,maxf(amount,local_amount)))
 		# Keep facial proportions and scalp contact stable at all body weights.
 		vertices[dst] = vertices[dst].lerp(p,face_blends[i])
 		if absf(frame_breadth)>0.00001:

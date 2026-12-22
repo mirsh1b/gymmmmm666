@@ -14,27 +14,36 @@ static func band(x:float,a:float,b:float,c:float,d:float)->float:
 # a slab angled towards the humerus, not a local ellipsoid around the nipple.
 static func coordinates(p:Vector3,owner:float)->Array:
 	var x:=absf(p.x);var y:=p.y
-	if owner<=0.0 or y<1.135 or y>1.515 or p.z>0.010:return []
-	var front:=1.0-smoothstep(-0.066,0.010,p.z)
-	var w:=owner*front*band(y,1.135,1.220,1.442,1.515)
+	if owner<=0.0 or y<0.92 or y>1.515:return []
+	# One circumferential rib-to-pelvis wall, including the axillary side.
+	# Front depth follows the neutral MakeHuman cross-sections, not a series
+	# of second surfaces stuck on top of the original heavy targets.
+	var front:=1.0-smoothstep(-0.080,0.030,p.z)
+	var back:=smoothstep(-0.020,0.070,p.z)
+	var side:=smoothstep(0.081,0.146,x)
+	var w:=owner*band(y,0.92,1.016,1.435,1.515)*maxf(front,maxf(0.88*side,0.36*back))
 	if w<0.00001:return []
-	var s:=signf(p.x)
-	var width:=smoothstep(0.0,0.173,x)
-	var rib_height:=band(y,1.14,1.24,1.405,1.515)
-	var clavicle:=1.435+0.050*x
-	var fold:=1.234+0.175*x
-	var spread:=smoothstep(0.000,0.043,x)*(1.0-smoothstep(0.125,0.223,x))
-	var plate:=spread*band(y,fold-0.037,fold+0.050,clavicle-0.052,clavicle+0.038)
-	var diagonal:float=1.0-smoothstep(0.018,0.100,absf(y-(1.331+0.275*x)))
-	var cage_shift:=Vector3(s*(0.012+0.010*rib_height)*width,0.0040*rib_height,-(0.009+0.014*rib_height)*(1.0-0.48*width))
-	var pec_shift:=Vector3(s*plate*0.005,0.0030*plate,-plate*(0.018+0.010*diagonal))
+	var width:=smoothstep(0.0,0.170,x)
+	var ribs:=band(y,1.065,1.255,1.405,1.508)
+	var abdominal:=band(y,0.925,1.03,1.155,1.285)
+	var broad_pec:=band(y,1.219+0.12*x,1.30+0.12*x,1.385+0.04*x,1.461)
+	# The sternum is supported by the same rib wall. Reducing the fan by
+	# only 18% at the midline prevents a deep ramp into the medial cleft.
+	var spread:=(0.82+0.18*smoothstep(0.0,0.083,x))*(1.0-smoothstep(0.124,0.213,x))
+	var plate:=broad_pec*spread*front
+	var cage_shift:=Vector3(signf(p.x)*width*(0.012+0.012*ribs+0.008*abdominal),0.002*ribs,
+		-front*((0.010+0.015*ribs)*(1.0-0.44*width)+0.006*abdominal)+back*0.012*ribs)
+	# Clavicular fibres slope into the upper arm. Sternocostal fibres blend
+	# into a planar lower margin instead of ending in a hanging underfold.
+	var slope:=1.0-smoothstep(0.022,0.094,absf(y-(1.331+0.17*x)))
+	var pec_shift:=Vector3(signf(p.x)*0.0040*plate,0.0025*plate,-(0.015+0.007*slope)*plate)
 	return [w,cage_shift,pec_shift]
 
 func build(vertices:PackedVector3Array,bones:PackedInt32Array,weights:PackedFloat32Array)->void:
 	influence.resize(vertices.size());cage.resize(vertices.size());fan.resize(vertices.size())
 	for i in vertices.size():
 		var p:=vertices[i]
-		if p.y<1.135 or p.y>1.515 or p.z>0.010:continue
+		if p.y<0.92 or p.y>1.515:continue
 		var owner:=0.0
 		for j in 4:
 			if bones[i*4+j]==0:owner+=weights[i*4+j]
