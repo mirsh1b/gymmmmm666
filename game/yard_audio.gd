@@ -18,6 +18,10 @@ var resident_contact_count: int=0
 var resident_contacts: Dictionary={}
 var resident_voice_start:=8
 var emitters: Array[AudioStreamPlayer3D] = []
+const DistrictFoley=preload("res://environment/district_foley.gd")
+const Wildlife=preload("res://environment/courtyard_wildlife.gd")
+var nature:Wildlife
+var environment_foley:=DistrictFoley.new()
 var bird_timer := 2.0
 var traffic_timer := 5.0
 var breath_timer := 0.0
@@ -196,6 +200,7 @@ func play_at(kind: String, point: Vector3, volume: float = -12.0, pitch: float =
 		return
 	# Ambient calls cannot consume the final four reserved foley voices.
 	var background: bool=kind in ["bird","traffic","night_insects"]
+	if background and point.distance_squared_to(listener)>55.0*55.0:return
 	var limit: int=8 if background else (emitters.size()-4 if resident else emitters.size())
 	var start: int=resident_voice_start if resident and emitters.size()>12 else 0
 	for i in range(start,limit):
@@ -258,7 +263,8 @@ func walk_pose(actor,speed: float,park) -> void:
 			var point: Vector3=actor.to_global(Vector3(actor.last_pose.ankles[i]))
 			contact_count+=1
 			var kind: String=footstep_kind(park.surface_at(point),preload("res://district_map.gd").sheltered_at(point))
-			play_at(kind,point,-14.0+clampf(speed/4.0,0.0,1.0)*5.0)
+			var mix:=DistrictFoley.step_mix(kind,speed,false,i)
+			play_at(kind,point,mix.x,mix.y)
 		previous_support[i]=on_floor
 
 # Each resident has its own support latch. Unlike a distance-based
@@ -285,7 +291,9 @@ func resident_walk_pose(actor,id: int,speed: float,park) -> void:
 		if (mask & (1 << side))!=0 and (previous_mask & (1 << side))==0:
 			var point: Vector3=actor.to_global(Vector3(actor.last_pose.ankles[side]))
 			resident_contact_count+=1
-			play_at(footstep_kind(park.surface_at(point),preload("res://district_map.gd").sheltered_at(point)),point,-20.0+clampf(speed/4.0,0.0,1.0)*5.0,1.0,true)
+			var kind:=footstep_kind(park.surface_at(point),preload("res://district_map.gd").sheltered_at(point))
+			var mix:=DistrictFoley.step_mix(kind,speed,true,side)
+			play_at(kind,point,mix.x,mix.y,true)
 
 func update_residents(actors: Array,park) -> void:
 	for i in range(actors.size()):
@@ -314,16 +322,22 @@ func set_environment(light: float,weather: int,position: Vector3=Vector3.ZERO,zo
 	weather_mode=weather
 	# Mix levels are updated smoothly in _process, not snapped every frame.
 
-func loaded_bar(dt: float,point: Vector3,load: float,gripped: bool) -> void:
-	creak_timer=maxf(0.0,creak_timer-dt)
-	if not gripped:
-		last_load=0.0
-		return
-	var change: float=absf(load-last_load)
-	last_load=load
-	if creak_timer<=0.0 and (change>0.018 or load>0.65):
-		creak_timer=rng.randf_range(0.62,1.25)
-		play_at("bar_creak",point,-19.0+clampf(load,0.0,1.0)*5.0)
+func exercise_equipment(dt:float,actor,ex:int,mass:float,progress:float,effort:bool,gripping:bool)->void:
+	var kind:=DistrictFoley.equipment_kind(ex,gripping,mass)
+	var point:Vector3=actor.global_position+Vector3.UP*(1.20 if ex==5 else 2.65)
+	if ex in [6,22] and is_instance_valid(actor.bar) and actor.bar.visible:
+		point=actor.bar.global_position
+	if ex>=28 and is_instance_valid(actor.hand_equipment) and actor.hand_equipment.visible:
+		var pair:Array=actor.hand_equipment.contact_points
+		if pair.size()==2:point=actor.to_global((Vector3(pair[0])+Vector3(pair[1]))*0.5)
+	var normalized:=clampf(0.22+0.29*progress+0.18*float(effort)+0.26*clampf(mass/150.0,0.0,1.25),0.0,1.0)
+	loaded_bar(dt,point,normalized,not kind.is_empty(),kind)
+
+func loaded_bar(dt: float,point: Vector3,load: float,gripped: bool,kind:String="bar_creak") -> void:
+	if environment_foley.loaded(dt,load,gripped):
+		play_at(kind,point,-19.0+clampf(load,0.0,1.0)*5.0-(2.0 if kind=="cloth" else 0.0))
+	creak_timer=environment_foley.cooldown
+	last_load=load if gripped else 0.0
 
 func _process(dt: float) -> void:
 	if muted:
@@ -338,8 +352,15 @@ func _process(dt: float) -> void:
 	traffic_timer -= dt
 	if bird_timer <= 0.0:
 		bird_timer = rng.randf_range(3.5,11.0) if daylight>0.4 else rng.randf_range(8.0,17.0)
-		if weather_mode!=1:
-			play_at("bird" if daylight>0.4 else "night_insects",listener+Vector3(rng.randf_range(-11.0,11.0),2.8,rng.randf_range(-10.0,8.0)),-21.0 if daylight>0.4 else -27.0)
+		if weather_mode not in [1,2]:
+			var source:=Vector3.INF
+			var selection:=int(rng.randi())
+			if daylight>0.4 and is_instance_valid(nature):
+				source=nature.call_origin(listener,selection)
+			else:
+				source=DistrictFoley.garden_origin(listener,selection)
+			if source.is_finite():
+				play_at("bird" if daylight>0.4 else "night_insects",source,(-18.5 if daylight>0.4 else -24.0)-DistrictFoley.shelter_db(listener))
 	if traffic_timer <= 0.0:
 		traffic_timer = rng.randf_range(9.0,22.0) if daylight>0.4 else rng.randf_range(22.0,50.0)
-		play_at("traffic", listener+Vector3(rng.randf_range(-12.0,12.0),0.3,-13.0), -15.0-park_quiet-indoor)
+		play_at("traffic",DistrictFoley.city_origin(listener,int(rng.randi())),-9.0-park_quiet-DistrictFoley.shelter_db(listener))

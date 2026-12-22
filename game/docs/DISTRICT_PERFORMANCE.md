@@ -1,3 +1,11 @@
 # District spatial performance
 
 Collision broadphase uses 4 m cells and the identical Rect2 narrowphase. Navigation and camera still use the same physical bounds. Camera pads and path bounds are cached; obstacle append and size changes rebuild as needed. Large repeated scenery batches are partitioned by 16 m cell for engine frustum culling, retaining all original transforms, tints, mesh geometry, materials and shadow flags. Route cache is bounded across normal and fallback requests, with single-entry eviction. NPC movement integrates at the original rate; neighbor distances use squared comparisons and path length calculation stops only above all decision thresholds. Grass updates avoid redundant rendering-server changes. The test compares >30k positions against the prior linear collision implementation, including negative coordinates and obstacle edges, and reports candidate count and elapsed CPU time. No FPS claim without a native benchmark.
+
+## Living courtyard (native decoration)
+
+Each park reuses shaders by rendering kind, never shares mutable weather uniforms between worlds, and reuses primitive meshes by topology/material. Distant tree crowns keep their original 8-segment/4-ring mesh; near crowns use 12 segments/6 rings. Glazing is not merged with opaque surfaces. Grass blades and tree crowns see the same directional wind field in metres; only shared weather uniforms are updated, at most once per 0.18 s.
+
+The three groves use one small opaque swallow mesh and one shared material, with **at most 12 visible instances in three culled groups**, no textures, shadows, additional lights, physics shapes or per-bird nodes. Lower settings draw fewer birds, not fewer residents. Long-distance detail stops at 64 m and flocks roost in darkness or strong weather. Ambient calls use these outdoor positions; distant city events come from outside the walkable perimeter.
+
+When a native viewport already opts into Godot occlusion, actual full-height opaque masonry slabs provide conservative inset occluders. Transparent frontage, entrance openings, low sills, foliage and railings are never proxies. No global setting is forced: compare a representative indoor view and an open plaza on target hardware before enabling occlusion. FPS, GPU time and Windows Forward+ appearance still require hardware measurement.

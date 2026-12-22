@@ -1,15 +1,13 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
-uniform float wind=0.26;
+#include "res://environment/wind_field.gdshaderinc"
 uniform float weather=0.0;
 varying float blade_height;
 void vertex() {
 	blade_height=UV.y;
 	vec3 center=(MODEL_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz;
-	float phase=dot(center.xz,vec2(0.57,0.39));
-	float bend=(sin(TIME*1.6+phase)*0.63+sin(TIME*2.7+phase*1.9)*0.37)*wind;
-	VERTEX.x+=bend*0.037*blade_height*blade_height;
-	VERTEX.z+=bend*0.021*blade_height*blade_height;
+	vec2 force=garden_wind(center.xz,TIME);
+	VERTEX+=world_bend_to_local(MODEL_MATRIX,force*0.092*blade_height*blade_height);
 }
 void fragment() {
 	vec3 base=COLOR.rgb*mix(0.48,1.18,smoothstep(0.0,1.0,blade_height));

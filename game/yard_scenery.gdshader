@@ -4,6 +4,7 @@ uniform int kind = 0; // 0 generic, 1 foliage, 2 bark, 3 facade, 4 glass, 5 grou
 uniform float detail = 1.0;
 uniform float weather = 0.0;
 uniform float night = 0.0;
+#include "res://environment/wind_field.gdshaderinc"
 varying vec3 world_pos;
 varying vec3 local_pos;
 varying vec3 instance_center;
@@ -23,9 +24,11 @@ void vertex() {
 	if (kind==1 && detail>0.0) {
 		float v=sin(VERTEX.x*17.0+VERTEX.y*8.0)*sin(VERTEX.z*15.0-VERTEX.y*9.0);
 		VERTEX*=1.0+v*0.095*detail;
-		float sway=sin(TIME*0.82+instance_center.x*0.38+instance_center.z*0.19);
-		VERTEX.x+=sway*0.012*(1.0+weather*0.5)*detail;
-		VERTEX.z+=sin(TIME*1.13+instance_center.z*0.29)*0.008*detail;
+		vec3 sample_world=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
+		float crown=smoothstep(-0.50,0.46,local_pos.y);
+		vec2 wind= garden_wind(sample_world.xz,TIME);
+		float flutter=sin(TIME*4.8+dot(sample_world.xz,vec2(1.7,0.84))+sample_world.y*0.97);
+		VERTEX+=world_bend_to_local(MODEL_MATRIX,wind*(0.11+0.036*flutter)*crown*detail);
 	}
 	world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 }
