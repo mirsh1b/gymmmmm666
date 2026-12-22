@@ -17,6 +17,7 @@ func run()->void:
 		var form:=.0 if cm==167 else 1.6
 		var growth:=[form,form,form,form,form,form];a.set_height_cm(cm)
 		for v:int in [0,1,2,3]:
+			check_loaded_style(a,cm,v,growth)
 			var max_toe:=0.;var min_heel:=INF;var max_slide:=0.;var max_knee:=0.;var anchors:=[Vector3.ZERO,Vector3.ZERO]
 			a.walk(0.,0.,growth);a.training_variant=v
 			for i in 121:
@@ -44,3 +45,17 @@ func run()->void:
 			check(min_heel>.115,"Heel stays flat instead of loading the toe: "+str(min_heel))
 			check(max_slide<.012,"Toe slides on the mat: "+str(max_slide))
 	print("Push-up shoes: ",checks," checks, failures=",bad);a.free();floor_mat.free();quit(1 if bad else 0)
+
+func check_loaded_style(a:Athlete,cm:int,variant:int,growth:Array)->void:
+	var clean:Dictionary
+	for ratio:float in [2.,.95]:
+		a.walk(0.,0.,growth);a.training_variant=variant
+		a.pose(1,.5,0.,1.,0.,growth,0,false,1.,1./60.,1,ratio)
+		var pose:Dictionary=a.last_pose
+		if ratio>1.:
+			clean=pose.duplicate(true);continue
+		var lag:float=Vector3(clean.hip).y-Vector3(pose.hip).y
+		check(lag>.002 and lag<.018,"Loaded plank has no controlled chest lag: height=%d variation=%d delta=%.4f"%[cm,variant,lag])
+		for side in 2:
+			check(Vector3(pose.hands[side]).distance_to(Vector3(clean.hands[side]))<.0001,"Effort moved planted palm")
+			check(Vector3(pose.ankles[side]).distance_to(Vector3(clean.ankles[side]))<.0001,"Effort moved planted toe")

@@ -80,8 +80,11 @@ func apply_strength_style(out: Dictionary,p: float) -> void:
 			angle=0.032*grind+0.010*drive
 			knee_angle=0.075*grind
 		1:
-			# Push-up: upper-body drive without moving palm or toe anchors.
-			var shift:=Vector3(0,0,-0.020*drive)
+			# The loaded chest lags through the sticking region. A forward
+			# translation alone vanishes when the planted-toe plank is fitted
+			# to the fixed arm reach. Lowering its pitch preserves both supports.
+			# The offset fades at full depth and lockout.
+			var shift:=Vector3(0,-0.010*grind-0.008*drive,-0.020*drive)
 			shoulder+=shift
 			var support: Vector3=(Vector3(out.ankles[0])+Vector3(out.ankles[1]))*0.5
 			hip=shoulder+(support-shoulder).normalized()*0.475486

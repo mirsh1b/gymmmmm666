@@ -68,7 +68,7 @@ func _render_weight_sheets()->void:
 				actor.exercise_motion.authority_phase=-1 if is_sweep else int(s[6])
 				if ex in [7,8]:
 					actor.position=place+Vector3(0,sin(t*PI)*.46,sin(t*PI)*.32);actor.rotation.y=smoothstep(0.,1.,t)*(TAU if ex==8 else PI);actor.airborne_pose(t,growth,ex==8)
-				else:actor.pose(0 if ex==9 else ex,0. if ex==9 else float(s[0]),s[1],s[2],kg,growth,grip,false,1.,1./60.,ex,s[3])
+				else:actor.pose(0 if ex==9 else ex,0. if ex==9 else float(s[0]),s[1],s[2],kg,growth,grip,bool(s[5]),1.,1./60.,ex,s[3])
 				if pick>=7 or tick!=picks[pick]:continue
 				var pose:Dictionary=actor.last_pose
 				var center:=place+Vector3(0,1.45,0);var eye:=Vector3(2.7,.50,-3.6);camera.size=2.90
