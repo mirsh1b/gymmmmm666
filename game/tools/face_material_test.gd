@@ -72,6 +72,12 @@ func run()->void:
 		for brow in head.brows:
 			var a=brow.mesh.surface_get_arrays(0)
 			check(a[Mesh.ARRAY_TEX_UV]!=null and a[Mesh.ARRAY_TEX_UV].size()==a[Mesh.ARRAY_VERTEX].size(),"Brow fibre UVs for both sides on every identity")
+	head.performance.weights=Vector4(.8,.7,0.,0.);head.apply_performance()
+	for i in head.brows.size():
+		var fit:Vector3=head.brows[i].position-head.brow_centers[i]
+		check(fit.z<-.002 and fit.z>-.0045,"Effort follows convex orbital depth without detaching")
+	head.performance.weights=Vector4.ZERO;head.apply_performance()
+	for i in head.brows.size():check(head.brows[i].position.is_equal_approx(head.brow_centers[i]),"Neutral resets exact fitted anchor")
 	head.queue_free();await process_frame
 	print("Portrait materials: native imported maps, registered regions, channels, shared sampling, 10 hair styles and 30 brow pairs. failures=",failures)
 	quit(0 if failures==0 else 1)

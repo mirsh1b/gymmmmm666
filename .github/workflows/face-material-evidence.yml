@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with: {path: candidate}
       - uses: actions/checkout@v4
-        with: {path: reference, ref: e6919551adb7fae8711278d36695d39c77bc782c}
+        with: {path: reference, ref: 59668ebfbcc571436bca80ee3569c455209c68e0}
       - name: Install stock Godot and CPU Vulkan
         run: |
           sudo apt-get -qy update

@@ -251,6 +251,10 @@ static func submit_world_duel(crowd: Crowd, ex: int,kg: float,grip: int,reps: in
 		return false
 	crowd.world_duel.player_score=Crowd.score(ex,reps,hold)
 	crowd.world_duel.phase="done"
+	var id:=int(crowd.world_duel.id)
+	if bool(crowd.world_duel.get("shared",false)) and int(crowd.profiles[id].sets)>0:
+		var role:=str(crowd.world_duel.get("role",crowd.role_key()))
+		crowd.record_sport_event(id,"shared_workout",{"role":role,"exercise":ex,"npc_score":crowd.world_duel.npc_score,"player_score":crowd.world_duel.player_score,"event_key":"pair:%s:%d:%d"%[role,id,int(crowd.profiles[id].sets)]})
 	var result: String="draw" if is_equal_approx(float(crowd.world_duel.player_score),float(crowd.world_duel.npc_score)) else ("win" if float(crowd.world_duel.player_score)>float(crowd.world_duel.npc_score) else "loss")
 	crowd.say(int(crowd.world_duel.id),Crowd.Social.apply_event(crowd.profiles[int(crowd.world_duel.id)],str(crowd.world_duel.get("role",crowd.role_key())),"shared" if bool(crowd.world_duel.get("shared",false)) else result))
 	return true

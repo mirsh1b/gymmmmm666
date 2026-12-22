@@ -124,7 +124,13 @@ func apply_performance() -> void:
 	for i in brows.size():
 		var origin:=brow_centers[i]
 		var side:=signf(origin.x)
-		brows[i].position=origin+Vector3(-side*0.0015*w.x,0.0018*w.z-0.0025*w.x-0.0014*w.y+0.0007*w.w,0)
+		# A descending/inward brow moves over a convex orbital rim. A rigid
+		# XY-only translation buried the outer hairs during exertion. Follow
+		# the local outward normal, with zero extra lift in neutral.
+		var shift_y:=0.0018*w.z-0.0025*w.x-0.0014*w.y+0.0007*w.w
+		var forward_fit:=minf(.0040,maxf(0.,-shift_y)*.77+.00135*w.x+.0004*w.w)
+		var outward:=Vector3(side*.31,.06,-.95).normalized()
+		brows[i].position=origin+Vector3(-side*.0015*w.x,shift_y,0)+outward*forward_fit
 		brows[i].rotation.z=side*(0.075*w.x-0.10*w.w-0.04*w.z)
 
 func make_eye(center: Vector3,radii: Vector3) -> void:
