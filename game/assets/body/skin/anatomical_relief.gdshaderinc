@@ -95,7 +95,7 @@ float core_sculpt_delta(vec3 p,float growth,float ownership) {
 	float grooves=0.42*region_bell(axis,1.088,0.013)+region_bell(axis,1.169,0.011)+0.68*region_bell(axis,1.225,0.012);
 	float lower_v=region_bell(x,0.075+0.87*(y-1.047),0.014)*region_bell(y,1.063,0.049)*front;
 	float oblique=oblique_strength*(side*(0.0025*slips-0.0014*grooves)-0.0007*lower_v);
-	return clamp((rectus+oblique)*gate,-0.0065,0.009);
+	return 0.30*clamp((rectus+oblique)*gate,-0.0065,0.009);
 }
 
 float anatomical_relief(vec3 source,float growth,float tension) {
@@ -265,5 +265,9 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float cover=1.0-smoothstep(10.0,26.0,body_fat);
 	float trained_core=smoothstep(0.55,0.96,core_definition.x)*cover;
 	float core=core_sculpt_delta(source,growth,muscle_owner.x)*(1.0+0.32*trained_core);
-	return clamp(clamp(value*tone,-0.012,0.035)+core,-0.013,0.040);
+	// The CPU owns the large form. Keep the dynamic normal relief below
+	// the size of the underlying surface; do not light each rectus head,
+	// rib, sternum edge or digit of serratus as another separate object.
+	float chest_wall=trunk*smoothstep(0.985,1.055,y)*(1.0-smoothstep(1.40,1.49,y))*(1.0-smoothstep(-0.015,0.065,z));
+	return clamp(clamp(value*tone,-0.012,0.035)*mix(1.0,0.22,chest_wall)+core,-0.013,0.040);
 }

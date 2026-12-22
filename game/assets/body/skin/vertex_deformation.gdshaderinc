@@ -184,6 +184,19 @@ void vertex() {
 		float rounded=upper_limit*tanh(max(volume+soft,0.0)/upper_limit);
 		bounded=mix(bounded,rounded,roundness*smoothstep(0.0,0.008,bounded));
 		bounded=mix(bounded,broad_volume+soft,outer_flank*developed_core);
+		// The continuous CPU pectoral plate now owns rest shape; a normal
+		// extrusion here used to lift the nipple/underfold as a separate lip.
+		// Retain a small dynamic contraction/depth response, not a second pec.
+		float new_pec=muscle_owner.x*front*(1.0-smoothstep(0.135,0.220,x))*smoothstep(1.17,1.24,y)*(1.0-smoothstep(1.42,1.495,y));
+		float contract_pec=0.0015+0.0045*clamp(local_tension,0.0,1.0)+0.18*soft;
+		bounded=mix(bounded,contract_pec,new_pec);
+		// Front and oblique muscles lie on the same curved abdominal sheath.
+		// Fat adds smooth superficial thickness; tension draws out shallow
+		// differences without growing separate blocks at the waist.
+		float belly=muscle_owner.x*smoothstep(0.963,1.024,y)*(1.0-smoothstep(1.214,1.292,y))*(1.0-smoothstep(0.005,0.071,z));
+		float smooth_soft=0.013*max(adipose,0.0)*fat_waist;
+		float braced=0.0015+0.0030*clamp(local_tension,0.0,1.0);
+		bounded=mix(bounded,braced+smooth_soft+0.14*shape_relief,belly);
 		// Animate only rib-cage skin, not neck, arms, waistband, rig or IK.
 		float ribs = torso * smoothstep(1.10,1.22,y) * (1.0-smoothstep(1.39,1.48,y));
 		float breath_offset = 0.0;
