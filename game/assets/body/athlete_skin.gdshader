@@ -142,6 +142,19 @@ void fragment() {
 			skin*=1.0+micrograin*0.014+poregrain*0.006;
 			surface_data.r=clamp(surface_data.r+micrograin*0.075+poregrain*0.026,0.22,0.92);
 			pore_height+=micrograin*0.00012+poregrain*0.000035;
+			// The face retains its own complexion treatment. On the body,
+			// preserve the hue of the existing pigment tile, not neutral noise.
+			float skin_body=(1.0-smoothstep(1.46,1.56,y))*COLOR.a;
+			float luminance=dot(pigment,vec3(0.2126,0.7152,0.0722));
+			vec3 pigment_field=clamp((luminance-0.5)*2.65+(pigment-vec3(luminance))*3.10,vec3(-0.115),vec3(0.115));
+			vec2 follicle=epidermal_openings(p)*skin_body*(0.62+0.36*muscle_owner.y);
+			// Broad pigment must stay subordinate to the actual volume and
+			// fine skin. On a continuous chest wall full-strength contrast
+			// reads as irregular bruising rather than complexion.
+			skin*=vec3(1.0)+skin_body*(0.46+0.12*muscle_owner.y)*pigment_field;
+			skin*=vec3(1.0)-follicle.x*vec3(0.095,0.112,0.12)-follicle.y*vec3(0.017,0.027,0.030);
+			surface_data.r=clamp(surface_data.r+follicle.x*0.048+skin_body*(surface_data.b-0.5)*0.13,0.25,0.92);
+			pore_height-=follicle.x*0.000095;
 		}
 	}
 	skin=mix(skin,skin*vec3(1.07,0.92,0.91),flush*0.55);
@@ -160,7 +173,6 @@ void fragment() {
 	float core_occlusion=0.0;
 	height_field+=pore_height;
 	float vein_core = 0.0;
-	float vein_highlight = 0.0;
 	// Do not substitute global fatigue or permanent muscle size for local load.
 	float visible_pump = trained_region;
 	if (detail_level > 0) {
@@ -207,28 +219,23 @@ void fragment() {
 			skin*=1.0-striation*0.014;
 		}
 		if (veins_enabled) {
-			vec3 q = vec3(x,y,z);
-			// Different curves on each side, fixed in anatomical rest-space.
-			float asym = p.x>0.0 ? 0.10 : -0.07;
-			vec2 upper = limb_veins(q,vec3(0.1916,1.4251,-0.0218),vec3(0.3618,1.2300,-0.0196),0.12+asym,0.60);
-			vec2 lower = limb_veins(q,vec3(0.3618,1.2300,-0.0196),vec3(0.4971,1.1013,-0.2106),-0.18-asym,0.82);
-			vec2 paths = (upper+lower)*smoothstep(0.20,0.28,x);
-			float front = 1.0-smoothstep(-0.06,-0.015,z);
-			float shoulder_path = 1.405-0.43*(x-0.12)+0.008*sin(x*46.0+asym*8.0);
-			float clavicle = stripe(y-shoulder_path,0.0019)*smoothstep(0.10,0.15,x)*(1.0-smoothstep(0.23,0.28,x))*front;
-			float pec_path = 1.33-0.28*(x-0.10)+0.006*sin(x*65.0);
-			float pec_vein = stripe(y-pec_path,0.0015)*bell(x,0.14,0.065)*front;
+			vec3 q=vec3(x,y,z);
+			float asym=p.x>0.0?0.10:-0.07;
+			vec2 upper=limb_veins(q,vec3(0.1916,1.4251,-0.0218),vec3(0.3618,1.2300,-0.0196),0.12+asym,0.46,0.116);
+			vec2 lower=limb_veins(q,vec3(0.3618,1.2300,-0.0196),vec3(0.4971,1.1013,-0.2106),-0.18-asym,0.60,0.085);
+			vec2 paths=max(upper,lower)*muscle_owner.y;
 			if (detail_level>=2) {
-				vec2 thigh = limb_veins(q,vec3(0.1118,0.9503,0.0039),vec3(0.1553,0.5165,-0.0313),0.42+asym,0.38);
-				vec2 calf = limb_veins(q,vec3(0.1553,0.5165,-0.0313),vec3(0.1999,0.0736,-0.0193),0.34+asym,0.30);
-				paths += (thigh+calf)*0.48*(1.0-smoothstep(0.81,0.88,y));
+				vec2 thigh=limb_veins(q,vec3(0.1118,0.9503,0.0039),vec3(0.1553,0.5165,-0.0313),0.42+asym,0.32,0.148);
+				vec2 calf=limb_veins(q,vec3(0.1553,0.5165,-0.0313),vec3(0.1999,0.0736,-0.0193),0.34+asym,0.27,0.105);
+				paths+=0.48*(thigh*muscle_owner.z+calf*muscle_owner.w);
 			}
-			float vascular = clamp((maturity*maturity+visible_pump*0.40+local_tension*0.16)*(0.30+0.70*leanness)*(1.0-local_fat*0.46),0.0,1.0);
-			vein_core = clamp((paths.x+clavicle*0.58+pec_vein*0.40)*vascular,0.0,1.0);
-			vein_highlight = clamp(paths.y*vascular,0.0,1.0);
-			skin = mix(skin,skin*vec3(0.66,0.80,0.78),vein_core*0.57);
-			skin += vec3(0.028,0.019,0.012)*vein_highlight;
-			height_field += vein_core*0.00135;
+			// Body fat and muscular development change the baseline. Acute
+			// congestion requires earned local work, not simply a large body.
+			float vascular=clamp(0.035+0.39*maturity*leanness+(0.31+0.37*leanness)*visible_pump+0.12*local_tension,0.0,1.0)*(1.0-0.58*local_fat);
+			vein_core=clamp(paths.x*vascular,0.0,1.0);
+			float under=clamp(paths.y*vascular,0.0,1.0);
+			skin*=mix(vec3(1.0),vec3(0.78,0.91,0.90),under*0.65);
+			height_field+=vein_core*0.00055;
 		}
 	}
 	if (detail_level>=3) {
@@ -261,7 +268,7 @@ void fragment() {
 	vec3 r2 = cross(n,dx);
 	float det = dot(dx,r1);
 	float safe_det = (det<0.0 ? -1.0 : 1.0)*max(abs(det),0.000000001);
-	float pore_strength=(detail_level>=3?0.68:0.38)*(1.0-0.42*local_fat)*(1.0-0.30*skin_strain);
+	float pore_strength=(detail_level>=3?0.93:0.47)*(1.0-0.42*local_fat)*(1.0-0.30*skin_strain);
 	pore_strength*=mix(1.0,0.68,face)*(1.0-0.45*beard);
 	vec2 relief_derivatives=vec2(dFdx(height_field),dFdy(height_field))+pore_derivatives*pore_strength;
 	vec3 gradient = (r1*relief_derivatives.x+r2*relief_derivatives.y)/safe_det;
@@ -301,23 +308,20 @@ void fragment() {
 	ROUGHNESS=mix(ROUGHNESS,0.42,injury_wet*0.55);
 	float wetness=0.0;
 	float drop=0.0;
-	// Sweat is a per-material uniform. Dry skin has no droplets or wet film;
-	// skip their procedural field without introducing derivative divergence.
+	// A wet film follows gland distribution instead of clearcoating the entire body.
 	if (sweat>0.0) {
-		float wet_zone=clamp(0.24+0.52*region_bell(y,1.36,0.30)+0.40*forehead+0.20*shoulders,0.0,1.0);
-		wetness=clamp(sweat*wet_zone*(0.88+0.24*surface_data.r),0.0,1.0);
-		ROUGHNESS=mix(ROUGHNESS,0.38,wetness*0.58);
-		// A wet film appears first; distinct beads need sustained sweating.
-		if (detail_level >= 2 && sweat > 0.24) {
-			float drop_cell=sin((p.x+p.z*0.43)*480.0)*sin(p.y*370.0+sin(p.x*97.0));
-			drop=smoothstep(0.88,0.99,drop_cell)*wetness*smoothstep(0.24,0.69,sweat);
-			ROUGHNESS=mix(ROUGHNESS,0.29,drop*0.55);
+		wetness=workout_film(p,muscle_owner,sweat,forehead,shoulders)*(1.0-0.63*beard);
+		float dry_roughness=ROUGHNESS;
+		float damp_roughness=clamp(0.13+0.48*dry_roughness,0.34,0.54);
+		ROUGHNESS=mix(dry_roughness,damp_roughness,wetness*0.83);
+		if (detail_level>=2 && sweat>0.32) {
+			drop=workout_droplet(p,wetness);
+			ROUGHNESS=mix(ROUGHNESS,0.245,drop*0.66);
 		}
 	}
-	// Dielectric skin (IOR near 1.4) with a thin water film when sweating.
-	SPECULAR = 0.31+0.03*oil_zone+0.035*wetness-0.09*lip_contact;
-	CLEARCOAT=wetness*0.12+drop*0.18;
-	CLEARCOAT_ROUGHNESS=0.42;
+	SPECULAR=0.29+0.035*oil_zone+0.045*wetness-0.09*lip_contact;
+	CLEARCOAT=wetness*0.025+drop*0.26;
+	CLEARCOAT_ROUGHNESS=mix(0.49,0.22,drop);
 	#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	// Real Forward+ skin scattering. Thickness is regional, modulated by
 	// the material map, not simply tied to muscle size or brightness.

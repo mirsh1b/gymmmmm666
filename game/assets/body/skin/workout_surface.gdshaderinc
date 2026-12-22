@@ -36,8 +36,60 @@ float workout_tremor(float t, float tension, float y, float side) {
 }
 
 vec3 workout_bloodflow(vec3 base, float local_pump, float damp, float forehead, float shoulders) {
-	// Regional post-set flush remains after contraction and follows pump
-	// decay. The smaller systemic heat signal requires actual perspiration.
-	float warmth = clamp(0.54*local_pump + damp*(0.15*forehead+0.09*shoulders), 0.0, 0.72);
-	return mix(base, base * vec3(1.13, 0.88, 0.85), warmth);
+	// Subsurface blood shifts hue relative to the person's own reflectance;
+	// no white highlights or opaque red applied over darker skin.
+	float heat=smoothstep(0.02,0.92,local_pump);
+	float systemic=damp*(0.12*forehead+0.08*shoulders);
+	return base*mix(vec3(1.0),vec3(1.115,0.86,0.805),min(0.91,0.76*heat+systemic));
+}
+
+// Perspiration starts in patches over the sternum, upper back and forehead.
+// Surface moisture has a progressively wider distribution than muscle pump.
+float workout_film(vec3 p, vec4 owner, float damp, float forehead, float shoulder) {
+	float chest=owner.x*smoothstep(1.00,1.22,p.y)*(1.0-smoothstep(1.41,1.53,p.y));
+	float sternum=chest*(1.0-smoothstep(0.035,0.155,abs(p.x)));
+	float leg=clamp(owner.z+owner.w,0.0,1.0);
+	float sweat_zone=clamp(0.09+0.39*chest+0.29*sternum+0.38*forehead+0.32*shoulder+0.19*owner.y+0.06*leg,0.0,1.0);
+	float patches=0.5+0.25*sin(p.y*40.0+sin(p.x*25.0)+p.z*16.0)+0.25*sin(p.x*48.0-p.z*36.0+p.y*17.0);
+	float onset=0.56-0.44*sweat_zone-0.10*patches;
+	return smoothstep(onset,1.0,damp)*(0.18+0.73*sweat_zone)*(0.75+0.25*patches);
+}
+
+// The pore map provides fine slopes, but a real epidermis also retains
+// low-frequency pigmentation in the shadow between specular highlights.
+// Rest-space jittered openings are attenuated before they are subpixel; a
+// lump-free, non-repeating distribution is preferable to a uniform speckle.
+vec2 epidermal_openings(vec3 p) {
+	// Intersect a jittered 3D field with the skin instead of projecting a
+	// sheet onto it. An oblique shoulder, flank or forearm cannot stretch
+	// an individual opening into a long dark scratch.
+	vec3 uv=p*202.0;
+	vec3 cell=floor(uv);
+	vec3 h=fract(cell*vec3(0.11369,0.13787,0.12143));
+	h+=dot(h,h.yzx+19.19);
+	vec3 r=fract((h.xxy+h.yzz)*h.zyx);
+	vec3 q=(fract(uv)-(0.23+0.54*r))*vec3(1.0,0.88,1.0);
+	float px=max(max(length(dFdx(uv)),length(dFdy(uv))),0.008);
+	float near_view=1.0-smoothstep(0.31,0.92,px);
+	float density=smoothstep(0.18,0.70,fract(r.x*11.37+r.z*4.29));
+	float rr=mix(0.085,0.185,r.y);
+	float d=length(q);
+	float pore=(1.0-smoothstep(max(rr-0.30*px,0.0),rr+0.55*px,d))*density;
+	float soft=exp2(-dot(q,q)*17.0)*density;
+	return vec2(pore,soft)*near_view;
+}
+
+// Irregular, stationary beads. All jitter stays inside its cell and the
+// sampled footprint removes unresolved pinpricks at gameplay distance.
+float workout_droplet(vec3 p, float film) {
+	vec2 uv=vec2(p.x+0.57*p.z, p.y-0.14*p.z)*137.0;
+	vec2 id=floor(uv);
+	vec3 h=fract(vec3(id.xyx)*vec3(0.1031,0.1030,0.0973));
+	h+=dot(h,h.yzx+33.33);
+	vec3 r=fract((h.xxy+h.yzz)*h.zyx);
+	vec2 c=(fract(uv)-(0.24+0.52*r.xy))*vec2(1.0,0.74+0.21*r.y);
+	float radius=mix(0.065,0.19,r.z*r.z);
+	float px=max(length(fwidth(uv)),0.012);
+	float hit=1.0-smoothstep(max(0.0,radius-0.45*px),radius+0.45*px,length(c));
+	return hit*smoothstep(0.12,0.65,film)*(1.0-smoothstep(0.28,0.86,px))*smoothstep(0.30,0.74,r.x);
 }
