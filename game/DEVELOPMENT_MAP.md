@@ -9,6 +9,8 @@
 | Цикл игрока и связи подсистем | `game.gd` | `tools/gameplay_test.gd`, `tools/apparatus_controls_test.gd` |
 | Снаряды, упражнения и требования к тренировкам | `station_layout.gd`, `training_balance.gd` | `tools/station_test.gd`, `tools/training_balance_test.gd` |
 | Личная карьера, соревнования, награды | `sport_meet_controller.gd`, `sport_meet.gd` | `tools/meet_career_test.gd`, `tools/competition_wallet_test.gd` |
+| Темп, усилие и длительность подхода | `core/set_plan.gd`, `core/set_plan_panel.gd` | `tools/set_plan_controls_test.gd`, `tools/set_plan_scene_test.gd` |
+| Утомление и честная доза для восьми мышечных групп | `training_dose.gd`, `anatomical_physique.gd` | `tools/muscle_development_test.gd`, `tools/regional_training_test.gd` |
 | Дневник: навигация, фильтры, пять страниц | `record_book.gd` | `tools/journal_test.gd` |
 | Дневник: как считаются рекорды, история и рейтинг | `journal/record_data.gd` | `tools/journal_test.gd` |
 | Дневник: адаптивное окно, таблицы и график | `journal/record_layout.gd` | `tools/journal_test.gd`, `tools/desktop_navigation_test.gd` |
