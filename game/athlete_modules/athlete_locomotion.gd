@@ -1,5 +1,7 @@
 extends "res://athlete_modules/athlete_rig.gd"
 ## Ground locomotion and contact history on the shared character rig.
+var turn_support := preload("res://locomotion/turn_support.gd").new()
+var ground_motion := preload("res://locomotion/ground_motion.gd").new()
 
 # A uniform root transform preserves the skinned mesh and bone proportions.
 # Apparatus targets compensate for fixed world dimensions.
@@ -120,6 +122,7 @@ func set_run_style(value: int,identity: int=-1) -> void:
 # anchor after a teleport, height change or exercise transition can pull a
 # leg toward the previous location on the next stance frame.
 func reset_gait_contacts() -> void:
+	turn_support.reset()
 	planted=[false,false]
 	gait_was_support=[false,false]
 	swing_offsets=[Vector3.ZERO,Vector3.ZERO]
@@ -152,6 +155,7 @@ func set_gait_fatigue(normalized: float) -> void:
 	gait_fatigue_target=clampf(normalized,0.0,1.0) if is_finite(normalized) else 0.0
 	if is_instance_valid(anatomical_model):
 		anatomical_model.set_workout_fatigue(gait_fatigue_target)
+	exercise_motion.fatigue_hint=gait_fatigue_target
 
 func set_gait_intent(turn: float) -> void:
 	gait_intent_turn=clampf(turn,-PI,PI) if is_finite(turn) else 0.0
@@ -471,8 +475,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		# Preserve the contact patch and shoe heading through stance.
 		# Do not release a loaded foot midway through braking. Previously
 		# both soles slid with the body below 28% of walking speed.
+		var was_down: bool=planted[n]
+		var loaded_yaw: float=sole_yaws[n]
 		var keep_contact: bool=amount>0.28 or planted[n] or gait_accel < -0.3
-		if support_phase and speed>=0.08 and keep_contact and gait_restart>=1.0 and is_inside_tree():
+		if not ground_motion.airborne and support_phase and speed>=0.08 and keep_contact and gait_restart>=1.0 and is_inside_tree():
 			if not planted[n]:
 				# Keep touchdown continuous with the last airborne sample.
 				# Limit the correction to avoid pulling the leg out of reach.
@@ -556,6 +562,13 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 				ankle.x=lerpf(ankle.x,previous.x+travel.x,shuffle)
 				ankle.z=lerpf(ankle.z,previous.z+travel.y,shuffle)
 			ankle.x=side*maxf(0.070*shuffle,ankle.x*side)
+		if not ground_motion.airborne:
+			var support:=turn_support.sample(self,n,dt,last_gait_world[n],ankle,was_down,planted[n],gait_turn,speed,loaded_yaw,yaw+foot_yaw)
+			if not support.is_empty():
+				ankle=support.ankle;foot_yaw=support.yaw
+				if turn_support.catching[n] and not turn_support.holding[n]:planted[n]=false
+				if turn_support.holding[n]:
+					sole_anchors[n]=to_global(ankle-shoe_roll_offset(pitch,foot_yaw,ankle_height));sole_yaws[n]=yaw+foot_yaw
 		gait_was_support[n] = support_phase
 		last_gait_ankles[n] = ankle
 		last_gait_world[n] = to_global(ankle) if is_inside_tree() else ankle
@@ -692,6 +705,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hand_axes.append(axis)
 	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"direction":gait_direction,"backward":backward_weight,"strafe":side_weight,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40+idle*idle_gaze(idle_clock,walk_identity),-0.26,0.26),"turn_bank":gait_turn_bank}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
+	ground_motion.apply_targets(self,target,stature_scale)
 	var ex: int = -1
 	var contact: float = 0.0
 	if not return_source.is_empty():

@@ -10,6 +10,9 @@ const ExerciseMotion = preload("res://core/exercise.gd")
 const HudBuild = preload("res://core/hud_build.gd")
 const HudStatus = preload("res://core/hud_status.gd")
 const Menus = preload("res://core/menus.gd")
+const Repetition = preload("res://repetition_biomechanics.gd")
+const RepetitionStep = preload("res://core/repetition_step.gd")
+var rep_cycle := Repetition.new()
 const Wardrobe = preload("res://core/wardrobe.gd")
 
 func competition_scope() -> String: return Residents.competition_scope(self)
@@ -196,7 +199,7 @@ func _process(delta: float) -> void:
 	if exercise in [7,8] and trick_phase == 1 and mounted:
 		airborne = clampf(trick_time / (trick_duration()*0.79), 0.0, 1.0)
 	var walking := net_walk_speed if not mounted and not wardrobe_open and not record_book.visible and not visual_settings.visible and not npc_dialogue.visible and watch_id<0 and death_time <= 0.0 and slip_time <= 0.0 and collision_fall_time<0.0 else 0.0
-	online_connection.send({"type": "state", "sample_ms":Time.get_ticks_msec(), "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"collision_fall":collision_fall_time,"collision_direction":[collision_fall_direction.x,collision_fall_direction.z],"collision_heavy":collision_fall_heavy,"strength_ratio":visual_strength_ratio(),"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock,"gait_fatigue":clampf(max_fatigue()/100.0,0.0,1.0),"walk_style":walk_style_id,"run_style":run_style_id,"equipment_entry_style":athlete.equipment_entry_style,"bench_entry_style":athlete.bench_entry_style,"height_cm":height_cm,"physique":Physique.packet(physique,local_pump,skin_sweat),"gait_direction":[walk_gait_direction.x,walk_gait_direction.y],"profile":public_player_profile()}, "state": [
+	online_connection.send({"type": "state", "sample_ms":Time.get_ticks_msec(), "outfit": outfit, "station":station_id if mounted else -1, "motion": {"fall":clampf((2.2-death_time)/0.72,0.0,1.0) if death_time>0.0 else -1.0,"slip":smoothstep(0.0,1.0,1.0-slip_time/0.60) if slip_time>0.0 else -1.0,"collision_fall":collision_fall_time,"collision_direction":[collision_fall_direction.x,collision_fall_direction.z],"collision_heavy":collision_fall_heavy,"strength_ratio":visual_strength_ratio(),"training_variant":current_technique(),"walk_phase":athlete.walk_phase,"idle_clock":athlete.idle_clock,"gait_fatigue":clampf(max_fatigue()/100.0,0.0,1.0),"walk_style":walk_style_id,"run_style":run_style_id,"equipment_entry_style":athlete.equipment_entry_style,"bench_entry_style":athlete.bench_entry_style,"height_cm":height_cm,"physique":Physique.packet(physique,local_pump,skin_sweat),"gait_direction":[walk_gait_direction.x,walk_gait_direction.y],"profile":public_player_profile()}, "state": [
 		p.x, p.y, p.z, wrapf(athlete.rotation.y, -PI, PI), int(mounted), exercise,
 		clampf(height, 0.0, Burst.NETWORK_MAX_HEIGHT if mounted and Burst.allowed(exercise) else 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
 		mass, grip, int(bench_failed), smoothstep(0.0,1.0,mount_blend), growth,
@@ -223,7 +226,7 @@ func _physics_process(delta: float) -> void:
 		net_walk_speed=0.0
 		return
 	if watch_id<0:
-		yard.set_camera_context(mounted, exercise)
+		yard.set_camera_context(mounted, exercise, athlete.rotation.y)
 	control_cooldown = maxf(0.0, control_cooldown - delta)
 	decay_training_dose(delta)
 	if death_time > 0.0:
@@ -366,7 +369,7 @@ func _physics_process(delta: float) -> void:
 				active = true
 				message = "Отпусти пробел, чтобы присесть." if exercise==Balance.SQUAT else "Подход начат"
 			if exercise == 5 and not active and not failed:
-				message = "Ты в упоре. Пробел — начать, отпусти для опускания."
+				message = "Удерживай пробел для статического упора." if timed_technique() else "Ты в упоре. Пробел — начать, отпусти для опускания."
 			# Grip is loaded even between reps, before a set, and after failure.
 			# During an airborne trick the hands are off the bar.
 			if uses_grip() and not (exercise in [7,8] and trick_phase == 1):
@@ -382,7 +385,7 @@ func _physics_process(delta: float) -> void:
 				var prior_phase := trick_phase
 				if (effort or height > 0.0 or exercise == 9 or (exercise in [7,8] and trick_phase == 1)) and (exercise!=Balance.SQUAT or height<0.999):
 					total_training += delta
-				if exercise in Balance.STATICS:
+				if timed_technique():
 					static_step(delta, effort, tap)
 					if hold_broken and str(npc_crowd.duel.get("phase",""))=="player":
 						npc_crowd.submit_duel_player(exercise,mass,grip,reps,best_hold)
@@ -415,10 +418,12 @@ func _physics_process(delta: float) -> void:
 			athlete.airborne_pose(p, growth,exercise==8)
 		else:
 			if not (exercise == 7 and trick_phase == 2):
-				athlete.rotation = Vector3.ZERO
+				athlete.rotation = Vector3(0,lerp_angle(athlete.ground_motion.mount_from_yaw,0.0,approach),0)
 			var pose_ex := 0 if exercise in [7,8,9] else exercise
 			var pose_height := height * 0.40 if exercise in [7,8] else (0.0 if exercise == 9 else height)
 			athlete.set_muscle_power(explosive_power)
+			athlete.training_variant=current_technique()
+			athlete.exercise_motion.authority_phase = rep_cycle.phase if rep_cycle.exercise_id == exercise else -1
 			athlete.pose(pose_ex, pose_height, sway, form, mass, growth, grip, bench_failed, blend, delta,exercise,visual_strength_ratio())
 	hud_timer += delta
 	var transfer_active := mounted and active and Balance.has_transfer(exercise) and is_instance_valid(readiness_timing)
@@ -433,8 +438,8 @@ func _physics_process(delta: float) -> void:
 func muscle_up_window() -> Vector2: return ExerciseMotion.muscle_up_window(self)
 func muscle_up_min_speed() -> float: return ExerciseMotion.muscle_up_min_speed(self)
 func transfer_blocker(effort: bool) -> String: return ExerciseMotion.transfer_blocker(self, effort)
-func squat_step(dt: float,effort: bool,tap: bool) -> void: ExerciseMotion.squat_step(self, dt, effort, tap)
-func dynamic_step(dt: float, effort: bool, tap: bool) -> void: ExerciseMotion.dynamic_step(self, dt, effort, tap)
+func squat_step(dt: float,effort: bool,tap: bool) -> void: RepetitionStep.advance(self, rep_cycle, dt, effort, tap, true)
+func dynamic_step(dt: float, effort: bool, tap: bool) -> void: RepetitionStep.advance(self, rep_cycle, dt, effort, tap, false)
 func static_step(dt: float, effort: bool, tap: bool) -> void: ExerciseMotion.static_step(self, dt, effort, tap)
 func fail(reason: String) -> void: ExerciseMotion.fail(self, reason)
 func record_key() -> String: return TrainingProgress.record_key(self)
@@ -447,7 +452,9 @@ func capture_progress(force: bool = false) -> void: TrainingProgress.capture_pro
 func commit_record_notice() -> void: TrainingProgress.commit_record_notice(self)
 func make_record_chime() -> AudioStreamWAV: return TrainingProgress.make_record_chime(self)
 func finish_set() -> void: TrainingProgress.finish_set(self)
-func reset_set() -> void: TrainingProgress.reset_set(self)
+func reset_set() -> void:
+	rep_cycle.reset()
+	TrainingProgress.reset_set(self)
 func rest() -> void: TrainingProgress.rest(self)
 func can_buy_recovery(kind: String = "massage") -> bool: return TrainingProgress.can_buy_recovery(self, kind)
 func buy_recovery(kind: String = "massage") -> void: TrainingProgress.buy_recovery(self, kind)

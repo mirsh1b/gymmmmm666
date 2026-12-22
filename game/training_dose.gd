@@ -3,12 +3,12 @@ extends RefCounted
 ## an accepted rep/hold commits the temporary channels. No timers or save keys.
 const Balance = preload("res://training_balance.gd")
 
-static func form_quality(exercise: int, technique: float, form: float, sway: float) -> float:
+static func form_quality(exercise: int, technique: float, form: float, sway: float, timed_variant: bool=false) -> float:
 	if exercise in [7, 8, 9]:
 		# A turn's winding swing and a straight-arm hang aren't bad rep form.
 		# Their existing catch/grip/continuous-hold gates decide validity.
 		return 1.0
-	if exercise in Balance.STATICS:
+	if timed_variant or exercise in Balance.STATICS:
 		return clampf(form, 0.0, 1.0)
 	var quality := minf(technique, 1.0 - clampf(sway, 0.0, 1.0) * 0.5)
 	if exercise == 21:

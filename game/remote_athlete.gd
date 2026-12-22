@@ -297,6 +297,7 @@ func _process(dt: float) -> void:
 		else:
 			var pose_ex := 0 if ex in [7,8,9] else ex
 			var h := height_value * 0.4 if ex in [7,8] else (0.0 if ex == 9 else height_value)
+			actor.training_variant = 0 if npc else int(motion.get("training_variant",0))
 			actor.pose(pose_ex, h, float(snapshot[7]), float(snapshot[8]), float(snapshot[9]), muscles, int(snapshot[10]), bool(int(snapshot[11])), blend_value, dt,ex,npc_strength_ratio if npc else float(motion.get("strength_ratio",1.65)))
 	else:
 		if not npc or not apply_social_pose(dt,muscles,speed_value):

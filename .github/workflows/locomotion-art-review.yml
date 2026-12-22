@@ -1,0 +1,63 @@
+name: Locomotion visual acceptance (real Forward+)
+on:
+  push:
+    branches: ['review/dot-locomotion-20261222']
+    paths: ['game/**','.github/workflows/locomotion-art-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-motion-film:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare software Vulkan and Godot
+        run: |
+          set -euxo pipefail
+          missing=()
+          command -v xvfb-run >/dev/null || missing+=(xvfb)
+          command -v ffmpeg >/dev/null || missing+=(ffmpeg)
+          compgen -G '/usr/share/vulkan/icd.d/lvp*json' >/dev/null || missing+=(mesa-vulkan-drivers)
+          if (( ${#missing[@]} )); then
+            sudo timeout 150s apt-get -qq -o Acquire::Retries=1 -o Acquire::http::Timeout=20 update
+            sudo timeout 180s apt-get -qq --no-install-recommends install -y "${missing[@]}"
+          fi
+          curl -fsSL --connect-timeout 15 --max-time 150 --retry 2 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -qo /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+      - name: Import and photograph real player movement
+        working-directory: game
+        env:
+          XDG_DATA_HOME: /tmp/dvor-motion-review/data
+          XDG_CACHE_HOME: /tmp/dvor-motion-review/cache
+          XDG_CONFIG_HOME: /tmp/dvor-motion-review/config
+          DVOR_MOTION_ART: /tmp/dvor-motion-art
+        run: |
+          set -o pipefail
+          mkdir -p "$DVOR_MOTION_ART"
+          engine=/tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          "$engine" --headless --editor --path . --import 2>&1 | tee /tmp/dvor-motion-art/import.log
+          timeout 1500s xvfb-run -a "$engine" --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --resolution 768x432 --fixed-fps 60 --script res://tools/locomotion_review/capture.gd 2>&1 | tee /tmp/dvor-motion-art/engine.log
+          grep -F 'Locomotion photography done:' /tmp/dvor-motion-art/engine.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR:' /tmp/dvor-motion-art/{engine,import}.log; then exit 1; fi
+      - name: Encode unretimed footage and contact sheets
+        run: |
+          set -eu
+          cd /tmp/dvor-motion-art
+          for part in 01_paces 02_direction 03_steps_jump 04_bar 05_ramp; do
+            test "$(find "$part" -name '*.png' | wc -l)" -ge 35
+            ffmpeg -y -loglevel error -framerate 15 -i "$part/%03d.png" -vcodec libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart "$part.mp4"
+            ffmpeg -y -loglevel error -framerate 15 -i "$part/%03d.png" -vf 'select=not(mod(n\,4)),scale=384:-1,tile=4x4' -frames:v 1 "$part.jpg"
+          done
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > revision.txt
+      - name: Measure planted and swinging bones from those same frames
+        run: |
+          set -o pipefail
+          python3 game/tools/locomotion_review/metrics.py /tmp/dvor-motion-art/motion.csv | tee /tmp/dvor-motion-art/metrics.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: locomotion-forward-plus-film
+          path: /tmp/dvor-motion-art/
+          retention-days: 7

@@ -2,6 +2,16 @@ extends "res://athlete_modules/athlete_locomotion.gd"
 ## Public athlete node. Ground motion, rig rendering and pure mount paths live in athlete_modules/.
 ## This layer owns workout and recovery poses; the gameplay-facing API is unchanged.
 
+const Techniques=preload("res://exercise_variants.gd")
+# Push-ups pivot about the measured front of the shoe, not a floating ankle
+# or a flat standing sole. This constant affects only supported floor reps.
+const PUSHUP_TOE_PITCH := -0.96
+var training_variant := 0
+var last_training_variant := 0
+# Presentation-only timer; no animation can award an extra rep.
+var clap_clock := -1.0
+var clap_armed := true
+
 # Derive locked-arm hold height from real arm reach and wrist reference.
 func hold_shoulder_y(hand_width: float, shoulder_z: float, muscles: Array) -> float:
 	var width: float = 0.192
@@ -108,7 +118,12 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	var p := clampf(height, 0, 1)
 	mount = clampf(mount,0.0,1.0)
 	var kind: int=exercise if visual_kind<0 else visual_kind
-	var changed: bool = motion_mode!=exercise or last_grip!=grip or last_visual_kind!=kind
+	var variation := Techniques.clean(kind,training_variant)
+	var changed: bool = motion_mode!=exercise or last_grip!=grip or last_visual_kind!=kind or variation!=last_training_variant
+	last_training_variant=variation
+	if changed:
+		clap_clock=-1.0
+		clap_armed=p<0.40 # A late-joining spectator must not see an invented takeoff.
 	if changed:
 		exercise_dynamics.reset()
 		exercise_motion.reset(kind,p)
@@ -145,7 +160,9 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	var ankle := knee + Vector3(0, -0.42, 0.02)
 	var head := shoulder + Vector3(0, 0.22, 0)
 	var hand := Vector3(0, 2.65, 0)
-	var hand_width := float([0.31, 0.50, 0.23][grip])
+	var hand_width := 0.18 if exercise==0 and variation==1 else float([0.31, 0.50, 0.23][grip])
+	var clap_turn := 0.0
+	var clap_lift := 0.0
 	var pose_twist: float = 0.0
 	var leg_axis := Vector3.DOWN
 	var breath: float = sin(pose_clock*TAU/3.8) if visual_dt>0.0 and mount>=0.999 else 0.0
@@ -171,14 +188,57 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		head = shoulder+Vector3(0,0.275,-0.045-0.045*q)
 	elif exercise == 1:
 		# Fixed floor contact and nearly straight shoulder-to-ankle chain.
-		ankle = Vector3(0,0.10,1.54)
+		var rest_ankle := 0.07365
+		var pivot := shoe_roll_offset(PUSHUP_TOE_PITCH,0.0,rest_ankle)
+		# The standing shoe envelope rotates about the toes. Both feet keep
+		# their world patches for the complete rep, including a hand clap.
+		ankle = Vector3(0,rest_ankle+0.002,1.54)+pivot
 		var shoulder_y: float = 0.23+p*0.34
-		shoulder = Vector3(0,shoulder_y,ankle.z-sqrt(1.35*1.35-pow(shoulder_y-ankle.y,2.0)))
+		var legs:=hold_leg_lengths(muscles)
+		# Reserve a little extension for soft knees, shoulder drive and IK.
+		var plank_length:=0.475486+legs.x+legs.y-0.022
+		shoulder = Vector3(0,shoulder_y,ankle.z-sqrt(plank_length*plank_length-pow(shoulder_y-ankle.y,2.0)))
 		hip = shoulder+(ankle-shoulder).normalized()*0.475486
 		knee = hip.lerp(ankle,0.50)+Vector3(0,-0.01,0)
 		head = shoulder + Vector3(0, 0.09, -0.22)
 		hand = Vector3(0, 0.052, 0.16)
 		hand_width = 0.27
+		if variation == 1:
+			hand_width = 0.105
+		elif variation == 2:
+			hand_width = 0.38
+			# Wider support shortens vertical reach at the top.
+			var correction := Vector3.DOWN * (0.024*p)
+			shoulder += correction
+			hip = shoulder+(ankle-shoulder).normalized()*0.475486
+			knee = hip.lerp(ankle,0.50)+Vector3(0,-0.01,0)
+			head += correction
+		elif variation == 3:
+			if p < 0.40:
+				clap_armed = true
+			if not failed and mount >= 0.999 and clap_armed and p >= 0.88:
+				clap_clock = 0.0
+				clap_armed = false
+			if clap_clock >= 0.0:
+				var t := clampf(clap_clock/0.32,0.0,1.0)
+				var lift := sin(PI*t)
+				var palm := smoothstep(0.0,0.44,t)*(1.0-smoothstep(0.56,1.0,t))
+				clap_lift = 0.16*lift
+				hand.y += clap_lift
+				hand_width = lerpf(0.27,0.020,palm)
+				clap_turn = palm
+				var flight := Vector3.UP*(0.11*lift)
+				# Rotate the plank about the planted toes; translating the
+				# trunk straight up would overextend the legs and drag the shoes.
+				var dy:=shoulder.y+flight.y-ankle.y
+				flight.z=ankle.z-sqrt(maxf(0.0,plank_length*plank_length-dy*dy))-shoulder.z
+				shoulder += flight
+				hip = shoulder+(ankle-shoulder).normalized()*0.475486
+				knee = hip.lerp(ankle,0.50)+Vector3(0,-0.01,0)
+				head += flight
+				clap_clock += clampf(visual_dt,0.0,0.1)
+				if clap_clock >= 0.32:
+					clap_clock = -1.0
 	elif exercise in Balance.MUSCLE_UPS:
 		# Distinct wind-up, high pull, turnover, and straight-arm support.
 		# The palms remain on the crossbar throughout the transition.
@@ -277,7 +337,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if exercise in [10,11,12]:
 			lift = smoothstep(0.12,1.0,p)
 		var angle: float = lift*PI*0.5*quality+lift*(0.010*breath+0.009*strain_wave)
-		var axis := Vector3(0,-cos(angle),-sin(angle))
+		var axis := Vector3(0,-cos(angle),sin(angle) if exercise==4 and variation==1 else -sin(angle))
 		leg_axis = axis
 		var shoulder_z: float = 0.09+0.006*breath*lift+0.003*strain_wave*lift if exercise==3 else lerpf(0.10,0.17,lift)
 		shoulder = Vector3(0,hold_shoulder_y(hand_width,shoulder_z,muscles),shoulder_z)
@@ -383,18 +443,28 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		ankle = hip+axis*(links.x+links.y-0.003)
 	elif exercise == 5:
 		# Hands stay on the actual 1.20m rails; shoulder leads the descent.
-		var q: float = smoothstep(0.0,1.0,p)
+		var q: float = 1.0 if Techniques.is_hold(5,variation) else smoothstep(0.0,1.0,p)
 		hand = Vector3(0,1.20,0)
 		hand_width = 0.35/stature_scale
 		var shoulder_z: float = lerpf(-0.19,-0.015,q)
+		if variation == 1:
+			shoulder_z -= 0.062*(1.0-q)
+		elif variation == 2:
+			shoulder_z += 0.085*(1.0-q)
 		var top_y: float = exercise_shoulder_y(5,grip,hand,hand_width,shoulder_z,0.994,true,muscles)
 		shoulder = Vector3(0,lerpf(1.40,top_y,q),shoulder_z)
-		var tilt: float = lerpf(0.34,0.055,q)+clampf(absf(sway),0.0,1.0)*0.035
+		var bottom_tilt := 0.52 if variation==1 else (0.15 if variation==2 else 0.34)
+		var tilt: float = lerpf(bottom_tilt,0.055,q)+clampf(absf(sway),0.0,1.0)*0.035
 		hip = shoulder-Vector3(0,cos(tilt),-sin(tilt))*0.475486
 		var links: Vector2 = hold_leg_lengths(muscles)
 		var thigh_angle: float = lerpf(0.08,0.02,q)
 		knee = hip+Vector3(0,-cos(thigh_angle),-sin(thigh_angle))*links.x
 		ankle = knee+Vector3(0,-0.72,0.694)*links.y
+		if Techniques.is_hold(5,variation):
+			var angle := smoothstep(0.0,1.0,p)*PI*0.5*form if variation==3 else 0.0
+			var axis := Vector3(0,-cos(angle),-sin(angle))
+			knee = hip+axis*links.x
+			ankle = knee+axis*links.y
 		head = shoulder+Vector3(0,0.275,-0.045)
 	elif exercise == 6:
 		# Pad top is 0.52m. Keep pelvis and shoulder fixed, with feet on
@@ -542,6 +612,10 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 			exercise_dynamics.hanging_overlay(target,visual_dt,p,exercise_motion.speed,exercise_motion.acceleration,mass,exercise_motion.brace,sway)
 	else:
 		exercise_dynamics.reset()
+	if exercise==1:target.pitch=[PUSHUP_TOE_PITCH,PUSHUP_TOE_PITCH]
+	if variation!=0:
+		target["gait"]=Techniques.pose_metadata(target.get("gait",{}),kind,variation,clap_turn)
+		if clap_lift > 0.0: target.gait["palm_lift"] = clap_lift
 	if mount<1.0:
 		var source: Dictionary=mount_source if not mount_source.is_empty() else standing_targets()
 		if exercise==6:
@@ -570,6 +644,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if mix>=1.0:
 			switch_source.clear()
 			target=destination
+	ground_motion.pin_apparatus_floor(self,target,render_ex,render_contact)
 	draw_targets(target,muscles,render_ex,render_grip,render_contact)
 	hip = target["hip"]
 	shoulder = target["shoulder"]
@@ -739,6 +814,7 @@ func pose_squat(height: float,mass: float,muscles: Array,mount: float,dt: float,
 			var grip_blend: float=smoothstep(0.12,SQUAT_BAR_CONTACT,contact)
 			for i in range(2):
 				target.hands[i]=Vector3(mount_source.hands[i]).lerp(Vector3(grip_target[i]),grip_blend)
+	ground_motion.pin_apparatus_floor(self,target,Balance.SQUAT,contact)
 	draw_targets(target,muscles,Balance.SQUAT,0,contact)
 	var center: Vector3=(Vector3(target.hands[0])+Vector3(target.hands[1]))*0.5
 	show_weights(Balance.SQUAT if contact>=SQUAT_BAR_CONTACT else -1,mass,Vector3(target.hip),center,failed)

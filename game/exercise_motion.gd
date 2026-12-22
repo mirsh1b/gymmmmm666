@@ -1,4 +1,9 @@
 extends RefCounted
+const Rep = preload("res://repetition_biomechanics.gd")
+var fatigue_hint:=0.0 # normalized local fatigue, also supplied by existing remote snapshots
+var authority_phase := -1 # Player only; remote/NPC infer motion from existing snapshots.
+var visual_rep_phase:=Rep.Phase.PREPARE
+var phase_brace:=0.0
 const PullupMocap=preload("res://pullup_mocap.gd")
 # Secondary exercise motion is strictly presentation. Rep progress, contacts,
 # strength, stamina and timing are never modified by this controller.
@@ -113,6 +118,8 @@ func apply_strength_style(out: Dictionary,p: float) -> void:
 
 func reset(ex: int,p: float) -> void:
 	kind=ex
+	visual_rep_phase=Rep.Phase.PREPARE
+	phase_brace=0.0
 	previous=p
 	speed=0.0
 	acceleration=0.0
@@ -144,7 +151,20 @@ func step(ex: int,p: float,dt: float,form: float,sway: float,mass: float,mounted
 	var raw:=clampf((p-previous)/dt,-3.0,3.0)
 	speed=lerpf(speed,raw,1.0-exp(-dt*17.0))
 	acceleration=lerpf(acceleration,clampf((speed-old_speed)/dt,-14.0,14.0),1.0-exp(-dt*10.0))
+	if authority_phase >= 0:
+		visual_rep_phase=authority_phase
+	elif absf(raw)>0.01 or p<0.004 or p>=0.995:
+		# A repeated or interpolated snapshot must not flicker from drive to return.
+		visual_rep_phase=Rep.stage_for(p,raw>0.01,p>=0.995 and raw>=-0.01,p<0.004 and previous>=0.004 and raw<0.0)
 	previous=p
+	var tired:=smoothstep(0.25,0.95,clampf(fatigue_hint,0.0,1.0))
+	var desired_brace:=0.0
+	match visual_rep_phase:
+		Rep.Phase.INITIATE:desired_brace=0.38
+		Rep.Phase.DRIVE:desired_brace=1.0
+		Rep.Phase.PEAK:desired_brace=0.62
+		Rep.Phase.RETURN:desired_brace=0.24
+	phase_brace=lerpf(phase_brace,desired_brace,1.0-exp(-dt*11.0))
 	var difficulty:=clampf((1.0-form)*0.75+absf(sway)*0.32+mass/180.0+strain_blend*0.45,0.0,1.0)
 	var moving:=smoothstep(0.01,0.65,absf(speed))
 	# Smooth phase direction through pauses/reversals. Ascending effort braces
@@ -154,14 +174,17 @@ func step(ex: int,p: float,dt: float,form: float,sway: float,mass: float,mounted
 	if absf(speed)>0.025:
 		capture_descent=lerpf(capture_descent,1.0 if speed<0.0 else 0.0,1.0-exp(-dt*12.0))
 	drive_blend=lerpf(drive_blend,ascent,1.0-exp(-dt*9.0))
-	breath_phase=fposmod(breath_phase+dt*TAU*lerpf(0.26,0.47,strain_blend),TAU)
+	breath_phase=fposmod(breath_phase+dt*TAU*(lerpf(0.26,0.47,strain_blend)+0.13*tired),TAU)
 	var breathing:=sin(breath_phase)
 	if ex in [0,1,2,5,6,17,18,19,21,22]:
 		var inhale:=sin(PI*clampf(p,0.0,1.0))
 		breathing=lerpf(breathing,inhale,descent*0.82)
 		breathing*=1.0-ascent*lerpf(0.40,0.82,strain_blend)
+		# Under heavy load, retain the thoracic brace briefly across lockout.
+		breathing*=1.0-0.12*phase_brace*strain_blend
 	breath_level=lerpf(breath_level,breathing,1.0-exp(-dt*8.0))
 	var tension:=strain_blend*maxf(sticking_window(p)*drive_blend,0.16*moving)
+	tension=maxf(tension,tired*(0.14+0.58*strain_blend)*sticking_window(p)*maxf(0.18,drive_blend))
 	if ex in [3,4,10,11,12,13,14,15,16,20,21]:
 		tension=maxf(tension,strain_blend*smoothstep(0.72,1.0,p)*0.55)
 	shake_gain=lerpf(shake_gain,tension,1.0-exp(-dt*10.0))
@@ -202,6 +225,12 @@ func pose_overlay(target: Dictionary,p: float,form: float,sway: float) -> Dictio
 	var foot:=0.0
 	match kind:
 		0: # pull-ups: trailing pelvis/legs, then re-centre under bar
+			# Depress/retract the scapulae before the pull. Translate the
+			# thorax/cervical chain together; wrists stay on their bar targets.
+			var engagement:=smoothstep(0.0,0.19,p)*(1.0-smoothstep(0.60,1.0,p))*lerpf(0.62,1.0,phase_brace)
+			var glide:=Vector3(0,-0.0065*engagement,0.0040*engagement)
+			shoulder+=glide
+			out.head=Vector3(out.head)+glide
 			tilt=0.035*inertia*envelope+0.012*breathe+0.009*shake
 			foot=0.07*inertia*envelope
 		1: # push-up: elbows drive; shoulder advances slightly over palms
@@ -271,7 +300,7 @@ func pose_overlay(target: Dictionary,p: float,form: float,sway: float) -> Dictio
 	if not is_zero_approx(gaze):
 		out.head=Vector3(out.shoulder)+(Vector3(out.head)-Vector3(out.shoulder)).rotated(Vector3.RIGHT,gaze)
 	# The IK solver still owns all limb lengths and palm contact constraints.
-	out.gait={"exercise_drive":brace,"exercise_speed":speed,"exercise_phase":p,"exercise_strain":strain_blend,"exercise_ascent":drive_blend,"exercise_grip":grip_tension}
+	out.gait={"exercise_rep_stage":visual_rep_phase,"exercise_drive":brace,"exercise_speed":speed,"exercise_phase":p,"exercise_strain":strain_blend,"exercise_ascent":drive_blend,"exercise_grip":grip_tension}
 	if kind==0:
 		var captured_poles:=PullupMocap.apply(out,p,capture_descent,strain_blend)
 		if captured_poles.size()==2:

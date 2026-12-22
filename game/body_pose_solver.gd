@@ -50,6 +50,8 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 	var effort: Array=Physique.Balance.exercise_weights(exercise,grip,false) if exercise>=0 else [0.10,0.10,0.10,0.10,0.10,0.10]
 	if gait.has("tool_kind") and int(gait.tool_kind)<Physique.Balance.EXERCISE_COUNT:
 		effort=Physique.Balance.exercise_weights(int(gait.tool_kind),grip,float(gait.get("exercise_phase",0.0))>0.55)
+	if gait.has("technique_effort"):
+		effort=gait.technique_effort
 	var exertion:=contact*clampf(0.75+external_load*0.35,0.0,1.0) if exercise>=0 else (0.82 if float(gait.get("curl",0.0))>0.8 else clampf(0.12+external_load*0.55,0.12,0.65))
 	var exercise_grip: float=clampf(float(gait.get("exercise_grip",0.0)),0.0,1.0) if exercise>=0 else 0.0
 	# The isolated physique studio can request visual co-contraction.
@@ -137,6 +139,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			var contact_envelope:=sin(PI*clampf(float(gait.get("exercise_phase",0.0)),0.0,1.0))
 			if recorded.length_squared()>0.0001:
 				pole=pole.lerp(recorded.normalized(),0.24*contact_envelope)
+		if gait.has("technique_elbow"): pole+=x*float(gait.technique_elbow)
 		if gait.has("tool_poles"):pole=Vector3(gait.tool_poles[i])
 		var relaxed_pole: Vector3 = back*0.4+x*0.18
 		if use_gait_arms:
@@ -325,6 +328,10 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			var roll := Quaternion(foot_yaw*Vector3.RIGHT,float(foot_pitch[i]))
 			toe_direction = roll*toe_direction
 			foot_reference = roll*foot_reference
+		if locomotion and gait.has("terrain_rolls"):
+			var bank := Quaternion(foot_yaw*Vector3.BACK,float(gait.terrain_rolls[i]))
+			toe_direction = bank*toe_direction
+			foot_reference = bank*foot_reference
 		# Pointed toes share the lateral frame; shortest-arc neutral-to-toe
 		# rotation is ambiguous at inverted poses. Keep planted shoes unchanged.
 		if exercise in [0,2,3,4,7,10,11,12,13,14,15,16,17,18,19,20,21]:

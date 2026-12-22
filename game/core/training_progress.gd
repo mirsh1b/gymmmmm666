@@ -5,7 +5,7 @@ const Dose = preload("res://training_dose.gd")
 const State = preload("res://core/session_state.gd")
 
 static func weights(g: State, phase: int = -1) -> Array:
-	return State.Balance.exercise_weights(g.exercise,g.grip,g.transitioned if phase == -1 else phase == 1)
+	return State.Techniques.workload(g.exercise,g.current_technique(), State.Balance.exercise_weights(g.exercise,g.grip,g.transitioned if phase == -1 else phase == 1))
 
 static func capacity(g: State, w: Array) -> float:
 	var result := 1000.0
@@ -37,7 +37,7 @@ static func squat_capacity(g: State, rested: bool=false) -> float:
 	return State.Balance.squat_capacity(g.physique.get("groups",[]),float(g.strength[5]),0.0 if rested else float(g.fatigue[5]))
 
 static func demand(g: State, phase: int = -1) -> float:
-	return State.Balance.exercise_demand(g.exercise,g.mass,g.body_mass(),g.transitioned if phase == -1 else phase == 1)
+	return State.Techniques.multiplier(g.exercise,g.current_technique()) * State.Balance.exercise_demand(g.exercise,g.mass,g.body_mass(),g.transitioned if phase == -1 else phase == 1)
 
 # Grip is independent of the six muscle channels used by the body model.
 static func uses_grip(g: State) -> bool:
@@ -54,7 +54,7 @@ static func grip_step(g: State, dt: float, productive: bool) -> bool:
 	if State.WorkoutPerformance.grip_ratio(g.grip_strength, g.grip_fatigue, load) < 1.0:
 		return false
 	if productive:
-		var quality := Dose.form_quality(g.exercise, g.technique, g.form, g.sway)
+		var quality := Dose.form_quality(g.exercise, g.technique, g.form, g.sway, g.timed_technique())
 		g.pending_grip += Dose.effective_work(dt * clampf((relative - 0.25) / 0.65, 0.0, 1.0), quality, g.grip_fatigue)
 	return true
 
@@ -107,7 +107,7 @@ static func consume(g: State, delta: float, w: Array, factor: float, productive:
 	if productive:
 		g.pending_mastery_seconds += maxf(delta, 0.0)
 	var required := g.demand()
-	var quality := Dose.form_quality(g.exercise, g.technique, g.form, g.sway) if productive else 0.0
+	var quality := Dose.form_quality(g.exercise, g.technique, g.form, g.sway, g.timed_technique()) if productive else 0.0
 	for i in range(6):
 		var load := float(w[i]) * factor * delta
 		g.work[i] += load
@@ -199,6 +199,9 @@ static func recover_step(g: State, dt: float) -> void:
 		g.toast_time = 2.0
 
 static func record_key(g: State) -> String:
+	var variant := g.current_technique()
+	if variant != 0:
+		return "variation:%d:%d:%d" % [g.exercise,variant,roundi(g.mass*2.0)]
 	return str(g.exercise) + ":" + str(roundi(g.mass * 2.0)) + (":" + str(g.grip) if g.exercise == 0 else "")
 
 # Advanced statistics are measured only on credited units; legacy records
@@ -220,7 +223,7 @@ static func record_clean_rep(g: State) -> void:
 		if not d.has("fastest") or g.last_ascent_time < float(d["fastest"]):
 			d["fastest"] = g.last_ascent_time
 			d["fastest_kg"] = g.mass
-	var quality := Dose.form_quality(g.exercise, g.technique, g.form, g.sway)
+	var quality := Dose.form_quality(g.exercise, g.technique, g.form, g.sway, g.timed_technique())
 	g.set_quality_sum += quality
 	g.set_quality_units += 1.0
 
@@ -252,7 +255,7 @@ static func update_record(g: State, value: float) -> void:
 			g.set_record_before = previous
 		g.set_record_after = value
 	g.records[key] = maxf(previous, value)
-	if g.mass == 0.0:
+	if g.mass == 0.0 and g.current_technique() == 0:
 		var thresholds := [5.0, 10.0, 1.0, 5.0, 3.0, 5.0, 1.0, 1.0, 1.0, 8.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 1.0, 1.0, 1.0, 5.0, 1.0]
 		if g.exercise<thresholds.size() and value >= thresholds[g.exercise]:
 			g.mastered[g.exercise] = true
@@ -276,13 +279,14 @@ static func capture_progress(g: State, force: bool = false) -> void:
 static func commit_record_notice(g: State) -> void:
 	if g.set_record_before<0.0 or g.set_record_after<=g.set_record_before:
 		return
-	var hold: bool = g.exercise==9 or g.exercise in State.Balance.STATICS
+	var hold: bool = g.exercise==9 or g.timed_technique()
 	# Avoid notifications for tiny fractional improvements and unfinished holds.
 	if hold and (g.set_record_after<1.0 or floori(g.set_record_after*10.0)<=floori(g.set_record_before*10.0)):
 		return
-	if is_instance_valid(g.npc_crowd):
+	if g.current_technique() == 0 and is_instance_valid(g.npc_crowd):
 		g.npc_crowd.player_event("record",g.athlete.position,-1,g.exercise,g.mass,g.grip,g.set_record_after)
-	g.record_history.append([snappedf(g.total_training,0.1),g.exercise,g.mass,g.grip if g.exercise==0 else 0,snappedf(g.set_record_after,0.01)])
+	if g.current_technique() == 0:
+		g.record_history.append([snappedf(g.total_training,0.1),g.exercise,g.mass,g.grip if g.exercise==0 else 0,snappedf(g.set_record_after,0.01)])
 	while g.record_history.size()>300:
 		g.record_history.pop_front()
 	if not is_instance_valid(g.record_popup):
@@ -290,7 +294,7 @@ static func commit_record_notice(g: State) -> void:
 	var units: String = "%.1f с" % g.set_record_after if hold else "%d повт." % roundi(g.set_record_after)
 	var improvement: String = "Первый результат" if g.set_record_before<=0.0 else ("+%.1f с" % (g.set_record_after-g.set_record_before) if hold else "+%d повт." % roundi(g.set_record_after-g.set_record_before))
 	var weight_label: String = " · %.1f кг" % g.mass if g.mass>0.0 else ""
-	g.record_popup_text.text = "%s%s · %s  /  %s" % [State.NAMES[g.exercise],weight_label,units,improvement]
+	g.record_popup_text.text = "%s%s · %s  /  %s" % [State.NAMES[g.exercise] if g.current_technique()==0 else State.Techniques.name_for(g.exercise,g.current_technique()),weight_label,units,improvement]
 	g.record_popup_time=3.5
 	g.record_popup.modulate.a=0.0
 	g.record_popup.visible = not g.modal_ui_open()
@@ -335,7 +339,7 @@ static func finish_set(g: State) -> void:
 		for i in range(6):
 			paid_dose += maxf(float(g.earned_growth[i]),float(g.earned_endurance[i]))
 		g.physique.fat = State.Composition.adapted_fat(float(g.physique.fat), paid_dose, g.nutrition.kcal/State.SportNutrition.MAX_KCAL)
-		State.Physique.growth_step(g.physique,g.earned_growth,g.exercise,g.grip,g.transitioned,-1,g.earned_visual_grip)
+		State.Physique.growth_step(g.physique,g.earned_growth,g.exercise,g.grip,g.transitioned,-1,g.earned_visual_grip,g.current_technique())
 		if is_instance_valid(g.athlete) and is_instance_valid(g.athlete.anatomical_model):
 			g.athlete.anatomical_model.set_physique(g.physique,g.growth)
 		if g.first_tired < 0 and total > 0.0:
@@ -373,7 +377,7 @@ static func reset_set(g: State) -> void:
 	g.active = false
 	g.hang_wait_release = g.exercise == 9 and (g.effort_touch or Input.is_physical_key_pressed(KEY_SPACE))
 	g.failed = false
-	g.height = 1.0 if g.exercise in [5,32,State.Balance.SQUAT] else 0.0
+	g.height = 1.0 if g.exercise in [5,32,State.Balance.SQUAT] and not g.timed_technique() else 0.0
 	g.velocity = 0.0
 	g.sway = 0.0
 	g.form = 0.0 if g.exercise == 21 else 1.0
@@ -465,6 +469,11 @@ static func choose(g: State, index: int) -> void:
 		return
 	if not g.mounted or index not in g.station_options() or g.death_time > 0.0 or g.dismounting:
 		return
+	var gate := State.Techniques.advanced_gate(index,g.mastered,g.records)
+	if not gate.is_empty():
+		g.message=gate
+		g.refresh_hud()
+		return
 	if g.station==1 and not g.floor_training_safe(g.floor_position):
 		g.message="Площадка занята или неровная. Заверши упражнение и найди свободное место."
 		g.refresh_hud()
@@ -481,11 +490,29 @@ static func change_grip(g: State) -> void:
 	if g.sport_meet.locked():return
 	if str(g.npc_crowd.duel.get("phase",""))=="player":
 		return
-	if g.exercise != 0:
+	if not State.Techniques.LABELS.has(g.exercise) or g.npc_crowd.duel_active():
 		return
+	var current := g.current_technique()
+	var next: int = (current+1) % State.Techniques.LABELS[g.exercise].size()
+	var next_grip := g.grip
+	if g.exercise == 0:
+		# Existing grip IDs 0/1/2 stay normal/wide/supinated. Narrow is opt-in.
+		var index := (3 if current == 1 else g.grip)+1
+		next_grip = index if index < 3 else 0
+		next = 1 if index == 3 else 0
+	var reason := State.Techniques.gate(g.exercise,next,g.mastered)
+	if not reason.is_empty():
+		var attempts: int = State.Techniques.LABELS[g.exercise].size()
+		while attempts > 0 and not State.Techniques.gate(g.exercise,next,g.mastered).is_empty():
+			next = (next+1) % State.Techniques.LABELS[g.exercise].size()
+			attempts -= 1
 	g.finish_set()
-	g.grip = (g.grip + 1) % 3
-	g.message = "Хват: " + State.GRIPS[g.grip]
+	g.grip = next_grip
+	g.selected_technique_for = g.exercise
+	g.selected_technique = next
+	g.reset_set()
+	g.message = reason if not reason.is_empty() else ("Хват: "+State.GRIPS[g.grip] if g.exercise == 0 and next == 0 else State.Techniques.name_for(g.exercise,next))
+	g.refresh_hud()
 
 static func weight_available(g: State) -> bool:
 	return State.FreeWeights.is_iron(g.exercise) or g.exercise==29 or g.exercise in [1,5,6,State.Balance.SQUAT] or (g.exercise < 7 and bool(g.mastered[g.exercise]))
