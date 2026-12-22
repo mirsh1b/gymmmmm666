@@ -1,7 +1,14 @@
 import unittest
-from host import clean_state
+from host import clean_motion, clean_state
 
 class HighPullPresentation(unittest.TestCase):
+    def test_training_variation_is_optional_and_bounded(self):
+        self.assertNotIn("training_variant", clean_motion({}))
+        for value in (0, 1, 2, 3, 4):
+            self.assertEqual(clean_motion({"training_variant":value})["training_variant"], value)
+        for value in (-1, 5, True, 2.5, None, "1"):
+            self.assertNotIn("training_variant", clean_motion({"training_variant":value}))
+
     def test_normalized_travel(self):
         for ex in (0, 28, 29, 1, 2, 5, 6, 30, 31, 33):
             for mounted in (0, 1):

@@ -281,6 +281,20 @@ var last_f2 := false
 const PREVIEW_STAGES = [0.0,0.5,1.0,1.3,1.6]
 const PREVIEW_MASS = [50,75,100,115,130]
 var growth: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+const Techniques=preload("res://exercise_variants.gd")
+var selected_technique_for := -1
+var selected_technique := 0
+
+func current_technique() -> int:
+	if exercise != selected_technique_for or sport_meet.locked():
+		return 0
+	if is_instance_valid(npc_crowd) and npc_crowd.duel_active():
+		return 0
+	return Techniques.clean(exercise,selected_technique)
+
+func timed_technique() -> bool:
+	return exercise in Balance.STATICS or Techniques.is_hold(exercise,current_technique())
+
 var grip := 0
 var grip_strength := WorkoutPerformance.BASE_GRIP
 var grip_endurance := WorkoutPerformance.BASE_GRIP_ENDURANCE

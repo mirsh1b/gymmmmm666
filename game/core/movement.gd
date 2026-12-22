@@ -233,6 +233,7 @@ static func dismount_step(g: State, dt: float) -> void:
 	var pose_ex:=0 if g.exercise in [7,8,9] else g.exercise
 	var pose_height:=g.height*0.40 if g.exercise in [7,8] else (0.0 if g.exercise==9 else g.height)
 	g.athlete.set_muscle_power(g.explosive_power)
+	g.athlete.training_variant=g.current_technique()
 	g.athlete.pose(pose_ex,pose_height,g.sway,g.form,g.mass,g.growth,g.grip,g.bench_failed,smoothstep(0.0,1.0,g.mount_blend),dt,g.exercise,g.visual_strength_ratio())
 	g.yard.target=g.athlete.position+Vector3(0,1.10 if g.exercise==State.Balance.SQUAT else (0.95 if g.exercise in [1,6,14,15,16] else 1.65),0)
 	if progress>=1.0:

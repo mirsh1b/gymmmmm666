@@ -318,6 +318,8 @@ def clean_public_profile(value: object) -> dict | None:
 
 def clean_motion(value: object) -> dict:
     result=_clean_motion_base(value)
+    if isinstance(value, dict) and type(value.get("training_variant")) is int and 0 <= value["training_variant"] <= 4:
+        result["training_variant"] = value["training_variant"]
     if isinstance(value,dict) and valid_face_damage(value.get("face_damage")):
         result["face_damage"]=value["face_damage"]
     if isinstance(value,dict) and valid_physique_packet(value.get("physique")):

@@ -173,6 +173,21 @@ class CoopTest(CoopSaveCases, CoopWorldCases, unittest.IsolatedAsyncioTestCase):
         await host.close()
         await guest.close()
 
+    async def test_optional_technique_survives_live_peer_and_late_join(self):
+        host, _ = await self.join("host")
+        state = [0,0,0,0,1,1,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,0,0]
+        await host.send_json({"type":"state","state":state,"motion":{"training_variant":1}})
+        await asyncio.sleep(.06)
+        guest, welcome = await self.join("guest")
+        self.assertEqual(welcome["player_motion"]["host"]["training_variant"], 1)
+        await host.send_json({"type":"state","state":state,"motion":{"training_variant":3}})
+        self.assertEqual((await until(guest,"state"))["motion"]["training_variant"], 3)
+        await asyncio.sleep(.06)  # Server intentionally rate-limits player state to 28 Hz.
+        await host.send_json({"type":"state","state":state,"motion":{}})
+        self.assertNotIn("training_variant", (await until(guest,"state"))["motion"])
+        await host.close()
+        await guest.close()
+
     async def test_heartbeat_roundtrip(self):
         host, response = await self.join("host")
         self.assertEqual(response["type"], "welcome")

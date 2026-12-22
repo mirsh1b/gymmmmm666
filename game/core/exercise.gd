@@ -288,7 +288,7 @@ static func static_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 		g.credit_hold()
 		g.best_hold = maxf(g.best_hold, g.hold_time)
 		g.update_record(g.best_hold)
-		g.message = "Держи кольца у корпуса. Shift — баланс." if g.exercise==33 else "Держи вертикаль. Shift — баланс." if g.exercise == 16 else "Держи горизонталь. Корректируй до нарушения формы."
+		g.message = "Держи упор на брусьях. Shift — баланс." if State.Techniques.is_hold(g.exercise,g.current_technique()) else "Держи кольца у корпуса. Shift — баланс." if g.exercise==33 else "Держи вертикаль. Shift — баланс." if g.exercise == 16 else "Держи горизонталь. Корректируй до нарушения формы."
 	if g.form < 0.58 or ratio < 0.43:
 		g.fail("Удержание сорвано: мышцы устали.")
 
