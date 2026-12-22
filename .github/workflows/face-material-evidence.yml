@@ -28,6 +28,11 @@ jobs:
           for variant in reference candidate; do
             mkdir -p "$PWD/evidence/$variant"
             /tmp/godot/Godot* --headless --path "$variant/game" --editor --import >/tmp/import-$variant.log 2>&1
+            if [ "$variant" = candidate ]; then
+              /tmp/godot/Godot* --headless --path "$variant/game" --script res://tools/face_material_test.gd
+              /tmp/godot/Godot* --headless --path "$variant/game" --script res://tools/face_performance_test.gd
+              /tmp/godot/Godot* --headless --path "$variant/game" --script res://tools/npc_faces_test.gd
+            fi
             xvfb-run -a /tmp/godot/Godot* --path "$variant/game" --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 30 --resolution 640x640 --script res://tools/face_material_review.gd -- --output="$PWD/evidence/$variant" 2>&1 | tee /tmp/face-$variant.log
             ! grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/face-$variant.log
             test "$(find evidence/$variant -name '*.png' | wc -l)" -eq 59

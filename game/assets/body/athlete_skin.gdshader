@@ -257,16 +257,16 @@ void fragment() {
 	}
 	float beard=beard_mask(p);
 	if (beard>0.001) {
-		// Irregular short strands, distance-filtered to avoid moire.
-		vec2 uv=vec2(p.x+p.z*0.41,p.y);
-		float phase=uv.x*1700.0+sin(uv.y*480.0)*1.6;
-		float fade=1.0-smoothstep(0.6,2.4,fwidth(phase));
-		float strand=0.5+0.5*sin(phase);
-		float grain=0.5+0.5*sin(uv.y*1050.0+sin(uv.x*1380.0));
-		float fiber=mix(0.5,strand*0.7+grain*0.3,fade);
-		float density=beard_style==1?0.68:0.94;
-		skin=mix(skin,beard_color.rgb*(0.62+0.72*fiber),beard*density);
-		height_field+=beard*(fiber-0.5)*(beard_style==1?0.00014:0.00055)*fade;
+		// Isolated tapered follicles, laid in facial flow and mip filtered.
+		// Keep skin and pigment visible between hairs. Optical coverage
+		// still distinguishes first stubble from a full grey or black beard.
+		float fiber=texture(face_slope_rough,portrait_uv(p)).a;
+		float fullness=beard_style==1?.11:(beard_style==5||beard_style==9?.56:.35);
+		float coverage=clamp(fullness+fiber*(beard_style==1?1.00:1.55),0.,.98);
+		float density=beard*mix(.36,1.,smoothstep(.0,.72,beard));
+		vec3 shaft=beard_color.rgb*(.44+.92*fiber);
+		skin=mix(skin,shaft,density*coverage);
+		height_field+=density*fiber*(beard_style==1?.000055:.00022);
 	}
 	// Screen derivatives of the scalar height field produce a true surface
 	// gradient in the deformed view-space mesh, even during skinning.

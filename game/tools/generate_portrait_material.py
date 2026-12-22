@@ -6,7 +6,7 @@ Deterministic seed; 448px resolves submillimetre detail over the 184mm grid.
 """
 from pathlib import Path
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy.ndimage import gaussian_filter
 
 OUT = Path(__file__).resolve().parents[1] / "assets/body/portrait"
@@ -76,4 +76,25 @@ sy,sx=np.gradient(height,DY,DX)
 # Atlas v points down, anatomical y up.
 slope_x=np.clip(sx,-.44,.44);slope_y=np.clip(-sy,-.44,.44)
 rough=np.clip(.655+.018*mid+.022*tiny-.135*nose-.065*ellipse(.010,1.706,.031,.028)-.115*lower+.03*trough,.34,.86)
-save("face_slope_rough.png",[.5+slope_x,.5+slope_y,rough])
+# Artist-directed follicle flow. Random, antialiased individual shafts, not
+# analytic sine waves (which looked like crochet on light-colored beards).
+scale=4
+fibres=Image.new("L",(W*scale,H*scale),0); draw=ImageDraw.Draw(fibres)
+for _ in range(19600):
+    xx=rng.uniform(-.094,.094); yy=rng.uniform(1.539,1.682)
+    a=abs(xx); sign=-1. if xx<0 else 1.
+    # Moustache grows out from philtrum; cheek hair angles toward the chin.
+    moustache=np.exp(-((yy-1.611)/.012)**2-(a/.038)**4)
+    theta=sign*(1.12*moustache-.41*(1.-moustache)*min(a/.065,1.))+rng.normal(0.,.29)
+    ux,uy=np.sin(theta),np.cos(theta); length=rng.uniform(.0010,.0036)
+    offset=rng.uniform(-.23,.23)*length
+    px=(xx+.092)/DX*scale; py=(1.768-yy)/DY*scale
+    length=length/DX*scale; offset=offset/DX*scale
+    width=rng.uniform(.00012,.00031)/DX*scale; m=rng.uniform(.32,.68)
+    stroke=int(rng.uniform(115,255))
+    qx=px+ux*length*m+uy*offset; qy=py+uy*length*m-ux*offset
+    draw.polygon([(px-uy*width*.35,py+ux*width*.35),(qx-uy*width*.53,qy+ux*width*.53),
+                  (px+ux*length,py+uy*length),(qx+uy*width*.53,qy-ux*width*.53),
+                  (px+uy*width*.35,py-ux*width*.35)],fill=stroke)
+fiber=np.asarray(fibres.resize((W,H),Image.Resampling.LANCZOS)).astype(float)/255.
+save("face_slope_rough.png",[.5+slope_x,.5+slope_y,rough,fiber])
