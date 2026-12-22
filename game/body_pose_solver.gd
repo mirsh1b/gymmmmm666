@@ -267,7 +267,9 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 				var wanted: Vector3 = (palms[i]-fore_axis*palms[i].dot(fore_axis)).normalized()
 				var roll_angle: float = 0.40*fore_axis.dot(ref_palm.cross(wanted))*roll_weight
 				rotations[offset+1]=Quaternion(fore_axis,roll_angle)*rotation
-		if exercise>=0:
+		# Overhead bar hang/turnover. Curling irons have independent axial
+		# hand paths; changing their transported frames introduces roll jumps.
+		if exercise==0 or exercise in Physique.Balance.MUSCLE_UPS:
 			ElbowSkin.align(rotations,rest_frames,offset,upper_axis,fore_axis_flex)
 		var hand_t: Transform3D = drive_hand(offset+2,i,arm[1],directions[i],palms[i])
 		var relaxed_curl: float = float(gait["curl"]) if use_gait_arms else 0.14
