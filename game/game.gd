@@ -1,4 +1,5 @@
 extends Node3D
+const ClubUI=preload("res://club_ui.gd")
 const Origins = preload("res://npc_origins.gd")
 signal return_to_menu
 signal quit_requested
@@ -222,6 +223,8 @@ var readiness_timing: Label
 var readiness_timing_bar: ProgressBar
 var bottom_panel: Control
 var hud_tools: Control
+var tools_disclosure: Button
+var tools_expanded:=false
 var hud_visual_row: HFlowContainer
 var active_set_actions: HBoxContainer
 var hud_text_index: int = 0
@@ -481,7 +484,8 @@ func grip_load() -> float:
 func grip_step(dt: float, productive: bool) -> bool:
 	var load := grip_load()
 	var relative := load / maxf(grip_strength, 1.0)
-	grip_fatigue = minf(100.0, grip_fatigue + WorkoutPerformance.grip_cost(grip_strength, grip_endurance, load) * dt * (1.0 - 0.12 * skill_ratio()))
+	var long_set := Balance.pull_set_fatigue(reps) if exercise == 0 else 1.0
+	grip_fatigue = minf(100.0, grip_fatigue + WorkoutPerformance.grip_cost(grip_strength, grip_endurance, load) * dt * (1.0 - 0.12 * skill_ratio()) * long_set)
 	if WorkoutPerformance.grip_ratio(grip_strength, grip_fatigue, load) < 1.0:
 		return false
 	if productive:
@@ -512,8 +516,9 @@ func local_power_fatigue(w: Array) -> float:
 		local = maxf(local, float(fatigue[i]) * float(w[i]))
 	return maxf(power_fatigue, local * 0.70)
 
-func power_work(dt: float, ratio: float, speed: float) -> void:
-	pending_power += dt * WorkoutPerformance.power_training_stimulus(exercise, ratio, speed)
+func power_work(dt: float, ratio: float, speed: float, productive: bool = true) -> void:
+	if productive:
+		pending_power += dt * WorkoutPerformance.power_training_stimulus(exercise, ratio, speed)
 	power_fatigue = minf(100.0, power_fatigue + dt * WorkoutPerformance.power_fatigue_rate(exercise, ratio, speed))
 
 func skill_ratio() -> float:
@@ -528,6 +533,7 @@ func credit_mastery() -> void:
 	mastery[exercise] = Balance.mastery_gain(exercise, float(mastery_work_seconds[exercise]))
 
 func consume(delta: float, w: Array, factor: float, productive: bool = false) -> void:
+	var pull_fatigue := 2.35 * Balance.pull_set_fatigue(reps) if exercise == 0 else 1.0
 	Physique.charge(local_pump,w,maxf(0.0,factor*delta))
 	if productive:
 		pending_mastery_seconds += maxf(delta, 0.0)
@@ -542,7 +548,7 @@ func consume(delta: float, w: Array, factor: float, productive: bool = false) ->
 		var relative_load := demand() * float(w[i]) / maxf(float(strength[i]), 1.0)
 		var cost := load * 145.0 / maxf(float(endurance[i]), 1.0) * WorkoutPerformance.fatigue_factor(relative_load)
 		if exercise == 0:
-			cost *= 2.35
+			cost *= pull_fatigue
 		elif exercise == 1:
 			cost *= 0.85
 		elif exercise == 6:
@@ -2552,16 +2558,7 @@ func panel(root: Control, anchor: Vector4, offsets: Vector4) -> VBoxContainer:
 	p.offset_top = offsets.y
 	p.offset_right = offsets.z
 	p.offset_bottom = offsets.w
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#101b24f7")
-	style.border_color = Color("#405360")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(6)
-	style.content_margin_left = 12
-	style.content_margin_right = 12
-	style.content_margin_top = 10
-	style.content_margin_bottom = 10
-	p.add_theme_stylebox_override("panel", style)
+	p.add_theme_stylebox_override("panel",ClubUI.plate(Color("#18272cf7"),ClubUI.LINE,11,true))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	p.add_child(v)
@@ -2650,7 +2647,7 @@ func refresh_transfer_timing(effort: bool) -> void:
 		progress = kip_charge * 100.0
 	elif active and not dismounting and mount_blend >= 1.0 and transfer_blocker(effort).is_empty():
 		cue = "Отпусти Shift и нажми снова" if previous_control else "SHIFT — ПЕРЕХОД!"
-		color = Color("#baf36a")
+		color = ClubUI.TICKET
 	elif active and not effort and height > 0.0:
 		cue = "Нет тяги · держи пробел"
 	elif active and height > window.y:
@@ -2853,6 +2850,11 @@ func hud_action(parent: Control, title: String, callback: Callable, primary: boo
 		item.theme_type_variation = &"DvorPrimary"
 	return item
 
+func toggle_field_tools() -> void:
+	tools_expanded=not tools_expanded
+	tools_disclosure.text="Инструменты  −" if tools_expanded else "Инструменты  +"
+	hud_visual_row.visible=tools_expanded
+
 func score_column(row: HBoxContainer,ratio: float) -> VBoxContainer:
 	var group:=VBoxContainer.new()
 	group.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -2895,8 +2897,9 @@ func build_hud() -> void:
 	left_panel.visibility_changed.connect(fit_list, CONNECT_DEFERRED)
 	root.resized.connect(fit_list, CONNECT_DEFERRED)
 	left.add_theme_constant_override("separation", 8)
+	ClubUI.folio(left,"01","РАБОЧАЯ СТАНЦИЯ")
 	station_heading=label(left,"УПРАЖНЕНИЯ",20)
-	station_heading.add_theme_color_override("font_color",Color("#baf36a"))
+	station_heading.add_theme_color_override("font_color",ClubUI.TICKET)
 	left.add_child(HSeparator.new())
 	for i in range(Balance.EXERCISE_COUNT):
 		var exercise_button := hud_action(left, NAMES[i], choose.bind(i))
@@ -2966,7 +2969,7 @@ func build_hud() -> void:
 	var right_shell := panel(root, Vector4(1, 0, 1, 1), Vector4(-428, 134, -16, -16))
 	right_panel = right_shell.get_parent() as Control
 	var right := hud_scroll(right_shell)
-	label(right, "СТАТИСТИКА / ВЕСЫ", 19)
+	ClubUI.folio(right,"02","СТАТИСТИКА / ВЕСЫ")
 	body_label = label(right, "", 21)
 	performance_label = label(right, "", 16)
 	preview_button = hud_action(right, "Осмотр 50–130 кг [F2]", toggle_model_preview)
@@ -2997,7 +3000,7 @@ func build_hud() -> void:
 	var readiness := panel(readiness_dock, Vector4.ZERO, Vector4.ZERO)
 	readiness_panel = readiness.get_parent() as Control
 	readiness_title = label(readiness,"ГОТОВНОСТЬ",20)
-	readiness_title.add_theme_color_override("font_color", Color("#baf36a"))
+	readiness_title.add_theme_color_override("font_color", ClubUI.TICKET)
 	readiness_summary = label(readiness,"",17)
 	readiness_meter = ProgressBar.new()
 	readiness_meter.max_value = 100.0
@@ -3027,7 +3030,7 @@ func build_hud() -> void:
 	status = label(bottom, "", 18)
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	recovery_label = label(bottom, "", 16)
-	recovery_label.add_theme_color_override("font_color", Color("#c7ef93"))
+	recovery_label.add_theme_color_override("font_color", ClubUI.WATER)
 	recovery_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	fatigue_strip=HBoxContainer.new()
 	fatigue_strip.add_theme_constant_override("separation",19)
@@ -3043,7 +3046,7 @@ func build_hud() -> void:
 	fatigue_strip.add_child(power)
 	reserve_title=label(power,"",16)
 	reserve_title.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	reserve_title.add_theme_color_override("font_color",Color("#c7ef93"))
+	reserve_title.add_theme_color_override("font_color",ClubUI.WATER)
 	reserve_meter=status_meter(power,false)
 	motion_label = label(bottom, "", 16)
 	motion_label.add_theme_color_override("font_color", Color("#bed0de"))
@@ -3071,7 +3074,7 @@ func build_hud() -> void:
 	var nearby_actions:=panel(contacts,Vector4.ZERO,Vector4.ZERO)
 	contact_panel=nearby_actions.get_parent() as Control
 	contact_title=label(nearby_actions,"",17)
-	contact_title.add_theme_color_override("font_color",Color("#baf36a"))
+	contact_title.add_theme_color_override("font_color",ClubUI.TICKET)
 	talk_button = hud_action(nearby_actions, "Поговорить [G]", toggle_npc_dialogue)
 	talk_button.hide()
 	watch_button = hud_action(nearby_actions, "Смотреть тренировку [V]", toggle_npc_watch)
@@ -3120,7 +3123,7 @@ func build_hud() -> void:
 	wallet_label=label(wallet_row,"",18)
 	wallet_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	wallet_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	wallet_label.add_theme_color_override("font_color", Color("#baf36a"))
+	wallet_label.add_theme_color_override("font_color", ClubUI.TICKET)
 	wallet_label.tooltip_text="Доход: тренировки, достижения, бои, поручения и командные события."
 	contract_label=label(wallet_row,"",16)
 	contract_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3129,6 +3132,8 @@ func build_hud() -> void:
 	contract_label.add_theme_color_override("font_color", Color("#d0dfea"))
 	wallet_history_label=label(tool_content,"",15)
 	wallet_history_label.add_theme_color_override("font_color", Color("#adc1ce"))
+	tools_disclosure=hud_action(wallet_row,"Инструменты  +",toggle_field_tools)
+	tools_disclosure.tooltip_text="Камера, звук, настройки и зеркало. Горячие клавиши работают и при свёрнутой панели."
 	hud_visual_row = hud_action_row(tool_content)
 	camera_button = hud_action(hud_visual_row, "Камера [C]: Авто", cycle_camera)
 	audio_button = hud_action(hud_visual_row, "Звук [M]: вкл.", toggle_audio)
@@ -3146,7 +3151,7 @@ func build_hud() -> void:
 	var result:=score_column(training_header,1.0)
 	score_title(result,"СЕЙЧАС")
 	counter=label(result,"",27)
-	counter.add_theme_color_override("font_color",Color("#baf36a"))
+	counter.add_theme_color_override("font_color",ClubUI.TICKET)
 	counter.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	training_header.add_child(VSeparator.new())
 	var best:=score_column(training_header,1.1)
@@ -3157,7 +3162,7 @@ func build_hud() -> void:
 	record_popup=notice.get_parent() as Control
 	record_popup.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var title := label(notice,"ЛИЧНЫЙ РЕКОРД",18)
-	title.add_theme_color_override("font_color",Color("#baf36a"))
+	title.add_theme_color_override("font_color",ClubUI.TICKET)
 	title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	record_popup_text=label(notice,"",18)
 	record_popup_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -3193,7 +3198,7 @@ func build_hud() -> void:
 	var invitation_dock:=hud_dock(root,Vector4(1,0,1,0),Vector4(-410,134,-16,490),false)
 	var invitation_box := panel(invitation_dock,Vector4.ZERO,Vector4.ZERO)
 	invitation_panel=invitation_box.get_parent() as Control
-	label(invitation_box,"ПРИГЛАШЕНИЕ",17).add_theme_color_override("font_color",Color("#baf36a"))
+	label(invitation_box,"ПРИГЛАШЕНИЕ",17).add_theme_color_override("font_color",ClubUI.TICKET)
 	invitation_text=label(invitation_box,"",18)
 	invitation_timer=label(invitation_box,"",16)
 	var answers := HBoxContainer.new()
@@ -3220,7 +3225,7 @@ func build_hud() -> void:
 
 func character_section(parent: VBoxContainer,title: String) -> void:
 	var heading:=label(parent,title,19)
-	heading.add_theme_color_override("font_color",Color("#baf36a"))
+	heading.add_theme_color_override("font_color",ClubUI.TICKET)
 
 func character_number(row: HBoxContainer,width: int) -> Label:
 	var value:=label(row,"",18)
@@ -3239,6 +3244,8 @@ func build_character_menu(root: Control) -> void:
 	shell.add_theme_constant_override("separation",14)
 	var top:=HBoxContainer.new()
 	shell.add_child(top)
+	ClubUI.folio(shell,"ID","КАРТА СПОРТСМЕНА")
+	shell.move_child(shell.get_child(-1),0)
 	character_summary=label(top,"",27)
 	character_summary.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var close:=button(top,"Закрыть [Esc]",close_character_menu)
@@ -3364,7 +3371,7 @@ func apply_desktop_settings(values: Dictionary) -> void:
 func apply_hud_text_scale() -> void:
 	if not is_instance_valid(hud_root):
 		return
-	# Keep existing panel geometry, scale text from original font metadata.
+	# Scale from original metadata instead of accumulating rounding errors.
 	var factor: float=float(PCSettings.HUD_TEXT[hud_text_index])
 	for item in [left_panel,right_panel,readiness_panel,bottom_panel,hud_tools,contact_panel,duel_panel,record_popup,invitation_panel,npc_info,character_panel]:
 		if is_instance_valid(item):
@@ -3433,19 +3440,22 @@ func build_pause_menu(root: Control) -> void:
 	var content:=panel(center,Vector4.ZERO,Vector4.ZERO)
 	(content.get_parent() as Control).custom_minimum_size.x=580
 	content.add_theme_constant_override("separation",14)
-	var heading:=label(content,"ДВОР   /   Меню",31)
-	heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	ClubUI.folio(content,"ESC","УПРАВЛЕНИЕ СЕАНСОМ")
+	label(content,"Меню двора",34)
 	content.add_child(HSeparator.new())
 	pause_actions=VBoxContainer.new()
 	pause_actions.add_theme_constant_override("separation",10)
 	content.add_child(pause_actions)
 	pause_resume=hud_action(pause_actions,"Продолжить игру   [Esc]",close_pause_menu,true)
 	hud_action(pause_actions,"Настройки",open_pause_settings)
+	pause_actions.add_child(HSeparator.new())
 	pause_save_button=hud_action(pause_actions,"Сохранить прогресс",save_from_pause)
 	hud_action(pause_actions,"Выбрать персонажа",request_pause_exit.bind("characters"))
 	if not OS.has_feature("web"):
 		hud_action(pause_actions,"Выйти из игры",request_pause_exit.bind("quit"))
 	for item in pause_actions.get_children():
+		if not item is Button:
+			continue
 		(item as Button).custom_minimum_size.y=58 if item==pause_resume else 50
 		(item as Button).add_theme_font_size_override("font_size",22 if item==pause_resume else 20)
 	pause_confirmation=VBoxContainer.new()
@@ -3570,7 +3580,7 @@ func settings_section(pages: TabContainer, tab_title: String, title: String) -> 
 	content.add_theme_constant_override("separation",12)
 	scroll.add_child(content)
 	var heading := label(content,title,21)
-	heading.add_theme_color_override("font_color",Color("#baf36a"))
+	heading.add_theme_color_override("font_color",ClubUI.TICKET)
 	return content
 
 func build_visual_settings(root: Control) -> void:
@@ -3579,8 +3589,9 @@ func build_visual_settings(root: Control) -> void:
 	visual_settings.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	(visual_settings as ColorRect).color = Color(0.01,0.03,0.04,0.69)
 	visual_settings.mouse_filter = Control.MOUSE_FILTER_STOP
-	var content := panel(visual_settings,Vector4(0.25,0.12,0.75,0.88),Vector4.ZERO)
+	var content := panel(visual_settings,Vector4(0.19,0.07,0.81,0.93),Vector4.ZERO)
 	content.add_theme_constant_override("separation",17)
+	ClubUI.folio(content,"F3","ПАРАМЕТРЫ СЕАНСА")
 	label(content,"Настройки",31)
 	var pages := TabContainer.new()
 	pages.name="SettingsPages"
@@ -3948,7 +3959,8 @@ func refresh_hud() -> void:
 		else:
 			hint.text = "До старта время не идёт, но хват устаёт. Чтобы слезть, нажми E."
 	hud_tools.visible = not modal_ui_open() and death_time <= 0.0 and watch_id < 0
-	hud_visual_row.visible=not compact
+	tools_disclosure.visible=not compact
+	hud_visual_row.visible=not compact and tools_expanded
 	goal.visible=mounted and not compact
 	if goal.visible:
 		goal.text = "Следующая цель: " + Progression.recommended(records) + "\nТренировка: %.1f мин" % (total_training / 60.0)
@@ -4039,7 +4051,8 @@ func trick_step(dt: float, effort: bool, tap: bool) -> void:
 			var power_drive := WorkoutPerformance.power_factor(explosive_power, local_power_fatigue(w))
 			var was_charging := trick_power < 1.0
 			trick_power = minf(1.0, trick_power + dt * 0.55 * power_drive)
-			power_work(dt, capacity(w) / maxf(demand(), 1.0), power_drive)
+			# Holding a fully charged swing still tires the athlete, but adds no explosive work.
+			power_work(dt, capacity(w) / maxf(demand(), 1.0), power_drive, was_charging)
 			height = absf(sin(trick_power * PI * 2.0)) * 0.7
 			sway = sin(trick_power * PI * 2.0)
 			consume(dt, w, 0.85, was_charging)
@@ -4164,12 +4177,13 @@ func build_wardrobe(root: Control) -> void:
 	var wardrobe_shell := panel(root,Vector4(0,0,0,1),Vector4(16,16,522,-16))
 	wardrobe_panel = wardrobe_shell.get_parent() as Control
 	wardrobe_shell.add_theme_constant_override("separation",10)
+	ClubUI.folio(wardrobe_shell,"03","ЭКИПИРОВКА")
 	label(wardrobe_shell,"Шкафчик",30)
 	wardrobe_wallet=label(wardrobe_shell,"",20)
-	wardrobe_wallet.add_theme_color_override("font_color",Color("#baf36a"))
+	wardrobe_wallet.add_theme_color_override("font_color",ClubUI.TICKET)
 	wardrobe_shell.add_child(HSeparator.new())
 	var menu := hud_scroll(wardrobe_shell)
-	label(menu,"ВНЕШНОСТЬ",17).add_theme_color_override("font_color",Color("#baf36a"))
+	label(menu,"ВНЕШНОСТЬ",17).add_theme_color_override("font_color",ClubUI.TICKET)
 	wardrobe_title = label(menu,"Причёска",19)
 	hair_select = OptionButton.new()
 	for title in HeadAccessories.STYLE_NAMES:
@@ -4183,7 +4197,7 @@ func build_wardrobe(root: Control) -> void:
 	tone_select.item_selected.connect(preview_skin_tone)
 	menu.add_child(tone_select)
 	menu.add_child(HSeparator.new())
-	label(menu,"ОДЕЖДА И АКСЕССУАРЫ",17).add_theme_color_override("font_color",Color("#baf36a"))
+	label(menu,"ОДЕЖДА И АКСЕССУАРЫ",17).add_theme_color_override("font_color",ClubUI.TICKET)
 	for i in range(4):
 		label(menu,str(Cosmetics.CATEGORIES[i]),19)
 		var choice := OptionButton.new()

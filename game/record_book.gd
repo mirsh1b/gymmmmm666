@@ -1,4 +1,5 @@
 extends Control
+const ClubUI=preload("res://club_ui.gd")
 const UI=preload("res://ui_motion.gd")
 const Balance = preload("res://training_balance.gd")
 # A read-only view over the existing record dictionary. No separate save.
@@ -18,8 +19,8 @@ const GROUP_NAMES = ["Основные","Тяга","Жим","Статика","Т
 const BOARD_LIMIT = 5
 const BODY_MASS_RANK = -100
 const EX_GROUPS = [[0,2,9,17,18,19,21],[1,5,6],[3,4,10,11,12,13,14,15,16,20],[7,8]]
-const MUTED = "#b0c5d2"
-const GOLD = "#baf36a"
+const MUTED = "#c2cecc"
+const GOLD = "#ffc276"
 var rows: Array = []
 var by_ex: Dictionary = {}
 var history: Array = []
@@ -36,6 +37,8 @@ var stature: int = 0
 var training_seconds: float = 0.0
 var page: int = OVERVIEW
 var tabs: Array[Button] = []
+var open_spread: BoxContainer
+var index_rail: BoxContainer
 var page_title: Label
 var summary: Label
 var shell: PanelContainer
@@ -204,9 +207,9 @@ func stack(parent: Node,spacing: int=6) -> VBoxContainer:
 	parent.add_child(v)
 	return v
 
-func card(parent: Node,bg: String="#1b2b35") -> VBoxContainer:
+func card(parent: Node,bg: String="#233337") -> VBoxContainer:
 	var panel:=PanelContainer.new()
-	panel.add_theme_stylebox_override("panel",style(bg,"#354957",8,14))
+	panel.add_theme_stylebox_override("panel",style(bg,"#485d61",8,14))
 	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	parent.add_child(panel)
 	return stack(panel)
@@ -250,41 +253,50 @@ func _ready() -> void:
 	shell.anchor_bottom=0.5
 	resize_shell()
 	resized.connect(resize_shell)
-	shell.add_theme_stylebox_override("panel",style("#101b24","#405360",10,18))
+	shell.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.BOARD,ClubUI.LINE,18,true))
 	var content:=stack(shell,8)
 	var top:=HBoxContainer.new()
 	content.add_child(top)
 	var heading:=stack(top,2)
-	var book_title:=text_label(heading,"Дневник спортсмена",30)
+	ClubUI.folio(heading,"02","ЛИЧНОЕ ДЕЛО")
+	var book_title:=text_label(heading,"Дневник спортсмена",32)
 	book_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	book_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var close:=action(top,"Закрыть  [J / Esc]",hide)
 	close.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	var nav:=HBoxContainer.new()
-	nav.add_theme_constant_override("separation",5)
-	content.add_child(nav)
+	open_spread=BoxContainer.new()
+	open_spread.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	open_spread.add_theme_constant_override("separation",16)
+	content.add_child(open_spread)
+	index_rail=BoxContainer.new()
+	index_rail.add_theme_constant_override("separation",6)
+	open_spread.add_child(index_rail)
 	for i in range(TAB_NAMES.size()):
-		var btn:=action(nav,TAB_NAMES[i],select_page.bind(i))
-		btn.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size.y=48
-		btn.add_theme_font_size_override("font_size",20)
+		var btn:=action(index_rail,TAB_NAMES[i],select_page.bind(i))
+		btn.custom_minimum_size.y=44
+		btn.add_theme_font_size_override("font_size",19)
 		tabs.append(btn)
-	var divider:=HSeparator.new()
-	content.add_child(divider)
-	var page_heading:=HBoxContainer.new()
-	content.add_child(page_heading)
+	var leaf:=PanelContainer.new()
+	leaf.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	leaf.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	leaf.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.INK,ClubUI.LINE,12))
+	open_spread.add_child(leaf)
+	var sheet:=stack(leaf,8)
+	sheet.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	var page_heading:=VBoxContainer.new()
+	sheet.add_child(page_heading)
 	page_title=text_label(page_heading,"",23,GOLD)
-	page_title.autowrap_mode=TextServer.AUTOWRAP_OFF
+	page_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	summary=text_label(page_heading,"",13,MUTED)
-	summary.autowrap_mode=TextServer.AUTOWRAP_OFF
-	summary.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	summary.custom_minimum_size.y=summary.get_theme_font("font").get_height(summary.get_theme_font_size("font_size"))
 	summary.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	summary.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	summary.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	summary.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	toolbar=HFlowContainer.new()
 	toolbar.add_theme_constant_override("h_separation",8)
 	toolbar.add_theme_constant_override("v_separation",6)
-	content.add_child(toolbar)
+	sheet.add_child(toolbar)
 	category=choice(toolbar,GROUP_NAMES,change_category)
 	search=LineEdit.new()
 	search.placeholder_text="Поиск упражнения…"
@@ -308,9 +320,10 @@ func _ready() -> void:
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus=true
-	content.add_child(scroll)
+	sheet.add_child(scroll)
 	list=stack(scroll,6)
 	text_label(content,"Tab — навигация   ·   Ctrl+F — поиск   ·   Esc — закрыть",17,MUTED)
+	resize_shell()
 	hide()
 	UI.attach(self)
 
@@ -321,6 +334,14 @@ func resize_shell() -> void:
 	# across the entire monitor. At small sizes keep the viewport margins.
 	var w: float=minf(1500.0,maxf(0.0,size.x-68.0))
 	var h: float=minf(980.0,maxf(0.0,size.y-44.0))
+	if is_instance_valid(index_rail):
+		var wide:=w>=1100.0
+		open_spread.vertical=not wide
+		index_rail.vertical=wide
+		index_rail.custom_minimum_size.x=168 if wide else 0
+		for tab in tabs:
+			tab.alignment=HORIZONTAL_ALIGNMENT_LEFT if wide else HORIZONTAL_ALIGNMENT_CENTER
+			tab.size_flags_horizontal=Control.SIZE_FILL if wide else Control.SIZE_EXPAND_FILL
 	shell.offset_left=-w*0.5
 	shell.offset_right=w*0.5
 	shell.offset_top=-h*0.5
@@ -613,7 +634,7 @@ func record_line(parent: Node,ex: int,best: Dictionary) -> void:
 	btn.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	btn.custom_minimum_size.y=69
 	btn.tooltip_text=EXERCISES[ex]+" · открыть подробности"
-	btn.add_theme_stylebox_override("normal",style("#1b2b35","#354957",7,8))
+	btn.add_theme_stylebox_override("normal",style("#233337","#485d61",7,8))
 	var line:=HBoxContainer.new()
 	line.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	btn.add_child(line)
@@ -910,7 +931,7 @@ class HistoryPlot extends Control:
 		var font: Font = ThemeDB.fallback_font
 		for i in range(5):
 			var y: float = area.position.y+area.size.y*float(i)/4.0
-			draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Color("#354957"),1.0)
+			draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Color("#485d61"),1.0)
 			draw_string(font,Vector2(4,y+4),"%.1f" % lerpf(max_y,min_y,float(i)/4.0),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color(MUTED))
 		draw_string(font,Vector2(area.position.x,area.end.y+21),"%.1f мин" % (min_x/60.0),HORIZONTAL_ALIGNMENT_LEFT,-1,12)
 		draw_string(font,Vector2(maxf(area.end.x-90,area.position.x),area.end.y+21),"%.1f мин" % (max_x/60.0),HORIZONTAL_ALIGNMENT_LEFT,-1,12)

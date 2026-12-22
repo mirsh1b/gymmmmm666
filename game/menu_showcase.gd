@@ -1,4 +1,5 @@
 extends PanelContainer
+const ClubUI=preload("res://club_ui.gd")
 # One isolated, low-resolution preview of the actual exercise pose solver.
 # No game session, saves, NPCs, networking or training progression are created.
 const Athlete=preload("res://athlete.gd")
@@ -26,7 +27,7 @@ class CourtyardSky extends Control:
 		draw_circle(sun,radius*1.14,Color("#162b36"))
 		draw_circle(sun,radius,Color("#1c3b44"))
 		draw_arc(sun,radius*1.08,-2.62,-0.55,64,Color("#5c8c8a"),2.0,true)
-		draw_arc(sun,radius*1.08,-2.62,-2.20,24,Color("#baf36a"),4.0,true)
+		draw_arc(sun,radius*1.08,-2.62,-2.20,24,Color("#ffc276"),4.0,true)
 		# Distant residential blocks behind the workout pad.
 		var heights:=[0.35,0.42,0.31,0.24,0.17,0.10,0.14,0.22,0.37,0.31,0.44,0.35]
 		var step:=w/heights.size()
@@ -50,7 +51,7 @@ class CourtyardSky extends Control:
 		# Upper corners carry the same lane marks as the title.
 		for i in range(3):
 			var x:=25+17*i
-			draw_line(Vector2(x,49),Vector2(x+12,23),Color("#baf36a") if i==0 else Color("#446671"),7.0,true)
+			draw_line(Vector2(x,49),Vector2(x+12,23),Color("#ffc276") if i==0 else Color("#446671"),7.0,true)
 
 var clip_buttons: Array[Button]=[]
 var growth: Array=[0.58,0.56,0.42,0.48,0.46,0.42]
@@ -95,10 +96,10 @@ func action(parent: Node,value: String,callback: Callable) -> Button:
 func _ready() -> void:
 	custom_minimum_size.x=360
 	var bg:=StyleBoxFlat.new()
-	bg.bg_color=Color("#15222c")
-	bg.border_color=Color("#354957")
+	bg.bg_color=Color("#1b282e")
+	bg.border_color=Color("#485d61")
 	bg.set_border_width_all(1)
-	bg.set_corner_radius_all(8)
+	bg.set_corner_radius_all(4)
 	for side in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]:
 		bg.set_content_margin(side,18)
 	add_theme_stylebox_override("panel",bg)
@@ -107,7 +108,7 @@ func _ready() -> void:
 	add_child(content)
 	var top:=HBoxContainer.new()
 	content.add_child(top)
-	var heading:=caption(top,"ТЕХНИКА ДВИЖЕНИЙ",20,"#baf36a")
+	var heading:=ClubUI.folio(top,"02","АТЛАС ДВИЖЕНИЙ")
 	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	count_label=caption(top,"",17,"#c4d5e0")
 	count_label.autowrap_mode=TextServer.AUTOWRAP_OFF

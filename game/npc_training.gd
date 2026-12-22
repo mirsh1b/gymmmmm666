@@ -300,6 +300,7 @@ static func consume(p: Dictionary,a: Dictionary,dt: float,factor: float,producti
 	var kg := float(a.kg)
 	var w := weights(ex,int(a.grip),bool(a.transition))
 	var load_required := demand(p,ex,kg,bool(a.transition))
+	var pull_fatigue := 2.35 * Balance.pull_set_fatigue(int(a.get("reps",0))) if ex == 0 else 1.0
 	if not p.has("local_pump"):
 		p.local_pump=Physique.zero6()
 	Physique.charge(p.local_pump,w,maxf(0.0,dt*factor))
@@ -314,7 +315,7 @@ static func consume(p: Dictionary,a: Dictionary,dt: float,factor: float,producti
 			a.pending_g[i]+=load*Balance.growth_stimulus(relative)
 		var cost := load*145.0/maxf(float(p.endurance[i]),1.0)*WorkoutPerformance.fatigue_factor(relative)
 		if ex==0:
-			cost*=2.35
+			cost*=pull_fatigue
 		elif ex==1:
 			cost*=0.85
 		elif ex==6:
@@ -326,7 +327,8 @@ static func grip_step(p: Dictionary,a: Dictionary,dt: float,productive: bool) ->
 	if not uses_grip(ex):
 		return true
 	var load := grip_load(p,ex,float(a.kg),int(a.grip),float(a.velocity),bool(a.transition),float(a.sway))
-	p.grip_fatigue=minf(100.0,float(p.grip_fatigue)+WorkoutPerformance.grip_cost(float(p.grip),float(p.grip_endurance),load)*dt*(1.0-0.12*skill(p,ex)))
+	var long_set := Balance.pull_set_fatigue(int(a.get("reps",0))) if ex == 0 else 1.0
+	p.grip_fatigue=minf(100.0,float(p.grip_fatigue)+WorkoutPerformance.grip_cost(float(p.grip),float(p.grip_endurance),load)*dt*(1.0-0.12*skill(p,ex))*long_set)
 	if WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue),load)<1.0:
 		return false
 	if productive:

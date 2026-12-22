@@ -1,4 +1,5 @@
 extends Control
+const ClubUI=preload("res://club_ui.gd")
 const UI=preload("res://ui_motion.gd")
 const PhysiqueData=preload("res://anatomical_physique.gd")
 const TrainingBalance=preload("res://training_balance.gd")
@@ -75,7 +76,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	var background:=ColorRect.new()
-	background.color=Color("#111820")
+	background.color=ClubUI.INK
 	background.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -90,6 +91,7 @@ func _ready() -> void:
 	var view_column:=VBoxContainer.new()
 	view_column.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	layout.add_child(view_column)
+	ClubUI.folio(view_column,"04","ЗЕРКАЛО СПОРТСМЕНА")
 	var header:=HBoxContainer.new()
 	view_column.add_child(header)
 	var title_label:=caption(header,"Форма тела",24)
@@ -132,13 +134,14 @@ func _ready() -> void:
 	camera.current=true
 	var scroll:=ScrollContainer.new()
 	scroll.follow_focus=true
-	scroll.custom_minimum_size.x=318
+	scroll.custom_minimum_size.x=370
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	layout.add_child(scroll)
 	var sidebar:=VBoxContainer.new()
 	sidebar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	sidebar.add_theme_constant_override("separation",7)
 	scroll.add_child(sidebar)
+	ClubUI.folio(sidebar,"ID","КАРТА ФОРМЫ")
 	info=caption(sidebar,"",17)
 	var tabs:=TabContainer.new()
 	tabs.size_flags_horizontal=Control.SIZE_EXPAND_FILL

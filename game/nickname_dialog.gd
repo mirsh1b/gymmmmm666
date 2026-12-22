@@ -1,4 +1,5 @@
 extends Control
+const ClubUI=preload("res://club_ui.gd")
 # In-tree modal: no native Window minimum-size negotiation or DPI mismatch.
 # The action row belongs to the same container as the text field.
 signal confirmed
@@ -28,20 +29,14 @@ func _ready() -> void:
 	center.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	panel=PanelContainer.new()
 	center.add_child(panel)
-	var style:=StyleBoxFlat.new()
-	style.bg_color=Color("#101b24")
-	style.border_color=Color("#405360")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(10)
-	for side in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]:
-		style.set_content_margin(side,24)
-	panel.add_theme_stylebox_override("panel",style)
+	panel.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.PANEL,ClubUI.WATER,24,true))
 	var body:=VBoxContainer.new()
 	body.add_theme_constant_override("separation",14)
 	panel.add_child(body)
+	ClubUI.folio(body,"ID","РЕГИСТРАЦИЯ В КЛУБЕ")
 	title_label=Label.new()
 	title_label.add_theme_font_size_override("font_size",29)
-	title_label.add_theme_color_override("font_color",Color("#baf36a"))
+	title_label.add_theme_color_override("font_color",ClubUI.PAPER)
 	title_label.text="НОВЫЙ СПОРТСМЕН"
 	body.add_child(title_label)
 	var description:=Label.new()
@@ -128,8 +123,8 @@ func dismiss() -> void:
 	canceled.emit()
 
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
+	if not is_visible_in_tree() or not event.is_pressed() or event.is_echo():
 		return
-	if event.keycode==KEY_ESCAPE or event.physical_keycode==KEY_ESCAPE:
+	if event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.physical_keycode==KEY_ESCAPE):
 		get_viewport().set_input_as_handled()
 		dismiss()

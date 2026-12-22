@@ -1,4 +1,5 @@
 extends Control
+const ClubUI=preload("res://club_ui.gd")
 const UI=preload("res://ui_motion.gd")
 const Showcase=preload("res://menu_showcase.gd")
 signal slot_selected(slot: int,nickname: String)
@@ -21,7 +22,9 @@ const Genetics = preload("res://genetics.gd")
 const PCPanel=preload("res://desktop_settings_panel.gd")
 var settings_dialog: AcceptDialog
 var store: Slots = Slots.new()
-var cards: VBoxContainer
+var cards: GridContainer
+var slot_scroll: ScrollContainer
+var menu_margin: MarginContainer
 var showcase: Showcase
 var showcase_suspended:=false
 var notice: Label
@@ -36,7 +39,7 @@ var pending_create_slot := -1
 # the desktop canvas and never intercepts input.
 class YardMark extends Control:
 	func _draw() -> void:
-		var color:=Color("#baf36a")
+		var color:=ClubUI.TICKET
 		var ink:=Color("#101b24")
 		var center:=size*0.5
 		var unit:=minf(size.x,size.y)/100.0
@@ -47,6 +50,7 @@ class YardMark extends Control:
 		draw_circle(Vector2(0,-8),9.0,ink,true,-1.0,true)
 		draw_colored_polygon(PackedVector2Array([Vector2(-15,3),Vector2(15,3),Vector2(7,28),Vector2(0,34),Vector2(-7,28)]),ink)
 
+var landing_action: Button
 var profile_count: Label
 
 func style(bg: String, edge: String, radius: int = 12) -> StyleBoxFlat:
@@ -73,7 +77,7 @@ func text_label(parent: Node, value: String, font_size: int, color: String = "#f
 func action(parent: Node, title: String, callback: Callable, primary: bool = false, destructive: bool = false) -> Button:
 	var b := Button.new()
 	b.text = title
-	b.custom_minimum_size = Vector2(166, 56)
+	b.custom_minimum_size = Vector2(132, 46)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.add_theme_font_size_override("font_size", 19)
 	if primary:
@@ -87,42 +91,42 @@ func action(parent: Node, title: String, callback: Callable, primary: bool = fal
 	return b
 
 func _ready() -> void:
+	ClubUI.prepare_navigation()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
 	add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color("#0c141b")
+	bg.color = ClubUI.INK
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var margin := MarginContainer.new()
-	add_child(margin)
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + side, 64)
-	for side in ["top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 44)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 22)
-	margin.add_child(content)
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 20)
+	menu_margin=MarginContainer.new()
+	add_child(menu_margin)
+	menu_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var content:=VBoxContainer.new()
+	content.add_theme_constant_override("separation",16)
+	menu_margin.add_child(content)
+	var header:=HBoxContainer.new()
+	header.add_theme_constant_override("separation",18)
 	content.add_child(header)
 	var mark:=YardMark.new()
-	mark.custom_minimum_size=Vector2(114,114)
+	mark.custom_minimum_size=Vector2(80,80)
 	mark.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	header.add_child(mark)
-	var identity := VBoxContainer.new()
-	identity.custom_minimum_size.x = 400
+	var identity:=VBoxContainer.new()
+	identity.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	identity.add_theme_constant_override("separation",0)
 	header.add_child(identity)
-	text_label(identity, "ДВОР", 65)
-	text_label(identity, "УЛИЧНЫЕ ТРЕНИРОВКИ", 18, "#baf36a")
-	var head := HFlowContainer.new()
-	head.alignment = FlowContainer.ALIGNMENT_END
-	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head.add_theme_constant_override("h_separation", 12)
-	head.add_theme_constant_override("v_separation", 8)
-	header.add_child(head)
+	text_label(identity,"ДВОР",48,"#f6eddc")
+	text_label(identity,"КЛУБ УЛИЧНОЙ ТРЕНИРОВКИ",16,"#8bdad4")
+	var tag:=text_label(header,"СПРАВОЧНАЯ  /  ВХОД",18,"#c2cecc")
+	tag.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	tag.autowrap_mode=TextServer.AUTOWRAP_OFF
+	var services:=PanelContainer.new()
+	services.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.BOARD,ClubUI.LINE,10))
+	content.add_child(services)
+	var head:=HFlowContainer.new()
+	head.add_theme_constant_override("h_separation",10)
+	head.add_theme_constant_override("v_separation",8)
+	services.add_child(head)
 	if not OS.has_feature("web"):
 		action(head,"Настройки ПК",open_pc_settings)
 		if desktop_online:
@@ -143,26 +147,30 @@ func _ready() -> void:
 	content.add_child(body)
 	var profiles:=VBoxContainer.new()
 	profiles.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	profiles.size_flags_stretch_ratio=1.10
+	profiles.size_flags_stretch_ratio=1.4
 	profiles.add_theme_constant_override("separation",10)
 	body.add_child(profiles)
+	ClubUI.folio(profiles,"01","КАРТОТЕКА КЛУБА")
 	var section:=HBoxContainer.new()
 	profiles.add_child(section)
-	var title:=text_label(section,"Твои спортсмены",36)
+	var title:=text_label(section,"Твои спортсмены",34)
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	profile_count=text_label(section,"",19,"#baf36a")
+	profile_count=text_label(section,"",19,"#ffc276")
 	profile_count.autowrap_mode=TextServer.AUTOWRAP_OFF
 	profile_count.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	var mode:="Кооп · локальная копия + сервер" if desktop_online or OS.has_feature("web") else "Локальные сохранения"
 	text_label(profiles,mode+"   /   Клавиши 1–4   /   Автосохранение",19,"#b0c5d3")
 	var scroll := ScrollContainer.new()
+	slot_scroll=scroll
+	scroll.resized.connect(sync_card_columns)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus=true
 	profiles.add_child(scroll)
-	cards = VBoxContainer.new()
+	cards = GridContainer.new()
 	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cards.add_theme_constant_override("separation", 16)
+	cards.add_theme_constant_override("h_separation",12)
+	cards.add_theme_constant_override("v_separation",12)
 	scroll.add_child(cards)
 	showcase=Showcase.new()
 	showcase.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -170,6 +178,7 @@ func _ready() -> void:
 	body.add_child(showcase)
 	resized.connect(sync_showcase_layout)
 	visibility_changed.connect(sync_showcase_layout)
+	visibility_changed.connect(queue_landing_focus)
 	sync_showcase_layout.call_deferred()
 	notice = text_label(content, "", 18, "#c8dae5")
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -188,10 +197,18 @@ func _ready() -> void:
 		notice.text="Сервер запущен. Скопируй приглашение для друга и выбери сетевой слот. Сетевые сохранения отдельны от одиночных."
 
 # Keep all four save slots usable; the decorative preview yields space when needed.
+func sync_card_columns() -> void:
+	if is_instance_valid(cards) and is_instance_valid(slot_scroll):
+		cards.columns=2 if slot_scroll.size.x>=790 else 1
+
 func sync_showcase_layout() -> void:
 	if not is_instance_valid(showcase):
 		return
-	var wide: bool=size.x>=1160.0
+	var wide: bool=size.x>=1250.0
+	var inset:=32 if size.x>=1450 else 16
+	for edge in ["left","right","top","bottom"]:
+		menu_margin.add_theme_constant_override("margin_"+edge,inset)
+	sync_card_columns()
 	showcase.visible=wide
 	showcase.set_suspended(showcase_suspended or not is_visible_in_tree() or not wide)
 
@@ -210,7 +227,7 @@ func open_pc_settings() -> void:
 		done.custom_minimum_size=Vector2(210,44)
 		done.add_theme_font_size_override("font_size",19)
 		var scroll:=ScrollContainer.new()
-		scroll.custom_minimum_size=Vector2(470,380)
+		scroll.custom_minimum_size=Vector2(380,310)
 		scroll.follow_focus=true
 		scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 		settings_dialog.add_child(scroll)
@@ -238,35 +255,27 @@ func refresh() -> void:
 		cards.remove_child(child)
 		child.queue_free()
 	var occupied_count:=0
+	landing_action=null
 	var first_empty: Button
 	for slot in range(Slots.SLOT_COUNT):
 		var data := store.read_slot(slot)
 		var present := store.occupied(slot)
 		var card := PanelContainer.new()
 		var occupied := not data.is_empty()
-		var surface := style("#1b2b35" if occupied else "#15222c", "#405968" if occupied else "#30424e")
-		surface.border_width_left = 5
-		surface.border_color = Color("#baf36a" if occupied else ("#ff9d90" if present else "#354957"))
-		card.add_theme_stylebox_override("panel", surface)
-		card.custom_minimum_size.y = 171
+		var edge:=ClubUI.WATER if occupied else (Color("#f0a392") if present else ClubUI.LINE)
+		card.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.PANEL if occupied else ClubUI.BOARD,edge,16,true))
+		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		cards.add_child(card)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 16)
-		card.add_child(row)
-		var lane:=PanelContainer.new()
-		lane.add_theme_stylebox_override("panel",style("#19362e" if occupied else "#0f1b24","#4d7054" if occupied else "#314654",8))
-		lane.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		row.add_child(lane)
-		var number := text_label(lane, "%02d" % (slot + 1), 38, "#baf36a" if occupied else "#93acbe")
-		number.custom_minimum_size = Vector2(63,72)
-		number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		number.autowrap_mode = TextServer.AUTOWRAP_OFF
-		var info := VBoxContainer.new()
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info.alignment = BoxContainer.ALIGNMENT_CENTER
-		info.add_theme_constant_override("separation", 9)
-		row.add_child(info)
+		var info:=VBoxContainer.new()
+		info.add_theme_constant_override("separation",6)
+		card.add_child(info)
+		var serial:=HBoxContainer.new()
+		info.add_child(serial)
+		var index:=text_label(serial,"КАРТОЧКА  /  %02d"%(slot+1),16,"#8bdad4" if occupied else "#c2cecc")
+		index.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var row:=HFlowContainer.new()
+		row.add_theme_constant_override("h_separation",8)
+		row.add_theme_constant_override("v_separation",6)
 		if not data.is_empty():
 			occupied_count+=1
 			var display_name := Slots.clean_nickname(data.get("nickname",""))
@@ -277,7 +286,9 @@ func refresh() -> void:
 			var duration := "%d ч %02d мин" % [floori(seconds / 3600.0), floori(seconds / 60.0) % 60]
 			text_label(info, "%d см  ·  %.1f кг  ·  %s тренировок" % [Genetics.clean(data.get("height_cm")),body_mass(data), duration], 18, "#cbdae2")
 			text_label(info, "Сохранено: " + str(data.get("saved_at", "ранее")), 16, "#9cb6c5")
-			action(row, "Продолжить", select_slot.bind(slot), true)
+			var resume:=action(row, "Продолжить", select_slot.bind(slot), true)
+			if not is_instance_valid(landing_action):
+				landing_action=resume
 			action(row, "Удалить", request_delete.bind(slot), false, true)
 		elif present:
 			text_label(info, "Повреждённое сохранение", 24, "#ffb8ad")
@@ -289,10 +300,32 @@ func refresh() -> void:
 			var create:=action(row,"Создать",select_slot.bind(slot))
 			if first_empty==null:
 				first_empty=create
+		info.add_child(row)
+		for child in row.get_children():
+			(child as Button).custom_minimum_size=Vector2(122,46)
 	if occupied_count==0 and first_empty!=null:
 		first_empty.theme_type_variation=&"DvorPrimary"
+	if not is_instance_valid(landing_action):
+		landing_action=first_empty
+	queue_landing_focus()
 	profile_count.text="Спортсменов: %d / %d" % [occupied_count,Slots.SLOT_COUNT]
 	UI.wire_feedback(self)
+
+# Gamepad and keyboard users get a safe entry point without first clicking.
+# Never focus a destructive action or pull focus from an already open form.
+func queue_landing_focus() -> void:
+	if is_inside_tree() and is_visible_in_tree() and is_instance_valid(landing_action):
+		focus_landing.call_deferred()
+
+func focus_landing() -> void:
+	if not is_visible_in_tree() or not is_instance_valid(landing_action) or not landing_action.is_visible_in_tree():
+		return
+	if get_viewport().gui_get_focus_owner()!=null or (is_instance_valid(nickname_dialog) and nickname_dialog.visible):
+		return
+	for window in [confirm,connection_dialog,host_dialog,settings_dialog]:
+		if is_instance_valid(window) and window.visible:
+			return
+	landing_action.grab_focus()
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not visible or not is_instance_valid(cards) or cards.process_mode==Node.PROCESS_MODE_DISABLED or (is_instance_valid(confirm) and confirm.visible) or (is_instance_valid(nickname_dialog) and nickname_dialog.visible) or (is_instance_valid(connection_dialog) and connection_dialog.visible) or (is_instance_valid(host_dialog) and host_dialog.visible) or (is_instance_valid(settings_dialog) and settings_dialog.visible):
@@ -350,6 +383,7 @@ func cancel_create() -> void:
 	if is_instance_valid(nickname_input):
 		nickname_input.clear()
 	showcase.set_dialog_open(false)
+	queue_landing_focus()
 
 func request_delete(slot: int) -> void:
 	pending_delete = slot
@@ -365,24 +399,41 @@ func delete_confirmed() -> void:
 	notice.text = "Слот %02d удалён." % (slot + 1) if err == OK else "Не удалось удалить сохранение: " + error_string(err)
 	refresh()
 
+# AcceptDialog queries wrapped labels before assigning the VBox its final size.
+# Give the form a real design width before its first minimum-height calculation.
+func network_form(dialog: ConfirmationDialog, code: String, heading: String) -> VBoxContainer:
+	var form:=VBoxContainer.new()
+	form.custom_minimum_size.x=minf(510.0,maxf(280.0,get_viewport_rect().size.x*0.8))
+	dialog.add_child(form)
+	form.add_theme_constant_override("separation",10)
+	ClubUI.folio(form,code,heading)
+	return form
+
+func form_copy(parent: VBoxContainer, value: String, points: int, color: String="#f6eddc") -> Label:
+	var text:=text_label(parent,value,points,color)
+	text.custom_minimum_size.x=parent.custom_minimum_size.x
+	return text
+
 func open_connection() -> void:
 	if cards.process_mode==Node.PROCESS_MODE_DISABLED:
 		return
 	if is_instance_valid(connection_dialog):
-		connection_dialog.popup_centered(Vector2i(640,280))
+		connection_dialog.popup_centered_clamped(Vector2i(630,328),0.92)
+		connection_link.grab_focus.call_deferred()
 		return
 	connection_dialog=ConfirmationDialog.new()
 	connection_dialog.title="Кооператив · нативный ПК"
 	connection_dialog.ok_button_text="Подключиться"
 	connection_dialog.cancel_button_text="Отмена"
-	var content:=VBoxContainer.new()
-	connection_dialog.add_child(content)
-	text_label(content,"Вставь приглашение от хозяина.\nОба компьютера должны быть в одной сети Radmin VPN.\nСохранения хранятся на сервере и локально на обоих ПК.",14).autowrap_mode=TextServer.AUTOWRAP_OFF
+	var content:=network_form(connection_dialog,"LAN","ГОСТЕВОЙ ВХОД")
+	form_copy(content,"В одной сети Radmin VPN вставь приглашение от хозяина. Сохранения останутся на сервере и локально на обоих ПК.",18)
+	form_copy(content,"Приглашение",17,"#8bdad4")
 	connection_link=LineEdit.new()
 	connection_link.placeholder_text="http://26.x.x.x:8765/#key=..."
 	connection_link.secret=true
 	content.add_child(connection_link)
-	action(content,"Подключиться",func(): connection_dialog.hide(); connection_dialog.confirmed.emit(),true)
+	connection_link.custom_minimum_size.y=44
+	connection_dialog.get_ok_button().theme_type_variation=&"DvorPrimary"
 	connection_link.text_submitted.connect(func(_value: String): connection_dialog.hide(); connection_dialog.confirmed.emit())
 	connection_dialog.confirmed.connect(func():
 		var value:String=connection_link.text
@@ -390,7 +441,8 @@ func open_connection() -> void:
 		connect_requested.emit(value))
 	connection_dialog.canceled.connect(func(): connection_link.clear())
 	add_child(connection_dialog)
-	connection_dialog.popup_centered(Vector2i(640,280))
+	connection_dialog.popup_centered_clamped(Vector2i(630,328),0.92)
+	connection_link.grab_focus.call_deferred()
 
 func copy_invitation() -> void:
 	if not guest_invitation.is_empty():
@@ -406,23 +458,25 @@ func open_host() -> void:
 	host_dialog.title="Создать сервер · LAN / Radmin VPN"
 	host_dialog.ok_button_text="Запустить"
 	host_dialog.cancel_button_text="Отмена"
-	var content:=VBoxContainer.new()
-	host_dialog.add_child(content)
-	text_label(content,"Подключись к общей сети Radmin VPN.\nВыбери свой IPv4 (обычно 26.x.x.x).",15).autowrap_mode=TextServer.AUTOWRAP_OFF
+	var content:=network_form(host_dialog,"LAN","ХОЗЯИН ДВОРА")
+	form_copy(content,"Подключись к общей сети Radmin VPN. Выбери свой IPv4 (обычно 26.x.x.x).",18)
+	form_copy(content,"Адрес компьютера",17,"#8bdad4")
 	host_address=OptionButton.new()
 	for address in LocalHost.addresses():
 		host_address.add_item(address+(" · Radmin VPN" if address.begins_with("26.") else (" · только этот ПК" if address=="127.0.0.1" else " · LAN / VPN")))
 		host_address.set_item_metadata(host_address.item_count-1,address)
 	content.add_child(host_address)
-	text_label(content,"TCP-порт",14)
+	form_copy(content,"TCP-порт",14)
 	host_port=SpinBox.new()
 	host_port.min_value=1024
 	host_port.max_value=65535
 	host_port.value=LocalHost.PORT
 	content.add_child(host_port)
-	var launch:=action(content,"Запустить сервер",func(): host_dialog.hide(); host_dialog.confirmed.emit(),true)
-	text_label(content,"Разреши DvorServer.exe только для нужной сети.\nНе открывай порт в Интернет.",14,"#aaaaaa").autowrap_mode=TextServer.AUTOWRAP_OFF
+	var launch:=host_dialog.get_ok_button()
+	launch.text="Запустить сервер"
+	launch.theme_type_variation=&"DvorPrimary"
+	form_copy(content,"Разреши DvorServer.exe только для нужной сети. Не открывай порт в Интернет.",16,"#c2cecc")
 	host_dialog.confirmed.connect(func(): host_requested.emit(str(host_address.get_item_metadata(host_address.selected)),int(host_port.value)))
 	add_child(host_dialog)
-	host_dialog.popup_centered(Vector2i(640,320))
+	host_dialog.popup_centered_clamped(Vector2i(630,410),0.92)
 	launch.grab_focus()

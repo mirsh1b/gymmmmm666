@@ -60,7 +60,33 @@ func muscle_up_attempt(power: float) -> Array:
 	g.free()
 	return result
 
+func check_trick_charge(ex: int) -> void:
+	var g := Game.new()
+	g.exercise = ex
+	g.strength.fill(78.0 if ex == 8 else 62.0)
+	g.endurance.fill(65.0)
+	g.explosive_power = 52.0
+	g.reset_set()
+	g.active = true
+	var dt := 1.0 / 60.0
+	for tick in range(240):
+		g.trick_step(dt, true, false)
+		if g.trick_power == 1.0:
+			break
+	check(g.trick_power == 1.0 and g.pending_power > 0.0, "Actual spin-up earns pending explosive work")
+	var powered := g.pending_power
+	var productive := g.pending_mastery_seconds
+	var tired := g.power_fatigue
+	for tick in range(120):
+		g.trick_step(dt, true, false)
+	check(is_equal_approx(g.pending_power, powered), "No extra explosive work for waiting at full swing")
+	check(is_equal_approx(g.pending_mastery_seconds, productive) and g.power_fatigue > tired, "Waiting is still tiring but not productive movement")
+	check(g.earned_power == 0.0, "Pending swing work still requires a successful catch")
+	g.free()
+
 func _run() -> void:
+	check_trick_charge(7)
+	check_trick_charge(8)
 	check(WorkoutPerformance.power_training_stimulus(0, 1.2, 0.5) == 0.0, "Slow reps must not train explosive power")
 	check(WorkoutPerformance.power_training_stimulus(0, 1.2, 1.0) > 0.0, "Fast challenging pull-ups train explosive power")
 	check(WorkoutPerformance.power_training_stimulus(9, 1.2, 1.4) == 0.0, "Static holds do not train explosive power")

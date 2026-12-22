@@ -2,6 +2,9 @@ extends RefCounted
 # Compressed training adaptation for a game, not a medical model.
 # Progress is earned from clean, local workload rather than elapsed time,
 # level points or the number of times "finish set" is pressed.
+# One adaptation multiplier at payout, never on raw dose, fatigue, or the real mastery clock.
+# Shared by residents, player and each anatomical channel. No credit for idle/failed work.
+const ADAPTATION_RATE = 1.25
 const MAX_GROWTH=1.6
 const MAX_BODY_MASS=130.0
 const MASS_WEIGHTS=[0.23,0.20,0.15,0.11,0.13,0.18]
@@ -14,6 +17,14 @@ static func body_mass(growth: Array) -> float:
 
 const BASE_STRENGTH = [32.0, 30.0, 28.0, 30.0, 28.0, 30.0]
 const BASE_ENDURANCE = [32.0, 42.0, 32.0, 32.0, 42.0, 26.0]
+
+# Long uninterrupted pull-up sets are a distinct endurance challenge. A new set resets
+# the rep count, not the athlete's fatigue. No bonus stimulus for spending more effort.
+static func pull_set_fatigue(completed_reps: int) -> float:
+	if completed_reps <= 14:
+		return 1.0
+	var t := clampf(float(completed_reps - 14) / 16.0, 0.0, 1.0)
+	return 1.0 + 8.0 * t * t * t
 
 static func strength_stimulus(relative: float) -> float:
 	# Very easy movements are mainly endurance practice.
@@ -39,21 +50,21 @@ static func late_progress_factor(progress: float, bonus: float) -> float:
 
 static func strength_gain(current: float, base: float, dose: float) -> float:
 	var progress := maxf(current - base, 0.0)
-	return maxf(dose, 0.0) * (0.009 + 0.070 / (1.0 + progress / 17.0))*late_progress_factor(progress,0.30)
+	return ADAPTATION_RATE * maxf(dose, 0.0) * (0.009 + 0.070 / (1.0 + progress / 17.0))*late_progress_factor(progress,0.30)
 
 static func endurance_gain(current: float, base: float, dose: float) -> float:
 	var progress: float=maxf(current-base,0.0)
-	return maxf(dose, 0.0) * (0.012 + 0.060 / (1.0 + progress / 30.0))*late_progress_factor(progress,0.18)
+	return ADAPTATION_RATE * maxf(dose, 0.0) * (0.012 + 0.060 / (1.0 + progress / 30.0))*late_progress_factor(progress,0.18)
 
 static func muscle_gain(current: float, dose: float) -> float:
 	var reserve:=maxf(0.0,1.0-current/MAX_GROWTH)
 	# Preserve the old beginner rate; late bodybuilding requires sustained work.
 	var rate:=lerpf(0.00016,0.00011,smoothstep(0.6,1.25,current))
-	return maxf(dose,0.0)*rate*pow(reserve,0.85)
+	return ADAPTATION_RATE*maxf(dose,0.0)*rate*pow(reserve,0.85)
 
 static func attribute_gain(current: float, base: float, dose: float, rate: float, scale: float) -> float:
 	var progress: float=maxf(current-base,0.0)
-	return maxf(dose, 0.0) * rate / (1.0 + progress / scale)*late_progress_factor(progress*35.0/maxf(scale,1.0),0.25)
+	return ADAPTATION_RATE * maxf(dose, 0.0) * rate / (1.0 + progress / scale)*late_progress_factor(progress*35.0/maxf(scale,1.0),0.25)
 
 static func dose_decay(current: float, dt: float) -> float:
 	# Recover adaptation capacity gradually during play, not by reload.

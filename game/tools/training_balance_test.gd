@@ -18,8 +18,30 @@ func _run() -> void:
 	check(Balance.strength_stimulus(0.3) < Balance.endurance_stimulus(0.3), "Light exercise should favor endurance")
 	check(Balance.strength_stimulus(0.9) > Balance.strength_stimulus(0.5), "Heavy exercise should develop strength")
 	check(Balance.strength_gain(90.0, 32.0, 10.0) < Balance.strength_gain(32.0, 32.0, 10.0), "Advanced athlete must progress more slowly")
-	check(is_equal_approx(Balance.strength_gain(32.0,32.0,10.0),0.79),"Beginner gain unchanged")
-	check(is_equal_approx(Balance.strength_gain(102.0,32.0,10.0),(0.009+0.070/(1.0+70.0/17.0))*13.0),"Late strength gain +30 percent")
+	check(is_equal_approx(Balance.strength_gain(32.0,32.0,10.0),0.79 * 1.25),"Beginner credited adaptation is exactly 25 percent faster")
+	check(is_equal_approx(Balance.strength_gain(102.0,32.0,10.0),(0.009+0.070/(1.0+70.0/17.0))*13.0 * 1.25),"Late taper preserved on the 1.25x adaptation rate")
+	check(is_equal_approx(Balance.endurance_gain(32,32,1),0.072*1.25) and is_equal_approx(Balance.muscle_gain(0,1),0.00016*1.25) and is_equal_approx(Balance.attribute_gain(32,32,1,0.13,35),0.13*1.25), "Single clean-work rate for endurance, anatomy and attributes")
+	check(Balance.pull_set_fatigue(0)==1.0 and Balance.pull_set_fatigue(14)==1.0 and Balance.pull_set_fatigue(20)<1.5 and Balance.pull_set_fatigue(30)==9.0 and Balance.pull_set_fatigue(300)==9.0, "Long pull sets rise smoothly and never exceed their late ceiling")
+	var paired: Array=[]
+	for rep_count in [0,30]:
+		var player:=Game.new()
+		player.exercise=0
+		player.reps=rep_count
+		player.consume(0.1,player.weights(),1.0,true)
+		player.grip_step(0.1,true)
+		var p: Dictionary=NPCTraining.create_roster()[0]
+		p.fatigue.fill(0.0)
+		p.grip_fatigue=0.0
+		var a: Dictionary={"ex":0,"kg":0.0,"grip":0,"transition":false,"velocity":0.0,"sway":0.0}
+		NPCTraining.reset_set(a)
+		a.reps=rep_count
+		NPCTraining.consume(p,a,0.1,1.0,true)
+		NPCTraining.grip_step(p,a,0.1,true)
+		paired.append([player.fatigue[0],player.grip_fatigue,p.fatigue[0],p.grip_fatigue,player.pending_work.duplicate(),player.pending_grip,a.pending_s.duplicate(),a.pending_grip])
+		player.free()
+	for i in range(4):
+		check(is_equal_approx(float(paired[1][i]),9.0*float(paired[0][i])),"Player and NPC use the same local muscle and grip fatigue scaling")
+	check(paired[0].slice(4)==paired[1].slice(4),"Higher late-set fatigue must never mint extra credited dose")
 	for progress in range(1,201):
 		check(Balance.strength_gain(32.0+progress,32.0,1.0)<=Balance.strength_gain(31.0+progress,32.0,1.0),"Strength returns still diminish")
 		check(Balance.endurance_gain(32.0+progress,32.0,1.0)<=Balance.endurance_gain(31.0+progress,32.0,1.0),"Endurance returns still diminish")
