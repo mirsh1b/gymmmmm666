@@ -15,7 +15,7 @@ jobs:
       max-parallel: 3
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(contains(github.event.head_commit.message, '[focus:push]') && '["push"]' || '["pull","push","dip","skills-a","skills-b"]') }}
+        group: ${{ fromJSON(contains(github.event.head_commit.message, '[focus:push]') && '["push"]' || contains(github.event.head_commit.message, '[focus:effort]') && '["pull","push","dip"]' || '["pull","push","dip","skills-a","skills-b"]') }}
     env:
       DVOR_FILM_GROUP: ${{ matrix.group }}
       DVOR_MODEL_CAPTURE_DIR: /tmp/dvor-exercise-films
@@ -44,6 +44,15 @@ jobs:
           grep 'FORWARD_FILM .*failures=0' "$DVOR_MODEL_CAPTURE_DIR/render.log"
           ! grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|ERROR:' "$DVOR_MODEL_CAPTURE_DIR/render.log"
           test -s "$DVOR_MODEL_CAPTURE_DIR/motion-$DVOR_FILM_GROUP.json"
+      - name: Check strength contrast, supported feet and full motion regression
+        if: matrix.group == 'push'
+        run: |
+          set -o pipefail
+          for script in character_qa/control_timeline_test pushup_sole_test floor_entry_contact_test exercise_motion_test; do
+            log="$DVOR_MODEL_CAPTURE_DIR/${script##*/}.log"
+            timeout 360s Godot_v4.7.2-stable_linux.x86_64 --headless --path game --script "res://tools/$script.gd" > "$log" 2>&1 || { cat "$log"; exit 1; }
+            ! grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "$log" || { cat "$log"; exit 1; }
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

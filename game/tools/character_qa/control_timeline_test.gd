@@ -10,6 +10,11 @@ func run()->void:
 			var data:=Timeline.record(row[0],row[1],row[2],row[3],g,row[4])
 			var is_hold:bool=row[0] in [4,9] or (row[0]==5 and row[1] in [3,4])
 			var ok:bool=data.frames.size()>=20 and (bool(data.failed) if row[4]>=95 else (data.frames.size()>138 and (int(data.rep)==1 or int(data.rep)==0 and data.frames.size()==330) if row[4]>85 else (float(data.best)>.5 if is_hold else int(data.rep)==1)))
+			if row[0]==1 and row[1]==0:
+				var ratio:float=data.frames[0][3]
+				if row[4]>=85:ok=ok and ratio<1.6
+				else:ok=ok and ratio>1.65
+				print("PUSH_RIG_FORCE fatigue=",row[4]," ratio=",ratio," growth=",growth)
 			print("TIMELINE ",row," growth=",growth," n=",data.frames.size()," rep=",data.rep," hold=",data.best," failed=",data.failed)
 			if not ok:bad+=1;push_error("Unexpected controller outcome: "+str(row)+" growth "+str(growth))
 	quit(0 if bad==0 else 1)

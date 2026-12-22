@@ -6,7 +6,13 @@ static func record(ex:int,variant:int,grip:int,kg:float,phys:Array,tired:float)-
 	var g:=Game.new()
 	g.exercise=ex;g.selected_technique_for=ex;g.selected_technique=variant;g.grip=grip;g.growth=phys.duplicate();g.mass=kg
 	g.strength.fill(210. if tired<65. else (95. if tired<95. else 52.))
-	g.endurance.fill(110.);g.explosive_power=85.;g.fatigue.fill(tired);g.power_fatigue=tired;g.reset_set();g.active=true
+	g.endurance.fill(110.);g.explosive_power=85.;g.fatigue.fill(tired);g.power_fatigue=tired;g.reset_set();g.mounted=true;g.active=true
+	# Equal relative load, not equal absolute strength. The smaller athlete
+	# otherwise performs an easy rep even at 88% fatigue. Set actual stats
+	# once and let the production gameplay/visual ratio evolve by itself.
+	if ex==1 and tired>=85.:
+		var starting_strength:float=float(g.strength[0])*1.22/maxf(.05,g.visual_strength_ratio())
+		g.strength.fill(starting_strength)
 	var frames:Array=[];var release:=false;var stayed:=0
 	var top:=-1;var first_clap:=-1
 	for tick in range(330):
