@@ -148,7 +148,10 @@ void fragment() {
 			float luminance=dot(pigment,vec3(0.2126,0.7152,0.0722));
 			vec3 pigment_field=clamp((luminance-0.5)*2.65+(pigment-vec3(luminance))*3.10,vec3(-0.115),vec3(0.115));
 			vec2 follicle=epidermal_openings(p)*skin_body*(0.62+0.36*muscle_owner.y);
-			skin*=vec3(1.0)+skin_body*pigment_field;
+			// Broad pigment must stay subordinate to the actual volume and
+			// fine skin. On a continuous chest wall full-strength contrast
+			// reads as irregular bruising rather than complexion.
+			skin*=vec3(1.0)+skin_body*(0.46+0.12*muscle_owner.y)*pigment_field;
 			skin*=vec3(1.0)-follicle.x*vec3(0.095,0.112,0.12)-follicle.y*vec3(0.017,0.027,0.030);
 			surface_data.r=clamp(surface_data.r+follicle.x*0.048+skin_body*(surface_data.b-0.5)*0.13,0.25,0.92);
 			pore_height-=follicle.x*0.000095;

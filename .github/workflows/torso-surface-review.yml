@@ -28,7 +28,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/import.log; then exit 1; fi
           timeout 250s xvfb-run -a "$e" --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 30 --resolution 640x760 --script res://tools/torso_surface_probe.gd 2>&1 | tee /tmp/torso.log
           if grep -E 'SCRIPT ERROR:|SHADER ERROR|Shader compilation failed|ERROR:' /tmp/torso.log; then exit 1; fi
-          for weight in 115 130; do for mode in normal no_fragment_macro; do test -s ultimate-preview/torso_${weight}_${mode}.png; done; done
+          for weight in 115 130; do for mode in normal no_fragment_macro npc_tier1; do test -s ultimate-preview/torso_${weight}_${mode}.png; done; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

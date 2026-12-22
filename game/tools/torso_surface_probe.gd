@@ -65,5 +65,10 @@ func _run() -> void:
 		await capture("torso_"+style[0]+"_no_fragment_macro")
 		for k in changed:output.set_surface_override_material(k,skin)
 		if m.body.mesh!=mesh:push_error("Diagnostic replaced the body mesh");failures+=1
-	print("Same-geometry torso diagnostic, four real frames, failures=",failures)
+		# Review the reachable lower-cost NPC path separately. This is not
+		# part of the ablation pair: LOD, geometry and material really change.
+		m.apply_skin_quality(1,true);m.set_geometry_level(0)
+		await capture("torso_"+style[0]+"_npc_tier1")
+		m.apply_skin_quality(3,true);m.set_geometry_level(2)
+	print("Same-geometry torso diagnostic + two actual NPC LOD samples, failures=",failures)
 	quit(1 if failures>0 else 0)

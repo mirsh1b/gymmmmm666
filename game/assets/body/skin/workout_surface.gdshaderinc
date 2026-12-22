@@ -60,20 +60,23 @@ float workout_film(vec3 p, vec4 owner, float damp, float forehead, float shoulde
 // Rest-space jittered openings are attenuated before they are subpixel; a
 // lump-free, non-repeating distribution is preferable to a uniform speckle.
 vec2 epidermal_openings(vec3 p) {
-	vec2 uv=vec2(p.x+0.74*p.z+0.13*p.y,p.y-0.18*p.x+0.11*p.z)*208.0;
-	vec2 id=floor(uv);
-	vec3 h=fract(vec3(id.xyx)*vec3(0.11369,0.13787,0.12143));
+	// Intersect a jittered 3D field with the skin instead of projecting a
+	// sheet onto it. An oblique shoulder, flank or forearm cannot stretch
+	// an individual opening into a long dark scratch.
+	vec3 uv=p*202.0;
+	vec3 cell=floor(uv);
+	vec3 h=fract(cell*vec3(0.11369,0.13787,0.12143));
 	h+=dot(h,h.yzx+19.19);
 	vec3 r=fract((h.xxy+h.yzz)*h.zyx);
-	vec2 xy=fract(uv)-(0.21+0.58*r.xy);
-	float px=max(length(fwidth(uv)),0.008);
+	vec3 q=(fract(uv)-(0.23+0.54*r))*vec3(1.0,0.88,1.0);
+	float px=max(max(length(dFdx(uv)),length(dFdy(uv))),0.008);
 	float near_view=1.0-smoothstep(0.31,0.92,px);
-	float density=smoothstep(0.45,0.84,r.z);
-	float rr=mix(0.040,0.13,r.y);
-	float d=length(xy*vec2(1.0,0.84));
-	float dot_mask=1.0-smoothstep(max(rr-0.30*px,0.0),rr+0.55*px,d);
-	float soft=exp2(-dot(xy,xy)*13.0)*density;
-	return vec2(dot_mask*density,soft)*near_view;
+	float density=smoothstep(0.18,0.70,fract(r.x*11.37+r.z*4.29));
+	float rr=mix(0.085,0.185,r.y);
+	float d=length(q);
+	float pore=(1.0-smoothstep(max(rr-0.30*px,0.0),rr+0.55*px,d))*density;
+	float soft=exp2(-dot(q,q)*17.0)*density;
+	return vec2(pore,soft)*near_view;
 }
 
 // Irregular, stationary beads. All jitter stays inside its cell and the
