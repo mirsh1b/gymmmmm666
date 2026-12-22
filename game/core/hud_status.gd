@@ -178,7 +178,7 @@ static func refresh_readiness(g: State) -> void:
 		g.readiness_timing_bar.value = clampf(g.form*100.0,0.0,100.0)
 
 static func modal_ui_open(g: State) -> bool:
-	return (is_instance_valid(g.competition_panel) and g.competition_panel.visible) or (is_instance_valid(g.campus_shop) and g.campus_shop.visible) or (is_instance_valid(g.character_panel) and g.character_panel.visible) or g.pause_interface_active() or (is_instance_valid(g.physique_studio) and g.physique_studio.visible) or g.wardrobe_open or g.record_book.visible or g.visual_settings.visible or g.npc_dialogue.visible
+	return preload("res://ui/field_interface.gd").is_open(g) or (is_instance_valid(g.competition_panel) and g.competition_panel.visible) or (is_instance_valid(g.campus_shop) and g.campus_shop.visible) or (is_instance_valid(g.character_panel) and g.character_panel.visible) or g.pause_interface_active() or (is_instance_valid(g.physique_studio) and g.physique_studio.visible) or g.wardrobe_open or g.record_book.visible or g.visual_settings.visible or g.npc_dialogue.visible
 
 # One visibility owner for the world HUD. Modal screens must never leak world
 # controls or steal clicks from a dialogue, journal, or settings screen.
@@ -207,6 +207,8 @@ static func sync_hud_visibility(g: State) -> void:
 		g.net_walk_speed=0.0
 		g.effort_touch = false
 		g.control_touch = false
+
+	preload("res://ui/field_interface.gd").hide_requested(g)
 
 static func yard_competitors(g: State) -> Array:
 	var result: Array = [{"name":"Ты","records":g.records,"mass":g.body_mass(),"human":true}]
@@ -486,6 +488,7 @@ static func refresh_hud(g: State) -> void:
 	if not g.modal_ui_open() and g.scale_active and not g.mounted and g.watch_id<0:
 		g.refresh_scale_stats()
 	g.sync_hud_visibility()
+	preload("res://ui/field_interface.gd").refresh(g)
 
 static func refresh_scale_stats(g: State) -> void:
 	for i in range(6):

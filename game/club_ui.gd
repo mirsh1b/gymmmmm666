@@ -1,14 +1,14 @@
 extends RefCounted
 ## The club's visual index: warm registration cards on a dark, blue-lined board.
 ## Pure presentation helpers. They never register shortcuts or own game state.
-const PAPER := Color("#f6eddc")
-const INK := Color("#151e23")
-const BOARD := Color("#1b282e")
-const PANEL := Color("#213136")
-const LINE := Color("#485d61")
-const MUTED := Color("#c2cecc")
-const TICKET := Color("#ffc276")
-const WATER := Color("#8bdad4")
+const PAPER := Color("#f4f5f6")
+const INK := Color("#171a1e")
+const BOARD := Color("#202429")
+const PANEL := Color("#282d32")
+const LINE := Color("#495059")
+const MUTED := Color("#c2c7cb")
+const TICKET := Color("#efb264")
+const WATER := Color("#efb264")
 
 # Some desktop builds provide D-pad focus but only bind Enter/Space to
 # confirmation. Append pad UI actions without replacing keyboard mappings.

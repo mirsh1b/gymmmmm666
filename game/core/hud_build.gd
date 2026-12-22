@@ -487,6 +487,7 @@ static func build_hud(g: State) -> void:
 	yes.tooltip_text="Принять приглашение спортсмена"
 	no.tooltip_text="Отказаться от приглашения"
 	g.invitation_panel.hide()
+	preload("res://ui/field_interface.gd").install(g,root,tool_content,left,navigation)
 	g.npc_dialogue=State.NPCDialogue.new()
 	root.add_child(g.npc_dialogue)
 	g.npc_dialogue.duel_requested.connect(g.request_npc_duel)

@@ -40,6 +40,12 @@ static func update_visibility(menu: Control,first_focus: Control) -> void:
 		menu.modulate.a=1.0
 		return
 	wire_feedback(menu)
+	var access=preload("res://ui/accessibility.gd")
+	access.apply_contrast(menu)
+	if access.reduced():
+		menu.modulate.a=1.0
+		if is_instance_valid(first_focus):focus_by_id.call_deferred(menu.get_instance_id(),first_focus.get_instance_id())
+		return
 	menu.modulate.a=0.0
 	var tween:=menu.create_tween()
 	menu.set_meta(TWEEN_META,tween)

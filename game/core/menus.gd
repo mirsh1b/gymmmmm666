@@ -233,6 +233,9 @@ static func add_graphics_option(g: State, parent: VBoxContainer, title: String, 
 	choice.item_selected.connect(g.change_graphics_option.bind(key))
 
 static func apply_desktop_settings(g: State, values: Dictionary) -> void:
+	preload("res://ui/accessibility.gd").use_settings(values)
+	g.set_meta("dvor_hide_hud",bool(values.get("hide_world_hud",0)))
+	if is_instance_valid(g.hud_root):preload("res://ui/accessibility.gd").apply_contrast(g.hud_root)
 	g.hud_text_index=clampi(int(values.get("hud_text",0)),0,State.PCSettings.HUD_TEXT.size()-1)
 	g.apply_hud_text_scale()
 	if not is_instance_valid(g.yard):

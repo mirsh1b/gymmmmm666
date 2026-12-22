@@ -218,7 +218,7 @@ func _physics_process(delta: float) -> void:
 		net_walk_speed=0.0
 		recover_step(delta)
 		return
-	if pause_interface_active():
+	if preload("res://ui/field_interface.gd").is_open(self) or pause_interface_active():
 		sync_menu_keys()
 		net_walk_speed=0.0
 		return
@@ -469,6 +469,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if not session_ready or returning_to_menu:
 		return
+	if preload("res://ui/field_interface.gd").input(self,event):
+		get_viewport().set_input_as_handled();return
+	if preload("res://ui/field_interface.gd").is_open(self):return
 	if (event is InputEventMouseButton or event is InputEventKey) and not field_pad_controls.is_empty():leave_field_controls()
 	if event is InputEventJoypadButton and event.pressed:
 		if event.button_index==JOY_BUTTON_BACK and not modal_ui_open():

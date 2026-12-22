@@ -1,5 +1,7 @@
 extends Control
 const ClubUI=preload("res://club_ui.gd")
+const Desk=preload("res://ui/front_desk.gd")
+const Access=preload("res://ui/accessibility.gd")
 const UI=preload("res://ui_motion.gd")
 const Showcase=preload("res://menu_showcase.gd")
 signal slot_selected(slot: int,nickname: String)
@@ -77,9 +79,9 @@ func text_label(parent: Node, value: String, font_size: int, color: String = "#f
 func action(parent: Node, title: String, callback: Callable, primary: bool = false, destructive: bool = false) -> Button:
 	var b := Button.new()
 	b.text = title
-	b.custom_minimum_size = Vector2(132, 46)
+	b.custom_minimum_size = Vector2(108, 38)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	b.add_theme_font_size_override("font_size", 19)
+	b.add_theme_font_size_override("font_size", 17)
 	if primary:
 		b.theme_type_variation = &"DvorPrimary"
 	elif destructive:
@@ -115,8 +117,8 @@ func _ready() -> void:
 	identity.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	identity.add_theme_constant_override("separation",0)
 	header.add_child(identity)
-	text_label(identity,"ДВОР",48,"#f6eddc")
-	text_label(identity,"КЛУБ УЛИЧНОЙ ТРЕНИРОВКИ",16,"#8bdad4")
+	text_label(identity,"ДВОР",40,"#f6f7f8")
+	text_label(identity,"КЛУБ УЛИЧНОЙ ТРЕНИРОВКИ",16,"#efb264")
 	var tag:=text_label(header,"СПРАВОЧНАЯ  /  ВХОД",18,"#c2cecc")
 	tag.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	tag.autowrap_mode=TextServer.AUTOWRAP_OFF
@@ -127,6 +129,7 @@ func _ready() -> void:
 	head.add_theme_constant_override("h_separation",10)
 	head.add_theme_constant_override("v_separation",8)
 	services.add_child(head)
+	Desk.add_actions(self,head)
 	if not OS.has_feature("web"):
 		action(head,"Настройки ПК",open_pc_settings)
 		if desktop_online:
@@ -138,7 +141,7 @@ func _ready() -> void:
 		else:
 			if host_available:
 				action(head,"Создать сервер",open_host,true)
-			action(head,"Подключиться",open_connection)
+			action(head,"Кооп · подключиться",open_connection)
 	action(head, "Выйти из игры", func(): quit_requested.emit())
 	content.add_child(HSeparator.new())
 	var body:=HBoxContainer.new()
@@ -234,6 +237,7 @@ func open_pc_settings() -> void:
 		var options:=PCPanel.new()
 		options.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		scroll.add_child(options)
+		options.changed.connect(func(data:Dictionary):Access.use_settings(data);Access.apply_contrast(self);sync_showcase_layout())
 	settings_dialog.popup_centered_clamped(Vector2i(790,660),0.9)
 
 func body_mass(data: Dictionary) -> float:
@@ -255,6 +259,7 @@ func refresh() -> void:
 		cards.remove_child(child)
 		child.queue_free()
 	var occupied_count:=0
+	var slot_state:Dictionary={"latest":-1,"stamp":"","valid":[],"empty":-1}
 	landing_action=null
 	var first_empty: Button
 	for slot in range(Slots.SLOT_COUNT):
@@ -262,8 +267,13 @@ func refresh() -> void:
 		var present := store.occupied(slot)
 		var card := PanelContainer.new()
 		var occupied := not data.is_empty()
+		if occupied:
+			slot_state.valid.append(slot)
+			var stamp:=str(data.get("saved_at",""))
+			if slot_state.latest<0 or stamp>str(slot_state.stamp):slot_state.latest=slot;slot_state.stamp=stamp
+		elif not present and slot_state.empty<0:slot_state.empty=slot
 		var edge:=ClubUI.WATER if occupied else (Color("#f0a392") if present else ClubUI.LINE)
-		card.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.PANEL if occupied else ClubUI.BOARD,edge,16,true))
+		card.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.PANEL if occupied else ClubUI.BOARD,edge,6,true))
 		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		cards.add_child(card)
 		var info:=VBoxContainer.new()
@@ -271,7 +281,7 @@ func refresh() -> void:
 		card.add_child(info)
 		var serial:=HBoxContainer.new()
 		info.add_child(serial)
-		var index:=text_label(serial,"КАРТОЧКА  /  %02d"%(slot+1),16,"#8bdad4" if occupied else "#c2cecc")
+		var index:=text_label(serial,"КАРТОЧКА  /  %02d"%(slot+1),16,"#efb264" if occupied else "#c2cecc")
 		index.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var row:=HFlowContainer.new()
 		row.add_theme_constant_override("h_separation",8)
@@ -302,13 +312,16 @@ func refresh() -> void:
 				first_empty=create
 		info.add_child(row)
 		for child in row.get_children():
-			(child as Button).custom_minimum_size=Vector2(122,46)
+			(child as Button).custom_minimum_size=Vector2(112,38)
 	if occupied_count==0 and first_empty!=null:
 		first_empty.theme_type_variation=&"DvorPrimary"
 	if not is_instance_valid(landing_action):
 		landing_action=first_empty
 	queue_landing_focus()
 	profile_count.text="Спортсменов: %d / %d" % [occupied_count,Slots.SLOT_COUNT]
+	set_meta("dvor_slot_index",slot_state)
+	Desk.refresh(self,slot_state)
+	Access.apply_contrast(self)
 	UI.wire_feedback(self)
 
 # Gamepad and keyboard users get a safe entry point without first clicking.
@@ -409,7 +422,7 @@ func network_form(dialog: ConfirmationDialog, code: String, heading: String) -> 
 	ClubUI.folio(form,code,heading)
 	return form
 
-func form_copy(parent: VBoxContainer, value: String, points: int, color: String="#f6eddc") -> Label:
+func form_copy(parent: VBoxContainer, value: String, points: int, color: String="#f6f7f8") -> Label:
 	var text:=text_label(parent,value,points,color)
 	text.custom_minimum_size.x=parent.custom_minimum_size.x
 	return text
@@ -427,7 +440,7 @@ func open_connection() -> void:
 	connection_dialog.cancel_button_text="Отмена"
 	var content:=network_form(connection_dialog,"LAN","ГОСТЕВОЙ ВХОД")
 	form_copy(content,"В одной сети Radmin VPN вставь приглашение от хозяина. Сохранения останутся на сервере и локально на обоих ПК.",18)
-	form_copy(content,"Приглашение",17,"#8bdad4")
+	form_copy(content,"Приглашение",17,"#efb264")
 	connection_link=LineEdit.new()
 	connection_link.placeholder_text="http://26.x.x.x:8765/#key=..."
 	connection_link.secret=true
@@ -460,7 +473,7 @@ func open_host() -> void:
 	host_dialog.cancel_button_text="Отмена"
 	var content:=network_form(host_dialog,"LAN","ХОЗЯИН ДВОРА")
 	form_copy(content,"Подключись к общей сети Radmin VPN. Выбери свой IPv4 (обычно 26.x.x.x).",18)
-	form_copy(content,"Адрес компьютера",17,"#8bdad4")
+	form_copy(content,"Адрес компьютера",17,"#efb264")
 	host_address=OptionButton.new()
 	for address in LocalHost.addresses():
 		host_address.add_item(address+(" · Radmin VPN" if address.begins_with("26.") else (" · только этот ПК" if address=="127.0.0.1" else " · LAN / VPN")))

@@ -171,7 +171,7 @@ func set_dialog_open(value: bool) -> void:
 func sync_activity() -> void:
 	if not is_node_ready():
 		return
-	if suspended or not is_visible_in_tree():
+	if suspended or not is_visible_in_tree() or preload("res://ui/accessibility.gd").reduced():
 		release_scene()
 		return
 	if dialog_open or DisplayServer.get_name()=="headless":
