@@ -34,7 +34,12 @@ func run()->void:
 	var surface:Image=maps[1]
 	var lip:=average(pigment,.008,1.596);var fore:=average(pigment,.020,1.717)
 	check(lip.g/lip.r<fore.g/fore.r-.10,"Vermilion registered to actual lip, not a second universal skin tone")
-	check(average(pigment,.001,1.599).a<fore.a-.20,"Oral contact is cavity, not directional light")
+	# Follow the curved contact line: its centre rises and the outer parts
+	# fall. Never assume every lip column opens at precisely the same Y.
+	for x in [.001,.010,.018]:
+		var cavity:=1.
+		for sample_y in [1.597,1.598,1.599,1.600,1.601]: cavity=minf(cavity,at(pigment,x,sample_y).a)
+		check(cavity<fore.a-.20,"Oral contact cavity across the actual curved lip opening")
 	check(average(surface,.007,1.644).b<average(surface,.057,1.644).b-.06,"Nasal and cheek roughness are independent")
 	var dark:=0;var clear:=0;var slopes:=0
 	for i in range(-70,71,2):
