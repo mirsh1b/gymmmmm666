@@ -30,6 +30,8 @@ func run()->void:
 		check(im.get_size()==Vector2i(448,560) and im.has_mipmaps(),"Real portrait data and mip chain required")
 		if im.get_size()!=Vector2i(448,560):quit(1);return
 		maps.append(im)
+	var source_atlas:=mat.get_shader_parameter("face_source_pigment") as Texture2D
+	check(is_instance_valid(source_atlas) and source_atlas.get_size()==Vector2(1152,560),"Source-UV head pigment reaches the actual shader, not a fallback")
 	var pigment:Image=maps[0]
 	var surface:Image=maps[1]
 	var lip:=average(pigment,.008,1.596);var fore:=average(pigment,.020,1.717)
@@ -52,8 +54,12 @@ func run()->void:
 	check(slopes>300,"Submillimetre slopes survive data import")
 	var second:=ShaderMaterial.new();second.shader=mat.shader;Model.bind_skin_maps(second)
 	check(second.get_shader_parameter("face_slope_rough")==mat.get_shader_parameter("face_slope_rough"),"All identities must share GPU atlas allocation")
+	var low:=ShaderMaterial.new();low.shader=mat.shader;Model.bind_portrait_maps(low)
+	check(low.get_shader_parameter("face_source_pigment")==source_atlas and low.get_shader_parameter("face_pigment_ao")==mat.get_shader_parameter("face_pigment_ao"),"Low still has real eye/lip/skin pigment, without body texture setup")
 	var head:=Face.new();root.add_child(head)
 	check(head.has_node("OralInterior") and head.has_node("CanthusLeft") and head.has_node("CanthusRight"),"Socket backings inherit head motion")
+	var groom:=head.brow_material.get_shader_parameter("groom_field") as Texture2D
+	check(groom!=null and groom.get_width()==384 and groom==head.hair_material.get_shader_parameter("groom_field"),"No painted fallback, both actual eyebrow masks and scalp share the groom")
 	for style in range(11):
 		head.set_hairstyle(style)
 		check(head.hair.visible==(style!=0),"No geometry for bald identities")

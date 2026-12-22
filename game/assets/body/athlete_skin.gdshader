@@ -157,6 +157,10 @@ void fragment() {
 	skin*=mix(vec3(1.0),vec3(1.04,0.82,0.83),lip_edge);
 	skin*=1.0-0.26*lip_contact;
 	skin=face_complexion(skin,p);
+	float registered=restored_portrait_weight(p);
+	if(registered>0.){
+		skin*=mix(vec3(1.),restored_portrait(p),registered*.94);
+	}
 	float face_detail=portrait_weight(p);
 	float face_ao=1.0;
 	float portrait_rough=.65;
@@ -336,6 +340,13 @@ void fragment() {
 	SPECULAR = 0.31+0.03*oil_zone+0.035*wetness-0.09*lip_contact;
 	CLEARCOAT=wetness*0.12+drop*0.18;
 	CLEARCOAT_ROUGHNESS=0.42;
+	float aperture=aperture_surface(p);
+	float grazing=1.-smoothstep(.08,.38,abs(dot(n,normalize(VIEW))));
+	float facial_glare=clamp(aperture+registered*.85*grazing,0.,1.);
+	SPECULAR*=1.-facial_glare;
+	CLEARCOAT*=1.-facial_glare;
+	ROUGHNESS=mix(ROUGHNESS,.97,facial_glare);
+
 	#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	// Real Forward+ skin scattering. Thickness is regional, modulated by
 	// the material map, not simply tied to muscle size or brightness.

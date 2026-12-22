@@ -81,6 +81,8 @@ func apply_skin_quality(detail: int, veins: bool) -> void:
 	skin_quality=clampi(detail,0,3)
 	if skin_quality>0:
 		bind_skin_maps(mat)
+	else:
+		bind_portrait_maps(mat)
 	if skin_quality>=2:
 		bind_skin_microdetail(mat)
 		shared_skin_microdetail=shared_skin_microdetail_map
@@ -104,9 +106,15 @@ static func bind_skin_maps(mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("skin_normal_map",shared_skin_maps[1])
 	mat.set_shader_parameter("skin_surface_map",shared_skin_maps[2])
 
+	bind_portrait_maps(mat)
+
+static func bind_portrait_maps(mat:ShaderMaterial)->void:
+	# Base pigmentation/follicles remain valid at Low; only micro-slope is optional.
 	if shared_portrait_maps.is_empty():
 		shared_portrait_maps.append(load_skin_map(DATA_DIR+"portrait/face_pigment_ao.png",Color(.5,.5,.5,1.)))
-		shared_portrait_maps.append(load_skin_map(DATA_DIR+"portrait/face_slope_rough.png",Color(.5,.5,.65)))
+		shared_portrait_maps.append(load_skin_map(DATA_DIR+"portrait/face_slope_rough.png",Color(.5,.5,.65,0.)))
+		shared_portrait_maps.append(load_skin_map(DATA_DIR+"portrait/source_face_pigment.png",Color(.5,.5,.5)))
+	mat.set_shader_parameter("face_source_pigment",shared_portrait_maps[2])
 	mat.set_shader_parameter("face_pigment_ao",shared_portrait_maps[0])
 	mat.set_shader_parameter("face_slope_rough",shared_portrait_maps[1])
 

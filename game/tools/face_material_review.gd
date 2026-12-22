@@ -55,6 +55,10 @@ func run()->void:
 			await probe.run(self,model,head)
 			crowd.free();quit();return
 		if id in [-1,2,9,23]:
+			model.apply_skin_quality(0,false)
+			await shot(tag+"_low")
+			model.apply_skin_quality(3,true)
+			camera.size=.72;await shot(tag+"_distance");camera.size=.34
 			await shot(tag+"_front",1)
 			await shot(tag+"_profile",2)
 			await shot(tag+"_rim",0,true)
