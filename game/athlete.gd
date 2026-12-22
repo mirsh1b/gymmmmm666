@@ -3,6 +3,9 @@ extends "res://athlete_modules/athlete_locomotion.gd"
 ## This layer owns workout and recovery poses; the gameplay-facing API is unchanged.
 
 const Techniques=preload("res://exercise_variants.gd")
+# Push-ups pivot about the measured front of the shoe, not a floating ankle
+# or a flat standing sole. This constant affects only supported floor reps.
+const PUSHUP_TOE_PITCH := -0.96
 var training_variant := 0
 var last_training_variant := 0
 # Presentation-only timer; no animation can award an extra rep.
@@ -185,9 +188,16 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		head = shoulder+Vector3(0,0.275,-0.045-0.045*q)
 	elif exercise == 1:
 		# Fixed floor contact and nearly straight shoulder-to-ankle chain.
-		ankle = Vector3(0,0.10,1.54)
+		var rest_ankle := 0.07365
+		var pivot := shoe_roll_offset(PUSHUP_TOE_PITCH,0.0,rest_ankle)
+		# The standing shoe envelope rotates about the toes. Both feet keep
+		# their world patches for the complete rep, including a hand clap.
+		ankle = Vector3(0,rest_ankle+0.002,1.54)+pivot
 		var shoulder_y: float = 0.23+p*0.34
-		shoulder = Vector3(0,shoulder_y,ankle.z-sqrt(1.35*1.35-pow(shoulder_y-ankle.y,2.0)))
+		var legs:=hold_leg_lengths(muscles)
+		# Reserve a little extension for soft knees, shoulder drive and IK.
+		var plank_length:=0.475486+legs.x+legs.y-0.022
+		shoulder = Vector3(0,shoulder_y,ankle.z-sqrt(plank_length*plank_length-pow(shoulder_y-ankle.y,2.0)))
 		hip = shoulder+(ankle-shoulder).normalized()*0.475486
 		knee = hip.lerp(ankle,0.50)+Vector3(0,-0.01,0)
 		head = shoulder + Vector3(0, 0.09, -0.22)
@@ -218,6 +228,10 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 				hand_width = lerpf(0.27,0.020,palm)
 				clap_turn = palm
 				var flight := Vector3.UP*(0.11*lift)
+				# Rotate the plank about the planted toes; translating the
+				# trunk straight up would overextend the legs and drag the shoes.
+				var dy:=shoulder.y+flight.y-ankle.y
+				flight.z=ankle.z-sqrt(maxf(0.0,plank_length*plank_length-dy*dy))-shoulder.z
 				shoulder += flight
 				hip = shoulder+(ankle-shoulder).normalized()*0.475486
 				knee = hip.lerp(ankle,0.50)+Vector3(0,-0.01,0)
@@ -598,6 +612,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 			exercise_dynamics.hanging_overlay(target,visual_dt,p,exercise_motion.speed,exercise_motion.acceleration,mass,exercise_motion.brace,sway)
 	else:
 		exercise_dynamics.reset()
+	if exercise==1:target.pitch=[PUSHUP_TOE_PITCH,PUSHUP_TOE_PITCH]
 	if variation!=0:
 		target["gait"]=Techniques.pose_metadata(target.get("gait",{}),kind,variation,clap_turn)
 		if clap_lift > 0.0: target.gait["palm_lift"] = clap_lift
