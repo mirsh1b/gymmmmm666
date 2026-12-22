@@ -14,7 +14,7 @@ defaults:
 jobs:
   balance:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot 4.7.2
@@ -33,5 +33,16 @@ jobs:
           set -o pipefail
           for script in gameplay_test training_balance_test performance_test squat_test; do
             timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/${script}.gd" 2>&1 | tee "/tmp/${script}.log" || exit 1
+            if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/${script}.log"; then exit 1; fi
+          done
+      - name: Productive training dose, paced sets and voluntary holds
+        env:
+          XDG_DATA_HOME: /tmp/dvor-set-plan-qa/data
+          XDG_CONFIG_HOME: /tmp/dvor-set-plan-qa/config
+          XDG_CACHE_HOME: /tmp/dvor-set-plan-qa/cache
+        run: |
+          set -o pipefail
+          for script in muscle_development_test set_plan_controls_test set_plan_scene_test; do
+            timeout 240s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/${script}.gd" 2>&1 | tee "/tmp/${script}.log" || exit 1
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/${script}.log"; then exit 1; fi
           done

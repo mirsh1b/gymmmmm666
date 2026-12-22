@@ -249,6 +249,10 @@ var readiness_details: VBoxContainer
 var readiness_toggle: Button
 var readiness_expanded := false
 var floor_button: Button
+const SetPlan = preload("res://core/set_plan.gd")
+const SetPlanPanel = preload("res://core/set_plan_panel.gd")
+var set_plan := SetPlan.new()
+var set_plan_panel: SetPlanPanel
 var effort_button: Button
 var finish_attempt: Button
 var station_button: Button

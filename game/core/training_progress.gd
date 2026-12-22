@@ -1,6 +1,7 @@
 extends RefCounted
 ## Workout capacity, fatigue, progression, recovery, records and equipment load.
 
+const Dose = preload("res://training_dose.gd")
 const State = preload("res://core/session_state.gd")
 
 static func weights(g: State, phase: int = -1) -> Array:
@@ -53,7 +54,8 @@ static func grip_step(g: State, dt: float, productive: bool) -> bool:
 	if State.WorkoutPerformance.grip_ratio(g.grip_strength, g.grip_fatigue, load) < 1.0:
 		return false
 	if productive:
-		g.pending_grip += dt * clampf((relative - 0.25) / 0.65, 0.0, 1.0)
+		var quality := Dose.form_quality(g.exercise, g.technique, g.form, g.sway)
+		g.pending_grip += Dose.effective_work(dt * clampf((relative - 0.25) / 0.65, 0.0, 1.0), quality, g.grip_fatigue)
 	return true
 
 static func grip_slip(g: State) -> void:
@@ -104,15 +106,14 @@ static func consume(g: State, delta: float, w: Array, factor: float, productive:
 	State.Physique.charge(g.local_pump,w,maxf(0.0,factor*delta))
 	if productive:
 		g.pending_mastery_seconds += maxf(delta, 0.0)
+	var required := g.demand()
+	var quality := Dose.form_quality(g.exercise, g.technique, g.form, g.sway) if productive else 0.0
 	for i in range(6):
 		var load := float(w[i]) * factor * delta
 		g.work[i] += load
+		var relative_load := required * float(w[i]) / maxf(float(g.strength[i]), 1.0)
 		if productive:
-			var intensity := g.demand() * float(w[i]) / maxf(float(g.strength[i]), 1.0)
-			g.pending_work[i] += load * State.Balance.strength_stimulus(intensity)
-			g.pending_endurance[i] += load * State.Balance.endurance_stimulus(intensity)
-			g.pending_growth[i] += load * State.Balance.growth_stimulus(intensity)
-		var relative_load := g.demand() * float(w[i]) / maxf(float(g.strength[i]), 1.0)
+			Dose.accumulate(i, load, relative_load, quality, g.fatigue[i], g.pending_work, g.pending_endurance, g.pending_growth)
 		var cost := load * 145.0 / maxf(float(g.endurance[i]), 1.0) * State.WorkoutPerformance.fatigue_factor(relative_load)
 		if g.exercise in [0,28,29]:
 			cost *= pull_fatigue
@@ -133,15 +134,8 @@ static func credit_work(g: State, cap_per_unit: float) -> void:
 	for i in range(6):
 		nutrition_dose=maxf(nutrition_dose,minf(cap_per_unit,maxf(float(g.pending_work[i]),maxf(float(g.pending_endurance[i]),float(g.pending_growth[i])))))
 	var mods:=g.nutrition.pay_work(nutrition_dose)
-	for i in range(6):
-		var strength_dose := minf(float(g.pending_work[i]), cap_per_unit)
-		var endurance_dose := minf(float(g.pending_endurance[i]), cap_per_unit)
-		var growth_dose := minf(float(g.pending_growth[i]), cap_per_unit)
-		var factor := State.Balance.reserve_factor(float(g.recent_dose[i]))
-		g.earned_work[i] += strength_dose * factor * float(mods.strength)
-		g.earned_endurance[i] += endurance_dose * factor
-		g.earned_growth[i] += growth_dose * factor * float(mods.growth)
-		g.recent_dose[i] = minf(48.0, float(g.recent_dose[i]) + maxf(strength_dose, maxf(endurance_dose, growth_dose)))
+	Dose.commit_unit(cap_per_unit, g.recent_dose, g.pending_work, g.pending_endurance, g.pending_growth,
+			g.earned_work, g.earned_endurance, g.earned_growth, mods.strength, mods.growth)
 	var grip_dose := minf(g.pending_grip, cap_per_unit)
 	var power_dose := minf(g.pending_power, cap_per_unit * 0.65)
 	g.earned_grip += grip_dose * State.Balance.reserve_factor(g.recent_grip)
@@ -226,7 +220,7 @@ static func record_clean_rep(g: State) -> void:
 		if not d.has("fastest") or g.last_ascent_time < float(d["fastest"]):
 			d["fastest"] = g.last_ascent_time
 			d["fastest_kg"] = g.mass
-	var quality: float = 1.0 if g.exercise in [7,8] else clampf(minf(g.technique,1.0-g.sway*0.5),0.0,1.0)
+	var quality := Dose.form_quality(g.exercise, g.technique, g.form, g.sway)
 	g.set_quality_sum += quality
 	g.set_quality_units += 1.0
 
@@ -334,11 +328,9 @@ static func finish_set(g: State) -> void:
 		# If this is the first payout, seed morphology before adding the current dose.
 		g.physique=State.Physique.clean(g.physique,g.growth)
 		var total := 0.0
-		for i in range(6):
-			total += float(g.work[i])
-			g.strength[i] += State.Balance.strength_gain(float(g.strength[i]), float(State.Balance.BASE_STRENGTH[i]), float(g.earned_work[i]))
-			g.endurance[i] += State.Balance.endurance_gain(float(g.endurance[i]), float(State.Balance.BASE_ENDURANCE[i]), float(g.earned_endurance[i]))
-			g.growth[i] = minf(State.Balance.MAX_GROWTH, float(g.growth[i]) + State.Balance.muscle_gain(float(g.growth[i]), float(g.earned_growth[i])))
+		for work in g.work:
+			total += float(work)
+		Dose.adapt(g.strength, g.endurance, g.growth, g.earned_work, g.earned_endurance, g.earned_growth)
 		var paid_dose := 0.0
 		for i in range(6):
 			paid_dose += maxf(float(g.earned_growth[i]),float(g.earned_endurance[i]))
@@ -366,6 +358,7 @@ static func finish_set(g: State) -> void:
 	g.save_game()
 
 static func reset_set(g: State) -> void:
+	g.set_plan.reset(g.effort_touch or Input.is_physical_key_pressed(KEY_SPACE))
 	g.burst_active=false;g.burst_used=false;g.burst_height=1.0;g.burst_peak_speed=0.0
 	g.set_record_before=-1.0
 	g.set_record_after=0.0
