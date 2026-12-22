@@ -1,0 +1,420 @@
+"""Protocol constants, validators and wire codecs shared by the world and its socket."""
+from __future__ import annotations
+import base64
+import gzip
+import zlib
+import json
+import math
+import re
+
+PROTOCOL = 1
+WORLD_SYNC = 14
+SAVE_SLOT_COUNT = 4
+WEATHER_TIME_HOURS = (12.0, 6.25, 12.0, 17.80, 23.0)
+WEATHER_SECONDS_PER_HOUR = 60.0
+NPC_LEASE_SECONDS = 12.0
+NPC_CONGESTION_GRACE = 40.0
+NPC_ALIVE_WINDOW = 7.0
+PLAYER_LEASE_SECONDS = 20.0
+MAX_WIRE_BYTES = 2_097_152
+SNAPSHOT_BACKLOG_BYTES = 262_144
+SNAPSHOT_SEND_TIMEOUT = 1.5
+CONTROL_SEND_TIMEOUT = 15.0
+NPC_COUNT = 30
+STATION_CENTERS = ((0,0),(2.75,0),(-3.7,-16.2),(-5.5,0),(-9.7,0),(-3.7,-7.9),(7.5,0),(11,0),(-3.7,-12.4),(9.4,-7.5),(9.4,-11),(9.4,-14.5),(-9,6.6),(-5,8),(7.6,6.6),(11,7.5),(2.9,-15),(2.9,-9.6),(-15.8,3.5))
+STATION_TYPES = (0,5,6,0,5,6,0,5,6,22,22,22,0,5,0,5,23,24,28)
+EXERCISE_COUNT = 34
+ROLES = ("host", "guest")
+# Two authenticated game clients can field teams of up to five fighters each.
+MAX_SAVE_BYTES = 524_288
+SHA = re.compile(r"[a-f0-9]{40}")
+ASSET = re.compile(r"[A-Za-z0-9_.-]+")
+VERSION_FILE = "version.txt"
+
+
+def valid_save_state(value: object) -> bool:
+    return isinstance(value,dict) and type(value.get("revision")) is int and 0 <= value["revision"] <= 2**53-1 and type(value.get("deleted")) is bool
+
+
+def number(value: object, low: float, high: float) -> bool:
+    return type(value) in (int, float) and low <= value <= high and math.isfinite(value)
+
+
+def compact_json(value: object) -> str:
+    return json.dumps(value,ensure_ascii=False,allow_nan=False,separators=(",",":"))
+
+
+def encode_npc_packet(payload: str) -> str:
+    raw = payload.encode("utf-8")
+    if len(raw) < 4096 or len(raw) > MAX_WIRE_BYTES:
+        return payload
+    packed = compact_json({"type":"npc_zip","payload":base64.b64encode(gzip.compress(raw, compresslevel=1)).decode("ascii")})
+    return packed if len(packed.encode("utf-8")) < len(raw) else payload
+
+
+def decode_npc_packet(packet: dict) -> dict:
+    value = packet.get("payload")
+    if not isinstance(value, str) or len(value) > MAX_WIRE_BYTES:
+        raise ValueError("Invalid compressed NPC packet")
+    try:
+        compressed = base64.b64decode(value, validate=True)
+        decoder = zlib.decompressobj(wbits=31)
+        raw = decoder.decompress(compressed, MAX_WIRE_BYTES + 1)
+        if len(raw) > MAX_WIRE_BYTES or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+            raise ValueError("Compressed NPC packet exceeds limit or has invalid framing")
+        data = json.loads(raw)
+    except (zlib.error, UnicodeError, ValueError) as exc:
+        raise ValueError("Invalid compressed NPC packet") from exc
+    if not isinstance(data, dict) or data.get("type") != "npc_update":
+        raise ValueError("Compressed packets may only contain NPC checkpoints")
+    return data
+
+
+def clean_outfit(value: object) -> list:
+    if not isinstance(value, list) or len(value) != 4:
+        return [0, 0, 0, 0]
+    # Four stable categories, indices 0..9 in cosmetic_catalog.gd.
+    return [int(v) if number(v, 0, 9) and int(v) == v else 0 for v in value]
+
+
+def valid_face_damage(value: object) -> bool:
+    return isinstance(value,list) and len(value)==8 and all(number(v,0,1) for v in value)
+
+def valid_height(value: object) -> bool:
+    return number(value, 167, 195) and int(value) == value
+
+
+def valid_physique(p: object) -> bool:
+    return isinstance(p,dict) and set(p)=={"tone","fat","groups"} and number(p["tone"],0,7) and int(p["tone"])==p["tone"] and number(p["fat"],9,28) and isinstance(p["groups"],list) and len(p["groups"])==16 and all(number(v,0,1.6) for v in p["groups"])
+
+
+def valid_physique_packet(p: object) -> bool:
+    return isinstance(p,list) and len(p)==25 and valid_physique({"tone":p[0],"fat":p[1],"groups":p[2:18]}) and all(number(v,0,1) for v in p[18:])
+
+
+def clean_nickname(value: object) -> str:
+    if not isinstance(value,str):
+        return ""
+    normalized=" ".join(value.split())
+    normalized="".join(ch for ch in normalized if ch.isprintable() and ch not in "/\\")
+    return normalized[:18]
+
+
+def valid_nickname(value: object) -> bool:
+    return isinstance(value,str) and 2<=len(value)<=18 and clean_nickname(value)==value
+
+
+def valid_save(data: object) -> bool:
+    if not isinstance(data, dict):
+        return False
+    if "nickname" in data and not valid_nickname(data["nickname"]):
+        return False
+    if "_coop_revision" in data and (type(data["_coop_revision"]) is not int or not 0 <= data["_coop_revision"] <= 2**53-1):
+        return False
+    if "height_cm" in data and not valid_height(data["height_cm"]):
+        return False
+    for field in ("strength", "endurance"):
+        a = data.get(field)
+        if not isinstance(a, list) or len(a) != 6 or not all(number(v, 0.001, 1e6) for v in a):
+            return False
+    for field in ("fatigue", "growth", "recent_dose"):
+        if field in data:
+            a = data[field]
+            if not isinstance(a, list) or len(a) != 6 or not all(number(v, 0, 1e6) for v in a):
+                return False
+    for field in ("training", "deaths", "bench_weight", "grip_strength", "grip_endurance",
+                  "grip_fatigue", "explosive_power", "power_fatigue", "recent_grip", "recent_power"):
+        if field in data and not number(data[field], 0, 1e9):
+            return False
+    if "mastery" in data:
+        a = data["mastery"]
+        if not isinstance(a, list) or len(a) not in (10, 17, 20, 22, 23, EXERCISE_COUNT) or not all(number(v, 0, 100) for v in a):
+            return False
+    for field, limit, width in (("progress_history", 180, 39), ("record_history", 300, 5)):
+        history = data.get(field, [])
+        if not isinstance(history, list) or len(history) > limit or not all(isinstance(row, list) and (len(row) == width or field == "progress_history" and len(row) == width-1) and all(number(v, 0, 1e9) for v in row) for row in history):
+            return False
+    if "physique" in data and not valid_physique(data["physique"]):
+        return False
+    if "face_damage" in data and not valid_face_damage(data["face_damage"]):
+        return False
+    details = data.get("record_details", {})
+    if not isinstance(details, dict) or len(details) > EXERCISE_COUNT:
+        return False
+    if not all(isinstance(k, str) and k.isdigit() and len(k) <= 2 and int(k) < EXERCISE_COUNT and isinstance(v, dict) and len(v) <= 11 and all(isinstance(field, str) and len(field) <= 20 and number(n, 0, 1e9) for field, n in v.items()) for k, v in details.items()):
+        return False
+    records = data.get("records", {})
+    return isinstance(records, dict) and len(records) <= 1500 and all(
+        isinstance(k, str) and len(k) <= 40 and number(v, 0, 1e7) for k, v in records.items())
+
+
+def body_mass_from_growth(growth: object) -> float:
+    """Mirror training_balance.gd without exposing the full private save."""
+    weights = (0.23, 0.20, 0.15, 0.11, 0.13, 0.18)
+    total = 0.0
+    if isinstance(growth, list):
+        for index, weight in enumerate(weights):
+            value = growth[index] if index < len(growth) else 0.0
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+                total += max(0.0, min(1.6, float(value))) * weight
+    return round(min(130.0, 50.0 + 50.0 * total), 2)
+
+
+PLATE_VALUES = (1.25, 2.5, 5, 10, 15, 20, 25, 30, 35, 40, 50)
+
+
+def clean_plates(value: object, weight: float, exercise: int = 6) -> list | None:
+    if exercise == 23:
+        if not isinstance(value, list) or len(value) > 4 or not all(type(v) in (int,float) and v in (1.25,2.5,5,10,15) for v in value):
+            return None
+        return value if 8 + 2 * sum(value) == weight and weight <= 68 else None
+    if exercise != 6:
+        return None
+    if not isinstance(value, list) or len(value) > 5:
+        return None
+    if not all(type(v) in (int, float) and v in PLATE_VALUES for v in value):
+        return None
+    return value if 20 + 2 * sum(value) == weight and weight <= 300 else None
+
+
+def clean_state(s: object) -> list | None:
+    # x,y,z,yaw,mounted,exercise,height,sway,form,mass,grip,failed,mount,
+    # growth,hairstyle,airborne,walk_speed,reps,hold_time
+    if not isinstance(s, list) or len(s) != 19:
+        return None
+    # High pulls on the bar/pair of rings have extra measured travel. Other
+    # poses retain their established 0..1 normalized range.
+    max_height = 1.4 if s[4] == 1 and s[5] in (0, 28, 29) else 1
+    bounds = {0: (-38, 38), 1: (-3, 5), 2: (-32, 36), 3: (-20, 20),
+              4: (0, 1), 5: (0, EXERCISE_COUNT-1), 6: (0, max_height), 7: (0, 1),
+              8: (0, 1), 9: (0, 300), 10: (0, 2), 11: (0, 1),
+              12: (0, 1), 14: (0, 100), 15: (-1, 1), 16: (0, 4),
+              17: (0, 100000), 18: (0, 100000)}
+    if not all(number(s[i], *bound) for i, bound in bounds.items()):
+        return None
+    for i in (4, 5, 10, 11, 14, 17):
+        if int(s[i]) != s[i]:
+            return None
+    growth = s[13]
+    if not isinstance(growth, list) or len(growth) != 6 or not all(number(v, 0, 1.6) for v in growth):
+        return None
+    return s
+
+
+def valid_npcs(value: object, legacy: bool = False) -> bool:
+    if not isinstance(value, list) or len(value) not in ((5, NPC_COUNT) if legacy else (NPC_COUNT,)):
+        return False
+    for i, p in enumerate(value):
+        if not isinstance(p, dict) or not number(p.get("style"),0,4) or int(p["style"]) != p["style"] or (i < 5 and p["style"] != i) or not isinstance(p.get("name"), str) or not 1 <= len(p["name"]) <= 32:
+            return False
+        if "height_cm" in p and not valid_height(p["height_cm"]):
+            return False
+        for key in ("strength", "endurance", "growth", "fatigue", "recent"):
+            a = p.get(key)
+            limit = 1.6 if key == "growth" else 100 if key == "fatigue" else 48 if key == "recent" else 1e6
+            if not isinstance(a, list) or len(a) != 6 or not all(number(v, 0, limit) for v in a):
+                return False
+        for key in ("grip", "grip_endurance", "grip_fatigue", "power", "training", "cursor", "sets", "hair"):
+            if not number(p.get(key), 0, 100 if key == "grip_fatigue" else 10 if key == "hair" else 1e9):
+                return False
+        for key in ("power_fatigue", "recent_grip", "recent_power", "failures", "deaths"):
+            if key in p and not number(p[key], 0, 100 if key == "power_fatigue" else 48 if key.startswith("recent") else 1e9):
+                return False
+        mastery = p.get("mastery")
+        if mastery is not None and (not isinstance(mastery, list) or len(mastery) not in (17, 20, 22, 23, EXERCISE_COUNT) or not all(number(v, 0, 100) for v in mastery)):
+            return False
+        relations=p.get("relations",{})
+        if not isinstance(relations,dict) or not set(relations).issubset({"solo","host","guest"}):
+            return False
+        for rel in relations.values():
+            if not isinstance(rel,dict) or not set(rel).issubset({"trust","respect","rivalry","meetings","wins","losses","draws","shared"}) or not all(number(v,0,100 if k in ("trust","respect","rivalry") else 100000) for k,v in rel.items()):
+                return False
+        if "physique" in p and not valid_physique(p["physique"]):
+            return False
+        if "local_pump" in p and (not isinstance(p["local_pump"],list) or len(p["local_pump"])!=6 or not all(number(v,0,1) for v in p["local_pump"])):
+            return False
+        if "face_damage" in p and not valid_face_damage(p["face_damage"]):
+            return False
+        neighbors=p.get("neighbors",{})
+        if not isinstance(neighbors,dict) or len(neighbors)>NPC_COUNT or any(k not in {str(i) for i in range(NPC_COUNT)} or not number(v,0,10000) or int(v)!=v for k,v in neighbors.items()):
+            return False
+        records = p.get("records")
+        if not isinstance(records, dict) or len(records) > 1500 or not all(isinstance(k, str) and len(k) <= 40 and number(v, 0, 1e7) for k,v in records.items()):
+            return False
+    return True
+
+def plates_for(weight: float) -> list:
+    target = min(112,max(0,int(round((weight-20)/2.5))))
+    best = {0: []}
+    for n in range(1,target+1):
+        choices = [best[n-int(v/1.25)]+[v] for v in reversed(PLATE_VALUES) if n-int(v/1.25) in best]
+        if choices:
+            best[n]=min(choices,key=len)
+    return sorted(best.get(target,[]),reverse=True)
+
+
+def station_for(state: list, requested: object = None) -> int:
+    if state[4] != 1:
+        return -1
+    ex = int(state[5])
+    kind = 0 if ex in (0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21) else ex if ex in (5,6,22,23) else 24 if 24 <= ex <= 27 else 28 if 28 <= ex <= 33 else -1
+    if kind < 0:
+        return -1
+    if number(requested, 0, len(STATION_TYPES)-1) and int(requested) == requested:
+        sid = int(requested)
+        x,z = STATION_CENTERS[sid]
+        if STATION_TYPES[sid] == kind and math.hypot(state[0]-x,state[2]-z) <= 3.2:
+            return sid
+    distances = [(math.hypot(state[0]-x,state[2]-z), i) for i,(x,z) in enumerate(STATION_CENTERS) if STATION_TYPES[i] == kind]
+    distance, sid = min(distances)
+    return sid if distance <= 1.65 else -1
+
+
+def _clean_motion_base(value: object) -> dict:
+    if not isinstance(value, dict):
+        return {}
+    result = {}
+    for key, low, high in (("fall", -1, 1), ("slip", -1, 1), ("collision_fall", -1, 3), ("walk_phase", 0, 1), ("idle_clock", 0, 60), ("gait_fatigue", 0, 1), ("walk_style", 0, 7), ("run_style", 0, 4), ("equipment_entry_style", 0, 3), ("bench_entry_style", 0, 3), ("height_cm", 167, 195), ("strength_ratio", 0, 4)):
+        v = value.get(key)
+        if number(v, low, high) and (key != "height_cm" or valid_height(v)):
+            result[key] = int(v) if key in ("walk_style", "run_style", "equipment_entry_style", "bench_entry_style", "height_cm") else v
+    # Replicate a normalized local travel vector so remote peers animate
+    # backpedals and side-steps instead of assuming every stride is forward.
+    direction = value.get("gait_direction")
+    if isinstance(direction, list) and len(direction) == 2 and all(number(v, -1, 1) for v in direction):
+        magnitude = math.hypot(float(direction[0]), float(direction[1]))
+        if 0.001 <= magnitude <= math.sqrt(2.0):
+            result["gait_direction"] = [float(direction[0]) / magnitude, float(direction[1]) / magnitude]
+    collision_direction = value.get("collision_direction")
+    if isinstance(collision_direction, list) and len(collision_direction) == 2 and all(number(v, -1, 1) for v in collision_direction):
+        magnitude = math.hypot(float(collision_direction[0]), float(collision_direction[1]))
+        if magnitude <= math.sqrt(2.0):
+            result["collision_direction"] = [float(collision_direction[0]) / magnitude, float(collision_direction[1]) / magnitude] if magnitude > 0.001 else [0.0, 0.0]
+    if isinstance(value, dict) and type(value.get("collision_heavy")) is bool:
+        result["collision_heavy"] = value["collision_heavy"]
+    return result
+
+
+def clean_public_profile(value: object) -> dict | None:
+    if not isinstance(value,dict) or not valid_nickname(value.get("nickname")) or not valid_height(value.get("height_cm")):
+        return None
+    result={"nickname":value["nickname"],"height_cm":int(value["height_cm"]),"role":"Игрок","style":0}
+    for key,low,high in (("strength",0.001,1e6),("endurance",0.001,1e6),("growth",0,1.6),("fatigue",0,100)):
+        values=value.get(key)
+        if not isinstance(values,list) or len(values)!=6 or not all(number(v,low,high) for v in values):
+            return None
+        result[key]=[float(v) for v in values]
+    for key,low,high in (("grip",0,1000),("grip_endurance",0,1000),("grip_fatigue",0,100),("power",0,1000),("power_fatigue",0,100),("deaths",0,1e9)):
+        number_value=value.get(key)
+        if not number(number_value,low,high):
+            return None
+        result[key]=int(number_value) if key=="deaths" else float(number_value)
+    mastery=value.get("mastery")
+    if not isinstance(mastery,list) or len(mastery) not in (17,20,22,23,EXERCISE_COUNT) or not all(number(v,0,100) for v in mastery):
+        return None
+    result["mastery"]=[float(v) for v in mastery]
+    return result
+
+
+def clean_motion(value: object) -> dict:
+    result=_clean_motion_base(value)
+    if isinstance(value,dict) and valid_face_damage(value.get("face_damage")):
+        result["face_damage"]=value["face_damage"]
+    if isinstance(value,dict) and valid_physique_packet(value.get("physique")):
+        result["physique"]=value["physique"]
+    if isinstance(value,dict):
+        profile=clean_public_profile(value.get("profile"))
+        if profile is not None:
+            result["profile"]=profile
+    return result
+
+def valid_checkpoint(value: object, legacy: bool = False) -> bool:
+    # Full simulation checkpoint: path, timers, earned work and current set.
+    # Only accept finite JSON and the expected vector/phase structure.
+    if not isinstance(value, list) or len(value) not in ((5, NPC_COUNT) if legacy else (NPC_COUNT,)):
+        return False
+    def vec(v):
+        return isinstance(v,list) and len(v)==3 and all(number(n,-100,100) for n in v)
+    for a in value:
+        if not isinstance(a,dict) or len(a)>100:
+            return False
+        if any(key.startswith(("arena_", "gang_")) for key in a):
+            return False
+        if a.get("phase") not in ("rest","walk","mount","train","exit","failed","fall","social","social_walk","away"):
+            return False
+        if not all(vec(a.get(k)) for k in ("pos","exit_from","exit_to")):
+            return False
+        path = a.get("path")
+        if not isinstance(path,list) or len(path)>450 or not all(vec(v) for v in path):
+            return False
+        for key in ("yaw","timer","station","ex","kg","reps","hold","height","air","blend","speed","intensity","grip","target"):
+            if not number(a.get(key),-100,1e7):
+                return False
+        if not number(a["station"],-1,len(STATION_TYPES)-1) or int(a["station"]) != a["station"]:
+            return False
+        for key,lo,hi in (("visit_left",0,10000),("social_time",0,10000),("social_duration",0,10000),("social_target",-1,NPC_COUNT-1),("seat",-1,21),("speech_left",0,10),("invite_left",0,10000),("rest_count",0,1e9),("social_cooldown",0,10000),("collision_fall",-1,3),("collision_cooldown",0,10)):
+            if key in a and not number(a[key],lo,hi):
+                return False
+        if a.get("effort_mode","balanced") not in ("easy","balanced","failure"):
+            return False
+        if "walk_stall" in a and not number(a["walk_stall"],0,4.1):
+            return False
+        if "collision_direction" in a and not vec(a["collision_direction"]):
+            return False
+        if "collision_velocity" in a:
+            velocity=a["collision_velocity"]
+            if not vec(velocity) or sum(float(v)*float(v) for v in velocity)>2.25:
+                return False
+        if "collision_heavy" in a and type(a["collision_heavy"]) is not bool:
+            return False
+        if "social_kind" in a and a["social_kind"] not in ("","warmup","water","phone","sit","chat","watch","wait","invite","arrive","leave","stroll","patrol","stretch","coach","spectate","lookaround","chat_wait","greet","breathe","player_chat"):
+            return False
+        if a.get("talk_role","") not in ("","solo","host","guest"):
+            return False
+        for key,lo,hi in (("chat_topic",-1,31),("chat_next",0,70),("talk_lease",0,10)):
+            if key in a and not number(a[key],lo,hi):
+                return False
+        if "speech" in a and (not isinstance(a["speech"],str) or len(a["speech"])>180):
+            return False
+        if "population_target" in a and (not number(a["population_target"],1,NPC_COUNT) or a["population_target"]!=int(a["population_target"])):
+            return False
+        if "population_absent" in a and (type(a["population_absent"]) is not bool or (a["population_absent"] and (a.get("away") is not True or a.get("phase")!="away" or a.get("station")!=-1))):
+            return False
+        if "away" in a and type(a["away"]) is not bool:
+            return False
+        life=a.get("life",{})
+        if not isinstance(life,dict) or len(life)>16:
+            return False
+        for key,lo,hi in (("rng",1,2147483646),("attempts",0,1e9),("breaks",0,1e9),("last_partner",-1,NPC_COUNT-1),("chat_turn",-1,6),("chat_count",0,1e9),("notice_left",0,10000),("look_left",0,10),("elapsed",0,100000),("observed",-1,NPC_COUNT-1),("next_comment",0,10000),("leisure_left",0,3),("record_before",0,1e7),("training_left",0,10000)):
+            if key in life and not number(life[key],lo,hi):
+                return False
+        if life.get("look_role","") not in ("","solo","host","guest") or not isinstance(life.get("last_kind",""),str) or len(life.get("last_kind",""))>32:
+            return False
+        event=a.get("district_event")
+        if event is not None:
+            if not isinstance(event,dict) or set(event)!={"serial","kind","stage","left","ids","scores","line"}:
+                return False
+            if event["kind"] not in ("","strong","shared","record","district") or event["stage"] not in ("idle","sets","invite","result"):
+                return False
+            if not number(event["serial"],0,1e9) or not number(event["left"],0,600) or not isinstance(event["line"],str) or len(event["line"])>220:
+                return False
+            ids,scores=event["ids"],event["scores"]
+            if not isinstance(ids,list) or len(ids)>4 or not all(number(i,0,NPC_COUNT-1) and int(i)==i for i in ids) or len(set(ids))!=len(ids):
+                return False
+            if not isinstance(scores,list) or len(scores)>4 or not all(number(s,-1,1000) for s in scores):
+                return False
+            if event["stage"]=="sets" and (not ids or len(scores)!=len(ids)):
+                return False
+        duel=a.get("duel_state",{})
+        if not isinstance(duel,dict) or len(json.dumps(duel))>2000:
+            return False
+        if duel and (duel.get("role") not in ("host","guest","solo") or duel.get("phase") not in ("npc","exit","ready","player","done","cancelled") or not number(duel.get("station"),0,len(STATION_TYPES)-1) or not number(duel.get("id"),0,NPC_COUNT-1) or duel.get("ex") not in (0,4,6) or not number(duel.get("kg"),0,300)):
+            return False
+        for key in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g"):
+            v=a.get(key)
+            if not isinstance(v,list) or len(v)!=6 or not all(number(n,0,1e7) for n in v):
+                return False
+    try:
+        return len(json.dumps(value,allow_nan=False)) < 600000
+    except (ValueError,TypeError):
+        return False

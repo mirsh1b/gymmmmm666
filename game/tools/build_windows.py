@@ -135,7 +135,7 @@ def build() -> None:
         shutil.copy2(ROOT.parent / "SAFE_GAME.cmd", stage)
         shutil.copy2(ROOT.parent / "Host.bat", stage)
         (stage / "online").mkdir(exist_ok=True)
-        shutil.copy2(ROOT / "online" / "host.py", stage / "online" / "host.py")
+        run([sys.executable, str(ROOT / "online" / "bundle_host.py"), str(stage / "online" / "host.py")])
         shutil.copy2(ROOT / "online" / "requirements.txt", stage / "online" / "requirements.txt")
         shutil.copy2(ROOT / "docs" / "PC_EDITION.md", stage / "README.md")
         run([str(stage / "DvorLauncher.exe"), "--self-test"], cwd=stage, timeout=30)

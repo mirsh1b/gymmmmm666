@@ -105,7 +105,8 @@ jobs:
           cp ../SAFE_GAME.cmd build/windows/SAFE_GAME.cmd
           cp ../Host.bat build/windows/Host.bat
           mkdir -p build/windows/online
-          cp online/host.py online/requirements.txt build/windows/online/
+          python3 online/bundle_host.py build/windows/online/host.py
+          cp online/requirements.txt build/windows/online/
       - uses: actions/download-artifact@v4
         with:
           name: DVOR-Server-Helper
