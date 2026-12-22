@@ -74,46 +74,54 @@ func _render_profile_sheets()->void:
 func _render_relief_comparison()->void:
 	# User's acceptance crop: chest/axilla/rib cage/abdominal planes. Isolate
 	# adiposity only (do not lower the trained groups to manufacture a difference).
-	specimen.height_cm=178;actor.set_height_cm(178)
 	for angle in [0.,39.,90.]:
-		camera.size=1.03
-		camera.position=Vector3(sin(deg_to_rad(angle))*4.4,1.29,-cos(deg_to_rad(angle))*4.4)
-		camera.look_at(Vector3(0,1.24,0))
-		var sheet:=Image.create(CELL.x*3,CELL.y*2,false,Image.FORMAT_RGBA8)
-		for row in 2:
-			var stage:=6 if row==0 else 8
-			specimen.inspect_stage=-1
-			specimen.preview_stage=stage
-			Movement.update_inspection(specimen,2.)
-			var growth:Array=specimen.inspect_draw_growth
-			var fixed_groups:Array=specimen.inspect_draw_profile.groups.duplicate()
-			var last_definition:=Vector2(INF,INF)
-			for col in 3:
-				var fat:float=[9.,14.,23.][col]
-				var appearance:=P.clean({"tone":3,"fat":fat,"groups":fixed_groups},growth)
-				actor.idle_clock=0.
-				actor.walk(0.,0.,growth)
-				var model=actor.anatomical_model
-				model.set_physique(appearance,growth)
-				model.set_physiology(P.zero6(),0.);model.set_visual_pump(0.)
-				model.refresh_muscle_uniforms(true)
-				var actual:Vector2=model.material_slots[0].get_shader_parameter("core_definition")
-				_check(actual.x<=last_definition.x and actual.y<=last_definition.y,"More fat must not add six-pack segmentation")
-				last_definition=actual
-				var kg:=C.Balance.body_mass(growth)
-				var frame:=await _capture("%.0f кг · %.0f%% · %02d°"%[kg,fat,int(angle)])
-				if frame!=null: sheet.blit_rect(frame,Rect2i(Vector2i.ZERO,CELL),Vector2i(col*CELL.x,row*CELL.y))
-				manifest.append({"control":"torso-fat-only","height_cm":178,"fat_percent":fat,
-					"azimuth":angle,"total_kg":kg,"visual_groups":fixed_groups.duplicate(),
-					"core_definition":[actual.x,actual.y],"pump":0.0})
-		_check(sheet.save_png(OUT+"torso_%02d.png"%int(angle))==OK,"comparative high-weight torso panel")
+		await _torso_sheet([Vector2i(178,6),Vector2i(178,8)],angle,"torso")
+	for angle in [39.,90.]:
+		await _torso_sheet([Vector2i(167,8),Vector2i(195,8)],angle,"stature130")
+
+func _torso_sheet(cases:Array, angle:float,panel:String)->void:
+	var sheet:=Image.create(CELL.x*3,CELL.y*2,false,Image.FORMAT_RGBA8)
+	for row in 2:
+		var cm:int=cases[row].x
+		var stage:int=cases[row].y
+		specimen.height_cm=cm;actor.set_height_cm(cm)
+		# Fixed source light; normalize anatomical height in the camera, not via a second mesh scale.
+		var scale_y:=float(cm)/178.
+		camera.size=1.03*scale_y
+		camera.position=Vector3(sin(deg_to_rad(angle))*4.4,1.29*scale_y,-cos(deg_to_rad(angle))*4.4)
+		camera.look_at(Vector3(0,1.24*scale_y,0))
+		specimen.inspect_stage=-1
+		specimen.preview_stage=stage
+		Movement.update_inspection(specimen,2.)
+		var growth:Array=specimen.inspect_draw_growth
+		var fixed_groups:Array=specimen.inspect_draw_profile.groups.duplicate()
+		var last_definition:=Vector2(INF,INF)
+		for col in 3:
+			var fat:float=[9.,14.,23.][col]
+			var appearance:=P.clean({"tone":3,"fat":fat,"groups":fixed_groups},growth)
+			actor.idle_clock=0.
+			actor.walk(0.,0.,growth)
+			var model=actor.anatomical_model
+			model.set_physique(appearance,growth)
+			model.set_physiology(P.zero6(),0.);model.set_visual_pump(0.)
+			model.refresh_muscle_uniforms(true)
+			var actual:Vector2=model.material_slots[0].get_shader_parameter("core_definition")
+			_check(actual.x<=last_definition.x and actual.y<=last_definition.y,"More fat must not add six-pack segmentation")
+			last_definition=actual
+			var kg:=C.Balance.body_mass(growth)
+			var frame:=await _capture("%d см · %.0f кг · %.0f%% · %02d°"%[cm,kg,fat,int(angle)])
+			if frame!=null: sheet.blit_rect(frame,Rect2i(Vector2i.ZERO,CELL),Vector2i(col*CELL.x,row*CELL.y))
+			manifest.append({"control":panel,"height_cm":cm,"fat_percent":fat,
+				"azimuth":angle,"total_kg":kg,"visual_groups":fixed_groups.duplicate(),
+				"core_definition":[actual.x,actual.y],"pump":0.0})
+	_check(sheet.save_png(OUT+"%s_%02d.png"%[panel,int(angle)])==OK,"comparative high-weight torso panel")
 func _report_summary()->void:
 	var metadata:={"revision":OS.get_environment("GITHUB_SHA"),"godot":Engine.get_version_info().string,
 		"rendering_method":RenderingServer.get_current_rendering_method(),"driver":RenderingServer.get_current_rendering_driver_name(),
-		"adapter":RenderingServer.get_video_adapter_name(),"camera":"orthographic, size 2.40; identical rig/lighting/no pump",
+		"adapter":RenderingServer.get_video_adapter_name(),"camera":"orthographic, size 2.40 full; magnified torso 1.03 x height/178; identical rig/lighting/no pump",
 		"frames":manifest}
 	var file:=FileAccess.open(OUT+"evidence.json",FileAccess.WRITE)
-	_check(file!=null and manifest.size()==39,"39 individually recorded game-state frames")
+	_check(file!=null and manifest.size()==51,"51 individually recorded game-state frames")
 	if file!=null: file.store_string(JSON.stringify(metadata,"  "));file.close()
 	specimen.free()
 	print("Actual F2 composition: 75 kg at three heights, two compositions, three azimuths and a time sequence")
