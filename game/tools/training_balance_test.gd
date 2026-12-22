@@ -21,7 +21,7 @@ func _run() -> void:
 	check(is_equal_approx(Balance.strength_gain(32.0,32.0,10.0),0.79 * 1.25),"Beginner credited adaptation is exactly 25 percent faster")
 	check(is_equal_approx(Balance.strength_gain(102.0,32.0,10.0),(0.009+0.070/(1.0+70.0/17.0))*13.0 * 1.25),"Late taper preserved on the 1.25x adaptation rate")
 	check(is_equal_approx(Balance.endurance_gain(32,32,1),0.072*1.25) and is_equal_approx(Balance.muscle_gain(0,1),0.00016*1.25) and is_equal_approx(Balance.attribute_gain(32,32,1,0.13,35),0.13*1.25), "Single clean-work rate for endurance, anatomy and attributes")
-	check(Balance.pull_set_fatigue(0)==1.0 and Balance.pull_set_fatigue(14)==1.0 and Balance.pull_set_fatigue(20)<1.5 and Balance.pull_set_fatigue(30)==9.0 and Balance.pull_set_fatigue(300)==9.0, "Long pull sets rise smoothly and never exceed their late ceiling")
+	check(Balance.pull_set_fatigue(0)==1.0 and Balance.pull_set_fatigue(14)==1.0 and Balance.pull_set_fatigue(20)>0.98 and Balance.pull_set_fatigue(20)<1.0 and is_equal_approx(Balance.pull_set_fatigue(30),0.70) and is_equal_approx(Balance.pull_set_fatigue(300),0.70), "Sustained pulls keep a positive capped cost and the first 15 reps remain unchanged")
 	var paired: Array=[]
 	for rep_count in [0,30]:
 		var player:=Game.new()
@@ -40,8 +40,8 @@ func _run() -> void:
 		paired.append([player.fatigue[0],player.grip_fatigue,p.fatigue[0],p.grip_fatigue,player.pending_work.duplicate(),player.pending_grip,a.pending_s.duplicate(),a.pending_grip])
 		player.free()
 	for i in range(4):
-		check(is_equal_approx(float(paired[1][i]),9.0*float(paired[0][i])),"Player and NPC use the same local muscle and grip fatigue scaling")
-	check(paired[0].slice(4)==paired[1].slice(4),"Higher late-set fatigue must never mint extra credited dose")
+		check(is_equal_approx(float(paired[1][i]),0.70*float(paired[0][i])),"Player and NPC use the same local muscle and grip fatigue scaling")
+	check(paired[0].slice(4)==paired[1].slice(4),"Late-set efficiency must never mint extra credited dose")
 	for progress in range(1,201):
 		check(Balance.strength_gain(32.0+progress,32.0,1.0)<=Balance.strength_gain(31.0+progress,32.0,1.0),"Strength returns still diminish")
 		check(Balance.endurance_gain(32.0+progress,32.0,1.0)<=Balance.endurance_gain(31.0+progress,32.0,1.0),"Endurance returns still diminish")

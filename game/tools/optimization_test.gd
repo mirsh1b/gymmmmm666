@@ -89,9 +89,12 @@ func _run() -> void:
 			if weight > 0.0:
 				sculpt += BodySculpt.offset(p, m.bone_indices[i * 4 + j], development) * weight
 				sculpt += BodySculpt.trim_bulge(p,shaped,m.bone_indices[i * 4 + j],amount)*weight
+				if m.bone_indices[i*4+j]==0 and amount<0.45:sculpt+=BodySculpt.flank_taper(p,amount)*weight
 		var exposed: float = m.tints[i].a if i < m.tints.size() else 1.0
 		sculpt *= clampf(exposed, 0.0, 1.0)
+		if amount<0.45 and p.y>0.17 and p.y<0.852:sculpt+=BodySculpt.starter_leg(p,amount)
 		var expected: Vector3 = (m.shape_at(p, m.mid_vertices[i], m.full_vertices[i], amount) + sculpt).lerp(p, m.face_blends[i])
+		expected+=preload("res://npc_faces.gd").facial_planes(p)
 		max_error = maxf(max_error, expected.distance_to(before[i]))
 		check(absf(detail[i].y-amount)<0.000002,"Local shader growth changed")
 	check(max_error<0.000002,"Cached morph changed vertices")

@@ -18,13 +18,15 @@ static func body_mass(growth: Array) -> float:
 const BASE_STRENGTH = [32.0, 30.0, 28.0, 30.0, 28.0, 30.0]
 const BASE_ENDURANCE = [32.0, 42.0, 32.0, 32.0, 42.0, 26.0]
 
-# Long uninterrupted pull-up sets are a distinct endurance challenge. A new set resets
-# the rep count, not the athlete's fatigue. No bonus stimulus for spending more effort.
+# Once the athlete actually sustains 15 clean pull-ups, settling into a rhythm
+# gradually reduces the *next* rep's fatigue cost. It never refunds fatigue,
+# boosts the earned dose, or changes the first 15 reps of any set.
+const LONG_PULL_FATIGUE_FLOOR := 0.70
 static func pull_set_fatigue(completed_reps: int) -> float:
 	if completed_reps <= 14:
 		return 1.0
 	var t := clampf(float(completed_reps - 14) / 16.0, 0.0, 1.0)
-	return 1.0 + 8.0 * t * t * t
+	return lerpf(1.0, LONG_PULL_FATIGUE_FLOOR, t * t * t)
 
 static func strength_stimulus(relative: float) -> float:
 	# Very easy movements are mainly endurance practice.
@@ -135,6 +137,9 @@ static func exercise_weights(exercise: int, grip: int, transitioned: bool) -> Ar
 		4,10,11,12,13: return [1.0, 0.05, 0.60, 0.35, 0.10, 0.86]
 		14,15: return [0.16, 0.77, 1.0, 0.30, 0.75, 0.90]
 		16: return [0.24, 0.34, 1.0, 0.10, 0.85, 0.60]
+		# A passive straight-arm hang is not the fallback pull/curl motion. Its
+		# main load is handled by grip_step; only small postural support remains.
+		9: return [0.32, 0.0, 0.34, 0.0, 0.0, 0.12]
 		5: return [0.05, 0.80, 0.45, 0.04, 1.0, 0.27]
 		6: return [0.04, 1.0, 0.50, 0.02, 0.85, 0.12]
 		7,8: return [1.0, 0.04, 0.72, 0.80, 0.10, 0.85]
