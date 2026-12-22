@@ -351,7 +351,8 @@ func _physics_process(delta: float) -> void:
 		recover_step(delta)
 	else:
 		var prior_blend := mount_blend
-		mount_blend = minf(1.0, mount_blend + delta / EQUIPMENT_MOUNT_DURATION)
+		var enter_seconds:=Athlete.FloorPushup.ENTRY_SECONDS if exercise==1 and station==1 else EQUIPMENT_MOUNT_DURATION
+		mount_blend = minf(1.0, mount_blend + delta / enter_seconds)
 		if prior_blend < 1.0 and mount_blend >= 1.0:
 			courtyard_audio.play_at("grip" if uses_grip() else "cloth", athlete.position + Vector3(0,1.1,0), -11.0)
 			if mass > 0.0:

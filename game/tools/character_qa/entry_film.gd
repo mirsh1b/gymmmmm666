@@ -46,12 +46,16 @@ func run()->void:
 			var sheet:=Image.create(SIZE.x*9,SIZE.y,false,Image.FORMAT_RGBA8)
 			var slug:=("floor" if floor_entry else "dips")+"-entry-exit-"+str(cm)
 			var k:=0;var metrics:Array=[]
-			for t in 92:
-				if t<46:g._physics_process(DT)
+			var entry_ticks:=ceili((Session.Athlete.FloorPushup.ENTRY_SECONDS if floor_entry else Session.EQUIPMENT_MOUNT_DURATION)/DT)
+			var exit_ticks:=ceili((Session.Athlete.FloorPushup.EXIT_SECONDS if floor_entry else Session.EQUIPMENT_DISMOUNT_DURATION)/DT)
+			var leave:=entry_ticks+8
+			var expose:=[0,roundi(entry_ticks*.24),roundi(entry_ticks*.45),roundi(entry_ticks*.71),leave-1,leave+roundi(exit_ticks*.25),leave+roundi(exit_ticks*.48),leave+roundi(exit_ticks*.74),leave+exit_ticks+2]
+			for t in range(leave+exit_ticks+5):
+				if t<leave:g._physics_process(DT)
 				else:
-					if t==46:g.toggle_mount();check(g.dismounting,"Real exit did not start")
+					if t==leave:g.toggle_mount();check(g.dismounting,"Real exit did not start")
 					if g.dismounting:g.dismount_step(DT)
-				if t not in [0,8,18,29,44,55,65,76,88]:continue
+				if t not in expose:continue
 				eye.make_current();await process_frame;await RenderingServer.frame_post_draw
 				var im:=root.get_texture().get_image();check(im!=null and not im.is_empty(),"No pixels from viewport")
 				if im==null or im.is_empty():continue

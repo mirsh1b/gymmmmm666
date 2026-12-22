@@ -14,7 +14,7 @@ jobs:
       max-parallel: 3
       fail-fast: false
       matrix:
-        group: [pull, push, dip, skills-a, skills-b]
+        group: ${{ fromJSON(contains(github.event.head_commit.message, '[focus:push]') && '["push"]' || '["pull","push","dip","skills-a","skills-b"]') }}
     env:
       DVOR_FILM_GROUP: ${{ matrix.group }}
       DVOR_MODEL_CAPTURE_DIR: /tmp/dvor-exercise-films

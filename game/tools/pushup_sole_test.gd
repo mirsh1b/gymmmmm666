@@ -17,7 +17,7 @@ func run()->void:
 		var form:=.0 if cm==167 else 1.6
 		var growth:=[form,form,form,form,form,form];a.set_height_cm(cm)
 		for v:int in [0,1,2,3]:
-			var max_toe:=0.;var min_heel:=INF;var max_slide:=0.;var anchors:=[Vector3.ZERO,Vector3.ZERO]
+			var max_toe:=0.;var min_heel:=INF;var max_slide:=0.;var max_knee:=0.;var anchors:=[Vector3.ZERO,Vector3.ZERO]
 			a.walk(0.,0.,growth);a.training_variant=v
 			for i in 121:
 				var p:=.5-.5*cos(TAU*float(i)/120.)
@@ -25,6 +25,8 @@ func run()->void:
 				var m=a.anatomical_model
 				for side in 2:
 					var bone:=7+side*6
+					var last:Vector3=m.rig.get_bone_pose_position(bone);var middle:Vector3=m.rig.get_bone_pose_position(bone-1);var first:Vector3=m.rig.get_bone_pose_position(bone-2)
+					max_knee=maxf(max_knee,rad_to_deg((middle-first).angle_to(last-middle)))
 					var deform:Transform3D=m.rig.get_bone_pose(bone)*m.rig.get_bone_rest(bone).affine_inverse()
 					var toe:Vector3=Vector3.ZERO;var toe_delta:=INF;var heel:=INF
 					for j in Athlete.SOLE_PROFILE.size():
@@ -36,7 +38,8 @@ func run()->void:
 					if i==0:anchors[side]=toe
 					max_toe=maxf(max_toe,absf(toe_delta));min_heel=minf(min_heel,heel)
 					max_slide=maxf(max_slide,Vector2(toe.x-anchors[side].x,toe.z-anchors[side].z).length())
-			print("PUSH_SOLE stature=",cm," variant=",v," toe_error_m=",max_toe," min_heel_m=",min_heel," toe_drift_m=",max_slide)
+			print("PUSH_SOLE stature=",cm," variant=",v," toe_error_m=",max_toe," min_heel_m=",min_heel," toe_drift_m=",max_slide," max_knee_deg=",max_knee)
+			check(max_knee<16.0,"Knee breaks plank line: "+str(max_knee))
 			check(max_toe<.012,"Actual front shoe patch misses mat: "+str(max_toe))
 			check(min_heel>.115,"Heel stays flat instead of loading the toe: "+str(min_heel))
 			check(max_slide<.012,"Toe slides on the mat: "+str(max_slide))

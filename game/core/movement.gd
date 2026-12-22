@@ -225,8 +225,9 @@ static func toggle_mount(g: State) -> void:
 static func dismount_step(g: State, dt: float) -> void:
 	# Keep the station reserved and the exercise pose active until the body
 	# has actually released the apparatus. Movement and pose share one short arc.
-	g.dismount_elapsed=minf(State.EQUIPMENT_DISMOUNT_DURATION,g.dismount_elapsed+clampf(dt,0.0,0.10))
-	var progress:=clampf(g.dismount_elapsed/State.EQUIPMENT_DISMOUNT_DURATION,0.0,1.0)
+	var duration:float=State.Athlete.FloorPushup.EXIT_SECONDS if g.exercise==1 and g.station==1 else State.EQUIPMENT_DISMOUNT_DURATION
+	g.dismount_elapsed=minf(duration,g.dismount_elapsed+clampf(dt,0.0,0.10))
+	var progress:=clampf(g.dismount_elapsed/duration,0.0,1.0)
 	var move:=smoothstep(0.24,1.0,progress) if g.exercise==State.Balance.SQUAT else smoothstep(0.0,1.0,progress)
 	g.mount_blend=g.dismount_start_blend*(1.0-progress)
 	g.athlete.position=g.dismount_from.lerp(g.dismount_to,move)
