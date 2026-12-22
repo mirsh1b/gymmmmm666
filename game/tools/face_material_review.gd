@@ -50,6 +50,10 @@ func run()->void:
 		head.performance.weights=Vector4.ZERO;head.apply_performance()
 		var tag:="player" if id==-1 else "npc_%02d"%id
 		await shot(tag)
+		if id==-1 and OS.get_cmdline_user_args().has("--probe"):
+			var probe=load("res://tools/face_lighting_probe.gd").new()
+			await probe.run(self,model,head)
+			crowd.free();quit();return
 		if id in [-1,2,9,23]:
 			await shot(tag+"_front",1)
 			await shot(tag+"_profile",2)
