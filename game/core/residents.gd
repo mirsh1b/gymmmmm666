@@ -157,6 +157,8 @@ static func process_sport_match_reward(g: State) -> void:
 			var id:=int(duel.get("id",-1))
 			if id>=0 and id<g.npc_crowd.actors.size() and is_instance_valid(g.npc_crowd.actors[id]):
 				show_match_face(g.npc_crowd.actors[id].actor,not won)
+		if not bool(duel.get("shared",false)) and not bool(duel.get("more",false)) and is_instance_valid(g.courtyard_audio) and is_instance_valid(g.athlete):
+			g.courtyard_audio.sport_event("victory" if player_score>npc_score else "crowd_finish",g.athlete.global_position)
 		# Casual 1×1 retains its score and progression, never mints cash.
 		g.duel_reward_pending=false
 		g.duel_reward_key=""

@@ -228,6 +228,10 @@ static func begin_duel_player(crowd: Crowd, station: int) -> bool:
 			return false
 		crowd.duel_pending=5.0
 	current.phase="player"
+	if not bool(current.get("shared",false)) and is_instance_valid(crowd.owner_game):
+		var g=crowd.owner_game
+		if is_instance_valid(g.courtyard_audio) and is_instance_valid(g.athlete):
+			g.courtyard_audio.sport_event("crowd_start",g.athlete.global_position)
 	return true
 
 static func submit_duel_player(crowd: Crowd, ex: int,kg: float,grip: int,reps: int,hold: float) -> bool:

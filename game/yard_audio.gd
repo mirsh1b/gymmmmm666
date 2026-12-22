@@ -2,6 +2,13 @@ extends Node3D
 # Original procedural foley. No external recordings, downloads or licences.
 # Finite PCM samples are made once per session; playback is spatial and
 # pitch-varied. Audio is cosmetic and never changes gameplay statistics.
+const Anchors=preload("res://audio/sport_anchors.gd")
+var landing_armed:=false
+var landing_db:=-12.0
+const Mixer=preload("res://audio/sport_mixer.gd")
+const Cues=preload("res://audio/sport_cues.gd")
+var take_deck:=preload("res://audio/variation_deck.gd").new()
+var sport:=preload("res://audio/sport_event_player.gd").new()
 const RATE = 32000
 const TAU_F = 6.28318530718
 var rng := RandomNumberGenerator.new()
@@ -40,11 +47,13 @@ static var rain_stream: AudioStreamWAV
 static var city_stream: AudioStreamWAV
 
 func _ready() -> void:
+	sport.setup(self)
 	rng.randomize()
 	if shared_samples.is_empty():
 		build_samples()
 	samples=shared_samples
 	ambience = AudioStreamPlayer.new()
+	ambience.bus=&"World"
 	ambience.stream = wind_stream
 	ambience.volume_db = -25.0
 	add_child(ambience)
@@ -64,6 +73,7 @@ func _ready() -> void:
 func loop_player(stream: AudioStreamWAV,db: float) -> AudioStreamPlayer:
 	var player:=AudioStreamPlayer.new()
 	player.stream=stream
+	player.bus=&"World"
 	player.volume_db=db
 	add_child(player)
 	player.play()
@@ -72,7 +82,7 @@ func loop_player(stream: AudioStreamWAV,db: float) -> AudioStreamPlayer:
 func build_samples() -> void:
 	for kind in ["step_rubber","step_concrete","grip","metal","landing","breath","bird","traffic","cloth","bar_creak","plate_clink","night_insects","step_asphalt","step_grass","step_wet","step_snow"]:
 		var variants: Array[AudioStreamWAV] = []
-		for i in range(3 if kind in ["step_rubber","step_concrete","metal","breath","bird","bar_creak","plate_clink","step_asphalt","step_grass","step_wet","step_snow"] else 1):
+		for i in range(3 if kind in ["grip","cloth","landing","step_rubber","step_concrete","metal","breath","bird","bar_creak","plate_clink","step_asphalt","step_grass","step_wet","step_snow"] else 1):
 			variants.append(make_sample(kind, i))
 		shared_samples[kind] = variants
 	wind_stream=make_sample("wind",0)
@@ -199,10 +209,10 @@ func make_sample(kind: String, variant: int) -> AudioStreamWAV:
 	return stream
 
 func play_at(kind: String, point: Vector3, volume: float = -12.0, pitch: float = 1.0, resident: bool=false) -> void:
-	if muted or not samples.has(kind):
+	if muted or (not samples.has(kind) and kind not in ["effort","crowd_start","crowd_finish"]):
 		return
 	# Ambient calls cannot consume the final four reserved foley voices.
-	var background: bool=kind in ["bird","traffic","night_insects"]
+	var background: bool=kind in ["bird","traffic","night_insects","crowd_start","crowd_finish"]
 	if background and point.distance_squared_to(listener)>55.0*55.0:return
 	var limit: int=8 if background else (emitters.size()-4 if resident else emitters.size())
 	var start: int=resident_voice_start if resident and emitters.size()>12 else 0
@@ -210,13 +220,33 @@ func play_at(kind: String, point: Vector3, volume: float = -12.0, pitch: float =
 		var player: AudioStreamPlayer3D=emitters[i]
 		if player.playing:
 			continue
-		var variants: Array = samples[kind]
-		player.stream = variants[rng.randi_range(0, variants.size() - 1)]
+		var variants:Array=samples[kind] if samples.has(kind) else Cues.samples(kind)
+		player.bus=Mixer.route(kind)
+		player.stream=variants[take_deck.next(kind,variants.size(),rng)]
 		player.global_position = point
 		player.volume_db = volume
 		player.pitch_scale = pitch * rng.randf_range(0.92, 1.08)
 		player.play()
 		return
+
+func arm_landing(db:float)->void:
+	landing_db=clampf(db,-24,-3)
+	landing_armed=true
+
+# Play at actual first low body/foot contact, not when the grip is lost.
+# At animation end the settled pose supplies a fallback for a missing rig.
+func ground_contact(actor,feet:bool,settled:bool)->void:
+	if not landing_armed or not is_instance_valid(actor):return
+	var p:=Anchors.landing(actor,feet)
+	if not p.is_finite() or (p.y>(0.12 if feet else 0.225) and not settled):return
+	landing_armed=false
+	play_at("landing",Vector3(p.x,0.055,p.z),landing_db)
+
+func sport_event(kind:String,world_point:Vector3,intensity:float=1.0)->void:
+	sport.event(self,kind,world_point,intensity)
+
+func rep_effort(point:Vector3,ex:int,progress:float,holding:bool,failed:bool,ratio:float,fatigue:float,reps:int=-1)->void:
+	sport.exert(self,point,ex,progress,holding,failed,ratio,fatigue,reps)
 
 func set_muted(value: bool) -> void:
 	muted = value
@@ -226,6 +256,7 @@ func set_muted(value: bool) -> void:
 		rain_bed.stream_paused=value
 		city_bed.stream_paused=value
 	if value:
+		if is_instance_valid(sport.notice):sport.notice.stop()
 		for player in emitters:
 			player.stop()
 

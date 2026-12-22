@@ -65,7 +65,7 @@ static func grip_slip(g: State) -> void:
 	if is_instance_valid(g.npc_crowd):
 		g.npc_crowd.player_event("fall",g.athlete.position)
 	if is_instance_valid(g.courtyard_audio):
-		g.courtyard_audio.play_at("landing", g.athlete.position + Vector3(0,0.2,0), -5.0)
+		g.courtyard_audio.arm_landing(-5.0)
 	g.fail("Хват разжался — сорвался с перекладины.")
 	g.finish_set()
 	g.slip_origin = State.Stations.center(g.station_id) if g.station_id >= 0 else g.athlete.position
@@ -285,6 +285,8 @@ static func commit_record_notice(g: State) -> void:
 	g.record_history.append([snappedf(g.total_training,0.1),g.exercise,g.mass,g.grip if g.exercise==0 else 0,snappedf(g.set_record_after,0.01)])
 	while g.record_history.size()>300:
 		g.record_history.pop_front()
+	if is_instance_valid(g.courtyard_audio) and is_instance_valid(g.athlete):
+		g.courtyard_audio.sport_event("record",g.athlete.global_position)
 	if not is_instance_valid(g.record_popup):
 		return
 	var units: String = "%.1f с" % g.set_record_after if hold else "%d повт." % roundi(g.set_record_after)
@@ -294,28 +296,9 @@ static func commit_record_notice(g: State) -> void:
 	g.record_popup_time=3.5
 	g.record_popup.modulate.a=0.0
 	g.record_popup.visible = not g.modal_ui_open()
-	if is_instance_valid(g.record_sound) and is_instance_valid(g.courtyard_audio) and not g.courtyard_audio.muted:
-		g.record_sound.play()
 
 static func make_record_chime(_g: State) -> AudioStreamWAV:
-	var rate: int = 22050
-	var frames: int = int(rate*0.52)
-	var pcm := PackedByteArray()
-	pcm.resize(frames*2)
-	for i in range(frames):
-		var time: float = float(i)/float(rate)
-		var value: float = 0.0
-		for note in range(3):
-			var age: float = time-float(note)*0.085
-			if age>=0.0:
-				var hz: float = float([523.25,659.25,783.99][note])
-				value+=sin(TAU*hz*age)*minf(1.0,age/0.009)*exp(-age*12.0)*0.18
-		pcm.encode_s16(i*2,roundi(clampf(value,-1.0,1.0)*32767.0))
-	var stream := AudioStreamWAV.new()
-	stream.format=AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate=rate
-	stream.data=pcm
-	return stream
+	return preload("res://audio/sport_cues.gd").samples("record")[0]
 
 static func finish_set(g: State) -> void:
 	if g.sport_meet.locked():g.sport_meet.finish(g.station_id,g.exercise,g.mass,g.grip,g.reps if g.active else 0)

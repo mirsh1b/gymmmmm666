@@ -50,6 +50,7 @@ func _ready() -> void:
 	build_hud()
 	npc_crowd = NPCCrowd.new()
 	add_child(npc_crowd)
+	courtyard_audio.sport.audience_node=npc_crowd
 	npc_crowd.setup(self)
 	if not npc_crowd.online:npc_crowd.request_population(saved_population)
 	if retired_league_save_pending:
@@ -352,7 +353,7 @@ func _physics_process(delta: float) -> void:
 		var prior_blend := mount_blend
 		mount_blend = minf(1.0, mount_blend + delta / EQUIPMENT_MOUNT_DURATION)
 		if prior_blend < 1.0 and mount_blend >= 1.0:
-			courtyard_audio.play_at("grip" if uses_grip() else "cloth", athlete.position + Vector3(0,1.1,0), -11.0)
+			courtyard_audio.play_at("grip" if uses_grip() else "cloth", YardAudio.Anchors.pair(athlete,"hands",Vector3.UP*1.1), -11.0)
 			if mass > 0.0:
 				courtyard_audio.play_at("plate_clink", athlete.position + Vector3(0,0.8,0), -14.0)
 		var blend := smoothstep(0.0, 1.0, mount_blend)
@@ -361,7 +362,7 @@ func _physics_process(delta: float) -> void:
 		athlete.position = mount_from.lerp(destination,approach)
 		yard.target = athlete.position + Vector3(0,1.10 if exercise==Balance.SQUAT else (0.95 if exercise in [1,6,14,15,16] else 1.65),0)
 		if mount_blend >= 1.0:
-			courtyard_audio.exert(delta, athlete.position + Vector3(0,1.55,0), effort and not failed, max_fatigue())
+			courtyard_audio.exert(delta,YardAudio.Anchors.joint(athlete,"head",Vector3.UP*1.55), effort and not failed, max_fatigue())
 			var gripping: bool=uses_grip() and not (exercise in [7,8] and trick_phase==1)
 			courtyard_audio.exercise_equipment(delta,athlete,exercise,mass,height,effort,gripping)
 			if effort and not active and not failed:
@@ -399,7 +400,7 @@ func _physics_process(delta: float) -> void:
 				if mounted and (reps > prior_reps or (reached_top and not prior_top)):
 					courtyard_audio.play_at("plate_clink" if mass > 0.0 or exercise == 6 else "cloth", athlete.position + Vector3(0,1.2,0), -16.0)
 				if mounted and ((transitioned and not prior_transition) or (prior_phase == 1 and trick_phase == 2)):
-					courtyard_audio.play_at("grip", athlete.position + Vector3(0,2.4,0), -9.0)
+					courtyard_audio.play_at("grip", YardAudio.Anchors.pair(athlete,"hands",Vector3.UP*2.4), -9.0)
 			elif failed:
 				height = move_toward(height, 0.0, delta * (3.4 if exercise == 6 else 1.4))
 		if set_plan.should_stop(self):
@@ -421,7 +422,9 @@ func _physics_process(delta: float) -> void:
 			var pose_ex := 0 if exercise in [7,8,9] else exercise
 			var pose_height := height * 0.40 if exercise in [7,8] else (0.0 if exercise == 9 else height)
 			athlete.set_muscle_power(explosive_power)
-			athlete.pose(pose_ex, pose_height, sway, form, mass, growth, grip, bench_failed, blend, delta,exercise,visual_strength_ratio())
+			var reserve:=visual_strength_ratio()
+			athlete.pose(pose_ex, pose_height, sway, form, mass, growth, grip, bench_failed, blend, delta,exercise,reserve)
+			courtyard_audio.rep_effort(YardAudio.Anchors.joint(athlete,"head",Vector3.UP*1.55),exercise,height,effort and active,failed,reserve,max_fatigue(),reps)
 	hud_timer += delta
 	var transfer_active := mounted and active and Balance.has_transfer(exercise) and is_instance_valid(readiness_timing)
 	if hud_timer >= 0.1 or (transfer_active and failed and readiness_title.visible):

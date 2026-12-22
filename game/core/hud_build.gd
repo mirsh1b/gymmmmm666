@@ -445,10 +445,8 @@ static func build_hud(g: State) -> void:
 	g.record_popup_text=g.label(notice,"",18)
 	g.record_popup_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	g.record_popup.hide()
-	g.record_sound=AudioStreamPlayer.new()
-	g.record_sound.stream=g.make_record_chime()
-	g.record_sound.volume_db=-15.0
-	g.add_child(g.record_sound)
+	# Backward-compatible handle for the existing HUD; never double the fanfare.
+	if is_instance_valid(g.courtyard_audio):g.record_sound=g.courtyard_audio.sport.notice
 	g.record_book = State.RecordBook.new()
 	root.add_child(g.record_book)
 	if is_instance_valid(g.online_connection):

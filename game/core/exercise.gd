@@ -377,7 +377,7 @@ static func die(g: State, reason: String) -> void:
 	if is_instance_valid(g.npc_crowd):
 		g.npc_crowd.player_event("fall",g.athlete.position)
 	if is_instance_valid(g.courtyard_audio):
-		g.courtyard_audio.play_at("landing", g.athlete.position + Vector3(0,0.1,0), -3.0)
+		g.courtyard_audio.arm_landing(-3.0)
 	g.death_origin = g.athlete.position
 	g.death_time = 2.2
 	g.deaths += 1
@@ -399,6 +399,7 @@ static func death_step(g: State, dt: float) -> void:
 	g.athlete.physical_fall_pose(fall,g.growth,dt)
 	g.athlete.position = g.death_origin+Vector3(0,0,0.90*smoothstep(0.0,1.0,fall)).rotated(Vector3.UP,g.athlete.rotation.y)
 	g.athlete.position.y = lerpf(maxf(0.0,g.death_origin.y),0.0,smoothstep(0.0,0.65,fall))
+	if is_instance_valid(g.courtyard_audio):g.courtyard_audio.ground_contact(g.athlete,false,fall>=0.999)
 	g.yard.target = g.athlete.position + Vector3(0,0.8,0)
 	if g.death_time <= 0.0:
 		g.athlete.rotation = Vector3.ZERO
@@ -417,6 +418,7 @@ static func slip_step(g: State, dt: float) -> void:
 	g.athlete.rotation = Vector3.ZERO
 	g.athlete.position = g.slip_origin + Vector3(0, 0, p * 0.72)
 	g.athlete.slip_pose(p,g.growth)
+	if is_instance_valid(g.courtyard_audio):g.courtyard_audio.ground_contact(g.athlete,true,p>=0.999)
 	g.yard.target = g.athlete.position + Vector3(0, 1.2, 0)
 	g.message = g.toast
 	g.refresh_hud()
