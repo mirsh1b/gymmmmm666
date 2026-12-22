@@ -11,6 +11,10 @@
 | Личная карьера, соревнования, награды | `sport_meet_controller.gd`, `sport_meet.gd` | `tools/meet_career_test.gd`, `tools/competition_wallet_test.gd` |
 | Темп, усилие и длительность подхода | `core/set_plan.gd`, `core/set_plan_panel.gd` | `tools/set_plan_controls_test.gd`, `tools/set_plan_scene_test.gd` |
 | Утомление и честная доза для восьми мышечных групп | `training_dose.gd`, `anatomical_physique.gd` | `tools/muscle_development_test.gd`, `tools/regional_training_test.gd` |
+| Шаг, бег, прыжок и приземление | `locomotion/player_controller.gd`, `locomotion/ground_motion.gd` | `tools/terrain_play_test.gd`, `tools/terrain_locomotion_test.gd` |
+| Уклон пандуса, высота ступеней и матов | `locomotion/footing.gd`, `workout_park.gd` | `tools/terrain_locomotion_test.gd` |
+| Повторная визуальная приёмка разворота и опоры стоп | `locomotion/turn_support.gd`, `tools/locomotion_review/capture.gd` | `tools/locomotion_review/metrics.py` по `motion.csv`; снимки/клипы Forward+ в workflow «Locomotion visual acceptance» |
+| Осмотр телосложения (F2), отдельно от движения | `core/physique_inspection.gd` | `tools/body_composition_test.gd` |
 | Дневник: навигация, фильтры, пять страниц | `record_book.gd` | `tools/journal_test.gd` |
 | Дневник: как считаются рекорды, история и рейтинг | `journal/record_data.gd` | `tools/journal_test.gd` |
 | Дневник: адаптивное окно, таблицы и график | `journal/record_layout.gd` | `tools/journal_test.gd`, `tools/desktop_navigation_test.gd` |
