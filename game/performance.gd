@@ -1,6 +1,7 @@
 extends RefCounted
 # Game balance model, not clinical or biomechanical measurements.
 # All movement velocities are in normalized exercise range per second.
+const Rep = preload("res://repetition_biomechanics.gd")
 const BASE_GRIP = 78.0
 const BASE_GRIP_ENDURANCE = 32.0
 const BASE_POWER = 32.0
@@ -59,7 +60,8 @@ static func concentric_speed(ratio: float, power: float, tired: float, position:
 	var reserve := maxf(ratio - 0.90, 0.0)
 	var base := 0.19 + 1.65 * pow(reserve, 0.85)
 	var sticking := exp(-pow((position - 0.50) / 0.21, 2.0)) * clampf((1.60 - ratio) / 0.70, 0.0, 1.0)
-	return clampf(base * power_factor(power, tired) * (1.0 - 0.38 * sticking) / (1.0 + maxf(extra_load, 0.0)), 0.10, 2.55)
+	var speed:=clampf(base * power_factor(power, tired) * (1.0 - 0.38 * sticking) / (1.0 + maxf(extra_load, 0.0)), 0.10, 2.55)
+	return speed*Rep.load_speed(clampf(tired/100.0,0.0,1.0),position,ratio)
 
 static func acceleration(power: float, tired: float) -> float:
 	return 5.2 * power_factor(power, tired)

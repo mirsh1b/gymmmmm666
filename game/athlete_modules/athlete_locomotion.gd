@@ -150,6 +150,7 @@ func set_muscle_power(value: Variant) -> void:
 
 func set_gait_fatigue(normalized: float) -> void:
 	gait_fatigue_target=clampf(normalized,0.0,1.0) if is_finite(normalized) else 0.0
+	exercise_motion.fatigue_hint=gait_fatigue_target
 
 func set_gait_intent(turn: float) -> void:
 	gait_intent_turn=clampf(turn,-PI,PI) if is_finite(turn) else 0.0

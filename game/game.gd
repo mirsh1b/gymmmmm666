@@ -10,6 +10,9 @@ const ExerciseMotion = preload("res://core/exercise.gd")
 const HudBuild = preload("res://core/hud_build.gd")
 const HudStatus = preload("res://core/hud_status.gd")
 const Menus = preload("res://core/menus.gd")
+const Repetition = preload("res://repetition_biomechanics.gd")
+const RepetitionStep = preload("res://core/repetition_step.gd")
+var rep_cycle := Repetition.new()
 const Wardrobe = preload("res://core/wardrobe.gd")
 
 func competition_scope() -> String: return Residents.competition_scope(self)
@@ -412,6 +415,7 @@ func _physics_process(delta: float) -> void:
 			var pose_ex := 0 if exercise in [7,8,9] else exercise
 			var pose_height := height * 0.40 if exercise in [7,8] else (0.0 if exercise == 9 else height)
 			athlete.set_muscle_power(explosive_power)
+			athlete.exercise_motion.authority_phase = rep_cycle.phase if rep_cycle.exercise_id == exercise else -1
 			athlete.pose(pose_ex, pose_height, sway, form, mass, growth, grip, bench_failed, blend, delta,exercise,visual_strength_ratio())
 	hud_timer += delta
 	var transfer_active := mounted and active and Balance.has_transfer(exercise) and is_instance_valid(readiness_timing)
@@ -426,8 +430,8 @@ func _physics_process(delta: float) -> void:
 func muscle_up_window() -> Vector2: return ExerciseMotion.muscle_up_window(self)
 func muscle_up_min_speed() -> float: return ExerciseMotion.muscle_up_min_speed(self)
 func transfer_blocker(effort: bool) -> String: return ExerciseMotion.transfer_blocker(self, effort)
-func squat_step(dt: float,effort: bool,tap: bool) -> void: ExerciseMotion.squat_step(self, dt, effort, tap)
-func dynamic_step(dt: float, effort: bool, tap: bool) -> void: ExerciseMotion.dynamic_step(self, dt, effort, tap)
+func squat_step(dt: float,effort: bool,tap: bool) -> void: RepetitionStep.advance(self, rep_cycle, dt, effort, tap, true)
+func dynamic_step(dt: float, effort: bool, tap: bool) -> void: RepetitionStep.advance(self, rep_cycle, dt, effort, tap, false)
 func static_step(dt: float, effort: bool, tap: bool) -> void: ExerciseMotion.static_step(self, dt, effort, tap)
 func fail(reason: String) -> void: ExerciseMotion.fail(self, reason)
 func record_key() -> String: return TrainingProgress.record_key(self)
@@ -440,7 +444,9 @@ func capture_progress(force: bool = false) -> void: TrainingProgress.capture_pro
 func commit_record_notice() -> void: TrainingProgress.commit_record_notice(self)
 func make_record_chime() -> AudioStreamWAV: return TrainingProgress.make_record_chime(self)
 func finish_set() -> void: TrainingProgress.finish_set(self)
-func reset_set() -> void: TrainingProgress.reset_set(self)
+func reset_set() -> void:
+	rep_cycle.reset()
+	TrainingProgress.reset_set(self)
 func rest() -> void: TrainingProgress.rest(self)
 func can_buy_recovery(kind: String = "massage") -> bool: return TrainingProgress.can_buy_recovery(self, kind)
 func buy_recovery(kind: String = "massage") -> void: TrainingProgress.buy_recovery(self, kind)
