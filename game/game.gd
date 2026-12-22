@@ -223,7 +223,7 @@ func _physics_process(delta: float) -> void:
 		net_walk_speed=0.0
 		return
 	if watch_id<0:
-		yard.set_camera_context(mounted, exercise)
+		yard.set_camera_context(mounted, exercise, athlete.rotation.y)
 	control_cooldown = maxf(0.0, control_cooldown - delta)
 	decay_training_dose(delta)
 	if death_time > 0.0:

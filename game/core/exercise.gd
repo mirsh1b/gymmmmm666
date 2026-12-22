@@ -374,6 +374,8 @@ static func trick_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 		g.message = "СЕЙЧАС! Shift — захват."
 
 static func die(g: State, reason: String) -> void:
+	if is_instance_valid(g.yard):
+		g.yard.camera_impact(0.80)
 	if is_instance_valid(g.npc_crowd):
 		g.npc_crowd.player_event("fall",g.athlete.position)
 	if is_instance_valid(g.courtyard_audio):

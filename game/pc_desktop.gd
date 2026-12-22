@@ -8,9 +8,10 @@ const FIXED_RESOLUTION=Vector2i(1920,1080)
 const RESOLUTIONS=[FIXED_RESOLUTION,Vector2i(1280,960)]
 const UI_SCALE=0.85
 const SENSITIVITY=[0.45,0.70,1.0,1.35,1.8,2.4]
+const ORBIT_DISTANCES=[2.5,3.3,4.2,5.3,6.3,7.0]
 const FOV=[48.0,52.0,60.0,68.0,76.0]
 const HUD_TEXT=[1.15,1.0,1.30]
-const DEFAULTS={"window":1,"vsync":0,"fps":0,"resolution":0,"sensitivity":2,"fov":1,"invert":0,"volume":100,"hud_text":0}
+const DEFAULTS={"window":1,"vsync":0,"fps":0,"resolution":0,"sensitivity":2,"orbit_distance":2,"camera_shake":0,"fov":1,"invert":0,"volume":100,"hud_text":0}
 static func native_display() -> bool:
 	return not OS.has_feature("web") and DisplayServer.get_name()!="headless"
 
@@ -37,6 +38,7 @@ static func clean(raw: Dictionary) -> Dictionary:
 			"fps": upper=FPS.size()-1
 			"resolution": upper=RESOLUTIONS.size()-1
 			"sensitivity": upper=SENSITIVITY.size()-1
+			"orbit_distance": upper=ORBIT_DISTANCES.size()-1
 			"fov": upper=FOV.size()-1
 			"volume": upper=100
 			"hud_text": upper=HUD_TEXT.size()-1

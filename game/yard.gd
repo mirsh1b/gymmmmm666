@@ -1,10 +1,8 @@
-extends Node3D
+extends "res://third_person_camera.gd"
 const VisualWeather = preload("res://visual_weather.gd")
 const DesktopLandscape = preload("res://desktop_landscape.gd")
 var desktop_landscape: DesktopLandscape
 var weather: VisualWeather
-const WorkoutPark = preload("res://workout_park.gd")
-var park: WorkoutPark
 const Stations = preload("res://station_layout.gd")
 var rack_bars: Array[Node3D] = []
 var specialty:=preload("res://campus_apparatus.gd").new()
@@ -23,33 +21,9 @@ var local_lamp_material: StandardMaterial3D
 var last_local_lamp_energy: float=-1.0
 var local_lamp_points: Array[Vector3] = []
 
-var camera: Camera3D
-var yaw := 0.62
-var target := Vector3(0, 1.65, 0)
-var focus := Vector3(0, 1.65, 0)
 var rack_bar: Node3D
-var zoom := 4.2
 var scale_position := Vector3(4.5, 0, 3.0)
 var locker_position := Vector3(-5.4,0,4.45)
-var locker_view: bool = false
-# Auto follows exercise context; orbit and side are user-selectable.
-var camera_mode := 0
-var pitch := 0.30
-var rendered_yaw := 0.62
-var rendered_pitch := 0.30
-var rendered_zoom := 4.2
-var camera_exercise := -1
-var camera_mounted := false
-var manual_until := 0.0
-var camera_time := 0.0
-var previous_locker := false
-# A private sparring director owns the same camera while the fight is active.
-var combat_camera_active := false
-var camera_input_blocked: bool=false
-var camera_clearance: float=-1.0
-var mouse_sensitivity: float=1.0
-var camera_fov: float=52.0
-var invert_vertical: bool=false
 
 func material(color: Color,metal: float=0.0,rough: float=0.88) -> StandardMaterial3D:
 	var key: String="%s:%.2f:%.2f" % [color.to_html(),metal,rough]
@@ -276,87 +250,6 @@ func sync_time_visuals() -> void:
 		if energy!=last_local_lamp_energy:
 			local_lamp_material.emission_energy_multiplier=energy
 			last_local_lamp_energy=energy
-
-func set_camera_context(mounted: bool, ex: int) -> void:
-	if camera_mounted != mounted or camera_exercise != ex:
-		camera_mounted = mounted
-		camera_exercise = ex
-		manual_until = camera_time
-
-func cycle_camera() -> String:
-	camera_mode = (camera_mode + 1) % 3
-	manual_until = camera_time
-	return ["Авто", "Свободная", "Сбоку"][camera_mode]
-
-func reset_camera() -> void:
-	yaw = 0.62
-	pitch = 0.30
-	zoom = 4.2
-	manual_until = camera_time
-
-func _update_camera(blend: float) -> void:
-	var desired_yaw := yaw
-	var desired_pitch := pitch
-	var desired_zoom := zoom
-	var desired_fov := camera_fov
-	if locker_view:
-		desired_pitch = 0.08
-		desired_fov = 46.0
-	elif camera_mode == 2 or (camera_mode == 0 and camera_mounted and camera_time >= manual_until):
-		# Side/three-quarter views expose full range of motion and the bar.
-		desired_yaw = PI*0.5 if camera_mode==2 else (2.45 if camera_exercise==22 else (1.25 if camera_exercise in [1,3,4,6,10,11,12,13,14,15,16] else 0.93))
-		desired_pitch = 0.13 if camera_exercise in [1,6,14,15,16,22] else 0.20
-		desired_zoom = zoom
-		desired_fov = clampf(camera_fov-3.0,46.0,72.0)
-	var snap := locker_view != previous_locker
-	previous_locker = locker_view
-	var factor := 1.0 if snap else blend
-	focus = focus.lerp(target, factor)
-	rendered_yaw = lerp_angle(rendered_yaw, desired_yaw, factor)
-	rendered_pitch = lerpf(rendered_pitch, desired_pitch, factor)
-	rendered_zoom = lerpf(rendered_zoom, desired_zoom, factor)
-	camera.fov = lerpf(camera.fov, desired_fov, factor)
-	var offset := Vector3(sin(rendered_yaw) * cos(rendered_pitch), sin(rendered_pitch), cos(rendered_yaw) * cos(rendered_pitch)) * rendered_zoom
-	var eye := focus + offset
-	if not locker_view:
-		eye.y = maxf(0.23, eye.y)
-		if is_instance_valid(park):
-			var allowed: float=park.camera_distance(focus,eye)
-			# Contract immediately to prevent clipping; return smoothly so
-			# crossing a doorway never causes an abrupt zoom-out.
-			if camera_clearance<0.0 or snap:
-				camera_clearance=allowed
-			elif allowed<camera_clearance:
-				camera_clearance=allowed
-			else:
-				camera_clearance=lerpf(camera_clearance,allowed,clampf(factor*0.70,0.0,1.0))
-			var ray: Vector3=eye-focus
-			var ray_length: float=ray.length()
-			if ray_length>0.0001:
-				eye=focus+ray.normalized()*minf(ray_length,camera_clearance)
-	else:
-		camera_clearance=-1.0
-	camera.position = eye
-	camera.look_at(focus, Vector3.UP)
-
-func _unhandled_input(event: InputEvent) -> void:
-	if combat_camera_active or camera_input_blocked:
-		return
-	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
-		if camera_mode == 2 and not locker_view:
-			return
-		if not locker_view and camera_mode == 0 and camera_time >= manual_until:
-			yaw = rendered_yaw
-			pitch = rendered_pitch
-		yaw = wrapf(yaw - event.screen_relative.x * 0.006 * mouse_sensitivity, -PI, PI)
-		# Mouse up looks up: lowering the orbit eye raises the view direction.
-		pitch = clampf(pitch + event.screen_relative.y * 0.005 * mouse_sensitivity * (-1.0 if invert_vertical else 1.0), -0.10, 0.85)
-		manual_until = camera_time + 8.0
-	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			zoom = maxf(0.55 if locker_view else 2.5, zoom - (0.10 if locker_view else 0.35))
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			zoom = minf(3.8 if locker_view else 7.0, zoom + (0.10 if locker_view else 0.35))
 
 func build_squat_rack(p: Vector3,index: int) -> void:
 	var steel:=Color("#343e46")

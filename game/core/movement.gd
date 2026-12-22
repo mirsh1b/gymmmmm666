@@ -432,7 +432,7 @@ static func walk_step(g: State, dt: float) -> void:
 	var target_direction: Vector3=g.walk_motion_direction
 	if local.length_squared()>0.0001:
 		g.resting=false
-		var move_intent: Dictionary=State.LocomotionSteering.intent(local,g.yard.rendered_yaw,g.athlete.rotation.y)
+		var move_intent: Dictionary=State.LocomotionSteering.intent(local,g.yard.camera_control_yaw(),g.athlete.rotation.y)
 		var rotate_to_direction: bool=bool(move_intent.rotate)
 		var sprinting: bool=Input.is_physical_key_pressed(KEY_SHIFT)
 		var desired: float=State.Athlete.RUN_SPEED if sprinting else State.Athlete.WALK_SPEED

@@ -47,7 +47,7 @@ func _run() -> void:
 		check(Invite.parse_link(link).is_empty(),"Reject unsafe or malformed invitation")
 	var panel:=SettingsPanel.new()
 	root.add_child(panel)
-	check(panel.fields.size()==8 and panel.fields.has("hud_text") and panel.fields.has("resolution"),"Window resolution and HUD text scale are selectable")
+	check(panel.fields.size()==10 and panel.fields.has_all(["hud_text","resolution","orbit_distance","camera_shake"]),"Window resolution and HUD text scale are selectable")
 	var choice: OptionButton=panel.fields.resolution
 	check(choice.item_count==2 and PC.RESOLUTIONS.size()==2,"All window presets exposed")
 	panel.values.window=1
