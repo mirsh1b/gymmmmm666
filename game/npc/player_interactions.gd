@@ -242,6 +242,7 @@ static func event_for(crowd: Crowd, role: String,kind: String,point: Vector3,id:
 		if str(a.phase)=="rest":
 			a.timer=maxf(float(a.timer),float(a.life.look_left))
 		a.life.look_role=role
+	if kind=="record":Crowd.ResidentEvents.witness(crowd,nearest,role,ex,kg,grip,value)
 	crowd.say(nearest,Crowd.Social.apply_event(crowd.profiles[nearest],role,kind,ex,kg,grip,value))
 
 static func player_event(crowd: Crowd, kind: String,point: Vector3,id: int=-1,ex: int=0,kg: float=0.0,grip: int=0,value: float=0.0) -> void:
