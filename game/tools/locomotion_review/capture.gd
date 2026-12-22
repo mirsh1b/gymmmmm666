@@ -16,6 +16,8 @@ var captured := 0
 var route := ""
 var camera_side := Vector3(3.1,0.28,1.8)
 var frames := 0
+var director:=preload("res://tools/locomotion_review/framing.gd").new()
+var focus_y:=1.00
 
 func _initialize()->void: call_deferred("record")
 
@@ -41,12 +43,16 @@ func record()->void:
 	eye=Camera3D.new();eye.fov=38.0;root.add_child(eye);eye.make_current()
 	# Never modify actor population, skin quality or project renderer to pass.
 	print("Review: ",RenderingServer.get_current_rendering_method()," · ",RenderingServer.get_video_adapter_name()," · crowd=",g.npc_crowd.actors.size())
+	if not trace_only:director.survey(g.yard,g.npc_crowd.actors)
 	await shoot_flat();await shoot_turn();await shoot_stairs();await shoot_bar();await shoot_ramp()
 	trace.close();print("Locomotion photography done: ",captured," non-synthetic Forward+ frames; trace ticks=",frames,", capture errors=",empty_frames)
 	g.free();eye.free();quit(1 if empty_frames else 0)
 
 func start(shot:String,pos:Vector3,yaw:float,offset:Vector3)->void:
-	route=shot;camera_side=offset;DirAccess.make_dir_recursive_absolute(out.path_join(route))
+	route=shot
+	focus_y=1.58 if shot=="04_bar" else (1.32 if shot=="03_steps_jump" else (0.90 if shot=="05_ramp" else 1.00))
+	camera_side=offset if trace_only else director.choose(shot,pos,offset,focus_y)
+	DirAccess.make_dir_recursive_absolute(out.path_join(route))
 	g.mounted=false;g.dismounting=false;g.athlete.ground_motion.reset();g.athlete.reset_gait_contacts()
 	g.athlete.position=pos;g.athlete.position.y=g.yard.park.footing.height_at(pos)
 	g.athlete.rotation=Vector3(0,yaw,0);g.walk_motion_direction=Vector3.FORWARD.rotated(Vector3.UP,yaw)
@@ -80,10 +86,10 @@ func sample(k:int)->void:
 	var values:=PackedStringArray();for v in row:values.append(str(v))
 	trace.store_csv_line(values)
 	if k%4!=0 or trace_only:return
-	var focus:Vector3=a.position+Vector3.UP*(1.17 if route=="04_bar" else 0.96)
-	# Keep ground art visibly measurable; no vertical-follow compensation on
-	# jumps/steps, nor a camera following the actor's idle bob.
-	if route!="04_bar":focus.y=0.78 if route=="05_ramp" else 0.98
+	# Fixed vertical reference on jumps and bars; only the incline shot
+	# follows the grade. Bare soles, head and the bar must stay in the frame.
+	var focus:=Vector3(a.position.x,focus_y,a.position.z)
+	if route=="05_ramp":focus.y+=g.yard.park.footing.height_at(a.position)
 	eye.position=focus+camera_side;eye.look_at(focus);eye.make_current()
 	await process_frame;await RenderingServer.frame_post_draw
 	var img:=root.get_texture().get_image()
@@ -105,13 +111,13 @@ func shoot_turn()->void:
 		await tick(k,axis if k<155 else Vector2.ZERO)
 
 func shoot_stairs()->void:
-	start("03_steps_jump",Vector3(24.2,0,23.05),PI,Vector3(2.80,0.24,-1.30))
+	start("03_steps_jump",Vector3(24.2,0,23.05),PI,Vector3(-4.45,0.58,1.04))
 	for k in 189:
 		await tick(k,Vector2.UP if k<140 else Vector2.ZERO,false,false,false,k==64)
 
 func shoot_bar()->void:
 	var center:=Layout.center(0)
-	start("04_bar",center+Vector3(0,0,0.60),1.2,Vector3(2.65,0.75,2.50))
+	start("04_bar",center+Vector3(0,0,0.60),1.2,Vector3(3.30,1.16,4.35))
 	g.station_id=0;g.station=0;g.exercise=0;g.mount_here()
 	for k in 144:
 		if k<40:g._physics_process(DT)
@@ -124,6 +130,6 @@ func shoot_bar()->void:
 		await sample(k)
 
 func shoot_ramp()->void:
-	start("05_ramp",Vector3(20.35,0,24.64),-PI/2,Vector3(0.75,0.22,-2.62))
+	start("05_ramp",Vector3(20.35,0,24.64),-PI/2,Vector3(-0.74,0.38,3.04))
 	for k in 146:
 		await tick(k,Vector2.UP if k<114 else Vector2.ZERO,k<55)
