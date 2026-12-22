@@ -42,8 +42,13 @@ static func parts(p:Vector3,thigh:float,shin:float,pelvis:float)->Array:
 		# Separate anterior and posterior bellies. The adductor supports
 		# both groups and does not become an extra unearned training stat.
 		var wrap:=dir*mirror*thigh*belly*(1.0-0.21*medial)
-		quads=wrap*(0.035*quad_front+0.035*vastus_lat+0.021*teardrop+0.008*adduct)
-		hamstrings=wrap*(0.029*ham_outer+0.022*ham_inner+0.008*adduct)
+		# Layer the directional heads on a continuous cross section. A
+		# lateral thigh must widen under training even when it faces neither
+		# a forward quad bell nor a narrowly posterior hamstring bell.
+		var share:=clampf(0.52+0.31*ant+0.095*lateral-0.065*medial,0.17,0.88)
+		var column:=0.058*(0.70+0.30*bell(t,0.38,0.42))
+		quads=wrap*(column*share+0.025*quad_front+0.028*vastus_lat+0.017*teardrop+0.013*adduct)
+		hamstrings=wrap*(column*(1.0-share)+0.029*ham_outer+0.028*ham_inner+0.012*adduct)
 		base+=dir*mirror*thigh*belly*(0.0040*quad_front+0.004*ham_outer+0.003*adduct)
 	if shin>0.0001:
 		var f:=frame(q,KNEE,ANKLE);var t:float=f[0];var dir:Vector3=f[1];var ant:float=f[2]
@@ -55,13 +60,16 @@ static func parts(p:Vector3,thigh:float,shin:float,pelvis:float)->Array:
 		var soleus:=bell(t,0.56,0.24)*(0.52*rear+0.34*lat+0.22*med)
 		var tibial:=bell(t,0.44,0.27)*front*(0.25+0.75*lat)
 		var long_taper:=band(t,0.02,0.14,0.70,0.92)
-		var muscle:=0.021*gast_lat+0.023*gast_med+0.022*rear_belly+0.012*soleus+0.005*tibial
+		# Gastrocnemius heads sit high and behind; the soleus keeps a broad
+		# lower calf that runs into a thin, unchanged Achilles and ankle.
+		var side_sweep:=bell(t,0.37,0.28)*(0.94*lat+0.82*med)
+		var muscle:=0.028*gast_lat+0.033*gast_med+0.032*rear_belly+0.025*soleus+0.006*tibial+0.026*side_sweep
 		calves=dir*mirror*shin*long_taper*muscle
 		base+=dir*mirror*shin*long_taper*(0.003*rear_belly+0.002*soleus)
-	var glute_gate:=smoothstep(-0.027,0.033,p.z)*band(y,0.805,0.899,0.960,1.025)*pelvis
+	var glute_gate:=maxf(smoothstep(-0.027,0.033,p.z),0.60*smoothstep(0.07,0.165,x))*band(y,0.805,0.899,0.960,1.025)*pelvis
 	if glute_gate>0.0:
 		var seat:=bell(x,0.092,0.072)*glute_gate
-		glutes=Vector3(signf(p.x)*0.008*seat,0.002*seat,0.039*seat)
+		glutes=Vector3(signf(p.x)*(0.014*seat+0.022*smoothstep(0.066,0.16,x)*glute_gate),0.002*seat,0.048*seat*smoothstep(-0.010,0.064,p.z))
 		base+=Vector3(0,0,0.003*seat)
 	var blend:=clampf(lower_owner+glute_gate,0,1)*smoothstep(0.064,0.116,y)*(1.0-smoothstep(0.955,1.025,y))
 	if blend<0.0001:return []
