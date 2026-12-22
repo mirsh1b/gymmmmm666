@@ -286,6 +286,13 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		if projected_pole.length_squared()<0.0004:
 			knee_pole = -back+x*0.12
 		# Legs always honor their current anatomical pole (including sprint).
+		if exercise==1 and gait.has("mat_transfer"):
+			# During a kneel, the keyframed joint can cross the hip-to-ankle
+			# axis even though the anatomical knee never switches bend planes.
+			# Keep it facing forward/outward until both hands have taken load;
+			# then toward the mat as the leg becomes nearly straight.
+			var fold:=smoothstep(.48,.88,float(gait.mat_transfer))
+			knee_pole=Vector3.FORWARD*lerpf(1.0,.10,fold)+Vector3.DOWN*lerpf(.10,1.0,fold)+pelvis_right*side*.32
 		var previous_knee_bend: Vector3 = Vector3.ZERO
 		var social_legs: bool=exercise==-1 and bool(gait.get("social_legs",false))
 		if social_legs:
@@ -294,6 +301,8 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			knee_pole=-pelvis_back+pelvis_right*side*0.16
 			previous_knee_bend=Vector3.ZERO
 		var leg: PackedVector3Array = solve_limb(thigh,ankle,knee_pole,bone_length(offset+3),bone_length(offset+4),previous_knee_bend,dt)
+		if exercise==1 and gait.has("mat_knee_height"):
+			leg[0]=preload("res://athlete_modules/floor_pushup.gd").supported_knee(thigh,leg[0],leg[1],float(gait.mat_knee_height),side)
 		# Horizontal thighs and shins need a lateral frame; the old back
 		# reference becomes parallel to the limb and can flip its roll.
 		# Preserve the bench-specific turning mount and planted shoe frame.
