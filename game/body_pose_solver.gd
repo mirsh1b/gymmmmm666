@@ -4,6 +4,8 @@ extends "res://athlete_modules/body_pose_ik.gd"
 static func enabled() -> bool:
 	return OS.get_cmdline_user_args().has("--experimental-workers") and not OS.has_feature("web") and DisplayServer.get_name()!="headless" and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-pose")
 
+const ElbowSkin=preload("res://athlete_modules/elbow_skin_frame.gd")
+
 func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, exercise: int, grip: int, contact: float, foot_pitch: Array, twist: float, gait: Dictionary) -> void:
 	positions.resize(rest_a.size())
 	rotations.resize(rest_a.size())
@@ -265,6 +267,11 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 				var wanted: Vector3 = (palms[i]-fore_axis*palms[i].dot(fore_axis)).normalized()
 				var roll_angle: float = 0.40*fore_axis.dot(ref_palm.cross(wanted))*roll_weight
 				rotations[offset+1]=Quaternion(fore_axis,roll_angle)*rotation
+		# Overhead fixed-bar hang/turnover. The hanging rings reuse this IK
+		# exercise ID but mark their real apparatus via gait.tool_kind. Their radial
+		# hand paths; changing their transported frames introduces roll jumps.
+		if not gait.has("tool_kind") and (exercise==0 or exercise in Physique.Balance.MUSCLE_UPS):
+			ElbowSkin.align(rotations,rest_frames,offset,upper_axis,fore_axis_flex)
 		var hand_t: Transform3D = drive_hand(offset+2,i,arm[1],directions[i],palms[i])
 		var relaxed_curl: float = float(gait["curl"]) if use_gait_arms else 0.14
 		if (stable_stride or returning) and gait.has("hand_curls"):
