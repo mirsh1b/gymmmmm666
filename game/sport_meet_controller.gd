@@ -54,6 +54,15 @@ func stop_heat(id:int)->void:
 	if is_instance_valid(c) and c.authority and c.has_method("end_meet_heat"):c.end_meet_heat(id)
 func announce(msg:String)->void:
 	game.toast=msg;game.toast_time=5.0
+func sound_finish(result:Dictionary,station:int)->void:
+	if not result.get("completed",false) or not is_instance_valid(game.courtyard_audio):return
+	var winning:=false
+	for row in result.get("standings",[]):
+		if bool(row.get("player",false)):
+			winning=int(result.get("place",0))==1 and float(row.get("score",0.0))>0
+			break
+	game.courtyard_audio.sport_event("victory" if winning else "crowd_finish",Layout.center(station) if station>=0 else Venue.EVENT_BOARD)
+
 func tick(dt:float)->void:
 	if not is_instance_valid(game.npc_crowd):return
 	var c:Node=game.npc_crowd
@@ -73,23 +82,27 @@ func tick(dt:float)->void:
 		meet=Meet.new();game.economy.set_meet_scope("solo")
 		meet.clock=float(game.economy.last_competition_id)*Meet.CYCLE
 	var old_id:=meet.id();var prev:=meet.local_time()
+	var was_final:=meet.finalized;var old_station:=meet.station
 	if meet.registered>=0 and not meet.finalized and c.has_method("meet_scores"):
 		meet.observe(c.meet_scores(old_id))
 		relay_retry-=dt
 		if meet.field.is_empty() and relay_retry<=0:
 			relay_retry=2.0;start_heat()
 		if meet.settle(game.economy,game.nickname):
+			sound_finish(meet.last,old_station);was_final=true
 			stop_heat(old_id);dirty=true;announce("Соревнования: место %d · приз %d ₽. Таблица у стойки."%[int(meet.last.place),int(meet.last.paid)])
 	# A live clean movement counts at the horn, without free repetitions for an unfinished phase.
 	if meet.registered>=0 and meet.entered and not meet.submitted and meet.local_time()+dt>=Meet.CYCLE and game.mounted and game.active:
 		meet.record_set(game.station_id,game.exercise,game.mass,game.grip,game.reps)
 	if meet.advance(dt,game.economy,game.nickname):
+		if not was_final and int(meet.last.get("id",-1))==old_id:sound_finish(meet.last,old_station)
 		stop_heat(old_id);dirty=true;announce("Открыта регистрация: %s. Стойка соревнований у восточной аллеи."%("зал" if meet.is_gym() else "воркаут"))
 	elif prev<Meet.REGISTRATION and meet.local_time()>=Meet.REGISTRATION and meet.registered>=0:
 		announce("Твой старт! %s · один чистый подход."%str(data().station_name))
 	if dirty and game.save_game():dirty=false
 func mount_if_entered(sid:int)->bool:
 	if meet.field.is_empty() or not meet.start_attempt(sid):return false
+	if is_instance_valid(game.courtyard_audio):game.courtyard_audio.sport_event("crowd_start",Layout.center(sid))
 	game.exercise=meet.ex();game.mass=meet.kg();game.grip=0
 	if meet.is_gym():
 		game.bench_weight=game.mass;game.bench_stack=preload("res://plate_load.gd").for_weight(game.mass)

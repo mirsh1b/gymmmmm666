@@ -1,6 +1,7 @@
 extends Node
 # The desktop options use the same local ConfigFile as graphics. The
 # main menu and the in-game panel share this implementation.
+const SportMixer=preload("res://audio/sport_mixer.gd")
 const SETTINGS="user://visual_settings.cfg"
 const FPS=[0,60,120,144,165,240]
 const FIXED_RESOLUTION=Vector2i(1920,1080)
@@ -10,7 +11,7 @@ const UI_SCALE=0.85
 const SENSITIVITY=[0.45,0.70,1.0,1.35,1.8,2.4]
 const FOV=[48.0,52.0,60.0,68.0,76.0]
 const HUD_TEXT=[1.15,1.0,1.30]
-const DEFAULTS={"window":1,"vsync":0,"fps":0,"resolution":0,"sensitivity":2,"fov":1,"invert":0,"volume":100,"hud_text":0}
+const DEFAULTS={"window":1,"vsync":0,"fps":0,"resolution":0,"sensitivity":2,"fov":1,"invert":0,"volume":100,"hud_text":0,"mix_world":100,"mix_foley":100,"mix_athlete":100,"mix_crowd":100,"mix_ui":100}
 static func native_display() -> bool:
 	return not OS.has_feature("web") and DisplayServer.get_name()!="headless"
 
@@ -38,7 +39,7 @@ static func clean(raw: Dictionary) -> Dictionary:
 			"resolution": upper=RESOLUTIONS.size()-1
 			"sensitivity": upper=SENSITIVITY.size()-1
 			"fov": upper=FOV.size()-1
-			"volume": upper=100
+			"volume","mix_world","mix_foley","mix_athlete","mix_crowd","mix_ui": upper=100
 			"hud_text": upper=HUD_TEXT.size()-1
 		result[key]=clampi(int(value),0,upper)
 	return result
@@ -76,9 +77,10 @@ static func window_size_for(index: int,usable: Vector2i) -> Vector2i:
 	return Vector2i(maxi(1,floori(float(wanted.x)*factor)),maxi(1,floori(float(wanted.y)*factor)))
 
 static func apply_values(data: Dictionary,resize: bool=true) -> void:
+	var safe: Dictionary=clean(data)
+	SportMixer.set_mix(safe)
 	if not native_display():
 		return
-	var safe: Dictionary=clean(data)
 	var modes: Array=[DisplayServer.WINDOW_MODE_WINDOWED,DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN,DisplayServer.WINDOW_MODE_MAXIMIZED]
 	if resize:
 		DisplayServer.window_set_mode(int(modes[int(safe.window)]) as DisplayServer.WindowMode)
@@ -90,8 +92,6 @@ static func apply_values(data: Dictionary,resize: bool=true) -> void:
 			DisplayServer.window_set_position(screen.position+(screen.size-wanted)/2)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if int(safe.vsync)==1 else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps=int(FPS[int(safe.fps)])
-	AudioServer.set_bus_volume_db(0,linear_to_db(maxf(0.0001,float(safe.volume)/100.0)))
-	AudioServer.set_bus_mute(0,int(safe.volume)==0)
 
 func _ready() -> void:
 	if not native_display():
