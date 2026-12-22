@@ -67,6 +67,8 @@ var physique_growth: Array = []
 var last_leg_shape: Array = []
 const RegionSurface=preload("res://athlete_regional_surface.gd")
 static var regional_surface_atlas:Array=[]
+const Planes=preload("res://athlete_modules/anatomical_planes.gd")
+static var surface_atlas: Planes
 const SportingLegs=preload("res://athletic_leg_surface.gd")
 static var sporting_leg_atlas:Array=[]
 var last_upper_shape:Array=[]
@@ -498,6 +500,14 @@ func build_morph_vertices(key: Array,threaded: bool) -> Array:
 	job.stature=stature
 	job.radius_density=radius_density
 	job.key=key
+	# Static anatomy is sampled once on the decoded neutral topology, never per pose.
+	if surface_atlas==null:
+		surface_atlas=Planes.new()
+		surface_atlas.build(base_vertices,bone_indices,bone_weights,tints)
+	job.relief=surface_atlas.relief
+	job.palm_detail=surface_atlas.palm_detail
+	job.hand_pin=surface_atlas.hand_pin
+	job.hand_shifts=PackedVector3Array([rest_a[4]-vector_from(shape_anchors[0][4][0]),rest_a[10]-vector_from(shape_anchors[0][10][0])])
 	if key.size()>=21:
 		if regional_surface_atlas.is_empty():
 			regional_surface_atlas=RegionSurface.build(base_vertices,bone_indices,bone_weights,tints)

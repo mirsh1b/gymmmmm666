@@ -25,7 +25,8 @@ static func parts(p:Vector3,thigh:float,shin:float,pelvis:float)->Array:
 	var x:=absf(p.x);var y:=p.y
 	if y<0.064 or y>1.025 or x>0.32:return []
 	var q:=Vector3(x,y,p.z);var mirror:=Vector3(signf(p.x),1,1)
-	var base:=Vector3.ZERO;var trained:=Vector3.ZERO
+	var base:=Vector3.ZERO
+	var glutes:=Vector3.ZERO;var quads:=Vector3.ZERO;var hamstrings:=Vector3.ZERO;var calves:=Vector3.ZERO
 	var lower_owner:float=clampf(thigh+shin,0,1)
 	if thigh>0.0001:
 		var f:=frame(q,HIP,KNEE);var t:float=f[0];var dir:Vector3=f[1];var ant:float=f[2]
@@ -38,10 +39,11 @@ static func parts(p:Vector3,thigh:float,shin:float,pelvis:float)->Array:
 		var ham_outer:=bell(t,0.39,0.31)*posterior*(0.47+0.53*lateral)
 		var ham_inner:=bell(t,0.57,0.25)*posterior*(0.49+0.51*medial)
 		var adduct:=bell(t,0.21,0.24)*medial
-		var muscle:=0.035*quad_front+0.035*vastus_lat+0.021*teardrop+0.029*ham_outer+0.022*ham_inner+0.016*adduct
-		# Keep the extreme inner thigh well clear at the neutral stance.
-		muscle*=1.0-0.21*medial
-		trained+=dir*mirror*thigh*belly*muscle
+		# Separate anterior and posterior bellies. The adductor supports
+		# both groups and does not become an extra unearned training stat.
+		var wrap:=dir*mirror*thigh*belly*(1.0-0.21*medial)
+		quads=wrap*(0.035*quad_front+0.035*vastus_lat+0.021*teardrop+0.008*adduct)
+		hamstrings=wrap*(0.029*ham_outer+0.022*ham_inner+0.008*adduct)
 		base+=dir*mirror*thigh*belly*(0.0040*quad_front+0.004*ham_outer+0.003*adduct)
 	if shin>0.0001:
 		var f:=frame(q,KNEE,ANKLE);var t:float=f[0];var dir:Vector3=f[1];var ant:float=f[2]
@@ -54,19 +56,21 @@ static func parts(p:Vector3,thigh:float,shin:float,pelvis:float)->Array:
 		var tibial:=bell(t,0.44,0.27)*front*(0.25+0.75*lat)
 		var long_taper:=band(t,0.02,0.14,0.70,0.92)
 		var muscle:=0.021*gast_lat+0.023*gast_med+0.022*rear_belly+0.012*soleus+0.005*tibial
-		trained+=dir*mirror*shin*long_taper*muscle
+		calves=dir*mirror*shin*long_taper*muscle
 		base+=dir*mirror*shin*long_taper*(0.003*rear_belly+0.002*soleus)
 	var glute_gate:=smoothstep(-0.027,0.033,p.z)*band(y,0.805,0.899,0.960,1.025)*pelvis
 	if glute_gate>0.0:
 		var seat:=bell(x,0.092,0.072)*glute_gate
-		trained+=Vector3(signf(p.x)*0.008*seat,0.002*seat,0.039*seat)
+		glutes=Vector3(signf(p.x)*0.008*seat,0.002*seat,0.039*seat)
 		base+=Vector3(0,0,0.003*seat)
 	var blend:=clampf(lower_owner+glute_gate,0,1)*smoothstep(0.064,0.116,y)*(1.0-smoothstep(0.955,1.025,y))
 	if blend<0.0001:return []
-	return [base,trained,blend]
+	return [base,glutes,quads,hamstrings,calves,blend]
 
 static func build(vertices:PackedVector3Array,bones:PackedInt32Array,weights:PackedFloat32Array)->Array:
-	var ix:=PackedInt32Array();var neutral:=PackedVector3Array();var trained:=PackedVector3Array();var mixv:=PackedFloat32Array()
+	var ix:=PackedInt32Array();var neutral:=PackedVector3Array();var mixv:=PackedFloat32Array()
+	var glutes:=PackedVector3Array();var quads:=PackedVector3Array()
+	var hamstrings:=PackedVector3Array();var calves:=PackedVector3Array()
 	for i in vertices.size():
 		var p:Vector3=vertices[i]
 		if p.y<0.064 or p.y>1.025:continue
@@ -78,5 +82,6 @@ static func build(vertices:PackedVector3Array,bones:PackedInt32Array,weights:Pac
 			elif id==0:pelvis+=w
 		var result:=parts(p,thigh,shin,pelvis)
 		if result.is_empty():continue
-		ix.append(i);neutral.append(result[0]);trained.append(result[1]);mixv.append(result[2])
-	return [ix,neutral,trained,mixv]
+		ix.append(i);neutral.append(result[0]);glutes.append(result[1])
+		quads.append(result[2]);hamstrings.append(result[3]);calves.append(result[4]);mixv.append(result[5])
+	return [ix,neutral,glutes,quads,hamstrings,calves,mixv]

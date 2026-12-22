@@ -29,6 +29,10 @@ var heavy_offsets := PackedVector3Array()
 var surface_sculpt_offsets := PackedVector3Array()
 var region_offsets:=PackedVector3Array()
 var leg_atlas:Array=[]
+var relief:=PackedVector3Array()
+var palm_detail:=PackedVector3Array()
+var hand_pin:=PackedFloat32Array()
+var hand_shifts:=PackedVector3Array()
 var positions: PackedVector3Array
 var normals: PackedVector3Array
 var uv2: PackedVector2Array
@@ -66,6 +70,7 @@ func morph_chunk(chunk: int) -> void:
 		if amount>1.0:
 			vertices[dst]+=heavy_offsets[i]
 		vertices[dst]+=surface_sculpt_offsets[i]
+		if not relief.is_empty():vertices[dst]+=relief[i]*(0.17+0.83*smoothstep(0.0,1.6,amount))
 		if not region_offsets.is_empty():vertices[dst]+=region_offsets[i]
 		# Keep facial proportions and scalp contact stable at all body weights.
 		vertices[dst] = vertices[dst].lerp(p,face_blends[i])
@@ -83,6 +88,11 @@ func morph_chunk(chunk: int) -> void:
 				if weight>0.0:
 					radial+=flesh_radial(vertices[dst],bone_indices[i*4+j])*weight
 			vertices[dst]+=radial*(1.0-face_blends[i])
+		# Training may move the shoulder socket but must not scale or displace
+		# the hand relative to its own wrist, even with uneven arm/back stats.
+		if not hand_pin.is_empty() and not is_zero_approx(hand_pin[i]):
+			var shift:=hand_shifts[0 if hand_pin[i]<0.0 else 1]
+			vertices[dst]=vertices[dst].lerp(p+shift+palm_detail[i],absf(hand_pin[i]))
 		if not face_offsets.is_empty():
 			vertices[dst]+=face_offsets[i]
 		detail_uv[dst] = Vector2(p.z,amount)
@@ -228,12 +238,18 @@ func prepare_morph_inputs() -> void:
 			heavy_offsets[i]=extra
 
 func replace_legacy_leg_shell()->void:
-	if leg_atlas.size()!=4 or key.size()<13:return
-	var ids:PackedInt32Array=leg_atlas[0];var neutral:PackedVector3Array=leg_atlas[1];var trained:PackedVector3Array=leg_atlas[2];var mixv:PackedFloat32Array=leg_atlas[3]
-	var development:=pow(clampf((float(key[9])+float(key[10])+float(key[11])+float(key[12]))/6.4,0,1),0.90)
+	if leg_atlas.size()!=7 or key.size()<13:return
+	var ids:PackedInt32Array=leg_atlas[0];var neutral:PackedVector3Array=leg_atlas[1]
+	var glutes:PackedVector3Array=leg_atlas[2];var quads:PackedVector3Array=leg_atlas[3]
+	var hamstrings:PackedVector3Array=leg_atlas[4];var calves:PackedVector3Array=leg_atlas[5]
+	var mixv:PackedFloat32Array=leg_atlas[6]
+	# Each compartment uses its existing save channel. A calf raise cannot
+	# inflate the quadriceps. Uniform development retains the reference shell.
+	var gains:=PackedFloat32Array()
+	for i in range(9,13):gains.append(pow(clampf(float(key[i])/1.6,0.0,1.0),0.90))
 	for k in ids.size():
 		var i:=ids[k];var p:=base_vertices[i];var old:=flesh_at(p,mid_vertices[i],full_vertices[i],amounts[i])-p+surface_sculpt_offsets[i]+heavy_offsets[i]
-		var wanted:Vector3=neutral[k]+trained[k]*development
+		var wanted:Vector3=neutral[k]+glutes[k]*gains[0]+quads[k]*gains[1]+hamstrings[k]*gains[2]+calves[k]*gains[3]
 		# Resolve attachment cuffs with the same offsets on cloth and bare skin.
 		# No vertex is deleted, split, or double-inflated by an old heavy morph.
 		surface_sculpt_offsets[i]+=(wanted-old)*mixv[k]
