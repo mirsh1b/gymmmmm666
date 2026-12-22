@@ -278,8 +278,18 @@ var weight_row: Control
 var preview_button: Button
 var preview_stage: int = -1
 var last_f2 := false
-const PREVIEW_STAGES = [0.0,0.5,1.0,1.3,1.6]
-const PREVIEW_MASS = [50,75,100,115,130]
+const Composition = preload("res://body_composition.gd")
+const PREVIEW_MASS = Composition.PREVIEW_KG
+# Legacy scene API: normalized six-channel presets, corresponding to PREVIEW_MASS.
+const PREVIEW_STAGES = [0.0,0.2,0.4,0.5,0.5,0.7,1.0,1.3,1.6]
+# Transient inspection only; never saved or replicated.
+var inspect_stage := -1
+var inspect_age := 0.0
+var inspect_last_sample := -1
+var inspect_start_growth: Array = []
+var inspect_draw_growth: Array = []
+var inspect_start_profile: Dictionary = {}
+var inspect_draw_profile: Dictionary = {}
 var growth: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var grip := 0
 var grip_strength := WorkoutPerformance.BASE_GRIP

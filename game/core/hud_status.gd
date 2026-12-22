@@ -405,7 +405,7 @@ static func refresh_hud(g: State) -> void:
 	g.goal.visible=g.mounted and not compact
 	if g.goal.visible:
 		g.goal.text = "Следующая цель: " + State.Progression.recommended(g.records) + "\nТренировка: %.1f мин" % (g.total_training / 60.0)
-	g.body_label.text = ("ПРЕВЬЮ · %d кг\nТвой вес: %.1f кг" % [State.PREVIEW_MASS[g.preview_stage],g.body_mass()]) if g.preview_stage >= 0 else ("%d см  /  %.1f кг\nПадения: %d" % [g.height_cm,g.body_mass(), g.deaths])
+	g.body_label.text = ("ПРЕВЬЮ · %s\nТвой вес: %.1f кг" % [State.Composition.preview_name(g.preview_stage),g.body_mass()]) if g.preview_stage >= 0 else ("%d см  /  %.1f кг\nПадения: %d" % [g.height_cm,g.body_mass(), g.deaths])
 	g.preview_button.text = "Следующая стадия [F2]" if g.preview_stage >= 0 else "Осмотр 50–130 кг [F2]"
 	g.wardrobe_open_button.visible = not g.mounted and g.locker_near() and not g.wardrobe_open
 	g.refresh_readiness()
@@ -488,6 +488,12 @@ static func refresh_hud(g: State) -> void:
 	g.sync_hud_visibility()
 
 static func refresh_scale_stats(g: State) -> void:
+	var c := State.Composition.describe(g.height_cm,g.growth,g.physique,float(g.local_pump.max()),State.Composition.conditioning(g.strength,g.endurance))
+	if g.preview_stage < 0:
+		g.body_label.text = "%d см · %.1f кг\nМышцы %.1f кг · жир %.1f кг (%.0f%%)\nИгровая форма %.0f%% · падения %d" % [g.height_cm,c.total_kg,c.muscle_kg,c.fat_kg,c.fat_percent,100.0*c.fitness,g.deaths]
+		g.body_label.tooltip_text = "Игровые индексы\nРельеф %d%% · венозность %d%% · памп %d%%" % [roundi(100.0*c.definition),roundi(100.0*c.vascularity),roundi(100.0*c.pump)]
+	else:
+		g.body_label.tooltip_text = "Только осмотр: форма персонажа в карьере не меняется."
 	for i in range(6):
 		g.stats[i].text = "%s  %d / %d" % [State.MUSCLES[i],roundi(float(g.strength[i])),roundi(float(g.endurance[i]))]
 		g.bars[i].value = float(g.fatigue[i])

@@ -18,7 +18,7 @@ static func toggle_physique_studio(g: State) -> void:
 
 static func toggle_model_preview(g: State) -> void:
 	if not g.wardrobe_open and not g.mounted and g.death_time <= 0.0 and g.slip_time <= 0.0:
-		g.preview_stage = (g.preview_stage + 2) % (State.PREVIEW_STAGES.size()+1) - 1
+		g.preview_stage = (g.preview_stage + 2) % (State.PREVIEW_MASS.size()+1) - 1
 		if g.preview_stage >= 0:
 			g.athlete.rotation.y = g.yard.yaw + PI
 		else:
