@@ -249,6 +249,10 @@ var readiness_details: VBoxContainer
 var readiness_toggle: Button
 var readiness_expanded := false
 var floor_button: Button
+const SetPlan = preload("res://core/set_plan.gd")
+const SetPlanPanel = preload("res://core/set_plan_panel.gd")
+var set_plan := SetPlan.new()
+var set_plan_panel: SetPlanPanel
 var effort_button: Button
 var finish_attempt: Button
 var station_button: Button
@@ -283,6 +287,8 @@ const PREVIEW_MASS = Composition.PREVIEW_KG
 # Legacy scene API: normalized six-channel presets, corresponding to PREVIEW_MASS.
 const PREVIEW_STAGES = [0.0,0.2,0.4,0.5,0.5,0.7,1.0,1.3,1.6]
 # Transient inspection only; never saved or replicated.
+var inspect_target_profile:Dictionary={}
+var inspect_duration:=0.6
 var inspect_stage := -1
 var inspect_age := 0.0
 var inspect_last_sample := -1
@@ -376,6 +382,7 @@ var control_touch := false
 var previous_control := false
 var message := "Выбери упражнение и начинай."
 var total_training := 0.0
+var saved_yard_front:Variant
 var yard: Yard
 var courtyard_audio: YardAudio
 var audio_button: Button

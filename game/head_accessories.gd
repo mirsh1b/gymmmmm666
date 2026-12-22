@@ -174,7 +174,7 @@ func make_brow(strip: Array) -> void:
 		# Taper each end; a dense middle and irregular, fine ends replace
 		# the solid painted rectangular brow in the old player portrait.
 		var middle:Vector3=(vector_from(strip[i&~1])+vector_from(strip[(i&~1)+1]))*0.5
-		var thick:=0.45+0.65*sin(PI*along)
+		var thick:=0.62+0.83*sin(PI*along)
 		coords.append(Vector2(along,float(i%2)))
 		v=middle.lerp(v,thick)
 		var shade:=clampf(0.76+0.19*sin(float(i)*2.12)+0.13*absf(2.0*along-1.0),0.50,1.0)

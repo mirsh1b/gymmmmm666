@@ -25,6 +25,9 @@ var step_distance := 0.0
 var muted := false
 var daylight: float = 1.0
 var weather_mode: int = 0
+var surface_water:=-1.0
+var wind_strength:=0.0
+var roof_cover:=false
 var creak_timer: float = 0.0
 var last_load: float = 0.0
 static var shared_samples: Dictionary = {}
@@ -236,7 +239,7 @@ func footstep_kind(surface: String,sheltered:bool=false) -> String:
 	if sheltered:return "step_"+surface
 	if weather_mode==2:
 		return "step_snow"
-	if weather_mode==1 and surface!="grass":
+	if (surface_water>=0.2 or (surface_water<0.0 and weather_mode==1)) and surface!="grass":
 		return "step_wet"
 	return "step_"+surface
 
@@ -307,7 +310,10 @@ func exert(dt: float, position: Vector3, effort: bool, fatigue: float) -> void:
 		breath_timer = lerpf(2.5, 0.85, strain) * rng.randf_range(0.85,1.15)
 		play_at("breath", position, lerpf(-22.0,-11.0,strain), 1.0 if effort else 0.88)
 
-func set_environment(light: float,weather: int,position: Vector3=Vector3.ZERO,zone: String="workout") -> void:
+func set_environment(light: float,weather: int,position: Vector3=Vector3.ZERO,zone: String="workout",moisture:float=-1.0,wind:float=0.0) -> void:
+	surface_water=clampf(moisture,-1.0,1.0)
+	wind_strength=clampf(wind,0.0,1.0)
+	roof_cover=preload("res://district_map.gd").sheltered_at(position)
 	listener=position
 	environment_zone=zone
 	daylight=clampf(light,0.0,1.0)
@@ -332,7 +338,7 @@ func _process(dt: float) -> void:
 	var park_quiet: float=7.0 if environment_zone=="peace_park" else 0.0
 	var indoor: float=7.0 if environment_zone=="gym" else 0.0
 	ambience.volume_db=lerpf(ambience.volume_db,lerpf(-30.0,-23.0,daylight)+(4.0 if weather_mode==1 else 0.0)-indoor,mix)
-	rain_bed.volume_db=lerpf(rain_bed.volume_db,-22.0-indoor if weather_mode==1 else -70.0,mix)
+	rain_bed.volume_db=lerpf(rain_bed.volume_db,(-34.0 if roof_cover else -22.0) if weather_mode==1 else -70.0,mix)
 	city_bed.volume_db=lerpf(city_bed.volume_db,lerpf(-37.0,-29.0,daylight)-park_quiet-indoor,mix)
 	bird_timer -= dt
 	traffic_timer -= dt

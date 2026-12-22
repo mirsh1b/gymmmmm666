@@ -99,13 +99,22 @@ func configure_particles(p: CPUParticles3D, enabled: bool, count: int) -> void:
 	if enabled and restart_needed:
 		p.restart()
 
+# No particle allocation or restart: update the existing process fields.
+func apply_wind(vector:Vector2, strength:float) -> void:
+	var direction:=Vector3(vector.x*strength*0.52,-1.0,vector.y*strength*0.52).normalized()
+	for emitter in [rain,snow]:
+		if is_instance_valid(emitter): emitter.direction=direction
+	for emitter in [rain_gpu,snow_gpu]:
+		if is_instance_valid(emitter): emitter.process_material.direction=direction
+
 func follow_precipitation(point: Vector3) -> void:
 	# Local precipitation is centered on the actor. Hide it beneath a solid
 	# campus roof; outdoor wetness, ambient light, and the shared clock persist.
 	var exposed:=not preload("res://district_map.gd").sheltered_at(point)
 	for emitter in [rain,snow,rain_gpu,snow_gpu]:
-		if is_instance_valid(emitter) and emitter.visible!=exposed:
-			emitter.visible=exposed
+		if is_instance_valid(emitter):
+			var shown:bool=exposed and emitter.emitting
+			if emitter.visible!=shown: emitter.visible=shown
 	var center := Vector3(point.x, 6.0, point.z)
 	if rain.position!=center:
 		rain.position=center

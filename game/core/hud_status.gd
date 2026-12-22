@@ -204,6 +204,7 @@ static func sync_hud_visibility(g: State) -> void:
 	if is_instance_valid(g.yard):
 		g.yard.camera_input_blocked=modal and not g.wardrobe_open
 	if modal:
+		g.set_plan.latched=false
 		g.net_walk_speed=0.0
 		g.effort_touch = false
 		g.control_touch = false
@@ -374,6 +375,8 @@ static func refresh_hud(g: State) -> void:
 	g.hint.text = State.HINTS[g.exercise] if g.mounted else ""
 	if g.mounted and g.exercise in [0,28,29] and "burst_active" in g:
 		g.hint.text+=" Shift в начале тяги — взрывной подъём. Вернись в чистый вис."
+	if is_instance_valid(g.set_plan_panel):
+		g.set_plan_panel.refresh()
 	g.hint.visible = g.mounted
 	g.recovery_label.visible = g.mounted or g.resting or g.max_fatigue() >= 1.0
 	if g.mounted and State.Balance.has_transfer(g.exercise):
@@ -399,6 +402,10 @@ static func refresh_hud(g: State) -> void:
 			g.hint.text = "Отпусти пробел, затем нажми ещё раз для старта."
 		else:
 			g.hint.text = "До старта время не идёт, но хват устаёт. Чтобы слезть, нажми E."
+	if g.mounted and g.set_plan.hold_goal>0 and State.SetPlan.timed(g):
+		g.hint.text+="  Цель: %.1f / %d с."%[g.hold_time,g.set_plan.hold_goal]
+		if g.set_plan.goal_reached(g.hold_time):
+			g.hint.text+=" Достигнута: можно продолжить или завершить."
 	g.hud_tools.visible = not g.modal_ui_open() and g.death_time <= 0.0 and g.watch_id < 0
 	g.tools_disclosure.visible=not compact
 	g.hud_visual_row.visible=not compact and g.tools_expanded

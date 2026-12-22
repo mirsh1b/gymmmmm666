@@ -6,8 +6,10 @@
 | --- | --- |
 | Запуск и порядок кадров, физика, ввод, API сцены | [../game.gd](../game.gd) |
 | Состав тела, игровые показатели, осмотр равного веса с разной формой | [../body_composition.gd](../body_composition.gd), [movement.gd](movement.gd) |
+| Приёмка состава: одинаковые 75 кг, рост и переходы F2 | `tools/composition_frame_review.gd` (39 реальных Forward+ кадров; изолированный контроль жира 9/14/23% при 100 и 130 кг, JSON); `tools/composition_balance_test.gd`, `tools/composition_career_test.gd` (полный/незачтённый присед, калории и слот) |
 | Поля персонажа и сессии, сигналы, типизированные вызовы между модулями | [session_state.gd](session_state.gd) |
 | Ходьба, столкновения, занятие и освобождение снарядов | [movement.gd](movement.gd) |
+| Добровольный темп, время удержания, фиксация усилия и кнопки плана | [set_plan.gd](set_plan.gd), [set_plan_panel.gd](set_plan_panel.gd) |
 | Фазы упражнений, вис, трюки, срыв и восстановление после падения | [exercise.gd](exercise.gd) |
 | Сила, утомление, нагрузка, восстановление, рекорды | [training_progress.gd](training_progress.gd) |
 | Слоты, прогресс, выход, состояние погоды в кооперативе | [session_save.gd](session_save.gd) |

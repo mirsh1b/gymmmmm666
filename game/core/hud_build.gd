@@ -234,6 +234,8 @@ static func build_hud(g: State) -> void:
 	g.bench_clear=g.hud_action(g.bench_plate_panel,"Снять все · гриф 20 кг",g.edit_bench_plates.bind(0))
 	g.bench_plate_panel.hide()
 	left.add_child(HSeparator.new())
+	g.set_plan_panel=State.SetPlanPanel.new()
+	left.add_child(g.set_plan_panel)
 	g.interact_button = g.hud_action(left, "Взаимодействие [E]", g.toggle_mount)
 	g.preparation_finish = g.hud_action(left, "Завершить подход", g.finish_set)
 	g.preparation_finish.tooltip_text = "Сначала начни подход. В соревновании можно завершить попытку без результата."
@@ -327,11 +329,12 @@ static func build_hud(g: State) -> void:
 	g.hint = g.label(bottom, "", 16)
 	g.hint.add_theme_color_override("font_color", Color("#bed0de"))
 	g.hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var controls := HBoxContainer.new()
-	bottom.add_child(controls)
+	# The extra hold/extend actions wrap at narrow resolutions and high HUD text scales.
+	var controls := g.hud_action_row(bottom)
 	g.effort_controls = controls
 	g.effort_button = g.hud_action(controls, "Усилие [Пробел]", func(): pass, true)
 	var c := g.hud_action(controls, "Контроль [Shift]", func(): pass)
+	g.set_plan_panel.setup(g,controls)
 	g.effort_button.button_down.connect(func(): g.effort_touch = true)
 	g.effort_button.button_up.connect(func(): g.effort_touch = false)
 	c.button_down.connect(func(): g.control_touch = true)

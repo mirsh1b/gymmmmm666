@@ -399,7 +399,7 @@ func flush_batches() -> void:
 				mesh = BoxMesh.new()
 		var mat := ShaderMaterial.new()
 		mat.shader=preload("res://campus_glazing.gdshader") if parts[0]=="campus_glass" else Scenery
-		var kinds: Dictionary={"leaf":1,"evergreen":1,"cylinder":2,"facade":3,"glass":4,"ground":5,"wood":6,"asphalt":7,"lamp":8,"brick":9}
+		var kinds: Dictionary={"leaf":1,"evergreen":1,"cylinder":2,"facade":3,"glass":4,"ground":5,"wood":6,"asphalt":7,"lamp":8,"brick":9,"polymer":10}
 		if parts[0]!="campus_glass":mat.set_shader_parameter("kind",int(kinds.get(parts[0],0)))
 		scenery_materials.append(mat)
 		mesh.material = mat

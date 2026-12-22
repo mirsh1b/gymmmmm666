@@ -3,6 +3,7 @@ uniform vec4 top_color : source_color = vec4(0.28,0.48,0.70,1.0);
 uniform vec4 horizon_color : source_color = vec4(0.78,0.84,0.89,1.0);
 uniform vec4 cloud_color : source_color = vec4(0.96,0.97,1.0,1.0);
 uniform float cloud_cover = 0.38;
+uniform vec2 cloud_offset=vec2(0.0);
 uniform float detail = 1.0;
 uniform float night = 0.0;
 float hash21(vec2 p) {
@@ -23,27 +24,28 @@ void sky() {
 		col=mix(horizon_color.rgb,horizon_color.rgb*0.63,smoothstep(0.0,0.7,-dir.y));
 	}
 	if (detail>0.0 && h>0.015) {
-		vec2 uv=dir.xz/(h+0.26)*2.1+vec2(5.2,9.3);
+		vec2 uv=dir.xz/(h+0.26)*2.1+vec2(5.2,9.3)+cloud_offset;
 		float n=noise2(uv)*0.58+noise2(uv*2.13)*0.28+noise2(uv*4.29)*0.14;
 		float cloud=smoothstep(1.0-cloud_cover,1.13-cloud_cover,n)*smoothstep(0.02,0.22,h);
 		col=mix(col,cloud_color.rgb*(0.80+0.20*n),cloud*0.87);
 	}
-	if (LIGHT0_ENABLED && night<0.98) {
+	if (LIGHT0_ENABLED && night<0.89) {
 		float sun_dot=max(dot(dir,LIGHT0_DIRECTION),0.0);
 		float sun_glow=pow(sun_dot,36.0)*0.15*(1.0-cloud_cover);
 		float sun_disc=smoothstep(0.9996,0.99985,sun_dot)*(1.0-cloud_cover);
-		col+=LIGHT0_COLOR*(sun_glow+sun_disc*0.65)*(1.0-night);
+		col+=LIGHT0_COLOR*(sun_glow+sun_disc*0.65)*smoothstep(0.11,0.84,1.0-night);
 	}
 	if (night>0.0 && h>0.08 && detail>0.0) {
 		vec2 star_uv=dir.xz/(h+0.12)*180.0;
 		float star=step(0.996,hash21(floor(star_uv)))*(1.0-smoothstep(0.03,0.18,length(fract(star_uv)-0.5)));
 		col+=vec3(0.42,0.49,0.65)*star*night*(1.0-cloud_cover);
 	}
-	if (night>0.05) {
-		vec3 moon_dir=normalize(vec3(-0.45,0.60,0.66));
+	if (LIGHT0_ENABLED && night>0.89) {
+		// Align the visible moon with the actual shadow-casting night key.
+		vec3 moon_dir=normalize(LIGHT0_DIRECTION);
 		float md=max(dot(dir,moon_dir),0.0);
 		float moon=smoothstep(0.99966,0.99989,md);
-		col+=vec3(0.56,0.68,0.88)*(moon*0.70+pow(md,120.0)*0.055)*night*(1.0-cloud_cover);
+		col+=vec3(0.56,0.68,0.88)*(moon*0.70+pow(md,120.0)*0.055)*smoothstep(0.89,0.99,night)*(1.0-cloud_cover);
 	}
 	COLOR=col;
 }

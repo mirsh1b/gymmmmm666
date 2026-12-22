@@ -128,6 +128,42 @@ class CoopWorldCases:
         await host.close()
         await guest.close()
 
+    async def test_automatic_weather_front_and_surface_water_on_both_clients(self):
+        host, _ = await self.join("host")
+        guest, _ = await self.join("guest")
+        for peer in (host, guest):
+            await peer.send_json({"type":"npc_join"})
+            await until(peer, "npc_roster")
+        await host.send_json({"type":"weather","mode":7,"time_mode":4})
+        front = await until(host, "weather")
+        self.assertEqual(front, await until(guest, "weather"))
+        self.assertEqual(front["mode"], 7)
+        self.world.climate_anchor -= 240.  # 40 s into the deterministic rain front.
+        await guest.send_json({"type":"ping"})
+        rain = (await until(guest, "pong"))["weather_state"]
+        self.assertGreater(rain["wetness"], .7)
+        self.assertEqual(rain["hour"], 23.)
+        await guest.send_json({"type":"weather","mode":6})
+        wind = await until(host, "weather")
+        self.assertEqual(wind, await until(guest, "weather"))
+        self.assertAlmostEqual(wind["wetness"], rain["wetness"], delta=.04)
+        self.world.climate_anchor -= 24.
+        snapshot = self.world.weather_state()
+        self.assertLess(snapshot["wetness"], wind["wetness"])
+        self.assertGreater(snapshot["wetness"], .3)
+        self.world.save_npcs()
+        restored = World(self.world.data, self.world.builds)
+        self.assertEqual(restored.weather, 6)
+        self.assertAlmostEqual(restored.water_anchor, snapshot["wetness"], delta=.02)
+        self.assertAlmostEqual(restored.climate_age_anchor, snapshot["climate_age"], delta=.25)
+        await guest.close()
+        guest, welcome = await self.join("guest")
+        water = welcome["weather_state"]
+        self.assertEqual(water["mode"], 6)
+        self.assertAlmostEqual(water["wetness"], snapshot["wetness"], delta=.02)
+        await host.close()
+        await guest.close()
+
     async def test_npc_authority_and_persistence(self):
         host, _ = await self.join("host")
         guest, _ = await self.join("guest")

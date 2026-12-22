@@ -1,12 +1,16 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 uniform vec4 dry_color : source_color = vec4(0.3, 0.35, 0.3, 1.0);
+#include "res://world/surface_wear.gdshaderinc"
+uniform vec2 pavement_size = vec2(0.0);
 uniform float pavement = 0.0;
 // 0 soil/grass, 1 rubber tiles, 2 concrete pavers, 3 asphalt.
 uniform int surface_kind = 0;
 uniform float weather = 0.0;
+uniform float wetness : hint_range(-1.,1.) = -1.;
 uniform float detail = 1.0;
 varying vec3 world_pos;
+varying vec2 surface_local;
 float hash21(vec2 p) {
 	vec3 q = fract(vec3(p.xyx)*0.1031);
 	q += dot(q,q.yzx+33.33);
@@ -18,6 +22,7 @@ float noise2(vec2 p) {
 	return mix(mix(hash21(i),hash21(i+vec2(1.0,0.0)),f.x),mix(hash21(i+vec2(0.0,1.0)),hash21(i+vec2(1.0)),f.x),f.y);
 }
 void vertex() {
+	surface_local=VERTEX.xz*vec2(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[2].xyz));
 	world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 }
 void fragment() {
@@ -46,7 +51,7 @@ void fragment() {
 		}
 		float wear=noise2(p*0.8);
 		float fissure=1.0-smoothstep(0.012,0.045+footprint*2.0,abs(noise2(p*1.9)-0.50));
-		fissure*=smoothstep(0.48,0.78,noise2(p*0.67));
+		fissure*=smoothstep(0.48,0.78,noise2(p*0.67))*(1.-smoothstep(.035,.12,footprint));
 		base*=0.86+0.27*wear+0.36*(aggregate-0.5)-0.27*fissure;
 		relief+=(aggregate-0.5)*0.0024-fissure*0.0016;
 		rough=0.88;
@@ -71,17 +76,26 @@ void fragment() {
 			relief+=flecks*0.0007;
 		}
 	}
-	if (weather>0.5 && weather<1.5) {
+	if (surface_kind==1 || surface_kind==2) {
+		vec2 edge_width=max(vec2(0.),pavement_size*.5-abs(surface_local));
+		surface_traces(base,rough,relief,p,min(edge_width.x,edge_width.y),footprint,detail,surface_kind==1);
+	}
+	bool raining=abs(weather-1.)<.5;
+	float damp=wetness<0.?float(raining):wetness;
+	if (damp>0. && abs(weather-2.)>=.5) {
 		float pools=0.0;
 		// Soil has a zero pavement mask; it still darkens in rain.
-		if (pavement!=0.0) { pools=smoothstep(0.49,0.71,noise2(p*1.1))*pavement; }
+		if (pavement>0. && damp>.36) {
+			float hollow=noise2(p*1.1)*.72+broad*.28;
+			pools=smoothstep(.72-damp*.12,.81-damp*.12,hollow)*smoothstep(.36,.88,damp)*pavement;
+		}
 		wet_mask=pools;
-		base*=mix(0.68,0.41,pools);
-		rough=mix(0.66,0.085,pools);
-		spec=mix(0.38,0.72,pools);
+		base*=mix(1.,mix(.69,.46,pools),damp);
+		rough=mix(rough,mix(.55,.085,pools),damp);
+		spec=mix(spec,mix(.40,.72,pools),damp);
 		relief*=1.0-pools*0.92;
 		// Small rain ripples, faded at distance to avoid sparkling pixels.
-		if (detail>0.5 && micro_fade>0.0 && wet_mask>0.0) {
+		if (raining && detail>0.5 && micro_fade>0.0 && wet_mask>0.0) {
 			vec2 rain_cell=floor(p*3.5);
 			vec2 rain_uv=fract(p*3.5)-vec2(hash21(rain_cell),hash21(rain_cell+vec2(13.4,8.7)));
 			float life=fract(TIME*0.95+hash21(rain_cell+vec2(5.2)));
@@ -89,7 +103,7 @@ void fragment() {
 			float wave=sin(ripple_distance*90.0)*exp(-pow(ripple_distance*23.0,2.0));
 			relief+=wave*(1.0-life)*wet_mask*micro_fade*0.0007;
 		}
-	} else if (weather>1.5) {
+	} else if (abs(weather-2.)<.5) {
 		float cover=mix(0.94,smoothstep(0.20,0.67,patch),pavement*0.75);
 		vec3 snow_color=vec3(0.88,0.92,0.97)*(0.94+0.06*grit);
 		base=mix(base,snow_color,cover);

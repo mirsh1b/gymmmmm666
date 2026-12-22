@@ -5,6 +5,7 @@ var desktop_landscape: DesktopLandscape
 var weather: VisualWeather
 const WorkoutPark = preload("res://workout_park.gd")
 var park: WorkoutPark
+const ShelterMap = preload("res://district_map.gd")
 const Stations = preload("res://station_layout.gd")
 var rack_bars: Array[Node3D] = []
 var specialty:=preload("res://campus_apparatus.gd").new()
@@ -17,6 +18,8 @@ var rack_stacks: Array = []
 var material_cache: Dictionary = {}
 var metal_materials: Dictionary = {}
 const WornMetal = preload("res://yard_metal.gdshader")
+var last_water_step:=-1
+var wet_materials:Array[ShaderMaterial]=[]
 var last_park_weather := -1
 var last_park_quality := -1
 var local_lamp_material: StandardMaterial3D
@@ -98,16 +101,17 @@ func fixed_bar_fasteners(centers:Array[Vector3]) -> void:
 	batch.transform_format=MultiMesh.TRANSFORM_3D;batch.mesh=shape;batch.instance_count=centers.size()
 	var origin:=centers[0]
 	for i in centers.size():batch.set_instance_transform(i,Transform3D(Basis.IDENTITY,centers[i]-origin))
-	var group:=MultiMeshInstance3D.new();group.multimesh=batch;group.material_override=worn_metal(Color("#b5bcc0"),false)
+	var group:=MultiMeshInstance3D.new();group.multimesh=batch;group.material_override=worn_metal(Color("#b5bcc0"),false,ShelterMap.sheltered_at(origin))
 	add_child(group);group.position=origin
 
-func worn_metal(color: Color,grip: bool) -> ShaderMaterial:
-	var key: String=color.to_html()+str(grip)
+func worn_metal(color: Color,grip: bool,under_roof: bool=false) -> ShaderMaterial:
+	var key: String=color.to_html()+str(grip)+str(under_roof)
 	if not metal_materials.has(key):
 		var mat:=ShaderMaterial.new()
 		mat.shader=WornMetal
 		mat.set_shader_parameter("paint",color)
 		mat.set_shader_parameter("grip_surface",grip)
+		mat.set_shader_parameter("under_roof",under_roof)
 		metal_materials[key]=mat
 	return metal_materials[key]
 
@@ -119,7 +123,7 @@ func tube(a: Vector3, b: Vector3, radius: float, color: Color) -> void:
 	mesh.height = a.distance_to(b)
 	mesh.radial_segments = 40 if RenderingServer.get_current_rendering_method()=="forward_plus" else 20
 	node.mesh = mesh
-	node.material_override = worn_metal(color,radius>=0.03 and absf(a.y-b.y)<0.02)
+	node.material_override = worn_metal(color,radius>=0.03 and absf(a.y-b.y)<0.02,ShelterMap.sheltered_at((a+b)*.5))
 	add_child(node)
 	node.position = (a + b) * 0.5
 	var direction := (b - a).normalized()
@@ -179,6 +183,13 @@ func _ready() -> void:
 		add_child(desktop_landscape)
 		desktop_landscape.build(park)
 		desktop_landscape.update_detail(weather.quality,weather.mode,target)
+	var materials:Array=park.scenery_materials.duplicate()
+	materials.append_array(metal_materials.values())
+	if is_instance_valid(desktop_landscape): materials.append(desktop_landscape.grass_material)
+	for mat:ShaderMaterial in materials:
+		# All registered yard shaders implement the tested wetness contract.
+		if mat!=null:
+			wet_materials.append(mat)
 
 func build_bar(offset: Vector3, number: int) -> void:
 	var steel := Color("#c2c7ca") if number>1 else Color("#d1ac61")
@@ -258,13 +269,16 @@ func _process(delta: float) -> void:
 	if is_instance_valid(weather):
 		weather.follow(target)
 		weather.advance_time(delta)
+		if last_water_step!=weather.wet_step:
+			last_water_step=weather.wet_step
+			for mat in wet_materials: mat.set_shader_parameter("wetness",float(last_water_step)/128.0)
 		sync_time_visuals()
 		if last_park_quality!=weather.quality or last_park_weather!=weather.mode:
 			last_park_quality=weather.quality
 			last_park_weather=weather.mode
-			park.set_visuals(last_park_quality,last_park_weather)
+			park.set_visuals(last_park_quality,last_park_weather if last_park_weather<=2 else 0)
 			for mat in metal_materials.values():
-				mat.set_shader_parameter("weather",float(last_park_weather))
+				mat.set_shader_parameter("weather",float(last_park_weather if last_park_weather<=2 else 0))
 				mat.set_shader_parameter("detail",0.0 if last_park_quality==0 else 1.0)
 
 func sync_time_visuals() -> void:

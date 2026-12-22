@@ -1,6 +1,8 @@
 extends "res://npc/training_plan.gd"
 ## Workout execution and adaptation. Roster creation and planning live in training_plan.gd.
 
+const Dose = preload("res://training_dose.gd")
+
 static func decay(p: Dictionary,dt: float) -> void:
 	if p.has("local_pump"):
 		Physique.decay(p.local_pump,dt)
@@ -72,13 +74,12 @@ static func consume(p: Dictionary,a: Dictionary,dt: float,factor: float,producti
 	Physique.charge(p.local_pump,w,maxf(0.0,dt*factor))
 	if productive:
 		a.pending_mastery_seconds=float(a.get("pending_mastery_seconds",0.0))+maxf(dt,0.0)
+	var quality := Dose.form_quality(ex, a.technique, a.form, a.sway) if productive else 0.0
 	for i in range(6):
 		var load := float(w[i])*factor*dt
 		var relative := load_required*float(w[i])/maxf(float(p.strength[i]),1.0)
 		if productive:
-			a.pending_s[i]+=load*Balance.strength_stimulus(relative)
-			a.pending_e[i]+=load*Balance.endurance_stimulus(relative)
-			a.pending_g[i]+=load*Balance.growth_stimulus(relative)
+			Dose.accumulate(i, load, relative, quality, p.fatigue[i], a.pending_s, a.pending_e, a.pending_g)
 		var cost := load*145.0/maxf(float(p.endurance[i]),1.0)*WorkoutPerformance.fatigue_factor(relative)
 		if ex in [0,28,29]:
 			cost*=pull_fatigue
@@ -98,7 +99,8 @@ static func grip_step(p: Dictionary,a: Dictionary,dt: float,productive: bool) ->
 	if WorkoutPerformance.grip_ratio(float(p.grip),float(p.grip_fatigue),load)<1.0:
 		return false
 	if productive:
-		a.pending_grip+=dt*clampf((load/maxf(float(p.grip),1.0)-0.25)/0.65,0.0,1.0)
+		var quality := Dose.form_quality(ex, a.technique, a.form, a.sway)
+		a.pending_grip += Dose.effective_work(dt * clampf((load/maxf(float(p.grip),1.0)-0.25)/0.65,0.0,1.0), quality, p.grip_fatigue)
 	return true
 
 static func power_work(p: Dictionary,a: Dictionary,dt: float,r: float,speed: float,productive: bool=true) -> void:
@@ -107,15 +109,7 @@ static func power_work(p: Dictionary,a: Dictionary,dt: float,r: float,speed: flo
 	p.power_fatigue = minf(100.0, float(p.power_fatigue) + dt * WorkoutPerformance.power_fatigue_rate(ex, r, speed))
 
 static func credit(p: Dictionary,a: Dictionary,cap: float,value: float) -> void:
-	for i in range(6):
-		var sd := minf(float(a.pending_s[i]),cap)
-		var ed := minf(float(a.pending_e[i]),cap)
-		var gd := minf(float(a.pending_g[i]),cap)
-		var f := Balance.reserve_factor(float(p.recent[i]))
-		a.earned_s[i]+=sd*f
-		a.earned_e[i]+=ed*f
-		a.earned_g[i]+=gd*f
-		p.recent[i]=minf(48.0,float(p.recent[i])+maxf(sd,maxf(ed,gd)))
+	Dose.commit_unit(cap, p.recent, a.pending_s, a.pending_e, a.pending_g, a.earned_s, a.earned_e, a.earned_g)
 	var grip := minf(float(a.pending_grip),cap)
 	var power := minf(float(a.pending_power),cap*0.65)
 	a.earned_grip+=grip*Balance.reserve_factor(float(p.recent_grip))
@@ -150,10 +144,7 @@ static func record(p: Dictionary,a: Dictionary,value: float) -> void:
 static func apply_earned(p: Dictionary,a: Dictionary) -> void:
 	p.physique=Physique.clean(p.get("physique",{}),p.growth,int(p.get("physique_id",-1)))
 	Physique.growth_step(p.physique,a.earned_g,int(a.ex),int(a.grip),bool(a.transition),int(p.get("physique_id",-1)),float(a.earned_grip))
-	for i in range(6):
-		p.strength[i]+=Balance.strength_gain(float(p.strength[i]),float(Balance.BASE_STRENGTH[i]),float(a.earned_s[i]))
-		p.endurance[i]+=Balance.endurance_gain(float(p.endurance[i]),float(Balance.BASE_ENDURANCE[i]),float(a.earned_e[i]))
-		p.growth[i]=minf(Balance.MAX_GROWTH,float(p.growth[i])+Balance.muscle_gain(float(p.growth[i]),float(a.earned_g[i])))
+	Dose.adapt(p.strength, p.endurance, p.growth, a.earned_s, a.earned_e, a.earned_g)
 	p.grip+=Balance.attribute_gain(float(p.grip),WorkoutPerformance.BASE_GRIP,float(a.earned_grip),0.14,50.0)
 	p.grip_endurance+=Balance.attribute_gain(float(p.grip_endurance),WorkoutPerformance.BASE_GRIP_ENDURANCE,float(a.earned_grip),0.12,45.0)
 	p.power+=Balance.attribute_gain(float(p.power),WorkoutPerformance.BASE_POWER,float(a.earned_power),0.13,35.0)

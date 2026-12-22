@@ -32,5 +32,6 @@ float aperture_surface(vec3 p){
 	float orbit=1.-smoothstep(.82,1.35,length((vec2(x,p.y)-vec2(.031,1.668))/vec2(.026,.010)));
 	float mouth=1.-smoothstep(.80,1.38,length(vec2(x,p.y-1.598)/vec2(.034,.009)));
 	float nostril=1.-smoothstep(.70,1.40,length((vec2(x,p.y)-vec2(.012,1.628))/vec2(.007,.005)));
-	return max(orbit,max(mouth,nostril))*(1.-smoothstep(-.089,-.045,p.z));
+	float bridge_side=(1.-smoothstep(.72,1.35,length((vec2(x,p.y)-vec2(.013,1.654))/vec2(.008,.021))))*.82;
+	return max(max(orbit,mouth),max(nostril,bridge_side))*(1.-smoothstep(-.089,-.045,p.z));
 }

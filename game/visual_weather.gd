@@ -1,8 +1,13 @@
 extends "res://weather/precipitation.gd"
+const LightingCycle = preload("res://world/lighting_cycle.gd")
 const Surface = preload("res://weather_surface.gdshader")
 const PC=preload("res://pc_desktop.gd")
 const SkyShader = preload("res://yard_sky.gdshader")
-const WEATHER_NAMES = ["Ясно", "Дождь", "Снег"]
+const Climate = preload("res://weather/climate.gd")
+const WEATHER_NAMES = Climate.NAMES
+var climate := Climate.new()
+var wet_step := -1
+var breeze_clock:=2.0
 const BodyModel = preload("res://body_model.gd")
 const QUALITY_NAMES = ["Низкая", "Средняя", "Высокая", "Ультра"]
 const SCALE_VALUES = [0.75,0.85,1.0,1.15,0.67,0.50] # Preserve legacy selectable indices 0..3.
@@ -37,6 +42,9 @@ var selected_lamps: Dictionary={}
 var shadowed_lamps: Dictionary={}
 var sky_parameters: Dictionary={}
 const LIGHT_BUDGET: int = 8
+# Emissive fixtures still show across the district. Limit the real lights/shadows nearby.
+const NATIVE_LAMP_BUDGET := [8,8,12,16]
+const NATIVE_SHADOW_LAMP_BUDGET := [0,0,2,6]
 var mode := 0
 var quality := 2
 var skin_detail := 2
@@ -97,6 +105,10 @@ func register_surface(node: MeshInstance3D, color: Color, pavement: float, surfa
 	mat.set_shader_parameter("dry_color", color)
 	mat.set_shader_parameter("pavement", pavement)
 	mat.set_shader_parameter("surface_kind",surface_kind)
+	if is_instance_valid(node.mesh):
+		var span:Vector3=node.mesh.get_aabb().size*node.scale.abs()
+		mat.set_shader_parameter("pavement_size",Vector2(span.x,span.z))
+	mat.set_shader_parameter("wetness",climate.wetness)
 	node.material_override = mat
 	surfaces.append(mat)
 
@@ -119,7 +131,9 @@ func load_preferences(path: String=SETTINGS_PATH) -> void:
 	if cfg.load(path) == OK:
 		var w: Variant = cfg.get_value("visual", "weather", 0)
 		var q: Variant = cfg.get_value("visual", "quality", default_quality)
-		mode = clampi(int(w),0,2) if w is int else 0
+		climate.choose(int(w) if w is int and w>=0 and w<WEATHER_NAMES.size() else 0,
+			float(cfg.get_value("visual","wetness",0.0)),float(cfg.get_value("visual","climate_age",0.0)))
+		mode=climate.mode
 		quality = clampi(int(q),0,3) if q is int else default_quality
 		time_mode = clampi(int(cfg.get_value("visual","time_mode",0)),0,4)
 		hour = fposmod(float(cfg.get_value("visual","hour",12.0)),24.0) if time_mode==0 else float(TIME_HOURS[time_mode])
@@ -146,7 +160,9 @@ func save_preferences(save_environment: bool=true,path: String=SETTINGS_PATH) ->
 	var cfg := ConfigFile.new()
 	cfg.load(path)
 	if save_environment:
-		cfg.set_value("visual", "weather", mode)
+		cfg.set_value("visual", "weather", climate.selection)
+		cfg.set_value("visual","wetness",climate.wetness)
+		cfg.set_value("visual","climate_age",climate.age)
 		cfg.set_value("visual","time_mode",time_mode)
 		cfg.set_value("visual","hour",hour)
 	cfg.set_value("visual", "quality", quality)
@@ -164,8 +180,14 @@ func save_preferences(save_environment: bool=true,path: String=SETTINGS_PATH) ->
 	cfg.set_value("desktop","physics",physics_index)
 	return cfg.save(path)
 
+func restore_local_front(saved:Variant) -> void:
+	if climate.restore(saved):
+		mode=climate.mode
+		apply_visuals()
+
 func set_weather(value: int) -> void:
-	mode = clampi(value, 0, 2)
+	climate.choose(value)
+	mode=climate.mode
 	apply_visuals()
 
 func apply_preset_values(value: int) -> void:
@@ -238,12 +260,14 @@ func apply_display() -> void:
 
 # Apply the shared mode and clock together. Heartbeat corrections do not
 # rebuild particle systems, shaders or quality presets.
-func set_world_environment(value: int, shared_time: int, shared_hour: float) -> void:
-	var weather_changed: bool=mode!=value
+func set_world_environment(value: int, shared_time: int, shared_hour: float, moisture:float=-1.0, age:float=-1.0) -> void:
+	climate.choose(value,moisture,age)
+	var weather_changed: bool=mode!=climate.mode
 	var time_changed: bool=not world_clock or time_mode!=shared_time
 	var difference: float=absf(wrapf(shared_hour-hour,-12.0,12.0))
 	world_clock=true
-	mode=clampi(value,0,2)
+	mode=climate.mode
+	update_surface_water()
 	time_mode=clampi(shared_time,0,4)
 	world_hour_anchor=fposmod(shared_hour,24.0) if time_mode==0 else float(TIME_HOURS[time_mode])
 	world_clock_ms=Time.get_ticks_msec()
@@ -260,7 +284,31 @@ func set_time_mode(value: int) -> void:
 		hour=float(TIME_HOURS[time_mode])
 	apply_lighting()
 
+func wind_strength() -> float: return climate.wind_strength()
+
+func wind_vector() -> Vector2: return climate.wind_vector()
+
+func update_surface_water() -> void:
+	var next:=roundi(climate.wetness*128.0)
+	if next==wet_step: return
+	wet_step=next
+	for mat in surfaces: mat.set_shader_parameter("wetness",float(next)/128.0)
+	if is_instance_valid(environment) and native_advanced and effects_quality>=3:
+		environment.ssr_enabled=mode==1 or next>=32
+
 func advance_time(dt: float) -> void:
+	climate.advance(dt)
+	breeze_clock+=dt
+	if breeze_clock>=2.0 and is_instance_valid(sky_material):
+		breeze_clock=0.0
+		apply_wind(wind_vector(),wind_strength())
+		# A bounded, low-rate sky offset avoids rerendering sky radiance each frame.
+		var phase:=climate.age*TAU/Climate.PERIOD
+		set_sky_parameter("cloud_offset",Vector2(sin(phase),1.0-cos(phase))*float(Climate.WINDS[mode])*0.8)
+	if mode!=climate.mode:
+		mode=climate.mode
+		apply_visuals()
+	update_surface_water()
 	if time_mode!=0:
 		return
 	if world_clock:
@@ -301,14 +349,16 @@ func refresh_lamps() -> void:
 			var candidates: Array[Dictionary]=[]
 			for lamp in night_lights:
 				var distance: float=lamp.position.distance_squared_to(lamp_focus)
-				if (native_advanced and quality==3) or distance<32.0*32.0:
+				var radius:float=46.0 if native_advanced and quality==3 else 32.0
+				if distance<radius*radius:
 					candidates.append({"lamp":lamp,"distance":distance})
 			candidates.sort_custom(func(a,b): return float(a.distance)<float(b.distance))
-			var budget: int=LIGHT_BUDGET if not native_advanced or quality<2 else (candidates.size() if quality==3 else 12)
+			var budget:int=int(NATIVE_LAMP_BUDGET[quality]) if native_advanced else LIGHT_BUDGET
 			for i in range(mini(budget,candidates.size())):
 				selected_lamps[candidates[i].lamp]=true
 			if native_advanced and shadow_quality>=2 and effects_quality>=2:
-				for i in range(mini(12 if quality==3 and shadow_quality==3 else (4 if shadow_quality==3 else 2),candidates.size())):
+				var casters:int=mini(int(NATIVE_SHADOW_LAMP_BUDGET[quality]),6 if shadow_quality==3 else 2)
+				for i in range(mini(casters,candidates.size())):
 					shadowed_lamps[candidates[i].lamp]=true
 	var lamp_energy: float=(1.0-daylight)*(2.1 if native_advanced and effects_quality>=2 else 1.65)
 	for lamp in night_lights:
@@ -332,43 +382,28 @@ func set_sky_parameter(parameter: String,value: Variant) -> void:
 func apply_lighting() -> void:
 	if not is_instance_valid(sun):
 		return
-	var sky_top := Color("#5488ba")
-	var horizon := Color("#d9e3e7")
-	var ambient := Color("#c7dbef")
-	var light_color := Color("#ffe1b8")
-	var energy := 1.12
-	var fill := 0.45
-	var cloud_cover := 0.48
-	var cloud_color := Color("#f4f3ef")
-	if mode == 1:
-		sky_top = Color("#515d6b")
-		horizon = Color("#a0a9b0")
-		ambient = Color("#b7c8db")
-		light_color = Color("#d4e0ed")
-		energy = 0.58
-		fill = 0.66
-		cloud_cover = 0.77
-		cloud_color = Color("#aab5c2")
-	elif mode == 2:
-		sky_top = Color("#879bac")
-		horizon = Color("#e0e6ea")
-		ambient = Color("#d9e8f4")
-		light_color = Color("#e4ecff")
-		energy = 0.75
-		fill = 0.68
-		cloud_cover = 0.72
-		cloud_color = Color("#e2e8ef")
-	var elevation: float=sin((hour-6.0)*TAU/24.0)
-	daylight=smoothstep(-0.15,0.32,elevation)
-	var twilight: float=(1.0-smoothstep(0.10,0.42,absf(elevation)))*smoothstep(-0.25,-0.02,elevation)
+	var profile:Array=Climate.SKY[mode]
+	var sky_top:=Color(profile[0])
+	var horizon:=Color(profile[1])
+	var ambient:=Color(profile[2])
+	var light_color:=Color(profile[3])
+	var energy:=float(profile[4])
+	var fill:=float(profile[5])
+	var cloud_cover:=float(profile[6])
+	var cloud_color:=Color(profile[7])
+	var elevation: Dictionary=LightingCycle.sample(hour)
+	daylight=elevation.daylight
+	var twilight: float=elevation.low_sun
 	sky_top=Color("#101b39").lerp(sky_top,daylight).lerp(Color("#55658d"),twilight*0.52)
-	horizon=Color("#28354c").lerp(horizon,daylight).lerp(Color("#e79c72"),twilight*(0.78 if mode==0 else 0.32))
+	horizon=Color("#28354c").lerp(horizon,daylight).lerp(elevation.horizon_edge,twilight*(0.78 if mode==0 else 0.32))
 	ambient=Color("#8baddb").lerp(ambient,daylight)
-	light_color=Color("#a8bce9").lerp(light_color,daylight).lerp(Color("#ffb16d"),twilight*0.80)
+	light_color=Color("#a8bce9").lerp(light_color,daylight).lerp(elevation.edge_light,twilight*0.80)
+	var morning_warmth:float=float(elevation.morning_warmth)*(.26 if mode==0 else .10)
+	light_color=light_color.lerp(Color("#ffcd9c"),morning_warmth)
 	energy=lerpf(0.12,energy,daylight)+0.30*twilight
 	fill=lerpf(0.25,fill,daylight)
 	cloud_color=Color("#35435b").lerp(cloud_color,daylight).lerp(Color("#dc9c80"),twilight*0.50)
-	sun.rotation_degrees=Vector3(-maxf(8.0,absf(elevation)*57.0),wrapf((hour-12.0)*15.0-38.0,-180.0,180.0),0)
+	sun.rotation_degrees=Vector3(-float(elevation.altitude),float(elevation.heading),0.)
 	set_sky_parameter("night",1.0-daylight)
 	refresh_lamps()
 	set_sky_parameter("top_color",sky_top)
@@ -382,6 +417,9 @@ func apply_lighting() -> void:
 	environment.fog_enabled = true
 	environment.fog_light_color = horizon
 	environment.fog_density = 0.009 if mode == 0 else (0.023 if mode == 1 else 0.017)
+	# A slight clear-weather dawn haze; do not fight a weather override.
+	if mode==0: environment.fog_density+=.0018*float(elevation.mist)
+	if mode>=3: environment.fog_density=float(profile[8])
 	environment.ambient_light_color = ambient
 	if native_advanced and effects_quality>=1:
 		# Retain a readable body silhouette at night. Sky radiance provides
@@ -431,6 +469,7 @@ func apply_visuals() -> void:
 	get_tree().call_group("body_visuals","apply_skin_quality",skin_detail,show_veins)
 	for mat in surfaces:
 		mat.set_shader_parameter("weather", float(mode))
+		mat.set_shader_parameter("wetness",climate.wetness)
 		mat.set_shader_parameter("detail", 0.0 if quality == 0 else (0.45 if quality==1 else 1.0))
 	var gpu_weather:=native_advanced and quality>=2 and is_instance_valid(rain_gpu)
 	configure_particles(rain, mode == 1 and not gpu_weather, [220, 520, 900, 2200 if advanced else 1200][quality])
@@ -453,7 +492,7 @@ func apply_desktop_effects(advanced: bool) -> void:
 	environment.ssil_enabled=ultra
 	environment.ssil_radius=2.2
 	environment.ssil_intensity=0.62
-	environment.ssr_enabled=ultra and mode==1
+	environment.ssr_enabled=ultra and (mode==1 or climate.wetness>=0.25)
 	environment.ssr_max_steps=128 if ultra else 48
 	environment.ssr_fade_in=0.12
 	environment.ssr_fade_out=1.4
@@ -463,16 +502,16 @@ func apply_desktop_effects(advanced: bool) -> void:
 	environment.volumetric_fog_length=64.0
 	environment.volumetric_fog_anisotropy=0.40
 	environment.glow_enabled=hdr
-	environment.glow_intensity=0.42
-	environment.glow_strength=0.72
+	environment.glow_intensity=0.25
+	environment.glow_strength=0.56
 	environment.glow_bloom=0.0
-	environment.glow_hdr_threshold=1.1
+	environment.glow_hdr_threshold=1.32
 	environment.tonemap_mode=Environment.TONE_MAPPER_ACES if hdr else Environment.TONE_MAPPER_LINEAR
-	environment.tonemap_exposure=1.12 if hdr else 1.0
+	environment.tonemap_exposure=1.05 if hdr else 1.0
 	environment.adjustment_enabled=hdr
-	environment.adjustment_brightness=1.02
-	environment.adjustment_contrast=1.035
-	environment.adjustment_saturation=1.04
+	environment.adjustment_brightness=1.0
+	environment.adjustment_contrast=1.015
+	environment.adjustment_saturation=1.0
 
 func follow(point: Vector3) -> void:
 	if lamp_focus.distance_squared_to(point)>4.0:
