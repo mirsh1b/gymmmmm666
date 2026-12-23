@@ -1,0 +1,43 @@
+name: Real imported MakeHuman source and mass-fat matrix
+on:
+  push:
+    branches: ['review/dvor-stock-makehuman-*']
+permissions:
+  contents: read
+jobs:
+  godot-forward-plus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify exact CC0 original and canonical macro targets
+        working-directory: reviews/free-body-01
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb mesa-vulkan-drivers fonts-dejavu-core python3-numpy python3-pil
+          /usr/bin/python3 source.py /tmp/stock-body-src
+          OPENBLAS_NUM_THREADS=1 /usr/bin/python3 build.py /tmp/stock-body-src /tmp/stock-body-glb > /tmp/stock-morph-calibration.log
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot*
+      - name: Render the imported morphs, four matching angles
+        working-directory: reviews/free-body-01
+        env:
+          BODY_STUDY_SOURCE: /tmp/stock-body-glb
+          BODY_STUDY_OUT: /tmp/stock-photos
+        run: |
+          set -euo pipefail
+          mkdir -p "$BODY_STUDY_OUT"
+          /tmp/godot/Godot* --headless --path . --script capture.gd -- --verify
+          timeout 600s xvfb-run -a /tmp/godot/Godot* --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 60 --script capture.gd 2>&1 | tee /tmp/stock-render.log
+          grep -F 'NATIVE SOURCE REVIEW forward_plus/vulkan/' /tmp/stock-render.log
+          ! grep -E 'SCRIPT ERROR:|SHADER ERROR|^ERROR:' /tmp/stock-render.log
+          test "$(find "$BODY_STUDY_OUT" -name '*.png' -size +1k | wc -l)" -eq 40
+          /usr/bin/python3 plates.py "$BODY_STUDY_OUT"
+          cp /tmp/stock-body-glb/profiles.json /tmp/stock-render.log /tmp/stock-morph-calibration.log CREDITS.md "$BODY_STUDY_OUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MakeHuman-01-real-Godot-photos
+          path: /tmp/stock-photos
+          retention-days: 10
