@@ -88,6 +88,17 @@ func freeze_network_motion() -> void:
 func set_snapshot(value: Array, id: String, sample_ms: int=-1, stream_epoch: int=-1, arrival_ms: int=-1) -> void:
 	if value.size()!=19:
 		return
+	if npc:
+		var incoming:=Vector3(float(value[0]),float(value[1]),float(value[2]))
+		var site=preload("res://district_map.gd")
+		if not site.contains_resident(incoming):
+			if not snapshot.is_empty():return
+			# First pose can come from an older authority. Keep the resident present
+			# at its own entrance until a legal sample arrives; never move a player.
+			var entry:Vector3=site.resident_spawn(npc_identity)
+			value=value.duplicate()
+			value[0]=entry.x;value[1]=entry.y;value[2]=entry.z
+			value[4]=0;value[16]=0.0
 	player_id=id
 	var direct:=npc and local_npc
 	if network_frozen or remote_stream_epoch!=stream_epoch or remote_was_direct!=direct:
@@ -210,6 +221,9 @@ func _process(dt: float) -> void:
 		# A true respawn may need a longer correction; never snap on packet loss.
 		position=position.move_toward(desired,maxf(0.0,minf(dt,0.10))*12.0)
 		actor.rotation.y=lerp_angle(actor.rotation.y,yaw,k)
+	if npc:
+		# Network interpolation may extrapolate a good last sample at a gate.
+		position=preload("res://district_map.gd").constrain_to_site(position)
 	var muscles: Array = snapshot[13]
 	var style := int(snapshot[14])
 	if style != last_style:

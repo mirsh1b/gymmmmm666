@@ -60,7 +60,7 @@ func zone_kind(point: Vector3) -> String:
 	return District.zone_kind(point)
 
 func constrain(p: Vector3) -> Vector3:
-	return Vector3(clampf(p.x, MIN_X, MAX_X), p.y, clampf(p.z, MIN_Z, MAX_Z))
+	return District.constrain_to_site(p)
 
 func obstacle_key(point: Vector2) -> Vector2i:
 	return Vector2i(floori(point.x/OBSTACLE_CELL),floori(point.y/OBSTACLE_CELL))

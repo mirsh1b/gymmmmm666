@@ -6,6 +6,7 @@ const Crowd = preload("res://npc_crowd.gd")
 # model, so even the first few centimetres would be rejected. Actual steps
 # still go through pedestrian_clear() against all peers and human players.
 static func _path_blocked(crowd: Crowd, candidate: Vector3) -> bool:
+	if not Crowd.District.contains_resident(candidate):return true
 	if crowd.owner_game.has_method(&"walk_static_blocked"):
 		return crowd.owner_game.walk_static_blocked(candidate)
 	# Lightweight park-only owners expose the original scenery query.
@@ -28,6 +29,8 @@ static func prepare_navigation(crowd: Crowd) -> void:
 	crowd.navigation_ready=true
 
 static func safe_destination(crowd: Crowd, p: Vector3) -> Vector3:
+	if not Crowd.District.contains_resident(p):
+		p=Crowd.District.constrain_to_site(p) if p.is_finite() else Crowd.District.GATE
 	if is_instance_valid(crowd.owner_game) and crowd._path_blocked(p):
 		var id := crowd.open_cell(p)
 		return Vector3(float(id.x)*0.5,0,float(id.y)*0.5)
@@ -131,6 +134,7 @@ static func near_walk_blocked(crowd: Crowd, from: Vector3,to: Vector3) -> bool:
 
 # Walking contacts use the same closing-gap rule as the player.
 static func pedestrian_clear(crowd: Crowd, i: int,from: Vector3,to: Vector3) -> bool:
+	if not Crowd.District.contains_resident(to):return false
 	const GAP:=0.64
 	for j in range(crowd.agents.size()):
 		if j==i:
@@ -414,6 +418,8 @@ static func cached_route(crowd: Crowd, start: Vector2i,end: Vector2i) -> Array:
 	return crowd.route_cache[key].duplicate()
 
 static func route(crowd: Crowd, from: Vector3,to: Vector3) -> Array:
+	# An exterior waypoint is invalid, not a detour to an arbitrary bit of fence.
+	if not Crowd.District.contains_resident(to) or not Crowd.District.contains_resident(from):return []
 	# Blocked targets must resolve to a reachable cell,
 	# not simply the nearest free cell, which may be on an isolated island.
 	var forbidden: bool=is_instance_valid(crowd.owner_game) and crowd._path_blocked(to)

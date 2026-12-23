@@ -30,6 +30,14 @@ const PLINTH := Color("#716b61")
 const FLOOR := Color("#e1ceb0")
 const GLASS := Color("#73999a")
 
+# The treeline, road and housing outside the fence are scenery, not simulation
+# cells. One inclusive boundary is shared by movement, handoff and presentation.
+static func contains_resident(p: Vector3) -> bool:
+	return p.is_finite() and p.x>=MIN_X and p.x<=MAX_X and p.z>=MIN_Z and p.z<=MAX_Z
+
+static func constrain_to_site(p: Vector3) -> Vector3:
+	return Vector3(clampf(p.x,MIN_X,MAX_X),p.y,clampf(p.z,MIN_Z,MAX_Z))
+
 static func zone_at(point: Vector3) -> String:
 	for id in ZONES:
 		if ZONES[id].has_point(Vector2(point.x,point.z)):

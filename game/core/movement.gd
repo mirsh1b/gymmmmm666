@@ -420,10 +420,7 @@ static func walk_step(g: State, dt: float) -> void:
 	else:
 		g.collision_recoil_velocity=Vector3.ZERO
 	# Input axes use forward = -Y and retreat = +Y.
-	var local := Vector2.ZERO
-	local.x=float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A))
-	local.y=float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W))
-	local=local.limit_length(1.0)
+	var local := State.LocomotionSteering.read_axes()
 	var speed: float=g.net_walk_speed
 	if g.athlete.motion_mode!=-1:
 		g.walk_angular_velocity=0.0
@@ -433,32 +430,17 @@ static func walk_step(g: State, dt: float) -> void:
 	if local.length_squared()>0.0001:
 		g.resting=false
 		var move_intent: Dictionary=State.LocomotionSteering.intent(local,g.yard.rendered_yaw,g.athlete.rotation.y)
-		var rotate_to_direction: bool=bool(move_intent.rotate)
-		var sprinting: bool=Input.is_physical_key_pressed(KEY_SHIFT)
-		var desired: float=State.Athlete.RUN_SPEED if sprinting else State.Athlete.WALK_SPEED
-		# Backpedalling and lateral movement are controlled, not full-speed
-		# sprinting. Diagonals are normalized before the speed is applied.
-		var backward_amount: float=clampf(local.y,0.0,1.0)
-		var lateral_amount: float=absf(local.x)
-		var directional_slowdown: float=maxf(backward_amount*(0.32 if sprinting else 0.34),lateral_amount*(0.24 if sprinting else 0.28))
-		desired*=1.0-directional_slowdown
-		if rotate_to_direction:
-			var heading: float=float(move_intent.heading)
-			intended_turn=wrapf(heading-g.athlete.rotation.y,-PI,PI)
-			if speed<0.01:
-				g.walk_angular_velocity=0.0
-			var steering: Dictionary=State.LocomotionSteering.step(g.athlete.rotation.y,g.walk_angular_velocity,heading,speed,desired,dt)
-			g.athlete.rotation.y=float(steering.yaw)
-			g.walk_angular_velocity=float(steering.angular)
-			target_speed=float(steering.speed)
-			# Forward locomotion follows the body as it turns, never the
-			# unachieved camera heading.
-			target_direction=Vector3.FORWARD.rotated(Vector3.UP,g.athlete.rotation.y)
-		else:
-			g.walk_angular_velocity=State.LocomotionSteering.release(g.walk_angular_velocity,dt)
-			g.athlete.rotation.y+=g.walk_angular_velocity*dt
-			target_speed=desired
-			target_direction=move_intent.world
+		var sprinting:=Input.is_physical_key_pressed(KEY_SHIFT)
+		var desired:float=(State.Athlete.RUN_SPEED if sprinting else State.Athlete.WALK_SPEED)*local.length()
+		var heading:=float(move_intent.heading)
+		intended_turn=wrapf(heading-g.athlete.rotation.y,-PI,PI)
+		# Separate requested travel from current body orientation: a character
+		# facing an obstruction can turn and step away rather than push into it.
+		var steering:=State.LocomotionSteering.step(g.athlete.rotation.y,g.walk_angular_velocity,heading,speed,desired,dt)
+		g.athlete.rotation.y=float(steering.yaw)
+		g.walk_angular_velocity=float(steering.angular)
+		target_speed=float(steering.speed)
+		target_direction=move_intent.world
 	else:
 		g.walk_angular_velocity=State.LocomotionSteering.release(g.walk_angular_velocity,dt)
 		g.athlete.rotation.y+=g.walk_angular_velocity*dt
@@ -471,7 +453,8 @@ static func walk_step(g: State, dt: float) -> void:
 	else:
 		if target_speed>0.08:
 			g.walk_motion_direction=State.LocomotionSteering.blend_direction(g.walk_motion_direction,target_direction,speed,dt)
-		speed=State.Athlete.locomotion_speed(speed,target_speed,dt)
+		# Stop within one planted step when input is released.
+		speed=move_toward(speed,0.0,5.4*dt) if local.is_zero_approx() else State.Athlete.locomotion_speed(speed,target_speed,dt)
 	var displacement:=g.walk_motion_direction*speed*dt
 	var base_candidate:=g.athlete.position
 	if g.try_npc_collision(displacement,dt):
@@ -527,7 +510,7 @@ static func walk_step(g: State, dt: float) -> void:
 		g.toast_time = maxf(0.0, g.toast_time - dt)
 		g.message = g.toast
 	else:
-		g.message = ("ОСМОТР · %s · F2 — следующий · ПКМ — камера" % (State.Composition.preview_name(g.preview_stage))) if g.preview_stage >= 0 else ("E — шкафчик / причёски" if g.locker_near() else ("Весы · твои показатели" if g.scale_active else (g.nearby_station_hint(near, g.station_open_for_training) if near >= 0 else "W/S — вперёд и назад  ·  A/D — вбок  ·  Shift — бег  ·  F2 — осмотр")))
+		g.message = ("ОСМОТР · %s · F2 — следующий · ПКМ — камера" % (State.Composition.preview_name(g.preview_stage))) if g.preview_stage >= 0 else ("E — шкафчик / причёски" if g.locker_near() else ("Весы · твои показатели" if g.scale_active else (g.nearby_station_hint(near, g.station_open_for_training) if near >= 0 else "WASD / левый стик — идти относительно камеры  ·  Shift — бег  ·  F2 — осмотр")))
 
 # Only the privately inspected athlete changes. Limit shape reconstruction during
 # an F2 transition; on completion reuse the same arrays instead of allocating per frame.

@@ -20,6 +20,25 @@ window/stretch/scale=0.85
 [gui]
 theme/custom="res://ui_theme.tres"
 
+[input]
+
+walk_left={
+"deadzone": 0.18,
+"events": [Object(InputEventJoypadMotion,"device":-1,"axis":0,"axis_value":-1.0)]
+}
+walk_right={
+"deadzone": 0.18,
+"events": [Object(InputEventJoypadMotion,"device":-1,"axis":0,"axis_value":1.0)]
+}
+walk_forward={
+"deadzone": 0.18,
+"events": [Object(InputEventJoypadMotion,"device":-1,"axis":1,"axis_value":-1.0)]
+}
+walk_back={
+"deadzone": 0.18,
+"events": [Object(InputEventJoypadMotion,"device":-1,"axis":1,"axis_value":1.0)]
+}
+
 [rendering]
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.web="gl_compatibility"

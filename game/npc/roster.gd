@@ -181,7 +181,7 @@ static func become_authority(crowd: Crowd, saved: Array, checkpoint: Array = [])
 		Crowd.Social.migrate(p)
 	crowd.agents.clear()
 	for i in range(Crowd.COUNT):
-		var spawn: Vector3 = Crowd.District.resident_spawn(i)
+		var spawn: Vector3 = crowd.population_spawn(i)
 		crowd.agents.append({"pos":spawn,"yaw":0.0,"phase":"rest","timer":0.8+float((i*7)%13)*0.63,"station":-1,"ex":1,"kg":0.0,"reps":0,"hold":0.0,"unit":0.0,"duration":2.0,"target":5,"path":[],"speed":0.0,"height":0.0,"air":-1.0,"blend":0.0,"mount_yaw":0.0,"exit_from":Vector3.ZERO,"exit_to":Vector3.ZERO,"intensity":1,"grip":0})
 		Crowd.Train.reset_set(crowd.agents[i])
 		crowd.init_social(crowd.agents[i],i)
@@ -303,6 +303,10 @@ static func restore_checkpoint(crowd: Crowd, value: Array) -> void:
 		if crowd.navigation_ready:
 			var a: Dictionary=crowd.agents[i]
 			var phase:=str(a.phase)
+			# When the playable site changes, retain the resident's identity, history,
+			# and earned work. Only a physically invalid transient state is restarted.
+			if repair_exterior(crowd,i,a):
+				continue
 			var goal: Vector3=a.path[-1] if phase in ["walk","social_walk"] and not a.path.is_empty() else a.pos
 			var floor_active:=int(a.station)<0 and Crowd.Train.is_floor(int(a.ex)) and phase in Crowd.FLOOR_RESERVATION_PHASES
 			if floor_active and phase in ["fall","exit"]:
@@ -330,6 +334,27 @@ static func restore_checkpoint(crowd: Crowd, value: Array) -> void:
 				a.seat=-1
 				a.path=[]
 				a.speed=0.0
+
+static func repair_exterior(crowd: Crowd, id:int,a:Dictionary)->bool:
+	var outside:=not Crowd.District.contains_resident(a.pos)
+	var invalid:=outside
+	if not invalid:
+		for waypoint in a.path:
+			if not Crowd.District.contains_resident(waypoint):invalid=true;break
+	if str(a.phase) in ["fall","exit"] and (not Crowd.District.contains_resident(a.exit_from) or not Crowd.District.contains_resident(a.exit_to)):
+		invalid=true
+	if not invalid:return false
+	if str(a.phase) in ["mount","train","failed","fall","exit"]:
+		Crowd.Train.apply_earned(crowd.profiles[id],a)
+	Crowd.Train.reset_set(a)
+	var dest:Vector3=crowd.population_spawn(id) if outside else a.pos
+	a.merge({"pos":dest,"phase":"rest","station":-1,"timer":1.0,"path":[],"speed":0.0,"seat":-1,
+		"social_kind":"","social_target":-1,"social_next":"","speech":"","speech_left":0.0,"height":0.0,
+		"blend":0.0,"air":-1.0,"collision_velocity":Vector3.ZERO,"collision_fall":-1.0,"exit_from":dest,"exit_to":dest},true)
+	a.erase("party_id")
+	if bool(a.get("population_absent",false)):
+		a.phase="away";a.away=true
+	return true
 
 static func init_social(crowd: Crowd, a: Dictionary,i: int) -> void:
 	var defaults: Dictionary={"visit_left":95.0+float((i*37)%101),"social_kind":"","social_time":0.0,"social_duration":0.0,"social_target":-1,"seat":-1,"speech":"","speech_left":0.0,"invite_left":45.0+float(i)*12.0,"rest_count":0,"away":false,"social_next":"","social_cooldown":0.0,"collision_fall":-1.0,"collision_direction":[0.0,0.0,0.0],"collision_heavy":false,"collision_cooldown":0.0,"collision_velocity":Vector3.ZERO}
