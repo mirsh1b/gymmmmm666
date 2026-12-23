@@ -155,6 +155,12 @@ func shape(kind: String, p: Vector3, size: Vector3, color: Color, angle: float =
 	batches[key].append([Transform3D(basis,p),color])
 	instance_count += 1
 
+func shape_transform(kind:String,t:Transform3D,color:Color,layer:int=0)->void:
+	var key:="%s:%d"%[kind,layer]
+	if not batches.has(key):batches[key]=[]
+	batches[key].append([t,color])
+	instance_count+=1
+
 func box(p: Vector3,size: Vector3,color: Color,angle: float = 0.0,layer: int = 0) -> void:
 	shape("box",p,size,color,angle,layer)
 
@@ -306,11 +312,14 @@ func build_recreation() -> void:
 	bench(shelter)
 
 func tree(p: Vector3,height: float,layer: int = 0) -> void:
+	var planting:=Vector2(p.x,p.z)
+	var street_tree:=layer==2 and p.z>40. and p.z<46.
+	if street_tree:p=preload("res://world/residential_facade.gd").south_planting(p)
 	var green := Color("#536f4c").lerp(Color("#81945a"),rng.randf())
 	column(p+Vector3(0,height*0.35,0),Vector3(height*0.055,height*0.70,height*0.055),Color("#655542"),layer)
 	# Beyond the fence the skyline alternates narrow evergreens, spreading
 	# double crowns and lighter young trees. All remain instanced far scenery.
-	var variant:int=absi(hash(Vector2(p.x,p.z)))%4
+	var variant:int=absi(hash(planting))%4
 	if layer==2 and variant==0:
 		shape("evergreen",p+Vector3(0,height*.55,0),Vector3(height*.48,height*.53,height*.47),Color("#4c6959"),0,2)
 		shape("evergreen",p+Vector3(0,height*.75,0),Vector3(height*.34,height*.55,height*.34),Color("#5e7765"),0,2)
@@ -319,6 +328,7 @@ func tree(p: Vector3,height: float,layer: int = 0) -> void:
 		leaf(p+Vector3(height*.10,height*.77,-height*.045),Vector3(height*.41,height*.53,height*.43),green.lightened(.05),2)
 	else:
 		leaf(p+Vector3(0,height*0.77,0),Vector3(height*0.48,height*0.58,height*0.46),green,layer)
+	if street_tree:preload("res://world/street_court.gd").crown_branches(self,p,height,green,variant==0)
 	if layer != 2:
 		for i in range(3):
 			var a := float(i)*TAU/3.0+rng.randf_range(-0.5,0.5)
@@ -348,10 +358,15 @@ func building(p: Vector3,angle: float,floors: int,width: float,depth: float,dist
 	var h := float(floors)*2.65
 	var color := Color("#b7ad9a").lerp(Color("#829293"),rng.randf())
 	var layer := 2 if distant else 0
-	shape("facade",p+Vector3(0,h*0.5,0),Vector3(width,h,depth),color,angle,layer)
+	if not distant:shape("facade",p+Vector3(0,h*0.5,0),Vector3(width,h,depth),color,angle,layer)
 	# Buildings are axis-aligned or quarter-turns in the district.
 	var ext: Vector3=Vector3(absf(cos(angle))*width+absf(sin(angle))*depth,h,absf(sin(angle))*width+absf(cos(angle))*depth)
 	camera_solid(p+Vector3(0,h*0.5,0),ext)
+	if distant:
+		preload("res://world/residential_facade.gd").build(self,p,angle,floors,width,depth,color)
+		# Preserve the old per-window tint draws in the park's private palette RNG.
+		for _window in range(floors*maxi(2,floori(width/2.0))):rng.randf()
+		return
 	box(p+Vector3(0,h+0.17,0),Vector3(width+0.32,0.34,depth+0.32),color.darkened(0.25),angle,layer)
 	var windows := maxi(2,floori(width/2.0))
 	for f in range(floors):
