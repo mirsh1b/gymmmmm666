@@ -67,10 +67,10 @@ func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
 		for dir in [-1.0,1.0]:
 			var ax:float=dir*.39;var rx:float=dir*.265
 			y.tube(p+Vector3(ax,3.90,0),p+Vector3(ax,3.54,0),.024,TRIM)
-			rod(idle,Vector3(ax,3.54,0),Vector3(rx,2.619,0),.016,black)
+			rod(idle,Vector3(ax,3.54,0),Vector3(rx,2.6075,0),.016,black)
 			var torus:=TorusMesh.new();torus.inner_radius=.09;torus.outer_radius=.125;torus.rings=32;torus.ring_segments=12
 			var ring:=MeshInstance3D.new();ring.mesh=torus;ring.material_override=y.material(Color("#c29767"))
-			idle.add_child(ring);ring.position=Vector3(rx,2.50,0);ring.rotation.x=PI*.5
+			idle.add_child(ring);ring.position=Vector3(rx,2.50,0);ring.basis=Basis(Vector3.UP,dir*1.32)*Basis(Vector3.RIGHT,PI*.5)
 		y.station_label("ГИМНАСТИЧЕСКИЕ КОЛЬЦА",p+Vector3(0,4.24,0))
 	occupancy([],[])
 

@@ -1,0 +1,55 @@
+name: Six ring movements in the public courtyard
+on:
+  workflow_dispatch:
+  push:
+    branches: ['review/dvor-rings-solo-*']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [public651, corrected]
+        kg: [50,100,130]
+    defaults:
+      run:
+        working-directory: game
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native park motion proof
+        env:
+          RING_BODY: ${{ matrix.kg }}
+          RING_OUT: /tmp/proof
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y xvfb mesa-vulkan-drivers ffmpeg
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot; chmod +x /tmp/godot/Godot*
+          mkdir -p "$RING_OUT"
+          if [ "${{ matrix.version }}" = public651 ]; then
+            cp tools/ring_park_motion_review.gd /tmp/capture.gd
+            git fetch --depth=1 origin d7009e85de04ecbee6e015d3ec1055f89e4e5860
+            git -C .. checkout --detach d7009e85de04ecbee6e015d3ec1055f89e4e5860
+            cp /tmp/capture.gd tools/ring_park_motion_review.gd
+          fi
+          export RING_SHA="$(git rev-parse HEAD)"
+          /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import > /tmp/import.log 2>&1
+          timeout 1320s xvfb-run -a /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 60 --script res://tools/ring_park_motion_review.gd 2>&1 | tee /tmp/proof/renderer.txt
+          if grep -E 'SCRIPT ERROR:|SHADER ERROR|ERROR:' /tmp/proof/renderer.txt; then exit 1;fi
+          grep -F 'RING FIELD DEVICE forward_plus/vulkan/' /tmp/proof/renderer.txt
+          test "$(find /tmp/proof/stills -name '*.png' -size +1k | wc -l)" -eq 36
+          ffmpeg -loglevel error -framerate 12 -i /tmp/proof/frames/%05d.jpg -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -movflags +faststart /tmp/proof/rings.mp4
+          ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,duration -of json /tmp/proof/rings.mp4 > /tmp/proof/film.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rings-${{ matrix.version }}-${{ matrix.kg }}
+          path: |
+            /tmp/proof/stills/
+            /tmp/proof/film.json
+            /tmp/proof/renderer.txt
+            /tmp/proof/motion.json
+            /tmp/proof/rings.mp4
+          retention-days: 7

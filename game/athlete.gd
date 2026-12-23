@@ -634,8 +634,12 @@ func pose_special(ex:int,phase:float,sway:float,form:float,mass:float,g:Array,mo
 	if is_instance_valid(anatomical_model) and anatomical_model.loaded:
 		anatomical_model.update_growth(g);anatomical_model.contraction_dt=clampf(dt,1.0/120.0,0.1);anatomical_model.external_load=clampf(mass/75.0+0.35,0,1)
 		upper=anatomical_model.bone_length(2);fore=anatomical_model.bone_length(3);palm=anatomical_model.bone_length(4);torso=anatomical_model.bone_length(0);width=absf(anatomical_model.rest_a[2].x)
-	var target:Dictionary=SpecialMotion.target(ex,clampf(phase,0.0,1.28) if ex in [28,29] else p,sway,form,stature_scale,Vector2(upper,fore),palm,torso,width,mass)
+	var target:Dictionary=SpecialMotion.target(ex,clampf(phase,0.0,1.28) if ex in [28,29] else p,sway,form,stature_scale,Vector2(upper,fore),palm,torso,width,mass,ratio)
 	target.gait["exercise_phase"]=p
+	# On entry/exit the suspended ring remains on the strap, not the
+	# interpolating airborne hand. Save the true physical anchor separately.
+	var staged_ring:Dictionary={}
+	if ex>=28 and contact<.999:staged_ring={"hands":target.hands.duplicate()}
 	var alias:=SpecialMotion.ik_kind(ex)
 	var live:=contact
 	if contact<0.999:
@@ -652,7 +656,7 @@ func pose_special(ex:int,phase:float,sway:float,form:float,mass:float,g:Array,mo
 	# Pendant belongs only to weighted rings; free dumbbells or the preacher
 	# bar must never acquire a second phantom belt, bar or prop.
 	show_weights(0 if ex==29 and live>=0.98 else -1,mass,Vector3(target.hip),Vector3.ZERO,failed,false)
-	if live<0.999 and is_instance_valid(hand_equipment):hand_equipment.clear()
+	if ex<28 and live<0.999 and is_instance_valid(hand_equipment):hand_equipment.clear()
 	if ex==29 and hanging.visible:
 		var anchor:=Vector3(target.hip)+Vector3(0,-0.025,-0.20)
 		var swing:float=exercise_motion.pendulum(anchor,dt,mass)
@@ -663,10 +667,10 @@ func pose_special(ex:int,phase:float,sway:float,form:float,mass:float,g:Array,mo
 		var top:Vector3=chain.position+Vector3.UP*0.115
 		hanging.position=anchor-hanging.quaternion*(top/stature_scale)
 		weight_label.position=hanging.position+Vector3(0,-0.18,0)
-	if live>=0.999:
+	if live>=0.999 or ex>=28:
 		if not is_instance_valid(hand_equipment):
 			hand_equipment=HandEquipment.new();hand_equipment.name="ActiveHandEquipment";add_child(hand_equipment);hand_equipment.set_scott_stack(pending_scott_stack)
-		hand_equipment.draw(ex,target,p,sway,form,mass,stature_scale)
+		hand_equipment.draw(ex,staged_ring if not staged_ring.is_empty() else target,p,sway,form,mass,stature_scale)
 
 func pose_squat(height: float,mass: float,muscles: Array,mount: float,dt: float,ratio: float,failed: bool) -> void:
 	var p: float=clampf(height,0.0,1.0)
