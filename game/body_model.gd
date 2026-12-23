@@ -195,6 +195,7 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 		# owner now see the same saved fat and independently trained abdomen.
 		mat.set_shader_parameter("body_fat",float(physique.fat))
 		mat.set_shader_parameter("core_definition",Physique.core_definition(physique))
+		mat.set_shader_parameter("core_rest_strength",Vector2(smoothstep(.22,1.16,float(physique.groups[3])),smoothstep(.22,1.16,float(physique.groups[4]))))
 		refresh_muscle_uniforms(true)
 
 func set_physiology(value: Array,wet: float) -> void:

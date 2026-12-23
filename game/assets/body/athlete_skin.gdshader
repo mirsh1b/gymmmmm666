@@ -13,6 +13,7 @@ uniform bool veins_enabled = true;
 uniform float pump : hint_range(0.0,1.0) = 0.0;
 uniform vec3 skin_filter = vec3(1.0);
 uniform float body_fat = 14.0;
+uniform vec2 core_rest_strength=vec2(0.0);
 uniform vec2 core_definition = vec2(0.0); // permanently trained rectus / obliques, with adipose cover
 // Surface contour only; does not change training stats or collision shapes.
 uniform float relief_strength : hint_range(0.0,1.0) = 1.0;

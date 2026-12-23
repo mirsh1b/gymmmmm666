@@ -12,7 +12,7 @@ const FORE_AX:Vector3=Vector3(0.1353853,-0.1287553,-0.1910239)
 # Layout is private to this immutable atlas; the public eight named training
 # groups are projected by anatomical_physique. Side dominance is visual only.
 static func coordinates(groups:Array)->Array:
-	return [(float(groups[1])+float(groups[2]))*0.5,groups[11],groups[12],groups[13],groups[14],groups[15],groups[0],(float(groups[9])+float(groups[10]))*0.5]
+	return [(float(groups[1])+float(groups[2]))*0.5,groups[11],groups[12],groups[13],groups[14],groups[15],groups[0],(float(groups[9])+float(groups[10]))*0.5,groups[3],groups[4]]
 
 static func bell(v:float,c:float,w:float)->float:
 	var x:float=(v-c)/w

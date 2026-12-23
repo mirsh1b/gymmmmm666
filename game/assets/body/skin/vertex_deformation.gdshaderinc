@@ -200,7 +200,18 @@ void vertex() {
 		// is real vertex displacement in rest-space; the contour responds to
 		// the view, pose and every actual light. The gate is zero for a novice.
 		float active_core=core_sculpt_delta(rest_point,local_growth,muscle_owner.x);
-		bounded=mix(bounded,braced+smooth_soft+0.12*shape_relief+active_core*0.94,belly);
+		// Respect the genuine broad shape in the CPU rest mesh. Add only its
+		// dynamic fine detail at low fat; adipose softens, rather than painting
+		// over or rebuilding, the underlying paired muscle columns at high fat.
+		float gu=x/(0.065+0.013*smoothstep(1.145,1.234,y));
+		float gy=y-0.008*gu*(1.7-gu)-0.003*tanh(rest_point.x/0.012);
+		float grows=0.35*region_bell(gy,1.038,0.036)+0.8*region_bell(gy,1.094,0.030)+region_bell(gy,1.154,0.025)+0.85*region_bell(gy,1.208,0.023);
+		float separation=region_bell(gy,1.124,0.014)+0.84*region_bell(gy,1.182,0.013);
+		float physical_core=(0.0075*grows*region_bell(gu,0.49,0.48)-0.0027*separation*region_bell(gu,0.51,0.48)-0.0023*region_bell(x,0.0,0.011))*core_rest_strength.x;
+		physical_core*=smoothstep(1.002,1.043,y)*(1.-smoothstep(1.233,1.29,y))*(1.-smoothstep(0.137,0.16,x))*(1.-smoothstep(-0.085,-0.032,z));
+		bounded=mix(bounded,braced+smooth_soft+0.12*shape_relief+active_core*0.65,belly);
+		bounded-=physical_core*0.88*smoothstep(15.,26.,body_fat);
+
 		// Animate only rib-cage skin, not neck, arms, waistband, rig or IK.
 		float ribs = torso * smoothstep(1.10,1.22,y) * (1.0-smoothstep(1.39,1.48,y));
 		float breath_offset = 0.0;

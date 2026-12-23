@@ -38,7 +38,7 @@ func run()->void:
 			if region==5:shared_peak=maxf(shared_peak,minf(bi[i],dist))
 		ck(remote_peak<0.00002 and off_arm<0.00002,"head, hands, feet and distant regions are pinned for "+LABEL[region])
 		if region!=3:ck(peak>0.010 and moved>36,"real independent native surface "+LABEL[region])
-		else:ck(m.source_body_mesh==mesh0 and m.material_slots[0].get_shader_parameter("core_definition").x>0.9,"same earned abdominal shader/fat response, no redundant body rebuild")
+		else:ck(m.source_body_mesh!=mesh0 and moved>=20 and peak>0.003 and peak<0.012 and m.material_slots[0].get_shader_parameter("core_definition").x>0.9,"earned rectus changes real source mesh while fat, tone and pump stay independent")
 		if region==5:ck(shared_peak<0.003,"biceps and triceps must not enlarge the same cylinder")
 		ck(is_equal_approx(Balance.body_mass(g),85.0) and m.rig.get_bone_rest(2)==bind,"mass and rig unchanged")
 		print(LABEL[region],": ",moved," actual vertices >1 mm, peak=",snappedf(peak*1000.0,0.01)," mm, distant leak=",remote_peak)
