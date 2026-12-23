@@ -8,8 +8,8 @@ const REFERENCE_FAT := 14.0
 const LANDMARK_KG := [50.0, 60.0, 70.0, 75.0, 85.0, 100.0, 130.0]
 const LANDMARK_BUILD := [0.06, 0.21, 0.38, 0.50, 0.67, 0.84, 1.0]
 # Both 75 kg entries deliberately use the same weight AND height.
-const PREVIEW_KG := [50, 60, 70, 75, 75, 85, 100, 115, 130]
-const PREVIEW_FAT := [14.0, 14.0, 14.0, 11.5, 23.0, 14.0, 14.0, 14.0, 14.0]
+const PREVIEW_KG := [50, 60, 70, 75, 75, 85, 100, 115, 130, 130]
+const PREVIEW_FAT := [14.0, 14.0, 14.0, 11.5, 23.0, 14.0, 14.0, 14.0, 14.0, 5.0]
 
 static func finite_in(raw: Variant, fallback: float, lo: float, hi: float) -> float:
 	if not (raw is int or raw is float) or not is_finite(float(raw)):
@@ -104,4 +104,5 @@ static func preview_name(stage: int) -> String:
 	if stage==4:return "75 кг · мягкий силуэт"
 	if stage==5:return "85 кг · развитая мускулатура"
 	if stage==6:return "100 кг · массивный атлет"
+	if stage==9:return "130 кг · сценический эталон · 5% (визуальный)"
 	return "%d кг" % PREVIEW_KG[clampi(stage,0,PREVIEW_KG.size()-1)]

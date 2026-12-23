@@ -87,6 +87,11 @@ func morph_chunk(chunk: int) -> void:
 			vertices[dst]=vertices[dst].lerp(shell,chest_mask[i]*smoothstep(0.0,0.38,maxf(amount,local_amount)))
 		if key.size()>=23 and p.z<.010 and p.y>1.002 and p.y<1.29 and absf(p.x)<.16:
 			vertices[dst]+=preload("res://athlete_modules/rectus_wall.gd").surface(p,float(key[21]),float(key[22]))
+		if key.size()>=21 and p.z>-.054 and p.y>.999 and p.y<1.507 and absf(p.x)<.225:
+			var trunk:=0.
+			for j in 4:
+				if bone_indices[i*4+j]==0:trunk+=bone_weights[i*4+j]
+			vertices[dst]+=preload("res://athlete_modules/posterior_mantle.gd").surface(p,float(key[13]),trunk)
 		vertices[dst]=preload("res://athlete_modules/axillary_skin_transfer.gd").bridge(p,vertices[dst],amount)
 		# Keep facial proportions and scalp contact stable at all body weights.
 		vertices[dst] = vertices[dst].lerp(p,face_blends[i])

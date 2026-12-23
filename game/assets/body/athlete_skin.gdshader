@@ -242,7 +242,7 @@ void fragment() {
 			// pixel-frequency contrast as the athlete goes into the distance.
 			float resolvable=1.0-smoothstep(0.010,0.030,length(fwidth(p)));
 			sculpted*=resolvable;
-			skin*=mix(vec3(1.),vec3(0.73,0.82,0.79),0.63*sculpted.y);
+			skin*=mix(vec3(1.),vec3(0.73,0.82,0.79),min(0.95,0.64*sculpted.y));
 			height_field+=vein_core*0.00065+sculpted.x*0.00195;
 
 		}

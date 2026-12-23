@@ -168,13 +168,20 @@ func refresh_shape_traits() -> void:
 		mat.set_shader_parameter("shape_traits",Traits.for_identity(face_identity,stature))
 		mat.set_shader_parameter("muscle_traits",Traits.muscle_for_identity(face_identity,stature))
 
+# Authored private stage look; never substitute a cosmetic percentage in
+# the saved/replicated physique, total mass, economy or training mechanics.
+var visual_cover_percent:=14.0
 func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	if identity>=0:
 		set_face_identity(identity)
 	var next:=Physique.clean(value,g,identity)
 	physique_growth=g.duplicate()
-	if next==physique:
+	var visual:=float(next.fat)
+	if identity<0 and value is Dictionary:
+		visual=Physique.numeric(value.get("fat",visual),visual,5.,28.)
+	if next==physique and is_equal_approx(visual,visual_cover_percent):
 		return
+	visual_cover_percent=visual
 	physique=next
 	var upper:=RegionSurface.coordinates(physique.groups)
 	var legs:Array=physique.groups.slice(5,9)
@@ -193,7 +200,7 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 			head_accessories.set_complexion(Physique.TONES[int(physique.tone)])
 		# Use the actual cleaned appearance; a freshly connected guest and the
 		# owner now see the same saved fat and independently trained abdomen.
-		mat.set_shader_parameter("body_fat",float(physique.fat))
+		mat.set_shader_parameter("body_fat",visual_cover_percent)
 		mat.set_shader_parameter("core_definition",Physique.core_definition(physique))
 		mat.set_shader_parameter("core_rest_strength",Vector2(smoothstep(.22,1.16,float(physique.groups[3])),smoothstep(.22,1.16,float(physique.groups[4]))))
 		refresh_muscle_uniforms(true)

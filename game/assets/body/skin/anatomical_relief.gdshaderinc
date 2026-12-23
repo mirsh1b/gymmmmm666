@@ -95,7 +95,14 @@ float core_sculpt_delta(vec3 p,float growth,float ownership) {
 	float grooves=0.42*region_bell(axis,1.088,0.013)+region_bell(axis,1.169,0.011)+0.68*region_bell(axis,1.225,0.012);
 	float lower_v=region_bell(x,0.075+0.87*(y-1.047),0.014)*region_bell(y,1.063,0.049)*front;
 	float oblique=oblique_strength*(side*(0.0054*slips-0.0028*grooves)-0.0021*lower_v);
-	return 0.90*clamp((rectus+oblique)*gate,-0.0095,0.014);
+	// Competition-stage look is additive only on developed local muscles.
+	// Lower rectus is elongated; the subcostal rows arc outward, not a grid.
+	float stage_dry=(1.-smoothstep(5.,12.5,body_fat));
+	float lower_pair=region_bell(x,0.035+0.12*(y-1.045),0.027)*region_bell(arch,1.058,0.034);
+	float oblique_edge=region_bell(x,0.100+0.32*(y-1.12),0.013)*region_bell(y,1.134,0.085);
+	float extra=front*abs_strength*(0.0038*lower_pair+0.0025*bellies-0.0020*intersections)
+		+oblique_strength*(side*(0.0058*slips-0.0038*grooves)-0.0025*lower_v-0.0025*oblique_edge);
+	return 0.90*clamp((rectus+oblique)*gate,-0.0095,0.014)+stage_dry*extra*gate;
 }
 
 float anatomical_relief(vec3 source,float growth,float tension) {
@@ -121,6 +128,8 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	float glute=contour_development(muscle_1.y*muscle_traits.z,growth);
 	float lean=1.0-0.90*smoothstep(9.0,28.0,body_fat);
 	float tone=lean*(0.88+0.12*clamp(tension,0.0,1.0));
+	float stage_dry=(1.-smoothstep(5.,12.5,body_fat))*smoothstep(.30,1.25,growth);
+	tone*=1.+.39*stage_dry;
 	// Chest: broad sternal belly, clavicular head, and rounded inferior
 	// border. The furrow is a narrow negative displacement, not pigment.
 	float chest=front*trunk*(1.0-smoothstep(0.145,0.225,x))*smoothstep(1.235,1.275,y)*(1.0-smoothstep(1.43,1.48,y));
@@ -262,6 +271,12 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 		value+=(1.72*upper_lines+pec_fold+dorsal+cap_seam+arm_insert+fore_insert)*local_gate;
 		value+=1.65*clamp(quad_detail+calf_detail,-0.006,0.007)*max(mature,max(quad*thigh.z,calf*shin.z))*definition;
 	}
+	// Scapular spine, the diagonal lower lat margin and lumbar columns are
+	// broad lit transitions. Stage conditioning reveals them, not grids of black ink.
+	float fan_edge=region_bell(x,0.068+0.44*(y-1.11),0.015)*region_bell(y,1.23,.104);
+	float blade_edge=region_bell(y,1.314+0.28*x,0.012)*region_bell(x,.102,.056);
+	float lumbar_twins=region_bell(x,.040+.12*(y-1.11),.021)*region_bell(y,1.16,.104);
+	value+=rear*trunk*lat*(.0040*lumbar_twins-.0075*fan_edge-.0070*blade_edge)*(.43+.57*stage_dry);
 	float cover=1.0-smoothstep(10.0,26.0,body_fat);
 	float trained_core=smoothstep(0.55,0.96,core_definition.x)*cover;
 	float core=core_sculpt_delta(source,growth,muscle_owner.x)*(1.0+0.32*trained_core);
