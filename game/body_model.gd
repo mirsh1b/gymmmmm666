@@ -536,7 +536,7 @@ func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> V
 		return Vector3(0,0.86,0.51 if exercise==0 and grip==2 else -0.51).normalized()
 	if exercise in [1,14,15,16]:
 		return Vector3(0,-0.26,-0.97).normalized()
-	if exercise == 5:
+	if exercise in [5,34,35,36]:
 		return Vector3(0,-0.60,-0.80).normalized()
 	if exercise == 6:
 		return Vector3(0,0.90,-0.43).normalized()
@@ -551,7 +551,7 @@ func desired_palm(exercise: int,grip: int,side: float,direction: Vector3) -> Vec
 		normal = Vector3(0,direction.z,-direction.y)
 		if exercise==0 and grip==2:
 			normal = Vector3(0,-direction.z,direction.y)
-	elif exercise in [1,5,14,15,16]:
+	elif exercise in [1,5,14,15,16,34,35,36]:
 		normal = Vector3.DOWN
 	elif exercise==6:
 		normal = Vector3(0,0.45,0.89)
@@ -573,7 +573,7 @@ func drive_hand(index: int,side: int,wrist: Vector3,direction: Vector3,palm: Vec
 
 func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,relaxed: float = 0.14) -> void:
 	var amount: float = 0.0
-	if exercise in [0,2,3,4,5,10,11,12,13,17,18,19,20,21]:
+	if exercise in [0,2,3,4,5,10,11,12,13,17,18,19,20,21,34,35,36]:
 		amount = 0.76
 	elif exercise == 6:
 		amount = 0.93

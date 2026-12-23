@@ -138,7 +138,7 @@ static func bar_mount_targets(from: Dictionary,to: Dictionary,progress: float,st
 	var knees: Array=mid["knees"].duplicate()
 	var ankles: Array=mid["ankles"].duplicate()
 	var hands: Array=mid["hands"].duplicate()
-	if exercise==5:
+	if exercise in [5,34,35,36]:
 		match id:
 			0:
 				# Set both hands on the rails before pushing the torso upward.

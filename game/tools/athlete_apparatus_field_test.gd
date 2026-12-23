@@ -25,7 +25,8 @@ func run()->void:
 			var kind: int=-1 if floor_spot else Layout.station_type(id)
 			var where: Vector3=Layout.FLOOR_POINTS[id-Layout.CENTERS.size()] if floor_spot else Layout.center(id)
 			var routes: Array=[1,14,15,16] if floor_spot else ([0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21] if kind==0 else [kind])
-			if kind==24:routes=[24,25,26,27]
+			if kind==5:routes=[5,34,35,36]
+			elif kind==24:routes=[24,25,26,27]
 			elif kind==28:routes=[28,29,30,31,32,33]
 			for ex:int in routes:
 				exercises[ex]=true;ids[id]=true

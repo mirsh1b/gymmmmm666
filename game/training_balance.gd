@@ -75,12 +75,13 @@ static func dose_decay(current: float, dt: float) -> float:
 # Stable IDs preserve old saves and multiplayer.
 const Iron=preload("res://free_weights.gd")
 const Rings=preload("res://ring_training.gd")
+const Bars=preload("res://parallel_bars.gd")
 const SQUAT = 22
-const EXERCISE_COUNT = 34
+const EXERCISE_COUNT = 37
 const MUSCLE_UPS = [17, 18, 2, 19]
 const FRONT_VARIANTS = [10, 11, 12, 13, 4]
 const FLOOR_STATICS = [14, 15, 16]
-const STATICS = [3, 4, 10, 11, 12, 13, 14, 15, 16, 20, 33]
+const STATICS = [3, 4, 10, 11, 12, 13, 14, 15, 16, 20, 33, 34]
 
 # Full mastery takes 90 minutes of valid, productive work on each exercise.
 # Rest, failed reps, incomplete holds and idle time are not included.
@@ -113,6 +114,7 @@ static func max_weight(exercise: int) -> float:
 	if exercise==23:return Iron.SCOTT_MAX
 	if Iron.is_dumbbell(exercise):return float(Iron.DB_LOADS.back())
 	if exercise==29:return 60.0
+	if Bars.is_parallel_bar(exercise):return Bars.max_weight(exercise)
 	match exercise:
 		0, 2, 5: return 80.0
 		1, 3, 4: return 50.0
@@ -122,6 +124,7 @@ static func max_weight(exercise: int) -> float:
 static func exercise_weights(exercise: int, grip: int, transitioned: bool) -> Array:
 	if Iron.is_iron(exercise):return Iron.weights(exercise)
 	if Rings.is_ring(exercise):return Rings.weights(exercise,grip,transitioned)
+	if Bars.is_parallel_bar(exercise):return Bars.weights(exercise)
 	match exercise:
 		0:
 			match grip:
@@ -157,6 +160,7 @@ static func exercise_weights(exercise: int, grip: int, transitioned: bool) -> Ar
 static func exercise_demand(exercise: int, mass: float, body: float, transitioned: bool) -> float:
 	if Iron.is_iron(exercise):return Iron.demand(exercise,mass)
 	if Rings.is_ring(exercise):return Rings.demand(exercise,mass,body,transitioned)
+	if Bars.is_parallel_bar(exercise):return Bars.demand(exercise,mass,body)
 	var required := 0.0
 	match exercise:
 		0: required = 25.0

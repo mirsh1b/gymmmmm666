@@ -68,7 +68,7 @@ func apply_strength_style(out: Dictionary,p: float) -> void:
 			# Pull-up: chest leads, pelvis trails, knees flex under high effort.
 			angle=-0.065*grind-0.025*drive
 			knee_angle=0.14*grind
-		5:
+		5,36:
 			# Dips stay stacked over the bars. A large chest-led pitch makes
 			# the shoulder line rotate while the hands remain pinned to the rails.
 			# Keep the torso correction subtle; the IK solver handles the arm path.
@@ -88,7 +88,7 @@ func apply_strength_style(out: Dictionary,p: float) -> void:
 			# Do not change the required turnover or introduce a kip into strict reps.
 			angle=-0.025*drive
 			knee_angle=0.035*grind
-		3,4,10,11,12,13,20,21:
+		3,4,10,11,12,13,20,21,34,35:
 			angle=0.012*strain_blend*smoothstep(0.7,1.0,p)
 		6,7,8,9,14,15,16:
 			# Bench supports, trick catches and planted floor holds stay fixed.
@@ -105,7 +105,7 @@ func apply_strength_style(out: Dictionary,p: float) -> void:
 		for i in range(2):
 			var knee: Vector3=out.knees[i]
 			out.ankles[i]=knee+flex*(Vector3(out.ankles[i])-knee)
-	if kind in [0,1,5]:
+	if kind in [0,1,5,36]:
 		# Neck remains the same length; the gaze follows the effort.
 		out.head=shoulder+Quaternion(Vector3.RIGHT,-0.055*drive)*(Vector3(out.head)-shoulder)
 	out.hip=hip
@@ -156,17 +156,17 @@ func step(ex: int,p: float,dt: float,form: float,sway: float,mass: float,mounted
 	drive_blend=lerpf(drive_blend,ascent,1.0-exp(-dt*9.0))
 	breath_phase=fposmod(breath_phase+dt*TAU*lerpf(0.26,0.47,strain_blend),TAU)
 	var breathing:=sin(breath_phase)
-	if ex in [0,1,2,5,6,17,18,19,21,22]:
+	if ex in [0,1,2,5,6,17,18,19,21,22,35,36]:
 		var inhale:=sin(PI*clampf(p,0.0,1.0))
 		breathing=lerpf(breathing,inhale,descent*0.82)
 		breathing*=1.0-ascent*lerpf(0.40,0.82,strain_blend)
 	breath_level=lerpf(breath_level,breathing,1.0-exp(-dt*8.0))
 	var tension:=strain_blend*maxf(sticking_window(p)*drive_blend,0.16*moving)
-	if ex in [3,4,10,11,12,13,14,15,16,20,21]:
+	if ex in [3,4,10,11,12,13,14,15,16,20,21,34]:
 		tension=maxf(tension,strain_blend*smoothstep(0.72,1.0,p)*0.55)
 	shake_gain=lerpf(shake_gain,tension,1.0-exp(-dt*10.0))
 	var effort:=clampf(0.34+0.34*moving+0.23*difficulty+0.16*smoothstep(0.05,0.75,speed),0.0,1.0)
-	if ex in [3,4,10,11,12,13,14,15,16,20,21]:
+	if ex in [3,4,10,11,12,13,14,15,16,20,21,34]:
 		effort=maxf(effort,0.30+0.59*p+0.10*difficulty)
 	if ex==9:
 		effort=0.24+0.40*difficulty
@@ -218,13 +218,13 @@ func pose_overlay(target: Dictionary,p: float,form: float,sway: float) -> Dictio
 			var amplitude: float=0.065 if kind==18 else (0.044 if kind==17 else 0.028)
 			tilt=amplitude*inertia*envelope+0.009*breathe*envelope
 			foot=(0.13 if kind==18 else 0.055)*inertia*envelope
-		3: # L-sit: tiny hip balance with locked arms
+		3,34,35: # L-sit / knee raises: tiny hip balance with locked arms
 			tilt=0.010*breathe*p+0.005*shake*p
 			foot=0.035*breathe*p
 		4,10,11,12,13,21: # front lever variations
 			tilt=0.006*breathe*p+0.005*shake*p+0.012*inertia*envelope
 			foot=0.025*breathe*p
-		5: # dips: keep the shoulder girdle stable above fixed parallel bars
+		5,36: # dips: keep the shoulder girdle stable above fixed parallel bars
 			tilt=0.018*inertia*envelope+0.006*breathe+0.003*shake
 			foot=0.035*inertia*envelope
 		6: # bench: planted pelvis, head and feet stay stable
@@ -264,9 +264,9 @@ func pose_overlay(target: Dictionary,p: float,form: float,sway: float) -> Dictio
 	var guide: float=envelope*envelope
 	match kind:
 		0,2,17,18,19: gaze=-guide*(0.095+0.050*drive_blend)
-		5: gaze=guide*(0.062+0.040*drive_blend)
+		5,36: gaze=guide*(0.062+0.040*drive_blend)
 		1: gaze=-guide*(0.066+0.024*drive_blend)
-		3,4,10,11,12,13,20,21: gaze=0.040*smoothstep(0.28,0.95,p)
+		3,4,10,11,12,13,20,21,34,35: gaze=0.040*smoothstep(0.28,0.95,p)
 		14,15,16: gaze=-0.065*smoothstep(0.35,0.92,p)
 	if not is_zero_approx(gaze):
 		out.head=Vector3(out.shoulder)+(Vector3(out.head)-Vector3(out.shoulder)).rotated(Vector3.RIGHT,gaze)

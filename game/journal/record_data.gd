@@ -3,7 +3,8 @@ extends RefCounted
 
 const Balance = preload("res://training_balance.gd")
 const NewTraining=preload("res://free_weights.gd")
-const EXERCISES = ["Подтягивания", "Отжимания", "Выход на две силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках", "Выход через одну", "Выход с раскачкой", "Выход на одной руке", "Флажок", "Подтягивания в переднем висе","Приседания со штангой"]+NewTraining.NAMES
+const Bars=preload("res://parallel_bars.gd")
+const EXERCISES = ["Подтягивания", "Отжимания", "Выход на две силой", "Уголок в висе", "Передний вис", "Брусья", "Жим лёжа", "180°", "360°", "Вис", "Вис в группировке", "Продв. группировка", "Вис: одна нога", "Вис: ноги врозь", "Горизонт в группировке", "Горизонт", "Стойка на руках", "Выход через одну", "Выход с раскачкой", "Выход на одной руке", "Флажок", "Подтягивания в переднем висе","Приседания со штангой"]+NewTraining.NAMES+Bars.NAMES
 const GRIPS = ["Обычный хват", "Широкий хват", "Обратный хват"]
 const Progress = preload("res://progression.gd")
 const MAIN_EXERCISES = [0,1,5,6,2,4,9,3,16,22]
@@ -199,7 +200,7 @@ static func clean_history(raw: Variant, events: bool) -> Array:
 	for item in raw.slice(maxi(0,raw.size()-limit)):
 		if not item is Array:
 			continue
-		if not events and item.size() in [38,39] and item.size()<width:
+		if not events and item.size() in [38,39,50] and item.size()<width:
 			item=item.duplicate()
 			while item.size()<width:item.append(0.0)
 		if item.size()!=width:

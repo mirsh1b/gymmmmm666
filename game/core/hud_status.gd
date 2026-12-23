@@ -423,7 +423,7 @@ static func refresh_hud(g: State) -> void:
 	var bell:=State.FreeWeights.is_dumbbell(g.exercise)
 	var scott:=State.FreeWeights.is_scott(g.exercise)
 	var ring_belt:=g.exercise==29
-	g.weight_row.visible=(g.exercise<7 and g.exercise!=6) or g.exercise==State.Balance.SQUAT or bell or ring_belt
+	g.weight_row.visible=(g.exercise<7 and g.exercise!=6) or g.exercise==State.Balance.SQUAT or bell or ring_belt or g.exercise==State.Bars.RUSSIAN_DIP
 	g.load_unit.visible=g.weight_row.visible
 	g.load_unit.text="Вес одной гантели" if bell else ("Дополнительный вес на поясе" if ring_belt else "Рабочий вес")
 	g.exercise_focus.text=State.Physique.training_focus(g.exercise,g.grip)
@@ -460,11 +460,11 @@ static func refresh_hud(g: State) -> void:
 	g.interact_button.disabled = not g.mounted and g.station_distance() > State.Stations.REACH
 	g.station_button.visible = g.station_open_for_training and not g.mounted and not g.interact_button.disabled and not g.scale_active and not g.wardrobe_open_button.visible
 	g.floor_button.theme_type_variation = &"" if g.station_button.visible or g.wardrobe_open_button.visible or g.counter_button.visible else &"DvorPrimary"
-	g.weight_text.text = ("Жилет +%.1f кг" % g.mass if g.exercise == 1 else ("Пояс +%.1f кг" % g.mass if g.exercise == 5 else "%.1f кг" % g.mass)) if g.weight_available() else "Вес закрыт"
+	g.weight_text.text = ("Жилет +%.1f кг" % g.mass if g.exercise == 1 else ("Пояс +%.1f кг" % g.mass if g.exercise in [5,State.Bars.RUSSIAN_DIP] else "%.1f кг" % g.mass)) if g.weight_available() else "Вес закрыт"
 	var in_duel := str(g.npc_crowd.duel.get("phase",""))=="player"
 	g.preparation_finish.disabled = not g.active and not in_duel
-	g.minus.disabled = in_duel or (g.exercise==State.Balance.SQUAT and g.active) or (g.exercise >= 7 and g.exercise!=State.Balance.SQUAT) or not g.weight_available() or g.mass <= (20.0 if g.exercise in [6,State.Balance.SQUAT] else 0.0)
-	g.plus.disabled = in_duel or (g.exercise==State.Balance.SQUAT and g.active) or (g.exercise >= 7 and g.exercise!=State.Balance.SQUAT) or not g.weight_available() or g.mass >= State.Balance.max_weight(g.exercise)
+	g.minus.disabled = in_duel or (g.exercise==State.Balance.SQUAT and g.active) or (g.exercise >= 7 and g.exercise not in [State.Balance.SQUAT,State.Bars.RUSSIAN_DIP]) or not g.weight_available() or g.mass <= (20.0 if g.exercise in [6,State.Balance.SQUAT] else 0.0)
+	g.plus.disabled = in_duel or (g.exercise==State.Balance.SQUAT and g.active) or (g.exercise >= 7 and g.exercise not in [State.Balance.SQUAT,State.Bars.RUSSIAN_DIP]) or not g.weight_available() or g.mass >= State.Balance.max_weight(g.exercise)
 	if bell or ring_belt:
 		g.weight_text.text=("%.1f кг" if bell else "+%.1f кг")%g.mass
 		var frozen:=in_duel or g.active or g.failed or g.dismounting

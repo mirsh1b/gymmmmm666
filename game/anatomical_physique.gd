@@ -91,7 +91,10 @@ const REGION_LOADS=[
 	[.65,1,.64,.60,.90,.96,.85,0], # 30 strict ring muscle-up: pull + press
 	[.60,1,.61,.80,.85,.90,.86,0], # 31 kipping ring muscle-up
 	[.86,0,.60,.42,0,1,.32,0], # 32 ring dip
-	[.35,0,.79,.60,0,1,.40,0] # 33 ring support, elbows extended
+	[.35,0,.79,.60,0,1,.40,0], # 33 ring support, elbows extended
+	[.22,.15,.64,1,0,.58,0,0], # 34 parallel bar L-sit
+	[.14,.12,.40,1,0,.36,0,0], # 35 parallel bar knee raise
+	[.78,.10,.68,.38,0,1,0,0] # 36 Russian dips on parallel bars
 ]
 const WIDE_PULL=[0,1,.35,.20,.53,0,.76,0]
 const SUPINATED_PULL=[0,.74,.17,.18,1,0,.64,0]
