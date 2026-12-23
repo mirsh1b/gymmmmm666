@@ -30,6 +30,6 @@ func go()->void:
 		if m==null:bad+=1
 		elif a.name in ["Body","Eyes","Hair","Brows","Trainers"] and m.albedo_texture==null:bad+=1
 		for i in a.get_blend_shape_count():labels[String(a.mesh.get_blend_shape_name(i))]=true
-	if sk.get_bone_count()!=163 or labels.size()!=20 or meshes.size()!=8 or tris>35000:bad+=1
+	if sk.get_bone_count()!=163 or labels.size()!=20 or meshes.size()!=9 or tris>35000:bad+=1
 	print("NATIVE ATHLETE IMPORT: ",total," vertices; ",tris," triangles; ",labels.keys(),"; ",bad," failures")
 	n.free();quit(1 if bad>0 else 0)

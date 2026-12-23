@@ -2,12 +2,12 @@ import sys,json,time
 from pathlib import Path
 import numpy as np
 from itertools import product
-from PIL import Image,ImageDraw
+from PIL import Image,ImageDraw,ImageFont
 from shapes import src,out,m,pick,read,relief
 from geometry_utils import *
 from geometry import read_obj
 from writer import Writer
-from kit import cloth_patch
+from kit import cloth_patch,club_patch
 costume=src/'costume';dest=out;dest.mkdir(exist_ok=True,parents=True);w=Writer()
 keys=[(k,f) for k in (50,100,130) for f in (9,12,14,26)];names=['%dkg_fat%d'%p for p in keys];states=[pick(k,f) for k,f in [(100,12)]+keys]
 body=[a[1] for a in states];B=[a[0] for a in states];info=[a[2] for a in states];print('SURFACE',info,flush=True)
@@ -69,5 +69,9 @@ band=w.mat('Graphite elastic waistband',(.025,.034,.039),.86)
 hem=w.mat('Ochre hem piping',(.40,.205,.055),.74)
 for n,y1,y2,start,kind,M in [('TrainingShorts',.706,1.003,.0095,'shorts',cloth),('Waistband',.973,1.006,.0138,'band',band),('StitchedHem',.706,.712,.012,'trim',hem)]:
  V,F,U,Fu,J,A=cloth_patch(real,body,m.faces,bodytable,y1,y2,start,kind);w.mesh(n,V,F,U,Fu,J,A,M,names)
+ if n=='TrainingShorts':
+  # Original woven DVOR club badge mounted to the actual finished garment.
+  img=Image.new('RGB',(256,108),'#183a40');pen=ImageDraw.Draw(img);ft=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',61);pen.rounded_rectangle((4,4,251,103),radius=8,outline='#c0a76e',width=4);pen.text((23,13),'ДВОР',font=ft,fill='#f4e4bc');img.save(dest/'badge.png')
+  badge=w.mat('Woven DVOR club badge',(1,1,1),.87,dest/'badge.png',256);V2,F2,U2,T2,J2,W2=club_patch(V,F,J,A);w.mesh('ClubBadge',V2,F2,U2,T2,J2,W2,badge,names)
 meta={'source':'MakeHuman CC0, male_muscle_13290; openly licensed stock rig and original components','height_m':1.78,'previews':info[1:],'regional_controls':regional,'rig_bones':len(bones),'surfaces':[list(row) for row in w.counts]}
 w.finish(dest/'athlete.glb',nodes,W,meta);(dest/'athlete.json').write_text(json.dumps(meta,indent=2));print('FINAL',w.counts,len(bones),(dest/'athlete.glb').stat().st_size)
