@@ -20,3 +20,19 @@ static func adjust(p:Vector3,row:Array)->Array:
 	var next:=row.duplicate()
 	next[4+trunk_i]=float(next[4+trunk_i])+amount;next[4+arm_i]=float(next[4+arm_i])-amount
 	return next
+
+## At high bulk the old authored targets moved an inner pectoral vertex
+## farther OUT than its humeral neighbour. That collapsed a 20 mm neutral
+## edge to 5 mm before any animation; perspective made the insertion look
+## pinched in profile. Use one continuous bridge at the shared attachment,
+## not a separate displaced shell for each side's largest bone influence.
+static func bridge(p:Vector3,current:Vector3,amount:float)->Vector3:
+	var x:=absf(p.x)
+	if amount<0.24 or x<.105 or x>.239 or p.y<1.278 or p.y>1.454 or p.z<-.105 or p.z>.032:return current
+	var region:=smoothstep(.105,.142,x)*(1.-smoothstep(.183,.239,x))
+	region*=smoothstep(1.278,1.331,p.y)*(1.-smoothstep(1.402,1.454,p.y))
+	region*=smoothstep(-.105,-.067,p.z)*(1.-smoothstep(-.012,.032,p.z))
+	var lateral:=smoothstep(.119,.214,x)
+	var growth:=clampf(amount/1.6,0,1)
+	var span:=Vector3(signf(p.x)*(.046+.025*lateral),-.021-.012*lateral,.005-.006*lateral)
+	return current.lerp(p+span*growth,0.82*region*smoothstep(.24,1.35,amount))

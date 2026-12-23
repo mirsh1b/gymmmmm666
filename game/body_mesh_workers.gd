@@ -85,6 +85,7 @@ func morph_chunk(chunk: int) -> void:
 			# deep local Z folds or vertical compression of the strength target.
 			var shell:=p+Vector3(original.x*0.44,original.y*0.12,original.z*0.10)+chest_cage[i]*grow+chest_fan[i]*local_gain
 			vertices[dst]=vertices[dst].lerp(shell,chest_mask[i]*smoothstep(0.0,0.38,maxf(amount,local_amount)))
+		vertices[dst]=preload("res://athlete_modules/axillary_skin_transfer.gd").bridge(p,vertices[dst],amount)
 		# Keep facial proportions and scalp contact stable at all body weights.
 		vertices[dst] = vertices[dst].lerp(p,face_blends[i])
 		if absf(frame_breadth)>0.00001:
