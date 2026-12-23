@@ -30,4 +30,17 @@ static func surface(p:Vector3,back:float,torso:float)->Vector3:
 	var trap:=bell(x,.013+.60*(y-1.300),.028)*band(y,1.265,1.319,1.403,1.472)
 	var lower_edge:=bell(x,.080+.43*(y-1.150),.015)*bell(y,1.241,.077)
 	var z_shift:=rear*(lat+.010*lumbar+.0025*spinal+.0095*scap+.010*teres-.0045*seam+.007*trap-.005*lower_edge)
+	# The sidewall under the humerus is a *sliding space*, not the part
+	# of the lat that can project into the upper arm at the bottom of a dip.
+	# Redirect hypertrophic volume behind this crease; do not move the grip.
+	var underarm:=smoothstep(1.217,1.263,y)*(1.-smoothstep(1.366,1.424,y))
+	var behind:=smoothstep(.017,.068,z)
+	x_shift*=1.-underarm*(1.-behind)
+	var crease:=bell(x,.125,.044)*bell(y,1.315,.050)*bell(z,.000,.038)
+	x_shift-=.018*crease*smoothstep(.71,1.,mature)
+	# Preserve the width below the contact patch. The lat descends its
+	# lateral costal origin instead of bulging inside the humeral fossa.
+	var wing:=flank*smoothstep(-.046,-.008,z)*bell(y,1.226,.074)*(1.-smoothstep(1.249,1.282,y))
+	x_shift+=.023*wing
+	z_shift+=.009*fan*rear*band(y,1.096,1.208,1.311,1.37)
 	return Vector3(signf(p.x)*x_shift,0.,z_shift)*region
