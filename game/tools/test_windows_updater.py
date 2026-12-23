@@ -247,6 +247,20 @@ class UpdaterTest(unittest.TestCase):
                 self.assertNotIn("README.md", archive_names)
                 self.assertNotIn("online/host.py", archive_names)
             self.assertTrue((output / "assets" / "DvorLauncher.exe").is_file())
+            portable = output / "assets" / package_release.PORTABLE_ARCHIVE
+            checksum = portable.with_name(portable.name + ".sha256").read_text(encoding="ascii")
+            self.assertEqual(checksum.split(), [updater.file_hash(portable), portable.name])
+            self.assertNotIn(portable.name, entries)
+            self.assertEqual(manifest["archive"], updater.ARCHIVE)
+            fresh = base / "portable-install"
+            with zipfile.ZipFile(portable) as package:
+                self.assertEqual(set(package.namelist()), set(entries))
+                package.extractall(fresh)
+            self.assertTrue(all(updater.local_matches(fresh / name, item) for name, item in entries.items()))
+            self.assertTrue((fresh / "DvorLauncher.exe").is_file() and (fresh / "online/host.py").is_file())
+            from launcher import resolve_install_root
+            self.assertEqual(resolve_install_root(fresh), fresh.resolve())
+
 
 
     def test_download_resumes_partial_file_after_network_interruption(self):

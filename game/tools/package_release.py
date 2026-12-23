@@ -1,4 +1,4 @@
-"""Create a legacy full ZIP plus individually downloadable, hash-verified assets."""
+"""Publish the compatible updater ZIP, managed files and a complete manual portable game folder."""
 import hashlib
 import json
 from pathlib import Path
@@ -7,6 +7,32 @@ import sys
 import zipfile
 
 from windows_updater import ARCHIVE, MANIFEST, REQUIRED, ALLOWED, LEGACY_ALLOWED, TAG, MAX_ZIP, MAX_EXPANDED, asset_name
+
+
+PORTABLE_ARCHIVE = "DVOR-Windows-x64-Portable.zip"
+
+
+def write_portable(source: Path, assets_dir: Path, files: list[dict]) -> None:
+    # Not part of update.json or the legacy package allowlist. Extra downloadable
+    # release assets are ignored by legacy and incremental updaters alike.
+    target = assets_dir / PORTABLE_ARCHIVE
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for item in files:
+            archive.write(source / item["name"], item["name"])
+    if not 0 < target.stat().st_size <= MAX_ZIP:
+        raise ValueError("Invalid portable release archive size")
+    # Verify the finished deliverable, not just its input folder or its directory listing.
+    with zipfile.ZipFile(target) as archive:
+        if set(archive.namelist()) != {item["name"] for item in files}:
+            raise ValueError("Incomplete portable folder")
+        for item in files:
+            with archive.open(item["name"]) as entry:
+                if hashlib.file_digest(entry, "sha256").hexdigest() != item["sha256"]:
+                    raise ValueError("Portable file differs from release manifest: " + item["name"])
+    with target.open("rb") as stream:
+        checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+    (assets_dir / (PORTABLE_ARCHIVE + ".sha256")).write_text(
+        f"{checksum}  {PORTABLE_ARCHIVE}\n", encoding="ascii")
 
 
 def main():
@@ -46,6 +72,7 @@ def main():
         total += size
     if not REQUIRED <= {item["name"] for item in files} or total > MAX_EXPANDED:
         raise ValueError("Incomplete or oversized Windows package")
+    write_portable(source, assets_dir, files)
     archive = output / ARCHIVE
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         for name in sorted(LEGACY_ALLOWED):

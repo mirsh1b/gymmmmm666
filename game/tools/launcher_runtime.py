@@ -70,7 +70,7 @@ def write_health(root: Path, status: str, game_pid: int = 0, log_path: Path | No
 
 class LauncherRuntime:
     def play(self):
-        if self.updating:
+        if self.updating or self.checking or self.diagnosing:
             return
         if self.process is not None and self.process.poll() is None:
             self.set_status("ИГРА УЖЕ ЗАПУЩЕНА")
@@ -130,7 +130,7 @@ class LauncherRuntime:
                 write_health(self.root_dir, "game_exit_ok" if code == 0 else "game_crashed", 0, self.game_log)
                 self.process = None
                 if not self.updating:
-                    self.play_button.configure(state="normal")
+                    self._restore_action_buttons()
         self.root.after(1500, self.poll_game)
 
     def write_health_if_due(self, status: str, game_pid: int):
@@ -158,6 +158,10 @@ class LauncherRuntime:
         if self.process is not None and self.process.poll() is None:
             self.set_status("ЗАКРОЙ ИГРУ ДЛЯ ДИАГНОСТИКИ")
             self.set_detail("Диагностика запускает отдельный headless-процесс Godot.")
+            return
+        if self.game_launch_blocked:
+            self.set_status("СНАЧАЛА ПРОВЕРЬ И ВОССТАНОВИ ФАЙЛЫ")
+            self.set_detail("Диагностический запуск недоступен, пока комплект игры не прошёл проверку.")
             return
         self.diagnosing = True
         self.check_button.configure(state="disabled")

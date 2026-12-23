@@ -129,7 +129,8 @@ class Launcher(LauncherView, LauncherRuntime):
         self.tk, self.ttk = tk, ttk
         self.root_dir = root.resolve()
         self.install_mode = not game_core_installed(self.root_dir)
-        self.game_launch_blocked = self.install_mode
+        self.repair_marker = self.root_dir / ".dvor-repair-required"
+        self.game_launch_blocked = self.install_mode or self.repair_marker.exists()
         self.process = None
         self.updater_process = None
         self.game_log = self.root_dir / "dvor-session.log"
@@ -137,7 +138,7 @@ class Launcher(LauncherView, LauncherRuntime):
         self.manifest = None
         self.update_tag = ""
         self.changed = []
-        self.repair_mode = False
+        self.repair_mode = self.repair_marker.exists()
         self.checking = False
         self.diagnosing = False
         self.updating = False
@@ -146,14 +147,14 @@ class Launcher(LauncherView, LauncherRuntime):
         self.results = queue.Queue()
 
         self.root = tk.Tk()
-        self.root.title("ДВОР  |  Launcher")
-        self.root.geometry("1000x690")
-        self.root.minsize(920, 640)
+        self.root.title("ДВОР · Лаунчер")
+        self.root.geometry("820x490")
+        self.root.minsize(630, 450)
         self.root.configure(bg="#0b1017")
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
         self.status = tk.StringVar(value="Готов к запуску")
-        self.detail = tk.StringVar(value="Подключаемся к стабильному каналу обновлений.")
+        self.detail = tk.StringVar(value="Проверяем стабильный выпуск игры.")
         self.build = tk.StringVar(value=format_build_label(self.root_dir, install=self.install_mode))
         self.progress_text = tk.StringVar(value="Ожидание")
         self.progress_value = tk.DoubleVar(value=0.0)
@@ -229,11 +230,11 @@ class Launcher(LauncherView, LauncherRuntime):
         self.check_button.configure(state="normal")
         if error:
             self.install_mode = not game_core_installed(self.root_dir)
-            self.game_launch_blocked = self.install_mode
+            # A network error must not turn a known damaged install back into a playable one.
+            self.game_launch_blocked = self.game_launch_blocked or self.install_mode or self.repair_marker.exists()
             self.play_button.configure(
-                text="⬇  СКАЧАТЬ ИГРУ" if self.install_mode else "▶  ИГРАТЬ",
-                command=self.update if self.install_mode else self.play,
-                state="disabled" if self.install_mode else "normal")
+                text="ПОВТОРИТЬ ПРОВЕРКУ" if self.game_launch_blocked else "▶  ИГРАТЬ",
+                command=self.check if self.game_launch_blocked else self.play, state="normal")
             self.update_button.configure(state="disabled")
             self.set_status("НЕ УДАЛОСЬ ПРОВЕРИТЬ")
             self.set_detail("Ни один игровой файл не изменён. Проверь интернет и повтори попытку. " + error)
@@ -245,23 +246,28 @@ class Launcher(LauncherView, LauncherRuntime):
         self.manifest, self.changed = result
         self.update_tag = self.manifest["tag"]
         self.install_mode = not game_core_installed(self.root_dir)
-        self.game_launch_blocked = self.install_mode or any(
+        installed = build_number(self.root_dir)
+        self.repair_mode = bool(self.changed) and (installed >= self.manifest["build"] or self.repair_marker.exists())
+        if self.repair_mode:
+            self.install_mode = False  # Restore an existing install, including a missing EXE or PCK.
+        self.game_launch_blocked = self.install_mode or self.repair_mode or any(
             name in {"Dvor.exe", "Dvor.pck"} for name in self.changed)
-        self.repair_mode = (not self.install_mode and bool(self.changed)
-                            and build_number(self.root_dir) >= self.manifest["build"])
+        try:
+            if self.repair_mode:
+                self.repair_marker.write_text("Awaiting a clean file verification.\n", encoding="ascii")
+            elif not self.changed:
+                self.repair_marker.unlink(missing_ok=True)
+        except OSError as exc:
+            self.log("Could not save integrity status: " + str(exc))
         self.build.set(format_build_label(self.root_dir, latest_build=self.manifest["build"],
                                           install=self.install_mode))
-        self.play_button.configure(
-            text="⬇  СКАЧАТЬ ИГРУ" if self.install_mode else "▶  ИГРАТЬ",
-            command=self.update if self.install_mode else self.play,
-            state="normal" if self.install_mode and self.changed else
-                  ("disabled" if self.game_launch_blocked else "normal"))
+        self._restore_action_buttons()
 
         if self.install_mode:
             self.update_button.configure(text="УСТАНОВИТЬ", state="disabled")
             if self.changed:
                 self.set_status("ГОТОВО К УСТАНОВКЕ")
-                self.set_detail(f"Доступна сборка {self.update_tag}. Загрузка начнётся только после твоего нажатия.")
+                self.set_detail(f"Доступна сборка {self.manifest['build']}. Загрузка начнётся только после твоего нажатия.")
                 self.log(f"First install available: {self.update_tag}; files={len(self.changed)}")
                 write_health(self.root_dir, "install_available")
             else:
@@ -274,33 +280,37 @@ class Launcher(LauncherView, LauncherRuntime):
             if self.repair_mode:
                 self.set_status("НАЙДЕНЫ ПОВРЕЖДЁННЫЕ ФАЙЛЫ")
                 self.set_detail(f"Сборка уже актуальна, но повреждено или отсутствует файлов: {len(self.changed)}. Их можно восстановить без удаления сохранений.")
-                self.update_button.configure(text="ВОССТАНОВИТЬ", state="normal")
                 write_health(self.root_dir, "repair_available")
             else:
                 self.set_status("ДОСТУПНО ОБНОВЛЕНИЕ")
-                self.set_detail(f"Новая сборка {self.update_tag}. Изменится только файлов: {len(self.changed)}; остальное повторно скачивать не нужно.")
-                self.update_button.configure(text="ОБНОВИТЬ", state="normal")
+                self.set_detail(f"Новая сборка {self.manifest['build']}. Изменится только файлов: {len(self.changed)}; остальное повторно скачивать не нужно.")
                 write_health(self.root_dir, "update_available")
             self.log(f"Managed file differences: {self.changed}")
         else:
             self.set_status("ИГРА АКТУАЛЬНА")
-            self.set_detail(f"Релиз {self.update_tag}. Все управляемые файлы совпадают с SHA-256 манифеста.")
+            self.set_detail("Файлы проверены. Можно начинать тренировку.")
             self.update_button.configure(text="ОБНОВИТЬ", state="disabled")
             self.log("All managed files pass SHA-256 verification.")
             write_health(self.root_dir, "up_to_date")
-        self.set_progress(0, "Проверка завершена")
+        self.set_progress(100, "Проверка завершена")
 
     def _restore_action_buttons(self):
-        if self.install_mode:
-            self.play_button.configure(text="⬇  СКАЧАТЬ ИГРУ", command=self.update,
-                                       state="normal" if self.changed else "disabled")
-        else:
-            self.play_button.configure(text="▶  ИГРАТЬ", command=self.play,
-                                       state="disabled" if self.game_launch_blocked else "normal")
+        action = self.play
+        text = "▶  ИГРАТЬ"
+        if self.repair_mode:
+            action, text = self.update, "ВОССТАНОВИТЬ ИГРУ"
+        elif self.install_mode:
+            action, text = self.update, "⬇  СКАЧАТЬ ИГРУ"
+        elif self.game_launch_blocked and self.changed:
+            action, text = self.update, "ОБНОВИТЬ ИГРУ"
+        if self.game_launch_blocked and not self.manifest:
+            action, text = self.check, "ПРОВЕРИТЬ ФАЙЛЫ"
+        ready = bool(self.changed) if action == self.update else not self.game_launch_blocked or action == self.check
+        self.play_button.configure(text=text, command=action, state="normal" if ready else "disabled")
         self.check_button.configure(state="normal")
-        self.update_button.configure(
-            text="ВОССТАНОВИТЬ" if self.repair_mode else "ОБНОВИТЬ",
-            state="normal" if self.changed else "disabled")
+        # A playable older installation can optionally update. Never duplicate the primary repair action.
+        self.update_button.configure(text="ОБНОВИТЬ",
+                                     state="normal" if self.changed and action == self.play else "disabled")
 
     def update(self):
         if self.updating or self.checking or self.diagnosing or not self.manifest or not self.changed:

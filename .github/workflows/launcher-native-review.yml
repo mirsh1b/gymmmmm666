@@ -1,0 +1,46 @@
+name: Official launcher Windows states
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'integration/dvor-*', 'review/dvor-*']
+    paths:
+      - '.github/workflows/launcher-native-review.yml'
+      - 'game/tools/launcher*.py'
+permissions:
+  contents: read
+jobs:
+  launcher:
+    name: Actual Windows launcher / ${{ matrix.label }}
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {label: current, ref: '', args: ''}
+          - {label: reference-647, ref: '4f1435f00326282256a5a3a95b17861e211e5340', args: '--baseline'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: harness}
+      - uses: actions/checkout@v4
+        with:
+          path: project
+          ref: ${{ matrix.ref || github.sha }}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Capture the visible Windows launcher against a verified official game install
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/mirsh1b/gymmmmm666/releases/tags/dvor-win-647-4f1435f00326282256a5a3a95b17861e211e5340 > "$env:RUNNER_TEMP/reference.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install pillow certifi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python harness/game/tools/launcher_window_review.py --tools project/game/tools --release-json "$env:RUNNER_TEMP/reference.json" --output "$env:RUNNER_TEMP/launcher-ui" ${{ matrix.args }}
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-windows-launcher-${{ matrix.label }}
+          path: ${{ runner.temp }}/launcher-ui

@@ -2,7 +2,7 @@ import json
 import tempfile
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import launcher
 import launch_pc
 
@@ -163,6 +163,85 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(data["status"], "game_running")
             self.assertEqual(data["game_pid"], 1234)
             self.assertTrue(data["game_running"])
+
+
+class IntegrityActions(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        for name in ("Dvor.exe", "Dvor.pck"):
+            (self.root / name).write_bytes(b"fixture")
+        (self.root / "build_number.txt").write_text("647")
+        self.app = launcher.Launcher.__new__(launcher.Launcher)
+        self.app.root_dir = self.root
+        self.app.repair_marker = self.root / ".dvor-repair-required"
+        self.app.game_launch_blocked = self.app.repair_mode = False
+        self.app.updating = self.app.checking = self.app.diagnosing = False
+        self.app.process = None
+        self.app.manifest = None
+        self.app.changed = []
+        self.app.game_log = self.root / "game.log"
+        for name in ("progressbar", "check_button", "play_button", "update_button", "build",
+                     "set_status", "set_detail", "set_progress", "log"):
+            setattr(self.app, name, Mock())
+        self.manifest = {"tag": "fixture-tag", "build": 647}
+
+    def action(self):
+        return self.app.play_button.configure.call_args.kwargs["command"]
+
+    def test_damage_routes_primary_to_repair_and_blocks_game_and_diagnostic(self):
+        self.app.checked((self.manifest, ["version.txt"]), None)
+        self.assertEqual(self.action(), self.app.update)
+        self.assertEqual(self.app.update_button.configure.call_args.kwargs["state"], "disabled")
+        self.assertTrue(self.app.repair_marker.exists())
+        with patch("launcher_runtime.game_is_running", return_value=False), patch("launcher_runtime.subprocess.Popen") as process:
+            self.app.play()
+            self.app.async_job = Mock()
+            self.app.diagnostics()
+            process.assert_not_called()
+            self.app.async_job.assert_not_called()
+        self.app._restore_action_buttons()
+        self.assertEqual(self.action(), self.app.update)
+
+    def test_offline_after_damage_and_after_restart_must_not_reenable_play(self):
+        self.app.checked((self.manifest, ["Dvor.exe"]), None)
+        self.app.checked(None, "offline")
+        self.assertEqual(self.action(), self.app.check)
+        self.app.game_launch_blocked = False  # In-memory observations lost, persistent marker still exists.
+        self.app.checked(None, "offline")
+        self.assertEqual(self.action(), self.app.check)
+        self.app.checked((self.manifest, []), None)
+        self.assertFalse(self.app.game_launch_blocked)
+        self.assertFalse(self.app.repair_marker.exists())
+        self.assertEqual(self.action(), self.app.play)
+        self.app.checked(None, "offline")
+        self.assertEqual(self.action(), self.app.play)
+
+    def test_missing_core_in_known_build_is_named_repair(self):
+        (self.root / "Dvor.exe").unlink()
+        self.app.checked((self.manifest, ["Dvor.exe"]), None)
+        self.assertEqual(self.action(), self.app.update)
+        self.assertTrue(self.app.repair_mode)
+        self.assertFalse(self.app.install_mode)
+
+    def test_older_playable_build_offers_optional_update_but_missing_core_is_primary(self):
+        newer = dict(self.manifest, build=648)
+        self.app.checked((newer, ["DvorUpdater.exe"]), None)
+        self.assertEqual(self.action(), self.app.play)
+        self.assertEqual(self.app.update_button.configure.call_args.kwargs["state"], "normal")
+        self.app.checked((newer, ["Dvor.pck"]), None)
+        self.assertEqual(self.action(), self.app.update)
+        self.assertTrue(self.app.game_launch_blocked)
+        self.assertFalse(self.app.repair_marker.exists())
+
+    def test_fresh_install_keeps_download_as_only_primary(self):
+        for name in ("Dvor.exe", "Dvor.pck", "build_number.txt"):
+            (self.root / name).unlink()
+        self.app.checked((self.manifest, ["Dvor.exe", "Dvor.pck"]), None)
+        self.assertEqual(self.action(), self.app.update)
+        self.assertTrue(self.app.install_mode)
+        self.assertFalse(self.app.repair_mode)
 
 
 class SourceRevisionTests(unittest.TestCase):
