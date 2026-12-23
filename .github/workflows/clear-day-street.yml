@@ -1,0 +1,54 @@
+name: Clear noon street, rain and night - native comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'mapping/courtyard-boundary-*', 'integration/dvor-dec23*']
+    paths: ['game/visual_weather.gd', 'game/tools/clear_day_street_review.gd', '.github/workflows/clear-day-street.yml']
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [baseline, candidate]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - uses: actions/checkout@v4
+        if: matrix.project == 'baseline'
+        with:
+          path: baseline
+          ref: d7009e85de04ecbee6e015d3ec1055f89e4e5860
+      - name: Install software Vulkan renderer and native Godot
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth mesa-vulkan-drivers
+          curl -fsSL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot*
+      - name: Native Forward+ capture
+        shell: bash
+        env:
+          FIXTURE: ${{ matrix.project }}
+        run: |
+          set -euo pipefail
+          if [[ "$FIXTURE" == baseline ]]; then cp candidate/game/tools/clear_day_street_review.gd baseline/game/tools/; fi
+          export DVOR_DAY_FRAMES="$PWD/frames-$FIXTURE"; mkdir -p "$DVOR_DAY_FRAMES"
+          cd "$FIXTURE/game"
+          /tmp/godot/Godot* --headless --editor --path . --import > /tmp/yard-import.log 2>&1
+          if grep -E '^SCRIPT ERROR:|^SHADER ERROR:' /tmp/yard-import.log; then exit 1; fi
+          timeout 650s xvfb-run -a /tmp/godot/Godot* --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --script res://tools/clear_day_street_review.gd -- --benchmark 2>&1 | tee "$DVOR_DAY_FRAMES/run.log"
+          if grep -E '^SCRIPT ERROR:|^SHADER ERROR:|^ERROR:' "$DVOR_DAY_FRAMES/run.log"; then exit 1; fi
+          test -s "$DVOR_DAY_FRAMES/witness.json"
+          test "$(find "$DVOR_DAY_FRAMES" -name '*.png' | wc -l)" -eq 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clear-day-native-${{ matrix.project }}
+          path: frames-${{ matrix.project }}/
+          if-no-files-found: warn

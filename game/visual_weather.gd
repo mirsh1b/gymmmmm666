@@ -420,6 +420,12 @@ func apply_lighting() -> void:
 	# A slight clear-weather dawn haze; do not fight a weather override.
 	if mode==0: environment.fog_density+=.0018*float(elevation.mist)
 	if mode>=3: environment.fog_density=float(profile[8])
+	# Exponential distance fog at infinity otherwise paints the entire sky
+	# one horizon colour, even straight up on a clear high-sun day. Retain
+	# the atmospheric perspective across a full block, not a local milky veil.
+	var clear_high_sun:float=smoothstep(.43,.88,float(elevation.elevation)) if mode==0 else 0.
+	environment.fog_sky_affect=lerpf(1.,.14,clear_high_sun)
+	environment.fog_density*=lerpf(1.,.42,clear_high_sun)
 	environment.ambient_light_color = ambient
 	if native_advanced and effects_quality>=1:
 		# Retain a readable body silhouette at night. Sky radiance provides
