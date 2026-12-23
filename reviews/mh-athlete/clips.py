@@ -17,8 +17,8 @@ def clips(writer,nodes,world):
    ot=writer.acc(np.asarray(qs),'VEC4');sam.append({'input':it,'output':ot,'interpolation':'LINEAR'});channels.append({'sampler':len(sam)-1,'target':{'node':i,'path':'rotation'}})
   u=times/times[-1];wave=(1.-np.cos(2*np.pi*u))*.5
   for side,sg in [('L',1),('R',-1)]:
-   add('upperarm01.'+side,[(-1.5-2.5*d,0.,sg*(-15.+1.2*d)) for d in wave])
-   add('lowerarm01.'+side,[(-12.-(70. if label=='ArmCurlCheck' else 2.)*d,sg*3.,sg*.8) for d in wave])
+   add('upperarm01.'+side,[(-1.5-2.5*d,0.,sg*((-27.5 if label=='AthleteIdle' else -18.)+1.2*d)) for d in wave])
+   add('lowerarm01.'+side,[((-12. if label=='ArmCurlCheck' else -4.)-(70. if label=='ArmCurlCheck' else 1.4)*d,sg*3.,sg*.8) for d in wave])
    add('wrist.'+side,[(2.0+(4.0 if label=='ArmCurlCheck' else .5)*d,0.,sg*1.3) for d in wave])
   add('spine02',[(.35*d,0.,0.) for d in wave]);add('head',[(-.5+.65*d,1.1-.6*d,0.) for d in wave])
   out.append({'name':label,'samplers':sam,'channels':channels})

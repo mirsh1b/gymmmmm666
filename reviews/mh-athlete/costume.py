@@ -5,7 +5,7 @@ for n in ('default.mhskel','default_weights.mhw'):
  f=out/n
  if not f.exists():f.write_bytes(urllib.request.urlopen('https://raw.githubusercontent.com/makehumancommunity/makehuman/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/rigs/'+n,timeout=60).read())
  assert json.loads(f.read_text())['license']=='CC0'
-folders=['hair/short04/','eyes/low-poly/','eyes/materials/','eyebrows/eyebrow008/','skins/young_caucasian_male/','skins/young_caucasian_male2/','clothes/shoes05/']
+folders=['hair/short02/','eyebrows/eyebrow012/','hair/short04/','eyes/low-poly/','eyes/materials/','eyebrows/eyebrow008/','skins/young_caucasian_male/','skins/young_caucasian_male2/','clothes/shoes05/']
 with zipfile.ZipFile(src/'makehuman-system.zip') as z:
  for n in z.namelist():
   if n.endswith('/') or not n.startswith(tuple(folders)):continue

@@ -61,7 +61,7 @@ func go()->void:
 	print("Wrist travel: ",a0.distance_to(b0)," / ",a1.distance_to(b1)," m; baseline ",a0," peak ",b0)
 	ck(a0.distance_to(b0)>.19 and a1.distance_to(b1)>.19,"Imported arm animation not actually moving wrists")
 	for k in [50,100,130]:
-		for f in [9,12,14,26]:scale_body(k,f)
+		for f in [5,9,12,14,26]:scale_body(k,f)
 	if verify or fail:sample.queue_free();quit(1 if fail else 0);return
 	ck(RenderingServer.get_rendering_device()!=null and RenderingServer.get_current_rendering_method()=="forward_plus","real Forward+ required")
 	DirAccess.make_dir_recursive_absolute(out)
@@ -78,12 +78,18 @@ func go()->void:
 			var l:=DirectionalLight3D.new();root3.add_child(l);l.position=s[0];l.look_at(Vector3(0,1.,0));l.light_color=s[1];l.light_energy=s[2];l.shadow_enabled=true
 		var fl:=MeshInstance3D.new();var pl:=PlaneMesh.new();pl.size=Vector2(70,70);fl.mesh=pl;fl.position.y=-.017;var mat:=StandardMaterial3D.new();mat.albedo_color=Color("#313b49");fl.material_override=mat;root3.add_child(fl)
 		cam=Camera3D.new();root3.add_child(cam);cam.current=true
-	for entry in [[0.,"front"],[35.,"three_quarter"],[90.,"side"],[160.,"back"]]:
+	for entry in [[0.,"front"],[35.,"three_quarter"],[90.,"side"],[160.,"back"],[180.,"rear"]]:
 		aim(float(entry[0]),Vector3(0,.88,.05),1.99)
 		for k in [50,100,130]:
 			await save(k,12,entry[1],"AthleteIdle",.4)
 		if not field:
-			for f in [9,26]:await save(100,f,entry[1],"AthleteIdle",.4)
+			for f in [5,9,26]:await save(100,f,entry[1],"AthleteIdle",.4)
+	# Matching native close views, actual poses/light; never composited geometry.
+	for a in [[145.,"lat"],[180.,"rear_detail"],[57.,"arm"]]:
+		aim(float(a[0]),Vector3(0,1.24,.035),1.01)
+		for f in ([5,9,12,26] if not field else [12]):
+			await save(100,f,a[1],"AthleteIdle",.4)
+	aim(12.,Vector3(0,.67,.04),.87);await save(130,12,"thigh","AthleteIdle",.4)
 	aim(28.,Vector3(0,1.57,.055),.56);await save(100,12,"face","AthleteIdle",.4)
 	aim(32.,Vector3(0,1.19,.06),1.03);await save(130,12,"chest","AthleteIdle",.4)
 	aim(28.,Vector3(0,.46,.05),.97);await save(130,12,"legs","AthleteIdle",.4)

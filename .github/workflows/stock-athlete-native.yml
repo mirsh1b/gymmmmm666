@@ -1,7 +1,7 @@
-name: Dvor independent MakeHuman athlete rendered in Godot and in the courtyard
+name: Atelier MakeHuman v2 | same light, 5–26 percent, revised back and skin
 on:
   push:
-    branches: ['review/dvor-stock-athlete-*']
+    branches: ['review/dvor-stock-athlete-v2-*']
 permissions:
   contents: read
 jobs:
@@ -36,14 +36,14 @@ jobs:
           cp reviews/mh-athlete/render.gd game/tools/stock_athlete_yard_review.gd
           /tmp/godot/Godot* --headless --editor --path game --import > /tmp/game-import.log 2>&1
           timeout 540s xvfb-run -a /tmp/godot/Godot* --path game --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 60 --script res://tools/stock_athlete_yard_review.gd -- --yard 2>&1 | tee /tmp/yard.log
-          grep -F 'ATHLETE NATIVE forward_plus/vulkan studio 28 captures; failures=0' /tmp/studio.log
-          grep -F 'ATHLETE NATIVE forward_plus/vulkan yard 20 captures; failures=0' /tmp/yard.log
+          grep -F 'ATHLETE NATIVE forward_plus/vulkan studio 51 captures; failures=0' /tmp/studio.log
+          grep -F 'ATHLETE NATIVE forward_plus/vulkan yard 27 captures; failures=0' /tmp/yard.log
           ! grep -E 'SCRIPT ERROR:|SHADER ERROR|^ERROR:' /tmp/yard.log /tmp/studio.log
-          test "$(find /tmp/photos -name '*.png' -size +1k | wc -l)" -eq 48
+          test "$(find /tmp/photos -name '*.png' -size +1k | wc -l)" -eq 78
           /usr/bin/python3 reviews/mh-athlete/plates.py /tmp/photos
           cp /tmp/athlete/athlete.json /tmp/actor-build.log /tmp/studio.log /tmp/yard.log reviews/mh-athlete/CREDITS.md /tmp/photos/
       - uses: actions/upload-artifact@v4
         with:
-          name: MakeHuman-stock-athlete-Godot-courtyard
+          name: MakeHuman-AtelierV2-native-comparisons
           path: /tmp/photos
           retention-days: 10

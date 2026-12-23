@@ -19,7 +19,7 @@ func go()->void:
 		total+=a.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size();tris+=a.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size()/3
 		var verts:PackedVector3Array=a.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		var weights:PackedFloat32Array=a.mesh.surface_get_arrays(0)[Mesh.ARRAY_WEIGHTS];var bones:PackedInt32Array=a.mesh.surface_get_arrays(0)[Mesh.ARRAY_BONES]
-		if a.mesh.get_surface_count()!=1 or weights.size()!=4*verts.size() or bones.size()!=weights.size() or a.get_blend_shape_count()!=20:bad+=1
+		if a.mesh.get_surface_count()!=1 or weights.size()!=4*verts.size() or bones.size()!=weights.size() or a.get_blend_shape_count()!=23:bad+=1
 		for i in verts.size():
 			var s:=0.
 			for j in 4:
@@ -30,6 +30,6 @@ func go()->void:
 		if m==null:bad+=1
 		elif a.name in ["Body","Eyes","Hair","Brows","Trainers"] and m.albedo_texture==null:bad+=1
 		for i in a.get_blend_shape_count():labels[String(a.mesh.get_blend_shape_name(i))]=true
-	if sk.get_bone_count()!=163 or labels.size()!=20 or meshes.size()!=9 or tris>35000:bad+=1
+	if sk.get_bone_count()!=163 or labels.size()!=23 or meshes.size()!=9 or tris>35000:bad+=1
 	print("NATIVE ATHLETE IMPORT: ",total," vertices; ",tris," triangles; ",labels.keys(),"; ",bad," failures")
 	n.free();quit(1 if bad>0 else 0)
