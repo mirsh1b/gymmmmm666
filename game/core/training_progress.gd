@@ -134,6 +134,9 @@ static func credit_work(g: State, cap_per_unit: float) -> void:
 	for i in range(6):
 		nutrition_dose=maxf(nutrition_dose,minf(cap_per_unit,maxf(float(g.pending_work[i]),maxf(float(g.pending_endurance[i]),float(g.pending_growth[i])))))
 	var mods:=g.nutrition.pay_work(nutrition_dose)
+	if float(mods.extra_fat)>0.0:
+		g.physique=State.Physique.clean(g.physique,g.growth)
+		g.physique.fat=minf(28.0,float(g.physique.fat)+float(mods.extra_fat))
 	Dose.commit_unit(cap_per_unit, g.recent_dose, g.pending_work, g.pending_endurance, g.pending_growth,
 			g.earned_work, g.earned_endurance, g.earned_growth, mods.strength, mods.growth)
 	var grip_dose := minf(g.pending_grip, cap_per_unit)
@@ -419,7 +422,7 @@ static func can_buy_recovery(g: State, kind: String = "massage") -> bool:
 			return g.max_fatigue()>=20.0 or g.nutrition.can_use(kind)
 		"massage":
 			return g.max_fatigue()>=30.0
-		"snack","protein","spark":return g.nutrition.can_use(kind)
+		"stew","snack","protein","spark":return g.nutrition.can_use(kind)
 	return false
 
 static func buy_recovery(g: State, kind: String = "massage") -> void:

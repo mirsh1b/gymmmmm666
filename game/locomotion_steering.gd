@@ -3,19 +3,24 @@ extends RefCounted
 const MAX_ANGULAR_ACCEL: float=48.0
 const MAX_ANGULAR_BRAKE: float=72.0
 
-# Convert camera-relative WASD into a world direction. Forward input turns the
-# body toward the camera heading; retreat/strafe deliberately preserve facing.
+# Physical keys keep WASD in the same position across keyboard layouts.
+# Stick actions accept all controller device IDs; Godot applies a radial dead zone.
+static func read_axes() -> Vector2:
+	var keyboard := Vector2(
+		float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),
+		float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+	if not keyboard.is_zero_approx(): return keyboard.limit_length(1.0)
+	return Input.get_vector("walk_left","walk_right","walk_forward","walk_back",0.18)
+
+# A freely orbiting third-person camera defines the same frame for every
+# direction. The real body follows it with angular inertia, not instantly.
 static func intent(input: Vector2,camera_yaw: float,facing_yaw: float) -> Dictionary:
 	var stick: Vector2=input.limit_length(1.0)
 	if stick.length_squared()<0.0001:
 		return {"world":Vector3.ZERO,"heading":facing_yaw,"rotate":false,"local":Vector2(0.0,-1.0)}
-	var rotate_to_direction: bool=stick.y < -0.15
-	var reference_yaw: float=camera_yaw if rotate_to_direction else facing_yaw
-	var world: Vector3=Vector3(stick.x,0.0,stick.y).rotated(Vector3.UP,reference_yaw).normalized()
-	# Convert the world-space X/Z vector back into the body's local frame.
-	# Godot's Vector2 rotation uses the opposite sign from Vector3's Y yaw.
-	var local: Vector2=Vector2(world.x,world.z).rotated(facing_yaw).normalized()
-	return {"world":world,"heading":atan2(-world.x,-world.z),"rotate":rotate_to_direction,"local":local}
+	var world:=Vector3(stick.x,0.0,stick.y).rotated(Vector3.UP,camera_yaw).normalized()
+	var local:=Vector2(world.x,world.z).rotated(facing_yaw)
+	return {"world":world,"heading":atan2(-world.x,-world.z),"rotate":true,"local":local}
 
 static func reversing(current: Vector3,target: Vector3,speed: float) -> bool:
 	var a: Vector3=current
