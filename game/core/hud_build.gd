@@ -307,6 +307,11 @@ static func build_hud(g: State) -> void:
 	g.recovery_label = g.label(bottom, "", 16)
 	g.recovery_label.add_theme_color_override("font_color", State.ClubUI.WATER)
 	g.recovery_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	g.motion_label = g.label(bottom, "", 16)
+	g.motion_label.add_theme_color_override("font_color", Color("#bed0de"))
+	g.motion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	g.motion_label.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	g.motion_label.clip_text=false
 	g.fatigue_strip=HBoxContainer.new()
 	g.fatigue_strip.add_theme_constant_override("separation",19)
 	bottom.add_child(g.fatigue_strip)
@@ -323,9 +328,7 @@ static func build_hud(g: State) -> void:
 	g.reserve_title.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	g.reserve_title.add_theme_color_override("font_color",State.ClubUI.WATER)
 	g.reserve_meter=g.status_meter(power,false)
-	g.motion_label = g.label(bottom, "", 16)
-	g.motion_label.add_theme_color_override("font_color", Color("#bed0de"))
-	g.motion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
 	g.hint = g.label(bottom, "", 16)
 	g.hint.add_theme_color_override("font_color", Color("#bed0de"))
 	g.hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

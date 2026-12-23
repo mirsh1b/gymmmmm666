@@ -2,6 +2,7 @@ extends RefCounted
 ## Readiness estimates, journal controls and live HUD updates.
 
 const State = preload("res://core/session_state.gd")
+const TrainingReadout = preload("res://ui/training_readout.gd")
 
 # Advisory targets include a small reserve for fatigue during the movement.
 # They are not new unlocks, exact repetition predictions or a guarantee.
@@ -352,23 +353,7 @@ static func refresh_hud(g: State) -> void:
 	g.performance_label.text = "Хват: %.1f / выносливость %.1f\nВзрывная сила: %s" % [g.grip_strength, g.grip_endurance, State.power_text(g.explosive_power)]
 	g.fatigue_strip.visible=g.mounted
 	if g.mounted:
-		var using_grip:=g.uses_grip()
-		var fatigue_value:=g.grip_fatigue if using_grip else g.max_fatigue()
-		g.fatigue_meter.value=fatigue_value
-		g.fatigue_title.text=("Усталость хвата   %.0f%%" if using_grip else "Усталость   %.0f%%") % fatigue_value
-		g.reserve_meter.value=100.0-g.power_fatigue
-		g.reserve_title.text="Взрывной запас   %.0f%%" % (100.0-g.power_fatigue)
-		var cues:=PackedStringArray()
-		if using_grip:
-			var ratio: float=State.WorkoutPerformance.grip_ratio(g.grip_strength,g.grip_fatigue,g.grip_load())
-			var margin: String="Запас хвата: %.0f%%" % maxf(0.0,(ratio-1.0)*100.0)
-			cues.append(margin+" · НА ПРЕДЕЛЕ!" if ratio<1.12 else margin)
-		if g.last_ascent_time>0.0:
-			cues.append("Подъём: %.2f с" % g.last_ascent_time)
-		if not compact:
-			cues.append("Мастерство: %d%%" % roundi(float(g.mastery[g.exercise])))
-		g.motion_label.text="   /   ".join(cues)
-		g.motion_label.visible=not cues.is_empty()
+		TrainingReadout.meters(g,compact)
 	else:
 		g.motion_label.hide()
 	g.rest_button.text = "Прервать отдых" if g.resting else "Отдых · бесплатно"
@@ -449,6 +434,7 @@ static func refresh_hud(g: State) -> void:
 		g.bench_add.disabled=locked or not (State.FreeWeights.can_add_scott(loaded,choice) if scott else State.PlateLoad.can_add(loaded,choice))
 		g.bench_remove.disabled=locked or loaded.is_empty()
 		g.bench_clear.disabled=g.bench_remove.disabled
+		TrainingReadout.station_load(g,loaded,choice,locked)
 	g.floor_button.visible = not g.mounted and g.death_time <= 0.0
 	g.rest_button.visible = not g.mounted and g.death_time <= 0.0
 	g.respawn_text.visible = g.death_time > 0.0
@@ -473,8 +459,15 @@ static func refresh_hud(g: State) -> void:
 		g.minus.disabled=frozen or g.mass<=minimum;g.plus.disabled=frozen or g.mass>=maximum
 	if g.exercise==State.Balance.SQUAT and g.goal.visible:
 		g.goal.text="Присед · предел нагрузки ≈ %.0f кг" % maxf(0.0,g.squat_capacity(true)-g.body_mass()*0.25)
+	if g.mounted and g.weight_row.visible:
+		# The original generic +/- callback finishes a live set. Make that consequence deliberate.
+		if g.active or g.failed or g.dismounting or g.sport_meet.locked():
+			g.minus.disabled=true;g.plus.disabled=true
+			g.load_unit.tooltip_text="Меняй нагрузку между подходами."
+		else:
+			g.load_unit.tooltip_text="Нагрузка на следующем подходе."
 	if g.exercise == 6 and g.goal.visible:
-		g.goal.text = "Максимум ≈ %.0f кг\nЦель: 200 кг · %.1f мин" % [g.bench_limit(), g.total_training / 60.0]
+		g.goal.text = TrainingReadout.bench_goal(g)
 	g.front_select.disabled=in_duel
 	g.muscle_up_select.disabled=in_duel
 	g.front_select.visible = g.station == 0

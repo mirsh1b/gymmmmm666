@@ -5,6 +5,9 @@ const Train = preload("res://npc_training.gd")
 const Physique=preload("res://anatomical_physique.gd")
 const Origins = preload("res://npc_origins.gd")
 var heading: Label
+var body_weight: Label
+var detail_scroll: ScrollContainer
+var content_box: VBoxContainer
 var activity: Label
 var rows: Array[Label] = []
 var bars: Array[ProgressBar] = []
@@ -36,11 +39,20 @@ func _ready() -> void:
 	add_theme_stylebox_override("panel",Club.plate(Color("#18272cf7"),Club.LINE,12,true))
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var box := VBoxContainer.new()
+	content_box=box
 	box.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation",4)
 	add_child(box)
 	Club.folio(box,"ID","СПОРТСМЕН РЯДОМ")
-	heading=make_label(box,"",23)
+	var name_row:=HBoxContainer.new()
+	name_row.add_theme_constant_override("separation",10)
+	box.add_child(name_row)
+	heading=make_label(name_row,"",23)
+	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	body_weight=make_label(name_row,"",19,Club.WATER)
+	body_weight.autowrap_mode=TextServer.AUTOWRAP_OFF
+	body_weight.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	body_weight.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	activity=make_label(box,"",16,Color("#cadde8"))
 	detail_button=Button.new()
 	detail_button.text="Показать показатели"
@@ -51,7 +63,13 @@ func _ready() -> void:
 	body_details=VBoxContainer.new()
 	body_details.add_theme_constant_override("separation",3)
 	body_details.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	box.add_child(body_details)
+	detail_scroll=ScrollContainer.new()
+	detail_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	detail_scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	detail_scroll.follow_focus=true
+	box.add_child(detail_scroll)
+	body_details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	detail_scroll.add_child(body_details)
 	body_details.add_child(HSeparator.new())
 	detail_kind=OptionButton.new()
 	detail_kind.add_item("Развитие мышц")
@@ -62,10 +80,11 @@ func _ready() -> void:
 	muscle_details=VBoxContainer.new()
 	body_details.add_child(muscle_details)
 	for title in Physique.REGION_NAMES:
-		var row:=HBoxContainer.new();muscle_details.add_child(row)
+		var row:=HBoxContainer.new();row.add_theme_constant_override("separation",10);muscle_details.add_child(row)
 		var heading_cell:=make_label(row,str(title),16,Club.MUTED)
 		heading_cell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var cell:=make_label(row,"—",16,Club.WATER)
+		cell.autowrap_mode=TextServer.AUTOWRAP_OFF
 		cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		region_labels.append(cell)
 	condition_details=VBoxContainer.new();body_details.add_child(condition_details)
@@ -83,9 +102,12 @@ func _ready() -> void:
 		bars.append(bar)
 	body_details.add_child(HSeparator.new())
 	extra=make_label(condition_details,"",15,Color("#bfd2e0"))
-	body_details.hide()
+	body_details.hide();detail_scroll.hide()
 	detail_button.toggled.connect(show_details)
 	minimum_size_changed.connect(fit_height,CONNECT_DEFERRED)
+	body_details.minimum_size_changed.connect(fit_height,CONNECT_DEFERRED)
+	if get_parent_control()!=null:get_parent_control().resized.connect(fit_height,CONNECT_DEFERRED)
+	else:get_viewport().size_changed.connect(fit_height,CONNECT_DEFERRED)
 	hide()
 
 func show_detail_kind(index:int)->void:
@@ -98,13 +120,34 @@ func show_detail_kind(index:int)->void:
 
 func show_details(value:bool)->void:
 	body_details.visible=value
+	detail_scroll.visible=value
+	detail_scroll.scroll_vertical=0
 	if value:show_detail_kind(detail_kind.selected)
 	detail_button.text="Скрыть показатели" if value else "Показать показатели"
 	fit_height.call_deferred()
 
 func fit_height()->void:
-	if not is_queued_for_deletion():
-		size.y=get_combined_minimum_size().y
+	if is_queued_for_deletion() or not is_instance_valid(detail_scroll):return
+	var surface:=get_parent_control()
+	if surface==null:return
+	# A no-wrap numeric column reserves the actual font width after HUD text scaling.
+	for cell in region_labels:
+		var width:=ceilf(cell.get_theme_font("font").get_string_size("100.0%",HORIZONTAL_ALIGNMENT_LEFT,-1,cell.get_theme_font_size("font_size")).x)+6.
+		if not is_equal_approx(cell.custom_minimum_size.x,width):cell.custom_minimum_size.x=width
+	size.x=maxf(120.,minf(392.,surface.size.x-position.x-12.))
+	if detail_scroll.visible:
+		var ceiling:=surface.size.y-12.
+		var left:=position.x;var right:=position.x+size.x
+		for other in surface.get_children():
+			if other==self or not other is Control or not other.is_visible_in_tree():continue
+			var rect:Rect2=other.get_rect()
+			if rect.position.y>position.y+120. and rect.position.x<right and rect.end.x>left:
+				ceiling=minf(ceiling,rect.position.y-8.)
+		var shell:=maxf(0.,get_combined_minimum_size().y-detail_scroll.custom_minimum_size.y)
+		var room:=clampf(ceiling-position.y-shell,36.,maxf(36.,surface.size.y*.61))
+		var wanted:=minf(body_details.get_combined_minimum_size().y,room)
+		if not is_equal_approx(detail_scroll.custom_minimum_size.y,wanted):detail_scroll.custom_minimum_size.y=wanted
+	size.y=get_combined_minimum_size().y
 
 func render_player(profile: Dictionary,state: Array,role: String,packet:Variant=[]) -> void:
 	var slot := 0 if role=="host" else 1
@@ -133,7 +176,8 @@ func render(data: Dictionary,watching: bool) -> void:
 	if display_name.is_empty():
 		display_name="Игрок" if player else "Спортсмен"
 	var style_id:=clampi(int(p.get("style",0)),0,Train.STYLES.size()-1)
-	heading.text="%s · %.1f кг" % [display_name,Train.mass(p)]
+	heading.text=display_name
+	body_weight.text="%.1f кг" % Train.mass(p)
 	activity.text=str(p.get("role",Train.STYLES[style_id]))+" · %d см\n"%int(p.get("height_cm",178))+Dialogue.activity(s)
 	for i in range(6):
 		rows[i].text="%s %d / %d" % [Dialogue.MUSCLES[i],roundi(float(p.strength[i])),roundi(float(p.endurance[i]))]
