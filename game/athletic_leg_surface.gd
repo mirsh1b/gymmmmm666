@@ -48,6 +48,11 @@ static func parts(p:Vector3,thigh:float,shin:float,pelvis:float)->Array:
 		var share:=clampf(0.52+0.31*ant+0.095*lateral-0.065*medial,0.17,0.88)
 		var column:=0.058*(0.70+0.30*bell(t,0.38,0.42))
 		quads=wrap*(column*share+0.025*quad_front+0.028*vastus_lat+0.017*teardrop+0.013*adduct)
+		# The lower medial head descends closer to the patella than the
+		# outer head. Separate it from rectus without inflating the whole
+		# thigh; the zero-training reference and both attachments stay put.
+		var rectus_edge:=bell(t,0.52,0.24)*bell(ant,0.73,0.13)*lateral
+		quads+=wrap*(0.0058*teardrop+0.0028*vastus_lat-0.0055*rectus_edge)
 		hamstrings=wrap*(column*(1.0-share)+0.029*ham_outer+0.028*ham_inner+0.012*adduct)
 		base+=dir*mirror*thigh*belly*(0.0040*quad_front+0.004*ham_outer+0.003*adduct)
 	if shin>0.0001:
@@ -65,6 +70,10 @@ static func parts(p:Vector3,thigh:float,shin:float,pelvis:float)->Array:
 		var side_sweep:=bell(t,0.37,0.28)*(0.94*lat+0.82*med)
 		var muscle:=0.028*gast_lat+0.033*gast_med+0.032*rear_belly+0.025*soleus+0.006*tibial+0.026*side_sweep
 		calves=dir*mirror*shin*long_taper*muscle
+		# Paired gastrocnemius heads turn into one Achilles tendon. Read
+		# the two training-dependent oblique planes, not a circular shin.
+		var midline:=bell(t,0.365,0.18)*bell(dir.x,-0.05,0.23)*rear
+		calves+=dir*mirror*shin*long_taper*(0.0040*gast_med+0.0024*gast_lat-0.0048*midline)
 		base+=dir*mirror*shin*long_taper*(0.003*rear_belly+0.002*soleus)
 	var glute_gate:=maxf(smoothstep(-0.027,0.033,p.z),0.60*smoothstep(0.07,0.165,x))*band(y,0.805,0.899,0.960,1.025)*pelvis
 	if glute_gate>0.0:

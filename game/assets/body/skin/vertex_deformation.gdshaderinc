@@ -204,6 +204,21 @@ void vertex() {
 		float shake = workout_tremor(TIME, local_tension, y, left);
 		VERTEX+=NORMAL*(bounded+breath_offset+shake)*exposed*COLOR.a;
 	}
+	// Subcutaneous cover rounds the lower rib-to-hip silhouette as well
+	// as softening detail. The pants/skin surfaces share this displacement
+	// on *both* sides of the waistband; neither a front-only belly nor a
+	// ring at the shorts. Reference and lean athletes receive no extra mass.
+	float extra_fat=smoothstep(14.0,28.0,body_fat);
+	if (extra_fat>0.0 && y>0.61 && y<1.38) {
+		float waist_cover=region_bell(y,1.085,0.116);
+		float flank=smoothstep(0.038,0.135,x);
+		float hip_cover=region_bell(y,0.945,0.103);
+		float deep_back=smoothstep(-0.02,0.075,z);
+		float lower_trunk=clamp(trunk_weight+thigh_weight*smoothstep(0.825,0.971,y),0.0,1.0);
+		float mantle=lower_trunk*(waist_cover*(0.009+0.009*flank+0.0015*deep_back)*clamp(shape_traits.w,0.85,1.15)+0.0060*hip_cover*flank);
+		float upper_thigh=thigh_weight*region_bell(y,0.783,0.102)*0.0045;
+		VERTEX+=NORMAL*extra_fat*(mantle+upper_thigh);
+	}
 	VERTEX+=facial_motion(rest_point,NORMAL)*COLOR.a;
 	float beard=beard_mask(rest_point);
 	float length_hair=beard_style==9?0.015:(beard_style==5?0.008:(beard_style==4?0.004:(beard_style==1?0.0007:0.0025)));

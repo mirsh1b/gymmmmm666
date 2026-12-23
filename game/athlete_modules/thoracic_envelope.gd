@@ -27,9 +27,10 @@ static func coordinates(p:Vector3,owner:float)->Array:
 	var ribs:=band(y,1.065,1.255,1.405,1.508)
 	var abdominal:=band(y,0.925,1.03,1.155,1.285)
 	var broad_pec:=band(y,1.219+0.12*x,1.30+0.12*x,1.385+0.04*x,1.461)
-	# The sternum is supported by the same rib wall. Reducing the fan by
-	# only 18% at the midline prevents a deep ramp into the medial cleft.
-	var spread:=(0.82+0.18*smoothstep(0.0,0.083,x))*(1.0-smoothstep(0.124,0.213,x))
+	# The sternum is supported by the same rib wall, but the paired pec
+	# fans must not read as a single thick slab across the whole chest.
+	# Medial transition is broad; there is no vertical slot at the sternum.
+	var spread:=(0.61+0.39*smoothstep(0.0,0.077,x))*(1.0-smoothstep(0.121,0.216,x))
 	var plate:=broad_pec*spread*front
 	# A barrel has a broad subcostal arc, not a row of extruded abdominal
 	# blocks. Give the flanks enough supported radius at high body mass
@@ -43,6 +44,15 @@ static func coordinates(p:Vector3,owner:float)->Array:
 	# into a planar lower margin instead of ending in a hanging underfold.
 	var slope:=1.0-smoothstep(0.022,0.094,absf(y-(1.331+0.17*x)))
 	var pec_shift:=Vector3(signf(p.x)*0.0040*plate,0.0025*plate,-(0.015+0.007*slope)*plate)
+	# The humeral insertion runs down/out from the clavicle. Shape a
+	# broad shallow trough in the trained fan, with a soft anterior
+	# axillary fold below; never cut a vertical line into the arm or neck.
+	var gate:=band(y,1.278,1.315,1.408,1.454)*front
+	var seam_x:=0.170-0.31*(y-1.320)
+	var groove:=exp(-pow((x-seam_x)/0.022,2))*gate
+	var fold:=exp(-pow((x-(seam_x-0.030))/0.040,2))*gate
+	pec_shift.z+=0.0065*groove-0.0025*fold
+	pec_shift.x-=signf(p.x)*0.0020*groove
 	return [w,cage_shift,pec_shift]
 
 func build(vertices:PackedVector3Array,bones:PackedInt32Array,weights:PackedFloat32Array)->void:
