@@ -243,7 +243,11 @@ void fragment() {
 			float resolvable=1.0-smoothstep(0.010,0.030,length(fwidth(p)));
 			sculpted*=resolvable;
 			skin*=mix(vec3(1.),vec3(0.73,0.82,0.79),min(0.95,0.64*sculpted.y));
-			height_field+=vein_core*0.00065+sculpted.x*0.00195;
+			// A torso vessel remains under skin: at stage cover a narrow,
+			// high displaced normal otherwise reads as a white scratch.
+			float thorax_vein=muscle_owner.x*(1.-smoothstep(.15,.202,x));
+			float vessel_rise=mix(.00175,.00048,thorax_vein);
+			height_field+=vein_core*.00065+sculpted.x*vessel_rise;
 
 		}
 	}

@@ -36,7 +36,11 @@ vec2 trained_vessels(vec3 src,vec4 ownership,float growth,float fat,float pump_l
 		if(stage>0.001){
 			vec2 basilic=developed_vessel(q,vec3(0.1916,1.4251,-0.0218),vec3(0.3618,1.2300,-0.0196),-0.88,-0.48+0.11*side,-0.38,0.0024,side);
 			vec2 radial=developed_vessel(q,vec3(0.3618,1.2300,-0.0196),vec3(0.4971,1.1013,-0.2106),-.54,-1.03+0.10*side,.49,.0026,side);
-			path=max(path,max(basilic,radial)*stage*.90);
+			// The dorsal/radial forearm turns toward the camera when the
+			// neutral runner lowers a pronated arm. Keep a distinct route
+			// (not a third parallel painted line on the hidden inner face).
+			vec2 antebrachial=developed_vessel(q,vec3(0.3618,1.2300,-0.0196),vec3(0.4971,1.1013,-0.2106),1.31+side*.08,1.06+side*.10,.54,.0030,side);
+			path=max(path,max(antebrachial,max(basilic,radial))*.90*stage);
 		}
 		path*=ownership.y;
 	} else if (ownership.z+ownership.w>0.12 && q.y<0.895) {
