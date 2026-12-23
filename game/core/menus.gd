@@ -105,7 +105,7 @@ static func build_character_menu(g: State, root: Control) -> void:
 	stats_card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	stats.add_theme_constant_override("separation",12)
 	g.character_section(stats,"ТЕЛОСЛОЖЕНИЕ")
-	for name_value in ["Рост","Масса тела","Сила хвата","Выносливость хвата","Взрывная сила"]:
+	for name_value in ["Рост","Масса тела","Сила хвата","Выносливость хвата","Взрывная сила","Жир тела","Запас энергии"]:
 		if g.character_stats.size()==2:
 			stats.add_child(HSeparator.new())
 			g.character_section(stats,"ХАРАКТЕРИСТИКИ")
@@ -200,6 +200,9 @@ static func open_character_menu(g: State) -> void:
 	g.character_stats[2].text="%.1f" % g.grip_strength
 	g.character_stats[3].text="%.1f" % g.grip_endurance
 	g.character_stats[4].text=State.power_text(g.explosive_power)
+	var actual:=State.Composition.describe(g.height_cm,g.growth,g.physique,0.0,State.Composition.conditioning(g.strength,g.endurance))
+	g.character_stats[5].text="%.1f%%" % actual.fat_percent
+	g.character_stats[6].text="%d ккал" % floori(g.nutrition.kcal)
 	for i in range(State.MUSCLES.size()):
 		g.character_strength[i].text="%.1f" % float(g.strength[i])
 		g.character_endurance[i].text="%.1f" % float(g.endurance[i])
@@ -260,7 +263,7 @@ static func apply_hud_text_scale(g: State) -> void:
 	var axes:=g.get_viewport().get_stretch_transform().get_scale()
 	var density:=clampf(.78/maxf(.25,minf(axes.x,axes.y)),1.0,2.4)
 	if is_instance_valid(g.training_header):
-		for cue in [g.training_header,g.status,g.effort_controls,g.active_set_actions,g.fatigue_title,g.reserve_title,g.readiness_timing]:
+		for cue in [g.training_header,g.status,g.effort_controls,g.active_set_actions,g.fatigue_title,g.reserve_title,g.readiness_timing,g.vitals_label,g.stats_shortcut]:
 			if is_instance_valid(cue):State.UI.scale_text(cue,density*factor)
 
 static func sync_graphics_ui(g: State) -> void:

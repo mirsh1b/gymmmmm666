@@ -146,14 +146,14 @@ class Launcher(LauncherView, LauncherRuntime):
         self.results = queue.Queue()
 
         self.root = tk.Tk()
-        self.root.title("ДВОР  |  Launcher")
-        self.root.geometry("1000x690")
-        self.root.minsize(920, 640)
+        self.root.title("ДВОР · Лаунчер")
+        self.root.geometry("820x490")
+        self.root.minsize(630, 450)
         self.root.configure(bg="#0b1017")
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
         self.status = tk.StringVar(value="Готов к запуску")
-        self.detail = tk.StringVar(value="Подключаемся к стабильному каналу обновлений.")
+        self.detail = tk.StringVar(value="Проверяем стабильный выпуск игры.")
         self.build = tk.StringVar(value=format_build_label(self.root_dir, install=self.install_mode))
         self.progress_text = tk.StringVar(value="Ожидание")
         self.progress_value = tk.DoubleVar(value=0.0)
@@ -261,7 +261,7 @@ class Launcher(LauncherView, LauncherRuntime):
             self.update_button.configure(text="УСТАНОВИТЬ", state="disabled")
             if self.changed:
                 self.set_status("ГОТОВО К УСТАНОВКЕ")
-                self.set_detail(f"Доступна сборка {self.update_tag}. Загрузка начнётся только после твоего нажатия.")
+                self.set_detail(f"Доступна сборка {self.manifest['build']}. Загрузка начнётся только после твоего нажатия.")
                 self.log(f"First install available: {self.update_tag}; files={len(self.changed)}")
                 write_health(self.root_dir, "install_available")
             else:
@@ -278,13 +278,13 @@ class Launcher(LauncherView, LauncherRuntime):
                 write_health(self.root_dir, "repair_available")
             else:
                 self.set_status("ДОСТУПНО ОБНОВЛЕНИЕ")
-                self.set_detail(f"Новая сборка {self.update_tag}. Изменится только файлов: {len(self.changed)}; остальное повторно скачивать не нужно.")
+                self.set_detail(f"Новая сборка {self.manifest['build']}. Изменится только файлов: {len(self.changed)}; остальное повторно скачивать не нужно.")
                 self.update_button.configure(text="ОБНОВИТЬ", state="normal")
                 write_health(self.root_dir, "update_available")
             self.log(f"Managed file differences: {self.changed}")
         else:
             self.set_status("ИГРА АКТУАЛЬНА")
-            self.set_detail(f"Релиз {self.update_tag}. Все управляемые файлы совпадают с SHA-256 манифеста.")
+            self.set_detail("Файлы проверены. Можно начинать тренировку.")
             self.update_button.configure(text="ОБНОВИТЬ", state="disabled")
             self.log("All managed files pass SHA-256 verification.")
             write_health(self.root_dir, "up_to_date")

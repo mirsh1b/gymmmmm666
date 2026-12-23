@@ -249,6 +249,7 @@ func open_studio(game) -> void:
 	current_mass=float(game.body_mass())
 	athlete.set_height_cm(game.height_cm)
 	athlete.anatomical_model.set_physique(game.physique,current_growth)
+	athlete.anatomical_model.set_face_identity(game.player_face)
 	athlete.anatomical_model.set_outfit(game.outfit)
 	athlete.anatomical_model.set_hairstyle(game.hairstyle)
 	athlete.anatomical_model.set_physiology(game.local_pump,game.skin_sweat)

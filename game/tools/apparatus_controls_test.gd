@@ -29,7 +29,7 @@ func run()->void:
 	g.set_process(false);g.set_physics_process(false);g.npc_crowd.set_process(false)
 	expect(mount(g,23),"Reached actual Scott station")
 	expect(g.bench_plate_panel.visible and g.bench_plate_select.item_count==Weights.SCOTT_VALUES.size() and g.bench_clear.text.contains("8 кг"),"Only five legal Scott pair choices")
-	g.bench_plate_select.select(1);g.bench_add.pressed.emit();expect(g.scott_stack==[2.5] and is_equal_approx(g.mass,13.0) and g.bench_plate_summary.text.contains("1/4 пар"),"Pair control adds two real plates")
+	g.bench_plate_select.select(1);g.bench_add.pressed.emit();expect(g.scott_stack==[2.5] and is_equal_approx(g.mass,13.0) and g.bench_plate_summary.text.contains("1/5 пар"),"Pair control adds two real plates")
 	g.bench_remove.pressed.emit();expect(g.scott_stack.is_empty() and g.bench_remove.disabled,"Removing empties actual stack")
 	pad(JOY_BUTTON_BACK);expect(g.bench_plate_select.has_focus(),"Select enters contextual equipment controls")
 	pad(JOY_BUTTON_B);expect(g.field_pad_controls.is_empty() and not g.bench_plate_select.has_focus(),"B releases focus without starting")

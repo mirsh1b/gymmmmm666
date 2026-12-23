@@ -1,6 +1,8 @@
 extends Node3D
 # Live props owned by one visible athlete. Sizes are physical, not larger on
 # tall players. The stationary station hides its idle implement while in use.
+const Bells=preload("res://dumbbell_cast.gd")
+const Cast=preload("res://iron_casting.gd")
 const Move=preload("res://special_apparatus_motion.gd")
 const SIZES:=[1.25,2.5,5.0,10.0,15.0]
 const PIGMENT:=["#a6afb1","#454951","#dddcd5","#438a69","#d4b142"]
@@ -9,7 +11,6 @@ var scott:Node3D
 var db:Array[Node3D]=[]
 var ring:Array[MeshInstance3D]=[]
 var straps:Array[MeshInstance3D]=[]
-var heads:Array[MeshInstance3D]=[]
 var discs:Array[MeshInstance3D]=[]
 var stack:Array=[]
 var displayed:Array=[]
@@ -38,15 +39,12 @@ func make_scott()->void:
 	for i in ps.size()-1:beam(scott,ps[i],ps[i+1],0.014 if i not in [0,8] else 0.020,"#b6bfc2")
 	for side in [-1,1]:
 		var stop:=cylinder(scott,0.039,0.020,"#6e787a",24,true);stop.rotation.z=PI/2;stop.position=Vector3(side*0.345,0,0.010)
-		for i in 4:
+		for i in 5:
 			var disc:=cylinder(scott,1,1,"#49514e",28);disc.rotation.z=PI/2;disc.hide();discs.append(disc)
 func make_dbs()->void:
 	for hand in 2:
 		var root:=holder();db.append(root)
-		var grip:=cylinder(root,0.014,0.17,"#9ba6a8",20,true);grip.rotation.z=PI/2
-		for side in [-1,1]:
-			var head_piece:=cylinder(root,1,1,"#303a3e",6);head_piece.rotation.z=PI/2;heads.append(head_piece)
-			var collar:=cylinder(root,0.027,0.015,"#839092",18,true);collar.rotation.z=PI/2;collar.position.x=side*0.073
+		Bells.build(root)
 func make_rings()->void:
 	for i in 2:
 		var tor:=TorusMesh.new();tor.inner_radius=Move.RING_R-Move.RING_GRIP;tor.outer_radius=Move.RING_R+Move.RING_GRIP;tor.rings=32;tor.ring_segments=12
@@ -54,7 +52,7 @@ func make_rings()->void:
 		var strap:=MeshInstance3D.new();var strip:=BoxMesh.new();strip.size=Vector3(0.034,1.0,0.009);strap.mesh=strip;strap.material_override=mat("#333b3d");add_child(strap);straps.append(strap)
 func set_scott_stack(raw:Array)->void:
 	var clean:Array=[]
-	if raw.size()<=4:
+	if raw.size()<=5:
 		for v in raw:
 			if not v is float and not v is int:return
 			if not SIZES.has(float(v)):return
@@ -66,7 +64,7 @@ func chosen_stack(mass:float)->Array:
 	if is_equal_approx(mass,weight):return stack
 	var left:float=clampf((mass-8.0)*0.5,0.0,30.0);var result:Array=[]
 	for i in range(SIZES.size()-1,-1,-1):
-		while left+0.001>=float(SIZES[i]) and result.size()<4:result.append(SIZES[i]);left-=float(SIZES[i])
+		while left+0.001>=float(SIZES[i]) and result.size()<5:result.append(SIZES[i]);left-=float(SIZES[i])
 	return result
 func set_visible_kind(ex:int)->void:
 	if is_instance_valid(scott):scott.visible=ex==23
@@ -88,22 +86,24 @@ func draw(ex:int,pose:Dictionary,phase:float,sway:float,form:float,mass:float,s:
 			displayed=chosen_stack(mass).duplicate()
 			for i in 2:
 				var x:=0.364
-				for j in 4:
-					var plate:=discs[i*4+j];plate.visible=j<displayed.size()
+				for j in 5:
+					var plate:=discs[i*5+j];plate.visible=j<displayed.size()
 					if plate.visible:
 						var k:=SIZES.find(float(displayed[j]));var width:float=0.020+0.0016*float(displayed[j]);var r:float=RADII[k]
-						plate.scale=Vector3(r,width,r);plate.position=Vector3((-1 if i==0 else 1)*(x+width*0.5),0,0.010)
-						plate.material_override=mat(PIGMENT[k]);x+=width+0.003
+						Cast.plate(plate,r,width,float(displayed[j]),Color(PIGMENT[k]));plate.position=Vector3((-1 if i==0 else 1)*(x+width*0.5),0,0.010)
+						x+=width+0.003
 			displayed_mass=mass
 	elif ex<=27:
-		var r:=0.041+0.0095*sqrt(clampf(mass,1,60));var w:=0.046+0.014*sqrt(clampf(mass,1,60))
+		var size:=Bells.dims(mass)
 		for i in db.size():
+			Bells.set_mass(db[i],mass)
 			db[i].position=h0 if i==0 else h1
-			for j in 2:
-				var piece:=heads[i*2+j];piece.scale=Vector3(r,w,r);piece.position.x=(-1 if j==0 else 1)*(0.081+w*0.5)
-			db[i].rotation=Vector3(0.0,(0.32 if ex==24 else 1.18)*(-1 if i==0 else 1),0)
+			db[i].rotation=Vector3(0.0,(.67+.34*size.x/.156 if ex==24 else 1.32)*(-1 if i==0 else 1),0)
 		if ex==27:
-			db[0].position=(h0+h1)*0.5-Vector3.UP*(0.079+w*0.50);db[0].rotation=Vector3(0,0,PI*0.5)
+			# The two palms bear the underside of the top casting. Tilt the
+			# lower head away from the crown as the forearms fold.
+			var axis:=Vector3(0.,1.,-.34-.19*(1.-phase)).normalized()
+			db[0].position=(h0+h1)*.5-axis*.090;db[0].quaternion=Quaternion(Vector3.RIGHT,axis)
 	else:
 		for i in 2:
 			var side:=float(-1 if i==0 else 1);var info:=Move.ring_frame(ex,phase,sway,form,side)

@@ -158,7 +158,7 @@ func solve_limb(origin: Vector3, goal: Vector3, pole: Vector3, l1: float, l2: fl
 	direction=direction.normalized()
 	return PackedVector3Array([origin+axis*projection+direction*bend,origin+axis*distance])
 
-func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> Vector3:
+func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3,side: float=1.0) -> Vector3:
 	if exercise in [2,17,18,19]:
 		var turnover: float = smoothstep(h.y-0.45,h.y+0.45,s.y)
 		var angle: float = lerpf(0.36,PI-0.30,turnover)
@@ -170,7 +170,9 @@ func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> V
 	if exercise in [1,14,15,16]:
 		return Vector3(0,-0.26,-0.97).normalized()
 	if exercise == 5:
-		return Vector3(0,-0.60,-0.80).normalized()
+		# The parallel rails run along Z. The palm bears down, the fingers
+		# wrap across the rail and the thumb is forward, not behind the wrist.
+		return Vector3(0.94*side,-0.34,0.0).normalized()
 	if exercise == 6:
 		return Vector3(0,0.90,-0.43).normalized()
 	if exercise==Physique.Balance.SQUAT:
@@ -213,25 +215,26 @@ func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,rel
 	var amount: float = 0.0
 	if exercise in [0,2,3,4,5,9,10,11,12,13,17,18,19,20,21]:
 		amount = 0.76
-	elif exercise in [6,Physique.Balance.SQUAT]:
+	elif exercise in [6,Physique.Balance.SQUAT] or (exercise>=23 and exercise<=33):
+		# All free weights and ring movements hold a real round handle.
 		amount = 0.93
 	elif exercise == -1:
 		amount = 0.14
 	elif exercise == 7:
 		amount = 0.03
 	amount = lerpf(relaxed,amount,contact)
-	if exercise in [0,2,3,4,5,6,9,10,11,12,13,17,18,19,20,21]:
+	if exercise in [0,2,3,4,5,6,9,10,11,12,13,17,18,19,20,21] or (exercise>=23 and exercise<=33):
 		amount = minf(1.0,amount+0.07*clampf(tension,0.0,1.0)*contact)
 	var angles: Array[float] = [deg_to_rad(48.0)*amount,deg_to_rad(65.0)*amount,deg_to_rad(34.0)*amount]
 	var relaxed_running: bool=exercise==-1 and contact<0.001
-	var relaxed_factor: float=smoothstep(0.30,0.50,relaxed) if relaxed_running else 0.0
+	var relaxed_factor: float=smoothstep(0.09,0.28,relaxed) if relaxed_running else 0.0
 	for digit in range(5):
 		var chain: Transform3D = hand_t
 		var digit_factor: float=1.0
 		if digit==0:
 			digit_factor=0.47
 		elif relaxed_running:
-			digit_factor=lerpf(1.0,0.82+0.095*float(digit),relaxed_factor)
+			digit_factor=lerpf(1.0,0.70+0.12*float(digit),relaxed_factor)
 		for segment in range(3):
 			var id: int = side*15+digit*3+segment
 			var index: int = 14+id

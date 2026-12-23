@@ -55,6 +55,25 @@ func _run()->void:
 	check(recovered==30,"Physical and rendered residents inside: %d/30"%recovered)
 	# Test actual navigation from the check-in area (reachable from the gate)
 	# to the entrance radius of each station, not the solid bench itself.
+	# A visible resident is never discarded to conceal the boundary defect.
+	# Exercise the exact snapshot consumer without connecting a second client.
+	var witness=preload("res://remote_athlete.gd").new()
+	root.add_child(witness)
+	witness.npc_identity=22
+	var outside_sample:Array=crowd.snapshots()[22].duplicate(true)
+	outside_sample[0]=0.;outside_sample[2]=49.
+	witness.set_npc_snapshot(outside_sample,"Смотритель","Двор",true,false)
+	witness._process(.05)
+	check(witness.visible and witness.position.is_equal_approx(D.resident_spawn(22)),"First bad sample must not place any actor in forest")
+	var legal_sample:Array=outside_sample.duplicate()
+	legal_sample[0]=-.5;legal_sample[2]=33.
+	witness.set_npc_snapshot(legal_sample,"Смотритель","Двор",true,false)
+	witness._process(.05)
+	check(witness.position.is_equal_approx(Vector3(-.5,0,33.)),"Legal actor update recovered normally")
+	witness.set_npc_snapshot(outside_sample,"Смотритель","Двор",true,false)
+	witness._process(.05)
+	check(witness.visible and witness.position.is_equal_approx(Vector3(-.5,0,33.)),"Bad later sample must preserve previous legal pose")
+	witness.free()
 	var routes:=0
 	for i in Stations.CENTERS.size():
 		var end:Vector3=Stations.center(i)+Vector3.BACK*1.25

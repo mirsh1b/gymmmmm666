@@ -1,0 +1,90 @@
+name: Field UI and launcher window review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'integration/dvor-*', 'review/dvor-*']
+    paths:
+      - '.github/workflows/field-ui-review.yml'
+      - 'game/tools/field_ui_review.gd'
+      - 'game/tools/launcher*.py'
+      - 'game/npc/screen_nameplates.gd'
+      - 'game/shop_item_picture.gd'
+      - 'game/save_menu.gd'
+      - 'game/campus_shop.gd'
+permissions:
+  contents: read
+jobs:
+  field:
+    name: Godot Forward+ / ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {label: current, ref: '', args: ''}
+          - {label: reference-647, ref: '4f1435f00326282256a5a3a95b17861e211e5340', args: '--baseline'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: harness}
+      - uses: actions/checkout@v4
+        with:
+          path: project
+          ref: ${{ matrix.ref || github.sha }}
+      - name: Install pinned native editor, software Vulkan and X11
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y xvfb mesa-vulkan-drivers
+          curl -fsSL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+      - name: Render the same native field route without modifying any player saves
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/field"
+          cp harness/game/tools/field_ui_review.gd project/game/tools/field_ui_review.gd
+          e=/tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          "$e" --headless --editor --path project/game --import > "$RUNNER_TEMP/field/import.log" 2>&1
+          ! grep -E 'SCRIPT ERROR:|Parse Error:' "$RUNNER_TEMP/field/import.log"
+          timeout 1350s xvfb-run -a -s '-screen 0 1600x1000x24' "$e" --path project/game --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --resolution 1280x720 --fixed-fps 30 --script res://tools/field_ui_review.gd -- --output="$RUNNER_TEMP/field" --smoke-save ${{ matrix.args }} 2>&1 | tee "$RUNNER_TEMP/field/route.log"
+          ! grep -E 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR:|Parse Error:|ERROR:' "$RUNNER_TEMP/field/route.log"
+          for image in 01-career 02-bar-00 02-bar-08 02-bar-17 03-profile 04-grocery 05-kit; do test -s "$RUNNER_TEMP/field/$image.png"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-forward-plus-field-${{ matrix.label }}
+          path: ${{ runner.temp }}/field
+  launcher:
+    name: Actual Windows launcher / ${{ matrix.label }}
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {label: current, ref: '', args: ''}
+          - {label: reference-647, ref: '4f1435f00326282256a5a3a95b17861e211e5340', args: '--baseline'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: harness}
+      - uses: actions/checkout@v4
+        with:
+          path: project
+          ref: ${{ matrix.ref || github.sha }}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Capture the visible Windows launcher against a verified official game install
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/mirsh1b/gymmmmm666/releases/tags/dvor-win-647-4f1435f00326282256a5a3a95b17861e211e5340 > "$env:RUNNER_TEMP/reference.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install pillow certifi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python harness/game/tools/launcher_window_review.py --tools project/game/tools --release-json "$env:RUNNER_TEMP/reference.json" --output "$env:RUNNER_TEMP/launcher-ui" ${{ matrix.args }}
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-windows-launcher-${{ matrix.label }}
+          path: ${{ runner.temp }}/launcher-ui

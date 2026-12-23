@@ -39,6 +39,12 @@ on:
       - 'game/tools/athlete_parse_probe.gd'
       - 'game/tools/walk_style_test.gd'
       - 'game/tools/animation_review.gd'
+      - 'game/tools/yard_anatomy_camera.gd'
+      - 'game/tools/yard_exercise_catalog.gd'
+      - 'game/tools/loaded_*_test.gd'
+      - 'game/tools/support_skin_test.gd'
+      - 'game/athlete_modules/loaded_dip_belt.gd'
+      - 'game/special_apparatus_motion.gd'
       - '.github/workflows/animation-regression.yml'
       - 'game/physics/fall_constraints.gd'
       - 'game/athlete_modules/athlete_*.gd'
@@ -79,6 +85,12 @@ on:
       - 'game/tools/animation_cases/**'
       - 'game/tools/walk_style_test.gd'
       - 'game/tools/animation_review.gd'
+      - 'game/tools/yard_anatomy_camera.gd'
+      - 'game/tools/yard_exercise_catalog.gd'
+      - 'game/tools/loaded_*_test.gd'
+      - 'game/tools/support_skin_test.gd'
+      - 'game/athlete_modules/loaded_dip_belt.gd'
+      - 'game/special_apparatus_motion.gd'
       - '.github/workflows/animation-regression.yml'
       - 'game/athlete_modules/athlete_*.gd'
       - 'game/athlete_modules/mount_targets.gd'
@@ -298,4 +310,105 @@ jobs:
         with:
           name: desktop-exercise-preview
           path: /tmp/desktop-exercises/*.png
+          retention-days: 7
+
+  yard-anatomy-captures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [before, after]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Store the same capture harness for both revisions
+        run: cp tools/yard_anatomy_camera.gd /tmp/yard_anatomy_camera.gd
+      - uses: actions/checkout@v4
+        if: matrix.version == 'before'
+        with:
+          ref: 1906c6fe74d48377da9ebe5f813e21a8abcaa397
+      - name: Install native renderer and restore identical camera
+        run: |
+          cp /tmp/yard_anatomy_camera.gd tools/yard_anatomy_camera.gd
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb mesa-vulkan-drivers ffmpeg
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          echo /tmp/godot >> "$GITHUB_PATH"
+      - name: Import and check production skinned contacts
+        run: |
+          set -o pipefail
+          timeout 160s Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import > /tmp/anatomy-import.log 2>&1
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/anatomy-import.log; then exit 1; fi
+          if [ "${{ matrix.version }}" = after ]; then
+            for suite in loaded_hand_anatomy_test loaded_belt_clearance_test support_skin_test athlete_apparatus_field_test; do
+              timeout 180s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/$suite.gd" 2>&1 | tee "/tmp/$suite.log"
+              if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$suite.log"; then exit 1; fi
+            done
+          fi
+      - name: Film real weighted dips, rings and gait in a full daylight courtyard
+        env:
+          DVOR_CAPTURE_DIR: /tmp/capture
+        run: |
+          set -o pipefail
+          mkdir -p "$DVOR_CAPTURE_DIR" /tmp/proof
+          timeout 1200s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 60 --script res://tools/yard_anatomy_camera.gd 2>&1 | tee /tmp/proof/renderer.txt
+          if grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|Shader compilation failed|ERROR:' /tmp/proof/renderer.txt; then exit 1; fi
+          grep -E 'NATIVE DEVICE: forward_plus / vulkan / .+' /tmp/proof/renderer.txt
+          test "$(find /tmp/capture -name 'frame_*.png' -size +1k | wc -l)" -eq 240
+          test "$(find /tmp/capture -name 'profile_*.png' -size +1k | wc -l)" -eq 6
+          test "$(find /tmp/capture -name 'grip_*.png' -size +1k | wc -l)" -eq 2
+          ffmpeg -loglevel error -framerate 12 -i /tmp/capture/frame_%03d.png -c:v libx264 -crf 15 -pix_fmt yuv420p -movflags +faststart /tmp/proof/yard.mp4
+          test "$(ffprobe -v error -select_streams v -show_entries stream=nb_frames -of csv=p=0 /tmp/proof/yard.mp4)" -eq 240
+          cp /tmp/capture/grip_* /tmp/capture/profile_* /tmp/proof
+          git rev-parse HEAD > /tmp/proof/revision.txt
+      - name: Record 34 actual moves on the occupied courtyard and gym fixtures
+        if: matrix.version == 'after'
+        env:
+          DVOR_CAPTURE_DIR: /tmp/proof/exercises
+        run: |
+          set -o pipefail
+          timeout 520s xvfb-run -a Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 60 --script res://tools/yard_exercise_catalog.gd 2>&1 | tee /tmp/proof/exercise-catalog.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|Shader compilation failed|ERROR:' /tmp/proof/exercise-catalog.log; then exit 1; fi
+          test "$(find /tmp/proof/exercises -name 'exercise_*.png' -size +1k | wc -l)" -eq 34
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yard-anatomy-${{ matrix.version }}
+          path: /tmp/proof
+          retention-days: 7
+
+  yard-anatomy-comparison:
+    needs: yard-anatomy-captures
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: yard-anatomy-*
+          path: takes
+      - name: Export a matched comparison, not a reconstruction
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y ffmpeg fonts-dejavu-core
+          mkdir final
+          before=takes/yard-anatomy-before; after=takes/yard-anatomy-after
+          test "$(cat "$before/revision.txt")" = 1906c6fe74d48377da9ebe5f813e21a8abcaa397
+          test "$(cat "$after/revision.txt")" != "$(cat "$before/revision.txt")"
+          ffmpeg -loglevel error -i "$before/yard.mp4" -i "$after/yard.mp4" -filter_complex "[0:v]drawtext=text='До · №638':x=12:y=10:fontsize=19:fontcolor=white:box=1:boxcolor=black@0.60[l];[1:v]drawtext=text='После':x=12:y=10:fontsize=19:fontcolor=white:box=1:boxcolor=black@0.60[r];[l][r]hstack=inputs=2[v]" -map '[v]' -c:v libx264 -crf 16 -pix_fmt yuv420p -movflags +faststart final/yard-before-after.mp4
+          for angle in three_quarter side; do
+            for kg in 050 085 130; do
+              ffmpeg -loglevel error -i "$before/profile_${kg}_${angle}.png" -i "$after/profile_${kg}_${angle}.png" -filter_complex "[0:v]drawtext=text='До · №638 · ${kg#0} кг':x=16:y=12:fontsize=24:fontcolor=white:box=1:boxcolor=black@0.60[l];[1:v]drawtext=text='После · ${kg#0} кг':x=16:y=12:fontsize=24:fontcolor=white:box=1:boxcolor=black@0.60[r];[l][r]hstack=inputs=2" -frames:v 1 "final/profile_${kg}_${angle}.png"
+            done
+          done
+          ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,duration -of json final/yard-before-after.mp4 | tee final/clip.json
+          python3 -c "import json; s=json.load(open('final/clip.json'))['streams'][0]; assert (s['width'],s['height'],int(s['nb_frames']),float(s['duration']))==(1280,384,240,20.0)"
+          paste "$before/revision.txt" "$after/revision.txt" > final/revisions.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yard-matched-comparison
+          path: final
           retention-days: 7

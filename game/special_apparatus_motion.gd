@@ -85,6 +85,9 @@ static func target(ex:int,phase:float,sway:float,form:float,scale_m:float,arm:Ve
 	var q:=clampf(phase,0,1) if ex in [30,31] else smoothstep(0,1,clampf(phase,0,1));var arc:=sin(PI*q)
 	var inv:=1.0/scale_m;var hip:=Vector3(0,0.935,0);var shoulder:=hip+Vector3.UP*trunk
 	var head:=shoulder+Vector3(0,0.27,-0.032)
+	# Inverse-normalized physical casting diameter: fixed-size tools consume
+	# more relative shoulder/leg clearance on a short athlete.
+	var db_bulk:=clampf((preload("res://dumbbell_cast.gd").dims(mass).x*inv-.04)/.125,0.,1.15) if ex in [24,25,26,27] else 0.0
 	var seat:=Vector3(0,0.46*inv+0.112,0.27*inv)
 	if ex==23:
 		hip=seat
@@ -147,6 +150,13 @@ static func target(ex:int,phase:float,sway:float,form:float,scale_m:float,arm:Ve
 			var ang:=lerpf(0.37,PI-0.38,above)
 			var haxis:=Vector3(0,cos(ang),-sin(ang))
 			var palm:=dir_to(Vector3(-0.23*side,0.48,0.82)-haxis*Vector3(-0.23*side,0.48,0.82).dot(haxis),Vector3.BACK)
+			if ex in [32,33]:
+				# The lowest point of the ring has a horizontal tangent. Let both
+				# neutral grips turn with the *actual* ring, not an imaginary bar.
+				var thumbward:=side*Vector3.RIGHT.rotated(Vector3.UP,float(ring.yaw))
+				var across:=thumbward.cross(Vector3.UP)*side
+				haxis=(across*0.94-Vector3.UP*0.34).normalized()
+				palm=dir_to(Vector3.DOWN-haxis*Vector3.DOWN.dot(haxis),Vector3.DOWN)
 			out.gait.tool_axes.append(haxis);out.gait.tool_palms.append(palm);out.gait.tool_radii.append(RING_GRIP*inv)
 			out.gait.tool_poles.append(Vector3(side*lerpf(0.60,0.33,above),lerpf(-0.64,-0.10,above),0.88))
 			continue
@@ -156,20 +166,20 @@ static func target(ex:int,phase:float,sway:float,form:float,scale_m:float,arm:Ve
 			var angle:=lerpf(-0.46,1.73,q)
 			haxis=Vector3(0,sin(angle),-cos(angle));w=e+haxis*arm.y;paxis=Vector3(0,-haxis.z,haxis.y)
 		elif ex==24:
-			var upper:=Vector3(body_side*lerpf(0.76,0.22,q),lerpf(-0.17,0.97,q),lerpf(0.63,0.03,q)).normalized()
-			haxis=Vector3(body_side*lerpf(-0.095,-0.39,q),0.99,-0.15+0.08*q).normalized()
+			var upper:=Vector3(body_side*lerpf(0.76,0.27+.20*db_bulk,q),lerpf(-0.17,0.97,q),lerpf(0.63,0.03,q)).normalized()
+			haxis=Vector3(body_side*lerpf(-0.06,-.12+.27*db_bulk,q),0.99,-0.15+0.08*q).normalized()
 			e=s+upper*arm.x;w=e+haxis*arm.y;paxis=Vector3(0,0.18,0.98)
 		elif ex==25:
 			var theta:=lerpf(0.10,1.98,q)
-			e=s+Vector3(side*0.13,-cos(theta),sin(theta)).normalized()*arm.x
-			haxis=Vector3(side*0.06,-0.99,0.13-0.23*q).normalized();w=e+haxis*arm.y;paxis=Vector3(0,-0.1,-1.0)
+			e=s+Vector3(side*(.27+.45*db_bulk),-cos(theta),sin(theta)).normalized()*arm.x
+			haxis=Vector3(side*(.10+.26*db_bulk),-0.99,0.13-0.23*q).normalized();w=e+haxis*arm.y;paxis=Vector3(0,-0.1,-1.0)
 		elif ex==26:
-			var theta:=lerpf(0.18,1.53,q)
+			var theta:=lerpf(.23+.30*db_bulk,1.53,q)
 			e=s+Vector3(side*sin(theta),-cos(theta),-0.09).normalized()*arm.x
 			haxis=Vector3(side*sin(theta-0.10),-cos(theta-0.10),-0.30).normalized()
 			w=e+haxis*arm.y;paxis=Vector3(0,-0.05,-1)
 		elif ex==27:
-			e=s+Vector3(side*0.06,0.985,0.160).normalized()*arm.x
+			e=s+Vector3(side*.04,.96,.39+.26*db_bulk).normalized()*arm.x
 			var dx:float=side*0.042*inv-e.x+hip.x
 			var theta:=lerpf(-0.98,1.43,q)
 			var yz:=sqrt(maxf(0.001,pow(arm.y+0.52*hand_len,2)-dx*dx))

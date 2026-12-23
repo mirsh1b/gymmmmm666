@@ -2,7 +2,7 @@ name: District map regression
 on:
   push:
     branches: [main, 'mapping/**', npc-conversation-life, fix/dialogue-perf-integration]
-    paths: ['game/district_map.gd', 'game/station_layout.gd', 'game/yard.gd', 'game/workout_park.gd', 'game/npc_crowd.gd', 'game/game.gd', 'game/online_client.gd', 'game/online/**', 'game/tools/iron_gym_test.gd', 'game/tools/station_test.gd', '.github/workflows/district-map.yml', 'game/npc/**', 'game/core/**', 'game/online_client_state.gd']
+    paths: ['game/district_map.gd', 'game/station_layout.gd', 'game/yard.gd', 'game/workout_park.gd', 'game/npc_crowd.gd', 'game/game.gd', 'game/online_client.gd', 'game/online/**', 'game/tools/iron_gym_test.gd', 'game/tools/station_test.gd', '.github/workflows/district-map.yml', 'game/npc/**', 'game/world/shop_staff.gd', 'game/world/shop_workwear.gdshader', 'game/world/residential_facade.gd', 'game/core/**', 'game/online_client_state.gd']
   pull_request:
     paths: ['game/district_map.gd', 'game/district_population.gd', 'game/npc_crowd.gd', 'game/online_client.gd', 'game/tools/district_population_test.gd', 'game/npc_life.gd', 'game/npc_origins.gd', 'game/npc_dialogue.gd', 'game/npc_info.gd', 'game/tools/npc_origins_test.gd', 'game/npc_social.gd', 'game/remote_athlete.gd', 'game/tools/npc_life_test.gd', 'game/workout_park.gd', 'game/desktop_landscape.gd', 'game/tools/park_test.gd', 'game/online/**', '.github/workflows/district-map.yml', 'game/npc/**', 'game/online_client_state.gd', 'game/athlete_modules/remote_social_pose.gd']
 permissions:
@@ -32,7 +32,7 @@ jobs:
       - name: Verify unchanged exercise stations and NPCs
         run: |
           set -o pipefail
-          for test in iron_gym_test park_test district_population_test npc_life_test npc_origins_test npc_conversation_test station_test npc_test startup_test; do
+          for test in iron_gym_test park_test residential_facade_test courtyard_population_boundary_test shop_staff_count_test district_population_test npc_life_test npc_origins_test npc_conversation_test station_test npc_test startup_test; do
             Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/$test.gd 2>&1 | tee /tmp/$test.log
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/$test.log; then exit 1; fi
           done

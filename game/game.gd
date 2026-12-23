@@ -25,6 +25,10 @@ func _ready() -> void:
 	capture_progress(true)
 	yard = Yard.new()
 	add_child(yard)
+	var staff:=preload("res://world/shop_staff.gd").new()
+	staff.name="ShopStaff"
+	add_child(staff)
+	staff.setup(yard.park)
 	yard.weather.load_preferences()
 	if not is_instance_valid(online_connection): yard.weather.restore_local_front(saved_yard_front)
 	apply_desktop_settings(PCSettings.load_values())
@@ -36,6 +40,7 @@ func _ready() -> void:
 	# The owner inspects this athlete up close; Ultra uses the dense mesh.
 	athlete.anatomical_model.set_high_geometry(true)
 	athlete.anatomical_model.set_physique(physique,growth)
+	athlete.anatomical_model.set_face_identity(player_face)
 	if is_instance_valid(online_connection) and online_connection.role == "guest":
 		walk_pos.x = 1.6
 	athlete.position = walk_pos
@@ -191,7 +196,7 @@ func _process(delta: float) -> void:
 		remote_players[id].set_motion(online_connection.player_motion.get(id,{}))
 		if int(online_connection.players[id][5])==23 and remote_players[id].actor.has_method("set_scott_stack"):
 			remote_players[id].actor.call("set_scott_stack",FreeWeights.clean_stack(online_connection.player_plates.get(id,[])))
-		elif int(online_connection.players[id][5])==6:
+		elif int(online_connection.players[id][5]) in [6,Balance.SQUAT]:
 			remote_players[id].actor.set_bench_stack(online_connection.player_plates.get(id,null),float(online_connection.players[id][9]))
 	var p: Vector3 = athlete.position
 	var airborne := -1.0
@@ -203,7 +208,7 @@ func _process(delta: float) -> void:
 		clampf(height, 0.0, Burst.NETWORK_MAX_HEIGHT if mounted and Burst.allowed(exercise) else 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
 		mass, grip, int(bench_failed), smoothstep(0.0,1.0,mount_blend), growth,
 		hairstyle, airborne, walking, reps, hold_time
-	], "plates": (scott_stack if exercise==23 else bench_stack) if mounted and exercise in [6,23] else []})
+	], "plates": (scott_stack if exercise==23 else (squat_stack if exercise==Balance.SQUAT else bench_stack)) if mounted and exercise in [6,22,23] else []})
 
 
 func _physics_process(delta: float) -> void:
@@ -478,6 +483,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if not session_ready or returning_to_menu:
 		return
+	if is_instance_valid(set_plan_panel) and set_plan_panel.adjust_burst_event(event):
+		get_viewport().set_input_as_handled();return
 	if (event is InputEventMouseButton or event is InputEventKey) and not field_pad_controls.is_empty():leave_field_controls()
 	if event is InputEventJoypadButton and event.pressed:
 		if event.button_index==JOY_BUTTON_BACK and not modal_ui_open():
@@ -503,9 +510,13 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	if is_instance_valid(character_panel) and character_panel.visible:
-		if escape and event.pressed and not event.echo:
+		if event is InputEventKey and event.pressed and not event.echo and (escape or event.physical_keycode==KEY_I):
 			close_character_menu()
 			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_I and not mounted and not modal_ui_open() and watch_id<0:
+		open_character_menu()
+		get_viewport().set_input_as_handled()
 		return
 	if escape and event.pressed and not event.echo:
 		for menu in [visual_settings,pause_panel,record_book,npc_dialogue,wardrobe_panel,physique_studio]:

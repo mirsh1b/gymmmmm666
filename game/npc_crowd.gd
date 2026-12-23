@@ -29,6 +29,7 @@ const Life = preload("res://npc_life.gd")
 const Invitation = preload("res://npc_invitation.gd")
 const Events = preload("res://district_events.gd")
 const Conversation = preload("res://npc_conversation_bank.gd")
+var nameplates:CanvasLayer
 var event_banner: Label
 var human_points: Dictionary = {}
 var notice_clock := 0.0

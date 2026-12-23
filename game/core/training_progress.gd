@@ -13,10 +13,10 @@ static func capacity(g: State, w: Array) -> float:
 		if float(w[i]) >= 0.48:
 			result = minf(result, float(g.strength[i]) * (1.0 - float(g.fatigue[i]) * 0.0065) / float(w[i]))
 	if State.Rings.is_ring(g.exercise):result*=State.Rings.capacity_modifier(g.exercise,float(g.mastery[g.exercise]),float(g.mastery[State.Rings.base_exercise(g.exercise)]))
-	return result
+	return result*State.EffortModel.strength_transfer(g.physique.get("groups",[]),State.Physique.region_loads(g.exercise,g.grip))
 
 static func body_mass(g: State) -> float:
-	return State.Balance.body_mass(g.growth)
+	return State.EffortModel.career_mass(State.Balance.body_mass(g.growth),float(g.physique.get("fat",14.)))
 
 static func bench_limit(g: State, rested: bool = false) -> float:
 	var chest := float(g.strength[1]) / 30.0
@@ -24,7 +24,7 @@ static func bench_limit(g: State, rested: bool = false) -> float:
 	var shoulders := float(g.strength[2]) / 28.0
 	var potential := 57.0 * minf(chest, minf(triceps * 1.08, shoulders * 1.40))
 	var tired := 0.0 if rested else maxf(float(g.fatigue[1]), maxf(float(g.fatigue[4]) * 0.85, float(g.fatigue[2]) * 0.5))
-	return potential * (1.0 - tired * 0.0065)
+	return potential * (1.0 - tired * 0.0065) * State.EffortModel.strength_transfer(g.physique.get("groups",[]),State.Physique.region_loads(6))
 
 static func visual_strength_ratio(g: State) -> float:
 	if not g.mounted:
@@ -87,8 +87,8 @@ static func local_power_fatigue(g: State, w: Array) -> float:
 
 static func power_work(g: State, dt: float, ratio: float, speed: float, productive: bool = true) -> void:
 	if productive:
-		g.pending_power += dt * State.WorkoutPerformance.power_training_stimulus(g.exercise, ratio, speed)
-	g.power_fatigue = minf(100.0, g.power_fatigue + dt * State.WorkoutPerformance.power_fatigue_rate(g.exercise, ratio, speed))
+		g.pending_power += dt * State.WorkoutPerformance.power_training_stimulus(g.exercise, ratio, speed) * State.EffortModel.power_dose(g.explosive_effort)
+	g.power_fatigue = minf(100.0, g.power_fatigue + dt * State.WorkoutPerformance.power_fatigue_rate(g.exercise, ratio, speed)*State.EffortModel.cost(g.explosive_effort))
 
 static func skill_ratio(g: State) -> float:
 	return State.Balance.mastery_ratio(float(g.mastery[g.exercise]))
@@ -121,7 +121,7 @@ static func consume(g: State, delta: float, w: Array, factor: float, productive:
 			cost *= 0.85
 		elif g.exercise == 6:
 			cost *= clampf(g.mass / maxf(g.bench_limit(), 1.0), 0.45, 1.8)
-		g.fatigue[i] = minf(100.0, float(g.fatigue[i]) + cost * (1.0 - 0.12 * g.skill_ratio()))
+		g.fatigue[i] = minf(100.0, float(g.fatigue[i]) + cost * State.EffortModel.cost(g.explosive_effort) * (1.0 - 0.12 * g.skill_ratio()))
 		if g.fatigue[i] >= 75.0 and g.first_tired == -1:
 			g.first_tired = i
 
@@ -181,7 +181,7 @@ static func max_fatigue(g: State) -> float:
 	var result := 0.0
 	for value in g.fatigue:
 		result = maxf(result, float(value))
-	return maxf(result, maxf(g.grip_fatigue, g.power_fatigue))
+	return maxf(g.work_debt,maxf(result, maxf(g.grip_fatigue, g.power_fatigue)))
 
 static func recover_step(g: State, dt: float) -> void:
 	if g.max_fatigue() <= 0.0:
@@ -190,6 +190,7 @@ static func recover_step(g: State, dt: float) -> void:
 	var rate := State.REST_RECOVERY if g.resting else State.PASSIVE_RECOVERY
 	for i in range(6):
 		g.fatigue[i] = move_toward(float(g.fatigue[i]), 0.0, rate * dt)
+	g.work_debt=move_toward(g.work_debt,0.,rate*dt)
 	g.grip_fatigue = move_toward(g.grip_fatigue, 0.0, rate * dt)
 	g.power_fatigue = move_toward(g.power_fatigue, 0.0, rate * dt)
 	g.recovery_save_timer += dt
@@ -348,7 +349,7 @@ static func finish_set(g: State) -> void:
 					highest = float(g.fatigue[i])
 					g.first_tired = i
 		# Only credited repetitions / valid holds can improve these attributes.
-		g.grip_strength = minf(1000.0,g.grip_strength + State.Balance.attribute_gain(g.grip_strength, State.WorkoutPerformance.BASE_GRIP, g.earned_grip, 0.14, 50.0))
+		g.grip_strength = minf(1000.0,g.grip_strength + State.Balance.attribute_gain(g.grip_strength, State.WorkoutPerformance.BASE_GRIP, g.earned_grip, State.EffortModel.grip_strength_rate(g.grip_strength), 50.0))
 		g.grip_endurance = minf(1000.0,g.grip_endurance + State.Balance.attribute_gain(g.grip_endurance, State.WorkoutPerformance.BASE_GRIP_ENDURANCE, g.earned_grip, 0.12, 45.0))
 		g.explosive_power = minf(1000.0,g.explosive_power + State.Balance.attribute_gain(g.explosive_power, State.WorkoutPerformance.BASE_POWER, g.earned_power, 0.13, 35.0))
 		var limiting: String = "Хват" if g.uses_grip() and State.WorkoutPerformance.grip_ratio(g.grip_strength, g.grip_fatigue, g.grip_load()) < 1.05 else (str(State.MUSCLES[g.first_tired]) if g.first_tired >= 0 else "нет")
@@ -517,6 +518,9 @@ static func change_weight(g: State, direction: int) -> void:
 	g.mass = clampf(g.mass + direction * 2.5, 20.0 if g.exercise==State.Balance.SQUAT else 0.0, State.Balance.max_weight(g.exercise))
 	if g.exercise==State.Balance.SQUAT:
 		g.squat_weight=g.mass
+		g.squat_stack=State.PlateLoad.for_weight(g.mass)
+		g.athlete.set_bench_stack(g.squat_stack,g.mass)
+		g.update_racks()
 		g.save_game()
 	g.courtyard_audio.play_at("plate_clink", g.athlete.position + Vector3(0,0.8,0), -9.0)
 	g.refresh_hud()
@@ -542,24 +546,26 @@ static func edit_bench_plates(g: State, action: int) -> void:
 		g.save_game()
 		g.refresh_hud()
 		return
-	if not g.mounted or g.exercise!=6 or g.active or g.failed or str(g.npc_crowd.duel.get("phase",""))=="player":
+	if not g.mounted or g.exercise not in [6,State.Balance.SQUAT] or g.active or g.failed or g.dismounting or str(g.npc_crowd.duel.get("phase",""))=="player":
 		return
-	var value := float(State.PlateLoad.VALUES[g.bench_plate_select.selected])
+	var pairs:Array=g.squat_stack if g.exercise==State.Balance.SQUAT else g.bench_stack
+	var ix:=g.bench_plate_select.selected
+	if ix<0 or ix>=State.PlateLoad.VALUES.size():return
+	var value:=float(State.PlateLoad.VALUES[ix])
 	if action==1:
-		if not State.PlateLoad.can_add(g.bench_stack,value):
-			return
-		g.bench_stack.append(value)
+		if not State.PlateLoad.can_add(pairs,value):return
+		pairs.append(value)
 	elif action==-1:
-		if g.bench_stack.is_empty():
-			return
-		g.bench_stack.pop_back()
-	else:
-		g.bench_stack.clear()
-	g.bench_weight=State.PlateLoad.total(g.bench_stack)
-	g.mass=g.bench_weight
-	g.athlete.set_bench_stack(g.bench_stack,g.mass)
+		if pairs.is_empty():return
+		pairs.pop_back()
+	elif action==0:pairs.clear()
+	else:return
+	g.mass=State.PlateLoad.total(pairs)
+	if g.exercise==State.Balance.SQUAT:g.squat_weight=g.mass
+	else:g.bench_weight=g.mass
+	g.athlete.set_bench_stack(pairs,g.mass)
 	g.update_racks()
 	g.courtyard_audio.play_at("plate_clink",g.athlete.position+Vector3(0,0.8,0),-9.0)
-	g.message="Штанга: %.1f кг · %d/10 блинов" % [g.mass,g.bench_stack.size()*2]
+	g.message="Штанга: %.1f кг · %d/10 блинов" % [g.mass,pairs.size()*2]
 	g.save_game()
 	g.refresh_hud()

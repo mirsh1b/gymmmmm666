@@ -16,6 +16,7 @@ static func recover(p: Dictionary,dt: float,resting: bool=true) -> void:
 	for i in range(6):
 		p.fatigue[i]=maxf(0.0,float(p.fatigue[i])-rate*dt)
 	p.grip_fatigue=maxf(0.0,float(p.grip_fatigue)-rate*dt)
+	p.work_debt=maxf(0.,float(p.get("work_debt",0.))-rate*dt)
 	p.power_fatigue=maxf(0.0,float(p.power_fatigue)-rate*dt)
 	decay(p,dt)
 
@@ -87,7 +88,7 @@ static func consume(p: Dictionary,a: Dictionary,dt: float,factor: float,producti
 			cost*=0.85
 		elif ex==6:
 			cost*=clampf(kg/maxf(capacity(p,ex),1.0),0.45,1.8)
-		p.fatigue[i]=minf(100.0,float(p.fatigue[i])+cost*(1.0-0.12*skill(p,ex)))
+		p.fatigue[i]=minf(100.0,float(p.fatigue[i])+cost*EffortModel.cost(effort_pct(a))*(1.0-0.12*skill(p,ex)))
 
 static func grip_step(p: Dictionary,a: Dictionary,dt: float,productive: bool) -> bool:
 	var ex := int(a.ex)
@@ -103,10 +104,16 @@ static func grip_step(p: Dictionary,a: Dictionary,dt: float,productive: bool) ->
 		a.pending_grip += Dose.effective_work(dt * clampf((load/maxf(float(p.grip),1.0)-0.25)/0.65,0.0,1.0), quality, p.grip_fatigue)
 	return true
 
+static func effort_pct(a:Dictionary)->float:
+	match str(a.get("effort_mode","balanced")):
+		"easy":return 25.
+		"failure":return 80.
+	return 50.
+
 static func power_work(p: Dictionary,a: Dictionary,dt: float,r: float,speed: float,productive: bool=true) -> void:
 	var ex := int(a.ex)
-	if productive:a.pending_power += dt * WorkoutPerformance.power_training_stimulus(ex, r, speed)
-	p.power_fatigue = minf(100.0, float(p.power_fatigue) + dt * WorkoutPerformance.power_fatigue_rate(ex, r, speed))
+	if productive:a.pending_power += dt * WorkoutPerformance.power_training_stimulus(ex, r, speed)*EffortModel.power_dose(effort_pct(a))
+	p.power_fatigue = minf(100.0, float(p.power_fatigue) + dt * WorkoutPerformance.power_fatigue_rate(ex, r, speed)*EffortModel.cost(effort_pct(a)))
 
 static func credit(p: Dictionary,a: Dictionary,cap: float,value: float) -> void:
 	Dose.commit_unit(cap, p.recent, a.pending_s, a.pending_e, a.pending_g, a.earned_s, a.earned_e, a.earned_g)
@@ -145,7 +152,7 @@ static func apply_earned(p: Dictionary,a: Dictionary) -> void:
 	p.physique=Physique.clean(p.get("physique",{}),p.growth,int(p.get("physique_id",-1)))
 	Physique.growth_step(p.physique,a.earned_g,int(a.ex),int(a.grip),bool(a.transition),int(p.get("physique_id",-1)),float(a.earned_grip))
 	Dose.adapt(p.strength, p.endurance, p.growth, a.earned_s, a.earned_e, a.earned_g)
-	p.grip+=Balance.attribute_gain(float(p.grip),WorkoutPerformance.BASE_GRIP,float(a.earned_grip),0.14,50.0)
+	p.grip+=Balance.attribute_gain(float(p.grip),WorkoutPerformance.BASE_GRIP,float(a.earned_grip),EffortModel.grip_strength_rate(float(p.grip)),50.0)
 	p.grip_endurance+=Balance.attribute_gain(float(p.grip_endurance),WorkoutPerformance.BASE_GRIP_ENDURANCE,float(a.earned_grip),0.12,45.0)
 	p.power+=Balance.attribute_gain(float(p.power),WorkoutPerformance.BASE_POWER,float(a.earned_power),0.13,35.0)
 	a.earned_s=zero_six()
@@ -322,11 +329,19 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 	var speed := WorkoutPerformance.concentric_speed(r,float(p.power),tired,float(a.height),extra)
 	if Balance.has_transfer(ex):
 		var speed_cap: float = Balance.muscle_up_pull_speed_cap(ex) if not bool(a.transition) else Balance.muscle_up_press_speed_cap(ex)
-		speed = minf(speed,Burst.transfer_cap(speed_cap,float(p.power),tired,bool(a.transition)))
+		speed = minf(speed*(1.+.50*smoothstep(80.,200.,float(p.power))),Burst.transfer_cap(speed_cap,float(p.power),tired,bool(a.transition)))
 	if r<0.87:
 		speed*=maxf(0.35,1.0-float(a.height)*1.4)
-	a.velocity=move_toward(float(a.velocity),speed,dt*WorkoutPerformance.acceleration(float(p.power),tired))
-	a.height=minf(1.0,float(a.height)+float(a.velocity)*dt)
+	var effort:=effort_pct(a)
+	var drive:=EffortModel.movement_speed(effort,Balance.has_transfer(ex))
+	var acceleration:=drive
+	if Balance.has_transfer(ex):acceleration*=1.+5.*smoothstep(44.,200.,float(p.power))
+	a.velocity=move_toward(float(a.velocity),speed*drive,dt*acceleration*WorkoutPerformance.acceleration(float(p.power),tired))
+	var next_height:=minf(1.,float(a.height)+float(a.velocity)*dt)
+	var stamina:=float(p.endurance[4] if ex in [5,32] else p.endurance[0])
+	p.work_debt=minf(100.,float(p.get("work_debt",0.))+EffortModel.excursion(ex,maxf(0.,next_height-float(a.height)),kg,mass(p),stamina,effort))
+	if float(p.work_debt)>=100.:return "failed"
+	a.height=next_height
 	power_work(p,a,dt,r,maxf(0.0,float(a.velocity)))
 	a.sway=clampf(float(a.sway)+dt*(0.12+clampf(1.35-r,0.0,0.65)*0.60+maxf(float(a.velocity)-1.6,0.0)*0.10)*(1.0-0.20*skill(p,ex)),0.0,1.0)
 	consume(p,a,dt,(1.0+kg/(150.0 if ex==6 else 65.0))*(1.0+float(a.sway)*0.40),true)

@@ -26,4 +26,4 @@ static func windup_multiplier(power:float,tired:float)->float:
 static func transfer_cap(cap:float,power:float,tired:float,press:bool)->float:
 	var p:=maxf(0.0,power-44.0)
 	var quality:=p/(p+110.0)*(1.0-0.0065*clampf(tired,0.0,100.0))
-	return cap*(1.0+quality*(0.22 if press else 0.72))
+	return cap*(1.0+quality*(3.25 if press else 3.15))

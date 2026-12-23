@@ -384,7 +384,7 @@ static func build_hud(g: State) -> void:
 	g.bag_button=g.hud_action(navigation,"Рюкзак",g.toggle_bag)
 	g.bag_button.focus_mode=Control.FOCUS_ALL
 	g.hud_action(navigation, "Дневник [J]", g.toggle_record_book)
-	g.hud_action(navigation, "Персонаж", g.open_character_menu)
+
 	g.hud_action(navigation, "Меню [Esc]", g.open_pause_menu)
 	g.build_wardrobe(root)
 	if is_instance_valid(g.online_connection):
@@ -397,6 +397,13 @@ static func build_hud(g: State) -> void:
 	g.workout_wallet_row=wallet_row
 	tool_content.add_child(wallet_row)
 	g.wallet_label=g.label(wallet_row,"",18)
+	g.vitals_label=g.label(wallet_row,"",18)
+	g.vitals_label.autowrap_mode=TextServer.AUTOWRAP_OFF
+	g.vitals_label.tooltip_text="Текущая масса тела и запас энергии для тренировок."
+	g.vitals_label.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	g.stats_shortcut=g.hud_action(wallet_row,"Показатели [I]",g.open_character_menu)
+	g.stats_shortcut.focus_mode=Control.FOCUS_ALL
+	g.stats_shortcut.tooltip_text="Жир, восемь мышечных групп, сила, хват, взрыв и выносливость."
 	g.wallet_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	g.wallet_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	g.wallet_label.add_theme_color_override("font_color", State.ClubUI.TICKET)

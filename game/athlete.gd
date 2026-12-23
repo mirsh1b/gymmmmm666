@@ -580,24 +580,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		hand=(Vector3(target.hands[0])+Vector3(target.hands[1]))*0.5
 	show_weights(exercise if mount>=0.98 and (exercise!=6 or (mount>=0.999 and render_ex==6 and switch_source.is_empty())) else -1,mass,hip,hand,failed)
 	if hanging.visible:
-		var anchor: Vector3=hip+Vector3(0,-0.025,-0.20)
-		var angle: float=exercise_motion.pendulum(anchor,visual_dt,mass)
-		# A second section lets a dip belt pass below the rail at lockout.
-		# Keep the standard upper attachment and the original angle limit.
-		if exercise==2:
-			if not is_instance_valid(dip_chain_extension):
-				dip_chain_extension=cylinder(chain,0.012,0.20,Color("#a5aaad"))
-				dip_chain_extension.position.y=-0.215
-			var thickness: float=maxf(0.0,-chain.position.z-0.025)
-			angle=clampf(0.06+thickness*2.15+0.30*angle,-0.36,0.36)
-		if is_instance_valid(dip_chain_extension):
-			dip_chain_extension.visible=exercise==2
-			chain.position.y=0.33 if exercise==2 else 0.13
-		hanging.rotation=Vector3(angle,0,exercise_motion.lateral_weight_angle)
-		var top: Vector3=chain.position+Vector3.UP*0.115
-		hanging.position=anchor-hanging.quaternion*(top/stature_scale)
-		weight_label.position=hanging.position+Vector3(0,-0.18,0)
-		parts["belt"].quaternion = Quaternion(Vector3.UP,(shoulder-hip).normalized())
+		update_dip_belt(exercise,visual_dt,mass)
 	else:
 		exercise_motion.weight_ready=false
 	if vest.visible:
@@ -654,15 +637,7 @@ func pose_special(ex:int,phase:float,sway:float,form:float,mass:float,g:Array,mo
 	show_weights(0 if ex==29 and live>=0.98 else -1,mass,Vector3(target.hip),Vector3.ZERO,failed,false)
 	if live<0.999 and is_instance_valid(hand_equipment):hand_equipment.clear()
 	if ex==29 and hanging.visible:
-		var anchor:=Vector3(target.hip)+Vector3(0,-0.025,-0.20)
-		var swing:float=exercise_motion.pendulum(anchor,dt,mass)
-		# The ring can swing; the top of the athlete's own belt chain may not detach.
-		if is_instance_valid(dip_chain_extension):dip_chain_extension.hide()
-		chain.position.y=0.13
-		hanging.rotation=Vector3(swing,0.0,exercise_motion.lateral_weight_angle)
-		var top:Vector3=chain.position+Vector3.UP*0.115
-		hanging.position=anchor-hanging.quaternion*(top/stature_scale)
-		weight_label.position=hanging.position+Vector3(0,-0.18,0)
+		update_dip_belt(ex,dt,mass)
 	if live>=0.999:
 		if not is_instance_valid(hand_equipment):
 			hand_equipment=HandEquipment.new();hand_equipment.name="ActiveHandEquipment";add_child(hand_equipment);hand_equipment.set_scott_stack(pending_scott_stack)

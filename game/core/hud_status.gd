@@ -224,7 +224,7 @@ static func yard_competitors(g: State) -> Array:
 			if not npc_records is Dictionary:
 				npc_records={}
 			var npc_growth: Variant=profile.get("growth",[])
-			var npc_mass: float=State.Balance.body_mass(npc_growth) if npc_growth is Array else 50.0
+			var npc_mass: float=State.EffortModel.career_mass(State.Balance.body_mass(npc_growth),float(profile.get("physique",{}).get("fat",14.))) if npc_growth is Array else 50.0
 			result.append({"name":State.Origins.display_name(profile)+" · NPC","records":npc_records,"mass":npc_mass,"human":false})
 	return result
 
@@ -310,7 +310,11 @@ static func refresh_hud(g: State) -> void:
 	if g.economy.expire_contract(g.total_training):
 		g.save_game()
 	if is_instance_valid(g.wallet_label):
-		g.wallet_label.text="КОШЕЛЁК · %d ₽" % g.economy.balance
+		g.wallet_label.text="%d ₽" % g.economy.balance
+		g.vitals_label.text="%.1f кг   ·   %d ккал" % [g.body_mass(), floori(g.nutrition.kcal)]
+		g.stats_shortcut.visible=not g.mounted
+		g.tools_disclosure.visible=not compact
+		g.wallet_label.visible=not compact
 		var history_text: String=g.economy.history_text()
 		g.wallet_label.tooltip_text="Деньги зарабатываются призовыми местами на турнирах.\n"+history_text
 		if is_instance_valid(g.wallet_history_label):
@@ -318,6 +322,7 @@ static func refresh_hud(g: State) -> void:
 			g.wallet_history_label.visible=not compact and not g.economy.transactions.is_empty()
 	if is_instance_valid(g.contract_label):
 		g.contract_label.text=g.economy.contract_text()
+		g.contract_label.visible=not compact and not g.economy.contract.is_empty()
 	g.refresh_bag()
 	if is_instance_valid(g.counter_button) and is_instance_valid(g.campus_shop):
 		var place:=g.campus_shop.nearby()
@@ -325,7 +330,7 @@ static func refresh_hud(g: State) -> void:
 		g.counter_button.text="Соревнования [E]" if g.sport_meet.at_board() else ("Продуктовый [E]" if place=="grocery" else "Спорттовары [E]")
 	var record := float(g.records.get(g.record_key(), 0.0))
 	g.training_header.visible=g.mounted
-	g.workout_wallet_row.visible=not compact
+	g.workout_wallet_row.visible=true
 	if g.mounted:
 		g.output_state.text="ОТКАЗ" if g.failed else ("ПОДХОД" if g.active else "ПОДГОТОВКА")
 		g.movement_name.text=State.NAMES[g.exercise]
@@ -423,14 +428,14 @@ static func refresh_hud(g: State) -> void:
 	var bell:=State.FreeWeights.is_dumbbell(g.exercise)
 	var scott:=State.FreeWeights.is_scott(g.exercise)
 	var ring_belt:=g.exercise==29
-	g.weight_row.visible=(g.exercise<7 and g.exercise!=6) or g.exercise==State.Balance.SQUAT or bell or ring_belt
+	g.weight_row.visible=(g.exercise<7 and g.exercise!=6) or bell or ring_belt
 	g.load_unit.visible=g.weight_row.visible
 	g.load_unit.text="Вес одной гантели" if bell else ("Дополнительный вес на поясе" if ring_belt else "Рабочий вес")
 	g.exercise_focus.text=State.Physique.training_focus(g.exercise,g.grip)
-	g.bench_plate_panel.visible=g.mounted and (g.exercise==6 or scott)
+	g.bench_plate_panel.visible=g.mounted and (g.exercise in [6,State.Balance.SQUAT] or scott)
 	if g.bench_plate_panel.visible:
 		var options:Array=State.FreeWeights.SCOTT_VALUES if scott else State.PlateLoad.VALUES
-		var loaded:Array=g.scott_stack if scott else g.bench_stack
+		var loaded:Array=g.scott_stack if scott else (g.squat_stack if g.exercise==State.Balance.SQUAT else g.bench_stack)
 		var bar_mass:=State.FreeWeights.SCOTT_BAR if scott else State.PlateLoad.BAR
 		var capacity:=State.FreeWeights.SCOTT_PAIRS if scott else State.PlateLoad.MAX_PAIRS
 		# The Scott selectors are the same manual pair actions, but cannot
@@ -495,7 +500,7 @@ static func refresh_hud(g: State) -> void:
 	g.sync_hud_visibility()
 
 static func refresh_scale_stats(g: State) -> void:
-	var c := State.Composition.describe(g.height_cm,g.growth,g.physique,float(g.local_pump.max()),State.Composition.conditioning(g.strength,g.endurance))
+	var c := State.Composition.describe(g.height_cm,g.growth,g.physique,float(g.local_pump.max()),State.Composition.conditioning(g.strength,g.endurance),true)
 	if g.preview_stage < 0:
 		g.body_label.text = "%d см · %.1f кг\nМышцы %.1f кг · жир %.1f кг (%.0f%%)\nИгровая форма %.0f%% · падения %d" % [g.height_cm,c.total_kg,c.muscle_kg,c.fat_kg,c.fat_percent,100.0*c.fitness,g.deaths]
 		g.body_label.tooltip_text = "Игровые индексы\nРельеф %d%% · венозность %d%% · памп %d%%" % [roundi(100.0*c.definition),roundi(100.0*c.vascularity),roundi(100.0*c.pump)]

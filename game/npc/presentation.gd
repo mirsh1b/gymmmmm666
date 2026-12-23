@@ -67,6 +67,7 @@ static func _present_roster(crowd: Crowd, ps: Array, states: Array, checkpoint: 
 			continue
 		if not is_instance_valid(crowd.actors[i]):
 			var actor := Crowd.Remote.new()
+			actor.resident_anchor=true
 			crowd.add_child(actor)
 			actor.npc_identity=i
 			actor.actor.anatomical_model.set_face_identity(i)
@@ -138,70 +139,10 @@ static func _present_roster(crowd: Crowd, ps: Array, states: Array, checkpoint: 
 		crowd.update_nameplates()
 
 static func update_nameplates(crowd: Crowd) -> void:
-	var camera: Camera3D=crowd.owner_game.get_viewport().get_camera_3d()
-	var candidates: Array=[]
-	var modal: bool=crowd.owner_game.modal_ui_open() if crowd.owner_game.has_method("modal_ui_open") else false
-	for resident in crowd.actors:
-		if not is_instance_valid(resident) or not resident.visible:
-			continue
-		var distance: float=resident.position.distance_to(crowd.owner_game.athlete.position)
-		if distance>=5.5 or modal:
-			continue
-		if is_instance_valid(camera) and camera.is_position_behind(resident.tag.global_position):
-			continue
-		candidates.append({"resident":resident,"distance":distance})
-	candidates.sort_custom(func(a: Dictionary,b: Dictionary): return float(a.distance)<float(b.distance))
-	var used: Array[Rect2]=[]
-	# Reserve the projected player silhouette before placing any NPC label.
-	# Use viewport coordinates so the exclusion follows camera zoom and stature.
-	if is_instance_valid(camera):
-		var player=crowd.owner_game.athlete
-		var base: Vector3=player.global_position
-		if not camera.is_position_behind(base+Vector3.UP):
-			var feet: Vector2=camera.unproject_position(base)
-			var top: Vector2=camera.unproject_position(base+Vector3.UP*2.0*player.stature_scale)
-			var side: Vector2=camera.unproject_position(base+Vector3.UP+camera.global_basis.x*0.52*player.stature_scale)
-			var middle: Vector2=camera.unproject_position(base+Vector3.UP)
-			var width: float=maxf(30.0,side.distance_to(middle))
-			var body_rect:=Rect2(Vector2(minf(feet.x,top.x)-width,minf(feet.y,top.y)-12.0),Vector2(absf(feet.x-top.x)+width*2.0,absf(feet.y-top.y)+24.0))
-			used.append(body_rect)
-	var shown: int=0
-	var speech_used: bool=false
-	var chosen: Dictionary={}
-	for item in candidates:
-		if shown>=3:
-			break
-		var resident=item.resident
-		var talking: bool=not resident.speech_tag.text.is_empty() and not speech_used and float(item.distance)<3.5
-		if is_instance_valid(camera):
-			var anchor: Vector2=camera.unproject_position(resident.tag.global_position)
-			var rect:=Rect2(anchor-Vector2(105,28),Vector2(210,60))
-			if not crowd.owner_game.get_viewport().get_visible_rect().encloses(rect):
-				continue
-			if talking:
-				rect=rect.merge(Rect2(camera.unproject_position(resident.speech_tag.global_position)-Vector2(145,40),Vector2(290,80)))
-			var overlaps: bool=false
-			for prior in used:
-				if prior.intersects(rect):
-					overlaps=true
-					break
-			if overlaps:
-				continue
-			used.append(rect)
-		chosen[resident.get_instance_id()]=talking
-		speech_used=speech_used or talking
-		shown+=1
-	for resident in crowd.actors:
-		if not is_instance_valid(resident):
-			continue
-		var id: int=resident.get_instance_id()
-		var name_visible: bool=chosen.has(id)
-		var speech_visible: bool=bool(chosen.get(id,false))
-		if resident.tag.visible!=name_visible:
-			resident.tag.visible=name_visible
-		resident.speech_distance=speech_visible
-		if resident.speech_tag.visible!=speech_visible:
-			resident.speech_tag.visible=speech_visible
+	if not is_instance_valid(crowd.nameplates):
+		crowd.nameplates=preload("res://npc/screen_nameplates.gd").new()
+		crowd.nameplates.crowd=crowd
+		crowd.add_child(crowd.nameplates)
 
 static func refresh_event_banner(crowd: Crowd) -> void:
 	if not is_instance_valid(crowd.event_banner):

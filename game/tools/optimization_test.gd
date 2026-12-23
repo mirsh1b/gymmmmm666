@@ -60,7 +60,7 @@ func _run() -> void:
 	check(m.rig!=n.rig and m.binds!=n.binds,"Mutable skeleton/binds cannot be shared")
 	check(m.material_slots[0]!=n.material_slots[0],"Material overrides must be independent")
 	check(m.body.get_surface_override_material(0)==m.material_slots[0],"Per-instance material override")
-	check(a.parts.size()==1 and a.parts.has("belt"),"Loaded body created hidden fallback geometry")
+	check(a.parts.is_empty() and not is_instance_valid(a.dip_belt),"Loaded body created hidden fallback geometry")
 	check(m.head_accessories.hair.mesh==n.head_accessories.hair.mesh,"Identical hair should share mesh")
 	var growth: Array = [0.71,0.3,0.65,0.4,0.2,0.92]
 	var neutral: ArrayMesh = n.body.mesh

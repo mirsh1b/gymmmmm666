@@ -88,7 +88,7 @@ func _ready() -> void:
 	weight_row=HBoxContainer.new();entry_col.add_child(weight_row)
 	var weight_title:=caption(weight_row,"Общий вес штанги, кг",17,Club.PAPER)
 	weight_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	bench_input=SpinBox.new();bench_input.min_value=20;bench_input.max_value=300;bench_input.step=2.5;bench_input.value=50
+	bench_input=SpinBox.new();bench_input.min_value=20;bench_input.max_value=400;bench_input.step=2.5;bench_input.value=50
 	bench_input.custom_minimum_size.x=125;weight_row.add_child(bench_input)
 	bench_input.value_changed.connect(func(_value:float): refresh_rules())
 	rules=caption(entry_col,"",17,Club.PAPER)

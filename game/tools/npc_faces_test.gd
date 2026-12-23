@@ -20,7 +20,7 @@ func _run()->void:
 	var beards:Dictionary={}
 	var eye_colors:Dictionary={}
 	var meshes:Array=[]
-	for i in range(30):
+	for i in range(40):
 		model.set_face_identity(i)
 		athlete.walk(0.0,0.0,growth)
 		var vertices:PackedVector3Array=model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
@@ -49,14 +49,16 @@ func _run()->void:
 		athlete.pose(0,0.5,0.0,1.0,0.0,growth)
 		check(model.body.mesh==mesh and int(mat.get_shader_parameter("beard_style"))==int(row[7]),"Pose and injury preserve face")
 		await process_frame
-	check(seen.size()==30 and beards.size()==10 and eye_colors.size()==4,"30 unique meshes, ten beard styles, four iris colors")
-	model.set_face_identity(28)
+	check(seen.size()==40 and beards.size()==10 and eye_colors.size()==4,"40 unique meshes across residents, sellers and player choices, ten beard styles, four iris colors")
+	model.set_face_identity(38)
 	athlete.walk(0.0,0.0,growth)
-	check(model.body.mesh==meshes[28],"Face identity included in bounded mesh cache")
+	check(model.body.mesh==meshes[38],"Face identity included in bounded mesh cache")
 	model.set_face_identity(-1)
 	athlete.walk(0.0,0.0,growth)
 	check(model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]==reference,"Original player geometry unchanged")
 	check(int(model.material_slots[0].get_shader_parameter("beard_style"))==0,"Player stays clean shaven")
+	for invalid in [-2,40,4000]:
+		check(Faces.clean_id(invalid)==-1,"Invalid face cannot alias someone else's identity")
 	var crowd:=Crowd.new()
 	crowd.become_authority([])
 	check(crowd.profiles.size()==30,"Full workout crowd remains")

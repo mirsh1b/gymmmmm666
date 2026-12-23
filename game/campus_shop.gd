@@ -22,13 +22,15 @@ var close_button: Button
 var buttons: Dictionary={}
 var product_rows:Dictionary={}
 var product_copy:Dictionary={}
-var shelf_filter:OptionButton
+var shelf_filter:HFlowContainer
+var tabs:Array[Button]=[]
+var product_icons:Dictionary={}
 var purchase_list:VBoxContainer
 var shop_frame:PanelContainer
 var shell:VBoxContainer
 var density:=0.0
 var shelf:=0
-var category_names:=["Все товары","Расходники","Экипировка"]
+const SECTIONS:={"sports":["Все","Расходники","Экипировка"],"grocery":["Все","Еда","Напитки"]}
 
 static func catalog(id: String) -> Array:
 	if id not in ["grocery","sports"]:return []
@@ -83,12 +85,14 @@ func setup(owner_game: Node, parent: Control) -> void:
 	wallet.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	wallet.add_theme_color_override("font_color",Club.TICKET)
 	energy=game.label(shell,"",16);energy.add_theme_color_override("font_color",Club.WATER)
-	shelf_filter=OptionButton.new()
-	shelf_filter.focus_mode=Control.FOCUS_ALL
-	shelf_filter.accessibility_name="Раздел магазина"
-	for item in category_names:shelf_filter.add_item(item)
-	shelf_filter.item_selected.connect(select_shelf)
+	shelf_filter=HFlowContainer.new()
 	shell.add_child(shelf_filter)
+	shelf_filter.add_theme_constant_override("h_separation",6)
+	var group:=ButtonGroup.new()
+	for i in 3:
+		var tab:Button=game.hud_action(shelf_filter,SECTIONS.sports[i],select_shelf.bind(i))
+		tab.toggle_mode=true;tab.button_group=group;tab.focus_mode=Control.FOCUS_ALL
+		tabs.append(tab)
 	purchase_list=game.hud_scroll(shell)
 	purchase_list.add_theme_constant_override("separation",8)
 	for key in catalog("grocery")+catalog("sports"):
@@ -96,6 +100,8 @@ func setup(owner_game: Node, parent: Control) -> void:
 		var tile:=PanelContainer.new()
 		tile.add_theme_stylebox_override("panel",Club.plate(Club.PANEL,Club.LINE,10));purchase_list.add_child(tile)
 		var row:=HBoxContainer.new();row.add_theme_constant_override("separation",12);tile.add_child(row)
+		var icon:=preload("res://shop_item_picture.gd").new()
+		icon.item=id;icon.tooltip_text=item_title(id);row.add_child(icon);product_icons[id]=icon
 		var copy:=VBoxContainer.new();copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(copy)
 		var title:Label=game.label(copy,item_title(id),20);title.add_theme_color_override("font_color",Club.PAPER)
 		var info:Label=game.label(copy,"",16);info.add_theme_color_override("font_color",Club.MUTED)
@@ -111,7 +117,10 @@ func setup(owner_game: Node, parent: Control) -> void:
 	hide();Motion.attach(self,close_button)
 
 func select_shelf(index:int)->void:
-	shelf=index
+	shelf=clampi(index,0,2)
+	for i in tabs.size():
+		tabs[i].set_pressed_no_signal(i==shelf)
+		tabs[i].theme_type_variation=&"DvorSelection" if i==shelf else &""
 	if is_instance_valid(purchase_list):(purchase_list.get_parent() as ScrollContainer).scroll_vertical=0
 	if visible:refresh()
 
@@ -121,7 +130,7 @@ func fit_store()->void:
 	var f:=clampf(.90/px,1.0,3.6)
 	var margin:=clampf(size.y*px*.026,6,20)/px
 	var w:=minf(880*f,size.x-margin*2.0)
-	var h:=minf((630.0 if store=="sports" else 425.0)*f,size.y-margin*2.0)
+	var h:=minf((630.0 if store=="sports" else 490.0)*f,size.y-margin*2.0)
 	shop_frame.offset_left=-w*.5;shop_frame.offset_right=w*.5;shop_frame.offset_top=-h*.5;shop_frame.offset_bottom=h*.5
 	if is_equal_approx(density,f):return
 	density=f
@@ -132,7 +141,8 @@ func fit_store()->void:
 	for id in buttons:
 		buttons[id].custom_minimum_size=Vector2(152,42)*f
 		product_rows[id].add_theme_stylebox_override("panel",Club.plate(Club.PANEL,Club.LINE,roundi(10*f)))
-	shelf_filter.custom_minimum_size.y=42*f
+	for tab in tabs:tab.custom_minimum_size.y=40*f
+	for icon in product_icons.values():icon.custom_minimum_size=Vector2(62,60)*f
 	close_button.custom_minimum_size.y=44*f
 
 func nearby() -> String:
@@ -142,7 +152,11 @@ func nearby() -> String:
 func enter() -> bool:
 	var place:=nearby()
 	if place.is_empty() or visible or not game.session_ready or game.returning_to_menu or game.modal_ui_open() or game.mounted or game.dismounting or game.watch_id>=0 or game.death_time>0.0 or game.slip_time>0.0 or game.collision_fall_time>=0.0 or game.npc_crowd.duel_active():return false
-	store=place;shelf=0;shelf_filter.select(0);shelf_filter.visible=store=="sports"
+	store=place
+	for i in tabs.size():
+		tabs[i].text=SECTIONS[store][i]
+		tabs[i].accessibility_name="Раздел: "+tabs[i].text
+	select_shelf(0)
 	(purchase_list.get_parent() as ScrollContainer).scroll_vertical=0
 	note.text="Покупки сохраняются в рюкзаке." if store=="grocery" else "Экипировку можно надеть в шкафчике. Расходники попадут в рюкзак."
 	game.net_walk_speed=0.0
@@ -167,7 +181,8 @@ func refresh() -> void:
 	for id in buttons:
 		var b:Button=buttons[id]
 		var stock:bool=Wallet.STOCK_IDS.has(id)
-		var available:bool=id in shown and (shelf==0 or (shelf==1 and stock) or (shelf==2 and not stock))
+		var branch:int=(2 if id=="drink" else 1) if store=="grocery" else (1 if stock else 2)
+		var available:bool=id in shown and (shelf==0 or shelf==branch)
 		b.visible=available;product_rows[id].visible=available
 		if not available:continue
 		var owned: bool=not stock and game.economy.owned.has(id)

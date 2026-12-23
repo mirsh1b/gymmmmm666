@@ -59,6 +59,8 @@ static func update_racks(g: State) -> void:
 		if sid>=9 and not remote.actor.bar.visible:
 			carried.erase(sid)
 	g.yard.update_bench_racks(occupied,carried)
+	if g.mounted and g.exercise==State.Balance.SQUAT and g.station_id>=0:
+		g.yard.set_squat_stack(State.Stations.number(g.station_id)-1,g.squat_stack)
 	if g.yard.has_method("update_free_weight_racks"):g.yard.call("update_free_weight_racks",occupied,g.scott_stack)
 
 static func nearby_station_hint(_g: State, id: int, available: bool) -> String:
@@ -142,6 +144,9 @@ static func mount_here(g: State) -> void:
 	g.athlete.rotation = Vector3.ZERO
 	g.reset_set()
 	if g.exercise==23 and g.athlete.has_method("set_scott_stack"):g.athlete.call("set_scott_stack",g.scott_stack)
+	if g.exercise==State.Balance.SQUAT:
+		g.squat_stack=State.PlateLoad.restore(g.squat_stack,g.squat_weight)
+		g.athlete.set_bench_stack(g.squat_stack,g.squat_weight)
 	if g.exercise==6:
 		g.bench_stack=State.PlateLoad.restore(g.bench_stack,g.bench_weight)
 		g.mass=State.PlateLoad.total(g.bench_stack)
@@ -319,7 +324,7 @@ static func try_npc_collision(g: State, displacement: Vector3,dt: float) -> bool
 	if not npc_growth is Array or npc_growth.size()!=6:
 		g.character_collision_cooldown=0.25
 		return true
-	var result: Dictionary=State.CharacterCollision.resolve_motion(g.body_mass(),g.explosive_power,State.Balance.body_mass(npc_growth),float(profile.get("power",35.0)),player_velocity,best_velocity,to_target,approach_dot)
+	var result: Dictionary=State.CharacterCollision.resolve_motion(g.body_mass(),g.explosive_power,State.EffortModel.career_mass(State.Balance.body_mass(npc_growth),float(profile.get("physique",{}).get("fat",14.))),float(profile.get("power",35.0)),player_velocity,best_velocity,to_target,approach_dot)
 	var outcome:=str(result.get("result","block"))
 	g.character_collision_cooldown=0.55 if outcome=="block" else 1.15
 	match outcome:

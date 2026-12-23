@@ -1,5 +1,8 @@
 extends RefCounted
 # Map-side fixtures only. Dynamic grips/weights on an occupied apparatus are drawn by its athlete.
+const HandGear=preload("res://athlete_hand_equipment.gd")
+var scott_idle:HandGear
+const Bells=preload("res://dumbbell_cast.gd")
 const Plates=preload("res://plate_load.gd")
 const Layout=preload("res://station_layout.gd")
 const STEEL=Color("#415153")
@@ -33,11 +36,8 @@ func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
 		for x in [-.37,.37]:
 			y.box_at(p+Vector3(x,.41,-.54),Vector3(.066,.70,.068),STEEL)
 			y.box_at(p+Vector3(x,.729,-.54),Vector3(.09,.06,.17),TRIM)
-		rod(idle,Vector3(-1.21,.76,-.54),Vector3(1.21,.76,-.54),.016,chrome,24)
-		for i in range(2*Plates.MAX_PAIRS):
-			var disc:=MeshInstance3D.new();var mesh:=CylinderMesh.new()
-			mesh.radial_segments=32;disc.mesh=mesh;disc.rotation.z=PI*.5;disc.material_override=black.duplicate()
-			idle.add_child(disc);disc.position=Vector3(0,.76,-.54);scott_discs.append(disc)
+		scott_idle=HandGear.new();idle.add_child(scott_idle);scott_idle.position=Vector3(0,.76,-.54)
+		scott_idle.make_scott();scott_discs=scott_idle.discs
 		y.station_label("СКАМЬЯ СКОТТА",p+Vector3(0,1.68,-.45))
 	elif kind==24:
 		for z in [-.48,.75]:
@@ -49,13 +49,13 @@ func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
 			y.box_at(p+Vector3(-1.35,.38,z),Vector3(.12,.76,.14),STEEL)
 			y.box_at(p+Vector3(-1.35,.05,z),Vector3(.52,.10,.14),STEEL)
 		for x in [-1.52,-1.18]:y.box_at(p+Vector3(x,.72,0),Vector3(.08,.08,1.84),STEEL)
-		for i in range(6):
-			var z:float=-.69+.275*i
+		for i in 6:
+			var kg:=float([2,8,16,30,50,100][i])
 			var parent:Node3D=idle if i in [2,3] else y
-			var o:Vector3=Vector3.ZERO if i in [2,3] else p
-			rod(parent,o+Vector3(-1.55,.84,z),o+Vector3(-1.15,.84,z),.026,chrome)
-			for x in [-1.53,-1.17]:
-				rod(parent,o+Vector3(x-.045,.84,z),o+Vector3(x+.045,.84,z),.088+.005*i,black,8)
+			var origin:=Vector3.ZERO if i in [2,3] else p
+			var fixture:=Node3D.new();fixture.name="RackBell%dKg"%int(kg);parent.add_child(fixture)
+			fixture.position=origin+Vector3(-1.35,.76+Bells.dims(kg).x*.92,-.76+.30*i)
+			Bells.build(fixture);Bells.set_mass(fixture,kg)
 		y.station_label("ГАНТЕЛИ",p+Vector3(-.78,1.83,-.5))
 	elif kind==28:
 		for dir in [-1.0,1.0]:
@@ -79,5 +79,6 @@ func occupancy(occupied:Array,scott_pairs:Array)->void:
 		var idle:Node3D=free_bars[id]
 		idle.visible=not occupied.has(id)
 	if not scott_discs.is_empty() and Plates.valid(scott_pairs) and previous!=scott_pairs:
-		Plates.layout(scott_discs,scott_pairs)
+		scott_idle.set_scott_stack(scott_pairs)
+		scott_idle.draw(23,{"hands":[Vector3.ZERO,Vector3.ZERO]},0.,0.,1.,preload("res://free_weights.gd").scott_total(scott_pairs),1.)
 		previous=scott_pairs.duplicate()

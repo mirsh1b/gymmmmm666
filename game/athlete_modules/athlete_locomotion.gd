@@ -684,13 +684,17 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		axis = axis.rotated(chest_right,wrist_lag).normalized()
 		var palm: Vector3 = -chest_right*side
 		# Small pronation/supination, always with the palm mostly inward.
-		palm = palm.rotated(axis,side*running*(0.14+0.12*sin(ph-0.52)))
+		var walk_roll:=walking_weight*(0.055+0.095*sin(ph-0.52))
+		palm = palm.rotated(axis,side*(walk_roll+running*(0.14+0.12*sin(ph-0.52))))
 		hand_palms.append(palm)
-		hand_curls.append(lerpf(0.14,0.51+0.055*sin(ph-0.65)+0.045*launch,running))
+		# Passive distal tension lags the shoulder. The little finger naturally
+		# remains more flexed than the index; both hands settle at rest.
+		var loose_curl:=0.18+walking_weight*(0.055+0.075*cos(ph-0.78))
+		hand_curls.append(lerpf(loose_curl,0.51+0.055*sin(ph-0.65)+0.045*launch,running))
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
-	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"direction":gait_direction,"backward":backward_weight,"strafe":side_weight,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40+idle*idle_gaze(idle_clock,walk_identity),-0.26,0.26),"turn_bank":gait_turn_bank}
+	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"direction":gait_direction,"backward":backward_weight,"strafe":side_weight,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":maxf(running,0.36*walking_weight),"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40+idle*idle_gaze(idle_clock,walk_identity),-0.26,0.26),"turn_bank":gait_turn_bank}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
 	var ex: int = -1
 	var contact: float = 0.0

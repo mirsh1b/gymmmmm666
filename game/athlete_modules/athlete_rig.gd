@@ -50,8 +50,9 @@ var hand_equipment:HandEquipment
 var pending_scott_stack:Array=[]
 var hanging: Node3D
 var hang_plates: Array[MeshInstance3D] = []
-var chain: MeshInstance3D
-var dip_chain_extension: MeshInstance3D
+var chain: Node3D
+const LoadedBelt=preload("res://athlete_modules/loaded_dip_belt.gd")
+var dip_belt:LoadedBelt
 var weight_label: Label3D
 var walk_phase := 0.0
 var gait_phase_error: float = 0.0
@@ -196,7 +197,6 @@ func _ready() -> void:
 	add_child(anatomical_model)
 	anatomical_model.set_frame_breadth(Genetics.frame_breadth(height_cm))
 	anatomical_model.set_stature(stature_scale)
-	make_part("belt",Color("#191e22"))
 	if not anatomical_model.loaded:
 		build_fallback_body()
 	bar = Node3D.new()
@@ -211,8 +211,7 @@ func _ready() -> void:
 			plates.append(plate)
 	hanging = Node3D.new()
 	add_child(hanging)
-	chain = cylinder(hanging, 0.012, 0.23, Color("#a5aaad"))
-	chain.position.y = 0.13
+	chain=Node3D.new();chain.name="StackCenter";hanging.add_child(chain)
 	for i in range(6):
 		var plate := cylinder(hanging, 0.115, 0.04, Color("#333b42") if i % 2 == 0 else Color("#59666a"))
 		plate.rotation_degrees.x = 90
@@ -249,7 +248,6 @@ func _ready() -> void:
 	add_child(weight_label)
 	bar.visible = false
 	hanging.visible = false
-	parts["belt"].visible = false
 	bar.scale=Vector3.ONE/stature_scale
 	hanging.scale=Vector3.ONE/stature_scale
 
@@ -405,7 +403,7 @@ func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: boo
 			vest_blocks[i].visible = portion > 0.0
 			vest_blocks[i].scale.z = portion / 5.0 if portion > 0.0 else 1.0
 			vest_blocks[i].position.z = (-1.0 if i % 2 == 0 else 1.0) * (0.09 + 0.025 * vest_blocks[i].scale.z)
-	parts["belt"].visible = hanging.visible
+	if is_instance_valid(dip_belt):dip_belt.visible=hanging.visible
 	weight_label.visible = false
 	if bar.visible:
 		bar.position = hand
@@ -414,15 +412,13 @@ func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: boo
 		if absf(plate_signature - mass) > 0.01 or plate_exercise!=ex:
 			plate_signature = mass
 			plate_exercise=ex
-			if ex==Balance.SQUAT:
-				PlateLoad.layout(plates,PlateLoad.for_weight(mass))
-			else:
-				layout_plates(mass)
+			layout_plates(mass)
 		weight_label.position = hand + Vector3(0, 0.26, 0)
 		weight_label.text = "%.1f кг" % mass
 	elif hanging.visible:
-		joint("belt", hip, Vector3(0.33, 0.09, 0.24))
-		hanging.position = hip + Vector3(0, -0.27, -0.20)
+		if not is_instance_valid(dip_belt):
+			dip_belt=LoadedBelt.new();dip_belt.name="LoadedDipBelt";add_child(dip_belt)
+		dip_belt.show()
 		if absf(hanging_signature - mass) > 0.01:
 			hanging_signature = mass
 			layout_hanging_plates(mass)
@@ -447,14 +443,10 @@ func layout_hanging_plates(total: float) -> void:
 		plate.visible = i < stack.size()
 		if plate.visible:
 			var k := stack[i]
-			var mesh := plate.mesh as CylinderMesh
-			mesh.top_radius = float(radii[k])
-			mesh.bottom_radius = float(radii[k])
-			mesh.height = float(widths[k])
-			var mat := plate.material_override as StandardMaterial3D
-			mat.albedo_color = colors[k]
-			plate.position.z = -(cursor + mesh.height * 0.5)
-			cursor += mesh.height + 0.004
+			var width:=float(widths[k])
+			PlateLoad.Casting.plate(plate,float(radii[k]),width,float(denominations[k]),colors[k],true)
+			plate.position.z = -(cursor + width*.5)
+			cursor += width + 0.004
 	chain.position.z = -cursor * 0.5
 
 # Standard plate combinations per side; every 2.5 kg increment changes the stack.
@@ -469,3 +461,9 @@ func set_bench_stack(stack: Variant,weight: float) -> void:
 func layout_plates(total: float) -> void:
 	var stack := bench_stack if bench_stack_explicit and PlateLoad.matches(bench_stack,total) else PlateLoad.for_weight(total)
 	PlateLoad.layout(plates,stack)
+
+func update_dip_belt(ex:int,dt:float,mass:float)->void:
+	if not anatomical_model.loaded:
+		dip_belt.hide();hanging.hide();return
+	dip_belt.update_load(anatomical_model,stature_scale,ex,dt,mass,exercise_motion,hanging,hang_plates,chain.position.z)
+	weight_label.position=hanging.position+Vector3(0,-0.18,0)

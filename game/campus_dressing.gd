@@ -189,23 +189,16 @@ static func courts(p)->void:
 static func city(p)->void:
 	# The campus is still a single bounded site. Everything here is beyond the fence.
 	# Arcaded blocks vary in scale; simple silhouettes and instanced windows cost no NPC/physics nodes.
-	for block in [[-25,-47,0,4,22,10],[3,-46,0,3,18,9],[26,-49,0,4,15,12],
-			[-51,-16,PI*.5,3,19,10],[-52,13,PI*.5,4,15,10],[53,-10,-PI*.5,4,23,11],
-			[49,16,-PI*.5,3,14,9],[-23,51,PI,3,18,9],[19,55,PI,4,16,10]]:
+	for block in preload("res://world/residential_facade.gd").CITY_BLOCKS:
 		var pos:=Vector3(block[0],0,block[1]);var angle:float=block[2];var floors:int=block[3];var w:float=block[4];var depth:float=block[5]
 		p.building(pos,angle,floors,w,depth,true)
-		var rot:=Basis(Vector3.UP,angle);var h:=floors*2.65
-		p.box(pos+rot*Vector3(w*.19,h+.80,0),Vector3(w*.28,1.36,depth*.44),Color("#798783"),angle,2)
-		for level in range(1,floors):
-			var o:=pos+rot*Vector3(-w*.24,2.65*level+.26,depth*.5+.35)
-			p.box(o,Vector3(3.0,.13,.8),Color("#a29e8d"),angle,2)
-			p.box(o+rot*Vector3(0,.48,.34),Vector3(2.90,.83,.09),Color("#788a84"),angle,2)
 	# Neighbourhood road and crossing continue the gate's pedestrian axis.
 	p.road(Vector3(0,-.003,41),Vector3(103,.032,5.10),Color("#6a716c"))
 	for x in range(-48,49,7):
 		if abs(x)>3:p.box(Vector3(x,.022,41),Vector3(2.1,.008,.10),Color("#d2cdad"),0,2)
 	for z in range(6):
 		p.box(Vector3(0,.025,38.93+z*.82),Vector3(3.1,.012,.34),Color("#d3d4c3"),0,2)
+	preload("res://world/residential_facade.gd").street_edge(p)
 	# Two slender, recognisable street lamps, without adding shadow/light processors.
 	for x in [-12,13]:
 		p.column(Vector3(x,2.85,44.2),Vector3(.15,5.7,.15),ZINC,2)

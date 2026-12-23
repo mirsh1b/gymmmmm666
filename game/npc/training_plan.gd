@@ -1,4 +1,5 @@
 extends RefCounted
+const EffortModel=preload("res://training_effort.gd")
 const Rings=preload("res://ring_training.gd")
 const Burst=preload("res://explosive_pull.gd")
 # NPCs use the player's adaptation and performance functions; decisions and
@@ -31,7 +32,7 @@ static func create_roster() -> Array:
 	return result
 
 static func mass(p: Dictionary) -> float:
-	return Balance.body_mass(p.growth)
+	return EffortModel.career_mass(Balance.body_mass(p.growth),float(p.get("physique",{}).get("fat",14.)))
 
 # Legacy NPC saves keep all earned mastery. Derive only whichever of the
 # paired progress fields is missing; never rewrite a valid saved skill value
@@ -82,8 +83,9 @@ static func demand(p: Dictionary,ex: int,kg: float,transition: bool=false) -> fl
 	return Balance.exercise_demand(ex,kg,mass(p),transition)
 
 static func capacity(p: Dictionary,ex: int,grip: int=0,transition: bool=false) -> float:
+	var transfer:=EffortModel.strength_transfer(p.get("physique",{}).get("groups",[]),Physique.region_loads(ex,grip))
 	if ex==6:
-		return 57.0*minf(float(p.strength[1])/30.0,minf(float(p.strength[4])/28.0*1.08,float(p.strength[2])/28.0*1.40))*(1.0-maxf(float(p.fatigue[1]),maxf(float(p.fatigue[4])*0.85,float(p.fatigue[2])*0.5))*0.0065)
+		return transfer*57.0*minf(float(p.strength[1])/30.0,minf(float(p.strength[4])/28.0*1.08,float(p.strength[2])/28.0*1.40))*(1.0-maxf(float(p.fatigue[1]),maxf(float(p.fatigue[4])*0.85,float(p.fatigue[2])*0.5))*0.0065)
 	var result := 1000.0
 	var w := weights(ex,grip,transition)
 	for i in range(6):
@@ -91,7 +93,7 @@ static func capacity(p: Dictionary,ex: int,grip: int=0,transition: bool=false) -
 			result=minf(result,float(p.strength[i])*(1.0-float(p.fatigue[i])*0.0065)/float(w[i]))
 	if Rings.is_ring(ex):
 		result*=Rings.capacity_modifier(ex,float(p.mastery[ex]),float(p.mastery[Rings.base_exercise(ex)]))
-	return result
+	return result*transfer
 
 static func ratio(p: Dictionary,ex: int,kg: float,grip: int=0,transition: bool=false) -> float:
 	return capacity(p,ex,grip,transition)/maxf(demand(p,ex,kg,transition),1.0)

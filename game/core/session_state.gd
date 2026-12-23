@@ -62,6 +62,8 @@ const HeadAccessories = preload("res://head_accessories.gd")
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Economy = preload("res://economy.gd")
 var economy := Economy.new()
+var stats_shortcut:Button
+var vitals_label:Label
 var wallet_label: Label
 var wallet_history_label: Label
 var contract_label: Label
@@ -301,6 +303,12 @@ var grip := 0
 var grip_strength := WorkoutPerformance.BASE_GRIP
 var grip_endurance := WorkoutPerformance.BASE_GRIP_ENDURANCE
 var grip_fatigue := 0.0
+const EffortModel=preload("res://training_effort.gd")
+var explosive_effort:=50.0
+var work_debt:=0.0
+func set_explosive_effort(percent:float)->void:
+	if is_finite(percent):explosive_effort=clampf(percent,0.,100.)
+
 var explosive_power := WorkoutPerformance.BASE_POWER
 var power_fatigue := 0.0
 var pending_grip := 0.0
@@ -331,6 +339,7 @@ var bell_loads:Array=FreeWeights.DB_DEFAULT.duplicate()
 var ring_weight:=2.5
 var bench_weight := 50.0
 var squat_weight := 20.0
+var squat_stack:Array=[]
 var character_panel: Control
 var card_shell:PanelContainer
 var card_buttons:HBoxContainer
@@ -422,6 +431,9 @@ var wardrobe_selection: int = 2
 var outfit: Array = [0,0,0,0]
 var outfit_preview: Array = [0,0,0,0]
 var outfit_selects: Array[OptionButton] = []
+var player_face:=-1
+var face_preview:=-1
+var face_select:OptionButton
 var hair_select: OptionButton
 var outfit_note: Label
 var wardrobe_panel: Control

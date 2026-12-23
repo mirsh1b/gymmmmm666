@@ -1,12 +1,13 @@
 extends RefCounted
-# Five symmetric pairs = ten physical plates. Preserve the 300 kg limit.
+# Five symmetric pairs = ten physical plates. Full-size gym bar with an expandable sleeve for the heavy exhibition castings.
 const BAR = 20.0
-const MAX_TOTAL = 300.0
+const MAX_TOTAL = 400.0
+const Casting=preload("res://iron_casting.gd")
 const MAX_PAIRS = 5
-const VALUES = [1.25,2.5,5.0,10.0,15.0,20.0,25.0,30.0,35.0,40.0,50.0]
-const RADII = [0.065,0.085,0.115,0.15,0.18,0.205,0.225,0.245,0.26,0.275,0.29]
-const WIDTHS = [0.014,0.018,0.024,0.033,0.042,0.052,0.060,0.068,0.075,0.081,0.088]
-const COLORS = ["#9a9ea3","#414951","#deded7","#367c58","#d3ae3a","#365caa","#c34338","#774d9f","#99643c","#4d787e","#282d34"]
+const VALUES = [1.25,2.5,5.0,10.0,15.0,20.0,25.0,30.0,35.0,40.0,47.5,50.0]
+const RADII = [0.073,0.095,0.128,0.171,0.208,0.240,0.275,0.310,0.365,0.455,0.525,0.600]
+const WIDTHS = [0.016,0.021,0.030,0.042,0.055,0.068,0.085,0.105,0.134,0.180,0.225,0.280]
+const COLORS = ["#9a9ea3","#414951","#deded7","#367c58","#d3ae3a","#365caa","#c34338","#774d9f","#99643c","#4d787e","#4f5969","#282d34"]
 const BAR_LENGTH = 2.42
 
 static func total(stack: Array) -> float:
@@ -28,7 +29,7 @@ static func matches(stack: Variant,weight: float) -> bool:
 
 # Exact minimum-plate decomposition for all legacy 2.5 kg increments.
 static func for_weight(weight: float) -> Array:
-	var target := clampi(roundi((weight-BAR)/2.5),0,112)
+	var target := clampi(roundi((weight-BAR)/2.5),0,roundi((MAX_TOTAL-BAR)/2.5))
 	var best: Array = [[]]
 	for n in range(1,target+1):
 		var choice: Array = []
@@ -62,20 +63,22 @@ static func format_stack(stack: Array) -> String:
 		names.append(str(value))
 	return " + ".join(names)+" кг / сторона"
 
-static func layout(nodes: Array,stack: Array) -> void:
-	var per_side := floori(float(nodes.size())/2.0)
-	for side in range(2):
-		var cursor := 0.70
-		for i in range(per_side):
-			var node: MeshInstance3D=nodes[side*per_side+i]
+static func layout(nodes: Array,stack: Array,start:float=.95,scale_cast:float=1.0,adjust_rod:bool=true) -> void:
+	var per_side:=floori(float(nodes.size())/2.0)
+	var end:=start
+	for side in 2:
+		var cursor:=start
+		for i in per_side:
+			var node:MeshInstance3D=nodes[side*per_side+i]
 			node.visible=i<stack.size()
-			if node.visible:
-				var id := VALUES.find(float(stack[i]))
-				var mesh := node.mesh as CylinderMesh
-				mesh.top_radius=float(RADII[id])
-				mesh.bottom_radius=mesh.top_radius
-				mesh.height=float(WIDTHS[id])
-				var mat := node.material_override as StandardMaterial3D
-				mat.albedo_color=Color(COLORS[id])
-				node.position.x=(-1.0 if side==0 else 1.0)*(cursor+mesh.height*0.5)
-				cursor+=mesh.height+0.004
+			if not node.visible:continue
+			var kg:=float(stack[i]);var id:=VALUES.find(kg)
+			var width:=float(WIDTHS[id])*scale_cast
+			Casting.plate(node,float(RADII[id])*scale_cast,width,kg,Color(COLORS[id]))
+			node.position.x=(-1.0 if side==0 else 1.0)*(cursor+width*.5)
+			cursor+=width+.004
+		end=cursor
+	if adjust_rod and not nodes.is_empty():
+		var parent:Node=nodes[0].get_parent()
+		var rod:=parent.get_child(0) as MeshInstance3D
+		if rod and rod.mesh is CylinderMesh:rod.mesh.height=maxf(BAR_LENGTH,2.0*(end+.045))

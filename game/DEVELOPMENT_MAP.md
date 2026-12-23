@@ -11,9 +11,13 @@
 | Личная карьера, соревнования, награды | `sport_meet_controller.gd`, `sport_meet.gd` | `tools/meet_career_test.gd`, `tools/competition_wallet_test.gd` |
 | Темп, усилие и длительность подхода | `core/set_plan.gd`, `core/set_plan_panel.gd` | `tools/set_plan_controls_test.gd`, `tools/set_plan_scene_test.gd` |
 | Утомление и честная доза для восьми мышечных групп | `training_dose.gd`, `anatomical_physique.gd` | `tools/muscle_development_test.gd`, `tools/regional_training_test.gd` |
+| Усилие 0–100%, телосложение и силовой перенос | `training_effort.gd`, `core/training_progress.gd`, `npc/training_plan.gd` | `tools/effort_composition_test.gd` (30/60/120 Гц), `tools/earned_pull_milestones.gd` |
+| Свежая карьера: часы реальных движений и отдыха | `tools/career_field_driver.gd` | `godot --headless --path game -s res://tools/earned_career_test.gd -- mixed 9 30`; режимы `bench/power/pull/pull_fast/dip/dip_fast` |
 | Дневник: навигация, фильтры, пять страниц | `record_book.gd` | `tools/journal_test.gd` |
 | Дневник: как считаются рекорды, история и рейтинг | `journal/record_data.gd` | `tools/journal_test.gd` |
 | Дневник: адаптивное окно, таблицы и график | `journal/record_layout.gd` | `tools/journal_test.gd`, `tools/desktop_navigation_test.gd` |
+| Границы для жителей, 30 спортсменов и 2 постоянных продавца | `npc/navigation.gd`, `npc/roster.gd`, `world/shop_staff.gd` | `tools/courtyard_population_boundary_test.gd`, `tools/shop_staff_count_test.gd` |
+| Жилые фасады за воротами и нативное сравнение с улицы | `world/residential_facade.gd`, `campus_dressing.gd` | `tools/campus_scenery_test.gd`, `tools/courtyard_gate_review.gd` (Forward+, отдельные кадры новой карьеры и синтетического восстановления) |
 | Геометрия двора и оборудование | `yard.gd`, `workout_park.gd` | `tools/park_test.gd`, `tools/campus_scenery_test.gd` |
 | Живой двор: ветер, кроны, ласточки, городской звук и скрип под нагрузкой | `environment/courtyard_wildlife.gd`, `environment/district_foley.gd`, `environment/wind_field.gdshaderinc` | `tools/living_environment_test.gd`, `tools/visual_audio_test.gd` |
 | Время суток, освещение, качество | `visual_weather.gd` | `tools/weather_test.gd`, `tools/graphics_test.gd` |
@@ -57,3 +61,14 @@
 Правила проекта — [корневой AGENTS.md](../AGENTS.md). Основная платформа: Windows, Godot 4.7.2+, Forward+. Для запуска с исходниками из корня — `START_GAME.cmd` или `godot --path game`; регрессии с изолированной копией игры и отдельным `user://` — `Проверить игру.bat`. См. `tools/project_audit.py` для изолированного прогона и `.github/workflows/` в корне для CI. Успешный headless-прогон не заменяет нативный скриншот или замер производительности.
 
 - WASD и левый стик относительно камеры → `locomotion_steering.gd`, `core/movement.gd` → `tools/camera_walk_field_test.gd` (новая одиночная карьера, физический ввод, направление движения и разворот).
+### Career entry, field HUD and native launcher
+- Career primary action, profile selection and network menu: `save_menu.gd`; `tools/club_layout_test.gd` checks keyboard focus, responsive layout and LAN forms.
+- Mass/kcal and [I] profile: `core/hud_build.gd`, `core/hud_status.gd`, `core/menus.gd`. Live explosive effort controls: `core/set_plan_panel.gd`. Actual wardrobe head preview and save/cancel: `core/wardrobe.gd`.
+- Shop shelves use wallet/catalog IDs and `shop_item_picture.gd` for their item-specific illustrations. Nearby residents use `npc/screen_nameplates.gd` for a single camera-projected, pixel-aligned name/speech block outside 3D antialiasing.
+- `tools/field_ui_review.gd` checks the same three-resident camera path as the graphical comparison, plus fresh profile and both counters. CI compares real Forward+ frames with #647 and captures real Tk Windows windows on a verified package using `tools/launcher_window_review.py`.
+
+- Ручная погрузка грифа, гантели, поясные и напольные отливки → `plate_load.gd`, `iron_casting.gd`, `dumbbell_cast.gd`, `plate_storage.gd`. Проверки: `tools/iron_load_field_test.gd` (обычная новая карьера, физические снаряды; `-- --output=<папка>` включает кадры Forward+).
+### Кисти и пояс под нагрузкой
+- Параллельные брусья, упор на кольцах, пальцы с гантелями и при ходьбе: `athlete_modules/body_pose_ik.gd`, `special_apparatus_motion.gd`, `athlete_modules/athlete_locomotion.gd`. Проверка: `tools/loaded_hand_anatomy_test.gd`.
+- Пояс по контуру текущего тела, проушины и цепь через отверстие груза: `athlete_modules/loaded_dip_belt.gd`. Проверки: `tools/loaded_belt_clearance_test.gd`, `tools/exercise_motion_test.gd`.
+- Одинаковая камера и дневной двор для сравнения с официальной сборкой №638 (1906c6f): `tools/yard_anatomy_camera.gd`; CI Animation regression → yard-matched-comparison (исходники: yard-anatomy-before / yard-anatomy-after). Это сценарная запись движка, не ручной плейтест Windows.

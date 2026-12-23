@@ -1,6 +1,8 @@
 extends "res://athlete_modules/remote_social_pose.gd"
 ## Snapshot interpolation and player/NPC presentation. Social poses run on the same actor.
-var tag: Label3D
+class NameAnchor extends Marker3D:
+	var text:=""
+var tag:Variant
 var snapshot: Array = []
 var last_style := -1
 const Cosmetics = preload("res://cosmetic_catalog.gd")
@@ -30,25 +32,18 @@ const PLAYER_SAMPLE_INTERVAL := 0.085
 func _ready() -> void:
 	actor = Athlete.new()
 	add_child(actor)
-	tag = Label3D.new()
-	tag.font_size = 24
-	tag.pixel_size = 0.0020
-	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.modulate = Color("#ffffff")
-	tag.outline_size = 3
-	tag.position = Vector3(0, 2.95, 0)
+	if resident_anchor:
+		tag=NameAnchor.new()
+	else:
+		var player_name:=Label3D.new()
+		player_name.font_size=24;player_name.pixel_size=.002
+		player_name.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		player_name.outline_size=3
+		tag=player_name
+	tag.position=Vector3(0,2.95,0)
 	add_child(tag)
-	speech_tag=Label3D.new()
-	speech_tag.font_size=23
-	speech_tag.pixel_size=0.0019
-	speech_tag.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-	speech_tag.outline_size=4
-	speech_tag.modulate=Color("#fff4d2")
-	speech_tag.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	speech_tag.width=290.0
-	speech_tag.position=Vector3(0,2.7,0)
-	add_child(speech_tag)
-	speech_tag.hide()
+
+var resident_anchor:=false
 
 func update_player_tag() -> void:
 	if npc or not is_instance_valid(tag):
@@ -186,18 +181,17 @@ func fit_label(label: Label3D,camera: Camera3D,base_size: float,max_px: float) -
 	var longest: int=1
 	for line in label.text.split("\n"):
 		longest=maxi(longest,line.length())
-	var line_width: float=float(mini(longest,28) if label==speech_tag else longest)*float(label.font_size)*0.62
-	var width_cap: float=240.0 if label==speech_tag else 190.0
+	var line_width: float=float(longest)*float(label.font_size)*0.62
+	var width_cap: float=190.0
 	desired=minf(desired,width_cap/maxf(1.0,pixels_per_meter*line_width))
 	if absf(label.pixel_size-desired)>0.00002:
 		label.pixel_size=desired
 
 func _process(dt: float) -> void:
-	if tag.visible or speech_tag.visible:
+	if not npc and tag is Label3D and tag.visible:
 		var camera: Camera3D=get_viewport().get_camera_3d()
 		if is_instance_valid(camera):
 			fit_label(tag,camera,0.0020,21.0)
-			fit_label(speech_tag,camera,0.0019,20.0)
 	if snapshot.size() != 19:
 		return
 	var prior_position: Vector3=position
@@ -349,7 +343,6 @@ func set_npc_snapshot(value: Array, athlete_name: String, specialty: String, dir
 		title=athlete_name
 	if tag.text != title:
 		tag.text = title
-	if tag.font_size != 24:
-		tag.font_size = 24
+	if tag is Label3D:tag.hide()
 	var label_y := 2.95 if int(value[4])==1 and int(value[5]) in [0,2,3,4,7,8,9] else 2.1*actor.stature_scale
 	tag.position.y = 1.55*actor.stature_scale if kind=="sit" and str(social_state.get("phase",""))=="social" else label_y

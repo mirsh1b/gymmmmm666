@@ -52,6 +52,10 @@ class YardMark extends Control:
 
 var landing_action: Button
 var profile_count: Label
+var home_action:Button
+var home_title:Label
+var home_summary:Label
+var home_slot:=-1
 
 func style(bg: String, edge: String, radius: int = 12) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -117,29 +121,25 @@ func _ready() -> void:
 	header.add_child(identity)
 	text_label(identity,"ДВОР",48,"#f6eddc")
 	text_label(identity,"КЛУБ УЛИЧНОЙ ТРЕНИРОВКИ",16,"#8bdad4")
-	var tag:=text_label(header,"СПРАВОЧНАЯ  /  ВХОД",18,"#c2cecc")
-	tag.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	tag.autowrap_mode=TextServer.AUTOWRAP_OFF
-	var services:=PanelContainer.new()
-	services.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.BOARD,ClubUI.LINE,10))
-	content.add_child(services)
-	var head:=HFlowContainer.new()
-	head.add_theme_constant_override("h_separation",10)
-	head.add_theme_constant_override("v_separation",8)
-	services.add_child(head)
-	if not OS.has_feature("web"):
-		action(head,"Настройки ПК",open_pc_settings)
-		if desktop_online:
-			if local_hosting:
-				action(head,"Копировать приглашение",copy_invitation)
-				action(head,"Остановить сервер",func(): offline_requested.emit())
-			else:
-				action(head,"Одиночная игра",func(): offline_requested.emit())
-		else:
-			if host_available:
-				action(head,"Создать сервер",open_host,true)
-			action(head,"Подключиться",open_connection)
-	action(head, "Выйти из игры", func(): quit_requested.emit())
+	var settings:=action(header,"Настройки ПК",open_pc_settings)
+	settings.visible=not OS.has_feature("web")
+	var network:=MenuButton.new()
+	network.text="Игра по сети"
+	network.focus_mode=Control.FOCUS_ALL
+	network.custom_minimum_size=Vector2(146,46)
+	network.add_theme_font_size_override("font_size",19)
+	header.add_child(network)
+	network.visible=not OS.has_feature("web")
+	var net:=network.get_popup()
+	if desktop_online:
+		if local_hosting:
+			net.add_item("Копировать приглашение",1);net.add_item("Остановить сервер",2)
+		else:net.add_item("Вернуться в одиночную",2)
+	else:
+		if host_available:net.add_item("Создать сервер",3)
+		net.add_item("Подключиться",4)
+	net.id_pressed.connect(network_action)
+	action(header,"Выйти",func():quit_requested.emit())
 	content.add_child(HSeparator.new())
 	var body:=HBoxContainer.new()
 	body.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -150,16 +150,21 @@ func _ready() -> void:
 	profiles.size_flags_stretch_ratio=1.4
 	profiles.add_theme_constant_override("separation",10)
 	body.add_child(profiles)
-	ClubUI.folio(profiles,"01","КАРТОТЕКА КЛУБА")
-	var section:=HBoxContainer.new()
-	profiles.add_child(section)
-	var title:=text_label(section,"Твои спортсмены",34)
+	ClubUI.folio(profiles,"01","КАРЬЕРА" if not desktop_online else "СЕТЕВАЯ КАРЬЕРА")
+	var lead:=PanelContainer.new()
+	lead.add_theme_stylebox_override("panel",ClubUI.plate(Color("#233b38"),Color("#638b77"),17,true))
+	profiles.add_child(lead)
+	var lead_box:=VBoxContainer.new();lead_box.add_theme_constant_override("separation",10);lead.add_child(lead_box)
+	home_title=text_label(lead_box,"",34)
+	home_summary=text_label(lead_box,"",20,"#c1d9cc")
+	home_action=action(lead_box,"",func():select_slot(home_slot),true)
+	home_action.custom_minimum_size.y=54
+	var section:=HBoxContainer.new();profiles.add_child(section)
+	var title:=text_label(section,"Профили спортсменов",23)
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	profile_count=text_label(section,"",19,"#ffc276")
+	profile_count=text_label(section,"",17,"#9fbbb1")
 	profile_count.autowrap_mode=TextServer.AUTOWRAP_OFF
 	profile_count.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	var mode:="Кооп · локальная копия + сервер" if desktop_online or OS.has_feature("web") else "Локальные сохранения"
-	text_label(profiles,mode+"   /   Клавиши 1–4   /   Автосохранение",19,"#b0c5d3")
 	var scroll := ScrollContainer.new()
 	slot_scroll=scroll
 	scroll.resized.connect(sync_card_columns)
@@ -197,6 +202,13 @@ func _ready() -> void:
 		notice.text="Сервер запущен. Скопируй приглашение для друга и выбери сетевой слот. Сетевые сохранения отдельны от одиночных."
 
 # Keep all four save slots usable; the decorative preview yields space when needed.
+func network_action(id:int)->void:
+	match id:
+		1:copy_invitation()
+		2:offline_requested.emit()
+		3:open_host()
+		4:open_connection()
+
 func sync_card_columns() -> void:
 	if is_instance_valid(cards) and is_instance_valid(slot_scroll):
 		cards.columns=2 if slot_scroll.size.x>=790 else 1
@@ -257,6 +269,9 @@ func refresh() -> void:
 	var occupied_count:=0
 	landing_action=null
 	var first_empty: Button
+	var newest:=""
+	var first_free:=-1
+	home_slot=-1
 	for slot in range(Slots.SLOT_COUNT):
 		var data := store.read_slot(slot)
 		var present := store.occupied(slot)
@@ -278,6 +293,9 @@ func refresh() -> void:
 		row.add_theme_constant_override("v_separation",6)
 		if not data.is_empty():
 			occupied_count+=1
+			var stamp:=str(data.get("saved_at",""))
+			if home_slot<0 or stamp>newest:
+				home_slot=slot;newest=stamp
 			var display_name := Slots.clean_nickname(data.get("nickname",""))
 			if display_name.is_empty():
 				display_name="Игрок %02d" % (slot+1)
@@ -286,7 +304,7 @@ func refresh() -> void:
 			var duration := "%d ч %02d мин" % [floori(seconds / 3600.0), floori(seconds / 60.0) % 60]
 			text_label(info, "%d см  ·  %.1f кг  ·  %s тренировок" % [Genetics.clean(data.get("height_cm")),body_mass(data), duration], 18, "#cbdae2")
 			text_label(info, "Сохранено: " + str(data.get("saved_at", "ранее")), 16, "#9cb6c5")
-			var resume:=action(row, "Продолжить", select_slot.bind(slot), true)
+			var resume:=action(row, "Открыть профиль", select_slot.bind(slot))
 			if not is_instance_valid(landing_action):
 				landing_action=resume
 			action(row, "Удалить", request_delete.bind(slot), false, true)
@@ -295,6 +313,7 @@ func refresh() -> void:
 			text_label(info, "Загрузка невозможна. Можно удалить этот слот.", 18, "#b5c7d7")
 			action(row, "Удалить", request_delete.bind(slot), false, true)
 		else:
+			if first_free<0:first_free=slot
 			text_label(info, "Свободный слот", 25, "#edf3f7")
 			text_label(info, "50 кг на старте  ·  Рост от 167 до 195 см", 19, "#acc2d1")
 			var create:=action(row,"Создать",select_slot.bind(slot))
@@ -303,10 +322,18 @@ func refresh() -> void:
 		info.add_child(row)
 		for child in row.get_children():
 			(child as Button).custom_minimum_size=Vector2(122,46)
-	if occupied_count==0 and first_empty!=null:
-		first_empty.theme_type_variation=&"DvorPrimary"
-	if not is_instance_valid(landing_action):
-		landing_action=first_empty
+	if home_slot>=0:
+		var recent:=store.read_slot(home_slot)
+		home_title.text=Slots.clean_nickname(recent.get("nickname","")) if not str(recent.get("nickname","")).is_empty() else "Твой спортсмен"
+		home_summary.text="Последняя карьера · %.1f кг · профиль %02d" % [body_mass(recent),home_slot+1]
+		home_action.text="Продолжить карьеру"
+	else:
+		home_slot=first_free
+		home_title.text="Первая тренировка"
+		home_summary.text="Создай спортсмена и начни с пустого дневника."
+		home_action.text="Начать карьеру"
+	home_action.disabled=home_slot<0
+	landing_action=home_action if not home_action.disabled else null
 	queue_landing_focus()
 	profile_count.text="Спортсменов: %d / %d" % [occupied_count,Slots.SLOT_COUNT]
 	UI.wire_feedback(self)

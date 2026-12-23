@@ -12,177 +12,126 @@ class LauncherView:
         except tk.TclError:
             pass
 
-        style.configure("App.TFrame", background="#0b1017")
-        style.configure("Sidebar.TFrame", background="#101925")
-        style.configure("Card.TFrame", background="#121d2a")
-        style.configure("Brand.TLabel", background="#0b1017", foreground="#f4f7fb",
-                        font=("Segoe UI", 22, "bold"))
-        style.configure("Muted.TLabel", background="#0b1017", foreground="#8292a6",
-                        font=("Segoe UI", 9))
-        style.configure("SidebarTitle.TLabel", background="#101925", foreground="#687b91",
-                        font=("Segoe UI", 8, "bold"))
-        style.configure("CardTitle.TLabel", background="#121d2a", foreground="#f3f6fa",
-                        font=("Segoe UI", 12, "bold"))
-        style.configure("Status.TLabel", background="#121d2a", foreground="#72d6a0",
-                        font=("Segoe UI", 13, "bold"))
-        style.configure("Detail.TLabel", background="#121d2a", foreground="#a7b5c5",
-                        font=("Segoe UI", 10))
-        style.configure("Build.TLabel", background="#121d2a", foreground="#8192a8",
-                        font=("Segoe UI", 9))
-        style.configure("TButton", font=("Segoe UI", 9, "bold"), padding=(13, 10))
-        style.configure("Accent.TButton", foreground="#ffffff", background="#2878d7",
-                        borderwidth=0, padding=(18, 13))
-        style.map("Accent.TButton",
-                  background=[("active", "#388be9"), ("disabled", "#273b51")],
-                  foreground=[("disabled", "#8292a6")])
-        style.configure("Secondary.TButton", foreground="#dce6f1", background="#1a2939",
-                        borderwidth=0, padding=(13, 10))
-        style.map("Secondary.TButton", background=[("active", "#26394e"), ("disabled", "#17212d")])
-        style.configure("Nav.TButton", foreground="#b8c5d4", background="#101925",
-                        anchor="w", borderwidth=0, padding=(12, 11))
-        style.map("Nav.TButton", background=[("active", "#1a2a3c")],
-                  foreground=[("active", "#ffffff")])
-        style.configure("Accent.Horizontal.TProgressbar", troughcolor="#202d3b",
-                        background="#3b91ef", bordercolor="#202d3b", lightcolor="#3b91ef",
-                        darkcolor="#3b91ef", thickness=9)
-
-        shell = ttk.Frame(self.root, style="App.TFrame", padding=(22, 18))
+        ink, card, border = "#112424", "#1a3030", "#35514e"
+        paper, soft, amber = "#f4efdf", "#afc8c0", "#ffcb81"
+        for name, color in (("App", ink), ("Card", card)):
+            style.configure(name + ".TFrame", background=color)
+        for name, fg, pts, weight in (("CardTitle", paper, 15, "bold"),
+                                       ("Status", paper, 14, "bold"),
+                                       ("Detail", soft, 10, "normal"),
+                                       ("Build", soft, 9, "normal")):
+            style.configure(name + ".TLabel", background=card, foreground=fg,
+                            font=("Segoe UI", pts, weight))
+        for name, bg, fg, active, font_size in (("Accent", amber, ink, "#ffe0aa", 15),
+                                                ("Secondary", border, paper, "#4c6560", 10)):
+            style.configure(name + ".TButton", background=bg, foreground=fg, borderwidth=0,
+                            focusthickness=2, focuscolor="#87d4c6", padding=(15, 9),
+                            font=("Segoe UI", font_size, "bold"))
+            style.map(name + ".TButton", background=[("disabled", "#31403e"), ("active", active)],
+                      foreground=[("disabled", "#98aaa5")])
+        style.configure("Accent.Horizontal.TProgressbar", troughcolor="#293f3c",
+                        background="#8fd3be", bordercolor=card, thickness=7)
+        self.root.configure(bg=ink)
+        shell = ttk.Frame(self.root, style="App.TFrame", padding=(22, 16))
         shell.pack(fill="both", expand=True)
-
-        header = ttk.Frame(shell, style="App.TFrame")
-        header.pack(fill="x", pady=(0, 16))
-        mark = tk.Canvas(header, width=42, height=42, bg="#0b1017", highlightthickness=0)
-        mark.pack(side="left", padx=(0, 12))
-        mark.create_oval(2, 2, 40, 40, fill="#1b4e7e", outline="#3d8bd4", width=1)
-        mark.create_text(21, 21, text="Д", fill="#ffffff", font=("Segoe UI", 20, "bold"))
-        brand = ttk.Frame(header, style="App.TFrame")
-        brand.pack(side="left", anchor="center")
-        ttk.Label(brand, text="ДВОР", style="Brand.TLabel").pack(anchor="w")
-        ttk.Label(brand, text="PC GAME CLIENT  /  WINDOWS x64", style="Muted.TLabel").pack(anchor="w")
-        ttk.Label(header, textvariable=self.build, style="Muted.TLabel",
-                  anchor="e", justify="right").pack(side="right", padx=(16, 0))
-
-        body = ttk.Frame(shell, style="App.TFrame")
-        body.pack(fill="both", expand=True)
-
-        sidebar = ttk.Frame(body, style="Sidebar.TFrame", padding=(12, 16))
-        sidebar.pack(side="left", fill="y", padx=(0, 16))
-        ttk.Label(sidebar, text="НАВИГАЦИЯ", style="SidebarTitle.TLabel").pack(
-            anchor="w", padx=8, pady=(2, 12))
-        ttk.Button(sidebar, text="⌂   Обзор", style="Nav.TButton",
-                   command=self.show_home).pack(fill="x", pady=2)
-        ttk.Button(sidebar, text="↻   Обновления", style="Nav.TButton",
-                   command=self.check).pack(fill="x", pady=2)
-        ttk.Button(sidebar, text="⚙   Настройки", style="Nav.TButton",
-                   command=self.open_settings).pack(fill="x", pady=2)
-        ttk.Button(sidebar, text="✓   Диагностика", style="Nav.TButton",
-                   command=self.diagnostics).pack(fill="x", pady=2)
-        spacer = ttk.Frame(sidebar, style="Sidebar.TFrame")
-        spacer.pack(fill="both", expand=True)
-        ttk.Separator(sidebar).pack(fill="x", pady=12)
-        ttk.Label(sidebar, text="БЕЗОПАСНОСТЬ", style="SidebarTitle.TLabel").pack(
-            anchor="w", padx=8, pady=(2, 6))
-        ttk.Label(sidebar, text="SHA-256\nПроверка файлов\nЛокальные сохранения",
-                  background="#101925", foreground="#7f91a6",
-                  font=("Segoe UI", 9), justify="left").pack(anchor="w", padx=8)
-
-        main = ttk.Frame(body, style="App.TFrame")
-        main.pack(side="left", fill="both", expand=True)
-
-        self.hero = tk.Canvas(main, height=190, bg="#111b27", highlightthickness=0)
+        self.hero = tk.Canvas(shell, height=132, bg=ink, highlightthickness=0)
         self.hero.pack(fill="x")
         self.hero.bind("<Configure>", self.draw_hero)
-        self.hero.after_idle(lambda: self.draw_hero(None))
 
-        card = ttk.Frame(main, style="Card.TFrame", padding=(18, 16))
-        card.pack(fill="x", pady=(14, 0))
-        status_row = ttk.Frame(card, style="Card.TFrame")
-        status_row.pack(fill="x")
-        ttk.Label(status_row, text="СОСТОЯНИЕ ИГРЫ", style="SidebarTitle.TLabel").pack(side="left")
-        self.status_label = ttk.Label(status_row, textvariable=self.status, style="Status.TLabel")
-        self.status_label.pack(side="right")
-        ttk.Label(card, textvariable=self.detail, style="Detail.TLabel",
-                  wraplength=700, justify="left").pack(anchor="w", fill="x", pady=(10, 9))
-        ttk.Label(card, textvariable=self.build, style="Build.TLabel").pack(anchor="w", pady=(0, 12))
-
-        progress_row = ttk.Frame(card, style="Card.TFrame")
+        panel = ttk.Frame(shell, style="Card.TFrame", padding=(20, 15))
+        panel.pack(fill="x", pady=(8, 0))
+        title = ttk.Frame(panel, style="Card.TFrame")
+        title.pack(fill="x")
+        self.status_label = ttk.Label(title, textvariable=self.status, style="Status.TLabel")
+        self.status_label.pack(anchor="w")
+        self.build_label = ttk.Label(title, textvariable=self.build, style="Build.TLabel")
+        self.build_label.pack(anchor="w", pady=(2, 0))
+        detail = ttk.Label(panel, textvariable=self.detail, style="Detail.TLabel", justify="left")
+        detail.pack(fill="x", pady=(9, 6))
+        detail.bind("<Configure>", lambda e: detail.configure(wraplength=max(180, e.width - 4)))
+        progress_row = ttk.Frame(panel, style="Card.TFrame")
         progress_row.pack(fill="x")
-        self.progressbar = ttk.Progressbar(
-            progress_row, maximum=100, variable=self.progress_value,
-            style="Accent.Horizontal.TProgressbar", mode="determinate")
-        self.progressbar.pack(side="left", fill="x", expand=True, padx=(0, 12))
-        ttk.Label(progress_row, textvariable=self.progress_text, style="Build.TLabel",
-                  width=29, anchor="e").pack(side="right")
+        self.progressbar = ttk.Progressbar(progress_row, maximum=100, variable=self.progress_value,
+                                           style="Accent.Horizontal.TProgressbar", mode="determinate")
+        self.progressbar.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        ttk.Label(progress_row, textvariable=self.progress_text, style="Build.TLabel").pack(side="right")
+        actions = ttk.Frame(panel, style="Card.TFrame")
+        actions.pack(fill="x", pady=(15, 0))
+        self.play_button = ttk.Button(actions, text="Скачать игру" if self.install_mode else "Играть",
+                                      command=self.update if self.install_mode else self.play,
+                                      style="Accent.TButton", state="disabled" if self.install_mode else "normal")
+        self.play_button.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.check_button = ttk.Button(actions, text="Проверить файлы", command=self.check, style="Secondary.TButton")
+        self.check_button.pack(side="left")
+        class UpdateAction(ttk.Button):
+            # The installer already has a primary action; repair/update only appears when actionable.
+            def configure(self, cnf=None, **kw):
+                result = super().configure(cnf, **kw)
+                if "state" in kw:
+                    if kw["state"] == "disabled":
+                        self.pack_forget()
+                    elif not self.winfo_manager():
+                        self.pack(side="left", padx=(8, 0))
+                return result
+        self.update_button = UpdateAction(actions, text="Обновить", command=self.update,
+                                          style="Secondary.TButton", state="disabled")
 
-        actions = ttk.Frame(card, style="Card.TFrame")
-        actions.pack(fill="x", pady=(16, 0))
-        self.play_button = ttk.Button(
-            actions, text="⬇  СКАЧАТЬ ИГРУ" if self.install_mode else "▶  ИГРАТЬ",
-            command=self.update if self.install_mode else self.play, style="Accent.TButton",
-            state="disabled" if self.install_mode else "normal")
-        self.play_button.pack(side="left", padx=(0, 8))
-        self.check_button = ttk.Button(
-            actions, text="ПРОВЕРИТЬ ФАЙЛЫ", command=self.check, style="Secondary.TButton")
-        self.check_button.pack(side="left", padx=4)
-        self.update_button = ttk.Button(
-            actions, text="ОБНОВИТЬ", command=self.update, style="Secondary.TButton",
-            state="disabled")
-        self.update_button.pack(side="left", padx=4)
-        ttk.Button(actions, text="ЛОГИ", command=self.open_log,
-                   style="Secondary.TButton").pack(side="right")
-
-        activity = ttk.Frame(main, style="Card.TFrame", padding=(16, 12))
-        activity.pack(fill="both", expand=True, pady=(14, 0))
-        activity_head = ttk.Frame(activity, style="Card.TFrame")
-        activity_head.pack(fill="x", pady=(0, 7))
-        ttk.Label(activity_head, text="АКТИВНОСТЬ", style="CardTitle.TLabel").pack(side="left")
-        ttk.Label(activity_head, text="Локальный журнал лаунчера",
-                  background="#121d2a", foreground="#71849a",
-                  font=("Segoe UI", 8)).pack(side="right")
-        self.monitor = tk.Text(
-            activity, height=6, bg="#0d151f", fg="#9fb1c5",
-            insertbackground="#ffffff", relief="flat", borderwidth=0,
-            font=("Consolas", 9), wrap="word", padx=12, pady=9,
-            state="disabled")
+        foot = ttk.Frame(shell, style="App.TFrame")
+        foot.pack(fill="x", pady=(12, 0))
+        self.details_button = ttk.Button(foot, text="Диагностика  +", command=self.toggle_details,
+                                         style="Secondary.TButton")
+        self.details_button.pack(side="left")
+        ttk.Button(foot, text="Настройки", style="Secondary.TButton",
+                   command=self.open_settings).pack(side="right")
+        self.diagnostic_drawer = ttk.Frame(shell, style="Card.TFrame", padding=(10, 8))
+        controls = ttk.Frame(self.diagnostic_drawer, style="Card.TFrame")
+        controls.pack(fill="x", pady=(0, 6))
+        for caption, fn in (("Проверить запуск", self.diagnostics), ("Журнал", self.open_log),
+                            ("Скопировать отчёт", self.copy_diagnostics)):
+            ttk.Button(controls, text=caption, command=fn, style="Secondary.TButton").pack(side="left", padx=(0, 6))
+        self.monitor = tk.Text(self.diagnostic_drawer, height=3, relief="flat", borderwidth=0,
+                               bg="#102120", fg=soft, font=("Consolas", 9), wrap="word",
+                               padx=8, pady=5, state="disabled")
         self.monitor.pack(fill="both", expand=True)
+        self.diagnostics_open = False
 
-        footer = ttk.Frame(shell, style="App.TFrame")
-        footer.pack(fill="x", pady=(12, 0))
-        ttk.Label(footer, text="НАДЁЖНАЯ УСТАНОВКА  ·  ПРОВЕРКА ЦЕЛОСТНОСТИ  ·  СОХРАНЕНИЯ НЕ ТРОГАЕМ",
-                  style="Muted.TLabel").pack(side="left")
-        ttk.Label(footer, text="DVOR", style="Muted.TLabel").pack(side="right")
+    def toggle_details(self):
+        self.diagnostics_open = not self.diagnostics_open
+        if self.diagnostics_open:
+            # At minimum desktop size the drawer must still fit its controls.
+            self.root.minsize(630, 590)
+            self.diagnostic_drawer.pack(fill="both", expand=True, pady=(8, 0))
+        else:
+            self.diagnostic_drawer.pack_forget()
+            self.root.minsize(630, 450)
+        self.details_button.configure(text="Диагностика  −" if self.diagnostics_open else "Диагностика  +")
 
     def draw_hero(self, _event):
-        if not hasattr(self, "hero"):
-            return
-        canvas = self.hero
-        canvas.delete("all")
-        width = max(1, canvas.winfo_width())
-        height = max(1, canvas.winfo_height())
-        top = (17, 30, 45)
-        bottom = (12, 20, 30)
-        for y in range(0, height, 4):
-            t = y / max(1, height)
-            color = "#" + "".join(f"{round(top[i] * (1 - t) + bottom[i] * t):02x}" for i in range(3))
-            canvas.create_rectangle(0, y, width, y + 4, fill=color, outline=color)
-        for x in range(width - 320, width, 34):
-            canvas.create_line(x, 0, x - 70, height, fill="#182b3d", width=1)
-        cx, cy = width - 150, height // 2 + 5
-        for radius, color in ((94, "#142638"), (72, "#172e44"), (48, "#1a3854")):
-            canvas.create_oval(cx - radius, cy - radius, cx + radius, cy + radius,
-                               fill=color, outline="")
-        canvas.create_line(cx - 106, cy, cx + 106, cy, fill="#8da7bf", width=8)
-        for offset, size, color in ((-86, 23, "#4e86b4"), (-70, 16, "#2c6597"),
-                                    (70, 16, "#2c6597"), (86, 23, "#4e86b4")):
-            canvas.create_rectangle(cx + offset - size // 2, cy - 44, cx + offset + size // 2,
-                                    cy + 44, fill=color, outline="#8fb5d4", width=1)
-        canvas.create_text(28, 27, text="ДВОР", anchor="nw",
-                           fill="#f3f7fb", font=("Segoe UI", 25, "bold"))
-        canvas.create_text(30, 78, text="Твой двор. Твоя история.", anchor="nw",
-                           fill="#e1eaf3", font=("Segoe UI", 17, "bold"))
-        canvas.create_text(31, 115, text="ТРЕНИРУЙСЯ  ·  СТАНОВИСЬ СИЛЬНЕЕ  ·  СТАВЬ РЕКОРДЫ",
-                           anchor="nw", fill="#8fa5bb", font=("Segoe UI", 8, "bold"))
-        canvas.create_rectangle(30, 151, 164, 154, fill="#3d91e7", outline="")
+        c = self.hero
+        c.delete("all")
+        w, h = c.winfo_width(), c.winfo_height()
+        c.create_text(0, 11, anchor="nw", text="КЛУБ УЛИЧНОЙ ТРЕНИРОВКИ",
+                      font=("Segoe UI", 9, "bold"), fill="#93cebb")
+        c.create_text(-2, 30, anchor="nw", text="ДВОР", font=("Segoe UI", 41, "bold"), fill="#f3edda")
+        c.create_text(2, 105, anchor="nw", text="Твоя площадка. Твоя карьера.",
+                      font=("Segoe UI", 11), fill="#a9c2b9")
+        # Court architecture: perspective lanes, paired uprights and suspended rings.
+        x = w - 208
+        c.create_oval(x + 95, 4, x + 153, 62, outline="", fill="#cca979")
+        for i, hh in enumerate((58, 42, 66, 35, 48)):
+            xx = x - 49 + i * 57
+            c.create_rectangle(xx, h - hh - 19, xx + 51, h - 17, fill="#233e3b", outline="")
+            for col in (10, 25, 40):
+                c.create_line(xx + col, h - hh - 11, xx + col, h - hh - 5, fill="#54706a", width=2)
+        c.create_line(x-48,h-18,w,h-18,fill="#659383",width=2)
+        for i in range(4):
+            c.create_line(x-40+i*52,h-17,x-112+i*68,h,fill="#3e6057")
+        for xx in (x+12, x+108):
+            c.create_line(xx, h-19, xx, 38, fill="#b9c9b8", width=4)
+        c.create_line(x+12,38,x+108,38,fill="#f7c581",width=4)
+        for xx in (x+48,x+72):
+            c.create_line(xx,39,xx,67,fill="#829c8c",width=2)
+            c.create_oval(xx-6,66,xx+6,80,outline="#eec28d",width=2)
 
     def show_home(self):
         if self.updating:

@@ -11,6 +11,9 @@ var duration:SpinBox
 var automatic:CheckButton
 var latch:Button
 var extend_hold:Button
+var burst_row:HBoxContainer
+var burst:HSlider
+var burst_value:Label
 
 func setup(g:Node, controls:Control) -> void:
 	session=g
@@ -42,6 +45,21 @@ func setup(g:Node, controls:Control) -> void:
 	latch.toggle_mode=true
 	latch.tooltip_text="Щелчок заменяет удержание пробела; второй щелчок отпускает усилие. Повторов автоматически нет."
 	extend_hold=g.hud_action(controls,"+5 с к цели",extend_goal)
+	# Separate live effort from permanent explosive power and from set pacing/hold.
+	burst_row=HBoxContainer.new()
+	controls.get_parent().add_child(burst_row)
+	burst_row.add_theme_constant_override("separation",10)
+	burst_value=g.label(burst_row,"Вклад взрыва · 50%",17)
+	burst_value.autowrap_mode=TextServer.AUTOWRAP_OFF
+	burst=HSlider.new();burst.min_value=0;burst.max_value=100;burst.step=1
+	burst.focus_mode=Control.FOCUS_ALL;burst.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	burst.custom_minimum_size=Vector2(120,34)
+	burst.accessibility_name="Взрывное усилие в текущем подходе, проценты"
+	burst.tooltip_text="0%: экономно. 50%: обычный подход. 100%: быстрее и утомительнее. [ / ] или LB / RB: шаг 5%."
+	burst_row.add_child(burst)
+	burst.value_changed.connect(change_burst)
+	var key_tip:Label=g.label(burst_row,"[ / ] · LB / RB",16)
+	key_tip.autowrap_mode=TextServer.AUTOWRAP_OFF
 	refresh()
 
 func editing_options()->bool:
@@ -71,6 +89,7 @@ func extend_goal() -> void:
 	model.extend_goal();duration.set_value_no_signal(model.hold_goal);refresh()
 
 func refresh() -> void:
+	sync_burst()
 	if not is_instance_valid(latch):return
 	var is_hold:=Plan.timed(session)
 	var allowed:=Plan.supports_pace(int(session.exercise)) and not is_hold
@@ -83,6 +102,29 @@ func refresh() -> void:
 	latch.text="Отпустить усилие" if model.latched else ("Продолжать с усилием" if session.active else "Начать с усилием")
 	latch.disabled=session.dismounting or session.mount_blend<1.0 or session.failed or session.hang_wait_release
 	extend_hold.visible=is_hold and session.active and not session.failed and model.hold_goal>0 and model.hold_goal<Plan.HOLD_LIMIT
+
+func change_burst(value:float)->void:
+	if session.mounted and not session.modal_ui_open() and session.has_method("set_explosive_effort"):
+		session.set_explosive_effort(value)
+		sync_burst()
+
+func sync_burst()->void:
+	if not is_instance_valid(burst):return
+	burst_row.visible=session.mounted and not session.dismounting and not session.failed and session.has_method("set_explosive_effort")
+	if burst_row.visible:
+		burst.set_value_no_signal(session.explosive_effort)
+		burst_value.text="Вклад взрыва · %d%%" % roundi(session.explosive_effort)
+
+func adjust_burst_event(event:InputEvent)->bool:
+	if not is_instance_valid(burst_row) or not burst_row.is_visible_in_tree() or session.modal_ui_open() or editing_options():return false
+	var direction:=0
+	if event is InputEventKey and event.pressed and not event.echo and not(event.ctrl_pressed or event.alt_pressed or event.meta_pressed):
+		direction=1 if event.physical_keycode==KEY_BRACKETRIGHT else (-1 if event.physical_keycode==KEY_BRACKETLEFT else 0)
+	elif event is InputEventJoypadButton and event.pressed:
+		direction=1 if event.button_index==JOY_BUTTON_RIGHT_SHOULDER else (-1 if event.button_index==JOY_BUTTON_LEFT_SHOULDER else 0)
+	if direction==0:return false
+	change_burst(float(session.explosive_effort)+5*direction)
+	return true
 
 static func adjust_load(g:Node, dir:int) -> bool:
 	if dir not in [-1,1] or not g.mounted or g.active or g.dismounting or g.modal_ui_open():return false

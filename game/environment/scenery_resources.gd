@@ -9,7 +9,7 @@ var meshes:Dictionary={}
 
 func mesh_for(shape:String,layer:int)->PrimitiveMesh:
 	var kind: int=-1 if shape=="campus_glass" else int(KINDS.get(shape,0))
-	var topology: String=("crown_far" if layer==2 else "crown_near") if shape=="leaf" else (shape if shape in ["evergreen","cylinder"] else "box")
+	var topology: String=("crown_far" if layer==2 else "crown_near") if shape=="leaf" else (shape if shape in ["evergreen","cylinder","ridged_roof"] else "box")
 	var key: String="%s:%d"%[topology,kind]
 	if meshes.has(key):return meshes[key]
 	if not materials.has(kind):
@@ -29,6 +29,10 @@ func mesh_for(shape:String,layer:int)->PrimitiveMesh:
 			sphere.radial_segments=8 if layer==2 else 12
 			sphere.rings=4 if layer==2 else 6
 			mesh=sphere
+		"ridged_roof":
+			var ridge:=PrismMesh.new()
+			ridge.size=Vector3.ONE
+			mesh=ridge
 		"cylinder":
 			var trunk:=CylinderMesh.new()
 			trunk.top_radius=.34;trunk.bottom_radius=.5;trunk.height=1.0;trunk.radial_segments=8

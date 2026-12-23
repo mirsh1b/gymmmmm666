@@ -39,6 +39,17 @@ static func build_wardrobe(g: State, root: Control) -> void:
 	wardrobe_shell.add_child(HSeparator.new())
 	var menu := g.hud_scroll(wardrobe_shell)
 	g.label(menu,"ВНЕШНОСТЬ",17).add_theme_color_override("font_color",State.ClubUI.TICKET)
+	g.label(menu,"Черты лица",19)
+	g.face_select=OptionButton.new()
+	for face in ["Исходное лицо","Мягкий овал","Выраженные скулы","Широкая челюсть","Прямой профиль","Открытый взгляд","Высокие скулы","Мягкий квадрат","Узкий овал"]:
+		g.face_select.add_item(face)
+	menu.add_child(g.face_select)
+	g.face_select.item_selected.connect(func(index:int):
+		if not g.wardrobe_open:return
+		g.face_preview=-1 if index==0 else 31+index
+		g.athlete.anatomical_model.set_face_identity(g.face_preview)
+		g.yard.target=g.athlete.position+Vector3(0,1.68,-0.05)
+		g.yard.zoom=.80)
 	g.wardrobe_title = g.label(menu,"Причёска",19)
 	g.hair_select = OptionButton.new()
 	for title in State.HeadAccessories.STYLE_NAMES:
@@ -62,7 +73,7 @@ static func build_wardrobe(g: State, root: Control) -> void:
 		choice.item_selected.connect(g.select_outfit_item.bind(i))
 		menu.add_child(choice)
 		g.outfit_selects.append(choice)
-	for choice in [g.hair_select,g.tone_select]:
+	for choice in [g.face_select,g.hair_select,g.tone_select]:
 		choice.custom_minimum_size.y=43
 		choice.add_theme_font_size_override("font_size",19)
 	g.hud_action(menu,"Камера: лицо / полный рост",g.toggle_wardrobe_camera)
@@ -125,6 +136,8 @@ static func open_wardrobe(g: State) -> void:
 	g.net_walk_speed=0.0
 	g.walk_angular_velocity=0.0
 	g.resting = false
+	g.face_preview=g.player_face
+	g.face_select.select(0 if g.player_face<0 else g.player_face-31)
 	g.wardrobe_selection = g.hairstyle
 	g.outfit_preview = g.outfit.duplicate()
 	g.physique_preview=g.physique.duplicate(true)
@@ -170,6 +183,8 @@ static func close_wardrobe(g: State, apply: bool) -> void:
 		if cost>0:
 			g.outfit_note.text="Этот предмет продаётся в спорттоварах."
 			return
+		var old_face:=g.player_face
+		g.player_face=g.face_preview
 		var previous_style: int = g.hairstyle
 		var previous_outfit := g.outfit.duplicate()
 		var previous_physique:=g.physique.duplicate(true)
@@ -179,6 +194,7 @@ static func close_wardrobe(g: State, apply: bool) -> void:
 		if not g.save_game():
 			g.economy.restore(old_wallet,g.records,previous_outfit,g.total_training)
 			g.refresh_wardrobe_wallet()
+			g.player_face=old_face
 			g.hairstyle = previous_style
 			g.outfit = previous_outfit
 			g.physique=previous_physique
@@ -187,6 +203,7 @@ static func close_wardrobe(g: State, apply: bool) -> void:
 		g.toast = "Образ сохранён · −%d ₽" % cost if cost>0 else "Образ сохранён."
 	else:
 		g.toast = "Примерка отменена."
+	g.athlete.anatomical_model.set_face_identity(g.player_face)
 	g.athlete.anatomical_model.set_hairstyle(g.hairstyle)
 	g.athlete.anatomical_model.set_outfit(g.outfit)
 	g.athlete.anatomical_model.set_physique(g.physique,g.growth)

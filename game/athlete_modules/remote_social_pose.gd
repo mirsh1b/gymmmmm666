@@ -1,8 +1,7 @@
 extends Node3D
 const Athlete = preload("res://athlete.gd")
 var actor: Athlete
-var speech_tag: Label3D
-var speech_distance := true
+var speech_line:=""
 var local_npc := false
 
 var social_state: Dictionary = {}
@@ -70,17 +69,7 @@ func set_social(data: Dictionary,show_actor: bool=true) -> void:
 	var next_visible: bool=show_actor and not bool(data.get("away",false))
 	if visible!=next_visible:
 		visible=next_visible
-	if is_instance_valid(speech_tag):
-		var line:=str(data.get("speech","")).left(180) if float(data.get("speech_left",0.0))>0.0 else ""
-		if speech_tag.text!=line:
-			speech_tag.text=line
-		var show_speech: bool=speech_distance and not line.is_empty()
-		if speech_tag.visible!=show_speech:
-			speech_tag.visible=show_speech
-		var phase:=str(data.get("phase",""))
-		var speech_y: float=3.45 if phase in ["mount","train","failed"] else (2.05 if str(data.get("social_kind",""))=="sit" else 2.67)
-		if speech_tag.position.y!=speech_y:
-			speech_tag.position.y=speech_y
+	speech_line=str(data.get("speech","")).left(180) if float(data.get("speech_left",0.0))>0.0 else ""
 	if is_instance_valid(social_prop) and (not visible or str(data.get("phase",""))!="social"):
 		social_prop.hide()
 

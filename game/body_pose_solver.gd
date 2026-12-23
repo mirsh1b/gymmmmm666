@@ -155,7 +155,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			relaxed_direction = gait["hand_axes"][i]
 		if relaxed_direction.length_squared()<0.001:
 			relaxed_direction = -up
-		var direction: Vector3 = Vector3(gait.tool_axes[i]) if gait.has("tool_axes") else hand_axis(exercise,grip,back,s,h)
+		var direction: Vector3 = Vector3(gait.tool_axes[i]) if gait.has("tool_axes") else hand_axis(exercise,grip,back,s,h,side)
 		if direction.length_squared()<0.001:
 			direction = relaxed_direction
 		# Interpolate complete hand frames rather than vectors that can cancel
@@ -276,7 +276,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		var relaxed_curl: float = float(gait["curl"]) if use_gait_arms else 0.14
 		if (stable_stride or returning) and gait.has("hand_curls"):
 			relaxed_curl = float(gait["hand_curls"][i])
-		curl_fingers(i,hand_t,exercise,0.0 if exercise == 19 and i == 0 else contact,relaxed_curl,exercise_grip)
+		curl_fingers(i,hand_t,int(gait.get("tool_kind",exercise)),0.0 if exercise == 19 and i == 0 else contact,relaxed_curl,exercise_grip)
 		var rest_palm: Vector3 = rest_a[offset+2].lerp(rest_b[offset+2],0.52)
 		var source_palm: Vector3 = palm_normals[i]
 		last_target_errors[i] = (hand_t*(rest_palm+source_palm*radii[i])).distance_to(hands[i])

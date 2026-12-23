@@ -121,9 +121,11 @@ func _run() -> void:
 					else:
 						previous_arm_transforms[arm_index]=current_transform
 				if a.hanging.visible:
-					var top: Vector3=a.hanging.transform*(a.chain.position+Vector3.UP*0.115)
-					var anchor: Vector3=Vector3(pose.hip)+Vector3(0,-0.025,-0.20)
-					check(top.distance_to(anchor)<0.0001,"Weight chain detaches")
+					var belt:=a.dip_belt
+					check(belt.visible and belt.route.size()==5 and belt.used_links>8,"Missing physical belt chain")
+					check(belt.route[0].distance_to(belt.anchor(0))<0.0001 and belt.route[-1].distance_to(belt.anchor(1))<0.0001,"Weight chain detaches from either belt eye")
+					var bore:Vector3=a.hanging.transform*Vector3(0,0,a.chain.position.z)
+					check(belt.route[1].lerp(belt.route[2],0.5).distance_to(bore)<0.0001,"Chain misses weight bore")
 					check(absf(a.hanging.rotation.x)<=0.361,"Pendulum exceeds safety envelope")
 			if ex in [7,8]:
 				a.pose(0,0.0,0.0,1.0,0.0,growth)

@@ -162,6 +162,7 @@ func _ready() -> void:
 	var second_court := box_at(Vector3(2, 0.009, -12.5), Vector3(22.0, 0.04, 15.0), Color("#303337"))
 	park = WorkoutPark.new()
 	add_child(park)
+	preload("res://plate_storage.gd").build(self)
 	build_scale()
 	build_locker()
 	camera = Camera3D.new()
@@ -382,6 +383,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			zoom = minf(3.8 if locker_view else 7.0, zoom + (0.10 if locker_view else 0.35))
 
+var squat_nodes:Array=[]
+var squat_pairs:Array=[]
+func set_squat_stack(index:int,pairs:Array)->void:
+	if index<0 or index>=squat_pairs.size() or not PlateLoad.valid(pairs) or squat_pairs[index]==pairs:return
+	squat_pairs[index]=pairs.duplicate()
+	PlateLoad.layout(squat_nodes[index],pairs)
 func build_squat_rack(p: Vector3,index: int) -> void:
 	var steel:=Color("#343e46")
 	var safety:=Color("#ca9f57")
@@ -411,6 +418,10 @@ func build_squat_rack(p: Vector3,index: int) -> void:
 	rod.rotation_degrees.z=90
 	rod.material_override=material(Color("#cbd2d5"),0.72,0.30)
 	bar_node.add_child(rod)
+	var nodes:Array=[]
+	for i in PlateLoad.MAX_PAIRS*2:
+		var plate:=MeshInstance3D.new();plate.hide();bar_node.add_child(plate);plate.rotation.z=PI*.5;nodes.append(plate)
+	squat_nodes.append(nodes);squat_pairs.append([])
 	squat_bars.append(bar_node)
 	station_label("ПРИСЕДАНИЯ %d" % index,p+Vector3(0,2.42,0.0))
 

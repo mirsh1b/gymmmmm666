@@ -323,7 +323,9 @@ static func build(p) -> void:
 	# Outside the single, bounded campus: a tree belt (not enterable buildings).
 	for i in range(19):
 		for z in [-39.0,44.0]:
-			p.tree(Vector3(-48+i*5.2,0,float(z)+sin(i*2.7)*1.5),6.5+fposmod(i*1.7,3.5),2)
+			var old:=Vector3(-48+i*5.2,0,float(z)+sin(i*2.7)*1.5)
+			var planted:=preload("res://world/residential_facade.gd").south_planting(old) if z>0.0 else old
+			p.tree(planted,6.5+fposmod(i*1.7,3.5),2,Vector2(old.x,old.z))
 	for i in range(13):
 		for x in [-45.0,45.0]:
 			p.tree(Vector3(float(x)+sin(i),0,-29+i*5.2),6.4+fposmod(i*1.3,3.6),2)

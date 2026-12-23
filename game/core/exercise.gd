@@ -49,7 +49,7 @@ static func squat_step(g: State, dt: float,effort: bool,tap: bool) -> void:
 		g.fail("Ноги не держат вес. Опусти штангу на страховку.")
 		return
 	var speed: float=clampf(State.WorkoutPerformance.concentric_speed(ratio,g.explosive_power,float(g.fatigue[5]),g.height,g.mass/200.0),0.18,1.05)
-	g.velocity=move_toward(g.velocity,g.set_plan.limit_speed(speed,g.exercise),dt*2.8)
+	g.velocity=move_toward(g.velocity,g.set_plan.limit_speed(speed*State.EffortModel.speed(g.explosive_effort),g.exercise),dt*2.8)
 	g.height=minf(1.0,g.height+g.velocity*dt)
 	g.ascent_time+=dt
 	g.sway=clampf(g.sway+dt*maxf(0.04,1.05-ratio)*0.45,0.0,1.0)
@@ -173,13 +173,25 @@ static func dynamic_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 		# Muscle-ups have a deliberate high pull and a slower controlled press.
 		if State.Balance.has_transfer(g.exercise):
 			var speed_cap: float = State.Balance.muscle_up_pull_speed_cap(g.exercise) if not g.transitioned else State.Balance.muscle_up_press_speed_cap(g.exercise)
-			speed = minf(speed,State.Burst.transfer_cap(speed_cap,g.explosive_power,tired,g.transitioned))
+			speed = minf(speed * (1.+.50*smoothstep(80.,200.,g.explosive_power)),State.Burst.transfer_cap(speed_cap,g.explosive_power,tired,g.transitioned))
 		if g.burst_active:
 			speed*=State.Burst.drive(g.explosive_power,tired)
 		if ratio < 0.87:
 			speed *= maxf(0.35, 1.0 - g.height * 1.4)
-		g.velocity = move_toward(g.velocity, g.set_plan.limit_speed(speed,g.exercise) if not g.burst_active else speed, dt * State.WorkoutPerformance.acceleration(g.explosive_power, tired) * (State.Burst.drive(g.explosive_power,tired) if g.burst_active else 1.0))
+		var drive:=State.EffortModel.movement_speed(g.explosive_effort,State.Balance.has_transfer(g.exercise))
+		speed*=drive
+		var acceleration:=drive
+		if State.Balance.has_transfer(g.exercise):
+			acceleration*=1.+5.*smoothstep(44.,200.,g.explosive_power)
+		g.velocity = move_toward(g.velocity, g.set_plan.limit_speed(speed,g.exercise) if not g.burst_active else speed, dt * acceleration * State.WorkoutPerformance.acceleration(g.explosive_power, tired) * (State.Burst.drive(g.explosive_power,tired) if g.burst_active else 1.0))
 		if g.burst_active:g.burst_peak_speed=maxf(g.burst_peak_speed,g.velocity)
+		var excursion:=maxf(0.,minf(g.velocity*dt,(g.burst_height if g.burst_active else 1.)-g.height))
+		if excursion>0.:
+			var stamina:=float(g.endurance[4] if g.exercise in [5,32] else g.endurance[0])
+			g.work_debt=minf(100.,g.work_debt+State.EffortModel.excursion(g.exercise,excursion,g.mass,g.body_mass(),stamina,g.explosive_effort))
+			if g.work_debt>=100.:
+				g.fail("Не осталось запаса на полный повтор. Отдохни.")
+				return
 		g.height += g.velocity * dt
 		g.ascent_time += dt
 		g.power_work(dt, ratio, maxf(g.velocity, 0.0))

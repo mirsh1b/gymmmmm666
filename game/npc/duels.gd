@@ -177,7 +177,7 @@ static func start_world_duel(crowd: Crowd, i: int,ex: int,kg: float,humans: Arra
 		return "Сначала закончи текущее соревнование."
 	if i<0 or i>=crowd.agents.size() or bool(crowd.agents[i].get("population_absent",false)) or ex not in [0,4,6]:
 		return "Недоступное соревнование."
-	if ex==6 and (kg<20.0 or kg>300.0 or not is_equal_approx(kg/2.5,roundf(kg/2.5))):
+	if ex==6 and (kg<20.0 or kg>400.0 or not is_equal_approx(kg/2.5,roundf(kg/2.5))):
 		return "Выбери общий вес от 20 до 300 кг."
 	if ex!=6 and kg!=0.0:
 		return "В этом соревновании используется собственный вес."
