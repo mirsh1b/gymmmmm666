@@ -31,8 +31,9 @@ const PRICES = {
 }
 
 const STOCK_LIMIT:=20
-const STOCK_IDS:=["drink","snack","meal","massage","protein","spark"]
+const STOCK_IDS:=["stew","drink","snack","meal","massage","protein","spark"]
 var stock: Dictionary={}
+var stew_claimed:=false
 var balance := START_BALANCE
 var last_competition_id:=0
 var meet_ledgers:Dictionary={}
@@ -87,7 +88,8 @@ func stock_count(id: String) -> int:
 	return int(stock.get(id,0))
 
 func purchase_stock(id: String,title: String) -> bool:
-	if id not in STOCK_IDS or stock_count(id)>=STOCK_LIMIT or not spend(stock_price(id),title): return false
+	if (id=="stew" and stew_claimed) or id not in STOCK_IDS or stock_count(id)>=STOCK_LIMIT or not spend(stock_price(id),title): return false
+	if id=="stew":stew_claimed=true
 	stock[id]=stock_count(id)+1
 	return true
 
@@ -98,7 +100,7 @@ func consume_stock(id: String) -> bool:
 
 func snapshot() -> Dictionary:
 	return {
-		"meet_ledgers":meet_ledgers.duplicate(),"meet_scope":meet_scope,"last_competition_id":last_competition_id,"stock":stock.duplicate(),"balance":balance,"claimed":claimed.duplicate(),"owned":owned.duplicate(),
+		"meet_ledgers":meet_ledgers.duplicate(),"meet_scope":meet_scope,"last_competition_id":last_competition_id,"stock":stock.duplicate(),"stew_claimed":stew_claimed,"balance":balance,"claimed":claimed.duplicate(),"owned":owned.duplicate(),
 		"training_paid_at":training_paid_at,"transactions":transactions.duplicate(true),
 		"paid_events":paid_events.duplicate(),"event_serial":event_serial,
 		"sport_match_cooldown_until":sport_match_cooldown_until,
@@ -109,6 +111,7 @@ func snapshot() -> Dictionary:
 func restore(raw: Variant, records: Dictionary, equipped: Array, training: float) -> void:
 	balance = START_BALANCE
 	stock.clear()
+	stew_claimed=false
 	claimed.clear()
 	owned.clear()
 	transactions.clear()
@@ -131,7 +134,8 @@ func restore(raw: Variant, records: Dictionary, equipped: Array, training: float
 		if raw.get("stock") is Dictionary:
 			for id in STOCK_IDS:
 				var count:=int(clean_number(raw.stock.get(id,0),0,STOCK_LIMIT))
-				if count>0:stock[id]=count
+				if count>0:stock[id]=mini(count,1) if id=="stew" else count
+		stew_claimed=raw.get("stew_claimed",false)==true or stock_count("stew")>0
 		if raw.has("balance"):
 			balance = int(clean_number(raw.get("balance"),START_BALANCE,MAX_BALANCE))
 		training_paid_at = clean_number(raw.get("training_paid_at"),training_paid_at,training_paid_at)

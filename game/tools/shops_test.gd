@@ -63,6 +63,9 @@ func run()->void:
 		if not shop.visible:break
 		if zone=="grocery":
 			expect(shop.buttons.drink.visible and shop.buttons.meal.visible and shop.buttons.snack.visible and not shop.buttons.spark.visible and not shop.buttons.protein.visible,"Grocery contains only food")
+			shop.buttons.stew.pressed.emit()
+			shop.buy("stew")
+			expect(g.economy.stock_count("stew")==1 and g.economy.stew_claimed and shop.buttons.stew.disabled and g.nutrition_status()==baseline,"One optional free starter portion, not automatically eaten")
 			shop.buy("spark")
 			expect(g.economy.balance==initial,"Wrong-shop purchase does not spend")
 			shop.buttons.drink.pressed.emit()
@@ -109,6 +112,8 @@ func run()->void:
 			g.bag_items["snack"].pressed.emit()
 			g.bag_items["meal"].pressed.emit()
 			expect(g.nutrition_status().kcal==Meals.START_KCAL+1500 and g.economy.stock_count("snack")==0 and g.economy.stock_count("meal")==0,"Purchased food enters the 6000 kcal bank only when used via backpack")
+			g.bag_items["stew"].pressed.emit()
+			expect(g.nutrition_status().kcal==Meals.START_KCAL+2100 and g.nutrition_status().stew_kcal==600 and not g.economy.purchase_stock("stew","Повтор"),"Use adds 600 kcal; no repeat starter claims after eating")
 			g.bag_items["spark"].pressed.emit()
 			expect(g.nutrition_status().boost_id=="spark" and g.nutrition_status().remaining==24 and g.strength==initial_strength,"The active fictional boost claims 24 future clean units, not free stats")
 			g.bag_items["protein"].pressed.emit()

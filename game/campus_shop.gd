@@ -172,6 +172,7 @@ func refresh() -> void:
 		if not available:continue
 		var owned: bool=not stock and game.economy.owned.has(id)
 		var price:int=Wallet.stock_price(id) if stock else int(Wallet.PRICES[id])
+		var claimed_stew:bool=id=="stew" and game.economy.stew_claimed
 		var full: bool=stock and game.economy.stock_count(id)>=Wallet.STOCK_LIMIT
 		var low:bool=game.economy.balance<price
 		var description:=item_description(id)
@@ -179,9 +180,10 @@ func refresh() -> void:
 		if low and not owned and not full:description+="  ·  Не хватает %d ₽."%(price-game.economy.balance)
 		product_copy[id].text=description
 		b.text="В шкафчике" if owned else ("Рюкзак полон" if full else "Купить · %d ₽"%price)
+		if id=="stew":b.text="Уже получено" if claimed_stew else "Получить бесплатно"
 		b.accessibility_name="%s. %s"%[item_title(id),b.text]
 		b.tooltip_text=description
-		b.disabled=owned or full or low
+		b.disabled=owned or full or low or claimed_stew
 
 func buy(id: String) -> void:
 	if not visible or store!=nearby() or id not in catalog(store) or game.returning_to_menu or game.mounted or game.death_time>0.0 or game.slip_time>0.0 or game.collision_fall_time>=0.0 or game.npc_crowd.duel_active():return
