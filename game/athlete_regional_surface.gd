@@ -59,6 +59,9 @@ static func build(vertices:PackedVector3Array,bones:PackedInt32Array,weights:Pac
 			var ridge:=bell(x,0.067+0.32*(y-1.22),0.035)*bell(y,1.323,0.098)*dorsal
 			var lower_lat:=bell(x,0.115+0.32*(y-1.17),0.041)*bell(y,1.208,0.092)*dorsal
 			var back:=Vector3(side*(0.060*lat+0.012*scap+0.007*lower_lat),0.004*scap,0.035*scap+0.020*lat+0.011*ridge)
+			var lumbar:=bell(x,0.046+0.20*(y-1.11),0.027)*bell(y,1.177,0.106)*dorsal
+			var shoulder_blade:=bell(x,0.11+0.4*(y-1.315),0.029)*bell(y,1.336,0.063)*dorsal
+			back.z+=0.012*lumbar+0.009*shoulder_blade-0.007*bell(x,0.,0.028)*bell(y,1.285,0.133)*dorsal
 			add_zone(ix,delta,0,i,back*trunk*safe*neck_fade)
 			var chest_gate:=smoothstep(1.237,1.269,y)*(1.0-smoothstep(1.407,1.455,y))*(1.0-smoothstep(-0.082,-0.033,z))
 			var pec:=bell(x,0.093,0.076)*bell(y,1.318+0.16*x,0.068)*chest_gate
@@ -78,16 +81,19 @@ static func build(vertices:PackedVector3Array,bones:PackedInt32Array,weights:Pac
 				var bi:=gate*bell(t,0.51,0.25)*smoothstep(-0.06,0.77,ant)
 				var tri:=gate*bell(t,0.47+0.075*maxf(dir.x,0.0),0.28)*(0.84*smoothstep(-0.07,0.77,-ant)+0.16*smoothstep(0.50,0.94,dir.x))
 				var bi_peak:=bell(t,0.57-0.06*dir.x,0.16)*smoothstep(0.35,0.86,ant)
-				add_zone(ix,delta,1 if side<0 else 2,i,radial*space*(0.053*bi+0.015*gate*bi_peak))
+				var brachialis:=gate*bell(t,0.69,0.16)*bell(ant,0.15,0.36)*maxf(dir.x,0.)
+				var bicipital_seam:=gate*bell(t,0.52,0.22)*bell(ant,0.39,0.20)*maxf(dir.x,0.)
+				add_zone(ix,delta,1 if side<0 else 2,i,radial*space*(0.048*bi+0.024*gate*bi_peak+0.0105*brachialis-0.0065*bicipital_seam))
+
 				var tr_lat:=bell(t,0.53,0.19)*maxf(dir.x,0.0)*smoothstep(-0.02,0.51,-ant)
-				add_zone(ix,delta,3 if side<0 else 4,i,radial*space*(0.060*tri+0.015*gate*tr_lat))
+				add_zone(ix,delta,3 if side<0 else 4,i,radial*space*(0.051*tri+0.024*gate*tr_lat+0.013*gate*bell(t,0.40,0.23)*smoothstep(0.4,0.93,-ant)-0.007*gate*bell(t,0.65,0.14)*bell(ant,-0.91,0.17)))
 				var cap:=bell(t,0.13,0.20)*(1.0-smoothstep(0.36,0.55,t))*smoothstep(-0.16,0.32,dir.x)
-				add_zone(ix,delta,7,i,radial*cap*(0.039+0.014*maxf(dir.x,0.0)+0.005*maxf(-ant,0.0)))
+				add_zone(ix,delta,7,i,radial*cap*(0.027+0.022*maxf(dir.x,0.0)+0.013*maxf(ant,0.)+0.012*maxf(-ant,0.0)-0.008*bell(ant,0.44,0.22)+0.010*bell(t,0.18,0.14)*bell(ant,0.02,0.52)))
 		if fore>0.0001:
 			var h:=arm_point(q,E,FORE_AX);var t:float=h[0];var dir:Vector3=h[1]
 			var taper:=smoothstep(0.04,0.19,t)*(1.0-smoothstep(0.63,0.88,t))
 			var ext:=bell(t,0.29,0.22)*maxf(dir.x,0.0);var flex:=bell(t,0.40,0.27)*(0.55+0.45*maxf(float(h[2]),0.0))
-			add_zone(ix,delta,5,i,dir*Vector3(side,1,1)*safe*fore*taper*(0.028*flex+0.019*ext+0.005*bell(t,0.23,0.12)*maxf(-float(h[2]),0)))
+			add_zone(ix,delta,5,i,dir*Vector3(side,1,1)*safe*fore*taper*(0.024*flex+0.022*ext+0.010*bell(t,0.25,0.16)*maxf(-float(h[2]),0)+0.006*bell(float(h[2]),0.60,0.30)*bell(t,0.42,0.19)-0.004*bell(float(h[2]),0.16,0.22)*bell(t,0.48,0.2)))
 	return [ix,delta]
 
 static func offsets(atlas:Array,key:Array,n:int)->PackedVector3Array:

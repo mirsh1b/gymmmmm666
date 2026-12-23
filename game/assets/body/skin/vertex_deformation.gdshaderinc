@@ -196,13 +196,36 @@ void vertex() {
 		float belly=muscle_owner.x*smoothstep(0.963,1.024,y)*(1.0-smoothstep(1.214,1.292,y))*(1.0-smoothstep(0.005,0.071,z));
 		float smooth_soft=0.013*max(adipose,0.0)*fat_waist;
 		float braced=0.0015+0.0030*clamp(local_tension,0.0,1.0);
-		bounded=mix(bounded,braced+smooth_soft+0.24*shape_relief,belly);
+		// Do not discard the trained rectus shape after calculating it. This
+		// is real vertex displacement in rest-space; the contour responds to
+		// the view, pose and every actual light. The gate is zero for a novice.
+		float active_core=core_sculpt_delta(rest_point,local_growth,muscle_owner.x);
+		bounded=mix(bounded,braced+smooth_soft+0.12*shape_relief+active_core*0.94,belly);
 		// Animate only rib-cage skin, not neck, arms, waistband, rig or IK.
 		float ribs = torso * smoothstep(1.10,1.22,y) * (1.0-smoothstep(1.39,1.48,y));
 		float breath_offset = 0.0;
 		if (ribs > 0.0) { breath_offset = ribs * workout_breath(TIME, workout_lower.w); }
 		float shake = workout_tremor(TIME, local_tension, y, left);
 		VERTEX+=NORMAL*(bounded+breath_offset+shake)*exposed*COLOR.a;
+	}
+	// Subcutaneous cover rounds the lower rib-to-hip silhouette as well
+	// as softening detail. The pants/skin surfaces share this displacement
+	// on *both* sides of the waistband; neither a front-only belly nor a
+	// ring at the shorts. Reference and lean athletes receive no extra mass.
+	float extra_fat=smoothstep(14.0,28.0,body_fat);
+	if (extra_fat>0.0 && y>0.61 && y<1.38) {
+		float waist_cover=region_bell(y,1.085,0.116);
+		float flank=smoothstep(0.038,0.135,x);
+		float hip_cover=region_bell(y,0.945,0.103);
+		float deep_back=smoothstep(-0.02,0.075,z);
+		float lower_trunk=clamp(trunk_weight+thigh_weight*smoothstep(0.825,0.971,y),0.0,1.0);
+		float mantle=lower_trunk*(waist_cover*(0.009+0.009*flank+0.0015*deep_back)*clamp(shape_traits.w,0.85,1.15)+0.0060*hip_cover*flank);
+		float upper_thigh=thigh_weight*region_bell(y,0.783,0.102)*0.0045;
+		VERTEX+=NORMAL*extra_fat*(mantle+upper_thigh);
+	}
+	if (veins_enabled && detail_level>=1 && COLOR.a>0. && y<1.51) {
+		vec2 vascular_flow=trained_vessels(rest_point,muscle_owner,local_growth,body_fat,trained_region);
+		VERTEX+=NORMAL*vascular_flow.x*0.0012*exposed*COLOR.a;
 	}
 	VERTEX+=facial_motion(rest_point,NORMAL)*COLOR.a;
 	float beard=beard_mask(rest_point);

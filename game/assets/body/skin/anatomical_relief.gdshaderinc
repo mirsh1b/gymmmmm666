@@ -86,7 +86,7 @@ float core_sculpt_delta(vec3 p,float growth,float ownership) {
 	float intersections=(0.42*region_bell(arch,1.063,0.013)+region_bell(arch,1.124,0.010)+0.86*region_bell(arch,1.181,0.010))*region_bell(u,0.54,0.49);
 	float center=region_bell(x,0.0,0.009);
 	float outer=region_bell(u,1.02,0.21);
-	float rectus=front*abs_strength*(0.0055*bellies-0.0032*intersections-0.0025*center-0.0012*outer);
+	float rectus=front*abs_strength*(0.0118*bellies-0.0054*intersections-0.0048*center-0.0027*outer);
 	// Slips wrap from the lower ribs down and inward. Unlike a constant-X
 	// stripe this stays on the flank as the front and back surfaces turn.
 	float side=region_bell(x,half_width+0.025,0.028)*flank;
@@ -94,8 +94,8 @@ float core_sculpt_delta(vec3 p,float growth,float ownership) {
 	float slips=0.5*region_bell(axis,1.061,0.047)+region_bell(axis,1.134,0.036)+0.82*region_bell(axis,1.197,0.024);
 	float grooves=0.42*region_bell(axis,1.088,0.013)+region_bell(axis,1.169,0.011)+0.68*region_bell(axis,1.225,0.012);
 	float lower_v=region_bell(x,0.075+0.87*(y-1.047),0.014)*region_bell(y,1.063,0.049)*front;
-	float oblique=oblique_strength*(side*(0.0025*slips-0.0014*grooves)-0.0007*lower_v);
-	return 0.44*clamp((rectus+oblique)*gate,-0.0065,0.009);
+	float oblique=oblique_strength*(side*(0.0054*slips-0.0028*grooves)-0.0021*lower_v);
+	return 0.90*clamp((rectus+oblique)*gate,-0.0095,0.014);
 }
 
 float anatomical_relief(vec3 source,float growth,float tension) {

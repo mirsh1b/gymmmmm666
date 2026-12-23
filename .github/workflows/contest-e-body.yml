@@ -1,0 +1,45 @@
+name: Contest E actual body comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: ['review/dvor-contest-e*', 'integration/dvor-contest-e*']
+permissions:
+  contents: read
+jobs:
+  native-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [public650, entrant_e]
+    defaults:
+      run:
+        working-directory: game
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp tools/contest_e_body_review.gd /tmp/contest_e_body_review.gd
+      - uses: actions/checkout@v4
+        if: matrix.version == 'public650'
+        with:
+          ref: 3c454262c5cc565018ac60beaa2eb6fb46ce9434
+      - name: Record actual native Godot photos from unmodified exposure and fixed pose
+        env:
+          DVOR_E_BODY_OUT: /tmp/proof
+        run: |
+          set -euo pipefail
+          cp /tmp/contest_e_body_review.gd tools/contest_e_body_review.gd
+          sudo apt-get update -qq && sudo apt-get install -y xvfb mesa-vulkan-drivers
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot; chmod +x /tmp/godot/Godot*
+          mkdir -p "$DVOR_E_BODY_OUT"; export DVOR_E_SHA="$(git rev-parse HEAD)"
+          /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import > /tmp/import.log 2>&1
+          timeout 700s xvfb-run -a /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 60 --script res://tools/contest_e_body_review.gd 2>&1 | tee /tmp/proof/renderer.txt
+          if grep -E 'SCRIPT ERROR:|SHADER ERROR|ERROR:' /tmp/proof/renderer.txt; then exit 1;fi
+          grep -F 'CONTEST E DEVICE forward_plus/vulkan/' /tmp/proof/renderer.txt
+          test "$(find /tmp/proof -name '*.png' -size +1k | wc -l)" -eq 9
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contest-body-${{ matrix.version }}
+          path: /tmp/proof
+          retention-days: 7

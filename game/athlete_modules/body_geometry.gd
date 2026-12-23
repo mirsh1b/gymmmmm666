@@ -217,7 +217,7 @@ func load_assets() -> bool:
 		base_vertices.append(p)
 		mid_vertices.append(Vector3(float(shape[3]),float(shape[4]),float(shape[5])) / 100000.0)
 		full_vertices.append(Vector3(float(shape[6]),float(shape[7]),float(shape[8])) / 100000.0)
-		var skin_row: Array = skin_rows[i]
+		var skin_row: Array = preload("res://athlete_modules/axillary_skin_transfer.gd").adjust(p,skin_rows[i])
 		var total: float = 0.0
 		for j in range(4):
 			bone_indices.append(int(skin_row[j]))

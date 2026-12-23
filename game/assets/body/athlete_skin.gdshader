@@ -88,6 +88,7 @@ float bottom_distance(vec3 p) {
 	return min(min(bottom_waist-p.y,p.y-hem),bottom_half_width-abs(p.x));
 }
 #include "res://assets/body/skin/workout_surface.gdshaderinc"
+#include "res://assets/body/skin/developed_vessels.gdshaderinc"
 #include "res://assets/body/skin/vertex_deformation.gdshaderinc"
 
 #include "res://assets/body/skin/surface_sampling.gdshaderinc"
@@ -235,7 +236,14 @@ void fragment() {
 			vein_core=clamp(paths.x*vascular,0.0,1.0);
 			float under=clamp(paths.y*vascular,0.0,1.0);
 			skin*=mix(vec3(1.0),vec3(0.78,0.91,0.90),under*0.65);
-			height_field+=vein_core*0.00055;
+			vec2 sculpted=trained_vessels(p,muscle_owner,local_growth,body_fat,visible_pump);
+			// A subdermal shadow, not a cyan ink line. Suppress aggressive
+			// pixel-frequency contrast as the athlete goes into the distance.
+			float resolvable=1.0-smoothstep(0.010,0.030,length(fwidth(p)));
+			sculpted*=resolvable;
+			skin*=mix(vec3(1.),vec3(0.73,0.82,0.79),0.63*sculpted.y);
+			height_field+=vein_core*0.00065+sculpted.x*0.00195;
+
 		}
 	}
 	if (detail_level>=3) {
