@@ -1,0 +1,44 @@
+name: Public 650 body photographs
+on:
+  workflow_dispatch:
+  push:
+    branches: ['review/public650-body-*', 'integration/dvor-public650-body-*']
+    paths: ['game/tools/public650_body_matrix.gd', '.github/workflows/public650-body-proof.yml']
+permissions:
+  contents: read
+jobs:
+  public-body:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      PINNED: 3c454262c5cc565018ac60beaa2eb6fb46ce9434
+      DVOR_PUBLIC_BODY_OUT: /tmp/proof
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+      - uses: actions/checkout@v4
+        with:
+          ref: 3c454262c5cc565018ac60beaa2eb6fb46ce9434
+          path: public
+      - name: Run stock release game with the isolated photograph script
+        working-directory: public
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PINNED"
+          git diff --exit-code
+          cp ../probe/game/tools/public650_body_matrix.gd game/tools/
+          sudo apt-get update -qq && sudo apt-get install -y xvfb mesa-vulkan-drivers
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot; chmod +x /tmp/godot/Godot*
+          mkdir -p "$DVOR_PUBLIC_BODY_OUT"; export DVOR_GAME_SHA="$(git rev-parse HEAD)"
+          /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path game --import > /tmp/import.log 2>&1
+          timeout 670s xvfb-run -a /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --path game --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 60 --script res://tools/public650_body_matrix.gd 2>&1 | tee /tmp/proof/renderer.txt
+          ! grep -E 'SCRIPT ERROR:|SHADER ERROR|ERROR:' /tmp/proof/renderer.txt
+          grep -F 'PUBLIC BODY forward_plus/vulkan/' /tmp/proof/renderer.txt
+          test "$(find /tmp/proof -name '*.png' -size +1k | wc -l)" -eq 13
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-public-650-body
+          path: /tmp/proof
+          retention-days: 7
