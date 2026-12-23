@@ -59,7 +59,7 @@ func _render_weight_sheets()->void:
 	for ex in ids:
 		_check(ex>=0 and ex<Balance.EXERCISE_COUNT,"invalid exercise")
 		var station:=0
-		if ex==5:station=1
+		if ex in [5,34,35,36]:station=1
 		elif ex==6:station=2
 		elif ex==22:station=9
 		elif ex==23:station=16

@@ -24,7 +24,7 @@ CONTROL_SEND_TIMEOUT = 15.0
 NPC_COUNT = 30
 STATION_CENTERS = ((0,0),(2.75,0),(-3.7,-16.2),(-5.5,0),(-9.7,0),(-3.7,-7.9),(7.5,0),(11,0),(-3.7,-12.4),(9.4,-7.5),(9.4,-11),(9.4,-14.5),(-9,6.6),(-5,8),(7.6,6.6),(11,7.5),(2.9,-15),(2.9,-9.6),(-15.8,3.5))
 STATION_TYPES = (0,5,6,0,5,6,0,5,6,22,22,22,0,5,0,5,23,24,28)
-EXERCISE_COUNT = 34
+EXERCISE_COUNT = 37
 ROLES = ("host", "guest")
 # Two authenticated game clients can field teams of up to five fighters each.
 MAX_SAVE_BYTES = 524_288
@@ -129,11 +129,12 @@ def valid_save(data: object) -> bool:
             return False
     if "mastery" in data:
         a = data["mastery"]
-        if not isinstance(a, list) or len(a) not in (10, 17, 20, 22, 23, EXERCISE_COUNT) or not all(number(v, 0, 100) for v in a):
+        if not isinstance(a, list) or len(a) not in (10, 17, 20, 22, 23, 34, EXERCISE_COUNT) or not all(number(v, 0, 100) for v in a):
             return False
-    for field, limit, width in (("progress_history", 180, 39), ("record_history", 300, 5)):
+    for field, limit, width in (("progress_history", 180, 16 + EXERCISE_COUNT), ("record_history", 300, 5)):
         history = data.get(field, [])
-        if not isinstance(history, list) or len(history) > limit or not all(isinstance(row, list) and (len(row) == width or field == "progress_history" and len(row) == width-1) and all(number(v, 0, 1e9) for v in row) for row in history):
+        allowed_widths = (38, 39, 50, width) if field == "progress_history" else (width,)
+        if not isinstance(history, list) or len(history) > limit or not all(isinstance(row, list) and len(row) in allowed_widths and all(number(v, 0, 1e9) for v in row) for row in history):
             return False
     if "physique" in data and not valid_physique(data["physique"]):
         return False
@@ -224,7 +225,7 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
             if key in p and not number(p[key], 0, 100 if key == "power_fatigue" else 48 if key.startswith("recent") else 1e9):
                 return False
         mastery = p.get("mastery")
-        if mastery is not None and (not isinstance(mastery, list) or len(mastery) not in (17, 20, 22, 23, EXERCISE_COUNT) or not all(number(v, 0, 100) for v in mastery)):
+        if mastery is not None and (not isinstance(mastery, list) or len(mastery) not in (17, 20, 22, 23, 34, EXERCISE_COUNT) or not all(number(v, 0, 100) for v in mastery)):
             return False
         relations=p.get("relations",{})
         if not isinstance(relations,dict) or not set(relations).issubset({"solo","host","guest"}):
@@ -260,7 +261,7 @@ def station_for(state: list, requested: object = None) -> int:
     if state[4] != 1:
         return -1
     ex = int(state[5])
-    kind = 0 if ex in (0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21) else ex if ex in (5,6,22,23) else 24 if 24 <= ex <= 27 else 28 if 28 <= ex <= 33 else -1
+    kind = 0 if ex in (0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21) else 5 if ex in (5,34,35,36) else ex if ex in (6,22,23) else 24 if 24 <= ex <= 27 else 28 if 28 <= ex <= 33 else -1
     if kind < 0:
         return -1
     if number(requested, 0, len(STATION_TYPES)-1) and int(requested) == requested:
@@ -313,7 +314,7 @@ def clean_public_profile(value: object) -> dict | None:
             return None
         result[key]=int(number_value) if key=="deaths" else float(number_value)
     mastery=value.get("mastery")
-    if not isinstance(mastery,list) or len(mastery) not in (17,20,22,23,EXERCISE_COUNT) or not all(number(v,0,100) for v in mastery):
+    if not isinstance(mastery,list) or len(mastery) not in (17,20,22,23,34,EXERCISE_COUNT) or not all(number(v,0,100) for v in mastery):
         return None
     result["mastery"]=[float(v) for v in mastery]
     return result

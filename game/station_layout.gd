@@ -36,7 +36,8 @@ static func nearest(p: Vector3, required_type: int = -1) -> int:
 
 static func family(ex:int) -> int:
 	if ex in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21]: return 0
-	if ex in [5,6,22,23]: return ex
+	if ex in [5,34,35,36]: return 5
+	if ex in [6,22,23]: return ex
 	if ex>=24 and ex<=27: return 24
 	if ex>=28 and ex<=33: return 28
 	return -1

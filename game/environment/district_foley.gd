@@ -39,7 +39,7 @@ static func step_mix(kind:String,speed:float,resident:bool,side:int)->Vector2:
 	return Vector2(gain,tone*(1.008 if side==0 else 0.992))
 
 static func equipment_kind(ex:int,gripping:bool,mass:float)->String:
-	if ex==5:return "bar_creak" # fixed parallel bars always carry the body
+	if ex in [5,34,35,36]:return "bar_creak" # fixed parallel bars always carry the body
 	if ex in [6,22]:return "bar_creak" if mass>=35.0 else ""
 	if ex in [28,29,30,31,32]:return "cloth" if gripping else ""
 	if not gripping or ex in [23,24,25,26,27]:return "" # loose free weights do not creak like fixed rails

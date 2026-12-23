@@ -21,7 +21,7 @@ def marks(p):
 def optional(a):
     if "resident_lesson" in a:
         d = a["resident_lesson"]
-        if not (isinstance(d, dict) and set(d) == {"role", "ex", "left", "key"} and isinstance(d["role"], str) and d["role"] in ROLES and bounded(d["ex"], 0, 33, True) and bounded(d["left"], 0, 120) and key(d["key"])):
+        if not (isinstance(d, dict) and set(d) == {"role", "ex", "left", "key"} and isinstance(d["role"], str) and d["role"] in ROLES and bounded(d["ex"], 0, 36, True) and bounded(d["left"], 0, 120) and key(d["key"])):
             return False
     if "resident_sport_v1" not in a:
         return True
@@ -38,7 +38,7 @@ def optional(a):
     for e in recent:
         if not isinstance(e, dict) or not isinstance(e.get("role"), str) or e["role"] not in ROLES or not isinstance(e.get("kind"), str) or e["kind"] not in KINDS:
             return False
-        if not key(e.get("key")) or not bounded(e.get("id"), 0, 29, True) or not bounded(e.get("exercise"), 0, 33, True) or not bounded(e.get("seq"), prev + 1, b["seq"], True):
+        if not key(e.get("key")) or not bounded(e.get("id"), 0, 29, True) or not bounded(e.get("exercise"), 0, 36, True) or not bounded(e.get("seq"), prev + 1, b["seq"], True):
             return False
         prev = e["seq"]
         fields = {"seq", "kind", "role", "key", "id", "exercise", "npc_score"}
