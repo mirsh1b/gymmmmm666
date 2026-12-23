@@ -285,5 +285,25 @@ float anatomical_relief(vec3 source,float growth,float tension) {
 	// rib, sternum edge or digit of serratus as another separate object.
 	float chest_wall=trunk*smoothstep(0.985,1.055,y)*(1.0-smoothstep(1.40,1.49,y))*(1.0-smoothstep(-0.015,0.065,z));
 	float wall_detail=mix(0.31,0.22,smoothstep(1.16,1.255,y));
-	return clamp(clamp(value*tone,-0.012,0.035)*mix(1.0,wall_detail,chest_wall)+core,-0.013,0.040);
+	float authored=clamp(clamp(value*tone,-0.012,0.035)*mix(1.0,wall_detail,chest_wall)+core,-0.013,0.040);
+	// At competition cover, stacking the old three scapular seam masks on
+	// top of a new CPU scapula saturated flat terraces. Model a single
+	// oblique, softly bounded posterior surface for both lighting and skin.
+	float mantle=rear*trunk*smoothstep(1.010,1.083,y)*(1.-smoothstep(1.419,1.493,y));
+	if(mantle>0.001) {
+		float fan_axis=0.071+0.38*(y-1.11);
+		float wide_fan=region_bell(x,fan_axis+.034,.056)*region_bell(y,1.246,.112);
+		float sweep_edge=region_bell(x,fan_axis-.014,.019)*region_bell(y,1.220,.086);
+		float scap_head=region_bell(y,1.305+.57*x,.046)*region_bell(x,.098,.064);
+		float teres_head=region_bell(y,1.265+.47*x,.032)*region_bell(x,.137,.045);
+		float blade_wrap=region_bell(y,1.288+.64*x,.025)*region_bell(x,.103,.057);
+		float middle_trap=region_bell(x,.028+.49*(y-1.306),.039)*region_bell(y,1.390,.093);
+		float long_erector=region_bell(x,.037+.12*(y-1.09),.026)*region_bell(y,1.158,.115);
+		float spine_line=region_bell(x,0.,.016)*region_bell(y,1.269,.162);
+		float raw=lat*(.012*wide_fan-.0035*sweep_edge+.0060*scap_head+.0053*teres_head-.0024*blade_wrap)
+			+trap*(.0072*middle_trap+.0060*long_erector-.0017*spine_line);
+		float skin_plane=.022*tanh(raw*(1.+.30*stage_dry)/.022)*lean;
+		authored=mix(authored,skin_plane,.93*mantle);
+	}
+	return authored;
 }
