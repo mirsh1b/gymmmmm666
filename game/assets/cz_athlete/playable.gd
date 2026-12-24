@@ -8,6 +8,10 @@ const Veins=preload("res://assets/cz_athlete/CZ_vascular_1k.png")
 const Phys=preload("res://anatomical_physique.gd")
 const Growth=preload("res://training_balance.gd")
 const NAMES=["Chest","Back","Shoulders","Abdomen","Biceps","Triceps","Forearms","Legs"]
+const VPalette=preload("res://assets/cz_athlete/volume_palette.gd")
+const Relief=preload("res://assets/cz_athlete/CZ_region_relief_1k.png")
+var palette:VPalette
+static var cached_skins:Dictionary={}
 var parts:Array[MeshInstance3D]=[]
 var morphs:Array[MeshInstance3D]=[]
 var skin_fx:ShaderMaterial
@@ -20,6 +24,14 @@ var canonical_mass:=50.
 var actual_fat:=12.
 var continuous_fat:=0.
 var board_skin_id:=-1
+var skin_quality:=2
+func select_groom(style:int,covered:bool,other:MeshInstance3D)->void:
+ var own:=style==2 and not covered
+ for n in ["CZHair","CZHairCap"]:
+  var groom:=get_node_or_null(NodePath(n)) as MeshInstance3D
+  if is_instance_valid(groom):groom.visible=own
+ if is_instance_valid(other):other.visible=style!=0 and not own and not covered and other.mesh!=null
+
 func attach_to(host:Node)->bool:
  name="CZ03Playable"
  host.add_child(self)
@@ -29,15 +41,21 @@ func attach_to(host:Node)->bool:
  for value in instance.find_children("*","MeshInstance3D",true,false):
   var source:=value as MeshInstance3D
   if not source.mesh or not source.skin:continue
-  var bound:=Skin.new()
+  var key:=source.skin.get_instance_id()
+  var bound:Skin=cached_skins.get(key)
+  var known:=is_instance_valid(bound)
+  if not known:bound=Skin.new()
+  if not is_instance_valid(palette):
+   palette=VPalette.new();add_child(palette);palette.configure(host.rig,source.skin)
   for i in source.skin.get_bind_count():
    var label:=String(source.skin.get_bind_name(i))
    if not label.begins_with("CZB"):push_error("Unexpected CZ bind "+label);instance.free();return false
    var dest:=int(label.substr(3))
-   if dest<0 or dest>=44:push_error("Missing CZ bone "+label);instance.free();return false
-   bound.add_bind(dest,source.skin.get_bind_pose(i))
+   if dest<0 or dest>=VPalette.COUNT:push_error("Missing CZ bone "+label);instance.free();return false
+   if not known:bound.add_bind(dest,source.skin.get_bind_pose(i))
+  if not known:cached_skins[key]=bound
   var live:=MeshInstance3D.new();live.name=source.name;live.mesh=source.mesh;add_child(live)
-  live.skin=bound;live.skeleton=live.get_path_to(host.rig)
+  live.skin=bound;live.skeleton=live.get_path_to(palette)
   live.custom_aabb=AABB(Vector3(-2,-1,-2),Vector3(4,5,4));parts.append(live)
   if live.get_blend_shape_count()==9:morphs.append(live)
   if live.name=="CZSkin":
@@ -50,6 +68,7 @@ func attach_to(host:Node)->bool:
     skin_fx.set_shader_parameter("norm_map",mat.normal_texture)
     skin_fx.set_shader_parameter("orm_map",mat.roughness_texture if mat.roughness_texture else mat.ao_texture)
     skin_fx.set_shader_parameter("veins",Veins)
+    skin_fx.set_shader_parameter("region_relief",Relief)
     live.set_surface_override_material(0,skin_fx)
   elif live.name=="CZBriefs":shorts=live
  instance.free()
@@ -88,7 +107,7 @@ static func regional_mass_key(kg:float,fp:float,stature:float,offsets:Array)->fl
 func appearance(p:Dictionary,g:Array,stature:float,identity:int,allow_veins:bool=true)->void:
  if not ready_for_live or g.size()!=6 or p.is_empty():return
  var fp:=float(p.get("fat",14.));var reg:=Phys.region_values(p);var mass:=Growth.body_mass(g)
- var signature:Array=[mass,fp,reg,stature,identity,p.get("tone",0),allow_veins]
+ var signature:Array=[mass,fp,reg,stature,identity,p.get("tone",0),allow_veins,skin_quality]
  if signature==last_signature:return
  last_signature=signature.duplicate(true);canonical_mass=mass;actual_fat=fp
  # This rendering function accepts true 5–26 from the authoritative appearance;
@@ -108,6 +127,8 @@ func appearance(p:Dictionary,g:Array,stature:float,identity:int,allow_veins:bool
    elif nm=="Adipose":mi.set_blend_shape_value(i,u)
  if skin_fx:
   var build:=clampf(mass_key(mass,12.,1.),0.,1.15)
+  skin_fx.set_shader_parameter("abdominal_detail",clampf(.09+.70*clampf(float(reg[3]),0.,1.4)+.20*build-.36*u,.06,.98))
   skin_fx.set_shader_parameter("local_detail",clampf(.13+.72*build-.23*u,.06,.94))
   skin_fx.set_shader_parameter("vascularity",clampf(.94*build-.25-.64*u,0.,.82) if allow_veins else 0.)
   var tint:Vector3=Phys.TONES[clampi(int(p.get("tone",2)),0,7)];skin_fx.set_shader_parameter("tone",tint)
+  skin_fx.set_shader_parameter("detail_level",skin_quality)

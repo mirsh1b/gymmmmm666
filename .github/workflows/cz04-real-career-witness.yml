@@ -1,0 +1,51 @@
+name: CharacterZone physical input and visible model comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: ['review/dvor-cz04-real-career']
+permissions: {contents: read}
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [r2, r4]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: Official native renderer
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb mesa-vulkan-drivers
+          curl -fsSL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/czengine; chmod +x /tmp/czengine/Godot*
+      - name: Three real input sessions, matched ordinary and inspection cameras
+        env:
+          CZ_VARIANT: ${{ matrix.version }}
+          CZ_CAPTURE_DIR: ${{ runner.temp }}/physical
+          CZ_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE"; sha=e338969416768a14eb00e1559193a5627b8fc72c04910dc7eb23c86d1c686170
+          if [[ "$CZ_VARIANT" = r2 ]]; then
+            export CZ_SHA=013e4bbb9f93c83cca44a2310433e7c4090ae5b7
+            root="$RUNNER_TEMP/r2"; git worktree add --detach "$root" "$CZ_SHA"
+            sha=762e3efb573d230891de945cc9f0f6b48874212476f28e15a009fe0d794f1d2b
+          fi
+          (cd "$root"; echo "$sha  game/assets/cz_athlete/cz03_live.glb" | sha256sum --check)
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME" "$CZ_CAPTURE_DIR"
+          bin=/tmp/czengine/Godot_v4.7.2-stable_linux.x86_64
+          "$bin" --headless --path "$root/game" --editor --import > "$CZ_CAPTURE_DIR/import.log" 2>&1
+          if grep -E '^SCRIPT ERROR:|^ERROR:' "$CZ_CAPTURE_DIR/import.log"; then exit 1; fi
+          timeout 1100 xvfb-run -a -s '-screen 0 1280x720x24' "$bin" --path "$root/game" --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 30 --resolution 832x560 --script "$GITHUB_WORKSPACE/reviews/cz04-live/career_review.gd" 2>&1 | tee "$CZ_CAPTURE_DIR/engine.log"
+          grep -F "REAL SOLO COMPLETE $CZ_VARIANT receipts=3 PNG=18 control=44 skin=" "$CZ_CAPTURE_DIR/engine.log"
+          test "$(find "$CZ_CAPTURE_DIR" -name '*.png' | wc -l)" = 18
+          if grep -E '^SCRIPT ERROR:|^ERROR:' "$CZ_CAPTURE_DIR/engine.log"; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cz04-real-career-${{ matrix.version }}
+          path: ${{ runner.temp }}/physical

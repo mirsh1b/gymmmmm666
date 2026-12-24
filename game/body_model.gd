@@ -75,11 +75,12 @@ func _ready() -> void:
 	muscle_flex.resize(16)
 	muscle_activation.resize(16)
 	muscle_velocity.resize(16)
-	set_physique({},[0,0,0,0,0,0])
 	cz_playable=CZLive.new()
 	if not cz_playable.attach_to(self):
 		cz_playable.queue_free();cz_playable=null
-	else:sync_cz()
+	set_physique({},[0,0,0,0,0,0])
+	if is_instance_valid(cz_playable):
+		set_hairstyle(hairstyle);sync_cz()
 
 func apply_skin_quality(detail: int, veins: bool) -> void:
 	if material_slots.is_empty():
@@ -88,6 +89,8 @@ func apply_skin_quality(detail: int, veins: bool) -> void:
 	mat.set_shader_parameter("detail_level",clampi(detail,0,3))
 	mat.set_shader_parameter("veins_enabled",veins)
 	skin_quality=clampi(detail,0,3)
+	if is_instance_valid(cz_playable) and cz_playable.ready_for_live:
+		cz_playable.skin_quality=skin_quality;sync_cz()
 	if skin_quality>0:
 		bind_skin_maps(mat)
 	if skin_quality>=2:
@@ -349,8 +352,9 @@ func set_hairstyle(value: int) -> void:
 	hairstyle = clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
 	if is_instance_valid(head_accessories):
 		head_accessories.set_hairstyle(hairstyle)
-		if int(outfit[2]) in Cosmetics.CAP_HAIR_HIDDEN:
-			head_accessories.hair.hide()
+		var covered:bool=int(outfit[2]) in Cosmetics.CAP_HAIR_HIDDEN
+		if covered:head_accessories.hair.hide()
+		if is_instance_valid(cz_playable):cz_playable.select_groom(hairstyle,covered,head_accessories.hair)
 
 func set_outfit(value: Variant) -> void:
 	outfit = Cosmetics.clean(value)
@@ -389,6 +393,9 @@ func update_growth(g: Array) -> void:
 	applied_shape_revision=shape_revision
 	update_bind_anchors(g)
 	cache_rest_frames()
+	# Authoritative anchors, dimensions, and IK matrices above remain live.
+	# Never build, refine, or allocate a second unseen athlete while CZ is active.
+	if is_instance_valid(cz_playable) and cz_playable.ready_for_live:return
 	# Exact keys: no rounding, no reduced mesh quality.
 	var key: Array = []
 	for k in range(6):
@@ -677,6 +684,8 @@ func commit_pose(job: PoseSolver) -> void:
 		rig.set_bone_pose_position(i,job.positions[i])
 		rig.set_bone_pose_rotation(i,job.rotations[i])
 		rig.set_bone_pose_scale(i,Vector3.ONE)
+	if is_instance_valid(cz_playable) and cz_playable.ready_for_live:
+		cz_playable.palette.update_from_rig(rig)
 	if is_instance_valid(head_accessories):
 		head_accessories.transform=job.head_t
 	last_target_errors=job.last_target_errors

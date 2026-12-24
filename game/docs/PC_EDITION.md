@@ -49,4 +49,4 @@ Download and extract a complete current Windows release once into a writable fol
 
 ## Автор модели спортсмена
 
-«Male base muscular anatomy» — Harshit Prajapati / CharacterZone. Источник: https://sketchfab.com/3d-models/male-base-muscular-anatomy-0954aa04666d45aab9633009318f7b66 . Модель и исходные текстуры распространяются по Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/ . Для игры изменены пропорции, мускулатура, жировые морфы, одежда, волосы, материалы и привязка вершин к 44 костям игрового скелета. Это производная работа, автор исходника не заявлял о поддержке игры.
+«Male base muscular anatomy» — Harshit Prajapati / CharacterZone. Источник: https://sketchfab.com/3d-models/male-base-muscular-anatomy-0954aa04666d45aab9633009318f7b66 . Модель и исходные текстуры распространяются по Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/ . Для игры изменены пропорции, мускулатура, жировые морфы, одежда, волосы, материалы и привязка вершин к 44 костям игрового скелета; для локтей и коленей добавлены отдельные объёмные переходы кожи. Это производная работа, автор исходника не заявлял о поддержке игры.
