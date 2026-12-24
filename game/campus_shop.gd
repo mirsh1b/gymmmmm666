@@ -136,8 +136,8 @@ static func kind(id:String)->String:
 static func brief(id:String)->String:
 	if id.begins_with("0:"):return "Джоггеры" if int(id.get_slice(":",1)) in Gear.LONG_BOTTOMS else "Шорты"
 	if id.contains(":"):return kind(id)
-	if id=="drink":return "−%d · хват и взрыв"%int(Wallet.DRINK_POINTS)
-	if id=="massage":return "−%d · усталость"%int(Wallet.RECOVERY_POINTS)
+	if id=="drink":return "Утомление −%d"%int(Wallet.DRINK_POINTS)
+	if id=="massage":return "Усталость −%d"%int(Wallet.RECOVERY_POINTS)
 	var item:Dictionary=Nutrition.ITEMS[id]
 	if item.has("kcal"):return "+%d игр. ккал"%int(item.kcal)
 	return "+%d%% · %d единиц"%[roundi((float(item.growth)-1.0)*100),int(item.units)]
@@ -198,21 +198,36 @@ func _input(event:InputEvent)->void:
 		get_viewport().set_input_as_handled()
 
 func _search_changed(_value:String)->void:
-	scroll.scroll_vertical=0;inspect_id=""
+	scroll.scroll_vertical=0;unmark()
 	if visible:refresh()
 
+func tile_skin(id:String,selected:bool)->StyleBoxFlat:
+	var pigment:=GREEN
+	if store=="sports":
+		pigment=AMBER if not id.contains(":") else [Color("#8cafa5"),Color("#98adbe"),Color("#bea98a"),Color("#9da4bd")][int(id.get_slice(":",0))]
+	var tint:=TILE.lerp(pigment,.14 if selected else .038)
+	var st:=plate(tint,pigment if selected else LINE.lerp(pigment,.15),6,density,8)
+	# Paint only inside the existing margins; the edge does not change item or buy-button geometry.
+	st.border_width_left=maxi(2,roundi((3.0 if selected else 2.0)*density))
+	if selected:st.set_border_width_all(maxi(2,roundi(2.0*density)));st.border_width_left=maxi(3,roundi(3.0*density))
+	return st
+
+func unmark()->void:
+	if product_rows.has(inspect_id) and density>0:product_rows[inspect_id].add_theme_stylebox_override("panel",tile_skin(inspect_id,false))
+	inspect_id=""
+
 func inspect(id:String)->void:
-	if product_rows.has(inspect_id) and inspect_id!=id and density>0:product_rows[inspect_id].add_theme_stylebox_override("panel",plate(TILE,LINE,6,density,7))
+	if inspect_id!=id:unmark()
 	inspect_id=id
 	if not product_rows.has(id) or not product_rows[id].visible:return
-	if density>0:product_rows[id].add_theme_stylebox_override("panel",plate(TILE,accent,6,density,7))
+	if density>0:product_rows[id].add_theme_stylebox_override("panel",tile_skin(id,true))
 	var txt:=item_title(id)+" · "+item_description(id)
 	if id.contains(":"):txt=kind(id)+" · "+card_title(id)+". "+item_description(id)
 	focus_note.text=txt
 	focus_note.visible=true
 
 func select_shelf(index:int)->void:
-	shelf=clampi(index,0,2);inspect_id=""
+	shelf=clampi(index,0,2);unmark()
 	if is_instance_valid(scroll):scroll.scroll_vertical=0
 	if visible:refresh()
 
@@ -237,12 +252,12 @@ func fit_store()->void:
 	purchase_list.columns=cols
 	shop_frame.add_theme_stylebox_override("panel",plate(BACK,LINE,10,u,10));shell.add_theme_constant_override("separation",roundi(5*u))
 	var rule:=shell.get_node("Rule") as ColorRect;rule.color=accent;rule.custom_minimum_size.y=maxf(1,2*u)
-	imprint.add_theme_color_override("font_color",accent);footer_panel.add_theme_stylebox_override("panel",plate(Color("#203031"),LINE,5,u,5))
+	wallet.add_theme_color_override("font_color",accent.lightened(.12));imprint.add_theme_color_override("font_color",accent);footer_panel.add_theme_stylebox_override("panel",plate(Color("#203031"),LINE,5,u,5))
 	var room:=w-22-20 - (cols-1)*7
 	var cell_w:=floorf(room/cols)*u
 	for id in buttons:
 		var tile:PanelContainer=product_rows[id];tile.custom_minimum_size=Vector2(cell_w,clampf(84+45*(pref-1),84,103)*u)
-		tile.add_theme_stylebox_override("panel",plate(TILE,LINE,6,u,7));var stack:VBoxContainer=tile.get_child(0)
+		tile.add_theme_stylebox_override("panel",tile_skin(id,false));var stack:VBoxContainer=tile.get_child(0)
 		stack.add_theme_constant_override("separation",roundi(4*u))
 		stack.get_child(0).add_theme_constant_override("separation",roundi(6*u))
 		icons[id].custom_minimum_size=Vector2.ONE*roundi((44.0+14.0*(pref-1.0))*u)
@@ -309,7 +324,7 @@ func refresh()->void:
 		var qty:int=game.economy.stock_count(id) if stock else 0
 		var full:bool=stock and qty>=Wallet.STOCK_LIMIT;var low:bool=game.economy.balance<price
 		var bag:Label=stocks[id]
-		bag.text="В рюкзаке: %d"%qty if stock else ""
+		bag.text="%d шт."%qty if stock else ""
 		if low and not owned and not full:bag.text="Не хватает %d ₽"%(price-game.economy.balance)
 		b.text="Купить · %d ₽"%price
 		if owned:b.text="В шкафчике"
@@ -318,7 +333,7 @@ func refresh()->void:
 		b.tooltip_text=item_title(id)+". "+item_description(id)+". "+bag.text
 		b.accessibility_name=item_title(id)+". "+brief(id)+". "+bag.text+". "+b.text
 		b.disabled=owned or full or low or claimed
-		bag.tooltip_text=bag.text
+		bag.tooltip_text=("В рюкзаке: %d шт."%qty if stock and not low and not full else bag.text)
 	no_results.visible=count==0;scroll.visible=count>0
 	counter.text="%d / %d"%[count,shown.size()]
 	navigation_style()
