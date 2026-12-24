@@ -13,10 +13,13 @@ var timing:Label
 var tabs:Array[Button]=[]
 var scroll:ScrollContainer
 var sheet:VBoxContainer
+var rules_toggle:Button
+var rules_expanded:=false
+var narrow_rules:=false
 var notice:Label
 var close_button:Button
 var tiers:Array[Dictionary]=[]
-var details:VBoxContainer
+var details:GridContainer
 var result_box:VBoxContainer
 var result_title:Label
 var result_rows:VBoxContainer
@@ -32,7 +35,7 @@ func setup(owner_game:Node,parent:Control)->void:
 	var shade:=ColorRect.new();shade.color=Color("#081117ca");shade.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(shade);shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	frame=PanelContainer.new();add_child(frame);frame.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	body=VBoxContainer.new();frame.add_child(body);body.add_theme_constant_override("separation",8)
-	Club.folio(body,"05","СОРЕВНОВАТЕЛЬНАЯ ПЛОЩАДКА")
+	body.accessibility_name="Соревнования"
 	title=caption(body,"Турниры двора",28,Club.PAPER)
 	status=caption(body,"",17,Club.WATER)
 	timing=caption(body,"",16,Club.MUTED)
@@ -42,20 +45,24 @@ func setup(owner_game:Node,parent:Control)->void:
 	scroll=ScrollContainer.new();scroll.follow_focus=true;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;body.add_child(scroll)
 	sheet=VBoxContainer.new();sheet.size_flags_horizontal=Control.SIZE_EXPAND_FILL;scroll.add_child(sheet)
-	details=VBoxContainer.new();sheet.add_child(details)
+	details=GridContainer.new();sheet.add_child(details)
 	for idx in 3:
 		var tile:=PanelContainer.new();tile.add_theme_stylebox_override("panel",Club.plate(Club.PANEL,Club.LINE,10));details.add_child(tile)
-		var stack:=VBoxContainer.new();tile.add_child(stack)
+		tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var stack:=VBoxContainer.new();tile.add_child(stack);stack.add_theme_constant_override("separation",3)
 		var line:=HBoxContainer.new();stack.add_child(line)
 		var name_label:=caption(line,"",20,Club.PAPER);name_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		var b:=action(line,"Записаться",register_tier.bind(idx));b.size_flags_horizontal=Control.SIZE_SHRINK_END;b.theme_type_variation=&"DvorPrimary"
 		var req:=caption(stack,"",16,Club.MUTED);var prize:=caption(stack,"",16,Club.TICKET)
+		prize.size_flags_vertical=Control.SIZE_EXPAND_FILL
+		var b:=action(stack,"Записаться",register_tier.bind(idx));b.theme_type_variation=&"DvorPrimary"
 		tiers.append({"root":tile,"display":name_label,"action":b,"requirement":req,"prize":prize,"id":-1})
 	result_box=VBoxContainer.new();sheet.add_child(result_box)
 	result_title=caption(result_box,"",20,Club.PAPER)
 	result_rows=VBoxContainer.new();result_box.add_child(result_rows)
 	notice=caption(body,"",16,Club.TICKET)
-	close_button=action(body,"Вернуться во двор   [E / Esc]",close)
+	var bottom:=HBoxContainer.new();body.add_child(bottom)
+	rules_toggle=action(bottom,"Правила",toggle_rules);rules_toggle.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	close_button=action(bottom,"Вернуться во двор   [E / Esc]",close)
 	resized.connect(fit);get_viewport().size_changed.connect(fit,CONNECT_DEFERRED)
 	hide();set_process(false);UI.attach(self,close_button)
 
@@ -69,19 +76,27 @@ func fit()->void:
 	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y)
 	density=clampf(.9/px,1.0,3.6)
 	var margin:=clampf(size.y*px*.024,6.0,20.0)/px
-	var w:=minf(880*density,maxf(1.0,size.x-2.0*margin));var h:=minf(715*density,maxf(1.0,size.y-2.0*margin))
+	var preference:=float(game.PCSettings.HUD_TEXT[game.hud_text_index])
+	var w:=minf((1050.0+100.0*(preference-1.0))*density,maxf(1.0,size.x-2.0*margin))
+	details.columns=3 if w*px>=640 else 1
+	var height:=468.0+250.0*(preference-1.0) if details.columns==3 else 670.0
+	narrow_rules=size.y*px<555.0
+	if narrow_rules:height=850.0
+	var h:=minf(height*density,maxf(1.0,size.y-2.0*margin))
 	frame.offset_left=-w*.5;frame.offset_right=w*.5;frame.offset_top=-h*.5;frame.offset_bottom=h*.5
-	frame.add_theme_stylebox_override("panel",Club.plate(Club.BOARD,Club.LINE,roundi(14*density),true))
-	body.add_theme_constant_override("separation",roundi(7*density));details.add_theme_constant_override("separation",roundi(6*density))
+	frame.add_theme_stylebox_override("panel",Club.plate(Club.BOARD,Club.LINE,roundi(8*density),true))
+	body.add_theme_constant_override("separation",roundi(4*density));details.add_theme_constant_override("h_separation",roundi(6*density));details.add_theme_constant_override("v_separation",roundi(4*density))
+	for info in tiers:info.root.add_theme_stylebox_override("panel",Club.plate(Club.PANEL,Club.LINE,roundi(6*density)))
 	for t in frame.find_children("*","Control",true,false):
-		if t.has_meta("board_font"):t.add_theme_font_size_override("font_size",roundi(float(t.get_meta("board_font"))*density))
+		if t.has_meta("board_font"):t.add_theme_font_size_override("font_size",roundi(float(t.get_meta("board_font"))*density*float(game.PCSettings.HUD_TEXT[game.hud_text_index])))
 		if t is Button:t.custom_minimum_size.y=42*density
+	update_rules()
 
 func open_at_counter()->bool:
 	if visible or not is_instance_valid(game) or not game.has_method("competition_status"):return false
 	var snapshot:Variant=game.competition_status()
 	if not snapshot is Dictionary or not bool(snapshot.get("entry",false)):return false
-	state={};feedback="";page=0;show();set_process(true);fit();refresh()
+	state={};feedback="";page=0;rules_expanded=false;show();set_process(true);fit();refresh()
 	scroll.scroll_vertical=0
 	if game.has_method("sync_hud_visibility"):game.sync_hud_visibility()
 	return true
@@ -166,7 +181,16 @@ func present()->void:
 						result="%d-е место"%int(standing.place);break
 			notice.text=(result if not result.is_empty() else "Нет зачтённого результата")+"   ·   "+("Приз: %d ₽"%award if award>0 else "Без денежного приза")
 		else:notice.text=str(chosen.get("notice",""))
-	notice.visible=not notice.text.is_empty()
+	update_rules()
+
+func toggle_rules()->void:
+	rules_expanded=not rules_expanded;update_rules()
+
+func update_rules()->void:
+	var optional:=narrow_rules and page==0 and feedback.is_empty() and not notice.text.is_empty()
+	rules_toggle.visible=optional
+	rules_toggle.text="Скрыть правила" if rules_expanded else "Правила"
+	notice.visible=not notice.text.is_empty() and (not optional or rules_expanded)
 func render_standings(rows:Array,units:String)->void:
 	for child in result_rows.get_children():result_rows.remove_child(child);child.queue_free()
 	if rows.is_empty():
