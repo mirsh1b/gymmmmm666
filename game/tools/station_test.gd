@@ -100,8 +100,8 @@ func _run() -> void:
 	for plate in actor.plates:
 		if plate.visible:
 			bench_count += 1
-			var mesh := plate.mesh as CylinderMesh
-			check(absf(plate.position.x) + mesh.height * 0.5 <= 1.21, "Plate fits the bar sleeve")
+			var mesh:Mesh=plate.mesh
+			check(absf(plate.position.x) + mesh.get_aabb().size.y * 0.5 <= 1.21, "Plate fits the bar sleeve")
 	check(bench_count <= 10, "300 kg bench uses at most ten physical plates")
 	for step in range(113):
 		var kg := 20.0+2.5*float(step)
@@ -112,7 +112,7 @@ func _run() -> void:
 	actor.set_bench_stack([10.0,5.0],50.0)
 	actor.show_weights(6,50.0,Vector3.ZERO,Vector3.ZERO,false)
 	check(actor.plates[0].visible and actor.plates[1].visible and not actor.plates[2].visible,"Manual stack stays intact")
-	check((actor.plates[0].mesh as CylinderMesh).top_radius>(actor.plates[1].mesh as CylinderMesh).top_radius,"Larger plates have larger radius")
+	check(actor.plates[0].mesh.get_aabb().size.x>actor.plates[1].mesh.get_aabb().size.x,"Larger plates have larger radius")
 	check(actor.plates[5].visible and actor.plates[6].visible,"Symmetric pair geometry")
 	actor.set_bench_stack([15.0],50.0)
 	actor.show_weights(6,50.0,Vector3.ZERO,Vector3.ZERO,false)

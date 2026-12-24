@@ -71,11 +71,7 @@ static func layout(nodes: Array,stack: Array) -> void:
 			node.visible=i<stack.size()
 			if node.visible:
 				var id := VALUES.find(float(stack[i]))
-				var mesh := node.mesh as CylinderMesh
-				mesh.top_radius=float(RADII[id])
-				mesh.bottom_radius=mesh.top_radius
-				mesh.height=float(WIDTHS[id])
-				var mat := node.material_override as StandardMaterial3D
-				mat.albedo_color=Color(COLORS[id])
-				node.position.x=(-1.0 if side==0 else 1.0)*(cursor+mesh.height*0.5)
-				cursor+=mesh.height+0.004
+				var width:=float(WIDTHS[id])
+				preload("res://stock_iron_mesh.gd").plate(node,float(RADII[id]),width,float(stack[i]),Color(COLORS[id]))
+				node.position.x=(-1.0 if side==0 else 1.0)*(cursor+width*0.5)
+				cursor+=width+0.004

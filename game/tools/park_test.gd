@@ -11,7 +11,11 @@ func _run() -> void:
 	var yard := Yard.new()
 	root.add_child(yard)
 	var park := yard.park
-	check(yard.rack_plates[0][0].material_override!=yard.rack_plates[0][1].material_override and yard.rack_plates[0][0].material_override!=yard.rack_plates[1][0].material_override,"Mutable weight plate materials stay independent")
+	yard.set_rack_stack(0,[5.0,2.5])
+	yard.set_rack_stack(1,[5.0])
+	var shared_mesh:Mesh=yard.rack_plates[1][0].mesh
+	yard.set_rack_stack(0,[20.0])
+	check(yard.rack_plates[1][0].mesh==shared_mesh and yard.rack_plates[1][0].get_meta("casting_kg")==5.0 and yard.rack_plates[0][0].get_meta("casting_kg")==20.0,"Updating one rack cannot alter cached surfaces or stamps on another")
 	check(park.instance_count > 500, "Park must include surrounding city and greenery")
 	var rendered:=0
 	for batch in park.render_batches:

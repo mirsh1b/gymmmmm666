@@ -1,0 +1,116 @@
+extends RefCounted
+## Render-only iron for the existing equipment. No inventory or gameplay rules.
+## Face stamps use the depth buffer and live on the solid inset, not on HUD labels.
+static var shapes:Dictionary={}
+static var typefaces:Dictionary={}
+static var finishes:Dictionary={}
+
+static func finish(color:Color,metal:float,rough:float)->StandardMaterial3D:
+	var key:=[color,metal,rough]
+	if not finishes.has(key):
+		var m:=StandardMaterial3D.new();m.albedo_color=color;m.metallic=metal;m.roughness=rough
+		finishes[key]=m
+	return finishes[key]
+
+# Revolve the cross-section with a bevel, recessed face, raised lip and open steel bore.
+static func annulus(radius:float,width:float,bore:float,color:Color)->ArrayMesh:
+	var key:=[radius,width,bore,color]
+	if shapes.has(key):return shapes[key]
+	var h:=width*.5
+	var profile:Array[Vector2]=[
+		Vector2(bore,-h),Vector2(bore,h),Vector2(bore*1.27,h),Vector2(bore*1.46,h*.76),
+		Vector2(radius*.76,h*.76),Vector2(radius*.84,h),Vector2(radius*.94,h),
+		Vector2(radius,h*.73),Vector2(radius,-h*.73),Vector2(radius*.94,-h),
+		Vector2(radius*.84,-h),Vector2(radius*.76,-h*.76),Vector2(bore*1.46,-h*.76),
+		Vector2(bore*1.27,-h),Vector2(bore,-h)]
+	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in range(profile.size()-1):
+		var a:=profile[k];var b:=profile[k+1]
+		var normal_2:=Vector2(-(b.y-a.y),b.x-a.x).normalized()
+		var tone:=Color("#b7c0c2") if k in [0,1,2,12,13] else (color.darkened(.22) if k in [7,10] else color)
+		for j in 48:
+			var theta:=float(j)*TAU/48.;var beta:=float(j+1)*TAU/48.
+			for pair in [[a,theta],[b,beta],[a,beta],[a,theta],[b,theta],[b,beta]]:
+				var c:Vector2=pair[0];var angle:float=pair[1]
+				st.set_color(tone);st.set_normal(Vector3(cos(angle)*normal_2.x,normal_2.y,sin(angle)*normal_2.x))
+				st.add_vertex(Vector3(cos(angle)*c.x,c.y,sin(angle)*c.x))
+	st.index()
+	var out:=st.commit()
+	var mat:=finish(Color.WHITE,.28,.51);mat.vertex_color_use_as_albedo=true;mat.vertex_color_is_srgb=true
+	out.surface_set_material(0,mat);shapes[key]=out
+	return out
+
+static func stamp(node:MeshInstance3D,side:int,up:Vector3,r:float,h:float,kg:float,ink:Color,at:float=.50,flat_band:Vector2=Vector2.ZERO)->void:
+	var name_key:="CastMark%d"%side
+	var mark:=node.get_node_or_null(name_key) as MeshInstance3D
+	if not mark:
+		mark=MeshInstance3D.new();mark.name=name_key;mark.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;node.add_child(mark)
+	var value:=str(roundi(kg)) if is_equal_approx(kg,roundf(kg)) else str(kg)
+	var word:="%s KG"%value
+	if not typefaces.has(word):
+		var txt:=TextMesh.new();txt.text=word;txt.font_size=42;txt.curve_step=2.0;txt.pixel_size=.001;txt.depth=.0003
+		typefaces[word]=txt
+	var glyph:TextMesh=typefaces[word]
+	mark.mesh=glyph;mark.material_override=finish(ink,.12,.48)
+	var a:=glyph.get_aabb()
+	var fit:=r*1.28/maxf(a.size.x,.001)
+	var center:=r*at
+	if flat_band.y>flat_band.x:
+		# Place the WHOLE box of real letters on the flat recessed land, not in the
+		# hub hole or beneath the raised rim. Conservatively allow for the 48 facets.
+		var low:=flat_band.x+.0006
+		var high:=flat_band.y*cos(PI/48.)-.0006
+		center=(low+high)*.5
+		var lo:=0.;var hi:=fit
+		for i in 14:
+			var mid:=(lo+hi)*.5
+			var half_w:=a.size.x*mid*.5;var half_h:=a.size.y*mid*.5
+			if center-half_h>=low and Vector2(half_w,center+half_h).length()<=high:lo=mid
+			else:hi=mid
+		fit=lo
+	var n:=Vector3.UP*float(side)
+	var axes:=Basis(up.cross(n),up,n)
+	# Keep lettering centered in each inset rather than smearing it across the hub.
+	mark.transform=Transform3D(axes.scaled_local(Vector3(fit,fit,1)),n*h+up*center-axes*(a.get_center()*Vector3(fit,fit,1)))
+
+static func plate(node:MeshInstance3D,r:float,w:float,kg:float,color:Color,pendant:bool=false)->void:
+	node.material_override=null;node.mesh=annulus(r,w,.025,color)
+	var up:=Vector3.FORWARD if pendant else Vector3.RIGHT
+	var ink:=Color("#233036") if color.get_luminance()>.55 else Color("#f3eee1")
+	for side in [-1,1]: stamp(node,side,up,r,w*.38+.00017,kg,ink,.5,Vector2(.025*1.46,r*.76))
+	node.set_meta("casting_kg",kg)
+
+# Both dimensions fit the original 2..40 kg hand clearance. No pose offsets change.
+static func bell_radius(kg:float)->float:
+	return lerpf(.043,.1005,pow(clampf((kg-2.)/38.,0.,1.),.62))
+
+static func bell_width(kg:float)->float:
+	return .046+.014*sqrt(clampf(kg,1.,60.))
+
+static func bell_head(node:MeshInstance3D,side:int,kg:float)->void:
+	if is_equal_approx(float(node.get_meta("casting_kg",-1.)),kg):return
+	var r:=bell_radius(kg);var w:=bell_width(kg);var sign_key:=-side
+	# A stepped inset and protected, chamfered shoulders; rubber is dark, steel is not.
+	var key:="bell_%s"%kg
+	if not shapes.has(key):
+		var n:=6 if kg<12. else (8 if kg<28. else 10)
+		var h:=w*.5
+		var rings:Array[Vector2]=[Vector2(0.,h*.91),Vector2(.68*r,h*.91),Vector2(.77*r,h),Vector2(.90*r,h),Vector2(r,.76*h),Vector2(r,-.76*h),Vector2(.90*r,-h),Vector2(.77*r,-h),Vector2(.68*r,-.91*h),Vector2(0.,-.91*h)]
+		var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for a in range(rings.size()-1):
+			var u:=rings[a];var v:=rings[a+1]
+			var rubber:=Color("#48575d") if kg<12. else (Color("#38454d") if kg<28. else Color("#29343b"))
+			var col:=Color("#425157") if a in [0,8] else (Color("#819297") if a in [1,7] else rubber)
+			var radial:=Vector2(-(v.y-u.y),v.x-u.x).normalized()
+			for i in n:
+				var t:=TAU*i/n;var e:=TAU*(i+1)/n
+				var norm:=Vector3(cos((t+e)/2.)*radial.x,radial.y,sin((t+e)/2.)*radial.x).normalized()
+				for edge in [[u,t],[v,e],[u,e],[u,t],[v,t],[v,e]]:
+					var rv:Vector2=edge[0];var ang:float=edge[1]
+					st.set_color(col);st.set_normal(norm);st.add_vertex(Vector3(cos(ang)*rv.x,rv.y,sin(ang)*rv.x))
+		st.index();var mesh:=st.commit();var m:=finish(Color.WHITE,.24,.63);m.vertex_color_use_as_albedo=true;m.vertex_color_is_srgb=true
+		mesh.surface_set_material(0,m);shapes[key]=mesh
+	node.mesh=shapes[key];node.material_override=null;node.scale=Vector3.ONE
+	node.position.x=side*(.081+w*.5)
+	stamp(node,sign_key,Vector3.RIGHT,r*.88,w*.455+.00017,kg,Color("#fff0cf"),0.)
+	node.set_meta("casting_kg",kg)

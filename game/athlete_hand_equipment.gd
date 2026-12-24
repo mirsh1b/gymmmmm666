@@ -1,6 +1,7 @@
 extends Node3D
 # Live props owned by one visible athlete. Sizes are physical, not larger on
 # tall players. The stationary station hides its idle implement while in use.
+const Art=preload("res://stock_iron_mesh.gd")
 const Move=preload("res://special_apparatus_motion.gd")
 const SIZES:=[1.25,2.5,5.0,10.0,15.0]
 const PIGMENT:=["#a6afb1","#454951","#dddcd5","#438a69","#d4b142"]
@@ -92,15 +93,15 @@ func draw(ex:int,pose:Dictionary,phase:float,sway:float,form:float,mass:float,s:
 					var plate:=discs[i*4+j];plate.visible=j<displayed.size()
 					if plate.visible:
 						var k:=SIZES.find(float(displayed[j]));var width:float=0.020+0.0016*float(displayed[j]);var r:float=RADII[k]
-						plate.scale=Vector3(r,width,r);plate.position=Vector3((-1 if i==0 else 1)*(x+width*0.5),0,0.010)
-						plate.material_override=mat(PIGMENT[k]);x+=width+0.003
+						Art.plate(plate,r,width,float(displayed[j]),Color(PIGMENT[k]));plate.position=Vector3((-1 if i==0 else 1)*(x+width*0.5),0,0.010)
+						x+=width+0.003
 			displayed_mass=mass
 	elif ex<=27:
-		var r:=0.041+0.0095*sqrt(clampf(mass,1,60));var w:=0.046+0.014*sqrt(clampf(mass,1,60))
+		var w:=Art.bell_width(mass)
 		for i in db.size():
 			db[i].position=h0 if i==0 else h1
 			for j in 2:
-				var piece:=heads[i*2+j];piece.scale=Vector3(r,w,r);piece.position.x=(-1 if j==0 else 1)*(0.081+w*0.5)
+				Art.bell_head(heads[i*2+j],-1 if j==0 else 1,mass)
 			db[i].rotation=Vector3(0.0,(0.32 if ex==24 else 1.18)*(-1 if i==0 else 1),0)
 		if ex==27:
 			db[0].position=(h0+h1)*0.5-Vector3.UP*(0.079+w*0.50);db[0].rotation=Vector3(0,0,PI*0.5)

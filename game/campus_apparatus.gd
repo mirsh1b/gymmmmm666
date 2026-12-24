@@ -1,5 +1,6 @@
 extends RefCounted
 # Map-side fixtures only. Dynamic grips/weights on an occupied apparatus are drawn by its athlete.
+const Art=preload("res://stock_iron_mesh.gd")
 const Plates=preload("res://plate_load.gd")
 const Layout=preload("res://station_layout.gd")
 const STEEL=Color("#415153")
@@ -53,9 +54,12 @@ func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
 			var z:float=-.69+.275*i
 			var parent:Node3D=idle if i in [2,3] else y
 			var o:Vector3=Vector3.ZERO if i in [2,3] else p
-			rod(parent,o+Vector3(-1.55,.84,z),o+Vector3(-1.15,.84,z),.026,chrome)
-			for x in [-1.53,-1.17]:
-				rod(parent,o+Vector3(x-.045,.84,z),o+Vector3(x+.045,.84,z),.088+.005*i,black,8)
+			# Six existing display positions, with marks drawn from the playable catalog.
+			var kg:=float([2,6,12,20,30,40][i]);var bell:=Node3D.new();bell.name="RackBell%d"%i
+			parent.add_child(bell);bell.position=o+Vector3(-1.35,.76+Art.bell_radius(kg),z)
+			rod(bell,Vector3(-.085,0,0),Vector3(.085,0,0),.014,chrome)
+			for side in [-1,1]:
+				var head:=MeshInstance3D.new();bell.add_child(head);head.rotation.z=PI*.5;Art.bell_head(head,side,kg)
 		y.station_label("ГАНТЕЛИ",p+Vector3(-.78,1.83,-.5))
 	elif kind==28:
 		for dir in [-1.0,1.0]:
