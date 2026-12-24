@@ -225,6 +225,7 @@ func sync_showcase_layout() -> void:
 	atlas_switch.accessibility_name=atlas_switch.text
 	showcase.visible=wide or atlas_open
 	showcase.set_suspended(showcase_suspended or not is_visible_in_tree() or not showcase.visible)
+	if is_instance_valid(showcase.footer_hint):showcase.footer_hint.visible=wide or size.y*px>=540.
 	if is_instance_valid(showcase.screen):
 		var screen_frame:=showcase.screen.get_parent() as Control
 		screen_frame.custom_minimum_size.y=(142.0 if not wide else 205.0)/px

@@ -73,6 +73,7 @@ var title_label: Label
 var detail_label: Label
 var count_label: Label
 var progress: ProgressBar
+var footer_hint: Label
 var pause_button: Button
 
 func caption(parent: Node,value: String,points: int,color: String="#eeeeee") -> Label:
@@ -153,7 +154,7 @@ func _ready() -> void:
 	action(controls,"›",step_clip.bind(1)).tooltip_text="Следующий пример"
 	pause_button=action(controls,"Пауза",toggle_pause)
 	pause_button.custom_minimum_size.x=168
-	caption(content,"Выбери номер упражнения или оставь автоматический показ.",17,"#b0c5d2")
+	footer_hint=caption(content,"Выбери номер упражнения или оставь автоматический показ.",17,"#b0c5d2")
 	select_clip(0)
 	visibility_changed.connect(sync_activity)
 	set_process(false)
