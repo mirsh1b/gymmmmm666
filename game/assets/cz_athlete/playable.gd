@@ -1,0 +1,113 @@
+extends Node3D
+## Selected CZ-03. Sole driver is the running AthleteBody's existing 44-bone rig.
+## No second armature, player, or replacement animation player is kept.
+const Model=preload("res://assets/cz_athlete/cz03_live.glb")
+const SkinFX=preload("res://assets/cz_athlete/cz_skin.gdshader")
+const Soft=preload("res://assets/cz_athlete/CZ_skin_soft_1k.png")
+const Veins=preload("res://assets/cz_athlete/CZ_vascular_1k.png")
+const Phys=preload("res://anatomical_physique.gd")
+const Growth=preload("res://training_balance.gd")
+const NAMES=["Chest","Back","Shoulders","Abdomen","Biceps","Triceps","Forearms","Legs"]
+var parts:Array[MeshInstance3D]=[]
+var morphs:Array[MeshInstance3D]=[]
+var skin_fx:ShaderMaterial
+var skin_surface:MeshInstance3D
+var shorts:MeshInstance3D
+var ready_for_live:=false
+var last_signature:Array=[]
+var region_values:Array=[]
+var canonical_mass:=50.
+var actual_fat:=12.
+var continuous_fat:=0.
+var board_skin_id:=-1
+func attach_to(host:Node)->bool:
+ name="CZ03Playable"
+ host.add_child(self)
+ var instance:Node=Model.instantiate()
+ # Asset transforms are unit in the game rest frame; glTF bind names CZBnn
+ # explicitly identify the production index even when importer reorders slots.
+ for value in instance.find_children("*","MeshInstance3D",true,false):
+  var source:=value as MeshInstance3D
+  if not source.mesh or not source.skin:continue
+  var bound:=Skin.new()
+  for i in source.skin.get_bind_count():
+   var label:=String(source.skin.get_bind_name(i))
+   if not label.begins_with("CZB"):push_error("Unexpected CZ bind "+label);instance.free();return false
+   var dest:=int(label.substr(3))
+   if dest<0 or dest>=44:push_error("Missing CZ bone "+label);instance.free();return false
+   bound.add_bind(dest,source.skin.get_bind_pose(i))
+  var live:=MeshInstance3D.new();live.name=source.name;live.mesh=source.mesh;add_child(live)
+  live.skin=bound;live.skeleton=live.get_path_to(host.rig)
+  live.custom_aabb=AABB(Vector3(-2,-1,-2),Vector3(4,5,4));parts.append(live)
+  if live.get_blend_shape_count()==9:morphs.append(live)
+  if live.name=="CZSkin":
+   skin_surface=live
+   var mat:=live.get_active_material(0) as BaseMaterial3D
+   if mat and mat.albedo_texture:
+    skin_fx=ShaderMaterial.new();skin_fx.shader=SkinFX
+    skin_fx.set_shader_parameter("skin_colour",mat.albedo_texture)
+    skin_fx.set_shader_parameter("soft_colour",Soft)
+    skin_fx.set_shader_parameter("norm_map",mat.normal_texture)
+    skin_fx.set_shader_parameter("orm_map",mat.roughness_texture if mat.roughness_texture else mat.ao_texture)
+    skin_fx.set_shader_parameter("veins",Veins)
+    live.set_surface_override_material(0,skin_fx)
+  elif live.name=="CZBriefs":shorts=live
+ instance.free()
+ ready_for_live=parts.size()==9 and morphs.size()==2 and is_instance_valid(skin_surface) and is_instance_valid(skin_fx)
+ if not ready_for_live:push_error("Incomplete CZ character: %s %s %s"%[parts.size(),morphs.size(),skin_surface]);return false
+ # Leave the actual gear and tracks on the authoritative rig, don't draw two bodies.
+ host.body.layers=0;host.body.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ for child in host.head_accessories.get_children():
+  if child!=host.cosmetic_head and child is Node3D:child.visible=false
+ return true
+# Calibrated against the final retargeted physical mesh, not the donor before rebinding.
+static func litres(w:float,u:float)->float:
+ return 43.1871299707097+u*(10.1795797526801+u*(1.9750513029058+-0.0005328371752*u))+w*(51.0859481072551+u*(6.3876646377870+-0.0690044005835*u)+w*(20.2551326947791+-0.2240223332341*u+-0.4276539559716*w))
+static func mass_key(kg:float,fp:float,stature:float)->float:
+ var u:=(fp-12.)/14.;var fraction:=fp*.01
+ var liters:=kg*(fraction/.9+(1.-fraction)/1.1)/pow(stature,3.)
+ var lo:=-.8;var hi:=1.7
+ for i in 28:
+  var mid:=(lo+hi)*.5
+  if litres(mid,u)<liters:lo=mid
+  else:hi=mid
+ return (hi+lo)*.5
+const Volume=preload("res://assets/cz_athlete/volume.gd")
+static func regional_mass_key(kg:float,fp:float,stature:float,offsets:Array)->float:
+ var u:=(fp-12.)/14.;var fraction:=fp*.01
+ var liters:=kg*(fraction/.9+(1.-fraction)/1.1)/pow(stature,3.)
+ var v0:=Volume.liters(0.,u,offsets);var vp:=Volume.liters(1.,u,offsets);var vm:=Volume.liters(-1.,u,offsets);var v2:=Volume.liters(2.,u,offsets)
+ var q2:=(vp+vm)*.5-v0;var even:=(vp-vm)*.5
+ var q3:=(v2-v0-4.*q2-2.*even)/6.;var q1:=even-q3
+ var lo:=-1.25;var hi:=2.5
+ for i in 28:
+  var m:=(hi+lo)*.5
+  if v0+m*(q1+m*(q2+m*q3))<liters:lo=m
+  else:hi=m
+ return .5*(lo+hi)
+func appearance(p:Dictionary,g:Array,stature:float,identity:int,allow_veins:bool=true)->void:
+ if not ready_for_live or g.size()!=6 or p.is_empty():return
+ var fp:=float(p.get("fat",14.));var reg:=Phys.region_values(p);var mass:=Growth.body_mass(g)
+ var signature:Array=[mass,fp,reg,stature,identity,p.get("tone",0),allow_veins]
+ if signature==last_signature:return
+ last_signature=signature.duplicate(true);canonical_mass=mass;actual_fat=fp
+ # This rendering function accepts true 5–26 from the authoritative appearance;
+ # it does not report simulated fat to UI or rewrite an older save.
+ var u:=(clampf(fp,5.,26.)-12.)/14.;continuous_fat=u
+ var mean:=0.
+ for r in reg:mean+=float(r)/8.
+ var offsets:Array=[]
+ for i in 8:offsets.append((float(reg[i])-mean)*.48)
+ var fit:=regional_mass_key(mass,clampf(fp,5.,26.),stature,offsets)
+ region_values.clear()
+ for i in 8:region_values.append(fit+float(offsets[i]))
+ for mi in morphs:
+  for i in mi.get_blend_shape_count():
+   var nm:=String(mi.mesh.get_blend_shape_name(i));var n:=NAMES.find(nm)
+   if n>=0:mi.set_blend_shape_value(i,region_values[n])
+   elif nm=="Adipose":mi.set_blend_shape_value(i,u)
+ if skin_fx:
+  var build:=clampf(mass_key(mass,12.,1.),0.,1.15)
+  skin_fx.set_shader_parameter("local_detail",clampf(.13+.72*build-.23*u,.06,.94))
+  skin_fx.set_shader_parameter("vascularity",clampf(.94*build-.25-.64*u,0.,.82) if allow_veins else 0.)
+  var tint:Vector3=Phys.TONES[clampi(int(p.get("tone",2)),0,7)];skin_fx.set_shader_parameter("tone",tint)

@@ -305,6 +305,7 @@ func show_anatomy(value: bool) -> void:
 		body_model.add_child(volume_view)
 		volume_view.setup(body_model)
 	body_model.body.visible=not value
+	if is_instance_valid(body_model.cz_playable):body_model.cz_playable.visible=not value
 	body_model.head_accessories.visible=not value
 	if is_instance_valid(volume_view):
 		volume_view.visible=value

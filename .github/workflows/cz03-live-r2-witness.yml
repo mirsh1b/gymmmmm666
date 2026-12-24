@@ -1,0 +1,48 @@
+name: CharacterZone playable native diagnostic
+on:
+  push:
+    branches: ['review/dvor-cz03-playable-r2']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install official Godot and desktop Vulkan renderer
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb mesa-vulkan-drivers ffmpeg
+          curl --fail --retry 2 -sSL -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/cz-godot
+          chmod +x /tmp/cz-godot/Godot_v4.7.2-stable_linux.x86_64
+      - name: Real solo input and explicitly scripted anatomical sweeps
+        env:
+          CZ_CAPTURE_DIR: ${{ runner.temp }}/cz-evidence
+          CZ_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          dir="$CZ_CAPTURE_DIR"; bin=/tmp/cz-godot/Godot_v4.7.2-stable_linux.x86_64
+          mkdir -p "$dir" "$RUNNER_TEMP/cz-home"
+          export HOME="$RUNNER_TEMP/cz-home"
+          echo '762e3efb573d230891de945cc9f0f6b48874212476f28e15a009fe0d794f1d2b  game/assets/cz_athlete/cz03_live.glb' | sha256sum --check
+          grep -q 'Harshit Prajapati' game/docs/PC_EDITION.md
+          "$bin" --headless --editor --path game --import > "$dir/import.log" 2>&1
+          if grep -E '^SCRIPT ERROR:|^ERROR:' "$dir/import.log"; then exit 1; fi
+          timeout 1600 xvfb-run -a -s '-screen 0 1280x720x24' "$bin" --path game --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 30 --resolution 832x560 --script "$GITHUB_WORKSPACE/reviews/cz03-live/capture.gd" 2>&1 | tee "$dir/engine.log"
+          if grep -E '^SCRIPT ERROR:|^ERROR:' "$dir/engine.log"; then exit 1; fi
+          grep -F 'FRESH CAREER actual CZ 9 parts; F/Space, ID1, reps=1' "$dir/engine.log"
+          grep -F 'CZ NATIVE REVIEW CASES 34 MOVIE 180 SAVED 260' "$dir/engine.log"
+          test "$(find "$dir/poses" -name '*.png' | wc -l)" = 68
+          test "$(find "$dir/gallery" -name '*.png' | wc -l)" = 9
+          test "$(find "$dir/career" -name '*.png' | wc -l)" = 3
+          ffmpeg -y -loglevel error -framerate 12 -i "$dir/film/%04d.jpg" -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -movflags +faststart "$dir/cz03-diagnostic.mp4"
+          ffprobe -v error -show_entries stream=codec_type,width,height,nb_frames,duration -of json "$dir/cz03-diagnostic.mp4" > "$dir/film.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cz03-live-r2-native
+          path: ${{ runner.temp }}/cz-evidence

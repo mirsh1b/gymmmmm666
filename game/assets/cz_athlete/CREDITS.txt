@@ -1,0 +1,7 @@
+CZ-03 / MALE BASE MUSCULAR ANATOMY
+Original 3D character and 1K skin/eye/PBR textures: Harshit Prajapati (embedded GLB credit, https://sketchfab.com/harshit77), distributed as CharacterZone.
+Model page: https://sketchfab.com/3d-models/male-base-muscular-anatomy-0954aa04666d45aab9633009318f7b66
+Original title: Male base muscular anatomy. License: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+User-supplied unchanged source: male_base_muscular_anatomy (1).glb, 4,152,216 bytes.
+SHA-256: ffd98cc59f128d1c162e1d63af905e4f459b6e18618a7c853b1cbe8a43cf0ce2
+Changes: 178 cm normalization and V3 anatomical proportion revision (57.47 cm clavicle-to-hip, narrowed stance, revised hand/finger lengths), regional hypertrophy with eight distinct muscle shape keys and adipose channel, fitted closed swim briefs, hair and brows, subtle 1K vascular height mask; 39-bone weighted rig, six real FK relaxed profiles, two diagnostic actions, lighting and review software. These are derivatives, not an endorsement by the original author. Original textures remain 1K. New files supplied under CC BY 4.0 as well. CZ-02 remains a separate previous model.

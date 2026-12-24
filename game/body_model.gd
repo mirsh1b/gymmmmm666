@@ -3,6 +3,11 @@ extends "res://athlete_modules/body_geometry.gd"
 ## Decoded rest geometry, morph inputs and bind-frame helpers are inherited.
 const WorkoutSurface = preload("res://athlete_modules/workout_surface.gd")
 var workout_surface := WorkoutSurface.new()
+const CZLive=preload("res://assets/cz_athlete/playable.gd")
+var cz_playable:CZLive
+func sync_cz()->void:
+	if is_instance_valid(cz_playable):cz_playable.appearance(physique,physique_growth,stature,face_identity,preferred_veins)
+
 
 func set_workout_fatigue(value: float) -> void:
 	if workout_surface.set_fatigue(value) and not material_slots.is_empty():
@@ -71,6 +76,10 @@ func _ready() -> void:
 	muscle_activation.resize(16)
 	muscle_velocity.resize(16)
 	set_physique({},[0,0,0,0,0,0])
+	cz_playable=CZLive.new()
+	if not cz_playable.attach_to(self):
+		cz_playable.queue_free();cz_playable=null
+	else:sync_cz()
 
 func apply_skin_quality(detail: int, veins: bool) -> void:
 	if material_slots.is_empty():
@@ -174,8 +183,10 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	var next:=Physique.clean(value,g,identity)
 	physique_growth=g.duplicate()
 	if next==physique:
+		sync_cz()
 		return
 	physique=next
+	sync_cz()
 	var upper:=RegionSurface.coordinates(physique.groups)
 	var legs:Array=physique.groups.slice(5,9)
 	if upper!=requested_upper_shape or legs!=requested_leg_shape:
@@ -362,6 +373,7 @@ func set_stature(value: float) -> void:
 	var next:=clampf(value,0.90,1.10)
 	if not is_equal_approx(stature,next):
 		stature=next
+		sync_cz()
 		radius_density=pow(stature,-1.5)
 		last_growth.clear()
 		refresh_shape_traits()
