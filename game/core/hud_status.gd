@@ -485,6 +485,7 @@ static func refresh_hud(g: State) -> void:
 			g.exercise_buttons[i].theme_type_variation = &"DvorSelection" if i == g.exercise else &""
 	if not g.modal_ui_open() and g.scale_active and not g.mounted and g.watch_id<0:
 		g.refresh_scale_stats()
+	preload("res://ui/field_density.gd").apply(g)
 	g.sync_hud_visibility()
 
 static func refresh_scale_stats(g: State) -> void:

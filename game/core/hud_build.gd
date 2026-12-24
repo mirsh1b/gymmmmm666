@@ -301,6 +301,8 @@ static func build_hud(g: State) -> void:
 	var bottom_dock := g.hud_dock(root, Vector4(0.5,1,0.5,1), Vector4(-468,-415,468,-20), true)
 	var bottom := g.panel(bottom_dock, Vector4.ZERO, Vector4.ZERO)
 	g.bottom_panel = bottom.get_parent() as Control
+	bottom.add_theme_constant_override("separation",3)
+	g.bottom_panel.add_theme_stylebox_override("panel",State.ClubUI.plate(Color("#18272cf7"),State.ClubUI.LINE,7,true))
 	g.respawn_text = g.label(bottom, "", 23)
 	g.status = g.label(bottom, "", 18)
 	g.status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -346,6 +348,15 @@ static func build_hud(g: State) -> void:
 	bottom.add_child(g.active_set_actions)
 	g.finish_attempt = g.hud_action(g.active_set_actions, "Завершить подход", func(): g.finish_set(); g.refresh_hud())
 	g.hud_action(g.active_set_actions, "Слезть [E]", func(): g.toggle_mount(); g.refresh_hud())
+	var help_button:=g.hud_action(g.active_set_actions,"Подсказки",func(): pass)
+	help_button.name="FieldHelp"
+	help_button.toggle_mode=true
+	help_button.focus_mode=Control.FOCUS_ALL
+	help_button.tooltip_text="Показать или скрыть полную инструкцию к упражнению"
+	help_button.accessibility_name=help_button.tooltip_text
+	help_button.toggled.connect(func(enabled:bool):
+		help_button.text="Скрыть" if enabled else "Подсказки"
+		g.refresh_hud())
 	g.active_set_actions.hide()
 	# Social controls sit beneath the nearby athlete, away from training
 	# and paid recovery. Watching still needs a way back when free_controls hides.
@@ -430,13 +441,13 @@ static func build_hud(g: State) -> void:
 	g.output_state.add_theme_color_override("font_color",State.ClubUI.WATER)
 	g.training_header.add_child(VSeparator.new())
 	var result:=g.score_column(g.training_header,1.20)
-	g.score_title(result,"ЭТОТ ПОДХОД")
+	g.score_title(result,"РЕЗУЛЬТАТ")
 	g.counter=g.label(result,"",27)
 	g.counter.add_theme_color_override("font_color",State.ClubUI.TICKET)
 	g.counter.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	g.training_header.add_child(VSeparator.new())
 	var best:=g.score_column(g.training_header,1.1)
-	g.score_title(best,"ЛИЧНЫЙ РЕКОРД")
+	g.score_title(best,"РЕКОРД")
 	g.record_name=g.label(best,"",23)
 	g.record_name.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	var notice := g.panel(g.hud_top,Vector4.ZERO,Vector4.ZERO)

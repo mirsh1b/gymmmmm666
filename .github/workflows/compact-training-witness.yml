@@ -1,0 +1,54 @@
+name: Training HUD native input A/B
+on:
+  workflow_dispatch:
+  push:
+    branches: ['review/dvor-compact-training']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install native renderer
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb mesa-vulkan-drivers
+          curl -fsSL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+      - name: Real F, Space and first clean push-up on release and candidate
+        run: |
+          set -euo pipefail
+          base=605323bf8b098e277e526ab8f7bc5f9bd4795338
+          git worktree add --detach "$RUNNER_TEMP/training-653" "$base"
+          cp game/tools/{compact_floor_entry,compact_field_accept}.gd "$RUNNER_TEMP/training-653/game/tools/"
+          bin=/tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          for variant in before after; do
+            p="$GITHUB_WORKSPACE/game"
+            if [[ "$variant" == before ]]; then p="$RUNNER_TEMP/training-653/game"; fi
+            evidence="$RUNNER_TEMP/training-compact/$variant"
+            mkdir -p "$evidence" "$RUNNER_TEMP/user-$variant"
+            export HOME="$RUNNER_TEMP/user-$variant"
+            "$bin" --headless --editor --path "$p" --import > "$evidence/import.log" 2>&1
+            if grep -E 'SCRIPT ERROR:|Parse Error:' "$evidence/import.log"; then exit 1; fi
+            timeout 180 "$bin" --headless --path "$p" --script res://tools/compact_field_accept.gd -- "--$variant" 2>&1 | tee "$evidence/field-matrix.log"
+            if grep -E '^SCRIPT ERROR:|^ERROR:' "$evidence/field-matrix.log"; then exit 1; fi
+            grep -q '^COMPACT FIELD .*0 failures' "$evidence/field-matrix.log"
+            timeout 660 xvfb-run -a -s '-screen 0 1920x1080x24' "$bin" --path "$p" --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 30 --script res://tools/compact_floor_entry.gd -- "--$variant" "--png=$evidence" 2>&1 | tee "$evidence/floor.log"
+            if grep -E '^SCRIPT ERROR:|^ERROR:' "$evidence/floor.log"; then exit 1; fi
+            grep -q '^RENDERING: forward_plus ' "$evidence/floor.log"
+            grep -Eq '^FLOOR INPUT (BEFORE|AFTER) [0-9]+ checks, 0 failures' "$evidence/floor.log"
+            for stage in floor-F-preparation floor-space-start floor-first-clean-rep; do
+              for zoom in 115 130; do test -s "$evidence/$stage-1280x720-$zoom.png"; done
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compact-training-653-before-after-native
+          path: ${{ runner.temp }}/training-compact
