@@ -11,7 +11,11 @@ var cancel: Button
 var panel: PanelContainer
 var title_label: Label
 var error_label: Label
-var scroll: ScrollContainer
+var body: VBoxContainer
+var actions: HBoxContainer
+var text_preference:=1.0
+const PC=preload("res://pc_desktop.gd")
+const Motion=preload("res://ui_motion.gd")
 var submitting:=false
 
 func _ready() -> void:
@@ -30,32 +34,33 @@ func _ready() -> void:
 	panel=PanelContainer.new()
 	center.add_child(panel)
 	panel.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.PANEL,ClubUI.WATER,24,true))
-	var body:=VBoxContainer.new()
+	body=VBoxContainer.new()
 	body.add_theme_constant_override("separation",14)
 	panel.add_child(body)
-	ClubUI.folio(body,"ID","РЕГИСТРАЦИЯ В КЛУБЕ")
+	
 	title_label=Label.new()
-	title_label.add_theme_font_size_override("font_size",29)
+	title_label.add_theme_font_size_override("font_size",24)
 	title_label.add_theme_color_override("font_color",ClubUI.PAPER)
 	title_label.text="НОВЫЙ СПОРТСМЕН"
 	body.add_child(title_label)
 	var description:=Label.new()
-	description.text="Ник будет виден в кооперативе и карточке персонажа."
-	description.add_theme_font_size_override("font_size",20)
+	description.text="Ник для карточки спортсмена и кооператива."
+	description.add_theme_font_size_override("font_size",16)
 	description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(description)
 	input=LineEdit.new()
 	input.placeholder_text="Например, Диман"
 	input.max_length=18
+	input.accessibility_name="Ник спортсмена"
 	input.custom_minimum_size.y=56
-	input.add_theme_font_size_override("font_size",23)
+	input.add_theme_font_size_override("font_size",20)
 	body.add_child(input)
 	error_label=Label.new()
 	error_label.text="От 2 до 18 символов."
-	error_label.add_theme_font_size_override("font_size",18)
+	error_label.add_theme_font_size_override("font_size",15)
 	error_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(error_label)
-	var actions:=HBoxContainer.new()
+	actions=HBoxContainer.new()
 	actions.add_theme_constant_override("separation",14)
 	body.add_child(actions)
 	cancel=Button.new()
@@ -82,17 +87,32 @@ func _ready() -> void:
 	ok.focus_next=input.get_path()
 	ok.focus_previous=cancel.get_path()
 	resized.connect(sync_size)
+	get_viewport().size_changed.connect(sync_size,CONNECT_DEFERRED)
 	hide()
 	sync_size()
 
 func sync_size() -> void:
 	if not is_instance_valid(panel):
 		return
-	panel.custom_minimum_size.x=minf(685.0,maxf(280.0,size.x-32.0))
+	# Fit the actual display, not the 1920-wide virtual canvas. Keep actions and type legible.
+	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y)
+	var unit:=1.0/px
+	var f:=unit*text_preference
+	panel.custom_minimum_size.x=minf((458.0+110.0*(text_preference-1.0))*unit,maxf(1.0,size.x-20.0*unit))
+	panel.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.PANEL,ClubUI.WATER,roundi(12*unit),true))
+	body.add_theme_constant_override("separation",roundi(6*unit))
+	actions.add_theme_constant_override("separation",roundi(8*unit))
+	Motion.scale_text(panel,f)
+	input.add_theme_font_size_override("font_size",roundi(20*f))
+	input.custom_minimum_size.y=42*unit
+	cancel.custom_minimum_size.y=38*unit
+	ok.custom_minimum_size.y=38*unit
+	panel.reset_size()
 
 func open(slot: int) -> void:
 	submitting=false
-	title_label.text="НОВЫЙ СПОРТСМЕН · %02d" % (slot+1)
+	text_preference=PC.HUD_TEXT[int(PC.load_values().hud_text)]
+	title_label.text="Новый спортсмен · %02d" % (slot+1)
 	input.clear()
 	validate("")
 	show()
@@ -105,7 +125,7 @@ func get_ok_button() -> Button:
 func validate(value: String) -> void:
 	var valid: bool=Slots.valid_nickname(value.strip_edges())
 	ok.disabled=not valid or submitting
-	error_label.text=("%d / 18 символов" % value.strip_edges().length()) if valid else "От 2 до 18 символов, без / и обратной косой черты."
+	error_label.text=("%d / 18 символов" % value.strip_edges().length()) if valid else ("От 2 до 18 символов." if value.is_empty() else "От 2 до 18 символов, без / и обратной косой черты.")
 	error_label.modulate=Color("#bfd2dc") if valid or value.is_empty() else Color("#ffaaa1")
 
 func submit() -> void:
