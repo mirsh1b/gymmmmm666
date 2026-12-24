@@ -25,6 +25,9 @@ var store: Slots = Slots.new()
 var cards: GridContainer
 var slot_scroll: ScrollContainer
 var menu_margin: MarginContainer
+var atlas_switch: Button
+var shelf_profiles:VBoxContainer
+var atlas_open:=false
 var showcase: Showcase
 var showcase_suspended:=false
 var notice: Label
@@ -50,6 +53,7 @@ class YardMark extends Control:
 		draw_circle(Vector2(0,-8),9.0,ink,true,-1.0,true)
 		draw_colored_polygon(PackedVector2Array([Vector2(-15,3),Vector2(15,3),Vector2(7,28),Vector2(0,34),Vector2(-7,28)]),ink)
 
+var menu_text_preference:=1.0
 var landing_action: Button
 var profile_count: Label
 
@@ -92,6 +96,7 @@ func action(parent: Node, title: String, callback: Callable, primary: bool = fal
 
 func _ready() -> void:
 	ClubUI.prepare_navigation()
+	menu_text_preference=preload("res://pc_desktop.gd").HUD_TEXT[int(preload("res://pc_desktop.gd").load_values().hud_text)]
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
 	add_child(bg)
@@ -102,24 +107,24 @@ func _ready() -> void:
 	add_child(menu_margin)
 	menu_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var content:=VBoxContainer.new()
-	content.add_theme_constant_override("separation",16)
+	content.add_theme_constant_override("separation",6)
 	menu_margin.add_child(content)
 	var header:=HBoxContainer.new()
-	header.add_theme_constant_override("separation",18)
+	header.add_theme_constant_override("separation",10)
 	content.add_child(header)
 	var mark:=YardMark.new()
-	mark.custom_minimum_size=Vector2(80,80)
+	mark.custom_minimum_size=Vector2(48,48)
 	mark.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	header.add_child(mark)
 	var identity:=VBoxContainer.new()
 	identity.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	identity.add_theme_constant_override("separation",0)
 	header.add_child(identity)
-	text_label(identity,"ДВОР",48,"#f6eddc")
+	text_label(identity,"ДВОР",33,"#f6eddc")
 	text_label(identity,"КЛУБ УЛИЧНОЙ ТРЕНИРОВКИ",16,"#8bdad4")
-	var tag:=text_label(header,"СПРАВОЧНАЯ  /  ВХОД",18,"#c2cecc")
-	tag.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	tag.autowrap_mode=TextServer.AUTOWRAP_OFF
+	header.accessibility_name="Главное меню"
+	atlas_switch=action(header,"Атлас движений",toggle_atlas)
+	atlas_switch.accessibility_name="Открыть шесть примеров упражнений"
 	var services:=PanelContainer.new()
 	services.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.BOARD,ClubUI.LINE,10))
 	content.add_child(services)
@@ -143,17 +148,17 @@ func _ready() -> void:
 	content.add_child(HSeparator.new())
 	var body:=HBoxContainer.new()
 	body.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation",24)
+	body.add_theme_constant_override("separation",12)
 	content.add_child(body)
-	var profiles:=VBoxContainer.new()
+	var profiles:=VBoxContainer.new();shelf_profiles=profiles
 	profiles.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	profiles.size_flags_stretch_ratio=1.4
-	profiles.add_theme_constant_override("separation",10)
+	profiles.add_theme_constant_override("separation",5)
 	body.add_child(profiles)
-	ClubUI.folio(profiles,"01","КАРТОТЕКА КЛУБА")
+	profiles.accessibility_name="Сохранённые спортсмены"
 	var section:=HBoxContainer.new()
 	profiles.add_child(section)
-	var title:=text_label(section,"Твои спортсмены",34)
+	var title:=text_label(section,"Твои спортсмены",27)
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	profile_count=text_label(section,"",19,"#ffc276")
 	profile_count.autowrap_mode=TextServer.AUTOWRAP_OFF
@@ -177,6 +182,7 @@ func _ready() -> void:
 	showcase.size_flags_stretch_ratio=1.0
 	body.add_child(showcase)
 	resized.connect(sync_showcase_layout)
+	get_viewport().size_changed.connect(sync_showcase_layout,CONNECT_DEFERRED)
 	visibility_changed.connect(sync_showcase_layout)
 	visibility_changed.connect(queue_landing_focus)
 	sync_showcase_layout.call_deferred()
@@ -199,18 +205,36 @@ func _ready() -> void:
 # Keep all four save slots usable; the decorative preview yields space when needed.
 func sync_card_columns() -> void:
 	if is_instance_valid(cards) and is_instance_valid(slot_scroll):
-		cards.columns=2 if slot_scroll.size.x>=790 else 1
+		var px:=1.0 if get_window().content_scale_mode==Window.CONTENT_SCALE_MODE_DISABLED else get_viewport().get_stretch_transform().get_scale().x
+		cards.columns=2 if slot_scroll.size.x*px>=555 else 1
 
 func sync_showcase_layout() -> void:
 	if not is_instance_valid(showcase):
 		return
-	var wide: bool=size.x>=1250.0
-	var inset:=32 if size.x>=1450 else 16
+	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y)
+	var physical_width:=size.x*px
+	var wide: bool=physical_width>=1010.0
+	UI.scale_text(menu_margin,maxf(1.,.84/px)*menu_text_preference)
+	var inset:=roundi((16. if physical_width>=1450 else 8.)/px)
 	for edge in ["left","right","top","bottom"]:
 		menu_margin.add_theme_constant_override("margin_"+edge,inset)
 	sync_card_columns()
-	showcase.visible=wide
-	showcase.set_suspended(showcase_suspended or not is_visible_in_tree() or not wide)
+	shelf_profiles.visible=wide or not atlas_open
+	atlas_switch.visible=not wide
+	atlas_switch.text="К спортсменам" if atlas_open else "Атлас движений"
+	atlas_switch.accessibility_name=atlas_switch.text
+	showcase.visible=wide or atlas_open
+	showcase.set_suspended(showcase_suspended or not is_visible_in_tree() or not showcase.visible)
+	if is_instance_valid(showcase.screen):
+		var screen_frame:=showcase.screen.get_parent() as Control
+		screen_frame.custom_minimum_size.y=(142.0 if not wide else 205.0)/px
+		for button in showcase.clip_buttons:button.custom_minimum_size=Vector2(30,26)*menu_text_preference/px
+		showcase.pause_button.custom_minimum_size=Vector2(65,26)*menu_text_preference/px
+
+func toggle_atlas()->void:
+	atlas_open=not atlas_open;sync_showcase_layout()
+	if atlas_open:showcase.clip_buttons[showcase.clip_index].grab_focus()
+	elif is_instance_valid(landing_action):landing_action.grab_focus()
 
 func suspend_showcase(value: bool) -> void:
 	showcase_suspended=value
@@ -234,6 +258,9 @@ func open_pc_settings() -> void:
 		var options:=PCPanel.new()
 		options.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		scroll.add_child(options)
+		options.changed.connect(func(values:Dictionary):
+			menu_text_preference=preload("res://pc_desktop.gd").HUD_TEXT[int(values.hud_text)]
+			sync_showcase_layout())
 	settings_dialog.popup_centered_clamped(Vector2i(790,660),0.9)
 
 func body_mass(data: Dictionary) -> float:
@@ -263,11 +290,11 @@ func refresh() -> void:
 		var card := PanelContainer.new()
 		var occupied := not data.is_empty()
 		var edge:=ClubUI.WATER if occupied else (Color("#f0a392") if present else ClubUI.LINE)
-		card.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.PANEL if occupied else ClubUI.BOARD,edge,16,true))
+		card.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.PANEL if occupied else ClubUI.BOARD,edge,8,true))
 		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		cards.add_child(card)
 		var info:=VBoxContainer.new()
-		info.add_theme_constant_override("separation",6)
+		info.add_theme_constant_override("separation",3)
 		card.add_child(info)
 		var serial:=HBoxContainer.new()
 		info.add_child(serial)
@@ -296,7 +323,7 @@ func refresh() -> void:
 			action(row, "Удалить", request_delete.bind(slot), false, true)
 		else:
 			text_label(info, "Свободный слот", 25, "#edf3f7")
-			text_label(info, "50 кг на старте  ·  Рост от 167 до 195 см", 19, "#acc2d1")
+			card.tooltip_text="Новый спортсмен. Настоящие параметры будут в его карточке."
 			var create:=action(row,"Создать",select_slot.bind(slot))
 			if first_empty==null:
 				first_empty=create
@@ -310,6 +337,7 @@ func refresh() -> void:
 	queue_landing_focus()
 	profile_count.text="Спортсменов: %d / %d" % [occupied_count,Slots.SLOT_COUNT]
 	UI.wire_feedback(self)
+	sync_showcase_layout()
 
 # Gamepad and keyboard users get a safe entry point without first clicking.
 # Never focus a destructive action or pull focus from an already open form.
