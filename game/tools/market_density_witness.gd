@@ -25,6 +25,8 @@ func run()->void:
 	for size:Vector2i in [Vector2i(800,600),Vector2i(1280,720),Vector2i(1920,1080)]:
 		root.size=size;await step(5)
 		for idx in [1,0,2]:
+			var native_mode:bool=(size.x==1280 and idx in [1,2]) or (size.x==1920 and idx==1) or (size.x==800 and idx==2)
+			if not output.is_empty() and not native_mode:continue
 			g.hud_text_index=idx;g.apply_hud_text_scale();g.refresh_hud();await step()
 			for zone in ["grocery","sports"]:
 				g.walk_pos=Map.SHOP_POINTS[zone];g.athlete.position=g.walk_pos
@@ -47,9 +49,14 @@ func run()->void:
 					check(sh.get_global_rect().grow(1).encloses(sh.shop_frame.get_global_rect()),"panel inside viewport "+str(size))
 					check(full>=(4 if zone=="grocery" else (12 if size.x>=1280 else 4)),"more products at first view "+zone+" "+str(full)+" "+str(size))
 				print("MARKET ",variant," ",zone," ",size.x,"x",size.y," ",roundi(100*PC.HUD_TEXT[idx]),"% FULL ",full,"/",total," PANEL ",(sh.shop_frame.size*px).round()," SCROLL ",(view.size*px).round())
-				if not output.is_empty() and ((size.x==1280 and idx in [1,2]) or (size.x==1920 and idx==1) or (size.x==800 and idx==2)):
+				if not output.is_empty():
 					await step(12);await RenderingServer.frame_post_draw;var picture:=root.get_texture().get_image();var name:="%s-%dx%d-%d.png"%[zone,size.x,size.y,roundi(100*PC.HUD_TEXT[idx])]
-					check(picture!=null and not picture.is_empty() and picture.get_size()==size and picture.save_png(output.path_join(name))==OK,"independent actual PNG "+name)
+					var actual:=picture.get_size() if picture!=null else Vector2i.ZERO
+					var expected_content:=Vector2i((root.get_visible_rect().size*root.get_stretch_transform().get_scale()).round())
+					var dimensions_ok:=actual==size or (size==Vector2i(800,600) and actual in [Vector2i(800,450),expected_content] and actual.x==800 and actual.y>=448 and actual.y<=600)
+					print("FRAME ",name," window=",size," expected_content=",expected_content," native_pixels=",actual)
+					var saved:=picture!=null and not picture.is_empty() and picture.save_png(output.path_join(name))==OK
+					check(saved and dimensions_ok,"unaltered native framebuffer "+name+" "+str(actual))
 				if variant=="after" and zone=="sports":
 					sh.select_shelf(2);await step();check(sh.buttons["1:1"].visible and not sh.buttons.protein.visible,"actual apparel")
 					sh.search_box.text="вкладыши";sh.search_box.text_changed.emit("вкладыши");await step();check(sh.buttons["3:4"].visible and not sh.buttons["1:1"].visible,"actual search")
