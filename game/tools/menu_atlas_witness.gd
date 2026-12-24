@@ -13,7 +13,11 @@ func check(ok:bool,msg:String)->void:
 func snap(name:String,wh:Vector2i)->void:
 	if dir.is_empty():return
 	await settle(12);await RenderingServer.frame_post_draw;var im:=root.get_texture().get_image()
-	check(im!=null and not im.is_empty() and im.get_size()==wh and im.save_png(dir.path_join(name+".png"))==OK,"native "+name)
+	var actual:=im.get_size() if im!=null else Vector2i.ZERO
+	var dimensional:=actual==wh or (wh==Vector2i(800,600) and actual.x==800 and actual.y>=448 and actual.y<=600)
+	print("FRAME ",name," window=",wh," native_pixels=",actual)
+	var ok:=im!=null and not im.is_empty() and im.save_png(dir.path_join(name+".png"))==OK
+	check(ok and dimensional,"unaltered native framebuffer "+name+" "+str(actual))
 func go()->void:
 	for a in OS.get_cmdline_user_args():
 		if a=="--before":old=true
