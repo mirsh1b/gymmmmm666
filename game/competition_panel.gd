@@ -32,7 +32,7 @@ func setup(owner_game:Node,parent:Control)->void:
 	var shade:=ColorRect.new();shade.color=Color("#081117ca");shade.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(shade);shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	frame=PanelContainer.new();add_child(frame);frame.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	body=VBoxContainer.new();frame.add_child(body);body.add_theme_constant_override("separation",8)
-	Club.folio(body,"05","СОРЕВНОВАТЕЛЬНАЯ ПЛОЩАДКА")
+	body.accessibility_name="Соревнования"
 	title=caption(body,"Турниры двора",28,Club.PAPER)
 	status=caption(body,"",17,Club.WATER)
 	timing=caption(body,"",16,Club.MUTED)
@@ -69,12 +69,12 @@ func fit()->void:
 	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y)
 	density=clampf(.9/px,1.0,3.6)
 	var margin:=clampf(size.y*px*.024,6.0,20.0)/px
-	var w:=minf(880*density,maxf(1.0,size.x-2.0*margin));var h:=minf(715*density,maxf(1.0,size.y-2.0*margin))
+	var w:=minf(795*density,maxf(1.0,size.x-2.0*margin));var h:=minf(572*density,maxf(1.0,size.y-2.0*margin))
 	frame.offset_left=-w*.5;frame.offset_right=w*.5;frame.offset_top=-h*.5;frame.offset_bottom=h*.5
-	frame.add_theme_stylebox_override("panel",Club.plate(Club.BOARD,Club.LINE,roundi(14*density),true))
-	body.add_theme_constant_override("separation",roundi(7*density));details.add_theme_constant_override("separation",roundi(6*density))
+	frame.add_theme_stylebox_override("panel",Club.plate(Club.BOARD,Club.LINE,roundi(8*density),true))
+	body.add_theme_constant_override("separation",roundi(4*density));details.add_theme_constant_override("separation",roundi(4*density))
 	for t in frame.find_children("*","Control",true,false):
-		if t.has_meta("board_font"):t.add_theme_font_size_override("font_size",roundi(float(t.get_meta("board_font"))*density))
+		if t.has_meta("board_font"):t.add_theme_font_size_override("font_size",roundi(float(t.get_meta("board_font"))*density*float(game.PCSettings.HUD_TEXT[game.hud_text_index])))
 		if t is Button:t.custom_minimum_size.y=42*density
 
 func open_at_counter()->bool:
