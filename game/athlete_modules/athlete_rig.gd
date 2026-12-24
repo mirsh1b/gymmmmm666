@@ -447,14 +447,10 @@ func layout_hanging_plates(total: float) -> void:
 		plate.visible = i < stack.size()
 		if plate.visible:
 			var k := stack[i]
-			var mesh := plate.mesh as CylinderMesh
-			mesh.top_radius = float(radii[k])
-			mesh.bottom_radius = float(radii[k])
-			mesh.height = float(widths[k])
-			var mat := plate.material_override as StandardMaterial3D
-			mat.albedo_color = colors[k]
-			plate.position.z = -(cursor + mesh.height * 0.5)
-			cursor += mesh.height + 0.004
+			var width:=float(widths[k])
+			preload("res://stock_iron_mesh.gd").plate(plate,float(radii[k]),width,float(denominations[k]),colors[k],true)
+			plate.position.z = -(cursor + width * 0.5)
+			cursor += width + 0.004
 	chain.position.z = -cursor * 0.5
 
 # Standard plate combinations per side; every 2.5 kg increment changes the stack.

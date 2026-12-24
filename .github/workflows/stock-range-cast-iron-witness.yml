@@ -1,0 +1,53 @@
+name: Stock-range cast-iron weights and stamps A/B
+on:
+  workflow_dispatch:
+  push:
+    branches: ['review/dvor-stock-range-cast-stamps']
+permissions: {contents: read}
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [before, after]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: Official Forward+ renderer
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb mesa-vulkan-drivers
+          curl -fsSL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/ironengine; chmod +x /tmp/ironengine/Godot*
+      - name: Actual yard equipment and two-sided denomination capture
+        env:
+          SIDE: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          base=e2615acf06cb7f7360b7655ec15e436c5118264a
+          root="$GITHUB_WORKSPACE"; extra=()
+          if [[ "$SIDE" = before ]]; then
+            root="$RUNNER_TEMP/stock"; git worktree add --detach "$root" "$base"
+            cp game/tools/stock_iron_witness.gd "$root/game/tools/"
+            extra=(--baseline)
+          fi
+          export HOME="$RUNNER_TEMP/home"; dir="$RUNNER_TEMP/pictures"; mkdir -p "$HOME" "$dir"
+          bin=/tmp/ironengine/Godot_v4.7.2-stable_linux.x86_64
+          "$bin" --headless --path "$root/game" --editor --import > "$dir/import.log" 2>&1
+          if grep -E '^SCRIPT ERROR:|^ERROR:' "$dir/import.log"; then exit 1; fi
+          if [[ "$SIDE" = after ]]; then
+            "$bin" --headless --path "$root/game" --script res://tools/stock_iron_face_accept.gd > "$dir/physical-face-depth.log" 2>&1
+            grep -F 'CASES 44 buried 0 bore crossed 0; rack supported heads 12 flying 0 penetrations 0' "$dir/physical-face-depth.log"
+          fi
+          timeout 1100 xvfb-run -a -s '-screen 0 1280x720x24' "$bin" --path "$root/game" --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 30 --resolution 1280x720 --script res://tools/stock_iron_witness.gd -- "${extra[@]}" "--out=$dir" 2>&1 | tee "$dir/engine.log"
+          grep -E 'STOCK_IRON_WITNESS baseline=(true|false) checks=[0-9]+ failures=0' "$dir/engine.log"
+          for shot in bell_2_context bell_2_end bell_40_context bell_40_end belt_25_context belt_25_end rack_125_end rack_2500_end rack_5000_end rack_50_context; do test -s "$dir/$shot.png"; done
+          if grep -E '^SCRIPT ERROR:|^ERROR:' "$dir/engine.log"; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-range-iron-${{ matrix.version }}
+          path: ${{ runner.temp }}/pictures
