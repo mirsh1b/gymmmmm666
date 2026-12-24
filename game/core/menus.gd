@@ -253,6 +253,8 @@ static func apply_hud_text_scale(g: State) -> void:
 		if is_instance_valid(item):
 			State.UI.scale_text(item,factor)
 	g.fit_character_menu()
+	if is_instance_valid(g.pause_panel) and g.pause_panel.visible:preload("res://ui/modal_density.gd").pause(g)
+	if is_instance_valid(g.visual_settings) and g.visual_settings.visible:preload("res://ui/modal_density.gd").settings(g)
 
 	# Key cues are read during movement, unlike a passive wallet/history.
 	# Retain the player's 100/115/130% preference, but make the nominal
@@ -323,12 +325,12 @@ static func build_pause_menu(g: State, root: Control) -> void:
 	center.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var content:=g.panel(center,Vector4.ZERO,Vector4.ZERO)
 	(content.get_parent() as Control).custom_minimum_size.x=580
-	content.add_theme_constant_override("separation",14)
-	State.ClubUI.folio(content,"ESC","УПРАВЛЕНИЕ СЕАНСОМ")
-	g.label(content,"Меню двора",34)
+	content.name="PauseContent"
+	content.add_theme_constant_override("separation",5)
+	g.label(content,"Пауза",26)
 	content.add_child(HSeparator.new())
 	g.pause_actions=VBoxContainer.new()
-	g.pause_actions.add_theme_constant_override("separation",10)
+	g.pause_actions.add_theme_constant_override("separation",4)
 	content.add_child(g.pause_actions)
 	g.pause_resume=g.hud_action(g.pause_actions,"Продолжить игру   [Esc]",g.close_pause_menu,true)
 	g.hud_action(g.pause_actions,"Настройки",g.open_pause_settings)
@@ -391,8 +393,9 @@ static func open_pause_menu(g: State) -> void:
 	g.pause_journal_button.disabled=not g.journal_available()
 	g.pause_profile_button.disabled=g.pause_journal_button.disabled
 	g.pause_bag_button.disabled=g.pause_journal_button.disabled
-	g.pause_notice.text="Esc / B — назад. На снаряде Select открывает кнопки. В сети время идёт."
+	g.pause_notice.text="Esc / B — назад. Select — кнопки снаряда."+(" В сети время идёт." if is_instance_valid(g.online_connection) else "")
 	g.pause_panel.show()
+	preload("res://ui/modal_density.gd").pause(g)
 	g.sync_hud_visibility()
 
 static func close_pause_menu(g: State) -> void:
@@ -489,8 +492,8 @@ static func build_visual_settings(g: State, root: Control) -> void:
 	(g.visual_settings as ColorRect).color = Color(0.01,0.03,0.04,0.69)
 	g.visual_settings.mouse_filter = Control.MOUSE_FILTER_STOP
 	var content := g.panel(g.visual_settings,Vector4(0.19,0.07,0.81,0.93),Vector4.ZERO)
-	content.add_theme_constant_override("separation",17)
-	State.ClubUI.folio(content,"F3","ПАРАМЕТРЫ СЕАНСА")
+	content.name="SettingsContent"
+	content.add_theme_constant_override("separation",5)
 	g.label(content,"Настройки",31)
 	var pages := TabContainer.new()
 	pages.name="SettingsPages"
@@ -648,6 +651,7 @@ static func toggle_visual_settings(g: State) -> void:
 	if not g.mounted and g.death_time<=0.0 and g.slip_time<=0.0:
 		g.athlete.walk(0.0,0.0,g.growth)
 	g.visual_settings.show()
+	preload("res://ui/modal_density.gd").settings(g)
 	if is_instance_valid(g.pc_panel):
 		g.pc_panel.refresh()
 
