@@ -58,3 +58,5 @@
 Правила проекта — [корневой AGENTS.md](../AGENTS.md). Основная платформа: Windows, Godot 4.7.2+, Forward+. Для запуска с исходниками из корня — `START_GAME.cmd` или `godot --path game`; регрессии с изолированной копией игры и отдельным `user://` — `Проверить игру.bat`. См. `tools/project_audit.py` для изолированного прогона и `.github/workflows/` в корне для CI. Успешный headless-прогон не заменяет нативный скриншот или замер производительности.
 
 - WASD и левый стик относительно камеры → `locomotion_steering.gd`, `core/movement.gd` → `tools/camera_walk_field_test.gd` (новая одиночная карьера, физический ввод, направление движения и разворот).
+
+- **High/Ultra district appearance**: `environment/botanical_crown.gd` controls broadleaf/needle geometry; `workout_park.gd` changes the visual mesh of existing tree batches without changing their transforms. `yard_scenery.gdshader` shades the recessed windows. Tests: `tools/district_finish_geometry.gd`, `tools/park_material_light_test.gd`, native `tools/district_finish_capture.gd`.

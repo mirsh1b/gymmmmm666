@@ -420,6 +420,10 @@ func apply_lighting() -> void:
 	# A slight clear-weather dawn haze; do not fight a weather override.
 	if mode==0: environment.fog_density+=.0018*float(elevation.mist)
 	if mode>=3: environment.fog_density=float(profile[8])
+	# High noon: leave aerial perspective between blocks, not across the whole sky.
+	var clear_high_sun:=smoothstep(.43,.88,float(elevation.elevation)) if mode==0 and native_advanced and quality>=2 else 0.
+	environment.fog_sky_affect=lerpf(1.,.14,clear_high_sun)
+	environment.fog_density*=lerpf(1.,.42,clear_high_sun)
 	environment.ambient_light_color = ambient
 	if native_advanced and effects_quality>=1:
 		# Retain a readable body silhouette at night. Sky radiance provides

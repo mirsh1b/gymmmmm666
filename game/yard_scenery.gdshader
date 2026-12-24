@@ -2,6 +2,9 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 uniform int kind = 0; // 0 generic, 1 foliage, 2 bark, 3 facade, 4 glass, 5 ground, 6 wood
 uniform float detail = 1.0;
+uniform bool district_finish = false;
+varying flat vec3 pane_right;
+varying flat vec3 pane_front;
 uniform float wetness = -1.0; // A negative value retains the legacy instantaneous weather rendering.
 uniform float weather = 0.0;
 uniform float night = 0.0;
@@ -22,6 +25,7 @@ float noise2(vec2 p) {
 }
 void vertex() {
 	local_pos=VERTEX;
+	pane_right=normalize(MODEL_MATRIX[0].xyz);pane_front=normalize(MODEL_MATRIX[2].xyz);
 	mesh_size_world=vec3(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[1].xyz),length(MODEL_MATRIX[2].xyz));
 	instance_center=(MODEL_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz;
 	if (kind==1 && detail>0.0) {
@@ -55,6 +59,11 @@ void fragment() {
 		}
 		base*=0.72+0.30*crown+0.23*leaves;
 		base=mix(base,base*vec3(1.12,1.06,0.78),crown*0.28);
+		if (district_finish){
+			// New sprays carry a neutral shade on the inner/downturned leaves.
+			// Cooler wood-side shade and a modest warm rim, not mint green fill.
+			base*=mix(vec3(.71,.78,.70),vec3(.93,.94,.75),crown);
+		}
 		rough=mix(.87,.96,leaves);
 		if(wet>.001){base*=mix(1.,.86,wet);rough=mix(rough,.52,wet);}
 		if (abs(weather-2.)<.5) {
@@ -92,6 +101,24 @@ void fragment() {
 		base=mix(base,vec3(0.48,0.62,0.72),gradient*0.22);
 		rough=mix(.19,.29,smoothstep(.57,.87,noise2(instance_center.xz*1.7+world_pos.y*.21)));
 		spec=0.55;
+		if (district_finish) {
+			// Peek past the frame at a second plane 35 cm inside. Curtains
+			// stay fixed to the room, not pasted over the dielectric surface.
+			vec3 e=normalize(INV_VIEW_MATRIX[3].xyz-world_pos);
+			float face=max(abs(dot(e,pane_front)),.26);
+			vec2 room=local_pos.xy-.35*vec2(dot(e,pane_right),e.y)/(face*max(mesh_size_world.xy,vec2(.1)));
+			float which=hash21(instance_center.xz+instance_center.y*vec2(2.42,5.86));
+			float side=which>.5?1.:-1.;
+			float aa=max(fwidth(room.x),.008);
+			float curtain=smoothstep(.22-aa,.22+aa,room.x*side)*step(.40,which);
+			float folds=.8+.20*cos(27.*room.x);
+			float eave=smoothstep(.43,.58,max(abs(room.x),abs(room.y)));
+			float fresnel=.04+.96*pow(1.-min(face,1.),5.);
+			vec3 interior=mix(base*vec3(.40,.44,.47),vec3(.24,.215,.165)*folds,curtain);
+			interior*=1.-.29*eave;
+			base=mix(interior,base*vec3(.86,.95,1.10),.19+.57*fresnel);
+			rough=mix(.105,.18,which);spec=.53;
+		}
 		// In full daylight the window emission is exactly zero.
 		if (night>0.0) {
 			float lit=step(0.48,hash21(instance_center.xz+instance_center.y*vec2(13.9,7.3)));

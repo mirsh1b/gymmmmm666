@@ -35,6 +35,9 @@ var resource_pool:=preload("res://environment/scenery_resources.gd").new()
 const SolidOccluders=preload("res://environment/solid_occluders.gd")
 var current_quality := 2
 var current_weather := 0
+# Render substitution only; keep every position, instance, collider and RNG draw.
+var crown_draws:Array=[]
+var botanical_on:=false
 
 func _ready() -> void:
 	rng.seed = 192703
@@ -424,6 +427,7 @@ func flush_batches() -> void:
 			var node:=MultiMeshInstance3D.new()
 			node.name="Park_%s_%d_%d"%[str(key).replace(":","_"),chunk.x,chunk.y]
 			node.multimesh=mm
+			if parts[0] in ["leaf","evergreen"]:crown_draws.append([node,str(parts[0]),layer])
 			if parts[0]=="campus_glass" or (layer!=0 and not (layer==1 and parts[0]=="leaf")):
 				node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(node)
@@ -438,9 +442,12 @@ func set_quality(value: int) -> void:
 func set_visuals(value: int,mode: int) -> void:
 	current_quality=value
 	current_weather=mode
+	var detailed:=value>=2 and DisplayServer.get_name()!="headless" and not OS.has_feature("web") and RenderingServer.get_current_rendering_method()=="forward_plus"
+	set_botanical_meshes(detailed)
 	for node in detail_nodes:
 		node.visible = value>0
 	for mat in scenery_materials:
+		if mat.shader==preload("res://yard_scenery.gdshader"):mat.set_shader_parameter("district_finish",detailed)
 		mat.set_shader_parameter("detail",0.0 if value==0 else (0.45 if value==1 else 1.0))
 		mat.set_shader_parameter("weather",float(mode))
 
@@ -451,3 +458,13 @@ func set_night(value: float) -> void:
 	current_night=next
 	for mat in scenery_materials:
 		mat.set_shader_parameter("night",next)
+
+func set_botanical_meshes(enabled:bool)->void:
+	if botanical_on==enabled:return
+	botanical_on=enabled
+	for draw in crown_draws:
+		var caster:MultiMeshInstance3D=draw[0]
+		caster.multimesh.mesh=resource_pool.mesh_for(draw[1],draw[2],enabled)
+		# At street scale foliage must cast a broken shadow on the pavement.
+		# Do not make thousands of distant window/balcony batches cast shadows.
+		if draw[2]==2:caster.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

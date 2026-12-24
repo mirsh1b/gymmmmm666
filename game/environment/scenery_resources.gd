@@ -7,9 +7,10 @@ const KINDS={"leaf":1,"evergreen":1,"cylinder":2,"street_bough":2,"facade":3,"gl
 var materials:Dictionary={}
 var meshes:Dictionary={}
 
-func mesh_for(shape:String,layer:int)->PrimitiveMesh:
+func mesh_for(shape:String,layer:int,botanical:bool=false)->PrimitiveMesh:
 	var kind: int=-1 if shape=="campus_glass" else int(KINDS.get(shape,0))
 	var topology: String=("crown_far" if layer==2 else "crown_near") if shape=="leaf" else (shape if shape in ["evergreen","cylinder","street_bough","ridged_roof"] else "box")
+	if botanical and kind==1:topology="botanical_"+topology
 	var key: String="%s:%d"%[topology,kind]
 	if meshes.has(key):return meshes[key]
 	if not materials.has(kind):
@@ -19,6 +20,10 @@ func mesh_for(shape:String,layer:int)->PrimitiveMesh:
 		materials[kind]=mat
 	var mesh:PrimitiveMesh
 	match topology:
+		"botanical_crown_far","botanical_crown_near","botanical_evergreen":
+			var spray:=preload("res://environment/botanical_crown.gd").new()
+			spray.conifer=shape=="evergreen";spray.distant=layer==2
+			mesh=spray
 		"evergreen":
 			var cone:=CylinderMesh.new()
 			cone.top_radius=.025;cone.bottom_radius=.50;cone.height=1.0;cone.radial_segments=9;cone.rings=1
