@@ -78,11 +78,10 @@ static func build_character_menu(g: State, root: Control) -> void:
 	g.character_panel=shade
 	var shell:=g.panel(shade,Vector4(.5,.5,.5,.5),Vector4.ZERO)
 	g.card_shell=shell.get_parent() as PanelContainer
-	shell.add_theme_constant_override("separation",14)
+	shell.add_theme_constant_override("separation",7)
 	var top:=HBoxContainer.new()
 	shell.add_child(top)
-	State.ClubUI.folio(shell,"ID","КАРТА СПОРТСМЕНА")
-	shell.move_child(shell.get_child(-1),0)
+	shell.accessibility_name="Карта спортсмена"
 	g.character_summary=g.label(top,"",27)
 	g.character_summary.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var close:=g.button(top,"Закрыть [Esc]",g.close_character_menu)
@@ -103,7 +102,7 @@ static func build_character_menu(g: State, root: Control) -> void:
 	var stats_card:=stats.get_parent() as PanelContainer
 	stats_card.custom_minimum_size.x=554
 	stats_card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	stats.add_theme_constant_override("separation",12)
+	stats.add_theme_constant_override("separation",5)
 	g.character_section(stats,"ТЕЛОСЛОЖЕНИЕ")
 	for name_value in ["Рост","Масса тела","Сила хвата","Выносливость хвата","Взрывная сила"]:
 		if g.character_stats.size()==2:
@@ -136,7 +135,7 @@ static func build_character_menu(g: State, root: Control) -> void:
 	growth_card.custom_minimum_size.x=638
 	growth_card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	growth_card.size_flags_stretch_ratio=1.3
-	growth_list.add_theme_constant_override("separation",10)
+	growth_list.add_theme_constant_override("separation",5)
 	g.character_section(growth_list,"МЫШЕЧНОЕ РАЗВИТИЕ")
 	for muscle_name in State.Physique.REGION_NAMES:
 		var line:=HBoxContainer.new()
@@ -170,23 +169,23 @@ static func fit_character_menu(g: State) -> void:
 	var px:=maxf(.25,g.get_viewport().get_stretch_transform().get_scale().y)
 	var f:=clampf(.92/px,1.0,3.8)
 	var margin:=clampf(g.character_panel.size.y*px*.027,7,20)/px
-	var w:=minf(1250*f,g.character_panel.size.x-margin*2.0)
-	var h:=minf(741*f,g.character_panel.size.y-margin*2.0)
+	var w:=minf(1180*f,g.character_panel.size.x-margin*2.0)
+	var h:=minf(570*f,g.character_panel.size.y-margin*2.0)
 	g.card_shell.offset_left=-w*.5;g.card_shell.offset_right=w*.5;g.card_shell.offset_top=-h*.5;g.card_shell.offset_bottom=h*.5
 	var pref:=float(State.PCSettings.HUD_TEXT[g.hud_text_index])
 	State.UI.scale_text(g.card_shell,f*pref)
-	var compact:=w*px<990*minf(1.2,pref)
+	var compact:=w*px<950*minf(1.10,pref)
 	g.card_buttons.visible=compact
 	for i in 2:
 		var c:PanelContainer=g.profile_sheets[i]
 		c.visible=not compact or i==g.profile_tab
-		c.custom_minimum_size.x=minf((w-85*f) if compact else (550*f if i==0 else 490*f),w-32*f)
+		c.custom_minimum_size.x=minf((w-85*f) if compact else (535*f if i==0 else 465*f),w-32*f)
 		(g.card_buttons.get_child(i) as Button).theme_type_variation=&"DvorPrimary" if i==g.profile_tab else &""
 	for cap in g.character_values:
 		cap.autowrap_mode=TextServer.AUTOWRAP_OFF
 	for i in g.card_buttons.get_child_count():g.card_buttons.get_child(i).custom_minimum_size.y=41*f
 	g.card_columns.add_theme_constant_override("h_separation",roundi(10*f))
-	g.card_shell.add_theme_stylebox_override("panel",State.ClubUI.plate(State.ClubUI.BOARD,State.ClubUI.LINE,roundi(14*f),true))
+	g.card_shell.add_theme_stylebox_override("panel",State.ClubUI.plate(State.ClubUI.BOARD,State.ClubUI.LINE,roundi(9*f),true))
 	var close:=g.character_summary.get_parent().get_child(-1) as Button
 	close.custom_minimum_size=Vector2(145,40)*f
 
