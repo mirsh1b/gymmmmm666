@@ -72,7 +72,7 @@ func setup(owner_game: Node, parent: Control) -> void:
 	shell=game.panel(self,Vector4(.5,.5,.5,.5),Vector4.ZERO)
 	shop_frame=shell.get_parent() as PanelContainer
 	shell.add_theme_constant_override("separation",10)
-	Club.folio(shell,"04","МАГАЗИНЫ РАЙОНА")
+	shell.accessibility_name="Прилавок"
 	var header:=HBoxContainer.new();shell.add_child(header)
 	heading=game.label(header,"",29);heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	wallet=game.label(header,"",18);wallet.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -120,18 +120,20 @@ func fit_store()->void:
 	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y)
 	var f:=clampf(.90/px,1.0,3.6)
 	var margin:=clampf(size.y*px*.026,6,20)/px
-	var w:=minf(880*f,size.x-margin*2.0)
-	var h:=minf((630.0 if store=="sports" else 425.0)*f,size.y-margin*2.0)
+	var w:=minf(800*f,size.x-margin*2.0)
+	var h:=minf((520.0 if store=="sports" else 397.0)*f,size.y-margin*2.0)
 	shop_frame.offset_left=-w*.5;shop_frame.offset_right=w*.5;shop_frame.offset_top=-h*.5;shop_frame.offset_bottom=h*.5
-	if is_equal_approx(density,f):return
+	var pref:=float(game.PCSettings.HUD_TEXT[game.hud_text_index])
+	if is_equal_approx(density,f) and is_equal_approx(float(get_meta("shop_text",0.0)),pref):return
+	set_meta("shop_text",pref)
 	density=f
-	Motion.scale_text(shop_frame,f)
-	shop_frame.add_theme_stylebox_override("panel",Club.plate(Club.BOARD,Club.LINE,roundi(16*f),true))
-	shell.add_theme_constant_override("separation",roundi(9*f))
-	purchase_list.add_theme_constant_override("separation",roundi(7*f))
+	Motion.scale_text(shop_frame,f*float(game.PCSettings.HUD_TEXT[game.hud_text_index]))
+	shop_frame.add_theme_stylebox_override("panel",Club.plate(Club.BOARD,Club.LINE,roundi(9*f),true))
+	shell.add_theme_constant_override("separation",roundi(5*f))
+	purchase_list.add_theme_constant_override("separation",roundi(4*f))
 	for id in buttons:
 		buttons[id].custom_minimum_size=Vector2(152,42)*f
-		product_rows[id].add_theme_stylebox_override("panel",Club.plate(Club.PANEL,Club.LINE,roundi(10*f)))
+		product_rows[id].add_theme_stylebox_override("panel",Club.plate(Club.PANEL,Club.LINE,roundi(6*f)))
 	shelf_filter.custom_minimum_size.y=42*f
 	close_button.custom_minimum_size.y=44*f
 
