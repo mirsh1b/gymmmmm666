@@ -296,7 +296,7 @@ func refresh() -> void:
 			action(row, "Удалить", request_delete.bind(slot), false, true)
 		else:
 			text_label(info, "Свободный слот", 25, "#edf3f7")
-			text_label(info, "50 кг на старте  ·  Рост от 167 до 195 см", 19, "#acc2d1")
+			text_label(info, "50 кг на старте  ·  Рост от 167 до 195 см" if desktop_online or OS.has_feature("web") else "50 кг на старте  ·  Рост 167 см", 19, "#acc2d1")
 			var create:=action(row,"Создать",select_slot.bind(slot))
 			if first_empty==null:
 				first_empty=create
