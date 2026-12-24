@@ -301,6 +301,7 @@ static func refresh_bag(g: State) -> void:
 		g.bag_summary.text=State.CampusShop.energy_text(g.nutrition_status())
 		if count==0:g.bag_summary.text+="   ·   Рюкзак пуст"
 		elif usable==0:g.bag_summary.text+="   ·   Сейчас нечего применить"
+	preload("res://ui/bag_density.gd").apply(g)
 
 static func refresh_hud(g: State) -> void:
 	g.wardrobe_panel.visible=g.wardrobe_open
