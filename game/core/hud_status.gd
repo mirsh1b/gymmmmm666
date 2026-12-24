@@ -252,6 +252,7 @@ static func open_journal(g: State, page: int) -> void:
 		"power_fatigue":g.power_fatigue,
 		"mastery":g.mastery.duplicate(),
 	}
+	g.record_book.readable(float(State.PCSettings.HUD_TEXT[g.hud_text_index]))
 	g.record_book.open_book(g.records,g.record_details,g.yard_competitors(),g.progress_history,g.record_history,profile,page)
 	if is_instance_valid(g.online_connection) and g.online_connection.ready_online:
 		g.online_connection.send({"type":"record_board"})

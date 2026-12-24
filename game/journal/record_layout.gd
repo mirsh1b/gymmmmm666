@@ -49,6 +49,11 @@ var jump_to_page:OptionButton
 var overview_columns:BoxContainer
 var helper_line:Label
 var readable_scale:=1.0
+var text_preference:=1.0
+func readable(factor:float)->void:
+	if is_equal_approx(factor,text_preference):return
+	text_preference=factor;readable_scale=-1.0
+	resize_shell()
 var physical_width:=1280.0
 var page_title: Label
 var summary: Label
@@ -196,7 +201,7 @@ func build_layout(on_page: Callable, on_category: Callable, on_search: Callable,
 	var top:=HBoxContainer.new()
 	content.add_child(top)
 	var heading:=stack(top,2)
-	ClubUI.folio(heading,"02","ЛИЧНОЕ ДЕЛО")
+	heading.accessibility_name="Дневник спортсмена"
 	var book_title:=text_label(heading,"Дневник спортсмена",32)
 	book_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	book_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -278,7 +283,7 @@ func fit_metrics(n:Control)->void:
 	var f:=readable_scale
 	if n is Label or n is BaseButton or n is LineEdit:
 		if not n.has_meta("journal_font"):n.set_meta("journal_font",n.get_theme_font_size("font_size"))
-		n.add_theme_font_size_override("font_size",roundi(int(n.get_meta("journal_font"))*f))
+		n.add_theme_font_size_override("font_size",roundi(int(n.get_meta("journal_font"))*f*text_preference))
 	if not n.has_meta("journal_min"):n.set_meta("journal_min",n.custom_minimum_size)
 	n.custom_minimum_size=(Vector2(n.get_meta("journal_min"))*f).round()
 	if n is BoxContainer:
@@ -295,8 +300,8 @@ func resize_shell() -> void:
 	var changed:=not is_equal_approx(readable_scale,new_scale)
 	readable_scale=new_scale
 	var gap:=clampf(minf(size.x,size.y)*px*.02,6.0,24.0)/px
-	var w:=minf(1500.0*new_scale,maxf(1.0,size.x-2.0*gap))
-	var h:=minf(980.0*new_scale,maxf(1.0,size.y-2.0*gap))
+	var w:=minf(1240.0*new_scale,maxf(1.0,size.x-2.0*gap))
+	var h:=minf(725.0*new_scale,maxf(1.0,size.y-2.0*gap))
 	physical_width=w*px
 	if is_instance_valid(index_rail):
 		var wide:=physical_width>=1080
@@ -310,7 +315,7 @@ func resize_shell() -> void:
 		if jump_to_page.selected!=page:jump_to_page.select(page)
 		open_spread.vertical=not wide
 		index_rail.vertical=wide
-		index_rail.custom_minimum_size.x=168*new_scale if wide else 0
+		index_rail.custom_minimum_size.x=145*new_scale if wide else 0
 		for tab in tabs:
 			tab.alignment=HORIZONTAL_ALIGNMENT_LEFT if wide else HORIZONTAL_ALIGNMENT_CENTER
 			tab.size_flags_horizontal=Control.SIZE_FILL if wide else Control.SIZE_EXPAND_FILL
