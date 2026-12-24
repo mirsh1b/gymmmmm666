@@ -252,6 +252,7 @@ static func apply_hud_text_scale(g: State) -> void:
 	for item in [g.left_panel,g.right_panel,g.readiness_panel,g.bottom_panel,g.hud_tools,g.contact_panel,g.duel_panel,g.record_popup,g.invitation_panel,g.npc_info]:
 		if is_instance_valid(item):
 			State.UI.scale_text(item,factor)
+			if item==g.npc_info:g.npc_info.readable(factor)
 	g.fit_character_menu()
 
 	# Key cues are read during movement, unlike a passive wallet/history.

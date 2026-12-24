@@ -4,6 +4,8 @@ const Dialogue = preload("res://npc_dialogue.gd")
 const Train = preload("res://npc_training.gd")
 const Physique=preload("res://anatomical_physique.gd")
 const Origins = preload("res://npc_origins.gd")
+var legible_factor:=1.0
+var preference:=1.0
 var heading: Label
 var body_weight: Label
 var detail_scroll: ScrollContainer
@@ -43,7 +45,7 @@ func _ready() -> void:
 	box.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation",4)
 	add_child(box)
-	Club.folio(box,"ID","СПОРТСМЕН РЯДОМ")
+	accessibility_name="Спортсмен рядом"
 	var name_row:=HBoxContainer.new()
 	name_row.add_theme_constant_override("separation",10)
 	box.add_child(name_row)
@@ -110,6 +112,16 @@ func _ready() -> void:
 	else:get_viewport().size_changed.connect(fit_height,CONNECT_DEFERRED)
 	hide()
 
+func readable(user_scale:float)->void:
+	if not is_inside_tree() or not is_instance_valid(detail_scroll):return
+	preference=user_scale
+	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y)
+	legible_factor=maxf(1.,.84/px)*user_scale
+	preload("res://ui_motion.gd").scale_text(self,legible_factor)
+	detail_button.custom_minimum_size.y=30./px
+	add_theme_stylebox_override("panel",Club.plate(Color("#18272cf7"),Club.LINE,roundi(5./px),true))
+	fit_height.call_deferred()
+
 func show_detail_kind(index:int)->void:
 	muscle_details.visible=index==0
 	condition_details.visible=index!=0
@@ -134,7 +146,9 @@ func fit_height()->void:
 	for cell in region_labels:
 		var width:=ceilf(cell.get_theme_font("font").get_string_size("100.0%",HORIZONTAL_ALIGNMENT_LEFT,-1,cell.get_theme_font_size("font_size")).x)+6.
 		if not is_equal_approx(cell.custom_minimum_size.x,width):cell.custom_minimum_size.x=width
-	size.x=maxf(120.,minf(392.,surface.size.x-position.x-12.))
+	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y)
+	var physical_width:=minf(296.+50.*(preference-1.),surface.size.x*px*.34)
+	size.x=maxf(120.,minf(physical_width/px,surface.size.x-position.x-12.))
 	if detail_scroll.visible:
 		var ceiling:=surface.size.y-12.
 		var left:=position.x;var right:=position.x+size.x
