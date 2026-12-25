@@ -12,7 +12,8 @@ const HudStatus = preload("res://core/hud_status.gd")
 const Menus = preload("res://core/menus.gd")
 const Wardrobe = preload("res://core/wardrobe.gd")
 
-var load_workbench:=preload("res://ui/station_workbench.gd").new()
+const EquipmentWorkbench=preload("res://ui/station_workbench.gd")
+var load_workbench:EquipmentWorkbench
 
 func competition_scope() -> String: return Residents.competition_scope(self)
 func competition_status() -> Dictionary: return Residents.competition_status(self)
@@ -50,6 +51,7 @@ func _ready() -> void:
 	courtyard_audio.nature = yard.wildlife
 	add_child(courtyard_audio)
 	build_hud()
+	load_workbench=EquipmentWorkbench.new()
 	load_workbench.setup(self,character_panel.get_parent())
 	npc_crowd = NPCCrowd.new()
 	add_child(npc_crowd)

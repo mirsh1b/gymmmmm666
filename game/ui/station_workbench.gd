@@ -102,7 +102,8 @@ func refresh()->void:
 	down.disabled=game.minus.disabled or blocked();up.disabled=game.plus.disabled or blocked()
 func fit()->void:
 	if not visible or not is_inside_tree():return
-	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y);var pref:=float(PC.HUD_TEXT[game.hud_text_index]);var extent:=Vector2(minf(610.,size.x*px-18.),minf(367.,size.y*px-14.))/px
+	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y);var pref:=float(PC.HUD_TEXT[game.hud_text_index]);var content_h:float=(272. if weight_kind in ["bench","ez"] else (175. if weight_kind=="body" else 203.)) * pref
+	var extent:=Vector2(minf(610.,size.x*px-18.),minf(content_h,size.y*px-14.))/px
 	panel.offset_left=-extent.x/2;panel.offset_right=extent.x/2;panel.offset_top=-extent.y/2;panel.offset_bottom=extent.y/2
 	panel.add_theme_stylebox_override("panel",Club.plate(Club.BOARD,Club.LINE,roundi(11./px),true));column.add_theme_constant_override("separation",roundi(7./px))
 	for item in fonts:item.add_theme_font_size_override("font_size",roundi(float(fonts[item])*pref/px))

@@ -43,6 +43,11 @@ func pick(ex:int):
 	g.refresh_hud()
 func go():
 	configure_capture()
+	# Startup may reject a name or save before the session ever enters the tree.
+	# Constructing and freeing that candidate must not strand unattached UI controls.
+	var career_type=load("res://game.gd");var orphan_count:=Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+	for i in 5:var unopened=career_type.new();unopened.free()
+	ck(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)==orphan_count,"five unentered careers leave zero new orphans")
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS;root.content_scale_aspect=Window.CONTENT_SCALE_ASPECT_KEEP;root.content_scale_size=Vector2i(1920,1080);root.content_scale_factor=.85;root.size=Vector2i(1280,720)
 	g=Game.new();var d:="user://workbench-"+str(Time.get_ticks_usec());g.save_store=Slots.new(d,d+"/legacy.json");g.slot_index=1;root.add_child(g);await frames();g.set_process(false);g.set_physics_process(false);g.npc_crowd.set_process(false);var w=g.load_workbench
 	for f in [0,-1,5,6,22,23,24,28]:
