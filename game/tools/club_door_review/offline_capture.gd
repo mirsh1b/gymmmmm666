@@ -74,10 +74,28 @@ func run_witness()->void:
 	# Decorations on hosted machines can otherwise cap a 720p client at 718px.
 	win.borderless=true;win.unresizable=false
 	win.min_size=Vector2i.ZERO;win.max_size=Vector2i.ZERO
-	win.position=Vector2i.ZERO;win.size=asked
-	for _i in 60:
+	win.position=Vector2i.ZERO
+	var screen:=DisplayServer.screen_get_size(win.current_screen)
+	if screen==asked:
+		win.mode=Window.MODE_EXCLUSIVE_FULLSCREEN
+	else:
+		var outer_request:=asked
+		for attempt in 5:
+			win.size=outer_request
+			for _i in 5:
+				await get_tree().process_frame
+				await RenderingServer.frame_post_draw
+			var residual:=asked-win.size
+			print("CLUB_PROBE_WINDOW ",attempt," set=",outer_request," actual=",win.size," remaining=",residual)
+			if residual==Vector2i.ZERO:break
+			# Window chrome on this runner consumed two vertical pixels in
+			# every non-fullscreen case. Correct from observed geometry only.
+			# Refuse an unavailable physical mode rather than stretching pixels.
+			if absi(residual.x)>32 or absi(residual.y)>32:break
+			outer_request+=residual
+	for _i in 4:
 		await get_tree().process_frame
-		if win.size==asked:break
+		await RenderingServer.frame_post_draw
 	if app.scene_file_path!="res://main.tscn" or app.menu!=null or not can_install.call():stop("Wrong entry or gate ownership before decision");return
 	var panel:=app.get_node_or_null("ClubDoor")
 	if candidate!=(panel!=null) or (panel!=null and not panel.is_visible_in_tree()):stop("Wrong candidate presentation");return
