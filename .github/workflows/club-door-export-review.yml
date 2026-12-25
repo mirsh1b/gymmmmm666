@@ -1,0 +1,60 @@
+name: Club doorway — independent Windows cold/native witness
+on:
+  workflow_dispatch:
+  push:
+    branches: ['review/dvor-club-door-658', 'review/dvor-club-entrance-current']
+permissions:
+  contents: read
+jobs:
+  fresh:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [baseline, candidate]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: baseline
+          ref: dbda3d201cb9c9910a43e3b33f42487eb78f4a81
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch official, pinned export tools into the runner only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip install 'pillow==11.3.0'
+          if ($LASTEXITCODE) {throw 'Pillow unavailable'}
+          $base='https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable'
+          $z="$env:RUNNER_TEMP/engine.zip"
+          curl.exe -fsSL --retry 2 "$base/Godot_v4.7.2-stable_win64.exe.zip" -o $z
+          if ($LASTEXITCODE) {throw 'Godot download failed'}
+          Expand-Archive $z "$env:RUNNER_TEMP/engine"
+          $editor=(Get-ChildItem "$env:RUNNER_TEMP/engine" -Filter '*_console.exe' -Recurse | Select-Object -First 1).FullName
+          if (!$editor) {throw 'Windows console editor absent'}
+          "GODOT_EXE=$editor" >> $env:GITHUB_ENV
+          $t="$env:RUNNER_TEMP/templates.zip"
+          curl.exe -fsSL --retry 2 "$base/Godot_v4.7.2-stable_export_templates.tpz" -o $t
+          if ($LASTEXITCODE) {throw 'Template download failed'}
+          python -c "import zipfile,os,pathlib; f=zipfile.ZipFile(r'$t'); p=pathlib.Path(os.environ['APPDATA'])/'Godot/export_templates/4.7.2.stable'; p.mkdir(parents=True,exist_ok=True); (p/'windows_release_x86_64.exe').write_bytes(f.read('templates/windows_release_x86_64.exe'))"
+          if ($LASTEXITCODE) {throw 'Missing Windows x64 release template'}
+      - name: Export and capture disposable native executable
+        shell: pwsh
+        env:
+          CLUB_REVIEW_SIDE: ${{ matrix.side }}
+        run: |
+          & ./harness/game/tools/club_door_review/run_windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-club-door-${{ matrix.side }}
+          path: ${{ runner.temp }}/club-artifacts/
+          if-no-files-found: error

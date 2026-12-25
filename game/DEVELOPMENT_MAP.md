@@ -58,3 +58,5 @@
 Правила проекта — [корневой AGENTS.md](../AGENTS.md). Основная платформа: Windows, Godot 4.7.2+, Forward+. Для запуска с исходниками из корня — `START_GAME.cmd` или `godot --path game`; регрессии с изолированной копией игры и отдельным `user://` — `Проверить игру.bat`. См. `tools/project_audit.py` для изолированного прогона и `.github/workflows/` в корне для CI. Успешный headless-прогон не заменяет нативный скриншот или замер производительности.
 
 - WASD и левый стик относительно камеры → `locomotion_steering.gd`, `core/movement.gd` → `tools/camera_walk_field_test.gd` (новая одиночная карьера, физический ввод, направление движения и разворот).
+
+- **Оформление до главного меню**: ранний знак в `project.godot`, первый контрол в `main.tscn`, чистая отрисовка `ui/entrance/club_door.gd`; `startup.gd` только подключает её к уже существующему Windows updater. Проверка целостности осталась в `tools/desktop_update_test.gd`.
