@@ -12,6 +12,8 @@ const HudStatus = preload("res://core/hud_status.gd")
 const Menus = preload("res://core/menus.gd")
 const Wardrobe = preload("res://core/wardrobe.gd")
 
+var status_board:=preload("res://ui/athlete_dashboard.gd").new()
+
 func competition_scope() -> String: return Residents.competition_scope(self)
 func competition_status() -> Dictionary: return Residents.competition_status(self)
 func register_competition(tier:int) -> bool: return Residents.register_competition(self, tier)
@@ -48,6 +50,7 @@ func _ready() -> void:
 	courtyard_audio.nature = yard.wildlife
 	add_child(courtyard_audio)
 	build_hud()
+	status_board.setup(self,character_panel.get_parent())
 	npc_crowd = NPCCrowd.new()
 	add_child(npc_crowd)
 	npc_crowd.setup(self)
@@ -478,6 +481,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if not session_ready or returning_to_menu:
 		return
+	if status_board.handle(event):
+		get_viewport().set_input_as_handled();return
 	if (event is InputEventMouseButton or event is InputEventKey) and not field_pad_controls.is_empty():leave_field_controls()
 	if event is InputEventJoypadButton and event.pressed:
 		if event.button_index==JOY_BUTTON_BACK and not modal_ui_open():

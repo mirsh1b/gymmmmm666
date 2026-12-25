@@ -399,6 +399,7 @@ static func build_hud(g: State) -> void:
 	g.bag_button.focus_mode=Control.FOCUS_ALL
 	g.hud_action(navigation, "Дневник [J]", g.toggle_record_book)
 	g.hud_action(navigation, "Персонаж", g.open_character_menu)
+	g.hud_action(navigation, "Показатели [Tab]", func(): g.get("status_board").reveal())
 	g.hud_action(navigation, "Меню [Esc]", g.open_pause_menu)
 	g.build_wardrobe(root)
 	if is_instance_valid(g.online_connection):
