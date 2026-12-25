@@ -348,7 +348,9 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	elif exercise in Balance.FLOOR_STATICS:
 		# Start with planted palms; transition from a supported crouch/pike
 		# into a real locked-arm balance. The shoulders stay within IK reach.
-		hand = Vector3(0,0.052,0)
+		var frame:=global_transform if is_inside_tree() else transform
+		var top:float=preload("res://athlete_modules/visual_mat_support.gd").top_at(frame.origin)
+		hand = Vector3(0,.030+maxf(0.,top-frame.origin.y)/stature_scale,0)
 		hand_width = 0.25
 		var reach: float = 0.526
 		var width: float = 0.192
@@ -360,7 +362,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 			palm = anatomical_model.bone_length(4)
 		var q: float = smoothstep(0.0,1.0,p)
 		var quality: float = clampf(form,0.0,1.0)
-		var wrist: Vector3 = hand-Vector3(0,-0.26,-0.97).normalized()*palm*0.52
+		var wrist: Vector3 = hand-Vector3(0,.04,-1.).normalized()*palm*0.52
 		var shoulder_z: float = lerpf(-0.07,-0.19,q)
 		var angle: float = lerpf(-0.36,0.0,q)-(1.0-quality)*0.28*q
 		if exercise==16:

@@ -167,7 +167,9 @@ func hand_axis(exercise: int,grip: int,back: Vector3,s: Vector3,h: Vector3) -> V
 		return Vector3(0,0.65 if h.y>1.60 else -0.65,-0.76).normalized()
 	if exercise in [0,3,4,9,10,11,12,13,21]:
 		return Vector3(0,0.86,0.51 if exercise==0 and grip==2 else -0.51).normalized()
-	if exercise in [1,14,15,16]:
+	if exercise in [14,15,16]:
+		return Vector3(0,.04,-1.).normalized()
+	if exercise==1:
 		return Vector3(0,-0.26,-0.97).normalized()
 	if exercise == 5:
 		return Vector3(0,-0.60,-0.80).normalized()
@@ -227,6 +229,17 @@ func curl_fingers(side: int,hand_t: Transform3D,exercise: int,contact: float,rel
 	var relaxed_factor: float=smoothstep(0.30,0.50,relaxed) if relaxed_running else 0.0
 	for digit in range(5):
 		var chain: Transform3D = hand_t
+		if digit==0 and exercise in [14,15,16] and contact>0.:
+			# The resting thumb is opposed to the palm. Abduct it onto the
+			# support plane before loading the hand, keeping its base anchored.
+			var base_id:=14+side*15
+			var from:Vector3=(hand_t.basis*(rest_b[base_id+2]-rest_a[base_id])).normalized()
+			var across:=Vector3(from.x,0,from.z)
+			if across.length_squared()>.00001:
+				var spread:=Vector3(across.normalized().x,.07,across.normalized().z).normalized()
+				var turn:=Basis(Quaternion.IDENTITY.slerp(Quaternion(from,spread),smoothstep(.15,.95,contact)))
+				var pivot_world:Vector3=hand_t*rest_a[base_id]
+				chain=Transform3D(turn,pivot_world-turn*pivot_world)*hand_t
 		var digit_factor: float=1.0
 		if digit==0:
 			digit_factor=0.47

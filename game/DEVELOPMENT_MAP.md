@@ -62,3 +62,6 @@
 ### Visual exits from interrupted holds (review only)
 - Per-athlete presentation: `athlete_modules/static_release.gd`; measured inverse-distance curves: `athlete_modules/static_release_timing.gd`. Only active on a decreasing mount blend with the same held apparatus. Does not change a set, a save, network replication, the dismount timer, or world collisions.
 - Regression: `tools/static_exit_continuity_review.gd -- --candidate-guards` and `-- --all-input`. Four native Windows diagnostic clips: `tools/static_exit_review/frames.gd`. Test stats in input fixtures represent an elite test athlete, not an earned career. Native clips use the currently shipped character, not CharacterZone.
+
+### Isolated static contact review
+The training pad's rendered top is above the actor-origin plane. Sole tests against y=0 alone cannot accept a floor hold; the review samples the actual five emitted mat/trim meshes against both skinned shoes. Static hand support, including the abducted thumb, is unrelated to grip scoring, movement/collision and network authority. The separate chosen-model surface sweep is CPU skinning evidence, not visual acceptance.

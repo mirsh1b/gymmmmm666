@@ -302,6 +302,24 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			# return. An almost-straight authored pole cannot flip it in one tick.
 			previous_knee_bend=previous_bend_directions[2+i]
 		var leg: PackedVector3Array = solve_limb(thigh,ankle,knee_pole,bone_length(offset+3),bone_length(offset+4),previous_knee_bend,dt)
+		# A planted foot must not swivel when a thick calf's knee pole moves
+		# to the side for clearance. Keep the original sagittal toe intent.
+		var authored_toe:Vector3=(leg[1]-leg[0]).normalized()
+		if exercise in [14,15]:
+			# Preserve both real bone lengths and ankle target. Slide the knee
+			# around its reachable bend circle only if the mat occludes the calf.
+			var support:Vector2=gait.get("floor_surface_y",Vector2.ZERO)
+			var floor_knee:=support[i]+.145
+			var axis:Vector3=(leg[1]-thigh).normalized()
+			var center:=thigh+axis*axis.dot(leg[0]-thigh)
+			var radius:float=leg[0].distance_to(center)
+			var up_proj:=Vector3.UP-axis*axis.y
+			if leg[0].y<floor_knee and radius>.0001 and up_proj.length_squared()>.0001:
+				var vertical:=up_proj.normalized();var normal:=axis.cross(vertical)
+				var lift:=clampf((floor_knee-center.y)/(radius*vertical.y),-1.,1.)
+				var old_side:float=normal.dot(leg[0]-center)
+				var turn:=signf(old_side) if absf(old_side)>.00001 else side
+				leg[0]=center+radius*(vertical*lift+normal*turn*sqrt(maxf(0.,1.-lift*lift)))
 		# Horizontal thighs and shins need a lateral frame; the old back
 		# reference becomes parallel to the limb and can flip its roll.
 		# Preserve the bench-specific turning mount and planted shoe frame.
@@ -327,13 +345,14 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			toe_direction = neutral.lerp((-up*0.06-back*0.055).normalized(),contact).normalized()
 		elif exercise in [3,4,10,11,12,13,14,15,16,20,21]:
 			# Point toes along the extended leg, not down from the torso.
-			var shin_direction: Vector3 = (leg[1]-leg[0]).normalized()
+			var shin_direction: Vector3 = authored_toe
 			toe_direction = neutral.lerp((shin_direction-back*0.12).normalized(),contact).normalized()
 		# A foot returning to a mat unpoints from the ankle before the long
 		# toe box reaches the floor. Keep the overhead leg line and palms
 		# unchanged; no floor snap or whole-body translation.
 		if exercise in [14,15,16]:
-			var daylight:=smoothstep(.150,.370,leg[1].y)
+			var surface:Vector2=gait.get("floor_surface_y",Vector2.ZERO)
+			var daylight:=smoothstep(.150,.370,leg[1].y-surface[i])
 			toe_direction=neutral.slerp(toe_direction,daylight)
 		if toe_direction.length_squared()<0.0001:
 			toe_direction = neutral

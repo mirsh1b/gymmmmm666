@@ -3,7 +3,7 @@ from pathlib import Path
 from PIL import Image,ImageStat
 import sys
 root=Path(sys.argv[1])
-dirs=sorted(p for p in root.iterdir() if p.is_dir());assert len(dirs)==4
+dirs=sorted(p for p in root.iterdir() if p.is_dir());assert len(dirs)==6
 for d in dirs:
     paths=sorted(d.glob('*.png'));assert len(paths)==23
     frames=[Image.open(p).convert('RGB') for p in paths]

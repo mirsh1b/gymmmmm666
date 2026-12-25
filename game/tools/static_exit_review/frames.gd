@@ -24,7 +24,7 @@ func record(g:Node,cam:Camera3D,ex:int,cm:int,phase:float)->void:
 	var dt:=1./30.
 	key(KEY_E,false);key(KEY_SPACE,false)
 	g.height_cm=cm;g.athlete.set_height_cm(cm)
-	var floor_hold:=ex==16
+	var floor_hold:=ex in [14,15,16]
 	var sid:=-1 if floor_hold else 0
 	var station:=Stations.FLOOR_POINTS[0] if floor_hold else Stations.center(sid)
 	g.walk_pos=station;g.athlete.position=station
@@ -68,9 +68,9 @@ func run()->void:
 		if c is CanvasLayer:c.hide()
 	root.mode=Window.MODE_WINDOWED;root.borderless=true;root.unresizable=false;root.size=Vector2i(850,500)
 	var cam:=Camera3D.new();g.add_child(cam);cam.projection=Camera3D.PROJECTION_ORTHOGONAL;cam.size=3.35
-	for case in [[16,167,.39],[16,195,1.],[3,178,1.],[12,195,.39]]:
+	for case in [[16,167,.39],[16,195,1.],[14,178,.39],[15,195,1.],[3,178,1.],[12,195,.39]]:
 		await record(g,cam,case[0],case[1],case[2])
 		if not failure.is_empty():push_error(failure);quit(2);return
-	if clip_count!=4 or images!=92:push_error("Missing sequence");quit(2);return
+	if clip_count!=6 or images!=138:push_error("Missing sequence");quit(2);return
 	print("STATIC_NATIVE_PASS ",clip_count," clips ",images," raw frames | ",RenderingServer.get_current_rendering_method()," ",RenderingServer.get_video_adapter_name())
 	quit()
