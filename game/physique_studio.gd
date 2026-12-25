@@ -3,6 +3,7 @@ const ClubUI=preload("res://club_ui.gd")
 const UI=preload("res://ui_motion.gd")
 const PhysiqueData=preload("res://anatomical_physique.gd")
 const TrainingBalance=preload("res://training_balance.gd")
+const Composition=preload("res://body_composition.gd")
 var mirror_margin:MarginContainer
 var mirror_sidebar:ScrollContainer
 var mirror_tabs:TabContainer
@@ -277,7 +278,8 @@ func open_studio(game) -> void:
 	zoom_slider.set_value_no_signal(2.15)
 	flex_slider.set_value_no_signal(0.9)
 	update_camera()
-	info.text="%.1f кг · %d см"%[current_mass,game.height_cm]
+	var composition:Dictionary=Composition.describe(game.height_cm,game.growth,game.physique)
+	info.text="%.1f кг · %d см · жир %.1f%%"%[current_mass,game.height_cm,float(composition.fat_percent)]
 	var groups: Array=PhysiqueData.region_values(PhysiqueData.clean(game.physique,current_growth))
 	for i in range(development_bars.size()):
 		var value:=float(groups[i])
