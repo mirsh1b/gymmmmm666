@@ -9,6 +9,7 @@ def read(p):
  x=np.array(Image.open(p).convert('RGB')).astype('int16');assert x.shape==(510,850,3) and x.std()>5;return x
 report=[]
 for name,meta in before.items():
+ assert meta["viewport_scale"]==1. and meta["logical_size"]==meta["raw_size"]==[850,510]
  a=read(w/'before'/(name+'.png'));b=read(w/'after'/(name+'.png'))
  deltas=[]
  for u,v in meta['pixel_probes']:

@@ -6,7 +6,7 @@ func go():
  if not OS.has_feature("windows") or RenderingServer.get_rendering_device()==null or RenderingServer.get_current_rendering_method()!="forward_plus":
   push_error("Native Forward+ required");quit(2);return
  var folder:=OS.get_environment("GLASS_OUT").replace("\\","/");DirAccess.make_dir_recursive_absolute(folder)
- root.content_scale_mode=Window.CONTENT_SCALE_MODE_DISABLED;root.borderless=true;root.min_size=Vector2i.ZERO;root.size=Vector2i(850,510)
+ root.content_scale_mode=Window.CONTENT_SCALE_MODE_DISABLED;root.content_scale_factor=1.0;root.borderless=true;root.min_size=Vector2i.ZERO;root.size=Vector2i(850,510)
  var yard:=Yard.new();root.add_child(yard);yard.set_process(false);yard.camera.near=.04
  var panes:Array[Transform3D]=[]
  for batch in yard.park.render_batches:
@@ -49,8 +49,10 @@ func go():
   var frame:=root.get_texture().get_image()
   if frame==null or frame.get_size()!=Vector2i(850,510) or frame.save_png(folder.path_join(row[0]+".png"))!=OK:
    push_error("Missing native frame");quit(2);return
+  if root.get_visible_rect().size.distance_to(Vector2(frame.get_size()))>.01 or not is_equal_approx(root.content_scale_factor,1.):
+   push_error("Logical viewport differs from captured native image; rejected raw projected samples");quit(2);return
   if yard.camera.global_position.distance_to(row[1])>.001:push_error("Camera drifted");quit(2);return
-  witness[row[0]]={"cos_to_pane":cos_view,"pixel_probes":probes,"actual_pane_center":[actual.origin.x,actual.origin.y,actual.origin.z],"physical_span":[actual.basis.x.length(),actual.basis.y.length(),actual.basis.z.length()]}
+  witness[row[0]]={"cos_to_pane":cos_view,"pixel_probes":probes,"actual_pane_center":[actual.origin.x,actual.origin.y,actual.origin.z],"physical_span":[actual.basis.x.length(),actual.basis.y.length(),actual.basis.z.length()],"viewport_scale":root.content_scale_factor,"logical_size":[root.get_visible_rect().size.x,root.get_visible_rect().size.y],"raw_size":[frame.get_width(),frame.get_height()]}
   print("SLAB_CAMERA ",row[0]," cos=",cos_view," physical size=",witness[row[0]].physical_span)
  var f:=FileAccess.open(folder.path_join("witness.json"),FileAccess.WRITE);if not f:quit(2);return
  f.store_string(JSON.stringify(witness," "));f.close()
