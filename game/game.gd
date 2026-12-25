@@ -12,7 +12,8 @@ const HudStatus = preload("res://core/hud_status.gd")
 const Menus = preload("res://core/menus.gd")
 const Wardrobe = preload("res://core/wardrobe.gd")
 
-var status_board:=preload("res://ui/athlete_dashboard.gd").new()
+const CareerDashboard=preload("res://ui/athlete_dashboard.gd")
+var status_board:CareerDashboard
 
 func competition_scope() -> String: return Residents.competition_scope(self)
 func competition_status() -> Dictionary: return Residents.competition_status(self)
@@ -50,6 +51,7 @@ func _ready() -> void:
 	courtyard_audio.nature = yard.wildlife
 	add_child(courtyard_audio)
 	build_hud()
+	status_board=CareerDashboard.new()
 	status_board.setup(self,character_panel.get_parent())
 	npc_crowd = NPCCrowd.new()
 	add_child(npc_crowd)

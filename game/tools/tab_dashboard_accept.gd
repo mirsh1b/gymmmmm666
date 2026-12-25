@@ -34,6 +34,11 @@ func step(n:int):
 	for i in n:game._physics_process(1./60.)
 func go():
 	configure_capture()
+	# Startup may reject a name or save before the session ever enters the tree.
+	# Constructing and freeing that candidate must not strand unattached UI controls.
+	var career_type=load("res://game.gd");var orphan_count:=Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+	for i in 5:var unopened=career_type.new();unopened.free()
+	ck(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)==orphan_count,"five unentered careers leave zero new orphans")
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS;root.content_scale_aspect=Window.CONTENT_SCALE_ASPECT_KEEP;root.content_scale_size=Vector2i(1920,1080);root.content_scale_factor=.85;root.size=Vector2i(1280,720)
 	var app:=Startup.new();var d:="user://dashboard-"+str(Time.get_ticks_usec());app.store=Slots.new(d,d+"/legacy.json");root.add_child(app);await frames();await app.start_slot(0,"Дворовой атлет");game=app.game;game.set_process(false);game.set_physics_process(false);var board=game.status_board
 	ck(game.session_ready and not board.visible,"new real session")
