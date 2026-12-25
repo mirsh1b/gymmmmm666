@@ -13,20 +13,32 @@ float hash21(vec2 p) {
 	q+=dot(q,q.yzx+33.33);
 	return fract((q.x+q.y)*q.z);
 }
-float noise2(vec2 p) {
-	vec2 i=floor(p),f=fract(p);
-	f=f*f*(3.0-2.0*f);
-	return mix(mix(hash21(i),hash21(i+vec2(1,0)),f.x),mix(hash21(i+vec2(0,1)),hash21(i+vec2(1,1)),f.x),f.y);
+// A closed cylindrical material has no UV cut at the back. Wrap lattice
+// addresses, not just the input: a non-periodic function of atan jumps at ±PI.
+float tube_noise(vec2 p,float around) {
+	vec2 cell=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
+	vec2 a=vec2(mod(cell.x,around),cell.y);
+	vec2 b=vec2(mod(cell.x+1.0,around),cell.y);
+	return mix(mix(hash21(a),hash21(b),f.x),mix(hash21(a+vec2(0.,1.)),hash21(b+vec2(0.,1.)),f.x),f.y);
 }
 void vertex() {
 	local_point=VERTEX;
 	world_point=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 }
 void fragment() {
-	vec2 q=vec2(atan(local_point.z,local_point.x),local_point.y);
-	float patch=noise2(q*vec2(8.0,13.0)+world_point.xz*0.11);
-	float scratches=0.0;
-	if (detail>0.0) { scratches=smoothstep(0.82,0.98,noise2(q*vec2(88.0,3.5)))*detail; }
+	float radius=max(length(local_point.xz),.001);
+	float turn=atan(local_point.z,local_point.x)/6.28318530718+.5;
+	vec2 where=world_point.xz*.11;
+	float patch=tube_noise(vec2(turn*50.,local_point.y*13.)+where,50.);
+	float scratches=0.;
+	if (detail>0.) {
+		// Sub-millimetre hairlines disappear below one screen pixel. Use a
+		// Cartesian footprint so the atan seam cannot corrupt the derivative.
+		float footprint=length(fwidth(local_point.xz))/radius;
+		float fade=1.-smoothstep(.004,.016,footprint);
+		float hair=tube_noise(vec2(turn*552.,local_point.y*3.5)+where,552.);
+		scratches=mix(.025,smoothstep(.82,.98,hair),fade)*detail;
+	}
 	float chips=smoothstep(0.68,0.88,patch)*detail;
 	// Grip polishing concentrates at the two natural hand lanes rather than the full tube.
 	float along=abs(local_point.y);

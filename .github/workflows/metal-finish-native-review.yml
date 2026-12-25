@@ -1,0 +1,53 @@
+name: Equipment finish only — four native Windows views
+on:
+  push:
+    branches: ['review/dvor-painted-tube-664']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Capture the same real pull-up and dip stations before and after the single shader
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip install 'pillow==11.3.0' 'numpy==2.2.6'
+          if($LASTEXITCODE){throw 'QA libraries unavailable'}
+          $z="$env:RUNNER_TEMP/engine.zip"
+          curl.exe -fsSL --retry 2 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip' -o $z
+          if($LASTEXITCODE){throw 'Windows engine unavailable'}
+          Expand-Archive $z "$env:RUNNER_TEMP/engine"
+          $editor=(Get-ChildItem "$env:RUNNER_TEMP/engine" -Filter '*_console.exe' -Recurse|Select-Object -First 1).FullName
+          $out="$env:RUNNER_TEMP/metal-real";New-Item -ItemType Directory $out|Out-Null
+          python game/tools/metal_finish_review/cylinder_witness.py | Tee-Object "$out/seam-material.txt"
+          if($LASTEXITCODE){throw 'Cylindrical continuity guard failed'}
+          # git restores only this temporary checkout; no auth or writes back to the repo.
+          Copy-Item game/yard_metal.gdshader "$env:RUNNER_TEMP/candidate.gdshader"
+          git restore --source=388e09b82457691e9031fb7a2f75eec62a5ade1c -- game/yard_metal.gdshader
+          if((git hash-object game/yard_metal.gdshader) -ne 'efc2afd4d78f3c6a753d5f33658c1455510836be'){throw 'Reference shader not exact'}
+          foreach($side in @('before','after')){
+            if($side -eq 'after'){Copy-Item -Force "$env:RUNNER_TEMP/candidate.gdshader" game/yard_metal.gdshader}
+            $env:METAL_REVIEW_OUT="$out/$side";New-Item -ItemType Directory $env:METAL_REVIEW_OUT|Out-Null
+            & $editor --headless --editor --path game --import *> "$out/import-$side.log"
+            if($LASTEXITCODE -or (Select-String "$out/import-$side.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw "Import failed: $side"}
+            & $editor --path game --audio-driver Dummy --rendering-method forward_plus --rendering-driver d3d12 --script res://tools/metal_finish_review/views.gd --log-file "$out/$side.log"
+            if($LASTEXITCODE -or (Select-String "$out/$side.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/$side.log" -Pattern 'METAL_NATIVE 4')){throw "Real Windows capture failed: $side"}
+          }
+          python game/tools/metal_finish_review/compare.py $out
+          if($LASTEXITCODE){throw 'Invalid camera pair'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DVOR-real-equipment-finish-only
+          path: ${{ runner.temp }}/metal-real/
+          if-no-files-found: error
