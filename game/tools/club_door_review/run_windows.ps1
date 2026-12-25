@@ -35,6 +35,7 @@ try {
 		if(Test-Path "$out/DvorUpdater.exe"){throw 'No helper permitted'}
 		if($stage -eq 'production'){
 			$cold=Join-Path $temp 'cold'
+			$env:CLUB_REVIEW_BOOT_BADGE=Join-Path $src 'ui/entrance/boot_badge.png'
 			python "$tool/cold.py" "$exe" "$cold" @renderer
 			if($LASTEXITCODE) {throw 'Cold unmodified export failed'}
 			$dst=Join-Path $art 'cold';New-Item -ItemType Directory $dst|Out-Null

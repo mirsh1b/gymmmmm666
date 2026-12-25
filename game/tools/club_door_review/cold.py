@@ -23,7 +23,22 @@ def ow():
   return True
  u.EnumWindows(visit,0);return out
 def now():return time.perf_counter()
-start=now();first=[];hash0=''
+# Classify only the exact shipped center badge on its uniform boot background.
+# Never infer the pre-scene image from a later engine-rendered PNG or from a ZIP size.
+badge_file=os.environ.get('CLUB_REVIEW_BOOT_BADGE','')
+badge=Image.open(badge_file).convert('RGBA') if badge_file and os.path.isfile(badge_file) else None
+def matches_boot(image):
+ if badge is None:return False
+ bg=(21,30,35);im=image.convert('RGB');w,h=im.size
+ if w<badge.width*2 or h<badge.height*2:return False
+ x,y=(w-badge.width)//2,(h-badge.height)//2
+ area=im.crop((x,y,x+badge.width,y+badge.height))
+ expected=Image.new('RGBA',badge.size,bg+(255,));expected.alpha_composite(badge)
+ from PIL import ImageChops
+ delta=ImageStat.Stat(ImageChops.difference(area,expected.convert('RGB'))).mean
+ outer=[im.getpixel((round(w*s),round(h*t))) for s in (.15,.27,.73,.85) for t in (.15,.27,.73,.85)]
+ return max(delta)<7. and max(max(abs(c[i]-bg[i]) for i in range(3)) for c in outer)<9
+start=now();first=[];hash0='';pre_scene=[]
 while p.poll() is None and now()-start<90:
  for h in ow()[:1]:
   try:
@@ -39,6 +54,9 @@ while p.poll() is None and now()-start<90:
     if x<0 or y<0 or x+wf>full.width or y+hf>full.height:continue
     img=full.crop((x,y,x+wf,y+hf))
    if img.size!=(wf,hf) or max(ImageStat.Stat(img.resize((48,27))).var)<4:continue
+   if not pre_scene and matches_boot(img):
+    stamp=round((now()-start)*1000,1)
+    img.save(path/'os_exact_center_boot_badge.png');pre_scene.append({'ms_from_creation':stamp,'client_pixels':[wf,hf]})
    digest=hashlib.sha256(img.resize((32,18)).tobytes()).hexdigest()
    if digest==hash0:continue
    if len(first)<3:
@@ -51,6 +69,7 @@ frames=sorted(mov.glob('*.png'));assert len(frames)>=3,'Missing native engine fr
 for i in [0,len(frames)//2,len(frames)-1]:
  with Image.open(frames[i]) as im:
   assert max(ImageStat.Stat(im.convert('RGB').resize((48,27))).var)>2,'Blank cold frame';im.save(path/f'cold_engine_{i:03}.png')
-(path/'cold.json').write_text(json.dumps({'binary':exe.name,'sha256_exe':hashlib.sha256(exe.read_bytes()).hexdigest(),'sha256_pack':hashlib.sha256(exe.with_suffix('.pck').read_bytes()).hexdigest(),'first_engine_frames':len(frames),'observed_OS_client_only':first,'hardware_or_software':'See native engine log; absence of OS frames does not prove first pre-scene image.','production':True,'network':'runner outbound firewall denied','helper':'not installed or supplied'},indent=2))
+(path/'cold.json').write_text(json.dumps({'binary':exe.name,'sha256_exe':hashlib.sha256(exe.read_bytes()).hexdigest(),'sha256_pack':hashlib.sha256(exe.with_suffix('.pck').read_bytes()).hexdigest(),'first_engine_frames':len(frames),'observed_OS_client_only':first,'observed_exact_center_boot_badge':pre_scene,'hardware_or_software':'See native engine log; absence of OS frames does not prove first pre-scene image.','production':True,'network':'runner outbound firewall denied','helper':'not installed or supplied'},indent=2))
+print('CLUB_COLD_EVIDENCE',json.dumps({'engine_frames':len(frames),'window_observations':len(first),'matched_exact_pre_scene_badge':pre_scene,'specific_control':'template absent' if badge is None else '144px badge, center + 16 background points'}),flush=True)
 # Temporary movie output (including its unused audio stream) and private save
 # directory never leave the runner; artifact whitelist is PNG/JSON/engine.log.
