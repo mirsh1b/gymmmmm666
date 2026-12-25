@@ -1,0 +1,37 @@
+name: Full HD illustrated shop large text completeness
+on:
+  push:
+    branches: ['review/dvor-market-fullhd-density-663']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb mesa-vulkan-drivers
+          curl -fsSL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -qo /tmp/godot.zip -d /tmp/godot
+      - name: Actual market layout and navigation
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/market"; mkdir -p "$out"; export HOME="$RUNNER_TEMP/market-home"; mkdir -p "$HOME"
+          bin=/tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          "$bin" --headless --editor --path game --import > "$out/import.log" 2>&1
+          for test in market_density_witness market_input_witness; do
+            timeout 300 "$bin" --headless --path game --fixed-fps 30 --script "res://tools/$test.gd" 2>&1 | tee "$out/$test.log"
+            if grep -Eq '^SCRIPT ERROR:|^ERROR:|^FAIL ' "$out/$test.log"; then exit 1; fi
+          done
+          timeout 750 xvfb-run -a -s '-screen 0 1920x1080x24' "$bin" --path game --display-driver x11 --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 30 --script res://tools/market_density_witness.gd -- "--png=$out" 2>&1 | tee "$out/native.log"
+          grep -q '^RENDERING: forward_plus' "$out/native.log"
+          grep -Eq '^MARKET RESULT after [0-9]+ checks, 0 failures' "$out/native.log"
+          test -s "$out/sports-1920x1080-130.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: market-fullhd-663-native
+          path: ${{ runner.temp }}/market

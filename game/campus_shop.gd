@@ -240,6 +240,9 @@ func fit_store()->void:
 	if w<820 and (pref>=1.25 or store=="grocery"):cols=2
 	var rows:=ceili(float(catalog("sports").size())/cols)
 	var sports_h:=minf(800.0,202.0+rows*(102.0+82.0*(pref-1.0)))
+	# Use otherwise-empty desktop height to keep the last row visible at large text.
+	# Short windows retain the owner-approved compact panel and scroll normally.
+	if vp.y>=900.0 and pref>=1.25:sports_h=minf(800.,sports_h+90.)
 	var h:=minf(vp.y-16.0,sports_h if store=="sports" else (332.0+90.0*(pref-1.0) if cols>=4 else 430.0+100.0*(pref-1.0)))
 	shop_frame.offset_left=-w*u*.5;shop_frame.offset_right=w*u*.5;shop_frame.offset_top=-h*u*.5;shop_frame.offset_bottom=h*u*.5
 	var key:="%s/%s/%s/%s/%s"%[store,px,pref,cols,w]

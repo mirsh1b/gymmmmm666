@@ -25,7 +25,7 @@ func run()->void:
 	for size:Vector2i in [Vector2i(800,600),Vector2i(1280,720),Vector2i(1920,1080)]:
 		root.size=size;await step(5)
 		for idx in [1,0,2]:
-			var native_mode:bool=(size.x==1280 and idx in [1,2]) or (size.x==1920 and idx==1) or (size.x==800 and idx==2)
+			var native_mode:bool=(size.x==1280 and idx in [1,2]) or (size.x==1920 and idx in [1,2]) or (size.x==800 and idx==2)
 			if not output.is_empty() and not native_mode:continue
 			g.hud_text_index=idx;g.apply_hud_text_scale();g.refresh_hud();await step()
 			for zone in ["grocery","sports"]:
@@ -47,7 +47,7 @@ func run()->void:
 				check(total==sh.catalog(zone).size() and full>0,"all actual products "+zone)
 				if variant=="after":
 					check(sh.get_global_rect().grow(1).encloses(sh.shop_frame.get_global_rect()),"panel inside viewport "+str(size))
-					check(full>=(4 if zone=="grocery" else (12 if size.x>=1280 else 4)),"more products at first view "+zone+" "+str(full)+" "+str(size))
+					check(full>=(4 if zone=="grocery" else (18 if size==Vector2i(1920,1080) else (12 if size.x>=1280 else 4))),"more products at first view "+zone+" "+str(full)+" "+str(size))
 				print("MARKET ",variant," ",zone," ",size.x,"x",size.y," ",roundi(100*PC.HUD_TEXT[idx]),"% FULL ",full,"/",total," PANEL ",(sh.shop_frame.size*px).round()," SCROLL ",(view.size*px).round())
 				if not output.is_empty():
 					await step(12);await RenderingServer.frame_post_draw;var picture:=root.get_texture().get_image();var name:="%s-%dx%d-%d.png"%[zone,size.x,size.y,roundi(100*PC.HUD_TEXT[idx])]
