@@ -69,4 +69,5 @@ func make_image()->Image:
 func install(surface:ShaderMaterial)->void:
 	if texture==null:make_image()
 	surface.set_shader_parameter("station_contact_map",texture)
+	surface.set_shader_parameter("station_contact_world_bounds",Vector4(bounds.position.x,bounds.position.y,bounds.size.x,bounds.size.y))
 	surface.set_shader_parameter("station_contact_enabled",true)

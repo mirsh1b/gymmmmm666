@@ -13,6 +13,7 @@ uniform float detail = 1.0;
 // R8 is linear occlusion data, not a source-color texture.
 uniform sampler2D station_contact_map : hint_default_black,filter_linear_mipmap,repeat_disable;
 uniform bool station_contact_enabled=false;
+uniform vec4 station_contact_world_bounds=vec4(0.,0.,1.,1.);
 varying vec3 world_pos;
 varying vec2 surface_local;
 float hash21(vec2 p) {
@@ -127,7 +128,9 @@ void fragment() {
 	// fixed direction cast shadow. Lower presets retain a subtle contact
 	// edge, and the same footprint under wet and snowy materials.
 	if(station_contact_enabled){
-		vec2 contact_uv=surface_local/max(pavement_size,vec2(.01))+.5;
+		// The atlas was baked from these exact world bounds; use the same
+		// coordinate convention here, independent of box scaling or UVs.
+		vec2 contact_uv=(world_pos.xz-station_contact_world_bounds.xy)/station_contact_world_bounds.zw;
 		float occluder=texture(station_contact_map,contact_uv).r;
 		float amount=mix(.68,1.0,detail)*occluder;
 		AO=1.0-amount*.63;

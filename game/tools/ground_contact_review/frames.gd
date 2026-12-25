@@ -18,6 +18,39 @@ func capture(y:Node,p:String,coords:Array)->Dictionary:
    push_error("Ground witness is outside the actual camera "+str([p,world,uv]));bad=true
   measured.append([uv.x,uv.y])
  return {"pixels":measured,"resolution":[img.get_width(),img.get_height()]}
+func debug_texture(y:Node,mat:ShaderMaterial,first:Vector3,name:String,coords:Array)->void:
+ var court:MeshInstance3D
+ for child in y.get_children():
+  if child is MeshInstance3D and child.material_override==mat:court=child;break
+ if not is_instance_valid(court):push_error("Missing actual court mesh for diagnostic");bad=true;return
+ var program:=Shader.new()
+ program.code="""shader_type spatial;
+render_mode unshaded, fog_disabled, cull_back;
+uniform sampler2D occlusion : filter_linear_mipmap,repeat_disable;
+uniform vec4 bounds=vec4(0.,0.,1.,1.);
+uniform vec2 marker=vec2(0.);
+uniform vec2 span=vec2(1.);
+varying vec3 world_pos;
+varying vec2 original_local;
+void vertex(){world_pos=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+original_local=VERTEX.xz*vec2(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[2].xyz));}
+void fragment(){
+ vec2 uv=(world_pos.xz-bounds.xy)/bounds.zw;
+ vec2 old=original_local/span+.5;
+ float m=texture(occlusion,uv).r;
+ vec3 c=vec3(m);
+ if(length(old-uv)>.003)c=vec3(.8,m,.0);
+ if(distance(world_pos.xz,marker)<.023)c=vec3(1.,.0,.0);
+ ALBEDO=c;
+}"""
+ var debug:=ShaderMaterial.new();debug.shader=program
+ debug.set_shader_parameter("occlusion",mat.get_shader_parameter("station_contact_map"))
+ debug.set_shader_parameter("bounds",mat.get_shader_parameter("station_contact_world_bounds"))
+ debug.set_shader_parameter("span",mat.get_shader_parameter("pavement_size"))
+ debug.set_shader_parameter("marker",Vector2(first.x,first.z))
+ court.material_override=debug
+ await capture(y,name+"_texture_diagnostic",coords)
+ court.material_override=mat
 func go():
  if not OS.has_feature("windows") or RenderingServer.get_rendering_device()==null or RenderingServer.get_current_rendering_method()!="forward_plus":
   push_error("Native Forward+ required");quit(2);return
@@ -50,11 +83,12 @@ func go():
    mat.set_shader_parameter("station_contact_enabled",true)
    var after:=await capture(y,row[0]+"_on",row[3])
    if before!=after:push_error("Camera moved during the paired native exposure");bad=true
+   if row[4]:await debug_texture(y,mat,row[3][0],row[0],row[3])
   witness[row[0]]=before
   if y.camera.global_position.distance_to(row[1])>.001:push_error("Camera drifted");bad=true
   if bad:quit(2);return
   print("GROUND_CAMERA ",row[0]," eye=",row[1]," target=",row[2])
  var f:=FileAccess.open(dest.path_join("camera.json"),FileAccess.WRITE);if not f:quit(2);return
  f.store_string(JSON.stringify(witness," "));f.close()
- print("GROUND_NATIVE ",("candidate 10" if candidate else "reference 5")," original frames ",RenderingServer.get_video_adapter_name())
+ print("GROUND_NATIVE ",("candidate 10 + three texture projections" if candidate else "reference 5")," original frames ",RenderingServer.get_video_adapter_name())
  y.free();quit()
