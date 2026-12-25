@@ -1,0 +1,58 @@
+name: Grounded court — original scene plus close native witnesses
+on:
+  push:
+    branches: ['review/dvor-court-contact-664']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: reference
+          ref: 388e09b82457691e9031fb7a2f75eec62a5ade1c
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Native Forward+ and fixed camera comparisons
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip install 'pillow==11.3.0' 'numpy==2.2.6'
+          if($LASTEXITCODE){throw 'QA libraries unavailable'}
+          $z="$env:RUNNER_TEMP/engine.zip"
+          curl.exe -fsSL --retry 2 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip' -o $z
+          if($LASTEXITCODE){throw 'Windows engine unavailable'}
+          Expand-Archive $z "$env:RUNNER_TEMP/engine"
+          $editor=(Get-ChildItem "$env:RUNNER_TEMP/engine" -Filter '*_console.exe' -Recurse|Select-Object -First 1).FullName
+          if(!$editor){throw 'Missing Windows executable'}
+          $out="$env:RUNNER_TEMP/court-real";New-Item -ItemType Directory $out|Out-Null
+          New-Item -ItemType Directory reference/game/tools/ground_contact_review | Out-Null
+          Copy-Item candidate/game/tools/ground_contact_review/frames.gd,candidate/game/tools/ground_contact_review/geometry.gd reference/game/tools/ground_contact_review/
+          foreach($side in @('reference','candidate')){
+            $env:CONTACT_SIDE=$side
+            $env:CONTACT_OUT="$out/$side";New-Item -ItemType Directory $env:CONTACT_OUT|Out-Null
+            & $editor --headless --editor --path "$side/game" --import *> "$out/import-$side.log"
+            if($LASTEXITCODE -or (Select-String "$out/import-$side.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw "Import failed: $side"}
+            $flags=if($side -eq 'candidate'){@('--','--candidate')}else{@()}
+            & $editor --headless --path "$side/game" --script res://tools/ground_contact_review/geometry.gd --log-file "$out/geometry-$side.log" @flags
+            if($LASTEXITCODE -or (Select-String "$out/geometry-$side.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw "Geometry failed: $side"}
+            & $editor --path "$side/game" --audio-driver Dummy --rendering-method forward_plus --rendering-driver d3d12 --script res://tools/ground_contact_review/frames.gd --log-file "$out/$side.log"
+            if($LASTEXITCODE -or (Select-String "$out/$side.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/$side.log" -Pattern 'GROUND_NATIVE')){throw "Real Windows capture failed: $side"}
+          }
+          python candidate/game/tools/ground_contact_review/compare.py $out
+          if($LASTEXITCODE){throw 'Invalid native witness'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DVOR-existing-court-contact-native
+          path: ${{ runner.temp }}/court-real/
+          if-no-files-found: error

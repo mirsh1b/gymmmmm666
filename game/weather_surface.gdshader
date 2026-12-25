@@ -9,6 +9,10 @@ uniform int surface_kind = 0;
 uniform float weather = 0.0;
 uniform float wetness : hint_range(-1.,1.) = -1.;
 uniform float detail = 1.0;
+// Only the outdoor workout court receives the static geometry-derived mask.
+// R8 is linear occlusion data, not a source-color texture.
+uniform sampler2D station_contact_map : hint_default_black,filter_linear_mipmap,repeat_disable;
+uniform bool station_contact_enabled=false;
 varying vec3 world_pos;
 varying vec2 surface_local;
 float hash21(vec2 p) {
@@ -118,6 +122,17 @@ void fragment() {
 		float safe_det=(det<0.0?-1.0:1.0)*max(abs(det),0.000000001);
 		vec3 gradient=(r1*dFdx(relief)+r2*dFdy(relief))/safe_det;
 		NORMAL=normalize(n-gradient*min(1.0,0.35/max(length(gradient),0.0001)));
+	}
+	// Contact occlusion is complementary to the changing sun, not a
+	// fixed direction cast shadow. Lower presets retain a subtle contact
+	// edge, and the same footprint under wet and snowy materials.
+	if(station_contact_enabled){
+		vec2 contact_uv=surface_local/max(pavement_size,vec2(.01))+.5;
+		float occluder=texture(station_contact_map,contact_uv).r;
+		float amount=mix(.68,1.0,detail)*occluder;
+		AO=1.0-amount*.63;
+		AO_LIGHT_AFFECT=.19;
+		base*=1.0-amount*.085;
 	}
 	ALBEDO=base;
 	ROUGHNESS=rough;

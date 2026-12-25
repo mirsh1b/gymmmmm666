@@ -9,6 +9,8 @@ const WorkoutPark = preload("res://workout_park.gd")
 var park: WorkoutPark
 const ShelterMap = preload("res://district_map.gd")
 const Stations = preload("res://station_layout.gd")
+const StationContactAtlas=preload("res://environment/station_contact_atlas.gd")
+var station_contact_atlas:StationContactAtlas
 var rack_bars: Array[Node3D] = []
 var specialty:=preload("res://campus_apparatus.gd").new()
 var squat_bars: Array[Node3D] = []
@@ -150,6 +152,7 @@ func _ready() -> void:
 	var ground := box_at(Vector3(0, -0.12, 0), Vector3(240, 0.22, 240), Color("#697d66"))
 	var outdoor:Rect2=preload("res://district_map.gd").COURT
 	var court := box_at(Vector3(outdoor.get_center().x,0.005,outdoor.get_center().y),Vector3(outdoor.size.x,0.04,outdoor.size.y),Color("#ae6c50"))
+	var fixed_start:=get_child_count()
 	for id in range(Stations.CENTERS.size()):
 		var point:=Stations.center(id)
 		var number:=Stations.number(id)
@@ -159,6 +162,7 @@ func _ready() -> void:
 			6: build_bench(point,number-1)
 			22: build_squat_rack(point,number)
 			23,24,28: specialty.build(self,id,point,Stations.station_type(id))
+	var fixed_apparatus:=get_children().slice(fixed_start,get_child_count())
 	var second_court := box_at(Vector3(2, 0.009, -12.5), Vector3(22.0, 0.04, 15.0), Color("#303337"))
 	park = WorkoutPark.new()
 	add_child(park)
@@ -173,6 +177,10 @@ func _ready() -> void:
 	weather = VisualWeather.new()
 	add_child(weather)
 	weather.setup(e, sun, ground, court)
+	station_contact_atlas=StationContactAtlas.new()
+	var outdoor_mesh:AABB=court.transform*court.mesh.get_aabb()
+	station_contact_atlas.collect(fixed_apparatus,Rect2(Vector2(outdoor_mesh.position.x,outdoor_mesh.position.z),Vector2(outdoor_mesh.size.x,outdoor_mesh.size.z)),outdoor_mesh.end.y)
+	station_contact_atlas.install(court.material_override)
 	second_court.material_override=material(Color("#414a47"),0.0,0.89) # Roof keeps rubber dry.
 	for i in range(park.paths.size()):
 		weather.register_surface(park.paths[i],Color("#a3947c"),1.0,2)
