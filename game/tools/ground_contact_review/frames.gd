@@ -28,7 +28,10 @@ func debug_texture(y:Node,mat:ShaderMaterial,first:Vector3,name:String,coords:Ar
 render_mode unshaded, fog_disabled, cull_back;
 uniform sampler2D occlusion : filter_linear_mipmap,repeat_disable;
 uniform vec4 bounds=vec4(0.,0.,1.,1.);
-uniform vec2 marker=vec2(0.);
+uniform vec2 marker_red=vec2(0.);
+uniform vec2 marker_green=vec2(0.);
+uniform vec2 marker_blue=vec2(0.);
+uniform bool show_calibration=false;
 uniform vec2 span=vec2(1.);
 varying vec3 world_pos;
 varying vec2 original_local;
@@ -40,16 +43,26 @@ void fragment(){
  float m=texture(occlusion,uv).r;
  vec3 c=vec3(m);
  if(length(old-uv)>.003)c=vec3(.8,m,.0);
- if(distance(world_pos.xz,marker)<.023)c=vec3(1.,.0,.0);
+ if(show_calibration){
+  if(distance(world_pos.xz,marker_red)<.023)c=vec3(1.,.0,.0);
+  if(distance(world_pos.xz,marker_green)<.023)c=vec3(.0,1.,.0);
+  if(distance(world_pos.xz,marker_blue)<.023)c=vec3(.0,.0,1.);
+ }
  ALBEDO=c;
 }"""
  var debug:=ShaderMaterial.new();debug.shader=program
  debug.set_shader_parameter("occlusion",mat.get_shader_parameter("station_contact_map"))
  debug.set_shader_parameter("bounds",mat.get_shader_parameter("station_contact_world_bounds"))
  debug.set_shader_parameter("span",mat.get_shader_parameter("pavement_size"))
- debug.set_shader_parameter("marker",Vector2(first.x,first.z))
+ for j in 3:
+  var world:Vector3=coords[[0,3,4][j]]
+  debug.set_shader_parameter(["marker_red","marker_green","marker_blue"][j],Vector2(world.x,world.z))
  court.material_override=debug
  await capture(y,name+"_texture_diagnostic",coords)
+ debug.set_shader_parameter("show_calibration",true)
+ await capture(y,name+"_calibration_diagnostic",coords)
+ print("GROUND_NOMINAL_VIEWPORT ",root.get_visible_rect()," actual=",root.get_texture().get_size()," scale=",root.content_scale_factor," 3d=",root.scaling_3d_scale)
+
  court.material_override=mat
 func go():
  if not OS.has_feature("windows") or RenderingServer.get_rendering_device()==null or RenderingServer.get_current_rendering_method()!="forward_plus":
@@ -90,5 +103,5 @@ func go():
   print("GROUND_CAMERA ",row[0]," eye=",row[1]," target=",row[2])
  var f:=FileAccess.open(dest.path_join("camera.json"),FileAccess.WRITE);if not f:quit(2);return
  f.store_string(JSON.stringify(witness," "));f.close()
- print("GROUND_NATIVE ",("candidate 10 + three texture projections" if candidate else "reference 5")," original frames ",RenderingServer.get_video_adapter_name())
+ print("GROUND_NATIVE ",("candidate 10 + six diagnostics" if candidate else "reference 5")," original frames ",RenderingServer.get_video_adapter_name())
  y.free();quit()
