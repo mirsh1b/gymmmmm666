@@ -40,8 +40,8 @@ func sample(ex:int,raw:float,contact:float,dt:float,same_motion:bool)->Vector2:
 			if Timing.BY_EX.has(ex):
 				# A held handstand needs a gentler first downward frame than its
 				# final settling step. Keep peak cruising speed unchanged.
-				var ease_in:=.19 if ex==16 else .18
-				var ease_out:=.04 if ex==16 else .025
+				var ease_in:=.19 if ex==16 else (.14 if ex==12 else .18)
+				var ease_out:=.04 if ex==16 else (.085 if ex==12 else .025)
 				var cruise:=1.-.5*(ease_in+ease_out)
 				var u:=t
 				if t<ease_in:u=t*t/(2.*ease_in*cruise)

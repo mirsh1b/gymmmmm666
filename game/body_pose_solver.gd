@@ -329,6 +329,12 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			# Point toes along the extended leg, not down from the torso.
 			var shin_direction: Vector3 = (leg[1]-leg[0]).normalized()
 			toe_direction = neutral.lerp((shin_direction-back*0.12).normalized(),contact).normalized()
+		# A foot returning to a mat unpoints from the ankle before the long
+		# toe box reaches the floor. Keep the overhead leg line and palms
+		# unchanged; no floor snap or whole-body translation.
+		if exercise in [14,15,16]:
+			var daylight:=smoothstep(.150,.370,leg[1].y)
+			toe_direction=neutral.slerp(toe_direction,daylight)
 		if toe_direction.length_squared()<0.0001:
 			toe_direction = neutral
 		foot_reference = Quaternion(neutral,toe_direction)*foot_reference

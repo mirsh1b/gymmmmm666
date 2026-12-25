@@ -41,9 +41,8 @@ jobs:
           Expand-Archive $z "$env:RUNNER_TEMP/engine"
           $editor=(Get-ChildItem "$env:RUNNER_TEMP/engine" -Filter '*_console.exe' -Recurse|Select-Object -First 1).FullName
           if(!$editor){throw 'Missing Windows executable'}
-          $chrome=@("${env:ProgramFiles}\Google\Chrome\Application","${env:ProgramFiles(x86)}\Google\Chrome\Application")|Where-Object {Test-Path $_}
-          $icd=($chrome|ForEach-Object {Get-ChildItem $_ -Filter 'vk_swiftshader_icd.json' -Recurse -ErrorAction SilentlyContinue}|Select-Object -First 1)
-          if($icd){$env:VK_DRIVER_FILES=$icd.FullName;$env:VK_ICD_FILENAMES=$icd.FullName}
+          # This hosted adapter actually supports D3D12 Forward+. Do not provoke
+          # a failed Vulkan startup and then silently accept the fallback.
           $game=if($env:SIDE -eq 'candidate'){"diagnostics/game"}else{"pristine/game"}
           if($env:SIDE -eq 'baseline'){
             New-Item -ItemType Directory "$game/tools/static_exit_review" | Out-Null
@@ -52,7 +51,7 @@ jobs:
           $art="$env:RUNNER_TEMP/static-frames";New-Item -ItemType Directory $art|Out-Null;$env:STATIC_RETURN_OUT=$art
           & $editor --headless --editor --path $game --import *> "$art/import.log"
           if($LASTEXITCODE -or (Select-String "$art/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failed'}
-          & $editor --path $game --audio-driver Dummy --rendering-method forward_plus --rendering-driver vulkan --script res://tools/static_exit_review/frames.gd --log-file "$art/native.log"
+          & $editor --path $game --audio-driver Dummy --rendering-method forward_plus --rendering-driver d3d12 --script res://tools/static_exit_review/frames.gd --log-file "$art/native.log"
           if($LASTEXITCODE -or (Select-String "$art/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$art/native.log" -Pattern 'STATIC_NATIVE_PASS')){throw 'Native proof failed'}
           python diagnostics/game/tools/static_exit_review/clips.py $art
           if($LASTEXITCODE){throw 'One or more raw capture sequences were incomplete'}
