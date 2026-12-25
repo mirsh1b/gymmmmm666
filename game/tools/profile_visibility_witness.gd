@@ -52,7 +52,15 @@ func go():
 						verify(linecount==1 and enough and (not inside if expected_below else inside),key+" label "+n.text+" lines "+str(linecount)+" width "+str(enough)+" clip "+str(inside));verify(fs*px>=13.,key+" actual font px "+str(fs*px))
 					if n.text in ["Предплечья","Выносливость"]:print(key," ",n.text," lines=",linecount," font_px=",fs*px," glyph_width=",drawn*px," allocation=",n.size.x*px," clip=",inside)
 				if DisplayServer.get_name()!="headless":
-					await settle(2);await RenderingServer.frame_post_draw;var im:=root.get_texture().get_image();verify(im!=null and im.get_size()==sz and im.save_png(out.path_join(key+".png"))==OK,key+" native png")
+					await settle(2);await RenderingServer.frame_post_draw
+					# The 16:9 root texture deliberately excludes 4:3 window letterboxing.
+					# Read the actual X11 screen pixels within the real client rect instead.
+					var screen:=DisplayServer.window_get_current_screen();var desktop:=DisplayServer.screen_get_image(screen)
+					var box:=Rect2i(DisplayServer.window_get_position()-DisplayServer.screen_get_position(screen),DisplayServer.window_get_size())
+					var im:Image=null
+					if desktop!=null and box.size==sz and Rect2i(Vector2i.ZERO,desktop.get_size()).encloses(box):im=desktop.get_region(box)
+					print("CAPTURE ",key," window=",box," canvas=",root.get_texture().get_size())
+					verify(im!=null and not im.is_empty() and im.get_size()==sz and im.save_png(out.path_join(key+".png"))==OK,key+" full native window")
 				results.append({"key":key,"rows":labels})
 				if build=="candidate" and g.profile_sheets[1].visible:
 					for cell:Control in g.character_stats+g.character_strength+g.character_endurance:
