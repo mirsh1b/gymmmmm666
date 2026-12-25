@@ -58,3 +58,7 @@
 Правила проекта — [корневой AGENTS.md](../AGENTS.md). Основная платформа: Windows, Godot 4.7.2+, Forward+. Для запуска с исходниками из корня — `START_GAME.cmd` или `godot --path game`; регрессии с изолированной копией игры и отдельным `user://` — `Проверить игру.bat`. См. `tools/project_audit.py` для изолированного прогона и `.github/workflows/` в корне для CI. Успешный headless-прогон не заменяет нативный скриншот или замер производительности.
 
 - WASD и левый стик относительно камеры → `locomotion_steering.gd`, `core/movement.gd` → `tools/camera_walk_field_test.gd` (новая одиночная карьера, физический ввод, направление движения и разворот).
+
+### Visual exits from interrupted holds (review only)
+- Per-athlete presentation: `athlete_modules/static_release.gd`; measured inverse-distance curves: `athlete_modules/static_release_timing.gd`. Only active on a decreasing mount blend with the same held apparatus. Does not change a set, a save, network replication, the dismount timer, or world collisions.
+- Regression: `tools/static_exit_continuity_review.gd -- --candidate-guards` and `-- --all-input`. Four native Windows diagnostic clips: `tools/static_exit_review/frames.gd`. Test stats in input fixtures represent an elite test athlete, not an earned career. Native clips use the currently shipped character, not CharacterZone.

@@ -94,7 +94,12 @@ static func _muscle_up_rise(p: float, pull_end: float, turn_end: float, bottom: 
 		return bezier_interpolate(HIGH_PULL,HIGH_PULL+first*b/3.0,TURNOVER-second*b/3.0,TURNOVER,(p-pull_end)/b)
 	return bezier_interpolate(TURNOVER,TURNOVER+second*c/3.0,top,top,(p-turn_end)/c)
 
+const StaticRelease=preload("res://athlete_modules/static_release.gd")
+var _visual_release:=StaticRelease.new()
+
 func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0, visual_dt: float = 0.0, visual_kind: int = -1, strength_ratio: float = 1.65) -> void:
+	var visual:=_visual_release.sample(exercise,height,mount,visual_dt,motion_mode==exercise)
+	height=visual.x;mount=visual.y
 	if exercise>=SpecialMotion.SCOTT and exercise<=SpecialMotion.LAST_RING:
 		pose_special(exercise,height,sway,form,mass,muscles,mount,visual_dt,strength_ratio,failed)
 		return
@@ -547,6 +552,10 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if exercise==6:
 			var turn: float=PI if is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0
 			target=bench_mount_targets(source,target,mount,bench_entry_style,turn)
+		elif _visual_release.origin>=0.0:
+			# The hold has been lowered first; release the bar deliberately.
+			# Reversing a randomized mounting hop yanks the elbow through the hip.
+			target=blend_targets(source,target,mount)
 		elif exercise==5 or exercise in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21]:
 			target=bar_mount_targets(source,target,mount,equipment_entry_style,exercise)
 		else:
@@ -570,7 +579,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if mix>=1.0:
 			switch_source.clear()
 			target=destination
-	draw_targets(target,muscles,render_ex,render_grip,render_contact)
+	draw_targets(_visual_release.hinted(target),muscles,render_ex,render_grip,render_contact)
 	hip = target["hip"]
 	shoulder = target["shoulder"]
 	# Hide loose weights until the pose has reached the equipment.
@@ -648,7 +657,7 @@ func pose_special(ex:int,phase:float,sway:float,form:float,mass:float,g:Array,mo
 		var gait:Dictionary=target.gait;target=blend_targets(switch_source,target,f);target.gait=gait
 		live=f
 		if f>=1.0:switch_source.clear()
-	draw_targets(target,g,alias,0,live)
+	draw_targets(_visual_release.hinted(target),g,alias,0,live)
 	# Pendant belongs only to weighted rings; free dumbbells or the preacher
 	# bar must never acquire a second phantom belt, bar or prop.
 	show_weights(0 if ex==29 and live>=0.98 else -1,mass,Vector3(target.hip),Vector3.ZERO,failed,false)

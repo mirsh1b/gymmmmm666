@@ -219,7 +219,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		# Temporal elbow continuity is needed for bar turnover only. Free
 		# locomotion, combat and other exercises use their authored bend poles;
 		# inheriting the last pose can lock an elbow on the wrong side of the torso.
-		var previous_elbow_bend: Vector3 = previous_bend_directions[i] if (exercise in [2,17,18,19] or int(gait.get("tool_kind",-1)) in [28,29,30,31]) and previous_bend_directions.size()==4 else Vector3.ZERO
+		var previous_elbow_bend: Vector3 = previous_bend_directions[i] if (exercise in [2,17,18,19] or int(gait.get("tool_kind",-1)) in [28,29,30,31] or bool(gait.get("static_return",false))) and previous_bend_directions.size()==4 else Vector3.ZERO
 		var arm: PackedVector3Array = solve_limb(s,wrist_goals[i],poles[i],bone_length(offset),bone_length(offset+1),previous_elbow_bend,dt)
 		if exercise==-1 and bool(gait.get("social_legs",false)) and gait.has("social_clearance"):
 			arm=fit_social_arm(arm,s,wrist_goals[i],poles[i],previous_elbow_bend,offset,directions[i],shoulder,up,right,back,side,gait.social_clearance)
@@ -297,6 +297,10 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			# Do not inherit a reversed bend sign from a fall or exercise.
 			knee_pole=-pelvis_back+pelvis_right*side*0.16
 			previous_knee_bend=Vector3.ZERO
+		elif bool(gait.get("static_return",false)) and previous_bend_directions.size()==4:
+			# Preserve the previous knee plane only on an interrupted static
+			# return. An almost-straight authored pole cannot flip it in one tick.
+			previous_knee_bend=previous_bend_directions[2+i]
 		var leg: PackedVector3Array = solve_limb(thigh,ankle,knee_pole,bone_length(offset+3),bone_length(offset+4),previous_knee_bend,dt)
 		# Horizontal thighs and shins need a lateral frame; the old back
 		# reference becomes parallel to the limb and can flip its roll.
