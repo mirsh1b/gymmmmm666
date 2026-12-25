@@ -1,0 +1,53 @@
+name: Transparent storefronts — six native Windows A/B cameras
+on:
+  push:
+    branches: ['review/dvor-glass-664']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Capture both sides of the actual gym and shop windows, exact camera pairs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip install 'pillow==11.3.0' 'numpy==2.2.6'
+          if($LASTEXITCODE){throw 'QA libraries unavailable'}
+          $z="$env:RUNNER_TEMP/engine.zip"
+          curl.exe -fsSL --retry 2 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip' -o $z
+          if($LASTEXITCODE){throw 'Windows engine unavailable'}
+          Expand-Archive $z "$env:RUNNER_TEMP/engine"
+          $editor=(Get-ChildItem "$env:RUNNER_TEMP/engine" -Filter '*_console.exe' -Recurse|Select-Object -First 1).FullName
+          $out="$env:RUNNER_TEMP/glass-real";New-Item -ItemType Directory $out|Out-Null
+          python game/tools/glass_finish_review/slab.py | Tee-Object "$out/slab-material.txt"
+          if($LASTEXITCODE){throw 'Physically bounded transmission guard failed'}
+          # git restores only this temporary checkout; no auth or writes back to the repo.
+          Copy-Item game/campus_glazing.gdshader "$env:RUNNER_TEMP/candidate.gdshader"
+          git restore --source=388e09b82457691e9031fb7a2f75eec62a5ade1c -- game/campus_glazing.gdshader
+          if((git hash-object game/campus_glazing.gdshader) -ne '3700f1a51476bd500deb6b11f8809682d5e3a370'){throw 'Reference shader not exact'}
+          foreach($side in @('before','after')){
+            if($side -eq 'after'){Copy-Item -Force "$env:RUNNER_TEMP/candidate.gdshader" game/campus_glazing.gdshader}
+            $env:GLASS_OUT="$out/$side";New-Item -ItemType Directory $env:GLASS_OUT|Out-Null
+            & $editor --headless --editor --path game --import *> "$out/import-$side.log"
+            if($LASTEXITCODE -or (Select-String "$out/import-$side.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw "Import failed: $side"}
+            & $editor --path game --audio-driver Dummy --rendering-method forward_plus --rendering-driver d3d12 --script res://tools/glass_finish_review/frames.gd --log-file "$out/$side.log"
+            if($LASTEXITCODE -or (Select-String "$out/$side.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/$side.log" -Pattern 'SLAB_NATIVE 6')){throw "Real Windows capture failed: $side"}
+          }
+          python game/tools/glass_finish_review/compare.py $out
+          if($LASTEXITCODE){throw 'Invalid camera pair'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DVOR-six-existing-window-views
+          path: ${{ runner.temp }}/glass-real/
+          if-no-files-found: error
