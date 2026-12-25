@@ -1,0 +1,46 @@
+name: Released profile wrap and small-screen visibility
+on:
+  push:
+    branches: ['review/dvor-profile-clip-660', 'review/dvor-athlete-equipment-integration']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stock Godot and native Vulkan
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb mesa-vulkan-drivers
+          curl -fsSL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -qo /tmp/godot.zip -d /tmp/godot
+      - name: Replay Pause > Character against both published Windows packs and candidate
+        run: |
+          set -euo pipefail
+          base=https://github.com/mirsh1b/gymmmmm666/releases/download
+          mkdir -p "$RUNNER_TEMP/profile"; out="$RUNNER_TEMP/profile"
+          curl -fsSL --retry 2 "$base/dvor-win-659-314321967d1c62e31bb185f8842b8039444c38a1/Dvor.pck" -o "$RUNNER_TEMP/659.pck"
+          curl -fsSL --retry 2 "$base/dvor-win-660-e171cf78d568781d693f86fca35b3e12af87a35d/Dvor.pck" -o "$RUNNER_TEMP/660.pck"
+          echo "0f5744ee29d22c45dee9ebb9271727d12c126880b001bd80ee502ecbcbbda7b7  $RUNNER_TEMP/659.pck" | sha256sum -c -
+          echo "0d82aeb74aea9b11fba65bff80fbf198241232e0ae182441afa68b90f56fc546  $RUNNER_TEMP/660.pck" | sha256sum -c -
+          bin=/tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          export HOME="$RUNNER_TEMP/profile-home"; mkdir -p "$HOME"
+          "$bin" --headless --editor --path game --import > "$out/import.log" 2>&1
+          for build in 659 660 candidate; do
+            if [[ "$build" == candidate ]]; then src=(--path "$PWD/game"); else src=(--main-pack "$RUNNER_TEMP/$build.pck"); fi
+            timeout 530 xvfb-run -a -s '-screen 0 1920x1080x24' "$bin" "${src[@]}" --display-driver x11 --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 30 --script "$PWD/game/tools/profile_visibility_witness.gd" -- "--build=$build" "--out=$out" 2>&1 | tee "$out/$build.log"
+            grep -q "DISPLAY X11 RENDER forward_plus" "$out/$build.log"
+            grep -Eq "PROFILE FINAL $build checks=[0-9]+ failures=0" "$out/$build.log"
+            test -s "$out/$build-1280x720-115-0.png"
+            test -s "$out/$build-800x600-130-1.png"
+            test -s "$out/$build-1920x1080-100-0.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: profile-659-660-candidate-native
+          path: ${{ runner.temp }}/profile

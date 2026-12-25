@@ -60,3 +60,5 @@
 - WASD и левый стик относительно камеры → `locomotion_steering.gd`, `core/movement.gd` → `tools/camera_walk_field_test.gd` (новая одиночная карьера, физический ввод, направление движения и разворот).
 
 - **Оформление до главного меню**: ранний знак в `project.godot`, первый контрол в `main.tscn`, чистая отрисовка `ui/entrance/club_door.gd`; `startup.gd` только подключает её к уже существующему Windows updater. Проверка целостности осталась в `tools/desktop_update_test.gd`.
+
+Показатели атлета (Tab и кнопка «Инструменты») → `ui/athlete_dashboard.gd` → `tools/tab_dashboard_accept.gd`. Выбор тренировочного веса у снаряда → `ui/station_workbench.gd` → `tools/station_workbench_accept.gd`. Совместный возврат фокуса и доступность рюкзака → `tools/ui_combined_focus_test.gd`, `tools/inventory_content_witness.gd`.

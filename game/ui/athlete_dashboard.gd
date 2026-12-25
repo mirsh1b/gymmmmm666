@@ -1,0 +1,102 @@
+extends ColorRect
+## Read-only career dashboard. Does not award load, modify body data, or end a live set.
+const Shape=preload("res://anatomical_physique.gd")
+const Composition=preload("res://body_composition.gd")
+const Balance=preload("res://training_balance.gd")
+const PC=preload("res://pc_desktop.gd")
+const Club=preload("res://club_ui.gd")
+var game:Node
+var panel:=PanelContainer.new()
+var body:=VBoxContainer.new()
+var title:=Label.new()
+var summary:=Label.new()
+var tabs:=HBoxContainer.new()
+var scroll:=ScrollContainer.new()
+var pages:=VBoxContainer.new()
+var muscles:=GridContainer.new()
+var performance:=VBoxContainer.new()
+var table:=GridContainer.new()
+var grip:=Label.new()
+var activity:=Label.new()
+var muscle_names:Array[Label]=[]
+var muscle_values:Array[Label]=[]
+var bars:Array[ProgressBar]=[]
+var cells:Array=[]
+var fonts:Dictionary={}
+var clock:=0.
+var back:=Button.new()
+var previous_focus:WeakRef
+func _label(parent:Control,caption:String,pt:int,tone:=Color.WHITE)->Label:
+	var item:=Label.new();item.text=caption;item.add_theme_color_override("font_color",tone);fonts[item]=pt;parent.add_child(item);return item
+func setup(session:Node,parent:Control)->void:
+	game=session;name="AthleteDashboard";z_index=4;hide();color=Color(.023,.042,.052,.90);mouse_filter=Control.MOUSE_FILTER_STOP
+	parent.add_child(self);set_process(false);set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(panel);panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER);panel.add_child(body)
+	var top:=HBoxContainer.new();body.add_child(top)
+	title.text="Карта атлета";title.size_flags_horizontal=Control.SIZE_EXPAND_FILL;title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;fonts[title]=22;top.add_child(title)
+	back.text="Закрыть [Tab]";fonts[back]=15;top.add_child(back);back.pressed.connect(dismiss)
+	summary.add_theme_color_override("font_color",Club.WATER);fonts[summary]=15;summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;body.add_child(summary)
+	body.add_child(tabs)
+	for t in ["Мышцы","Сила и нагрузка"]:
+		var button:=Button.new();button.text=t;button.size_flags_horizontal=Control.SIZE_EXPAND_FILL;fonts[button]=15;tabs.add_child(button);button.pressed.connect(show_page.bind(button.get_index()))
+	body.add_child(scroll);scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;scroll.follow_focus=true;scroll.add_child(pages);pages.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	pages.add_child(muscles);muscles.columns=2
+	for region in Shape.REGION_NAMES:
+		var tile:=PanelContainer.new();tile.add_theme_stylebox_override("panel",Club.plate(Color("223338"),Club.LINE,5));tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL;muscles.add_child(tile)
+		var col:=VBoxContainer.new();tile.add_child(col);var row:=HBoxContainer.new();col.add_child(row)
+		var key:=_label(row,region,16);key.size_flags_horizontal=Control.SIZE_EXPAND_FILL;muscle_names.append(key)
+		muscle_values.append(_label(row,"",15,Club.TICKET));var bar:=ProgressBar.new();bar.max_value=100;bar.show_percentage=false;col.add_child(bar);bars.append(bar)
+	pages.add_child(performance);fonts[grip]=15;grip.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;performance.add_child(grip);performance.add_child(table);table.columns=5
+	for h in ["Группа","Сила","Выносливость","Утомление","Нагрузка¹"]:_label(table,h,14,Club.WATER)
+	for group in session.MUSCLES:
+		var row:Array=[];var axis:=_label(table,group,15);axis.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.append(axis)
+		for k in 4:row.append(_label(table,"",15))
+		cells.append(row)
+	var legend:=_label(performance,"¹ Игровая нагрузка последнего завершённого подхода в этом сеансе.",13,Club.WATER);legend.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	fonts[activity]=13;activity.add_theme_color_override("font_color",Club.WATER);body.add_child(activity)
+	resized.connect(fit);show_page(0)
+func show_page(index:int)->void:
+	muscles.visible=index==0;performance.visible=index==1;scroll.scroll_vertical=0
+	for i in tabs.get_child_count():tabs.get_child(i).theme_type_variation=&"DvorPrimary" if i==index else &""
+func fit()->void:
+	if not is_inside_tree() or not visible:return
+	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y);var pref:=float(PC.HUD_TEXT[game.hud_text_index]);var available:=size*px
+	var extent:=Vector2(minf(900.,available.x-20.),minf(530.,available.y-16.))/px;panel.offset_left=-extent.x/2;panel.offset_top=-extent.y/2;panel.offset_right=extent.x/2;panel.offset_bottom=extent.y/2
+	panel.add_theme_stylebox_override("panel",Club.plate(Club.BOARD,Club.LINE,roundi(10./px),true))
+	for item in fonts:item.add_theme_font_size_override("font_size",roundi(float(fonts[item])*pref/px))
+	body.add_theme_constant_override("separation",roundi(5./px));muscles.add_theme_constant_override("h_separation",roundi(8./px));muscles.add_theme_constant_override("v_separation",roundi(5./px));table.add_theme_constant_override("h_separation",roundi(8./px));table.add_theme_constant_override("v_separation",roundi(4./px))
+	for b in bars:b.custom_minimum_size.y=5./px
+func refresh()->void:
+	var c:=Composition.describe(game.height_cm,game.growth,game.physique);var regions:Array=c.regions
+	title.text="Карта атлета  /  "+game.nickname
+	summary.text="%d см   ·   %.1f кг   ·   жир %.1f%%   ·   %d ккал"%[game.height_cm,game.body_mass(),c.fat_percent,roundi(game.nutrition.kcal)]
+	for i in muscle_values.size():
+		var pct:=clampf(100.*float(regions[i])/Balance.MAX_GROWTH,0.,100.);muscle_values[i].text="%.1f%%"%pct;bars[i].value=pct
+	grip.text="Хват %.1f   ·   Выносливость хвата %.1f   ·   Утомление хвата %.0f%%   ·   Взрывность %.1f"%[game.grip_strength,game.grip_endurance,game.grip_fatigue,game.explosive_power]
+	for i in cells.size():
+		cells[i][1].text="%.1f"%game.strength[i];cells[i][2].text="%.1f"%game.endurance[i];cells[i][3].text="%.0f%%"%game.fatigue[i];cells[i][4].text="%.2f"%game.last_load[i]
+	activity.text="Подход продолжается  ·  Tab / Esc: назад" if game.active else "Tab / Esc: назад"
+func reveal()->void:
+	if visible or not game.session_ready or game.returning_to_menu:return
+	var owner:=get_viewport().gui_get_focus_owner();previous_focus=weakref(owner) if owner else null
+	show();show_page(0);refresh();fit();clock=0.;set_process(true)
+func dismiss()->void:
+	if not visible:return
+	hide();set_process(false)
+	var owner:Control=previous_focus.get_ref() if previous_focus else null
+	if is_instance_valid(owner) and owner.is_visible_in_tree() and owner.focus_mode!=FOCUS_NONE:owner.grab_focus()
+	previous_focus=null
+func _process(dt:float)->void:
+	if not is_instance_valid(game) or game.returning_to_menu or not game.session_ready or game.modal_ui_open():dismiss();return
+	clock+=dt
+	if clock>=.2:clock=0.;refresh()
+func handle(event:InputEvent)->bool:
+	if not event is InputEventKey or not event.pressed or event.echo:return false
+	var key:int=event.physical_keycode if event.physical_keycode else event.keycode
+	if visible and key in [KEY_ESCAPE,KEY_TAB]:dismiss();return true
+	if visible:return false
+	if key!=KEY_TAB or event.is_command_or_control_pressed() or event.alt_pressed or event.shift_pressed:return false
+	var typing:=get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit
+	# Text fields and already-open modal dialogs retain their keyboard focus traversal.
+	if typing or game.modal_ui_open():return false
+	reveal();return true

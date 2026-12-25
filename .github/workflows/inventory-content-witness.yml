@@ -2,7 +2,7 @@ name: inventory screen native UI A/B
 on:
   workflow_dispatch:
   push:
-    branches: ['review/dvor-inventory-content', 'review/dvor-post-shop-inspection']
+    branches: ['review/dvor-inventory-content', 'review/dvor-post-shop-inspection', 'review/dvor-athlete-equipment-integration']
 permissions:
   contents: read
 jobs:
