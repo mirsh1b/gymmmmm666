@@ -4,6 +4,8 @@ const Dialogue = preload("res://npc_dialogue.gd")
 const Train = preload("res://npc_training.gd")
 const Physique=preload("res://anatomical_physique.gd")
 const Origins = preload("res://npc_origins.gd")
+var legible_factor:=1.0
+var preference:=1.0
 var heading: Label
 var body_weight: Label
 var detail_scroll: ScrollContainer
@@ -13,7 +15,7 @@ var rows: Array[Label] = []
 var bars: Array[ProgressBar] = []
 var extra: Label
 var condition_details:VBoxContainer
-var muscle_details:VBoxContainer
+var muscle_details:GridContainer
 var detail_kind:OptionButton
 var region_labels:Array[Label]=[]
 var region_source:Dictionary={}
@@ -43,7 +45,7 @@ func _ready() -> void:
 	box.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation",4)
 	add_child(box)
-	Club.folio(box,"ID","СПОРТСМЕН РЯДОМ")
+	accessibility_name="Спортсмен рядом"
 	var name_row:=HBoxContainer.new()
 	name_row.add_theme_constant_override("separation",10)
 	box.add_child(name_row)
@@ -77,10 +79,10 @@ func _ready() -> void:
 	detail_kind.focus_mode=Control.FOCUS_ALL
 	body_details.add_child(detail_kind)
 	detail_kind.item_selected.connect(show_detail_kind)
-	muscle_details=VBoxContainer.new()
+	muscle_details=GridContainer.new()
 	body_details.add_child(muscle_details)
 	for title in Physique.REGION_NAMES:
-		var row:=HBoxContainer.new();row.add_theme_constant_override("separation",10);muscle_details.add_child(row)
+		var row:=HBoxContainer.new();row.size_flags_horizontal=Control.SIZE_EXPAND_FILL;muscle_details.add_child(row)
 		var heading_cell:=make_label(row,str(title),16,Club.MUTED)
 		heading_cell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var cell:=make_label(row,"—",16,Club.WATER)
@@ -110,6 +112,22 @@ func _ready() -> void:
 	else:get_viewport().size_changed.connect(fit_height,CONNECT_DEFERRED)
 	hide()
 
+func readable(user_scale:float)->void:
+	if not is_inside_tree() or not is_instance_valid(detail_scroll):return
+	preference=user_scale
+	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y)
+	legible_factor=maxf(1.,.82/px)*user_scale
+	preload("res://ui_motion.gd").scale_text(self,legible_factor)
+	heading.add_theme_font_size_override("font_size",roundi(19*legible_factor))
+	body_weight.add_theme_font_size_override("font_size",roundi(17*legible_factor))
+	muscle_details.add_theme_constant_override("h_separation",roundi(10/px));muscle_details.add_theme_constant_override("v_separation",roundi(2/px))
+	for number in region_labels:
+		number.get_parent().add_theme_constant_override("separation",roundi(2/px))
+		number.get_parent().get_child(0).autowrap_mode=TextServer.AUTOWRAP_OFF
+	detail_button.custom_minimum_size.y=28./px
+	add_theme_stylebox_override("panel",Club.plate(Color("#18272cf7"),Club.LINE,roundi(5./px),true))
+	fit_height.call_deferred()
+
 func show_detail_kind(index:int)->void:
 	muscle_details.visible=index==0
 	condition_details.visible=index!=0
@@ -127,14 +145,26 @@ func show_details(value:bool)->void:
 	fit_height.call_deferred()
 
 func fit_height()->void:
-	if is_queued_for_deletion() or not is_instance_valid(detail_scroll):return
+	# A deferred resize can run after the whole HUD is detached on return to slots.
+	if not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(detail_scroll):return
 	var surface:=get_parent_control()
 	if surface==null:return
 	# A no-wrap numeric column reserves the actual font width after HUD text scaling.
 	for cell in region_labels:
 		var width:=ceilf(cell.get_theme_font("font").get_string_size("100.0%",HORIZONTAL_ALIGNMENT_LEFT,-1,cell.get_theme_font_size("font_size")).x)+6.
 		if not is_equal_approx(cell.custom_minimum_size.x,width):cell.custom_minimum_size.x=width
-	size.x=maxf(120.,minf(392.,surface.size.x-position.x-12.))
+	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y)
+	var need:=0.
+	for number in region_labels:
+		var name:=number.get_parent().get_child(0) as Label
+		var letters:=name.get_theme_font("font").get_string_size(name.text,HORIZONTAL_ALIGNMENT_LEFT,-1,name.get_theme_font_size("font_size")).x
+		need=maxf(need,(letters+number.custom_minimum_size.x)*px+3.)
+	var budget:=minf(366.,surface.size.x*px*.46)
+	var desired_pair:=ceili(need*2.0+25.0)
+	var paired:=body_details.visible and muscle_details.visible and desired_pair<=budget
+	muscle_details.columns=2 if paired else 1
+	var physical_width:=float(desired_pair) if paired else minf(224.+44.*(preference-1.),budget)
+	size.x=maxf(120.,minf(physical_width/px,surface.size.x-position.x-12.))
 	if detail_scroll.visible:
 		var ceiling:=surface.size.y-12.
 		var left:=position.x;var right:=position.x+size.x
