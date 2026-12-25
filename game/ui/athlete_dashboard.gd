@@ -29,8 +29,8 @@ var previous_focus:WeakRef
 func _label(parent:Control,caption:String,pt:int,tone:=Color.WHITE)->Label:
 	var item:=Label.new();item.text=caption;item.add_theme_color_override("font_color",tone);fonts[item]=pt;parent.add_child(item);return item
 func setup(session:Node,parent:Control)->void:
-	game=session;name="AthleteDashboard";z_index=4;hide();set_process(false);color=Color(.023,.042,.052,.90);mouse_filter=Control.MOUSE_FILTER_STOP
-	parent.add_child(self);set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	game=session;name="AthleteDashboard";z_index=4;hide();color=Color(.023,.042,.052,.90);mouse_filter=Control.MOUSE_FILTER_STOP
+	parent.add_child(self);set_process(false);set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(panel);panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER);panel.add_child(body)
 	var top:=HBoxContainer.new();body.add_child(top)
 	title.text="Карта атлета";title.size_flags_horizontal=Control.SIZE_EXPAND_FILL;title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;fonts[title]=22;top.add_child(title)
@@ -81,6 +81,7 @@ func reveal()->void:
 	var owner:=get_viewport().gui_get_focus_owner();previous_focus=weakref(owner) if owner else null
 	show();show_page(0);refresh();fit();clock=0.;set_process(true)
 func dismiss()->void:
+	if not visible:return
 	hide();set_process(false)
 	var owner:Control=previous_focus.get_ref() if previous_focus else null
 	if is_instance_valid(owner) and owner.is_visible_in_tree() and owner.focus_mode!=FOCUS_NONE:owner.grab_focus()

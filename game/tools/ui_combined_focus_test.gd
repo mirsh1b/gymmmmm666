@@ -9,6 +9,7 @@ func tap(k:Key):
 	for on in [true,false]:var x:=InputEventKey.new();x.keycode=k;x.physical_keycode=k;x.pressed=on;Input.parse_input_event(x);Input.flush_buffered_events()
 func go():
 	var g=G.new();var d:="user://combined-"+str(Time.get_ticks_usec());g.save_store=Store.new(d,d+"/legacy.json");g.slot_index=1;root.add_child(g);await process_frame;g.set_process(false);g.set_physics_process(false)
+	ck(not g.status_board.is_processing() and not g.load_workbench.is_processing(),"closed overlays start inert and cannot take keyboard focus")
 	var shortcut:Button=g.hud_visual_row.get_node("DashboardShortcut");g.toggle_field_tools();g.refresh_hud();await process_frame
 	ck(shortcut.is_visible_in_tree() and shortcut.text.contains("Tab"),"discoverable stats shortcut in Tools")
 	shortcut.pressed.emit();ck(g.status_board.visible,"click opens the live dashboard");tap(KEY_ESCAPE);ck(not g.status_board.visible,"Esc from the clickable dashboard");g.toggle_field_tools()

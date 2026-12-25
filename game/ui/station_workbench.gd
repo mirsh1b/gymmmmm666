@@ -33,7 +33,7 @@ func kind()->String:
 	if game.exercise<6:return "vest" if game.exercise==1 else "belt"
 	return "body"
 func setup(session:Node,parent:Control)->void:
-	game=session;name="StationWorkbench";hide();set_process(false);color=Color(.03,.045,.054,.91);mouse_filter=Control.MOUSE_FILTER_STOP;parent.add_child(self);set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	game=session;name="StationWorkbench";hide();color=Color(.03,.045,.054,.91);mouse_filter=Control.MOUSE_FILTER_STOP;parent.add_child(self);set_process(false);set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	trigger.text="Настроить нагрузку";trigger.accessibility_name="Рабочая нагрузка на этом снаряде";trigger.focus_mode=FOCUS_ALL;trigger.add_theme_font_size_override("font_size",17);var list:Node=game.station_heading.get_parent();list.add_child(trigger);list.move_child(trigger,game.station_heading.get_index()+1);trigger.pressed.connect(open)
 	add_child(panel);panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER);panel.add_child(column)
 	var top:=HBoxContainer.new();column.add_child(top);fonts[topic]=18;topic.size_flags_horizontal=Control.SIZE_EXPAND_FILL;topic.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;top.add_child(topic)
@@ -49,6 +49,7 @@ func open()->void:
 	if not game.session_ready or game.returning_to_menu or blocked() or game.modal_ui_open():return
 	weight_kind=kind();selected_ex=game.exercise;populate();show();refresh();fit();set_process(true);close.grab_focus()
 func dismiss()->void:
+	if not visible:return
 	hide();set_process(false);selected_ex=-1
 	if trigger.is_inside_tree() and trigger.is_visible_in_tree():trigger.grab_focus()
 	game.sync_menu_keys()
