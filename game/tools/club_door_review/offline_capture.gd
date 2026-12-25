@@ -70,7 +70,11 @@ func run_witness()->void:
 	print("CLUB_PROBE_START ", OS.get_environment("CLUB_REVIEW_SIZE"), " ", OS.get_environment("CLUB_REVIEW_RESULT"), " ",RenderingServer.get_current_rendering_method())
 	var app:=get_parent()
 	var win:=get_window();win.mode=Window.MODE_WINDOWED
-	win.min_size=Vector2i.ZERO;win.size=asked
+	# Unmodified production cold capture precedes this deterministic gate pass.
+	# Decorations on hosted machines can otherwise cap a 720p client at 718px.
+	win.borderless=true;win.unresizable=false
+	win.min_size=Vector2i.ZERO;win.max_size=Vector2i.ZERO
+	win.position=Vector2i.ZERO;win.size=asked
 	for _i in 60:
 		await get_tree().process_frame
 		if win.size==asked:break

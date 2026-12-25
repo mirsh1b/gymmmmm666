@@ -41,10 +41,14 @@ try {
 			Copy-Item "$cold/*.png","$cold/cold.json","$cold/engine.log" $dst
 		} else {
 			$origData=$env:APPDATA;$origLocal=$env:LOCALAPPDATA
+			$caseFailures=@()
+			python "$tool/runner_display.py" prepare
+			if($LASTEXITCODE){throw 'Could not enumerate CI display modes'}
 			try{
 				$env:APPDATA=Join-Path $temp 'private-profile';$env:LOCALAPPDATA=$env:APPDATA;New-Item -ItemType Directory $env:APPDATA|Out-Null
-				foreach($size in @('1280x720','1920x1080','526x360')){
+				foreach($size in @('526x360','1280x720','1920x1080')){
 					foreach($result in @('offline','handoff')){
+						try{
 						$env:CLUB_REVIEW_SIZE=$size;$env:CLUB_REVIEW_RESULT=$result
 						$env:CLUB_REVIEW_OUT=Join-Path $art "$size-$result";New-Item -ItemType Directory $env:CLUB_REVIEW_OUT|Out-Null
 						$log=Join-Path $env:CLUB_REVIEW_OUT 'engine.log'
@@ -60,9 +64,14 @@ try {
 						if(!$w.inherited_gate -or $w.helper_requests -ne $count -or @($w.screens.PSObject.Properties).Count -ne 3){throw 'Receipt contradicted real gate outcome'}
 						Write-Host "CLUB_OBSERVED $review $size $result helper-requests=$($w.helper_requests)"
 						if(Select-String "$log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:'){throw 'Runtime error'}
+						}catch{
+							$caseFailures+="$size/$result : $_"
+							Write-Host "CLUB_CASE_FAILED $size/$result : $_"
+						}
 					}
 				}
-			}finally{$env:APPDATA=$origData;$env:LOCALAPPDATA=$origLocal}
+				if($caseFailures.Count){throw ("Exact native cases failed: " + ($caseFailures -join '; '))}
+			}finally{$env:APPDATA=$origData;$env:LOCALAPPDATA=$origLocal;python "$tool/runner_display.py" restore}
 		}
 	}
 } finally {
