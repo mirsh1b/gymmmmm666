@@ -103,20 +103,24 @@ static func build_character_menu(g: State, root: Control) -> void:
 	stats_card.custom_minimum_size.x=554
 	stats_card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	stats.add_theme_constant_override("separation",5)
-	g.character_section(stats,"ТЕЛОСЛОЖЕНИЕ")
+	var details:=VBoxContainer.new()
+	details.name="BodyDetails";details.add_theme_constant_override("separation",5);stats.add_child(details)
+	g.character_section(details,"ТЕЛОСЛОЖЕНИЕ")
 	for name_value in ["Рост","Масса тела","Сила хвата","Выносливость хвата","Взрывная сила"]:
 		if g.character_stats.size()==2:
-			stats.add_child(HSeparator.new())
-			g.character_section(stats,"ХАРАКТЕРИСТИКИ")
+			details.add_child(HSeparator.new())
+			g.character_section(details,"ХАРАКТЕРИСТИКИ")
 		var line:=HBoxContainer.new()
-		stats.add_child(line)
+		details.add_child(line)
 		var title:=g.label(line,name_value,18)
 		title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		g.character_stats.append(g.character_number(line,154))
-	stats.add_child(HSeparator.new())
-	g.character_section(stats,"СИЛА И ВЫНОСЛИВОСТЬ")
+	var divider:=HSeparator.new();divider.name="TableDivider";stats.add_child(divider)
+	var table:=VBoxContainer.new()
+	table.name="PerformanceTable";table.add_theme_constant_override("separation",5);stats.add_child(table)
+	g.character_section(table,"СИЛА И ВЫНОСЛИВОСТЬ")
 	var head:=HBoxContainer.new()
-	stats.add_child(head)
+	table.add_child(head)
 	var muscle:=g.label(head,"Группа",16)
 	muscle.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	for heading in ["Сила","Выносливость"]:
@@ -125,7 +129,7 @@ static func build_character_menu(g: State, root: Control) -> void:
 		title.text=heading
 	for name_value in State.MUSCLES:
 		var line:=HBoxContainer.new()
-		stats.add_child(line)
+		table.add_child(line)
 		var title:=g.label(line,name_value,18)
 		title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		g.character_strength.append(g.character_number(line,100))
@@ -182,6 +186,12 @@ static func fit_character_menu(g: State) -> void:
 		c.visible=not compact or i==g.profile_tab
 		c.custom_minimum_size.x=minf((w-85*f) if compact else (535*f if i==0 else 465*f),w-32*f)
 		(g.card_buttons.get_child(i) as Button).theme_type_variation=&"DvorPrimary" if i==g.profile_tab else &""
+	# In the tabbed layout, lead with the actual strength table instead of burying its
+	# heading below all five body metrics. The metrics stay accessible by scrolling.
+	var stats:VBoxContainer=g.profile_sheets[1].get_child(0)
+	var leading:Control=stats.get_node("PerformanceTable" if compact else "BodyDetails")
+	if leading.get_index()!=0:
+		stats.move_child(leading,0);stats.move_child(stats.get_node("TableDivider"),1)
 	# Measure at the active font and zoom; never wrap a unit, region name or table heading.
 	var name_width:=0.
 	for region in g.character_bars:
