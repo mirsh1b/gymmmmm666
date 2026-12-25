@@ -51,7 +51,14 @@ try {
 						$arg=@('--audio-driver','Dummy','--log-file',('"{0}"' -f $log))+ $renderer
 						$p=Start-Process -FilePath $exe -ArgumentList $arg -PassThru
 						if(!$p.WaitForExit(90000)){Stop-Process -Id $p.Id -Force;throw 'Window capture timed out'}
-						if($p.ExitCode -ne 0 -or !(Test-Path "$env:CLUB_REVIEW_OUT/witness.json")) {throw "Missing real gate output: $size-$result"}
+						$p.Refresh()
+						if(Test-Path $log){Get-Content -Encoding utf8 -LiteralPath $log | Select-Object -Last 60 | Write-Host}
+						$receipt=Join-Path $env:CLUB_REVIEW_OUT 'witness.json'
+						if($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath $receipt)){throw "Gate failed: $size/$result exit=$($p.ExitCode) receipt=$(Test-Path -LiteralPath $receipt)"}
+						$w=Get-Content -Encoding utf8 -Raw -LiteralPath $receipt | ConvertFrom-Json
+						$count=if($result -eq 'handoff'){1}else{0}
+						if(!$w.inherited_gate -or $w.helper_requests -ne $count -or @($w.screens.PSObject.Properties).Count -ne 3){throw 'Receipt contradicted real gate outcome'}
+						Write-Host "CLUB_OBSERVED $review $size $result helper-requests=$($w.helper_requests)"
 						if(Select-String "$log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:'){throw 'Runtime error'}
 					}
 				}
