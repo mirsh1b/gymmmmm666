@@ -1,0 +1,56 @@
+name: Integrated CZ X2 - all 34 actual Windows solo exercise routes
+on:
+  push:
+    branches: [review/cz-x2-100-native]
+permissions: {contents: read}
+jobs:
+  diagnose:
+    name: Export integrated Windows athlete: lane ${{ matrix.lane }}
+    runs-on: windows-latest
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: {lane: [1, 2, 3, 4, 5, 6]}
+    steps:
+      - name: Preserve exact source line endings for hash receipts
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: harness, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: current, ref: 388e09b82457691e9031fb7a2f75eec62a5ade1c, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: derivative, ref: 17ec050e7032946388ed52305807dfadcf8ac319, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: previous, ref: ac84ee7a6efd727cff22a33e2320fa48fb1a257f, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Pinned official engine and Windows release template
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip install 'numpy==2.2.6' 'pillow==11.3.0'
+          if($LASTEXITCODE){throw 'Python dependencies unavailable'}
+          $base='https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable'
+          $z="$env:RUNNER_TEMP/engine.zip";curl.exe -fsSL --retry 2 "$base/Godot_v4.7.2-stable_win64.exe.zip" -o $z
+          if($LASTEXITCODE){throw 'Godot unavailable'}
+          Expand-Archive $z "$env:RUNNER_TEMP/engine"
+          $editor=(Get-ChildItem "$env:RUNNER_TEMP/engine" -Filter '*_console.exe' -Recurse|Select-Object -First 1).FullName
+          if(!$editor){throw 'Missing Windows executable'}
+          "GODOT_EXE=$editor" >> $env:GITHUB_ENV
+          $t="$env:RUNNER_TEMP/templates.zip";curl.exe -fsSL --retry 2 "$base/Godot_v4.7.2-stable_export_templates.tpz" -o $t
+          if($LASTEXITCODE){throw 'Export template unavailable'}
+          python -c "import zipfile,os,pathlib; f=zipfile.ZipFile(r'$t'); p=pathlib.Path(os.environ['APPDATA'])/'Godot/export_templates/4.7.2.stable'; p.mkdir(parents=True,exist_ok=True); [(p/pathlib.PurePosixPath(n).name).write_bytes(f.read(n)) for n in f.namelist() if n.startswith('templates/') and ('windows' in n or 'd3d12' in n.lower()) and n.lower().endswith(('.exe','.dll'))]; assert (p/'windows_release_x86_64.exe').is_file()"
+          if($LASTEXITCODE){throw 'Template extraction failed'}
+      - name: Actual slot to station, native full range of assigned exercise routes
+        shell: pwsh
+        env: {LANE: '${{ matrix.lane }}'}
+        run: '& ./harness/reviews/cz-x2-100/run.ps1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-CZ-X2-100-lane-${{ matrix.lane }}-Windows-native
+          path: ${{ runner.temp }}/cz-X2-artifacts/
+          if-no-files-found: warn
+          retention-days: 7

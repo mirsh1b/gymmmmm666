@@ -1,0 +1,12 @@
+CZ-04 FINAL / MALE BASE MUSCULAR ANATOMY
+Original 3D character and authored 1K skin/eye/PBR textures: Harshit Prajapati (embedded GLB credit, https://sketchfab.com/harshit77), distributed as CharacterZone.
+Model page: https://sketchfab.com/3d-models/male-base-muscular-anatomy-0954aa04666d45aab9633009318f7b66
+Original title: Male base muscular anatomy. License: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+Derivative changes: normalization to 178cm; independently weighted eight regional geometry growth keys and adipose channel; revised legs/hands/axilla and heavyweight anatomy; localized smoothing of lateral back/upper-chest/pose artifacts; corrected lower-abdomen/mouth-corner crossings, separately authored calibrated fat range 5–26%, fitted athletic briefs (all 66 neutral profiles), 39-bone weighted FK skeleton, 6 neutral skeletal actions, 3 continuous fat sweeps and 2 diagnostics; 8 facial shape variants (ID32–39 separately provided sparse offsets to body, eyes, brows and hair); scalp groom, brows, original-skin derivative regional mask, 1K vascular height and local normal refinements; standalone review and QA. This is a new derivative, not an endorsement by the source creator. Original maps remain identified as 1K. New derivative files distributed under CC BY 4.0.
+Game derivative: selected CZ proportions on the production 44-joint driver; calibrated shape volume and 28 visual-only quaternion support samples for knees/elbows. No original author endorsement.
+Diagnostic G opt-in regional tissue derivative: authored 16 contraction and 16 pump shape fields, G rest-space remap and localized fold protection. Same attribution and CC BY 4.0, no endorsement.
+
+Latest local adaptation: 44 unchanged gameplay joints, 86 rendering transforms including separate shoulder swing/roll guides, localized geometry and skin-weight changes; compatible transient flex/pump fields on the pinned imported mesh. In-game attribution: Settings > System.
+L-only diagnostic: localized elbow-weight recovery and re-indexed temporary regional contractions/pump for engine 4.7.2 and 4.8 on that exact elbow surface; same CharacterZone / Harshit Prajapati attribution, CC BY 4.0.
+
+Current research derivative: 100 render bindings follow the unchanged 44 control joints. The additional 14 samples distribute wrist roll over the forearm cuff; adjoining elbow samples follow a transported joint centre. Temporary regional tissue uses version-specific 4.7.2 and 4.8 target maps. Original source and authorship as above.
