@@ -12,6 +12,9 @@ $exe="$tmp/Dvor.exe"
 if($LASTEXITCODE -or !(Test-Path $exe) -or !(Test-Path "$tmp/Dvor.pck") -or (Select-String "$art/export.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Actual Windows release export failed'}
 $hashes=@{exe=(Get-FileHash $exe -Algorithm SHA256).Hash;pck=(Get-FileHash "$tmp/Dvor.pck" -Algorithm SHA256).Hash;side=$env:SIDE;source='official 664 + same isolated local render adapter; only GLB skin weights vary';producer='Harshit Prajapati / CharacterZone, CC BY 4.0';license='https://creativecommons.org/licenses/by/4.0/'}
 $hashes|ConvertTo-Json|Set-Content "$art/export-receipt.json" -Encoding utf8
+# WFP requires a canonical Windows path, not PowerShell's accepted mixed slashes.
+$exe=(Get-Item -LiteralPath $exe -ErrorAction Stop).FullName
+if($exe.Contains('/') -or ![IO.Path]::IsPathRooted($exe)){throw "Noncanonical firewall executable path: $exe"}
 $rule='DVOR-CZ-Private-Runner-'+[Guid]::NewGuid().ToString()
 New-NetFirewallRule -DisplayName $rule -Program "$exe" -Direction Outbound -Action Block -Profile Any | Out-Null
 try{
