@@ -84,7 +84,22 @@ func go():
  if not skin.is_visible_in_tree() or skel.get_bone_count()!=int(OS.get_environment("CZ_EXPECT_BONES")) or skin.skin.get_bind_count()!=int(OS.get_environment("CZ_EXPECT_BONES")) or skin.get_blend_shape_count()!=9:stop("wrong skin or active palette");return
  if g.height_cm!=cm or g.athlete.height_cm!=cm or absf(g.body_mass()-kg)>.001:stop("actual slot does not support requested body; no relabeling");return
  if capture:
-  root.mode=Window.MODE_WINDOWED;root.borderless=true;root.unresizable=false;root.size=Vector2i(832,560);cam=Camera3D.new();g.add_child(cam);cam.projection=Camera3D.PROJECTION_ORTHOGONAL
+  root.mode=Window.MODE_WINDOWED;root.borderless=true;root.unresizable=false
+  # The shipping viewport is fixed at 16:9 + keep. This review camera instead
+  # requests an 832x560 native client with no letterbox, not a resampled image.
+  root.content_scale_mode=Window.CONTENT_SCALE_MODE_DISABLED
+  root.content_scale_aspect=Window.CONTENT_SCALE_ASPECT_EXPAND
+  root.content_scale_factor=1.;root.content_scale_size=Vector2i(832,560)
+  root.size=Vector2i(832,560)
+  for attempt in 8:
+   await get_tree().process_frame;await RenderingServer.frame_post_draw
+   var raster:=root.get_texture().get_size()
+   var measured:=Vector2i(raster)
+   print("CZ_CLIENT_PROBE ",attempt," client=",root.size," native=",measured)
+   if measured==Vector2i(832,560):break
+   if attempt==7:stop("Could not establish real 832x560 capture: "+str(measured));return
+   if measured.x>0 and measured.y>0:root.size+=Vector2i(832,560)-measured
+  cam=Camera3D.new();g.add_child(cam);cam.projection=Camera3D.PROJECTION_ORTHOGONAL
  var family:=0
  if ex in [1,14,15,16]:family=1
  elif ex in [5,6,22,23]:family=ex
@@ -183,7 +198,7 @@ func step():
  for i in 44:
   var tr:Transform3D=skel.global_transform*skel.get_bone_global_pose(i)
   var q:=tr.basis.orthonormalized().get_rotation_quaternion();pts.append(tr.origin);rots.append(q)
-  if not tr.is_finite():invalid=true
+  if not tr.is_finite():stop("Non-finite control "+str(i)+" tick="+str(tick));return
   if lastpoints.size()==44:
    var d:=tr.origin.distance_to(lastpoints[i]);var a:=rad_to_deg(q.angle_to(lastrot[i]))
    if d>peak:peak=d;joint=i
@@ -196,8 +211,11 @@ func step():
  if capture and tick%3==0:
   await get_tree().process_frame;await RenderingServer.frame_post_draw
   var im:=root.get_texture().get_image()
-  if im==null or im.get_size()!=Vector2i(832,560) or im.get_used_rect().size.x<32 or im.save_png(out.path_join("frame-%05d.png"%shot))!=OK:invalid=true
-  else:shot+=1
+  if im==null:stop("Null native raster tick "+str(tick));return
+  if im.get_size()!=Vector2i(832,560) or im.get_used_rect().size.x<32:stop("Wrong native raster tick=%s size=%s used=%s"%[tick,im.get_size(),im.get_used_rect()]);return
+  var write_error:=im.save_png(out.path_join("frame-%05d.png"%shot))
+  if write_error!=OK:stop("Cannot save native PNG tick=%s error=%s"%[tick,error_string(write_error)]);return
+  shot+=1
 
 func sample_rings():
  var ring_count:=0;var strap_count:=0;var error:=0.;var length_error:=0.
