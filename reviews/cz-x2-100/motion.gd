@@ -124,7 +124,14 @@ func go():
   if family==1:focal=at+Vector3(0,.82,.62)
   if family in [6,23,24]:focal.y=at.y+1.00
   if ex in [2,17,18,19,30,31]:focal.y=at.y+2.25
-  cam.size=3.95 if family in [0,28] else 3.05;cam.position=focal+Vector3(3.4,.74,-4.6);cam.look_at(focal);cam.make_current()
+  # Diagnostic camera only: flag uses the actual left upright at x=-1.22, not the station origin.
+  # Keep the lens close, on the yard side; retain real scene occlusion so the footage can fail review.
+  var side := OS.get_environment("DVOR_FLAG_REVIEW_CAMERA")
+  if ex!=20 or not side in ["1","2"]:stop("Only the two explicit ID20 review angles are supported");return
+  focal=at+Vector3(-1.0,1.52,.47)
+  cam.size=2.90
+  cam.position=focal+Vector3(-2.20 if side=="1" else 2.10,.42,1.04 if side=="1" else .70)
+  cam.look_at(focal);cam.make_current()
   g.hud_root.hide()
  var enter:=KEY_F if family==1 else KEY_E
  key(enter,true);phase="mount";await step();key(enter,false)
@@ -170,7 +177,7 @@ func go():
  # Test E on an active hold. Space intentionally remains down until release begins.
  phase="dismount";key(KEY_SHIFT,false);key(KEY_E,true);await step();key(KEY_E,false);key(KEY_SPACE,false)
  for i in 110:await step()
- var report:={"source_revision":OS.get_environment("DVOR_REV"),"native_morph_count":skin.get_blend_shape_count(),"tissue_enabled":cz.tissue_adapter.enabled,"peak_flex_weight":max_flex,"peak_pump_weight":max_pump,"integrated_model":true,"surface_landmarks":landmark_log,"mode":OS.get_environment("DVOR_LABEL"),"engine":Engine.get_version_info().string,"display":DisplayServer.get_name(),"native_driver":native_driver,"native_surface_sha":native_surface_sha,"actual_grip":g.grip,"gpu":RenderingServer.get_video_adapter_name(),"resource_sha":str(ProjectSettings.get_setting("cz_review/geometry_sha","")),"scope":"actual integrated 100-bind CZ athlete, production #664 solo rules; phase/shape inputs not injected; no final aesthetic approval","method":RenderingServer.get_current_rendering_method(),"cpu_pose_only":not capture,"camera_pngs":shot,"visual_accepted":false,"height_cm":cm,"mass_kg":kg,"exercise":ex,"tick_hz":60,"also_stepped_game_process":world_step,"measured_ticks":tick,"best_height":best_height,"actual_reps":best_reps,"hold_seconds":best_hold,"goal_reached":achieved,"actual_shift_taps":control_taps,"actual_failure":refused,"outcome":reason,"walk_control_restored":not g.mounted and not g.dismounting,"driver_bones":44,"skin_bones":skin.skin.get_bind_count(),"hand_surface":surface_probe.result() if surface_probe else {},"ring_phase_stats":gear_by_phase,"ring_observed_ticks":ring_frames,"ring_bad_visible_counts":bad_count,"ring_anchor_error_peak_m":peak_anchor,"ring_strap_length_error_peak_m":peak_active_len,"physics_trace":frames,"joint_delta_peak_by_phase":metrics}
+ var report:={"review_camera":OS.get_environment("DVOR_FLAG_REVIEW_CAMERA"),"camera_world":str(cam.global_position) if cam else "", "station_world":str(at),"source_revision":OS.get_environment("DVOR_REV"),"native_morph_count":skin.get_blend_shape_count(),"tissue_enabled":cz.tissue_adapter.enabled,"peak_flex_weight":max_flex,"peak_pump_weight":max_pump,"integrated_model":true,"surface_landmarks":landmark_log,"mode":OS.get_environment("DVOR_LABEL"),"engine":Engine.get_version_info().string,"display":DisplayServer.get_name(),"native_driver":native_driver,"native_surface_sha":native_surface_sha,"actual_grip":g.grip,"gpu":RenderingServer.get_video_adapter_name(),"resource_sha":str(ProjectSettings.get_setting("cz_review/geometry_sha","")),"scope":"actual integrated 100-bind CZ athlete, production #664 solo rules; phase/shape inputs not injected; no final aesthetic approval","method":RenderingServer.get_current_rendering_method(),"cpu_pose_only":not capture,"camera_pngs":shot,"visual_accepted":false,"height_cm":cm,"mass_kg":kg,"exercise":ex,"tick_hz":60,"also_stepped_game_process":world_step,"measured_ticks":tick,"best_height":best_height,"actual_reps":best_reps,"hold_seconds":best_hold,"goal_reached":achieved,"actual_shift_taps":control_taps,"actual_failure":refused,"outcome":reason,"walk_control_restored":not g.mounted and not g.dismounting,"driver_bones":44,"skin_bones":skin.skin.get_bind_count(),"hand_surface":surface_probe.result() if surface_probe else {},"ring_phase_stats":gear_by_phase,"ring_observed_ticks":ring_frames,"ring_bad_visible_counts":bad_count,"ring_anchor_error_peak_m":peak_anchor,"ring_strap_length_error_peak_m":peak_active_len,"physics_trace":frames,"joint_delta_peak_by_phase":metrics}
  var f:=FileAccess.open(out.path_join("case.json"),FileAccess.WRITE)
  if not f:stop("cannot save receipt");return
  f.store_string(JSON.stringify(report));f.close();print("LIVE CASE ",ex," ",cm,"/",kg," ",tick," ticks; reached=",achieved," refused=",refused," exit=",report.walk_control_restored)

@@ -27,8 +27,9 @@ $failures=@()
 try{
  $env:APPDATA="$tmp/dvor-motion-qa/data";$env:LOCALAPPDATA="$tmp/dvor-motion-qa/local";New-Item -ItemType Directory $env:APPDATA,$env:LOCALAPPDATA|Out-Null
  $env:DVOR_REV=$rev;$env:DVOR_CAPTURE='1';$env:DVOR_WORLD_STEP='1';$env:CZ_EXPECT_BONES='100'
- $routes=Get-Content "$tool/routes.json" -Raw|ConvertFrom-Json;$cases=$routes.PSObject.Properties[$env:LANE].Value
- if($cases.Count -lt 5){throw 'Missing expected test cases'}
+ if($env:LANE -notin @('1','2')){throw 'Only the two private review camera sides are expected'}
+ $env:DVOR_FLAG_REVIEW_CAMERA=$env:LANE
+ $cases=@('20.0.191.100.41')
  foreach($item in $cases){
   $ex,$grip,$cm,$kg,$morph=$item.Split('.');$env:DVOR_EX=$ex;$env:DVOR_GRIP=$grip;$env:DVOR_CM=$cm;$env:DVOR_KG=$kg;$env:CZ_EXPECT_MORPHS=$morph
   $env:DVOR_CASE_OUT="$tmp/case-$item";New-Item -ItemType Directory $env:DVOR_CASE_OUT|Out-Null

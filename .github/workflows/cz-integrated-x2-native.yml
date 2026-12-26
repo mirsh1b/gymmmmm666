@@ -1,17 +1,17 @@
-name: Integrated CZ X2 - all 34 actual Windows solo exercise routes
+name: Integrated CZ X2 - flag ID20 two unobstructed review angles
 on:
   push:
-    branches: [review/cz-x2-100-native]
+    branches: [review/cz-x2-id20-camera]
 permissions: {contents: read}
 jobs:
   diagnose:
-    name: Export integrated Windows athlete lane ${{ matrix.lane }}
+    name: Verify genuine Windows flag camera ${{ matrix.lane }}
     runs-on: windows-latest
-    timeout-minutes: 110
+    timeout-minutes: 45
     strategy:
       fail-fast: false
-      max-parallel: 4
-      matrix: {lane: [1, 2, 3, 4, 5, 6]}
+      max-parallel: 2
+      matrix: {lane: [1, 2]}
     steps:
       - name: Preserve exact source line endings for hash receipts
         shell: pwsh
@@ -43,14 +43,14 @@ jobs:
           if($LASTEXITCODE){throw 'Export template unavailable'}
           python -c "import zipfile,os,pathlib; f=zipfile.ZipFile(r'$t'); p=pathlib.Path(os.environ['APPDATA'])/'Godot/export_templates/4.7.2.stable'; p.mkdir(parents=True,exist_ok=True); [(p/pathlib.PurePosixPath(n).name).write_bytes(f.read(n)) for n in f.namelist() if n.startswith('templates/') and ('windows' in n or 'd3d12' in n.lower()) and n.lower().endswith(('.exe','.dll'))]; assert (p/'windows_release_x86_64.exe').is_file()"
           if($LASTEXITCODE){throw 'Template extraction failed'}
-      - name: Actual slot to station, native full range of assigned exercise routes
+      - name: Actual slot to flag, alternate native review camera
         shell: pwsh
         env: {LANE: '${{ matrix.lane }}'}
         run: '& ./harness/reviews/cz-x2-100/run.ps1'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: actual-CZ-X2-100-lane-${{ matrix.lane }}-Windows-native
+          name: actual-CZ-X2-flag-ID20-camera-${{ matrix.lane }}-Windows-native
           path: ${{ runner.temp }}/cz-X2-artifacts/
           if-no-files-found: warn
           retention-days: 7
