@@ -1,0 +1,79 @@
+name: Windows native readability of graphics choices and walking controls
+on:
+  push:
+    branches: [review/ui-graphics-walk-664-native]
+permissions: {contents: read}
+jobs:
+  compare-new-views:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: {variant: [before, after]}
+    steps:
+      - name: Preserve source bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: harness, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: game-root, ref: 388e09b82457691e9031fb7a2f75eec62a5ade1c, persist-credentials: false}
+      - name: Check three new UI file edits and run actual Windows GUI
+        shell: pwsh
+        env: {VARIANT: '${{ matrix.variant }}'}
+        run: |
+          $ErrorActionPreference='Stop'
+          $tool=(Resolve-Path harness/reviews/ui-graphics-walk-664).Path
+          $repo=(Resolve-Path game-root).Path
+          if((git -C "$repo" rev-parse HEAD) -ne '388e09b82457691e9031fb7a2f75eec62a5ade1c'){throw 'Not exact official 664'}
+          if((Get-FileHash "$tool/graphics-walking-only.patch").Hash -ne '6BFAF70A16AF176F4AEA5012BEC50A9D5B4E771123E30F50BDEF46E11B8ED16F'){throw 'Unreviewed patch'}
+          if((Get-FileHash "$tool/graphics_walking_native_witness.gd").Hash -ne '5074E51205C9A0537BB96DC807F8DA2A1A5BC373A540030E568414488F63146D'){throw 'Unreviewed witness'}
+          if($env:VARIANT -eq 'after'){
+            git -C "$repo" apply --check "$tool/graphics-walking-only.patch"
+            if($LASTEXITCODE){throw 'Patch not applicable'}
+            git -C "$repo" apply "$tool/graphics-walking-only.patch"
+            if($LASTEXITCODE){throw 'Patch failed'}
+            $actual=@(git -C "$repo" diff --name-only | Sort-Object)
+            $wanted=@('game/core/menus.gd','game/ui/field_density.gd','game/ui/modal_density.gd'|Sort-Object)
+            if(Compare-Object $actual $wanted){throw 'Unexpected file outside visual UI scope'}
+          }
+          $bin="$env:RUNNER_TEMP/godot";$zip="$env:RUNNER_TEMP/engine.zip"
+          curl.exe -fsSL --retry 2 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE){throw 'Native Windows engine unavailable'}
+          Expand-Archive $zip $bin
+          $exe=(Get-ChildItem $bin -Recurse -Filter '*_console.exe'|Select-Object -First 1).FullName
+          if(!$exe){throw 'Exact engine unavailable'}
+          $out="$env:RUNNER_TEMP/proof"
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-ui-audit-664/data";$env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-ui-audit-664/local"
+          New-Item -ItemType Directory $out,$env:APPDATA,$env:LOCALAPPDATA |Out-Null
+          $env:DVOR_UI_AUDIT_VARIANT=$env:VARIANT;$env:DVOR_UI_AUDIT_OUT=$out;$env:DVOR_UI_AUDIT_PNG=$out
+          & $exe --headless --editor --path "$repo/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import error'}
+          & $exe --path "$repo/game" --resolution 1280x720 --audio-driver Dummy --rendering-method forward_plus --rendering-driver d3d12 --fixed-fps 60 --script "$tool/graphics_walking_native_witness.gd" *> "$out/native.log"
+          if($LASTEXITCODE -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:|HARNESS FAILURE')){Get-Content "$out/native.log" -Tail 30;throw 'Actual Windows raster or numeric checks failed'}
+          $p=Get-Content "$out/native-witness-$env:VARIANT.json" -Raw|ConvertFrom-Json
+          if($p.images.Count -ne 24 -or $p.graphics.Count -ne 348 -or $p.display -eq 'headless' -or $p.os -ne 'Windows' -or $p.driver -ne 'd3d12'){throw 'Missing native raster/metrics'}
+          Write-Host "WINDOWS_EXACT_664_READABILITY $env:VARIANT $($p.os) $($p.gpu) frames=$($p.images.Count) values=$($p.graphics.Count) failures=$($p.failed_harness)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: new-664-native-graphics-walk-${{ matrix.variant }}
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: warn
+          retention-days: 7
+  match:
+    needs: compare-new-views
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {pattern: new-664-native-graphics-walk-*, path: pairs}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Compare original hashes, actual text boxes and mounted control parity
+        run: |
+          python -m pip install 'pillow==11.3.0'
+          python reviews/ui-graphics-walk-664/compare_focus.py pairs/new-664-native-graphics-walk-before/native-witness-before.json pairs/new-664-native-graphics-walk-after/native-witness-after.json comparison.json
+      - uses: actions/upload-artifact@v4
+        with: {name: new-664-native-graphics-walk-comparison, path: comparison.json, retention-days: 7}
