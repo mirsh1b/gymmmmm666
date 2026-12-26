@@ -4,6 +4,7 @@ const S=preload("res://core/session_state.gd")
 static func apply(g:S)->void:
 	var training:=g.mounted and g.active
 	var px:=maxf(.25,g.get_viewport().get_stretch_transform().get_scale().y)
+	fit_walking_text(g,px)
 	var physical:=maxf(1.0,.84/px)*float(S.PCSettings.HUD_TEXT[g.hud_text_index])
 	for cue in [g.motion_label,g.hint,g.reserve_title,g.fatigue_title]:
 		if is_instance_valid(cue) and not is_equal_approx(cue.get_theme_font_size("font_size"),roundf(16.0*physical)):
@@ -38,3 +39,38 @@ static func apply(g:S)->void:
 		g.record_name.text="—"
 		g.record_name.tooltip_text="Личный рекорд ещё не установлен."
 	else:g.record_name.tooltip_text="Личный рекорд до этого подхода."
+
+# Only the already existing walking cues, wallet and unfolded tool buttons.
+# Do not change mounted HUD sizing, bag, controls, timers, exercise state or navigation.
+static func fit_walking_text(g:S,px:float)->void:
+	var pref:=float(S.PCSettings.HUD_TEXT[g.hud_text_index])
+	var items:Array=[g.floor_button,g.rest_button,g.station_button,g.counter_button,g.wardrobe_open_button,g.wallet_label,g.contract_label,g.tools_disclosure]
+	if is_instance_valid(g.hud_visual_row):
+		items.append_array(g.hud_visual_row.get_children())
+	for item in items:
+		if not is_instance_valid(item) or not item is Control:continue
+		var c:=item as Control
+		if not (c is Label or c is BaseButton):continue
+		var base:=float(c.get_meta(S.UI.FONT_BASE_META,c.get_theme_font_size("font_size")))
+		var factor:=pref
+		if not g.mounted:factor*=maxf(1.0,12.5/maxf(1.0,base*px))
+		if c.get_theme_font_size("font_size")!=maxi(10,roundi(base*factor)):
+			S.UI.scale_text(c,factor)
+	# At narrow 800px the wallet and tools already need most of the row.
+	# Wrap the existing contract caption to its own line instead of forcing
+	# 13 one-word/glyph lines between the two controls. Restore original
+	# parents exactly on mount or when all text fits horizontally.
+	if not is_instance_valid(g.workout_wallet_row) or not is_instance_valid(g.contract_label):return
+	var row:=g.workout_wallet_row
+	var outer:=row.get_parent() as VBoxContainer
+	if outer==null or outer.size.x<=0:return
+	var caption:=g.contract_label
+	var need:=g.wallet_label.get_combined_minimum_size().x+g.tools_disclosure.get_combined_minimum_size().x
+	need+=caption.get_theme_font("font").get_string_size(caption.text,HORIZONTAL_ALIGNMENT_LEFT,-1,caption.get_theme_font_size("font_size")).x+2.0*row.get_theme_constant("separation")
+	var separate:=not g.mounted and need>outer.size.x
+	if separate and caption.get_parent()==row:
+		caption.reparent(outer,false)
+		outer.move_child(caption,row.get_index()+1)
+	elif not separate and caption.get_parent()==outer:
+		caption.reparent(row,false)
+		row.move_child(caption,1)

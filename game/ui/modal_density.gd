@@ -36,3 +36,27 @@ static func settings(g:S)->void:
 			child.follow_focus=true
 			var list:=child.get_child(0) as VBoxContainer
 			if list:list.add_theme_constant_override("separation",roundi(4*unit))
+
+	# Graphics rows: reserve the actual longest localized choice, not a fixed
+	# logical width which shrinks to 118 px on the 800px preset.
+	fit_graphic_rows(body,w-64.0*unit,unit)
+
+static func fit_graphic_rows(body:Control,available:float,unit:float)->void:
+	for item in body.find_children("*","BoxContainer",true,false):
+		if not item.has_meta("graphic_choice_row"):continue
+		var row:=item as BoxContainer
+		var caption:=row.get_child(0) as Label
+		var choice:=row.get_child(1) as OptionButton
+		var font:=choice.get_theme_font("font")
+		var fs:=choice.get_theme_font_size("font_size")
+		var needed:=0.0
+		for i in choice.item_count:
+			needed=maxf(needed,font.get_string_size(choice.get_item_text(i),HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x)
+		needed+=choice.get_theme_stylebox("normal").get_minimum_size().x+choice.get_theme_constant("arrow_margin")+8.0*unit
+		var arrow:=choice.get_theme_icon("arrow")
+		if arrow!=null:needed+=arrow.get_width()
+		var label_w:=caption.get_theme_font("font").get_string_size(caption.text,HORIZONTAL_ALIGNMENT_LEFT,-1,caption.get_theme_font_size("font_size")).x
+		row.vertical=needed+label_w+12.0*unit>available
+		row.add_theme_constant_override("separation",roundi((3.0 if row.vertical else 10.0)*unit))
+		choice.custom_minimum_size.x=minf(ceilf(needed),available)
+		choice.size_flags_horizontal=Control.SIZE_EXPAND_FILL
