@@ -33,7 +33,7 @@ jobs:
           $proof=(Resolve-Path evidence/reviews/store-shortfall-664).Path
           if((git -C $app rev-parse HEAD) -ne '388e09b82457691e9031fb7a2f75eec62a5ade1c'){throw 'Base mismatch'}
           if((Get-FileHash "$proof/status-only.patch").Hash -ne '1BFEC1B0A2EC42DBF64DBC2A9CF14D806E64C2E776EC50BF4DFD7273858E03AD'){throw 'Patch mismatch'}
-          if((Get-FileHash "$proof/store_frame.gd").Hash -ne '656C7283C3E4CB6AD137B1C57E56D3EA6D337EA0CA3A18F5388CCE88353C25C1'){throw 'Witness mismatch'}
+          if((Get-FileHash "$proof/store_frame.gd").Hash -ne '3FB371DAEBBCFC88B31B82BFBF3C7E5F3127BDA38591BCF06DFEEBAE8639BDB4'){throw 'Witness mismatch'}
           $expected='0E3FFE270B2A0B722B04DB5B30B5F6769EFD9441BAFDB6FC5FCDE245FC84975C'
           if($env:SIDE -eq 'after'){
             git -C $app apply --check "$proof/status-only.patch"; if($LASTEXITCODE){throw 'Patch check failed'}
@@ -57,9 +57,9 @@ jobs:
           & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
           if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
           Write-Host 'Imported official 664 game, starting native viewport'
-          & $exec --path "$app/game" --resolution 1280x720 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --fixed-fps 60 --script "$proof/store_frame.gd" *> "$out/native.log"
-          Get-Content "$out/native.log" -Tail 8
-          if($LASTEXITCODE -or (Select-String -Path "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Raster failure'}
+          & $exec --path "$app/game" --resolution 1280x720 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/store_frame.gd" *> "$out/native.log"
+          $nativeExit=$LASTEXITCODE; Get-Content "$out/native.log" -Tail 14; Write-Host "Godot native exit $nativeExit"
+          if($nativeExit -or (Select-String -Path "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Raster failure'}
           $j=Get-Content -Raw -Encoding utf8 "$out/shop-$env:SIDE.json" | ConvertFrom-Json
           if($j.os -ne 'Windows' -or $j.renderer -ne 'forward_plus' -or $j.display -eq 'headless' -or $j.viewport[0] -ne 1280 -or $j.viewport[1] -ne 720 -or $j.wallet -ne 200 -or !$j.disabled){throw 'Not the requested visible shop'}
           if((Get-FileHash "$out/shop-$env:SIDE.png").Hash -ne $j.sha256){throw 'Original PNG hash mismatch'}
