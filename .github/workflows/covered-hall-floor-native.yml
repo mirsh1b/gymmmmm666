@@ -1,0 +1,53 @@
+name: Actual Windows comparison of the covered hall floor
+on:
+  push:
+    branches: [review/664-covered-hall-floor-native]
+permissions:
+  contents: read
+jobs:
+  one-floor:
+    runs-on: windows-2025
+    timeout-minutes: 19
+    steps:
+      - name: Keep exact source bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: proof, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: old, ref: 388e09b82457691e9031fb7a2f75eec62a5ade1c, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: candidate, ref: 388e09b82457691e9031fb7a2f75eec62a5ade1c, persist-credentials: false}
+      - name: Verify the floor source and measure one view in each build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $src=(Resolve-Path proof/reviews/covered-hall).Path
+          $patch=Join-Path $src 'hall-floor.patch'
+          if((Get-FileHash $patch).Hash -ne '49A2363C735CA9C060DCF14FBDEF5BEAC0E0F93ED5EFD40ED26072FFD940E2F0'){throw 'Floor patch hash mismatch'}
+          git -C candidate -c user.name=Review -c user.email=review@localhost am "$patch"; if($LASTEXITCODE){throw 'Cannot apply exact floor material'}
+          if ((git -C candidate rev-parse 'HEAD^{tree}') -ne 'ea33966e01cb6ce962ab2f5bf094bfa01d80cb5c'){throw 'Not the exact reviewed floor source'}
+          $z=Join-Path $env:RUNNER_TEMP 'godot.zip';$bin=Join-Path $env:RUNNER_TEMP 'godot'
+          curl.exe -fsSL --max-time 90 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip' -o $z
+          if($LASTEXITCODE -or (Get-FileHash $z).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine digest mismatch'}
+          Expand-Archive $z $bin
+          $exe=(Get-ChildItem $bin -Recurse -Filter '*_console.exe'|Select-Object -First 1).FullName
+          $env:APPDATA="$env:RUNNER_TEMP/floor-test/appdata";$env:LOCALAPPDATA="$env:RUNNER_TEMP/floor-test/local"
+          New-Item -Type Directory -Force $env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $dst=Join-Path $env:RUNNER_TEMP 'floor-evidence'
+          & "$src/run-windows-local.ps1" -Godot $exe -Baseline (Resolve-Path old).Path -Candidate (Resolve-Path candidate).Path -Evidence $dst
+          foreach($side in @('A1','B1')){
+            $j=Get-Content -Raw "$dst/$side/native.json"|ConvertFrom-Json
+            $f=$j.views.entry;$timer=@($f.viewport_gpu_ms_if_supported|Sort-Object)
+            $gpu=if($timer.Count -eq 48){$timer[24]}else{'unsupported'}
+            $cpu=@($f.viewport_render_cpu_ms_if_supported|Sort-Object)
+            $cpuMedian=if($cpu.Count -eq 48){$cpu[24]}else{'unsupported'}
+            $hash=(Get-FileHash "$dst/$side/entry.png").Hash
+            Write-Host "ACTUAL_FLOOR $side original=$hash adapter=$($j.adapter) dimensions=$($f.actual_dimensions) samples=$($f.frame_ms.Count) frame_p50_ms=$($f.p50_ms) frame_p95_ms=$($f.p95_ms) viewport_gpu_timer_ms=$gpu render_cpu_timer_ms=$cpu draw_calls=$($f.draw_calls) triangles=$($j.floor.triangles) material=$($j.floor.material) position=$($j.floor.origin)"
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: covered-hall-floor-two-originals
+          path: ${{ runner.temp }}/floor-evidence/
+          retention-days: 7
