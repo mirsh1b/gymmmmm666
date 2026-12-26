@@ -1,0 +1,44 @@
+name: Six original 800x600 bar-score Windows frames
+on:
+  push:
+    branches: ['review/664-mounted-score-real-record']
+permissions:
+  contents: read
+jobs:
+  original-scores:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - name: Use exact LF inputs from git
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: suite
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 388e09b82457691e9031fb7a2f75eec62a5ade1c
+          path: base
+          persist-credentials: false
+      - name: Fetch official Godot 4.7.2, run only the new witness (single serial job)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip=Join-Path $env:RUNNER_TEMP 'godot472.zip';$bin=Join-Path $env:RUNNER_TEMP 'godot472'
+          curl.exe -fsSL --retry 2 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip' -o $zip
+          if($LASTEXITCODE){throw 'Godot release download failed'}
+          if ((Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953') { throw 'Official runtime digest mismatch' }
+          if ((Get-FileHash './suite/.github/ui07/bar-score-only.patch').Hash -ne 'B53CE02670A7DD02AF9622B02B3105F34E9551C6DA6D0FC34000B9040E535EF4') { throw 'Candidate patch mismatch' }
+          if ((Get-FileHash './suite/.github/ui07/bar_score_witness.gd').Hash -ne '1BE9E0FF089250DD9995A013513477C55460D3BC9023E7DE234F8A097C1CADCD') {throw 'Witness mismatch'}
+          if ((Get-FileHash './suite/.github/ui07/run-native.ps1').Hash -ne '0893A4271AA1EFBB7BA9A8FED302A7C03CA277000C9F05D3D6DBF4E2B53CDDB2') {throw 'Launcher mismatch'}
+          Expand-Archive -Path $zip -DestinationPath $bin
+          $exe=(Get-ChildItem $bin -Recurse -Filter '*_console.exe'|Select-Object -First 1).FullName
+          & './suite/.github/ui07/run-native.ps1' -Repo './base' -Proof './suite/.github/ui07' -Engine $exe -Out "$env:RUNNER_TEMP/ui07-proof"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: new-ui07-bar-score-originals
+          path: ${{ runner.temp }}/ui07-proof/
+          if-no-files-found: warn
+          retention-days: 7
