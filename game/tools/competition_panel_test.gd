@@ -4,6 +4,8 @@ extends SceneTree
 const Board=preload("res://competition_panel.gd")
 class Desk:
 	extends Node
+	const PCSettings=preload("res://pc_desktop.gd")
+	var hud_text_index:=0
 	var entered:=false
 	var phase:="registration"
 	var registered:=-1
@@ -24,11 +26,17 @@ func run()->void:
 	var desk:=Desk.new();root.add_child(desk);var mount:=Control.new();root.add_child(mount);mount.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);var board:=Board.new();board.setup(desk,mount)
 	check(not board.open_at_counter() and desk.calls.is_empty(),"No registration away from board")
 	desk.entered=true;check(board.open_at_counter(),"Actual board entry accepted")
-	for dimensions in [Vector2i(800,600),Vector2i(1280,720),Vector2i(1920,1080)]:
-		root.size=dimensions;for i in 4:await process_frame
-		check(board.get_global_rect().grow(2).encloses(board.frame.get_global_rect()),"Frame fits "+str(dimensions))
-		check(board.frame.get_global_rect().grow(1).encloses(board.close_button.get_global_rect()),"Close remains visible")
-		var px:=root.get_stretch_transform().get_scale().y;check(board.close_button.size.y*px>=34.0,"Close target legible")
+	# Use the real preference list; the view reads the same contract on a live career.
+	for scale_index in Desk.PCSettings.HUD_TEXT.size():
+		desk.hud_text_index=scale_index
+		for dimensions in [Vector2i(800,600),Vector2i(1280,720),Vector2i(1920,1080)]:
+			root.size=dimensions;board.fit();for i in 4:await process_frame
+			check(board.get_global_rect().grow(2).encloses(board.frame.get_global_rect()),"Frame fits "+str(dimensions))
+			check(board.frame.get_global_rect().grow(1).encloses(board.close_button.get_global_rect()),"Close remains visible")
+			var px:=root.get_stretch_transform().get_scale().y;check(board.close_button.size.y*px>=34.0,"Close target legible")
+			var expected:=roundi(float(board.close_button.get_meta("board_font"))*board.density*float(Desk.PCSettings.HUD_TEXT[scale_index]))
+			check(board.close_button.get_theme_font_size("font_size")==expected,"Close uses selected text size")
+	desk.hud_text_index=0;board.fit();await process_frame
 	check(not board.tiers[0].action.disabled and board.tiers[2].action.disabled,"Must pass tier eligibility")
 	board.register_tier(2);check(desk.calls.is_empty(),"Disabled tier never sends registration")
 	board.select_page(1);board.select_page(2)
