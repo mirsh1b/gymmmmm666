@@ -15,7 +15,7 @@ func go():
  root.content_scale_aspect=Window.CONTENT_SCALE_ASPECT_KEEP
  root.content_scale_size=Vector2i(1920,1080)
  root.content_scale_factor=.85
- root.size=Vector2i(1280,720)
+ root.size=Vector2i(1024,600)
  seed(20261226)
  var app=S.new();var d:="user://isolated-proof-profile"
  app.store=Slots.new(d,d+"/unused.json");root.add_child(app);await spin(3)
@@ -27,7 +27,7 @@ func go():
  var native:=DisplayServer.get_name()!="headless"
  if native:
   if OS.get_name()!="Windows" or OS.get_environment("GITHUB_ACTIONS")!="true" or RenderingServer.get_current_rendering_driver_name()!="d3d12":quit(10);return
-  root.mode=Window.MODE_WINDOWED;root.borderless=true;root.size=Vector2i(1280,720)
+  root.mode=Window.MODE_WINDOWED;root.borderless=true;await spin(3);root.size=Vector2i(1024,600)
   var si:=DisplayServer.window_get_current_screen()
   root.position=DisplayServer.screen_get_position(si)
   root.grab_focus()
@@ -54,7 +54,7 @@ func go():
  var client:=Rect2i(DisplayServer.window_get_position(),DisplayServer.window_get_size())
  print("SHOP ACTUAL geometry: root=",root.size," raw=",raw," client=",client," desktop=",screen," focus=",DisplayServer.window_is_focused()," transform=",root.get_stretch_transform())
  var capture_source:="actual game GPU framebuffer"
- if client.size!=Vector2i(1280,720):printerr("Wrong Windows client size");quit(11);return
+ if not screen.encloses(client) or not DisplayServer.window_is_focused():printerr("Focused client was not fully on the dedicated desktop");quit(12);return
  if raw!=client.size:
   if not screen.encloses(client) or not DisplayServer.window_is_focused():printerr("Exact focused Windows client not fully inside dedicated desktop");quit(12);return
   im=DisplayServer.screen_get_image_rect(client);capture_source="actual focused Windows client pixels on isolated CI"
@@ -70,4 +70,5 @@ func go():
  var meta={"source":capture_source,"raw_size":[raw.x,raw.y],"client_position":[client.position.x,client.position.y],"driver":RenderingServer.get_current_rendering_driver_name(),"side":side,"viewport":[im.get_width(),im.get_height()],"os":OS.get_name(),"engine":Engine.get_version_info().string,"renderer":RenderingServer.get_current_rendering_method(),"adapter":RenderingServer.get_video_adapter_name(),"display":DisplayServer.get_name(),"wallet":wallet,"price":b.text,"title":sh.item_title("3:8"),"disabled":b.disabled,"text":bag.text,"full_tooltip":bag.tooltip_text,"font_size":bag.get_theme_font_size("font_size"),"tile_rect": [tr.position.x,tr.position.y,tr.size.x,tr.size.y],"status_rect":[br.position.x,br.position.y,br.size.x,br.size.y],"sha256":FileAccess.get_sha256(path)}
  var f:=FileAccess.open(output.path_join("shop-"+side+".json"),FileAccess.WRITE);f.store_string(JSON.stringify(meta,"  "));f.close()
  print("SHOP ACTUAL FRAME ",meta)
+ if client.size!=Vector2i(1024,600):printerr("Retained genuine diagnostic at actual dimensions; not the 1024x600 target");quit(11);return
  quit()
