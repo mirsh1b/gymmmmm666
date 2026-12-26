@@ -1,0 +1,144 @@
+--- a/game/athlete.gd
++++ b/game/athlete.gd
+@@ -151,6 +151,10 @@
+ 	var head := shoulder + Vector3(0, 0.22, 0)
+ 	var hand := Vector3(0, 2.65, 0)
+ 	var hand_width := float([0.31, 0.50, 0.23][grip])
++	# A short athlete must reach a wide two-hand mount without locking either elbow.
++	# These are visible anchors on a continuous vertical post; they do not score or drive the hold.
++	var cz_flag:=exercise==20 and is_instance_valid(anatomical_model) and is_instance_valid(anatomical_model.cz_playable) and anatomical_model.cz_playable.ready_for_live
++	var flag_span:=.305 if cz_flag else .35
+ 	var pose_twist: float = 0.0
+ 	var leg_axis := Vector3.DOWN
+ 	var breath: float = sin(pose_clock*TAU/3.8) if visual_dt>0.0 and mount>=0.999 else 0.0
+@@ -341,16 +345,36 @@
+ 			palm = anatomical_model.bone_length(4)
+ 		var center_y: float = 1.60
+ 		var max_z: float = 1.0
++		var side_shift:=0.
++		var lift_center:=0.
++		var flag_shape:=PackedFloat32Array()
++		if cz_flag:
++			var clearance:=.248+.057*smoothstep(90.,130.,float(anatomical_model.cz_playable.canonical_mass))
++			lift_center=.112*(1.-smoothstep(.08,.72,p))
++			side_shift=clearance*(1.-smoothstep(.08,.72,p))/maxf(stature_scale,.1)
++			flag_shape=preload("res://athlete_modules/cz_flag_grip.gd").shape(stature_scale)
+ 		for side in [-1,1]:
+ 			var sign_x: float = float(side)
+ 			var direction := Vector3(0,-sign_x*0.65,-0.76).normalized()
+ 			var normal: Vector3 = (Vector3.FORWARD-direction*Vector3.FORWARD.dot(direction)).normalized()
+-			var wrist: Vector3 = Vector3(-1.22,center_y-sign_x*0.35,0)-direction*palm*0.52-normal*0.075
++			var wrist: Vector3 = Vector3(-1.22,center_y-sign_x*flag_span,0)-direction*palm*0.52-normal*0.075
+ 			var socket: Vector3 = right*sign_x*width
+-			var dy: float = wrist.y-center_y-socket.y
+-			var dz: float = sqrt(maxf(0.0,reach*reach-dy*dy))
++			var dy: float = wrist.y-center_y-lift_center-socket.y
++			var radius_sq:=reach*reach-dy*dy
++			if cz_flag:
++				# Actual wrists wrap opposite horizontal tangents. Use both wrist
++				# spheres, including the lateral clearance, to keep both IK goals reachable.
++				var yaw:float=preload("res://athlete_modules/cz_flag_grip.gd").YAW
++				direction=(Vector3.RIGHT*(-sign_x)).rotated(Vector3.UP,yaw)
++				wrist=Vector3(-1.22,center_y-sign_x*flag_span,0)+direction*(flag_shape[0]*.001-palm*.52)+Vector3.FORWARD.rotated(Vector3.UP,yaw)*(flag_shape[1]*.001-.075/stature_scale)
++				var dx:float=wrist.x-(-1.22+side_shift+socket.x)
++				radius_sq=pow(reach-.012,2)-dy*dy-dx*dx
++			var dz: float = sqrt(maxf(0.0,radius_sq))
+ 			max_z = minf(max_z,wrist.z-socket.z+dz)
+-		shoulder = Vector3(-1.22,center_y,lerpf(minf(0.30,max_z),max_z,q))
++		# Do not pull the lower forearm back through the metal when the upper
++		# wrist sphere is overconstrained during the supported entry.
++		if cz_flag:max_z=maxf(.290,max_z)
++		shoulder = Vector3(-1.22+side_shift,center_y+lift_center,lerpf(minf(0.30,max_z),max_z,q))
+ 		hip = shoulder+axis*0.475486
+ 		var links: Vector2 = hold_leg_lengths(muscles)
+ 		knee = hip+axis*links.x
+@@ -539,7 +563,7 @@
+ 			knees.append(knee+offset)
+ 			ankles.append(ankle+offset)
+ 		if exercise==20:
+-			hands.append(Vector3(-1.22,1.60-sign_x*0.35,0))
++			hands.append(Vector3(-1.22,1.60-sign_x*flag_span,0))
+ 		elif exercise==19 and side==-1:
+ 			# The unused arm balances the torso instead of gripping air.
+ 			var sweep: float = sin(p*PI)
+@@ -648,6 +672,15 @@
+ 			var mix: float = smoothstep(0.0,1.0,switch_time/0.32)
+ 			var destination: Dictionary=target
+ 			target = blend_targets(switch_source,destination,mix)
++			if selected_cz and (exercise==20 or switch_ex==20):
++				# A diagonal lerp from a horizontal rail cuts through the side of the
++				# left upright. Unweight the visible hands on the yard side before
++				# placing them on opposite contact pads. Keep the existing .32s clock.
++				var staged:Array=target.hands.duplicate();var u:=clampf(switch_time/.32,0.,1.)
++				var landing:=smoothstep(.56,.78,u)*(1.-smoothstep(.85,1.,u))
++				var clearance:=(.31*sin(PI*mix)+.068*landing)/maxf(stature_scale,.1)
++				for j in 2:staged[j]=Vector3(staged[j])+Vector3.BACK*clearance
++				target.hands=staged
+ 			if mix<0.5:
+ 				render_ex = switch_ex
+ 				render_grip = switch_grip
+--- a/game/body_model.gd
++++ b/game/body_model.gd
+@@ -642,6 +642,7 @@
+ 	update_growth(g)
+ 	var job:=PoseSolver.new()
+ 	# Restrict measured bar calibration to the actual live CZ athlete.
++	job.use_cz_flag_grip=is_instance_valid(cz_playable) and cz_playable.ready_for_live and exercise==20 and not gait.has("tool_kind")
+ 	job.use_cz_scott_wrist=is_instance_valid(cz_playable) and cz_playable.ready_for_live and exercise==23 and int(gait.get("tool_kind",-1))==23
+ 	job.use_cz_bar_frame=is_instance_valid(cz_playable) and cz_playable.ready_for_live and exercise==0 and grip in [0,1,2] and not gait.has("tool_kind")
+ 	job.use_cz_lift_grasp=job.use_cz_scott_wrist or (is_instance_valid(cz_playable) and cz_playable.ready_for_live and exercise==6 and not gait.has("tool_kind"))
+--- a/game/body_pose_solver.gd
++++ b/game/body_pose_solver.gd
+@@ -1,4 +1,6 @@
+ extends "res://athlete_modules/body_pose_ik.gd"
++var use_cz_flag_grip:=false
++const FlagGrip=preload("res://athlete_modules/cz_flag_grip.gd")
+ var use_cz_bar_frame:=false
+ var use_cz_scott_wrist:=false
+ var use_cz_lift_grasp:=false
+@@ -79,6 +81,7 @@
+ 	var shoulders: Array[Vector3] = []
+ 	var poles: Array[Vector3] = []
+ 	var lift_shape:PackedFloat32Array=LiftGrasp.shape(bar_stature*178.,int(gait.get("tool_kind",-1))==23) if use_cz_lift_grasp else PackedFloat32Array()
++	if use_cz_flag_grip:lift_shape=FlagGrip.shape(bar_stature)
+ 	for i in range(2):
+ 		var side: float = -1.0 if i==0 else 1.0
+ 		var x: Vector3 = right*side
+@@ -182,6 +185,10 @@
+ 			direction=initial.rotated(Vector3.UP,spin);grip_palm=base_palm.rotated(Vector3.UP,spin)
+ 		var rail_yaw:float=float(release_info.get("yaw",0.)) if use_cz_bar_frame else 0.
+ 		if absf(rail_yaw)>.0001:direction=direction.rotated(Vector3.UP,rail_yaw);grip_palm=grip_palm.rotated(Vector3.UP,rail_yaw)
++		if use_cz_flag_grip:
++			# A vertical post has a horizontal wrapping plane. Opposed hands approach from the yard side.
++			direction=(Vector3.RIGHT if i==0 else Vector3.LEFT).rotated(Vector3.UP,FlagGrip.YAW)
++			grip_palm=Vector3.FORWARD.rotated(Vector3.UP,FlagGrip.YAW)
+ 		var grip_frame: Basis = basis_along(Vector3.ZERO,direction,grip_palm)
+ 		var hand_contact: float = 0.0 if exercise == 19 and i == 0 else (float(gait.get("floor_hand_contact",contact)) if exercise==1 else contact)
+ 		if use_cz_bar_frame and release_info.has("attach"):hand_contact=lerpf(hand_contact,1.,float(release_info.attach))
+@@ -203,7 +210,7 @@
+ 
+ 		var grip_radius: float = 0.0
+ 		if exercise==20:
+-			grip_radius = 0.075
++			grip_radius = 0.075/maxf(bar_stature,.01) if use_cz_flag_grip else 0.075
+ 		elif exercise in [0,2,3,4,9,10,11,12,13,17,18,19,21]:
+ 			grip_radius = 0.034
+ 		elif exercise == 5:
+--- /dev/null
++++ b/game/athlete_modules/cz_flag_grip.gd
+@@ -0,0 +1,15 @@
++extends RefCounted
++## Actual CZ 15-link hand calibrated for a vertical 150mm post. Shape morphs and rig lengths are unchanged.
++## Each row: along / inward wrist offsets (mm), flex offsets MCP/PIP/DIP (degrees) x5, thumb opposition (degrees), lateral wrist offset (mm).
++const YAW:=PI*.15 # 27 degrees, three faces of the real 40-gon, toward the athlete
++const P167:=[-22.9503, -21.62948, 11.19646, 33.14328, 16.66008, -49.15535, -2.23143, 0.36707, -22.83181, -35.33752, -19.33782, -26.6361, -33.2368, -6.42966, -33.50256, -48.91849, -26.89709, -51.8675, 0]
++const P178:=[-22.2888, -21.45222, 14.09171, 34.81735, 14.4823, -48.3389, -1.11679, 1.63384, -20.91152, -35.66264, -19.17255, -26.00308, -32.26635, -4.7102, -32.81158, -47.97459, -28.4064, -49.43705, 0]
++const P191:=[-21.27066, -21.27786, 17.73788, 34.90144, 12.29666, -44.80475, -3.40016, -0.68076, -19.57564, -34.19949, -17.99422, -24.65481, -30.90188, -5.75782, -32.43569, -46.77789, -27.63415, -47.51567, 0]
++const P195:=[-21.13675, -21.29576, 16.74675, 37.172, 9.62079, -48.03002, 2.36131, 2.16349, -18.87674, -34.58219, -18.4594, -24.49469, -30.97811, -3.9741, -31.92368, -46.98216, -28.28198, -46.03898, 0]
++static func shape(stature:float)->PackedFloat32Array:
++ var cm:=stature*178.
++ var lo:Array=P167 if cm<=178. else (P178 if cm<=191. else P191)
++ var hi:Array=P178 if cm<=178. else (P191 if cm<=191. else P195)
++ var t:=clampf((cm-167.)/11. if cm<=178. else ((cm-178.)/13. if cm<=191. else (cm-191.)/4.),0.,1.);var out:=PackedFloat32Array()
++ for i in lo.size():out.append(lerpf(lo[i],hi[i],t))
++ return out

@@ -1,7 +1,7 @@
-name: Integrated CZ X2 - flag ID20 two unobstructed review angles
+name: Integrated CZ X2 - flag ID20 V12 grip, same two review angles
 on:
   push:
-    branches: [review/cz-x2-id20-camera]
+    branches: [review/cz-x2-id20-v12-camera]
 permissions: {contents: read}
 jobs:
   diagnose:
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: actual-CZ-X2-flag-ID20-camera-${{ matrix.lane }}-Windows-native
+          name: actual-CZ-X2-flag-ID20-V12-camera-${{ matrix.lane }}-Windows-native
           path: ${{ runner.temp }}/cz-X2-artifacts/
           if-no-files-found: warn
           retention-days: 7
