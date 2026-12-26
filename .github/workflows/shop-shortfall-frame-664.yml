@@ -1,0 +1,73 @@
+name: Shop shortfall single-frame Windows proof
+on:
+  push:
+    branches: [review/store-shortfall-pixels-664]
+permissions:
+  contents: read
+jobs:
+  shop-frame:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: 388e09b82457691e9031fb7a2f75eec62a5ade1c
+          persist-credentials: false
+      - name: Hold base, patch and window constant
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path
+          $proof=(Resolve-Path evidence/reviews/store-shortfall-664).Path
+          if((git -C $app rev-parse HEAD) -ne '388e09b82457691e9031fb7a2f75eec62a5ade1c'){throw 'Base mismatch'}
+          if((Get-FileHash "$proof/status-only.patch").Hash -ne '1BFEC1B0A2EC42DBF64DBC2A9CF14D806E64C2E776EC50BF4DFD7273858E03AD'){throw 'Patch mismatch'}
+          if((Get-FileHash "$proof/store_frame.gd").Hash -ne '656C7283C3E4CB6AD137B1C57E56D3EA6D337EA0CA3A18F5388CCE88353C25C1'){throw 'Witness mismatch'}
+          $expected='0E3FFE270B2A0B722B04DB5B30B5F6769EFD9441BAFDB6FC5FCDE245FC84975C'
+          if($env:SIDE -eq 'after'){
+            git -C $app apply --check "$proof/status-only.patch"; if($LASTEXITCODE){throw 'Patch check failed'}
+            git -C $app apply "$proof/status-only.patch"; if($LASTEXITCODE){throw 'Patch failed'}
+            $files=@(git -C $app diff --name-only)
+            if($files.Count -ne 1 -or $files[0] -ne 'game/campus_shop.gd'){throw 'Additional game edits'}
+            $expected='4413E90C12ED5B789253CB29A04FB8ED9FDFF1FDD45C14772C637D860CAC77EA'
+          }
+          if((Get-FileHash "$app/game/campus_shop.gd").Hash -ne $expected){throw 'Wrong storefront'}
+          $out="$env:RUNNER_TEMP/store-frames"
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-shop-audit-664/data"
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-shop-audit-664/local"
+          New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $env:SHOP_EVIDENCE_OUT=$out;$env:SHOP_EVIDENCE_SIDE=$env:SIDE
+          $z="$env:RUNNER_TEMP/godot.zip";$bin="$env:RUNNER_TEMP/godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if($LASTEXITCODE -or (Get-FileHash $z).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine mismatch'}
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'No console executable'}
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          Write-Host 'Imported official 664 game, starting native viewport'
+          & $exec --path "$app/game" --resolution 1280x720 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --fixed-fps 60 --script "$proof/store_frame.gd" *> "$out/native.log"
+          Get-Content "$out/native.log" -Tail 8
+          if($LASTEXITCODE -or (Select-String -Path "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Raster failure'}
+          $j=Get-Content -Raw -Encoding utf8 "$out/shop-$env:SIDE.json" | ConvertFrom-Json
+          if($j.os -ne 'Windows' -or $j.renderer -ne 'forward_plus' -or $j.display -eq 'headless' -or $j.viewport[0] -ne 1280 -or $j.viewport[1] -ne 720 -or $j.wallet -ne 200 -or !$j.disabled){throw 'Not the requested visible shop'}
+          if((Get-FileHash "$out/shop-$env:SIDE.png").Hash -ne $j.sha256){throw 'Original PNG hash mismatch'}
+          Write-Host "VERIFIED SINGLE SHOP RASTER $env:SIDE $($j.sha256)"
+      - name: Retain original frame and run diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shop-shortfall-664-${{ matrix.side }}
+          path: ${{ runner.temp }}/store-frames/
+          retention-days: 7
