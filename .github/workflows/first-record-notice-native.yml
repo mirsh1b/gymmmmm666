@@ -1,0 +1,54 @@
+name: First record notice - six real 800x600 Windows frames
+on:
+  push:
+    branches: ['review/664-first-record-notice-native']
+permissions:
+  contents: read
+jobs:
+  original-scores:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - name: Use exact LF inputs from git
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: suite
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 388e09b82457691e9031fb7a2f75eec62a5ade1c
+          path: base
+          persist-credentials: false
+      - name: Fetch official Godot 4.7.2, run only the new witness (single serial job)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip=Join-Path $env:RUNNER_TEMP 'godot472.zip';$bin=Join-Path $env:RUNNER_TEMP 'godot472'
+          curl.exe -fsSL --retry 2 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip' -o $zip
+          if($LASTEXITCODE){throw 'Godot release download failed'}
+          if ((Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953') { throw 'Official runtime digest mismatch' }
+          if ((Get-FileHash './suite/.github/first-record/record-notice-only.patch').Hash -ne '34D45FDD9F6E62B924B96543588E1EF5CA0E36FA3E44A1AE5FAF3147549C122F') { throw 'Candidate patch mismatch' }
+          if ((Get-FileHash './suite/.github/first-record/record-native-witness.gd').Hash -ne '41D193BAD8E49A0DEB40D4A599C24328E37432E039CECAE6C256B890798ED6BF') {throw 'Witness mismatch'}
+          if ((Get-FileHash './suite/.github/first-record/run-record-native.ps1').Hash -ne '5901E7D679425C2DC05EEC0F4AA1457717D3D5F93F3092D41C6CA63464280B93') {throw 'Launcher mismatch'}
+          Expand-Archive -Path $zip -DestinationPath $bin
+          $exe=(Get-ChildItem $bin -Recurse -Filter '*_console.exe'|Select-Object -First 1).FullName
+          & './suite/.github/first-record/run-record-native.ps1' -Repo './base' -Proof './suite/.github/first-record' -Engine $exe -Out "$env:RUNNER_TEMP/first-record-proof"
+          foreach ($side in @('before','after')) {
+            $r=Get-Content "$env:RUNNER_TEMP/first-record-proof/$side/record-receipt.json" -Raw | ConvertFrom-Json
+            $moment=@($r.states|Where-Object {$_.stage -eq 'real-first-record'})[0]
+            $toast=$moment.panels.record_popup[1]; $bottom=$moment.panels.bottom_panel[1];$score=$moment.panels.hud_tools[1]
+            $y=[math]::Round($bottom[1]-$score[1]-$score[3],2);$gap=[math]::Round($toast[0]-$bottom[0]-$bottom[2],2)
+            Write-Host "NOTICE_FACT $side driver=$($r.driver) checks=$($r.checks) bad=$($r.bad) pointer_events=$($r.pointers.Count) wallet=$($moment.wallet) record=$($moment.record_text) score_bottom_y=$y toast_bottom_x=$gap"
+            foreach ($im in $r.images) {Write-Host "NOTICE_IMAGE $side stage=$($im.stage) actual=$($im.width)x$($im.height) original_sha256=$($im.sha256)"}
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-record-notice-six-originals
+          path: |
+            ${{ runner.temp }}/first-record-proof/*/*.png
+            ${{ runner.temp }}/first-record-proof/*/record-receipt.json
+          if-no-files-found: error
+          retention-days: 7
