@@ -62,7 +62,7 @@ func run()->void:
 	if not is_instance_valid(g) or not g.session_ready:
 		push_error("Fresh slot did not reach yard");quit(1);return
 	g.set_physics_process(false);g.set_process(false);g.npc_crowd.set_process(false)
-	verify(Balance.EXERCISE_COUNT==34 and g.NAMES.size()==34 and g.HINTS.size()==34 and Book.EXERCISES.size()==34,"All 34 exercises available without moving old IDs")
+	verify(Balance.EXERCISE_COUNT==37 and g.NAMES.size()==37 and g.HINTS.size()==37 and Book.EXERCISES.size()==37,"All 37 exercises available without moving old IDs")
 	verify(g.muscle_up_select.item_count==5,"Bar menu still contains only its four legacy variants")
 	verify(Iron.clean_stack([-1.0]).is_empty() and not Iron.can_add_scott([15.0,15.0],1.25),"Illegal stack or mass rejected")
 	if not mount(g,23):
@@ -115,7 +115,7 @@ func run()->void:
 		if g.failed or g.best_hold>=2.2:break
 	verify(g.best_hold>=2.0 and g.mastery_work_seconds[33]>0 and g.reps==0 and g.records.get("33:0",0.0)>=2.0,"Timed support credits real controlled seconds rather than reps")
 	g.finish_set()
-	verify(app.store.read_slot(0).mastery_work_seconds.size()==34,"Actual new career persists all mastery slots")
+	verify(app.store.read_slot(0).mastery_work_seconds.size()==37,"Actual new career persists all mastery slots")
 	print("FREE_WEIGHTS_RINGS: %d checks, %d failures"%[checks,failures])
 	app.queue_free()
 	await process_frame

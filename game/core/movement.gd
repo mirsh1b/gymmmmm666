@@ -76,7 +76,7 @@ static func station_options(g: State) -> Array:
 	match g.station:
 		0: return [9,0,2,3,4,7,8,10,11,12,13,17,18,19,20,21]
 		1: return [1,14,15,16]
-		5: return [5]
+		5: return [5,34,35,36]
 		6: return [6]
 		22: return [22]
 		23: return [23]

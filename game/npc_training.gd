@@ -39,8 +39,8 @@ static func reset_set(a: Dictionary) -> void:
 	a.kip_charge=0.0
 	a.technique=1.0
 	a.transition=false
-	a.down=int(a.ex) in [5,32]
-	if int(a.ex)==32:a.height=1.0
+	a.down=int(a.ex) in [5,32,36]
+	if int(a.ex) in [32,36]:a.height=1.0
 	a.control=0.0
 	a.unit=0.0
 	a.trick_power=0.0
@@ -275,12 +275,12 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 		a.technique=minf(1.0,float(a.technique)+0.08)
 		consume(p,a,0.10,0.55,false)
 	if bool(a.down):
-		var descent := 0.72 if ex in [5,32] else 0.75
+		var descent := 0.64 if ex==36 else (0.72 if ex in [5,32] else 0.75)
 		a.velocity=move_toward(float(a.velocity),-descent,dt*2.8)
 		a.height=maxf(0.0,float(a.height)+float(a.velocity)*dt)
-		consume(p,a,dt,0.28 if ex in [5,32] else 0.16+float(a.sway)*0.16,ex not in [5,32])
+		consume(p,a,dt,0.28 if ex in [5,32,36] else 0.16+float(a.sway)*0.16,ex not in [5,32,36])
 		if float(a.height)<=0.0:
-			if ex not in [5,32]:
+			if ex not in [5,32,36]:
 				if float(a.sway)<=0.84 and float(a.technique)>=0.80 and not bool(a.bad_unit):
 					a.reps=int(a.reps)+1
 					credit(p,a,3.2,float(a.reps))
@@ -333,9 +333,9 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 	if float(a.height)>=1.0:
 		a.velocity=0.0
 		a.down=true
-		if ex not in [5,32] and float(a.sway)>0.78:
+		if ex not in [5,32,36] and float(a.sway)>0.78:
 			a.technique=0.65
-		if ex in [5,32]:
+		if ex in [5,32,36]:
 			if float(a.sway)>0.84 or bool(a.bad_unit):
 				return "failed"
 			a.reps=int(a.reps)+1

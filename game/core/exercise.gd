@@ -105,16 +105,19 @@ static func dynamic_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 			g.kip_charge = move_toward(g.kip_charge,0.0,dt*1.5)
 			g.sway = 0.0
 		return
-	if g.exercise in [5,32] and not g.dip_lowered:
+	if g.exercise in [5,32,State.Bars.RUSSIAN_DIP] and not g.dip_lowered:
 		if effort:
 			g.message = "Отпусти пробел, опустись, затем жми вверх."
 			g.consume(dt, w, 0.20)
 		else:
-			g.height = move_toward(g.height, 0.0, dt * 0.72)
+			var target_down := -State.Bars.descent_speed(g.exercise)
+			g.velocity = move_toward(g.velocity, g.set_plan.limit_speed(target_down, g.exercise), dt * 2.8)
+			g.height = maxf(0.0, g.height + g.velocity * dt)
 			g.consume(dt, w, 0.28)
 			if g.height <= 0.0:
+				g.velocity = 0.0
 				g.dip_lowered = true
-				g.message = "Нижняя точка. Пробел — дожим."
+				g.message = "Нижняя точка на предплечьях. Пробел — выход и дожим." if g.exercise == State.Bars.RUSSIAN_DIP else "Нижняя точка. Пробел — дожим."
 		return
 	var ratio := (g.bench_limit() if g.exercise == 6 else g.capacity(w)) / maxf(g.demand(), 1.0)
 	if g.exercise == 21 and ratio < 0.95 and (effort or g.height > 0.0):
@@ -198,8 +201,9 @@ static func dynamic_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 			g.last_ascent_time = g.ascent_time
 			g.ascent_time = 0.0
 			g.reached_top = true
-			if g.exercise in [5,32]:
-				if g.sway <= 0.84:
+			if g.exercise in [5,32,State.Bars.RUSSIAN_DIP]:
+				var clean := g.sway <= 0.84
+				if clean:
 					g.reps += 1
 					g.record_clean_rep()
 					g.credit_mastery()
@@ -211,7 +215,7 @@ static func dynamic_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 				g.reached_top = false
 				g.velocity = 0.0
 				g.sway = 0.0
-				g.message = "Чистый повтор! Отпусти пробел для следующего."
+				g.message = ("Чистые русские отжимания! Отпусти пробел для следующего." if g.exercise == State.Bars.RUSSIAN_DIP else "Чистый повтор! Отпусти пробел для следующего.") if clean else "Повтор не засчитан: раскачка. Отпусти пробел."
 				return
 			g.velocity = 0.0
 			if g.sway > 0.78:
@@ -288,7 +292,7 @@ static func static_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 		g.credit_hold()
 		g.best_hold = maxf(g.best_hold, g.hold_time)
 		g.update_record(g.best_hold)
-		g.message = "Держи кольца у корпуса. Shift — баланс." if g.exercise==33 else "Держи вертикаль. Shift — баланс." if g.exercise == 16 else "Держи горизонталь. Корректируй до нарушения формы."
+		g.message = "Держи кольца у корпуса. Shift — баланс." if g.exercise==33 else "Держи уголок ровно. Shift — баланс." if g.exercise==State.Bars.L_SIT else "Держи вертикаль. Shift — баланс." if g.exercise == 16 else "Держи горизонталь. Корректируй до нарушения формы."
 	if g.form < 0.58 or ratio < 0.43:
 		g.fail("Удержание сорвано: мышцы устали.")
 

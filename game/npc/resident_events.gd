@@ -36,7 +36,7 @@ static func collect(c,id:int,kind:String,details:Dictionary)->bool:
 	if not c.authority or c.agents.size()!=30 or id<0 or id>=30 or kind not in KINDS:return false
 	var role:=str(details.get("role",c.role_key()))
 	var ex:=int(details.get("exercise",-1))
-	if role not in ROLES or ex<0 or ex>=34:return false
+	if role not in ROLES or ex<0 or ex>=preload("res://training_balance.gd").EXERCISE_COUNT:return false
 	# There is intentionally no network command granting any of these facts.
 	var key:=str(details.get("event_key","")).strip_edges().left(96)
 	if key.is_empty():return false

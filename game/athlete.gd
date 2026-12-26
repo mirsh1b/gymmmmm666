@@ -28,7 +28,7 @@ func exercise_shoulder_y(ex: int, grip: int, hand: Vector3, width: float, z: flo
 	if grip==2:
 		normal = -normal
 	var radius: float = 0.034
-	if ex==5:
+	if ex in [5,34,35,36]:
 		direction = Vector3(0,-0.60,-0.80).normalized()
 		normal = (Vector3.DOWN-direction*Vector3.DOWN.dot(direction)).normalized()
 		radius = 0.035
@@ -383,19 +383,78 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		ankle = hip+axis*(links.x+links.y-0.003)
 	elif exercise == 5:
 		# Hands stay on the actual 1.20m rails; shoulder leads the descent.
+		# Loaded belt dips tuck the shins slightly back to keep the plates clear.
 		var q: float = smoothstep(0.0,1.0,p)
 		hand = Vector3(0,1.20,0)
 		hand_width = 0.35/stature_scale
 		var shoulder_z: float = lerpf(-0.19,-0.015,q)
 		var top_y: float = exercise_shoulder_y(5,grip,hand,hand_width,shoulder_z,0.994,true,muscles)
 		shoulder = Vector3(0,lerpf(1.40,top_y,q),shoulder_z)
-		var tilt: float = lerpf(0.34,0.055,q)+clampf(absf(sway),0.0,1.0)*0.035
+		var belt_clear: float = clampf(mass/40.0,0.0,1.0)
+		var tilt: float = lerpf(0.34,0.055,q)+clampf(absf(sway),0.0,1.0)*0.035+belt_clear*0.03*(1.0-q)
 		hip = shoulder-Vector3(0,cos(tilt),-sin(tilt))*0.475486
 		var links: Vector2 = hold_leg_lengths(muscles)
-		var thigh_angle: float = lerpf(0.08,0.02,q)
+		var thigh_angle: float = lerpf(0.08-0.10*belt_clear,0.02,q)
+		var knee_bend: float = lerpf(0.76+0.12*belt_clear,0.18+0.14*belt_clear,q)
 		knee = hip+Vector3(0,-cos(thigh_angle),-sin(thigh_angle))*links.x
-		ankle = knee+Vector3(0,-0.72,0.694)*links.y
+		ankle = knee+Vector3(0,-cos(thigh_angle-knee_bend),-sin(thigh_angle-knee_bend))*links.y
 		head = shoulder+Vector3(0,0.275,-0.045)
+	elif exercise == 34:
+		# Parallel bar L-sit: locked straight arms above 1.20m rails, legs held horizontal.
+		var quality: float = clampf(form,0.0,1.0)
+		var lift: float = smoothstep(0.0,1.0,p)
+		hand = Vector3(0,1.20,0)
+		hand_width = 0.35/stature_scale
+		var shoulder_z: float = lerpf(-0.01,0.035+0.006*breath*lift,lift)
+		var top_y: float = exercise_shoulder_y(34,grip,hand,hand_width,shoulder_z,0.994,true,muscles)
+		shoulder = Vector3(0,top_y,shoulder_z)
+		var tilt: float = lerpf(0.04,-0.06,lift)+0.010*breath*lift
+		hip = shoulder-Vector3(0,cos(tilt),-sin(tilt))*0.475486
+		var angle: float = lift*PI*0.5*quality+lift*(0.010*breath+0.009*strain_wave)
+		var axis := Vector3(0,-cos(angle),-sin(angle))
+		leg_axis = axis
+		var links: Vector2 = hold_leg_lengths(muscles)
+		var knee_bend: float = 0.002+0.055*p*(1.0-quality)
+		knee = hip+axis*links.x
+		ankle = hip+axis*(links.x+links.y-knee_bend)
+		head = shoulder+Vector3(0,0.275,-0.035)
+	elif exercise == 35:
+		# Parallel bar knee raises: straight-arm support, thighs lift and knees tuck tightly.
+		var q: float = smoothstep(0.0,1.0,p)
+		hand = Vector3(0,1.20,0)
+		hand_width = 0.35/stature_scale
+		var shoulder_z: float = lerpf(-0.015,0.025,q)
+		var top_y: float = exercise_shoulder_y(35,grip,hand,hand_width,shoulder_z,0.994,true,muscles)
+		shoulder = Vector3(0,top_y,shoulder_z)
+		var tilt: float = lerpf(0.04,-0.12,q)+clampf(absf(sway),0.0,1.0)*0.03
+		hip = shoulder-Vector3(0,cos(tilt),-sin(tilt))*0.475486
+		var links: Vector2 = hold_leg_lengths(muscles)
+		var thigh_angle: float = lerpf(0.04,1.92,q)
+		var knee_bend: float = lerpf(0.08,1.72,q)
+		knee = hip+Vector3(0,-cos(thigh_angle),-sin(thigh_angle))*links.x
+		ankle = knee+Vector3(0,-cos(thigh_angle-knee_bend),-sin(thigh_angle-knee_bend))*links.y
+		head = shoulder+Vector3(0,0.275,-0.035)
+	elif exercise == 36:
+		# Russian dips: top support (1.0) -> deep dip (0.45) -> forearms resting back along rails (0.0).
+		var q: float = smoothstep(0.0,1.0,p)
+		var roll_back: float = 1.0-smoothstep(0.0,0.52,q)
+		var press_up: float = smoothstep(0.32,1.0,q)
+		hand = Vector3(0,1.20,0)
+		hand_width = 0.35/stature_scale
+		var shoulder_z: float = lerpf(0.18,-0.18,1.0-roll_back)
+		shoulder_z = lerpf(shoulder_z,-0.015,press_up)
+		var top_y: float = exercise_shoulder_y(36,grip,hand,hand_width,shoulder_z,0.994,true,muscles)
+		var bottom_y: float = lerpf(1.38,1.31,roll_back)
+		shoulder = Vector3(0,lerpf(bottom_y,top_y,press_up),shoulder_z)
+		var tilt: float = lerpf(0.46,0.055,press_up)+0.16*roll_back+clampf(absf(sway),0.0,1.0)*0.03
+		hip = shoulder-Vector3(0,cos(tilt),-sin(tilt))*0.475486
+		var links: Vector2 = hold_leg_lengths(muscles)
+		var thigh_angle: float = lerpf(0.12,-0.18,roll_back)
+		thigh_angle = lerpf(thigh_angle,0.02,press_up)
+		var knee_bend: float = lerpf(0.84,0.18,press_up)
+		knee = hip+Vector3(0,-cos(thigh_angle),-sin(thigh_angle))*links.x
+		ankle = knee+Vector3(0,-cos(thigh_angle-knee_bend),-sin(thigh_angle-knee_bend))*links.y
+		head = shoulder+Vector3(0,0.275,-0.055)
 	elif exercise == 6:
 		# Pad top is 0.52m. Keep pelvis and shoulder fixed, with feet on
 		# the floor, and move only the bar along a chest-to-shoulder path.
@@ -427,7 +486,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		hand = Vector3(0,lerpf(bottom_y,top_y,q)+vibration.x,bar_z+vibration.y)
 		if failed:
 			hand.y -= 0.025*(1.0-q)
-	if exercise in [0,2,3,4,5,10,11,12,13,17,18,19]:
+	if exercise in [0,2,3,4,5,10,11,12,13,17,18,19,34,35,36]:
 		var fixed_hip: Vector3 = shoulder-(shoulder-hip).normalized()*0.475486
 		var shift: Vector3 = fixed_hip-hip
 		knee += shift
@@ -519,7 +578,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	var anchor_shift := Vector3.ZERO
 	if exercise in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,21]:
 		anchor_shift.y=2.65/stature_scale-2.65
-	elif exercise==5:
+	elif exercise in [5,34,35,36]:
 		anchor_shift.y=1.20/stature_scale-1.20
 	elif exercise==20:
 		anchor_shift=Vector3(-1.22,1.60,0)*(1.0/stature_scale-1.0)
@@ -537,7 +596,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":[0.0,0.0],"twist":pose_twist}
 	if visual_dt>0.0 and mount>=0.999:
 		target=exercise_motion.pose_overlay(target,p,form,sway)
-		if kind in [0,5]:
+		if kind in [0,5,34,35,36]:
 			exercise_dynamics.configure(muscles)
 			exercise_dynamics.hanging_overlay(target,visual_dt,p,exercise_motion.speed,exercise_motion.acceleration,mass,exercise_motion.brace,sway)
 	else:
@@ -547,7 +606,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if exercise==6:
 			var turn: float=PI if is_instance_valid(anatomical_model) and anatomical_model.loaded else 0.0
 			target=bench_mount_targets(source,target,mount,bench_entry_style,turn)
-		elif exercise==5 or exercise in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21]:
+		elif exercise in [5,34,35,36] or exercise in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21]:
 			target=bar_mount_targets(source,target,mount,equipment_entry_style,exercise)
 		else:
 			target=blend_targets(source,target,mount)

@@ -138,7 +138,7 @@ static func load_game(g: State) -> void:
 				if (value is int or value is float) and is_finite(float(value)):
 					g.mastery[i] = clampf(float(value), 0.0, 100.0)
 		var saved_mastery_time: Variant = data.get("mastery_work_seconds", [])
-		if saved_mastery_time is Array and saved_mastery_time.size() in [22,23,State.Balance.EXERCISE_COUNT]:
+		if saved_mastery_time is Array and saved_mastery_time.size() in [22,23,34,State.Balance.EXERCISE_COUNT]:
 			for i in range(saved_mastery_time.size()):
 				var value: Variant = saved_mastery_time[i]
 				if (value is int or value is float) and is_finite(float(value)):

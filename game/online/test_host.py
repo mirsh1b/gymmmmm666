@@ -117,12 +117,12 @@ class ApparatusContractTest(unittest.TestCase):
         self.assertEqual(len(set(STATION_CENTERS)),19)
         for sid,(x,z) in enumerate(STATION_CENTERS):
             family=STATION_TYPES[sid]
-            for ex in (range(24,28) if family==24 else range(28,34) if family==28 else [family]):
+            for ex in (range(24,28) if family==24 else range(28,34) if family==28 else [5,34,35,36] if family==5 else [family]):
                 state=[x,0,z,0,1,ex,.4,.1,1,20,0,0,1,[0]*6,2,-1,0,3,0]
                 self.assertIsNotNone(clean_state(state))
                 self.assertEqual(station_for(state,sid),sid)
                 self.assertEqual(station_for(state),sid)
-        self.assertIsNone(clean_state([0,0,0,0,1,34,0,0,1,0,0,0,1,[0]*6,0,-1,0,0,0]))
+        self.assertIsNone(clean_state([0,0,0,0,1,37,0,0,1,0,0,0,1,[0]*6,0,-1,0,0,0]))
 
 
 class CoopTest(CoopSaveCases, CoopWorldCases, unittest.IsolatedAsyncioTestCase):

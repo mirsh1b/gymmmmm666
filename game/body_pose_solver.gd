@@ -107,11 +107,11 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			pole=x*2.20+Vector3.BACK*0.45-Vector3.UP*1.35
 		elif exercise in [14,15,16]:
 			pole = x*0.08+Vector3.BACK*0.90
-		elif exercise==5:
+		elif exercise in [5,34,35,36]:
 			pole = x*0.10+back*0.95-up*0.35
 		elif exercise==1:
 			pole = x*0.25+back
-		if exercise in [0,1,2,5,6,17,18,19,21] and gait.has("exercise_speed"):
+		if exercise in [0,1,2,5,6,17,18,19,21,36] and gait.has("exercise_speed"):
 			# Technical elbow tracking is local to the moving upper arm. It
 			# must never relocate the palms or move a loaded bar independently.
 			var progress:=clampf(float(gait.get("exercise_phase",0.0)),0.0,1.0)
@@ -120,8 +120,8 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			match exercise:
 				6: # Tuck toward the lower ribs at the chest; open over the shoulder.
 					pole+=x*(0.14*smoothstep(0.23,0.83,progress)-0.07)*(loaded_arc)+Vector3.BACK*0.09*(1.0-progress)*loaded_arc
-				5: # Elbows travel rearward at the bottom, gather under the rails on the drive.
-					pole+=back*(0.13-0.09*rising)*loaded_arc-x*0.045*loaded_arc
+				5,36: # Elbows travel rearward at the bottom, gather under the rails on the drive.
+					pole+=back*((0.22 if exercise==36 else 0.13)-0.09*rising)*loaded_arc-x*0.045*loaded_arc
 				1: # On descent follow the rib cage; flare less during the floor push.
 					pole+=x*(0.065-0.10*rising)*loaded_arc+back*0.085*loaded_arc
 			var motion: float=clampf(float(gait["exercise_speed"])/2.0,-1.0,1.0)
@@ -132,7 +132,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			var strain: float=clampf(float(gait.get("exercise_strain",0.0)),0.0,1.0)
 			var ascent: float=clampf(float(gait.get("exercise_ascent",0.0)),0.0,1.0)
 			var grind: float=strain*ascent*mid*mid
-			if exercise in [0,1,5,6]:
+			if exercise in [0,1,5,6,36]:
 				pole+=x*grind*(0.14 if exercise==6 else 0.10)+back*grind*0.04
 		if exercise==0 and gait.has("exercise_capture_poles"):
 			var recorded: Vector3=gait.exercise_capture_poles[i]
@@ -178,7 +178,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			grip_radius = 0.075
 		elif exercise in [0,2,3,4,9,10,11,12,13,17,18,19,21]:
 			grip_radius = 0.034
-		elif exercise == 5:
+		elif exercise in [5,34,35,36]:
 			grip_radius = 0.035
 		elif exercise in [6,Physique.Balance.SQUAT]:
 			grip_radius = 0.014

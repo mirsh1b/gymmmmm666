@@ -35,6 +35,7 @@ const PATHS = [
 		["bench100", "Жим 100 кг × 5", 6, 100, 5, ["bench80"]],
 		["push30w", "20 отжиманий +30 кг", 1, 30, 20, ["pushw"]],
 		["dip30w", "12 повторов на брусьях +30 кг", 5, 30, 12, ["dipw", "dip10"]],
+		["russiandip", "8 русских отжиманий", 36, 0, 8, ["dip"]],
 		["bench140", "Жим 140 кг × 5", 6, 140, 5, ["bench100"]],
 		["bench180", "Жим 180 кг × 3", 6, 180, 3, ["bench140"]],
 		["bench200", "Жим 200 кг × 3", 6, 200, 3, ["bench180"]],
@@ -61,13 +62,15 @@ const PATHS = [
 		["handstand", "Стойка на руках 10 с", 16, 0, 10, ["tuckplanche"]],
 		["planche", "Горизонт 8 с", 15, 0, 8, ["tuckplanche", "handstand"]],
 		["flag", "Флажок 5 с", 20, 0, 5, ["straddle", "handstand"]],
-		["frontpull", "3 подтягивания в переднем висе", 21, 0, 3, ["front10", "pull20w"]]
+		["frontpull", "3 подтягивания в переднем висе", 21, 0, 3, ["front10", "pull20w"]],
+		["pbknees", "15 подъёмов коленей на брусьях", 35, 0, 15, ["dip"]],
+		["pblsit", "Уголок на брусьях 12 с", 34, 0, 12, ["lsit", "dip"]]
 	]]
 ]
 
 # Interleave strength, endurance, grip, static control and explosive skills.
 # All prerequisite nodes precede their dependents.
-const PRIORITY = ["hang", "push", "pull", "dip", "bench", "lsit", "tuckfront", "tuckplanche", "hang30", "pull10", "dip10", "push40", "pullw", "muassist", "mukip", "mu", "bench80", "lsit15", "spin180", "advtuck", "handstand", "pushw", "dipw", "oneleg", "straddle", "front", "bench100", "spin360", "hang60", "pull25", "pull20w", "mu8", "muw", "lsit30", "lsitw", "front10", "push30w", "dip30w", "bench140", "front25", "planche", "frontw", "pull30w", "bench180", "lsit30w", "bench200", "mu30w", "front30w", "flag", "frontpull", "bench220", "muone"]
+const PRIORITY = ["hang", "push", "pull", "dip", "bench", "lsit", "tuckfront", "tuckplanche", "pbknees", "hang30", "pull10", "dip10", "push40", "pullw", "muassist", "mukip", "mu", "bench80", "lsit15", "pblsit", "spin180", "advtuck", "handstand", "pushw", "dipw", "russiandip", "oneleg", "straddle", "front", "bench100", "spin360", "hang60", "pull25", "pull20w", "mu8", "muw", "lsit30", "lsitw", "front10", "push30w", "dip30w", "bench140", "front25", "planche", "frontw", "pull30w", "bench180", "lsit30w", "bench200", "mu30w", "front30w", "flag", "frontpull", "bench220", "muone"]
 
 static func best(records: Dictionary, ex: int, kg: float) -> float:
 	var result := 0.0
@@ -85,7 +88,7 @@ static func best(records: Dictionary, ex: int, kg: float) -> float:
 			continue
 		if ex == 6 and recorded_kg < 20.0:
 			continue
-		if ex >= 7 and recorded_kg != 0.0:
+		if ex >= 7 and Balance.max_weight(ex) <= 0.0 and recorded_kg != 0.0:
 			continue
 		var value: Variant = records[key]
 		if not (value is int or value is float) or not is_finite(float(value)) or float(value) <= 0.0:

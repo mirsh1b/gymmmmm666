@@ -24,6 +24,8 @@ static func power_transfer(exercise: int) -> float:
 		1: return 0.18 # push-ups
 		2,30: return 1.00 # strict muscle-up
 		5,32: return 0.48 # dips
+		35: return 0.12 # parallel bar knee raise
+		36: return 0.62 # Russian dips
 		6: return 0.30 # bench press
 		24: return 0.24 # paired dumbbell press
 		25: return 0.28 # paired row

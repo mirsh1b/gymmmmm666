@@ -376,7 +376,7 @@ static func reset_set(g: State) -> void:
 	g.active = false
 	g.hang_wait_release = g.exercise == 9 and (g.effort_touch or Input.is_physical_key_pressed(KEY_SPACE))
 	g.failed = false
-	g.height = 1.0 if g.exercise in [5,32,State.Balance.SQUAT] else 0.0
+	g.height = 1.0 if g.exercise in [5,32,State.Bars.RUSSIAN_DIP,State.Balance.SQUAT] else 0.0
 	g.velocity = 0.0
 	g.sway = 0.0
 	g.form = 0.0 if g.exercise == 21 else 1.0
@@ -491,7 +491,7 @@ static func change_grip(g: State) -> void:
 	g.message = "Хват: " + State.GRIPS[g.grip]
 
 static func weight_available(g: State) -> bool:
-	return State.FreeWeights.is_iron(g.exercise) or g.exercise==29 or g.exercise in [1,5,6,State.Balance.SQUAT] or (g.exercise < 7 and bool(g.mastered[g.exercise]))
+	return State.FreeWeights.is_iron(g.exercise) or g.exercise==29 or g.exercise in [1,5,6,State.Bars.RUSSIAN_DIP,State.Balance.SQUAT] or (g.exercise < 7 and bool(g.mastered[g.exercise]))
 
 static func change_weight(g: State, direction: int) -> void:
 	if g.sport_meet.locked():return
@@ -508,7 +508,7 @@ static func change_weight(g: State, direction: int) -> void:
 		return
 	if str(g.npc_crowd.duel.get("phase",""))=="player":
 		return
-	if not g.mounted or (g.exercise >= 7 and g.exercise!=State.Balance.SQUAT) or g.exercise==6 or (g.exercise==State.Balance.SQUAT and g.active):
+	if not g.mounted or (g.exercise >= 7 and g.exercise not in [State.Balance.SQUAT,State.Bars.RUSSIAN_DIP]) or g.exercise==6 or (g.exercise==State.Balance.SQUAT and g.active):
 		return
 	if not g.weight_available():
 		g.message = "Сначала освой упражнение без веса."

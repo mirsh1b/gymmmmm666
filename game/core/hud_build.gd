@@ -171,7 +171,7 @@ static func build_hud(g: State) -> void:
 	# The station already supplies the context. Short action names stay
 	# legible in the narrow side dock; the full catalogue remains in
 	# the accessible name, scoreboard, records and tooltip.
-	var short_names:={23:"Сгибание рук с EZ-грифом",24:"Жим лёжа",25:"Тяга в наклоне",26:"Разведение в стороны",27:"Разгибание над головой",28:"Подтягивания",29:"Подтягивания с весом",30:"Строгий выход",31:"Выход с раскачкой",32:"Отжимания",33:"Упор"}
+	var short_names:={23:"Сгибание рук с EZ-грифом",24:"Жим лёжа",25:"Тяга в наклоне",26:"Разведение в стороны",27:"Разгибание над головой",28:"Подтягивания",29:"Подтягивания с весом",30:"Строгий выход",31:"Выход с раскачкой",32:"Отжимания",33:"Упор",34:"Уголок",35:"Подъём коленей",36:"Русские отжимания"}
 	for i in range(State.Balance.EXERCISE_COUNT):
 		var exercise_button := g.hud_action(left,str(short_names.get(i,State.NAMES[i])),g.choose.bind(i))
 		exercise_button.accessibility_name=State.NAMES[i]
