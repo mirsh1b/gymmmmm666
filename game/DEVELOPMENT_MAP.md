@@ -86,3 +86,5 @@
 Уличный резиновый корт: `environment/court_epdm.gdshaderinc`, `assets/court_rubber/SOURCES.md`, `tools/court_epdm_test.gd`; фактура 2 × 2 м и физические швы, High/Ultra.
 
 Физические весы убраны: прежние показатели состава тела и текущих индексов находятся в «Tab → Сила и нагрузка». Упражнения на полу сохраняют обычную F-проверку свободного места. `tools/retired_floor_scale_test.gd`, `tools/tab_dashboard_accept.gd`, `tools/height_purchase_scene_test.gd`.
+
+* Exterior deciduous tree belt (High/Ultra): `world/tree_belt.gd`, `environment/belt_canopy.gdshader`, `assets/broadleaf/SOURCES.md`, `tools/tree_belt_test.gd`. Four physical depth slices × 16 actual captured azimuths of the same CC0 scan. No changes to walkable campus geometry, near specimens, conifers or Low/Medium.
