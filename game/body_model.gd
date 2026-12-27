@@ -3,6 +3,16 @@ extends "res://athlete_modules/body_geometry.gd"
 ## Decoded rest geometry, morph inputs and bind-frame helpers are inherited.
 const WorkoutSurface = preload("res://athlete_modules/workout_surface.gd")
 var workout_surface := WorkoutSurface.new()
+var cz_d7_visual
+
+func enable_cz_d7_candidate() -> bool:
+	if not loaded or is_instance_valid(cz_d7_visual):return false
+	var v:=preload("res://athlete_modules/cz_d7_visual_candidate.gd").new()
+	add_child(v)
+	if not v.setup(self):
+		v.queue_free();return false
+	cz_d7_visual=v
+	return true
 
 func set_workout_fatigue(value: float) -> void:
 	if workout_surface.set_fatigue(value) and not material_slots.is_empty():
@@ -686,3 +696,9 @@ func commit_pose(job: PoseSolver) -> void:
 			tissue.step(job.dt,muscle_flex,job.tissue_motion_result,job.pump,Physique.SOURCE,job.held,job.limp)
 	if tissue_task<0:
 		refresh_muscle_uniforms()
+	if is_instance_valid(cz_d7_visual):
+		cz_d7_visual.update_from_driver()
+		if not cz_d7_visual.valid:
+			body.layers=1
+			if is_instance_valid(head_accessories):head_accessories.visible=true
+			cz_d7_visual.queue_free();cz_d7_visual=null

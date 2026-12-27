@@ -41,6 +41,8 @@ func _ready() -> void:
 	# The owner inspects this athlete up close; Ultra uses the dense mesh.
 	athlete.anatomical_model.set_high_geometry(true)
 	athlete.anatomical_model.set_physique(physique,growth)
+	if OS.get_cmdline_user_args().has("--cz-d7-candidate") and not is_instance_valid(online_connection):
+		if not athlete.anatomical_model.enable_cz_d7_candidate():push_warning("D7 prototype unavailable; legacy fallback retained")
 	if is_instance_valid(online_connection) and online_connection.role == "guest":
 		walk_pos.x = 1.6
 	athlete.position = walk_pos

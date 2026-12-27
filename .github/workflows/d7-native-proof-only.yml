@@ -1,0 +1,81 @@
+name: D7 optional native proof - no publish
+on:
+  push:
+    branches: [review/dvor-d7-native-dec27]
+    paths:
+      - '.github/workflows/d7-native-proof-only.yml'
+      - 'reviews/d7-native-dec27/**'
+      - 'game/assets/cz_d7/**'
+      - 'game/athlete_modules/cz_d7_visual_candidate.gd'
+      - 'game/tools/cz01_d7_native_actual_game_proof.gd'
+permissions:
+  contents: read
+jobs:
+  native-proof:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        kg: [50, 100, 130]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify and unpack only the licensed derivative
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -c "import hashlib,lzma,pathlib; p=pathlib.Path('game/assets/cz_d7/CZ_D7_runtime_candidate.glb.xz'); c=p.read_bytes(); assert len(c)==9202220 and hashlib.sha256(c).hexdigest()=='71e4b32a7828c633db2e3776112555fe051c06d6403a9485ac14b368d9442448'; b=lzma.decompress(c); assert len(b)==20952900 and hashlib.sha256(b).hexdigest()=='3e53d71c070b76bcdac2a2d566ac0f40e8f4702e32f56c04f3673ebbfc4975ad'; p.with_suffix('').write_bytes(b)"
+          if($LASTEXITCODE){throw 'Licensed derivative integrity failed'}
+          if((Get-FileHash 'game/athlete_modules/cz_d7_visual_candidate.gd').Hash -ne '977C5082E798D4EB5FFBF4BC33DDF02CCB53066AECBF5D0D2A152D7E428D3D11'){throw 'Adapter mismatch'}
+      - name: Run real native legacy and optional D7 careers with matched cameras
+        shell: pwsh
+        env:
+          BODY_KG: ${{ matrix.kg }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Get-Location).Path
+          $out="$env:RUNNER_TEMP/d7-native-originals"
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-d7-native-qa/data"
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-d7-native-qa/local"
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $z="$env:RUNNER_TEMP/godot.zip";$bin="$env:RUNNER_TEMP/godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if($LASTEXITCODE -or (Get-FileHash $z).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine mismatch'}
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'Console engine missing'}
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          foreach($side in @('legacy','D7')){
+            $extra=@()
+            if($side -eq 'D7'){$extra=@('--cz-d7-candidate')}
+            & $exec --path "$app/game" --resolution 1024x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --fixed-fps 60 --script res://tools/cz01_d7_native_actual_game_proof.gd -- "$out" 167 "$env:BODY_KG" developed @extra *> "$out/$side.log"
+            $nativeExit=$LASTEXITCODE
+            Get-Content "$out/$side.log" -Tail 30
+            if($nativeExit -or (Select-String -Path "$out/$side.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw "Native $side failed"}
+          }
+          $before=Get-Content -Raw -Encoding utf8 "$out/legacy_167_${env:BODY_KG}_developed.json" | ConvertFrom-Json
+          $after=Get-Content -Raw -Encoding utf8 "$out/D7_167_${env:BODY_KG}_developed.json" | ConvertFrom-Json
+          if(!$before.actual_player -or !$after.actual_player -or $before.d7_active -or !$after.d7_active -or $before.renderer -ne 'forward_plus' -or $after.renderer -ne 'forward_plus' -or $before.shots.Count -ne 3 -or $after.shots.Count -ne 3){throw 'Native state mismatch'}
+          for($i=0;$i -lt 3;$i++){
+            if($before.shots[$i].width -ne $after.shots[$i].width -or $before.shots[$i].height -ne $after.shots[$i].height){throw 'Matched camera sizes differ'}
+          }
+          $files=@(Get-ChildItem "$out/*.png")
+          if($files.Count -ne 6){throw 'Expected six original native PNGs'}
+          $files | ForEach-Object { [PSCustomObject]@{file=$_.Name;bytes=$_.Length;sha256=(Get-FileHash $_.FullName).Hash} } | ConvertTo-Json | Set-Content -Encoding utf8 "$out/manifest.json"
+          Get-Content "$out/manifest.json"
+      - name: Preserve unmodified native originals and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: d7-native-proof-167-${{ matrix.kg }}
+          path: ${{ runner.temp }}/d7-native-originals/
+          retention-days: 7
