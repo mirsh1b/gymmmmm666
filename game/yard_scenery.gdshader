@@ -8,6 +8,13 @@ uniform float wetness = -1.0; // A negative value retains the legacy instantaneo
 uniform float weather = 0.0;
 uniform float night = 0.0;
 #include "res://environment/wind_field.gdshaderinc"
+// The yard's procedural box/facade/ground/wood/brick/polymer batches hold
+// HTML-authored sRGB tints. Godot 4.7.2 forwards MultiMesh instance COLOR
+// unchanged. Decode only these known tints, only for a linear renderer.
+varying vec3 authored_albedo;
+vec3 authored_srgb_to_linear(vec3 c){
+	return mix(c/12.92,pow((c+vec3(.055))/1.055,vec3(2.4)),step(vec3(.04045),c));
+}
 varying vec3 world_pos;
 varying vec3 local_pos;
 varying vec3 instance_center;
@@ -23,6 +30,10 @@ float noise2(vec2 p) {
 	return mix(mix(hash21(i),hash21(i+vec2(1.0,0.0)),f.x),mix(hash21(i+vec2(0.0,1.0)),hash21(i+vec2(1.0)),f.x),f.y);
 }
 void vertex() {
+	authored_albedo=COLOR.rgb;
+	if(!OUTPUT_IS_SRGB && (kind==0 || kind==3 || kind==5 || kind==6 || kind==9 || kind==10)){
+		authored_albedo=authored_srgb_to_linear(COLOR.rgb);
+	}
 	local_pos=VERTEX;
 	mesh_size_world=vec3(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[1].xyz),length(MODEL_MATRIX[2].xyz));
 	instance_center=(MODEL_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz;
@@ -38,7 +49,7 @@ void vertex() {
 	world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 }
 void fragment() {
-	vec3 base=COLOR.rgb;
+	vec3 base=authored_albedo;
 	float rough=0.87;
 	float spec=0.25;
 	float relief=0.0;
