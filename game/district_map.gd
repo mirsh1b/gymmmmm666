@@ -272,11 +272,8 @@ static func shop(p,side:float,id:String) -> void:
 	if id=="sports":
 		preload("res://world/sports_shelf.gd").build(p,shelf_x,cz,side)
 	else:
-		for y in [0.42,1.00,1.58]:
-			p.shape("wood",Vector3(shelf_x,float(y),cz),Vector3(0.57,0.08,5.65),Color("#9a7958"))
-			for i in range(8):
-				var item:=Vector3(shelf_x,float(y)+0.20,cz-2.25+i*0.61)
-				p.column(item,Vector3(0.20,0.30,0.20),[Color("#d0a460"),Color("#98ae7c"),Color("#b77863")][i%3])
+		preload("res://world/grocer_display.gd").shelf(p,shelf_x,cz)
+		preload("res://world/grocer_display.gd").checkout(p,cx,cz)
 	for z in [cz-1.70,cz+1.70]:
 		light_fixture(p,Vector3(mid,3.16,float(z)),1.9)
 	room_light(p,Vector3(mid,2.8,cz),6.5)

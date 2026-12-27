@@ -14,6 +14,9 @@ var materials:Dictionary={}
 var meshes:Dictionary={}
 
 func mesh_for(shape:String,layer:int)->PrimitiveMesh:
+	if shape=="grocer_board":return mesh_for("retail_oak",layer)
+	if shape=="grocer_back":return mesh_for("retail_back",layer)
+	if shape.begins_with("grocer_"):return preload("res://environment/grocer_products.gd").mesh_for(shape,meshes)
 	var kind: int=-1 if shape=="campus_glass" else int(KINDS.get(shape,0))
 	var topology: String=("crown_far" if layer==2 else "crown_near") if shape in ["leaf","garden_ovoid"] else (shape if shape in ["evergreen","cylinder","street_bough","ridged_roof","doorsteel"] else "box")
 	if shape=="tree_bark":topology="cylinder"
