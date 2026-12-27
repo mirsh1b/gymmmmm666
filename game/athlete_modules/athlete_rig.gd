@@ -1,6 +1,7 @@
 extends Node3D
 
 const BodyModel = preload("res://body_model.gd")
+const PushupSupport=preload("res://athlete_modules/pushup_support.gd")
 const Genetics = preload("res://genetics.gd")
 var height_cm: int = Genetics.REFERENCE_HEIGHT
 var stature_scale: float = 1.0
@@ -312,6 +313,10 @@ func standing_targets() -> Dictionary:
 	return MountTargets.standing_targets()
 
 func draw_targets(target: Dictionary, muscles: Array, ex: int, grip: int, contact: float) -> void:
+	if ex==1 and is_instance_valid(anatomical_model) and anatomical_model.loaded:
+		# Also applies during the existing .32-second return-to-walk blend.
+		var frame:=global_transform if is_inside_tree() else transform
+		PushupSupport.plant_transition(target,frame,stature_scale)
 	draw_body(target["hip"],target["shoulder"],target["head"],target["knees"],target["ankles"],target["hands"],muscles,ex,grip,contact,target["pitch"],target["twist"],target.get("gait",{}))
 
 func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, ex: int, grip: int, contact: float = 1.0, foot_pitch: Array = [0.0,0.0], twist: float = 0.0, gait: Dictionary = {}) -> void:

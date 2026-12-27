@@ -72,3 +72,5 @@
 Плавный выход из статических подходов и опора стоп на мат: `athlete_modules/static_release.gd`, `athlete_modules/static_release_timing.gd`, `athlete_modules/visual_mat_support.gd` → `tools/static_exit_continuity_review.gd`, `tools/static_exit_mat_probe.gd`, `tools/static_exit_sole_review.gd`.
 
 Физическое ограничение дисков жима и приседа (480 мм на сторону, запас под замок, до 525 кг) → `plate_load.gd`, `ui/station_workbench.gd`, `core/session_save.gd`, `online/host_protocol.py` → `tools/sleeve_capacity_test.gd`, `tools/station_workbench_accept.gd`, `online/test_host.py`.
+
+Опора при отжиманиях на видимый мат/резину и различие лёгкого/предельного усилия → `athlete_modules/pushup_support.gd`, `athlete.gd` → `tools/exercise_motion_test.gd`, `tools/animation_test.gd`. Не менять физический счёт при визуальной коррекции.

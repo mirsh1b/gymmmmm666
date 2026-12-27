@@ -549,6 +549,9 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 			exercise_dynamics.hanging_overlay(target,visual_dt,p,exercise_motion.speed,exercise_motion.acceleration,mass,exercise_motion.brace,sway)
 	else:
 		exercise_dynamics.reset()
+	if exercise==1 and is_instance_valid(anatomical_model) and anatomical_model.loaded:
+		var actual_links:=hold_leg_lengths(muscles)
+		target=PushupSupport.correction(target,global_transform,stature_scale,anatomical_model.bone_length(0),actual_links,shoulder.z)
 	if mount<1.0:
 		var source: Dictionary=mount_source if not mount_source.is_empty() else standing_targets()
 		if exercise==6:
@@ -560,6 +563,13 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 			target=blend_targets(source,target,mount)
 		elif exercise==5 or exercise in [0,2,3,4,7,8,9,10,11,12,13,17,18,19,20,21]:
 			target=bar_mount_targets(source,target,mount,equipment_entry_style,exercise)
+		elif exercise==1:
+			# The original double-heavy middle of the entry/release drives
+			# the knee too quickly when both supports travel. Ease its visual
+			# arc without altering the physical/controller mount clock.
+			var linear:=.5-sin(asin(clampf(1.-2.*mount,-1.,1.))/3.)
+			var mid_weight:=.35*smoothstep(.04,.18,mount)*(1.-smoothstep(.82,.96,mount))
+			target=blend_targets(source,target,lerpf(mount,linear,mid_weight))
 		else:
 			target=blend_targets(source,target,mount)
 	var render_ex: int = exercise
