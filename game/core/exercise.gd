@@ -48,13 +48,15 @@ static func squat_step(g: State, dt: float,effort: bool,tap: bool) -> void:
 		g.discard_pending()
 		g.fail("Ноги не держат вес. Опусти штангу на страховку.")
 		return
-	var speed: float=clampf(State.WorkoutPerformance.concentric_speed(ratio,g.explosive_power,float(g.fatigue[5]),g.height,g.mass/200.0),0.18,1.05)
-	g.velocity=move_toward(g.velocity,g.set_plan.limit_speed(speed,g.exercise),dt*2.8)
+	var natural_speed:float=State.WorkoutPerformance.concentric_speed(ratio,g.explosive_power,float(g.fatigue[5]),g.height,g.mass/200.0)
+	var neutral_target:float=g.set_plan.limit_speed(clampf(natural_speed,0.18,1.05),g.exercise)
+	var speed:float=clampf(natural_speed*g.set_plan.explosive_speed(g.exercise),0.18,1.05)
+	g.velocity=move_toward(g.velocity,g.set_plan.limit_speed(speed,g.exercise),dt*2.8*g.set_plan.explosive_acceleration(g.exercise))
 	g.height=minf(1.0,g.height+g.velocity*dt)
 	g.ascent_time+=dt
 	g.sway=clampf(g.sway+dt*maxf(0.04,1.05-ratio)*0.45,0.0,1.0)
 	g.consume(dt,w,1.0+g.mass/150.0,true)
-	g.power_work(dt,ratio,maxf(0.0,g.velocity))
+	g.power_work(dt,ratio,maxf(0.0,g.velocity),true,neutral_target)
 	if g.height>=1.0:
 		g.last_ascent_time=g.ascent_time
 		g.ascent_time=0.0
@@ -72,6 +74,17 @@ static func squat_step(g: State, dt: float,effort: bool,tap: bool) -> void:
 		g.velocity=0.0
 		g.sway=0.0
 
+# The actual target and neutral comparator share the same old exercise,
+# transfer, burst and cadence caps. No analog choice grants extra clearance.
+static func limited_ascent(g:State,speed:float,tired:float,ratio:float)->float:
+	if State.FreeWeights.is_iron(g.exercise):speed=minf(speed,1.10 if g.exercise in [24,25] else 0.92)
+	if State.Balance.has_transfer(g.exercise):
+		var speed_cap:float=State.Balance.muscle_up_pull_speed_cap(g.exercise) if not g.transitioned else State.Balance.muscle_up_press_speed_cap(g.exercise)
+		speed=minf(speed,State.Burst.transfer_cap(speed_cap,g.explosive_power,tired,g.transitioned))
+	if g.burst_active:speed*=State.Burst.drive(g.explosive_power,tired)
+	if ratio<0.87:speed*=maxf(0.35,1.0-g.height*1.4)
+	return speed if g.burst_active else g.set_plan.limit_speed(speed,g.exercise)
+
 static func dynamic_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 	var w := g.weights()
 	var corrected := false
@@ -85,8 +98,12 @@ static func dynamic_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 			if entry_ratio < 1.0 and g.form >= clampf(entry_ratio*0.68,0.06,0.68):
 				g.fail("Не хватает силы для переднего виса.")
 				return
-			g.form = minf(1.0,g.form+dt*clampf(entry_ratio*0.75,0.16,1.1))
-			g.consume(dt,w,0.8)
+			var natural_entry:=clampf(entry_ratio*.75,.16,1.1)
+			var actual_entry:=clampf(entry_ratio*.75*g.set_plan.explosive_speed(g.exercise),.16,1.1)
+			var before_entry:=g.form
+			g.form=minf(1.0,g.form+dt*actual_entry)
+			g.power_fatigue=minf(100.,g.power_fatigue+g.set_plan.entry_power_cost(g.exercise,g.form-before_entry))
+			g.consume(dt,w,.8*g.set_plan.entry_cost(g.exercise,actual_entry,natural_entry))
 			g.message = "Вход в передний вис: %d%%" % floori(g.form*100.0)
 		else:
 			g.form = move_toward(g.form,0.0,dt*1.1)
@@ -95,9 +112,13 @@ static func dynamic_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 	# awarded for swinging without completing the full repetition.
 	if g.exercise in [18,31] and g.height <= 0.0 and not g.reached_top and not g.transitioned and g.kip_charge < 1.0:
 		if effort:
-			g.kip_charge = minf(1.0,g.kip_charge+dt*1.6*State.WorkoutPerformance.power_factor(g.explosive_power,g.local_power_fatigue(w))*State.Burst.windup_multiplier(g.explosive_power,g.local_power_fatigue(w)))
-			g.sway = 0.5*absf(sin(g.kip_charge*PI))
-			g.consume(dt,w,0.30)
+			var natural_charge:=1.6*State.WorkoutPerformance.power_factor(g.explosive_power,g.local_power_fatigue(w))*State.Burst.windup_multiplier(g.explosive_power,g.local_power_fatigue(w))
+			var actual_charge:=natural_charge*g.set_plan.explosive_speed(g.exercise)
+			var before_charge:=g.kip_charge
+			g.kip_charge=minf(1.0,g.kip_charge+dt*actual_charge)
+			g.power_fatigue=minf(100.,g.power_fatigue+g.set_plan.entry_power_cost(g.exercise,g.kip_charge-before_charge))
+			g.sway=0.5*absf(sin(g.kip_charge*PI))
+			g.consume(dt,w,.30*g.set_plan.entry_cost(g.exercise,actual_charge,natural_charge))
 			if g.kip_charge >= 1.0:
 				g.sway = 0.12
 			g.message = "Разгон для выхода: %d%%" % floori(g.kip_charge*100.0)
@@ -166,23 +187,16 @@ static func dynamic_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 					g.fail("Не хватило силы трицепсов для дожима." if State.Balance.has_transfer(g.exercise) and g.transitioned else "Не хватило высоты / силы.")
 				return
 		var tired := g.local_power_fatigue(w)
-		var speed := State.WorkoutPerformance.concentric_speed(ratio, g.explosive_power, tired, g.height, maxf(g.mass - 20.0, 0.0) / 200.0 if g.exercise == 6 else g.mass / 70.0)
-		if State.FreeWeights.is_iron(g.exercise):
-			# Isolation lifts stay controlled even when the athlete is very strong.
-			speed=minf(speed,1.10 if g.exercise in [24,25] else 0.92)
-		# Muscle-ups have a deliberate high pull and a slower controlled press.
-		if State.Balance.has_transfer(g.exercise):
-			var speed_cap: float = State.Balance.muscle_up_pull_speed_cap(g.exercise) if not g.transitioned else State.Balance.muscle_up_press_speed_cap(g.exercise)
-			speed = minf(speed,State.Burst.transfer_cap(speed_cap,g.explosive_power,tired,g.transitioned))
-		if g.burst_active:
-			speed*=State.Burst.drive(g.explosive_power,tired)
-		if ratio < 0.87:
-			speed *= maxf(0.35, 1.0 - g.height * 1.4)
-		g.velocity = move_toward(g.velocity, g.set_plan.limit_speed(speed,g.exercise) if not g.burst_active else speed, dt * State.WorkoutPerformance.acceleration(g.explosive_power, tired) * (State.Burst.drive(g.explosive_power,tired) if g.burst_active else 1.0))
+		var natural_speed:=State.WorkoutPerformance.concentric_speed(ratio,g.explosive_power,tired,g.height,maxf(g.mass-20.0,0.0)/200.0 if g.exercise==6 else g.mass/70.0)
+		var neutral_target:=limited_ascent(g,natural_speed,tired,ratio)
+		var speed:=limited_ascent(g,minf(2.55,natural_speed*g.set_plan.explosive_speed(g.exercise)),tired,ratio)
+		g.velocity=move_toward(g.velocity,speed,dt*State.WorkoutPerformance.acceleration(g.explosive_power,tired)*g.set_plan.explosive_acceleration(g.exercise)*(State.Burst.drive(g.explosive_power,tired) if g.burst_active else 1.0))
 		if g.burst_active:g.burst_peak_speed=maxf(g.burst_peak_speed,g.velocity)
 		g.height += g.velocity * dt
 		g.ascent_time += dt
-		g.power_work(dt, ratio, maxf(g.velocity, 0.0))
+		# Existing timed Shift burst already rewards the measured high arc.
+		# Do not multiply that same active arc by analog realized-work bonus.
+		g.power_work(dt, ratio, maxf(g.velocity, 0.0),true,-1.0 if g.burst_active else neutral_target)
 		# A strong athlete moves quickly without automatically losing form.
 		var strain := clampf(1.35 - ratio, 0.0, 0.65)
 		g.sway = clampf(g.sway + dt * (0.12 + strain * 0.60 + maxf(g.velocity - 1.6, 0.0) * 0.10) * (1.0 - 0.20 * g.skill_ratio()), 0.0, 1.0)
@@ -266,8 +280,12 @@ static func static_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 		if ratio < 1.0 and g.height >= clampf(ratio * 0.68, 0.06, 0.68):
 			g.fail("Не хватило силы для входа в статику.")
 			return
-		g.height = minf(1.0, g.height + dt * clampf(ratio * 0.75, 0.16, 1.1))
-		g.consume(dt, w, 0.8)
+		var natural_entry:=clampf(ratio*.75,.16,1.1)
+		var actual_entry:=clampf(ratio*.75*g.set_plan.explosive_speed(g.exercise),.16,1.1)
+		var before_entry:=g.height
+		g.height=minf(1.0,g.height+dt*actual_entry)
+		g.power_fatigue=minf(100.,g.power_fatigue+g.set_plan.entry_power_cost(g.exercise,g.height-before_entry))
+		g.consume(dt,w,.8*g.set_plan.entry_cost(g.exercise,actual_entry,natural_entry))
 		return
 	var tired := 0.0
 	for i in range(6):
@@ -321,11 +339,12 @@ static func trick_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 	if g.trick_phase == 0:
 		if effort:
 			var tired:=g.local_power_fatigue(w)
-			var power_drive := State.WorkoutPerformance.power_factor(g.explosive_power,tired)*State.Burst.windup_multiplier(g.explosive_power,tired)
+			var natural_drive:=State.WorkoutPerformance.power_factor(g.explosive_power,tired)*State.Burst.windup_multiplier(g.explosive_power,tired)
+			var power_drive:=natural_drive*g.set_plan.explosive_speed(g.exercise)
 			var was_charging := g.trick_power < 1.0
 			g.trick_power = minf(1.0, g.trick_power + dt * 0.55 * power_drive)
 			# Holding a fully charged swing still tires the athlete, but adds no explosive work.
-			g.power_work(dt, g.capacity(w) / maxf(g.demand(), 1.0), power_drive, was_charging)
+			g.power_work(dt, g.capacity(w) / maxf(g.demand(), 1.0), power_drive, was_charging,natural_drive)
 			g.height = absf(sin(g.trick_power * PI * 2.0)) * 0.7
 			g.sway = sin(g.trick_power * PI * 2.0)
 			g.consume(dt, w, 0.85, was_charging)

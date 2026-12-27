@@ -32,7 +32,7 @@ var density:=1.0
 func setup(owner_game:Node,parent:Control)->void:
 	game=owner_game;parent.add_child(self);set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=Control.MOUSE_FILTER_STOP
-	var shade:=ColorRect.new();shade.color=Color("#081117ca");shade.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(shade);shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shade:=ColorRect.new();shade.color=Color("#101917dc");shade.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(shade);shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	frame=PanelContainer.new();add_child(frame);frame.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	body=VBoxContainer.new();frame.add_child(body);body.add_theme_constant_override("separation",8)
 	body.accessibility_name="Соревнования"

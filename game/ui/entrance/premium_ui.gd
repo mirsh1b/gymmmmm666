@@ -52,6 +52,9 @@ static func icon(key:String)->Texture2D:
   "back":path='<path d="M15 5l-7 7 7 7"/>'
   "next":path='<path d="M9 5l7 7-7 7"/>'
   "pause":path='<path d="M9 5v14m6-14v14" stroke-width="3"/>'
+  "muscle":path='<path d="M8 5l2 3h4l2-3 4 3-2 5-2-1-1 8H9l-1-8-2 1-2-5z"/><path d="M10 9v4m4-4v4"/>'
+  "strength":path='<path d="M3 9v6m4-8v10m10-10v10m4-8v6M7 12h10"/>'
+  "dose":path='<path d="M4 20h16M7 16v-4m5 4V8m5 8V4" stroke-width="2.3"/>'
   _ :return null
  var svg:='<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><g fill="none" color="white" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+path+'</g></svg>'
  var im:=Image.new()

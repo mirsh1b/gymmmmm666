@@ -59,16 +59,62 @@ func run()->void:
 	var old_mass:float=g.mass
 	g._unhandled_key_input(key)
 	expect(is_equal_approx(g.mass,old_mass+2.5),"numpad prepares the same actual ring-belt load")
+	var setup_panel=g.set_plan_panel
+	setup_panel.disclosure.pressed.emit();await process_frame
+	setup_panel.explosive_slider.value=50.;setup_panel.explosive_slider.grab_focus();await process_frame
+	var right:=InputEventKey.new();right.keycode=KEY_RIGHT;right.physical_keycode=KEY_RIGHT;right.pressed=true
+	Input.parse_input_event(right);await process_frame
+	var right_up:InputEventKey=right.duplicate();right_up.pressed=false;Input.parse_input_event(right_up);await process_frame
+	expect(g.set_plan.explosive_percent>50,"actual focused arrow moves slider/model")
+	setup_panel.explosive_slider.value=100.;await process_frame
+	expect(setup_panel.explosive_label.text.contains("100%") and setup_panel.disclosure.text.contains("100%"),"selected percentage remains visible in preparation")
+	var original_size:=root.size
+	var original_zoom:int=g.hud_text_index
+	var scroll:Node=setup_panel.get_parent()
+	while is_instance_valid(scroll) and not scroll is ScrollContainer:scroll=scroll.get_parent()
+	expect(scroll is ScrollContainer,"preparation stays inside scrollable station dock")
+	for dimensions in [Vector2i(800,600),Vector2i(1280,720),Vector2i(1920,1080)]:
+		root.size=dimensions
+		for idx in [0,2]:
+			g.hud_text_index=idx;g.apply_hud_text_scale();g.refresh_hud()
+			for frame in range(3):await process_frame
+			if scroll is ScrollContainer:scroll.ensure_control_visible(setup_panel.explosive_slider)
+			await process_frame
+			var px:=root.get_stretch_transform().get_scale().y
+			var slider_rect:Rect2=setup_panel.explosive_slider.get_global_rect()
+			expect(setup_panel.explosive_label.get_theme_font_size("font_size")*px>=13.9 and slider_rect.size.y*px>=23.9,"readable percentage and slider target at %s / %d"%[str(dimensions),idx])
+			expect(g.hud_root.get_global_rect().grow(1.).encloses(slider_rect),"scrolled actual slider inside HUD at %s / %d"%[str(dimensions),idx])
+	root.size=original_size;g.hud_text_index=original_zoom;g.apply_hud_text_scale();g.refresh_hud();await process_frame
+	setup_panel.explosive_slider.grab_focus();await process_frame
+	var focus_mass:float=g.mass
+	g._unhandled_key_input(key)
+	expect(g.mass==focus_mass and setup_panel.editing_options(),"focused slider owns numpad and cannot change ring load")
+	var space:=InputEventKey.new();space.keycode=KEY_SPACE;space.physical_keycode=KEY_SPACE;space.pressed=true
+	Input.parse_input_event(space);ticks(g,2)
+	expect(not g.active,"focused slider prevents physical Space starting the set")
+	var space_up:InputEventKey=space.duplicate();space_up.pressed=false;Input.parse_input_event(space_up);ticks(g,1)
+	var escape:=InputEventKey.new();escape.keycode=KEY_ESCAPE;escape.physical_keycode=KEY_ESCAPE;escape.pressed=true
+	g._input(escape);await process_frame
+	expect(not setup_panel.explosive_editing() and not g.pause_panel.visible,"Escape exits the slider editor, not into pause")
+	setup_panel.disclosure.pressed.emit()
+	expect(setup_panel.disclosure.text.contains("100%"),"collapsed preparation still shows chosen effort")
+	var initial_power:float=g.explosive_power
 	g.set_plan_panel.latch.pressed.emit();ticks(g,2)
-	expect(g.active and g.set_plan.latched,"button starts a live set")
+	expect(g.active and g.set_plan.latched and g.set_plan.active_explosive_percent==100,"button starts live set with frozen 100% actual effort")
+	setup_panel.explosive_slider.value=0.;g.refresh_hud()
+	expect(g.set_plan.active_explosive_percent==100 and g.set_plan.explosive_percent==100,"active set rejects even a programmatic slider signal")
 	var active_mass:float=g.mass
 	g._unhandled_key_input(key)
 	expect(is_equal_approx(g.mass,active_mass),"cannot change weight during a set")
 	g.finish_attempt.pressed.emit();g.refresh_hud()
 	expect(not g.active and not g.set_plan.latched and g.mounted,"manual stop releases input without leaving station")
+	expect(g.set_plan.active_explosive_percent<0 and g.explosive_power==initial_power,"partial 100% attempt pays nothing and selection unlocks")
 	if not expect(mount(g,0),"mounted at free horizontal bar"):
 		quit(1);return
+	g.exercise_buttons[3].pressed.emit();g.refresh_hud()
+	expect(setup_panel.explosive_label.text.contains("вход") and setup_panel.explosive_note.text.contains("время удержания"),"static entry-only UI")
 	g.exercise_buttons[9].pressed.emit();g.refresh_hud()
+	expect(not setup_panel.explosive_slider.visible and setup_panel.explosive_label.text.contains("не применяется"),"hang does not show a fake slider")
 	g.set_plan_panel.duration.value=1;g.set_plan_panel.automatic.button_pressed=false
 	g.set_plan_panel.disclosure.pressed.emit()
 	g.set_plan_panel.duration.get_line_edit().grab_focus();await process_frame
@@ -94,5 +140,6 @@ func run()->void:
 	expect(is_equal_approx(float(saved.get("records",{}).get("9:0",0.0)),recorded),"real slot persists the timed record")
 	await app.start_slot(0)
 	expect(is_instance_valid(app.game) and app.game.session_ready and is_equal_approx(float(app.game.records.get("9:0",0.0)),recorded),"reopen the real slot and reload earned hold")
+	expect(app.game.set_plan.explosive_percent==50,"new session resets transient selection to ordinary 50%")
 	print("SET PLAN SCENE: %d checks, %d failures"%[checks,bad])
 	quit(1 if bad else 0)

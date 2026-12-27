@@ -468,7 +468,7 @@ static func power_text(points: float) -> String:
 @abstract func uses_grip() -> bool
 @abstract func grip_load() -> float
 @abstract func local_power_fatigue(w: Array) -> float
-@abstract func power_work(dt: float, ratio: float, speed: float, productive: bool = true) -> void
+@abstract func power_work(dt: float, ratio: float, speed: float, productive: bool = true, neutral_speed:float=-1.0) -> void
 @abstract func skill_ratio() -> float
 @abstract func credit_mastery() -> void
 @abstract func consume(delta: float, w: Array, factor: float, productive: bool = false) -> void

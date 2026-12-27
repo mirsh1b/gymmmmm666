@@ -85,10 +85,10 @@ static func local_power_fatigue(g: State, w: Array) -> float:
 		local = maxf(local, float(g.fatigue[i]) * float(w[i]))
 	return maxf(g.power_fatigue, local * 0.70)
 
-static func power_work(g: State, dt: float, ratio: float, speed: float, productive: bool = true) -> void:
+static func power_work(g: State, dt: float, ratio: float, speed: float, productive: bool = true, neutral_speed:float=-1.0) -> void:
 	if productive:
-		g.pending_power += dt * State.WorkoutPerformance.power_training_stimulus(g.exercise, ratio, speed)
-	g.power_fatigue = minf(100.0, g.power_fatigue + dt * State.WorkoutPerformance.power_fatigue_rate(g.exercise, ratio, speed))
+		g.pending_power += dt * State.WorkoutPerformance.power_training_stimulus(g.exercise, ratio, speed) * g.set_plan.realized_power(g.exercise,speed,neutral_speed)
+	g.power_fatigue = minf(100.0, g.power_fatigue + dt * State.WorkoutPerformance.power_fatigue_rate(g.exercise, ratio, speed) * g.set_plan.explosive_fatigue(g.exercise))
 
 static func skill_ratio(g: State) -> float:
 	return State.Balance.mastery_ratio(float(g.mastery[g.exercise]))

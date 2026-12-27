@@ -61,13 +61,13 @@ static func energy_text(data:Dictionary)->String:
 # Responsive trading counter. All displayed quantities originate in the catalogue or wallet.
 const ART=preload("res://assets/market/counter-goods.svg")
 const ART_IDS=["drink","stew","snack","meal","massage","protein","spark","0:1","0:2","0:4","0:5","1:1","1:4","1:5","2:1","2:5","2:8","3:1","3:4","3:5","3:7","3:8"]
-const BACK:=Color("#152526")
-const TILE:=Color("#253738")
-const LINE:=Color("#486061")
-const WHITE:=Color("#f5f1e7")
-const SUB:=Color("#c1cfca")
-const GREEN:=Color("#bedbb5")
-const AMBER:=Color("#f3c394")
+const BACK:=Club.INK
+const TILE:=Club.PANEL
+const LINE:=Club.LINE
+const WHITE:=Club.PAPER
+const SUB:=Club.MUTED
+const GREEN:=Club.WATER
+const AMBER:=Club.TICKET
 var icons:Dictionary={}
 var titles:Dictionary={}
 var stocks:Dictionary={}
@@ -113,7 +113,7 @@ func coat(b:Button,bg:Color,fg:Color,u:float,subdued:bool=false)->void:
 		if slot=="hover":st.bg_color=bg.lightened(.12)
 		if slot=="pressed":st.bg_color=bg.darkened(.13)
 		if slot=="disabled":st.bg_color=TILE;st.border_color=LINE
-		if slot=="focus":st.draw_center=false;st.border_color=Color("#ffe6a1");st.set_border_width_all(maxi(2,roundi(2*u)))
+		if slot=="focus":st.draw_center=false;st.border_color=Color("#f5dca9");st.set_border_width_all(maxi(2,roundi(2*u)))
 		st.content_margin_left=6*u;st.content_margin_right=6*u;b.add_theme_stylebox_override(slot,st)
 	for name in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:b.add_theme_color_override(name,fg)
 	b.add_theme_color_override("font_disabled_color",SUB if subdued else WHITE)
@@ -253,7 +253,7 @@ func fit_store()->void:
 	purchase_list.columns=cols
 	shop_frame.add_theme_stylebox_override("panel",plate(BACK,LINE,10,u,10));shell.add_theme_constant_override("separation",roundi(5*u))
 	var rule:=shell.get_node("Rule") as ColorRect;rule.color=accent;rule.custom_minimum_size.y=maxf(1,2*u)
-	wallet.add_theme_color_override("font_color",accent.lightened(.12));imprint.add_theme_color_override("font_color",accent);footer_panel.add_theme_stylebox_override("panel",plate(Color("#203031"),LINE,5,u,5))
+	wallet.add_theme_color_override("font_color",accent.lightened(.12));imprint.add_theme_color_override("font_color",accent);footer_panel.add_theme_stylebox_override("panel",plate(Club.BOARD,LINE,5,u,7))
 	var room:=w-22-20 - (cols-1)*7
 	var cell_w:=floorf(room/cols)*u
 	for id in buttons:

@@ -5,6 +5,7 @@ const Composition=preload("res://body_composition.gd")
 const Balance=preload("res://training_balance.gd")
 const PC=preload("res://pc_desktop.gd")
 const Club=preload("res://club_ui.gd")
+const Premium=preload("res://ui/entrance/premium_ui.gd")
 var game:Node
 var panel:=PanelContainer.new()
 var body:=VBoxContainer.new()
@@ -35,7 +36,7 @@ var previous_focus:WeakRef
 func _label(parent:Control,caption:String,pt:int,tone:=Color.WHITE)->Label:
 	var item:=Label.new();item.text=caption;item.add_theme_color_override("font_color",tone);fonts[item]=pt;parent.add_child(item);return item
 func setup(session:Node,parent:Control)->void:
-	game=session;name="AthleteDashboard";z_index=4;hide();color=Color(.023,.042,.052,.90);mouse_filter=Control.MOUSE_FILTER_STOP
+	game=session;name="AthleteDashboard";z_index=4;hide();color=Color(.041,.067,.057,.92);mouse_filter=Control.MOUSE_FILTER_STOP
 	parent.add_child(self);set_process(false);set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(panel);panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER);panel.add_child(body)
 	var top:=HBoxContainer.new();body.add_child(top)
@@ -44,11 +45,11 @@ func setup(session:Node,parent:Control)->void:
 	summary.add_theme_color_override("font_color",Club.WATER);fonts[summary]=15;summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;body.add_child(summary)
 	body.add_child(tabs)
 	for t in ["Мышцы","Сила и нагрузка","Текущий подход"]:
-		var button:=Button.new();button.text=t;button.size_flags_horizontal=Control.SIZE_EXPAND_FILL;fonts[button]=15;tabs.add_child(button);button.pressed.connect(show_page.bind(button.get_index()))
+		var button:=Button.new();button.text=t;button.icon=Premium.icon(["muscle","strength","dose"][tabs.get_child_count()]);button.size_flags_horizontal=Control.SIZE_EXPAND_FILL;fonts[button]=15;tabs.add_child(button);button.pressed.connect(show_page.bind(button.get_index()))
 	body.add_child(scroll);scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;scroll.follow_focus=true;scroll.add_child(pages);pages.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	pages.add_child(muscles);muscles.columns=2
 	for region in Shape.REGION_NAMES:
-		var tile:=PanelContainer.new();tile.add_theme_stylebox_override("panel",Club.plate(Color("223338"),Club.LINE,5));tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL;muscles.add_child(tile)
+		var tile:=PanelContainer.new();tile.add_theme_stylebox_override("panel",Club.plate(Club.PANEL,Club.LINE,5));tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL;muscles.add_child(tile)
 		var col:=VBoxContainer.new();tile.add_child(col);var row:=HBoxContainer.new();col.add_child(row)
 		var key:=_label(row,region,16);key.size_flags_horizontal=Control.SIZE_EXPAND_FILL;muscle_names.append(key)
 		muscle_values.append(_label(row,"",15,Club.TICKET));var bar:=ProgressBar.new();bar.max_value=100;bar.show_percentage=false;col.add_child(bar);bars.append(bar)
@@ -66,7 +67,7 @@ func setup(session:Node,parent:Control)->void:
 	var dose_caption:=_label(current_set,"Накопленная доза мышцам",15,Club.WATER);dose_caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	current_set.add_child(dose_grid);dose_grid.columns=2
 	for region in Shape.REGION_NAMES:
-		var dose_tile:=PanelContainer.new();dose_tile.add_theme_stylebox_override("panel",Club.plate(Color("223338"),Club.LINE,5));dose_tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL;dose_grid.add_child(dose_tile)
+		var dose_tile:=PanelContainer.new();dose_tile.add_theme_stylebox_override("panel",Club.plate(Club.PANEL,Club.LINE,5));dose_tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL;dose_grid.add_child(dose_tile)
 		var dose_row:=HBoxContainer.new();dose_tile.add_child(dose_row)
 		var dose_key:=_label(dose_row,region,16);dose_key.size_flags_horizontal=Control.SIZE_EXPAND_FILL;dose_names.append(dose_key)
 		dose_values.append(_label(dose_row,"0",15,Club.TICKET))
@@ -83,6 +84,7 @@ func fit()->void:
 	var extent:=Vector2(minf(900.,available.x-20.),minf(530.,available.y-16.))/px;panel.offset_left=-extent.x/2;panel.offset_top=-extent.y/2;panel.offset_right=extent.x/2;panel.offset_bottom=extent.y/2
 	panel.add_theme_stylebox_override("panel",Club.plate(Club.BOARD,Club.LINE,roundi(10./px),true))
 	for item in fonts:item.add_theme_font_size_override("font_size",roundi(float(fonts[item])*pref/px))
+	for tab:Button in tabs.get_children():tab.add_theme_constant_override("icon_max_width",roundi(13.*pref/px));tab.add_theme_constant_override("h_separation",roundi(5./px))
 	body.add_theme_constant_override("separation",roundi(5./px));muscles.add_theme_constant_override("h_separation",roundi(8./px));muscles.add_theme_constant_override("v_separation",roundi(5./px));table.add_theme_constant_override("h_separation",roundi(8./px));table.add_theme_constant_override("v_separation",roundi(4./px))
 	dose_grid.add_theme_constant_override("h_separation",roundi(8./px));dose_grid.add_theme_constant_override("v_separation",roundi(5./px));current_set.add_theme_constant_override("separation",roundi(5./px))
 	for b in bars:b.custom_minimum_size.y=5./px

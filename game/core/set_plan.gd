@@ -9,10 +9,67 @@ var hold_goal := 0
 var auto_finish := false
 var latched := false
 var wait_release := false
+# A neutral 50% is the original controller exactly. This is intended effort,
+# not the athlete's earned explosive-power stat and not a direct payout.
+var explosive_percent:=50
+var active_explosive_percent:=-1
+
+static func supports_explosive(ex:int)->bool:
+	return ex>=0 and ex<Balance.EXERCISE_COUNT and ex!=9
+
+func set_explosive(value:int)->bool:
+	if active_explosive_percent>=0:return false
+	explosive_percent=clampi(value,0,100)
+	return true
+
+func begin_explosive(scored:bool=false)->void:
+	if active_explosive_percent<0:active_explosive_percent=50 if scored else explosive_percent
+
+func explosive_fraction(ex:int)->float:
+	if not supports_explosive(ex):return .5
+	return float(active_explosive_percent if active_explosive_percent>=0 else explosive_percent)/100.
+
+func explosive_speed(ex:int)->float:
+	var p:=explosive_fraction(ex)
+	return lerpf(.62,1.,p*2.) if p<=.5 else lerpf(1.,1.28,(p-.5)*2.)
+
+func explosive_acceleration(ex:int)->float:
+	var p:=explosive_fraction(ex)
+	return lerpf(.75,1.,p*2.) if p<=.5 else lerpf(1.,1.25,(p-.5)*2.)
+
+func explosive_fatigue(ex:int)->float:
+	var p:=explosive_fraction(ex)
+	return lerpf(.80,1.,p*2.) if p<=.5 else lerpf(1.,1.35,(p-.5)*2.)
+
+# Any extra explosive dose is based on actual motion relative to the neutral
+# speed limit at this load, fatigue, phase and chosen cadence, never the
+# requested percentage alone. Squared velocity represents the realized
+# explosive mechanical work. Neutral 50% is byte-for-byte unchanged.
+func realized_power(ex:int,speed:float,neutral_speed:float)->float:
+	var p:=explosive_fraction(ex)
+	if p==.5 or neutral_speed<=0.0:return 1.0
+	var realized:=clampf(maxf(speed,0.)/neutral_speed,0.,1.28)
+	return pow(minf(realized,1.),2.) if p<.5 else pow(maxf(realized,1.),2.)
+
+# Faster uncredited entry/charge should not be free: compensate the
+# shorter travel time with realized speed and effort cost, without awarding
+# a separate skill or power unit for reaching the start posture.
+func entry_cost(ex:int,actual_speed:float,neutral_speed:float)->float:
+	if explosive_fraction(ex)==.5 or neutral_speed<=0.0:return 1.0
+	return maxf(0.,actual_speed/neutral_speed)*explosive_fatigue(ex)
+
+# An explosive posture entry costs up to two reserve units per completed
+# normalized range (scaled by actual progress). It never awards power.
+func entry_power_cost(ex:int,progress:float)->float:
+	return 2.0*maxf(0.,2.*(explosive_fraction(ex)-.5))*maxf(progress,0.)
+
+func release_input(raw_effort:bool)->void:
+	latched=false
+	wait_release=raw_effort
 
 func reset(raw_effort: bool) -> void:
-	latched = false
-	wait_release = raw_effort
+	release_input(raw_effort)
+	active_explosive_percent=-1
 
 func effort(raw: bool) -> bool:
 	if wait_release:

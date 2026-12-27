@@ -81,7 +81,7 @@ func grip_load() -> float: return TrainingProgress.grip_load(self)
 func grip_step(dt: float, productive: bool) -> bool: return TrainingProgress.grip_step(self, dt, productive)
 func grip_slip() -> void: TrainingProgress.grip_slip(self)
 func local_power_fatigue(w: Array) -> float: return TrainingProgress.local_power_fatigue(self, w)
-func power_work(dt: float, ratio: float, speed: float, productive: bool = true) -> void: TrainingProgress.power_work(self, dt, ratio, speed, productive)
+func power_work(dt: float, ratio: float, speed: float, productive: bool = true, neutral_speed:float=-1.0) -> void: TrainingProgress.power_work(self, dt, ratio, speed, productive, neutral_speed)
 func skill_ratio() -> float: return TrainingProgress.skill_ratio(self)
 func credit_mastery() -> void: TrainingProgress.credit_mastery(self)
 func consume(delta: float, w: Array, factor: float, productive: bool = false) -> void: TrainingProgress.consume(self, delta, w, factor, productive)
@@ -379,6 +379,7 @@ func _physics_process(delta: float) -> void:
 			var gripping: bool=uses_grip() and not (exercise in [7,8] and trick_phase==1)
 			courtyard_audio.exercise_equipment(delta,athlete,exercise,mass,height,effort,gripping)
 			if effort and not active and not failed:
+				set_plan.begin_explosive(SetPlan.scored_attempt(self))
 				active = true
 				message = "Отпусти пробел, чтобы присесть." if exercise==Balance.SQUAT else "Подход начат"
 			if exercise == 5 and not active and not failed:
@@ -631,6 +632,10 @@ func _input(event: InputEvent) -> void:
 			yard.reset_camera()
 			get_viewport().set_input_as_handled()
 			return
+	if is_instance_valid(set_plan_panel) and set_plan_panel.explosive_editing() and event is InputEventKey and event.pressed and not event.echo:
+		var editor_key:int=event.physical_keycode if event.physical_keycode else event.keycode
+		if editor_key in [KEY_ENTER,KEY_KP_ENTER,KEY_ESCAPE]:
+			set_plan_panel.finish_explosive_edit();get_viewport().set_input_as_handled();return
 	if escape and event.pressed:
 		if not event.echo:
 			open_pause_menu()
@@ -645,7 +650,7 @@ func _unhandled_key_input(event:InputEvent) -> void:
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_WM_WINDOW_FOCUS_OUT:
-		if set_plan!=null:set_plan.reset(Input.is_physical_key_pressed(KEY_SPACE))
+		if set_plan!=null:set_plan.release_input(Input.is_physical_key_pressed(KEY_SPACE))
 		effort_touch=false
 		control_touch=false
 		net_walk_speed=0.0

@@ -1,14 +1,15 @@
 extends RefCounted
-## The club's visual index: warm registration cards on a dark, blue-lined board.
+## Shared premium club identity: graphite panels, ivory text, bronze accents.
+## Values match ui/entrance/premium_ui.gd and the native launcher.
 ## Pure presentation helpers. They never register shortcuts or own game state.
-const PAPER := Color("#f6eddc")
-const INK := Color("#151e23")
-const BOARD := Color("#1b282e")
-const PANEL := Color("#213136")
-const LINE := Color("#485d61")
-const MUTED := Color("#c2cecc")
-const TICKET := Color("#ffc276")
-const WATER := Color("#8bdad4")
+const PAPER := Color("#f4eddf")
+const INK := Color("#121918")
+const BOARD := Color("#1c2724")
+const PANEL := Color("#202d29")
+const LINE := Color("#3d4d45")
+const MUTED := Color("#b5c5b9")
+const TICKET := Color("#d9b677")
+const WATER := Color("#91baa9")
 
 # Some desktop builds provide D-pad focus but only bind Enter/Space to
 # confirmation. Append pad UI actions without replacing keyboard mappings.
@@ -25,7 +26,7 @@ static func plate(bg: Color=BOARD, edge: Color=LINE, pad: int=14, stripe: bool=f
 	box.bg_color=bg
 	box.border_color=edge
 	box.set_border_width_all(1)
-	box.set_corner_radius_all(4)
+	box.set_corner_radius_all(7)
 	if stripe:
 		box.border_width_top=3
 	for side in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]:
