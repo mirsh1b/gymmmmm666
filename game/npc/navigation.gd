@@ -150,11 +150,16 @@ static func pedestrian_clear(crowd: Crowd, i: int,from: Vector3,to: Vector3) -> 
 			continue
 		if Crowd.CharacterCollision.should_block_approach(Vector2(from.x-p.x,from.z-p.z).length_squared(),Vector2(to.x-p.x,to.z-p.z).length_squared(),GAP):
 			return false
-	for point in crowd.human_points.values():
-		var p: Vector3=point
+	# The widened contact shell belongs to the accepted local partner lane,
+	# not arbitrary residents (e.g. actual rookie demonstration routes) or
+	# online authority/guest paths. Ordinary NPC traffic keeps its proven gap.
+	var paired:bool=not crowd.online and crowd.world_duel_active() and int(crowd.world_duel.get("id",-1))==i and str(crowd.world_duel.get("role",""))==crowd.role_key()
+	for role in crowd.human_points:
+		var p: Vector3=crowd.human_points[role]
 		if absf(p.y-from.y)>0.8:
 			continue
-		if Crowd.CharacterCollision.should_block_approach(Vector2(from.x-p.x,from.z-p.z).length_squared(),Vector2(to.x-p.x,to.z-p.z).length_squared(),Crowd.CharacterCollision.CONTACT_RADIUS):
+		var radius:float=Crowd.CharacterCollision.CONTACT_RADIUS if paired and str(role)==crowd.role_key() else GAP
+		if Crowd.CharacterCollision.should_block_approach(Vector2(from.x-p.x,from.z-p.z).length_squared(),Vector2(to.x-p.x,to.z-p.z).length_squared(),radius):
 			return false
 	return true
 
