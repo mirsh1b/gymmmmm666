@@ -21,6 +21,10 @@ float noise2(vec2 p) {
 	f=f*f*(3.0-2.0*f);
 	return mix(mix(hash21(i),hash21(i+vec2(1.0,0.0)),f.x),mix(hash21(i+vec2(0.0,1.0)),hash21(i+vec2(1.0)),f.x),f.y);
 }
+uniform sampler2D grass_color : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D grass_surface : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D walk_color : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D walk_surface : repeat_enable, filter_linear_mipmap_anisotropic;
 void vertex() {
 	surface_local=VERTEX.xz*vec2(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[2].xyz));
 	world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
@@ -76,6 +80,20 @@ void fragment() {
 			relief+=flecks*0.0007;
 		}
 	}
+	vec2 photo_slopes=vec2(0.);
+	if(detail>.9 && (surface_kind==0 || surface_kind==2)){
+		vec2 uv=p*(surface_kind==0?.50:.52);
+		vec3 sample_col;vec3 pack;
+		if(surface_kind==0){
+			sample_col=texture(grass_color,uv).rgb;pack=texture(grass_surface,uv).rgb;
+			sample_col*=.88+.20*broad;
+		}else{
+			sample_col=texture(walk_color,uv).rgb;pack=texture(walk_surface,uv).rgb;
+			sample_col*=.91+.14*broad;
+		}
+		base=sample_col;rough=clamp(pack.b,.47,.97);spec=.34;
+		photo_slopes=(pack.rg*2.-1.)*(surface_kind==0?.53:.60);
+	}
 	if (surface_kind==1 || surface_kind==2) {
 		vec2 edge_width=max(vec2(0.),pavement_size*.5-abs(surface_local));
 		surface_traces(base,rough,relief,p,min(edge_width.x,edge_width.y),footprint,detail,surface_kind==1);
@@ -118,6 +136,11 @@ void fragment() {
 		float safe_det=(det<0.0?-1.0:1.0)*max(abs(det),0.000000001);
 		vec3 gradient=(r1*dFdx(relief)+r2*dFdy(relief))/safe_det;
 		NORMAL=normalize(n-gradient*min(1.0,0.35/max(length(gradient),0.0001)));
+	}
+	if(detail>.9 && (surface_kind==0 || surface_kind==2)){
+		float layer=abs(weather-2.)<.5?.22:(1.-wet_mask*.9);
+		vec3 bump=(VIEW_MATRIX*vec4(photo_slopes.x,0.,photo_slopes.y,0.)).xyz;
+		NORMAL=normalize(NORMAL+bump*layer);
 	}
 	ALBEDO=base;
 	ROUGHNESS=rough;

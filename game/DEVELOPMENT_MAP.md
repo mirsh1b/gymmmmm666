@@ -74,3 +74,7 @@
 Физическое ограничение дисков жима и приседа (480 мм на сторону, запас под замок, до 525 кг) → `plate_load.gd`, `ui/station_workbench.gd`, `core/session_save.gd`, `online/host_protocol.py` → `tools/sleeve_capacity_test.gd`, `tools/station_workbench_accept.gd`, `online/test_host.py`.
 
 Опора при отжиманиях на видимый мат/резину и различие лёгкого/предельного усилия → `athlete_modules/pushup_support.gd`, `athlete.gd` → `tools/exercise_motion_test.gd`, `tools/animation_test.gd`. Не менять физический счёт при визуальной коррекции.
+
+Парк: лицензированные CC0 PBR-материалы и раздельные кроны High/Ultra → `assets/park_cc0/SOURCES.md`, `environment/spray_canopy.gd`, `environment/scenery_resources.gd`, `weather_surface.gdshader` → `tools/park_material_reboot_test.gd`, `tools/park_test.gd`, `tools/living_environment_test.gd`.
+
+Регулируемое усилие при подготовке подхода → `core/set_plan.gd`, `core/set_plan_panel.gd`, `core/exercise.gd` → `tools/explosive_effort_test.gd` (`-- --matrix`), `tools/set_plan_controls_test.gd`, `tools/set_plan_scene_test.gd`.

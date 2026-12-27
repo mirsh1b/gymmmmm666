@@ -204,7 +204,7 @@ static func planted_border(p,c:Vector3,length:float) -> void:
 		p.leaf(pos,Vector3(0.61,0.50,0.80),[Color("#4b6253"),Color("#63806b"),Color("#73825d")][i%3],1)
 		for j in range(3):
 			var bloom:=pos+Vector3(0.22*sin(i+j),0.27+0.05*j,0.18*cos(i-j))
-			p.leaf(bloom,Vector3(0.12,0.19,0.11),[Color("#a98daa"),Color("#ceae6e"),Color("#c4c6a9")][i%3],1)
+			p.round_display(bloom,Vector3(0.12,0.19,0.11),[Color("#a98daa"),Color("#ceae6e"),Color("#c4c6a9")][i%3],1)
 
 static func directory(p,pos:Vector3,angle:float) -> void:
 	var rot:=Basis(Vector3.UP,angle)
@@ -255,7 +255,7 @@ static func shop(p,side:float,id:String) -> void:
 			p.obstacle(bin,Vector2(0.87,1.05))
 			for j in range(9):
 				var fruit:=bin+Vector3((j%3-1)*0.20,0.91,(floori(j/3.0)-1)*0.23)
-				p.leaf(fruit,Vector3(0.20,0.18,0.20),Color("#c0a444") if z<cz else Color("#a94332"))
+				p.round_display(fruit,Vector3(0.20,0.18,0.20),Color("#c0a444") if z<cz else Color("#a94332"))
 	else:
 		p.box(Vector3(front-side*0.59,3.04,cz),Vector3(1.17,0.10,8.0),Color("#297e81"))
 		for z in [cz-3.32,cz+3.32]:

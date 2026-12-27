@@ -34,6 +34,7 @@ var instance_count := 0
 var scenery_materials: Array[ShaderMaterial] = []
 var resource_pool:=preload("res://environment/scenery_resources.gd").new()
 const SolidOccluders=preload("res://environment/solid_occluders.gd")
+var crown_lods:Array=[]
 var current_quality := 2
 var current_weather := 0
 
@@ -202,6 +203,11 @@ func branch(a: Vector3,b: Vector3,width: float,color: Color,layer: int=1) -> voi
 func leaf(p: Vector3,size: Vector3,color: Color,layer: int = 0) -> void:
 	shape("leaf",p,size,color,rng.randf_range(-PI,PI),layer)
 
+# Fruit and flower heads used to share the leaf sphere as a cheap shape.
+# They are not foliage and must never acquire a photographic branch texture.
+func round_display(p:Vector3,size:Vector3,color:Color,layer:int=0)->void:
+	shape("garden_ovoid",p,size,color,rng.randf_range(-PI,PI),layer)
+
 func column(p: Vector3,size: Vector3,color: Color,layer: int = 0) -> void:
 	shape("cylinder",p,size,color,0.0,layer)
 
@@ -317,7 +323,7 @@ func tree(p: Vector3,height: float,layer: int = 0) -> void:
 	var street_tree:=layer==2 and p.z>40. and p.z<46.
 	if street_tree:p=preload("res://world/residential_facade.gd").south_planting(p)
 	var green := Color("#536f4c").lerp(Color("#81945a"),rng.randf())
-	column(p+Vector3(0,height*0.35,0),Vector3(height*0.055,height*0.70,height*0.055),Color("#655542"),layer)
+	shape("tree_bark",p+Vector3(0,height*0.35,0),Vector3(height*0.055,height*0.70,height*0.055),Color("#655542"),0.,layer)
 	# Beyond the fence the skyline alternates narrow evergreens, spreading
 	# double crowns and lighter young trees. All remain instanced far scenery.
 	var variant:int=absi(hash(planting))%4
@@ -418,6 +424,11 @@ func flush_batches() -> void:
 			mm.transform_format=MultiMesh.TRANSFORM_3D
 			mm.use_colors=true
 			mm.mesh=mesh
+			if parts[0] in ["leaf","evergreen"]:
+				var photo:=resource_pool.canopy_for(parts[0],layer)
+				crown_lods.append([mm,mesh,photo])
+				if not scenery_materials.has(photo.material):scenery_materials.append(photo.material)
+				if current_quality>=2:mm.mesh=photo
 			mm.instance_count=group.size()
 			for i in range(group.size()):
 				mm.set_instance_transform(i,group[i][0])
@@ -425,7 +436,7 @@ func flush_batches() -> void:
 			var node:=MultiMeshInstance3D.new()
 			node.name="Park_%s_%d_%d"%[str(key).replace(":","_"),chunk.x,chunk.y]
 			node.multimesh=mm
-			if parts[0]=="campus_glass" or (layer!=0 and not (layer==1 and parts[0]=="leaf")):
+			if parts[0]=="campus_glass" or (layer!=0 and not (layer==1 and parts[0] in ["leaf","garden_ovoid"])):
 				node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(node)
 			render_batches.append(node)
@@ -439,6 +450,9 @@ func set_quality(value: int) -> void:
 func set_visuals(value: int,mode: int) -> void:
 	current_quality=value
 	current_weather=mode
+	for lod in crown_lods:
+		var wanted:Mesh=lod[2] if value>=2 else lod[1]
+		if lod[0].mesh!=wanted:lod[0].mesh=wanted
 	for node in detail_nodes:
 		node.visible = value>0
 	for mat in scenery_materials:

@@ -1,5 +1,7 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+uniform sampler2D road_color : source_color,repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D road_surface : repeat_enable,filter_linear_mipmap_anisotropic;
 uniform int kind = 0; // 0 generic, 1 foliage, 2 bark, 3 facade, 4 glass, 5 ground, 6 wood
 uniform float detail = 1.0;
 uniform float wetness = -1.0; // A negative value retains the legacy instantaneous weather rendering.
@@ -123,6 +125,14 @@ void fragment() {
 		base*=0.81+0.27*variation+0.35*(grain-0.5)-0.22*fissure;
 		relief+=(grain-0.5)*0.0023-fissure*0.002;
 		rough=0.89;
+		if(detail>.9){
+			vec2 uv=world_pos.xz*.43;
+			vec3 packed=texture(road_surface,uv).rgb;
+			base=texture(road_color,uv).rgb*(.91+.14*variation);
+			rough=clamp(packed.b,.53,.97);
+			vec2 slopes=(packed.rg*2.-1.)*.58*(1.-.79*wet);
+			NORMAL=normalize(NORMAL+(VIEW_MATRIX*vec4(slopes.x,0.,slopes.y,0.)).xyz);
+		}
 		if (wet>.001) {
 			float puddle=smoothstep(0.5,0.74,noise2(p*1.2));
 			base*=mix(1.,mix(0.68,0.46,puddle),wet);
