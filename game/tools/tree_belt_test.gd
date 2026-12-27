@@ -33,7 +33,7 @@ func go()->void:
 	var chunks:=S.placement_chunks(p)
 	for b in p.belt_lods:
 		var mm:MultiMesh=b.multimesh
-		ck(mm.mesh==m and b.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_ON and b.get_child_count()==0,"No per-tree mesh, light or collider")
+		ck(mm.mesh==m and b.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and b.get_child_count()==0,"No per-tree mesh, light or collider")
 		var ids:=str(b.name).split("_");var grid:=Vector2i(int(ids[1]),int(ids[2]));var planned:Array=chunks[grid];ck(planned.size()==mm.instance_count,"Renderer receives every transform in this chunk")
 		for i in mm.instance_count:
 			var t:Transform3D=planned[i]
@@ -50,6 +50,12 @@ func go()->void:
 			p.set_visuals(q,weather)
 			for n in p.belt_lods:ck(n.visible==(q>=2),"LOD active only High and Ultra")
 			for n in p.belt_fallback:ck(n.visible==(q<2),"Never render old and new belt together")
+	for q in range(4):
+		p.set_visuals(q,0)
+		for n in p.belt_lods:ck((n.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_ON)==(q==3),"Only Ultra pays multi-surface real alpha shadow")
+		for n in p.belt_high_shadows:
+			ck(n.visible==(q==2) and n.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY,"Never show shadow proxy in color or double-cast on Ultra")
+			ck(n.multimesh.mesh.get_surface_count()==1 and n.multimesh.mesh.surface_get_material(0).get_shader_parameter("pigment")==null,"One truly opaque texture-free High shadow")
 	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and p.specimen_lods.size()==4,"No edge/collision/camera/light/near-tree change")
 	ck(total==expected.size() and total==seen.size(),"All eligible outer trees replaced")
 	print("BELT checks=",checks," errors=",bad," far_deciduous=",total," conifers_unchanged=",64-total," triangles=",total*triangles," spatial_batches=",p.belt_lods.size()," fallback_groups=",p.belt_fallback.size())

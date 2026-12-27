@@ -45,6 +45,7 @@ const TreeBelt=preload("res://world/tree_belt.gd")
 var belt_origins:Array=[]
 var belt_lods:Array[MultiMeshInstance3D]=[]
 var belt_fallback:Array[MultiMeshInstance3D]=[]
+var belt_high_shadows:Array[MultiMeshInstance3D]=[]
 var recording_belt:=false
 var recording_specimen:=false
 var crown_lods:Array=[]
