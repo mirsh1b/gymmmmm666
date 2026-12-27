@@ -1,6 +1,6 @@
 extends PanelContainer
 const ClubUI=preload("res://club_ui.gd")
-const Premium=preload("res://ui/entrance/premium_ui.gd")
+const Editorial=preload("res://ui/editorial/editorial_ui.gd")
 # One isolated, low-resolution preview of the actual exercise pose solver.
 # No game session, saves, NPCs, networking or training progression are created.
 const Athlete=preload("res://athlete.gd")
@@ -22,16 +22,16 @@ class CourtyardSky extends Control:
 		var w:=size.x;var h:=size.y;var horizon:=h*.78
 		# A quiet, editorial training studio. The real 3D athlete/equipment
 		# remain in front; no fabricated gameplay imagery or cartoon backdrop.
-		draw_polygon(PackedVector2Array([Vector2.ZERO,Vector2(w,0),size,Vector2(0,h)]),PackedColorArray([Color("#293934"),Color("#18231f"),Color("#101917"),Color("#18241f")]))
+		draw_polygon(PackedVector2Array([Vector2.ZERO,Vector2(w,0),size,Vector2(0,h)]),PackedColorArray([Color("#2f3035"),Color("#1e1f23"),Color("#101113"),Color("#1f2025")]))
 		for i in range(7):
-			var x:=w*(.18+float(i)*.12);draw_line(Vector2(x,0),Vector2(x-w*.09,horizon),Color(.50,.62,.53,.085),1.2,true)
-		draw_rect(Rect2(0,horizon,w,h-horizon),Color("#111b18"))
-		for i in range(-5,6):draw_line(Vector2(w*.5+float(i)*w*.065,horizon),Vector2(w*.5+float(i)*w*.14,h),Color("#283c32"),1.0,true)
+			var x:=w*(.18+float(i)*.12);draw_line(Vector2(x,0),Vector2(x-w*.09,horizon),Color(.62,.62,.60,.085),1.2,true)
+		draw_rect(Rect2(0,horizon,w,h-horizon),Color("#141518"))
+		for i in range(-5,6):draw_line(Vector2(w*.5+float(i)*w*.065,horizon),Vector2(w*.5+float(i)*w*.14,h),Color("#38393d"),1.0,true)
 		for t in [.14,.44,.88]:
-			var y:=lerpf(horizon,h,float(t));draw_line(Vector2(0,y),Vector2(w,y),Color("#283c32"),1.0,true)
-		draw_line(Vector2(w-76,22),Vector2(w-22,22),Color("#d9b677"),2.,true)
-		draw_line(Vector2(w-22,22),Vector2(w-22,42),Color("#d9b677"),2.,true)
-		draw_line(Vector2(22,h-22),Vector2(65,h-22),Color("#6d8d78"),2.,true)
+			var y:=lerpf(horizon,h,float(t));draw_line(Vector2(0,y),Vector2(w,y),Color("#38393d"),1.0,true)
+		draw_line(Vector2(w-76,22),Vector2(w-22,22),Color("#dcf44e"),2.,true)
+		draw_line(Vector2(w-22,22),Vector2(w-22,42),Color("#dcf44e"),2.,true)
+		draw_line(Vector2(22,h-22),Vector2(65,h-22),Color("#999c94"),2.,true)
 
 var clip_buttons: Array[Button]=[]
 var growth: Array=[0.58,0.56,0.42,0.48,0.46,0.42]
@@ -60,24 +60,24 @@ var style_content:VBoxContainer
 var style_frame:PanelContainer
 var style_controls:HFlowContainer
 
-func caption(parent:Node,value:String,points:int,color:String="#f4eddf")->Label:
+func caption(parent:Node,value:String,points:int,color:String="#f4eddd")->Label:
 	var item:=Label.new();item.text=value;item.set_meta("premium_font",float(points));item.add_theme_font_size_override("font_size",points);item.add_theme_color_override("font_color",Color(color));item.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;parent.add_child(item);return item
 
 func action(parent:Node,value:String,callback:Callable)->Button:
 	var b:=Button.new();b.text=value
 	var symbol:="back" if value=="‹" else ("next" if value=="›" else ("pause" if value=="Пауза" else ""))
 	if symbol in ["back","next"]:b.text="";b.accessibility_name="Предыдущий пример" if symbol=="back" else "Следующий пример"
-	Premium.mark_button(b,false,false,symbol);Premium.fit_button(b,style_unit,style_density);b.pressed.connect(callback);parent.add_child(b);return b
+	Editorial.mark_button(b,"card",symbol);Editorial.fit_button(b,style_unit,style_density);b.pressed.connect(callback);parent.add_child(b);return b
 
 func _ready()->void:
 	style_content=VBoxContainer.new();add_child(style_content)
 	var top:=HBoxContainer.new();style_content.add_child(top)
-	var heading:=caption(top,"02  /  АТЛАС ДВИЖЕНИЙ",12,"#d9b677");heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	count_label=caption(top,"",14,"#b5c5b9");count_label.autowrap_mode=TextServer.AUTOWRAP_OFF;count_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	var heading:=caption(top,"02  /  АТЛАС ДВИЖЕНИЙ",12,"#dcf44e");heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	count_label=caption(top,"",14,"#c1beb5");count_label.autowrap_mode=TextServer.AUTOWRAP_OFF;count_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	style_frame=PanelContainer.new();style_frame.size_flags_vertical=Control.SIZE_EXPAND_FILL;style_content.add_child(style_frame);style_frame.clip_contents=true
 	screen=TextureRect.new();screen.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;screen.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;screen.mouse_filter=Control.MOUSE_FILTER_IGNORE;style_frame.add_child(screen)
-	fallback=Label.new();fallback.text="ДВОР\nПримеры движений";fallback.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;fallback.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;fallback.set_meta("premium_font",23.);fallback.add_theme_font_size_override("font_size",23);fallback.modulate=Color("#91baa9");style_frame.add_child(fallback)
-	title_label=caption(style_content,"",25,"#f4eddf");detail_label=caption(style_content,"",14,"#b5c5b9")
+	fallback=Label.new();fallback.text="ДВОР\nПримеры движений";fallback.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;fallback.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;fallback.set_meta("premium_font",23.);fallback.add_theme_font_size_override("font_size",23);fallback.modulate=Color("#c1beb5");style_frame.add_child(fallback)
+	title_label=caption(style_content,"",25,"#f4eddd");detail_label=caption(style_content,"",14,"#c1beb5")
 	progress=ProgressBar.new();progress.max_value=duration_for(CLIPS[0]);progress.show_percentage=false;style_content.add_child(progress)
 	style_controls=HFlowContainer.new();style_content.add_child(style_controls)
 	action(style_controls,"‹",step_clip.bind(-1)).tooltip_text="Предыдущий пример"
@@ -85,18 +85,18 @@ func _ready()->void:
 		var jump:=action(style_controls,"%02d"%(i+1),select_clip.bind(i));jump.tooltip_text=str(CLIPS[i].title);jump.size_flags_horizontal=Control.SIZE_EXPAND_FILL;clip_buttons.append(jump)
 	action(style_controls,"›",step_clip.bind(1)).tooltip_text="Следующий пример"
 	pause_button=action(style_controls,"Пауза",toggle_pause)
-	caption(style_content,"Движения из игры · автоматический показ",13,"#b5c5b9")
+	caption(style_content,"Движения из игры · автоматический показ",13,"#c1beb5")
 	select_clip(0);fit_entrance(1.,1.);visibility_changed.connect(sync_activity);set_process(false)
 
 func fit_entrance(unit:float,density:float)->void:
 	if not is_instance_valid(style_content):return
 	style_unit=unit;style_density=density
-	custom_minimum_size.x=350.*unit;add_theme_stylebox_override("panel",Premium.plate(Premium.PANEL,Premium.LINE,unit,14.,10.,true));style_content.add_theme_constant_override("separation",roundi(8.*unit))
-	style_frame.custom_minimum_size.y=180.*unit;style_frame.add_theme_stylebox_override("panel",Premium.plate(Premium.INK,Premium.LINE,unit,0.,8.));count_label.custom_minimum_size.x=maxf(76.,66.*unit)
+	custom_minimum_size.x=350.*unit;add_theme_stylebox_override("panel",Editorial.plate(Editorial.PANEL,Editorial.LINE,unit,12.));style_content.add_theme_constant_override("separation",roundi(8.*unit))
+	style_frame.custom_minimum_size.y=180.*unit;style_frame.add_theme_stylebox_override("panel",Editorial.plate(Editorial.INK,Editorial.LINE,unit,0.));count_label.custom_minimum_size.x=maxf(76.,66.*unit)
 	style_controls.add_theme_constant_override("h_separation",roundi(5.*unit));style_controls.add_theme_constant_override("v_separation",roundi(5.*unit));progress.custom_minimum_size.y=5.*unit
 	for item:Control in find_children("*","Control",true,false):
-		if item.has_meta("premium_font"):item.add_theme_font_size_override("font_size",roundi(float(item.get_meta("premium_font"))*unit*density))
-		if item is Button and item.has_meta("premium_role"):Premium.fit_button(item,unit,density)
+		if item.has_meta("premium_font") and item is Label:Editorial.label(item,float(item.get_meta("premium_font")),unit,density)
+		if item is Button and item.has_meta("editorial_role"):Editorial.fit_button(item,unit,density)
 
 func set_suspended(value: bool) -> void:
 	if suspended==value:
@@ -208,7 +208,7 @@ func release_scene() -> void:
 func select_clip(index: int) -> void:
 	clip_index=posmod(index,CLIPS.size())
 	for i in range(clip_buttons.size()):
-		Premium.mark_button(clip_buttons[i],i==clip_index,false);Premium.fit_button(clip_buttons[i],style_unit,style_density)
+		Editorial.mark_button(clip_buttons[i],"primary" if i==clip_index else "card");Editorial.fit_button(clip_buttons[i],style_unit,style_density)
 	clip_time=0.0
 	frame_time=0.0
 	var clip: Dictionary=CLIPS[clip_index]
@@ -226,7 +226,7 @@ func step_clip(direction: int) -> void:
 func toggle_pause() -> void:
 	paused=not paused
 	pause_button.text="Продолжить" if paused else "Пауза"
-	Premium.mark_button(pause_button,false,false,"play" if paused else "pause");Premium.fit_button(pause_button,style_unit,style_density)
+	Editorial.mark_button(pause_button,"card","play" if paused else "pause");Editorial.fit_button(pause_button,style_unit,style_density)
 	set_process(not paused and not suspended and not dialog_open and is_visible_in_tree() and is_instance_valid(viewport))
 
 # Smooth periodic motion with endpoint holds. The static example rises,

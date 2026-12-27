@@ -42,7 +42,7 @@ func run() -> void:
 		root.size=dimensions
 		await frames()
 		var area:=menu.get_global_rect()
-		require(menu.cards.columns==(2 if menu.slot_scroll.size.x>=790 else 1),"Card columns at "+str(dimensions))
+		require(menu.cards.columns==Menu.card_columns(menu.slot_scroll.size.x/menu.front_unit),"Card columns at "+str(dimensions))
 		require(menu.cards.get_child_count()==4,"Four profiles")
 		require(menu.landing_action.has_focus(),"Fresh menu focus lands on Create, never Delete")
 		for card in menu.cards.get_children():

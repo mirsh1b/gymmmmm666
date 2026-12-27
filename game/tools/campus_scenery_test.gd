@@ -4,6 +4,7 @@ const Yard=preload("res://yard.gd")
 const District=preload("res://district_map.gd")
 const Park=preload("res://workout_park.gd")
 const Layout=preload("res://station_layout.gd")
+const Facades=preload("res://world/residential_facade.gd")
 var failures:int=0
 func _initialize()->void:call_deferred("run")
 func insist(ok:bool,n:String)->void:
@@ -16,13 +17,15 @@ func run()->void:
 	for label in ["ЛАВКА  •  ПРОДУКТЫ","АТЛЕТ  •  СПОРТТОВАРЫ","СИЛОВОЙ ЗАЛ","СТАРТОВАЯ ЗОНА"]:
 		insist(words.has(label),"Distinctive eye-level signage "+label)
 	var translucent:int=0;var landmarks:int=0;var crowns:int=0
+	var housing:Array[MultiMesh]=[]
 	for batch in p.render_batches:
 		var name:=str(batch.name);var mm:MultiMesh=batch.multimesh
 		if name.begins_with("Park_campus_glass"):
 			translucent+=mm.instance_count
 			insist(mm.mesh.material.shader==preload("res://campus_glazing.gdshader"),"Real storefront glass on independent material")
-		elif name.begins_with("Park_facade_2"):
-			landmarks+=mm.instance_count
+		elif name.begins_with("Park_apartment_core_2_"):
+			# One core per actual bounded block, not all render strips or panes.
+			housing.append(mm);landmarks+=mm.instance_count
 		elif name.begins_with("Park_evergreen"):crowns+=mm.instance_count
 	# Separate pre-batch positions retain the original six facade panes even
 	# under the headless driver, which does not preserve instance readback.
@@ -43,6 +46,24 @@ func run()->void:
 		city_bounds+=1
 		insist(bounds.end.x<District.MIN_X or bounds.position.x>District.MAX_X or bounds.end.z<District.MIN_Z or bounds.position.z>District.MAX_Z,"Entire residential block is beyond the fence")
 	insist(city_bounds==landmarks,"Each visible block corresponds to a real bounded exterior")
+	# Check the actual pre-batch core for each distinct city lot, including
+	# width/depth, rotation, 42 cm masonry reveal and exact camera-solid AABB.
+	# Headless RenderingServer does not retain per-instance MM transform reads.
+	var probe:=Park.new()
+	for block in Facades.CITY_BLOCKS:
+		var at:=Vector3(block[0],0,block[1]);var r:=Basis(Vector3.UP,float(block[2]))
+		var h:=float(block[3])*Facades.FLOOR;var w:float=block[4];var d:float=block[5]
+		probe.building(at,block[2],block[3],w,d,true)
+		var entries:Array=probe.batches.get("apartment_core:2",[])
+		var expected:=Transform3D(r*Basis.from_scale(Vector3(w,h,d-Facades.REVEAL)),at+r*Vector3(0,h*.5,-Facades.REVEAL*.5))
+		insist(not entries.is_empty() and entries.back()[0].is_equal_approx(expected),"Correct position and dimensions of recessed structural core at "+str(at))
+		var envelope:AABB=Transform3D(r,at)*AABB(Vector3(-w*.5,0,-d*.5),Vector3(w,h,d))
+		var matching:=0
+		for box:AABB in p.camera_solids:
+			if box.is_equal_approx(envelope):matching+=1
+		insist(matching==1,"Exactly one original enclosing camera-solid of the right size at "+str(at))
+	insist(probe.batches.get("apartment_core:2",[]).size()==9,"No extra or missing structural cores before spatial batching")
+	probe.free()
 	var nuts:=0
 	for group in y.find_children("*","MultiMeshInstance3D",false,false):
 		var mm:MultiMesh=group.multimesh
@@ -53,8 +74,13 @@ func run()->void:
 	for where in [District.EVENT_ENTRY,District.GATE]+District.EVENT_WAIT+District.SHOP_DOORS.values()+District.SHOP_POINTS.values():
 		insist(not p.blocked(where) and not Layout.blocked(where),"Existing public point still clear")
 	for i in Layout.CENTERS.size():insist(not p.blocked(Layout.center(i)+Vector3.BACK*1.25),"Equipment approach unchanged")
-	for preset in [0,2]:
+	for preset in [0,2,3,1]:
 		p.set_visuals(preset,1)
+		for mm:MultiMesh in housing:
+			var mat:ShaderMaterial=mm.mesh.material
+			insist(mm.mesh is BoxMesh and mm.mesh.get_aabb().is_equal_approx(AABB(-Vector3.ONE*.5,Vector3.ONE)),"Preset cannot rescale the instanced core unit mesh")
+			var desired=preload("res://environment/mineral_residential.gdshader") if preset>=2 else preload("res://yard_scenery.gdshader")
+			insist(mat.shader==desired and int(mat.get_shader_parameter("kind"))==(17 if preset>=2 else 3),"Real housing cores choose residential or legacy material on all four presets")
 		for batch in p.render_batches:
 			if str(batch.name).begins_with("Park_campus_glass"):
 				insist(batch.visible and is_equal_approx(float(batch.multimesh.mesh.material.get_shader_parameter("weather")),1.),"Glass reacts to rain at every preset")
