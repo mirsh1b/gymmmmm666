@@ -1,0 +1,26 @@
+{
+  "source": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky",
+  "license": "CC0 1.0",
+  "license_url": "https://polyhaven.com/license",
+  "credits": {
+    "Greg Zaal": "Original",
+    "Jarod Guest": "Sky edits"
+  },
+  "original_source_url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloofendal_48d_partly_cloudy_puresky_2k.hdr",
+  "original_sha256": "5244534e9cf5b606f2ff513aa00ddb161b0a4826ffd88a0d3bd03ac29247d198",
+  "source_size": [
+    2048,
+    1024
+  ],
+  "crop_rows": 528,
+  "sun_center_u": 0.595153072117138,
+  "source_altitude_degrees": 47.890207194478606,
+  "row_map_scale": 1.9393939393939394,
+  "solar_disc_removed_degrees": 1.1,
+  "halo_repair_edge_degrees": 1.85,
+  "sky_reference_gain": 1.3196831532003852,
+  "rgbm_max": 4,
+  "texture_mode": "lossless linear RGBM, GPU uncompressed for small alpha multiplier accuracy",
+  "decoded_linear_p99_absolute_error": 0.0029018,
+  "runtime_asset_bytes": 1403258
+}

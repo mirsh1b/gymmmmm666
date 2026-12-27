@@ -2,6 +2,10 @@ shader_type sky;
 uniform vec4 top_color : source_color = vec4(0.28,0.48,0.70,1.0);
 uniform vec4 horizon_color : source_color = vec4(0.78,0.84,0.89,1.0);
 uniform vec4 cloud_color : source_color = vec4(0.96,0.97,1.0,1.0);
+// RGBM numerical field in linear radiance (not an sRGB photo sampler).
+uniform sampler2D daylight_field:filter_linear_mipmap,repeat_enable;
+uniform vec2 capture_sun_uv=vec2(.5951530721,.8358404);
+uniform float field_mix=0.;
 uniform float cloud_cover = 0.38;
 uniform vec2 cloud_offset=vec2(0.0);
 uniform float detail = 1.0;
@@ -23,11 +27,34 @@ void sky() {
 	if (dir.y<0.0) {
 		col=mix(horizon_color.rgb,horizon_color.rgb*0.63,smoothstep(0.0,0.7,-dir.y));
 	}
-	if (detail>0.0 && h>0.015) {
+	if (field_mix<.999 && detail>0.0 && h>0.015) {
 		vec2 uv=dir.xz/(h+0.26)*2.1+vec2(5.2,9.3)+cloud_offset;
 		float n=noise2(uv)*0.58+noise2(uv*2.13)*0.28+noise2(uv*4.29)*0.14;
 		float cloud=smoothstep(1.0-cloud_cover,1.13-cloud_cover,n)*smoothstep(0.02,0.22,h);
 		col=mix(col,cloud_color.rgb*(0.80+0.20*n),cloud*0.87);
+	}
+	// Anchor the photographed clear-sky aureole to the actual sole directional
+	// sun. This monotone elevation mapping fixes both horizon and zenith while
+	// moving the source sun to the live solar altitude; no second disk is baked.
+	if (field_mix>0. && dir.y>=-.008 && LIGHT0_ENABLED) {
+		vec3 real_sun=normalize(LIGHT0_DIRECTION);
+		float alt=asin(clamp(real_sun.y,.025,.995));
+		float lat=asin(clamp(dir.y,-.008,.999999));
+		float source_lat=atan(tan(lat)*tan(capture_sun_uv.y)/tan(alt));
+		float u=fract(capture_sun_uv.x+(atan(dir.x,dir.z)-atan(real_sun.x,real_sun.z))/TAU);
+		float v=clamp((.5-source_lat/PI)*(1024./528.),.5/528.,1.-.5/528.);
+		vec4 encoded=texture(daylight_field,vec2(u,v));
+		vec3 sampled=encoded.rgb*(4.*encoded.a);
+		// Native exposure matching, sky only. Preserve neutral cloud whites
+		// while separating a clear air column from gray haze/overexposed blue.
+		float dry_blue=smoothstep(.04,.31,(sampled.b-sampled.r)/max(.001,sampled.b));
+		vec3 observed=sampled*mix(vec3(.67),vec3(.39,.62,.91),dry_blue);
+		// Leave diffuse values alone; softly roll cloud rims into one exposure
+		// instead of allowing an entire photographic cloud to clip to white.
+		float lum=dot(observed,vec3(.2126,.7152,.0722));
+		float mapped=.61+.34*(1.-exp(-max(0.,lum-.61)/.34));
+		observed*=lum>.61?mapped/lum:1.;
+		col=mix(col,observed,field_mix*smoothstep(-.008,.018,dir.y));
 	}
 	if (LIGHT0_ENABLED && night<0.89) {
 		float sun_dot=max(dot(dir,LIGHT0_DIRECTION),0.0);

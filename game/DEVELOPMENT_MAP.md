@@ -86,3 +86,9 @@
 Уличный резиновый корт: `environment/court_epdm.gdshaderinc`, `assets/court_rubber/SOURCES.md`, `tools/court_epdm_test.gd`; фактура 2 × 2 м и физические швы, High/Ultra.
 
 Физические весы убраны: прежние показатели состава тела и текущих индексов находятся в «Tab → Сила и нагрузка». Упражнения на полу сохраняют обычную F-проверку свободного места. `tools/retired_floor_scale_test.gd`, `tools/tab_dashboard_accept.gd`, `tools/height_purchase_scene_test.gd`.
+
+* High/Ultra clear daylight: true CC0 HDR sky hemisphere (`world/daylight_sky.gd`, `assets/sky/SOURCES.md`, `yard_sky.gdshader`) follows the original directional sun. Weather/night/low presets continue with the procedural sky. Regression: `tools/daylight_sky_test.gd`.
+
+* Apartment exterior finish (High/Ultra): `world/residential_facade.gd`, `environment/mineral_residential.gdshader`, `environment/apartment_pane.gdshader`, `assets/urban_finish/SOURCES.md`. Original ImageGen-authored textured mineral render and room/curtain parallax in existing real recessed windows; existing exact Low/Medium material fallback. Tests `tools/residential_facade_test.gd`, `tools/urban_finish_test.gd`.
+
+* Exterior deciduous belt High/Ultra: `world/tree_belt.gd`, `assets/broadleaf/belt_woodland.gltf`, `assets/broadleaf/SOURCES.md`, `tools/tree_belt_test.gd`. True 3D UV-preserving reduced timber, 431 spatial leaf clusters and directional shadows. No new textures, blockers, conifer replacements, or Low/Medium changes.

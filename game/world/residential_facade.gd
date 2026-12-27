@@ -49,23 +49,23 @@ static func build(park,p:Vector3,angle:float,floors:int,width:float,depth:float,
 	var bay:=width/windows
 	var opening:=minf(1.38,bay-.62)
 	var shadow:=tone.darkened(.16)
-	park.shape("facade",p+r*Vector3(0,h*.5,-REVEAL*.5),Vector3(width,h,depth-REVEAL),tone,angle,2)
+	park.shape("apartment_core",p+r*Vector3(0,h*.5,-REVEAL*.5),Vector3(width,h,depth-REVEAL),tone,angle,2)
 	# Outer finish returns to the recessed inner leaf between real openings.
 	for f in floors:
 		var y:=float(f)*FLOOR
-		park.box(p+r*Vector3(0,y+.42,z),Vector3(width,.84,REVEAL),tone,angle,2)
-		park.box(p+r*Vector3(0,y+2.39,z),Vector3(width,.52,REVEAL),tone,angle,2)
+		park.shape("rendered_wall",p+r*Vector3(0,y+.42,z),Vector3(width,.84,REVEAL),tone,angle,2)
+		park.shape("rendered_wall",p+r*Vector3(0,y+2.39,z),Vector3(width,.52,REVEAL),tone,angle,2)
 		for j in windows+1:
 			var edge:= j==0 or j==windows
 			var x:float=-width*.5+bay*j
 			var pier:=bay-opening
 			if edge:x+=pier*.25*(1 if j==0 else -1)
-			park.box(p+r*Vector3(x,y+1.485,z),Vector3(pier*(.5 if edge else 1.),1.29,REVEAL),tone,angle,2)
+			park.shape("rendered_wall",p+r*Vector3(x,y+1.485,z),Vector3(pier*(.5 if edge else 1.),1.29,REVEAL),tone,angle,2)
 		for j in windows:
 			var x:float=-width*.5+bay*(float(j)+.5)
 			var g:=Vector3(x,y+1.485,front-REVEAL+.026)
 			var glass:=Color("#586968").lerp(Color("#8c9b9b"),.13*posmod(j*3+f*7+int(absf(p.x)),5))
-			park.shape("glass",p+r*g,Vector3(opening,1.29,.043),glass,angle,2)
+			park.shape("apartment_glass",p+r*g,Vector3(opening,1.29,.043),glass,angle,2)
 			park.box(p+r*(g+Vector3(.095,0,.028)),Vector3(.052,1.29,.05),FRAME,angle,2)
 			park.box(p+r*(g+Vector3(0,.35,.028)),Vector3(opening,.052,.05),FRAME,angle,2)
 			park.box(p+r*Vector3(x,y+.83,front-.13),Vector3(opening+.13,.075,REVEAL+.19),FLASHING,angle,2)

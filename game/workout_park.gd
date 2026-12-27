@@ -41,6 +41,12 @@ var specimen_origins:Array=[]
 var specimen_lods:Array[MeshInstance3D]=[]
 var specimen_fallback:Array=[]
 var specimen_wind:Array[ShaderMaterial]=[]
+const TreeBelt=preload("res://world/tree_belt.gd")
+var belt_origins:Array=[]
+var belt_lods:Array[MultiMeshInstance3D]=[]
+var belt_fallback:Array[MultiMeshInstance3D]=[]
+var belt_high_shadows:Array[MultiMeshInstance3D]=[]
+var recording_belt:=false
 var recording_specimen:=false
 var crown_lods:Array=[]
 var current_quality := 2
@@ -163,14 +169,17 @@ func shape(kind: String, p: Vector3, size: Vector3, color: Color, angle: float =
 		batches[key] = []
 	var basis := Basis(Vector3.UP,angle) * Basis.from_scale(size)
 	var entry:Array=[Transform3D(basis,p),color]
-	if recording_specimen:entry.append(true)
+	if recording_belt:entry.append(2)
+	elif recording_specimen:entry.append(1)
 	batches[key].append(entry)
 	instance_count += 1
 
 func shape_transform(kind:String,t:Transform3D,color:Color,layer:int=0)->void:
 	var key:="%s:%d"%[kind,layer]
 	if not batches.has(key):batches[key]=[]
-	batches[key].append([t,color])
+	var entry:Array=[t,color]
+	if recording_belt:entry.append(2)
+	batches[key].append(entry)
 	instance_count+=1
 
 func box(p: Vector3,size: Vector3,color: Color,angle: float = 0.0,layer: int = 0) -> void:
@@ -208,7 +217,8 @@ func branch(a: Vector3,b: Vector3,width: float,color: Color,layer: int=1) -> voi
 		batches[key]=[]
 	var basis: Basis=Basis(Quaternion(Vector3.UP,(b-a).normalized()))*Basis.from_scale(Vector3(width,a.distance_to(b),width))
 	var entry:Array=[Transform3D(basis,(a+b)*0.5),color]
-	if recording_specimen:entry.append(true)
+	if recording_belt:entry.append(2)
+	elif recording_specimen:entry.append(1)
 	batches[key].append(entry)
 	instance_count+=1
 
@@ -336,11 +346,13 @@ func tree(p: Vector3,height: float,layer: int = 0) -> void:
 	var planting:=Vector2(p.x,p.z)
 	var street_tree:=layer==2 and p.z>40. and p.z<46.
 	if street_tree:p=preload("res://world/residential_facade.gd").south_planting(p)
+	var variant:int=absi(hash(planting))%4
+	recording_belt=layer==2 and variant!=0
+	if recording_belt:belt_origins.append([p,height])
 	var green := Color("#536f4c").lerp(Color("#81945a"),rng.randf())
 	shape("tree_bark",p+Vector3(0,height*0.35,0),Vector3(height*0.055,height*0.70,height*0.055),Color("#655542"),0.,layer)
 	# Beyond the fence the skyline alternates narrow evergreens, spreading
 	# double crowns and lighter young trees. All remain instanced far scenery.
-	var variant:int=absi(hash(planting))%4
 	if layer==2 and variant==0:
 		shape("evergreen",p+Vector3(0,height*.55,0),Vector3(height*.48,height*.53,height*.47),Color("#4c6959"),0,2)
 		shape("evergreen",p+Vector3(0,height*.75,0),Vector3(height*.34,height*.55,height*.34),Color("#5e7765"),0,2)
@@ -364,7 +376,7 @@ func tree(p: Vector3,height: float,layer: int = 0) -> void:
 			branch(p+Vector3(0,height*0.43,0),tip,height*0.024,Color("#685641"),1)
 			shape("leaf",tip+Vector3(0,height*0.12,0),Vector3(height*0.27,height*0.33,height*0.25),green.lightened(local_rng.randf_range(-0.08,0.12)),angle,1)
 
-	recording_specimen=false
+	recording_specimen=false;recording_belt=false
 
 func build_landscape() -> void:
 	for x in [-8.0,8.0]:
@@ -430,7 +442,7 @@ func flush_batches() -> void:
 			var pos:Vector3=entry[0].origin
 			# z=1 is *only* geometry authored during the four replaced trees.
 			# Splitting the original groups keeps Low/Medium visually intact.
-			var tile:=Vector3i(floori(pos.x/RENDER_CHUNK) if spatial else 0,floori(pos.z/RENDER_CHUNK) if spatial else 0,1 if entry.size()>2 and entry[2]==true else 0)
+			var tile:=Vector3i(floori(pos.x/RENDER_CHUNK) if spatial else 0,floori(pos.z/RENDER_CHUNK) if spatial else 0,int(entry[2]) if entry.size()>2 else 0)
 			if not groups.has(tile):groups[tile]=[]
 			groups[tile].append(entry)
 		for chunk in groups:
@@ -444,6 +456,7 @@ func flush_batches() -> void:
 				crown_lods.append([mm,mesh,photo])
 				if not scenery_materials.has(photo.material):scenery_materials.append(photo.material)
 				if current_quality>=2:mm.mesh=photo
+			resource_pool.provision_residential(self,mm,parts[0],layer)
 			mm.instance_count=group.size()
 			for i in range(group.size()):
 				mm.set_instance_transform(i,group[i][0])
@@ -453,6 +466,8 @@ func flush_batches() -> void:
 			if chunk.z==1:
 				node.name+="_Fallback"
 				specimen_fallback.append([node,layer])
+			elif chunk.z==2:
+				node.name+="_BeltFallback";belt_fallback.append(node)
 			node.multimesh=mm
 			if parts[0]=="campus_glass" or (layer!=0 and not (layer==1 and parts[0] in ["leaf","garden_ovoid"])):
 				node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -462,7 +477,9 @@ func flush_batches() -> void:
 				detail_nodes.append(node)
 	batches.clear()
 	Specimens.build(self)
+	TreeBelt.build(self)
 	Specimens.sync(self)
+	TreeBelt.sync(self)
 
 func set_quality(value: int) -> void:
 	set_visuals(value,current_weather)
@@ -470,6 +487,7 @@ func set_quality(value: int) -> void:
 func set_visuals(value: int,mode: int) -> void:
 	current_quality=value
 	current_weather=mode
+	resource_pool.set_residential_quality(value)
 	preload("res://environment/clerestory_keys.gd").sync(self)
 	for i in retail_spots.size():
 		retail_spots[i].visible=value>=2
@@ -480,6 +498,7 @@ func set_visuals(value: int,mode: int) -> void:
 	for node in detail_nodes:
 		node.visible = value>0
 	Specimens.sync(self)
+	TreeBelt.sync(self)
 	for mat in scenery_materials:
 		mat.set_shader_parameter("detail",0.0 if value==0 else (0.45 if value==1 else 1.0))
 		mat.set_shader_parameter("weather",float(mode))

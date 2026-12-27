@@ -9,6 +9,8 @@ const KINDS={"retail_tub":13,"retail_carton":14,"retail_oak":15,"retail_back":16
 const Retail=preload("res://environment/retail_finish.gdshader")
 const Bark=preload("res://environment/park_bark.gdshader")
 const Foliage=preload("res://environment/park_foliage.gdshader")
+const URBAN_PREVIOUS={"rendered_wall":"box","apartment_core":"facade","apartment_glass":"glass"}
+var urban_lods:Array=[]
 var photographic:Dictionary={}
 var materials:Dictionary={}
 var meshes:Dictionary={}
@@ -18,6 +20,8 @@ func mesh_for(shape:String,layer:int)->PrimitiveMesh:
 	if shape=="grocer_back":return mesh_for("retail_back",layer)
 	if shape.begins_with("grocer_"):return preload("res://environment/grocer_products.gd").mesh_for(shape,meshes)
 	var kind: int=-1 if shape=="campus_glass" else int(KINDS.get(shape,0))
+	if shape in ["apartment_core","rendered_wall"]:kind=17
+	if shape=="apartment_glass":kind=18
 	var topology: String=("crown_far" if layer==2 else "crown_near") if shape in ["leaf","garden_ovoid"] else (shape if shape in ["evergreen","cylinder","street_bough","ridged_roof","doorsteel"] else "box")
 	if shape=="tree_bark":topology="cylinder"
 	if kind in [13,14]:topology=shape
@@ -32,6 +36,12 @@ func mesh_for(shape:String,layer:int)->PrimitiveMesh:
 			if kind in [13,14]:mat.set_shader_parameter("print_map",preload("res://assets/retail/protein_label.png") if kind==13 else preload("res://assets/retail/footwear_label.png"))
 			if kind==15:
 				mat.set_shader_parameter("oak_grain",preload("res://assets/retail/oak-color.jpg"));mat.set_shader_parameter("oak_surface",preload("res://assets/retail/oak-surface.jpg"))
+		if kind==17:
+			mat.shader=preload("res://environment/mineral_residential.gdshader");mat.set_shader_parameter("kind",kind)
+			mat.set_shader_parameter("finish",preload("res://assets/urban_finish/mineral-render-base.webp"))
+			mat.set_shader_parameter("slope_roughness",preload("res://assets/urban_finish/mineral-render-surface.webp"))
+		if kind==18:
+			mat.shader=preload("res://environment/apartment_pane.gdshader");mat.set_shader_parameter("kind",kind)
 		if kind==12:
 			mat.shader=Bark
 			mat.set_shader_parameter("pigment",preload("res://assets/park_cc0/bark-color.jpg"));mat.set_shader_parameter("micro",preload("res://assets/park_cc0/bark-surface.jpg"))
@@ -88,3 +98,14 @@ func canopy_for(shape:String,layer:int)->PrimitiveMesh:
 	mesh.material=photographic[material_key]
 	photographic[key]=mesh
 	return mesh
+
+func provision_residential(park,mm:MultiMesh,shape:String,layer:int)->void:
+	if not URBAN_PREVIOUS.has(shape):return
+	var high:=mm.mesh;var before:=mesh_for(URBAN_PREVIOUS[shape],layer)
+	if not park.scenery_materials.has(before.material):park.scenery_materials.append(before.material)
+	urban_lods.append([mm,before,high])
+	mm.mesh=high if park.current_quality>=2 else before
+func set_residential_quality(q:int)->void:
+	for entry in urban_lods:
+		var desired:Mesh=entry[2] if q>=2 else entry[1]
+		if entry[0].mesh!=desired:entry[0].mesh=desired
