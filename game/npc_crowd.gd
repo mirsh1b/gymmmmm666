@@ -361,6 +361,15 @@ func compress_route(ids: Array[Vector2i]) -> Array:
 func start_meet_heat(event_id:int,tier:int,ex:int,kg:float,player_station:int)->bool:
 	return Training.start_meet_heat(self, event_id, tier, ex, kg, player_station)
 
+func start_meet_series_heat(event_id:int,tier:int,ex:int,kg:float,player_station:int,series_id:int,round_index:int,wanted:Array,cards:Array)->bool:
+	return Meet.start(self,event_id,tier,ex,kg,player_station,series_id,round_index,wanted,cards)
+
+func retry_meet_series_unstarted(event_id:int)->bool:
+	return Meet.retry_unstarted(self,event_id)
+
+func end_meet_series_heat(event_id:int,keep_series:bool)->void:
+	Meet.close(self,event_id,keep_series)
+
 func meet_scores(event_id:int)->Array:
 	return Training.meet_scores(self, event_id)
 
@@ -373,8 +382,8 @@ func end_meet_heat(event_id:int)->void:
 func occupied() -> Array:
 	return Training.occupied(self)
 
-func pick_station(ex: int, i: int, humans: Array) -> int:
-	return Training.pick_station(self, ex, i, humans)
+func pick_station(ex: int, i: int, humans: Array, competition:bool=false) -> int:
+	return Training.pick_station(self, ex, i, humans, competition)
 
 func begin_plan(i: int, humans: Array) -> void:
 	Training.begin_plan(self, i, humans)

@@ -326,7 +326,7 @@ static func make_record_chime(_g: State) -> AudioStreamWAV:
 	return stream
 
 static func finish_set(g: State) -> void:
-	if g.sport_meet.locked():g.sport_meet.finish(g.station_id,g.exercise,g.mass,g.grip,g.reps if g.active else 0)
+	if g.sport_meet.locked():g.sport_meet.finish(g.station_id,g.exercise,g.mass,g.grip,g.reps if g.active else 0,g.best_hold if g.active else 0.)
 	if is_instance_valid(g.npc_crowd):
 		g.npc_crowd.submit_duel_player(g.exercise,g.mass,g.grip,g.reps,g.best_hold)
 	if g.active:

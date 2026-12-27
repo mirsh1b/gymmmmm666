@@ -22,7 +22,7 @@ static func meet_lane_reserved(crowd: Crowd, station:int) -> bool:
 		f=rows[0].meet_field
 	if not f.get("active",false) or f.get("scope","")!=Crowd.Meet.scope(crowd):return false
 	for lane in f.lanes:
-		if int(lane.station)==station and not lane.done:return true
+		if int(lane.station)==station and (not lane.done or (f.get("mode","")=="series_v1" and not bool(lane.get("attempted",false)))):return true
 	return false
 
 static func end_meet_heat(crowd: Crowd, event_id:int) -> void:
@@ -42,10 +42,18 @@ static func occupied(crowd: Crowd) -> Array:
 		result.append(int(reservation.station))
 	return result
 
-static func pick_station(crowd: Crowd, ex: int, i: int, humans: Array) -> int:
+static func pick_station(crowd: Crowd, ex: int, i: int, humans: Array, competition:bool=false) -> int:
 	var kind := Crowd.Layout.family(ex)
+	if not competition and not crowd.online and kind>=0 and is_instance_valid(crowd.owner_game) and "sport_meet" in crowd.owner_game:
+		var controller:Variant=crowd.owner_game.sport_meet
+		if is_instance_valid(controller) and controller.has_method("waiting_family") and controller.waiting_family()==kind:return -1
 	var taken := humans.duplicate()
-	if Crowd.Meet.active(crowd):taken.append(int(Crowd.Meet.state(crowd).player_station))
+	var current_field:Dictionary=Crowd.Meet.state(crowd)
+	if current_field.get("active",false):
+		taken.append(int(current_field.player_station))
+		if not competition and current_field.get("mode","")=="series_v1":
+			for lane in current_field.lanes:
+				if not lane.done or not bool(lane.get("attempted",false)):taken.append(int(lane.station))
 	if str(crowd.world_duel.get("phase","")) in ["ready","player"]:
 		taken.append(int(crowd.world_duel.station))
 	for j in range(crowd.agents.size()):
@@ -249,6 +257,10 @@ static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
 				a.timer=maxf(float(a.timer),2.0)
 			continue
 		var current_phase:=str(a.get("phase",""))
+		if Crowd.Meet.series_waiting(crowd,i) and current_phase in ["rest","social","social_walk"]:
+			a.phase="rest";a.social_kind="";a.speed=0.;a.timer=maxf(float(a.timer),1.)
+			Crowd.Train.recover(p,dt)
+			continue
 		var collision_velocity: Vector3=Vector3(a.get("collision_velocity",Vector3.ZERO))
 		if current_phase in ["mount","train","exit","failed","fall"]:
 			collision_velocity=Vector3.ZERO

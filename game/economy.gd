@@ -251,6 +251,13 @@ func award_competition(event_id:int,tier:int,place:int,score:float) -> int:
 	var amount:=int(PURSES[tier][place-1]) if place<=3 else 12
 	return credit(amount,"Соревнования · место %d"%place)
 
+# An incomplete/zero-score series is retired without minting money; a
+# later retry or stale payout cannot turn that finished event into a prize.
+func retire_competition(event_id:int)->bool:
+	if event_id<=last_competition_id or event_id<=0 or event_id>1000000000:return false
+	last_competition_id=event_id
+	return true
+
 func offer_contract(npc_id: int, npc_name: String, training: float, _unused: bool, _legacy_coop: bool = false) -> String:
 	expire_contract(training)
 	if not contract.is_empty():

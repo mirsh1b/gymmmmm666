@@ -1,5 +1,7 @@
 extends SceneTree
-# One new solo slot, through the actual on-site board, display, apparatus,
+# Compatibility harness: explicit legacy single heat in a private local world.
+# Default new solo careers use three rounds in series_career_test.gd.
+# One fresh slot, through the actual on-site board, display, apparatus,
 # movement controller, resident simulation, results ledger and grocery.
 const Startup=preload("res://startup.gd")
 const Slots=preload("res://save_slots.gd")
@@ -33,6 +35,9 @@ func run()->void:
 	if not is_instance_valid(g) or not g.session_ready:
 		push_error("Fresh campus unavailable");quit(1);return
 	g.set_process(false);g.set_physics_process(false)
+	# Use the exact unchanged single-round network-compatible controller.
+	# The old assertions remain deliberately untouched.
+	g.sport_meet.restore({},g.meet_career_key,true)
 	var board=g.competition_panel;var c=g.npc_crowd;var wallet=g.economy
 	var initial:int=wallet.balance
 	ck(initial==Wallet.START_BALANCE and not g.register_competition(0),"Fresh money; no remote registration")

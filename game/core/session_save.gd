@@ -75,9 +75,14 @@ static func load_game(g: State) -> void:
 	var data := g.save_store.read_slot(g.slot_index)
 	g.saved_yard_front=data.get("yard_climate")
 	g.nutrition.restore(data.get("nutrition",null))
-	g.sport_meet.meet.restore(data.get("sport_meet",null))
 	var slot_meet_identity:Variant=data.get("meet_career_key","")
 	if slot_meet_identity is String and slot_meet_identity.begins_with("career:") and slot_meet_identity.length()<=80:g.meet_career_key=slot_meet_identity
+	elif not data.is_empty():
+		# Legacy slots without a career identity must not reroll the tournament
+		# merely because they were reopened before the first autosave.
+		var old_identity:="%d|%s|%s|%s"%[g.slot_index,str(data.get("nickname","")),str(data.get("saved_at","")),str(data.get("height_cm",""))]
+		g.meet_career_key="career:legacy:"+old_identity.sha256_text().substr(0,32)
+	g.sport_meet.restore(data.get("sport_meet",null),g.meet_career_key,is_instance_valid(g.online_connection))
 	var pref:Variant=data.get("yard_population",State.NPCCrowd.COUNT)
 	g.saved_population=clampi(int(pref),1,State.NPCCrowd.COUNT) if pref is int or (pref is float and is_finite(pref)) else State.NPCCrowd.COUNT
 	var legacy_pending: Variant=data.fight_league.get("pending") if data.get("fight_league") is Dictionary else null
