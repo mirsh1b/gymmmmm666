@@ -26,7 +26,7 @@ static func build_curve(equivalent_kg: float) -> float:
 static func frame_mass(total:float,lean:float,height_cm:int)->float:
 	return minf(lean*.80,23.8*pow(Genetics.body_scale(height_cm),1.8)+.20*(total-50.0))
 
-static func describe(height_cm: int, growth: Array, physique: Dictionary, pump: float = 0.0, conditioning: float = 0.5) -> Dictionary:
+static func describe(height_cm: int, growth: Array, physique: Dictionary, pump: float = 0.0, conditioning: float = 0.5, frame_cm:int=-1) -> Dictionary:
 	var safe_growth := []
 	for i in range(6):
 		safe_growth.append(finite_in(growth[i], 0.0, 0.0, Balance.MAX_GROWTH) if i < growth.size() else 0.0)
@@ -36,7 +36,7 @@ static func describe(height_cm: int, growth: Array, physique: Dictionary, pump: 
 	var lean := total - adipose
 	var stature := Genetics.body_scale(height_cm)
 	# Non-muscular lean tissue includes the frame and organs. It is not counted twice.
-	var frame := frame_mass(total,lean,height_cm)
+	var frame := frame_mass(total,lean,frame_cm if Genetics.valid(frame_cm) else height_cm)
 	var muscle := lean - frame
 	var normalized := lean / ((1.0 - REFERENCE_FAT * 0.01) * stature * stature)
 	var build := build_curve(normalized)

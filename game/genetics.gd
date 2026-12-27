@@ -1,5 +1,5 @@
 extends RefCounted
-# Height is an immutable creation attribute, not a trainable statistic.
+# Height is set at career creation and only changed by the explicit in-game service. Not a trainable statistic.
 const MIN_HEIGHT = 167
 const MAX_HEIGHT = 195
 const REFERENCE_HEIGHT = 178

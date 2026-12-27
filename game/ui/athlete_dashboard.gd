@@ -1,7 +1,7 @@
 extends ColorRect
 ## Read-only career dashboard. Does not award load, modify body data, or end a live set.
 const Shape=preload("res://anatomical_physique.gd")
-const Composition=preload("res://body_composition.gd")
+const Composition=preload("res://career_composition.gd")
 const Balance=preload("res://training_balance.gd")
 const PC=preload("res://pc_desktop.gd")
 const Club=preload("res://club_ui.gd")
@@ -89,7 +89,7 @@ func fit()->void:
 	dose_grid.add_theme_constant_override("h_separation",roundi(8./px));dose_grid.add_theme_constant_override("v_separation",roundi(5./px));current_set.add_theme_constant_override("separation",roundi(5./px))
 	for b in bars:b.custom_minimum_size.y=5./px
 func refresh()->void:
-	var c:=Composition.describe(game.height_cm,game.growth,game.physique);var regions:Array=c.regions
+	var c:=Composition.stats(game.composition_v1,game.height_cm,game.growth,game.physique);var regions:Array=c.regions
 	title.text="Карта атлета  /  "+game.nickname
 	summary.text="%d см   ·   %.1f кг   ·   жир %.1f%%   ·   %d ккал"%[game.height_cm,game.body_mass(),c.fat_percent,roundi(game.nutrition.kcal)]
 	for i in muscle_values.size():

@@ -496,7 +496,7 @@ static func refresh_hud(g: State) -> void:
 	g.sync_hud_visibility()
 
 static func refresh_scale_stats(g: State) -> void:
-	var c := State.Composition.describe(g.height_cm,g.growth,g.physique,float(g.local_pump.max()),State.Composition.conditioning(g.strength,g.endurance))
+	var c := State.CareerComposition.stats(g.composition_v1,g.height_cm,g.growth,g.physique,float(g.local_pump.max()),State.Composition.conditioning(g.strength,g.endurance))
 	if g.preview_stage < 0:
 		g.body_label.text = "%d см · %.1f кг\nМышцы %.1f кг · жир %.1f кг (%.0f%%)\nИгровая форма %.0f%% · падения %d" % [g.height_cm,c.total_kg,c.muscle_kg,c.fat_kg,c.fat_percent,100.0*c.fitness,g.deaths]
 		g.body_label.tooltip_text = "Игровые индексы\nРельеф %d%% · венозность %d%% · памп %d%%" % [roundi(100.0*c.definition),roundi(100.0*c.vascularity),roundi(100.0*c.pump)]

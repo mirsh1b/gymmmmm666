@@ -201,6 +201,7 @@ var pc_stats_clock: float=0.0
 var skin_pump: float = 0.0
 const Physique=preload("res://anatomical_physique.gd")
 var physique: Dictionary={}
+var composition_v1:Dictionary={} # Legacy projection, not yet independent physical mass.
 var physique_preview: Dictionary={}
 var local_pump: Array=Physique.zero6()
 var skin_sweat:=0.0
@@ -285,6 +286,7 @@ var preview_button: Button
 var preview_stage: int = -1
 var last_f2 := false
 const Composition = preload("res://body_composition.gd")
+const CareerComposition=preload("res://career_composition.gd")
 const PREVIEW_MASS = Composition.PREVIEW_KG
 # Legacy scene API: normalized six-channel presets, corresponding to PREVIEW_MASS.
 const PREVIEW_STAGES = [0.0,0.2,0.4,0.5,0.5,0.7,1.0,1.3,1.6]

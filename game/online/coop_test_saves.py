@@ -8,6 +8,36 @@ from coop_test_support import (
 
 
 class CoopSaveCases:
+    async def test_height_composition_projection_roundtrip(self):
+        # The optional compatibility projection is private career data. Same-build
+        # storage preserves it; public body mass and stature still use old channels.
+        host, _ = await self.join("host", session="7"*32)
+        guest, _ = await self.join("guest")
+        for _ in range(2):
+            await until(host,"record_board")
+        await until(guest,"record_board")
+        initial = sample(70)
+        initial.update({"height_cm":191,"growth":[1.0]*6,"physique":{"tone":3,"fat":17.0,"groups":[1.0]*16},"economy":{"balance":664,"stock":{"drink":2,"meal":1},"owned":{"1:1":True}},"_coop_revision":1})
+        await host.send_json({"type":"save","slot":0,"op":1,"data":initial})
+        self.assertEqual((await until(host,"saved"))["revision"],1)
+        self.assertEqual((await until(guest,"record_board"))["entries"][0]["mass"],100.0)
+        updated = json.loads(json.dumps(initial))
+        updated["height_cm"] = 192
+        updated["economy"]["balance"] = 164
+        updated["_coop_revision"] = 2
+        updated["composition_v1"] = {"version":1,"mode":"legacy_projection","frame_cm":191,"lean_kg":83.0,"fat_kg":17.0,"frame_kg":37.0197305607015,"paid_regions":[0.0]*8}
+        await host.send_json({"type":"save","slot":0,"op":2,"data":updated})
+        self.assertEqual((await until(host,"saved"))["revision"],2)
+        board = await until(guest,"record_board")
+        self.assertEqual(board["entries"][0]["mass"],100.0)
+        self.assertEqual(set(board["entries"][0]),{"name","records","mass","human"})
+        self.assertEqual(self.world.profiles("host")[0],updated)
+        restored=World(self.world.data,self.world.builds)
+        self.assertEqual(restored.profiles("host")[0],updated)
+        self.assertIsNone(restored.profiles("guest")[0])
+        await host.close()
+        await guest.close()
+
     async def test_out_of_order_save_replay_and_delete(self):
         session = "b" * 32
         host, _ = await self.join("host", session=session)

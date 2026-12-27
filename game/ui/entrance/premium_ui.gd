@@ -55,6 +55,15 @@ static func icon(key:String)->Texture2D:
   "muscle":path='<path d="M8 5l2 3h4l2-3 4 3-2 5-2-1-1 8H9l-1-8-2 1-2-5z"/><path d="M10 9v4m4-4v4"/>'
   "strength":path='<path d="M3 9v6m4-8v10m10-10v10m4-8v6M7 12h10"/>'
   "dose":path='<path d="M4 20h16M7 16v-4m5 4V8m5 8V4" stroke-width="2.3"/>'
+  "wallet":path='<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 8V5a1 1 0 0 1 1-1h13m4 8h-6a2 2 0 0 0 0 4h6m-5-2h.1"/>'
+  "grid":path='<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>'
+  "bottle":path='<path d="M9 3h6v4l3 4v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-8l3-4zM9 3h6m-7 12h8"/>'
+  "shirt":path='<path d="M9 4l3 2 3-2 6 4-3 5-2-1v8H8v-8l-2 1-3-5z"/>'
+  "search":path='<circle cx="10" cy="10" r="6"/><path d="M14.4 14.4 20 20"/>'
+  "basket":path='<path d="M4 9h16l-2 11H6L4 9zM8 9l4-6 4 6m-7 4v4m3-4v4m3-4v4"/>'
+  "info":path='<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.1"/>'
+  "fuel":path='<path d="M13 3 6 13h6l-1 8 7-11h-6z"/>'
+
   _ :return null
  var svg:='<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><g fill="none" color="white" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+path+'</g></svg>'
  var im:=Image.new()

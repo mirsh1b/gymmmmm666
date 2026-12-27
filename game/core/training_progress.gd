@@ -344,6 +344,10 @@ static func finish_set(g: State) -> void:
 			paid_dose += maxf(float(g.earned_growth[i]),float(g.nourished_endurance[i]))
 		g.physique.fat = State.Composition.adapted_fat(float(g.physique.fat), paid_dose, g.nutrition.kcal/State.SportNutrition.MAX_KCAL)
 		State.Physique.growth_step(g.physique,g.earned_growth,g.exercise,g.grip,g.transitioned,-1,g.earned_visual_grip)
+		# Accumulate only the nourished morphology/grip dose already credited
+		# by actual clean units. This saves the future regional ledger without
+		# changing today's mass, shape, strength or adaptation formulas.
+		g.composition_v1=State.CareerComposition.credit_paid(g.composition_v1,g.height_cm,g.growth,g.physique,State.Physique.region_doses(g.earned_growth,g.earned_visual_grip,g.exercise,g.grip))
 		if is_instance_valid(g.athlete) and is_instance_valid(g.athlete.anatomical_model):
 			g.athlete.anatomical_model.set_physique(g.physique,g.growth)
 		if g.first_tired < 0 and total > 0.0:
