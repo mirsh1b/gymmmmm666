@@ -51,21 +51,9 @@ func _run() -> void:
 	check(not w.bounce.visible and float(w.sky_material.get_shader_parameter("detail"))==0.0,"Low quality disables extra fill and clouds")
 	w.set_weather(0)
 	check(not w.snow.visible and not w.rain.visible, "Return to clear")
-	# The district now renders the street in a dedicated spatial batch, not in
-	# the ordered array of paths. Check the real road mesh and weather shader together.
+	# A spatial batch may hold other asphalt slabs besides the carriageway.
 	var road_pos:=Vector3(0,0,41)
-	var found_road:=false
-	for batch in yard.park.render_batches:
-		if not batch.name.begins_with("Park_asphalt"):continue
-		var shader_mat:ShaderMaterial=batch.multimesh.mesh.material
-		# The dummy renderer does not retain per-instance transforms. road_bounds
-		# come from the same world transform passed to shape("asphalt",...) in road().
-		var street:Rect2=yard.park.road_bounds[0] if not yard.park.road_bounds.is_empty() else Rect2()
-		found_road=int(shader_mat.get_shader_parameter("kind"))==7 and batch.multimesh.instance_count==1 and street.has_point(Vector2(road_pos.x,road_pos.z)) and street.size.y>5.0
-		yard.park.set_visuals(2,1)
-		check(float(shader_mat.get_shader_parameter("weather"))==1.0,"Actual street receives rain material state")
-		yard.park.set_visuals(2,0)
-	check(found_road,"Asphalt material on the district street mesh")
+	check_street(yard.park,road_pos)
 	w.set_time_mode(2)
 	var day_energy: float=w.sun.light_energy
 	var day_angle: Vector3=w.sun.rotation_degrees
@@ -112,3 +100,41 @@ func _run() -> void:
 	if failures == 0:
 		print("Weather tests OK")
 	quit(0 if failures == 0 else 1)
+
+func check_street(park,road_pos:Vector3)->void:
+	# Ask the production city builder for its actual pre-flush asphalt transforms.
+	# RenderingServer's dummy backend does not return stored instance transforms.
+	var author:=preload("res://workout_park.gd").new()
+	preload("res://campus_dressing.gd").city(author)
+	var shapes:Array=author.batches.get("asphalt:2",[])
+	var road_indexes:Array[int]=[]
+	for i in shapes.size():
+		var t:Transform3D=shapes[i][0]
+		var span:=Vector2(t.basis.x.length(),t.basis.z.length())
+		var rect:=Rect2(Vector2(t.origin.x,t.origin.z)-span*.5,span)
+		if rect.has_point(Vector2(road_pos.x,road_pos.z)) and span.y>5.0 and rect in park.road_bounds:
+			road_indexes.append(i)
+	check(road_indexes.size()==1,"Exactly one authored asphalt carriageway covers the street")
+	var count:=0
+	var all_kind_seven:=true
+	var rain_applied:=true
+	var rain_cleared:=true
+	var matrices_ok:=true
+	for batch in park.render_batches:
+		if not batch.name.begins_with("Park_asphalt_2_"):continue
+		var mm:MultiMesh=batch.multimesh
+		var mat:ShaderMaterial=mm.mesh.material
+		all_kind_seven=all_kind_seven and int(mat.get_shader_parameter("kind"))==7
+		park.set_visuals(2,1)
+		rain_applied=rain_applied and is_equal_approx(float(mat.get_shader_parameter("weather")),1.)
+		park.set_visuals(2,0)
+		rain_cleared=rain_cleared and is_zero_approx(float(mat.get_shader_parameter("weather")))
+		if DisplayServer.get_name()!="headless":
+			for i in mm.instance_count:
+				matrices_ok=matrices_ok and count+i<shapes.size() and mm.get_instance_transform(i).is_equal_approx(shapes[count+i][0])
+		count+=mm.instance_count
+	check(count==shapes.size() and count>0 and all_kind_seven,"Asphalt material on the district street mesh")
+	check(matrices_ok,"Rendered asphalt transforms match the authored carriageway and aprons")
+	check(rain_applied and rain_cleared,"Actual asphalt receives and clears rain material state")
+	print("STREET_WEATHER authored=",shapes.size()," rendered=",count," carriageways=",road_indexes.size()," fixture=",DisplayServer.get_name())
+	author.free()

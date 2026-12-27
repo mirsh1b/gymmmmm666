@@ -1,0 +1,40 @@
+name: 'Station workbench: actual equipment and controls'
+on:
+  push:
+    branches: ['review/dvor-load-workbench-dec25', 'review/dvor-athlete-equipment-integration']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native Godot 4.7.2 and software Vulkan
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb mesa-vulkan-drivers
+          curl -fsSL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -qo /tmp/godot.zip -d /tmp/godot
+      - name: Exercise real scene, inputs and native controls
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ui-capture"; mkdir -p "$out"
+          export HOME="$RUNNER_TEMP/game-home"; mkdir -p "$HOME"
+          bin=/tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          "$bin" --headless --editor --path game --import > "$out/import.log" 2>&1
+          for test in station_workbench_accept apparatus_controls_test; do
+            timeout 300 "$bin" --headless --path game --fixed-fps 30 --script "res://tools/$test.gd" 2>&1 | tee "$out/$test.log"
+            if grep -Eq '^SCRIPT ERROR:|^ERROR:|^FAIL ' "$out/$test.log"; then exit 1; fi
+          done
+          timeout 1100 xvfb-run -a -s '-screen 0 1920x1080x24' "$bin" --path game --display-driver x11 --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --fixed-fps 30 --script res://tools/station_workbench_accept.gd -- "--png=$out" 2>&1 | tee "$out/native.log"
+          grep -q '^NATIVE X11 forward_plus' "$out/native.log"
+          grep -Eq '^WORKBENCH RESULT [0-9]+ checks, 0 failures' "$out/native.log"
+          test "$(find "$out" -name '*.png' | wc -l)" -eq 21
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 'native-station-workbench-accept'
+          path: ${{ runner.temp }}/ui-capture

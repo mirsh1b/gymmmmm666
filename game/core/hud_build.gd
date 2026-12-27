@@ -398,7 +398,8 @@ static func build_hud(g: State) -> void:
 	g.bag_button=g.hud_action(navigation,"Рюкзак",g.toggle_bag)
 	g.bag_button.focus_mode=Control.FOCUS_ALL
 	g.hud_action(navigation, "Дневник [J]", g.toggle_record_book)
-	g.hud_action(navigation, "Персонаж", g.open_character_menu)
+	var profile_action:=g.hud_action(navigation, "Персонаж", g.open_character_menu)
+	profile_action.tooltip_text="Профиль персонажа. Быстрая карта показателей: Tab."
 	g.hud_action(navigation, "Меню [Esc]", g.open_pause_menu)
 	g.build_wardrobe(root)
 	if is_instance_valid(g.online_connection):
@@ -425,6 +426,9 @@ static func build_hud(g: State) -> void:
 	g.tools_disclosure=g.hud_action(wallet_row,"Инструменты  +",g.toggle_field_tools)
 	g.tools_disclosure.tooltip_text="Камера, звук, настройки и зеркало. Горячие клавиши работают и при свёрнутой панели."
 	g.hud_visual_row = g.hud_action_row(tool_content)
+	var dashboard_action:=g.hud_action(g.hud_visual_row,"Показатели [Tab]",func(): g.get("status_board").reveal())
+	dashboard_action.name="DashboardShortcut"
+	dashboard_action.tooltip_text="Карта мышц, силы и нагрузки. Доступна по Tab и во время подхода."
 	g.camera_button = g.hud_action(g.hud_visual_row, "Камера [C]: Авто", g.cycle_camera)
 	g.audio_button = g.hud_action(g.hud_visual_row, "Звук [M]: вкл.", g.toggle_audio)
 	g.hud_action(g.hud_visual_row, "Сброс [R]", func(): g.yard.reset_camera())
