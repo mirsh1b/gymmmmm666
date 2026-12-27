@@ -1,0 +1,82 @@
+name: Premium athlete profile original Windows A-B
+on:
+  push:
+    branches: [review/dvor-premium-profile-dec27]
+    paths:
+      - '.github/workflows/premium-profile-native-ab.yml'
+      - 'reviews/premium-profile-dec27/**'
+permissions:
+  contents: read
+jobs:
+  original-profile-raster:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: b173b115ce6c8b9b1fce16fc3d2cd8afc6f1b341
+          persist-credentials: false
+      - name: Open real profile with physical keys and retain original client pixels
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path
+          $proof=(Resolve-Path evidence/reviews/premium-profile-dec27).Path
+          $out="$env:RUNNER_TEMP/premium-profile-frames"
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-premium-profile-qa/data"
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-premium-profile-qa/local"
+          New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          if((git -C $app rev-parse HEAD) -ne 'b173b115ce6c8b9b1fce16fc3d2cd8afc6f1b341'){throw 'Base mismatch'}
+          if((Get-FileHash "$proof/profile.patch").Hash -ne 'FA172FA6965165D14BA83EFE5D1B83F2B2A6C069CD1B11952DA3636A577AA8D7'){throw 'Exact patch mismatch'}
+          if((Get-FileHash "$proof/profile-witness.gd").Hash -ne 'FF58DC8A4D2DA8F229FE9414779AC52C1109DFCB159BF6F030D13391754F4407'){throw 'Exact witness mismatch'}
+          $expected='1E248CC4227E862E3586417B100E2BA2334340F53EE63D48130C87E66C3FF1E7'
+          if($env:SIDE -eq 'after'){
+            git -C $app apply --check "$proof/profile.patch"; if($LASTEXITCODE){throw 'Patch check failed'}
+            git -C $app apply "$proof/profile.patch"; if($LASTEXITCODE){throw 'Patch failed'}
+            $delta=@(git -C $app diff --name-only)
+            if($delta.Count -ne 1 -or $delta[0] -ne 'game/core/menus.gd'){throw 'Unexpected production delta'}
+            $expected='2E492DFB56C34C7B2D28356783A2FA8744C5941F922FD834C0133CD62AC9DB92'
+          }
+          if((Get-FileHash "$app/game/core/menus.gd").Hash -ne $expected){throw 'Wrong profile bytes'}
+          $env:PROFILE_OUT=$out;$env:PROFILE_SIDE=$env:SIDE;$env:PROFILE_NATIVE='1'
+          $z="$env:RUNNER_TEMP/godot.zip";$bin="$env:RUNNER_TEMP/godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if($LASTEXITCODE -or (Get-FileHash $z).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine mismatch'}
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'No console engine'}
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exec --path "$app/game" --resolution 1024x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/profile-witness.gd" *> "$out/native.log"
+          $nativeExit=$LASTEXITCODE; Get-Content "$out/native.log" -Tail 30; Write-Host "Godot native exit $nativeExit"
+          if($nativeExit -or (Select-String -Path "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Native proof failed'}
+          $j=Get-Content -Raw -Encoding utf8 "$out/$env:SIDE-input.json" | ConvertFrom-Json
+          if(!$j.native -or $j.bad -ne 0 -or $j.images.Count -ne 2 -or $j.results.Count -ne 1){throw 'Incomplete original raster matrix'}
+          $sizes=@($j.images | ForEach-Object {"$($_.width)x$($_.height)"} | Sort-Object -Unique)
+          $pages=@($j.images | ForEach-Object {$_.page} | Sort-Object -Unique)
+          if($sizes.Count -ne 1 -or $pages.Count -ne 2){throw 'Both profile pages must share same actual client size'}
+          foreach($im in $j.images){
+            if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.width -ne $im.window[0] -or $im.height -ne $im.window[1] -or (Get-FileHash "$out/$($im.file)").Hash -ne $im.sha256){throw 'Not exact native original'}
+            Write-Host "VERIFIED $($im.page) $($im.width)x$($im.height) $($im.sha256) $($im.source)"
+          }
+          Write-Host "Verified $($j.checks) checks and original native captures: $($sizes -join ', ')"
+          Write-Host ($j.results | ConvertTo-Json -Compress)
+      - name: Preserve original profile PNGs and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: premium-profile-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/premium-profile-frames/
+          retention-days: 7

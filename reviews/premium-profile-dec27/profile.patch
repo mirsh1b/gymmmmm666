@@ -1,0 +1,178 @@
+diff --git a/game/core/menus.gd b/game/core/menus.gd
+index acecad6..a814eb7 100644
+--- a/game/core/menus.gd
++++ b/game/core/menus.gd
+@@ -2,6 +2,7 @@ extends RefCounted
+ ## Profile sheet, pause/settings menus and controller navigation.
+ 
+ const State = preload("res://core/session_state.gd")
++const Premium = preload("res://ui/entrance/premium_ui.gd")
+ 
+ static func journal_typing(g: State) -> bool:
+ 	return is_instance_valid(g.record_book) and g.record_book.visible and is_instance_valid(g.record_book.search) and g.record_book.search.has_focus()
+@@ -59,8 +60,23 @@ static func toggle_audio(g: State) -> void:
+ 	g.set_meta(State.UI.MUTED_META,g.courtyard_audio.muted)
+ 	g.audio_button.text = "Звук [M]: выкл." if g.courtyard_audio.muted else "Звук [M]: вкл."
+ 
++# The existing numeric rows remain the authoritative controls. Give their
++# real grouping, values and focus states an editorial training-led hierarchy.
++static func profile_symbol(parent:Control,key:String,tone:Color,points:float)->TextureRect:
++	var icon:=TextureRect.new();parent.add_child(icon);icon.texture=Premium.icon(key)
++	icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
++	icon.mouse_filter=Control.MOUSE_FILTER_IGNORE;icon.self_modulate=tone;icon.size_flags_vertical=Control.SIZE_SHRINK_CENTER
++	icon.set_meta("profile_symbol",points);return icon
++
++static func profile_strip(parent:Control,kind:String)->HBoxContainer:
++	var panel:=PanelContainer.new();panel.set_meta("profile_strip",kind);panel.mouse_filter=Control.MOUSE_FILTER_IGNORE;parent.add_child(panel)
++	var line:=HBoxContainer.new();panel.add_child(line);line.size_flags_horizontal=Control.SIZE_EXPAND_FILL
++	return line
++
+ static func character_section(g: State, parent: VBoxContainer,title: String) -> void:
+-	var heading:=g.label(parent,title,19)
++	var row:=profile_strip(parent,"section");var icon:="muscle" if title in ["ТЕЛОСЛОЖЕНИЕ","МЫШЕЧНОЕ РАЗВИТИЕ"] else "strength"
++	profile_symbol(row,icon,State.ClubUI.TICKET,19.)
++	var heading:=g.label(row,title,19);heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ 	heading.add_theme_color_override("font_color",State.ClubUI.TICKET)
+ 
+ static func character_number(g: State, row: HBoxContainer,width: int) -> Label:
+@@ -71,7 +87,7 @@ static func character_number(g: State, row: HBoxContainer,width: int) -> Label:
+ 
+ static func build_character_menu(g: State, root: Control) -> void:
+ 	var shade:=ColorRect.new()
+-	shade.color=Color(0.025,0.035,0.045,0.80)
++	shade.color=Color(.035,.065,.052,.86)
+ 	shade.mouse_filter=Control.MOUSE_FILTER_STOP
+ 	root.add_child(shade)
+ 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+@@ -82,18 +98,19 @@ static func build_character_menu(g: State, root: Control) -> void:
+ 	var top:=HBoxContainer.new()
+ 	shell.add_child(top)
+ 	shell.accessibility_name="Карта спортсмена"
++	profile_symbol(top,"muscle",State.ClubUI.TICKET,34.)
+ 	g.character_summary=g.label(top,"",27)
+ 	g.character_summary.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ 	var close:=g.button(top,"Закрыть [Esc]",g.close_character_menu)
+ 	close.add_theme_font_size_override("font_size",18)
+ 	close.custom_minimum_size=Vector2(185,44)
+-	close.focus_mode=Control.FOCUS_ALL
+-	shell.add_child(HSeparator.new())
++	close.focus_mode=Control.FOCUS_ALL;close.icon=Premium.icon("exit")
++	var rule:=ColorRect.new();rule.name="ProfileRule";rule.color=State.ClubUI.TICKET;rule.mouse_filter=Control.MOUSE_FILTER_IGNORE;shell.add_child(rule)
+ 	g.card_buttons=HBoxContainer.new();shell.add_child(g.card_buttons)
+ 	for title in ["Мышечное развитие","Характеристики"]:
+ 		var idx:=g.card_buttons.get_child_count()
+ 		var choice:=g.hud_action(g.card_buttons,title,g.choose_profile_sheet.bind(idx))
+-		choice.focus_mode=Control.FOCUS_ALL
++		choice.focus_mode=Control.FOCUS_ALL;choice.icon=Premium.icon("muscle" if idx==0 else "strength")
+ 	var list:=g.hud_scroll(shell);g.card_scroll=list.get_parent() as ScrollContainer
+ 	# On a narrow viewport the two cards wrap, while the close action stays put.
+ 	var columns:=g.hud_action_row(list);g.card_columns=columns
+@@ -110,30 +127,27 @@ static func build_character_menu(g: State, root: Control) -> void:
+ 		if g.character_stats.size()==2:
+ 			details.add_child(HSeparator.new())
+ 			g.character_section(details,"ХАРАКТЕРИСТИКИ")
+-		var line:=HBoxContainer.new()
+-		details.add_child(line)
++		var line:=profile_strip(details,"value" if g.character_stats.size()%2==0 else "alternate")
+ 		var title:=g.label(line,name_value,18)
+ 		title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+-		g.character_stats.append(g.character_number(line,154))
++		var value:=g.character_number(line,154);value.add_theme_color_override("font_color",State.ClubUI.TICKET);g.character_stats.append(value)
+ 	var divider:=HSeparator.new();divider.name="TableDivider";stats.add_child(divider)
+ 	var table:=VBoxContainer.new()
+ 	table.name="PerformanceTable";table.add_theme_constant_override("separation",5);stats.add_child(table)
+ 	g.character_section(table,"СИЛА И ВЫНОСЛИВОСТЬ")
+-	var head:=HBoxContainer.new()
+-	table.add_child(head)
++	var head:=profile_strip(table,"header")
+ 	var muscle:=g.label(head,"Группа",16)
+-	muscle.size_flags_horizontal=Control.SIZE_EXPAND_FILL
++	muscle.size_flags_horizontal=Control.SIZE_EXPAND_FILL;muscle.add_theme_color_override("font_color",State.ClubUI.MUTED)
+ 	for heading in ["Сила","Выносливость"]:
+ 		var title:=g.character_number(head,100 if heading=="Сила" else 190)
+ 		title.add_theme_font_size_override("font_size",16)
+-		title.text=heading
++		title.text=heading;title.add_theme_color_override("font_color",State.ClubUI.TICKET if heading=="Сила" else State.ClubUI.WATER)
+ 	for name_value in State.MUSCLES:
+-		var line:=HBoxContainer.new()
+-		table.add_child(line)
++		var line:=profile_strip(table,"value" if g.character_strength.size()%2==0 else "alternate")
+ 		var title:=g.label(line,name_value,18)
+ 		title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+-		g.character_strength.append(g.character_number(line,100))
+-		g.character_endurance.append(g.character_number(line,190))
++		var strength:=g.character_number(line,100);strength.add_theme_color_override("font_color",State.ClubUI.TICKET);g.character_strength.append(strength)
++		var endurance:=g.character_number(line,190);endurance.add_theme_color_override("font_color",State.ClubUI.WATER);g.character_endurance.append(endurance)
+ 	var growth_list:=g.panel(columns,Vector4.ZERO,Vector4.ZERO)
+ 	var growth_card:=growth_list.get_parent() as PanelContainer
+ 	growth_card.custom_minimum_size.x=638
+@@ -142,8 +156,7 @@ static func build_character_menu(g: State, root: Control) -> void:
+ 	growth_list.add_theme_constant_override("separation",5)
+ 	g.character_section(growth_list,"МЫШЕЧНОЕ РАЗВИТИЕ")
+ 	for muscle_name in State.Physique.REGION_NAMES:
+-		var line:=HBoxContainer.new()
+-		growth_list.add_child(line)
++		var line:=profile_strip(growth_list,"value" if g.character_bars.size()%2==0 else "alternate")
+ 		var name_label:=g.label(line,muscle_name,18)
+ 		name_label.custom_minimum_size.x=170
+ 		var bar:=ProgressBar.new()
+@@ -154,11 +167,11 @@ static func build_character_menu(g: State, root: Control) -> void:
+ 		bar.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ 		line.add_child(bar)
+ 		g.character_bars.append(bar)
+-		g.character_values.append(g.character_number(line,104))
++		var value:=g.character_number(line,104);value.add_theme_color_override("font_color",State.ClubUI.TICKET);g.character_values.append(value)
+ 	growth_list.add_child(HSeparator.new())
+ 	g.profile_sheets.assign([growth_card,stats_card])
+ 	var note:=g.label(growth_list,"100% означает предел развития группы мышц. Сила и выносливость учитываются отдельно.",16)
+-	note.add_theme_color_override("font_color",Color("#b0c5d2"))
++	note.add_theme_color_override("font_color",State.ClubUI.MUTED)
+ 	shade.resized.connect(g.fit_character_menu,CONNECT_DEFERRED)
+ 	State.UI.attach(shade,close)
+ 	shade.hide()
+@@ -212,11 +225,42 @@ static func fit_character_menu(g: State) -> void:
+ 	for cap in g.character_values:
+ 		cap.autowrap_mode=TextServer.AUTOWRAP_OFF
+ 		cap.custom_minimum_size.x=ceilf(cap.get_theme_font("font").get_string_size("100.0%",HORIZONTAL_ALIGNMENT_LEFT,-1,cap.get_theme_font_size("font_size")).x)+4.
+-	for i in g.card_buttons.get_child_count():g.card_buttons.get_child(i).custom_minimum_size.y=41*f
++	# Row surfaces use no vertical padding, preserving the previous first-view
++	# density and line height. Numeric columns do not reflow to fake values.
++	for n in g.card_shell.find_children("*","Control",true,false):
++		if n.has_meta("profile_symbol"):n.custom_minimum_size=Vector2.ONE*roundi(float(n.get_meta("profile_symbol"))*f*minf(1.12,pref))
++		if not n.has_meta("profile_strip"):continue
++		var kind:=str(n.get_meta("profile_strip"));var edge:=State.ClubUI.LINE if kind in ["section","header"] else Color(0,0,0,0)
++		var bg:=State.ClubUI.INK if kind=="section" else (State.ClubUI.BOARD.lightened(.025) if kind=="alternate" else State.ClubUI.PANEL)
++		var row_skin:=Premium.plate(bg,edge,f,0.,6.)
++		row_skin.content_margin_left=6.*f;row_skin.content_margin_right=6.*f
++		n.add_theme_stylebox_override("panel",row_skin)
++		(n.get_child(0) as HBoxContainer).add_theme_constant_override("separation",roundi(6*f))
++	for i in g.card_buttons.get_child_count():
++		var tab:Button=g.card_buttons.get_child(i);tab.custom_minimum_size.y=41*f;tab.add_theme_constant_override("icon_max_width",roundi(17*f));tab.add_theme_constant_override("h_separation",roundi(6*f))
++	for card:PanelContainer in g.profile_sheets:
++		card.add_theme_stylebox_override("panel",Premium.plate(State.ClubUI.PANEL,State.ClubUI.LINE,f,6.,10.))
++	for bar in g.character_bars:
++		bar.custom_minimum_size.y=10*f
++		bar.add_theme_stylebox_override("background",Premium.plate(State.ClubUI.INK,State.ClubUI.LINE,f,0.,4.))
++		bar.add_theme_stylebox_override("fill",Premium.plate(State.ClubUI.TICKET,State.ClubUI.TICKET,f,0.,4.))
+ 	g.card_columns.add_theme_constant_override("h_separation",roundi(10*f))
+-	g.card_shell.add_theme_stylebox_override("panel",State.ClubUI.plate(State.ClubUI.BOARD,State.ClubUI.LINE,roundi(9*f),true))
++	g.card_shell.add_theme_stylebox_override("panel",Premium.plate(State.ClubUI.BOARD,State.ClubUI.LINE,f,9.,12.,true))
++	var rule:=g.card_shell.find_child("ProfileRule",true,false) as ColorRect;rule.custom_minimum_size.y=2*f
+ 	var close:=g.character_summary.get_parent().get_child(-1) as Button
+-	close.custom_minimum_size=Vector2(145,40)*f
++	close.custom_minimum_size=Vector2(145,40)*f;close.add_theme_constant_override("icon_max_width",roundi(17*f));close.add_theme_constant_override("h_separation",roundi(6*f))
++	# Keep all eight rows above the first scroll boundary at 800/130. The
++	# narrower title is semantic, never a smaller font or truncated name.
++	var full_title:="Профиль спортсмена   /   "+g.nickname
++	g.character_summary.text=full_title;g.character_summary.accessibility_name=full_title
++	var title_font:=g.character_summary.get_theme_font("font");var title_points:=g.character_summary.get_theme_font_size("font_size")
++	var top:=g.character_summary.get_parent() as HBoxContainer
++	var icon:=top.get_child(0) as TextureRect
++	var close_width:=close.get_combined_minimum_size().x
++	var free_width:=w-18.*f-icon.custom_minimum_size.x-close_width-2.*top.get_theme_constant("separation")
++	if title_font.get_string_size(full_title,HORIZONTAL_ALIGNMENT_LEFT,-1,title_points).x>free_width:
++		g.character_summary.text="Профиль  /  "+g.nickname
++	icon.visible=title_font.get_string_size(g.character_summary.text,HORIZONTAL_ALIGNMENT_LEFT,-1,title_points).x<=free_width
+ 
+ static func open_character_menu(g: State) -> void:
+ 	if g.mounted or g.death_time>0.0 or g.modal_ui_open():
