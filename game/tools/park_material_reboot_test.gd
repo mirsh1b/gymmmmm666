@@ -25,7 +25,16 @@ func go()->void:
 		elif m.shader==p.Scenery and m.get_shader_parameter("kind")==7:
 			for n in ["road_color","road_surface"]:ck(m.get_shader_parameter(n).get_image().has_mipmaps(),"Real street material")
 			material_count+=1
-	ck(material_count==2 and crowns>=900,"Actual yard uses all park and street categories")
+	var preserved_fruit:=0;var preserved_blooms:=0
+	for batch in p.render_batches:
+		if str(batch.name).begins_with("Park_garden_ovoid_"):
+			ck(batch.multimesh.mesh is SphereMesh,"Fruit/blooms retain a solid rounded mesh")
+			ck(batch.multimesh.mesh.material.shader==p.Scenery,"Fruit/blooms retain their own visible tint")
+			if str(batch.name).begins_with("Park_garden_ovoid_0_"):preserved_fruit+=batch.multimesh.instance_count
+			else:preserved_blooms+=batch.multimesh.instance_count
+	ck(preserved_fruit==18 and preserved_blooms>0,"All grocery fruit and existing park blooms kept intact")
+	ck(material_count==2 and crowns+preserved_fruit+preserved_blooms==961,"Only actual crown silhouettes acquire sprays")
+	print("ART_PARK_PRIMARY fruit_preserved=",preserved_fruit," bloom_heads_preserved=",preserved_blooms," foliage=",crowns)
 	for m in w.surfaces:
 		for n in ["grass_color","grass_surface","walk_color","walk_surface"]:ck(m.get_shader_parameter(n).get_image().has_mipmaps(),"Solid photoscan/normal/roughness bindings")
 	w.set_time_mode(2)
