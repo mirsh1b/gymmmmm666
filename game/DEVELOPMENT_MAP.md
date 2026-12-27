@@ -86,3 +86,5 @@
 Уличный резиновый корт: `environment/court_epdm.gdshaderinc`, `assets/court_rubber/SOURCES.md`, `tools/court_epdm_test.gd`; фактура 2 × 2 м и физические швы, High/Ultra.
 
 Физические весы убраны: прежние показатели состава тела и текущих индексов находятся в «Tab → Сила и нагрузка». Упражнения на полу сохраняют обычную F-проверку свободного места. `tools/retired_floor_scale_test.gd`, `tools/tab_dashboard_accept.gd`, `tools/height_purchase_scene_test.gd`.
+
+* High/Ultra clear daylight: true CC0 HDR sky hemisphere (`world/daylight_sky.gd`, `assets/sky/SOURCES.md`, `yard_sky.gdshader`) follows the original directional sun. Weather/night/low presets continue with the procedural sky. Regression: `tools/daylight_sky_test.gd`.

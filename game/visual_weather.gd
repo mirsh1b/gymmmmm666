@@ -2,6 +2,7 @@ extends "res://weather/precipitation.gd"
 const LightingCycle = preload("res://world/lighting_cycle.gd")
 const Surface = preload("res://weather_surface.gdshader")
 const PC=preload("res://pc_desktop.gd")
+const DayCapture=preload("res://world/daylight_sky.gd")
 const SkyShader = preload("res://yard_sky.gdshader")
 const Climate = preload("res://weather/climate.gd")
 const WEATHER_NAMES = Climate.NAMES
@@ -75,6 +76,7 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	sky_parameters.clear()
 	sky_material = ShaderMaterial.new()
 	sky_material.shader = SkyShader
+	DayCapture.calibrate(sky_material)
 	bounce = DirectionalLight3D.new()
 	bounce.name = "CoolSkyFill"
 	bounce.rotation_degrees = Vector3(-28,142,0)
@@ -412,6 +414,9 @@ func apply_lighting() -> void:
 	cloud_color=Color("#35435b").lerp(cloud_color,daylight).lerp(Color("#dc9c80"),twilight*0.50)
 	sun.rotation_degrees=Vector3(-float(elevation.altitude),float(elevation.heading),0.)
 	set_sky_parameter("night",1.0-daylight)
+	var field_amount:=DayCapture.weight(mode,quality,native_advanced,float(elevation.altitude),daylight)
+	DayCapture.manage_texture(sky_material,field_amount,native_advanced and quality>=2)
+	set_sky_parameter("field_mix",field_amount)
 	refresh_lamps()
 	set_sky_parameter("top_color",sky_top)
 	set_sky_parameter("horizon_color",horizon)
