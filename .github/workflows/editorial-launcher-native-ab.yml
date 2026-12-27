@@ -1,0 +1,92 @@
+name: Editorial launcher original Windows A-B
+on:
+  push:
+    branches: [review/dvor-editorial-launcher-dec27]
+    paths:
+      - '.github/workflows/editorial-launcher-native-ab.yml'
+      - 'reviews/editorial-launcher-dec27/**'
+permissions:
+  contents: read
+jobs:
+  original-launcher-raster:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: project
+          ref: 76c1d82cba04f5858b8eb4b38e89a87fc36240f3
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Verify source, package actual launcher, capture real Windows widgets
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path project).Path
+          $proof=(Resolve-Path evidence/reviews/editorial-launcher-dec27).Path
+          $out="$env:RUNNER_TEMP/editorial-launcher-frames"
+          New-Item -Type Directory -Force $out | Out-Null
+          if((git -C $app rev-parse HEAD) -ne '76c1d82cba04f5858b8eb4b38e89a87fc36240f3'){throw 'Exact production base mismatch'}
+          if((Get-FileHash "$proof/editorial-launcher-native.py").Hash -ne 'C28ACA7D266B8A1D0501B9E47471393E128806ADE3E95B5308B563E32075F966'){throw 'Exact witness mismatch'}
+          $hashes=@{
+            "launcher.py"="EF0126093260F20B2FEF75D5FB378AE1B264DA156D17F1D9BCA071E90624270E";
+            "launcher_view.py"="75AD49800DD33468CAF791AE47140586210547BD31CB9C709BB3E076F10353D6";
+            "test_launcher.py"="93C2781B19B8476A17B6CFB066702501D345A52C7CBBF4985005562691535B6C"
+          }
+          if($env:SIDE -eq 'after'){
+            $hashes=@{
+              "launcher.py"="E0D40BED82CA0D685147F81284D9AE4A56792CDCA1855D8FA8B5BF4B9C297202";
+              "launcher_view.py"="B7EFCE80B7F4084C5769FBD2FCFC5B3B8E6E3235EB7271F299B24576D91BC027";
+              "launcher_hero_art.py"="9640795C4CFFB0AD060B40E40DB3A3260B9C70777443D091BC517EF898F87DAF";
+              "test_launcher.py"="74E532E60F19789DC5A0910B666E97E80F83AB1EF7FE85252F4296771BD7B7C3"
+            }
+            foreach($name in $hashes.Keys){
+              if((Get-FileHash "$proof/candidate/$name").Hash -ne $hashes[$name]){throw "Invalid candidate file $name"}
+              Copy-Item "$proof/candidate/$name" "$app/game/tools/$name"
+            }
+          }
+          foreach($name in $hashes.Keys){if((Get-FileHash "$app/game/tools/$name").Hash -ne $hashes[$name]){throw "Exact production file mismatch $name"}}
+          python -m pip install pillow certifi "pyinstaller>=6.10,<7"
+          if($LASTEXITCODE){throw 'Unable to install bounded native proof tools'}
+          Push-Location "$app/game"
+          python -m unittest discover -s tools -p test_launcher.py *> "$out/unit-launcher.log"
+          if($LASTEXITCODE){throw 'Launcher unit test failed'}
+          python -m unittest discover -s tools -p test_windows_updater.py *> "$out/unit-updater.log"
+          if($LASTEXITCODE){throw 'Updater unit test failed'}
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/editorial-launcher-spec" | Out-Null
+          pyinstaller --noconfirm --clean --onefile --noconsole --collect-data certifi --name DvorLauncher --distpath "$env:RUNNER_TEMP/editorial-launcher-bundle" --workpath "$env:RUNNER_TEMP/editorial-launcher-build" --specpath "$env:RUNNER_TEMP/editorial-launcher-spec" tools/launcher.py *> "$out/pyinstaller.log"
+          if($LASTEXITCODE){throw 'The actual onefile launcher package failed'}
+          Pop-Location
+          $exe="$env:RUNNER_TEMP/editorial-launcher-bundle/DvorLauncher.exe"
+          if(!(Test-Path $exe)){throw 'Bundled executable absent'}
+          $bundle=@{size=(Get-Item $exe).Length;sha256=(Get-FileHash $exe).Hash;side=$env:SIDE}
+          $bundle | ConvertTo-Json | Set-Content "$out/package-receipt.json"
+          Write-Host ("VERIFIED ACTUAL BUNDLE " + ($bundle | ConvertTo-Json -Compress))
+          gh api repos/mirsh1b/gymmmmm666/releases/tags/dvor-win-647-4f1435f00326282256a5a3a95b17861e211e5340 > "$env:RUNNER_TEMP/reference.json"
+          if($LASTEXITCODE){throw 'Verified release manifest unavailable'}
+          python "$proof/editorial-launcher-native.py" --tools "$app/game/tools" --release-json "$env:RUNNER_TEMP/reference.json" --output "$out" *> "$out/native.log"
+          $nativeExit=$LASTEXITCODE; Get-Content "$out/native.log" -Tail 30; Write-Host ("Actual native exit " + $nativeExit)
+          if($nativeExit){throw 'Actual Windows native witness failed'}
+          $env:RECEIPT_OUT=$out
+          python -c "import os,pathlib,hashlib,json; from PIL import Image; p=pathlib.Path(os.environ['RECEIPT_OUT']); names=['launcher','compact','settings','diagnostics','repair']; r=[dict(page=n, width=Image.open(p/(n+'.png')).width, height=Image.open(p/(n+'.png')).height, sha256=hashlib.sha256((p/(n+'.png')).read_bytes()).hexdigest()) for n in names]; assert all(x['width']>0 and x['height']>0 for x in r); (p/'raster-receipt.json').write_text(json.dumps(r,indent=2)); print('VERIFIED NATIVE ORIGINALS '+json.dumps(r))"
+          if($LASTEXITCODE){throw 'Native original raster validation failed'}
+      - name: Preserve original native launcher PNGs and package verification
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editorial-launcher-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/editorial-launcher-frames/
+          retention-days: 7
