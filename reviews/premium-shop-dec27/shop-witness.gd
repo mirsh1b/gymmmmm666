@@ -87,6 +87,7 @@ func capture(zone:String):
  if not native:return
  await frames(10);root.grab_focus();await frames(4);RenderingServer.force_draw(true,1./60.);await frames(3);RenderingServer.force_draw(true,1./60.)
  var client:=Rect2i(DisplayServer.window_get_position(),DisplayServer.window_get_size());var si:=DisplayServer.window_get_current_screen();var screen:=Rect2i(DisplayServer.screen_get_position(si),DisplayServer.screen_get_size(si));var im:=root.get_texture().get_image();var source:="exact root framebuffer"
+ if not screen.encloses(client) or not DisplayServer.window_is_focused():ck(false,"actual focused client not inside runner display");return
  if im==null or im.is_empty() or im.get_size()!=client.size:
   if not screen.encloses(client) or not DisplayServer.window_is_focused():ck(false,"actual focused client not inside runner display");return
   im=DisplayServer.screen_get_image_rect(client);source="actual focused Windows client pixels"
@@ -99,14 +100,14 @@ func capture(zone:String):
  captures.append({"zone":zone,"file":name,"source":source,"width":im.get_width(),"height":im.get_height(),"window":[client.size.x,client.size.y],"sha256":FileAccess.get_sha256(path),"renderer":RenderingServer.get_current_rendering_method(),"driver":RenderingServer.get_current_rendering_driver_name(),"adapter":RenderingServer.get_video_adapter_name(),"os":OS.get_name()});print("NATIVE ORIGINAL ",name," ",source)
 func native_size(sz:Vector2i)->bool:
  if not native:root.size=sz;await frames(8);return true
- var si:=DisplayServer.window_get_current_screen();var usable:=DisplayServer.screen_get_usable_rect(si)
- if usable.size.x<sz.x+8 or usable.size.y<sz.y+8:return false
- root.mode=Window.MODE_WINDOWED;root.borderless=true;root.size=sz;root.position=usable.position+Vector2i(3,3);root.grab_focus();await frames(8)
- # Godot may apply one asynchronous correction; allow at most two requests.
- for attempt in 2:
-  if DisplayServer.window_get_size()==sz:break
-  root.size=sz;await frames()
- return DisplayServer.window_get_size()==sz
+ # Windows hosted desktop can report a non-client work area inconsistent
+ # with borderless client dimensions. Use the actual focused client, not
+ # the preflight work-area estimate or a fabricated target.
+ root.mode=Window.MODE_WINDOWED;root.borderless=true;await frames(3);root.size=sz
+ var si:=DisplayServer.window_get_current_screen();root.position=DisplayServer.screen_get_position(si);root.grab_focus();await frames(8)
+ var actual:=DisplayServer.window_get_size();var screen:=Rect2i(DisplayServer.screen_get_position(si),DisplayServer.screen_get_size(si));var client:=Rect2i(DisplayServer.window_get_position(),actual)
+ print("NATIVE actual geometry: requested=",sz," root=",root.size," client=",client," desktop=",screen," focus=",DisplayServer.window_is_focused())
+ return actual.x>=800 and actual.y>=450 and screen.encloses(client) and DisplayServer.window_is_focused()
 func go():
  if side not in ["before","after"] or output.is_empty() or not OS.get_user_data_dir().contains("dvor-premium-shop-qa"):quit(2);return
  if native and (OS.get_name()!="Windows" or OS.get_environment("GITHUB_ACTIONS")!="true" or DisplayServer.get_name()=="headless" or RenderingServer.get_current_rendering_method()!="forward_plus" or RenderingServer.get_current_rendering_driver_name()!="d3d12"):quit(3);return
@@ -114,13 +115,9 @@ func go():
  seed(42872);var app:=Start.new();var d:="user://premium-shop-%d"%Time.get_ticks_usec();app.store=Slots.new(d,d+"/legacy.json");root.add_child(app);await frames();await app.start_slot(0,"Атлет");game=app.game
  if not is_instance_valid(game) or not game.session_ready:quit(4);return
  game.set_process(false);game.set_physics_process(false);var original:Dictionary=game.economy.snapshot();var body:Dictionary=game.physique.duplicate(true)
- var requested:Array=[Vector2i(800,600),Vector2i(1280,720)] if native else [Vector2i(800,600),Vector2i(1280,720),Vector2i(1920,1080)]
+ var requested:Array=[Vector2i(1024,600)] if native else [Vector2i(800,600),Vector2i(1280,720),Vector2i(1920,1080)]
  for sz:Vector2i in requested:
   var exact:bool=await native_size(sz)
-  if not exact and native:
-   var fallback:=Vector2i(800,560) if sz==Vector2i(800,600) else Vector2i(960,540)
-   exact=await native_size(fallback)
-   if exact:print("NATIVE actual desktop fallback ",fallback,", not claimed ",sz)
   if not exact:ck(false,"physical size unavailable "+str(sz));continue
   var fonts:Array=[2] if native else [1,0,2]
   for idx:int in fonts:

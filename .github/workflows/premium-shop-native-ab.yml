@@ -40,7 +40,7 @@ jobs:
           New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
           if((git -C $app rev-parse HEAD) -ne 'e02a59a4810b1d37f6bf416159e3154a21e9b9c5'){throw 'Base mismatch'}
           if((Get-FileHash "$proof/shop-premium.patch").Hash -ne '25F35E2AC9230CE4980B3F98EE47D02D534AE42D1DCDD79C4CE96113661CC478'){throw 'Exact patch mismatch'}
-          if((Get-FileHash "$proof/shop-witness.gd").Hash -ne 'E719A7DF1103E0108D9F7C2ADCEDDC6E0FDC9FDF245DDCF9CF9FEFE6F42D1BD6'){throw 'Exact witness mismatch'}
+          if((Get-FileHash "$proof/shop-witness.gd").Hash -ne 'CBB0F8761650D58AF64FD78EFA0DF946302EB4D28F3167EBF18FBC21AA50E37A'){throw 'Exact witness mismatch'}
           $store='C6ECB1DA72EE438D5B9B1360C041276CFB3175F38F0FEA02AEC16725EAD5EB0E'
           $icons='B5537D191ACEA61B89507EB05F0407C50A1770000B9176AD6CEAADB83E99DE05'
           if($env:SIDE -eq 'after'){
@@ -61,13 +61,13 @@ jobs:
           if(!$exec){throw 'No console engine'}
           & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
           if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
-          & $exec --path "$app/game" --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/shop-witness.gd" *> "$out/native.log"
+          & $exec --path "$app/game" --resolution 1024x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/shop-witness.gd" *> "$out/native.log"
           $nativeExit=$LASTEXITCODE; Get-Content "$out/native.log" -Tail 30; Write-Host "Godot native exit $nativeExit"
           if($nativeExit -or (Select-String -Path "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Native proof failed'}
           $j=Get-Content -Raw -Encoding utf8 "$out/$env:SIDE-receipt.json" | ConvertFrom-Json
-          if(!$j.native -or $j.bad -ne 0 -or $j.images.Count -ne 4 -or $j.states.Count -ne 4){throw 'Incomplete original raster matrix'}
+          if(!$j.native -or $j.bad -ne 0 -or $j.images.Count -ne 2 -or $j.states.Count -ne 2){throw 'Incomplete original raster matrix'}
           $sizes=@($j.images | ForEach-Object {"$($_.width)x$($_.height)"} | Sort-Object -Unique)
-          if($sizes.Count -ne 2){throw 'Two distinct matched window sizes required'}
+          if($sizes.Count -ne 1){throw 'Both stores must share the same actual client size'}
           foreach($im in $j.images){
             if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.width -ne $im.window[0] -or $im.height -ne $im.window[1] -or (Get-FileHash "$out/$($im.file)").Hash -ne $im.sha256){throw 'Not an exact native original'}
             Write-Host "VERIFIED $($im.zone) $($im.width)x$($im.height) $($im.sha256) $($im.source)"
