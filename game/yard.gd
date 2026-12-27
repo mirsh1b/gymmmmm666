@@ -252,7 +252,7 @@ func build_bench(bench: Vector3, row: int) -> void:
 	bar_rack.add_child(rod)
 	var stack_nodes: Array = []
 	for side in range(2):
-		for n in range(PlateLoad.MAX_PAIRS):
+		for n in range(PlateLoad.INITIAL_PAIRS):
 			var plate := MeshInstance3D.new()
 			var cylinder := CylinderMesh.new()
 			cylinder.radial_segments=32

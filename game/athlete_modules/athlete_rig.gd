@@ -119,6 +119,8 @@ var return_grip: int = 0
 const PlateLoad = preload("res://plate_load.gd")
 var bench_stack: Array = []
 var bench_stack_explicit := false
+var squat_stack: Array = []
+var squat_stack_explicit:=false
 var plate_signature := -1.0
 var plate_exercise := -1
 var hanging_signature := -1.0
@@ -204,7 +206,7 @@ func _ready() -> void:
 	var rod := cylinder(bar, 0.014, PlateLoad.BAR_LENGTH, Color("#bfc8cc"))
 	rod.rotation_degrees.z = 90
 	for sign_value in [-1, 1]:
-		for i in range(PlateLoad.MAX_PAIRS):
+		for i in range(PlateLoad.INITIAL_PAIRS):
 			var plate := cylinder(bar, 0.20, 0.065, Color("#30383d"))
 			plate.rotation_degrees.z = 90
 			plate.position.x = sign_value * (0.75 + i * 0.066)
@@ -429,7 +431,7 @@ func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: boo
 			plate_signature = mass
 			plate_exercise=ex
 			if ex==Balance.SQUAT:
-				PlateLoad.layout(plates,PlateLoad.for_weight(mass))
+				PlateLoad.layout(plates,squat_stack if squat_stack_explicit and PlateLoad.matches(squat_stack,mass) else PlateLoad.for_weight(mass))
 			else:
 				layout_plates(mass)
 		weight_label.position = hand + Vector3(0, 0.26, 0)
@@ -475,6 +477,12 @@ func set_bench_stack(stack: Variant,weight: float) -> void:
 		bench_stack_explicit=explicit
 		bench_stack=next
 		plate_signature=-1.0
+
+func set_squat_stack(stack:Variant,weight:float)->void:
+	var explicit:=PlateLoad.matches(stack,weight)
+	var next:Array=stack.duplicate() if explicit else []
+	if squat_stack_explicit!=explicit or squat_stack!=next:
+		squat_stack_explicit=explicit;squat_stack=next;plate_signature=-1.0
 
 func layout_plates(total: float) -> void:
 	var stack := bench_stack if bench_stack_explicit and PlateLoad.matches(bench_stack,total) else PlateLoad.for_weight(total)

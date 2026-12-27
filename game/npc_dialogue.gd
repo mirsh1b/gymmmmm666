@@ -1,4 +1,5 @@
 extends Control
+const Plates=preload("res://plate_load.gd")
 ## Private, transient match card. Selecting a discipline never starts a set.
 const UI=preload("res://ui_motion.gd")
 const Club=preload("res://club_ui.gd")
@@ -88,7 +89,7 @@ func _ready() -> void:
 	weight_row=HBoxContainer.new();entry_col.add_child(weight_row)
 	var weight_title:=caption(weight_row,"Общий вес штанги, кг",17,Club.PAPER)
 	weight_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	bench_input=SpinBox.new();bench_input.min_value=20;bench_input.max_value=300;bench_input.step=2.5;bench_input.value=50
+	bench_input=SpinBox.new();bench_input.min_value=20;bench_input.max_value=Plates.MAX_TOTAL;bench_input.step=2.5;bench_input.value=50
 	bench_input.custom_minimum_size.x=125;weight_row.add_child(bench_input)
 	bench_input.value_changed.connect(func(_value:float): refresh_rules())
 	rules=caption(entry_col,"",17,Club.PAPER)
@@ -186,6 +187,8 @@ func submit(shared:bool=false) -> void:
 	if not source.is_valid() or (source.call() as Dictionary).is_empty():close_dialogue();return
 	if selected_ex==6 and bench_input.get_line_edit().has_focus():bench_input.apply()
 	var weight:=bench_input.value if selected_ex==6 else 0.0
+	if selected_ex==6 and not Plates.representable(weight):
+		show_error("Такой вес не помещается на гриф. Выбери соседнее достижимое значение.");return
 	submitting=true;present()
 	if shared:shared_requested.emit(target_id,selected_ex,weight)
 	else:duel_requested.emit(target_id,selected_ex,weight)

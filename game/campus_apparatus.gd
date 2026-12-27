@@ -2,6 +2,7 @@ extends RefCounted
 # Map-side fixtures only. Dynamic grips/weights on an occupied apparatus are drawn by its athlete.
 const Art=preload("res://stock_iron_mesh.gd")
 const Plates=preload("res://plate_load.gd")
+const FreeWeights=preload("res://free_weights.gd")
 const Layout=preload("res://station_layout.gd")
 const STEEL=Color("#415153")
 const PAD=Color("#395453")
@@ -35,7 +36,7 @@ func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
 			y.box_at(p+Vector3(x,.41,-.54),Vector3(.066,.70,.068),STEEL)
 			y.box_at(p+Vector3(x,.729,-.54),Vector3(.09,.06,.17),TRIM)
 		rod(idle,Vector3(-1.21,.76,-.54),Vector3(1.21,.76,-.54),.016,chrome,24)
-		for i in range(2*Plates.MAX_PAIRS):
+		for i in range(2*FreeWeights.SCOTT_PAIRS):
 			var disc:=MeshInstance3D.new();var mesh:=CylinderMesh.new()
 			mesh.radial_segments=32;disc.mesh=mesh;disc.rotation.z=PI*.5;disc.material_override=black.duplicate()
 			idle.add_child(disc);disc.position=Vector3(0,.76,-.54);scott_discs.append(disc)

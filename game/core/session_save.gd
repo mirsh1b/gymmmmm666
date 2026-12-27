@@ -60,7 +60,7 @@ static func save_game(g: State) -> bool:
 		clean_name="Игрок %02d" % (g.slot_index+1)
 	g.nickname=clean_name
 	g.physique=State.Physique.clean(g.physique,g.growth)
-	var snapshot := {"meet_career_key":g.meet_career_key,"sport_meet":g.sport_meet.meet.snapshot(),"nutrition":g.nutrition.status(),"yard_population":g.saved_population,"nickname":g.nickname,"physique":g.physique,"height_cm":g.height_cm,"strength": g.strength, "endurance": g.endurance, "fatigue": g.fatigue, "records": g.records, "record_details": g.record_details, "progress_history": g.progress_history, "record_history": g.record_history, "mastered": g.mastered, "mastery": g.mastery, "mastery_work_seconds": g.mastery_work_seconds, "training": g.total_training, "growth": g.growth, "bench_weight": g.bench_weight, "squat_weight": g.squat_weight, "bench_plates": g.bench_stack,"scott_stack":g.scott_stack,"dumbbells":g.bell_loads,"ring_weight":g.ring_weight, "version": 11, "hairstyle": g.hairstyle, "outfit": g.outfit, "walk_style":g.walk_style_id,"run_style":g.run_style_id, "recent_dose": g.recent_dose, "recent_grip": g.recent_grip, "recent_power": g.recent_power, "deaths": g.deaths, "grip_strength": g.grip_strength, "grip_endurance": g.grip_endurance, "grip_fatigue": g.grip_fatigue, "explosive_power": g.explosive_power, "power_fatigue": g.power_fatigue, "economy":g.economy.snapshot()}
+	var snapshot := {"meet_career_key":g.meet_career_key,"sport_meet":g.sport_meet.meet.snapshot(),"nutrition":g.nutrition.status(),"yard_population":g.saved_population,"nickname":g.nickname,"physique":g.physique,"height_cm":g.height_cm,"strength": g.strength, "endurance": g.endurance, "fatigue": g.fatigue, "records": g.records, "record_details": g.record_details, "progress_history": g.progress_history, "record_history": g.record_history, "mastered": g.mastered, "mastery": g.mastery, "mastery_work_seconds": g.mastery_work_seconds, "training": g.total_training, "growth": g.growth, "bench_weight": g.bench_weight, "squat_weight": g.squat_weight, "squat_plates":g.squat_stack, "bench_plates": g.bench_stack,"scott_stack":g.scott_stack,"dumbbells":g.bell_loads,"ring_weight":g.ring_weight, "version": 11, "hairstyle": g.hairstyle, "outfit": g.outfit, "walk_style":g.walk_style_id,"run_style":g.run_style_id, "recent_dose": g.recent_dose, "recent_grip": g.recent_grip, "recent_power": g.recent_power, "deaths": g.deaths, "grip_strength": g.grip_strength, "grip_endurance": g.grip_endurance, "grip_fatigue": g.grip_fatigue, "explosive_power": g.explosive_power, "power_fatigue": g.power_fatigue, "economy":g.economy.snapshot()}
 	if not is_instance_valid(g.online_connection) and is_instance_valid(g.yard):
 		snapshot["yard_climate"]=g.yard.weather.climate.snapshot()
 	var err := g.save_store.write_slot(g.slot_index, snapshot)
@@ -121,6 +121,8 @@ static func load_game(g: State) -> void:
 		g.recent_power = clampf(float(data.get("recent_power", 0.0)), 0.0, 48.0)
 		g.bench_weight = clampf(float(data.get("bench_weight", 50.0)), 20.0, State.Balance.max_weight(6))
 		g.squat_weight=clampf(float(data.get("squat_weight",20.0)),20.0,State.Balance.max_weight(State.Balance.SQUAT))
+		g.squat_stack=State.PlateLoad.restore(data.get("squat_plates",null),g.squat_weight)
+		g.squat_weight=State.PlateLoad.total(g.squat_stack)
 		g.scott_stack=State.FreeWeights.clean_stack(data.get("scott_stack",[]))
 		g.bell_loads=State.FreeWeights.clean_bells(data.get("dumbbells",[]))
 		var rw:Variant=data.get("ring_weight",2.5)

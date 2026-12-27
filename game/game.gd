@@ -49,6 +49,7 @@ func _ready() -> void:
 	athlete.set_walk_style(walk_style_id)
 	athlete.set_run_style(run_style_id)
 	athlete.set_bench_stack(bench_stack,bench_weight)
+	athlete.set_squat_stack(squat_stack,squat_weight)
 	courtyard_audio = YardAudio.new()
 	courtyard_audio.nature = yard.wildlife
 	add_child(courtyard_audio)
@@ -202,6 +203,8 @@ func _process(delta: float) -> void:
 			remote_players[id].actor.call("set_scott_stack",FreeWeights.clean_stack(online_connection.player_plates.get(id,[])))
 		elif int(online_connection.players[id][5])==6:
 			remote_players[id].actor.set_bench_stack(online_connection.player_plates.get(id,null),float(online_connection.players[id][9]))
+		elif int(online_connection.players[id][5])==Balance.SQUAT:
+			remote_players[id].actor.set_squat_stack(online_connection.player_plates.get(id,null),float(online_connection.players[id][9]))
 	var p: Vector3 = athlete.position
 	var airborne := -1.0
 	if exercise in [7,8] and trick_phase == 1 and mounted:
@@ -212,7 +215,7 @@ func _process(delta: float) -> void:
 		clampf(height, 0.0, Burst.NETWORK_MAX_HEIGHT if mounted and Burst.allowed(exercise) else 1.0), clampf(sway, 0.0, 1.0), clampf(form, 0.0, 1.0),
 		mass, grip, int(bench_failed), smoothstep(0.0,1.0,mount_blend), growth,
 		hairstyle, airborne, walking, reps, hold_time
-	], "plates": (scott_stack if exercise==23 else bench_stack) if mounted and exercise in [6,23] else []})
+	], "plates": (scott_stack if exercise==23 else (squat_stack if exercise==Balance.SQUAT else bench_stack)) if mounted and exercise in [6,22,23] else []})
 
 
 func _physics_process(delta: float) -> void:

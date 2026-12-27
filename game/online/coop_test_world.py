@@ -341,6 +341,38 @@ class CoopWorldCases:
         await host.close()
         await guest.close()
 
+    async def test_physical_full_bar_stacks(self):
+        from coop_test_support import sample
+        from host_protocol import valid_bar_weight
+        host, _ = await self.join("host")
+        guest, _ = await self.join("guest")
+        thin=[1.25]*26
+        heavy=[50]*5+[2.5]
+        state=[-3.7,0,-12.4,0,1,6,.4,.1,1,85,0,0,1,[0]*6,2,-1,0,3,0]
+        await host.send_json({"type":"state","state":state,"station":8,"plates":thin})
+        packet=await until(guest,"state")
+        self.assertEqual(packet["plates"],thin)
+        self.assertEqual(packet["racks"][2],thin)
+        await asyncio.sleep(.06)
+        state[0],state[2],state[5],state[9]=9.4,-11,22,525
+        await host.send_json({"type":"state","state":state,"station":10,"plates":heavy})
+        packet=await until(guest,"state")
+        self.assertEqual(packet["state"][9],525)
+        self.assertEqual(packet["plates"],heavy)
+        self.assertEqual(packet["station"],10)
+        await host.send_json({"type":"save","slot":0,"data":{**sample(44),"bench_weight":85,"bench_plates":thin,"squat_weight":525,"squat_plates":heavy},"op":1})
+        await until(host,"saved")
+        stored=self.world.profiles("host")[0]
+        self.assertEqual(stored["bench_plates"],thin)
+        self.assertEqual(stored["squat_plates"],heavy)
+        self.assertEqual(stored["squat_weight"],525)
+        self.assertFalse(valid_bar_weight(497.5))
+        self.world.save_npcs()
+        restored=World(self.world.data,self.world.builds)
+        self.assertEqual(restored.rack_stacks[2],thin)
+        await host.close()
+        await guest.close()
+
     async def test_squat_station_exclusivity(self):
         from host import station_for
         for sid, z in enumerate((-7.5,-11,-14.5),start=9):

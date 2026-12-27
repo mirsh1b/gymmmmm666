@@ -1,5 +1,6 @@
 extends RefCounted
 const Crowd = preload("res://npc_crowd.gd")
+const Plates=preload("res://plate_load.gd")
 
 static func handle_duel_action(crowd: Crowd, data: Dictionary,humans: Array) -> void:
 	var role: String=str(data.get("role",""))
@@ -177,8 +178,8 @@ static func start_world_duel(crowd: Crowd, i: int,ex: int,kg: float,humans: Arra
 		return "Сначала закончи текущее соревнование."
 	if i<0 or i>=crowd.agents.size() or bool(crowd.agents[i].get("population_absent",false)) or ex not in [0,4,6]:
 		return "Недоступное соревнование."
-	if ex==6 and (kg<20.0 or kg>300.0 or not is_equal_approx(kg/2.5,roundf(kg/2.5))):
-		return "Выбери общий вес от 20 до 300 кг."
+	if ex==6 and not Plates.representable(kg):
+		return "Выбери вес, который помещается на гриф: 20–%s кг."%str(Plates.MAX_TOTAL)
 	if ex!=6 and kg!=0.0:
 		return "В этом соревновании используется собственный вес."
 	var a: Dictionary=crowd.agents[i]

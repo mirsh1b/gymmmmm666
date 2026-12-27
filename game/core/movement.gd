@@ -155,6 +155,10 @@ static func mount_here(g: State) -> void:
 		g.bench_stack=State.PlateLoad.restore(g.bench_stack,g.bench_weight)
 		g.mass=State.PlateLoad.total(g.bench_stack)
 		g.athlete.set_bench_stack(g.bench_stack,g.mass)
+	elif g.exercise==State.Balance.SQUAT:
+		g.squat_stack=State.PlateLoad.restore(g.squat_stack,g.squat_weight)
+		g.mass=State.PlateLoad.total(g.squat_stack)
+		g.athlete.set_squat_stack(g.squat_stack,g.mass)
 	g.update_racks()
 	g.message = "Пробел — начать подход; затем отпусти для приседания." if g.exercise==State.Balance.SQUAT else "Занимаешь исходное положение."
 

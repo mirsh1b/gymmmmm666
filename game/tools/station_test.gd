@@ -81,7 +81,7 @@ func _run() -> void:
 	g.credit_hold()
 	g.credit_hold()
 	check(is_equal_approx(float(g.mastery[3]),Balance.mastery_gain(3,2.0)), "Continuous hold credits mastery once per two seconds")
-	check(Balance.max_weight(0) == 80.0 and Balance.max_weight(1) == 50.0 and Balance.max_weight(6) == 300.0, "Extended weight limits")
+	check(Balance.max_weight(0) == 80.0 and Balance.max_weight(1) == 50.0 and Balance.max_weight(6) == PlateLoad.MAX_TOTAL, "Extended weight limits")
 	var actor = g.athlete
 	actor.show_weights(0, 80.0, Vector3(0,1.3,0), Vector3.ZERO, false)
 	var hanging_count := 0
@@ -101,14 +101,14 @@ func _run() -> void:
 		if plate.visible:
 			bench_count += 1
 			var mesh:Mesh=plate.mesh
-			check(absf(plate.position.x) + mesh.get_aabb().size.y * 0.5 <= 1.21, "Plate fits the bar sleeve")
+			check(absf(plate.position.x) + mesh.get_aabb().size.y * 0.5 <=1.180001, "Plate fits sleeve with retaining collar reserve")
 	check(bench_count <= 10, "300 kg bench uses at most ten physical plates")
 	for step in range(113):
 		var kg := 20.0+2.5*float(step)
 		var stack := PlateLoad.for_weight(kg)
 		check(PlateLoad.matches(stack,kg),"Every legacy bench weight is representable")
-	check(not PlateLoad.can_add([1.25,1.25,1.25,1.25,1.25],1.25),"Ten plate limit")
-	check(not PlateLoad.can_add([50.0,50.0,40.0],1.25),"300 kg limit")
+	check(PlateLoad.can_add([1.25,1.25,1.25,1.25,1.25],1.25),"Sixth thin pair fits exposed sleeve")
+	check(PlateLoad.can_add([50.0,50.0,40.0],1.25),"More than 300 kg fits if sleeve has space")
 	actor.set_bench_stack([10.0,5.0],50.0)
 	actor.show_weights(6,50.0,Vector3.ZERO,Vector3.ZERO,false)
 	check(actor.plates[0].visible and actor.plates[1].visible and not actor.plates[2].visible,"Manual stack stays intact")

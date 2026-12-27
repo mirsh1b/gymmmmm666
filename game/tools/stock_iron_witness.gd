@@ -81,7 +81,7 @@ func run()->void:
 	yard.weather.set_time_mode(2);yard.weather.set_weather(0);yard.sync_time_visuals()
 	actor=Athlete.new();root.add_child(actor)
 	yard.camera.fov=52.
-	ck(Weights.DB_LOADS.size()==18 and Weights.DB_LOADS.front()==2. and Weights.DB_LOADS.back()==40. and Bar.MAX_TOTAL==300.,"Original allowed loads only")
+	ck(Weights.DB_LOADS.size()==18 and Weights.DB_LOADS.front()==2. and Weights.DB_LOADS.back()==40. and Bar.MAX_TOTAL==525. and Bar.VALUES.size()==11,"Preserve nominal catalog, use physical sleeve limit")
 	for step in 113:
 		var kg:=20.+2.5*step
 		ck(Bar.matches(Bar.for_weight(kg),kg),"Original 2.5 kg step: "+str(kg))

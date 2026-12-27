@@ -22,7 +22,7 @@ from host_protocol import (
     SHA, ASSET, VERSION_FILE, valid_save_state, number, compact_json, encode_npc_packet,
     decode_npc_packet, clean_outfit, valid_face_damage, valid_height, valid_physique,
     valid_physique_packet, clean_nickname, valid_nickname, valid_save,
-    body_mass_from_growth, PLATE_VALUES, clean_plates, clean_state, valid_npcs,
+    body_mass_from_growth, PLATE_VALUES, clean_plates, clean_state, valid_npcs, valid_plate_stack,
     plates_for, station_for, _clean_motion_base, clean_public_profile, clean_motion,
     valid_checkpoint,
 )
@@ -121,7 +121,7 @@ class World(WorldSocketMixin, WorldAuthorityMixin):
             self.weather_hour_anchor = WEATHER_TIME_HOURS[self.weather_time_mode]
         self.weather_clock_anchor = time.monotonic()
         racks = saved_world.get("racks") if isinstance(saved_world,dict) else None
-        if isinstance(racks,list) and len(racks) in (2,3) and all(isinstance(v,list) and len(v)<=5 and all(type(n) in (int,float) and n in PLATE_VALUES for n in v) and sum(v)<=140 for v in racks):
+        if isinstance(racks,list) and len(racks) in (2,3) and all(valid_plate_stack(v) for v in racks):
             self.rack_stacks=racks+[[15] for _ in range(3-len(racks))]
         if isinstance(saved_world,dict) and valid_npcs(saved_world.get("profiles"), True) and valid_checkpoint(saved_world.get("checkpoint"), True):
             states = saved_world.get("states")

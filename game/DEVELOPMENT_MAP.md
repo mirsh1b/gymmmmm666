@@ -70,3 +70,5 @@
 Дневная подсветка силового зала: две существующие группы в `district_map.gd:room_light`, плавное возвращение к исходной ночной мощности в `workout_park.gd:set_night`; контроль `tools/hall_day_fill_test.gd`.
 
 Плавный выход из статических подходов и опора стоп на мат: `athlete_modules/static_release.gd`, `athlete_modules/static_release_timing.gd`, `athlete_modules/visual_mat_support.gd` → `tools/static_exit_continuity_review.gd`, `tools/static_exit_mat_probe.gd`, `tools/static_exit_sole_review.gd`.
+
+Физическое ограничение дисков жима и приседа (480 мм на сторону, запас под замок, до 525 кг) → `plate_load.gd`, `ui/station_workbench.gd`, `core/session_save.gd`, `online/host_protocol.py` → `tools/sleeve_capacity_test.gd`, `tools/station_workbench_accept.gd`, `online/test_host.py`.

@@ -12,6 +12,7 @@ from host_protocol import (
     PROTOCOL, WORLD_SYNC, SAVE_SLOT_COUNT, MAX_WIRE_BYTES, NPC_COUNT, STATION_TYPES,
     EXERCISE_COUNT, MAX_SAVE_BYTES, number, decode_npc_packet, clean_outfit, valid_save,
     clean_plates, clean_state, valid_npcs, plates_for, station_for, clean_motion,
+    MAX_PLATE_TOTAL, valid_bar_weight,
     valid_checkpoint,
 )
 from host_storage import (
@@ -166,7 +167,7 @@ class WorldSocketMixin:
                         valid=False
                         if action=="request":
                             ident,ex,kg=data.get("id"),data.get("ex"),data.get("kg")
-                            valid=type(ident) is int and 0<=ident<NPC_COUNT and type(ex) is int and ex in (0,4,6) and number(kg,0,300) and type(data.get("shared",False)) is bool and state is not None
+                            valid=type(ident) is int and 0<=ident<NPC_COUNT and type(ex) is int and ex in (0,4,6) and (valid_bar_weight(kg) if ex==6 else number(kg,0,0)) and type(data.get("shared",False)) is bool and state is not None
                             packet.update(id=ident,ex=ex,kg=kg,shared=data.get("shared",False))
                         elif action=="begin":
                             station=data.get("station")
@@ -174,7 +175,7 @@ class WorldSocketMixin:
                             packet["station"]=station
                         elif action=="submit":
                             ex,kg,grip,reps,hold=(data.get(k) for k in ("ex","kg","grip","reps","hold"))
-                            valid=type(ex) is int and ex in (0,4,6) and number(kg,0,300) and type(grip) is int and 0<=grip<=2 and type(reps) is int and 0<=reps<=100000 and number(hold,0,100000)
+                            valid=type(ex) is int and ex in (0,4,6) and (valid_bar_weight(kg) if ex==6 else number(kg,0,0)) and type(grip) is int and 0<=grip<=2 and type(reps) is int and 0<=reps<=100000 and number(hold,0,100000)
                             packet.update(ex=ex,kg=kg,grip=grip,reps=reps,hold=hold)
                         elif action in ("cancel","dismiss"):
                             valid=True
@@ -220,7 +221,7 @@ class WorldSocketMixin:
                         state=self.states.get(role)
                         fields=[data.get(k) for k in ("id","ex","kg","grip","value")]
                         now=time.monotonic()
-                        if now-last_social>=0.5 and event_kind in ("hello","record","fall","collision") and state and all(number(v,lo,hi) for v,(lo,hi) in zip(fields,((-1,NPC_COUNT-1),(0,EXERCISE_COUNT-1),(0,300),(0,2),(0,1e7)))) and all(int(fields[i])==fields[i] for i in (0,1,3)):
+                        if now-last_social>=0.5 and event_kind in ("hello","record","fall","collision") and state and all(number(v,lo,hi) for v,(lo,hi) in zip(fields,((-1,NPC_COUNT-1),(0,EXERCISE_COUNT-1),(0,MAX_PLATE_TOTAL),(0,2),(0,1e7)))) and all(int(fields[i])==fields[i] for i in (0,1,3)):
                             last_social=now
                             leader=self.peers.get(self.npc_owner)
                             if leader and not leader.closed:

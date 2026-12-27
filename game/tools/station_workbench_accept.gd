@@ -54,14 +54,20 @@ func go():
 		ck(mount(f),"arrived at current apparatus "+str(f))
 		for ex:int in g.station_options():
 			pick(ex);ck(g.exercise==ex,"actual UI exercise "+str(ex));seen[ex]=true;w.trigger.pressed.emit();await frames();ck(w.is_visible_in_tree() and w.selected_ex==ex,"new panel "+str(ex));ck(w.topic.text==g.NAMES[ex] and not g.active,"correct exercise title "+str(ex))
-			if ex in [6,23]:
-				var raw:Array=g.PlateLoad.VALUES if ex==6 else g.FreeWeights.SCOTT_VALUES;ck(w.chips.size()==raw.size() and w.picker.visible and w.previous.visible,"plate population "+str(ex));var save_id:int=w.chips[0].get_instance_id()
+			if ex in [6,22,23]:
+				var raw:Array=g.FreeWeights.SCOTT_VALUES if ex==23 else g.PlateLoad.VALUES;ck(w.chips.size()==raw.size() and w.picker.visible and w.previous.visible,"plate population "+str(ex));var save_id:int=w.chips[0].get_instance_id()
 				for ix in raw.size():
 					var old:float=g.mass;w.chips[ix].pressed.emit();ck(is_equal_approx(g.mass,old+2.*raw[ix]),"real pair adds "+str(raw[ix]));w.previous.pressed.emit();ck(is_equal_approx(g.mass,old),"undo pair")
-				ck(w.chips[0].get_instance_id()==save_id,"not rebuilt while changing load");var cap:int=g.PlateLoad.MAX_PAIRS if ex==6 else g.FreeWeights.SCOTT_PAIRS
+				ck(w.chips[0].get_instance_id()==save_id,"not rebuilt while changing load");var cap:int=g.FreeWeights.SCOTT_PAIRS if ex==23 else g.PlateLoad.MAX_PAIRS
 				for i in cap:w.chips[0].pressed.emit()
-				var edge:float=g.mass;w.chips[0].pressed.emit();ck(w.chips[0].disabled and g.mass==edge,"existing sleeve/count limit preserved");for i in cap:w.previous.pressed.emit()
-			elif ex in [24,25,26,27,29,22]:
+				var edge:float=g.mass;w.chips[0].pressed.emit();ck(w.chips[0].disabled and g.mass==edge,"physical sleeve/Scott limit enforced")
+				if ex!=23:
+					ck(w.detail.text.contains("мм") and not w.detail.text.contains("5 пар"),"real physical sleeve shown")
+					ck(g.mass>20.0+5*2.5,"more than five actual pairs are selectable")
+				for i in cap:w.previous.pressed.emit()
+				if ex==22:
+					var old:float=g.mass;w.up.pressed.emit();ck(g.mass>old,"legacy squat + control still works");w.down.pressed.emit();ck(g.mass==old,"legacy squat - control still works")
+			elif ex in [24,25,26,27,29]:
 				var old:float=g.mass;w.up.pressed.emit();ck(g.mass>old and not g.active,"canonical upward unit");w.down.pressed.emit();ck(is_equal_approx(g.mass,old),"return down");ck(w.mass.text.contains("одна гантель") if ex in [24,25,26,27] else (w.mass.text.contains("целиком") if ex==22 else w.mass.text.contains("дополнительный")),"honest unit")
 			elif not g.weight_row.visible:ck(not w.adjust.visible and not w.picker.visible and w.mass.text=="Собственный вес","no invented adjustment for "+str(ex))
 			for sz in [Vector2i(800,600),Vector2i(1280,720),Vector2i(1920,1080)]:

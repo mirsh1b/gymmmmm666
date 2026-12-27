@@ -67,7 +67,7 @@ func run()->void:
 	print("BENCH ",g.bench_add.text," / ",g.goal.text)
 	if not base:
 		ck(g.bench_add.text.contains("22,5"),"2 × 1.25 means total 22.5 kg, not +1.25 kg")
-		ck(g.goal.text.contains("300 кг") and not g.goal.text.contains("Цель: 200"),"Forecast and physical set limit are distinct")
+		ck(g.goal.text.contains("525 кг") and not g.goal.text.contains("Цель: 200"),"Forecast and physical set limit are distinct")
 	root.size=Vector2i(1280,720);g.hud_text_index=1;g.apply_hud_text_scale();g.refresh_hud();await frames()
 	await snap("bench-1280x720")
 	g.queue_free();await frames()

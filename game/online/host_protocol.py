@@ -162,6 +162,24 @@ def body_mass_from_growth(growth: object) -> float:
 
 
 PLATE_VALUES = (1.25, 2.5, 5, 10, 15, 20, 25, 30, 35, 40, 50)
+PLATE_WIDTH_MM = (14, 18, 24, 33, 42, 52, 60, 68, 75, 81, 88)
+PLATE_GAP_MM = 4
+PLATE_SLEEVE_MM = 480
+MAX_PLATE_TOTAL = 525.0
+MAX_PLATE_PAIRS = 26
+IMPOSSIBLE_PLATE_WEIGHTS = (497.5, 507.5, 512.5, 515.0, 517.5)
+
+
+def valid_bar_weight(weight: object) -> bool:
+    return number(weight, 20, MAX_PLATE_TOTAL) and weight / 2.5 == int(weight / 2.5) and weight not in IMPOSSIBLE_PLATE_WEIGHTS
+
+
+def plate_used_mm(value: list) -> int:
+    return sum(PLATE_WIDTH_MM[PLATE_VALUES.index(v)] for v in value) + max(0,len(value)-1)*PLATE_GAP_MM
+
+
+def valid_plate_stack(value: object) -> bool:
+    return isinstance(value,list) and len(value)<=MAX_PLATE_PAIRS and all(type(v) in (int,float) and v in PLATE_VALUES for v in value) and plate_used_mm(value)<=PLATE_SLEEVE_MM
 
 
 def clean_plates(value: object, weight: float, exercise: int = 6) -> list | None:
@@ -169,13 +187,9 @@ def clean_plates(value: object, weight: float, exercise: int = 6) -> list | None
         if not isinstance(value, list) or len(value) > 4 or not all(type(v) in (int,float) and v in (1.25,2.5,5,10,15) for v in value):
             return None
         return value if 8 + 2 * sum(value) == weight and weight <= 68 else None
-    if exercise != 6:
+    if exercise not in (6,22) or not valid_plate_stack(value):
         return None
-    if not isinstance(value, list) or len(value) > 5:
-        return None
-    if not all(type(v) in (int, float) and v in PLATE_VALUES for v in value):
-        return None
-    return value if 20 + 2 * sum(value) == weight and weight <= 300 else None
+    return value if 20 + 2 * sum(value) == weight else None
 
 
 def clean_state(s: object) -> list | None:
@@ -188,7 +202,7 @@ def clean_state(s: object) -> list | None:
     max_height = 1.4 if s[4] == 1 and s[5] in (0, 28, 29) else 1
     bounds = {0: (-38, 38), 1: (-3, 5), 2: (-32, 36), 3: (-20, 20),
               4: (0, 1), 5: (0, EXERCISE_COUNT-1), 6: (0, max_height), 7: (0, 1),
-              8: (0, 1), 9: (0, 300), 10: (0, 2), 11: (0, 1),
+              8: (0, 1), 9: (0, MAX_PLATE_TOTAL if s[5] in (6,22) else 300), 10: (0, 2), 11: (0, 1),
               12: (0, 1), 14: (0, 100), 15: (-1, 1), 16: (0, 4),
               17: (0, 100000), 18: (0, 100000)}
     if not all(number(s[i], *bound) for i, bound in bounds.items()):
@@ -196,6 +210,8 @@ def clean_state(s: object) -> list | None:
     for i in (4, 5, 10, 11, 14, 17):
         if int(s[i]) != s[i]:
             return None
+    if s[4] == 1 and s[5] in (6,22) and not valid_bar_weight(s[9]):
+        return None
     growth = s[13]
     if not isinstance(growth, list) or len(growth) != 6 or not all(number(v, 0, 1.6) for v in growth):
         return None
@@ -247,13 +263,18 @@ def valid_npcs(value: object, legacy: bool = False) -> bool:
     return True
 
 def plates_for(weight: float) -> list:
-    target = min(112,max(0,int(round((weight-20)/2.5))))
-    best = {0: []}
+    target = min(int((MAX_PLATE_TOTAL-20)/2.5),max(0,int(round((weight-20)/2.5))))
+    while not valid_bar_weight(20+2.5*target):
+        target -= 1
+    by_count = {0: []}
+    by_width = {0: []}
     for n in range(1,target+1):
-        choices = [best[n-int(v/1.25)]+[v] for v in reversed(PLATE_VALUES) if n-int(v/1.25) in best]
-        if choices:
-            best[n]=min(choices,key=len)
-    return sorted(best.get(target,[]),reverse=True)
+        prior = [(n-int(v/1.25),v) for v in reversed(PLATE_VALUES) if n-int(v/1.25)>=0]
+        by_count[n]=min((by_count[k]+[v] for k,v in prior),key=len)
+        by_width[n]=min((by_width[k]+[v] for k,v in prior),key=plate_used_mm)
+    out=by_count[target]
+    if plate_used_mm(out)>PLATE_SLEEVE_MM:out=by_width[target]
+    return sorted(out,reverse=True)
 
 
 def station_for(state: list, requested: object = None) -> int:
@@ -413,7 +434,7 @@ def valid_checkpoint(value: object, legacy: bool = False) -> bool:
         duel=a.get("duel_state",{})
         if not isinstance(duel,dict) or len(json.dumps(duel))>2000:
             return False
-        if duel and (duel.get("role") not in ("host","guest","solo") or duel.get("phase") not in ("npc","exit","ready","player","done","cancelled") or not number(duel.get("station"),0,len(STATION_TYPES)-1) or not number(duel.get("id"),0,NPC_COUNT-1) or duel.get("ex") not in (0,4,6) or not number(duel.get("kg"),0,300)):
+        if duel and (duel.get("role") not in ("host","guest","solo") or duel.get("phase") not in ("npc","exit","ready","player","done","cancelled") or not number(duel.get("station"),0,len(STATION_TYPES)-1) or not number(duel.get("id"),0,NPC_COUNT-1) or duel.get("ex") not in (0,4,6) or not (valid_bar_weight(duel.get("kg")) if duel.get("ex")==6 else duel.get("kg")==0)):
             return False
         for key in ("pending_s","pending_e","pending_g","earned_s","earned_e","earned_g"):
             v=a.get(key)

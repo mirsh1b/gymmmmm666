@@ -116,7 +116,7 @@ static func max_weight(exercise: int) -> float:
 	match exercise:
 		0, 2, 5: return 80.0
 		1, 3, 4: return 50.0
-		6, SQUAT: return 300.0
+		6, SQUAT: return preload("res://plate_load.gd").MAX_TOTAL
 		_: return 0.0
 
 static func exercise_weights(exercise: int, grip: int, transitioned: bool) -> Array:

@@ -87,8 +87,35 @@ class PlateTest(unittest.TestCase):
         self.assertEqual(clean_plates([10, 5], 50), [10, 5])
         self.assertEqual(clean_plates([], 20), [])
         self.assertIsNone(clean_plates([10, 5], 60))
-        self.assertIsNone(clean_plates([5]*6, 80))
+        self.assertEqual(clean_plates([5]*6, 80), [5]*6)
+        self.assertEqual(clean_plates([1.25]*26, 85), [1.25]*26)
+        self.assertIsNone(clean_plates([1.25]*27, 87.5))
+        self.assertEqual(clean_plates([50]*5+[2.5],525),[50]*5+[2.5])
+        self.assertEqual(clean_plates([50]*5+[2.5],525,22),[50]*5+[2.5])
+        self.assertIsNone(clean_plates([50]*6,620))
         self.assertIsNone(clean_plates([True], 22))
+
+
+    def test_width_derived_weights_exhaustive(self):
+        from host_protocol import PLATE_GAP_MM, PLATE_SLEEVE_MM, PLATE_VALUES, PLATE_WIDTH_MM, MAX_PLATE_TOTAL, plate_used_mm, plates_for, valid_bar_weight
+        cap=PLATE_SLEEVE_MM+PLATE_GAP_MM
+        reachable=[set() for _ in range(cap+1)]
+        reachable[0].add(0)
+        for at in range(1,cap+1):
+            for v,w in zip(PLATE_VALUES,PLATE_WIDTH_MM):
+                prior=at-w-PLATE_GAP_MM
+                if prior>=0:reachable[at].update(n+int(v/1.25) for n in reachable[prior])
+        totals=set().union(*reachable)
+        self.assertEqual(20+2.5*max(totals),MAX_PLATE_TOTAL)
+        self.assertEqual(len(totals),198)
+        for n in range(max(totals)+1):
+            kg=20+2.5*n
+            self.assertEqual(valid_bar_weight(kg),n in totals)
+            if n in totals:
+                stack=plates_for(kg)
+                self.assertEqual(clean_plates(stack,kg),stack)
+                self.assertEqual(clean_plates(stack,kg,22),stack)
+                self.assertLessEqual(plate_used_mm(stack),PLATE_SLEEVE_MM)
 
 
 class DistrictBoundsTest(unittest.TestCase):

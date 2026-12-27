@@ -410,17 +410,18 @@ static func refresh_hud(g: State) -> void:
 	g.free_controls.visible = g.watch_id<0 and not g.mounted and g.death_time <= 0.0 and g.slip_time <= 0.0
 	var bell:=State.FreeWeights.is_dumbbell(g.exercise)
 	var scott:=State.FreeWeights.is_scott(g.exercise)
+	var squat:=g.exercise==State.Balance.SQUAT
 	var ring_belt:=g.exercise==29
 	g.weight_row.visible=(g.exercise<7 and g.exercise!=6) or g.exercise==State.Balance.SQUAT or bell or ring_belt
 	g.load_unit.visible=g.weight_row.visible
 	g.load_unit.text="Вес одной гантели" if bell else ("Дополнительный вес на поясе" if ring_belt else "Рабочий вес")
 	g.exercise_focus.text=State.Physique.training_focus(g.exercise,g.grip)
-	g.bench_plate_panel.visible=g.mounted and (g.exercise==6 or scott)
+	g.bench_plate_panel.visible=g.mounted and (g.exercise==6 or scott or squat)
 	if g.bench_plate_panel.visible:
 		var options:Array=State.FreeWeights.SCOTT_VALUES if scott else State.PlateLoad.VALUES
-		var loaded:Array=g.scott_stack if scott else g.bench_stack
+		var loaded:Array=g.scott_stack if scott else (g.squat_stack if squat else g.bench_stack)
 		var bar_mass:=State.FreeWeights.SCOTT_BAR if scott else State.PlateLoad.BAR
-		var capacity:=State.FreeWeights.SCOTT_PAIRS if scott else State.PlateLoad.MAX_PAIRS
+		var capacity_text:="%d/%d пар"%[loaded.size(),State.FreeWeights.SCOTT_PAIRS] if scott else "%d/%d мм"%[State.PlateLoad.used_mm(loaded),State.PlateLoad.SLEEVE_MM]
 		# The Scott selectors are the same manual pair actions, but cannot
 		# offer plates supported only by the full-length bench-press bar.
 		if g.exercise!=g.plate_menu_kind:
@@ -429,7 +430,10 @@ static func refresh_hud(g: State) -> void:
 			g.bench_plate_select.clear()
 			for value in options:g.bench_plate_select.add_item("2 × %s кг"%str(value))
 			g.bench_plate_select.select(clampi(ix,0,options.size()-1))
-		g.bench_plate_summary.text="%s · %.1f кг · %d/%d пар\nГриф %d кг · %s"%["СКАМЬЯ СКОТТА" if scott else "ШТАНГА",g.mass,loaded.size(),capacity,roundi(bar_mass),State.PlateLoad.format_stack(loaded)]
+		g.bench_plate_summary.text="%s · %.1f кг · %s\nГриф %d кг · %s"%["СКАМЬЯ СКОТТА" if scott else "ШТАНГА",g.mass,capacity_text,roundi(bar_mass),State.PlateLoad.format_stack(loaded)]
+		var order:=PackedStringArray()
+		for value in loaded:order.append(str(value))
+		g.bench_plate_summary.tooltip_text="Диски от центра к краю: "+" + ".join(order) if not loaded.is_empty() else "Пустой гриф"
 		g.bench_clear.text="Снять все · гриф %d кг"%roundi(bar_mass)
 		var locked:=g.active or g.failed or g.dismounting or str(g.npc_crowd.duel.get("phase",""))=="player"
 		g.bench_plate_select.disabled=locked
@@ -457,7 +461,7 @@ static func refresh_hud(g: State) -> void:
 	if bell or ring_belt:
 		g.weight_text.text=("%.1f кг" if bell else "+%.1f кг")%g.mass
 		var frozen:=in_duel or g.active or g.failed or g.dismounting
-		var minimum:=float(State.FreeWeights.DB_LOADS.front()) if bell else 2.5
+		var minimum:=float(State.FreeWeights.DB_LOADS.front()) if bell else (State.PlateLoad.BAR if squat else 2.5)
 		var maximum:=float(State.FreeWeights.DB_LOADS.back()) if bell else State.Balance.max_weight(g.exercise)
 		g.minus.disabled=frozen or g.mass<=minimum;g.plus.disabled=frozen or g.mass>=maximum
 	if g.exercise==State.Balance.SQUAT and g.goal.visible:

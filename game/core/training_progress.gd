@@ -520,9 +520,11 @@ static func change_weight(g: State, direction: int) -> void:
 		g.message = "Сначала освой упражнение без веса."
 		return
 	g.finish_set()
-	g.mass = clampf(g.mass + direction * 2.5, 20.0 if g.exercise==State.Balance.SQUAT else 0.0, State.Balance.max_weight(g.exercise))
+	g.mass = State.PlateLoad.next_weight(g.mass,direction) if g.exercise==State.Balance.SQUAT else clampf(g.mass + direction * 2.5, 0.0, State.Balance.max_weight(g.exercise))
 	if g.exercise==State.Balance.SQUAT:
 		g.squat_weight=g.mass
+		g.squat_stack=State.PlateLoad.for_weight(g.mass)
+		g.athlete.set_squat_stack(g.squat_stack,g.mass)
 		g.save_game()
 	g.courtyard_audio.play_at("plate_clink", g.athlete.position + Vector3(0,0.8,0), -9.0)
 	g.refresh_hud()
@@ -548,24 +550,26 @@ static func edit_bench_plates(g: State, action: int) -> void:
 		g.save_game()
 		g.refresh_hud()
 		return
-	if not g.mounted or g.exercise!=6 or g.active or g.failed or str(g.npc_crowd.duel.get("phase",""))=="player":
-		return
-	var value := float(State.PlateLoad.VALUES[g.bench_plate_select.selected])
+	if not g.mounted or g.exercise not in [6,State.Balance.SQUAT] or g.active or g.failed or g.dismounting or str(g.npc_crowd.duel.get("phase",""))=="player":return
+	var stack:Array=g.squat_stack if g.exercise==State.Balance.SQUAT else g.bench_stack
 	if action==1:
-		if not State.PlateLoad.can_add(g.bench_stack,value):
-			return
-		g.bench_stack.append(value)
+		var ix:=g.bench_plate_select.selected
+		if ix<0 or ix>=State.PlateLoad.VALUES.size():return
+		var value:=float(State.PlateLoad.VALUES[ix])
+		if not State.PlateLoad.can_add(stack,value):return
+		stack.append(value)
 	elif action==-1:
-		if g.bench_stack.is_empty():
-			return
-		g.bench_stack.pop_back()
+		if stack.is_empty():return
+		stack.pop_back()
+	elif action==0:stack.clear()
+	else:return
+	g.mass=State.PlateLoad.total(stack)
+	if g.exercise==State.Balance.SQUAT:
+		g.squat_weight=g.mass;g.athlete.set_squat_stack(stack,g.mass)
 	else:
-		g.bench_stack.clear()
-	g.bench_weight=State.PlateLoad.total(g.bench_stack)
-	g.mass=g.bench_weight
-	g.athlete.set_bench_stack(g.bench_stack,g.mass)
+		g.bench_weight=g.mass;g.athlete.set_bench_stack(stack,g.mass)
 	g.update_racks()
 	g.courtyard_audio.play_at("plate_clink",g.athlete.position+Vector3(0,0.8,0),-9.0)
-	g.message="Штанга: %.1f кг · %d/10 блинов" % [g.mass,g.bench_stack.size()*2]
+	g.message="Штанга: %.1f кг · %d/%d мм на сторону"%[g.mass,State.PlateLoad.used_mm(stack),State.PlateLoad.SLEEVE_MM]
 	g.save_game()
 	g.refresh_hud()

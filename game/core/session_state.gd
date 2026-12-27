@@ -333,6 +333,7 @@ var bell_loads:Array=FreeWeights.DB_DEFAULT.duplicate()
 var ring_weight:=2.5
 var bench_weight := 50.0
 var squat_weight := 20.0
+var squat_stack: Array = []
 var character_panel: Control
 var card_shell:PanelContainer
 var card_buttons:HBoxContainer

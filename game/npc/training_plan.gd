@@ -4,6 +4,7 @@ const Burst=preload("res://explosive_pull.gd")
 # NPCs use the player's adaptation and performance functions; decisions and
 # clean-unit simulation are separate from human input and failure timing.
 const Balance = preload("res://training_balance.gd")
+const PlateLoad=preload("res://plate_load.gd")
 const WorkoutPerformance = preload("res://performance.gd")
 const Progression = preload("res://progression.gd")
 const Origins = preload("res://npc_origins.gd")
@@ -223,6 +224,7 @@ static func load_chunk(chunk: int,p: Dictionary,ex: int,intensity: int,grip: int
 	var chosen:=0.0
 	for step in range(first+chunk*16,mini(first+(chunk+1)*16,last)):
 		var kg := float(step)*2.5
+		if ex in [6,Balance.SQUAT] and not PlateLoad.representable(kg):continue
 		var r := reserve(p,ex,kg,grip)
 		if r<(0.94 if intensity==3 else 1.05):
 			continue
