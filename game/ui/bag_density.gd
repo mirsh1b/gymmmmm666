@@ -6,10 +6,9 @@ static var art_cache:Dictionary={}
 
 static func product_art(id:String)->Texture2D:
 	if art_cache.has(id):return art_cache[id]
-	var i:=S.CampusShop.ART_IDS.find(id)
-	if i<0:return null
-	var tile:=AtlasTexture.new();tile.atlas=S.CampusShop.ART;tile.region=Rect2((i%8)*80,floori(i/8.0)*80,80,80);tile.filter_clip=true
-	art_cache[id]=tile;return tile
+	var tile:=S.CampusShop.product_texture(id)
+	if tile!=null:art_cache[id]=tile
+	return tile
 
 # Decorate the existing authoritative label and use buttons in place. No
 # inventory mirror, new purchase paths or stock bookkeeping is introduced.
