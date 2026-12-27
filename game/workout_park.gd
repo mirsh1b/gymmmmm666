@@ -34,6 +34,7 @@ var instance_count := 0
 var scenery_materials: Array[ShaderMaterial] = []
 var resource_pool:=preload("res://environment/scenery_resources.gd").new()
 const SolidOccluders=preload("res://environment/solid_occluders.gd")
+var retail_spots:Array[SpotLight3D]=[]
 var crown_lods:Array=[]
 var current_quality := 2
 var current_weather := 0
@@ -450,6 +451,9 @@ func set_quality(value: int) -> void:
 func set_visuals(value: int,mode: int) -> void:
 	current_quality=value
 	current_weather=mode
+	for i in retail_spots.size():
+		retail_spots[i].visible=value>=2
+		retail_spots[i].shadow_enabled=(value>=3 or (value==2 and i==0))
 	for lod in crown_lods:
 		var wanted:Mesh=lod[2] if value>=2 else lod[1]
 		if lod[0].mesh!=wanted:lod[0].mesh=wanted

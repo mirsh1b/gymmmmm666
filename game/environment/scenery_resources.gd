@@ -5,7 +5,8 @@ const Scenery=preload("res://yard_scenery.gdshader")
 const Glazing=preload("res://campus_glazing.gdshader")
 const DoorLeaf=preload("res://environment/pressed_door_leaf.gd")
 const DoorPaint=preload("res://environment/door_enamel.gdshader")
-const KINDS={"garden_ovoid":1,"tree_bark":12,"leaf":1,"evergreen":1,"cylinder":2,"street_bough":2,"facade":3,"glass":4,"ground":5,"wood":6,"asphalt":7,"lamp":8,"brick":9,"polymer":10,"doorsteel":11}
+const KINDS={"retail_tub":13,"retail_carton":14,"retail_oak":15,"retail_back":16,"garden_ovoid":1,"tree_bark":12,"leaf":1,"evergreen":1,"cylinder":2,"street_bough":2,"facade":3,"glass":4,"ground":5,"wood":6,"asphalt":7,"lamp":8,"brick":9,"polymer":10,"doorsteel":11}
+const Retail=preload("res://environment/retail_finish.gdshader")
 const Bark=preload("res://environment/park_bark.gdshader")
 const Foliage=preload("res://environment/park_foliage.gdshader")
 var photographic:Dictionary={}
@@ -16,12 +17,18 @@ func mesh_for(shape:String,layer:int)->PrimitiveMesh:
 	var kind: int=-1 if shape=="campus_glass" else int(KINDS.get(shape,0))
 	var topology: String=("crown_far" if layer==2 else "crown_near") if shape in ["leaf","garden_ovoid"] else (shape if shape in ["evergreen","cylinder","street_bough","ridged_roof","doorsteel"] else "box")
 	if shape=="tree_bark":topology="cylinder"
+	if kind in [13,14]:topology=shape
 	var key: String="%s:%d"%[topology,kind]
 	if meshes.has(key):return meshes[key]
 	if not materials.has(kind):
 		var mat:=ShaderMaterial.new()
 		mat.shader=Glazing if kind==-1 else (DoorPaint if kind==11 else Scenery)
 		if kind!=-1:mat.set_shader_parameter("kind",kind)
+		if kind in [13,14,15,16]:
+			mat.shader=Retail;mat.set_shader_parameter("kind",kind)
+			if kind in [13,14]:mat.set_shader_parameter("print_map",preload("res://assets/retail/protein_label.png") if kind==13 else preload("res://assets/retail/footwear_label.png"))
+			if kind==15:
+				mat.set_shader_parameter("oak_grain",preload("res://assets/retail/oak-color.jpg"));mat.set_shader_parameter("oak_surface",preload("res://assets/retail/oak-surface.jpg"))
 		if kind==12:
 			mat.shader=Bark
 			mat.set_shader_parameter("pigment",preload("res://assets/park_cc0/bark-color.jpg"));mat.set_shader_parameter("micro",preload("res://assets/park_cc0/bark-surface.jpg"))
@@ -30,6 +37,8 @@ func mesh_for(shape:String,layer:int)->PrimitiveMesh:
 		materials[kind]=mat
 	var mesh:PrimitiveMesh
 	match topology:
+		"retail_tub","retail_carton":
+			var product:=preload("res://environment/retail_pack.gd").new();product.carton=kind==14;mesh=product
 		"doorsteel":
 			mesh=DoorLeaf.new()
 		"evergreen":
