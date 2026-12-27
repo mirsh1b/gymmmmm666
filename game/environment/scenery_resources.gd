@@ -30,7 +30,10 @@ func mesh_for(shape:String,layer:int)->PrimitiveMesh:
 	if not materials.has(kind):
 		var mat:=ShaderMaterial.new()
 		mat.shader=Glazing if kind==-1 else (DoorPaint if kind==11 else Scenery)
-		if kind!=-1:mat.set_shader_parameter("kind",kind)
+		if kind==-1:
+			# Same endpoints for every isolated park and for the dummy QA renderer.
+			mat.set_shader_parameter("face_reflectance",.076);mat.set_shader_parameter("grazing_reflectance",.58)
+		else:mat.set_shader_parameter("kind",kind)
 		if kind in [13,14,15,16]:
 			mat.shader=Retail;mat.set_shader_parameter("kind",kind)
 			if kind in [13,14]:mat.set_shader_parameter("print_map",preload("res://assets/retail/protein_label.png") if kind==13 else preload("res://assets/retail/footwear_label.png"))
