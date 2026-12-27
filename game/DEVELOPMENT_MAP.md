@@ -86,3 +86,5 @@
 Уличный резиновый корт: `environment/court_epdm.gdshaderinc`, `assets/court_rubber/SOURCES.md`, `tools/court_epdm_test.gd`; фактура 2 × 2 м и физические швы, High/Ultra.
 
 Физические весы убраны: прежние показатели состава тела и текущих индексов находятся в «Tab → Сила и нагрузка». Упражнения на полу сохраняют обычную F-проверку свободного места. `tools/retired_floor_scale_test.gd`, `tools/tab_dashboard_accept.gd`, `tools/height_purchase_scene_test.gd`.
+
+Гриф, втулки, замки и открытая опора жима: `world/bar_hardware.gd`, `tools/bar_hardware_test.gd`. Габариты и массы задаёт существующий `plate_load.gd`; геометрия крепления не меняет столкновения, позы и правила нагрузки.
