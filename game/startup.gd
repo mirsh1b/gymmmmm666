@@ -362,13 +362,11 @@ func start_slot(slot: int,nickname: String="") -> void:
 			start_failed("Для нового персонажа нужен ник от 2 до 18 символов.")
 			return
 		candidate.nickname=Slots.clean_nickname(nickname)
-		# One committed result. The brief animation has no effect on the roll.
-		candidate.height_cm=Genetics.roll()
-		for face in range(5):
-			menu.notice.text="КУБИК ГЕНЕТИКИ  ·  [%d]  ·  %d см"% [face+1,Genetics.roll()]
-			await get_tree().create_timer(0.08).timeout
-		menu.notice.text="КУБИК ГЕНЕТИКИ  ·  ВЫПАЛО %d СМ"%candidate.height_cm
-		await get_tree().create_timer(0.30).timeout
+		# Fixed starting stature for a NEW career. Do not assign height when
+		# opening an occupied slot; existing players and NPCs keep theirs.
+		candidate.height_cm=Genetics.MIN_HEIGHT
+		menu.notice.text="СТАРТОВЫЙ РОСТ  ·  %d СМ"%candidate.height_cm
+		await get_tree().process_frame
 	# Persist the initial athlete before initializing the expensive 3D scene.
 	var error_revision := online.save_error_revision if is_instance_valid(online) else 0
 	if is_new and not candidate.save_game():

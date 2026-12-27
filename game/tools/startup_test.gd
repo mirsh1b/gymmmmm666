@@ -4,11 +4,13 @@ const APP_PATH = "res://startup.gd"
 const Slots = preload("res://save_slots.gd")
 const Catalog = preload("res://cosmetic_catalog.gd")
 var failures := 0
+var checks:=0
 
 func _initialize() -> void:
 	call_deferred("_run")
 
 func check(condition: bool, message: String) -> void:
+	checks+=1
 	if not condition:
 		failures += 1
 		push_error(message)
@@ -211,13 +213,13 @@ func _run() -> void:
 		check(is_instance_valid(app.game), "Create must start the game")
 		check(store.occupied(0) and not store.read_slot(0).is_empty(), "Create must persist a valid save")
 		check(str(store.read_slot(0).get("nickname",""))=="Миша" and app.game.nickname=="Миша", "New character nickname is saved and loaded")
-		var rolled_height: int=int(store.read_slot(0).get("height_cm",0))
-		check(rolled_height>=167 and rolled_height<=195,"New player rolled height")
+		var starting_height: int=int(store.read_slot(0).get("height_cm",0))
+		check(starting_height==167,"New player has fixed starting height")
 		check(not app.menu.visible, "Menu must hide after successful start")
 		check(app.menu.showcase.suspended and not is_instance_valid(app.menu.showcase.viewport),"Showcase is unloaded during gameplay")
 		if is_instance_valid(app.game):
 			check(app.game.session_ready, "World and HUD must be initialized")
-			check(app.game.height_cm==rolled_height and is_equal_approx(app.game.athlete.scale.y,float(rolled_height)/178.0),"Rolled height applied to actual model")
+			check(app.game.height_cm==starting_height and is_equal_approx(app.game.athlete.scale.y,float(starting_height)/178.0),"Starting height applied to actual model")
 			var game = app.game
 			game.refresh_hud()
 			var public_profile: Dictionary=game.public_player_profile()
@@ -282,7 +284,7 @@ func _run() -> void:
 			check(not app.menu.showcase_suspended,"Return restores optional showcase")
 			check(app.menu.notice.text=="Прогресс сохранён локально.","Offline save notice does not claim server sync")
 			check(float(store.read_slot(0).get("strength", [0.0])[0]) == 45.0, "Return must preserve progress")
-			check(int(store.read_slot(0).get("height_cm",0))==rolled_height,"Height persists after leaving")
+			check(int(store.read_slot(0).get("height_cm",0))==starting_height,"Height persists after leaving")
 			check(Catalog.clean(store.read_slot(0).get("outfit",[])) == [2,3,1,1], "Outfit must survive save")
 			check(Catalog.unlocked_outfit(store.read_slot(0).get("outfit",[]),store.read_slot(0).get("records",{})) == [2,3,1,1], "Saved outfit and earned unlock must reload")
 			check(Catalog.npc_outfit({"style":2,"records":{}}) != Catalog.npc_outfit({"style":0,"records":{}}), "NPC specialties must have distinct starter looks")
@@ -298,6 +300,7 @@ func _run() -> void:
 			check(is_instance_valid(app.game), "Second slot must launch")
 			if is_instance_valid(app.game):
 				check(float(app.game.strength[0]) == 32.0, "Second slot must start fresh")
+				check(app.game.height_cm==167 and int(store.read_slot(1).get("height_cm",0))==167,"Second new career starts at exactly 167 cm")
 				app.game.leave_to_menu()
 			for i in range(180):
 				if app.menu.visible and not is_instance_valid(app.game):
@@ -319,6 +322,7 @@ func _run() -> void:
 			check(is_instance_valid(app.game) and app.game.slot_index==3, "Keyboard 4 creates the fourth character")
 			if is_instance_valid(app.game):
 				check(store.occupied(3) and not store.read_slot(3).is_empty(), "Fourth character is saved in slot four")
+				check(app.game.height_cm==167 and int(store.read_slot(3).get("height_cm",0))==167,"Fourth new career starts at exactly 167 cm")
 				app.game.strength[0]=49.0
 				app.game.leave_to_menu()
 			for i in range(180):
@@ -326,10 +330,28 @@ func _run() -> void:
 					break
 				await create_timer(0.02).timeout
 			check(is_equal_approx(float(store.read_slot(3).get("strength",[0.0])[0]),49.0), "Fourth character progress survives returning to menu")
+			# Existing non-167 career must not be reset by the creation change.
+			var existing: Dictionary=store.read_slot(3).duplicate(true)
+			existing.height_cm=191;existing.nickname="Старый атлет"
+			check(store.write_slot(2,existing)==OK,"Write an isolated legacy-height fixture")
+			app.menu.refresh();app.menu.select_slot(2)
+			for i in range(180):
+				if is_instance_valid(app.game):break
+				await create_timer(.02).timeout
+			check(is_instance_valid(app.game),"Existing tall career launches")
+			if is_instance_valid(app.game):
+				check(app.game.height_cm==191 and is_equal_approx(app.game.athlete.scale.y,191.0/178.0),"Existing height and rig scale are preserved")
+				check(float(app.game.strength[0])==49.0,"Existing career retains earned strength")
+				app.game.leave_to_menu()
+			for i in range(180):
+				if app.menu.visible and not is_instance_valid(app.game):break
+				await create_timer(.02).timeout
+			check(int(store.read_slot(2).get("height_cm",0))==191,"Existing height remains after saving")
 	app.queue_free()
 	await process_frame
 	for i in range(Slots.SLOT_COUNT):
 		store.delete_slot(i)
 	store.remove_file(directory.path_join("legacy_migrated.json"))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+	print("FIXED167_STARTUP_QA checks=",checks," failures=",failures)
 	quit(0 if failures == 0 else 1)
