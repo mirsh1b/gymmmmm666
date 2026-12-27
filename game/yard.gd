@@ -12,6 +12,7 @@ const Stations = preload("res://station_layout.gd")
 var rack_bars: Array[Node3D] = []
 var specialty:=preload("res://campus_apparatus.gd").new()
 var squat_bars: Array[Node3D] = []
+var squat_return_display:=preload("res://world/squat_return_display.gd").new()
 var equipment_labels: Array[Label3D]=[]
 var label_clock: float=0.0
 const PlateLoad = preload("res://plate_load.gd")
@@ -387,7 +388,6 @@ func build_squat_rack(p: Vector3,index: int) -> void:
 				holes.append(p+Vector3(x,0.64+i*0.115,z+0.047))
 		box_at(p+Vector3(x,0.79,0.14),Vector3(0.10,0.085,1.45),safety)
 		box_at(p+Vector3(x,2.12,0.14),Vector3(0.12,0.12,1.45),steel)
-		box_at(p+Vector3(x,1.40,0.07),Vector3(0.13,0.11,0.20),safety)
 	_fixed_boxes(holes, Vector3(0.033,0.034,0.006), Color("#161d22"))
 	box_at(p+Vector3(0,2.12,-0.54),Vector3(1.82,0.12,0.12),steel)
 	box_at(p+Vector3(0,2.12,0.82),Vector3(1.82,0.12,0.12),steel)
@@ -399,6 +399,7 @@ func build_squat_rack(p: Vector3,index: int) -> void:
 	preload("res://world/bar_hardware.gd").dress(rod,.014)
 	bar_node.add_child(rod)
 	squat_bars.append(bar_node)
+	preload("res://world/squat_saddle.gd").attach(self,bar_node.position)
 	station_label("ПРИСЕДАНИЯ %d" % index,p+Vector3(0,2.42,0.0))
 
 func station_label(value: String, p: Vector3) -> void:

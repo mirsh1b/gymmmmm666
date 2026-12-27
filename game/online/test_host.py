@@ -273,6 +273,55 @@ class CoopTest(CoopSaveCases, CoopWorldCases, unittest.IsolatedAsyncioTestCase):
             self.world.peer_transports.clear()
 
 
+    async def test_current_production_history_save_and_restart(self):
+        # Actual Godot #690 source: real F/Space push-ups, capture_progress
+        # and SessionSave. Fixture contains two generated current rows, not
+        # an arbitrarily manufactured width.
+        actual = json.loads((Path(__file__).parent / "fixtures" / "current_progress_history_50.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(actual["progress_history"]), 2)
+        self.assertTrue(all(len(row)==50 for row in actual["progress_history"]))
+        self.assertGreater(actual["training"], 0)
+        self.assertTrue(valid_save(actual))
+        for width in (38, 39):
+            older = {**actual, "progress_history": [row[:width] for row in actual["progress_history"]]}
+            self.assertTrue(valid_save(older))
+        for width in (0, 37, 40, 49, 51):
+            invalid = {**actual, "progress_history": [[0]*width]}
+            self.assertFalse(valid_save(invalid))
+        for bad in (True, "1", -1, float("nan"), float("inf"), 1e9+1):
+            row = actual["progress_history"][0].copy()
+            row[-1] = bad
+            self.assertFalse(valid_save({**actual, "progress_history": [row]}))
+        self.assertFalse(valid_save({**actual, "progress_history":actual["progress_history"]*91}))
+        self.assertFalse(valid_save({**actual, "record_history":[[0]*6]}))
+        host, _ = await self.join("host")
+        guest, _ = await self.join("guest")
+        older = {**actual, "progress_history": [actual["progress_history"][0][:38], actual["progress_history"][1][:39]]}
+        for ws, role, slot, saved in ((host,"host",0,actual),(guest,"guest",0,actual),(guest,"guest",1,older)):
+            await ws.send_json({"type":"save","slot":slot,"op":slot+1,"data":saved})
+            acknowledgement = await until(ws,"saved")
+            self.assertEqual(acknowledgement["revision"],1)
+            self.assertEqual(self.world.profiles(role)[slot],saved)
+        malformed = {**actual, "progress_history": [actual["progress_history"][0]+[0]]}
+        await host.send_json({"type":"save","slot":0,"op":2,"data":malformed})
+        await until(host,"save_error")
+        self.assertEqual(self.world.profiles("host")[0],actual)
+        await host.close(); await guest.close()
+        await self.client.close()
+        restored = World(self.world.data,self.world.builds)
+        restored.current = BUILD
+        self.world=restored
+        self.client=TestClient(TestServer(restored.app()))
+        await self.client.start_server()
+        host, welcome = await self.join("host")
+        self.assertEqual(welcome["saves"][0],actual)
+        self.assertEqual(welcome["save_states"][0],{"revision":1,"deleted":False})
+        guest, welcome = await self.join("guest")
+        self.assertEqual(welcome["saves"][0],actual)
+        self.assertEqual(welcome["saves"][1],older)
+        self.assertEqual(welcome["save_states"][1],{"revision":1,"deleted":False})
+        await host.close();await guest.close()
+
     async def test_record_board_pushes_public_records_and_body_mass(self):
         host, _ = await self.join("host")
         guest, _ = await self.join("guest")

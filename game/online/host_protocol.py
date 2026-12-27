@@ -131,9 +131,12 @@ def valid_save(data: object) -> bool:
         a = data["mastery"]
         if not isinstance(a, list) or len(a) not in (10, 17, 20, 22, 23, EXERCISE_COUNT) or not all(number(v, 0, 100) for v in a):
             return False
-    for field, limit, width in (("progress_history", 180, 39), ("record_history", 300, 5)):
+    # Current capture_progress stores 4 summary values + 6 strength + 6
+    # endurance + EXERCISE_COUNT mastery values. Keep both historical widths
+    # accepted by the actual game journal; no arbitrary new row lengths.
+    for field, limit, widths in (("progress_history", 180, (38, 39, 16 + EXERCISE_COUNT)), ("record_history", 300, (5,))):
         history = data.get(field, [])
-        if not isinstance(history, list) or len(history) > limit or not all(isinstance(row, list) and (len(row) == width or field == "progress_history" and len(row) == width-1) and all(number(v, 0, 1e9) for v in row) for row in history):
+        if not isinstance(history, list) or len(history) > limit or not all(isinstance(row, list) and len(row) in widths and all(number(v, 0, 1e9) for v in row) for row in history):
             return False
     if "physique" in data and not valid_physique(data["physique"]):
         return False

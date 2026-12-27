@@ -5,6 +5,7 @@ const Wallet=preload("res://economy.gd")
 const Gear=preload("res://cosmetic_catalog.gd")
 const Club=preload("res://club_ui.gd")
 const Premium=preload("res://ui/entrance/premium_ui.gd")
+const Editorial=preload("res://ui/editorial/editorial_ui.gd")
 const Motion=preload("res://ui_motion.gd")
 const Nutrition=preload("res://sport_nutrition.gd")
 const HeightPurchase=preload("res://core/height_purchase.gd")
@@ -66,19 +67,20 @@ static func energy_text(data:Dictionary)->String:
 	return text
 
 # Responsive trading counter. All displayed quantities originate in the catalogue or wallet.
-const ART=preload("res://assets/market/counter-goods.svg")
+const ART=preload("res://assets/editorial/market_goods.webp")
+const ART_CELL=Vector2(192,216)
 const ART_IDS=["drink","stew","snack","meal","massage","protein","spark","0:1","0:2","0:4","0:5","1:1","1:4","1:5","2:1","2:5","2:8","3:1","3:4","3:5","3:7","3:8",HEIGHT_SERVICE]
-const BACK:=Club.INK
-const TILE:=Club.PANEL
-const LINE:=Club.LINE
-const WHITE:=Club.PAPER
-const SUB:=Club.MUTED
-const GREEN:=Club.WATER
-const AMBER:=Club.TICKET
+const BACK:=Editorial.INK
+const TILE:=Editorial.PANEL
+const LINE:=Editorial.LINE
+const WHITE:=Editorial.PAPER
+const SUB:=Editorial.MUTED
+const GREEN:=Editorial.ACID
+const AMBER:=Editorial.ACID
 var icons:Dictionary={}
 var titles:Dictionary={}
 var stocks:Dictionary={}
-var shelf_filter:HBoxContainer
+var shelf_filter:BoxContainer
 var chips:Array[Button]=[]
 var counter:Label
 var focus_note:Label
@@ -86,7 +88,7 @@ var imprint:Label
 var search_box:LineEdit
 var scroll:ScrollContainer
 var purchase_list:GridContainer
-var bar:HBoxContainer
+var bar:BoxContainer
 var no_results:Label
 var theme_key:=""
 var inspect_id:=""
@@ -109,10 +111,28 @@ var count_panel:PanelContainer
 var inspector_row:HBoxContainer
 var inspector_icon:TextureRect
 var art_frames:Dictionary={}
+var market_body:HBoxContainer
+var market_sidebar:VBoxContainer
+var gallery_mode:=false
+var gallery_requested:=true
+var view_toggle:Button
+var selected_art:TextureRect
+var selected_title:Label
+var inspection_column:VBoxContainer
+var inspector_scroll:ScrollContainer
+var product_upper:Dictionary={}
+var product_lower:Dictionary={}
+
+static func product_texture(id:String)->Texture2D:
+	var i:=ART_IDS.find(id)
+	if i<0:return null
+	var tex:=AtlasTexture.new();tex.atlas=ART
+	tex.region=Rect2(Vector2(i%8,floori(i/8.0))*ART_CELL,ART_CELL);tex.filter_clip=true
+	return tex
 
 func plate(bg:Color,edge:Color,pad:float,u:float,radius:int=7)->StyleBoxFlat:
 	var st:=StyleBoxFlat.new();st.bg_color=bg;st.border_color=edge
-	st.set_border_width_all(maxi(1,roundi(u)));st.set_corner_radius_all(roundi(radius*u))
+	st.set_border_width_all(maxi(1,roundi(u)));st.set_corner_radius_all(roundi(mini(radius,4)*u))
 	for s in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]:st.set_content_margin(s,pad*u)
 	return st
 
@@ -140,7 +160,7 @@ func coat(b:Button,bg:Color,fg:Color,u:float,subdued:bool=false)->void:
 		if slot=="hover":st.bg_color=bg.lightened(.12)
 		if slot=="pressed":st.bg_color=bg.darkened(.13)
 		if slot=="disabled":st.bg_color=TILE;st.border_color=LINE
-		if slot=="focus":st.draw_center=false;st.border_color=Color("#f5dca9");st.set_border_width_all(maxi(2,roundi(2*u)))
+		if slot=="focus":st.draw_center=false;st.border_color=Editorial.ACID;st.set_border_width_all(maxi(2,roundi(2*u)))
 		st.content_margin_left=6*u;st.content_margin_right=6*u;b.add_theme_stylebox_override(slot,st)
 	for name in ["font_color","font_hover_color","font_pressed_color","font_focus_color","icon_normal_color","icon_hover_color","icon_pressed_color","icon_focus_color"]:b.add_theme_color_override(name,fg)
 	b.add_theme_color_override("font_disabled_color",SUB if subdued else WHITE);b.add_theme_color_override("icon_disabled_color",SUB)
@@ -173,7 +193,7 @@ static func brief(id:String)->String:
 
 func setup(owner_game:Node,parent:Control)->void:
 	game=owner_game;parent.add_child(self);set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);mouse_filter=Control.MOUSE_FILTER_STOP
-	var veil:=ColorRect.new();veil.color=Color(.035,.065,.052,.78);add_child(veil);veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var veil:=ColorRect.new();veil.color=Color(.012,.012,.017,.93);add_child(veil);veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shell=game.panel(self,Vector4(.5,.5,.5,.5),Vector4.ZERO);shop_frame=shell.get_parent();shell.accessibility_name="Торговый прилавок"
 	premium_header=HBoxContainer.new();shell.add_child(premium_header)
 	mast=VBoxContainer.new();premium_header.add_child(mast);mast.size_flags_horizontal=Control.SIZE_EXPAND_FILL;mast.add_theme_constant_override("separation",0)
@@ -185,10 +205,11 @@ func setup(owner_game:Node,parent:Control)->void:
 	wallet_stack=VBoxContainer.new();wallet_row.add_child(wallet_stack);wallet_stack.add_theme_constant_override("separation",0)
 	wallet_caption=copy(wallet_stack,"КОШЕЛЁК",12,SUB)
 	wallet=copy(wallet_stack,"",20,WHITE);wallet.clip_text=false;wallet.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING;wallet.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	view_toggle=action(premium_header,"Компактно",toggle_gallery,14);view_toggle.tooltip_text="Переключить крупную витрину / компактный каталог";view_toggle.icon=Premium.icon("grid");view_toggle.set_meta("market_button_symbol",15.)
 	close_button=action(premium_header,"Выйти",close,14);close_button.tooltip_text="Выйти из магазина [E / Esc]";close_button.size_flags_vertical=Control.SIZE_SHRINK_CENTER;close_button.icon=Premium.icon("exit");close_button.set_meta("market_button_symbol",16.)
 	var rule:=ColorRect.new();rule.name="Rule";shell.add_child(rule);rule.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	bar=HBoxContainer.new();shell.add_child(bar)
-	filter_panel=PanelContainer.new();bar.add_child(filter_panel);shelf_filter=HBoxContainer.new();filter_panel.add_child(shelf_filter)
+	bar=BoxContainer.new();bar.vertical=false;shell.add_child(bar)
+	filter_panel=PanelContainer.new();bar.add_child(filter_panel);shelf_filter=BoxContainer.new();shelf_filter.vertical=false;filter_panel.add_child(shelf_filter)
 	for i in category_names.size():
 		var tab:=action(shelf_filter,category_names[i],select_shelf.bind(i),14);tab.toggle_mode=true;tab.icon=Premium.icon(["grid","bottle","shirt"][i]);tab.set_meta("market_button_symbol",14.);chips.append(tab)
 	search_row=HBoxContainer.new();search_row.size_flags_horizontal=Control.SIZE_EXPAND_FILL;bar.add_child(search_row);search_icon=symbol(search_row,"search",SUB,16.)
@@ -199,33 +220,38 @@ func setup(owner_game:Node,parent:Control)->void:
 	energy_row=HBoxContainer.new();shell.add_child(energy_row);energy_icon=symbol(energy_row,"fuel",GREEN,16.)
 	energy=copy(energy_row,"",14,SUB);energy.size_flags_horizontal=Control.SIZE_EXPAND_FILL;energy.tooltip_text="Запас энергии текущего спортсмена"
 	energy_meter=ProgressBar.new();energy_meter.show_percentage=false;energy_meter.size_flags_vertical=Control.SIZE_SHRINK_CENTER;energy_meter.mouse_filter=Control.MOUSE_FILTER_IGNORE;energy_row.add_child(energy_meter)
-	scroll=ScrollContainer.new();shell.add_child(scroll);scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	market_body=HBoxContainer.new();market_body.size_flags_vertical=Control.SIZE_EXPAND_FILL;shell.add_child(market_body)
+	market_sidebar=VBoxContainer.new();market_sidebar.hide();market_body.add_child(market_sidebar)
+	scroll=ScrollContainer.new();market_body.add_child(scroll);scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;scroll.follow_focus=true;scroll.accessibility_name="Каталог товаров"
 	purchase_list=GridContainer.new();scroll.add_child(purchase_list);purchase_list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	for key in catalog("grocery")+catalog("sports"):
 		var id:=str(key);var tile:=PanelContainer.new();purchase_list.add_child(tile);tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		tile.focus_mode=Control.FOCUS_ALL;tile.accessibility_name=item_title(id);tile.focus_entered.connect(inspect.bind(id))
 		var stack:=VBoxContainer.new();tile.add_child(stack)
-		var upper:=HBoxContainer.new();stack.add_child(upper);upper.size_flags_vertical=Control.SIZE_EXPAND_FILL
+		var upper:=BoxContainer.new();upper.vertical=false;stack.add_child(upper);upper.size_flags_vertical=Control.SIZE_EXPAND_FILL;product_upper[id]=upper
 		var art_frame:=PanelContainer.new();art_frame.size_flags_vertical=Control.SIZE_SHRINK_CENTER;art_frame.mouse_filter=Control.MOUSE_FILTER_IGNORE;upper.add_child(art_frame);art_frames[id]=art_frame
 		var im:=TextureRect.new();art_frame.add_child(im);im.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;im.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		var at:=ART_IDS.find(id)
-		if at>=0:
-			var tex:=AtlasTexture.new();tex.atlas=ART;tex.region=Rect2((at%8)*80,floori(at/8.0)*80,80,80);tex.filter_clip=true;im.texture=tex
+		im.texture=product_texture(id)
 		im.mouse_filter=Control.MOUSE_FILTER_IGNORE;icons[id]=im
 		var labels:=VBoxContainer.new();upper.add_child(labels);labels.size_flags_horizontal=Control.SIZE_EXPAND_FILL;labels.size_flags_vertical=Control.SIZE_SHRINK_CENTER;labels.add_theme_constant_override("separation",0)
 		var title:=copy(labels,card_title(id),17,WHITE,false);title.max_lines_visible=2;title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;title.tooltip_text=item_title(id);titles[id]=title
 		var info:=copy(labels,brief(id),14,SUB);product_copy[id]=info
-		var lower:=HBoxContainer.new();stack.add_child(lower)
+		var lower:=BoxContainer.new();lower.vertical=false;stack.add_child(lower);product_lower[id]=lower
 		var status:=copy(lower,"",13,SUB);status.size_flags_horizontal=Control.SIZE_EXPAND_FILL;status.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;stocks[id]=status
 		status.resized.connect(fit_shortfall_text_by_id.bind(status.get_instance_id()),CONNECT_DEFERRED)
 		var b:=action(lower,"",buy.bind(id),15);b.focus_entered.connect(inspect.bind(id));tile.mouse_entered.connect(inspect.bind(id));b.mouse_entered.connect(inspect.bind(id));b.accessibility_name=item_title(id)
 		product_rows[id]=tile;buttons[id]=b
 	no_results=copy(shell,"Нет совпадений. Измените запрос или раздел.",16,SUB);no_results.hide()
 	footer_panel=PanelContainer.new();shell.add_child(footer_panel)
-	var foot:=VBoxContainer.new();footer_panel.add_child(foot);foot.add_theme_constant_override("separation",0)
+	inspector_scroll=ScrollContainer.new();inspector_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;inspector_scroll.follow_focus=true;footer_panel.add_child(inspector_scroll)
+	inspection_column=VBoxContainer.new();inspection_column.size_flags_horizontal=Control.SIZE_EXPAND_FILL;inspector_scroll.add_child(inspection_column)
+	var foot:=inspection_column;foot.add_theme_constant_override("separation",0)
+	selected_art=TextureRect.new();selected_art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;selected_art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;selected_art.mouse_filter=Control.MOUSE_FILTER_IGNORE;foot.add_child(selected_art);selected_art.hide()
+	selected_title=copy(foot,"",23,WHITE,false);selected_title.hide()
 	inspector_row=HBoxContainer.new();foot.add_child(inspector_row);inspector_icon=symbol(inspector_row,"info",AMBER,16.)
 	focus_note=copy(inspector_row,"",14,WHITE,false);focus_note.size_flags_horizontal=Control.SIZE_EXPAND_FILL;note=copy(foot,"",13,SUB,false)
+	inspection_column.reparent(footer_panel,false);inspector_scroll.hide()
 	get_viewport().size_changed.connect(fit_store,CONNECT_DEFERRED);resized.connect(fit_store)
 	hide();Motion.attach(self,close_button)
 
@@ -244,13 +270,12 @@ func _search_changed(_value:String)->void:
 	if visible:refresh()
 
 func tile_pigment(id:String)->Color:
-	if store!="sports":return GREEN
-	return AMBER if not id.contains(":") else [Color("#8cafa5"),Color("#9fbea9"),Color("#bea98a"),Color("#9da4bd")][int(id.get_slice(":",0))]
+	return Editorial.ACID if id==HEIGHT_SERVICE else Editorial.MUTED
 
 func tile_skin(id:String,selected:bool)->StyleBoxFlat:
 	var pigment:=tile_pigment(id)
-	var tint:=TILE.lerp(pigment,.12 if selected else .02)
-	var st:=plate(tint,pigment if selected else LINE.lerp(pigment,.17),6,density,10)
+	var tint:=Color("#242528") if selected else TILE
+	var st:=plate(tint,Editorial.ACID if selected else LINE,6,density,4)
 	# Paint only inside the existing margins; the edge does not change item or buy-button geometry.
 	st.border_width_left=maxi(2,roundi((3.0 if selected else 2.0)*density))
 	if selected:st.set_border_width_all(maxi(2,roundi(2.0*density)));st.border_width_left=maxi(3,roundi(3.0*density))
@@ -269,57 +294,102 @@ func inspect(id:String)->void:
 	if id.contains(":"):txt=kind(id)+" · "+card_title(id)+". "+item_description(id)
 	focus_note.text=txt;focus_note.tooltip_text=txt;focus_note.accessibility_name=txt
 	focus_note.visible=true;inspector_icon.visible=true
+	if gallery_mode:
+		selected_art.texture=product_texture(id);selected_art.show();selected_title.text=item_title(id);selected_title.show();inspector_scroll.scroll_vertical=0
 
 func select_shelf(index:int)->void:
 	shelf=clampi(index,0,2);unmark()
 	if is_instance_valid(scroll):scroll.scroll_vertical=0
 	if visible:refresh()
 
+func toggle_gallery()->void:
+	gallery_requested=not gallery_requested;theme_key="";scroll.scroll_vertical=0
+	fit_store();refresh();view_toggle.grab_focus()
+
+func arrange_view(use_gallery:bool,sports:bool,u:float,w:float,pref:float)->void:
+	gallery_mode=use_gallery
+	market_sidebar.visible=use_gallery and sports
+	bar.vertical=use_gallery;shelf_filter.vertical=use_gallery
+	if use_gallery:
+		if bar.get_parent()!=market_sidebar:bar.reparent(market_sidebar,false)
+		if footer_panel.get_parent()!=market_body:footer_panel.reparent(market_body,false)
+		if inspection_column.get_parent()!=inspector_scroll:inspection_column.reparent(inspector_scroll,false)
+		inspector_scroll.show();inspector_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+		market_sidebar.custom_minimum_size.x=(156. if w<1200. else 180.)*u
+		footer_panel.custom_minimum_size.x=(205. if w<1200. else 250.)*u;footer_panel.size_flags_vertical=Control.SIZE_EXPAND_FILL
+		selected_art.custom_minimum_size.y=(125. if w<1200. else 168.)*u
+		selected_art.visible=not inspect_id.is_empty();selected_title.visible=selected_art.visible
+		for chip in chips:chip.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	else:
+		if bar.get_parent()!=shell:bar.reparent(shell,false)
+		shell.move_child(bar,2)
+		if footer_panel.get_parent()!=shell:footer_panel.reparent(shell,false)
+		if inspection_column.get_parent()!=footer_panel:inspection_column.reparent(footer_panel,false)
+		inspector_scroll.hide();footer_panel.custom_minimum_size=Vector2.ZERO;footer_panel.size_flags_vertical=Control.SIZE_FILL
+		selected_art.hide();selected_title.hide()
+		for chip in chips:chip.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	for id in product_upper:
+		var upper:BoxContainer=product_upper[id];upper.vertical=use_gallery
+		var lower:BoxContainer=product_lower[id];lower.vertical=use_gallery
+		buttons[id].size_flags_horizontal=Control.SIZE_EXPAND_FILL if use_gallery else Control.SIZE_SHRINK_BEGIN
+
 func fit_store()->void:
 	if not is_inside_tree() or not is_instance_valid(footer_panel):return
-	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y)
-	var u:=1.0/px;var pref:=float(game.PCSettings.HUD_TEXT[game.hud_text_index])
-	var vp:=size*px;var w:=minf(vp.x-18.0,1480 if store=="sports" else 1150)
-	var cols:=clampi(floori((w-26.0)/(218.0+62.0*(pref-1.0))),1,5 if store=="sports" else 4)
-	if w<820 and (pref>=1.25 or store=="grocery"):cols=2
+	var px:=maxf(.01,get_viewport().get_stretch_transform().get_scale().y)
+	var u:=1.0/px;var pref:=float(game.PCSettings.HUD_TEXT[game.hud_text_index]);var vp:=size*px
+	var sports:=store=="sports"
+	var can_gallery:=vp.x>=1000. and vp.y>=540. and not store.is_empty()
+	var use_gallery:=can_gallery and gallery_requested
+	var w:=minf(vp.x-18.0,1480 if sports or use_gallery else 1150)
+	var usable:=w-26.
+	if use_gallery:usable-=((156. if w<1200. else 180.)+12. if sports else 0.)+(205. if w<1200. else 250.)+12.
+	var cols:=clampi(floori(usable/(218.0+62.0*(pref-1.0))),1,5 if sports else 4)
+	if use_gallery:cols=clampi(floori(usable/(176.0+52.0*(pref-1.0))),2,4 if sports else 4)
+	elif w<820 and (pref>=1.25 or not sports):cols=2
 	var rows:=ceili(float(catalog("sports").size())/cols)
 	var sports_h:=minf(800.0,202.0+rows*(102.0+82.0*(pref-1.0))+(16.0 if pref>=1.15 else 0.0))
-	var h:=minf(vp.y-16.0,sports_h if store=="sports" else (332.0+90.0*(pref-1.0) if cols>=4 else 430.0+100.0*(pref-1.0)))
+	var h:=minf(vp.y-16.0,vp.y-16.0 if use_gallery else (sports_h if sports else (332.0+90.0*(pref-1.0) if cols>=4 else 430.0+100.0*(pref-1.0))))
 	shop_frame.offset_left=-w*u*.5;shop_frame.offset_right=w*u*.5;shop_frame.offset_top=-h*u*.5;shop_frame.offset_bottom=h*u*.5
-	var key:="%s/%s/%s/%s/%s/%s"%[store,px,pref,cols,w,vp.y]
+	var key:="%s/%s/%s/%s/%s/%s/%s"%[store,px,pref,cols,w,vp.y,use_gallery]
 	if theme_key==key:return
-	theme_key=key;density=u;accent=AMBER if store=="sports" else GREEN
-	slim=vp.y<540 and store=="sports"
+	theme_key=key;density=u;accent=Editorial.ACID
+	arrange_view(use_gallery,sports,u,w,pref)
+	view_toggle.visible=can_gallery;view_toggle.text="Компактно" if use_gallery else "Витрина"
+	slim=vp.y<540 and sports
 	if slim and energy_row.get_parent()!=mast:energy_row.reparent(mast,false);mast.move_child(energy_row,0)
-	elif not slim and energy_row.get_parent()!=shell:energy_row.reparent(shell,false);shell.move_child(energy_row,3)
-	imprint.visible=not slim
-	purchase_list.columns=cols
-	shop_frame.add_theme_stylebox_override("panel",plate(BACK,LINE,10,u,13));shell.add_theme_constant_override("separation",roundi(5*u))
-	premium_header.add_theme_constant_override("separation",roundi(10*u));wallet_panel.add_theme_stylebox_override("panel",plate(Club.BOARD,accent.lerp(LINE,.48),5,u,9));wallet_icon.self_modulate=accent;wallet_caption.add_theme_color_override("font_color",SUB)
-	filter_panel.add_theme_stylebox_override("panel",plate(Club.BOARD,LINE,2,u,9));search_row.add_theme_constant_override("separation",roundi(4*u));count_panel.add_theme_stylebox_override("panel",plate(Club.BOARD,LINE,4,u,7))
+	elif not slim and energy_row.get_parent()!=shell:energy_row.reparent(shell,false)
+	if not slim and energy_row.get_parent()==shell:shell.move_child(energy_row,2 if use_gallery else 3)
+	imprint.visible=not slim;purchase_list.columns=cols
+	shop_frame.add_theme_stylebox_override("panel",plate(BACK,LINE,10,u,4));shell.add_theme_constant_override("separation",roundi(6*u))
+	premium_header.add_theme_constant_override("separation",roundi(9*u));wallet_panel.add_theme_stylebox_override("panel",plate(Editorial.CARD,LINE,6,u,4));wallet_icon.self_modulate=accent;wallet_caption.add_theme_color_override("font_color",SUB)
+	filter_panel.add_theme_stylebox_override("panel",plate(Editorial.CARD,LINE,3,u,4));search_row.add_theme_constant_override("separation",roundi(4*u));count_panel.add_theme_stylebox_override("panel",plate(Editorial.CARD,LINE,4,u,4))
 	energy_row.add_theme_constant_override("separation",roundi(5*u));energy_meter.custom_minimum_size=Vector2(100*u,6*u);energy_meter.visible=not slim and vp.x>=960.;energy_icon.self_modulate=GREEN;inspector_icon.self_modulate=accent
+	energy_meter.add_theme_stylebox_override("background",Editorial.plate(Editorial.LINE,Color(0,0,0,0),u,0.));energy_meter.add_theme_stylebox_override("fill",Editorial.plate(Editorial.ACID,Color(0,0,0,0),u,0.))
 	var rule:=shell.get_node("Rule") as ColorRect;rule.color=accent;rule.custom_minimum_size.y=maxf(1,2*u)
-	wallet.add_theme_color_override("font_color",WHITE);imprint.add_theme_color_override("font_color",accent);footer_panel.add_theme_stylebox_override("panel",plate(Club.BOARD,LINE,5,u,9))
-	inspector_row.add_theme_constant_override("separation",roundi(6*u))
-	var room:=w-22-20 - (cols-1)*7
-	var cell_w:=floorf(room/cols)*u
+	wallet.add_theme_color_override("font_color",WHITE);imprint.add_theme_color_override("font_color",accent);footer_panel.add_theme_stylebox_override("panel",plate(Editorial.CARD,LINE,6,u,4))
+	inspector_row.add_theme_constant_override("separation",roundi(6*u));market_body.add_theme_constant_override("separation",roundi(10*u));bar.add_theme_constant_override("separation",roundi(7*u));inspection_column.add_theme_constant_override("separation",roundi(5*u))
+	var cell_w:=floorf((usable-20.0-(cols-1)*7.)/cols)*u
 	for id in buttons:
 		var tile:PanelContainer=product_rows[id];tile.custom_minimum_size=Vector2(cell_w,clampf(84+45*(pref-1),84,103)*u)
 		tile.add_theme_stylebox_override("panel",tile_skin(id,false));var stack:VBoxContainer=tile.get_child(0)
-		stack.add_theme_constant_override("separation",roundi(4*u))
-		stack.get_child(0).add_theme_constant_override("separation",roundi(6*u))
-		icons[id].custom_minimum_size=Vector2.ONE*roundi((44.0+14.0*(pref-1.0)+(3.0 if cell_w/u>=250. and vp.y>=550. else 0.))*u)
-		var pigment:=tile_pigment(id);art_frames[id].add_theme_stylebox_override("panel",plate(BACK.lerp(pigment,.065),LINE.lerp(pigment,.24),0,u,8));product_copy[id].add_theme_color_override("font_color",pigment)
+		stack.add_theme_constant_override("separation",roundi(4*u));stack.get_child(0).add_theme_constant_override("separation",roundi(6*u))
+		var art_px:=clampf(cell_w/u*.62,102.,154.) if use_gallery else (49.+14.*(pref-1.))
+		icons[id].custom_minimum_size=Vector2(0. if use_gallery else art_px,art_px)*u
+		art_frames[id].size_flags_horizontal=Control.SIZE_EXPAND_FILL if use_gallery else Control.SIZE_SHRINK_CENTER
+		art_frames[id].custom_minimum_size.y=art_px*u
+		art_frames[id].add_theme_stylebox_override("panel",plate(Editorial.CARD,LINE,0,u,3));product_copy[id].add_theme_color_override("font_color",SUB)
 		buttons[id].custom_minimum_size.y=30*u*pref;coat(buttons[id],AMBER,BACK,u,true)
 	for it in shop_frame.find_children("*","Control",true,false):
-		if it.has_meta("market_points"):it.add_theme_font_size_override("font_size",maxi(10,roundi(float(it.get_meta("market_points"))*pref*u)))
+		if it.has_meta("market_points"):
+			it.add_theme_font_override("font",Editorial.FONT_DISPLAY if it==heading or it==wallet or it==selected_title or it in titles.values() else (Editorial.FONT_BOLD if it is Button else Editorial.FONT_BODY))
+			it.add_theme_font_size_override("font_size",maxi(10,roundi(float(it.get_meta("market_points"))*pref*u)))
 		if it.has_meta("market_symbol"):it.custom_minimum_size=Vector2.ONE*roundi(float(it.get_meta("market_symbol"))*u*minf(1.12,pref))
 		if it is Button and it.has_meta("market_button_symbol"):
 			it.add_theme_constant_override("icon_max_width",roundi(float(it.get_meta("market_button_symbol"))*u));it.add_theme_constant_override("h_separation",roundi(5*u));it.expand_icon=false
 	coat(close_button,TILE,WHITE,u);close_button.custom_minimum_size=Vector2(70*u,36*u*pref)
+	coat(view_toggle,TILE,WHITE,u);view_toggle.custom_minimum_size.y=36*u*pref
 	purchase_list.add_theme_constant_override("h_separation",roundi(7*u));purchase_list.add_theme_constant_override("v_separation",roundi(7*u))
-	search_box.custom_minimum_size.x=96*u
-	wallet.custom_minimum_size.x=92*u*pref
+	search_box.custom_minimum_size.x=96*u;wallet.custom_minimum_size.x=92*u*pref
 	shelf_filter.add_theme_constant_override("separation",roundi(3*u))
 	for b in chips:b.custom_minimum_size.y=32*u*pref
 	for id in stocks:fit_shortfall_text(stocks[id]);fit_buy_icon(id)
@@ -332,7 +402,7 @@ func fit_buy_icon(id:String)->void:
 	var available:=tile.custom_minimum_size.x-12.*u-b.get_theme_stylebox("normal").get_minimum_size().x-text_width
 	# Unavailable items keep the full existing shortfall room. Only an
 	# affordable action with sufficient real room receives the basket icon.
-	b.icon=Premium.icon("basket") if id!=HEIGHT_SERVICE and not b.disabled and available>=icon_width+5.*u+52.*u else null
+	b.icon=Premium.icon("basket") if id!=HEIGHT_SERVICE and not b.disabled and available>=icon_width+5.*u+(0. if gallery_mode else 52.*u) else null
 	b.add_theme_constant_override("icon_max_width",roundi(icon_width));b.add_theme_constant_override("h_separation",roundi(5.*u));b.expand_icon=false
 
 # Keep the amount and the full explanatory tooltip/accessibility string. A
@@ -395,8 +465,8 @@ func close() -> void:
 
 func refresh()->void:
 	var sports:=store=="sports"
-	note.visible=not note.text.is_empty();note.add_theme_color_override("font_color",Club.WATER if not note.text.begins_with("Не удалось") else Color("#f2a59a"))
-	heading.text="Спорттовары" if sports else "Продуктовый"
+	note.visible=not note.text.is_empty();note.add_theme_color_override("font_color",Editorial.PAPER if not note.text.begins_with("Не удалось") else Editorial.RED)
+	heading.text="СПОРТМАГАЗИН" if sports else "ПРОДУКТОВЫЙ"
 	imprint.text="ДВОР   /   ЭКИПИРОВКА" if sports else "ДВОР   /   ПРОДУКТЫ"
 	wallet.text="%d ₽"%game.economy.balance;wallet.tooltip_text="Кошелёк: %d ₽"%game.economy.balance;wallet.accessibility_name=wallet.tooltip_text
 	var nutrition:Dictionary=game.nutrition_status();energy.text=energy_text(nutrition);energy.visible=not energy.text.is_empty();energy_row.visible=energy.visible;energy.tooltip_text=energy.text;energy.accessibility_name=energy.text
@@ -438,8 +508,14 @@ func refresh()->void:
 	counter.text="%d / %d"%[count,shown.size()]
 	navigation_style()
 	if not product_rows.has(inspect_id) or not product_rows[inspect_id].visible:inspect_id=""
+	if inspect_id.is_empty() and gallery_mode:
+		if sports and product_rows["protein"].visible:inspect_id="protein"
+		else:
+			for id in shown:
+				if product_rows[id].visible:inspect_id=id;break
 	if not inspect_id.is_empty():inspect(inspect_id)
 	else:
+		selected_art.hide();selected_title.hide()
 		focus_note.text="Выберите товар, чтобы прочитать описание.";focus_note.tooltip_text=focus_note.text;focus_note.accessibility_name=focus_note.text
 		focus_note.visible=count>0;inspector_icon.visible=count>0
 

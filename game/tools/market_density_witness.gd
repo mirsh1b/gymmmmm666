@@ -31,6 +31,9 @@ func run()->void:
 			for zone in ["grocery","sports"]:
 				g.walk_pos=Map.SHOP_POINTS[zone];g.athlete.position=g.walk_pos
 				var sh=g.campus_shop;check(sh.enter(),"enter "+zone);await step(8)
+				# Keep the entire old compact availability contract; the new default
+				# larger-image gallery is checked separately. Switch through actual UI.
+				if variant=="after" and sh.gallery_mode:sh.view_toggle.pressed.emit();await step(8)
 				var sc:=sh.purchase_list.get_parent() as ScrollContainer;sc.scroll_vertical=0;sh.close_button.grab_focus();await step()
 				var view:Rect2=sc.get_global_rect();var px:=root.get_stretch_transform().get_scale().y;var total:=0;var full:=0;var seen:={}
 				for id in sh.product_rows:
@@ -40,7 +43,7 @@ func run()->void:
 					if view.grow(1).encloses(tile.get_global_rect()) and view.grow(1).encloses(sh.buttons[id].get_global_rect()):full+=1
 					if variant=="after":
 						var im:TextureRect=sh.icons[id];var tex:=im.texture as AtlasTexture
-						check(is_instance_valid(tex) and tex.region.size==Vector2(80,80) and not seen.has(tex.region.position),"unique original art "+id);seen[tex.region.position]=true
+						check(is_instance_valid(tex) and tex.region.size==sh.ART_CELL and not seen.has(tex.region.position),"unique original art "+id);seen[tex.region.position]=true
 						check(sh.product_copy[id].get_theme_font_size("font_size")*px>=13.3 and sh.buttons[id].get_theme_font_size("font_size")*px>=14.2,"readable actual type "+id)
 						check(tile.get_global_rect().grow(1).encloses(sh.buttons[id].get_global_rect()),"buy button not cropped "+id)
 						var title:Label=sh.titles[id];check(title.get_line_count()<=2 and tile.get_global_rect().grow(1).encloses(title.get_global_rect()),"full product name "+id+" "+str(size))
