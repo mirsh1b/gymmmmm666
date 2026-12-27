@@ -6,13 +6,15 @@ import struct
 import time
 import zlib
 from functools import lru_cache
+from launcher_hero_art import WIDE_B64, COMPACT_B64
 
-# Same restrained club identity as the actual in-game entrance. The symbols
-# are original line geometry, rasterized into Tk's native PNG images without
-# adding Pillow, browser widgets, external fonts or packaging dependencies.
-INK, BOARD, CARD, LINE = "#121918", "#1c2724", "#202d29", "#3d4d45"
+# Same editorial identity as the authored game entrance: original ImageGen
+# courtyard artwork, charcoal/ivory typography and one acidic primary action.
+# Tk uses embedded native PNG artwork and original vector-derived icons;
+# all status, labels, actions and diagnostics remain actual live widgets.
+INK, BOARD, CARD, LINE = "#101113", "#1a1b1d", "#202124", "#535456"
 PAPER, MUTED, GOLD, GOLD_HOVER, TEAL, RED = (
-    "#f4eddf", "#b5c5b9", "#d9b677", "#edd09b", "#91baa9", "#f2a59a")
+    "#f4eddd", "#c1beb5", "#dcf44e", "#eaf989", "#dcf44e", "#ffb0a7")
 
 
 def _poly(*points):
@@ -105,6 +107,10 @@ class LauncherView:
         except tk.TclError:
             pass
         self._icon_images = {}
+        self._hero_images = {
+            "wide": tk.PhotoImage(master=self.root, data=WIDE_B64),
+            "compact": tk.PhotoImage(master=self.root, data=COMPACT_B64),
+        }
 
         def image(name, tint=PAPER, side=20):
             key = (name, tint, side)
@@ -132,8 +138,8 @@ class LauncherView:
         self._premium_button = IconAction
         for name, color in (("App", INK), ("Card", CARD), ("Board", BOARD)):
             style.configure(name + ".TFrame", background=color)
-        for name, fg, pts, weight in (("CardTitle", PAPER, 17, "bold"),
-                                       ("Status", PAPER, 17, "bold"),
+        for name, fg, pts, weight in (("CardTitle", PAPER, 18, "bold"),
+                                       ("Status", PAPER, 19, "bold"),
                                        ("Detail", PAPER, 12, "normal"),
                                        ("Build", MUTED, 11, "normal"),
                                        ("Eyebrow", GOLD, 10, "bold")):
@@ -142,29 +148,29 @@ class LauncherView:
         style.configure("Footer.TLabel", background=INK, foreground=MUTED, font=("Segoe UI", 10))
         for name, bg, fg, active, font_size, padding in (
                 ("Accent", GOLD, INK, GOLD_HOVER, 16, (15, 10)),
-                ("Secondary", BOARD, PAPER, "#34433a", 11, (12, 9))):
+                ("Secondary", BOARD, PAPER, "#343539", 11, (12, 9))):
             style.configure(name + ".TButton", background=bg, foreground=fg, bordercolor=LINE,
                             borderwidth=1 if name == "Secondary" else 0, relief="flat",
                             focusthickness=2, focuscolor=GOLD_HOVER, padding=padding,
                             font=("Segoe UI", font_size, "bold"))
-            style.map(name + ".TButton", background=[("disabled", "#2c3630"), ("pressed", "#b89155" if name == "Accent" else "#405149"), ("active", active)],
-                      foreground=[("disabled", "#a1afa5")])
-        style.configure("Accent.Horizontal.TProgressbar", troughcolor=LINE, background=TEAL,
-                        bordercolor=CARD, thickness=9)
+            style.map(name + ".TButton", background=[("disabled", "#303136"), ("pressed", "#b6c83a" if name == "Accent" else "#47484a"), ("active", active)],
+                      foreground=[("disabled", "#a3a2a3")])
+        style.configure("Accent.Horizontal.TProgressbar", troughcolor=LINE, background=GOLD,
+                        bordercolor=CARD, thickness=10)
         self.root.configure(bg=INK)
-        shell = ttk.Frame(self.root, style="App.TFrame", padding=(22, 16))
+        shell = ttk.Frame(self.root, style="App.TFrame", padding=(18, 14))
         shell.pack(fill="both", expand=True)
         self.overview = ttk.Frame(shell, style="App.TFrame")
         self.overview.pack(fill="x", expand=True)
-        self.hero = tk.Canvas(self.overview, height=116, bg=INK, highlightthickness=0)
+        self.hero = tk.Canvas(self.overview, height=154, bg=INK, highlightthickness=0)
         self.hero.pack(fill="x")
         self.hero.bind("<Configure>", self.draw_hero)
 
-        panel = ttk.Frame(self.overview, style="Card.TFrame", padding=(20, 15))
-        panel.pack(fill="x", pady=(7, 0))
+        panel = ttk.Frame(self.overview, style="Card.TFrame", padding=(18, 12))
+        panel.pack(fill="x", pady=(8, 0))
         title = ttk.Frame(panel, style="Card.TFrame")
         title.pack(fill="x")
-        ttk.Label(title, text="01  /  СОСТОЯНИЕ ИГРЫ", style="Eyebrow.TLabel").pack(anchor="w")
+        ttk.Label(title, text="СОСТОЯНИЕ  /  PC", style="Eyebrow.TLabel").pack(anchor="w")
         self.status_label = ttk.Label(title, textvariable=self.status, style="Status.TLabel")
         self.status_label.pack(fill="x", anchor="w", pady=(3, 0))
         self.status_label.bind("<Configure>", lambda e: self.status_label.configure(wraplength=max(180, e.width - 4)))
@@ -172,7 +178,7 @@ class LauncherView:
         self.build_label.pack(fill="x", anchor="w", pady=(3, 0))
         self.build_label.bind("<Configure>", lambda e: self.build_label.configure(wraplength=max(180, e.width - 4)))
         detail = ttk.Label(panel, textvariable=self.detail, style="Detail.TLabel", justify="left")
-        detail.pack(fill="x", pady=(10, 9))
+        detail.pack(fill="x", pady=(8, 8))
         detail.bind("<Configure>", lambda e: detail.configure(wraplength=max(180, e.width - 4)))
         progress_row = ttk.Frame(panel, style="Card.TFrame")
         progress_row.pack(fill="x")
@@ -181,7 +187,7 @@ class LauncherView:
         self.progressbar.pack(side="left", fill="x", expand=True, padx=(0, 12))
         ttk.Label(progress_row, textvariable=self.progress_text, style="Build.TLabel").pack(side="right")
         actions = ttk.Frame(panel, style="Card.TFrame")
-        actions.pack(fill="x", pady=(14, 0))
+        actions.pack(fill="x", pady=(12, 0))
         self.play_button = IconAction(actions, text="Скачать игру" if self.install_mode else "Играть",
                                       command=self.update if self.install_mode else self.play,
                                       style="Accent.TButton", state="disabled", accent=True)
@@ -203,7 +209,7 @@ class LauncherView:
         self.update_button = UpdateAction(actions, text="Обновить", command=self.update,
                                           style="Secondary.TButton", state="disabled", icon="update")
         foot = ttk.Frame(shell, style="App.TFrame")
-        foot.pack(fill="x", pady=(14, 0))
+        foot.pack(fill="x", pady=(11, 0))
         self.details_button = IconAction(foot, text="Диагностика  +", command=self.toggle_details,
                                          style="Secondary.TButton", icon="diagnostic")
         self.details_button.pack(side="left")
@@ -228,6 +234,18 @@ class LauncherView:
                                padx=9, pady=6, state="disabled")
         self.monitor.pack(fill="both", expand=True)
         self.diagnostics_open = False
+        self.root.bind("<Configure>", self._fit_hero, add="+")
+        self._fit_hero()
+
+    def _fit_hero(self, event=None):
+        if event is not None and event.widget is not self.root:
+            return
+        # Preserve the compact/diagnostics geometry contract at 630x450.
+        # At ordinary desktop size the authored photo becomes the visual hero.
+        h = self.root.winfo_height()
+        target = 112 if self.diagnostics_open else max(116, min(218, 116 + round(max(0, h - 450) * .70)))
+        if int(self.hero.cget("height")) != target:
+            self.hero.configure(height=target)
 
     def toggle_details(self):
         self.diagnostics_open = not self.diagnostics_open
@@ -240,33 +258,29 @@ class LauncherView:
             self.overview.pack_configure(expand=True)
             self.root.minsize(630, 450)
         self.details_button.configure(text="Диагностика  −" if self.diagnostics_open else "Диагностика  +")
+        self._fit_hero()
 
     def draw_hero(self, _event):
         c = self.hero
         c.delete("all")
         w, h = c.winfo_width(), c.winfo_height()
-        # The same distinctive pull-up badge used by the game startup. The
-        # composed geometry is crisp at all widths; no low-resolution bitmap.
-        scale, ox, oy = .53, 29, 55
-        def coordinates(points):
-            return [v for x, y in points for v in (ox + x * scale, oy + y * scale)]
-        c.create_polygon(coordinates([(-48,-35),(-34,-48),(48,-48),(48,35),(34,48),(-48,48)]), fill=GOLD, outline="")
-        c.create_line(*coordinates([(-36,-25),(36,-25)]), fill=INK, width=3)
-        c.create_line(*coordinates([(-27,-24),(-27,-3),(-12,5),(12,5),(27,-3),(27,-24)]), fill=INK, width=4, joinstyle="round")
-        c.create_oval(ox-9*scale, oy-17*scale, ox+9*scale, oy+1*scale, fill=INK, outline="")
-        c.create_polygon(coordinates([(-15,3),(15,3),(7,28),(0,34),(-7,28)]), fill=INK, outline="")
-        c.create_text(78, 8, anchor="nw", text="КЛУБ УЛИЧНОЙ ТРЕНИРОВКИ", font=("Segoe UI", 9, "bold"), fill=TEAL)
-        c.create_text(74, 25, anchor="nw", text="ДВОР", font=("Segoe UI", 35, "bold"), fill=PAPER)
-        c.create_text(79, 91, anchor="nw", text="Твоя площадка. Твоя карьера.", font=("Segoe UI", 12), fill=MUTED)
-        # Sparse architectural rules with a quiet bronze accent. No fake stats
-        # or oversized equipment clipart competing with the game CTA.
-        if w >= 520:
-            for i in range(5):
-                x = w - 188 + i * 36
-                c.create_line(x, 6, x - 49, h - 9, fill="#2a3d34", width=1)
-            c.create_line(w - 118, 22, w - 5, 22, fill=GOLD, width=2)
-            c.create_text(w - 7, 32, anchor="ne", text="КАРЬЕРА / PC", font=("Segoe UI", 10, "bold"), fill=MUTED)
-        c.create_line(0, h - 1, w, h - 1, fill=LINE, width=1)
+        if w < 4 or h < 4:
+            return
+        art = self._hero_images["wide" if w >= 760 or h > 176 else "compact"]
+        # Original photograph-like art only. Native Canvas text overlays
+        # stay sharp, and the actual Play/update/recovery widgets below have
+        # not been rasterized or replaced by an image.
+        c.create_image(w, h // 2, anchor="e", image=art)
+        x = 20 if w < 760 else 28
+        big = h >= 148
+        c.create_text(x, 8 if not big else 14, anchor="nw", text="WORKOUT  /  PC",
+                      font=("Segoe UI", 10, "bold"), fill=GOLD)
+        c.create_text(x-3, 21 if not big else 33, anchor="nw", text="ДВОР",
+                      font=("Segoe UI", 38 if not big else 54, "bold"), fill=PAPER)
+        c.create_text(x, h-33 if not big else h-47, anchor="nw",
+                      text="СИМУЛЯТОР ТРЕНИРОВОК", font=("Segoe UI", 10 if not big else 13, "bold"), fill=PAPER)
+        c.create_line(x, h-10 if not big else h-16, x+66, h-10 if not big else h-16, fill=GOLD, width=3)
+        c.create_line(0, h-1, w, h-1, fill=LINE, width=1)
 
     def show_home(self):
         if self.updating:
@@ -303,7 +317,7 @@ class LauncherView:
         if any(token in lowered for token in ("ошиб", "не удалось", "повреж", "недоступ")):
             color = RED
         elif any(token in lowered for token in ("не установ", "провер", "скач", "установ", "обновлен")):
-            color = GOLD
+            color = PAPER
         else:
             color = TEAL
         self.status_label.configure(foreground=color)

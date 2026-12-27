@@ -148,9 +148,9 @@ class Launcher(LauncherView, LauncherRuntime):
 
         self.root = tk.Tk()
         self.root.title("ДВОР · Лаунчер")
-        self.root.geometry("820x490")
+        self.root.geometry("900x560")
         self.root.minsize(630, 450)
-        self.root.configure(bg="#0b1017")
+        self.root.configure(bg="#101113")
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
         self.status = tk.StringVar(value="Готов к запуску")

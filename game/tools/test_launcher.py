@@ -1,4 +1,7 @@
+import base64
+import hashlib
 import json
+import struct
 import tempfile
 from pathlib import Path
 import unittest
@@ -8,6 +11,14 @@ import launch_pc
 
 
 class LauncherTests(unittest.TestCase):
+    def test_editorial_hero_is_exact_embedded_png_without_runtime_dependency(self):
+        import launcher_hero_art as art
+        for encoded, dimensions, expected in ((art.WIDE_B64, art.WIDE_SIZE, art.WIDE_SHA256),
+                                               (art.COMPACT_B64, art.COMPACT_SIZE, art.COMPACT_SHA256)):
+            raw = base64.b64decode(encoded, validate=True)
+            self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(struct.unpack(">II", raw[16:24]), dimensions)
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), expected)
     def test_package_health_reports_missing_components(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
