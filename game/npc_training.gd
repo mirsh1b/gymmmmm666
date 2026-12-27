@@ -2,6 +2,8 @@ extends "res://npc/training_plan.gd"
 ## Workout execution and adaptation. Roster creation and planning live in training_plan.gd.
 
 const Dose = preload("res://training_dose.gd")
+const PaidBodyGrowth=preload("res://core/paid_body_growth.gd")
+const EarnedGripGrowth=preload("res://core/earned_grip_growth.gd")
 
 static func decay(p: Dictionary,dt: float) -> void:
 	if p.has("local_pump"):
@@ -142,11 +144,21 @@ static func record(p: Dictionary,a: Dictionary,value: float) -> void:
 	p.records[key]=maxf(float(p.records.get(key,0.0)),value)
 
 static func apply_earned(p: Dictionary,a: Dictionary) -> void:
-	p.physique=Physique.clean(p.get("physique",{}),p.growth,int(p.get("physique_id",-1)))
-	Physique.growth_step(p.physique,a.earned_g,int(a.ex),int(a.grip),bool(a.transition),int(p.get("physique_id",-1)),float(a.earned_grip))
+	var identity:=int(p.get("physique_id",-1))
+	p.physique=Physique.clean(p.get("physique",{}),p.growth,identity)
+	# Residents have always used genuinely completed, normally nourished work
+	# (they have no player grocery ledger). Use the same paid local-dose curve
+	# and grip adaptation as a normally fed player, preserving identity bias.
+	# No score, skill, strength or set is granted here except the existing dose.
+	var prior_growth:Array=p.growth.duplicate()
+	var regional:=Physique.region_doses(a.earned_g,float(a.earned_grip),int(a.ex),int(a.grip))
 	Dose.adapt(p.strength, p.endurance, p.growth, a.earned_s, a.earned_e, a.earned_g)
-	p.grip+=Balance.attribute_gain(float(p.grip),WorkoutPerformance.BASE_GRIP,float(a.earned_grip),0.14,50.0)
-	p.grip_endurance+=Balance.attribute_gain(float(p.grip_endurance),WorkoutPerformance.BASE_GRIP_ENDURANCE,float(a.earned_grip),0.12,45.0)
+	var body:=PaidBodyGrowth.advance(prior_growth,p.physique,regional,int(a.ex),identity)
+	p.growth=body.growth
+	p.physique.groups=body.groups
+	var grip:=float(p.grip);var grip_endurance:=float(p.grip_endurance)
+	p.grip=maxf(grip,minf(1000.0,grip+EarnedGripGrowth.strength_gain(grip,float(a.earned_grip))))
+	p.grip_endurance=maxf(grip_endurance,minf(1000.0,grip_endurance+EarnedGripGrowth.endurance_gain(grip_endurance,float(a.earned_grip))))
 	p.power+=Balance.attribute_gain(float(p.power),WorkoutPerformance.BASE_POWER,float(a.earned_power),0.13,35.0)
 	a.earned_s=zero_six()
 	a.earned_e=zero_six()

@@ -2,6 +2,8 @@ extends RefCounted
 ## Workout capacity, fatigue, progression, recovery, records and equipment load.
 
 const Dose = preload("res://training_dose.gd")
+const PaidBodyGrowth=preload("res://core/paid_body_growth.gd")
+const EarnedGripGrowth=preload("res://core/earned_grip_growth.gd")
 const State = preload("res://core/session_state.gd")
 
 static func weights(g: State, phase: int = -1) -> Array:
@@ -338,16 +340,19 @@ static func finish_set(g: State) -> void:
 		var total := 0.0
 		for work in g.work:
 			total += float(work)
+		var prior_growth:=g.growth.duplicate()
 		Dose.adapt(g.strength, g.endurance, g.growth, g.earned_work, g.earned_endurance, g.earned_growth)
 		var paid_dose := 0.0
 		for i in range(6):
 			paid_dose += maxf(float(g.earned_growth[i]),float(g.nourished_endurance[i]))
 		g.physique.fat = State.Composition.adapted_fat(float(g.physique.fat), paid_dose, g.nutrition.kcal/State.SportNutrition.MAX_KCAL)
-		State.Physique.growth_step(g.physique,g.earned_growth,g.exercise,g.grip,g.transitioned,-1,g.earned_visual_grip)
-		# Accumulate only the nourished morphology/grip dose already credited
-		# by actual clean units. This saves the future regional ledger without
-		# changing today's mass, shape, strength or adaptation formulas.
-		g.composition_v1=State.CareerComposition.credit_paid(g.composition_v1,g.height_cm,g.growth,g.physique,State.Physique.region_doses(g.earned_growth,g.earned_visual_grip,g.exercise,g.grip))
+		var paid_regions:=State.Physique.region_doses(g.earned_growth,g.earned_visual_grip,g.exercise,g.grip)
+		var body:=PaidBodyGrowth.advance(prior_growth,g.physique,paid_regions,g.exercise)
+		g.growth=body.growth
+		g.physique.groups=body.groups
+		# Keep the original, unscaled and fully nourished local-dose ledger.
+		# Save and wire already carry the bounded authoritative morphology.
+		g.composition_v1=State.CareerComposition.credit_paid(g.composition_v1,g.height_cm,g.growth,g.physique,paid_regions)
 		if is_instance_valid(g.athlete) and is_instance_valid(g.athlete.anatomical_model):
 			g.athlete.anatomical_model.set_physique(g.physique,g.growth)
 		if g.first_tired < 0 and total > 0.0:
@@ -357,8 +362,8 @@ static func finish_set(g: State) -> void:
 					highest = float(g.fatigue[i])
 					g.first_tired = i
 		# Only credited repetitions / valid holds can improve these attributes.
-		g.grip_strength = minf(1000.0,g.grip_strength + State.Balance.attribute_gain(g.grip_strength, State.WorkoutPerformance.BASE_GRIP, g.earned_grip, 0.14, 50.0))
-		g.grip_endurance = minf(1000.0,g.grip_endurance + State.Balance.attribute_gain(g.grip_endurance, State.WorkoutPerformance.BASE_GRIP_ENDURANCE, g.earned_grip, 0.12, 45.0))
+		g.grip_strength = minf(1000.0,g.grip_strength + EarnedGripGrowth.strength_gain(g.grip_strength,g.earned_grip))
+		g.grip_endurance = minf(1000.0,g.grip_endurance + EarnedGripGrowth.endurance_gain(g.grip_endurance,g.earned_grip))
 		g.explosive_power = minf(1000.0,g.explosive_power + State.Balance.attribute_gain(g.explosive_power, State.WorkoutPerformance.BASE_POWER, g.earned_power, 0.13, 35.0))
 		var limiting: String = "Хват" if g.uses_grip() and State.WorkoutPerformance.grip_ratio(g.grip_strength, g.grip_fatigue, g.grip_load()) < 1.05 else (str(State.MUSCLES[g.first_tired]) if g.first_tired >= 0 else "нет")
 		if is_instance_valid(g.load_label):
