@@ -61,7 +61,9 @@ func go():
   scores.append({"exercise":row.exercise,"score":row.player_score,"units":row.units});actual_names.append(row.name)
  ck(game.economy.balance==200+int(last.get("paid",0)) and int(last.get("paid",0))>0,"actual completed one-time prize persisted")
  await open_board();var board:Control=game.competition_panel;await click(board.tabs[2]);ck(board.page==2 and board.state.last==last and board.result_title.text.contains("Три дисциплины"),"actual history board matches saved runtime result")
- ck(board.result_rows.get_child_count()>last.standings.size() and board.notice.text.contains(str(last.paid)),"actual aggregate, round rows and payout shown")
+ var prize_text:="Приз: %d ₽"%int(last.paid)
+ print("NATIVE HISTORY aggregate rows=",board.result_rows.get_child_count()," actual overall field=",last.standings.size()," notice=",board.notice.text," expected prize=",prize_text)
+ ck(board.result_rows.get_child_count()>last.standings.size() and board.notice.text.contains(prize_text),"actual aggregate, round rows and payout shown")
  await capture("history-overall")
  var third:Label=null
  for label in board.result_rows.get_children():

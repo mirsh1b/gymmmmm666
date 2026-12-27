@@ -42,7 +42,7 @@ jobs:
           if((Get-FileHash "$proof/presentation.patch").Hash -ne '4A9760B1A04D270790AF3EADA2C3505A2B0C2317BF2AF9347C6B8AF983A75191'){throw 'Exact cosmetic patch mismatch'}
           if((Get-FileHash "$app/game/tools/series_career_test.gd").Hash -ne '7C4592791A9D94AAB5EF74D4A19790DC96A3F87A374C056163877C63AEB73BC6'){throw 'Exact final career witness mismatch'}
           if((Get-FileHash "$proof/career-seed.gd").Hash -ne '35ACEDE1B342B51AFBDA441A65EF85C2C075AE470C652F262EDE62F77C26B0F5'){throw 'Actual career seed witness mismatch'}
-          if((Get-FileHash "$proof/series-view.gd").Hash -ne 'CD1391FCC4A2D389D6519F29B7FF2FC247F0DFCC118FC6D68330D330B4338E01'){throw 'Exact original capture witness mismatch'}
+          if((Get-FileHash "$proof/series-view.gd").Hash -ne '3C7C8BF26EA3B6E3DBB612E2CC8F2E3163286A805B96050A146164CE8D215B0A'){throw 'Exact original capture witness mismatch'}
           $panel='D64E672518D85373B03FF97C19CEE035A58B542046582E8CDC818162B759FCD1'
           if($env:SIDE -eq 'before'){
             git -C $app apply --check -R "$proof/presentation.patch"; if($LASTEXITCODE){throw 'Reverse cosmetic check failed'}
