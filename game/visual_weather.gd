@@ -106,6 +106,9 @@ func register_surface(node: MeshInstance3D, color: Color, pavement: float, surfa
 	mat.set_shader_parameter("grass_surface",preload("res://assets/park_cc0/grass-surface.jpg"))
 	mat.set_shader_parameter("walk_color",preload("res://assets/park_cc0/walk-color.jpg"))
 	mat.set_shader_parameter("walk_surface",preload("res://assets/park_cc0/walk-surface.jpg"))
+	if surface_kind==1:
+		mat.set_shader_parameter("track_pigment",preload("res://assets/court_rubber/track_pigment.webp"))
+		mat.set_shader_parameter("track_surface",preload("res://assets/court_rubber/track_surface.webp"))
 	mat.set_shader_parameter("dry_color", color)
 	mat.set_shader_parameter("pavement", pavement)
 	mat.set_shader_parameter("surface_kind",surface_kind)

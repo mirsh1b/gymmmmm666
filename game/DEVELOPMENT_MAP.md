@@ -81,3 +81,5 @@
 Парк: лицензированные CC0 PBR-материалы и раздельные кроны High/Ultra → `assets/park_cc0/SOURCES.md`, `environment/spray_canopy.gd`, `environment/scenery_resources.gd`, `weather_surface.gdshader` → `tools/park_material_reboot_test.gd`, `tools/park_test.gd`, `tools/living_environment_test.gd`.
 
 Регулируемое усилие при подготовке подхода → `core/set_plan.gd`, `core/set_plan_panel.gd`, `core/exercise.gd` → `tools/explosive_effort_test.gd` (`-- --matrix`), `tools/set_plan_controls_test.gd`, `tools/set_plan_scene_test.gd`.
+
+Уличный резиновый корт: `environment/court_epdm.gdshaderinc`, `assets/court_rubber/SOURCES.md`, `tools/court_epdm_test.gd`; фактура 2 × 2 м и физические швы, High/Ultra.
