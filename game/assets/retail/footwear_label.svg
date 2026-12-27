@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="256" viewBox="0 0 512 256">
+<defs><pattern id="p" patternUnits="userSpaceOnUse" width="15" height="11"><path d="M3 2h2m5 5h1" stroke="#503e31" opacity=".14"/></pattern></defs>
+<rect width="512" height="256" fill="#92704f"/><rect width="512" height="256" fill="url(#p)"/><path d="M0 0h512v42H0z" fill="#2f403d"/><path d="M0 43h512v5H0z" fill="#534638"/><path d="M32 79h283v130H32z" fill="#dfdbcb"/>
+<g font-family="DejaVu Sans,sans-serif" fill="#28312d"><text x="46" y="107" font-size="15" letter-spacing="2">ДВОР / КРОССОВКИ</text><text x="46" y="149" font-size="30" font-weight="bold">ГРАФИТ</text><path d="M47 164h238v2H47z"/><text x="46" y="188" font-size="13">КОЛЛЕКЦИЯ ДВОРА</text><text x="276" y="188" font-size="15" text-anchor="end">01</text></g>
+<path d="M358 116h105v2H358zm0 10h96v2h-96zm0 10h104v2H358z" fill="#51452f"/><path d="M368 153h4v37h-4zm7 0h8v37h-8zm12 0h2v37h-2zm5 0h5v37h-5zm10 0h8v37h-8zm12 0h3v37h-3zm7 0h6v37h-6zm9 0h3v37h-3zm6 0h7v37h-7z" fill="#403829"/>
+</svg>
