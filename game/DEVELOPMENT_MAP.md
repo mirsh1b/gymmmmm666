@@ -22,6 +22,7 @@
 | Живой двор: ветер, кроны, ласточки, городской звук и скрип под нагрузкой | `environment/courtyard_wildlife.gd`, `environment/district_foley.gd`, `environment/wind_field.gdshaderinc` | `tools/living_environment_test.gd`, `tools/visual_audio_test.gd` |
 | Спортмагазин: опорные полки, маркированная упаковка, прилавок и локальный свет | `world/sports_shelf.gd`, `environment/retail_pack.gd`, `environment/retail_finish.gdshader`; источники: `assets/retail/SOURCES.md` | `tools/sports_shelf_art_test.gd` (в т. ч. лучи по реальным передним граням), `tools/shopfront_navigation_test.gd`, `tools/shops_test.gd` |
 | Продуктовая лавка: заполненные полки, четыре ценника из реального каталога, прозрачный работающий визуальный холодильник | `world/grocer_display.gd`, `environment/grocer_products.gd`, `assets/grocer_art/SOURCES.md` | `tools/grocer_display_test.gd`, `tools/shopfront_navigation_test.gd`, `tools/shops_test.gd` |
+| Аллея: 4 исходных CC0 дерева, уровни детализации и ветер | `world/specimen_trees.gd`, `assets/broadleaf/SOURCES.md` | `tools/specimen_trees_test.gd` |
 | Время суток, освещение, качество | `visual_weather.gd` | `tools/weather_test.gd`, `tools/graphics_test.gd` |
 | [Автофронты, влажность, ветер и реакции жителей](docs/WEATHER.md) | `weather/climate.gd`, `weather/resident_response.gd`; сервер: `online/host_climate.py` | `tools/climate_cycle_test.gd`, `tools/weather_resident_test.gd`, `online/test_climate.py` |
 | Дождь и снег: CPU/GPU, положение, помещение | `weather/precipitation.gd` | `tools/weather_test.gd` |
