@@ -59,7 +59,16 @@ static func update_racks(g: State) -> void:
 		if sid>=9 and not remote.actor.bar.visible:
 			carried.erase(sid)
 	g.yard.update_bench_racks(occupied,carried)
-	if g.yard.has_method("update_free_weight_racks"):g.yard.call("update_free_weight_racks",occupied,g.scott_stack)
+	if g.yard.has_method("update_free_weight_racks"):
+		# A reserved ring station is not yet a carried implement. Keep the
+		# stationary hoops/straps until the local athlete's live props exist,
+		# and restore them as the hand equipment is cleared during release.
+		var displayed:=occupied.duplicate()
+		if g.mounted and g.station==28 and g.station_id>=0 and occupied.count(g.station_id)==1:
+			var gear=g.athlete.hand_equipment
+			if not is_instance_valid(gear) or not gear.is_visible_in_tree() or (gear.active_ex<28 or gear.active_ex>33):
+				displayed.erase(g.station_id)
+		g.yard.call("update_free_weight_racks",displayed,g.scott_stack)
 
 static func nearby_station_hint(_g: State, id: int, available: bool) -> String:
 	var name_value: String = "Турник" if State.Stations.station_type(id) == 0 else str(State.NAMES[State.Stations.station_type(id)])
