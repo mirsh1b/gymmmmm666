@@ -137,6 +137,11 @@ static func credit_work(g: State, cap_per_unit: float) -> void:
 	if float(mods.extra_fat)>0.0:
 		g.physique=State.Physique.clean(g.physique,g.growth)
 		g.physique.fat=minf(28.0,float(g.physique.fat)+float(mods.extra_fat))
+	# Retain the fully nourished endurance component for durable fat adaptation.
+	# Track it per credited unit, so unpaid repetitions cannot alter an earlier paid set.
+	if bool(mods.composition_paid):
+		for i in range(6):
+			g.nourished_endurance[i] += clampf(float(g.pending_endurance[i]),0.0,cap_per_unit) * State.Balance.reserve_factor(float(g.recent_dose[i]))
 	Dose.commit_unit(cap_per_unit, g.recent_dose, g.pending_work, g.pending_endurance, g.pending_growth,
 			g.earned_work, g.earned_endurance, g.earned_growth, mods.strength, mods.growth)
 	var grip_dose := minf(g.pending_grip, cap_per_unit)
@@ -336,7 +341,7 @@ static func finish_set(g: State) -> void:
 		Dose.adapt(g.strength, g.endurance, g.growth, g.earned_work, g.earned_endurance, g.earned_growth)
 		var paid_dose := 0.0
 		for i in range(6):
-			paid_dose += maxf(float(g.earned_growth[i]),float(g.earned_endurance[i]))
+			paid_dose += maxf(float(g.earned_growth[i]),float(g.nourished_endurance[i]))
 		g.physique.fat = State.Composition.adapted_fat(float(g.physique.fat), paid_dose, g.nutrition.kcal/State.SportNutrition.MAX_KCAL)
 		State.Physique.growth_step(g.physique,g.earned_growth,g.exercise,g.grip,g.transitioned,-1,g.earned_visual_grip)
 		if is_instance_valid(g.athlete) and is_instance_valid(g.athlete.anatomical_model):
@@ -392,6 +397,7 @@ static func reset_set(g: State) -> void:
 	g.discard_pending()
 	g.earned_work.fill(0.0)
 	g.earned_endurance.fill(0.0)
+	g.nourished_endurance.fill(0.0)
 	g.earned_growth.fill(0.0)
 	g.earned_grip = 0.0
 	g.earned_visual_grip = 0.0

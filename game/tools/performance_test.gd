@@ -91,6 +91,15 @@ func _run() -> void:
 	check(WorkoutPerformance.power_training_stimulus(0, 1.2, 1.0) > 0.0, "Fast challenging pull-ups train explosive power")
 	check(WorkoutPerformance.power_training_stimulus(9, 1.2, 1.4) == 0.0, "Static holds do not train explosive power")
 	check(WorkoutPerformance.power_training_stimulus(0, 1.8, 1.2) < WorkoutPerformance.power_training_stimulus(0, 1.2, 1.2), "Very easy reps give less power stimulus")
+	var eligible:=0
+	for ex in range(Balance.EXERCISE_COUNT):
+		var dynamic:=not ex in Balance.STATICS and ex!=9
+		var stimulus:=WorkoutPerformance.power_training_stimulus(ex,1.2,1.15)
+		check((stimulus>0.0)==dynamic,"Dynamic/static eligibility %d"%ex)
+		check(WorkoutPerformance.power_training_stimulus(ex,1.2,.5)==0.0,"Slow motion cannot train power %d"%ex)
+		check(WorkoutPerformance.power_training_stimulus(ex,2.1,1.15)==0.0,"Very easy work cannot train power %d"%ex)
+		if dynamic:eligible+=1
+	check(eligible==22,"Exactly the 22 completed dynamic exercises are power eligible")
 	check(WorkoutPerformance.power_factor(1000.0, 0.0) <= WorkoutPerformance.POWER_FACTOR_MAX, "Explosive power has a controlled speed cap")
 	check(Balance.muscle_up_min_power(2) > Balance.muscle_up_min_power(17), "Strict muscle-up needs more power than assisted")
 	check(Balance.muscle_up_min_power(19) > Balance.muscle_up_min_power(2), "One-arm muscle-up needs much more power")

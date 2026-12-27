@@ -44,17 +44,20 @@ func consume(id:String) -> bool:
 		remaining=int(ITEMS[id].units)
 	return true
 func pay_work(dose:float) -> Dictionary:
-	var result:={"strength":1.0,"growth":1.0,"power":1.0,"extra_fat":0.0}
+	var result:={"strength":1.0,"growth":1.0,"power":1.0,"extra_fat":0.0,"composition_paid":false}
 	if not is_finite(dose) or dose<=0.0:return result
 	var cost:=clampf(1.5+dose*0.5,1.5,3.0)
-	var supplied:=clampf(kcal/cost,0.0,1.0)
+	# The whole clean unit must be paid for before it earns muscle/fat change.
+	# A final exactly funded unit is valid even though the reserve ends at zero.
+	var supplied:=kcal>=cost
+	result.composition_paid=supplied
 	# The starter food mixes with the reserve. Only its spent calories affect composition.
 	var from_stew:=minf(stew_kcal,cost*stew_kcal/maxf(kcal,0.001))
-	result.extra_fat=from_stew*0.0005 # at most 0.30 game percentage points per full portion
+	result.extra_fat=from_stew*0.0005 if supplied else 0.0 # max +0.30 game percentage points per full portion
 	stew_kcal=maxf(0.0,stew_kcal-from_stew)
 	kcal=maxf(0.0,kcal-cost)
 	# Strength, mastery and the ability to keep training survive an empty wallet.
-	result.growth=lerpf(0.35,1.0,supplied)
+	result.growth=1.0 if supplied else 0.0
 	if remaining>0 and ITEMS.has(boost_id):
 		result.strength=float(ITEMS[boost_id].strength)
 		result.growth*=float(ITEMS[boost_id].growth)

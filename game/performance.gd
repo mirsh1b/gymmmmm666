@@ -15,9 +15,9 @@ static func grip_cost(max_grip: float, grip_endurance: float, load: float) -> fl
 	var relative_load := clampf(load / maxf(max_grip, 1.0), 0.0, 2.5)
 	return 7.5 * pow(relative_load, 1.7) * BASE_GRIP_ENDURANCE / maxf(grip_endurance, 1.0)
 
-# Power is trained by fast, demanding upper-body work, not by every movement.
-# The transfer weights keep push-ups/bench useful without making them equal to
-# explosive pull-ups and muscle-ups. Static holds do not award power.
+# Power is trained by fast, demanding dynamic work. Transfer weights differ
+# by exercise; static holds do not award power. Existing dynamic coefficients
+# are preserved, with newly eligible motions using the measured normal stimulus.
 static func power_transfer(exercise: int) -> float:
 	match exercise:
 		0,28,29: return 0.80 # pull-ups
@@ -32,6 +32,11 @@ static func power_transfer(exercise: int) -> float:
 		17: return 0.72 # assisted muscle-up
 		18,31: return 0.82 # kipping muscle-up
 		19: return 1.00 # one-arm muscle-up
+		21: return 0.36 # front-lever pull-up
+		22: return 0.42 # barbell squat
+		23: return 0.10 # controlled preacher curl
+		26: return 0.06 # controlled lateral raise
+		27: return 0.09 # controlled triceps extension
 		_: return 0.0
 
 static func power_training_stimulus(exercise: int, ratio: float, speed: float) -> float:
