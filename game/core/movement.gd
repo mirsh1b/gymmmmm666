@@ -58,6 +58,7 @@ static func update_racks(g: State) -> void:
 		var sid: int=State.Stations.remote_station(remote.snapshot)
 		if sid>=9 and not remote.actor.bar.visible:
 			carried.erase(sid)
+	g.yard.squat_return_display.observe(g,occupied,State.Athlete.SQUAT_BAR_CONTACT)
 	g.yard.update_bench_racks(occupied,carried)
 	if g.yard.has_method("update_free_weight_racks"):
 		# A reserved ring station is not yet a carried implement. Keep the

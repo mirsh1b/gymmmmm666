@@ -94,3 +94,5 @@
 * Exterior deciduous belt High/Ultra: `world/tree_belt.gd`, `assets/broadleaf/belt_woodland.gltf`, `assets/broadleaf/SOURCES.md`, `tools/tree_belt_test.gd`. True 3D UV-preserving reduced timber, 431 spatial leaf clusters and directional shadows. No new textures, blockers, conifer replacements, or Low/Medium changes.
 
 Гриф, втулки, замки и открытая опора жима: `world/bar_hardware.gd`, `tools/bar_hardware_test.gd`. Габариты и массы задаёт существующий `plate_load.gd`; геометрия крепления не меняет столкновения, позы и правила нагрузки.
+
+Squat racks 9–11: `world/squat_return_display.gd` remembers only the last observed load in this scene. The player supplies an exact ordered stack; residents publish a scalar and use the same canonical castings as their carried bar. An unobserved rack has no invented load. `world/squat_saddle.gd` supports the shaft inboard of the first disk from the original rear uprights. Neither file owns occupancy, saves, collision, strength or network state. `tools/squat_return_test.gd` checks 198 loads, triangle separation, six shaft seats and ownership cases.
