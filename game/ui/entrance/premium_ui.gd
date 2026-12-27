@@ -63,6 +63,8 @@ static func icon(key:String)->Texture2D:
   "basket":path='<path d="M4 9h16l-2 11H6L4 9zM8 9l4-6 4 6m-7 4v4m3-4v4m3-4v4"/>'
   "info":path='<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.1"/>'
   "fuel":path='<path d="M13 3 6 13h6l-1 8 7-11h-6z"/>'
+  "bag":path='<path d="M8 6V5a4 4 0 0 1 8 0v1m-9 0h10a3 3 0 0 1 3 3v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a3 3 0 0 1 3-3zm2 0v4h6V6M7 14h10v4H7z"/>'
+  "journal":path='<path d="M6 4h13v16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm2 0v16m3-12h5m-5 4h5m-5 4h3"/>'
 
   _ :return null
  var svg:='<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><g fill="none" color="white" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+path+'</g></svg>'

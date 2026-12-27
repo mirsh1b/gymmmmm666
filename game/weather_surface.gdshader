@@ -25,6 +25,9 @@ uniform sampler2D grass_color : source_color, repeat_enable, filter_linear_mipma
 uniform sampler2D grass_surface : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D walk_color : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D walk_surface : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D track_pigment:source_color,repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D track_surface:repeat_enable,filter_linear_mipmap_anisotropic;
+#include "res://environment/court_epdm.gdshaderinc"
 void vertex() {
 	surface_local=VERTEX.xz*vec2(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[2].xyz));
 	world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
@@ -45,6 +48,7 @@ void fragment() {
 	float spec=0.23;
 	float relief=(grit-0.5)*0.0016;
 	float wet_mask=0.0;
+	vec2 photo_slopes=vec2(0.);
 	if (surface_kind==0) {
 		base=mix(base*vec3(1.10,0.96,0.78),base*vec3(0.85,1.07,0.90),smoothstep(0.18,0.85,patch));
 		relief+=(patch-0.5)*0.006;
@@ -60,6 +64,11 @@ void fragment() {
 		relief+=(aggregate-0.5)*0.0024-fissure*0.0016;
 		rough=0.88;
 		spec=0.26;
+	} else if (surface_kind==1 && detail>.9){
+		vec2 m=surface_local+.5*pavement_size;
+		vec2 dx=dFdx(m),dy=dFdy(m);float edge_relief=0.;
+		outdoor_sport_tile(m,pavement_size,dx,dy,hash21(floor(m)+vec2(2.17,.43)),track_pigment,track_surface,base,rough,photo_slopes,edge_relief);
+		relief=edge_relief;spec=.27;
 	} else {
 		vec2 grid=p/(surface_kind==1?1.0:0.72);
 		if (surface_kind==2) {
@@ -80,7 +89,7 @@ void fragment() {
 			relief+=flecks*0.0007;
 		}
 	}
-	vec2 photo_slopes=vec2(0.);
+
 	if(detail>.9 && (surface_kind==0 || surface_kind==2)){
 		vec2 uv=p*(surface_kind==0?.50:.52);
 		vec3 sample_col;vec3 pack;
@@ -137,7 +146,7 @@ void fragment() {
 		vec3 gradient=(r1*dFdx(relief)+r2*dFdy(relief))/safe_det;
 		NORMAL=normalize(n-gradient*min(1.0,0.35/max(length(gradient),0.0001)));
 	}
-	if(detail>.9 && (surface_kind==0 || surface_kind==2)){
+	if(detail>.9 && (surface_kind==0 || surface_kind==1 || surface_kind==2)){
 		float layer=abs(weather-2.)<.5?.22:(1.-wet_mask*.9);
 		vec3 bump=(VIEW_MATRIX*vec4(photo_slopes.x,0.,photo_slopes.y,0.)).xyz;
 		NORMAL=normalize(NORMAL+bump*layer);
