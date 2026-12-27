@@ -1,0 +1,84 @@
+name: Premium backpack original Windows A-B
+on:
+  push:
+    branches: [review/dvor-premium-bag-dec27]
+    paths:
+      - '.github/workflows/premium-bag-native-ab.yml'
+      - 'reviews/premium-bag-dec27/**'
+permissions:
+  contents: read
+jobs:
+  original-bag-raster:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: c534efaaf7e283a3a529bbb5e087190bf28d6f12
+          persist-credentials: false
+      - name: Buy and use real items, retain original backpack client pixels
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path
+          $proof=(Resolve-Path evidence/reviews/premium-bag-dec27).Path
+          $out="$env:RUNNER_TEMP/premium-bag-frames"
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-premium-bag-qa/data"
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-premium-bag-qa/local"
+          New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          if((git -C $app rev-parse HEAD) -ne 'c534efaaf7e283a3a529bbb5e087190bf28d6f12'){throw 'Base mismatch'}
+          if((Get-FileHash "$proof/bag.patch").Hash -ne '7F73D1C4E0A3395302432F471B271A7391A4FC995486B1AA2625EDAE0006F7E3'){throw 'Exact patch mismatch'}
+          if((Get-FileHash "$proof/bag-witness.gd").Hash -ne '73DCE6A163C0A6EE2D362714FD697A57F0A21134321075E4F42C29AAA5F4CB21'){throw 'Exact witness mismatch'}
+          $bag='070F87F000EE5DD8869493C23244843A33176BC3C1703D514407E15BF437A1AA'
+          $icons='6D5651F3DADCECE55AA1712D649031068545924CF22450219C86FF995D770A21'
+          if($env:SIDE -eq 'after'){
+            git -C $app apply --check "$proof/bag.patch"; if($LASTEXITCODE){throw 'Patch check failed'}
+            git -C $app apply "$proof/bag.patch"; if($LASTEXITCODE){throw 'Patch failed'}
+            $delta=@(git -C $app diff --name-only)
+            if($delta.Count -ne 2 -or 'game/ui/bag_density.gd' -notin $delta -or 'game/ui/entrance/premium_ui.gd' -notin $delta){throw 'Unexpected production delta'}
+            $bag='C3031EA32446623884827ECD6F2C54EE027D6F3F8F130573BF65C7629931D79C'
+            $icons='FA9E6E0CAD059A668CFE6243E382C91EAB69741DF5EAC976EB680228E68E83DE'
+          }
+          if((Get-FileHash "$app/game/ui/bag_density.gd").Hash -ne $bag -or (Get-FileHash "$app/game/ui/entrance/premium_ui.gd").Hash -ne $icons){throw 'Wrong bag or vector icon bytes'}
+          $env:BAG_OUT=$out;$env:BAG_SIDE=$env:SIDE;$env:BAG_NATIVE='1'
+          $z="$env:RUNNER_TEMP/godot.zip";$bin="$env:RUNNER_TEMP/godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if($LASTEXITCODE -or (Get-FileHash $z).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine mismatch'}
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'No console engine'}
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exec --path "$app/game" --resolution 1024x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/bag-witness.gd" *> "$out/native.log"
+          $nativeExit=$LASTEXITCODE; Get-Content "$out/native.log" -Tail 30; Write-Host "Godot native exit $nativeExit"
+          if($nativeExit -or (Select-String -Path "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Native proof failed'}
+          $j=Get-Content -Raw -Encoding utf8 "$out/$env:SIDE-input.json" | ConvertFrom-Json
+          if(!$j.native -or $j.bad -ne 0 -or $j.images.Count -ne 3 -or $j.results.Count -ne 4){throw 'Incomplete original raster matrix'}
+          $sizes=@($j.images | ForEach-Object {"$($_.width)x$($_.height)"} | Sort-Object -Unique)
+          $pages=@($j.images | ForEach-Object {$_.page} | Sort-Object -Unique)
+          if($sizes.Count -ne 1 -or $pages.Count -ne 3){throw 'All actual bag states must share same client size'}
+          foreach($im in $j.images){
+            if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.width -ne $im.window[0] -or $im.height -ne $im.window[1] -or (Get-FileHash "$out/$($im.file)").Hash -ne $im.sha256){throw 'Not exact native original'}
+            Write-Host "VERIFIED $($im.page) $($im.width)x$($im.height) $($im.sha256) $($im.source)"
+          }
+          Write-Host "Verified $($j.checks) checks and original native captures: $($sizes -join ', ')"
+          Write-Host ($j.results | ConvertTo-Json -Compress)
+      - name: Preserve original backpack PNGs and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: premium-bag-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/premium-bag-frames/
+          retention-days: 7
