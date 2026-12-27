@@ -178,6 +178,7 @@ func setup(owner_game:Node,parent:Control)->void:
 		var info:=copy(labels,brief(id),14,SUB);product_copy[id]=info
 		var lower:=HBoxContainer.new();stack.add_child(lower)
 		var status:=copy(lower,"",13,SUB);status.size_flags_horizontal=Control.SIZE_EXPAND_FILL;status.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;stocks[id]=status
+		status.resized.connect(fit_shortfall_text_by_id.bind(status.get_instance_id()),CONNECT_DEFERRED)
 		var b:=action(lower,"",buy.bind(id),15);b.focus_entered.connect(inspect.bind(id));tile.mouse_entered.connect(inspect.bind(id));b.mouse_entered.connect(inspect.bind(id));b.accessibility_name=item_title(id)
 		product_rows[id]=tile;buttons[id]=b
 	no_results=copy(shell,"Нет совпадений. Измените запрос или раздел.",16,SUB);no_results.hide()
@@ -270,7 +271,37 @@ func fit_store()->void:
 	wallet.custom_minimum_size.x=110*u*pref
 	shelf_filter.add_theme_constant_override("separation",roundi(3*u))
 	for b in chips:b.custom_minimum_size.y=32*u*pref
+	for bag:Label in stocks.values():fit_shortfall_text(bag)
 	navigation_style()
+
+# Keep the amount and the full explanatory tooltip/accessibility string. A
+# compact, explicit "Ещё N ₽" is used only when the full status exceeds its
+# actual label width. A narrow wrapped fallback keeps all digits readable.
+func fit_shortfall_text_by_id(id:int)->void:
+	if not is_instance_id_valid(id):return
+	var bag:=instance_from_id(id) as Label
+	if bag==null or bag.is_queued_for_deletion() or not bag.is_inside_tree():return
+	fit_shortfall_text(bag)
+
+func fit_shortfall_text(bag:Label)->void:
+	if not is_instance_valid(bag):return
+	var amount:=int(bag.get_meta("market_shortfall_amount",-1))
+	if amount<0:
+		bag.autowrap_mode=TextServer.AUTOWRAP_OFF;bag.clip_text=true;bag.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		return
+	var full:="Не хватает %d ₽"%amount
+	var compact:="Ещё %d ₽"%amount
+	var fs:=bag.get_theme_font_size("font_size")
+	var font:=bag.get_theme_font("font")
+	var available:=bag.size.x
+	var full_w:=font.get_string_size(full,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
+	var value:=full if full_w<=available else compact
+	var wanted:=font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
+	var wrap:=wanted>available
+	if bag.text!=value:bag.text=value
+	bag.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
+	bag.clip_text=not wrap
+	bag.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 
 func navigation_style()->void:
 	for i in chips.size():
@@ -324,16 +355,20 @@ func refresh()->void:
 		var qty:int=game.economy.stock_count(id) if stock else 0
 		var full:bool=stock and qty>=Wallet.STOCK_LIMIT;var low:bool=game.economy.balance<price
 		var bag:Label=stocks[id]
-		bag.text="%d шт."%qty if stock else ""
-		if low and not owned and not full:bag.text="Не хватает %d ₽"%(price-game.economy.balance)
+		var status_text:="%d шт."%qty if stock else ""
+		var shortfall:=low and not owned and not full
+		if shortfall:status_text="Не хватает %d ₽"%(price-game.economy.balance)
+		bag.set_meta("market_shortfall_amount",price-game.economy.balance if shortfall else -1)
+		bag.text=status_text
+		fit_shortfall_text(bag)
 		b.text="Купить · %d ₽"%price
 		if owned:b.text="В шкафчике"
 		elif full:b.text="Рюкзак полон"
 		elif id=="stew":b.text="Получено" if claimed else "Забрать · 0 ₽"
-		b.tooltip_text=item_title(id)+". "+item_description(id)+". "+bag.text
-		b.accessibility_name=item_title(id)+". "+brief(id)+". "+bag.text+". "+b.text
+		b.tooltip_text=item_title(id)+". "+item_description(id)+". "+status_text
+		b.accessibility_name=item_title(id)+". "+brief(id)+". "+status_text+". "+b.text
 		b.disabled=owned or full or low or claimed
-		bag.tooltip_text=("В рюкзаке: %d шт."%qty if stock and not low and not full else bag.text)
+		bag.tooltip_text=("В рюкзаке: %d шт."%qty if stock and not low and not full else status_text)
 	no_results.visible=count==0;scroll.visible=count>0
 	counter.text="%d / %d"%[count,shown.size()]
 	navigation_style()

@@ -209,6 +209,7 @@ static func sync_hud_visibility(g: State) -> void:
 		g.net_walk_speed=0.0
 		g.effort_touch = false
 		g.control_touch = false
+	preload("res://ui/record_notice_density.gd").apply(g)
 
 static func yard_competitors(g: State) -> Array:
 	var result: Array = [{"name":"Ты","records":g.records,"mass":g.body_mass(),"human":true}]

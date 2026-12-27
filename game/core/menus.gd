@@ -245,7 +245,9 @@ static func close_character_menu(g: State) -> void:
 	g.refresh_hud()
 
 static func add_graphics_option(g: State, parent: VBoxContainer, title: String, key: String, items: Array) -> void:
-	var row := HBoxContainer.new()
+	var row := BoxContainer.new()
+	row.vertical=false
+	row.set_meta("graphic_choice_row",true)
 	parent.add_child(row)
 	var caption := g.label(row,title,20)
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
