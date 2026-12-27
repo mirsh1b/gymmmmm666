@@ -34,6 +34,7 @@ var instance_count := 0
 var scenery_materials: Array[ShaderMaterial] = []
 var resource_pool:=preload("res://environment/scenery_resources.gd").new()
 const SolidOccluders=preload("res://environment/solid_occluders.gd")
+var crown_lods:Array=[]
 var current_quality := 2
 var current_weather := 0
 
@@ -328,7 +329,9 @@ func tree(p: Vector3,height: float,layer: int = 0) -> void:
 		leaf(p+Vector3(-height*.095,height*.66,height*.035),Vector3(height*.45,height*.43,height*.45),green,2)
 		leaf(p+Vector3(height*.10,height*.77,-height*.045),Vector3(height*.41,height*.53,height*.43),green.lightened(.05),2)
 	else:
-		leaf(p+Vector3(0,height*0.77,0),Vector3(height*0.48,height*0.58,height*0.46),green,layer)
+		# Only the primary, playable broadleaf silhouette merits a dense mesh.
+		# A small shrub or one of its six clustered tips must not pay that price.
+		shape("canopy" if layer==0 else "leaf",p+Vector3(0,height*.77,0),Vector3(height*.48,height*.58,height*.46),green,rng.randf_range(-PI,PI),layer)
 	if street_tree:preload("res://world/street_court.gd").crown_branches(self,p,height,green,variant==0)
 	if layer != 2:
 		for i in range(3):
@@ -418,6 +421,8 @@ func flush_batches() -> void:
 			mm.transform_format=MultiMesh.TRANSFORM_3D
 			mm.use_colors=true
 			mm.mesh=mesh
+			if parts[0]=="canopy":
+				crown_lods.append([mm,mesh,resource_pool.mesh_for("leaf",0)])
 			mm.instance_count=group.size()
 			for i in range(group.size()):
 				mm.set_instance_transform(i,group[i][0])
@@ -439,6 +444,9 @@ func set_quality(value: int) -> void:
 func set_visuals(value: int,mode: int) -> void:
 	current_quality=value
 	current_weather=mode
+	for lod in crown_lods:
+		var wanted:Mesh=lod[1] if value>=2 else lod[2]
+		if lod[0].mesh!=wanted:lod[0].mesh=wanted
 	for node in detail_nodes:
 		node.visible = value>0
 	for mat in scenery_materials:
