@@ -315,7 +315,21 @@ func draw_targets(target: Dictionary, muscles: Array, ex: int, grip: int, contac
 func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, ex: int, grip: int, contact: float = 1.0, foot_pitch: Array = [0.0,0.0], twist: float = 0.0, gait: Dictionary = {}) -> void:
 	last_pose = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":foot_pitch,"twist":twist,"gait":gait}
 	if is_instance_valid(anatomical_model) and anatomical_model.loaded:
-		anatomical_model.apply_pose(hip,shoulder,head,knees,ankles,hands,g,ex,grip,contact,foot_pitch,twist,gait)
+		var visual_ankles:=ankles
+		var presentation:=gait
+		if ex in [14,15,16] or (ex==-1 and bool(gait.get("stride_frame",false))):
+			var frame:=global_transform if is_inside_tree() else transform
+			var surface:Vector2=preload("res://athlete_modules/visual_mat_support.gd").under_feet(frame,ankles,stature_scale)
+			if surface.x>0. or surface.y>0.:
+				visual_ankles=ankles.duplicate()
+				presentation=gait.duplicate();presentation.floor_surface_y=surface
+				for side in 2:
+					# Touchdown is relative to the visible surface, not origin y=0.
+					# Keep overhead feet, palms, pelvis and motion clock unchanged.
+					var ankle:Vector3=ankles[side]
+					var load:=1.-smoothstep(.20,.42,ankle.y) if ex in [14,15,16] else 1.
+					visual_ankles[side]=ankle+Vector3.UP*surface[side]*load
+		anatomical_model.apply_pose(hip,shoulder,head,knees,visual_ankles,hands,g,ex,grip,contact,foot_pitch,twist,presentation)
 		return
 	var up := (shoulder - hip).normalized()
 	var front := Vector3.RIGHT.cross(up).normalized() * -1.0

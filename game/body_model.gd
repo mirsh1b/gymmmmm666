@@ -635,6 +635,11 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 	# unnecessary global bone reads for legs on every actor and frame.
 	if exercise in [2,17,18,19] or int(gait.get("tool_kind",-1)) in [28,29,30,31]:
 		job.previous_bend_directions=[capture_bend_direction(2,3,4),capture_bend_direction(8,9,10),Vector3.ZERO,Vector3.ZERO]
+	if bool(gait.get("static_return",false)):
+		if job.previous_bend_directions.is_empty():
+			job.previous_bend_directions=[capture_bend_direction(2,3,4),capture_bend_direction(8,9,10),Vector3.ZERO,Vector3.ZERO]
+		job.previous_bend_directions[2]=capture_bend_direction(5,6,7)
+		job.previous_bend_directions[3]=capture_bend_direction(11,12,13)
 	job.external_load=external_load
 	job.dt=contraction_dt
 	job.pump=local_pump.duplicate()

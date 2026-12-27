@@ -68,3 +68,5 @@
 Северные верхние окна зала: `district_map.gd:north_hall_wall` сохраняет старые препятствия для камеры/движения независимо от раздельной геометрии реальных простенков и прозрачных стёкол. Проверка: `tools/hall_clerestory_test.gd`.
 
 Дневная подсветка силового зала: две существующие группы в `district_map.gd:room_light`, плавное возвращение к исходной ночной мощности в `workout_park.gd:set_night`; контроль `tools/hall_day_fill_test.gd`.
+
+Плавный выход из статических подходов и опора стоп на мат: `athlete_modules/static_release.gd`, `athlete_modules/static_release_timing.gd`, `athlete_modules/visual_mat_support.gd` → `tools/static_exit_continuity_review.gd`, `tools/static_exit_mat_probe.gd`, `tools/static_exit_sole_review.gd`.
