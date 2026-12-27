@@ -1,0 +1,70 @@
+name: Map02 original Windows clear public glazing, three actual cameras
+on:
+  push:
+    branches: ['proof/map02-dec27-clear-glass']
+    paths: ['.github/workflows/map02-clear-glass.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: before
+          ref: 9cb078168053a6914b9743f6541dcd2305b4ae97
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: after
+          ref: 9cda6dbe336fc40ec7733e59bc4dc6678127539c
+          persist-credentials: false
+      - name: Pinned Godot 4.7.2, real solo career, three matched cameras
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url='https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip'
+          curl.exe -fsSL --retry 2 $url -o "$env:RUNNER_TEMP/engine.zip"
+          if ($LASTEXITCODE) {throw 'Could not download the official pinned engine'}
+          Expand-Archive "$env:RUNNER_TEMP/engine.zip" "$env:RUNNER_TEMP/engine"
+          $editor=(Get-ChildItem "$env:RUNNER_TEMP/engine" -Filter '*_console.exe' -Recurse | Select-Object -First 1).FullName
+          if (!$editor) {throw 'Missing Windows editor'}
+          $out="$env:RUNNER_TEMP/map02-evidence"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $baseApp=$env:APPDATA; $baseLocal=$env:LOCALAPPDATA
+          foreach($side in @('before','after')) {
+            $src=(Resolve-Path "$side/game").Path
+            $sha=(git -C $side rev-parse HEAD)
+            $pin=if ($side -eq 'before') {'9cb078168053a6914b9743f6541dcd2305b4ae97'} else {'9cda6dbe336fc40ec7733e59bc4dc6678127539c'}
+            if($sha -ne $pin) {throw "Unexpected revision for $side"}
+            $dir=(New-Item -ItemType Directory "$out/$side").FullName
+            Set-Content "$dir/source.txt" $sha
+            Copy-Item harness/proof/map02-dec27-graphics.gd "$src/tools/map02_proof.gd"
+            $env:APPDATA="$env:RUNNER_TEMP/map02-profile-$side";$env:LOCALAPPDATA="$env:RUNNER_TEMP/map02-local-$side"
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA | Out-Null
+            & $editor --headless --editor --path $src --import 2>&1 | Tee-Object "$dir/import.log"
+            if($LASTEXITCODE -or (Select-String "$dir/import.log" -Pattern 'SCRIPT ERROR:|Parse Error:|SHADER ERROR:')) {throw "Import failed: $side"}
+            # Both revisions get the same Windows adapter, renderer, native 960x540 game viewport and deterministic seed.
+            & $editor --path $src --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --resolution 960x540 --script res://tools/map02_proof.gd -- "--side=$side" "--png=$dir" 2>&1 | Tee-Object "$dir/native.log"
+            if($LASTEXITCODE -or (Select-String "$dir/native.log" -Pattern 'SCRIPT ERROR:|Parse Error:|SHADER ERROR:|Shader compilation failed|^ERROR:')) {throw "Native game failed: $side"}
+            if(!(Select-String "$dir/native.log" -Pattern 'MAP02_END .*checks=8 errors=0') -or !(Select-String "$dir/native.log" -Pattern 'MAP02_RENDER backend=forward_plus') -or @(Get-ChildItem "$dir/*.png").Count -ne 3){throw "Missing original evidence: $side"}
+            Get-FileHash "$dir/*.png" -Algorithm SHA256 | Format-Table Path,Hash -AutoSize | Out-File "$dir/hashes.txt" -Width 280
+            $env:APPDATA=$baseApp; $env:LOCALAPPDATA=$baseLocal
+          }
+          Add-Type -AssemblyName System.Drawing
+          foreach($frame in @('facade','interior','store')){
+            $a=[Drawing.Image]::FromFile("$out/before/$frame.png");$b=[Drawing.Image]::FromFile("$out/after/$frame.png")
+            try {if($a.Width -ne $b.Width -or $a.Height -ne $b.Height){throw "Unmatched native viewport $frame"};Write-Host "MATCHED $frame $($a.Width)x$($a.Height)"}finally{$a.Dispose();$b.Dispose()}
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: map02-native-originals-and-measurements
+          path: ${{ runner.temp }}/map02-evidence/
+          if-no-files-found: warn
+          retention-days: 7
