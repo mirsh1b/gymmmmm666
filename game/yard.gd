@@ -34,7 +34,6 @@ var target := Vector3(0, 1.65, 0)
 var focus := Vector3(0, 1.65, 0)
 var rack_bar: Node3D
 var zoom := 4.2
-var scale_position := Vector3(4.5, 0, 3.0)
 var locker_position := Vector3(-5.4,0,4.45)
 var locker_view: bool = false
 # Auto follows exercise context; orbit and side are user-selectable.
@@ -163,7 +162,6 @@ func _ready() -> void:
 	var second_court := box_at(Vector3(2, 0.009, -12.5), Vector3(22.0, 0.04, 15.0), Color("#303337"))
 	park = WorkoutPark.new()
 	add_child(park)
-	build_scale()
 	build_locker()
 	camera = Camera3D.new()
 	camera.fov = 52
@@ -469,14 +467,6 @@ func update_bench_racks(occupied: Array,squat_carried: Variant=null) -> void:
 		var visible_now: bool=not occupied.has(2+row*3)
 		if rack_bars[row].visible!=visible_now:
 			rack_bars[row].visible=visible_now
-
-func build_scale() -> void:
-	# Scale with glass display, feet and a marked standing zone.
-	box_at(scale_position + Vector3(0, 0.035, 0), Vector3(0.57, 0.07, 0.57), Color("#171d22"))
-	box_at(scale_position + Vector3(0, 0.078, -0.17), Vector3(0.25, 0.012, 0.10), Color("#79cbb2"))
-	for x in [-0.15, 0.15]:
-		box_at(scale_position + Vector3(x, 0.077, 0.055), Vector3(0.12, 0.013, 0.25), Color("#65727a"))
-	station_label("ВЕСЫ", scale_position + Vector3(0, 1.1, 0))
 
 func build_locker() -> void:
 	var p: Vector3 = locker_position

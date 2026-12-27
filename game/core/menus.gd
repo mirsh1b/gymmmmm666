@@ -323,7 +323,7 @@ static func apply_hud_text_scale(g: State) -> void:
 		return
 	# Scale from original metadata instead of accumulating rounding errors.
 	var factor: float=float(State.PCSettings.HUD_TEXT[g.hud_text_index])
-	for item in [g.left_panel,g.right_panel,g.readiness_panel,g.bottom_panel,g.hud_tools,g.contact_panel,g.duel_panel,g.record_popup,g.invitation_panel,g.npc_info]:
+	for item in [g.left_panel,g.readiness_panel,g.bottom_panel,g.hud_tools,g.contact_panel,g.duel_panel,g.record_popup,g.invitation_panel,g.npc_info]:
 		if is_instance_valid(item):
 			State.UI.scale_text(item,factor)
 			if item==g.npc_info:g.npc_info.readable(factor)

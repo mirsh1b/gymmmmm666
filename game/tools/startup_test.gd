@@ -45,7 +45,7 @@ func test_ui_layout(game: Node) -> void:
 		game.record_popup_text.text = "Подтягивания · 15 повт.\nНовый рекорд!"
 		for i in range(4):
 			await process_frame
-		for control in [game.left_panel,game.right_panel,game.readiness_panel,game.hud_tools,game.duel_panel,game.record_popup,game.bottom_panel]:
+		for control in [game.left_panel,game.readiness_panel,game.hud_tools,game.duel_panel,game.record_popup,game.bottom_panel]:
 			if control.visible:
 				check(inside(control,bounds),"Visible HUD panel must fit viewport %s: %s %s" % [str(window_size),str(control),str(control.get_global_rect())])
 		check(disjoint(game.left_panel,game.bottom_panel) and disjoint(game.readiness_panel,game.bottom_panel),"Workout sidebars must not overlap bottom controls")

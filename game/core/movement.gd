@@ -104,8 +104,6 @@ static func floor_training_safe(g: State, origin: Vector3) -> bool:
 				return false
 			if g.yard.park.surface_at(point)!=material:
 				return false
-			if Vector2(point.x-g.yard.scale_position.x,point.z-g.yard.scale_position.z).length()<0.45:
-				return false
 	return true
 
 static func start_floor(g: State) -> void:
@@ -124,7 +122,6 @@ static func start_floor(g: State) -> void:
 		g.toast_time=3.0
 		g.refresh_hud()
 		return
-	g.scale_active = false
 	g.floor_position = g.athlete.position
 	g.station_id = -1
 	g.station = 1
@@ -193,8 +190,6 @@ static func toggle_mount(g: State) -> void:
 	if is_instance_valid(g.campus_shop) and g.campus_shop.enter():return
 	if g.locker_near():
 		g.open_wardrobe()
-		return
-	if g.scale_active:
 		return
 	g.station_id = State.Stations.nearest(g.athlete.position)
 	if g.station_id == -1:
@@ -512,7 +507,6 @@ static func walk_step(g: State, dt: float) -> void:
 	g.courtyard_audio.exert(dt, g.athlete.position + Vector3(0,1.55,0), visual_speed>State.Athlete.WALK_SPEED+0.2, maxf(g.max_fatigue(),30.0 if visual_speed>State.Athlete.WALK_SPEED+0.2 else 0.0))
 	g.courtyard_audio.loaded_bar(dt,g.athlete.position,0.0,false)
 	g.yard.target = g.athlete.position + Vector3(0, 1.14, 0)
-	g.scale_active = g.athlete.position.distance_to(g.yard.scale_position) < 0.28
 	var near := State.Stations.nearest(g.athlete.position)
 	# Reuse one availability decision for the prompt and the mouse shortcut.
 	# toggle_mount still checks live reservations again at input time.
@@ -523,7 +517,7 @@ static func walk_step(g: State, dt: float) -> void:
 		g.toast_time = maxf(0.0, g.toast_time - dt)
 		g.message = g.toast
 	else:
-		g.message = ("ОСМОТР · %s · F2 — следующий · ПКМ — камера" % (State.Composition.preview_name(g.preview_stage))) if g.preview_stage >= 0 else ("E — шкафчик / причёски" if g.locker_near() else ("Весы · твои показатели" if g.scale_active else (g.nearby_station_hint(near, g.station_open_for_training) if near >= 0 else "WASD / левый стик — идти относительно камеры  ·  Shift — бег  ·  F2 — осмотр")))
+		g.message = ("ОСМОТР · %s · F2 — следующий · ПКМ — камера" % (State.Composition.preview_name(g.preview_stage))) if g.preview_stage >= 0 else ("E — шкафчик / причёски" if g.locker_near() else (g.nearby_station_hint(near, g.station_open_for_training) if near >= 0 else "WASD / левый стик — идти относительно камеры  ·  Shift — бег  ·  F2 — осмотр"))
 
 # Only the privately inspected athlete changes. Limit shape reconstruction during
 # an F2 transition; on completion reuse the same arrays instead of allocating per frame.

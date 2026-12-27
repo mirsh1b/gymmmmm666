@@ -83,7 +83,7 @@ func run():
 	var now_regions:Array=[]
 	for i in g.status_board.muscle_values:now_regions.append(i.text)
 	ck(old_regions==now_regions,"all 8 displayed regional scores unchanged")
-	tap(KEY_ESCAPE);g.refresh_scale_stats();ck(g.body_label.text.contains("Мышцы %.1f кг"%before.muscle_kg) and g.body_label.text.contains("жир %.1f кг"%before.fat_kg),"actual weight-detail text keeps both measured tissues")
+	g.status_board.tabs.get_child(1).pressed.emit();await frames();ck(g.status_board.body_details.is_visible_in_tree() and g.status_board.body_details.text.contains("Мышцы %.1f кг"%before.muscle_kg) and g.status_board.body_details.text.contains("жир %.1f кг"%before.fat_kg),"actual opened Tab strength page keeps both measured tissues");tap(KEY_ESCAPE)
 	g.save_game();app.end_game();await frames(8);await app.start_slot(0);g=app.game;g.set_process(false);g.set_physics_process(false)
 	ck(g.height_cm==192 and g.athlete.height_cm==192 and g.athlete.anatomical_model.physique==p and g.economy.balance==164 and g.economy.stock==stock and g.economy.owned==owned and same_tissue(before,C.stats(g.composition_v1,g.height_cm,g.growth,g.physique)),"reopened actual world, durable composition and funded purchase")
 	tap(KEY_TAB);await frames();ck(g.status_board.visible and g.status_board.summary.text.contains("192 см"),"reopened Tab uses saved stature")

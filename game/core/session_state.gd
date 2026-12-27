@@ -229,7 +229,6 @@ var station_id := -1
 var slip_origin := Vector3.ZERO
 var floor_position := Vector3.ZERO
 var left_panel: Control
-var right_panel: Control
 var readiness_panel: Control
 var readiness_title: Label
 var readiness_summary: Label
@@ -266,7 +265,6 @@ var muscle_up_select: OptionButton
 var kip_charge := 0.0
 var rest_button: Button
 var exit_button: Button
-var scale_active := false
 var dip_lowered := false
 var trick_phase := 0
 var trick_time := 0.0
@@ -282,7 +280,6 @@ var slip_time := 0.0
 var effort_controls: Control
 var free_controls: Control
 var weight_row: Control
-var preview_button: Button
 var preview_stage: int = -1
 var last_f2 := false
 const Composition = preload("res://body_composition.gd")
@@ -313,7 +310,6 @@ var pending_power := 0.0
 var earned_power := 0.0
 var ascent_time := 0.0
 var last_ascent_time := 0.0
-var performance_label: Label
 var motion_label: Label
 var mounted := false
 var mount_blend := 0.0
@@ -362,7 +358,6 @@ var bench_remove: Button
 var bench_clear: Button
 var grip_button: Button
 var interact_button: Button
-var body_label: Label
 var bench_failed := false
 var walk_pos := preload("res://district_map.gd").GATE
 var exercise := 0
@@ -412,9 +407,6 @@ var counter: Label
 var hint: Label
 var goal: Label
 var weight_text: Label
-var stats: Array[Label] = []
-var bars: Array[ProgressBar] = []
-var load_bars: Array[ProgressBar] = []
 var load_label: Label
 var last_load: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var exercise_buttons: Array[Button] = []
@@ -560,7 +552,6 @@ static func power_text(points: float) -> String:
 @abstract func open_bag_from_pause() -> void
 @abstract func refresh_bag() -> void
 @abstract func refresh_hud() -> void
-@abstract func refresh_scale_stats() -> void
 
 # Profile sheet, pause/settings menus and controller navigation.
 @abstract func leave_field_controls() -> void

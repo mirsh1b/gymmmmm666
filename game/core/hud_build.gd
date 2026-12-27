@@ -241,36 +241,6 @@ static func build_hud(g: State) -> void:
 	g.preparation_finish.tooltip_text = "Сначала начни подход. В соревновании можно завершить попытку без результата."
 	g.hud_action(left, "Слезть и отдохнуть", g.rest)
 	g.hud_action(left, "Меню [Esc]", g.open_pause_menu)
-	var right_shell := g.panel(root, Vector4(1, 0, 1, 1), Vector4(-428, 134, -16, -16))
-	g.right_panel = right_shell.get_parent() as Control
-	var right := g.hud_scroll(right_shell)
-	State.ClubUI.folio(right,"02","СТАТИСТИКА / ВЕСЫ")
-	g.body_label = g.label(right, "", 21)
-	g.performance_label = g.label(right, "", 16)
-	g.preview_button = g.hud_action(right, "Осмотр 50–130 кг [F2]", g.toggle_model_preview)
-	g.label(right, "Сила / выносливость · полосы показывают усталость", 16)
-	for i in range(6):
-		g.stats.append(g.label(right, "", 17))
-		var bar := ProgressBar.new()
-		bar.max_value = 100
-		bar.theme_type_variation = &"DvorFatigue"
-		bar.show_percentage = false
-		bar.custom_minimum_size.y = 7
-		right.add_child(bar)
-		g.bars.append(bar)
-	g.load_label = g.label(right, "Нагрузка последнего подхода", 14)
-	for i in range(6):
-		var line := HBoxContainer.new()
-		right.add_child(line)
-		var l := g.label(line, State.MUSCLES[i], 15)
-		l.custom_minimum_size.x = 130
-		var bar := ProgressBar.new()
-		bar.max_value = 30
-		bar.show_percentage = false
-		bar.custom_minimum_size.y = 6
-		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_child(bar)
-		g.load_bars.append(bar)
 	var readiness_dock := g.hud_dock(root, Vector4(1,0,1,0), Vector4(-408,16,-16,540), false)
 	var readiness := g.panel(readiness_dock, Vector4.ZERO, Vector4.ZERO)
 	g.readiness_panel = readiness.get_parent() as Control

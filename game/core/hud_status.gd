@@ -190,7 +190,6 @@ static func sync_hud_visibility(g: State) -> void:
 	var alive := g.death_time <= 0.0
 	g.hud_tools.visible = not modal and alive and g.watch_id < 0
 	g.left_panel.visible = not modal and g.mounted and alive and not g.active
-	g.right_panel.visible = not modal and g.scale_active and not g.mounted and alive and g.watch_id < 0
 	g.bottom_panel.visible = not modal
 	g.contact_panel.visible=not modal and not g.mounted and alive and (g.talk_button.visible or g.watch_button.visible)
 	if g.contact_panel.visible:
@@ -353,7 +352,6 @@ static func refresh_hud(g: State) -> void:
 		else:
 			g.talk_button.visible=false
 	g.recovery_label.text = ("Контроль: %.1f с до готовности" % g.control_cooldown if g.control_cooldown > 0.0 else "Контроль готов · гаси раскачку в нужный момент") if g.mounted else ("Усталость: %.0f%% · отдых ещё %.0f с" % [g.max_fatigue(), ceilf(g.max_fatigue() / State.REST_RECOVERY)] if g.resting else "Усталость: %.0f%% · пассивное восстановление" % g.max_fatigue())
-	g.performance_label.text = "Хват: %.1f / выносливость %.1f\nВзрывная сила: %s" % [g.grip_strength, g.grip_endurance, State.power_text(g.explosive_power)]
 	g.fatigue_strip.visible=g.mounted
 	if g.mounted:
 		TrainingReadout.meters(g,compact)
@@ -400,8 +398,6 @@ static func refresh_hud(g: State) -> void:
 	g.goal.visible=g.mounted and not compact
 	if g.goal.visible:
 		g.goal.text = "Следующая цель: " + State.Progression.recommended(g.records) + "\nТренировка: %.1f мин" % (g.total_training / 60.0)
-	g.body_label.text = ("ПРЕВЬЮ · %s\nТвой вес: %.1f кг" % [State.Composition.preview_name(g.preview_stage),g.body_mass()]) if g.preview_stage >= 0 else ("%d см  /  %.1f кг\nПадения: %d" % [g.height_cm,g.body_mass(), g.deaths])
-	g.preview_button.text = "Следующая стадия [F2]" if g.preview_stage >= 0 else "Осмотр 50–130 кг [F2]"
 	g.wardrobe_open_button.visible = not g.mounted and g.locker_near() and not g.wardrobe_open
 	g.refresh_readiness()
 	g.counter.visible = g.mounted
@@ -451,7 +447,7 @@ static func refresh_hud(g: State) -> void:
 	g.grip_button.disabled = g.exercise != 0 or str(g.npc_crowd.duel.get("phase",""))=="player"
 	g.interact_button.text = "Слезть / встать [E]" if g.mounted else "Занять положение [E]"
 	g.interact_button.disabled = not g.mounted and g.station_distance() > State.Stations.REACH
-	g.station_button.visible = g.station_open_for_training and not g.mounted and not g.interact_button.disabled and not g.scale_active and not g.wardrobe_open_button.visible
+	g.station_button.visible = g.station_open_for_training and not g.mounted and not g.interact_button.disabled and not g.wardrobe_open_button.visible
 	g.floor_button.theme_type_variation = &"" if g.station_button.visible or g.wardrobe_open_button.visible or g.counter_button.visible else &"DvorPrimary"
 	g.weight_text.text = ("Жилет +%.1f кг" % g.mass if g.exercise == 1 else ("Пояс +%.1f кг" % g.mass if g.exercise == 5 else "%.1f кг" % g.mass)) if g.weight_available() else "Вес закрыт"
 	var in_duel := str(g.npc_crowd.duel.get("phase",""))=="player"
@@ -490,19 +486,5 @@ static func refresh_hud(g: State) -> void:
 		g.exercise_buttons[i].disabled = i == g.exercise or in_duel
 		if g.exercise_buttons[i].visible:
 			g.exercise_buttons[i].theme_type_variation = &"DvorSelection" if i == g.exercise else &""
-	if not g.modal_ui_open() and g.scale_active and not g.mounted and g.watch_id<0:
-		g.refresh_scale_stats()
 	preload("res://ui/field_density.gd").apply(g)
 	g.sync_hud_visibility()
-
-static func refresh_scale_stats(g: State) -> void:
-	var c := State.CareerComposition.stats(g.composition_v1,g.height_cm,g.growth,g.physique,float(g.local_pump.max()),State.Composition.conditioning(g.strength,g.endurance))
-	if g.preview_stage < 0:
-		g.body_label.text = "%d см · %.1f кг\nМышцы %.1f кг · жир %.1f кг (%.0f%%)\nИгровая форма %.0f%% · падения %d" % [g.height_cm,c.total_kg,c.muscle_kg,c.fat_kg,c.fat_percent,100.0*c.fitness,g.deaths]
-		g.body_label.tooltip_text = "Игровые индексы\nРельеф %d%% · венозность %d%% · памп %d%%" % [roundi(100.0*c.definition),roundi(100.0*c.vascularity),roundi(100.0*c.pump)]
-	else:
-		g.body_label.tooltip_text = "Только осмотр: форма персонажа в карьере не меняется."
-	for i in range(6):
-		g.stats[i].text = "%s  %d / %d" % [State.MUSCLES[i],roundi(float(g.strength[i])),roundi(float(g.endurance[i]))]
-		g.bars[i].value = float(g.fatigue[i])
-		g.load_bars[i].value = float(g.last_load[i])
