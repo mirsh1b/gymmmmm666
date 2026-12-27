@@ -102,6 +102,10 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 func register_surface(node: MeshInstance3D, color: Color, pavement: float, surface_kind: int=0) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = Surface
+	mat.set_shader_parameter("grass_color",preload("res://assets/park_cc0/grass-color.jpg"))
+	mat.set_shader_parameter("grass_surface",preload("res://assets/park_cc0/grass-surface.jpg"))
+	mat.set_shader_parameter("walk_color",preload("res://assets/park_cc0/walk-color.jpg"))
+	mat.set_shader_parameter("walk_surface",preload("res://assets/park_cc0/walk-surface.jpg"))
 	mat.set_shader_parameter("dry_color", color)
 	mat.set_shader_parameter("pavement", pavement)
 	mat.set_shader_parameter("surface_kind",surface_kind)
@@ -416,7 +420,12 @@ func apply_lighting() -> void:
 	bounce.light_energy=(0.23 if mode==0 else 0.12)*lerpf(0.35,1.0,daylight)
 	environment.fog_enabled = true
 	environment.fog_light_color = horizon
-	environment.fog_density = 0.009 if mode == 0 else (0.023 if mode == 1 else 0.017)
+	var clear_day:=smoothstep(.20,.95,daylight) if mode==0 else .0
+	environment.fog_sky_affect=lerpf(1.,.20,clear_day)
+	# Less shadowless fill on clear afternoons: the sky and a single sun own the light.
+	bounce.light_energy*=lerpf(1.,.40,clear_day)
+	fill*=lerpf(1.,.86,clear_day)
+	environment.fog_density = lerpf(.009,.0023,clear_day) if mode == 0 else (0.023 if mode == 1 else 0.017)
 	# A slight clear-weather dawn haze; do not fight a weather override.
 	if mode==0: environment.fog_density+=.0018*float(elevation.mist)
 	if mode>=3: environment.fog_density=float(profile[8])
@@ -437,6 +446,7 @@ func apply_visuals() -> void:
 		return
 	apply_lighting()
 	sun.shadow_enabled = shadow_quality>0
+	sun.light_angular_distance=.42 if native_advanced and shadow_quality>=3 else .0
 	sun.directional_shadow_max_distance = 105.0 if native_advanced and quality==3 and shadow_quality==3 else maxf(10.0,float(SHADOW_DISTANCES[shadow_quality]))
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if shadow_quality>=2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.shadow_bias = 0.032 if native_advanced else 0.045
@@ -497,7 +507,7 @@ func apply_desktop_effects(advanced: bool) -> void:
 	environment.ssr_fade_in=0.12
 	environment.ssr_fade_out=1.4
 	environment.volumetric_fog_enabled=ultra
-	environment.volumetric_fog_density=0.004 if mode==0 else (0.012 if mode==1 else 0.008)
+	environment.volumetric_fog_density=0.0014 if mode==0 else (0.012 if mode==1 else 0.008)
 	environment.volumetric_fog_albedo=Color("#b9c9d8")
 	environment.volumetric_fog_length=64.0
 	environment.volumetric_fog_anisotropy=0.40
