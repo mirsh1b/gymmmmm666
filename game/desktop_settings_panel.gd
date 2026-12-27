@@ -2,6 +2,7 @@ extends VBoxContainer
 const ClubUI=preload("res://club_ui.gd")
 const PC=preload("res://pc_desktop.gd")
 signal changed(values: Dictionary)
+var settings_path:String=PC.SETTINGS
 var values: Dictionary={}
 var fields: Dictionary={}
 var volume: HSlider
@@ -15,7 +16,7 @@ func _ready() -> void:
 	add_option("Режим окна","window",["Оконный","Безрамочный полный экран","Эксклюзивный полный экран","Развёрнутый"])
 	add_option("Разрешение окна","resolution",PC.resolution_labels())
 	add_option("Вертикальная синхронизация","vsync",["Выкл.","Вкл."])
-	add_option("Лимит FPS","fps",["Без ограничения","60","120","144","165","240"])
+	add_option("Лимит FPS","fps",PC.fps_labels())
 	section("02","КАМЕРА И УПРАВЛЕНИЕ")
 	add_option("Чувствительность мыши","sensitivity",["45%","70%","100%","135%","180%","240%"])
 	add_option("Угол обзора камеры","fov",["48°","52°","60°","68°","76°"])
@@ -76,7 +77,7 @@ func add_option(title: String,key: String,items: Array) -> void:
 	fields[key]=choice
 	choice.item_selected.connect(change.bind(key))
 func refresh() -> void:
-	values=PC.load_values()
+	values=PC.load_values(settings_path)
 	for key in fields:
 		(fields[key] as OptionButton).select(int(values[key]))
 	volume.set_value_no_signal(float(values.volume))
@@ -101,14 +102,14 @@ func display_note() -> String:
 			return "Под размер монитора: %d × %d.\n"%[actual.x,actual.y]+shortcut_hint
 	return shortcut_hint
 func change(value: int,key: String) -> void:
-	values=PC.load_values()
+	values=PC.load_values(settings_path)
 	if key=="resolution" and int(values.window)!=0:
 		refresh()
 		return
 	values[key]=value
 	values=PC.clean(values)
 	PC.apply_values(values,key in ["window","resolution"])
-	var err:=PC.save_values(values)
+	var err:=PC.save_values(values,settings_path)
 	volume_caption.text="Общая громкость   %d%%" % int(values.volume)
 	sync_resolution_control()
 	note.text=display_note() if err==OK else "Применено, но файл настроек не записан."
@@ -116,6 +117,6 @@ func change(value: int,key: String) -> void:
 func reset_settings() -> void:
 	values=PC.DEFAULTS.duplicate()
 	PC.apply_values(values)
-	PC.save_values(values)
+	PC.save_values(values,settings_path)
 	refresh()
 	changed.emit(values.duplicate())

@@ -2,7 +2,10 @@ extends Node
 # The desktop options use the same local ConfigFile as graphics. The
 # main menu and the in-game panel share this implementation.
 const SETTINGS="user://visual_settings.cfg"
-const FPS=[0,60,120,144,165,240]
+const FPS=[0,60,144,240,300]
+# Existing settings stored an index into this old table. Keep reading it
+# when an explicit cap is not available, and write a rollback-friendly index.
+const LEGACY_FPS=[0,60,120,144,165,240]
 const FIXED_RESOLUTION=Vector2i(1920,1080)
 # Keep index 0 as Full HD so existing desktop preferences remain compatible.
 const RESOLUTIONS=[FIXED_RESOLUTION,Vector2i(1280,960)]
@@ -43,12 +46,40 @@ static func clean(raw: Dictionary) -> Dictionary:
 		result[key]=clampi(int(value),0,upper)
 	return result
 
+static func nearest_fps_index(rate: float,choices:Array=FPS)->int:
+	if not is_finite(rate) or rate<=0.0:return 0
+	var best:=1
+	for i in range(2,choices.size()):
+		if absf(float(choices[i])-rate)<absf(float(choices[best])-rate):best=i
+	return best
+
+static func fps_index_from_config(cfg:ConfigFile)->int:
+	# Store a real cap rather than relying on the ordering of an option list.
+	# Old 120 -> 144, old 165 -> 144; keep 60/144/240/Unlimited exactly.
+	var cap:Variant=cfg.get_value("desktop","fps_cap",-1)
+	if (cap is int or cap is float) and is_finite(float(cap)) and float(cap)>=0.0:
+		return nearest_fps_index(float(cap))
+	var legacy:Variant=cfg.get_value("desktop","fps",0)
+	if not (legacy is int or legacy is float) or not is_finite(float(legacy)):return 0
+	return nearest_fps_index(float(LEGACY_FPS[clampi(int(legacy),0,LEGACY_FPS.size()-1)]))
+
+static func write_fps_config(cfg:ConfigFile,index:int)->void:
+	var cap:int=FPS[clampi(index,0,FPS.size()-1)]
+	cfg.set_value("desktop","fps_cap",cap)
+	cfg.set_value("desktop","fps",nearest_fps_index(float(cap),LEGACY_FPS))
+
+static func fps_labels()->Array:
+	var labels:Array=[]
+	for cap in FPS:labels.append("Без ограничения" if cap==0 else str(cap))
+	return labels
+
 static func load_values(path: String=SETTINGS) -> Dictionary:
 	var cfg:=ConfigFile.new()
 	cfg.load(path)
 	var raw: Dictionary={}
 	for key in DEFAULTS:
 		raw[key]=cfg.get_value("desktop",key,DEFAULTS[key])
+	raw.fps=fps_index_from_config(cfg)
 	return clean(raw)
 
 static func save_values(data: Dictionary,path: String=SETTINGS) -> Error:
@@ -56,7 +87,8 @@ static func save_values(data: Dictionary,path: String=SETTINGS) -> Error:
 	cfg.load(path)
 	var safe: Dictionary=clean(data)
 	for key in safe:
-		cfg.set_value("desktop",key,safe[key])
+		if key!="fps":cfg.set_value("desktop",key,safe[key])
+	write_fps_config(cfg,int(safe.fps))
 	return cfg.save(path)
 
 static func resolution_labels() -> Array:
@@ -76,9 +108,11 @@ static func window_size_for(index: int,usable: Vector2i) -> Vector2i:
 	return Vector2i(maxi(1,floori(float(wanted.x)*factor)),maxi(1,floori(float(wanted.y)*factor)))
 
 static func apply_values(data: Dictionary,resize: bool=true) -> void:
+	var safe: Dictionary=clean(data)
+	# The limiter is an engine setting, independent of the window/display.
+	if not OS.has_feature("web"):Engine.max_fps=int(FPS[int(safe.fps)])
 	if not native_display():
 		return
-	var safe: Dictionary=clean(data)
 	var modes: Array=[DisplayServer.WINDOW_MODE_WINDOWED,DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN,DisplayServer.WINDOW_MODE_MAXIMIZED]
 	if resize:
 		DisplayServer.window_set_mode(int(modes[int(safe.window)]) as DisplayServer.WindowMode)
@@ -89,7 +123,6 @@ static func apply_values(data: Dictionary,resize: bool=true) -> void:
 			DisplayServer.window_set_size(wanted)
 			DisplayServer.window_set_position(screen.position+(screen.size-wanted)/2)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if int(safe.vsync)==1 else DisplayServer.VSYNC_DISABLED)
-	Engine.max_fps=int(FPS[int(safe.fps)])
 	AudioServer.set_bus_volume_db(0,linear_to_db(maxf(0.0001,float(safe.volume)/100.0)))
 	AudioServer.set_bus_mute(0,int(safe.volume)==0)
 

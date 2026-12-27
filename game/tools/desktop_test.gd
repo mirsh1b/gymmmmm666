@@ -45,8 +45,34 @@ func _run() -> void:
 	check(Invite.parse_link("http://8.8.8.8/#key="+token).is_empty(),"Public plaintext rejected")
 	for link in ["http://example.com/#key="+token,"https://a.com/#key=short","https://a.com@bad.com/#key="+token]:
 		check(Invite.parse_link(link).is_empty(),"Reject unsafe or malformed invitation")
+	# Old persisted indices are interpreted against the old list, not the new ordering.
+	var expected_legacy:=[0,60,144,144,144,240]
+	for legacy in range(PC.LEGACY_FPS.size()):
+		var old_config:=ConfigFile.new()
+		old_config.set_value("desktop","fps",legacy);old_config.set_value("graphics","skin",3)
+		check(old_config.save(path)==OK,"Legacy FPS fixture")
+		var migrated:Dictionary=PC.load_values(path)
+		check(PC.FPS[migrated.fps]==expected_legacy[legacy],"Legacy FPS keeps nearest supported cap: "+str(legacy))
+		check(PC.save_values(migrated,path)==OK,"Persist migrated FPS")
+		old_config.load(path)
+		check(old_config.get_value("desktop","fps_cap",-1)==expected_legacy[legacy] and old_config.get_value("graphics","skin",0)==3,"Actual cap and graphics survive migration")
 	var panel:=SettingsPanel.new()
+	panel.settings_path=path
 	root.add_child(panel)
+	var old_engine_fps:=Engine.max_fps
+	var fps_control:OptionButton=panel.fields.fps
+	var labels:Array=[]
+	for i in range(fps_control.item_count):labels.append(fps_control.get_item_text(i))
+	check(labels==["Без ограничения","60","144","240","300"] and PC.FPS==[0,60,144,240,300],"Exactly the five requested options")
+	for i in [1,2,3,4,0]:
+		fps_control.select(i);fps_control.item_selected.emit(i)
+		check(Engine.max_fps==PC.FPS[i],"Live settings selection writes actual Engine.max_fps "+str(PC.FPS[i]))
+		var reloaded:Dictionary=PC.load_values(path)
+		panel.refresh()
+		check(reloaded.fps==i and fps_control.selected==i,"FPS choice survives reload "+str(PC.FPS[i]))
+		var persisted:=ConfigFile.new();persisted.load(path)
+		check(persisted.get_value("desktop","fps_cap",-1)==PC.FPS[i],"Persistent real cap "+str(PC.FPS[i]))
+	Engine.max_fps=old_engine_fps
 	check(panel.fields.size()==8 and panel.fields.has("hud_text") and panel.fields.has("resolution"),"Window resolution and HUD text scale are selectable")
 	var choice: OptionButton=panel.fields.resolution
 	check(choice.item_count==2 and PC.RESOLUTIONS.size()==2,"All window presets exposed")

@@ -1,6 +1,7 @@
 extends SceneTree
 const Athlete = preload("res://athlete.gd")
 const Yard = preload("res://yard.gd")
+const PC = preload("res://pc_desktop.gd")
 var failures: int = 0
 func _initialize() -> void:
 	call_deferred("_run")
@@ -23,7 +24,7 @@ func _run() -> void:
 	yard.weather.set_quality(3)
 	check(yard.weather.scale_index==2 and not yard.weather.custom_quality,"Ultra restores native scale")
 	yard.weather.set_graphics_option("fps",4)
-	check(yard.weather.FPS_VALUES[yard.weather.fps_index]==165 and not yard.weather.custom_quality,"FPS limit independent of quality preset")
+	check(yard.weather.FPS_VALUES[yard.weather.fps_index]==300 and not yard.weather.custom_quality,"FPS limit independent of quality preset")
 	yard.weather.set_graphics_option("window",1)
 	check(yard.weather.window_mode==1,"Window mode selection")
 	yard.weather.set_graphics_option("window",0)
@@ -60,6 +61,16 @@ func _run() -> void:
 	check(w.scale_index==5 and w.custom_quality and w.quality==0,"Custom low-end scale survives reload")
 	w.set_quality(2)
 	check(w.scale_index==2 and not w.custom_quality,"High restores native scale")
+	# Both the game weather preferences and the common desktop panel share the
+	# same migration. New explicit caps are not reinterpreted as old indices.
+	var legacy:=ConfigFile.new();legacy.set_value("desktop","fps",4)
+	check(legacy.save(config_path)==OK,"Legacy 165 FPS fixture")
+	w.load_preferences(config_path)
+	check(w.FPS_VALUES[w.fps_index]==144,"Weather reads nearest supported legacy FPS")
+	w.set_graphics_option("fps",4)
+	check(w.save_preferences(false,config_path)==OK and PC.FPS[PC.load_values(config_path).fps]==300,"Weather writes the same persistent 300 cap")
+	w.load_preferences(config_path)
+	check(w.FPS_VALUES[w.fps_index]==300,"Weather reload preserves explicit 300 cap")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(config_path))
 	print("Graphics regression failures=",failures)
 	quit(0 if failures==0 else 1)

@@ -15,7 +15,7 @@ const SCALE_LABELS = ["75%","85%","100%","115%","67%","50%"]
 const DESKTOP_PRESET_SCALES = [4,1,2,2]
 const DESKTOP_SHADOW_ATLASES = [1024,2048,8192,8192]
 const NATIVE_SCALE_INDEX=2
-const FPS_VALUES = [0,60,120,144,165,240]
+const FPS_VALUES = PC.FPS
 const PHYSICS_VALUES = [60,120]
 const SHADOW_DISTANCES = [0.0,23.0,42.0,56.0]
 const PRESETS = [
@@ -151,7 +151,7 @@ func load_preferences(path: String=SETTINGS_PATH) -> void:
 	if not OS.has_feature("web"):
 		window_mode=clampi(int(cfg.get_value("desktop","window",0)),0,3)
 		vsync_mode=clampi(int(cfg.get_value("desktop","vsync",0)),0,1)
-		fps_index=clampi(int(cfg.get_value("desktop","fps",0)),0,FPS_VALUES.size()-1)
+		fps_index=PC.fps_index_from_config(cfg)
 		physics_index=clampi(int(cfg.get_value("desktop","physics",0)),0,1)
 		apply_physics_rate()
 	apply_visuals()
@@ -176,7 +176,7 @@ func save_preferences(save_environment: bool=true,path: String=SETTINGS_PATH) ->
 	cfg.set_value("graphics","npc_pose",npc_pose_quality)
 	cfg.set_value("desktop","window",window_mode)
 	cfg.set_value("desktop","vsync",vsync_mode)
-	cfg.set_value("desktop","fps",fps_index)
+	PC.write_fps_config(cfg,fps_index)
 	cfg.set_value("desktop","physics",physics_index)
 	return cfg.save(path)
 
