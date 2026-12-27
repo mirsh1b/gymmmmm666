@@ -28,11 +28,9 @@ func mesh_for(shape:String,layer:int)->PrimitiveMesh:
 			cone.top_radius=.025;cone.bottom_radius=.50;cone.height=1.0;cone.radial_segments=9;cone.rings=1
 			mesh=cone
 		"crown_far","crown_near":
-			var sphere:=SphereMesh.new()
-			sphere.radius=.5;sphere.height=1.0
-			sphere.radial_segments=8 if layer==2 else 12
-			sphere.rings=4 if layer==2 else 6
-			mesh=sphere
+			var crown:=preload("res://environment/deciduous_crown.gd").new()
+			crown.distant=layer==2
+			mesh=crown
 		"ridged_roof":
 			var ridge:=PrismMesh.new()
 			ridge.size=Vector3.ONE
