@@ -86,3 +86,5 @@
 Уличный резиновый корт: `environment/court_epdm.gdshaderinc`, `assets/court_rubber/SOURCES.md`, `tools/court_epdm_test.gd`; фактура 2 × 2 м и физические швы, High/Ultra.
 
 Физические весы убраны: прежние показатели состава тела и текущих индексов находятся в «Tab → Сила и нагрузка». Упражнения на полу сохраняют обычную F-проверку свободного места. `tools/retired_floor_scale_test.gd`, `tools/tab_dashboard_accept.gd`, `tools/height_purchase_scene_test.gd`.
+
+* Apartment exterior finish (High/Ultra): `world/residential_facade.gd`, `environment/mineral_residential.gdshader`, `environment/apartment_pane.gdshader`, `assets/urban_finish/SOURCES.md`. Original ImageGen-authored textured mineral render and room/curtain parallax in existing real recessed windows; existing exact Low/Medium material fallback. Tests `tools/residential_facade_test.gd`, `tools/urban_finish_test.gd`.

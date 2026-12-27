@@ -26,8 +26,8 @@ func _run()->void:
 		for part in probe.parts:
 			var p:Vector3=inv*(Vector3(part[1])-origin)
 			local.append([part[0],p,part[2]])
-			if part[0]=="glass":panes.append(p)
-			if part[0]=="facade":core=[p,part[2]]
+			if part[0] in ["glass","apartment_glass"]:panes.append(p)
+			if part[0] in ["facade","apartment_core"]:core=[p,part[2]]
 			if part[0]=="ridged_roof":
 				pitched+=1
 				ck(p.y>floors*Facade.FLOOR and Vector3(part[2]).y>1.3,"Structural roof has real rise")
@@ -39,7 +39,7 @@ func _run()->void:
 			var closest:= -INF
 			# Query a point inside the light, away from mullion and transom.
 			for part in local:
-				if part[0] not in ["box","facade"]:continue
+				if part[0] not in ["box","facade","apartment_core","rendered_wall"]:continue
 				var p:Vector3=part[1];var half:Vector3=Vector3(part[2])*.5
 				if absf(p.x-pane.x+.2)<half.x and absf(p.y-pane.y+.12)<half.y:
 					closest=maxf(closest,p.z+half.z)

@@ -1,0 +1,26 @@
+{
+  "generator": "OpenAI ImageGen, original authored for DVOR; not an external photograph or CC0 scan",
+  "source_image_sha256": "81ffe7553ebe7dc7ced94f9069b58f291ee9c038921385f0756c8a416adf7092",
+  "original_size": [
+    1254,
+    1254
+  ],
+  "source_prompt": "Use case: photorealistic-natural. Asset type: original game physically based material, the diffuse albedo plate ONLY for a roughly 2 by 2 metre continuous patch of weathered mineral-rendered precast apartment facade. Square, completely fills the image edge to edge, perfectly orthographic straight-on texture capture under diffuse cross-polarized overcast light, no perspective and no horizon. A well-maintained ordinary late-20th-century Northern European residential courtyard: subdued warm light gray-beige sand cement mineral wash. Real granular fine 1–3 mm aggregate, tiny dark pinholes, a few slightly exposed chalk grains, broad subtle silicate-paint mottling, restrained faint vertical mineral runoff and soft variations in chalk content; one or two inconspicuous, same-color repairs feathered into the substrate. Moderate microdetail, mostly intact finish, visually quiet at a distance but convincing close up. Actual surface pigment only. Homogeneous illumination, no vignette or hot spot, no cast shadows, no highlights, no bump lighting, no AO, no borders, no overt stains as focal points, no dramatic cracks, no abandoned-building grunge. Seamless tileable edges, same overall hue/brightness and grain scale at each edge; no large repeating feature, no panel divisions, no framing, no brick pattern, no windows, no architecture silhouettes, no labels/text/logos, no color chips, no contact sheet. One coherent square realistic original albedo material map, not a game screenshot or a staged image.",
+  "physical_tile_metres": [
+    2.0,
+    2.0
+  ],
+  "map_pixels": 1024,
+  "albedo_mean_srgb": [
+    0.729200005531311,
+    0.6836000084877014,
+    0.6166800260543823
+  ],
+  "roughness_range": [
+    0.7938949846861342,
+    0.9055388606438437
+  ],
+  "derived_rms_height_mm": 0.28652980531815564,
+  "uncompressed_edge_mean_abs_rgb": 0.0,
+  "derived_maps": "Authored approximate micro-height and roughness only. RG stores signed plaster slope, B stores roughness. No baked shadow, text or geometry."
+}

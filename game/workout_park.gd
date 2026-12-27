@@ -444,6 +444,7 @@ func flush_batches() -> void:
 				crown_lods.append([mm,mesh,photo])
 				if not scenery_materials.has(photo.material):scenery_materials.append(photo.material)
 				if current_quality>=2:mm.mesh=photo
+			resource_pool.provision_residential(self,mm,parts[0],layer)
 			mm.instance_count=group.size()
 			for i in range(group.size()):
 				mm.set_instance_transform(i,group[i][0])
@@ -470,6 +471,7 @@ func set_quality(value: int) -> void:
 func set_visuals(value: int,mode: int) -> void:
 	current_quality=value
 	current_weather=mode
+	resource_pool.set_residential_quality(value)
 	preload("res://environment/clerestory_keys.gd").sync(self)
 	for i in retail_spots.size():
 		retail_spots[i].visible=value>=2
