@@ -154,7 +154,7 @@ static func pedestrian_clear(crowd: Crowd, i: int,from: Vector3,to: Vector3) -> 
 		var p: Vector3=point
 		if absf(p.y-from.y)>0.8:
 			continue
-		if Crowd.CharacterCollision.should_block_approach(Vector2(from.x-p.x,from.z-p.z).length_squared(),Vector2(to.x-p.x,to.z-p.z).length_squared(),GAP):
+		if Crowd.CharacterCollision.should_block_approach(Vector2(from.x-p.x,from.z-p.z).length_squared(),Vector2(to.x-p.x,to.z-p.z).length_squared(),Crowd.CharacterCollision.CONTACT_RADIUS):
 			return false
 	return true
 
@@ -254,7 +254,11 @@ static func advance_path(crowd: Crowd, i: int,dt: float,limit: float) -> bool:
 		a.walk_stall=float(a.get("walk_stall",0.0))+dt
 	else:
 		a.walk_stall=maxf(0.0,float(a.get("walk_stall",0.0))-dt*2.0)
-	if float(a.walk_stall)>4.0:
+	var stall_limit:=4.0
+	if not crowd.online and crowd.world_duel.get("phase","")=="npc" and int(crowd.world_duel.get("id",-1))==i:
+		var person:Vector3=crowd.human_points.get(crowd.role_key(),Vector3.INF)
+		if person.is_finite() and person.distance_to(pos)<1.25:stall_limit=12.0
+	if float(a.walk_stall)>stall_limit:
 		a.pos=pos
 		crowd.abandon_walk(i)
 		return false

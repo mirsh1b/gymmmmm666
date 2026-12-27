@@ -3,6 +3,7 @@ extends "res://core/session_state.gd"
 ## Implementations are grouped under core/; the session remains the sole owner of state.
 
 const Residents = preload("res://core/residents.gd")
+const PartnerYield=preload("res://core/partner_yield.gd")
 const TrainingProgress = preload("res://core/training_progress.gd")
 const SessionSave = preload("res://core/session_save.gd")
 const Movement = preload("res://core/movement.gd")
@@ -298,7 +299,7 @@ func _physics_process(delta: float) -> void:
 			if Vector2(diff.x,diff.z).length_squared()>0.01:
 				athlete.rotation.y=lerp_angle(athlete.rotation.y,atan2(-diff.x,-diff.z),1.0-exp(-delta*7.0))
 			yard.target=(athlete.position+other)*0.5+Vector3(0,1.3,0)
-		athlete.walk(delta,0.0,growth)
+		if not PartnerYield.step(self,delta):athlete.walk(delta,0.0,growth)
 		recover_step(delta)
 		return
 	if visual_settings.visible:

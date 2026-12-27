@@ -37,6 +37,8 @@ var npc_dialogue: NPCDialogue
 const NPCInfo = preload("res://npc_info.gd")
 var npc_info: NPCInfo
 var watch_id := -1
+var partner_yield_target:=Vector3.INF
+var partner_yield_distance:=0.0
 var watch_button: Button
 var duel_panel: Control
 var duel_label: Label

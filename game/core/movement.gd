@@ -289,6 +289,11 @@ static func try_npc_collision(g: State, displacement: Vector3,dt: float) -> bool
 	if g.athlete.motion_mode!=-1 or g.character_collision_cooldown>0.0 or not is_instance_valid(g.npc_crowd) or dt<=0.0:
 		return false
 	var player_velocity:=displacement/maxf(dt,0.0001)
+	# A passing resident is not an attack. Ordinary pedestrian contacts use
+	# the solid walk_blocked shell, with no unsolicited recoil or fall. Keep
+	# the existing intentional sprint-impact model only for a directed charge.
+	if not Input.is_physical_key_pressed(KEY_SHIFT) or player_velocity.length()<State.CharacterCollision.MIN_IMPACT_SPEED:
+		return false
 	var best_fraction:=INF
 	var best_id:=-1
 	var best_position:=Vector3.ZERO
@@ -311,6 +316,8 @@ static func try_npc_collision(g: State, displacement: Vector3,dt: float) -> bool
 		if is_instance_valid(resident.actor):
 			resident_direction=Vector3.FORWARD.rotated(Vector3.UP,resident.actor.rotation.y)
 		var resident_velocity:=resident_direction*resident_speed
+		var target_direction:Vector3=(resident.position-g.athlete.position).normalized()
+		if player_velocity.dot(target_direction)<State.CharacterCollision.MIN_IMPACT_SPEED:continue
 		var fraction:=State.CharacterCollision.contact_fraction(g.athlete.position,displacement,resident.position,State.CharacterCollision.CONTACT_RADIUS,resident_velocity*dt)
 		if fraction>=0.0 and fraction<best_fraction:
 			best_fraction=fraction

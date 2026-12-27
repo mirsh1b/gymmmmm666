@@ -115,6 +115,8 @@ static func start_npc_watch(g: State, id: int) -> void:
 		return
 	g.npc_dialogue.close_dialogue()
 	g.watch_id=id
+	g.partner_yield_target=Vector3.INF
+	g.partner_yield_distance=0.0
 	g.net_walk_speed=0.0
 	g.preview_stage=-1
 	g.watch_button.show()
@@ -125,6 +127,11 @@ static func start_npc_watch(g: State, id: int) -> void:
 
 static func stop_npc_watch(g: State) -> void:
 	g.watch_id=-1
+	if g.partner_yield_target.is_finite():
+		g.net_walk_speed=0.
+		g.walk_angular_velocity=0.
+	g.partner_yield_target=Vector3.INF
+	g.partner_yield_distance=0.0
 	g.yard.set_camera_context(false,-1)
 	g.yard.target=g.athlete.position+Vector3(0,1.14,0)
 	g.refresh_hud()
@@ -313,7 +320,9 @@ static func update_npc_features(g: State, dt: float) -> void:
 	var yours := g.npc_crowd.score(ex,g.reps,g.best_hold) if phase=="player" else float(duel.player_score)
 	var summary := "%s: %s  /  Ты: %s" % [str(duel.name),State.NPCDialogue.result_text(ex,npc_score),State.NPCDialogue.result_text(ex,yours)]
 	match phase:
-		"npc","exit": summary+="\nПопытка соперника. V — вернуться к себе."
+		"npc","exit":
+			if g.partner_yield_target.is_finite():summary+="\nОсвобождаешь дорожку. V — взять управление."
+			else:summary+="\nПопытка соперника. V — вернуться к себе."
 		"ready": summary+="\nТвой ход: подойди к свободному %s и нажми E." % ("жиму" if ex==6 else "турнику")
 		"player": summary+="\nОдин подход. Заверши его кнопкой или E."
 		"done":

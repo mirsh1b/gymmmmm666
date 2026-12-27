@@ -54,7 +54,7 @@ static func pick_station(crowd: Crowd, ex: int, i: int, humans: Array, competiti
 		if not competition and current_field.get("mode","")=="series_v1":
 			for lane in current_field.lanes:
 				if not lane.done or not bool(lane.get("attempted",false)):taken.append(int(lane.station))
-	if str(crowd.world_duel.get("phase","")) in ["ready","player"]:
+	if str(crowd.world_duel.get("phase","")) in ["ready","player"] or (not crowd.online and crowd.world_duel.get("phase","")=="exit"):
 		taken.append(int(crowd.world_duel.station))
 	for j in range(crowd.agents.size()):
 		if j==i:
@@ -299,7 +299,9 @@ static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
 			Crowd.Train.recover(p,dt)
 			continue
 		if str(a.phase) in ["social","social_walk","away"]:
+			var clearing_lane:bool=not crowd.online and crowd.world_duel.get("phase","")=="exit" and int(crowd.world_duel.get("id",-1))==i and str(a.phase)=="social_walk"
 			crowd.social_tick(i,dt,humans)
+			if clearing_lane and str(a.phase)!="social_walk":crowd.world_duel.phase="ready"
 			continue
 		var id := int(a.station)
 		if id>=0 and humans.has(id) and str(a.phase) in ["walk","mount","train"]:
@@ -336,8 +338,7 @@ static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
 				var to: Vector3 = a.exit_to
 				a.pos=from.lerp(to,smoothstep(0.0,Crowd.EQUIPMENT_EXIT_DURATION,float(a.timer)))
 				if float(a.timer)>=Crowd.EQUIPMENT_EXIT_DURATION:
-					if str(crowd.world_duel.get("phase",""))=="exit" and int(crowd.world_duel.id)==i:
-						crowd.world_duel.phase="ready"
+					var partner_finished:bool=str(crowd.world_duel.get("phase",""))=="exit" and int(crowd.world_duel.id)==i
 					a.station=-1
 					a.phase="rest"
 					a.timer=Crowd.Life.rest_seconds(p,l)
@@ -346,6 +347,7 @@ static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
 					a.failed=false
 					a.height=0.0
 					a.blend=0.0
+					if partner_finished and not Crowd.Duels.yield_after_set(crowd,i):crowd.world_duel.phase="ready"
 			"rest":
 				Crowd.Train.recover(p,dt)
 				a.timer=float(a.timer)-dt

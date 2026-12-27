@@ -194,7 +194,7 @@ static func start_world_duel(crowd: Crowd, i: int,ex: int,kg: float,humans: Arra
 		return "Подожди, пока освободится снаряд."
 	var destination := Crowd.Layout.center(id)+Vector3(0,0,1.25)
 	var points := crowd.route(a.pos,destination)
-	if points.is_empty():
+	if points.is_empty() or Vector3(points[-1]).distance_to(destination)>.08:
 		return "Не могу добраться до снаряда."
 	crowd.end_player_talk(i,participant)
 	crowd.release_pair(i)
@@ -205,7 +205,10 @@ static func start_world_duel(crowd: Crowd, i: int,ex: int,kg: float,humans: Arra
 	a.ex=ex
 	a.kg=kg
 	a.grip=0
-	a.intensity=3
+	# A capped partner practice is not an all-out max attempt. Keep the
+	# authentic fatigue/grip/form model and only remove the max-effort
+	# decision-risk surcharge in local cooperative practice.
+	a.intensity=1 if shared and not crowd.online and participant==crowd.role_key() else 3
 	a.station=id
 	a.path=points
 	a.phase="walk"
@@ -216,9 +219,46 @@ static func start_world_duel(crowd: Crowd, i: int,ex: int,kg: float,humans: Arra
 	a.life.record_before=crowd.record_value(crowd.profiles[i],a)
 	a.challenge=true
 	a.bad_unit=randf()<Crowd.Train.risk(crowd.profiles[i],a)
-	# No planned repetition cap: stop on actual strength, form or grip failure.
+	# True 1x1 attempts are uncapped; partner practice aims at a modest set.
+	# Both may stop early on actual strength, form or grip failure.
 	a.target=5 if shared and ex!=4 else (3 if shared else 100000)
 	return ""
+
+# The finished athlete leaves the entry lane by a short, collision-checked
+# ordinary walking route. No additional score, workout, recovery or movement
+# of the incoming player is granted. If all sides are occupied, keep the old
+# ready state instead of manufacturing an impossible path.
+static func yield_after_set(crowd:Crowd,i:int)->bool:
+	if crowd.online or not crowd.authority or not crowd.navigation_ready or not is_instance_valid(crowd.owner_game) or str(crowd.world_duel.get("phase",""))!="exit" or str(crowd.world_duel.get("role",""))!=crowd.role_key():return false
+	var a:Dictionary=crowd.agents[i]
+	var station:int=int(crowd.world_duel.get("station",-1))
+	if station<0 or station>=Crowd.Layout.CENTERS.size():return false
+	var start:Vector3=a.pos
+	var center:=Crowd.Layout.center(station)
+	for distance in [1.35,1.65,2.0]:
+		for direction in [Vector3.RIGHT,Vector3.LEFT,Vector3(1,0,1).normalized(),Vector3(-1,0,1).normalized(),Vector3.BACK]:
+			var end:Vector3=start+direction*float(distance)
+			if end.distance_to(center)<1.50:continue
+			var previous:=start
+			var safe:=true
+			var steps:=ceili(start.distance_to(end)/.075)
+			for j in range(1,steps+1):
+				var point:=start.lerp(end,float(j)/steps)
+				if crowd._path_blocked(point) or not crowd.pedestrian_clear(i,previous,point):
+					safe=false
+					break
+				previous=point
+			if not safe:continue
+			a.path=[end]
+			a.phase="social_walk"
+			a.social_kind="watch"
+			a.social_duration=180.0
+			a.social_time=0.0
+			a.speed=0.0
+			a.life.look_left=0.0
+			a.erase("walk_stall")
+			return true
+	return false
 
 static func begin_duel_player(crowd: Crowd, station: int) -> bool:
 	var current: Dictionary=crowd.duel
@@ -253,6 +293,7 @@ static func submit_world_duel(crowd: Crowd, ex: int,kg: float,grip: int,reps: in
 	crowd.world_duel.player_score=Crowd.score(ex,reps,hold)
 	crowd.world_duel.phase="done"
 	var id:=int(crowd.world_duel.id)
+	end_partner_wait(crowd,id)
 	if bool(crowd.world_duel.get("shared",false)) and int(crowd.profiles[id].sets)>0:
 		var role:=str(crowd.world_duel.get("role",crowd.role_key()))
 		crowd.record_sport_event(id,"shared_workout",{"role":role,"exercise":ex,"npc_score":crowd.world_duel.npc_score,"player_score":crowd.world_duel.player_score,"event_key":"pair:%s:%d:%d"%[role,id,int(crowd.profiles[id].sets)]})
@@ -279,6 +320,12 @@ static func dismiss_duel(crowd: Crowd) -> void:
 	elif not crowd.duel.is_empty():
 		crowd.world_duel.clear()
 
+static func end_partner_wait(crowd:Crowd,i:int)->void:
+	if crowd.online or i<0 or i>=crowd.agents.size():return
+	var a:Dictionary=crowd.agents[i]
+	if str(a.phase)=="social" and str(a.social_kind)=="watch":
+		a.social_duration=minf(float(a.social_duration),float(a.social_time)+2.0)
+
 static func cancel_world_duel(crowd: Crowd) -> void:
 	if not crowd.world_duel_active():
 		return
@@ -286,6 +333,7 @@ static func cancel_world_duel(crowd: Crowd) -> void:
 	var was_npc := str(crowd.world_duel.phase)=="npc"
 	crowd.world_duel.phase="cancelled"
 	crowd.world_duel.reason="Соревнование отменено."
+	end_partner_wait(crowd,i)
 	if was_npc and i>=0 and i<crowd.agents.size():
 		var a: Dictionary=crowd.agents[i]
 		a.challenge=false
