@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: after
-          ref: 01cd0ad44e00ac28837617b0c43b699228c95350
+          ref: b0f55d2f83f2cfacdc9d42e5664b90d74346e641
           persist-credentials: false
       - name: Pinned Godot 4.7.2, real solo career, three matched cameras
         shell: pwsh
@@ -40,7 +40,7 @@ jobs:
           foreach($side in @('before','after')) {
             $src=(Resolve-Path "$side/game").Path
             $sha=(git -C $side rev-parse HEAD)
-            $pin=if ($side -eq 'before') {'8d8eb4c4975854264b1eaec35e46c1237c7f25cd'} else {'01cd0ad44e00ac28837617b0c43b699228c95350'}
+            $pin=if ($side -eq 'before') {'8d8eb4c4975854264b1eaec35e46c1237c7f25cd'} else {'b0f55d2f83f2cfacdc9d42e5664b90d74346e641'}
             if($sha -ne $pin) {throw "Unexpected revision for $side"}
             $dir=(New-Item -ItemType Directory "$out/$side").FullName
             Set-Content "$dir/source.txt" $sha

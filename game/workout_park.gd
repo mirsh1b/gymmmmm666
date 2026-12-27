@@ -203,6 +203,11 @@ func branch(a: Vector3,b: Vector3,width: float,color: Color,layer: int=1) -> voi
 func leaf(p: Vector3,size: Vector3,color: Color,layer: int = 0) -> void:
 	shape("leaf",p,size,color,rng.randf_range(-PI,PI),layer)
 
+# Fruit and flower heads used to share the leaf sphere as a cheap shape.
+# They are not foliage and must never acquire a photographic branch texture.
+func round_display(p:Vector3,size:Vector3,color:Color,layer:int=0)->void:
+	shape("garden_ovoid",p,size,color,rng.randf_range(-PI,PI),layer)
+
 func column(p: Vector3,size: Vector3,color: Color,layer: int = 0) -> void:
 	shape("cylinder",p,size,color,0.0,layer)
 
@@ -431,7 +436,7 @@ func flush_batches() -> void:
 			var node:=MultiMeshInstance3D.new()
 			node.name="Park_%s_%d_%d"%[str(key).replace(":","_"),chunk.x,chunk.y]
 			node.multimesh=mm
-			if parts[0]=="campus_glass" or (layer!=0 and not (layer==1 and parts[0]=="leaf")):
+			if parts[0]=="campus_glass" or (layer!=0 and not (layer==1 and parts[0] in ["leaf","garden_ovoid"])):
 				node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(node)
 			render_batches.append(node)
