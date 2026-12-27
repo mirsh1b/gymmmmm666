@@ -1,4 +1,4 @@
-name: Map02 native proof only
+name: Map02 native proof only, unscaled client frames
 on:
   push:
     branches: ['proof/map02-dec27-windows-ab']
@@ -55,6 +55,11 @@ jobs:
             if(!(Select-String "$dir/native.log" -Pattern 'MAP02_END .*checks=8 errors=0') -or !(Select-String "$dir/native.log" -Pattern 'MAP02_RENDER backend=forward_plus') -or @(Get-ChildItem "$dir/*.png").Count -ne 3){throw "Missing original evidence: $side"}
             Get-FileHash "$dir/*.png" -Algorithm SHA256 | Format-Table Path,Hash -AutoSize | Out-File "$dir/hashes.txt" -Width 280
             $env:APPDATA=$baseApp; $env:LOCALAPPDATA=$baseLocal
+          }
+          Add-Type -AssemblyName System.Drawing
+          foreach($frame in @('hall_floor','hall_windows','garage')){
+            $a=[Drawing.Image]::FromFile("$out/before/$frame.png");$b=[Drawing.Image]::FromFile("$out/after/$frame.png")
+            try {if($a.Width -ne $b.Width -or $a.Height -ne $b.Height){throw "Unmatched native viewport $frame"};Write-Host "MATCHED $frame $($a.Width)x$($a.Height)"}finally{$a.Dispose();$b.Dispose()}
           }
       - uses: actions/upload-artifact@v4
         if: always()
