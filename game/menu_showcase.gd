@@ -1,5 +1,6 @@
 extends PanelContainer
 const ClubUI=preload("res://club_ui.gd")
+const Premium=preload("res://ui/entrance/premium_ui.gd")
 # One isolated, low-resolution preview of the actual exercise pose solver.
 # No game session, saves, NPCs, networking or training progression are created.
 const Athlete=preload("res://athlete.gd")
@@ -17,41 +18,20 @@ const PREVIEW_SIZE=Vector2i(640,456)
 # Static vector scenery, drawn once on layout. The athlete, equipment and
 # exercise poses remain the live, isolated 3D showcase rendered over it.
 class CourtyardSky extends Control:
-	func _draw() -> void:
-		var w:=size.x
-		var h:=size.y
-		var horizon:=h*0.76
-		draw_rect(Rect2(Vector2.ZERO,size),Color("#101b25"))
-		var sun:=Vector2(w*0.5,h*0.48)
-		var radius:=minf(w*0.29,h*0.39)
-		draw_circle(sun,radius*1.14,Color("#162b36"))
-		draw_circle(sun,radius,Color("#1c3b44"))
-		draw_arc(sun,radius*1.08,-2.62,-0.55,64,Color("#5c8c8a"),2.0,true)
-		draw_arc(sun,radius*1.08,-2.62,-2.20,24,Color("#ffc276"),4.0,true)
-		# Distant residential blocks behind the workout pad.
-		var heights:=[0.35,0.42,0.31,0.24,0.17,0.10,0.14,0.22,0.37,0.31,0.44,0.35]
-		var step:=w/heights.size()
-		for i in range(heights.size()):
-			var x:=float(i)*step
-			var y:=horizon-h*float(heights[i])
-			var wall:=Color("#1b303e") if i%2==0 else Color("#142835")
-			draw_rect(Rect2(x,y,step+1.0,horizon-y),wall)
-			draw_rect(Rect2(x+step*0.16,y-6,step*0.4,6),wall)
-			for floor_id in range(floori((horizon-y)/25.0)):
-				for col in range(3):
-					var lit:=(i*17+floor_id*3+col*7)%13 in [0,2,7]
-					var hue:=Color("#547777") if lit else Color("#233f4b")
-					draw_rect(Rect2(x+step*(0.14+col*0.28),y+9+floor_id*25,step*0.12,8),hue)
-		draw_rect(Rect2(0,horizon,w,h-horizon),Color("#0c1720"))
-		for i in range(-9,10):
-			draw_line(Vector2(w*0.5+float(i)*w*0.077,horizon),Vector2(w*0.5+float(i)*w*0.18,h),Color("#233744"),1.0,true)
-		for t in [0.0,0.1,0.25,0.5,0.9]:
-			var y:=lerpf(horizon,h,float(t))
-			draw_line(Vector2(0,y),Vector2(w,y),Color("#233744"),1.2,true)
-		# Upper corners carry the same lane marks as the title.
-		for i in range(3):
-			var x:=25+17*i
-			draw_line(Vector2(x,49),Vector2(x+12,23),Color("#ffc276") if i==0 else Color("#446671"),7.0,true)
+	func _draw()->void:
+		var w:=size.x;var h:=size.y;var horizon:=h*.78
+		# A quiet, editorial training studio. The real 3D athlete/equipment
+		# remain in front; no fabricated gameplay imagery or cartoon backdrop.
+		draw_polygon(PackedVector2Array([Vector2.ZERO,Vector2(w,0),size,Vector2(0,h)]),PackedColorArray([Color("#293934"),Color("#18231f"),Color("#101917"),Color("#18241f")]))
+		for i in range(7):
+			var x:=w*(.18+float(i)*.12);draw_line(Vector2(x,0),Vector2(x-w*.09,horizon),Color(.50,.62,.53,.085),1.2,true)
+		draw_rect(Rect2(0,horizon,w,h-horizon),Color("#111b18"))
+		for i in range(-5,6):draw_line(Vector2(w*.5+float(i)*w*.065,horizon),Vector2(w*.5+float(i)*w*.14,h),Color("#283c32"),1.0,true)
+		for t in [.14,.44,.88]:
+			var y:=lerpf(horizon,h,float(t));draw_line(Vector2(0,y),Vector2(w,y),Color("#283c32"),1.0,true)
+		draw_line(Vector2(w-76,22),Vector2(w-22,22),Color("#d9b677"),2.,true)
+		draw_line(Vector2(w-22,22),Vector2(w-22,42),Color("#d9b677"),2.,true)
+		draw_line(Vector2(22,h-22),Vector2(65,h-22),Color("#6d8d78"),2.,true)
 
 var clip_buttons: Array[Button]=[]
 var growth: Array=[0.58,0.56,0.42,0.48,0.46,0.42]
@@ -74,89 +54,49 @@ var detail_label: Label
 var count_label: Label
 var progress: ProgressBar
 var pause_button: Button
+var style_unit:=1.0
+var style_density:=1.0
+var style_content:VBoxContainer
+var style_frame:PanelContainer
+var style_controls:HFlowContainer
 
-func caption(parent: Node,value: String,points: int,color: String="#eeeeee") -> Label:
-	var item:=Label.new()
-	item.text=value
-	item.add_theme_font_size_override("font_size",points)
-	item.add_theme_color_override("font_color",Color(color))
-	item.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	parent.add_child(item)
-	return item
+func caption(parent:Node,value:String,points:int,color:String="#f4eddf")->Label:
+	var item:=Label.new();item.text=value;item.set_meta("premium_font",float(points));item.add_theme_font_size_override("font_size",points);item.add_theme_color_override("font_color",Color(color));item.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;parent.add_child(item);return item
 
-func action(parent: Node,value: String,callback: Callable) -> Button:
-	var b:=Button.new()
-	b.text=value
-	b.custom_minimum_size=Vector2(58,48)
-	b.add_theme_font_size_override("font_size",19)
-	b.pressed.connect(callback)
-	parent.add_child(b)
-	return b
+func action(parent:Node,value:String,callback:Callable)->Button:
+	var b:=Button.new();b.text=value
+	var symbol:="back" if value=="‹" else ("next" if value=="›" else ("pause" if value=="Пауза" else ""))
+	if symbol in ["back","next"]:b.text="";b.accessibility_name="Предыдущий пример" if symbol=="back" else "Следующий пример"
+	Premium.mark_button(b,false,false,symbol);Premium.fit_button(b,style_unit,style_density);b.pressed.connect(callback);parent.add_child(b);return b
 
-func _ready() -> void:
-	custom_minimum_size.x=360
-	var bg:=StyleBoxFlat.new()
-	bg.bg_color=Color("#1b282e")
-	bg.border_color=Color("#485d61")
-	bg.set_border_width_all(1)
-	bg.set_corner_radius_all(4)
-	for side in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]:
-		bg.set_content_margin(side,18)
-	add_theme_stylebox_override("panel",bg)
-	var content:=VBoxContainer.new()
-	content.add_theme_constant_override("separation",10)
-	add_child(content)
-	var top:=HBoxContainer.new()
-	content.add_child(top)
-	var heading:=ClubUI.folio(top,"02","АТЛАС ДВИЖЕНИЙ")
-	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	count_label=caption(top,"",17,"#c4d5e0")
-	count_label.autowrap_mode=TextServer.AUTOWRAP_OFF
-	count_label.custom_minimum_size.x=76
-	count_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	var frame:=PanelContainer.new()
-	frame.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	frame.custom_minimum_size.y=210
-	content.add_child(frame)
-	var backing:=StyleBoxFlat.new()
-	backing.bg_color=Color("#101a21")
-	backing.set_corner_radius_all(6)
-	frame.add_theme_stylebox_override("panel",backing)
-	frame.clip_contents=true
-	screen=TextureRect.new()
-	screen.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	screen.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	screen.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	frame.add_child(screen)
-	fallback=Label.new()
-	fallback.text="ДВОР\nПримеры движений"
-	fallback.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	fallback.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	fallback.add_theme_font_size_override("font_size",24)
-	fallback.modulate=Color("#777777")
-	frame.add_child(fallback)
-	title_label=caption(content,"",34)
-	detail_label=caption(content,"",19,"#bfd1dc")
-	progress=ProgressBar.new()
-	progress.max_value=duration_for(CLIPS[0])
-	progress.show_percentage=false
-	progress.custom_minimum_size.y=5
-	content.add_child(progress)
-	var controls:=HFlowContainer.new()
-	content.add_child(controls)
-	action(controls,"‹",step_clip.bind(-1)).tooltip_text="Предыдущий пример"
+func _ready()->void:
+	style_content=VBoxContainer.new();add_child(style_content)
+	var top:=HBoxContainer.new();style_content.add_child(top)
+	var heading:=caption(top,"02  /  АТЛАС ДВИЖЕНИЙ",12,"#d9b677");heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	count_label=caption(top,"",14,"#b5c5b9");count_label.autowrap_mode=TextServer.AUTOWRAP_OFF;count_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	style_frame=PanelContainer.new();style_frame.size_flags_vertical=Control.SIZE_EXPAND_FILL;style_content.add_child(style_frame);style_frame.clip_contents=true
+	screen=TextureRect.new();screen.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;screen.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;screen.mouse_filter=Control.MOUSE_FILTER_IGNORE;style_frame.add_child(screen)
+	fallback=Label.new();fallback.text="ДВОР\nПримеры движений";fallback.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;fallback.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;fallback.set_meta("premium_font",23.);fallback.add_theme_font_size_override("font_size",23);fallback.modulate=Color("#91baa9");style_frame.add_child(fallback)
+	title_label=caption(style_content,"",25,"#f4eddf");detail_label=caption(style_content,"",14,"#b5c5b9")
+	progress=ProgressBar.new();progress.max_value=duration_for(CLIPS[0]);progress.show_percentage=false;style_content.add_child(progress)
+	style_controls=HFlowContainer.new();style_content.add_child(style_controls)
+	action(style_controls,"‹",step_clip.bind(-1)).tooltip_text="Предыдущий пример"
 	for i in range(CLIPS.size()):
-		var jump:=action(controls,"%02d" % (i+1),select_clip.bind(i))
-		jump.tooltip_text=str(CLIPS[i].title)
-		jump.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		clip_buttons.append(jump)
-	action(controls,"›",step_clip.bind(1)).tooltip_text="Следующий пример"
-	pause_button=action(controls,"Пауза",toggle_pause)
-	pause_button.custom_minimum_size.x=168
-	caption(content,"Выбери номер упражнения или оставь автоматический показ.",17,"#b0c5d2")
-	select_clip(0)
-	visibility_changed.connect(sync_activity)
-	set_process(false)
+		var jump:=action(style_controls,"%02d"%(i+1),select_clip.bind(i));jump.tooltip_text=str(CLIPS[i].title);jump.size_flags_horizontal=Control.SIZE_EXPAND_FILL;clip_buttons.append(jump)
+	action(style_controls,"›",step_clip.bind(1)).tooltip_text="Следующий пример"
+	pause_button=action(style_controls,"Пауза",toggle_pause)
+	caption(style_content,"Движения из игры · автоматический показ",13,"#b5c5b9")
+	select_clip(0);fit_entrance(1.,1.);visibility_changed.connect(sync_activity);set_process(false)
+
+func fit_entrance(unit:float,density:float)->void:
+	if not is_instance_valid(style_content):return
+	style_unit=unit;style_density=density
+	custom_minimum_size.x=350.*unit;add_theme_stylebox_override("panel",Premium.plate(Premium.PANEL,Premium.LINE,unit,14.,10.,true));style_content.add_theme_constant_override("separation",roundi(8.*unit))
+	style_frame.custom_minimum_size.y=180.*unit;style_frame.add_theme_stylebox_override("panel",Premium.plate(Premium.INK,Premium.LINE,unit,0.,8.));count_label.custom_minimum_size.x=maxf(76.,66.*unit)
+	style_controls.add_theme_constant_override("h_separation",roundi(5.*unit));style_controls.add_theme_constant_override("v_separation",roundi(5.*unit));progress.custom_minimum_size.y=5.*unit
+	for item:Control in find_children("*","Control",true,false):
+		if item.has_meta("premium_font"):item.add_theme_font_size_override("font_size",roundi(float(item.get_meta("premium_font"))*unit*density))
+		if item is Button and item.has_meta("premium_role"):Premium.fit_button(item,unit,density)
 
 func set_suspended(value: bool) -> void:
 	if suspended==value:
@@ -268,7 +208,7 @@ func release_scene() -> void:
 func select_clip(index: int) -> void:
 	clip_index=posmod(index,CLIPS.size())
 	for i in range(clip_buttons.size()):
-		clip_buttons[i].theme_type_variation=&"DvorPrimary" if i==clip_index else &""
+		Premium.mark_button(clip_buttons[i],i==clip_index,false);Premium.fit_button(clip_buttons[i],style_unit,style_density)
 	clip_time=0.0
 	frame_time=0.0
 	var clip: Dictionary=CLIPS[clip_index]
@@ -286,6 +226,7 @@ func step_clip(direction: int) -> void:
 func toggle_pause() -> void:
 	paused=not paused
 	pause_button.text="Продолжить" if paused else "Пауза"
+	Premium.mark_button(pause_button,false,false,"play" if paused else "pause");Premium.fit_button(pause_button,style_unit,style_density)
 	set_process(not paused and not suspended and not dialog_open and is_visible_in_tree() and is_instance_valid(viewport))
 
 # Smooth periodic motion with endpoint holds. The static example rises,
