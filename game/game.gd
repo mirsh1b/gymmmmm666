@@ -38,6 +38,9 @@ func _ready() -> void:
 		sync_world_weather()
 	athlete = Athlete.new()
 	add_child(athlete)
+	if not athlete.anatomical_model.loaded or not athlete.anatomical_model.d7_ready():
+		push_error("D7 character resource failed to initialize")
+		return
 	athlete.set_height_cm(height_cm)
 	# The owner inspects this athlete up close; Ultra uses the dense mesh.
 	athlete.anatomical_model.set_high_geometry(true)

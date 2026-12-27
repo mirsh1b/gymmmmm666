@@ -2,66 +2,28 @@ extends SceneTree
 const Athlete=preload("res://athlete.gd")
 const Faces=preload("res://npc_faces.gd")
 const Crowd=preload("res://npc_crowd.gd")
-var failures:int=0
-func _initialize()->void:
-	call_deferred("_run")
+const Phys=preload("res://anatomical_physique.gd")
+const D7=preload("res://tools/d7_render_contract.gd")
+var failures:=0
+func _initialize()->void:call_deferred("_run")
 func check(ok:bool,message:String)->void:
-	if not ok:
-		failures+=1
-		push_error(message)
+ if not ok:failures+=1;push_error(message)
 func _run()->void:
-	var athlete:=Athlete.new()
-	root.add_child(athlete)
-	var model=athlete.anatomical_model
-	var growth:Array=[0.35,0.35,0.35,0.35,0.35,0.35]
-	athlete.walk(0.0,0.0,growth)
-	var reference:PackedVector3Array=model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	var seen:Dictionary={}
-	var beards:Dictionary={}
-	var eye_colors:Dictionary={}
-	var meshes:Array=[]
-	for i in range(30):
-		model.set_face_identity(i)
-		athlete.walk(0.0,0.0,growth)
-		var vertices:PackedVector3Array=model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		var moved:int=0
-		var signature:Array=[]
-		for j in range(vertices.size()):
-			var distance:float=vertices[j].distance_to(reference[j])
-			if distance>0.00001:
-				moved+=1
-				signature.append(vertices[j])
-				check(model.base_vertices[j].y>1.545 and model.base_vertices[j].y<1.715 and distance<0.03,"Sculpt escaped face region")
-		check(moved>30,"NPC %d has real facial geometry"%i)
-		seen[hash(signature)]=true
-		var mat:ShaderMaterial=model.material_slots[0]
-		var row:Array=Faces.profile(i)
-		beards[int(mat.get_shader_parameter("beard_style"))]=true
-		eye_colors[model.head_accessories.eye_material.get_shader_parameter("iris_color")]=true
-		check(int(mat.get_shader_parameter("beard_style"))==int(row[7]),"Correct beard style")
-		check(model.head_accessories.face_identity==i and model.head_accessories.brows.size()==2,"Attached individual brows")
-		var mesh:Mesh=model.body.mesh
-		model.set_face_identity(i)
-		athlete.walk(0.0,0.0,growth)
-		check(model.body.mesh==mesh,"Stable identity does not rebuild mesh")
-		meshes.append(mesh)
-		model.set_face_damage([0.5,0.2,0.0,0.1,0.0,0.0,0.0,0.0])
-		athlete.pose(0,0.5,0.0,1.0,0.0,growth)
-		check(model.body.mesh==mesh and int(mat.get_shader_parameter("beard_style"))==int(row[7]),"Pose and injury preserve face")
-		await process_frame
-	check(seen.size()==30 and beards.size()==10 and eye_colors.size()==4,"30 unique meshes, ten beard styles, four iris colors")
-	model.set_face_identity(28)
-	athlete.walk(0.0,0.0,growth)
-	check(model.body.mesh==meshes[28],"Face identity included in bounded mesh cache")
-	model.set_face_identity(-1)
-	athlete.walk(0.0,0.0,growth)
-	check(model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]==reference,"Original player geometry unchanged")
-	check(int(model.material_slots[0].get_shader_parameter("beard_style"))==0,"Player stays clean shaven")
-	var crowd:=Crowd.new()
-	crowd.become_authority([])
-	check(crowd.profiles.size()==30,"Full workout crowd remains")
-	crowd.free()
-	athlete.queue_free()
-	await process_frame
-	print("NPC face regression: ",seen.size()," sculpts, ",beards.size()," beard styles, ",eye_colors.size()," iris colors; failures=",failures)
-	quit(0 if failures==0 else 1)
+ var athlete:=Athlete.new();root.add_child(athlete);var model=athlete.anatomical_model;var growth:Array=[.35,.35,.35,.35,.35,.35];athlete.walk(0.,0.,growth)
+ var source:Mesh=D7.skin(model).mesh;var seen:Dictionary={};var beards:Dictionary={};var eye_colors:Dictionary={};var tones:Dictionary={};var hair:Dictionary={}
+ var crowd:=Crowd.new();crowd.become_authority([])
+ for i in 30:
+  var row:Array=Faces.profile(i);var profile:Dictionary=Phys.clean(crowd.profiles[i].physique,growth,i)
+  model.set_face_identity(i);model.set_physique(profile,growth,i);athlete.walk(0.,0.,growth)
+  seen[hash(model.face_profile)]=true;beards[int(row[7])]=true;eye_colors[int(row[6])]=true;tones[str(D7.actual_tone(model))]=true
+  check(model.face_identity==i and model.face_profile==row,"Exact stable face ID and stored traits")
+  check(model.d7_ready() and D7.skin(model).mesh==source and model.body.mesh==null and not is_instance_valid(model.head_accessories),"Actual D7 sourced face, no retired face mesh")
+  check(model.cz_d7_visual.hair_nodes.size()==2 and model.cz_d7_visual.hair_materials.size()>0,"Actual licensed groom attachment")
+  hair[str(model.cz_d7_visual.hair_materials[0].albedo_color)]=true
+  model.set_face_damage([.5,.2,0.,.1,0.,0.,0.,0.]);athlete.pose(0,.5,0.,1.,0.,growth)
+  check(model.face_identity==i and D7.skin(model).mesh==source and model.face_damage[0]>.4,"Pose and logical injury preserve identity and actual source")
+  await process_frame
+ check(seen.size()==30 and beards.size()==10 and tones.size()==8 and hair.size()>1,"All 30 original identity data, actual complexion/groom color variation")
+ check(crowd.profiles.size()==30,"All residents preserved")
+ print("D7 NPC appearance: identical licensed face geometry today; ",seen.size()," retained traits, ",tones.size()," actual complexions, ",hair.size()," actual groom colors; failures=",failures)
+ crowd.free();athlete.queue_free();await process_frame;quit(0 if failures==0 else 1)

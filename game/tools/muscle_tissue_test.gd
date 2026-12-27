@@ -46,7 +46,8 @@ func _run() -> void:
 	check(body.tissue.path_length[19]<start,"Solved pullup changes biceps fiber path")
 	check(body.tissue.force[19]>0.0,"Actual workout generates tension")
 	body.refresh_muscle_uniforms(true)
-	check(body.material_slots[0].get_shader_parameter("tissue_l4") is Vector4,"Tissue deformation drives shader")
+	check(body.last_muscle_uniforms.size()==12 and body.last_muscle_uniforms[9][4] is Vector4,"Actual solved tissue state remains available to the render pipeline")
+	check(body.d7_ready() and body.body.mesh==null,"D7 source active, no retired shader body")
 	check(body.rig.get_bone_count()==initial_bones,"Original skeleton preserved")
 	check(body.last_target_errors[0]<0.04 and body.last_target_errors[1]<0.04,"Grip IK preserved")
 	# Equal joint geometry: active motor and unconscious limp are different.

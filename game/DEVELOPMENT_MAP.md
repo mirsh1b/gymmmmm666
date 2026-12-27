@@ -94,3 +94,5 @@
 * Exterior deciduous belt High/Ultra: `world/tree_belt.gd`, `assets/broadleaf/belt_woodland.gltf`, `assets/broadleaf/SOURCES.md`, `tools/tree_belt_test.gd`. True 3D UV-preserving reduced timber, 431 spatial leaf clusters and directional shadows. No new textures, blockers, conifer replacements, or Low/Medium changes.
 
 Гриф, втулки, замки и открытая опора жима: `world/bar_hardware.gd`, `tools/bar_hardware_test.gd`. Габариты и массы задаёт существующий `plate_load.gd`; геометрия крепления не меняет столкновения, позы и правила нагрузки.
+
+- D7 sole default appearance: `athlete_modules/cz_d7_asset.gd` verifies and caches the licensed compressed GLB; `cz_d7_visual_candidate.gd` maps the existing 44 driver to the visible 39-bone source and per-athlete morphs; `cz_d7_floor_hand_support.gd` and `pushup_support.gd` refine measured support; `d7_hair_variants.gd` and `assets/cz_d7/d7_skin.gdshader` handle actual new grooming and PBR/UV appearance without the retired visual mesh. Keep old career/network schema; validate every real exercise, 30 NPCs, wardrobe/mirror, and native Windows before widening scope.

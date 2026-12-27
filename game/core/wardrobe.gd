@@ -52,6 +52,7 @@ static func build_wardrobe(g: State, root: Control) -> void:
 	g.tone_select.item_selected.connect(g.preview_skin_tone)
 	menu.add_child(g.tone_select)
 	menu.add_child(HSeparator.new())
+	g.label(menu,"D7: длинные штаны пока облегающего кроя, свободный крой в доработке.",15)
 	g.label(menu,"ОДЕЖДА И АКСЕССУАРЫ",17).add_theme_color_override("font_color",State.ClubUI.TICKET)
 	for i in range(4):
 		g.label(menu,str(State.Cosmetics.CATEGORIES[i]),19)

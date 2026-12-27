@@ -15,6 +15,11 @@ func _run() -> void:
 	var a := Athlete.new()
 	root.add_child(a)
 	var mat: ShaderMaterial = a.anatomical_model.material_slots[0]
+	var visible_skin:MeshInstance3D=a.anatomical_model.cz_d7_visual.shape_mesh
+	check(a.anatomical_model.d7_ready() and a.anatomical_model.body.mesh==null and visible_skin.get_surface_override_material(0)==mat,"Exclusive actual D7 body uses quality material")
+	for key:String in ["skin_albedo_map","skin_normal_map","skin_roughness_map","vein_mask"]:
+		var tex:Texture2D=mat.get_shader_parameter(key)
+		check(is_instance_valid(tex) and tex.get_width()>=512 and tex.get_height()>=512,"Real D7 source map "+key)
 	yard.weather.set_quality(3)
 	check(yard.weather.scale_index==yard.weather.NATIVE_SCALE_INDEX,"Desktop Ultra uses native render scale")
 	yard.weather.set_graphics_option("scale",5)
@@ -34,6 +39,7 @@ func _run() -> void:
 	root.add_child(other)
 	var other_mat: ShaderMaterial = other.anatomical_model.material_slots[0]
 	check(int(other_mat.get_shader_parameter("detail_level"))==3,"New model inherits preset")
+	check(mat!=other_mat and mat.get_shader_parameter("skin_albedo_map")==other_mat.get_shader_parameter("skin_albedo_map"),"Shared source texture and distinct private material")
 	yard.weather.set_graphics_option("veins",0)
 	check(not bool(mat.get_shader_parameter("veins_enabled")) and not bool(other_mat.get_shader_parameter("veins_enabled")),"All bodies update")
 	a.anatomical_model.set_visual_pump(0.8)

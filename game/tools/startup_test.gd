@@ -272,7 +272,10 @@ func _run() -> void:
 			game.close_wardrobe(true)
 			check(game.outfit == [2,3,1,1], "Saving wardrobe must equip selected items")
 			check(game.athlete.anatomical_model.cosmetic_head.cap.visible and game.athlete.anatomical_model.cosmetic_head.headphones.visible, "Headgear must be actual visible geometry")
-			check(not game.athlete.anatomical_model.head_accessories.hair.visible, "Cap must hide clipping hair")
+			var d7_hair_visible:=false
+			for strand:MeshInstance3D in game.athlete.anatomical_model.cz_d7_visual.hair_nodes:
+				d7_hair_visible=d7_hair_visible or strand.visible
+			check(not d7_hair_visible, "Cap must hide all actual D7 clipping hair")
 			app.game.strength[0] = 45.0
 			game.athlete.position=game.yard.locker_position+Vector3(0,0,-0.65)
 			game.open_wardrobe()

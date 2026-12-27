@@ -1,176 +1,54 @@
 extends SceneTree
-const Athlete = preload("res://athlete.gd")
-const BodyModel = preload("res://body_model.gd")
-const BodySculpt = preload("res://body_surface_sculpt.gd")
-var failures: int = 0
-func _initialize() -> void:
-	call_deferred("_run")
-func check(ok: bool, msg: String) -> void:
-	if not ok:
-		failures += 1
-		push_error(msg)
-# Array equality can compare nested packed-array Variants by identity.
-# Check every numeric coordinate instead: exact equality, no tolerance.
-func equal_morph(a: Array,b: Array) -> bool:
-	if a.size()!=2 or b.size()!=2:
-		return false
-	var av: PackedVector3Array=a[0]
-	var bv: PackedVector3Array=b[0]
-	var au: PackedVector2Array=a[1]
-	var bu: PackedVector2Array=b[1]
-	if av.size()!=bv.size() or au.size()!=bu.size():
-		print("Morph lengths: ",av.size(),"/",bv.size()," UV ",au.size(),"/",bu.size())
-		return false
-	for i in range(av.size()):
-		if av[i]!=bv[i] or not av[i].is_finite() or not bv[i].is_finite():
-			print("First vertex mismatch ",i,": ",av[i]," != ",bv[i])
-			return false
-	for i in range(au.size()):
-		if au[i]!=bu[i] or not au[i].is_finite() or not bu[i].is_finite():
-			print("First UV mismatch ",i,": ",au[i]," != ",bu[i])
-			return false
-	return true
-
-# JSON is the save format and parses numeric tokens as floats. Compare
-# normalized JSON on both sides, not an int-filled in-memory dictionary.
-func checkpoint_matches(actual: Variant,expected: Dictionary) -> bool:
-	if not actual is Dictionary:
-		return false
-	var normalized: Variant=JSON.parse_string(JSON.stringify(expected))
-	return JSON.stringify(actual)==JSON.stringify(normalized)
-
-func _run() -> void:
-	var start: int = Time.get_ticks_usec()
-	var a := Athlete.new()
-	root.add_child(a)
-	var first_time: int = Time.get_ticks_usec()-start
-	start = Time.get_ticks_usec()
-	var actors: Array[Athlete] = [a]
-	for i in range(5):
-		var next := Athlete.new()
-		root.add_child(next)
-		actors.append(next)
-	var cached_time: int = Time.get_ticks_usec()-start
-	var m: BodyModel = a.anatomical_model
-	var n: BodyModel = actors[1].anatomical_model
-	check(m.loaded and n.loaded,"Both bodies loaded")
-	check(BodyModel.asset_decode_count==1,"Anatomy decoded more than once")
-	check(BodyModel.mesh_build_count==1,"Identical initial mesh rebuilt")
-	check(m.body.mesh==n.body.mesh,"Equal growth should share mesh")
-	check(m.rig!=n.rig and m.binds!=n.binds,"Mutable skeleton/binds cannot be shared")
-	check(m.material_slots[0]!=n.material_slots[0],"Material overrides must be independent")
-	check(m.body.get_surface_override_material(0)==m.material_slots[0],"Per-instance material override")
-	check(a.parts.size()==1 and a.parts.has("belt"),"Loaded body created hidden fallback geometry")
-	check(m.head_accessories.hair.mesh==n.head_accessories.hair.mesh,"Identical hair should share mesh")
-	var growth: Array = [0.71,0.3,0.65,0.4,0.2,0.92]
-	var neutral: ArrayMesh = n.body.mesh
-	var old_anchors: PackedVector3Array = n.rest_a.duplicate()
-	a.walk(0.0,0.0,growth)
-	check(n.body.mesh==neutral and n.rest_a==old_anchors,"Growth mutated another athlete")
-	var changed: ArrayMesh = m.body.mesh
-	actors[1].walk(0.0,0.0,growth)
-	check(n.body.mesh==changed,"Exact growth cache miss")
-	check(BodyModel.mesh_build_count==2,"Mesh unnecessarily rebuilt")
-	var arrays: Array = changed.surface_get_arrays(0)
-	check(arrays[Mesh.ARRAY_VERTEX].size()==13380 and changed.get_surface_count()==3,"Geometry lost")
-	var before: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var detail: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
-	var max_error: float = 0.0
-	# Independent uncached reference built from the authored rest mesh, not
-	# the production cache or a second call to build_morph_vertices().
-	var reference_atlas := preload("res://athlete_modules/anatomical_planes.gd").new()
-	reference_atlas.build(m.base_vertices,m.bone_indices,m.bone_weights,m.tints)
-	var wrist_shifts: Array[Vector3] = [
-		m.rest_a[4]-m.vector_from(m.shape_anchors[0][4][0]),
-		m.rest_a[10]-m.vector_from(m.shape_anchors[0][10][0])]
-	var pinned_hands := 0
-	var unchanged_regions := 0
-	for i in range(before.size()):
-		var amount: float = 0.0
-		for k in range(6):
-			amount += m.masks[i][k]*float(growth[k])
-		var p: Vector3 = m.base_vertices[i]
-		var development := clampf(amount / 1.6, 0.25, 1.0)
-		var sculpt := Vector3.ZERO
-		var shaped: Vector3=m.shape_at(p,m.mid_vertices[i],m.full_vertices[i],amount)
-		for j in range(4):
-			var weight: float = m.bone_weights[i * 4 + j]
-			if weight > 0.0:
-				sculpt += BodySculpt.offset(p, m.bone_indices[i * 4 + j], development) * weight
-				sculpt += BodySculpt.trim_bulge(p,shaped,m.bone_indices[i * 4 + j],amount)*weight
-				if m.bone_indices[i*4+j]==0 and amount<0.45:sculpt+=BodySculpt.flank_taper(p,amount)*weight
-		var exposed: float = m.tints[i].a if i < m.tints.size() else 1.0
-		sculpt *= clampf(exposed, 0.0, 1.0)
-		if amount<0.45 and p.y>0.17 and p.y<0.852:sculpt+=BodySculpt.starter_leg(p,amount)
-		var legacy: Vector3 = m.shape_at(p, m.mid_vertices[i], m.full_vertices[i], amount) + sculpt
-		var plane: Vector3 = reference_atlas.relief[i]*(0.17+0.83*smoothstep(0.0,1.6,amount))
-		var unfitted:Vector3=legacy+plane
-		var expected:=unfitted
-		var torso_owner:=0.0
-		for j in 4:
-			if m.bone_indices[i*4+j]==0:torso_owner+=m.bone_weights[i*4+j]
-		var thorax:Array=preload("res://athlete_modules/thoracic_envelope.gd").coordinates(p,torso_owner)
-		if not thorax.is_empty():
-			var gain:=1.28*(amount/1.6)-0.28*pow(amount/1.6,2)
-			var delta:Vector3=unfitted-p
-			var chest:Vector3=p+Vector3(delta.x*0.44,delta.y*0.12,delta.z*0.10)+(Vector3(thorax[1])+Vector3(thorax[2]))*gain
-			expected=unfitted.lerp(chest,float(thorax[0])*smoothstep(0.0,0.38,amount))
-		expected=expected.lerp(p,m.face_blends[i])
-		var pin: float=reference_atlas.hand_pin[i]
-		if not is_zero_approx(pin):
-			expected=expected.lerp(p+wrist_shifts[0 if pin<0.0 else 1]+reference_atlas.palm_detail[i],absf(pin))
-			if absf(pin)>0.999:pinned_hands+=1
-		elif plane==Vector3.ZERO and thorax.is_empty():
-			unchanged_regions+=1
-		expected+=preload("res://npc_faces.gd").facial_planes(p)
-		max_error = maxf(max_error, expected.distance_to(before[i]))
-		check(absf(detail[i].y-amount)<0.000002,"Local shader growth changed")
-	check(pinned_hands>400 and unchanged_regions>1000,"Exact reference covers both new pinned hands and unchanged areas")
-	check(max_error<0.000002,"Cached morph changed vertices")
-	# Partial uniform updates must yield the same values as a forced full upload.
-	m.refresh_muscle_uniforms(true)
-	var muscle_mat: ShaderMaterial=m.material_slots[0]
-	var channels: Array[String]=["sweat","joint_bends"]
-	for i in range(4):
-		channels.append("muscle_%d"%i)
-		channels.append("activation_%d"%i)
-	for i in range(7):
-		channels.append("tissue_l%d"%i)
-		channels.append("tissue_r%d"%i)
-	m.sweat=0.37
-	m.physiology_time=Time.get_ticks_msec()-100
-	m.refresh_muscle_uniforms()
-	var partial: Array=[]
-	for channel in channels:
-		partial.append(muscle_mat.get_shader_parameter(channel))
-	m.refresh_muscle_uniforms(true)
-	for i in range(channels.size()):
-		check(partial[i]==muscle_mat.get_shader_parameter(channels[i]),"Partial shader update changed "+channels[i])
-	check(is_equal_approx(float(muscle_mat.get_shader_parameter("sweat")),0.37),"Sweat change reached renderer")
-	m.set_visual_pump(0.8)
-	check(float(n.material_slots[0].get_shader_parameter("pump"))==0.0,"Shared mesh leaked pump")
-	m.set_outfit([2,0,0,0])
-	check(not bool(n.material_slots[0].get_shader_parameter("pants")),"Shared mesh leaked outfit")
-	for i in range(15):
-		var v: float = float(i)/15.0
-		a.walk(0.0,0.0,[v,v,v,v,v,v])
-	check(BodyModel.shape_cache.size()<=BodyModel.MESH_CACHE_LIMIT,"Unbounded cache")
-	check(n.body.mesh==changed and n.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]==before,"Eviction corrupted live mesh")
-	# Real vertex input, non-neutral height, breadth and face. Compare both
-	# execution modes bit-for-bit, without changing mesh cache or the rig.
-	m.set_face_identity(7)
-	m.set_stature(1.08)
-	m.set_frame_breadth(0.09)
-	var key: Array=[0.71,0.3,0.65,0.4,0.2,0.92]
-	var serial_start:=Time.get_ticks_usec()
-	var serial: Array=m.build_morph_vertices(key,false)
-	var serial_usec: int=Time.get_ticks_usec()-serial_start
-	var parallel_start:=Time.get_ticks_usec()
-	var parallel: Array=m.build_morph_vertices(key,true)
-	print("Morph serial usec=",serial_usec," parallel usec=",Time.get_ticks_usec()-parallel_start)
-	check(equal_morph(serial,parallel),"Threaded morph must exactly match serial vertex and UV results")
-	var heavy_key: Array=[1.6,1.35,1.5,1.1,1.6,1.45]
-	check(equal_morph(m.build_morph_vertices(heavy_key,false),m.build_morph_vertices(heavy_key,true)),"Advanced heavy morph must also match worker result")
+const Athlete=preload("res://athlete.gd")
+const BodyModel=preload("res://body_model.gd")
+const D7=preload("res://tools/d7_render_contract.gd")
+var failures:=0
+func _initialize()->void:call_deferred("_run")
+func check(ok:bool,msg:String)->void:
+	if not ok:failures+=1;push_error(msg)
+func checkpoint_matches(actual:Variant,expected:Dictionary)->bool:
+	return actual is Dictionary and JSON.stringify(actual)==JSON.stringify(JSON.parse_string(JSON.stringify(expected)))
+func _run()->void:
+	var start:=Time.get_ticks_usec();var a:=Athlete.new();root.add_child(a);var first_time:=Time.get_ticks_usec()-start
+	start=Time.get_ticks_usec();var actors:Array[Athlete]=[a]
+	for i in 5:var x:=Athlete.new();root.add_child(x);actors.append(x)
+	var cached_time:=Time.get_ticks_usec()-start
+	var m:BodyModel=a.anatomical_model;var n:BodyModel=actors[1].anatomical_model
+	var mesh:Mesh=D7.skin(m).mesh;var neutral:=D7.vertices(n);var old_anchors:=n.rest_a.duplicate()
+	check(m.d7_ready() and n.d7_ready() and BodyModel.asset_decode_count==1 and BodyModel.mesh_build_count==0,"One immutable controller decode and zero retired mesh builds")
+	for actor in actors:
+		var b:BodyModel=actor.anatomical_model
+		check(b.d7_ready() and b.body.mesh==null and D7.skin(b).mesh==mesh and b.rig.get_bone_count()==44,"Shared exact new source, no alternate body")
+	check(m.rig!=n.rig and m.binds!=n.binds and m.cz_d7_visual.render_rig!=n.cz_d7_visual.render_rig,"Mutable driver/render skeletons remain independent")
+	check(m.cz_d7_visual.skin_material!=n.cz_d7_visual.skin_material and a.parts.size()==1 and a.parts.has("belt"),"Private materials and only real equipment parts")
+	for i in m.cz_d7_visual.hair_nodes.size():check(m.cz_d7_visual.hair_nodes[i].mesh==n.cz_d7_visual.hair_nodes[i].mesh,"Identical source groom geometry shared")
+	var g:Array=[.71,.30,.65,.40,.20,.92];a.walk(0.,0.,g)
+	check(D7.vertices(n)==neutral and n.rest_a==old_anchors,"Changing one body leaves another's actual shape and anchors bit exact")
+	var changed:=D7.vertices(m);var moved:=0
+	for i in changed.size():
+		if changed[i].distance_to(neutral[i])>.001:moved+=1
+	check(moved>500,"Growth drives genuine source geometry")
+	actors[1].walk(0.,0.,g)
+	check(D7.vertices(n)==changed and D7.skin(m).mesh==D7.skin(n).mesh,"Matching profiles yield bit-identical source blend positions without mesh copies")
+	m.refresh_muscle_uniforms(true);m.sweat=.37;m.physiology_time=Time.get_ticks_msec()-100;m.refresh_muscle_uniforms();var partial:Array=m.last_muscle_uniforms.duplicate(true);m.refresh_muscle_uniforms(true)
+	check(partial==m.last_muscle_uniforms and is_equal_approx(float(partial[4]),.37),"Incremental tissue state equals forced complete state")
+	m.set_visual_pump(.8);check(n.visual_pump==0.,"Pump state is per body")
+	var other_color:Color=n.cz_d7_visual.briefs_materials[0].albedo_color;m.set_outfit([2,0,0,0]);check(n.cz_d7_visual.briefs_materials[0].albedo_color==other_color,"Private actual garment material")
+	for i in 15:
+		var v:=float(i)/15.;a.walk(0.,0.,[v,v,v,v,v,v])
+	check(BodyModel.mesh_build_count==0 and BodyModel.shape_cache.is_empty() and D7.vertices(n)==changed,"No shape cache growth or corruption")
+	# Fresh identical histories, not the previously diverged cache actors.
+	# Compare the real 44 pose worker and the independently posed source.
+	var serial_actor:=Athlete.new();var parallel_actor:=Athlete.new();root.add_child(serial_actor);root.add_child(parallel_actor)
+	var sm:BodyModel=serial_actor.anatomical_model;var pm:BodyModel=parallel_actor.anatomical_model
+	for actor in [serial_actor,parallel_actor]:actor.set_height_cm(195);actor.anatomical_model.set_face_identity(7);actor.walk(0.,0.,g)
+	pm.parallel_pose=true;pm.parallel_tissue=true
+	for frame in 12:
+		var p:=float(frame)/12.;serial_actor.pose(0,p,0.,1.,20.,g);parallel_actor.pose(0,p,0.,1.,20.,g);pm.finish_pose_frame();pm.wait_tissue()
+		for bone in 44:check(sm.rig.get_bone_pose(bone)==pm.rig.get_bone_pose(bone),"Actual serial/parallel driver parity")
+		for bone in 39:check(sm.cz_d7_visual.render_rig.get_bone_pose(bone)==pm.cz_d7_visual.render_rig.get_bone_pose(bone),"Actual serial/parallel D7 pose parity")
+	check(D7.vertices(sm)==D7.vertices(pm),"Exact source deform positions remain independent of pose workers")
+	serial_actor.queue_free();parallel_actor.queue_free()
 	var save_path: String=ProjectSettings.globalize_path("user://worker_save_test_%d.json"%OS.get_process_id())
 	var save_data: Dictionary={"profiles":[{"name":"Test","records":{"0":12}}],"checkpoint":[{"position":[1,2,3]}]}
 	var disk=preload("res://npc_disk_save.gd")
@@ -190,5 +68,6 @@ func _run() -> void:
 	for suffix in ["",".bak",".tmp",".bak.tmp"]:
 		if FileAccess.file_exists(save_path+suffix):
 			DirAccess.remove_absolute(save_path+suffix)
-	print("Optimization: first actor usec=",first_time," five cached actors usec=",cached_time," assets=",BodyModel.asset_decode_count," max vertex error=",max_error," cache entries=",BodyModel.shape_cache.size()," failures=",failures)
-	quit(0 if failures==0 else 1)
+	print("D7 Optimization: first actor usec=",first_time," five cached actors usec=",cached_time," decoded controllers=",BodyModel.asset_decode_count," actual moved vertices=",moved," failures=",failures)
+	for actor in actors:actor.queue_free()
+	await process_frame;quit(0 if failures==0 else 1)

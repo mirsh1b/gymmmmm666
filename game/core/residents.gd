@@ -175,9 +175,7 @@ static func process_sport_match_reward(g: State) -> void:
 static func show_match_face(actor, won: bool) -> void:
 	if not is_instance_valid(actor) or not is_instance_valid(actor.anatomical_model):
 		return
-	var face=actor.anatomical_model.head_accessories
-	if is_instance_valid(face):
-		face.react_to_result(won)
+	actor.anatomical_model.react_to_result(won)
 
 static func update_economy_events(g: State) -> void:
 	g.process_sport_match_reward()

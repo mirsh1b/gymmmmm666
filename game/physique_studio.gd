@@ -304,8 +304,7 @@ func show_anatomy(value: bool) -> void:
 		volume_view=VolumeView.new()
 		body_model.add_child(volume_view)
 		volume_view.setup(body_model)
-	body_model.body.visible=not value
-	body_model.head_accessories.visible=not value
+	body_model.set_d7_visible(not value)
 	if is_instance_valid(volume_view):
 		volume_view.visible=value
 

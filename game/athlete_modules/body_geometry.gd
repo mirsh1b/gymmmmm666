@@ -107,8 +107,10 @@ var rest_lengths: PackedFloat64Array = PackedFloat64Array()
 var finger_axes: PackedVector3Array = PackedVector3Array()
 var palm_frames: Array[Basis] = []
 var palm_normals: PackedVector3Array = PackedVector3Array()
-const HeadAccessories = preload("res://head_accessories.gd")
-var head_accessories: HeadAccessories
+const HeadAccessories=preload("res://appearance_catalog.gd")
+# No retired face renderer is instantiated; field retained for read-only
+# existing reaction API until the licensed source has expression shapes.
+var head_accessories:Node3D
 var hairstyle: int = 2
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const CosmeticHead = preload("res://cosmetic_head.gd")
@@ -127,131 +129,37 @@ func vector_from(values: Array) -> Vector3:
 	return Vector3(float(values[0]), float(values[1]), float(values[2]))
 
 func load_assets() -> bool:
+	# The old MakeHuman visual mesh is retired. Only the exact existing
+	# bind anchors/finger mechanics and logical bone order are retained.
 	if not shared_asset.is_empty():
-		faces = shared_asset["faces"]
-		base_vertices = shared_asset["base_vertices"]
-		mid_vertices = shared_asset["mid_vertices"]
-		full_vertices = shared_asset["full_vertices"]
-		shape_anchors = shared_asset["shape_anchors"]
-		shape_eyes = shared_asset["shape_eyes"]
-		finger_data = shared_asset["finger_data"]
-		bone_names = shared_asset["bone_names"]
-		bone_indices = shared_asset["bone_indices"]
-		bone_weights = shared_asset["bone_weights"]
-		masks = shared_asset["masks"]
-		tints = shared_asset["tints"]
-		rest_uv = shared_asset["rest_uv"]
-		face_blends = shared_asset["face_blends"]
-		finger_axes = shared_asset["finger_axes"]
-		rest_a = shared_asset["neutral_a"].duplicate()
-		rest_b = shared_asset["neutral_b"].duplicate()
+		shape_anchors=shared_asset["shape_anchors"]
+		shape_eyes=shared_asset["shape_eyes"]
+		finger_data=shared_asset["finger_data"]
+		bone_names=shared_asset["bone_names"]
+		finger_axes=shared_asset["finger_axes"]
+		rest_a=shared_asset["neutral_a"].duplicate()
+		rest_b=shared_asset["neutral_b"].duplicate()
 		return true
-	var meta: Variant = read_data("meta.json")
-	if not meta is Dictionary:
-		push_warning("Missing character metadata. Using legacy athlete.")
+	var shape_meta:Variant=read_data("shape_meta.json")
+	var finger_asset:Variant=read_data("fingers.json")
+	if not shape_meta is Dictionary or not finger_asset is Dictionary:
+		push_error("Missing Dvor controller anchors/finger rig")
 		return false
-	for i in range(6):
-		var data: Variant = read_data("vertices_%d.json" % i)
-		if not data is Array:
-			push_warning("Missing character vertex chunk.")
-			return false
-		rows.append_array(data)
-	if rows.size() != int(meta["count"]):
-		push_warning("Character vertex count mismatch.")
-		return false
-	for i in range(3):
-		var data: Variant = read_data("faces_%d.json" % i)
-		if not data is Array or data.size() % 3 != 0:
-			push_warning("Invalid character triangles.")
-			return false
-		var ix: PackedInt32Array = PackedInt32Array()
-		for value in data:
-			var index: int = int(value)
-			if index < 0 or index >= rows.size():
-				return false
-			ix.append(index)
-		faces.append(ix)
-	var shape_meta: Variant = read_data("shape_meta.json")
-	if not shape_meta is Dictionary:
-		push_warning("Missing v0.5 shape anchors.")
-		return false
-	shape_anchors = shape_meta["anchors"]
-	shape_eyes = shape_meta["eyes"]
-	var shape_rows: Array = []
-	for i in range(3):
-		var data: Variant = read_data("shape_%d.json" % i)
-		if not data is Array:
-			return false
-		shape_rows.append_array(data)
-	if shape_rows.size() != rows.size():
-		return false
-	var finger_asset: Variant = read_data("fingers.json")
-	if not finger_asset is Dictionary:
-		push_warning("Missing finger rig.")
-		return false
-	finger_data = finger_asset
-	bone_names = BONES.duplicate()
+	shape_anchors=shape_meta["anchors"]
+	shape_eyes=shape_meta["eyes"]
+	finger_data=finger_asset
+	bone_names=BONES.duplicate()
 	bone_names.append_array(finger_data["names"])
-	var skin_rows: Array = []
-	for i in range(3):
-		var data: Variant = read_data("skin_%d.json" % i)
-		if not data is Array:
-			return false
-		skin_rows.append_array(data)
-	if skin_rows.size() != rows.size():
-		return false
 	for anchor in shape_anchors[0]:
-		rest_a.append(vector_from(anchor[0]))
-		rest_b.append(vector_from(anchor[1]))
-	if rest_a.size() != BONES.size():
-		return false
+		rest_a.append(vector_from(anchor[0]));rest_b.append(vector_from(anchor[1]))
+	if rest_a.size()!=BONES.size():return false
 	for anchor in finger_data["anchors"]:
-		rest_a.append(vector_from(anchor[0]))
-		rest_b.append(vector_from(anchor[1]))
-	if rest_a.size() != bone_names.size():
-		return false
-	for i in range(rows.size()):
-		var row: Array = rows[i]
-		var shape: Array = shape_rows[i]
-		var p: Vector3 = Vector3(float(shape[0]),float(shape[1]),float(shape[2])) / 100000.0
-		base_vertices.append(p)
-		mid_vertices.append(Vector3(float(shape[3]),float(shape[4]),float(shape[5])) / 100000.0)
-		full_vertices.append(Vector3(float(shape[6]),float(shape[7]),float(shape[8])) / 100000.0)
-		var skin_row: Array = skin_rows[i]
-		var total: float = 0.0
-		for j in range(4):
-			bone_indices.append(int(skin_row[j]))
-			total += float(skin_row[4 + j])
-		for j in range(4):
-			bone_weights.append(float(skin_row[4 + j]) / maxf(total, 1.0))
-		masks.append(region_mask(row, p))
-		tints.append(skin_tint(p))
-	apply_clothing_seam_mask()
-	for p in base_vertices:
-		rest_uv.append(Vector2(p.x,p.y))
-		face_blends.append(smoothstep(1.54,1.60,p.y))
-	for axis in finger_data["axes"]:
-		finger_axes.append(vector_from(axis).normalized())
-	shared_asset = {
-		"faces":faces,
-		"base_vertices":base_vertices,
-		"mid_vertices":mid_vertices,
-		"full_vertices":full_vertices,
-		"shape_anchors":shape_anchors,
-		"shape_eyes":shape_eyes,
-		"finger_data":finger_data,
-		"bone_names":bone_names,
-		"bone_indices":bone_indices,
-		"bone_weights":bone_weights,
-		"masks":masks,
-		"tints":tints,
-		"rest_uv":rest_uv,
-		"face_blends":face_blends,
-		"finger_axes":finger_axes,
-		"neutral_a":rest_a.duplicate(),"neutral_b":rest_b.duplicate()
-	}
-	rows.clear()
-	asset_decode_count += 1
+		rest_a.append(vector_from(anchor[0]));rest_b.append(vector_from(anchor[1]))
+	if rest_a.size()!=44 or rest_a.size()!=bone_names.size():return false
+	for axis in finger_data["axes"]:finger_axes.append(vector_from(axis).normalized())
+	if finger_axes.size()!=30:return false
+	shared_asset={"shape_anchors":shape_anchors,"shape_eyes":shape_eyes,"finger_data":finger_data,"bone_names":bone_names,"finger_axes":finger_axes,"neutral_a":rest_a.duplicate(),"neutral_b":rest_b.duplicate()}
+	asset_decode_count+=1
 	return true
 
 # Six local channels: lats/back, pecs, delts, biceps, triceps, core.

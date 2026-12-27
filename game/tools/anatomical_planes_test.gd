@@ -5,6 +5,8 @@ const Planes=preload("res://athlete_modules/anatomical_planes.gd")
 const Legs=preload("res://athletic_leg_surface.gd")
 const Worker=preload("res://body_mesh_workers.gd")
 const Model=preload("res://body_model.gd")
+const Actor=preload("res://athlete.gd")
+const D7=preload("res://tools/d7_render_contract.gd")
 var failures:=0
 func ck(pass_:bool,label:String)->void:
 	if not pass_:
@@ -37,7 +39,8 @@ func leg_result(point:Vector3,thigh:float,shin:float,gains:Array)->Vector3:
 	job.replace_legacy_leg_shell()
 	return job.surface_sculpt_offsets[0]
 
-func _initialize()->void:
+func _initialize()->void:call_deferred("_run")
+func _run()->void:
 	verify_hand_skin()
 	var quad:=Vector3(0.14,0.726,-0.102)
 	var ham:=Vector3(0.14,0.731,0.068)
@@ -48,24 +51,18 @@ func _initialize()->void:
 	ck(leg_result(quad,1,0,lower)==leg_result(quad,1,0,neutral),"Independent calf training leaves thigh shell alone")
 	ck(leg_result(calf,0,1,fore)==leg_result(calf,0,1,neutral),"Independent quadriceps training leaves calf shell alone")
 	ck(leg_result(calf,0,1,lower).distance_to(leg_result(calf,0,1,neutral))>0.010,"Calf training changes calf shell")
-	var model:=Model.new()
-	ck(model.load_assets(),"Actual MakeHuman mesh loads")
-	if model.base_vertices.size()>0:
-		var atlas:=Planes.new()
-		atlas.build(model.base_vertices,model.bone_indices,model.bone_weights,model.tints)
-		var pin_count:=0;var shaped:=0;var positive:=0;var negative:=0;var peak:=0.0
-		for i in model.base_vertices.size():
-			var p:=model.base_vertices[i];var r:=atlas.relief[i]
-			if p.y>=1.535:ck(r==Vector3.ZERO,"Face, scalp and eye anchors excluded from body relief")
-			if model.tints[i].a==0.0:ck(r==Vector3.ZERO,"Covered garment seam receives zero skin relief")
-			if absf(atlas.hand_pin[i])>0.999:pin_count+=1
-			if r.length()>0.0005:shaped+=1
-			if r.z>0.0005:positive+=1
-			elif r.z< -0.0005:negative+=1
-			peak=maxf(peak,r.length())
-		ck(peak<=0.00801 and shaped>100 and positive>50 and negative>50,"Signed bounded planes on actual mesh")
-		ck(pin_count>400 and model.bone_names.size()==44,"Fingers and hands pin to unchanged rig")
-		print("Real mesh: vertices=",model.base_vertices.size(),", signed contour >0.5 mm=",shaped,", pinned hand vertices=",pin_count,", max metres=",peak)
-	model.free()
+	var actor:=Actor.new();root.add_child(actor);var model=actor.anatomical_model;var g:Array=[1.,1.,1.,1.,1.,1.];var groups:Array=[];groups.resize(16);groups.fill(.4)
+	model.set_physique({"fat":12.,"tone":2,"groups":groups},g);actor.walk(0.,0.,g)
+	var v0:=D7.vertices(model);var owners:=D7.owners(model);var shape:=groups.duplicate();shape[0]=1.6;shape[1]=1.6;shape[2]=1.6
+	model.set_physique({"fat":12.,"tone":2,"groups":shape},g);var v1:=D7.vertices(model);var positive:=0;var negative:=0;var hands:=0;var head_max:=0.;var hand_max:=0.
+	for i in v0.size():
+		var d:Vector3=v1[i]-v0[i];if d.z>.001:positive+=1
+		if d.z<-.001:negative+=1
+		if owners[i].begins_with("Head"):head_max=maxf(head_max,d.length())
+		if owners[i].begins_with("Hand") or owners[i].begins_with("Index") or owners[i].begins_with("Thumb") or owners[i].begins_with("Middle") or owners[i].begins_with("Ring") or owners[i].begins_with("Little"):hands+=1;hand_max=maxf(hand_max,d.length())
+	ck(v0.size()==19679 and positive>100 and negative>100 and hands>400,"Actual licensed anterior/posterior contour geometry and real fingers")
+	ck(head_max<.002 and hand_max<.001 and model.rig.get_bone_count()==44,"Protected source head and hands under torso growth, existing driver")
+	print("D7 actual signed contours: ",positive,"/",negative,", protected head mm=",head_max*1000.," hand mm=",hand_max*1000.)
+	actor.queue_free();await process_frame
 	print("Anatomical planes/leg isolation failures=",failures)
 	quit(0 if failures==0 else 1)

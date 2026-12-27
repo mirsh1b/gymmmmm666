@@ -3,6 +3,7 @@ const Catalog = preload("res://cosmetic_catalog.gd")
 const Economy = preload("res://economy.gd")
 const Athlete = preload("res://athlete.gd")
 const Remote = preload("res://remote_athlete.gd")
+const D7=preload("res://tools/d7_render_contract.gd")
 var failures := 0
 var checks := 0
 
@@ -84,34 +85,28 @@ func _run() -> void:
 	check(Catalog.unlocked_outfit([4,4,4,4],{})==[4,4,4,4],"starter expansion")
 	for category in range(4):
 		check(Catalog.ITEMS[category].size()==Catalog.REQUIREMENTS[category].size() and Catalog.ITEMS[category].size()==Catalog.COLORS[category].size(),"catalog table lengths")
+	var model=a.anatomical_model;var other=remote.actor.anatomical_model;var source:Mesh=D7.skin(model).mesh;var colors:Dictionary={}
 	for i in range(10):
-		var value := [i,i,i,i]
-		a.anatomical_model.set_outfit(value)
-		remote.set_outfit(value)
-		check(a.anatomical_model.outfit==value and remote.actor.anatomical_model.outfit==value,"local and remote variants")
-		var m: ShaderMaterial = a.anatomical_model.material_slots[0]
-		check(bool(m.get_shader_parameter("pants"))==(i in Catalog.LONG_BOTTOMS),"correct shorts/pants classification")
-		var outfit_model=a.anatomical_model
-		check(outfit_model.material_slots[0]==outfit_model.material_slots[1],"Skin and bottom surfaces use identical continuous waistband material")
-		check(outfit_model.body.get_surface_override_material(0)==outfit_model.body.get_surface_override_material(1),"No triangle-defined material edge at waist")
-		check(outfit_model.material_slots[0]!=remote.actor.anatomical_model.material_slots[0],"Garment material stays per athlete")
-		var h = a.anatomical_model.cosmetic_head
-		check(int(h.cap.visible)+int(h.beanie.visible)+int(h.band.visible)+int(h.visor.visible)+int(h.bucket.visible)==(0 if i==0 else 1),"exactly one headwear model")
-		check(int(h.headphones.visible)+int(h.buds.visible)==(0 if i==0 else 1),"exactly one audio accessory")
-		a.walk(0.016,1.4,[0.65,0.65,0.65,0.65,0.65,0.65])
-	# The rest-space garment gate must include the complete authored shorts
-	# boundary and must not accidentally color hanging hands or fingers.
-	var model=a.anatomical_model
-	var old_cloth: PackedInt32Array=model.faces[1]
-	for id in old_cloth:
-		var v: Vector3=model.base_vertices[id]
-		check(v.y<=1.005 and absf(v.x)<0.30,"Original waistband lies inside new continuous coverage")
-	for id in range(model.base_vertices.size()):
-		var p: Vector3=model.base_vertices[id]
-		if p.y>=0.085 and p.y<=1.005:
-			check(absf(p.x)<0.30 or absf(p.x)>0.45,"Rest-space garment gate separates body from hands")
-	a.anatomical_model.set_outfit([0,0,0,0])
-	check(not a.anatomical_model.cosmetic_head.cap.visible and not a.anatomical_model.cosmetic_head.buds.visible,"reset legacy outfit")
+		var value:=[i,i,i,i];model.set_outfit(value);remote.set_outfit(value)
+		check(model.outfit==value and other.outfit==value,"Original stable local and remote outfit IDs")
+		check(D7.skin(model).mesh==source and D7.skin(other).mesh==source and model.body.mesh==null,"One real new body; no retired shorts/skin mesh")
+		check(model.cz_d7_visual.briefs_materials[0]!=other.cz_d7_visual.briefs_materials[0],"Actual garment material private")
+		colors[str(model.cz_d7_visual.briefs_materials[0].albedo_color)]=true
+		var source_skin:ShaderMaterial=model.material_slots[0]
+		check(bool(source_skin.get_shader_parameter("pants"))==(i in Catalog.LONG_BOTTOMS) and source_skin.get_shader_parameter("pants_color")==Catalog.COLORS[0][i],"Actual D7 fitted long-bottom coverage and color")
+		check(int(source_skin.get_shader_parameter("pants_pattern"))==Catalog.BOTTOM_PATTERNS[i] and source_skin.get_shader_parameter("vein_mask") is Texture2D,"Real authored UV coverage/stripe input")
+		var shoe:ShaderMaterial=model.material_slots[2]
+		check(shoe.get_shader_parameter("fabric_color")==Catalog.COLORS[1][i] and int(shoe.get_shader_parameter("pattern"))==Catalog.SHOE_PATTERNS[i],"Actual trainer material color and pattern")
+		var h=model.cz_d7_visual.props
+		if i==0:check(not is_instance_valid(h) or (not h.cap.visible and not h.buds.visible),"Default source outfit without hat or audio")
+		else:
+			check(is_instance_valid(h),"Actual separate D7 headwear model")
+			if is_instance_valid(h):
+				check(int(h.cap.visible)+int(h.beanie.visible)+int(h.band.visible)+int(h.visor.visible)+int(h.bucket.visible)==1,"Exactly one actual headwear model")
+				check(int(h.headphones.visible)+int(h.buds.visible)==1,"Exactly one actual audio accessory")
+		a.walk(.016,1.4,[.65,.65,.65,.65,.65,.65])
+	check(colors.size()>=8,"Distinct real garment colors; fitted long-bottom surface with loose geometry pending")
+	model.set_outfit([0,0,0,0]);check(not model.cz_d7_visual.props.cap.visible and not model.cz_d7_visual.props.buds.visible,"Reset actual D7 outfit")
 	for i in range(5):
 		check(Catalog.unlocked_outfit(Catalog.npc_outfit({"style":i,"records":{}}),{})==Catalog.npc_outfit({"style":i,"records":{}}),"NPC starters unlocked")
 	a.queue_free()
