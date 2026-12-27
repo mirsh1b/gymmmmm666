@@ -2,7 +2,7 @@ extends Control
 const ClubUI=preload("res://club_ui.gd")
 const UI=preload("res://ui_motion.gd")
 const Showcase=preload("res://menu_showcase.gd")
-const Premium=preload("res://ui/entrance/premium_ui.gd")
+const Editorial=preload("res://ui/editorial/editorial_ui.gd")
 signal slot_selected(slot: int,nickname: String)
 signal connect_requested(link: String)
 signal offline_requested
@@ -36,19 +36,35 @@ var nickname_dialog: NicknameDialog
 var nickname_input: LineEdit
 var pending_create_slot := -1
 
-# Entrance composition and its physical-pixel layout only. The save and
-# connection signals below remain owned by the original Startup controller.
+# Editorial landing art is static and separated from all interactive controls.
+# Four durable slots, online/host actions and optional live movement examples
+# still use the original Startup signals and save boundaries.
 var landing_action:Button
+var new_career_action:Button
+var landing_slot:=-1
+var vacant_slot:=-1
 var profile_count:Label
-var brand_mark:TextureRect
+var wordmark:Label
+var subtitle:Label
+var mode_badge:Label
+var mode_badge_shell:PanelContainer
+var accent_rule:ColorRect
 var front_root:VBoxContainer
 var front_header:HBoxContainer
-var front_services:PanelContainer
-var front_services_flow:HFlowContainer
 var front_body:HBoxContainer
+var hero_space:Control
+var landing_column:VBoxContainer
+var front_services_flow:HFlowContainer
 var front_profiles:VBoxContainer
+var career_hint:Label
+var showcase_scroll:ScrollContainer
+var showcase_drawer:PanelContainer
+var showcase_toggle:Button
+var showcase_close:Button
+var showcase_open:=false
 var front_unit:=1.0
 var front_density:=1.0
+var physical_size:=Vector2.ZERO
 
 func text_label(parent: Node, value: String, font_size: int, color: String = "#f4f4f4") -> Label:
 	var item := Label.new()
@@ -59,102 +75,177 @@ func text_label(parent: Node, value: String, font_size: int, color: String = "#f
 	parent.add_child(item)
 	return item
 
-func front_label(parent:Node,value:String,points:int,color:Color=Premium.PAPER)->Label:
+func front_label(parent:Node,value:String,points:int,color:Color=Editorial.PAPER,display:=false)->Label:
 	var item:=Label.new();item.text=value;item.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	item.set_meta("premium_font",float(points));item.add_theme_color_override("font_color",color);parent.add_child(item)
-	item.add_theme_font_size_override("font_size",roundi(points*front_unit*front_density));return item
+	item.set_meta("editorial_font",float(points));item.set_meta("editorial_display",display)
+	item.add_theme_color_override("font_color",color);parent.add_child(item)
+	Editorial.label(item,float(points),front_unit,front_density);return item
 
-func action(parent:Node,title:String,callback:Callable,primary:bool=false,destructive:bool=false)->Button:
+func action(parent:Node,title:String,callback:Callable,role:="card",key:="",large:=false)->Button:
 	var b:=Button.new();b.text=title;b.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	Premium.mark_button(b,primary,destructive);Premium.fit_button(b,front_unit,front_density)
+	Editorial.mark_button(b,role,key,large);Editorial.fit_button(b,front_unit,front_density)
 	b.pressed.connect(callback);parent.add_child(b);return b
 
 func _ready() -> void:
 	ClubUI.prepare_navigation()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var backdrop:=Premium.Backdrop.new();add_child(backdrop);backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var backdrop:=Editorial.Hero.new();add_child(backdrop);backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu_margin=MarginContainer.new();add_child(menu_margin);menu_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	front_root=VBoxContainer.new();menu_margin.add_child(front_root)
 	front_header=HBoxContainer.new();front_root.add_child(front_header)
-	brand_mark=TextureRect.new();brand_mark.texture=preload("res://ui/entrance/club_badge.svg");brand_mark.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;brand_mark.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;brand_mark.mouse_filter=Control.MOUSE_FILTER_IGNORE;brand_mark.size_flags_vertical=Control.SIZE_SHRINK_CENTER;front_header.add_child(brand_mark)
 	var identity:=VBoxContainer.new();identity.size_flags_horizontal=Control.SIZE_EXPAND_FILL;identity.add_theme_constant_override("separation",0);front_header.add_child(identity)
-	var eyebrow:=front_label(identity,"КЛУБ УЛИЧНОЙ ТРЕНИРОВКИ",12,Premium.TEAL);eyebrow.autowrap_mode=TextServer.AUTOWRAP_OFF
-	var wordmark:=front_label(identity,"ДВОР",37,Premium.PAPER);wordmark.autowrap_mode=TextServer.AUTOWRAP_OFF
-	var motto:=front_label(identity,"Твоя площадка. Твоя карьера.",15,Premium.MUTED)
-	var mode_badge:=front_label(front_header,"КООП · LAN" if desktop_online or OS.has_feature("web") else "ОДИНОЧНАЯ ИГРА",13,Premium.GOLD);mode_badge.autowrap_mode=TextServer.AUTOWRAP_OFF;mode_badge.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	front_services=PanelContainer.new();front_root.add_child(front_services)
-	front_services_flow=HFlowContainer.new();front_services.add_child(front_services_flow)
+	wordmark=front_label(identity,"ДВОР",92,Editorial.PAPER,true);wordmark.autowrap_mode=TextServer.AUTOWRAP_OFF
+	subtitle=front_label(identity,"W O R K O U T   S I M U L A T O R",13,Editorial.PAPER);subtitle.autowrap_mode=TextServer.AUTOWRAP_OFF
+	accent_rule=ColorRect.new();accent_rule.color=Editorial.ACID;accent_rule.mouse_filter=Control.MOUSE_FILTER_IGNORE;accent_rule.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;identity.add_child(accent_rule)
+	mode_badge_shell=PanelContainer.new();mode_badge_shell.size_flags_vertical=Control.SIZE_SHRINK_BEGIN;front_header.add_child(mode_badge_shell)
+	mode_badge=front_label(mode_badge_shell,"LAN  /  КООП" if desktop_online or OS.has_feature("web") else "ОДИНОЧНАЯ ИГРА",13,Editorial.PAPER,true)
+	mode_badge.autowrap_mode=TextServer.AUTOWRAP_OFF;mode_badge.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
+	front_body=HBoxContainer.new();front_body.size_flags_vertical=Control.SIZE_EXPAND_FILL;front_root.add_child(front_body)
+	landing_column=VBoxContainer.new();landing_column.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN;landing_column.size_flags_vertical=Control.SIZE_SHRINK_CENTER;front_body.add_child(landing_column)
+	landing_action=action(landing_column,"НОВАЯ КАРЬЕРА",func():select_slot(landing_slot),"primary","next",true)
+	landing_action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	front_services_flow=HFlowContainer.new();landing_column.add_child(front_services_flow)
+	new_career_action=action(front_services_flow,"НОВАЯ КАРЬЕРА",func():select_slot(vacant_slot),"nav","plus")
+	new_career_action.hide()
 	if not OS.has_feature("web"):
-		action(front_services_flow,"Настройки ПК",open_pc_settings)
+		action(front_services_flow,"Настройки ПК",open_pc_settings,"nav","gear")
 		if desktop_online:
 			if local_hosting:
-				action(front_services_flow,"Копировать приглашение",copy_invitation)
-				action(front_services_flow,"Остановить сервер",func():offline_requested.emit())
-			else:action(front_services_flow,"Одиночная игра",func():offline_requested.emit())
+				action(front_services_flow,"Копировать приглашение",copy_invitation,"nav","copy")
+				action(front_services_flow,"Остановить сервер",func():offline_requested.emit(),"nav","stop")
+			else:action(front_services_flow,"Одиночная игра",func():offline_requested.emit(),"nav","play")
 		else:
-			if host_available:action(front_services_flow,"Создать сервер",open_host)
-			action(front_services_flow,"Подключиться",open_connection)
-	action(front_services_flow,"Выйти из игры",func():quit_requested.emit())
-	front_body=HBoxContainer.new();front_body.size_flags_vertical=Control.SIZE_EXPAND_FILL;front_root.add_child(front_body)
-	front_profiles=VBoxContainer.new();front_profiles.size_flags_horizontal=Control.SIZE_EXPAND_FILL;front_profiles.size_flags_stretch_ratio=1.4;front_body.add_child(front_profiles)
-	front_label(front_profiles,"01  /  КАРЬЕРА",12,Premium.GOLD)
+			if host_available:action(front_services_flow,"Создать сервер",open_host,"nav","host")
+			action(front_services_flow,"Подключиться",open_connection,"nav","link")
+	showcase_toggle=action(front_services_flow,"Атлас движений",toggle_showcase,"nav","muscle")
+	action(front_services_flow,"Выйти из игры",func():quit_requested.emit(),"nav","exit")
+	hero_space=Control.new();hero_space.mouse_filter=Control.MOUSE_FILTER_IGNORE;hero_space.size_flags_horizontal=Control.SIZE_EXPAND_FILL;front_body.add_child(hero_space)
+	front_profiles=VBoxContainer.new();front_root.add_child(front_profiles)
 	var section:=HBoxContainer.new();front_profiles.add_child(section)
-	var title:=front_label(section,"Твои спортсмены",25,Premium.PAPER);title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	profile_count=front_label(section,"",14,Premium.GOLD);profile_count.autowrap_mode=TextServer.AUTOWRAP_OFF;profile_count.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	var mode:="Кооп · локальная копия + сервер" if desktop_online or OS.has_feature("web") else "Локальные сохранения"
-	front_label(front_profiles,mode+"   /   Клавиши 1–4   /   Автосохранение",13,Premium.MUTED)
-	slot_scroll=ScrollContainer.new();slot_scroll.resized.connect(sync_card_columns);slot_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;slot_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;slot_scroll.follow_focus=true;front_profiles.add_child(slot_scroll)
+	var title:=front_label(section,"ВЫБОР КАРЬЕРЫ",19,Editorial.PAPER,true);title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	profile_count=front_label(section,"",13,Editorial.MUTED);profile_count.autowrap_mode=TextServer.AUTOWRAP_OFF;profile_count.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	career_hint=front_label(front_profiles,"Клавиши 1–4   /   Автосохранение   /   "+("Локальная копия + сервер" if desktop_online or OS.has_feature("web") else "Локальные сохранения"),12,Editorial.MUTED)
+	slot_scroll=ScrollContainer.new();slot_scroll.resized.connect(sync_card_columns);slot_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;slot_scroll.follow_focus=true;front_profiles.add_child(slot_scroll)
 	cards=GridContainer.new();cards.size_flags_horizontal=Control.SIZE_EXPAND_FILL;slot_scroll.add_child(cards)
-	showcase=Showcase.new();showcase.size_flags_horizontal=Control.SIZE_EXPAND_FILL;showcase.size_flags_stretch_ratio=1.0;front_body.add_child(showcase)
+	notice=front_label(front_root,"",13,Editorial.MUTED);notice.hide()
+	# The showcase remains the real, isolated exercise renderer. Open it on
+	# demand instead of covering the authored courtyard with a second hero.
+	showcase_drawer=PanelContainer.new();showcase_drawer.hide();add_child(showcase_drawer)
+	var drawer_column:=VBoxContainer.new();showcase_drawer.add_child(drawer_column)
+	var drawer_head:=HBoxContainer.new();drawer_column.add_child(drawer_head)
+	var drawer_title:=front_label(drawer_head,"АТЛАС ДВИЖЕНИЙ",20,Editorial.PAPER,true);drawer_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	showcase_close=action(drawer_head,"Закрыть",toggle_showcase,"card","back")
+	showcase_scroll=ScrollContainer.new();showcase_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;showcase_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;showcase_scroll.follow_focus=true;drawer_column.add_child(showcase_scroll)
+	showcase=Showcase.new();showcase.size_flags_horizontal=Control.SIZE_EXPAND_FILL;showcase_scroll.add_child(showcase)
 	resized.connect(sync_showcase_layout);get_viewport().size_changed.connect(queue_front_fit);visibility_changed.connect(sync_showcase_layout);visibility_changed.connect(queue_landing_focus)
-	notice=front_label(front_root,"",14,Premium.TEAL)
 	confirm=ConfirmationDialog.new();confirm.title="Удаление сохранения";confirm.ok_button_text="Удалить навсегда";confirm.cancel_button_text="Отмена";confirm.confirmed.connect(delete_confirmed);add_child(confirm)
 	var err:=store.migrate_legacy();UI.prepare_feedback(self);refresh();sync_showcase_layout.call_deferred()
-	if err!=OK:notice.text="Старый сейв оставлен без изменений: перенос не выполнен (%s)."%error_string(err)
-	elif local_hosting:notice.text="Сервер запущен. Скопируй приглашение для друга и выбери сетевой слот. Сетевые сохранения отдельны от одиночных."
+	if err!=OK:set_notice("Старый сейв оставлен без изменений: перенос не выполнен (%s)."%error_string(err))
+	elif local_hosting:set_notice("Сервер запущен. Скопируй приглашение для друга и выбери сетевой слот. Сетевые сохранения отдельны от одиночных.")
 
-# Use real physical viewport pixels: stretch canvas coordinates alone hide
-# cramped 800px screens. Cards still scroll and every keyboard action remains.
+static func card_columns(physical_width:float)->int:
+	# Two wider columns at narrow desktop widths. Four large tiles at
+	# desktop size; the scroll still makes every slot keyboard accessible.
+	return 4 if physical_width>=1090. else (2 if physical_width>=630. else 1)
+
 func sync_card_columns()->void:
 	if is_instance_valid(cards) and is_instance_valid(slot_scroll):
-		var actual_width:=slot_scroll.size.x if get_window().content_scale_mode==Window.CONTENT_SCALE_MODE_DISABLED else slot_scroll.size.x/front_unit
-		cards.columns=2 if actual_width>=790.0 else 1
+		cards.columns=card_columns(slot_scroll.size.x/front_unit)
 
 func queue_front_fit()->void:
-	# The logical canvas can be unchanged when the real window scales.
 	sync_showcase_layout.call_deferred()
 
 func fit_front_elements()->void:
 	for item:Control in find_children("*","Control",true,false):
-		if item.has_meta("premium_font"):
-			item.add_theme_font_size_override("font_size",roundi(float(item.get_meta("premium_font"))*front_unit*front_density))
-		if item is Button and item.has_meta("premium_role"):Premium.fit_button(item,front_unit,front_density)
-		if item is VBoxContainer and item.has_meta("premium_card_body"):item.add_theme_constant_override("separation",roundi(5.*front_unit))
-		if item is HFlowContainer and item.has_meta("premium_card_actions"):
-			item.add_theme_constant_override("h_separation",roundi(7.*front_unit));item.add_theme_constant_override("v_separation",roundi(5.*front_unit))
-		if item is PanelContainer and item.has_meta("premium_slot_state"):
-			var status:=str(item.get_meta("premium_slot_state"));var color:=Premium.CARD if status=="occupied" else Premium.PANEL
-			var edge:=Premium.TEAL if status=="occupied" else (Premium.RED if status=="damaged" else Premium.LINE)
-			item.add_theme_stylebox_override("panel",Premium.plate(color,edge,front_unit,12.,10.,status=="occupied"))
+		if item.has_meta("editorial_font"):
+			Editorial.label(item,float(item.get_meta("editorial_font")),front_unit,front_density)
+		if item is Button and item.has_meta("editorial_role"):Editorial.fit_button(item,front_unit,front_density)
+		if item is VBoxContainer and item.has_meta("editorial_card_body"):item.add_theme_constant_override("separation",roundi(3.*front_unit))
+		if item is HFlowContainer and item.has_meta("editorial_card_actions"):
+			item.add_theme_constant_override("h_separation",roundi(6.*front_unit));item.add_theme_constant_override("v_separation",roundi(4.*front_unit))
+		if item is PanelContainer and item.has_meta("editorial_slot_state"):
+			var status:=str(item.get_meta("editorial_slot_state"))
+			var selected:=bool(item.get_meta("editorial_selected",false))
+			var bg:=Color(.105,.108,.12,.96) if selected else Color(.085,.087,.095,.85)
+			var edge:=Editorial.ACID if selected else (Editorial.RED if status=="damaged" else Editorial.LINE)
+			item.add_theme_stylebox_override("panel",Editorial.plate(bg,edge,front_unit,9.,selected))
+	# Wide, boldly typeset title; actual pixel size changes independently
+	# from Godot's stretched canvas. Inter is legible in Cyrillic and Latin.
+	var title_px:=clampf(physical_size.y*.139,36.,146.)
+	if physical_size.y<350.:title_px=36.
+	wordmark.add_theme_font_override("font",Editorial.FONT_BOLD)
+	wordmark.add_theme_font_size_override("font_size",roundi(title_px*front_unit))
+	subtitle.add_theme_font_size_override("font_size",roundi(clampf(physical_size.y*.020,11.,17.)*front_unit))
 
 func sync_showcase_layout()->void:
 	if not is_instance_valid(showcase) or not is_instance_valid(menu_margin):return
-	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y);front_unit=1./px
-	var physical:=size*px;front_density=clampf(physical.x/1440.,1.,1.18)
-	var wide:=physical.x>=1150. and physical.y>=550.
-	var inset:=24. if wide else 14.
+	var px:=maxf(.01,get_viewport().get_stretch_transform().get_scale().y);front_unit=1./px
+	physical_size=size*px;front_density=clampf(physical_size.x/1440.,1.,1.16)
+	var wide:=physical_size.x>=1080. and physical_size.y>=550.
+	var compact:=physical_size.y<530.
+	var tiny:=physical_size.y<350.
+	var split_hero:=physical_size.x>=760. and physical_size.y>=420.
+	var inset:=24. if wide else (7. if tiny else 14.)
 	for edge in ["left","right","top","bottom"]:menu_margin.add_theme_constant_override("margin_"+edge,roundi(inset*front_unit))
-	front_root.add_theme_constant_override("separation",roundi(11.*front_unit));front_header.add_theme_constant_override("separation",roundi(14.*front_unit));front_body.add_theme_constant_override("separation",roundi(22.*front_unit));front_profiles.add_theme_constant_override("separation",roundi(7.*front_unit))
-	front_services_flow.add_theme_constant_override("h_separation",roundi(7.*front_unit));front_services_flow.add_theme_constant_override("v_separation",roundi(6.*front_unit));front_services.add_theme_stylebox_override("panel",Premium.plate(Premium.PANEL,Premium.LINE,front_unit,8.,9.))
-	brand_mark.custom_minimum_size=Vector2.ONE*55.*front_unit*front_density
-	cards.add_theme_constant_override("h_separation",roundi(10.*front_unit));cards.add_theme_constant_override("v_separation",roundi(10.*front_unit))
+	front_root.add_theme_constant_override("separation",roundi((3. if tiny else (6. if compact else 12.))*front_unit))
+	front_header.add_theme_constant_override("separation",roundi(10.*front_unit))
+	front_body.add_theme_constant_override("separation",roundi((12. if split_hero else 0.)*front_unit))
+	hero_space.visible=split_hero
+	front_profiles.add_theme_constant_override("separation",roundi((2. if tiny else 4.)*front_unit))
+	career_hint.visible=not tiny
+	landing_column.add_theme_constant_override("separation",roundi((4. if compact else 8.)*front_unit))
+	landing_column.custom_minimum_size.x=maxf(0.,physical_size.x-2.*inset-2.)*front_unit
+	if split_hero:landing_column.custom_minimum_size.x=minf(500.,physical_size.x*.62)*front_unit
+	if wide:landing_column.custom_minimum_size.x=minf(450.,physical_size.x*.35)*front_unit
+	front_services_flow.add_theme_constant_override("h_separation",roundi(8.*front_unit));front_services_flow.add_theme_constant_override("v_separation",roundi(4.*front_unit))
+	for item:Button in front_services_flow.get_children():
+		item.custom_minimum_size.x=(landing_column.custom_minimum_size.x*.94 if wide and physical_size.y>=800. else 0.)
+	accent_rule.custom_minimum_size=Vector2(64. if wide else 40.,3.)*front_unit
+	mode_badge_shell.add_theme_stylebox_override("panel",Editorial.plate(Color(.05,.05,.06,.86),Color(0,0,0,0),front_unit,6.))
+	cards.add_theme_constant_override("h_separation",roundi(8.*front_unit));cards.add_theme_constant_override("v_separation",roundi(7.*front_unit))
+	slot_scroll.custom_minimum_size.y=(148. if wide else (59. if tiny else (105. if compact else 138.)))*front_unit
 	fit_front_elements();sync_card_columns()
-	showcase.visible=wide;showcase.set_suspended(showcase_suspended or not is_visible_in_tree() or not wide)
-	if showcase.has_method("fit_entrance"):showcase.fit_entrance(front_unit,front_density)
+	if tiny:
+		landing_action.add_theme_font_size_override("font_size",roundi(24.*front_unit));landing_action.custom_minimum_size.y=42.*front_unit
+		for item:Button in front_services_flow.get_children():
+			item.add_theme_font_size_override("font_size",roundi(14.*front_unit));item.custom_minimum_size.y=33.*front_unit
+	layout_showcase()
+
+func layout_showcase()->void:
+	var present:=showcase_open and is_visible_in_tree() and not showcase_suspended
+	showcase_drawer.visible=present
+	showcase.set_suspended(not present)
+	if not present:return
+	showcase.fit_entrance(front_unit,front_density)
+	showcase.custom_minimum_size.y=minf(480.,maxf(320.,physical_size.y-56.))*front_unit
+	fit_showcase_rect.call_deferred()
+
+func fit_showcase_rect()->void:
+	# Shrunken viewport: wait for the real ScrollContainer minimum update
+	# before applying the outer size (old large-font minimum can linger).
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_instance_valid(showcase_drawer) or not showcase_drawer.visible:return
+	var target_width:=minf(520.,physical_size.x-24.)*front_unit
+	var target_height:=minf(530.,physical_size.y-20.)*front_unit
+	showcase_drawer.add_theme_stylebox_override("panel",Editorial.plate(Color(.065,.067,.075,.985),Editorial.LINE,front_unit,12.))
+	showcase_drawer.reset_size()
+	showcase_drawer.size=Vector2(target_width,target_height)
+	showcase_drawer.position=Vector2(maxf(6.*front_unit,size.x-target_width-16.*front_unit),maxf(5.*front_unit,(size.y-target_height)*.5))
+
+func toggle_showcase()->void:
+	showcase_open=not showcase_open
+	layout_showcase()
+	if showcase_open:showcase_close.grab_focus.call_deferred()
+	else:showcase_toggle.grab_focus.call_deferred()
 
 func suspend_showcase(value: bool) -> void:
 	showcase_suspended=value
+	if value:showcase_open=false
 	sync_showcase_layout()
+
+func set_notice(value:String)->void:
+	notice.text=value;notice.visible=not value.is_empty()
 
 func open_pc_settings() -> void:
 	if not is_instance_valid(settings_dialog):
@@ -192,38 +283,45 @@ func body_mass(data: Dictionary) -> float:
 
 func refresh() -> void:
 	for child in cards.get_children():cards.remove_child(child);child.queue_free()
-	var occupied_count:=0;landing_action=null
-	var first_empty:Button
+	var occupied_count:=0;landing_slot=-1;vacant_slot=-1
+	for slot in range(Slots.SLOT_COUNT):
+		var data:=store.read_slot(slot)
+		if not data.is_empty() and landing_slot<0:landing_slot=slot
+		elif not store.occupied(slot) and vacant_slot<0:vacant_slot=slot
+	if landing_slot<0:landing_slot=vacant_slot
 	for slot in range(Slots.SLOT_COUNT):
 		var data:=store.read_slot(slot);var present:=store.occupied(slot);var occupied:=not data.is_empty()
-		var card:=PanelContainer.new();card.set_meta("premium_slot_state","occupied" if occupied else ("damaged" if present else "empty"));card.size_flags_horizontal=Control.SIZE_EXPAND_FILL;cards.add_child(card)
-		var info:=VBoxContainer.new();info.set_meta("premium_card_body",true);info.add_theme_constant_override("separation",roundi(5.*front_unit));card.add_child(info)
+		var card:=PanelContainer.new();card.set_meta("editorial_slot_state","occupied" if occupied else ("damaged" if present else "empty"));card.set_meta("editorial_selected",slot==landing_slot)
+		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL;cards.add_child(card)
+		var info:=VBoxContainer.new();info.set_meta("editorial_card_body",true);info.add_theme_constant_override("separation",roundi(3.*front_unit));card.add_child(info)
 		var serial:=HBoxContainer.new();info.add_child(serial)
-		var index:=front_label(serial,"%02d  /  КАРЬЕРА"%(slot+1),12,Premium.GOLD if occupied else Premium.MUTED);index.size_flags_horizontal=Control.SIZE_EXPAND_FILL;index.autowrap_mode=TextServer.AUTOWRAP_OFF
-		var status:=front_label(serial,"СОХРАНЕНА" if occupied else ("ОШИБКА" if present else "СВОБОДЕН"),12,Premium.TEAL if occupied else (Premium.RED if present else Premium.MUTED));status.autowrap_mode=TextServer.AUTOWRAP_OFF
-		var row:=HFlowContainer.new();row.set_meta("premium_card_actions",true);row.add_theme_constant_override("h_separation",roundi(7.*front_unit));row.add_theme_constant_override("v_separation",roundi(5.*front_unit))
+		var index:=front_label(serial,"СЛОТ %02d"%(slot+1),17,Editorial.ACID if slot==landing_slot else Editorial.PAPER,true)
+		index.size_flags_horizontal=Control.SIZE_EXPAND_FILL;index.autowrap_mode=TextServer.AUTOWRAP_OFF
+		var status:=front_label(serial,"СОХРАНЕН" if occupied else ("ОШИБКА" if present else "СВОБОДЕН"),12,Editorial.PAPER if occupied else (Editorial.RED if present else Editorial.MUTED))
+		status.autowrap_mode=TextServer.AUTOWRAP_OFF;status.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		var row:=HFlowContainer.new();row.set_meta("editorial_card_actions",true);row.add_theme_constant_override("h_separation",roundi(6.*front_unit));row.add_theme_constant_override("v_separation",roundi(4.*front_unit))
 		if occupied:
 			occupied_count+=1
 			var display_name:=Slots.clean_nickname(data.get("nickname",""));if display_name.is_empty():display_name="Игрок %02d"%(slot+1)
-			front_label(info,display_name,20,Premium.PAPER)
+			front_label(info,display_name,18,Editorial.PAPER,true)
 			var seconds:=maxi(0,int(data.get("training",0.0)));var duration:="%d ч %02d мин"%[floori(seconds/3600.0),floori(seconds/60.0)%60]
-			front_label(info,"%d см  ·  %.1f кг  ·  %s тренировок"%[Genetics.clean(data.get("height_cm")),body_mass(data),duration],14,Premium.MUTED)
-			front_label(info,"Сохранено: "+str(data.get("saved_at","ранее")),12,Premium.MUTED)
-			var priority:=not is_instance_valid(landing_action);var resume:=action(row,"Продолжить",select_slot.bind(slot),priority);Premium.mark_button(resume,priority,false,"play",true);resume.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			if priority:landing_action=resume
-			action(row,"Удалить",request_delete.bind(slot),false,true)
+			front_label(info,"%d см  ·  %.1f кг  ·  %s тренировок"%[Genetics.clean(data.get("height_cm")),body_mass(data),duration],13,Editorial.MUTED)
+			front_label(info,"Сохранено: "+str(data.get("saved_at","ранее")),12,Editorial.MUTED)
+			var resume:=action(row,"Продолжить",select_slot.bind(slot),"card","play");resume.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			action(row,"Удалить",request_delete.bind(slot),"danger","trash")
 		elif present:
-			front_label(info,"Повреждённое сохранение",19,Premium.RED)
-			front_label(info,"Загрузка невозможна. Можно удалить этот слот.",14,Premium.MUTED)
-			action(row,"Удалить",request_delete.bind(slot),false,true)
+			front_label(info,"Повреждённое сохранение",17,Editorial.RED,true)
+			front_label(info,"Загрузка невозможна. Можно удалить этот слот.",13,Editorial.MUTED)
+			action(row,"Удалить",request_delete.bind(slot),"danger","trash")
 		else:
-			front_label(info,"Свободный слот",20,Premium.PAPER)
-			front_label(info,"50 кг на старте  ·  Рост 167 см",14,Premium.MUTED)
-			var create:=action(row,"Создать",select_slot.bind(slot));Premium.mark_button(create,false,false,"plus",true);create.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			if first_empty==null:first_empty=create
+			front_label(info,"Свободный слот",17,Editorial.PAPER,true)
+			front_label(info,"50 кг на старте  ·  Рост 167 см",13,Editorial.MUTED)
+			var create:=action(row,"Создать",select_slot.bind(slot),"card","plus");create.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		info.add_child(row)
-	if occupied_count==0 and first_empty!=null:Premium.mark_button(first_empty,true,false,"plus",true)
-	if not is_instance_valid(landing_action):landing_action=first_empty
+	landing_action.disabled=landing_slot<0
+	landing_action.text="ПРОДОЛЖИТЬ" if occupied_count>0 else "НОВАЯ КАРЬЕРА"
+	landing_action.tooltip_text="Открыть слот %02d"%(landing_slot+1) if landing_slot>=0 else "Нет доступных слотов"
+	new_career_action.visible=occupied_count>0 and vacant_slot>=0
 	slot_scroll.scroll_vertical=0;fit_front_elements();queue_landing_focus()
 	profile_count.text="Спортсменов: %d / %d"%[occupied_count,Slots.SLOT_COUNT]
 	UI.wire_feedback(self)
@@ -235,7 +333,7 @@ func queue_landing_focus() -> void:
 		focus_landing.call_deferred()
 
 func focus_landing() -> void:
-	if not is_visible_in_tree() or not is_instance_valid(landing_action) or not landing_action.is_visible_in_tree():
+	if not is_visible_in_tree() or not is_instance_valid(landing_action) or not landing_action.is_visible_in_tree() or landing_action.disabled:
 		return
 	if get_viewport().gui_get_focus_owner()!=null or (is_instance_valid(nickname_dialog) and nickname_dialog.visible):
 		return
@@ -249,6 +347,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var code: int = event.physical_keycode
+		if code==KEY_ESCAPE and showcase_open:
+			get_viewport().set_input_as_handled();toggle_showcase();return
+		if showcase_open:return
 		if code>=KEY_1 and code<=KEY_4:
 			get_viewport().set_input_as_handled()
 			select_slot(code-KEY_1)
@@ -258,7 +359,7 @@ func select_slot(slot: int) -> void:
 		return
 	if store.occupied(slot):
 		if store.read_slot(slot).is_empty():
-			notice.text = "Сохранение повреждено."
+			set_notice("Сохранение повреждено.")
 			refresh()
 			return
 		slot_selected.emit(slot,"")
@@ -282,7 +383,7 @@ func request_create(slot: int) -> void:
 
 func confirm_create() -> void:
 	if pending_create_slot<0 or not Slots.valid_nickname(nickname_input.text.strip_edges()):
-		notice.text="Ник должен содержать от 2 до 18 символов."
+		set_notice("Ник должен содержать от 2 до 18 символов.")
 		nickname_dialog.submitting=false
 		nickname_dialog.validate(nickname_input.text)
 		nickname_input.grab_focus.call_deferred()
@@ -313,7 +414,7 @@ func delete_confirmed() -> void:
 	var slot := pending_delete
 	pending_delete = -1
 	var err := store.delete_slot(slot)
-	notice.text = "Слот %02d удалён." % (slot + 1) if err == OK else "Не удалось удалить сохранение: " + error_string(err)
+	set_notice("Слот %02d удалён." % (slot + 1) if err == OK else "Не удалось удалить сохранение: " + error_string(err))
 	refresh()
 
 # AcceptDialog queries wrapped labels before assigning the VBox its final size.
@@ -364,7 +465,7 @@ func open_connection() -> void:
 func copy_invitation() -> void:
 	if not guest_invitation.is_empty():
 		DisplayServer.clipboard_set(guest_invitation)
-		notice.text="Приглашение гостя скопировано. Отправь только его другу; ключ хозяина не передаётся."
+		set_notice("Приглашение гостя скопировано. Отправь только его другу; ключ хозяина не передаётся.")
 
 func open_host() -> void:
 	if cards.process_mode==Node.PROCESS_MODE_DISABLED:
