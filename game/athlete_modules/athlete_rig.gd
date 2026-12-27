@@ -204,8 +204,9 @@ func _ready() -> void:
 		build_fallback_body()
 	bar = Node3D.new()
 	add_child(bar)
-	var rod := cylinder(bar, 0.014, PlateLoad.BAR_LENGTH, Color("#bfc8cc"))
+	var rod:=MeshInstance3D.new();bar.add_child(rod)
 	rod.rotation_degrees.z = 90
+	preload("res://world/bar_hardware.gd").dress(rod,.014)
 	for sign_value in [-1, 1]:
 		for i in range(PlateLoad.INITIAL_PAIRS):
 			var plate := cylinder(bar, 0.20, 0.065, Color("#30383d"))
@@ -436,7 +437,9 @@ func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: boo
 			plate_signature = mass
 			plate_exercise=ex
 			if ex==Balance.SQUAT:
-				PlateLoad.layout(plates,squat_stack if squat_stack_explicit and PlateLoad.matches(squat_stack,mass) else PlateLoad.for_weight(mass))
+				var stock:Array=squat_stack if squat_stack_explicit and PlateLoad.matches(squat_stack,mass) else PlateLoad.for_weight(mass)
+				PlateLoad.layout(plates,stock)
+				preload("res://world/bar_hardware.gd").locks(bar,PlateLoad.used_mm(stock))
 			else:
 				layout_plates(mass)
 		weight_label.position = hand + Vector3(0, 0.26, 0)
@@ -492,3 +495,4 @@ func set_squat_stack(stack:Variant,weight:float)->void:
 func layout_plates(total: float) -> void:
 	var stack := bench_stack if bench_stack_explicit and PlateLoad.matches(bench_stack,total) else PlateLoad.for_weight(total)
 	PlateLoad.layout(plates,stack)
+	preload("res://world/bar_hardware.gd").locks(bar,PlateLoad.used_mm(stack))

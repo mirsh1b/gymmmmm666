@@ -226,15 +226,12 @@ func build_dips(offset: Vector3, number: int) -> void:
 	station_label("БРУСЬЯ %d" % number,offset+Vector3(0,1.85,0))
 
 func build_bench(bench: Vector3, row: int) -> void:
-	var steel := Color("#c2c7ca")
 	var posts := Color("#303438")
 	preload("res://world/lifting_room_art.gd").pad(box_at(bench + Vector3(0, 0.46, 0.15), Vector3(0.36, 0.12, 1.58), Color("#27353f")))
 	for z in [-0.48, 0.75]:
 		box_at(bench + Vector3(0, 0.22, z), Vector3(0.10, 0.44, 0.12), posts)
 		box_at(bench + Vector3(0, 0.045, z), Vector3(0.62, 0.09, 0.13), posts)
-	for x in [-0.76, 0.76]:
-		tube(bench + Vector3(x, 0, -0.42), bench + Vector3(x, 1.32, -0.42), 0.055, posts)
-		box_at(bench + Vector3(x, 1.23, -0.36), Vector3(0.15, 0.08, 0.20), steel)
+	for side:float in [-1.,1.]:preload("res://world/bar_hardware.gd").bench_support(self,bench,side)
 	var bar_rack := Node3D.new()
 	rack_bars.append(bar_rack)
 	if row == 0:
@@ -242,13 +239,8 @@ func build_bench(bench: Vector3, row: int) -> void:
 	add_child(bar_rack)
 	bar_rack.position = bench + Vector3(0, 1.29, -0.36)
 	var rod := MeshInstance3D.new()
-	var rod_mesh := CylinderMesh.new()
-	rod_mesh.top_radius = 0.016
-	rod_mesh.bottom_radius = 0.016
-	rod_mesh.height = PlateLoad.BAR_LENGTH
-	rod.mesh = rod_mesh
 	rod.rotation_degrees.z = 90
-	rod.material_override = material(Color("#cbd2d5"),0.72,0.30)
+	preload("res://world/bar_hardware.gd").dress(rod,.016)
 	bar_rack.add_child(rod)
 	var stack_nodes: Array = []
 	for side in range(2):
@@ -403,13 +395,8 @@ func build_squat_rack(p: Vector3,index: int) -> void:
 	add_child(bar_node)
 	bar_node.position=p+Vector3(0,1.42,0.025)
 	var rod:=MeshInstance3D.new()
-	var mesh:=CylinderMesh.new()
-	mesh.top_radius=0.014
-	mesh.bottom_radius=0.014
-	mesh.height=PlateLoad.BAR_LENGTH
-	rod.mesh=mesh
 	rod.rotation_degrees.z=90
-	rod.material_override=material(Color("#cbd2d5"),0.72,0.30)
+	preload("res://world/bar_hardware.gd").dress(rod,.014)
 	bar_node.add_child(rod)
 	squat_bars.append(bar_node)
 	station_label("ПРИСЕДАНИЯ %d" % index,p+Vector3(0,2.42,0.0))
@@ -450,6 +437,7 @@ func set_rack_stack(row: int,stack: Array) -> void:
 		return
 	rack_stacks[row]=stack.duplicate()
 	PlateLoad.layout(rack_plates[row],stack)
+	preload("res://world/bar_hardware.gd").locks(rack_bars[row],PlateLoad.used_mm(stack))
 
 func update_free_weight_racks(occupied:Array,scott_pairs:Array=[]) -> void:
 	specialty.occupancy(occupied,scott_pairs)

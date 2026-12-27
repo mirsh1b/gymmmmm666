@@ -92,3 +92,5 @@
 * Apartment exterior finish (High/Ultra): `world/residential_facade.gd`, `environment/mineral_residential.gdshader`, `environment/apartment_pane.gdshader`, `assets/urban_finish/SOURCES.md`. Original ImageGen-authored textured mineral render and room/curtain parallax in existing real recessed windows; existing exact Low/Medium material fallback. Tests `tools/residential_facade_test.gd`, `tools/urban_finish_test.gd`.
 
 * Exterior deciduous belt High/Ultra: `world/tree_belt.gd`, `assets/broadleaf/belt_woodland.gltf`, `assets/broadleaf/SOURCES.md`, `tools/tree_belt_test.gd`. True 3D UV-preserving reduced timber, 431 spatial leaf clusters and directional shadows. No new textures, blockers, conifer replacements, or Low/Medium changes.
+
+Гриф, втулки, замки и открытая опора жима: `world/bar_hardware.gd`, `tools/bar_hardware_test.gd`. Габариты и массы задаёт существующий `plate_load.gd`; геометрия крепления не меняет столкновения, позы и правила нагрузки.

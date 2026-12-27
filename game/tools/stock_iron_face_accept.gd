@@ -48,22 +48,25 @@ func go()->void:
 		if q is MeshInstance3D and q.mesh is BoxMesh and q.mesh.size.is_equal_approx(Vector3(.08,.08,1.84)):
 			rails.append(q.global_transform*q.get_aabb())
 	var contacts:=0;var floating:=0;var penetration:=0
+	if rails.size()!=4:
+		push_error("Expected four physical shelf rails across two tiers, got "+str(rails.size()));quit(1);return
 	for i in 6:
-		var bell=y.find_child("RackBell%d"%i,true,false)
-		assert(bell!=null and rails.size()==2)
-		for head in bell.get_children():
-			if not head.has_meta("casting_kg") or not head is MeshInstance3D:continue
-			var ab:AABB=head.global_transform*head.get_aabb()
-			var n:=0
-			for r in rails:
-				# At least one real low vertex must rest at the actual rendered support, not only the node AABB.
-				for vv in head.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
-					var v:Vector3=head.global_transform*vv
-					if v.x<r.position.x-.00001 or v.x>r.end.x+.00001 or v.z<r.position.z-.00001 or v.z>r.end.z+.00001:continue
-					if v.y<r.end.y-.0005:penetration+=1
-					if absf(v.y-r.end.y)<.0005:n+=1
-			if not n:floating+=1
-			else:contacts+=1
+		for tier in ["RackBell","RackMate"]:
+			var bell=y.find_child(tier+str(i),true,false)
+			if not bell:push_error("Missing "+tier+str(i));quit(1);return
+			for head in bell.get_children():
+				if not head.has_meta("casting_kg") or not head is MeshInstance3D:continue
+				var n:=0
+				for r in rails:
+					for vv in head.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+						var v:Vector3=head.global_transform*vv
+						if v.x<r.position.x-.00001 or v.x>r.end.x+.00001 or v.z<r.position.z-.00001 or v.z>r.end.z+.00001:continue
+						# A lower-tier head below the higher rail is not IN the solid.
+						# Test actual world vertices against all four rail volumes.
+						if v.y>r.position.y+.0005 and v.y<r.end.y-.0005:penetration+=1
+						if absf(v.y-r.end.y)<.0005:n+=1
+				if not n:floating+=1
+				else:contacts+=1
 	print("CASES ",evaluated," buried ",severe," bore crossed ",bore_hits,"; rack supported heads ",contacts," flying ",floating," penetrations ",penetration)
 	y.queue_free();await process_frame
-	quit(1 if severe or bore_hits or floating or penetration or contacts!=12 else 0)
+	quit(1 if severe or bore_hits or floating or penetration or contacts!=24 else 0)
