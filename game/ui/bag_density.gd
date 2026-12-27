@@ -53,7 +53,6 @@ static func fit_inventory_width(g:S,inventory:bool,px:float)->float:
 			dock.set_meta("premium_bag_dock_original",original)
 		var original:Vector2=dock.get_meta("premium_bag_dock_original");var center:=g.hud_root.get_global_rect().get_center().x;var edge:=g.hud_root.get_global_rect();var limit:=minf(center-edge.position.x,edge.end.x-center)-12./px
 		if is_instance_valid(g.contact_panel) and (g.contact_panel.visible or g.talk_button.visible or g.watch_button.visible):limit=minf(limit,center-g.contact_panel.get_global_rect().end.x-8./px)
-		if is_instance_valid(g.right_panel) and (g.right_panel.visible or g.scale_active):limit=minf(limit,g.right_panel.get_global_rect().position.x-center-8./px)
 		var half:=maxf(original.y,minf(limit,310./px))
 		if not is_equal_approx(dock.offset_left,-half) or not is_equal_approx(dock.offset_right,half):dock.offset_left=-half;dock.offset_right=half
 	elif dock.has_meta("premium_bag_dock_original"):

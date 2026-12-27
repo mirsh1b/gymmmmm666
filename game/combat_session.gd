@@ -189,7 +189,6 @@ func start(selected_id: int = -1, mode: String = "practice", reserved_slot: int 
 	return_yaw = game.athlete.rotation.y
 	game.preview_stage = -1
 	game.resting = false
-	game.scale_active = false
 	game.net_walk_speed = 0.0
 	game.effort_touch = false
 	game.control_touch = false

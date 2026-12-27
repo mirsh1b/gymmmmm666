@@ -176,7 +176,7 @@ static func update_economy_events(g: State) -> void:
 	g.process_sport_match_reward()
 
 static func player_can_receive_invitation(g: State) -> bool:
-	return g.session_ready and not g.returning_to_menu and not g.mounted and g.watch_id<0 and g.death_time<=0.0 and g.slip_time<=0.0 and not g.modal_ui_open() and not g.npc_crowd.duel_active() and not g.resting and g.preview_stage<0 and not g.scale_active and not g.locker_near() and absf(g.net_walk_speed)<0.25
+	return g.session_ready and not g.returning_to_menu and not g.mounted and g.watch_id<0 and g.death_time<=0.0 and g.slip_time<=0.0 and not g.modal_ui_open() and not g.npc_crowd.duel_active() and not g.resting and g.preview_stage<0 and not g.locker_near() and absf(g.net_walk_speed)<0.25
 
 static func update_player_invitation(g: State, dt: float, humans: Array) -> void:
 	g.npc_invitation.tick(dt)

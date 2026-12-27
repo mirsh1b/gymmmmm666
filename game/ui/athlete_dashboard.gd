@@ -18,6 +18,9 @@ var muscles:=GridContainer.new()
 var performance:=VBoxContainer.new()
 var table:=GridContainer.new()
 var grip:=Label.new()
+var body_details:Label
+var condition_details:Label
+var inspect_action:Button
 var activity:=Label.new()
 var current_set:=VBoxContainer.new()
 var dose_grid:=GridContainer.new()
@@ -60,6 +63,14 @@ func setup(session:Node,parent:Control)->void:
 		for k in 4:row.append(_label(table,"",15))
 		cells.append(row)
 	var legend:=_label(performance,"¹ Игровая нагрузка последнего завершённого подхода в этом сеансе.",13,Club.WATER);legend.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	# Every measurement formerly accessible only by standing on the yard scale.
+	# Always real career tissue (including paid height), never the F2 model preview.
+	body_details=_label(performance,"",15,Club.TICKET);body_details.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	condition_details=_label(performance,"",14,Club.WATER);condition_details.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	# Existing finish_set updates this label with the same last-set limiter.
+	game.load_label=_label(performance,"Нагрузка последнего подхода",14,Club.WATER);game.load_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	inspect_action=Button.new();fonts[inspect_action]=14;performance.add_child(inspect_action)
+	inspect_action.pressed.connect(func():dismiss();game.toggle_model_preview())
 	# The current set is read-only and uses exactly the same regional dose as
 	# growth_step at finish_set. No speculative permanent growth or kg.
 	pages.add_child(current_set)
@@ -89,9 +100,13 @@ func fit()->void:
 	dose_grid.add_theme_constant_override("h_separation",roundi(8./px));dose_grid.add_theme_constant_override("v_separation",roundi(5./px));current_set.add_theme_constant_override("separation",roundi(5./px))
 	for b in bars:b.custom_minimum_size.y=5./px
 func refresh()->void:
-	var c:=Composition.stats(game.composition_v1,game.height_cm,game.growth,game.physique);var regions:Array=c.regions
+	var c:=Composition.stats(game.composition_v1,game.height_cm,game.growth,game.physique,float(game.local_pump.max()),game.Composition.conditioning(game.strength,game.endurance));var regions:Array=c.regions
 	title.text="Карта атлета  /  "+game.nickname
 	summary.text="%d см   ·   %.1f кг   ·   жир %.1f%%   ·   %d ккал"%[game.height_cm,game.body_mass(),c.fat_percent,roundi(game.nutrition.kcal)]
+	body_details.text="Мышцы %.1f кг   ·   жир %.1f кг   ·   игровая форма %.0f%%   ·   падения %d"%[c.muscle_kg,c.fat_kg,100.0*c.fitness,game.deaths]
+	condition_details.text="Игровые индексы: рельеф %d%%   ·   венозность %d%%   ·   памп %d%%"%[roundi(100.*c.definition),roundi(100.*c.vascularity),roundi(100.*c.pump)]
+	inspect_action.text="Следующая стадия [F2]" if game.preview_stage>=0 else "Осмотреть модель [F2]"
+	inspect_action.disabled=game.mounted or game.watch_id>=0 or game.death_time>0. or game.slip_time>0.
 	for i in muscle_values.size():
 		var pct:=clampf(100.*float(regions[i])/Balance.MAX_GROWTH,0.,100.);muscle_values[i].text="%.1f%%"%pct;bars[i].value=pct
 	grip.text="Хват %.1f   ·   Выносливость хвата %.1f   ·   Утомление хвата %.0f%%   ·   Взрывность %.1f"%[game.grip_strength,game.grip_endurance,game.grip_fatigue,game.explosive_power]

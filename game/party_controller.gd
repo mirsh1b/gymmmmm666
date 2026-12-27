@@ -323,7 +323,6 @@ func enter_bout(slot:int,s:Dictionary)->void:
 	launcher.hide()
 	board.show()
 	game.resting=false
-	game.scale_active=false
 	game.preview_stage=-1
 	game.net_walk_speed=0.0
 	game.athlete.hide()
