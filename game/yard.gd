@@ -159,6 +159,7 @@ func _ready() -> void:
 			6: build_bench(point,number-1)
 			22: build_squat_rack(point,number)
 			23,24,28: specialty.build(self,id,point,Stations.station_type(id))
+	preload("res://world/stored_iron.gd").build(self)
 	var second_court := box_at(Vector3(2, 0.009, -12.5), Vector3(22.0, 0.04, 15.0), Color("#303337"))
 	park = WorkoutPark.new()
 	add_child(park)
@@ -228,7 +229,7 @@ func build_dips(offset: Vector3, number: int) -> void:
 func build_bench(bench: Vector3, row: int) -> void:
 	var steel := Color("#c2c7ca")
 	var posts := Color("#303438")
-	box_at(bench + Vector3(0, 0.46, 0.15), Vector3(0.36, 0.12, 1.58), Color("#27353f"))
+	preload("res://world/lifting_room_art.gd").pad(box_at(bench + Vector3(0, 0.46, 0.15), Vector3(0.36, 0.12, 1.58), Color("#27353f")))
 	for z in [-0.48, 0.75]:
 		box_at(bench + Vector3(0, 0.22, z), Vector3(0.10, 0.44, 0.12), posts)
 		box_at(bench + Vector3(0, 0.045, z), Vector3(0.62, 0.09, 0.13), posts)

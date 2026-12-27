@@ -77,6 +77,7 @@ static func store(p,side:float)->void:
 	p.lamp_positions.append(base+Vector3(0,2.7,.45))
 
 static func hall(p)->void:
+	preload("res://world/lifting_room_art.gd").side_walls(p)
 	# Two bays of lockers against the solid west wall, with vents, handles and toe plinth.
 	# A deep cornice and timber portal distinguish the main hall from the shops.
 	p.box(Vector3(2,4.90,-4.75),Vector3(22.40,.81,.27),GREEN)
@@ -90,21 +91,21 @@ static func hall(p)->void:
 	var x:=-8.51
 	for z in [-17.2,-16.55,-15.90,-15.25,-14.60]:
 		slab(p,"box",Vector3(x,1.03,z),Vector3(.55,1.99,.64),GREEN)
-		p.box(Vector3(x+.287,1.06,z),Vector3(.035,1.79,.57),Color("#557362"))
+		preload("res://world/lifting_room_art.gd").panel(p,Vector3(x+.287,1.06,z),Vector3(.035,1.79,.57),2,Color("#42524e"))
 		p.box(Vector3(x+.318,1.05,z+.19),Vector3(.055,.16,.035),ZINC,0,1)
 		for v in range(3):p.box(Vector3(x+.311,1.67+.055*v,z),Vector3(.027,.018,.29),INK,0,1)
 	p.obstacle(Vector3(x,0,-15.9),Vector2(.58,3.28))
 	# North wall centre is a doorway: leave both the eye line and its full movement width open.
 	for patch in [[-5.45,5.75],[7.35,8.85]]:
 		var xx:float=patch[0];var span:float=patch[1]
-		p.box(Vector3(xx,1.12,-19.77),Vector3(span,1.94,.09),Color("#68857b"))
+		preload("res://world/lifting_room_art.gd").panel(p,Vector3(xx,1.12,-19.77),Vector3(span,1.94,.09),1)
 		p.box(Vector3(xx,2.10,-19.70),Vector3(span,.07,.08),OCHRE)
 		for yy in [.34,.75]:
 			p.box(Vector3(xx,yy,-19.68),Vector3(span,.095,.12),WOOD,0,1)
-	p.box(Vector3(6.8,2.84,-19.75),Vector3(7,.94,.13),INK)
+	preload("res://world/lifting_room_art.gd").panel(p,Vector3(6.8,2.84,-19.75),Vector3(7,.94,.13),2,Color("#26332e"))
 	print_on(p,"СИЛОВОЙ ЗАЛ",Vector3(6.8,2.85,-19.66),0,.44)
 	# Slim wall-mounted training chart: simple symbols remain legible across the hall.
-	p.box(Vector3(-8.76,2.21,-10.65),Vector3(.12,1.54,3.15),INK)
+	preload("res://world/lifting_room_art.gd").panel(p,Vector3(-8.76,2.21,-10.65),Vector3(.12,1.54,3.15),2,Color("#26332e"))
 	print_on(p,"01  /  ЖИМ\n02  /  НОГИ",Vector3(-8.67,2.21,-10.65),PI*.5,.26)
 	# Rubber skirting, structural steel columns and warmth at eye level.
 	for w in [-8.78,12.78]:
@@ -117,13 +118,13 @@ static func hall(p)->void:
 		p.box(Vector3(-7.24,4.10,z),Vector3(.56,.41,.075),INK,0,1)
 		p.box(Vector3(-7.24,4.65,z),Vector3(.045,.70,.05),INK,0,1)
 	# Club identity on the back wall; the actual event timer lives at the registration desk.
-	p.box(Vector3(-4.9,2.88,-19.75),Vector3(3.55,.72,.12),INK)
+	preload("res://world/lifting_room_art.gd").panel(p,Vector3(-4.9,2.88,-19.75),Vector3(3.55,.72,.12),2,Color("#26332e"))
 	print_on(p,"КЛУБ  /  01",Vector3(-4.9,2.90,-19.66),0,.30)
 	# Warm acoustic baffles give the roof a readable rhythm without hanging
 	# below the unobstructed head and barbell envelope in the usable lanes.
 	for xx in [-3.6,.6,4.8,9.0]:
 		for zz in [-17.2,-11.8,-6.8]:
-			p.shape("wood",Vector3(xx,4.88,zz+.40),Vector3(2.23,.14,.42),WOOD,0,1)
+			preload("res://world/lifting_room_art.gd").panel(p,Vector3(xx,4.88,zz+.40),Vector3(2.23,.14,.42),1)
 	# Mark rubber free space, never instantiate spare interactive bars or benches.
 	for xx in [-5.28,-2.14,7.85,10.96]:
 		p.box(Vector3(xx,.036,-12.3),Vector3(.046,.014,10.3),Color("#8f9278"),0,1)

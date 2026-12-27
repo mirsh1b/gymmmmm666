@@ -1,4 +1,5 @@
 extends RefCounted
+const Finish=preload("res://world/lifting_room_art.gd")
 # Map-side fixtures only. Dynamic grips/weights on an occupied apparatus are drawn by its athlete.
 const Art=preload("res://stock_iron_mesh.gd")
 const Plates=preload("res://plate_load.gd")
@@ -28,9 +29,9 @@ func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
 		for z in [-.54,.48]:
 			y.box_at(p+Vector3(0,.055,z),Vector3(.78,.11,.14),STEEL)
 		y.box_at(p+Vector3(0,.245,.39),Vector3(.12,.42,.12),STEEL)
-		y.box_at(p+Vector3(0,.42,.39),Vector3(.52,.08,.42),PAD)
+		Finish.pad(y.box_at(p+Vector3(0,.42,.39),Vector3(.52,.08,.42),PAD))
 		y.box_at(p+Vector3(0,.43,-.23),Vector3(.12,.78,.12),STEEL)
-		var pad:MeshInstance3D=y.box_at(p+Vector3(0,.851,-.215),Vector3(.64,.082,.402),PAD)
+		var pad:MeshInstance3D=Finish.pad(y.box_at(p+Vector3(0,.851,-.215),Vector3(.64,.082,.402),PAD))
 		pad.rotation.x=-atan2(.23,.33)
 		for x in [-.37,.37]:
 			y.box_at(p+Vector3(x,.41,-.54),Vector3(.066,.70,.068),STEEL)
@@ -45,22 +46,27 @@ func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
 		for z in [-.48,.75]:
 			y.box_at(p+Vector3(0,.22,z),Vector3(.12,.44,.12),STEEL)
 			y.box_at(p+Vector3(0,.045,z),Vector3(.68,.09,.13),STEEL)
-		y.box_at(p+Vector3(0,.46,.15),Vector3(.36,.12,1.58),PAD)
+		Finish.pad(y.box_at(p+Vector3(0,.46,.15),Vector3(.36,.12,1.58),PAD))
 		# Rack is left of the bench. Standing movements have 1.25 m to its right.
 		for z in [-.74,.74]:
 			y.box_at(p+Vector3(-1.35,.38,z),Vector3(.12,.76,.14),STEEL)
 			y.box_at(p+Vector3(-1.35,.05,z),Vector3(.52,.10,.14),STEEL)
-		for x in [-1.52,-1.18]:y.box_at(p+Vector3(x,.72,0),Vector3(.08,.08,1.84),STEEL)
+		for x in [-1.52,-1.18]:
+			for rail_y in [.72,.39]:
+				y.box_at(p+Vector3(x,rail_y,0),Vector3(.08,.08,1.84),STEEL)
 		for i in range(6):
+			# One matched pair per original rack position, not fictitious sizes.
+			# Share the existing occupancy parent so neither lifted slot persists.
 			var z:float=-.69+.275*i
 			var parent:Node3D=idle if i in [2,3] else y
 			var o:Vector3=Vector3.ZERO if i in [2,3] else p
-			# Six existing display positions, with marks drawn from the playable catalog.
-			var kg:=float([2,6,12,20,30,40][i]);var bell:=Node3D.new();bell.name="RackBell%d"%i
-			parent.add_child(bell);bell.position=o+Vector3(-1.35,.76+Art.bell_radius(kg),z)
-			rod(bell,Vector3(-.085,0,0),Vector3(.085,0,0),.014,chrome)
-			for side in [-1,1]:
-				var head:=MeshInstance3D.new();bell.add_child(head);head.rotation.z=PI*.5;Art.bell_head(head,side,kg)
+			var kg:=float([2,6,12,20,30,40][i])
+			for tier in 2:
+				var bell:=Node3D.new();bell.name="RackBell%d"%i if tier==0 else "RackMate%d"%i
+				parent.add_child(bell);bell.position=o+Vector3(-1.35,(.76 if tier==0 else .43)+Art.bell_radius(kg),z)
+				rod(bell,Vector3(-.085,0,0),Vector3(.085,0,0),.014,chrome)
+				for side in [-1,1]:
+					var head:=MeshInstance3D.new();bell.add_child(head);head.rotation.z=PI*.5;Art.bell_head(head,side,kg)
 		y.station_label("ГАНТЕЛИ",p+Vector3(-.78,1.83,-.5))
 	elif kind==28:
 		for dir in [-1.0,1.0]:

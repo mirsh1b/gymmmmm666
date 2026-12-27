@@ -26,6 +26,7 @@ var path_half: Array[Vector2]=[]
 var road_bounds: Array[Rect2] = []
 var paving_bounds: Array[Rect2] = []
 var current_night: float = -1.0
+var clerestory_keys:Array[SpotLight3D]=[]
 var hall_daylight_lamps:Array[OmniLight3D]=[]
 var batches: Dictionary = {}
 var rng := RandomNumberGenerator.new()
@@ -450,6 +451,7 @@ func set_quality(value: int) -> void:
 func set_visuals(value: int,mode: int) -> void:
 	current_quality=value
 	current_weather=mode
+	preload("res://environment/clerestory_keys.gd").sync(self)
 	for lod in crown_lods:
 		var wanted:Mesh=lod[2] if value>=2 else lod[1]
 		if lod[0].mesh!=wanted:lod[0].mesh=wanted
@@ -464,12 +466,6 @@ func set_night(value: float) -> void:
 	if absf(current_night-next)<0.008:
 		return
 	current_night=next
-	# At night the regular fixture pool already supplies room lighting. Do
-	# not stack the daytime bench fill on top of it. Two original luminaires,
-	# no extra shadow maps, no scene-wide exposure or ambient changes.
-	var blend:=smoothstep(.15,.80,next)
-	for lamp in hall_daylight_lamps:
-		lamp.light_energy=lerpf(4.15,2.35,blend)
-		lamp.light_color=Color("#fff1e0").lerp(Color("#ffeaca"),blend)
+	preload("res://environment/clerestory_keys.gd").sync(self)
 	for mat in scenery_materials:
 		mat.set_shader_parameter("night",next)

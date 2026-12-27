@@ -190,6 +190,7 @@ static func hall(p) -> void:
 			light_fixture(p,Vector3(float(x),4.78,float(z)),2.6)
 	for x in [-4.0,8.0]:
 		room_light(p,Vector3(float(x),4,-12.5),12)
+	preload("res://environment/clerestory_keys.gd").attach(p)
 	roof(p,2,-12.5,22.7,15.7,h+0.14)
 	plaque(p,"ЗАЛ  /  01",Vector3(0,4.15,-4.78),0,Color("#27574f"),3.65)
 

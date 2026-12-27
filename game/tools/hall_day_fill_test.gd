@@ -9,6 +9,7 @@ func ck(value:bool,msg:String)->void:
 func _initialize()->void:call_deferred("run")
 func run()->void:
 	var p:=Park.new();p.rng.seed=192703;District.hall(p);District.shop(p,-1,"grocery");District.shop(p,1,"sports")
+	p.set_visuals(1,0) # Preserve original low/medium fixed lighting budget.
 	var halls:Array[OmniLight3D]=[];var shops:Array[OmniLight3D]=[]
 	for l in p.get_children():
 		if l is OmniLight3D:
@@ -31,5 +32,5 @@ func run()->void:
 		ck(l.position.is_equal_approx(expected),"Preserve both aggregate ceiling bank positions; no reversal of front-face lighting")
 		ck(is_equal_approx(l.light_energy,4.15) and l.light_color.is_equal_approx(Color("#fff1e0")),"Existing bank: day fill only")
 	for l in shops:ck(not l in p.hall_daylight_lamps and is_equal_approx(l.light_energy,1.65) and l.light_color.is_equal_approx(Color("#ffeaca")),"No change to market or sports shop")
-	print("HALL_DAY_FILL checks=",checks," errors=",fails," lamps=",halls.size(),"+",shops.size()," day=",halls[0].light_energy," night=2.35 additional_lights=0")
+	print("HALL_DAY_FILL checks=",checks," errors=",fails," lamps=",halls.size(),"+",shops.size()," day=",halls[0].light_energy," night=2.35 low_additional_lights=0")
 	p.free();quit(1 if fails else 0)
