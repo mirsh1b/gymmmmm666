@@ -198,6 +198,7 @@ func _ready() -> void:
 	for mat in park.scenery_materials:
 		if (mat.shader==park.Scenery or mat.shader==park.resource_pool.Foliage) and mat.get_shader_parameter("kind")==1:
 			wildlife.register_wind(mat)
+	for mat in park.specimen_wind:wildlife.register_wind(mat)
 	if is_instance_valid(desktop_landscape):
 		wildlife.register_wind(desktop_landscape.grass_material)
 

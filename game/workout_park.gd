@@ -36,6 +36,12 @@ var scenery_materials: Array[ShaderMaterial] = []
 var resource_pool:=preload("res://environment/scenery_resources.gd").new()
 const SolidOccluders=preload("res://environment/solid_occluders.gd")
 var retail_spots:Array[SpotLight3D]=[]
+const Specimens=preload("res://world/specimen_trees.gd")
+var specimen_origins:Array=[]
+var specimen_lods:Array[MeshInstance3D]=[]
+var specimen_fallback:Array=[]
+var specimen_wind:Array[ShaderMaterial]=[]
+var recording_specimen:=false
 var crown_lods:Array=[]
 var current_quality := 2
 var current_weather := 0
@@ -156,7 +162,9 @@ func shape(kind: String, p: Vector3, size: Vector3, color: Color, angle: float =
 	if not batches.has(key):
 		batches[key] = []
 	var basis := Basis(Vector3.UP,angle) * Basis.from_scale(size)
-	batches[key].append([Transform3D(basis,p),color])
+	var entry:Array=[Transform3D(basis,p),color]
+	if recording_specimen:entry.append(true)
+	batches[key].append(entry)
 	instance_count += 1
 
 func shape_transform(kind:String,t:Transform3D,color:Color,layer:int=0)->void:
@@ -199,7 +207,9 @@ func branch(a: Vector3,b: Vector3,width: float,color: Color,layer: int=1) -> voi
 	if not batches.has(key):
 		batches[key]=[]
 	var basis: Basis=Basis(Quaternion(Vector3.UP,(b-a).normalized()))*Basis.from_scale(Vector3(width,a.distance_to(b),width))
-	batches[key].append([Transform3D(basis,(a+b)*0.5),color])
+	var entry:Array=[Transform3D(basis,(a+b)*0.5),color]
+	if recording_specimen:entry.append(true)
+	batches[key].append(entry)
 	instance_count+=1
 
 func leaf(p: Vector3,size: Vector3,color: Color,layer: int = 0) -> void:
@@ -321,6 +331,8 @@ func build_recreation() -> void:
 	bench(shelter)
 
 func tree(p: Vector3,height: float,layer: int = 0) -> void:
+	recording_specimen=Specimens.selected(p,layer)
+	if recording_specimen:specimen_origins.append([p,height])
 	var planting:=Vector2(p.x,p.z)
 	var street_tree:=layer==2 and p.z>40. and p.z<46.
 	if street_tree:p=preload("res://world/residential_facade.gd").south_planting(p)
@@ -351,6 +363,8 @@ func tree(p: Vector3,height: float,layer: int = 0) -> void:
 			var tip: Vector3=p+Vector3(cos(angle)*height*0.18,height*local_rng.randf_range(0.59,0.78),sin(angle)*height*0.18)
 			branch(p+Vector3(0,height*0.43,0),tip,height*0.024,Color("#685641"),1)
 			shape("leaf",tip+Vector3(0,height*0.12,0),Vector3(height*0.27,height*0.33,height*0.25),green.lightened(local_rng.randf_range(-0.08,0.12)),angle,1)
+
+	recording_specimen=false
 
 func build_landscape() -> void:
 	for x in [-8.0,8.0]:
@@ -411,15 +425,14 @@ func flush_batches() -> void:
 		# Spatially partition only large repeated batches; preserve every mesh,
 		# transform and tint, and share the same material and primitive mesh.
 		var groups: Dictionary={}
-		if entries.size()>=256 and str(parts[0]) not in ["ground","asphalt"]:
-			for entry in entries:
-				var pos: Vector3=entry[0].origin
-				var chunk:=Vector2i(floori(pos.x/RENDER_CHUNK),floori(pos.z/RENDER_CHUNK))
-				if not groups.has(chunk):
-					groups[chunk]=[]
-				groups[chunk].append(entry)
-		else:
-			groups[Vector2i.ZERO]=entries
+		var spatial:bool=entries.size()>=256 and str(parts[0]) not in ["ground","asphalt"]
+		for entry in entries:
+			var pos:Vector3=entry[0].origin
+			# z=1 is *only* geometry authored during the four replaced trees.
+			# Splitting the original groups keeps Low/Medium visually intact.
+			var tile:=Vector3i(floori(pos.x/RENDER_CHUNK) if spatial else 0,floori(pos.z/RENDER_CHUNK) if spatial else 0,1 if entry.size()>2 and entry[2]==true else 0)
+			if not groups.has(tile):groups[tile]=[]
+			groups[tile].append(entry)
 		for chunk in groups:
 			var group: Array=groups[chunk]
 			var mm:=MultiMesh.new()
@@ -437,6 +450,9 @@ func flush_batches() -> void:
 				mm.set_instance_color(i,group[i][1])
 			var node:=MultiMeshInstance3D.new()
 			node.name="Park_%s_%d_%d"%[str(key).replace(":","_"),chunk.x,chunk.y]
+			if chunk.z==1:
+				node.name+="_Fallback"
+				specimen_fallback.append([node,layer])
 			node.multimesh=mm
 			if parts[0]=="campus_glass" or (layer!=0 and not (layer==1 and parts[0] in ["leaf","garden_ovoid"])):
 				node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -445,6 +461,8 @@ func flush_batches() -> void:
 			if layer==1:
 				detail_nodes.append(node)
 	batches.clear()
+	Specimens.build(self)
+	Specimens.sync(self)
 
 func set_quality(value: int) -> void:
 	set_visuals(value,current_weather)
@@ -461,6 +479,7 @@ func set_visuals(value: int,mode: int) -> void:
 		if lod[0].mesh!=wanted:lod[0].mesh=wanted
 	for node in detail_nodes:
 		node.visible = value>0
+	Specimens.sync(self)
 	for mat in scenery_materials:
 		mat.set_shader_parameter("detail",0.0 if value==0 else (0.45 if value==1 else 1.0))
 		mat.set_shader_parameter("weather",float(mode))

@@ -1,0 +1,6 @@
+# Four broadleaf specimens
+**Small Tree 02**, by **Rico Cilliers**, from [Poly Haven](https://polyhaven.com/a/tree_small_02), [CC0 1.0](https://polyhaven.com/license). See `source_manifest.json` for direct official source URLs, sizes and SHA-256. No Steam or player-reference assets are used.
+
+The shipped model is not the 2,062,487-triangle original. The trunk and woody branches were spatially simplified while retaining their source UVs and bark color/normal fields, to 2,899 and 6,100 triangles respectively. Original leaf faces were clustered in 52 cm cells by orientation, projected into 431 local leaf planes with 2x coverage sampling, and baked from their actual source positions, normals and pigment. This is a static 3D hierarchy with parallax, not a camera-facing sprite. Face groups representing 99.89% of the original source leaf surface area contributed to the bake (not a pixel-similarity claim). The final mesh is shared at 9,861 triangles total. Source geometry was not copied into the runtime project.
+
+All four existing trees keep their original roots and collisions. Crown radii are constrained to the existing planting pockets. Only the four near, non-fruiting trees swap on High/Ultra; Low/Medium use the previous meshes and normal detail settings. The demonstration is a scoped asset replacement, not a polygon or FPS target for the entire forest.
