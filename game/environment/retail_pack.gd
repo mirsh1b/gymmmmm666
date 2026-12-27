@@ -3,11 +3,13 @@ extends PrimitiveMesh
 ## Each profile stores (height, radius), NOT the inverse.
 ## Metres are applied by the instance transform. Local Y=-.5 is always its base.
 var carton:=false
+var custom_profile:Array[Vector2]=[]
 func _create_mesh_array()->Array:
 	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if carton:
 		# Recessed pinched cardboard around a lift-off telescoping lid.
 		var profile:Array[Vector2]=[Vector2(-.50,.461),Vector2(-.47,.485),Vector2(.23,.485),Vector2(.24,.499),Vector2(.455,.499),Vector2(.50,.47)]
+		if not custom_profile.is_empty():profile=custom_profile
 		for j in profile.size()-1:
 			var a:=profile[j];var b:=profile[j+1]
 			var low:=_corners(a.x,a.y);var high:=_corners(b.x,b.y)
@@ -17,7 +19,7 @@ func _create_mesh_array()->Array:
 				var full:=k in [0,2,4,6]
 				var u0:=0. if full else .975;var u1:=1. if full else .995
 				quad(st,low[k],low[next],high[next],high[k],norm,u0,u1,.5-a.x,.5-b.x)
-		var upper:=_corners(.50,.47);var lower:=_corners(-.50,.461)
+		var upper:=_corners(profile[-1].x,profile[-1].y);var lower:=_corners(profile[0].x,profile[0].y)
 		for k in 8:
 			var q:=(k+1)%8
 			flat(st,Vector3(0,.5,0),upper[k],upper[q],Vector3.UP)
@@ -25,6 +27,7 @@ func _create_mesh_array()->Array:
 	else:
 		var profile:Array[Vector2]=[Vector2(-.5,.38),Vector2(-.477,.43),Vector2(-.448,.461),Vector2(-.39,.47),Vector2(.223,.47),Vector2(.276,.459),Vector2(.322,.40),Vector2(.357,.342),Vector2(.38,.343),Vector2(.382,.394),Vector2(.406,.402),Vector2(.467,.402),Vector2(.482,.393),Vector2(.5,.364)]
 		var segments:=24
+		if not custom_profile.is_empty():profile=custom_profile
 		for j in profile.size()-1:
 			var a:=profile[j];var b:=profile[j+1]
 			for i in segments:
@@ -36,8 +39,8 @@ func _create_mesh_array()->Array:
 					st.set_normal(spec[1]);st.set_uv(Vector2(1.-float(spec[2]),spec[3]));st.add_vertex(spec[0])
 		for i in segments:
 			var a:=float(i)*TAU/segments;var b:=float(i+1)*TAU/segments
-			flat(st,Vector3.UP*.50,Vector3(cos(a)*.364,.5,sin(a)*.364),Vector3(cos(b)*.364,.5,sin(b)*.364),Vector3.UP)
-			flat(st,Vector3.DOWN*.50,Vector3(cos(b)*.38,-.5,sin(b)*.38),Vector3(cos(a)*.38,-.5,sin(a)*.38),Vector3.DOWN)
+			flat(st,Vector3.UP*.50,Vector3(cos(a)*profile[-1].y,.5,sin(a)*profile[-1].y),Vector3(cos(b)*profile[-1].y,.5,sin(b)*profile[-1].y),Vector3.UP)
+			flat(st,Vector3.DOWN*.50,Vector3(cos(b)*profile[0].y,-.5,sin(b)*profile[0].y),Vector3(cos(a)*profile[0].y,-.5,sin(a)*profile[0].y),Vector3.DOWN)
 	st.index();return st.commit_to_arrays()
 static func _corners(y:float,r:float)->Array[Vector3]:
 	var c:=r-.045
