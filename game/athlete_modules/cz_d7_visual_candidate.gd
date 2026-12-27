@@ -318,6 +318,23 @@ func prepare_visual_legs(up:Vector3)->void:
 				var fk_ankle:Vector3=fk_knee+d1*(src_total-l0)
 				ankle=ankle.lerp(fk_ankle,fold);preferred_knee=k0.lerp(fk_knee,fold)
 				max_visual_ankle_offset=maxf(max_visual_ankle_offset,ankle.distance_to(driver.rig.get_bone_global_pose(control+2).origin))
+		# A physical fall/get-up can briefly ask the shorter visual D7 leg
+		# to reach farther than its licensed source joints permit. Keep the
+		# actual support height and rigid shoe, move only the visible free
+		# endpoint minimally in the floor plane instead of stretching skin
+		# or retaining a frozen frame. No controller target is changed.
+		if is_instance_valid(actor) and actor.motion_mode==actor.MOTION_FALL:
+			var reach_limit:float=(src_thigh+src_shin)*1.349-.004
+			var reach:Vector3=ankle-hip
+			if reach.length()>reach_limit:
+				var flat:=Vector2(reach.x,reach.z)
+				if absf(reach.y)<reach_limit and flat.length_squared()>.000001:
+					var radius:float=sqrt(maxf(0.,reach_limit*reach_limit-reach.y*reach.y))
+					var bounded:Vector2=flat.normalized()*radius
+					ankle.x=hip.x+bounded.x;ankle.z=hip.z+bounded.y
+					# Actual shoe basis/y remains exact; true sole floor height
+					# cannot change under a horizontal endpoint adjustment.
+					max_visual_ankle_offset=maxf(max_visual_ankle_offset,ankle.distance_to(driver.rig.get_bone_global_pose(control+2).origin))
 		var delta:Vector3=ankle-hip
 		var distance:float=maxf(delta.length(),.0001)
 		var axis:Vector3=delta/distance
