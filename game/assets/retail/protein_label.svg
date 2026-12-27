@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="512" viewBox="0 0 1024 512">
+<defs>
+ <pattern id="paper" width="11" height="9" patternUnits="userSpaceOnUse"><path d="M1 2h2m4 4h1" fill="none" stroke="#382d23" stroke-opacity=".09"/></pattern>
+ <pattern id="grip" width="6" height="42" patternUnits="userSpaceOnUse"><rect width="6" height="42" fill="#22292b"/><path d="M1 0v42" stroke="#4b5150"/><path d="M4 0v42" stroke="#161c1d"/></pattern>
+</defs>
+<rect width="1024" height="512" fill="#23363a"/><path d="M0 68h1024v318H0z" fill="#e1dccd"/><path d="M0 68h1024v318H0z" fill="url(#paper)"/><path d="M0 66h1024v9H0zm0 312h1024v10H0z" fill="#bf6741"/>
+<path d="M0 0h1024v40H0z" fill="url(#grip)"/><path d="M0 45h1024v7H0zM0 478h1024v5H0z" fill="#77918d"/>
+<g fill="#20312f" font-family="DejaVu Sans,sans-serif">
+ <text x="417" y="126" font-size="24" font-weight="bold" letter-spacing="3">ДВОР / 01</text>
+ <text x="510" y="205" font-size="52" font-weight="bold" text-anchor="middle" textLength="317" lengthAdjust="spacingAndGlyphs">ПРОТЕИН</text>
+ <path d="M354 223h315v4H354z"/><text x="510" y="259" font-size="20" text-anchor="middle" letter-spacing="2">СПОРТИВНОЕ ПИТАНИЕ</text>
+ <text x="512" y="331" font-size="15" text-anchor="middle">КЛУБНАЯ СЕРИЯ  —  ПАРТИЯ 01</text>
+ <g fill="#485453"><path d="M43 138h205v4H43zm0 18h176v3H43zm0 12h202v3H43zm0 11h156v4H43zm0 33h183v4H43zm0 13h194v3H43zm0 12h169v3H43z"/>
+ <text x="47" y="114" font-size="15">ДВОР · КАТАЛОГ</text><text x="745" y="132" font-size="17">СЕРИЯ 01</text><path d="M745 148h204v4H745zm0 12h190v3H745zm0 12h176v3H745z"/></g></g>
+<g fill="#1e302d"><path d="M766 244h3v72h-3zm7 0h9v72h-9zm14 0h5v72h-5zm9 0h2v72h-2zm7 0h8v72h-8zm13 0h3v72h-3zm8 0h5v72h-5zm10 0h3v72h-3zm7 0h9v72h-9zm14 0h5v72h-5zm9 0h8v72h-8zm13 0h3v72h-3zm8 0h6v72h-6z"/></g>
+<path d="M351 408h318v33H351z" fill="#be693f"/><text x="510" y="431" text-anchor="middle" font-family="DejaVu Sans,sans-serif" fill="#f3e5d0" font-weight="bold" font-size="16" letter-spacing="3">ТРЕНИРОВОЧНАЯ ЛИНИЯ</text>
+</svg>
