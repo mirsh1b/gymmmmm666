@@ -429,7 +429,7 @@ func apply_lighting() -> void:
 	environment.fog_enabled = true
 	environment.fog_light_color = horizon
 	var clear_day:=smoothstep(.20,.95,daylight) if mode==0 else .0
-	environment.fog_sky_affect=lerpf(1.,.20,clear_day)
+	environment.fog_sky_affect=lerpf(1.,lerpf(.20,.045,field_amount),clear_day)
 	# Less shadowless fill on clear afternoons: the sky and a single sun own the light.
 	bounce.light_energy*=lerpf(1.,.40,clear_day)
 	fill*=lerpf(1.,.86,clear_day)

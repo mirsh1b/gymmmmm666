@@ -44,7 +44,16 @@ void sky() {
 		float u=fract(capture_sun_uv.x+(atan(dir.x,dir.z)-atan(real_sun.x,real_sun.z))/TAU);
 		float v=clamp((.5-source_lat/PI)*(1024./528.),.5/528.,1.-.5/528.);
 		vec4 encoded=texture(daylight_field,vec2(u,v));
-		vec3 observed=encoded.rgb*(4.*encoded.a);
+		vec3 sampled=encoded.rgb*(4.*encoded.a);
+		// Native exposure matching, sky only. Preserve neutral cloud whites
+		// while separating a clear air column from gray haze/overexposed blue.
+		float dry_blue=smoothstep(.04,.31,(sampled.b-sampled.r)/max(.001,sampled.b));
+		vec3 observed=sampled*mix(vec3(.67),vec3(.39,.62,.91),dry_blue);
+		// Leave diffuse values alone; softly roll cloud rims into one exposure
+		// instead of allowing an entire photographic cloud to clip to white.
+		float lum=dot(observed,vec3(.2126,.7152,.0722));
+		float mapped=.61+.34*(1.-exp(-max(0.,lum-.61)/.34));
+		observed*=lum>.61?mapped/lum:1.;
 		col=mix(col,observed,field_mix*smoothstep(-.008,.018,dir.y));
 	}
 	if (LIGHT0_ENABLED && night<0.89) {
