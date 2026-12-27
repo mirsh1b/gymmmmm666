@@ -60,7 +60,7 @@ var walk_style_id := 0
 var walk_style_select: OptionButton
 var walk_style_description: Label
 var walk_style_preview: WalkPreview
-const HeadAccessories = preload("res://head_accessories.gd")
+const HeadAccessories=preload("res://appearance_catalog.gd")
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Economy = preload("res://economy.gd")
 var economy := Economy.new()

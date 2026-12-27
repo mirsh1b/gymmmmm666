@@ -1,5 +1,6 @@
 extends SceneTree
 const Athlete = preload("res://athlete.gd")
+const D7 = preload("res://tools/d7_render_contract.gd")
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -12,16 +13,26 @@ func _run() -> void:
 		quit(1)
 		return
 	var model = a.anatomical_model
+	if not model.d7_ready() or model.body.mesh!=null or model.cz_d7_visual.render_rig.get_bone_count()!=39:
+		push_error("Exclusive new D7 render source or rig missing.")
+		quit(6)
+		return
+	var style_meshes:Array=[]
 	for style in range(11):
 		model.set_hairstyle(style)
-		if model.head_accessories.hair.visible != (style > 0):
-			push_error("Hairstyle visibility mismatch: "+str(style))
+		var visible:Array=[]
+		for strand:MeshInstance3D in model.cz_d7_visual.hair_nodes:
+			if strand.visible and strand.mesh!=null:visible.append(strand.mesh)
+		if visible.is_empty()!=(style==0):
+			push_error("D7 hairstyle visibility mismatch: "+str(style))
 			quit(6)
 			return
-		if style > 0 and model.head_accessories.hair.mesh == null:
-			push_error("Missing hairstyle mesh: "+str(style))
-			quit(7)
-			return
+		if style>0:
+			if visible in style_meshes:
+				push_error("D7 hairstyle geometry duplicates another style: "+str(style))
+				quit(7)
+				return
+			style_meshes.append(visible)
 	model.set_hairstyle(2)
 	if model.rig.get_bone_count() != 44:
 		push_error("Finger rig not loaded.")
@@ -30,10 +41,10 @@ func _run() -> void:
 	var lean: Array = [0.0,0.0,0.0,0.0,0.0,0.0]
 	var huge: Array = [1.0,1.0,1.0,1.0,1.0,1.0]
 	a.walk(0.0,0.0,lean)
-	var before: PackedVector3Array = model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var before: PackedVector3Array = D7.vertices(model)
 	a.walk(0.0,0.0,huge)
-	var after: PackedVector3Array = model.body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	if before.size()!=13380 or after.size()!=13380 or model.body.mesh.get_surface_count()!=3:
+	var after: PackedVector3Array = D7.vertices(model)
+	if before.size()!=19679 or after.size()!=19679 or D7.skin(model).mesh.get_surface_count()!=1 or D7.skin(model).get_blend_shape_count()!=71:
 		push_error("Unexpected character topology.")
 		quit(3)
 		return

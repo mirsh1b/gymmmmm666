@@ -3,14 +3,29 @@ extends "res://athlete_modules/body_geometry.gd"
 ## Decoded rest geometry, morph inputs and bind-frame helpers are inherited.
 const WorkoutSurface = preload("res://athlete_modules/workout_surface.gd")
 var workout_surface := WorkoutSurface.new()
+const FacePerformanceState=preload("res://face_performance.gd")
+var face_performance:=FacePerformanceState.new()
+func react_to_result(won:bool)->void:face_performance.react(won)
+const D7Visual=preload("res://athlete_modules/cz_d7_visual_candidate.gd")
+var cz_d7_visual:D7Visual
+# The current pose growth is the appearance source for legacy callers
+# (menu motion showcase, authored poses); a matching explicit profile
+# always retains all independently earned regional channels.
+var render_growth:Array=[]
+var veins_visible:=true
+func d7_ready()->bool:
+	return is_instance_valid(cz_d7_visual) and cz_d7_visual.valid
+func set_d7_visible(value:bool)->void:
+	if is_instance_valid(body):body.visible=value
+	if is_instance_valid(cz_d7_visual):cz_d7_visual.visible=value
+	if is_instance_valid(shoes):shoes.visible=value
+
 
 func set_workout_fatigue(value: float) -> void:
-	if workout_surface.set_fatigue(value) and not material_slots.is_empty():
-		workout_surface.upload(material_slots[0], local_pump, face_identity)
+	workout_surface.set_fatigue(value)
 
 func _upload_workout_surface() -> void:
-	if not material_slots.is_empty():
-		workout_surface.upload(material_slots[0], local_pump, face_identity)
+	pass
 
 func _ready() -> void:
 	if not load_assets():
@@ -26,26 +41,16 @@ func _ready() -> void:
 		rig.set_bone_pose_position(i,rest.origin)
 		rig.set_bone_pose_rotation(i,rest.basis.get_rotation_quaternion())
 		binds.add_bind(i, rest.affine_inverse())
-	body = MeshInstance3D.new()
-	body.name = "ContinuousBody"
+	body=MeshInstance3D.new()
+	# Geometry-null compatibility anchor for the procedural trainers. The
+	# old visual body is never decoded, built, assigned or rendered.
+	body.name="D7FootwearAnchor"
 	add_child(body)
-	body.skin = binds
-	body.skeleton = body.get_path_to(rig)
-	body.custom_aabb = AABB(Vector3(-2,-1,-2), Vector3(4,5,4))
-	var skin_mat: ShaderMaterial = ShaderMaterial.new()
-	skin_mat.shader = preload("res://assets/body/athlete_skin.gdshader")
-	skin_mat.set_shader_parameter("pump",0.0)
-	skin_mat.set_shader_parameter("muscle_scale",1.55)
-	material_slots.append(skin_mat)
-	_upload_workout_surface()
-	# The original shorts and skin are adjacent triangles of one indexed
-	# body, not separate garments. Use one material across both surfaces:
-	# the waistband is a continuous rest-space curve, never a triangle edge.
-	material_slots.append(skin_mat)
-	var shoe := ShaderMaterial.new()
-	shoe.shader = preload("res://assets/body/cosmetic_fabric.gdshader")
+	body.custom_aabb=AABB(Vector3(-2,-1,-2),Vector3(4,5,4))
+	var shoe:=ShaderMaterial.new()
+	shoe.shader=preload("res://assets/body/cosmetic_fabric.gdshader")
 	shoe.set_shader_parameter("footwear",true)
-	material_slots.append(shoe)
+	material_slots=[null,null,shoe]
 	shoes=MeshInstance3D.new()
 	shoes.name="TrainingShoes"
 	body.add_child(shoes)
@@ -54,12 +59,6 @@ func _ready() -> void:
 	shoes.skeleton=shoes.get_path_to(rig)
 	shoes.custom_aabb=body.custom_aabb
 	shoes.material_override=shoe
-	head_accessories = HeadAccessories.new()
-	head_accessories.hairstyle = hairstyle
-	add_child(head_accessories)
-	head_accessories.bind_performance(get_parent(),skin_mat)
-	cosmetic_head = CosmeticHead.new()
-	head_accessories.add_child(cosmetic_head)
 	loaded = true
 	add_to_group("body_visuals")
 	apply_skin_quality(preferred_skin_detail,preferred_veins)
@@ -71,60 +70,21 @@ func _ready() -> void:
 	muscle_activation.resize(16)
 	muscle_velocity.resize(16)
 	set_physique({},[0,0,0,0,0,0])
+	# Every BodyModel has the same new source: local, NPC, remote and preview.
+	cz_d7_visual=D7Visual.new()
+	add_child(cz_d7_visual)
+	if not cz_d7_visual.setup(self):
+		push_error("D7 visual initialization failed; no alternate body renderer")
+		cz_d7_visual.queue_free();cz_d7_visual=null
 
-func apply_skin_quality(detail: int, veins: bool) -> void:
-	if material_slots.is_empty():
-		return
-	var mat: ShaderMaterial = material_slots[0] as ShaderMaterial
-	mat.set_shader_parameter("detail_level",clampi(detail,0,3))
-	mat.set_shader_parameter("veins_enabled",veins)
+
+func apply_skin_quality(detail:int,veins:bool)->void:
 	skin_quality=clampi(detail,0,3)
-	if skin_quality>0:
-		bind_skin_maps(mat)
-	if skin_quality>=2:
-		bind_skin_microdetail(mat)
-		shared_skin_microdetail=shared_skin_microdetail_map
-	else:
-		shared_skin_microdetail=null
-	if is_instance_valid(source_body_mesh):
-		assign_body_mesh(source_body_mesh)
+	veins_visible=veins
+	if d7_ready():cz_d7_visual.apply_appearance()
 
-# Import once and share across all players/NPCs. Explicit mip generation
-# also covers fresh imports where the editor has not detected 3D usage.
-static func load_skin_map(path: String,fallback: Color,normal: bool=false) -> Texture2D:
-	var texture: Texture2D=load(path) as Texture2D if ResourceLoader.exists(path) else null
-	var pixels: Image=texture.get_image() if is_instance_valid(texture) else null
-	if pixels==null or pixels.is_empty():
-		push_warning("Missing skin PBR texture: "+path)
-		pixels=Image.create(4,4,false,Image.FORMAT_RGB8)
-		pixels.fill(fallback)
-	if pixels.is_compressed():
-		if pixels.decompress()!=OK:
-			pixels=Image.create(4,4,false,Image.FORMAT_RGB8)
-			pixels.fill(fallback)
-	if not pixels.has_mipmaps():
-		pixels.generate_mipmaps(normal)
-	return ImageTexture.create_from_image(pixels)
-
-static func bind_skin_maps(mat: ShaderMaterial) -> void:
-	if shared_skin_maps.is_empty():
-		shared_skin_maps.append(load_skin_map(DATA_DIR+"skin_pigment.png",Color(0.5,0.5,0.5)))
-		shared_skin_maps.append(load_skin_map(DATA_DIR+"skin_normal.png",Color(0.5,0.5,1.0),true))
-		shared_skin_maps.append(load_skin_map(DATA_DIR+"skin_surface.png",Color(0.65,1.0,0.5)))
-	mat.set_shader_parameter("skin_pigment_map",shared_skin_maps[0])
-	mat.set_shader_parameter("skin_normal_map",shared_skin_maps[1])
-	mat.set_shader_parameter("skin_surface_map",shared_skin_maps[2])
-
-static func bind_skin_microdetail(mat: ShaderMaterial) -> void:
-	if not is_instance_valid(shared_skin_microdetail_map):
-		shared_skin_microdetail_map=load(DATA_DIR+"skin_microdetail.tres") as Texture2D
-	if is_instance_valid(shared_skin_microdetail_map):
-		mat.set_shader_parameter("skin_microdetail_map",shared_skin_microdetail_map)
-
-func set_injury_blood_visible(value: bool) -> void:
+func set_injury_blood_visible(value:bool)->void:
 	preferred_blood_visible=value
-	if not material_slots.is_empty():
-		(material_slots[0] as ShaderMaterial).set_shader_parameter("injury_blood_visible",value)
 
 func set_face_damage(raw: Variant) -> void:
 	var next: Array=FaceDamage.clean(raw)
@@ -133,18 +93,10 @@ func set_face_damage(raw: Variant) -> void:
 	face_damage=next
 	update_face_uniforms()
 
-func update_face_uniforms() -> void:
-	if material_slots.is_empty():
-		return
-	var quantized: Array=[]
-	for value in face_damage:
-		quantized.append(snappedf(float(value),0.01))
-	if rendered_face_damage==quantized:
-		return
-	rendered_face_damage=quantized
-	var mat: ShaderMaterial=material_slots[0] as ShaderMaterial
-	mat.set_shader_parameter("face_bruise",Vector4(float(face_damage[0]),float(face_damage[1]),float(face_damage[2]),float(face_damage[3])))
-	mat.set_shader_parameter("face_blood",Vector4(float(face_damage[4]),float(face_damage[5]),float(face_damage[6]),float(face_damage[7])))
+func update_face_uniforms()->void:
+	# Durable facial state remains available; this D7 source has no injury
+	# or expression morphs. Never substitute the retired face renderer.
+	rendered_face_damage=face_damage.duplicate()
 
 func set_face_identity(id: int) -> void:
 	var next: int=NpcFaces.clean_id(id)
@@ -155,24 +107,17 @@ func set_face_identity(id: int) -> void:
 	face_profile=NpcFaces.profile(next)
 	last_growth.clear()
 	refresh_shape_traits()
-	if not material_slots.is_empty():
-		var mat: ShaderMaterial=material_slots[0]
-		mat.set_shader_parameter("beard_style",int(face_profile[7]))
-		mat.set_shader_parameter("beard_color",NpcFaces.HAIR_COLORS[int(face_profile[8])])
-	if is_instance_valid(head_accessories):
-		head_accessories.set_face_identity(next)
+	if d7_ready():cz_d7_visual.apply_appearance()
 
-func refresh_shape_traits() -> void:
-	if not material_slots.is_empty():
-		var mat: ShaderMaterial=material_slots[0]
-		mat.set_shader_parameter("shape_traits",Traits.for_identity(face_identity,stature))
-		mat.set_shader_parameter("muscle_traits",Traits.muscle_for_identity(face_identity,stature))
+func refresh_shape_traits()->void:
+	pass
 
 func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	if identity>=0:
 		set_face_identity(identity)
 	var next:=Physique.clean(value,g,identity)
 	physique_growth=g.duplicate()
+	render_growth=g.duplicate()
 	if next==physique:
 		return
 	physique=next
@@ -186,16 +131,10 @@ func set_physique(value: Variant,g: Array,identity: int=-1) -> void:
 	# editing fat, tan, sweat or pump must never rebuild the body.
 	if loaded and g.size()==6 and growth_changed(g):update_growth(g)
 	refresh_shape_traits()
-	if not material_slots.is_empty():
-		var mat: ShaderMaterial=material_slots[0]
-		mat.set_shader_parameter("skin_filter",Physique.TONES[int(physique.tone)])
-		if is_instance_valid(head_accessories):
-			head_accessories.set_complexion(Physique.TONES[int(physique.tone)])
-		# Use the actual cleaned appearance; a freshly connected guest and the
-		# owner now see the same saved fat and independently trained abdomen.
-		mat.set_shader_parameter("body_fat",float(physique.fat))
-		mat.set_shader_parameter("core_definition",Physique.core_definition(physique))
-		refresh_muscle_uniforms(true)
+	if d7_ready():
+		cz_d7_visual.update_shape()
+		cz_d7_visual.apply_appearance()
+	refresh_muscle_uniforms(true)
 
 func set_physiology(value: Array,wet: float) -> void:
 	var next_pump: Array=Physique.clean_pump(value)
@@ -211,6 +150,7 @@ func set_physiology(value: Array,wet: float) -> void:
 	local_pump=next_pump
 	set_visual_pump(float(local_pump.max()))
 	sweat=next_sweat
+	if d7_ready():cz_d7_visual.update_skin_physiology()
 	_upload_workout_surface()
 	refresh_muscle_uniforms()
 
@@ -228,6 +168,7 @@ func set_physique_packet(value: Variant,g: Array,identity: int=-1) -> void:
 	workout_surface.has_regional_sample = complete
 	local_pump=next_pump
 	sweat=next_sweat
+	if d7_ready():cz_d7_visual.update_skin_physiology()
 	if changed:
 		_upload_workout_surface()
 	set_visual_pump(float(local_pump.max()))
@@ -279,7 +220,7 @@ func _exit_tree() -> void:
 func refresh_muscle_uniforms(force: bool=false,immediate: bool=false) -> void:
 	finish_pose_frame()
 	wait_tissue()
-	if material_slots.is_empty() or physique.is_empty() or muscle_flex.size()!=16:
+	if physique.is_empty() or muscle_flex.size()!=16:
 		return
 	var now:=Time.get_ticks_msec()
 	var interval:=16 # Desktop muscle uniforms update at up to 60 Hz.
@@ -307,53 +248,29 @@ func refresh_muscle_uniforms(force: bool=false,immediate: bool=false) -> void:
 	packed.append(joint_bends)
 	if not force and packed==last_muscle_uniforms:
 		return
-	# Preserve the exact uniform values and cadence. Only send channels that changed.
-	var prior: Array=last_muscle_uniforms
-	var all_channels: bool=force or prior.size()!=packed.size()
-	var mat: ShaderMaterial=material_slots[0]
-	for i in range(4):
-		if all_channels or packed[i]!=prior[i]:
-			mat.set_shader_parameter("muscle_%d"%i,packed[i])
-		if all_channels or packed[5+i]!=prior[5+i]:
-			mat.set_shader_parameter("activation_%d"%i,packed[5+i])
-	if all_channels or packed[4]!=prior[4]:
-		mat.set_shader_parameter("sweat",sweat)
-	if all_channels or packed[11]!=prior[11]:
-		mat.set_shader_parameter("joint_bends",joint_bends)
-	for i in range(7):
-		if all_channels or left_tissue[i]!=prior[9][i]:
-			mat.set_shader_parameter("tissue_l%d"%i,left_tissue[i])
-		if all_channels or right_tissue[i]!=prior[10][i]:
-			mat.set_shader_parameter("tissue_r%d"%i,right_tissue[i])
+	# Preserve the actual tissue/activation state independently of the
+	# retired shader. Source flex/pump morph release is a separate geometry QA.
 	last_muscle_uniforms=packed
 
 func set_visual_pump(value: float) -> void:
 	var next: float = clampf(value,0.0,1.0)
-	if material_slots.is_empty() or next==visual_pump or (next>0.0 and absf(next-visual_pump)<0.004):
+	if next==visual_pump or (next>0.0 and absf(next-visual_pump)<0.004):
 		return
 	visual_pump = next
-	(material_slots[0] as ShaderMaterial).set_shader_parameter("pump",visual_pump)
+	if d7_ready():cz_d7_visual.update_skin_physiology()
 
-func set_hairstyle(value: int) -> void:
-	hairstyle = clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
-	if is_instance_valid(head_accessories):
-		head_accessories.set_hairstyle(hairstyle)
-		if int(outfit[2]) in Cosmetics.CAP_HAIR_HIDDEN:
-			head_accessories.hair.hide()
+func set_hairstyle(value:int)->void:
+	hairstyle=clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
+	if d7_ready():cz_d7_visual.apply_appearance()
 
-func set_outfit(value: Variant) -> void:
-	outfit = Cosmetics.clean(value)
-	if not loaded:
-		return
-	var cloth_color: Color = Cosmetics.COLORS[0][int(outfit[0])]
-	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants",int(outfit[0]) in Cosmetics.LONG_BOTTOMS)
-	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants_pattern",Cosmetics.BOTTOM_PATTERNS[int(outfit[0])])
-	(material_slots[0] as ShaderMaterial).set_shader_parameter("pants_color",cloth_color)
-	(material_slots[2] as ShaderMaterial).set_shader_parameter("fabric_color",Cosmetics.COLORS[1][int(outfit[1])])
-	(material_slots[2] as ShaderMaterial).set_shader_parameter("accent",int(outfit[1]) >= 2)
-	(material_slots[2] as ShaderMaterial).set_shader_parameter("pattern",Cosmetics.SHOE_PATTERNS[int(outfit[1])])
-	cosmetic_head.set_items(int(outfit[2]),int(outfit[3]))
-	set_hairstyle(hairstyle)
+func set_outfit(value:Variant)->void:
+	outfit=Cosmetics.clean(value)
+	if not loaded:return
+	var shoe:ShaderMaterial=material_slots[2]
+	shoe.set_shader_parameter("fabric_color",Cosmetics.COLORS[1][int(outfit[1])])
+	shoe.set_shader_parameter("accent",int(outfit[1])>=2)
+	shoe.set_shader_parameter("pattern",Cosmetics.SHOE_PATTERNS[int(outfit[1])])
+	if d7_ready():cz_d7_visual.apply_appearance()
 
 # Broaden the rib cage and shoulder girdle in rest space. Translate each
 # entire arm as a unit (including fingers); limb lengths, neck and feet
@@ -367,6 +284,7 @@ func set_stature(value: float) -> void:
 		refresh_shape_traits()
 
 func update_growth(g: Array) -> void:
+	if g.size()==6:render_growth=g.duplicate()
 	if not loaded or not growth_changed(g):
 		return
 	finish_pose_frame()
@@ -377,62 +295,9 @@ func update_growth(g: Array) -> void:
 	applied_shape_revision=shape_revision
 	update_bind_anchors(g)
 	cache_rest_frames()
-	# Exact keys: no rounding, no reduced mesh quality.
-	var key: Array = []
-	for k in range(6):
-		key.append(clampf(float(g[k]),0.0,Physique.Balance.MAX_GROWTH))
-	# Shared meshes are keyed by both training growth and skeletal breadth.
-	key.append(frame_breadth)
-	key.append(stature)
-	key.append(face_identity)
-	key.append_array(last_leg_shape)
-	key.append_array(last_upper_shape)
-	if shape_cache.has(key):
-		shape_cache_order.erase(key)
-		shape_cache_order.append(key)
-		assign_body_mesh(shape_cache[key] as ArrayMesh)
-		return
-	var data: Array=build_morph_vertices(key,MeshWorkers.enabled())
-	var vertices: PackedVector3Array=data[0]
-	var detail_uv: PackedVector2Array=data[1]
-	var normals:=PackedVector3Array()
-	normals.resize(vertices.size())
-	for ix in faces:
-		for i in range(0,ix.size(),3):
-			var a: int = ix[i]
-			var b: int = ix[i+1]
-			var c: int = ix[i+2]
-			# Source OBJ was reflected from +Z front to -Z front:
-			# reflected triangle winding is Godot's clockwise convention.
-			var origin: Vector3 = vertices[a]
-			var n: Vector3 = (vertices[c]-origin).cross(vertices[b]-origin)
-			normals[a] += n
-			normals[b] += n
-			normals[c] += n
-	for i in range(normals.size()):
-		normals[i] = normals[i].normalized() if normals[i].length_squared()>0.0000000001 else Vector3.UP
-	var mesh: ArrayMesh = ArrayMesh.new()
-	# All morphs share the same immutable indexed rest topology.
-	mesh.set_meta("dvor_body_topology","anatomy_v1")
-	for surface in range(faces.size()):
-		var arrays: Array = []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = vertices
-		arrays[Mesh.ARRAY_NORMAL] = normals
-		arrays[Mesh.ARRAY_COLOR] = tints
-		arrays[Mesh.ARRAY_TEX_UV] = rest_uv
-		arrays[Mesh.ARRAY_TEX_UV2] = detail_uv
-		arrays[Mesh.ARRAY_BONES] = bone_indices
-		arrays[Mesh.ARRAY_WEIGHTS] = bone_weights
-		arrays[Mesh.ARRAY_INDEX] = faces[surface]
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh_build_count += 1
-	shape_cache[key] = mesh
-	shape_cache_order.append(key)
-	while shape_cache_order.size()>MESH_CACHE_LIMIT:
-		var oldest: Array = shape_cache_order.pop_front()
-		shape_cache.erase(oldest)
-	assign_body_mesh(mesh)
+	# The original numeric rest frames are the gameplay contract. No
+	# legacy visual vertices or shader caches are built after this point.
+	if d7_ready():cz_d7_visual.update_shape()
 
 func set_high_geometry(value: bool) -> void:
 	# Player and physique studio receive the full Ultra silhouette. NPCs use
@@ -445,18 +310,11 @@ func set_geometry_level(value: int) -> void:
 		return
 	geometry_level=next
 	high_geometry=geometry_level>0
-	if is_instance_valid(source_body_mesh):
-		assign_body_mesh(source_body_mesh)
 
-func assign_body_mesh(mesh: ArrayMesh) -> void:
-	source_body_mesh=mesh
-	var chosen: ArrayMesh=Subdivision.refined(mesh,geometry_level) if geometry_level>0 and skin_quality>=3 else mesh
-	if body.mesh==chosen:
-		return
-	body.mesh = chosen
-	# All clothing, pump and detail settings remain per-instance.
-	for surface in range(chosen.get_surface_count()):
-		body.set_surface_override_material(surface,material_slots[surface])
+# Retired mesh API is intentionally non-rendering. Older diagnostics can
+# identify the changed visual contract without creating a fallback model.
+func assign_body_mesh(_mesh:ArrayMesh)->void:
+	pass
 
 func drive_bone(index: int, a: Vector3, b: Vector3, back: Vector3) -> Transform3D:
 	var source: Basis = rest_frames[index]
@@ -670,14 +528,15 @@ func commit_pose(job: PoseSolver) -> void:
 		rig.set_bone_pose_position(i,job.positions[i])
 		rig.set_bone_pose_rotation(i,job.rotations[i])
 		rig.set_bone_pose_scale(i,Vector3.ONE)
-	if is_instance_valid(head_accessories):
-		head_accessories.transform=job.head_t
 	last_target_errors=job.last_target_errors
 	last_shoulder_corrections=job.last_shoulder_corrections
 	last_foot_errors=job.last_foot_errors
 	muscle_flex=job.muscle_flex
 	joint_bends=job.joint_bends
 	integrate_contraction(job.dt)
+	var face_effort:=0.
+	for q in muscle_flex:face_effort=maxf(face_effort,q)
+	face_performance.advance(job.dt,clampf(face_effort,0.,1.),workout_surface.fatigue)
 	if job.tissue==null:
 		if parallel_tissue and is_inside_tree():
 			tissue_task=WorkerThreadPool.add_task(tissue.step.bind(job.dt,muscle_flex.duplicate(),job.tissue_motion_result,job.pump,Physique.SOURCE,job.held,job.limp),true,"NPC muscle tissue")
@@ -686,3 +545,4 @@ func commit_pose(job: PoseSolver) -> void:
 			tissue.step(job.dt,muscle_flex,job.tissue_motion_result,job.pump,Physique.SOURCE,job.held,job.limp)
 	if tissue_task<0:
 		refresh_muscle_uniforms()
+	if d7_ready():cz_d7_visual.update_from_driver()

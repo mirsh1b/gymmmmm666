@@ -1,0 +1,132 @@
+name: D7 default native integration proof - no publish
+on:
+  push:
+    branches: [review/dvor-d7-default-dec27]
+permissions:
+  contents: read
+jobs:
+  native-real-game:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        body:
+          - {cm: 167, kg: 50}
+          - {cm: 167, kg: 100}
+          - {cm: 167, kg: 130}
+          - {cm: 190, kg: 130}
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify derivative, actual default game and native viewport
+        shell: pwsh
+        env:
+          BODY_CM: ${{ matrix.body.cm }}
+          BODY_KG: ${{ matrix.body.kg }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Get-Location).Path
+          $asset='game/assets/cz_d7/CZ_D7_runtime_candidate.glb.zst'
+          if((Get-Item $asset).Length -ne 11007290 -or (Get-FileHash $asset).Hash -ne '85871D3E2B379AE90E9F8BD323762487C48F83DDCF70CB2DCE55716C9EC7A57E'){throw 'Exact isolated licensed derivative mismatch'}
+          if(Test-Path 'game/assets/body/vertices_0.json'){throw 'Retired active geometry remains'}
+          if(Test-Path 'game/assets/cz_d7/CZ_D7_runtime_candidate.glb'){throw 'Unpacked raw asset unexpectedly committed'}
+          $out="$env:RUNNER_TEMP/d7-default-native"
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-d7-native-qa/data"
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-d7-native-qa/local"
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $z="$env:RUNNER_TEMP/godot.zip";$bin="$env:RUNNER_TEMP/godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if($LASTEXITCODE -or (Get-FileHash $z).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine mismatch'}
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exec --path "$app/game" --resolution 1024x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --fixed-fps 60 --script res://tools/d7_default_native_proof.gd -- "$out" "$env:BODY_CM" "$env:BODY_KG" *> "$out/actual.log"
+          $nativeExit=$LASTEXITCODE;Get-Content "$out/actual.log" -Tail 30
+          if($nativeExit -or (Select-String -Path "$out/actual.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Actual no-flag game failed'}
+          $receipt=Get-Content -Raw -Encoding utf8 "$out/D7_${env:BODY_CM}_${env:BODY_KG}_receipt.json" | ConvertFrom-Json
+          if(!$receipt.no_candidate_flag -or !$receipt.old_mesh_null -or $receipt.failures -ne 0 -or $receipt.resident_count -ne 30 -or $receipt.real_reps -ne 1 -or $receipt.renderer -ne 'forward_plus' -or $receipt.shots.Count -ne 4){throw 'Actual receipt failed'}
+          $files=@(Get-ChildItem "$out/*.png");if($files.Count -ne 4){throw 'Expected four original native PNGs'}
+          $files | ForEach-Object { [PSCustomObject]@{file=$_.Name;bytes=$_.Length;sha256=(Get-FileHash $_.FullName).Hash} } | ConvertTo-Json | Set-Content -Encoding utf8 "$out/manifest.json"
+          Get-Content "$out/manifest.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d7-default-native-${{ matrix.body.cm }}-${{ matrix.body.kg }}
+          path: ${{ runner.temp }}/d7-default-native/
+          retention-days: 7
+  export-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: game
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install official Godot and templates
+        run: |
+          curl -fL --retry 2 -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.7.2-stable_linux.x86_64
+          echo /tmp/godot >> "$GITHUB_PATH"
+          curl -fL --retry 2 -o /tmp/templates.tpz https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates/4.7.2.stable
+          unzip -q -j /tmp/templates.tpz 'templates/windows_release_x86_64.exe' -d ~/.local/share/godot/export_templates/4.7.2.stable
+      - name: Actual Windows export using same release preset
+        run: |
+          set -o pipefail
+          printf '%s\n' "$GITHUB_SHA" > desktop_version.txt
+          Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import 2>&1 | tee /tmp/d7-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|^ERROR:' /tmp/d7-import.log; then exit 1; fi
+          for script in startup_test graphics_test smoke_test; do
+            timeout 180s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:|^ERROR:' "/tmp/$script.log"; then exit 1; fi
+          done
+          mkdir -p build/windows
+          Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-release "Windows PC" build/windows/Dvor.exe 2>&1 | tee /tmp/d7-export.log
+          test -s build/windows/Dvor.exe
+          test -s build/windows/Dvor.pck
+          if grep -E 'SCRIPT ERROR:|Parse Error:|^ERROR:' /tmp/d7-export.log; then exit 1; fi
+          sha256sum build/windows/Dvor.exe build/windows/Dvor.pck
+          cp /tmp/d7-export.log build/windows/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: D7-default-proof-executable
+          path: game/build/windows/
+          retention-days: 7
+  packaged-save-smoke:
+    needs: export-proof
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: D7-default-proof-executable
+          path: game/windows-dist
+      - name: Boot the actual packaged executable and reopen a real save
+        shell: pwsh
+        run: |
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-d7-native-qa/packaged"
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-d7-native-qa/local"
+          New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $log = Join-Path $PWD 'd7-packaged-start.log'
+          $stdout=Join-Path $PWD 'd7-packaged-stdout.log';$stderr=Join-Path $PWD 'd7-packaged-stderr.log'
+          $exe=Join-Path $env:GITHUB_WORKSPACE 'game/windows-dist/Dvor.exe'
+          $p=Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList @('--headless','--log-file',('"'+$log+'"'),'--','--smoke-save') -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+          if(!$p.WaitForExit(240000)){$p.Kill();throw 'Packaged boot timed out'}
+          $read = (@($stdout,$stderr,$log) | Where-Object { Test-Path $_ } | ForEach-Object { Get-Content $_ -Raw }) -join "`n"
+          $read
+          if($p.ExitCode -ne 0 -or $read -match 'SCRIPT ERROR:|Parse Error:|ERROR:' -or $read -notmatch 'SAVE_SMOKE PASS' -or $read -notmatch 'CZ_D7_ACTIVE'){throw 'Packaged default D7/save failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: D7-default-packaged-save-smoke-logs
+          path: d7-packaged-*.log
+          retention-days: 7

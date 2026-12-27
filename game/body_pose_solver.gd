@@ -5,6 +5,7 @@ static func enabled() -> bool:
 	return OS.get_cmdline_user_args().has("--experimental-workers") and not OS.has_feature("web") and DisplayServer.get_name()!="headless" and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-pose")
 
 const ElbowSkin=preload("res://athlete_modules/elbow_skin_frame.gd")
+const PushupSupport=preload("res://athlete_modules/pushup_support.gd")
 
 func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, exercise: int, grip: int, contact: float, foot_pitch: Array, twist: float, gait: Dictionary) -> void:
 	positions.resize(rest_a.size())
@@ -301,6 +302,15 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 			# Preserve the previous knee plane only on an interrupted static
 			# return. An almost-straight authored pole cannot flip it in one tick.
 			previous_knee_bend=previous_bend_directions[2+i]
+		if exercise==1 and contact>.000001 and contact<.999999 and gait.has("pushup_floor_frame") and previous_knee_bend.length_squared()<.0001:
+			# The old component-wise upright→horizontal blend collapses leg
+			# reach and sends the knee through the mat. Move the foot backward
+			# earlier in its existing placement, preserving the true links,
+			# hip, sagittal bend pole, sole, and all settled exercise poses.
+			var original_ankle:=ankle
+			ankle=PushupSupport.earlier_ankle(thigh,ankle,Vector2(bone_length(offset+3),bone_length(offset+4)),float(foot_pitch[i]),gait.pushup_floor_frame,float(gait.pushup_stature),float(Vector2(gait.pushup_authored_ankle_y)[i]),contact,float(gait.get("pushup_earlier_placement",0.)))
+			if ankle.distance_squared_to(original_ankle)>.00000001:
+				knee_pole=PushupSupport.transported_knee_pole(thigh,original_ankle,ankle,knee_pole)
 		var leg: PackedVector3Array = solve_limb(thigh,ankle,knee_pole,bone_length(offset+3),bone_length(offset+4),previous_knee_bend,dt)
 		# A planted foot must not swivel when a thick calf's knee pole moves
 		# to the side for clearance. Keep the original sagittal toe intent.

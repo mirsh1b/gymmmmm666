@@ -5,6 +5,7 @@ const Origins = preload("res://npc_origins.gd")
 const Crowd = preload("res://npc_crowd.gd")
 const Remote = preload("res://remote_athlete.gd")
 const Balance = preload("res://training_balance.gd")
+const D7=preload("res://tools/d7_render_contract.gd")
 var failures: int=0
 
 func _initialize() -> void:
@@ -53,19 +54,26 @@ func _run() -> void:
 	var widths: Array=[]
 	var lengths: Array=[]
 	var meshes: Array=[]
+	var hips:Array=[];var calibrated:Array=[];var thighs:Array=[]
 	for cm in [167,178,195]:
 		athlete.set_height_cm(cm)
 		athlete.walk(0.0,0.0,identical)
 		widths.append(absf(model.rest_a[2].x)*2.0)
 		lengths.append([model.bone_length(2),model.bone_length(3),model.bone_length(4),model.bone_length(0),model.bone_length(1)])
-		meshes.append(model.body.mesh)
+		meshes.append(D7.skin(model).mesh)
+		hips.append(model.cz_d7_visual.visual_hip_center.y)
+		calibrated.append(D7.value(model,"LegsStatureCalibrated"))
+		thighs.append(D7.section(model,D7.vertices(model),.55,.70,["Thigh"],true))
 	check(float(widths[0])<float(widths[1]) and float(widths[2])>float(widths[1])*1.10,"Tall frame is broader relative to height")
 	for i in range(5):
 		check(is_equal_approx(float(lengths[0][i]),float(lengths[2][i])),"Frame preserves normalized bone lengths")
-	check(meshes[0]!=meshes[1] and meshes[1]!=meshes[2],"Frame-specific meshes")
+	check(meshes[0]==meshes[1] and meshes[1]==meshes[2] and model.body.mesh==null,"One immutable D7 source, no old stature meshes")
+	check(hips[0]>hips[1] and hips[1]>hips[2],"Increasing height uses balanced visual leg-to-torso proportion")
+	check(calibrated[0]>calibrated[1] and calibrated[1]>calibrated[2],"Height-specific leg morph is independent on shared source")
+	check(thighs[0].x>thighs[2].x and thighs[0].is_finite() and thighs[2].is_finite(),"Shorter athlete actual normalized thigh section is broader")
 	athlete.set_height_cm(167)
 	athlete.walk(0.0,0.0,identical)
-	check(model.body.mesh==meshes[0],"Correct shared mesh after switching stature")
+	check(D7.skin(model).mesh==meshes[0] and absf(D7.value(model,"LegsStatureCalibrated")-calibrated[0])<0.000001,"Correct shared source and restored stature morph")
 	print("Normalized shoulder breadths: ",widths)
 	for cm in [167,178,195]:
 		athlete.set_height_cm(cm)

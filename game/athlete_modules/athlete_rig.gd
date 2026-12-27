@@ -167,29 +167,6 @@ func cylinder(parent: Node3D, radius: float, length: float, color: Color) -> Mes
 
 # Continuous tapered torso mesh with smooth normals; individual muscle
 # overlays follow its orientation and deform independently.
-func torso_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rings := [[-0.50, 0.04], [-0.46, 0.50], [-0.30, 0.72], [-0.08, 0.92], [0.14, 1.0], [0.34, 0.88], [0.46, 0.62], [0.50, 0.04]]
-	var segments := 32
-	for i in range(rings.size() - 1):
-		for j in range(segments):
-			var a := TAU * float(j) / segments
-			var b := TAU * float(j + 1) / segments
-			var low := float(rings[i][1]) * 0.5
-			var high := float(rings[i+1][1]) * 0.5
-			var y0 := float(rings[i][0])
-			var y1 := float(rings[i+1][0])
-			var p0 := Vector3(cos(a)*low, y0, sin(a)*low)
-			var p1 := Vector3(cos(b)*low, y0, sin(b)*low)
-			var p2 := Vector3(cos(a)*high, y1, sin(a)*high)
-			var p3 := Vector3(cos(b)*high, y1, sin(b)*high)
-			for p in [p0,p1,p2,p1,p3,p2]:
-				st.add_vertex(p)
-	st.generate_normals()
-	st.index()
-	return st.commit()
-
 func _ready() -> void:
 	# One shared read-only database, initialized on the scene thread before
 	# any NPC body-model worker jobs. No first-stride initialization spike.
@@ -200,8 +177,6 @@ func _ready() -> void:
 	anatomical_model.set_frame_breadth(Genetics.frame_breadth(height_cm))
 	anatomical_model.set_stature(stature_scale)
 	make_part("belt",Color("#191e22"))
-	if not anatomical_model.loaded:
-		build_fallback_body()
 	bar = Node3D.new()
 	add_child(bar)
 	var rod:=MeshInstance3D.new();bar.add_child(rod)
@@ -257,44 +232,11 @@ func _ready() -> void:
 	bar.scale=Vector3.ONE/stature_scale
 	hanging.scale=Vector3.ONE/stature_scale
 
-func build_fallback_body() -> void:
-	for n in ["ribcage", "waist", "neck", "head", "nose"]:
-		make_part(n, skin)
-	parts["ribcage"].mesh = torso_mesh()
-	make_part("hair", hair)
-	make_part("pelvis", dark)
-	for suffix in ["_l", "_r"]:
-		for n in ["pec", "lat", "delt", "upper", "bicep", "tricep", "fore", "hand", "ear", "oblique", "thumb", "fingers", "calf", "kneecap"]:
-			make_part(n + suffix, skin_light if n in ["pec", "delt", "bicep"] else skin)
-		for n in ["thigh", "short"]:
-			make_part(n + suffix, dark)
-		make_part("shin" + suffix, skin)
-		make_part("foot" + suffix, Color("#dbdedc"))
-		make_part("eye" + suffix, Color("#38302b"))
-		make_part("brow" + suffix, hair)
-		for i in range(3):
-			make_part("abs" + str(i) + suffix, skin_light)
-
 func joint(n: String, p: Vector3, size: Vector3, orientation := Quaternion.IDENTITY) -> void:
 	var mesh: MeshInstance3D = parts[n]
 	mesh.position = p
 	mesh.quaternion = orientation
 	mesh.scale = size
-
-func limb(n: String, a: Vector3, b: Vector3, width: float, depth: float = -1.0) -> void:
-	var v := b - a
-	var q := Quaternion(Vector3.UP, v.normalized()) if v.length() > 0.001 else Quaternion.IDENTITY
-	joint(n, (a + b) * 0.5, Vector3(width, v.length() + width * 0.30, width if depth < 0 else depth), q)
-
-func elbow_for(s: Vector3, h: Vector3, pole: Vector3) -> Vector3:
-	var d := h - s
-	var length := maxf(0.001, d.length())
-	var axis := d / length
-	var bend_dir := pole - axis * pole.dot(axis)
-	if bend_dir.length() < 0.001:
-		bend_dir = Vector3.RIGHT
-	var bend := sqrt(maxf(0.0, 0.312 * 0.312 - length * length * 0.25))
-	return (s + h) * 0.5 + bend_dir.normalized() * bend
 
 const MountTargets = preload("res://athlete_modules/mount_targets.gd")
 
@@ -313,12 +255,79 @@ func bar_mount_targets(from: Dictionary,to: Dictionary,progress: float,style: in
 func standing_targets() -> Dictionary:
 	return MountTargets.standing_targets()
 
+# Render-only placement history. A shallow interrupted mount already has
+# moving feet; don't reverse their added velocity on the E frame. This
+# never changes the controller mount clock, score, or movement position.
+var pushup_arc_raw:float=-1.
+var pushup_arc_value:float=0.
+var pushup_arc_velocity:float=0.
+var pushup_arc_direction:int=0
+var pushup_arc_cancel_raw:float=-1.
+var pushup_arc_cancel_value:float=0.
+var pushup_arc_cancel_slope:float=0.
+func reset_pushup_arc()->void:
+	pushup_arc_raw=-1.;pushup_arc_value=0.;pushup_arc_velocity=0.;pushup_arc_direction=0;pushup_arc_cancel_raw=-1.
+func visual_pushup_placement(contact:float,dt:float)->float:
+	var raw:float=.5-sin(asin(clampf(1.-2.*contact,-1.,1.))/3.)
+	var desired:float=smoothstep(0.,.65,raw)
+	if pushup_arc_raw<0.:
+		pushup_arc_raw=raw;pushup_arc_value=desired;return desired
+	if absf(raw-pushup_arc_raw)<.000001:return pushup_arc_value
+	var value:=desired;var safe_dt:=maxf(dt,.001)
+	if raw>pushup_arc_raw:
+		pushup_arc_direction=1;pushup_arc_cancel_raw=-1.
+	else:
+		if pushup_arc_direction>=0:
+			# Only the first reversal of a shallow, unfinished mount. A
+			# normal E after a completed set keeps the stateless proven arc.
+			if pushup_arc_raw<.55 and pushup_arc_raw>.001:
+				pushup_arc_cancel_raw=pushup_arc_raw
+				pushup_arc_cancel_value=pushup_arc_value
+				# Match the *discrete* first return increment to the actual
+				# incoming placement velocity. Continuous tangent alone was
+				# too weak for a 30 Hz cancellation frame.
+				var first_u:float=clampf(1.-raw/pushup_arc_raw,.000001,1.)
+				var first_h00:float=1.-3.*first_u*first_u+2.*first_u*first_u*first_u
+				var first_h10:float=first_u-2.*first_u*first_u+first_u*first_u*first_u
+				var next_value:float=minf(1.,pushup_arc_value+maxf(0.,pushup_arc_velocity)*safe_dt)
+				var slope:float=(next_value-first_h00*pushup_arc_cancel_value)/maxf(first_h10,.000001)
+				# Bound the whole Hermite curve, not an arbitrary slope cap.
+				var bound:float=INF
+				for k in range(1,32):
+					var z:float=float(k)/32.;var h00:float=1.-3.*z*z+2.*z*z*z;var h10:float=z-2.*z*z+z*z*z
+					bound=minf(bound,(1.-h00*pushup_arc_cancel_value)/maxf(h10,.000001))
+				pushup_arc_cancel_slope=clampf(slope,0.,bound)
+			pushup_arc_direction=-1
+		if pushup_arc_cancel_raw>.001:
+			var u:float=clampf(1.-raw/pushup_arc_cancel_raw,0.,1.)
+			# Cubic Hermite: exact starting value and incoming velocity,
+			# zero displacement and velocity at the original return endpoint.
+			var carry:float=(1.-3.*u*u+2.*u*u*u)*pushup_arc_cancel_value+(u-2.*u*u+u*u*u)*pushup_arc_cancel_slope
+			value=maxf(desired,clampf(carry,0.,1.))
+	pushup_arc_velocity=(value-pushup_arc_value)/safe_dt
+	pushup_arc_value=value;pushup_arc_raw=raw
+	return value
+
 func draw_targets(target: Dictionary, muscles: Array, ex: int, grip: int, contact: float) -> void:
+	var presentation:Dictionary=target.get("gait",{})
 	if ex==1 and is_instance_valid(anatomical_model) and anatomical_model.loaded:
 		# Also applies during the existing .32-second return-to-walk blend.
 		var frame:=global_transform if is_inside_tree() else transform
+		var authored_y:=Vector2(Vector3(target.ankles[0]).y,Vector3(target.ankles[1]).y)
 		PushupSupport.plant_transition(target,frame,stature_scale)
-	draw_body(target["hip"],target["shoulder"],target["head"],target["knees"],target["ankles"],target["hands"],muscles,ex,grip,contact,target["pitch"],target["twist"],target.get("gait",{}))
+		var active_floor_pose:bool=motion_mode==1 and last_visual_kind==1 and switch_source.is_empty() and absf(contact-last_mount)<.001
+		var placement:float=visual_pushup_placement(contact,anatomical_model.contraction_dt) if active_floor_pose else 0.
+		if not active_floor_pose:reset_pushup_arc()
+		if active_floor_pose and contact>.000001 and contact<.999999:
+			# Pure value context for the visual pose job: actual ground and
+			# pre-plant ankle height. No mount, scoring or physics state change.
+			presentation=presentation.duplicate()
+			presentation.pushup_floor_frame=frame
+			presentation.pushup_stature=stature_scale
+			presentation.pushup_authored_ankle_y=authored_y
+			presentation.pushup_earlier_placement=placement
+	else:reset_pushup_arc()
+	draw_body(target["hip"],target["shoulder"],target["head"],target["knees"],target["ankles"],target["hands"],muscles,ex,grip,contact,target["pitch"],target["twist"],presentation)
 
 func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, ex: int, grip: int, contact: float = 1.0, foot_pitch: Array = [0.0,0.0], twist: float = 0.0, gait: Dictionary = {}) -> void:
 	last_pose = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":foot_pitch,"twist":twist,"gait":gait}
@@ -339,81 +348,8 @@ func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ank
 					visual_ankles[side]=ankle+Vector3.UP*surface[side]*load
 		anatomical_model.apply_pose(hip,shoulder,head,knees,visual_ankles,hands,g,ex,grip,contact,foot_pitch,twist,presentation)
 		return
-	var up := (shoulder - hip).normalized()
-	var front := Vector3.RIGHT.cross(up).normalized() * -1.0
-	if ex == 6:
-		front = -front
-	var q := Basis(Vector3.LEFT if ex == 6 else Vector3.RIGHT, up, -front).get_rotation_quaternion()
-	var back := float(g[0])
-	var chest := float(g[1])
-	var delts := float(g[2])
-	var bi := float(g[3])
-	var tri := float(g[4])
-	var core := float(g[5])
-	var half := 0.145 + back * 0.083 + delts * 0.033
-	var depth := 0.123 + chest * 0.079 + back * 0.045
-	joint("ribcage", hip.lerp(shoulder, 0.70), Vector3(half * 1.9, 0.42, depth), q)
-	joint("waist", hip.lerp(shoulder, 0.23), Vector3(0.205 + core * 0.085, 0.33, 0.125 + core * 0.06), q)
-	joint("pelvis", hip, Vector3(0.29, 0.22, 0.19), q)
-	limb("neck", shoulder, head, 0.105 + delts * 0.025)
-	var head_up := (head - shoulder).normalized()
-	var head_front := Vector3.RIGHT.cross(head_up).normalized() * -1.0
-	if ex == 6:
-		head_front = -head_front
-	var hq := Basis(Vector3.LEFT if ex == 6 else Vector3.RIGHT, head_up, -head_front).get_rotation_quaternion()
-	joint("head", head, Vector3(0.155, 0.205, 0.18), hq)
-	joint("hair", head + head_up * 0.056 - head_front * 0.012, Vector3(0.163, 0.115, 0.184), hq)
-	joint("nose", head + head_front * 0.09 - head_up * 0.006, Vector3(0.034, 0.047, 0.041), hq)
-	for i in range(2):
-		var side := -1 if i == 0 else 1
-		var suffix := "_l" if i == 0 else "_r"
-		var x := Vector3.RIGHT * side
-		joint("eye" + suffix, head + x * 0.035 + head_front * 0.079 + head_up * 0.021, Vector3(0.025, 0.013, 0.012), hq)
-		joint("brow" + suffix, head + x * 0.035 + head_front * 0.078 + head_up * 0.039, Vector3(0.036, 0.009, 0.012), hq)
-		joint("ear" + suffix, head + x * 0.079, Vector3(0.035, 0.065, 0.044), hq)
-		var s := shoulder + x * half
-		var h: Vector3 = hands[i]
-		var pole := x * (0.8 if grip == 1 or ex == 6 else 0.30) - front * 0.85
-		if ex == 0 and grip == 2:
-			pole = -front * 0.95 - x * 0.13
-		if ex == 6:
-			pole = x - up * 0.15 - Vector3.UP
-		if ex == 0 or ex == 2:
-			pole = x * (1.0 if grip == 1 else 0.42) - front * 0.7 - Vector3.UP * 0.30
-			if grip == 2 and ex == 0:
-				pole = -front * 0.95 - x * 0.12
-		var e := elbow_for(s, h, pole)
-		parts["pec" + suffix].visible = chest > 0.045
-		parts["lat" + suffix].visible = back > 0.05
-		parts["bicep" + suffix].visible = bi > 0.08
-		parts["tricep" + suffix].visible = tri > 0.08
-		parts["oblique" + suffix].visible = core > 0.22
-		joint("pec" + suffix, shoulder - up * 0.13 + x * half * 0.48 + front * depth * 0.39, Vector3(half * 1.06, 0.125 + chest * 0.12, 0.035 + chest * 0.135), q)
-		joint("lat" + suffix, hip.lerp(shoulder, 0.53) + x * half * 0.70 - front * depth * 0.32, Vector3(0.07 + back * 0.19, 0.27, 0.045 + back * 0.105), q)
-		joint("delt" + suffix, s, Vector3(0.085 + delts * 0.15, 0.12 + delts * 0.11, 0.085 + delts * 0.13), q)
-		limb("upper" + suffix, s, e, 0.065 + (bi + tri) * 0.043)
-		limb("bicep" + suffix, s.lerp(e, 0.20) + front * 0.018, s.lerp(e, 0.83) + front * 0.018, 0.045 + bi * 0.145)
-		limb("tricep" + suffix, s.lerp(e, 0.13) - front * 0.023, s.lerp(e, 0.81) - front * 0.023, 0.043 + tri * 0.145)
-		limb("fore" + suffix, e, h, 0.061 + bi * 0.075)
-		var wrist_axis := (h - e).normalized()
-		var wrist_q := Quaternion(Vector3.UP, wrist_axis) if wrist_axis.length() > 0.001 else Quaternion.IDENTITY
-		if ex == 0 and grip == 2:
-			wrist_q = wrist_q * Quaternion(Vector3.UP, PI)
-		joint("hand" + suffix, h, Vector3(0.082, 0.10, 0.073), wrist_q)
-		joint("fingers" + suffix, h + wrist_q * Vector3(0, 0.035, -0.024), Vector3(0.075, 0.038, 0.046), wrist_q)
-		joint("thumb" + suffix, h + wrist_q * Vector3(-side * 0.032, 0.005, -0.026), Vector3(0.031, 0.059, 0.032), wrist_q)
-		joint("oblique" + suffix, hip.lerp(shoulder, 0.30) + x * 0.10 + front * 0.052, Vector3(0.10 + core * 0.035, 0.20, 0.075 + core * 0.025), q)
-		for j in range(3):
-			parts["abs" + str(j) + suffix].visible = core > 0.26 + j * 0.07
-			joint("abs" + str(j) + suffix, hip + up * (0.15 + j * 0.072) + x * 0.046 + front * (0.073 + core * 0.018), Vector3(0.065 + core * 0.055, 0.076, 0.035 + core * 0.055), q)
-		var k: Vector3 = knees[i]
-		var a: Vector3 = ankles[i]
-		limb("thigh" + suffix, hip + x * 0.105, k, 0.125 + core * 0.065)
-		limb("short" + suffix, hip + x * 0.105, hip.lerp(k, 0.68), 0.135 + core * 0.065)
-		limb("shin" + suffix, k, a, 0.105)
-		limb("calf" + suffix, k.lerp(a, 0.14) - front * 0.025, k.lerp(a, 0.70) - front * 0.025, 0.102 + core * 0.013)
-		joint("kneecap" + suffix, k + front * 0.018, Vector3(0.105, 0.12, 0.095))
-		joint("foot" + suffix, a + Vector3(0, -0.025, -0.055), Vector3(0.12, 0.11, 0.235))
+	# A missing controller is an initialization failure, not another avatar.
+	return
 
 func show_weights(ex: int, mass: float, hip: Vector3, hand: Vector3, failed: bool, clear_special:bool=true) -> void:
 	if clear_special and is_instance_valid(hand_equipment) and hand_equipment.visible:hand_equipment.clear()

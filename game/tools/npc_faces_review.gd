@@ -61,7 +61,9 @@ func _run()->void:
 		model.apply_skin_quality(3,true)
 		a.idle_clock=0.0
 		a.walk(0.0,0.0,p.growth)
-		var center:Vector3=a.to_global(model.head_accessories.transform*Vector3(0,1.677,-0.05))
+		var cz=model.cz_d7_visual
+		var h:int=cz.source_id("Head")
+		var center:Vector3=a.to_global((cz.targets[h]*cz.render_rest[h].affine_inverse())*Vector3(0,1.677,-.05))
 		camera.position=center+Vector3(0.20,0.035,-0.80)
 		camera.look_at(center)
 		for frame in range(3 if native_only else 2):
@@ -72,7 +74,7 @@ func _run()->void:
 			push_error("Portrait render failed")
 			quit(1)
 			return
-		metadata.append({"slot":i,"name":Origins.display_name(p,i),"beard":Faces.beard_name(i)})
+		metadata.append({"slot":i,"name":Origins.display_name(p,i),"saved_beard_preference":Faces.beard_name(i),"active_face":"shared licensed D7 face; native groom and complexion", "hair":int(p.hair),"tone":int(model.physique.tone)})
 	var file:=FileAccess.open(output.path_join("faces.json"),FileAccess.WRITE)
 	file.store_string(JSON.stringify(metadata))
 	file.close()
