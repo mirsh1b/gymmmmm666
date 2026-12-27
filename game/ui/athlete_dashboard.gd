@@ -18,6 +18,12 @@ var performance:=VBoxContainer.new()
 var table:=GridContainer.new()
 var grip:=Label.new()
 var activity:=Label.new()
+var current_set:=VBoxContainer.new()
+var dose_grid:=GridContainer.new()
+var dose_heading:Label
+var dose_legend:Label
+var dose_names:Array[Label]=[]
+var dose_values:Array[Label]=[]
 var muscle_names:Array[Label]=[]
 var muscle_values:Array[Label]=[]
 var bars:Array[ProgressBar]=[]
@@ -37,7 +43,7 @@ func setup(session:Node,parent:Control)->void:
 	back.text="Закрыть [Tab]";fonts[back]=15;top.add_child(back);back.pressed.connect(dismiss)
 	summary.add_theme_color_override("font_color",Club.WATER);fonts[summary]=15;summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;body.add_child(summary)
 	body.add_child(tabs)
-	for t in ["Мышцы","Сила и нагрузка"]:
+	for t in ["Мышцы","Сила и нагрузка","Текущий подход"]:
 		var button:=Button.new();button.text=t;button.size_flags_horizontal=Control.SIZE_EXPAND_FILL;fonts[button]=15;tabs.add_child(button);button.pressed.connect(show_page.bind(button.get_index()))
 	body.add_child(scroll);scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;scroll.follow_focus=true;scroll.add_child(pages);pages.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	pages.add_child(muscles);muscles.columns=2
@@ -53,10 +59,23 @@ func setup(session:Node,parent:Control)->void:
 		for k in 4:row.append(_label(table,"",15))
 		cells.append(row)
 	var legend:=_label(performance,"¹ Игровая нагрузка последнего завершённого подхода в этом сеансе.",13,Club.WATER);legend.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	# The current set is read-only and uses exactly the same regional dose as
+	# growth_step at finish_set. No speculative permanent growth or kg.
+	pages.add_child(current_set)
+	dose_heading=_label(current_set,"",15,Club.WATER);dose_heading.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var dose_caption:=_label(current_set,"Накопленная доза мышцам",15,Club.WATER);dose_caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	current_set.add_child(dose_grid);dose_grid.columns=2
+	for region in Shape.REGION_NAMES:
+		var dose_tile:=PanelContainer.new();dose_tile.add_theme_stylebox_override("panel",Club.plate(Color("223338"),Club.LINE,5));dose_tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL;dose_grid.add_child(dose_tile)
+		var dose_row:=HBoxContainer.new();dose_tile.add_child(dose_row)
+		var dose_key:=_label(dose_row,region,16);dose_key.size_flags_horizontal=Control.SIZE_EXPAND_FILL;dose_names.append(dose_key)
+		dose_values.append(_label(dose_row,"0",15,Club.TICKET))
+	dose_legend=_label(current_set,"Игровые единицы, не кг и не проценты. Доза за чистые повторы и зачтённые удержания. Постоянные показатели меняются в конце подхода.",13,Club.WATER);dose_legend.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	fonts[activity]=13;activity.add_theme_color_override("font_color",Club.WATER);body.add_child(activity)
 	resized.connect(fit);show_page(0)
 func show_page(index:int)->void:
-	muscles.visible=index==0;performance.visible=index==1;scroll.scroll_vertical=0
+	muscles.visible=index==0;performance.visible=index==1;current_set.visible=index==2;scroll.scroll_vertical=0
+	if index==2:refresh_current_set()
 	for i in tabs.get_child_count():tabs.get_child(i).theme_type_variation=&"DvorPrimary" if i==index else &""
 func fit()->void:
 	if not is_inside_tree() or not visible:return
@@ -65,6 +84,7 @@ func fit()->void:
 	panel.add_theme_stylebox_override("panel",Club.plate(Club.BOARD,Club.LINE,roundi(10./px),true))
 	for item in fonts:item.add_theme_font_size_override("font_size",roundi(float(fonts[item])*pref/px))
 	body.add_theme_constant_override("separation",roundi(5./px));muscles.add_theme_constant_override("h_separation",roundi(8./px));muscles.add_theme_constant_override("v_separation",roundi(5./px));table.add_theme_constant_override("h_separation",roundi(8./px));table.add_theme_constant_override("v_separation",roundi(4./px))
+	dose_grid.add_theme_constant_override("h_separation",roundi(8./px));dose_grid.add_theme_constant_override("v_separation",roundi(5./px));current_set.add_theme_constant_override("separation",roundi(5./px))
 	for b in bars:b.custom_minimum_size.y=5./px
 func refresh()->void:
 	var c:=Composition.describe(game.height_cm,game.growth,game.physique);var regions:Array=c.regions
@@ -76,6 +96,23 @@ func refresh()->void:
 	for i in cells.size():
 		cells[i][1].text="%.1f"%game.strength[i];cells[i][2].text="%.1f"%game.endurance[i];cells[i][3].text="%.0f%%"%game.fatigue[i];cells[i][4].text="%.2f"%game.last_load[i]
 	activity.text="Подход продолжается  ·  Tab / Esc: назад" if game.active else "Tab / Esc: назад"
+	if current_set.visible:refresh_current_set()
+func dose_text(amount:float)->String:
+	if amount<=0.:return "0"
+	if amount<.001:return "<0,001"
+	return ("%.3f"%amount).replace(".",",")
+func refresh_current_set()->void:
+	var earned:Array=[0.,0.,0.,0.,0.,0.,0.,0.]
+	if game.active:
+		# Keep cumulative regional stimulus, not the uncredited pending dose.
+		earned=Shape.region_doses(game.earned_growth,game.earned_visual_grip,game.exercise,game.grip)
+		if game.exercise==9 or game.exercise in Balance.STATICS:
+			dose_heading.text="%s  ·  Текущее зачтённое удержание: %.1f с"%[game.NAMES[game.exercise],game.credited_hold]
+		else:dose_heading.text="%s  ·  Чистых повторов: %d"%[game.NAMES[game.exercise],game.reps]
+	else:dose_heading.text="Нет активного подхода"
+	for i in dose_values.size():
+		dose_values[i].text=dose_text(float(earned[i]))
+		dose_values[i].accessibility_name=Shape.REGION_NAMES[i]+": "+dose_values[i].text+" игровых единиц"
 func reveal()->void:
 	if visible or not game.session_ready or game.returning_to_menu:return
 	var owner:=get_viewport().gui_get_focus_owner();previous_focus=weakref(owner) if owner else null

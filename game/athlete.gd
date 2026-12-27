@@ -620,6 +620,9 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 # and a bar carried by the shoulder line. Phase is shared with remote actors.
 const SQUAT_BAR_CONTACT: float=0.88
 
+# Visual-only ring withdrawal history; never an exercise/state gate.
+var ring_pull_grip_ready:=false
+
 func set_scott_stack(values:Array)->void:
 	if pending_scott_stack==values:return
 	pending_scott_stack=values.duplicate()
@@ -629,6 +632,9 @@ func pose_special(ex:int,phase:float,sway:float,form:float,mass:float,g:Array,mo
 	var contact:=clampf(mount,0.0,1.0)
 	var p:=clampf(phase,0.0,1.0)
 	var changed:=ex!=motion_mode
+	if changed or ex!=28:ring_pull_grip_ready=false
+	var withdrawing_ring:bool=ex==28 and not changed and ring_pull_grip_ready and contact<last_mount-.000001
+	if contact<=.000001:ring_pull_grip_ready=false
 	if changed:
 		mount_source=last_pose.duplicate(true) if not last_pose.is_empty() else standing_targets()
 		if last_mount>=0.999 and motion_mode>=0 and contact>=0.999 and dt>0.0:
@@ -654,11 +660,20 @@ func pose_special(ex:int,phase:float,sway:float,form:float,mass:float,g:Array,mo
 		if ex==24:target=bench_mount_targets(mount_source,target,contact,bench_entry_style,PI)
 		else:target=blend_targets(mount_source,target,smoothstep(0.0,1.0,contact))
 		target.gait=gait
+		if withdrawing_ring:
+			# Once the grip has released, withdraw hands around the shoulders,
+			# not through their own joint centers. A short physical-space arc
+			# gives the bent elbow a continuous, reachable direction.
+			var reach_arc:=smoothstep(.08,.44,contact)*(1.-smoothstep(.58,.92,contact))
+			for i in 2:
+				var side:=float(-1 if i==0 else 1)
+				target.hands[i]+=Vector3(side*.07,0.,-.14)*(reach_arc/stature_scale)
 	elif not switch_source.is_empty():
 		switch_time+=clampf(dt,0,0.1);var f:=smoothstep(0,1,switch_time/0.32)
 		var gait:Dictionary=target.gait;target=blend_targets(switch_source,target,f);target.gait=gait
 		live=f
 		if f>=1.0:switch_source.clear()
+	if ex==28 and live>=.999:ring_pull_grip_ready=true
 	draw_targets(_visual_release.hinted(target),g,alias,0,live)
 	# Pendant belongs only to weighted rings; free dumbbells or the preacher
 	# bar must never acquire a second phantom belt, bar or prop.
