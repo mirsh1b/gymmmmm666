@@ -28,7 +28,7 @@ static func build(p)->void:
 		p.box(d+Vector3(0,1.33,-.025),Vector3(2.74,2.48,.14),Color("#394640"),0,2)
 		for hand in [-1,1]:
 			var h:float=float(hand)
-			p.box(d+Vector3(.663*h,1.32,-.115),Vector3(1.295,2.30,.084),COLORS[i],0,2)
+			p.shape("doorsteel",d+Vector3(.663*h,1.32,-.115),Vector3(1.295,2.30,.084),COLORS[i],0,2)
 			for y in [.47,1.94]:
 				p.box(d+Vector3(1.174*h,y,-.177),Vector3(.29,.07,.07),Color("#3e4740"),0,2)
 		p.box(d+Vector3(.108,1.13,-.183),Vector3(.055,.20,.060),Color("#b7ad94"),0,2)

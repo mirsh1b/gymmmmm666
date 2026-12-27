@@ -126,13 +126,52 @@ static func light_fixture(p,pos:Vector3,span:float) -> void:
 
 static func room_light(p,pos:Vector3,radius:float) -> void:
 	var lamp:=OmniLight3D.new()
-	lamp.light_color=Color("#ffeaca")
-	lamp.light_energy=2.35 if radius>10.0 else 1.65
-	lamp.omni_attenuation=0.78 if radius>10.0 else 0.90
+	# The hall's two existing ceiling-light banks are a useful but very yellow
+	# fill under the roof. Preserve their authored positions and do not touch global
+	# exposure, sun, exterior lights, the shop luminaires or shadow budgets.
+	var lifting_hall:=radius>10.
+	lamp.light_color=Color("#fff1e0") if lifting_hall else Color("#ffeaca")
+	lamp.light_energy=4.15 if lifting_hall else 1.65
+	lamp.omni_attenuation=.78 if lifting_hall else .90
 	lamp.omni_range=radius
 	lamp.shadow_enabled=false
 	lamp.position=pos
 	p.add_child(lamp)
+	if lifting_hall:p.hall_daylight_lamps.append(lamp)
+
+# Six actual clerestories on the north masonry wall. Keep the two original
+# collision/camera boxes across the glazed area: a pane is not a movement exit.
+# Visual occluders are authored from these *separate* brick boxes (never a
+# full invisible plate across the clear sight line).
+static func north_hall_wall(p,x:float,w:float,h:float,openings:Array) -> void:
+	var z:=-20.0
+	var d:=.34
+	var low:=3.10
+	var high:=4.09 # The existing structural steel lintel starts at 4.11 m.
+	var left:=x-w*.5
+	var right:=x+w*.5
+	p.obstacle(Vector3(x,0,z),Vector2(w,d))
+	p.camera_solid(Vector3(x,h*.5,z),Vector3(w,h,d))
+	p.shape("brick",Vector3(x,low*.5,z),Vector3(w,low,d),BRICK)
+	p.shape("brick",Vector3(x,(high+h)*.5,z),Vector3(w,h-high,d),BRICK)
+	var cursor:=left
+	for aperture in openings:
+		var cx:float=aperture.x
+		var span:float=aperture.y
+		var a:=cx-span*.5
+		var b:=cx+span*.5
+		if a>cursor:p.shape("brick",Vector3((a+cursor)*.5,(low+high)*.5,z),Vector3(a-cursor,high-low,d),BRICK)
+		var jamb:=.045
+		var rail:=.043
+		# A recessed, 28 mm clear pane in an integral perimeter frame. Existing
+		# transparent material never writes opaque shadows. No extra light.
+		p.shape("campus_glass",Vector3(cx,(low+high)*.5,z+.005),Vector3(span-jamb*2.,high-low-rail*2.,.028),GLASS)
+		for edge in [a+jamb*.5,b-jamb*.5]:
+			p.box(Vector3(edge,(low+high)*.5,z+.009),Vector3(jamb,high-low,.088),STEEL)
+		for level in [low+rail*.5,high-rail*.5]:
+			p.box(Vector3(cx,level,z+.009),Vector3(span-jamb*2.,rail,.088),STEEL)
+		cursor=b
+	if right>cursor:p.shape("brick",Vector3((right+cursor)*.5,(low+high)*.5,z),Vector3(right-cursor,high-low,d),BRICK)
 
 static func hall(p) -> void:
 	var h:=5.4
@@ -140,7 +179,8 @@ static func hall(p) -> void:
 	wall(p,13,-12.5,0.30,15,h,"brick",BRICK)
 	for span in [[-5.3,7.4],[7.3,11.4]]:
 		glazing(p,float(span[0]),-5,float(span[1]),4.1,0)
-		wall(p,float(span[0]),-20,float(span[1]),0.34,h,"brick",BRICK)
+		var openings: Array=[Vector2(-7.3,2.1),Vector2(-4.4,2.1)] if float(span[0])<0. else [Vector2(3.8,2.1),Vector2(6.7,2.1),Vector2(9.6,2.1),Vector2(11.9,1.65)]
+		north_hall_wall(p,float(span[0]),float(span[1]),h,openings)
 	for z in [-20.0,-5.0]:
 		p.box(Vector3(2,4.76,z),Vector3(22.3,1.30,0.32),STEEL)
 		p.camera_solid(Vector3(2,4.76,z),Vector3(22.3,1.30,0.32))
@@ -151,9 +191,6 @@ static func hall(p) -> void:
 	for x in [-4.0,8.0]:
 		room_light(p,Vector3(float(x),4,-12.5),12)
 	roof(p,2,-12.5,22.7,15.7,h+0.14)
-	# High north light windows read clearly without obstructing the rear escape.
-	for x in [-7.3,-4.4,3.8,6.7,9.6,12.0]:
-		p.shape("glass",Vector3(float(x),3.7,-19.80),Vector3(2.1,1.35,0.08),GLASS)
 	plaque(p,"ЗАЛ  /  01",Vector3(0,4.15,-4.78),0,Color("#27574f"),3.65)
 
 static func planted_border(p,c:Vector3,length:float) -> void:

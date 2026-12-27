@@ -173,7 +173,7 @@ func _ready() -> void:
 	weather = VisualWeather.new()
 	add_child(weather)
 	weather.setup(e, sun, ground, court)
-	second_court.material_override=material(Color("#414a47"),0.0,0.89) # Roof keeps rubber dry.
+	second_court.material_override=preload("res://environment/hall_rubber.tres") # Sheltered, opaque, never rain-coated.
 	for i in range(park.paths.size()):
 		weather.register_surface(park.paths[i],Color("#a3947c"),1.0,2)
 	for point in park.lamp_positions+local_lamp_points:

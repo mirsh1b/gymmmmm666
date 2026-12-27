@@ -16,7 +16,7 @@ func _initialize()->void:
 		var s:Vector3=part[2];var p:Vector3=part[1]
 		if part[0] in ["ground","asphalt"]:ground.append(AABB(p-s*.5,s))
 		if part[0]=="brick":front=AABB(p-s*.5,s)
-		if part[0]=="box" and is_equal_approx(s.y,2.30):doors+=1
+		if part[0]=="doorsteel" and is_equal_approx(s.y,2.30):doors+=1
 		if part[0]=="cylinder":trunks+=1
 	var fails:=0
 	var ok:bool=doors==12 and trunks==7 and front.position.z>50. and ground.size()==3

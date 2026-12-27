@@ -15,6 +15,8 @@
 | Дневник: как считаются рекорды, история и рейтинг | `journal/record_data.gd` | `tools/journal_test.gd` |
 | Дневник: адаптивное окно, таблицы и график | `journal/record_layout.gd` | `tools/journal_test.gd`, `tools/desktop_navigation_test.gd` |
 | Статические фасады, пешеходный переход и отдельный въезд в гаражный двор | `world/residential_facade.gd`, `world/street_court.gd`, `campus_dressing.gd` | `tools/residential_facade_test.gd`, `tools/street_court_sightline_test.gd`, `tools/static_street_review.gd` (виды Vulkan без персонажей) |
+| Сухой плиточный пол 22×15 м внутри зала | `environment/hall_rubber.tres`, `environment/hall_rubber.gdshaderinc` (метры, сцепление слоёв), `assets/hall/rubber_micro.png` | `tools/hall_rubber_test.gd`; оригинальный тайл воспроизводится `tools/asset_sources/hall_rubber_grain.py` |
+| Штампованные створки гаражей (только отделка) | `environment/pressed_door_leaf.gd`, `environment/door_enamel.gdshader` | `tools/street_court_sightline_test.gd`, `tools/garage_leaf_test.gd` |
 | Геометрия двора и оборудование | `yard.gd`, `workout_park.gd` | `tools/park_test.gd`, `tools/campus_scenery_test.gd` |
 | Живой двор: ветер, кроны, ласточки, городской звук и скрип под нагрузкой | `environment/courtyard_wildlife.gd`, `environment/district_foley.gd`, `environment/wind_field.gdshaderinc` | `tools/living_environment_test.gd`, `tools/visual_audio_test.gd` |
 | Время суток, освещение, качество | `visual_weather.gd` | `tools/weather_test.gd`, `tools/graphics_test.gd` |
@@ -62,3 +64,7 @@
 - **Оформление до главного меню**: ранний знак в `project.godot`, первый контрол в `main.tscn`, чистая отрисовка `ui/entrance/club_door.gd`; `startup.gd` только подключает её к уже существующему Windows updater. Проверка целостности осталась в `tools/desktop_update_test.gd`.
 
 Показатели атлета (Tab и кнопка «Инструменты») → `ui/athlete_dashboard.gd` → `tools/tab_dashboard_accept.gd`. Выбор тренировочного веса у снаряда → `ui/station_workbench.gd` → `tools/station_workbench_accept.gd`. Совместный возврат фокуса и доступность рюкзака → `tools/ui_combined_focus_test.gd`, `tools/inventory_content_witness.gd`.
+
+Северные верхние окна зала: `district_map.gd:north_hall_wall` сохраняет старые препятствия для камеры/движения независимо от раздельной геометрии реальных простенков и прозрачных стёкол. Проверка: `tools/hall_clerestory_test.gd`.
+
+Дневная подсветка силового зала: две существующие группы в `district_map.gd:room_light`, плавное возвращение к исходной ночной мощности в `workout_park.gd:set_night`; контроль `tools/hall_day_fill_test.gd`.

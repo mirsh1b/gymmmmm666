@@ -26,6 +26,7 @@ var path_half: Array[Vector2]=[]
 var road_bounds: Array[Rect2] = []
 var paving_bounds: Array[Rect2] = []
 var current_night: float = -1.0
+var hall_daylight_lamps:Array[OmniLight3D]=[]
 var batches: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var detail_nodes: Array[MultiMeshInstance3D] = []
@@ -449,5 +450,12 @@ func set_night(value: float) -> void:
 	if absf(current_night-next)<0.008:
 		return
 	current_night=next
+	# At night the regular fixture pool already supplies room lighting. Do
+	# not stack the daytime bench fill on top of it. Two original luminaires,
+	# no extra shadow maps, no scene-wide exposure or ambient changes.
+	var blend:=smoothstep(.15,.80,next)
+	for lamp in hall_daylight_lamps:
+		lamp.light_energy=lerpf(4.15,2.35,blend)
+		lamp.light_color=Color("#fff1e0").lerp(Color("#ffeaca"),blend)
 	for mat in scenery_materials:
 		mat.set_shader_parameter("night",next)

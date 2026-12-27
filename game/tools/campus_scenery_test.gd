@@ -2,6 +2,7 @@ extends SceneTree
 # Structural/preset regressions for the eye-level set dressing (native captures inspect appearance).
 const Yard=preload("res://yard.gd")
 const District=preload("res://district_map.gd")
+const Park=preload("res://workout_park.gd")
 const Layout=preload("res://station_layout.gd")
 var failures:int=0
 func _initialize()->void:call_deferred("run")
@@ -23,7 +24,17 @@ func run()->void:
 		elif name.begins_with("Park_facade_2"):
 			landmarks+=mm.instance_count
 		elif name.begins_with("Park_evergreen"):crowns+=mm.instance_count
-	insist(translucent==6 and landmarks==9 and crowns>0,"Six glazed frontages, nine non-playable near-city blocks, varied outer treeline")
+	# Separate pre-batch positions retain the original six facade panes even
+	# under the headless driver, which does not preserve instance readback.
+	var owners:=Park.new();District.hall(owners);District.shop(owners,-1,"grocery");District.shop(owners,1,"sports")
+	var original_fronts:=0;var high_rear:=0
+	for part in owners.batches.get("campus_glass:0",[]):
+		var pos:Vector3=part[0].origin
+		if pos.z<-19.9 and pos.y>3.:high_rear+=1
+		elif is_equal_approx(pos.z,-5.) or (absf(pos.x)>8. and pos.z>15.):original_fronts+=1
+	owners.free()
+	insist(original_fronts==6 and high_rear==6 and translucent==original_fronts+high_rear,"Original six storefront/hall facade panes plus six real north clerestories")
+	insist(landmarks==9 and crowns>0,"Nine non-playable near-city blocks and varied outer treeline")
 	# Dedicated camera-solid boxes retain exact positions even on Godot's dummy
 	# headless renderer (its MultiMesh instance transform getter discards data).
 	var city_bounds:=0

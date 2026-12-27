@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
-// Only the six large public-building storefront/hall panes use transparency.
+// Public storefront/hall facades and the six rear clerestories use transparency.
 // Distant residential windows keep the cheaper opaque district material.
 uniform float detail = 1.0;
 uniform float weather = 0.0;
