@@ -1,0 +1,90 @@
+name: Premium three-discipline tournament original Windows A-B
+on:
+  push:
+    branches: [review/dvor-premium-series-dec27]
+    paths:
+      - '.github/workflows/premium-series-native-ab.yml'
+      - 'reviews/premium-series-dec27/**'
+permissions:
+  contents: read
+jobs:
+  original-series-raster:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ee33ca717cf389741d260883c228c4c31f9f9806
+          persist-credentials: false
+      - name: Complete actual three-round career then capture real Windows UI
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path
+          $proof=(Resolve-Path evidence/reviews/premium-series-dec27).Path
+          $out="$env:RUNNER_TEMP/premium-series-frames"
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-premium-series-native-qa/data"
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-premium-series-native-qa/local"
+          New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          if((git -C $app rev-parse HEAD) -ne 'ee33ca717cf389741d260883c228c4c31f9f9806'){throw 'Full runtime base mismatch'}
+          if((Get-FileHash "$proof/presentation.patch").Hash -ne '4A9760B1A04D270790AF3EADA2C3505A2B0C2317BF2AF9347C6B8AF983A75191'){throw 'Exact cosmetic patch mismatch'}
+          if((Get-FileHash "$app/game/tools/series_career_test.gd").Hash -ne '7C4592791A9D94AAB5EF74D4A19790DC96A3F87A374C056163877C63AEB73BC6'){throw 'Exact final career witness mismatch'}
+          if((Get-FileHash "$proof/career-seed.gd").Hash -ne '35ACEDE1B342B51AFBDA441A65EF85C2C075AE470C652F262EDE62F77C26B0F5'){throw 'Actual career seed witness mismatch'}
+          if((Get-FileHash "$proof/series-view.gd").Hash -ne 'CD1391FCC4A2D389D6519F29B7FF2FC247F0DFCC118FC6D68330D330B4338E01'){throw 'Exact original capture witness mismatch'}
+          $panel='D64E672518D85373B03FF97C19CEE035A58B542046582E8CDC818162B759FCD1'
+          if($env:SIDE -eq 'before'){
+            git -C $app apply --check -R "$proof/presentation.patch"; if($LASTEXITCODE){throw 'Reverse cosmetic check failed'}
+            git -C $app apply -R "$proof/presentation.patch"; if($LASTEXITCODE){throw 'Reverse cosmetic patch failed'}
+            $delta=@(git -C $app diff --name-only)
+            if($delta.Count -ne 1 -or $delta[0] -ne 'game/competition_panel.gd'){throw 'Unexpected runtime delta'}
+            $panel='20508E981DF42CB3E870803B868CD26AB7ED1FD09FC95DCDC9C04DEBE76166D4'
+          }
+          if((Get-FileHash "$app/game/competition_panel.gd").Hash -ne $panel){throw 'Wrong board bytes'}
+          $env:SERIES_OUT=$out;$env:SERIES_SIDE=$env:SIDE
+          $z="$env:RUNNER_TEMP/godot.zip";$bin="$env:RUNNER_TEMP/godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if($LASTEXITCODE -or (Get-FileHash $z).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine mismatch'}
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'No console engine'}
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exec --headless --path "$app/game" --check-only --script "$proof/series-view.gd" *> "$out/parse.log"
+          if($LASTEXITCODE -or (Select-String -Path "$out/parse.log" -Pattern 'SCRIPT ERROR:|^ERROR:')){Get-Content "$out/parse.log";throw 'Capture parse failure'}
+          & $exec --headless --path "$app/game" --fixed-fps 60 --script "$proof/career-seed.gd" *> "$out/actual-career.log"
+          $careerExit=$LASTEXITCODE; Get-Content "$out/actual-career.log" -Tail 16
+          if($careerExit -or (Select-String -Path "$out/actual-career.log" -Pattern 'SCRIPT ERROR:|^ERROR:|^FAIL ')){throw 'Actual full career failed; no synthetic result substitute'}
+          if(!(Select-String -Path "$out/actual-career.log" -Pattern 'SERIES CAREER 46 checks, 0 failures')){throw 'Incomplete actual career checks'}
+          & $exec --path "$app/game" --resolution 1024x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/series-view.gd" *> "$out/native.log"
+          $nativeExit=$LASTEXITCODE; Get-Content "$out/native.log" -Tail 30; Write-Host "Godot native exit $nativeExit"
+          if($nativeExit -or (Select-String -Path "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Native proof failed'}
+          $j=Get-Content -Raw -Encoding utf8 "$out/$env:SIDE-receipt.json" | ConvertFrom-Json
+          if($j.bad -ne 0 -or $j.images.Count -ne 3 -or !$j.last.completed -or $j.last.rounds.Count -ne 3 -or $j.scores.Count -ne 3 -or $j.full_cards -ne 3){throw 'Incomplete real original raster matrix'}
+          $sizes=@($j.images | ForEach-Object {"$($_.width)x$($_.height)"} | Sort-Object -Unique)
+          $pages=@($j.images | ForEach-Object {$_.page} | Sort-Object -Unique)
+          if($sizes.Count -ne 1 -or $pages.Count -ne 3){throw 'All actual tournament states must share same client size'}
+          foreach($im in $j.images){
+            if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.width -ne $im.window[0] -or $im.height -ne $im.window[1] -or (Get-FileHash "$out/$($im.file)").Hash -ne $im.sha256){throw 'Not exact native original'}
+            Write-Host "VERIFIED $($im.page) $($im.width)x$($im.height) $($im.sha256) $($im.source)"
+          }
+          Write-Host "Verified $($j.checks) checks and original native captures: $($sizes -join ', ')"
+          Write-Host "REAL SCORE RECEIPT $($j.scores | ConvertTo-Json -Compress) Prize $($j.last.paid) Cash $($j.cash) Cards $($j.full_cards) Icons $($j.icon_count)"
+      - name: Preserve original tournament PNGs and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: premium-series-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/premium-series-frames/
+          retention-days: 7
