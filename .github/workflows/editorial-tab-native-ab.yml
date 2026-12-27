@@ -1,0 +1,80 @@
+name: Editorial athlete dashboard original Windows A-B
+on:
+  push:
+    branches: [review/dvor-editorial-tab-dec27]
+    paths:
+      - '.github/workflows/editorial-tab-native-ab.yml'
+      - 'reviews/editorial-tab-dec27/**'
+permissions:
+  contents: read
+jobs:
+  original-dashboard-raster:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && github.sha || 'b1934e5f0a9217d8ff8c7c120eb930c9ca0e0b09' }}
+          persist-credentials: false
+      - name: Native Tab, real pull-up and four original dashboard captures
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path
+          $proof=(Resolve-Path evidence/reviews/editorial-tab-dec27).Path
+          $out="$env:RUNNER_TEMP/editorial-tab-frames"
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-editorial-tab-qa/data"
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-editorial-tab-qa/local"
+          New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          if((Get-FileHash "$proof/editorial-tab-native.gd").Hash -ne '37B8F3C6540A492C14A3FA4EFCD04D27E221FA566BA1EAF0720C8C6A6F67DC93'){throw 'Exact witness mismatch'}
+          $dashboard='B74F6860A67849EAC75A06F99C4E92BF0F433BFEF038740380DD47305A676809'
+          if($env:SIDE -eq 'before' -and (git -C $app rev-parse HEAD) -ne 'b1934e5f0a9217d8ff8c7c120eb930c9ca0e0b09'){throw 'Before base mismatch'}
+          if($env:SIDE -eq 'after'){
+            if((git -C $app rev-parse HEAD) -ne $env:GITHUB_SHA){throw 'After candidate mismatch'}
+            $dashboard='2CCCF7795EEA5F8607D0910CC29E684351DC948D2F299FAA47DBF2089DB11A96'
+            if((Get-FileHash "$app/game/assets/editorial/athlete_atlas.webp").Hash -ne '11A6F72F489973AF6364A3DCDE4351C87A4ADD908BDC84981FC1CD77EC9AF41E' -or
+              (Get-FileHash "$app/game/assets/editorial/region_icons.webp").Hash -ne '2D68B142205E9747868F0FD7AB9EC1E5B7149654F96C8F7B4E92D57577DA5109'){throw 'Original authored art/icon bytes do not match'}
+          }
+          if((Get-FileHash "$app/game/ui/athlete_dashboard.gd").Hash -ne $dashboard){throw 'Exact dashboard mismatch'}
+          $env:EDITORIAL_OUT=$out;$env:EDITORIAL_SIDE=$env:SIDE
+          $z="$env:RUNNER_TEMP/godot.zip";$bin="$env:RUNNER_TEMP/godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if($LASTEXITCODE -or (Get-FileHash $z).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine mismatch'}
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'No console engine'}
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exec --path "$app/game" --resolution 1024x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/editorial-tab-native.gd" *> "$out/native.log"
+          $nativeExit=$LASTEXITCODE; Get-Content "$out/native.log" -Tail 40; Write-Host "Godot native exit $nativeExit"
+          if($nativeExit -or (Select-String -Path "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Windows proof failed'}
+          $j=Get-Content -Raw -Encoding utf8 "$out/$env:SIDE-input.json" | ConvertFrom-Json
+          if($j.bad -ne 0 -or $j.images.Count -ne 4 -or $j.real_reps -ne 1){throw 'Incomplete original raster matrix'}
+          $sizes=@($j.images | ForEach-Object {"$($_.width)x$($_.height)"} | Sort-Object -Unique)
+          $pages=@($j.images | ForEach-Object {$_.page} | Sort-Object -Unique)
+          if($sizes.Count -ne 1 -or $pages.Count -ne 4){throw 'Four actual states must share one client size'}
+          foreach($im in $j.images){
+            if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.width -ne $im.window[0] -or $im.height -ne $im.window[1] -or (Get-FileHash "$out/$($im.file)").Hash -ne $im.sha256){throw 'Not exact native original'}
+            Write-Host "VERIFIED $($im.page) $($im.width)x$($im.height) $($im.sha256) $($im.source)"
+          }
+          Write-Host "Verified $($j.checks) checks and original native captures: $($sizes -join ', ')"
+          Write-Host ("REAL DOSE " + ($j.dose | ConvertTo-Json -Compress))
+      - name: Preserve original athlete dashboard PNGs and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editorial-tab-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/editorial-tab-frames/
+          retention-days: 7
