@@ -58,12 +58,7 @@ static func store(p,side:float)->void:
 			for dz in [-.43,.43]:
 				p.shape("wood",Vector3(edge-.04*side,.44,zz+dz),Vector3(.055,.75,.064),WOOD,0,1)
 			p.box(Vector3(edge-.07*side,.66,zz),Vector3(.045,.15,.39),CREAM,0,1)
-		p.box(Vector3(far,1.00,16.10),Vector3(.86,2.0,1.57),Color("#d0d5c7"))
-		p.shape("glass",Vector3(far-.446*side,1.1,16.10),Vector3(.045,1.48,1.31),Color("#809e93"))
-		for z in [15.8,16.4]:
-			p.box(Vector3(far-.49*side,1.08,z),Vector3(.07,.31,.05),ZINC,0,1)
-		for y in [.67,1.15,1.55]:
-			p.box(Vector3(far-.475*side,y,16.1),Vector3(.045,.03,1.29),CREAM,0,1)
+		preload("res://world/grocer_display.gd").fridge(p,far,16.10)
 	else:
 		var wall:=Vector3(mid,0,15.19)
 		p.shape("wood",wall+Vector3(0,1.53,0),Vector3(4.09,1.85,.13),Color("#ad9473"))
