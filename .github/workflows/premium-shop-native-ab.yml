@@ -1,0 +1,82 @@
+name: Premium shop original Windows A-B
+on:
+  push:
+    branches: [review/dvor-premium-shop-dec27]
+    paths:
+      - '.github/workflows/premium-shop-native-ab.yml'
+      - 'reviews/premium-shop-dec27/**'
+permissions:
+  contents: read
+jobs:
+  original-shop-raster:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: e02a59a4810b1d37f6bf416159e3154a21e9b9c5
+          persist-credentials: false
+      - name: Render matched real stores and retain unchanged PNGs
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path
+          $proof=(Resolve-Path evidence/reviews/premium-shop-dec27).Path
+          $out="$env:RUNNER_TEMP/premium-shop-frames"
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-premium-shop-qa/data"
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-premium-shop-qa/local"
+          New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          if((git -C $app rev-parse HEAD) -ne 'e02a59a4810b1d37f6bf416159e3154a21e9b9c5'){throw 'Base mismatch'}
+          if((Get-FileHash "$proof/shop-premium.patch").Hash -ne '25F35E2AC9230CE4980B3F98EE47D02D534AE42D1DCDD79C4CE96113661CC478'){throw 'Exact patch mismatch'}
+          if((Get-FileHash "$proof/shop-witness.gd").Hash -ne 'E719A7DF1103E0108D9F7C2ADCEDDC6E0FDC9FDF245DDCF9CF9FEFE6F42D1BD6'){throw 'Exact witness mismatch'}
+          $store='C6ECB1DA72EE438D5B9B1360C041276CFB3175F38F0FEA02AEC16725EAD5EB0E'
+          $icons='B5537D191ACEA61B89507EB05F0407C50A1770000B9176AD6CEAADB83E99DE05'
+          if($env:SIDE -eq 'after'){
+            git -C $app apply --check "$proof/shop-premium.patch"; if($LASTEXITCODE){throw 'Patch check failed'}
+            git -C $app apply "$proof/shop-premium.patch"; if($LASTEXITCODE){throw 'Patch failed'}
+            $delta=@(git -C $app diff --name-only)
+            if($delta.Count -ne 2 -or 'game/campus_shop.gd' -notin $delta -or 'game/ui/entrance/premium_ui.gd' -notin $delta){throw 'Unexpected production delta'}
+            $store='EFACEC84DF108F18AAAEE4F5B6C7F9BDC1DDCA1C2104F560D95BA1A985DFEE0E'
+            $icons='6D5651F3DADCECE55AA1712D649031068545924CF22450219C86FF995D770A21'
+          }
+          if((Get-FileHash "$app/game/campus_shop.gd").Hash -ne $store -or (Get-FileHash "$app/game/ui/entrance/premium_ui.gd").Hash -ne $icons){throw 'Wrong storefront or icon bytes'}
+          $env:PREMIUM_SHOP_OUT=$out;$env:PREMIUM_SHOP_SIDE=$env:SIDE;$env:PREMIUM_SHOP_NATIVE='1'
+          $z="$env:RUNNER_TEMP/godot.zip";$bin="$env:RUNNER_TEMP/godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if($LASTEXITCODE -or (Get-FileHash $z).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine mismatch'}
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'No console engine'}
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exec --path "$app/game" --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/shop-witness.gd" *> "$out/native.log"
+          $nativeExit=$LASTEXITCODE; Get-Content "$out/native.log" -Tail 30; Write-Host "Godot native exit $nativeExit"
+          if($nativeExit -or (Select-String -Path "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Native proof failed'}
+          $j=Get-Content -Raw -Encoding utf8 "$out/$env:SIDE-receipt.json" | ConvertFrom-Json
+          if(!$j.native -or $j.bad -ne 0 -or $j.images.Count -ne 4 -or $j.states.Count -ne 4){throw 'Incomplete original raster matrix'}
+          $sizes=@($j.images | ForEach-Object {"$($_.width)x$($_.height)"} | Sort-Object -Unique)
+          if($sizes.Count -ne 2){throw 'Two distinct matched window sizes required'}
+          foreach($im in $j.images){
+            if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.width -ne $im.window[0] -or $im.height -ne $im.window[1] -or (Get-FileHash "$out/$($im.file)").Hash -ne $im.sha256){throw 'Not an exact native original'}
+            Write-Host "VERIFIED $($im.zone) $($im.width)x$($im.height) $($im.sha256) $($im.source)"
+          }
+          Write-Host "Verified $($j.checks) checks and original native captures: $($sizes -join ', ')"
+      - name: Preserve original shop PNGs and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: premium-shop-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/premium-shop-frames/
+          retention-days: 7
