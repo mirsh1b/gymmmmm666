@@ -264,18 +264,18 @@ static func shop(p,side:float,id:String) -> void:
 	# Corner blade signs face arriving visitors rather than vanishing edge-on.
 	plaque(p,"ЕДА" if id=="grocery" else "СПОРТ",Vector3(front-side*0.70,2.55,cz+4.02),0,tint,1.45)
 	var cx:=front+4.9*side
-	p.shape("wood",Vector3(cx,0.47,cz),Vector3(0.78,0.94,3.1),Color("#aa896c"))
+	p.shape("retail_oak" if id=="sports" else "wood",Vector3(cx,0.47,cz),Vector3(0.78,0.94,3.1),Color("#aa896c"))
 	p.box(Vector3(cx,0.99,cz),Vector3(0.94,0.10,3.26),Color("#474e4b"))
 	p.obstacle(Vector3(cx,0,cz),Vector2(0.94,3.26))
 	var shelf_x:=front+6.55*side
-	for y in [0.42,1.00,1.58]:
-		p.shape("wood",Vector3(shelf_x,float(y),cz),Vector3(0.57,0.08,5.65),Color("#9a7958"))
-		for i in range(8):
-			var item:=Vector3(shelf_x,float(y)+0.20,cz-2.25+i*0.61)
-			if id=="grocery":
+	if id=="sports":
+		preload("res://world/sports_shelf.gd").build(p,shelf_x,cz,side)
+	else:
+		for y in [0.42,1.00,1.58]:
+			p.shape("wood",Vector3(shelf_x,float(y),cz),Vector3(0.57,0.08,5.65),Color("#9a7958"))
+			for i in range(8):
+				var item:=Vector3(shelf_x,float(y)+0.20,cz-2.25+i*0.61)
 				p.column(item,Vector3(0.20,0.30,0.20),[Color("#d0a460"),Color("#98ae7c"),Color("#b77863")][i%3])
-			else:
-				p.box(item,Vector3(0.28,0.26,0.34),[Color("#85a5ac"),Color("#cba977")][i%2])
 	for z in [cz-1.70,cz+1.70]:
 		light_fixture(p,Vector3(mid,3.16,float(z)),1.9)
 	room_light(p,Vector3(mid,2.8,cz),6.5)
