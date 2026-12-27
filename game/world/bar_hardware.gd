@@ -12,8 +12,11 @@ static func mat(kind:int)->StandardMaterial3D:
 		mats[kind]=m
 	return mats[kind]
 static func tri(s:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,tint:Color,normal:Vector3=Vector3.ZERO)->void:
-	var n:=normal if normal.length_squared()>.1 else (c-a).cross(b-a).normalized()
-	if n.length_squared()<.2:return
+	var cw:Vector3=(c-a).cross(b-a)
+	if cw.length_squared()<1e-20:return
+	var n:=normal if normal.length_squared()>.1 else cw.normalized()
+	if cw.dot(n)<0.:
+		var previous:=b;b=c;c=previous
 	for p in [a,b,c]:s.set_color(tint);s.set_normal(n);s.add_vertex(p)
 static func ring(s:SurfaceTool,profile:Array,colors:Array,segments:int,lo:=0.,hi:=TAU)->void:
 	# Positive radial normal for the exterior path of increasing axial latitude.
@@ -22,7 +25,10 @@ static func ring(s:SurfaceTool,profile:Array,colors:Array,segments:int,lo:=0.,hi
 		var n2:=Vector2(b.y-a.y,a.x-b.x).normalized();var tint:Color=colors[mini(k,colors.size()-1)]
 		for j in segments:
 			var u:=lerpf(lo,hi,float(j)/segments);var v:=lerpf(lo,hi,float(j+1)/segments)
-			for pair in [[a,u],[a,v],[b,u],[a,v],[b,v],[b,u]]:
+			var corners:Array=[[a,u],[a,v],[b,u],[a,v],[b,v],[b,u]]
+			if a.x<.0000001:corners=[[a,v],[b,v],[b,u]]
+			elif b.x<.0000001:corners=[[a,u],[a,v],[b,u]]
+			for pair in corners:
 				var rr:Vector2=pair[0];var ang:float=pair[1];s.set_color(tint);s.set_normal(Vector3(n2.x*cos(ang),n2.y,n2.x*sin(ang)));s.add_vertex(Vector3(rr.x*cos(ang),rr.y,rr.x*sin(ang)))
 static func mesh(s:SurfaceTool,k:int)->ArrayMesh:
 	s.index();var m:=s.commit();m.surface_set_material(0,mat(k));return m

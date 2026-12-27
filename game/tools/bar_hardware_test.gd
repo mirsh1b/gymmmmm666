@@ -30,6 +30,14 @@ func highest(node:MeshInstance3D,origin:Vector3)->float:
 func _initialize()->void:call_deferred("run")
 func run()->void:
 	var yard:=Y.new();root.add_child(yard);await process_frame
+	for item in [["rod",preload("res://world/bar_hardware.gd").rod_mesh(.016)],["lock",preload("res://world/bar_hardware.gd").collar_mesh()],["cradle",preload("res://world/bar_hardware.gd").cradle_mesh()]]:
+		var m:ArrayMesh=item[1];var a:=m.surface_get_arrays(0);var vv:PackedVector3Array=a[Mesh.ARRAY_VERTEX];var nn:PackedVector3Array=a[Mesh.ARRAY_NORMAL];var ii:PackedInt32Array=a[Mesh.ARRAY_INDEX];var ok:=0;var reversed:=0;var degen:=0
+		for i in range(0,ii.size(),3):
+			var x:=ii[i];var y:=ii[i+1];var z:=ii[i+2];var cw:Vector3=(vv[z]-vv[x]).cross(vv[y]-vv[x])
+			if cw.length_squared()<1e-20:degen+=1;continue
+			if cw.dot(nn[x]+nn[y]+nn[z])<0:reversed+=1
+			else:ok+=1
+		ck(ok>0 and reversed==0 and degen==0, "One-sided visible triangles agree with actual outward/shading normals: "+str(item[0]))
 	var rack:Node3D=yard.rack_bars[0];var actual:MeshInstance3D=rack.get_child(0)
 	var empty:=0;var loaded:=0;var tested_ends:=0;var smallest:=2.
 	var metal_supports:Array=[]
