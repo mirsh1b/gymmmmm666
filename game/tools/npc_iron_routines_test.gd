@@ -29,7 +29,27 @@ func check_rack(g:Game,kg:float,carried:int)->void:
 		right_pairs=right_pairs and pair.size()==2 and visible==(2-carried if mass==kg else 2)
 	ck(right_pairs and visible_total==36-carried,"Only matching hand castings leave the 36-bell rack; visible="+str(visible_total))
 func _initialize()->void:call_deferred("run")
+# Never construct the resident roster under a personal profile.
+# Accept only a dedicated test root or project_audit.py's private custom profile.
+func isolated_profile()->bool:
+	var env_name:="APPDATA" if OS.get_name()=="Windows" else "XDG_DATA_HOME"
+	var env_root:=OS.get_environment(env_name)
+	if env_root.is_empty():return false
+	var root_dir:=env_root.replace("\\","/").simplify_path().trim_suffix("/")
+	var folder:=OS.get_user_data_dir().replace("\\","/").simplify_path().trim_suffix("/")
+	if not root_dir.is_absolute_path() or not folder.begins_with(root_dir+"/"):return false
+	for part in root_dir.split("/",false):
+		# The CI uses mktemp, while a manual dedicated root can use the exact name.
+		if part=="dvor-npc-qa" or part.begins_with("dvor-npc-qa."):return true
+	var audit_name:=folder.get_file()
+	var audit_pattern:=RegEx.create_from_string("^DvorAudit_[0-9a-f]{32}$")
+	return (audit_pattern.search(audit_name)!=null
+		and root_dir.get_file()=="data"
+		and root_dir.get_base_dir().get_file().begins_with("dvor-audit-project-")
+		and bool(ProjectSettings.get_setting("application/config/use_custom_user_dir",false))
+		and String(ProjectSettings.get_setting("application/config/custom_user_dir_name",""))==audit_name)
 func run()->void:
+	if not isolated_profile():printerr("Dedicated dvor-npc-qa or project_audit private profile required");quit(2);return
 	seed(7082)
 	var g:=Game.new()
 	g.save_store=Slots.new("user://npc_iron_%d"%OS.get_process_id(),"")

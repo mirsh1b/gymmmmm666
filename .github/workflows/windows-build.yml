@@ -203,6 +203,21 @@ jobs:
             timeout 240s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log" || exit 1
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$script.log"; then exit 1; fi
           done
+      - name: Gate actual resident navigation, daily iron policy and walking guidance
+        run: |
+          set -o pipefail
+          for route in npc_navigation_test camera_walk_field_test npc_disk_save_test npc_ai_workers_test npc_iron_routines_test npc_iron_routines_daily walking_guidance_scene_test; do
+            script="$route"
+            args=()
+            if [[ "$route" == npc_iron_routines_daily ]]; then
+              script=npc_iron_routines_test
+              args=(-- --daily)
+            fi
+            profile="$(mktemp -d "$RUNNER_TEMP/dvor-npc-qa.XXXXXX")"
+            XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" \
+              timeout 240s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" "${args[@]}" 2>&1 | tee "$profile/$route.log" || exit 1
+            if grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|ERROR:' "$profile/$route.log"; then exit 1; fi
+          done
   publish:
     needs: [windows_smoke, npc_gate]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
