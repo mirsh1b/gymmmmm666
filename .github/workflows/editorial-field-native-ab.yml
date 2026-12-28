@@ -1,0 +1,84 @@
+name: Editorial live field HUD native Windows A-B
+on:
+  push:
+    branches: [review/dvor-field-dec28]
+    paths:
+      - '.github/workflows/editorial-field-native-ab.yml'
+      - 'game/ui/editorial/field_hud.gd'
+      - 'game/core/hud_build.gd'
+      - 'game/core/hud_status.gd'
+      - 'game/core/menus.gd'
+      - 'game/ui/field_density.gd'
+      - 'game/tools/editorial_field_input_witness.gd'
+      - 'game/assets/editorial/region_icons.webp'
+permissions:
+  contents: read
+jobs:
+  original-field-raster:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && github.sha || '2087ecd9069f1f35a8f3e91bbd091e65a053f728' }}
+          persist-credentials: false
+      - name: Actual Windows walk, preparation, earned rep and completed set
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path
+          $proof=(Resolve-Path evidence/game/tools).Path
+          $out="$env:RUNNER_TEMP/editorial-field-frames"
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-editorial-field-qa/data"
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-editorial-field-qa/local"
+          New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $source=(git -C $app rev-parse HEAD)
+          if($env:SIDE -eq 'before' -and $source -ne '2087ecd9069f1f35a8f3e91bbd091e65a053f728'){throw 'Before base mismatch'}
+          if($env:SIDE -eq 'after' -and $source -ne $env:GITHUB_SHA){throw 'After candidate mismatch'}
+          Set-Content -Path "$out/source.txt" -Value $source -Encoding ascii
+          $env:FIELD_OUT=$out;$env:FIELD_SIDE=$env:SIDE;$env:FIELD_NATIVE='1'
+          $z="$env:RUNNER_TEMP/godot.zip";$bin="$env:RUNNER_TEMP/godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if($LASTEXITCODE -or (Get-FileHash $z).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine mismatch'}
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'No console engine'}
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exec --path "$app/game" --resolution 1024x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/editorial_field_input_witness.gd" *> "$out/native.log"
+          $nativeExit=$LASTEXITCODE; Get-Content "$out/native.log" -Tail 40; Write-Host "Godot native exit $nativeExit"
+          if($nativeExit -or (Select-String -Path "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Windows proof failed'}
+          $j=Get-Content -Raw -Encoding utf8 "$out/$env:SIDE-input.json" | ConvertFrom-Json
+          if($j.bad -ne 0 -or $j.images.Count -ne 4 -or $j.states.Count -ne 4){throw 'Incomplete original raster matrix'}
+          $sizes=@($j.images | ForEach-Object {"$($_.width)x$($_.height)"} | Sort-Object -Unique)
+          $pages=@($j.images | ForEach-Object {$_.page} | Sort-Object -Unique)
+          if($sizes.Count -ne 1 -or $pages.Count -ne 4){throw 'Four actual states must share an exact client size'}
+          foreach($im in $j.images){
+            if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.width -ne $im.window[0] -or $im.height -ne $im.window[1] -or (Get-FileHash "$out/$($im.file)").Hash -ne $im.sha256){throw 'Not exact native original'}
+            Write-Host "VERIFIED $($im.page) $($im.width)x$($im.height) $($im.sha256) $($im.source)"
+          }
+          Write-Host "Verified $($j.checks) checks and original native captures: $($sizes -join ', ')"
+          $states=@{};foreach($r in $j.states){$states[$r.stage]=$r}
+          if($states.walking.mass -ne 50 -or $states.walking.kcal -ne 2400 -or $states.preparation.active -or !$states.preparation.mounted -or !$states.'one-rep'.active -or $states.'one-rep'.reps -ne 1 -or $states.'one-rep'.kcal -ge $states.walking.kcal -or $states.'one-rep'.mass -ne $states.walking.mass -or $states.finished.active -or $states.finished.mass -le $states.walking.mass -or $states.finished.record.'0:0:0' -ne 1){throw 'Real workout/wallet/career parity failed'}
+          if(($pages -join ',') -ne 'finished,one-rep,preparation,walking'){throw 'Missing a matched stage'}
+          if(@($j.images.sha256 | Sort-Object -Unique).Count -ne 4){throw 'Repeated capture'}
+          Write-Host ($j.states | ConvertTo-Json -Compress)
+      - name: Preserve original field HUD PNGs and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editorial-field-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/editorial-field-frames/
+          retention-days: 7
