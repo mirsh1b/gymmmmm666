@@ -15,6 +15,14 @@ var visual_speed := 0.0
 var visual_ex := -1
 var visual_mounted := false
 var visual_ready := false
+# Per-view observation only: the simulation still owns failure, bar load and score.
+var bench_witness_station:=-1
+var bench_witness_rep:=-1
+var bench_witness_weight:=-1.
+var bench_witness_height:=-1.
+var bench_return_height:=-1.
+var bench_return_start:=0.
+var bench_return_time:=0.
 var motion: Dictionary = {}
 var pose_interval := 0.0
 var pose_elapsed := 0.0
@@ -106,6 +114,7 @@ func set_snapshot(value: Array, id: String, sample_ms: int=-1, stream_epoch: int
 		motion_buffer.reset()
 		remote_stream_epoch=stream_epoch
 		remote_was_direct=direct
+		bench_witness_station=-1;bench_return_height=-1.
 	if snapshot.is_empty():
 		position=Vector3(float(value[0]),float(value[1]),float(value[2]))
 		actor.rotation.y=float(value[3])
@@ -187,6 +196,44 @@ static func interrupted_mount_cap(data:Dictionary,rendered:Vector3)->float:
 	var reached:float=(from-gate).dot(axis)/axis.length_squared()
 	if reached<-.00001 or reached>=1. or from.distance_squared_to(gate+axis*reached)>.0004:return -1.
 	return clampf((rendered-gate).dot(axis)/axis.length_squared(),0.,maxf(0.,reached))
+
+# Only an uninterrupted, witnessed press may supply an origin. A guest loading
+# a failed set cannot infer a missed lift from the timer or the bar's current
+# position. Form faults at the bottom, grip falls and remote players bypass it.
+func failed_bench_height(h:float,ex:int,mounted:bool,dt:float)->float:
+	var phase:String=str(social_state.get("phase","")) if npc and mounted and ex==6 else ""
+	var raw:Variant=social_state.get("station",-1)
+	var sid:int=int(raw) if (raw is int or raw is float) and is_finite(float(raw)) and float(raw)==floorf(float(raw)) else -1
+	var kg:=float(snapshot[9]);var rep:=int(snapshot[17])
+	var valid_station:bool=phase in ["train","failed"] and social_state.get("ex",-1)==6 and sid>=0 and preload("res://station_layout.gd").station_type(sid)==6 and preload("res://plate_load.gd").representable(kg)
+	if phase=="train" and valid_station and actor.motion_mode==6 and actor.bar.visible and actor.plate_exercise==6 and is_equal_approx(actor.plate_signature,kg) and visual_mount>=.999 and not bool(social_state.get("down",true)) and int(snapshot[11])==0:
+		bench_witness_station=sid;bench_witness_rep=rep;bench_witness_weight=kg;bench_witness_height=h
+		bench_return_height=-1.;bench_return_time=0.
+		return h
+	if phase=="failed" and valid_station and bool(social_state.get("failed",false)) and int(snapshot[11])==1 and not bool(social_state.get("down",true)) and npc_strength_ratio<.97 and sid==bench_witness_station and rep==bench_witness_rep and is_equal_approx(kg,bench_witness_weight):
+		var raw_clock:Variant=social_state.get("timer")
+		if (raw_clock is float or raw_clock is int) and is_finite(float(raw_clock)) and float(raw_clock)>=0. and float(raw_clock)<=.8:
+			var elapsed:=float(raw_clock)
+			if bench_return_height<0. and bench_witness_height>.025 and elapsed<=.36:
+				# This is the last seen bar height, never a manufactured upward push.
+				bench_return_height=clampf(bench_witness_height,0.,1.)
+				# Coarse remote pose LOD may draw the packet a frame later.
+				# Keep its last actually drawn height while budgeting that
+				# elapsed frame inside the existing failure window.
+				bench_return_start=minf(.50,elapsed+dt) if not local_npc and dt>.05 else elapsed
+				bench_return_time=bench_return_start
+			elif bench_return_height>=0.:
+				bench_return_time+=clampf(dt,0.,.20)
+				if local_npc:bench_return_time=maxf(elapsed,bench_return_time)
+			if bench_return_height>=0.:
+				# Allow the upward effort to arrest, then lower to the real bottom
+				# before the unchanged .80 s authority/occupancy transition.
+				var stall:=minf(.09,(.72-bench_return_start)*.18)
+				var descent:=smoothstep(bench_return_start+stall,.72,bench_return_time)
+				return bench_return_height*(1.-descent)
+	bench_witness_station=-1;bench_witness_height=-1.
+	bench_return_height=-1.;bench_return_time=0.
+	return h
 
 static func settle_channel(current: float, goal: float, factor: float, epsilon: float=0.001) -> float:
 	var next:=lerpf(current,goal,factor)
@@ -310,6 +357,8 @@ func _process(dt: float) -> void:
 		return
 	dt=pose_elapsed
 	pose_elapsed=0.0
+	# Use only the pose that this view actually draws (not skipped LOD frames).
+	if npc:height_value=failed_bench_height(height_value,ex,mounted,dt)
 	if not npc and float(motion.get("fall",-1.0))>=0.0:
 		actor.physical_fall_pose(float(motion.fall),muscles,dt)
 		return
