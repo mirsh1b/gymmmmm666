@@ -96,10 +96,14 @@ static func _muscle_up_rise(p: float, pull_end: float, turn_end: float, bottom: 
 
 const StaticRelease=preload("res://athlete_modules/static_release.gd")
 var _visual_release:=StaticRelease.new()
+var _early_release:=preload("res://athlete_modules/early_release_visual.gd").new()
 
 func pose(exercise: int, height: float, sway: float, form: float, mass: float, muscles: Array, grip: int = 0, failed: bool = false, mount: float = 1.0, visual_dt: float = 0.0, visual_kind: int = -1, strength_ratio: float = 1.65) -> void:
 	var visual:=_visual_release.sample(exercise,height,mount,visual_dt,motion_mode==exercise)
-	height=visual.x;mount=visual.y
+	var actual_kind:=exercise if visual_kind<0 else visual_kind
+	var same_action:bool=motion_mode==exercise and (visual_kind<0 or last_visual_kind==visual_kind)
+	height=_early_release.sample(self,actual_kind,visual.x,mount,visual_dt,same_action,last_pose,hand_equipment)
+	mount=visual.y
 	if exercise>=SpecialMotion.SCOTT and exercise<=SpecialMotion.LAST_RING:
 		pose_special(exercise,height,sway,form,mass,muscles,mount,visual_dt,strength_ratio,failed)
 		return
@@ -591,7 +595,7 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if mix>=1.0:
 			switch_source.clear()
 			target=destination
-	draw_targets(_visual_release.hinted(target),muscles,render_ex,render_grip,render_contact)
+	draw_targets(_early_release.targets(self,_visual_release.hinted(target)),muscles,render_ex,render_grip,render_contact)
 	hip = target["hip"]
 	shoulder = target["shoulder"]
 	# Hide loose weights until the pose has reached the equipment.
@@ -684,11 +688,13 @@ func pose_special(ex:int,phase:float,sway:float,form:float,mass:float,g:Array,mo
 		live=f
 		if f>=1.0:switch_source.clear()
 	if ex==28 and live>=.999:ring_pull_grip_ready=true
-	draw_targets(_visual_release.hinted(target),g,alias,0,live)
+	target=_early_release.targets(self,_visual_release.hinted(target))
+	draw_targets(target,g,alias,0,live)
 	# Pendant belongs only to weighted rings; free dumbbells or the preacher
 	# bar must never acquire a second phantom belt, bar or prop.
 	show_weights(0 if ex==29 and live>=0.98 else -1,mass,Vector3(target.hip),Vector3.ZERO,failed,false)
-	if live<0.999 and is_instance_valid(hand_equipment):hand_equipment.clear()
+	var returning_hoops:=_early_release.draw_rings(hand_equipment)
+	if live<0.999 and is_instance_valid(hand_equipment) and not returning_hoops:hand_equipment.clear()
 	if ex==29 and hanging.visible:
 		var anchor:=Vector3(target.hip)+Vector3(0,-0.025,-0.20)
 		var swing:float=exercise_motion.pendulum(anchor,dt,mass)
@@ -699,7 +705,7 @@ func pose_special(ex:int,phase:float,sway:float,form:float,mass:float,g:Array,mo
 		var top:Vector3=chain.position+Vector3.UP*0.115
 		hanging.position=anchor-hanging.quaternion*(top/stature_scale)
 		weight_label.position=hanging.position+Vector3(0,-0.18,0)
-	if live>=0.999:
+	if live>=0.999 and not returning_hoops:
 		if not is_instance_valid(hand_equipment):
 			hand_equipment=HandEquipment.new();hand_equipment.name="ActiveHandEquipment";add_child(hand_equipment);hand_equipment.set_scott_stack(pending_scott_stack)
 		hand_equipment.draw(ex,target,p,sway,form,mass,stature_scale)
