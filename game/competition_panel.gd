@@ -7,6 +7,25 @@ const Premium=preload("res://ui/entrance/premium_ui.gd")
 static var board_icons:Dictionary={}
 const SeriesRules=preload("res://sport_series_rules.gd")
 const PAGES=["Участие","Таблица","Прошлый турнир"]
+const RESULT_INK=Color("#151619")
+const RESULT_CARD=Color("#252629")
+const RESULT_EDGE=Color("#4e4a43")
+const RESULT_FONT=preload("res://ui/editorial/fonts/Inter-Regular.ttf")
+const RESULT_BOLD=preload("res://ui/editorial/fonts/Inter-Bold.ttf")
+
+# Real read-only rows retain three direct children (place, athlete, score).
+# Draw the backing on the container instead of adding extra layout columns.
+class StandingLine extends HBoxContainer:
+	var skin:StyleBoxFlat
+	var focus_skin:StyleBoxFlat
+	var own:=false
+	var header:=false
+	var stable_key:=""
+	func _ready()->void:
+		resized.connect(queue_redraw);focus_entered.connect(queue_redraw);focus_exited.connect(queue_redraw)
+	func _draw()->void:
+		if skin!=null:draw_style_box(skin,Rect2(Vector2.ZERO,size))
+		if has_focus() and focus_skin!=null:draw_style_box(focus_skin,Rect2(Vector2.ZERO,size))
 var game:Node
 var frame:PanelContainer
 var body:VBoxContainer
@@ -26,6 +45,11 @@ var details:GridContainer
 var result_box:VBoxContainer
 var result_title:Label
 var result_rows:VBoxContainer
+var result_header:StandingLine
+var result_page_rendered:=-1
+var result_skins:Dictionary={}
+var result_skin_density:=-1.
+var summary_strip:BoxContainer
 var feedback:=""
 var state:Dictionary={}
 var page:=0
@@ -47,8 +71,9 @@ func setup(owner_game:Node,parent:Control)->void:
 	mast=HBoxContainer.new();body.add_child(mast);mast.add_theme_constant_override("separation",6)
 	mark(mast,"trophy",Club.TICKET,28.)
 	title=caption(mast,"Турниры двора",28,Club.PAPER);title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	status=caption(body,"",17,Club.WATER)
-	clock_frame=PanelContainer.new();body.add_child(clock_frame);clock_frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	summary_strip=BoxContainer.new();summary_strip.vertical=true;body.add_child(summary_strip)
+	status=caption(summary_strip,"",17,Club.WATER);status.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	clock_frame=PanelContainer.new();summary_strip.add_child(clock_frame);clock_frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL;clock_frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	clock_row=HBoxContainer.new();clock_frame.add_child(clock_row);mark(clock_row,"clock",Club.TICKET,16.)
 	timing=caption(clock_row,"",16,Club.PAPER);timing.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var nav:=HBoxContainer.new();body.add_child(nav)
@@ -76,6 +101,9 @@ func setup(owner_game:Node,parent:Control)->void:
 	result_box=VBoxContainer.new();sheet.add_child(result_box)
 	var result_head:=HBoxContainer.new();result_box.add_child(result_head);mark(result_head,"podium",Club.TICKET,20.)
 	result_title=caption(result_head,"",20,Club.PAPER);result_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	result_title.add_theme_font_override("font",RESULT_BOLD)
+	result_header=standing_line(result_box,"МЕСТО","АТЛЕТ","РЕЗУЛЬТАТ",false,true)
+	result_header.name="StandingsHeader";result_header.hide()
 	result_rows=VBoxContainer.new();result_box.add_child(result_rows)
 	notice=caption(body,"",16,Club.TICKET)
 	var bottom:=HBoxContainer.new();body.add_child(bottom)
@@ -149,13 +177,13 @@ func fit()->void:
 		if t is Button:
 			t.custom_minimum_size.y=42*density
 			if t.icon!=null:t.add_theme_constant_override("icon_max_width",roundi(14*density));t.add_theme_constant_override("h_separation",roundi(5*density))
-	update_rules()
+	fit_result_rows();fit_result_summary();update_rules()
 
 func open_at_counter()->bool:
 	if visible or not is_instance_valid(game) or not game.has_method("competition_status"):return false
 	var snapshot:Variant=game.competition_status()
 	if not snapshot is Dictionary or not bool(snapshot.get("entry",false)):return false
-	series_layout=bool(snapshot.get("series",false));state={};feedback="";page=0;rules_expanded=false;show();set_process(true);fit();refresh()
+	series_layout=bool(snapshot.get("series",false));state={};feedback="";page=0;result_page_rendered=-1;rules_expanded=false;show();set_process(true);fit();refresh()
 	scroll.scroll_vertical=0
 	if game.has_method("sync_hud_visibility"):game.sync_hud_visibility()
 	return true
@@ -199,7 +227,8 @@ func refresh()->void:
 		timing.tooltip_text=timing.text;timing.accessibility_name=timing.text
 	else:timing.tooltip_text=timing.text;timing.accessibility_name=timing.text
 	fresh.erase("seconds_left");fresh.erase("next_in")
-	if fresh==state:return
+	if fresh==state:
+		fit_result_summary();return
 	state=fresh;present()
 static func time_text(seconds:float)->String:
 	var n:=maxi(0,ceili(seconds))
@@ -258,21 +287,28 @@ func present()->void:
 		row.action.disabled=phase!="registration" or registered>=0 or not eligible
 		row.action.accessibility_name=row.action.text+" · "+row.display.text+" · "+row.requirement.text
 	if page==0:
+		result_page_rendered=0
 		notice.text=feedback if not feedback.is_empty() else str(state.get("notice",""))
 		if notice.text.is_empty() and bool(state.get("attempt_available",false)):notice.text="Попытка доступна у указанного снаряда."
 	else:
+		# Score updates rebuild only presentation, preserving scroll and the
+		# actual focused athlete in the same page/round, never by display name.
+		var previous_focus:=get_viewport().gui_get_focus_owner() as StandingLine
+		var kept_key:=previous_focus.stable_key if previous_focus!=null and result_page_rendered==page else ""
+		var kept_scroll:=scroll.scroll_vertical if result_page_rendered==page else 0
 		var chosen:Dictionary=state if page==1 else state.get("last",{})
+		var scope:="%d:%s"%[int(chosen.get("id",-1)),"current" if page==1 else "past"]
 		result_title.text="Результаты турнира" if page==1 else ("Последний турнир · "+str(chosen.get("discipline","")) if not chosen.is_empty() else "Прошлого результата пока нет")
-		render_standings(chosen.get("standings",[]),str(chosen.get("units","")))
+		render_standings(chosen.get("standings",[]),str(chosen.get("units","")),scope+":overall")
 		if chosen.get("rounds",[]) is Array:
 			for k in range(chosen.get("rounds",[]).size()):
 				if not chosen.rounds[k] is Dictionary:continue
 				var current_round:Dictionary=chosen.rounds[k]
-				caption(result_rows,"Раунд %d. %s"%[k+1,SeriesRules.caption(current_round)],16,Club.WATER)
-				append_standings(current_round.get("standings",[]),str(current_round.get("units","")))
+				standing_section("Раунд %d. %s"%[k+1,SeriesRules.caption(current_round)])
+				append_standings(current_round.get("standings",[]),str(current_round.get("units","")),scope+":round:%d"%k)
 		if page==1 and bool(chosen.get("series",false)) and phase=="live":
-			caption(result_rows,"Текущий раунд · "+str(chosen.get("exercise_name","")),16,Club.WATER)
-			append_standings(chosen.get("round_standings",[]),str(chosen.get("round_units","")))
+			standing_section("Текущий раунд · "+str(chosen.get("exercise_name","")))
+			append_standings(chosen.get("round_standings",[]),str(chosen.get("round_units","")),scope+":live:%d"%int(chosen.get("round",0)))
 		var award:=int(chosen.get("paid",0))
 		var final_score:=not chosen.is_empty() and (page==2 or phase in ["complete","missed"])
 		if final_score:
@@ -284,30 +320,105 @@ func present()->void:
 						result="%d-е место"%int(standing.place);break
 			notice.text=(result if not result.is_empty() else "Нет зачтённого результата")+"   ·   "+("Приз: %d ₽"%award if award>0 else "Без денежного приза")
 		else:notice.text=str(chosen.get("notice",""))
-	update_rules()
+		result_page_rendered=page;fit_result_rows()
+		scroll.set_deferred("scroll_vertical",kept_scroll)
+		if not kept_key.is_empty():
+			for child in result_rows.get_children():
+				if child is StandingLine and child.stable_key==kept_key:child.grab_focus.call_deferred();break
+	fit_result_summary();update_rules()
 
 func toggle_rules()->void:
 	rules_expanded=not rules_expanded;update_rules()
 
 func update_rules()->void:
-	var optional:=narrow_rules and page==0 and feedback.is_empty() and not notice.text.is_empty()
+	var optional:=narrow_rules and page in [0,1] and feedback.is_empty() and not notice.text.is_empty()
 	rules_toggle.visible=optional
 	rules_toggle.text="Скрыть правила" if rules_expanded else "Правила"
+	rules_toggle.tooltip_text=notice.text
+	rules_toggle.accessibility_name=rules_toggle.text+" турнира";rules_toggle.accessibility_description=notice.text
 	notice.visible=not notice.text.is_empty() and (not optional or rules_expanded)
-func render_standings(rows:Array,units:String)->void:
-	for child in result_rows.get_children():result_rows.remove_child(child);child.queue_free()
-	append_standings(rows,units)
+# Result pages can use a single real status/clock row when there is room;
+# the registration layout stays unchanged and no live text is discarded.
+func fit_result_summary()->void:
+	if not is_instance_valid(summary_strip) or not is_instance_valid(frame):return
+	var room:=frame.size.x-frame.get_theme_stylebox("panel").get_minimum_size().x
+	var need:=label_width(status)+label_width(timing)+52.*density
+	var vertical:=page==0 or not status.visible or need>room
+	if summary_strip.vertical!=vertical:summary_strip.vertical=vertical
+	var gap:=roundi(4.*density)
+	if summary_strip.get_theme_constant("separation")!=gap:summary_strip.add_theme_constant_override("separation",gap)
 
-func append_standings(rows:Array,units:String)->void:
+func label_width(l:Label)->float:
+	return l.get_theme_font("font").get_string_size(l.text,HORIZONTAL_ALIGNMENT_LEFT,-1,l.get_theme_font_size("font_size")).x
+func line_skin(kind:String)->StyleBoxFlat:
+	var key:="%s/%s"%[kind,density]
+	if result_skins.has(key):return result_skins[key]
+	var box:=StyleBoxFlat.new();box.set_corner_radius_all(roundi(4.*density));box.set_border_width_all(maxi(1,roundi(density)))
+	match kind:
+		"own":box.bg_color=Color("#383126");box.border_color=Club.TICKET;box.border_width_left=maxi(2,roundi(3.*density))
+		"header":box.bg_color=RESULT_INK;box.border_color=RESULT_EDGE
+		"focus":box.bg_color=Color(0,0,0,0);box.border_color=Club.PAPER;box.set_border_width_all(maxi(2,roundi(2.*density)));box.draw_center=false
+		_:box.bg_color=RESULT_CARD;box.border_color=RESULT_EDGE
+	result_skins[key]=box;return box
+
+func standing_line(parent:Control,place:String,athlete:String,score:String,own:bool,header:=false)->StandingLine:
+	var row:=StandingLine.new();row.own=own;row.header=header
+	row.name="StandingsRow";row.focus_mode=Control.FOCUS_NONE if header else Control.FOCUS_ALL;row.mouse_filter=Control.MOUSE_FILTER_IGNORE if header else Control.MOUSE_FILTER_PASS
+	parent.add_child(row)
+	var tone:=Club.TICKET if own or header else Club.PAPER
+	var p:=caption(row,place,14 if header else 17,tone);p.name="StandingRank";p.autowrap_mode=TextServer.AUTOWRAP_OFF;p.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	p.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;p.add_theme_font_override("font",RESULT_BOLD)
+	var n:=caption(row,athlete,14 if header else 17,tone);n.name="StandingName";n.size_flags_horizontal=Control.SIZE_EXPAND_FILL;n.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	n.add_theme_font_override("font",RESULT_BOLD if own or header else RESULT_FONT)
+	var v:=caption(row,score,14 if header else 17,tone);v.name="StandingScore";v.autowrap_mode=TextServer.AUTOWRAP_OFF;v.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;v.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	v.add_theme_font_override("font",RESULT_BOLD)
+	return row
+
+func fit_result_rows()->void:
+	if not is_instance_valid(result_header) or not is_instance_valid(result_rows):return
+	if not is_equal_approx(result_skin_density,density):result_skins.clear();result_skin_density=density
+	var lines:Array[StandingLine]=[result_header]
+	for child in result_rows.get_children():
+		if child is StandingLine:lines.append(child)
+	result_header.visible=lines.size()>1
+	var rank_w:=54.*density;var score_w:=94.*density
+	for row in lines:
+		rank_w=maxf(rank_w,label_width(row.get_child(0))+12.*density)
+		score_w=maxf(score_w,label_width(row.get_child(2))+10.*density)
+	var score_pad:=StyleBoxEmpty.new();score_pad.content_margin_right=7.*density
+	for row in lines:
+		var p:=row.get_child(0) as Label;var n:=row.get_child(1) as Label;var v:=row.get_child(2) as Label
+		p.custom_minimum_size.x=ceilf(rank_w);v.custom_minimum_size.x=ceilf(score_w)
+		v.add_theme_stylebox_override("normal",score_pad)
+		row.add_theme_constant_override("separation",roundi(6.*density))
+		var font_h:=maxf(p.get_theme_font("font").get_height(p.get_theme_font_size("font_size")),maxf(n.get_theme_font("font").get_height(n.get_theme_font_size("font_size")),v.get_theme_font("font").get_height(v.get_theme_font_size("font_size"))))
+		row.custom_minimum_size.y=ceilf(maxf((23. if row.header else 26.)*density,font_h+3.*density))
+		row.skin=line_skin("header" if row.header else ("own" if row.own else "normal"));row.focus_skin=line_skin("focus");row.queue_redraw()
+	result_box.add_theme_constant_override("separation",roundi(3.*density))
+	result_rows.add_theme_constant_override("separation",maxi(1,roundi(2.*density)))
+
+func standing_section(words:String)->void:
+	var label:=caption(result_rows,words,16,Club.TICKET);label.name="StandingSection"
+	label.add_theme_font_override("font",RESULT_BOLD)
+	label.tooltip_text=words;label.accessibility_name=words
+
+func render_standings(rows:Array,units:String,scope:="overall")->void:
+	for child in result_rows.get_children():result_rows.remove_child(child);child.queue_free()
+	append_standings(rows,units,scope)
+
+func append_standings(rows:Array,units:String,scope:="overall")->void:
 	if rows.is_empty():
 		caption(result_rows,"Здесь появятся зачтённые результаты.",16,Club.MUTED);return
-	for raw in rows:
+	for i in rows.size():
+		var raw:Variant=rows[i]
 		if not raw is Dictionary:continue
-		var row:=HBoxContainer.new();result_rows.add_child(row)
-		var color:=Club.TICKET if bool(raw.get("player",false)) else Club.PAPER
-		var place:=int(raw.get("place",0));var p:=caption(row,"%02d"%place if place>0 else "—",17,color)
-		p.custom_minimum_size.x=43*density;p.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		var rank_plate:=Panel.new();p.add_child(rank_plate);rank_plate.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);rank_plate.show_behind_parent=true;rank_plate.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		rank_plate.add_theme_stylebox_override("panel",slim_plate(Club.INK,Club.TICKET if bool(raw.get("player",false)) else Club.LINE))
-		var n:=caption(row,str(raw.get("name","Спортсмен")),18,color);n.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		var value:=caption(row,score_text(float(raw.get("score",0)),units),17,color);value.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;value.autowrap_mode=TextServer.AUTOWRAP_OFF
+		# Both authoritative meet variants expose the player flag, but neither
+		# exposes a partner flag. Never infer one from a nickname or position.
+		var own:bool=raw.get("player",false)==true
+		var rank:=int(raw.get("place",0));var place:="%02d"%rank if rank>0 else "—"
+		var athlete:=str(raw.get("name","Спортсмен"));var score:=score_text(float(raw.get("score",0)),units)
+		var row:=standing_line(result_rows,place,athlete+("  ·  ВЫ" if own else ""),score,own)
+		row.stable_key=scope+":"+str(raw.get("id","row_%d"%i))
+		row.accessibility_name="Место %s · %s · %s%s"%[place,athlete,score," · Ваш результат" if own else ""]
+		row.tooltip_text=row.accessibility_name
+		(row.get_child(1) as Label).tooltip_text=athlete
