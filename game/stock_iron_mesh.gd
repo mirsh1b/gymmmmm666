@@ -20,6 +20,14 @@ static func plate_finish(color:Color,radius:float,pendant:bool)->ShaderMaterial:
 		var m:=ShaderMaterial.new();m.shader=preload("res://environment/cast_plate_finish.gdshader")
 		m.set_shader_parameter("coating",color)
 		m.set_shader_parameter("radius_m",radius);m.set_shader_parameter("pendant_axis",pendant)
+		# Fit the complete graphic within the flat land on small Scott and belt discs too.
+		var inner:float=(.025*1.46+.0006)/radius
+		var outer:float=.76*cos(PI/48.)-.0006/radius
+		var land:=.5*(inner+outer)
+		var a:=.36*.36+.075*.075;var b:=2.*land*.075
+		var scale0:=minf(1.,(-b+sqrt(b*b-4.*a*(land*land-outer*outer)))/(2.*a))
+		var fit:=minf(scale0,(land-inner)/.075)
+		m.set_shader_parameter("maker_fit",Vector2(land,fit))
 		m.set_shader_parameter("maker_mark",preload("res://assets/hall/cast_maker_mark.svg"))
 		m.set_shader_parameter("micro",preload("res://assets/hall/rubber_micro.png"))
 		finishes[key]=m

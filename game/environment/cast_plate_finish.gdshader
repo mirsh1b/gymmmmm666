@@ -5,6 +5,7 @@ uniform vec4 bright_insert : source_color = vec4(.77,.79,.79,1.);
 uniform sampler2D micro:repeat_enable,filter_linear_mipmap_anisotropic;
 uniform sampler2D maker_mark:repeat_disable,filter_linear_mipmap_anisotropic;
 uniform float radius_m=.225;
+uniform vec2 maker_fit=vec2(.5,1.);
 uniform bool pendant_axis=false;
 varying vec3 casting_m;
 void vertex(){casting_m=VERTEX;}
@@ -29,8 +30,7 @@ void fragment(){
 	// physical kilogram letters, upright from either side (also on the belt).
 	float face=sign(casting_m.y);
 	vec2 projected=(pendant_axis?vec2(face*casting_m.x,casting_m.z):vec2(face*casting_m.z,-casting_m.x))/radius_m;
-	float land=.5*(.025*1.46/radius_m+.76);
-	vec2 mark_uv=(projected-vec2(0.,land))/vec2(.72,.15)+vec2(.5);
+	vec2 mark_uv=(projected-vec2(0.,maker_fit.x))/(vec2(.72,.15)*maker_fit.y)+vec2(.5);
 	float printed=texture(maker_mark,mark_uv).a*(1.-steel)*(1.-edge);
 	// A pressed annular witness line on the outer face appears only near
 	// the otherwise unmarked side shoulders. Preserve the genuine bevel.

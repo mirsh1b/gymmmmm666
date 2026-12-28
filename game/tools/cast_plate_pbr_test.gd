@@ -31,4 +31,10 @@ func _initialize()->void:
 			else:coat+=1;ck(rr>=.025*1.46-.00001,"Coating belongs only to the actual body")
 		ck(metal>0 and coat>0,"Both real surface zones in the same draw")
 		n.free()
+	# The whole ink rectangle must stay inside the flat land, even below 65 mm.
+	for r:float in [.060,.065,.075,.076,.085,.095,.10,.115,.126,.13,.145,.149,.15,.16,.175,.18,.205,.225,.245,.26,.275,.29]:
+		var f:Vector2=Art.plate_finish(Color.WHITE,r,false).get_shader_parameter("maker_fit")
+		var lo:float=(f.x-.075*f.y)*r
+		var hi:float=Vector2(.36*f.y,f.x+.075*f.y).length()*r
+		ck(f.y>.45 and f.y<=1. and lo>=.025*1.46+.00059 and hi<=.76*r*cos(PI/48.)-.00059,"Graphic within original flat land on every bar, EZ and belt size")
 	print("CAST_PLATE_PBR checks=",checks," errors=",bad," nominals=",Plates.VALUES.size());quit(1 if bad else 0)
