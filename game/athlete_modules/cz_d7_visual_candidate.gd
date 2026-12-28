@@ -67,6 +67,8 @@ var skin_source_material:StandardMaterial3D
 const ResidentIris=preload("res://assets/cz_d7/d7_resident_iris.gdshader")
 var opaque_eyes:Array[MeshInstance3D]=[]
 var iris_material:ShaderMaterial
+# One private, immutable-in-appearance optical shell for both real eyes.
+var cornea_material:StandardMaterial3D
 var skin_material:ShaderMaterial
 const D7SkinShader=preload("res://assets/cz_d7/d7_skin.gdshader")
 const D7VeinMask=preload("res://assets/cz_d7/D7_venous_mask.png")
@@ -88,8 +90,31 @@ var last_good_legs:Dictionary={}
 var last_good_hip:=Vector3.ZERO
 var last_good_shoes:Array[Transform3D]=[]
 func setup_appearance()->bool:
+	var cornea_source:StandardMaterial3D
+	var cornea_count:=0
 	for m in render_meshes:
-		# Glass corneas are separate imported nodes; never dye their transparency/glint.
+		# Separate the clear dielectric shell from the original opaque atlas.
+		# The source is alpha=.10, metallic=.5, roughness=1: excessive broad
+		# gray scattering over dark pupils. Retain all visibility/depth state
+		# and make the tiny private override optical only, never tint-dependent.
+		if String(m.name) in ["Eye2_Eye_TransP_0","Eye3_Eye_TransP_0"]:
+			if m.mesh.get_surface_count()!=1:return false
+			var shell_source:StandardMaterial3D=m.mesh.surface_get_material(0) as StandardMaterial3D
+			if shell_source==null or shell_source.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED:return false
+			if cornea_material==null:
+				cornea_source=shell_source
+				cornea_material=shell_source.duplicate(false) as StandardMaterial3D
+				cornea_material.metallic=0.0
+				cornea_material.roughness=0.18
+				cornea_material.metallic_specular=0.40
+				# StandardMaterial stores sRGB; .04 is neutral *linear* scatter.
+				var clearer:=Color(.04,.04,.04,shell_source.albedo_color.a).linear_to_srgb()
+				clearer.a=shell_source.albedo_color.a
+				cornea_material.albedo_color=clearer
+			elif shell_source!=cornea_source:return false
+			m.set_surface_override_material(0,cornea_material)
+			cornea_count+=1
+			continue
 		if String(m.name) in ["Eye2_Eye_0","Eye3_Eye_0"]:opaque_eyes.append(m)
 		var is_briefs:bool=String(m.name).contains("briefs")
 		var is_hair:bool=String(m.name).begins_with("Groom") or String(m.name).begins_with("Taper crop")
@@ -121,7 +146,7 @@ func setup_appearance()->bool:
 				elif is_hair:
 					hair_materials.append(material);hair_colors.append(original.albedo_color)
 					if String(m.name).begins_with("Groom"):groom_overrides.append(material)
-	return skin_material!=null and briefs_materials.size()==3 and hair_nodes.size()==2
+	return skin_material!=null and briefs_materials.size()==3 and hair_nodes.size()==2 and opaque_eyes.size()==2 and cornea_count==2 and cornea_material!=null
 func apply_appearance()->void:
 	if skin_material==null:return
 	var tone:int=clampi(int(driver.physique.get("tone",2)),0,Physique.TONES.size()-1)

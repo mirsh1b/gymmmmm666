@@ -1,5 +1,5 @@
 extends SceneTree
-## Tests actual imported eye geometry and texture, per-resident material state and
+## Tests actual imported eye geometry, clear cornea and original texture, per-resident material state and
 ## the pre-existing stable roster. Headless checks do not certify GPU output.
 const Athlete=preload("res://athlete.gd")
 const Peer=preload("res://remote_athlete.gd")
@@ -28,11 +28,20 @@ func mats(a:Array)->Array:
 func unchanged_source(a:Array)->Array:
 	var out:=[]
 	for b in a:
-		var m=b.mesh;var sm=m.surface_get_material(0);out.append([m,b.skin,b.skeleton,hash(m.surface_get_arrays(0)),m.get_blend_shape_count(),sm,sm.albedo_color,sm.albedo_texture,sm.transparency,sm.metallic,sm.roughness])
+		var m=b.mesh;var sm=m.surface_get_material(0);out.append([m,b.skin,b.skeleton,hash(m.surface_get_arrays(0)),m.get_blend_shape_count(),sm,sm.albedo_color,sm.albedo_texture,sm.transparency,sm.metallic,sm.roughness,sm.metallic_specular,sm.cull_mode,sm.depth_draw_mode,sm.blend_mode,sm.render_priority])
 	return out
+func near(a:float,b:float)->bool:return absf(a-b)<.00001
 func bound(model,w:Array,id:int,atlas:Texture2D,glass:Array)->void:
 	var actual:=mats(w)
-	ck(actual[2]==glass[0] and actual[3]==glass[1] and w[2].get_surface_override_material(0)==null and w[3].get_surface_override_material(0)==null,"Both real glass corneas remain exactly original")
+	var source:StandardMaterial3D=glass[0];var shell:StandardMaterial3D=actual[2] as StandardMaterial3D
+	ck(glass[0]==glass[1] and w[2].mesh.surface_get_material(0)==glass[0] and w[3].mesh.surface_get_material(0)==glass[1],"Both actual corneas still share the unmodified licensed source material")
+	ck(shell!=null and shell!=source and actual[3]==shell and shell==model.cz_d7_visual.cornea_material and w[2].get_surface_override_material(0)==shell and w[3].get_surface_override_material(0)==shell,"One private clear shell is shared only by this actor's two genuine corneas")
+	if shell==null:return
+	var original_linear:=source.albedo_color.srgb_to_linear();var corrected_linear:=shell.albedo_color.srgb_to_linear()
+	ck(near(source.metallic,.5) and near(source.roughness,1.) and near(source.metallic_specular,.5) and near(original_linear.r,.5) and near(original_linear.g,.5) and near(original_linear.b,.5) and near(source.albedo_color.a,.1),"Exact original licensed gray metallic shell is still intact")
+	ck(near(shell.metallic,0.) and near(shell.roughness,.18) and near(shell.metallic_specular,.40) and near(corrected_linear.r,.04) and near(corrected_linear.g,.04) and near(corrected_linear.b,.04),"Restraint: dielectric shell uses measured neutral .04 LINEAR scatter, .18 roughness and .40 specular")
+	ck(shell.albedo_color.a==source.albedo_color.a and shell.transparency==source.transparency and shell.cull_mode==source.cull_mode and shell.depth_draw_mode==source.depth_draw_mode and shell.blend_mode==source.blend_mode and shell.render_priority==source.render_priority,"Exact opacity/transparency, cull, depth, blend and priority preserved")
+	ck(shell.albedo_texture==source.albedo_texture and shell.roughness_texture==source.roughness_texture and shell.normal_texture==source.normal_texture and source.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED,"Shell texture references preserved; no replacement for opaque iris")
 	if id<0:
 		ck(actual[0]==w[0].mesh.surface_get_material(0) and actual[1]==w[1].mesh.surface_get_material(0) and w[0].get_surface_override_material(0)==null and w[1].get_surface_override_material(0)==null,"No colored override on player/peer/reset")
 		return
@@ -56,6 +65,9 @@ func inspect_uv(a:Array)->void:
 		ck(min_r<.03 and max_r>.499 and max_r<.501 and inner==48 and textured_faces==66,"Original UV samples pupil, iris annulus and sclera, in both eyes")
 		var src:StandardMaterial3D=a[side].mesh.surface_get_material(0);var cornea:StandardMaterial3D=a[side+2].mesh.surface_get_material(0)
 		ck(src.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and cornea.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED and cornea.albedo_color.a<.2,"Transparent shell is not accidentally chosen as pigment material")
+		var shell_node:MeshInstance3D=a[side+2];var shell_arr:Array=shell_node.mesh.surface_get_arrays(0)
+		var shell_v:PackedVector3Array=shell_arr[Mesh.ARRAY_VERTEX];var shell_uv:PackedVector2Array=shell_arr[Mesh.ARRAY_TEX_UV];var shell_ix:PackedInt32Array=shell_arr[Mesh.ARRAY_INDEX]
+		ck(shell_v.size()==736 and shell_uv.size()==736 and shell_ix.size()==352*3 and shell_node.skin!=null and shell_node.mesh!=a[side].mesh,"Correct optical override on genuine 736-vertex/352-face paired shells; no shape substitution")
 func crop_rings(tex:Texture2D)->void:
 	var img:=tex.get_image();ck(img!=null and img.get_size()==Vector2i(1024,1024),"Actual licensed atlas is readable")
 	if img==null or img.get_size()!=Vector2i(1024,1024):return
@@ -111,7 +123,9 @@ func run()->void:
 	var peer:=Peer.new();root.add_child(peer);var pm=peer.actor.anatomical_model
 	var w:=parts(m);var wp:=parts(pm);ck(w.size()==4 and wp.size()==4,"Four real licensed eye surfaces on each active rig")
 	if w.size()!=4 or wp.size()!=4:quit(1);return
-	var orig:=mats(w);var glasses:=[orig[2],orig[3]];var atlas:Texture2D=orig[0].albedo_texture
+	var orig:=mats(w);var glasses:=[w[2].mesh.surface_get_material(0),w[3].mesh.surface_get_material(0)];var atlas:Texture2D=orig[0].albedo_texture
+	var player_shell:StandardMaterial3D=orig[2];var peer_shell:StandardMaterial3D=wp[2].get_active_material(0)
+	ck(player_shell!=peer_shell and w[2].mesh==wp[2].mesh and w[3].mesh==wp[3].mesh,"Player and peer share geometry, not a mutable optical material")
 	var stamp:=unchanged_source(w);var digest:=hash(atlas.get_image().get_data())
 	ck(orig[0]==orig[1] and atlas!=null and orig[1].albedo_texture==atlas,"Both eyes originally share same painted source")
 	var uniforms:={}
@@ -128,28 +142,35 @@ func run()->void:
 		bound(pm,wp,-1,atlas,glasses)
 	ck(tones.size()==4,"Four canonical colors; not a new random trait")
 	m.set_face_identity(3);pm.set_face_identity(1)
-	var peer_glass:=mats(wp).slice(2,4);bound(pm,wp,1,atlas,peer_glass)
+	bound(pm,wp,1,atlas,glasses)
 	ck(wp[0].get_active_material(0)!=first and wp[0].mesh==w[0].mesh,"Different actors never share mutable eye material")
 	actor.rotation.y=1.1;actor.pose(0,.65,0.,1.,0.,g);m.set_outfit([6,0,0,0]);bound(m,w,3,atlas,glasses)
 	pm.set_face_identity(-1);bound(pm,wp,-1,atlas,glasses);bound(m,w,3,atlas,glasses)
 	m.set_face_identity(-1);bound(m,w,-1,atlas,glasses)
+	ck(w[2].get_active_material(0)==player_shell and wp[2].get_active_material(0)==peer_shell,"Clear shells survive all face changes, pose, outfit and identity reset without reallocation")
 	ck(unchanged_source(w)==stamp and hash(atlas.get_image().get_data())==digest,"Source vertices, UV, binds, textures and material data stay untouched")
 	# Production crowd validates all slot IDs and drives the real NPC actors.
 	var path:="user://d7_iris_%d_%d"%[OS.get_process_id(),Time.get_ticks_usec()];var game:=G.new();game.save_store=Slots.new(path,path+"/unused.json");game.slot_index=0;game.nickname="Радужка"
 	ck(game.save_game(),"Create synthetic career");root.add_child(game);await process_frame
 	game.set_process(false);game.set_physics_process(false);var crowd=game.npc_crowd;crowd._render_local_roster(true)
 	await native_pixels(m,w)
-	var seen:={};var material_ids:={};var profiles:=hash(crowd.profiles);var before:Array=[game.growth.duplicate(),game.physique.duplicate(true),game.economy.snapshot(),game.outfit.duplicate(),game.records.duplicate(true)]
+	var seen:={};var material_ids:={};var shell_ids:={};var profiles:=hash(crowd.profiles);var before:Array=[game.growth.duplicate(),game.physique.duplicate(true),game.economy.snapshot(),game.outfit.duplicate(),game.records.duplicate(true)]
 	for i in crowd.actors.size():
 		var resident=crowd.actors[i]
 		if not is_instance_valid(resident):continue
 		var nm=resident.actor.anatomical_model;var nw:=parts(nm);bound(nm,nw,i,atlas,glasses)
 		var mt:ShaderMaterial=nw[0].get_active_material(0);material_ids[mt.get_instance_id()]=true;seen[mt.get_shader_parameter("iris_tint")]=true
+		var cm:StandardMaterial3D=nw[2].get_active_material(0);shell_ids[cm.get_instance_id()]=true
+		ck(cm!=player_shell and cm!=peer_shell,"Resident clear shells are not shared across actors")
 	ck(material_ids.size()==30 and seen.size()==4,"Thirty real residents own thirty private materials and share just the source atlas")
-	bound(game.athlete.anatomical_model,parts(game.athlete.anatomical_model),-1,atlas,glasses)
+	ck(shell_ids.size()==30,"All thirty real residents own separate clear-shell resources")
+	var game_eyes:=parts(game.athlete.anatomical_model);bound(game.athlete.anatomical_model,game_eyes,-1,atlas,glasses)
+	var game_shell:StandardMaterial3D=game_eyes[2].get_active_material(0)
+	ck(not shell_ids.has(game_shell.get_instance_id()) and game_shell!=player_shell and game_shell!=peer_shell,"Actual career player owns its own clear shell")
+	ck(unchanged_source(w)==stamp and hash(atlas.get_image().get_data())==digest,"Full roster and player setup leave all shared original eye resources unchanged")
 	ck(hash(crowd.profiles)==profiles and [game.growth,game.physique,game.economy.snapshot(),game.outfit,game.records]==before and game.save_game(),"Purely visual: canonical roster, wallet, growth, outfit and records unchanged")
-	var saved:=game.save_store.read_slot(0);ck(not saved.has("iris") and not saved.has("iris_tint"),"No new career data")
+	var saved:=game.save_store.read_slot(0);ck(not saved.has("iris") and not saved.has("iris_tint") and not saved.has("cornea") and not saved.has("cornea_material"),"No new career data")
 	game.queue_free();actor.queue_free();peer.queue_free();await process_frame
 	for file in DirAccess.get_files_at(path):DirAccess.remove_absolute(ProjectSettings.globalize_path(path.path_join(file)))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
-	print("D7_IRIS ",n," checks, ",bad," failures; actual resident materials ",material_ids.size(),", colors ",seen.size());quit(1 if bad else 0)
+	print("D7_IRIS ",n," checks, ",bad," failures; actual resident materials ",material_ids.size(),", colors ",seen.size(),", clear shells ",shell_ids.size());quit(1 if bad else 0)
