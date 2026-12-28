@@ -127,11 +127,21 @@ func take_case(entry:Dictionary)->void:
 	if not ck(g.exercise==ex,"Actual exercise selection failed"):return
 	await sample("exercise_ready",true)
 	# Real weight-selection channel, not a direct mass write.
+	for child in g.get_children():
+		if child is CanvasLayer:child.show()
 	g.refresh_hud()
+	var workbench=g.load_workbench
+	if not ck(workbench.trigger.is_visible_in_tree() and not workbench.trigger.disabled,"Workbench trigger unavailable"):return
+	workbench.trigger.pressed.emit()
+	if not ck(workbench.visible and workbench.selected_ex==ex,"Actual workbench failed to open"):return
 	for n in 8:
-		if not ck(not g.plus.disabled,"Weight button disabled"):return
-		g.plus.pressed.emit();tick();g.refresh_hud()
-	if not ck(is_equal_approx(g.mass,20.),"Actual + button did not select 20kg"):return
+		if not ck(workbench.up.is_visible_in_tree() and not workbench.up.disabled,"Weight button disabled"):return
+		var load_before:float=g.mass;workbench.up.pressed.emit();tick();workbench.refresh()
+		if not ck(is_equal_approx(g.mass,load_before+2.5),"Workbench + did not commit actual 2.5kg"):return
+	workbench.close.pressed.emit()
+	if not ck(not workbench.visible and is_equal_approx(g.mass,20.),"Actual workbench did not return 20kg"):return
+	for child in g.get_children():
+		if child is CanvasLayer:child.hide()
 	var before:Dictionary=g.records.duplicate(true);var record_key:String=g.record_key();var mass:float=g.mass
 	if ex==22 and not ck(is_equal_approx(mass,35.) and g.squat_stack==[5.0,2.5],"Real loaded squat bar must retain the saved 35kg plate composition"):return
 	if ex==29:
@@ -188,7 +198,8 @@ func run()->void:
 	var app:=Startup.new();var dir:="user://native_mount_%d"%OS.get_process_id();app.store=Slots.new(dir,dir.path_join("unused.json"))
 	var groups:Array=[];groups.resize(16);groups.fill(1.)
 	var mastery:Array=[];mastery.resize(34);mastery.fill(5400.)
-	var fixture:={"version":11,"nickname":"Native QA","height_cm":178,"growth":[1.,1.,1.,1.,1.,1.],"physique":{"fat":14.,"tone":2,"groups":groups},"yard_population":30,"strength":[240,240,240,240,240,240],"endurance":[180,180,180,180,180,180],"explosive_power":180.,"grip_strength":450.,"grip_endurance":240.,"mastery_work_seconds":mastery,"squat_weight":35.,"squat_plates":[5.0,2.5]}
+	var mastered:Array=[];mastered.resize(34);mastered.fill(false);mastered[0]=true
+	var fixture:={"version":11,"nickname":"Native QA","height_cm":178,"growth":[1.,1.,1.,1.,1.,1.],"physique":{"fat":14.,"tone":2,"groups":groups},"yard_population":30,"strength":[240,240,240,240,240,240],"endurance":[180,180,180,180,180,180],"explosive_power":180.,"grip_strength":450.,"grip_endurance":240.,"mastery_work_seconds":mastery,"mastered":mastered,"squat_weight":35.,"squat_plates":[5.0,2.5]}
 	if not ck(app.store.write_slot(0,fixture)==OK,"Fresh diagnostic athlete only"):quit(1);return
 	root.add_child(app);await frames_wait(5);await app.start_slot(0);await frames_wait(3)
 	g=app.game
