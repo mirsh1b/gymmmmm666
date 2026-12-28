@@ -133,8 +133,28 @@ func trial(hz:int,cm:int,kg:int):
  ck(g.save_game(),"real saved slot");var stored:Dictionary=app.store.read_slot(0);stored.erase("saved_at")
  print("TRACE ",hz," ",cm," ",kg," controller=",trace.finish().hex_encode()," save=",JSON.stringify(stored).sha256_text())
  await g.leave_to_menu();await process_frame;app.queue_free();await process_frame
+# Never create a standing-dumbbell witness in a personal career. Accept dedicated CI
+# roots or the actual generated private project_audit profile only.
+func isolated_profile()->bool:
+ var env_name:="APPDATA" if OS.get_name()=="Windows" else "XDG_DATA_HOME"
+ var env_root:=OS.get_environment(env_name)
+ if env_root.is_empty():return false
+ var root_dir:=env_root.replace("\\","/").simplify_path().trim_suffix("/")
+ var folder:=OS.get_user_data_dir().replace("\\","/").simplify_path().trim_suffix("/")
+ if not root_dir.is_absolute_path() or not folder.begins_with(root_dir+"/"):return false
+ for part in root_dir.split("/",false):
+  if part=="dvor-bench-qa" or part.begins_with("dvor-bench-qa."):return true
+ var audit_name:=folder.get_file()
+ var audit_pattern:=RegEx.create_from_string("^DvorAudit_[0-9a-f]{32}$")
+ var project_root:=ProjectSettings.globalize_path("res://").replace("\\","/").simplify_path().trim_suffix("/")
+ return (audit_pattern.search(audit_name)!=null
+  and root_dir.get_file()=="data"
+  and root_dir.get_base_dir().get_file().begins_with("dvor-audit-project-")
+  and project_root==root_dir.get_base_dir().path_join("project")
+  and bool(ProjectSettings.get_setting("application/config/use_custom_user_dir",false))
+  and String(ProjectSettings.get_setting("application/config/custom_user_dir_name",""))==audit_name)
 func run():
- if not OS.get_user_data_dir().contains("dvor-bench-qa"):printerr("synthetic profile required");quit(2);return
+ if not isolated_profile():printerr("Dedicated dvor-bench-qa or project_audit private profile required");quit(2);return
  var args:=OS.get_cmdline_user_args();compare_only=args.has("--compare-only")
  var rates:Array=[int(args[0])] if args.size()>0 and args[0].is_valid_int() else [30,60,120]
  var bodies:Array=[[195,130]] if args.has("--large") else ([[167,50]] if args.has("--small") else [[167,50],[195,130]])
