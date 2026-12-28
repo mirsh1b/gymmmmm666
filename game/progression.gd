@@ -108,25 +108,13 @@ static func valid_new_load(ex: int, kg: float) -> bool:
 		22:
 			return Plates.representable(kg)
 		23:
-			var half_kg := roundi(kg * 2.0)
-			return kg >= Iron.SCOTT_BAR and kg <= Iron.SCOTT_MAX and is_equal_approx(kg * 2.0, float(half_kg)) and scott_reachable(half_kg - roundi(Iron.SCOTT_BAR * 2.0), Iron.SCOTT_PAIRS, 0)
+			return Iron.scott_representable(kg)
 		24, 25, 26, 27:
 			return Iron.DB_LOADS.has(kg)
 		29:
 			return kg >= 2.5 and kg <= Balance.max_weight(ex) and is_equal_approx(kg / 2.5, roundf(kg / 2.5))
 		_:
 			return kg == 0.0
-
-static func scott_reachable(remaining: int, pairs: int, start: int) -> bool:
-	if remaining == 0:
-		return true
-	if pairs <= 0 or remaining < 0:
-		return false
-	for i in range(start, Iron.SCOTT_VALUES.size()):
-		var add := roundi(float(Iron.SCOTT_VALUES[i]) * 4.0)
-		if add <= remaining and scott_reachable(remaining - add, pairs - 1, i):
-			return true
-	return false
 
 # Dynamic records count whole clean repetitions. Timed support starts at the
 # same credited two-second minimum as the actual production hold controller.

@@ -48,7 +48,7 @@ func truth(label:String):
   ck(w.art_box.visible!=w.art_small.visible and (w.art_large.is_visible_in_tree() or w.art_small.is_visible_in_tree()),"actual responsive artwork")
   if bar:
    var stack:Array=g.scott_stack if ez else (g.squat_stack if w.weight_kind=="squat" else g.bench_stack)
-   var used:int=stack.size() if ez else g.PlateLoad.used_mm(stack);var cap:int=g.FreeWeights.SCOTT_PAIRS if ez else g.PlateLoad.SLEEVE_MM
+   var used:int=g.FreeWeights.scott_used_mm(stack) if ez else g.PlateLoad.used_mm(stack);var cap:int=g.FreeWeights.SCOTT_SLEEVE_MM if ez else g.PlateLoad.SLEEVE_MM
    ck(w.sleeve.stack==stack and w.sleeve.occupied==used and w.sleeve.capacity==cap,"actual loaded ordered diagram")
    ck(w.capacity_meter.value==used and w.capacity_meter.max_value==cap and w.capacity_label.text.contains(str(used)+"/"+str(cap)),"actual exact capacity meter")
    ck(card.encloses(w.sleeve.get_global_rect()) and card.encloses(w.capacity_meter.get_global_rect()),"actual diagram and meter fit")
@@ -104,9 +104,9 @@ func go():
   await mount(23,23)
   for i in g.scott_stack.size():await click(w.previous)
   # Two 10 and two 5 kg pairs: the real 8+2*(10+10+5+5)=68kg
-  # max, occupying all four permitted Scott positions.
+  # legacy stack: only the old client treats four pairs as an absolute limit.
   for value:float in [10.,10.,5.,5.]:await click(w.chips[g.FreeWeights.SCOTT_VALUES.find(value)])
-  ck(g.mass==68. and g.scott_stack.size()==4 and w.chips[0].disabled,"actual Scott limit 68kg/4 pairs")
+  ck(g.mass==68. and g.scott_stack.size()==4 and w.chips[0].disabled==(side=="before"),"same physical 68 kg set; only the old client stops after four pairs")
   truth("scott68");await capture("scott68")
   for i in 4:await click(w.previous)
   tap(KEY_ESCAPE);await spin()
