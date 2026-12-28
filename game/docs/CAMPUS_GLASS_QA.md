@@ -1,0 +1,6 @@
+# Public campus glazing: QA and scope
+The 12 original closed 28 mm panes in the gym and shops are retained; only the public glass material changes. Its visible front face, view-dependent reflection, and reduced off-white/teal veil make the indoor equipment and outdoor training stations easier to read through glass. Night and wet-weather controls remain. Residential windows and shelf glazing are separate materials. No collision, lighting, district, station or geometry changes.
+
+The original #693 experiment was rendered in a real Windows career, with three camera pairs, on [run 52165825163](https://github.com/mirsh1b/gymmmmm666/actions/runs/52165825163). The same camera witness is in `tools/campus_glass_native.gd`; `tools/clear_campus_glazing_test.gd` checks registry/geometry and material behavior across four quality profiles and three weather modes. The review workflow compares these three cameras against exact #726, not against an isolated mockup. Windows software-adapter timing does not measure player-PC FPS.
+
+The current native review on [#726, run 52337777751](https://github.com/mirsh1b/gymmmmm666/actions/runs/52337777751) passed on both sides. The owner-facing build now carries forward the newer workbench, HUD and gym frame work: the main proof workflow compares against exact #728 (c3899b43), using the same fixed cameras.
