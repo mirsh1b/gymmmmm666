@@ -228,11 +228,11 @@ func build_dips(offset: Vector3, number: int) -> void:
 	station_label("БРУСЬЯ %d" % number,offset+Vector3(0,1.85,0))
 
 func build_bench(bench: Vector3, row: int) -> void:
-	var posts := Color("#303438")
+	var frames=preload("res://world/gym_frames.gd")
 	preload("res://world/lifting_room_art.gd").pad(box_at(bench + Vector3(0, 0.46, 0.15), Vector3(0.36, 0.12, 1.58), Color("#27353f")))
 	for z in [-0.48, 0.75]:
-		box_at(bench + Vector3(0, 0.22, z), Vector3(0.10, 0.44, 0.12), posts)
-		box_at(bench + Vector3(0, 0.045, z), Vector3(0.62, 0.09, 0.13), posts)
+		frames.beam(self,bench + Vector3(0, 0.22, z), Vector3(0.10, 0.44, 0.12))
+		frames.beam(self,bench + Vector3(0, 0.045, z), Vector3(0.62, 0.09, 0.13),frames.Graphite,.006)
 	for side:float in [-1.,1.]:preload("res://world/bar_hardware.gd").bench_support(self,bench,side)
 	var bar_rack := Node3D.new()
 	rack_bars.append(bar_rack)
@@ -377,21 +377,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			zoom = minf(3.8 if locker_view else 7.0, zoom + (0.10 if locker_view else 0.35))
 
 func build_squat_rack(p: Vector3,index: int) -> void:
-	var steel:=Color("#343e46")
-	var safety:=Color("#ca9f57")
-	var holes: Array[Vector3] = []
-	box_at(p+Vector3(0,0.012,0.12),Vector3(2.55,0.025,2.4),Color("#252a2d"))
-	for x in [-0.86,0.86]:
-		for z in [-0.54,0.82]:
-			box_at(p+Vector3(x,1.08,z),Vector3(0.09,2.16,0.09),steel)
-			box_at(p+Vector3(x,0.05,z),Vector3(0.25,0.10,0.36),steel)
-			for i in range(12):
-				holes.append(p+Vector3(x,0.64+i*0.115,z+0.047))
-		box_at(p+Vector3(x,0.79,0.14),Vector3(0.10,0.085,1.45),safety)
-		box_at(p+Vector3(x,2.12,0.14),Vector3(0.12,0.12,1.45),steel)
-	_fixed_boxes(holes, Vector3(0.033,0.034,0.006), Color("#161d22"))
-	box_at(p+Vector3(0,2.12,-0.54),Vector3(1.82,0.12,0.12),steel)
-	box_at(p+Vector3(0,2.12,0.82),Vector3(1.82,0.12,0.12),steel)
+	var frames=preload("res://world/gym_frames.gd")
+	frames.lifting_mat(self,p);frames.squat(self,p)
 	var bar_node:=Node3D.new()
 	add_child(bar_node)
 	bar_node.position=p+Vector3(0,1.42,0.025)
