@@ -312,6 +312,7 @@ static func refresh_hud(g: State) -> void:
 		g.sync_hud_visibility()
 		return
 	var compact: bool=g.mounted and g.active
+	preload("res://ui/editorial/field_hud.gd").refresh(g)
 	if g.economy.expire_contract(g.total_training):
 		g.save_game()
 	if is_instance_valid(g.wallet_label):
@@ -333,13 +334,18 @@ static func refresh_hud(g: State) -> void:
 	g.workout_wallet_row.visible=not compact
 	if g.mounted:
 		g.output_state.text="ОТКАЗ" if g.failed else ("ПОДХОД" if g.active else "ПОДГОТОВКА")
+		var design=preload("res://ui/editorial/editorial_ui.gd")
+		var cue_color:Color=design.RED if g.failed else (design.ACID if g.active else design.MUTED)
+		if g.output_state.get_theme_color("font_color")!=cue_color:g.output_state.add_theme_color_override("font_color",cue_color)
 		g.movement_name.text=State.NAMES[g.exercise]
 		var timed:=g.exercise in State.Balance.STATICS or g.exercise==9
 		g.counter.text="%.1f с" % g.hold_time if timed else "%d повт." % g.reps
 		# The comparison is the completed personal mark at the start of
 		# this set; never display an empty career as a recorded zero.
 		var reference:=g.set_record_before if g.active and g.set_record_before>=0.0 else record
-		g.record_name.text=("%.1f с" % reference if timed else "%d повт." % roundi(reference)) if reference>0 else "Нет записи"
+		g.record_name.text=("%.1f с" % reference if timed else "%d повт." % roundi(reference)) if reference>0 else "—"
+		g.record_name.tooltip_text="Личный рекорд ещё не установлен." if reference<=0. else "Личный рекорд до этого подхода."
+		g.record_name.accessibility_name=g.record_name.tooltip_text if reference<=0. else "Личный рекорд: "+g.record_name.text
 	g.status.text = g.message
 	var talk_id := g.nearby_npc()
 	g.talk_button.visible=talk_id>=0

@@ -2,12 +2,14 @@ extends RefCounted
 ## Construction, styling and signal wiring of the field HUD.
 
 const State = preload("res://core/session_state.gd")
+const Editorial=preload("res://ui/editorial/editorial_ui.gd")
+const FieldArt=preload("res://ui/editorial/field_hud.gd")
 
 static func label(_g: State, parent: Node, value: String, size: int = 16) -> Label:
 	var l := Label.new()
 	l.text = value
 	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", Color("#eeeeee"))
+	l.add_theme_color_override("font_color", Editorial.PAPER)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(l)
 	return l
@@ -33,7 +35,7 @@ static func panel(_g: State, root: Control, anchor: Vector4, offsets: Vector4) -
 	p.offset_top = offsets.y
 	p.offset_right = offsets.z
 	p.offset_bottom = offsets.w
-	p.add_theme_stylebox_override("panel",State.ClubUI.plate(Color("#18272cf7"),State.ClubUI.LINE,11,true))
+	p.add_theme_stylebox_override("panel",State.ClubUI.plate(Color("#18191cf7"),State.ClubUI.LINE,11,true))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	p.add_child(v)
@@ -131,7 +133,7 @@ static func score_column(_g: State, row: HBoxContainer,ratio: float) -> VBoxCont
 
 static func score_title(g: State, group: VBoxContainer,caption: String) -> Label:
 	var title:=g.label(group,caption,15)
-	title.add_theme_color_override("font_color",Color("#b2cbdb"))
+	title.add_theme_color_override("font_color",Editorial.MUTED)
 	title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	return title
 
@@ -166,7 +168,7 @@ static func build_hud(g: State) -> void:
 	left.add_theme_constant_override("separation", 8)
 	State.ClubUI.folio(left,"01","РАБОЧАЯ СТАНЦИЯ")
 	g.station_heading=g.label(left,"УПРАЖНЕНИЯ",20)
-	g.station_heading.add_theme_color_override("font_color",State.ClubUI.TICKET)
+	FieldArt.heading(g.station_heading,Editorial.ACID)
 	left.add_child(HSeparator.new())
 	# The station already supplies the context. Short action names stay
 	# legible in the narrow side dock; the full catalogue remains in
@@ -200,8 +202,7 @@ static func build_hud(g: State) -> void:
 		selector.custom_minimum_size.y = 42
 		selector.add_theme_font_size_override("font_size", 17)
 	left.add_child(HSeparator.new())
-	g.exercise_focus=g.label(left,"",16)
-	g.exercise_focus.add_theme_color_override("font_color", Color("#bed0de"))
+	FieldArt.focus(g,left)
 	g.grip_button = g.hud_action(left, "Хват: обычный", g.change_grip)
 	g.goal = g.label(left, "", 16)
 	g.load_unit=g.label(left,"",16);g.load_unit.add_theme_color_override("font_color",State.ClubUI.WATER)
@@ -245,7 +246,7 @@ static func build_hud(g: State) -> void:
 	var readiness := g.panel(readiness_dock, Vector4.ZERO, Vector4.ZERO)
 	g.readiness_panel = readiness.get_parent() as Control
 	g.readiness_title = g.label(readiness,"ГОТОВНОСТЬ",20)
-	g.readiness_title.add_theme_color_override("font_color", State.ClubUI.TICKET)
+	FieldArt.heading(g.readiness_title,Editorial.ACID)
 	g.readiness_summary = g.label(readiness,"",17)
 	g.readiness_meter = ProgressBar.new()
 	g.readiness_meter.max_value = 100.0
@@ -272,7 +273,7 @@ static func build_hud(g: State) -> void:
 	var bottom := g.panel(bottom_dock, Vector4.ZERO, Vector4.ZERO)
 	g.bottom_panel = bottom.get_parent() as Control
 	bottom.add_theme_constant_override("separation",3)
-	g.bottom_panel.add_theme_stylebox_override("panel",State.ClubUI.plate(Color("#18272cf7"),State.ClubUI.LINE,7,true))
+	g.bottom_panel.add_theme_stylebox_override("panel",State.ClubUI.plate(Color("#18191cf7"),State.ClubUI.LINE,7,true))
 	g.respawn_text = g.label(bottom, "", 23)
 	g.status = g.label(bottom, "", 18)
 	g.status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -280,7 +281,7 @@ static func build_hud(g: State) -> void:
 	g.recovery_label.add_theme_color_override("font_color", State.ClubUI.WATER)
 	g.recovery_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	g.motion_label = g.label(bottom, "", 16)
-	g.motion_label.add_theme_color_override("font_color", Color("#bed0de"))
+	g.motion_label.add_theme_color_override("font_color", Editorial.MUTED)
 	g.motion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	g.motion_label.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	g.motion_label.clip_text=false
@@ -302,7 +303,7 @@ static func build_hud(g: State) -> void:
 	g.reserve_meter=g.status_meter(power,false)
 
 	g.hint = g.label(bottom, "", 16)
-	g.hint.add_theme_color_override("font_color", Color("#bed0de"))
+	g.hint.add_theme_color_override("font_color", Editorial.MUTED)
 	g.hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# The extra hold/extend actions wrap at narrow resolutions and high HUD text scales.
 	var controls := g.hud_action_row(bottom)
@@ -378,6 +379,7 @@ static func build_hud(g: State) -> void:
 	g.hud_top.add_theme_constant_override("separation",6)
 	var tool_content := g.panel(g.hud_top, Vector4.ZERO, Vector4.ZERO)
 	g.hud_tools = tool_content.get_parent() as Control
+	FieldArt.vitals(g,tool_content)
 	var wallet_row := HBoxContainer.new()
 	g.workout_wallet_row=wallet_row
 	tool_content.add_child(wallet_row)
@@ -390,9 +392,9 @@ static func build_hud(g: State) -> void:
 	g.contract_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	g.contract_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	g.contract_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	g.contract_label.add_theme_color_override("font_color", Color("#d0dfea"))
+	g.contract_label.add_theme_color_override("font_color", Editorial.MUTED)
 	g.wallet_history_label=g.label(tool_content,"",15)
-	g.wallet_history_label.add_theme_color_override("font_color", Color("#adc1ce"))
+	g.wallet_history_label.add_theme_color_override("font_color", Editorial.MUTED)
 	g.tools_disclosure=g.hud_action(wallet_row,"Инструменты  +",g.toggle_field_tools)
 	g.tools_disclosure.tooltip_text="Камера, звук, настройки и зеркало. Горячие клавиши работают и при свёрнутой панели."
 	g.hud_visual_row = g.hud_action_row(tool_content)
@@ -411,24 +413,26 @@ static func build_hud(g: State) -> void:
 	g.output_state=g.score_title(movement,"ПОДГОТОВКА")
 	g.movement_name=g.label(movement,"",22)
 	g.movement_name.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	FieldArt.heading(g.movement_name)
 	g.output_state.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	g.output_state.add_theme_color_override("font_color",State.ClubUI.WATER)
 	g.training_header.add_child(VSeparator.new())
 	var result:=g.score_column(g.training_header,1.20)
 	g.score_title(result,"РЕЗУЛЬТАТ")
 	g.counter=g.label(result,"",27)
-	g.counter.add_theme_color_override("font_color",State.ClubUI.TICKET)
+	FieldArt.heading(g.counter,Editorial.ACID)
 	g.counter.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	g.training_header.add_child(VSeparator.new())
 	var best:=g.score_column(g.training_header,1.1)
 	g.score_title(best,"РЕКОРД")
 	g.record_name=g.label(best,"",23)
 	g.record_name.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	FieldArt.heading(g.record_name)
 	var notice := g.panel(g.hud_top,Vector4.ZERO,Vector4.ZERO)
 	g.record_popup=notice.get_parent() as Control
 	g.record_popup.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var title := g.label(notice,"ЛИЧНЫЙ РЕКОРД",18)
-	title.add_theme_color_override("font_color",State.ClubUI.TICKET)
+	FieldArt.heading(title,Editorial.ACID)
 	title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	g.record_popup_text=g.label(notice,"",18)
 	g.record_popup_text.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER

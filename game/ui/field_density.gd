@@ -34,6 +34,7 @@ static func apply(g:S)->void:
 	var training:=g.mounted and g.active
 	var px:=maxf(.25,g.get_viewport().get_stretch_transform().get_scale().y)
 	fit_walking_text(g,px)
+	preload("res://ui/editorial/field_hud.gd").fit(g,px,float(S.PCSettings.HUD_TEXT[g.hud_text_index]))
 	var physical:=maxf(1.0,.84/px)*float(S.PCSettings.HUD_TEXT[g.hud_text_index])
 	for cue in [g.motion_label,g.hint,g.reserve_title,g.fatigue_title]:
 		if is_instance_valid(cue) and not is_equal_approx(cue.get_theme_font_size("font_size"),roundf(16.0*physical)):
@@ -64,10 +65,7 @@ static func apply(g:S)->void:
 	var toggle:Button=g.set_plan_panel.latch
 	toggle.text="Отпустить" if g.set_plan.latched else "Фиксировать"
 	toggle.accessibility_name="Отпустить усилие" if g.set_plan.latched else "Удерживать усилие без нажатого пробела"
-	if g.record_name.text=="Нет записи":
-		g.record_name.text="—"
-		g.record_name.tooltip_text="Личный рекорд ещё не установлен."
-	else:g.record_name.tooltip_text="Личный рекорд до этого подхода."
+
 
 # Only the already existing walking cues, wallet and unfolded tool buttons.
 # Do not change mounted HUD sizing, bag, controls, timers, exercise state or navigation.
@@ -87,8 +85,10 @@ static func fit_walking_text(g:S,px:float)->void:
 			S.UI.scale_text(c,factor)
 	# At narrow 800px the wallet and tools already need most of the row.
 	# Wrap the existing contract caption to its own line instead of forcing
-	# 13 one-word/glyph lines between the two controls. Restore original
-	# parents exactly on mount or when all text fits horizontally.
+	# 13 one-word/glyph lines between the two controls. This also keeps
+	# the now-persistent vital strip separate from preparation cues.
+	# Restore original parents exactly during active training or when
+	# the caption fits horizontally.
 	if not is_instance_valid(g.workout_wallet_row) or not is_instance_valid(g.contract_label):return
 	var row:=g.workout_wallet_row
 	var outer:=row.get_parent() as VBoxContainer
@@ -107,7 +107,7 @@ static func fit_walking_text(g:S,px:float)->void:
 	for line in caption.text.split("\n"):
 		widest_line=maxf(widest_line,caption.get_theme_font("font").get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,caption.get_theme_font_size("font_size")).x)
 	need+=widest_line+2.0*row.get_theme_constant("separation")
-	var separate:=not g.mounted and need>outer.size.x
+	var separate:=not (g.mounted and g.active) and need>outer.size.x
 	if separate and caption.get_parent()==row:
 		caption.reparent(outer,false)
 		outer.move_child(caption,row.get_index()+1)

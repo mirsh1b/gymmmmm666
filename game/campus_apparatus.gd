@@ -1,4 +1,5 @@
 extends RefCounted
+const Frames=preload("res://world/gym_frames.gd")
 const Finish=preload("res://world/lifting_room_art.gd")
 # Map-side fixtures only. Dynamic grips/weights on an occupied apparatus are drawn by its athlete.
 const Scott=preload("res://world/scott_implement.gd")
@@ -25,12 +26,12 @@ func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
 		idle=Node3D.new();idle.name="EquipmentIdle_%d"%id
 		y.add_child(idle);idle.position=p;free_bars[id]=idle
 	if kind==23:
-		y.box_at(p+Vector3(0,.045,.02),Vector3(.32,.09,1.40),STEEL)
+		Frames.beam(y,p+Vector3(0,.045,.02),Vector3(.32,.09,1.40))
 		for z in [-.54,.48]:
-			y.box_at(p+Vector3(0,.055,z),Vector3(.78,.11,.14),STEEL)
-		y.box_at(p+Vector3(0,.245,.39),Vector3(.12,.42,.12),STEEL)
+			Frames.beam(y,p+Vector3(0,.055,z),Vector3(.78,.11,.14))
+		Frames.beam(y,p+Vector3(0,.245,.39),Vector3(.12,.42,.12))
 		Finish.pad(y.box_at(p+Vector3(0,.42,.39),Vector3(.52,.08,.42),PAD))
-		y.box_at(p+Vector3(0,.43,-.23),Vector3(.12,.78,.12),STEEL)
+		Frames.beam(y,p+Vector3(0,.43,-.23),Vector3(.12,.78,.12))
 		var pad:MeshInstance3D=Finish.pad(y.box_at(p+Vector3(0,.851,-.215),Vector3(.64,.082,.402),PAD))
 		pad.rotation.x=-atan2(.23,.33)
 		var ez:=Node3D.new();ez.name="ParkedEZ";idle.add_child(ez);ez.position=Scott.PARK
@@ -39,8 +40,8 @@ func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
 		y.station_label("СКАМЬЯ СКОТТА",p+Vector3(0,1.68,-.45))
 	elif kind==24:
 		for z in [-.48,.75]:
-			y.box_at(p+Vector3(0,.22,z),Vector3(.12,.44,.12),STEEL)
-			y.box_at(p+Vector3(0,.045,z),Vector3(.68,.09,.13),STEEL)
+			Frames.beam(y,p+Vector3(0,.22,z),Vector3(.12,.44,.12))
+			Frames.beam(y,p+Vector3(0,.045,z),Vector3(.68,.09,.13))
 		Finish.pad(y.box_at(p+Vector3(0,.46,.15),Vector3(.36,.12,1.58),PAD))
 		dumbbells.build(y,p,STEEL)
 		y.station_label("ГАНТЕЛИ",p+Vector3(-.78,1.83,-.5))
