@@ -1,0 +1,66 @@
+name: Anim02 real weighted landing native A/B
+on:
+  push:
+    branches: [dvor-dec28-anim02-landing-qa]
+permissions:
+  contents: read
+jobs:
+  landing:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [before, after]
+    runs-on: windows-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.variant == 'before' && '2685c304878a4c25d3a4a37f48ddacf1d3bab3fc' || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: qa_source
+          sparse-checkout: game/tools/native_landing_witness.gd
+          sparse-checkout-cone-mode: false
+      - name: Capture actual Windows Forward+ weighted landing originals
+        shell: pwsh
+        run: |
+          $qa=Join-Path $env:RUNNER_TEMP "dvor-native-mount-qa.$env:GITHUB_RUN_ID"
+          $env:APPDATA=Join-Path $qa "data"
+          $env:LOCALAPPDATA=Join-Path $qa "cache"
+          $env:DVOR_NATIVE_MOUNT_OUT=Join-Path $qa "artifacts"
+          $env:DVOR_LANDING_SHA=(git rev-parse HEAD).Trim()
+          $out=$env:DVOR_NATIVE_MOUNT_OUT
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          Copy-Item qa_source/game/tools/native_landing_witness.gd game/tools/native_landing_witness.gd -Force
+          $z=Join-Path $qa "godot.zip"
+          $bin=Join-Path $qa "godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if ($LASTEXITCODE -ne 0) { throw 'Official Godot download failed' }
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if (!$exec) { throw 'No console engine' }
+          & $exec --headless --editor --path game --import *> "$out/import.log"
+          if ($LASTEXITCODE -ne 0 -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|Parse Error:|ERROR:')) { throw 'Project import failed' }
+          & $exec --path game --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script res://tools/native_landing_witness.gd *> "$out/native.log"
+          if ($LASTEXITCODE -ne 0 -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|ERROR:')) { Get-Content "$out/native.log" -Tail 30; throw 'Native capture failed' }
+          $r=Get-Content "$out/receipt.json" -Raw | ConvertFrom-Json
+          if (!$r.passed -or !$r.native -or $r.os -ne 'Windows' -or $r.renderer -ne 'forward_plus' -or $r.driver -ne 'd3d12' -or $r.adapter -notmatch 'Microsoft Basic Render Driver' -or $r.source_sha -ne $env:DVOR_LANDING_SHA -or $r.cases.Count -ne 1 -or $r.cases[0].kg -ne 20) { throw 'Wrong renderer, fixture or source' }
+          $feet=@($r.frames | Where-Object { $_.phase -like 'ground_return_*' })
+          if ($feet.Count -ne 7) { throw 'Missing actual post-release frames' }
+          $min=($feet | Measure-Object -Property sole_floor_mm -Minimum).Minimum
+          if ('${{ matrix.variant }}' -eq 'before' -and $min -gt -25) { throw 'Baseline did not reproduce sole clipping' }
+          if ('${{ matrix.variant }}' -eq 'after' -and $min -lt -2) { throw 'Candidate did not keep actual sole above floor' }
+          foreach ($im in $r.frames) {
+            $path=Join-Path $out $im.file
+            if ($im.width -lt 800 -or $im.height -lt 450 -or !(Test-Path $path) -or $im.d7_held -ne 0 -or (Get-FileHash $path -Algorithm SHA256).Hash -ne $im.sha256) { throw 'Original frame verification failed' }
+          }
+          Write-Host "Verified $($r.frames.Count) native original PNGs sole min=$min mm"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: anim02-native-landing-${{ matrix.variant }}-${{ github.sha }}
+          path: ${{ runner.temp }}/dvor-native-mount-qa.${{ github.run_id }}/artifacts/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7
