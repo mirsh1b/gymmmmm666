@@ -28,6 +28,7 @@ uniform sampler2D walk_surface : repeat_enable, filter_linear_mipmap_anisotropic
 uniform sampler2D track_pigment:source_color,repeat_enable,filter_linear_mipmap_anisotropic;
 uniform sampler2D track_surface:repeat_enable,filter_linear_mipmap_anisotropic;
 #include "res://environment/court_epdm.gdshaderinc"
+#include "res://environment/grass_photoscan.gdshaderinc"
 void vertex() {
 	surface_local=VERTEX.xz*vec2(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[2].xyz));
 	world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
@@ -94,14 +95,15 @@ void fragment() {
 		vec2 uv=p*(surface_kind==0?.50:.52);
 		vec3 sample_col;vec3 pack;
 		if(surface_kind==0){
-			sample_col=texture(grass_color,uv).rgb;pack=texture(grass_surface,uv).rgb;
+			grass_photoscan(p,dFdx(p),dFdy(p),noise2(p*.21+vec2(4.17,8.31)),grass_color,grass_surface,sample_col,rough,photo_slopes);
 			sample_col*=.88+.20*broad;
 		}else{
 			sample_col=texture(walk_color,uv).rgb;pack=texture(walk_surface,uv).rgb;
 			sample_col*=.91+.14*broad;
+			rough=clamp(pack.b,.47,.97);
+			photo_slopes=(pack.rg*2.-1.)*.60;
 		}
-		base=sample_col;rough=clamp(pack.b,.47,.97);spec=.34;
-		photo_slopes=(pack.rg*2.-1.)*(surface_kind==0?.53:.60);
+		base=sample_col;spec=.34;
 	}
 	if (surface_kind==1 || surface_kind==2) {
 		vec2 edge_width=max(vec2(0.),pavement_size*.5-abs(surface_local));
