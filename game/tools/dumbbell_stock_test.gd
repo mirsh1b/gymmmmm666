@@ -81,8 +81,27 @@ func peer_and_npc()->void:
 	ck(Stock.observed_gear(tmp,[sid,sid])==null and Stock.observed_gear(tmp,[])==null,"ambiguous or missing reservation not attributed")
 	visitor.position+=Vector3(0,0,10);ck(Stock.observed_gear(tmp,[sid])==null,"distant mesh cannot remove stock")
 	g.npc_crowd.actors=old;s.reconcile(null);visitor.queue_free()
+# Never exercise a personal career slot. The ordinary dedicated profile and
+# project_audit.py's real private custom profile are the only accepted routes.
+func isolated_profile()->bool:
+	var env_name:="APPDATA" if OS.get_name()=="Windows" else "XDG_DATA_HOME"
+	var env_root:=OS.get_environment(env_name)
+	if env_root.is_empty():return false
+	var root_dir:=env_root.replace("\\","/").simplify_path().trim_suffix("/")
+	var folder:=OS.get_user_data_dir().replace("\\","/").simplify_path().trim_suffix("/")
+	if not root_dir.is_absolute_path() or not folder.begins_with(root_dir+"/"):return false
+	for part in root_dir.split("/",false):
+		# The CI uses mktemp, while a manual dedicated root can use the exact name.
+		if part=="dvor-bell-qa" or part.begins_with("dvor-bell-qa."):return true
+	var audit_name:=folder.get_file()
+	var audit_pattern:=RegEx.create_from_string("^DvorAudit_[0-9a-f]{32}$")
+	return (audit_pattern.search(audit_name)!=null
+		and root_dir.get_file()=="data"
+		and root_dir.get_base_dir().get_file().begins_with("dvor-audit-project-")
+		and bool(ProjectSettings.get_setting("application/config/use_custom_user_dir",false))
+		and String(ProjectSettings.get_setting("application/config/custom_user_dir_name",""))==audit_name)
 func run()->void:
-	if not OS.get_user_data_dir().contains("dvor-bell-qa"):printerr("Dedicated dvor-bell-qa profile required");quit(2);return
+	if not isolated_profile():printerr("Dedicated dvor-bell-qa or project_audit private profile required");quit(2);return
 	seed(42872);app=Main.instantiate();var loc="user://bell_%s"%Time.get_ticks_usec();app.store=Slots.new(loc,loc+"/legacy.json")
 	ck(app.store.write_slot(0,{"nickname":"Гантели","version":11,"height_cm":178,"yard_population":1,"strength":[80.,80.,80.,80.,80.,80.],"endurance":[75.,75.,75.,75.,75.,75.]})==OK,"new isolated career")
 	root.add_child(app);await process_frame;await app.start_slot(0,"Гантели");g=app.game

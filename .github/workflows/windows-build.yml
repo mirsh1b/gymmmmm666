@@ -97,6 +97,20 @@ jobs:
             timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "/tmp/$script.log" || exit 1
             if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "/tmp/$script.log"; then exit 1; fi
           done
+      - name: Gate current D7 body, gym apparatus, ring release and earned goals
+        run: |
+          set -o pipefail
+          for script in d7_novice_blend_test d7_biceps_contraction_test scott_implement_test dumbbell_stock_test early_release_visual_test ring_training_test gym_goal_scene_test; do
+            case "$script" in
+              scott_implement_test) prefix=dvor-scott-qa ;;
+              dumbbell_stock_test) prefix=dvor-bell-qa ;;
+              *) prefix=dvor-workout-qa ;;
+            esac
+            profile="$(mktemp -d "$RUNNER_TEMP/$prefix.XXXXXX")"
+            XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" \
+              timeout 180s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script "res://tools/$script.gd" 2>&1 | tee "$profile/$script.log" || exit 1
+            if grep -E 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|ERROR:' "$profile/$script.log"; then exit 1; fi
+          done
       - name: Test native-only server handshake
         run: |
           python -m pip install aiohttp
