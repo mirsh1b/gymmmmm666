@@ -41,10 +41,28 @@ func setup_visual_shoes()->bool:
 			a[Mesh.ARRAY_BONES]=ids;bench_shoe_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a);bench_shoe_mesh.surface_set_material(surf,shoe_original_mesh.surface_get_material(surf))
 	shoe.mesh=bench_shoe_mesh;shoe.skin=skin;shoe.skeleton=shoe.get_path_to(shoe_rig)
 	return true
+# The base mount has already reached its neutral planted pose at raw
+# contact zero. The separate .32s gait-arm blend reuses exercise=0 and
+# contact=1, which otherwise points the toes a second time through
+# the rubber surface. Remove only that obsolete exercise toe pitch
+# from both visible foot and shoe, retaining gait yaw/pitch and the driver.
+func visual_foot_driver(control:int)->Transform3D:
+	var t:Transform3D=driver.rig.get_bone_global_pose(control)
+	var actor=driver.get_parent()
+	if not is_instance_valid(actor) or actor.motion_mode!=-1 or actor.return_mode!=0 or actor.return_source.is_empty() or actor.last_mount>.001:return t
+	var side:int=0 if control==7 else 1
+	var gait:Dictionary=actor.last_pose.get("gait",{})
+	var yaw:float=float(gait.get("foot_yaws",[0.,0.])[side])
+	var pitch:float=float(actor.last_pose.get("pitch",[0.,0.])[side])
+	var q:=Quaternion(Vector3.UP,yaw)
+	var neutral:Vector3=q*driver.rig.get_bone_rest(control).basis.y.normalized()
+	var direction:Vector3=Quaternion(q*Vector3.RIGHT,pitch)*neutral
+	t.basis=Basis(Quaternion(t.basis.y.normalized(),direction.normalized()))*t.basis
+	return t
 func update_visual_shoes()->void:
 	if not is_instance_valid(shoe_rig):return
 	for n in 2:
-		var b:int=[7,13][n];var t:Transform3D=driver.rig.get_bone_global_pose(b)
+		var b:int=[7,13][n];var t:Transform3D=visual_foot_driver(b)
 		t.origin=visual_leg_points[b];shoe_rig.set_bone_global_pose(n,t)
 	shoe_rig.force_update_all_bone_transforms()
 var imported:Node3D
@@ -434,6 +452,7 @@ func primary(i:int,control:int)->Transform3D:
 	# neutral last as the legacy shoes, so use exactly the shoe's rigid
 	# control rotation delta. No hidden geometry or independent foot roll.
 	if control in [7,13]:
+		current=visual_foot_driver(control)
 		var shoe_rest:Basis=driver.rig.get_bone_rest(control).basis.orthonormalized()
 		var source_frame:Basis=render_rest[i].basis.orthonormalized()
 		return Transform3D(current.basis.orthonormalized()*shoe_rest.transposed()*source_frame,visual_leg_points[control])
