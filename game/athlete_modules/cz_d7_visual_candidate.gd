@@ -64,6 +64,9 @@ var biceps_keys:=PackedInt32Array([-1,-1])
 var last_biceps_weight:=PackedFloat32Array([0.,0.])
 
 var skin_source_material:StandardMaterial3D
+const ResidentIris=preload("res://assets/cz_d7/d7_resident_iris.gdshader")
+var opaque_eyes:Array[MeshInstance3D]=[]
+var iris_material:ShaderMaterial
 var skin_material:ShaderMaterial
 const D7SkinShader=preload("res://assets/cz_d7/d7_skin.gdshader")
 const D7VeinMask=preload("res://assets/cz_d7/D7_venous_mask.png")
@@ -86,6 +89,8 @@ var last_good_hip:=Vector3.ZERO
 var last_good_shoes:Array[Transform3D]=[]
 func setup_appearance()->bool:
 	for m in render_meshes:
+		# Glass corneas are separate imported nodes; never dye their transparency/glint.
+		if String(m.name) in ["Eye2_Eye_0","Eye3_Eye_0"]:opaque_eyes.append(m)
 		var is_briefs:bool=String(m.name).contains("briefs")
 		var is_hair:bool=String(m.name).begins_with("Groom") or String(m.name).begins_with("Taper crop")
 		if is_hair:
@@ -155,6 +160,7 @@ func apply_appearance()->void:
 			if m.mesh!=styled:
 				m.mesh=styled
 				for surf:int in m.mesh.get_surface_count():m.set_surface_override_material(surf,groom_overrides[surf])
+	apply_resident_irises()
 	var hair_tint:Color=Faces.HAIR_COLORS[int(driver.face_profile[8])] if driver.face_identity>=0 else Color.WHITE
 	for n in hair_materials.size():
 		hair_materials[n].albedo_color=hair_colors[n] if driver.face_identity<0 else hair_colors[n].lerp(hair_tint*.30,.50)
@@ -163,6 +169,23 @@ func apply_appearance()->void:
 	if is_instance_valid(props):
 		props.set_items(cap_id,phone_id)
 		update_headwear()
+func apply_resident_irises()->void:
+	if opaque_eyes.size()!=2:return
+	if driver.face_identity<0:
+		for eye in opaque_eyes:
+			if eye.get_surface_override_material(0)!=null:eye.set_surface_override_material(0,null)
+		return
+	if iris_material==null:
+		var original:=opaque_eyes[0].mesh.surface_get_material(0) as StandardMaterial3D
+		if original==null or original.albedo_texture==null:return
+		iris_material=ShaderMaterial.new()
+		iris_material.shader=ResidentIris
+		iris_material.set_shader_parameter("eye_atlas",original.albedo_texture)
+		iris_material.set_shader_parameter("eye_roughness",original.roughness)
+		iris_material.set_shader_parameter("eye_specular",original.metallic_specular)
+	iris_material.set_shader_parameter("iris_tint",Faces.IRIS_COLORS[int(driver.face_profile[9])])
+	for eye in opaque_eyes:
+		if eye.get_surface_override_material(0)!=iris_material:eye.set_surface_override_material(0,iris_material)
 func update_skin_physiology()->void:
 	if skin_material==null:return
 	skin_material.set_shader_parameter("pump",driver.visual_pump)
