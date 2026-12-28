@@ -65,7 +65,7 @@ static func toggle_npc_dialogue(g: State) -> void:
 		return
 	g.talk_clock=0.0
 	g.talk_wait_left=8.0
-	g.npc_dialogue.open_for(id,g.npc_crowd.conversation_data.bind(id),true)
+	g.npc_dialogue.open_for(id,g.npc_crowd.conversation_data.bind(id),true,func():return g.records)
 	if not g.npc_dialogue.visible:
 		g.end_player_conversation(id)
 

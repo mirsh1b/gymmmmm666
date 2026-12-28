@@ -17,6 +17,8 @@ var target_id: int = -1
 var waiting:=false
 var submitting:=false
 var selected_ex:=0
+var local_records:Callable
+var common_weight:Button
 var source: Callable
 var dialogue_shell: PanelContainer
 var heading: Label
@@ -94,6 +96,9 @@ func _ready() -> void:
 	bench_input.value_changed.connect(func(_value:float): refresh_rules())
 	rules=caption(entry_col,"",17,Club.PAPER)
 	mark=caption(entry_col,"",15,Club.MUTED)
+	common_weight=action(entry_col,"Взять общий вес");common_weight.hide()
+	common_weight.tooltip_text="Подставить самый тяжёлый общий вес из двух журналов. Приглашение не отправляется."
+	common_weight.pressed.connect(apply_common_weight)
 	status_text=caption(outer,"",16,Club.TICKET)
 	var footer:=HBoxContainer.new();footer.add_theme_constant_override("separation",8);outer.add_child(footer)
 	back=action(footer,"Назад");back.tooltip_text="Закрыть без приглашения · Esc";back.pressed.connect(close_dialogue)
@@ -138,12 +143,12 @@ func fit() -> void:
 	dialogue_shell.size=extent
 	dialogue_shell.position=((size-extent)*.5).floor()
 
-func open_for(id:int,provider:Callable,awaiting:bool=false) -> void:
+func open_for(id:int,provider:Callable,awaiting:bool=false,own_book:Callable=Callable()) -> void:
 	if target_id>=0:close_dialogue()
 	if id<0 or not provider.is_valid():return
 	var data:Dictionary=provider.call()
 	if data.is_empty() or not data.get("profile") is Dictionary:return
-	target_id=id;source=provider;waiting=awaiting;submitting=false;selected_ex=0
+	target_id=id;source=provider;local_records=own_book;waiting=awaiting;submitting=false;selected_ex=0
 	heading.text=Origins.display_name(data.profile,id)
 	kicker.text="Сначала подход соперника, затем твой. Один и тот же снаряд для обоих."
 	bench_input.value=50;body_scroll.scroll_vertical=0;show();present();fit.call_deferred()
@@ -173,14 +178,63 @@ func refresh_rules() -> void:
 	if idx<0:return
 	weight_row.visible=selected_ex==6
 	rules.text=RULES[idx]
+	common_weight.visible=selected_ex==6 and source.is_valid() and local_records.is_valid()
 	if not source.is_valid():mark.text="";return
-	var data:Dictionary=source.call()
-	var p:Dictionary=data.get("profile",{})
-	var kg:=bench_input.value if selected_ex==6 else 0.0
-	mark.text="Личный результат соперника в этих условиях: пока нет записи."
-	for row in Book.record_rows(p.get("records",{})):
-		if int(row.ex)==selected_ex and int(row.grip)==0 and is_equal_approx(float(row.kg),kg):
-			mark.text="Личный результат соперника в этих условиях: "+result_text(selected_ex,float(row.value));break
+	var opponent:=opponent_profile()
+	if opponent.is_empty():
+		common_weight.hide();mark.text="Данные соперника недоступны.";return
+	var theirs:Variant=opponent.get("records")
+	var peer:=marks_for(theirs,selected_ex)
+	var kg:float=bench_input.value if selected_ex==6 else 0.0
+	var key:=roundi(kg*2.0)
+	var other:=mark_at(peer,key,theirs is Dictionary)
+	if not local_records.is_valid():
+		mark.text="Личный результат соперника в этих условиях: "+other;return
+	var mine_raw:Variant=local_records.call()
+	var mine:=marks_for(mine_raw,selected_ex)
+	mark.text="В этих условиях\nВы: %s  ·  Соперник: %s"%[mark_at(mine,key,mine_raw is Dictionary),other]
+	if selected_ex!=6:return
+	var common:=shared_bar(mine,peer)
+	common_weight.disabled=waiting or submitting or common<0
+	common_weight.text="Взять общий вес: %s кг"%String.num(common*.5,1).trim_suffix(".0").replace(".",",") if common>=0 else "Нет общего веса с записью"
+
+# An exact-condition lookup of earned repetitions/hold time. The journal
+# validates encoding and grip; reject damaged older bench weights and reps.
+static func marks_for(raw:Variant,ex:int)->Dictionary:
+	var values:Dictionary={}
+	if not raw is Dictionary:return values
+	for row in Book.record_rows(raw):
+		if row.ex!=ex or row.grip!=0:continue
+		if ex==6 and not Plates.representable(row.kg):continue
+		if ex!=6 and row.kg!=0.0:continue
+		if row.value>=9007199254740992.0 or (ex!=4 and row.value!=floorf(row.value)):continue
+		values[roundi(float(row.kg)*2.0)]=row.value
+	return values
+
+func mark_at(table:Dictionary,key:int,known:bool)->String:
+	if not known:return "нет данных"
+	return result_text(selected_ex,table[key]) if table.has(key) else "пока нет записи"
+
+static func shared_bar(left:Dictionary,right:Dictionary)->int:
+	var best:=-1
+	for key:int in left:
+		if key>best and right.has(key):best=key
+	return best
+
+func opponent_profile()->Dictionary:
+	if not source.is_valid():return {}
+	var data:Variant=source.call()
+	if not data is Dictionary or data.get("id",target_id)!=target_id or not data.get("profile") is Dictionary:return {}
+	return data.profile
+
+func apply_common_weight()->void:
+	if not visible or waiting or submitting or selected_ex!=6 or not source.is_valid() or not local_records.is_valid():return
+	# Re-read on activation: a stale button must never reuse another resident's mark.
+	var opponent:=opponent_profile()
+	if opponent.is_empty():refresh_rules();return
+	var common:=shared_bar(marks_for(local_records.call(),6),marks_for(opponent.get("records"),6))
+	if common>=0:bench_input.value=common*0.5
+	refresh_rules()
 
 func submit(shared:bool=false) -> void:
 	if not visible or waiting or submitting or target_id<0 or selected_ex not in SPORTS:return
@@ -198,7 +252,7 @@ func show_error(message:String) -> void:
 	submitting=false;present();status_text.text=message;status_text.show()
 
 func close_dialogue() -> void:
-	var previous:=target_id;target_id=-1;waiting=false;submitting=false;source=Callable();hide()
+	var previous:=target_id;target_id=-1;waiting=false;submitting=false;source=Callable();local_records=Callable();common_weight.hide();mark.text="";hide()
 	if previous>=0:dialogue_closed.emit(previous)
 
 static func weight_text(row: Dictionary) -> String:
