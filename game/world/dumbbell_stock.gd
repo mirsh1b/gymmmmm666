@@ -41,6 +41,7 @@ func build(y:Node3D,p:Vector3,steel:Color)->void:
 					var end:=MeshInstance3D.new();end.mesh=collar;end.material_override=collar_mat;end.rotation.z=PI*.5;end.position.x=direction*.073;bell.add_child(end)
 				pair.append(bell)
 			pairs[kg]=pair
+	preload("res://world/dumbbell_shelf_tickets.gd").build(y,pairs,rails)
 
 func reconcile(gear)->void:
 	var kg:=-1.;var count:=0
