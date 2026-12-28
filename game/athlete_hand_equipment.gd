@@ -3,9 +3,8 @@ extends Node3D
 # tall players. The stationary station hides its idle implement while in use.
 const Art=preload("res://stock_iron_mesh.gd")
 const Move=preload("res://special_apparatus_motion.gd")
-const SIZES:=[1.25,2.5,5.0,10.0,15.0]
-const PIGMENT:=["#a6afb1","#454951","#dddcd5","#438a69","#d4b142"]
-const RADII:=[0.060,0.076,0.095,0.126,0.149]
+const Scott=preload("res://world/scott_implement.gd")
+const SIZES=preload("res://free_weights.gd").SCOTT_VALUES
 var scott:Node3D
 var db:Array[Node3D]=[]
 var ring:Array[MeshInstance3D]=[]
@@ -30,17 +29,9 @@ func holder()->Node3D:
 func cylinder(parent:Node3D,r:float,h:float,color:String,segments:int,metal:bool=false)->MeshInstance3D:
 	var m:=CylinderMesh.new();m.top_radius=r;m.bottom_radius=r;m.height=h;m.radial_segments=segments;m.rings=1
 	var n:=MeshInstance3D.new();n.mesh=m;n.material_override=mat(color,metal);parent.add_child(n);return n
-func beam(parent:Node3D,a:Vector3,b:Vector3,r:float,color:String)->void:
-	var n:=cylinder(parent,r,a.distance_to(b),color,16,true)
-	n.position=(a+b)*0.5;n.quaternion=Quaternion(Vector3.UP,(b-a).normalized())
 func make_scott()->void:
 	scott=holder()
-	var ps:Array[Vector3]=[Vector3(-0.61,0,0.010),Vector3(-0.33,0,0.010),Vector3(-0.23,0,0),Vector3(-0.115,0,0),Vector3(-0.072,0,0.018),Vector3(0.072,0,0.018),Vector3(0.115,0,0),Vector3(0.23,0,0),Vector3(0.33,0,0.010),Vector3(0.61,0,0.010)]
-	for i in ps.size()-1:beam(scott,ps[i],ps[i+1],0.014 if i not in [0,8] else 0.020,"#b6bfc2")
-	for side in [-1,1]:
-		var stop:=cylinder(scott,0.039,0.020,"#6e787a",24,true);stop.rotation.z=PI/2;stop.position=Vector3(side*0.345,0,0.010)
-		for i in 4:
-			var disc:=cylinder(scott,1,1,"#49514e",28);disc.rotation.z=PI/2;disc.hide();discs.append(disc)
+	Scott.build(scott,discs)
 func make_dbs()->void:
 	for hand in 2:
 		var root:=holder();db.append(root)
@@ -87,14 +78,7 @@ func draw(ex:int,pose:Dictionary,phase:float,sway:float,form:float,mass:float,s:
 		scott.position=(h0+h1)*0.5
 		if not is_equal_approx(mass,displayed_mass):
 			displayed=chosen_stack(mass).duplicate()
-			for i in 2:
-				var x:=0.364
-				for j in 4:
-					var plate:=discs[i*4+j];plate.visible=j<displayed.size()
-					if plate.visible:
-						var k:=SIZES.find(float(displayed[j]));var width:float=0.020+0.0016*float(displayed[j]);var r:float=RADII[k]
-						Art.plate(plate,r,width,float(displayed[j]),Color(PIGMENT[k]));plate.position=Vector3((-1 if i==0 else 1)*(x+width*0.5),0,0.010)
-						x+=width+0.003
+			Scott.layout(discs,displayed)
 			displayed_mass=mass
 	elif ex<=27:
 		var w:=Art.bell_width(mass)

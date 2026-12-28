@@ -2,7 +2,7 @@ extends RefCounted
 const Finish=preload("res://world/lifting_room_art.gd")
 # Map-side fixtures only. Dynamic grips/weights on an occupied apparatus are drawn by its athlete.
 const Art=preload("res://stock_iron_mesh.gd")
-const Plates=preload("res://plate_load.gd")
+const Scott=preload("res://world/scott_implement.gd")
 const FreeWeights=preload("res://free_weights.gd")
 const Layout=preload("res://station_layout.gd")
 const STEEL=Color("#415153")
@@ -33,14 +33,9 @@ func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
 		y.box_at(p+Vector3(0,.43,-.23),Vector3(.12,.78,.12),STEEL)
 		var pad:MeshInstance3D=Finish.pad(y.box_at(p+Vector3(0,.851,-.215),Vector3(.64,.082,.402),PAD))
 		pad.rotation.x=-atan2(.23,.33)
-		for x in [-.37,.37]:
-			y.box_at(p+Vector3(x,.41,-.54),Vector3(.066,.70,.068),STEEL)
-			y.box_at(p+Vector3(x,.729,-.54),Vector3(.09,.06,.17),TRIM)
-		rod(idle,Vector3(-1.21,.76,-.54),Vector3(1.21,.76,-.54),.016,chrome,24)
-		for i in range(2*FreeWeights.SCOTT_PAIRS):
-			var disc:=MeshInstance3D.new();var mesh:=CylinderMesh.new()
-			mesh.radial_segments=32;disc.mesh=mesh;disc.rotation.z=PI*.5;disc.material_override=black.duplicate()
-			idle.add_child(disc);disc.position=Vector3(0,.76,-.54);scott_discs.append(disc)
+		var ez:=Node3D.new();ez.name="ParkedEZ";idle.add_child(ez);ez.position=Scott.PARK
+		Scott.build(ez,scott_discs)
+		Scott.cradles(y,p,ez,STEEL,TRIM)
 		y.station_label("СКАМЬЯ СКОТТА",p+Vector3(0,1.68,-.45))
 	elif kind==24:
 		for z in [-.48,.75]:
@@ -89,6 +84,6 @@ func occupancy(occupied:Array,scott_pairs:Array)->void:
 	for id in free_bars:
 		var idle:Node3D=free_bars[id]
 		idle.visible=not occupied.has(id)
-	if not scott_discs.is_empty() and Plates.valid(scott_pairs) and previous!=scott_pairs:
-		Plates.layout(scott_discs,scott_pairs)
+	if not scott_discs.is_empty() and previous!=scott_pairs and FreeWeights.clean_stack(scott_pairs)==scott_pairs:
+		Scott.layout(scott_discs,scott_pairs)
 		previous=scott_pairs.duplicate()

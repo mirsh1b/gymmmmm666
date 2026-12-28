@@ -1,0 +1,58 @@
+extends RefCounted
+## The same physical 8 kg EZ bar is shown in its cradle and in the athlete’s hands.
+## All coordinates below are implement-local metres, independent of athlete height.
+const Art = preload("res://stock_iron_mesh.gd")
+const Iron = preload("res://free_weights.gd")
+const POINTS := [Vector3(-.61,0,.010),Vector3(-.33,0,.010),Vector3(-.23,0,0),Vector3(-.115,0,0),Vector3(-.072,0,.018),Vector3(.072,0,.018),Vector3(.115,0,0),Vector3(.23,0,0),Vector3(.33,0,.010),Vector3(.61,0,.010)]
+const PIGMENT := ["#a6afb1","#454951","#dddcd5","#438a69","#d4b142"]
+const RADII := [.060,.076,.095,.126,.149]
+const FIRST_FACE := .364
+const PARK := Vector3(0,.773,-.54)
+static var steel: StandardMaterial3D
+static var stop_finish: StandardMaterial3D
+
+static func tube(parent:Node3D, radius:float, length_m:float, segments:int, material:Material)->MeshInstance3D:
+	var mesh:=CylinderMesh.new()
+	mesh.top_radius=radius;mesh.bottom_radius=radius;mesh.height=length_m;mesh.radial_segments=segments;mesh.rings=1
+	var node:=MeshInstance3D.new();node.mesh=mesh;node.material_override=material;parent.add_child(node)
+	return node
+
+static func build(root:Node3D, plates:Array)->void:
+	if not steel:
+		steel=Art.finish(Color("#b6bfc2"),.62,.38)
+		stop_finish=Art.finish(Color("#6e787a"),.62,.38)
+	for i in POINTS.size()-1:
+		var a:Vector3=POINTS[i];var b:Vector3=POINTS[i+1]
+		var shaft:=tube(root,.020 if i in [0,8] else .014,a.distance_to(b),16,steel)
+		shaft.name="Shaft%d"%i;shaft.position=(a+b)*.5;shaft.quaternion=Quaternion(Vector3.UP,(b-a).normalized())
+	for side in [-1,1]:
+		var stop:=tube(root,.039,.020,24,stop_finish);stop.rotation.z=PI*.5;stop.position=Vector3(side*.345,0,.010)
+		for j in Iron.SCOTT_PAIRS:
+			var disc:=MeshInstance3D.new();root.add_child(disc);disc.rotation.z=PI*.5;disc.hide();plates.append(disc)
+
+static func layout(plates:Array, stack:Array)->void:
+	for side in 2:
+		var x:=FIRST_FACE
+		for j in Iron.SCOTT_PAIRS:
+			var plate:MeshInstance3D=plates[side*Iron.SCOTT_PAIRS+j]
+			plate.visible=j<stack.size()
+			if not plate.visible:continue
+			var kg:=float(stack[j]);var k:=Iron.SCOTT_VALUES.find(kg);var width:=.020+.0016*kg
+			Art.plate(plate,RADII[k],width,kg,Color(PIGMENT[k]))
+			plate.position=Vector3((-1 if side==0 else 1)*(x+width*.5),0,.010);x+=width+.003
+
+static func cradles(yard:Node3D,at:Vector3,bar:Node3D,metal:Color,liner:Color)->void:
+	# Under the gently bent shaft at |x|=.280, away from the hands, integral
+	# stops and plate sleeves. Each lifted handle clears both front and rear lips.
+	for side in [-1,1]:
+		var center:=at+Vector3(side*.280,0,PARK.z+.005)
+		# The underside of this 16-sided slanted tube is not an ideal circle.
+		var shaft:MeshInstance3D=bar.get_node("Shaft%d"%(1 if side<0 else 7))
+		var bed_y:=INF
+		for vertex:Vector3 in shaft.mesh.get_mesh_arrays()[Mesh.ARRAY_VERTEX]:
+			bed_y=minf(bed_y,PARK.y+(shaft.transform*vertex).y)
+		var base:=.06;var stem_top:=bed_y-.025
+		var stem:MeshInstance3D=yard.box_at(center+Vector3.UP*((base+stem_top)*.5),Vector3(.056,stem_top-base,.066),metal);stem.name="ScottCradleStem%d"%side
+		var bed:MeshInstance3D=yard.box_at(center+Vector3.UP*(bed_y-.0125),Vector3(.068,.025,.080),liner);bed.name="ScottCradleBed%d"%side
+		for z in [-.034,.034]:
+			var lip:MeshInstance3D=yard.box_at(center+Vector3(0,bed_y+.009,z),Vector3(.068,.018,.012),liner);lip.name="ScottCradleLip"
