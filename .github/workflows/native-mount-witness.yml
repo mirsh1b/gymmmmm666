@@ -1,0 +1,105 @@
+name: Native real mount witness
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'game/tools/native_mount_witness.gd'
+      - '.github/workflows/native-mount-witness.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  witness:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Capture actual Windows Forward+ mount and exit originals
+        shell: pwsh
+        run: |
+          $qa=Join-Path $env:RUNNER_TEMP "dvor-native-mount-qa.$env:GITHUB_RUN_ID"
+          $env:APPDATA=Join-Path $qa "data"
+          $env:LOCALAPPDATA=Join-Path $qa "cache"
+          $env:DVOR_NATIVE_MOUNT_OUT=Join-Path $qa "artifacts"
+          $out=$env:DVOR_NATIVE_MOUNT_OUT
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $z=Join-Path $qa "godot.zip"
+          $bin=Join-Path $qa "godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if ($LASTEXITCODE -ne 0) { throw 'Official Godot download failed' }
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if (!$exec) { throw 'No console engine' }
+          & $exec --headless --editor --path game --import *> "$out/import.log"
+          if ($LASTEXITCODE -ne 0 -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|Parse Error:|ERROR:')) { throw 'Project import failed' }
+          & $exec --path game --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script res://tools/native_mount_witness.gd *> "$out/native.log"
+          if ($LASTEXITCODE -ne 0 -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|ERROR:')) { Get-Content "$out/native.log" -Tail 30; throw 'Native capture failed' }
+          $r=Get-Content "$out/receipt.json" -Raw | ConvertFrom-Json
+          if (!$r.passed -or !$r.native -or $r.os -ne 'Windows' -or $r.renderer -ne 'forward_plus' -or $r.driver -ne 'd3d12' -or $r.adapter -notmatch 'Microsoft Basic Render Driver' -or $r.source_sha -ne $env:GITHUB_SHA -or $r.quality -ne 2 -or $r.cases.Count -ne 3) { throw 'Wrong renderer, fixture or source' }
+          $expectedStations=@{bar_pullup=0;loaded_squat=9;ring_early_release=18}
+          foreach ($case in $r.cases) {
+            if (!$expectedStations.ContainsKey($case.case) -or $case.station -ne $expectedStations[$case.case] -or $case.camera_fov -ne 52 -or $case.camera_position.Count -ne 3 -or $case.camera_rotation.Count -ne 3) { throw 'Before/after station and camera must be fixed' }
+            $caseFrames=@($r.frames | Where-Object { $_.case -eq $case.case })
+            if (!$case.completed_mount -or !$case.completed_exit -or $case.frames -lt 14 -or $caseFrames.Count -ne $case.frames) { throw 'Incomplete real mount or exit' }
+            foreach ($phase in @('before_E','mount_first','mount_complete','exit_first','exit_complete')) {
+              if ($caseFrames.phase -notcontains $phase) { throw "Missing native phase $phase" }
+            }
+          }
+          foreach ($im in $r.frames) {
+            $path=Join-Path $out $im.file
+            if ($im.width -lt 800 -or $im.height -lt 450 -or !(Test-Path $path) -or (Get-FileHash $path -Algorithm SHA256).Hash -ne $im.sha256) { throw 'Original frame verification failed' }
+          }
+          if ($r.frames.Count -lt 42 -or $r.frames.Count -ne (Get-ChildItem $out -Filter '*.png' -Recurse).Count) { throw 'Missing original frames' }
+          # Small per-case bundles are byte-identical originals, never resized or interpolated.
+          $selected=Join-Path $qa "selected"
+          foreach ($case in $r.cases) {
+            $bundle=Join-Path $selected $case.case
+            New-Item -ItemType Directory -Force $bundle | Out-Null
+            $manifest=@()
+            $caseFrames=@($r.frames | Where-Object { $_.case -eq $case.case })
+            $exercisePhase=if ($case.interrupted) { 'partial_before_E' } else { 'clean_unit' }
+            foreach ($phase in @('before_E','mount','mount_complete',$exercisePhase,'exit_first','exit','exit_complete')) {
+              $pool=@($caseFrames | Where-Object { $_.phase -eq $phase })
+              if (!$pool.Count) { throw "Missing selected original $($case.case) $phase" }
+              $middle=[int][Math]::Floor(($pool.Count-1)/2)
+              $im=$pool[$middle]
+              $name="$($case.case)-$phase.png"
+              $copy=Join-Path $bundle $name
+              Copy-Item (Join-Path $out $im.file) $copy
+              if ((Get-FileHash $copy -Algorithm SHA256).Hash -ne $im.sha256) { throw 'Selected original hash mismatch' }
+              $manifest += [ordered]@{file=$name;original=$im.file;phase=$phase;tick=$im.tick;sha256=$im.sha256;width=$im.width;height=$im.height}
+            }
+            Copy-Item "$out/receipt.json" "$bundle/receipt.json"
+            $manifest | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 "$bundle/selected.json"
+            if ((Get-ChildItem $bundle -File | Measure-Object Length -Sum).Sum -gt 30MB) { throw 'Selected original bundle exceeds retrieval limit' }
+          }
+          Write-Host "Verified $($r.frames.Count) native original PNGs; $($r.adapter) software WARP, not owner GPU"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-mount-originals-${{ github.sha }}
+          path: ${{ runner.temp }}/dvor-native-mount-qa.${{ github.run_id }}/artifacts/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-mount-selected-bar_pullup-${{ github.sha }}
+          path: ${{ runner.temp }}/dvor-native-mount-qa.${{ github.run_id }}/selected/bar_pullup/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-mount-selected-loaded_squat-${{ github.sha }}
+          path: ${{ runner.temp }}/dvor-native-mount-qa.${{ github.run_id }}/selected/loaded_squat/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-mount-selected-ring_early_release-${{ github.sha }}
+          path: ${{ runner.temp }}/dvor-native-mount-qa.${{ github.run_id }}/selected/ring_early_release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
