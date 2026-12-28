@@ -162,6 +162,32 @@ func set_motion(value: Dictionary) -> void:
 	if not npc and value.has("bench_entry_style"):
 		actor.bench_entry_style=posmod(int(value.bench_entry_style),4)
 
+# Only an interrupted approach ends between the entry mark and the actual
+# station. Completed mounts originate at the station and retain the original
+# release animation. Both local vectors and saved/network triples are valid.
+static func mount_point(raw:Variant)->Vector3:
+	if raw is Vector3:return raw if raw.is_finite() else Vector3.INF
+	if not raw is Array or raw.size()!=3:return Vector3.INF
+	for v in raw:
+		if not (v is int or v is float) or not is_finite(float(v)):return Vector3.INF
+	return Vector3(float(raw[0]),float(raw[1]),float(raw[2]))
+
+static func interrupted_mount_cap(data:Dictionary,rendered:Vector3)->float:
+	if data.get("phase","")!="exit" or not rendered.is_finite():return -1.
+	var sid:Variant=data.get("station")
+	if not (sid is int or sid is float) or not is_finite(float(sid)) or float(sid)!=floorf(float(sid)):return -1.
+	if float(sid)<0. or float(sid)>=preload("res://station_layout.gd").CENTERS.size():return -1.
+	var center:Vector3=preload("res://station_layout.gd").center(int(sid))
+	var from:=mount_point(data.get("exit_from"))
+	var gate:=mount_point(data.get("exit_to"))
+	if not from.is_finite() or not gate.is_finite() or from.distance_squared_to(center)<.000001:return -1.
+	var axis:=center-gate
+	# All apparatus approaches use the surveyed entry in front of this station.
+	if (gate-center).distance_squared_to(Vector3.BACK*1.25)>.0004:return -1.
+	var reached:float=(from-gate).dot(axis)/axis.length_squared()
+	if reached<-.00001 or reached>=1. or from.distance_squared_to(gate+axis*reached)>.0004:return -1.
+	return clampf((rendered-gate).dot(axis)/axis.length_squared(),0.,maxf(0.,reached))
+
 static func settle_channel(current: float, goal: float, factor: float, epsilon: float=0.001) -> float:
 	var next:=lerpf(current,goal,factor)
 	return goal if absf(next-goal)<=epsilon else next
@@ -258,7 +284,14 @@ func _process(dt: float) -> void:
 		# Mount/release is presentation state, so even authoritative local NPCs
 		# ease it every rendered frame instead of jumping between AI snapshots.
 		# Same exponential coefficient as the yaw smoothing above.
+		var withdrawal:float=interrupted_mount_cap(social_state,position) if npc and mounted and social_state.get("phase","")=="exit" else -1.
+		if withdrawal>=0.:
+			blend_value=minf(blend_value,withdrawal)
+			if not visual_ready or not visual_mounted or visual_ex!=ex:
+				visual_mount=blend_value # first frame after a load/reconnect has no previous pose
+			blend_value=minf(visual_mount,blend_value)
 		visual_mount = settle_channel(visual_mount,blend_value,k)
+		if withdrawal>=0.:visual_mount=minf(visual_mount,withdrawal)
 		visual_speed = settle_channel(visual_speed,speed_value,1.0 if local_npc or not visual_ready else 1.0-exp(-dt*16.0))
 		# Never smooth backwards through a new flight or through a sentinel.
 		visual_air = airborne if airborne<0.0 or visual_air<0.0 or changed or airborne+0.15<visual_air else settle_channel(visual_air,airborne,factor)
