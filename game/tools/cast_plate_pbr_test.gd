@@ -18,6 +18,10 @@ func _initialize()->void:
 		var m:ShaderMaterial=n.mesh.surface_get_material(0)
 		ck(m.shader==Matte and m.get_shader_parameter("coating")==color and m.get_shader_parameter("micro").get_image().has_mipmaps(),"Per-nominal shared physical finish with mipmaps")
 		ck(n.get_child_count()==2 and n.get_child(0).mesh is TextMesh and n.get_child(1).mesh is TextMesh and n.get_meta("casting_kg")==kg,"Both real marks and correct actual load")
+		ck(m.get_shader_parameter("maker_mark")!=null and is_equal_approx(m.get_shader_parameter("radius_m"),r) and m.get_shader_parameter("pendant_axis")==false,"Own cast branding aligned to real face and scale")
+		var belt:=MeshInstance3D.new();Art.plate(belt,r,w,kg,color,true)
+		var pm:ShaderMaterial=belt.mesh.surface_get_material(0)
+		ck(pm!=m and pm.get_shader_parameter("pendant_axis")==true and belt.mesh.get_faces()==n.mesh.get_faces(),"Rotated belt mark without changed geometry or mass");belt.free()
 		var a:=n.mesh.surface_get_arrays(0);var vv:PackedVector3Array=a[Mesh.ARRAY_VERTEX];var mask:PackedVector2Array=a[Mesh.ARRAY_TEX_UV]
 		var metal:=0;var coat:=0
 		for j in vv.size():

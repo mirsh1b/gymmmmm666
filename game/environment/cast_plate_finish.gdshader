@@ -3,6 +3,9 @@ render_mode diffuse_burley, specular_schlick_ggx;
 uniform vec4 coating : source_color = vec4(.49,.27,.12,1.);
 uniform vec4 bright_insert : source_color = vec4(.77,.79,.79,1.);
 uniform sampler2D micro:repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D maker_mark:repeat_disable,filter_linear_mipmap_anisotropic;
+uniform float radius_m=.225;
+uniform bool pendant_axis=false;
 varying vec3 casting_m;
 void vertex(){casting_m=VERTEX;}
 void fragment(){
@@ -22,7 +25,21 @@ void fragment(){
 	float worn_edge=edge*(.10+.18*grain.b);
 	vec3 rubber=coating.rgb*(1.+.25*pebble)*(1.-edge*.37);
 	rubber=mix(rubber,vec3(dot(rubber,vec3(.2126,.7152,.0722))),worn_edge);
-	ALBEDO=mix(rubber,bright_insert.rgb*(1.+.025*band),steel);
+	// Own factory enamel stamp sits on the unused opposite land from the
+	// physical kilogram letters, upright from either side (also on the belt).
+	float face=sign(casting_m.y);
+	vec2 projected=(pendant_axis?vec2(face*casting_m.x,casting_m.z):vec2(face*casting_m.z,-casting_m.x))/radius_m;
+	float land=.5*(.025*1.46/radius_m+.76);
+	vec2 mark_uv=(projected-vec2(0.,land))/vec2(.72,.15)+vec2(.5);
+	float printed=texture(maker_mark,mark_uv).a*(1.-steel)*(1.-edge);
+	// A pressed annular witness line on the outer face appears only near
+	// the otherwise unmarked side shoulders. Preserve the genuine bevel.
+	float rr=radial/radius_m;
+	float f=max(.0005,fwidth(rr));
+	float rails=(1.-smoothstep(.006,.006+f,abs(rr-.881)))*smoothstep(.64,.83,abs(projected.x));
+	vec3 ink=mix(vec3(.58,.58,.52),vec3(.023,.026,.023),smoothstep(.17,.37,dot(coating.rgb,vec3(.2126,.7152,.0722))));
+	vec3 molded=mix(rubber,ink,.68*printed+.22*rails);
+	ALBEDO=mix(molded,bright_insert.rgb*(1.+.025*band),steel);
 	METALLIC=mix(.005,.88,steel);
 	ROUGHNESS=mix(clamp(.76+.13*pebble-edge*.075+.02*band,.55,.88),.275+.035*band,steel);
 	SPECULAR=mix(.37,.52,steel);
