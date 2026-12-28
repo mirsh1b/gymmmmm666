@@ -143,8 +143,28 @@ func inspect(sid:int)->void:
 	var outer_bounds:=AABB(mid+Vector3(-.26,0,-.92),Vector3(.52,1.805,1.84))
 	for n in [bmesh,ink]:
 		for i in 8:ck(outer_bounds.grow(.0001).has_point((n.global_transform*n.get_aabb()).get_endpoint(i)),"existing physical rack full envelope unchanged")
+# Never create a shelf witness in a personal career. Accept dedicated CI
+# roots or the actual generated private project_audit profile only.
+func isolated_profile()->bool:
+	var env_name:="APPDATA" if OS.get_name()=="Windows" else "XDG_DATA_HOME"
+	var env_root:=OS.get_environment(env_name)
+	if env_root.is_empty():return false
+	var root_dir:=env_root.replace("\\","/").simplify_path().trim_suffix("/")
+	var folder:=OS.get_user_data_dir().replace("\\","/").simplify_path().trim_suffix("/")
+	if not root_dir.is_absolute_path() or not folder.begins_with(root_dir+"/"):return false
+	for part in root_dir.split("/",false):
+		if part=="dvor-ticket-qa" or part.begins_with("dvor-ticket-qa."):return true
+	var audit_name:=folder.get_file()
+	var audit_pattern:=RegEx.create_from_string("^DvorAudit_[0-9a-f]{32}$")
+	var project_root:=ProjectSettings.globalize_path("res://").replace("\\","/").simplify_path().trim_suffix("/")
+	return (audit_pattern.search(audit_name)!=null
+		and root_dir.get_file()=="data"
+		and root_dir.get_base_dir().get_file().begins_with("dvor-audit-project-")
+		and project_root==root_dir.get_base_dir().path_join("project")
+		and bool(ProjectSettings.get_setting("application/config/use_custom_user_dir",false))
+		and String(ProjectSettings.get_setting("application/config/custom_user_dir_name",""))==audit_name)
 func run()->void:
-	if not OS.get_user_data_dir().contains("dvor-ticket-qa"):printerr("Use a synthetic dvor-ticket-qa profile");quit(2);return
+	if not isolated_profile():printerr("Dedicated dvor-ticket-qa or project_audit private profile required");quit(2);return
 	var app=Main.instantiate();var prefix="user://tickets-%d"%Time.get_ticks_usec();app.store=Slots.new(prefix,prefix+"/legacy.json")
 	ck(app.store.write_slot(0,{"nickname":"Шильды","version":11,"yard_population":1,"strength":[80.,80.,80.,80.,80.,80.],"endurance":[80.,80.,80.,80.,80.,80.]})==OK,"valid private fixture")
 	root.add_child(app);await process_frame;await app.start_slot(0,"Шильды");g=app.game;g.set_process(false);g.set_physics_process(false)
