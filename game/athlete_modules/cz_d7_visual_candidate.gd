@@ -136,9 +136,16 @@ func apply_appearance()->void:
 	skin_material.set_shader_parameter("pants_color",cloth)
 	skin_material.set_shader_parameter("pants_pattern",Cosmetics.BOTTOM_PATTERNS[bottom])
 	for n in briefs_materials.size():
-		# D7 briefs have one fitted silhouette today. Preserve the proof
-		# color for default, genuine per-instance color for other item IDs.
+		# Keep the original three fitted surfaces and every per-actor material.
 		briefs_materials[n].albedo_color=briefs_colors[n] if bottom==0 else cloth*([1.,.70,1.15][n])
+	# The licensed knit has no side panels: its woven binding follows both
+	# leg openings. Give the two catalog trims distinct physical edges.
+	if bottom==4: # Синие шорты · полосы
+		briefs_materials[1].albedo_color=Color("#56709a")
+		briefs_materials[2].albedo_color=Color("#b8d2ea")
+	elif bottom==6: # Белые шорты · кант
+		briefs_materials[1].albedo_color=Color("#c6cad1")
+		briefs_materials[2].albedo_color=Color("#334862")
 	var cap_id:int=int(outfit[2]);var phone_id:int=int(outfit[3])
 	for m in hair_nodes:
 		var combed:bool=String(m.name).begins_with("Groom")
