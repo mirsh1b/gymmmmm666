@@ -72,6 +72,7 @@ static func update_racks(g: State) -> void:
 		g.yard.specialty.dumbbells.after_remote_pose(g,occupied)
 		var bell_gear=preload("res://world/dumbbell_stock.gd").observed_gear(g,occupied)
 		g.yard.call("update_free_weight_racks",displayed,g.scott_stack,bell_gear)
+	g.yard.bench_prop_visibility.observe(g,occupied)
 
 static func nearby_station_hint(_g: State, id: int, available: bool) -> String:
 	var name_value: String = "Турник" if State.Stations.station_type(id) == 0 else str(State.NAMES[State.Stations.station_type(id)])

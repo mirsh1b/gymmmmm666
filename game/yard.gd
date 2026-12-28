@@ -13,6 +13,7 @@ var rack_bars: Array[Node3D] = []
 var specialty:=preload("res://campus_apparatus.gd").new()
 var squat_bars: Array[Node3D] = []
 var squat_return_display:=preload("res://world/squat_return_display.gd").new()
+var bench_prop_visibility:=preload("res://world/bench_prop_visibility.gd").new()
 var equipment_labels: Array[Label3D]=[]
 var label_clock: float=0.0
 const PlateLoad = preload("res://plate_load.gd")

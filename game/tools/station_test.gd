@@ -38,7 +38,15 @@ func _run() -> void:
 			check(g.athlete.bar.visible and not g.yard.squat_bars[id-9].visible,"Exactly one bar after pickup")
 		if g.station == 6:
 			var row := Layout.rack_index(id)
-			check(not g.yard.rack_bars[row].visible, "Only mounted rack is hidden")
+			check(g.yard.rack_bars[row].visible and not g.athlete.bar.visible,"Reservation retains the real bench bar before rendered pickup")
+			g.athlete.pose(6,0.0,0.0,1.0,g.mass,g.growth,0,false,0.3)
+			g.update_racks()
+			check(g.yard.rack_bars[row].visible and not g.athlete.bar.visible,"Partial entry does not hide the only rod")
+			g.mount_blend=1.0
+			g.athlete.position=pos
+			g.athlete.pose(6,0.0,0.0,1.0,g.mass,g.growth)
+			g.update_racks()
+			check(g.athlete.bar.visible and not g.yard.rack_bars[row].visible,"Only the physically carried bench bar replaces its parked rod")
 			for other in range(3):
 				if other!=row:
 					check(g.yard.rack_bars[other].visible, "Other bench remains available")
