@@ -669,6 +669,7 @@ func pose_special(ex:int,phase:float,sway:float,form:float,mass:float,g:Array,mo
 	target.gait["exercise_phase"]=p
 	var alias:=SpecialMotion.ik_kind(ex)
 	var live:=contact
+	var standing_handover:=false
 	if contact<0.999:
 		var gait:Dictionary=target.gait
 		if ex==24:target=bench_mount_targets(mount_source,target,contact,bench_entry_style,PI)
@@ -684,12 +685,18 @@ func pose_special(ex:int,phase:float,sway:float,form:float,mass:float,g:Array,mo
 				target.hands[i]+=Vector3(side*.07,0.,-.14)*(reach_arc/stature_scale)
 	elif not switch_source.is_empty():
 		switch_time+=clampf(dt,0,0.1);var f:=smoothstep(0,1,switch_time/0.32)
-		var gait:Dictionary=target.gait;target=blend_targets(switch_source,target,f);target.gait=gait
+		var handover:=preload("res://athlete_modules/standing_dumbbell_transition.gd").between(switch_source,target,f,Vector2(upper,fore),width,palm)
+		if not handover.is_empty():
+			target=handover;standing_handover=true
+		else:
+			var gait:Dictionary=target.gait;target=blend_targets(switch_source,target,f);target.gait=gait
 		live=f
 		if f>=1.0:switch_source.clear()
 	if ex==28 and live>=.999:ring_pull_grip_ready=true
 	target=_early_release.targets(self,_visual_release.hinted(target))
-	draw_targets(target,g,alias,0,live)
+	# The explicit arm frames are already anatomically blended; do not
+	# relax them a second time. Equipment and the old switch clock still use live.
+	draw_targets(target,g,alias,0,1.0 if standing_handover else live)
 	# Pendant belongs only to weighted rings; free dumbbells or the preacher
 	# bar must never acquire a second phantom belt, bar or prop.
 	show_weights(0 if ex==29 and live>=0.98 else -1,mass,Vector3(target.hip),Vector3.ZERO,failed,false)
