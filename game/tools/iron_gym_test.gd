@@ -74,9 +74,14 @@ func _run() -> void:
 		check(preload("res://district_map.gd").zone_at(point)=="workout" and not preload("res://district_map.gd").sheltered_at(point),"No mats inside hall")
 	var sp=game.yard.specialty
 	game.yard.update_free_weight_racks([16,17,18],[10.0,5.0])
-	check(not sp.free_bars[16].visible and not sp.free_bars[17].visible and not sp.free_bars[18].visible,"Occupied specialty props transfer to athlete")
-	game.yard.update_free_weight_racks([],[10.0,5.0])
-	check(sp.free_bars[16].visible and sp.free_bars[17].visible and sp.free_bars[18].visible and sp.scott_discs[1].visible and not sp.scott_discs[2].visible,"Restored free fixtures display exact manual plates")
+	check(not sp.free_bars[16].visible and not sp.free_bars[18].visible,"Scott and ring apparatus replace their fixed props")
+	var actual=preload("res://athlete.gd").new();root.add_child(actual)
+	for pair:Array in sp.dumbbells.pairs.values():
+		for bell:Node3D in pair:check(bell.is_visible_in_tree(),"Occupied bay, not yet held: real casting stays parked")
+	actual.pose(27,.5,0.,1.,6.,[0,0,0,0,0,0]);game.yard.update_free_weight_racks([17],[10.,5.],actual.hand_equipment)
+	check(actual.hand_equipment.db[0].is_visible_in_tree() and not sp.dumbbells.pairs[6.][0].is_visible_in_tree() and sp.dumbbells.pairs[6.][1].is_visible_in_tree(),"One physically rendered bell withdraws one matching stocked object")
+	actual.walk(1./60.,0.,[0,0,0,0,0,0]);game.yard.update_free_weight_racks([],[10.0,5.0]);actual.queue_free()
+	check(sp.free_bars[16].visible and sp.dumbbells.pairs[6.][0].is_visible_in_tree() and sp.free_bars[18].visible and sp.scott_discs[1].visible and not sp.scott_discs[2].visible,"Restored free fixtures display exact manual plates")
 	game.queue_free()
 	await process_frame
 	print("IRON gym tests: ",failures," failures")

@@ -440,8 +440,8 @@ func set_rack_stack(row: int,stack: Array) -> void:
 	PlateLoad.layout(rack_plates[row],stack)
 	preload("res://world/bar_hardware.gd").locks(rack_bars[row],PlateLoad.used_mm(stack))
 
-func update_free_weight_racks(occupied:Array,scott_pairs:Array=[]) -> void:
-	specialty.occupancy(occupied,scott_pairs)
+func update_free_weight_racks(occupied:Array,scott_pairs:Array=[],bell_gear=null) -> void:
+	specialty.occupancy(occupied,scott_pairs,bell_gear)
 
 func set_bench_active(value: bool) -> void:
 	rack_bar.visible = not value

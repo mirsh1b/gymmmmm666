@@ -1,7 +1,6 @@
 extends RefCounted
 const Finish=preload("res://world/lifting_room_art.gd")
 # Map-side fixtures only. Dynamic grips/weights on an occupied apparatus are drawn by its athlete.
-const Art=preload("res://stock_iron_mesh.gd")
 const Scott=preload("res://world/scott_implement.gd")
 const FreeWeights=preload("res://free_weights.gd")
 const Layout=preload("res://station_layout.gd")
@@ -9,6 +8,7 @@ const STEEL=Color("#415153")
 const PAD=Color("#395453")
 const TRIM=Color("#cba981")
 var free_bars:Dictionary={}
+var dumbbells=preload("res://world/dumbbell_stock.gd").new()
 var scott_discs:Array=[]
 var previous:Array=[-1]
 func rod(parent:Node3D,a:Vector3,b:Vector3,r:float,mat:Material,faces:int=16)->MeshInstance3D:
@@ -19,11 +19,11 @@ func rod(parent:Node3D,a:Vector3,b:Vector3,r:float,mat:Material,faces:int=16)->M
 	return node
 
 func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
-	var chrome:Material=y.material(Color("#cbd2d5"),0.72,0.30)
 	var black:Material=y.material(Color("#303b40"),0.35)
-	var idle:=Node3D.new()
-	idle.name="EquipmentIdle_%d"%id
-	y.add_child(idle);idle.position=p;free_bars[id]=idle
+	var idle:Node3D
+	if kind!=24:
+		idle=Node3D.new();idle.name="EquipmentIdle_%d"%id
+		y.add_child(idle);idle.position=p;free_bars[id]=idle
 	if kind==23:
 		y.box_at(p+Vector3(0,.045,.02),Vector3(.32,.09,1.40),STEEL)
 		for z in [-.54,.48]:
@@ -42,26 +42,7 @@ func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
 			y.box_at(p+Vector3(0,.22,z),Vector3(.12,.44,.12),STEEL)
 			y.box_at(p+Vector3(0,.045,z),Vector3(.68,.09,.13),STEEL)
 		Finish.pad(y.box_at(p+Vector3(0,.46,.15),Vector3(.36,.12,1.58),PAD))
-		# Rack is left of the bench. Standing movements have 1.25 m to its right.
-		for z in [-.74,.74]:
-			y.box_at(p+Vector3(-1.35,.38,z),Vector3(.12,.76,.14),STEEL)
-			y.box_at(p+Vector3(-1.35,.05,z),Vector3(.52,.10,.14),STEEL)
-		for x in [-1.52,-1.18]:
-			for rail_y in [.72,.39]:
-				y.box_at(p+Vector3(x,rail_y,0),Vector3(.08,.08,1.84),STEEL)
-		for i in range(6):
-			# One matched pair per original rack position, not fictitious sizes.
-			# Share the existing occupancy parent so neither lifted slot persists.
-			var z:float=-.69+.275*i
-			var parent:Node3D=idle if i in [2,3] else y
-			var o:Vector3=Vector3.ZERO if i in [2,3] else p
-			var kg:=float([2,6,12,20,30,40][i])
-			for tier in 2:
-				var bell:=Node3D.new();bell.name="RackBell%d"%i if tier==0 else "RackMate%d"%i
-				parent.add_child(bell);bell.position=o+Vector3(-1.35,(.76 if tier==0 else .43)+Art.bell_radius(kg),z)
-				rod(bell,Vector3(-.085,0,0),Vector3(.085,0,0),.014,chrome)
-				for side in [-1,1]:
-					var head:=MeshInstance3D.new();bell.add_child(head);head.rotation.z=PI*.5;Art.bell_head(head,side,kg)
+		dumbbells.build(y,p,STEEL)
 		y.station_label("ГАНТЕЛИ",p+Vector3(-.78,1.83,-.5))
 	elif kind==28:
 		for dir in [-1.0,1.0]:
@@ -80,7 +61,8 @@ func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
 		y.station_label("ГИМНАСТИЧЕСКИЕ КОЛЬЦА",p+Vector3(0,4.24,0))
 	occupancy([],[])
 
-func occupancy(occupied:Array,scott_pairs:Array)->void:
+func occupancy(occupied:Array,scott_pairs:Array,bell_gear=null)->void:
+	dumbbells.reconcile(bell_gear)
 	for id in free_bars:
 		var idle:Node3D=free_bars[id]
 		idle.visible=not occupied.has(id)
