@@ -1,5 +1,8 @@
 extends "res://journal/record_layout.gd"
 ## Public record-book entry point: navigation, filters and page rendering.
+const PracticeCircuitView=preload("res://ui/practice_circuit_view.gd")
+var practice_circuit:RefCounted
+var circuit_choice:=0
 
 func _ready() -> void:
 	build_layout(select_page, change_category, change_search, change_status, rebuild_loads, render_rows)
@@ -207,6 +210,7 @@ func render_overview() -> void:
 		var last: Array=history_records[-1]
 		var ex: int=int(last[1])
 		text_label(list,"Последний рекорд · "+EXERCISES[ex]+" — "+value_caption(ex,float(last[4])),15,GOLD)
+	if is_instance_valid(practice_circuit):PracticeCircuitView.render(self,list,practice_circuit)
 
 func toggle_regions()->void:
 	show_regions=not show_regions

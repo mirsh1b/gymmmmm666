@@ -328,6 +328,7 @@ static func make_record_chime(_g: State) -> AudioStreamWAV:
 	return stream
 
 static func finish_set(g: State) -> void:
+	var personal_set:bool=not g.sport_meet.locked() and (not is_instance_valid(g.npc_crowd) or not g.npc_crowd.duel_active())
 	if g.sport_meet.locked():g.sport_meet.finish(g.station_id,g.exercise,g.mass,g.grip,g.reps if g.active else 0,g.best_hold if g.active else 0.)
 	if is_instance_valid(g.npc_crowd):
 		g.npc_crowd.submit_duel_player(g.exercise,g.mass,g.grip,g.reps,g.best_hold)
@@ -371,6 +372,7 @@ static func finish_set(g: State) -> void:
 		g.message = "Подход завершён. Прогресс сохранён." if g.reps > 0 or g.best_hold >= 2.0 else "Нет чистых повторов / удержания 2 с — только усталость."
 		if g.set_record_before>=0.0:g.economy.award_achievements(g.records)
 		g.capture_progress(g.set_record_before>=0.0)
+		if personal_set:g.practice_circuit.observe(g.exercise,g.mass,g.reps,g.best_hold,g.credited_hold)
 	g.reset_set()
 	g.save_game()
 

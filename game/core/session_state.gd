@@ -156,6 +156,7 @@ var earned_growth: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var recent_dose: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var recent_grip := 0.0
 var recent_power := 0.0
+var practice_circuit := preload("res://core/practice_circuit.gd").new()
 var record_book: RecordBook
 var tree_panel: Control:
 	get: return record_book
