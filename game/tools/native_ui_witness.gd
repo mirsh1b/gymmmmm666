@@ -9,6 +9,8 @@ var originals:Array=[]
 var observed:Array=[]
 var resident_receipt:Dictionary={}
 var extent:=Vector2i.ZERO
+var requested_extent:=Vector2i.ZERO
+var viewport_mode:=""
 
 func safe_profile()->bool:
 	var name:="APPDATA" if OS.get_name()=="Windows" else "XDG_DATA_HOME"
@@ -28,20 +30,33 @@ func settle(n:=6)->void:
 	for i in n:await process_frame
 
 func resize_to(wanted:Vector2i)->bool:
+	requested_extent=wanted;viewport_mode="normal" if wanted.x==1280 else "compact"
 	extent=wanted;root.size=wanted
 	if not logic_only:
 		root.mode=Window.MODE_WINDOWED;root.borderless=true;root.unresizable=false;root.min_size=Vector2i.ZERO;root.max_size=Vector2i.ZERO
-		root.position=DisplayServer.screen_get_position(DisplayServer.window_get_current_screen());root.grab_focus()
-		var requested:=wanted
+		var si:=DisplayServer.window_get_current_screen();var screen:=Rect2i(DisplayServer.screen_get_position(si),DisplayServer.screen_get_size(si))
+		root.position=screen.position;root.grab_focus();await settle(3)
+		# Hosted Windows desktops sometimes expose only 1024x768. Native
+		# normal fallback keeps the 16:9 shape; never enlarge/crop a raster.
+		var target:=wanted
+		if wanted.x==1280 and (screen.size.x<wanted.x or screen.size.y<wanted.y):
+			var fit:=minf(float(screen.size.x)/wanted.x,float(screen.size.y)/wanted.y)
+			target=Vector2i(floori(wanted.x*fit),floori(wanted.y*fit))
+		var requested:=target
 		for i in 4:
 			root.size=requested;await settle(5);RenderingServer.force_draw(true,DT)
-			var diff:=wanted-DisplayServer.window_get_size()
+			var diff:=target-DisplayServer.window_get_size()
 			if diff==Vector2i.ZERO:break
-			if absi(diff.x)>32 or absi(diff.y)>32:break
+			if absi(diff.x)>4 or absi(diff.y)>4:break
 			requested+=diff
-		var client:=Rect2i(DisplayServer.window_get_position(),DisplayServer.window_get_size());var si:=DisplayServer.window_get_current_screen();var screen:=Rect2i(DisplayServer.screen_get_position(si),DisplayServer.screen_get_size(si))
-		var safe:=client.size==wanted and screen.encloses(client) and DisplayServer.window_is_focused()
-		ck(safe,"Actual native client matches requested size "+str(wanted));if not safe:return false
+		# Root layout and captured pixels must correspond to this actual client.
+		var client:=Rect2i(DisplayServer.window_get_position(),DisplayServer.window_get_size());extent=client.size
+		var mode_ok:=extent.x==target.x and absi(extent.y-target.y)<=4
+		if wanted.x==1280:mode_ok=mode_ok and extent.x>=960 and extent.y>=540 and extent.x<=wanted.x and extent.y<=wanted.y and absf(float(extent.y)-extent.x*9./16.)<=4.
+		else:mode_ok=mode_ok and extent.x==800 and extent.y>=596 and extent.y<=600
+		var safe:=mode_ok and root.size==extent and screen.encloses(client) and DisplayServer.window_is_focused()
+		print("NATIVE UI geometry requested=",wanted," target=",target," actual=",extent," root=",root.size," screen=",screen," focus=",DisplayServer.window_is_focused())
+		ck(safe,"Actual native client matches supported mode "+str(wanted));if not safe:return false
 	else:
 		await settle(5)
 		ck(root.size==wanted,"Logic viewport exact "+str(wanted));if root.size!=wanted:return false
@@ -68,7 +83,7 @@ func named(parent:Node,caption:String)->Button:
 	return null
 
 func capture(stage:String,scale:String,meta:Dictionary={})->void:
-	var entry:Dictionary={"stage":stage,"size":[extent.x,extent.y],"scale":scale,"meta":meta.duplicate(true)};observed.append(entry.duplicate(true))
+	var entry:Dictionary={"stage":stage,"requested_size":[requested_extent.x,requested_extent.y],"size":[extent.x,extent.y],"viewport_mode":viewport_mode,"scale":scale,"meta":meta.duplicate(true)};observed.append(entry.duplicate(true))
 	if logic_only:return
 	await settle(8);RenderingServer.force_draw(true,DT)
 	var size:=DisplayServer.window_get_size();var im:=root.get_texture().get_image();var source:="root framebuffer"
@@ -82,7 +97,7 @@ func capture(stage:String,scale:String,meta:Dictionary={})->void:
 		for y in range(3,size.y,23):
 			var lum:=im.get_pixel(x,y).get_luminance();low=minf(low,lum);high=maxf(high,lum)
 	if high-low<.12:ck(false,"Blank native raster "+stage);return
-	var filename:="%s-%dx%d.png"%[stage,size.x,size.y];var path:=output.path_join(filename)
+	var filename:="%s-%s-%dx%d.png"%[stage,viewport_mode,size.x,size.y];var path:=output.path_join(filename)
 	var ok:=im.save_png(path)==OK;ck(ok,"Original native PNG "+filename);if not ok:return
 	entry.merge({"file":filename,"sha256":FileAccess.get_sha256(path),"width":size.x,"height":size.y,"source":source},true);originals.append(entry)
 

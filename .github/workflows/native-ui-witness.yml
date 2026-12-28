@@ -14,6 +14,17 @@ jobs:
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare an advertised disposable Windows display mode
+        shell: pwsh
+        run: |
+          $out=Join-Path $env:RUNNER_TEMP "dvor-native-ui-qa.$env:GITHUB_RUN_ID/artifacts"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          python game/tools/club_door_review/runner_display.py prepare *> "$out/display.log"
+          Get-Content "$out/display.log"
+          if ($LASTEXITCODE -ne 0) { throw 'CI display enumeration failed' }
       - name: Capture actual Windows Forward+ UI originals
         shell: pwsh
         run: |
@@ -36,19 +47,41 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|ERROR:|^FAIL ')) { Get-Content "$out/native.log" -Tail 30; throw 'Native UI capture failed' }
           $r=Get-Content "$out/receipt.json" -Raw | ConvertFrom-Json
           if (!$r.passed -or !$r.native -or $r.os -ne 'Windows' -or $r.renderer -ne 'forward_plus' -or $r.driver -ne 'd3d12' -or $r.adapter -notmatch 'Microsoft Basic Render Driver' -or $r.source_sha -ne $env:GITHUB_SHA -or $r.frames.Count -ne 10 -or $r.resident.kg -ne 20 -or $r.resident.player_reps -lt 1 -or $r.resident.resident_reps -lt 1) { throw 'Wrong renderer, earned records, or source' }
+          $modeSizes=@{}
           foreach ($stage in @('menu_empty','atlas','menu_occupied','challenge_empty','challenge_earned')) {
-            foreach ($size in @('1280x720','800x600')) {
-              $name="$stage-$size.png"
-              $row=@($r.frames | Where-Object { $_.file -eq $name })
+            foreach ($mode in @('normal','compact')) {
+              $row=@($r.frames | Where-Object { $_.stage -eq $stage -and $_.viewport_mode -eq $mode })
+              if ($row.Count -ne 1) { throw "Missing stage $stage $mode" }
+              $im=$row[0]
+              $want=if ($mode -eq 'normal') {@(1280,720)} else {@(800,600)}
+              if ($im.requested_size.Count -ne 2 -or $im.requested_size[0] -ne $want[0] -or $im.requested_size[1] -ne $want[1] -or $im.size[0] -ne $im.width -or $im.size[1] -ne $im.height) { throw 'Requested and actual dimensions not recorded' }
+              if ($mode -eq 'normal') {
+                if ($im.width -lt 960 -or $im.width -gt 1280 -or $im.height -lt 540 -or $im.height -gt 720 -or [Math]::Abs($im.height-$im.width*9.0/16.0) -gt 4) { throw 'Unsupported normal native client' }
+              } else {
+                if ($im.width -ne 800 -or $im.height -lt 596 -or $im.height -gt 600) { throw 'Unsupported compact native client' }
+              }
+              $size="$($im.width)x$($im.height)"
+              if ($modeSizes.ContainsKey($mode) -and $modeSizes[$mode] -ne $size) { throw 'Native viewport changed across stages' }
+              $modeSizes[$mode]=$size
+              $name="$stage-$mode-$size.png"
               $path=Join-Path $out $name
-              $dim=$size.Split('x')
-              if ($row.Count -ne 1 -or $row[0].width -ne [int]$dim[0] -or $row[0].height -ne [int]$dim[1] -or !(Test-Path $path) -or (Get-FileHash $path -Algorithm SHA256).Hash -ne $row[0].sha256) { throw "Original frame verification failed $name" }
-              $expectedScale=if ($size -eq '800x600') {'130'} else {'100'}
-              if ($stage.StartsWith('challenge') -and $row[0].scale -ne $expectedScale) { throw 'Wrong actual HUD text scale' }
+              if ($im.file -ne $name -or !(Test-Path $path) -or (Get-FileHash $path -Algorithm SHA256).Hash -ne $im.sha256) { throw "Original frame verification failed $name" }
+              $expectedScale=if ($mode -eq 'compact') {'130'} else {'100'}
+              if ($stage.StartsWith('challenge') -and $im.scale -ne $expectedScale) { throw 'Wrong actual HUD text scale' }
             }
           }
+          Write-Host "Actual original native sizes: normal=$($modeSizes.normal), compact=$($modeSizes.compact); requested 1280x720 and 800x600"
           if (@($r.frames.sha256 | Sort-Object -Unique).Count -ne 10 -or (Get-ChildItem $out -Filter '*.png').Count -ne 10 -or (Get-ChildItem $out -File | Measure-Object Length -Sum).Sum -gt 30MB) { throw 'Missing original UI frames or artifact exceeds retrieval limit' }
           Write-Host "Verified 10 native original PNGs; $($r.adapter) software WARP, not owner GPU"
+      - name: Restore disposable Windows display mode
+        if: always()
+        shell: pwsh
+        run: |
+          $out=Join-Path $env:RUNNER_TEMP "dvor-native-ui-qa.$env:GITHUB_RUN_ID/artifacts"
+          if (Test-Path game/tools/club_door_review/runner_display.py) {
+            python game/tools/club_door_review/runner_display.py restore *>> "$out/display.log"
+            if ($LASTEXITCODE -ne 0) { throw 'CI display restore failed' }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
