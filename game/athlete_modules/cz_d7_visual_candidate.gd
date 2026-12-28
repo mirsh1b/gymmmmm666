@@ -57,6 +57,12 @@ var source_children:Array[PackedInt32Array]=[]
 var mapping:Dictionary={}
 var face_turn:=Transform3D(Basis(Vector3.UP,PI),Vector3.ZERO)
 var last_shape:Array=[]
+# Each authored biceps flex key peaks at 20 mm. Drive up to 5 mm of local
+# contraction using the existing damped, side-specific solver result only.
+const BICEPS_FLEX_LIMIT:=0.25
+var biceps_keys:=PackedInt32Array([-1,-1])
+var last_biceps_weight:=PackedFloat32Array([0.,0.])
+
 var skin_source_material:StandardMaterial3D
 var skin_material:ShaderMaterial
 const D7SkinShader=preload("res://assets/cz_d7/d7_skin.gdshader")
@@ -218,6 +224,9 @@ func setup(model)->bool:
 	if imported==null:return false
 	add_child(imported);imported.transform=face_turn;collect(imported)
 	if render_rig==null or shape_mesh==null or render_rig.get_bone_count()!=39 or shape_mesh.get_blend_shape_count()!=71 or driver.rig.get_bone_count()!=44:return false
+	for side in 2:
+		biceps_keys[side]=shape_mesh.find_blend_shape_by_name(["Flex_Biceps_L","Flex_Biceps_R"][side])
+		if biceps_keys[side]<0:return false
 	for i in render_rig.get_bone_count():
 		render_rest.append(face_turn*render_rig.get_bone_global_rest(i));source_children.append(render_rig.get_bone_children(i))
 	# The production 44-bone driver already uses an independently posed flat
@@ -449,6 +458,27 @@ func update_from_driver()->void:
 	for n in 2:last_good_shoes.append(shoe_rig.get_bone_global_pose(n))
 	consecutive_held=0
 	update_shape()
+	update_biceps_flex()
+
+func update_biceps_flex()->void:
+	# Called only after committing a valid pose. No tree writes from IK jobs,
+	# no pump or lasting growth, and no mesh/parameter lookup per frame.
+	# The preacher pad supports both elbows. The authored key crosses extra
+	# upholstery triangles here even at low weights; keep the original skin
+	# until the supported pose (including a blended exit) has actually ended.
+	var actor=driver.get_parent()
+	var supported:bool=actor.motion_mode==Physique.Balance.Iron.SCOTT or (actor.motion_mode==-1 and actor.return_mode==Physique.Balance.Iron.SCOTT and not actor.return_source.is_empty())
+	if not supported and not actor.switch_source.is_empty():
+		supported=int(actor.switch_source.get("gait",{}).get("tool_kind",-1))==Physique.Balance.Iron.SCOTT
+	for side in 2:
+		var load_value:float=driver.muscle_activation[11+side]
+		var weight:float=clampf(load_value,0.,1.)*BICEPS_FLEX_LIMIT if not supported and is_finite(load_value) else 0.
+		# Below a five-micrometre displacement return the mesh to exact rest.
+		if weight<.00025:weight=0.
+		if weight==last_biceps_weight[side] or (weight>0. and absf(weight-last_biceps_weight[side])<.0001):continue
+		shape_mesh.set_blend_shape_value(biceps_keys[side],weight)
+		last_biceps_weight[side]=weight
+
 func write_shape(key:String,value:float)->void:
 	for m in render_meshes:
 		for i in m.get_blend_shape_count():
