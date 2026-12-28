@@ -23,8 +23,16 @@ const GROUP_NAMES = ["Основные","Тяга","Жим","Статика","Т
 const BOARD_LIMIT = 5
 const BODY_MASS_RANK = Data.BODY_MASS_RANK
 const EX_GROUPS = [[0,2,9,17,18,19,21],[1,5,6],[3,4,10,11,12,13,14,15,16,20],[7,8],[22,23,24,25,26,27],[28,29,30,31,32,33]]
-const MUTED = "#c2cecc"
-const GOLD = "#ffc276"
+# Journal-specific finish: quiet graphite stock, ivory type and bronze metadata.
+const PAPER = "#f4eddf"
+const MUTED = "#c2b9a9"
+const GOLD = "#d9b677"
+const BOARD = "#1c1d20"
+const INK = "#151619"
+const CARD = "#252629"
+const LINE = "#4e4a43"
+const FONT_BODY=preload("res://ui/editorial/fonts/Inter-Regular.ttf")
+const FONT_BOLD=preload("res://ui/editorial/fonts/Inter-Bold.ttf")
 var rows: Array = []
 var by_ex: Dictionary = {}
 var history: Array = []
@@ -97,10 +105,11 @@ func style(bg: String, edge: String, radius: int = 8, padding: int = 12) -> Styl
 	style_cache[key]=box
 	return box
 
-func text_label(parent: Node, value: String, size: int = 16, color: String = "#eef5fa") -> Label:
+func text_label(parent: Node, value: String, size: int = 16, color: String = PAPER) -> Label:
 	var item := Label.new()
 	item.text = value
 	item.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	item.add_theme_font_override("font",FONT_BODY)
 	item.add_theme_font_size_override("font_size",maxi(size,17))
 	item.add_theme_color_override("font_color",Color(color))
 	item.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -109,7 +118,7 @@ func text_label(parent: Node, value: String, size: int = 16, color: String = "#e
 
 # Single-line cells must report an intrinsic width to HBoxContainer.
 # Flexible names can shrink, values cannot collapse into letter columns.
-func table_cell(parent: Node,value: String,font_size: int=16,width: float=0.0,expand: bool=false,color: String="#eef5fa") -> Label:
+func table_cell(parent: Node,value: String,font_size: int=16,width: float=0.0,expand: bool=false,color: String=PAPER) -> Label:
 	var item:=text_label(parent,value,font_size,color)
 	item.autowrap_mode=TextServer.AUTOWRAP_OFF
 	item.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -126,15 +135,15 @@ func table_cell(parent: Node,value: String,font_size: int=16,width: float=0.0,ex
 
 func table_row(parent: Node) -> HBoxContainer:
 	var line:=HBoxContainer.new()
-	line.custom_minimum_size.y=48
-	line.add_theme_constant_override("separation",16)
+	line.custom_minimum_size.y=42
+	line.add_theme_constant_override("separation",12)
 	parent.add_child(line)
 	return line
 
 func action(parent: Node,title: String,callback: Callable,primary: bool=false) -> Button:
 	var btn:=Button.new()
 	btn.text=title
-	btn.custom_minimum_size.y=44
+	btn.custom_minimum_size.y=40
 	btn.add_theme_font_size_override("font_size",19)
 	if primary:
 		btn.theme_type_variation=&"DvorPrimary"
@@ -149,9 +158,9 @@ func stack(parent: Node,spacing: int=6) -> VBoxContainer:
 	parent.add_child(v)
 	return v
 
-func card(parent: Node,bg: String="#233337") -> VBoxContainer:
+func card(parent: Node,bg: String=CARD) -> VBoxContainer:
 	var panel:=PanelContainer.new()
-	panel.add_theme_stylebox_override("panel",style(bg,"#485d61",8,14))
+	panel.add_theme_stylebox_override("panel",style(bg,LINE,5,10))
 	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	parent.add_child(panel)
 	return stack(panel)
@@ -159,7 +168,7 @@ func card(parent: Node,bg: String="#233337") -> VBoxContainer:
 func choice(parent: Node,items: Array,callback: Callable) -> OptionButton:
 	var option:=OptionButton.new()
 	option.fit_to_longest_item=false
-	option.custom_minimum_size=Vector2(215,44)
+	option.custom_minimum_size=Vector2(215,40)
 	option.add_theme_font_size_override("font_size",19)
 	option.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	for title in items:
@@ -196,13 +205,14 @@ func build_layout(on_page: Callable, on_category: Callable, on_search: Callable,
 	resize_shell()
 	resized.connect(resize_shell)
 	get_viewport().size_changed.connect(resize_shell,CONNECT_DEFERRED)
-	shell.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.BOARD,ClubUI.LINE,18,true))
-	var content:=stack(shell,8)
+	shell.add_theme_stylebox_override("panel",ClubUI.plate(Color(BOARD),Color(LINE),14,true))
+	var content:=stack(shell,6)
 	var top:=HBoxContainer.new()
 	content.add_child(top)
 	var heading:=stack(top,2)
 	heading.accessibility_name="Дневник спортсмена"
-	var book_title:=text_label(heading,"Дневник спортсмена",32)
+	var book_title:=text_label(heading,"Дневник спортсмена",29)
+	book_title.add_theme_font_override("font",FONT_BOLD)
 	book_title.autowrap_mode=TextServer.AUTOWRAP_OFF
 	book_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var close:=action(top,"Закрыть  [J / Esc]",hide)
@@ -215,26 +225,27 @@ func build_layout(on_page: Callable, on_category: Callable, on_search: Callable,
 	jump_to_page.hide()
 	open_spread=BoxContainer.new()
 	open_spread.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	open_spread.add_theme_constant_override("separation",16)
+	open_spread.add_theme_constant_override("separation",12)
 	content.add_child(open_spread)
 	index_rail=BoxContainer.new()
 	index_rail.add_theme_constant_override("separation",6)
 	open_spread.add_child(index_rail)
 	for i in range(TAB_NAMES.size()):
 		var btn:=action(index_rail,TAB_NAMES[i],on_page.bind(i))
-		btn.custom_minimum_size.y=44
+		btn.custom_minimum_size.y=40
 		btn.add_theme_font_size_override("font_size",19)
 		tabs.append(btn)
 	var leaf:=PanelContainer.new()
 	leaf.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	leaf.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	leaf.add_theme_stylebox_override("panel",ClubUI.plate(ClubUI.INK,ClubUI.LINE,12))
+	leaf.add_theme_stylebox_override("panel",ClubUI.plate(Color(INK),Color(LINE),10))
 	open_spread.add_child(leaf)
-	var sheet:=stack(leaf,8)
+	var sheet:=stack(leaf,6)
 	sheet.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var page_heading:=VBoxContainer.new()
 	sheet.add_child(page_heading)
-	page_title=text_label(page_heading,"",23,GOLD)
+	page_title=text_label(page_heading,"",22,GOLD)
+	page_title.add_theme_font_override("font",FONT_BOLD)
 	page_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	summary=text_label(page_heading,"",13,MUTED)
 	summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -244,13 +255,13 @@ func build_layout(on_page: Callable, on_category: Callable, on_search: Callable,
 	summary.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	toolbar=HFlowContainer.new()
 	toolbar.add_theme_constant_override("h_separation",8)
-	toolbar.add_theme_constant_override("v_separation",6)
+	toolbar.add_theme_constant_override("v_separation",5)
 	sheet.add_child(toolbar)
 	category=choice(toolbar,GROUP_NAMES,on_category)
 	search=LineEdit.new()
 	search.placeholder_text="Поиск упражнения…"
 	search.clear_button_enabled=true
-	search.custom_minimum_size=Vector2(250,44)
+	search.custom_minimum_size=Vector2(250,40)
 	search.add_theme_font_size_override("font_size",19)
 	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	search.text_changed.connect(on_search)
@@ -270,7 +281,7 @@ func build_layout(on_page: Callable, on_category: Callable, on_search: Callable,
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus=true
 	sheet.add_child(scroll)
-	list=stack(scroll,6)
+	list=stack(scroll,4)
 	helper_line=text_label(content,"Tab — навигация   ·   Ctrl+F — поиск   ·   Esc — закрыть",17,MUTED)
 	readable_scale=-1.0
 	resize_shell()
@@ -291,6 +302,65 @@ func fit_metrics(n:Control)->void:
 		n.add_theme_constant_override("separation",roundi(int(n.get_meta("journal_gap"))*f))
 	for child in n.get_children():
 		if child is Control:fit_metrics(child)
+	if n is Button and bool(n.get_meta("journal_record_row",false)):
+		fit_record_row(n)
+
+func record_row_style(b:Button)->void:
+	b.add_theme_stylebox_override("normal",style(CARD,LINE,5,0))
+	b.add_theme_stylebox_override("hover",style("#32312f",GOLD,5,0))
+	b.add_theme_stylebox_override("pressed",style("#3b3429",GOLD,5,0))
+	b.add_theme_stylebox_override("disabled",style(BOARD,LINE,5,0))
+	if not style_cache.has("record_focus"):
+		var focus:=style("#00000000",PAPER,5,0).duplicate() as StyleBoxFlat
+		focus.draw_center=false;focus.set_border_width_all(2);style_cache["record_focus"]=focus
+	b.add_theme_stylebox_override("focus",style_cache["record_focus"])
+
+func label_width(l:Label)->float:
+	return l.get_theme_font("font").get_string_size(l.text,HORIZONTAL_ALIGNMENT_LEFT,-1,l.get_theme_font_size("font_size")).x
+
+func label_height(l:Label)->float:
+	return l.get_theme_font("font").get_height(l.get_theme_font_size("font_size"))
+
+# The row itself owns focus and click; the four labels remain silent to input.
+# Measure real font heights instead of squeezing larger text into a fixed card.
+# An overview column can be narrow even when the entire journal is wide.
+func fit_record_row(b:Button)->void:
+	if not is_instance_valid(b) or not b.is_inside_tree():return
+	var body:=b.get_node_or_null("RecordBody") as HBoxContainer
+	if body==null:return
+	var desc:=body.get_node("RecordDescription") as BoxContainer
+	var title:=desc.get_node("RecordTitle") as Label
+	var load:=desc.get_node("RecordLoad") as Label
+	var value:=body.get_node("RecordValue") as Label
+	var arrow:=body.get_node("RecordArrow") as Label
+	var f:=maxf(1.,readable_scale)
+	var pad_x:=8.*f;var pad_y:=3.*f;var gap:=7.*f
+	body.offset_left=pad_x;body.offset_right=-pad_x;body.offset_top=pad_y;body.offset_bottom=-pad_y
+	body.add_theme_constant_override("separation",roundi(gap))
+	value.custom_minimum_size.x=maxf(114.*f*text_preference,label_width(value)+4.*f)
+	arrow.custom_minimum_size.x=18.*f
+	var available:=maxf(1.,b.size.x-2.*pad_x-2.*gap-value.custom_minimum_size.x-arrow.custom_minimum_size.x)
+	var variant_col:=maxf(240.*f*text_preference,label_width(load)+4.*f)
+	var wide:=physical_width>=830. and available>=(variant_col+180.*f*text_preference+gap)
+	desc.vertical=not wide
+	desc.add_theme_constant_override("separation",roundi(gap if wide else f))
+	load.custom_minimum_size.x=variant_col if wide else 0.
+	load.size_flags_horizontal=Control.SIZE_FILL if wide else Control.SIZE_EXPAND_FILL
+	load.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	title.autowrap_mode=TextServer.AUTOWRAP_OFF
+	title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	var text_height:=maxf(label_height(title),label_height(load))
+	if not wide:
+		# Retain a fully readable name when the narrow name column is too short.
+		var title_h:=label_height(title)
+		if label_width(title)>available and available>80.*f:
+			title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			title.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+			title_h=title.get_theme_font("font").get_multiline_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,available,title.get_theme_font_size("font_size")).y
+		text_height=title_h+label_height(load)+f
+	var h:=ceilf(maxf(38.*f,maxf(text_height,maxf(label_height(value),label_height(arrow)))+2.*pad_y+2.*f))
+	if not is_equal_approx(b.custom_minimum_size.y,h):b.custom_minimum_size.y=h
 
 func resize_shell() -> void:
 	if not is_inside_tree() or not is_instance_valid(shell):return
@@ -364,8 +434,8 @@ func progress_bar(parent: Node,value: float,target: float,done: bool=false) -> v
 	progress.max_value=maxf(1.0,target)
 	progress.value=clampf(value,0.0,progress.max_value)
 	progress.show_percentage=false
-	progress.add_theme_stylebox_override("background",style("#314655","#314655",4,0))
-	progress.add_theme_stylebox_override("fill",style(GOLD if done else "#7ecaff",GOLD if done else "#7ecaff",4,0))
+	progress.add_theme_stylebox_override("background",style("#3a3937","#3a3937",4,0))
+	progress.add_theme_stylebox_override("fill",style(GOLD if done else "#9eb6a7",GOLD if done else "#9eb6a7",4,0))
 	parent.add_child(progress)
 
 func reward_names(id: String) -> Array:
@@ -411,7 +481,7 @@ class HistoryPlot extends Control:
 		var font: Font = ThemeDB.fallback_font
 		for i in range(5):
 			var y: float = area.position.y+area.size.y*float(i)/4.0
-			draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Color("#485d61"),1.0)
+			draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Color(LINE),1.0)
 			draw_string(font,Vector2(4,y+4),"%.1f" % lerpf(max_y,min_y,float(i)/4.0),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color(MUTED))
 		draw_string(font,Vector2(area.position.x,area.end.y+21),"%.1f мин" % (min_x/60.0),HORIZONTAL_ALIGNMENT_LEFT,-1,12)
 		draw_string(font,Vector2(maxf(area.end.x-90,area.position.x),area.end.y+21),"%.1f мин" % (max_x/60.0),HORIZONTAL_ALIGNMENT_LEFT,-1,12)

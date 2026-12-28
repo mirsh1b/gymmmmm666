@@ -219,42 +219,39 @@ func toggle_regions()->void:
 	if is_instance_valid(toggle):toggle.grab_focus()
 
 func record_line(parent: Node,ex: int,best: Dictionary) -> void:
-	# The entire row is a real focusable button, not only a tiny arrow.
+	# One real review action per exercise, with full spoken name and value.
+	var value_text: String="—"
+	var load_text: String="Подробная статистика"
+	if not best.is_empty():
+		value_text="%.1f кг"%float(best.kg) if ex==6 else value_caption(ex,float(best.value))
+		load_text=value_caption(ex,float(best.value)) if ex==6 else load_caption(ex,float(best.kg),int(best.grip))
 	var btn:=action(parent,"",open_exercise.bind(ex))
+	btn.set_meta("journal_record_row",true)
 	btn.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size.y=69
-	btn.tooltip_text=EXERCISES[ex]+" · открыть подробности"
-	btn.add_theme_stylebox_override("normal",style("#233337","#485d61",7,8))
+	btn.custom_minimum_size.y=46
+	btn.tooltip_text=EXERCISES[ex]+" · открыть подробности\n"+load_text+" · "+value_text
+	btn.accessibility_name=EXERCISES[ex]+", "+load_text+", "+value_text+", открыть подробности"
+	record_row_style(btn)
 	var line:=HBoxContainer.new()
-	line.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	btn.add_child(line)
-	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	line.offset_left=12
-	line.offset_right=-12
-	line.offset_top=5
-	line.offset_bottom=-5
-	var left:=stack(line,0)
-	left.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	left.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	var title:=text_label(left,EXERCISES[ex],19)
-	title.autowrap_mode=TextServer.AUTOWRAP_OFF
-	title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	var subtitle: Label
-	if not best.is_empty():
-		subtitle=text_label(left,value_caption(ex,float(best.value)) if ex==6 else load_caption(ex,float(best.kg),int(best.grip)),12,MUTED)
-	else:
-		subtitle=text_label(left,"Подробная статистика",12,MUTED)
-	subtitle.autowrap_mode=TextServer.AUTOWRAP_OFF
-	subtitle.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	var value: String="—"
-	if not best.is_empty():
-		value="%.1f кг"%float(best.kg) if ex==6 else value_caption(ex,float(best.value))
-	table_cell(line,value,22,125.0)
-	var arrow:=text_label(line,"›",24,MUTED)
-	arrow.autowrap_mode=TextServer.AUTOWRAP_OFF
-	arrow.custom_minimum_size.x=18
-	arrow.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	arrow.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	line.name="RecordBody";line.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	btn.add_child(line);line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var desc:=BoxContainer.new()
+	desc.name="RecordDescription";desc.vertical=true;desc.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	desc.size_flags_horizontal=Control.SIZE_EXPAND_FILL;desc.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	line.add_child(desc)
+	var title:=text_label(desc,EXERCISES[ex],19)
+	title.name="RecordTitle";title.add_theme_font_override("font",FONT_BOLD)
+	title.autowrap_mode=TextServer.AUTOWRAP_OFF;title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var load:=text_label(desc,load_text,17,MUTED)
+	load.name="RecordLoad";load.autowrap_mode=TextServer.AUTOWRAP_OFF
+	load.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;load.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	var value:=table_cell(line,value_text,22,114.0,false,GOLD)
+	value.name="RecordValue";value.add_theme_font_override("font",FONT_BOLD)
+	var arrow:=text_label(line,"›",22,GOLD)
+	arrow.name="RecordArrow";arrow.autowrap_mode=TextServer.AUTOWRAP_OFF;arrow.custom_minimum_size.x=18
+	arrow.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;arrow.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	btn.resized.connect(fit_record_row.bind(btn),CONNECT_DEFERRED)
 
 func open_exercise(ex: int) -> void:
 	if page!=RECORDS:
@@ -321,7 +318,7 @@ func goal_card(parent: Node,entry: Dictionary,expandable: bool=true) -> void:
 	var line:=HBoxContainer.new()
 	v.add_child(line)
 	var left:=stack(line,2)
-	text_label(left,("✓  " if entry.done else "")+str(entry.title),20,GOLD if entry.done else "#eef5fa")
+	text_label(left,("✓  " if entry.done else "")+str(entry.title),20,GOLD if entry.done else PAPER)
 	var unit: String="с" if int(entry.ex) in Balance.STATICS or int(entry.ex)==9 else "повт."
 	var current: float=minf(float(entry.best),float(entry.target))
 	var progress_text: String=("%.1f / %.1f с"%[current,float(entry.target)]) if unit=="с" else ("%d / %d повт."%[int(current),int(entry.target)])
@@ -423,7 +420,7 @@ func render_board() -> void:
 		var rank_text: String="%02d"%place if has_record else "—"
 		var rank:=table_cell(line,rank_text,15,48.0,false,MUTED)
 		rank.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		table_cell(line,athlete_name,19,0.0,true,GOLD if mine else ("#92d3ff" if pinned else "#eef5fa"))
+		table_cell(line,athlete_name,19,0.0,true,GOLD if mine else ("#92d3ff" if pinned else PAPER))
 		var result_text: String="Нет рекорда"
 		if has_record:
 			result_text="%.1f кг"%value if body_mass_board or ex==6 else value_caption(ex,value)

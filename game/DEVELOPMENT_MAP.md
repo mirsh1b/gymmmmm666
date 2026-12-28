@@ -15,6 +15,7 @@
 | Темп, усилие и длительность подхода | `core/set_plan.gd`, `core/set_plan_panel.gd` | `tools/set_plan_controls_test.gd`, `tools/set_plan_scene_test.gd` |
 | Утомление и честная доза для восьми мышечных групп | `training_dose.gd`, `anatomical_physique.gd` | `tools/muscle_development_test.gd`, `tools/regional_training_test.gd` |
 | Дневник: навигация, фильтры, пять страниц | `record_book.gd` | `tools/journal_test.gd` |
+| Дневник: компактные строки рекордов, адаптивные колонки и фокус | `record_book.gd`, `journal/record_layout.gd` | `tools/journal_compact_records_test.gd`, `tools/compact_journal_witness.gd` |
 | Цели зала и колец (34 упражнения, единицы и допустимые веса) | `progression.gd`, `journal/record_data.gd` | `tools/progression_test.gd`, `tools/gym_goal_scene_test.gd`, `tools/journal_test.gd` |
 | Дневник: как считаются рекорды, история и рейтинг | `journal/record_data.gd` | `tools/journal_test.gd` |
 | Дневник: адаптивное окно, таблицы и график | `journal/record_layout.gd` | `tools/journal_test.gd`, `tools/desktop_navigation_test.gd` |
