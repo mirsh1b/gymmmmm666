@@ -3,6 +3,7 @@ extends RefCounted
 
 const State = preload("res://core/session_state.gd")
 const TrainingReadout = preload("res://ui/training_readout.gd")
+const WalkingGuidance = preload("res://ui/walking_guidance.gd")
 
 # Advisory targets include a small reserve for fatigue during the movement.
 # They are not new unlocks, exact repetition predictions or a guarantee.
@@ -320,7 +321,7 @@ static func refresh_hud(g: State) -> void:
 			g.wallet_history_label.text=history_text
 			g.wallet_history_label.visible=not compact and not g.economy.transactions.is_empty()
 	if is_instance_valid(g.contract_label):
-		g.contract_label.text=g.economy.contract_text()
+		WalkingGuidance.refresh(g)
 	g.refresh_bag()
 	if is_instance_valid(g.counter_button) and is_instance_valid(g.campus_shop):
 		var place:=g.campus_shop.nearby()

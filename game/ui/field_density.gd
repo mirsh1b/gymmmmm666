@@ -92,10 +92,21 @@ static func fit_walking_text(g:S,px:float)->void:
 	if not is_instance_valid(g.workout_wallet_row) or not is_instance_valid(g.contract_label):return
 	var row:=g.workout_wallet_row
 	var outer:=row.get_parent() as VBoxContainer
-	if outer==null or outer.size.x<=0:return
+	if outer==null:return
 	var caption:=g.contract_label
+	# Multiline guidance owns a full-width row even on the first frame,
+	# before the containing panel has had a chance to lay out.
+	if not g.mounted and caption.text.contains("\n"):
+		if caption.get_parent()==row:
+			caption.reparent(outer,false)
+			outer.move_child(caption,row.get_index()+1)
+		return
+	if outer.size.x<=0:return
 	var need:=g.wallet_label.get_combined_minimum_size().x+g.tools_disclosure.get_combined_minimum_size().x
-	need+=caption.get_theme_font("font").get_string_size(caption.text,HORIZONTAL_ALIGNMENT_LEFT,-1,caption.get_theme_font_size("font_size")).x+2.0*row.get_theme_constant("separation")
+	var widest_line:=0.0
+	for line in caption.text.split("\n"):
+		widest_line=maxf(widest_line,caption.get_theme_font("font").get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,caption.get_theme_font_size("font_size")).x)
+	need+=widest_line+2.0*row.get_theme_constant("separation")
 	var separate:=not g.mounted and need>outer.size.x
 	if separate and caption.get_parent()==row:
 		caption.reparent(outer,false)
