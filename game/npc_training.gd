@@ -41,8 +41,8 @@ static func reset_set(a: Dictionary) -> void:
 	a.kip_charge=0.0
 	a.technique=1.0
 	a.transition=false
-	a.down=int(a.ex) in [5,32]
-	if int(a.ex)==32:a.height=1.0
+	a.down=int(a.ex) in [5,Balance.SQUAT,32]
+	if int(a.ex) in [Balance.SQUAT,32]:a.height=1.0
 	a.control=0.0
 	a.unit=0.0
 	a.trick_power=0.0
@@ -189,11 +189,43 @@ static func should_stop(p: Dictionary,a: Dictionary) -> bool:
 		threshold=maxf(threshold,1.12)
 	return margin<threshold or float(a.work_time)>110.0
 
+# Rack squats begin standing. Existing per-set unit is the depth latch;
+# only a complete descent followed by a stable stand pays the ordinary ledger.
+static func squat_step(p:Dictionary,a:Dictionary,dt:float,r:float)->String:
+	if bool(a.down):
+		a.velocity=move_toward(float(a.velocity),-0.65,dt*2.7)
+		a.height=maxf(0.0,float(a.height)+float(a.velocity)*dt)
+		consume(p,a,dt,0.40,true)
+		if float(a.height)<=0.0:
+			a.unit=1.0
+			a.down=false
+			a.velocity=0.0
+		return "continue"
+	if r<0.78:return "failed"
+	var speed:=clampf(WorkoutPerformance.concentric_speed(r,float(p.power),float(p.fatigue[5]),float(a.height),float(a.kg)/200.0),0.18,1.05)
+	a.velocity=move_toward(float(a.velocity),speed,dt*2.8)
+	a.height=minf(1.0,float(a.height)+float(a.velocity)*dt)
+	a.sway=clampf(float(a.sway)+dt*maxf(0.04,1.05-r)*0.45,0.0,1.0)
+	consume(p,a,dt,1.0+float(a.kg)/150.0,true)
+	power_work(p,a,dt,r,float(a.velocity))
+	if float(a.height)<1.0:return "continue"
+	if float(a.unit)<1.0 or float(a.sway)>0.84 or bool(a.bad_unit):return "failed"
+	a.reps=int(a.reps)+1
+	credit(p,a,3.2,float(a.reps))
+	a.unit=0.0
+	a.velocity=0.0
+	a.sway=0.0
+	a.down=true
+	if target_reached(a,float(a.reps),float(a.target)) or should_stop(p,a):return "done"
+	a.bad_unit=randf()<risk(p,a)
+	return "continue"
+
 # Result: continue, completed set, ordinary failed rep, or fall.
 # All effort is charged immediately; only clean units are credited.
 static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 	var ex := int(a.ex)
 	var kg := float(a.kg)
+	if not actual_load(ex,kg):return "failed"
 	var w := weights(ex,int(a.grip),bool(a.transition))
 	var r := ratio(p,ex,kg,int(a.grip),bool(a.transition))
 	var tired := local_power(p,w)
@@ -201,6 +233,7 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 	a.work_time+=dt
 	p.training+=dt
 	decay(p,dt)
+	if ex==Balance.SQUAT:return squat_step(p,a,dt,r)
 	if int(a.trick_phase)!=1 and not grip_step(p,a,dt,true):
 		return "fall"
 	if ex in [7,8]:
@@ -332,6 +365,7 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 			return "failed"
 	var extra := maxf(kg-20.0,0.0)/200.0 if ex==6 else kg/70.0
 	var speed := WorkoutPerformance.concentric_speed(r,float(p.power),tired,float(a.height),extra)
+	if Iron.is_iron(ex):speed=minf(speed,1.10 if ex in [24,25] else 0.92)
 	if Balance.has_transfer(ex):
 		var speed_cap: float = Balance.muscle_up_pull_speed_cap(ex) if not bool(a.transition) else Balance.muscle_up_press_speed_cap(ex)
 		speed = minf(speed,Burst.transfer_cap(speed_cap,float(p.power),tired,bool(a.transition)))

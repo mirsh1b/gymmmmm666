@@ -72,7 +72,7 @@ func _run() -> void:
 		check(is_equal_approx(human.demand(),Train.demand(p,ex,human.mass)),"Identical demand %d" % ex)
 		check(human.uses_grip()==Train.uses_grip(ex),"Identical grip rule %d" % ex)
 		check(is_equal_approx(human.grip_load(),Train.grip_load(p,ex,human.mass)),"Identical grip load %d" % ex)
-		check(is_equal_approx(human.capacity(human.weights()) if ex!=6 else human.bench_limit(),Train.capacity(p,ex)),"Identical strength capacity %d" % ex)
+		check(is_equal_approx(human.squat_capacity() if ex==Balance.SQUAT else (human.capacity(human.weights()) if ex!=6 else human.bench_limit()),Train.capacity(p,ex)),"Identical strength capacity %d" % ex)
 		if Balance.has_transfer(ex):
 			human.transitioned=true
 			check(human.weights()==Train.weights(ex,0,true) and is_equal_approx(human.demand(),Train.demand(p,ex,0.0,true)),"Identical press phase")

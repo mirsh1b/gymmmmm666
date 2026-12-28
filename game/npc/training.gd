@@ -97,15 +97,24 @@ static func begin_plan(crowd: Crowd, i: int, humans: Array) -> void:
 	if crowd.talk_busy(i):
 		a.timer=2.0
 		return
+	var cursor_before:=int(p.cursor)
+	var goal_before:=int(p.goal_cursor)
 	var ex := Crowd.Social.planned_exercise(p)
 	var lesson:Variant=a.get("resident_lesson")
 	if lesson is Dictionary and float(lesson.get("left",0))>0.0 and Crowd.ResidentEvents.rookie(p,int(lesson.get("ex",-1))):
 		ex=int(lesson.ex)
 	var id := -1 if Crowd.Train.is_floor(ex) else crowd.pick_station(ex,i,humans)
+	# The new iron routines wait for their own implement. A free squat rack is
+	# already selected above; no place, weight or reward is reserved while waiting.
+	if ex>=22 and ex<=27 and id<0 and Crowd.Train.can_train(p,ex,Crowd.Train.minimum_load(ex)):
+		p.cursor=cursor_before
+		p.goal_cursor=goal_before
+		a.timer=randf_range(3.0,7.0)
+		return
 	# Push-ups are occasional planned work, never a fallback for full racks.
 	# The approach, work and exit reserve a physical mat, never every mat.
 	var skip_pushup:=ex==1 and (crowd.floor_training_point(i)==null or randf()>=Crowd.PUSHUP_CHANCE)
-	if skip_pushup or (not Crowd.Train.is_floor(ex) and id<0) or not Crowd.Train.can_train(p,ex,20.0 if ex==6 else 0.0):
+	if skip_pushup or (not Crowd.Train.is_floor(ex) and id<0) or not Crowd.Train.can_train(p,ex,Crowd.Train.minimum_load(ex)):
 		ex=-1
 		var alternatives: Array=[6,5,0] if int(p.style) in [2,3] else [0,5,6]
 		var best_score: float=-INF
@@ -130,7 +139,7 @@ static func begin_plan(crowd: Crowd, i: int, humans: Array) -> void:
 	var grip := randi_range(0,2) if ex==0 and int(p.style)!=0 else 0
 	var kg := Crowd.Train.load_for(p,ex,intensity,grip)
 	var goal: Array=Crowd.Social.goal(p)
-	if int(p.goal_cursor)%3==0 and int(goal[0])==ex and float(goal[1])>0.0 and Crowd.Train.weight_unlocked(p,ex) and Crowd.Train.reserve(p,ex,float(goal[1]),grip)>=1.05:
+	if int(p.goal_cursor)%3==0 and int(goal[0])==ex and float(goal[1])>0.0 and Crowd.Train.weight_unlocked(p,ex) and Crowd.Train.actual_load(ex,float(goal[1])) and Crowd.Train.reserve(p,ex,float(goal[1]),grip)>=1.05:
 		kg=float(goal[1])
 	if Crowd.Train.reserve(p,ex,kg,grip)<(0.94 if intensity==3 else 1.05):
 		a.timer=4.0
@@ -369,7 +378,7 @@ static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
 						continue
 					a.phase="mount"
 					a.speed=0.0
-					a.height=1.0 if int(a.ex)==5 else 0.0
+					a.height=1.0 if int(a.ex) in [5,22] else 0.0
 					a.mount_yaw=a.yaw
 					continue
 			"mount":
