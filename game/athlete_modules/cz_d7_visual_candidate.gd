@@ -481,9 +481,16 @@ func update_shape()->void:
 	var fat:float=clampf(float(profile.fat),5.,26.)
 	var kg:float=Physique.Balance.body_mass(growth)
 	for f in range(5,27):write_shape("Low50_Fat%02d"%f,0.)
-	if kg<=50.001:
-		write_shape("Adipose",0.)
+	# Keep the individually sculpted novice skin at 50 kg. The first F2
+	# anchor above it (60 kg) and every heavier body retain their old form.
+	# C² endpoints avoid a pop or a new velocity kink on crossing either end.
+	var t:=clampf((kg-50.)/10.,0.,1.)
+	var developed:=t*t*t*(t*(t*6.-15.)+10.)
+	# Briefs share Adipose but have no Low50 keys: both start/end at their
+	# authored weights, with exactly the same intermediate blend as the skin.
+	write_shape("Adipose",developed*((fat-12.)/14.))
+	if developed<1.:
 		var lo:int=floori(fat);var hi:int=ceili(fat)
-		if lo!=12:write_shape("Low50_Fat%02d"%lo,1.-(fat-lo))
-		if hi!=lo and hi!=12:write_shape("Low50_Fat%02d"%hi,fat-lo)
-	else:write_shape("Adipose",(fat-12.)/14.)
+		var novice:=1.-developed
+		if lo!=12:write_shape("Low50_Fat%02d"%lo,novice*(1.-(fat-lo)))
+		if hi!=lo and hi!=12:write_shape("Low50_Fat%02d"%hi,novice*(fat-lo))
