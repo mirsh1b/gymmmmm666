@@ -36,7 +36,10 @@ void fragment() {
     ALBEDO=mix(ALBEDO,fabric,garment);
     vec4 rough = texture(skin_roughness_map,UV);
     float rough_data = roughness_channel==0 ? rough.r : (roughness_channel==1 ? rough.g : (roughness_channel==2 ? rough.b : (roughness_channel==3 ? rough.a : dot(rough.rgb,vec3(.333333)))));
-    ROUGHNESS = clamp(rough_data*roughness_factor - flow*.04 - sweat*mask.g*.09, .18, 1.0);
+    // Subsurface bloodflow changes complexion, not the dry surface film.
+    // Only canonical perspiration may reduce the authored dielectric roughness.
+    float moisture = clamp(sweat,0.0,1.0) * mask.g;
+    ROUGHNESS = clamp(rough_data*roughness_factor - moisture*.09, .18, 1.0);
     ROUGHNESS=mix(ROUGHNESS,pants_pattern==4?.64:.82,garment);
     METALLIC = 0.0;
     SPECULAR = .5;
