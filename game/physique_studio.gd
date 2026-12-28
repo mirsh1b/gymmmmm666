@@ -16,7 +16,7 @@ const Athlete=preload("res://athlete.gd")
 const VolumeView=preload("res://physique_volume_view.gd")
 var volume_view: VolumeView
 var anatomy_toggle: CheckButton
-const POSES=["Расслабленная","Двойной бицепс спереди","Двойной бицепс сзади","Грудь сбоку","Широчайшие","Пресс и бедро"]
+const POSES=["Расслабленная","Двойной бицепс спереди","Двойной бицепс сзади","Грудь сбоку","Широчайшие","Пресс и бедро","Икры сзади"]
 const SaveSlots=preload("res://save_slots.gd")
 const ARCHIVE="user://physique_photos/"
 var viewport: SubViewport
@@ -324,7 +324,7 @@ func select_pose(index: int) -> void:
 	source=athlete.last_pose.duplicate(true)
 	target=make_pose(pose_index)
 	transition=0.0
-	rotation_slider.value=PI if pose_index==2 else (PI*0.36 if pose_index==3 else 0.0)
+	rotation_slider.value=PI*0.86 if pose_index==6 else (PI if pose_index==2 else (PI*0.36 if pose_index==3 else 0.0))
 
 func make_pose(index: int) -> Dictionary:
 	var p:=athlete.standing_targets()
@@ -358,6 +358,16 @@ func make_pose(index: int) -> Dictionary:
 			p.knees[0]=Vector3(-0.14,0.51,-0.14)
 			p.ankles[0]=Vector3(-0.14,0.085,-0.07)
 			g.curl=0.50
+		6:
+			# Rear three-quarter calf inspection. The planted shoe and the
+			# tilted rear forefoot meet y=0 on the actual D7 trainer hull.
+			p.hip.x=-.055;p.shoulder.x=-.040;p.head.x=-.033
+			p.hands=[Vector3(-.255,.87,-.015),Vector3(.238,.87,-.015)]
+			p.ankles[0].y=.07385
+			p.knees[1]=Vector3(.158,.51,.025)
+			p.ankles[1]=Vector3(.156,.1315,.12)
+			p.pitch[1]=-.34
+			g.rear_calf_studio=true
 	p.gait=g
 	return p
 
@@ -365,7 +375,13 @@ func _process(dt: float) -> void:
 	if not visible or not is_instance_valid(athlete) or target.is_empty():
 		return
 	transition=minf(1.0,transition+dt/0.32)
-	var p:=athlete.blend_targets(source,target,smoothstep(0.0,1.0,transition))
+	var eased:=smoothstep(0.0,1.0,transition)
+	var p:=athlete.blend_targets(source,target,eased)
+	if not source.is_empty() and (pose_index==6 or bool(source.get("gait",{}).get("rear_calf_studio",false))):
+		# Lift the travelling shoe clear while stepping in/out, not by
+		# sliding a planted toe. Short/reversed transitions scale with travel.
+		var travel:=minf(1.,absf(Vector3(target.ankles[1]).z-Vector3(source.ankles[1]).z)/.12)
+		p.ankles[1].y+=.026*4.*eased*(1.-eased)*travel
 	var g: Dictionary=target.gait.duplicate(true)
 	var flex: float=flex_slider.value if pose_index>0 else 0.0
 	g.physique_flex=flex*smoothstep(0.0,1.0,transition)
