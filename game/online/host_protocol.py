@@ -108,6 +108,8 @@ def valid_nickname(value: object) -> bool:
 def valid_save(data: object) -> bool:
     if not isinstance(data, dict):
         return False
+    if "scott_stack" in data and not valid_ez_stack(data["scott_stack"]):
+        return False
     if "nickname" in data and not valid_nickname(data["nickname"]):
         return False
     if "_coop_revision" in data and (type(data["_coop_revision"]) is not int or not 0 <= data["_coop_revision"] <= 2**53-1):
@@ -185,11 +187,26 @@ def valid_plate_stack(value: object) -> bool:
     return isinstance(value,list) and len(value)<=MAX_PLATE_PAIRS and all(type(v) in (int,float) and v in PLATE_VALUES for v in value) and plate_used_mm(value)<=PLATE_SLEEVE_MM
 
 
+# Dedicated 1.22 m EZ implement: 246 mm from first disk to the end of
+# each shaft, minus a 16 mm clamp and 2 mm air gap. Never use bench plates.
+EZ_WIDTH_MM = {1.25:22, 2.5:24, 5:28, 10:36, 15:44}
+EZ_SLEEVE_MM = 228
+EZ_HOLES = (125.5, 135.5, 140.5, 143.0, 145.5)
+
+
+def valid_ez_stack(value: object) -> bool:
+    return (isinstance(value,list) and len(value)<=9 and
+            all(type(v) in (int,float) and v in EZ_WIDTH_MM for v in value) and
+            sum(EZ_WIDTH_MM[v] for v in value)+3*max(0,len(value)-1)<=EZ_SLEEVE_MM)
+
+
+def valid_ez_weight(weight: object) -> bool:
+    return number(weight,8,148) and (weight-8)%2.5==0 and weight not in EZ_HOLES
+
+
 def clean_plates(value: object, weight: float, exercise: int = 6) -> list | None:
     if exercise == 23:
-        if not isinstance(value, list) or len(value) > 4 or not all(type(v) in (int,float) and v in (1.25,2.5,5,10,15) for v in value):
-            return None
-        return value if 8 + 2 * sum(value) == weight and weight <= 68 else None
+        return value if valid_ez_stack(value) and 8+2*sum(value)==weight else None
     if exercise not in (6,22) or not valid_plate_stack(value):
         return None
     return value if 20 + 2 * sum(value) == weight else None
@@ -213,6 +230,8 @@ def clean_state(s: object) -> list | None:
     for i in (4, 5, 10, 11, 14, 17):
         if int(s[i]) != s[i]:
             return None
+    if s[4] == 1 and s[5] == 23 and not valid_ez_weight(s[9]):
+        return None
     if s[4] == 1 and s[5] in (6,22) and not valid_bar_weight(s[9]):
         return None
     growth = s[13]

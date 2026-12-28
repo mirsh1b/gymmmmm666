@@ -43,7 +43,7 @@ func pick(ex:int):
 	g.refresh_hud()
 func sleeve_truth(w:Control):
 	var ez:bool=w.weight_kind=="ez";var stack:Array=g.scott_stack if ez else (g.squat_stack if w.weight_kind=="squat" else g.bench_stack)
-	var used:int=stack.size() if ez else g.PlateLoad.used_mm(stack);var cap:int=g.FreeWeights.SCOTT_PAIRS if ez else g.PlateLoad.SLEEVE_MM
+	var used:int=g.FreeWeights.scott_used_mm(stack) if ez else g.PlateLoad.used_mm(stack);var cap:int=g.FreeWeights.SCOTT_SLEEVE_MM if ez else g.PlateLoad.SLEEVE_MM
 	ck(w.sleeve.stack==stack and w.sleeve.occupied==used and w.sleeve.capacity==cap,"actual ordered loaded iron geometry")
 	ck(w.capacity_meter.value==used and w.capacity_meter.max_value==cap and w.capacity_label.text.contains(str(used)+"/"+str(cap)),"actual capacity readback")
 func go():

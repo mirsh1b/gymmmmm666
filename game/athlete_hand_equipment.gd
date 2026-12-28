@@ -4,7 +4,7 @@ extends Node3D
 const Art=preload("res://stock_iron_mesh.gd")
 const Move=preload("res://special_apparatus_motion.gd")
 const Scott=preload("res://world/scott_implement.gd")
-const SIZES=preload("res://free_weights.gd").SCOTT_VALUES
+const Iron=preload("res://free_weights.gd")
 var scott:Node3D
 var db:Array[Node3D]=[]
 var ring:Array[MeshInstance3D]=[]
@@ -45,21 +45,10 @@ func make_rings()->void:
 		var n:=MeshInstance3D.new();n.mesh=tor;n.material_override=mat("#b88755");add_child(n);ring.append(n)
 		var strap:=MeshInstance3D.new();var strip:=BoxMesh.new();strip.size=Vector3(0.034,1.0,0.009);strap.mesh=strip;strap.material_override=mat("#333b3d");add_child(strap);straps.append(strap)
 func set_scott_stack(raw:Array)->void:
-	var clean:Array=[]
-	if raw.size()<=4:
-		for v in raw:
-			if not v is float and not v is int:return
-			if not SIZES.has(float(v)):return
-			clean.append(float(v))
+	var clean:=Iron.clean_stack(raw)
 	if clean!=stack:stack=clean;displayed_mass=-1.0
 func chosen_stack(mass:float)->Array:
-	var weight:=8.0
-	for v in stack:weight+=2*float(v)
-	if is_equal_approx(mass,weight):return stack
-	var left:float=clampf((mass-8.0)*0.5,0.0,30.0);var result:Array=[]
-	for i in range(SIZES.size()-1,-1,-1):
-		while left+0.001>=float(SIZES[i]) and result.size()<4:result.append(SIZES[i]);left-=float(SIZES[i])
-	return result
+	return stack if Iron.scott_total(stack)==mass else Iron.scott_for_weight(mass)
 func set_visible_kind(ex:int)->void:
 	if is_instance_valid(scott):scott.visible=ex==23
 	for i in db.size():db[i].visible=ex in [24,25,26] or (ex==27 and i==0)

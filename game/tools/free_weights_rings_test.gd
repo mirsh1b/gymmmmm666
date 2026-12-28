@@ -64,7 +64,7 @@ func run()->void:
 	g.set_physics_process(false);g.set_process(false);g.npc_crowd.set_process(false)
 	verify(Balance.EXERCISE_COUNT==34 and g.NAMES.size()==34 and g.HINTS.size()==34 and Book.EXERCISES.size()==34,"All 34 exercises available without moving old IDs")
 	verify(g.muscle_up_select.item_count==5,"Bar menu still contains only its four legacy variants")
-	verify(Iron.clean_stack([-1.0]).is_empty() and not Iron.can_add_scott([15.0,15.0],1.25),"Illegal stack or mass rejected")
+	verify(Iron.clean_stack([-1.0]).is_empty() and not Iron.can_add_scott([15.,15.,15.,15.,10.],1.25) and Iron.can_add_scott([15.,15.],1.25),"Illegal stack or mass rejected")
 	if not mount(g,23):
 		push_error("Real Scott station missing or inaccessible");quit(1);return
 	verify(g.station_options()==[23] and g.mass==8.0,"Scott starts with an empty 8 kg bar")

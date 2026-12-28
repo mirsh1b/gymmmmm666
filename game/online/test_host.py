@@ -131,12 +131,37 @@ class DistrictBoundsTest(unittest.TestCase):
 
 class ApparatusContractTest(unittest.TestCase):
     def test_scott_manual_plates_do_not_change_bench_rules(self):
-        for v,kg in [([],8),([15,10,5],68),([1.25,2.5],15.5)]:
+        for v,kg in [([],8),([15,10,5],68),([1.25,2.5],15.5),([15,15,15],98),([5]*5,58),([1.25]*9,30.5),([15]*4+[10],148)]:
             self.assertEqual(clean_plates(v,kg,23),v)
-        for v,kg in [([True],10),([20],48),([15,15,15],98),([5]*5,58),([5],20)]:
+        for v,kg in [([True],10),([20],48),([15]*5,158),([1.25]*10,33),([5],20)]:
             self.assertIsNone(clean_plates(v,kg,23))
         self.assertEqual(clean_plates([10,5],50),[10,5])
         self.assertIsNone(clean_plates([5],30,25))
+
+    def test_ez_physical_catalog(self):
+        # Independent ordered-stack enumeration: do not call production to generate expectations.
+        from host_protocol import valid_ez_weight,valid_ez_stack
+        values=(1.25,2.5,5.,10.,15.)
+        masses=set(); old_count=count=0
+        def visit(stack,mm):
+            nonlocal old_count,count
+            kg=8+2*sum(stack);masses.add(kg);count+=1
+            if len(stack)<=4 and kg<=68:old_count+=1
+            self.assertEqual(clean_plates(stack,kg,23),stack)
+            for v in values:
+                nxt=stack+[v];used=mm+round(20+1.6*v)+(3 if stack else 0)
+                if used<=228:visit(nxt,used)
+                else:self.assertFalse(valid_ez_stack(nxt))
+        visit([],0)
+        self.assertEqual((count,old_count,len(masses)),(66561,539,52))
+        self.assertEqual(max(masses),148)
+        for half in range(321):
+            self.assertEqual(valid_ez_weight(half/2),half/2 in masses)
+        base=sample(35)
+        self.assertTrue(valid_save(dict(base,scott_stack=[15,15,15,15,10])))
+        self.assertTrue(valid_save(base))
+        for bad in ([15]*5,[1.25]*10,[True],[2.75],None,""):
+            self.assertFalse(valid_save(dict(base,scott_stack=bad)))
 
     def test_station_families_exact_and_distinct(self):
         from host import STATION_TYPES, STATION_CENTERS, station_for
@@ -146,6 +171,7 @@ class ApparatusContractTest(unittest.TestCase):
             family=STATION_TYPES[sid]
             for ex in (range(24,28) if family==24 else range(28,34) if family==28 else [family]):
                 state=[x,0,z,0,1,ex,.4,.1,1,20,0,0,1,[0]*6,2,-1,0,3,0]
+                if ex==23:state[9]=8 # real empty EZ bar
                 self.assertIsNotNone(clean_state(state))
                 self.assertEqual(station_for(state,sid),sid)
                 self.assertEqual(station_for(state),sid)

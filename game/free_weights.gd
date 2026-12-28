@@ -8,8 +8,19 @@ const DB_TRICEPS=27
 const NAMES=["Сгибание на скамье Скотта","Жим гантелей лёжа","Тяга гантелей в наклоне","Разведение гантелей стоя","Разгибание рук с гантелью","Подтягивания на кольцах","Подтягивания на кольцах с весом","Строгий выход на кольцах","Выход на кольцах с раскачкой","Отжимания на кольцах","Упор на кольцах"]
 const HINTS=["Выбери пары блинов на EZ-гриф. Пробел — согни руки, отпусти до нижней точки. Плечи остаются на опоре.","Вес указан за одну гантель. Пробел — выжми обе гантели, отпусти до груди.","Пробел — подтяни обе гантели к поясу; отпусти до полного выпрямления рук. Shift — удержи корпус.","Пробел — подними гантели в стороны, отпускание — плавно вниз. Раскачка не считается.","Одна гантель в двух руках. Пробел — разогни руки над головой, отпусти в нижнюю точку.","Пробел — подтянись и вернись в вис. Shift стабилизирует кольца.","Выбери дополнительный груз. Полный цикл, без раскачки.","Высокая тяга, затем Shift в окне перехода и дожим. Вернись в вис.","Удерживай пробел для маха и тяги; Shift — переход над кольцами, затем дожим.","Из упора опустись, отпустив пробел. Пробел — выжми себя вверх, сохраняя кольца под контролем.","Удерживай пробел, чтобы выйти в упор. Секунды идут только при устойчивой форме; Shift — баланс."]
 const SCOTT_BAR=8.0
-const SCOTT_MAX=68.0
-const SCOTT_PAIRS=4
+# First plate face at 364 mm, shaft end at 610 mm; reserve 2 mm air then
+# the actual 16 mm end clamp rendered by ScottImplement. Per-side mm.
+const SCOTT_FIRST_MM=364
+const SCOTT_END_MM=610
+const SCOTT_CLAMP_MM=16
+const SCOTT_CLAMP_GAP_MM=2
+const SCOTT_SLEEVE_MM=SCOTT_END_MM-SCOTT_FIRST_MM-SCOTT_CLAMP_MM-SCOTT_CLAMP_GAP_MM
+const SCOTT_GAP_MM=3
+const SCOTT_WIDTH_MM=[22,24,28,36,44]
+const SCOTT_MAX=148.0 # 4 x 15 + 10 on each side, 224 mm.
+const SCOTT_PAIRS=9 # Maximum count of thinnest discs, not a nominal slot budget.
+const SCOTT_INITIAL_PAIRS=4
+const SCOTT_HOLES=[125.5,135.5,140.5,143.0,145.5]
 const SCOTT_VALUES=[1.25,2.5,5.0,10.0,15.0]
 const DB_LOADS=[2.0,4.0,6.0,8.0,10.0,12.0,14.0,16.0,18.0,20.0,22.0,24.0,26.0,28.0,30.0,32.0,36.0,40.0]
 const DB_DEFAULT=[8.0,8.0,2.0,6.0]
@@ -20,14 +31,42 @@ static func scott_total(stack:Array)->float:
 	var mass:=SCOTT_BAR
 	for v in stack:mass+=2.0*float(v)
 	return mass
-static func can_add_scott(stack:Array,v:float)->bool:return SCOTT_VALUES.has(v) and stack.size()<SCOTT_PAIRS and scott_total(stack)+2*v<=SCOTT_MAX
+static func scott_used_mm(stack:Variant)->int:
+	if not stack is Array or stack.size()>SCOTT_PAIRS:return SCOTT_SLEEVE_MM+1
+	var mm:=0
+	for v in stack:
+		if not (v is float or v is int) or not is_finite(float(v)):return SCOTT_SLEEVE_MM+1
+		var idx:=SCOTT_VALUES.find(float(v))
+		if idx<0:return SCOTT_SLEEVE_MM+1
+		mm+=int(SCOTT_WIDTH_MM[idx])+(SCOTT_GAP_MM if mm>0 else 0)
+	return mm
+static func can_add_scott(stack:Array,v:float)->bool:
+	var idx:=SCOTT_VALUES.find(v)
+	return idx>=0 and scott_used_mm(stack)+int(SCOTT_WIDTH_MM[idx])+(SCOTT_GAP_MM if not stack.is_empty() else 0)<=SCOTT_SLEEVE_MM
 static func clean_stack(raw:Variant)->Array:
-	var stack:=[]
-	if not raw is Array or raw.size()>SCOTT_PAIRS:return []
-	for v in raw:
-		if not (v is float or v is int) or not can_add_scott(stack,float(v)):return []
-		stack.append(float(v))
-	return stack
+	return raw.duplicate() if scott_used_mm(raw)<=SCOTT_SLEEVE_MM else []
+static func scott_representable(kg:float)->bool:
+	return is_finite(kg) and kg>=SCOTT_BAR and kg<=SCOTT_MAX and fmod(kg-SCOTT_BAR,2.5)==0.0 and not SCOTT_HOLES.has(kg)
+# A resident/legacy packet may carry only mass. Show an exact fitting
+# decomposition, never a partial/falsely labelled one; pure local table.
+static func scott_for_weight(kg:float)->Array:
+	if not scott_representable(kg):return []
+	var target:=roundi((kg-SCOTT_BAR)/2.5)
+	var lengths:Array[int]=[0];var prev:Array[int]=[-1]
+	for n in range(1,target+1):
+		var shortest:=SCOTT_SLEEVE_MM+1;var choice:=-1
+		for i in range(SCOTT_VALUES.size()-1,-1,-1):
+			var k:=roundi(float(SCOTT_VALUES[i])/1.25)
+			if k>n:continue
+			var width:=lengths[n-k]+int(SCOTT_WIDTH_MM[i])+(SCOTT_GAP_MM if n>k else 0)
+			if width<shortest:shortest=width;choice=i
+		lengths.append(shortest);prev.append(choice)
+	var result:Array=[]
+	while target>0:
+		var i:=prev[target]
+		if i<0:return []
+		result.append(SCOTT_VALUES[i]);target-=roundi(float(SCOTT_VALUES[i])/1.25)
+	return result
 static func clean_bells(raw:Variant)->Array:
 	var out:=DB_DEFAULT.duplicate()
 	if raw is Array:
