@@ -19,6 +19,14 @@ var bars: Array[ProgressBar] = []
 var extra: Label
 var iron_details:VBoxContainer
 var iron_values:Array[Label]=[]
+var cycle_button:Button
+var cycle_panel:VBoxContainer
+var cycle_next:Label
+var cycle_rows:VBoxContainer
+var cycle_source:Dictionary={}
+var cycle_id:=-1
+var drawn_cycle_id:=-2
+var drawn_cycle_cursor:=-2
 var iron_source:Variant=null
 var last_iron_records:Dictionary={}
 var iron_drawn:=false
@@ -102,6 +110,14 @@ func _ready() -> void:
 	for title in IRON_TITLES:
 		make_label(iron_details,str(title),16)
 		iron_values.append(make_label(iron_details,"",16,Club.WATER))
+	iron_details.add_child(HSeparator.new())
+	cycle_button=Button.new();cycle_button.text="Личная программа";cycle_button.toggle_mode=true
+	cycle_button.focus_mode=Control.FOCUS_ALL;iron_details.add_child(cycle_button)
+	cycle_panel=VBoxContainer.new();iron_details.add_child(cycle_panel);cycle_panel.hide()
+	cycle_next=make_label(cycle_panel,"",16,Club.WATER)
+	make_label(cycle_panel,"Это цикл, не расписание. Цель, усталость и свободные снаряды влияют на выбор.",15,Club.MUTED)
+	cycle_rows=VBoxContainer.new();cycle_panel.add_child(cycle_rows)
+	cycle_button.toggled.connect(show_cycle)
 	condition_details=VBoxContainer.new();body_details.add_child(condition_details)
 	make_label(condition_details,"Сила / выносливость",15,Color("#bed0de"))
 	make_label(condition_details,"Полосы показывают усталость",14,Color("#ffb371"))
@@ -145,7 +161,9 @@ func show_detail_kind(index:int)->void:
 	muscle_details.visible=index==0
 	condition_details.visible=index==1
 	iron_details.visible=index==2 and detail_kind.item_count==3
-	if iron_details.visible and body_details.visible:refresh_iron_results()
+	if iron_details.visible and body_details.visible:
+		refresh_iron_results()
+		if cycle_button.button_pressed:refresh_cycle()
 	if not muscle_details.visible or not body_details.visible:return
 	var values:Array=Physique.region_values(region_source) if not region_source.is_empty() else []
 	for i in range(region_labels.size()):
@@ -167,6 +185,47 @@ func refresh_iron_results()->void:
 		var ex:int=IRON_EXERCISES[i]
 		iron_values[i].text=(Dialogue.weight_text(best[ex])+" · "+Dialogue.result_text(ex,best[ex].value)) if best.has(ex) else "Пока нет записи"
 	last_iron_records=iron_source.duplicate(true);iron_drawn=true
+
+# Read only the saved program pointer; choosing a workout would advance the sim.
+func cycle_integer(raw:Variant)->int:
+	if raw is int:return raw if raw>=0 else -1
+	if raw is float and is_finite(raw) and raw>=0.0 and raw<9007199254740992.0 and raw==floorf(raw):return int(raw)
+	return -1
+
+func show_cycle(expanded:bool)->void:
+	cycle_panel.visible=expanded
+	if expanded:refresh_cycle()
+	fit_height.call_deferred()
+
+func refresh_cycle()->void:
+	var cursor:=cycle_integer(cycle_source.get("cursor"))
+	if drawn_cycle_id==cycle_id and drawn_cycle_cursor==cursor:return
+	var plan:Array=Origins.plan(cycle_source) if cycle_id>=0 else []
+	for ex in plan:
+		if not ex is int or ex<0 or ex>=RecordData.EXERCISES.size():
+			plan=[];break
+	if drawn_cycle_id!=cycle_id:
+		for row in cycle_rows.get_children():
+			cycle_rows.remove_child(row);row.queue_free()
+		for i in plan.size():
+			var exercise:int=plan[i]
+			make_label(cycle_rows,"%d. %s"%[i+1,RecordData.EXERCISES[exercise]],16)
+	drawn_cycle_id=cycle_id;drawn_cycle_cursor=cursor
+	if plan.is_empty():cycle_next.text="Личная программа неизвестна"
+	elif cursor<0:cycle_next.text="Позиция в цикле неизвестна"
+	else:
+		var step:=cursor%plan.size()
+		cycle_next.text="Следующий пункт цикла · %d/%d: %s"%[step+1,plan.size(),RecordData.EXERCISES[plan[step]]]
+
+func set_cycle_subject(profile:Dictionary,id:Variant)->void:
+	if not is_instance_valid(cycle_button):return
+	var slot:=cycle_integer(id)
+	cycle_id=slot if slot>=0 and slot<Origins.ROSTER.size() and slot==cycle_integer(profile.get("origin_slot")) else -1
+	cycle_source=profile if cycle_id>=0 else {}
+	if profile.is_empty():
+		if cycle_button.button_pressed:
+			cycle_button.set_pressed_no_signal(false);cycle_panel.hide()
+		if drawn_cycle_id!=-1:refresh_cycle()
 
 func set_record_subject(player:bool,raw:Variant)->void:
 	if not is_instance_valid(detail_kind):return
@@ -234,6 +293,7 @@ func render(data: Dictionary,watching: bool) -> void:
 	var state_value: Variant=data.get("state",[])
 	if data.is_empty() or not profile_value is Dictionary or not state_value is Array or state_value.size()!=19:
 		set_record_subject(true,null)
+		set_cycle_subject({},null)
 		hide()
 		return
 	var p: Dictionary=profile_value
@@ -246,6 +306,7 @@ func render(data: Dictionary,watching: bool) -> void:
 	region_source=look if look is Dictionary and look.get("groups") is Array and look.groups.size()==16 else {}
 	var player:bool=bool(data.get("player",false))
 	set_record_subject(player,p.get("records"))
+	set_cycle_subject({} if player else p,null if player else data.get("id"))
 	var disabled:=region_source.is_empty()
 	detail_kind.set_item_disabled(0,disabled)
 	if disabled and detail_kind.selected==0:detail_kind.select(1)
