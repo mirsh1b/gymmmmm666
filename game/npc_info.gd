@@ -4,6 +4,9 @@ const Dialogue = preload("res://npc_dialogue.gd")
 const Train = preload("res://npc_training.gd")
 const Physique=preload("res://anatomical_physique.gd")
 const Origins = preload("res://npc_origins.gd")
+const RecordData=preload("res://journal/record_data.gd")
+const IRON_EXERCISES=[22,23,25]
+const IRON_TITLES=["Присед со штангой","Сгибание на скамье Скотта","Тяга гантелей в наклоне"]
 var legible_factor:=1.0
 var preference:=1.0
 var heading: Label
@@ -14,6 +17,11 @@ var activity: Label
 var rows: Array[Label] = []
 var bars: Array[ProgressBar] = []
 var extra: Label
+var iron_details:VBoxContainer
+var iron_values:Array[Label]=[]
+var iron_source:Variant=null
+var last_iron_records:Dictionary={}
+var iron_drawn:=false
 var condition_details:VBoxContainer
 var muscle_details:GridContainer
 var detail_kind:OptionButton
@@ -89,6 +97,11 @@ func _ready() -> void:
 		cell.autowrap_mode=TextServer.AUTOWRAP_OFF
 		cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		region_labels.append(cell)
+	iron_details=VBoxContainer.new();body_details.add_child(iron_details);iron_details.hide()
+	make_label(iron_details,"Самый тяжёлый зачтённый вес",15,Club.MUTED)
+	for title in IRON_TITLES:
+		make_label(iron_details,str(title),16)
+		iron_values.append(make_label(iron_details,"",16,Club.WATER))
 	condition_details=VBoxContainer.new();body_details.add_child(condition_details)
 	make_label(condition_details,"Сила / выносливость",15,Color("#bed0de"))
 	make_label(condition_details,"Полосы показывают усталость",14,Color("#ffb371"))
@@ -130,11 +143,44 @@ func readable(user_scale:float)->void:
 
 func show_detail_kind(index:int)->void:
 	muscle_details.visible=index==0
-	condition_details.visible=index!=0
+	condition_details.visible=index==1
+	iron_details.visible=index==2 and detail_kind.item_count==3
+	if iron_details.visible and body_details.visible:refresh_iron_results()
 	if not muscle_details.visible or not body_details.visible:return
 	var values:Array=Physique.region_values(region_source) if not region_source.is_empty() else []
 	for i in range(region_labels.size()):
 		region_labels[i].text="%.1f%%"%(100.0*float(values[i])/Physique.Balance.MAX_GROWTH) if values.size()==region_labels.size() else "—"
+
+# The record book already validates real exercise IDs, loads and repetitions.
+# Rank weight within one exercise, never cross-match someone else's reps.
+func refresh_iron_results()->void:
+	if not iron_source is Dictionary:
+		for cell in iron_values:cell.text="Нет данных"
+		last_iron_records={};iron_drawn=false
+		return
+	if iron_drawn and iron_source==last_iron_records:return
+	var best:Dictionary={}
+	for row:Dictionary in RecordData.record_rows(iron_source):
+		if row.ex in IRON_EXERCISES and (not best.has(row.ex) or float(row.kg)>float(best[row.ex].kg)):
+			best[row.ex]=row
+	for i in IRON_EXERCISES.size():
+		var ex:int=IRON_EXERCISES[i]
+		iron_values[i].text=(Dialogue.weight_text(best[ex])+" · "+Dialogue.result_text(ex,best[ex].value)) if best.has(ex) else "Пока нет записи"
+	last_iron_records=iron_source.duplicate(true);iron_drawn=true
+
+func set_record_subject(player:bool,raw:Variant)->void:
+	if not is_instance_valid(detail_kind):return
+	if player:
+		if detail_kind.item_count==2 and iron_source==null and not iron_drawn:return
+		if detail_kind.item_count==3:
+			if detail_kind.selected==2:detail_kind.select(1)
+			detail_kind.remove_item(2)
+		iron_source=null;last_iron_records={};iron_drawn=false
+		for cell in iron_values:cell.text=""
+		iron_details.hide()
+	else:
+		if detail_kind.item_count==2:detail_kind.add_item("Результаты в зале")
+		iron_source=raw
 
 func show_details(value:bool)->void:
 	body_details.visible=value
@@ -187,6 +233,7 @@ func render(data: Dictionary,watching: bool) -> void:
 	var profile_value: Variant=data.get("profile",{})
 	var state_value: Variant=data.get("state",[])
 	if data.is_empty() or not profile_value is Dictionary or not state_value is Array or state_value.size()!=19:
+		set_record_subject(true,null)
 		hide()
 		return
 	var p: Dictionary=profile_value
@@ -197,11 +244,12 @@ func render(data: Dictionary,watching: bool) -> void:
 	var packet:Variant=data.get("physique_packet",[])
 	if packet is Array and packet.size()==25:look={"groups":packet.slice(2,18)}
 	region_source=look if look is Dictionary and look.get("groups") is Array and look.groups.size()==16 else {}
+	var player:bool=bool(data.get("player",false))
+	set_record_subject(player,p.get("records"))
 	var disabled:=region_source.is_empty()
 	detail_kind.set_item_disabled(0,disabled)
 	if disabled and detail_kind.selected==0:detail_kind.select(1)
 	if body_details.visible:show_detail_kind(detail_kind.selected)
-	var player: bool=bool(data.get("player",false))
 	var display_name: String=str(p.get("nickname","")).strip_edges() if player else Origins.display_name(p)
 	if display_name.is_empty():
 		display_name="Игрок" if player else "Спортсмен"

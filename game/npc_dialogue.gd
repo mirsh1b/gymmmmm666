@@ -204,6 +204,10 @@ func close_dialogue() -> void:
 static func weight_text(row: Dictionary) -> String:
 	var kg := float(row.kg)
 	var ex := int(row.ex)
+	if ex>=22 and ex<=27:
+		if not Train.actual_load(ex,kg):return "вес неизвестен"
+		var mass_text:=str(roundi(kg)) if is_equal_approx(kg,roundf(kg)) else String.num(kg,1).replace(".",",")
+		return mass_text+(" кг на гантель" if ex>=24 else " кг всего")
 	var detail := "%.1f кг" % kg if ex==6 else ("свой вес" if kg==0.0 else "+%.1f кг" % kg)
 	if ex==0:
 		detail+=" · "+str(Book.GRIPS[int(row.grip)])
