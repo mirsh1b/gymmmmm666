@@ -1,0 +1,62 @@
+name: Actual cast plate PBR Windows originals
+on:
+  push:
+    branches: [review/dvor-plate-finish-dec28]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve source bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && github.sha || '2087ecd9069f1f35a8f3e91bbd091e65a053f728' }}
+          persist-credentials: false
+      - name: Current career and original loaded and stored cast discs
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path;$proof=(Resolve-Path evidence/game/tools).Path
+          $out="$env:RUNNER_TEMP/plate-finish-originals";$qa="$env:RUNNER_TEMP/dvor-plate-finish-qa"
+          $env:APPDATA="$qa/data";$env:LOCALAPPDATA="$qa/local"
+          New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $source=(git -C $app rev-parse HEAD);Set-Content "$out/source.txt" -Value $source -Encoding ascii
+          if($env:SIDE -eq 'before' -and $source -ne '2087ecd9069f1f35a8f3e91bbd091e65a053f728'){throw 'Before mismatch'}
+          if($env:SIDE -eq 'after' -and $source -ne $env:GITHUB_SHA){throw 'After mismatch'}
+          $zip="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          if($env:SIDE -eq 'after'){
+            & $exec --headless --path "$app/game" --script res://tools/cast_plate_pbr_test.gd *> "$out/geometry.log"
+            if($LASTEXITCODE -or !(Select-String "$out/geometry.log" -Pattern 'errors=0 nominals=11')){throw 'Casting surface regression'}
+          }
+          & $exec --path "$app/game" --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script "$proof/cast_plate_native.gd" -- "--side=$env:SIDE" "--png=$out" *> "$out/native.log"
+          $code=$LASTEXITCODE;Get-Content "$out/native.log" -Tail 12
+          if($code -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/native.log" -Pattern 'PLATE_FINISH_END .*errors=0')){throw 'Career proof failed'}
+          $png=@(Get-ChildItem "$out/*.png");if($png.Count -ne 3){throw 'Missing a matched camera'}
+          if(@($png|ForEach-Object {(Get-FileHash $_.FullName).Hash}|Sort-Object -Unique).Count -ne 3){throw 'Duplicate camera image'}
+          $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File -Encoding utf8 "$out/hashes.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: plate-finish-726-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/plate-finish-originals/
+          retention-days: 7

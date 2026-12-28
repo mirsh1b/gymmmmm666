@@ -12,6 +12,17 @@ static func finish(color:Color,metal:float,rough:float)->StandardMaterial3D:
 		finishes[key]=m
 	return finishes[key]
 
+# The bank, carried load and storage pegs share the same casting material.
+# Keep the existing coloured mesh, lettering, mass, contact and inset dimensions.
+static func plate_finish(color:Color)->ShaderMaterial:
+	var key:=["bored_casting",color]
+	if not finishes.has(key):
+		var m:=ShaderMaterial.new();m.shader=preload("res://environment/cast_plate_finish.gdshader")
+		m.set_shader_parameter("coating",color)
+		m.set_shader_parameter("micro",preload("res://assets/hall/rubber_micro.png"))
+		finishes[key]=m
+	return finishes[key]
+
 # Revolve the cross-section with a bevel, recessed face, raised lip and open steel bore.
 static func annulus(radius:float,width:float,bore:float,color:Color)->ArrayMesh:
 	var key:=[radius,width,bore,color]
@@ -27,7 +38,10 @@ static func annulus(radius:float,width:float,bore:float,color:Color)->ArrayMesh:
 	for k in range(profile.size()-1):
 		var a:=profile[k];var b:=profile[k+1]
 		var normal_2:=Vector2(-(b.y-a.y),b.x-a.x).normalized()
-		var tone:=Color("#b7c0c2") if k in [0,1,2,12,13] else (color.darkened(.22) if k in [7,10] else color)
+		var steel:=k in [0,1,2,12,13];var edge:=k in [7,10]
+		var tone:=Color("#b7c0c2") if steel else (color.darkened(.22) if edge else color)
+		# Piecewise-constant surface mask: no extra face, surface or draw call.
+		st.set_uv(Vector2(1. if steel else 0.,1. if edge else 0.))
 		for j in 48:
 			var theta:=float(j)*TAU/48.;var beta:=float(j+1)*TAU/48.
 			for pair in [[a,theta],[b,beta],[a,beta],[a,theta],[b,theta],[b,beta]]:
@@ -36,8 +50,7 @@ static func annulus(radius:float,width:float,bore:float,color:Color)->ArrayMesh:
 				st.add_vertex(Vector3(cos(angle)*c.x,c.y,sin(angle)*c.x))
 	st.index()
 	var out:=st.commit()
-	var mat:=finish(Color.WHITE,.28,.51);mat.vertex_color_use_as_albedo=true;mat.vertex_color_is_srgb=true
-	out.surface_set_material(0,mat);shapes[key]=out
+	out.surface_set_material(0,plate_finish(color));shapes[key]=out
 	return out
 
 static func stamp(node:MeshInstance3D,side:int,up:Vector3,r:float,h:float,kg:float,ink:Color,at:float=.50,flat_band:Vector2=Vector2.ZERO)->void:
