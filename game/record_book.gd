@@ -91,7 +91,7 @@ func select_page(value: int) -> void:
 		var active: bool=i==page
 		tabs[i].theme_type_variation=&"DvorPrimary" if active else &""
 	category.clear()
-	var categories: Array=["Все","Тяга","Жим","Статика и трюки"] if page==ACHIEVEMENTS else GROUP_NAMES
+	var categories: Array=["Все","Тяга","Жим","Статика и трюки","Зал","Кольца"] if page==ACHIEVEMENTS else GROUP_NAMES
 	for title in categories:
 		category.add_item(title)
 	category.select(achievement_group if page==ACHIEVEMENTS else record_group)
@@ -338,7 +338,9 @@ func goal_card(parent: Node,entry: Dictionary,expandable: bool=true) -> void:
 
 func render_achievements() -> void:
 	summary.text="%d из %d выполнено · цели засчитываются автоматически"%[completed_count,goals.size()]
-	var stats:=HBoxContainer.new()
+	var stats:=GridContainer.new()
+	stats.name="AchievementBranches"
+	stats.columns=2
 	list.add_child(stats)
 	for group in range(Progress.PATHS.size()):
 		var count: int=0

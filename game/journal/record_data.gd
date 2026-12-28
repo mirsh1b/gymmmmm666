@@ -36,6 +36,8 @@ static func record_rows(records: Dictionary) -> Array:
 		var value := float(raw)
 		if not is_finite(value) or value <= 0.0:
 			continue
+		if ex >= 22 and (not Progress.valid_new_load(ex, float(half_kg) / 2.0) or not Progress.valid_new_value(ex, value)):
+			continue
 		var normalized := "%d:%d:%d" % [ex, half_kg, grip_id]
 		if not unique.has(normalized) or float(unique[normalized]["value"]) < value:
 			unique[normalized] = {"ex": ex, "kg": float(half_kg) / 2.0, "grip": grip_id, "value": value}

@@ -1,6 +1,10 @@
 extends SceneTree
 const Progression = preload("res://progression.gd")
 const Balance = preload("res://training_balance.gd")
+const Iron = preload("res://free_weights.gd")
+const Wallet = preload("res://economy.gd")
+const Journal = preload("res://journal/record_data.gd")
+const Catalog = preload("res://cosmetic_catalog.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -15,6 +19,9 @@ func _run() -> void:
 	var all_nodes := {}
 	var exercises := {}
 	var perfect := {}
+	var old_nodes := 0
+	var extra_by_ex := {}
+	var legacy_only := {}
 	for path in Progression.PATHS:
 		for node in path[1]:
 			check(not all_nodes.has(node[0]), "Duplicate goal ID")
@@ -23,10 +30,24 @@ func _run() -> void:
 			var kg := float(node[3])
 			exercises[ex] = true
 			check(kg >= 0.0 and kg <= Balance.max_weight(ex), "Impossible weight")
-			check(ex < 7 or kg == 0.0, "Weighted trick/hang is unavailable")
+			if ex < 22:
+				old_nodes += 1
+				check(ex < 7 or kg == 0.0, "Original weighted trick/hang rule retained")
+			else:
+				extra_by_ex[ex] = int(extra_by_ex.get(ex, 0)) + 1
+				check(Progression.valid_new_load(ex, kg), "Catalogue legal goal load " + str(node))
+				check(Progression.valid_new_value(ex, float(node[4])), "Correct goal metric " + str(node[0]))
+				var exact_key := "%d:%d" % [ex, roundi(kg * 2.0)]
+				var threshold := float(node[4])
+				check(not Progression.completed({exact_key: threshold - 1.0})[node[0]], "Not credited before target " + str(node[0]))
+				check(Progression.completed({exact_key: threshold})[node[0]], "Exact already-earned record credits target " + str(node[0]))
 			var key := "%d:%d" % [ex, roundi(kg * 2.0)]
 			perfect[key] = maxf(float(perfect.get(key, 0.0)), float(node[4]))
-	check(all_nodes.size() == 52 and exercises.size() == 22, "All exercise families must have goals")
+			if ex < 22:
+				legacy_only[key] = maxf(float(legacy_only.get(key, 0.0)), float(node[4]))
+	check(old_nodes == 52 and all_nodes.size() == 76 and exercises.size() == Balance.EXERCISE_COUNT, "52 original goals plus two for each of the 12 later exercises")
+	for ex in range(22, Balance.EXERCISE_COUNT):
+		check(extra_by_ex.get(ex,0) == 2, "Two goals for new exercise " + str(ex))
 	var visited := {}
 	for id in Progression.PRIORITY:
 		check(all_nodes.has(id) and not visited.has(id), "Invalid priority ID")
@@ -46,6 +67,46 @@ func _run() -> void:
 	check(Progression.best({"0:162:0": 99.0, "0:20:9": 99.0, "0:20:0": "999"}, 0, 10.0) == 0.0, "Invalid records cannot award goals")
 	check(Progression.recommended({}) == "Вис 15 с", "First goal is realistic grip practice")
 	check(Progression.recommended({"9:0": 15.0}) == "20 отжиманий", "Recommendations advance across branches")
+	var legacy_done := Progression.completed(legacy_only)
+	for id in all_nodes:
+		check(bool(legacy_done[id]) == (int(all_nodes[id][2]) < 22), "Legacy complete career retains every old goal without fabricating a new one")
+	check(Progression.recommended(legacy_only) == "Присед 20 кг × 3", "Completed old career has a next goal, not a reset")
+	# Enumerate every legal Scott stack independently of the validator, including
+	# all possible half-kilo keys. A zero value means choosing no additional pair.
+	var all_scott := {}
+	var choices := [0.0] + Iron.SCOTT_VALUES
+	for a in choices:
+		for b in choices:
+			for c in choices:
+				for d in choices:
+					var weights := [a,b,c,d].filter(func(v):return v > 0.0)
+					if Iron.clean_stack(weights) == weights:
+						all_scott[roundi(Iron.scott_total(weights)*2.0)] = true
+	for half_kg in range(0, roundi(Iron.SCOTT_MAX*2.0)+2):
+		check(Progression.valid_new_load(23, float(half_kg)*0.5) == all_scott.has(half_kg), "Scott catalogue exact weight " + str(half_kg))
+	for ex in [22,23,24,25,26,27,29]:
+		var key := "%d:0" % ex
+		check(Progression.best({key:999.0},ex,0.0)==0.0 and Journal.record_rows({key:999.0}).is_empty(),"Zero load invalid for this weighted movement")
+	for entry in [[22,497.5,20.0],[23,9.0,8.0],[24,3.0,2.0],[25,34.0,2.0],[26,1.0,2.0],[27,41.0,6.0],[29,7.0,2.5],[28,2.5,0.0],[30,5.0,0.0],[31,5.0,0.0],[32,5.0,0.0],[33,2.5,0.0]]:
+		var key := "%d:%d" % [int(entry[0]),roundi(float(entry[1])*2.0)]
+		check(Progression.best({key:999.0},int(entry[0]),float(entry[2]))==0.0 and Journal.record_rows({key:999.0}).is_empty(), "Impossible load may not become an achievement or journal row: "+key)
+	check(Progression.best({"22:120":5.0},22,20.0)==5.0,"Heavier valid squat can satisfy light goal")
+	check(Progression.best({"24:12":4.5,"24:12:0":10.0},24,6.0)==0.0,"Fractional reps or illegal grip do not count")
+	check(Progression.best({"29:30":8.0},28,0.0)==0.0,"Added ring load cannot satisfy unweighted ring pull")
+	check(Progression.best({"33:0":5.125},33,0.0)==5.125,"Hold keeps fractional seconds")
+	check(Progression.best({"33:0":1.99},33,0.0)==0.0,"Uncredited short hold cannot count")
+	var wallet:=Wallet.new()
+	var before: int=wallet.balance
+	check(wallet.award_achievements(legacy_only)==0 and wallet.balance==before and wallet.claimed.size()==52,"Old claims have no money grant")
+	var prior_wallet:=wallet.snapshot()
+	var reopened:=Wallet.new()
+	reopened.restore(prior_wallet,perfect,[0,0,0,0],123.0)
+	check(reopened.balance==before and reopened.claimed.size()==76 and reopened.transactions==prior_wallet.transactions,"Old save with previously earned new-exercise records is recognized without minting money")
+	check(wallet.award_achievements(perfect)==0 and wallet.balance==before and wallet.claimed.size()==76, "Recognize new goals exactly once with no money grant")
+	check(wallet.award_achievements(perfect)==0 and wallet.balance==before,"Reopening goals cannot pay twice")
+	for group in Catalog.REQUIREMENTS:
+		for requirement in group:
+			check(str(requirement).is_empty() or (all_nodes.has(requirement) and int(all_nodes[requirement][2])<22), "New goals add no cosmetic unlocks")
 	for value in Progression.completed(perfect).values():
 		check(bool(value), "All exact thresholds must count")
 	check(Progression.recommended(perfect) == "Все достижения выполнены!", "Completion message requires all goals")

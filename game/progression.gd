@@ -1,7 +1,9 @@
 extends RefCounted
 const Balance = preload("res://training_balance.gd")
+const Plates = preload("res://plate_load.gd")
+const Iron = preload("res://free_weights.gd")
 # Achievement targets are independent of equipment unlocks and training rewards.
-# Node: [id, title, exercise, kg (total for bench), target, recommended prerequisites].
+# Node: [id, title, exercise, kg (total for barbells, per dumbbell, extra for bodyweight), target, recommended prerequisites].
 # All targets describe a single clean set or a continuous clean hold.
 # Prerequisites guide practice only: an actual qualifying record always counts.
 const PATHS = [
@@ -62,14 +64,78 @@ const PATHS = [
 		["planche", "Горизонт 8 с", 15, 0, 8, ["tuckplanche", "handstand"]],
 		["flag", "Флажок 5 с", 20, 0, 5, ["straddle", "handstand"]],
 		["frontpull", "3 подтягивания в переднем висе", 21, 0, 3, ["front10", "pull20w"]]
+	]],
+	["ЗАЛ", [
+		["squat20", "Присед 20 кг × 3", 22, 20, 3, []],
+		["squat60", "Присед 60 кг × 5", 22, 60, 5, ["squat20"]],
+		["scott8", "Скотт 8 кг × 5", 23, 8, 5, []],
+		["scott23", "Скотт 23 кг × 5", 23, 23, 5, ["scott8"]],
+		["dbpress6", "Жим гантелей по 6 кг × 5", 24, 6, 5, []],
+		["dbpress16", "Жим гантелей по 16 кг × 8", 24, 16, 8, ["dbpress6"]],
+		["dbrow6", "Тяга гантелей по 6 кг × 5", 25, 6, 5, []],
+		["dbrow18", "Тяга гантелей по 18 кг × 8", 25, 18, 8, ["dbrow6"]],
+		["dbraise2", "Разведение гантелей по 2 кг × 5", 26, 2, 5, []],
+		["dbraise8", "Разведение гантелей по 8 кг × 8", 26, 8, 8, ["dbraise2"]],
+		["dbtriceps6", "Разгибание с гантелью 6 кг × 5", 27, 6, 5, []],
+		["dbtriceps12", "Разгибание с гантелью 12 кг × 8", 27, 12, 8, ["dbtriceps6"]]
+	]],
+	["КОЛЬЦА", [
+		["ringpull3", "3 подтягивания на кольцах", 28, 0, 3, ["hang"]],
+		["ringpull8", "8 подтягиваний на кольцах", 28, 0, 8, ["ringpull3"]],
+		["ringpullw5", "Кольца: 3 подтягивания +5 кг", 29, 5, 3, ["ringpull3"]],
+		["ringpullw15", "Кольца: 5 подтягиваний +15 кг", 29, 15, 5, ["ringpullw5", "ringpull8"]],
+		["ringmu1", "Строгий выход на кольцах", 30, 0, 1, ["ringpull8", "ringdip3"]],
+		["ringmu3", "3 строгих выхода на кольцах", 30, 0, 3, ["ringmu1"]],
+		["ringkip1", "Выход на кольцах с раскачкой", 31, 0, 1, ["ringpull3", "ringsupport5"]],
+		["ringkip3", "3 выхода на кольцах с раскачкой", 31, 0, 3, ["ringkip1"]],
+		["ringdip3", "3 отжимания на кольцах", 32, 0, 3, ["ringsupport5"]],
+		["ringdip8", "8 отжиманий на кольцах", 32, 0, 8, ["ringdip3"]],
+		["ringsupport5", "Упор на кольцах 5 с", 33, 0, 5, []],
+		["ringsupport15", "Упор на кольцах 15 с", 33, 0, 15, ["ringsupport5"]]
 	]]
 ]
 
 # Interleave strength, endurance, grip, static control and explosive skills.
 # All prerequisite nodes precede their dependents.
-const PRIORITY = ["hang", "push", "pull", "dip", "bench", "lsit", "tuckfront", "tuckplanche", "hang30", "pull10", "dip10", "push40", "pullw", "muassist", "mukip", "mu", "bench80", "lsit15", "spin180", "advtuck", "handstand", "pushw", "dipw", "oneleg", "straddle", "front", "bench100", "spin360", "hang60", "pull25", "pull20w", "mu8", "muw", "lsit30", "lsitw", "front10", "push30w", "dip30w", "bench140", "front25", "planche", "frontw", "pull30w", "bench180", "lsit30w", "bench200", "mu30w", "front30w", "flag", "frontpull", "bench220", "muone"]
+const PRIORITY = ["hang", "push", "pull", "dip", "bench", "lsit", "tuckfront", "tuckplanche", "squat20", "scott8", "dbpress6", "dbrow6", "dbraise2", "dbtriceps6", "ringsupport5", "ringpull3", "hang30", "pull10", "dip10", "push40", "pullw", "muassist", "mukip", "mu", "ringdip3", "ringkip1", "ringpullw5", "bench80", "lsit15", "spin180", "advtuck", "handstand", "pushw", "dipw", "oneleg", "straddle", "front", "bench100", "squat60", "scott23", "dbpress16", "dbrow18", "dbraise8", "dbtriceps12", "ringpull8", "ringsupport15", "ringdip8", "spin360", "hang60", "pull25", "pull20w", "mu8", "muw", "ringmu1", "ringkip3", "ringpullw15", "lsit30", "lsitw", "front10", "push30w", "dip30w", "bench140", "front25", "planche", "frontw", "pull30w", "bench180", "lsit30w", "bench200", "mu30w", "front30w", "flag", "frontpull", "bench220", "muone", "ringmu3"]
+
+# Only the equipment added after the original 22 exercises uses this stricter
+# catalogue validator. Legacy exercises keep their established record semantics.
+static func valid_new_load(ex: int, kg: float) -> bool:
+	if not is_finite(kg) or ex < 22 or ex >= Balance.EXERCISE_COUNT:
+		return false
+	match ex:
+		22:
+			return Plates.representable(kg)
+		23:
+			var half_kg := roundi(kg * 2.0)
+			return kg >= Iron.SCOTT_BAR and kg <= Iron.SCOTT_MAX and is_equal_approx(kg * 2.0, float(half_kg)) and scott_reachable(half_kg - roundi(Iron.SCOTT_BAR * 2.0), Iron.SCOTT_PAIRS, 0)
+		24, 25, 26, 27:
+			return Iron.DB_LOADS.has(kg)
+		29:
+			return kg >= 2.5 and kg <= Balance.max_weight(ex) and is_equal_approx(kg / 2.5, roundf(kg / 2.5))
+		_:
+			return kg == 0.0
+
+static func scott_reachable(remaining: int, pairs: int, start: int) -> bool:
+	if remaining == 0:
+		return true
+	if pairs <= 0 or remaining < 0:
+		return false
+	for i in range(start, Iron.SCOTT_VALUES.size()):
+		var add := roundi(float(Iron.SCOTT_VALUES[i]) * 4.0)
+		if add <= remaining and scott_reachable(remaining - add, pairs - 1, i):
+			return true
+	return false
+
+# Dynamic records count whole clean repetitions. Timed support starts at the
+# same credited two-second minimum as the actual production hold controller.
+static func valid_new_value(ex: int, value: float) -> bool:
+	return is_finite(value) and (value >= 2.0 if ex == 33 else value > 0.0 and value == floorf(value))
 
 static func best(records: Dictionary, ex: int, kg: float) -> float:
+	if ex >= 22 and not valid_new_load(ex, kg):
+		return 0.0
 	var result := 0.0
 	for key in records:
 		var pieces := str(key).split(":")
@@ -85,10 +151,14 @@ static func best(records: Dictionary, ex: int, kg: float) -> float:
 			continue
 		if ex == 6 and recorded_kg < 20.0:
 			continue
-		if ex >= 7 and recorded_kg != 0.0:
+		if ex >= 22 and not valid_new_load(ex, recorded_kg):
+			continue
+		if ex >= 7 and ex < 22 and recorded_kg != 0.0:
 			continue
 		var value: Variant = records[key]
 		if not (value is int or value is float) or not is_finite(float(value)) or float(value) <= 0.0:
+			continue
+		if ex >= 22 and not valid_new_value(ex, float(value)):
 			continue
 		# A heavier set can satisfy a weighted goal, but never a bodyweight goal.
 		if (kg == 0.0 and recorded_kg == 0.0) or (kg > 0.0 and recorded_kg >= kg):

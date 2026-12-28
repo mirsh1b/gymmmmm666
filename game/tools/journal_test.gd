@@ -17,7 +17,7 @@ func _run() -> void:
 	var advanced: Dictionary={"0":{"sets":14,"quality":0.95,"reps":90,"fastest":0.8},"6":{"sets":8,"relative":1.5}}
 	var before: Dictionary=records.duplicate(true)
 	var goals: Array=Book.goal_rows(records)
-	check(goals.size()==52,"All original achievements retained")
+	check(goals.size()==76,"52 original achievements retained, 24 new goals")
 	for entry in goals:
 		check(bool(entry.done)==bool(Progress.completed(records)[entry.id]),"Achievement eligibility unchanged")
 	check(Book.next_goals(goals).size()<=3,"Overview limits recommendations")
@@ -117,6 +117,26 @@ func _run() -> void:
 			if page==Book.RANKING:
 				for cell in book.list.find_children("RankingValue","Label",true,false):
 					check(cell.size.x>=155.0 and cell.get_parent().size.y<=64.0*book.readable_scale,"Compact ranking at %s"%str(resolution))
+	# New filters retain the canonical units for existing recorded work.
+	var later := {"22:40":5.0,"23:26":5.0,"24:12":5.0,"25:12":5.0,"26:4":5.0,"27:12":5.0,"28:0":3.0,"29:10":3.0,"30:0":1.0,"31:0":1.0,"32:0":3.0,"33:0":5.25}
+	var later_before := later.duplicate(true)
+	book.open_book(later,{},[],[],[])
+	book.select_page(Book.RECORDS)
+	book.change_category(5)
+	check(book.list.get_child_count()==6,"Gym record filter shows all six actual movements")
+	book.change_category(6)
+	check(book.list.get_child_count()==6,"Ring record filter sees six movements")
+	book.change_category(7)
+	check(book.list.get_child_count()==12,"All records remain reachable")
+	book.select_page(Book.ACHIEVEMENTS)
+	book.change_status(1)
+	check(book.category.item_count==6 and book.completed_count==12,"New categories and 12 corresponding real goals")
+	book.change_category(4)
+	check("Зал"==book.category.get_item_text(4) and book.list.get_child_count()>=7,"Gym achievement filter reachable")
+	book.change_category(5)
+	check("Кольца"==book.category.get_item_text(5) and book.list.get_child_count()>=7,"Ring achievement filter reachable")
+	check(book.value_caption(33,5.25).ends_with(" с") and book.load_caption(24,6.,0).contains("за гантель"), "Record captions preserve seconds and per-bell kg")
+	check(later==later_before,"New panels remain read-only")
 	book.hide()
 	check(is_equal_approx(book.modulate.a,1.0),"Closing during fade restores opacity immediately")
 	check(records==before,"Journal never mutates records")
