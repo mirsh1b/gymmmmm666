@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import time
 import uuid
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 GODOT_EXTENSIONS = {".gd", ".gdshader", ".gdshaderinc", ".tscn", ".tres", ".godot"}
@@ -149,6 +151,32 @@ def run_logged(command: list[str], cwd: Path, log: Path, timeout: int, env=None,
     return success
 
 
+def parse_log_names(scripts: list[str]) -> dict[str, str]:
+    """Keep old unique labels, but do not merge two distinct source paths."""
+    legacy = {path: "parse_" + path.replace("/", "_").removesuffix(".gd") for path in scripts}
+    if len(legacy) != len(scripts):
+        raise ValueError("duplicate parse script path")
+    counts = Counter(legacy.values())
+    # Reserve every previous label, including names a different path could
+    # otherwise accidentally reuse. Build from the complete list before sharding.
+    used = set(legacy.values())
+    result = {}
+    for path in sorted(legacy):
+        label = legacy[path]
+        if counts[label] > 1:
+            encoded = "parse_path_" + quote(path.removesuffix(".gd"), safe="")
+            label = encoded
+            ordinal = 2
+            while label in used:
+                label = f"{encoded}__{ordinal}"
+                ordinal += 1
+            used.add(label)
+        result[path] = label
+    if len(set(result.values())) != len(result):
+        raise ValueError("non-unique parse log labels")
+    return result
+
+
 def isolated_project(root: Path, destination: Path) -> None:
     def ignore(_folder, names):
         return [n for n in names if n in SKIP or n.startswith("data_") or n.endswith((".exe", ".pck", ".log", ".tmp", ".pyc"))]
@@ -205,8 +233,9 @@ def main(argv=None) -> int:
                     tests = [p for p in tests if ANIMATION.match(Path(p).stem)]
                 if not tests:
                     results["discover_tests"] = False
+                names = parse_log_names(scripts)
                 for script in scripts[args.shard::args.shards]:
-                    name = "parse_" + script.replace("/", "_").removesuffix(".gd")
+                    name = names[script]
                     results[name] = run_logged(base + ["--check-only", "--script", "res://" + script], project, logs / (name + ".log"), args.timeout, env, engine=True)
                 for script in tests[args.shard::args.shards]:
                     name = Path(script).stem
