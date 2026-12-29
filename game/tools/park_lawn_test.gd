@@ -25,7 +25,25 @@ func go()->void:
 		ck(mean.y>mean.x+.025 and mean.y>mean.z+.18 and mean.y<.55 and slopes.x>.04 and slopes.y>.04,"Real naturally green pigment and measured directional blade relief")
 		print("LAWN_MAP mean=",mean," slope=",slopes)
 	ck(terrain==1,"Exactly one physical ground plane")
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and p.render_batches.size()==219 and p.specimen_lods.size()==18,"Moving/camera/lighting bounds unchanged; 14 additional exact fallback chunks for real inner-tree LOD")
+	# Preserve the exact 219 original lawn/district batches. The intentional
+	# far residential ring is a separately enumerated drawable-only change.
+	const SKY_COUNTS=[[46,10,78],[48,10,86],[47,10,86],[48,10,83]]
+	var expected:Dictionary={}
+	for sector in 4:
+		for kind in 3:expected["FarSkyline_%d_%d"%[sector,kind]]=SKY_COUNTS[sector][kind]
+	var original_batches:=0
+	var actual:Dictionary={}
+	for b in p.render_batches:
+		var name:=String(b.name)
+		if not name.begins_with("FarSkyline_"):
+			original_batches+=1
+			continue
+		ck(expected.has(name) and not actual.has(name),"Only exact unique physical far skyline groups")
+		if expected.has(name):
+			ck(b.multimesh.instance_count==int(expected[name]) and b.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,"Exact separate skyline instances; no shadow processors")
+		actual[name]=true
+	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and original_batches==219 and p.specimen_lods.size()==18,"Original moving/camera/lighting bounds and 219 district batches unchanged; exact 14 added source canopy LOD chunks retained")
+	ck(actual.size()==12 and p.render_batches.size()==231,"Twelve intentional independent skyline batches; no other drawable additions")
 	print("LAWN_TEST checks=",checks," errors=",bad," terrain=",terrain)
 	y.free();await process_frame
 	quit(1 if bad else 0)
