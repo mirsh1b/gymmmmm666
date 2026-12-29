@@ -1,0 +1,150 @@
+name: Far skyline Stage C QA only
+on:
+  push:
+    branches: ['qa/skyline-stage-c-1229']
+    paths:
+      - game/campus_dressing.gd
+      - game/world/campus_skyline.gd
+      - game/tools/campus_skyline_test.gd
+      - .github/workflows/skyline-stage-c-qa.yml
+permissions:
+  contents: read
+jobs:
+  geometry-and-native-ab:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - name: Preserve source bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: after
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: before
+          ref: 05814c8ab704c8a2c52518aa3b2297cfd5e991ad
+          persist-credentials: false
+      - name: Actual far skyline geometry, same live lights, and matched raw game framebuffers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base='05814c8ab704c8a2c52518aa3b2297cfd5e991ad'
+          $before=(Resolve-Path before).Path
+          $after=(Resolve-Path after).Path
+          $out="$env:RUNNER_TEMP/skyline-c-ab"
+          $qa="$env:RUNNER_TEMP/dvor-skyline-c-qa"
+          New-Item -ItemType Directory -Force $out,$qa | Out-Null
+          if($env:GITHUB_REF -ne 'refs/heads/qa/skyline-stage-c-1229'){throw 'Not the isolated QA ref'}
+          $old=(git -C $before rev-parse HEAD)
+          $new=(git -C $after rev-parse HEAD)
+          $parent=(git -C $after rev-parse 'HEAD^')
+          if($old -ne $base -or $parent -ne $base -or $new -ne $env:GITHUB_SHA){throw 'Exact source roots mismatch'}
+          $allowed=@('.github/workflows/skyline-stage-c-qa.yml','game/campus_dressing.gd','game/world/campus_skyline.gd','game/tools/campus_skyline_test.gd')
+          $changed=@(git -C $after diff --name-only $base HEAD)
+          if(@(Compare-Object ($allowed|Sort-Object) ($changed|Sort-Object)).Count -ne 0){throw "Unexpected exact changed paths: $changed"}
+          @("before=$old","after=$new","expected_parent=$parent","workflow_ref=$env:GITHUB_REF") | Set-Content "$out/source-roots.txt" -Encoding ascii
+          git -C $after diff --name-status $base HEAD | Set-Content "$out/changed-paths.txt" -Encoding ascii
+          $allowed | ForEach-Object {Get-FileHash "$after/$_" -Algorithm SHA256} | Format-List | Out-File "$out/source-hashes.txt" -Encoding utf8
+          $proof="$after/game/tools/campus_skyline_test.gd"
+          $zip="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned engine checksum mismatch'}
+          Expand-Archive $zip $bin
+          $godot=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(-not $godot){throw 'Pinned console binary missing'}
+          & $godot --version | Set-Content "$out/engine-version.txt" -Encoding ascii
+          function Use-Profile([string]$name){
+            $profile="$qa/$name"
+            $env:APPDATA="$profile/data";$env:LOCALAPPDATA="$profile/local"
+            $env:TEMP="$profile/temp";$env:TMP=$env:TEMP
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          }
+          function Check-Log([string]$log,[int]$code){
+            if($code -or (Select-String $log -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:')){
+              Select-String $log -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:' -Context 0,7 | Select-Object -First 4 | Out-Host
+              Get-Content $log -Tail 30;throw "Verification failed: $log"
+            }
+          }
+          foreach($side in @('after','before')){
+            $app=if($side -eq 'before'){$before}else{$after}
+            $where="$out/$side"
+            New-Item -ItemType Directory -Force $where | Out-Null
+            Use-Profile "$side-import"
+            & $godot --headless --editor --path "$app/game" --import *> "$where/import.log"
+            Check-Log "$where/import.log" $LASTEXITCODE
+            if($side -eq 'after'){
+              $paths=@('game/world/campus_skyline.gd.uid','game/tools/campus_skyline_test.gd.uid')
+              $values=@()
+              foreach($rel in $paths){
+                $full="$after/$rel"
+                if(!(Test-Path $full)){throw "Godot import did not produce $rel"}
+                $value=(Get-Content $full -Raw).Trim()
+                if($value -notmatch '^uid://[a-z0-9]+$'){throw "Invalid generated UID: $rel"}
+                $values+=$value
+                $target="$out/generated-uids/$rel"
+                New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+                Copy-Item $full $target
+              }
+              if(@($values|Sort-Object -Unique).Count -ne $paths.Count){throw 'Duplicate generated script UID'}
+              $uidFiles=@(Get-ChildItem "$after/game" -Recurse -Filter '*.uid' -File | Where-Object {$_.FullName -notmatch '[\\/]\.godot[\\/]'})
+              $allValues=@($uidFiles|ForEach-Object {(Get-Content $_.FullName -Raw).Trim()})
+              foreach($value in $values){if(@($allValues|Where-Object {$_ -ceq $value}).Count -ne 1){throw "New generated UID collides: $value"}}
+            }
+            Use-Profile "$side-focused"
+            & $godot --headless --path "$app/game" --script "$proof" -- "--side=$side" "--out=$where" *> "$where/headless.log"
+            Check-Log "$where/headless.log" $LASTEXITCODE
+            if(!(Test-Path "$where/headless.json")){throw 'Missing geometry witness'}
+            if($side -eq 'after'){
+              $tests=@('park_test','park_material_light_test','park_material_reboot_test','campus_scenery_test','tree_belt_test','specimen_trees_test','park_lawn_test','weather_test','graphics_test','daylight_sky_test','hall_clerestory_test','hall_day_fill_test','hall_rubber_test')
+              foreach($test in $tests){
+                Use-Profile "$side-$test"
+                & $godot --headless --path "$app/game" --script "res://tools/$test.gd" *> "$where/$test.log"
+                Check-Log "$where/$test.log" $LASTEXITCODE
+              }
+            }
+          }
+          foreach($side in @('before','after')){
+            $app=if($side -eq 'before'){$before}else{$after}
+            $where="$out/$side"
+            Use-Profile "$side-native"
+            & $godot --path "$app/game" --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script "$proof" -- "--side=$side" "--out=$where" '--native' *> "$where/native.log"
+            $code=$LASTEXITCODE
+            Get-Content "$where/native.log" -Tail 14
+            Check-Log "$where/native.log" $code
+            if(!(Test-Path "$where/native.json")){throw 'Missing actual game witness'}
+            $png=@(Get-ChildItem "$where/*.png")
+            if($png.Count -ne 8){throw "Missing matched original framebuffer on $side"}
+            if(@($png|ForEach-Object {(Get-FileHash $_.FullName).Hash}|Sort-Object -Unique).Count -ne 8){throw "Duplicate original framebuffer on $side"}
+            $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File "$where/frame-hashes.txt" -Encoding utf8
+          }
+          foreach($kind in @('headless','native')){
+            $a=Get-Content "$out/before/$kind.json" -Raw | ConvertFrom-Json
+            $b=Get-Content "$out/after/$kind.json" -Raw | ConvertFrom-Json
+            if($a.errors -or $b.errors -or $a.layout_sha -cne $b.layout_sha -or $a.light_sha -cne $b.light_sha -or $a.original_batches_sha -cne $b.original_batches_sha -or $a.contact_sha -cne $b.contact_sha){throw "$kind geometry boundaries, original rendering, contact rails, or live lights differ"}
+            if($kind -eq 'native'){
+              if($a.gameplay_sha -cne $b.gameplay_sha){throw 'Fresh stable gameplay fields differ'}
+              if($a.renderer -ne 'forward_plus' -or $b.renderer -ne 'forward_plus' -or $a.adapter -ne $b.adapter){throw 'Unmatched actual renderer/adapter'}
+              if($a.frames.Count -ne 8 -or $b.frames.Count -ne 8){throw 'Missing native camera manifest'}
+              for($i=0;$i -lt 8;$i++){
+                $oldFrame=$a.frames[$i];$newFrame=$b.frames[$i]
+                foreach($field in @('file','width','height','eye','target','fov')){
+                  if($oldFrame.$field -cne $newFrame.$field){throw "Unmatched native camera/frame field $field"}
+                }
+              }
+              $changedViews=0
+              foreach($filename in @('clear-court-north.png','clear-court-east.png','clear-west-walk.png','clear-south-gate.png')){
+                if((Get-FileHash "$out/before/$filename").Hash -ne (Get-FileHash "$out/after/$filename").Hash){$changedViews++}
+              }
+              if($changedViews -lt 3){throw 'Expected at least three changed outdoor views; visual candidate not witnessed'}
+            }
+          }
+          'Geometry/original render/lights/career/frame manifest: matched. Actual background improvement requires visual human review of original matched frames; timings are hosted adapter diagnostics.' | Set-Content "$out/compare-result.txt" -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skyline-stage-c-originals
+          path: ${{ runner.temp }}/skyline-c-ab/
+          retention-days: 7
