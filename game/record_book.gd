@@ -15,9 +15,19 @@ var weekly_confirm:=""
 var weekly_show_previous:=false
 var weekly_show_next:=false
 var weekly_recovery:Dictionary={}
+var weekly_auto_menu:=false
+var weekly_auto_stamp:=""
+var weekly_auto_poll:=0.0
 
 func _ready() -> void:
 	build_layout(select_page, change_category, change_search, change_status, rebuild_loads, render_rows)
+
+func _process(delta:float)->void:
+	if not weekly_auto_menu or page!=PROGRAM or not visible:return
+	weekly_auto_poll+=delta
+	if weekly_auto_poll<.2:return
+	weekly_auto_poll=0.
+	WeeklyProgramView.refresh_auto(self)
 
 # Keep data queries callable from the historical script resource.
 static func record_rows(records: Dictionary) -> Array:
@@ -75,6 +85,7 @@ func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samp
 	# canonical current selection/marks, not from stale widget state.
 	weekly_draft=[];weekly_editor={};weekly_edit_index=-1
 	weekly_confirm="";weekly_show_previous=false;weekly_show_next=false
+	weekly_auto_menu=false;weekly_auto_stamp="";weekly_auto_poll=0.
 	weekly_day_choice=clampi(int(practice_circuit.weekly_view().get("session",0)),0,2) if WeeklyProgramView.available(self) else 0
 	record_group=0
 	achievement_group=0
@@ -101,7 +112,7 @@ func focus_search() -> void:
 func select_page(value: int) -> void:
 	var prior_page: int=page
 	page=clampi(value,OVERVIEW,PROGRAM)
-	if prior_page==PROGRAM and page!=PROGRAM:weekly_confirm=""
+	if prior_page==PROGRAM and page!=PROGRAM:weekly_confirm="";weekly_auto_menu=false;weekly_auto_stamp=""
 	jump_to_page.select(page)
 	if page==HISTORY and prior_page!=HISTORY:
 		filter.select(0)
@@ -199,6 +210,9 @@ func render_overview() -> void:
 		if str(plan.get("phase","none"))!="none":caption="Личная программа · %d/%d подходов"%[int(plan.done_sets),int(plan.total_sets)]
 		var program_link:=action(list,caption,select_page.bind(PROGRAM),true)
 		program_link.name="ProgramOverview";program_link.accessibility_name="Открыть личную программу тренировок"
+		if WeeklyProgramView.auto_available(self):
+			var auto_link:Button=action(list,"Автотренировка",WeeklyProgramView.open_auto.bind(self))
+			auto_link.name="AutoOverview";auto_link.accessibility_name="Открыть отдельный экран автоматической тренировки"
 	var cols:=BoxContainer.new()
 	overview_columns=cols;cols.vertical=physical_width<900
 	cols.add_theme_constant_override("separation",12)

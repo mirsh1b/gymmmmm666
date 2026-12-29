@@ -442,6 +442,12 @@ static func walk_step(g: State, dt: float) -> void:
 		g.collision_recoil_velocity=Vector3.ZERO
 	# Input axes use forward = -Y and retreat = +Y.
 	var local := State.LocomotionSteering.read_axes()
+	# The optional driver requests world X/Z; the ordinary steering,
+	# acceleration, collision and gait branches remain the only movers.
+	# Any real manual axis or sprint key always has precedence.
+	if local==Vector2.ZERO and not Input.is_physical_key_pressed(KEY_SHIFT) and g.weekly_auto_move.is_finite() and g.weekly_auto_move.length_squared()>0.0:
+		var world:=Vector3(g.weekly_auto_move.x,0.0,g.weekly_auto_move.y).rotated(Vector3.UP,-g.yard.rendered_yaw)
+		local=Vector2(world.x,world.z).limit_length(1.0)
 	var speed: float=g.net_walk_speed
 	if g.athlete.motion_mode!=-1:
 		g.walk_angular_velocity=0.0
