@@ -14,12 +14,12 @@ static func finish(color:Color,metal:float,rough:float)->StandardMaterial3D:
 
 # The bank, carried load and storage pegs share the same casting material.
 # Keep the existing coloured mesh, lettering, mass, contact and inset dimensions.
-static func plate_finish(color:Color,radius:float,pendant:bool,kg:float=0.)->ShaderMaterial:
-	var key:=["bored_casting",color,radius,pendant,kg]
+static func plate_finish(color:Color,radius:float,pendant:bool,kg:float=0.,bumper:bool=false)->ShaderMaterial:
+	var key:=["bored_casting",color,radius,pendant,kg,bumper]
 	if not finishes.has(key):
 		var m:=ShaderMaterial.new();m.shader=preload("res://environment/cast_plate_finish.gdshader")
 		m.set_shader_parameter("coating",color)
-		m.set_shader_parameter("radius_m",radius);m.set_shader_parameter("nominal_kg",kg);m.set_shader_parameter("pendant_axis",pendant)
+		m.set_shader_parameter("radius_m",radius);m.set_shader_parameter("nominal_kg",kg);m.set_shader_parameter("bumper_style",bumper);m.set_shader_parameter("pendant_axis",pendant)
 		# Fit the complete graphic within the flat land on small Scott and belt discs too.
 		var inner:float=(.025*1.46+.0006)/radius
 		var outer:float=.76*cos(PI/48.)-.0006/radius
@@ -34,15 +34,21 @@ static func plate_finish(color:Color,radius:float,pendant:bool,kg:float=0.)->Sha
 	return finishes[key]
 
 # Revolve the cross-section with a bevel, recessed face, raised lip and open steel bore.
-static func annulus(radius:float,width:float,bore:float,color:Color,pendant:=false,web:=.76,kg:=0.)->ArrayMesh:
-	var key:=[radius,width,bore,color,pendant,web,kg]
+static func annulus(radius:float,width:float,bore:float,color:Color,pendant:=false,web:=.76,kg:=0.,bumper:=false)->ArrayMesh:
+	var key:=[radius,width,bore,color,pendant,web,kg,bumper]
 	if shapes.has(key):return shapes[key]
 	var h:=width*.5
+	# Full-size bumpers have a broad low-relief rubber face and rounded rim.
+	# Existing small castings retain exactly their original silhouette.
+	var land:=.82 if bumper else .76
+	var shoulder:=.89 if bumper else .84
+	var rim:=.96 if bumper else .94
+	var edge_depth:=.78 if bumper else .73
 	var profile:Array[Vector2]=[
 		Vector2(bore,-h),Vector2(bore,h),Vector2(bore*1.27,h),Vector2(bore*1.46,h*web),
-		Vector2(radius*.76,h*web),Vector2(radius*.84,h),Vector2(radius*.94,h),
-		Vector2(radius,h*.73),Vector2(radius,-h*.73),Vector2(radius*.94,-h),
-		Vector2(radius*.84,-h),Vector2(radius*.76,-h*web),Vector2(bore*1.46,-h*web),
+		Vector2(radius*land,h*web),Vector2(radius*shoulder,h),Vector2(radius*rim,h),
+		Vector2(radius,h*edge_depth),Vector2(radius,-h*edge_depth),Vector2(radius*rim,-h),
+		Vector2(radius*shoulder,-h),Vector2(radius*land,-h*web),Vector2(bore*1.46,-h*web),
 		Vector2(bore*1.27,-h),Vector2(bore,-h)]
 	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for k in range(profile.size()-1):
@@ -60,7 +66,7 @@ static func annulus(radius:float,width:float,bore:float,color:Color,pendant:=fal
 				st.add_vertex(Vector3(cos(angle)*c.x,c.y,sin(angle)*c.x))
 	st.index()
 	var out:=st.commit()
-	out.surface_set_material(0,plate_finish(color,radius,pendant,kg));shapes[key]=out
+	out.surface_set_material(0,plate_finish(color,radius,pendant,kg,bumper));shapes[key]=out
 	return out
 
 static func stamp(node:MeshInstance3D,side:int,up:Vector3,r:float,h:float,kg:float,ink:Color,at:float=.50,flat_band:Vector2=Vector2.ZERO)->void:
@@ -96,8 +102,8 @@ static func stamp(node:MeshInstance3D,side:int,up:Vector3,r:float,h:float,kg:flo
 	# Keep lettering centered in each inset rather than smearing it across the hub.
 	mark.transform=Transform3D(axes.scaled_local(Vector3(fit,fit,1)),n*h+up*center-axes*(a.get_center()*Vector3(fit,fit,1)))
 
-static func plate(node:MeshInstance3D,r:float,w:float,kg:float,color:Color,pendant:bool=false,web:float=.76)->void:
-	node.material_override=null;node.mesh=annulus(r,w,.025,color,pendant,web,kg)
+static func plate(node:MeshInstance3D,r:float,w:float,kg:float,color:Color,pendant:bool=false,web:float=.76,bumper:bool=false)->void:
+	node.material_override=null;node.mesh=annulus(r,w,.025,color,pendant,web,kg,bumper)
 	var up:=Vector3.FORWARD if pendant else Vector3.RIGHT
 	var ink:=Color("#233036") if color.get_luminance()>.55 else Color("#f3eee1")
 	for side in [-1,1]: stamp(node,side,up,r,w*.5*web+.00017,kg,ink,.5,Vector2(.025*1.46,r*.76))
