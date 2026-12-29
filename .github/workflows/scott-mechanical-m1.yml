@@ -1,0 +1,104 @@
+name: Scott M1 physical fixture static QA
+on:
+  push:
+    branches: ['qa/scott-mechanical-m1-1229']
+permissions:
+  contents: read
+jobs:
+  isolated-fixture:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Actual station sixteen static geometry and lock witness
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          if($env:GITHUB_REF -ne 'refs/heads/qa/scott-mechanical-m1-1229'){throw 'Not the isolated Scott fixture QA branch'}
+          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne 'd334f755a54ab346e085bb5b39d7b9398cd973a1'){throw 'Source or exact station parent mismatch'}
+          $expected=@('.github/workflows/scott-mechanical-m1.yml','game/tools/scott_mechanical_fixture_m1.gd','game/tools/scott_mechanical_fixture_probe_m1.gd') | Sort-Object
+          $actual=@(git diff-tree --no-commit-id --name-only -r HEAD | Sort-Object)
+          if(@(Compare-Object $expected $actual).Count -ne 0){throw 'Unexpected QA paths'}
+          $statuses=@(git diff-tree --no-commit-id --name-status -r HEAD)
+          if($statuses.Count -ne 3 -or @($statuses | Where-Object {$_ -notmatch '^A\s'}).Count -ne 0){throw 'QA must add 3 paths only'}
+          if((git rev-parse HEAD:game/campus_apparatus.gd) -ne '051097b5393e76d5cb974c56952af9cff3e00540' -or (git rev-parse HEAD:game/world/scott_implement.gd) -ne 'f27e9bfa529bec606e8f92b4b5de5c5873b7b9d2' -or (git rev-parse HEAD:game/environment/hall_pad.gd) -ne 'c78ecee5bbd2c437847d22d101682e105c4dfcb9' -or (git rev-parse HEAD:game/station_layout.gd) -ne 'e9f8400d5c60294676919c06cc3fd066be470a43'){throw 'Original station geometry changed'}
+          $qa="$env:RUNNER_TEMP/scott-mechanical-m1-qa"; $out="$qa/out"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $source=@('.github/workflows/scott-mechanical-m1.yml','game/tools/scott_mechanical_fixture_m1.gd','game/tools/scott_mechanical_fixture_probe_m1.gd','game/campus_apparatus.gd','game/world/scott_implement.gd','game/world/gym_frames.gd','game/world/lifting_room_art.gd','game/environment/hall_pad.gd','game/station_layout.gd','game/yard.gd','game/free_weights.gd','game/game.gd','game/core/session_state.gd','game/core/movement.gd','game/startup.gd','game/save_slots.gd','game/stock_iron_mesh.gd','game/project.godot')
+          $hashes=@{}
+          foreach($p in $source){
+            if(!(Test-Path $p)){throw "Missing exact source $p"}
+            $hashes[$p]=@{sha256=(Get-FileHash $p -Algorithm SHA256).Hash;git_blob=(git hash-object $p)}
+          }
+          $hashes | ConvertTo-Json -Depth 3 | Set-Content -Encoding utf8 "$out/source-hashes.json"
+          git rev-parse HEAD HEAD^ 'HEAD^{tree}' | Set-Content -Encoding ascii "$out/source.txt"
+          git diff-tree --no-commit-id --name-status -r HEAD | Set-Content -Encoding ascii "$out/changed-paths.txt"
+          $archive="$qa/godot.zip"; $bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $archive
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official pinned engine mismatch'}
+          Expand-Archive $archive $bin
+          $exe=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'Missing Windows console executable'}
+          $version=(& $exe --version | Out-String).Trim()
+          if($LASTEXITCODE -ne 0 -or !$version.StartsWith('4.7.2.stable.official')){throw "Unexpected engine $version"}
+          Set-Content -Path "$out/engine.txt" -Value $version -Encoding ascii
+          $game=(Resolve-Path game).Path
+          function Isolate([string]$profile){
+            $env:APPDATA="$qa/$profile"; $env:LOCALAPPDATA="$qa/$profile-local"; $env:TEMP="$qa/$profile-temp"; $env:TMP=$env:TEMP
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          }
+          function RunGodot([string]$name,[string]$profile,[string[]]$params){
+            Isolate $profile
+            $log="$out/$name.log"
+            & $exe @params *> $log
+            $rc=$LASTEXITCODE; Get-Content $log -Tail 70
+            if($rc -ne 0 -or (Select-String $log -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:|^FAIL ')){throw "$name actual test failed, rc=$rc"}
+          }
+          RunGodot 'import' 'dvor-scott-m1-qa-import' @('--headless','--editor','--path',$game,'--import','--quit')
+          New-Item -ItemType Directory -Force "$out/generated-uids" | Out-Null
+          foreach($p in @('game/tools/scott_mechanical_fixture_m1.gd.uid','game/tools/scott_mechanical_fixture_probe_m1.gd.uid')){
+            if(!(Test-Path $p)){throw "Missing Godot generated UID $p"}
+            Copy-Item $p "$out/generated-uids/$(Split-Path $p -Leaf)"
+          }
+          RunGodot 'm1-static' 'dvor-scott-m1-qa' @('--headless','--path',$game,'--script','res://tools/scott_mechanical_fixture_probe_m1.gd')
+          $log="$out/m1-static.log"
+          if(!(Select-String $log -Quiet -Pattern 'SCOTT_M1_STATIC [1-9][0-9]* checks, 0 failures')){throw 'Missing real static witness success'}
+          if(!(Select-String $log -Quiet -Pattern 'SCOTT_M1_COVERAGE detents=77 height_mm=1407 rail_mm=1991 actual_pairs=[1-9][0-9]* forbidden_overlaps=0')){throw 'Missing actual full detents/adjacent 1mm sweep or overlap'}
+          if(!(Select-String $log -Quiet -Pattern 'SCOTT_M1_HOLLOW_AXIAL actual_members_and_metal_controls=true')){throw 'Missing actual full-length hollow axial and solid wall controls'}
+          if(!(Select-String $log -Quiet -Pattern 'SCOTT_M1_TOPOLOGY meshes=[1-9][0-9]* triangles=[1-9][0-9]* welded_edges=[1-9][0-9]* unmatched=0 degenerate=0 weld_errors=0')){throw 'Missing actual manifold closure'}
+          if(!(Select-String $log -Quiet -Pattern 'SCOTT_M1_NEGATIVE_ORACLES shifted_bore_metal=true removed_faces=(?:[2-9]|[1-9][0-9]+) removed_face_rejected=true actual_gap=true') -or !(Select-String $log -Quiet -Pattern 'SCOTT_M1_PHYSICAL_STOPS all_four_actual_pass=true')){throw 'Missing actual negative bore/gap/positive stop witnesses'}
+          $rayLine=(Select-String $log -Pattern '^SCOTT_M1_RAY_ORACLES ' | Select-Object -First 1).Line
+          if(!$rayLine){throw 'Missing original and scaled ray oracle summary'}
+          $rayJson=($rayLine -replace '^SCOTT_M1_RAY_ORACLES ','') -replace ' shaft_radius_mm=.*$',''
+          $rays=$rayJson | ConvertFrom-Json
+          foreach($category in @('height_outer_left','height_outer_right','height_inner_left','height_inner_right','rail_detents','rail_guide','slot')){
+            $r=$rays.$category
+            if(!$r -or $r.metal -le 0 -or $r.lumen -le 0 -or $r.old_false_positive -ne 0 -or $r.scaled_mismatch -ne 0 -or $r.face_mismatch -ne 0 -or $r.coverage_mismatch -ne 0){throw "Missing actual ray control $category"}
+            Write-Host "ORACLE $category meter_metal_misses=$($r.old_metal_miss) metal=$($r.metal) lumen=$($r.lumen) actual_scaled_and_independent_mismatches=0"
+          }
+          $minLine=(Select-String $log -Pattern '^SCOTT_M1_MINIMA_MM ' | Select-Object -First 1).Line
+          if(!$minLine){throw 'Missing measured physical clearances'}
+          $m=($minLine -replace '^SCOTT_M1_MINIMA_MM ','') | ConvertFrom-Json
+          $gates=@{bore_pin_gap=0.999;locked_height_bore_gap=0.999;locked_rail_bore_gap=0.999;overlap=79.9;outer_bore_side_clearance=4.9;flange_bore_side_clearance=4.9;rail_side_gap=3.5;rail_crown_gap=4.5;inner_rear_foot_vertical_gap=9.5;rotated_pad_gap=36.5;parked_450_gap=314.5;fixed_standoff_rear_gap=1.9;overfoot_vertical_gap=6.9;withdrawn_height_gap=1.9;withdrawn_rail_gap=3.9}
+          foreach($key in $gates.Keys){if($null -eq $m.$key -or [double]($m.$key) -lt [double]($gates[$key])){throw "Actual clearance $key failed"}}
+          foreach($key in @('rail_front_stop_gap','rail_rear_stop_gap','height_lower_stop_gap','height_upper_stop_gap')){
+            if($null -eq $m.$key -or [double]($m.$key) -lt 0.4 -or [double]($m.$key) -gt 0.5){throw "Actual legal stop gap $key not 0.4-0.5mm"}
+          }
+          foreach($p in $source){
+            if((Get-FileHash $p -Algorithm SHA256).Hash -ne $hashes[$p].sha256 -or (git hash-object $p) -ne $hashes[$p].git_blob){throw "Source changed during QA $p"}
+          }
+          Write-Host 'Actual Windows Godot static geometry and mechanical negative tests only. No fitted D7, physics load rating, animation, authority, gameplay, screenshot, main, or release claim.'
+      - name: Preserve actual static proof logs and generated Godot UIDs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scott-mechanical-m1-static-logs
+          path: ${{ runner.temp }}/scott-mechanical-m1-qa/out/
+          retention-days: 7
