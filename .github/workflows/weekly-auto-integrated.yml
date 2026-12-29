@@ -1,0 +1,175 @@
+name: Weekly automatic training integrated proof
+on:
+  push:
+    branches: ['qa/weekly-auto-integrated-1229']
+permissions:
+  contents: read
+jobs:
+  weekly-auto-actual:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Actual ordinary controller, route, pacing, persistence and Auto menu
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          if($env:GITHUB_REF -ne 'refs/heads/qa/weekly-auto-integrated-1229'){throw 'Not the isolated integrated Auto QA ref'}
+          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne '2f0c612d7960bedcd6dd8084b7ef67ee5edd574d'){throw 'Exact source or manual dependency mismatch'}
+          $qa="$env:RUNNER_TEMP/weekly-auto-integrated"; $out="$qa/out"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $source=@('game/core/auto_pacing.gd','game/core/hud_status.gd','game/core/movement.gd','game/core/personal_training_program.gd','game/core/personal_training_program.gd.uid','game/core/practice_circuit.gd','game/core/program_auto_runner.gd','game/core/program_route.gd','game/core/session_save.gd','game/core/session_state.gd','game/core/training_progress.gd','game/game.gd','game/journal/record_layout.gd','game/online/host_protocol.py','game/online/host_storage.py','game/online/test_weekly_program.py','game/record_book.gd','game/tools/auto_pacing_formula_test.gd','game/tools/program_route_scene_test.gd','game/tools/weekly_auto_ui_witness.gd','game/tools/weekly_program_auto_scene_test.gd','game/tools/weekly_program_scene_test.gd','game/tools/weekly_program_scene_test.gd.uid','game/tools/weekly_program_ui_witness.gd','game/ui/walking_guidance.gd','game/ui/weekly_auto_program_view.gd','game/ui/weekly_program_view.gd','game/ui/weekly_program_view.gd.uid','game/tools/weekly_program_ui_witness.gd.uid')
+          $hashes=@{}
+          foreach($p in $source){
+            if(!(Test-Path $p)){throw "Missing exact source $p"}
+            $hashes[$p]=(Get-FileHash $p -Algorithm SHA256).Hash
+          }
+          $hashes | ConvertTo-Json | Set-Content -Encoding utf8 "$out/source-hashes.json"
+          git rev-parse HEAD | Set-Content -Encoding ascii "$out/source.txt"
+          git rev-parse HEAD^ | Set-Content -Encoding ascii "$out/parent.txt"
+          $archive="$qa/godot.zip"; $bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $archive
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official pinned engine mismatch'}
+          Expand-Archive $archive $bin
+          $exe=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'Missing Windows console executable'}
+          $version=(& $exe --version | Out-String).Trim()
+          if($LASTEXITCODE -ne 0 -or !$version.StartsWith('4.7.2.stable.official')){throw "Unexpected engine $version"}
+          Set-Content -Path "$out/engine.txt" -Value $version -Encoding ascii
+          $game=(Resolve-Path game).Path
+          function Isolate([string]$profile){
+            $env:APPDATA="$qa/$profile"; $env:LOCALAPPDATA="$qa/$profile-local"; $env:TEMP="$qa/$profile-temp"; $env:TMP=$env:TEMP
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          }
+          function RunGodot([string]$name,[string]$profile,[int]$seconds,[string[]]$params,[string]$marker){
+            Isolate $profile
+            $log="$out/$name.log"
+            $info=[Diagnostics.ProcessStartInfo]::new()
+            $info.FileName=$exe
+            $info.UseShellExecute=$false
+            $info.RedirectStandardOutput=$true
+            $info.RedirectStandardError=$true
+            foreach($arg in $params){[void]$info.ArgumentList.Add($arg)}
+            $child=[Diagnostics.Process]::Start($info)
+            $stdout=$child.StandardOutput.ReadToEndAsync()
+            $stderr=$child.StandardError.ReadToEndAsync()
+            $timedOut=!$child.WaitForExit($seconds*1000)
+            if($timedOut){$child.Kill($true);$child.WaitForExit()}
+            $rc=$child.ExitCode
+            $outText=$stdout.GetAwaiter().GetResult()
+            $errText=$stderr.GetAwaiter().GetResult()
+            [IO.File]::WriteAllText($log,$outText+[Environment]::NewLine+$errText,[Text.UTF8Encoding]::new($false))
+            Get-Content $log -Tail 45 | Write-Host
+            if($timedOut){Write-Host "FAIL $name timed out after $seconds sec";return $false}
+            if($rc -ne 0 -or (Select-String $log -Quiet -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:|^FAIL ')){
+              Write-Host "FAIL $name actual test rc=$rc";return $false
+            }
+            if($marker -ne '' -and !(Select-String $log -Quiet -Pattern $marker)){Write-Host "FAIL $name missing actual result marker";return $false}
+            Write-Host "VERIFIED $name actual result"
+            return $true
+          }
+          if(!(RunGodot 'import' 'dvor-weekly-qa-import' 240 @('--headless','--editor','--path',$game,'--import','--quit') '')){throw 'Import/parse failure; no gameplay claim'}
+          New-Item -ItemType Directory -Force "$out/generated-uids" | Out-Null
+          foreach($p in @('game/core/personal_training_program.gd.uid','game/tools/weekly_program_scene_test.gd.uid','game/ui/weekly_program_view.gd.uid','game/tools/weekly_program_ui_witness.gd.uid','game/core/auto_pacing.gd.uid','game/core/program_auto_runner.gd.uid','game/core/program_route.gd.uid','game/tools/auto_pacing_formula_test.gd.uid','game/tools/program_route_scene_test.gd.uid','game/tools/weekly_auto_ui_witness.gd.uid','game/tools/weekly_program_auto_scene_test.gd.uid','game/ui/weekly_auto_program_view.gd.uid')){
+            if(!(Test-Path $p)){throw "Missing actual imported script UID $p"}
+            Copy-Item $p "$out/generated-uids/$(Split-Path $p -Leaf)"
+            $uid=(Get-Content $p -Raw).Trim()
+            if($uid -notmatch '^uid://[a-z0-9]+$'){throw "Invalid actual generated UID $p"}
+            Write-Host "GENERATED_UID $p $uid SHA256=$((Get-FileHash $p -Algorithm SHA256).Hash)"
+          }
+          $failures=[Collections.Generic.List[string]]::new()
+          Isolate 'dvor-weekly-qa-python'
+          Push-Location "$game/online"
+          try { python -m unittest -v test_weekly_program *> "$out/server-schema.log"; $rc=$LASTEXITCODE } finally { Pop-Location }
+          Get-Content "$out/server-schema.log" -Tail 30
+          if($rc -ne 0 -or !(Select-String "$out/server-schema.log" -Quiet -Pattern '^OK\s*$')){$failures.Add('server-schema')}
+          if(!(RunGodot 'manual-model' 'dvor-weekly-qa-model' 120 @('--headless','--path',$game,'--script','res://tools/weekly_program_scene_test.gd','--','--model-only') 'WEEKLY_PROGRAM_MODEL\s+1829\s+checks,\s+0\s+failures')){$failures.Add('manual-model')}
+          if(!(RunGodot 'manual-authority' 'dvor-weekly-qa' 360 @('--headless','--path',$game,'--script','res://tools/weekly_program_scene_test.gd') 'WEEKLY_PROGRAM_SCENE\s+1858\s+checks,\s+0\s+failures')){$failures.Add('manual-authority')}
+          if(!(RunGodot 'old-circuit' 'dvor-weekly-qa-old' 360 @('--headless','--path',$game,'--script','res://tools/practice_circuit_scene_test.gd') 'PRACTICE_CIRCUIT_SCENE\s+[1-9][0-9]*\s+checks,\s+0\s+failures')){$failures.Add('old-circuit')}
+          if(!(RunGodot 'pacing-formulas' 'dvor-weekly-qa-pacing' 360 @('--headless','--path',$game,'--script','res://tools/auto_pacing_formula_test.gd') 'AUTO PACING FORMULA\s+[1-9][0-9]*\s+checks,\s+0\s+failures')){$failures.Add('pacing-formulas')}
+          foreach($hz in @(30,60,120)){
+            $marker="PROGRAM_ROUTE_SCENE hz=$hz\s+([1-9][0-9]*)\s+checks,\s+0\s+failures"
+            $routeLog="$out/route-$hz.log"
+            if(!(RunGodot "route-$hz" "dvor-auto-route-qa-$hz" 360 @('--headless','--path',$game,'--script','res://tools/program_route_scene_test.gd','--',"--route-hz=$hz") $marker)){$failures.Add("route-$hz");continue}
+            $result=@(Select-String $routeLog -Pattern "^$marker\s*$")
+            # Hall approach starts >9m from Scott16, 5 real sweep/ownership
+            # checks per driven frame. Allow conservatively twice nominal
+            # walk speed and require the other 80 non-motion checks.
+            $minChecks=80+8*$hz
+            if($result.Count -ne 1 -or [int]$result[0].Matches[0].Groups[1].Value -lt $minChecks){$failures.Add("route-count-$hz");continue}
+            $required=@("PROGRAM_ROUTE_FIXTURE hz=$hz","PROGRAM_ROUTE_WALK hall-scott hz=$hz.*arrived=true.*invalid=false","PROGRAM_ROUTE_WALK floor hz=$hz.*arrived=true.*invalid=false","PROGRAM_ROUTE_ACTUAL_CLAIM sid=","PROGRAM_ROUTE_ACTUAL_OCCUPIED sid=","PROGRAM_ROUTE_WALK blocked-approach hz=$hz.*arrived=false.*invalid=true")
+            foreach($pattern in $required){if(!(Select-String $routeLog -Quiet -Pattern $pattern)){$failures.Add("route-witness-$hz-$pattern")}}
+            Write-Host "ACTUAL ROUTE hz=$hz checks=$($result[0].Matches[0].Groups[1].Value) LOG_SHA256=$((Get-FileHash $routeLog -Algorithm SHA256).Hash)"
+          }
+          if(!(RunGodot 'auto-scene' 'dvor-weekly-qa-auto' 720 @('--headless','--path',$game,'--script','res://tools/weekly_program_auto_scene_test.gd') 'WEEKLY_AUTO_SCENE\s+[1-9][0-9]*\s+checks,\s+0\s+failures')){$failures.Add('actual-auto-scene')}
+          if(!(RunGodot 'auto-ui-headless' 'dvor-weekly-auto-ui-qa-headless' 360 @('--headless','--path',$game,'--script','res://tools/weekly_auto_ui_witness.gd') 'WEEKLY_AUTO_UI_RESULT\s+[1-9][0-9]*\s+checks,\s+0\s+failures')){$failures.Add('auto-ui-headless')}
+          $env:WEEKLY_UI_NATIVE='1'; $env:WEEKLY_UI_OUT="$out/manual-native"
+          New-Item -ItemType Directory -Force $env:WEEKLY_UI_OUT | Out-Null
+          if(!(RunGodot 'manual-ui-regression' 'dvor-weekly-ui-qa-manual' 420 @('--path',$game,'--resolution','800x600','--rendering-method','forward_plus','--rendering-driver','d3d12','--audio-driver','Dummy','--disable-render-loop','--fixed-fps','60','--script','res://tools/weekly_program_ui_witness.gd') 'WEEKLY_PROGRAM_UI_RESULT\s+([1-9][0-9]*)\s+checks\s+0\s+failures')){$failures.Add('manual-ui-regression')}
+          elseif(!(Select-String "$out/manual-ui-regression.log" -Quiet -Pattern 'D3D12.*Forward\+|Forward\+.*D3D12')){$failures.Add('manual-ui-native-renderer')}
+          else{
+            $manualOut=$env:WEEKLY_UI_OUT; $manualLog="$out/manual-ui-regression.log"
+            $manualResult=@(Select-String $manualLog -Pattern '^WEEKLY_PROGRAM_UI_RESULT\s+([1-9][0-9]*)\s+checks\s+0\s+failures\s*$')
+            # Auto adds actual actions to Program, so its geometry assertions
+            # may add checks. Retain at least every prior manual acceptance.
+            if($manualResult.Count -ne 1 -or [int]$manualResult[0].Matches[0].Groups[1].Value -lt 1273){$failures.Add('manual-ui-check-count')}
+            $expectedManual=@('preview-primary:1920:1080:1920:1080','preview-800:800:600:800:450','preview-1280:1280:720:1280:720','preview-1920:1920:1080:1920:1080','editor:800:600:800:450','active-first:800:600:800:450','active-progress:800:600:800:450','between:800:600:800:450','complete:800:600:800:450')
+            $manualSeen=@{}
+            if(@(Get-ChildItem $manualOut -File -Filter '*.png').Count -ne $expectedManual.Count){$failures.Add('manual-native-original-count')}
+            foreach($item in $expectedManual){
+              $tag,$cw,$ch,$rw,$rh=$item.Split(':'); $cw=[int]$cw; $ch=[int]$ch; $rw=[int]$rw; $rh=[int]$rh
+              $file=Join-Path $manualOut "weekly-$tag-client${cw}x${ch}-root${rw}x${rh}.png"
+              if(!(Test-Path $file)){$failures.Add("manual-native-original-$tag");continue}
+              $bytes=[IO.File]::ReadAllBytes($file)
+              if($bytes.Length -lt 24 -or [BitConverter]::ToString($bytes,0,8) -ne '89-50-4E-47-0D-0A-1A-0A' -or [Text.Encoding]::ASCII.GetString($bytes,12,4) -ne 'IHDR'){$failures.Add("manual-native-png-$tag");continue}
+              $pngW=([int]$bytes[16]*16777216)+([int]$bytes[17]*65536)+([int]$bytes[18]*256)+[int]$bytes[19]
+              $pngH=([int]$bytes[20]*16777216)+([int]$bytes[21]*65536)+([int]$bytes[22]*256)+[int]$bytes[23]
+              $sha=(Get-FileHash $file -Algorithm SHA256).Hash
+              if($pngW -ne $rw -or $pngH -ne $rh -or $manualSeen.ContainsKey($sha)){$failures.Add("manual-native-dims-or-repeat-$tag");continue}
+              $manualSeen[$sha]=$true
+              $letterX=$cw-$rw; $letterY=$ch-$rh
+              $pattern="WEEKLY_UI_NATIVE $tag client=\($cw,\s*$ch\) content=\($rw,\s*$rh\) letterbox=\($letterX,\s*$letterY\) SHA256=$sha adapter=.+"
+              if(!(Select-String $manualLog -Quiet -Pattern $pattern)){$failures.Add("manual-native-log-$tag");continue}
+              Write-Host "ORIGINAL MANUAL $tag client=${cw}x${ch} root=${rw}x${rh} SHA256=$sha"
+            }
+          }
+          Remove-Item Env:WEEKLY_UI_NATIVE,Env:WEEKLY_UI_OUT
+          $env:WEEKLY_AUTO_UI_NATIVE='1'; $env:WEEKLY_AUTO_UI_OUT="$out/native"
+          New-Item -ItemType Directory -Force $env:WEEKLY_AUTO_UI_OUT | Out-Null
+          if(!(RunGodot 'auto-ui-native' 'dvor-weekly-auto-ui-qa-native' 420 @('--path',$game,'--resolution','800x600','--rendering-method','forward_plus','--rendering-driver','d3d12','--audio-driver','Dummy','--disable-render-loop','--fixed-fps','60','--script','res://tools/weekly_auto_ui_witness.gd') 'WEEKLY_AUTO_UI_RESULT\s+[1-9][0-9]*\s+checks,\s+0\s+failures')){$failures.Add('auto-ui-native')}
+          elseif(!(Select-String "$out/auto-ui-native.log" -Quiet -Pattern 'D3D12.*Forward\+|Forward\+.*D3D12')){$failures.Add('native-renderer-not-proven')}
+          if(!$failures.Contains('auto-ui-native') -and !$failures.Contains('native-renderer-not-proven')){
+            $nativeOut=$env:WEEKLY_AUTO_UI_OUT; $seen=@{}
+            if(@(Get-ChildItem $nativeOut -File -Filter '*.png').Count -ne 3){$failures.Add('native-original-count')}
+            foreach($tag in @('preview','queued','progress')){
+              $file=Join-Path $nativeOut "auto-$tag-client1920x1080-root1920x1080.png"
+              if(!(Test-Path $file)){$failures.Add("native-original-$tag");continue}
+              $bytes=[IO.File]::ReadAllBytes($file)
+              if($bytes.Length -lt 24 -or [BitConverter]::ToString($bytes,0,8) -ne '89-50-4E-47-0D-0A-1A-0A' -or [Text.Encoding]::ASCII.GetString($bytes,12,4) -ne 'IHDR'){$failures.Add("native-png-$tag");continue}
+              $pngW=([int]$bytes[16]*16777216)+([int]$bytes[17]*65536)+([int]$bytes[18]*256)+[int]$bytes[19]
+              $pngH=([int]$bytes[20]*16777216)+([int]$bytes[21]*65536)+([int]$bytes[22]*256)+[int]$bytes[23]
+              $sha=(Get-FileHash $file -Algorithm SHA256).Hash
+              if($pngW -ne 1920 -or $pngH -ne 1080 -or $seen.ContainsKey($sha)){$failures.Add("native-dims-or-repeat-$tag");continue}
+              $seen[$sha]=$true
+              if(!(Select-String "$out/auto-ui-native.log" -Quiet -Pattern "WEEKLY_AUTO_NATIVE $tag client=\(1920,\s*1080\) content=\(1920,\s*1080\) SHA256=$sha adapter=.+")){$failures.Add("native-log-$tag");continue}
+              Write-Host "ORIGINAL FullHD $tag SHA256=$sha"
+            }
+            if(!(Select-String "$out/auto-ui-native.log" -Quiet -Pattern 'WEEKLY_AUTO_GEOMETRY client=\(1920,\s*1080\).*visible_labels=[0-9]+.*visible_actions=[0-9]+')){$failures.Add('native-FullHD-density-witness')}
+          }
+          foreach($p in $source){if((Get-FileHash $p -Algorithm SHA256).Hash -ne $hashes[$p]){throw "Source changed during QA $p"}}
+          if($failures.Count -gt 0){throw "Actual integrated checks failed: $($failures -join ', ')"}
+          Write-Host 'Actual integrated weekly Auto proof passed; no release or publish.'
+      - name: Preserve proof logs and actual generated UIDs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-auto-integrated-actual-logs
+          path: ${{ runner.temp }}/weekly-auto-integrated/out/
+          retention-days: 7

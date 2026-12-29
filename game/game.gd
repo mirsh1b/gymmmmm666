@@ -12,6 +12,9 @@ const HudBuild = preload("res://core/hud_build.gd")
 const HudStatus = preload("res://core/hud_status.gd")
 const Menus = preload("res://core/menus.gd")
 const Wardrobe = preload("res://core/wardrobe.gd")
+const ProgramAutoRunner=preload("res://core/program_auto_runner.gd")
+var weekly_auto_runner:=ProgramAutoRunner.new()
+const NO_AUTO_INTENT={"move":Vector2.ZERO,"e":false,"f":false,"effort":false,"shift":false}
 
 const CareerDashboard=preload("res://ui/athlete_dashboard.gd")
 var status_board:CareerDashboard
@@ -28,7 +31,8 @@ func request_npc_count(n:int) -> bool: return Residents.request_npc_count(self, 
 func _ready() -> void:
 	if is_instance_valid(online_connection) and online_connection.role=="guest":walk_pos+=Vector3(1.6,0,0)
 	load_game()
-	practice_circuit.bind_weekly_save(save_game,func()->bool:return not active and not mounted and not dismounting and death_time<=0. and slip_time<=0. and not returning_to_menu)
+	practice_circuit.bind_weekly_save(save_game,func()->bool:return not active and not mounted and not dismounting and death_time<=0. and slip_time<=0. and not returning_to_menu and not weekly_auto_runner.active)
+	practice_circuit.bind_automation(weekly_auto_runner.start.bind(self),stop_weekly_automation,weekly_auto_runner.view)
 	capture_progress(true)
 	yard = Yard.new()
 	add_child(yard)
@@ -225,8 +229,12 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# A stale auto motion command cannot survive an early physics return.
+	weekly_auto_move=Vector2.ZERO
 	if not session_ready or returning_to_menu:
+		weekly_auto_runner.stop()
 		return
+	if weekly_auto_runner.active:weekly_auto_runner.guard(self)
 	if is_instance_valid(load_workbench) and load_workbench.visible:
 		sync_menu_keys();net_walk_speed=0.0;return
 	if is_instance_valid(campus_shop) and campus_shop.visible:
@@ -343,25 +351,30 @@ func _physics_process(delta: float) -> void:
 	if f2 and not last_f2 and not mounted:
 		toggle_model_preview()
 	last_f2 = f2
+	# These are virtual one-frame intent edges, not injected OS events.
+	# Manual key history remains solely physical; empty auto intent is
+	# exactly the old branches, including ordinary mount and Finish.
+	var automatic:Dictionary=weekly_auto_runner.tick(self,delta) if weekly_auto_runner.active else NO_AUTO_INTENT
+	weekly_auto_move=automatic.move
 	var f := Input.is_physical_key_pressed(KEY_F)
-	if f and not last_f and not mounted:
+	if ((f and not last_f) or bool(automatic.f)) and not mounted:
 		start_floor()
 	last_f = f
 	var e := Input.is_physical_key_pressed(KEY_E)
-	if e and not last_e:
+	if (e and not last_e) or bool(automatic.e):
 		toggle_mount()
 	last_e = e
 	if wardrobe_open or (is_instance_valid(campus_shop) and campus_shop.visible):
 		return
 	var editing_plan := is_instance_valid(set_plan_panel) and set_plan_panel.editing_options()
-	var raw_effort := (not editing_plan and Input.is_physical_key_pressed(KEY_SPACE)) or effort_touch
+	var raw_effort := (not editing_plan and Input.is_physical_key_pressed(KEY_SPACE)) or effort_touch or bool(automatic.effort)
 	var effort := set_plan.effort(raw_effort)
 	# A held key/button from mounting or ending the last hang is not a new start.
 	if hang_wait_release:
 		hang_wait_release = effort
 		effort = false
 	var control := Input.is_physical_key_pressed(KEY_SHIFT) or control_touch
-	var tap := control and not previous_control
+	var tap := (control and not previous_control) or bool(automatic.shift)
 	previous_control = control
 	if dismounting:
 		dismount_step(delta)
@@ -425,7 +438,7 @@ func _physics_process(delta: float) -> void:
 					courtyard_audio.play_at("grip", athlete.position + Vector3(0,2.4,0), -9.0)
 			elif failed:
 				height = move_toward(height, 0.0, delta * (3.4 if exercise == 6 else 1.4))
-		if set_plan.should_stop(self):
+		if not weekly_auto_runner.owns_attempt() and set_plan.should_stop(self):
 			var achieved:=hold_time
 			finish_set()
 			message="Цель удержания выполнена · %.1f с. Подход завершён." % achieved
@@ -484,7 +497,12 @@ func edit_bench_plates(action: int) -> void: TrainingProgress.edit_bench_plates(
 func public_player_profile() -> Dictionary: return SessionSave.public_player_profile(self)
 func save_game() -> bool: return SessionSave.save_game(self)
 func load_game() -> void: SessionSave.load_game(self)
-func leave_to_menu() -> void: await SessionSave.leave_to_menu(self)
+func stop_weekly_automation()->void:
+	weekly_auto_runner.stop()
+	weekly_auto_move=Vector2.ZERO
+func leave_to_menu() -> void:
+	stop_weekly_automation()
+	await SessionSave.leave_to_menu(self)
 func nearby_npc() -> int: return Residents.nearby_npc(self)
 func nearest_remote_player() -> String: return Residents.nearest_remote_player(self)
 func toggle_npc_dialogue() -> void: Residents.toggle_npc_dialogue(self)
@@ -496,6 +514,9 @@ func toggle_field_controls() -> void: Menus.toggle_field_controls(self)
 func controller_back() -> bool: return Menus.controller_back(self)
 
 func _input(event: InputEvent) -> void:
+	if session_ready and not returning_to_menu and weekly_auto_runner.active:
+		weekly_auto_runner.on_manual_event(self,event)
+		if not weekly_auto_runner.active:weekly_auto_move=Vector2.ZERO
 	# Leave desktop shortcuts to the global handler even during combat.
 	if PCSettings.native_display() and PCSettings.shortcut(event)!=0:
 		return

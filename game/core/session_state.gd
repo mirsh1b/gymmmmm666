@@ -167,6 +167,8 @@ var weekly_continuous_hold:=0.0
 var weekly_hold_streak:=0.0
 var weekly_scored_at_start:=false
 var weekly_started_with_plan:=false
+# Frame-local automated movement intent, never persisted or put on the wire.
+var weekly_auto_move:=Vector2.ZERO
 const Burst=preload("res://explosive_pull.gd")
 var burst_active:=false
 var burst_used:=false
