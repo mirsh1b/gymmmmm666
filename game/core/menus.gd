@@ -328,6 +328,7 @@ static func apply_hud_text_scale(g: State) -> void:
 			State.UI.scale_text(item,factor)
 			if item==g.npc_info:g.npc_info.readable(factor)
 	g.fit_character_menu()
+	if is_instance_valid(g.wardrobe_panel) and g.wardrobe_open:preload("res://ui/wardrobe_density.gd").fit(g)
 	if is_instance_valid(g.pause_panel) and g.pause_panel.visible:preload("res://ui/modal_density.gd").pause(g)
 	if is_instance_valid(g.visual_settings) and g.visual_settings.visible:preload("res://ui/modal_density.gd").settings(g)
 

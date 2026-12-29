@@ -38,6 +38,9 @@ var rack_bar: Node3D
 var zoom := 4.2
 var locker_position := Vector3(-5.4,0,4.45)
 var locker_view: bool = false
+# Wardrobe-local composition: signed fraction of viewport, neutral outside preview.
+var locker_screen_shift: float = 0.0
+var locker_base_horizontal_offset: float = 0.0
 # Auto follows exercise context; orbit and side are user-selectable.
 var camera_mode := 0
 var pitch := 0.30
@@ -340,6 +343,12 @@ func _update_camera(blend: float) -> void:
 		camera_clearance=-1.0
 	camera.position = eye
 	camera.look_at(focus, Vector3.UP)
+	if locker_view:
+		# Offset with the actual orbit distance/FOV, so face and full-body
+		# previews remain centered in the unobstructed space when zooming.
+		var canvas:=get_viewport().get_visible_rect().size
+		var ratio:=canvas.x/maxf(1.,canvas.y) if camera.keep_aspect==Camera3D.KEEP_HEIGHT else 1.
+		camera.h_offset=locker_base_horizontal_offset-2.*rendered_zoom*tan(deg_to_rad(camera.fov)*.5)*ratio*locker_screen_shift
 
 func _unhandled_input(event: InputEvent) -> void:
 	if combat_camera_active or camera_input_blocked:
