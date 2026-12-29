@@ -134,6 +134,8 @@ static func _present_roster(crowd: Crowd, ps: Array, states: Array, checkpoint: 
 		if player_available:
 			# Only visual skeleton work is throttled. All 30 agents simulate at MAX_STEP.
 			crowd.actors[i].pose_interval = Crowd.Weather.pose_interval_for(distance,full_pose)
+		# First display is solved from the real snapshot, never the rig rest pose.
+		crowd.actors[i].prime_npc_pose()
 	if player_available:
 		crowd.update_nameplates()
 

@@ -2,6 +2,10 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 uniform sampler2D road_color : source_color,repeat_enable,filter_linear_mipmap_anisotropic;
 uniform sampler2D road_surface : repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D brick_color:source_color,repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D brick_surface:repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D oak_color:source_color,repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D oak_surface:repeat_enable,filter_linear_mipmap_anisotropic;
 uniform int kind = 0; // 0 generic, 1 foliage, 2 bark, 3 facade, 4 glass, 5 ground, 6 wood
 uniform float detail = 1.0;
 uniform float wetness = -1.0; // A negative value retains the legacy instantaneous weather rendering.
@@ -174,6 +178,23 @@ void fragment() {
 		base=mix(base*(0.78+0.38*tone+0.14*(grain-0.5)),vec3(0.24,0.22,0.20),mortar);
 		relief=(1.0-mortar)*0.0035+(grain-0.5)*0.001;
 		rough=0.89;
+		if(detail>.9){
+			// A real 2m weathered masonry scan; wall axes and material normals
+			// do not depend on camera or the procedural cube UV atlas.
+			vec3 wn=normalize((INV_VIEW_MATRIX*vec4(NORMAL,0.)).xyz);
+			vec3 tangent=abs(wn.x)>abs(wn.z)?vec3(0.,0.,1.):vec3(1.,0.,0.);
+			vec2 mural=vec2(dot(world_pos,tangent),world_pos.y)*.5;
+			vec3 photo=texture(brick_color,mural).rgb;
+			vec3 data=texture(brick_surface,mural).rgb;
+			float luma=dot(photo,vec3(.2126,.7152,.0722));
+			base=mix(vec3(luma),photo,.71)*(.73+.08*variation);
+			rough=clamp(data.b,.65,.95);
+			vec2 grain_slope=(data.rg*2.-1.)*.56;
+			if(abs(wn.y)<.6){
+				NORMAL=normalize(NORMAL+(VIEW_MATRIX*vec4(tangent*grain_slope.x+vec3(0.,grain_slope.y,0.),0.)).xyz);
+			}
+			relief=0.;
+		}
 	} else if (kind==8) {
 		EMISSION=vec3(1.0,0.70,0.36)*night*1.5;
 		rough=0.36;
@@ -192,7 +213,7 @@ void fragment() {
 		}
 		base*=0.82+0.33*grain;
 		relief+=(grain-0.5)*0.0025;
-		rough=mix(.66,.83,grain);
+		if(detail<=.9)rough=mix(.66,.83,grain);
 	} else if (kind==10) {
 		// Molded park bins: dielectric polymer, not painted metal or masonry.
 		float grain=.5;

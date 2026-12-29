@@ -93,7 +93,7 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
 	register_surface(ground, Color("#64765a"), 0.0)
-	register_surface(court, Color("#ae6c50"), 1.0,1)
+	register_surface(court, Color("#52575a"), 1.0,1)
 	rain = make_particles(false)
 	snow = make_particles(true)
 	if native_advanced:
@@ -109,8 +109,8 @@ func register_surface(node: MeshInstance3D, color: Color, pavement: float, surfa
 	mat.set_shader_parameter("walk_color",preload("res://assets/park_cc0/walk-color.jpg"))
 	mat.set_shader_parameter("walk_surface",preload("res://assets/park_cc0/walk-surface.jpg"))
 	if surface_kind==1:
-		mat.set_shader_parameter("track_pigment",preload("res://assets/court_rubber/track_pigment.webp"))
-		mat.set_shader_parameter("track_surface",preload("res://assets/court_rubber/track_surface.webp"))
+		mat.set_shader_parameter("track_pigment",preload("res://assets/park_real/rubber-color.webp"))
+		mat.set_shader_parameter("track_surface",preload("res://assets/park_real/rubber-surface.webp"))
 	mat.set_shader_parameter("dry_color", color)
 	mat.set_shader_parameter("pavement", pavement)
 	mat.set_shader_parameter("surface_kind",surface_kind)
@@ -432,8 +432,8 @@ func apply_lighting() -> void:
 	environment.fog_sky_affect=lerpf(1.,lerpf(.20,.045,field_amount),clear_day)
 	# Less shadowless fill on clear afternoons: the sky and a single sun own the light.
 	bounce.light_energy*=lerpf(1.,.40,clear_day)
-	fill*=lerpf(1.,.86,clear_day)
-	environment.fog_density = lerpf(.009,.0023,clear_day) if mode == 0 else (0.023 if mode == 1 else 0.017)
+	fill*=lerpf(1.,.79,clear_day)
+	environment.fog_density = lerpf(.009,.0018,clear_day) if mode == 0 else (0.023 if mode == 1 else 0.017)
 	# A slight clear-weather dawn haze; do not fight a weather override.
 	if mode==0: environment.fog_density+=.0018*float(elevation.mist)
 	if mode>=3: environment.fog_density=float(profile[8])
@@ -504,7 +504,7 @@ func apply_desktop_effects(advanced: bool) -> void:
 	var ultra:=advanced and effects_quality>=3
 	environment.ssao_enabled=ao
 	environment.ssao_radius=0.85 if ultra else 0.65
-	environment.ssao_intensity=1.35 if ultra else 1.05
+	environment.ssao_intensity=1.40 if ultra else 1.16
 	environment.ssao_detail=0.65
 	environment.ssao_sharpness=0.88
 	environment.ssil_enabled=ultra
@@ -525,10 +525,10 @@ func apply_desktop_effects(advanced: bool) -> void:
 	environment.glow_bloom=0.0
 	environment.glow_hdr_threshold=1.32
 	environment.tonemap_mode=Environment.TONE_MAPPER_ACES if hdr else Environment.TONE_MAPPER_LINEAR
-	environment.tonemap_exposure=1.05 if hdr else 1.0
+	environment.tonemap_exposure=1.0
 	environment.adjustment_enabled=hdr
 	environment.adjustment_brightness=1.0
-	environment.adjustment_contrast=1.015
+	environment.adjustment_contrast=1.035
 	environment.adjustment_saturation=1.0
 
 func follow(point: Vector3) -> void:
