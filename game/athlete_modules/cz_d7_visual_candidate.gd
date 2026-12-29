@@ -42,14 +42,14 @@ func setup_visual_shoes()->bool:
 	shoe.mesh=bench_shoe_mesh;shoe.skin=skin;shoe.skeleton=shoe.get_path_to(shoe_rig)
 	return true
 # The base mount has already reached its neutral planted pose at raw
-# contact zero. The separate .32s gait-arm blend reuses exercise=0 and
+# contact zero. The separate .32s gait-arm blend reuses the previous pointed-toe exercise and
 # contact=1, which otherwise points the toes a second time through
 # the rubber surface. Remove only that obsolete exercise toe pitch
 # from both visible foot and shoe, retaining gait yaw/pitch and the driver.
 func visual_foot_driver(control:int)->Transform3D:
 	var t:Transform3D=driver.rig.get_bone_global_pose(control)
 	var actor=driver.get_parent()
-	if not is_instance_valid(actor) or actor.motion_mode!=-1 or actor.return_mode!=0 or actor.return_source.is_empty() or actor.last_mount>.001:return t
+	if not is_instance_valid(actor) or actor.motion_mode!=-1 or actor.return_mode not in [0,2,3,4,10,11,12,13,17,18,19,20,21] or actor.return_source.is_empty() or actor.last_mount>.001:return t
 	var side:int=0 if control==7 else 1
 	var gait:Dictionary=actor.last_pose.get("gait",{})
 	var yaw:float=float(gait.get("foot_yaws",[0.,0.])[side])
@@ -417,6 +417,20 @@ func prepare_visual_legs(up:Vector3)->void:
 					# Actual shoe basis/y remains exact; true sole floor height
 					# cannot change under a horizontal endpoint adjustment.
 					max_visual_ankle_offset=maxf(max_visual_ankle_offset,ankle.distance_to(driver.rig.get_bone_global_pose(control+2).origin))
+		# The reversible bench turn can rotate one ankle below the real gym
+		# floor during entry/exit. Preserve its rigid shoe and x/z position;
+		# solve the visible two-link knee to the minimum supported endpoint.
+		# Settled bench reps, driver, control targets and pad/bar remain exact.
+		if is_instance_valid(actor) and actor.motion_mode in [6,24] and actor.last_mount>.00001 and actor.last_mount<.99999:
+			var foot:Transform3D=visual_foot_driver(control+2)
+			foot.origin=ankle
+			var world:Transform3D=shoe_rig.global_transform*foot
+			var low:=INF
+			for vertex:Vector3 in shoe_neutral_points[control+2]:low=minf(low,(world*vertex).y)
+			if low<-.00001:
+				var correction:=shoe_rig.global_basis.inverse()*Vector3(0,-low,0)
+				ankle+=correction
+				max_visual_ankle_offset=maxf(max_visual_ankle_offset,correction.length())
 		var delta:Vector3=ankle-hip
 		var distance:float=maxf(delta.length(),.0001)
 		var axis:Vector3=delta/distance
