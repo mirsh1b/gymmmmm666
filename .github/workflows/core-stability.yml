@@ -1,7 +1,7 @@
 name: Core Stability Audit
 on:
   push:
-    branches: [main]
+    branches: [main, 'review/dvor-settled-support-1003']
     paths:
       - 'game/game.gd'
       - 'game/npc_disk_save.gd'
@@ -24,6 +24,7 @@ on:
       - 'game/athlete_modules/body_pose_ik.gd'
       - 'game/athlete_modules/athlete_*.gd'
       - 'game/athlete_modules/mount_targets.gd'
+      - 'game/athlete_modules/cz_d7_visual_candidate.gd'
   workflow_dispatch:
 permissions:
   contents: read

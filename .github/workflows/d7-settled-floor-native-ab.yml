@@ -1,0 +1,109 @@
+name: D7 settled palm support Windows A-B
+on:
+  push:
+    branches: ['review/dvor-settled-support-1003']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-floor-contact:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+        profile: [novice, heavy]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && github.sha || '9ac13d5a14bfa1c915cce41fc6611950673241e7' }}
+          persist-credentials: false
+      - name: Actual Windows F/UI selection and held floor contact with original pixels
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path
+          $proof=(Resolve-Path evidence/game/tools).Path
+          $out="$env:RUNNER_TEMP/floor-contact-frames"
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-legacy-ring-qa/data"
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-legacy-ring-qa/local"
+          New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $source=(git -C $app rev-parse HEAD)
+          if($env:SIDE -eq 'before' -and $source -ne '9ac13d5a14bfa1c915cce41fc6611950673241e7'){throw 'Before base mismatch'}
+          if($env:SIDE -eq 'after' -and $source -ne $env:GITHUB_SHA){throw 'After candidate mismatch'}
+          Set-Content -Path "$out/source.txt" -Value $source -Encoding ascii
+          $env:FLOOR_OUT=$out;$env:FLOOR_SIDE=$env:SIDE;$env:FLOOR_NATIVE='1'
+          $z="$env:RUNNER_TEMP/godot.zip";$bin="$env:RUNNER_TEMP/godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if($LASTEXITCODE -or (Get-FileHash $z).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine mismatch'}
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'No console engine'}
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          if($env:PROFILE -eq 'novice'){$cm=167;$kg=50;$fat=9}else{$cm=195;$kg=130;$fat=26}
+          foreach($ex in @(14,15,16)){
+            $report="$out/$env:SIDE-ex$ex.json"
+            & $exec --path "$app/game" --resolution 1024x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/d7_settled_floor_native.gd" -- "$report" "$cm" "$kg" "$ex" "$fat" *> "$out/ex$ex.log"
+            if($LASTEXITCODE -or (Select-String -Path "$out/ex$ex.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){Get-Content "$out/ex$ex.log" -Tail 30;throw "Actual route $ex proof failed"}
+            $j=Get-Content -Raw -Encoding utf8 $report | ConvertFrom-Json;$row=$j.rows[0]
+            if($j.rows.Count -ne 1 -or $j.proof_bad -ne 0 -or $j.images.Count -ne 6 -or !$row.walk -or !$row.save_valid -or !$row.achieved -or $row.bad_d7_frame -ne -1 -or $row.contacts.Count -ne $row.frames -or $row.oracle_max_error_m -gt .0005){throw "Incomplete actual dense route $ex"}
+            foreach($im in $j.images){
+              if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.width -ne $im.window[0] -or $im.height -ne $im.window[1] -or (Get-FileHash "$out/$($im.file)").Hash -ne $im.sha256){throw 'Not exact native original'}
+              Write-Host "VERIFIED $($im.file) $($im.sha256) $($im.source)"
+            }
+            $held=@($row.contacts | Where-Object {$_.phase -eq 'effort' -and $_.height -ge .99})
+            if($held.Count -lt 10){throw 'No actual held support frames'}
+            $hand=($held | Measure-Object -Property floor_mm -Maximum).Maximum
+            $gap=($held | Measure-Object -Property hand_gap_mm -Maximum).Maximum
+            $select=($row.contacts | Where-Object {$_.phase -eq 'select'} | Measure-Object -Property floor_mm -Maximum).Maximum
+            if($env:SIDE -eq 'after' -and ($hand -gt 1.0 -or $gap -gt 1.0 -or $row.shifted_frames -lt 10 -or $row.min_shifted_shoe_gap_mm -lt 29.5 -or $row.max_lift_step_mm -gt 3.5)){throw "Settled support fails ex$ex hands=$hand gap=$gap shoe=$($row.min_shifted_shoe_gap_mm) mm"}
+            if($env:SIDE -eq 'before' -and ($hand -lt 5.0 -or $select -lt 40.0)){throw "Baseline failure not reproduced ex$ex $hand mm selection=$select mm"}
+            Write-Host "REAL ROUTE ex$ex, $cm cm / $kg kg, held actual hand max $hand mm, held gap $gap mm, selection remains $select mm; $($row.frames) frames; gameplay $($row.gameplay_digest), internal rig $($row.internal_rig_digest), shifted $($row.shifted_frames), free shoe gap $($row.min_shifted_shoe_gap_mm) mm"
+          }
+      - name: Preserve original floor contact PNGs and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: settled-palm-${{ matrix.side }}-${{ matrix.profile }}-native-originals
+          path: ${{ runner.temp }}/floor-contact-frames/
+          retention-days: 7
+
+  compare-exact:
+    needs: original-floor-contact
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: settled-palm-*-native-originals
+          path: originals
+      - name: Compare exact 44-driver, internal rig and gameplay hashes across all six native routes
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          root=pathlib.Path('originals')
+          for profile in ('novice','heavy'):
+              for ex in (14,15,16):
+                  rows=[]
+                  for side in ('before','after'):
+                      path=root/f'settled-palm-{side}-{profile}-native-originals'/f'{side}-ex{ex}.json'
+                      data=json.loads(path.read_text(encoding='utf-8-sig'))
+                      rows.append(data['rows'][0])
+                  before,after=rows
+                  keys=('cm','kg','fat','ex','frames','digest','gameplay_digest','internal_rig_digest','walk','save_valid','achieved','reps','hold','before_mass','after_mass')
+                  for k in keys:
+                      if before[k]!=after[k]: raise SystemExit(f'Parity mismatch {profile} ex{ex} {k}: {before[k]} vs {after[k]}')
+                  select=lambda row:[c for c in row['contacts'] if c['phase']=='select']
+                  if select(before)!=select(after): raise SystemExit(f'Selection changed {profile} ex{ex}')
+                  print(f'PASS {profile} ex{ex}: 44 drivers, gameplay and internal rig exact; {before["frames"]} frames, selection exact')
+          PY
