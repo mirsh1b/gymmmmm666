@@ -4,6 +4,7 @@ extends RefCounted
 const State = preload("res://core/session_state.gd")
 const Editorial=preload("res://ui/editorial/editorial_ui.gd")
 const FieldArt=preload("res://ui/editorial/field_hud.gd")
+const TrainingField=preload("res://ui/editorial/training_field.gd")
 
 static func label(_g: State, parent: Node, value: String, size: int = 16) -> Label:
 	var l := Label.new()
@@ -166,14 +167,14 @@ static func build_hud(g: State) -> void:
 	g.left_panel.visibility_changed.connect(fit_list, CONNECT_DEFERRED)
 	root.resized.connect(fit_list, CONNECT_DEFERRED)
 	left.add_theme_constant_override("separation", 8)
-	State.ClubUI.folio(left,"01","РАБОЧАЯ СТАНЦИЯ")
+	TrainingField.section(left,"01  /  РАБОЧАЯ СТАНЦИЯ")
 	g.station_heading=g.label(left,"УПРАЖНЕНИЯ",20)
 	FieldArt.heading(g.station_heading,Editorial.ACID)
 	left.add_child(HSeparator.new())
 	# The station already supplies the context. Short action names stay
 	# legible in the narrow side dock; the full catalogue remains in
 	# the accessible name, scoreboard, records and tooltip.
-	var short_names:={23:"Сгибание рук с EZ-грифом",24:"Жим лёжа",25:"Тяга в наклоне",26:"Разведение в стороны",27:"Разгибание над головой",28:"Подтягивания",29:"Подтягивания с весом",30:"Строгий выход",31:"Выход с раскачкой",32:"Отжимания",33:"Упор"}
+	var short_names:={21:"Тяга в переднем висе",23:"Сгибание рук с EZ-грифом",24:"Жим лёжа",25:"Тяга в наклоне",26:"Разведение в стороны",27:"Разгибание над головой",28:"Подтягивания",29:"Подтягивания с весом",30:"Строгий выход",31:"Выход с раскачкой",32:"Отжимания",33:"Упор"}
 	for i in range(State.Balance.EXERCISE_COUNT):
 		var exercise_button := g.hud_action(left,str(short_names.get(i,State.NAMES[i])),g.choose.bind(i))
 		exercise_button.accessibility_name=State.NAMES[i]
@@ -202,6 +203,7 @@ static func build_hud(g: State) -> void:
 		selector.custom_minimum_size.y = 42
 		selector.add_theme_font_size_override("font_size", 17)
 	left.add_child(HSeparator.new())
+	TrainingField.section(left,"02  /  НАГРУЗКА И ТЕХНИКА")
 	FieldArt.focus(g,left)
 	g.grip_button = g.hud_action(left, "Хват: обычный", g.change_grip)
 	g.goal = g.label(left, "", 16)
@@ -235,6 +237,7 @@ static func build_hud(g: State) -> void:
 	g.bench_clear=g.hud_action(g.bench_plate_panel,"Снять все · гриф 20 кг",g.edit_bench_plates.bind(0))
 	g.bench_plate_panel.hide()
 	left.add_child(HSeparator.new())
+	TrainingField.section(left,"03  /  ПЛАН ПОДХОДА")
 	g.set_plan_panel=State.SetPlanPanel.new()
 	left.add_child(g.set_plan_panel)
 	g.interact_button = g.hud_action(left, "Взаимодействие [E]", g.toggle_mount)
@@ -247,12 +250,13 @@ static func build_hud(g: State) -> void:
 	g.readiness_panel = readiness.get_parent() as Control
 	g.readiness_title = g.label(readiness,"ГОТОВНОСТЬ",20)
 	FieldArt.heading(g.readiness_title,Editorial.ACID)
-	g.readiness_summary = g.label(readiness,"",17)
+	var ready_card:=TrainingField.card(readiness,"readiness")
+	g.readiness_summary = g.label(ready_card,"",17)
 	g.readiness_meter = ProgressBar.new()
 	g.readiness_meter.max_value = 100.0
 	g.readiness_meter.show_percentage = false
 	g.readiness_meter.custom_minimum_size.y = 8.0
-	readiness.add_child(g.readiness_meter)
+	ready_card.add_child(g.readiness_meter)
 	g.readiness_tip = g.label(readiness,"",16)
 	g.readiness_toggle = g.hud_action(readiness, "Подробнее · что прокачать", g.toggle_readiness_details)
 	g.readiness_details = VBoxContainer.new()
@@ -288,15 +292,11 @@ static func build_hud(g: State) -> void:
 	g.fatigue_strip=HBoxContainer.new()
 	g.fatigue_strip.add_theme_constant_override("separation",19)
 	bottom.add_child(g.fatigue_strip)
-	var spent:=VBoxContainer.new()
-	spent.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	g.fatigue_strip.add_child(spent)
+	var spent:=TrainingField.card(g.fatigue_strip,"fatigue")
 	g.fatigue_title=g.label(spent,"",16)
 	g.fatigue_title.add_theme_color_override("font_color",Color("#ffb371"))
 	g.fatigue_meter=g.status_meter(spent,true)
-	var power:=VBoxContainer.new()
-	power.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	g.fatigue_strip.add_child(power)
+	var power:=TrainingField.card(g.fatigue_strip,"power")
 	g.reserve_title=g.label(power,"",16)
 	g.reserve_title.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	g.reserve_title.add_theme_color_override("font_color",State.ClubUI.WATER)
@@ -409,21 +409,22 @@ static func build_hud(g: State) -> void:
 	g.training_header=HBoxContainer.new()
 	g.training_header.add_theme_constant_override("separation",14)
 	tool_content.add_child(g.training_header)
-	var movement:=g.score_column(g.training_header,1.9)
+	var movement:=TrainingField.card(g.training_header,"movement")
+	movement.get_parent().size_flags_stretch_ratio=1.65
 	g.output_state=g.score_title(movement,"ПОДГОТОВКА")
 	g.movement_name=g.label(movement,"",22)
 	g.movement_name.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	FieldArt.heading(g.movement_name)
 	g.output_state.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	g.output_state.add_theme_color_override("font_color",State.ClubUI.WATER)
-	g.training_header.add_child(VSeparator.new())
-	var result:=g.score_column(g.training_header,1.20)
+	var result:=TrainingField.card(g.training_header,"result")
+	result.get_parent().size_flags_stretch_ratio=1.05
 	g.score_title(result,"РЕЗУЛЬТАТ")
 	g.counter=g.label(result,"",27)
 	FieldArt.heading(g.counter,Editorial.ACID)
 	g.counter.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	g.training_header.add_child(VSeparator.new())
-	var best:=g.score_column(g.training_header,1.1)
+	var best:=TrainingField.card(g.training_header,"best")
+	best.get_parent().size_flags_stretch_ratio=1.0
 	g.score_title(best,"РЕКОРД")
 	g.record_name=g.label(best,"",23)
 	g.record_name.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
