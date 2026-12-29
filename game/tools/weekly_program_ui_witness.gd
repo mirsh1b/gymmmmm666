@@ -142,6 +142,10 @@ func view()->Dictionary:return g.practice_circuit.weekly_view()
 func stable()->String:
 	return JSON.stringify([g.records,g.physique,g.strength,g.endurance,g.growth,g.mastery,g.nutrition.status(),g.economy.snapshot(),g.total_training,g.mass,g.exercise,g.grip,g.station_id,g.walk_pos,g.mounted]).sha256_text()
 func geometry()->void:
+	var actual_index:int=g.hud_text_index
+	var actual_preference:float=book.text_preference
+	var expected_preferences:Array=[1.15,1.0,1.30]
+	ck(actual_index>=0 and actual_index<expected_preferences.size() and is_equal_approx(actual_preference,float(expected_preferences[actual_index])),"actual selected HUD text preference maps to journal")
 	var px:=root.get_stretch_transform().get_scale().y
 	var sc:Rect2=book.scroll.get_global_rect();var li:Rect2=book.list.get_global_rect()
 	ck(book.get_global_rect().grow(2.).encloses(book.shell.get_global_rect()) and book.shell.get_global_rect().grow(2.).encloses(sc),"journal shell and scroll fit "+str(client))
@@ -159,7 +163,7 @@ func geometry()->void:
 		if c is OptionButton and c.has_meta("weekly_choice"):
 			ck(c.get_popup().get_theme_font_size("font_size")*px>=15.,"actual popup font "+str(c.name))
 			ck(c.get_popup().get_theme_constant("v_separation")*px>=4.,"actual popup row spacing "+str(c.name))
-	print("WEEKLY_UI_GEOMETRY client=",client," pref=",book.text_preference," content_px=",sc.size*px," scale=",px," checks=",checks)
+	print("WEEKLY_UI_GEOMETRY client=",client," hud_index=",actual_index," pref=",actual_preference," content_px=",sc.size*px," scale=",px," checks=",checks)
 func resize(sz:Vector2i)->void:
 	if native:
 		root.mode=Window.MODE_WINDOWED;root.borderless=true;root.unresizable=false;root.min_size=Vector2i.ZERO;root.max_size=Vector2i.ZERO
@@ -177,7 +181,11 @@ func capture(tag:String)->void:
 	await spin(12);root.grab_focus();RenderingServer.force_draw(true,DT);await spin(3);RenderingServer.force_draw(true,DT)
 	var actual:=DisplayServer.window_get_size();var canvas:=root.get_visible_rect();var stretch:=root.get_stretch_transform().get_scale();var content:=Vector2i((canvas.size*stretch).round())
 	var im:Image=root.get_texture().get_image()
-	var ok:=actual==client and root.size==client and im!=null and not im.is_empty() and im.get_size()==content
+	var hud_index:int=g.hud_text_index
+	var preference:float=book.text_preference
+	var selected_pref:bool=(hud_index==1 and is_equal_approx(preference,1.0)) if tag=="preview-primary" else (hud_index==2 and is_equal_approx(preference,1.30))
+	ck(selected_pref,"actual journal native requested text preference "+tag)
+	var ok:=selected_pref and actual==client and root.size==client and im!=null and not im.is_empty() and im.get_size()==content
 	ck(ok,"unaltered native root framebuffer "+tag)
 	if not ok:return
 	var low:=1.;var high:=0.
@@ -187,7 +195,7 @@ func capture(tag:String)->void:
 	ck(high-low>.3,"nonblank native program "+tag)
 	var path:=output.path_join("weekly-%s-client%dx%d-root%dx%d.png"%[tag,actual.x,actual.y,content.x,content.y])
 	ck(im.save_png(path)==OK,"actual original PNG "+path)
-	print("WEEKLY_UI_NATIVE ",tag," client=",actual," content=",content," letterbox=",actual-content," SHA256=",FileAccess.get_sha256(path)," adapter=",RenderingServer.get_video_adapter_name())
+	print("WEEKLY_UI_NATIVE ",tag," client=",actual," content=",content," letterbox=",actual-content," hud_index=",hud_index," preference=",preference," SHA256=",FileAccess.get_sha256(path)," adapter=",RenderingServer.get_video_adapter_name())
 func check_focus_scroll()->void:
 	var start:=item("ProgramStart") as Button
 	var custom:=item("ProgramCustomize") as Button
@@ -350,7 +358,7 @@ func go()->void:
 				await nav(page)
 				ck(book.shell.get_global_rect().grow(2.).encloses(book.scroll.get_global_rect()),"all six actual pages fit "+str(page))
 			geometry()
-			if sz==Vector2i(1920,1080) and pref==0:await capture("preview-primary")
+			if sz==Vector2i(1920,1080) and pref==1:await capture("preview-primary")
 			if pref==2:await capture("preview-%d"%sz.x)
 			await close_book()
 	ck(stable()==prior_core and app.store.read_slot(0)==prior_save,"all actual page viewing preserves career and durable save")
@@ -416,6 +424,7 @@ func go()->void:
 	ck(view().phase=="between" and view().session==1 and view().done_sets==3,"actual B done, not automatically C")
 	var before_reload:Dictionary=view().duplicate(true);var actual_records:Dictionary=g.records.duplicate(true)
 	await g.leave_to_menu();await spin();await app.start_slot(0);await spin();g=app.game;disable_game();book=g.record_book
+	g.hud_text_index=2;g.apply_hud_text_scale();g.refresh_hud();await spin()
 	ck(view().phase==before_reload.phase and view().session==before_reload.session and view().done_sets==before_reload.done_sets and g.records==actual_records,"normal menu reload retains real plan/marks and ordinary records")
 	await open_book();await press("ProgramOverview");ck(book.weekly_day_choice==1,"reopen fresh current B selected")
 	await press("ProgramNextSession");await close_book()

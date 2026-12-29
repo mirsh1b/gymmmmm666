@@ -22,6 +22,9 @@ const Weekly=preload("res://core/personal_training_program.gd")
 var weekly:=Weekly.new()
 var weekly_save:Callable
 var weekly_can_edit:Callable
+var auto_start_action:Callable
+var auto_stop_action:Callable
+var auto_view_action:Callable
 var selected:String=""
 var completed:Array[Dictionary]=[]
 
@@ -127,3 +130,14 @@ func begin_next_session()->bool:return transact_weekly(weekly.begin_next_session
 func begin_next_cycle(progress:bool=true)->bool:return transact_weekly(weekly.begin_next_cycle.bind(progress))
 func restart_week()->bool:return transact_weekly(weekly.restart_week)
 func cancel_week()->bool:return transact_weekly(weekly.cancel_week)
+
+# Optional ephemeral driver is bound only by the actual game. No planner
+# authority or save data is added by the adapter.
+func bind_automation(start:Callable,stop:Callable,view:Callable)->void:
+	auto_start_action=start
+	auto_stop_action=stop
+	auto_view_action=view
+func auto_start()->bool:return bool(auto_start_action.call()) if auto_start_action.is_valid() else false
+func auto_stop()->void:
+	if auto_stop_action.is_valid():auto_stop_action.call()
+func auto_view()->Dictionary:return auto_view_action.call() if auto_view_action.is_valid() else {}

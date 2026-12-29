@@ -5,6 +5,11 @@ const NAMES=["A","B","C"]
 const MUTED="#c2b9a9"
 const GOLD="#d9b677"
 const ERROR="#efb6a2"
+const AutoView=preload("res://ui/weekly_auto_program_view.gd")
+
+static func auto_available(book:Node)->bool:return not AutoView.snapshot(book).is_empty()
+static func open_auto(book:Node)->void:AutoView.open(book)
+static func refresh_auto(book:Node)->void:AutoView.refresh(book)
 
 static func available(book:Node)->bool:
 	return is_instance_valid(book.practice_circuit) and book.practice_circuit.has_method("weekly_view")
@@ -458,6 +463,12 @@ static func render(book:Node,parent:Node)->void:
 	book.summary.text="Личный план · последовательные тренировки A/B/C"
 	if not available(book):book.text_label(parent,"Личная программа доступна в активной карьере.",19,MUTED);return
 	var view:Dictionary=book.practice_circuit.weekly_view()
+	var auto:Dictionary=AutoView.snapshot(book)
+	if book.weekly_auto_menu and not auto.is_empty():
+		AutoView.render(book,parent,view,auto)
+		return
+	book.weekly_auto_menu=false
+	if not auto.is_empty():button(book,parent,"ProgramAutoOpen","Автотренировка · отдельный режим",open_auto.bind(book))
 	book.text_label(parent,"Добровольный план: без денежных призов, уровней и бонусов. Упражнения и вес выбираете на снаряде как обычно.",17,MUTED)
 	if not str(view.get("error","")).is_empty():
 		# Also above the scroller: feedback stays visible if an action fails
