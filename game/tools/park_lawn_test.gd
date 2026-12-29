@@ -25,7 +25,20 @@ func go()->void:
 		ck(mean.y>mean.x+.025 and mean.y>mean.z+.18 and mean.y<.55 and slopes.x>.04 and slopes.y>.04,"Real naturally green pigment and measured directional blade relief")
 		print("LAWN_MAP mean=",mean," slope=",slopes)
 	ck(terrain==1,"Exactly one physical ground plane")
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and p.render_batches.size()==219 and p.specimen_lods.size()==18,"Moving/camera/lighting bounds unchanged; 14 additional exact fallback chunks for real inner-tree LOD")
+	# Preserve the exact original park/canopy render batch count separately
+	# from the approved hall-only roof and paired fixture geometry.
+	const HALL_COUNTS={"HallPressedRoof":1,"HallChannelHousing":9,"HallOpalDiffuser":9}
+	var original_batches:=0
+	var actual:Dictionary={}
+	for b in p.render_batches:
+		var name:=String(b.name)
+		if not HALL_COUNTS.has(name):
+			original_batches+=1
+			continue
+		ck(not actual.has(name) and b.multimesh.instance_count==int(HALL_COUNTS[name]) and b.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_ON,"Exact unique hall render component, original shadow class")
+		actual[name]=true
+	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and original_batches==219 and p.specimen_lods.size()==18,"Original moving/camera/lighting bounds and 219 district batches unchanged; exact 14 added source canopy LOD chunks retained")
+	ck(actual.size()==3 and p.render_batches.size()==222,"Three intentional separate hall roof/fixture batches; no other drawable additions")
 	print("LAWN_TEST checks=",checks," errors=",bad," terrain=",terrain)
 	y.free();await process_frame
 	quit(1 if bad else 0)
