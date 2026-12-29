@@ -145,6 +145,104 @@ var inspection_column:VBoxContainer
 var inspector_scroll:ScrollContainer
 var product_upper:Dictionary={}
 var product_lower:Dictionary={}
+# Grocery decision dashboard. Every displayed numeric value comes from the
+# authoritative catalogue, live nutrition status or private player wallet.
+var food_summary:PanelContainer
+var food_stats:HBoxContainer
+var food_reserve:Label
+var food_mode:Label
+var food_boost:Label
+var food_guide_button:Button
+var food_guide:ScrollContainer
+var food_guide_stack:VBoxContainer
+var food_guidance:Label
+var food_comparison:Dictionary={}
+var food_guide_open:=false
+var food_guide_labels:Array[Label]=[]
+var food_guide_cards:Array[PanelContainer]=[]
+var food_guide_product_names:Dictionary={}
+var food_guide_product_details:Dictionary={}
+
+static func food_value(id:String,data:Dictionary)->String:
+	if not Nutrition.ITEMS.has(id) or not Nutrition.ITEMS[id].has("kcal"):return "Восстановление хвата"
+	var item:Dictionary=Nutrition.ITEMS[id]
+	var price:int=Wallet.stock_price(id)
+	var gain:=maxf(0.,minf(float(item.kcal),float(data.get("max_kcal",0.))-float(data.get("kcal",0.))))
+	if price==0:return "Один раз за карьеру"
+	var tier:="Бюджетный · " if id=="snack" else ("Качественный · " if id=="meal" and data.has("quality_kcal") else "")
+	return "%s%d ккал/₽\nВ запас +%d ккал"%[tier,roundi(float(item.kcal)/float(price)),floori(gain)]
+
+func food_metric(parent:Control,caption:String)->Label:
+	var col:=VBoxContainer.new();parent.add_child(col);col.size_flags_horizontal=Control.SIZE_EXPAND_FILL;col.add_theme_constant_override("separation",0)
+	copy(col,caption,12,SUB,false)
+	var value:=copy(col,"",17,WHITE,false);value.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	return value
+
+func build_food_dashboard()->void:
+	food_summary=PanelContainer.new();shell.add_child(food_summary)
+	food_stats=HBoxContainer.new();food_summary.add_child(food_stats)
+	food_reserve=food_metric(food_stats,"ЗАПАС ЭНЕРГИИ")
+	food_mode=food_metric(food_stats,"СОСТОЯНИЕ")
+	food_boost=food_metric(food_stats,"АКТИВНЫЙ ЭФФЕКТ")
+	food_guide_button=action(food_stats,"План питания",toggle_food_guide,14)
+	food_guide_button.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	food_guide_button.accessibility_name="Сравнение продуктов и правила игрового питания"
+	food_guide=ScrollContainer.new();shell.add_child(food_guide);food_guide.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	food_guide.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;food_guide.follow_focus=true
+	food_guide_stack=VBoxContainer.new();food_guide.add_child(food_guide_stack);food_guide_stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var title:=copy(food_guide_stack,"Рацион атлета",23,WHITE,false);food_guide_labels.append(title)
+	food_guidance=copy(food_guide_stack,"",15,WHITE,false);food_guide_labels.append(food_guidance)
+	for id in catalog("grocery"):
+		var card:=PanelContainer.new();food_guide_stack.add_child(card);food_guide_cards.append(card)
+		var row:=HBoxContainer.new();card.add_child(row)
+		var art:=TextureRect.new();row.add_child(art);art.texture=product_texture(id);art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;art.set_meta("market_symbol",74.)
+		var words:=VBoxContainer.new();row.add_child(words);words.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var title_line:=copy(words,"",18,WHITE,false);food_guide_labels.append(title_line);food_guide_product_names[id]=title_line
+		var label:=copy(words,"",15,SUB,false);food_guide_labels.append(label);food_guide_product_details[id]=label
+	food_guide.hide();food_summary.hide()
+
+func toggle_food_guide()->void:
+	food_guide_open=not food_guide_open;food_guide.scroll_vertical=0;refresh_food_dashboard(game.nutrition_status());food_guide_button.grab_focus()
+
+func refresh_food_dashboard(data:Dictionary)->void:
+	var grocery:=store=="grocery"
+	food_summary.visible=grocery
+	if grocery:
+		if energy.get_parent()!=food_reserve.get_parent():energy.reparent(food_reserve.get_parent(),false)
+		food_reserve.hide();energy.show();energy.set_meta("market_points",17);energy.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;energy.clip_text=false;energy.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	else:
+		if energy.get_parent()!=energy_row:energy.reparent(energy_row,false);energy_row.move_child(energy,1)
+		energy.set_meta("market_points",14);energy.autowrap_mode=TextServer.AUTOWRAP_OFF;energy.clip_text=true;energy.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	food_guide.visible=grocery and food_guide_open
+	market_body.visible=not food_guide.visible
+	footer_panel.visible=not food_guide.visible
+	if not grocery:
+		energy.add_theme_font_size_override("font_size",maxi(10,roundi(14.*float(game.PCSettings.HUD_TEXT[game.hud_text_index])*density)))
+		return
+	energy_row.hide()
+	var fuel:=float(data.get("kcal",0.));var cap:=float(data.get("max_kcal",0.))
+	food_reserve.text="%s / %d ккал"%[str(floori(fuel)) if fuel>=3. or fuel==0. else ("<0,01" if fuel<.01 else "%.2f"%(floorf(fuel*100.)/100.)),roundi(cap)]
+	energy.text=food_reserve.text
+	energy.add_theme_font_size_override("font_size",maxi(10,roundi(17.*float(game.PCSettings.HUD_TEXT[game.hud_text_index])*density)))
+	food_mode.text=str(data.get("fat_mode", "Пауза роста" if fuel<1.5 else ("Мало ккал" if fuel<3. else "Есть энергия")))
+	var effect:=str(data.get("boost_id",""))
+	food_boost.text="%s · %d ед."%[card_title(effect),int(data.remaining)] if Nutrition.ITEMS.has(effect) and int(data.get("remaining",0))>0 else "Нет"
+	food_guide_button.text="К товарам" if food_guide_open else "План питания"
+	food_guide_button.tooltip_text="Вернуться в каталог" if food_guide_open else "Сравнить продукты и понять действующие правила питания"
+	var guidance:="Покупка пополняет рюкзак. Еда из рюкзака пополняет запас, до %d ккал. Не покупайте лишнее ради переполнения: остаток сверх лимита не добавится. Чистая тренировочная единица расходует 1,5–3 ккал. Без полной оплаты рост мышц приостанавливается, сила и техника продолжают развиваться."%roundi(cap)
+	if data.has("fat_mode") and data.has("growth_rate"):
+		guidance+="\nСушка — оплаченная тренировка при запасе 3–2399 ккал; баланс — 2400–3600; набор — выше 3600. Это игровые зоны, не рекомендации для реального питания. Сейчас: %s · рост мышц %d%% базового темпа до усилителя. При пустом запасе сушка не начисляется."%[food_mode.text,roundi(100.*float(data.growth_rate))]
+	if data.has("quality_kcal"):
+		guidance+="\nКачественная еда: %d ккал в текущем запасе."%floori(float(data.quality_kcal))
+	guidance+="\nСпортпит и «Искра» — только игровые временные эффекты; не складываются. Для роста мышц всё равно требуется энергия."
+	food_guidance.text=guidance
+	for id in catalog("grocery"):
+		food_guide_product_names[id].text="%s  ·  %d ₽"%[item_title(id),Wallet.stock_price(id)]
+		food_guide_product_details[id].text="%s\n%s"%[item_description(id),food_value(id,data)]
+		food_comparison[id].text=food_value(id,data)
+		food_comparison[id].tooltip_text=food_comparison[id].text
+	for l in [food_reserve,food_mode,food_boost]:l.accessibility_name=l.text
+
 
 static func product_texture(id:String)->Texture2D:
 	var i:=ART_IDS.find(id)
@@ -243,6 +341,7 @@ func setup(owner_game:Node,parent:Control)->void:
 	energy_row=HBoxContainer.new();shell.add_child(energy_row);energy_icon=symbol(energy_row,"fuel",GREEN,16.)
 	energy=copy(energy_row,"",14,SUB);energy.size_flags_horizontal=Control.SIZE_EXPAND_FILL;energy.tooltip_text="Запас энергии текущего спортсмена"
 	energy_meter=ProgressBar.new();energy_meter.show_percentage=false;energy_meter.size_flags_vertical=Control.SIZE_SHRINK_CENTER;energy_meter.mouse_filter=Control.MOUSE_FILTER_IGNORE;energy_row.add_child(energy_meter)
+	build_food_dashboard()
 	market_body=HBoxContainer.new();market_body.size_flags_vertical=Control.SIZE_EXPAND_FILL;shell.add_child(market_body)
 	market_sidebar=VBoxContainer.new();market_sidebar.hide();market_body.add_child(market_sidebar)
 	scroll=ScrollContainer.new();market_body.add_child(scroll);scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -260,6 +359,9 @@ func setup(owner_game:Node,parent:Control)->void:
 		var labels:=VBoxContainer.new();upper.add_child(labels);labels.size_flags_horizontal=Control.SIZE_EXPAND_FILL;labels.size_flags_vertical=Control.SIZE_SHRINK_CENTER;labels.add_theme_constant_override("separation",0)
 		var title:=copy(labels,card_title(id),17,WHITE,false);title.max_lines_visible=2;title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;title.tooltip_text=item_title(id);titles[id]=title
 		var info:=copy(labels,brief(id),14,SUB);product_copy[id]=info
+		if id in catalog("grocery"):
+			var compare:=copy(labels,"",13,GREEN,false);food_comparison[id]=compare
+			info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;info.clip_text=false;info.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 		var lower:=BoxContainer.new();lower.vertical=false;stack.add_child(lower);product_lower[id]=lower
 		var status:=copy(lower,"",13,SUB);status.size_flags_horizontal=Control.SIZE_EXPAND_FILL;status.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;stocks[id]=status
 		status.resized.connect(fit_shortfall_text_by_id.bind(status.get_instance_id()),CONNECT_DEFERRED)
@@ -371,7 +473,7 @@ func fit_store()->void:
 	elif w<820 and (pref>=1.25 or not sports):cols=2
 	var rows:=ceili(float(catalog("sports").size())/cols)
 	var sports_h:=minf(800.0,202.0+rows*(102.0+82.0*(pref-1.0))+(16.0 if pref>=1.15 else 0.0))
-	var h:=minf(vp.y-16.0,vp.y-16.0 if use_gallery else (sports_h if sports else (332.0+90.0*(pref-1.0) if cols>=4 else 430.0+100.0*(pref-1.0))))
+	var h:=minf(vp.y-16.0,vp.y-16.0 if use_gallery or not sports else sports_h)
 	shop_frame.offset_left=-w*u*.5;shop_frame.offset_right=w*u*.5;shop_frame.offset_top=-h*u*.5;shop_frame.offset_bottom=h*u*.5
 	var key:="%s/%s/%s/%s/%s/%s/%s"%[store,px,pref,cols,w,vp.y,use_gallery]
 	if theme_key==key:return
@@ -383,6 +485,17 @@ func fit_store()->void:
 	elif not slim and energy_row.get_parent()!=shell:energy_row.reparent(shell,false)
 	if not slim and energy_row.get_parent()==shell:shell.move_child(energy_row,2 if use_gallery else 3)
 	imprint.visible=not slim;purchase_list.columns=cols
+	# The grocery status row stays above the scroll viewport; the optional
+	# guide replaces the product body without pushing it beyond the window.
+	if not sports:
+		shell.move_child(food_summary,2)
+		food_summary.add_theme_stylebox_override("panel",plate(Editorial.CARD,LINE,6,u,4))
+		food_stats.add_theme_constant_override("separation",roundi(9*u))
+		food_guide_stack.add_theme_constant_override("separation",roundi(10*u))
+		for card in food_guide_cards:
+			card.add_theme_stylebox_override("panel",plate(Editorial.CARD,LINE,8,u,4));card.get_child(0).add_theme_constant_override("separation",roundi(10*u))
+		food_guide_button.custom_minimum_size.y=34*u*pref;coat(food_guide_button,TILE,WHITE,u)
+		for label in food_guide_labels:label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	shop_frame.add_theme_stylebox_override("panel",plate(BACK,LINE,10,u,4));shell.add_theme_constant_override("separation",roundi(6*u))
 	premium_header.add_theme_constant_override("separation",roundi(9*u));wallet_panel.add_theme_stylebox_override("panel",plate(Editorial.CARD,LINE,6,u,4));wallet_icon.self_modulate=accent;wallet_caption.add_theme_color_override("font_color",SUB)
 	filter_panel.add_theme_stylebox_override("panel",plate(Editorial.CARD,LINE,3,u,4));search_row.add_theme_constant_override("separation",roundi(4*u));count_panel.add_theme_stylebox_override("panel",plate(Editorial.CARD,LINE,4,u,4))
@@ -396,7 +509,7 @@ func fit_store()->void:
 		var tile:PanelContainer=product_rows[id];tile.custom_minimum_size=Vector2(cell_w,clampf(84+45*(pref-1),84,103)*u)
 		tile.add_theme_stylebox_override("panel",tile_skin(id,false));var stack:VBoxContainer=tile.get_child(0)
 		stack.add_theme_constant_override("separation",roundi(4*u));stack.get_child(0).add_theme_constant_override("separation",roundi(6*u))
-		var art_px:=clampf(cell_w/u*.62,102.,154.) if use_gallery else (49.+14.*(pref-1.))
+		var art_px:=clampf(cell_w/u*.62,102.,154.) if use_gallery else ((74.+12.*(pref-1.)) if id in food_comparison else (49.+14.*(pref-1.)))
 		icons[id].custom_minimum_size=Vector2(0. if use_gallery else art_px,art_px)*u
 		art_frames[id].size_flags_horizontal=Control.SIZE_EXPAND_FILL if use_gallery else Control.SIZE_SHRINK_CENTER
 		art_frames[id].custom_minimum_size.y=art_px*u
@@ -469,7 +582,7 @@ func nearby() -> String:
 func enter() -> bool:
 	var place:=nearby()
 	if place.is_empty() or visible or not game.session_ready or game.returning_to_menu or game.modal_ui_open() or game.mounted or game.dismounting or game.watch_id>=0 or game.death_time>0.0 or game.slip_time>0.0 or game.collision_fall_time>=0.0 or game.npc_crowd.duel_active():return false
-	store=place;shelf=0;search_box.text="";inspect_id="";shelf_filter.visible=store=="sports"
+	store=place;shelf=0;search_box.text="";inspect_id="";food_guide_open=false;food_guide.scroll_vertical=0;shelf_filter.visible=store=="sports"
 	(purchase_list.get_parent() as ScrollContainer).scroll_vertical=0
 	note.text=""
 	game.net_walk_speed=0.0
@@ -532,8 +645,9 @@ func refresh()->void:
 	counter.text="%d / %d"%[count,shown.size()]
 	navigation_style()
 	if not product_rows.has(inspect_id) or not product_rows[inspect_id].visible:inspect_id=""
-	if inspect_id.is_empty() and gallery_mode:
+	if inspect_id.is_empty() and (gallery_mode or not sports):
 		if sports and product_rows["protein"].visible:inspect_id="protein"
+		elif not sports and product_rows.has("meal") and product_rows["meal"].visible:inspect_id="meal"
 		else:
 			for id in shown:
 				if product_rows[id].visible:inspect_id=id;break
@@ -542,6 +656,7 @@ func refresh()->void:
 		selected_art.hide();selected_title.hide()
 		focus_note.text="Выберите товар, чтобы прочитать описание.";focus_note.tooltip_text=focus_note.text;focus_note.accessibility_name=focus_note.text
 		focus_note.visible=count>0;inspector_icon.visible=count>0
+	refresh_food_dashboard(nutrition)
 
 func buy(id: String) -> void:
 	if not visible or store!=nearby() or id not in catalog(store) or game.returning_to_menu or game.mounted or game.death_time>0.0 or game.slip_time>0.0 or game.collision_fall_time>=0.0 or game.npc_crowd.duel_active():return
