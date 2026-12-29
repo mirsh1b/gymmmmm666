@@ -182,7 +182,7 @@ static func dynamic_step(g: State, dt: float, effort: bool, tap: bool) -> void:
 			if g.height >= limit or ratio < 0.28:
 				if g.exercise == 6:
 					g.bench_failed = true
-					g.fail("Не выжал! Штанга рухнула на грудь.")
+					g.fail("Не хватило сил выжать штангу.")
 				else:
 					g.fail("Не хватило силы трицепсов для дожима." if State.Balance.has_transfer(g.exercise) and g.transitioned else "Не хватило высоты / силы.")
 				return

@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: app
-          ref: ${{ matrix.side == 'after' && github.sha || '9ac13d5a14bfa1c915cce41fc6611950673241e7' }}
+          ref: ${{ matrix.side == 'after' && github.sha || 'e05c1c7a02544d28b13447b5439b3a31dcc5bba5' }}
           persist-credentials: false
       - name: Actual Windows F/UI selection and held floor contact with original pixels
         shell: pwsh
@@ -39,7 +39,7 @@ jobs:
           $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-legacy-ring-qa/local"
           New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
           $source=(git -C $app rev-parse HEAD)
-          if($env:SIDE -eq 'before' -and $source -ne '9ac13d5a14bfa1c915cce41fc6611950673241e7'){throw 'Before base mismatch'}
+          if($env:SIDE -eq 'before' -and $source -ne 'e05c1c7a02544d28b13447b5439b3a31dcc5bba5'){throw 'Before base mismatch'}
           if($env:SIDE -eq 'after' -and $source -ne $env:GITHUB_SHA){throw 'After candidate mismatch'}
           Set-Content -Path "$out/source.txt" -Value $source -Encoding ascii
           $env:FLOOR_OUT=$out;$env:FLOOR_SIDE=$env:SIDE;$env:FLOOR_NATIVE='1'
