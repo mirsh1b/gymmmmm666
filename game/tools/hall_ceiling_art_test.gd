@@ -425,17 +425,50 @@ func native_game()->void:
 	var stable:=saved_gameplay(app.store.read_slot(0))
 	ck(not raw.is_empty() and not stable.is_empty(),"Existing synthetic career disk read")
 	if failures>0:quit(1);return
+	# Godot's Windows backend can report a two-pixel client-height deficit on
+	# borderless MoveWindow. Keep this ONLY the private QA window, offset so
+	# its outer rect cannot become auto-fullscreen, and measure real OS client.
+	# No display mode, desktop setting, viewport scaling, or output resampling.
+	var wanted:=Vector2i(1920,1080)
+	var window_id:=root.get_window_id()
 	root.mode=Window.MODE_WINDOWED
+	await frames(4)
 	root.min_size=Vector2i.ZERO
-	root.borderless=true
 	root.unresizable=false
-	root.position=Vector2i.ZERO
-	root.size=Vector2i(1920,1080)
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	root.borderless=false
+	# Establish a small ordinary window first: the Windows backend treats
+	# an exact screen-covering outer rectangle as fullscreen and refuses size/
+	# position changes. Only the final measured FullHD client is captured.
+	DisplayServer.window_set_size(Vector2i(960,540),window_id)
+	await frames(4)
+	ck(DisplayServer.window_get_mode(window_id)==DisplayServer.WINDOW_MODE_WINDOWED,"Own QA window can be resized without changing screen mode")
+	if failures>0:quit(1);return
+	var screen:=DisplayServer.window_get_current_screen(window_id)
+	DisplayServer.window_set_position(DisplayServer.screen_get_position(screen)+Vector2i(16,16),window_id)
+	await frames(2)
+	root.borderless=true
+	await frames(4)
+	var request:=wanted
+	DisplayServer.window_set_size(request,window_id)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED,window_id)
 	Engine.max_fps=0
 	await frames(4)
+	var client:=DisplayServer.window_get_size(window_id)
+	var initial_root:=root.size
+	print("HALL_CEILING_CLIENT_INITIAL request=",request," client=",client," root=",initial_root)
+	var delta:=wanted-client
+	if client!=wanted:
+		# One bounded correction based solely on measured actual client pixels.
+		# Refuse anomalous deltas or stale root/OS size state.
+		ck(client==initial_root and absi(delta.x)<=8 and absi(delta.y)<=8 and DisplayServer.window_get_mode(window_id)==DisplayServer.WINDOW_MODE_WINDOWED,"Measured own-window client delta within 8 pixels")
+		if failures>0:quit(1);return
+		request+=delta
+		DisplayServer.window_set_size(request,window_id)
+		await frames(4)
+		client=DisplayServer.window_get_size(window_id)
+	print("HALL_CEILING_CLIENT_FINAL request=",request," client=",client," root=",root.size)
 	print("HALL_CEILING_RENDER side=",side," project=",ProjectSettings.globalize_path("res://")," version=",Engine.get_version_info().string," backend=",RenderingServer.get_current_rendering_method()," adapter=",RenderingServer.get_video_adapter_name()," display=",DisplayServer.screen_get_size()," root=",root.size)
-	ck(root.size==Vector2i(1920,1080),"Actual window reaches requested FullHD; no upscale")
+	ck(root.size==wanted and client==wanted,"Actual OS client and game window reach requested FullHD; no upscale")
 	if failures>0:quit(1);return
 	# Fixed camera centres inside the existing walls. The wide witness is
 	# explicitly diagnostic; the other two use ordinary game FOV 52.
