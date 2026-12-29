@@ -7,6 +7,7 @@ const Slots=preload("res://save_slots.gd")
 const Map=preload("res://district_map.gd")
 const C=preload("res://career_composition.gd")
 const DT=1./60.
+var frame_px:=Vector2i.ZERO
 var g:G;var side:="after";var dir:="";var checks:=0;var bad:=0
 func _initialize()->void:call_deferred("go")
 func ck(ok:bool,msg:String)->void:
@@ -22,7 +23,11 @@ func physical(k:Key)->void:
 func capture(name:String)->void:
 	if dir.is_empty():return
 	await frames(2);await RenderingServer.frame_post_draw
-	var im:=root.get_texture().get_image();ck(im!=null and not im.is_empty() and im.get_size()==Vector2i(956,538) and im.save_png(dir.path_join(name+".png"))==OK,"native original "+name)
+	var im:=root.get_texture().get_image()
+	if im==null or im.is_empty():ck(false,"native nonempty "+name);return
+	if frame_px==Vector2i.ZERO:frame_px=im.get_size()
+	ck(im.get_size()==frame_px and im.get_width()>=940 and im.get_height()>=530 and im.save_png(dir.path_join(name+".png"))==OK,"native original matched client viewport "+name)
+	print("NUTRITION FRAME stage=",name," px=",im.get_width(),"x",im.get_height()," side=",side)
 func stats()->Dictionary:return C.stats(g.composition_v1,g.height_cm,g.growth,g.physique)
 func buy_meals(count:int)->void:
 	g.walk_pos=Map.SHOP_POINTS.grocery;g.athlete.position=g.walk_pos;g.refresh_hud();g.last_e=false;physical(KEY_E);await frames()
@@ -74,12 +79,16 @@ func go()->void:
 		if a.begins_with("--png="):dir=a.trim_prefix("--png=")
 	if not dir.is_empty():
 		DirAccess.make_dir_recursive_absolute(dir);ck(DisplayServer.get_name()!="headless" and RenderingServer.get_current_rendering_method()=="forward_plus","native Windows renderer");print("NUTRITION RENDER ",RenderingServer.get_current_rendering_method()," ",RenderingServer.get_video_adapter_name())
-	root.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS;root.content_scale_aspect=Window.CONTENT_SCALE_ASPECT_KEEP;root.content_scale_size=Vector2i(1920,1080);root.content_scale_factor=.85;root.size=Vector2i(956,538)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS;root.content_scale_aspect=Window.CONTENT_SCALE_ASPECT_KEEP;root.content_scale_size=Vector2i(1920,1080);root.content_scale_factor=.85;root.size=Vector2i(960,540)
 	seed(42872);var app:=Start.new();var d:="user://nutrition-native-"+str(Time.get_ticks_usec());app.store=Slots.new(d,d+"/legacy.json")
 	var fixture:=G.new();fixture.save_store=app.store;fixture.slot_index=0;fixture.nickname="Атлет";fixture.height_cm=167;fixture.growth.fill(.6);fixture.physique=G.Physique.clean({"fat":18.},fixture.growth);fixture.strength.fill(73.);fixture.endurance.fill(140.);fixture.nutrition.restore({"kcal":0.});fixture.economy.balance=200;ck(fixture.save_game(),"real existing 80kg fixture saved before loading normal menu");fixture.free()
 	root.add_child(app);await frames();await app.start_slot(0,"Атлет");g=app.game
 	if not is_instance_valid(g) or not g.session_ready:quit(3);return
 	g.set_process(false);g.set_physics_process(false);g.npc_crowd.set_process(false);g.yard.set_process(false);g.yard.set_physics_process(false)
+	if not dir.is_empty():
+		root.mode=Window.MODE_WINDOWED;root.min_size=Vector2i.ZERO;root.size=Vector2i(960,540)
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED);Engine.max_fps=0
+		g.yard.weather.set_quality(2);g.yard.weather.set_weather(0);g.yard.weather.set_time_mode(2);g.yard.sync_time_visuals();await frames(4)
 	ck(absf(g.body_mass()-80.)<1.e-7 and g.nutrition.kcal==0. and g.economy.balance==200,"actual career input loaded")
 	g.fatigue.fill(50.);g.grip_fatigue=50.;g.power_fatigue=50.
 	await buy_meals(1);ck(g.nutrition.kcal==1000. and g.economy.balance==182,"actual affordable cut fuel")

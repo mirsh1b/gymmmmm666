@@ -95,6 +95,9 @@ jobs:
             $png=@(Get-ChildItem "$out/*.png");if($png.Count -ne 6){throw 'Missing a matched native screenshot'}
             $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File -Encoding utf8 "$out/hashes.txt"
           }
+          $before=(Select-String "$env:RUNNER_TEMP/nutrition-native-before/native.log" -Pattern 'NUTRITION FRAME stage=') | ForEach-Object {$_.Line -replace ' side=before$',''}
+          $after=(Select-String "$env:RUNNER_TEMP/nutrition-native-after/native.log" -Pattern 'NUTRITION FRAME stage=') | ForEach-Object {$_.Line -replace ' side=after$',''}
+          if(@($before).Count -ne 6 -or @($after).Count -ne 6 -or (Compare-Object @($before) @($after))){throw 'Native dimensions or stage mismatch between actual A/B frames'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
