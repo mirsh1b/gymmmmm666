@@ -90,6 +90,9 @@ var cornea_material:StandardMaterial3D
 var skin_material:ShaderMaterial
 const D7SkinShader=preload("res://assets/cz_d7/d7_skin.gdshader")
 const D7VeinMask=preload("res://assets/cz_d7/D7_venous_mask.png")
+const D7BodyMicrodetail=preload("res://assets/cz_d7/D7_body_microdetail.webp")
+const D7FaceMicrodetail=preload("res://assets/cz_d7/D7_face_microdetail.webp")
+const D7MicrodetailRegions=preload("res://assets/cz_d7/D7_microdetail_regions.png")
 var briefs_materials:Array[StandardMaterial3D]=[]
 var briefs_colors:Array[Color]=[]
 var hair_nodes:Array[MeshInstance3D]=[]
@@ -155,6 +158,9 @@ func setup_appearance()->bool:
 				skin_material.set_shader_parameter("roughness_channel",int(original.roughness_texture_channel))
 				skin_material.set_shader_parameter("normal_strength",original.normal_scale)
 				skin_material.set_shader_parameter("vein_mask",D7VeinMask)
+				skin_material.set_shader_parameter("body_microdetail",D7BodyMicrodetail)
+				skin_material.set_shader_parameter("face_microdetail",D7FaceMicrodetail)
+				skin_material.set_shader_parameter("microdetail_regions",D7MicrodetailRegions)
 				m.set_surface_override_material(surface,skin_material)
 				driver.material_slots[0]=skin_material
 			else:
