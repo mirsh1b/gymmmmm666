@@ -564,7 +564,10 @@ func negative_stops()->void:
 	print("SCOTT_M1_PHYSICAL_STOPS all_four_actual_pass=",failures==before)
 
 func run()->void:
-	if not Fixture.can_instantiate():printerr("FAIL mechanical fixture script cannot instantiate");quit(1);return
+	# The preloaded class name is used for static constants/new(); instance
+	# methods of the Script resource must be called on a Script-typed object.
+	var fixture_script:Script=load("res://tools/scott_mechanical_fixture_m1.gd") as Script
+	if not is_instance_valid(fixture_script) or not fixture_script.can_instantiate():printerr("FAIL mechanical fixture script cannot instantiate");quit(1);return
 	stage("start")
 	if not private_profile():printerr("Refusing nonprivate user-data root ",OS.get_user_data_dir());quit(2);return
 	seed(42872)

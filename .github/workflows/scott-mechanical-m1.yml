@@ -15,22 +15,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Actual station sixteen static geometry and lock witness
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           $PSNativeCommandUseErrorActionPreference=$false
           if($env:GITHUB_REF -ne 'refs/heads/qa/scott-mechanical-m1-1229'){throw 'Not the isolated Scott fixture QA branch'}
-          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne 'ad96d0eff23a80e0d777ff0083b267b14253e3f2' -or (git rev-parse HEAD^^) -ne 'd334f755a54ab346e085bb5b39d7b9398cd973a1'){throw 'Source or exact station parent mismatch'}
-          $expected=@('.github/workflows/scott-mechanical-m1.yml','game/tools/scott_mechanical_fixture_m1.gd','game/tools/scott_mechanical_fixture_probe_m1.gd','game/tools/scott_mechanical_fixture_m1.gd.uid','game/tools/scott_mechanical_fixture_probe_m1.gd.uid') | Sort-Object
+          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne '5ba33ff3c77f68f217514bd3f931ef41f59c87a6' -or (git rev-parse HEAD^^) -ne 'ad96d0eff23a80e0d777ff0083b267b14253e3f2' -or (git rev-parse HEAD^^^) -ne 'd334f755a54ab346e085bb5b39d7b9398cd973a1'){throw 'Source or exact station parent mismatch'}
+          $expected=@('.github/workflows/scott-mechanical-m1.yml','game/tools/scott_mechanical_fixture_probe_m1.gd') | Sort-Object
           $actual=@(git diff-tree --no-commit-id --name-only -r HEAD | Sort-Object)
           if(@(Compare-Object $expected $actual).Count -ne 0){throw 'Unexpected diagnostic revision paths'}
           $statuses=@(git diff-tree --no-commit-id --name-status -r HEAD)
-          if($statuses.Count -ne 5 -or @($statuses | Where-Object {$_ -match '^M\s'}).Count -ne 3 -or @($statuses | Where-Object {$_ -match '^A\s'}).Count -ne 2){throw 'Diagnostic revision must modify fixture type, probe stage/failfast, workflow and preserve two actual UIDs'}
-          $cumulative=@(git diff --name-status HEAD^^ HEAD)
+          if($statuses.Count -ne 2 -or @($statuses | Where-Object {$_ -match '^M\s'}).Count -ne 2){throw 'Parser correction must modify only probe resource guard and workflow'}
+          $cumulative=@(git diff --name-status HEAD^^^ HEAD)
           if($cumulative.Count -ne 5 -or @($cumulative | Where-Object {$_ -notmatch '^A\s'}).Count -ne 0){throw 'Cumulative QA only: no production path modified'}
-          if((git rev-parse HEAD:game/tools/scott_mechanical_fixture_m1.gd) -ne '9522fc041263189e212725e1d8ba7fc4e893cc34' -or (git rev-parse HEAD:game/tools/scott_mechanical_fixture_probe_m1.gd) -ne 'b55ae35bdd158a841b4e497a523b6e70f68c77fb' -or (git rev-parse HEAD:game/tools/scott_mechanical_fixture_m1.gd.uid) -ne '44b7cbfab3d3bb6e9af2d5f002624828e04ef67d' -or (git rev-parse HEAD:game/tools/scott_mechanical_fixture_probe_m1.gd.uid) -ne 'e8bde026059944f21e7003a82a2d49f57b078976'){throw 'Exact diagnostic source or original generated UID changed'}
+          if((git rev-parse HEAD:game/tools/scott_mechanical_fixture_m1.gd) -ne '9522fc041263189e212725e1d8ba7fc4e893cc34' -or (git rev-parse HEAD:game/tools/scott_mechanical_fixture_probe_m1.gd) -ne 'b6e4e6b263596f236201cd6051230f33407face3' -or (git rev-parse HEAD:game/tools/scott_mechanical_fixture_m1.gd.uid) -ne '44b7cbfab3d3bb6e9af2d5f002624828e04ef67d' -or (git rev-parse HEAD:game/tools/scott_mechanical_fixture_probe_m1.gd.uid) -ne 'e8bde026059944f21e7003a82a2d49f57b078976'){throw 'Exact diagnostic source or original generated UID changed'}
           if((git rev-parse HEAD:game/campus_apparatus.gd) -ne '051097b5393e76d5cb974c56952af9cff3e00540' -or (git rev-parse HEAD:game/world/scott_implement.gd) -ne 'f27e9bfa529bec606e8f92b4b5de5c5873b7b9d2' -or (git rev-parse HEAD:game/environment/hall_pad.gd) -ne 'c78ecee5bbd2c437847d22d101682e105c4dfcb9' -or (git rev-parse HEAD:game/station_layout.gd) -ne 'e9f8400d5c60294676919c06cc3fd066be470a43'){throw 'Original station geometry changed'}
           $qa="$env:RUNNER_TEMP/scott-mechanical-m1-qa"; $out="$qa/out"
           New-Item -ItemType Directory -Force $out | Out-Null
@@ -63,6 +63,7 @@ jobs:
             $psi=[Diagnostics.ProcessStartInfo]::new()
             $psi.FileName=$exe;$psi.UseShellExecute=$false;$psi.CreateNoWindow=$true
             $psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
+            [void]$psi.ArgumentList.Add('--audio-driver');[void]$psi.ArgumentList.Add('Dummy')
             foreach($a in $params){[void]$psi.ArgumentList.Add($a)}
             $child=[Diagnostics.Process]::Start($psi)
             if(!$child){throw 'Actual owned Godot process failed to start'}
