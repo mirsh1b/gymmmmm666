@@ -1,6 +1,6 @@
 extends RefCounted
 ## Personal voluntary circuit, for one running session only. Never persisted.
-## Pure observer of actually settled ordinary sets; no rewards or gameplay writes.
+## Pure observer of actually settled ordinary sets. Weekly program uses the same canonical finish.
 const PROGRAMS=[
 	{"id":"starter","title":"Первый круг","detail":"Базовая практика на площадке и в зале.","steps":[
 		{"ex":9,"kg":0.0,"target":6.0,"timed":true,"title":"Вис 6 с"},
@@ -18,6 +18,10 @@ const PROGRAMS=[
 		{"ex":32,"kg":0.0,"target":1.0,"timed":false,"title":"1 отжимание на кольцах"}
 	]}
 ]
+const Weekly=preload("res://core/personal_training_program.gd")
+var weekly:=Weekly.new()
+var weekly_save:Callable
+var weekly_can_edit:Callable
 var selected:String=""
 var completed:Array[Dictionary]=[]
 
@@ -38,7 +42,7 @@ func current()->Dictionary:
 	return program().steps[completed.size()] if active() else {}
 
 func begin(id:String)->bool:
-	if active():return false
+	if active() or weekly.selected():return false
 	for item in PROGRAMS:
 		if item.id==id:
 			selected=id
@@ -50,7 +54,8 @@ func cancel()->void:
 	selected=""
 	completed.clear()
 
-func observe(ex:int,kg:float,reps:int,best_hold:float,credited_hold:float)->bool:
+func observe(ex:int,kg:float,reps:int,best_hold:float,credited_hold:float,grip:int=0,weekly_continuous:float=0.,failed:bool=false,scored:bool=false)->bool:
+	if weekly.selected():return weekly.observe(ex,kg,reps,best_hold,weekly_continuous,grip,failed,scored)
 	var step:=current()
 	if step.is_empty() or ex!=int(step.ex) or not is_finite(kg) or kg!=float(step.kg):return false
 	var units:float=float(reps)
@@ -67,6 +72,58 @@ func observe(ex:int,kg:float,reps:int,best_hold:float,credited_hold:float)->bool
 	return true
 
 func field_caption()->String:
+	if weekly.selected():
+		var v:=weekly.view()
+		if v.phase=="active":return "Программа %s · %s · %d/%d"%[["A","B","C"][v.session],v.current.title,v.current.done_sets,v.current.sets]
+		if v.phase=="between":return "Сессия завершена · Дневник [J]"
+		return "Цикл завершён · Дневник [J]"
 	if active():return "Круг %d/3 · %s"%[completed.size()+1,str(current().title)]
 	if finished():return "Круг 3/3 завершён · Дневник [J]"
 	return ""
+
+# Private durable program; consensual changes are saved transactionally.
+func bind_weekly_save(save:Callable,can_edit:Callable)->void:
+	weekly_save=save
+	weekly_can_edit=can_edit
+
+func weekly_templates()->Array:return Weekly.templates()
+func weekly_view()->Dictionary:return weekly.view()
+func weekly_exercises()->Array[String]:
+	var out:Array[String]=[]
+	for name in Weekly.NAMES:out.append(str(name))
+	return out
+func weekly_load_options(ex:int)->Array[float]:return Weekly.load_options(ex)
+func weekly_grip_options(ex:int)->Array[String]:
+	var out:Array[String]=[]
+	if ex>=0 and ex<Weekly.Balance.EXERCISE_COUNT:
+		for name in (Weekly.GRIPS if ex==0 else ["Обычный"]):out.append(str(name))
+	return out
+func weekly_target_limits(ex:int)->Dictionary:return Weekly.target_limits(ex)
+func weekly_validate_row(row:Variant)->bool:return not Weekly.clean_row(row).is_empty()
+func weekly_snapshot()->Dictionary:return weekly.snapshot()
+func restore_weekly(data:Variant)->void:weekly.restore(data)
+func weekly_selected()->bool:return weekly.selected()
+func weekly_attempt_active()->bool:return weekly.active()
+func guidance_active()->bool:return active() or weekly.active()
+
+func transact_weekly(action:Callable,starts:bool=false)->bool:
+	if weekly_can_edit.is_valid() and not bool(weekly_can_edit.call()):return weekly.reject("Сначала выйдите со снаряда и закончите подход.")
+	if starts and active():return weekly.reject("Сначала завершите или отмените быстрый круг.")
+	var prior:=weekly.snapshot()
+	var prior_quick:=selected
+	var prior_done:=completed.duplicate(true)
+	if not bool(action.call()):return false
+	if starts:cancel()
+	if weekly_save.is_valid() and not bool(weekly_save.call()):
+		weekly.restore(prior)
+		selected=prior_quick
+		completed.assign(prior_done)
+		return weekly.reject("Не удалось сохранить программу. Изменения отменены.")
+	return true
+
+func begin_week(id:String)->bool:return transact_weekly(weekly.begin.bind(id),true)
+func begin_custom_week(days:Array)->bool:return transact_weekly(weekly.begin.bind("custom",days),true)
+func begin_next_session()->bool:return transact_weekly(weekly.begin_next_session)
+func begin_next_cycle(progress:bool=true)->bool:return transact_weekly(weekly.begin_next_cycle.bind(progress))
+func restart_week()->bool:return transact_weekly(weekly.restart_week)
+func cancel_week()->bool:return transact_weekly(weekly.cancel_week)

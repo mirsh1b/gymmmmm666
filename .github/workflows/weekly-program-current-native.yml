@@ -1,0 +1,102 @@
+name: Manual personal program current-main native proof
+on:
+  push:
+    branches: ['qa/weekly-program-current-1229']
+permissions:
+  contents: read
+jobs:
+  manual-program-originals:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Actual model, server schema, ordinary quick circuit and native manual Program UI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          if($env:GITHUB_REF -ne 'refs/heads/qa/weekly-program-current-1229'){throw 'Not the isolated manual program QA ref'}
+          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne 'd334f755a54ab346e085bb5b39d7b9398cd973a1'){throw 'Exact source or parent mismatch'}
+          $qa="$env:RUNNER_TEMP/weekly-manual-qa"; $out="$qa/out"; $nativeOut="$out/native"
+          New-Item -ItemType Directory -Force $out,$nativeOut | Out-Null
+          $source=@('game/core/personal_training_program.gd','game/core/practice_circuit.gd','game/core/session_save.gd','game/core/session_state.gd','game/core/training_progress.gd','game/game.gd','game/online/host_protocol.py','game/online/host_storage.py','game/online/test_weekly_program.py','game/tools/weekly_program_scene_test.gd','game/ui/walking_guidance.gd','game/core/hud_status.gd','game/journal/record_layout.gd','game/record_book.gd','game/tools/weekly_program_ui_witness.gd','game/ui/weekly_program_view.gd','game/core/personal_training_program.gd.uid','game/tools/weekly_program_scene_test.gd.uid','game/ui/weekly_program_view.gd.uid','game/tools/weekly_program_ui_witness.gd.uid')
+          $hashes=@{}
+          foreach($p in $source){if(!(Test-Path $p)){throw "Missing exact source $p"};$hashes[$p]=(Get-FileHash $p -Algorithm SHA256).Hash}
+          $hashes | ConvertTo-Json | Set-Content -Encoding utf8 "$out/source-hashes.json"
+          git rev-parse HEAD | Set-Content -Encoding ascii "$out/source.txt"
+          $archive="$qa/godot.zip"; $bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $archive
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official pinned engine mismatch'}
+          Expand-Archive $archive $bin
+          $exe=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'Missing Windows console executable'}
+          $version=(& $exe --version | Out-String).Trim()
+          if($LASTEXITCODE -ne 0 -or !$version.StartsWith('4.7.2.stable.official')){throw "Unexpected engine $version"}
+          Set-Content -Path "$out/engine.txt" -Value $version -Encoding ascii
+          $game=(Resolve-Path game).Path
+          function Isolate([string]$profile){
+            $env:APPDATA="$qa/$profile"; $env:LOCALAPPDATA="$qa/$profile-local"; $env:TEMP="$qa/$profile-temp"; $env:TMP=$env:TEMP
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          }
+          function RunGodot([string]$name,[string]$profile,[string[]]$params){
+            Isolate $profile
+            $log="$out/$name.log"
+            & $exe @params *> $log
+            $rc=$LASTEXITCODE; Get-Content $log -Tail 45
+            if($rc -ne 0 -or (Select-String $log -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:|^FAIL ')){throw "$name actual test failed, rc=$rc"}
+          }
+          RunGodot 'import' 'dvor-weekly-qa-import' @('--headless','--editor','--path',$game,'--import','--quit')
+          New-Item -ItemType Directory -Force "$out/generated-uids" | Out-Null
+          foreach($p in @('game/core/personal_training_program.gd.uid','game/tools/weekly_program_scene_test.gd.uid','game/ui/weekly_program_view.gd.uid','game/tools/weekly_program_ui_witness.gd.uid')){
+            if(!(Test-Path $p)){throw "Missing imported script UID $p"}
+            Copy-Item $p "$out/generated-uids/$(Split-Path $p -Leaf)"
+          }
+          Isolate 'dvor-weekly-qa-python'
+          Push-Location "$game/online"
+          try { python -m unittest -v test_weekly_program *> "$out/server-schema.log"; $rc=$LASTEXITCODE } finally { Pop-Location }
+          Get-Content "$out/server-schema.log" -Tail 30
+          if($rc -ne 0 -or !(Select-String "$out/server-schema.log" -Quiet -Pattern '^OK\s*$')){throw 'Actual server program validation failed'}
+          RunGodot 'authority-model' 'dvor-weekly-qa-model' @('--headless','--path',$game,'--script','res://tools/weekly_program_scene_test.gd','--','--model-only')
+          if(!(Select-String "$out/authority-model.log" -Quiet -Pattern 'WEEKLY_PROGRAM_MODEL\s+1829\s+checks,\s+0\s+failures')){throw 'Missing exact authority model pass'}
+          RunGodot 'authority-scene' 'dvor-weekly-qa' @('--headless','--path',$game,'--script','res://tools/weekly_program_scene_test.gd')
+          if(!(Select-String "$out/authority-scene.log" -Quiet -Pattern 'WEEKLY_PROGRAM_SCENE\s+1858\s+checks,\s+0\s+failures')){throw 'Missing actual canonical settlement/reload pass'}
+          RunGodot 'old-circuit-scene' 'dvor-weekly-qa-old-circuit' @('--headless','--path',$game,'--script','res://tools/practice_circuit_scene_test.gd')
+          if(!(Select-String "$out/old-circuit-scene.log" -Quiet -Pattern 'PRACTICE_CIRCUIT_SCENE\s+83\s+checks,\s+0\s+failures')){throw 'Missing actual old circuit pass'}
+          $env:WEEKLY_UI_NATIVE='1'; $env:WEEKLY_UI_OUT=$nativeOut
+          RunGodot 'native-ui' 'dvor-weekly-ui-qa' @('--path',$game,'--resolution','800x600','--rendering-method','forward_plus','--rendering-driver','d3d12','--audio-driver','Dummy','--disable-render-loop','--fixed-fps','60','--script','res://tools/weekly_program_ui_witness.gd')
+          $nativeLog="$out/native-ui.log"
+          if(!(Select-String $nativeLog -Quiet -Pattern 'D3D12.*Forward\+|Forward\+.*D3D12') -or !(Select-String $nativeLog -Quiet -Pattern 'WEEKLY_PROGRAM_UI_RESULT\s+1273\s+checks\s+0\s+failures')){throw 'Missing native D3D12 Forward+ actual input pass'}
+          $expect=@('preview-primary:1920:1080:1920:1080','preview-800:800:600:800:450','preview-1280:1280:720:1280:720','preview-1920:1920:1080:1920:1080','editor:800:600:800:450','active-first:800:600:800:450','active-progress:800:600:800:450','between:800:600:800:450','complete:800:600:800:450')
+          $seen=@{}
+          if(@(Get-ChildItem $nativeOut -File -Filter '*.png').Count -ne $expect.Count){throw 'Incomplete or extra original native raster set'}
+          foreach($item in $expect){
+            $tag,$cw,$ch,$rw,$rh=$item.Split(':'); $cw=[int]$cw; $ch=[int]$ch; $rw=[int]$rw; $rh=[int]$rh
+            $file=Join-Path $nativeOut "weekly-$tag-client${cw}x${ch}-root${rw}x${rh}.png"
+            if(!(Test-Path $file)){throw "Missing original root raster $tag"}
+            $bytes=[IO.File]::ReadAllBytes($file)
+            if($bytes.Length -lt 24 -or [BitConverter]::ToString($bytes,0,8) -ne '89-50-4E-47-0D-0A-1A-0A' -or [Text.Encoding]::ASCII.GetString($bytes,12,4) -ne 'IHDR'){throw "Invalid original PNG header $tag"}
+            $pngW=([int]$bytes[16]*16777216)+([int]$bytes[17]*65536)+([int]$bytes[18]*256)+[int]$bytes[19]
+            $pngH=([int]$bytes[20]*16777216)+([int]$bytes[21]*65536)+([int]$bytes[22]*256)+[int]$bytes[23]
+            if($pngW -ne $rw -or $pngH -ne $rh){throw "Original root raster size mismatch $tag"}
+            $sha=(Get-FileHash $file -Algorithm SHA256).Hash
+            if($seen.ContainsKey($sha)){throw 'Repeated native raster'}; $seen[$sha]=$true
+            $letterX=$cw-$rw; $letterY=$ch-$rh
+            $pattern="WEEKLY_UI_NATIVE $tag client=\($cw,\s*$ch\) content=\($rw,\s*$rh\) letterbox=\($letterX,\s*$letterY\) SHA256=$sha adapter=.+"
+            if(!(Select-String $nativeLog -Quiet -Pattern $pattern)){throw "No matching actual client/content/SHA/adapter witness $tag"}
+            Write-Host "VERIFIED $tag client=${cw}x${ch} original-root=${rw}x${rh} letterbox-total=${letterX}x${letterY} SHA256=$sha"
+          }
+          foreach($p in $source){if((Get-FileHash $p -Algorithm SHA256).Hash -ne $hashes[$p]){throw "Source changed during QA $p"}}
+          Write-Host 'Manual program authority, old circuit, canonical settlements, native UI and nine original game framebuffers verified. No publish/release.'
+      - name: Preserve original game framebuffers, generated UIDs and proof logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-program-native-originals
+          path: ${{ runner.temp }}/weekly-manual-qa/out/
+          retention-days: 7

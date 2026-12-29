@@ -62,6 +62,8 @@ static func save_game(g: State) -> bool:
 	g.physique=State.Physique.clean(g.physique,g.growth)
 	g.composition_v1=State.CareerComposition.project(g.composition_v1,g.height_cm,g.growth,g.physique)
 	var snapshot := {"meet_career_key":g.meet_career_key,"sport_meet":g.sport_meet.meet.snapshot(),"nutrition":g.nutrition.status(),"yard_population":g.saved_population,"nickname":g.nickname,"physique":g.physique,"composition_v1":g.composition_v1,"height_cm":g.height_cm,"strength": g.strength, "endurance": g.endurance, "fatigue": g.fatigue, "records": g.records, "record_details": g.record_details, "progress_history": g.progress_history, "record_history": g.record_history, "mastered": g.mastered, "mastery": g.mastery, "mastery_work_seconds": g.mastery_work_seconds, "training": g.total_training, "growth": g.growth, "bench_weight": g.bench_weight, "squat_weight": g.squat_weight, "squat_plates":g.squat_stack, "bench_plates": g.bench_stack,"scott_stack":g.scott_stack,"dumbbells":g.bell_loads,"ring_weight":g.ring_weight, "version": 11, "hairstyle": g.hairstyle,"player_face":g.player_face,"player_beard":g.player_beard, "outfit": g.outfit, "walk_style":g.walk_style_id,"run_style":g.run_style_id, "recent_dose": g.recent_dose, "recent_grip": g.recent_grip, "recent_power": g.recent_power, "deaths": g.deaths, "grip_strength": g.grip_strength, "grip_endurance": g.grip_endurance, "grip_fatigue": g.grip_fatigue, "explosive_power": g.explosive_power, "power_fatigue": g.power_fatigue, "economy":g.economy.snapshot()}
+	var program:=g.practice_circuit.weekly_snapshot()
+	if not program.is_empty():snapshot["weekly_program_v1"]=program
 	if not is_instance_valid(g.online_connection) and is_instance_valid(g.yard):
 		snapshot["yard_climate"]=g.yard.weather.climate.snapshot()
 	var err := g.save_store.write_slot(g.slot_index, snapshot)
@@ -73,6 +75,7 @@ static func save_game(g: State) -> bool:
 
 static func load_game(g: State) -> void:
 	var data := g.save_store.read_slot(g.slot_index)
+	g.practice_circuit.restore_weekly(data.get("weekly_program_v1"))
 	g.saved_yard_front=data.get("yard_climate")
 	g.nutrition.restore(data.get("nutrition",null))
 	var slot_meet_identity:Variant=data.get("meet_career_key","")

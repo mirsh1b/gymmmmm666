@@ -28,6 +28,7 @@ func request_npc_count(n:int) -> bool: return Residents.request_npc_count(self, 
 func _ready() -> void:
 	if is_instance_valid(online_connection) and online_connection.role=="guest":walk_pos+=Vector3(1.6,0,0)
 	load_game()
+	practice_circuit.bind_weekly_save(save_game,func()->bool:return not active and not mounted and not dismounting and death_time<=0. and slip_time<=0. and not returning_to_menu)
 	capture_progress(true)
 	yard = Yard.new()
 	add_child(yard)
@@ -384,7 +385,9 @@ func _physics_process(delta: float) -> void:
 			var gripping: bool=uses_grip() and not (exercise in [7,8] and trick_phase==1)
 			courtyard_audio.exercise_equipment(delta,athlete,exercise,mass,height,effort,gripping)
 			if effort and not active and not failed:
-				set_plan.begin_explosive(SetPlan.scored_attempt(self))
+				weekly_scored_at_start=SetPlan.scored_attempt(self)
+				weekly_started_with_plan=practice_circuit.weekly_attempt_active()
+				set_plan.begin_explosive(weekly_scored_at_start)
 				active = true
 				message = "Отпусти пробел, чтобы присесть." if exercise==Balance.SQUAT else "Подход начат"
 			if exercise == 5 and not active and not failed:

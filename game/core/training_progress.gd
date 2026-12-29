@@ -174,6 +174,11 @@ static func credit_hold(g: State) -> void:
 	if g.hold_time - g.credited_hold >= 2.0:
 		g.credit_mastery()
 		g.credit_work(1.6)
+		# Each actual credit branch is exactly one two-second unit; do not
+		# inflate a long streak with frame overshoot accumulated by hold_time.
+		if g.credited_hold<=0.:g.weekly_hold_streak=0.0
+		g.weekly_hold_streak+=2.0
+		g.weekly_continuous_hold=maxf(g.weekly_continuous_hold,g.weekly_hold_streak)
 		g.credited_hold = g.hold_time
 
 static func control_attempt(g: State, w: Array, useful: bool) -> bool:
@@ -372,7 +377,9 @@ static func finish_set(g: State) -> void:
 		g.message = "Подход завершён. Прогресс сохранён." if g.reps > 0 or g.best_hold >= 2.0 else "Нет чистых повторов / удержания 2 с — только усталость."
 		if g.set_record_before>=0.0:g.economy.award_achievements(g.records)
 		g.capture_progress(g.set_record_before>=0.0)
-		if personal_set:g.practice_circuit.observe(g.exercise,g.mass,g.reps,g.best_hold,g.credited_hold)
+		if g.practice_circuit.weekly_selected():
+			if g.weekly_started_with_plan:g.practice_circuit.observe(g.exercise,g.mass,g.reps,g.best_hold,g.credited_hold,g.grip,g.weekly_continuous_hold,g.failed or g.bench_failed,g.weekly_scored_at_start or not personal_set)
+		elif personal_set:g.practice_circuit.observe(g.exercise,g.mass,g.reps,g.best_hold,g.credited_hold)
 	g.reset_set()
 	g.save_game()
 
@@ -416,6 +423,10 @@ static func reset_set(g: State) -> void:
 	g.ascent_time = 0.0
 	g.last_ascent_time = 0.0
 	g.credited_hold = 0.0
+	g.weekly_continuous_hold=0.0
+	g.weekly_hold_streak=0.0
+	g.weekly_scored_at_start=false
+	g.weekly_started_with_plan=false
 
 static func rest(g: State) -> void:
 	if g.wardrobe_open or g.record_book.visible or g.death_time > 0.0 or g.slip_time > 0.0:
