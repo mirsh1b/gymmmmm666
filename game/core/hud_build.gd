@@ -101,6 +101,24 @@ static func fit_exercise_list(g: State, content: VBoxContainer) -> void:
 		return
 	TrainingField.fit_side(g,g.left_panel,content)
 
+# This runs as a method of the session node, not a deferred lambda capturing
+# controls. Godot can discard the queued call when that node is freed.
+static func fit_readiness_panel(g: State) -> void:
+	if not g.is_inside_tree() or g.is_queued_for_deletion() or not is_instance_valid(g.hud_root) or not is_instance_valid(g.readiness_panel):
+		return
+	var panel := g.readiness_panel
+	if not panel.is_inside_tree() or panel.get_child_count() == 0:
+		return
+	var shell := panel.get_child(0) as VBoxContainer
+	if shell == null:
+		return
+	var scroll := shell.get_node_or_null("FieldReadinessScroll") as ScrollContainer
+	if scroll == null or scroll.get_child_count() == 0:
+		return
+	var content := scroll.get_child(0) as VBoxContainer
+	if content != null:
+		TrainingField.fit_side(g, panel, content)
+
 # Group related actions while allowing the largest desktop text preset to wrap.
 static func hud_action_row(_g: State, parent: Control) -> HFlowContainer:
 	var actions := HFlowContainer.new()
@@ -267,7 +285,7 @@ static func build_hud(g: State) -> void:
 	var readiness:=g.hud_scroll(readiness_shell)
 	var readiness_scroll:=readiness.get_parent() as ScrollContainer
 	TrainingField.bound_scroll(readiness_scroll,"FieldReadinessScroll")
-	var fit_readiness:=func():TrainingField.fit_side(g,g.readiness_panel,readiness)
+	var fit_readiness := g.fit_readiness_panel
 	readiness.minimum_size_changed.connect(fit_readiness,CONNECT_DEFERRED)
 	readiness_shell.minimum_size_changed.connect(fit_readiness,CONNECT_DEFERRED)
 	g.readiness_panel.visibility_changed.connect(fit_readiness,CONNECT_DEFERRED)

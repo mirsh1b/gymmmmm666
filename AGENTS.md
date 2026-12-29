@@ -84,3 +84,8 @@
 ## Следующий отдельный UI V2: консоль тренировки
 
 Принятый независимый кандидат `e10da9c2a1459fe9b490481941fff76f773206d8` (не прежний 1824304, который отклонён из-за клиппинга): [Windows A/B 5/5](https://github.com/mirsh1b/gymmmmm666/actions/runs/52476523853), фактические границы/скролл 398/398 на 800×600/130% и 960×540/130%, 24 оригинальных кадра; локально compact 2133/2133 и 34× ordinary/expanded 6860/6860. Реальные состоявшиеся повторы, энергия 2400→2397,929 и масса 50→50,0324; bench 50→70→50, stack/ledger/wallet идентичны. Staging основан на глобальном conditional review `05814c8ab704c8a2c52518aa3b2297cfd5e991ad`, не main и не stable до официального выпуска этого базиса и свежего exact A/B, full core и Windows native. Если main внешний меняет файлы UI/progression, вручную проверить слияние, не force. Сеть и сохранения не меняются.
+
+
+### UI V2 teardown correction, after official #757
+
+Main `05814c8ab704c8a2c52518aa3b2297cfd5e991ad` (#757): official Windows 5/5, core6/6, release2 5/5, actual ZIP verified 145209716 B SHA ec4ccb7b63746dfaded94900d4ca868911d3690ea40ae61677675ab9c59d1df1. PR #64 previous exact `c4e0ecf23bbda1fdd36fc45c8a748bbeb61b744e` NO SHIP: [NPC gate](https://github.com/mirsh1b/gymmmmm666/actions/runs/52480550930/job/162353777759) 65/65 gameplay checks then freed readiness lambda on immediate session destruction. Replace the capturing deferred callback with a no-argument session-owned method, resolving only live panel/scroll/content. Actual repeated immediate/queued career teardown and original native route regression required, plus NPC iron, core and full Windows/release2. Do not mask errors. Food UI is separate candidate, not included. No force or stale main update.

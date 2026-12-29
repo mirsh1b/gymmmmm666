@@ -69,6 +69,21 @@ jobs:
           if(($pages -join ',') -ne 'bench-preparation,bench-workbench,finished,one-rep,preparation,walking'){throw 'Missing a matched stage'}
           if(@($j.images.sha256 | Sort-Object -Unique).Count -ne 6){throw 'Repeated capture'}
           Write-Host ($j.states | ConvertTo-Json -Compress)
+      - name: Repeat actual readiness layout and session teardown
+        if: matrix.side == 'after'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path
+          $proof=(Resolve-Path evidence/game/tools).Path
+          $out="$env:RUNNER_TEMP/editorial-field-frames"
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-editorial-field-qa/data"
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-editorial-field-qa/local"
+          $exec=(Get-ChildItem -Path "$env:RUNNER_TEMP/godot" -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'No console engine'}
+          & $exec --headless --path "$app/game" --resolution ${{ matrix.size }} --audio-driver Dummy --script "$proof/training_readiness_teardown.gd" *> "$out/teardown.log"
+          $teardownExit=$LASTEXITCODE; Get-Content "$out/teardown.log"
+          if($teardownExit -or (Select-String -Path "$out/teardown.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String -Path "$out/teardown.log" -SimpleMatch 'READINESS TEARDOWN 12 checks, 0 failures; immediate=2 queued=2')){throw 'Actual readiness teardown failed'}
       - name: Preserve original field HUD PNGs and diagnostics
         if: always()
         uses: actions/upload-artifact@v4

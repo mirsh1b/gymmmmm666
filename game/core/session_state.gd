@@ -539,6 +539,7 @@ static func power_text(points: float) -> String:
 @abstract func toggle_readiness_details() -> void
 @abstract func hud_scroll(parent: VBoxContainer) -> VBoxContainer
 @abstract func fit_exercise_list(content: VBoxContainer) -> void
+@abstract func fit_readiness_panel() -> void
 @abstract func hud_action_row(parent: Control) -> HFlowContainer
 @abstract func hud_action(parent: Control, title: String, callback: Callable, primary: bool = false) -> Button
 @abstract func toggle_field_tools() -> void
