@@ -99,7 +99,7 @@ static func prescription(book:Node,row:Dictionary)->String:
 	return "%s · %d × %s"%[load_text(book,row),int(row.sets),row_value(book,row)]
 
 static func day_caption(day:Dictionary,i:int)->String:
-	var base:="Тренировка "+NAMES[i]
+	var base:String="Тренировка "+str(NAMES[i])
 	var title:=str(day.get("title", ""))
 	if title.is_empty() or title==base:return base
 	return title if title.begins_with(base) else base+" · "+title

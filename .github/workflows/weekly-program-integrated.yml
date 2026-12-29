@@ -22,7 +22,7 @@ jobs:
           $ErrorActionPreference='Stop'
           $PSNativeCommandUseErrorActionPreference=$false
           if($env:GITHUB_REF -ne 'refs/heads/qa/weekly-program-integrated-1229'){throw 'Not the isolated manual program QA ref'}
-          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne 'ccdfa064c114a4c66090d3b3620686f23537b42e'){throw 'Exact source or parent mismatch'}
+          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne '24b97083e3f2b1b8ec38dad798e37281ab22fd3f'){throw 'Exact source or parent mismatch'}
           $qa="$env:RUNNER_TEMP/weekly-manual-qa"; $out="$qa/out"; $nativeOut="$out/native"
           New-Item -ItemType Directory -Force $out,$nativeOut | Out-Null
           $source=@('game/core/personal_training_program.gd','game/core/practice_circuit.gd','game/core/session_save.gd','game/core/session_state.gd','game/core/training_progress.gd','game/game.gd','game/online/host_protocol.py','game/online/host_storage.py','game/online/test_weekly_program.py','game/tools/weekly_program_scene_test.gd','game/ui/walking_guidance.gd','game/core/hud_status.gd','game/journal/record_layout.gd','game/record_book.gd','game/tools/weekly_program_ui_witness.gd','game/ui/weekly_program_view.gd')
