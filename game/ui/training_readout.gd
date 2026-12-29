@@ -3,7 +3,8 @@ extends RefCounted
 const State = preload("res://core/session_state.gd")
 const HOLD_WARNING := 1.12  # Existing informational threshold; failure belongs to the engine at <1.0.
 const GRIP_HELP := "Здесь сила оставшегося хвата сравнивается с нагрузкой прямо сейчас. Усталость кистей уже учтена. Это не время до срыва."
-const FATIGUE_HELP := "Накопленная усталость: чем больше, тем меньше остаётся силы. Это не процент запаса над текущей нагрузкой."
+const FATIGUE_HELP := "Усталость наиболее уставшей группы мышц: чем выше, тем меньше остаётся силы. Это не процент запаса над текущей нагрузкой."
+const HAND_FATIGUE_HELP := "Накопленная усталость кистей ограничивает хват. Это отдельное измерение, а не процент запаса над текущей нагрузкой."
 const POWER_HELP := "Оставшийся взрывной ресурс, а не выбранное усилие или постоянная взрывная сила."
 
 static func grip_words(ratio: float) -> String:
@@ -17,16 +18,34 @@ static func grip_words(ratio: float) -> String:
 static func kg(value: float) -> String:
 	return str(int(value)) if is_equal_approx(value,roundf(value)) else str(snappedf(value,0.01)).replace(".",",")
 
+static func meter_caption(label:Label,full:String,short:String,narrow:String,help:String)->void:
+	label.set_meta("meter_full",full)
+	label.set_meta("meter_short",short)
+	label.set_meta("meter_narrow",narrow)
+	var text_value:=str(label.get_meta(str(label.get_meta("meter_caption_mode","meter_full")),full))
+	if label.text!=text_value:label.text=text_value
+	label.tooltip_text=help
+	label.accessibility_name=full
+	label.accessibility_description=help
+
 static func meters(g: State, compact: bool) -> void:
 	var hands:=g.uses_grip()
-	var spent:=g.grip_fatigue if hands else g.max_fatigue()
-	g.fatigue_meter.value=clampf(spent,0.,100.)
-	g.fatigue_title.text=("Усталость кистей · %d%%" if hands else "Усталость мышц · %d%%") % roundi(g.fatigue_meter.value)
-	g.fatigue_title.tooltip_text=FATIGUE_HELP
+	# Muscle fatigue and tired hands are distinct controller values.
+	# Show both for grip work; never replace actual muscle fatigue with grip.
+	var muscle_fatigue:=0.0
+	for channel in 6:muscle_fatigue=maxf(muscle_fatigue,float(g.fatigue[channel]))
+	g.fatigue_meter.value=clampf(muscle_fatigue,0.,100.)
+	var muscle:=roundi(g.fatigue_meter.value)
+	meter_caption(g.fatigue_title,"Усталость мышц · %d%%"%muscle,"Мышцы: уст. %d%%"%muscle,"Мышцы %d%%"%muscle,FATIGUE_HELP)
 	g.fatigue_meter.tooltip_text=FATIGUE_HELP
+	g.grip_fatigue_title.get_parent().visible=hands
+	g.grip_fatigue_meter.value=clampf(g.grip_fatigue,0.,100.)
+	var grip:=roundi(g.grip_fatigue_meter.value)
+	meter_caption(g.grip_fatigue_title,"Усталость кистей · %d%%"%grip,"Хват: уст. %d%%"%grip,"Кисти %d%%"%grip,HAND_FATIGUE_HELP)
+	g.grip_fatigue_meter.tooltip_text=HAND_FATIGUE_HELP
 	g.reserve_meter.value=clampf(100.-g.power_fatigue,0.,100.)
-	g.reserve_title.text="Взрывной запас · %d%%" % roundi(g.reserve_meter.value)
-	g.reserve_title.tooltip_text=POWER_HELP
+	var reserve:=roundi(g.reserve_meter.value)
+	meter_caption(g.reserve_title,"Взрывной запас · %d%%"%reserve,"Взрыв: зап. %d%%"%reserve,"Взрыв %d%%"%reserve,POWER_HELP)
 	g.reserve_meter.tooltip_text=POWER_HELP
 	var details:=PackedStringArray()
 	if g.last_ascent_time>0.: details.append("Подъём: %.2f с" % g.last_ascent_time)

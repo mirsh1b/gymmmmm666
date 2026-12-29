@@ -48,7 +48,15 @@ func run()->void:
 					ck(l.get_visible_line_count()>=l.get_line_count(),"all lines visible: %s %s %.0f"%[l.name,win,zoom])
 					var rr:Rect2=l.get_global_rect()
 					ck(g.hud_root.get_global_rect().grow(1.0).encloses(rr),"metric within HUD: %s %s"%[l.name,win])
-			ck(is_equal_approx(g.fatigue_meter.value,33.),"spent grip remains exactly 33")
+			# The old release exposed grip fatigue in place of muscle fatigue.
+			# New HUD must retain both actual controller values independently.
+			if "grip_fatigue_meter" in g:
+				var hand_meter:ProgressBar=g.get("grip_fatigue_meter")
+				var hand_caption:Label=g.get("grip_fatigue_title")
+				ck(is_instance_valid(hand_meter) and is_instance_valid(hand_caption) and hand_meter.is_visible_in_tree() and hand_caption.is_visible_in_tree(),"independent actual grip cell is visible")
+				ck(is_equal_approx(g.fatigue_meter.value,float(g.fatigue.max())) and is_equal_approx(hand_meter.value,33.),"muscle and exact 33 grip fatigue remain independent")
+				ck(hand_caption.get_visible_line_count()>=hand_caption.get_line_count() and g.hud_root.get_global_rect().grow(1.0).encloses(hand_caption.get_global_rect()),"every line of new grip caption visible in actual HUD")
+			else:ck(is_equal_approx(g.fatigue_meter.value,33.),"old release spent grip remains exactly 33")
 			if not base:
 				ck(g.motion_label.text.contains("на грани") and g.motion_label.text.contains("11%"),"11.9% is not presented as a safe twelve")
 				ck(g.motion_label.get_global_rect().end.y<=g.fatigue_strip.get_global_rect().position.y+1,"situation precedes fatigue and power")

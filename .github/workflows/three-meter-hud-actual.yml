@@ -1,0 +1,217 @@
+name: Three independent training meters actual A-B
+on:
+  push:
+    branches: ['qa/three-meter-hud-aa50-1229']
+permissions:
+  contents: read
+jobs:
+  actual-hud-layout:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Actual Game FullHD and smaller compatibility input/layout A-B
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          if($env:GITHUB_REF -ne 'refs/heads/qa/three-meter-hud-aa50-1229' -or (git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne 'aa50bde72801f8aca01928268c40ad3bceb32503'){throw 'Not exact isolated actual HUD QA'}
+          $prod=@('game/core/session_state.gd','game/core/hud_build.gd','game/ui/training_readout.gd','game/ui/field_density.gd')
+          $expected=@($prod + @('game/tools/training_hud_accept.gd','game/tools/three_meter_hud_actual_test.gd','.github/workflows/three-meter-hud-actual.yml') | Sort-Object)
+          $paths=@(git diff-tree --no-commit-id --name-only -r HEAD | Sort-Object)
+          if(@(Compare-Object $expected $paths).Count -ne 0){throw 'Unexpected exact QA path scope'}
+          $status=@(git diff-tree --no-commit-id --name-status -r HEAD)
+          if($status.Count -ne 7 -or @($status | Where-Object {$_ -match '^M\s'}).Count -ne 5 -or @($status | Where-Object {$_ -match '^A\s'}).Count -ne 2){throw 'Expected four HUD sources, compatible old test, actual new test, one isolated workflow'}
+          $expectBlobs=@{
+            'game/core/session_state.gd'='7a3c1a3900eb8d66fbcecda6abee46a643322ca7'
+            'game/core/hud_build.gd'='48b3d5834409a0834a1346233769e31e89e58fa2'
+            'game/ui/training_readout.gd'='5dc8f02f642a57653fed6ed2017cd8b9a6d35ff9'
+            'game/ui/field_density.gd'='86a4d1e29d8beb4369c13813e587242b9f74e415'
+            'game/tools/training_hud_accept.gd'='895815722549e3fff4dbd017bfa69be7a9f590ae'
+            'game/tools/three_meter_hud_actual_test.gd'='363bf8e32ea596117094105c0902154c9dc6ef31'
+          }
+          foreach($p in $expectBlobs.Keys){if((git hash-object $p) -ne $expectBlobs[$p]){throw "Exact candidate source mismatch $p"}}
+          $qa="$env:RUNNER_TEMP/three-meter-hud-actual";$out="$qa/out"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $source=@($expected + @('game/core/exercise.gd','game/core/movement.gd','game/core/training_progress.gd','game/core/session_save.gd','game/core/hud_status.gd','game/game.gd','game/startup.gd','game/save_slots.gd','game/project.godot','game/plate_load.gd','game/station_layout.gd'))
+          $hashes=@{}
+          foreach($p in $source){$hashes[$p]=@{sha256=(Get-FileHash $p -Algorithm SHA256).Hash;git_blob=(git hash-object $p)}}
+          $hashes | ConvertTo-Json -Depth 3 | Set-Content -Encoding utf8 "$out/source-hashes.json"
+          git rev-parse HEAD HEAD^ 'HEAD^{tree}' | Set-Content -Encoding ascii "$out/source.txt"
+          git diff-tree --no-commit-id --name-status -r HEAD | Set-Content -Encoding ascii "$out/changed-paths.txt"
+          $archive="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $archive
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official pinned engine mismatch'}
+          Expand-Archive $archive $bin
+          $exe=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'Missing Windows console executable'}
+          $version=(& $exe --version | Out-String).Trim()
+          if($LASTEXITCODE -ne 0 -or !$version.StartsWith('4.7.2.stable.official')){throw "Unexpected engine $version"}
+          Set-Content -Path "$out/engine.txt" -Value $version -Encoding ascii
+          $game=(Resolve-Path game).Path
+          function Isolate([string]$variant){
+            $env:APPDATA="$qa/dvor-three-meter-qa-$variant";$env:LOCALAPPDATA="$qa/dvor-three-meter-qa-$variant-local";$env:TEMP="$qa/dvor-three-meter-qa-$variant-temp";$env:TMP=$env:TEMP
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          }
+          function RunGodot([string]$name,[string]$variant,[string[]]$params,[int]$timeoutMs){
+            Isolate $variant
+            # Bound and preserve the exact owned engine process even if a
+            # runtime script error aborts its coroutine before SceneTree.quit.
+            $psi=[Diagnostics.ProcessStartInfo]::new()
+            $psi.FileName=$exe;$psi.UseShellExecute=$false;$psi.CreateNoWindow=$true
+            $psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
+            $psi.StandardOutputEncoding=[Text.UTF8Encoding]::new($false);$psi.StandardErrorEncoding=[Text.UTF8Encoding]::new($false)
+            [void]$psi.ArgumentList.Add("--audio-driver");[void]$psi.ArgumentList.Add("Dummy")
+            foreach($p in $params){[void]$psi.ArgumentList.Add($p)}
+            $child=[Diagnostics.Process]::Start($psi)
+            if(!$child){throw 'Actual engine failed to start'}
+            $stdout=$child.StandardOutput.ReadToEndAsync();$stderr=$child.StandardError.ReadToEndAsync()
+            $timedOut=!$child.WaitForExit($timeoutMs)
+            if($timedOut){try{if(!$child.HasExited){$child.Kill($true)}}catch{if(!$child.HasExited){throw}};$child.WaitForExit()}
+            [IO.File]::WriteAllText("$out/$name.stdout.log",$stdout.Result,[Text.UTF8Encoding]::new($false))
+            [IO.File]::WriteAllText("$out/$name.stderr.log",$stderr.Result,[Text.UTF8Encoding]::new($false))
+            $rc=$child.ExitCode;$child.Dispose()
+            Get-Content "$out/$name.stdout.log" -Tail 40;Get-Content "$out/$name.stderr.log" -Tail 40
+            if($timedOut -or $rc -ne 0 -or (Select-String -Path "$out/$name.stdout.log","$out/$name.stderr.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:|^FAIL ')){throw "$name real test failed, timeout=$timedOut exit=$rc"}
+          }
+          RunGodot 'import' 'import' @('--headless','--editor','--path',$game,'--import','--quit') 240000
+          New-Item -ItemType Directory -Force "$out/generated-uids" | Out-Null
+          if(!(Test-Path game/tools/three_meter_hud_actual_test.gd.uid)){throw 'Missing actual generated Godot UID'}
+          Copy-Item game/tools/three_meter_hud_actual_test.gd.uid "$out/generated-uids/three_meter_hud_actual_test.gd.uid"
+          # Discardable checkout; exactly the four presentation scripts change
+          # between A and B. Actual input, controller, assets and proof are same.
+          foreach($variant in @('before','after')){
+            try{
+              $sourceCommit=if($variant -eq 'before'){'HEAD^'}else{'HEAD'}
+              & git restore "--source=$sourceCommit" --worktree -- @prod
+              if($LASTEXITCODE -ne 0){throw 'Cannot materialize exact presentation side'}
+              foreach($p in $prod){if((git hash-object $p) -ne (git rev-parse "${sourceCommit}:$p")){throw "Wrong side bytes $p"}}
+              RunGodot $variant $variant @('--headless','--path',$game,'--script','res://tools/three_meter_hud_actual_test.gd','--',"--$variant","--out=$out") 180000
+              if(!(Test-Path "$out/$variant-report.json") -or !(Test-Path "$out/$variant-authority.json")){throw "Actual side report missing $variant"}
+              $j=Get-Content "$out/$variant-report.json" -Raw | ConvertFrom-Json
+              if($j.failures -ne 0 -or $j.native -or $j.reports.Count -ne 45 -or $j.authority.Count -ne 5 -or $j.captures.Count -ne 0){throw "Incomplete actual headless layout/input matrix $variant"}
+              $real=@($j.reports | Where-Object {!$_.synthetic})
+              $synthetic=@($j.reports | Where-Object {$_.synthetic})
+              if($real.Count -ne 21 -or $synthetic.Count -ne 24){throw 'Actual/synthetic distinction missing'}
+              foreach($row in $real){
+                $expectedCells=if($variant -eq 'after' -and $row.grip){3}else{2}
+                if($row.meter_cells.Count -ne $expectedCells){throw "Actual meters mismatch $variant $($row.stage)"}
+              }
+              $full=@($real | Where-Object {$_.client[0] -eq 1920 -and $_.client[1] -eq 1080 -and $_.pref -eq 1.0})
+              if($full.Count -ne 7){throw 'Actual FullHD 100% primary missing'}
+              Write-Host "THREE_METER_LAYOUT $variant actual=$($real.Count) synthetic=$($synthetic.Count) primary_FullHD=$($full.Count) checks=$($j.checks)"
+            } finally {
+              & git restore --source=HEAD --worktree -- @prod
+            }
+          }
+          $before=(Get-FileHash "$out/before-authority.json" -Algorithm SHA256).Hash
+          $after=(Get-FileHash "$out/after-authority.json" -Algorithm SHA256).Hash
+          if($before -ne $after){throw "Actual controller/player save differs: $before vs $after"}
+          $a=Get-Content "$out/before-report.json" -Raw | ConvertFrom-Json
+          $b=Get-Content "$out/after-report.json" -Raw | ConvertFrom-Json
+          for($i=0;$i -lt $a.reports.Count;$i++){
+            $l=$a.reports[$i];$r=$b.reports[$i]
+            if($l.stage -ne $r.stage -or $l.client[0] -ne $r.client[0] -or $l.client[1] -ne $r.client[1] -or $l.pref -ne $r.pref -or $l.meter_cells[0].font -ne $r.meter_cells[0].font -or $l.meter_cells[-1].font -ne $r.meter_cells[-1].font){throw 'Actual A/B shared captions resized or matrix mismatch'}
+          }
+          RunGodot 'legacy-compatibility' 'legacy' @('--headless','--path',$game,'--script','res://tools/training_hud_accept.gd','--','--after') 120000
+          if(!(Select-String "$out/legacy-compatibility.stdout.log" -Quiet -Pattern 'TRAINING HUD AFTER: [1-9][0-9]* checks, 0 failures')){throw 'Inherited grip margin/plate control regression missing'}
+          # The generic audit auto-discovers *_test.gd without variant args.
+          # Run the actual focused shard under its own generated DvorAudit
+          # project and private profile, not a mocked/manual runner contract.
+          Isolate "generic-audit"
+          $index=(& python -c "import sys; sys.path.insert(0,'game/tools'); import project_audit as p; a=sorted(x.relative_to(p.ROOT).as_posix() for x in (p.ROOT/'tools').glob('*_test.gd') if x.relative_to(p.ROOT).as_posix() not in p.RETIRED_SPORT_SCOPE); print(a.index('tools/three_meter_hud_actual_test.gd'))" | Out-String).Trim()
+          if($LASTEXITCODE -ne 0 -or $index -notmatch '^[0-9]+$'){throw 'Actual generic audit discovery failed'}
+          & python game/tools/project_audit.py --godot $exe --logs "$out/generic-audit" --shards 1024 --shard ([int]$index) --timeout 180 *> "$out/generic-audit-run.log"
+          $auditRc=$LASTEXITCODE;Get-Content "$out/generic-audit-run.log" -Tail 30
+          if($auditRc -ne 0){throw 'Actual generic audit shard failed'}
+          $generic=Get-Content "$out/generic-audit/summary.json" -Raw | ConvertFrom-Json
+          if(!$generic.results.three_meter_hud_actual_test -or $generic.failed.Count -ne 0){throw 'Actual no-args test was not discovered and passed'}
+          foreach($p in $source){if((Get-FileHash $p -Algorithm SHA256).Hash -ne $hashes[$p].sha256 -or (git hash-object $p) -ne $hashes[$p].git_blob){throw "Source changed during A/B $p"}}
+          Write-Host "THREE_METER_AB exact_controller_and_player_save=true sha256=$after same_physical_shared_fonts=true actual_layout=true"
+          Write-Host 'Real Windows headless layout and genuine input. The separate native job verifies the exact measured 1920x1080 actual Windows client raster.'
+      - name: Preserve actual layout and controller before/after evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: three-meter-hud-actual-AB
+          path: ${{ runner.temp }}/three-meter-hud-actual/out/
+          retention-days: 7
+
+  native-originals:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Actual Windows Forward+ client raster and input, private Dummy audio
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          if($env:GITHUB_REF -ne 'refs/heads/qa/three-meter-hud-aa50-1229' -or (git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne 'aa50bde72801f8aca01928268c40ad3bceb32503'){throw 'Not exact isolated native HUD QA'}
+          $prod=@('game/core/session_state.gd','game/core/hud_build.gd','game/ui/training_readout.gd','game/ui/field_density.gd')
+          $expected=@($prod + @('game/tools/training_hud_accept.gd','game/tools/three_meter_hud_actual_test.gd','.github/workflows/three-meter-hud-actual.yml') | Sort-Object)
+          $paths=@(git diff-tree --no-commit-id --name-only -r HEAD | Sort-Object)
+          if(@(Compare-Object $expected $paths).Count -ne 0){throw 'Wrong exact candidate scope'}
+          $qa="$env:RUNNER_TEMP/three-meter-hud-native-$env:SIDE";$out="$qa/out"
+          $env:APPDATA="$qa/dvor-three-meter-qa-native-$env:SIDE";$env:LOCALAPPDATA="$qa/local";$env:TEMP="$qa/temp";$env:TMP=$env:TEMP
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          $sourceCommit=if($env:SIDE -eq 'before'){'HEAD^'}else{'HEAD'}
+          git restore "--source=$sourceCommit" --worktree -- @prod
+          if($LASTEXITCODE -ne 0){throw 'Cannot materialize exact presentation side'}
+          $hashes=@{}
+          foreach($p in $prod){$hashes[$p]=git hash-object $p;if($hashes[$p] -ne (git rev-parse "${sourceCommit}:$p")){throw "Wrong side bytes: $p"}}
+          $hashes | ConvertTo-Json | Set-Content "$out/source-hashes.json" -Encoding utf8
+          git rev-parse HEAD HEAD^ 'HEAD^{tree}' | Set-Content "$out/source.txt" -Encoding ascii
+          $archive="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $archive
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official pinned engine mismatch'}
+          Expand-Archive $archive $bin
+          $exe=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'Missing Windows console executable'}
+          $version=(& $exe --version | Out-String).Trim()
+          if($LASTEXITCODE -ne 0 -or !$version.StartsWith('4.7.2.stable.official')){throw "Unexpected engine $version"}
+          Set-Content -Path "$out/engine.txt" -Value $version -Encoding ascii
+          $game=(Resolve-Path game).Path
+          & $exe --headless --audio-driver Dummy --editor --path $game --import --quit *> "$out/import.log"
+          if($LASTEXITCODE -ne 0 -or (Select-String "$out/import.log" -Quiet -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exe --path $game --resolution 1280x720 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script res://tools/three_meter_hud_actual_test.gd -- "--$env:SIDE" --native "--out=$out" *> "$out/native.log"
+          $rc=$LASTEXITCODE;Get-Content "$out/native.log" -Tail 30
+          if($rc -ne 0 -or (Select-String "$out/native.log" -Quiet -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:|^FAIL ')){throw "Actual native proof failure rc=$rc"}
+          $r=Get-Content "$out/$env:SIDE-report.json" -Raw | ConvertFrom-Json
+          if($r.failures -ne 0 -or !$r.native -or $r.reports.Count -ne 21 -or $r.authority.Count -ne 5 -or $r.captures.Count -ne 4){throw 'Incomplete actual native matrix'}
+          $real=@($r.reports | Where-Object {!$_.synthetic});$synthetic=@($r.reports | Where-Object {$_.synthetic})
+          if($real.Count -ne 7 -or $synthetic.Count -ne 14 -or @($real | Where-Object {$_.pref -ne 1.0}).Count -ne 0){throw 'Actual native stages or 100% preference mismatch'}
+          $size="$($r.native_size[0])x$($r.native_size[1])"
+          if($size -ne '1920x1080'){throw 'Primary native client must be exactly FullHD'}
+          foreach($im in $r.captures){
+            if("$($im.width)x$($im.height)" -ne $size -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or !$im.adapter -or (Get-FileHash "$out/$($im.file)" -Algorithm SHA256).Hash -ne $im.sha256){throw 'Not an unchanged genuine Windows client raster'}
+            Write-Host "NATIVE_ORIGINAL $($im.stage) $size $($im.adapter) $($im.sha256) $($im.source)"
+          }
+          if(@($r.captures.sha256 | Sort-Object -Unique).Count -ne 4){throw 'Unexpected repeated raster'}
+          foreach($p in $prod){if((git hash-object $p) -ne $hashes[$p]){throw "Native source changed $p"}}
+          Write-Host "NATIVE_ACTUAL $env:SIDE $size 100% checked=$($r.checks) adapter=$($r.captures[0].adapter); FullHD raster=$($size -eq '1920x1080')"
+      - name: Preserve exact native original PNGs and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: three-meter-hud-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/three-meter-hud-native-${{ matrix.side }}/out/
+          retention-days: 7

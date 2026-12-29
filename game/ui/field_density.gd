@@ -36,9 +36,10 @@ static func apply(g:S)->void:
 	fit_walking_text(g,px)
 	preload("res://ui/editorial/field_hud.gd").fit(g,px,float(S.PCSettings.HUD_TEXT[g.hud_text_index]))
 	var physical:=maxf(1.0,.84/px)*float(S.PCSettings.HUD_TEXT[g.hud_text_index])
-	for cue in [g.motion_label,g.hint,g.reserve_title,g.fatigue_title]:
+	for cue in [g.motion_label,g.hint,g.reserve_title,g.fatigue_title,g.grip_fatigue_title]:
 		if is_instance_valid(cue) and not is_equal_approx(cue.get_theme_font_size("font_size"),roundf(16.0*physical)):
 			S.UI.scale_text(cue,physical)
+	fit_meters(g)
 	var walking_hint:=g.message.begins_with("WASD / левый стик")
 	g.status.visible=not ((g.mounted or g.bag_open) and walking_hint) and not g.message.is_empty()
 	if walking_hint and not g.mounted:
@@ -114,3 +115,78 @@ static func fit_walking_text(g:S,px:float)->void:
 	elif not separate and caption.get_parent()==outer:
 		caption.reparent(row,false)
 		row.move_child(caption,1)
+
+# Grid columns only when each individual visible cell can fit at its actual
+# font. Never use a sum-of-widths test or lower the physical text floor.
+static func fit_meters(g:S)->void:
+	if not is_instance_valid(g.fatigue_strip) or not is_instance_valid(g.bottom_panel):return
+	var dock:=g.bottom_panel.get_parent() as Control
+	var content:=g.fatigue_strip.get_parent() as Control
+	if dock==null or content==null:return
+	var authored:=float(g.fatigue_strip.get_meta("meter_dock_width",936.0))
+	if not g.mounted:
+		set_meter_dock(dock,authored)
+		return
+	var labels:Array=[g.fatigue_title,g.grip_fatigue_title,g.reserve_title]
+	var bars:Array=[g.fatigue_meter,g.grip_fatigue_meter,g.reserve_meter]
+	var visible_items:Array=[]
+	for i in labels.size():
+		if is_instance_valid(labels[i]) and is_instance_valid(bars[i]) and labels[i].get_parent().visible:
+			visible_items.append([labels[i],bars[i]])
+	if visible_items.is_empty():return
+	# Keep authored placement at desktop sizes and restore it outside training.
+	# A narrow three-cell strip may use a few pixels of the existing clear
+	# central horizontal space to avoid an extra vertical row hiding controls.
+	var style:=g.bottom_panel.get_theme_stylebox("panel")
+	var padding:=style.get_minimum_size().x
+	var sep:=float(g.fatigue_strip.get_theme_constant("h_separation"))
+	var desired:=authored
+	if visible_items.size()==3 and g.get_viewport().get_window().size.x<1000:
+		var width_needed:=0.0
+		for item in visible_items:
+			var l:Label=item[0]
+			# Reserve a stable three-digit width, no jumping at 9→10/99→100.
+			var narrow:=str(l.get_meta("meter_narrow",l.text)).split(" ")[0]+" 100%"
+			width_needed=maxf(width_needed,meter_need(l,item[1],narrow))
+		var root_width:=g.hud_root.get_global_rect().size.x
+		var clear_width:=maxf(authored,root_width-2.0*(408.0+12.0))
+		desired=clampf(ceilf(3.0*width_needed+2.0*sep+padding),authored,minf(clear_width,authored*1.18))
+	set_meter_dock(dock,desired)
+	var available:=desired-padding
+	if available<=0.:return
+	var chosen:=1
+	var mode:="meter_narrow"
+	var found:=false
+	for count in range(mini(3,visible_items.size()),0,-1):
+		var per_cell:=(available-float(count-1)*sep)/float(count)
+		for caption_mode in ["meter_full","meter_short","meter_narrow"]:
+			var fits:=true
+			for item in visible_items:
+				var label:Label=item[0]
+				var value:=str(label.get_meta(caption_mode,label.text))
+				if meter_need(label,item[1],value)>per_cell:fits=false;break
+			if fits:
+				chosen=count;mode=caption_mode;found=true;break
+		if found:break
+	# If even a full-width compact cell does not fit, allow the actual
+	# unchanged-font label to wrap rather than clip/hide or expand the dock.
+	if g.fatigue_strip.columns!=chosen:g.fatigue_strip.columns=chosen
+	for item in visible_items:
+		var label:Label=item[0]
+		label.set_meta("meter_caption_mode",mode)
+		var wrap_mode:=TextServer.AUTOWRAP_OFF if found else TextServer.AUTOWRAP_WORD_SMART
+		if label.autowrap_mode!=wrap_mode:label.autowrap_mode=wrap_mode
+		var text_value:=str(label.get_meta(mode,label.text))
+		if label.text!=text_value:label.text=text_value
+
+
+static func set_meter_dock(dock:Control,width:float)->void:
+	var half:=width*.5
+	if not is_equal_approx(dock.offset_left,-half) or not is_equal_approx(dock.offset_right,half):
+		dock.offset_left=-half
+		dock.offset_right=half
+
+static func meter_need(label:Label,bar:ProgressBar,value:String)->float:
+	var font:=label.get_theme_font("font")
+	var fontsize:=label.get_theme_font_size("font_size")
+	return maxf(maxf(font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,fontsize).x+2.0,label.custom_minimum_size.x),bar.get_combined_minimum_size().x)

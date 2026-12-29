@@ -410,7 +410,9 @@ var movement_name: Label
 var record_name: Label
 var output_state: Label
 var fatigue_meter: ProgressBar
-var fatigue_strip: HBoxContainer
+var fatigue_strip: GridContainer
+var grip_fatigue_meter: ProgressBar
+var grip_fatigue_title: Label
 var fatigue_title: Label
 var reserve_title: Label
 var reserve_meter: ProgressBar

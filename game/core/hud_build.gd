@@ -270,6 +270,7 @@ static func build_hud(g: State) -> void:
 	readiness.add_child(g.readiness_timing_bar)
 	g.readiness_panel.hide()
 	var bottom_dock := g.hud_dock(root, Vector4(0.5,1,0.5,1), Vector4(-468,-415,468,-20), true)
+	var meter_dock_width:=bottom_dock.offset_right-bottom_dock.offset_left
 	var bottom := g.panel(bottom_dock, Vector4.ZERO, Vector4.ZERO)
 	g.bottom_panel = bottom.get_parent() as Control
 	bottom.add_theme_constant_override("separation",3)
@@ -285,8 +286,12 @@ static func build_hud(g: State) -> void:
 	g.motion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	g.motion_label.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	g.motion_label.clip_text=false
-	g.fatigue_strip=HBoxContainer.new()
-	g.fatigue_strip.add_theme_constant_override("separation",19)
+	g.fatigue_strip=GridContainer.new()
+	g.fatigue_strip.columns=3
+	g.fatigue_strip.set_meta("meter_dock_width",meter_dock_width)
+	g.fatigue_strip.add_theme_constant_override("h_separation",12)
+	g.fatigue_strip.add_theme_constant_override("v_separation",4)
+	g.fatigue_strip.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	bottom.add_child(g.fatigue_strip)
 	var spent:=VBoxContainer.new()
 	spent.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -294,6 +299,14 @@ static func build_hud(g: State) -> void:
 	g.fatigue_title=g.label(spent,"",16)
 	g.fatigue_title.add_theme_color_override("font_color",Color("#ffb371"))
 	g.fatigue_meter=g.status_meter(spent,true)
+	g.fatigue_meter.accessibility_name="Усталость мышц"
+	var grip:=VBoxContainer.new()
+	grip.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	g.fatigue_strip.add_child(grip)
+	g.grip_fatigue_title=g.label(grip,"",16)
+	g.grip_fatigue_title.add_theme_color_override("font_color",Color("#ffb371"))
+	g.grip_fatigue_meter=g.status_meter(grip,true)
+	g.grip_fatigue_meter.accessibility_name="Усталость кистей"
 	var power:=VBoxContainer.new()
 	power.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	g.fatigue_strip.add_child(power)
@@ -301,6 +314,13 @@ static func build_hud(g: State) -> void:
 	g.reserve_title.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	g.reserve_title.add_theme_color_override("font_color",State.ClubUI.WATER)
 	g.reserve_meter=g.status_meter(power,false)
+	g.reserve_meter.accessibility_name="Взрывной запас"
+	for caption:Label in [g.fatigue_title,g.grip_fatigue_title,g.reserve_title]:
+		caption.autowrap_mode=TextServer.AUTOWRAP_OFF
+		caption.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		caption.clip_text=false
+		caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	grip.hide()
 
 	g.hint = g.label(bottom, "", 16)
 	g.hint.add_theme_color_override("font_color", Editorial.MUTED)
