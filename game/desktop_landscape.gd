@@ -2,6 +2,7 @@ extends Node3D
 # Decorative native-only grass, chunked for frustum culling. Never adds
 # collision or changes NPC/navigation decisions. Separate RNG from the map.
 const GrassShader=preload("res://desktop_grass.gdshader")
+const SurfaceMask=preload("res://environment/grass_surface_index.gd")
 const CHUNK=6.0
 const MAX_DISTANCE=32.0
 var chunks: Array[MultiMeshInstance3D]=[]
@@ -10,6 +11,7 @@ var built: bool=false
 var active_quality: int=-1
 var active_weather: int=-1
 var last_focus:=Vector3(999,999,999)
+var sample_queries:=0
 
 func build(park: Node3D) -> void:
 	if built:
@@ -19,41 +21,7 @@ func build(park: Node3D) -> void:
 	grass_material.shader=GrassShader
 	var mesh:=make_tuft()
 	mesh.surface_set_material(0,grass_material)
-	var rng:=RandomNumberGenerator.new()
-	rng.seed=820174
-	# The treed sides and entrance lawns of the new campus. Surface/collision
-	# testing keeps paths, the rubber court and all roofed floors clear.
-	var beds: Array[Rect2]=[
-		Rect2(-33,-23,10,57),Rect2(23,-23,10,57),
-		Rect2(-22,13,15,12),Rect2(7,13,15,12),
-		Rect2(-29,27,22,7),Rect2(7,27,22,7)
-	]
-	var groups: Dictionary={}
-	for bed in beds:
-		for i in range(ceili(bed.get_area()*43.0)):
-			var x: float=rng.randf_range(bed.position.x,bed.end.x)
-			var z: float=rng.randf_range(bed.position.y,bed.end.y)
-			var pos:=Vector3(x,0.008,z)
-			if park.surface_at(pos)!="grass" or park.blocked(pos):
-				continue
-			# Avoid a rim of grass crossing the visible edge of a path.
-			var clear: bool=true
-			for d in [Vector3(0.14,0,0),Vector3(-0.14,0,0),Vector3(0,0,0.14),Vector3(0,0,-0.14)]:
-				if park.surface_at(pos+d)!="grass":
-					clear=false
-					break
-			if not clear:
-				continue
-			var key:=Vector2i(floori(x/CHUNK),floori(z/CHUNK))
-			if not groups.has(key):
-				groups[key]=[]
-			var height: float=rng.randf_range(0.055,0.16)
-			var width: float=rng.randf_range(0.70,1.30)
-			var base:=Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(width,height/0.12,width))
-			var tint:=Color("#7e9951").lerp(Color("#405c31"),rng.randf())
-			if rng.randf()<0.12:
-				tint=tint.lerp(Color("#b4a36a"),0.54)
-			groups[key].append([Transform3D(base,pos),tint])
+	var groups:=sample_groups(park,make_surface_mask(park))
 	for key in groups:
 		var entries: Array=groups[key]
 		var mm:=MultiMesh.new()
@@ -78,6 +46,55 @@ func build(park: Node3D) -> void:
 		add_child(node)
 		chunks.append(node)
 		node.hide()
+
+func make_surface_mask(park:Node3D)->SurfaceMask:
+	return SurfaceMask.new(park)
+
+# The exact original RNG draw order, cells and tuft parameters are unchanged.
+# Return only temporary pre-upload groups; the production build immediately
+# creates the real MultiMeshes. A null mask uses the original linear oracle.
+func sample_groups(park:Node3D,mask:SurfaceMask)->Dictionary:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=820174
+	# The treed sides and entrance lawns of the new campus. Surface/collision
+	# testing keeps paths, the rubber court and all roofed floors clear.
+	var beds: Array[Rect2]=[
+		Rect2(-33,-23,10,57),Rect2(23,-23,10,57),
+		Rect2(-22,13,15,12),Rect2(7,13,15,12),
+		Rect2(-29,27,22,7),Rect2(7,27,22,7)
+	]
+	var groups: Dictionary={}
+	var queries:=0
+	for bed in beds:
+		for i in range(ceili(bed.get_area()*43.0)):
+			var x: float=rng.randf_range(bed.position.x,bed.end.x)
+			var z: float=rng.randf_range(bed.position.y,bed.end.y)
+			var pos:=Vector3(x,0.008,z)
+			queries+=1
+			var grass:bool=mask.is_grass(pos) if mask!=null else park.surface_at(pos)=="grass"
+			if not grass or park.blocked(pos):
+				continue
+			# Avoid a rim of grass crossing the visible edge of a path.
+			var clear: bool=true
+			for d in [Vector3(0.14,0,0),Vector3(-0.14,0,0),Vector3(0,0,0.14),Vector3(0,0,-0.14)]:
+				queries+=1
+				if not (mask.is_grass(pos+d) if mask!=null else park.surface_at(pos+d)=="grass"):
+					clear=false
+					break
+			if not clear:
+				continue
+			var key:=Vector2i(floori(x/CHUNK),floori(z/CHUNK))
+			if not groups.has(key):
+				groups[key]=[]
+			var height: float=rng.randf_range(0.055,0.16)
+			var width: float=rng.randf_range(0.70,1.30)
+			var base:=Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(width,height/0.12,width))
+			var tint:=Color("#7e9951").lerp(Color("#405c31"),rng.randf())
+			if rng.randf()<0.12:
+				tint=tint.lerp(Color("#b4a36a"),0.54)
+			groups[key].append([Transform3D(base,pos),tint])
+	sample_queries=queries
+	return groups
 
 func make_tuft() -> ArrayMesh:
 	# Five tapering, curved blades, actual triangles instead of billboards.
