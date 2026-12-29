@@ -64,13 +64,39 @@ func run()->void:
 		insist(matching==1,"Exactly one original enclosing camera-solid of the right size at "+str(at))
 	insist(probe.batches.get("apartment_core:2",[]).size()==9,"No extra or missing structural cores before spatial batching")
 	probe.free()
-	var nuts:=0
-	for group in y.find_children("*","MultiMeshInstance3D",false,false):
-		var mm:MultiMesh=group.multimesh
-		if mm.mesh is CylinderMesh and is_equal_approx(mm.mesh.height,.022):
-			insist(mm.instance_count==8 and is_equal_approx(mm.mesh.top_radius,.018),"Eight original-sized anchor bolts per pullup")
-			nuts+=mm.instance_count
-	insist(nuts==40,"Every pull-up bolt retained")
+	# Validate the actual six vertices at the full-radius plane of each
+	# machined head; preserve all 40 original pullup centers/radii and prove
+	# the additional 80 dip feet bolts, instead of expecting dummy cylinders.
+	var nuts:=0;var dip_nuts:=0
+	var groups:={}
+	for node in y.find_children("*","MeshInstance3D",false,false):
+		if not str(node.name).begins_with("OutdoorAnchorHex"):continue
+		var m:Array=node.mesh.surface_get_arrays(0);var vs:PackedVector3Array=m[Mesh.ARRAY_VERTEX]
+		var dips:bool=node.get_meta("facility_dip_mount")
+		var at:=Layout.nearest(node.position,5 if dips else 0)
+		insist(at>=0 and Layout.center(at).is_equal_approx(node.position) and not groups.has(at),"One physical fastener group on the authored station")
+		groups[at]=true
+		var offset:=.081 if dips else .105
+		var radius:=.0125 if dips else .018
+		var y_plane:=.078 if dips else .097
+		for x:float in ([-.35,.35] if dips else [-1.22,1.22]):
+			for z:float in ([-.8,.9] if dips else [0.]):
+				for dx:float in [-offset,offset]:
+					for dz:float in [-offset,offset]:
+						var centers:=Vector3(x+dx,y_plane,z+dz)
+						var hex_ok:=true
+						for j in 6:
+							var angle:=j*TAU/6.-(dx+dz)*3.1
+							var target:=centers+Vector3(cos(angle)*radius,0,sin(angle)*radius)
+							var exists:=false
+							for v in vs:
+								if v.distance_squared_to(target)<1e-10:exists=true;break
+							hex_ok=hex_ok and exists
+						insist(hex_ok,"Actual hex head at the designated post-foot center")
+						if hex_ok:
+							if dips:dip_nuts+=1
+							else:nuts+=1
+	insist(groups.size()==10 and nuts==40 and dip_nuts==80,"All 40 original pull-up bolts and 80 new dip bolts are physical and visible")
 	for where in [District.EVENT_ENTRY,District.GATE]+District.EVENT_WAIT+District.SHOP_DOORS.values()+District.SHOP_POINTS.values():
 		insist(not p.blocked(where) and not Layout.blocked(where),"Existing public point still clear")
 	for i in Layout.CENTERS.size():insist(not p.blocked(Layout.center(i)+Vector3.BACK*1.25),"Equipment approach unchanged")
@@ -84,5 +110,5 @@ func run()->void:
 		for batch in p.render_batches:
 			if str(batch.name).begins_with("Park_campus_glass"):
 				insist(batch.visible and is_equal_approx(float(batch.multimesh.mesh.material.get_shader_parameter("weather")),1.),"Glass reacts to rain at every preset")
-	print("CAMPUS_SCENERY failures=",failures," translucent=",translucent," housing=",landmarks," original_fasteners=",nuts)
+	print("CAMPUS_SCENERY failures=",failures," translucent=",translucent," housing=",landmarks," original_fasteners=",nuts," dip_fasteners=",dip_nuts)
 	y.free();quit(0 if failures==0 else 1)

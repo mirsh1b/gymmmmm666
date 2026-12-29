@@ -37,9 +37,29 @@ void fragment() {
 	vec3 steel=vec3(0.49,0.51,0.52);
 	vec3 base=mix(paint.rgb*(0.90+0.18*patch),steel,worn);
 	base=mix(base,vec3(0.28,0.15,0.07),oxidation);
+	// The horizontal training rails are exposed to hands, not painted rods.
+	// Keep their exact cylindrical geometry and the warm first-station alloy,
+	// but read as brushed metal across the whole usable shaft. Directional
+	// finish is a submillimetre detail filtered before it reaches subpixels.
+	float metalness=mix(.04,.82,worn)*(1.-oxidation);
+	float roughness=mix(.76,.30,worn)+oxidation*.09;
+	if(grip_surface){
+		float footprint=max(length(dFdx(local_point)),length(dFdy(local_point)));
+		float fine=0.5;
+		float fade=detail*(1.-smoothstep(.0008,.008,footprint));
+		if(fade>0.){
+			fine=mix(.5,noise2(vec2(q.x*51.,q.y*2.9)),fade);
+		}
+		float width_polish=1.-smoothstep(.12,.42,abs(along-.30));
+		vec3 alloy=mix(paint.rgb,steel,.23);
+		base=alloy*(.88+.20*patch+.085*(fine-.5));
+		base=mix(base,steel*.68,oxidation*.20);
+		metalness=.88-.06*oxidation;
+		roughness=clamp(.42-.15*width_polish+.06*(fine-.5)+.055*patch,.27,.54);
+	}
 	ALBEDO=base;
-	METALLIC=mix(.04,.82,worn)*(1.-oxidation);
-	ROUGHNESS=mix(.76,.30,worn)+oxidation*.09;
+	METALLIC=metalness;
+	ROUGHNESS=roughness;
 	float wet=wetness<0.?float(weather>.5 && weather<1.5):clamp(wetness,0.,1.);
 	if(under_roof){wet=0.;}
 	ROUGHNESS*=mix(1.,.69,wet);ALBEDO*=mix(1.,.86,wet);
