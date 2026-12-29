@@ -143,6 +143,10 @@ func go():
 				print("FRAME OVERFLOW rect=",frame.get_global_rect()," minimum=",frame.get_combined_minimum_size()," body=",tabs.get_parent().get_combined_minimum_size()," tab=",tabs.get_combined_minimum_size()," PC=",g.pc_panel.get_combined_minimum_size())
 				for row in g.pc_panel.get("rows") if side=="after" else []:print("ROW OVERFLOW ",row.name," min=",row.get_combined_minimum_size()," size=",row.size)
 			ck(g.visual_settings.get_global_rect().grow(2.).encloses(frame.get_global_rect()),"F3 frame in viewport")
+			if side=="after":
+				var actual:=root.get_visible_rect()
+				var px:=root.get_stretch_transform().get_scale().y
+				ck(actual.encloses(frame.get_global_rect()) and (actual.end.x-frame.get_global_rect().end.x)*px>=4.,"actual visible frame right margin "+str((actual.end.x-frame.get_global_rect().end.x)*px))
 			var close:Button=tabs.get_parent().get_child(-1)
 			ck(frame.get_global_rect().grow(2.).encloses(close.get_global_rect()),"close action accessible")
 			ck(close.focus_mode==Control.FOCUS_ALL,"close focus")
