@@ -56,6 +56,7 @@ static func geometry(g:S,px:float)->void:
 	right.offset_right=-margin/px
 	right.offset_left=-(margin+side)/px
 	right.offset_top=margin/px
+	right.offset_bottom=root.size.y-margin/px
 	for dock:Control in [g.hud_top,g.bottom_panel.get_parent()]:
 		dock.offset_left=-center*.5/px
 		dock.offset_right=center*.5/px
@@ -78,6 +79,66 @@ static func box(fill:Color,line:Color,px:float,pad:float,accent:=false)->StyleBo
 	style.set_corner_radius_all(roundi(5./px))
 	if accent:style.border_width_top=maxi(2,roundi(2./px))
 	return style
+
+static func bound_scroll(scroll:ScrollContainer, id:String)->void:
+	scroll.name=id
+	# SHOW_NEVER keeps the logical child minimum from expanding the
+	# dock. Wrapping below means horizontal scrolling is never necessary.
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	scroll.clip_contents=true
+	scroll.follow_focus=true
+
+static func fit_side(g:S,panel:Control,content:Control)->void:
+	if not is_instance_valid(panel) or not is_instance_valid(content) or not panel.visible:return
+	var shell:=panel.get_child(0) as VBoxContainer
+	var scroll:=content.get_parent() as ScrollContainer
+	var fixed:=panel.get_theme_stylebox("panel").get_minimum_size().y
+	var shown:=0
+	for c in shell.get_children():
+		if c is Control and c.visible:
+			shown+=1
+			if c!=scroll:fixed+=c.get_combined_minimum_size().y
+	fixed+=maxi(0,shown-1)*shell.get_theme_constant("separation")
+	var dock:=panel.get_parent() as VBoxContainer
+	var maximum:=g.hud_root.size.y-2.*panel.offset_top
+	if dock!=null:
+		maximum=g.hud_root.size.y-2.*dock.offset_top
+		for other in dock.get_children():
+			if other is Control and other.visible and other!=panel:
+				maximum-=other.get_combined_minimum_size().y+dock.get_theme_constant("separation")
+	var needed:=minf(maxf(fixed+24.,maximum),fixed+content.get_combined_minimum_size().y+2.)
+	if dock!=null:
+		if not is_equal_approx(panel.custom_minimum_size.y,needed):panel.custom_minimum_size.y=needed
+	elif not is_equal_approx(panel.offset_bottom,panel.offset_top+needed):panel.offset_bottom=panel.offset_top+needed
+	if scroll.scroll_horizontal!=0:scroll.scroll_horizontal=0
+
+static func page_scroll(scroll:ScrollContainer,direction:int)->void:
+	var bar:=scroll.get_v_scroll_bar()
+	scroll.scroll_vertical=roundi(clampf(float(scroll.scroll_vertical)+direction*maxf(28.,bar.page*.68),0.,maxf(0.,bar.max_value-bar.page)))
+
+static func scroll_actions(scroll:ScrollContainer,up:Button,down:Button,page:Label)->void:
+	var bar:=scroll.get_v_scroll_bar()
+	var span:=maxf(0.,bar.max_value-bar.page)
+	up.disabled=bar.value<1.
+	down.disabled=bar.value>=span-1.
+	page.text="%d%%"%roundi(100.*bar.value/span) if span>1. else "СПИСОК"
+
+static func settle_side(g:S)->void:
+	for entry in [[g.left_panel,"FieldStationScroll"],[g.readiness_panel,"FieldReadinessScroll"]]:
+		var panel:Control=entry[0]
+		var scroll:=panel.find_child(entry[1],true,false) as ScrollContainer
+		if not is_instance_valid(scroll):continue
+		fit_side(g,panel,scroll.get_child(0) as Control)
+	# Reset to initial top only on a real visibility/station transition.
+	# In an open menu, wheel/buttons/keyboard remain authoritative.
+	var key:="%s/%s/%s/%s"%[g.station_id,g.station,g.mounted,g.active]
+	if g.left_panel.get_meta(&"dvor_station_scroll_key","")!=key:
+		g.left_panel.set_meta(&"dvor_station_scroll_key",key)
+		var left_scroll:=g.left_panel.find_child("FieldStationScroll",true,false) as ScrollContainer
+		if is_instance_valid(left_scroll):left_scroll.set_deferred("scroll_vertical",0)
+		var right_scroll:=g.readiness_panel.find_child("FieldReadinessScroll",true,false) as ScrollContainer
+		if is_instance_valid(right_scroll):right_scroll.set_deferred("scroll_vertical",0)
 
 static func button(b:Button,px:float,pref:float,compact:bool,side:bool)->void:
 	# Pixel-based primary/secondary control targets; no signal or focus change.
@@ -103,6 +164,14 @@ static func button(b:Button,px:float,pref:float,compact:bool,side:bool)->void:
 		b.add_theme_color_override(state,tone)
 	b.add_theme_color_override("font_disabled_color",E.ACID if selected else E.MUTED.darkened(.22))
 	b.custom_minimum_size.y=(27. if compact else 31.)*pref/px
+	if side:
+		b.clip_contents=true
+		b.clip_text=compact
+		if "autowrap_mode" in b:
+			b.set("autowrap_mode",TextServer.AUTOWRAP_WORD_SMART if compact else TextServer.AUTOWRAP_OFF)
+		if compact:
+			b.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		if b is OptionButton:b.fit_to_longest_item=false
 
 static func recurse(node:Node,px:float,pref:float,compact:bool,side:bool)->void:
 	if node is PanelContainer and node.has_meta(&"dvor_field_card"):
@@ -136,7 +205,8 @@ static func fit(g:S,px:float,pref:float)->void:
 	var viewport:=root.size*px
 	var compact:=viewport.x<1100.
 	var key:="%s/%s/%s/%s/%s/%s/%s/%s/%s/%s"%[roundi(viewport.x),roundi(viewport.y),roundi(px*1000),pref,g.exercise,g.mounted,g.active,g.effort_button.theme_type_variation,g.floor_button.theme_type_variation,g.readiness_meter.theme_type_variation]
-	if root.get_meta(STYLE_KEY,"")==key:return
+	if root.get_meta(STYLE_KEY,"")==key:
+		settle_side(g);return
 	root.set_meta(STYLE_KEY,key)
 	for p:Control in [g.left_panel,g.readiness_panel,g.bottom_panel,g.hud_tools,g.contact_panel]:
 		p.add_theme_stylebox_override("panel",box(Color("#15181ef7"),Color("#555d67"),px,5.0,true))
@@ -164,3 +234,5 @@ static func fit(g:S,px:float,pref:float)->void:
 			var panel:=l.get_parent() as PanelContainer
 			panel.add_theme_stylebox_override("panel",box(SURFACE,Color("#4c545d"),px,4.0,l.name=="Energy"))
 			text(l,15.4,px,pref,E.FONT_DISPLAY,E.ACID if l.name=="Energy" else E.PAPER)
+
+	settle_side(g)

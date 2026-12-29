@@ -79,7 +79,7 @@ static func hud_dock(_g: State, root: Control, anchor: Vector4, offsets: Vector4
 static func toggle_readiness_details(g: State) -> void:
 	g.readiness_expanded = not g.readiness_expanded
 	g.readiness_details.visible = g.readiness_expanded and not (g.mounted and g.active)
-	g.readiness_toggle.text = "Свернуть показатели" if g.readiness_expanded else "Подробнее · что прокачать"
+	g.readiness_toggle.text = "Свернуть" if g.readiness_expanded else "Что прокачать"
 
 # A bounded content region: dynamic controls can grow without moving the shell.
 static func hud_scroll(_g: State, parent: VBoxContainer) -> VBoxContainer:
@@ -99,8 +99,7 @@ static func hud_scroll(_g: State, parent: VBoxContainer) -> VBoxContainer:
 static func fit_exercise_list(g: State, content: VBoxContainer) -> void:
 	if not is_instance_valid(g.left_panel) or not is_instance_valid(content) or not g.left_panel.visible:
 		return
-	var padding := g.left_panel.get_theme_stylebox("panel").get_minimum_size().y
-	g.left_panel.offset_bottom = minf(g.hud_root.size.y - 16.0, g.left_panel.offset_top + padding + content.get_combined_minimum_size().y + 2.0)
+	TrainingField.fit_side(g,g.left_panel,content)
 
 # Group related actions while allowing the largest desktop text preset to wrap.
 static func hud_action_row(_g: State, parent: Control) -> HFlowContainer:
@@ -161,16 +160,30 @@ static func build_hud(g: State) -> void:
 	g.set_meta(State.UI.MUTED_META,g.courtyard_audio.muted)
 	var left_shell := g.panel(root, Vector4.ZERO, Vector4(16, 16, 445, 860))
 	g.left_panel = left_shell.get_parent() as Control
+	# A fixed station header remains visible when the real options scroll.
+	left_shell.name="FieldStationShell";g.left_panel.clip_contents=true
+	TrainingField.section(left_shell,"01  /  РАБОЧАЯ СТАНЦИЯ")
+	g.station_heading=g.label(left_shell,"УПРАЖНЕНИЯ",20)
+	FieldArt.heading(g.station_heading,Editorial.ACID)
+	left_shell.add_child(HSeparator.new())
 	var left := g.hud_scroll(left_shell)
+	var station_scroll:=left.get_parent() as ScrollContainer
+	TrainingField.bound_scroll(station_scroll,"FieldStationScroll")
+	var scroll_actions:=HBoxContainer.new();scroll_actions.name="FieldStationScrollActions";left_shell.add_child(scroll_actions)
+	var earlier:=g.hud_action(scroll_actions,"↑",func():TrainingField.page_scroll(station_scroll,-1))
+	earlier.name="FieldScrollUp";earlier.accessibility_name="Прокрутить список снаряда вверх";earlier.tooltip_text=earlier.accessibility_name;earlier.focus_mode=Control.FOCUS_ALL
+	var page:=g.label(scroll_actions,"СПИСОК",13);page.autowrap_mode=TextServer.AUTOWRAP_OFF;page.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;page.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;page.size_flags_horizontal=Control.SIZE_FILL
+	var later:=g.hud_action(scroll_actions,"↓",func():TrainingField.page_scroll(station_scroll,1))
+	later.name="FieldScrollDown";later.accessibility_name="Прокрутить список снаряда вниз";later.tooltip_text=later.accessibility_name;later.focus_mode=Control.FOCUS_ALL
+	var bar:=station_scroll.get_v_scroll_bar()
+	bar.value_changed.connect(func(_value:float):TrainingField.scroll_actions(station_scroll,earlier,later,page))
+	bar.changed.connect(func():TrainingField.scroll_actions(station_scroll,earlier,later,page))
 	var fit_list := g.fit_exercise_list.bind(left)
 	left.minimum_size_changed.connect(fit_list, CONNECT_DEFERRED)
+	left_shell.minimum_size_changed.connect(fit_list, CONNECT_DEFERRED)
 	g.left_panel.visibility_changed.connect(fit_list, CONNECT_DEFERRED)
 	root.resized.connect(fit_list, CONNECT_DEFERRED)
 	left.add_theme_constant_override("separation", 8)
-	TrainingField.section(left,"01  /  РАБОЧАЯ СТАНЦИЯ")
-	g.station_heading=g.label(left,"УПРАЖНЕНИЯ",20)
-	FieldArt.heading(g.station_heading,Editorial.ACID)
-	left.add_child(HSeparator.new())
 	# The station already supplies the context. Short action names stay
 	# legible in the narrow side dock; the full catalogue remains in
 	# the accessible name, scoreboard, records and tooltip.
@@ -183,7 +196,7 @@ static func build_hud(g: State) -> void:
 		g.exercise_buttons.append(exercise_button)
 	g.front_select = OptionButton.new()
 	g.front_select.fit_to_longest_item = false
-	g.front_select.add_item("Передний вис: варианты", -1)
+	g.front_select.add_item("Варианты виса", -1)
 	for id in State.Balance.FRONT_VARIANTS:
 		g.front_select.add_item(State.NAMES[id], id)
 	g.front_select.item_selected.connect(func(index: int):
@@ -192,7 +205,7 @@ static func build_hud(g: State) -> void:
 	left.add_child(g.front_select)
 	g.muscle_up_select = OptionButton.new()
 	g.muscle_up_select.fit_to_longest_item = false
-	g.muscle_up_select.add_item("Выходы: варианты",-1)
+	g.muscle_up_select.add_item("Варианты выхода",-1)
 	for id in State.Balance.MUSCLE_UPS:
 		g.muscle_up_select.add_item(State.NAMES[id],id)
 	g.muscle_up_select.item_selected.connect(func(index: int):
@@ -246,10 +259,19 @@ static func build_hud(g: State) -> void:
 	g.hud_action(left, "Слезть и отдохнуть", g.rest)
 	g.hud_action(left, "Меню [Esc]", g.open_pause_menu)
 	var readiness_dock := g.hud_dock(root, Vector4(1,0,1,0), Vector4(-408,16,-16,540), false)
-	var readiness := g.panel(readiness_dock, Vector4.ZERO, Vector4.ZERO)
-	g.readiness_panel = readiness.get_parent() as Control
-	g.readiness_title = g.label(readiness,"ГОТОВНОСТЬ",20)
+	var readiness_shell := g.panel(readiness_dock, Vector4.ZERO, Vector4.ZERO)
+	g.readiness_panel = readiness_shell.get_parent() as Control
+	g.readiness_panel.clip_contents=true;g.readiness_panel.grow_horizontal=Control.GROW_DIRECTION_BEGIN
+	g.readiness_title = g.label(readiness_shell,"ГОТОВНОСТЬ",20)
 	FieldArt.heading(g.readiness_title,Editorial.ACID)
+	var readiness:=g.hud_scroll(readiness_shell)
+	var readiness_scroll:=readiness.get_parent() as ScrollContainer
+	TrainingField.bound_scroll(readiness_scroll,"FieldReadinessScroll")
+	var fit_readiness:=func():TrainingField.fit_side(g,g.readiness_panel,readiness)
+	readiness.minimum_size_changed.connect(fit_readiness,CONNECT_DEFERRED)
+	readiness_shell.minimum_size_changed.connect(fit_readiness,CONNECT_DEFERRED)
+	g.readiness_panel.visibility_changed.connect(fit_readiness,CONNECT_DEFERRED)
+	root.resized.connect(fit_readiness,CONNECT_DEFERRED)
 	var ready_card:=TrainingField.card(readiness,"readiness")
 	g.readiness_summary = g.label(ready_card,"",17)
 	g.readiness_meter = ProgressBar.new()
@@ -258,7 +280,8 @@ static func build_hud(g: State) -> void:
 	g.readiness_meter.custom_minimum_size.y = 8.0
 	ready_card.add_child(g.readiness_meter)
 	g.readiness_tip = g.label(readiness,"",16)
-	g.readiness_toggle = g.hud_action(readiness, "Подробнее · что прокачать", g.toggle_readiness_details)
+	g.readiness_toggle = g.hud_action(readiness, "Что прокачать", g.toggle_readiness_details)
+	g.readiness_toggle.tooltip_text="Раскрыть подробные показатели и рекомендации"
 	g.readiness_details = VBoxContainer.new()
 	readiness.add_child(g.readiness_details)
 	g.label(g.readiness_details,"Сейчас / ориентир · + сколько качать",15)
