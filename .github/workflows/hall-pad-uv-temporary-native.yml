@@ -1,0 +1,62 @@
+# PROPOSAL ONLY: candidate-only native verification. Not installed or dispatched.
+name: Hall pad grain Windows original A-B
+on:
+  push:
+    branches: ['qa/hall-pad-uv-native-1229']
+permissions:
+  contents: read
+jobs:
+  native-proof:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    steps:
+      - name: Preserve source bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact candidate and capture matched real game frames
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Get-Location).Path
+          $out="$env:RUNNER_TEMP/pad-originals"
+          $qa="$env:RUNNER_TEMP/dvor-pad-qa"
+          $env:APPDATA="$qa/data";$env:LOCALAPPDATA="$qa/local"
+          $env:TMP="$qa/tmp";$env:TEMP="$qa/tmp"
+          New-Item -ItemType Directory -Force $out,$qa,$env:APPDATA,$env:LOCALAPPDATA,$env:TMP | Out-Null
+          $sha=(git rev-parse HEAD)
+          if($sha -ne $env:GITHUB_SHA){throw 'Candidate checkout mismatch'}
+          # All current main changes are in HEAD^, only four verification paths in HEAD.
+          $changed=@(git diff --name-only HEAD^ HEAD | Sort-Object)
+          $expected=@('.github/workflows/hall-pad-uv-temporary-native.yml','game/environment/hall_pad.gd','game/tools/hall_pad_uv_test.gd','game/tools/hall_pad_uv_test.gd.uid' | Sort-Object)
+          if(Compare-Object $changed $expected){throw 'Unexpected candidate path'}
+          if((git rev-parse HEAD^:game/environment/hall_pad.gd) -ne 'fe83c6d9b385db5a7ba77235a2a1c6f01a03919a'){throw 'Legacy reference source differs'}
+          Set-Content "$out/source.txt" -Value $sha -Encoding ascii
+          git rev-parse HEAD^ | Add-Content "$out/source.txt"
+          $zip="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exec --headless --path "$app/game" --script res://tools/hall_pad_uv_test.gd *> "$out/geometry.log"
+          if($LASTEXITCODE -or (Select-String "$out/geometry.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/geometry.log" -Pattern 'PAD_UV_END .*errors=0')){throw 'Hall support UV regression'}
+          & $exec --path "$app/game" --resolution 1280x720 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script res://tools/hall_pad_uv_test.gd -- "--png=$out" *> "$out/native.log"
+          $rc=$LASTEXITCODE
+          Get-Content "$out/native.log" -Tail 24
+          if($rc -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/native.log" -Pattern 'PAD_NATIVE OS=Windows backend=forward_plus driver=d3d12') -or !(Select-String "$out/native.log" -Pattern 'PAD_UV_END .*errors=0')){throw 'Native proof failed'}
+          if(@(Select-String "$out/native.log" -Pattern '^PAD_FRAME ').Count -ne 6){throw 'Missing frame measurements'}
+          $png=@(Get-ChildItem "$out/*.png")
+          if($png.Count -ne 6){throw 'Missing actual matched camera images'}
+          if(@($png|ForEach-Object {(Get-FileHash $_.FullName).Hash}|Sort-Object -Unique).Count -ne 6){throw 'Duplicate camera image'}
+          $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File -Encoding utf8 "$out/hashes.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hall-pad-uv-windows-original-ab
+          path: ${{ runner.temp }}/pad-originals/
+          retention-days: 7

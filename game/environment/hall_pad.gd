@@ -19,21 +19,60 @@ static func mesh_for(size:Vector3)->ArrayMesh:
 				pts.append(Vector3(xx*(hx-corner)+n.x*r,yy,zz*(hz-corner)+n.z*r))
 				ns.append(n.lerp(Vector3.UP if band[2]>=0. else Vector3.DOWN,absf(float(band[2]))).normalized())
 		rings.append(pts);norms.append(ns)
+	# Metres, not arbitrary 0..1 UVs: hall_finish samples the original leather
+	# every .25 m. A real recessed piping ring separates the two UV charts.
+	# Top chart stays planar on the cap and extends geodesically around its
+	# shoulder; there is no chart cut, stretched triangle or changed normal
+	# at the visible top rim. The isolated lower side has a cylindrical chart.
+	var u:Array[float]=[0.]
+	var v:Array[float]=[0.]
+	for k in 32:
+		u.append(u[-1]+rings[2][k].distance_to(rings[2][(k+1)%32]))
+	var u_scale:=roundf(u[-1]*4.)/(u[-1]*4.)
+	for k in u.size():u[k]*=u_scale
+	for j in range(1,rings.size()):
+		v.append(v[-1]+rings[j-1][0].distance_to(rings[j][0]))
+	var top:Array=[]
+	for j in rings.size():
+		var uv_ring:Array[Vector2]=[]
+		for k in 32:
+			uv_ring.append(_xz(rings[-1][k])+_xz(norms[2][k])*(v[-1]-v[j]))
+		top.append(uv_ring)
 	for j in range(rings.size()-1):
 		for k in 32:
 			var q:=(k+1)%32
-			_tri(st,[rings[j][k],rings[j][q],rings[j+1][q]],[norms[j][k],norms[j][q],norms[j+1][q]])
-			_tri(st,[rings[j][k],rings[j+1][q],rings[j+1][k]],[norms[j][k],norms[j+1][q],norms[j+1][k]])
+			var uv:Array
+			if j>=4: # existing recessed piping; no cut across the upper shoulder
+				uv=[top[j][k],top[j][q],top[j+1][q],top[j+1][k]]
+			else:
+				uv=[Vector2(u[k],v[j]),Vector2(u[k+1],v[j]),Vector2(u[k+1],v[j+1]),Vector2(u[k],v[j+1])]
+			_tri(st,[rings[j][k],rings[j][q],rings[j+1][q]],[norms[j][k],norms[j][q],norms[j+1][q]],[uv[0],uv[1],uv[2]])
+			_tri(st,[rings[j][k],rings[j+1][q],rings[j+1][k]],[norms[j][k],norms[j+1][q],norms[j+1][k]],[uv[0],uv[2],uv[3]])
 	for k in 32:
 		var q:=(k+1)%32
-		_tri(st,[Vector3.UP*hy,rings[-1][k],rings[-1][q]],[Vector3.UP,Vector3.UP,Vector3.UP])
-		_tri(st,[Vector3.DOWN*hy,rings[0][q],rings[0][k]],[Vector3.DOWN,Vector3.DOWN,Vector3.DOWN])
+		_tri(st,[Vector3.UP*hy,rings[-1][k],rings[-1][q]],[Vector3.UP,Vector3.UP,Vector3.UP],[Vector2.ZERO,top[-1][k],top[-1][q]])
+		_tri(st,[Vector3.DOWN*hy,rings[0][q],rings[0][k]],[Vector3.DOWN,Vector3.DOWN,Vector3.DOWN],[Vector2.ZERO,_xz(rings[0][q]),_xz(rings[0][k])])
 	st.index();st.generate_tangents()
-	var m:=st.commit();prepared[size]=m;return m
-static func _tri(st:SurfaceTool,p:Array,n:Array)->void:
+	# Mikk generates independent tangents on the two indexed UV endpoints
+	# of the closed side chart. At this analytic tangent point the direction
+	# is +Z on both endpoints. Keep their normal-map frames identical.
+	var arrays:=st.commit_to_arrays()
+	var points:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+	var coords:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+	var tangents:PackedFloat32Array=arrays[Mesh.ARRAY_TANGENT]
+	for i in points.size():
+		if not (is_zero_approx(coords[i].x) or is_equal_approx(coords[i].x,u[-1])):continue
+		for j in range(5):
+			if points[i]==rings[j][0] and is_equal_approx(coords[i].y,v[j]):
+				tangents[i*4]=0.;tangents[i*4+1]=0.;tangents[i*4+2]=1.
+				break
+	arrays[Mesh.ARRAY_TANGENT]=tangents
+	var m:=ArrayMesh.new();m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	prepared[size]=m;return m
+static func _xz(p:Vector3)->Vector2:
+	return Vector2(p.x,p.z)
+static func _tri(st:SurfaceTool,p:Array,n:Array,uv:Array)->void:
 	var face:Vector3=(p[2]-p[0]).cross(p[1]-p[0])
 	var order:=[0,1,2] if face.dot(n[0]+n[1]+n[2])>=0. else [0,2,1]
 	for i in order:
-		var pos:Vector3=p[i];var no:Vector3=n[i]
-		var uv:=Vector2(pos.x,pos.z) if absf(no.y)>.59 else (Vector2(pos.z,pos.y) if absf(no.x)>absf(no.z) else Vector2(pos.x,pos.y))
-		st.set_uv(uv);st.set_normal(no);st.add_vertex(pos)
+		st.set_uv(uv[i]);st.set_normal(n[i]);st.add_vertex(p[i])
