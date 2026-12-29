@@ -28,7 +28,7 @@ jobs:
           path: app
           ref: ${{ matrix.side == 'after' && github.sha || 'd79ef676ac96e36184e734040c95803be0443ef1' }}
           persist-credentials: false
-      - name: Shared D7 native locomotion stage: walking, running, turn and release
+      - name: Shared D7 native locomotion stage - walking, running, turn and release
         shell: pwsh
         env:
           SIDE: ${{ matrix.side }}
