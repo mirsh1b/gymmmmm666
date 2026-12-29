@@ -93,6 +93,7 @@ func open_actual()->void:
 	g.walk_pos=g.yard.locker_position+Vector3(0,0,-.65);g.athlete.position=g.walk_pos;g.refresh_hud()
 	g.last_e=false;key(KEY_E,true);g._physics_process(1./60.);key(KEY_E,false)
 	await spin();g.yard._update_camera(1.)
+	match_light()
 	ck(g.wardrobe_open and g.wardrobe_panel.visible and g.yard.locker_view,"physical E enters actual locker")
 	ck(g.hair_select.has_focus(),"actual first wardrobe focus")
 func scroll_area()->ScrollContainer:
@@ -151,38 +152,56 @@ func verify_layout(face:bool=false)->void:
 		for c:Control in [g.wardrobe_save,camera,cancel,g.wardrobe_wallet,g.outfit_note]:
 			ck(panel_rect.encloses(c.get_global_rect()) and c.get_global_rect().intersection(scroll.get_global_rect()).get_area()<=1.,"sticky control fits and avoids scroll "+str(c.name))
 		for c in cosmetics():ck(c.focus_mode==Control.FOCUS_ALL and not c.accessibility_name.is_empty(),"accessible actual choice "+str(c.name))
+func match_light()->void:
+	if not native:return
+	# Identical clear, dry noon using the real weather controller for both
+	# synthetic sessions. No user preferences are read or written here.
+	var weather=g.yard.weather
+	weather.restore_local_front({"selection":0,"wetness":0.,"age":0.})
+	weather.set_time_mode(2)
+	weather.set_sky_parameter("cloud_offset",Vector2.ZERO)
+	g.yard.sync_time_visuals()
+func light_stamp()->Dictionary:
+	var weather=g.yard.weather
+	var sun:DirectionalLight3D=weather.sun
+	var bounce:DirectionalLight3D=weather.bounce
+	var e:Environment=weather.environment
+	return {"hour":weather.hour,"daylight":weather.daylight,"weather_mode":weather.mode,"wetness":weather.climate.wetness,"sun_rotation":[sun.rotation_degrees.x,sun.rotation_degrees.y,sun.rotation_degrees.z],"sun_color":sun.light_color.to_html(),"sun_energy":sun.light_energy,"sun_shadow":sun.shadow_enabled,"fill_energy":bounce.light_energy,"fill_color":bounce.light_color.to_html(),"ambient_energy":e.ambient_light_energy,"ambient_color":e.ambient_light_color.to_html(),"fog_density":e.fog_density,"quality":weather.quality,"skin":weather.skin_detail,"render_scale":root.scaling_3d_scale,"taa":root.use_taa,"msaa":root.msaa_3d}
 func frame(tag:String)->void:
 	if not native:return
 	await spin(12);root.grab_focus();await spin(4);RenderingServer.force_draw(true,1./60.);await spin(3);RenderingServer.force_draw(true,1./60.)
 	var extent:=DisplayServer.window_get_size()
 	ck(extent==client and root.size==client and DisplayServer.window_is_focused(),"actual focused client extent "+str(extent))
-	# Original renderer texture, not the physical desktop or a reconstructed
-	# image. A 4:3 window can contain a letterboxed 16:9 root surface. Log
-	# the actual dimensions before gating so a mismatch is never guessed.
+	# Original rendering-server Image; never a desktop capture or a resize.
+	# Godot 4.7.2 Window ViewportTexture.get_size() applies the stretch
+	# scale again (viewport.cpp:163-172); get_image() instead reads actual
+	# texture pixels (185-190). Compare pixel extent to the measured content,
+	# which is aspect-fitted at Window::_update_viewport_size (window.cpp:1318-1339).
 	var canvas:=root.get_visible_rect()
 	var stretch:=root.get_stretch_transform()
 	var scaled:=canvas.size*stretch.get_scale()
 	var content_size:=Vector2i(roundi(scaled.x),roundi(scaled.y))
 	var letterbox:=extent-content_size
 	var root_texture:=root.get_texture()
-	var texture_size:=Vector2i(root_texture.get_size()) if root_texture!=null else Vector2i.ZERO
+	var reported_texture_size:=Vector2i(root_texture.get_size()) if root_texture!=null else Vector2i.ZERO
+	var expected_reported:=Vector2i((Vector2(content_size)*stretch.get_scale()).ceil())
 	var im:Image=root_texture.get_image() if root_texture!=null else null
 	var raster_size:=im.get_size() if im!=null else Vector2i.ZERO
-	print("NATIVE WARDROBE PIXELS ",tag," client=",extent," root_texture=",texture_size," raster=",raster_size," logical_canvas=",canvas," stretch=",stretch," content_px=",content_size," letterbox_total_px=",letterbox)
+	print("NATIVE WARDROBE PIXELS ",tag," client=",extent," reported_texture=",reported_texture_size," source_formula=",expected_reported," raster=",raster_size," logical_canvas=",canvas," stretch=",stretch," content_px=",content_size," letterbox_total_px=",letterbox)
 	var compact:=extent==Vector2i(800,600)
 	var expected_content:=Vector2i(800,450) if compact else extent
 	var expected_letterbox:=Vector2i(0,150) if compact else Vector2i.ZERO
-	var dimension_ok:=content_size==expected_content and letterbox==expected_letterbox and (texture_size==extent or (compact and texture_size==content_size))
-	if im==null or im.is_empty() or raster_size!=texture_size or not dimension_ok or extent!=client:ck(false,"exact actual root raster unavailable client="+str(extent)+" root="+str(texture_size)+" content="+str(content_size)+" image="+str(raster_size));return
+	var dimension_ok:=content_size==expected_content and letterbox==expected_letterbox and raster_size==content_size
+	if im==null or im.is_empty() or not dimension_ok or extent!=client:ck(false,"exact actual root raster unavailable client="+str(extent)+" reported_texture="+str(reported_texture_size)+" content="+str(content_size)+" image="+str(raster_size));return
 	var low:=1.;var high:=0.
 	for x in range(3,im.get_width(),19):
 		for y in range(3,im.get_height(),19):
 			var lum:=im.get_pixel(x,y).get_luminance();low=minf(low,lum);high=maxf(high,lum)
 	ck(high-low>.3,"nonblank actual root raster")
-	var name:="%s-%s-client%dx%d-root%dx%d.png"%[side,tag,extent.x,extent.y,texture_size.x,texture_size.y];var path:=output.path_join(name)
+	var name:="%s-%s-client%dx%d-root%dx%d.png"%[side,tag,extent.x,extent.y,raster_size.x,raster_size.y];var path:=output.path_join(name)
 	var ok:=im.save_png(path)==OK;ck(ok,"unaltered native preview "+name)
 	if not ok:return
-	images.append({"page":tag,"file":name,"sha256":FileAccess.get_sha256(path),"width":im.get_width(),"height":im.get_height(),"window":[extent.x,extent.y],"root_texture":[texture_size.x,texture_size.y],"logical_canvas":[canvas.size.x,canvas.size.y],"stretch":[stretch.get_scale().x,stretch.get_scale().y],"stretch_origin":[stretch.origin.x,stretch.origin.y],"content_px":[content_size.x,content_size.y],"letterbox_total_px":[letterbox.x,letterbox.y],"source":"exact root framebuffer","renderer":RenderingServer.get_current_rendering_method(),"driver":RenderingServer.get_current_rendering_driver_name(),"adapter":RenderingServer.get_video_adapter_name(),"os":OS.get_name(),"yaw":g.yard.yaw,"zoom":g.yard.zoom,"fov":g.yard.camera.fov})
+	images.append({"page":tag,"file":name,"sha256":FileAccess.get_sha256(path),"width":im.get_width(),"height":im.get_height(),"window":[extent.x,extent.y],"reported_texture_size":[reported_texture_size.x,reported_texture_size.y],"source_formula_size":[expected_reported.x,expected_reported.y],"source_formula_matches":reported_texture_size==expected_reported,"logical_canvas":[canvas.size.x,canvas.size.y],"stretch":[stretch.get_scale().x,stretch.get_scale().y],"stretch_origin":[stretch.origin.x,stretch.origin.y],"content_px":[content_size.x,content_size.y],"letterbox_total_px":[letterbox.x,letterbox.y],"source":"exact root framebuffer","renderer":RenderingServer.get_current_rendering_method(),"driver":RenderingServer.get_current_rendering_driver_name(),"adapter":RenderingServer.get_video_adapter_name(),"os":OS.get_name(),"yaw":g.yard.yaw,"zoom":g.yard.zoom,"fov":g.yard.camera.fov,"lighting":light_stamp(),"appearance":[g.height_cm,g.body_mass(),g.wardrobe_selection,g.preview_face,g.preview_beard,g.outfit_preview.duplicate(),int(g.physique_preview.tone)]})
 	print("NATIVE WARDROBE ORIGINAL ",name," exact root framebuffer")
 func exit_ok(offset:float,yaw:float,zoom:float)->void:
 	await spin();g.yard._update_camera(1.)

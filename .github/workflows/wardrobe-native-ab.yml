@@ -76,17 +76,26 @@ jobs:
               $key="$($im.page):$($im.window[0])x$($im.window[1])";$actual+=$key
               $file=Join-Path $out $im.file
               $raw="$($im.width)x$($im.height)"
-              $texture="$($im.root_texture[0])x$($im.root_texture[1])"
+              $reported="$($im.reported_texture_size[0])x$($im.reported_texture_size[1])"
+              $formula="$($im.source_formula_size[0])x$($im.source_formula_size[1])"
               $content="$($im.content_px[0])x$($im.content_px[1])"
               $window="$($im.window[0])x$($im.window[1])"
               $letterbox="$($im.letterbox_total_px[0])x$($im.letterbox_total_px[1])"
               if($window -eq '800x600'){
-                if($content -ne '800x450' -or $letterbox -ne '0x150' -or ($texture -ne $window -and $texture -ne $content)){throw "$side invalid measured compact root/letterbox: client=$window texture=$texture content=$content letterbox=$letterbox"}
+                if($content -ne '800x450' -or $letterbox -ne '0x150'){throw "$side invalid measured compact content/letterbox: client=$window content=$content letterbox=$letterbox"}
               }else{
-                if($texture -ne $window -or $content -ne $window -or $letterbox -ne '0x0'){throw "$side full-aspect client/root mismatch: client=$window texture=$texture content=$content"}
+                if($content -ne $window -or $letterbox -ne '0x0'){throw "$side full-aspect client/content mismatch: client=$window content=$content"}
               }
-              if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.source -ne 'exact root framebuffer' -or $raw -ne $texture -or !(Test-Path $file) -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $im.sha256){throw "$side not original native root raster: $key"}
-              Write-Host "VERIFIED $side $key original-root=$raw content=$content letterbox-total=$letterbox $($im.sha256) $($im.adapter)"
+              if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.source -ne 'exact root framebuffer' -or $raw -ne $content -or !(Test-Path $file) -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $im.sha256){throw "$side not original native root raster: $key"}
+              # Independent PNG-header check of the actual unaltered bytes,
+              # not the scaled ViewportTexture metadata or JSON manifest.
+              $bytes=[IO.File]::ReadAllBytes($file)
+              if($bytes.Length -lt 24 -or [BitConverter]::ToString($bytes,0,8) -ne '89-50-4E-47-0D-0A-1A-0A' -or [Text.Encoding]::ASCII.GetString($bytes,12,4) -ne 'IHDR'){throw "$side invalid PNG header"}
+              $pngW=([int]$bytes[16]*16777216)+([int]$bytes[17]*65536)+([int]$bytes[18]*256)+[int]$bytes[19]
+              $pngH=([int]$bytes[20]*16777216)+([int]$bytes[21]*65536)+([int]$bytes[22]*256)+[int]$bytes[23]
+              if($pngW -ne $im.width -or $pngH -ne $im.height){throw "$side actual PNG IHDR mismatch"}
+              if($im.lighting.weather_mode -ne 0 -or $im.lighting.hour -ne 12 -or $im.lighting.wetness -ne 0){throw "$side unpaired synthetic lighting state"}
+              Write-Host "VERIFIED $side $key original-root=$raw measured-content=$content letterbox-total=$letterbox get_size-reported=$reported source-formula=$formula $($im.sha256) $($im.adapter)"
             }
             if(($expected -join ',') -ne ($actual -join ',')){throw "$side incomplete exact viewport raster set"}
             foreach($sz in @('(800, 600)','(1280, 720)','(1920, 1080)')){
@@ -99,7 +108,7 @@ jobs:
           }
           for($i=0;$i -lt 7;$i++){
             $a=$matrix.before.images[$i];$b=$matrix.after.images[$i]
-            if($a.page -ne $b.page -or ($a.window -join ',') -ne ($b.window -join ',') -or $a.width -ne $b.width -or $a.height -ne $b.height -or ($a.root_texture -join ',') -ne ($b.root_texture -join ',') -or ($a.content_px -join ',') -ne ($b.content_px -join ',') -or ($a.letterbox_total_px -join ',') -ne ($b.letterbox_total_px -join ',') -or $a.adapter -ne $b.adapter -or [math]::Abs($a.zoom-$b.zoom) -gt .001 -or [math]::Abs($a.yaw-$b.yaw) -gt .001 -or [math]::Abs($a.fov-$b.fov) -gt .001){throw 'A/B differs in actual client, renderer root dimensions, letterbox, adapter, zoom, yaw or FOV'}
+            if($a.page -ne $b.page -or ($a.window -join ',') -ne ($b.window -join ',') -or $a.width -ne $b.width -or $a.height -ne $b.height -or ($a.reported_texture_size -join ',') -ne ($b.reported_texture_size -join ',') -or ($a.logical_canvas -join ',') -ne ($b.logical_canvas -join ',') -or ($a.stretch -join ',') -ne ($b.stretch -join ',') -or ($a.content_px -join ',') -ne ($b.content_px -join ',') -or ($a.letterbox_total_px -join ',') -ne ($b.letterbox_total_px -join ',') -or ($a.lighting | ConvertTo-Json -Compress -Depth 6) -ne ($b.lighting | ConvertTo-Json -Compress -Depth 6) -or ($a.appearance | ConvertTo-Json -Compress -Depth 6) -ne ($b.appearance | ConvertTo-Json -Compress -Depth 6) -or $a.adapter -ne $b.adapter -or [math]::Abs($a.zoom-$b.zoom) -gt .001 -or [math]::Abs($a.yaw-$b.yaw) -gt .001 -or [math]::Abs($a.fov-$b.fov) -gt .001){throw 'A/B differs in actual client, root image dimensions, letterbox, lighting, appearance, adapter, zoom, yaw or FOV'}
           }
           Write-Host "A/B verified: before $($matrix.before.checks), after $($matrix.after.checks), seven matched original framebuffers each. No publish/release."
       - name: Preserve only original game framebuffers and proof logs
