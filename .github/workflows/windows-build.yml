@@ -134,6 +134,8 @@ jobs:
           mkdir -p build/windows/online
           python3 online/bundle_host.py build/windows/online/host.py
           cp online/requirements.txt build/windows/online/
+      - name: Gate exact exported park provenance and visible README
+        run: python3 tools/verify_park_pack.py build/windows/Dvor.pck --readme build/windows/README.txt
       - uses: actions/download-artifact@v4
         with:
           name: DVOR-Server-Helper

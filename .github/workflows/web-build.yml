@@ -97,6 +97,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/export.log; then exit 1; fi
           test -s web-dist/index.wasm
           test -s web-dist/index.pck
+          python3 tools/verify_park_pack.py web-dist/index.pck
           echo "$GITHUB_SHA" > web-dist/version.txt
           PYTHONPATH=online python3 -c 'from host_protocol import WORLD_SYNC; print(WORLD_SYNC)' > web-dist/world-sync.txt
       - name: Test two real browser clients

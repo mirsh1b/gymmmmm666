@@ -39,6 +39,7 @@ var retail_spots:Array[SpotLight3D]=[]
 const Specimens=preload("res://world/specimen_trees.gd")
 var specimen_origins:Array=[]
 var specimen_lods:Array[MeshInstance3D]=[]
+var specimen_high_shadows:Array[MeshInstance3D]=[]
 var specimen_fallback:Array=[]
 var specimen_wind:Array[ShaderMaterial]=[]
 const TreeBelt=preload("res://world/tree_belt.gd")

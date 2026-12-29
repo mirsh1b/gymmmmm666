@@ -1,0 +1,88 @@
+name: Whole park overhaul Windows A-B on one runner
+on:
+  push:
+    branches: ["review/dvor-global-1028"]
+    paths:
+      - game/assets/park_overhaul/**
+      - game/weather_surface.gdshader
+      - game/environment/court_epdm.gdshaderinc
+      - game/visual_weather.gd
+      - game/workout_park.gd
+      - game/world/specimen_trees.gd
+      - game/tools/park_overhaul_*.gd
+      - .github/workflows/park-overhaul-native-ab.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native_ab:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - name: Preserve source bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: after, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: before
+          ref: 746179095c71436ea530bf730e573cbc8dadffb1
+          persist-credentials: false
+      - name: Exact source baseline and candidate, same Windows device
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base=(Resolve-Path .).Path;$proof=(Resolve-Path after/game/tools).Path
+          $qa="$env:RUNNER_TEMP/dvor-overhaul-qa";$bin="$qa/godot";$zip="$qa/godot.zip"
+          New-Item -ItemType Directory -Force $qa | Out-Null
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          foreach($side in @('before','after')){
+            $app=(Resolve-Path $side).Path;$out="$env:RUNNER_TEMP/park-overhaul-$side"
+            $env:APPDATA="$qa/$side/data";$env:LOCALAPPDATA="$qa/$side/local"
+            New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+            $source=(git -C $app rev-parse HEAD);Set-Content "$out/source.txt" -Value $source -Encoding ascii
+            if($side -eq 'before' -and $source -ne '746179095c71436ea530bf730e573cbc8dadffb1'){throw 'Before mismatch'}
+            if($side -eq 'after' -and $source -ne $env:GITHUB_SHA){throw 'After mismatch'}
+            & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+            if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+            & $exec --headless --path "$app/game" --script "$proof/park_overhaul_geometry.gd" -- "--side=$side" *> "$out/geometry.log"
+            if($LASTEXITCODE -or !(Select-String "$out/geometry.log" -Pattern 'PARK_OVERHAUL .*errors=0')){throw 'Geometry/material weather QA failed'}
+            & $exec --headless --path "$app/game" --script "$proof/park_bench_frame_test.gd" -- "--side=after" *> "$out/bench.log"
+            if($LASTEXITCODE -or !(Select-String "$out/bench.log" -Pattern 'BENCH_FRAME .*errors=0.*supports=128')){throw 'Accepted bench parity failed'}
+            if($side -eq 'after'){
+              foreach($entry in @('park_test','specimen_trees_test','tree_belt_test','park_lawn_test','park_material_reboot_test','park_material_light_test','outdoor_mounts_test','park_real_finish_test','grass_surface_index_test','weather_test')){
+                & $exec --headless --path "$app/game" --script "res://tools/$entry.gd" *> "$out/$entry.log"
+                if($LASTEXITCODE -or (Select-String "$out/$entry.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:|^FAIL ')){throw "Regression failure $entry"}
+              }
+            }
+            & $exec --path "$app/game" --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script "$proof/park_overhaul_native.gd" -- "--side=$side" "--png=$out" *> "$out/native.log"
+            $code=$LASTEXITCODE;Get-Content "$out/native.log" -Tail 18
+            if($code -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/native.log" -Pattern 'MOUNTS_END .*errors=0')){throw 'Actual Windows career/graphics proof failed'}
+            $png=@(Get-ChildItem "$out/*.png");if($png.Count -ne 8){throw 'Missing a matched camera/state'}
+            if(@($png|ForEach-Object {(Get-FileHash $_.FullName).Hash}|Sort-Object -Unique).Count -ne 8){throw 'Duplicate camera image'}
+            $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File -Encoding utf8 "$out/hashes.txt"
+          }
+          # Explicit data equivalence across exact A/B trees: no nav, path,
+          # original specimen, or grip collision hash may change.
+          $a=(Select-String "$env:RUNNER_TEMP/park-overhaul-before/geometry.log" -Pattern 'PARK_OVERHAUL').Line
+          $b=(Select-String "$env:RUNNER_TEMP/park-overhaul-after/geometry.log" -Pattern 'PARK_OVERHAUL').Line
+          foreach($field in @('path_sha','nav_sha','original_trees_sha','rail_sha')){
+            $old=[regex]::Match($a,"$field=([0-9a-f]{64})");$new=[regex]::Match($b,"$field=([0-9a-f]{64})")
+            if(!$old.Success -or !$new.Success -or $old.Groups[1].Value -ne $new.Groups[1].Value){throw "A/B geometry mismatch $field"}
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: park-overhaul-before-native-originals
+          path: ${{ runner.temp }}/park-overhaul-before/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: park-overhaul-after-native-originals
+          path: ${{ runner.temp }}/park-overhaul-after/
+          retention-days: 7

@@ -1,0 +1,40 @@
+{
+  "source": "https://polyhaven.com/a/patterned_brick_floor",
+  "author": "Charlotte Baglioni",
+  "license": "CC0 1.0",
+  "license_url": "https://polyhaven.com/license",
+  "physical_size_m": [
+    1.811,
+    1.811
+  ],
+  "source_maps": {
+    "Diffuse": {
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/patterned_brick_floor/patterned_brick_floor_diff_1k.jpg",
+      "bytes": 1037425,
+      "official_md5": "f07e46b0121c0be5be51ac8a66c88c52",
+      "sha256": "5825486c31cd54be219ce98280a614e9dfc7080a8cf0b39edab71e12272aa2d9"
+    },
+    "nor_gl": {
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/patterned_brick_floor/patterned_brick_floor_nor_gl_1k.jpg",
+      "bytes": 892122,
+      "official_md5": "d62512406005270553722797fc7972f0",
+      "sha256": "daeecd847e5f02a1ba3d370be19ed598620c6a3ccc77a37827efb21f336ee6fa"
+    },
+    "arm": {
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/patterned_brick_floor/patterned_brick_floor_arm_1k.jpg",
+      "bytes": 616043,
+      "official_md5": "d4a3d35e2bf84633a32ea756f35193b8",
+      "sha256": "2138dbb1e10ea9d0ecb42181f864b5c50642ae3275cb901dd9f71609e430fa2c"
+    }
+  },
+  "runtime_maps": {
+    "pavers-surface.webp": {
+      "bytes": 355320,
+      "sha256": "c8da93167b41086d210788ea3c26127ed293646621decc0885ce57412540febf"
+    },
+    "pavers-color.webp": {
+      "bytes": 490712,
+      "sha256": "c09d08df6cf6e9a1a99f3bb2e423f74ff31e11e3f0773d87eb8925eb5c1b037f"
+    }
+  }
+}
