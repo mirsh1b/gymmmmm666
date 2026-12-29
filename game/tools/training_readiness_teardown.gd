@@ -45,12 +45,12 @@ func run()->void:
 		# before the message queue drains, reproducing the NPC iron quit path.
 		panel.hide()
 		panel.show()
-		var ref:=weakref(g)
+		var session_ref: WeakRef = weakref(g)
 		if i%2==0:
 			g.free()
 		else:
 			g.queue_free()
 		await frames(4)
-		ck(ref.get_ref()==null,"Session fully destroyed, no stale deferred fit")
+		ck(session_ref.get_ref()==null,"Session fully destroyed, no stale deferred fit")
 	print("READINESS TEARDOWN ",checks," checks, ",bad," failures; immediate=2 queued=2")
 	quit(1 if bad else 0)
