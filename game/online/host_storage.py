@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-from host_protocol import valid_save
+from host_protocol import valid_save, valid_weekly_program, WEEKLY_KEY
 
 
 def atomic_json(path: Path, data: object) -> None:
@@ -23,33 +23,46 @@ def load_json(path: Path, default: object) -> object:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def saved_program_safe(data):
+    # Old disk corruption of the optional private branch must not erase the
+    # actual athlete or bypass any existing primary/backup core validation.
+    if isinstance(data,dict) and WEEKLY_KEY in data and not valid_weekly_program(data[WEEKLY_KEY]):
+        data=dict(data)
+        del data[WEEKLY_KEY]
+    return data
+
+
 def read_profile(path: Path) -> dict | None:
     # A backup is only used when the primary is present but corrupt.
     # A deliberate deletion must never resurrect a profile.
     if not path.exists():
         return None
     try:
-        data=load_json(path,None)
+        data=saved_program_safe(load_json(path,None))
         if valid_save(data):
             return data
     except (OSError,ValueError):
         pass
-    backup=load_json(path.with_suffix(".json.bak"),None)
+    backup=saved_program_safe(load_json(path.with_suffix(".json.bak"),None))
     if not valid_save(backup):
         raise ValueError(f"Corrupt save: {path.name}")
     return backup
 
 
 def write_profile(path: Path, data: dict) -> None:
+    if WEEKLY_KEY in data and not valid_weekly_program(data[WEEKLY_KEY]):
+        raise ValueError("Invalid weekly training program")
     # Keep one verified previous revision, including league experience.
     if path.exists():
         try:
-            previous=load_json(path,None)
+            previous_raw=load_json(path,None)
+            previous=saved_program_safe(previous_raw)
         except (OSError,ValueError):
+            previous_raw=None
             previous=None
         if valid_save(previous):
             # Replay of a committed save must preserve the last distinct backup.
-            if previous == data:
+            if previous_raw==previous and previous == data:
                 return
             atomic_json(path.with_suffix(".json.bak"),previous)
     atomic_json(path,data)

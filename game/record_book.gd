@@ -1,8 +1,20 @@
 extends "res://journal/record_layout.gd"
 ## Public record-book entry point: navigation, filters and page rendering.
 const PracticeCircuitView=preload("res://ui/practice_circuit_view.gd")
+const WeeklyProgramView=preload("res://ui/weekly_program_view.gd")
 var practice_circuit:RefCounted
 var circuit_choice:=0
+# Only an unsaved UI draft/selection. Actual plan, progress and durability
+# are owned by PracticeCircuit. No plan is granted merely by opening J.
+var weekly_preset_choice:=0
+var weekly_day_choice:=0
+var weekly_draft:Array=[]
+var weekly_editor:Dictionary={}
+var weekly_edit_index:=-1
+var weekly_confirm:=""
+var weekly_show_previous:=false
+var weekly_show_next:=false
+var weekly_recovery:Dictionary={}
 
 func _ready() -> void:
 	build_layout(select_page, change_category, change_search, change_status, rebuild_loads, render_rows)
@@ -58,6 +70,12 @@ func open_book(records: Dictionary,advanced: Dictionary={},people: Array=[],samp
 	body_kg=float(profile.get("mass",float(history[-1][1]) if not history.is_empty() else 0.0))
 	stature=int(profile.get("height",0))
 	training_seconds=float(profile.get("training",float(history[-1][0]) if not history.is_empty() else 0.0))
+	weekly_recovery=WeeklyProgramView.recovery_snapshot(profile)
+	# Closing J cannot silently commit a custom draft. Reopen from the same
+	# canonical current selection/marks, not from stale widget state.
+	weekly_draft=[];weekly_editor={};weekly_edit_index=-1
+	weekly_confirm="";weekly_show_previous=false;weekly_show_next=false
+	weekly_day_choice=clampi(int(practice_circuit.weekly_view().get("session",0)),0,2) if WeeklyProgramView.available(self) else 0
 	record_group=0
 	achievement_group=0
 	status_filter=0
@@ -82,7 +100,8 @@ func focus_search() -> void:
 
 func select_page(value: int) -> void:
 	var prior_page: int=page
-	page=clampi(value,OVERVIEW,RANKING)
+	page=clampi(value,OVERVIEW,PROGRAM)
+	if prior_page==PROGRAM and page!=PROGRAM:weekly_confirm=""
 	jump_to_page.select(page)
 	if page==HISTORY and prior_page!=HISTORY:
 		filter.select(0)
@@ -138,7 +157,7 @@ func rebuild_loads(reset_scroll: bool=true) -> void:
 	rank_exercise.visible=board
 	metric.hide()
 	load_filter.hide()
-	toolbar.visible=page!=OVERVIEW and not (page==RECORDS and detail_ex>=0)
+	toolbar.visible=page!=OVERVIEW and page!=PROGRAM and not (page==RECORDS and detail_ex>=0)
 	if board:
 		load_options.clear()
 		load_filter.clear()
@@ -157,6 +176,7 @@ func render_rows(reset_scroll: bool=true) -> void:
 		ACHIEVEMENTS: render_achievements()
 		HISTORY: render_history()
 		RANKING: render_board()
+		PROGRAM: WeeklyProgramView.render(self,list)
 	fit_metrics(list)
 	if reset_scroll:
 		scroll.scroll_vertical=0
@@ -173,6 +193,12 @@ func render_overview() -> void:
 	stat(stats,"МАССА ТЕЛА","%.1f кг"%body_kg if body_kg>0.0 else "—","Рост: %d см"%stature if stature>0 else "")
 	stat(stats,"ТРЕНИРОВКИ","%.1f ч"%(training_seconds/3600.0) if training_seconds>=3600.0 else "%.0f мин"%(training_seconds/60.0))
 	stat(stats,"ДОСТИЖЕНИЯ","%d / %d"%[completed_count,goals.size()])
+	if WeeklyProgramView.available(self):
+		var plan:Dictionary=practice_circuit.weekly_view()
+		var caption:="Личная программа · 3 тренировки"
+		if str(plan.get("phase","none"))!="none":caption="Личная программа · %d/%d подходов"%[int(plan.done_sets),int(plan.total_sets)]
+		var program_link:=action(list,caption,select_page.bind(PROGRAM),true)
+		program_link.name="ProgramOverview";program_link.accessibility_name="Открыть личную программу тренировок"
 	var cols:=BoxContainer.new()
 	overview_columns=cols;cols.vertical=physical_width<900
 	cols.add_theme_constant_override("separation",12)
@@ -210,7 +236,14 @@ func render_overview() -> void:
 		var last: Array=history_records[-1]
 		var ex: int=int(last[1])
 		text_label(list,"Последний рекорд · "+EXERCISES[ex]+" — "+value_caption(ex,float(last[4])),15,GOLD)
-	if is_instance_valid(practice_circuit):PracticeCircuitView.render(self,list,practice_circuit)
+	if is_instance_valid(practice_circuit):
+		if WeeklyProgramView.available(self) and str(practice_circuit.weekly_view().get("phase","none"))!="none":
+			var p:=card(list)
+			text_label(p,"Личный круг",22)
+			text_label(p,"Пока выбрана личная программа, новый быстрый круг недоступен. Его можно начать после отмены программы.",17,MUTED)
+			var link:=action(p,"Открыть программу",select_page.bind(PROGRAM))
+			link.name="ProgramFromQuick";link.accessibility_name="Перейти к личной программе"
+		else:PracticeCircuitView.render(self,list,practice_circuit)
 
 func toggle_regions()->void:
 	show_regions=not show_regions

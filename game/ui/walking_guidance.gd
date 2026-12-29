@@ -104,7 +104,7 @@ static func describe(g:Node)->Dictionary:
 	var target:=Vector3.INF
 	if not g.practice_circuit.field_caption().is_empty():
 		goal=g.practice_circuit.field_caption()
-		if g.practice_circuit.active() and g.sport_meet.meet.registered>=0 and not g.sport_meet.meet.finalized:goal+=" · после турнира"
+		if g.practice_circuit.guidance_active() and g.sport_meet.meet.registered>=0 and not g.sport_meet.meet.finalized:goal+=" · после турнира"
 	elif Progress.best(g.records,9,0.0)<15.0:
 		goal="Цель: вис 15 с"
 		if g.sport_meet.meet.registered>=0 and not g.sport_meet.meet.finalized:
