@@ -95,6 +95,28 @@ func local_route(id:int,hz:int,record:=false)->void:
 		stage="stable contact packets";tick(35)
 	stage="exit";tap();tick(ceili(float(hz)*.9));recording=false
 	ck(not g.mounted and g.station_id==-1 and visible(parked(id)),"Physical E release returns rod and reservation")
+# Repeated actual rack updates while the real E-mounted actor has not yet
+# reached the carried rod must not hide and re-show the stationary implement.
+# Signal counts measure real Node3D visibility changes, not script assignments.
+func stable_entry_visibility_traffic(id:int)->void:
+	dt=1./60.;recording=false;approach(id);stage="entry visibility traffic";tap()
+	ck(g.mounted and g.station_id==id and visible(parked(id)) and not visible(rod(g.athlete,id)),"Early E establishes real parked-only state")
+	var owner:Node3D=g.yard.specialty.free_bars[id] if id==16 else parked(id)
+	var changes:Array=[0]
+	var count_change:=func()->void: changes[0]+=1
+	owner.visibility_changed.connect(count_change)
+	# No physics/pose is advanced, so all 1000 updates have identical inputs.
+	var iterations:=1000
+	var start_time:=Time.get_ticks_usec()
+	for i in iterations:g.update_racks()
+	var elapsed:=Time.get_ticks_usec()-start_time
+	owner.visibility_changed.disconnect(count_change)
+	print("BENCH_PROP_VISIBILITY_TRAFFIC sid=",id," updates=",iterations," signals=",changes[0]," usec=",elapsed)
+	ck(changes[0]==0,"Stable parked-only state has no redundant visibility notifications")
+	witness(id,g.athlete,"repeated stable entry")
+	stage="entry traffic release";tap();tick(60)
+	ck(not g.mounted and visible(parked(id)),"Traffic test leaves actual reservation and all stock returned")
+
 func strength_failure()->void:
 	dt=1./60.;approach(2);stage="heavy entry";tap();tick(60)
 	g.bench_plate_select.select(Plates.VALUES.size()-1)
@@ -213,6 +235,10 @@ func run()->void:
 	ck(app.store.write_slot(0,{"nickname":"Грифы", "version":11,"height_cm":178,"yard_population":30,"strength":[35.,35.,35.,35.,35.,35.],"endurance":[80.,80.,80.,80.,80.,80.]})==OK,"Private real fixture")
 	root.add_child(app);await process_frame;await app.start_slot(0,"Грифы");g=app.game;g.set_process(false);g.set_physics_process(false);g.npc_crowd.set_process(false)
 	for a:Dictionary in g.npc_crowd.agents:a.timer=10000.0
+	stable_entry_visibility_traffic(2);stable_entry_visibility_traffic(16)
+	if OS.get_cmdline_user_args().has("--visibility-traffic-only"):
+		print("BENCH_PROP_VISIBILITY_ONLY checks=",checks," failures=",bad)
+		app.queue_free();await process_frame;quit(1 if bad else 0);return
 	for id in [2,5,8,16]:local_route(id,60,id in [2,16])
 	for hz in [30,120]:
 		for id in [2,16]:local_route(id,hz)

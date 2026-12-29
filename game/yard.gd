@@ -412,18 +412,21 @@ func set_rack_stack(row: int,stack: Array) -> void:
 	PlateLoad.layout(rack_plates[row],stack)
 	preload("res://world/bar_hardware.gd").locks(rack_bars[row],PlateLoad.used_mm(stack))
 
-func update_free_weight_racks(occupied:Array,scott_pairs:Array=[],bell_gear=null) -> void:
-	specialty.occupancy(occupied,scott_pairs,bell_gear)
+func update_free_weight_racks(occupied:Array,scott_pairs:Array=[],bell_gear=null,bench_props_observed:bool=false) -> void:
+	specialty.occupancy(occupied,scott_pairs,bell_gear,bench_props_observed)
 
 func set_bench_active(value: bool) -> void:
 	rack_bar.visible = not value
 
-func update_bench_racks(occupied: Array,squat_carried: Variant=null) -> void:
+func update_bench_racks(occupied: Array,squat_carried: Variant=null,bench_props_observed:bool=false) -> void:
 	var attached: Array=occupied if squat_carried==null else squat_carried
 	for row in range(squat_bars.size()):
 		var visible_now: bool=not attached.has(9+row)
 		if squat_bars[row].visible!=visible_now:
 			squat_bars[row].visible=visible_now
+	# Reservation-only previews retain the old behavior. In the actual game,
+	# the bench presence observer owns the rack rods, not this generic pass.
+	if bench_props_observed:return
 	for row in range(rack_bars.size()):
 		var visible_now: bool=not occupied.has(2+row*3)
 		if rack_bars[row].visible!=visible_now:

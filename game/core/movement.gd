@@ -59,7 +59,9 @@ static func update_racks(g: State) -> void:
 		if sid>=9 and not remote.actor.bar.visible:
 			carried.erase(sid)
 	g.yard.squat_return_display.observe(g,occupied,State.Athlete.SQUAT_BAR_CONTACT)
-	g.yard.update_bench_racks(occupied,carried)
+	# The measured bench/Scott presence witness below owns these four rods.
+	# Do not hide them by reservation first and then show them by contact.
+	g.yard.update_bench_racks(occupied,carried,true)
 	if g.yard.has_method("update_free_weight_racks"):
 		# A reserved ring station is not yet a carried implement. Keep the
 		# stationary hoops/straps until the local athlete's live props exist,
@@ -71,7 +73,7 @@ static func update_racks(g: State) -> void:
 				displayed.erase(g.station_id)
 		g.yard.specialty.dumbbells.after_remote_pose(g,occupied)
 		var bell_gear=preload("res://world/dumbbell_stock.gd").observed_gear(g,occupied)
-		g.yard.call("update_free_weight_racks",displayed,g.scott_stack,bell_gear)
+		g.yard.call("update_free_weight_racks",displayed,g.scott_stack,bell_gear,true)
 	g.yard.bench_prop_visibility.observe(g,occupied)
 
 static func nearby_station_hint(_g: State, id: int, available: bool) -> String:

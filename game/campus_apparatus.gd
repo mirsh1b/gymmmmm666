@@ -62,11 +62,15 @@ func build(y:Node3D,id:int,p:Vector3,kind:int)->void:
 		y.station_label("ГИМНАСТИЧЕСКИЕ КОЛЬЦА",p+Vector3(0,4.24,0))
 	occupancy([],[])
 
-func occupancy(occupied:Array,scott_pairs:Array,bell_gear=null)->void:
+func occupancy(occupied:Array,scott_pairs:Array,bell_gear=null,bench_props_observed:bool=false)->void:
 	dumbbells.reconcile(bell_gear)
 	for id in free_bars:
+		# The measured EZ contact witness owns canonical Scott station 16 in
+		# gameplay. The generic occupancy pass still serves standalone previews.
+		if bench_props_observed and int(id)==Layout.TYPES.find(23):continue
 		var idle:Node3D=free_bars[id]
-		idle.visible=not occupied.has(id)
+		var wanted:bool=not occupied.has(id)
+		if idle.visible!=wanted:idle.visible=wanted
 	if not scott_discs.is_empty() and previous!=scott_pairs and FreeWeights.clean_stack(scott_pairs)==scott_pairs:
 		Scott.layout(scott_discs,scott_pairs)
 		previous=scott_pairs.duplicate()
