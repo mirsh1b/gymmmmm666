@@ -479,6 +479,19 @@ func update_from_driver()->void:
 	var source_neck:float=render_rest[source_id("Neck")].origin.y
 	var span:float=source_neck-source_pelvis
 	var torso_length:float=pelvis.distance_to(head.origin)
+	# At settled standing, restore a mild version of the licensed source's
+	# cervical curve: neck leans gently forward while the face stays level.
+	# This only changes the two visible neck/head transforms, never IK or
+	# the 44 controls and never a mounted or social animation.
+	var actor=driver.get_parent()
+	var neutral_idle:float=0.0
+	if is_instance_valid(actor) and actor.motion_mode==-1 and actor.return_source.is_empty():
+		neutral_idle=clampf(float(actor.last_pose.get("gait",{}).get("neutral_idle",0.0)),0.,1.)
+	var neck_rest_delta:Vector3=render_rest[source_id("Head")].origin-render_rest[source_id("Neck")].origin
+	var neck_span:Vector3=head.basis.y.normalized()*neck_rest_delta.length()
+	if neutral_idle>0.00001:
+		var neutral_span:Vector3=(up*neck_rest_delta.y+torso.basis.z.normalized()*neck_rest_delta.z).normalized()*neck_rest_delta.length()
+		neck_span=neck_span.lerp(neutral_span,neutral_idle*0.60).normalized()*neck_rest_delta.length()
 	max_primary_origin_error=0.;max_visual_leg_origin_error=0.
 	for i in render_rest.size():
 		var name:String=render_rig.get_bone_name(i)
@@ -488,14 +501,25 @@ func update_from_driver()->void:
 		elif name in ["Pelvis","Spine","Chest","Neck"]:
 			var source_t:float=(render_rest[i].origin.y-source_pelvis)/maxf(span,.0001)
 			var frame:=driver_basis(i,0);frame.y*=clampf(torso_length/span,.70,1.30)
+			if name=="Neck" and neutral_idle>0.00001:
+				frame=Basis(Quaternion(frame.y.normalized(),frame.y.normalized().lerp(neck_span.normalized(),neutral_idle*.70).normalized()))*frame
 			t=Transform3D(frame,pelvis.lerp(head.origin,source_t))
 		elif name=="Head":
 			var src_off:float=render_rest[i].origin.distance_to(render_rest[source_id("Neck")].origin)
 			t=Transform3D(driver_basis(i,1),head.origin+head.basis.y.normalized()*src_off)
+			if neutral_idle>0.00001:
+				# Separate head attitude from the natural cervical curve.
+				# Keep existing idle gaze yaw and align the face gently level.
+				var level:Vector3=t.basis.y.normalized().lerp(Vector3.UP,neutral_idle*.65).normalized()
+				t.basis=Basis(Quaternion(t.basis.y.normalized(),level))*t.basis
+				t.origin=head.origin+neck_span
 		elif name.begins_with("Clavicle"):
 			var control:int=2 if name.ends_with(".L") else 8
 			var dst:Vector3=driver.rig.get_bone_global_pose(control).origin
 			var inner:Vector3=head.origin+(dst-head.origin)*.16
+			# A small sternoclavicular rise retains the anatomical collarbone
+			# slope without moving the actual shoulder or arm endpoints.
+			if neutral_idle>0.00001:inner+=up*(.003*neutral_idle)
 			var axis:Vector3=(dst-inner).normalized()
 			var frame:=driver_basis(i,0)
 			frame=Basis(Quaternion(frame.y.normalized(),axis))*frame
