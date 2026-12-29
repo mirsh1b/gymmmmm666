@@ -1,0 +1,77 @@
+name: Editorial PC settings native Windows A-B
+on:
+  push:
+    branches: [main, review/dvor-settings-dec29]
+    paths:
+      - '.github/workflows/editorial-settings-native-ab.yml'
+      - 'game/desktop_settings_panel.gd'
+      - 'game/ui/editorial/settings_visual.gd'
+      - 'game/ui/editorial/settings_dialog.gd'
+      - 'game/save_menu.gd'
+      - 'game/ui/modal_density.gd'
+      - 'game/assets/editorial/desktop_control.webp'
+      - 'game/tools/editorial_settings_accept.gd'
+permissions:
+  contents: read
+jobs:
+  original-settings-raster:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && github.sha || '2685c304878a4c25d3a4a37f48ddacf1d3bab3fc' }}
+          persist-credentials: false
+      - name: Actual Windows settings input, persisted values and native screenshots
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path
+          $proof=(Resolve-Path evidence/game/tools).Path
+          $qa="$env:RUNNER_TEMP/dvor-editorial-settings-qa"
+          $out="$qa/out"
+          $env:APPDATA="$qa/data";$env:LOCALAPPDATA="$qa/cache"
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $source=(git -C $app rev-parse HEAD)
+          if($env:SIDE -eq 'before' -and $source -ne '2685c304878a4c25d3a4a37f48ddacf1d3bab3fc'){throw 'Before base mismatch'}
+          if($env:SIDE -eq 'after' -and $source -ne $env:GITHUB_SHA){throw 'After candidate mismatch'}
+          Set-Content -Path "$out/source.txt" -Value $source -Encoding ascii
+          $env:SETTINGS_OUT=$out;$env:SETTINGS_SIDE=$env:SIDE;$env:SETTINGS_NATIVE='1'
+          $z="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if($LASTEXITCODE -or (Get-FileHash $z).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine mismatch'}
+          Expand-Archive $z $bin
+          $exe=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'No console engine'}
+          & $exe --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exe --path "$app/game" --resolution 800x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/editorial_settings_accept.gd" *> "$out/native.log"
+          $nativeExit=$LASTEXITCODE; Get-Content "$out/native.log" -Tail 40
+          if($nativeExit -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:|^FAIL ')){throw 'Windows proof failed'}
+          $r=Get-Content -Raw -Encoding utf8 "$out/$env:SIDE-settings.json" | ConvertFrom-Json
+          if($r.bad -ne 0 -or $r.images.Count -ne 3 -or $r.states.Count -ne 1 -or $r.states[0].fps -ne 144 -or $r.states[0].saved.fps -ne 2 -or $r.states[0].mass -ne 50){throw 'Incomplete settings/input parity'}
+          if(@($r.images.sha256 | Sort-Object -Unique).Count -ne 3){throw 'Repeated capture'}
+          foreach($im in $r.images){
+            if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.width -ne 800 -or $im.height -lt 596 -or $im.height -gt 600 -or (Get-FileHash "$out/$($im.file)").Hash -ne $im.sha256){throw 'Not exact native original'}
+            Write-Host "VERIFIED $($im.page) $($im.width)x$($im.height) $($im.sha256) $($im.source)"
+          }
+          Write-Host "Verified $($r.checks) checks and original native captures"
+      - name: Preserve original settings screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editorial-settings-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/dvor-editorial-settings-qa/out/
+          retention-days: 7

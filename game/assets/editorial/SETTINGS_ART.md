@@ -1,0 +1,2 @@
+# Settings art
+Original ImageGen-created still life, 29 Dec 2026: macro photographic industrial fitness-adjustment assembly, knurled black metal and warm bronze, without branding, text or UI. Used only as a decorative texture in the shared PC settings control center. Controls and FPS/HUD values are real Godot widgets. Original generated PNG git-blob SHA 0d44e646967eacc8bc7d922954fec76c0603f880; the shipped WebP is a resized/encoded copy.

@@ -94,27 +94,15 @@ func _fixed_boxes(points: Array[Vector3], size: Vector3, color: Color) -> void:
 	node.material_override = material(color)
 	add_child(node)
 
-# Eight identical base fasteners per pull-up frame. Keep the same cylinders,
-# normals, material, orientation and shadows in one locally culled draw.
-func fixed_bar_fasteners(centers:Array[Vector3]) -> void:
-	var shape:=CylinderMesh.new()
-	shape.top_radius=.018;shape.bottom_radius=.018;shape.height=.022
-	shape.radial_segments=40 if RenderingServer.get_current_rendering_method()=="forward_plus" else 20
-	var batch:=MultiMesh.new()
-	batch.transform_format=MultiMesh.TRANSFORM_3D;batch.mesh=shape;batch.instance_count=centers.size()
-	var origin:=centers[0]
-	for i in centers.size():batch.set_instance_transform(i,Transform3D(Basis.IDENTITY,centers[i]-origin))
-	var group:=MultiMeshInstance3D.new();group.multimesh=batch;group.material_override=worn_metal(Color("#b5bcc0"),false,ShelterMap.sheltered_at(origin))
-	add_child(group);group.position=origin
-
-func worn_metal(color: Color,grip: bool,under_roof: bool=false) -> ShaderMaterial:
-	var key: String=color.to_html()+str(grip)+str(under_roof)
+func worn_metal(color: Color,grip: bool,under_roof: bool=false,preserve_paint:bool=false) -> ShaderMaterial:
+	var key: String=color.to_html()+str(grip)+str(under_roof)+str(preserve_paint)
 	if not metal_materials.has(key):
 		var mat:=ShaderMaterial.new()
 		mat.shader=WornMetal
 		mat.set_shader_parameter("paint",color)
 		mat.set_shader_parameter("grip_surface",grip)
 		mat.set_shader_parameter("under_roof",under_roof)
+		mat.set_shader_parameter("accent_paint",preserve_paint)
 		metal_materials[key]=mat
 	return metal_materials[key]
 
@@ -203,28 +191,24 @@ func _ready() -> void:
 		wildlife.register_wind(desktop_landscape.grass_material)
 
 func build_bar(offset: Vector3, number: int) -> void:
-	var steel := Color("#c2c7ca") if number>1 else Color("#d1ac61")
+	var steel := Color("#555d60") if number>1 else Color("#5d6363")
 	var posts := Color("#303438") if number>1 else Color("#304b5a")
-	var bolts:Array[Vector3]=[]
 	for x in [-1.22, 1.22]:
 		tube(offset + Vector3(x, 0, 0), offset + Vector3(x, 2.75, 0), 0.075, posts)
-		box_at(offset + Vector3(x, 0.04, 0), Vector3(0.32, 0.08, 0.32), Color("#717b7f"))
-		# Small end caps and anchor fasteners, outside the usable bar surface.
+		# The original end cap and the full visible shaft remain unchanged.
 		tube(offset+Vector3(x,2.75,0),offset+Vector3(x,2.79,0),0.078,Color("#26383f"))
-		for dx in [-0.105,0.105]:
-			for dz in [-0.105,0.105]:
-				bolts.append(offset+Vector3(x+dx,.092,dz))
-	fixed_bar_fasteners(bolts)
+	preload("res://world/outdoor_mounts.gd").build(self,offset,false)
 	tube(offset + Vector3(-1.22, 2.65, 0), offset + Vector3(1.22, 2.65, 0), 0.034, steel)
 	station_label("ТУРНИК %d" % number,offset+Vector3(0,3.02,0))
 
 func build_dips(offset: Vector3, number: int) -> void:
-	var steel := Color("#c2c7ca") if number>1 else Color("#d1ac61")
+	var steel := Color("#555d60") if number>1 else Color("#5d6363")
 	var posts := Color("#303438") if number>1 else Color("#304b5a")
 	for x in [-0.35, 0.35]:
 		for z in [-0.8, 0.9]:
 			tube(offset + Vector3(x, 0, z), offset + Vector3(x, 1.2, z), 0.055, posts)
 		tube(offset + Vector3(x, 1.2, -0.8), offset + Vector3(x, 1.2, 0.9), 0.035, steel)
+	preload("res://world/outdoor_mounts.gd").build(self,offset,true)
 	station_label("БРУСЬЯ %d" % number,offset+Vector3(0,1.85,0))
 
 func build_bench(bench: Vector3, row: int) -> void:

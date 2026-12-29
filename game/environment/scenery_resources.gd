@@ -48,6 +48,12 @@ func mesh_for(shape:String,layer:int)->PrimitiveMesh:
 		if kind==12:
 			mat.shader=Bark
 			mat.set_shader_parameter("pigment",preload("res://assets/park_cc0/bark-color.jpg"));mat.set_shader_parameter("micro",preload("res://assets/park_cc0/bark-surface.jpg"))
+		if kind==9:
+			mat.set_shader_parameter("brick_color",preload("res://assets/park_real/brick-color.webp"))
+			mat.set_shader_parameter("brick_surface",preload("res://assets/park_real/brick-surface.webp"))
+		if kind==6:
+			mat.set_shader_parameter("oak_color",preload("res://assets/hall_finishes/oak-pigment.jpg"))
+			mat.set_shader_parameter("oak_surface",preload("res://assets/hall_finishes/oak-surface.jpg"))
 		if kind==7:
 			mat.set_shader_parameter("road_color",preload("res://assets/park_cc0/asphalt-color.jpg"));mat.set_shader_parameter("road_surface",preload("res://assets/park_cc0/asphalt-surface.jpg"))
 		materials[kind]=mat

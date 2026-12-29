@@ -265,6 +265,18 @@ func fit_label(label: Label3D,camera: Camera3D,base_size: float,max_px: float) -
 	if absf(label.pixel_size-desired)>0.00002:
 		label.pixel_size=desired
 
+# A freshly created resident must not expose the authored D7 rest pose.
+# Call only after the actual snapshot, identity, outfit and LOD are ready.
+# The clock is not advanced; an already mounted resident is initialized from
+# its current mount blend, not from an invented approach animation.
+func prime_npc_pose() -> void:
+	if not npc or snapshot.size()!=19 or not actor.last_pose.is_empty():
+		return
+	visual_mount=clampf(float(snapshot[12]),0.0,1.0)
+	_process(0.0)
+	actor.anatomical_model.finish_pose_frame()
+	actor.anatomical_model.finish_tissue_frame()
+
 func _process(dt: float) -> void:
 	if tag.visible or speech_tag.visible:
 		var camera: Camera3D=get_viewport().get_camera_3d()
@@ -353,7 +365,7 @@ func _process(dt: float) -> void:
 	if npc and not local_npc and social_collision_fall>=0.0:
 		social_collision_fall+=dt
 	pose_elapsed+=dt
-	if pose_interval>0.0 and pose_elapsed<pose_interval:
+	if pose_interval>0.0 and pose_elapsed<pose_interval and (not npc or not actor.last_pose.is_empty()):
 		return
 	dt=pose_elapsed
 	pose_elapsed=0.0
