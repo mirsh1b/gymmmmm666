@@ -25,7 +25,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 5
+          fetch-depth: 6
           persist-credentials: false
       - name: Exact source and pinned Windows Godot 4.7.2 baseline/candidate proofs
         shell: pwsh
@@ -36,12 +36,13 @@ jobs:
           New-Item -ItemType Directory -Force $out,$qa | Out-Null
           $head=(git rev-parse HEAD).Trim()
           $revisionParent=(git rev-parse HEAD^).Trim()
-          $importRevisionParent=(git rev-parse HEAD^^).Trim()
-          $firstCandidateParent=(git rev-parse HEAD^^^).Trim()
-          $parent=(git rev-parse HEAD^^^^).Trim()
+          $diagnosedParent=(git rev-parse HEAD^^).Trim()
+          $importRevisionParent=(git rev-parse HEAD^^^).Trim()
+          $firstCandidateParent=(git rev-parse HEAD^^^^).Trim()
+          $parent=(git rev-parse HEAD^^^^^).Trim()
           $tree=(git rev-parse 'HEAD^{tree}').Trim()
-          @("head=$head","revision_parent=$revisionParent","import_revision_parent=$importRevisionParent","first_candidate_parent=$firstCandidateParent","parent=$parent","tree=$tree","ref=$env:GITHUB_REF") | Set-Content "$out/source.txt" -Encoding ascii
-          if($head -ne $env:GITHUB_SHA -or $revisionParent -ne 'd7eefd85292089fdffc9402497144c723b7f5a6e' -or $importRevisionParent -ne '672d9c5599bd57f17ce0178c2d3c947c8d575433' -or $firstCandidateParent -ne 'c21bf211848dc6e144c4a48d9ea728e9f06c41f4' -or $parent -ne '2f0c612d7960bedcd6dd8084b7ef67ee5edd574d' -or $env:GITHUB_REF -ne 'refs/heads/qa/gym29-npc-itinerary-seat5r7'){throw 'Exact isolated source/ref mismatch'}
+          @("head=$head","revision_parent=$revisionParent","diagnosed_parent=$diagnosedParent","import_revision_parent=$importRevisionParent","first_candidate_parent=$firstCandidateParent","parent=$parent","tree=$tree","ref=$env:GITHUB_REF") | Set-Content "$out/source.txt" -Encoding ascii
+          if($head -ne $env:GITHUB_SHA -or $revisionParent -ne '4fb04a250d2bf6cf7a3e5394ec7711e978ad1654' -or $diagnosedParent -ne 'd7eefd85292089fdffc9402497144c723b7f5a6e' -or $importRevisionParent -ne '672d9c5599bd57f17ce0178c2d3c947c8d575433' -or $firstCandidateParent -ne 'c21bf211848dc6e144c4a48d9ea728e9f06c41f4' -or $parent -ne '2f0c612d7960bedcd6dd8084b7ef67ee5edd574d' -or $env:GITHUB_REF -ne 'refs/heads/qa/gym29-npc-itinerary-seat5r7'){throw 'Exact isolated source/ref mismatch'}
           $revisionDiff=@(git -c core.quotepath=false diff --name-status --no-renames HEAD^ HEAD)
           $revisionDiff | Set-Content "$out/test-only-revision.txt" -Encoding ascii
           $expectedRevision=@("M`t.github/workflows/npc-itinerary-seat5r7.yml","M`tgame/tools/npc_itinerary_world_test.gd")
@@ -50,7 +51,7 @@ jobs:
             'game/npc/resident_itinerary.gd'='2bedc908d5f6beedff9b6367f973954b686d69a3c52e4a9bbd2b786d6850b225'
             'game/npc/resident_itinerary_adapter.gd'='9eb3e41ce1eeb7819ad82bce2aa2184c160c05b68c75b5286579132de2f5f436'
             'game/tools/resident_itinerary_model_test.gd'='5c5e668bb33d21a644c73d24059d9e43f2db2461c539f01d4f3234c380594bea'
-            'game/tools/npc_itinerary_world_test.gd'='e5b3a0d8a7ae420c9f42a2f704d6f81c13b3f400b39ea3d55426112252148f8f'
+            'game/tools/npc_itinerary_world_test.gd'='542f1c03528ee9587f644895a7714fab67239cf8bf516f808dc05141297e2c92'
             'game/npc/leisure.gd'='f1a9b13bfb650964e96924e90381565fc8a1c136102461488a642c38203cf11a'
             'game/npc/training.gd'='37088c0ed6d178a0567ecfd5c4a212c6ec30666f1aa9648bb0e5738337ad5651'
             'game/npc_training.gd'='ddd9afc2650c0da1159ce271f14322d62e198e9a54997440c0e2cff6b410a0e6'
@@ -291,8 +292,8 @@ jobs:
           func run()->void:
           	var args:=OS.get_cmdline_user_args()
           	var profile:=OS.get_user_data_dir().replace("\\","/")
-          	if args.size()!=2 or not profile.contains("/dvor-npc-itinerary-baseline-qa."):
-          		printerr("Private actual baseline diagnostic requires disk input and output")
+          	if args.size()!=3 or not profile.contains("/dvor-npc-itinerary-baseline-qa.") or not args[2].is_valid_int() or int(args[2])<0 or int(args[2])>=30:
+          		printerr("Private actual baseline diagnostic requires disk input, output and real resident id")
           		quit(2);return
           	var saved:Variant=DiskSave.read(args[0])
           	if not saved is Dictionary or saved.profiles.size()!=30 or saved.checkpoint.size()!=30:
@@ -306,11 +307,15 @@ jobs:
           	var c=g.npc_crowd
           	c.set_process(false)
           	c.become_authority(saved.profiles,saved.checkpoint)
-          	var result:=DiskSave.write(args[1],{"profiles":c.profiles,"checkpoint":c.checkpoint_data()})
+          	var checkpoint:Array=c.checkpoint_data()
+          	var result:=DiskSave.write(args[1],{"profiles":c.profiles,"checkpoint":checkpoint})
           	if result!=OK or c.profiles.size()!=30 or c.agents.size()!=30:
           		printerr("Actual baseline restore/output failed")
           		g.free();quit(1);return
-          	print("BASELINE_DISK_CONTROL input=",args[0].get_file()," profiles_sha=",JSON.stringify(c.profiles,"",true,true).sha256_text()," output_sha=",FileAccess.get_file_as_string(args[1]).sha256_text()," actors=",c.agents.size())
+          	var actor_id:=int(args[2])
+          	var actor:Dictionary=checkpoint[actor_id].duplicate(true)
+          	actor.erase("itinerary_v1");actor.erase("motion")
+          	print("BASELINE_DISK_CONTROL input=",args[0].get_file()," profiles_sha=",JSON.stringify(c.profiles,"",true,true).sha256_text()," actor_id=",actor_id," actor_sha=",JSON.stringify(actor,"",true,true).sha256_text()," output_sha=",FileAccess.get_file_as_string(args[1]).sha256_text()," actors=",c.agents.size())
           	g.free();quit(0)
           '@
                 [IO.File]::WriteAllText($probe,$probeSource,[System.Text.UTF8Encoding]::new($false))
@@ -320,14 +325,28 @@ jobs:
                   foreach($diskInput in $inputs){
                     if($diskInput.Name -notmatch '_(route|work)\.json$'){throw 'Unexpected diagnostic input name'}
                     $label=$Matches[1]
+                    $actualId=@(Select-String -Path $log -Pattern "^NPC_DISK $label sha256=[0-9a-f]{64} id=([0-9]+)$")
+                    $actualProfiles=@(Select-String -Path $log -Pattern "^NPC_DISK_PROFILE_SHA $label before=[0-9a-f]{64} decoded=[0-9a-f]{64} after=([0-9a-f]{64})$")
+                    $actualActor=@(Select-String -Path $log -Pattern "^NPC_DISK_CANONICAL_ACTOR_SHA $label id=([0-9]+) sha=([0-9a-f]{64})$")
+                    if($actualId.Count -ne 1 -or $actualProfiles.Count -ne 1 -or $actualActor.Count -ne 1){throw "Missing exact actual candidate disk hashes: $label"}
+                    $actorId=$actualId[0].Matches[0].Groups[1].Value
+                    $candidateProfiles=$actualProfiles[0].Matches[0].Groups[1].Value
+                    $candidateActor=$actualActor[0].Matches[0].Groups[2].Value
+                    if($actorId -ne $actualActor[0].Matches[0].Groups[1].Value){throw "Candidate actor identity mismatch: $label"}
                     New-PrivateProfile 'dvor-npc-itinerary-baseline-qa'
                     $controlResult="$out/baseline-$label-after.json"
                     $controlLog="$out/baseline-$label-control.log"
-                    & $exe --headless --path "$base/game" --script res://tools/_npc_itinerary_disk_baseline_probe.gd -- $diskInput.FullName $controlResult *> $controlLog
+                    & $exe --headless --path "$base/game" --script res://tools/_npc_itinerary_disk_baseline_probe.gd -- $diskInput.FullName $controlResult $actorId *> $controlLog
                     $controlRc=$LASTEXITCODE
                     "baseline-$label-control=$controlRc" | Add-Content "$out/exit-codes.txt" -Encoding ascii
                     Get-Content $controlLog -Tail 6
-                    if($controlRc -ne 0 -or (Select-String -Path $controlLog -Pattern $errorPattern) -or @(Select-String -Path $controlLog -Pattern '^BASELINE_DISK_CONTROL ').Count -ne 1 -or !(Test-Path $controlResult)){throw "Actual independent parent disk control failed: $label"}
+                    $actualBaseline=@(Select-String -Path $controlLog -Pattern '^BASELINE_DISK_CONTROL input=\S+ profiles_sha=([0-9a-f]{64}) actor_id=([0-9]+) actor_sha=([0-9a-f]{64}) output_sha=[0-9a-f]{64} actors=30$')
+                    if($controlRc -ne 0 -or (Select-String -Path $controlLog -Pattern $errorPattern) -or $actualBaseline.Count -ne 1 -or !(Test-Path $controlResult)){throw "Actual independent parent disk control failed: $label"}
+                    $parentProfiles=$actualBaseline[0].Matches[0].Groups[1].Value
+                    $parentActorId=$actualBaseline[0].Matches[0].Groups[2].Value
+                    $parentActor=$actualBaseline[0].Matches[0].Groups[3].Value
+                    "$label id=$actorId candidate_profiles=$candidateProfiles baseline_profiles=$parentProfiles candidate_actor=$candidateActor baseline_actor=$parentActor" | Add-Content "$out/disk-baseline-exact-hashes.txt" -Encoding ascii
+                    if($candidateProfiles -ne $parentProfiles -or $actorId -ne $parentActorId -or $candidateActor -ne $parentActor){throw "Candidate canonical profile/actor/earned restore differs from independent baseline: $label"}
                     "$([IO.Path]::GetFileName($controlResult)) $((Get-FileHash -Algorithm SHA256 $controlResult).Hash.ToLower())" | Add-Content "$out/disk-sha256.txt" -Encoding ascii
                   }
                 }finally{

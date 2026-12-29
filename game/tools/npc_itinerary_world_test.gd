@@ -72,11 +72,91 @@ func append_diff(out:Array,path:String,before:Variant,after:Variant)->void:
 		# canonical leaf. Diagnostics only; the original strict gate stays.
 		out.append({"path":path,"before_type":type_string(typeof(before)),"after_type":type_string(typeof(after)),"before_json_sha":JSON.stringify(before,"",true,true).sha256_text(),"after_json_sha":JSON.stringify(after,"",true,true).sha256_text()})
 
+# Actual pinned Windows Godot parser witness 52491965278/18132442196:
+# all 56 profile changes were <=1 ULP; selected tiny accumulated work
+# decimal parser residual max 55 ULP at .000225... but only 1.49e-18
+# absolute. Every value matched independent legacy restore exactly.
+# The tolerance applies ONLY before->actual decoded JSON and must also
+# match parsing that exact scalar. Restore after decoding is exact.
+const PARSER_REL:=2.3e-16
+const PARSER_ABS:=1.0e-17
+
+func numeric_leaf(v:Variant)->bool:
+	return (v is int or v is float) and is_finite(float(v))
+
+func semantic_exact(a:Variant,b:Variant)->bool:
+	# JSON has one numeric type; migration may retype exact integral values.
+	# Non-numeric types, shape, keys, strings, bools and values are exact.
+	if a is int or a is float:return numeric_leaf(a) and numeric_leaf(b) and float(a)==float(b)
+	if typeof(a)!=typeof(b):return false
+	if a is Dictionary:
+		if a.size()!=b.size():return false
+		for k in a:
+			if not b.has(k) or not semantic_exact(a[k],b[k]):return false
+		return true
+	if a is Array:
+		if a.size()!=b.size():return false
+		for i in range(a.size()):
+			if not semantic_exact(a[i],b[i]):return false
+		return true
+	return a==b
+
+func parser_roundtrip(a:Variant,b:Variant)->bool:
+	if a is int or a is float:
+		if not numeric_leaf(a) or not numeric_leaf(b):return false
+		# Must be exactly the actual Godot decoder's scalar result, not a
+		# freely adjustable epsilon. Integral counters never round.
+		var exact_parser:Variant=JSON.parse_string(JSON.stringify(a,"",true,true))
+		if not semantic_exact(exact_parser,b):return false
+		var x:=float(a);var y:=float(b)
+		if a is int or x==floorf(x):return x==y
+		return absf(x-y)<=PARSER_REL*maxf(absf(x),absf(y))+PARSER_ABS
+	if typeof(a)!=typeof(b):return false
+	if a is Dictionary:
+		if a.size()!=b.size():return false
+		for k in a:
+			if not b.has(k) or not parser_roundtrip(a[k],b[k]):return false
+		return true
+	if a is Array:
+		if a.size()!=b.size():return false
+		for i in range(a.size()):
+			if not parser_roundtrip(a[i],b[i]):return false
+		return true
+	return a==b
+
+func disk_gate_negatives()->void:
+	ck(semantic_exact({"cursor":2,"token":"a","value":1.0},{"cursor":2.0,"token":"a","value":1}),"Exact JSON numeric type boundary only")
+	ck(not semantic_exact({"cursor":2,"token":"a"},{"cursor":3,"token":"a"}) and not parser_roundtrip({"cursor":2},{"cursor":3.0}),"Negative counter mutant rejected exactly")
+	ck(not semantic_exact({"phase":"walk"},{"phase":"train"}) and not parser_roundtrip({"phase":"walk"},{"phase":"train"}),"Negative phase/token string mutant rejected")
+	ck(not semantic_exact({"x":1},{"x":1,"extra":false}) and not parser_roundtrip([1,2],[1,2,3]),"Negative shape mutant rejected")
+	ck(not parser_roundtrip(0.0002250257610527215,0.0002250257611) and not parser_roundtrip(40.0,40.00000000001) and not parser_roundtrip(INF,INF) and not semantic_exact(NAN,NAN),"Negative float overshoot/nonfinite rejected")
+	var sample:=0.0002250257610527215
+	ck(parser_roundtrip(sample,JSON.parse_string(JSON.stringify(sample,"",true,true))),"Actual scalar parser control within observed tiny bound")
+
 func disk_actor(a:Dictionary)->Dictionary:
 	var fields:Dictionary={}
-	for k in ["phase","pos","yaw","station","ex","kg","grip","target","effort_mode","bad_unit","failed","reps","hold","credited_hold","work_time","timer","height","blend","path","earned_s","earned_e","earned_g","earned_grip","earned_power","pending_s","pending_e","pending_g","pending_grip","pending_power","pending_mastery_seconds","life","itinerary_v1"]:
+	for k in ["phase","pos","yaw","station","ex","kg","grip","target","effort_mode","bad_unit","failed","reps","hold","credited_hold","work_time","timer","height","blend","path","exit_from","exit_to","collision_velocity","air","unit","velocity","sway","form","control","technique","down","stop","earned_s","earned_e","earned_g","earned_grip","earned_power","pending_s","pending_e","pending_g","pending_grip","pending_power","pending_mastery_seconds","life","itinerary_v1"]:
 		fields[k]=a.get(k)
+	# Exact inherited old restore defaults challenge=false even when absent.
+	# No active challenge can be accepted as ordinary itinerary work.
+	fields.challenge=a.get("challenge",false)
 	return fields.duplicate(true)
+
+func decoded_disk_actor(c:Crowd,a:Dictionary)->Dictionary:
+	var result:=disk_actor(a)
+	for k in ["pos","exit_from","exit_to","collision_velocity"]:
+		result[k]=c.decode_vector(result[k])
+	var path:Array=[]
+	for point in result.path:path.append(c.decode_vector(point))
+	result.path=path
+	return result
+
+func canonical_actor_sha(c:Crowd,id:int)->String:
+	var row:Dictionary=c.checkpoint_data()[id].duplicate(true)
+	# Old parent has no itinerary contract; candidate verifies it exactly
+	# against its own decoded token below. Motion is presentation-only.
+	row.erase("itinerary_v1");row.erase("motion")
+	return JSON.stringify(row,"",true,true).sha256_text()
 
 func disk_roundtrip(c:Crowd,id:int,label:String)->void:
 	var before:=small(c.agents[id],c.profiles[id])
@@ -94,7 +174,9 @@ func disk_roundtrip(c:Crowd,id:int,label:String)->void:
 		ck(false,"Actual checkpoint readable")
 		return
 	print("NPC_DISK ",label," sha256=",FileAccess.get_file_as_string(target).sha256_text()," id=",id)
+	var raw_serializer_exact:bool=FileAccess.get_file_as_string(target)==JSON.stringify(payload,"",true,true)
 	var decoded_profiles:Array=saved.profiles.duplicate(true)
+	var decoded_actor:=decoded_disk_actor(c,saved.checkpoint[id])
 	var decoded_diff:Array=[]
 	append_diff(decoded_diff,"profiles",profiles,decoded_profiles)
 	c.become_authority(saved.profiles,saved.checkpoint)
@@ -116,7 +198,15 @@ func disk_roundtrip(c:Crowd,id:int,label:String)->void:
 	print("NPC_DISK_RESTORE_DIFF ",label," ",JSON.stringify(restored_diff,"",true,true))
 	print("NPC_DISK_ACTOR_DIFF ",label," ",JSON.stringify(actor_diff,"",true,true))
 	print("NPC_DISK_SUMMARY_DIFF ",label," ",JSON.stringify(summary_diff,"",true,true))
-	ck(c.profiles==profiles and after==before and c.agents[id].earned_s==earned and int(c.agents[id].reps)==reps,"Actual mid-route/work disk reload keeps earned and pointer once "+str(id))
+	var profiles_parse_ok:=parser_roundtrip(profiles,decoded_profiles)
+	var actor_parse_ok:=parser_roundtrip(actor_before,decoded_actor)
+	var profiles_restore_ok:=semantic_exact(decoded_profiles,c.profiles)
+	var actor_restore_ok:=semantic_exact(decoded_actor,actor_after)
+	var earned_restore_ok:=semantic_exact(decoded_actor.earned_s,actor_after.earned_s) and parser_roundtrip(earned,decoded_actor.earned_s)
+	var ordinary_challenge_ok:bool=not bool(actor_before.challenge) and not bool(decoded_actor.challenge) and not bool(actor_after.challenge)
+	print("NPC_DISK_PARSER_GATE ",label," raw=",raw_serializer_exact," profiles_parse=",profiles_parse_ok," actor_parse=",actor_parse_ok," profiles_restore=",profiles_restore_ok," actor_restore=",actor_restore_ok," earned_restore=",earned_restore_ok," challenge=",ordinary_challenge_ok)
+	print("NPC_DISK_CANONICAL_ACTOR_SHA ",label," id=",id," sha=",canonical_actor_sha(c,id))
+	ck(raw_serializer_exact and profiles_parse_ok and actor_parse_ok and profiles_restore_ok and actor_restore_ok and earned_restore_ok and ordinary_challenge_ok and after==before and int(c.agents[id].reps)==reps,"Actual mid-route/work disk reload keeps earned and pointer once after proved inherited scalar JSON parse "+str(id))
 
 func legacy_checkpoint_tests(c:Crowd)->void:
 	# Detached copies of genuine current world state: malformed optional
@@ -209,6 +299,7 @@ func run()->void:
 	if DisplayServer.get_name()!="headless" and not OS.get_cmdline_user_args().has("--benchmark"):
 		printerr("Native run requires --benchmark and private QA data")
 		quit(2);return
+	disk_gate_negatives()
 	seed(884)
 	var g:=Game.new()
 	g.save_store=Slots.new("user://itinerary_world_%d"%OS.get_process_id(),"")
