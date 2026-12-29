@@ -1,0 +1,114 @@
+name: Set sports pure model Windows
+on:
+  push:
+    branches: ['qa/gym29-set-sports-model-seat5r7']
+    paths:
+      - game/set_sports_rules.gd
+      - game/set_match_ledger.gd
+      - game/tools/set_sports_model_test.gd
+      - .github/workflows/set-sports-model-seat5r7.yml
+permissions:
+  contents: read
+jobs:
+  pure-model:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Pinned Windows import and genuine pure model test (no gameplay claim)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $out="$env:RUNNER_TEMP/set-sports-model-proof"
+          $qa="$env:RUNNER_TEMP/set-sports-model-isolated"
+          $env:APPDATA="$qa/appdata"
+          $env:LOCALAPPDATA="$qa/localappdata"
+          $env:TEMP="$qa/temp"
+          $env:TMP="$qa/temp"
+          New-Item -ItemType Directory -Force $out,$qa,$env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          $head=(git rev-parse HEAD).Trim()
+          $parent=(git rev-parse HEAD^).Trim()
+          $tree=(git rev-parse 'HEAD^{tree}').Trim()
+          @("head=$head","parent=$parent","tree=$tree","ref=$env:GITHUB_REF") | Set-Content "$out/source.txt" -Encoding ascii
+          if($head -ne $env:GITHUB_SHA -or $parent -ne 'ccdfa064c114a4c66090d3b3620686f23537b42e' -or $env:GITHUB_REF -ne 'refs/heads/qa/gym29-set-sports-model-seat5r7'){throw 'Exact isolated source/ref mismatch'}
+          $hashes=[ordered]@{
+            'game/set_sports_rules.gd'='0b8e7d119857e1c2959d85dccb4907fbdf1cb8e40e5bf0ace94a180cd49d69db'
+            'game/set_match_ledger.gd'='7c6b1ddaf8fabe4daabf5e051ea2c8eb905a8c016299b08578b284ef5d6b43ff'
+            'game/tools/set_sports_model_test.gd'='3975263140d0063c1a9c7f72b6286a5860a31eb627392ad4a049159046ad1bfb'
+          }
+          $expected=@($hashes.Keys)+@('.github/workflows/set-sports-model-seat5r7.yml')
+          git diff --name-status HEAD^ HEAD | Set-Content "$out/changed-paths.txt" -Encoding ascii
+          $actual=@(Get-Content "$out/changed-paths.txt" | ForEach-Object { if($_ -notmatch '^A\s+'){throw 'Candidate must be additions only'}; ($_ -split '\s+',2)[1] })
+          if($actual.Count -ne 4 -or @(Compare-Object ($expected|Sort-Object) ($actual|Sort-Object)).Count -ne 0){throw 'Candidate path scope mismatch'}
+          foreach($file in $hashes.Keys){
+            $hash=(Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+            "$file $hash" | Add-Content "$out/source-sha256-before.txt" -Encoding ascii
+            if($hash -ne $hashes[$file]){throw "Source hash mismatch: $file"}
+          }
+          $workflowHash=(Get-FileHash -Algorithm SHA256 '.github/workflows/set-sports-model-seat5r7.yml').Hash.ToLower()
+          ".github/workflows/set-sports-model-seat5r7.yml $workflowHash" | Add-Content "$out/source-sha256-before.txt" -Encoding ascii
+          $zip="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash -Algorithm SHA256 $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine archive mismatch'}
+          (Get-FileHash -Algorithm SHA256 $zip).Hash | Set-Content "$out/engine-archive-sha256.txt" -Encoding ascii
+          Expand-Archive -Path $zip -DestinationPath $bin
+          $exe=(Get-ChildItem $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'No official console engine'}
+          & $exe --version *> "$out/engine.txt"
+          if($LASTEXITCODE -ne 0 -or !(Select-String -Path "$out/engine.txt" -Pattern '4\.7\.2\.stable\.official')){throw 'Wrong Godot runtime version'}
+          $game=(Resolve-Path game).Path
+          $errorPattern='SCRIPT ERROR:|Parse Error:|SHADER ERROR:|^\s*ERROR:'
+          & $exe --headless --editor --path $game --import *> "$out/import.log"
+          $rc=$LASTEXITCODE
+          "import=$rc" | Set-Content "$out/exit-codes.txt" -Encoding ascii
+          if($rc -ne 0 -or (Select-String -Path "$out/import.log" -Pattern $errorPattern)){throw 'Actual project import failed'}
+          $seen=@{}
+          foreach($file in $hashes.Keys){
+            $uidFile="$file.uid"
+            if(!(Test-Path $uidFile)){throw "Missing generated UID: $uidFile"}
+            $uid=(Get-Content -Raw $uidFile).Trim()
+            if($uid -notmatch '^uid://[a-z0-9]+$' -or $seen.ContainsKey($uid)){throw "Invalid or duplicate generated UID: $uidFile"}
+            $seen[$uid]=$true
+            "$uidFile $uid" | Add-Content "$out/uids.txt" -Encoding ascii
+            Copy-Item $uidFile (Join-Path $out (Split-Path $uidFile -Leaf))
+          }
+          foreach($script in @('set_sports_rules.gd','set_match_ledger.gd','tools/set_sports_model_test.gd')){
+            $tag=Split-Path $script -Leaf
+            $log="$out/check-$tag.log"
+            & $exe --headless --path $game --check-only --script "res://$script" *> $log
+            $rc=$LASTEXITCODE
+            "check-$tag=$rc" | Add-Content "$out/exit-codes.txt" -Encoding ascii
+            if($rc -ne 0 -or (Select-String -Path $log -Pattern $errorPattern)){throw "Direct script check failed: $tag"}
+          }
+          & $exe --headless --path $game --script res://tools/set_sports_model_test.gd *> "$out/model.log"
+          $rc=$LASTEXITCODE
+          "model=$rc" | Add-Content "$out/exit-codes.txt" -Encoding ascii
+          Get-Content "$out/model.log" -Tail 35
+          if($rc -ne 0 -or (Select-String -Path "$out/model.log" -Pattern $errorPattern)){throw 'Actual pure ledger model failed'}
+          $summaries=@(Select-String -Path "$out/model.log" -Pattern 'SET SPORTS MODEL:')
+          if($summaries.Count -ne 1){throw 'Missing unique model completion summary'}
+          $result=[regex]::Match($summaries[0].Line,'SET SPORTS MODEL:\s+([0-9]+) checks,\s+0 failures')
+          if(!$result.Success -or [int]$result.Groups[1].Value -lt 150){throw 'Model did not complete required checks'}
+          $result.Value | Set-Content "$out/result.txt" -Encoding ascii
+          foreach($file in $hashes.Keys){
+            $hash=(Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+            "$file $hash" | Add-Content "$out/source-sha256-after.txt" -Encoding ascii
+            if($hash -ne $hashes[$file]){throw "Import/test changed source: $file"}
+          }
+          Get-ChildItem "$out/*.uid" | Get-FileHash -Algorithm SHA256 | Format-List | Out-File "$out/uid-sha256.txt" -Encoding utf8
+          git status --porcelain | Set-Content "$out/worktree-after.txt" -Encoding ascii
+          git diff --exit-code
+          if($LASTEXITCODE -ne 0){throw 'Tracked repository modified by model run'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: set-sports-model-windows-${{ github.run_id }}
+          path: ${{ runner.temp }}/set-sports-model-proof
+          retention-days: 3
+          if-no-files-found: warn
