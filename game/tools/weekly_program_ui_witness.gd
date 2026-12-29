@@ -149,9 +149,15 @@ func check_focus_scroll()->void:
 	book.scroll.scroll_vertical=0;await spin();var scrollbar:=book.scroll.get_v_scroll_bar()
 	if scrollbar.max_value>scrollbar.page+1.:
 		var p:=book.scroll.get_global_rect().end-Vector2(12.,16.)
+		# Native Windows Godot emits a matching release for each wheel notch.
+		# A press-only witness leaves Viewport mouse_focus_mask captured by the
+		# scroller and incorrectly sends the next distinct button to that owner.
+		var wheel_mask:int=1 << (int(MOUSE_BUTTON_WHEEL_DOWN)-1)
 		for j in range(5):
-			var e:=InputEventMouseButton.new();e.position=p;e.global_position=p;e.button_index=MOUSE_BUTTON_WHEEL_DOWN;e.pressed=true;root.push_input(e,true)
+			for pressed in [true,false]:
+				var e:=InputEventMouseButton.new();e.position=p;e.global_position=p;e.button_index=MOUSE_BUTTON_WHEEL_DOWN;e.factor=1.;e.pressed=pressed;e.button_mask=wheel_mask if pressed else 0;root.push_input(e,true)
 		await spin();ck(book.scroll.scroll_vertical>0,"actual wheel scrolls overflowing program")
+		print("WEEKLY_WHEEL paired_notches=5 press_mask=",wheel_mask," release_mask=0 actual_scroll=",book.scroll.scroll_vertical)
 	else:ck(client.x>800,"compact program has scroll content")
 # Observe an actual ordinary BaseButton click after Tab/D-pad/wheel.  This
 # is a diagnostic of input delivery, not a second authority/control path.
@@ -306,7 +312,18 @@ func go()->void:
 	ck(book.weekly_preset_choice==1 and book.weekly_day_choice==2 and view().phase=="none","actual preset/day preview no authority mutation")
 	var picker:=item("ProgramPreset") as OptionButton;await open_popup(picker);await ui_key(KEY_ESCAPE)
 	ck(book.visible and not picker.get_popup().visible,"first Escape dismisses only actual popup")
+	# Independent fresh pointer proof, before any wheel event. Discard using
+	# the actual UI, then repeat the same pointer check after realistic wheel
+	# down/up delivery. Neither branch may save or start a plan.
+	print("WEEKLY_CUSTOMIZE fresh pointer before wheel")
+	var fresh_customize_ok:bool=await diagnostic_customize()
+	if not fresh_customize_ok:await stop_ui_failure("fresh actual pointer Customize failed before wheel");return
+	ck(app.store.read_slot(0)==prior_save and view().phase=="none","fresh pointer draft does not persist or start")
+	await press("ProgramDiscard")
+	ck(book.weekly_draft.is_empty() and app.store.read_slot(0)==prior_save and view().phase=="none","actual discard leaves no draft or saved program")
+	if not book.weekly_draft.is_empty():await stop_ui_failure("actual ProgramDiscard failed");return
 	await check_focus_scroll()
+	print("WEEKLY_CUSTOMIZE actual pointer after paired wheel")
 	var customize_ok:bool=await diagnostic_customize()
 	if not customize_ok:await stop_ui_failure("actual pointer Customize failed; independent keyboard diagnostic above if applicable");return
 	await press("ProgramEdit0")
