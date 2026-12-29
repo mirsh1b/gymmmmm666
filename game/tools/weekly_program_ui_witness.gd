@@ -54,25 +54,75 @@ func press(name:String)->void:
 	var c:=item(name)
 	ck(is_instance_valid(c) and c is BaseButton and not c.disabled,"enabled actual action "+name)
 	if is_instance_valid(c) and c is BaseButton and not c.disabled:await click(c)
-func open_popup(c:OptionButton)->void:
-	await click(c)
-	if is_instance_valid(c) and not c.get_popup().visible and c.has_focus():await ui_key(KEY_SPACE)
-	ck(is_instance_valid(c) and c.get_popup().visible,"actual popup "+str(c.name) if is_instance_valid(c) else "actual popup lost")
+# PopupMenu's opening-release guard reads the Input singleton held mask,
+# unlike ordinary direct Viewport.push_input. Follow native Window delivery
+# through Input.parse_input_event, using the exact logical-to-client transform.
+func abort_popup(reason:String)->void:
+	ck(false,reason)
+	print("WEEKLY_PROGRAM_UI_RESULT ",checks," checks ",bad," failures")
+	quit(1)
+	# Do not resume a caller with a stale editor/selector after failed input.
+	while true:await process_frame
+func native_popup_mouse(pos:Vector2,pressed:bool)->void:
+	var e:=InputEventMouseButton.new()
+	e.window_id=root.get_window_id();e.position=pos;e.global_position=pos;e.button_index=MOUSE_BUTTON_LEFT;e.pressed=pressed;e.button_mask=MOUSE_BUTTON_MASK_LEFT if pressed else 0
+	Input.parse_input_event(e);Input.flush_buffered_events()
+func open_popup(c:OptionButton,observed:Array[int])->void:
+	if not is_instance_valid(c) or c.disabled:await abort_popup("actual popup missing or disabled");return
+	var name:=str(c.name)
+	if book.list.is_ancestor_of(c):book.scroll.ensure_control_visible(c);await spin()
+	if int(Input.get_mouse_button_mask())!=0:await abort_popup("unexpected already-held mouse button before opening "+name);return
+	var original:int=c.selected
+	c.item_selected.connect(func(i:int):observed.append(i))
+	var logical:Vector2=c.get_global_rect().get_center()
+	var physical:Vector2=root.get_final_transform()*logical
+	if not Rect2(Vector2.ZERO,Vector2(root.size)).has_point(physical):await abort_popup("actual client pointer outside root "+name);return
+	var m:=InputEventMouseMotion.new()
+	m.window_id=root.get_window_id();m.position=physical;m.global_position=physical;m.button_mask=0
+	Input.parse_input_event(m);Input.flush_buffered_events();await spin(2)
+	var hover:Control=root.gui_get_hovered_control()
+	var hit:bool=is_instance_valid(c) and c.is_inside_tree() and c.is_hovered() and (hover==c or (is_instance_valid(hover) and c.is_ancestor_of(hover)))
+	if not hit:await abort_popup("actual transformed client pointer missed "+name);return
+	var started:int=Time.get_ticks_msec()
+	native_popup_mouse(physical,true)
+	var down_mask:int=int(Input.get_mouse_button_mask())
+	var open_on_down:bool=is_instance_valid(c) and c.is_inside_tree() and c.get_popup().visible
+	# Release promptly in the same actual client position, never click a row
+	# merely by opening a long overlapping popup.
+	native_popup_mouse(physical,false)
+	var up_mask:int=int(Input.get_mouse_button_mask())
+	var elapsed:int=Time.get_ticks_msec()-started
+	await spin()
+	var kept:bool=is_instance_valid(c) and c.is_inside_tree() and c.get_popup().visible and c.selected==original
+	print("WEEKLY_POPUP_OPEN ",name," logical=",logical," client=",physical," window=",root.get_window_id()," down_mask=",down_mask," up_mask=",up_mask," elapsed_ms=",elapsed," open_on_down=",open_on_down," kept=",kept," selection_signals=",observed)
+	var ok:bool=down_mask==int(MOUSE_BUTTON_MASK_LEFT) and up_mask==0 and elapsed<400 and open_on_down and kept and observed.is_empty()
+	if not ok:await abort_popup("actual opening pointer changed/lost popup "+name);return
+	ck(ok,"actual popup opens without unintended selection "+name)
 func choose(name:String,target:int)->void:
 	var c:=item(name) as OptionButton
-	ck(is_instance_valid(c) and target>=0 and target<c.item_count,"legal visual selector "+name+" index="+str(target))
-	if not is_instance_valid(c) or target<0 or target>=c.item_count:return
-	await open_popup(c)
-	if not c.get_popup().visible:return
+	var legal:bool=is_instance_valid(c) and target>=0 and target<c.item_count
+	if not legal:await abort_popup("legal visual selector "+name+" index="+str(target));return
+	ck(legal,"legal visual selector "+name+" index="+str(target))
+	var original:int=c.selected
+	var observed:Array[int]=[]
+	await open_popup(c,observed)
+	if not is_instance_valid(c) or not c.get_popup().visible:await abort_popup("actual popup lost before keyboard selection "+name);return
 	var popup:=c.get_popup()
 	for i in range(c.item_count+2):
+		if not is_instance_valid(popup) or not popup.visible:await abort_popup("actual popup lost during keyboard focus "+name);return
 		var focused:=popup.get_focused_item()
 		if focused==target:break
 		await ui_key(KEY_UP if focused>target else KEY_DOWN)
-	ck(popup.get_focused_item()==target,"real keyboard focuses item "+name+" "+str(target))
+	var focused_ok:bool=is_instance_valid(popup) and popup.visible and popup.get_focused_item()==target
+	if not focused_ok:await abort_popup("real keyboard failed to focus item "+name+" "+str(target));return
+	ck(focused_ok,"real keyboard focuses item "+name+" "+str(target))
 	await ui_key(KEY_ENTER);await spin()
 	c=item(name) as OptionButton
-	ck(is_instance_valid(c) and not c.get_popup().visible and c.selected==target,"real item_selected delivered "+name+" "+str(target))
+	var signals_ok:bool=observed.is_empty() if target==original else observed.size()==1 and int(observed[0])==target
+	var selected_ok:bool=is_instance_valid(c) and not c.get_popup().visible and c.selected==target and signals_ok
+	print("WEEKLY_POPUP_SELECT ",name," original=",original," target=",target," selection_signals=",observed," selected_ok=",selected_ok)
+	if not selected_ok:await abort_popup("real item_selected failed "+name+" "+str(target));return
+	ck(selected_ok,"real item_selected delivered "+name+" "+str(target))
 func nav(page:int)->void:
 	if book.jump_to_page.visible:await choose("CompactPagePicker",page)
 	else:await click(book.tabs[page])
@@ -310,8 +360,10 @@ func go()->void:
 	await press("ProgramQuickLink");await press("CircuitCancel");ck(not g.practice_circuit.active(),"old quick cancellation still actual")
 	await press("ProgramOverview");await choose("ProgramPreset",1);await choose("ProgramSession",2)
 	ck(book.weekly_preset_choice==1 and book.weekly_day_choice==2 and view().phase=="none","actual preset/day preview no authority mutation")
-	var picker:=item("ProgramPreset") as OptionButton;await open_popup(picker);await ui_key(KEY_ESCAPE)
-	ck(book.visible and not picker.get_popup().visible,"first Escape dismisses only actual popup")
+	var picker:=item("ProgramPreset") as OptionButton;var escape_signals:Array[int]=[];await open_popup(picker,escape_signals);await ui_key(KEY_ESCAPE)
+	var escaped:bool=is_instance_valid(picker) and book.visible and not picker.get_popup().visible and escape_signals.is_empty()
+	if not escaped:await abort_popup("first Escape did not dismiss only actual popup");return
+	ck(escaped,"first Escape dismisses only actual popup")
 	# Independent fresh pointer proof, before any wheel event. Discard using
 	# the actual UI, then repeat the same pointer check after realistic wheel
 	# down/up delivery. Neither branch may save or start a plan.
