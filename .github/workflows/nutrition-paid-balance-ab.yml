@@ -42,7 +42,9 @@ jobs:
           done
           for test in paid_fat_balance_test sport_nutrition_test training_nutrition_gate_test composition_career_test paid_career_npc_parity_test body_composition_test composition_balance_test height_purchase_matrix_test paid_body_growth_test height_purchase_online_test online_slots_test online_client_test; do
             "$bin" --headless --path after/game --script "res://tools/$test.gd" > "$out/$test.log" 2>&1
-            if grep -E '^FAIL |SCRIPT ERROR:|Parse Error:|^ERROR:' "$out/$test.log"; then exit 1; fi
+            # Height regression emits the exact empty diagnostic "FAIL COUNTS { }" even on success.
+            # Preserve exit-code enforcement and reject every nonempty failure/error line.
+            if grep -E '^FAIL |SCRIPT ERROR:|Parse Error:|^ERROR:' "$out/$test.log" | grep -vE '^FAIL COUNTS \{[[:space:]]*\}$'; then exit 1; fi
           done
           "$bin" --headless --path after/game --script res://tools/nutrition_campaign_test.gd -- --candidate --budget > "$out/budgets.log" 2>&1
           grep -E '^BUDGET RESULT [0-9]+ checks 0 failures' "$out/budgets.log"
