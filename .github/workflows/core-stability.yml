@@ -17,6 +17,7 @@ on:
       - 'game/tools/project_audit.py'
       - 'game/tools/release_soak_test.gd'
       - 'game/tools/npc_disk_save_test.gd'
+      - 'game/tools/training_readiness_teardown.gd'
       - '.github/workflows/core-stability.yml'
       - 'game/core/**'
       - 'game/npc/**'
