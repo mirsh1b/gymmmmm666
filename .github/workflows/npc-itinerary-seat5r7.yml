@@ -25,7 +25,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Exact source and pinned Windows Godot 4.7.2 baseline/candidate proofs
         shell: pwsh
@@ -36,10 +36,11 @@ jobs:
           New-Item -ItemType Directory -Force $out,$qa | Out-Null
           $head=(git rev-parse HEAD).Trim()
           $revisionParent=(git rev-parse HEAD^).Trim()
-          $parent=(git rev-parse HEAD^^).Trim()
+          $firstRevisionParent=(git rev-parse HEAD^^).Trim()
+          $parent=(git rev-parse HEAD^^^).Trim()
           $tree=(git rev-parse 'HEAD^{tree}').Trim()
-          @("head=$head","revision_parent=$revisionParent","parent=$parent","tree=$tree","ref=$env:GITHUB_REF") | Set-Content "$out/source.txt" -Encoding ascii
-          if($head -ne $env:GITHUB_SHA -or $revisionParent -ne 'c21bf211848dc6e144c4a48d9ea728e9f06c41f4' -or $parent -ne '2f0c612d7960bedcd6dd8084b7ef67ee5edd574d' -or $env:GITHUB_REF -ne 'refs/heads/qa/gym29-npc-itinerary-seat5r7'){throw 'Exact isolated source/ref mismatch'}
+          @("head=$head","revision_parent=$revisionParent","first_revision_parent=$firstRevisionParent","parent=$parent","tree=$tree","ref=$env:GITHUB_REF") | Set-Content "$out/source.txt" -Encoding ascii
+          if($head -ne $env:GITHUB_SHA -or $revisionParent -ne '672d9c5599bd57f17ce0178c2d3c947c8d575433' -or $firstRevisionParent -ne 'c21bf211848dc6e144c4a48d9ea728e9f06c41f4' -or $parent -ne '2f0c612d7960bedcd6dd8084b7ef67ee5edd574d' -or $env:GITHUB_REF -ne 'refs/heads/qa/gym29-npc-itinerary-seat5r7'){throw 'Exact isolated source/ref mismatch'}
           $revisionDiff=@(git -c core.quotepath=false diff --name-status --no-renames HEAD^ HEAD)
           $revisionDiff | Set-Content "$out/workflow-only-revision.txt" -Encoding ascii
           if($revisionDiff.Count -ne 1 -or $revisionDiff[0] -cne "M`t.github/workflows/npc-itinerary-seat5r7.yml"){throw 'Revision must change only the QA workflow'}
@@ -147,7 +148,57 @@ jobs:
           }
           $baseUntracked=@(git -C $base -c core.quotepath=false ls-files --others --exclude-standard)
           $baseUntracked | Set-Content "$out/baseline-untracked.txt" -Encoding ascii
-          if($baseUntracked.Count -ne 0){throw 'Unexpected untracked output in exact parent import'}
+          # Actual authenticated run 52488949432 artifact 18130687657:
+          # ZIP SHA256 03efc347c06e522382f1db523820af606c446a8e2b0cd1c24bac69d15bbc2746.
+          # The exact observed generated-file list (canonical runner ASCII
+          # CRLF) contains 415 GDScript, 13 shader, 9 include UIDs and
+          # 23 importer sidecars. Every one corresponds to a real tracked
+          # parent script/asset. Generated UIDs are independently random.
+          # This exact path-list digest is an allowlist, not a suffix skip.
+          $expectedParentUntracked='9fb56b0d764b1c04ef810fe44cc4bd9689f1a85e7bb3d06a0f8c640e7c1f7f5d'
+          if($baseUntracked.Count -ne 460 -or (Get-FileHash -Algorithm SHA256 "$out/baseline-untracked.txt").Hash.ToLower() -ne $expectedParentUntracked){throw 'Parent generated-file set differs from authenticated exact list'}
+          $backing=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+          foreach($file in @(git -C $base -c core.quotepath=false ls-files -- game)){[void]$backing.Add($file)}
+          $generatedUidCount=0
+          $generatedImportCount=0
+          foreach($file in $baseUntracked){
+            if($file -match '\.(gd|gdshader|gdshaderinc)\.uid$'){
+              $source=$file.Substring(0,$file.Length-4);$generatedUidCount++
+            }elseif($file -match '\.(png|webp|svg|ttf)\.import$'){
+              $source=$file.Substring(0,$file.Length-7);$generatedImportCount++
+            }else{throw "Unknown generated parent file: $file"}
+            if(!$backing.Contains($source)){throw "Generated parent file has no real tracked source: $file"}
+          }
+          if($generatedUidCount -ne 437 -or $generatedImportCount -ne 23){throw 'Parent generated resource type count mismatch'}
+          function Test-UidRegistry([string]$dir,[string]$tag) {
+            $seen=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            $files=@(Get-ChildItem (Join-Path $dir 'game') -Recurse -File | Where-Object {$_.Name.EndsWith('.uid') -or $_.Name.EndsWith('.import')})
+            foreach($entry in $files){
+              $relative=[IO.Path]::GetRelativePath($dir,$entry.FullName).Replace('\','/')
+              if($entry.Name.EndsWith('.uid')){
+                $uid=(Get-Content -Raw $entry.FullName).Trim()
+              }else{
+                $raw=[IO.File]::ReadAllText($entry.FullName)
+                $ids=[regex]::Matches($raw,'(?m)^uid="(uid://[a-z0-9]+)"\r?$')
+                if($ids.Count -ne 1){throw "Missing or ambiguous actual import UID: $tag $relative"}
+                $uid=$ids[0].Groups[1].Value
+              }
+              if($uid -notmatch '^uid://[a-z0-9]+$' -or !$seen.Add($uid)){throw "Invalid or duplicate resource UID: $tag $relative $uid"}
+              "$relative $uid $((Get-FileHash -Algorithm SHA256 $entry.FullName).Hash.ToLower())" | Add-Content "$out/$tag-resource-uids.txt" -Encoding ascii
+            }
+            return $seen.Count
+          }
+          $baselineUidCount=Test-UidRegistry $base 'baseline'
+          function Generated-ImportShapeHash([string]$file) {
+            $encoding=[System.Text.UTF8Encoding]::new($false,$true)
+            $raw=$encoding.GetString([IO.File]::ReadAllBytes($file))
+            $pattern='(?m)^uid="uid://[a-z0-9]+"(?=\r?$)'
+            if([regex]::Matches($raw,$pattern).Count -ne 1){throw "Invalid actual generated import UID: $file"}
+            # Replace only the generated UID value; retain every other byte,
+            # including all import settings, res:// paths and line endings.
+            $shape=[regex]::Replace($raw,$pattern,'uid="<generated>"')
+            return [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($encoding.GetBytes($shape))).ToLower()
+          }
           New-PrivateProfile 'dvor-itinerary-candidate-import'
           $game=(Resolve-Path game).Path
           & $exe --headless --editor --path $game --import *> "$out/import.log"
@@ -243,9 +294,18 @@ jobs:
           $candidateUntracked=@(git -c core.quotepath=false ls-files --others --exclude-standard)
           $candidateUntracked | Set-Content "$out/candidate-untracked.txt" -Encoding ascii
           $expectedUntracked=@($baseUntracked)+@($newUids)
-          if($expectedUntracked.Count -ne $candidateUntracked.Count -or (($expectedUntracked|Sort-Object)-join '|') -cne (($candidateUntracked|Sort-Object)-join '|')){throw 'Unexpected candidate generated files'}
+          if($expectedUntracked.Count -ne 464 -or $expectedUntracked.Count -ne $candidateUntracked.Count -or (($expectedUntracked|Sort-Object)-join '|') -cne (($candidateUntracked|Sort-Object)-join '|')){throw 'Candidate generated set must equal authenticated parent list plus exact four source UIDs'}
+          $candidateUidCount=Test-UidRegistry (Get-Location).Path 'candidate'
+          if($candidateUidCount -ne $baselineUidCount+4){throw 'Candidate resource UID count must equal exact independent parent plus four'}
           foreach($file in $baseUntracked){
-            if((Get-FileHash -Algorithm SHA256 $file).Hash -ne (Get-FileHash -Algorithm SHA256 (Join-Path $base $file)).Hash){throw "Candidate-only inherited generated file change: $file"}
+            if($file.EndsWith('.import')){
+              $baselineShape=Generated-ImportShapeHash (Join-Path $base $file)
+              $candidateShape=Generated-ImportShapeHash $file
+              "$file $baselineShape $candidateShape" | Add-Content "$out/generated-import-shape-sha256.txt" -Encoding ascii
+              if($baselineShape -ne $candidateShape){throw "Candidate generated import metadata differs besides its independent UID: $file"}
+            }
+            # Existing missing .uid files are checked for exact path, real
+            # backing source, valid syntax and all-resource uniqueness above.
           }
           git status --porcelain | Set-Content "$out/worktree-after.txt" -Encoding ascii
       - uses: actions/upload-artifact@v4
