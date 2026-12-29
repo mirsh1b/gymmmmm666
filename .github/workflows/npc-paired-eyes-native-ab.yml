@@ -1,0 +1,123 @@
+name: NPC actual reciprocal conversation FullHD native A/B
+on:
+  workflow_dispatch:
+  push:
+    branches: ['review/gym29-npc-eye-fhd-aa50']
+permissions:
+  contents: read
+env:
+  BEFORE_SHA: 'ab9e4b4937f5025ff34ae2edf292bb9a5644e25c'
+  AFTER_SHA: 'aa50bde72801f8aca01928268c40ad3bceb32503'
+  AFTER_TREE: 'f26e593b85a1fa2e02386eeb80877ca3d919175a'
+jobs:
+  native-fullhd:
+    runs-on: windows-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Capture actual game conversation before/after, hosted WARP and Dummy audio
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          $qa=Join-Path $env:RUNNER_TEMP "npc-eye-native-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $out=Join-Path $qa 'evidence'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $repo=(Get-Location).Path
+          $qsha=(git rev-parse HEAD).Trim()
+          if ($qsha -ne $env:GITHUB_SHA -or (git rev-parse 'HEAD^').Trim() -ne $env:AFTER_SHA -or (git rev-parse "$env:AFTER_SHA^").Trim() -ne $env:BEFORE_SHA -or (git rev-parse "$env:AFTER_SHA^{tree}").Trim() -ne $env:AFTER_TREE) { throw 'Incorrect exact QA/source relationship' }
+          $paths=@('game/tools/npc_paired_eyes_native_witness.gd','game/tools/npc_paired_eyes_native_witness.gd.uid','.github/workflows/npc-paired-eyes-native-ab.yml')
+          $actual=@(git diff --name-only $env:AFTER_SHA $qsha)
+          if ($actual.Count -ne 3 -or @(Compare-Object $actual $paths).Count) { throw 'QA must change exactly witness, UID and this workflow; no product edits' }
+          git config --local core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { throw 'Could not pin checkout line endings' }
+          git checkout-index -f -a
+          if ($LASTEXITCODE -ne 0) { throw 'Could not restore exact checked-out bytes' }
+          $witness=Join-Path $repo $paths[0];$uid=Join-Path $repo $paths[1]
+          if ((Get-FileHash $witness -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'f401e1f58c1a685048640eef0cf230380a8cc537254b8dde22cbfb376edb2d1c' -or (Get-FileHash $uid -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'c4694c7732b7d37d340655f8209fddf77e605306c7442a9fb1d329d4bfcccda0') { throw 'Witness bytes changed' }
+          $before=Join-Path $qa 'before'
+          git worktree add --detach $before $env:BEFORE_SHA
+          if ($LASTEXITCODE -ne 0 -or (git -C $before rev-parse HEAD).Trim() -ne $env:BEFORE_SHA) { throw 'Exact base worktree failed' }
+          # QA-only witnesses copied to baseline, never production modules.
+          foreach ($n in @('npc_paired_eyes_test.gd','npc_paired_eyes_test.gd.uid','npc_paired_eyes_native_witness.gd','npc_paired_eyes_native_witness.gd.uid')) {
+            Copy-Item (Join-Path $repo "game/tools/$n") (Join-Path $before "game/tools/$n") -Force
+          }
+          $zip=Join-Path $qa 'godot.zip'
+          $eng=Join-Path $qa 'godot'
+          curl.exe -fsSL --retry 2 --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if ($LASTEXITCODE -ne 0) { throw 'Official 4.7.2 Windows download failed' }
+          Expand-Archive $zip $eng
+          $exe=(Get-ChildItem $eng -Filter '*_console.exe' -Recurse | Select-Object -First 1).FullName
+          if (!$exe) { throw 'Missing official console engine' }
+          $engine=(& $exe --version 2>&1 | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $engine -notmatch '^4\.7\.2\.stable\.official\.[0-9a-f]+') { throw "Wrong official engine $engine" }
+          $receipt=@{}
+          foreach ($side in @('before','after')) {
+            $project=if($side -eq 'before'){Join-Path $before 'game'}else{Join-Path $repo 'game'}
+            $evidence=Join-Path $out $side
+            New-Item -ItemType Directory -Force $evidence | Out-Null
+            $env:APPDATA=Join-Path $qa "paired-eyes-data-native-$side"
+            $env:LOCALAPPDATA=Join-Path $qa "cache-$side"
+            $env:TEMP=Join-Path $qa "temp-$side"
+            $env:TMP=$env:TEMP
+            $env:XDG_DATA_HOME=$env:APPDATA
+            $env:XDG_CONFIG_HOME=Join-Path $qa "config-$side"
+            foreach ($folder in @($env:APPDATA,$env:LOCALAPPDATA,$env:TEMP,$env:XDG_CONFIG_HOME)) { New-Item -ItemType Directory -Path $folder | Out-Null }
+            $env:DVOR_NPC_VISUAL_SOURCE_SHA=if($side -eq 'before'){$env:BEFORE_SHA}else{$env:AFTER_SHA}
+            & $exe --headless --audio-driver Dummy --path $project --editor --import *> (Join-Path $evidence 'import.log')
+            if ($LASTEXITCODE -ne 0 -or (Select-String (Join-Path $evidence 'import.log') -Pattern 'SCRIPT ERROR:|Parse Error:|ERROR:')) { throw "$side import failed" }
+            & $exe --headless --audio-driver Dummy --path $project --check-only --script res://tools/npc_paired_eyes_native_witness.gd *> (Join-Path $evidence 'parse.log')
+            if ($LASTEXITCODE -ne 0 -or (Select-String (Join-Path $evidence 'parse.log') -Pattern 'SCRIPT ERROR:|Parse Error:|ERROR:')) { throw "$side parse failed" }
+            # Hosted isolated native WARP. No foreground grab, no desktop/global
+            # settings, no sound, no fallback to screen/client reconstruction.
+            & $exe --path $project --resolution 1920x1080 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script res://tools/npc_paired_eyes_native_witness.gd -- "--side=$side" "--out=$evidence" *> (Join-Path $evidence 'native.log')
+            if ($LASTEXITCODE -ne 0 -or (Select-String (Join-Path $evidence 'native.log') -Pattern 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|^ERROR:|^FAIL ')) { Get-Content (Join-Path $evidence 'native.log') -Tail 40; throw "$side native capture failed" }
+            $r=Get-Content (Join-Path $evidence 'receipt.json') -Raw | ConvertFrom-Json
+            if (!$r.passed -or $r.errors -ne 0 -or !$r.native -or $r.logic_only -or $r.os -ne 'Windows' -or $r.renderer -ne 'forward_plus' -or $r.driver -ne 'd3d12' -or $r.adapter -notmatch 'Microsoft Basic Render Driver' -or $r.display -eq 'headless' -or $r.source_sha -ne $env:DVOR_NPC_VISUAL_SOURCE_SHA -or $r.qa_sha -ne $qsha -or $r.audio -ne 'Dummy per-process' -or !$r.no_focus -or $r.shots.Count -ne 3) { throw "$side wrong native backend, source or actual receipt" }
+            if (($r.speakers -join ',') -ne '0,7,0,7,0,7' -or $r.release_frame -lt 1 -or $r.hz -ne 60) { throw "$side did not complete true reciprocal six turns and release" }
+            if (@(Compare-Object @($r.shots.label) @('listener-0','listener-7','wide')).Count) { throw "$side missing required scenes" }
+            foreach ($shot in $r.shots) {
+              $file=Join-Path $evidence $shot.file
+              if ($shot.width -ne 1920 -or $shot.height -ne 1080 -or $shot.raster_source -ne 'actual root client framebuffer' -or $shot.hud_percent -ne 100 -or $shot.render_scale -ne 1 -or $shot.quality -ne 2 -or $shot.weather -ne 0 -or $shot.time_mode -ne 2 -or $shot.hour -ne 12 -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $shot.sha256) { throw "$side raster/source/quality mismatch" }
+              $bytes=[IO.File]::ReadAllBytes($file)
+              if ($bytes.Length -lt 10000 -or [BitConverter]::ToString($bytes[0..7]) -ne '89-50-4E-47-0D-0A-1A-0A') { throw 'Original not a valid PNG signature' }
+              $width=([int]$bytes[16]*16777216)+([int]$bytes[17]*65536)+([int]$bytes[18]*256)+[int]$bytes[19]
+              $height=([int]$bytes[20]*16777216)+([int]$bytes[21]*65536)+([int]$bytes[22]*256)+[int]$bytes[23]
+              if ($width -ne 1920 -or $height -ne 1080) { throw 'Original PNG header is not Full HD' }
+              if ($shot.camera.people.Count -ne 2 -or @($shot.camera.people | Where-Object { !$_.visible -or $_.occluded }).Count) { throw 'Actual pair not visibly present unobstructed' }
+            }
+            $receipt[$side]=$r
+          }
+          function Equal-Json($a,$b) { return ((ConvertTo-Json -InputObject $a -Depth 10 -Compress) -ceq (ConvertTo-Json -InputObject $b -Depth 10 -Compress)) }
+          $beforeReceipt=$receipt['before'];$afterReceipt=$receipt['after']
+          foreach ($k in @('authority','states','nonhead','frames','release_frame','hz','engine','os','renderer','driver','adapter','audio')) { if ($beforeReceipt.$k -ne $afterReceipt.$k) { throw "Native comparison altered $k" } }
+          $pairs=@()
+          foreach ($label in @('listener-0','listener-7','wide')) {
+            $a=@($beforeReceipt.shots | Where-Object {$_.label -eq $label})[0]
+            $b=@($afterReceipt.shots | Where-Object {$_.label -eq $label})[0]
+            foreach ($k in @('frame','listener','wide','hud_visible','hud_percent','time_mode','hour','weather','quality','render_scale')) { if ($a.$k -ne $b.$k) { throw "Unmatched $label $k" } }
+            if (!(Equal-Json $a.climate $b.climate)) { throw "Unmatched $label climate" }
+            foreach ($k in @('position','target','rotation','fov','body_separation')) { if (!(Equal-Json $a.camera.$k $b.camera.$k)) { throw "Unmatched $label camera $k" } }
+            foreach ($id in @(0,7)) {
+              $pa=@($a.camera.people | Where-Object {$_.slot -eq $id})[0]
+              $pb=@($b.camera.people | Where-Object {$_.slot -eq $id})[0]
+              foreach ($k in @('slot','height_cm','position','yaw','quiet_seconds','speech_left','visible','occluded')) { if (!(Equal-Json $pa.$k $pb.$k)) { throw "Unmatched canonical pair state $label $id $k" } }
+            }
+            $la=@($a.camera.people | Where-Object {$_.slot -eq $a.listener})[0]
+            $lb=@($b.camera.people | Where-Object {$_.slot -eq $b.listener})[0]
+            if ($la.quiet_seconds -lt 1.15 -or $lb.quiet_seconds -lt 1.15 -or $la.gaze_error_deg -lt 10 -or $lb.gaze_error_deg -ge 10 -or ($la.gaze_error_deg-$lb.gaze_error_deg) -lt 5 -or $a.sha256 -eq $b.sha256) { throw "No actual settled gaze visual improvement $label" }
+            $pairs+=@{label=$label;frame=$a.frame;listener=$a.listener;camera=$a.camera.position;target=$a.camera.target;fov=$a.camera.fov;before_deg=$la.gaze_error_deg;after_deg=$lb.gaze_error_deg;before_sha=$a.sha256;after_sha=$b.sha256;before_png="before/$($a.file)";after_png="after/$($b.file)"}
+          }
+          @{passed=$true;source_before=$env:BEFORE_SHA;source_after=$env:AFTER_SHA;qa_sha=$qsha;engine=$engine;engine_zip_sha256=(Get-FileHash $zip -Algorithm SHA256).Hash;adapter=$afterReceipt.adapter;renderer=$afterReceipt.renderer;driver=$afterReceipt.driver;audio=$afterReceipt.audio;native_client_px=@(1920,1080);images=6;exact_game_digests=@{authority=$afterReceipt.authority;states=$afterReceipt.states;nonhead=$afterReceipt.nonhead};pairs=$pairs} | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $out 'comparison.json')
+          Write-Host "Verified six actual matched native FullHD originals, $($afterReceipt.adapter) hosted software WARP, Dummy audio; not owner's GPU"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: npc-pair-fhd-originals-${{ github.sha }}
+          path: ${{ runner.temp }}/npc-eye-native-${{ github.run_id }}-${{ github.run_attempt }}/evidence/
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
