@@ -48,8 +48,39 @@ func capture(g:Game,kind:String,id:int)->void:
 		ck(image.save_png(file)==OK,"Native original "+kind)
 		print("NPC_NATIVE ",kind," id=",id," pos=",g.npc_crowd.agents[id].pos," file=",file)
 
+func append_diff(out:Array,path:String,before:Variant,after:Variant)->void:
+	if out.size()>=120 or before==after:return
+	var previous:=out.size()
+	if before is Dictionary and after is Dictionary:
+		for key in before:
+			if not after.has(key):out.append({"path":path+"."+str(key),"before":before[key],"after":"<missing>"})
+			else:append_diff(out,path+"."+str(key),before[key],after[key])
+			if out.size()>=120:return
+		for key in after:
+			if not before.has(key):out.append({"path":path+"."+str(key),"before":"<missing>","after":after[key]})
+			if out.size()>=120:return
+	elif before is Array and after is Array:
+		if before.size()!=after.size():out.append({"path":path+".size","before":before.size(),"after":after.size()})
+		for i in range(mini(before.size(),after.size())):
+			append_diff(out,path+"["+str(i)+"]",before[i],after[i])
+			if out.size()>=120:return
+	else:
+		out.append({"path":path,"before_type":type_string(typeof(before)),"after_type":type_string(typeof(after)),"before":before,"after":after})
+		return
+	if out.size()==previous:
+		# Distinguish a deep container comparison from an actual unequal
+		# canonical leaf. Diagnostics only; the original strict gate stays.
+		out.append({"path":path,"before_type":type_string(typeof(before)),"after_type":type_string(typeof(after)),"before_json_sha":JSON.stringify(before,"",true,true).sha256_text(),"after_json_sha":JSON.stringify(after,"",true,true).sha256_text()})
+
+func disk_actor(a:Dictionary)->Dictionary:
+	var fields:Dictionary={}
+	for k in ["phase","pos","yaw","station","ex","kg","grip","target","effort_mode","bad_unit","failed","reps","hold","credited_hold","work_time","timer","height","blend","path","earned_s","earned_e","earned_g","earned_grip","earned_power","pending_s","pending_e","pending_g","pending_grip","pending_power","pending_mastery_seconds","life","itinerary_v1"]:
+		fields[k]=a.get(k)
+	return fields.duplicate(true)
+
 func disk_roundtrip(c:Crowd,id:int,label:String)->void:
 	var before:=small(c.agents[id],c.profiles[id])
+	var actor_before:=disk_actor(c.agents[id])
 	var earned:Array=c.agents[id].earned_s.duplicate()
 	var reps:int=int(c.agents[id].reps)
 	var profiles:Array=c.profiles.duplicate(true)
@@ -63,8 +94,29 @@ func disk_roundtrip(c:Crowd,id:int,label:String)->void:
 		ck(false,"Actual checkpoint readable")
 		return
 	print("NPC_DISK ",label," sha256=",FileAccess.get_file_as_string(target).sha256_text()," id=",id)
+	var decoded_profiles:Array=saved.profiles.duplicate(true)
+	var decoded_diff:Array=[]
+	append_diff(decoded_diff,"profiles",profiles,decoded_profiles)
 	c.become_authority(saved.profiles,saved.checkpoint)
-	ck(c.profiles==profiles and small(c.agents[id],c.profiles[id])==before and c.agents[id].earned_s==earned and int(c.agents[id].reps)==reps,"Actual mid-route/work disk reload keeps earned and pointer once "+str(id))
+	var after:=small(c.agents[id],c.profiles[id])
+	var actor_after:=disk_actor(c.agents[id])
+	var restored_diff:Array=[]
+	var actor_diff:Array=[]
+	var summary_diff:Array=[]
+	append_diff(restored_diff,"profiles",profiles,c.profiles)
+	append_diff(actor_diff,"agent",actor_before,actor_after)
+	append_diff(summary_diff,"summary",before,after)
+	# Exact actual disk input and post-restore snapshot remain available even
+	# if the original composite gate fails; no alternate synthetic result.
+	var after_target:=target.get_basename()+"_after.json"
+	ck(DiskSave.write(after_target,{"profiles":c.profiles,"checkpoint":c.checkpoint_data()})==OK,"Actual isolated post-restore checkpoint "+label)
+	print("NPC_DISK_COMPARE ",label," id=",id," decode_profiles_eq=",decoded_profiles==profiles," restored_profiles_eq=",c.profiles==profiles," summary_eq=",after==before," earned_eq=",c.agents[id].earned_s==earned," reps_eq=",int(c.agents[id].reps)==reps)
+	print("NPC_DISK_PROFILE_SHA ",label," before=",JSON.stringify(profiles,"",true,true).sha256_text()," decoded=",JSON.stringify(decoded_profiles,"",true,true).sha256_text()," after=",JSON.stringify(c.profiles,"",true,true).sha256_text())
+	print("NPC_DISK_DECODE_DIFF ",label," ",JSON.stringify(decoded_diff,"",true,true))
+	print("NPC_DISK_RESTORE_DIFF ",label," ",JSON.stringify(restored_diff,"",true,true))
+	print("NPC_DISK_ACTOR_DIFF ",label," ",JSON.stringify(actor_diff,"",true,true))
+	print("NPC_DISK_SUMMARY_DIFF ",label," ",JSON.stringify(summary_diff,"",true,true))
+	ck(c.profiles==profiles and after==before and c.agents[id].earned_s==earned and int(c.agents[id].reps)==reps,"Actual mid-route/work disk reload keeps earned and pointer once "+str(id))
 
 func legacy_checkpoint_tests(c:Crowd)->void:
 	# Detached copies of genuine current world state: malformed optional

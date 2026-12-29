@@ -25,7 +25,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - name: Exact source and pinned Windows Godot 4.7.2 baseline/candidate proofs
         shell: pwsh
@@ -36,19 +36,21 @@ jobs:
           New-Item -ItemType Directory -Force $out,$qa | Out-Null
           $head=(git rev-parse HEAD).Trim()
           $revisionParent=(git rev-parse HEAD^).Trim()
-          $firstRevisionParent=(git rev-parse HEAD^^).Trim()
-          $parent=(git rev-parse HEAD^^^).Trim()
+          $importRevisionParent=(git rev-parse HEAD^^).Trim()
+          $firstCandidateParent=(git rev-parse HEAD^^^).Trim()
+          $parent=(git rev-parse HEAD^^^^).Trim()
           $tree=(git rev-parse 'HEAD^{tree}').Trim()
-          @("head=$head","revision_parent=$revisionParent","first_revision_parent=$firstRevisionParent","parent=$parent","tree=$tree","ref=$env:GITHUB_REF") | Set-Content "$out/source.txt" -Encoding ascii
-          if($head -ne $env:GITHUB_SHA -or $revisionParent -ne '672d9c5599bd57f17ce0178c2d3c947c8d575433' -or $firstRevisionParent -ne 'c21bf211848dc6e144c4a48d9ea728e9f06c41f4' -or $parent -ne '2f0c612d7960bedcd6dd8084b7ef67ee5edd574d' -or $env:GITHUB_REF -ne 'refs/heads/qa/gym29-npc-itinerary-seat5r7'){throw 'Exact isolated source/ref mismatch'}
+          @("head=$head","revision_parent=$revisionParent","import_revision_parent=$importRevisionParent","first_candidate_parent=$firstCandidateParent","parent=$parent","tree=$tree","ref=$env:GITHUB_REF") | Set-Content "$out/source.txt" -Encoding ascii
+          if($head -ne $env:GITHUB_SHA -or $revisionParent -ne 'd7eefd85292089fdffc9402497144c723b7f5a6e' -or $importRevisionParent -ne '672d9c5599bd57f17ce0178c2d3c947c8d575433' -or $firstCandidateParent -ne 'c21bf211848dc6e144c4a48d9ea728e9f06c41f4' -or $parent -ne '2f0c612d7960bedcd6dd8084b7ef67ee5edd574d' -or $env:GITHUB_REF -ne 'refs/heads/qa/gym29-npc-itinerary-seat5r7'){throw 'Exact isolated source/ref mismatch'}
           $revisionDiff=@(git -c core.quotepath=false diff --name-status --no-renames HEAD^ HEAD)
-          $revisionDiff | Set-Content "$out/workflow-only-revision.txt" -Encoding ascii
-          if($revisionDiff.Count -ne 1 -or $revisionDiff[0] -cne "M`t.github/workflows/npc-itinerary-seat5r7.yml"){throw 'Revision must change only the QA workflow'}
+          $revisionDiff | Set-Content "$out/test-only-revision.txt" -Encoding ascii
+          $expectedRevision=@("M`t.github/workflows/npc-itinerary-seat5r7.yml","M`tgame/tools/npc_itinerary_world_test.gd")
+          if($revisionDiff.Count -ne 2 -or (($revisionDiff|Sort-Object)-join '|') -cne (($expectedRevision|Sort-Object)-join '|')){throw 'Revision must change only the two QA paths'}
           $hashes=[ordered]@{
             'game/npc/resident_itinerary.gd'='2bedc908d5f6beedff9b6367f973954b686d69a3c52e4a9bbd2b786d6850b225'
             'game/npc/resident_itinerary_adapter.gd'='9eb3e41ce1eeb7819ad82bce2aa2184c160c05b68c75b5286579132de2f5f436'
             'game/tools/resident_itinerary_model_test.gd'='5c5e668bb33d21a644c73d24059d9e43f2db2461c539f01d4f3234c380594bea'
-            'game/tools/npc_itinerary_world_test.gd'='6d52ec53e15ea3c5e07bdff743f9ccb9ad943db1c6f2bdeb9fa7bec34de2fd31'
+            'game/tools/npc_itinerary_world_test.gd'='e5b3a0d8a7ae420c9f42a2f704d6f81c13b3f400b39ea3d55426112252148f8f'
             'game/npc/leisure.gd'='f1a9b13bfb650964e96924e90381565fc8a1c136102461488a642c38203cf11a'
             'game/npc/training.gd'='37088c0ed6d178a0567ecfd5c4a212c6ec30666f1aa9648bb0e5738337ad5651'
             'game/npc_training.gd'='ddd9afc2650c0da1159ce271f14322d62e198e9a54997440c0e2cff6b410a0e6'
@@ -223,7 +225,7 @@ jobs:
           }
           foreach($file in $hashes.Keys){
             $script=$file.Substring(5)
-            $tag=$script.Replace('/','_')
+            $tag=$script.Replace('/','__')
             $log="$out/check-$tag.log"
             & $exe --headless --path $game --check-only --script "res://$script" *> $log
             $rc=$LASTEXITCODE
@@ -263,16 +265,88 @@ jobs:
             "$($case.Name)=$rc" | Add-Content "$out/exit-codes.txt" -Encoding ascii
             $summary=@(Select-String -Path $log -Pattern $case.Pattern)
             Get-Content $log -Tail 30
+            if($case.Name -eq 'world'){
+              # Preserve candidate's actual saved input and actual post-restore
+              # JSON even when its original strict disk gate fails.
+              $profileDir=Split-Path $env:APPDATA -Parent
+              Get-ChildItem $profileDir -Recurse -File -Filter 'itinerary_world_*.json' | ForEach-Object {
+                Copy-Item $_.FullName (Join-Path $out $_.Name)
+                "$($_.Name) $((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())" | Add-Content "$out/disk-sha256.txt" -Encoding ascii
+              }
+              $inputs=@(Get-ChildItem $out -File -Filter 'itinerary_world_*.json' | Where-Object {$_.Name -match '^itinerary_world_[0-9]+_(route|work)\.json$'})
+              if($inputs.Count -eq 2){
+                # This transient QA probe executes using the independently
+                # imported exact 2f0 parent Game/Crowd/DiskSave, not our
+                # candidate restore implementation or a synthetic profile.
+                $probe=Join-Path $base 'game/tools/_npc_itinerary_disk_baseline_probe.gd'
+                if(Test-Path $probe){throw 'Diagnostic probe path already exists'}
+                $probeSource=@'
+          extends SceneTree
+          # Diagnostic-only control launched on exact unmodified baseline product source
+          # using the two actual disk checkpoints emitted by the candidate real Game.
+          const Game=preload("res://game.gd")
+          const Slots=preload("res://save_slots.gd")
+          const DiskSave=preload("res://npc_disk_save.gd")
+          func _initialize()->void:call_deferred("run")
+          func run()->void:
+          	var args:=OS.get_cmdline_user_args()
+          	var profile:=OS.get_user_data_dir().replace("\\","/")
+          	if args.size()!=2 or not profile.contains("/dvor-npc-itinerary-baseline-qa."):
+          		printerr("Private actual baseline diagnostic requires disk input and output")
+          		quit(2);return
+          	var saved:Variant=DiskSave.read(args[0])
+          	if not saved is Dictionary or saved.profiles.size()!=30 or saved.checkpoint.size()!=30:
+          		printerr("Missing actual candidate disk snapshot")
+          		quit(2);return
+          	var g:=Game.new()
+          	g.save_store=Slots.new("user://itinerary_baseline_probe_"+str(OS.get_process_id()),"")
+          	g.slot_index=-1
+          	root.add_child(g)
+          	g.set_process(false);g.set_physics_process(false)
+          	var c=g.npc_crowd
+          	c.set_process(false)
+          	c.become_authority(saved.profiles,saved.checkpoint)
+          	var result:=DiskSave.write(args[1],{"profiles":c.profiles,"checkpoint":c.checkpoint_data()})
+          	if result!=OK or c.profiles.size()!=30 or c.agents.size()!=30:
+          		printerr("Actual baseline restore/output failed")
+          		g.free();quit(1);return
+          	print("BASELINE_DISK_CONTROL input=",args[0].get_file()," profiles_sha=",JSON.stringify(c.profiles,"",true,true).sha256_text()," output_sha=",FileAccess.get_file_as_string(args[1]).sha256_text()," actors=",c.agents.size())
+          	g.free();quit(0)
+          '@
+                [IO.File]::WriteAllText($probe,$probeSource,[System.Text.UTF8Encoding]::new($false))
+                Copy-Item $probe "$out/baseline-control-probe.gd"
+                (Get-FileHash -Algorithm SHA256 $probe).Hash.ToLower() | Set-Content "$out/baseline-control-probe-sha256.txt" -Encoding ascii
+                try{
+                  foreach($diskInput in $inputs){
+                    if($diskInput.Name -notmatch '_(route|work)\.json$'){throw 'Unexpected diagnostic input name'}
+                    $label=$Matches[1]
+                    New-PrivateProfile 'dvor-npc-itinerary-baseline-qa'
+                    $controlResult="$out/baseline-$label-after.json"
+                    $controlLog="$out/baseline-$label-control.log"
+                    & $exe --headless --path "$base/game" --script res://tools/_npc_itinerary_disk_baseline_probe.gd -- $diskInput.FullName $controlResult *> $controlLog
+                    $controlRc=$LASTEXITCODE
+                    "baseline-$label-control=$controlRc" | Add-Content "$out/exit-codes.txt" -Encoding ascii
+                    Get-Content $controlLog -Tail 6
+                    if($controlRc -ne 0 -or (Select-String -Path $controlLog -Pattern $errorPattern) -or @(Select-String -Path $controlLog -Pattern '^BASELINE_DISK_CONTROL ').Count -ne 1 -or !(Test-Path $controlResult)){throw "Actual independent parent disk control failed: $label"}
+                    "$([IO.Path]::GetFileName($controlResult)) $((Get-FileHash -Algorithm SHA256 $controlResult).Hash.ToLower())" | Add-Content "$out/disk-sha256.txt" -Encoding ascii
+                  }
+                }finally{
+                  Remove-Item -LiteralPath $probe -Force
+                  if(Test-Path "$probe.uid"){Remove-Item -LiteralPath "$probe.uid" -Force}
+                }
+                $postControlTracked=@(git -C $base -c core.quotepath=false diff --name-status --no-renames HEAD)
+                $postControlUntracked=@(git -C $base -c core.quotepath=false ls-files --others --exclude-standard)
+                if(($postControlTracked-join '|') -cne ($baseDiff-join '|') -or ($postControlUntracked-join '|') -cne ($baseUntracked-join '|')){throw 'Temporary baseline control changed the exact baseline path set'}
+              }else{
+                "Missing one of two actual candidate disk inputs; count=$($inputs.Count)" | Add-Content "$out/disk-sha256.txt" -Encoding ascii
+                if($rc -eq 0){throw 'Successful world test omitted actual disk diagnostics'}
+              }
+            }
             if($rc -ne 0 -or (Select-String -Path $log -Pattern $errorPattern) -or $summary.Count -ne 1){throw "Actual test failed or missing unique summary: $($case.Name)"}
             "$($case.Name): $($summary[0].Line)" | Add-Content "$out/results.txt" -Encoding utf8
             if($case.Name -eq 'world'){
               foreach($pattern in @('NPC_DISK route sha256=','NPC_DISK work sha256=','NPC_PREEMPT resident=','NPC_FULL_STEP sim_seconds=90','visits=[1-9][0-9]*','authored=[1-9][0-9]*','goals=[1-9][0-9]*','support=[1-9][0-9]*','browse=[1-9][0-9]*','civil_trip=[1-9][0-9]*','civil_return=[1-9][0-9]*')){
                 if(!(Select-String -Path $log -Pattern $pattern)){throw "Missing actual world witness $pattern"}
-              }
-              $profileDir=Split-Path $env:APPDATA -Parent
-              Get-ChildItem $profileDir -Recurse -File -Filter 'itinerary_world_*.json' | ForEach-Object {
-                Copy-Item $_.FullName (Join-Path $out $_.Name)
-                "$($_.Name) $((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())" | Add-Content "$out/disk-sha256.txt" -Encoding ascii
               }
             }
             if($case.Name -eq 'autonomous-iron' -and @(Select-String -Path $log -Pattern '^AUTO_IRON ').Count -ne 3){throw 'Missing a real authored iron routine'}
