@@ -1,0 +1,176 @@
+name: Actual compact sports gallery A/B
+on:
+  push:
+    branches: ['qa/shop-gallery-density-1229-ab811']
+permissions:
+  contents: read
+jobs:
+  original:
+    name: ${{ matrix.side }} shop
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [baseline, candidate]
+    env:
+      SHOP_SIDE: ${{ matrix.side }}
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Actual legal shop camera, all preferences, real native interaction
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          $parent='ab811b9dfc60dab11634f4bfb0a4c366e530c62e'
+          if($env:GITHUB_REF -ne 'refs/heads/qa/shop-gallery-density-1229-ab811' -or (git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA -or (git rev-parse HEAD^).Trim() -ne $parent){throw 'Wrong exact scoped source or parent'}
+          $expected=@('.github/workflows/shop-gallery-density-native.yml','game/campus_shop.gd','game/tools/shop_gallery_density_live_witness.gd','game/tools/shop_gallery_density_live_witness.gd.uid')|Sort-Object
+          if(Compare-Object @((git diff --name-only HEAD^ HEAD)|Sort-Object) $expected){throw 'Unexpected change scope'}
+          $approved=@{'game/campus_shop.gd'='03a3465623e8d2e8380356418d671170c3177ac2';'game/tools/shop_gallery_density_live_witness.gd'='c95aaaf13ec53ef44e483eeb94bd398008c6fc2e';'game/tools/shop_gallery_density_live_witness.gd.uid'='ffe600d8d539545146d75be78433f99e45ffb042'}
+          foreach($rel in $approved.Keys){if((git rev-parse ("HEAD:"+$rel)).Trim() -ne $approved[$rel]){throw "Not exact approved blob $rel"}}
+          $side=$env:SHOP_SIDE
+          if($side -notin @('baseline','candidate')){throw 'Wrong isolated side'}
+          $qa="$env:RUNNER_TEMP/shop-gallery-density";$out="$qa/out"
+          New-Item -ItemType Directory -Force $out|Out-Null
+          $candidate=(Resolve-Path .).Path;$baseline="$qa/baseline"
+          git worktree add --detach $baseline $parent
+          if($LASTEXITCODE -ne 0 -or (git -C $baseline rev-parse HEAD).Trim() -ne $parent){throw 'Missing exact baseline'}
+          $added=@('game/tools/shop_gallery_density_live_witness.gd','game/tools/shop_gallery_density_live_witness.gd.uid')
+          foreach($rel in $added){Copy-Item (Join-Path $candidate $rel) (Join-Path $baseline $rel)}
+          $source=@('.github/workflows/shop-gallery-density-native.yml','game/campus_shop.gd','game/tools/shop_gallery_density_live_witness.gd','game/tools/shop_gallery_density_live_witness.gd.uid','game/tools/editorial_shop_live_witness.gd','game/economy.gd','game/sport_nutrition.gd','game/cosmetic_catalog.gd','game/core/height_purchase.gd','game/game.gd','game/AGENTS.md')
+          $afterHash=@{};$beforeHash=@{}
+          foreach($rel in $source){
+            $file=Join-Path $candidate $rel
+            if((git -C $candidate hash-object --no-filters $file).Trim() -ne (git -C $candidate rev-parse ("HEAD:"+$rel)).Trim()){throw "Candidate raw source mismatch $rel"}
+            $afterHash[$rel]=(Get-FileHash $file -Algorithm SHA256).Hash
+            if($rel -ne '.github/workflows/shop-gallery-density-native.yml'){
+              $old=Join-Path $baseline $rel
+              $want=if($rel -in $added){$approved[$rel]}else{(git -C $baseline rev-parse ("HEAD:"+$rel)).Trim()}
+              if((git -C $baseline hash-object --no-filters $old).Trim() -ne $want){throw "Baseline raw source mismatch $rel"}
+              $beforeHash[$rel]=(Get-FileHash $old -Algorithm SHA256).Hash
+            }
+          }
+          $afterHash|ConvertTo-Json|Set-Content -Encoding utf8 "$out/candidate-source.json"
+          $beforeHash|ConvertTo-Json|Set-Content -Encoding utf8 "$out/baseline-source.json"
+          Set-Content -Encoding ascii "$out/head.txt" $env:GITHUB_SHA
+          Set-Content -Encoding ascii "$out/parent.txt" $parent
+          $archive="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $archive
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $archive $bin
+          $exe=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe'|Select-Object -First 1).FullName
+          $version=(& $exe --version|Out-String).Trim()
+          if($LASTEXITCODE -ne 0 -or !$version.StartsWith('4.7.2.stable.official')){throw "Unexpected exact Godot $version"}
+          Set-Content -Encoding ascii "$out/engine.txt" $version
+          function RunGodot([string]$name,[int]$seconds,[string[]]$params){
+            $profile="dvor-premium-shop-qa-$side-$name"
+            $env:APPDATA="$qa/$profile";$env:LOCALAPPDATA="$qa/$profile-local";$env:TEMP="$qa/$profile-temp";$env:TMP=$env:TEMP
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP|Out-Null
+            $info=[Diagnostics.ProcessStartInfo]::new();$info.FileName=$exe;$info.UseShellExecute=$false;$info.CreateNoWindow=$true
+            $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
+            foreach($arg in (@('--audio-driver','Dummy')+$params)){[void]$info.ArgumentList.Add($arg)}
+            $child=[Diagnostics.Process]::Start($info)
+            $stdout=$child.StandardOutput.ReadToEndAsync();$stderr=$child.StandardError.ReadToEndAsync()
+            $timedOut=!$child.WaitForExit($seconds*1000)
+            if($timedOut){$child.Kill($true);$child.WaitForExit()}
+            $rc=$child.ExitCode;$log="$out/$name.log"
+            [IO.File]::WriteAllText($log,$stdout.GetAwaiter().GetResult()+[Environment]::NewLine+$stderr.GetAwaiter().GetResult(),[Text.UTF8Encoding]::new($false))
+            Get-Content $log -Tail 30|Write-Host
+            if($timedOut -or $rc -ne 0 -or (Select-String $log -Quiet -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:|^FAIL ')){throw "$name actual failed rc=$rc timedOut=$timedOut"}
+          }
+          $repo=if($side -eq 'baseline'){$baseline}else{$candidate}
+          $game=Join-Path $repo 'game'
+          RunGodot 'import' 240 @('--headless','--editor','--path',$game,'--import','--quit')
+          RunGodot 'parse-shop' 60 @('--headless','--path',$game,'--check-only','--script','res://campus_shop.gd')
+          RunGodot 'parse-witness' 60 @('--headless','--path',$game,'--check-only','--script','res://tools/shop_gallery_density_live_witness.gd')
+          $env:SHOP_DENSITY_VARIANT=$side;$env:PREMIUM_SHOP_SIDE='after';$env:PREMIUM_SHOP_NATIVE='1';$env:PREMIUM_SHOP_OUT="$out/native"
+          New-Item -ItemType Directory -Force $env:PREMIUM_SHOP_OUT|Out-Null
+          RunGodot 'actual-shop' 1800 @('--path',$game,'--resolution','800x600','--rendering-method','forward_plus','--rendering-driver','d3d12','--disable-render-loop','--fixed-fps','60','--script','res://tools/shop_gallery_density_live_witness.gd')
+          $log="$out/actual-shop.log"
+          if(!(Select-String $log -Quiet -Pattern '^SHOP_DENSE_AUDIO Dummy\s*$') -or !(Select-String $log -Quiet -Pattern 'D3D12.*Forward\+|Forward\+.*D3D12') -or !(Select-String $log -Quiet -Pattern "^SHOP_DENSE_RESULT $side [1-9][0-9]* checks 0 failures; originals=2\s*$")){throw 'Missing actual native/Dummy/zero failure proof'}
+          $receipt=Get-Content "$out/native/shop-dense-receipt.json" -Raw|ConvertFrom-Json -AsHashtable
+          if($receipt.variant -ne $side -or $receipt.bad -ne 0 -or $receipt.checks -lt 1000 -or $receipt.states.Count -ne 18 -or $receipt.images.Count -ne 2 -or $receipt.match.Count -ne 2 -or $receipt.display -eq 'headless'){throw 'Incomplete actual receipt'}
+          $rows=@{}
+          foreach($r in $receipt.states){
+            $k="$($r.zone)-$($r.client[0])x$($r.client[1])-$([math]::Round(100*$r.pref))"
+            if($rows.Contains($k) -or $r.full -lt 1 -or $r.item_sha256 -notmatch '^[a-f0-9]{64}$'){throw "Invalid actual state $k"}
+            $rows[$k]=$r
+          }
+          foreach($zone in @('sports','grocery')){foreach($size in @('1920x1080','1280x720','800x600')){foreach($pref in @(100,115,130)){if(!$rows.Contains("$zone-$size-$pref")){throw "Missing actual size/pref $zone/$size/$pref"}}}}
+          $actual=$rows['sports-1920x1080-100']
+          if($side -eq 'baseline' -and ($actual.full -ne 12 -or $actual.columns -ne 4)){throw 'Unexpected actual baseline'}
+          if($side -eq 'candidate' -and ($actual.full -ne 19 -or $actual.columns -ne 5 -or $actual.last_end -gt $actual.view_end+.5)){throw 'Actual candidate all19 not verified'}
+          if(@(Get-ChildItem "$out/native" -File -Filter '*.png').Count -ne 2){throw 'Unexpected original count'}
+          foreach($zone in @('sports','grocery')){
+            $tag="$zone-1920x1080-100";$i=@($receipt.images|Where-Object {$_.tag -eq $tag})
+            if($i.Count -ne 1 -or ($i[0].client -join ',') -ne '1920,1080' -or ($i[0].root -join ',') -ne '1920,1080' -or $i[0].match -ne $receipt.match[$tag]){throw "Missing actual 100 percent original $tag"}
+            $file=Join-Path "$out/native" $i[0].file;$bytes=[IO.File]::ReadAllBytes($file)
+            if($bytes.Length -lt 24 -or [BitConverter]::ToString($bytes,0,8) -ne '89-50-4E-47-0D-0A-1A-0A' -or [Text.Encoding]::ASCII.GetString($bytes,12,4) -ne 'IHDR' -or ($bytes[16..23] -join ',') -ne '0,0,7,128,0,0,4,56' -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $i[0].sha256){throw "Wrong original raw dimensions/hash $tag"}
+            if(!(Select-String $log -Quiet -Pattern "SHOP_DENSE_NATIVE $tag client=\(1920,\s*1080\) root=\(1920,\s*1080\) SHA256=$($i[0].sha256) MATCH=$($i[0].match) adapter=")){throw "Actual native image ledger missing $tag"}
+          }
+          foreach($rel in $afterHash.Keys){if((Get-FileHash (Join-Path $candidate $rel) -Algorithm SHA256).Hash -ne $afterHash[$rel]){throw "Candidate source changed $rel"}}
+          foreach($rel in $beforeHash.Keys){if((Get-FileHash (Join-Path $baseline $rel) -Algorithm SHA256).Hash -ne $beforeHash[$rel]){throw "Baseline source changed $rel"}}
+          Write-Host "ORIGINAL SHOP VERIFIED $side all18 actual states, FullHD100 $($actual.full)/19, original images2 and real persisted purchase."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shop-density-original-${{ matrix.side }}
+          path: ${{ runner.temp }}/shop-gallery-density/out/
+          retention-days: 7
+  compare:
+    needs: original
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shop-density-original-*
+          path: ${{ runner.temp }}/shop-density-comparison
+      - name: Strict exact original A/B matched product, camera and placement
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $out="$env:RUNNER_TEMP/shop-density-comparison"
+          $bDir="$out/shop-density-original-baseline";$aDir="$out/shop-density-original-candidate"
+          foreach($d in @($bDir,$aDir)){if((Get-Content "$d/head.txt" -Raw).Trim() -ne $env:GITHUB_SHA -or (Get-Content "$d/parent.txt" -Raw).Trim() -ne 'ab811b9dfc60dab11634f4bfb0a4c366e530c62e'){throw 'Mixed exact source'}}
+          foreach($name in @('candidate-source.json','baseline-source.json')){
+            $old=Get-Content "$bDir/$name" -Raw|ConvertFrom-Json -AsHashtable;$new=Get-Content "$aDir/$name" -Raw|ConvertFrom-Json -AsHashtable
+            if($old.Count -ne $new.Count){throw 'Source list mismatch'}
+            foreach($rel in $old.Keys){if($old[$rel] -ne $new[$rel]){throw "Mixed raw source $rel"}}
+          }
+          $b=Get-Content "$bDir/native/shop-dense-receipt.json" -Raw|ConvertFrom-Json -AsHashtable
+          $a=Get-Content "$aDir/native/shop-dense-receipt.json" -Raw|ConvertFrom-Json -AsHashtable
+          if($b.engine -ne $a.engine -or $b.adapter -ne $a.adapter -or $b.states.Count -ne 18 -or $a.states.Count -ne 18){throw 'Mixed exact native engine/adapter or geometry missing'}
+          $br=@{};$ar=@{}
+          foreach($r in $b.states){$br["$($r.zone)-$($r.client[0])x$($r.client[1])-$([math]::Round(100*$r.pref))"]=$r}
+          foreach($r in $a.states){$ar["$($r.zone)-$($r.client[0])x$($r.client[1])-$([math]::Round(100*$r.pref))"]=$r}
+          foreach($k in $br.Keys){
+            $x=$br[$k];$y=$ar[$k]
+            if($null -eq $y -or $x.item_sha256 -ne $y.item_sha256 -or $x.total -ne $y.total -or [math]::Abs($x.min_buy_target-$y.min_buy_target) -gt .15){throw "Actual price/stock/art/target changed $k"}
+            if($k -like 'sports-1920x1080-*'){
+              if($x.full -ne 12 -or $y.full -lt 15 -or $y.min_width -lt $x.min_width-.15 -or $y.min_art -lt 111.8){throw "Full HD density unsafe $k"}
+              if($k -eq 'sports-1920x1080-100' -and $y.full -ne 19){throw 'All19 primary cards not visible'}
+            }else{
+              if($x.columns -ne $y.columns -or $x.full -ne $y.full){throw "Existing other state changed $k"}
+              foreach($field in @('min_width','min_art','last_end','view_end')){if([math]::Abs($x[$field]-$y[$field]) -gt .15){throw "Existing geometry changed $k/$field"}}
+            }
+          }
+          foreach($tag in @('sports-1920x1080-100','grocery-1920x1080-100')){
+            $bi=@($b.images|Where-Object {$_.tag -eq $tag})[0];$ai=@($a.images|Where-Object {$_.tag -eq $tag})[0]
+            if($bi.match -ne $ai.match -or $b.match[$tag] -ne $a.match[$tag] -or $bi.adapter -ne $ai.adapter){throw "Actual camera/lighting/catalog/adapter mismatch $tag"}
+            if((Get-FileHash "$bDir/native/$($bi.file)" -Algorithm SHA256).Hash -ne $bi.sha256 -or (Get-FileHash "$aDir/native/$($ai.file)" -Algorithm SHA256).Hash -ne $ai.sha256){throw "Actual raw original changed $tag"}
+            if($tag -like 'sports*' -and $bi.sha256 -eq $ai.sha256){throw 'Sports A/B original did not change'}
+          }
+          @{baseline=$b;candidate=$a}|ConvertTo-Json -Depth 10|Set-Content -Encoding utf8 "$out/shop-density-verified.json"
+          Write-Host 'ACTUAL FULLHD100 SPORTS 12 -> 19, unchanged real product/price/stock/art/target data, exact matched camera and original root PNGs.'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shop-density-verified-comparison
+          path: ${{ runner.temp }}/shop-density-comparison/shop-density-verified.json
+          retention-days: 7

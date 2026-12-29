@@ -363,11 +363,14 @@ func fit_store()->void:
 	var sports:=store=="sports"
 	var can_gallery:=vp.x>=1000. and vp.y>=540. and not store.is_empty()
 	var use_gallery:=can_gallery and gallery_requested
-	var w:=minf(vp.x-18.0,1480 if sports or use_gallery else 1150)
+	# A Full HD sports gallery can fit a fifth equally wide product column
+	# without sacrificing the actual category rail or selected inspector.
+	var wide_gallery:=sports and use_gallery and vp.x>=1700. and vp.y>=900.
+	var w:=minf(vp.x-18.0,1736. if wide_gallery else (1480. if sports or use_gallery else 1150.))
 	var usable:=w-26.
 	if use_gallery:usable-=((156. if w<1200. else 180.)+12. if sports else 0.)+(205. if w<1200. else 250.)+12.
 	var cols:=clampi(floori(usable/(218.0+62.0*(pref-1.0))),1,5 if sports else 4)
-	if use_gallery:cols=clampi(floori(usable/(176.0+52.0*(pref-1.0))),2,4 if sports else 4)
+	if use_gallery:cols=clampi(floori(usable/(176.0+52.0*(pref-1.0))),2,5 if wide_gallery else 4)
 	elif w<820 and (pref>=1.25 or not sports):cols=2
 	var rows:=ceili(float(catalog("sports").size())/cols)
 	var sports_h:=minf(800.0,202.0+rows*(102.0+82.0*(pref-1.0))+(16.0 if pref>=1.15 else 0.0))
@@ -397,6 +400,10 @@ func fit_store()->void:
 		tile.add_theme_stylebox_override("panel",tile_skin(id,false));var stack:VBoxContainer=tile.get_child(0)
 		stack.add_theme_constant_override("separation",roundi(4*u));stack.get_child(0).add_theme_constant_override("separation",roundi(6*u))
 		var art_px:=clampf(cell_w/u*.62,102.,154.) if use_gallery else (49.+14.*(pref-1.))
+		# Keep unmistakable authored product photography and a full-size
+		# selected image in the inspector. Only the repeated wide-grid image
+		# gets a shorter frame, leaving more room for names/prices/actions.
+		if wide_gallery:art_px=minf(art_px,112.)
 		icons[id].custom_minimum_size=Vector2(0. if use_gallery else art_px,art_px)*u
 		art_frames[id].size_flags_horizontal=Control.SIZE_EXPAND_FILL if use_gallery else Control.SIZE_SHRINK_CENTER
 		art_frames[id].custom_minimum_size.y=art_px*u
