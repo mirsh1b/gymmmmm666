@@ -348,10 +348,15 @@ func _run() -> void:
 	var visitor: Dictionary=match_crowd.agents[1]
 	visitor.phase="rest"
 	visitor.visit_left=0.0
-	check(match_crowd.begin_social(1) and visitor.social_kind=="water","Visit expiry routes NPC to an on-map break")
-	visitor.path=[]
-	match_crowd.social_tick(1,0.02,[])
-	check(not visitor.away and visitor.phase=="social","NPC stays active on map during break")
+	var visits_before:int=int(match_crowd.profiles[1].visits)
+	var cursor_before:int=int(match_crowd.profiles[1].cursor)
+	var goal_before:int=int(match_crowd.profiles[1].goal_cursor)
+	var original_pos:Vector3=visitor.pos
+	check(not match_crowd.begin_social(1),"Detached owner has no physical scenery route")
+	check(int(match_crowd.profiles[1].visits)==visits_before and int(match_crowd.profiles[1].cursor)==cursor_before and int(match_crowd.profiles[1].goal_cursor)==goal_before and visitor.pos==original_pos and not visitor.away and not visitor.has("itinerary_v1"),"Timer/invalid owner alone cannot invent visit, plan or movement")
+	# Separate legacy social checkpoint fixture; real arrival is covered by
+	# npc_itinerary_world_test through the actual Game route controller.
+	visitor.erase("itinerary_v1")
 	visitor.phase="social"
 	visitor.social_kind="water"
 	visitor.social_time=1.0

@@ -1,0 +1,230 @@
+name: Offline NPC itinerary actual world Windows
+on:
+  push:
+    branches: ['qa/gym29-npc-itinerary-seat5r7']
+    paths:
+      - game/npc/resident_itinerary.gd
+      - game/npc/resident_itinerary_adapter.gd
+      - game/tools/resident_itinerary_model_test.gd
+      - game/tools/npc_itinerary_world_test.gd
+      - game/npc/leisure.gd
+      - game/npc/training.gd
+      - game/npc_training.gd
+      - game/npc/roster.gd
+      - game/tools/npc_test.gd
+      - .github/workflows/npc-itinerary-seat5r7.yml
+permissions:
+  contents: read
+jobs:
+  actual-world:
+    runs-on: windows-2025
+    timeout-minutes: 55
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact source and pinned Windows Godot 4.7.2 baseline/candidate proofs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $out="$env:RUNNER_TEMP/npc-itinerary-proof"
+          $qa="$env:RUNNER_TEMP/npc-itinerary-isolated"
+          New-Item -ItemType Directory -Force $out,$qa | Out-Null
+          $head=(git rev-parse HEAD).Trim()
+          $parent=(git rev-parse HEAD^).Trim()
+          $tree=(git rev-parse 'HEAD^{tree}').Trim()
+          @("head=$head","parent=$parent","tree=$tree","ref=$env:GITHUB_REF") | Set-Content "$out/source.txt" -Encoding ascii
+          if($head -ne $env:GITHUB_SHA -or $parent -ne '2f0c612d7960bedcd6dd8084b7ef67ee5edd574d' -or $env:GITHUB_REF -ne 'refs/heads/qa/gym29-npc-itinerary-seat5r7'){throw 'Exact isolated source/ref mismatch'}
+          $hashes=[ordered]@{
+            'game/npc/resident_itinerary.gd'='2bedc908d5f6beedff9b6367f973954b686d69a3c52e4a9bbd2b786d6850b225'
+            'game/npc/resident_itinerary_adapter.gd'='9eb3e41ce1eeb7819ad82bce2aa2184c160c05b68c75b5286579132de2f5f436'
+            'game/tools/resident_itinerary_model_test.gd'='5c5e668bb33d21a644c73d24059d9e43f2db2461c539f01d4f3234c380594bea'
+            'game/tools/npc_itinerary_world_test.gd'='6d52ec53e15ea3c5e07bdff743f9ccb9ad943db1c6f2bdeb9fa7bec34de2fd31'
+            'game/npc/leisure.gd'='f1a9b13bfb650964e96924e90381565fc8a1c136102461488a642c38203cf11a'
+            'game/npc/training.gd'='37088c0ed6d178a0567ecfd5c4a212c6ec30666f1aa9648bb0e5738337ad5651'
+            'game/npc_training.gd'='ddd9afc2650c0da1159ce271f14322d62e198e9a54997440c0e2cff6b410a0e6'
+            'game/npc/roster.gd'='100047b04966f91f6a48bfaae0d7d860ccbc124e0e755f9ec35f96b0fcbacdb4'
+            'game/tools/npc_test.gd'='f3a40a308376dcc5830fd0c3779002bff4dc789834df70e0694b825261f580f2'
+          }
+          $paths=[ordered]@{
+            'game/npc/resident_itinerary.gd'='A'
+            'game/npc/resident_itinerary_adapter.gd'='A'
+            'game/tools/resident_itinerary_model_test.gd'='A'
+            'game/tools/npc_itinerary_world_test.gd'='A'
+            'game/npc/leisure.gd'='M'
+            'game/npc/training.gd'='M'
+            'game/npc_training.gd'='M'
+            'game/npc/roster.gd'='M'
+            'game/tools/npc_test.gd'='M'
+            '.github/workflows/npc-itinerary-seat5r7.yml'='A'
+          }
+          $actual=@(git -c core.quotepath=false diff --name-status --no-renames HEAD^ HEAD)
+          $actual | Set-Content "$out/changed-paths.txt" -Encoding ascii
+          if($actual.Count -ne $paths.Count){throw 'Candidate path count mismatch'}
+          foreach($line in $actual){
+            $parts=$line -split "\t",2
+            if($parts.Count -ne 2 -or !$paths.Contains($parts[1]) -or $paths[$parts[1]] -ne $parts[0]){throw "Unexpected candidate path/status $line"}
+          }
+          foreach($file in $hashes.Keys){
+            $hash=(Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+            "$file $hash" | Add-Content "$out/source-sha256-before.txt" -Encoding ascii
+            if($hash -ne $hashes[$file]){throw "Exact source hash mismatch: $file"}
+          }
+          $workflowHash=(Get-FileHash -Algorithm SHA256 '.github/workflows/npc-itinerary-seat5r7.yml').Hash.ToLower()
+          ".github/workflows/npc-itinerary-seat5r7.yml $workflowHash" | Add-Content "$out/source-sha256-before.txt" -Encoding ascii
+          function New-PrivateProfile([string]$name) {
+            $profile="$qa/$name.$([guid]::NewGuid().ToString('N'))"
+            $env:APPDATA=if($name -eq 'dvor-weekly-qa'){$profile}else{"$profile/appdata"}
+            $env:LOCALAPPDATA="$profile/localappdata"
+            $env:TEMP="$profile/temp"
+            $env:TMP="$profile/temp"
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          }
+          New-PrivateProfile 'dvor-itinerary-import'
+          $zip="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash -Algorithm SHA256 $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine archive mismatch'}
+          (Get-FileHash -Algorithm SHA256 $zip).Hash | Set-Content "$out/engine-archive-sha256.txt" -Encoding ascii
+          Expand-Archive -Path $zip -DestinationPath $bin
+          $exe=(Get-ChildItem $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'No official console engine'}
+          & $exe --version *> "$out/engine.txt"
+          if($LASTEXITCODE -ne 0 -or !(Select-String -Path "$out/engine.txt" -Pattern '4\.7\.2\.stable\.official')){throw 'Wrong Godot runtime version'}
+          $errorPattern='SCRIPT ERROR:|Parse Error:|SHADER ERROR:|^\s*ERROR:'
+          $base="$qa/baseline"
+          git worktree add --detach $base $parent
+          if($LASTEXITCODE -ne 0 -or (git -C $base rev-parse HEAD).Trim() -ne $parent){throw 'Exact baseline worktree unavailable'}
+          New-PrivateProfile 'dvor-itinerary-baseline-import'
+          & $exe --headless --editor --path "$base/game" --import *> "$out/baseline-import.log"
+          $rc=$LASTEXITCODE
+          "baseline-import=$rc" | Set-Content "$out/exit-codes.txt" -Encoding ascii
+          if($rc -ne 0 -or (Select-String -Path "$out/baseline-import.log" -Pattern $errorPattern)){throw 'Actual baseline import failed'}
+          # Pinned 4.7.2 normalizes existing imported WebP metadata. Accept no
+          # candidate-only tracked change: exact same path AND normalized bytes
+          # must be observed in the independently imported exact parent.
+          $baseDiff=@(git -C $base -c core.quotepath=false diff --name-status --no-renames HEAD)
+          $baseDiff | Set-Content "$out/baseline-normalization-paths.txt" -Encoding ascii
+          git -C $base -c core.quotepath=false diff --binary HEAD | Set-Content "$out/baseline-normalization.patch" -Encoding utf8
+          $baseNormalized=[ordered]@{}
+          foreach($line in $baseDiff){
+            if($line -notmatch '^M\t(game/assets/.+\.webp\.import)$'){throw "Baseline unexpectedly modifies tracked non-WebP-sidecar path: $line"}
+            $file=$Matches[1]
+            $baseNormalized[$file]=(Get-FileHash -Algorithm SHA256 (Join-Path $base $file)).Hash.ToLower()
+            "$file $($baseNormalized[$file])" | Add-Content "$out/baseline-normalized-sha256.txt" -Encoding ascii
+          }
+          $baseUntracked=@(git -C $base -c core.quotepath=false ls-files --others --exclude-standard)
+          $baseUntracked | Set-Content "$out/baseline-untracked.txt" -Encoding ascii
+          foreach($file in $baseUntracked){
+            if($file -notmatch '^game/.+\.(gd\.uid|webp\.import)$'){throw "Unexpected parent import output: $file"}
+          }
+          New-PrivateProfile 'dvor-itinerary-candidate-import'
+          $game=(Resolve-Path game).Path
+          & $exe --headless --editor --path $game --import *> "$out/import.log"
+          $rc=$LASTEXITCODE
+          "candidate-import=$rc" | Add-Content "$out/exit-codes.txt" -Encoding ascii
+          if($rc -ne 0 -or (Select-String -Path "$out/import.log" -Pattern $errorPattern)){throw 'Actual candidate project import failed'}
+          $newUids=@('game/npc/resident_itinerary.gd.uid','game/npc/resident_itinerary_adapter.gd.uid','game/tools/resident_itinerary_model_test.gd.uid','game/tools/npc_itinerary_world_test.gd.uid')
+          $seen=@{}
+          foreach($uidFile in $newUids){
+            if(!(Test-Path $uidFile)){throw "Missing generated UID: $uidFile"}
+            $uid=(Get-Content -Raw $uidFile).Trim()
+            if($uid -notmatch '^uid://[a-z0-9]+$' -or $seen.ContainsKey($uid)){throw "Invalid or duplicate generated UID: $uidFile"}
+            $seen[$uid]=$uidFile
+            "$uidFile $uid" | Add-Content "$out/uids.txt" -Encoding ascii
+            Copy-Item $uidFile (Join-Path $out (Split-Path $uidFile -Leaf))
+          }
+          foreach($other in (Get-ChildItem game -Recurse -File -Filter '*.gd.uid')){
+            $relative=[IO.Path]::GetRelativePath((Get-Location).Path,$other.FullName).Replace('\','/')
+            if($newUids -contains $relative){continue}
+            $uid=(Get-Content -Raw $other.FullName).Trim()
+            if($seen.ContainsKey($uid)){throw "Generated UID collides with existing $relative"}
+          }
+          foreach($file in $hashes.Keys){
+            $script=$file.Substring(5)
+            $tag=$script.Replace('/','_')
+            $log="$out/check-$tag.log"
+            & $exe --headless --path $game --check-only --script "res://$script" *> $log
+            $rc=$LASTEXITCODE
+            "check-$tag=$rc" | Add-Content "$out/exit-codes.txt" -Encoding ascii
+            if($rc -ne 0 -or (Select-String -Path $log -Pattern $errorPattern)){throw "Direct script check failed: $tag"}
+          }
+          # Exact callsite guard complements, but never substitutes for the
+          # real world trace. No other production caller may bypass solo adapter.
+          $calls=@(git grep -n -F 'begin_plan(' HEAD -- game ':!game/tools/**' ':!game/**/*.uid' ':!game/**/*.import')
+          $calls | Set-Content "$out/autonomous-callsites.txt" -Encoding ascii
+          $unexpected=@($calls | Where-Object {$_ -notmatch '^HEAD:game/(npc/(leisure|training|resident_itinerary_adapter)\.gd|npc_crowd\.gd):'})
+          if($unexpected.Count -ne 0 -or $calls.Count -ne 6){throw 'Unexpected production legacy planner callsite'}
+          $cases=@(
+            @{Name='model';Script='resident_itinerary_model_test.gd';Data='dvor-npc-itinerary-qa';Pattern='NPC ITINERARY MODEL:\s+[0-9]+ checks, 0 failures';Args=@()},
+            @{Name='world';Script='npc_itinerary_world_test.gd';Data='dvor-npc-itinerary-qa';Pattern='NPC ITINERARY WORLD:\s+[0-9]+ checks, 0 failures; ticks=54000';Args=@()},
+            @{Name='legacy-npc';Script='npc_test.gd';Data='dvor-npc-qa';Pattern='NPC training, dialogue and duel tests OK';Args=@()},
+            @{Name='legacy-life';Script='npc_life_test.gd';Data='dvor-npc-qa';Pattern='Living district tests:\s+0 failures';Args=@()},
+            @{Name='legacy-iron';Script='npc_iron_routines_test.gd';Data='dvor-npc-qa';Pattern='NPC iron routines: [0-9]+ checks, 0 failures';Args=@()},
+            @{Name='autonomous-iron';Script='npc_iron_routines_test.gd';Data='dvor-npc-qa';Pattern='Autonomous NPC iron:.*failures=0';Args=@('--daily')},
+            @{Name='legacy-iron-card';Script='npc_iron_record_card_test.gd';Data='dvor-npc-card-qa';Pattern='NPC iron record card: [0-9]+ checks, 0 failures';Args=@()},
+            @{Name='legacy-paired-chat';Script='npc_paired_record_chat_test.gd';Data='dvor-npc-chat-qa';Pattern='PAIRED_RECORD_CHAT [0-9]+ checks, 0 failures';Args=@()},
+            @{Name='legacy-sport-memory';Script='resident_sport_memory_test.gd';Data='dvor-npc-qa';Pattern='RESIDENT SPORT MEMORY: [0-9]+ checks, 0 failures';Args=@()},
+            @{Name='legacy-meet';Script='meet_residents_test.gd';Data='dvor-npc-qa';Pattern='MEET_RESIDENTS: [0-9]+ checks, 0 failures';Args=@()},
+            @{Name='legacy-series';Script='sport_series_test.gd';Data='dvor-npc-qa';Pattern='SERIES SCHEDULE: [0-9]+ checks, 0 failures';Args=@()},
+            @{Name='legacy-disk';Script='npc_disk_save_test.gd';Data='dvor-npc-qa';Pattern='NPC disk checkpoint tests failures=0';Args=@()},
+            @{Name='legacy-interrupted-mount';Script='npc_interrupted_mount_test.gd';Data='dvor-npc-card-qa';Pattern='NPC INTERRUPTED MOUNT [0-9]+ checks, 0 failures';Args=@()},
+            @{Name='legacy-weather';Script='weather_resident_test.gd';Data='dvor-weather-qa';Pattern='WEATHER RESIDENT SCENE [0-9]+ checks, 0 failures';Args=@()},
+            @{Name='manual-weekly-combined';Script='weekly_program_scene_test.gd';Data='dvor-weekly-qa';Pattern='WEEKLY_PROGRAM_SCENE [0-9]+ checks, 0 failures';Args=@()}
+          )
+          foreach($case in $cases){
+            New-PrivateProfile $case.Data
+            $arguments=@('--headless','--path',$game,'--script',("res://tools/"+$case.Script))
+            if($case.Args.Count -gt 0){$arguments+=@('--')+$case.Args}
+            $log="$out/$($case.Name).log"
+            & $exe @arguments *> $log
+            $rc=$LASTEXITCODE
+            "$($case.Name)=$rc" | Add-Content "$out/exit-codes.txt" -Encoding ascii
+            $summary=@(Select-String -Path $log -Pattern $case.Pattern)
+            Get-Content $log -Tail 30
+            if($rc -ne 0 -or (Select-String -Path $log -Pattern $errorPattern) -or $summary.Count -ne 1){throw "Actual test failed or missing unique summary: $($case.Name)"}
+            "$($case.Name): $($summary[0].Line)" | Add-Content "$out/results.txt" -Encoding utf8
+            if($case.Name -eq 'world'){
+              foreach($pattern in @('NPC_DISK route sha256=','NPC_DISK work sha256=','NPC_PREEMPT resident=','NPC_FULL_STEP sim_seconds=90','visits=[1-9][0-9]*','authored=[1-9][0-9]*','goals=[1-9][0-9]*','support=[1-9][0-9]*','browse=[1-9][0-9]*','civil_trip=[1-9][0-9]*','civil_return=[1-9][0-9]*')){
+                if(!(Select-String -Path $log -Pattern $pattern)){throw "Missing actual world witness $pattern"}
+              }
+              $profileDir=Split-Path $env:APPDATA -Parent
+              Get-ChildItem $profileDir -Recurse -File -Filter 'itinerary_world_*.json' | ForEach-Object {
+                Copy-Item $_.FullName (Join-Path $out $_.Name)
+                "$($_.Name) $((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())" | Add-Content "$out/disk-sha256.txt" -Encoding ascii
+              }
+            }
+            if($case.Name -eq 'autonomous-iron' -and @(Select-String -Path $log -Pattern '^AUTO_IRON ').Count -ne 3){throw 'Missing a real authored iron routine'}
+          }
+          foreach($file in $hashes.Keys){
+            $hash=(Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+            "$file $hash" | Add-Content "$out/source-sha256-after.txt" -Encoding ascii
+            if($hash -ne $hashes[$file]){throw "Import/test changed source: $file"}
+          }
+          $candidateDiff=@(git -c core.quotepath=false diff --name-status --no-renames HEAD)
+          $candidateDiff | Set-Content "$out/candidate-normalization-paths.txt" -Encoding ascii
+          git -c core.quotepath=false diff --binary HEAD | Set-Content "$out/candidate-normalization.patch" -Encoding utf8
+          if($baseDiff.Count -ne $candidateDiff.Count -or (($baseDiff|Sort-Object)-join '|') -cne (($candidateDiff|Sort-Object)-join '|')){throw 'Candidate-only tracked normalization or source change'}
+          foreach($file in $baseNormalized.Keys){
+            $normalized=(Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+            "$file $normalized" | Add-Content "$out/candidate-normalized-sha256.txt" -Encoding ascii
+            if($normalized -ne $baseNormalized[$file]){throw "Candidate differs from exact independently imported parent: $file"}
+          }
+          $candidateUntracked=@(git -c core.quotepath=false ls-files --others --exclude-standard)
+          $candidateUntracked | Set-Content "$out/candidate-untracked.txt" -Encoding ascii
+          $expectedUntracked=@($baseUntracked)+@($newUids)
+          if($expectedUntracked.Count -ne $candidateUntracked.Count -or (($expectedUntracked|Sort-Object)-join '|') -cne (($candidateUntracked|Sort-Object)-join '|')){throw 'Unexpected candidate generated files'}
+          foreach($file in $baseUntracked){
+            if((Get-FileHash -Algorithm SHA256 $file).Hash -ne (Get-FileHash -Algorithm SHA256 (Join-Path $base $file)).Hash){throw "Candidate-only inherited generated file change: $file"}
+          }
+          git status --porcelain | Set-Content "$out/worktree-after.txt" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: npc-itinerary-actual-world-windows-${{ github.run_id }}
+          path: ${{ runner.temp }}/npc-itinerary-proof
+          retention-days: 3
+          if-no-files-found: warn

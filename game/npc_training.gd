@@ -4,6 +4,7 @@ extends "res://npc/training_plan.gd"
 const Dose = preload("res://training_dose.gd")
 const PaidBodyGrowth=preload("res://core/paid_body_growth.gd")
 const EarnedGripGrowth=preload("res://core/earned_grip_growth.gd")
+const Itinerary=preload("res://npc/resident_itinerary.gd")
 
 static func decay(p: Dictionary,dt: float) -> void:
 	if p.has("local_pump"):
@@ -25,6 +26,8 @@ static func zero_six() -> Array:
 	return [0.0,0.0,0.0,0.0,0.0,0.0]
 
 static func reset_set(a: Dictionary) -> void:
+	var itinerary:Variant=a.get("itinerary_v1")
+	if itinerary is Dictionary:Itinerary.reset_controller(itinerary)
 	a.pending_s=zero_six()
 	a.pending_e=zero_six()
 	a.pending_g=zero_six()
@@ -167,6 +170,11 @@ static func apply_earned(p: Dictionary,a: Dictionary) -> void:
 	a.earned_power=0.0
 	discard(a)
 
+static func ordinary_risk_roll(p:Dictionary,a:Dictionary)->float:
+	var itinerary:Variant=a.get("itinerary_v1")
+	if itinerary is Dictionary and itinerary.get("stage")=="work_active" and Itinerary.restorable_work(itinerary,p,a):return Itinerary.roll(itinerary)
+	return randf()
+
 static func risk(p: Dictionary,a: Dictionary) -> float:
 	# Decision error is sampled once per attempt, not every frame.
 	var ex := int(a.ex)
@@ -217,7 +225,7 @@ static func squat_step(p:Dictionary,a:Dictionary,dt:float,r:float)->String:
 	a.sway=0.0
 	a.down=true
 	if target_reached(a,float(a.reps),float(a.target)) or should_stop(p,a):return "done"
-	a.bad_unit=randf()<risk(p,a)
+	a.bad_unit=ordinary_risk_roll(p,a)<risk(p,a)
 	return "continue"
 
 # Result: continue, completed set, ordinary failed rep, or fall.
@@ -339,7 +347,7 @@ static func tick(p: Dictionary,a: Dictionary,dt: float) -> String:
 			a.transition=false
 			a.velocity=0.0
 			a.sway=0.0
-			a.bad_unit=randf()<risk(p,a)
+			a.bad_unit=ordinary_risk_roll(p,a)<risk(p,a)
 		return "continue"
 	var window: Vector2 = Balance.muscle_up_window(ex)
 	if Balance.has_transfer(ex) and not bool(a.transition):

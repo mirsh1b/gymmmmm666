@@ -1,0 +1,309 @@
+extends SceneTree
+# Real Game, real yard, 30 canonical NPC controllers; no assigned reps,
+# records, route completion, cursor or fake arrival. Long sim is accelerated
+# via the same Crowd.simulate substeps; native captures are viewport originals
+# at actual event state, not a claim of 900 wall-clock seconds.
+const Game=preload("res://game.gd")
+const Crowd=preload("res://npc_crowd.gd")
+const Slots=preload("res://save_slots.gd")
+const It=preload("res://npc/resident_itinerary.gd")
+const District=preload("res://district_map.gd")
+const Layout=preload("res://station_layout.gd")
+const DiskSave=preload("res://npc_disk_save.gd")
+const DT:=1.0/60.0
+var checks:=0
+var bad:=0
+var captures:Dictionary={}
+
+func ck(ok:bool,msg:String)->void:
+	checks+=1
+	if not ok:
+		bad+=1
+		push_error(msg)
+
+func _initialize()->void:call_deferred("run")
+
+func small(a:Dictionary,p:Dictionary)->Dictionary:
+	var s:Variant=a.get("itinerary_v1",{})
+	if not s is Dictionary:s={}
+	return {"pos":a.pos,"phase":a.phase,"stage":s.get("stage",""),"session":s.get("session",0),"token":s.get("controller_token",""),"visits":int(p.visits),"cursor":int(p.cursor),"goal":int(p.goal_cursor),"sets":int(p.sets)}
+
+func capture(g:Game,kind:String,id:int)->void:
+	# Optional real native QA viewport only. The runner supplies a private
+	# output folder; never write to an actual career or label headless images
+	# as native. Capture position/identity from the real controller.
+	if DisplayServer.get_name()=="headless" or captures.has(kind):return
+	var out:=OS.get_environment("NPC_ITINERARY_CAPTURE")
+	if out.is_empty():return
+	captures[kind]=true
+	g.npc_crowd._render_local_roster(true)
+	# Existing game camera points to real resident location; use the actual
+	# observed viewport, not a substitute model/scene.
+	g.yard.target=Vector3(g.npc_crowd.agents[id].pos)+Vector3(0,1.3,0)
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var image:=root.get_texture().get_image()
+	if is_instance_valid(image) and not image.is_empty():
+		var file:=out.path_join("%s-resident-%02d.png"%[kind,id])
+		ck(image.save_png(file)==OK,"Native original "+kind)
+		print("NPC_NATIVE ",kind," id=",id," pos=",g.npc_crowd.agents[id].pos," file=",file)
+
+func disk_roundtrip(c:Crowd,id:int,label:String)->void:
+	var before:=small(c.agents[id],c.profiles[id])
+	var earned:Array=c.agents[id].earned_s.duplicate()
+	var reps:int=int(c.agents[id].reps)
+	var profiles:Array=c.profiles.duplicate(true)
+	var checkpoint:Array=c.checkpoint_data()
+	var payload:Dictionary={"profiles":profiles,"checkpoint":checkpoint}
+	var target:=ProjectSettings.globalize_path("user://itinerary_world_%d_%s.json"%[OS.get_process_id(),label])
+	var result:=DiskSave.write(target,payload)
+	ck(result==OK,"Actual isolated disk checkpoint "+label)
+	var saved:Variant=DiskSave.read(target)
+	if not saved is Dictionary:
+		ck(false,"Actual checkpoint readable")
+		return
+	print("NPC_DISK ",label," sha256=",FileAccess.get_file_as_string(target).sha256_text()," id=",id)
+	c.become_authority(saved.profiles,saved.checkpoint)
+	ck(c.profiles==profiles and small(c.agents[id],c.profiles[id])==before and c.agents[id].earned_s==earned and int(c.agents[id].reps)==reps,"Actual mid-route/work disk reload keeps earned and pointer once "+str(id))
+
+func legacy_checkpoint_tests(c:Crowd)->void:
+	# Detached copies of genuine current world state: malformed optional
+	# never erases a resident or earned profile; online deliberately never
+	# activates this v1. This is not a two-client/server physics witness.
+	var profiles:Array=c.profiles.duplicate(true)
+	var cp:Array=JSON.parse_string(JSON.stringify(c.checkpoint_data(),"",true,true))
+	var bounded:=JSON.stringify(cp,"",true,true).to_utf8_buffer().size()<600000
+	for row in cp:bounded=bounded and row.size()<=100 and row.life.size()<=16
+	ck(bounded,"Actual 30-resident checkpoint retains old agent/life/JSON bounds")
+	var id:=-1
+	for i in range(cp.size()):
+		if cp[i].get("itinerary_v1") is Dictionary:
+			id=i;break
+	ck(id>=0,"Actual routine optional state exists for legacy/malformed tests")
+	if id<0:return
+	var malformed:Array=cp.duplicate(true)
+	malformed[id].itinerary_v1={"v":99,"controller_token":"bad"}
+	var legacy_local:=Crowd.new()
+	legacy_local.become_authority(profiles,malformed)
+	ck(legacy_local.profiles==profiles and legacy_local.agents.size()==30 and not legacy_local.agents[id].has("itinerary_v1"),"Invalid optional dropped without dropping canonical resident/profile")
+	# Older checkpoint without optional must not inherit anything live.
+	var old:Array=cp.duplicate(true)
+	var had_live:=false
+	for a in legacy_local.agents:had_live=had_live or a.has("itinerary_v1")
+	for row in old:row.erase("itinerary_v1")
+	legacy_local.restore_checkpoint(old)
+	var missing:=true
+	for a in legacy_local.agents:missing=missing and not a.has("itinerary_v1")
+	ck(had_live and missing,"No stale token inherited from absent old checkpoint")
+	legacy_local.free()
+	var online:=Crowd.new()
+	online.online=true
+	online.become_authority(profiles,cp)
+	var unchanged:bool=online.profiles==profiles and online.agents.size()==30 and online.snapshots().size()==30
+	for row in online.agents:
+		unchanged=unchanged and not row.has("itinerary_v1") and row.life.size()<=16
+	for pose in online.snapshots():
+		unchanged=unchanged and pose.size()==19
+	ck(unchanged,"Online legacy optional stripped; actual profiles and 19-field pose schema unchanged")
+	online.free()
+
+func integrated_and_population(c:Crowd)->void:
+	# Full owner step (not only simulate) also runs parties, district events,
+	# notices, population and real presentation. No forced event or score.
+	var prior:Array=[]
+	for i in range(30):prior.append(small(c.agents[i],c.profiles[i]))
+	var settled:=0
+	var events:Dictionary={}
+	for tick in range(20*90):
+		c.step(0.05,[])
+		if c.agents[0].get("district_event") is Dictionary:
+			events[str(c.agents[0].district_event.get("stage",""))]=true
+		for i in range(30):
+			var a:Dictionary=c.agents[i]
+			var s:Variant=a.get("itinerary_v1",{})
+			if not s is Dictionary:s={}
+			var p:Dictionary=c.profiles[i]
+			if int(p.cursor)!=int(prior[i].cursor) or int(p.goal_cursor)!=int(prior[i].goal):
+				var credit:bool=float(a.credited_hold)>=2.0 if Crowd.Train.is_hold(int(a.ex)) else int(a.reps)>0
+				ck(prior[i].stage=="work_active" and s.get("stage")=="work_exit" and credit and s.get("last_settled")==s.get("serial"),"Full owner step still settles genuine ordinary work only")
+				settled+=1
+			prior[i]=small(a,p)
+	ck(c.population_count(c.agents)==30,"Full owner step retains all 30")
+	print("NPC_FULL_STEP sim_seconds=90 settled=",settled," event_stages=",events.keys())
+	# The existing population slider, not a new away/home mechanic, is
+	# allowed to remove actors. It must clear optional transient routes.
+	ck(c.request_population(1),"Existing actual authoritatively editable population slider")
+	for tick in range(10*180):
+		if c.population_count(c.agents)==1:break
+		c.step(0.10,[])
+	ck(c.population_count(c.agents)==1,"Existing population reduction settles active apparatus first")
+	var cleared:=true
+	for a in c.agents:
+		if bool(a.get("population_absent",false)):
+			var s:Variant=a.get("itinerary_v1",{})
+			if s is Dictionary and not s.is_empty():
+				cleared=cleared and s.get("controller_token")==""
+	ck(cleared,"No stale optional work token on intentionally removed residents")
+	ck(c.request_population(30) and c.population_count(c.agents)==30,"Existing population restoration returns all residents")
+	for a in c.agents:
+		ck(District.contains_resident(a.pos) and not bool(a.away),"Actual restored resident remains in-map")
+	legacy_checkpoint_tests(c)
+
+func run()->void:
+	var path:=OS.get_user_data_dir().replace("\\","/")
+	if not (path.get_file().begins_with("DvorAudit_") or "/dvor-npc-itinerary-qa." in path):
+		printerr("Use private dvor-npc-itinerary-qa.<unique> data root")
+		quit(2);return
+	if DisplayServer.get_name()!="headless" and not OS.get_cmdline_user_args().has("--benchmark"):
+		printerr("Native run requires --benchmark and private QA data")
+		quit(2);return
+	seed(884)
+	var g:=Game.new()
+	g.save_store=Slots.new("user://itinerary_world_%d"%OS.get_process_id(),"")
+	g.slot_index=-1
+	root.add_child(g)
+	g.set_process(false);g.set_physics_process(false)
+	var c:Crowd=g.npc_crowd
+	c.set_process(false)
+	c.human_points.clear()
+	ck(c.agents.size()==30 and c.profiles.size()==30 and c.population_count(c.agents)==30,"Thirty actual Game residents")
+	var initial:Array=[]
+	var last:Array=[]
+	var walk_distance:Array=[]
+	for i in range(30):
+		initial.append(c.agents[i].pos)
+		last.append(small(c.agents[i],c.profiles[i]))
+		walk_distance.append(0.0)
+	var seen:Dictionary={}
+	var moved:Dictionary={}
+	var trained:Dictionary={}
+	var by_zone:Dictionary={}
+	var civil_trained:Dictionary={}
+	var civil_return:Dictionary={}
+	var browsed:Dictionary={}
+	var visits:=0
+	var authored:=0
+	var goal_marks:=0
+	var support_sets:=0
+	var wrong_zone:=0
+	var early_civil:=0
+	var invalid:=0
+	var saved_route:=false
+	var saved_work:=false
+	var current_tick:=0
+	var preempt:Dictionary={}
+	var tried:Dictionary={}
+	var preempt_done:=false
+	var original_player:Vector3=g.athlete.position
+	for tick in range(60*900):
+		current_tick=tick
+		# After the unchanged 240s baseline, let the real player E action
+		# take a naturally approaching NPC's apparatus before the NPC mounts.
+		if tick>=60*240 and preempt.is_empty() and not preempt_done and not g.mounted:
+			for i in range(30):
+				var a:Dictionary=c.agents[i]
+				var p:Dictionary=c.profiles[i]
+				var s:Variant=a.get("itinerary_v1",{})
+				var sid:int=int(a.station)
+				if not s is Dictionary or s.get("stage")!="work_route" or a.phase!="walk" or sid<0 or tried.has(s.get("controller_token","")):continue
+				var goal:=Layout.center(sid)+Vector3.BACK*1.25
+				if Vector3(a.pos).distance_to(goal)<1.8:continue
+				tried[s.controller_token]=true
+				# Private test player's start position only; never move the
+				# resident, grant a rep, empty its route or force the set.
+				g.athlete.position=Layout.center(sid)+Vector3.BACK
+				g.walk_pos=g.athlete.position
+				g.toggle_mount()
+				if g.mounted and g.station_id==sid:
+					preempt={"id":i,"station":sid,"tick":tick,"token":s.controller_token,"cursor":p.cursor,"goal":p.goal_cursor,"sets":p.sets,"visits":p.visits,"records":p.records.duplicate(true),"training":p.training}
+					c.collect_humans()
+					break
+				g.athlete.position=original_player
+				g.walk_pos=original_player
+		var humans:Array=g.remote_occupied_stations()
+		if g.mounted:humans.append(g.station_id)
+		c.simulate(DT,humans)
+		if not preempt.is_empty() and tick>int(preempt.tick):
+			var id:int=preempt.id
+			var a:Dictionary=c.agents[id]
+			var p:Dictionary=c.profiles[id]
+			var s:Variant=a.get("itinerary_v1",{})
+			ck(a.phase=="rest" and int(a.station)==-1 and s is Dictionary and s.get("controller_token")!=preempt.token and p.cursor==preempt.cursor and p.goal_cursor==preempt.goal and p.sets==preempt.sets and p.visits==preempt.visits and p.records==preempt.records and p.training==preempt.training,"Actual human E preempts walk without invented NPC work/visit/cursor")
+			print("NPC_PREEMPT resident=",id," station=",preempt.station," token=",preempt.token)
+			g.toggle_mount()
+			for k in range(60):
+				if g.dismounting:g.dismount_step(DT)
+			ck(not g.mounted,"Actual player E returns the contested apparatus")
+			g.athlete.position=original_player
+			g.walk_pos=original_player
+			c.human_points.clear()
+			preempt_done=true
+			preempt={}
+		var restore_id:=-1
+		for i in range(30):
+			var a:Dictionary=c.agents[i];var p:Dictionary=c.profiles[i]
+			var s:Variant=a.get("itinerary_v1",{})
+			if not s is Dictionary:s={}
+			var prior:Dictionary=last[i]
+			var pos:Vector3=a.pos
+			var zone:=District.zone_at(pos)
+			if not District.contains_resident(pos) or bool(a.get("away",false)) or bool(a.get("population_absent",false)):invalid+=1
+			if s.get("stage")=="arrival_route" and (prior.stage!="arrival_route" or prior.session!=s.get("session")):walk_distance[i]=0.0
+			elif prior.stage=="arrival_route":walk_distance[i]=float(walk_distance[i])+pos.distance_to(prior.pos)
+			var vd:=int(p.visits)-int(prior.visits)
+			if vd!=0:
+				visits+=vd
+				ck(vd==1 and prior.stage=="arrival_route" and s.get("stage")=="warmup" and float(walk_distance[i])>0.08 and float(s.get("route_motion",0.0))>=It.MIN_ROUTE_MOTION and pos.distance_to(It.route_goal(s))<=0.08 and zone==s.get("zone"),"Actual nonzero walked arrival once "+str(i))
+				if not captures.has("arrival"):await capture(g,"arrival",i)
+			var cd:=int(p.cursor)-int(prior.cursor)
+			var gd:=int(p.goal_cursor)-int(prior.goal)
+			if cd!=0 or gd!=0:
+				var work:Dictionary=s.get("work",{})
+				var hold:bool=Crowd.Train.is_hold(int(a.ex))
+				var credit:bool=float(a.credited_hold)>=2.0 if hold else int(a.reps)>0
+				ck(prior.stage=="work_active" and s.get("stage")=="work_exit" and credit and s.get("last_settled")==s.get("serial"),"Only canonical settled actual ordinary units move cursor/goal "+str(i))
+				ck(gd==1 and cd in [0,1],"No duplicate cursor/goal")
+				if cd==1:
+					authored+=1
+					ck(It.corresponding(int(work.authored),int(a.ex),str(work.source)),"Corresponding authored slot only")
+				else:support_sets+=1
+				goal_marks+=gd
+				if not captures.has("settled"):await capture(g,"settled",i)
+			if str(a.phase) in ["mount","train","failed"] and not Crowd.Life.training_zone(zone):wrong_zone+=1
+			if str(a.phase)=="social" and not Crowd.Life.allows(str(a.social_kind),zone):wrong_zone+=1
+			if tick<60*240:
+				if str(a.phase) in ["social","social_walk"]:seen[str(a.social_kind)]=true
+				if str(a.phase)=="social":
+					if not by_zone.has(zone):by_zone[zone]={}
+					by_zone[zone][str(a.social_kind)]=true
+				if pos.distance_to(initial[i])>1.0:moved[i]=true
+				if float(p.training)>0.0:trained[i]=true
+				if Crowd.Life.home(p) in Crowd.Life.CIVIL and str(a.phase)=="train":early_civil+=1
+			elif Crowd.Life.home(p) in Crowd.Life.CIVIL:
+				if str(a.phase)=="train":civil_trained[i]=true
+				elif civil_trained.has(i) and zone==Crowd.Life.home(p):civil_return[i]=true
+			if s.get("stage")=="browse" and str(a.phase)=="social" and zone in ["grocery","sports"]:
+				if not browsed.has(i):
+					ck(District.shop_at(pos)==zone and float(s.get("route_motion",0.0))>=It.MIN_ROUTE_MOTION,"Actual store browse uses reachable physical shop")
+				browsed[i]=true
+				if not captures.has("browse"):await capture(g,"browse",i)
+			if restore_id<0 and not saved_route and s.get("stage")=="arrival_route" and float(walk_distance[i])>0.15:
+				saved_route=true;restore_id=i
+			elif restore_id<0 and not saved_work and s.get("stage")=="work_active" and (int(a.reps)>0 or float(a.credited_hold)>=2.0):
+				saved_work=true;restore_id=i
+			last[i]=small(a,p)
+		if restore_id>=0:
+			disk_roundtrip(c,restore_id,"route" if c.agents[restore_id].phase=="social_walk" else "work")
+			for j in range(30):last[j]=small(c.agents[j],c.profiles[j])
+		if tick==60*240-1:
+			ck(trained.size()>=8 and seen.size()>=8 and moved.size()==30,"Existing 240s actual life thresholds")
+			ck(seen.has("stroll") and seen.has("stretch") and by_zone.has("peace_park") and by_zone.peace_park.has("sit") and by_zone.has("mobility_walk") and by_zone.mobility_walk.has("stretch"),"Existing social/park/mobility witnesses")
+			ck(early_civil==0,"No ordinary early civilian workout")
+	ck(invalid==0 and wrong_zone==0,"All30 present, finite, correct activity zones for 900 actual sim seconds")
+	ck(saved_route and saved_work and visits>0 and authored>0 and goal_marks>0 and support_sets>0,"Real arrival, active restore, settled authored and support/goal witnesses")
+	ck(not civil_trained.is_empty() and not civil_return.is_empty() and not browsed.is_empty(),"Actual later civilian trip and return, shop browse")
+	ck(preempt_done,"Actual player E preempted naturally approaching ordinary NPC")
+	integrated_and_population(c)
+	print("NPC ITINERARY WORLD: ",checks," checks, ",bad," failures; ticks=",current_tick+1," visits=",visits," authored=",authored," goals=",goal_marks," support=",support_sets," browse=",browsed.size()," civil_trip=",civil_trained.size()," civil_return=",civil_return.size()," trained240=",trained.size()," activities240=",seen.size())
+	g.free()
+	quit(1 if bad else 0)
