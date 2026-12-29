@@ -106,6 +106,35 @@ func finish_day(limit:int)->bool:
 	print("AUTOMATIC_DAY phase=",view()," marks=",count()," frames=",frames," moved=",moved," peak_speed=",peak_speed)
 	return view().phase=="done" and not view().active
 
+func open_recovery_fixture(data:Dictionary)->bool:
+	if is_instance_valid(g):
+		await g.leave_to_menu();await spin()
+	if not ck(app.store.write_slot(1,data)==OK,"Private explicit recovery fixture written"):return false
+	await app.start_slot(1);g=app.game
+	if not ck(is_instance_valid(g) and g.session_ready and g.slot_index==1,"Actual private recovery career loaded"):return false
+	# Disable ordinary ticks immediately after the real synchronous Game ready;
+	# settle only UI/frames afterwards, so no incidental pre-witness recovery.
+	disable_game();await spin()
+	return true
+
+func recovery_boundary(base:Dictionary,grip:float,action:String,hard_possible:bool)->bool:
+	var sample:Dictionary=base.duplicate(true)
+	sample.nickname="Проверка хвата";sample.growth=[1.,1.,1.,1.,1.,1.]
+	sample.grip_strength=grip;sample.grip_endurance=220.;sample.grip_fatigue=0.;sample.power_fatigue=0.;sample.fatigue=[0.,0.,0.,0.,0.,0.]
+	if not (await open_recovery_fixture(sample)):return false
+	var load:float=preload("res://training_balance.gd").exercise_grip_load(9,0.,g.body_mass(),0,0.,false,0.)
+	var ratio:=PerfPolicy.grip_ratio(g.grip_strength,g.grip_fatigue,load)
+	if not ck(g.body_mass()==100. and g.grip_strength==grip and g.grip_endurance==220. and g.grip_fatigue==0. and load==100.,"Actual fresh canonical 100 kg body and exact grip boundary"):return false
+	if not ck(g.practice_circuit.begin_custom_week([[r(9,0,6)],[r(1,0,1)],[r(9,0,2)]]),"Actual six-second plan for boundary"):return false
+	var d:Dictionary=Pace.rest_decision(Pace.snapshot(g),weekly().current)
+	print("AUTOMATIC_REAL_RECOVERY_BOUNDARY body=",g.body_mass()," grip=",g.grip_strength," fatigue=",g.grip_fatigue," load=",load," ratio=",ratio," action=",d.action," forecast=",d.forecast)
+	if not ck(d.action==action and bool(d.forecast.hard_possible)==hard_possible,"Canonical fully-rested boundary matches actual forecast"):return false
+	if action=="blocked":
+		var pos:Vector3=g.athlete.position;var records:Dictionary=g.records.duplicate(true);var cash:int=g.economy.balance
+		if not ck(g.practice_circuit.auto_start() and wait_for_phase("blocked",60),"Actual auto executor refuses impossible full hold"):return false
+		if not ck(not g.mounted and not g.active and g.station_id==-1 and g.athlete.position.distance_to(pos)<.001 and count()==0 and saved_count()==0 and g.records==records and g.economy.balance==cash,"No motion, apparatus reserve, mark, record or reward for blocked boundary"):return false
+	return true
+
 func run()->void:
 	if not safe_profile():printerr("Refusing nonprivate user-data root ",OS.get_user_data_dir());quit(2);return
 	seed(42872)
@@ -207,15 +236,22 @@ func run()->void:
 	ck(view().phase=="blocked" and not view().error.is_empty() and g.athlete.position==position and count()==0 and not g.mounted and not g.active,"Unsupported automatic exercise explicitly stops, no fake effort or mark")
 	# Fresh private exhausted fixture: actual ordinary recovery, not an
 	# injected per-frame fatigue mutation. Grip fatigue is loaded from disk.
-	await g.leave_to_menu();await spin()
+	# Legacy strength200 without growth migrates to a 100 kg athlete.
+	# Preserve that real body explicitly. Grip100 rested ratio==1, not a
+	# viable 6-second hold because normal grip fatigue immediately lowers it.
+	if not (await recovery_boundary(fixture,100.,"blocked",true)):quit(1);return
+	if not (await recovery_boundary(fixture,99.,"blocked",false)):quit(1);return
+	if not (await recovery_boundary(fixture,160.,"begin",true)):quit(1);return
 	var tired:Dictionary=fixture.duplicate(true)
-	tired.nickname="Восстановление";tired.grip_strength=100.;tired.grip_fatigue=95.;tired.power_fatigue=80.
+	tired.nickname="Восстановление";tired.growth=[1.,1.,1.,1.,1.,1.]
+	tired.grip_strength=160.;tired.grip_endurance=220.;tired.grip_fatigue=95.;tired.power_fatigue=80.
 	tired.fatigue=[70.,65.,60.,55.,50.,45.]
-	if not ck(app.store.write_slot(1,tired)==OK,"Private exhausted career fixture"):quit(1);return
-	await app.start_slot(1);await spin();g=app.game
-	if not ck(is_instance_valid(g) and g.session_ready and g.slot_index==1,"Actual exhausted career loaded"):quit(1);return
-	disable_game()
-	ck(g.grip_fatigue>=94. and g.power_fatigue>=79. and PerfPolicy.grip_ratio(g.grip_strength,g.grip_fatigue,g.body_mass())<1. and PerfPolicy.grip_ratio(g.grip_strength,0.,g.body_mass())>1.,"Actual saved fatigue makes this load temporarily impossible; rested grip is sufficient")
+	if not (await open_recovery_fixture(tired)):quit(1);return
+	var actual_load:float=preload("res://training_balance.gd").exercise_grip_load(9,0.,g.body_mass(),0,0.,false,0.)
+	var tired_ratio:=PerfPolicy.grip_ratio(g.grip_strength,g.grip_fatigue,actual_load)
+	var rested_ratio:=PerfPolicy.grip_ratio(g.grip_strength,0.,actual_load)
+	print("AUTOMATIC_REAL_RECOVERY_FIXTURE body=",g.body_mass()," grip=",g.grip_strength," grip_endurance=",g.grip_endurance," fatigue=",g.grip_fatigue," power_fatigue=",g.power_fatigue," load=",actual_load," tired_ratio=",tired_ratio," rested_ratio=",rested_ratio)
+	if not ck(g.body_mass()==100. and g.grip_strength==160. and g.grip_endurance==220. and g.grip_fatigue==95. and g.power_fatigue==80. and actual_load==100. and absf(tired_ratio-.46)<.00001 and absf(rested_ratio-1.6)<.00001,"Actual saved fatigue makes this load temporarily impossible; rested grip is sufficient"):quit(1);return
 	# The existing user's manual timer deliberately conflicts with this
 	# new program target. Set it through the real ordinary panel methods.
 	g.set_plan_panel.change_goal(2);g.set_plan_panel.change_auto(true)
@@ -223,6 +259,7 @@ func run()->void:
 	if not ck(g.practice_circuit.begin_custom_week([[r(9,0,6)],[r(1,0,1)],[r(9,0,2)]]) and g.practice_circuit.auto_start(),"Actual six credited seconds target, not old two-second timer"):quit(1);return
 	var tired_row:Dictionary=weekly().current
 	var decision:Dictionary=Pace.rest_decision(Pace.snapshot(g),tired_row)
+	print("AUTOMATIC_REAL_RECOVERY_DECISION ",decision)
 	if not ck(decision.action=="recover" and float(decision.max_rest)>0. and float(decision.max_rest)<=20.0,"Current fatigue forecast requests bounded ordinary recovery"):quit(1);return
 	var before_rest:String=JSON.stringify([g.records,g.physique,g.strength,g.endurance,g.growth,g.mastery,g.grip_strength,g.grip_endurance,g.explosive_power,g.nutrition.status(),g.economy.snapshot(),g.total_training], "",true,true).sha256_text()
 	if not ck(wait_for_phase("recover",60) and g.resting and not g.mounted and not g.active,"Runner enters genuine unmounted explicit rest"):quit(1);return
