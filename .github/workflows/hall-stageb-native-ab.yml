@@ -1,0 +1,141 @@
+name: Hall Stage B native FullHD A-B physical architecture
+on:
+  push:
+    branches: [qa/hall-stageb-fullhd-1229]
+    paths:
+      - game/campus_dressing.gd
+      - game/world/hall_architecture.gd
+      - game/environment/hall_architecture_mesh.gd
+      - game/environment/hall_finish.gdshader
+      - game/tools/hall_architecture_native.gd
+      - game/tools/park_lawn_test.gd
+      - game/tools/hall_architecture_test.gd
+      - game/tools/lifting_room_art_test.gd
+      - .github/workflows/hall-stageb-native-ab.yml
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: github.ref == 'refs/heads/qa/hall-stageb-fullhd-1229'
+    runs-on: windows-2025
+    timeout-minutes: 38
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    env:
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: evidence
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && github.sha || 'aa50bde72801f8aca01928268c40ad3bceb32503' }}
+          persist-credentials: false
+      - name: Isolated muted QA on hosted Windows only
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Hosted isolated QA only; never run native witness on owner desktop'}
+          $app=(Resolve-Path app).Path
+          $proof=(Resolve-Path evidence/game/tools/hall_architecture_native.gd).Path
+          $out="$env:RUNNER_TEMP/hall-stageb-originals"
+          $qa="$env:RUNNER_TEMP/dvor-hall-stageb-qa"
+          $env:APPDATA="$qa/data";$env:LOCALAPPDATA="$qa/local"
+          $env:TEMP="$qa/tmp";$env:TMP="$qa/tmp"
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          $source=(git -C $app rev-parse HEAD)
+          $expected=if($env:SIDE -eq 'before'){'aa50bde72801f8aca01928268c40ad3bceb32503'}else{$env:GITHUB_SHA}
+          if($source -ne $expected){throw 'Wrong source commit'}
+          Set-Content "$out/source.txt" -Value $source -Encoding ascii
+          Set-Content "$out/proof-sha256.txt" -Value (Get-FileHash $proof -Algorithm SHA256).Hash -Encoding ascii
+          $zip="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'Verified portable Godot console binary missing'}
+          & $exec --headless --audio-driver Dummy --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exec --headless --audio-driver Dummy --path "$app/game" --script $proof -- "--side=$env:SIDE" "--out=$out" *> "$out/headless.log"
+          $code=$LASTEXITCODE;Get-Content "$out/headless.log" -Tail 10
+          if($code -or (Select-String "$out/headless.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/headless.log" -Pattern 'HALL_STAGE_B_HEADLESS .*errors=0')){throw 'Headless scene contract failed'}
+          if($env:SIDE -eq 'after'){
+            & $exec --headless --audio-driver Dummy --path "$app/game" --script res://tools/park_lawn_test.gd *> "$out/lawn.log"
+            if($LASTEXITCODE -or !(Select-String "$out/lawn.log" -Pattern 'LAWN_TEST checks=15 errors=0 terrain=1')){throw 'Exact park/Hall geometry accounting failed'}
+            & $exec --headless --audio-driver Dummy --path "$app/game" --script res://tools/hall_architecture_test.gd *> "$out/geometry.log"
+            if($LASTEXITCODE -or !(Select-String "$out/geometry.log" -Pattern 'geometry=2988 draws=6 checks=8215 errors=0')){throw 'Stage B physical geometry/UV/contact failed'}
+            & $exec --headless --audio-driver Dummy --path "$app/game" --script res://tools/lifting_room_art_test.gd *> "$out/lifting.log"
+            if($LASTEXITCODE -or !(Select-String "$out/lifting.log" -Pattern 'checks=3541 errors=0')){throw 'Original pads/plates/finish regression'}
+            & $exec --headless --audio-driver Dummy --path "$app/game" --script res://tools/hall_ceiling_art_test.gd *> "$out/ceiling.log"
+            if($LASTEXITCODE -or !(Select-String "$out/ceiling.log" -Pattern 'HALL_CEILING_HEADLESS .*errors=0')){throw 'Existing hall roof/fixtures failed'}
+          }
+          $argsList=@('--path',"$app/game",'--resolution','960x540','--rendering-method','forward_plus','--rendering-driver','d3d12','--audio-driver','Dummy','--script',$proof,'--',"--side=$env:SIDE","--out=$out",'--native')
+          & $exec @argsList *> "$out/native.log"
+          $code=$LASTEXITCODE;Get-Content "$out/native.log" -Tail 30
+          if($code -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/native.log" -Pattern 'HALL_STAGE_B_NATIVE .*errors=0 originals=8')){throw 'Raw FullHD live-career witness failed'}
+          $png=@(Get-ChildItem "$out/*.png")
+          if($png.Count -ne 8){throw 'Missing a matched camera'}
+          if(@($png|ForEach-Object {(Get-FileHash $_.FullName).Hash}|Sort-Object -Unique).Count -ne 8){throw 'Duplicate camera image'}
+          $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File -Encoding utf8 "$out/hashes.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hall-stageb-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/hall-stageb-originals/
+          retention-days: 7
+  paired:
+    needs: proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hall-stageb-*-native-originals
+          path: witnesses
+      - name: Verify identical retained Hall, world, camera, contact and save contracts; all 16 raw native frames
+        run: |
+          python3 - <<'PY2'
+          import hashlib, json, os, struct
+          from pathlib import Path
+          base=Path("witnesses")
+          dirs=[base/f"hall-stageb-{side}-native-originals" for side in ("before","after")]
+          assert (dirs[0]/"source.txt").read_text().strip()=="aa50bde72801f8aca01928268c40ad3bceb32503"
+          assert (dirs[1]/"source.txt").read_text().strip()==os.environ["GITHUB_SHA"]
+          assert (dirs[0]/"proof-sha256.txt").read_bytes()==(dirs[1]/"proof-sha256.txt").read_bytes()
+          def read(d,n): return json.loads((d/n).read_text())
+          head=[read(d,"headless.json") for d in dirs]
+          native=[read(d,"native.json") for d in dirs]
+          for rows in [head,native]:
+              assert [r["side"] for r in rows]==["before","after"] and all(r["errors"]==0 for r in rows)
+              for field in ("layout_sha","light_sha","authored_sha","contact_sha"):
+                  assert rows[0][field]==rows[1][field],field
+          assert [r["checks"] for r in head]==[199,949]
+          assert head[0]["static_panels_sha"]==head[1]["static_panels_sha"]
+          assert all(r["renderer"]=="forward_plus" and r["hud_scale"]==1.0 and r["adapter"] for r in native)
+          assert native[0]["gameplay_sha"]==native[1]["gameplay_sha"]
+          assert native[0]["original_batches_sha"]==native[1]["original_batches_sha"]
+          assert native[0]["frames"]==native[1]["frames"] and len(native[0]["frames"])==8
+          shots=[]
+          for d,r in zip(dirs,native):
+              hashes=[]
+              for f in r["frames"]:
+                  assert (f["width"],f["height"],f["render_scale"])==(1920,1080,1.0)
+                  raw=(d/f["file"]).read_bytes()
+                  assert raw[:8]==b"\x89PNG\r\n\x1a\n" and raw[12:16]==b"IHDR"
+                  assert struct.unpack(">II",raw[16:24])==(1920,1080) and len(raw)>10000
+                  hashes.append(hashlib.sha256(raw).hexdigest())
+              assert len(set(hashes))==8
+              shots.append(hashes)
+          assert any(a!=b for a,b in zip(*shots)), "No matched view changed"
+          print("PAIRED_HALL_STAGE_B_PASS: 16 original FullHD game frames, 43 native Stage B transforms, exact retained world/light/old transforms/rails/save.")
+          if any(r["software_adapter"] for r in native):
+              print("Software/WARP is genuine Forward+ rendering, NOT owner GPU performance proof.")
+          PY2

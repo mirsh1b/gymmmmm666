@@ -17,6 +17,14 @@ void fragment(){
 		vec3 n=texture(surface_map,uv).rgb;
 		ALBEDO=texture(pigment,uv).rgb*vec3(.69,.61,.53);
 		ROUGHNESS=mix(.42,.70,n.b);NORMAL_MAP=vec3(n.rg,1.);NORMAL_MAP_DEPTH=.34;SPECULAR=.39;
+	}else if(surface_kind==4){
+		// Timber slats use metre-continuous longitudinal U and section V.
+		// This replaces the old underside's zero-height projection.
+		vec2 uv=UV*vec2(.62,1.35);
+		vec3 n=texture(surface_map,uv).rgb;
+		ALBEDO=texture(pigment,uv).rgb*vec3(.80,.73,.65)*mix(vec3(1.),finish_color.rgb,.24);
+		ROUGHNESS=clamp(mix(.43,.69,n.b),.42,.70);
+		NORMAL_MAP=vec3(n.rg,1.);NORMAL_MAP_DEPTH=.30;SPECULAR=.39;
 	}else if(surface_kind==3){
 		// Exactly two existing impact liners along the solid side walls. Coordinates
 		// are metres. Keep the opaque masonry, windows and station contacts intact.
