@@ -1,0 +1,92 @@
+name: Weekly auto route real scene QA
+on:
+  push:
+    branches: ['qa/weekly-auto-route-1229']
+permissions:
+  contents: read
+jobs:
+  route-scene:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Real Godot walking, E and F route proof
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          if($env:GITHUB_REF -ne 'refs/heads/qa/weekly-auto-route-1229'){throw 'Not the isolated route QA branch'}
+          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne '972f1adc4cd2a0a540298c25467a2366563160e3'){throw 'Source or exact manual-program parent mismatch'}
+          $expected=@('.github/workflows/weekly-auto-route.yml','game/core/program_route.gd','game/tools/program_route_scene_test.gd') | Sort-Object
+          $actual=@(git diff-tree --no-commit-id --name-only -r HEAD | Sort-Object)
+          if(@(Compare-Object $expected $actual).Count -ne 0){throw 'Unexpected QA paths'}
+          $statuses=@(git diff-tree --no-commit-id --name-status -r HEAD)
+          if($statuses.Count -ne 3 -or @($statuses | Where-Object {$_ -notmatch '^A\s'}).Count -ne 0){throw 'QA must add 3 paths only'}
+          if((git rev-parse HEAD:game/core/personal_training_program.gd) -ne '4cfdf3a4eb0b792753ab805fa33110842e810186'){throw 'Shared program authority changed'}
+          if((git rev-parse HEAD:.github/workflows/weekly-program-integrated.yml) -ne 'b745ea93fd4cc08665efe5ba59d679fd8495dd16'){throw 'Inherited QA workflow changed'}
+          $qa="$env:RUNNER_TEMP/weekly-auto-route-qa"; $out="$qa/out"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $source=@('.github/workflows/weekly-auto-route.yml','game/core/program_route.gd','game/tools/program_route_scene_test.gd','game/core/personal_training_program.gd','game/core/movement.gd','game/core/session_state.gd','game/game.gd','game/npc/navigation.gd','game/npc/training.gd','game/station_layout.gd','game/locomotion_steering.gd','game/movement_guard.gd')
+          $hashes=@{}
+          foreach($p in $source){
+            if(!(Test-Path $p)){throw "Missing exact source $p"}
+            $hashes[$p]=@{sha256=(Get-FileHash $p -Algorithm SHA256).Hash;git_blob=(git hash-object $p)}
+          }
+          $hashes | ConvertTo-Json -Depth 3 | Set-Content -Encoding utf8 "$out/source-hashes.json"
+          git rev-parse HEAD HEAD^ 'HEAD^{tree}' | Set-Content -Encoding ascii "$out/source.txt"
+          git diff-tree --no-commit-id --name-status -r HEAD | Set-Content -Encoding ascii "$out/changed-paths.txt"
+          $archive="$qa/godot.zip"; $bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $archive
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official pinned engine mismatch'}
+          Expand-Archive $archive $bin
+          $exe=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'Missing Windows console executable'}
+          $version=(& $exe --version | Out-String).Trim()
+          if($LASTEXITCODE -ne 0 -or !$version.StartsWith('4.7.2.stable.official')){throw "Unexpected engine $version"}
+          Set-Content -Path "$out/engine.txt" -Value $version -Encoding ascii
+          $game=(Resolve-Path game).Path
+          function Isolate([string]$profile){
+            $env:APPDATA="$qa/$profile"; $env:LOCALAPPDATA="$qa/$profile-local"; $env:TEMP="$qa/$profile-temp"; $env:TMP=$env:TEMP
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          }
+          function RunGodot([string]$name,[string]$profile,[string[]]$params){
+            Isolate $profile
+            $log="$out/$name.log"
+            & $exe @params *> $log
+            $rc=$LASTEXITCODE; Get-Content $log -Tail 40
+            if($rc -ne 0 -or (Select-String $log -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:|^FAIL ')){throw "$name actual test failed, rc=$rc"}
+          }
+          RunGodot 'import' 'dvor-auto-route-qa-import' @('--headless','--editor','--path',$game,'--import','--quit')
+          New-Item -ItemType Directory -Force "$out/generated-uids" | Out-Null
+          foreach($p in @('game/core/program_route.gd.uid','game/tools/program_route_scene_test.gd.uid')){
+            if(!(Test-Path $p)){throw "Missing Godot generated UID $p"}
+            Copy-Item $p "$out/generated-uids/$(Split-Path $p -Leaf)"
+          }
+          foreach($rate in @(60,30,120)){
+            $name="route-$rate"
+            RunGodot $name "dvor-auto-route-qa-$rate" @('--headless','--path',$game,'--script','res://tools/program_route_scene_test.gd','--',"--route-hz=$rate")
+            $log="$out/$name.log"
+            if(!(Select-String $log -Quiet -Pattern "PROGRAM_ROUTE_SCENE hz=$rate [1-9][0-9]* checks, 0 failures")){throw "Missing actual $rate Hz route pass"}
+            foreach($tag in @('hall-scott','floor')){
+              if(!(Select-String $log -Quiet -Pattern "PROGRAM_ROUTE_WALK $tag hz=$rate .+driven=[1-9][0-9]* .+arrived=true invalid=false")){throw "Missing actual path $tag $rate Hz"}
+            }
+            if(!(Select-String $log -Quiet -Pattern 'PROGRAM_ROUTE_ACTUAL_CLAIM sid=') -or !(Select-String $log -Quiet -Pattern 'PROGRAM_ROUTE_ACTUAL_OCCUPIED sid=')){throw 'Missing genuine resident approach and occupied witness'}
+            if(!(Select-String $log -Quiet -Pattern "PROGRAM_ROUTE_WALK blocked-approach hz=$rate .+arrived=false invalid=true")){throw 'Missing real blocked approach negative'}
+          }
+          foreach($p in $source){
+            if((Get-FileHash $p -Algorithm SHA256).Hash -ne $hashes[$p].sha256 -or (git hash-object $p) -ne $hashes[$p].git_blob){throw "Source changed during QA $p"}
+          }
+          Write-Host 'Route-only real scene: actual headless native Windows Godot input/movement/E/F, NPC claims and negatives. No player-facing runner, main, release, or visual screenshot claim.'
+      - name: Preserve exact route logs and generated Godot UIDs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-auto-route-native-scene-logs
+          path: ${{ runner.temp }}/weekly-auto-route-qa/out/
+          retention-days: 7
