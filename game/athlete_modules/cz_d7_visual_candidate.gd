@@ -75,6 +75,20 @@ var source_children:Array[PackedInt32Array]=[]
 var mapping:Dictionary={}
 var face_turn:=Transform3D(Basis(Vector3.UP,PI),Vector3.ZERO)
 var last_shape:Array=[]
+var shape_input_evaluations:=0
+# Per-renderer raw input snapshot. No tolerances, no shared mutable profile
+# references, and no caching of the time-dependent pose or physiology channels.
+var shape_input_cached:=false
+var cached_shape_owner:Object
+var cached_shape_rig:Skeleton3D
+var cached_shape_instance:MeshInstance3D
+var cached_shape_source:Mesh
+var cached_shape_profile:Dictionary={}
+var cached_shape_growth:Array=[]
+var cached_shape_profile_growth:Array=[]
+var cached_shape_identity:int=-2
+var cached_shape_stature:float=-1.
+var cached_shape_result:Array=[]
 # Each authored biceps flex key peaks at 20 mm. Drive up to 5 mm of local
 # contraction using the existing damped, side-specific solver result only.
 const BICEPS_FLEX_LIMIT:=0.25
@@ -636,10 +650,36 @@ func write_shape(key:String,value:float)->void:
 		for i in m.get_blend_shape_count():
 			if String(m.mesh.get_blend_shape_name(i))==key:
 				m.set_blend_shape_value(i,value);break
-func update_shape()->void:
+# Only finite canonical inputs may use the fast path. For a malformed or
+# partially supplied legacy profile, the old numeric handling still executes
+# every time; no cache entry can hide such data or a later correction.
+func shape_inputs_cacheable(profile:Dictionary,growth:Array,profile_growth:Array,stature:float)->bool:
+	if profile.size()!=3 or not profile.has("tone") or not profile.has("fat") or not profile.has("groups") or not is_finite(stature):return false
+	var groups:Variant=profile.groups
+	if not groups is Array or groups.size()!=16 or growth.size()!=6 or profile_growth.size() not in [0,6]:return false
+	for scalar in [profile.tone,profile.fat]:
+		if not (scalar is float or scalar is int) or not is_finite(float(scalar)):return false
+	for row:Array in [growth,profile_growth,groups]:
+		for value in row:
+			if not (value is float or value is int) or not is_finite(float(value)):return false
+	return true
+
+func update_shape(force_recompute:bool=false)->void:
 	var profile:Dictionary=driver.physique
 	var growth:Array=driver.render_growth if driver.render_growth.size()==6 else driver.physique_growth
-	if growth.size()!=6 or profile.is_empty():return
+	if growth.size()!=6 or profile.is_empty():
+		shape_input_cached=false
+		return
+	var profile_growth:Array=driver.physique_growth
+	var identity:int=driver.face_identity
+	var stature:float=driver.stature
+	var source:Mesh=shape_mesh.mesh if is_instance_valid(shape_mesh) else null
+	# The original last_shape remains authoritative, including its explicit
+	# invalidation. A changed mesh/rig/actor or input always runs the old path.
+	if not force_recompute and shape_input_cached and cached_shape_result==last_shape and cached_shape_owner==driver and cached_shape_rig==render_rig and cached_shape_instance==shape_mesh and cached_shape_source==source and cached_shape_identity==identity and cached_shape_stature==stature and cached_shape_profile==profile and cached_shape_growth==growth and cached_shape_profile_growth==profile_growth:return
+	shape_input_cached=false
+	shape_input_evaluations+=1
+	var raw_profile:Dictionary=profile
 	if not driver.explicit_shape_for(growth):
 		# Render-only fallback for legacy preview callers, not the user-facing
 		# old model. Preserve complexion/fat and derive regional values from
@@ -648,6 +688,10 @@ func update_shape()->void:
 		profile=Physique.clean({"fat":profile.fat,"tone":profile.tone},growth,driver.face_identity)
 	var groups:Array=Physique.region_values(profile)
 	var shape:Array=groups.duplicate();shape.append(float(profile.fat));shape.append(Physique.Balance.body_mass(growth));shape.append(driver.stature)
+	if source!=null and is_instance_valid(render_rig) and shape_inputs_cacheable(raw_profile,growth,profile_growth,stature):
+		shape_input_cached=true;cached_shape_owner=driver;cached_shape_rig=render_rig;cached_shape_instance=shape_mesh;cached_shape_source=source
+		cached_shape_identity=identity;cached_shape_stature=stature;cached_shape_profile=raw_profile.duplicate(true)
+		cached_shape_growth=growth.duplicate();cached_shape_profile_growth=profile_growth.duplicate();cached_shape_result=shape.duplicate()
 	if shape==last_shape:return
 	last_shape=shape
 	update_skin_physiology()
