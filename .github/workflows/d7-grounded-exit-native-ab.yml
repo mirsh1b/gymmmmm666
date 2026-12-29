@@ -1,0 +1,77 @@
+name: D7 grounded return Windows A-B
+on:
+  push:
+    branches: ['qa/d7-grounded-exit-1229']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-ground-contact:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+        group: [muscle-up, front-a, front-b]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && github.sha || '25c4a301c233d72821827308eba900b06a010361' }}
+          persist-credentials: false
+      - name: Actual Windows E/F full and sole views at measured contact failures
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+          GROUP: ${{ matrix.group }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path
+          $proof=(Resolve-Path evidence/game/tools).Path
+          $out="$env:RUNNER_TEMP/ground-contact-frames"
+          $env:APPDATA="$env:RUNNER_TEMP/dvor-legacy-ring-qa/data"
+          $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-legacy-ring-qa/local"
+          New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $source=(git -C $app rev-parse HEAD)
+          if($env:SIDE -eq 'before' -and $source -ne '25c4a301c233d72821827308eba900b06a010361'){throw 'Before base mismatch'}
+          if($env:SIDE -eq 'after' -and $source -ne $env:GITHUB_SHA){throw 'After candidate mismatch'}
+          Set-Content -Path "$out/source.txt" -Value $source -Encoding ascii
+          $env:LEG_NATIVE_OUT=$out;$env:LEG_NATIVE_SIDE=$env:SIDE;$env:LEG_NATIVE='1'
+          $z="$env:RUNNER_TEMP/godot.zip";$bin="$env:RUNNER_TEMP/godot"
+          curl.exe -fsSL --max-time 90 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if($LASTEXITCODE -or (Get-FileHash $z).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine mismatch'}
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'No console engine'}
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          $ids=switch($env:GROUP){'muscle-up' {@(2,17,18,19)} 'front-a' {@(3,4,10,11)} 'front-b' {@(12,13,20,21)} default {throw 'unknown route group'}}
+          foreach($ex in $ids){
+            $report="$out/$env:SIDE-ex$ex.json"
+            & $exec --path "$app/game" --resolution 1024x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/d7_grounded_exit_native.gd" -- "$report" 195 130 "$ex" *> "$out/ex$ex.log"
+            if($LASTEXITCODE -or (Select-String -Path "$out/ex$ex.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){Get-Content "$out/ex$ex.log" -Tail 30;throw "Actual route $ex proof failed"}
+            $j=Get-Content -Raw -Encoding utf8 $report | ConvertFrom-Json
+            $want=2
+            if($j.rows.Count -ne 1 -or $j.proof_bad -ne 0 -or $j.images.Count -ne $want -or !$j.rows[0].walk -or !$j.rows[0].save_valid -or $j.rows[0].bad_d7_frame -ne -1){throw "Incomplete actual route $ex"}
+            foreach($im in $j.images){
+              if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.width -ne $im.window[0] -or $im.height -ne $im.window[1] -or (Get-FileHash "$out/$($im.file)").Hash -ne $im.sha256){throw 'Not exact native original'}
+              Write-Host "VERIFIED $($im.file) $($im.sha256) $($im.source)"
+            }
+            $d=$j.rows[0].leg_stats.dismount.late_max_shoe_depth_mm
+            if($env:SIDE -eq 'after' -and $d -gt 5.0){throw "Ground contact regression ex$ex $d mm"}
+            if($env:SIDE -eq 'before' -and $d -lt 40.0){throw "Baseline failure not reproduced ex$ex $d mm"}
+            Write-Host "REAL ROUTE ex$ex late grounded shoe NAV depth $d mm; visible depth $($j.rows[0].leg_stats.dismount.late_visible_shoe_depth_mm) mm; full dismount NAV $($j.rows[0].leg_stats.dismount.max_shoe_depth_mm) mm; driver $($j.rows[0].digest) gameplay $($j.rows[0].gameplay_digest)"
+          }
+      - name: Preserve original grounded contact PNGs and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ground-contact-${{ matrix.side }}-${{ matrix.group }}-native-originals
+          path: ${{ runner.temp }}/ground-contact-frames/
+          retention-days: 7
