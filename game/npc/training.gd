@@ -1,5 +1,6 @@
 extends RefCounted
 const Crowd = preload("res://npc_crowd.gd")
+const Itinerary=preload("res://npc/resident_itinerary_adapter.gd")
 
 static func start_meet_heat(crowd: Crowd, event_id:int,tier:int,ex:int,kg:float,player_station:int) -> bool:
 	return Crowd.Meet.start(crowd,event_id,tier,ex,kg,player_station)
@@ -97,12 +98,14 @@ static func begin_plan(crowd: Crowd, i: int, humans: Array) -> void:
 	if crowd.talk_busy(i):
 		a.timer=2.0
 		return
+	# Explicit legacy API: online ordinary policy, live lessons and old
+	# isolated controller fixtures. Natural solo decisions use the adapter.
 	var cursor_before:=int(p.cursor)
 	var goal_before:=int(p.goal_cursor)
-	var ex := Crowd.Social.planned_exercise(p)
 	var lesson:Variant=a.get("resident_lesson")
-	if lesson is Dictionary and float(lesson.get("left",0))>0.0 and Crowd.ResidentEvents.rookie(p,int(lesson.get("ex",-1))):
-		ex=int(lesson.ex)
+	var lesson_active:bool=lesson is Dictionary and float(lesson.get("left",0))>0.0 and Crowd.ResidentEvents.rookie(p,int(lesson.get("ex",-1)))
+	var ex:int=int(lesson.ex) if not crowd.online and lesson_active else Crowd.Social.planned_exercise(p)
+	if lesson_active:ex=int(lesson.ex)
 	var id := -1 if Crowd.Train.is_floor(ex) else crowd.pick_station(ex,i,humans)
 	# The new iron routines wait for their own implement. A free squat rack is
 	# already selected above; no place, weight or reward is reserved while waiting.
@@ -218,11 +221,13 @@ static func react_to_set(crowd: Crowd, i: int,failed: bool) -> void:
 	crowd.face_point(other,a.pos,0.10)
 
 static func finish(crowd: Crowd, i: int) -> void:
+	var ordinary_witness:=Itinerary.witness(crowd,i)
 	Crowd.Meet.finalize(crowd,i)
 	Crowd.Events.finish_set(crowd,i)
 	var a: Dictionary = crowd.agents[i]
 	var p: Dictionary = crowd.profiles[i]
 	Crowd.Train.apply_earned(p,a)
+	Itinerary.finish(crowd,i,ordinary_witness)
 	a.life.attempts=int(a.life.attempts)+1
 	if crowd.record_value(p,a)>float(a.life.get("record_before",0.0))+0.01 and not bool(a.failed):
 		crowd.react_to_set(i,false)
@@ -255,6 +260,7 @@ static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
 		if a.get("resident_lesson") is Dictionary:
 			a.resident_lesson.left=float(a.resident_lesson.get("left",0))-dt
 			if float(a.resident_lesson.left)<=0.0:a.erase("resident_lesson")
+		Itinerary.reconcile(crowd,i)
 		if float(a.get("collision_cooldown",0.0))>0.0:
 			a.collision_cooldown=maxf(0.0,float(a.collision_cooldown)-dt)
 		if float(a.get("collision_fall",-1.0))>=0.0:
@@ -350,6 +356,7 @@ static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
 					var partner_finished:bool=str(crowd.world_duel.get("phase",""))=="exit" and int(crowd.world_duel.id)==i
 					a.station=-1
 					a.phase="rest"
+					Itinerary.exited(crowd,i)
 					a.timer=Crowd.Life.rest_seconds(p,l)
 					if bool(a.failed) or str(a.get("effort_mode","balanced"))=="failure":
 						a.timer+=4.0+minf(8.0,Crowd.Life.fatigue(p)*0.10)
@@ -367,6 +374,7 @@ static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
 						crowd.begin_social(i,humans)
 			"walk":
 				Crowd.Train.recover(p,dt,false)
+				if not Itinerary.route_continue(crowd,i,dt):continue
 				if crowd.advance_path(i,dt,Crowd.Life.walk_speed(p,i,false)):
 					var reached:=crowd.floor_spot_allowed(a.pos) if id<0 else Vector3(a.pos).distance_to(Crowd.Layout.center(id)+Vector3(0,0,1.25))<0.15
 					if not reached:
@@ -376,6 +384,7 @@ static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
 						a.speed=0.0
 						a.timer=2.0
 						continue
+					Itinerary.work_reached(crowd,i)
 					a.phase="mount"
 					a.speed=0.0
 					a.height=1.0 if int(a.ex) in [5,22] else 0.0
@@ -389,6 +398,7 @@ static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
 				a.yaw=lerp_angle(float(a.mount_yaw),0.0,blend)
 				if float(a.blend)>=1.0:
 					a.phase="train"
+					Itinerary.started(crowd,i)
 					if Crowd.Train.uses_grip(int(a.ex)) and not Crowd.Train.grip_step(p,a,dt,false):
 						crowd.start_failure(i,true)
 			"train":

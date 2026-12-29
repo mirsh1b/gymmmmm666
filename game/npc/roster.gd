@@ -1,5 +1,6 @@
 extends RefCounted
 const Crowd = preload("res://npc_crowd.gd")
+const Itinerary=preload("res://npc/resident_itinerary_adapter.gd")
 
 static func population_count(crowd: Crowd, rows: Array) -> int:
 	var n:=0
@@ -69,6 +70,7 @@ static func reconcile_population(crowd: Crowd) -> void:
 		for id in range(Crowd.COUNT-1,-1,-1):
 			var a:Dictionary=crowd.agents[id]
 			if bool(a.get("population_absent",false)) or crowd.protected_resident(id):continue
+			Itinerary.population_changed(crowd,id)
 			crowd.release_pair(id)
 			a.merge({"population_absent":true,"away":true,"phase":"away","station":-1,"path":[],"speed":0.0,"seat":-1,"social_kind":"","social_target":-1,"speech":"","speech_left":0.0},true)
 			a.erase("party_id")
@@ -80,6 +82,7 @@ static func reconcile_population(crowd: Crowd) -> void:
 		for id in range(Crowd.COUNT):
 			var a:Dictionary=crowd.agents[id]
 			if not bool(a.get("population_absent",false)):continue
+			Itinerary.population_changed(crowd,id)
 			a.erase("population_absent")
 			a.merge({"away":false,"phase":"rest","timer":1.0+float(id%3)*.25,"pos":crowd.population_spawn(id),"collision_velocity":Vector3.ZERO},true)
 			n+=1
@@ -246,6 +249,7 @@ static func restore_checkpoint(crowd: Crowd, value: Array) -> void:
 		a.path=path
 		var defaults: Dictionary=crowd.agents[i]
 		for field in defaults:
+			if field=="itinerary_v1":continue # absent old checkpoint is never filled with a live token
 			var fallback: Variant=defaults[field]
 			if not a.has(field):
 				a[field]=fallback.duplicate(true) if fallback is Array or fallback is Dictionary else fallback
@@ -263,6 +267,7 @@ static func restore_checkpoint(crowd: Crowd, value: Array) -> void:
 			for item in a[field]:
 				if not Crowd.finite_number(item):
 					return
+		Itinerary.restore_raw(crowd,i,a,value[0])
 		Crowd.retire_fight_state(a, i, value[0].get("gang_state",{}))
 		restored.append(a)
 		# A disconnected player's private world_duel ends, but the NPC's set
@@ -306,6 +311,7 @@ static func restore_checkpoint(crowd: Crowd, value: Array) -> void:
 			# When the playable site changes, retain the resident's identity, history,
 			# and earned work. Only a physically invalid transient state is restarted.
 			if repair_exterior(crowd,i,a):
+				Itinerary.restore(crowd,i)
 				continue
 			var goal: Vector3=a.path[-1] if phase in ["walk","social_walk"] and not a.path.is_empty() else a.pos
 			var floor_active:=int(a.station)<0 and Crowd.Train.is_floor(int(a.ex)) and phase in Crowd.FLOOR_RESERVATION_PHASES
@@ -334,6 +340,7 @@ static func restore_checkpoint(crowd: Crowd, value: Array) -> void:
 				a.seat=-1
 				a.path=[]
 				a.speed=0.0
+		Itinerary.restore(crowd,i)
 
 static func repair_exterior(crowd: Crowd, id:int,a:Dictionary)->bool:
 	var outside:=not Crowd.District.contains_resident(a.pos)

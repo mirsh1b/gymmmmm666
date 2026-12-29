@@ -1,5 +1,6 @@
 extends RefCounted
 const Crowd = preload("res://npc_crowd.gd")
+const Itinerary=preload("res://npc/resident_itinerary_adapter.gd")
 
 static func social_route(crowd: Crowd, i: int,destination: Vector3,kind: String,duration: float) -> bool:
 	var a: Dictionary=crowd.agents[i]
@@ -183,19 +184,23 @@ static func begin_social(crowd: Crowd, i: int,humans: Array=[]) -> bool:
 	var home:=Crowd.Life.home(p)
 	var zone:=Crowd.District.zone_at(a.pos)
 	var regular:=Crowd.Life.training_regular(p)
+	var itinerary_mode:=not crowd.online
+	if itinerary_mode:
+		var handled:Variant=Itinerary.boundary(crowd,i,humans)
+		if handled!=null:return bool(handled)
 	# Non-sport residents return to their district after a real training trip.
-	if not regular and zone!=home:
+	if not itinerary_mode and not regular and zone!=home:
 		if crowd.social_route(i,crowd.local_point(i,false),"stroll",2.0):
 			return true
 		a.timer=3.0
 		return false
-	if not regular and float(l.training_left)<=0.0 and Crowd.Life.fatigue(p)<35.0:
+	if not itinerary_mode and not regular and float(l.training_left)<=0.0 and Crowd.Life.fatigue(p)<35.0:
 		crowd.begin_plan(i,humans)
 		if str(a.phase)=="walk":
 			l.training_left=Crowd.Life.training_interval(p,l)
 			return true
 		l.training_left=18.0
-	if regular and float(a.visit_left)<=0.0:
+	if not itinerary_mode and regular and float(a.visit_left)<=0.0:
 		a.visit_left=100.0+float((i*37+int(l.breaks)*13)%95)
 		a.rest_count=0
 		p.visits=int(p.visits)+1
@@ -205,10 +210,10 @@ static func begin_social(crowd: Crowd, i: int,humans: Array=[]) -> bool:
 		var pos: Vector3=Crowd.Layout.center(int(crowd.world_duel.station))+Vector3(-1.6+float(i%5)*0.7,0,2.1)
 		if crowd.social_route(i,pos,"watch",10.0):
 			return true
-	if regular and int(l.leisure_left)<=0 and int(l.attempts)<Crowd.Life.quota(p,i) and Crowd.Life.fatigue(p)<48.0:
+	if not itinerary_mode and regular and int(l.leisure_left)<=0 and int(l.attempts)<Crowd.Life.quota(p,i) and Crowd.Life.fatigue(p)<48.0:
 		crowd.begin_plan(i,humans)
 		return true
-	if regular:
+	if not itinerary_mode and regular:
 		if int(l.leisure_left)<=0:
 			l.attempts=0
 			l.leisure_left=Crowd.Life.leisure_count(p,l)
@@ -262,8 +267,12 @@ static func social_tick(crowd: Crowd, i: int,dt: float,humans: Array) -> void:
 			a.timer=1.0
 			a.speed=0.0
 			return
-		if not crowd.advance_path(i,dt,Crowd.Life.walk_speed(p,i,true)):
-			return
+		if not Itinerary.route_continue(crowd,i,dt):return
+		var before:Vector3=a.pos
+		var reached:=crowd.advance_path(i,dt,Crowd.Life.walk_speed(p,i,true))
+		Itinerary.social_motion(crowd,i,before,dt)
+		if not reached:return
+		if not Itinerary.social_arrival(crowd,i):return
 		a.speed=0.0
 		a.phase="social"
 		a.social_time=0.0
@@ -326,6 +335,7 @@ static func social_tick(crowd: Crowd, i: int,dt: float,humans: Array) -> void:
 	elif kind=="watch" and crowd.world_duel_active():
 		crowd.face_point(a,Crowd.Layout.center(int(crowd.world_duel.station)),dt)
 	if float(a.social_time)>=float(a.social_duration):
+		Itinerary.social_done(crowd,i,kind)
 		if a.social_kind=="sit" and int(a.seat)>=0 and int(a.seat)<Crowd.BENCHES.size():
 			a.pos=Crowd.BENCHES[int(a.seat)]+Vector3(0,0,0.68)
 		crowd.release_pair(i)
