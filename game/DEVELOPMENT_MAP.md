@@ -111,3 +111,5 @@ Gym frame fabrication: `world/gym_frames.gd`, `environment/gym_powder_coat.gdsha
 
 - Настройки ПК / F3: `desktop_settings_panel.gd` (общий фактический экран), `ui/editorial/settings_dialog.gd` (встроенный в сцену компактный экран меню без DPI-проблем), `ui/editorial/settings_visual.gd` (отдельная визуальная тема), `ui/modal_density.gd` (размеры). Проверки: `tools/desktop_test.gd`, `tools/compact_modal_accept.gd`, `tools/editorial_settings_accept.gd` (реальный вход, сохранение FPS/HUD, 800×600/130%).
 Outdoor frame fabrication: `world/outdoor_mounts.gd`, `yard_metal.gdshader`. The 5 bars and 5 dip stations retain the authored handrail meshes and station movement blockers; chamfered flanges, socket welds, washers and real hex heads live under the existing blocked post footprints. Native A/B and actual render geometry: `tools/outdoor_mounts_test.gd`, `tools/outdoor_mounts_native.gd`.
+
+- Wardrobe layout and preview-local framing: `core/wardrobe.gd` owns choices/save, `ui/wardrobe_density.gd` adapts actual controls and focus; `yard.gd` applies the horizontal preview offset only while the locker is open.

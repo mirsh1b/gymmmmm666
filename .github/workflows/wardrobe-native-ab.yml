@@ -1,0 +1,101 @@
+name: Wardrobe actual Windows A-B
+on:
+  push:
+    branches: ['qa/wardrobe-native-1229']
+    paths:
+      - '.github/workflows/wardrobe-native-ab.yml'
+      - 'game/core/wardrobe.gd'
+      - 'game/core/menus.gd'
+      - 'game/ui/wardrobe_density.gd'
+      - 'game/yard.gd'
+      - 'game/tools/wardrobe_layout_witness.gd'
+permissions:
+  contents: read
+jobs:
+  wardrobe-originals:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: baseline
+          ref: eadb94c0ae93b2583b3bacdf6f986cba0f9dcb3a
+          persist-credentials: false
+      - name: Actual Windows wardrobe input, durable save, model framing and original framebuffers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base='eadb94c0ae93b2583b3bacdf6f986cba0f9dcb3a'
+          if($env:GITHUB_REF -ne 'refs/heads/qa/wardrobe-native-1229'){throw 'Not the isolated wardrobe QA ref'}
+          $apps=@{before=(Resolve-Path baseline).Path;after=(Resolve-Path candidate).Path}
+          if((git -C $apps.before rev-parse HEAD) -ne $base -or (git -C $apps.after rev-parse HEAD) -ne $env:GITHUB_SHA){throw 'Exact source mismatch'}
+          $qa="$env:RUNNER_TEMP/dvor-wardrobe-qa"
+          $outRoot="$qa/out"
+          New-Item -ItemType Directory -Force $outRoot | Out-Null
+          $w='game/tools/wardrobe_layout_witness.gd'
+          $proof=Join-Path $apps.after $w
+          Copy-Item $proof (Join-Path $apps.before $w)
+          $witnessSha=(Get-FileHash $proof -Algorithm SHA256).Hash
+          if((Get-FileHash (Join-Path $apps.before $w) -Algorithm SHA256).Hash -ne $witnessSha){throw 'A/B witness mismatch'}
+          $archive="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $archive
+          if($LASTEXITCODE -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official pinned engine mismatch'}
+          Expand-Archive $archive $bin
+          $exe=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'Missing Windows console executable'}
+          $version=(& $exe --version | Out-String).Trim()
+          if($LASTEXITCODE -or !$version.StartsWith('4.7.2.stable.official')){throw "Unexpected engine $version"}
+          $matrix=@{}
+          foreach($side in @('before','after')){
+            $app=$apps[$side];$out="$outRoot/$side";$profile="$qa/profile-$side"
+            $env:APPDATA="$profile/data";$env:LOCALAPPDATA="$profile/local";$env:TEMP="$profile/temp";$env:TMP=$env:TEMP
+            New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+            $env:WARDROBE_NATIVE='1';$env:WARDROBE_SIDE=$side;$env:WARDROBE_OUT=$out
+            Set-Content -Path "$out/source.txt" -Value (git -C $app rev-parse HEAD) -Encoding ascii
+            Set-Content -Path "$out/witness-sha256.txt" -Value $witnessSha -Encoding ascii
+            Set-Content -Path "$out/engine.txt" -Value $version -Encoding ascii
+            & $exe --headless --editor --path "$app/game" --import --quit *> "$out/import.log"
+            if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw "$side import failed"}
+            & $exe --path "$app/game" --resolution 800x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "res://tools/wardrobe_layout_witness.gd" *> "$out/native.log"
+            $rc=$LASTEXITCODE;Get-Content "$out/native.log" -Tail 35
+            if($rc -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:|^FAIL ')){throw "$side actual Windows witness failed"}
+            $j=Get-Content -Raw -Encoding utf8 "$out/$side-wardrobe.json" | ConvertFrom-Json
+            if($j.side -ne $side -or $j.bad -ne 0 -or $j.states.Count -ne 15 -or $j.images.Count -ne 7){throw "$side missing actual input/layout/native matrix"}
+            if(($side -eq 'before' -and $j.checks -lt 71) -or ($side -eq 'after' -and $j.checks -lt 354)){throw "$side checks incomplete"}
+            if(@($j.images.sha256 | Sort-Object -Unique).Count -ne 7){throw "$side repeated raster"}
+            $expected=@('initial:800x600','initial:1280x720','initial:1920x1080','face:800x600','paid:800x600','heavy-initial:800x600','heavy-face:800x600')
+            $actual=@()
+            foreach($im in $j.images){
+              $key="$($im.page):$($im.width)x$($im.height)";$actual+=$key
+              $file=Join-Path $out $im.file
+              if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.source -ne 'exact root framebuffer' -or $im.width -ne $im.window[0] -or $im.height -ne $im.window[1] -or !(Test-Path $file) -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $im.sha256){throw "$side not original native actual client: $key"}
+              Write-Host "VERIFIED $side $key $($im.sha256) $($im.adapter)"
+            }
+            if(($expected -join ',') -ne ($actual -join ',')){throw "$side incomplete exact viewport raster set"}
+            foreach($sz in @('(800, 600)','(1280, 720)','(1920, 1080)')){
+              foreach($pref in @(1.0,1.15,1.3)){
+                if(@($j.states | Where-Object {$_.client -eq $sz -and $_.pref -eq $pref -and $_.height_cm -eq 178 -and !$_.face}).Count -lt 1){throw "$side missing actual client/preference $sz $pref"}
+              }
+            }
+            if(@($j.states | Where-Object {$_.height_cm -eq 195 -and $_.mass -eq 130 -and $_.client -eq '(800, 600)' -and $_.pref -eq 1.3}).Count -ne 2){throw "$side missing actual heavy body/face states"}
+            $matrix[$side]=$j
+          }
+          for($i=0;$i -lt 7;$i++){
+            $a=$matrix.before.images[$i];$b=$matrix.after.images[$i]
+            if($a.page -ne $b.page -or $a.width -ne $b.width -or $a.height -ne $b.height -or $a.adapter -ne $b.adapter -or [math]::Abs($a.zoom-$b.zoom) -gt .001 -or [math]::Abs($a.yaw-$b.yaw) -gt .001 -or [math]::Abs($a.fov-$b.fov) -gt .001){throw 'A/B differs in actual client, adapter, zoom, yaw or FOV'}
+          }
+          Write-Host "A/B verified: before $($matrix.before.checks), after $($matrix.after.checks), seven matched original framebuffers each. No publish/release."
+      - name: Preserve only original game framebuffers and proof logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wardrobe-native-ab-originals
+          path: ${{ runner.temp }}/dvor-wardrobe-qa/out/
+          retention-days: 7
