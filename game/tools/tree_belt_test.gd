@@ -56,7 +56,7 @@ func go()->void:
 		for n in p.belt_high_shadows:
 			ck(n.visible==(q==2) and n.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY,"Never show shadow proxy in color or double-cast on Ultra")
 			ck(n.multimesh.mesh.get_surface_count()==1 and n.multimesh.mesh.surface_get_material(0).get_shader_parameter("pigment")==null,"One truly opaque texture-free High shadow")
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and p.specimen_lods.size()==4,"No edge/collision/camera/light/near-tree change")
+	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and p.specimen_lods.size()==18 and p.specimen_high_shadows.size()==14,"No edge/collision/camera/light change; explicit additional inner trees")
 	ck(total==expected.size() and total==seen.size(),"All eligible outer trees replaced")
 	print("BELT checks=",checks," errors=",bad," far_deciduous=",total," conifers_unchanged=",64-total," triangles=",total*triangles," spatial_batches=",p.belt_lods.size()," fallback_groups=",p.belt_fallback.size())
 	y.free();await process_frame;quit(1 if bad else 0)

@@ -106,8 +106,9 @@ func register_surface(node: MeshInstance3D, color: Color, pavement: float, surfa
 	mat.shader = Surface
 	mat.set_shader_parameter("grass_color",preload("res://assets/park_real/lawn-color.webp"))
 	mat.set_shader_parameter("grass_surface",preload("res://assets/park_real/lawn-surface.webp"))
-	mat.set_shader_parameter("walk_color",preload("res://assets/park_cc0/walk-color.jpg"))
-	mat.set_shader_parameter("walk_surface",preload("res://assets/park_cc0/walk-surface.jpg"))
+	# Physical concrete block paving replaces the former irregular slab scan only on actual paths.
+	mat.set_shader_parameter("walk_color",preload("res://assets/park_overhaul/pavers-color.webp") if surface_kind==2 else preload("res://assets/park_cc0/walk-color.jpg"))
+	mat.set_shader_parameter("walk_surface",preload("res://assets/park_overhaul/pavers-surface.webp") if surface_kind==2 else preload("res://assets/park_cc0/walk-surface.jpg"))
 	if surface_kind==1:
 		mat.set_shader_parameter("track_pigment",preload("res://assets/park_real/rubber-color.webp"))
 		mat.set_shader_parameter("track_surface",preload("res://assets/park_real/rubber-surface.webp"))
@@ -433,7 +434,14 @@ func apply_lighting() -> void:
 	# Less shadowless fill on clear afternoons: the sky and a single sun own the light.
 	bounce.light_energy*=lerpf(1.,.40,clear_day)
 	fill*=lerpf(1.,.79,clear_day)
-	environment.fog_density = lerpf(.009,.0018,clear_day) if mode == 0 else (0.023 if mode == 1 else 0.017)
+	# High/Ultra clear-day outdoor contrast: warmer direct light, restrained
+	# cool fill and clearer distance. Keep night/rain/snow and Low/Medium exact.
+	var park_day:=clear_day if quality>=2 else 0.
+	light_color=light_color.lerp(Color("#ffd6a4"),.14*park_day)
+	energy*=lerpf(1.,1.035,park_day)
+	bounce.light_energy*=lerpf(1.,.90,park_day)
+	fill*=lerpf(1.,.94,park_day)
+	environment.fog_density = lerpf(.009,.0018,clear_day)-.0006*park_day if mode == 0 else (0.023 if mode == 1 else 0.017)
 	# A slight clear-weather dawn haze; do not fight a weather override.
 	if mode==0: environment.fog_density+=.0018*float(elevation.mist)
 	if mode>=3: environment.fog_density=float(profile[8])

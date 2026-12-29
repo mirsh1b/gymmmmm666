@@ -73,6 +73,10 @@ void fragment() {
 	} else if(surface_kind==1){
 		// Same seamless neutral surface at Low/Medium; no red checker or forced seams.
 		base*=.93+.09*broad;rough=.82;spec=.27;
+	}else if(surface_kind==2 && detail>.9){
+		// The physically scanned pavers already contain their recessed seams.
+		// Do not superimpose an unrelated .72 m procedural tile relief.
+		rough=.78;spec=.30;relief=0.;
 	}else {
 		vec2 grid=p/.72;
 		if (surface_kind==2) {
@@ -95,19 +99,19 @@ void fragment() {
 	}
 
 	if(detail>.9 && (surface_kind==0 || surface_kind==2)){
-		vec2 uv=p*(surface_kind==0?.50:.52);
+		vec2 uv=p*(surface_kind==0?.50:(1.0/1.811));
 		vec3 sample_col;vec3 pack;
 		if(surface_kind==0){
 			grass_photoscan(p,dFdx(p),dFdy(p),noise2(p*.21+vec2(4.17,8.31)),OUTPUT_IS_SRGB,grass_color,grass_surface,sample_col,rough,photo_slopes);
 			// Actual lush lawn material, with a little dry autumn variation
 			// at long-distance scale; preserve real blade normals.
 			float dry=smoothstep(.56,.86,broad*.68+patch*.32);
-			sample_col*=mix(vec3(.92,1.02,.92),vec3(1.11,.90,.70),dry*.52);
-			sample_col*=.91+.14*broad;
+			sample_col*=mix(vec3(.88,.96,.93),vec3(1.02,.91,.72),dry*.60);
+			sample_col*=.86+.17*broad;
 		}else{
 			sample_col=texture(walk_color,uv).rgb;pack=texture(walk_surface,uv).rgb;
 			float stone=dot(sample_col,vec3(.2126,.7152,.0722));
-			sample_col=mix(vec3(stone),sample_col,.23)*(.92+.13*broad);
+			sample_col=mix(vec3(stone),sample_col,.38)*(.93+.11*broad);
 			rough=clamp(pack.b,.47,.97);
 			photo_slopes=(pack.rg*2.-1.)*.60;
 		}

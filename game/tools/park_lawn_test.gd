@@ -25,7 +25,7 @@ func go()->void:
 		ck(mean.y>mean.x+.025 and mean.y>mean.z+.18 and mean.y<.55 and slopes.x>.04 and slopes.y>.04,"Real naturally green pigment and measured directional blade relief")
 		print("LAWN_MAP mean=",mean," slope=",slopes)
 	ck(terrain==1,"Exactly one physical ground plane")
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and p.render_batches.size()==205,"All moving/camera/lighting bounds and scene batch count remain unchanged")
+	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and p.render_batches.size()==219 and p.specimen_lods.size()==18,"Moving/camera/lighting bounds unchanged; 14 additional exact fallback chunks for real inner-tree LOD")
 	print("LAWN_TEST checks=",checks," errors=",bad," terrain=",terrain)
 	y.free();await process_frame
 	quit(1 if bad else 0)

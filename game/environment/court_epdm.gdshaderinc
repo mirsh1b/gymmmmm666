@@ -23,7 +23,10 @@ void outdoor_sport_tile(vec2 m,vec2 span,vec2 dx,vec2 dy,float seed,bool srgb_ou
 	float lum=dot(rubber,vec3(.2126,.7152,.0722));
 	// Lightly temper the original dark charcoal, not a greyed red pigment.
 	// Keep the physical rubber matte and its source slope variation visible.
-	col=mix(vec3(lum),rubber,.57)*(srgb_output?1.32:1.88);
+	// The owner's reference is neutral cool graphite rather than brown black.
+	// Grade the genuine crumb without changing the source granule scale or relief.
+	col=mix(vec3(lum),rubber,.40)*(srgb_output?1.39:2.07);
+	col*=srgb_output?vec3(.96,1.03,1.09):vec3(.90,1.02,1.16);
 	roughness=clamp(.65+.25*data.b,.74,.92);
 	slope=sl*1.05;
 	recess=0.;

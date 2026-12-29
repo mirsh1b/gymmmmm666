@@ -24,7 +24,7 @@ static func placement_chunks(park)->Dictionary:
 	return chunks
 static func build(park)->void:
 	var src:=mesh_for_volume()
-	if not src or park.specimen_lods.size()!=4:return
+	if not src or park.specimen_lods.size()<4:return
 	# Mesh is duplicated once per world (three surface material bindings); the
 	# six actual pigment/normal resources and three wind materials are reused.
 	var m:=src.duplicate() as ArrayMesh
