@@ -94,14 +94,15 @@ func _fixed_boxes(points: Array[Vector3], size: Vector3, color: Color) -> void:
 	node.material_override = material(color)
 	add_child(node)
 
-func worn_metal(color: Color,grip: bool,under_roof: bool=false) -> ShaderMaterial:
-	var key: String=color.to_html()+str(grip)+str(under_roof)
+func worn_metal(color: Color,grip: bool,under_roof: bool=false,preserve_paint:bool=false) -> ShaderMaterial:
+	var key: String=color.to_html()+str(grip)+str(under_roof)+str(preserve_paint)
 	if not metal_materials.has(key):
 		var mat:=ShaderMaterial.new()
 		mat.shader=WornMetal
 		mat.set_shader_parameter("paint",color)
 		mat.set_shader_parameter("grip_surface",grip)
 		mat.set_shader_parameter("under_roof",under_roof)
+		mat.set_shader_parameter("accent_paint",preserve_paint)
 		metal_materials[key]=mat
 	return metal_materials[key]
 
@@ -190,7 +191,7 @@ func _ready() -> void:
 		wildlife.register_wind(desktop_landscape.grass_material)
 
 func build_bar(offset: Vector3, number: int) -> void:
-	var steel := Color("#c2c7ca") if number>1 else Color("#d1ac61")
+	var steel := Color("#555d60") if number>1 else Color("#5d6363")
 	var posts := Color("#303438") if number>1 else Color("#304b5a")
 	for x in [-1.22, 1.22]:
 		tube(offset + Vector3(x, 0, 0), offset + Vector3(x, 2.75, 0), 0.075, posts)
@@ -201,7 +202,7 @@ func build_bar(offset: Vector3, number: int) -> void:
 	station_label("ТУРНИК %d" % number,offset+Vector3(0,3.02,0))
 
 func build_dips(offset: Vector3, number: int) -> void:
-	var steel := Color("#c2c7ca") if number>1 else Color("#d1ac61")
+	var steel := Color("#555d60") if number>1 else Color("#5d6363")
 	var posts := Color("#303438") if number>1 else Color("#304b5a")
 	for x in [-0.35, 0.35]:
 		for z in [-0.8, 0.9]:

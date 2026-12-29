@@ -13,7 +13,7 @@ func go()->void:
 		else:ck(mat.get_shader_parameter("track_pigment")==null and mat.get_shader_parameter("track_surface")==null,"Do not override other surface bindings")
 	ck(n==1 and deck!=null,"One actual outdoor pad")
 	var tex:Texture2D=deck.get_shader_parameter("track_pigment");var pack:Texture2D=deck.get_shader_parameter("track_surface")
-	ck(tex!=null and pack!=null and tex.get_width()==1024 and pack.get_height()==1024,"Native texture sources at the published 2m repeat")
+	ck(tex!=null and pack!=null and tex.get_width()==1024 and pack.get_height()==1024,"Native texture sources at the published 0.75m repeat")
 	var c:=tex.get_image();var d:=pack.get_image()
 	ck(c.has_mipmaps() and d.has_mipmaps(),"Shimmer-safe pigment and normals/roughness")
 	var pigment:=Vector3.ZERO;var rough:=0.;var slopes:=Vector2.ZERO;var samples:=0
@@ -22,8 +22,8 @@ func go()->void:
 			var color:=c.get_pixel(i,j);var packed:=d.get_pixel(i,j)
 			pigment+=Vector3(color.r,color.g,color.b);slopes+=Vector2(absf(packed.r-.5),absf(packed.g-.5));rough+=packed.b;samples+=1
 	pigment/=samples;slopes/=samples;rough/=samples
-	ck(pigment.x>.39 and pigment.x<.52 and pigment.y>.18 and pigment.y<.29 and pigment.z<.26,"Real red-brown base data, not saturated salmon or greyed lighting")
-	ck(rough>.84 and rough<.99 and slopes.x>.025 and slopes.y>.025,"Rough outdoor granulate has directional relief in both axes")
+	ck(pigment.x>.13 and pigment.x<.20 and pigment.y>.13 and pigment.y<.21 and pigment.z>.15 and pigment.z<.24,"Original neutral charcoal crumb-rubber data (not artificially greyed red pigment)")
+	ck(rough>.50 and rough<.69 and slopes.x>.036 and slopes.y>.036,"Rough outdoor granulate has directional relief in both axes")
 	var size:Vector2=deck.get_shader_parameter("pavement_size")
 	ck(size.distance_to(District.COURT.size)<.001 and absf(size.x*size.y-489.6)<.01,"Unchanged physical 32x15.3m pad")
 	for yy in 15:

@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 uniform vec4 paint : source_color=vec4(0.3,0.4,0.5,1.0);
 uniform bool grip_surface=false;
+uniform bool accent_paint=false;
 uniform float detail=1.0;
 uniform bool under_roof=false;
 uniform float wetness=-1.;
@@ -49,7 +50,7 @@ void fragment() {
 		float worn=clamp(.10+lane*(.37+.20*patch)+chips*.28+scratches*.21,0.,1.);
 		float oxidation=chips*(1.-worn)*.10;
 		oxidation*=.58+.42*(1.-smoothstep(.10,.82,world_point.y));
-		vec3 alloy=mix(paint.rgb,steel,.23);
+		vec3 alloy=mix(paint.rgb,steel,.13);
 		base=alloy*(.88+.20*patch+.085*(fine-.5));
 		base=mix(base,steel*.68,oxidation*.20);
 		metalness=.88-.06*oxidation;
@@ -62,7 +63,10 @@ void fragment() {
 		if(fade>0.){
 			fine=mix(.5,noise2(q*vec2(105.,88.)),fade);
 		}
-		if(plated){
+		if(accent_paint){
+			base=paint.rgb*(.94+.10*patch+.045*(fine-.5));
+			metalness=.035;roughness=.65+.05*(fine-.5);
+		}else if(plated){
 			base=mix(paint.rgb,steel,.16)*(.96+.085*patch+.045*(fine-.5));
 			metalness=.78;
 			roughness=.47+.08*(fine-.5)+.045*patch;

@@ -68,10 +68,13 @@ void fragment() {
 	} else if (surface_kind==1 && detail>.9){
 		vec2 m=surface_local+.5*pavement_size;
 		vec2 dx=dFdx(m),dy=dFdy(m);float edge_relief=0.;
-		outdoor_sport_tile(m,pavement_size,dx,dy,hash21(floor(m)+vec2(2.17,.43)),track_pigment,track_surface,base,rough,photo_slopes,edge_relief);
-		relief=edge_relief;spec=.27;
-	} else {
-		vec2 grid=p/(surface_kind==1?1.0:0.72);
+		outdoor_sport_tile(m,pavement_size,dx,dy,hash21(floor(m)+vec2(2.17,.43)),OUTPUT_IS_SRGB,track_pigment,track_surface,base,rough,photo_slopes,edge_relief);
+		base*=.94+.10*broad+.035*patch;relief=edge_relief;spec=.27;
+	} else if(surface_kind==1){
+		// Same seamless neutral surface at Low/Medium; no red checker or forced seams.
+		base*=.93+.09*broad;rough=.82;spec=.27;
+	}else {
+		vec2 grid=p/.72;
 		if (surface_kind==2) {
 			grid.x+=mod(floor(grid.y),2.0)*0.5;
 		}
@@ -96,10 +99,12 @@ void fragment() {
 		vec3 sample_col;vec3 pack;
 		if(surface_kind==0){
 			grass_photoscan(p,dFdx(p),dFdy(p),noise2(p*.21+vec2(4.17,8.31)),grass_color,grass_surface,sample_col,rough,photo_slopes);
+			sample_col*=mix(vec3(.72,1.05,.78),vec3(.94,1.0,.95),.28+.28*broad);
 			sample_col*=.88+.20*broad;
 		}else{
 			sample_col=texture(walk_color,uv).rgb;pack=texture(walk_surface,uv).rgb;
-			sample_col*=.91+.14*broad;
+			float stone=dot(sample_col,vec3(.2126,.7152,.0722));
+			sample_col=mix(vec3(stone),sample_col,.23)*(.92+.13*broad);
 			rough=clamp(pack.b,.47,.97);
 			photo_slopes=(pack.rg*2.-1.)*.60;
 		}

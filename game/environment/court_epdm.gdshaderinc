@@ -1,28 +1,30 @@
-// The published Rubberized Track map covers 2x2 m, not one repeat per object.
-// A true 4 mm joint: filter its area analytically at distance instead of
-// forcing one always-visible pixel of dark grid at every camera angle.
-float edpm_integral(float u){
-	float f=fract(u);return floor(u)*.004+min(f,.002)+max(0.,f-.998);
-}
-float edpm_joint(float u,float w){
-	w=max(.0001,w);return clamp((edpm_integral(u+.5*w)-edpm_integral(u-.5*w))/w,0.,1.);
-}
-void outdoor_sport_tile(vec2 m,vec2 span,vec2 dx,vec2 dy,float seed,sampler2D pigment,sampler2D finish,
+// The seamless crumb-Rubber004 source covers 0.75m x 0.75m. No simulated
+// red lanes or forced grid pixels. Continuous dual projections preserve
+// granulate size and suppress repeat patterns over the 32m safety pad.
+void outdoor_sport_tile(vec2 m,vec2 span,vec2 dx,vec2 dy,float seed,bool srgb_output,sampler2D pigment,sampler2D finish,
 						out vec3 col,out float roughness,out vec2 slope,out float recess){
-	vec2 id=floor(m);
-	float rot=floor(seed*4.);
-	vec2 u=rot<1.?vec2(1.,0.):rot<2.?vec2(0.,1.):rot<3.?vec2(-1.,0.):vec2(0.,-1.);
-	mat2 basis=mat2(u,vec2(-u.y,u.x));vec2 uv=basis*m*.5+vec2(seed,fract(seed*17.23));
-	vec3 rubber=textureGrad(pigment,uv,basis*dx*.5,basis*dy*.5).rgb;
-	vec3 data=textureGrad(finish,uv,basis*dx*.5,basis*dy*.5).rgb;
-	// Unobstructed 1 m cross aisle between the bar row and the mat bays,
-	// plus the border of the single existing 32 x 15.3 m safety pad.
-	bool aisle=id.x<1.||id.x>=floor(span.x)-1.||id.y<1.||id.y>=floor(span.y)-1.||id.y==6.;
+	const mat2 a=mat2(vec2(.956304756,.292371705),vec2(-.292371705,.956304756));
+	const mat2 b=mat2(vec2(.777145961,-.629320391),vec2(.629320391,.777145961));
+	const float unit=1.33333333;
+	vec2 uv=a*m*unit+vec2(.13,.62);
+	vec3 rubber=textureGrad(pigment,uv,a*dx*unit,a*dy*unit).rgb;
+	vec3 data=textureGrad(finish,uv,a*dx*unit,a*dy*unit).rgb;
+	vec2 sl=transpose(a)*(data.rg*2.-1.);
+	float footprint=max(length(dx),length(dy));
+	float mix_w=.42*(1.-smoothstep(.06,.32,footprint));
+	if(mix_w>.001){
+		vec2 uv2=b*m*unit+vec2(.71,.27);
+		vec3 second=textureGrad(pigment,uv2,b*dx*unit,b*dy*unit).rgb;
+		vec3 data2=textureGrad(finish,uv2,b*dx*unit,b*dy*unit).rgb;
+		rubber=mix(rubber,second,mix_w);
+		sl=mix(sl,transpose(b)*(data2.rg*2.-1.),mix_w);
+		data.b=mix(data.b,data2.b,mix_w);
+	}
 	float lum=dot(rubber,vec3(.2126,.7152,.0722));
-	vec3 graphite=lum*vec3(.91,.97,.99);
-	float joint=max(edpm_joint(m.x,abs(dx.x)+abs(dy.x)),edpm_joint(m.y,abs(dx.y)+abs(dy.y)));
-	float veil=1.-smoothstep(.07,.55,max(length(dx),length(dy)));
-	col=(aisle?rubber:graphite)*mix(1.,.93+.14*seed,veil)*(1.-.49*joint);
-	roughness=clamp(data.b+.024*joint,.72,.98);slope=transpose(basis)*(data.rg*2.-1.)*.84;
-	recess=-.0021*joint;
+	// Lightly temper the original dark charcoal, not a greyed red pigment.
+	// Keep the physical rubber matte and its source slope variation visible.
+	col=mix(vec3(lum),rubber,.57)*(srgb_output?1.32:1.88);
+	roughness=clamp(.65+.25*data.b,.74,.92);
+	slope=sl*1.05;
+	recess=0.;
 }

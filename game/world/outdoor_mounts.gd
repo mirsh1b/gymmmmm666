@@ -31,8 +31,14 @@ static func mesh_group(dips:bool)->Array:
 	var h_radius:=.0125 if dips else .018
 	Hardware.ring(head,[Vector2(0,.004),Vector2(h_radius,.004),Vector2(h_radius,.017),Vector2(h_radius*.86,.020),Vector2(0,.020)],[WHITE],6)
 	var head_mesh:=Hardware.mesh(head,1)
+	var ring_tool:=SurfaceTool.new();ring_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	Hardware.ring(ring_tool,[Vector2(radius-.0004,0),Vector2(radius+.004,0),Vector2(radius+.007,.004),Vector2(radius+.007,.038),Vector2(radius+.004,.042),Vector2(radius-.0004,.042),Vector2(radius-.0004,0)],[WHITE],32)
+	var ring_mesh:=Hardware.mesh(ring_tool,2)
+	var collars:=SurfaceTool.new();collars.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ring_y:=1.083 if dips else 2.522
 	var bolt_offset:=.081 if dips else .105
 	for foot in feet:
+		collars.append_from(ring_mesh,0,Transform3D(Basis.IDENTITY,foot+Vector3.UP*ring_y))
 		base.append_from(flange,0,Transform3D(Basis.IDENTITY,foot+Vector3.UP*(bottom+size.y*.5)))
 		base.append_from(collar_mesh,0,Transform3D(Basis.IDENTITY,foot+Vector3.UP*top))
 		for dx:float in [-bolt_offset,bolt_offset]:
@@ -40,14 +46,14 @@ static func mesh_group(dips:bool)->Array:
 				var bolt:=foot+Vector3(dx,top,dz)
 				fasteners.append_from(washer_mesh,0,Transform3D(Basis.IDENTITY,bolt))
 				fasteners.append_from(head_mesh,0,Transform3D(Basis(Vector3.UP,(dx+dz)*3.1),bolt))
-	models[dips]=[Hardware.mesh(base,2),Hardware.mesh(fasteners,1)]
+	models[dips]=[Hardware.mesh(base,2),Hardware.mesh(fasteners,1),Hardware.mesh(collars,2)]
 	return models[dips]
 
 static func build(y:Node3D,origin:Vector3,dips:bool)->void:
 	var group:=mesh_group(dips)
-	for i in 2:
-		var n:=MeshInstance3D.new();n.name=["OutdoorAnchorPlate","OutdoorAnchorHex"][i]
+	for i in 3:
+		var n:=MeshInstance3D.new();n.name=["OutdoorAnchorPlate","OutdoorAnchorHex","OutdoorPostCollar"][i]
 		n.mesh=group[i]
-		n.material_override=y.worn_metal(Color("#41494c") if i==0 else Color("#abb5b8"),false,false)
+		n.material_override=y.worn_metal([Color("#41494c"),Color("#abb5b8"),Color("#9e352b")][i],false,false,i==2)
 		n.position=origin;y.add_child(n,true)
 		n.set_meta("facility_dip_mount",dips)
