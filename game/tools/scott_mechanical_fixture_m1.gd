@@ -253,7 +253,7 @@ func build(yard:Node3D)->bool:
 		box(root,"GuideWall"+suffix,Vector3(dir*.0815,.1325,.310),Vector3(.015,.015,.320),steel)
 		box(root,"GuideCrown"+suffix,Vector3(dir*.0765,.144,.310),Vector3(.025,.008,.320),steel)
 		for edge in [FRONT_STOP,REAR_STOP]:
-			var z:=edge+(-.005 if edge==FRONT_STOP else .005)
+			var z:float=float(edge)+(-.005 if edge==FRONT_STOP else .005)
 			box(root,"RailStop"+suffix+str(edge),Vector3(dir*.064,.1315,z),Vector3(.012,.013,.010),accent)
 	# Real seven-position fixed plate, horizontal through-bores.
 	# Supports are between bores, never beneath a shaft tip. The old

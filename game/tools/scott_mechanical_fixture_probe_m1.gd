@@ -31,6 +31,8 @@ func ck(ok:bool,what:String)->bool:
 		failures+=1
 		if failures<=70:printerr("FAIL ",what)
 	return ok
+func stage(name:String)->void:
+	print("SCOTT_M1_STAGE ",name," ms=",Time.get_ticks_msec()," checks=",checks," failures=",failures," detents=",locked_count," height_mm=",height_sweep_count," rail_mm=",rail_sweep_count," pairs=",pair_checks)
 func min_value(key:String,value:float)->void:
 	minima[key]=minf(float(minima.get(key,INF)),value)
 func private_profile()->bool:
@@ -496,6 +498,7 @@ func legal_detents_and_sweeps()->void:
 			if not ck(move_to(h,z) and f.unlocked.is_empty(),"Both physical locks at valid detent"):return
 			locked_count+=1
 			clearance_checks("locked h%d z%d"%[i,j])
+		stage("locked_rail_detent_%d"%j)
 	# Every adjacent millimetre along one axis with the other still
 	# truly pinned, not a simultaneous diagonal adjustment.
 	for j in 7:
@@ -507,6 +510,7 @@ func legal_detents_and_sweeps()->void:
 			height_sweep_count+=1
 			clearance_checks("height mm%d z%d"%[i,j])
 		if not ck(f.lock_axis("height"),"Physical height pin re-engages maximum detent"):return
+		stage("height_1mm_sweep_rail_%d"%j)
 	for i in 11:
 		var h:=Fixture.H_MIN+Fixture.H_PITCH*float(i)
 		if not ck(move_to(h,Fixture.Z_MIN) and f.unlock_axis("rail"),"Begin 1mm rail sweep with height pinned"):return
@@ -516,6 +520,7 @@ func legal_detents_and_sweeps()->void:
 			rail_sweep_count+=1
 			clearance_checks("rail mm%d h%d"%[j,i])
 		if not ck(f.lock_axis("rail"),"Physical rail pin re-engages maximum detent"):return
+		stage("rail_1mm_sweep_height_%d"%i)
 	ck(locked_count==77 and height_sweep_count==1407 and rail_sweep_count==1991,"Exact 77 detents, 1407 height + 1991 rail 1mm samples")
 	ck(pair_failures==0,"All actual conservative AABB forbidden part/structure pairs clear; only independently verified through-holes exempted")
 
@@ -559,6 +564,8 @@ func negative_stops()->void:
 	print("SCOTT_M1_PHYSICAL_STOPS all_four_actual_pass=",failures==before)
 
 func run()->void:
+	if not Fixture.can_instantiate():printerr("FAIL mechanical fixture script cannot instantiate");quit(1);return
+	stage("start")
 	if not private_profile():printerr("Refusing nonprivate user-data root ",OS.get_user_data_dir());quit(2);return
 	seed(42872)
 	var app:=Startup.new()
@@ -568,6 +575,7 @@ func run()->void:
 	var g=app.game
 	if not ck(is_instance_valid(g) and g.session_ready and is_instance_valid(g.yard) and is_instance_valid(g.athlete),"Fresh actual Game fixture"):quit(1);return
 	g.set_process(false);g.set_physics_process(false);g.npc_crowd.set_process(false)
+	stage("actual_game_ready")
 	var before:=digest(g)
 	var saved_before:Dictionary=app.store.read_slot(0)
 	var stack_before:Array=g.scott_stack.duplicate()
@@ -576,19 +584,20 @@ func run()->void:
 	record_nodes(g.yard,old_meshes)
 	f=Fixture.new()
 	if not ck(f.build(g.yard),"Exact actual station16 original seat/post/pad/cradle found and isolated fixture constructed"):quit(1);return
+	stage("isolated_fixture_built")
 	collect_fixed_station(g)
 	# Bumper union is a reporting AABB, not an actual solid spanning x.
 	var union:AABB=fixed_station.bumper_union
 	fixed_station.erase("bumper_union")
 	var hash_before:=fixed_hashes()
-	closed_meshes()
-	geometry_oracles()
-	negative_oracles()
+	stage("closed_meshes_begin");closed_meshes();stage("closed_meshes_end")
+	stage("geometry_oracles_begin");geometry_oracles();stage("geometry_oracles_end")
+	stage("negative_oracles_begin");negative_oracles();stage("negative_oracles_end")
 	# Store separate reporting envelope; do not treat it as collision solid.
 	fixed_station.bumper_union=union
-	legal_detents_and_sweeps()
-	negative_stops()
-	preserve_original()
+	stage("full_detents_and_mm_sweeps_begin");legal_detents_and_sweeps();stage("full_detents_and_mm_sweeps_end")
+	stage("physical_stop_negatives_begin");negative_stops();stage("physical_stop_negatives_end")
+	preserve_original();stage("preserve_original_end")
 	ck(fixed_hashes()==hash_before,"Actual non-seat fixed mesh arrays byte-identical")
 	ck(digest(g)==before and app.store.read_slot(0)==saved_before and g.scott_stack==stack_before and not g.mounted,"No controller, progression, preferred stack, NPC or save change")
 	var mm:Dictionary={}
