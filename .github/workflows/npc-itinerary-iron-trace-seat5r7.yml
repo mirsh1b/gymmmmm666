@@ -1,0 +1,298 @@
+name: NPC itinerary autonomous iron causal trace Windows
+on:
+  push:
+    branches: ['qa/gym29-npc-itinerary-iron-trace-seat5r7']
+    paths:
+      - game/tools/npc_itinerary_iron_trace_test.gd
+      - .github/workflows/npc-itinerary-iron-trace-seat5r7.yml
+permissions:
+  contents: read
+jobs:
+  actual-world:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 7
+          persist-credentials: false
+      - name: Exact source and pinned Windows Godot 4.7.2 baseline/candidate proofs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $out="$env:RUNNER_TEMP/npc-itinerary-iron-trace-proof"
+          $qa="$env:RUNNER_TEMP/npc-itinerary-iron-trace-isolated"
+          New-Item -ItemType Directory -Force $out,$qa | Out-Null
+          $head=(git rev-parse HEAD).Trim()
+          $revisionParent=(git rev-parse HEAD^).Trim()
+          $parent=(git rev-parse HEAD^^^^^^).Trim()
+          $tree=(git rev-parse 'HEAD^{tree}').Trim()
+          @("head=$head","revision_parent=$revisionParent","parent=$parent","tree=$tree","ref=$env:GITHUB_REF") | Set-Content "$out/source.txt" -Encoding ascii
+          if($head -ne $env:GITHUB_SHA -or $revisionParent -ne '4e30d4e99d3682da81653f780c17269a9b1fa14e' -or $parent -ne '2f0c612d7960bedcd6dd8084b7ef67ee5edd574d' -or $env:GITHUB_REF -ne 'refs/heads/qa/gym29-npc-itinerary-iron-trace-seat5r7'){throw 'Exact isolated diagnostic source/ref mismatch'}
+          $revisionDiff=@(git -c core.quotepath=false diff --name-status --no-renames HEAD^ HEAD)
+          $revisionDiff | Set-Content "$out/diagnostic-only-revision.txt" -Encoding ascii
+          $expectedRevision=@("A`t.github/workflows/npc-itinerary-iron-trace-seat5r7.yml","A`tgame/tools/npc_itinerary_iron_trace_test.gd")
+          if($revisionDiff.Count -ne 2 -or (($revisionDiff|Sort-Object)-join '|') -cne (($expectedRevision|Sort-Object)-join '|')){throw 'Diagnostic revision must add only the two QA paths'}
+          $hashes=[ordered]@{
+            'game/npc/resident_itinerary.gd'='2bedc908d5f6beedff9b6367f973954b686d69a3c52e4a9bbd2b786d6850b225'
+            'game/npc/resident_itinerary_adapter.gd'='9eb3e41ce1eeb7819ad82bce2aa2184c160c05b68c75b5286579132de2f5f436'
+            'game/tools/resident_itinerary_model_test.gd'='5c5e668bb33d21a644c73d24059d9e43f2db2461c539f01d4f3234c380594bea'
+            'game/tools/npc_itinerary_world_test.gd'='542f1c03528ee9587f644895a7714fab67239cf8bf516f808dc05141297e2c92'
+            'game/npc/leisure.gd'='f1a9b13bfb650964e96924e90381565fc8a1c136102461488a642c38203cf11a'
+            'game/npc/training.gd'='37088c0ed6d178a0567ecfd5c4a212c6ec30666f1aa9648bb0e5738337ad5651'
+            'game/npc_training.gd'='ddd9afc2650c0da1159ce271f14322d62e198e9a54997440c0e2cff6b410a0e6'
+            'game/npc/roster.gd'='100047b04966f91f6a48bfaae0d7d860ccbc124e0e755f9ec35f96b0fcbacdb4'
+            'game/tools/npc_test.gd'='f3a40a308376dcc5830fd0c3779002bff4dc789834df70e0694b825261f580f2'
+            'game/tools/npc_itinerary_iron_trace_test.gd'='1f930366ba2be16c02cd578da774ac2b7d5b417a90dbb95a5eac8010177bb50a'
+            'game/tools/npc_iron_routines_test.gd'='005d65c08ea0984dd719a72f0a394c9c7a282fd6a8805b0ada26dd0fee939e34'
+          }
+          $paths=[ordered]@{
+            'game/npc/resident_itinerary.gd'='A'
+            'game/npc/resident_itinerary_adapter.gd'='A'
+            'game/tools/resident_itinerary_model_test.gd'='A'
+            'game/tools/npc_itinerary_world_test.gd'='A'
+            'game/npc/leisure.gd'='M'
+            'game/npc/training.gd'='M'
+            'game/npc_training.gd'='M'
+            'game/npc/roster.gd'='M'
+            'game/tools/npc_test.gd'='M'
+            '.github/workflows/npc-itinerary-seat5r7.yml'='A'
+            'game/tools/npc_itinerary_iron_trace_test.gd'='A'
+            '.github/workflows/npc-itinerary-iron-trace-seat5r7.yml'='A'
+          }
+          $actual=@(git -c core.quotepath=false diff --name-status --no-renames $parent HEAD)
+          $actual | Set-Content "$out/changed-paths.txt" -Encoding ascii
+          if($actual.Count -ne $paths.Count){throw 'Candidate path count mismatch'}
+          foreach($line in $actual){
+            $parts=$line -split "\t",2
+            if($parts.Count -ne 2 -or !$paths.Contains($parts[1]) -or $paths[$parts[1]] -ne $parts[0]){throw "Unexpected candidate path/status $line"}
+          }
+          foreach($file in $hashes.Keys){
+            $hash=(Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+            "$file $hash" | Add-Content "$out/source-sha256-before.txt" -Encoding ascii
+            if($hash -ne $hashes[$file]){throw "Exact source hash mismatch: $file"}
+          }
+          $workflowHash=(Get-FileHash -Algorithm SHA256 '.github/workflows/npc-itinerary-iron-trace-seat5r7.yml').Hash.ToLower()
+          ".github/workflows/npc-itinerary-iron-trace-seat5r7.yml $workflowHash" | Add-Content "$out/source-sha256-before.txt" -Encoding ascii
+          function New-PrivateProfile([string]$name) {
+            $profile="$qa/$name.$([guid]::NewGuid().ToString('N'))"
+            $env:APPDATA=if($name -eq 'dvor-weekly-qa'){$profile}else{"$profile/appdata"}
+            $env:LOCALAPPDATA="$profile/localappdata"
+            $env:TEMP="$profile/temp"
+            $env:TMP="$profile/temp"
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          }
+          New-PrivateProfile 'dvor-itinerary-import'
+          $zip="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash -Algorithm SHA256 $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official engine archive mismatch'}
+          (Get-FileHash -Algorithm SHA256 $zip).Hash | Set-Content "$out/engine-archive-sha256.txt" -Encoding ascii
+          Expand-Archive -Path $zip -DestinationPath $bin
+          $exe=(Get-ChildItem $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'No official console engine'}
+          & $exe --version *> "$out/engine.txt"
+          if($LASTEXITCODE -ne 0 -or !(Select-String -Path "$out/engine.txt" -Pattern '4\.7\.2\.stable\.official')){throw 'Wrong Godot runtime version'}
+          $errorPattern='SCRIPT ERROR:|Parse Error:|SHADER ERROR:|^\s*ERROR:'
+          $base="$qa/baseline"
+          git worktree add --detach $base $parent
+          if($LASTEXITCODE -ne 0 -or (git -C $base rev-parse HEAD).Trim() -ne $parent){throw 'Exact baseline worktree unavailable'}
+          New-PrivateProfile 'dvor-itinerary-baseline-import'
+          & $exe --headless --editor --path "$base/game" --import *> "$out/baseline-import.log"
+          $rc=$LASTEXITCODE
+          "baseline-import=$rc" | Set-Content "$out/exit-codes.txt" -Encoding ascii
+          if($rc -ne 0 -or (Select-String -Path "$out/baseline-import.log" -Pattern $errorPattern)){throw 'Actual baseline import failed'}
+          # Run 52488163166 authenticated artifact 18130422381 (zip SHA256
+          # 1b95bcf59a15dd8667b4a43795d518973828699bb2ac7d07aef311b4cd28851a)
+          # observed *exactly* these 19 inherited metadata normalizations.
+          # Reconstructed bytes from actual parent blobs and the exact removed
+          # lines; each reconstructed Git postimage matched captured patch index.
+          # No broad .import or source bypass; independently import again.
+          $knownNormalized=[ordered]@{
+            'game/assets/cz_d7/D7_beard_mask.png.import'='fc9e0aa26bb734214070477221b0f95063fc357e16fc1be3855445d8f6d36752'
+            'game/assets/cz_d7/groom/bob01.glb.import'='a56460a5a3182c547fe6bba253eae9f3d8d54e736db2032cf3c4ec00a52dbda4'
+            'game/assets/cz_d7/groom/bob01.webp.import'='868ce000d352f24f6632a37c7f1e18a74deb1d4da673d848105619d2ca0c75f8'
+            'game/assets/cz_d7/groom/short02.glb.import'='86f149e7acef14442e89ee31334f5dda84ed55f46f387a8b5145bed92a06061b'
+            'game/assets/cz_d7/groom/short02.webp.import'='5e5567bef35ef3bb76f21a31d257b8df7075f85db7857419a16b5ee51ba92b72'
+            'game/assets/cz_d7/groom/short03.glb.import'='165c0a499833793f8ae46ca59b7b6050e3f6ffde61100c1c6bfdee3b4f78dde0'
+            'game/assets/cz_d7/groom/short03.webp.import'='1ac892224a9cd10375b2079aaa238743a88bd78bbde43ba85c80e70cad8b821b'
+            'game/assets/cz_d7/groom/viking_beard.glb.import'='da824b9c6aee762ce338025dd5739fe9801ce0f2a59ceb71d31f173a6fb59a55'
+            'game/assets/cz_d7/groom/viking_beard.webp.import'='702c8faac6f6d896c923b657814d98350c211240916007849dc564f3e106fffc'
+            'game/assets/cz_d7/groom/viking_moustache.glb.import'='337f9b04560258451378f5b40c32f1439239de42ae4f2aa2b76d2f0b444093e6'
+            'game/assets/cz_d7/groom/viking_moustache.webp.import'='f69827962c5b54a946960e0beb489c6594fc7d44148c7d42e293063a0c168510'
+            'game/assets/park_overhaul/pavers-color.webp.import'='888c7b3d071de5c74d215e7140b84fb44be6df70765b67ab98ea7236dfc9ef60'
+            'game/assets/park_overhaul/pavers-surface.webp.import'='4568667684d3e3f44264912c2a546711ac87067a1071ad656c0d71299419a7ee'
+            'game/assets/park_real/brick-color.webp.import'='838be30c22ccb5ae84faf8c08d1c37499370ac76667dc8755084a8d4a88778d2'
+            'game/assets/park_real/brick-surface.webp.import'='c2893c298ad40891ee6d98b6a87fb5468f467aada7b338b653974ffd23133a12'
+            'game/assets/park_real/lawn-color.webp.import'='1967473a766717a8b8dc9f728cab2fc97ed6faf8af329f2045dd1e40edb2e319'
+            'game/assets/park_real/lawn-surface.webp.import'='f463f348ff63f2a1d452b1ee57b31ea23e0ffc219f214c1cf83a3ff65220a7f4'
+            'game/assets/park_real/rubber-color.webp.import'='aad5a0e8dfdf8e99f0443e7feb5804a54371cb8c41b28c43960aaf0dcc1623cf'
+            'game/assets/park_real/rubber-surface.webp.import'='6cc0d0facee55ae4a93d72685e49792891e447ea8ee3458648fc4a7e8a62e237'
+          }
+          $baseDiff=@(git -C $base -c core.quotepath=false diff --name-status --no-renames HEAD)
+          $baseDiff | Set-Content "$out/baseline-normalization-paths.txt" -Encoding ascii
+          git -C $base -c core.quotepath=false diff --binary HEAD | Set-Content "$out/baseline-normalization.patch" -Encoding utf8
+          $expectedDiff=@($knownNormalized.Keys | ForEach-Object {"M`t$_"})
+          if($baseDiff.Count -ne $expectedDiff.Count -or (($baseDiff|Sort-Object)-join '|') -cne (($expectedDiff|Sort-Object)-join '|')){throw 'Parent importer changed an unexpected path or missed an observed path'}
+          $baseNormalized=[ordered]@{}
+          foreach($file in $knownNormalized.Keys){
+            $baseNormalized[$file]=(Get-FileHash -Algorithm SHA256 (Join-Path $base $file)).Hash.ToLower()
+            "$file $($baseNormalized[$file])" | Add-Content "$out/baseline-normalized-sha256.txt" -Encoding ascii
+            if($baseNormalized[$file] -ne $knownNormalized[$file]){throw "Independent parent normalization differs from authenticated exact patch: $file"}
+          }
+          $baseUntracked=@(git -C $base -c core.quotepath=false ls-files --others --exclude-standard)
+          $baseUntracked | Set-Content "$out/baseline-untracked.txt" -Encoding ascii
+          # Actual authenticated run 52488949432 artifact 18130687657:
+          # ZIP SHA256 03efc347c06e522382f1db523820af606c446a8e2b0cd1c24bac69d15bbc2746.
+          # The exact observed generated-file list (canonical runner ASCII
+          # CRLF) contains 415 GDScript, 13 shader, 9 include UIDs and
+          # 23 importer sidecars. Every one corresponds to a real tracked
+          # parent script/asset. Generated UIDs are independently random.
+          # This exact path-list digest is an allowlist, not a suffix skip.
+          $expectedParentUntracked='9fb56b0d764b1c04ef810fe44cc4bd9689f1a85e7bb3d06a0f8c640e7c1f7f5d'
+          if($baseUntracked.Count -ne 460 -or (Get-FileHash -Algorithm SHA256 "$out/baseline-untracked.txt").Hash.ToLower() -ne $expectedParentUntracked){throw 'Parent generated-file set differs from authenticated exact list'}
+          $backing=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+          foreach($file in @(git -C $base -c core.quotepath=false ls-files -- game)){[void]$backing.Add($file)}
+          $generatedUidCount=0
+          $generatedImportCount=0
+          foreach($file in $baseUntracked){
+            if($file -match '\.(gd|gdshader|gdshaderinc)\.uid$'){
+              $source=$file.Substring(0,$file.Length-4);$generatedUidCount++
+            }elseif($file -match '\.(png|webp|svg|ttf)\.import$'){
+              $source=$file.Substring(0,$file.Length-7);$generatedImportCount++
+            }else{throw "Unknown generated parent file: $file"}
+            if(!$backing.Contains($source)){throw "Generated parent file has no real tracked source: $file"}
+          }
+          if($generatedUidCount -ne 437 -or $generatedImportCount -ne 23){throw 'Parent generated resource type count mismatch'}
+          function Test-UidRegistry([string]$dir,[string]$tag) {
+            $seen=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            $files=@(Get-ChildItem (Join-Path $dir 'game') -Recurse -File | Where-Object {$_.Name.EndsWith('.uid') -or $_.Name.EndsWith('.import')})
+            foreach($entry in $files){
+              $relative=[IO.Path]::GetRelativePath($dir,$entry.FullName).Replace('\','/')
+              if($entry.Name.EndsWith('.uid')){
+                $uid=(Get-Content -Raw $entry.FullName).Trim()
+              }else{
+                $raw=[IO.File]::ReadAllText($entry.FullName)
+                $ids=[regex]::Matches($raw,'(?m)^uid="(uid://[a-z0-9]+)"\r?$')
+                if($ids.Count -ne 1){throw "Missing or ambiguous actual import UID: $tag $relative"}
+                $uid=$ids[0].Groups[1].Value
+              }
+              if($uid -notmatch '^uid://[a-z0-9]+$' -or !$seen.Add($uid)){throw "Invalid or duplicate resource UID: $tag $relative $uid"}
+              "$relative $uid $((Get-FileHash -Algorithm SHA256 $entry.FullName).Hash.ToLower())" | Add-Content "$out/$tag-resource-uids.txt" -Encoding ascii
+            }
+            return $seen.Count
+          }
+          $baselineUidCount=Test-UidRegistry $base 'baseline'
+          function Generated-ImportShapeHash([string]$file) {
+            $encoding=[System.Text.UTF8Encoding]::new($false,$true)
+            $raw=$encoding.GetString([IO.File]::ReadAllBytes($file))
+            $pattern='(?m)^uid="uid://[a-z0-9]+"(?=\r?$)'
+            if([regex]::Matches($raw,$pattern).Count -ne 1){throw "Invalid actual generated import UID: $file"}
+            # Replace only the generated UID value; retain every other byte,
+            # including all import settings, res:// paths and line endings.
+            $shape=[regex]::Replace($raw,$pattern,'uid="<generated>"')
+            return [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($encoding.GetBytes($shape))).ToLower()
+          }
+          New-PrivateProfile 'dvor-itinerary-candidate-import'
+          $game=(Resolve-Path game).Path
+          & $exe --headless --editor --path $game --import *> "$out/import.log"
+          $rc=$LASTEXITCODE
+          "candidate-import=$rc" | Add-Content "$out/exit-codes.txt" -Encoding ascii
+          if($rc -ne 0 -or (Select-String -Path "$out/import.log" -Pattern $errorPattern)){throw 'Actual candidate project import failed'}
+          $newUids=@('game/npc/resident_itinerary.gd.uid','game/npc/resident_itinerary_adapter.gd.uid','game/tools/resident_itinerary_model_test.gd.uid','game/tools/npc_itinerary_world_test.gd.uid','game/tools/npc_itinerary_iron_trace_test.gd.uid')
+          $seen=@{}
+          foreach($uidFile in $newUids){
+            if(!(Test-Path $uidFile)){throw "Missing generated UID: $uidFile"}
+            $uid=(Get-Content -Raw $uidFile).Trim()
+            if($uid -notmatch '^uid://[a-z0-9]+$' -or $seen.ContainsKey($uid)){throw "Invalid or duplicate generated UID: $uidFile"}
+            $seen[$uid]=$uidFile
+            "$uidFile $uid" | Add-Content "$out/uids.txt" -Encoding ascii
+            Copy-Item $uidFile (Join-Path $out (Split-Path $uidFile -Leaf))
+          }
+          foreach($other in (Get-ChildItem game -Recurse -File -Filter '*.gd.uid')){
+            $relative=[IO.Path]::GetRelativePath((Get-Location).Path,$other.FullName).Replace('\','/')
+            if($newUids -contains $relative){continue}
+            $uid=(Get-Content -Raw $other.FullName).Trim()
+            if($seen.ContainsKey($uid)){throw "Generated UID collides with existing $relative"}
+          }
+          foreach($file in $hashes.Keys){
+            $script=$file.Substring(5)
+            $tag=$script.Replace('/','__')
+            $log="$out/check-$tag.log"
+            & $exe --headless --path $game --check-only --script "res://$script" *> $log
+            $rc=$LASTEXITCODE
+            "check-$tag=$rc" | Add-Content "$out/exit-codes.txt" -Encoding ascii
+            if($rc -ne 0 -or (Select-String -Path $log -Pattern $errorPattern)){throw "Direct script check failed: $tag"}
+          }
+          # Exact callsite guard complements, but never substitutes for the
+          # real world trace. No other production caller may bypass solo adapter.
+          $calls=@(git grep -n -F 'begin_plan(' HEAD -- game ':!game/tools/**' ':!game/**/*.uid' ':!game/**/*.import')
+          $calls | Set-Content "$out/autonomous-callsites.txt" -Encoding ascii
+          $unexpected=@($calls | Where-Object {$_ -notmatch '^HEAD:game/(npc/(leisure|training|resident_itinerary_adapter)\.gd|npc_crowd\.gd):'})
+          if($unexpected.Count -ne 0 -or $calls.Count -ne 6){throw 'Unexpected production legacy planner callsite'}
+          # Exact unchanged legacy test on independent real parent, followed by
+          # same inherited seed/Game/Crowd/horizon with read-only trace child.
+          # Preserve both raw logs even if the known candidate regression fails.
+          if((Get-FileHash -Algorithm SHA256 (Join-Path $base 'game/tools/npc_iron_routines_test.gd')).Hash.ToLower() -ne $hashes['game/tools/npc_iron_routines_test.gd']){throw 'Baseline original daily source changed'}
+          New-PrivateProfile 'dvor-npc-qa'
+          & $exe --headless --path "$base/game" --script res://tools/npc_iron_routines_test.gd -- --daily *> "$out/baseline-daily.log"
+          $baseRc=$LASTEXITCODE
+          "baseline-daily=$baseRc" | Add-Content "$out/exit-codes.txt" -Encoding ascii
+          $baseWitnesses=@(Select-String -Path "$out/baseline-daily.log" -Pattern '^AUTO_IRON ')
+          $baseSummary=@(Select-String -Path "$out/baseline-daily.log" -Pattern '^Autonomous NPC iron:.*failures=0')
+          $basePassed=$baseRc -eq 0 -and $baseWitnesses.Count -eq 3 -and $baseSummary.Count -eq 1 -and !(Select-String -Path "$out/baseline-daily.log" -Pattern $errorPattern)
+          Get-Content "$out/baseline-daily.log" -Tail 30
+          New-PrivateProfile 'dvor-npc-qa'
+          & $exe --headless --path $game --script res://tools/npc_itinerary_iron_trace_test.gd -- --daily *> "$out/candidate-daily-trace.log"
+          $traceRc=$LASTEXITCODE
+          "candidate-daily-trace=$traceRc" | Add-Content "$out/exit-codes.txt" -Encoding ascii
+          $traceWitnesses=@(Select-String -Path "$out/candidate-daily-trace.log" -Pattern '^AUTO_IRON ')
+          $traceFinal=@(Select-String -Path "$out/candidate-daily-trace.log" -Pattern '^NPC_IRON_TRACE_FINAL ')
+          $traceCount=@(Select-String -Path "$out/candidate-daily-trace.log" -Pattern '^NPC_IRON_TRACE ').Count
+          $traceSummary=@(Select-String -Path "$out/candidate-daily-trace.log" -Pattern '^Autonomous NPC iron:.*failures=0')
+          $tracePassed=$traceRc -eq 0 -and $traceWitnesses.Count -eq 3 -and $traceSummary.Count -eq 1 -and $traceFinal.Count -eq 3 -and $traceCount -gt 100 -and !(Select-String -Path "$out/candidate-daily-trace.log" -Pattern $errorPattern)
+          @("baseline rc=$baseRc witnessed=$($baseWitnesses.Count) passed=$basePassed","candidate rc=$traceRc witnessed=$($traceWitnesses.Count) trace_rows=$traceCount final_rows=$($traceFinal.Count) passed=$tracePassed") | Set-Content "$out/causal-summary.txt" -Encoding ascii
+          Get-Content "$out/causal-summary.txt"
+          Get-Content "$out/candidate-daily-trace.log" -Tail 12
+          foreach($file in $hashes.Keys){
+            $hash=(Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+            "$file $hash" | Add-Content "$out/source-sha256-after.txt" -Encoding ascii
+            if($hash -ne $hashes[$file]){throw "Import/test changed source: $file"}
+          }
+          $candidateDiff=@(git -c core.quotepath=false diff --name-status --no-renames HEAD)
+          $candidateDiff | Set-Content "$out/candidate-normalization-paths.txt" -Encoding ascii
+          git -c core.quotepath=false diff --binary HEAD | Set-Content "$out/candidate-normalization.patch" -Encoding utf8
+          if($baseDiff.Count -ne $candidateDiff.Count -or (($baseDiff|Sort-Object)-join '|') -cne (($candidateDiff|Sort-Object)-join '|')){throw 'Candidate-only tracked normalization or source change'}
+          foreach($file in $baseNormalized.Keys){
+            $normalized=(Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+            "$file $normalized" | Add-Content "$out/candidate-normalized-sha256.txt" -Encoding ascii
+            if($normalized -ne $baseNormalized[$file]){throw "Candidate differs from exact independently imported parent: $file"}
+          }
+          $candidateUntracked=@(git -c core.quotepath=false ls-files --others --exclude-standard)
+          $candidateUntracked | Set-Content "$out/candidate-untracked.txt" -Encoding ascii
+          $expectedUntracked=@($baseUntracked)+@($newUids)
+          if($expectedUntracked.Count -ne 465 -or $expectedUntracked.Count -ne $candidateUntracked.Count -or (($expectedUntracked|Sort-Object)-join '|') -cne (($candidateUntracked|Sort-Object)-join '|')){throw 'Candidate generated set must equal authenticated parent list plus exact five source UIDs'}
+          $candidateUidCount=Test-UidRegistry (Get-Location).Path 'candidate'
+          if($candidateUidCount -ne $baselineUidCount+5){throw 'Candidate resource UID count must equal exact independent parent plus five'}
+          foreach($file in $baseUntracked){
+            if($file.EndsWith('.import')){
+              $baselineShape=Generated-ImportShapeHash (Join-Path $base $file)
+              $candidateShape=Generated-ImportShapeHash $file
+              "$file $baselineShape $candidateShape" | Add-Content "$out/generated-import-shape-sha256.txt" -Encoding ascii
+              if($baselineShape -ne $candidateShape){throw "Candidate generated import metadata differs besides its independent UID: $file"}
+            }
+            # Existing missing .uid files are checked for exact path, real
+            # backing source, valid syntax and all-resource uniqueness above.
+          }
+          git status --porcelain | Set-Content "$out/worktree-after.txt" -Encoding ascii
+          if(!$basePassed){throw "Independent parent original daily gate failed; inspect authentic baseline trace"}
+          if(!$tracePassed){throw "Actual candidate autonomous iron daily gate remains held; inspect read-only causal trace"}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: npc-itinerary-iron-causal-trace-windows-${{ github.run_id }}
+          path: ${{ runner.temp }}/npc-itinerary-iron-trace-proof
+          retention-days: 3
+          if-no-files-found: warn
