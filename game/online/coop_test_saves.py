@@ -1,13 +1,40 @@
 """Persistent co-op profiles and operation ordering."""
 import asyncio
 import json
-from host import World
+import os
+from pathlib import Path
+from host import World, valid_save, clean_motion, body_mass_from_growth
 from coop_test_support import (
     sample, until,
 )
 
 
 class CoopSaveCases:
+    async def test_real_nutrition_mirror_roundtrip(self):
+        fixture = os.getenv("DVOR_NUTRITION_SLOT")
+        if not fixture:
+            self.skipTest("exact Godot nutrition fixture not supplied by witness")
+        actual = json.loads(Path(fixture).read_text(encoding="utf-8"))
+        slot = actual["slot"]
+        self.assertTrue(valid_save(slot))
+        self.assertEqual(len(clean_motion(actual["motion"])["physique"]), 25)
+        self.assertAlmostEqual(body_mass_from_growth(slot["growth"]), actual["mass"], places=2)
+        host, _ = await self.join("host", session="8"*32)
+        guest, _ = await self.join("guest")
+        for _ in range(2):
+            await until(host,"record_board")
+        await until(guest,"record_board")
+        await host.send_json({"type":"save","slot":0,"op":1,"data":slot})
+        await until(host,"saved")
+        board=await until(guest,"record_board")
+        self.assertAlmostEqual(board["entries"][0]["mass"], actual["mass"], places=2)
+        self.assertEqual(set(board["entries"][0]),{"name","records","mass","human"})
+        self.assertEqual(self.world.profiles("host")[0],slot)
+        self.assertEqual(World(self.world.data,self.world.builds).profiles("host")[0],slot)
+        self.assertIsNone(self.world.profiles("guest")[0])
+        await host.close()
+        await guest.close()
+
     async def test_height_composition_projection_roundtrip(self):
         # The optional compatibility projection is private career data. Same-build
         # storage preserves it; public body mass and stature still use old channels.

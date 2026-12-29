@@ -16,7 +16,7 @@ func run()->void:
 	for kg in [50.,80.,125.,130.]:
 		for ex in range(B.EXERCISE_COUNT):
 			for grip in (range(3) if ex==0 else [0]):
-				var g:=Game.new();g.exercise=ex;g.mass=20. if ex==6 or ex==22 else 0.;g.grip=grip;g.growth.fill((kg-50.)/50.);g.physique=P.clean({},g.growth);g.nutrition.kcal=1000.
+				var g:=Game.new();g.exercise=ex;g.mass=20. if ex==6 or ex==22 else 0.;g.grip=grip;g.growth.fill((kg-50.)/50.);g.physique=P.clean({},g.growth);g.nutrition.kcal=2800. # Neutral reserve: compare workout payout without player-specific cut/bulk.
 				var p:Dictionary=N.create_roster()[0];p.growth=g.growth.duplicate();p.physique=g.physique.duplicate(true);p.strength=g.strength.duplicate();p.endurance=g.endurance.duplicate();p.grip=g.grip_strength;p.grip_endurance=g.grip_endurance;p.power=g.explosive_power
 				var a:Dictionary={"ex":ex,"grip":grip,"kg":g.mass,"height":0.,"reps":0,"hold":0.,"air":-1.,"target":5,"intensity":1}
 				N.reset_set(a);g.reset_set();g.active=true

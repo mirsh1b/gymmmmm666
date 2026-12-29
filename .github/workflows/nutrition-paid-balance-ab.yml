@@ -1,0 +1,109 @@
+name: Paid nutrition mass and native Windows A-B
+on:
+  workflow_dispatch:
+  push:
+    branches: ['balance/nutrition-tuned-1055']
+permissions:
+  contents: read
+jobs:
+  exact-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: after, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: before
+          ref: ccdfa064c114a4c66090d3b3620686f23537b42e
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Exact Godot and source
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          chmod +x "$RUNNER_TEMP/godot/Godot_v4.7.2-stable_linux.x86_64"
+          python -m pip install -r after/game/online/requirements.txt
+          out="$RUNNER_TEMP/nutrition-regression"; mkdir -p "$out"
+          bin="$RUNNER_TEMP/godot/Godot_v4.7.2-stable_linux.x86_64"
+          test "$(git -C before rev-parse HEAD)" = ccdfa064c114a4c66090d3b3620686f23537b42e
+          test "$(git -C after rev-parse HEAD)" = "$GITHUB_SHA"
+          for side in before after; do
+            export XDG_DATA_HOME="$RUNNER_TEMP/nutrition-$side-data" XDG_CONFIG_HOME="$RUNNER_TEMP/nutrition-$side-config" XDG_CACHE_HOME="$RUNNER_TEMP/nutrition-$side-cache"
+            "$bin" --headless --editor --path "$side/game" --import > "$out/$side-import.log" 2>&1
+            if grep -E 'SCRIPT ERROR:|Parse Error:|^ERROR:' "$out/$side-import.log"; then exit 1; fi
+            args=(); if [[ "$side" = after ]]; then args=(--candidate); fi
+            "$bin" --headless --path "$side/game" --script "$GITHUB_WORKSPACE/after/game/tools/nutrition_campaign_test.gd" -- "${args[@]}" > "$out/$side-campaign.log" 2>&1
+            if grep -E '^FAIL |SCRIPT ERROR:|Parse Error:|^ERROR:' "$out/$side-campaign.log"; then exit 1; fi
+            test "$(grep -c '^CAMPAIGN {' "$out/$side-campaign.log")" = 42
+            grep -E '^CAMPAIGN RESULT [0-9]+ checks 0 failures' "$out/$side-campaign.log"
+          done
+          for test in paid_fat_balance_test sport_nutrition_test training_nutrition_gate_test composition_career_test paid_career_npc_parity_test body_composition_test composition_balance_test height_purchase_matrix_test paid_body_growth_test height_purchase_online_test online_slots_test online_client_test; do
+            "$bin" --headless --path after/game --script "res://tools/$test.gd" > "$out/$test.log" 2>&1
+            if grep -E '^FAIL |SCRIPT ERROR:|Parse Error:|^ERROR:' "$out/$test.log"; then exit 1; fi
+          done
+          "$bin" --headless --path after/game --script res://tools/nutrition_campaign_test.gd -- --candidate --budget > "$out/budgets.log" 2>&1
+          grep -E '^BUDGET RESULT [0-9]+ checks 0 failures' "$out/budgets.log"
+          "$bin" --headless --path after/game --script res://tools/nutrition_online_test.gd -- "--wire=$out/actual-wire.json" > "$out/online-mirror.log" 2>&1
+          grep -E '^NUTRITION ONLINE MIRROR [0-9]+ checks 0 failures' "$out/online-mirror.log"
+          cd after/game/online; DVOR_NUTRITION_SLOT="$out/actual-wire.json" python -m unittest -v test_host > "$out/online-host.log" 2>&1
+          grep -q '^OK' "$out/online-host.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paid-nutrition-exact-campaign-and-regression
+          path: ${{ runner.temp }}/nutrition-regression/
+          retention-days: 7
+  native-windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: after, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: before
+          ref: ccdfa064c114a4c66090d3b3620686f23537b42e
+          persist-credentials: false
+      - name: Original Windows shop, actual paid sets, Tab and body
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $proof=(Resolve-Path after/game/tools/nutrition_native_witness.gd).Path
+          $qa="$env:RUNNER_TEMP/dvor-nutrition-qa";$bin="$qa/godot";$zip="$qa/godot.zip"
+          New-Item -ItemType Directory -Force $qa | Out-Null
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          foreach($side in @('before','after')){
+            $app=(Resolve-Path $side).Path;$out="$env:RUNNER_TEMP/nutrition-native-$side"
+            $env:APPDATA="$qa/$side/data";$env:LOCALAPPDATA="$qa/$side/local"
+            New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+            $source=(git -C $app rev-parse HEAD);Set-Content "$out/source.txt" -Value $source -Encoding ascii
+            if($side -eq 'before' -and $source -ne 'ccdfa064c114a4c66090d3b3620686f23537b42e'){throw 'Before mismatch'}
+            if($side -eq 'after' -and $source -ne $env:GITHUB_SHA){throw 'After mismatch'}
+            & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+            if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+            & $exec --path "$app/game" --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script $proof -- "--side=$side" "--png=$out" *> "$out/native.log"
+            $code=$LASTEXITCODE;Get-Content "$out/native.log" -Tail 10
+            if($code -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:|^FAIL ') -or !(Select-String "$out/native.log" -Pattern "NUTRITION NATIVE RESULT $side [0-9]+ checks 0 failures")){throw 'Actual Windows nutrition proof failed'}
+            $png=@(Get-ChildItem "$out/*.png");if($png.Count -ne 6){throw 'Missing a matched native screenshot'}
+            $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File -Encoding utf8 "$out/hashes.txt"
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nutrition-before-native-originals
+          path: ${{ runner.temp }}/nutrition-native-before/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nutrition-after-native-originals
+          path: ${{ runner.temp }}/nutrition-native-after/
+          retention-days: 7

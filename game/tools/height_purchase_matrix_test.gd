@@ -112,7 +112,12 @@ func _initialize()->void:
 		g.finish_set()
 		check(reps==1 and g.composition_v1.paid_regions==expected and (float(expected.max())>0. if kcal>1. else float(expected.max())==0.),"actual clean paid/unpaid region ledger")
 		restored.load_game()
-		check(restored.composition_v1.paid_regions==g.composition_v1.paid_regions,"paid ledger durable")
+		var durable_paid:Array=restored.composition_v1.paid_regions
+		var live_paid:Array=g.composition_v1.paid_regions
+		var max_delta:=0.
+		for k in range(8):max_delta=maxf(max_delta,absf(float(durable_paid[k])-float(live_paid[k])))
+		if max_delta>0.:print("PAID_SERIAL_DECIMAL_DELTA ",max_delta)
+		check(max_delta<1.e-12,"paid ledger durable within full precision JSON decimal rounding")
 	var final_path:=ProjectSettings.globalize_path(folder)
 	for file in DirAccess.get_files_at(folder):DirAccess.remove_absolute(final_path.path_join(file))
 	DirAccess.remove_absolute(final_path);g.free();restored.free()

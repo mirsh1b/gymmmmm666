@@ -14,7 +14,12 @@ static func register_competition(g: State, tier:int) -> bool:
 	return g.sport_meet.enrollment(tier)
 
 static func nutrition_status(g: State) -> Dictionary:
-	return g.nutrition.status()
+	var current:=g.nutrition.status()
+	# Presentation-only: do not write derived labels/rates into the career.
+	current.fat_mode=State.SportNutrition.fat_mode(g.nutrition.kcal)
+	current.growth_rate=State.SportNutrition.growth_rate(g.nutrition.kcal) if g.nutrition.kcal>=1.5 else 0.
+	current.quality_share=clampf(g.nutrition.quality_kcal/maxf(g.nutrition.kcal,1.e-9),0.,1.)
+	return current
 
 static func npc_count_settings(g: State) -> Dictionary:
 	return g.npc_crowd.population_settings() if is_instance_valid(g.npc_crowd) else {"min":1,"max":State.NPCCrowd.COUNT,"current":0,"editable":false,"reason":"Состав двора загружается."}

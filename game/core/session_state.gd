@@ -151,6 +151,7 @@ var pending_endurance: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var pending_growth: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var earned_endurance: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 # Endurance still progresses without food; only the fully paid dose may change fat.
+var paid_fat_kg:=0.0
 var nourished_endurance: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var earned_growth: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var recent_dose: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
