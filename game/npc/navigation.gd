@@ -202,6 +202,14 @@ static func advance_path(crowd: Crowd, i: int,dt: float,limit: float) -> bool:
 			crowd.abandon_walk(i)
 			return false
 		goal=points[0]
+	# The first segment was just checked (including after a replan). Before
+	# the budget loop, only numeric length/fatigue/traffic and speed are
+	# computed; no scenery or position changes and no yield occur. Reuse that
+	# exact answer once for the real static oracle, never the older owner
+	# fallback which may expose a dynamic walk_blocked query.
+	var first_static_checked:=is_instance_valid(crowd.owner_game) and crowd.owner_game.has_method(&"walk_static_blocked")
+	var checked_from:=pos
+	var checked_goal:=goal
 	var remaining: float=pos.distance_to(Vector3(points[0]))
 	# Above 5 m the braking and jogging decisions saturate; still compute
 	# the exact tail below that threshold. Limit may be greater than walking speed.
@@ -228,9 +236,10 @@ static func advance_path(crowd: Crowd, i: int,dt: float,limit: float) -> bool:
 	while not points.is_empty() and budget>0.0:
 		goal=points[0]
 		var distance:=pos.distance_to(goal)
-		if crowd.near_walk_blocked(pos,goal):
+		if not (first_static_checked and pos==checked_from and goal==checked_goal) and crowd.near_walk_blocked(pos,goal):
 			# Stop at a safe corner; replan on the next simulation step.
 			break
+		first_static_checked=false # Every new segment/next frame still queries actual scenery.
 		var candidate:=pos.move_toward(goal,budget)
 		if not crowd.pedestrian_clear(i,pos,candidate):
 			blocked_by_body=true
