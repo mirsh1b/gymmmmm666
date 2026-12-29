@@ -57,7 +57,7 @@ func step(n:int=1)->void:
     leg_probe(cz)
   if native:await capture_tick()
 func capture_tick()->void:
- var wanted:Dictionary={2:[340],3:[370],4:[370],6:[29,250]}
+ var wanted:Dictionary={2:[340],3:[370],4:[370],21:[369]}
  if count not in wanted.get(g.exercise,[]):return
  var camera:Camera3D=g.yard.camera;var old:=camera.global_transform;var old_fov:=camera.fov;var pos:Vector3=g.athlete.global_position
  var was_visible:bool=g.hud_root.visible;g.hud_root.hide();camera.fov=43.

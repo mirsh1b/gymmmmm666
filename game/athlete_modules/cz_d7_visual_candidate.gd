@@ -417,20 +417,6 @@ func prepare_visual_legs(up:Vector3)->void:
 					# Actual shoe basis/y remains exact; true sole floor height
 					# cannot change under a horizontal endpoint adjustment.
 					max_visual_ankle_offset=maxf(max_visual_ankle_offset,ankle.distance_to(driver.rig.get_bone_global_pose(control+2).origin))
-		# The reversible bench turn can rotate one ankle below the real gym
-		# floor during entry/exit. Preserve its rigid shoe and x/z position;
-		# solve the visible two-link knee to the minimum supported endpoint.
-		# Settled bench reps, driver, control targets and pad/bar remain exact.
-		if is_instance_valid(actor) and actor.motion_mode in [6,24] and actor.last_mount>.00001 and actor.last_mount<.99999:
-			var foot:Transform3D=visual_foot_driver(control+2)
-			foot.origin=ankle
-			var world:Transform3D=shoe_rig.global_transform*foot
-			var low:=INF
-			for vertex:Vector3 in shoe_neutral_points[control+2]:low=minf(low,(world*vertex).y)
-			if low<-.00001:
-				var correction:=shoe_rig.global_basis.inverse()*Vector3(0,-low,0)
-				ankle+=correction
-				max_visual_ankle_offset=maxf(max_visual_ankle_offset,correction.length())
 		var delta:Vector3=ankle-hip
 		var distance:float=maxf(delta.length(),.0001)
 		var axis:Vector3=delta/distance

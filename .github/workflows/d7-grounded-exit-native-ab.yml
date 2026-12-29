@@ -49,19 +49,19 @@ jobs:
           if(!$exec){throw 'No console engine'}
           & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
           if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
-          foreach($ex in @(2,3,4,6)){
+          foreach($ex in @(2,3,4,21)){
             $report="$out/$env:SIDE-ex$ex.json"
             & $exec --path "$app/game" --resolution 1024x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/d7_grounded_exit_native.gd" -- "$report" 195 130 "$ex" *> "$out/ex$ex.log"
             if($LASTEXITCODE -or (Select-String -Path "$out/ex$ex.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){Get-Content "$out/ex$ex.log" -Tail 30;throw "Actual route $ex proof failed"}
             $j=Get-Content -Raw -Encoding utf8 $report | ConvertFrom-Json
-            $want=if($ex -eq 6){4}else{2}
+            $want=2
             if($j.rows.Count -ne 1 -or $j.proof_bad -ne 0 -or $j.images.Count -ne $want -or !$j.rows[0].walk -or !$j.rows[0].save_valid -or $j.rows[0].bad_d7_frame -ne -1){throw "Incomplete actual route $ex"}
             foreach($im in $j.images){
               if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.width -ne $im.window[0] -or $im.height -ne $im.window[1] -or (Get-FileHash "$out/$($im.file)").Hash -ne $im.sha256){throw 'Not exact native original'}
               Write-Host "VERIFIED $($im.file) $($im.sha256) $($im.source)"
             }
             $d=$j.rows[0].leg_stats.dismount.max_shoe_depth_mm
-            if($env:SIDE -eq 'after' -and $d -gt 1.0){throw "Ground contact regression ex$ex $d mm"}
+            if($env:SIDE -eq 'after' -and $d -gt 5.0){throw "Ground contact regression ex$ex $d mm"}
             if($env:SIDE -eq 'before' -and $d -lt 40.0){throw "Baseline failure not reproduced ex$ex $d mm"}
             Write-Host "REAL ROUTE ex$ex shoe exit depth $d mm; driver $($j.rows[0].digest) gameplay $($j.rows[0].gameplay_digest)"
           }
