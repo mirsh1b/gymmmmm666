@@ -341,6 +341,10 @@ static func apply_hud_text_scale(g: State) -> void:
 		for cue in [g.training_header,g.status,g.effort_controls,g.active_set_actions,g.fatigue_title,g.reserve_title,g.readiness_timing]:
 			if is_instance_valid(cue):State.UI.scale_text(cue,density*factor)
 	preload("res://ui/editorial/field_hud.gd").fit(g,maxf(.25,axes.y),factor)
+	if g.hud_root.has_meta(&"dvor_field_style_v2"):g.hud_root.remove_meta(&"dvor_field_style_v2")
+	var field=preload("res://ui/editorial/training_field.gd")
+	field.geometry(g,maxf(.25,axes.y))
+	field.fit(g,maxf(.25,axes.y),factor)
 
 static func sync_graphics_ui(g: State) -> void:
 	var w = g.yard.weather

@@ -25,6 +25,7 @@ var close:=Button.new()
 var chips:Array[Button]=[]
 var weight_kind:=""
 var selected_ex:=-1
+var pair_preview:=-1
 var fonts:Dictionary={}
 var layout:HBoxContainer
 var art_box:PanelContainer
@@ -145,11 +146,26 @@ func _input(e:InputEvent)->void:
 func populate()->void:
 	# Fixed for the whole open session; a click never rebuilds the picker or steals its focus.
 	for old in chips:fonts.erase(old);picker.remove_child(old);old.queue_free()
-	chips.clear()
+	chips.clear();pair_preview=-1
 	if weight_kind not in ["bench","ez","squat"]:return
 	var values:Array=Iron.SCOTT_VALUES if weight_kind=="ez" else Plates.VALUES
 	for ix in values.size():
 		var b:=Button.new();b.text="2 × "+Readout.kg(values[ix]);b.tooltip_text="Надеть пару: два диска по %s кг"%Readout.kg(values[ix]);b.accessibility_name=b.tooltip_text;fonts[b]=15;b.set_meta("plate_nominal",float(values[ix]));Editorial.mark_button(b,"card");picker.add_child(b);chips.append(b);b.pressed.connect(add_pair.bind(ix))
+		b.mouse_entered.connect(preview_pair.bind(ix))
+		b.focus_entered.connect(preview_pair.bind(ix))
+# Read-only projection of the next legal transaction from the real
+# current mass, sleeve rule and selected plate. No hypothetical plate is
+# placed until the original actual action receives a press.
+func preview_pair(ix:int)->void:
+	if visible and ix>=0 and ix<chips.size():
+		pair_preview=ix
+		refresh()
+func pair_hint(values:Array)->String:
+	if pair_preview<0 or pair_preview>=values.size():return "Выбери пару — предварительный итог появится здесь."
+	var nominal:=float(values[pair_preview])
+	if chips[pair_preview].disabled:return "Пара %s кг не помещается."%Readout.kg(nominal)
+	return "2 × %s кг  ·  +%s кг  →  %s кг целиком"%[Readout.kg(nominal),Readout.kg(2.*nominal),Readout.kg(game.mass+2.*nominal)]
+
 func change(direction:int)->void:
 	if not visible or blocked() or selected_ex!=game.exercise or weight_kind in ["bench","ez","body"]:return
 	var original:Button=game.plus if direction>0 else game.minus
@@ -175,8 +191,8 @@ func refresh()->void:
 			mass.text="%s кг  ·  штанга целиком"%amount
 			var room:="%d/%d мм"%[Iron.scott_used_mm(stack),Iron.SCOTT_SLEEVE_MM] if ez else "%d/%d мм"%[Plates.used_mm(stack),Plates.SLEEVE_MM]
 			sleeve.set_stack(stack,ez);capacity_label.text=room;capacity_meter.max_value=sleeve.capacity;capacity_meter.value=sleeve.occupied
-			detail.text="Гриф %s кг   ·   %s   ·   достижимо до %s кг\nНажми номинал, чтобы надеть по диску с каждой стороны."%[Readout.kg(Iron.SCOTT_BAR if ez else Plates.BAR),room,Readout.kg(Iron.SCOTT_MAX if ez else Plates.MAX_TOTAL)]
 			for i in chips.size():chips[i].disabled=blocked() or not (Iron.can_add_scott(stack,available[i]) if ez else Plates.can_add(stack,available[i]))
+			detail.text="Гриф %s кг   ·   %s   ·   достижимо до %s кг\n%s"%[Readout.kg(Iron.SCOTT_BAR if ez else Plates.BAR),room,Readout.kg(Iron.SCOTT_MAX if ez else Plates.MAX_TOTAL),pair_hint(available)]
 			previous.disabled=blocked() or stack.is_empty();previous.text="Снять крайнюю пару → %s кг"%Readout.kg(game.mass-2.*float(stack.back())) if not stack.is_empty() else "Крайних дисков нет"
 		"db":
 			mass.text="%s кг  ·  одна гантель"%amount;detail.text="%d номиналов от %s до %s кг. Вес указан за одну гантель, не за пару."%[Iron.DB_LOADS.size(),Readout.kg(Iron.DB_LOADS.front()),Readout.kg(Iron.DB_LOADS.back())]
