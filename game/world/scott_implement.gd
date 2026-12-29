@@ -5,7 +5,12 @@ const Art = preload("res://stock_iron_mesh.gd")
 const Iron = preload("res://free_weights.gd")
 const POINTS := [Vector3(-.61,0,.010),Vector3(-.33,0,.010),Vector3(-.23,0,0),Vector3(-.115,0,0),Vector3(-.072,0,.018),Vector3(.072,0,.018),Vector3(.115,0,0),Vector3(.23,0,0),Vector3(.33,0,.010),Vector3(.61,0,.010)]
 const PIGMENT := ["#a6afb1","#454951","#dddcd5","#438a69","#d4b142"]
-const RADII := [.060,.076,.095,.126,.149]
+# Gym-grade castings: the old 10/15 kg discs were notably undersized.
+# Retain the exact 36/44 mm sleeve envelope and bore, but use a deeper
+# web on the larger discs so their solid cast-iron volume is plausible.
+# 270/350 mm are typical training cast-iron diameters, not bumpers.
+const RADII := [.060,.076,.095,.136,.175]
+const FACE_DEPTH := [.76,.76,.76,.51,.22]
 const FIRST_FACE := float(Iron.SCOTT_FIRST_MM)/1000.
 const PARK := Vector3(0,.773,-.54)
 static var steel: StandardMaterial3D
@@ -51,7 +56,7 @@ static func layout(plates:Array, stack:Array)->void:
 			plate.visible=j<stack.size()
 			if not plate.visible:continue
 			var kg:=float(stack[j]);var k:=Iron.SCOTT_VALUES.find(kg);var width:=float(Iron.SCOTT_WIDTH_MM[k])/1000.
-			Art.plate(plate,RADII[k],width,kg,Color(PIGMENT[k]))
+			Art.plate(plate,RADII[k],width,kg,Color(PIGMENT[k]),false,FACE_DEPTH[k])
 			plate.position=Vector3(sign_side*(x+width*.5),0,.010);x+=width+float(Iron.SCOTT_GAP_MM)/1000.
 		var clamp_node:=root.get_node("EndClamp%d"%sign_side) as MeshInstance3D
 		clamp_node.position.x=sign_side*(FIRST_FACE+(used+Iron.SCOTT_CLAMP_GAP_MM+Iron.SCOTT_CLAMP_MM*.5)/1000.)

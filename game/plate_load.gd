@@ -9,7 +9,7 @@ const COLLAR_MM=30
 const SLEEVE_MM=480
 const GAP_MM=4
 const VALUES=[1.25,2.5,5.0,10.0,15.0,20.0,25.0,30.0,35.0,40.0,50.0]
-const RADII=[0.065,0.085,0.115,0.15,0.18,0.205,0.225,0.245,0.26,0.275,0.29]
+const RADII=[0.065,0.085,0.115,0.15,0.18,0.225,0.225,0.245,0.26,0.275,0.29]
 const WIDTHS=[0.014,0.018,0.024,0.033,0.042,0.052,0.060,0.068,0.075,0.081,0.088]
 const COLORS=["#9a9ea3","#414951","#deded7","#367c58","#d3ae3a","#365caa","#c34338","#774d9f","#99643c","#4d787e","#282d34"]
 # Derived maxima independently recomputed by sleeve_capacity_test.gd.
