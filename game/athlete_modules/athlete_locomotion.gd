@@ -321,7 +321,10 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		# The support foot travels speed * cycle * stance in body space.
 		# Applying a second speed fade to phase made slow walkers slide
 		# past a pinned shoe, then hurry through an unnaturally short swing.
-		var advance: float = dt/cycle*lerpf(0.30,1.0,smoothstep(0.04,0.50,gait_speed))
+		var advance: float = dt/cycle
+		# Slow travel is still walking: phase and stride must agree with
+		# world displacement. Fade only in the sub-threshold idle blend.
+		advance *= lerpf(0.30,1.0,smoothstep(0.01,0.08,gait_speed))
 		var correction: float = clampf(gait_phase_error*(1.0-exp(-dt*5.0)),-advance*0.28,advance*0.28)
 		walk_phase = fposmod(walk_phase+advance+correction,1.0)
 		gait_phase_error -= correction
@@ -487,7 +490,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		# Preserve the contact patch and shoe heading through stance.
 		# Do not release a loaded foot midway through braking. Previously
 		# both soles slid with the body below 28% of walking speed.
-		var keep_contact: bool=amount>0.28 or planted[n] or gait_accel < -0.3
+		var keep_contact: bool=speed>=0.08 or planted[n] or gait_accel < -0.3
 		if support_phase and speed>=0.08 and keep_contact and gait_restart>=1.0 and is_inside_tree():
 			if not planted[n]:
 				# Keep touchdown continuous with the last airborne sample.
@@ -669,9 +672,13 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		swing_angle=lerpf(swing_angle,clampf(accad_swing,-0.65,0.70)*moving,capture_mix*0.62)
 		var accad_elbow: float=lerpf(AccadLocomotion.channel(walk_clip,walk_phase,arm_channel+1),AccadLocomotion.channel(run_clip,walk_phase,arm_channel+1),running)
 		elbow_flex=lerpf(elbow_flex,clampf(accad_elbow,lerpf(0.08,0.85,running),lerpf(0.75,1.70,running)),capture_mix*0.55)
+		var accad_flare:float=lerpf(AccadLocomotion.channel(walk_clip,walk_phase,arm_channel+2),AccadLocomotion.channel(run_clip,walk_phase,arm_channel+2),running)
+		flare=lerpf(flare,clampf(accad_flare,0.12,0.48)+0.08*build,capture_mix*0.42)
 		var upper: Vector3 = (-up*cos(swing_angle)+chest_back*sin(swing_angle)+chest_right*side*flare).normalized()
 		var walk_lower: float=lerpf(-0.055,matched_walk_channel("arms",walk_phase,n*4+3),moving)
 		var lower_lateral: float = lerpf(walk_lower,RunCapture.arm_channel(recorded_phase-0.024,n,3),running)
+		var accad_lower:float=lerpf(AccadLocomotion.channel(walk_clip,walk_phase,arm_channel+3),AccadLocomotion.channel(run_clip,walk_phase,arm_channel+3),running)
+		lower_lateral=lerpf(lower_lateral,clampf(accad_lower,-0.36,0.12),capture_mix*0.30)
 		var distal_angle:float=swing_angle-elbow_flex+0.069*sin(ph-0.17)*walking_weight
 		var lower: Vector3 = (-up*cos(distal_angle)+chest_back*sin(distal_angle)+chest_right*side*lower_lateral).normalized()
 		# A small scapular glide accompanies the upper-arm drive.

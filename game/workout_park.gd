@@ -297,14 +297,26 @@ func build_boundary() -> void:
 		sign_label.position = Vector3(0,2.65,13.65+float(side)*0.12)
 
 func bench(p: Vector3) -> void:
-	var wood := Color("#9d7751")
-	var metal := Color("#374b48")
+	# Municipal graphite steel frames and existing CC0 natural oak. Keep the
+	# exact original seating surface, slat positions, NPC target and footprint.
+	# The old backrest slats had no physical path to the legs at all.
+	var wood := Color("#b18d65")
+	var metal := Color("#343b3c")
 	for x in [-0.74,0.74]:
 		box(p+Vector3(x,0.24,0),Vector3(0.10,0.48,0.40),metal)
+		# Footplate and rear slat upright join the original frame through a
+		# below-seat bracket; all parts stay within the existing bench blocker.
+		box(p+Vector3(x,0.021,0),Vector3(0.18,0.042,0.51),metal)
+		box(p+Vector3(x,0.405,-0.184),Vector3(0.085,0.075,0.24),metal)
+		box(p+Vector3(x,0.685,-0.264),Vector3(0.075,0.64,0.07),metal)
+	# Longitudinal rails support every seating board from below, not through
+	# the top surface (the NPC seating witness still uses its original height).
+	for z in [-0.105,0.105]:
+		box(p+Vector3(0,0.430,z),Vector3(1.61,0.06,0.09),metal)
 	for i in range(4):
-		shape("wood",p+Vector3(0,0.48,-0.18+0.12*float(i)),Vector3(1.85,0.065,0.105),wood)
+		shape("wood",p+Vector3(0,0.48,-0.18+0.12*float(i)),Vector3(1.85,0.065,0.105),wood.darkened([.035,0.,.065,.025][i]))
 	for i in range(3):
-		shape("wood",p+Vector3(0,0.70+0.12*float(i),-0.21),Vector3(1.85,0.10,0.055),wood)
+		shape("wood",p+Vector3(0,0.70+0.12*float(i),-0.21),Vector3(1.85,0.10,0.055),wood.darkened([.035,.065,0.][i]))
 	obstacle(p,Vector2(1.95,0.68))
 
 var lamp_positions: Array[Vector3] = []

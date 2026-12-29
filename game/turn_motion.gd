@@ -13,6 +13,7 @@ var stepping: int=-1
 var step_time: float=0.0
 var step_from: Vector3=Vector3.ZERO
 var step_heading: float=0.0
+var step_duration: float=0.18
 var last_step: int=1
 
 func reset() -> void:
@@ -24,6 +25,7 @@ func reset() -> void:
 	step_time=0.0
 	step_from=Vector3.ZERO
 	step_heading=0.0
+	step_duration=0.18
 	anchors=[Vector3.ZERO,Vector3.ZERO]
 	headings=[0.0,0.0]
 	last_position=Vector3.ZERO
@@ -93,12 +95,15 @@ func sample(actor,dt: float,speed: float,ankles: Array,pitches: Array,yaws: Arra
 			step_time=0.0
 			step_from=anchors[candidate]
 			step_heading=headings[candidate]
+			# Finish deliberate turns with slower weighted foot placement;
+			# quick pivots retain enough agility to catch the heading.
+			step_duration=lerpf(0.24,0.16,smoothstep(0.6,4.0,absf(delta)/maxf(dt,0.001)))
 		elif absf(delta)<0.0005 and absf(lag)<0.005:
 			active=false
 			return {}
 	var lift: float=0.0
 	if stepping>=0:
-		step_time=minf(1.0,step_time+dt/0.145)
+		step_time=minf(1.0,step_time+dt/step_duration)
 		var q: float=smoothstep(0.0,1.0,step_time)
 		anchors[stepping]=step_from.lerp(desired[stepping],q)
 		headings[stepping]=lerp_angle(step_heading,desired_heading[stepping],q)
