@@ -58,12 +58,35 @@ static func item_description(item:String)->String:
 	if RECOVERY.has(item):return str(RECOVERY[item][1])
 	return "После покупки можно надеть в шкафчике."
 
+# Read-only explanation of the existing pay_work() thresholds. A boost is
+# consumed by a clean unit even if that unit cannot pay its composition cost.
+static func fuel_state(kcal:float)->int:
+	return 2 if kcal<1.5 else (1 if kcal<3.0 else 0)
+
+static func energy_guidance(data:Dictionary)->String:
+	var fuel:=float(data.get("kcal",0.0))
+	match fuel_state(fuel):
+		2:return "Ккал не хватает даже на минимальную чистую единицу. Рост мышц приостановлен; сила и техника продолжают развиваться. Для роста мышц сначала еда. Усилители расходуются и без ккал."
+		1:return "Ккал может не хватить на следующую чистую единицу (стоимость 1,5–3 ккал). Рост мышц начисляется только полностью покрытым калориями единицам. Усилители расходуются и без ккал."
+	return "Рост мышц требует полной оплаты чистой единицы калориями (1,5–3 ккал). Сила и техника тренируются даже без ккал; усилители расходуются и без ккал."
+
+static func item_context(item:String,data:Dictionary)->String:
+	var text:=item_description(item)
+	if item in ["protein","spark"] and fuel_state(float(data.get("kcal",0.0)))>0:
+		text+=" Сначала еда, если цель — рост мышц." if fuel_state(float(data.get("kcal",0.0)))==2 else " Сейчас запас мал."
+	return text
+
 static func energy_text(data:Dictionary)->String:
 	if not data.has("kcal") or not data.has("max_kcal"):return ""
-	var text:="Запас: %d / %d игровых ккал"%[floori(float(data.kcal)),roundi(float(data.max_kcal))]
+	var fuel:=float(data.kcal)
+	var number:="%d"%floori(fuel) if fuel>=3.0 or fuel==0.0 else ("<0,01" if fuel<.01 else "%.2f"%(floorf(fuel*100.)/100.))
+	var text:="Запас: %s / %d ккал"%[number,roundi(float(data.max_kcal))]
+	if fuel_state(fuel)==2:text+=" · Мышцы: пауза"
+	elif fuel_state(fuel)==1:text+=" · Мало ккал"
 	var buff:=str(data.get("boost_id",""))
 	if Nutrition.ITEMS.has(buff) and int(data.get("remaining",0))>0:
-		text+="   ·   "+item_title(buff)+": ещё %d чистых единиц"%int(data.remaining)
+		# Keep the remaining count visible at compact widths, including Spark.
+		text+=" · "+card_title(buff)+": ещё %d ед."%int(data.remaining)
 	return text
 
 # Responsive trading counter. All displayed quantities originate in the catalogue or wallet.
@@ -189,7 +212,7 @@ static func brief(id:String)->String:
 	if id=="massage":return "Усталость −%d"%int(Wallet.RECOVERY_POINTS)
 	var item:Dictionary=Nutrition.ITEMS[id]
 	if item.has("kcal"):return "+%d игр. ккал"%int(item.kcal)
-	return "+%d%% · %d единиц"%[roundi((float(item.growth)-1.0)*100),int(item.units)]
+	return "Сила +%d%% · %d ед."%[roundi((float(item.strength)-1.0)*100),int(item.units)]
 
 func setup(owner_game:Node,parent:Control)->void:
 	game=owner_game;parent.add_child(self);set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);mouse_filter=Control.MOUSE_FILTER_STOP
@@ -290,7 +313,7 @@ func inspect(id:String)->void:
 	inspect_id=id
 	if not product_rows.has(id) or not product_rows[id].visible:return
 	if density>0:product_rows[id].add_theme_stylebox_override("panel",tile_skin(id,true))
-	var txt:=item_title(id)+" · "+item_description(id)
+	var txt:=item_title(id)+" · "+item_context(id,game.nutrition_status())
 	if id.contains(":"):txt=kind(id)+" · "+card_title(id)+". "+item_description(id)
 	focus_note.text=txt;focus_note.tooltip_text=txt;focus_note.accessibility_name=txt
 	focus_note.visible=true;inspector_icon.visible=true
@@ -469,8 +492,8 @@ func refresh()->void:
 	heading.text="СПОРТМАГАЗИН" if sports else "ПРОДУКТОВЫЙ"
 	imprint.text="ДВОР   /   ЭКИПИРОВКА" if sports else "ДВОР   /   ПРОДУКТЫ"
 	wallet.text="%d ₽"%game.economy.balance;wallet.tooltip_text="Кошелёк: %d ₽"%game.economy.balance;wallet.accessibility_name=wallet.tooltip_text
-	var nutrition:Dictionary=game.nutrition_status();energy.text=energy_text(nutrition);energy.visible=not energy.text.is_empty();energy_row.visible=energy.visible;energy.tooltip_text=energy.text;energy.accessibility_name=energy.text
-	energy_meter.max_value=maxf(1.0,float(nutrition.get("max_kcal",1.0)));energy_meter.value=float(nutrition.get("kcal",0.0));energy_meter.tooltip_text=energy.text
+	var nutrition:Dictionary=game.nutrition_status();energy.text=energy_text(nutrition);energy.visible=not energy.text.is_empty();energy_row.visible=energy.visible;energy.tooltip_text=energy.text+". "+energy_guidance(nutrition);energy.accessibility_name=energy.tooltip_text
+	energy_meter.max_value=maxf(1.0,float(nutrition.get("max_kcal",1.0)));energy_meter.value=float(nutrition.get("kcal",0.0));energy_meter.tooltip_text=energy.tooltip_text
 	bar.visible=sports;shelf_filter.visible=sports
 	var shown:=catalog(store)
 	var count:=0;var query:=search_box.text.strip_edges().to_lower()
@@ -499,8 +522,9 @@ func refresh()->void:
 		elif owned:b.text="В шкафчике"
 		elif full:b.text="Рюкзак полон"
 		elif id=="stew":b.text="Получено" if claimed else "Забрать · 0 ₽"
-		b.tooltip_text=item_title(id)+". "+item_description(id)+". "+status_text
+		b.tooltip_text=item_title(id)+". "+item_context(id,nutrition)+". "+status_text
 		b.accessibility_name=item_title(id)+". "+brief(id)+". "+status_text+". "+b.text
+		if id in ["protein","spark"]:b.accessibility_name+=". "+item_context(id,nutrition)
 		b.disabled=not HeightPurchase.available(game) if service else (owned or full or low or claimed)
 		bag.add_theme_color_override("font_color",AMBER if shortfall else SUB);fit_buy_icon(id)
 		bag.tooltip_text=("В рюкзаке: %d шт."%qty if stock and not low and not full else status_text)

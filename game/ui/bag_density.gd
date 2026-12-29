@@ -79,6 +79,7 @@ static func presentation(g:S,head:PanelContainer,px:float,f:float,inventory:bool
 		g.recovery_actions.add_theme_constant_override("h_separation",roundi(4*u));g.recovery_actions.add_theme_constant_override("v_separation",roundi(4*u))
 		for button:Button in g.bag_items.values():
 			coat_item(button,u);button.custom_minimum_size.y=30*u;button.add_theme_constant_override("h_separation",roundi(4*u));button.add_theme_constant_override("icon_max_width",roundi(19*u))
+	var data:Dictionary=g.nutrition_status()
 	var count:=0
 	for id in g.bag_items:
 		var amount:=g.economy.stock_count(id);count+=amount;var b:Button=g.bag_items[id]
@@ -87,10 +88,10 @@ static func presentation(g:S,head:PanelContainer,px:float,f:float,inventory:bool
 			if span*px<650.:shown=str({"stew":"Бурда","massage":"Массаж","spark":"«Искра» (игра)"}.get(id,full_title))
 			b.text="%s  ×%d"%[shown,amount]
 			var action:="Сейчас недоступно: " if b.disabled else "Применить: "
-			b.tooltip_text=action+full_title+" ×%d. "%amount+S.CampusShop.item_description(id);b.accessibility_name=b.tooltip_text
+			b.tooltip_text=action+full_title+" ×%d. "%amount+S.CampusShop.item_context(id,data);b.accessibility_name=b.tooltip_text
 	caption.text="РЮКЗАК · %d"%count;caption.accessibility_name="Рюкзак: %d предметов"%count
-	var data:Dictionary=g.nutrition_status();meter.max_value=maxf(1.0,float(data.get("max_kcal",1.0)));meter.value=float(data.get("kcal",0.0));meter.tooltip_text=g.bag_summary.text
-	var full_summary:=g.bag_summary.text;g.bag_summary.tooltip_text=full_summary;g.bag_summary.accessibility_name=full_summary
+	meter.max_value=maxf(1.0,float(data.get("max_kcal",1.0)));meter.value=float(data.get("kcal",0.0));meter.tooltip_text=g.bag_summary.text+". "+S.CampusShop.energy_guidance(data)
+	var full_summary:=g.bag_summary.text;g.bag_summary.tooltip_text=full_summary+". "+S.CampusShop.energy_guidance(data);g.bag_summary.accessibility_name=g.bag_summary.tooltip_text
 	# The real reserve string is the priority. Only shorten words, never
 	# values or active status; retain the unmodified explanation on hover.
 	var reserve_font:=g.bag_summary.get_theme_font("font");var reserve_size:=g.bag_summary.get_theme_font_size("font_size")

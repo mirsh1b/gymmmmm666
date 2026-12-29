@@ -4,6 +4,7 @@ extends RefCounted
 ## Never grants, predicts or mutates a statistic; not a current-body preview.
 const E=preload("res://ui/editorial/editorial_ui.gd")
 const Shape=preload("res://anatomical_physique.gd")
+const Shop=preload("res://campus_shop.gd")
 const REGIONS=preload("res://assets/editorial/region_icons.webp")
 static var icons:Dictionary={}
 
@@ -47,15 +48,19 @@ static func refresh(g:Node)->void:
 		# a displayed unit changes; do not query or round body mass twice.
 		var mass_tenth:=roundi(g.body_mass()*10.0)
 		var kcal:=roundi(g.nutrition.kcal)
+		var fuel:=Shop.fuel_state(g.nutrition.kcal)
 		if int(strip.get_meta(&"last_mass_tenth",-1))!=mass_tenth:
 			strip.set_meta(&"last_mass_tenth",mass_tenth)
 			var mass:=mass_tenth/10.0
 			labels[0].text="%.1f кг · МАССА"%mass
 			labels[0].accessibility_name="Масса тела: %.1f килограммов"%mass
-		if int(strip.get_meta(&"last_kcal",-1))!=kcal:
+		if int(strip.get_meta(&"last_kcal",-1))!=kcal or int(strip.get_meta(&"last_fuel",-1))!=fuel:
 			strip.set_meta(&"last_kcal",kcal)
+			strip.set_meta(&"last_fuel",fuel)
 			labels[1].text="%d ккал"%kcal
-			labels[1].accessibility_name="Запас энергии: %d килокалорий"%kcal
+			if fuel==2:labels[1].text+=" · МЫШЦЫ: ПАУЗА"
+			elif fuel==1:labels[1].text+=" · МАЛО"
+			labels[1].accessibility_name="Запас энергии: %d килокалорий. "%kcal+Shop.energy_guidance(g.nutrition_status())
 	if not is_instance_valid(g.exercise_focus):return
 	var card:=g.exercise_focus.get_meta("editorial_region_card",null) as Control
 	if not is_instance_valid(card):return
