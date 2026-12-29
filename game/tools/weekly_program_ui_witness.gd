@@ -153,6 +153,68 @@ func check_focus_scroll()->void:
 			var e:=InputEventMouseButton.new();e.position=p;e.global_position=p;e.button_index=MOUSE_BUTTON_WHEEL_DOWN;e.pressed=true;root.push_input(e,true)
 		await spin();ck(book.scroll.scroll_vertical>0,"actual wheel scrolls overflowing program")
 	else:ck(client.x>800,"compact program has scroll content")
+# Observe an actual ordinary BaseButton click after Tab/D-pad/wheel.  This
+# is a diagnostic of input delivery, not a second authority/control path.
+func focus_name()->String:
+	var owner:Control=root.gui_get_focus_owner()
+	return str(owner.name) if is_instance_valid(owner) else "none"
+func hover_name()->String:
+	var owner:Control=root.gui_get_hovered_control()
+	return str(owner.name) if is_instance_valid(owner) else "none"
+func observe_button(b:Button)->Dictionary:
+	var counts:Dictionary={"down":0,"up":0,"pressed":0}
+	b.button_down.connect(func():counts["down"]=int(counts["down"])+1)
+	b.button_up.connect(func():counts["up"]=int(counts["up"])+1)
+	b.pressed.connect(func():counts["pressed"]=int(counts["pressed"])+1)
+	return counts
+func diagnostic_customize()->bool:
+	var c:Button=item("ProgramCustomize") as Button
+	ck(is_instance_valid(c) and not c.disabled,"enabled actual diagnostic Customize")
+	if not is_instance_valid(c) or c.disabled:return false
+	book.scroll.ensure_control_visible(c);await spin()
+	var counts:=observe_button(c)
+	var pos:Vector2=c.get_global_rect().get_center()
+	var m:=InputEventMouseMotion.new();m.position=pos;m.global_position=pos;root.push_input(m,true);await spin(2)
+	var over:Control=root.gui_get_hovered_control()
+	var initial_hit:bool=is_instance_valid(c) and c.is_inside_tree() and c.is_hovered() and (over==c or (is_instance_valid(over) and c.is_ancestor_of(over)))
+	ck(initial_hit,"actual pointer and BaseButton hover Customize")
+	print("WEEKLY_CUSTOMIZE before pos=",pos," rect=",c.get_global_rect()," scroll=",book.scroll.scroll_vertical," hover=",hover_name()," internal_hover=",c.is_hovered()," focus=",focus_name())
+	if not initial_hit:return false
+	var down:=InputEventMouseButton.new();down.position=pos;down.global_position=pos;down.button_index=MOUSE_BUTTON_LEFT;down.pressed=true;down.button_mask=MOUSE_BUTTON_MASK_LEFT
+	root.push_input(down,true);await spin(1)
+	var live:Button=item("ProgramCustomize") as Button
+	var actual_hover:Control=root.gui_get_hovered_control()
+	var still_target:bool=is_instance_valid(live) and live==c and live.is_inside_tree() and live.get_global_rect().has_point(pos) and live.is_hovered() and (actual_hover==live or (is_instance_valid(actual_hover) and live.is_ancestor_of(actual_hover)))
+	print("WEEKLY_CUSTOMIZE down counts=",counts," rect=",live.get_global_rect() if is_instance_valid(live) else Rect2()," scroll=",book.scroll.scroll_vertical," hover=",hover_name()," internal_hover=",live.is_hovered() if is_instance_valid(live) else false," focus=",focus_name()," still_target=",still_target)
+	ck(still_target,"actual Customize retains physical pointer through down/focus/scroll")
+	# Always release at the original physical pointer. If the target moved
+	# away this is a genuine failed click, never relocate or force activation.
+	var up:=InputEventMouseButton.new();up.position=pos;up.global_position=pos;up.button_index=MOUSE_BUTTON_LEFT;up.pressed=false;up.button_mask=0
+	root.push_input(up,true);await spin()
+	print("WEEKLY_CUSTOMIZE up counts=",counts," scroll=",book.scroll.scroll_vertical," hover=",hover_name()," focus=",focus_name()," draft_days=",book.weekly_draft.size())
+	var delivered:bool=initial_hit and still_target and int(counts["down"])==1 and int(counts["pressed"])==1
+	ck(delivered,"actual Customize physical down and pressed exactly once")
+	ck(book.weekly_draft.size()==3 and view().phase=="none","actual custom draft copied, not saved")
+	if delivered and book.weekly_draft.size()==3 and view().phase=="none":return true
+	# If pointer activation failed while still in preview, independently
+	# diagnose real keyboard activation. A keyboard pass never erases the
+	# failed pointer gate or permits the remainder of this acceptance run.
+	if book.weekly_draft.is_empty() and view().phase=="none":
+		var key_button:Button=item("ProgramCustomize") as Button
+		if is_instance_valid(key_button) and not key_button.disabled:
+			var key_counts:=observe_button(key_button)
+			book.scroll.ensure_control_visible(key_button);key_button.grab_focus();await spin()
+			var key_focus:bool=key_button.has_focus()
+			if key_focus:await ui_key(KEY_SPACE);await spin()
+			print("WEEKLY_CUSTOMIZE keyboard diagnostic focus=",key_focus," counts=",key_counts," draft_days=",book.weekly_draft.size()," phase=",view().phase)
+	return false
+func stop_ui_failure(reason:String)->void:
+	ck(false,reason)
+	print("WEEKLY_PROGRAM_UI_RESULT ",checks," checks ",bad," failures")
+	if is_instance_valid(app):app.queue_free()
+	await spin()
+	quit(1)
+
 func configure(day:int,ex:int,target:float,sets:int)->void:
 	await choose("ProgramSession",day)
 	while book.weekly_draft[day].size()>1:
@@ -244,8 +306,12 @@ func go()->void:
 	ck(book.weekly_preset_choice==1 and book.weekly_day_choice==2 and view().phase=="none","actual preset/day preview no authority mutation")
 	var picker:=item("ProgramPreset") as OptionButton;await open_popup(picker);await ui_key(KEY_ESCAPE)
 	ck(book.visible and not picker.get_popup().visible,"first Escape dismisses only actual popup")
-	await check_focus_scroll();await press("ProgramCustomize");ck(book.weekly_draft.size()==3,"actual custom draft copied, not saved")
-	await press("ProgramEdit0");await choose("ProgramExercise",29)
+	await check_focus_scroll()
+	var customize_ok:bool=await diagnostic_customize()
+	if not customize_ok:await stop_ui_failure("actual pointer Customize failed; independent keyboard diagnostic above if applicable");return
+	await press("ProgramEdit0")
+	if book.weekly_editor.is_empty():await stop_ui_failure("actual ProgramEdit0 did not create its editor");return
+	await choose("ProgramExercise",29)
 	ck(float(book.weekly_editor.kg)==2.5 and (item("ProgramLoad") as OptionButton).get_item_text(0).contains("2.5"),"weighted rings legal minimum, no zero")
 	await choose("ProgramExercise",27);ck((item("ProgramLoad") as OptionButton).get_item_text(0).contains("одна гантель"),"single triceps implement wording")
 	await choose("ProgramExercise",7);ck((item("ProgramTarget") as OptionButton).item_count==1 and float(book.weekly_editor.target)==1.,"trick target exactly one")
@@ -253,6 +319,7 @@ func go()->void:
 	geometry();await capture("editor");await close_book();await open_book();await press("ProgramOverview")
 	ck(book.weekly_draft.is_empty() and view().phase=="none" and app.store.read_slot(0)==prior_save,"closing unsaved editor discards draft without save/start")
 	await choose("ProgramPreset",0);await press("ProgramCustomize")
+	if book.weekly_draft.size()!=3:await stop_ui_failure("actual ordinary Customize did not create 3-day draft");return
 	await configure(0,9,6.,2);await configure(1,1,3.,1);await configure(2,22,3.,1)
 	await choose("ProgramSession",0);await press("ProgramAdd");await choose("ProgramExercise",9)
 	ck((item("ProgramSaveRow") as Button).disabled and item("ProgramEditorError")!=null,"real duplicate exact row rejected in draft")
