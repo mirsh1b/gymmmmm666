@@ -66,7 +66,12 @@ func go()->void:
  y.weather.set_quality(2);y.weather.set_weather(0);y.weather.set_time_mode(2);y.sync_time_visuals();y.park.set_visuals(2,0)
  # Freeze the matched camera scenes after actual game entry; no fake stand.
  app.process_mode=Node.PROCESS_MODE_DISABLED
- a.position=Vector3(1.,.04,-1.7);a.rotation_degrees=Vector3.ZERO
+ # Choose an open middle-court standing location, far from the glass
+ # facade and upright apparatus, so the real silhouette is unobstructed.
+ # Diagnostic angles of the real player: hide only the CanvasLayer UI.
+ a.position=Vector3(0.,.04,10.5);a.rotation_degrees=Vector3.ZERO
+ for node in g.get_children():
+  if node is CanvasLayer:node.visible=false
  body.apply_skin_quality(3,true);a.walk(0.,0.,growth);body.finish_pose_frame();body.wait_tissue()
  var skin:MeshInstance3D=D7.skin(body)
  var original:=D7.vertices(body,true);var hash:=HashingContext.new();hash.start(HashingContext.HASH_SHA256);hash.update(original.to_byte_array())
@@ -85,7 +90,7 @@ func go()->void:
  # Current physical physique, full silhouette and regional skin in identical
  # real world illumination. Side-lit face/ear, arms/abs, quadriceps/calf.
  var o:Vector3=a.position
- await snap(y,o,"full_athlete",Vector3(1.5,1.10,-4.0),Vector3(0,1.03,0),2.15)
+ await snap(y,o,"full_athlete",Vector3(1.05,1.10,-3.0),Vector3(0,1.04,0),2.24)
  await snap(y,o,"face_ear",Vector3(1.10,1.74,-1.35),Vector3(0,1.75,0),.44)
  await snap(y,o,"torso_forearms",Vector3(.66,1.29,-3.),Vector3(0,1.30,0),.93)
  await snap(y,o,"lower_legs",Vector3(1.15,.62,-3.),Vector3(0,.61,0),1.25)

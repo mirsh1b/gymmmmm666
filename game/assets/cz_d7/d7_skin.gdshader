@@ -48,7 +48,11 @@ void fragment() {
     ROUGHNESS = clamp(rough_data*roughness_factor - moisture*.09, .18, 1.0);
     ROUGHNESS=mix(ROUGHNESS,pants_pattern==4?.64:.82,garment);
     METALLIC = 0.0;
-    SPECULAR = .5;
+    // The dry source dielectric highlight was too broad and plastic-like.
+    // Keep the old response on fabric and Low; canonical wet skin may
+    // approach the original specular intensity, independent of pump.
+    float dry_specular = mix(.34,.50,clamp(moisture,0.0,1.0));
+    SPECULAR = detail_level >= 2 ? mix(dry_specular,.50,garment) : .50;
     #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
     // Regional skin scattering is only a high-quality desktop effect.
     // The existing cloth mask gates all diffusion/transmittance; trousers
