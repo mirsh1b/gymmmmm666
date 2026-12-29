@@ -1,0 +1,67 @@
+name: Park bench connected frame Windows originals
+on:
+  push:
+    branches: ["review/dvor-global-1028"]
+    paths:
+      - game/workout_park.gd
+      - game/tools/park_bench_frame_test.gd
+      - game/tools/park_bench_native.gd
+      - .github/workflows/park-bench-native-ab.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve source bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && github.sha || '9c3da8dd7d39d2138709623a92d0f014ca9ace56' }}
+          persist-credentials: false
+      - name: Current career and matched real park benches
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path;$proof=(Resolve-Path evidence/game/tools).Path
+          $out="$env:RUNNER_TEMP/park-bench-originals";$qa="$env:RUNNER_TEMP/dvor-park-bench-qa"
+          $env:APPDATA="$qa/data";$env:LOCALAPPDATA="$qa/local"
+          New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $source=(git -C $app rev-parse HEAD);Set-Content "$out/source.txt" -Value $source -Encoding ascii
+          if($env:SIDE -eq 'before' -and $source -ne '9c3da8dd7d39d2138709623a92d0f014ca9ace56'){throw 'Before mismatch'}
+          if($env:SIDE -eq 'after' -and $source -ne $env:GITHUB_SHA){throw 'After mismatch'}
+          $zip="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exec --path "$app/game" --resolution 640x360 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script "$proof/park_bench_frame_test.gd" -- "--side=$env:SIDE" *> "$out/bench.log"
+          if($LASTEXITCODE -or !(Select-String "$out/bench.log" -Pattern 'BENCH_FRAME .*errors=0.*source=actual-render')){throw 'Bench actual mesh QA failed'}
+          & $exec --headless --path "$app/game" --script res://tools/park_test.gd *> "$out/park.log"
+          if($LASTEXITCODE -or !(Select-String "$out/park.log" -Pattern 'Park tests OK')){throw 'Park navigation QA failed'}
+          & $exec --path "$app/game" --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script "$proof/park_bench_native.gd" -- "--side=$env:SIDE" "--png=$out" *> "$out/native.log"
+          $code=$LASTEXITCODE;Get-Content "$out/native.log" -Tail 12
+          if($code -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/native.log" -Pattern 'MOUNTS_END .*errors=0')){throw 'Career proof failed'}
+          $png=@(Get-ChildItem "$out/*.png");if($png.Count -ne 2){throw 'Missing a matched camera'}
+          if(@($png|ForEach-Object {(Get-FileHash $_.FullName).Hash}|Sort-Object -Unique).Count -ne 2){throw 'Duplicate camera image'}
+          $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File -Encoding utf8 "$out/hashes.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: park-bench-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/park-bench-originals/
+          retention-days: 7
