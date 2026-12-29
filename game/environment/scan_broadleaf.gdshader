@@ -16,9 +16,10 @@ void fragment(){
 	vec4 pigment_sample=texture(pigment,UV);
 	float wet=wetness<0.?float(abs(weather-1.)<.5):clamp(wetness,0.,1.);
 	vec3 col=pigment_sample.rgb*mix(1.,.79,wet);
+	if(leaves)col*=.91;
 	if(abs(weather-2.)<.5&&leaves)col=mix(col,vec3(.58,.65,.66),.42*smoothstep(2.1,4.2,height_scan));
 	ALBEDO=col;ROUGHNESS=leaves?mix(.74,.53,wet):mix(.87,.64,wet);
 	SPECULAR=leaves?.3:.25;NORMAL_MAP=texture(relief,UV).rgb;NORMAL_MAP_DEPTH=leaves?.49:.66;
-	if(leaves){ALPHA=pigment_sample.a;ALPHA_SCISSOR_THRESHOLD=.23;BACKLIGHT=col*.24;}
+	if(leaves){ALPHA=pigment_sample.a;ALPHA_SCISSOR_THRESHOLD=.23;BACKLIGHT=col*.18;}
 	else{ALPHA=1.;ALPHA_SCISSOR_THRESHOLD=.23;}
 }
