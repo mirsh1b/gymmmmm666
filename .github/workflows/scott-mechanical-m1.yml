@@ -1,4 +1,4 @@
-name: Scott M1 physical fixture static QA
+name: Scott M1 rendered raw geometry and separate snapped proxy diagnostic
 on:
   push:
     branches: ['qa/scott-mechanical-m1-1229']
@@ -7,7 +7,7 @@ permissions:
 jobs:
   isolated-fixture:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Preserve exact checkout bytes
         shell: pwsh
@@ -15,22 +15,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 5
       - name: Actual station sixteen static geometry and lock witness
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           $PSNativeCommandUseErrorActionPreference=$false
           if($env:GITHUB_REF -ne 'refs/heads/qa/scott-mechanical-m1-1229'){throw 'Not the isolated Scott fixture QA branch'}
-          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne '5ba33ff3c77f68f217514bd3f931ef41f59c87a6' -or (git rev-parse HEAD^^) -ne 'ad96d0eff23a80e0d777ff0083b267b14253e3f2' -or (git rev-parse HEAD^^^) -ne 'd334f755a54ab346e085bb5b39d7b9398cd973a1'){throw 'Source or exact station parent mismatch'}
+          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne '4857c72b5af89a267f278e858372d3ad88f757a6' -or (git rev-parse HEAD^^) -ne '5ba33ff3c77f68f217514bd3f931ef41f59c87a6' -or (git rev-parse HEAD^^^) -ne 'ad96d0eff23a80e0d777ff0083b267b14253e3f2' -or (git rev-parse HEAD^^^^) -ne 'd334f755a54ab346e085bb5b39d7b9398cd973a1'){throw 'Source or exact station parent mismatch'}
           $expected=@('.github/workflows/scott-mechanical-m1.yml','game/tools/scott_mechanical_fixture_probe_m1.gd') | Sort-Object
           $actual=@(git diff-tree --no-commit-id --name-only -r HEAD | Sort-Object)
           if(@(Compare-Object $expected $actual).Count -ne 0){throw 'Unexpected diagnostic revision paths'}
           $statuses=@(git diff-tree --no-commit-id --name-status -r HEAD)
-          if($statuses.Count -ne 2 -or @($statuses | Where-Object {$_ -match '^M\s'}).Count -ne 2){throw 'Parser correction must modify only probe resource guard and workflow'}
-          $cumulative=@(git diff --name-status HEAD^^^ HEAD)
+          if($statuses.Count -ne 2 -or @($statuses | Where-Object {$_ -match '^M\s'}).Count -ne 2){throw 'Raw/snap oracle correction must modify only probe and workflow'}
+          $cumulative=@(git diff --name-status HEAD^^^^ HEAD)
           if($cumulative.Count -ne 5 -or @($cumulative | Where-Object {$_ -notmatch '^A\s'}).Count -ne 0){throw 'Cumulative QA only: no production path modified'}
-          if((git rev-parse HEAD:game/tools/scott_mechanical_fixture_m1.gd) -ne '9522fc041263189e212725e1d8ba7fc4e893cc34' -or (git rev-parse HEAD:game/tools/scott_mechanical_fixture_probe_m1.gd) -ne 'b6e4e6b263596f236201cd6051230f33407face3' -or (git rev-parse HEAD:game/tools/scott_mechanical_fixture_m1.gd.uid) -ne '44b7cbfab3d3bb6e9af2d5f002624828e04ef67d' -or (git rev-parse HEAD:game/tools/scott_mechanical_fixture_probe_m1.gd.uid) -ne 'e8bde026059944f21e7003a82a2d49f57b078976'){throw 'Exact diagnostic source or original generated UID changed'}
+          if((git rev-parse HEAD:game/tools/scott_mechanical_fixture_m1.gd) -ne '9522fc041263189e212725e1d8ba7fc4e893cc34' -or (git rev-parse HEAD:game/tools/scott_mechanical_fixture_probe_m1.gd) -ne '62b62d771b7bbb3ac26f82113b4546ae7a246edb' -or (git rev-parse HEAD:game/tools/scott_mechanical_fixture_m1.gd.uid) -ne '44b7cbfab3d3bb6e9af2d5f002624828e04ef67d' -or (git rev-parse HEAD:game/tools/scott_mechanical_fixture_probe_m1.gd.uid) -ne 'e8bde026059944f21e7003a82a2d49f57b078976'){throw 'Exact diagnostic source or original generated UID changed'}
           if((git rev-parse HEAD:game/campus_apparatus.gd) -ne '051097b5393e76d5cb974c56952af9cff3e00540' -or (git rev-parse HEAD:game/world/scott_implement.gd) -ne 'f27e9bfa529bec606e8f92b4b5de5c5873b7b9d2' -or (git rev-parse HEAD:game/environment/hall_pad.gd) -ne 'c78ecee5bbd2c437847d22d101682e105c4dfcb9' -or (git rev-parse HEAD:game/station_layout.gd) -ne 'e9f8400d5c60294676919c06cc3fd066be470a43'){throw 'Original station geometry changed'}
           $qa="$env:RUNNER_TEMP/scott-mechanical-m1-qa"; $out="$qa/out"
           New-Item -ItemType Directory -Force $out | Out-Null
@@ -57,7 +57,7 @@ jobs:
             $env:APPDATA="$qa/$profile"; $env:LOCALAPPDATA="$qa/$profile-local"; $env:TEMP="$qa/$profile-temp"; $env:TMP=$env:TEMP
             New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
           }
-          function RunGodot([string]$name,[string]$profile,[string[]]$params,[int]$timeoutMs){
+          function RunGodot([string]$name,[string]$profile,[string[]]$params,[int]$timeoutMs,[bool]$diagnosticProxy=$false){
             Isolate $profile
             $stdoutPath="$out/$name.stdout.log";$stderrPath="$out/$name.stderr.log";$log="$out/$name.log"
             $psi=[Diagnostics.ProcessStartInfo]::new()
@@ -87,7 +87,10 @@ jobs:
             $stdoutSink.Dispose();$stderrSink.Dispose();$rc=$child.ExitCode;$child.Dispose()
             [IO.File]::WriteAllText($log,([IO.File]::ReadAllText($stdoutPath)+"`n"+[IO.File]::ReadAllText($stderrPath)),[Text.UTF8Encoding]::new($false))
             Get-Content $log -Tail 70
-            if($timedOut -or $rc -ne 0 -or (Select-String $log -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:|^FAIL ')){throw "$name actual proof failed, timeout=$timedOut rc=$rc"}
+            if($timedOut -or (Select-String $log -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:')){throw "$name actual proof execution failed, timeout=$timedOut rc=$rc"}
+            if($diagnosticProxy){
+              if($rc -ne 1 -or !(Select-String $log -Quiet -Pattern '^SCOTT_M1_GEOMETRY_MODE engine_get_faces_snapped_diagnostic')){throw 'Expected separately preserved strict snapped-proxy negative diagnostic'}
+            } elseif($rc -ne 0 -or (Select-String $log -Pattern '^FAIL ')){throw "$name strict rendered raw proof failed rc=$rc"}
           }
           RunGodot 'import' 'dvor-scott-m1-qa-import' @('--headless','--editor','--path',$game,'--import','--quit') 240000
           # Actual Godot parser must pass both standalone/dependent scripts
@@ -99,8 +102,16 @@ jobs:
             if(!(Test-Path $p) -or (Get-FileHash $p -Algorithm SHA256).Hash -ne $hashes[$p].sha256){throw "Original actual Godot-generated UID changed $p"}
             Copy-Item $p "$out/generated-uids/$(Split-Path $p -Leaf)"
           }
-          RunGodot 'm1-static' 'dvor-scott-m1-qa' @('--headless','--path',$game,'--script','res://tools/scott_mechanical_fixture_probe_m1.gd') 900000
+          RunGodot 'm1-static' 'dvor-scott-m1-qa-raw' @('--headless','--path',$game,'--script','res://tools/scott_mechanical_fixture_probe_m1.gd') 900000
           $log="$out/m1-static.log"
+          if(!(Select-String $log -Quiet -Pattern '^SCOTT_M1_GEOMETRY_MODE rendered_surface_arrays_raw')){throw 'Wrong strict rendered actual mesh source'}
+          if(!(Select-String $log -Quiet -Pattern '^SCOTT_M1_RAW_PROXY vertices_raw=[1-9][0-9]* vertices_proxy=[1-9][0-9]* missing_raw_snap_keys=0 extra_proxy_keys=0 ')){throw 'Missing actual observed raw/proxy correspondence'}
+          if(!(Select-String $log -Quiet -Pattern '^SCOTT_M1_RAW_PROXY_SLOT .* missing=0') -or !(Select-String $log -Quiet -Pattern '^SCOTT_M1_RAW_PROXY_BORE .* proxy_1mm_radial_gate=true')){throw 'Missing original snapped proxy physical boundary evidence'}
+          if(!(Select-String $log -Quiet -Pattern '^SCOTT_M1_PROXY_PHYSICAL_STOPS all_four_actual_negative_controls=true')){throw 'Missing separately measured actual snapped proxy negative stops'}
+          $proxySweep=(Select-String $log -Pattern '^SCOTT_M1_PROXY_MEASURED_SWEEP ' | Select-Object -First 1).Line
+          if(!$proxySweep -or $proxySweep -notmatch ' checks=21592 penetration_or_bore_failures=0 strict_stop_not_certified=([1-9][0-9]*)$'){throw 'Missing explicit separate proxy sweep and strict-stop HOLD evidence'}
+          Write-Host $proxySweep
+          Write-Host 'HOLD snapped-proxy strict .4–.5mm endpoint certification: original thresholds unchanged even if deviation is nanometric. No production collision claim.'
           if(!(Select-String $log -Quiet -Pattern '^SCOTT_M1_STAGE full_detents_and_mm_sweeps_end ') -or @(Select-String $log -Pattern '^SCOTT_M1_STAGE locked_rail_detent_').Count -ne 7 -or @(Select-String $log -Pattern '^SCOTT_M1_STAGE height_1mm_sweep_rail_').Count -ne 7 -or @(Select-String $log -Pattern '^SCOTT_M1_STAGE rail_1mm_sweep_height_').Count -ne 11){throw 'Missing actual complete staged detent/sweep witness'}
           if(!(Select-String $log -Quiet -Pattern 'SCOTT_M1_STATIC [1-9][0-9]* checks, 0 failures')){throw 'Missing real static witness success'}
           if(!(Select-String $log -Quiet -Pattern 'SCOTT_M1_COVERAGE detents=77 height_mm=1407 rail_mm=1991 actual_pairs=[1-9][0-9]* forbidden_overlaps=0')){throw 'Missing actual full detents/adjacent 1mm sweep or overlap'}
@@ -124,10 +135,18 @@ jobs:
           foreach($key in @('rail_front_stop_gap','rail_rear_stop_gap','height_lower_stop_gap','height_upper_stop_gap')){
             if($null -eq $m.$key -or [double]($m.$key) -lt 0.4 -or [double]($m.$key) -gt 0.5){throw "Actual legal stop gap $key not 0.4-0.5mm"}
           }
+          # Preserve the exact old engine-proxy oracle without relaxing any
+          # expected authored-geometry threshold. This diagnostic intentionally
+          # exits 1 and must reproduce the known 12,248 original failures.
+          RunGodot 'm1-snapped-proxy' 'dvor-scott-m1-qa-proxy' @('--headless','--path',$game,'--script','res://tools/scott_mechanical_fixture_probe_m1.gd','--','--snapped-proxy') 900000 $true
+          $proxyLog="$out/m1-snapped-proxy.log"
+          if(!(Select-String $proxyLog -Quiet -Pattern '^SCOTT_M1_STATIC [1-9][0-9]* checks, 12248 failures') -or !(Select-String $proxyLog -Quiet -Pattern '^SCOTT_M1_COVERAGE detents=77 height_mm=1407 rail_mm=1991 actual_pairs=7321825 forbidden_overlaps=0')){throw 'Original snapped proxy failure witness changed; no publication inference'}
+          if(!(Select-String $proxyLog -Quiet -Pattern '^SCOTT_M1_RAY_ORACLES .* shaft_radius_mm=5[.]04777') -or !(Select-String $proxyLog -Quiet -Pattern '^SCOTT_M1_PHYSICAL_STOPS all_four_actual_pass=false')){throw 'Original strict snapped geometry discrepancy not reproduced'}
+          Write-Host 'Rendered raw proof passes; separate engine snapped strict oracle fails exactly as before. Physical certification remains HOLD.'
           foreach($p in $source){
             if((Get-FileHash $p -Algorithm SHA256).Hash -ne $hashes[$p].sha256 -or (git hash-object $p) -ne $hashes[$p].git_blob){throw "Source changed during QA $p"}
           }
-          Write-Host 'Actual Windows Godot static geometry and mechanical negative tests only. No fitted D7, physics load rating, animation, authority, gameplay, screenshot, main, or release claim.'
+          Write-Host 'Actual Windows Godot rendered static geometry and mechanical negatives only; snapped proxy strict certification remains HOLD. No fitted D7, physics load rating, animation, authority, gameplay, screenshot, main, or release claim.'
       - name: Preserve actual static proof logs and generated Godot UIDs
         if: always()
         uses: actions/upload-artifact@v4
