@@ -156,19 +156,33 @@ func frame(tag:String)->void:
 	await spin(12);root.grab_focus();await spin(4);RenderingServer.force_draw(true,1./60.);await spin(3);RenderingServer.force_draw(true,1./60.)
 	var extent:=DisplayServer.window_get_size()
 	ck(extent==client and root.size==client and DisplayServer.window_is_focused(),"actual focused client extent "+str(extent))
-	# Original game framebuffer, never crop, resize, redraw or substitute a
-	# reconstructed frame. A native mismatch must stop acceptance.
-	var im:=root.get_texture().get_image()
-	if im==null or im.is_empty() or im.get_size()!=extent or extent!=client:ck(false,"exact actual root raster unavailable "+str(extent));return
+	# Original renderer texture, not the physical desktop or a reconstructed
+	# image. A 4:3 window can contain a letterboxed 16:9 root surface. Log
+	# the actual dimensions before gating so a mismatch is never guessed.
+	var canvas:=root.get_visible_rect()
+	var stretch:=root.get_stretch_transform()
+	var scaled:=canvas.size*stretch.get_scale()
+	var content_size:=Vector2i(roundi(scaled.x),roundi(scaled.y))
+	var letterbox:=extent-content_size
+	var root_texture:=root.get_texture()
+	var texture_size:=Vector2i(root_texture.get_size()) if root_texture!=null else Vector2i.ZERO
+	var im:Image=root_texture.get_image() if root_texture!=null else null
+	var raster_size:=im.get_size() if im!=null else Vector2i.ZERO
+	print("NATIVE WARDROBE PIXELS ",tag," client=",extent," root_texture=",texture_size," raster=",raster_size," logical_canvas=",canvas," stretch=",stretch," content_px=",content_size," letterbox_total_px=",letterbox)
+	var compact:=extent==Vector2i(800,600)
+	var expected_content:=Vector2i(800,450) if compact else extent
+	var expected_letterbox:=Vector2i(0,150) if compact else Vector2i.ZERO
+	var dimension_ok:=content_size==expected_content and letterbox==expected_letterbox and (texture_size==extent or (compact and texture_size==content_size))
+	if im==null or im.is_empty() or raster_size!=texture_size or not dimension_ok or extent!=client:ck(false,"exact actual root raster unavailable client="+str(extent)+" root="+str(texture_size)+" content="+str(content_size)+" image="+str(raster_size));return
 	var low:=1.;var high:=0.
 	for x in range(3,im.get_width(),19):
 		for y in range(3,im.get_height(),19):
 			var lum:=im.get_pixel(x,y).get_luminance();low=minf(low,lum);high=maxf(high,lum)
 	ck(high-low>.3,"nonblank actual root raster")
-	var name:="%s-%s-%dx%d.png"%[side,tag,extent.x,extent.y];var path:=output.path_join(name)
+	var name:="%s-%s-client%dx%d-root%dx%d.png"%[side,tag,extent.x,extent.y,texture_size.x,texture_size.y];var path:=output.path_join(name)
 	var ok:=im.save_png(path)==OK;ck(ok,"unaltered native preview "+name)
 	if not ok:return
-	images.append({"page":tag,"file":name,"sha256":FileAccess.get_sha256(path),"width":im.get_width(),"height":im.get_height(),"window":[extent.x,extent.y],"source":"exact root framebuffer","renderer":RenderingServer.get_current_rendering_method(),"driver":RenderingServer.get_current_rendering_driver_name(),"adapter":RenderingServer.get_video_adapter_name(),"os":OS.get_name(),"yaw":g.yard.yaw,"zoom":g.yard.zoom,"fov":g.yard.camera.fov})
+	images.append({"page":tag,"file":name,"sha256":FileAccess.get_sha256(path),"width":im.get_width(),"height":im.get_height(),"window":[extent.x,extent.y],"root_texture":[texture_size.x,texture_size.y],"logical_canvas":[canvas.size.x,canvas.size.y],"stretch":[stretch.get_scale().x,stretch.get_scale().y],"stretch_origin":[stretch.origin.x,stretch.origin.y],"content_px":[content_size.x,content_size.y],"letterbox_total_px":[letterbox.x,letterbox.y],"source":"exact root framebuffer","renderer":RenderingServer.get_current_rendering_method(),"driver":RenderingServer.get_current_rendering_driver_name(),"adapter":RenderingServer.get_video_adapter_name(),"os":OS.get_name(),"yaw":g.yard.yaw,"zoom":g.yard.zoom,"fov":g.yard.camera.fov})
 	print("NATIVE WARDROBE ORIGINAL ",name," exact root framebuffer")
 func exit_ok(offset:float,yaw:float,zoom:float)->void:
 	await spin();g.yard._update_camera(1.)
