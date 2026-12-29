@@ -18,7 +18,18 @@ func go()->void:
 			ck(a.size.is_equal_approx(orig) and a.get_center().length()<.0001,"Existing exact support envelope retained")
 			ck(n.mesh.get_faces().size()>=1600 and n.material_override==Room.material(0),"Rounded real graphite upholstery")
 		if n.material_override==Room.material(1):panels+=1
-	ck(pad_count==6 and panels==14,"Six upholstered pads, two panel banks and twelve overhead baffles")
+	ck(pad_count==6 and panels==2,"Six original upholstered pads and two original oak wall banks")
+	var acoustic:Dictionary={}
+	for batch in y.park.render_batches:
+		var name:=String(batch.name)
+		if name not in ["HallAcousticCassette","HallAcousticTimberSlats"]:continue
+		ck(not acoustic.has(name) and batch.multimesh.instance_count==12,"Exactly twelve unique real acoustic cassettes/slat groups")
+		var mesh:PrimitiveMesh=batch.multimesh.mesh;var sz:=mesh.get_aabb().size
+		ck(sz.x<=2.23003 and sz.y<=.14003 and sz.z<=.42003,"Retained original overhead physical envelope")
+		if name=="HallAcousticTimberSlats":
+			ck(mesh.material==Room.material(4,Color("#d1b188")) and mesh.material.get_shader_parameter("surface_kind")==4,"Actual oak PBR acoustic slats")
+		acoustic[name]=true
+	ck(acoustic.size()==2,"Two exact suspended batches replace old flat acoustic panels")
 	for m in [Room.material(0),Room.material(1)]:
 		for key in ["pigment","surface_map"]:ck(m.get_shader_parameter(key).get_image().has_mipmaps(),"Physical source mip chain")
 	var pegs:=0;var disks:=0;var lumps:=0;var stamps:=0

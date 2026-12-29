@@ -28,7 +28,7 @@ func go()->void:
 	# Preserve the actual original park count independently from two approved
 	# separate geometry blocks; classify only exact names, unique counts and
 	# their distinct original shadow classes.
-	const HALL_COUNTS={"HallPressedRoof":1,"HallChannelHousing":9,"HallOpalDiffuser":9}
+	const HALL_COUNTS={"HallPressedRoof":1,"HallChannelHousing":9,"HallOpalDiffuser":9,"HallFoldedVentilation":1,"HallVentilationCollars":5,"HallVentilationHangers":5,"HallSteelIColumns":8,"HallAcousticCassette":12,"HallAcousticTimberSlats":12}
 	const SKY_COUNTS={"FarSkyline_0_0":46,"FarSkyline_0_1":10,"FarSkyline_0_2":78,"FarSkyline_1_0":48,"FarSkyline_1_1":10,"FarSkyline_1_2":86,"FarSkyline_2_0":47,"FarSkyline_2_1":10,"FarSkyline_2_2":86,"FarSkyline_3_0":48,"FarSkyline_3_1":10,"FarSkyline_3_2":83}
 	var original_batches:=0
 	var hall:Dictionary={};var sky:Dictionary={}
@@ -43,7 +43,7 @@ func go()->void:
 		else:
 			original_batches+=1
 	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and original_batches==219 and p.specimen_lods.size()==18,"Original movement/camera/lighting bounds and 219 district batches unchanged; exact original canopy retained")
-	ck(hall.size()==3 and sky.size()==12 and p.render_batches.size()==234,"Three approved Hall batches, twelve skyline batches, no other drawable additions")
+	ck(hall.size()==9 and sky.size()==12 and p.render_batches.size()==240,"Three approved Hall roof/fixture + six architecture, twelve skyline batches, no other drawable additions")
 	print("LAWN_TEST checks=",checks," errors=",bad," terrain=",terrain)
 	y.free();await process_frame
 	quit(1 if bad else 0)

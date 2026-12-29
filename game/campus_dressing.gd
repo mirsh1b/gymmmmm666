@@ -101,25 +101,16 @@ static func hall(p)->void:
 	print_on(p,"СИЛОВОЙ ЗАЛ",Vector3(6.8,2.85,-19.66),0,.44)
 	# Slim wall-mounted training chart: simple symbols remain legible across the hall.
 	preload("res://world/lifting_room_art.gd").panel(p,Vector3(-8.76,2.21,-10.65),Vector3(.12,1.54,3.15),2,Color("#26332e"))
-	print_on(p,"01  /  ЖИМ\n02  /  НОГИ",Vector3(-8.67,2.21,-10.65),PI*.5,.26)
+	print_on(p,"ЖИМ  /  01–03\nПРИСЕД  /  01–03\nГАНТЕЛИ  •  СКОТТ",Vector3(-8.67,2.21,-10.65),PI*.5,.26)
 	# Rubber skirting, structural steel columns and warmth at eye level.
 	for w in [-8.78,12.78]:
 		p.box(Vector3(w,.20,-12.5),Vector3(.09,.30,14.55),INK)
-		for z in [-18.6,-14.1,-9.6,-6.0]:
-			p.box(Vector3(w,2.70,z),Vector3(.16,5.15,.20),Color("#53645f"))
-	# Exposed ventilation follows the room, not the lifting lanes.
-	p.box(Vector3(-7.24,4.10,-12.35),Vector3(.52,.38,12.6),ZINC)
-	for z in [-17.9,-15.15,-12.4,-9.65,-6.9]:
-		p.box(Vector3(-7.24,4.10,z),Vector3(.56,.41,.075),INK,0,1)
-		p.box(Vector3(-7.24,4.65,z),Vector3(.045,.70,.05),INK,0,1)
+	# Real grounded I-sections, folded duct and acoustic architecture.
+	preload("res://world/hall_architecture.gd").build(p)
 	# Club identity on the back wall; the actual event timer lives at the registration desk.
 	preload("res://world/lifting_room_art.gd").panel(p,Vector3(-4.9,2.88,-19.75),Vector3(3.55,.72,.12),2,Color("#26332e"))
 	print_on(p,"КЛУБ  /  01",Vector3(-4.9,2.90,-19.66),0,.30)
-	# Warm acoustic baffles give the roof a readable rhythm without hanging
-	# below the unobstructed head and barbell envelope in the usable lanes.
-	for xx in [-3.6,.6,4.8,9.0]:
-		for zz in [-17.2,-11.8,-6.8]:
-			preload("res://world/lifting_room_art.gd").panel(p,Vector3(xx,4.88,zz+.40),Vector3(2.23,.14,.42),1)
+	# The original acoustic envelopes now contain connected slat cassettes.
 	# Mark rubber free space, never instantiate spare interactive bars or benches.
 	for xx in [-5.28,-2.14,7.85,10.96]:
 		p.box(Vector3(xx,.036,-12.3),Vector3(.046,.014,10.3),Color("#8f9278"),0,1)
