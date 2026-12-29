@@ -55,7 +55,7 @@ jobs:
           $nativeExit=$LASTEXITCODE; Get-Content "$out/native.log" -Tail 40; Write-Host "Godot native exit $nativeExit"
           if($nativeExit -or (Select-String -Path "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Windows proof failed'}
           $j=Get-Content -Raw -Encoding utf8 "$out/$env:SIDE-input.json" | ConvertFrom-Json
-          $expected = if($env:SIDE -eq 'before'){3}else{4}
+          $expected = if($env:SIDE -eq 'before'){3}else{5}
           if($j.bad -ne 0 -or $j.images.Count -ne $expected -or $j.states.Count -ne 3 -or $j.ledger.Count -ne 1){throw 'Incomplete original raster matrix'}
           $sizes=@($j.images | ForEach-Object {"$($_.width)x$($_.height)"} | Sort-Object -Unique)
           $pages=@($j.images | ForEach-Object {$_.page} | Sort-Object -Unique)

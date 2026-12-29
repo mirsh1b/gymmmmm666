@@ -22,3 +22,17 @@ remain authoritative.
 The independently developed composition-system changes require integrated native
 verification before claiming new mechanics are live. No real-world dietary or
 pharmacological guidance is implied by these in-game values.
+
+## V2 visual acceptance fixes
+
+The first native gallery revision was rejected on usability even though its 5/5
+technical matrix passed. At 800×600/130% it hid the very paid food actions this
+feature was meant to help choose; at 960×540 receipt expansion clipped the meal
+buy action. V2 prioritizes paired paid foods first, uses a 2×2 compact catalogue
+with horizontal action lanes at both sizes, keeps the actual receipt in the same
+footer row, and adds deliberate scroll fallback for constrained layouts. The
+full nominal and current effective calorie values remain in the guide; a capped
+refill is shown directly in the product card. The guide opens at paid product
+comparison, with explicit keyboard/mouse navigation to rules and back. Native
+assertions now check the actual purchase button and complete card rectangles,
+receipt bounds, guide jumps, readable text and selected/purchased card exposure.
