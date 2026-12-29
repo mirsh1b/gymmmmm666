@@ -39,6 +39,7 @@ static func settings(g:S)->void:
 
 	# Graphics rows: reserve the actual longest localized choice, not a fixed
 	# logical width which shrinks to 118 px on the 800px preset.
+	preload("res://ui/editorial/settings_visual.gd").decorate(g,body,unit,float(S.PCSettings.HUD_TEXT[g.hud_text_index]))
 	fit_graphic_rows(body,w-64.0*unit,unit)
 
 static func fit_graphic_rows(body:Control,available:float,unit:float)->void:
