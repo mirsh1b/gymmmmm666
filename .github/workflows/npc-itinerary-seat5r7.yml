@@ -25,7 +25,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Exact source and pinned Windows Godot 4.7.2 baseline/candidate proofs
         shell: pwsh
@@ -35,10 +35,14 @@ jobs:
           $qa="$env:RUNNER_TEMP/npc-itinerary-isolated"
           New-Item -ItemType Directory -Force $out,$qa | Out-Null
           $head=(git rev-parse HEAD).Trim()
-          $parent=(git rev-parse HEAD^).Trim()
+          $revisionParent=(git rev-parse HEAD^).Trim()
+          $parent=(git rev-parse HEAD^^).Trim()
           $tree=(git rev-parse 'HEAD^{tree}').Trim()
-          @("head=$head","parent=$parent","tree=$tree","ref=$env:GITHUB_REF") | Set-Content "$out/source.txt" -Encoding ascii
-          if($head -ne $env:GITHUB_SHA -or $parent -ne '2f0c612d7960bedcd6dd8084b7ef67ee5edd574d' -or $env:GITHUB_REF -ne 'refs/heads/qa/gym29-npc-itinerary-seat5r7'){throw 'Exact isolated source/ref mismatch'}
+          @("head=$head","revision_parent=$revisionParent","parent=$parent","tree=$tree","ref=$env:GITHUB_REF") | Set-Content "$out/source.txt" -Encoding ascii
+          if($head -ne $env:GITHUB_SHA -or $revisionParent -ne 'c21bf211848dc6e144c4a48d9ea728e9f06c41f4' -or $parent -ne '2f0c612d7960bedcd6dd8084b7ef67ee5edd574d' -or $env:GITHUB_REF -ne 'refs/heads/qa/gym29-npc-itinerary-seat5r7'){throw 'Exact isolated source/ref mismatch'}
+          $revisionDiff=@(git -c core.quotepath=false diff --name-status --no-renames HEAD^ HEAD)
+          $revisionDiff | Set-Content "$out/workflow-only-revision.txt" -Encoding ascii
+          if($revisionDiff.Count -ne 1 -or $revisionDiff[0] -cne "M`t.github/workflows/npc-itinerary-seat5r7.yml"){throw 'Revision must change only the QA workflow'}
           $hashes=[ordered]@{
             'game/npc/resident_itinerary.gd'='2bedc908d5f6beedff9b6367f973954b686d69a3c52e4a9bbd2b786d6850b225'
             'game/npc/resident_itinerary_adapter.gd'='9eb3e41ce1eeb7819ad82bce2aa2184c160c05b68c75b5286579132de2f5f436'
@@ -62,7 +66,7 @@ jobs:
             'game/tools/npc_test.gd'='M'
             '.github/workflows/npc-itinerary-seat5r7.yml'='A'
           }
-          $actual=@(git -c core.quotepath=false diff --name-status --no-renames HEAD^ HEAD)
+          $actual=@(git -c core.quotepath=false diff --name-status --no-renames $parent HEAD)
           $actual | Set-Content "$out/changed-paths.txt" -Encoding ascii
           if($actual.Count -ne $paths.Count){throw 'Candidate path count mismatch'}
           foreach($line in $actual){
@@ -103,24 +107,47 @@ jobs:
           $rc=$LASTEXITCODE
           "baseline-import=$rc" | Set-Content "$out/exit-codes.txt" -Encoding ascii
           if($rc -ne 0 -or (Select-String -Path "$out/baseline-import.log" -Pattern $errorPattern)){throw 'Actual baseline import failed'}
-          # Pinned 4.7.2 normalizes existing imported WebP metadata. Accept no
-          # candidate-only tracked change: exact same path AND normalized bytes
-          # must be observed in the independently imported exact parent.
+          # Run 52488163166 authenticated artifact 18130422381 (zip SHA256
+          # 1b95bcf59a15dd8667b4a43795d518973828699bb2ac7d07aef311b4cd28851a)
+          # observed *exactly* these 19 inherited metadata normalizations.
+          # Reconstructed bytes from actual parent blobs and the exact removed
+          # lines; each reconstructed Git postimage matched captured patch index.
+          # No broad .import or source bypass; independently import again.
+          $knownNormalized=[ordered]@{
+            'game/assets/cz_d7/D7_beard_mask.png.import'='fc9e0aa26bb734214070477221b0f95063fc357e16fc1be3855445d8f6d36752'
+            'game/assets/cz_d7/groom/bob01.glb.import'='a56460a5a3182c547fe6bba253eae9f3d8d54e736db2032cf3c4ec00a52dbda4'
+            'game/assets/cz_d7/groom/bob01.webp.import'='868ce000d352f24f6632a37c7f1e18a74deb1d4da673d848105619d2ca0c75f8'
+            'game/assets/cz_d7/groom/short02.glb.import'='86f149e7acef14442e89ee31334f5dda84ed55f46f387a8b5145bed92a06061b'
+            'game/assets/cz_d7/groom/short02.webp.import'='5e5567bef35ef3bb76f21a31d257b8df7075f85db7857419a16b5ee51ba92b72'
+            'game/assets/cz_d7/groom/short03.glb.import'='165c0a499833793f8ae46ca59b7b6050e3f6ffde61100c1c6bfdee3b4f78dde0'
+            'game/assets/cz_d7/groom/short03.webp.import'='1ac892224a9cd10375b2079aaa238743a88bd78bbde43ba85c80e70cad8b821b'
+            'game/assets/cz_d7/groom/viking_beard.glb.import'='da824b9c6aee762ce338025dd5739fe9801ce0f2a59ceb71d31f173a6fb59a55'
+            'game/assets/cz_d7/groom/viking_beard.webp.import'='702c8faac6f6d896c923b657814d98350c211240916007849dc564f3e106fffc'
+            'game/assets/cz_d7/groom/viking_moustache.glb.import'='337f9b04560258451378f5b40c32f1439239de42ae4f2aa2b76d2f0b444093e6'
+            'game/assets/cz_d7/groom/viking_moustache.webp.import'='f69827962c5b54a946960e0beb489c6594fc7d44148c7d42e293063a0c168510'
+            'game/assets/park_overhaul/pavers-color.webp.import'='888c7b3d071de5c74d215e7140b84fb44be6df70765b67ab98ea7236dfc9ef60'
+            'game/assets/park_overhaul/pavers-surface.webp.import'='4568667684d3e3f44264912c2a546711ac87067a1071ad656c0d71299419a7ee'
+            'game/assets/park_real/brick-color.webp.import'='838be30c22ccb5ae84faf8c08d1c37499370ac76667dc8755084a8d4a88778d2'
+            'game/assets/park_real/brick-surface.webp.import'='c2893c298ad40891ee6d98b6a87fb5468f467aada7b338b653974ffd23133a12'
+            'game/assets/park_real/lawn-color.webp.import'='1967473a766717a8b8dc9f728cab2fc97ed6faf8af329f2045dd1e40edb2e319'
+            'game/assets/park_real/lawn-surface.webp.import'='f463f348ff63f2a1d452b1ee57b31ea23e0ffc219f214c1cf83a3ff65220a7f4'
+            'game/assets/park_real/rubber-color.webp.import'='aad5a0e8dfdf8e99f0443e7feb5804a54371cb8c41b28c43960aaf0dcc1623cf'
+            'game/assets/park_real/rubber-surface.webp.import'='6cc0d0facee55ae4a93d72685e49792891e447ea8ee3458648fc4a7e8a62e237'
+          }
           $baseDiff=@(git -C $base -c core.quotepath=false diff --name-status --no-renames HEAD)
           $baseDiff | Set-Content "$out/baseline-normalization-paths.txt" -Encoding ascii
           git -C $base -c core.quotepath=false diff --binary HEAD | Set-Content "$out/baseline-normalization.patch" -Encoding utf8
+          $expectedDiff=@($knownNormalized.Keys | ForEach-Object {"M`t$_"})
+          if($baseDiff.Count -ne $expectedDiff.Count -or (($baseDiff|Sort-Object)-join '|') -cne (($expectedDiff|Sort-Object)-join '|')){throw 'Parent importer changed an unexpected path or missed an observed path'}
           $baseNormalized=[ordered]@{}
-          foreach($line in $baseDiff){
-            if($line -notmatch '^M\t(game/assets/.+\.webp\.import)$'){throw "Baseline unexpectedly modifies tracked non-WebP-sidecar path: $line"}
-            $file=$Matches[1]
+          foreach($file in $knownNormalized.Keys){
             $baseNormalized[$file]=(Get-FileHash -Algorithm SHA256 (Join-Path $base $file)).Hash.ToLower()
             "$file $($baseNormalized[$file])" | Add-Content "$out/baseline-normalized-sha256.txt" -Encoding ascii
+            if($baseNormalized[$file] -ne $knownNormalized[$file]){throw "Independent parent normalization differs from authenticated exact patch: $file"}
           }
           $baseUntracked=@(git -C $base -c core.quotepath=false ls-files --others --exclude-standard)
           $baseUntracked | Set-Content "$out/baseline-untracked.txt" -Encoding ascii
-          foreach($file in $baseUntracked){
-            if($file -notmatch '^game/.+\.(gd\.uid|webp\.import)$'){throw "Unexpected parent import output: $file"}
-          }
+          if($baseUntracked.Count -ne 0){throw 'Unexpected untracked output in exact parent import'}
           New-PrivateProfile 'dvor-itinerary-candidate-import'
           $game=(Resolve-Path game).Path
           & $exe --headless --editor --path $game --import *> "$out/import.log"
