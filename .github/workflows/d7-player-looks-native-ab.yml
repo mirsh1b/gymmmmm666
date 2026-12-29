@@ -7,6 +7,7 @@ on:
       - game/assets/cz_d7/D7_beard_mask.png
       - game/assets/cz_d7/groom/**
       - game/athlete_modules/d7_cc0_groom.gd
+      - game/athlete_modules/d7_hair_variants.gd
       - game/athlete_modules/cz_d7_visual_candidate.gd
       - game/tools/d7_player_looks_native.gd
       - game/tools/d7_player_looks_test.gd
