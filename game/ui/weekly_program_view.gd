@@ -32,13 +32,57 @@ static func recovery_snapshot(profile:Dictionary)->Dictionary:
 static func redraw(book:Node,focus_name:String,reset_scroll:bool=false)->void:
 	book.render_rows(reset_scroll)
 	var c:Control=book.list.find_child(focus_name,true,false) as Control
-	if is_instance_valid(c) and c.focus_mode==Control.FOCUS_ALL:c.call_deferred("grab_focus")
+	if is_instance_valid(c) and c.focus_mode==Control.FOCUS_ALL:
+		var restore_focus:=func():
+			if is_instance_valid(book) and is_instance_valid(c) and c.is_inside_tree() and c.focus_mode==Control.FOCUS_ALL and book.list.is_ancestor_of(c):c.grab_focus()
+		restore_focus.call_deferred()
 
 static func button(book:Node,parent:Node,name:String,title:String,action:Callable,primary:bool=false,access:String="")->Button:
 	var b:Button=book.action(parent,title,action,primary)
 	b.name=name;b.accessibility_name=title if access.is_empty() else access
 	b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	return b
+
+# Keep the journal's fonts and 40px action targets. Only program-specific
+# padding and row structure get denser; no global theme or authority change.
+static func compact_card(book:Node,parent:Node)->VBoxContainer:
+	var panel:=PanelContainer.new()
+	panel.add_theme_stylebox_override("panel",book.style(book.CARD,book.LINE,5,4))
+	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	parent.add_child(panel)
+	return book.stack(panel,2)
+
+static func effective_width(book:Node)->float:
+	return float(book.physical_width)/maxf(1.,float(book.text_preference))
+
+static func split(book:Node,parent:Node,min_width:float,spacing:int=5)->BoxContainer:
+	var line:=BoxContainer.new()
+	line.set_meta("weekly_breakpoint",min_width)
+	line.vertical=effective_width(book)<min_width
+	line.add_theme_constant_override("separation",spacing)
+	line.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	parent.add_child(line)
+	return line
+
+static func fit_node(n:Node,width:float)->void:
+	var line:BoxContainer=n as BoxContainer
+	if is_instance_valid(line) and line.has_meta("weekly_breakpoint"):line.vertical=width<float(line.get_meta("weekly_breakpoint"))
+	for child in n.get_children():fit_node(child,width)
+
+static func fit_layout(book:Node)->void:
+	if is_instance_valid(book.list):fit_node(book.list,effective_width(book))
+
+static func field(book:Node,parent:Node,caption:String)->VBoxContainer:
+	var column:VBoxContainer=book.stack(parent,2)
+	book.text_label(column,caption,17,MUTED)
+	return column
+
+# Keep the already accepted separate Auto screen reachable without spending
+# an extra full row in the compact manual program.
+static func auto_button(book:Node,parent:Node,enabled:bool)->void:
+	if not enabled:return
+	var link:Button=button(book,parent,"ProgramAutoOpen","Автотренировка",open_auto.bind(book),false,"Открыть отдельный экран автоматической тренировки")
+	link.size_flags_horizontal=Control.SIZE_FILL
 
 static func disabled(b:Button,value:bool,reason:String="")->void:
 	b.disabled=value
@@ -84,14 +128,14 @@ static func record_caption(book:Node,row:Dictionary)->String:
 	var value:=0.
 	for record in book.by_ex.get(ex,[]):
 		if float(record.kg)==float(row.kg) and int(record.grip)==int(row.grip):value=maxf(value,float(record.value))
-	return "Личный рекорд здесь: "+book.value_caption(ex,value) if value>0. else "Личный рекорд с этим весом и хватом пока не записан"
+	return "ЛР (этот вес/хват): "+(book.value_caption(ex,value) if value>0. else "—")
 
 static func career_caption(book:Node,row:Dictionary)->String:
 	# Career goals are read-only and separate from the voluntary plan; a
 	# recorded best across grips is not represented as a planned-set credit.
 	for g in book.goals:
 		if int(g.ex)==int(row.ex) and float(g.kg)==float(row.kg) and not bool(g.done):
-			return "Карьерная цель: %s · %s / %s%s"%[str(g.title),book.value_caption(int(g.ex),float(g.best)),book.value_caption(int(g.ex),float(g.target)),"" if bool(g.ready) else " · сначала предыдущие цели"]
+			return "Цель карьеры: %s · %s/%s%s"%[str(g.title),book.value_caption(int(g.ex),float(g.best)),book.value_caption(int(g.ex),float(g.target)),"" if bool(g.ready) else " · сначала предыдущие цели"]
 	return ""
 
 static func mark_caption(book:Node,row:Dictionary)->String:
@@ -101,12 +145,12 @@ static func mark_caption(book:Node,row:Dictionary)->String:
 	return "; ".join(items)
 
 static func prescription(book:Node,row:Dictionary)->String:
-	return "%s · %d × %s"%[load_text(book,row),int(row.sets),row_value(book,row)]
+	return "%s · цель %s за подход · %d подх."%[load_text(book,row),row_value(book,row),int(row.sets)]
 
 static func day_caption(day:Dictionary,i:int)->String:
 	var base:String="Тренировка "+str(NAMES[i])
 	var title:=str(day.get("title", ""))
-	if title.is_empty() or title==base:return base
+	if title.is_empty() or title==base or title=="Сессия "+str(NAMES[i]):return base
 	return title if title.begins_with(base) else base+" · "+title
 
 static func day_options(days:Array,view:Dictionary={})->Array:
@@ -124,28 +168,38 @@ static func day_options(days:Array,view:Dictionary={})->Array:
 		options.append(day_caption(day,i)+suffix)
 	return options
 
-static func row_panel(book:Node,parent:Node,row:Dictionary,index:int,active:bool=false,with_records:bool=false)->VBoxContainer:
-	var panel:VBoxContainer=book.card(parent)
+static func row_panel(book:Node,parent:Node,row:Dictionary,index:int,active:bool=false,with_records:bool=false,draft:bool=false)->VBoxContainer:
+	var panel:VBoxContainer=compact_card(book,parent)
 	panel.name="ProgramRow%d"%index
 	var status:=str(row.get("status","upcoming"))
 	var prefix:="%d. "%[index+1]
 	if active:
 		if status=="done":prefix="✓ "
 		elif status=="current":prefix="Сейчас · "
-	var heading:Label=book.text_label(panel,prefix+str(book.EXERCISES[int(row.ex)]),19,GOLD if status=="current" or (active and status=="done") else book.PAPER)
+	var top:BoxContainer=split(book,panel,575. if draft else 540.)
+	top.name="ProgramRowTop"
+	var info:BoxContainer=split(book,top,99999. if draft else 540.,3)
+	info.name="ProgramRowInfo"
+	var heading:Label=book.text_label(info,prefix+str(book.EXERCISES[int(row.ex)]),19,GOLD if status=="current" or (active and status=="done") else book.PAPER)
 	heading.name="ProgramRowTitle"
-	var detail:Label=book.text_label(panel,prescription(book,row),17,MUTED)
+	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	heading.size_flags_stretch_ratio=0.9
+	var detail:Label=book.text_label(info,prescription(book,row),17,MUTED)
 	detail.name="ProgramRowPrescription"
+	detail.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	detail.size_flags_stretch_ratio=1.1
 	if active:
 		var done:=int(row.get("done_sets",0))
-		var r:Label=book.text_label(panel,"Зачтено подходов: %d / %d"%[done,int(row.sets)],17,GOLD if done==int(row.sets) else book.PAPER)
-		r.name="ProgramRowProgress"
 		var marks:=mark_caption(book,row)
-		if not marks.is_empty():book.text_label(panel,"Фактически: "+marks,17,MUTED)
+		var value:="Зачтено: %d / %d"%[done,int(row.sets)]
+		if not marks.is_empty():value+=" · фактически: "+marks
+		var progress:Label=book.text_label(panel,value,17,GOLD if done==int(row.sets) else book.PAPER)
+		progress.name="ProgramRowProgress"
 	if with_records:
-		book.text_label(panel,record_caption(book,row),16,MUTED)
+		var facts:=record_caption(book,row)
 		var goal:=career_caption(book,row)
-		if not goal.is_empty():book.text_label(panel,goal,16,MUTED)
+		if not goal.is_empty():facts+=" · "+goal
+		book.text_label(panel,facts,16,MUTED)
 	return panel
 
 static func copy_row(row:Dictionary)->Dictionary:
@@ -295,62 +349,75 @@ static func toggle_next(book:Node)->void:
 	book.weekly_show_next=not book.weekly_show_next
 	redraw(book,"ProgramNextToggle")
 
-static func render_editor(book:Node,parent:Node)->void:
+static func render_editor(book:Node,parent:Node,has_auto:bool)->void:
 	var row:Dictionary=book.weekly_editor
-	var box:VBoxContainer=book.card(parent)
+	var box:VBoxContainer=compact_card(book,parent)
 	box.name="ProgramEditor"
 	book.text_label(box,"Новое упражнение" if book.weekly_edit_index<0 else "Изменить упражнение %d"%(book.weekly_edit_index+1),22,GOLD)
-	book.text_label(box,"Упражнение",17,MUTED)
+	var exercise:VBoxContainer=field(book,box,"Упражнение")
 	var names:Array=book.practice_circuit.weekly_exercises()
-	picker(book,box,"ProgramExercise","Упражнение",names,int(row.ex),edit_ex.bind(book))
+	picker(book,exercise,"ProgramExercise","Упражнение",names,int(row.ex),edit_ex.bind(book))
+	var weight_grip:BoxContainer=split(book,box,540.)
+	var load_column:VBoxContainer=field(book,weight_grip,"Рабочий вес")
 	var loads:Array=book.practice_circuit.weekly_load_options(int(row.ex));var load_names:Array=[]
-	book.text_label(box,"Рабочий вес",17,MUTED)
 	for kg in loads:load_names.append(weight_caption(book,int(row.ex),float(kg),0,false))
-	picker(book,box,"ProgramLoad","Точный рабочий вес",load_names,loads.find(float(row.kg)),edit_field.bind(book,"kg",loads,"ProgramLoad"))
+	picker(book,load_column,"ProgramLoad","Точный рабочий вес",load_names,loads.find(float(row.kg)),edit_field.bind(book,"kg",loads,"ProgramLoad"))
 	var grips:Array=book.practice_circuit.weekly_grip_options(int(row.ex))
 	if grips.size()>1:
-		book.text_label(box,"Хват",17,MUTED)
+		var grip_column:VBoxContainer=field(book,weight_grip,"Хват")
 		var ids:Array=[]
 		for j in range(grips.size()):ids.append(j)
-		picker(book,box,"ProgramGrip","Хват",grips,int(row.grip),edit_field.bind(book,"grip",ids,"ProgramGrip"))
+		picker(book,grip_column,"ProgramGrip","Хват",grips,int(row.grip),edit_field.bind(book,"grip",ids,"ProgramGrip"))
 	var limits:Dictionary=book.practice_circuit.weekly_target_limits(int(row.ex))
+	var target_sets:BoxContainer=split(book,box,540.)
+	var target_caption:="Цель: секунды удержания за подход" if bool(limits.timed) else "Цель: чистые повторы за подход"
+	var target_column:VBoxContainer=field(book,target_sets,target_caption)
 	var targets:Array=[];var target_names:Array=[]
 	for value in range(int(limits.min),int(limits.max)+1,int(limits.step)):
 		targets.append(float(value));target_names.append(book.value_caption(int(row.ex),float(value)))
-	book.text_label(box,"Чистое удержание" if bool(limits.timed) else "Чистые повторы",17,MUTED)
-	picker(book,box,"ProgramTarget","Цель одного подхода",target_names,targets.find(float(row.target)),edit_field.bind(book,"target",targets,"ProgramTarget"))
-	book.text_label(box,"Количество подходов",17,MUTED)
-	picker(book,box,"ProgramSets","Количество подходов",["1 подход","2 подхода","3 подхода","4 подхода"],int(row.sets)-1,edit_field.bind(book,"sets",[1,2,3,4],"ProgramSets"))
-	book.text_label(box,record_caption(book,row),17,MUTED)
+	picker(book,target_column,"ProgramTarget",target_caption,target_names,targets.find(float(row.target)),edit_field.bind(book,"target",targets,"ProgramTarget"))
+	var sets_column:VBoxContainer=field(book,target_sets,"Количество подходов")
+	picker(book,sets_column,"ProgramSets","Количество подходов",["1 подход","2 подхода","3 подхода","4 подхода"],int(row.sets)-1,edit_field.bind(book,"sets",[1,2,3,4],"ProgramSets"))
+	var facts:=record_caption(book,row)
 	var goal:=career_caption(book,row)
-	if not goal.is_empty():book.text_label(box,goal,16,MUTED)
-	book.text_label(box,"Физически допустимый вес не означает, что он уже посилен. Разрешения упражнения и обычные правила снаряда сохраняются.",16,MUTED)
+	if not goal.is_empty():facts+=" · "+goal
+	book.text_label(box,facts,17,MUTED)
+	book.text_label(box,"Допустимый вес не значит, что он уже посилен. Разрешения упражнения и правила снаряда сохраняются.",16,MUTED)
 	var issue:=editor_error(book)
 	if not issue.is_empty():
 		var warn:Label=book.text_label(box,issue,17,ERROR);warn.name="ProgramEditorError"
-	var save:Button=button(book,box,"ProgramSaveRow","Сохранить строку в черновик",store_editor.bind(book),true)
+	var actions:BoxContainer=split(book,box,590.)
+	var save:Button=button(book,actions,"ProgramSaveRow","Сохранить строку",store_editor.bind(book),true,"Сохранить строку в черновик")
 	disabled(save,not issue.is_empty(),issue)
-	button(book,box,"ProgramAbortEdit","Назад без изменений",abandon_editor.bind(book))
+	button(book,actions,"ProgramAbortEdit","Назад без изменений",abandon_editor.bind(book))
+	auto_button(book,actions,has_auto)
 
-static func render_draft(book:Node,parent:Node,quick_active:bool)->void:
-	book.text_label(parent,"Своя программа · черновик",23,GOLD)
-	book.text_label(parent,"Три тренировки A/B/C, по 1–6 упражнений. Начало цикла сохранит ваш выбор. Незавершённый черновик исчезнет при закрытии дневника.",17,MUTED)
+static func render_draft(book:Node,parent:Node,quick_active:bool,has_auto:bool)->void:
+	book.text_label(parent,"Черновик A/B/C · 1–6 упражнений",22,GOLD)
+	book.text_label(parent,"Не сохранён · закроете дневник — черновик исчезнет.",17,MUTED)
 	if not book.weekly_editor.is_empty():
-		render_editor(book,parent)
+		render_editor(book,parent,has_auto)
 		return
 	var options:Array=[]
-	for i in range(3):options.append("Тренировка %s · %d упражнений"%[NAMES[i],book.weekly_draft[i].size()])
-	picker(book,parent,"ProgramSession","Редактируемая тренировка",options,int(book.weekly_day_choice),selection.bind(book))
+	for i in range(3):options.append("Тренировка %s · упражнений: %d"%[NAMES[i],book.weekly_draft[i].size()])
+	var rows:Array=book.weekly_draft[book.weekly_day_choice]
+	var pick:BoxContainer=split(book,parent,540.)
+	picker(book,pick,"ProgramSession","Редактируемая тренировка",options,int(book.weekly_day_choice),selection.bind(book))
+	var add:Button=button(book,pick,"ProgramAdd","+ Упражнение",edit_row.bind(book,-1),false,"Добавить упражнение")
+	disabled(add,rows.size()>=6,"Не больше шести упражнений в тренировке")
 	var issue:=draft_error(book)
 	if not issue.is_empty():
 		var warn:Label=book.text_label(parent,issue,17,ERROR);warn.name="ProgramDraftError"
-	var go:Button=button(book,parent,"ProgramStart","Начать свою программу",start.bind(book,"",true),true)
+	var start_actions:BoxContainer=split(book,parent,540.)
+	var go:Button=button(book,start_actions,"ProgramStart","Начать план",start.bind(book,"",true),true,"Начать свою программу")
 	disabled(go,quick_active or not issue.is_empty(),"Завершите или отмените личный круг" if quick_active else issue)
-	button(book,parent,"ProgramDiscard","Отменить черновик",discard_draft.bind(book))
-	var rows:Array=book.weekly_draft[book.weekly_day_choice]
+	button(book,start_actions,"ProgramDiscard","Отменить черновик",discard_draft.bind(book))
+	auto_button(book,start_actions,has_auto)
 	for i in range(rows.size()):
-		var panel:=row_panel(book,parent,rows[i],i)
-		var actions:=HBoxContainer.new();panel.add_child(actions);actions.add_theme_constant_override("separation",6)
+		var panel:VBoxContainer=row_panel(book,parent,rows[i],i,false,false,true)
+		var top:BoxContainer=panel.get_node("ProgramRowTop") as BoxContainer
+		var actions:=HBoxContainer.new();top.add_child(actions);actions.add_theme_constant_override("separation",4)
+		actions.size_flags_horizontal=Control.SIZE_FILL
 		button(book,actions,"ProgramEdit%d"%i,"Изменить",edit_row.bind(book,i),false,"Изменить упражнение %d"%(i+1))
 		var up:Button=button(book,actions,"ProgramUp%d"%i,"↑",move_row.bind(book,i,-1),false,"Переместить упражнение %d вверх"%(i+1))
 		up.size_flags_horizontal=Control.SIZE_FILL;up.custom_minimum_size.x=42;disabled(up,i==0)
@@ -358,71 +425,120 @@ static func render_draft(book:Node,parent:Node,quick_active:bool)->void:
 		down.size_flags_horizontal=Control.SIZE_FILL;down.custom_minimum_size.x=42;disabled(down,i==rows.size()-1)
 		var remove:Button=button(book,actions,"ProgramRemove%d"%i,"Удалить",remove_row.bind(book,i),false,"Удалить упражнение %d"%(i+1))
 		remove.size_flags_horizontal=Control.SIZE_FILL;disabled(remove,rows.size()<=1,"В тренировке должно оставаться хотя бы одно упражнение")
-	var add:Button=button(book,parent,"ProgramAdd","+ Добавить упражнение",edit_row.bind(book,-1))
-	disabled(add,rows.size()>=6,"Не больше шести упражнений в тренировке")
 
-static func render_picker(book:Node,parent:Node,quick_active:bool)->void:
+static func render_picker(book:Node,parent:Node,quick_active:bool,has_auto:bool)->void:
 	var templates:Array=book.practice_circuit.weekly_templates()
-	if templates.is_empty():book.text_label(parent,"Нет доступных программ.",19,MUTED);return
+	if templates.is_empty():
+		book.text_label(parent,"Нет доступных программ.",19,MUTED)
+		auto_button(book,parent,has_auto)
+		return
 	var i:=clampi(int(book.weekly_preset_choice),0,templates.size()-1)
 	var selected:Dictionary=templates[i]
 	var titles:Array=[]
 	for item in templates:titles.append(str(item.title))
-	book.text_label(parent,"Выберите основу",22,GOLD)
-	picker(book,parent,"ProgramPreset","Шаблон программы",titles,i,chosen_template.bind(book))
-	book.text_label(parent,str(selected.detail),17,MUTED)
-	var actions:=HBoxContainer.new();actions.add_theme_constant_override("separation",6);parent.add_child(actions)
+	var selectors:BoxContainer=split(book,parent,540.)
+	picker(book,selectors,"ProgramPreset","Шаблон программы",titles,i,chosen_template.bind(book))
+	var session_picker:OptionButton=picker(book,selectors,"ProgramSession","Просмотр тренировки",day_options(selected.days),int(book.weekly_day_choice),selection.bind(book))
+	var actions:BoxContainer=split(book,parent,540.)
 	var go:Button=button(book,actions,"ProgramStart","Начать цикл",start.bind(book,str(selected.id),false),true)
 	disabled(go,quick_active,"Завершите или отмените личный круг")
-	button(book,actions,"ProgramCustomize","Настроить под себя",make_draft.bind(book,selected))
-	picker(book,parent,"ProgramSession","Просмотр тренировки",day_options(selected.days),int(book.weekly_day_choice),selection.bind(book))
+	var custom:Button=button(book,actions,"ProgramCustomize","Настроить под себя",make_draft.bind(book,selected))
+	auto_button(book,actions,has_auto)
+	# The final rail may be horizontal even at 130%. Its controls have no
+	# interactive rows below; keep controller Down traversable across the
+	# final rail and back to the session selection, without hiding any action.
+	var auto:Button=actions.find_child("ProgramAutoOpen",true,false) as Button
+	go.focus_neighbor_bottom=go.get_path_to(custom)
+	if is_instance_valid(auto):
+		custom.focus_neighbor_bottom=custom.get_path_to(auto)
+		auto.focus_neighbor_bottom=auto.get_path_to(session_picker)
+	else:custom.focus_neighbor_bottom=custom.get_path_to(session_picker)
+	book.text_label(parent,str(selected.detail),17,MUTED)
 	var rows:Array=selected.days[clampi(int(book.weekly_day_choice),0,2)].rows
 	for j in range(rows.size()):row_panel(book,parent,rows[j],j,false,true)
 
 static func render_recovery(book:Node,parent:Node)->void:
 	if book.weekly_recovery.is_empty():return
 	var r:Dictionary=book.weekly_recovery
-	var l:Label=book.text_label(parent,"При открытии дневника: макс. усталость мышечной группы %.0f%% · хват %.0f%% · взрывная %.0f%%"%[r.muscle,r.grip,r.power],16,MUTED)
+	var facts:BoxContainer=split(book,parent,850.,4)
+	var l:Label=book.text_label(facts,"При открытии: макс. усталость мышечной группы %.0f%% · хват %.0f%% · взрывная %.0f%%"%[r.muscle,r.grip,r.power],16,MUTED)
 	l.name="ProgramRecovery"
+	l.size_flags_horizontal=Control.SIZE_EXPAND_FILL;l.size_flags_stretch_ratio=2.2
 	if r.has("kcal"):
-		var kcal:Label=book.text_label(parent,"Запас питания при открытии: %.0f ккал"%float(r.kcal),17,MUTED);kcal.name="ProgramFood"
-	book.text_label(parent,"Решение отдыхать остаётся за вами; показатель не ограничивает запуск программы.",16,MUTED)
+		var kcal:Label=book.text_label(facts,"Запас питания при открытии: %.0f ккал"%float(r.kcal),17,MUTED);kcal.name="ProgramFood"
+		kcal.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	book.text_label(parent,"Отдых по самочувствию; показатели не ограничивают запуск.",16,MUTED)
 
 static func render_confirm(book:Node,parent:Node)->void:
-	var c:VBoxContainer=book.card(parent)
+	var c:VBoxContainer=compact_card(book,parent)
 	var restart:bool=book.weekly_confirm=="restart"
 	book.text_label(c,"Начать этот цикл заново?" if restart else "Отменить выбранную программу?",21,GOLD)
 	book.text_label(c,"Отметки текущего цикла сбросятся, но сам план сохранится." if restart else "Сохранённая программа и её отметки будут удалены.",17,MUTED)
 	book.text_label(c,"Обычные подходы, рекорды, деньги и развитие сохранятся.",17,MUTED)
-	button(book,c,"ProgramConfirmNo","Нет, оставить",dismiss_confirm.bind(book),true)
-	button(book,c,"ProgramConfirmYes","Да, начать заново" if restart else "Да, отменить программу",confirm.bind(book))
+	var actions:BoxContainer=split(book,c,650.)
+	button(book,actions,"ProgramConfirmNo","Нет, оставить",dismiss_confirm.bind(book),true)
+	button(book,actions,"ProgramConfirmYes","Да, начать заново" if restart else "Да, отменить программу",confirm.bind(book))
 
-static func render_active(book:Node,parent:Node,view:Dictionary)->void:
+# Current prescription and earned record remain available even while previewing
+# another day. Put noninteractive explanatory details after the useful rows,
+# not in front of them, so 800x600/130% can still show real active exercises.
+static func render_active_review(book:Node,parent:Node,view:Dictionary)->void:
+	var top:VBoxContainer=compact_card(book,parent)
+	var current:Dictionary=view.current
+	var session:=clampi(int(view.session),0,2)
+	if not current.is_empty():
+		var heading:Label=book.text_label(top,"Текущий подход: "+prescription(book,current),17)
+		heading.name="ProgramCurrentPrescription"
+		var facts:=record_caption(book,current)
+		var goal:=career_caption(book,current)
+		if not goal.is_empty():facts+=" · "+goal
+		var record:Label=book.text_label(top,facts,16,MUTED)
+		record.name="ProgramCurrentRecord"
+		var next_row:int=int(current.row)
+		var active_day:Dictionary=view.days[session]
+		var following:="Последнее упражнение цикла"
+		if next_row+1<active_day.rows.size():following="После подходов: "+str(book.EXERCISES[int(active_day.rows[next_row+1].ex)])
+		elif session<2:following="После подходов: тренировка %s (начинается вручную)"%NAMES[session+1]
+		var next_label:Label=book.text_label(top,following,17,MUTED)
+		next_label.name="ProgramNextExercise"
+	var rules:Label=book.text_label(top,"Только завершённые чистые подходы с точными весом и хватом. Недобор, срыв, незавершённый подход, другой вес или соревнование не засчитываются.",16,MUTED)
+	rules.name="ProgramCreditRule"
+	render_recovery(book,top)
+
+static func render_active(book:Node,parent:Node,view:Dictionary,has_auto:bool)->void:
 	var phase:=str(view.phase)
 	var session:=clampi(int(view.session),0,2)
-	var top:VBoxContainer=book.card(parent)
+	var top:VBoxContainer=compact_card(book,parent)
 	top.name="ProgramStatus"
-	book.text_label(top,"%s · цикл %d"%[str(view.title),int(view.cycle)],23,GOLD)
+	var status_header:BoxContainer=split(book,top,540.)
+	var plan_heading:Label=book.text_label(status_header,"%s · цикл %d"%[str(view.title),int(view.cycle)],23,GOLD)
+	plan_heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var total:=int(view.total_sets);var done:=int(view.done_sets)
-	var progress:Label=book.text_label(top,"Зачтённые подходы: %d / %d"%[done,total],20)
-	progress.name="ProgramCycleProgress"
-	var bar:=ProgressBar.new();bar.name="ProgramProgressBar";bar.max_value=maxi(1,total);bar.value=done;bar.show_percentage=false;bar.custom_minimum_size.y=12;bar.accessibility_name="Подходы цикла";bar.mouse_filter=Control.MOUSE_FILTER_IGNORE;top.add_child(bar)
+	var progress_host:BoxContainer=status_header
 	if phase=="active":
-		book.text_label(top,"Тренировка %s · %d / %d подходов"%[NAMES[session],int(view.session_done_sets),int(view.session_total_sets)],18,GOLD)
+		# The active heading stays readable at 800/130 without a third
+		# column that forces both title and progress to wrap. The Auto link
+		# shares the following real day-picker rail; it is still above rows.
+		progress_host=book.stack(status_header,1)
+		progress_host.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var progress:Label=book.text_label(progress_host,"Зачтённые подходы: %d / %d"%[done,total],20)
+	progress.name="ProgramCycleProgress"
+	progress.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	if phase!="active":auto_button(book,status_header,has_auto)
+	var bar:=ProgressBar.new();bar.name="ProgramProgressBar";bar.max_value=maxi(1,total);bar.value=done;bar.show_percentage=false;bar.custom_minimum_size.y=12;bar.accessibility_name="Подходы цикла";bar.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	if phase=="active":progress_host.add_child(bar)
+	else:top.add_child(bar)
+	if phase=="active":
+		var now:BoxContainer=split(book,top,540.,4)
+		var session_label:Label=book.text_label(now,"Тренировка %s · %d / %d подх."%[NAMES[session],int(view.session_done_sets),int(view.session_total_sets)],18,GOLD)
+		session_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL;session_label.size_flags_stretch_ratio=1.0
 		var current:Dictionary=view.current
 		if not current.is_empty():
-			var next_row:int=int(current.row)
-			var heading:Label=book.text_label(top,"Сейчас: %s · подход %d из %d"%[str(book.EXERCISES[int(current.ex)]),int(current.done_sets)+1,int(current.sets)],20)
-			heading.name="ProgramCurrent"
-			book.text_label(top,prescription(book,current),17)
-			book.text_label(top,record_caption(book,current),16,MUTED)
-			var goal:=career_caption(book,current)
-			if not goal.is_empty():book.text_label(top,goal,16,MUTED)
-			var active_day:Dictionary=view.days[session]
-			if next_row+1<active_day.rows.size():book.text_label(top,"После подходов: "+str(book.EXERCISES[int(active_day.rows[next_row+1].ex)]),17,MUTED)
-			elif session<2:book.text_label(top,"После подходов: тренировка %s (начинается вручную)"%NAMES[session+1],17,MUTED)
-			else:book.text_label(top,"Последнее упражнение цикла",17,MUTED)
-		book.text_label(top,"Зачёт только после завершения чистого подхода с точным весом и хватом. Недобор, незавершённый или сорванный подход, другой вес либо соревнование не продвигают программу.",16,MUTED)
+			var heading:Label=book.text_label(now,"Сейчас: %s · подход %d из %d"%[str(book.EXERCISES[int(current.ex)]),int(current.done_sets)+1,int(current.sets)],20)
+			heading.name="ProgramCurrent";heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL;heading.size_flags_stretch_ratio=2.0
+			# When browsing a different day the active prescription is not
+			# duplicated in the visible rows; keep it at the top in that case.
+			if int(book.weekly_day_choice)!=session:book.text_label(top,prescription(book,current),17)
 	elif phase=="between":
 		book.text_label(top,"Тренировка %s завершена. Далее — %s."%[NAMES[session],NAMES[session+1]],21,GOLD)
 		book.text_label(top,"Переход не привязан к календарю. Восстановитесь и начните следующую тренировку сами.",17,MUTED)
@@ -431,18 +547,25 @@ static func render_active(book:Node,parent:Node,view:Dictionary)->void:
 		book.text_label(top,"Цикл завершён · все три тренировки",21,GOLD)
 		book.text_label(top,"Обычные подходы уже учтены в карьере. Отдельных наград и автоматической смены веса нет.",17,MUTED)
 		if book.weekly_confirm.is_empty():
-			button(book,top,"ProgramNextCycle","Новый цикл по рекомендации",next_cycle.bind(book,true),true)
-			button(book,top,"ProgramRepeat","Повторить прежний план",next_cycle.bind(book,false))
-	render_recovery(book,top)
+			var cycle_actions:BoxContainer=split(book,top,650.)
+			button(book,cycle_actions,"ProgramNextCycle","Новый цикл по рекомендации",next_cycle.bind(book,true),true)
+			button(book,cycle_actions,"ProgramRepeat","Повторить прежний план",next_cycle.bind(book,false))
+	if phase!="active":render_recovery(book,top)
 	if not book.weekly_confirm.is_empty():
+		if phase=="active":auto_button(book,top,has_auto)
 		render_confirm(book,parent)
+		if phase=="active":render_active_review(book,parent,view)
 		return
 	var days:Array=view.days
-	picker(book,parent,"ProgramSession","Тренировка для просмотра",day_options(days,view),int(book.weekly_day_choice),selection.bind(book))
+	var day_picker_host:Node=parent
+	if phase=="active":day_picker_host=split(book,parent,470.)
+	var day_picker:OptionButton=picker(book,day_picker_host,"ProgramSession","Тренировка для просмотра",day_options(days,view),int(book.weekly_day_choice),selection.bind(book))
+	day_picker.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	if phase=="active":auto_button(book,day_picker_host,has_auto)
 	var which:=clampi(int(book.weekly_day_choice),0,2)
 	var day:Dictionary=days[which]
-	book.text_label(parent,day_caption(day,which),20,GOLD)
 	for i in range(day.rows.size()):row_panel(book,parent,day.rows[i],i,true)
+	if phase=="active":render_active_review(book,parent,view)
 	var previous:Dictionary=view.get("previous",{})
 	if not previous.is_empty():
 		button(book,parent,"ProgramHistoryToggle","Скрыть прошлый цикл" if book.weekly_show_previous else "Прошлый цикл · результаты",toggle_history.bind(book))
@@ -456,11 +579,12 @@ static func render_active(book:Node,parent:Node,view:Dictionary)->void:
 		if book.weekly_show_next:
 			book.text_label(parent,"Предложение · тренировка %s · не назначено автоматически"%NAMES[which],20,GOLD)
 			for i in range(advice[which].rows.size()):row_panel(book,parent,advice[which].rows[i],i)
-	if phase!="complete":button(book,parent,"ProgramRestart","Начать цикл заново",ask_confirm.bind(book,"restart"))
-	button(book,parent,"ProgramCancel","Отменить программу",ask_confirm.bind(book,"cancel"))
+	var finish_actions:BoxContainer=split(book,parent,590.)
+	if phase!="complete":button(book,finish_actions,"ProgramRestart","Начать цикл заново",ask_confirm.bind(book,"restart"))
+	button(book,finish_actions,"ProgramCancel","Отменить программу",ask_confirm.bind(book,"cancel"))
 
 static func render(book:Node,parent:Node)->void:
-	book.summary.text="Личный план · последовательные тренировки A/B/C"
+	book.summary.text="Сессии A/B/C · без наград и бонусов · вес выбираете на снаряде"
 	if not available(book):book.text_label(parent,"Личная программа доступна в активной карьере.",19,MUTED);return
 	var view:Dictionary=book.practice_circuit.weekly_view()
 	var auto:Dictionary=AutoView.snapshot(book)
@@ -468,20 +592,19 @@ static func render(book:Node,parent:Node)->void:
 		AutoView.render(book,parent,view,auto)
 		return
 	book.weekly_auto_menu=false
-	if not auto.is_empty():button(book,parent,"ProgramAutoOpen","Автотренировка · отдельный режим",open_auto.bind(book))
-	book.text_label(parent,"Добровольный план: без денежных призов, уровней и бонусов. Упражнения и вес выбираете на снаряде как обычно.",17,MUTED)
+	var has_auto:bool=not auto.is_empty()
 	if not str(view.get("error","")).is_empty():
 		# Also above the scroller: feedback stays visible if an action fails
 		# while focus is on a button at the bottom of a long session.
 		book.summary.text=str(view.error)
 		var e:Label=book.text_label(parent,str(view.error),18,ERROR);e.name="ProgramError"
 	if str(view.phase)!="none":
-		render_active(book,parent,view)
+		render_active(book,parent,view,has_auto)
 		return
 	var quick_active:bool=book.practice_circuit.active()
 	if quick_active:
 		book.text_label(parent,"Сначала завершите или отмените действующий личный круг.",18,GOLD)
 		button(book,parent,"ProgramQuickLink","Открыть личный круг",book.select_page.bind(book.OVERVIEW))
-	if not book.weekly_draft.is_empty():render_draft(book,parent,quick_active)
-	else:render_picker(book,parent,quick_active)
+	if not book.weekly_draft.is_empty():render_draft(book,parent,quick_active,has_auto)
+	else:render_picker(book,parent,quick_active,has_auto)
 	render_recovery(book,parent)

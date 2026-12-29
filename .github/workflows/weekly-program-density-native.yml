@@ -1,0 +1,314 @@
+name: Personal program dense native A/B
+on:
+  push:
+    branches: ['qa/program-density-native-1229']
+permissions:
+  contents: read
+jobs:
+  original-suite:
+    name: ${{ matrix.side }} / ${{ matrix.suite }}
+    runs-on: windows-2025
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [baseline, candidate]
+        suite: [density, manual, auto]
+    env:
+      QA_SIDE: ${{ matrix.side }}
+      QA_SUITE: ${{ matrix.suite }}
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Actual matched legal six-row plans and original native UI regressions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          if($env:GITHUB_REF -ne 'refs/heads/qa/program-density-native-1229'){throw 'Not the isolated density QA branch'}
+          $parent='aa50bde72801f8aca01928268c40ad3bceb32503'
+          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne $parent){throw 'Exact source or parent mismatch'}
+          $expectedChanges=@('.github/workflows/weekly-program-density-native.yml','game/record_book.gd','game/tools/weekly_program_density_witness.gd','game/tools/weekly_program_density_witness.gd.uid','game/ui/weekly_program_view.gd','game/tools/weekly_auto_ui_witness.gd','game/tools/weekly_auto_ui_witness.gd.uid') | Sort-Object
+          $actualChanges=@(git diff --name-only HEAD^ HEAD) | Sort-Object
+          if((Compare-Object $actualChanges $expectedChanges)){throw 'Unexpected QA paths'}
+          $approved=@{
+            'game/record_book.gd'='efcd36743d97713943c96dbf0d9d16c6927a941e'
+            'game/ui/weekly_program_view.gd'='b59effd6beb7799e7f8edba39a3fd6726284cf47'
+            'game/tools/weekly_program_density_witness.gd'='caca885217457fbe613df3815bab3c1e557f0477'
+            'game/tools/weekly_program_density_witness.gd.uid'='478d6809db45d8ca893f7d22372faa8083522f94'
+            'game/tools/weekly_auto_ui_witness.gd'='fee81407cfbdfd3144c228c5290aa97d1e5cd029'
+            'game/tools/weekly_auto_ui_witness.gd.uid'='7818c8062850b7350c9c15aef52e517ad15bcb2a'
+          }
+          foreach($rel in $approved.Keys){if((git rev-parse ("HEAD:"+$rel)).Trim() -ne $approved[$rel]){throw "Not exact approved candidate blob $rel"}}
+          $qa="$env:RUNNER_TEMP/weekly-density-qa";$out="$qa/out"
+          $side=$env:QA_SIDE;$suite=$env:QA_SUITE
+          if($side -notin @('baseline','candidate') -or $suite -notin @('density','manual','auto')){throw 'Invalid matrix cell'}
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $after=(Resolve-Path .).Path
+          $before="$qa/baseline"
+          git worktree add --detach $before $parent
+          if($LASTEXITCODE -ne 0 -or (git -C $before rev-parse HEAD) -ne $parent){throw 'Exact isolated baseline checkout failed'}
+          # Add only the reviewed test witness to baseline; no production edits.
+          foreach($path in @('game/tools/weekly_program_density_witness.gd','game/tools/weekly_program_density_witness.gd.uid','game/tools/weekly_auto_ui_witness.gd','game/tools/weekly_auto_ui_witness.gd.uid')){
+            Copy-Item (Join-Path $after $path) (Join-Path $before $path)
+            if((Get-FileHash (Join-Path $after $path) -Algorithm SHA256).Hash -ne (Get-FileHash (Join-Path $before $path) -Algorithm SHA256).Hash){throw 'A/B witness mismatch'}
+          }
+          $source=@('.github/workflows/weekly-program-density-native.yml','game/record_book.gd','game/ui/weekly_program_view.gd','game/tools/weekly_program_density_witness.gd','game/tools/weekly_program_density_witness.gd.uid','game/tools/weekly_program_ui_witness.gd','game/tools/weekly_program_ui_witness.gd.uid','game/journal/record_layout.gd','game/core/personal_training_program.gd','game/core/practice_circuit.gd','game/core/session_save.gd','game/core/training_progress.gd','game/core/hud_status.gd','game/game.gd','game/pc_desktop.gd','game/AGENTS.md','game/tools/weekly_auto_ui_witness.gd','game/tools/weekly_auto_ui_witness.gd.uid','game/ui/weekly_auto_program_view.gd','game/ui/weekly_auto_program_view.gd.uid','game/core/program_auto_runner.gd','game/core/auto_pacing.gd','game/core/program_route.gd')
+          $afterHashes=@{};$beforeHashes=@{}
+          foreach($rel in $source){
+            $file=Join-Path $after $rel
+            $want=(git -C $after rev-parse "HEAD:$rel").Trim()
+            if((git -C $after hash-object --no-filters $file).Trim() -ne $want){throw "Raw source differs from exact candidate $rel"}
+            $afterHashes[$rel]=(Get-FileHash $file -Algorithm SHA256).Hash
+            if($rel -ne '.github/workflows/weekly-program-density-native.yml'){
+              $old=Join-Path $before $rel
+              if($rel -notin @('game/tools/weekly_program_density_witness.gd','game/tools/weekly_program_density_witness.gd.uid','game/tools/weekly_auto_ui_witness.gd','game/tools/weekly_auto_ui_witness.gd.uid')){
+                if((git -C $before hash-object --no-filters $old).Trim() -ne (git -C $before rev-parse "HEAD:$rel").Trim()){throw "Raw source differs from exact baseline $rel"}
+              }
+              $beforeHashes[$rel]=(Get-FileHash $old -Algorithm SHA256).Hash
+            }
+          }
+          $afterHashes | ConvertTo-Json | Set-Content -Encoding utf8 "$out/candidate-source.json"
+          $beforeHashes | ConvertTo-Json | Set-Content -Encoding utf8 "$out/baseline-source.json"
+          git -C $after rev-parse HEAD | Set-Content -Encoding ascii "$out/candidate-head.txt"
+          git -C $before rev-parse HEAD | Set-Content -Encoding ascii "$out/baseline-head.txt"
+          $archive="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $archive
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $archive $bin
+          $exe=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          $version=(& $exe --version | Out-String).Trim()
+          if($LASTEXITCODE -ne 0 -or !$version.StartsWith('4.7.2.stable.official')){throw "Unexpected exact Godot version $version"}
+          Set-Content -Encoding ascii "$out/engine.txt" $version
+          function Isolate([string]$profile){
+            $env:APPDATA="$qa/$profile";$env:LOCALAPPDATA="$qa/$profile-local";$env:TEMP="$qa/$profile-temp";$env:TMP=$env:TEMP
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP|Out-Null
+          }
+          function RunGodot([string]$name,[string]$profile,[int]$seconds,[string[]]$params,[string]$marker){
+            Isolate $profile
+            $info=[Diagnostics.ProcessStartInfo]::new()
+            $info.FileName=$exe;$info.UseShellExecute=$false;$info.CreateNoWindow=$true
+            $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
+            # Every process is silent. Native Windows lives only on this hosted
+            # QA machine, not on the owner's interactive desktop.
+            foreach($arg in (@('--audio-driver','Dummy')+$params)){[void]$info.ArgumentList.Add($arg)}
+            $child=[Diagnostics.Process]::Start($info)
+            $stdout=$child.StandardOutput.ReadToEndAsync();$stderr=$child.StandardError.ReadToEndAsync()
+            $timedOut=!$child.WaitForExit($seconds*1000)
+            if($timedOut){$child.Kill($true);$child.WaitForExit()}
+            $rc=$child.ExitCode
+            $log="$out/$name.log"
+            [IO.File]::WriteAllText($log,$stdout.GetAwaiter().GetResult()+[Environment]::NewLine+$stderr.GetAwaiter().GetResult(),[Text.UTF8Encoding]::new($false))
+            Get-Content $log -Tail 30 | Write-Host
+            if($timedOut -or $rc -ne 0 -or (Select-String $log -Quiet -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:|^FAIL ')){throw "$name actual test failed, rc=$rc timedOut=$timedOut"}
+            if($marker -ne '' -and !(Select-String $log -Quiet -Pattern $marker)){throw "$name actual result missing"}
+            Write-Host "VERIFIED $name actual rc0 and Dummy launch"
+          }
+          function Native([string]$name,[string]$profile,[string]$game,[string]$script,[string]$marker){
+            $budget=if($suite -eq 'manual'){2700}else{2100}
+            RunGodot $name $profile $budget @('--path',$game,'--resolution','800x600','--rendering-method','forward_plus','--rendering-driver','d3d12','--disable-render-loop','--fixed-fps','60','--script',$script) $marker
+            if(!(Select-String "$out/$name.log" -Quiet -Pattern 'D3D12.*Forward\+|Forward\+.*D3D12')){throw "$name native renderer missing"}
+          }
+          function VerifyOriginals([string]$dir,[string]$log,[string[]]$expected){
+            $seen=@{};$meta=@{}
+            if(@(Get-ChildItem $dir -File -Filter '*.png').Count -ne $expected.Count){throw "Incomplete original raster set $dir"}
+            foreach($item in $expected){
+              $tag,$cw,$ch,$rw,$rh=$item.Split(':');$cw=[int]$cw;$ch=[int]$ch;$rw=[int]$rw;$rh=[int]$rh
+              $file=Join-Path $dir "weekly-$tag-client${cw}x${ch}-root${rw}x${rh}.png"
+              if(!(Test-Path $file)){throw "Missing original root raster $tag"}
+              $bytes=[IO.File]::ReadAllBytes($file)
+              if($bytes.Length -lt 24 -or [BitConverter]::ToString($bytes,0,8) -ne '89-50-4E-47-0D-0A-1A-0A' -or [Text.Encoding]::ASCII.GetString($bytes,12,4) -ne 'IHDR'){throw "Invalid original PNG $tag"}
+              $w=([int]$bytes[16]*16777216)+([int]$bytes[17]*65536)+([int]$bytes[18]*256)+[int]$bytes[19]
+              $h=([int]$bytes[20]*16777216)+([int]$bytes[21]*65536)+([int]$bytes[22]*256)+[int]$bytes[23]
+              $sha=(Get-FileHash $file -Algorithm SHA256).Hash
+              if($w -ne $rw -or $h -ne $rh -or $seen.ContainsKey($sha)){throw "Incorrect or repeated raster $tag"}
+              $seen[$sha]=$true
+              $lx=$cw-$rw;$ly=$ch-$rh
+              $pattern="^WEEKLY_UI_NATIVE $tag client=\($cw,\s*$ch\) content=\($rw,\s*$rh\) letterbox=\($lx,\s*$ly\) SHA256=$sha adapter=(.+)$"
+              $r=@(Select-String $log -Pattern $pattern)
+              if($r.Count -ne 1){throw "Actual native root/client/SHA/adapter ledger missing $tag"}
+              $meta[$tag]=@{sha=$sha;adapter=$r[0].Matches[0].Groups[1].Value.Trim();client="$cw,$ch";root="$rw,$rh"}
+              Write-Host "ORIGINAL $tag client=${cw}x${ch} root=${rw}x${rh} SHA256=$sha"
+            }
+            return $meta
+          }
+          function VerifyAuto([string]$dir,[string]$log){
+            $seen=@{};$meta=@{}
+            if(@(Get-ChildItem $dir -File -Filter '*.png').Count -ne 3){throw 'Missing Auto original frame set'}
+            foreach($tag in @('preview','queued','progress')){
+              $file=Join-Path $dir "auto-$tag-client1920x1080-root1920x1080.png"
+              if(!(Test-Path $file)){throw "Missing Auto original $tag"}
+              $bytes=[IO.File]::ReadAllBytes($file)
+              if($bytes.Length -lt 24 -or [BitConverter]::ToString($bytes,0,8) -ne '89-50-4E-47-0D-0A-1A-0A' -or [Text.Encoding]::ASCII.GetString($bytes,12,4) -ne 'IHDR'){throw "Invalid Auto original $tag"}
+              $w=([int]$bytes[16]*16777216)+([int]$bytes[17]*65536)+([int]$bytes[18]*256)+[int]$bytes[19]
+              $h=([int]$bytes[20]*16777216)+([int]$bytes[21]*65536)+([int]$bytes[22]*256)+[int]$bytes[23]
+              $sha=(Get-FileHash $file -Algorithm SHA256).Hash
+              if($w -ne 1920 -or $h -ne 1080 -or $seen.ContainsKey($sha)){throw "Incorrect or repeated Auto original $tag"}
+              $seen[$sha]=$true
+              $pattern="^WEEKLY_AUTO_NATIVE $tag client=\(1920,\s*1080\) content=\(1920,\s*1080\) hud_index=1 preference=1\.0 SHA256=$sha adapter=(.+)$"
+              $r=@(Select-String $log -Pattern $pattern)
+              if($r.Count -ne 1){throw "Auto actual primary 100 percent root/client/SHA missing $tag"}
+              $meta[$tag]=@{sha=$sha;adapter=$r[0].Matches[0].Groups[1].Value.Trim()}
+            }
+            foreach($sz in @('1920,1080','1280,720','800,600')){
+              $w,$h=$sz.Split(',')
+              foreach($idx in @(0,1,2)){
+                $pref=@('1\.15','1\.0','1\.3')[$idx]
+                $pattern="WEEKLY_AUTO_GEOMETRY client=\($w,\s*$h\).*hud_index=$idx\s+preference=$pref\s+.*visible_labels=[0-9]+.*visible_actions=[0-9]+"
+                if(!(Select-String $log -Quiet -Pattern $pattern)){throw "Auto actual geometry $sz index$idx missing"}
+              }
+            }
+            return $meta
+          }
+          $densityExpected=@('density-preview-primary:1920:1080:1920:1080','draft-primary:1920:1080:1920:1080','density-editor-primary:1920:1080:1920:1080','draft-compact:800:600:800:450','density-editor-compact:800:600:800:450','draft-medium:1280:720:1280:720','active-primary:1920:1080:1920:1080','active-compact:800:600:800:450')
+          $manualExpected=@('preview-primary:1920:1080:1920:1080','preview-800:800:600:800:450','preview-1280:1280:720:1280:720','preview-1920:1920:1080:1920:1080','editor:800:600:800:450','active-first:800:600:800:450','active-progress:800:600:800:450','between:800:600:800:450','complete:800:600:800:450')
+          $results=@{}
+          $results[$side]=@{}
+          if($true){
+            $repo=if($side -eq 'baseline'){$before}else{$after}
+            $game=Join-Path $repo 'game'
+            RunGodot "$side-import" "dvor-weekly-ui-qa-$side-import" 240 @('--headless','--editor','--path',$game,'--import','--quit') ''
+            foreach($script in @('res://record_book.gd','res://ui/weekly_program_view.gd','res://tools/weekly_program_density_witness.gd','res://tools/weekly_auto_ui_witness.gd')){
+              $stem=[IO.Path]::GetFileNameWithoutExtension($script)
+              RunGodot "$side-parse-$stem" "dvor-weekly-ui-qa-$side-parse-$stem" 60 @('--headless','--path',$game,'--check-only','--script',$script) ''
+            }
+            if($suite -eq 'density'){
+            $env:WEEKLY_UI_NATIVE='1';$env:WEEKLY_DENSITY_VARIANT=$side;$env:WEEKLY_UI_OUT="$out/$side-density"
+            New-Item -ItemType Directory -Force $env:WEEKLY_UI_OUT|Out-Null
+            Native "$side-density" "dvor-weekly-ui-qa-$side-density" $game 'res://tools/weekly_program_density_witness.gd' "WEEKLY_DENSITY_RESULT $side\s+[1-9][0-9]*\s+checks\s+0\s+failures"
+            $log="$out/$side-density.log"
+            if(!(Select-String $log -Quiet -Pattern '^WEEKLY_DENSITY_AUDIO Dummy\s*$')){throw "$side actual Dummy audio proof missing"}
+            $images=VerifyOriginals $env:WEEKLY_UI_OUT $log $densityExpected
+            $match=@{}
+            foreach($entry in $densityExpected){
+              $tag=$entry.Split(':')[0];$pref=if($tag.Contains('compact')){'1.3'}elseif($tag.Contains('medium')){'1.15'}else{'1.0'}
+              $pattern="^WEEKLY_DENSITY_MATCH $tag pref=$([regex]::Escape($pref)) SHA256=([a-fA-F0-9]{64}) camera=.+"
+              $m=@(Select-String $log -Pattern $pattern)
+              if($m.Count -ne 1){throw "Actual matched fixture missing $side/$tag"}
+              $match[$tag]=$m[0].Matches[0].Groups[1].Value
+            }
+            $plan=@(Select-String $log -Pattern '^WEEKLY_DENSITY_PLAN SHA256=([a-fA-F0-9]{64}) rows=.+')
+            $shell=@(Select-String $log -Pattern "^WEEKLY_DENSITY_UNCHANGED_SHELL $side (.+)$")
+            $summary=@(Select-String $log -Pattern "^WEEKLY_DENSITY_SUMMARY $side primary_draft=(\d+) compact_draft=(\d+) medium_draft=(\d+) primary_active=(\d+) compact_active=(\d+)\s*$")
+            if($plan.Count -ne 1 -or $shell.Count -ne 1 -or $summary.Count -ne 1){throw "$side actual plan/old shell/row counts missing"}
+            $rowCounts=@();for($i=1;$i -le 5;$i++){$rowCounts += [int]$summary[0].Matches[0].Groups[$i].Value}
+            $results[$side]=@{images=$images;match=$match;plan=$plan[0].Matches[0].Groups[1].Value;oldShell=$shell[0].Matches[0].Groups[1].Value;rows=$rowCounts}
+            }
+            if($suite -eq 'manual'){
+            # Run the prior, byte-identical actual native input/authority
+            # witness on both sides, with all nine original frame gates.
+            $env:WEEKLY_UI_NATIVE='1'
+            $env:WEEKLY_UI_OUT="$out/$side-manual"
+            New-Item -ItemType Directory -Force $env:WEEKLY_UI_OUT|Out-Null
+            Native "$side-manual" "dvor-weekly-ui-qa-$side-manual" $game 'res://tools/weekly_program_ui_witness.gd' 'WEEKLY_PROGRAM_UI_RESULT\s+[1-9][0-9]*\s+checks\s+0\s+failures'
+            $manualResult=@(Select-String "$out/$side-manual.log" -Pattern '^WEEKLY_PROGRAM_UI_RESULT\s+([1-9][0-9]*)\s+checks\s+0\s+failures\s*$')
+            if($manualResult.Count -ne 1){throw 'Prior unchanged witness result missing'}
+            $actualCount=[int]$manualResult[0].Matches[0].Groups[1].Value
+            if($side -eq 'baseline' -and $actualCount -lt 1273){throw 'Prior baseline witnessed gates missing'}
+            # Candidate may have fewer duplicate Labels; exact witness source and
+            # all behavioral assertions unchanged, plus strict new density gates.
+            Write-Host "UNCHANGED MANUAL WITNESS $side checks=$actualCount"
+            $manualImages=VerifyOriginals $env:WEEKLY_UI_OUT "$out/$side-manual.log" $manualExpected
+            $results[$side]['manual']=$actualCount
+            $results[$side]['manualImages']=$manualImages
+            foreach($sz in @('1920,1080','1280,720','800,600')){
+              $w,$h=$sz.Split(',')
+              foreach($pref in @('1\.15','1\.0','1\.3')){
+                if(!(Select-String "$out/$side-manual.log" -Quiet -Pattern "WEEKLY_UI_GEOMETRY client=\($w,\s*$h\) pref=$pref\s+" )){throw "$side actual manual geometry $sz $pref missing"}
+              }
+            }
+            Remove-Item Env:WEEKLY_UI_OUT,Env:WEEKLY_UI_NATIVE
+            }
+            if($suite -eq 'auto'){
+            # Reuse the exact approved Auto current-main witness in both
+            # sides, actual optional Start/Stop/handback and real settled credit.
+            $env:WEEKLY_AUTO_UI_NATIVE='1';$env:WEEKLY_AUTO_UI_OUT="$out/$side-auto"
+            New-Item -ItemType Directory -Force $env:WEEKLY_AUTO_UI_OUT|Out-Null
+            Native "$side-auto" "dvor-weekly-auto-ui-qa-$side" $game 'res://tools/weekly_auto_ui_witness.gd' 'WEEKLY_AUTO_UI_RESULT\s+[1-9][0-9]*\s+checks,\s+0\s+failures'
+            $results[$side]['autoImages']=VerifyAuto $env:WEEKLY_AUTO_UI_OUT "$out/$side-auto.log"
+            $autoResult=@(Select-String "$out/$side-auto.log" -Pattern '^WEEKLY_AUTO_UI_RESULT\s+([1-9][0-9]*)\s+checks,\s+0\s+failures\s*$')
+            if($autoResult.Count -ne 1){throw "$side actual Auto result missing"}
+            $results[$side]['auto']=[int]$autoResult[0].Matches[0].Groups[1].Value
+            Remove-Item Env:WEEKLY_AUTO_UI_NATIVE,Env:WEEKLY_AUTO_UI_OUT
+            }
+          }
+          foreach($rel in $afterHashes.Keys){if((Get-FileHash (Join-Path $after $rel) -Algorithm SHA256).Hash -ne $afterHashes[$rel]){throw "Candidate source changed $rel"}}
+          foreach($rel in $beforeHashes.Keys){if((Get-FileHash (Join-Path $before $rel) -Algorithm SHA256).Hash -ne $beforeHashes[$rel]){throw "Baseline source changed $rel"}}
+          $results[$side] | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 "$out/part.json"
+          Write-Host "VERIFIED exact native $side/$suite independent part"
+      - name: Preserve original matched game framebuffers and proof logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-program-density-native-${{ matrix.side }}-${{ matrix.suite }}
+          path: ${{ runner.temp }}/weekly-density-qa/out/
+          retention-days: 7
+  compare-originals:
+    needs: original-suite
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: weekly-program-density-native-*
+          path: ${{ runner.temp }}/weekly-density-final
+          merge-multiple: false
+      - name: Verify all six original-suite parts and matched density A/B
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $out="$env:RUNNER_TEMP/weekly-density-final"
+          $candidateSource=$null;$baselineSource=$null;$engine=$null
+          $results=@{baseline=@{};candidate=@{}}
+          foreach($side in @('baseline','candidate')){
+            foreach($suite in @('density','manual','auto')){
+              $dir="$out/weekly-program-density-native-$side-$suite"
+              foreach($name in @('candidate-head.txt','baseline-head.txt','engine.txt','candidate-source.json','baseline-source.json','part.json')){
+                if(!(Test-Path "$dir/$name")){throw "Missing exact $side/$suite/$name"}
+              }
+              if((Get-Content "$dir/candidate-head.txt" -Raw).Trim() -ne $env:GITHUB_SHA -or (Get-Content "$dir/baseline-head.txt" -Raw).Trim() -ne 'aa50bde72801f8aca01928268c40ad3bceb32503'){throw "Mixed or stale source $side/$suite"}
+              $curCandidate=Get-Content "$dir/candidate-source.json" -Raw|ConvertFrom-Json -AsHashtable
+              $curBaseline=Get-Content "$dir/baseline-source.json" -Raw|ConvertFrom-Json -AsHashtable
+              $curEngine=(Get-Content "$dir/engine.txt" -Raw).Trim()
+              if($null -eq $candidateSource){$candidateSource=$curCandidate;$baselineSource=$curBaseline;$engine=$curEngine}
+              foreach($pair in @(@{old=$candidateSource;new=$curCandidate},@{old=$baselineSource;new=$curBaseline})){
+                if($pair.old.Count -ne $pair.new.Count){throw 'Different exact source file count'}
+                foreach($rel in $pair.old.Keys){if($pair.old[$rel] -ne $pair.new[$rel]){throw "Source SHA mismatch across jobs $rel"}}
+              }
+              if($engine -ne $curEngine -or !$engine.StartsWith('4.7.2.stable.official')){throw 'Mixed exact engine versions'}
+              $part=Get-Content "$dir/part.json" -Raw|ConvertFrom-Json -AsHashtable
+              $expected=switch($suite){'density'{@('images','match','plan','oldShell','rows')};'manual'{@('manual','manualImages')};'auto'{@('auto','autoImages')}}
+              if(@($part.Keys).Count -ne @($expected).Count){throw "Unexpected exact part fields $side/$suite"}
+              foreach($k in $expected){if(!$part.Contains($k) -or $results[$side].Contains($k)){throw "Missing or duplicate part $side/$suite/$k"};$results[$side][$k]=$part[$k]}
+              $originals=switch($suite){'density'{$part.images};'manual'{$part.manualImages};'auto'{$part.autoImages}}
+              foreach($tag in $originals.Keys){
+                $image=$originals[$tag]
+                if($suite -eq 'auto'){$file="$dir/$side-auto/auto-$tag-client1920x1080-root1920x1080.png"}
+                else{
+                  $cw,$ch=$image.client.Split(',');$rw,$rh=$image.root.Split(',')
+                  $file="$dir/$side-$suite/weekly-$tag-client${cw}x${ch}-root${rw}x${rh}.png"
+                }
+                if(!(Test-Path $file) -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $image.sha){throw "Original artifact altered or missing $side/$suite/$tag"}
+              }
+            }
+          }
+          $b=$results.baseline;$a=$results.candidate
+          if($a.plan -ne $b.plan -or $a.oldShell -ne $b.oldShell){throw 'A/B legal plan or existing page shell changed'}
+          foreach($tag in $a.autoImages.Keys){if($a.autoImages[$tag].adapter -ne $b.autoImages[$tag].adapter){throw 'A/B Auto renderer adapter mismatch'}}
+          foreach($tag in $a.match.Keys){
+            if($a.match[$tag] -ne $b.match[$tag] -or $a.images[$tag].adapter -ne $b.images[$tag].adapter -or $a.images[$tag].client -ne $b.images[$tag].client -or $a.images[$tag].root -ne $b.images[$tag].root){throw "Unmatched real camera/light/plan/client/adapter $tag"}
+            if($a.images[$tag].sha -eq $b.images[$tag].sha){throw "Unexpected identical A/B raster $tag"}
+          }
+          if($a.rows[0] -ne 6 -or $a.rows[1] -lt 2 -or $a.rows[2] -lt 3 -or $a.rows[3] -ne 6 -or $a.rows[4] -lt 2 -or $a.rows[4] -lt $b.rows[4] -or $a.rows[0] -le $b.rows[0] -or $a.rows[1] -le $b.rows[1] -or $a.rows[2] -lt $b.rows[2] -or $a.rows[3] -le $b.rows[3]){throw 'Actual useful row count did not improve safely'}
+          $results | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 "$out/density-comparison.json"
+          Write-Host "ACTUAL DENSITY A/B baseline=$($b.rows -join ',') candidate=$($a.rows -join ',') same six legal rows and exact matched camera/light; all original root PNGs verified across all six native suite jobs."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: weekly-program-density-native-final-comparison
+          path: ${{ runner.temp }}/weekly-density-final/density-comparison.json
+          retention-days: 7

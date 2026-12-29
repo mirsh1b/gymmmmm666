@@ -29,6 +29,23 @@ func _process(delta:float)->void:
 	weekly_auto_poll=0.
 	WeeklyProgramView.refresh_auto(self)
 
+# The personal program uses the available Full HD area for actual rows,
+# not smaller fonts. All existing journal pages retain their exact shell.
+func resize_shell() -> void:
+	super.resize_shell()
+	if page!=PROGRAM or not is_inside_tree() or not is_instance_valid(shell):return
+	var axes:Vector2=get_viewport().get_stretch_transform().get_scale()
+	var px:=maxf(.25,minf(axes.x,axes.y))
+	var gap:=clampf(minf(size.x,size.y)*px*.02,6.0,24.0)/px
+	var w:=minf(1680.*readable_scale,maxf(1.,size.x-2.*gap))
+	var h:=minf(1000.*readable_scale,maxf(1.,size.y-2.*gap))
+	physical_width=w*px
+	shell.offset_left=-w*.5
+	shell.offset_right=w*.5
+	shell.offset_top=-h*.5
+	shell.offset_bottom=h*.5
+	WeeklyProgramView.fit_layout(self)
+
 # Keep data queries callable from the historical script resource.
 static func record_rows(records: Dictionary) -> Array:
 	return Data.record_rows(records)
@@ -129,6 +146,8 @@ func select_page(value: int) -> void:
 		category.add_item(title)
 	category.select(achievement_group if page==ACHIEVEMENTS else record_group)
 	goal_status.select(status_filter)
+	# Recompute only when entering/leaving the page-scoped shell.
+	if prior_page==PROGRAM or page==PROGRAM:resize_shell()
 	rebuild_loads()
 
 func change_category(value: int) -> void:
@@ -188,6 +207,7 @@ func render_rows(reset_scroll: bool=true) -> void:
 		HISTORY: render_history()
 		RANKING: render_board()
 		PROGRAM: WeeklyProgramView.render(self,list)
+	if page==PROGRAM:WeeklyProgramView.fit_layout(self)
 	fit_metrics(list)
 	if reset_scroll:
 		scroll.scroll_vertical=0
