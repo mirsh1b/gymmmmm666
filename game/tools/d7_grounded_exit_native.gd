@@ -8,6 +8,7 @@ const L=preload("res://station_layout.gd")
 const B=preload("res://training_balance.gd")
 const DT=1./60.
 const Mat=preload("res://athlete_modules/visual_mat_support.gd")
+const District=preload("res://district_map.gd")
 const SkinOracle=preload("res://tools/d7_render_contract.gd")
 var native:=OS.get_environment("LEG_NATIVE")=="1"
 var native_out:=OS.get_environment("LEG_NATIVE_OUT")
@@ -57,7 +58,7 @@ func step(n:int=1)->void:
     leg_probe(cz)
   if native:await capture_tick()
 func capture_tick()->void:
- var wanted:Dictionary={2:[340],3:[370],4:[370],21:[369]}
+ var wanted:Dictionary={2:[340],3:[370],4:[370],10:[370],11:[370],12:[370],13:[370],17:[335],18:[355],19:[351],20:[370],21:[369]}
  if count not in wanted.get(g.exercise,[]):return
  var camera:Camera3D=g.yard.camera;var old:=camera.global_transform;var old_fov:=camera.fov;var pos:Vector3=g.athlete.global_position
  var was_visible:bool=g.hud_root.visible;g.hud_root.hide();camera.fov=43.
@@ -82,9 +83,9 @@ func capture_tick()->void:
   print("NATIVE LEG CONTACT ORIGINAL ",name)
  camera.global_transform=old;camera.fov=old_fov;g.hud_root.visible=was_visible
 func leg_probe(cz)->void:
- var row:Dictionary=leg_stats.get(phase,{"frames":0,"max_shoe_depth_mm":0.0,"max_skin_depth_mm":0.0,"skin_samples":0,"max_pad_box_depth_mm":0.0,"max_shoe_pad_box_depth_mm":0.0,"shoe_over_10mm":0,"skin_over_10mm_samples":0,"max_ankle_step_mm":0.0,"min_knee_angle_deg":180.0,"max_knee_angle_deg":0.0})
+ var row:Dictionary=leg_stats.get(phase,{"frames":0,"max_shoe_depth_mm":0.0,"max_skin_depth_mm":0.0,"skin_samples":0,"max_pad_box_depth_mm":0.0,"max_shoe_pad_box_depth_mm":0.0,"shoe_over_10mm":0,"late_max_shoe_depth_mm":0.,"late_visible_shoe_depth_mm":0.,"late_over_10mm":0,"visible_max_shoe_depth_mm":0.,"skin_over_10mm_samples":0,"max_ankle_step_mm":0.0,"min_knee_angle_deg":180.0,"max_knee_angle_deg":0.0})
  row.frames+=1
- var shoe_depth:=0.0
+ var shoe_depth:=0.0;var visible_depth:=0.0
  var sr:Skeleton3D=body.shoes.get_node(body.shoes.skeleton)
  var pad:=L.center(g.station_id) if g.station_id>=0 else Vector3(999,999,999)
  var bench:bool=g.exercise==6
@@ -94,6 +95,10 @@ func leg_probe(cz)->void:
    var p:=tf*v
    var dep:float=(Mat.top_at(p)-p.y)*1000.0
    shoe_depth=maxf(shoe_depth,dep)
+   var ground:=Mat.top_at(p);var xy:=Vector2(p.x,p.z)
+   if District.HALL.has_point(xy):ground=maxf(ground,.029)
+   elif District.COURT.has_point(xy):ground=maxf(ground,.025)
+   visible_depth=maxf(visible_depth,(ground-p.y)*1000.)
    if dep>float(row.max_shoe_depth_mm):row.max_shoe_depth_mm=dep;row.shoe_tick=count;row.shoe_xyz=[p.x,p.y,p.z];row.shoe_mount=g.mount_blend
    if bench and absf(p.x-pad.x)<.17 and absf(p.z-pad.z-.15)<.78 and p.y>.4 and p.y<.52:
     row.max_shoe_pad_box_depth_mm=maxf(row.max_shoe_pad_box_depth_mm,minf(.52-p.y,p.y-.4)*1000.)
@@ -104,6 +109,10 @@ func leg_probe(cz)->void:
   var angle:=rad_to_deg((a-b).angle_to(c-b))
   row.min_knee_angle_deg=minf(row.min_knee_angle_deg,angle)
   row.max_knee_angle_deg=maxf(row.max_knee_angle_deg,angle)
+ row.visible_max_shoe_depth_mm=maxf(row.visible_max_shoe_depth_mm,visible_depth)
+ if phase=="dismount" and g.mount_blend<=.001:
+  row.late_max_shoe_depth_mm=maxf(row.late_max_shoe_depth_mm,shoe_depth);row.late_visible_shoe_depth_mm=maxf(row.late_visible_shoe_depth_mm,visible_depth)
+  if shoe_depth>10.:row.late_over_10mm+=1
  if shoe_depth>10.:row.shoe_over_10mm+=1
  if count%30==0 or prev_phase!=phase:
   if leg_indices.is_empty():

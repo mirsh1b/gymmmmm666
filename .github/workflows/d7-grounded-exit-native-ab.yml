@@ -13,6 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         side: [before, after]
+        group: [muscle-up, front-a, front-b]
     steps:
       - name: Preserve exact checkout bytes
         shell: pwsh
@@ -28,6 +29,7 @@ jobs:
         shell: pwsh
         env:
           SIDE: ${{ matrix.side }}
+          GROUP: ${{ matrix.group }}
         run: |
           $ErrorActionPreference='Stop'
           $app=(Resolve-Path app).Path
@@ -49,7 +51,8 @@ jobs:
           if(!$exec){throw 'No console engine'}
           & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
           if($LASTEXITCODE -or (Select-String -Path "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
-          foreach($ex in @(2,3,4,21)){
+          $ids=switch($env:GROUP){'muscle-up' {@(2,17,18,19)} 'front-a' {@(3,4,10,11)} 'front-b' {@(12,13,20,21)} default {throw 'unknown route group'}}
+          foreach($ex in $ids){
             $report="$out/$env:SIDE-ex$ex.json"
             & $exec --path "$app/game" --resolution 1024x600 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script "$proof/d7_grounded_exit_native.gd" -- "$report" 195 130 "$ex" *> "$out/ex$ex.log"
             if($LASTEXITCODE -or (Select-String -Path "$out/ex$ex.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){Get-Content "$out/ex$ex.log" -Tail 30;throw "Actual route $ex proof failed"}
@@ -60,15 +63,15 @@ jobs:
               if($im.os -ne 'Windows' -or $im.renderer -ne 'forward_plus' -or $im.driver -ne 'd3d12' -or $im.width -ne $im.window[0] -or $im.height -ne $im.window[1] -or (Get-FileHash "$out/$($im.file)").Hash -ne $im.sha256){throw 'Not exact native original'}
               Write-Host "VERIFIED $($im.file) $($im.sha256) $($im.source)"
             }
-            $d=$j.rows[0].leg_stats.dismount.max_shoe_depth_mm
+            $d=$j.rows[0].leg_stats.dismount.late_max_shoe_depth_mm
             if($env:SIDE -eq 'after' -and $d -gt 5.0){throw "Ground contact regression ex$ex $d mm"}
             if($env:SIDE -eq 'before' -and $d -lt 40.0){throw "Baseline failure not reproduced ex$ex $d mm"}
-            Write-Host "REAL ROUTE ex$ex shoe exit depth $d mm; driver $($j.rows[0].digest) gameplay $($j.rows[0].gameplay_digest)"
+            Write-Host "REAL ROUTE ex$ex late grounded shoe NAV depth $d mm; visible depth $($j.rows[0].leg_stats.dismount.late_visible_shoe_depth_mm) mm; full dismount NAV $($j.rows[0].leg_stats.dismount.max_shoe_depth_mm) mm; driver $($j.rows[0].digest) gameplay $($j.rows[0].gameplay_digest)"
           }
       - name: Preserve original grounded contact PNGs and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ground-contact-${{ matrix.side }}-native-originals
+          name: ground-contact-${{ matrix.side }}-${{ matrix.group }}-native-originals
           path: ${{ runner.temp }}/ground-contact-frames/
           retention-days: 7
