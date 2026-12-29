@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: after
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -33,6 +33,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $base='ccdfa064c114a4c66090d3b3620686f23537b42e'
+          $revision='d0e27db4a62c4d5f2bf3d398ce83d3fd62707b5b'
           $before=(Resolve-Path before).Path
           $after=(Resolve-Path after).Path
           $out="$env:RUNNER_TEMP/hall-ceiling-ab"
@@ -42,12 +43,17 @@ jobs:
           $old=(git -C $before rev-parse HEAD)
           $new=(git -C $after rev-parse HEAD)
           $parent=(git -C $after rev-parse 'HEAD^')
-          if($old -ne $base -or $parent -ne $base -or $new -ne $env:GITHUB_SHA){throw 'Exact source roots mismatch'}
+          $originalParent=(git -C $after rev-parse "$revision^")
+          if($old -ne $base -or $parent -ne $revision -or $originalParent -ne $base -or $new -ne $env:GITHUB_SHA){throw 'Exact source roots mismatch'}
           $allowed=@('.github/workflows/hall-ceiling-stage-a-qa.yml','game/district_map.gd','game/environment/hall_ceiling_art.gd','game/environment/hall_ceiling_mesh.gd','game/tools/hall_ceiling_art_test.gd')
-          $changed=@(git -C $after diff --name-only 'HEAD^' HEAD)
-          if(@(Compare-Object ($allowed|Sort-Object) ($changed|Sort-Object)).Count -ne 0){throw "Unexpected changed paths: $changed"}
-          @("before=$old","after=$new","expected_parent=$parent","workflow_ref=$env:GITHUB_REF") | Set-Content "$out/source-roots.txt" -Encoding ascii
-          git -C $after diff --name-status 'HEAD^' HEAD | Set-Content "$out/changed-paths.txt" -Encoding ascii
+          $changed=@(git -C $after diff --name-only $base HEAD)
+          if(@(Compare-Object ($allowed|Sort-Object) ($changed|Sort-Object)).Count -ne 0){throw "Unexpected cumulative changed paths: $changed"}
+          $allowedRevision=@('.github/workflows/hall-ceiling-stage-a-qa.yml','game/environment/hall_ceiling_mesh.gd')
+          $revisionChanged=@(git -C $after diff --name-only $revision HEAD)
+          if(@(Compare-Object ($allowedRevision|Sort-Object) ($revisionChanged|Sort-Object)).Count -ne 0){throw "Unexpected revision changed paths: $revisionChanged"}
+          @("before=$old","after=$new","expected_parent=$parent","baseline_parent=$originalParent","workflow_ref=$env:GITHUB_REF") | Set-Content "$out/source-roots.txt" -Encoding ascii
+          git -C $after diff --name-status $base HEAD | Set-Content "$out/changed-paths.txt" -Encoding ascii
+          git -C $after diff --name-status $revision HEAD | Set-Content "$out/revision-changed-paths.txt" -Encoding ascii
           $allowed | ForEach-Object {Get-FileHash "$after/$_" -Algorithm SHA256} | Format-List | Out-File "$out/source-hashes.txt" -Encoding utf8
           $proof="$after/game/tools/hall_ceiling_art_test.gd"
           $zip="$qa/godot.zip";$bin="$qa/godot"

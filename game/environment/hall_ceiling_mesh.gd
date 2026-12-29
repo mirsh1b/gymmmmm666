@@ -26,8 +26,9 @@ static func _tri(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,na:Vector3,nb:Vect
 		return
 	var points:Array[Vector3]=[a,b,c]
 	var normals:Array[Vector3]=[na,nb,nc]
-	var order:Array[int]=[0,1,2] if clockwise.dot(na+nb+nc)>0. else [0,2,1]
-	for i in order:
+	var forward:bool=clockwise.dot(na+nb+nc)>0.
+	for j in range(3):
+		var i:int=j if forward or j==0 else 3-j
 		st.set_normal(normals[i])
 		st.set_color(tint)
 		st.set_uv(Vector2.ZERO)
