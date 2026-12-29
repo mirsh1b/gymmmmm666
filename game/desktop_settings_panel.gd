@@ -77,20 +77,26 @@ func add_option(title: String,key: String,items: Array) -> void:
 func fit()->void:
 	if not is_inside_tree() or not is_instance_valid(reset):return
 	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y)
+	# An embedded Window is rasterized through root canvas stretch even
+	# though its own viewport advertises scale 1. Measure the actual client.
+	if get_viewport()!=get_tree().root and get_tree().root.gui_embed_subwindows:
+		px=maxf(.25,px*get_tree().root.get_stretch_transform().get_scale().y)
 	var u:=1./px
 	var pref:=float(PC.HUD_TEXT[int(values.get("hud_text",0))])
 	var available:=maxf(0.,size.x-24.*u)
-	add_theme_constant_override("separation",roundi(7.*u))
-	hero.add_theme_stylebox_override("panel",E.plate(S.DARK,S.BRONZE,u,9.,true))
+	var compact:=get_tree().root.get_visible_rect().size.y*get_tree().root.get_stretch_transform().get_scale().y<650.
+	add_theme_constant_override("separation",roundi((4. if compact else 7.)*u))
+	hero.add_theme_stylebox_override("panel",E.plate(S.DARK,S.BRONZE,u,3. if compact else 9.,true))
 	S.face(hero_kicker,12.,u,pref,S.BRONZE,true)
 	S.face(hero_title,21.,u,pref,E.PAPER,true)
+	hero_kicker.visible=not compact;hero_title.visible=not compact
 	S.face(hero_readout,13.,u,pref,E.MUTED)
-	hero_art.custom_minimum_size=Vector2(clampf(size.x*px*.30,90.,200.)*u,75.*u)
-	hero_art.visible=size.x*px>=345.
+	hero_art.custom_minimum_size=Vector2(clampf(size.x*px*.30,90.,200.)*u,(48. if compact else 75.)*u)
+	hero_art.visible=not compact and size.x*px>=345.
 	for i in sections.size():
 		var panel:=sections[i]
-		panel.add_theme_stylebox_override("panel",E.plate(S.PANEL,S.LINE,u,10.))
-		(panel.get_child(0) as VBoxContainer).add_theme_constant_override("separation",roundi(6.*u))
+		panel.add_theme_stylebox_override("panel",E.plate(S.PANEL,S.LINE,u,6. if compact else 10.))
+		(panel.get_child(0) as VBoxContainer).add_theme_constant_override("separation",roundi((3. if compact else 6.)*u))
 		S.face(headings[i],14.,u,pref,S.BRONZE,true)
 	for row in rows:
 		var caption:=row.get_child(0) as Label

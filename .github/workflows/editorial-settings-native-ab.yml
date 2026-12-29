@@ -6,6 +6,8 @@ on:
       - '.github/workflows/editorial-settings-native-ab.yml'
       - 'game/desktop_settings_panel.gd'
       - 'game/ui/editorial/settings_visual.gd'
+      - 'game/ui/editorial/settings_dialog.gd'
+      - 'game/save_menu.gd'
       - 'game/ui/modal_density.gd'
       - 'game/assets/editorial/desktop_control.webp'
       - 'game/tools/editorial_settings_accept.gd'

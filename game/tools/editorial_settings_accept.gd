@@ -32,11 +32,18 @@ func click(c:Control):
 		root.push_input(e,true)
 	await settle()
 func resize_to(wanted:Vector2i):
-	root.size=wanted
 	if native:
 		root.mode=Window.MODE_WINDOWED;root.borderless=true;root.unresizable=false;root.min_size=Vector2i.ZERO;root.max_size=Vector2i.ZERO
-		root.position=DisplayServer.screen_get_position(DisplayServer.window_get_current_screen());root.grab_focus()
+		root.position=DisplayServer.screen_get_position(DisplayServer.window_get_current_screen());root.grab_focus();await settle(4)
+	root.size=wanted
 	await settle()
+	if native:
+		# Windows initially includes the old title and borders during the
+		# asynchronous switch to borderless. Adjust once size is observed.
+		for i in 4:
+			var diff:=wanted-DisplayServer.window_get_size()
+			if diff==Vector2i.ZERO:break
+			root.size+=diff;await settle(5);RenderingServer.force_draw(true,1./60.)
 	if native:
 		var actual:=DisplayServer.window_get_size()
 		ck(actual.x==wanted.x and absi(actual.y-wanted.y)<=4,"native exact client "+str(wanted))
@@ -44,6 +51,7 @@ func resize_to(wanted:Vector2i):
 func verify_pc(p:Control,who:String):
 	var window:=p.get_viewport()
 	var px:=window.get_stretch_transform().get_scale().y
+	if window!=root and root.gui_embed_subwindows:px*=root.get_stretch_transform().get_scale().y
 	var sc:Node=p.get_parent()
 	while sc!=null and not sc is ScrollContainer:sc=sc.get_parent()
 	ck(sc is ScrollContainer and sc.follow_focus,"actual "+who+" scroll follows focus")
@@ -59,7 +67,8 @@ func verify_pc(p:Control,who:String):
 			ck(b.get_theme_font_size("font_size")*px>=13.,"physical font "+who+" "+key+" "+str(px))
 			ck(b.get_theme_font_size("font_size")==b.get_popup().get_theme_font_size("font_size"),"matching actual popup font "+key)
 	if side=="after":
-		ck(p.hero_art.visible and p.hero_art.texture!=null and p.hero_art.texture.resource_path.ends_with("desktop_control.webp"),"real art displayed "+who)
+		var compact:=root.get_visible_rect().size.y*root.get_stretch_transform().get_scale().y<650.
+		ck(p.hero_art.texture!=null and p.hero_art.texture.resource_path.ends_with("desktop_control.webp") and p.hero_art.visible!=compact,"real artwork assigned and adapts to viewport "+who)
 		ck(p.hero_readout.text.contains("%d FPS"%Engine.max_fps),"live limit shown "+who)
 		if sc is ScrollContainer:ck(p.size.x<=sc.size.x+1.,"all fields are horizontally scrollable without horizontal overflow "+who)
 	print("SETTINGS LAYOUT ",who," root=",root.size," viewport=",window.size," scale=",px," panel=",p.size," scroll=",sc.size if sc!=null else Vector2.ZERO," font=",fsmin)
@@ -93,15 +102,28 @@ func go():
 	ck(is_instance_valid(b),"real main-menu settings action")
 	if b==null:quit(1);return
 	await click(b)
-	var dialog:Window=menu.settings_dialog
+	var dialog:Node=menu.settings_dialog
 	ck(dialog.visible,"real main menu dialog opens")
 	var p:Control
 	for node:Control in dialog.find_children("*","Control",true,false):
 		if node.get_script()!=null and node.get_script().resource_path=="res://desktop_settings_panel.gd":p=node;break
 	ck(is_instance_valid(p),"actual shared PC panel")
 	if p==null:quit(1);return
-	await settle();verify_pc(p,"menu");await shot("main-menu")
-	dialog.hide();menu.queue_free();await settle()
+	await settle();verify_pc(p,"menu")
+	if side=="after":
+		var effective:=root.get_stretch_transform().get_scale().y
+		var actual_frame:=dialog.find_child("PCSettingsFrame",true,false) as PanelContainer
+		ck(is_instance_valid(actual_frame) and actual_frame.size.x*effective>=600.,"main menu actual dialog width is readable")
+		var n:=0
+		var bounds:Rect2=dialog.scroll.get_global_rect()
+		for value:OptionButton in p.fields.values():
+			if bounds.encloses(value.get_global_rect()):n+=1
+		ck(n>=4,"at least four actual fields visible on first menu screen, found "+str(n))
+	await shot("main-menu")
+	if side=="after":
+		await tap(KEY_ESCAPE);await settle();ck(not dialog.visible and b.has_focus(),"Esc returns to real menu settings action")
+	else:dialog.hide()
+	menu.queue_free();await settle()
 	seed(42872);var g:=Game.new();g.save_store=Slots.new(d+"/career",d+"/career/legacy.json");g.slot_index=1;root.add_child(g);await settle(12)
 	g.set_process(false);g.set_physics_process(false);g.npc_crowd.set_process(false)
 	ck(g.session_ready,"actual fresh career")
@@ -121,6 +143,15 @@ func go():
 			var close:Button=tabs.get_parent().get_child(-1)
 			ck(frame.get_global_rect().grow(2.).encloses(close.get_global_rect()),"close action accessible")
 			ck(close.focus_mode==Control.FOCUS_ALL,"close focus")
+			if side=="after":
+				var physical_font:=tabs.get_theme_font_size("font_size")*root.get_stretch_transform().get_scale().y
+				ck(physical_font>=13.,"actual settings tab font "+str(physical_font))
+				if wanted==Vector2i(800,600) and pref==2:
+					var available:Rect2=(tabs.get_child(0) as ScrollContainer).get_global_rect()
+					var count:=0
+					for choice:OptionButton in g.pc_panel.fields.values():
+						if available.encloses(choice.get_global_rect()):count+=1
+					ck(count>=4,"at least four actual compact F3 fields before scrolling, found "+str(count))
 	if native:await shot("f3-screen")
 	# Real OptionButton action with actual engine limiter and ConfigFile.
 	var fps:=g.pc_panel.fields.fps as OptionButton

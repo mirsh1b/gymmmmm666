@@ -20,8 +20,10 @@ var connection_dialog: ConfirmationDialog
 var connection_link: LineEdit
 const Slots = preload("res://save_slots.gd")
 const Genetics = preload("res://genetics.gd")
-const PCPanel=preload("res://desktop_settings_panel.gd")
-var settings_dialog: AcceptDialog
+const DesktopSettingsDialog=preload("res://ui/editorial/settings_dialog.gd")
+var settings_dialog:DesktopSettingsDialog
+var settings_return_focus:Control
+var settings_front_process:int
 var store: Slots = Slots.new()
 var cards: GridContainer
 var slot_scroll: ScrollContainer
@@ -249,23 +251,21 @@ func set_notice(value:String)->void:
 
 func open_pc_settings() -> void:
 	if not is_instance_valid(settings_dialog):
-		settings_dialog=AcceptDialog.new()
-		settings_dialog.title="Настройки ПК"
-		settings_dialog.ok_button_text="Готово"
-		add_child(settings_dialog)
-		var done:=settings_dialog.get_ok_button()
-		done.theme_type_variation=&"DvorPrimary"
-		done.custom_minimum_size=Vector2(210,44)
-		done.add_theme_font_size_override("font_size",19)
-		var scroll:=ScrollContainer.new()
-		scroll.custom_minimum_size=Vector2(380,310)
-		scroll.follow_focus=true
-		scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-		settings_dialog.add_child(scroll)
-		var options:=PCPanel.new()
-		options.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		scroll.add_child(options)
-	settings_dialog.popup_centered_clamped(Vector2i(790,660),0.9)
+		settings_dialog=DesktopSettingsDialog.new();add_child(settings_dialog)
+		settings_dialog.closed.connect(close_pc_settings)
+	if settings_dialog.visible:return
+	settings_return_focus=get_viewport().gui_get_focus_owner()
+	settings_front_process=front_root.process_mode
+	front_root.process_mode=Node.PROCESS_MODE_DISABLED
+	showcase.set_dialog_open(true)
+	settings_dialog.open()
+
+func close_pc_settings()->void:
+	front_root.process_mode=settings_front_process
+	showcase.set_dialog_open(false)
+	if is_instance_valid(settings_return_focus) and settings_return_focus.is_visible_in_tree():settings_return_focus.grab_focus.call_deferred()
+	else:queue_landing_focus()
+	settings_return_focus=null
 
 func body_mass(data: Dictionary) -> float:
 	var weights := [0.23,0.20,0.15,0.11,0.13,0.18]
