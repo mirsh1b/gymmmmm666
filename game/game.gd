@@ -13,6 +13,8 @@ const HudStatus = preload("res://core/hud_status.gd")
 const Menus = preload("res://core/menus.gd")
 const Wardrobe = preload("res://core/wardrobe.gd")
 const ProgramAutoRunner=preload("res://core/program_auto_runner.gd")
+const ProgramAdvice=preload("res://core/personal_program_advice.gd")
+const AdvicePacing=preload("res://core/auto_pacing.gd")
 var weekly_auto_runner:=ProgramAutoRunner.new()
 const NO_AUTO_INTENT={"move":Vector2.ZERO,"e":false,"f":false,"effort":false,"shift":false}
 
@@ -33,6 +35,7 @@ func _ready() -> void:
 	load_game()
 	practice_circuit.bind_weekly_save(save_game,func()->bool:return not active and not mounted and not dismounting and death_time<=0. and slip_time<=0. and not returning_to_menu and not weekly_auto_runner.active)
 	practice_circuit.bind_automation(weekly_auto_runner.start.bind(self),stop_weekly_automation,weekly_auto_runner.view)
+	practice_circuit.bind_weekly_advice(create_weekly_advice)
 	capture_progress(true)
 	yard = Yard.new()
 	add_child(yard)
@@ -497,6 +500,16 @@ func edit_bench_plates(action: int) -> void: TrainingProgress.edit_bench_plates(
 func public_player_profile() -> Dictionary: return SessionSave.public_player_profile(self)
 func save_game() -> bool: return SessionSave.save_game(self)
 func load_game() -> void: SessionSave.load_game(self)
+# A disposable, read-only snapshot for an explicitly requested plan preview.
+# The preview never runs in this Game's physics or save lifecycle.
+func create_weekly_advice(preset:String)->RefCounted:
+	if not session_ready or returning_to_menu or mounted or active or dismounting or weekly_auto_runner.active or practice_circuit.weekly_selected() or practice_circuit.active():return null
+	if death_time>0.0 or slip_time>0.0 or collision_fall_time>=0.0 or watch_id>=0 or ProgramAutoRunner.scored(self):return null
+	if is_instance_valid(online_connection) and (online_connection.reconnecting or not online_connection.ready_online):return null
+	var preview:=ProgramAdvice.new()
+	if not preview.begin(AdvicePacing.snapshot(self),records,record_history,total_training,preset):return null
+	return preview
+
 func stop_weekly_automation()->void:
 	weekly_auto_runner.stop()
 	weekly_auto_move=Vector2.ZERO

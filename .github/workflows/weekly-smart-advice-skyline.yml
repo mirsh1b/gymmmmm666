@@ -1,0 +1,172 @@
+name: Personal training advice actual career proof
+on:
+  push:
+    branches: ['qa/weekly-smart-advice-skyline-1229']
+permissions:
+  contents: read
+jobs:
+  actual-career-advice:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Actual read-only previews, earned records, real saves and existing workout regression
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          if($env:GITHUB_REF -ne 'refs/heads/qa/weekly-smart-advice-skyline-1229' -or (git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne 'ab811b9dfc60dab11634f4bfb0a4c366e530c62e'){throw 'Exact isolated dependency mismatch'}
+          $qa="$env:RUNNER_TEMP/smart-advice-skyline-qa";$out="$qa/out"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $expected=@('.github/workflows/weekly-smart-advice-skyline.yml','game/core/personal_program_advice.gd','game/core/personal_program_advice.gd.uid','game/core/practice_circuit.gd','game/game.gd','game/tools/personal_program_advice_scene_test.gd','game/tools/personal_program_advice_scene_test.gd.uid','game/tools/personal_program_advice_test.gd','game/tools/personal_program_advice_test.gd.uid')
+          $actual=@(git -c core.quotepath=false diff --name-only --no-renames HEAD^ HEAD)
+          if($actual.Count -ne 9 -or (($actual|Sort-Object)-join '|') -cne (($expected|Sort-Object)-join '|')){throw 'Exact backend QA scope mismatch'}
+          $status=@(git diff --name-status HEAD^ HEAD)
+          if(@($status | Where-Object {$_ -match '^M\s'}).Count -ne 2 -or @($status | Where-Object {$_ -match '^A\s'}).Count -ne 7){throw 'Only Game and circuit adapters may change; seven new QA/model paths'}
+          $hashes=[ordered]@{
+            'game/AGENTS.md'=@{sha256='83b56545aa789033f69bcebe95aea6ea2f3a678805bd4395930e42d126d9b2c5';blob='cc7890e3cd501a004b033afb7c5fb9ae8027378b'}
+            'game/athlete_modules/cz_d7_visual_candidate.gd'=@{sha256='e495387855128c11dd4f621a56d998241aeb4f7e38261e472ba1c407fa3b94a8';blob='2b647dfbdd541876ece5633105d4a132da2b37ac'}
+            'game/athlete_modules/paired_eye_focus.gd'=@{sha256='302ff2e30e4dda53a4f9dbc60a8837277e980cbb3d8970cf661810d5729d30b6';blob='7720e573159c0b54e62f43b4d8ea83c3377b4a83'}
+            'game/core/auto_pacing.gd'=@{sha256='34dcb24b3b78403f6c20c193f6ef48a18bbf9d2dae34da438876c120cfbd05f5';blob='aff9c85ca28058d12ee0701ba85e996015b6bb90'}
+            'game/core/personal_program_advice.gd'=@{sha256='29df1a5c33c27e717089063c98cd63fcea2f483e8b0523ecc758e10b58372a3e';blob='e3f2e6783cca5f8638fa29b1536acd4547ed070d'}
+            'game/core/personal_program_advice.gd.uid'=@{sha256='6b51075dfe821f67b29dcc61d259aec6f8280bd72b111193daab076a27dfbd74';blob='c2cb3d3f95b3338d849bd6a53ee395674035eef3'}
+            'game/core/personal_training_program.gd'=@{sha256='58522273e3c2b96ea8c887d08dcbf09df6c7d38040d7c10f5f33e005c67f18db';blob='4cfdf3a4eb0b792753ab805fa33110842e810186'}
+            'game/core/practice_circuit.gd'=@{sha256='7fd753413379af8eef3a192b675f6d64648675e08611800b53f974b0d6102077';blob='846a788e951363867dabb1601e79d7d23927bb5c'}
+            'game/core/session_save.gd'=@{sha256='50ddc0946f23322d53ff8efeb4f9d46e61fadf978b400c285deff3b6e6341012';blob='c07405f2c23181cd280d4206fda5b7f7c4a368e5'}
+            'game/core/training_progress.gd'=@{sha256='68d1ae6df458b81673f32366367c91d0f75a13041056c43e4a5d0021236fc347';blob='a8daf9e76e78eaa467bde00f5f931eecb158cdfc'}
+            'game/game.gd'=@{sha256='0d2276579c34c478d11e94c90e3d60ded110762fe38d6a69687544913a758f17';blob='3978a79c8070ab6c3ed136c087a5f0a001942f63'}
+            'game/npc/presentation.gd'=@{sha256='5039adee9c272ed234abd099027fb65de9d1fe6ef36d7292a45eac6af2e715c7';blob='e1f9e7b750234427f822b70f09061696d5e33f0d'}
+            'game/online/host_protocol.py'=@{sha256='b406fb960f8d52ba39def8bf4c2a7cfe6aec041f9e312bd7c7872281fe0c7983';blob='ee6392ac15f9115853eacc44d5665434daef973c'}
+            'game/online/host_storage.py'=@{sha256='4e5390e46f79b119a19e98dd261eb57d8a06b4bd4a37d618a25b4294813dc55d';blob='668609f762b6b6548936e9ddbced3aefab0e02d4'}
+            'game/online/test_weekly_program.py'=@{sha256='bda714570f869b2f510439e05685350bcfde73936a450fca06a25a285a03cc3a';blob='7ebd13a2cb18646841f29373386f772417e34bcb'}
+            'game/project.godot'=@{sha256='7c4e397d039fc59428b4ccd7e042fc1ed3e8b7d7193e46cef9e8aeb3700d9459';blob='a007a67d2de8b3ae9552b194e3042da2f23184c4'}
+            'game/remote_athlete.gd'=@{sha256='9e0943a2130c1fe21e8b778f923a7c9b7e17f6478c0eb5db7daa62bdc33381d0';blob='8a0f178e63c3f79fdc66479c6b5a45ae7ce9038c'}
+            'game/tools/personal_program_advice_scene_test.gd'=@{sha256='ceb01d99f4581e04d47cbd6e1a1c10bb369de3c820be7e962c9ea5004088feeb';blob='71bb984367837955e3e442b66dfdafaf43977e0b'}
+            'game/tools/personal_program_advice_scene_test.gd.uid'=@{sha256='47be3289ba03289b2de7f0f400e6a84bad6a17e12c1f3df97a75df24e011e119';blob='1f7f23bfa61f990957013b3adae9c91c011ba7ee'}
+            'game/tools/personal_program_advice_test.gd'=@{sha256='424ef9de05a6615bcc24e9bb9cf7aca1b190c1c9a3708ae4a11e9a986348962a';blob='e663b9eeff349d283df5a91a0059c83ea4cb6a02'}
+            'game/tools/personal_program_advice_test.gd.uid'=@{sha256='5946b9b8da75afe8a3954c3d67c83dca2b14acccfd88400cc7d67d97fa6f3137';blob='d2b01c4a7829cccc16bc887b4a5718e074c5783a'}
+            'game/tools/practice_circuit_scene_test.gd'=@{sha256='cb324618bf3f19259fdc5d0323fe271808c51ac9c5dd720fc5a98444f2c24a4d';blob='66e31f32ea5c04ee8f29f6cb3d6408f2495e941f'}
+            'game/tools/project_audit.py'=@{sha256='ede13ca0c4bbe4515b7022348675604521facf984e4771c87a833f96ca2864b3';blob='b61403facfe71577b93da5979dbc00f1c2b5897e'}
+            'game/tools/weekly_program_auto_scene_test.gd'=@{sha256='46faa8387de81c89186f8e52efd53289a92a75796644008cc5a3a41f830e9dc2';blob='dba06a752f1f62690ce25523d1c6e850b7e163d8'}
+            'game/tools/weekly_program_scene_test.gd'=@{sha256='d511530f8d227f59a9214eb266553df9ce4d069a83c103c65c088740ebbab8f4';blob='32fded6a53f79e079429fd3b0e5d74185853e853'}
+            'game/campus_dressing.gd'=@{sha256='afe9731bb0db744fa895790a6469b9da8a83abe1652864d5eb7c69f758bfd9c8';blob='18258cc4a14e0d46a93270b51bc5c4321c4425ec'}
+            'game/tools/campus_skyline_test.gd'=@{sha256='ff32781deadf91b4ca65266ea20e7a48a8519b85c1674fada68ef29a8ee328e0';blob='306c888be95b4b9a3ad8c4747a5de39338cd0569'}
+            'game/tools/campus_skyline_test.gd.uid'=@{sha256='1126524c4f0f1a67161662e110ddb29f43cc893940845d629bc337d4d5424302';blob='0686dd79323e45b7b1f29268ffe821f97b9d187e'}
+            'game/tools/park_lawn_test.gd'=@{sha256='cf540b465feac9cca5ee9a8ab36d4efcc18c574fab3c5f3023680496752e2e3b';blob='e116c5cb317d466d9ce665e3a44b0780e93ea3ef'}
+            'game/world/campus_skyline.gd'=@{sha256='16f71ab8a3f98b63e0cb744e74fb7095911846b1af5142412d4c623b8465186c';blob='3aa8aa83ccc547f442b7276df5bddb9d1e8e4874'}
+            'game/world/campus_skyline.gd.uid'=@{sha256='643b9d79c2a7edfa04771a09f51f60006868986fcc6957b1f6d98deb4f3b0a56';blob='154f5680d578707f410a951d0438be3dc208136a'}
+          }
+          function VerifySources(){
+            foreach($path in $hashes.Keys){
+              if(!(Test-Path $path) -or (Get-FileHash $path -Algorithm SHA256).Hash.ToLower() -ne $hashes[$path].sha256 -or (git hash-object $path) -ne $hashes[$path].blob){throw "Exact source bytes mismatch $path"}
+            }
+          }
+          VerifySources
+          $hashes | ConvertTo-Json -Depth 3 | Set-Content -Encoding utf8 "$out/source-hashes.json"
+          git rev-parse HEAD HEAD^ 'HEAD^{tree}' | Set-Content -Encoding ascii "$out/source.txt"
+          git diff-tree --no-commit-id --name-status -r HEAD | Set-Content -Encoding ascii "$out/changed-paths.txt"
+          $archive="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $archive
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $archive $bin
+          $exe=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'Missing Windows console executable'}
+          $version=(& $exe --version | Out-String).Trim()
+          if($LASTEXITCODE -ne 0 -or !$version.StartsWith('4.7.2.stable.official')){throw "Unexpected engine $version"}
+          Set-Content -Path "$out/engine.txt" -Value $version -Encoding ascii
+          $game=(Resolve-Path game).Path
+          function Isolate([string]$name){
+            $profile=if($name.StartsWith("generic-")){"audit-advice-$name"}else{"dvor-weekly-qa-advice-$name"}
+            $env:APPDATA="$qa/$profile";$env:LOCALAPPDATA="$qa/$profile-local";$env:TEMP="$qa/$profile-temp";$env:TMP=$env:TEMP
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          }
+          function RunGodot([string]$name,[int]$seconds,[string[]]$params){
+            Isolate $name
+            Write-Host "PRIVATE_PROFILE $name APPDATA=$env:APPDATA"
+            $info=[Diagnostics.ProcessStartInfo]::new()
+            $info.FileName=$exe;$info.UseShellExecute=$false;$info.CreateNoWindow=$true
+            $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
+            foreach($arg in (@('--headless','--audio-driver','Dummy','--path',$game)+@($params))){[void]$info.ArgumentList.Add($arg)}
+            $child=[Diagnostics.Process]::Start($info)
+            if(!$child){throw 'Owned silent/headless child did not start'}
+            $stdout=$child.StandardOutput.ReadToEndAsync()
+            $stderr=$child.StandardError.ReadToEndAsync()
+            $timedOut=!$child.WaitForExit($seconds*1000)
+            if($timedOut){try{if(!$child.HasExited){$child.Kill($true)}}catch{if(!$child.HasExited){throw}};$child.WaitForExit()}
+            $rc=$child.ExitCode
+            $log="$out/$name.log"
+            [IO.File]::WriteAllText($log,$stdout.GetAwaiter().GetResult(),[Text.UTF8Encoding]::new($false))
+            [IO.File]::WriteAllText("$out/$name.stderr.log",$stderr.GetAwaiter().GetResult(),[Text.UTF8Encoding]::new($false))
+            $child.Dispose()
+            Get-Content $log -Tail 30 | Write-Host
+            Get-Content "$out/$name.stderr.log" -Tail 30 | Write-Host
+            if($timedOut -or $rc -ne 0 -or (Select-String -Path @($log,"$out/$name.stderr.log") -Quiet -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:|^FAIL ')){throw "$name actual proof failed (rc=$rc timeout=$timedOut)"}
+          }
+          function ExactMarker([string]$name,[string]$pattern){
+            if(@(Select-String "$out/$name.log" -Pattern $pattern).Count -ne 1){throw "Missing exact actual marker: $name $pattern"}
+          }
+          RunGodot 'import' 240 @('--editor','--import','--quit')
+          RunGodot 'parse-advice' 60 @('--check-only','--script','res://core/personal_program_advice.gd')
+          RunGodot 'parse-career-witness' 60 @('--check-only','--script','res://tools/personal_program_advice_scene_test.gd')
+          New-Item -ItemType Directory -Force "$out/generated-uids" | Out-Null
+          foreach($path in @('game/core/personal_program_advice.gd.uid','game/tools/personal_program_advice_test.gd.uid','game/tools/personal_program_advice_scene_test.gd.uid')){
+            if(!(Test-Path $path)){throw "Missing actual imported UID $path"}
+            Copy-Item $path "$out/generated-uids/$(Split-Path $path -Leaf)"
+            $uid=(Get-Content $path -Raw).Trim()
+            if($uid -notmatch '^uid://[a-z0-9]+$'){throw "Invalid actual generated UID $path"}
+            Write-Host "GENERATED_UID $path $uid SHA256=$((Get-FileHash $path -Algorithm SHA256).Hash)"
+          }
+          VerifySources
+          RunGodot 'advice-model' 180 @('--script','res://tools/personal_program_advice_test.gd')
+          ExactMarker 'advice-model' '^PERSONAL_PROGRAM_ADVICE\s+64\s+checks,\s+0\s+failures\s*$'
+          RunGodot 'advice-career' 180 @('--script','res://tools/personal_program_advice_scene_test.gd')
+          $result=@(Select-String "$out/advice-career.log" -Pattern '^PERSONAL_PROGRAM_ADVICE_SCENE\s+([1-9][0-9]*)\s+checks,\s+0\s+failures\s*$')
+          if($result.Count -ne 1 -or [int]$result[0].Matches[0].Groups[1].Value -ne 76){throw 'Missing exact actual current career advice validation (76 checks)'}
+          ExactMarker 'advice-career' '^ADVICE_EARNED_OBSERVED .+ strict_variant_history=false exact_numeric_history=true hold_ok=true push_ok=true records_ok=true no_plan=true$'
+          ExactMarker 'advice-career' '^ADVICE_EARNED_PB hang=.+ push=5(?:\.0)? history=.+ productive_seconds=.+$'
+          ExactMarker 'advice-career' '^ADVICE_REAL_PRESCRIPTION pb_rows=4 hang_target=4 push_target=3 rows=10 digest=[0-9a-f]{64}$'
+          RunGodot 'ordinary-manual' 180 @('--script','res://tools/weekly_program_scene_test.gd')
+          ExactMarker 'ordinary-manual' '^WEEKLY_PROGRAM_MODEL\s+1829\s+checks,\s+0\s+failures\s*$'
+          ExactMarker 'ordinary-manual' '^WEEKLY_PROGRAM_SCENE\s+1858\s+checks,\s+0\s+failures\s*$'
+          RunGodot 'old-circuit' 180 @('--script','res://tools/practice_circuit_scene_test.gd')
+          ExactMarker 'old-circuit' '^PRACTICE_CIRCUIT_SCENE\s+83\s+checks,\s+0\s+failures\s*$'
+          RunGodot 'ordinary-auto' 240 @('--script','res://tools/weekly_program_auto_scene_test.gd')
+          ExactMarker 'ordinary-auto' '^WEEKLY_AUTO_SCENE\s+670\s+checks,\s+0\s+failures\s*$'
+          Isolate 'server'
+          Push-Location "$game/online"
+          try { python -m unittest -v test_weekly_program *> "$out/server-schema.log";$rc=$LASTEXITCODE } finally { Pop-Location }
+          Get-Content "$out/server-schema.log" -Tail 25 | Write-Host
+          if($rc -ne 0 -or !(Select-String "$out/server-schema.log" -Quiet -Pattern '^Ran 3 tests? ' ) -or !(Select-String "$out/server-schema.log" -Quiet -Pattern '^OK\s*$')){throw 'Existing actual private program host schema failed'}
+          # Same no-argument generic *_test.gd user-dir shape as project_audit.
+          # The checkout config is restored byte-for-byte even on failure.
+          $project=Join-Path $game 'project.godot';$originalConfig=[IO.File]::ReadAllBytes($project)
+          $unique="DvorAudit_advice_skyline_$env:GITHUB_RUN_ID"
+          try {
+            $configText=[Text.Encoding]::UTF8.GetString($originalConfig)
+            $configText=[regex]::Replace($configText,'(?m)^config/name=.*$',('config/name="'+$unique+'"'))
+            $configText=[regex]::Replace($configText,'(?m)^config/(?:use_custom_user_dir|custom_user_dir_name)=.*\r?\n?','')
+            $configText=$configText.Replace('[application]',("[application]`nconfig/use_custom_user_dir=true`nconfig/custom_user_dir_name=`"$unique`""))
+            [IO.File]::WriteAllText($project,$configText,[Text.UTF8Encoding]::new($false))
+            Write-Host "GENERIC_AUDIT exact project_audit user dir $unique, no user args, headless Dummy"
+            RunGodot 'generic-advice-model' 180 @('--script','res://tools/personal_program_advice_test.gd')
+            ExactMarker 'generic-advice-model' '^PERSONAL_PROGRAM_ADVICE\s+64\s+checks,\s+0\s+failures\s*$'
+            RunGodot 'generic-advice-career' 180 @('--script','res://tools/personal_program_advice_scene_test.gd')
+            ExactMarker 'generic-advice-career' '^PERSONAL_PROGRAM_ADVICE_SCENE\s+76\s+checks,\s+0\s+failures\s*$'
+          } finally {
+            [IO.File]::WriteAllBytes($project,$originalConfig)
+          }
+          VerifySources
+          Write-Host 'Actual earned PBs, read-only career preview, exact optional plan acceptance/reload, existing manual/quick/Auto and private host schema verified. Backend only, no UI/release/payout.'
+      - name: Preserve proof logs and original imported UIDs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-advice-actual-career-proof
+          path: ${{ runner.temp }}/smart-advice-skyline-qa/out/
+          retention-days: 7
