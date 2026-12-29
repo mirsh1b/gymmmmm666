@@ -5,6 +5,8 @@ on:
     paths:
       - game/assets/cz_d7/d7_skin.gdshader
       - game/assets/cz_d7/D7_beard_mask.png
+      - game/assets/cz_d7/groom/**
+      - game/athlete_modules/d7_cc0_groom.gd
       - game/athlete_modules/cz_d7_visual_candidate.gd
       - game/tools/d7_player_looks_native.gd
       - game/tools/d7_player_looks_test.gd
@@ -52,7 +54,7 @@ jobs:
           & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
           if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
           if($env:SIDE -eq 'after'){
-            foreach($test in @('d7_player_looks_test','d7_groom_contact_test','d7_skin_moisture_test','workout_surface_test','wardrobe_test')){
+            foreach($test in @('d7_player_looks_test','d7_groom_contact_test','d7_cc0_groom_fit_test','d7_skin_moisture_test','workout_surface_test','wardrobe_test')){
               & $exec --headless --path "$app/game" --script "res://tools/$test.gd" *> "$out/$test.log"
               if($LASTEXITCODE -or (Select-String "$out/$test.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw "$test failure"}
             }
@@ -60,8 +62,8 @@ jobs:
           & $exec --path "$app/game" --resolution 1280x720 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script "$proof/d7_player_looks_native.gd" -- "--side=$env:SIDE" "--png=$out" *> "$out/native.log"
           $code=$LASTEXITCODE;Get-Content "$out/native.log" -Tail 12
           if($code -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/native.log" -Pattern 'LOOK_END .*errors=0')){throw 'Career proof failed'}
-          $png=@(Get-ChildItem "$out/*.png");if($png.Count -ne 6){throw 'Missing a matched camera'}
-          if(@($png|ForEach-Object {(Get-FileHash $_.FullName).Hash}|Sort-Object -Unique).Count -ne 6){throw 'Duplicate camera image'}
+          $png=@(Get-ChildItem "$out/*.png");if($png.Count -ne 8){throw 'Missing a matched camera'}
+          if(@($png|ForEach-Object {(Get-FileHash $_.FullName).Hash}|Sort-Object -Unique).Count -ne 8){throw 'Duplicate camera image'}
           $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File -Encoding utf8 "$out/hashes.txt"
       - uses: actions/upload-artifact@v4
         if: always()

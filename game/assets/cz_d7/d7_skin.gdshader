@@ -44,12 +44,13 @@ void fragment() {
     ROUGHNESS = clamp(rough_data*roughness_factor - moisture*.09, .18, 1.0);
     ROUGHNESS=mix(ROUGHNESS,pants_pattern==4?.64:.82,garment);
     // Fitted derivative hair coverage; default does not sample the map.
-    if (beard_style > 0) {
+    if (beard_style == 1 || beard_style == 3) {
         vec4 b = texture(beard_mask,UV);
-        float coverage = beard_style==1 ? b.r*.42 : (beard_style==2 ? b.b*.82 : (beard_style==3 ? max(b.g,b.b*.9)*.83 : b.r*.92));
-        float follicle = mix(.45,1.0,b.a);
-        float hair = clamp(coverage*follicle,0.0,.95);
-        ALBEDO = mix(ALBEDO,vec3(.032,.024,.019),hair);
+        float coverage = beard_style==1 ? b.r*.40 : (beard_style==3 ? max(b.g*.84,b.b*.76) : 0.0);
+        // Shaved shadow plus individual stochastic follicles, not a filled mask.
+        float follicle = smoothstep(.44,.82,b.a);
+        float hair = clamp(coverage*(.12+.54*follicle),0.0,.62);
+        ALBEDO = mix(ALBEDO,vec3(.035,.027,.022),hair);
         ROUGHNESS = mix(ROUGHNESS,.82,hair);
     }
     METALLIC = 0.0;

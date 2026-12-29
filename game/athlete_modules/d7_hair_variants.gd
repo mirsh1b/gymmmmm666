@@ -11,18 +11,14 @@ static func styled_vertex(p:Vector3,style:int)->Vector3:
 	# Groom roots below the crown stay on the identical fitted scalp.
 	match style:
 		2: q.y-=top*.023 # crew
-		3: q.y-=top*.016; q.z+=top*front*.017 # French crop, real front locks
+		3: q.y-=top*.016; q.z+=top*front*.009 # French crop
 		4: q.x+=top*.018*(.45+.55*front);q.y+=top*(.008-.012*smoothstep(-.04,.04,p.x)) # side part
 		5: q.z-=top*.023;q.y-=top*.010 # slick back
 		6: q.y+=top*front*.031;q.z-=top*front*.008 # quiff
 		7: q.y-=top*.008*(1.-center);q.x*=1.-top*.12 # undercut
 		8: q.y+=top*.009*(1.+sin(p.x*142.+p.z*98.));q.x+=top*.003*sin(p.z*170.);q.z+=top*.003*cos(p.x*150.) # curls
-		9: q.y+=top*center*.083;q.y-=top*(1.-center)*.015;q.x*=1.-top*.14 # tall alternative mohawk
-		10: # Long swept individual locks, not a fictional bun. Outward from scalp.
-			var fall:=smoothstep(1.690,1.800,p.y)
-			q.z-=fall*back*.060; q.y-=fall*back*.016
-			q.x+=signf(p.x)*fall*(.012+.022*back)
-			q.y+=top*front*.028;q.z+=top*front*.009
+		9: q.y+=top*center*.050;q.y-=top*(1.-center)*.032;q.x*=1.-top*.24 # mohawk
+		10: q.y+=top*back*.024;q.z-=top*back*.018;q.x*=1.-top*.15 # swept back for tied top
 	return q
 static func variant(source:ArrayMesh,style:int)->ArrayMesh:
 	if style<=1:return source

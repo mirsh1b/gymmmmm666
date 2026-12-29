@@ -40,12 +40,21 @@ func go()->void:
  ck(seen.size()==3,"Three unique geometric identities")
  for beard in range(Cat.BEARD_NAMES.size()):
   b.set_player_look(1,beard);ck(int(b.cz_d7_visual.skin_material.get_shader_parameter("beard_style"))==beard,"All real beard surface selectors")
+  var m=b.cz_d7_visual
+  ck((is_instance_valid(m.addon_moustache) and m.addon_moustache.visible)==(beard in [2,4]),"Actual 3D moustache iff chosen")
+  ck((is_instance_valid(m.addon_beard) and m.addon_beard.visible)==(beard==4),"Actual 3D beard iff chosen")
  b.set_player_look(0,0)
  ck(skin.mesh==source and D7.vertices(b)==neutral and D7.vertices(b,true)==posed,"Default restores exact source and pose")
  for style in range(Cat.STYLE_NAMES.size()):
   b.set_hairstyle(style)
   ck(b.hairstyle==style,"Stable hairstyle ID")
-  ck(b.cz_d7_visual.hair_nodes[0].visible==(style>1) and b.cz_d7_visual.hair_nodes[1].visible==(style>0),"Real source hair visibility")
+  if style>=11:
+   ck(is_instance_valid(b.cz_d7_visual.addon_hair) and b.cz_d7_visual.addon_hair.visible and not b.cz_d7_visual.hair_nodes[0].visible and not b.cz_d7_visual.hair_nodes[1].visible,"Actual distinct fitted CC0 groom")
+   var old_mesh:Mesh=b.cz_d7_visual.addon_hair.mesh
+   b.set_outfit([0,0,1,0]);ck(not b.cz_d7_visual.addon_hair.visible,"Cap hides conflicting long groom")
+   b.set_outfit([0,0,0,1]);ck(not b.cz_d7_visual.addon_hair.visible and b.cz_d7_visual.hair_nodes[1].visible,"Over-ear uses safe fitted taper")
+   b.set_outfit([0,0,0,0]);ck(b.cz_d7_visual.addon_hair.visible and b.cz_d7_visual.addon_hair.mesh==old_mesh,"Genuine groom restored without changing saved choice")
+  else:ck(b.cz_d7_visual.hair_nodes[0].visible==(style>1) and b.cz_d7_visual.hair_nodes[1].visible==(style>0),"Real source hair visibility")
  ck(Cat.choice("bad",4)==0 and Cat.choice(NAN,4)==0 and Cat.choice(1.5,4)==0,"Invalid optional save fields")
  print("LOOKS_END checks=",checks," errors=",failures)
  a.queue_free();await process_frame;quit(0 if failures==0 else 1)

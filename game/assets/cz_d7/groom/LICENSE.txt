@@ -1,0 +1,25 @@
+CC0 1.0 hair-card geometry and textures, fitted derivative.
+Source: MakeHuman Community official system pack
+https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
+https://files1.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip
+Source ZIP HTTP ETag "661bda0e-10bbb7ea", 280737770 bytes; selective official byte ranges + ZIP CRC (not full archive hash).
+Each original .mhclo and .mhmat explicitly states CC0 September 2020, copyright Data Collection AB, Joel Palmius and Jonas Hauquier.
+short02.obj 48f979114adfa712165a69cc55c45a70831af1fb3cba8e2a89120f0c87407b64
+short02.mhclo 625736cdb73e6d094df6e5a2df18f371781f1d2cd37b0ae15795c5d7051c3ec2
+short02_diffuse.png 47fe33831a3929567c733356dd66243116e05df2ace1f884ddca0080b728229f
+short03.obj 4a9fc385718f2c46fb328ab99d33e3a946cecdb717987c8b324cf2466b59bd9c
+short03.mhclo d80bbb8fd9b06721c481756fb3e1d6dce04fcfc9ca8a379edd4ea3c0d81ed17f
+short03_diffuse.png fe6ed0bb14498a48a2e8fc07e80e2a6f62c8b67686fcd0a7a570d345faec97da
+bob01.obj d7fb73806f47ee37ba3c37bcfadff40a91ba99635d08c3e02d94b4acbf97c231
+bob01.mhclo a295b11ab6c7808afa1e01d0c79fb595bbbd7885f65252766486c9fcf6d158c5
+bob01_diffuse.png 2b38bc7a028e06e8e633accb7fe2dd1b2bacbb9d32463df73f39f82e63ef9009
+Viking moustache/beard: Rehman Polanski. Source files expressly say author Rehman Polanski, license CC0.
+https://static.makehumancommunity.org/assets/assetpacks/bodyparts05.html
+https://files1.makehumancommunity.org/asset_packs/bodyparts05/bodyparts05_cc0.zip
+Exact zip SHA256 262bba42246f85b2a91f493dd920296b258a3b4544eb495c91c4d08e57c528fd.
+Only two Rehman Polanski assets used; WDG and Sigmund internal .mhclo say AGPL3 despite catalog CC0, so excluded.
+Fit geometry generated from official CC0 hm08 base, read from
+https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/3dobjs/base.obj
+SHA256 8e761e6624b8f54536409135d1636da63b32486a90d4897f84e121d144f6fb4c.
+The base asset is used only for source binding reconstruction, NOT shipped in DVOR. Original 3D UV/textures retained; meshes fitted uniquely to D7 source and textures reduced losslessly after resampling. See tools/fit_cc0_groom.py. CC0: https://creativecommons.org/publicdomain/zero/1.0/
+D7 body attribution and license remain unchanged in ../ATTRIBUTION.txt.

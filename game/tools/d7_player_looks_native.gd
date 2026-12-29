@@ -85,7 +85,7 @@ func go()->void:
  a.position=locker;g.walk_pos=locker;g.open_wardrobe()
  ck(g.wardrobe_open,"Real locker opens at physical position")
  if side=="after":
-  ck(g.face_select.item_count==4 and g.beard_select.item_count==5,"Actual wardrobe options")
+  ck(g.face_select.item_count==4 and g.beard_select.item_count==5 and g.hair_select.item_count==14,"Actual wardrobe options")
   g.face_select.select(2);g.face_select.item_selected.emit(2)
   g.beard_select.select(4);g.beard_select.item_selected.emit(4)
   ck(body.player_face==2 and body.player_beard==4 and skin.mesh.get_blend_shape_count()==74,"Actual face and beard preview")
@@ -103,31 +103,36 @@ func go()->void:
   for node in g.get_children():
    if node is CanvasLayer:node.visible=false
   var o:Vector3=a.position
-  await snap(y,o,"default_face",Vector3(1.05,1.74,-1.7),Vector3(0,1.75,0),.43)
-  for spec in [[0,1,1,"bald_stubble"],[9,2,2,"alternative_moustache"],[10,3,4,"long_swept_full_beard"],[2,1,3,"crew_goatee"]]:
-   body.set_hairstyle(spec[0])
-   if side=="after":body.call("set_player_look",spec[1],spec[2])
-   await snap(y,o,spec[3],Vector3(.80,1.75,-1.8),Vector3(0,1.76,0),.43)
-  body.set_hairstyle(10)
+  await snap(y,o,"default_face",Vector3(1.05,1.74,-1.7),Vector3(0,1.73,0),.56)
+  for spec in [[0,0,1,1,"bald_stubble"],[9,12,2,2,"alternative_moustache"],[10,13,3,4,"long_swept_full_beard"],[2,11,1,3,"crew_goatee"]]:
+   body.set_hairstyle(spec[1] if side=="after" else spec[0])
+   if side=="after":body.call("set_player_look",spec[2],spec[3])
+   await snap(y,o,spec[4],Vector3(.80,1.75,-1.8),Vector3(0,1.73,0),.56)
+  body.set_hairstyle(13 if side=="after" else 10)
   if side=="after":body.call("set_player_look",3,4)
-  await snap(y,o,"long_swept_profile",Vector3(1.8,1.75,-.18),Vector3(0,1.76,0),.43)
+  await snap(y,o,"long_swept_profile",Vector3(-1.8,1.75,-.20),Vector3(0,1.73,0),.56)
+  await snap(y,o,"beard_front",Vector3(0,1.72,-1.8),Vector3(0,1.70,0),.47)
+  body.set_hairstyle(12 if side=="after" else 9)
+  if side=="after":body.call("set_player_look",2,2)
+  await snap(y,o,"moustache_lips_detail",Vector3(.32,1.64,-1.7),Vector3(0,1.64,0),.30)
  # Durable selected ID must survive actual slot/menu restart with original stats.
  app.process_mode=Node.PROCESS_MODE_INHERIT
  a.position=locker;g.walk_pos=locker
  g.open_wardrobe();ck(g.wardrobe_open,"Reopen actual locker")
- g.hair_select.select(10);g.hair_select.item_selected.emit(10)
+ var chosen_hair:int=13 if side=="after" else 10
+ g.hair_select.select(chosen_hair);g.hair_select.item_selected.emit(chosen_hair)
  if side=="after":
   g.face_select.select(3);g.face_select.item_selected.emit(3)
   g.beard_select.select(4);g.beard_select.item_selected.emit(4)
  g.wardrobe_save.pressed.emit()
- ck(not g.wardrobe_open and g.hairstyle==10,"Actual Save look button")
+ ck(not g.wardrobe_open and g.hairstyle==chosen_hair,"Actual Save look button")
  var saved:Dictionary=app.store.read_slot(0)
- ck(int(saved.get("hairstyle",0))==10 and saved.growth==original_growth and saved.strength==original_stats and g.economy.balance==original_wallet,"Durable hair and exact original training coordinates/wallet")
+ ck(int(saved.get("hairstyle",0))==chosen_hair and saved.growth==original_growth and saved.strength==original_stats and g.economy.balance==original_wallet,"Durable hair and exact original training coordinates/wallet")
  if side=="after":ck(int(saved.get("player_face",-1))==3 and int(saved.get("player_beard",-1))==4,"Durable face/beard")
  await g.leave_to_menu();await frames(3);await app.start_slot(0);g=app.game
- ck(is_instance_valid(g) and g.session_ready and g.hairstyle==10,"Actual saved career reopens")
+ ck(is_instance_valid(g) and g.session_ready and g.hairstyle==chosen_hair,"Actual saved career reopens")
  if side=="after" and is_instance_valid(g):
   var model=g.athlete.anatomical_model
-  ck(g.player_face==3 and g.player_beard==4 and model.player_face==3 and model.player_beard==4 and model.cz_d7_visual.shape_mesh.get_blend_shape_count()==74 and int(model.cz_d7_visual.skin_material.get_shader_parameter("beard_style"))==4,"Saved face/beard rendered after actual reopen")
+  ck(g.player_face==3 and g.player_beard==4 and model.player_face==3 and model.player_beard==4 and model.cz_d7_visual.shape_mesh.get_blend_shape_count()==74 and int(model.cz_d7_visual.skin_material.get_shader_parameter("beard_style"))==4 and model.cz_d7_visual.addon_hair.visible and model.cz_d7_visual.addon_beard.visible and model.cz_d7_visual.addon_moustache.visible,"Saved face/beard rendered after actual reopen")
  print("LOOK_END side=",side," checks=",checks," errors=",failures)
  app.queue_free();await frames(3);quit(1 if failures else 0)
