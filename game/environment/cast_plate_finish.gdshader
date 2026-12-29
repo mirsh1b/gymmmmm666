@@ -6,6 +6,7 @@ uniform sampler2D micro:repeat_enable,filter_linear_mipmap_anisotropic;
 uniform sampler2D maker_mark:repeat_disable,filter_linear_mipmap_anisotropic;
 uniform float radius_m=.225;
 uniform float nominal_kg=0.;
+uniform bool bumper_style=false;
 uniform vec2 maker_fit=vec2(.5,1.);
 uniform bool pendant_axis=false;
 varying vec3 casting_m;
@@ -43,7 +44,10 @@ void fragment(){
 	vec3 molded=mix(rubber,ink,.68*printed+.22*rails);
 	// Enamel-covered iron remains matte in the recessed face. The raised,
 	// heavy rim reads as cast metal through controlled edge sheen, not plastic.
-	float rim=heavy*(1.-steel)*smoothstep(.76,.88,rr);
+	float rim=heavy*(1.-steel)*smoothstep(.76,.88,rr)*(bumper_style?0.:1.);
+	// Full-size training bumpers keep their thick outer rubber wall matte.
+	float rubber_edge=bumper_style?smoothstep(.90,.995,rr):0.;
+	molded=mix(molded,molded*.54,rubber_edge*.65);
 	vec3 iron_rim=mix(molded*.67,vec3(.30,.32,.32),.34+.16*grain.b);
 	ALBEDO=mix(mix(molded,iron_rim,rim*.6),bright_insert.rgb*(1.+.025*band),steel);
 	METALLIC=mix(.015+.28*rim,.88,steel);
