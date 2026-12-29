@@ -1,0 +1,158 @@
+name: Far skyline native FullHD A-B and direct cost
+on:
+  push:
+    branches: [qa/skyline-current-fhd-1229]
+    paths:
+      - game/campus_dressing.gd
+      - game/world/campus_skyline.gd
+      - game/tools/campus_skyline_test.gd
+      - game/tools/park_lawn_test.gd
+      - .github/workflows/campus-skyline-native-ab.yml
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: github.ref == 'refs/heads/qa/skyline-current-fhd-1229'
+    runs-on: windows-2025
+    timeout-minutes: 38
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    env:
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: evidence
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && github.sha || 'ab9e4b4937f5025ff34ae2edf292bb9a5644e25c' }}
+          persist-credentials: false
+      - name: Isolated muted QA on hosted Windows only
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Hosted isolated QA only; never run native witness on owner desktop'}
+          $app=(Resolve-Path app).Path
+          $proof=(Resolve-Path evidence/game/tools/campus_skyline_test.gd).Path
+          $out="$env:RUNNER_TEMP/skyline-originals"
+          $qa="$env:RUNNER_TEMP/dvor-skyline-qa"
+          $env:APPDATA="$qa/data";$env:LOCALAPPDATA="$qa/local"
+          $env:TEMP="$qa/tmp";$env:TMP="$qa/tmp"
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          $source=(git -C $app rev-parse HEAD)
+          $expected=if($env:SIDE -eq 'before'){'ab9e4b4937f5025ff34ae2edf292bb9a5644e25c'}else{$env:GITHUB_SHA}
+          if($source -ne $expected){throw 'Wrong source commit'}
+          Set-Content "$out/source.txt" -Value $source -Encoding ascii
+          Set-Content "$out/proof-sha256.txt" -Value (Get-FileHash $proof -Algorithm SHA256).Hash -Encoding ascii
+          $zip="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'Verified portable Godot console binary missing'}
+          & $exec --headless --audio-driver Dummy --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exec --headless --audio-driver Dummy --path "$app/game" --script $proof -- "--side=$env:SIDE" "--out=$out" *> "$out/headless.log"
+          $code=$LASTEXITCODE;Get-Content "$out/headless.log" -Tail 10
+          if($code -or (Select-String "$out/headless.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/headless.log" -Pattern 'SKYLINE_HEADLESS .*errors=0')){throw 'Headless scene contract failed'}
+          if($env:SIDE -eq 'after'){
+            & $exec --headless --audio-driver Dummy --path "$app/game" --script res://tools/park_lawn_test.gd *> "$out/lawn.log"
+            if($LASTEXITCODE -or !(Select-String "$out/lawn.log" -Pattern 'LAWN_TEST checks=21 errors=0 terrain=1')){throw 'Exact park/Hall/sky sector accounting failed'}
+            & $exec --headless --audio-driver Dummy --path "$app/game" --script res://tools/hall_ceiling_art_test.gd *> "$out/ceiling.log"
+            if($LASTEXITCODE -or !(Select-String "$out/ceiling.log" -Pattern 'HALL_CEILING_HEADLESS .*errors=0')){throw 'Existing hall roof/fixtures failed'}
+          }
+          $argsList=@('--path',"$app/game",'--resolution','960x540','--rendering-method','forward_plus','--rendering-driver','d3d12','--audio-driver','Dummy','--script',$proof,'--',"--side=$env:SIDE","--out=$out",'--native')
+          if($env:SIDE -eq 'after'){$argsList += '--cost-probe'}
+          & $exec @argsList *> "$out/native.log"
+          $code=$LASTEXITCODE;Get-Content "$out/native.log" -Tail 30
+          if($code -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/native.log" -Pattern 'SKYLINE_NATIVE .*errors=0 originals=8')){throw 'Raw FullHD live-career witness failed'}
+          $png=@(Get-ChildItem "$out/*.png")
+          if($png.Count -ne 8){throw 'Missing a matched camera'}
+          if(@($png|ForEach-Object {(Get-FileHash $_.FullName).Hash}|Sort-Object -Unique).Count -ne 8){throw 'Duplicate camera image'}
+          $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File -Encoding utf8 "$out/hashes.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skyline-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/skyline-originals/
+          retention-days: 7
+  paired:
+    needs: proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: skyline-*-native-originals
+          path: witnesses
+      - name: Verify identical world and camera contracts, raw frames and positive bounded actual direct cost
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, math, os, struct
+          from pathlib import Path
+          base=Path("witnesses")
+          dirs=[base/f"skyline-{side}-native-originals" for side in ("before","after")]
+          assert (dirs[0]/"source.txt").read_text().strip()=="ab9e4b4937f5025ff34ae2edf292bb9a5644e25c"
+          assert (dirs[1]/"source.txt").read_text().strip()==os.environ["GITHUB_SHA"]
+          assert (dirs[0]/"proof-sha256.txt").read_bytes()==(dirs[1]/"proof-sha256.txt").read_bytes()
+          def read(d,n): return json.loads((d/n).read_text())
+          head=[read(d,"headless.json") for d in dirs]
+          native=[read(d,"native.json") for d in dirs]
+          for rows in [head,native]:
+              assert [r["side"] for r in rows]==["before","after"] and all(r["errors"]==0 for r in rows)
+              for field in ("layout_sha","light_sha","original_batches_sha","contact_sha"):
+                  assert rows[0][field]==rows[1][field],field
+          assert [r["checks"] for r in head]==[6,3015]
+          assert all(r["renderer"]=="forward_plus" and r["hud_scale"]==1.0 and r["adapter"] for r in native)
+          assert native[0]["gameplay_sha"]==native[1]["gameplay_sha"]
+          assert native[0]["frames"]==native[1]["frames"] and len(native[0]["frames"])==8
+          shots=[]
+          for d,r in zip(dirs,native):
+              hashes=[]
+              for f in r["frames"]:
+                  assert (f["width"],f["height"],f["render_scale"])==(1920,1080,1.0)
+                  raw=(d/f["file"]).read_bytes()
+                  assert raw[:8]==b"\x89PNG\r\n\x1a\n" and raw[12:16]==b"IHDR"
+                  assert struct.unpack(">II",raw[16:24])==(1920,1080) and len(raw)>10000
+                  hashes.append(hashlib.sha256(raw).hexdigest())
+              assert len(set(hashes))==8
+              shots.append(hashes)
+          assert any(a!=b for a,b in zip(*shots)), "No matched view changed"
+          cost=read(dirs[1],"direct-cost.json")
+          assert cost["errors"]==0 and cost["renderer"]=="forward_plus" and cost["adapter"]==native[1]["adapter"]
+          assert cost["software_adapter"]==native[1]["software_adapter"]
+          assert cost["hardware_1ms_gate_applicable"] != cost["software_adapter"]
+          assert cost["frames_per_phase"]==32 and cost["warm_frames"]==16 and len(cost["records"])==2 and [r["time"] for r in cost["records"]]==[2,4]
+          from statistics import median
+          for record in cost["records"]:
+              controls=(record["off_first"],record["off_last"])
+              on=record["on"]
+              assert len(record["state_sha"])==64
+              for phase in (*controls,on):
+                  for k in ("gpu","cpu","wall","draw","prim"):
+                      v=phase[k]
+                      assert len(v)==32 and all(math.isfinite(x) and x>=0 for x in v)
+                      assert abs(median(v)-phase[k+"_p50"])<1e-6
+                  assert all(x>0 for k in ("wall","draw","prim") for x in phase[k])
+                  if not cost["software_adapter"]:
+                      assert all(x>0 for k in ("gpu","cpu") for x in phase[k])
+              assert abs(controls[0]["draw_p50"]-controls[1]["draw_p50"])<=8
+              assert abs(controls[0]["prim_p50"]-controls[1]["prim_p50"])<=10242
+              for k,ceiling,out in (("draw",36,"draw_delta"),("prim",10242,"primitive_delta")):
+                  delta=on[k+"_p50"]-max(c[k+"_p50"] for c in controls)
+                  assert 0<delta<=ceiling and delta==record[out]
+              if cost["hardware_1ms_gate_applicable"]:
+                  assert on["gpu_p50"]-max(c["gpu_p50"] for c in controls)<=1.0
+              print("DIRECT",record["time"],record["draw_delta"],record["primitive_delta"],cost["adapter"])
+          print("PAIRED_SKYLINE_PASS: 16 original FullHD scene frames, strict identical baseline layout/light/rails/save/old transforms")
+          if cost["software_adapter"]:
+              print("Software/WARP draw+primitive gates passed; hardware GPU timing and actual owner RTX FPS are NOT certified.")
+          PY

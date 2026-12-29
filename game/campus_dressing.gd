@@ -201,6 +201,7 @@ static func city(p)->void:
 		p.column(Vector3(x,2.85,44.2),Vector3(.15,5.7,.15),ZINC,2)
 		p.box(Vector3(x,5.72,43.4),Vector3(.1,.1,1.64),ZINC,0,2)
 		p.shape("lamp",Vector3(x,5.66,42.68),Vector3(.32,.08,.56),LIGHT,0,2)
+	preload("res://world/campus_skyline.gd").build(p)
 
 static func build(p)->void:
 	hall(p);store(p,-1);store(p,1);arrivals(p);courts(p);city(p)

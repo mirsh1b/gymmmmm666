@@ -25,20 +25,25 @@ func go()->void:
 		ck(mean.y>mean.x+.025 and mean.y>mean.z+.18 and mean.y<.55 and slopes.x>.04 and slopes.y>.04,"Real naturally green pigment and measured directional blade relief")
 		print("LAWN_MAP mean=",mean," slope=",slopes)
 	ck(terrain==1,"Exactly one physical ground plane")
-	# Preserve the exact original park/canopy render batch count separately
-	# from the approved hall-only roof and paired fixture geometry.
+	# Preserve the actual original park count independently from two approved
+	# separate geometry blocks; classify only exact names, unique counts and
+	# their distinct original shadow classes.
 	const HALL_COUNTS={"HallPressedRoof":1,"HallChannelHousing":9,"HallOpalDiffuser":9}
+	const SKY_COUNTS={"FarSkyline_0_0":46,"FarSkyline_0_1":10,"FarSkyline_0_2":78,"FarSkyline_1_0":48,"FarSkyline_1_1":10,"FarSkyline_1_2":86,"FarSkyline_2_0":47,"FarSkyline_2_1":10,"FarSkyline_2_2":86,"FarSkyline_3_0":48,"FarSkyline_3_1":10,"FarSkyline_3_2":83}
 	var original_batches:=0
-	var actual:Dictionary={}
+	var hall:Dictionary={};var sky:Dictionary={}
 	for b in p.render_batches:
 		var name:=String(b.name)
-		if not HALL_COUNTS.has(name):
+		if HALL_COUNTS.has(name):
+			ck(not hall.has(name) and b.multimesh.instance_count==int(HALL_COUNTS[name]) and b.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_ON,"Exact unique Hall component, original shadow class")
+			hall[name]=true
+		elif SKY_COUNTS.has(name):
+			ck(not sky.has(name) and b.multimesh.instance_count==int(SKY_COUNTS[name]) and b.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,"Intentional far sector count and no shadow")
+			sky[name]=true
+		else:
 			original_batches+=1
-			continue
-		ck(not actual.has(name) and b.multimesh.instance_count==int(HALL_COUNTS[name]) and b.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_ON,"Exact unique hall render component, original shadow class")
-		actual[name]=true
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and original_batches==219 and p.specimen_lods.size()==18,"Original moving/camera/lighting bounds and 219 district batches unchanged; exact 14 added source canopy LOD chunks retained")
-	ck(actual.size()==3 and p.render_batches.size()==222,"Three intentional separate hall roof/fixture batches; no other drawable additions")
+	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and original_batches==219 and p.specimen_lods.size()==18,"Original movement/camera/lighting bounds and 219 district batches unchanged; exact original canopy retained")
+	ck(hall.size()==3 and sky.size()==12 and p.render_batches.size()==234,"Three approved Hall batches, twelve skyline batches, no other drawable additions")
 	print("LAWN_TEST checks=",checks," errors=",bad," terrain=",terrain)
 	y.free();await process_frame
 	quit(1 if bad else 0)
