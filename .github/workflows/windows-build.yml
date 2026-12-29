@@ -100,7 +100,7 @@ jobs:
       - name: Gate current D7 body, gym apparatus, ring release and earned goals
         run: |
           set -o pipefail
-          for script in d7_novice_blend_test d7_biceps_contraction_test scott_implement_test dumbbell_stock_test early_release_visual_test ring_training_test gym_goal_scene_test; do
+          for script in d7_novice_blend_test d7_biceps_contraction_test scott_implement_test dumbbell_stock_test early_release_visual_test ring_training_test gym_goal_scene_test advanced_iron_goal_scene_test; do
             case "$script" in
               scott_implement_test) prefix=dvor-scott-qa ;;
               dumbbell_stock_test) prefix=dvor-bell-qa ;;

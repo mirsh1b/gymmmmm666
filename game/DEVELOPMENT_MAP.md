@@ -17,7 +17,7 @@
 | Утомление и честная доза для восьми мышечных групп | `training_dose.gd`, `anatomical_physique.gd` | `tools/muscle_development_test.gd`, `tools/regional_training_test.gd` |
 | Дневник: навигация, фильтры, пять страниц | `record_book.gd` | `tools/journal_test.gd` |
 | Дневник: компактные строки рекордов, адаптивные колонки и фокус | `record_book.gd`, `journal/record_layout.gd` | `tools/journal_compact_records_test.gd`, `tools/compact_journal_witness.gd` |
-| Цели зала и колец (34 упражнения, единицы и допустимые веса) | `progression.gd`, `journal/record_data.gd` | `tools/progression_test.gd`, `tools/gym_goal_scene_test.gd`, `tools/journal_test.gd` |
+| Цели зала и колец (34 упражнения, единицы и допустимые веса) | `progression.gd`, `journal/record_data.gd` | `tools/progression_test.gd`, `tools/gym_goal_scene_test.gd`, `tools/journal_test.gd`, `tools/advanced_iron_goal_scene_test.gd` |
 | Дневник: как считаются рекорды, история и рейтинг | `journal/record_data.gd` | `tools/journal_test.gd` |
 | Дневник: адаптивное окно, таблицы и график | `journal/record_layout.gd` | `tools/journal_test.gd`, `tools/desktop_navigation_test.gd` |
 | Статические фасады, пешеходный переход и отдельный въезд в гаражный двор | `world/residential_facade.gd`, `world/street_court.gd`, `campus_dressing.gd` | `tools/residential_facade_test.gd`, `tools/street_court_sightline_test.gd`, `tools/static_street_review.gd` (виды Vulkan без персонажей) |

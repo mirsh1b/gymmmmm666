@@ -21,6 +21,8 @@ func _run() -> void:
 	var perfect := {}
 	var old_nodes := 0
 	var extra_by_ex := {}
+	var prior_records := {}
+	var advanced_ids := ["squat100","squat140","scott35_5","scott48","dbpress24","dbpress32","dbrow28","dbrow36","dbraise12","dbraise18","dbtriceps20","dbtriceps28"]
 	var legacy_only := {}
 	for path in Progression.PATHS:
 		for node in path[1]:
@@ -43,11 +45,13 @@ func _run() -> void:
 				check(Progression.completed({exact_key: threshold})[node[0]], "Exact already-earned record credits target " + str(node[0]))
 			var key := "%d:%d" % [ex, roundi(kg * 2.0)]
 			perfect[key] = maxf(float(perfect.get(key, 0.0)), float(node[4]))
+			if str(node[0]) not in advanced_ids:
+				prior_records[key] = maxf(float(prior_records.get(key, 0.0)), float(node[4]))
 			if ex < 22:
 				legacy_only[key] = maxf(float(legacy_only.get(key, 0.0)), float(node[4]))
-	check(old_nodes == 52 and all_nodes.size() == 76 and exercises.size() == Balance.EXERCISE_COUNT, "52 original goals plus two for each of the 12 later exercises")
+	check(old_nodes == 52 and all_nodes.size() == 88 and exercises.size() == Balance.EXERCISE_COUNT, "76 prior goals plus twelve advanced gym goals")
 	for ex in range(22, Balance.EXERCISE_COUNT):
-		check(extra_by_ex.get(ex,0) == 2, "Two goals for new exercise " + str(ex))
+		check(extra_by_ex.get(ex,0) == (4 if ex <= 27 else 2), "Four iron and two ring goals per exercise " + str(ex))
 	var visited := {}
 	for id in Progression.PRIORITY:
 		check(all_nodes.has(id) and not visited.has(id), "Invalid priority ID")
@@ -56,6 +60,10 @@ func _run() -> void:
 				check(visited.has(dep), "Missing or cyclic prerequisite")
 			visited[id] = true
 	check(visited.size() == all_nodes.size(), "Priority must cover every achievement")
+	var prior_done := Progression.completed(prior_records)
+	for id in all_nodes:
+		check(bool(prior_done[id]) == (id not in advanced_ids), "A former complete career keeps exact prior success and no unearned advanced claim: "+id)
+	check(Progression.recommended(prior_records) == "Присед 100 кг × 5", "The former complete career gains a real next target")
 	var beginner := Progression.completed({"9:0": 8.0, "0:0": 5.0, "1:0": 10.0, "5:0": 5.0, "6:120": 1.0, "2:0": 1.0})
 	for value in beginner.values():
 		check(not bool(value), "Old introductory thresholds are no longer achievements")
@@ -93,10 +101,17 @@ func _run() -> void:
 	var before: int=wallet.balance
 	check(wallet.award_achievements(legacy_only)==0 and wallet.balance==before and wallet.claimed.size()==52,"Old claims have no money grant")
 	var prior_wallet:=wallet.snapshot()
+	var former_complete:=Wallet.new()
+	former_complete.restore(prior_wallet,prior_records,[0,0,0,0],123.0)
+	check(former_complete.claimed.size()==76 and former_complete.balance==before, "Former completed career retains all 76 claims and no money")
+	var existing_advanced:=Wallet.new()
+	var former_snapshot:=former_complete.snapshot()
+	existing_advanced.restore(former_snapshot,perfect,[0,0,0,0],123.0)
+	check(existing_advanced.claimed.size()==88 and existing_advanced.balance==before and existing_advanced.transactions==former_snapshot.transactions and existing_advanced.owned==former_snapshot.owned, "Pre-earned advanced records restore without rewards or cosmetic grants")
 	var reopened:=Wallet.new()
 	reopened.restore(prior_wallet,perfect,[0,0,0,0],123.0)
-	check(reopened.balance==before and reopened.claimed.size()==76 and reopened.transactions==prior_wallet.transactions,"Old save with previously earned new-exercise records is recognized without minting money")
-	check(wallet.award_achievements(perfect)==0 and wallet.balance==before and wallet.claimed.size()==76, "Recognize new goals exactly once with no money grant")
+	check(reopened.balance==before and reopened.claimed.size()==88 and reopened.transactions==prior_wallet.transactions,"Old save with previously earned new-exercise records is recognized without minting money")
+	check(wallet.award_achievements(perfect)==0 and wallet.balance==before and wallet.claimed.size()==88, "Recognize new goals exactly once with no money grant")
 	check(wallet.award_achievements(perfect)==0 and wallet.balance==before,"Reopening goals cannot pay twice")
 	for group in Catalog.REQUIREMENTS:
 		for requirement in group:

@@ -68,16 +68,28 @@ const PATHS = [
 	["ЗАЛ", [
 		["squat20", "Присед 20 кг × 3", 22, 20, 3, []],
 		["squat60", "Присед 60 кг × 5", 22, 60, 5, ["squat20"]],
+		["squat100", "Присед 100 кг × 5", 22, 100, 5, ["squat60"]],
+		["squat140", "Присед 140 кг × 3", 22, 140, 3, ["squat100"]],
 		["scott8", "Скотт 8 кг × 5", 23, 8, 5, []],
 		["scott23", "Скотт 23 кг × 5", 23, 23, 5, ["scott8"]],
+		["scott35_5", "Скотт 35,5 кг × 5", 23, 35.5, 5, ["scott23"]],
+		["scott48", "Скотт 48 кг × 3", 23, 48, 3, ["scott35_5"]],
 		["dbpress6", "Жим гантелей по 6 кг × 5", 24, 6, 5, []],
 		["dbpress16", "Жим гантелей по 16 кг × 8", 24, 16, 8, ["dbpress6"]],
+		["dbpress24", "Жим гантелей по 24 кг × 8", 24, 24, 8, ["dbpress16"]],
+		["dbpress32", "Жим гантелей по 32 кг × 5", 24, 32, 5, ["dbpress24"]],
 		["dbrow6", "Тяга гантелей по 6 кг × 5", 25, 6, 5, []],
 		["dbrow18", "Тяга гантелей по 18 кг × 8", 25, 18, 8, ["dbrow6"]],
+		["dbrow28", "Тяга гантелей по 28 кг × 8", 25, 28, 8, ["dbrow18"]],
+		["dbrow36", "Тяга гантелей по 36 кг × 5", 25, 36, 5, ["dbrow28"]],
 		["dbraise2", "Разведение гантелей по 2 кг × 5", 26, 2, 5, []],
 		["dbraise8", "Разведение гантелей по 8 кг × 8", 26, 8, 8, ["dbraise2"]],
+		["dbraise12", "Разведение гантелей по 12 кг × 8", 26, 12, 8, ["dbraise8"]],
+		["dbraise18", "Разведение гантелей по 18 кг × 5", 26, 18, 5, ["dbraise12"]],
 		["dbtriceps6", "Разгибание с гантелью 6 кг × 5", 27, 6, 5, []],
-		["dbtriceps12", "Разгибание с гантелью 12 кг × 8", 27, 12, 8, ["dbtriceps6"]]
+		["dbtriceps12", "Разгибание с гантелью 12 кг × 8", 27, 12, 8, ["dbtriceps6"]],
+		["dbtriceps20", "Разгибание с гантелью 20 кг × 8", 27, 20, 8, ["dbtriceps12"]],
+		["dbtriceps28", "Разгибание с гантелью 28 кг × 5", 27, 28, 5, ["dbtriceps20"]]
 	]],
 	["КОЛЬЦА", [
 		["ringpull3", "3 подтягивания на кольцах", 28, 0, 3, ["hang"]],
@@ -97,7 +109,7 @@ const PATHS = [
 
 # Interleave strength, endurance, grip, static control and explosive skills.
 # All prerequisite nodes precede their dependents.
-const PRIORITY = ["hang", "push", "pull", "dip", "bench", "lsit", "tuckfront", "tuckplanche", "squat20", "scott8", "dbpress6", "dbrow6", "dbraise2", "dbtriceps6", "ringsupport5", "ringpull3", "hang30", "pull10", "dip10", "push40", "pullw", "muassist", "mukip", "mu", "ringdip3", "ringkip1", "ringpullw5", "bench80", "lsit15", "spin180", "advtuck", "handstand", "pushw", "dipw", "oneleg", "straddle", "front", "bench100", "squat60", "scott23", "dbpress16", "dbrow18", "dbraise8", "dbtriceps12", "ringpull8", "ringsupport15", "ringdip8", "spin360", "hang60", "pull25", "pull20w", "mu8", "muw", "ringmu1", "ringkip3", "ringpullw15", "lsit30", "lsitw", "front10", "push30w", "dip30w", "bench140", "front25", "planche", "frontw", "pull30w", "bench180", "lsit30w", "bench200", "mu30w", "front30w", "flag", "frontpull", "bench220", "muone", "ringmu3"]
+const PRIORITY = ["hang", "push", "pull", "dip", "bench", "lsit", "tuckfront", "tuckplanche", "squat20", "scott8", "dbpress6", "dbrow6", "dbraise2", "dbtriceps6", "ringsupport5", "ringpull3", "hang30", "pull10", "dip10", "push40", "pullw", "muassist", "mukip", "mu", "ringdip3", "ringkip1", "ringpullw5", "bench80", "lsit15", "spin180", "advtuck", "handstand", "pushw", "dipw", "oneleg", "straddle", "front", "bench100", "squat60", "scott23", "dbpress16", "dbrow18", "dbraise8", "dbtriceps12", "ringpull8", "ringsupport15", "ringdip8", "spin360", "hang60", "pull25", "pull20w", "mu8", "muw", "ringmu1", "ringkip3", "ringpullw15", "lsit30", "lsitw", "front10", "push30w", "dip30w", "bench140", "front25", "planche", "frontw", "pull30w", "bench180", "lsit30w", "bench200", "mu30w", "front30w", "flag", "frontpull", "bench220", "muone", "ringmu3", "squat100", "scott35_5", "dbpress24", "dbrow28", "dbraise12", "dbtriceps20", "squat140", "scott48", "dbpress32", "dbrow36", "dbraise18", "dbtriceps28"]
 
 # Only the equipment added after the original 22 exercises uses this stricter
 # catalogue validator. Legacy exercises keep their established record semantics.

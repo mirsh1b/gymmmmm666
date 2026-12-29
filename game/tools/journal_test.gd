@@ -17,7 +17,7 @@ func _run() -> void:
 	var advanced: Dictionary={"0":{"sets":14,"quality":0.95,"reps":90,"fastest":0.8},"6":{"sets":8,"relative":1.5}}
 	var before: Dictionary=records.duplicate(true)
 	var goals: Array=Book.goal_rows(records)
-	check(goals.size()==76,"52 original achievements retained, 24 new goals")
+	check(goals.size()==88,"All 76 prior achievements and 12 advanced iron goals")
 	for entry in goals:
 		check(bool(entry.done)==bool(Progress.completed(records)[entry.id]),"Achievement eligibility unchanged")
 	check(Book.next_goals(goals).size()<=3,"Overview limits recommendations")
