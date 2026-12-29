@@ -98,9 +98,12 @@ void fragment() {
 		vec2 uv=p*(surface_kind==0?.50:.52);
 		vec3 sample_col;vec3 pack;
 		if(surface_kind==0){
-			grass_photoscan(p,dFdx(p),dFdy(p),noise2(p*.21+vec2(4.17,8.31)),grass_color,grass_surface,sample_col,rough,photo_slopes);
-			sample_col*=mix(vec3(.72,1.05,.78),vec3(.94,1.0,.95),.28+.28*broad);
-			sample_col*=.88+.20*broad;
+			grass_photoscan(p,dFdx(p),dFdy(p),noise2(p*.21+vec2(4.17,8.31)),OUTPUT_IS_SRGB,grass_color,grass_surface,sample_col,rough,photo_slopes);
+			// Actual lush lawn material, with a little dry autumn variation
+			// at long-distance scale; preserve real blade normals.
+			float dry=smoothstep(.56,.86,broad*.68+patch*.32);
+			sample_col*=mix(vec3(.92,1.02,.92),vec3(1.11,.90,.70),dry*.52);
+			sample_col*=.91+.14*broad;
 		}else{
 			sample_col=texture(walk_color,uv).rgb;pack=texture(walk_surface,uv).rgb;
 			float stone=dot(sample_col,vec3(.2126,.7152,.0722));
