@@ -14,8 +14,16 @@ static func mirror_transform(t:Transform3D,m:Basis)->Transform3D:
 	return Transform3D(m*t.basis*m,m*t.origin)
 static func apply(targets:Array,rig:Skeleton3D,actor,hips:Vector3)->Dictionary:
 	var changed:Dictionary={}
-	if not is_instance_valid(actor) or actor.motion_mode!=1 or actor.last_visual_kind!=1 or not actor.switch_source.is_empty():return changed
+	if not is_instance_valid(actor):return changed
+	var switching_from_pushup:bool=actor.switch_ex==1 and actor.motion_mode in [14,15,16] and not actor.switch_source.is_empty()
+	var switching_to_pushup:bool=actor.motion_mode==1 and actor.switch_ex in [14,15,16] and not actor.switch_source.is_empty()
+	if not switching_from_pushup and not switching_to_pushup and (actor.motion_mode!=1 or actor.last_visual_kind!=1 or not actor.switch_source.is_empty()):return changed
 	var blend:=smoothstep(.68,.985,float(actor.last_mount))
+	# Keep the already planted D7 support through a floor-only selection;
+	# relinquish it continuously as the new authored palm target takes over.
+	var mix:=smoothstep(0.,1.,actor.switch_time/.32)
+	if switching_from_pushup:blend*=clampf(1.-mix+.18*sin(PI*mix),0.,1.)
+	elif switching_to_pushup:blend*=mix
 	if blend<.000001:return changed
 	var stature:float=actor.stature_scale
 	var original:Array=targets.duplicate()

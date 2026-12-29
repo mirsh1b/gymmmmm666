@@ -354,7 +354,10 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		# into a real locked-arm balance. The shoulders stay within IK reach.
 		var frame:=global_transform if is_inside_tree() else transform
 		var top:float=preload("res://athlete_modules/visual_mat_support.gd").top_at(frame.origin)
-		hand = Vector3(0,.030+maxf(0.,top-frame.origin.y)/stature_scale,0)
+		# D7's measured flat loaded palm extends 10.7 mm below the
+		# legacy normalized contact target (10.03–11.71 mm in world
+		# over 167–195 cm). Author the support line at the real surface.
+		hand = Vector3(0,.0410+maxf(0.,top-frame.origin.y)/stature_scale,0)
 		hand_width = 0.25
 		var reach: float = 0.526
 		var width: float = 0.192
@@ -595,6 +598,14 @@ func pose(exercise: int, height: float, sway: float, form: float, mass: float, m
 		if mix>=1.0:
 			switch_source.clear()
 			target=destination
+		elif switch_ex in [1,14,15,16] and exercise in [1,14,15,16]:
+			# Both actions share the same two floor palms; releasing the
+			# hand frame at the midpoint points it through the rubber mat.
+			# Preserve palm support independently of torso/leg contact blend.
+			var floor_gait:Dictionary=target.get("gait",{}).duplicate()
+			floor_gait.floor_hand_contact=true
+			floor_gait.floor_hand_axis=Vector3(0.,lerpf(-.26 if switch_ex==1 else .04,-.26 if exercise==1 else .04,mix),-1.).normalized()
+			target.gait=floor_gait
 	draw_targets(_early_release.targets(self,_visual_release.hinted(target)),muscles,render_ex,render_grip,render_contact)
 	hip = target["hip"]
 	shoulder = target["shoulder"]

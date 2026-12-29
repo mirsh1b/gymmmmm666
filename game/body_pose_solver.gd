@@ -168,6 +168,10 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		var grip_palm:Vector3=Vector3(gait.tool_palms[i]) if gait.has("tool_palms") else (desired_palm(exercise,grip,side,direction) if exercise!=-1 else -x)
 		var grip_frame: Basis = basis_along(Vector3.ZERO,direction,grip_palm)
 		var hand_contact: float = 0.0 if exercise == 19 and i == 0 else contact
+		if bool(gait.get("floor_hand_contact",false)):
+			hand_contact=1.
+			direction=Vector3(gait.floor_hand_axis)
+			grip_frame=basis_along(Vector3.ZERO,direction,Vector3.DOWN)
 		var frame: Basis = relaxed_frame.slerp(grip_frame,hand_contact)
 		if returning:
 			var source_frame: Basis = return_arms["frames"][i]
@@ -277,7 +281,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		var relaxed_curl: float = float(gait["curl"]) if use_gait_arms else 0.14
 		if (stable_stride or returning) and gait.has("hand_curls"):
 			relaxed_curl = float(gait["hand_curls"][i])
-		curl_fingers(i,hand_t,exercise,0.0 if exercise == 19 and i == 0 else contact,relaxed_curl,exercise_grip)
+		curl_fingers(i,hand_t,exercise,1.0 if bool(gait.get("floor_hand_contact",false)) else (0.0 if exercise == 19 and i == 0 else contact),relaxed_curl,exercise_grip)
 		var rest_palm: Vector3 = rest_a[offset+2].lerp(rest_b[offset+2],0.52)
 		var source_palm: Vector3 = palm_normals[i]
 		last_target_errors[i] = (hand_t*(rest_palm+source_palm*radii[i])).distance_to(hands[i])
@@ -315,7 +319,7 @@ func solve(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles:
 		# A planted foot must not swivel when a thick calf's knee pole moves
 		# to the side for clearance. Keep the original sagittal toe intent.
 		var authored_toe:Vector3=(leg[1]-leg[0]).normalized()
-		if exercise in [14,15]:
+		if exercise in [14,15] or bool(gait.get("floor_hand_contact",false)):
 			# Preserve both real bone lengths and ankle target. Slide the knee
 			# around its reachable bend circle only if the mat occludes the calf.
 			var support:Vector2=gait.get("floor_surface_y",Vector2.ZERO)

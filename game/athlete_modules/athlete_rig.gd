@@ -327,6 +327,17 @@ func draw_targets(target: Dictionary, muscles: Array, ex: int, grip: int, contac
 			presentation.pushup_authored_ankle_y=authored_y
 			presentation.pushup_earlier_placement=placement
 	else:reset_pushup_arc()
+	if bool(presentation.get("floor_hand_contact",false)):
+		# The shared floor selection keeps both actual feet/leg support
+		# surfaces available to the limb solver, even while the old alias
+		# is still the push-up during the first half of the visual blend.
+		var floor_frame:=global_transform if is_inside_tree() else transform
+		var mat=preload("res://athlete_modules/visual_mat_support.gd")
+		var surface:=Vector2.ZERO
+		for i in 2:
+			var floor_y:=maxf(mat.top_at(floor_frame*Vector3(target.ankles[i])),mat.top_at(floor_frame*Vector3(target.knees[i])))
+			surface[i]=maxf(0.,floor_y-floor_frame.origin.y)/maxf(stature_scale,.001)
+		presentation=presentation.duplicate();presentation.floor_surface_y=surface
 	draw_body(target["hip"],target["shoulder"],target["head"],target["knees"],target["ankles"],target["hands"],muscles,ex,grip,contact,target["pitch"],target["twist"],presentation)
 
 func draw_body(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, ankles: Array, hands: Array, g: Array, ex: int, grip: int, contact: float = 1.0, foot_pitch: Array = [0.0,0.0], twist: float = 0.0, gait: Dictionary = {}) -> void:
