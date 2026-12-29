@@ -29,6 +29,7 @@ const BRICK := Color("#aa775e")
 const PLINTH := Color("#716b61")
 const FLOOR := Color("#e1ceb0")
 const GLASS := Color("#73999a")
+const HallCeilingArt = preload("res://environment/hall_ceiling_art.gd")
 
 # The treeline, road and housing outside the fence are scenery, not simulation
 # cells. One inclusive boundary is shared by movement, handoff and presentation.
@@ -81,10 +82,13 @@ static func wall(p, x:float,z:float,w:float,d:float,h:float,kind:String,color:Co
 	p.obstacle(Vector3(x,0,z),Vector2(w,d))
 	p.camera_solid(c,size)
 
-static func roof(p,x:float,z:float,w:float,d:float,h:float) -> void:
+static func roof(p,x:float,z:float,w:float,d:float,h:float,pressed:bool=false) -> void:
 	var center:=Vector3(x,h,z)
 	var dims:=Vector3(w,0.22,d)
-	p.box(center,dims,STEEL)
+	if pressed:
+		HallCeilingArt.roof(p,center)
+	else:
+		p.box(center,dims,STEEL)
 	p.camera_solid(center,dims)
 	# Ribbed standing-seam roof, not extra solid columns.
 	for i in range(ceili(w/1.05)):
@@ -184,14 +188,18 @@ static func hall(p) -> void:
 	for z in [-20.0,-5.0]:
 		p.box(Vector3(2,4.76,z),Vector3(22.3,1.30,0.32),STEEL)
 		p.camera_solid(Vector3(2,4.76,z),Vector3(22.3,1.30,0.32))
+	var fixtures:Array[Vector3]=[]
 	for z in [-17.2,-11.8,-6.8]:
 		p.box(Vector3(2,5.04,z),Vector3(22.0,0.37,0.23),STEEL)
 		for x in [-4.7,2.4,9.3]:
-			light_fixture(p,Vector3(float(x),4.78,float(z)),2.6)
+			var pos:=Vector3(float(x),4.78,float(z))
+			fixtures.append(pos)
+			p.lamp_positions.append(pos-Vector3.UP*0.16)
+	HallCeilingArt.fixtures(p,fixtures)
 	for x in [-4.0,8.0]:
 		room_light(p,Vector3(float(x),4,-12.5),12)
 	preload("res://environment/clerestory_keys.gd").attach(p)
-	roof(p,2,-12.5,22.7,15.7,h+0.14)
+	roof(p,2,-12.5,22.7,15.7,h+0.14,true)
 	plaque(p,"ЗАЛ  /  01",Vector3(0,4.15,-4.78),0,Color("#27574f"),3.65)
 
 static func planted_border(p,c:Vector3,length:float) -> void:
