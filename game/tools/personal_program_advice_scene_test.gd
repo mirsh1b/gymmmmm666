@@ -117,6 +117,32 @@ func step_job(job:Advice,before:String,files:Dictionary)->Dictionary:
 	if not ck(n>=result.rows_total and n<=2*result.rows_total and result.done and result.valid and result.rows_ready==result.rows_total and result.days.size()==3 and not Rows.clean_days(result.days).is_empty(),"Exact complete bounded 3-day preview"):return {}
 	return result
 
+# JSON numbers are parsed as float, while live exercise/grip IDs are
+# ints. Array equality is type-sensitive in Godot. Compare every exact
+# numeric value after type normalization, not rounded/tolerant values.
+func same_history_numbers(a:Variant,b:Variant)->bool:
+	if not a is Array or not b is Array or a.size()!=b.size():return false
+	for i in range(a.size()):
+		if not a[i] is Array or not b[i] is Array or a[i].size()!=5 or b[i].size()!=5:return false
+		for j in range(5):
+			var x:Variant=a[i][j];var y:Variant=b[i][j]
+			if not (x is int or x is float) or not (y is int or y is float):return false
+			if not is_finite(float(x)) or not is_finite(float(y)) or float(x)<0.0 or float(x)>1e9 or float(x)!=float(y):return false
+			if j==1 or j==3:
+				var hi:int=33 if j==1 else 2
+				if float(x)<0.0 or float(x)>float(hi) or float(x)!=floorf(float(x)):return false
+	return true
+
+func history_types(rows:Variant)->Array:
+	var out:Array=[]
+	if not rows is Array:return out
+	for row in rows:
+		if row is Array:
+			var types:Array=[]
+			for value in row:types.append(typeof(value))
+			out.append(types)
+	return out
+
 func actual_history_value(ex:int)->Dictionary:
 	for i in range(g.record_history.size()-1,-1,-1):
 		var row:Array=g.record_history[i]
@@ -159,7 +185,25 @@ func run()->void:
 	if not ck(not g.mounted and not g.active and g.records.get("1:0",0.)==5,"Ordinary E settlement saves actual five-rep PB"):quit(1);return
 	var history_hold:=actual_history_value(9);var history_push:=actual_history_value(1)
 	var earned:Dictionary=app.store.read_slot(0)
-	if not ck(not history_hold.is_empty() and not history_push.is_empty() and history_hold.value==snappedf(real_hold,.01) and history_push.value==5.0 and earned.records==g.records and earned.record_history==g.record_history and not earned.has(KEY_FIELD),"Actual canonical PB events and persistent history, no previously chosen personal plan"):quit(1);return
+	var history_matches:=same_history_numbers(earned.get("record_history",[]),g.record_history)
+	var hold_ok:bool=not history_hold.is_empty() and history_hold.value==snappedf(real_hold,.01)
+	var push_ok:bool=not history_push.is_empty() and history_push.value==5.0
+	var records_ok:bool=earned.get("records",{})==g.records
+	var no_plan:bool=not earned.has(KEY_FIELD)
+	print("ADVICE_EARNED_OBSERVED raw_hold=",real_hold," snapped_hold=",snappedf(real_hold,.01)," derived=",JSON.stringify([history_hold,history_push],"",true,true)," disk_records=",JSON.stringify(earned.get("records",{}),"",true,true)," live_records=",JSON.stringify(g.records,"",true,true)," disk_history=",JSON.stringify(earned.get("record_history",[]),"",true,true)," live_history=",JSON.stringify(g.record_history,"",true,true)," disk_types=",history_types(earned.get("record_history",[]))," live_types=",history_types(g.record_history)," strict_variant_history=",earned.get("record_history",[])==g.record_history," exact_numeric_history=",history_matches," hold_ok=",hold_ok," push_ok=",push_ok," records_ok=",records_ok," no_plan=",no_plan)
+	if not ck(hold_ok and push_ok and records_ok and history_matches and no_plan,"Actual canonical PB events and exact numeric persistent history, no previously chosen personal plan"):quit(1);return
+	ck(not (earned.get("record_history",[])==g.record_history) and history_matches,"Real JSON number type conversion, every persisted numeric value exactly equal")
+	# The comparator is not an approximation or schema bypass. Independent
+	# malformed and numerically changed copies of real history must fail.
+	var different_category:Array=earned.record_history.duplicate(true)
+	different_category[0][1]=float(different_category[0][1])+.5
+	ck(not same_history_numbers(different_category,g.record_history),"Fractional exercise ID rejected by exact cross-JSON comparator")
+	var different_value:Array=earned.record_history.duplicate(true)
+	different_value[0][4]=float(different_value[0][4])+.01
+	ck(not same_history_numbers(different_value,g.record_history),"Even a changed 0.01 real record value is not equal")
+	var different_shape:Array=earned.record_history.duplicate(true)
+	different_shape[0].pop_back()
+	ck(not same_history_numbers(different_shape,g.record_history),"Changed five-field history shape rejected")
 	print("ADVICE_EARNED_PB hang=",real_hold," push=",g.records["1:0"]," history=",JSON.stringify([history_hold,history_push])," productive_seconds=",g.total_training)
 	# Open actual ordinary diary, then invoke its bound backend explicitly.
 	tap(KEY_J)
@@ -207,7 +251,7 @@ func run()->void:
 	await g.leave_to_menu();await spin();await app.start_slot(0);g=app.game
 	if not ck(is_instance_valid(g) and g.session_ready,"Actual menu reload"):quit(1);return
 	disable_game();await spin()
-	ck(g.records==earned.records and g.record_history==earned.record_history and g.practice_circuit.weekly_snapshot()==plan and start_job("balanced")==null and not g.practice_circuit.auto_view().active,"Real record history and chosen program persist; advice remains unavailable for active program")
+	ck(g.records==earned.records and same_history_numbers(g.record_history,earned.record_history) and g.practice_circuit.weekly_snapshot()==plan and start_job("balanced")==null and not g.practice_circuit.auto_view().active,"Real record history and chosen program persist; advice remains unavailable for active program")
 	ck(g.practice_circuit.cancel_week(),"Only existing explicit cancel clears selected plan")
 	var reloaded:Advice=start_job("balanced")
 	ck(is_instance_valid(reloaded) and reloaded.current_records==g.records,"After explicit cancel new preview sees actual restored PBs")

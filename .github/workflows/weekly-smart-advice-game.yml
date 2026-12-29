@@ -15,20 +15,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Actual read-only previews, earned records, real saves and existing workout regression
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           $PSNativeCommandUseErrorActionPreference=$false
-          if($env:GITHUB_REF -ne 'refs/heads/qa/weekly-smart-advice-game-1229' -or (git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne 'ab9e4b4937f5025ff34ae2edf292bb9a5644e25c'){throw 'Exact isolated dependency mismatch'}
+          if($env:GITHUB_REF -ne 'refs/heads/qa/weekly-smart-advice-game-1229' -or (git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne '7fe873d321e9fb71afba231b40bf02778e220bda' -or (git rev-parse HEAD^^) -ne 'ab9e4b4937f5025ff34ae2edf292bb9a5644e25c'){throw 'Exact isolated dependency mismatch'}
           $qa="$env:RUNNER_TEMP/smart-advice-game-qa";$out="$qa/out"
           New-Item -ItemType Directory -Force $out | Out-Null
-          $expected=@('.github/workflows/weekly-smart-advice-game.yml','game/core/personal_program_advice.gd','game/core/personal_program_advice.gd.uid','game/core/practice_circuit.gd','game/game.gd','game/tools/personal_program_advice_scene_test.gd','game/tools/personal_program_advice_test.gd','game/tools/personal_program_advice_test.gd.uid')
+          $expected=@('.github/workflows/weekly-smart-advice-game.yml','game/tools/personal_program_advice_scene_test.gd')
+          $totalExpected=@('.github/workflows/weekly-smart-advice-game.yml','game/core/personal_program_advice.gd','game/core/personal_program_advice.gd.uid','game/core/practice_circuit.gd','game/game.gd','game/tools/personal_program_advice_scene_test.gd','game/tools/personal_program_advice_test.gd','game/tools/personal_program_advice_test.gd.uid')
           $actual=@(git -c core.quotepath=false diff --name-only --no-renames HEAD^ HEAD)
-          if($actual.Count -ne 8 -or (($actual|Sort-Object)-join '|') -cne (($expected|Sort-Object)-join '|')){throw 'Exact backend QA scope mismatch'}
+          if($actual.Count -ne 2 -or (($actual|Sort-Object)-join '|') -cne (($expected|Sort-Object)-join '|')){throw 'Exact test-only diagnostic revision mismatch'}
+          $cumulative=@(git -c core.quotepath=false diff --name-only --no-renames HEAD^^ HEAD)
+          if($cumulative.Count -ne 8 -or (($cumulative|Sort-Object)-join '|') -cne (($totalExpected|Sort-Object)-join '|')){throw 'Exact cumulative backend QA scope mismatch'}
           $status=@(git diff --name-status HEAD^ HEAD)
-          if(@($status | Where-Object {$_ -match '^M\s'}).Count -ne 2 -or @($status | Where-Object {$_ -match '^A\s'}).Count -ne 6){throw 'Only Game and circuit adapters may change; six new QA/model paths'}
+          if($status.Count -ne 2 -or @($status | Where-Object {$_ -match '^M\s'}).Count -ne 2){throw 'Only career test and workflow may change'}
+          $cumulativeStatus=@(git diff --name-status HEAD^^ HEAD)
+          if(@($cumulativeStatus | Where-Object {$_ -match '^M\s'}).Count -ne 2 -or @($cumulativeStatus | Where-Object {$_ -match '^A\s'}).Count -ne 6){throw 'Only original Game and circuit adapters may change; six new QA/model paths'}
           $hashes=[ordered]@{
             'game/AGENTS.md'=@{sha256='83b56545aa789033f69bcebe95aea6ea2f3a678805bd4395930e42d126d9b2c5';blob='cc7890e3cd501a004b033afb7c5fb9ae8027378b'}
             'game/core/auto_pacing.gd'=@{sha256='34dcb24b3b78403f6c20c193f6ef48a18bbf9d2dae34da438876c120cfbd05f5';blob='aff9c85ca28058d12ee0701ba85e996015b6bb90'}
@@ -43,7 +48,7 @@ jobs:
             'game/online/host_storage.py'=@{sha256='4e5390e46f79b119a19e98dd261eb57d8a06b4bd4a37d618a25b4294813dc55d';blob='668609f762b6b6548936e9ddbced3aefab0e02d4'}
             'game/online/test_weekly_program.py'=@{sha256='bda714570f869b2f510439e05685350bcfde73936a450fca06a25a285a03cc3a';blob='7ebd13a2cb18646841f29373386f772417e34bcb'}
             'game/project.godot'=@{sha256='7c4e397d039fc59428b4ccd7e042fc1ed3e8b7d7193e46cef9e8aeb3700d9459';blob='a007a67d2de8b3ae9552b194e3042da2f23184c4'}
-            'game/tools/personal_program_advice_scene_test.gd'=@{sha256='ef563e223ee07f549da87d4e578c6da70b770713b6ee1722394381834a2c3a76';blob='1699e622b787696f38f2b78182c1a5166c934f4c'}
+            'game/tools/personal_program_advice_scene_test.gd'=@{sha256='ceb01d99f4581e04d47cbd6e1a1c10bb369de3c820be7e962c9ea5004088feeb';blob='71bb984367837955e3e442b66dfdafaf43977e0b'}
             'game/tools/personal_program_advice_test.gd'=@{sha256='424ef9de05a6615bcc24e9bb9cf7aca1b190c1c9a3708ae4a11e9a986348962a';blob='e663b9eeff349d283df5a91a0059c83ea4cb6a02'}
             'game/tools/personal_program_advice_test.gd.uid'=@{sha256='5946b9b8da75afe8a3954c3d67c83dca2b14acccfd88400cc7d67d97fa6f3137';blob='d2b01c4a7829cccc16bc887b4a5718e074c5783a'}
             'game/tools/practice_circuit_scene_test.gd'=@{sha256='cb324618bf3f19259fdc5d0323fe271808c51ac9c5dd720fc5a98444f2c24a4d';blob='66e31f32ea5c04ee8f29f6cb3d6408f2495e941f'}
@@ -114,7 +119,8 @@ jobs:
           ExactMarker 'advice-model' '^PERSONAL_PROGRAM_ADVICE\s+64\s+checks,\s+0\s+failures\s*$'
           RunGodot 'advice-career' 180 @('--script','res://tools/personal_program_advice_scene_test.gd')
           $result=@(Select-String "$out/advice-career.log" -Pattern '^PERSONAL_PROGRAM_ADVICE_SCENE\s+([1-9][0-9]*)\s+checks,\s+0\s+failures\s*$')
-          if($result.Count -ne 1 -or [int]$result[0].Matches[0].Groups[1].Value -lt 65){throw 'Missing actual complete private career advice validation'}
+          if($result.Count -ne 1 -or [int]$result[0].Matches[0].Groups[1].Value -lt 69){throw 'Missing actual complete private career advice validation'}
+          ExactMarker 'advice-career' '^ADVICE_EARNED_OBSERVED .+ strict_variant_history=false exact_numeric_history=true hold_ok=true push_ok=true records_ok=true no_plan=true$'
           ExactMarker 'advice-career' '^ADVICE_EARNED_PB hang=.+ push=5(?:\.0)? history=.+ productive_seconds=.+$'
           ExactMarker 'advice-career' '^ADVICE_REAL_PRESCRIPTION pb_rows=4 hang_target=4 push_target=3 rows=10 digest=[0-9a-f]{64}$'
           RunGodot 'ordinary-manual' 180 @('--script','res://tools/weekly_program_scene_test.gd')
