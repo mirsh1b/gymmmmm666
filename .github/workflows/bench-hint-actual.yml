@@ -1,0 +1,100 @@
+name: Bench force-failure hint actual A-B QA
+on:
+  push:
+    branches: ['qa/bench-hint-actual-rebase-1229']
+permissions:
+  contents: read
+jobs:
+  bench-hint:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Actual private bench E and Space baseline and candidate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          if($env:GITHUB_REF -ne 'refs/heads/qa/bench-hint-actual-rebase-1229'){throw 'Not the isolated bench hint QA branch'}
+          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne '2f0c612d7960bedcd6dd8084b7ef67ee5edd574d'){throw 'Exact source parent mismatch'}
+          $expected=@('.github/workflows/bench-hint-actual.yml','game/core/session_state.gd','game/tools/bench_hint_actual_test.gd','game/tools/bench_hint_actual_test.gd.uid') | Sort-Object
+          $actual=@(git diff-tree --no-commit-id --name-only -r HEAD | Sort-Object)
+          if(@(Compare-Object $expected $actual).Count -ne 0){throw 'Unexpected QA paths'}
+          $statuses=@(git diff-tree --no-commit-id --name-status -r HEAD)
+          if($statuses.Count -ne 4 -or @($statuses | Where-Object {$_ -match '^M\s+game/core/session_state\.gd$'}).Count -ne 1 -or @($statuses | Where-Object {$_ -match '^A\s'}).Count -ne 3){throw 'Scope must be one literal plus actual witness, generated UID and isolated workflow'}
+          if((git rev-parse HEAD^:game/core/session_state.gd) -ne 'c556abcb6c26a3a4d97de12dfbb5702b045987e4' -or (git rev-parse HEAD:game/core/session_state.gd) -ne '224a59ac0466f279333f9b3baded8ebc8004e012' -or (git rev-parse HEAD:game/tools/bench_hint_actual_test.gd) -ne 'd6ba46eb52f676dbdfeef5b32e811512fb215bbe' -or (git rev-parse HEAD:game/core/exercise.gd) -ne '75cdcdf4e454fc85b5bac548049159028fd25539' -or (git rev-parse HEAD:game/tools/bench_hint_actual_test.gd.uid) -ne 'e05ce492217f1e75a6cf1b105ce8467e24530b2f'){throw 'Wrong original/candidate hint or witness'}
+          $qa="$env:RUNNER_TEMP/bench-hint-actual-rebase-qa";$out="$qa/out"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $source=@('.github/workflows/bench-hint-actual.yml','game/tools/bench_hint_actual_test.gd','game/tools/bench_hint_actual_test.gd.uid','game/core/personal_training_program.gd','game/core/practice_circuit.gd','game/core/session_state.gd','game/core/exercise.gd','game/core/movement.gd','game/core/training_progress.gd','game/core/session_save.gd','game/core/hud_status.gd','game/core/hud_build.gd','game/game.gd','game/startup.gd','game/save_slots.gd','game/project.godot','game/plate_load.gd','game/station_layout.gd')
+          $hashes=@{}
+          foreach($p in $source){$hashes[$p]=@{sha256=(Get-FileHash $p -Algorithm SHA256).Hash;git_blob=(git hash-object $p)}}
+          $hashes | ConvertTo-Json -Depth 3 | Set-Content -Encoding utf8 "$out/source-hashes.json"
+          git rev-parse HEAD HEAD^ 'HEAD^{tree}' | Set-Content -Encoding ascii "$out/source.txt"
+          git diff-tree --no-commit-id --name-status -r HEAD | Set-Content -Encoding ascii "$out/changed-paths.txt"
+          git diff HEAD^ HEAD -- game/core/session_state.gd | Set-Content -Encoding utf8 "$out/hint.patch"
+          $archive="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $archive
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Official pinned engine mismatch'}
+          Expand-Archive $archive $bin
+          $exe=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'Missing Windows console executable'}
+          $version=(& $exe --version | Out-String).Trim()
+          if($LASTEXITCODE -ne 0 -or !$version.StartsWith('4.7.2.stable.official')){throw "Unexpected engine $version"}
+          Set-Content -Path "$out/engine.txt" -Value $version -Encoding ascii
+          $game=(Resolve-Path game).Path
+          function Isolate([string]$variant){
+            $env:APPDATA="$qa/dvor-bench-hint-qa-$variant";$env:LOCALAPPDATA="$qa/dvor-bench-hint-qa-$variant-local";$env:TEMP="$qa/dvor-bench-hint-qa-$variant-temp";$env:TMP=$env:TEMP
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          }
+          function RunGodot([string]$name,[string]$variant,[string[]]$params){
+            Isolate $variant
+            $log="$out/$name.log"
+            & $exe @params *> $log
+            $rc=$LASTEXITCODE;Get-Content $log -Tail 40
+            if($rc -ne 0 -or (Select-String $log -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:|^FAIL ')){throw "$name actual test failed, rc=$rc"}
+          }
+          RunGodot 'import' 'import' @('--headless','--editor','--path',$game,'--import','--quit')
+          New-Item -ItemType Directory -Force "$out/generated-uids" | Out-Null
+          if(!(Test-Path game/tools/bench_hint_actual_test.gd.uid) -or (Get-FileHash game/tools/bench_hint_actual_test.gd.uid -Algorithm SHA256).Hash -ne '9982BF1C1926044B0C7CD59F44BA0CA3156481342F0EC3A93DF414D0B964C68C'){throw 'Actual previous Godot-generated UID changed'}
+          Copy-Item game/tools/bench_hint_actual_test.gd.uid "$out/generated-uids/bench_hint_actual_test.gd.uid"
+          # The checkout is disposable and this is not a ref operation. The
+          # same test/engine/assets/scripts run twice; only State hint differs.
+          foreach($variant in @('baseline','candidate')){
+            try{
+              $sourceCommit=if($variant -eq 'baseline'){'HEAD^'}else{'HEAD'}
+              git restore --source=$sourceCommit --worktree -- game/core/session_state.gd
+              if($LASTEXITCODE -ne 0){throw 'Cannot materialize exact hint variant'}
+              $expectedState=if($variant -eq 'baseline'){'c556abcb6c26a3a4d97de12dfbb5702b045987e4'}else{'224a59ac0466f279333f9b3baded8ebc8004e012'}
+              if((git hash-object game/core/session_state.gd) -ne $expectedState){throw 'Variant bytes wrong'}
+              RunGodot $variant $variant @('--headless','--path',$game,'--script','res://tools/bench_hint_actual_test.gd','--',"--hint-$variant")
+              $log="$out/$variant.log"
+              if(@(Select-String $log -Pattern '^BENCH_HINT_REAL_FAILURE (finish|direct_e) frames=[1-9][0-9]* .* reps=0 ').Count -ne 2){throw "Missing both genuine zero-rep strength failures in $variant"}
+              if(!(Select-String $log -Quiet -Pattern '^BENCH_HINT_ACTUAL checks=[1-9][0-9]* failures=0 height_cm=178 body_kg=50(?:\.0)? loaded_kg=80(?:\.0)? variant=')){throw "Actual fixture/body/hint proof missing in $variant"}
+              $trace=@(Get-ChildItem -LiteralPath $env:APPDATA -Filter 'bench-hint-authority.json' -Recurse -File)
+              if($trace.Count -ne 1){throw "Missing unique actual authority trace $variant"}
+              Copy-Item $trace[0].FullName "$out/$variant-authority.json"
+            } finally {
+              git restore --source=HEAD --worktree -- game/core/session_state.gd
+            }
+          }
+          $before=(Get-FileHash "$out/baseline-authority.json" -Algorithm SHA256).Hash
+          $after=(Get-FileHash "$out/candidate-authority.json" -Algorithm SHA256).Hash
+          if($before -ne $after){throw "Actual controller/ledger or persisted-player authority differs: $before vs $after"}
+          $trace=Get-Content "$out/candidate-authority.json" -Raw | ConvertFrom-Json
+          if($trace.trace.Count -lt 100 -or $trace.saves.Count -ne 5){throw 'Actual trace or save checkpoints incomplete'}
+          foreach($p in $source){if((Get-FileHash $p -Algorithm SHA256).Hash -ne $hashes[$p].sha256 -or (git hash-object $p) -ne $hashes[$p].git_blob){throw "Source changed during A/B $p"}}
+          Write-Host "BENCH_HINT_AB exact_controller_and_player_save=true frames=$($trace.trace.Count) saves=$($trace.saves.Count) sha256=$after"
+          Write-Host 'Only actual headless HUD text changed; both true low-force attempts count zero reps and zero planned sets while fatigue/time increase. Ambient climate and save timestamp are explicitly excluded from the player-authority digest. No native image or animation improvement claim.'
+      - name: Preserve actual before and after logs and authority traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-hint-actual-rebase-AB
+          path: ${{ runner.temp }}/bench-hint-actual-rebase-qa/out/
+          retention-days: 7
