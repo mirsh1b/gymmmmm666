@@ -89,6 +89,13 @@ var iris_material:ShaderMaterial
 var cornea_material:StandardMaterial3D
 var skin_material:ShaderMaterial
 const D7SkinShader=preload("res://assets/cz_d7/d7_skin.gdshader")
+const CC0Groom=preload("res://athlete_modules/d7_cc0_groom.gd")
+var addon_hair:MeshInstance3D
+var addon_beard:MeshInstance3D
+var addon_moustache:MeshInstance3D
+const D7Face=preload("res://athlete_modules/d7_face_variants.gd")
+const D7BeardMask=preload("res://assets/cz_d7/D7_beard_mask.png")
+var neutral_face_source:ArrayMesh
 const D7VeinMask=preload("res://assets/cz_d7/D7_venous_mask.png")
 var briefs_materials:Array[StandardMaterial3D]=[]
 var briefs_colors:Array[Color]=[]
@@ -155,6 +162,8 @@ func setup_appearance()->bool:
 				skin_material.set_shader_parameter("roughness_channel",int(original.roughness_texture_channel))
 				skin_material.set_shader_parameter("normal_strength",original.normal_scale)
 				skin_material.set_shader_parameter("vein_mask",D7VeinMask)
+				skin_material.set_shader_parameter("beard_mask",D7BeardMask)
+				neutral_face_source=m.mesh as ArrayMesh
 				m.set_surface_override_material(surface,skin_material)
 				driver.material_slots[0]=skin_material
 			else:
@@ -169,9 +178,11 @@ func apply_appearance()->void:
 	if skin_material==null:return
 	var tone:int=clampi(int(driver.physique.get("tone",2)),0,Physique.TONES.size()-1)
 	var outfit:Array=Cosmetics.clean(driver.outfit)
-	var key:Array=[tone,driver.skin_quality,driver.veins_visible,driver.hairstyle,outfit.duplicate(),driver.face_identity]
+	var key:Array=[tone,driver.skin_quality,driver.veins_visible,driver.hairstyle,outfit.duplicate(),driver.face_identity,driver.player_face,driver.player_beard]
 	if key==appearance_key:return
 	appearance_key=key
+	apply_player_face()
+	skin_material.set_shader_parameter("beard_style",driver.player_beard)
 	# The exact proof's neutral tone2 is unchanged; the other saved tones
 	# use the same old relative complexion filters over licensed D7 maps.
 	var t:Vector3=Physique.TONES[tone]/Physique.TONES[2]
@@ -195,14 +206,21 @@ func apply_appearance()->void:
 		briefs_materials[1].albedo_color=Color("#c6cad1")
 		briefs_materials[2].albedo_color=Color("#334862")
 	var cap_id:int=int(outfit[2]);var phone_id:int=int(outfit[3])
+	# A fitted cap/over-ear headphone cannot share space with long hair cards.
+	# Keep the saved choice intact; temporarily compress to the original taper.
+	var external:bool=CC0Groom.HAIR_IDS.has(driver.hairstyle)
+	var accessory:bool=cap_id>0 or phone_id in [1,2,3,7,8,9]
+	var style:int=1 if external and accessory else driver.hairstyle
+	var active_external:bool=external and not accessory
 	for m in hair_nodes:
 		var combed:bool=String(m.name).begins_with("Groom")
-		m.visible=driver.hairstyle!=0 and cap_id not in Cosmetics.CAP_HAIR_HIDDEN and (not combed or driver.hairstyle>1)
-		if combed and groom_source!=null and driver.hairstyle>1:
-			var styled:=D7Hair.variant(groom_source,driver.hairstyle)
+		m.visible=not active_external and style!=0 and cap_id not in Cosmetics.CAP_HAIR_HIDDEN and (not combed or style>1)
+		if combed and groom_source!=null and style>1 and not active_external:
+			var styled:=D7Hair.variant(groom_source,style)
 			if m.mesh!=styled:
 				m.mesh=styled
 				for surf:int in m.mesh.get_surface_count():m.set_surface_override_material(surf,groom_overrides[surf])
+	apply_cc0_groom(active_external)
 	apply_resident_irises()
 	var hair_tint:Color=Faces.HAIR_COLORS[int(driver.face_profile[8])] if driver.face_identity>=0 else Color.WHITE
 	for n in hair_materials.size():
@@ -212,6 +230,41 @@ func apply_appearance()->void:
 	if is_instance_valid(props):
 		props.set_items(cap_id,phone_id)
 		update_headwear()
+func groom_node(old:MeshInstance3D,id:String,face:int=0)->MeshInstance3D:
+	if id.is_empty():
+		if is_instance_valid(old):old.hide()
+		return old
+	var m:=old
+	if not is_instance_valid(m):
+		m=MeshInstance3D.new();m.name="FittedCC0Groom";add_child(m)
+	var resource:=CC0Groom.mesh_for(id,face)
+	if resource==null:
+		m.hide();return m
+	m.mesh=resource;m.material_override=CC0Groom.material_for(id);m.show()
+	return m
+func apply_cc0_groom(hair:bool)->void:
+	addon_hair=groom_node(addon_hair,str(CC0Groom.HAIR_IDS[driver.hairstyle]) if hair else "")
+	addon_beard=groom_node(addon_beard,"viking_beard" if driver.player_beard==4 else "",driver.player_face)
+	addon_moustache=groom_node(addon_moustache,"viking_moustache" if driver.player_beard in [2,4] else "",driver.player_face)
+	update_groom_transform()
+func update_groom_transform()->void:
+	var head:int=source_id("Head")
+	if head<0 or head>=targets.size():return
+	var t:Transform3D=targets[head]*render_rest[head].affine_inverse()*face_turn
+	for m:MeshInstance3D in [addon_hair,addon_beard,addon_moustache]:
+		if is_instance_valid(m):m.transform=t
+func apply_player_face()->void:
+	var style:int=driver.player_face
+	var wanted:ArrayMesh=neutral_face_source if style==0 else D7Face.build(neutral_face_source)
+	if wanted==null:return
+	if shape_mesh.mesh!=wanted:
+		var weights:=PackedFloat32Array()
+		for i in D7Face.BASE_COUNT:weights.append(shape_mesh.get_blend_shape_value(i))
+		shape_mesh.mesh=wanted
+		shape_mesh.set_surface_override_material(0,skin_material)
+		for i in D7Face.BASE_COUNT:shape_mesh.set_blend_shape_value(i,weights[i])
+	for i in range(D7Face.BASE_COUNT,shape_mesh.get_blend_shape_count()):
+		shape_mesh.set_blend_shape_value(i,1.0 if i-D7Face.BASE_COUNT==style-1 else 0.0)
 func apply_resident_irises()->void:
 	if opaque_eyes.size()!=2:return
 	if driver.face_identity<0:
@@ -240,6 +293,7 @@ func update_skin_physiology()->void:
 		skin_material.set_shader_parameter("body_mass",Physique.Balance.body_mass(growth))
 
 func update_headwear()->void:
+	update_groom_transform()
 	if not is_instance_valid(props):return
 	var head:int=source_id("Head")
 	if head<0:return
@@ -479,6 +533,19 @@ func update_from_driver()->void:
 	var source_neck:float=render_rest[source_id("Neck")].origin.y
 	var span:float=source_neck-source_pelvis
 	var torso_length:float=pelvis.distance_to(head.origin)
+	# At settled standing, restore a mild version of the licensed source's
+	# cervical curve: neck leans gently forward while the face stays level.
+	# This only changes the two visible neck/head transforms, never IK or
+	# the 44 controls and never a mounted or social animation.
+	var actor=driver.get_parent()
+	var neutral_idle:float=0.0
+	if is_instance_valid(actor) and actor.motion_mode==-1 and actor.return_source.is_empty():
+		neutral_idle=clampf(float(actor.last_pose.get("gait",{}).get("neutral_idle",0.0)),0.,1.)
+	var neck_rest_delta:Vector3=render_rest[source_id("Head")].origin-render_rest[source_id("Neck")].origin
+	var neck_span:Vector3=head.basis.y.normalized()*neck_rest_delta.length()
+	if neutral_idle>0.00001:
+		var neutral_span:Vector3=(up*neck_rest_delta.y+torso.basis.z.normalized()*neck_rest_delta.z).normalized()*neck_rest_delta.length()
+		neck_span=neck_span.lerp(neutral_span,neutral_idle*0.60).normalized()*neck_rest_delta.length()
 	max_primary_origin_error=0.;max_visual_leg_origin_error=0.
 	for i in render_rest.size():
 		var name:String=render_rig.get_bone_name(i)
@@ -488,14 +555,25 @@ func update_from_driver()->void:
 		elif name in ["Pelvis","Spine","Chest","Neck"]:
 			var source_t:float=(render_rest[i].origin.y-source_pelvis)/maxf(span,.0001)
 			var frame:=driver_basis(i,0);frame.y*=clampf(torso_length/span,.70,1.30)
+			if name=="Neck" and neutral_idle>0.00001:
+				frame=Basis(Quaternion(frame.y.normalized(),frame.y.normalized().lerp(neck_span.normalized(),neutral_idle*.70).normalized()))*frame
 			t=Transform3D(frame,pelvis.lerp(head.origin,source_t))
 		elif name=="Head":
 			var src_off:float=render_rest[i].origin.distance_to(render_rest[source_id("Neck")].origin)
 			t=Transform3D(driver_basis(i,1),head.origin+head.basis.y.normalized()*src_off)
+			if neutral_idle>0.00001:
+				# Separate head attitude from the natural cervical curve.
+				# Keep existing idle gaze yaw and align the face gently level.
+				var level:Vector3=t.basis.y.normalized().lerp(Vector3.UP,neutral_idle*.65).normalized()
+				t.basis=Basis(Quaternion(t.basis.y.normalized(),level))*t.basis
+				t.origin=head.origin+neck_span
 		elif name.begins_with("Clavicle"):
 			var control:int=2 if name.ends_with(".L") else 8
 			var dst:Vector3=driver.rig.get_bone_global_pose(control).origin
 			var inner:Vector3=head.origin+(dst-head.origin)*.16
+			# A small sternoclavicular rise retains the anatomical collarbone
+			# slope without moving the actual shoulder or arm endpoints.
+			if neutral_idle>0.00001:inner+=up*(.003*neutral_idle)
 			var axis:Vector3=(dst-inner).normalized()
 			var frame:=driver_basis(i,0)
 			frame=Basis(Quaternion(frame.y.normalized(),axis))*frame

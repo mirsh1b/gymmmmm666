@@ -282,6 +282,9 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var launch: float = smoothstep(0.1,1.2,gait_accel)*smoothstep(0.0,0.85,gait_speed)*(1.0-smoothstep(2.4,RUN_SPEED,gait_speed))
 	idle_clock = fposmod(idle_clock+maxf(dt,0.0),60.0)
 	var idle: float = 1.0-moving
+	# Presentation-only weight for D7's relaxed cervical frame. Do not alter
+	# any controller, foot, arm, hip or exercise target.
+	var neutral_idle:float=(1.0-smoothstep(0.025,0.20,gait_speed))*(1.0-smoothstep(0.03,0.25,absf(gait_turn)))*smoothstep(0.5,1.0,gait_settle)
 	var person_phase: float=float(maxi(walk_identity,0))*0.71
 	var tired: float=smoothstep(0.25,0.95,gait_fatigue)
 	# Integrate the respiratory phase instead of changing its frequency
@@ -710,7 +713,7 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		hands.append(wrist+axis*hand_length*0.52)
 		arm_poles.append(elbow-socket)
 		hand_axes.append(axis)
-	var gait: Dictionary = {"stride_frame":true,"launch":launch,"brake_drive":brake_drive,"direction":gait_direction,"backward":backward_weight,"strafe":side_weight,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40+idle*idle_gaze(idle_clock,walk_identity),-0.26,0.26),"turn_bank":gait_turn_bank}
+	var gait: Dictionary = {"stride_frame":true,"neutral_idle":neutral_idle,"launch":launch,"brake_drive":brake_drive,"direction":gait_direction,"backward":backward_weight,"strafe":side_weight,"pelvis_yaw":pelvis_yaw,"pelvis_roll":pelvis_roll,"foot_yaws":foot_yaws,"arm_poles":arm_poles,"hand_axes":hand_axes,"hand_palms":hand_palms,"hand_curls":hand_curls,"shoulder_offsets":shoulder_offsets,"arm_roll":running,"curl":lerpf(0.14,0.31,running),"head_yaw":clampf(gait_head_lead-float(pivot.get("lag",0.0))*0.40+idle*idle_gaze(idle_clock,walk_identity),-0.26,0.26),"turn_bank":gait_turn_bank}
 	var target: Dictionary = {"hip":hip,"shoulder":shoulder,"head":head,"knees":knees,"ankles":ankles,"hands":hands,"pitch":pitches,"twist":twist,"gait":gait}
 	var ex: int = -1
 	var contact: float = 0.0

@@ -17,7 +17,7 @@ static func styled_vertex(p:Vector3,style:int)->Vector3:
 		6: q.y+=top*front*.031;q.z-=top*front*.008 # quiff
 		7: q.y-=top*.008*(1.-center);q.x*=1.-top*.12 # undercut
 		8: q.y+=top*.009*(1.+sin(p.x*142.+p.z*98.));q.x+=top*.003*sin(p.z*170.);q.z+=top*.003*cos(p.x*150.) # curls
-		9: q.y+=top*center*.050;q.y-=top*(1.-center)*.032;q.x*=1.-top*.24 # mohawk
+		9: q.y+=top*(.004+.041*center);q.x*=1.-top*.05 # safe moderate crest; no scalp compression
 		10: q.y+=top*back*.024;q.z-=top*back*.018;q.x*=1.-top*.15 # swept back for tied top
 	return q
 static func variant(source:ArrayMesh,style:int)->ArrayMesh:

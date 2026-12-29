@@ -51,3 +51,7 @@ Download and extract a complete current Windows release once into a writable fol
 Open Motion Project — ACCAD/The Ohio State University (Advanced Computing Center for the Arts and Design, Motion Capture Lab). Male 1 and Male 2 BVH locomotion clips are used under the Creative Commons Attribution 3.0 Unported (CC BY 3.0) license: https://creativecommons.org/licenses/by/3.0/
 
 Original source: https://accad.ohio-state.edu/research/motion-lab/mocap-system-and-data . The motion was retargeted to D7, edited, bounded and phase-normalized into walk/run cycles for DVOR; the original BVH archives are not included. No endorsement by ACCAD or The Ohio State University is implied. Full motion provenance is provided in `docs/ACCAD_LOCOMOTION.md` inside the game resources and in the project source.
+
+## Благодарности и лицензии причёсок / Groom attribution
+
+Hair-card geometry and textures short02, short03, bob01: MakeHuman Community official system pack (Data Collection AB, Joel Palmius and Jonas Hauquier). Viking moustache and beard: Rehman Polanski, MakeHuman Community bodyparts05. These fitted D7 derivatives use the source CC0 1.0 terms: https://creativecommons.org/publicdomain/zero/1.0/ . Sources: https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html and https://static.makehumancommunity.org/assets/assetpacks/bodyparts05.html . Exact source provenance, adaptations and notices are included in `assets/cz_d7/groom/LICENSE.txt` inside game resources and project source. No claim is made over the original CC0 assets.
