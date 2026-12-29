@@ -251,6 +251,7 @@ static func open_journal(g: State, page: int) -> void:
 		"grip_fatigue":g.grip_fatigue,
 		"power":g.explosive_power,
 		"power_fatigue":g.power_fatigue,
+		"food_kcal":g.nutrition.kcal,
 		"mastery":g.mastery.duplicate(),
 	}
 	g.record_book.practice_circuit=g.practice_circuit

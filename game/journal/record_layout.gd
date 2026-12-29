@@ -16,8 +16,9 @@ const RECORDS = 1
 const ACHIEVEMENTS = 2
 const HISTORY = 3
 const RANKING = 4
+const PROGRAM = 5
 const PAGE_SIZE = 12
-const TAB_NAMES = ["Обзор","Рекорды","Достижения","История","Рейтинг"]
+const TAB_NAMES = ["Обзор","Рекорды","Достижения","История","Рейтинг","Программа"]
 const MAIN_EXERCISES = Data.MAIN_EXERCISES
 const GROUP_NAMES = ["Основные","Тяга","Жим","Статика","Трюки","Зал","Кольца","Все"]
 const BOARD_LIMIT = 5
@@ -295,6 +296,13 @@ func fit_metrics(n:Control)->void:
 	if n is Label or n is BaseButton or n is LineEdit:
 		if not n.has_meta("journal_font"):n.set_meta("journal_font",n.get_theme_font_size("font_size"))
 		n.add_theme_font_size_override("font_size",roundi(int(n.get_meta("journal_font"))*f*text_preference))
+	# The program editor and compact section selector must keep the actual
+	# popup text readable too (PopupMenu is not a Control in this tree).
+	if n is OptionButton and (n.name==&"CompactPagePicker" or n.has_meta("weekly_choice")):
+		var popup:PopupMenu=n.get_popup()
+		popup.add_theme_font_override("font",n.get_theme_font("font"))
+		popup.add_theme_font_size_override("font_size",n.get_theme_font_size("font_size"))
+		popup.add_theme_constant_override("v_separation",roundi(6.*f))
 	if not n.has_meta("journal_min"):n.set_meta("journal_min",n.custom_minimum_size)
 	n.custom_minimum_size=(Vector2(n.get_meta("journal_min"))*f).round()
 	if n is BoxContainer:
@@ -377,8 +385,8 @@ func resize_shell() -> void:
 		var wide:=physical_width>=1080
 		var compact:=physical_width<830
 		if changed:fit_metrics(shell)
-		# The compact selector has all five pages; do not let an oversized
-		# row of five tabs squeeze out the whole ranking/filter area.
+		# The compact selector includes every page; do not let an oversized
+		# rail of tabs squeeze out the whole ranking/filter area.
 		index_rail.visible=not compact
 		jump_to_page.visible=compact
 		if is_instance_valid(page_title):page_title.visible=not compact

@@ -162,6 +162,11 @@ var tree_panel: Control:
 	get: return record_book
 var last_j := false
 var credited_hold := 0.0
+# In-flight only; never saved and never used to pay ordinary progression.
+var weekly_continuous_hold:=0.0
+var weekly_hold_streak:=0.0
+var weekly_scored_at_start:=false
+var weekly_started_with_plan:=false
 const Burst=preload("res://explosive_pull.gd")
 var burst_active:=false
 var burst_used:=false

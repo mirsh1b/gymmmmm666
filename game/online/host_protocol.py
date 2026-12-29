@@ -108,6 +108,8 @@ def valid_nickname(value: object) -> bool:
 def valid_save(data: object) -> bool:
     if not isinstance(data, dict):
         return False
+    if "weekly_program_v1" in data and not valid_weekly_program(data["weekly_program_v1"]):
+        return False
     if "scott_stack" in data and not valid_ez_stack(data["scott_stack"]):
         return False
     if "nickname" in data and not valid_nickname(data["nickname"]):
@@ -202,6 +204,137 @@ def valid_ez_stack(value: object) -> bool:
 
 def valid_ez_weight(weight: object) -> bool:
     return number(weight,8,148) and (weight-8)%2.5==0 and weight not in EZ_HOLES
+
+
+# Optional private weekly prescription. Mirror personal_training_program.gd
+# exactly; it never enters the public profile or NPC/gameplay wire fields.
+WEEKLY_KEY = "weekly_program_v1"
+WEEKLY_TIMED = (3,4,9,10,11,12,13,14,15,16,20,33)
+WEEKLY_DB = (2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,36,40)
+WEEKLY_IRON = (6,22,23,24,25,26,27,29)
+
+
+def weekly_whole(v, lo, hi):
+    return number(v,lo,hi) and int(v)==v
+
+
+def weekly_load(ex, kg):
+    if not number(kg,0,525):
+        return False
+    if ex in (6,22):
+        return valid_bar_weight(kg)
+    if ex==23:
+        return valid_ez_weight(kg)
+    if ex in (24,25,26,27):
+        return kg in WEEKLY_DB
+    if ex==29:
+        return 2.5<=kg<=60 and kg%2.5==0
+    if ex in (0,1,2,3,4,5):
+        return kg<=(80 if ex in (0,2,5) else 50) and kg%2.5==0
+    return kg==0
+
+
+def weekly_row(ex,kg,target,sets,grip=0):
+    return dict(ex=ex,kg=kg,grip=grip,target=target,sets=sets)
+
+
+def weekly_template(name):
+    r=weekly_row
+    if name=="balanced":
+        return [[r(9,0,6,2),r(1,0,3,2),r(22,20,3,2)],[r(23,8,5,2),r(24,6,5,2),r(25,6,5,2)],[r(22,20,4,2),r(1,0,4,2),r(9,0,8,2),r(26,2,5,1)]]
+    if name=="gym":
+        return [[r(22,20,5,2),r(6,25,5,2),r(25,6,5,2),r(26,2,6,1)],[r(22,20,5,2),r(24,6,5,2),r(23,8,5,2),r(27,4,5,1)],[r(6,25,5,2),r(25,6,5,2),r(23,8,5,2),r(9,0,8,1)]]
+    if name=="street":
+        return [[r(0,0,3,2),r(5,0,3,2),r(9,0,8,2)],[r(28,0,1,2),r(32,0,1,2),r(33,0,6,2)],[r(0,0,3,2,2),r(3,0,4,2),r(1,0,5,2),r(9,0,10,1)]]
+    return []
+
+
+def weekly_target(ex,t):
+    if ex in WEEKLY_TIMED:
+        return weekly_whole(t,2,120) and t%2==0
+    return weekly_whole(t,1,1 if ex in (7,8) else 50)
+
+
+def weekly_days(value):
+    if not isinstance(value,list) or len(value)!=3:
+        return False
+    for day in value:
+        if not isinstance(day,list) or not 1<=len(day)<=6:
+            return False
+        seen=set()
+        for row in day:
+            if not isinstance(row,dict) or set(row)!={"ex","kg","grip","target","sets"} or not weekly_whole(row["ex"],0,33):
+                return False
+            ex=row["ex"]
+            if not weekly_load(ex,row["kg"]) or not weekly_whole(row["grip"],0,2 if ex==0 else 0) or not weekly_target(ex,row["target"]) or not weekly_whole(row["sets"],1,4):
+                return False
+            key=(ex,row["kg"],row["grip"],row["target"])
+            if key in seen:
+                return False
+            seen.add(key)
+    return True
+
+
+def weekly_marks(value,days,session,phase):
+    if not isinstance(value,list) or len(value)!=3:
+        return False
+    for day,(marks,rows) in enumerate(zip(value,days)):
+        if not isinstance(marks,list) or len(marks)!=len(rows):
+            return False
+        full=True
+        for vals,row in zip(marks,rows):
+            if not isinstance(vals,list) or len(vals)>row["sets"] or (not full and vals):
+                return False
+            for v in vals:
+                if not weekly_whole(v,row["target"],1e7) or (row["ex"] in WEEKLY_TIMED and v%2!=0) or (row["ex"] in (7,8) and v!=1):
+                    return False
+            full=full and len(vals)==row["sets"]
+        if day<session and not full or day>session and any(marks) or day==session and full==(phase=="active"):
+            return False
+    return True
+
+
+def weekly_recommend(days):
+    result=[[dict(row) for row in day] for day in days]
+    for day in result:
+        for row in day:
+            ex,kg,t=row["ex"],row["kg"],row["target"]
+            if ex in WEEKLY_IRON and t>=8:
+                if ex in (24,25,26,27):
+                    loads=WEEKLY_DB
+                else:
+                    start=8. if ex==23 else (20. if ex in (6,22) else 2.5)
+                    end=148. if ex==23 else (525. if ex in (6,22) else 60.)
+                    loads=tuple(start+i*2.5 for i in range(int((end-start)/2.5)+1) if weekly_load(ex,start+i*2.5))
+                idx=loads.index(kg)
+                if idx+1<len(loads):
+                    row.update(kg=loads[idx+1],target=max(6,min(8,t-2)))
+                    continue
+            row["target"]=min(120 if ex in WEEKLY_TIMED else (1 if ex in (7,8) else 50),t+(2 if ex in WEEKLY_TIMED else 1))
+    return result if weekly_days(result) else days
+
+
+def weekly_skeleton(a,b):
+    return all(len(x)==len(y) and all(all(r[k]==s[k] for k in ("ex","grip","sets")) for r,s in zip(x,y)) for x,y in zip(a,b))
+
+
+def valid_weekly_program(v):
+    if not isinstance(v,dict) or set(v)!={"version","selected","cycle","session","phase","days","marks","previous"}:
+        return False
+    if not weekly_whole(v["version"],1,1) or v["selected"] not in ("balanced","gym","street","custom") or not weekly_whole(v["cycle"],1,9999) or not weekly_whole(v["session"],0,2):
+        return False
+    cycle,session,phase,days,marks,prev=(v[k] for k in ("cycle","session","phase","days","marks","previous"))
+    if phase not in ("active","between","complete") or phase=="between" and session==2 or phase=="complete" and session!=2:
+        return False
+    if not weekly_days(days) or not weekly_marks(marks,days,session,phase):
+        return False
+    base=weekly_template(v["selected"])
+    if cycle==1:
+        return isinstance(prev,dict) and not prev and (not base or days==base)
+    if not isinstance(prev,dict) or set(prev)!={"cycle","days","marks"} or not weekly_whole(prev["cycle"],cycle-1,cycle-1):
+        return False
+    old=prev["days"]
+    return weekly_days(old) and weekly_marks(prev["marks"],old,2,"complete") and (days==old or days==weekly_recommend(old)) and (not base or weekly_skeleton(old,base) and (cycle!=2 or old==base))
 
 
 def clean_plates(value: object, weight: float, exercise: int = 6) -> list | None:
