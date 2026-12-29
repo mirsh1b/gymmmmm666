@@ -6,6 +6,8 @@ uniform sampler2D skin_albedo_map : source_color, filter_linear_mipmap_anisotrop
 uniform sampler2D skin_normal_map : hint_normal, filter_linear_mipmap_anisotropic;
 uniform sampler2D skin_roughness_map : filter_linear_mipmap_anisotropic;
 uniform sampler2D vein_mask : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D beard_mask : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform int beard_style : hint_range(0,4) = 0;
 uniform vec3 skin_filter = vec3(1.0);
 uniform int detail_level : hint_range(0,3) = 2;
 uniform bool veins_enabled = true;
@@ -41,6 +43,15 @@ void fragment() {
     float moisture = clamp(sweat,0.0,1.0) * mask.g;
     ROUGHNESS = clamp(rough_data*roughness_factor - moisture*.09, .18, 1.0);
     ROUGHNESS=mix(ROUGHNESS,pants_pattern==4?.64:.82,garment);
+    // Fitted derivative hair coverage; default does not sample the map.
+    if (beard_style > 0) {
+        vec4 b = texture(beard_mask,UV);
+        float coverage = beard_style==1 ? b.r*.42 : (beard_style==2 ? b.b*.82 : (beard_style==3 ? max(b.g,b.b*.9)*.83 : b.r*.92));
+        float follicle = mix(.45,1.0,b.a);
+        float hair = clamp(coverage*follicle,0.0,.95);
+        ALBEDO = mix(ALBEDO,vec3(.032,.024,.019),hair);
+        ROUGHNESS = mix(ROUGHNESS,.82,hair);
+    }
     METALLIC = 0.0;
     SPECULAR = .5;
     if (detail_level > 0) {

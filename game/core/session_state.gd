@@ -209,6 +209,8 @@ var physique_preview: Dictionary={}
 var local_pump: Array=Physique.zero6()
 var skin_sweat:=0.0
 var tone_select: OptionButton
+var face_select:OptionButton
+var beard_select:OptionButton
 var visual_notice: Label
 var last_t := false
 var records: Dictionary = {}
@@ -417,6 +419,10 @@ var minus: Button
 var plus: Button
 var hud_timer := 0.0
 var hairstyle: int = 2
+var player_face:int=0
+var player_beard:int=0
+var preview_face:int=0
+var preview_beard:int=0
 var wardrobe_open: bool = false
 var wardrobe_selection: int = 2
 var outfit: Array = [0,0,0,0]

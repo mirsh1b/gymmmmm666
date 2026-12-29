@@ -89,6 +89,9 @@ var iris_material:ShaderMaterial
 var cornea_material:StandardMaterial3D
 var skin_material:ShaderMaterial
 const D7SkinShader=preload("res://assets/cz_d7/d7_skin.gdshader")
+const D7Face=preload("res://athlete_modules/d7_face_variants.gd")
+const D7BeardMask=preload("res://assets/cz_d7/D7_beard_mask.png")
+var neutral_face_source:ArrayMesh
 const D7VeinMask=preload("res://assets/cz_d7/D7_venous_mask.png")
 var briefs_materials:Array[StandardMaterial3D]=[]
 var briefs_colors:Array[Color]=[]
@@ -155,6 +158,8 @@ func setup_appearance()->bool:
 				skin_material.set_shader_parameter("roughness_channel",int(original.roughness_texture_channel))
 				skin_material.set_shader_parameter("normal_strength",original.normal_scale)
 				skin_material.set_shader_parameter("vein_mask",D7VeinMask)
+				skin_material.set_shader_parameter("beard_mask",D7BeardMask)
+				neutral_face_source=m.mesh as ArrayMesh
 				m.set_surface_override_material(surface,skin_material)
 				driver.material_slots[0]=skin_material
 			else:
@@ -169,9 +174,11 @@ func apply_appearance()->void:
 	if skin_material==null:return
 	var tone:int=clampi(int(driver.physique.get("tone",2)),0,Physique.TONES.size()-1)
 	var outfit:Array=Cosmetics.clean(driver.outfit)
-	var key:Array=[tone,driver.skin_quality,driver.veins_visible,driver.hairstyle,outfit.duplicate(),driver.face_identity]
+	var key:Array=[tone,driver.skin_quality,driver.veins_visible,driver.hairstyle,outfit.duplicate(),driver.face_identity,driver.player_face,driver.player_beard]
 	if key==appearance_key:return
 	appearance_key=key
+	apply_player_face()
+	skin_material.set_shader_parameter("beard_style",driver.player_beard)
 	# The exact proof's neutral tone2 is unchanged; the other saved tones
 	# use the same old relative complexion filters over licensed D7 maps.
 	var t:Vector3=Physique.TONES[tone]/Physique.TONES[2]
@@ -212,6 +219,18 @@ func apply_appearance()->void:
 	if is_instance_valid(props):
 		props.set_items(cap_id,phone_id)
 		update_headwear()
+func apply_player_face()->void:
+	var style:int=driver.player_face
+	var wanted:ArrayMesh=neutral_face_source if style==0 else D7Face.build(neutral_face_source)
+	if wanted==null:return
+	if shape_mesh.mesh!=wanted:
+		var weights:=PackedFloat32Array()
+		for i in D7Face.BASE_COUNT:weights.append(shape_mesh.get_blend_shape_value(i))
+		shape_mesh.mesh=wanted
+		shape_mesh.set_surface_override_material(0,skin_material)
+		for i in D7Face.BASE_COUNT:shape_mesh.set_blend_shape_value(i,weights[i])
+	for i in range(D7Face.BASE_COUNT,shape_mesh.get_blend_shape_count()):
+		shape_mesh.set_blend_shape_value(i,1.0 if i-D7Face.BASE_COUNT==style-1 else 0.0)
 func apply_resident_irises()->void:
 	if opaque_eyes.size()!=2:return
 	if driver.face_identity<0:
