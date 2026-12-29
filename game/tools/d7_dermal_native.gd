@@ -7,6 +7,7 @@ var side:=""
 var out:=""
 var checks:=0
 var failures:=0
+var validate_only:=false
 func _initialize()->void:call_deferred("go")
 func ck(ok:bool,reason:String)->void:
  checks+=1
@@ -36,16 +37,23 @@ func go()->void:
  for arg in OS.get_cmdline_user_args():
   if arg.begins_with("--side="):side=arg.trim_prefix("--side=")
   if arg.begins_with("--png="):out=arg.trim_prefix("--png=")
- if not side in ["before","after"] or out.is_empty() or DisplayServer.get_name()=="headless":
+  if arg=="--validate-only":validate_only=true
+ if not side in ["before","after"] or out.is_empty() or (DisplayServer.get_name()=="headless" and not validate_only):
   push_error("Native side/output required");quit(2);return
  seed(42872)
  var app=load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
  var path:="user://dermal-proof-%d-%d"%[OS.get_process_id(),Time.get_ticks_usec()]
  app.store=Slots.new(path,path+"/unused.json")
  var growth:Array=[];growth.resize(6);growth.fill(1.6);var groups:Array=[];groups.resize(16);groups.fill(1.6)
- var fixture:={"nickname":"D7 QA","height_cm":190,"growth":growth,"physique":{"fat":9.,"tone":2,"groups":groups},"version":11,"yard_population":30,"hairstyle":1,"outfit":[0,0,0,0]}
- ck(app.store.write_slot(0,fixture)==OK,"Isolated 190cm/130kg fixture saved")
- root.add_child(app);await frames(4);await app.start_slot(0)
+ var fixture:={"nickname":"D7 QA","height_cm":190,"growth":growth,"physique":{"fat":9.,"tone":2,"groups":groups},"version":11,"yard_population":30,"strength":[160,160,160,160,160,160],"endurance":[120,120,120,120,120,120],"explosive_power":140.,"grip_strength":290.,"grip_endurance":180.,"hairstyle":1,"outfit":[0,0,0,0]}
+ ck(app.store.write_slot(0,fixture)==OK and app.store.occupied(0) and not app.store.read_slot(0).is_empty(),"Isolated 190cm/130kg fixture saved and readable")
+ if failures:app.free();quit(1);return
+ root.add_child(app);await frames(4)
+ var menu_deadline:=Time.get_ticks_msec()+90000
+ while not is_instance_valid(app.menu) and Time.get_ticks_msec()<menu_deadline:await process_frame
+ ck(is_instance_valid(app.menu) and app.menu.store.occupied(0),"Actual menu loaded the isolated occupied slot")
+ if failures:quit(1);return
+ await app.start_slot(0)
  var deadline:=Time.get_ticks_msec()+90000
  while (not is_instance_valid(app.game) or not app.game.session_ready) and Time.get_ticks_msec()<deadline:await process_frame
  ck(is_instance_valid(app.game) and app.game.session_ready,"Actual saved career startup")
@@ -65,6 +73,9 @@ func go()->void:
  print("DERMAL_GEOMETRY side=",side," vertices=",original.size()," shape_hash=",hash.finish().hex_encode()," groups=",body.physique.groups," fat=",body.physique.fat," mass=",g.body_mass()," 44=",body.rig.get_bone_count()," 39=",body.cz_d7_visual.render_rig.get_bone_count())
  ck(original.size()==19679 and skin.mesh.get_blend_shape_count()==71 and body.body.mesh==null,"Exact underlying production mesh")
  ck((skin.get_active_material(0) as ShaderMaterial).shader.code.contains("SSS_TRANSMITTANCE_COLOR")== (side=="after"),"Actual candidate shader only after")
+ if validate_only:
+  print("DERMAL_VALIDATE_END side=",side," checks=",checks," errors=",failures)
+  app.queue_free();await frames(3);quit(1 if failures else 0);return
  DirAccess.make_dir_recursive_absolute(out)
  root.mode=Window.MODE_WINDOWED;root.min_size=Vector2i.ZERO;root.size=Vector2i(1280,720)
  DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED);Engine.max_fps=0
