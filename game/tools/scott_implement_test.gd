@@ -24,7 +24,7 @@ func bottom_at(mesh:MeshInstance3D,point:Vector3)->float:
 	return low
 func check_construction()->void:
 	var live:Node3D=gear.scott
-	ck(parked.get_child_count()==19 and live.get_child_count()==19,"nine shaft segments, two stops, eight independent plate positions")
+	ck(parked.get_child_count()==21 and live.get_child_count()==21,"nine shaft segments, two stops, two end clamps, eight initial plate positions")
 	var span:=AABB();var first:=true
 	for i in range(9):
 		var a:MeshInstance3D=parked.get_node("Shaft%d"%i);var b:MeshInstance3D=live.get_node("Shaft%d"%i)
@@ -42,15 +42,16 @@ func check_construction()->void:
 		for j in range(-28,29):actual=minf(actual,bottom_at(shaft,bed.global_position+Vector3(.00001,0,j*.0005)))
 		worst_gap=maxf(worst_gap,absf(actual-h));ck(absf(actual-h)<.00006,"actual steel underside against bed at %d: %s"%[stem_side,actual-h])
 		ck(Layout.blocked(Layout.center(16)+Vector3(stem_side*.28,0,-.535)),"supports remain inside original blocked bench footprint")
-func verify_combo(stack:Array)->void:
+func verify_combo(stack:Array,first_value:int=0)->void:
 	stacks+=1
 	var kg:float=Weights.scott_total(stack);totals[kg]=true
 	g.yard.update_free_weight_racks([],stack);gear.set_scott_stack(stack);gear.draw(23,{"hands":[Vector3(-.17,.9,0),Vector3(.17,.9,0)]},0,0,1,kg,1.)
 	var sd:Array=g.yard.specialty.scott_discs;var hd:Array=gear.discs
 	for side in 2:
 		var outer:=.364
-		for j in 4:
-			var a:MeshInstance3D=sd[side*4+j];var b:MeshInstance3D=hd[side*4+j]
+		var sp:=floori(sd.size()/2.);var hp:=floori(hd.size()/2.)
+		for j in mini(sp,hp):
+			var a:MeshInstance3D=sd[side*sp+j];var b:MeshInstance3D=hd[side*hp+j]
 			ck(a.visible==(j<stack.size()) and a.visible==b.visible,"matching number of visible discs")
 			if not a.visible:continue
 			var v:=float(stack[j]);var sign_side:float=-1. if side==0 else 1.;var width:=.020+.0016*v
@@ -63,9 +64,18 @@ func verify_combo(stack:Array)->void:
 			for part:MeshInstance3D in shelf:
 				var bp:=part.global_transform*part.get_aabb();var gap:=maxf(world_bounds.position.x-bp.end.x,bp.position.x-world_bounds.end.x)
 				min_clear=minf(min_clear,gap);ck(gap>.040,"every support separated laterally from every plate in real world coordinates")
-	if stack.size()<4:
-		for v in Weights.SCOTT_VALUES:
-			if Weights.can_add_scott(stack,v):var next:=stack.duplicate();next.append(v);verify_combo(next)
+		var sign_side:=-1 if side==0 else 1
+		var clamp_a:MeshInstance3D=parked.get_node("EndClamp%d"%sign_side)
+		var clamp_b:MeshInstance3D=gear.scott.get_node("EndClamp%d"%sign_side)
+		var bounds:=clamp_a.transform*clamp_a.get_aabb()
+		var inner:=minf(absf(bounds.position.x),absf(bounds.end.x));var outer_clamp:=maxf(absf(bounds.position.x),absf(bounds.end.x))
+		var disk_edge:=outer-(.003 if not stack.is_empty() else 0.)
+		ck(clamp_a.transform.is_equal_approx(clamp_b.transform) and absf(inner-disk_edge-.002)<.0001 and absf(outer_clamp-inner-.016)<.0001 and outer_clamp<=.61001,"both real clamps enclose this stack and end inside actual steel")
+	var fallback:=Weights.scott_for_weight(kg)
+	ck(Weights.scott_total(fallback)==kg and Weights.scott_used_mm(fallback)<=228,"old mass-only NPC/remote fallback is exact")
+	for i in range(first_value,Weights.SCOTT_VALUES.size()):
+		var v:float=Weights.SCOTT_VALUES[i]
+		if Weights.can_add_scott(stack,v):var next:=stack.duplicate();next.append(v);verify_combo(next,i)
 # Never exercise a personal career slot. The ordinary dedicated profile and
 # project_audit.py's real private custom profile are the only accepted routes.
 func isolated_profile()->bool:
@@ -102,6 +112,26 @@ func run()->void:
 		e();ck(not g.mounted and idle.is_visible_in_tree() and not gear.is_visible_in_tree() and g.yard.specialty.scott_discs[0].get_meta("casting_kg")==2.5,"E returns same composition")
 	ck(app.store.read_slot(0).scott_stack==[2.5],"preserved exact slot stack")
 	verify_combo([])
-	ck(stacks==539 and totals.size()==25 and totals.has(8.) and totals.has(68.),"every legal ordered arrangement and total including both boundaries")
+	ck(stacks==650 and totals.size()==52 and totals.has(8.) and totals.has(148.),"all 650 legal denomination multisets and 52 reachable masses")
+	# A legacy ordered stack, the thinnest maximum and the heaviest physical
+	# total through the real menu/return/save/re-open path. No earned rewards
+	# or records just for changing the equipment.
+	g.walk_pos=Layout.center(id)+Vector3(0,0,1.05);g.athlete.position=g.walk_pos;g.refresh_hud();e()
+	ck(g.mounted and g.exercise==23,"ordinary re-mount before capacity exercise")
+	var baseline_strength:Array=g.strength.duplicate();var old_records:Dictionary=g.records.duplicate();var cash:int=g.economy.balance
+	for stack:Array in [[10.,10.,5.,5.],[1.25,1.25,1.25,1.25,1.25,1.25,1.25,1.25,1.25],[15.,10.,15.,15.,15.]]:
+		g.edit_bench_plates(0)
+		for v in stack:g.bench_plate_select.select(Weights.SCOTT_VALUES.find(v));g.edit_bench_plates(1)
+		ticks(3)
+		ck(g.scott_stack==stack and g.mass==Weights.scott_total(stack) and g.athlete.hand_equipment.displayed==stack and app.store.read_slot(0).scott_stack==stack,"actual menu, physical hand and disk all keep ordered stack")
+		if stack.size()!=4:
+			g.bench_plate_select.select(0);g.edit_bench_plates(1);ticks(2)
+			ck(g.scott_stack==stack and g.bench_add.disabled,"next smallest physical pair correctly refused by capacity")
+		else:ck(not g.bench_add.disabled,"legacy four-pair load still fits more")
+	ck(g.mass==148. and g.strength==baseline_strength and g.records==old_records and cash==g.economy.balance,"preparing 148kg neither earns stats nor fabricates reps")
+	e();ck(not g.mounted and g.yard.specialty.scott_discs[1].get_meta("casting_kg")==10.,"return actual loaded 148kg mixed bar to cradle")
+	await g.leave_to_menu();for i in 4:await process_frame
+	await app.start_slot(0);g=app.game
+	ck(is_instance_valid(g) and g.scott_stack==[15.,10.,15.,15.,15.],"ordinary career reopen retains all five heavy pairs in original order")
 	print("SCOTT_EZ physical combinations=",stacks," totals=",totals.size()," tests=",checks," errors=",bad," max_shaft_registration_mm=",max_relative*1000.," worst_bed_gap_mm=",worst_gap*1000.," smallest_plate_to_support_mm=",min_clear*1000.)
 	app.queue_free();await process_frame;quit(1 if bad else 0)

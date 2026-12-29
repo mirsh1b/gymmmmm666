@@ -39,11 +39,12 @@ var capacity_meter:ProgressBar
 var style_unit:=1.
 var style_pref:=1.
 # Actual ordered plates on one side of the bar. Full bars use the exact
-# authored millimetre widths/gaps; the EZ bar has only a pair-count contract.
+# authored millimetre widths/gaps; the EZ bar uses its own shorter sleeve.
 # This is a read-only schematic, never a physics/capacity input.
 class SleeveDiagram extends Control:
 	const Load=preload("res://plate_load.gd")
 	const Weights=preload("res://free_weights.gd")
+	const EZArt=preload("res://world/scott_implement.gd")
 	var stack:Array=[]
 	var ez:=false
 	var occupied:=0
@@ -52,10 +53,10 @@ class SleeveDiagram extends Control:
 	func _ready()->void:
 		mouse_filter=Control.MOUSE_FILTER_IGNORE;resized.connect(queue_redraw)
 	func set_stack(values:Array,short_bar:bool)->void:
-		stack=values.duplicate();ez=short_bar;occupied=stack.size() if ez else Load.used_mm(stack);capacity=Weights.SCOTT_PAIRS if ez else Load.SLEEVE_MM
+		stack=values.duplicate();ez=short_bar;occupied=Weights.scott_used_mm(stack) if ez else Load.used_mm(stack);capacity=Weights.SCOTT_SLEEVE_MM if ez else Load.SLEEVE_MM
 		var names:=PackedStringArray()
 		for value in stack:names.append(str(value).replace(".",","))
-		accessibility_name=("Схема пар на EZ-грифе: %d / %d. " if ez else "Схема втулки от центра к краю: %d / %d мм. ")%[occupied,capacity]+("Пустой гриф" if stack.is_empty() else "Диски: "+" + ".join(names)+" кг с каждой стороны")
+		accessibility_name=("Схема втулки EZ-грифа: %d / %d мм. " if ez else "Схема втулки от центра к краю: %d / %d мм. ")%[occupied,capacity]+("Пустой гриф" if stack.is_empty() else "Диски: "+" + ".join(names)+" кг с каждой стороны")
 		tooltip_text=accessibility_name;queue_redraw()
 	func _draw()->void:
 		drawn_widths.clear()
@@ -63,22 +64,15 @@ class SleeveDiagram extends Control:
 		var left:=maxf(2.,size.y*.13);var right:=size.x-left;var center:=size.y*.50;var width:=right-left
 		var base:=Color("#101113");var metal:=Color("#535456");var edge:=Color("#c1beb5")
 		draw_rect(Rect2(left,center-size.y*.13,width,size.y*.26),base);draw_rect(Rect2(left,center-size.y*.13,width,size.y*.26),metal,false,maxf(1.,size.y*.026))
-		if ez:
-			var cell:=width/float(capacity)
-			for i in capacity:
-				var box:=Rect2(left+float(i)*cell+cell*.04,center-size.y*.35,cell*.92,size.y*.7)
-				draw_rect(box,Color("#202124"));draw_rect(box,metal,false,maxf(1.,size.y*.026))
-				if i<stack.size():
-					var id:=Load.VALUES.find(float(stack[i]));var tint:=Color(Load.COLORS[id]) if id>=0 else metal
-					draw_rect(box.grow(-maxf(1.,size.y*.045)),tint);drawn_widths.append(cell)
-		else:
-			var cursor:=left;var scale:=width/float(capacity)
-			for value in stack:
-				var id:=Load.VALUES.find(float(value));if id<0:continue
-				var plate_width:=float(roundi(float(Load.WIDTHS[id])*1000.))*scale;var height:=size.y*.84*float(Load.RADII[id])/float(Load.RADII.back());var box:=Rect2(cursor,center-height*.5,plate_width,height)
-				draw_rect(box,Color(Load.COLORS[id]));draw_rect(box,edge,false,maxf(1.,size.y*.023));drawn_widths.append(plate_width);cursor+=(float(roundi(float(Load.WIDTHS[id])*1000.))+float(Load.GAP_MM))*scale
-			draw_line(Vector2(left,center-size.y*.46),Vector2(left,center+size.y*.46),Color("#dcf44e"),maxf(1.5,size.y*.046),true)
-			draw_line(Vector2(right,center-size.y*.33),Vector2(right,center+size.y*.33),metal,maxf(1.5,size.y*.046),true)
+		var cursor:=left;var scale:=width/float(capacity)
+		for value in stack:
+			var id:=Load.VALUES.find(float(value));if id<0:continue
+			var mm:=int(Weights.SCOTT_WIDTH_MM[id]) if ez else roundi(float(Load.WIDTHS[id])*1000.)
+			var radii:Array=EZArt.RADII if ez else Load.RADII;var pigment:=Color(EZArt.PIGMENT[id] if ez else Load.COLORS[id])
+			var plate_width:=float(mm)*scale;var height:=size.y*.84*float(radii[id])/float(radii.back());var box:=Rect2(cursor,center-height*.5,plate_width,height)
+			draw_rect(box,pigment);draw_rect(box,edge,false,maxf(1.,size.y*.023));drawn_widths.append(plate_width);cursor+=(mm+(Weights.SCOTT_GAP_MM if ez else Load.GAP_MM))*scale
+		draw_line(Vector2(left,center-size.y*.46),Vector2(left,center+size.y*.46),Color("#dcf44e"),maxf(1.5,size.y*.046),true)
+		draw_line(Vector2(right,center-size.y*.33),Vector2(right,center+size.y*.33),metal,maxf(1.5,size.y*.046),true)
 
 static func plate_icon(value:float)->Texture2D:
 	if plate_icons.has(value):return plate_icons[value]
@@ -179,7 +173,7 @@ func refresh()->void:
 		"bench","ez","squat":
 			var ez:=weight_kind=="ez";var stack:Array=game.scott_stack if ez else (game.squat_stack if weight_kind=="squat" else game.bench_stack);var available:Array=Iron.SCOTT_VALUES if ez else Plates.VALUES
 			mass.text="%s кг  ·  штанга целиком"%amount
-			var room:="%d/%d пар"%[stack.size(),Iron.SCOTT_PAIRS] if ez else "%d/%d мм"%[Plates.used_mm(stack),Plates.SLEEVE_MM]
+			var room:="%d/%d мм"%[Iron.scott_used_mm(stack),Iron.SCOTT_SLEEVE_MM] if ez else "%d/%d мм"%[Plates.used_mm(stack),Plates.SLEEVE_MM]
 			sleeve.set_stack(stack,ez);capacity_label.text=room;capacity_meter.max_value=sleeve.capacity;capacity_meter.value=sleeve.occupied
 			detail.text="Гриф %s кг   ·   %s   ·   достижимо до %s кг\nНажми номинал, чтобы надеть по диску с каждой стороны."%[Readout.kg(Iron.SCOTT_BAR if ez else Plates.BAR),room,Readout.kg(Iron.SCOTT_MAX if ez else Plates.MAX_TOTAL)]
 			for i in chips.size():chips[i].disabled=blocked() or not (Iron.can_add_scott(stack,available[i]) if ez else Plates.can_add(stack,available[i]))

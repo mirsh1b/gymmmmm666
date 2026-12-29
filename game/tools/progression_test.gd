@@ -74,14 +74,8 @@ func _run() -> void:
 	# Enumerate every legal Scott stack independently of the validator, including
 	# all possible half-kilo keys. A zero value means choosing no additional pair.
 	var all_scott := {}
-	var choices := [0.0] + Iron.SCOTT_VALUES
-	for a in choices:
-		for b in choices:
-			for c in choices:
-				for d in choices:
-					var weights := [a,b,c,d].filter(func(v):return v > 0.0)
-					if Iron.clean_stack(weights) == weights:
-						all_scott[roundi(Iron.scott_total(weights)*2.0)] = true
+	scott_reference(all_scott,0,0,8.)
+	check(all_scott.size()==52,"52 independently reachable physical EZ totals")
 	for half_kg in range(0, roundi(Iron.SCOTT_MAX*2.0)+2):
 		check(Progression.valid_new_load(23, float(half_kg)*0.5) == all_scott.has(half_kg), "Scott catalogue exact weight " + str(half_kg))
 	for ex in [22,23,24,25,26,27,29]:
@@ -113,3 +107,12 @@ func _run() -> void:
 	if failures == 0:
 		print("Achievement tests OK")
 	quit(0 if failures == 0 else 1)
+
+
+# Enumerate unordered choices directly from actual authored thickness and spacing.
+func scott_reference(totals:Dictionary,start:int,mm:int,kg:float)->void:
+	totals[roundi(kg*2.)]=true
+	var values:=[1.25,2.5,5.,10.,15.]
+	for i in range(start,values.size()):
+		var add:=roundi(20.+1.6*float(values[i]))+(3 if mm>0 else 0)
+		if mm+add<=228:scott_reference(totals,i,mm+add,kg+2.*float(values[i]))

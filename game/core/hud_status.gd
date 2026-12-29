@@ -425,7 +425,7 @@ static func refresh_hud(g: State) -> void:
 		var options:Array=State.FreeWeights.SCOTT_VALUES if scott else State.PlateLoad.VALUES
 		var loaded:Array=g.scott_stack if scott else (g.squat_stack if squat else g.bench_stack)
 		var bar_mass:=State.FreeWeights.SCOTT_BAR if scott else State.PlateLoad.BAR
-		var capacity_text:="%d/%d пар"%[loaded.size(),State.FreeWeights.SCOTT_PAIRS] if scott else "%d/%d мм"%[State.PlateLoad.used_mm(loaded),State.PlateLoad.SLEEVE_MM]
+		var capacity_text:="%d/%d мм"%[State.FreeWeights.scott_used_mm(loaded),State.FreeWeights.SCOTT_SLEEVE_MM] if scott else "%d/%d мм"%[State.PlateLoad.used_mm(loaded),State.PlateLoad.SLEEVE_MM]
 		# The Scott selectors are the same manual pair actions, but cannot
 		# offer plates supported only by the full-length bench-press bar.
 		if g.exercise!=g.plate_menu_kind:

@@ -8,6 +8,23 @@ from coop_test_support import (
 
 
 class CoopWorldCases:
+    async def test_live_ez_sleeve_state_and_rejoin(self):
+        from host import STATION_CENTERS
+        host,_=await self.join("host")
+        guest,_=await self.join("guest")
+        x,z=STATION_CENTERS[16]
+        state=[x,0,z,0,1,23,.4,.1,1,0,0,0,1,[0]*6,2,-1,0,0,0]
+        for stack in ([1.25]*9,[15.,15.,15.,15.,10.]):
+            state[9]=8+2*sum(stack)
+            await host.send_json({"type":"state","state":state,"station":16,"plates":stack})
+            arrived=await until(guest,"state")
+            self.assertEqual((arrived["station"],arrived["state"][9],arrived["plates"]),(16,state[9],stack))
+            await asyncio.sleep(.06)
+        await guest.close()
+        guest,welcome=await self.join("guest")
+        self.assertEqual(welcome["player_plates"]["host"],stack)
+        await guest.close();await host.close()
+
     async def test_heartbeat_releases_idle_world_leases(self):
         import time
         from host import PLAYER_LEASE_SECONDS
