@@ -1,5 +1,6 @@
 extends RefCounted
 const Crowd = preload("res://npc_crowd.gd")
+const PairedEyes=preload("res://athlete_modules/paired_eye_focus.gd")
 
 static func snapshots(crowd: Crowd) -> Array:
 	var result: Array = []
@@ -136,6 +137,19 @@ static func _present_roster(crowd: Crowd, ps: Array, states: Array, checkpoint: 
 			crowd.actors[i].pose_interval = Crowd.Weather.pose_interval_for(distance,full_pose)
 		# First display is solved from the real snapshot, never the rig rest pose.
 		crowd.actors[i].prime_npc_pose()
+	# Resolve only after all roster entries are created/removed. Never use an
+	# arbitrary nearby person, the local camera/player, or another agent's ID.
+	var rows:Array=crowd.agents if crowd.authority else checkpoint
+	var duel:Dictionary=crowd.world_duel if crowd.authority else {}
+	if not crowd.authority and rows.size()==Crowd.COUNT and rows[0] is Dictionary:
+		var raw_duel:Variant=rows[0].get("duel_state",{})
+		if raw_duel is Dictionary:duel=raw_duel
+	for i in Crowd.COUNT:
+		var resident=crowd.actors[i]
+		if not is_instance_valid(resident):continue
+		if str(resident.social_state.get("social_kind","")) not in ["chat","chat_wait"] and resident.eye_partner_ref==null:continue
+		var j:=PairedEyes.partner(rows,states,duel,i)
+		resident.set_eye_partner(crowd.actors[j] if j>=0 and is_instance_valid(crowd.actors[j]) else null)
 	if player_available:
 		crowd.update_nameplates()
 

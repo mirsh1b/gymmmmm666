@@ -98,6 +98,8 @@ var last_biceps_weight:=PackedFloat32Array([0.,0.])
 var skin_source_material:StandardMaterial3D
 const ResidentIris=preload("res://assets/cz_d7/d7_resident_iris.gdshader")
 var opaque_eyes:Array[MeshInstance3D]=[]
+const PairedEyeFocus=preload("res://athlete_modules/paired_eye_focus.gd")
+var paired_eye_focus:PairedEyeFocus # visual-only; allocated only when a real conversational pair exists
 var iris_material:ShaderMaterial
 # One private, immutable-in-appearance optical shell for both real eyes.
 var cornea_material:StandardMaterial3D
@@ -627,6 +629,7 @@ func update_from_driver()->void:
 			hold_guarded_pose("unmapped visible joint "+name);return
 		if not t.is_finite():hold_guarded_pose("nonfinite visible joint "+name);return
 		targets[i]=t
+	if paired_eye_focus!=null:paired_eye_focus.apply_chain(targets,source_id("Neck"),source_id("Head"))
 	var support_changed:Dictionary=FloorHandSupport.apply(targets,render_rig,driver.get_parent(),visual_hip_center)
 	max_support_visual_origin_error=0.;max_support_visual_offset=0.
 	for i in support_changed:max_support_visual_offset=maxf(max_support_visual_offset,float(support_changed[i]))
