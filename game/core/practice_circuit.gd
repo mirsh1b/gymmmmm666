@@ -25,6 +25,7 @@ var weekly_can_edit:Callable
 var auto_start_action:Callable
 var auto_stop_action:Callable
 var auto_view_action:Callable
+var weekly_advice_factory:Callable
 var selected:String=""
 var completed:Array[Dictionary]=[]
 
@@ -141,3 +142,12 @@ func auto_start()->bool:return bool(auto_start_action.call()) if auto_start_acti
 func auto_stop()->void:
 	if auto_stop_action.is_valid():auto_stop_action.call()
 func auto_view()->Dictionary:return auto_view_action.call() if auto_view_action.is_valid() else {}
+
+# An optional read-only preview; never changes the current plan or invokes save.
+func bind_weekly_advice(factory:Callable)->void:
+	weekly_advice_factory=factory
+func weekly_advice_available()->bool:return weekly_advice_factory.is_valid()
+func weekly_advice_start(preset:String)->RefCounted:
+	if not weekly_advice_available() or weekly.selected() or active():return null
+	if weekly_can_edit.is_valid() and not bool(weekly_can_edit.call()):return null
+	return weekly_advice_factory.call(preset) as RefCounted
