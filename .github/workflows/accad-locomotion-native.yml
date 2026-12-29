@@ -1,0 +1,61 @@
+name: ACCAD locomotion Windows originals
+on:
+  push:
+    branches: [main, "animation/accad-locomotion-1229"]
+    paths:
+      - game/accad_locomotion.gd
+      - game/athlete_modules/athlete_locomotion.gd
+      - .github/workflows/accad-locomotion-native.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve source bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && github.sha || 'd79ef676ac96e36184e734040c95803be0443ef1' }}
+          persist-credentials: false
+      - name: Shared D7 native locomotion stage: walking, running, turn and release
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path app).Path;$proof=(Resolve-Path evidence/game/tools).Path
+          $out="$env:RUNNER_TEMP/accad-locomotion-originals";$qa="$env:RUNNER_TEMP/dvor-accad-motion-qa"
+          $env:APPDATA="$qa/data";$env:LOCALAPPDATA="$qa/local"
+          New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $source=(git -C $app rev-parse HEAD);Set-Content "$out/source.txt" -Value $source -Encoding ascii
+          if($env:SIDE -eq 'before' -and $source -ne 'd79ef676ac96e36184e734040c95803be0443ef1'){throw 'Before mismatch'}
+          if($env:SIDE -eq 'after' -and $source -ne $env:GITHUB_SHA){throw 'After mismatch'}
+          $zip="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exec --path "$app/game" --fixed-fps 60 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script res://tools/animation_review.gd -- --native-motion "--output=$out" *> "$out/native.log"
+          $code=$LASTEXITCODE;Get-Content "$out/native.log" -Tail 12
+          if($code -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/native.log" -Pattern 'Native locomotion preview complete')){throw 'Stage proof failed'}
+          $png=@(Get-ChildItem "$out/*.png");if($png.Count -ne 108){throw 'Missing matched motion frames'}
+          $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File -Encoding utf8 "$out/hashes.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: accad-motion-${{ matrix.side }}-native-originals
+          path: ${{ runner.temp }}/accad-locomotion-originals/
+          retention-days: 7

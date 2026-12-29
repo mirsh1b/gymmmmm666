@@ -1,5 +1,6 @@
 extends "res://athlete_modules/athlete_rig.gd"
 ## Ground locomotion and contact history on the shared character rig.
+const AccadLocomotion = preload("res://accad_locomotion.gd")
 
 # A uniform root transform preserves the skinned mesh and bone proportions.
 # Apparatus targets compensate for fixed world dimensions.
@@ -332,6 +333,13 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	# resident walking at 1.15 m/s already fully loads each leg. Previously
 	# its pelvis, arm swing and toe clearance were all scaled by 1.15/2.6.
 	var walking_weight:float=smoothstep(0.10,1.10,gait_speed)*(1.0-running)*(1.0-directional_weight*0.90)
+	# Body/arm timing from two real male performers; keep directional, fatigue,
+	# restrained/asymmetric profiles and all contact solving intact.
+	var capture_mix: float = smoothstep(0.25,1.1,gait_speed)*(1.0-directional_weight)*(1.0-0.60*tired)
+	if walk_style_id >= 5:
+		capture_mix *= 0.25
+	var walk_clip: int = posmod(walk_identity,2)
+	var run_clip: int = 2 if walk_clip == 0 else 3
 	var load_wave:float=-sin(phase_angle-0.18)
 	var load_event:float=sin(phase_angle*2.0-1.42)
 	# The captured phase starts at right-foot contact; left is half a cycle later.
@@ -375,6 +383,8 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	# other. Keep individual styles and running/side-step capture intact.
 	lateral=lerpf(lateral,0.0265*load_wave+0.29*walk_lateral-turn_lean*0.35,walking_weight)
 	loading=lerpf(loading,0.016*load_event+0.36*walking_bob,walking_weight)
+	lateral=lerpf(lateral,lerpf(AccadLocomotion.channel(walk_clip,walk_phase,1),AccadLocomotion.channel(run_clip,walk_phase,1),running)*moving-turn_lean*0.35,capture_mix*0.55)
+	loading=lerpf(loading,lerpf(AccadLocomotion.channel(walk_clip,walk_phase,0),AccadLocomotion.channel(run_clip,walk_phase,0),running)*moving,capture_mix*0.42)
 	var hip := Vector3(lateral+0.014*gait_direction.x*side_weight,standing_height-lerpf(0.026,0.039,running)*amount+loading-0.018*launch-0.012*brake_drive-0.012*tired*(1.0-running)*moving,(-0.027+0.012*sin(2.0*phase_angle-0.60))*running-0.013*braking-0.026*launch+0.022*brake_drive)
 	# First yield at the knee, then pass taller over the planted shoe;
 	# a continuously locked knee reads as a walking mannequin.
@@ -384,9 +394,12 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 	var pelvis_roll: float=lerpf(matched_walk_channel("body",walk_phase,4)*float(style.rotation),RunCapture.channel(capture_phase,4)*float(sprint[6]),running)*amount-0.018*gait_direction.x*side_weight
 	pelvis_yaw=lerpf(pelvis_yaw,-0.077*cos(phase_angle-0.07)*float(style.rotation)+0.29*pelvis_yaw,walking_weight)
 	pelvis_roll=lerpf(pelvis_roll,0.054*load_wave+0.24*pelvis_roll,walking_weight)
+	pelvis_yaw=lerpf(pelvis_yaw,lerpf(AccadLocomotion.channel(walk_clip,walk_phase,2),AccadLocomotion.channel(run_clip,walk_phase,2),running)*moving,capture_mix*0.38)
+	pelvis_roll=lerpf(pelvis_roll,lerpf(AccadLocomotion.channel(walk_clip,walk_phase,4),AccadLocomotion.channel(run_clip,walk_phase,4),running)*moving,capture_mix*0.25)
 	var pelvis_right: Vector3 = Vector3.RIGHT.rotated(Vector3.UP,pelvis_yaw).rotated(Vector3.BACK,pelvis_roll)
 	var walk_twist: float=lerpf(-pelvis_yaw*0.85,matched_walk_channel("body",walk_phase,3)*float(style.rotation)*amount,0.38)
 	var twist: float = lerpf(walk_twist,RunCapture.channel(capture_phase,3)*float(sprint[6]),running)*(1.0-0.10*build)+0.012*weight_shift
+	twist=lerpf(twist,lerpf(AccadLocomotion.channel(walk_clip,walk_phase,3),AccadLocomotion.channel(run_clip,walk_phase,3),running)*moving,capture_mix*0.32)
 	var knees: Array = []
 	var ankles: Array = []
 	var hands: Array = []
@@ -646,6 +659,13 @@ func walk(dt: float, speed: float, muscles: Array) -> void:
 		var elbow_flex: float=lerpf(walk_elbow,RunCapture.arm_channel(recorded_phase-0.024,n,1)+float(sprint[3]),running)+0.34*launch*(1.0-running)+0.10*backward_weight+0.05*side_weight
 		var walk_flare: float=lerpf(0.18,clampf(matched_walk_channel("arms",walk_phase,n*4+2)+float(style.flare),0.12,0.40),moving)
 		var flare: float=lerpf(walk_flare,RunCapture.arm_channel(recorded_phase,n,2)+float(sprint[7]),running)+lerpf(0.10,0.055,running)*float(muscles[2])+0.045*side_weight
+		# Capture both sides independently rather than replacing their timing
+		# with identical cosines. Bound the raw performer differences for D7.
+		var arm_channel: int = 6+n*4
+		var accad_swing: float = lerpf(AccadLocomotion.channel(walk_clip,walk_phase,arm_channel),AccadLocomotion.channel(run_clip,walk_phase,arm_channel)-0.25,running)
+		swing_angle=lerpf(swing_angle,clampf(accad_swing,-0.65,0.70)*moving,capture_mix*0.62)
+		var accad_elbow: float=lerpf(AccadLocomotion.channel(walk_clip,walk_phase,arm_channel+1),AccadLocomotion.channel(run_clip,walk_phase,arm_channel+1),running)
+		elbow_flex=lerpf(elbow_flex,clampf(accad_elbow,lerpf(0.08,0.85,running),lerpf(0.75,1.70,running)),capture_mix*0.55)
 		var upper: Vector3 = (-up*cos(swing_angle)+chest_back*sin(swing_angle)+chest_right*side*flare).normalized()
 		var walk_lower: float=lerpf(-0.055,matched_walk_channel("arms",walk_phase,n*4+3),moving)
 		var lower_lateral: float = lerpf(walk_lower,RunCapture.arm_channel(recorded_phase-0.024,n,3),running)
