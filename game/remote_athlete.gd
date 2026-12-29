@@ -32,6 +32,36 @@ var motion_buffer:=MotionBuffer.new()
 var remote_stream_epoch: int=-1
 var remote_was_direct:=false
 var network_frozen:=false
+# Weak node linkage is owned only by the view, never serialized or used by the AI.
+const PairedEyes=preload("res://athlete_modules/paired_eye_focus.gd")
+var eye_partner_ref:WeakRef
+var eye_releasing:=false
+func set_eye_partner(peer:Node)->void:
+	var old:Object=eye_partner_ref.get_ref() if eye_partner_ref!=null else null
+	if peer==old and (peer!=null or eye_partner_ref==null):return
+	eye_partner_ref=weakref(peer) if is_instance_valid(peer) else null
+
+func eye_model():
+	if not is_instance_valid(actor) or not is_instance_valid(actor.anatomical_model) or not actor.anatomical_model.d7_ready():return null
+	return actor.anatomical_model.cz_d7_visual
+
+func step_pair_eyes(dt:float)->void:
+	var own=eye_model()
+	if own==null:return
+	var peer=eye_partner_ref.get_ref() if eye_partner_ref!=null else null
+	if peer==null and own.paired_eye_focus==null:return
+	var target:=Vector3.INF
+	if is_instance_valid(peer) and visible and peer.visible and not network_frozen and not peer.network_frozen and not visual_mounted and social_state.get("phase")=="social" and social_state.get("social_kind") in ["chat","chat_wait"] and float(social_state.get("speech_left",0.))<=0. and not peer.visual_mounted and peer.npc_identity==social_state.get("social_target",-1) and npc_identity==peer.social_state.get("social_target",-1):
+		var other=peer.eye_model()
+		if other!=null:
+			if own.paired_eye_focus==null:own.paired_eye_focus=PairedEyes.new()
+			if other.paired_eye_focus==null:other.paired_eye_focus=PairedEyes.new()
+			if own.paired_eye_focus.calibrate(own) and other.paired_eye_focus.calibrate(other):
+				target=other.paired_eye_focus.eye_world(other)
+	if own.paired_eye_focus!=null:
+		own.paired_eye_focus.advance(own,target,dt)
+		eye_releasing=own.paired_eye_focus.offset!=Vector2.ZERO
+
 const NPC_SAMPLE_INTERVAL := 0.35
 const PLAYER_SAMPLE_INTERVAL := 0.085
 
@@ -364,6 +394,7 @@ func _process(dt: float) -> void:
 	# Presentation only; simulation and positions never pause.
 	if npc and not local_npc and social_collision_fall>=0.0:
 		social_collision_fall+=dt
+	if npc and (eye_partner_ref!=null or eye_releasing):step_pair_eyes(dt)
 	pose_elapsed+=dt
 	if pose_interval>0.0 and pose_elapsed<pose_interval and (not npc or not actor.last_pose.is_empty()):
 		return
