@@ -32,7 +32,7 @@ void fragment() {
     float flow = clamp(pump,0.0,1.0) * mask.g;
     // Conditioned lean athletes reveal their original vessels a little more.
     // Retain zero vein response at/under 80kg and high-fat profiles.
-    float definition = 1.0 + .28*(1.0-smoothstep(9.0,14.0,body_fat))*smoothstep(92.0,125.0,body_mass);
+    float definition = 1.0 + .28*(1.0-smoothstep(9.0,14.0,body_fat))*smoothstep(92.0,125.0,body_mass)*(1.0-garment);
     ALBEDO = base * mix(vec3(1.0),vec3(1.065,0.925,0.945),flow*.60);
     ALBEDO *= mix(vec3(1.0),vec3(.69,.87,.91),clamp(vein*.60*definition,0.0,1.0));
     float weave = 1.0 + .02*sin(UV.x*3760.0)*sin(UV.y*3220.0);
@@ -53,8 +53,8 @@ void fragment() {
     // Regional skin scattering is only a high-quality desktop effect.
     // The existing cloth mask gates all diffusion/transmittance; trousers
     // must not glow. Richer skin tones receive proportionally less scatter.
-    float transmission = texture(dermal_thickness_map,UV).r;
     float skin_only = (1.0-garment) * (detail_level >= 2 ? 1.0 : 0.0);
+    float transmission = skin_only > 0.0 ? texture(dermal_thickness_map,UV).r : 0.0;
     float melanin = clamp(dot(skin_filter,vec3(.2126,.7152,.0722)),.25,1.0);
     SSS_STRENGTH = clamp((.085+.16*transmission+.015*flow)*mix(.72,1.0,melanin),0.0,.26)*skin_only;
     SSS_TRANSMITTANCE_COLOR = vec4(clamp(base*vec3(1.15,.42,.29),vec3(0.0),vec3(1.0)),transmission*skin_only);

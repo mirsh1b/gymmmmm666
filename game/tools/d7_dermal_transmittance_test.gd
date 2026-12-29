@@ -50,7 +50,7 @@ func go()->void:
  m.set_outfit([0,0,0,0]);m.apply_skin_quality(3,true)
  ck(not bool(mat.get_shader_parameter("pants")),"Bare skin recovered")
  ck(SkinShader.code.contains("#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS") and SkinShader.code.contains("float skin_only = (1.0-garment) * (detail_level >= 2 ? 1.0 : 0.0)") and SkinShader.code.contains("SSS_TRANSMITTANCE_COLOR") and SkinShader.code.contains("SSS_STRENGTH"),"Desktop-only scattering and no scattering on covered fabric")
- ck(SkinShader.code.contains("smoothstep(80.0,110.0,body_mass)") and SkinShader.code.contains("smoothstep(9.0,14.0,body_fat)") and SkinShader.code.contains("*definition"),"Vascular enhancement only on already conditioned lean athletes")
+ ck(SkinShader.code.contains("smoothstep(80.0,110.0,body_mass)") and SkinShader.code.contains("smoothstep(9.0,14.0,body_fat)") and SkinShader.code.contains("*definition") and SkinShader.code.contains("smoothstep(92.0,125.0,body_mass)*(1.0-garment)") and SkinShader.code.contains("skin_only > 0.0 ? texture(dermal_thickness_map,UV).r : 0.0"),"Vascular enhancement only on conditioned uncovered skin; skip dermal sampling on low quality/covered fabric")
  ck(before==D7.vertices(m,true) and skin.skin==before_skin and skin.mesh==source and m.physique_packet()==packet,"Optical edit is exact invariant for actual posed vertices, skeleton, morphology/packet")
  print("D7_DERMAL checks=",checks," errors=",failures," finger/torso/calf=",Vector3(finger_mean,torso_mean,calf_mean)," maximum=",max_value," exact_vertices=",before.size())
  a.queue_free();other.queue_free();await process_frame;quit(1 if failures else 0)
