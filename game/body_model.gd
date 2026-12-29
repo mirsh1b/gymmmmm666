@@ -259,6 +259,11 @@ func set_visual_pump(value: float) -> void:
 	visual_pump = next
 	if d7_ready():cz_d7_visual.update_skin_physiology()
 
+func set_player_look(face:int,beard:int)->void:
+	player_face=HeadAccessories.choice(face,HeadAccessories.FACE_NAMES.size())
+	player_beard=HeadAccessories.choice(beard,HeadAccessories.BEARD_NAMES.size())
+	if d7_ready():cz_d7_visual.apply_appearance()
+
 func set_hairstyle(value:int)->void:
 	hairstyle=clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
 	if d7_ready():cz_d7_visual.apply_appearance()
