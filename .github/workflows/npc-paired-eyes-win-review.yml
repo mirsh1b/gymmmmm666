@@ -1,0 +1,281 @@
+name: NPC paired eye focus - Windows 4.7.2 gated review
+on:
+  workflow_dispatch:
+  push:
+    branches: ['review/gym29-npc-eyes-17a6']
+permissions:
+  contents: read
+env:
+  BASE_SHA: '17a6d750351c98db1730f8cc4b6dc73f0552b3b7'
+  SOURCE_TREE: '3e16111fef0e5e612d1ac06af3325c75e7e4e4ea'
+  QA_FILE: '.github/workflows/npc-paired-eyes-win-review.yml'
+jobs:
+  exact-source-windows:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        case: ['regression', '30', '60', '120']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: matrix.case == 'regression'
+        with:
+          python-version: '3.12'
+      - name: Validate exact source and run isolated native Windows headless gates
+        shell: pwsh
+        env:
+          REVIEW_CASE: '${{ matrix.case }}'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $qa=Join-Path $env:RUNNER_TEMP "npc-eye-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-$env:REVIEW_CASE"
+          $out=Join-Path $qa 'evidence'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $repo=(Get-Location).Path
+          $head=(git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -ne $env:GITHUB_SHA) { throw 'Wrong QA checkout' }
+          # Connector-created commits have server metadata. Pin the immutable
+          # verified tree and exact base; derive this checkout's source parent.
+          $env:SOURCE_SHA=(git rev-parse 'HEAD^').Trim()
+          if ($LASTEXITCODE -ne 0 -or $env:SOURCE_SHA -notmatch '^[0-9a-f]{40}$' -or (git rev-parse "$env:SOURCE_SHA^").Trim() -ne $env:BASE_SHA) { throw 'Wrong history or source parent' }
+          if ((git rev-parse "$env:SOURCE_SHA^{tree}").Trim() -ne $env:SOURCE_TREE) { throw 'Wrong source-only tree' }
+          $delta=@(git diff --name-only $env:SOURCE_SHA $head)
+          if ($delta.Count -ne 1 -or $delta[0] -ne $env:QA_FILE) { throw 'QA must add only this workflow' }
+          # Git may default to CRLF on Windows. Re-materialize versioned bytes
+          # from the same index, with no global settings or source edits.
+          git config --local core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { throw 'Could not pin checkout line endings' }
+          git checkout-index -f -a
+          if ($LASTEXITCODE -ne 0) { throw 'Could not restore exact tracked bytes' }
+          $preimages=@(
+            @('game/athlete_modules/cz_d7_visual_candidate.gd','3cba88ecf545a0c5deca9ae243a798b8cfa4b605','2b647dfbdd541876ece5633105d4a132da2b37ac','e495387855128c11dd4f621a56d998241aeb4f7e38261e472ba1c407fa3b94a8'),
+            @('game/athlete_modules/paired_eye_focus.gd','-','7720e573159c0b54e62f43b4d8ea83c3377b4a83','302ff2e30e4dda53a4f9dbc60a8837277e980cbb3d8970cf661810d5729d30b6'),
+            @('game/athlete_modules/paired_eye_focus.gd.uid','-','102e13fd1e803759a946bfaac356bb6841013888','7283c0a67811104021861e36054f3a984afbdf683af4d887cb7368282e70439a'),
+            @('game/npc/presentation.gd','8452ec8dae850cc533f4405f7c3679f03271eadf','e1f9e7b750234427f822b70f09061696d5e33f0d','5039adee9c272ed234abd099027fb65de9d1fe6ef36d7292a45eac6af2e715c7'),
+            @('game/remote_athlete.gd','fd22c67e6788a187c2cf0179c91a4e375025c65f','8a0f178e63c3f79fdc66479c6b5a45ae7ce9038c','9e0943a2130c1fe21e8b778f923a7c9b7e17f6478c0eb5db7daa62bdc33381d0'),
+            @('game/tools/compare_pair_eye_contacts.cpp','-','c514c6664d39cc2ce5e6d0212a44057f87044ada','3ec13c5bd5b1c82b7e0cc43a056225be8b64d40fc679809912c27a19bc60777f'),
+            @('game/tools/npc_paired_eyes_geometry_witness.gd','-','9340e40936197a00146c7cb964b5ff0f255876d3','c4ab5cce8c67d0a3b7b919d5fa30add5e6cbdeb5f13986dcd781e741ff9d3f29'),
+            @('game/tools/npc_paired_eyes_geometry_witness.gd.uid','-','58d7d0adbbd67e83fb658ae73674d924032da24d','1d5278e7560f65c40465e9dc71cb152c22a3106cdf75d2f369a6eeb145a7f445'),
+            @('game/tools/npc_paired_eyes_test.gd','-','f59523bc9784b6ec0b71308f06ac4a3f7bbee98b','e4021c137e537aff5404d765d8fa603d5ab398ae9c271298e814f4ec6b717013'),
+            @('game/tools/npc_paired_eyes_test.gd.uid','-','fff21088bc807565e14df9a2db968ded2270f427','f1492e09de5372a959d7fddfd078b8bd3ac673bdb4f9c08ab44654c0a1968ff2')
+          )
+          function Blob([string]$commit,[string]$path) {
+            $line=[string](git ls-tree $commit -- $path)
+            if ($LASTEXITCODE -ne 0) { throw "Could not read blob $commit $path" }
+            if (!$line) { return '-' }
+            if ($line -notmatch '^100644 blob ([0-9a-f]{40})\s') { throw "Unexpected blob type $line" }
+            return $Matches[1]
+          }
+          $expected=@($preimages | ForEach-Object { $_[0] })
+          $actual=@(git diff --name-only $env:BASE_SHA $env:SOURCE_SHA)
+          if ($actual.Count -ne 10 -or @(Compare-Object $actual $expected).Count) { throw 'Unexpected production/test delta' }
+          $sourceFiles=@()
+          foreach ($row in $preimages) {
+            $path=$row[0]
+            $sha=(Get-FileHash (Join-Path $repo $path) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ((Blob $env:BASE_SHA $path) -ne $row[1] -or (Blob $env:SOURCE_SHA $path) -ne $row[2] -or (Blob $head $path) -ne $row[2] -or $sha -ne $row[3]) { throw "Exact file identity mismatch: $path" }
+            $sourceFiles+=@{path=$path;before_blob=$row[1];after_blob=$row[2];sha256=$sha}
+          }
+          $engineZip=Join-Path $qa 'godot.zip'
+          $engineFolder=Join-Path $qa 'godot'
+          $url='https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip'
+          curl.exe -fsSL --retry 2 --max-time 120 $url -o $engineZip
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $engineZip)) { throw 'Official 4.7.2 Windows download failed' }
+          Expand-Archive $engineZip $engineFolder
+          $engine=(Get-ChildItem $engineFolder -Filter '*_console.exe' -Recurse | Select-Object -First 1).FullName
+          if (!$engine) { throw 'Official console executable not present' }
+          $version=(& $engine --version 2>&1 | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '(^|\s)4\.7\.2\.stable\.official\.[0-9a-f]+') { throw "Unexpected engine: $version" }
+          $metadata=@{base_sha=$env:BASE_SHA;source_sha=$env:SOURCE_SHA;source_tree=$env:SOURCE_TREE;qa_sha=$head;qa_tree=(git rev-parse 'HEAD^{tree}').Trim();files=$sourceFiles;engine_version=$version;engine_archive_sha256=(Get-FileHash $engineZip -Algorithm SHA256).Hash;runner_os=$env:RUNNER_OS;case=$env:REVIEW_CASE;rendering='headless (not a visual witness)';audio='Dummy per-process; no global audio/display changes'}
+          $metadata | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 (Join-Path $out 'source-engine.json')
+          Write-Host "Verified exact source-only candidate $env:SOURCE_SHA (tree $env:SOURCE_TREE), one workflow and Godot $version"
+
+          function Use-PrivateProfile([string]$label,[string]$prefix='paired-eyes-data-') {
+            $env:APPDATA=Join-Path $qa ($prefix+$label)
+            $env:LOCALAPPDATA=Join-Path $qa "cache-$label"
+            $env:TEMP=Join-Path $qa "temp-$label"
+            $env:TMP=$env:TEMP
+            $env:XDG_DATA_HOME=$env:APPDATA
+            $env:XDG_CONFIG_HOME=Join-Path $qa "config-$label"
+            $env:XDG_CACHE_HOME=$env:LOCALAPPDATA
+            foreach ($folder in @($env:APPDATA,$env:LOCALAPPDATA,$env:TEMP,$env:XDG_CONFIG_HOME)) {
+              if (Test-Path $folder) { throw "Profile not fresh: $folder" }
+              New-Item -ItemType Directory -Path $folder | Out-Null
+            }
+          }
+          function Run-Engine([string]$label,[string]$project,[string[]]$engineArgs,[int]$expectedExit=0) {
+            $log=Join-Path $out ($label+'.log')
+            & $engine --headless --audio-driver Dummy --path $project @engineArgs *> $log
+            $rc=$LASTEXITCODE
+            $body=Get-Content $log -Raw
+            if ($rc -ne $expectedExit -or $body -match 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|(?m)^\s*ERROR:') {
+              Get-Content $log -Tail 35
+              throw "$label returned $rc (expected $expectedExit) or engine error"
+            }
+            if ($expectedExit -eq 0 -and $body -match '(?m)^FAIL ') { Get-Content $log -Tail 35; throw "$label has a failed check" }
+            Write-Host "$label exit $rc"
+            return $log
+          }
+          function Witness([string]$log,[string]$variant,[int]$rate,[string]$view,[bool]$reverse,[int]$errors=0) {
+            $body=Get-Content $log -Raw
+            $lines=@([regex]::Matches($body,'(?m)^EYES_WITNESS .+$'))
+            if ($lines.Count -ne 1) { throw "Missing or duplicate EYES_WITNESS in $log" }
+            $line=$lines[0].Value.Trim()
+            $who=if($reverse){'[7, 0]'}else{'[0, 7]'}
+            $turns=if($reverse){'[7, 0, 7, 0, 7, 0]'}else{'[0, 7, 0, 7, 0, 7]'}
+            $front='EYES_WITNESS ["{0}", {1}, {2}, "{3}", ' -f $variant,$rate,$who,$view
+            # Prefix/turn witnesses plus separate validated state/authority/joints hashes.
+            if (!$line.StartsWith($front) -or !$line.Contains($turns) -or $line -notmatch 'authority=([0-9a-f]{64}) states=([0-9a-f]{64}) nonhead=([0-9a-f]{64}) checks=([1-9][0-9]*) errors=([0-9]+)$') { throw "Malformed witness: $line" }
+            $digest=@($Matches[1],$Matches[2],$Matches[3])
+            $checks=[int]$Matches[4]
+            if ([int]$Matches[5] -ne $errors) { throw "Wrong check error count: $line" }
+            $angles=@([regex]::Matches($body,'(?m)^EYES_ANGLE quiet[01] n=([1-9][0-9]*) p50=([0-9.]+) p90=([0-9.]+)'))
+            if ($angles.Count -ne 2) { throw "Missing actual optical metrics: $log" }
+            $metric=@()
+            foreach ($angle in $angles) {
+              $m50=[double]$angle.Groups[2].Value
+              $m90=[double]$angle.Groups[3].Value
+              if ($variant -eq 'after' -and ($m50 -ge 6.0 -or $m90 -ge 10.0)) { throw "$log did not improve optical gaze" }
+              $metric+=@{samples=[int]$angle.Groups[1].Value;p50=$m50;p90=$m90}
+            }
+            return @{variant=$variant;rate=$rate;view=$view;reverse=$reverse;digests=$digest;checks=$checks;errors=$errors;angles=$metric;witness=$line}
+          }
+          $base=Join-Path $qa 'base'
+          git worktree add --detach $base $env:BASE_SHA
+          if ($LASTEXITCODE -ne 0 -or (git -C $base rev-parse HEAD).Trim() -ne $env:BASE_SHA) { throw 'Baseline worktree failed' }
+          # Copy only review witnesses into baseline, never production modules.
+          foreach ($path in @($expected | Where-Object { $_ -like 'game/tools/*' })) {
+            Copy-Item (Join-Path $repo $path) (Join-Path $base $path) -Force
+          }
+          $before=Join-Path $base 'game'
+          $after=Join-Path $repo 'game'
+          foreach ($side in @('before','after')) {
+            $project=if($side -eq 'before'){$before}else{$after}
+            Use-PrivateProfile "import-$side"
+            $null=Run-Engine "import-$side" $project @('--editor','--import')
+          }
+
+          # Import may generate editor metadata, but the reviewed source paths
+          # themselves must remain exactly the pre-verified blob bytes.
+          foreach ($row in $preimages) {
+            if ((Get-FileHash (Join-Path $repo $row[0]) -Algorithm SHA256).Hash.ToLowerInvariant() -ne $row[3]) { throw "Tracked reviewed source changed during import: $($row[0])" }
+          }
+
+          if ($env:REVIEW_CASE -eq 'regression') {
+            foreach ($path in @('athlete_modules/cz_d7_visual_candidate.gd','athlete_modules/paired_eye_focus.gd','npc/presentation.gd','remote_athlete.gd','tools/npc_paired_eyes_geometry_witness.gd','tools/npc_paired_eyes_test.gd')) {
+              $label='parse-'+$path.Replace('/','_').Replace('.gd','')
+              Use-PrivateProfile $label
+              $null=Run-Engine $label $after @('--check-only','--script',"res://$path")
+            }
+            Use-PrivateProfile 'gaze-no-args'
+            $log=Run-Engine 'gaze-no-args' $after @('--script','res://tools/npc_paired_eyes_test.gd')
+            $positive=Witness $log 'after' 60 'host' $false
+            Use-PrivateProfile 'gaze-no-effect-negative'
+            $log=Run-Engine 'gaze-no-effect-negative' $before @('--script','res://tools/npc_paired_eyes_test.gd','--','--baseline','--expect-focus') 1
+            $negative=Witness $log 'before' 60 'host' $false 2
+            $bad=@(Select-String -Path $log -Pattern '^FAIL absolute visual ray tracks true participant without impossible lock$')
+            if ($bad.Count -ne 2 -or @(Select-String -Path $log -Pattern '^FAIL ').Count -ne 2 -or ($positive.digests -join ':') -ne ($negative.digests -join ':')) { throw 'True baseline optical negative not demonstrated or underlying game changed' }
+            $tests=@(
+              @('social_mocap_test','paired-eyes-data-','Social mocap failures=0'),
+              @('npc_paired_record_chat_test','dvor-npc-chat-qa.','PAIRED_RECORD_CHAT [1-9][0-9]* checks, 0 failures'),
+              @('d7_resident_iris_test','paired-eyes-data-','D7_IRIS [1-9][0-9]* checks, 0 failures; actual resident materials 30, colors 4, clear shells 30'),
+              @('npc_iron_record_card_test','dvor-npc-card-qa.','NPC iron record card: [1-9][0-9]* checks, 0 failures'),
+              @('network_motion_buffer_test','paired-eyes-data-','Network motion buffer failures=0')
+            )
+            foreach ($t in $tests) {
+              Use-PrivateProfile $t[0] $t[1]
+              $log=Run-Engine $t[0] $after @('--script',"res://tools/$($t[0]).gd")
+              if ((Get-Content $log -Raw) -notmatch $t[2]) { throw "Missing actual completion from $($t[0])" }
+            }
+            Use-PrivateProfile 'python-network'
+            & python -m pip install -r (Join-Path $after 'online/requirements.txt') *> (Join-Path $out 'python-install.log')
+            if ($LASTEXITCODE -ne 0) { throw 'Server dependency install failed' }
+            Push-Location (Join-Path $after 'online')
+            try {
+              & python -m unittest -v test_host test_arena test_conversation test_native_mode test_embedded_host test_high_pull_state test_meet_clock *> (Join-Path $out 'python-network.log')
+              $rc=$LASTEXITCODE
+              if ($rc -ne 0 -or (Get-Content (Join-Path $out 'python-network.log') -Raw) -notmatch 'Ran 56 tests') { throw 'Real Python network suite incomplete or failed' }
+            } finally { Pop-Location }
+            @{positive=$positive;negative=$negative;tests=$tests.Count;network=56;passed=$true} | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 (Join-Path $out 'regression.json')
+          } else {
+            $rate=[int]$env:REVIEW_CASE
+            if ($rate -notin @(30,60,120)) { throw 'Unexpected matrix cadence' }
+            $results=@()
+            $compiler=Get-Command g++.exe -ErrorAction SilentlyContinue
+            $compilerPath=if($compiler){$compiler.Source}else{$null}
+            if (!$compilerPath) {
+              $compilerPath=@('C:/mingw64/bin/g++.exe','C:/msys64/mingw64/bin/g++.exe','C:/msys64/ucrt64/bin/g++.exe','C:/Program Files/LLVM/bin/clang++.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+            }
+            $geometry=$false
+            $checker=Join-Path $qa 'contact-check.exe'
+            if ($compilerPath) {
+              $env:PATH=(Split-Path $compilerPath)+';'+$env:PATH
+              & $compilerPath -std=c++17 -O3 (Join-Path $after 'tools/compare_pair_eye_contacts.cpp') -o $checker *> (Join-Path $out 'geometry-compile.log')
+              $geometry=($LASTEXITCODE -eq 0 -and (Test-Path $checker))
+            }
+            if (!$geometry) {
+              'Windows C++ validator unavailable; actual scene and geometry SHA receipts still run, but this job must HOLD and cannot authorize publication' | Set-Content -Encoding utf8 (Join-Path $out 'geometry-hold.txt')
+            }
+            foreach ($view in @('host','guest')) {
+              foreach ($reverse in @($false,$true)) {
+                $order=if($reverse){'reverse'}else{'forward'}
+                $stem="$view-$order-$rate"
+                $pair=@()
+                $raw=@{}
+                foreach ($side in @('before','after')) {
+                  $label="$stem-$side"
+                  $project=if($side -eq 'before'){$before}else{$after}
+                  Use-PrivateProfile $label
+                  $argv=@('--script','res://tools/npc_paired_eyes_geometry_witness.gd','--',"--hz=$rate")
+                  if ($side -eq 'before') { $argv+=@('--baseline') }else{ $argv+=@('--after') }
+                  if ($reverse) { $argv+=@('--reverse') }
+                  if ($view -eq 'guest') { $argv+=@('--guest') }
+                  $log=Run-Engine $label $project $argv
+                  $entry=Witness $log $side $rate $view $reverse
+                  $entry.records=@()
+                  foreach ($actor in @(0,7)) {
+                    $records=@(Get-ChildItem $env:APPDATA -Recurse -File -Filter "contact-$actor.bin")
+                    if ($records.Count -ne 1 -or $records[0].Length -le 1000000) { throw "$label did not record actual D7 geometry for $actor" }
+                    # C++ Windows argv need not accept Unicode project names.
+                    $short=Join-Path $qa "$label-$actor.bin"
+                    Copy-Item $records[0].FullName $short
+                    $raw["$side-$actor"]=$short
+                    $entry.records+=@{actor=$actor;bytes=$records[0].Length;sha256=(Get-FileHash $short -Algorithm SHA256).Hash}
+                  }
+                  $pair+=@($entry)
+                }
+                if (($pair[0].digests -join ':') -ne ($pair[1].digests -join ':')) { throw "$stem authority, wire state or unaffected body joints changed" }
+                $contacts=@()
+                if ($geometry) {
+                  foreach ($actor in @(0,7)) {
+                    $log=Join-Path $out "$stem-contact-$actor.log"
+                    & $checker $raw["before-$actor"] $raw["after-$actor"] 1 *> $log
+                    $rc=$LASTEXITCODE
+                    $body=Get-Content $log -Raw
+                    if ($rc -ne 0 -or $body -notmatch 'CONTACT frames=([1-9][0-9]*) changed=([1-9][0-9]*) sampled=([1-9][0-9]*).*new_pairs=0 new_events=0 flips=0 min_area_ratio=([0-9.]+)') { Get-Content $log; throw "$stem invalid cervical geometry for $actor" }
+                    if ($Matches[2] -ne $Matches[3] -or [double]$Matches[4] -lt 0.25) { throw "$stem stride or minimum triangle ratio gate" }
+                    $contacts+=@{actor=$actor;result=$body.Trim()}
+                  }
+                }
+                $results+=@{case=$stem;before=$pair[0];after=$pair[1];geometry_checked=$geometry;contacts=$contacts}
+                # Keep SHA receipts and raw test/validator logs in the artifact,
+                # not hundreds of MB of duplicate binary data with no extra information.
+                foreach ($file in $raw.Values) { Remove-Item -LiteralPath $file }
+              }
+            }
+            if ($results.Count -ne 4) { throw 'Incomplete rate matrix' }
+            @{rate=$rate;pairs=$results;actual_runs=8;geometry_checked=$geometry;passed=$geometry} | ConvertTo-Json -Depth 12 | Set-Content -Encoding utf8 (Join-Path $out 'matrix.json')
+            if (!$geometry) { throw 'HOLD: Windows scene ran but required actual contact evaluator unavailable' }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: npc-paired-eyes-win-${{ matrix.case }}-${{ github.sha }}
+          path: ${{ runner.temp }}/npc-eye-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.case }}/evidence/
+          if-no-files-found: warn
+          retention-days: 7
