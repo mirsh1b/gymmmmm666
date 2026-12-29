@@ -20,6 +20,7 @@ var hero_title:Label
 var hero_kicker:Label
 var hero_readout:Label
 var reset:Button
+var layout_width_limit:=0.0
 func _ready() -> void:
 	add_to_group("desktop_settings_panels")
 	name="DesktopControlCenter"
@@ -74,6 +75,8 @@ func add_option(title: String,key: String,items: Array) -> void:
 	choice.focus_mode=Control.FOCUS_ALL;choice.accessibility_name=title
 	for item in items:choice.add_item(str(item))
 	row.add_child(choice);fields[key]=choice;choice.item_selected.connect(change.bind(key))
+func set_layout_width_limit(limit:float)->void:
+	layout_width_limit=maxf(0.,limit);fit()
 func fit()->void:
 	if not is_inside_tree() or not is_instance_valid(reset):return
 	var px:=maxf(.25,get_viewport().get_stretch_transform().get_scale().y)
@@ -83,7 +86,11 @@ func fit()->void:
 		px=maxf(.25,px*get_tree().root.get_stretch_transform().get_scale().y)
 	var u:=1./px
 	var pref:=float(PC.HUD_TEXT[int(values.get("hud_text",0))])
+	# On live resize, a parent Container can retain the previous oversized
+	# minimum. Use the intended viewport width as an independent upper bound
+	# so it can shrink again instead of measuring its own expansion.
 	var available:=maxf(0.,size.x-24.*u)
+	if layout_width_limit>0.:available=minf(available,maxf(0.,layout_width_limit-12.*u))
 	var compact:=get_tree().root.get_visible_rect().size.y*get_tree().root.get_stretch_transform().get_scale().y<650.
 	add_theme_constant_override("separation",roundi((4. if compact else 7.)*u))
 	hero.add_theme_stylebox_override("panel",E.plate(S.DARK,S.BRONZE,u,3. if compact else 9.,true))

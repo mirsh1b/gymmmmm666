@@ -39,8 +39,13 @@ static func settings(g:S)->void:
 
 	# Graphics rows: reserve the actual longest localized choice, not a fixed
 	# logical width which shrinks to 118 px on the 800px preset.
-	preload("res://ui/editorial/settings_visual.gd").decorate(g,body,unit,float(S.PCSettings.HUD_TEXT[g.hud_text_index]))
+	preload("res://ui/editorial/settings_visual.gd").decorate(g,body,unit,float(S.PCSettings.HUD_TEXT[g.hud_text_index]),w)
 	fit_graphic_rows(body,w-64.0*unit,unit)
+	# Theme and tab changes can expand a PanelContainer while its control
+	# minimums are recalculated. Reapply the intended frame rectangle after
+	# those children have been fitted, rather than preserve the expanded size.
+	frame.set_deferred("offset_left",-w*.5);frame.set_deferred("offset_right",w*.5)
+	frame.set_deferred("offset_top",-h*.5);frame.set_deferred("offset_bottom",h*.5)
 
 static func fit_graphic_rows(body:Control,available:float,unit:float)->void:
 	for item in body.find_children("*","BoxContainer",true,false):

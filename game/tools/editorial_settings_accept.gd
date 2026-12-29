@@ -139,6 +139,9 @@ func go():
 			var v:=PC.load_values();v.hud_text=pref;PC.save_values(v);g.hud_text_index=pref;g.apply_hud_text_scale();g.pc_panel.refresh()
 			tabs.current_tab=0;await settle();verify_pc(g.pc_panel,"F3")
 			var frame:PanelContainer=tabs.get_parent().get_parent()
+			if not g.visual_settings.get_global_rect().grow(2.).encloses(frame.get_global_rect()):
+				print("FRAME OVERFLOW rect=",frame.get_global_rect()," minimum=",frame.get_combined_minimum_size()," body=",tabs.get_parent().get_combined_minimum_size()," tab=",tabs.get_combined_minimum_size()," PC=",g.pc_panel.get_combined_minimum_size())
+				for row in g.pc_panel.get("rows") if side=="after" else []:print("ROW OVERFLOW ",row.name," min=",row.get_combined_minimum_size()," size=",row.size)
 			ck(g.visual_settings.get_global_rect().grow(2.).encloses(frame.get_global_rect()),"F3 frame in viewport")
 			var close:Button=tabs.get_parent().get_child(-1)
 			ck(frame.get_global_rect().grow(2.).encloses(close.get_global_rect()),"close action accessible")

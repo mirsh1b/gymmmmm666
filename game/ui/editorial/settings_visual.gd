@@ -60,7 +60,7 @@ static func tabs(t:TabContainer,u:float,pref:float)->void:
 		c.add_theme_color_override("font_hovered_color",BRONZE)
 		c.add_theme_color_override("font_disabled_color",E.MUTED)
 
-static func decorate(g:Node,body:VBoxContainer,u:float,pref:float)->void:
+static func decorate(g:Node,body:VBoxContainer,u:float,pref:float,viewport_width:float)->void:
 	var frame:=body.get_parent() as PanelContainer
 	frame.add_theme_stylebox_override("panel",E.plate(DARK,BRONZE,u,9.,true))
 	var pages:=body.get_node("SettingsPages") as TabContainer
@@ -84,4 +84,4 @@ static func decorate(g:Node,body:VBoxContainer,u:float,pref:float)->void:
 			if l==heading or (is_instance_valid(g.pc_panel) and g.pc_panel.is_ancestor_of(l)):continue
 			l.add_theme_font_override("font",E.FONT_BODY)
 			l.add_theme_color_override("font_color",E.PAPER)
-	if is_instance_valid(g.pc_panel):g.pc_panel.fit()
+	if is_instance_valid(g.pc_panel):g.pc_panel.set_layout_width_limit(maxf(1.,viewport_width-64.*u))
