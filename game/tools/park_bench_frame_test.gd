@@ -77,6 +77,8 @@ func go()->void:
 			ck(rail.size()==(0 if side=="before" else 1),"Actual continuous underseat support")
 			if rail.size()==1:ck(hull(rail[0]).end.y<.5125,"Support below original contact surface")
 		count+=1
+	for view in [[Vector3(-25.10,1.85,11.80),Vector3(-28.,.56,9.)],[Vector3(13.45,1.65,10.05),Vector3(11.1,.56,12.85)]]:
+		ck(p.camera_distance(view[1],view[0])>=Vector3(view[1]).distance_to(view[0])-.001,"A/B camera unobstructed by actual opaque solids")
 	var handles:=[]
 	for n in y.get_children():
 		if n is MeshInstance3D and n.mesh is CylinderMesh:

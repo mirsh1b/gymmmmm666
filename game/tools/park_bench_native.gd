@@ -81,7 +81,8 @@ func go()->void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED);Engine.max_fps=0
 		await frames(4)
 		print("MOUNTS_RENDER backend=",RenderingServer.get_current_rendering_method()," adapter=",RenderingServer.get_video_adapter_name()," viewport=",root.size)
-		for view in [["court-bench",Vector3(-13.8,1.85,15.2),Vector3(-11.1,.56,12.85)],["rear-bench",Vector3(13.45,1.65,10.05),Vector3(11.1,.56,12.85)]]:
+		for view in [["court-bench",Vector3(-25.10,1.85,11.80),Vector3(-28.,.56,9.)],["rear-bench",Vector3(13.45,1.65,10.05),Vector3(11.1,.56,12.85)]]:
+			ck(p.camera_distance(view[2],view[1])>=Vector3(view[2]).distance_to(view[1])-.001,"Matched camera has no intervening opaque wall")
 			y.camera.position=view[1];y.camera.look_at(view[2]);y.camera.current=true
 			for i in 8:
 				await process_frame;await RenderingServer.frame_post_draw
