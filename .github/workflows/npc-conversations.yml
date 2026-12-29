@@ -4,6 +4,7 @@ on:
     branches: [main, npc-conversation-life, fix/dialogue-perf-integration]
     paths:
       - 'game/npc*.gd'
+      - 'game/npc/**'
       - 'game/game.gd'
       - 'game/remote_athlete.gd'
       - 'game/body_model.gd'
@@ -20,6 +21,7 @@ on:
       - 'game/tools/optimization_test.gd'
       - 'game/online/**'
       - 'game/tools/npc_conversation_test.gd'
+      - 'game/tools/npc_paired_record_chat_test.gd'
       - 'game/tools/npc_test.gd'
       - 'game/character_collision.gd'
       - 'game/tools/character_collision_test.gd'
@@ -56,6 +58,13 @@ jobs:
           set -o pipefail
           timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/npc_conversation_test.gd 2>&1 | tee /tmp/conversation.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' /tmp/conversation.log; then exit 1; fi
+      - name: Real paired NPC records in ambient conversation
+        run: |
+          set -o pipefail
+          profile="$(mktemp -d "$RUNNER_TEMP/dvor-npc-chat-qa.XXXXXX")"
+          XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" \
+            timeout 90s Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://tools/npc_paired_record_chat_test.gd 2>&1 | tee "$profile/paired-records.log" || exit 1
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "$profile/paired-records.log"; then exit 1; fi
       - name: NPC collision, fall and recovery regression
         run: |
           set -o pipefail

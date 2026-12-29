@@ -33,6 +33,7 @@
 | [Автофронты, влажность, ветер и реакции жителей](docs/WEATHER.md) | `weather/climate.gd`, `weather/resident_response.gd`; сервер: `online/host_climate.py` | `tools/climate_cycle_test.gd`, `tools/weather_resident_test.gd`, `online/test_climate.py` |
 | Дождь и снег: CPU/GPU, положение, помещение | `weather/precipitation.gd` | `tools/weather_test.gd` |
 | NPC: размещение, занятия и прогресс | `npc_crowd.gd`, `npc_training.gd` | `tools/npc_test.gd`, `tools/live_population_test.gd` |
+| NPC: живое общение о настоящих рекордах (одни условия, без изменения записей) | `npc/leisure.gd`, `npc/paired_record_chat.gd`, `npc_conversation_bank.gd` | `tools/npc_paired_record_chat_test.gd`, `tools/npc_conversation_test.gd` |
 | Анимация атлета, форма и позы | `athlete.gd`, `body_model.gd`, `body_pose_solver.gd` | `tools/animation_test.gd`, `tools/body_dynamics_test.gd` |
 | Падения при упражнениях | `combat_ragdoll.gd` (шаг/поза), `physics/fall_constraints.gd` (суставы и контакты) | `tools/pc_combat_test.gd` — это и тест релизной физики падений |
 | Скин и материалы тела | `assets/body/athlete_skin.gdshader` | `tools/anatomical_body_test.gd`; визуально: `tools/skin_review.gd` |

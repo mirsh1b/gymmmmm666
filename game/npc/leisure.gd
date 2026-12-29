@@ -142,7 +142,7 @@ static func arrive_chat(crowd: Crowd, i: int) -> bool:
 	other.chat_topic=topic
 	a.social_time=0.0
 	other.speech_left=0.0
-	var line:=Crowd.Conversation.line(topic,0,crowd.profiles[i],Crowd.Life.roll(a.life))
+	var line:=Crowd.Conversation.paired_line(topic,0,crowd.profiles[i],crowd.profiles[j],int(a.life.chat_count),Crowd.Life.roll(a.life))
 	if Crowd.Life.familiar(crowd.profiles[i],j)<=1:
 		line=str(crowd.profiles[j].name)+", привет! "+line
 	var hold:=Crowd.Conversation.duration(line)
@@ -307,7 +307,7 @@ static func social_tick(crowd: Crowd, i: int,dt: float,humans: Array) -> void:
 						var speaker:=i if turn%2==0 else j
 						var listener:=j if speaker==i else i
 						crowd.agents[listener].speech_left=0.0
-						var line:=Crowd.Conversation.line(int(a.get("chat_topic",0)),turn,crowd.profiles[speaker],Crowd.Life.roll(crowd.agents[speaker].life))
+						var line:=Crowd.Conversation.paired_line(int(a.get("chat_topic",0)),turn,crowd.profiles[i],crowd.profiles[j],int(l.chat_count),Crowd.Life.roll(crowd.agents[speaker].life))
 						var hold:=Crowd.Conversation.duration(line)
 						crowd.say(speaker,line,hold)
 						a.chat_next=float(a.social_time)+hold+0.38
