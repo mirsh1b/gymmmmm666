@@ -465,8 +465,39 @@ func primary(i:int,control:int)->Transform3D:
 			var dst_len:float=driver.rig.get_bone_global_pose(control+1).origin.distance_to(current.origin)
 			if src_len>.0001:frame.y*=clampf(dst_len/src_len,.67,1.35)
 	return Transform3D(frame,current.origin)
+# D7's measured settled, flat palm extends 10.7 normalized mm below
+# the old floor-statical reference. Align the *entire visual rig* to its
+# support plane only while both shoes are safely airborne. This preserves
+# every internal skin contact, joint, driver target and gameplay position.
+const SettledMat=preload("res://athlete_modules/visual_mat_support.gd")
+const SettledDistrict=preload("res://district_map.gd")
+const SETTLED_PALM_INSET:=.0110
+var settled_palm_lift:=0.
+func align_settled_floor_support()->void:
+	var actor=driver.get_parent()
+	if not is_instance_valid(actor) or actor.motion_mode not in [14,15,16]:settled_palm_lift=0.;return
+	for label in ["L","R"]:
+		var wrist:Vector3=render_rig.to_global(render_rig.get_bone_global_pose(source_id("Hand."+label)).origin)
+		if SettledMat.top_at(wrist)<.045:settled_palm_lift=0.;return
+	var shoe_gap:=INF
+	for n in 2:
+		var tf:Transform3D=shoe_rig.global_transform*shoe_rig.get_bone_global_pose(n)
+		for v:Vector3 in shoe_neutral_points[[7,13][n]]:
+			var world:Vector3=tf*v;var top:=SettledMat.top_at(world)
+			if SettledDistrict.COURT.has_point(Vector2(world.x,world.z)):top=maxf(top,.025)
+			shoe_gap=minf(shoe_gap,world.y-top)
+	# A planted foot must never be lifted for palm correction. Avoid the
+	# existing rapid leg transitions: support only the settled hold, and
+	# ramp in/out at a bounded speed. No root/controller position changes.
+	var phase:float=float(actor.last_pose.get("gait",{}).get("exercise_phase",0.))
+	var desired:=SETTLED_PALM_INSET*smoothstep(.86,.985,phase)*smoothstep(.85,1.,float(actor.last_mount))*smoothstep(.030,.070,shoe_gap) if actor.switch_source.is_empty() else 0.
+	settled_palm_lift=move_toward(settled_palm_lift,desired,.12*clampf(driver.contraction_dt,1./120.,.10))
+	if shoe_gap<=.030:settled_palm_lift=0.
+	position.y=settled_palm_lift
+
 func update_from_driver()->void:
 	if not valid:return
+	position.y=0.
 	driver.rig.force_update_all_bone_transforms()
 	var torso:Transform3D=driver.rig.get_bone_global_pose(0)
 	var head:Transform3D=driver.rig.get_bone_global_pose(1)
@@ -533,6 +564,7 @@ func update_from_driver()->void:
 	consecutive_held=0
 	update_shape()
 	update_biceps_flex()
+	align_settled_floor_support()
 
 func update_biceps_flex()->void:
 	# Called only after committing a valid pose. No tree writes from IK jobs,
