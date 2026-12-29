@@ -4,7 +4,7 @@ extends SceneTree
 const Startup=preload("res://startup.gd")
 const Slots=preload("res://save_slots.gd")
 const Athlete=preload("res://athlete.gd")
-const Performance=preload("res://performance.gd")
+const PerfPolicy=preload("res://performance.gd")
 const Pace=preload("res://core/auto_pacing.gd")
 const DT:=1.0/60.0
 const KEY_FIELD="weekly_program_v1"
@@ -170,7 +170,7 @@ func run()->void:
 	g.grip_strength=1.0
 	# Even the exact current ordinary grip load already exceeds all
 	# remaining available grip; one canonical next grip tick cannot improve it.
-	ck(Performance.grip_ratio(g.grip_strength,g.grip_fatigue,g.grip_load())<1.,"Adverse strength fixture independently proves actual next-frame grip insufficiency")
+	ck(PerfPolicy.grip_ratio(g.grip_strength,g.grip_fatigue,g.grip_load())<1.,"Adverse strength fixture independently proves actual next-frame grip insufficiency")
 	frame()
 	ck(view().phase=="blocked" and not view().active and g.dismounting and not g.active and g.slip_time<=0. and g.deaths==before_deaths and count()==0,"Managed imminent grip risk performs exactly one ordinary E exit, no slip or false planned credit")
 	var partial:Dictionary=g.records.duplicate(true)
@@ -215,7 +215,7 @@ func run()->void:
 	await app.start_slot(1);await spin();g=app.game
 	if not ck(is_instance_valid(g) and g.session_ready and g.slot_index==1,"Actual exhausted career loaded"):quit(1);return
 	disable_game()
-	ck(g.grip_fatigue>=94. and g.power_fatigue>=79. and Performance.grip_ratio(g.grip_strength,g.grip_fatigue,g.body_mass())<1. and Performance.grip_ratio(g.grip_strength,0.,g.body_mass())>1.,"Actual saved fatigue makes this load temporarily impossible; rested grip is sufficient")
+	ck(g.grip_fatigue>=94. and g.power_fatigue>=79. and PerfPolicy.grip_ratio(g.grip_strength,g.grip_fatigue,g.body_mass())<1. and PerfPolicy.grip_ratio(g.grip_strength,0.,g.body_mass())>1.,"Actual saved fatigue makes this load temporarily impossible; rested grip is sufficient")
 	# The existing user's manual timer deliberately conflicts with this
 	# new program target. Set it through the real ordinary panel methods.
 	g.set_plan_panel.change_goal(2);g.set_plan_panel.change_auto(true)

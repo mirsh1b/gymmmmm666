@@ -22,7 +22,7 @@ jobs:
           $ErrorActionPreference='Stop'
           $PSNativeCommandUseErrorActionPreference=$false
           if($env:GITHUB_REF -ne 'refs/heads/qa/weekly-auto-integrated-1229'){throw 'Not the isolated integrated Auto QA ref'}
-          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne '2f0c612d7960bedcd6dd8084b7ef67ee5edd574d'){throw 'Exact source or manual dependency mismatch'}
+          if((git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne 'cb8e5917b727fcf3090b27cd4af177096ec42d99'){throw 'Exact source or manual dependency mismatch'}
           $qa="$env:RUNNER_TEMP/weekly-auto-integrated"; $out="$qa/out"
           New-Item -ItemType Directory -Force $out | Out-Null
           $source=@('game/core/auto_pacing.gd','game/core/hud_status.gd','game/core/movement.gd','game/core/personal_training_program.gd','game/core/personal_training_program.gd.uid','game/core/practice_circuit.gd','game/core/program_auto_runner.gd','game/core/program_route.gd','game/core/session_save.gd','game/core/session_state.gd','game/core/training_progress.gd','game/game.gd','game/journal/record_layout.gd','game/online/host_protocol.py','game/online/host_storage.py','game/online/test_weekly_program.py','game/record_book.gd','game/tools/auto_pacing_formula_test.gd','game/tools/program_route_scene_test.gd','game/tools/weekly_auto_ui_witness.gd','game/tools/weekly_program_auto_scene_test.gd','game/tools/weekly_program_scene_test.gd','game/tools/weekly_program_scene_test.gd.uid','game/tools/weekly_program_ui_witness.gd','game/ui/walking_guidance.gd','game/ui/weekly_auto_program_view.gd','game/ui/weekly_program_view.gd','game/ui/weekly_program_view.gd.uid','game/tools/weekly_program_ui_witness.gd.uid')
