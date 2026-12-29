@@ -1,0 +1,57 @@
+name: Retail oak end faces Windows originals (QA only)
+on:
+  push:
+    branches: ["qa/retail-oak-v2-1229"]
+    paths:
+      - game/environment/retail_finish.gdshader
+      - game/tools/retail_oak_end_test.gd
+      - .github/workflows/retail-oak-native-qa.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    steps:
+      - name: Preserve source bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pinned Godot 4.7.2, actual career and matched retail originals
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $app=(Resolve-Path .).Path
+          $out="$env:RUNNER_TEMP/oak-originals";$qa="$env:RUNNER_TEMP/dvor-oak-qa"
+          $env:APPDATA="$qa/data";$env:LOCALAPPDATA="$qa/local";$env:TEMP="$qa/temp";$env:TMP="$qa/temp"
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          $source=(git rev-parse HEAD);Set-Content "$out/source.txt" -Value $source -Encoding ascii
+          if($source -ne $env:GITHUB_SHA){throw 'Exact source mismatch'}
+          Get-FileHash game/environment/retail_finish.gdshader,game/tools/retail_oak_end_test.gd -Algorithm SHA256|Format-List|Out-File -Encoding utf8 "$out/source-hashes.txt"
+          $zip="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          & $exec --headless --editor --path "$app/game" --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Import failure'}
+          & $exec --headless --path "$app/game" --script res://tools/retail_oak_end_test.gd *> "$out/geometry.log"
+          if($LASTEXITCODE -or !(Select-String "$out/geometry.log" -Pattern 'OAK_END_FINISH checks=809 errors=0') -or (Select-String "$out/geometry.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw 'Retail geometry/GL direction regression'}
+          & $exec --path "$app/game" --resolution 1280x720 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script res://tools/retail_oak_end_test.gd -- "--png=$out" *> "$out/native.log"
+          $code=$LASTEXITCODE;Get-Content "$out/native.log" -Tail 24
+          if($code -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$out/native.log" -Pattern 'OAK_END_FINISH .*errors=0')){throw 'Native career/normal witness failed'}
+          $png=@(Get-ChildItem "$out/*.png");$diag=@(Get-ChildItem "$out/diagnostic/*.png")
+          if($png.Count -ne 6 -or $diag.Count -ne 4){throw 'Missing a matched camera or native direction diagnostic'}
+          if(@($png|ForEach-Object {(Get-FileHash $_.FullName).Hash}|Sort-Object -Unique).Count -ne 6){throw 'Duplicate actual Game images'}
+          if(@($diag|ForEach-Object {(Get-FileHash $_.FullName).Hash}|Sort-Object -Unique).Count -ne 4){throw 'Duplicate native direction diagnostics'}
+          if(@(Select-String "$out/native.log" -Pattern 'OAK_GPU_DIRECTION face=').Count -ne 4){throw 'Missing GPU remap values'}
+          Get-ChildItem $out -Recurse -Filter *.png|Get-FileHash -Algorithm SHA256|Format-List|Out-File -Encoding utf8 "$out/hashes.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retail-oak-v2-windows-originals
+          path: ${{ runner.temp }}/oak-originals/
+          retention-days: 7
