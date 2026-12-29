@@ -1,0 +1,91 @@
+name: Personal training advice pure model proof
+on:
+  push:
+    branches: ['qa/weekly-smart-advice-1229']
+permissions:
+  contents: read
+jobs:
+  smart-advice-model:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Actual read-only advice model on isolated pinned Godot
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          if($env:GITHUB_REF -ne 'refs/heads/qa/weekly-smart-advice-1229' -or (git rev-parse HEAD) -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne '64082f300cc9648365c47478cab16942f421770e'){throw 'Exact isolated dependency mismatch'}
+          $qa="$env:RUNNER_TEMP/smart-advice-qa"; $out="$qa/out"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $expected=@('game/core/personal_program_advice.gd','game/tools/personal_program_advice_test.gd','.github/workflows/weekly-smart-advice.yml')
+          $actual=@(git -c core.quotepath=false diff --name-only --no-renames HEAD^ HEAD)
+          if($actual.Count -ne 3 -or (($actual|Sort-Object)-join '|') -cne (($expected|Sort-Object)-join '|')){throw 'Pure model scope mismatch'}
+          $hashes=[ordered]@{
+            'game/core/personal_program_advice.gd'='29df1a5c33c27e717089063c98cd63fcea2f483e8b0523ecc758e10b58372a3e'
+            'game/tools/personal_program_advice_test.gd'='424ef9de05a6615bcc24e9bb9cf7aca1b190c1c9a3708ae4a11e9a986348962a'
+            'game/core/auto_pacing.gd'='34dcb24b3b78403f6c20c193f6ef48a18bbf9d2dae34da438876c120cfbd05f5'
+            'game/core/personal_training_program.gd'='58522273e3c2b96ea8c887d08dcbf09df6c7d38040d7c10f5f33e005c67f18db'
+          }
+          foreach($path in $hashes.Keys){if(!(Test-Path $path) -or (Get-FileHash $path -Algorithm SHA256).Hash.ToLower() -ne $hashes[$path]){throw "Exact source bytes mismatch $path"}}
+          $hashes | ConvertTo-Json | Set-Content -Encoding utf8 "$out/source-hashes.json"
+          git rev-parse HEAD | Set-Content -Encoding ascii "$out/source.txt"
+          git rev-parse HEAD^ | Set-Content -Encoding ascii "$out/parent.txt"
+          $archive="$qa/godot.zip"; $bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $archive
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $archive $bin
+          $exe=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exe){throw 'Missing Windows console executable'}
+          $version=(& $exe --version | Out-String).Trim()
+          if($LASTEXITCODE -ne 0 -or !$version.StartsWith('4.7.2.stable.official')){throw "Unexpected engine $version"}
+          Set-Content -Path "$out/engine.txt" -Value $version -Encoding ascii
+          $game=(Resolve-Path game).Path
+          $env:APPDATA="$qa/dvor-smart-advice-qa"; $env:LOCALAPPDATA="$qa/dvor-smart-advice-qa-local"; $env:TEMP="$qa/dvor-smart-advice-qa-temp"; $env:TMP=$env:TEMP
+          New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          function RunGodot([string]$name,[int]$seconds,[string[]]$params){
+            $info=[Diagnostics.ProcessStartInfo]::new()
+            $info.FileName=$exe
+            $info.UseShellExecute=$false
+            $info.CreateNoWindow=$true
+            $info.RedirectStandardOutput=$true
+            $info.RedirectStandardError=$true
+            foreach($arg in (@('--headless','--audio-driver','Dummy','--path',$game)+@($params))){[void]$info.ArgumentList.Add($arg)}
+            $child=[Diagnostics.Process]::Start($info)
+            $stdout=$child.StandardOutput.ReadToEndAsync()
+            $stderr=$child.StandardError.ReadToEndAsync()
+            $timedOut=!$child.WaitForExit($seconds*1000)
+            if($timedOut){$child.Kill($true);$child.WaitForExit()}
+            $rc=$child.ExitCode
+            $log="$out/$name.log"
+            [IO.File]::WriteAllText($log,$stdout.GetAwaiter().GetResult()+[Environment]::NewLine+$stderr.GetAwaiter().GetResult(),[Text.UTF8Encoding]::new($false))
+            Get-Content $log -Tail 80 | Write-Host
+            if($timedOut -or $rc -ne 0 -or (Select-String $log -Quiet -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:|^FAIL ')){throw "$name actual proof failed (rc=$rc timeout=$timedOut)"}
+          }
+          RunGodot 'import' 240 @('--editor','--import','--quit')
+          New-Item -ItemType Directory -Force "$out/generated-uids" | Out-Null
+          foreach($path in @('game/core/personal_program_advice.gd.uid','game/tools/personal_program_advice_test.gd.uid')){
+            if(!(Test-Path $path)){throw "Missing actual imported UID $path"}
+            Copy-Item $path "$out/generated-uids/$(Split-Path $path -Leaf)"
+            $uid=(Get-Content $path -Raw).Trim()
+            if($uid -notmatch '^uid://[a-z0-9]+$'){throw "Invalid actual generated UID $path"}
+            Write-Host "GENERATED_UID $path $uid SHA256=$((Get-FileHash $path -Algorithm SHA256).Hash)"
+          }
+          RunGodot 'advice-model' 180 @('--script','res://tools/personal_program_advice_test.gd')
+          $result=@(Select-String "$out/advice-model.log" -Pattern '^PERSONAL_PROGRAM_ADVICE\s+([1-9][0-9]*)\s+checks,\s+0\s+failures\s*$')
+          if($result.Count -ne 1 -or [int]$result[0].Matches[0].Groups[1].Value -lt 50){throw 'Missing actual bounded advice model validation'}
+          foreach($path in $hashes.Keys){if((Get-FileHash $path -Algorithm SHA256).Hash.ToLower() -ne $hashes[$path]){throw "Source changed during QA $path"}}
+          Write-Host 'Pure preview advice actual model verified; no save, Game integration, UI, payout or release.'
+      - name: Preserve proof logs and original imported UIDs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-advice-pure-model-proof
+          path: ${{ runner.temp }}/smart-advice-qa/out/
+          retention-days: 7
