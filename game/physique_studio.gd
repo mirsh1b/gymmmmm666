@@ -251,6 +251,7 @@ func open_studio(game) -> void:
 	athlete.anatomical_model.set_physique(game.physique,current_growth)
 	athlete.anatomical_model.set_outfit(game.outfit)
 	athlete.anatomical_model.set_hairstyle(game.hairstyle)
+	athlete.anatomical_model.set_player_look(game.player_face,game.player_beard)
 	athlete.anatomical_model.set_physiology(game.local_pump,game.skin_sweat)
 	athlete.anatomical_model.apply_skin_quality(3,true)
 	athlete.anatomical_model.set_high_geometry(true)

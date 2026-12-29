@@ -49,6 +49,7 @@ func _ready() -> void:
 		walk_pos.x = 1.6
 	athlete.position = walk_pos
 	athlete.anatomical_model.set_hairstyle(hairstyle)
+	athlete.anatomical_model.set_player_look(player_face,player_beard)
 	athlete.anatomical_model.set_outfit(outfit)
 	athlete.set_walk_style(walk_style_id)
 	athlete.set_run_style(run_style_id)

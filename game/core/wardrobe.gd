@@ -45,6 +45,16 @@ static func build_wardrobe(g: State, root: Control) -> void:
 		g.hair_select.add_item(str(title))
 	g.hair_select.item_selected.connect(g.select_hairstyle)
 	menu.add_child(g.hair_select)
+	g.label(menu,"Форма лица",19)
+	g.face_select=OptionButton.new()
+	for name in State.HeadAccessories.FACE_NAMES:g.face_select.add_item(name)
+	g.face_select.item_selected.connect(func(value:int):preview_look(g,value,g.preview_beard))
+	menu.add_child(g.face_select)
+	g.label(menu,"Борода и усы",19)
+	g.beard_select=OptionButton.new()
+	for name in State.HeadAccessories.BEARD_NAMES:g.beard_select.add_item(name)
+	g.beard_select.item_selected.connect(func(value:int):preview_look(g,g.preview_face,value))
+	menu.add_child(g.beard_select)
 	g.label(menu,"Тон кожи",19)
 	g.tone_select=OptionButton.new()
 	for name in State.Physique.TONE_NAMES:
@@ -63,7 +73,7 @@ static func build_wardrobe(g: State, root: Control) -> void:
 		choice.item_selected.connect(g.select_outfit_item.bind(i))
 		menu.add_child(choice)
 		g.outfit_selects.append(choice)
-	for choice in [g.hair_select,g.tone_select]:
+	for choice in [g.hair_select,g.tone_select,g.face_select,g.beard_select]:
 		choice.custom_minimum_size.y=43
 		choice.add_theme_font_size_override("font_size",19)
 	g.hud_action(menu,"Камера: лицо / полный рост",g.toggle_wardrobe_camera)
@@ -112,7 +122,7 @@ static func toggle_wardrobe_camera(g: State) -> void:
 	if not g.wardrobe_open:
 		return
 	var face := g.yard.target.y < g.athlete.position.y + 1.4
-	g.yard.target = g.athlete.position + (Vector3(0,1.68,-0.05) if face else Vector3(0,0.92,0))
+	g.yard.target = g.athlete.position + (Vector3(0,float(g.height_cm)*.0094,-0.05) if face else Vector3(0,0.92,0))
 	g.yard.zoom = 0.80 if face else 2.85
 
 static func open_wardrobe(g: State) -> void:
@@ -127,6 +137,10 @@ static func open_wardrobe(g: State) -> void:
 	g.walk_angular_velocity=0.0
 	g.resting = false
 	g.wardrobe_selection = g.hairstyle
+	g.preview_face=g.player_face
+	g.preview_beard=g.player_beard
+	g.face_select.select(g.preview_face)
+	g.beard_select.select(g.preview_beard)
 	g.outfit_preview = g.outfit.duplicate()
 	g.physique_preview=g.physique.duplicate(true)
 	g.tone_select.select(int(g.physique.tone))
@@ -161,6 +175,14 @@ static func select_hairstyle(g: State, value: int) -> void:
 	g.wardrobe_title.text = "Причёска"
 	g.hair_select.select(g.wardrobe_selection)
 
+static func preview_look(g:State,face:int,beard:int)->void:
+	if not g.wardrobe_open:return
+	g.preview_face=State.HeadAccessories.choice(face,State.HeadAccessories.FACE_NAMES.size())
+	g.preview_beard=State.HeadAccessories.choice(beard,State.HeadAccessories.BEARD_NAMES.size())
+	g.athlete.anatomical_model.set_player_look(g.preview_face,g.preview_beard)
+	g.face_select.select(g.preview_face)
+	g.beard_select.select(g.preview_beard)
+
 static func close_wardrobe(g: State, apply: bool) -> void:
 	if not g.wardrobe_open:
 		return
@@ -172,15 +194,21 @@ static func close_wardrobe(g: State, apply: bool) -> void:
 			g.outfit_note.text="Этот предмет продаётся в спорттоварах."
 			return
 		var previous_style: int = g.hairstyle
+		var previous_face:int=g.player_face
+		var previous_beard:int=g.player_beard
 		var previous_outfit := g.outfit.duplicate()
 		var previous_physique:=g.physique.duplicate(true)
 		g.physique=State.Physique.clean(g.physique_preview,g.growth)
 		g.hairstyle = g.wardrobe_selection
+		g.player_face=g.preview_face
+		g.player_beard=g.preview_beard
 		g.outfit = selected
 		if not g.save_game():
 			g.economy.restore(old_wallet,g.records,previous_outfit,g.total_training)
 			g.refresh_wardrobe_wallet()
 			g.hairstyle = previous_style
+			g.player_face=previous_face
+			g.player_beard=previous_beard
 			g.outfit = previous_outfit
 			g.physique=previous_physique
 			g.wardrobe_title.text = "Ошибка сохранения. Повтори попытку."
@@ -189,6 +217,7 @@ static func close_wardrobe(g: State, apply: bool) -> void:
 	else:
 		g.toast = "Примерка отменена."
 	g.athlete.anatomical_model.set_hairstyle(g.hairstyle)
+	g.athlete.anatomical_model.set_player_look(g.player_face,g.player_beard)
 	g.athlete.anatomical_model.set_outfit(g.outfit)
 	g.athlete.anatomical_model.set_physique(g.physique,g.growth)
 	g.wardrobe_open = false
