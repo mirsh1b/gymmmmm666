@@ -1,0 +1,166 @@
+name: Integrated hall FullHD geometry QA only
+on:
+  push:
+    branches: ['qa/hall-ceiling-integrated-fhd-1229']
+    paths:
+      - game/district_map.gd
+      - game/environment/hall_ceiling_art.gd
+      - game/environment/hall_ceiling_art.gd.uid
+      - game/environment/hall_ceiling_mesh.gd
+      - game/environment/hall_ceiling_mesh.gd.uid
+      - game/tools/hall_ceiling_art_test.gd
+      - game/tools/hall_ceiling_art_test.gd.uid
+      - game/tools/park_lawn_test.gd
+      - .github/workflows/hall-ceiling-integrated-fhd-qa.yml
+permissions:
+  contents: read
+jobs:
+  geometry-and-native-ab:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - name: Preserve source bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: after
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: before
+          ref: d334f755a54ab346e085bb5b39d7b9398cd973a1
+          persist-credentials: false
+      - name: Actual current-main hall geometry, same live lights, and matched FullHD framebuffers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base='d334f755a54ab346e085bb5b39d7b9398cd973a1'
+          $before=(Resolve-Path before).Path
+          $after=(Resolve-Path after).Path
+          $out="$env:RUNNER_TEMP/hall-ceiling-integrated-fhd-ab"
+          $qa="$env:RUNNER_TEMP/dvor-hall-ceiling-integrated-fhd-qa"
+          New-Item -ItemType Directory -Force $out,$qa | Out-Null
+          if($env:GITHUB_REF -ne 'refs/heads/qa/hall-ceiling-integrated-fhd-1229'){throw 'Not the isolated QA ref'}
+          $old=(git -C $before rev-parse HEAD)
+          $new=(git -C $after rev-parse HEAD)
+          $parent=(git -C $after rev-parse 'HEAD^')
+          if($old -ne $base -or $parent -ne $base -or $new -ne $env:GITHUB_SHA){throw 'Exact source roots mismatch'}
+          $allowed=@('.github/workflows/hall-ceiling-integrated-fhd-qa.yml','game/district_map.gd','game/environment/hall_ceiling_art.gd','game/environment/hall_ceiling_art.gd.uid','game/environment/hall_ceiling_mesh.gd','game/environment/hall_ceiling_mesh.gd.uid','game/tools/hall_ceiling_art_test.gd','game/tools/hall_ceiling_art_test.gd.uid','game/tools/park_lawn_test.gd')
+          $changed=@(git -C $after diff --name-only $base HEAD)
+          if(@(Compare-Object ($allowed|Sort-Object) ($changed|Sort-Object)).Count -ne 0){throw "Unexpected exact changed paths: $changed"}
+          @("before=$old","after=$new","expected_parent=$parent","workflow_ref=$env:GITHUB_REF") | Set-Content "$out/source-roots.txt" -Encoding ascii
+          git -C $after diff --name-status $base HEAD | Set-Content "$out/changed-paths.txt" -Encoding ascii
+          $allowed | ForEach-Object {Get-FileHash "$after/$_" -Algorithm SHA256} | Format-List | Out-File "$out/source-hashes.txt" -Encoding utf8
+          $proof="$after/game/tools/hall_ceiling_art_test.gd"
+          $zip="$qa/godot.zip";$bin="$qa/godot"
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned engine checksum mismatch'}
+          Expand-Archive $zip $bin
+          $godot=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(-not $godot){throw 'Pinned console binary missing'}
+          & $godot --version | Set-Content "$out/engine-version.txt" -Encoding ascii
+          function Use-Profile([string]$name){
+            $profile="$qa/$name"
+            $env:APPDATA="$profile/data";$env:LOCALAPPDATA="$profile/local"
+            $env:TEMP="$profile/temp";$env:TMP=$env:TEMP
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA,$env:TEMP | Out-Null
+          }
+          function Check-Log([string]$log,[int]$code){
+            if($code -or (Select-String $log -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:')){
+              Select-String $log -Pattern 'SCRIPT ERROR:|SHADER ERROR:|Parse Error:|^ERROR:' -Context 0,7 | Select-Object -First 4 | Out-Host
+              Get-Content $log -Tail 30;throw "Verification failed: $log"
+            }
+          }
+          foreach($side in @('after','before')){
+            $app=if($side -eq 'before'){$before}else{$after}
+            $where="$out/$side"
+            New-Item -ItemType Directory -Force $where | Out-Null
+            Use-Profile "$side-import"
+            & $godot --headless --editor --path "$app/game" --import *> "$where/import.log"
+            Check-Log "$where/import.log" $LASTEXITCODE
+            if($side -eq 'after'){
+              $paths=@('game/environment/hall_ceiling_art.gd.uid','game/environment/hall_ceiling_mesh.gd.uid','game/tools/hall_ceiling_art_test.gd.uid')
+              $expectedUIDHashes=@{
+                'game/environment/hall_ceiling_art.gd.uid'='D396A9BBE2A56ADFB9D1EC6CD7EF3A1B46E560B92A5E166DE7D4F347B134072E'
+                'game/environment/hall_ceiling_mesh.gd.uid'='7A6FF1FB124EE1E529ADBB0B065E991EB289951420E8F3C05895633A9ECD143D'
+                'game/tools/hall_ceiling_art_test.gd.uid'='05DCB117D0561BE53DAC40D69A6359182381F78CE9520F6C8298D2AE5D0CB55D'
+              }
+              $values=@()
+              foreach($rel in $paths){
+                $full="$after/$rel"
+                if(!(Test-Path $full) -or (Get-FileHash $full -Algorithm SHA256).Hash -cne $expectedUIDHashes[$rel]){throw "Generated, retained UID bytes differ: $rel"}
+                $value=(Get-Content $full -Raw).Trim()
+                if($value -notmatch '^uid://[a-z0-9]+$'){throw "Invalid generated UID: $rel"}
+                $values+=$value
+                $target="$out/generated-uids/$rel"
+                New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+                Copy-Item $full $target
+              }
+              if(@($values|Sort-Object -Unique).Count -ne $paths.Count){throw 'Duplicate generated script UID'}
+              $uidFiles=@(Get-ChildItem "$after/game" -Recurse -Filter '*.uid' -File | Where-Object {$_.FullName -notmatch '[\\/]\.godot[\\/]'})
+              $allValues=@($uidFiles|ForEach-Object {(Get-Content $_.FullName -Raw).Trim()})
+              foreach($value in $values){if(@($allValues|Where-Object {$_ -ceq $value}).Count -ne 1){throw "New generated UID collides: $value"}}
+            }
+            Use-Profile "$side-focused"
+            & $godot --headless --path "$app/game" --script "$proof" -- "--side=$side" "--out=$where" *> "$where/headless.log"
+            Check-Log "$where/headless.log" $LASTEXITCODE
+            Get-Content "$where/headless.log" -Tail 5
+            if(!(Test-Path "$where/headless.json")){throw 'Missing geometry witness'}
+            if($side -eq 'after'){
+              $tests=@('park_test','park_material_light_test','park_material_reboot_test','hall_clerestory_test','hall_day_fill_test','hall_liner_test','lifting_room_art_test','hall_rubber_test','campus_scenery_test','weather_test','graphics_test','daylight_sky_test','tree_belt_test','specimen_trees_test','park_lawn_test')
+              foreach($test in $tests){
+                Use-Profile "$side-$test"
+                & $godot --headless --path "$app/game" --script "res://tools/$test.gd" *> "$where/$test.log"
+                Check-Log "$where/$test.log" $LASTEXITCODE
+              }
+              Use-Profile "$side-park-overhaul"
+              & $godot --headless --path "$app/game" --script res://tools/park_overhaul_geometry.gd -- '--side=after' *> "$where/park_overhaul_geometry.log"
+              Check-Log "$where/park_overhaul_geometry.log" $LASTEXITCODE
+              Get-Content "$where/park_overhaul_geometry.log" -Tail 3
+            }
+          }
+          foreach($side in @('before','after')){
+            $app=if($side -eq 'before'){$before}else{$after}
+            $where="$out/$side"
+            Use-Profile "$side-native"
+            & $godot --path "$app/game" --resolution 1920x1080 --borderless --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script "$proof" -- "--side=$side" "--out=$where" '--native' *> "$where/native.log"
+            $code=$LASTEXITCODE
+            Get-Content "$where/native.log" -Tail 14
+            Check-Log "$where/native.log" $code
+            if(!(Test-Path "$where/native.json")){throw 'Missing actual game witness'}
+            $png=@(Get-ChildItem "$where/*.png")
+            if($png.Count -ne 5){throw "Missing matched original framebuffer on $side"}
+            if(@($png|ForEach-Object {(Get-FileHash $_.FullName).Hash}|Sort-Object -Unique).Count -ne 5){throw "Duplicate original framebuffer on $side"}
+            $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File "$where/frame-hashes.txt" -Encoding utf8
+          }
+          foreach($kind in @('headless','native')){
+            $a=Get-Content "$out/before/$kind.json" -Raw | ConvertFrom-Json
+            $b=Get-Content "$out/after/$kind.json" -Raw | ConvertFrom-Json
+            if($a.errors -or $b.errors -or $a.layout_sha -cne $b.layout_sha -or $a.light_sha -cne $b.light_sha){throw "$kind geometry boundaries or live lights differ"}
+            if($kind -eq 'native'){
+              if($a.gameplay_sha -cne $b.gameplay_sha -or $a.hud_scale -ne 1.0 -or $b.hud_scale -ne 1.0){throw 'Fresh stable gameplay fields or actual HUD100% differ'}
+              if($a.renderer -ne 'forward_plus' -or $b.renderer -ne 'forward_plus' -or $a.adapter -ne $b.adapter){throw 'Unmatched actual renderer/adapter'}
+              if($a.frames.Count -ne 5 -or $b.frames.Count -ne 5){throw 'Missing native camera manifest'}
+              for($i=0;$i -lt 5;$i++){
+                $oldFrame=$a.frames[$i];$newFrame=$b.frames[$i]
+                if($oldFrame.width -ne 1920 -or $oldFrame.height -ne 1080 -or $newFrame.width -ne 1920 -or $newFrame.height -ne 1080){throw 'Actual FullHD pixels required, no upscale'}
+                foreach($field in @('file','width','height','eye','target','fov')){
+                  if($oldFrame.$field -cne $newFrame.$field){throw "Unmatched native camera/frame field $field"}
+                }
+              }
+              $wideChanged=$false
+              foreach($filename in @('clear-high-wide.png','rain-ultra-wide.png','night-high-wide.png')){
+                if((Get-FileHash "$out/before/$filename").Hash -ne (Get-FileHash "$out/after/$filename").Hash){$wideChanged=$true}
+              }
+              if(-not $wideChanged){throw 'No changed wide view; visual candidate not witnessed'}
+            }
+          }
+          'Geometry/lights/career/actual FullHD frame manifest: matched. Frame color and quality require human examination; timings are diagnostic on the hosted adapter.' | Set-Content "$out/compare-result.txt" -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hall-ceiling-integrated-fhd-originals
+          path: ${{ runner.temp }}/hall-ceiling-integrated-fhd-ab/
+          retention-days: 7
