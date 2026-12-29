@@ -228,12 +228,24 @@ class UpdaterTest(unittest.TestCase):
                 target = source / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(value)
+            # ACCAD motion is distributed in the game PCK; the user-visible
+            # notice must also survive both manual archives and the updater manifest.
+            game = Path(__file__).resolve().parents[1]
+            readme = (game / "docs" / "PC_EDITION.md").read_bytes()
+            for token in (b"Open Motion Project", b"ACCAD/The Ohio State University",
+                          b"https://creativecommons.org/licenses/by/3.0/",
+                          b"https://accad.ohio-state.edu/research/motion-lab/mocap-system-and-data",
+                          b"phase-normalized", b"No endorsement"):
+                self.assertIn(token, readme)
+            self.assertEqual((game / "export_presets.cfg").read_text(encoding="utf-8").count("docs/ACCAD_LOCOMOTION.md"), 2)
+            (source / "README.txt").write_bytes(readme)
             (source / "version.txt").write_text(SHA, encoding="ascii")
             (source / "build_number.txt").write_text("9", encoding="ascii")
             with patch.object(sys, "argv", ["package_release.py", str(source), str(output), TAG]):
                 package_release.main()
             manifest = json.loads((output / updater.MANIFEST).read_text(encoding="utf-8"))
             entries = {item["name"]: item for item in manifest["files"]}
+            self.assertEqual(entries["README.txt"]["sha256"], hashlib.sha256(readme).hexdigest())
             self.assertIn("online/host.py", entries)
             self.assertEqual(entries["online/host.py"]["asset"], "online__host.py")
             self.assertTrue((output / "assets" / "online__host.py").is_file())
@@ -241,6 +253,7 @@ class UpdaterTest(unittest.TestCase):
             self.assertTrue((output / "assets" / "start_game_ru.bat").is_file())
             with zipfile.ZipFile(output / updater.ARCHIVE) as archive:
                 archive_names = set(archive.namelist())
+                self.assertEqual(archive.read("README.txt"), readme)
                 self.assertIn("Dvor.exe", archive_names)
                 self.assertIn("Запустить игру.bat", archive_names)
                 self.assertNotIn("DvorLauncher.exe", archive_names)
@@ -254,6 +267,7 @@ class UpdaterTest(unittest.TestCase):
             self.assertEqual(manifest["archive"], updater.ARCHIVE)
             fresh = base / "portable-install"
             with zipfile.ZipFile(portable) as package:
+                self.assertEqual(package.read("README.txt"), readme)
                 self.assertEqual(set(package.namelist()), set(entries))
                 package.extractall(fresh)
             self.assertTrue(all(updater.local_matches(fresh / name, item) for name, item in entries.items()))

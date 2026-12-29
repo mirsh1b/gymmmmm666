@@ -92,7 +92,7 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 	sky.sky_material = sky_material
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
-	register_surface(ground, Color("#64765a"), 0.0)
+	register_surface(ground, Color("#53673b"), 0.0)
 	register_surface(court, Color("#52575a"), 1.0,1)
 	rain = make_particles(false)
 	snow = make_particles(true)
@@ -104,8 +104,8 @@ func setup(env: Environment, light: DirectionalLight3D, ground: MeshInstance3D, 
 func register_surface(node: MeshInstance3D, color: Color, pavement: float, surface_kind: int=0) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = Surface
-	mat.set_shader_parameter("grass_color",preload("res://assets/park_cc0/grass-color.jpg"))
-	mat.set_shader_parameter("grass_surface",preload("res://assets/park_cc0/grass-surface.jpg"))
+	mat.set_shader_parameter("grass_color",preload("res://assets/park_real/lawn-color.webp"))
+	mat.set_shader_parameter("grass_surface",preload("res://assets/park_real/lawn-surface.webp"))
 	mat.set_shader_parameter("walk_color",preload("res://assets/park_cc0/walk-color.jpg"))
 	mat.set_shader_parameter("walk_surface",preload("res://assets/park_cc0/walk-surface.jpg"))
 	if surface_kind==1:

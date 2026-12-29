@@ -19,9 +19,9 @@ void fragment(){
 	ALPHA=leaf.a; ALPHA_SCISSOR_THRESHOLD=.32;
 	float wet=wetness<0.?float(abs(weather-1.)<.5):clamp(wetness,0.,1.);
 	float up=smoothstep(-.45,.42,crown_y);
-	vec3 pigment=leaf.rgb*mix(.81,1.07,up)*(vec3(.86)+.24*COLOR.rgb);
+	vec3 pigment=leaf.rgb*mix(.71,.95,up)*(vec3(.86)+.24*COLOR.rgb);
 	pigment*=mix(1.,.83,wet);
 	if(abs(weather-2.)<.5){pigment=mix(pigment,vec3(.55,.63,.66),.48*up);}
 	ALBEDO=pigment;ROUGHNESS=mix(.77,.53,wet);SPECULAR=.30;
-	BACKLIGHT=pigment*.22;METALLIC=0.;
+	BACKLIGHT=pigment*.17;METALLIC=0.;
 }

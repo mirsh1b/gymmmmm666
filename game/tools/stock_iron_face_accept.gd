@@ -4,17 +4,17 @@ const Bar=preload("res://plate_load.gd")
 var evaluated:=0
 var severe:=0
 var bore_hits:=0
-func face_height(rho:float,outer:float,w:float)->float:
+func face_height(rho:float,outer:float,w:float,web:float)->float:
 	var x:=[.025,.025*1.27,.025*1.46,outer*.76,outer*.84,outer*.94,outer]
-	var y:=[.5,.5,.38,.38,.5,.5,.365]
+	var y:=[.5,.5,.5*web,.5*web,.5,.5,.365]
 	if rho<x[0]:return -1.0
 	for i in range(1,x.size()):
 		if rho<=x[i]:
 			return lerpf(y[i-1],y[i],inverse_lerp(x[i-1],x[i],rho))*w
 	return -1.0
-func bend(row:String,kg:float,r:float,w:float,sign_face:int=1,pendant:bool=false)->void:
+func bend(row:String,kg:float,r:float,w:float,sign_face:int=1,pendant:bool=false,web:float=.76)->void:
 	var node:=MeshInstance3D.new();root.add_child(node)
-	Art.plate(node,r,w,kg,Color.WHITE,pendant)
+	Art.plate(node,r,w,kg,Color.WHITE,pendant,web)
 	var stamp:MeshInstance3D=node.get_node("CastMark%d" % sign_face)
 	var coords:PackedVector3Array=stamp.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	var floor_r:=10.0;var min_gap:=10.0;var max_r:=0.;var inner:=0;var buried:=0
@@ -23,7 +23,7 @@ func bend(row:String,kg:float,r:float,w:float,sign_face:int=1,pendant:bool=false
 		var rho:=Vector2(v.x,v.z).length();var alpha:=fposmod(atan2(v.z,v.x),TAU/48.)-PI/48.
 		var polar:=rho*cos(alpha)/cos(PI/48.)
 		floor_r=minf(polar,floor_r);max_r=maxf(polar,max_r)
-		var h:=face_height(polar,r,w)
+		var h:=face_height(polar,r,w,web)
 		if polar<.025:inner+=1
 		elif h>=0.0:
 			var gap:=sign_face*v.y-h;min_gap=minf(min_gap,gap)
@@ -35,11 +35,12 @@ func bend(row:String,kg:float,r:float,w:float,sign_face:int=1,pendant:bool=false
 func _initialize()->void:call_deferred("go")
 const Yard=preload("res://yard.gd")
 const Layout=preload("res://station_layout.gd")
+const Scott=preload("res://world/scott_implement.gd")
 func go()->void:
 	for side in [-1,1]:
 		for j in Bar.VALUES.size():bend("BENCH",Bar.VALUES[j],Bar.RADII[j],Bar.WIDTHS[j],side)
 		for i in 5:
-			var kg:float=[1.25,2.5,5.,10.,15.][i];var rad:float=[.060,.076,.095,.126,.149][i];bend("SCOTT",kg,rad,.020+.0016*kg,side)
+			var kg:float=[1.25,2.5,5.,10.,15.][i];var rad:float=Scott.RADII[i];bend("SCOTT",kg,rad,.020+.0016*kg,side,false,Scott.FACE_DEPTH[i])
 		for i in 6:
 			bend("BELT",[25.,20.,15.,10.,5.,2.5][i],[.175,.16,.145,.13,.10,.075][i],[.055,.048,.043,.034,.025,.018][i],side,true)
 	var y:=Yard.new();root.add_child(y);y.set_process(false)
