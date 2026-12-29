@@ -138,23 +138,86 @@ func nearest_hit(a:Array,origin:Vector3,finish:Vector3)->Variant:
 			if d<distance:distance=d;best=hit
 	return best
 
+# Classify geometry using its authored boundary planes, not the sign of a
+# decoded render normal. Godot packs normals into 16-bit octahedral coordinates;
+# exact +Z returns a tiny negative Y after unpacking.
+func roof_on_plane(a:Vector3,b:Vector3,c:Vector3,axis:int,value:float)->bool:
+	return absf(a[axis]-value)<=.00001 and absf(b[axis]-value)<=.00001 and absf(c[axis]-value)<=.00001
+
+func roof_face(a:Vector3,b:Vector3,c:Vector3)->int:
+	if roof_on_plane(a,b,c,1,.11):return 0
+	if roof_on_plane(a,b,c,0,-11.35):return 1
+	if roof_on_plane(a,b,c,0,11.35):return 2
+	if roof_on_plane(a,b,c,2,-7.85):return 3
+	if roof_on_plane(a,b,c,2,7.85):return 4
+	return -1
+
+func roof_tint_matches(face:int,c0:Color,c1:Color,c2:Color)->bool:
+	var want:=Color("#304344") if face>=0 else Color("#626b69")
+	return c0.is_equal_approx(want) and c1.is_equal_approx(want) and c2.is_equal_approx(want)
+
+func roof_in_press(pos:Vector3)->bool:
+	return pos.y<=-.06699
+
+func roof_normal_matches(face:int,n:Vector3)->bool:
+	if face<0:return n.y<0.
+	const WANTED=[Vector3.UP,Vector3.LEFT,Vector3.RIGHT,Vector3.FORWARD,Vector3.BACK]
+	return n.dot(WANTED[face])>.999
+
+func roof_negative_controls(vertices:PackedVector3Array,normals:PackedVector3Array,colors:PackedColorArray,indices:PackedInt32Array,outer_start:int,inner_start:int)->void:
+	ck(outer_start>=0 and inner_start>=0,"Actual outer and underside triangle negative witnesses")
+	if outer_start<0 or inner_start<0:return
+	var oa:int=indices[outer_start];var ob:int=indices[outer_start+1];var oc:int=indices[outer_start+2]
+	var ia:int=indices[inner_start];var ib:int=indices[inner_start+1];var ic:int=indices[inner_start+2]
+	var top:=roof_face(vertices[oa],vertices[ob],vertices[oc])
+	var fold:=roof_face(vertices[ia],vertices[ib],vertices[ic])
+	ck(top==0 and fold==-1,"Actual roof top/fold controls originate in correct physical faces")
+	# The deliberate corruptions are copies/scalars, never production arrays.
+	var displaced:Vector3=vertices[oa]
+	displaced.y-=.02
+	var moved_face:=roof_face(displaced,vertices[ob],vertices[oc])
+	ck(moved_face==-1 and not roof_tint_matches(moved_face,colors[oa],colors[ob],colors[oc]),"Moving one true top corner off its plane fails exterior classification and tint")
+	ck(not roof_tint_matches(top,Color("#626b69"),colors[ob],colors[oc]),"Wrong steel-plane vertex tint is rejected")
+	ck(not roof_tint_matches(fold,Color("#304344"),colors[ib],colors[ic]),"Wrong pressed-deck vertex tint is rejected")
+	var protruding:Vector3=vertices[ia]
+	protruding.y=-.06
+	ck(not roof_in_press(protruding),"A real underside corner lifted above 43mm recess limit is rejected")
+	ck(not roof_normal_matches(top,-normals[oa]),"An inverted exterior normal is rejected")
+	ck(not roof_normal_matches(fold,-normals[ia]),"An inverted underside normal is rejected")
+
 func roof_rays(a:Array)->void:
 	var vertices:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
 	var normals:PackedVector3Array=a[Mesh.ARRAY_NORMAL]
 	var colors:PackedColorArray=a[Mesh.ARRAY_COLOR]
 	var indices:PackedInt32Array=a[Mesh.ARRAY_INDEX]
 	var exterior:=0
+	var face_counts:=PackedInt32Array([0,0,0,0,0])
+	var outer_start:=-1
+	var inner_start:=-1
+	var back_y_min:=INF
+	var back_y_max:=-INF
 	for i in range(0,indices.size(),3):
 		var ia:int=indices[i];var ib:int=indices[i+1];var ic:int=indices[i+2]
-		var is_outer:bool=normals[ia].y>=0.
-		if is_outer:exterior+=1
-		var tint:=Color("#304344") if is_outer else Color("#626b69")
-		ck(colors[ia].is_equal_approx(tint) and colors[ib].is_equal_approx(tint) and colors[ic].is_equal_approx(tint),"Original exterior vs pressed underside authored tint")
+		var face:=roof_face(vertices[ia],vertices[ib],vertices[ic])
+		var is_outer:bool=face>=0
+		if is_outer:
+			exterior+=1
+			face_counts[face]+=1
+			if face==0 and outer_start<0:outer_start=i
+		elif inner_start<0:inner_start=i
+		ck(roof_tint_matches(face,colors[ia],colors[ib],colors[ic]),"Original exterior vs pressed underside authored tint")
 		for idx:int in [ia,ib,ic]:
 			var pos:Vector3=vertices[idx]
 			ck(pos.y>=-.11001 and pos.y<=.11001,"No added volume outside original roof slab")
-			if not is_outer:ck(pos.y<=-.06699,"Pressed folds remain 43mm inside original slab")
+			if not is_outer:ck(roof_in_press(pos),"Pressed folds remain 43mm inside original slab")
+			ck(roof_normal_matches(face,normals[idx]),"Read-back normal independently faces actual roof plane")
+			if face==4:
+				back_y_min=minf(back_y_min,normals[idx].y)
+				back_y_max=maxf(back_y_max,normals[idx].y)
 	ck(exterior==10 and indices.size()/3==1150,"Five original exterior planes and exactly pressed roof tessellation")
+	ck(face_counts==PackedInt32Array([2,2,2,2,2]),"Exactly two physical triangles per original exterior plane")
+	print("HALL_CEILING_ROOF_PLANES counts=",face_counts," back_normal_y=",back_y_min,"..",back_y_max)
+	roof_negative_controls(vertices,normals,colors,indices,outer_start,inner_start)
 	var breaks:Array[float]=[0.,.14,.22,.46,.54,1.]
 	var depth:Array[float]=[0.,0.,.043,.043,0.,0.]
 	for cell in range(38):
