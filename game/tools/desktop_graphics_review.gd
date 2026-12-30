@@ -126,4 +126,24 @@ func _run() -> void:
 		quit(1)
 		return
 	print("Forward+ native rendering: day, rain, night OK")
+	# All six real captures and quality assertions above have completed.
+	# Drain pose/tissue tasks, stop submitting new rendering work and release
+	# the actual scene before SceneTree shutdown.  Keep the existing process
+	# watchdog: the test still fails if either cleanup or exit fails.
+	print("Forward+ teardown: drain pose tasks")
+	a.anatomical_model.finish_pose_frame()
+	a.anatomical_model.wait_tissue()
+	print("Forward+ teardown: stop frame submission")
+	RenderingServer.set_render_loop_enabled(false)
+	a.queue_free()
+	yard.queue_free()
+	await process_frame
+	await process_frame
+	if is_instance_valid(a) or is_instance_valid(yard):
+		push_error("Forward+ scene did not release before shutdown")
+		quit(1)
+		return
+	print("Forward+ teardown: scene released")
+	RenderingServer.force_sync()
+	print("Forward+ teardown: rendering synchronized, clean exit requested")
 	quit(0)
