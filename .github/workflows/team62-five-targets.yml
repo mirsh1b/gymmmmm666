@@ -1,0 +1,248 @@
+name: Team62 five exact Windows targeted review
+on:
+  push:
+    branches: ['review/team62-five-way-qa-d376dea']
+permissions:
+  contents: read
+jobs:
+  exits-and-club:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run existing actual station and club progression contracts on exact Windows build source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PYTHONUTF8='1'
+          $env:PYTHONIOENCODING='utf-8'
+          [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
+          $source=(git rev-parse HEAD).Trim()
+          $tree=(git rev-parse HEAD:game).Trim()
+          if($source -ne 'f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8' -or $tree -ne '812f6f1f986783b612af6a7a816ec02e28ef2d09'){throw 'Exact source mismatch'}
+          $qa=Join-Path $env:RUNNER_TEMP 'DvorExitAudit-team62-5'
+          $out=Join-Path $qa 'originals'
+          $env:APPDATA=Join-Path $qa 'data'
+          $env:LOCALAPPDATA=Join-Path $qa 'cache'
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          Set-Content "$out/source.txt" "$source`n$tree" -Encoding ascii
+          $zip=Join-Path $qa 'godot.zip';$bin=Join-Path $qa 'godot'
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'Missing Windows executable'}
+          function Test-Log([string]$path){
+            if($LASTEXITCODE -ne 0 -or (Select-String $path -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:|^FAIL ')){Get-Content $path -Raw -Encoding utf8;throw "Test failed: $path"}
+          }
+          & $exec --headless --audio-driver Dummy --editor --path game --import *> "$out/import.log"
+          Test-Log "$out/import.log"
+          foreach($t in @('equipment_exit_geometry_test','equipment_exit_space_test','club_standards_test','posing_stage_geometry_test')){
+            & $exec --headless --audio-driver Dummy --path game --script "res://tools/$t.gd" *> "$out/$t.log"
+            Test-Log "$out/$t.log"
+          }
+          if(!(Select-String "$out/equipment_exit_space_test.log" -Pattern 'EQUIPMENT_EXIT checks=165 failures=0')){throw 'Missing actual station contract'}
+          python -m pip install -r game/online/requirements.txt
+          if($LASTEXITCODE){throw 'Test dependency install failed'}
+          python game/online/run_equipment_exit_lan.py $exec *> "$out/exit-lan.log"
+          Test-Log "$out/exit-lan.log"
+          $lan=Get-Content "$out/exit-lan.log" -Raw -Encoding utf8
+          if($lan -notmatch 'host rc= 0' -or $lan -notmatch 'guest rc= 0' -or $lan -notmatch 'LAN_HOST .*min_horizontal_gap=' -or $lan -notmatch 'LAN_GUEST observed_station=-1 mounted=0.0'){throw 'Missing real two-client exit proof'}
+          Write-Host $lan
+          $club=Join-Path $out 'club-actual-before-after'
+          python game/tools/club_standards_replay.py --godot $exec --candidate $source --out $club *> "$out/club-replay.log"
+          Test-Log "$out/club-replay.log"
+          $r=Get-Content "$club/before-after.json" -Raw | ConvertFrom-Json
+          if($r.status -ne 'PASS' -or $r.exact_field_comparisons -ne 148 -or $r.stages -ne 14){throw 'Missing exact progression parity'}
+          Write-Host "Verified $($r.exact_field_comparisons) identical fields in $($r.stages) real snapshots and both legacy saves."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team62-five-windows-exits-club
+          path: ${{ runner.temp }}/DvorExitAudit-team62-5/originals/
+          retention-days: 7
+
+  residents:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Real 30-person owner/guest routes, checkpoint and fresh server
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PYTHONUTF8='1';$env:PYTHONIOENCODING='utf-8'
+          [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
+          $source=(git rev-parse HEAD).Trim();$tree=(git rev-parse HEAD:game).Trim()
+          if($source -ne 'f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8' -or $tree -ne '812f6f1f986783b612af6a7a816ec02e28ef2d09'){throw 'Exact source mismatch'}
+          $qa=Join-Path $env:RUNNER_TEMP 'dvor-npc-qa.team62-five'
+          $out=Join-Path $qa 'originals'
+          $env:APPDATA=Join-Path $qa 'data';$env:LOCALAPPDATA=Join-Path $qa 'cache'
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          Set-Content "$out/source.txt" "$source`n$tree" -Encoding ascii
+          $zip=Join-Path $qa 'godot.zip';$bin=Join-Path $qa 'godot'
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'Missing Windows executable'}
+          function Test-Log([string]$path){
+            if($LASTEXITCODE -ne 0 -or (Select-String $path -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:|^FAIL ')){Get-Content $path -Raw -Encoding utf8;throw "Test failed: $path"}
+          }
+          & $exec --headless --audio-driver Dummy --editor --path game --import *> "$out/import.log"
+          Test-Log "$out/import.log"
+          & $exec --headless --audio-driver Dummy --path game --script res://tools/resident_rounds_contract_test.gd *> "$out/contract.log"
+          Test-Log "$out/contract.log"
+          if(!(Select-String "$out/contract.log" -Pattern 'ROUND_CONTRACT checks=96 failures=0')){throw 'Missing actual contract'}
+          $env:APPDATA=Join-Path $qa 'natural-data';$env:LOCALAPPDATA=Join-Path $qa 'natural-cache'
+          New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $env:DVOR_ROUNDS_SEED='94771';$env:DVOR_ROUNDS_CHECKPOINT="$out/world.json";$env:DVOR_ROUNDS_TRACE="$out/trace.json"
+          & $exec --headless --audio-driver Dummy --path game --script res://tools/resident_rounds_witness.gd -- --expect-outings *> "$out/natural.log"
+          Test-Log "$out/natural.log"
+          if(!(Select-String "$out/natural.log" -Pattern 'ROUND_OBS ') -or !(Test-Path "$out/world.json")){throw 'Missing actual exported world'}
+          python -m pip install -r game/online/requirements.txt
+          if($LASTEXITCODE){throw 'Test dependency install failed'}
+          python game/tools/rounds/run_lan.py $exec game "$out/world.json" *> "$out/lan.log"
+          Test-Log "$out/lan.log"
+          $lan=Get-Content "$out/lan.log" -Raw -Encoding utf8
+          if($lan -notmatch 'LAN_OWNER ack_seq=\d+ unchanged_local_yaws=30' -or $lan -notmatch 'LAN_END role=host expected=accept checks=31 errors=0' -or $lan -notmatch 'LAN_END role=guest expected=accept checks=693 errors=0' -or $lan -notmatch 'LAN_GUEST delivery slots=30' -or $lan -notmatch 'LAN_HANDOFF new_owner=guest restored=30' -or $lan -notmatch 'SERVER_RESTART accepted= True residents= 30'){throw 'Missing real owner/guest/restart witness'}
+          Write-Host $lan
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team62-five-windows-residents
+          path: ${{ runner.temp }}/dvor-npc-qa.team62-five/originals/
+          retention-days: 7
+
+  muscle-ui:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: evidence
+          ref: f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && 'f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8' || '723dce2b054dd0ed26a598a8bec43e45741e43c3' }}
+          persist-credentials: false
+      - name: Real Windows Forward+ dashboard, original framebuffer, physical input and old saves
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $source=(git -C app rev-parse HEAD).Trim()
+          $expected=if($env:SIDE -eq 'before'){'723dce2b054dd0ed26a598a8bec43e45741e43c3'}else{'f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8'}
+          if($source -ne $expected -or (git -C evidence rev-parse HEAD).Trim() -ne 'f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8'){throw 'Exact source/witness mismatch'}
+          $qa=Join-Path $env:RUNNER_TEMP "dvor-ui-overview-qa-$env:SIDE"
+          $out=Join-Path $qa 'originals'
+          $env:APPDATA=Join-Path $qa 'data';$env:LOCALAPPDATA=Join-Path $qa 'cache'
+          $env:MUSCLE_OVERVIEW_NATIVE='1';$env:MUSCLE_OVERVIEW_SIDE=$env:SIDE;$env:MUSCLE_OVERVIEW_OUT=$out
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          Set-Content "$out/source.txt" $source -Encoding ascii
+          $zip=Join-Path $qa 'godot.zip';$bin=Join-Path $qa 'godot'
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'Missing Windows executable'}
+          & $exec --headless --audio-driver Dummy --editor --path app/game --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:')){throw 'Import failure'}
+          $witness=(Resolve-Path evidence/game/tools/dashboard_muscle_overview_witness.gd).Path
+          & $exec --path app/game --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --script $witness *> "$out/native.log"
+          $status=$LASTEXITCODE
+          if((Select-String "$out/native.log" -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:|SHADER ERROR') -or !(Test-Path "$out/results.json")){Get-Content "$out/native.log" -Tail 40;throw 'Native proof failed'}
+          if(($env:SIDE -eq 'after' -and $status -ne 0) -or ($env:SIDE -eq 'before' -and $status -notin @(0,1))){Get-Content "$out/native.log" -Tail 40;throw 'Native witness failed'}
+          $r=Get-Content "$out/results.json" -Raw -Encoding utf8 | ConvertFrom-Json
+          if($r.os -ne 'Windows' -or $r.display -eq 'headless' -or $r.renderer -ne 'forward_plus' -or $r.cases.Count -ne 32){throw 'Not a real full native dashboard'}
+          if(!(Select-String "$out/native.log" -Pattern 'D3D12')){throw 'Wrong native backend'}
+          if($env:SIDE -eq 'after' -and $r.failures.Count -ne 0){throw 'Candidate UI failures'}
+          if($env:SIDE -eq 'before'){
+            $allowed=@('1152x648/130/uneven: whole tile visible Ноги','1152x648/130/equal: whole tile visible Ноги','1152x648/130/same-tenths: whole tile visible Ноги','1152x648/130/fresh-career: whole tile visible Ноги')
+            if(@($r.failures | Where-Object {$_ -notin $allowed}).Count -ne 0){throw 'Unexpected baseline failure'}
+          }
+          Write-Host "Original native UI checks $($r.checks) failures $($r.failures.Count), captures $($r.captures.Count)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team62-five-muscle-ui-${{ matrix.side }}
+          path: ${{ runner.temp }}/dvor-ui-overview-qa-${{ matrix.side }}/originals/
+          retention-days: 7
+
+  compare-muscle-ui:
+    needs: muscle-ui
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: team62-five-muscle-ui-*
+          path: paired
+      - name: Exact game-state, saves, native original raster and clipping comparison
+        run: |
+          python game/tools/dashboard_muscle_overview_compare.py paired/team62-five-muscle-ui-before/results.json paired/team62-five-muscle-ui-after/results.json comparison.json
+          python - <<'PY2'
+          import json,hashlib,struct,pathlib
+          p=pathlib.Path('paired');receipt={}
+          for side,source,expected in (('before','723dce2b054dd0ed26a598a8bec43e45741e43c3',10),('after','f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8',20)):
+              d=p/('team62-five-muscle-ui-'+side)
+              assert (d/'source.txt').read_text().strip()==source
+              r=json.loads((d/'results.json').read_text(encoding='utf-8-sig'))
+              assert r['os']=='Windows' and r['display']!='headless' and r['renderer']=='forward_plus'
+              assert len(r['cases'])==32 and len(r['captures'])==expected
+              assert len({c['file'] for c in r['captures']})==expected
+              assert set(x.name for x in d.glob('*.png'))=={c['file'] for c in r['captures']}
+              files={}
+              for c in r['captures']:
+                  raw=(d/c['file']).read_bytes()
+                  assert raw[:8]==b'\x89PNG\r\n\x1a\n'
+                  dims=struct.unpack('>II',raw[16:24])
+                  assert dims==tuple(c['raster']) and min(dims)>0
+                  assert c['source']=='game viewport texture (not desktop composite)'
+                  files[c['file']]={'sha256':hashlib.sha256(raw).hexdigest(),'raster':dims,'os_client':c['os_client']}
+              receipt[side]={'source':source,'checks':r['checks'],'failures':r['failures'],'native_pngs':files}
+          verdict=json.loads(pathlib.Path('comparison.json').read_text())
+          assert verdict['ok'] and verdict['identical_live_states']==32 and verdict['byte_identical_legacy_views']==24 and verdict['live_trace_identical'] and verdict['after_failures']==0
+          pathlib.Path('native-originals-receipt.json').write_text(json.dumps(receipt,indent=2,ensure_ascii=False))
+          print('Exact native state/saves and 10+20 originals verified.')
+          PY2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team62-five-muscle-ui-comparison
+          path: |
+            comparison.json
+            native-originals-receipt.json
+          retention-days: 7
