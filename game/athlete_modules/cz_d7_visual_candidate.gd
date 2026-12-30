@@ -565,7 +565,8 @@ func align_settled_floor_support()->void:
 	if shoe_gap<=.030:settled_palm_lift=0.
 	position.y=settled_palm_lift
 
-func update_from_driver()->void:
+const BarGrip=preload("res://athlete_modules/cz_d7_bar_grip.gd")
+func update_from_driver(grip_mode:int=-1,grip_style:int=0,grip_contact:float=0.)->void:
 	if not valid:return
 	position.y=0.
 	driver.rig.force_update_all_bone_transforms()
@@ -635,6 +636,12 @@ func update_from_driver()->void:
 	for i in support_changed:max_support_visual_offset=maxf(max_support_visual_offset,float(support_changed[i]))
 	if max_support_visual_offset>.085:
 		hold_guarded_pose("mat hand support offset "+str(max_support_visual_offset));return
+	var grip_changed:Dictionary=BarGrip.apply(targets,render_rig,driver,driver.stature*178.,grip_mode,grip_style,grip_contact)
+	for j in grip_changed:
+		# A rigid finger chain can travel farther at its distal endpoint than
+		# the floor-support translation; bound the dedicated correction only.
+		if float(grip_changed[j])>.14:hold_guarded_pose("bar grip visual offset "+str(grip_changed[j]));return
+	support_changed.merge(grip_changed)
 	# Set global bone poses in parent-before-child order, in the unturned
 	# imported skeleton space. No inverse access to or writes on game rig.
 	for i in targets.size():render_rig.set_bone_global_pose(i,face_turn.affine_inverse()*targets[i])
