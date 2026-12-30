@@ -1,0 +1,166 @@
+name: Team62 four exact candidate Windows targeted review
+on:
+  push:
+    branches: ['review/team62-qa4-ab8e55c-20261230']
+permissions:
+  contents: read
+jobs:
+  exits-and-club:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: e119f4520deb54965732a2127eac7bfe47b0dacd
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run existing actual station and club progression contracts on exact Windows build source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $source=(git rev-parse HEAD).Trim()
+          $tree=(git rev-parse HEAD:game).Trim()
+          if($source -ne 'e119f4520deb54965732a2127eac7bfe47b0dacd' -or $tree -ne 'ebf0d01dcf524bb2e9e9688ab83cd6b57b0c4823'){throw 'Exact source mismatch'}
+          $qa=Join-Path $env:RUNNER_TEMP 'DvorExitAudit-team62-4'
+          $out=Join-Path $qa 'originals'
+          $env:APPDATA=Join-Path $qa 'data'
+          $env:LOCALAPPDATA=Join-Path $qa 'cache'
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          Set-Content "$out/source.txt" "$source`n$tree" -Encoding ascii
+          $zip=Join-Path $qa 'godot.zip';$bin=Join-Path $qa 'godot'
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'Missing Windows executable'}
+          function Test-Log([string]$path){
+            if($LASTEXITCODE -ne 0 -or (Select-String $path -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:|^FAIL ')){Get-Content $path -Tail 30;throw "Test failed: $path"}
+          }
+          & $exec --headless --audio-driver Dummy --editor --path game --import *> "$out/import.log"
+          Test-Log "$out/import.log"
+          foreach($t in @('equipment_exit_geometry_test','equipment_exit_space_test','club_standards_test','hall_locker_bank_test')){
+            & $exec --headless --audio-driver Dummy --path game --script "res://tools/$t.gd" *> "$out/$t.log"
+            Test-Log "$out/$t.log"
+          }
+          if(!(Select-String "$out/equipment_exit_space_test.log" -Pattern 'EQUIPMENT_EXIT checks=165 failures=0')){throw 'Missing actual station contract'}
+          python -m pip install -r game/online/requirements.txt
+          if($LASTEXITCODE){throw 'Test dependency install failed'}
+          python game/online/run_equipment_exit_lan.py $exec *> "$out/exit-lan.log"
+          Test-Log "$out/exit-lan.log"
+          $club=Join-Path $out 'club-actual-before-after'
+          python game/tools/club_standards_replay.py --godot $exec --candidate $source --out $club *> "$out/club-replay.log"
+          Test-Log "$out/club-replay.log"
+          $r=Get-Content "$club/before-after.json" -Raw | ConvertFrom-Json
+          if($r.status -ne 'PASS' -or $r.exact_field_comparisons -ne 148 -or $r.stages -ne 14){throw 'Missing exact progression parity'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team62-four-windows-exits-club
+          path: ${{ runner.temp }}/DvorExitAudit-team62-4/originals/
+          retention-days: 7
+
+  west-hall:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: e119f4520deb54965732a2127eac7bfe47b0dacd
+          path: evidence
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && 'e119f4520deb54965732a2127eac7bfe47b0dacd' || '723dce2b054dd0ed26a598a8bec43e45741e43c3' }}
+          persist-credentials: false
+      - name: Real Windows Forward+ D3D12 original viewport with matching cameras
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $source=(git -C app rev-parse HEAD).Trim()
+          $expected=if($env:SIDE -eq 'before'){'723dce2b054dd0ed26a598a8bec43e45741e43c3'}else{'e119f4520deb54965732a2127eac7bfe47b0dacd'}
+          if($source -ne $expected){throw 'Source mismatch'}
+          $ev=(git -C evidence rev-parse HEAD).Trim()
+          if($ev -ne 'e119f4520deb54965732a2127eac7bfe47b0dacd'){throw 'Witness mismatch'}
+          $qa=Join-Path $env:RUNNER_TEMP "DvorWestHall-$env:SIDE"
+          $out=Join-Path $qa 'originals'
+          $env:APPDATA=Join-Path $qa 'data'
+          $env:LOCALAPPDATA=Join-Path $qa 'cache'
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          Set-Content "$out/source.txt" $source -Encoding ascii
+          $zip=Join-Path $qa 'godot.zip';$bin=Join-Path $qa 'godot'
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'Missing Windows executable'}
+          & $exec --headless --audio-driver Dummy --editor --path app/game --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:')){throw 'Import failure'}
+          $proof=(Resolve-Path evidence/game/tools/hall_locker_bank_native.gd).Path
+          & $exec --path app/game --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script $proof -- "--side=$env:SIDE" "--png=$out" *> "$out/native.log"
+          if($LASTEXITCODE -or (Select-String "$out/native.log" -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:|SHADER ERROR') -or !(Select-String "$out/native.log" -Pattern 'WEST_LOCKERS_END .*errors=0')){Get-Content "$out/native.log" -Tail 40;throw 'Native proof failed'}
+          $png=@(Get-ChildItem "$out/*.png")
+          if($png.Count -ne 2 -or @($png|ForEach-Object {$_.BaseName}|Sort-Object) -join ',' -ne 'bank,detail'){throw 'Missing two real original camera images'}
+          $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File -Encoding utf8 "$out/hashes.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team62-west-hall-${{ matrix.side }}
+          path: ${{ runner.temp }}/DvorWestHall-${{ matrix.side }}/originals/
+          retention-days: 7
+  match-west-hall:
+    needs: west-hall
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: team62-west-hall-*
+          path: original
+      - name: Verify source, identical genuine PNG geometry, camera and collision counts
+        run: |
+          python - <<'PY2'
+          import hashlib,pathlib,re,struct,json
+          result={}
+          for side,source in (('before','723dce2b054dd0ed26a598a8bec43e45741e43c3'),('after','e119f4520deb54965732a2127eac7bfe47b0dacd')):
+              p=pathlib.Path('original')/('team62-west-hall-'+side)
+              assert (p/'source.txt').read_text().strip()==source
+              log=(p/'native.log').read_text(encoding='utf-8-sig')
+              assert 'D3D12' in log and 'Forward+' in log and f'WEST_LOCKERS_END side={side}' in log and 'errors=0' in log
+              assert re.search(r'WEST_LOCKERS_RENDER backend=forward_plus adapter=.+',log)
+              g=re.search(r'WEST_LOCKERS_GEOMETRY .* actors=(\d+) batches=(\d+) instances=(\d+) triangles=(\d+) obstacles=(\d+) camera_surfaces=(\d+) lamp_points=(\d+)',log)
+              assert g and int(g[1])==30
+              data={'geometry':list(map(int,g.groups())),'frames':{}}
+              for name in ('bank','detail'):
+                  raw=(p/(name+'.png')).read_bytes()
+                  assert raw[:8]==b'\x89PNG\r\n\x1a\n'
+                  dims=struct.unpack('>II',raw[16:24])
+                  assert dims[0]>=940 and dims[1]>=530
+                  f=re.search(r'WEST_LOCKERS_FRAME side='+side+r' view='+name+r' matched_eye=(.+?) target=(.+?) fov_horizontal=([\d.]+) backend=d3d12 actual_px=\((\d+), (\d+)\) warmup=40 frames=90 p50_ms=([\d.]+) p95_ms=([\d.]+) draw_calls_median=(\d+) primitives_median=(\d+)',log)
+                  assert f,(side,name)
+                  assert (int(f[4]),int(f[5]))==dims
+                  data['frames'][name]={'dims':dims,'camera':f.groups()[:3],'p50_ms':float(f[6]),'p95_ms':float(f[7]),'draw_calls':int(f[8]),'primitives':int(f[9]),'sha256':hashlib.sha256(raw).hexdigest()}
+              assert len({f['sha256'] for f in data['frames'].values()})==2
+              result[side]=data
+          b,a=result['before'],result['after']
+          assert b['geometry'][0:2]==a['geometry'][0:2] and b['geometry'][4:]==a['geometry'][4:]
+          for name in ('bank','detail'):
+              x,y=b['frames'][name],a['frames'][name]
+              assert x['dims']==y['dims'] and x['camera']==y['camera'] and x['sha256']!=y['sha256']
+          print(json.dumps(result,indent=2))
+          print('Matched original genuine Windows D3D12 frames, fixed cameras and collision counts. Hosted adapter timings are diagnostic only.')
+          PY2
