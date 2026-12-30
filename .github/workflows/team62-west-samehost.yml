@@ -1,0 +1,108 @@
+name: Team62 West Hall same-host Windows diagnostic
+on:
+  push:
+    branches: ['review/team62-west-samehost-ab8e55c']
+permissions:
+  contents: read
+jobs:
+  same-host:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: before
+          ref: 723dce2b054dd0ed26a598a8bec43e45741e43c3
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: after
+          ref: e119f4520deb54965732a2127eac7bfe47b0dacd
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Two real original views per side on the same assigned Windows VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $qa=Join-Path $env:RUNNER_TEMP 'DvorWestSameHost'
+          New-Item -ItemType Directory -Force $qa | Out-Null
+          $zip=Join-Path $qa 'godot.zip';$bin=Join-Path $qa 'godot'
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'Missing Windows executable'}
+          $proof=(Resolve-Path after/game/tools/hall_locker_bank_native.gd).Path
+          foreach($side in @('before','after')){
+            $source=(git -C $side rev-parse HEAD).Trim()
+            $expected=if($side -eq 'before'){'723dce2b054dd0ed26a598a8bec43e45741e43c3'}else{'e119f4520deb54965732a2127eac7bfe47b0dacd'}
+            if($source -ne $expected){throw 'Source mismatch'}
+            $work=Join-Path $qa $side
+            $out=Join-Path $work 'originals'
+            $env:APPDATA=Join-Path $work 'data'
+            $env:LOCALAPPDATA=Join-Path $work 'cache'
+            New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+            Set-Content "$out/source.txt" $source -Encoding ascii
+            & $exec --headless --audio-driver Dummy --editor --path "$side/game" --import *> "$out/import.log"
+            if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:')){throw 'Import failure'}
+            & $exec --path "$side/game" --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script $proof -- "--side=$side" "--png=$out" *> "$out/native.log"
+            if($LASTEXITCODE -or (Select-String "$out/native.log" -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:|SHADER ERROR') -or !(Select-String "$out/native.log" -Pattern 'WEST_LOCKERS_END .*errors=0')){Get-Content "$out/native.log" -Tail 40;throw 'Native proof failed'}
+            if(@(Get-ChildItem "$out/*.png").Count -ne 2){throw 'Missing original camera frames'}
+            Select-String "$out/native.log" -Pattern 'WEST_LOCKERS_(GEOMETRY|RENDER|FRAME|END)' | Write-Host
+          }
+      - name: Same-host paired original-frame and diagnostic latency evidence
+        shell: bash
+        run: |
+          python - <<'PY2'
+          import hashlib,pathlib,re,struct,json,os
+          result={}
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'DvorWestSameHost'
+          for side,source in (('before','723dce2b054dd0ed26a598a8bec43e45741e43c3'),('after','e119f4520deb54965732a2127eac7bfe47b0dacd')):
+              p=root/side/'originals'
+              assert (p/'source.txt').read_text().strip()==source
+              log=(p/'native.log').read_text(encoding='utf-8-sig')
+              assert 'D3D12' in log and 'Forward+' in log and f'WEST_LOCKERS_END side={side}' in log and 'errors=0' in log
+              adapter=re.search(r'WEST_LOCKERS_RENDER backend=forward_plus adapter=(.+?) viewport=',log)
+              g=re.search(r'WEST_LOCKERS_GEOMETRY .* actors=(\d+) batches=(\d+) instances=(\d+) triangles=(\d+) obstacles=(\d+) camera_surfaces=(\d+) lamp_points=(\d+)',log)
+              assert g and int(g[1])==30 and adapter
+              data={'geometry':list(map(int,g.groups())),'adapter':adapter[1],'frames':{}}
+              for name in ('bank','detail'):
+                  raw=(p/(name+'.png')).read_bytes()
+                  assert raw[:8]==b'\x89PNG\r\n\x1a\n'
+                  dims=struct.unpack('>II',raw[16:24])
+                  assert dims[0]>=940 and dims[1]>=530
+                  f=re.search(r'WEST_LOCKERS_FRAME side='+side+r' view='+name+r' matched_eye=(.+?) target=(.+?) fov_horizontal=([\d.]+) backend=d3d12 actual_px=\((\d+), (\d+)\) warmup=40 frames=90 p50_ms=([\d.]+) p95_ms=([\d.]+) draw_calls_median=(\d+) primitives_median=(\d+)',log)
+                  assert f,(side,name)
+                  assert (int(f[4]),int(f[5]))==dims
+                  data['frames'][name]={'dims':dims,'camera':f.groups()[:3],'p50_ms':float(f[6]),'p95_ms':float(f[7]),'draw_calls':int(f[8]),'primitives':int(f[9]),'sha256':hashlib.sha256(raw).hexdigest()}
+              assert len({f['sha256'] for f in data['frames'].values()})==2
+              result[side]=data
+          b,a=result['before'],result['after']
+          assert b['adapter']==a['adapter'] and b['geometry'][0:2]==a['geometry'][0:2] and b['geometry'][4:]==a['geometry'][4:]
+          ratios={}
+          for name in ('bank','detail'):
+              x,y=b['frames'][name],a['frames'][name]
+              assert x['dims']==y['dims'] and x['camera']==y['camera'] and x['sha256']!=y['sha256']
+              ratios[name]={'p50_after_over_before':y['p50_ms']/x['p50_ms'],'p95_after_over_before':y['p95_ms']/x['p95_ms']}
+          result['same_host_ratios']=ratios
+          (root/'same-host-metrics.json').write_text(json.dumps(result,indent=2))
+          print(json.dumps(result,indent=2))
+          print('Same hosted Windows VM, fixed camera/quality, real originals; timings are diagnostic WARP, not owner GPU FPS.')
+          PY2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: west-hall-same-host-originals
+          path: ${{ runner.temp }}/DvorWestSameHost/**/originals/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: west-hall-same-host-metrics
+          path: ${{ runner.temp }}/DvorWestSameHost/same-host-metrics.json
+          retention-days: 7
