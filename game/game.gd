@@ -115,9 +115,11 @@ func nearby_station_hint(id: int, available: bool) -> String: return Movement.ne
 func prepared_mass(ex:int) -> float: return Movement.prepared_mass(self, ex)
 func station_options() -> Array: return Movement.station_options(self)
 func floor_training_safe(origin: Vector3) -> bool: return Movement.floor_training_safe(self, origin)
-func start_floor() -> void: Movement.start_floor(self)
+func start_floor() -> void:
+	if not posing.active:Movement.start_floor(self)
 func mount_here() -> void: Movement.mount_here(self)
-func toggle_mount() -> void: Movement.toggle_mount(self)
+func toggle_mount() -> void:
+	if not posing.toggle(self):Movement.toggle_mount(self)
 func dismount_step(dt: float) -> void: Movement.dismount_step(self, dt)
 func begin_collision_fall(direction: Vector3,heavy: bool=false) -> void: Movement.begin_collision_fall(self, direction, heavy)
 func collision_fall_step(dt: float) -> void: Movement.collision_fall_step(self, dt)
@@ -146,6 +148,7 @@ func _process(delta: float) -> void:
 	if not session_ready or returning_to_menu:
 		return
 	sport_meet.tick(delta)
+	athlete.anatomical_model.set_tournament_attire(mounted and sport_meet.locked())
 	advance_autosave(delta)
 	var current_fatigue: float=max_fatigue()
 	athlete.set_gait_fatigue(current_fatigue/100.0)
@@ -170,6 +173,7 @@ func _process(delta: float) -> void:
 		if mounted and station_id >= 0:
 			humans.append(station_id)
 		if not pause_interface_active() or (is_instance_valid(online_connection) and online_connection.ready_online):
+			posing.attendance(self,delta)
 			npc_crowd.step(delta,humans)
 		if not OS.has_feature("web") and is_instance_valid(courtyard_audio):
 			courtyard_audio.update_residents(npc_crowd.actors,yard.park)
@@ -237,6 +241,16 @@ func _physics_process(delta: float) -> void:
 	if not session_ready or returning_to_menu:
 		weekly_auto_runner.stop()
 		return
+	if posing.active:
+		var stage_e:=Input.is_physical_key_pressed(KEY_E)
+		if stage_e and not last_e:posing.stop(self)
+		last_e=stage_e
+		if posing.step(self,delta):
+			recover_step(delta)
+			hud_timer+=delta
+			if hud_timer>=0.1:
+				hud_timer=0.0;refresh_hud()
+			return
 	if weekly_auto_runner.active:weekly_auto_runner.guard(self)
 	if is_instance_valid(load_workbench) and load_workbench.visible:
 		sync_menu_keys();net_walk_speed=0.0;return
@@ -367,6 +381,7 @@ func _physics_process(delta: float) -> void:
 	if (e and not last_e) or bool(automatic.e):
 		toggle_mount()
 	last_e = e
+	if posing.active:return
 	if wardrobe_open or (is_instance_valid(campus_shop) and campus_shop.visible):
 		return
 	var editing_plan := is_instance_valid(set_plan_panel) and set_plan_panel.editing_options()
@@ -535,6 +550,11 @@ func _input(event: InputEvent) -> void:
 		return
 	if not session_ready or returning_to_menu:
 		return
+	if posing.active and event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode in [KEY_LEFT,KEY_RIGHT,KEY_ESCAPE]:
+			if event.physical_keycode==KEY_ESCAPE:posing.stop(self)
+			else:posing.cycle(self,-1 if event.physical_keycode==KEY_LEFT else 1)
+			get_viewport().set_input_as_handled();return
 	if status_board.handle(event):
 		get_viewport().set_input_as_handled();return
 	if is_instance_valid(load_workbench) and load_workbench.visible:return

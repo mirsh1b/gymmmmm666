@@ -307,6 +307,9 @@ func prime_npc_pose() -> void:
 	actor.anatomical_model.finish_pose_frame()
 	actor.anatomical_model.finish_tissue_frame()
 
+var stage_motion=preload("res://athlete_modules/posing_motion.gd").new()
+var stage_costume:=false
+
 func _process(dt: float) -> void:
 	if tag.visible or speech_tag.visible:
 		var camera: Camera3D=get_viewport().get_camera_3d()
@@ -340,6 +343,10 @@ func _process(dt: float) -> void:
 		# Network interpolation may extrapolate a good last sample at a gate.
 		position=preload("res://district_map.gd").constrain_to_site(position)
 	var muscles: Array = snapshot[13]
+	var stage_pose:=npc and local_npc and str(social_state.get("phase",""))=="social" and str(social_state.get("social_kind",""))=="pose_stage"
+	if stage_pose!=stage_costume:
+		stage_costume=stage_pose
+		actor.anatomical_model.set_posing_attire(stage_pose)
 	var style := int(snapshot[14])
 	if style != last_style:
 		last_style = style
@@ -427,6 +434,11 @@ func _process(dt: float) -> void:
 		return
 	if npc and not mounted and int(snapshot[11])==1 and airborne>=0.0:
 		actor.physical_fall_pose(airborne,muscles,dt)
+		return
+	if stage_pose and not mounted:
+		if is_instance_valid(social_prop):social_prop.hide()
+		var id:=posmod(floori(float(social_state.get("social_time",0.0))/5.0)+npc_identity,12)
+		stage_motion.render(actor,id,dt,muscles,PI)
 		return
 	if mounted:
 		if is_instance_valid(social_prop):

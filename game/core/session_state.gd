@@ -64,6 +64,8 @@ const HeadAccessories=preload("res://appearance_catalog.gd")
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Economy = preload("res://economy.gd")
 var economy := Economy.new()
+var posing=preload("res://core/posing_controller.gd").new()
+var pose_controls: HBoxContainer
 var wallet_label: Label
 var wallet_history_label: Label
 var contract_label: Label

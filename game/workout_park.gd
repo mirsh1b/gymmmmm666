@@ -56,6 +56,7 @@ var current_weather := 0
 func _ready() -> void:
 	rng.seed = 192703
 	District.build(self)
+	preload("res://world/posing_stage.gd").build(self)
 	build_floor_mats()
 	flush_batches()
 

@@ -268,13 +268,37 @@ func set_hairstyle(value:int)->void:
 	hairstyle=clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
 	if d7_ready():cz_d7_visual.apply_appearance()
 
+# Render-only activity dress code. The underlying outfit is never changed by
+# stage/meet entry; cosmetics can be changed independently during an override.
+var posing_attire:=false
+var tournament_attire:=false
+
+func visual_outfit()->Array:
+	return [0,0,0,0] if posing_attire else outfit
+
+func set_posing_attire(enabled:bool)->void:
+	if posing_attire==enabled:return
+	posing_attire=enabled
+	apply_outfit_visual()
+
+func set_tournament_attire(enabled:bool)->void:
+	if tournament_attire==enabled:return
+	tournament_attire=enabled
+	# #771 D7 upper body is already bare. Future external upper garments
+	# can consume this independent flag; the regular bottom remains.
+	apply_outfit_visual()
+
 func set_outfit(value:Variant)->void:
 	outfit=Cosmetics.clean(value)
+	apply_outfit_visual()
+
+func apply_outfit_visual()->void:
 	if not loaded:return
+	var rendered:=visual_outfit()
 	var shoe:ShaderMaterial=material_slots[2]
-	shoe.set_shader_parameter("fabric_color",Cosmetics.COLORS[1][int(outfit[1])])
-	shoe.set_shader_parameter("accent",int(outfit[1])>=2)
-	shoe.set_shader_parameter("pattern",Cosmetics.SHOE_PATTERNS[int(outfit[1])])
+	shoe.set_shader_parameter("fabric_color",Cosmetics.COLORS[1][int(rendered[1])])
+	shoe.set_shader_parameter("accent",int(rendered[1])>=2)
+	shoe.set_shader_parameter("pattern",Cosmetics.SHOE_PATTERNS[int(rendered[1])])
 	if d7_ready():cz_d7_visual.apply_appearance()
 
 # Broaden the rib cage and shoulder girdle in rest space. Translate each

@@ -224,7 +224,7 @@ static func directory(p,pos:Vector3,angle:float) -> void:
 	p.box(pos+Vector3.UP*1.63,Vector3(1.85,1.30,0.12),paint,angle)
 	plaque(p,"ДВОР  /  КАМПУС",pos+rot*Vector3(0,1.93,0.1),angle,paint,1.72)
 	var small:=Label3D.new()
-	small.text="ЗАЛ  •  ПАРК\nМАГАЗИНЫ"
+	small.text="ЗАЛ  •  ПАРК\nМАГАЗИНЫ\nПОЗИНГ ↑ СЕВЕР"
 	small.font_size=44
 	small.pixel_size=0.0031
 	small.modulate=Color("#ece5c5")

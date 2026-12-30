@@ -193,8 +193,8 @@ func setup_appearance()->bool:
 func apply_appearance()->void:
 	if skin_material==null:return
 	var tone:int=clampi(int(driver.physique.get("tone",2)),0,Physique.TONES.size()-1)
-	var outfit:Array=Cosmetics.clean(driver.outfit)
-	var key:Array=[tone,driver.skin_quality,driver.veins_visible,driver.hairstyle,outfit.duplicate(),driver.face_identity,driver.player_face,driver.player_beard]
+	var outfit:Array=Cosmetics.clean(driver.visual_outfit())
+	var key:Array=[tone,driver.skin_quality,driver.veins_visible,driver.hairstyle,outfit.duplicate(),driver.face_identity,driver.player_face,driver.player_beard,driver.posing_attire,driver.tournament_attire]
 	if key==appearance_key:return
 	appearance_key=key
 	apply_player_face()

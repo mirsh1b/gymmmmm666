@@ -353,6 +353,11 @@ static func build_hud(g: State) -> void:
 	g.rest_button.tooltip_text = "Бесплатное восстановление. Повторное нажатие прерывает отдых."
 	g.counter_button=g.hud_action(training,"Магазин [E]",g.toggle_mount,true)
 	g.counter_button.hide()
+	g.pose_controls=HBoxContainer.new()
+	training.add_child(g.pose_controls)
+	g.hud_action(g.pose_controls,"← Поза",func():g.posing.cycle(g,-1),true)
+	g.hud_action(g.pose_controls,"Поза →",func():g.posing.cycle(g,1),true)
+	g.pose_controls.hide()
 	g.wardrobe_open_button = g.hud_action(training, "Шкафчик [E]", g.open_wardrobe, true)
 	g.bag_summary=g.label(free_stack,"",17);g.bag_summary.add_theme_color_override("font_color",State.ClubUI.WATER)
 	g.bag_summary.hide()
@@ -387,7 +392,7 @@ static func build_hud(g: State) -> void:
 	g.wallet_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	g.wallet_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	g.wallet_label.add_theme_color_override("font_color", State.ClubUI.TICKET)
-	g.wallet_label.tooltip_text="Деньги зарабатываются призовыми местами на турнирах."
+	g.wallet_label.tooltip_text="Деньги: призы турниров и выступления на сцене позинга."
 	g.contract_label=g.label(wallet_row,"",16)
 	g.contract_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	g.contract_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
