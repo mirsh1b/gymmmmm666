@@ -1,0 +1,66 @@
+name: D7 unique resident face Windows A-B
+on:
+  workflow_dispatch:
+  push:
+    branches: ['review/visual3-resident-d7-faces', 'review/release-gate-c-composed']
+permissions:
+  contents: read
+jobs:
+  matched:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: before
+          ref: 1018b79ed45efdbc8283c6bdd8b8b9293e19761b
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: after
+          persist-credentials: false
+      - name: Native Windows same-runner portraits, actual game entry, geometry fit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $work=(Resolve-Path .).Path
+          $out="$env:RUNNER_TEMP/identity-originals"
+          $qa="$env:RUNNER_TEMP/identity-qa"
+          New-Item -ItemType Directory -Force $out,$qa | Out-Null
+          curl.exe -fsSL --max-time 100 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o "$qa/godot.zip"
+          if($LASTEXITCODE -or (Get-FileHash "$qa/godot.zip").Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Engine mismatch'}
+          Expand-Archive "$qa/godot.zip" "$qa/engine"
+          $exec=(Get-ChildItem "$qa/engine" -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          $proof="$work/after/game/tools"
+          foreach($side in @('before','after')){
+            $app="$work/$side/game";$folder="$out/$side"
+            $env:APPDATA="$qa/$side/data";$env:LOCALAPPDATA="$qa/$side/local"
+            New-Item -ItemType Directory -Force $folder,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+            $sha=(git -C "$work/$side" rev-parse HEAD)
+            if($side -eq 'before' -and $sha -ne '1018b79ed45efdbc8283c6bdd8b8b9293e19761b'){throw 'Before SHA mismatch'}
+            if($side -eq 'after' -and $sha -ne $env:GITHUB_SHA){throw 'After SHA mismatch'}
+            Set-Content "$folder/source.txt" -Value $sha -Encoding ascii
+            & $exec --headless --editor --path $app --import --audio-driver Dummy *> "$folder/import.log"
+            if($LASTEXITCODE -or (Select-String "$folder/import.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw "$side import failure"}
+            & $exec --path $app --resolution 1920x1080 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script "$proof/npc_faces_review.gd" -- --native --fullhd "--output=$folder" *> "$folder/portraits.log"
+            if($LASTEXITCODE -or (Select-String "$folder/portraits.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw "$side native portrait failure"}
+            $png=@(Get-ChildItem "$folder/face_*.png")
+            if($png.Count -ne 8){throw "$side missing matched frames"}
+            $png|Get-FileHash -Algorithm SHA256|Format-List | Out-File -Encoding utf8 "$folder/hashes.txt"
+          }
+          $app="$work/after/game";$folder="$out/after"
+          foreach($test in @('npc_faces_test','d7_player_looks_test','d7_groom_contact_test','d7_cc0_groom_fit_test','d7_resident_shape_fit','d7_resident_iris_test')){
+            & $exec --headless --path $app --script "res://tools/$test.gd" --audio-driver Dummy *> "$folder/$test.log"
+            if($LASTEXITCODE -or (Select-String "$folder/$test.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:')){throw "$test failure"}
+          }
+          New-Item -ItemType Directory -Force "$folder/actual-career" | Out-Null
+          & $exec --path $app --resolution 1920x1080 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --script "$proof/d7_player_looks_native.gd" -- --side=after "--png=$folder/actual-career" *> "$folder/entry.log"
+          if($LASTEXITCODE -or (Select-String "$folder/entry.log" -Pattern 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:') -or !(Select-String "$folder/entry.log" -Pattern 'LOOK_END .*errors=0')){throw 'actual career failure'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resident-identity-matched-native-originals
+          path: ${{ runner.temp }}/identity-originals/
+          retention-days: 7

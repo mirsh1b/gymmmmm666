@@ -270,6 +270,7 @@ static func simulate(crowd: Crowd, dt: float, humans: Array) -> void:
 			a.phase="rest";a.social_kind="";a.speed=0.;a.timer=maxf(float(a.timer),1.)
 			Crowd.Train.recover(p,dt)
 			continue
+		if not crowd.online and is_instance_valid(crowd.owner_game) and "posing" in crowd.owner_game and crowd.owner_game.posing.resident_tick(crowd,i,dt):continue
 		var collision_velocity: Vector3=Vector3(a.get("collision_velocity",Vector3.ZERO))
 		if current_phase in ["mount","train","exit","failed","fall"]:
 			collision_velocity=Vector3.ZERO

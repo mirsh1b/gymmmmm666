@@ -1,7 +1,7 @@
 name: Journal UI regression
 on:
   push:
-    branches: [main]
+    branches: [main, 'review/release-gate-c-composed']
     paths:
       - 'game/record_book.gd'
       - 'game/ui_theme.tres'

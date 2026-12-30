@@ -1,7 +1,7 @@
 name: Release 2.0 regression gate
 on:
   push:
-    branches: [main]
+    branches: [main, 'review/release-gate-c-composed']
     paths:
       - 'game/**'
       - '.github/workflows/release-regression.yml'

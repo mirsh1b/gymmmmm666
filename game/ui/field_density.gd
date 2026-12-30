@@ -1,44 +1,13 @@
 extends RefCounted
 ## Compact projection of existing HUD values. Never modifies scoring, input or workout state.
 const S=preload("res://core/session_state.gd")
-# At 800px with large letters the pull-up name, unit and result title used to
-# split into two lines each and cover the exercise instructions. Use the empty
-# strip beside the scores; never shrink text, hide coaching, or move actions.
-static func fit_bar_score_width(g:S)->void:
-	if not is_instance_valid(g.hud_top) or not is_instance_valid(g.hud_root):return
-	var dock:=g.hud_top
-	if not dock.has_meta(&"bar_score_base_half"):dock.set_meta(&"bar_score_base_half",dock.offset_right)
-	var normal:=float(dock.get_meta(&"bar_score_base_half"))
-	var half:=normal
-	# The shared dock also contains record and duel notices. HUD visibility is
-	# synchronized later in refresh_hud; honor the pending notice immediately
-	# as well as an already visible one. Nothing else in the stack should move.
-	var bar_only:=g.mounted and g.station==0
-	if bar_only:
-		bar_only=g.record_popup_time<=0.0 and is_instance_valid(g.npc_crowd) and g.npc_crowd.duel.is_empty() and not g.duel_panel.visible and not g.record_popup.visible
-	if bar_only:
-		var px:=maxf(.25,g.get_viewport().get_stretch_transform().get_scale().y)
-		var pref:=float(S.PCSettings.HUD_TEXT[g.hud_text_index])
-		if px*normal*2.0<330.0 and pref>=1.25:
-			# Central and side areas share a canvas: leave at least 12 units
-			# between this strip and either sidebar, including after resize.
-			var center:=g.hud_root.get_global_rect().get_center().x
-			var free_half:=minf(center-g.left_panel.get_global_rect().end.x,g.readiness_panel.get_global_rect().position.x-center)-12.0
-			half=clampf(free_half,normal,normal*1.25)
-	if not is_equal_approx(dock.offset_left,-half) or not is_equal_approx(dock.offset_right,half):
-		dock.offset_left=-half
-		dock.offset_right=half
-
+const TrainingField=preload("res://ui/editorial/training_field.gd")
 static func apply(g:S)->void:
-	fit_bar_score_width(g)
 	var training:=g.mounted and g.active
 	var px:=maxf(.25,g.get_viewport().get_stretch_transform().get_scale().y)
+	TrainingField.geometry(g,px)
+	TrainingField.fit(g,px,float(S.PCSettings.HUD_TEXT[g.hud_text_index]))
 	fit_walking_text(g,px)
-	preload("res://ui/editorial/field_hud.gd").fit(g,px,float(S.PCSettings.HUD_TEXT[g.hud_text_index]))
-	var physical:=maxf(1.0,.84/px)*float(S.PCSettings.HUD_TEXT[g.hud_text_index])
-	for cue in [g.motion_label,g.hint,g.reserve_title,g.fatigue_title]:
-		if is_instance_valid(cue) and not is_equal_approx(cue.get_theme_font_size("font_size"),roundf(16.0*physical)):
-			S.UI.scale_text(cue,physical)
 	var walking_hint:=g.message.begins_with("WASD / левый стик")
 	g.status.visible=not ((g.mounted or g.bag_open) and walking_hint) and not g.message.is_empty()
 	if walking_hint and not g.mounted:
@@ -70,19 +39,6 @@ static func apply(g:S)->void:
 # Only the already existing walking cues, wallet and unfolded tool buttons.
 # Do not change mounted HUD sizing, bag, controls, timers, exercise state or navigation.
 static func fit_walking_text(g:S,px:float)->void:
-	var pref:=float(S.PCSettings.HUD_TEXT[g.hud_text_index])
-	var items:Array=[g.floor_button,g.rest_button,g.station_button,g.counter_button,g.wardrobe_open_button,g.wallet_label,g.contract_label,g.tools_disclosure]
-	if is_instance_valid(g.hud_visual_row):
-		items.append_array(g.hud_visual_row.get_children())
-	for item in items:
-		if not is_instance_valid(item) or not item is Control:continue
-		var c:=item as Control
-		if not (c is Label or c is BaseButton):continue
-		var base:=float(c.get_meta(S.UI.FONT_BASE_META,c.get_theme_font_size("font_size")))
-		var factor:=pref
-		if not g.mounted:factor*=maxf(1.0,12.5/maxf(1.0,base*px))
-		if c.get_theme_font_size("font_size")!=maxi(10,roundi(base*factor)):
-			S.UI.scale_text(c,factor)
 	# At narrow 800px the wallet and tools already need most of the row.
 	# Wrap the existing contract caption to its own line instead of forcing
 	# 13 one-word/glyph lines between the two controls. This also keeps

@@ -8,6 +8,10 @@ var face_performance:=FacePerformanceState.new()
 func react_to_result(won:bool)->void:face_performance.react(won)
 const D7Visual=preload("res://athlete_modules/cz_d7_visual_candidate.gd")
 var cz_d7_visual:D7Visual
+# Main-thread, presentation-only context for the corresponding pose job.
+var d7_grip_mode:int=-1
+var d7_grip_style:int=0
+var d7_grip_contact:float=0.
 # The current pose growth is the appearance source for legacy callers
 # (menu motion showcase, authored poses); a matching explicit profile
 # always retains all independently earned regional channels.
@@ -268,13 +272,37 @@ func set_hairstyle(value:int)->void:
 	hairstyle=clampi(value,0,HeadAccessories.STYLE_NAMES.size()-1)
 	if d7_ready():cz_d7_visual.apply_appearance()
 
+# Render-only activity dress code. The underlying outfit is never changed by
+# stage/meet entry; cosmetics can be changed independently during an override.
+var posing_attire:=false
+var tournament_attire:=false
+
+func visual_outfit()->Array:
+	return [0,0,0,0] if posing_attire else outfit
+
+func set_posing_attire(enabled:bool)->void:
+	if posing_attire==enabled:return
+	posing_attire=enabled
+	apply_outfit_visual()
+
+func set_tournament_attire(enabled:bool)->void:
+	if tournament_attire==enabled:return
+	tournament_attire=enabled
+	# #771 D7 upper body is already bare. Future external upper garments
+	# can consume this independent flag; the regular bottom remains.
+	apply_outfit_visual()
+
 func set_outfit(value:Variant)->void:
 	outfit=Cosmetics.clean(value)
+	apply_outfit_visual()
+
+func apply_outfit_visual()->void:
 	if not loaded:return
+	var rendered:=visual_outfit()
 	var shoe:ShaderMaterial=material_slots[2]
-	shoe.set_shader_parameter("fabric_color",Cosmetics.COLORS[1][int(outfit[1])])
-	shoe.set_shader_parameter("accent",int(outfit[1])>=2)
-	shoe.set_shader_parameter("pattern",Cosmetics.SHOE_PATTERNS[int(outfit[1])])
+	shoe.set_shader_parameter("fabric_color",Cosmetics.COLORS[1][int(rendered[1])])
+	shoe.set_shader_parameter("accent",int(rendered[1])>=2)
+	shoe.set_shader_parameter("pattern",Cosmetics.SHOE_PATTERNS[int(rendered[1])])
 	if d7_ready():cz_d7_visual.apply_appearance()
 
 # Broaden the rib cage and shoulder girdle in rest space. Translate each
@@ -481,6 +509,17 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		return
 	finish_pose_frame()
 	wait_tissue()
+	var owner_actor=get_parent()
+	d7_grip_mode=-1
+	if exercise==0 and is_instance_valid(owner_actor) and not gait.has("tool_kind"):
+		# Render the previous real pull-up through the existing release blend;
+		# the solver may use its alias for other exercises, so never select by
+		# solver ID alone. The visible correction follows exact contact weight.
+		var real_pullup:bool=owner_actor.last_visual_kind==0 or (not owner_actor.switch_source.is_empty() and owner_actor.switch_ex==0)
+		var releasing:bool=owner_actor.motion_mode==owner_actor.MOTION_SLIP and owner_actor.slip_ex==0
+		if real_pullup and (owner_actor.motion_mode>=0 or releasing):d7_grip_mode=0
+	d7_grip_style=grip
+	d7_grip_contact=contact
 	update_growth(g)
 	var job:=PoseSolver.new()
 	job.rest_a=rest_a
@@ -550,4 +589,4 @@ func commit_pose(job: PoseSolver) -> void:
 			tissue.step(job.dt,muscle_flex,job.tissue_motion_result,job.pump,Physique.SOURCE,job.held,job.limp)
 	if tissue_task<0:
 		refresh_muscle_uniforms()
-	if d7_ready():cz_d7_visual.update_from_driver()
+	if d7_ready():cz_d7_visual.update_from_driver(d7_grip_mode,d7_grip_style,d7_grip_contact)

@@ -91,6 +91,7 @@ const SocialMocap=preload("res://social_mocap.gd")
 func apply_social_pose(dt: float,muscles: Array,speed: float=0.0) -> bool:
 	var kind:=str(social_state.get("social_kind",""))
 	var phase:=str(social_state.get("phase",""))
+	if kind=="pose_watch":kind="watch"
 	var speaking:=float(social_state.get("speech_left",0.0))>0.0
 	if phase in ["rest","walk","social_walk"] and speaking:
 		kind="greet"

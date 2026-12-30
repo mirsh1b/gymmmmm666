@@ -319,7 +319,7 @@ static func refresh_hud(g: State) -> void:
 	if is_instance_valid(g.wallet_label):
 		g.wallet_label.text="КОШЕЛЁК · %d ₽" % g.economy.balance
 		var history_text: String=g.economy.history_text()
-		g.wallet_label.tooltip_text="Деньги зарабатываются призовыми местами на турнирах.\n"+history_text
+		g.wallet_label.tooltip_text="Деньги: призы турниров и выступления на сцене позинга.\n"+history_text
 		if is_instance_valid(g.wallet_history_label):
 			g.wallet_history_label.text=history_text
 			g.wallet_history_label.visible=not compact and not g.economy.transactions.is_empty()
@@ -330,6 +330,12 @@ static func refresh_hud(g: State) -> void:
 		var place:=g.campus_shop.nearby()
 		g.counter_button.visible=not g.mounted and (not place.is_empty() or g.sport_meet.at_board()) and not g.npc_crowd.duel_active() and g.collision_fall_time<0.0
 		g.counter_button.text="Соревнования [E]" if g.sport_meet.at_board() else ("Продуктовый [E]" if place=="grocery" else "Спорттовары [E]")
+		if g.posing.near(g) or g.posing.active:
+			g.counter_button.visible=not g.mounted
+			g.counter_button.text="Завершить показ [E]" if g.posing.active else "Позировать [E]"
+	if is_instance_valid(g.pose_controls):g.pose_controls.visible=g.posing.active
+	if g.posing.active and is_instance_valid(g.contract_label):g.contract_label.text=g.posing.caption()
+	elif g.posing.near(g) and is_instance_valid(g.contract_label):g.contract_label.text="Сцена позинга · 12 поз · 2 ₽ / 10 с"
 	var record := float(g.records.get(g.record_key(), 0.0))
 	g.training_header.visible=g.mounted
 	g.workout_wallet_row.visible=not compact
@@ -447,15 +453,15 @@ static func refresh_hud(g: State) -> void:
 		g.bench_remove.disabled=locked or loaded.is_empty()
 		g.bench_clear.disabled=g.bench_remove.disabled
 		TrainingReadout.station_load(g,loaded,choice,locked)
-	g.floor_button.visible = not g.mounted and g.death_time <= 0.0
-	g.rest_button.visible = not g.mounted and g.death_time <= 0.0
+	g.floor_button.visible = not g.posing.active and not g.mounted and g.death_time <= 0.0
+	g.rest_button.visible = not g.posing.active and not g.mounted and g.death_time <= 0.0
 	g.respawn_text.visible = g.death_time > 0.0
 	g.respawn_text.text = "ТЫ УПАЛ · РЕСПАВН"
 	g.grip_button.text = "Хват: " + State.GRIPS[g.grip]
 	g.grip_button.visible = g.exercise == 0
 	g.grip_button.disabled = g.exercise != 0 or str(g.npc_crowd.duel.get("phase",""))=="player"
-	g.interact_button.text = "Слезть / встать [E]" if g.mounted else "Занять положение [E]"
-	g.interact_button.disabled = not g.mounted and g.station_distance() > State.Stations.REACH
+	g.interact_button.text = ("Завершить показ [E]" if g.posing.active else "Позировать [E]") if g.posing.active or g.posing.near(g) else ("Слезть / встать [E]" if g.mounted else "Занять положение [E]")
+	g.interact_button.disabled = not g.posing.active and not g.posing.near(g) and not g.mounted and g.station_distance() > State.Stations.REACH
 	g.station_button.visible = g.station_open_for_training and not g.mounted and not g.interact_button.disabled and not g.wardrobe_open_button.visible
 	g.floor_button.theme_type_variation = &"" if g.station_button.visible or g.wardrobe_open_button.visible or g.counter_button.visible else &"DvorPrimary"
 	g.weight_text.text = ("Жилет +%.1f кг" % g.mass if g.exercise == 1 else ("Пояс +%.1f кг" % g.mass if g.exercise == 5 else "%.1f кг" % g.mass)) if g.weight_available() else "Вес закрыт"

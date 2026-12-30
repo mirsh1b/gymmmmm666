@@ -239,7 +239,17 @@ def main(argv=None) -> int:
                     results[name] = run_logged(base + ["--check-only", "--script", "res://" + script], project, logs / (name + ".log"), args.timeout, env, engine=True)
                 for script in tests[args.shard::args.shards]:
                     name = Path(script).stem
-                    results[name] = run_logged(base + ["--script", "res://" + script], project, logs / (name + ".log"), args.timeout, env, engine=True)
+                    # Parameterized tests must run their actual candidate assertions, not exit
+                    # for missing fixture arguments or use a real player's data directory.
+                    test_env = dict(env)
+                    test_args = []
+                    if name == "posing_stage_test":
+                        test_env["XDG_DATA_HOME"] = str(sandbox / "pose4" / "data")
+                    if name == "d7_grip_anatomy_test":
+                        test_args = ["--", str(logs / "d7_grip_anatomy.json"), "after"]
+                    if name == "nutrition_campaign_test":
+                        test_args = ["--", "--candidate"]
+                    results[name] = run_logged(base + ["--script", "res://" + script] + test_args, project, logs / (name + ".log"), args.timeout, test_env, engine=True)
                 if args.shard == 0 and not args.animation_only:
                     results["boot"] = run_logged(base + ["--quit-after", "90"], project, logs / "boot.log", args.timeout, env, engine=True)
     failed = [name for name, passed in results.items() if not passed]

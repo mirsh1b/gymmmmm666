@@ -20,7 +20,7 @@ func _initialize() -> void:
 		var mirror:=N.new();mirror.restore(n.status())
 		ck(mirror.status()==n.status(),"effect save roundtrip")
 		for i in range(int(N.ITEMS[id].units)):
-			var m:=n.pay_work(1.0);ck(is_equal_approx(m.strength,N.ITEMS[id].strength) and is_equal_approx(m.growth,N.ITEMS[id].growth) and is_equal_approx(m.power,N.ITEMS[id].power),"earned effect only")
+			var expected:=N.growth_rate(n.kcal)*(1.+.10*n.quality_kcal/n.kcal)*float(N.ITEMS[id].growth);var m:=n.pay_work(1.0);ck(is_equal_approx(m.strength,N.ITEMS[id].strength) and is_equal_approx(m.growth,expected) and is_equal_approx(m.power,N.ITEMS[id].power),"earned effect only, with actual reserve and paid food quality")
 		ck(n.remaining==0 and n.pay_work(1.0).strength==1.0,"exact expiry")
 	n.restore({"kcal":0})
 	var dry:=n.pay_work(2.0)
@@ -30,7 +30,7 @@ func _initialize() -> void:
 	ck(not partial.composition_paid and partial.growth==0.0 and partial.extra_fat==0.0 and n.kcal==0.0,"partially funded work earns no composition")
 	n.restore({"kcal":2.0,"stew_kcal":2.0})
 	var exact:=n.pay_work(1.0)
-	ck(exact.composition_paid and exact.growth==1.0 and exact.extra_fat>0.0 and n.kcal==0.0,"exactly funded last clean unit still earns composition")
+	ck(exact.composition_paid and exact.growth==N.growth_rate(2.) and exact.extra_fat>0.0 and n.kcal==0.0,"exactly funded last clean unit still earns composition")
 	var starter:=N.new();var buyer:=E.new()
 	ck(buyer.purchase_stock("stew","Бурда") and not buyer.purchase_stock("stew","Бурда") and buyer.balance==E.START_BALANCE,"one free pickup per wallet")
 	ck(buyer.consume_stock("stew") and starter.consume("stew") and starter.kcal==3000 and starter.stew_kcal==600,"manual consumption")

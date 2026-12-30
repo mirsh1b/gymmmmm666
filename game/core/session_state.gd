@@ -64,6 +64,8 @@ const HeadAccessories=preload("res://appearance_catalog.gd")
 const Cosmetics = preload("res://cosmetic_catalog.gd")
 const Economy = preload("res://economy.gd")
 var economy := Economy.new()
+var posing=preload("res://core/posing_controller.gd").new()
+var pose_controls: HBoxContainer
 var wallet_label: Label
 var wallet_history_label: Label
 var contract_label: Label
@@ -151,6 +153,7 @@ var pending_endurance: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var pending_growth: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var earned_endurance: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 # Endurance still progresses without food; only the fully paid dose may change fat.
+var paid_fat_kg:=0.0
 var nourished_endurance: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var earned_growth: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var recent_dose: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -546,6 +549,7 @@ static func power_text(points: float) -> String:
 @abstract func toggle_readiness_details() -> void
 @abstract func hud_scroll(parent: VBoxContainer) -> VBoxContainer
 @abstract func fit_exercise_list(content: VBoxContainer) -> void
+@abstract func fit_readiness_panel() -> void
 @abstract func hud_action_row(parent: Control) -> HFlowContainer
 @abstract func hud_action(parent: Control, title: String, callback: Callable, primary: bool = false) -> Button
 @abstract func toggle_field_tools() -> void

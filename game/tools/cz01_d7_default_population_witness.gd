@@ -8,6 +8,7 @@ const Phys=preload("res://anatomical_physique.gd")
 const Cosmetics=preload("res://cosmetic_catalog.gd")
 const Body=preload("res://body_model.gd")
 const D7=preload("res://tools/d7_render_contract.gd")
+const Face=preload("res://athlete_modules/d7_face_variants.gd")
 const DT=1./60.
 var checks:=0;var fails:Array=[];var rows:Array=[];var g;var app;var remote;var source_mesh:Mesh
 func _initialize()->void:call_deferred("go")
@@ -15,7 +16,7 @@ func ck(ok:bool,msg:String)->void:
  checks+=1
  if not ok:fails.append(msg);push_error(msg)
 func valid_body(b,name:String)->bool:
- var ok:bool=is_instance_valid(b) and b.loaded and b.d7_ready() and b.rig.get_bone_count()==44 and b.cz_d7_visual.render_rig.get_bone_count()==39 and b.cz_d7_visual.shape_mesh.get_blend_shape_count()==71 and b.cz_d7_visual.shape_mesh.is_visible_in_tree() and b.body.mesh==null and b.source_body_mesh==null and b.base_vertices.is_empty() and not is_instance_valid(b.head_accessories) and b.shoes.get_node(b.shoes.skeleton).get_bone_count()==2
+ var ok:bool=is_instance_valid(b) and b.loaded and b.d7_ready() and b.rig.get_bone_count()==44 and b.cz_d7_visual.render_rig.get_bone_count()==39 and b.cz_d7_visual.shape_mesh.get_blend_shape_count()==(79 if b.face_identity>=0 else 71) and b.cz_d7_visual.shape_mesh.is_visible_in_tree() and b.body.mesh==null and b.source_body_mesh==null and b.base_vertices.is_empty() and not is_instance_valid(b.head_accessories) and b.shoes.get_node(b.shoes.skeleton).get_bone_count()==2
  ck(ok,name+" sole D7 source and unchanged driver")
  if ok:ck(b.cz_d7_visual.held_frames==0,name+" no held or rejected pose")
  return ok
@@ -36,18 +37,21 @@ func go()->void:
  if not valid_body(b,"local player"):quit(2);return
  source_mesh=b.cz_d7_visual.shape_mesh.mesh
  g.npc_crowd._render_local_roster(true);var before:=Time.get_ticks_usec();step(180);var elapsed:=Time.get_ticks_usec()-before
- var residents:=0;var colors:Dictionary={};var material_ids:Dictionary={};var positions:Array=[];var source_refs:=0;var props_count:=0;var holds:=0
+ var residents:=0;var colors:Dictionary={};var material_ids:Dictionary={};var positions:Array=[];var source_refs:=0;var identity_weights:Dictionary={};var props_count:=0;var holds:=0
  for resident in g.npc_crowd.actors:
   if not is_instance_valid(resident):continue
   var m=resident.actor.anatomical_model;residents+=1
   if valid_body(m,"resident %d"%resident.npc_identity):
-   source_refs+=int(m.cz_d7_visual.shape_mesh.mesh==source_mesh)
+   source_refs+=int(m.cz_d7_visual.shape_mesh.mesh==Face.cached_resident and m.cz_d7_visual.shape_mesh.mesh!=source_mesh)
+   var weights:=PackedFloat32Array()
+   for k in range(71,79):weights.append(m.cz_d7_visual.shape_mesh.get_blend_shape_value(k))
+   identity_weights[hash(weights)]=true
    material_ids[m.cz_d7_visual.skin_material.get_instance_id()]=true
    colors[str(D7.actual_tone(m))]=true
    props_count+=int(is_instance_valid(m.cz_d7_visual.props))
   if is_instance_valid(m.cz_d7_visual):holds+=m.cz_d7_visual.held_frames
   positions.append([resident.npc_identity,resident.actor.height_cm,m.face_identity,m.physique.tone,Array(m.physique.groups),m.cz_d7_visual.shape_mesh.get_blend_shape_value(7) if m.d7_ready() else -1.])
- ck(residents==30,"thirty live local residents");ck(source_refs==30,"all resident source meshes share cached geometry");ck(material_ids.size()==30,"resident material state private");ck(colors.size()>1,"resident complexion varieties distinct");ck(Body.mesh_build_count==0 and Body.asset_decode_count==1,"old mesh not decoded/built, one shared driver decode")
+ ck(residents==30,"thirty live local residents");ck(source_refs==30 and identity_weights.size()==30,"all resident source meshes share cached geometry with unique face weights");ck(material_ids.size()==30,"resident material state private");ck(colors.size()>1,"resident complexion varieties distinct");ck(Body.mesh_build_count==0 and Body.asset_decode_count==1,"old mesh not decoded/built, one shared driver decode")
  rows.append({"stage":"live_population","residents":residents,"shared_meshes":source_refs,"individual_materials":material_ids.size(),"distinct_tones":colors.size(),"headwear_models":props_count,"held_frames":holds,"180_ticks_cpu_ms":elapsed/1000.,"profiles":positions})
  print("D7_DEFAULT_NPC ",JSON.stringify(rows.back()))
  # Actual keeper wardrobe UI entry. No purchase (preview/cancel) and durable tone save.

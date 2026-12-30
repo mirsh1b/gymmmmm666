@@ -1,7 +1,7 @@
 name: Graphics and skin regression
 on:
   push:
-    branches: [main]
+    branches: [main, 'review/release-gate-c-composed']
     paths:
       - "game/assets/body/**"
       - "game/body_model.gd"

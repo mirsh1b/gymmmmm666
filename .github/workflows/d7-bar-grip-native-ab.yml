@@ -1,0 +1,68 @@
+name: D7 fixed pull-up grip native Windows A-B
+on:
+  push:
+    branches: ['review/dvor-pullup-grip-anim3', 'review/release-gate-c-composed']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bar-grip:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && github.sha || '1018b79ed45efdbc8283c6bdd8b8b9293e19761b' }}
+          persist-credentials: false
+      - name: Native Windows actual E, actual load buttons, rep and E release with captured grip geometry
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $qa=Join-Path $env:RUNNER_TEMP "dvor-native-mount-qa.$env:GITHUB_RUN_ID"
+          $env:APPDATA=Join-Path $qa "data"
+          $env:LOCALAPPDATA=Join-Path $qa "cache"
+          $env:DVOR_NATIVE_MOUNT_OUT=Join-Path $qa "artifacts"
+          $env:DVOR_LANDING_SHA=(git -C app rev-parse HEAD).Trim()
+          $env:GRIP_SIDE='${{ matrix.side }}'
+          $out=$env:DVOR_NATIVE_MOUNT_OUT
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          Copy-Item evidence/game/tools/native_bar_grip_witness.gd app/game/tools/native_bar_grip_witness.gd -Force
+          $z=Join-Path $qa "godot.zip"
+          $bin=Join-Path $qa "godot"
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if ($LASTEXITCODE -ne 0) { throw 'Official Godot download failed' }
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if (!$exec) { throw 'No console engine' }
+          & $exec --headless --editor --path app/game --import *> "$out/import.log"
+          if ($LASTEXITCODE -ne 0 -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|Parse Error:|ERROR:')) { throw 'Project import failed' }
+          & $exec --path app/game --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script res://tools/native_bar_grip_witness.gd *> "$out/native.log"
+          if ($LASTEXITCODE -ne 0 -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|ERROR:')) { Get-Content "$out/native.log" -Tail 30; throw 'Native capture failed' }
+          $r=Get-Content "$out/receipt.json" -Raw | ConvertFrom-Json
+          if (!$r.passed -or !$r.native -or $r.os -ne 'Windows' -or $r.renderer -ne 'forward_plus' -or $r.driver -ne 'd3d12' -or $r.adapter -notmatch 'Microsoft Basic Render Driver' -or $r.source_sha -ne $env:DVOR_LANDING_SHA -or $r.cases.Count -ne 2) { throw 'Wrong renderer, fixture or source' }
+          if (@($r.cases | Where-Object { !$_.clean_rep -or $_.kg -ne 20 -or !$_.completed_exit }).Count -ne 0) { throw 'Wrong actual exercise outcome' }
+          $grip=@($r.frames | Where-Object { $_.phase -like '*grip*' })
+          if ($grip.Count -ne 6) { throw 'Missing real grip closeups' }
+          foreach ($im in $r.frames) {
+            $path=Join-Path $out $im.file
+            if ($im.width -lt 800 -or $im.height -lt 450 -or !(Test-Path $path) -or $im.d7_held -ne 0 -or (Get-FileHash $path -Algorithm SHA256).Hash -ne $im.sha256) { throw 'Original frame verification failed' }
+          }
+          Write-Host "Verified $($r.frames.Count) native original PNGs; pull-up contact improved, dip preserved."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d7-bar-grip-${{ matrix.side }}-${{ github.sha }}
+          path: ${{ runner.temp }}/dvor-native-mount-qa.${{ github.run_id }}/artifacts/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7

@@ -128,6 +128,9 @@ static func describe(g:Node)->Dictionary:
 
 static func refresh(g:Node)->void:
 	var guidance:=describe(g)
+	# A generic invitation to a nearby 1×1 cannot be acted on from a
+	# mounted station. Never hide an existing accepted assignment.
+	g.contract_label.visible=not g.mounted or not g.economy.contract.is_empty()
 	if guidance.is_empty():
 		g.contract_label.text=g.economy.contract_text()
 		g.contract_label.tooltip_text="" if not g.economy.contract.is_empty() else "Обычный спортивный 1×1 — без денежного приза."

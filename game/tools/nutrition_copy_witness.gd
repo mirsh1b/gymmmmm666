@@ -61,7 +61,7 @@ func pure_contract()->void:
 		for f in [0.,1.0,1.99,2.0,9.0]:
 			var n:=N.new();n.restore({"kcal":f});n.consume(id);var start:=n.remaining
 			var result:=n.pay_work(1.)
-			ck(bool(result.composition_paid)==(f>=2.) and is_equal_approx(float(result.growth),float(item.growth) if f>=2. else 0.),"actual fully funded boundary")
+			ck(bool(result.composition_paid)==(f>=2.) and is_equal_approx(float(result.growth),float(item.growth)*N.growth_rate(f) if f>=2. else 0.),"actual fully funded boundary")
 			ck(is_equal_approx(float(result.strength),float(item.strength)) and is_equal_approx(float(result.power),float(item.power)) and n.remaining==start-1,"actual boost consumption and strength/power independent of funding")
 			var after:=n.status();n.pay_work(0.);ck(n.status()==after,"no unit/no consumption")
 			ck(Shop.energy_text(after).contains(str(n.remaining)+" ед."),"truthful remaining count in visible readout")
