@@ -198,7 +198,7 @@ func apply_appearance()->void:
 	if key==appearance_key:return
 	appearance_key=key
 	apply_player_face()
-	skin_material.set_shader_parameter("beard_style",driver.player_beard)
+	skin_material.set_shader_parameter("beard_style",effective_beard())
 	# The exact proof's neutral tone2 is unchanged; the other saved tones
 	# use the same old relative complexion filters over licensed D7 maps.
 	var t:Vector3=Physique.TONES[tone]/Physique.TONES[2]
@@ -224,9 +224,10 @@ func apply_appearance()->void:
 	var cap_id:int=int(outfit[2]);var phone_id:int=int(outfit[3])
 	# A fitted cap/over-ear headphone cannot share space with long hair cards.
 	# Keep the saved choice intact; temporarily compress to the original taper.
-	var external:bool=CC0Groom.HAIR_IDS.has(driver.hairstyle)
+	var visual_style:int=effective_hair()
+	var external:bool=CC0Groom.HAIR_IDS.has(visual_style)
 	var accessory:bool=cap_id>0 or phone_id in [1,2,3,7,8,9]
-	var style:int=1 if external and accessory else driver.hairstyle
+	var style:int=1 if external and accessory else visual_style
 	var active_external:bool=external and not accessory
 	for m in hair_nodes:
 		var combed:bool=String(m.name).begins_with("Groom")
@@ -236,7 +237,7 @@ func apply_appearance()->void:
 			if m.mesh!=styled:
 				m.mesh=styled
 				for surf:int in m.mesh.get_surface_count():m.set_surface_override_material(surf,groom_overrides[surf])
-	apply_cc0_groom(active_external)
+	apply_cc0_groom(active_external,visual_style)
 	apply_resident_irises()
 	var hair_tint:Color=Faces.HAIR_COLORS[int(driver.face_profile[8])] if driver.face_identity>=0 else Color.WHITE
 	for n in hair_materials.size():
@@ -246,22 +247,40 @@ func apply_appearance()->void:
 	if is_instance_valid(props):
 		props.set_items(cap_id,phone_id)
 		update_headwear()
-func groom_node(old:MeshInstance3D,id:String,face:int=0)->MeshInstance3D:
+func groom_node(old:MeshInstance3D,id:String,face:int=0,resident_id:int=-1)->MeshInstance3D:
 	if id.is_empty():
 		if is_instance_valid(old):old.hide()
 		return old
 	var m:=old
 	if not is_instance_valid(m):
 		m=MeshInstance3D.new();m.name="FittedCC0Groom";add_child(m)
-	var resource:=CC0Groom.mesh_for(id,face)
+	var resource:=CC0Groom.mesh_for(id,face,resident_id)
 	if resource==null:
 		m.hide();return m
-	m.mesh=resource;m.material_override=CC0Groom.material_for(id);m.show()
+	m.mesh=resource;m.material_override=CC0Groom.material_for(id,resident_id);m.show()
 	return m
-func apply_cc0_groom(hair:bool)->void:
-	addon_hair=groom_node(addon_hair,str(CC0Groom.HAIR_IDS[driver.hairstyle]) if hair else "")
-	addon_beard=groom_node(addon_beard,"viking_beard" if driver.player_beard==4 else "",driver.player_face)
-	addon_moustache=groom_node(addon_moustache,"viking_moustache" if driver.player_beard in [2,4] else "",driver.player_face)
+# Existing resident profiles store ten named beard preferences. Map these
+# to supported visible geometry/masks; the original preference stays saved.
+func effective_beard()->int:
+	if driver.face_identity<0:return driver.player_beard
+	return [0,1,2,3,4,4,4,3,3,4][int(driver.face_profile[7])]
+func effective_hair()->int:
+	# Preserve every saved number and bald choice. Selected resident hair
+	# silhouettes gain the already-fitted original CC0 hair-card geometry.
+	if driver.face_identity<0:return driver.hairstyle
+	var style:int=driver.hairstyle
+	if style==3 and int(driver.face_identity)%2==0:return 11
+	if style==4 and int(driver.face_identity)%2==1:return 12
+	if style==5 and int(driver.face_identity)%2==0:return 13
+	if style==7 and int(driver.face_identity)%2==1:return 14
+	if style==8 and int(driver.face_identity)%2==0:return 15
+	return style
+func apply_cc0_groom(hair:bool,visual_style:int)->void:
+	var beard:int=effective_beard()
+	var resident_id:int=driver.face_identity
+	addon_hair=groom_node(addon_hair,str(CC0Groom.HAIR_IDS[visual_style]) if hair else "",driver.player_face,resident_id)
+	addon_beard=groom_node(addon_beard,"viking_beard" if beard==4 else "",driver.player_face,resident_id)
+	addon_moustache=groom_node(addon_moustache,"viking_moustache" if beard in [2,4] else "",driver.player_face,resident_id)
 	update_groom_transform()
 func update_groom_transform()->void:
 	var head:int=source_id("Head")
@@ -271,7 +290,9 @@ func update_groom_transform()->void:
 		if is_instance_valid(m):m.transform=t
 func apply_player_face()->void:
 	var style:int=driver.player_face
-	var wanted:ArrayMesh=neutral_face_source if style==0 else D7Face.build(neutral_face_source)
+	var resident:bool=driver.face_identity>=0
+	var use_basis:bool=resident or style>=4
+	var wanted:ArrayMesh=D7Face.build(neutral_face_source,true) if use_basis else (neutral_face_source if style==0 else D7Face.build(neutral_face_source))
 	if wanted==null:return
 	if shape_mesh.mesh!=wanted:
 		var weights:=PackedFloat32Array()
@@ -279,8 +300,9 @@ func apply_player_face()->void:
 		shape_mesh.mesh=wanted
 		shape_mesh.set_surface_override_material(0,skin_material)
 		for i in D7Face.BASE_COUNT:shape_mesh.set_blend_shape_value(i,weights[i])
+	var resident_mix:PackedFloat32Array=D7Face.resident_weights(driver.face_profile if resident else D7Face.player_row(style)) if use_basis else PackedFloat32Array()
 	for i in range(D7Face.BASE_COUNT,shape_mesh.get_blend_shape_count()):
-		shape_mesh.set_blend_shape_value(i,1.0 if i-D7Face.BASE_COUNT==style-1 else 0.0)
+		shape_mesh.set_blend_shape_value(i,resident_mix[i-D7Face.BASE_COUNT] if use_basis else (1.0 if i-D7Face.BASE_COUNT==style-1 else 0.0))
 func apply_resident_irises()->void:
 	if opaque_eyes.size()!=2:return
 	if driver.face_identity<0:

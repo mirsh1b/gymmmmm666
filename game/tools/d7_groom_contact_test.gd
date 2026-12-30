@@ -36,7 +36,7 @@ func go()->void:
   if new_in>0 or worst>.003:failures+=1;push_error("New groom penetration")
  # Check head face variants preserve triangle orientation and all eye/brow geometry.
  var neutral:=D7.vertices(b)
- for style in [1,2,3]:
+ for style in range(1,8):
   b.set_player_look(style,0)
   var neo:=D7.vertices(b);var minimum:=1.;var flipped:=0;var changed:=0
   for i in range(0,ids.size(),3):

@@ -45,14 +45,17 @@ func go()->void:
  var b=a.anatomical_model;var cz=b.cz_d7_visual
  a.set_height_cm(190);var growth:Array=[1.6,1.6,1.6,1.6,1.6,1.6];b.set_physique({"fat":9.},growth);a.walk(0.,0.,growth);b.finish_pose_frame();b.wait_tissue()
  var scene:=head_bvh(b)
- for style in [11,12,13]:
+ for style in [11,12,13,14,15]:
   b.set_hairstyle(style);probe(scene,cz.addon_hair,"hair"+str(style))
   var head:int=cz.source_id("Head")
   var expected:Transform3D=cz.targets[head]*cz.render_rest[head].affine_inverse()*cz.face_turn
   ck(cz.transform_delta(cz.addon_hair.transform,expected)<.00001,"Groom follows actual head control")
- for face in 4:
+ for face in 8:
   b.set_player_look(face,4)
   scene=head_bvh(b)
+  if face>=4:
+   for hair in [11,12,13,14,15]:
+    b.set_hairstyle(hair);probe(scene,cz.addon_hair,"hair"+str(hair)+"/face"+str(face))
   probe(scene,cz.addon_moustache,"moustache-face"+str(face))
   probe(scene,cz.addon_beard,"beard-face"+str(face))
  print("CC0_FIT_END checks=",checks," errors=",bad)

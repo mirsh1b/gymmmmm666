@@ -19,9 +19,9 @@ func go()->void:
  ck(source.get_blend_shape_count()==71 and b.rig.get_bone_count()==44,"Original source and driver")
  var seen:Dictionary={}
  for style in range(1,Cat.FACE_NAMES.size()):
-  b.set_player_look(style,style)
-  ck(skin.mesh.get_blend_shape_count()==74 and skin.mesh!=source,"Actual optional face mesh")
-  ck(b.cz_d7_visual.skin_material.get_shader_parameter("beard_style")==style,"Actual facial hair material")
+  b.set_player_look(style,mini(style,Cat.BEARD_NAMES.size()-1))
+  ck(skin.mesh.get_blend_shape_count()==(74 if style<4 else 79) and skin.mesh!=source,"Actual optional face mesh")
+  ck(b.cz_d7_visual.skin_material.get_shader_parameter("beard_style")==mini(style,Cat.BEARD_NAMES.size()-1),"Actual facial hair material")
   if skin.mesh==source:continue
   var arr:Array=skin.mesh.surface_get_arrays(0)
   for id in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_INDEX,Mesh.ARRAY_TEX_UV,Mesh.ARRAY_BONES,Mesh.ARRAY_WEIGHTS]:ck(arr[id]==orig_arrays[id],"Neutral base exact "+str(id))
@@ -32,12 +32,12 @@ func go()->void:
   for i in neutral.size():
    var dx:=neutral[i].distance_to(current[i]);max_delta=maxf(max_delta,dx)
    if dx>1e-6:count+=1
-   if orig_arrays[Mesh.ARRAY_VERTEX][i].y<1.549 or orig_arrays[Mesh.ARRAY_VERTEX][i].y>1.635:body_ok=body_ok and dx==0. and posed[i]==pose[i]
+   if orig_arrays[Mesh.ARRAY_VERTEX][i].y<1.549 or orig_arrays[Mesh.ARRAY_VERTEX][i].y>1.647:body_ok=body_ok and dx==0. and posed[i]==pose[i]
   seen[hash(current)]=true
-  ck(body_ok and count>20 and max_delta>.002 and max_delta<.012,"Actual isolated lower face displacement")
+  ck(body_ok and count>20 and max_delta>.002 and max_delta<.016,"Actual isolated lower face displacement")
   print("LOOKS_FACE style=",style," affected=",count," max_mm=",max_delta*1000.," unchanged_body=",body_ok)
   ck(skin.skin!=null and b.rig.get_bone_count()==44 and b.cz_d7_visual.render_rig.get_bone_count()==39,"Rig unchanged")
- ck(seen.size()==3,"Three unique geometric identities")
+ ck(seen.size()==Cat.FACE_NAMES.size()-1,"Seven unique geometric identities")
  for beard in range(Cat.BEARD_NAMES.size()):
   b.set_player_look(1,beard);ck(int(b.cz_d7_visual.skin_material.get_shader_parameter("beard_style"))==beard,"All real beard surface selectors")
   var m=b.cz_d7_visual

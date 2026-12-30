@@ -8,11 +8,13 @@ func _initialize()->void:
 func _run()->void:
 	var output:=ProjectSettings.globalize_path("user://faces-review")
 	var native_only:bool=false
+	var fullhd:bool=false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--output="):
 			output=arg.trim_prefix("--output=")
 		if arg=="--native":
 			native_only=true
+		if arg=="--fullhd":fullhd=true
 	DirAccess.make_dir_recursive_absolute(output)
 	if native_only and RenderingServer.get_current_rendering_method()!="forward_plus":
 		push_error("Expected native Forward+")
@@ -20,7 +22,7 @@ func _run()->void:
 		return
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_DISABLED
 	root.min_size=Vector2i.ZERO
-	root.size=Vector2i(320,360)
+	root.size=Vector2i(1920,1080) if fullhd else Vector2i(320,360)
 	var world:=WorldEnvironment.new()
 	var env:=Environment.new()
 	env.background_mode=Environment.BG_COLOR
@@ -47,6 +49,7 @@ func _run()->void:
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
 	camera.size=0.38
 	camera.current=true
+	seed(771)
 	var crowd:=Crowd.new()
 	crowd.become_authority([])
 	var metadata:Array=[]
@@ -56,7 +59,9 @@ func _run()->void:
 		var model=a.anatomical_model
 		a.set_height_cm(178)
 		model.set_outfit([0,0,0,0])
-		model.set_hairstyle(int(p.hair))
+		var saved_hair:int=int(p.hair)
+		if fullhd:saved_hair=[0,5,7,4,8,2,3,7][ids.find(i)] if ids.size()==8 else saved_hair
+		model.set_hairstyle(saved_hair)
 		model.set_physique(p.get("physique",{}),p.growth,i)
 		model.apply_skin_quality(3,true)
 		a.idle_clock=0.0
@@ -70,11 +75,11 @@ func _run()->void:
 			await process_frame
 			await RenderingServer.frame_post_draw
 		var img:Image=root.get_texture().get_image()
-		if img==null or img.is_empty() or img.save_png(output.path_join("face_%02d.png"%i))!=OK:
+		if img==null or img.is_empty() or (fullhd and img.get_size()!=Vector2i(1920,1080)) or img.save_png(output.path_join("face_%02d.png"%i))!=OK:
 			push_error("Portrait render failed")
 			quit(1)
 			return
-		metadata.append({"slot":i,"name":Origins.display_name(p,i),"saved_beard_preference":Faces.beard_name(i),"active_face":"shared licensed D7 face; native groom and complexion", "hair":int(p.hair),"tone":int(model.physique.tone)})
+		metadata.append({"slot":i,"name":Origins.display_name(p,i),"saved_beard_preference":Faces.beard_name(i),"active_face":"D7 identity geometry" if cz.has_method("effective_beard") else "shared D7 geometry", "hair":saved_hair,"visual_hair":cz.call("effective_hair") if cz.has_method("effective_hair") else saved_hair,"visual_beard":cz.call("effective_beard") if cz.has_method("effective_beard") else 0,"tone":int(model.physique.tone)})
 	var file:=FileAccess.open(output.path_join("faces.json"),FileAccess.WRITE)
 	file.store_string(JSON.stringify(metadata))
 	file.close()
