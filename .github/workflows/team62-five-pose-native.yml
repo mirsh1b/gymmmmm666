@@ -31,7 +31,7 @@ jobs:
           if($source -ne 'f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8' -or $tree -ne '812f6f1f986783b612af6a7a816ec02e28ef2d09'){throw 'Exact source mismatch'}
           git diff --exit-code $base $source -- game/workout_park.gd game/tools/posing_stage_geometry_test.gd game/tools/stage_registry_contract.gd
           if($LASTEXITCODE){throw 'Original park or pose contract differs'}
-          $qa=Join-Path $env:RUNNER_TEMP 'DVOR-PoseParity-five'
+          $qa=Join-Path $env:RUNNER_TEMP 'DvorExitAudit-PoseParity-five'
           $out=Join-Path $qa 'originals'
           $before=Join-Path $qa 'before'
           $after=(Get-Location).Path
@@ -133,5 +133,5 @@ jobs:
         if: always()
         with:
           name: team62-five-native-pose-exits-club
-          path: ${{ runner.temp }}/DVOR-PoseParity-five/originals/
+          path: ${{ runner.temp }}/DvorExitAudit-PoseParity-five/originals/
           retention-days: 7
