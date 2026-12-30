@@ -357,6 +357,15 @@ static func resolve_court_crowding(crowd: Crowd) -> void:
 					if not crowd.clear_view(pos,candidate):
 						continue
 					if crowd.court_clearance(i,candidate)<Crowd.COURT_BODY_GAP: continue
+					# A physical neighbourhood trip must not inherit the court's
+					# instantaneous 0.30–1.80 m separation repair. Reuse its
+					# verified free direction as bounded steering instead. Every
+					# actual step still checks wall and pedestrian clearance.
+					if a.get("social_next","")!="" and preload("res://npc/neighborhood_rounds.gd").owns(a):
+						if a.phase=="social_walk" and i<crowd.traffic.size():
+							crowd.traffic[i]=pos.direction_to(candidate)*0.42
+						found=true
+						break
 					# If the assigned endpoint is occupied, do not immediately walk back into it.
 					if not a.path.is_empty() and candidate.distance_to(Vector3(a.path[-1]))<2.0 and crowd.court_clearance(i,Vector3(a.path[-1]))<0.72:
 						if not Crowd.Events.reserved(crowd,i) and str(a.social_kind) not in ["chat","chat_wait"]:

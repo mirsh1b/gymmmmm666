@@ -20,3 +20,13 @@ delegates accept that same crowd; they do not create a second simulation.
 Edit a delegate for behavior. Keep the matching facade signature compatible if
 it is used by a scene, another subsystem or a test. Population count and
 visibility are separate; distance must not pause a resident's simulation.
+
+### Resident rounds
+
+`neighborhood_rounds.gd` runs only on the owning simulation and only at a natural
+leisure decision. IDs 10–29 use two individual habits each, visit actual on-site
+fixtures, observe from a reachable point, then walk back. The two legs reuse
+`social_walk` and the existing saved `social_next` string. No trade, equipment
+or training reward is generated. Ambient visits yield to real players and
+inclement weather. Ordinary exercising regulars 0–9 keep their original plan.
+See [behaviour and verification](../docs/NPC_NEIGHBORHOOD_ROUNDS.md).

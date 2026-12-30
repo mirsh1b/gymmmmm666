@@ -1,6 +1,6 @@
 extends SceneTree
 ## Contact / anatomy test on actual skinned D7 across stature, growth, fat
-## and both verified pullup grips. Additional raw data for underhand is
+## and both verified pullup grips plus both hands on the parallel station. Underhand is
 ## intentionally not claimed as repaired: its existing pose is unchanged.
 const Athlete=preload("res://athlete.gd")
 const D=preload("res://tools/d7_render_contract.gd")
@@ -39,7 +39,7 @@ func go():
        if gap < -3.:palm_deep+=1
      if n<1000 or wrist_gap>1. or m.cz_d7_visual.held_frames!=rows_before:failures+=1
      # After threshold applies only to actual fixed-bar grips this patch fits.
-     if args[1]=="after" and ex==0 and grip in [0,1] and (min_gap< -3. or palm_gap< -2. or palm_gap>4. or wrist_angle>60.):failures+=1
+     if args[1]=="after" and ((ex==0 and grip in [0,1]) or ex==5) and (deep!=0 or min_gap< -3. or palm_gap< -2. or palm_gap>4. or wrist_angle>60.):failures+=1
      sides.append({"wrist_origin_mm":wrist_gap,"wrist_angle_deg":wrist_angle,"fingers":bones,"skin_min_mm":min_gap,"palm_min_mm":palm_gap,"deep":deep,"palm_deep":palm_deep,"samples":n})
     rows.append({"profile":profile,"mode":mode,"phase":phase,"sides":sides,"held":m.cz_d7_visual.held_frames});print("GRIP_ANATOMY ",JSON.stringify(rows[-1]))
  var f:=FileAccess.open(args[0],FileAccess.WRITE);f.store_string(JSON.stringify({"rows":rows,"failures":failures}));f.close();quit(1 if failures else 0)

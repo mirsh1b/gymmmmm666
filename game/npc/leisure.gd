@@ -1,8 +1,10 @@
 extends RefCounted
 const Crowd = preload("res://npc_crowd.gd")
+const Rounds = preload("res://npc/neighborhood_rounds.gd")
 
-static func social_route(crowd: Crowd, i: int,destination: Vector3,kind: String,duration: float) -> bool:
+static func social_route(crowd: Crowd, i: int,destination: Vector3,kind: String,duration: float,exact:bool=false) -> bool:
 	var a: Dictionary=crowd.agents[i]
+	var intended:=destination
 	destination=crowd.safe_destination(destination)
 	# Leave room for other residents on the south exercise court.
 	if Crowd.on_south_court(destination) and kind in ["stroll","water","lookaround","coach","spectate"]:
@@ -10,8 +12,9 @@ static func social_route(crowd: Crowd, i: int,destination: Vector3,kind: String,
 		if available==null: return false
 		destination=available
 	var points: Array=crowd.route(a.pos,destination)
-	if points.is_empty():
+	if points.is_empty() or (exact and Vector3(points[-1]).distance_to(intended)>0.08):
 		return false
+	Rounds.clear(a)
 	a.station=-1
 	a.path=points
 	a.phase="social_walk"
@@ -52,6 +55,7 @@ static func can_chat(crowd: Crowd, i: int) -> bool:
 	var a: Dictionary=crowd.agents[i]
 	if crowd.world_duel_active() and int(crowd.world_duel.id)==i:
 		return false
+	if a.get("social_next","")!="" and not Rounds.tag(a,Rounds.TAG_VISIT).is_empty() and a.phase=="social":return false
 	if not str(a.get("talk_role","")).is_empty():
 		return false
 	var available:=str(a.phase)=="rest" or (str(a.phase)=="social" and str(a.social_kind) in ["lookaround","stroll","breathe"])
@@ -183,8 +187,9 @@ static func begin_social(crowd: Crowd, i: int,humans: Array=[]) -> bool:
 	var home:=Crowd.Life.home(p)
 	var zone:=Crowd.District.zone_at(a.pos)
 	var regular:=Crowd.Life.training_regular(p)
+	Rounds.clear(a)
 	# Non-sport residents return to their district after a real training trip.
-	if not regular and zone!=home:
+	if not regular and not Rounds.at_home(crowd,i,zone,home):
 		if crowd.social_route(i,crowd.local_point(i,false),"stroll",2.0):
 			return true
 		a.timer=3.0
@@ -217,6 +222,7 @@ static func begin_social(crowd: Crowd, i: int,humans: Array=[]) -> bool:
 	var kind:=Crowd.Life.next_break(p,l,zone)
 	var duration:=Crowd.Life.duration(kind,l,p)
 	if preload("res://weather/resident_response.gd").try_break(crowd,i,duration): return true
+	if Rounds.try_depart(crowd,i):return true
 	if kind=="chat":
 		if crowd.seek_chat(i):
 			return true
@@ -263,10 +269,12 @@ static func social_tick(crowd: Crowd, i: int,dt: float,humans: Array) -> void:
 			a.speed=0.0
 			return
 		if not crowd.advance_path(i,dt,Crowd.Life.walk_speed(p,i,true)):
+			if a.phase!="social_walk":Rounds.clear(a)
 			return
 		a.speed=0.0
 		a.phase="social"
 		a.social_time=0.0
+		if a.social_next!="":Rounds.arrived(crowd,i)
 		if a.social_kind=="leave":
 			a.away=false
 			a.social_kind="water"
@@ -286,6 +294,7 @@ static func social_tick(crowd: Crowd, i: int,dt: float,humans: Array) -> void:
 		return
 	a.social_time=float(a.social_time)+dt
 	var kind:=str(a.social_kind)
+	if a.social_next!="" and Rounds.observe(crowd,i,dt):return
 	if kind=="sit" and int(a.seat)>=0 and int(a.seat)<Crowd.BENCHES.size():
 		var bench: Vector3=Crowd.BENCHES[int(a.seat)]
 		var seated:=smoothstep(0.0,0.9,float(a.social_time))*(1.0-smoothstep(float(a.social_duration)-0.9,float(a.social_duration),float(a.social_time)))
