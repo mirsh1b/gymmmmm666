@@ -73,7 +73,7 @@ static func store(p,side:float)->void:
 
 static func hall(p)->void:
 	preload("res://world/lifting_room_art.gd").side_walls(p)
-	# Two bays of lockers against the solid west wall, with vents, handles and toe plinth.
+	# One continuous five-bay locker cabinet on the solid west wall.
 	# A deep cornice and timber portal distinguish the main hall from the shops.
 	p.box(Vector3(2,4.90,-4.75),Vector3(22.40,.81,.27),GREEN)
 	p.box(Vector3(2,4.43,-4.60),Vector3(22.46,.11,.41),OCHRE)
@@ -84,11 +84,7 @@ static func hall(p)->void:
 	p.box(Vector3(0,4.15,-4.39),Vector3(4.65,.18,1.35),INK)
 	p.shape("lamp",Vector3(0,4.05,-4.00),Vector3(3.95,.04,.16),LIGHT)
 	var x:=-8.51
-	for z in [-17.2,-16.55,-15.90,-15.25,-14.60]:
-		slab(p,"box",Vector3(x,1.03,z),Vector3(.55,1.99,.64),GREEN)
-		preload("res://world/lifting_room_art.gd").panel(p,Vector3(x+.287,1.06,z),Vector3(.035,1.79,.57),2,Color("#42524e"))
-		p.box(Vector3(x+.318,1.05,z+.19),Vector3(.055,.16,.035),ZINC,0,1)
-		for v in range(3):p.box(Vector3(x+.311,1.67+.055*v,z),Vector3(.027,.018,.29),INK,0,1)
+	preload("res://world/hall_locker_bank.gd").attach(p,x+.275)
 	p.obstacle(Vector3(x,0,-15.9),Vector2(.58,3.28))
 	# North wall centre is a doorway: leave both the eye line and its full movement width open.
 	for patch in [[-5.45,5.75],[7.35,8.85]]:

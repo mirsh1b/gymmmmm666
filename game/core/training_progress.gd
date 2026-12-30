@@ -5,6 +5,7 @@ const Dose = preload("res://training_dose.gd")
 const FatBalance=preload("res://core/paid_fat_balance.gd")
 const PaidBodyGrowth=preload("res://core/paid_body_growth.gd")
 const EarnedGripGrowth=preload("res://core/earned_grip_growth.gd")
+const ClubStandards=preload("res://core/club_standards.gd")
 const State = preload("res://core/session_state.gd")
 
 static func weights(g: State, phase: int = -1) -> Array:
@@ -306,6 +307,8 @@ static func commit_record_notice(g: State) -> void:
 		return
 	var units: String = "%.1f с" % g.set_record_after if hold else "%d повт." % roundi(g.set_record_after)
 	var improvement: String = "Первый результат" if g.set_record_before<=0.0 else ("+%.1f с" % (g.set_record_after-g.set_record_before) if hold else "+%d повт." % roundi(g.set_record_after-g.set_record_before))
+	var new_tier:=ClubStandards.promotion(g.records,g.record_key(),g.set_record_before)
+	if not new_tier.is_empty():improvement="Ступень: "+new_tier
 	var weight_label: String = " · %.1f кг" % g.mass if g.mass>0.0 else ""
 	g.record_popup_text.text = "%s%s · %s  /  %s" % [State.NAMES[g.exercise],weight_label,units,improvement]
 	g.record_popup_time=3.5
@@ -436,8 +439,14 @@ static func rest(g: State) -> void:
 	if g.wardrobe_open or g.record_book.visible or g.death_time > 0.0 or g.slip_time > 0.0:
 		return
 	if g.mounted:
-		g.toggle_mount()
-		g.resting = g.max_fatigue() > 0.0
+		if not g.dismounting:g.toggle_mount()
+		if not g.dismounting or g.rest_after_dismount:return
+		g.rest_after_dismount=g.max_fatigue()>0.
+		if g.rest_after_dismount:
+			g.message="Отдых начнётся после схода."
+			g.save_game()
+		g.refresh_hud()
+		return
 	else:
 		g.resting = not g.resting and g.max_fatigue() > 0.0
 	g.message = "Отдых начат." if g.resting else "Отдых остановлен." if g.max_fatigue() > 0.0 else "Мышцы уже восстановлены."

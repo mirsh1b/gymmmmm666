@@ -119,6 +119,13 @@ func start_floor() -> void:
 	if not posing.active:Movement.start_floor(self)
 func mount_here() -> void: Movement.mount_here(self)
 func toggle_mount() -> void:
+	# A voluntary E cannot settle a swing while the hands have no apparatus
+	# to release. Keep the existing catch/miss physics running, even if the
+	# landing corridor is blocked. Server refusal uses its own path below.
+	if mounted and active and exercise in [7,8] and trick_phase==1:
+		toast="Ты в воздухе. Сначала поймай перекладину [Shift]."
+		toast_time=1.5
+		return
 	if not posing.toggle(self):Movement.toggle_mount(self)
 func dismount_step(dt: float) -> void: Movement.dismount_step(self, dt)
 func begin_collision_fall(direction: Vector3,heavy: bool=false) -> void: Movement.begin_collision_fall(self, direction, heavy)
@@ -165,7 +172,7 @@ func _process(delta: float) -> void:
 			var denied := online_connection.denied_station
 			online_connection.denied_station=-1
 			if mounted and station_id==denied:
-				toggle_mount()
+				Movement.release_denied(self)
 				toast="Снаряд уже занят другим игроком."
 				toast_time=3.0
 	if is_instance_valid(npc_crowd):
