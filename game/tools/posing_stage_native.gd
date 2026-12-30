@@ -22,13 +22,20 @@ func snap(y:Node,p:Vector3,aim:Vector3,extent:float,name:String)->void:
 	y.camera.projection=Camera3D.PROJECTION_ORTHOGONAL
 	y.camera.size=extent;y.camera.current=true
 	for i in 5:await process_frame;await RenderingServer.frame_post_draw
-	var im:=root.get_texture().get_image()
-	# Windows hosted runners independently quantize client width and height
-	# (observed 1272x716 and 1280x716 for request 1280x720). Never resize.
-	# Enforce exact actual viewport equality and paired pixel size.
+	# Native QA camera witness uses the existing desktop-review
+	# convention: 1:1 framebuffer, no post-render resizing. The real
+	# gameplay mount/attendance checks ran before this witness setting.
 	var actual:=root.size
-	var original_ok:=im!=null and not im.is_empty() and im.get_size()==actual and supported_client(actual)
-	if not ck(original_ok,"Real native matched-size client "+name):return
+	var os_client:=DisplayServer.window_get_size()
+	var visible:=root.get_visible_rect().size
+	var texture:=root.get_texture()
+	var framebuffer:=Vector2i(texture.get_size())
+	var im:=texture.get_image()
+	var pixels:=im.get_size() if im!=null else Vector2i.ZERO
+	print("POSE_RASTER ",side," ",name," os=",os_client," window=",actual," visible=",visible," framebuffer=",framebuffer," pixels=",pixels)
+	var bounded:=framebuffer.x>=960 and framebuffer.x<=1920 and framebuffer.y>=540 and framebuffer.y<=1080 and absf(float(framebuffer.x)/maxf(1.,framebuffer.y)-16./9.)<.04
+	var original_ok:=im!=null and not im.is_empty() and pixels==framebuffer and framebuffer==actual and supported_client(actual) and os_client==actual and visible.x>0. and visible.y>0. and bounded
+	if not ck(original_ok,"Real native original texture raster "+name):return
 	ck(im.save_png(out.path_join(name+".png"))==OK,"Original unscaled native PNG "+name)
 	print("POSE_FRAME ",side," ",name," size=",im.get_size())
 func go()->void:
@@ -63,7 +70,7 @@ func go()->void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED);Engine.max_fps=0
 	await frames(3)
 	ck(supported_client(root.size),"Exact supported actual Windows client area")
-	print("POSE_NATIVE_VIEWPORT side=",side," actual=",root.size)
+	print("POSE_PRODUCTION_VIEWPORT side=",side," actual=",root.size," scaling=",root.content_scale_mode," logical=",root.content_scale_size," factor=",root.content_scale_factor)
 	y.weather.set_quality(2);y.weather.set_weather(0);y.weather.set_time_mode(2);y.sync_time_visuals();y.park.set_visuals(2,0)
 	ck(c.request_population(7),"Seven real residents")
 	await frames(3)
@@ -100,6 +107,15 @@ func go()->void:
 	for node in g.get_children():
 		if node is CanvasLayer:node.visible=false
 	app.process_mode=Node.PROCESS_MODE_DISABLED
+	# Same camera-only QA convention as desktop_graphics_review.gd and
+	# yard_review.gd. Never change project.godot or game runtime settings.
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_DISABLED
+	root.content_scale_factor=1.
+	root.content_scale_size=Vector2i.ZERO
+	root.size=Vector2i(1280,720)
+	await frames(5)
+	ck(supported_client(root.size),"Native QA camera client area")
+	print("POSE_NATIVE_VIEWPORT side=",side," actual=",root.size," scaling=",root.content_scale_mode," logical=",root.content_scale_size," factor=",root.content_scale_factor)
 	DirAccess.make_dir_recursive_absolute(out)
 	await snap(y,CENTER+Vector3(0,5.1,10.5),CENTER+Vector3(0,1.15,0.75),6.8,"00_group")
 	await snap(y,CENTER+Vector3(0,1.2,5.8),CENTER+Vector3(0,1.02,0),2.6,"01_player")

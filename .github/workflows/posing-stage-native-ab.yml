@@ -76,6 +76,7 @@ jobs:
           import os, pathlib, struct, hashlib, re
           root = pathlib.Path("paired")
           dims = {}
+          client_geometry = {}
           for side, expected in (("before", 2), ("after", 14)):
               folder = root / f"posing-{side}-native-originals"
               expected_sha = "1018b79ed45efdbc8283c6bdd8b8b9293e19761b" if side == "before" else os.environ["GITHUB_SHA"]
@@ -89,8 +90,27 @@ jobs:
               assert len(actual_sizes) == 1
               dims[side] = next(iter(actual_sizes))
               assert 1272 <= dims[side][0] <= 1280 and 716 <= dims[side][1] <= 720
-              assert f"POSE_NATIVE_VIEWPORT side={side} actual=({dims[side][0]}, {dims[side][1]})" in log
+              assert abs(dims[side][0] / dims[side][1] - 16/9) < .04
+              assert f"POSE_PRODUCTION_VIEWPORT side={side}" in log
+              production = re.search(r"POSE_PRODUCTION_VIEWPORT side=" + side + r" actual=\(\d+, \d+\) scaling=1 logical=\(1920, 1080\) factor=([0-9.]+)", log)
+              assert production and abs(float(production.group(1)) - .85) < .001
+              geometry = set()
+              for p in frames:
+                  pattern = rf"POSE_RASTER {side} {p.stem} os=\((\d+), (\d+)\) window=\((\d+), (\d+)\) visible=\(([^,]+), ([^)]+)\) framebuffer=\((\d+), (\d+)\) pixels=\((\d+), (\d+)\)"
+                  matches = re.findall(pattern, log)
+                  assert len(matches) == 1, (p, matches)
+                  ow, oh, ww, wh, vw, vh, fw, fh, pw, ph = matches[0]
+                  client = int(ow), int(oh)
+                  assert client == (int(ww), int(wh))
+                  assert 1272 <= client[0] <= 1280 and 716 <= client[1] <= 720
+                  assert float(vw)>0 and float(vh)>0
+                  assert (int(fw), int(fh)) == (int(pw), int(ph)) == dims[side] == client
+                  assert f"POSE_NATIVE_VIEWPORT side={side} actual=({client[0]}, {client[1]})" in log
+                  geometry.add((client, (float(vw), float(vh))))
+              assert len(geometry) == 1, geometry
+              client_geometry[side] = next(iter(geometry))
               assert {p.stem for p in frames} == ({"00_group", "01_player"} if side == "before" else {"00_group", "01_player"} | {f"pose_{i:02}" for i in range(12)})
               print(side, dims[side], len(frames), expected_sha)
           assert dims["before"] == dims["after"], dims
+          assert client_geometry["before"] == client_geometry["after"], client_geometry
           PY
