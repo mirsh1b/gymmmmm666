@@ -53,6 +53,7 @@ static func begin_player_talk(crowd: Crowd, id: int,role: String,point: Vector3)
 
 static func enter_player_talk(crowd: Crowd, id: int,point: Vector3) -> void:
 	var a: Dictionary=crowd.agents[id]
+	preload("res://npc/neighborhood_rounds.gd").clear(a)
 	a.station=-1
 	a.path=[]
 	a.phase="social"

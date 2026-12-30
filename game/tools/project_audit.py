@@ -23,7 +23,7 @@ REFERENCE = re.compile(r'''(?:\b(?:preload|load)\s*\(\s*|\bextends\s+|\bpath\s*=
 FUNCTION = re.compile(r"^(?:static\s+)?func\s+(\w+)\s*\(", re.M)
 CONFLICT = re.compile(r"^(?:<<<<<<< |>>>>>>> |=======$)", re.M)
 ERROR = re.compile(r"SCRIPT ERROR:|Parse Error:|SHADER ERROR|\bERROR:")
-ANIMATION = re.compile(r"^(smoke|animation|exercise_motion|walk_style|combat|pc_combat|arena|npc_life|npc_conversation|muscle_tissue|anatomical_body|genetics|optimization|performance)")
+ANIMATION = re.compile(r"^(smoke|animation|exercise_motion|walk_style|combat|pc_combat|arena|npc_life|npc_conversation|muscle_tissue|anatomical_body|genetics|optimization|performance|d7_parallel_dip)")
 
 
 # Inert source remains available at its historical paths for old branch references.
@@ -190,6 +190,32 @@ def isolated_project(root: Path, destination: Path) -> None:
     config.write_text(text, encoding="utf-8")
 
 
+def test_invocation(name, base, env, sandbox, logs):
+    """Keep actual test assertions enabled with their required private fixtures."""
+    test_env = dict(env)
+    test_args = []
+    test_base = list(base)
+    if name == "posing_stage_test":
+        test_env["XDG_DATA_HOME"] = str(sandbox / "pose4" / "data")
+    if name == "d7_grip_anatomy_test":
+        test_args = ["--", str(logs / "d7_grip_anatomy.json"), "after"]
+    if name == "nutrition_campaign_test":
+        test_args = ["--", "--candidate"]
+    if name in ("d7_parallel_dip_contract", "d7_parallel_dip_route_test"):
+        test_args = ["--", str(logs / (name + ".json")), "after"]
+    if name == "equipment_exit_space_test":
+        private = sandbox / "DvorExitAudit-core"
+        data = private / "data"
+        cache = private / "cache"
+        data.mkdir(parents=True, exist_ok=True)
+        cache.mkdir(parents=True, exist_ok=True)
+        test_env.update(XDG_DATA_HOME=str(data), XDG_CACHE_HOME=str(cache),
+                        APPDATA=str(data), LOCALAPPDATA=str(cache))
+    if name in ("club_standards_scene_test", "club_standards_trained_test"):
+        test_base += ["--fixed-fps", "60"]
+    return test_base, test_env, test_args
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
@@ -227,7 +253,7 @@ def main(argv=None) -> int:
             results["import"] = run_logged(base + ["--editor", "--import"], project, logs / "import.log", max(240, args.timeout), env, engine=True)
             if results["import"]:
                 scripts = sorted(p.relative_to(project).as_posix() for p in sources(project) if p.suffix == ".gd" and not p.name.endswith("_test.gd") and p.relative_to(project).as_posix() not in RETIRED_SPORT_SCOPE)
-                tests = sorted(p.relative_to(project).as_posix() for p in (project / "tools").glob("*_test.gd") if p.relative_to(project).as_posix() not in RETIRED_SPORT_SCOPE)
+                tests = sorted({p.relative_to(project).as_posix() for p in (project / "tools").glob("*_test.gd") if p.relative_to(project).as_posix() not in RETIRED_SPORT_SCOPE} | {"tools/d7_parallel_dip_contract.gd"})
                 if args.animation_only:
                     scripts = []
                     tests = [p for p in tests if ANIMATION.match(Path(p).stem)]
@@ -241,15 +267,8 @@ def main(argv=None) -> int:
                     name = Path(script).stem
                     # Parameterized tests must run their actual candidate assertions, not exit
                     # for missing fixture arguments or use a real player's data directory.
-                    test_env = dict(env)
-                    test_args = []
-                    if name == "posing_stage_test":
-                        test_env["XDG_DATA_HOME"] = str(sandbox / "pose4" / "data")
-                    if name == "d7_grip_anatomy_test":
-                        test_args = ["--", str(logs / "d7_grip_anatomy.json"), "after"]
-                    if name == "nutrition_campaign_test":
-                        test_args = ["--", "--candidate"]
-                    results[name] = run_logged(base + ["--script", "res://" + script] + test_args, project, logs / (name + ".log"), args.timeout, test_env, engine=True)
+                    test_base, test_env, test_args = test_invocation(name, base, env, sandbox, logs)
+                    results[name] = run_logged(test_base + ["--script", "res://" + script] + test_args, project, logs / (name + ".log"), args.timeout, test_env, engine=True)
                 if args.shard == 0 and not args.animation_only:
                     results["boot"] = run_logged(base + ["--quit-after", "90"], project, logs / "boot.log", args.timeout, env, engine=True)
     failed = [name for name, passed in results.items() if not passed]

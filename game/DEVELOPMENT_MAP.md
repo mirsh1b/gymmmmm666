@@ -115,3 +115,5 @@ Gym frame fabrication: `world/gym_frames.gd`, `environment/gym_powder_coat.gdsha
 Outdoor frame fabrication: `world/outdoor_mounts.gd`, `yard_metal.gdshader`. The 5 bars and 5 dip stations retain the authored handrail meshes and station movement blockers; chamfered flanges, socket welds, washers and real hex heads live under the existing blocked post footprints. Native A/B and actual render geometry: `tools/outdoor_mounts_test.gd`, `tools/outdoor_mounts_native.gd`.
 
 - Wardrobe layout and preview-local framing: `core/wardrobe.gd` owns choices/save, `ui/wardrobe_density.gd` adapts actual controls and focus; `yard.gd` applies the horizontal preview offset only while the locker is open.
+
+**Neighbourhood outings / long-running NPC headings.** Go to `npc/neighborhood_rounds.gd` for the civilian itineraries, `npc/leisure.gd` for arrival/return, and `npc/roster.gd::persist` for outgoing-only heading bounds. Checks: `tools/resident_rounds_contract_test.gd`, `tools/resident_rounds_witness.gd`, `tools/rounds/run_lan.py`; see `docs/NPC_NEIGHBORHOOD_ROUNDS.md`. These paths do not change playable equipment, character appearance or the host validator.

@@ -238,8 +238,8 @@ func event_for(role: String,kind: String,point: Vector3,id: int=-1,ex: int=0,kg:
 func player_event(kind: String,point: Vector3,id: int=-1,ex: int=0,kg: float=0.0,grip: int=0,value: float=0.0) -> void:
 	PlayerInteractions.player_event(self, kind, point, id, ex, kg, grip, value)
 
-func social_route(i: int,destination: Vector3,kind: String,duration: float) -> bool:
-	return Leisure.social_route(self, i, destination, kind, duration)
+func social_route(i: int,destination: Vector3,kind: String,duration: float,exact:bool=false) -> bool:
+	return Leisure.social_route(self, i, destination, kind, duration,exact)
 
 
 func safe_destination(p: Vector3) -> Vector3:

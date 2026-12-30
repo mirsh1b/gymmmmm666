@@ -37,6 +37,7 @@ jobs:
           $out=$env:DVOR_NATIVE_MOUNT_OUT
           New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
           Copy-Item evidence/game/tools/native_bar_grip_witness.gd app/game/tools/native_bar_grip_witness.gd -Force
+          Copy-Item evidence/game/tools/d7_parallel_dip_export.gd app/game/tools/d7_parallel_dip_export.gd -Force
           $z=Join-Path $qa "godot.zip"
           $bin=Join-Path $qa "godot"
           curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
@@ -57,7 +58,7 @@ jobs:
             $path=Join-Path $out $im.file
             if ($im.width -lt 800 -or $im.height -lt 450 -or !(Test-Path $path) -or $im.d7_held -ne 0 -or (Get-FileHash $path -Algorithm SHA256).Hash -ne $im.sha256) { throw 'Original frame verification failed' }
           }
-          Write-Host "Verified $($r.frames.Count) native original PNGs; pull-up contact improved, dip preserved."
+          Write-Host "Verified $($r.frames.Count) native original PNGs; actual weighted pull-up and parallel dip contact."
       - uses: actions/upload-artifact@v4
         if: always()
         with:
