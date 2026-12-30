@@ -23,6 +23,19 @@ var current_case:=""
 var frame_index:=0
 var case_start:=0
 var captured_hashes:Dictionary={}
+var dip_trace:Array=[]
+const DipGeometry=preload("res://tools/d7_parallel_dip_export.gd")
+func trace_dip()->void:
+	if current_case!="parallel_dip" or OS.get_environment("DVOR_GRIP_CONTRACT").is_empty():return
+	var m=g.athlete.anatomical_model;var cz=m.cz_d7_visual;var rr:Skeleton3D=cz.render_rig
+	var rotations:Array=[];var anchors:Array=[]
+	for i in 2:
+		var hand:=rr.find_bone("Hand."+["L","R"][i]);var ctl:int=[4,10][i]
+		var raw:Transform3D=cz.primary(hand,ctl);var actual:Transform3D=cz.face_turn*rr.get_bone_global_pose(hand)
+		var rot:Quaternion=(actual.basis.orthonormalized()*raw.basis.orthonormalized().transposed()).get_rotation_quaternion()
+		rotations.append([rot.x,rot.y,rot.z,rot.w]);anchors.append(actual.origin.distance_to(raw.origin)*1000.)
+	dip_trace.append({"tick":tick_id-case_start,"mounted":g.mounted,"dismount":g.dismounting,"motion":g.athlete.motion_mode,"contact":m.d7_grip_contact,"correction":rotations,"anchor_mm":anchors})
+
 
 func _initialize()->void:call_deferred("run")
 func ck(ok:bool,what:String)->bool:
@@ -48,6 +61,7 @@ func tick()->void:
 	g._physics_process(DT);g._process(DT)
 	g.athlete.anatomical_model.finish_pose_frame();g.athlete.anatomical_model.wait_tissue()
 	tick_id+=1
+	trace_dip()
 
 func frames_wait(n:int)->void:
 	for i in n:await process_frame
@@ -88,8 +102,14 @@ func sample(phase:String,force:bool=false)->void:
 	if phase in ["loaded_grip_full","loaded_grip_close","clean_grip_close"]:
 		var metric:=grip_metrics();row.merge(metric,true)
 		ck(metric.samples>1000 and row.d7_held==0,"Real D7 skin and no held frame required")
-		if comparison_side=="before" or g.exercise==5:ck(metric.palm_inside_vertices>0 and metric.palm_min_mm< -10.,"Baseline or deliberately unchanged dip still has the known penetration")
-		else:ck(metric.palm_inside_vertices==0 and metric.hand_inside_vertices==0 and metric.palm_min_mm>=-2. and metric.palm_min_mm<5. and metric.hand_min_mm>=-3.,"After actual pull-up palm contact, no deep palm or finger")
+		var grip_contract:=OS.get_environment("DVOR_GRIP_CONTRACT")
+		# Default retains the old pull-up workflow's before side (#771).
+		# For the #778 A/B choose the actual expected feature set explicitly.
+		var old_contact:bool=comparison_side=="before" if grip_contract.is_empty() else (g.exercise==5 and grip_contract=="pullup-only")
+		if old_contact:ck(metric.palm_inside_vertices>0 and metric.palm_min_mm< -10.,"Known baseline palm penetration required")
+		else:ck(metric.palm_inside_vertices==0 and metric.hand_inside_vertices==0 and metric.palm_min_mm>=-2. and metric.palm_min_mm<5. and metric.hand_min_mm>=-3.,"Actual bar support, palm contact and no deep palm/finger vertices")
+	if g.exercise==5 and g.mounted and phase in ["loaded_grip_close","clean_grip_close","dip_bottom"] and OS.get_environment("DVOR_DIP_TRIANGLES")=="1":
+		ck(DipGeometry.geometry(g,output,phase,OS.get_environment("DVOR_LANDING_SHA")),"Actual complete indexed D7 arm and two real tubes required")
 	observed.append(row.duplicate(true))
 	if logic_only:return
 	await process_frame
@@ -191,6 +211,7 @@ func take_case(entry:Dictionary)->void:
 				tick()
 				if g.height<=.00001 and g.dip_lowered:break
 			if not ck(g.dip_lowered,"Real dip lower phase required"):return
+			await sample("dip_bottom",true)
 		var held:=false
 		for i in 600:
 			if g.failed or g.reps>=1 or failures>0:break
@@ -227,7 +248,7 @@ func take_case(entry:Dictionary)->void:
 
 func run()->void:
 	logic_only=OS.get_cmdline_user_args().has("--logic-only")
-	if comparison_side not in ["before","after"] or not safe_profile():push_error("Explicit synthetic dvor-native-mount-qa root only");quit(2);return
+	if OS.get_environment("DVOR_GRIP_CONTRACT") not in ["","pullup-only","both"] or comparison_side not in ["before","after"] or not safe_profile():push_error("Explicit synthetic dvor-native-mount-qa root only");quit(2);return
 	if logic_only:
 		if DisplayServer.get_name()!="headless":push_error("Logic-only must be headless; no pixels");quit(2);return
 	else:
@@ -256,7 +277,7 @@ func run()->void:
 		await take_case(entry)
 		if failures>0:break
 	ck(cases.size()==CASES.size(),"Missing full witness case")
-	var receipt:={"passed":failures==0,"checks":checks,"failures":failures,"native":not logic_only,"source_sha":OS.get_environment("DVOR_LANDING_SHA"),"engine":Engine.get_version_info().string,"os":OS.get_name(),"renderer":"not_rendered" if logic_only else RenderingServer.get_current_rendering_method(),"driver":"none" if logic_only else RenderingServer.get_current_rendering_driver_name(),"adapter":"" if logic_only else RenderingServer.get_video_adapter_name(),"quality":g.yard.weather.quality,"fixture":"synthetic trained 178cm / 100kg / 30 NPCs, +20kg actual button selection","simulation_hz":60,"capture_every_ticks":"explicit physical stages","cases":cases,"frames":frames,"observed":observed}
+	var receipt:={"passed":failures==0,"checks":checks,"failures":failures,"native":not logic_only,"source_sha":OS.get_environment("DVOR_LANDING_SHA"),"engine":Engine.get_version_info().string,"os":OS.get_name(),"renderer":"not_rendered" if logic_only else RenderingServer.get_current_rendering_method(),"driver":"none" if logic_only else RenderingServer.get_current_rendering_driver_name(),"adapter":"" if logic_only else RenderingServer.get_video_adapter_name(),"quality":g.yard.weather.quality,"fixture":"synthetic trained 178cm / 100kg / 30 NPCs, +20kg actual button selection","simulation_hz":60,"capture_every_ticks":"explicit physical stages","cases":cases,"frames":frames,"observed":observed,"dip_trace":dip_trace,"dip_trace_units":"60Hz; shortest quaternion step measures visual grip delta independent of existing arm motion"}
 	var f:=FileAccess.open(output.path_join("receipt.json"),FileAccess.WRITE)
 	if f==null:push_error("Missing witness receipt");quit(1);return
 	f.store_string(JSON.stringify(receipt,"\t"));f.close();app.queue_free();await frames_wait(2)

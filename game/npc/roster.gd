@@ -374,7 +374,19 @@ static func persist(crowd: Crowd, background: bool=false) -> void:
 		if not crowd.owner_game.online_connection.can_send_snapshot():
 			return
 		crowd.world_sequence+=1
-		crowd.owner_game.online_connection.send({"type":"npc_update","sample_ms":Time.get_ticks_msec(),"epoch":crowd.world_epoch,"sequence":crowd.world_sequence,"profiles":crowd.profiles,"states":crowd.snapshots(),"checkpoint":crowd.checkpoint_data()})
+		var states:=crowd.snapshots()
+		var checkpoint:=crowd.checkpoint_data()
+		# lerp_angle may legitimately accumulate turns over a long route. Keep
+		# valid legacy packets bit-for-bit unchanged. Only equivalent headings
+		# outside the existing bounds of host_protocol.clean_state/valid_checkpoint
+		# need conversion, and only on these detached outbound copies.
+		for i in states.size():
+			var yaw:=float(states[i][3])
+			if is_finite(yaw) and absf(yaw)>20.0:
+				var canonical:=wrapf(yaw,-PI,PI)
+				states[i][3]=canonical
+				if yaw < -100.0 or yaw > 1e7:checkpoint[i].yaw=canonical
+		crowd.owner_game.online_connection.send({"type":"npc_update","sample_ms":Time.get_ticks_msec(),"epoch":crowd.world_epoch,"sequence":crowd.world_sequence,"profiles":crowd.profiles,"states":states,"checkpoint":checkpoint})
 	elif crowd.local_storage:
 		var use_worker: bool=background and not OS.has_feature("web") and OS.get_processor_count()>=4 and not OS.get_cmdline_user_args().has("--single-thread-save")
 		# Never wait for disk I/O in a periodic frame callback. Keep at most

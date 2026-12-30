@@ -1,0 +1,114 @@
+name: "D7 parallel support vs stable #778 (manual Windows A-B)"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bar-grip:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {path: evidence, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && github.sha || '723dce2b054dd0ed26a598a8bec43e45741e43c3' }}
+          persist-credentials: false
+      - name: Native Windows actual E, actual load buttons, rep and E release with captured grip geometry
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $qa=Join-Path $env:RUNNER_TEMP "dvor-native-mount-qa.$env:GITHUB_RUN_ID"
+          $env:APPDATA=Join-Path $qa "data"
+          $env:LOCALAPPDATA=Join-Path $qa "cache"
+          $env:DVOR_NATIVE_MOUNT_OUT=Join-Path $qa "artifacts"
+          $env:DVOR_LANDING_SHA=(git -C app rev-parse HEAD).Trim()
+          $env:GRIP_SIDE='${{ matrix.side }}'
+          $env:DVOR_GRIP_CONTRACT=if ('${{ matrix.side }}' -eq 'before') {'pullup-only'} else {'both'}
+          $out=$env:DVOR_NATIVE_MOUNT_OUT
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          Copy-Item evidence/game/tools/native_bar_grip_witness.gd app/game/tools/native_bar_grip_witness.gd -Force
+          Copy-Item evidence/game/tools/d7_parallel_dip_export.gd app/game/tools/d7_parallel_dip_export.gd -Force
+          $z=Join-Path $qa "godot.zip"
+          $bin=Join-Path $qa "godot"
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $z
+          if ($LASTEXITCODE -ne 0) { throw 'Official Godot download failed' }
+          Expand-Archive $z $bin
+          $exec=(Get-ChildItem -Path $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if (!$exec) { throw 'No console engine' }
+          & $exec --headless --audio-driver Dummy --editor --path app/game --import *> "$out/import.log"
+          if ($LASTEXITCODE -ne 0 -or (Select-String "$out/import.log" -Pattern 'SCRIPT ERROR:|Parse Error:|ERROR:')) { throw 'Project import failed' }
+          & $exec --path app/game --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --fixed-fps 60 --script res://tools/native_bar_grip_witness.gd *> "$out/native.log"
+          if ($LASTEXITCODE -ne 0 -or (Select-String "$out/native.log" -Pattern 'SCRIPT ERROR:|Parse Error:|SHADER ERROR|ERROR:')) { Get-Content "$out/native.log" -Tail 30; throw 'Native capture failed' }
+          $r=Get-Content "$out/receipt.json" -Raw | ConvertFrom-Json
+          if (!$r.passed -or !$r.native -or $r.os -ne 'Windows' -or $r.renderer -ne 'forward_plus' -or $r.driver -ne 'd3d12' -or $r.adapter -notmatch 'Microsoft Basic Render Driver' -or $r.source_sha -ne $env:DVOR_LANDING_SHA -or $r.cases.Count -ne 2) { throw 'Wrong renderer, fixture or source' }
+          if (@($r.cases | Where-Object { !$_.clean_rep -or $_.kg -ne 20 -or !$_.completed_exit }).Count -ne 0) { throw 'Wrong actual exercise outcome' }
+          $grip=@($r.frames | Where-Object { $_.phase -like '*grip*' })
+          if ($grip.Count -ne 6) { throw 'Missing real grip closeups' }
+          foreach ($im in $r.frames) {
+            $path=Join-Path $out $im.file
+            if ($im.width -lt 800 -or $im.height -lt 450 -or !(Test-Path $path) -or $im.d7_held -ne 0 -or (Get-FileHash $path -Algorithm SHA256).Hash -ne $im.sha256) { throw 'Original frame verification failed' }
+          }
+          if (@($r.frames | Where-Object { $_.case -eq 'parallel_dip' -and $_.phase -eq 'dip_bottom' }).Count -ne 1 -or $r.dip_trace.Count -lt 200) { throw 'Missing real bottom or transition trace' }
+          Write-Host "Verified $($r.frames.Count) native original PNGs; actual 20kg dip support vs #778; existing pull-up preserved."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d7-parallel-support-${{ matrix.side }}-${{ github.sha }}
+          path: ${{ runner.temp }}/dvor-native-mount-qa.${{ github.run_id }}/artifacts/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7
+  compare:
+    needs: bar-grip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: d7-parallel-support-*
+          path: paired
+      - name: Compare original frames and the real +20 kg training route
+        env:
+          BASE: 723dce2b054dd0ed26a598a8bec43e45741e43c3
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, pathlib, struct
+          root = pathlib.Path("paired")
+          sides = {}
+          for side, expected in (("before", os.environ["BASE"]), ("after", os.environ["GITHUB_SHA"])):
+              dirs = list(root.glob("d7-parallel-support-" + side + "-*"))
+              assert len(dirs) == 1
+              dr = dirs[0]
+              receipt = json.loads((dr / "receipt.json").read_text())
+              assert receipt["source_sha"] == expected and receipt["native"] and receipt["passed"]
+              assert len(receipt["dip_trace"]) >= 200
+              rows = {(f["case"], f["phase"]): f for f in receipt["frames"]}
+              for phase in ("loaded_grip_full", "loaded_grip_close", "dip_bottom", "clean_grip_close"):
+                  f = rows[("parallel_dip", phase)]
+                  raw = (dr / f["file"]).read_bytes()
+                  assert raw[:8] == b"\x89PNG\r\n\x1a\n" and hashlib.sha256(raw).hexdigest() == f["sha256"]
+                  assert struct.unpack(">II", raw[16:24]) == (f["width"], f["height"])
+              sides[side] = (receipt, rows)
+          (b, bf), (a, af) = sides["before"], sides["after"]
+          assert set(bf) == set(af)
+          for bc, ac in zip(b["cases"], a["cases"]):
+              for k in ("case","exercise","station","kg","clean_rep","completed_mount","completed_exit","ticks","camera_position","camera_rotation","camera_fov"):
+                  assert bc[k] == ac[k], (k, bc[k], ac[k])
+          for (ex, phase), old in bf.items():
+              new = af[ex, phase]
+              assert (old["width"],old["height"],old["tick"]) == (new["width"],new["height"],new["tick"])
+              if ex != "parallel_dip" or phase not in ("loaded_grip_full", "loaded_grip_close", "clean_grip_close"):
+                  continue
+              assert old["hand_inside_vertices"] > 0 and old["palm_min_mm"] < -10.
+              assert new["hand_inside_vertices"] == 0 and -2. <= new["palm_min_mm"] < 5.
+              assert new["sha256"] != old["sha256"], "No original pixel difference for corrected grip"
+          print("Matched real station, source, mass, phase, camera, contact and original native PNGs. Visual review still required.")
+          PY

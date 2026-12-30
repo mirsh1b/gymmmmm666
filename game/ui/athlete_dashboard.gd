@@ -7,6 +7,7 @@ const PC=preload("res://pc_desktop.gd")
 const Club=preload("res://club_ui.gd")
 const Editorial=preload("res://ui/editorial/editorial_ui.gd")
 const ATHLETE_ART=preload("res://assets/editorial/athlete_atlas.webp")
+const MuscleComparison=preload("res://ui/dashboard_muscle_overview.gd")
 const REGION_ART=preload("res://assets/editorial/region_icons.webp")
 var game:Node
 var panel:=PanelContainer.new()
@@ -32,6 +33,8 @@ var tabs:=HBoxContainer.new()
 var scroll:=ScrollContainer.new()
 var pages:=VBoxContainer.new()
 var muscles:=GridContainer.new()
+var comparison:MuscleComparison
+var _last_nickname: String = ""
 var performance:=VBoxContainer.new()
 var table:=GridContainer.new()
 var grip:=Label.new()
@@ -99,7 +102,7 @@ func setup(session:Node,parent:Control)->void:
 	layout=HBoxContainer.new();panel.add_child(layout);_art(layout)
 	body.size_flags_horizontal=Control.SIZE_EXPAND_FILL;layout.add_child(body)
 	var top:=HBoxContainer.new();body.add_child(top)
-	title.text="Карта атлета";title.size_flags_horizontal=Control.SIZE_EXPAND_FILL;title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.text="Карта атлета";title.size_flags_horizontal=Control.SIZE_EXPAND_FILL;title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;title.resized.connect(_fit_title)
 	title.set_meta("editorial_display",true);fonts[title]=27;top.add_child(title)
 	back.text="Закрыть [Tab]";fonts[back]=15;Editorial.mark_button(back,"card","back");top.add_child(back);back.pressed.connect(dismiss)
 	summary.add_theme_color_override("font_color",Editorial.PAPER);fonts[summary]=15;summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;body.add_child(summary)
@@ -113,6 +116,7 @@ func setup(session:Node,parent:Control)->void:
 	for t in ["Мышцы","Сила и нагрузка","Текущий подход"]:
 		var button:=Button.new();button.text=t;button.size_flags_horizontal=Control.SIZE_EXPAND_FILL;fonts[button]=15
 		Editorial.mark_button(button,"card",["muscle","strength","dose"][tabs.get_child_count()])
+		button.tooltip_text=t+" · Ctrl+PgUp / Ctrl+PgDn или LB / RB: сменить вкладку"
 		tabs.add_child(button);button.pressed.connect(show_page.bind(button.get_index()))
 	body.add_child(scroll);scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;scroll.follow_focus=true;scroll.add_child(pages);pages.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	pages.add_child(muscles);muscles.columns=2
@@ -123,6 +127,8 @@ func setup(session:Node,parent:Control)->void:
 		var bar:=ProgressBar.new();bar.max_value=100;bar.show_percentage=false;bar.size_flags_horizontal=Control.SIZE_EXPAND_FILL;bar.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		row.add_child(bar);bars.append(bar)
 		var value:=_label(row,"",15,Editorial.PAPER,true);value.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;value.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;muscle_values.append(value)
+	comparison=MuscleComparison.new();pages.add_child(comparison);pages.move_child(comparison,0)
+	comparison.setup(muscles,muscle_names,muscle_values)
 	pages.add_child(performance);fonts[grip]=15;grip.add_theme_color_override("font_color",Editorial.PAPER);grip.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;performance.add_child(grip);performance.add_child(table);table.columns=5
 	for h in ["Группа","Сила","Выносливость","Утомление","Нагрузка¹"]:_label(table,h,14,Editorial.MUTED,true)
 	for group in session.MUSCLES:
@@ -145,7 +151,7 @@ func setup(session:Node,parent:Control)->void:
 		var dose_key:=_label(dose_row,Shape.REGION_NAMES[i],16);dose_key.size_flags_horizontal=Control.SIZE_EXPAND_FILL;dose_key.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;dose_names.append(dose_key)
 		var dose_value:=_label(dose_row,"0",15,Editorial.PAPER,true);dose_value.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;dose_values.append(dose_value)
 	dose_legend=_label(current_set,"Игровые единицы, не кг и не проценты. Доза за чистые повторы и зачтённые удержания. Постоянные показатели меняются в конце подхода.",13,Editorial.MUTED);dose_legend.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	fonts[activity]=13;activity.add_theme_color_override("font_color",Editorial.MUTED);body.add_child(activity)
+	activity.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;fonts[activity]=13;activity.add_theme_color_override("font_color",Editorial.MUTED);body.add_child(activity)
 	resized.connect(fit);show_page(0)
 
 func style_tabs()->void:
@@ -157,8 +163,9 @@ func style_tabs()->void:
 		tab.add_theme_constant_override("icon_max_width",roundi(15.*style_pref*style_unit))
 
 func show_page(index:int)->void:
-	selected_page=index;muscles.visible=index==0;performance.visible=index==1;current_set.visible=index==2;scroll.scroll_vertical=0
+	selected_page=index;comparison.visible=index==0;muscles.visible=index==0;performance.visible=index==1;current_set.visible=index==2;scroll.scroll_vertical=0
 	if index==2:refresh_current_set()
+	_update_navigation_hint()
 	style_tabs()
 
 func fit()->void:
@@ -166,8 +173,9 @@ func fit()->void:
 	var px:=maxf(.01,get_viewport().get_stretch_transform().get_scale().y);var pref:=float(PC.HUD_TEXT[game.hud_text_index]);var available:=size*px
 	style_unit=1./px;style_pref=pref
 	var wide:=available.x>=1000. and available.y>=550.
-	var single_column:=wide and available.x>=1150. and available.y>=640.
-	var extent:=Vector2(minf(1480. if wide else 940.,available.x-20.),minf(840. if wide else 570.,available.y-16.))/px
+	var roomy:=wide and available.x>=1150. and available.y>=640.
+	var max_height:=roundf(600.+190.*(pref-1.)) if wide else 570.
+	var extent:=Vector2(minf(1480. if wide else 940.,available.x-20.),minf(max_height,available.y-16.))/px
 	panel.offset_left=-extent.x/2;panel.offset_top=-extent.y/2;panel.offset_right=extent.x/2;panel.offset_bottom=extent.y/2
 	panel.add_theme_stylebox_override("panel",Editorial.plate(Color(.055,.055,.064,.985),Editorial.LINE,style_unit,10.))
 	layout.add_theme_constant_override("separation",roundi(13./px));art_column.visible=wide
@@ -184,26 +192,44 @@ func fit()->void:
 		elif item is Button:Editorial.fit_button(item,style_unit,pref);item.add_theme_font_size_override("font_size",roundi(float(fonts[item])*pref/px))
 	art_title.add_theme_font_size_override("font_size",roundi(clampf(available.y*.065,34.,62.)/px))
 	style_tabs()
-	body.add_theme_constant_override("separation",roundi(6./px));muscles.columns=1 if single_column else 2;dose_grid.columns=2
+	_fit_title()
+	comparison.fit(style_unit,pref,roomy)
+	pages.add_theme_constant_override("separation",roundi(5./px))
+	body.add_theme_constant_override("separation",roundi(6./px));muscles.columns=2;dose_grid.columns=2
 	muscles.add_theme_constant_override("h_separation",roundi(8./px));muscles.add_theme_constant_override("v_separation",roundi(4./px))
 	table.add_theme_constant_override("h_separation",roundi(10./px));table.add_theme_constant_override("v_separation",roundi(4./px))
 	dose_grid.add_theme_constant_override("h_separation",roundi(8./px));dose_grid.add_theme_constant_override("v_separation",roundi(3./px));current_set.add_theme_constant_override("separation",roundi(4./px))
 	for i:int in region_icons.size():
-		var icon:=region_icons[i];var icon_size:=(31. if single_column else 24.) if i<8 else (28. if wide else 20.)
+		var icon:=region_icons[i];var icon_size:=(31. if roomy else 24.) if i<8 else (28. if wide else 20.)
 		icon.custom_minimum_size=Vector2.ONE*icon_size*pref/px
 	for i:int in region_shells.size():
-		var shell:=region_shells[i];var pad:=(4. if single_column else 3.) if i<8 else 2.
-		shell.add_theme_stylebox_override("panel",Editorial.plate(Color("#202124"),Color("#3a3b3e"),style_unit,pad))
+		var shell:=region_shells[i]
+		if i>=8:shell.add_theme_stylebox_override("panel",Editorial.plate(Color("#202124"),Color("#3a3b3e"),style_unit,2.))
 		shell.get_child(0).add_theme_constant_override("separation",roundi(6./px))
-	for l in muscle_names:l.custom_minimum_size.x=(120. if single_column else 99.)*pref/px
+	for l in muscle_names:l.custom_minimum_size.x=(120. if roomy else 99.)*pref/px
 	for l in muscle_values:l.custom_minimum_size.x=58.*pref/px
 	for b in bars:
 		b.custom_minimum_size=Vector2(45.,6.)*pref/px
 		b.add_theme_stylebox_override("background",Editorial.plate(Color("#44454a"),Color(0,0,0,0),style_unit,0.))
 		b.add_theme_stylebox_override("fill",Editorial.plate(Editorial.ACID,Color(0,0,0,0),style_unit,0.))
+# The athlete name takes priority over a repeated section title.
+# A very wide valid name may wrap, but we never replace it with an ellipsis.
+func _fit_title()->void:
+	if not is_instance_valid(game):return
+	_last_nickname=game.nickname
+	var full:="Карта атлета  /  "+_last_nickname
+	title.accessibility_name=full
+	title.tooltip_text=full
+	var face:=title.get_theme_font("font")
+	var points:=title.get_theme_font_size("font_size")
+	for candidate:String in [full,"Карта  /  "+_last_nickname,_last_nickname]:
+		if candidate==_last_nickname or face.get_string_size(candidate,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x<=title.size.x:
+			if title.text!=candidate:title.text=candidate
+			return
+
 func refresh()->void:
 	var c:=Composition.stats(game.composition_v1,game.height_cm,game.growth,game.physique,float(game.local_pump.max()),game.Composition.conditioning(game.strength,game.endurance));var regions:Array=c.regions
-	title.text="Карта атлета  /  "+game.nickname
+	if _last_nickname!=game.nickname:_fit_title()
 	refresh_vitals(c)
 	body_details.text="Мышцы %.1f кг   ·   жир %.1f кг   ·   игровая форма %.0f%%   ·   падения %d"%[c.muscle_kg,c.fat_kg,100.0*c.fitness,game.deaths]
 	condition_details.text="Игровые индексы: рельеф %d%%   ·   венозность %d%%   ·   памп %d%%"%[roundi(100.*c.definition),roundi(100.*c.vascularity),roundi(100.*c.pump)]
@@ -211,11 +237,17 @@ func refresh()->void:
 	inspect_action.disabled=game.mounted or game.watch_id>=0 or game.death_time>0. or game.slip_time>0.
 	for i in muscle_values.size():
 		var pct:=clampf(100.*float(regions[i])/Balance.MAX_GROWTH,0.,100.);muscle_values[i].text="%.1f%%"%pct;bars[i].value=pct
+	comparison.refresh()
 	grip.text="Хват %.1f   ·   Выносливость хвата %.1f   ·   Утомление хвата %.0f%%   ·   Взрывность %.1f"%[game.grip_strength,game.grip_endurance,game.grip_fatigue,game.explosive_power]
 	for i in cells.size():
 		cells[i][1].text="%.1f"%game.strength[i];cells[i][2].text="%.1f"%game.endurance[i];cells[i][3].text="%.0f%%"%game.fatigue[i];cells[i][4].text="%.2f"%game.last_load[i]
-	activity.text="Подход продолжается  ·  Tab / Esc: назад" if game.active else "Tab / Esc: назад"
+	_update_navigation_hint()
 	if current_set.visible:refresh_current_set()
+
+func _update_navigation_hint()->void:
+	activity.text=("Подход продолжается  ·  " if game.active else "")+"Tab / Esc / B: назад  ·  LB / RB: вкладки"
+	if muscles.visible:activity.text+="  ·  F6 / Y: порядок групп"
+	activity.tooltip_text="Клавиатура: Ctrl+PgUp / Ctrl+PgDn — вкладки, F6 — порядок групп. Геймпад: LB / RB — вкладки, Y — порядок групп, B — назад."
 func refresh_vitals(c:Dictionary)->void:
 	summary.text="%d см   ·   %.1f кг   ·   жир %.1f%%   ·   %d ккал"%[game.height_cm,game.body_mass(),c.fat_percent,roundi(game.nutrition.kcal)]
 	metric_values[0].text="%d см"%game.height_cm;metric_values[1].text="%.1f кг"%game.body_mass()
@@ -247,7 +279,7 @@ func credited_display_changed()->bool:
 func reveal()->void:
 	if visible or not game.session_ready or game.returning_to_menu:return
 	var owner:=get_viewport().gui_get_focus_owner();previous_focus=weakref(owner) if owner else null
-	show();show_page(0);refresh();fit();clock=0.;set_process(true)
+	show();comparison.set_order(false);show_page(0);refresh();fit();clock=0.;set_process(true)
 func dismiss()->void:
 	if not visible:return
 	hide();set_process(false)
@@ -264,8 +296,21 @@ func _process(dt:float)->void:
 	clock+=dt
 	if clock>=.2:clock=0.;refresh()
 func handle(event:InputEvent)->bool:
+	if visible and event is InputEventJoypadButton and event.pressed:
+		match event.button_index:
+			JOY_BUTTON_B:
+				dismiss();return true
+			JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_RIGHT_SHOULDER:
+				show_page(posmod(selected_page+(-1 if event.button_index==JOY_BUTTON_LEFT_SHOULDER else 1),tabs.get_child_count()));return true
+			JOY_BUTTON_Y:
+				if muscles.visible:
+					comparison.set_order(not comparison.lagging.button_pressed);return true
 	if not event is InputEventKey or not event.pressed or event.echo:return false
 	var key:int=event.physical_keycode if event.physical_keycode else event.keycode
+	if visible and event.ctrl_pressed and not event.alt_pressed and not event.shift_pressed and key in [KEY_PAGEUP,KEY_PAGEDOWN]:
+		show_page(posmod(selected_page+(-1 if key==KEY_PAGEUP else 1),tabs.get_child_count()));return true
+	if visible and muscles.visible and key==KEY_F6 and not event.is_command_or_control_pressed() and not event.alt_pressed and not event.shift_pressed:
+		comparison.set_order(not comparison.lagging.button_pressed);return true
 	if visible and key in [KEY_ESCAPE,KEY_TAB]:dismiss();return true
 	if visible:return false
 	if key!=KEY_TAB or event.is_command_or_control_pressed() or event.alt_pressed or event.shift_pressed:return false
