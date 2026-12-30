@@ -1,6 +1,8 @@
 name: Posing stage native originals
 on:
   workflow_dispatch:
+  push:
+    branches: ['review/dvor-posing-stage-20261230']
 permissions:
   contents: read
 jobs:
