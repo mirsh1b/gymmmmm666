@@ -1,0 +1,137 @@
+name: Team62 four Windows pose parity and exits club
+on:
+  push:
+    branches: ['review/team62-four-safe-qa-52a786a']
+permissions:
+  contents: read
+jobs:
+  pose-exits-club:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: d1eab922c3e449d0e12790ca7376d4a09630d093
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Same-host native original pose contract and full record byte parity then real exits and club
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PYTHONUTF8='1';$env:PYTHONIOENCODING='utf-8'
+          [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
+          $source=(git rev-parse HEAD).Trim();$tree=(git rev-parse HEAD:game).Trim()
+          $base='723dce2b054dd0ed26a598a8bec43e45741e43c3'
+          if($source -ne 'd1eab922c3e449d0e12790ca7376d4a09630d093' -or $tree -ne '22055eef467cad43f6d4e596d6ebb259c8897162'){throw 'Exact source mismatch'}
+          git diff --exit-code $base $source -- game/workout_park.gd game/tools/posing_stage_geometry_test.gd game/tools/stage_registry_contract.gd
+          if($LASTEXITCODE){throw 'Original park or pose contract differs'}
+          $qa=Join-Path $env:RUNNER_TEMP 'DvorExitAudit-PoseParity-four'
+          $out=Join-Path $qa 'originals'
+          $before=Join-Path $qa 'before'
+          $after=(Get-Location).Path
+          New-Item -ItemType Directory -Force $out | Out-Null
+          git worktree add --detach $before $base
+          if($LASTEXITCODE -or (git -C $before rev-parse HEAD).Trim() -ne $base){throw 'Baseline checkout failed'}
+          @($source,$tree,$base,(git -C $before rev-parse HEAD:game).Trim()) | Set-Content "$out/source.txt" -Encoding ascii
+          $zip=Join-Path $qa 'godot.zip';$bin=Join-Path $qa 'godot'
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'Missing Windows executable'}
+          $probe=@'
+          extends SceneTree
+          const C=preload("res://tools/stage_registry_contract.gd")
+          class Witness:
+           extends "res://workout_park.gd"
+           var captured:Dictionary={}
+           func flush_batches()->void:
+            captured=batches.duplicate(true)
+            super.flush_batches()
+          func _initialize()->void:call_deferred("go")
+          func go()->void:
+           var p:=Witness.new();root.add_child(p)
+           var sigs:Array[String]=[]
+           for key in p.captured:
+            for entry in p.captured[key]:sigs.append(C.digest([key,entry]))
+           sigs.sort()
+           var path=OS.get_environment("DVOR_POSE_RECORDS")
+           var f=FileAccess.open(path+".records",FileAccess.WRITE)
+           f.store_string("\n".join(sigs)+"\n")
+           f.close()
+           f=FileAccess.open(path+".registry",FileAccess.WRITE)
+           f.store_buffer(var_to_bytes([p.obstacles,p.camera_solids,p.camera_padded,p.lamp_positions,p.paving_bounds]))
+           f.close()
+           var valid=sigs.size()==4894 and p.instance_count==5518 and p.render_batches.size()==240 and C.valid(p)
+           print("POSE_RECORDS actual=",sigs.size()," registry_valid=",C.valid(p)," digest=",C.digest(sigs))
+           p.free();await process_frame;quit(0 if valid else 1)
+          '@
+          function Check-Log([string]$path,[int]$rc) {
+            if($rc -ne 0 -or (Select-String $path -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:|^FAIL ')){Get-Content $path -Raw -Encoding utf8;throw "Test failed: $path"}
+          }
+          $originals=@{};$codes=@{}
+          foreach($side in @('before','after')){
+            $checkout=if($side -eq 'before'){$before}else{$after}
+            $game=Join-Path $checkout 'game'
+            $env:APPDATA=Join-Path $qa "$side-appdata";$env:LOCALAPPDATA=Join-Path $qa "$side-local"
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA | Out-Null
+            & $exec --headless --audio-driver Dummy --editor --path $game --import *> "$out/import-$side.log"
+            Check-Log "$out/import-$side.log" $LASTEXITCODE
+            & $exec --headless --audio-driver Dummy --path $game --script res://tools/posing_stage_geometry_test.gd *> "$out/pose-$side-original.log"
+            $codes[$side]=$LASTEXITCODE
+            $lines=@(Get-Content "$out/pose-$side-original.log" -Encoding utf8 | Where-Object {$_ -match '^POSE_GEOMETRY legacy_records=4868 actual_approved_additions=26 batches=240 instances=5518 digest=[a-f0-9]{64} errors=[01]$'})
+            if($lines.Count -ne 1 -or (Select-String "$out/pose-$side-original.log" -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:|^FAIL ')){throw 'Unexpected original geometry contract failure'}
+            $originals[$side]=[string]$lines[0]
+            if($originals[$side] -match 'errors=0$'){
+              if($codes[$side] -ne 0 -or $originals[$side] -notmatch 'digest=db64d7336fd16e738653d81d9c77fce6c76ae56d27b999176beae70980a921eb '){throw 'Invalid original canonical digest'}
+            }elseif($codes[$side] -ne 1 -or $originals[$side] -match 'digest=db64d7336fd16e738653d81d9c77fce6c76ae56d27b999176beae70980a921eb '){throw 'Failure is not isolated to original canonical digest'}
+            Write-Host "$side original rc=$($codes[$side]) $($originals[$side])"
+            $probePath=Join-Path $game 'tools/team62_pose_record_probe.gd'
+            Set-Content $probePath $probe -Encoding utf8
+            $env:DVOR_POSE_RECORDS="$out/pose-$side"
+            & $exec --headless --audio-driver Dummy --path $game --script res://tools/team62_pose_record_probe.gd *> "$out/pose-$side-records.log"
+            Check-Log "$out/pose-$side-records.log" $LASTEXITCODE
+            if(!(Select-String "$out/pose-$side-records.log" -Pattern 'POSE_RECORDS actual=4894 registry_valid=true digest=[a-f0-9]{64}')){throw 'Actual record probe missing'}
+          }
+          if($originals['before'] -cne $originals['after'] -or $codes['before'] -ne $codes['after']){throw 'Native original contract A/B differs'}
+          foreach($suffix in @('records','registry')){
+            $a=(Get-FileHash "$out/pose-before.$suffix" -Algorithm SHA256).Hash
+            $b=(Get-FileHash "$out/pose-after.$suffix" -Algorithm SHA256).Hash
+            if($a -cne $b){throw "Native production pose $suffix differs"}
+            Write-Host "NATIVE_POSE_BYTE_PARITY $suffix SHA256=$a"
+          }
+          if((Get-Content "$out/pose-before.records").Count -ne 4894){throw 'Missing actual individual production record hashes'}
+          $parity=[ordered]@{baseline=$base;candidate=$source;original_before=$originals['before'];original_after=$originals['after'];rc_before=$codes['before'];rc_after=$codes['after'];actual_record_count=4894;record_sha256=(Get-FileHash "$out/pose-after.records").Hash;registry_sha256=(Get-FileHash "$out/pose-after.registry").Hash;status='EXACT_NATIVE_PARITY'}
+          $parity | ConvertTo-Json | Set-Content "$out/pose-native-parity.json" -Encoding utf8
+          $env:APPDATA=Join-Path $qa 'target-appdata';$env:LOCALAPPDATA=Join-Path $qa 'target-local'
+          New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          foreach($t in @('equipment_exit_geometry_test','equipment_exit_space_test','club_standards_test')){
+            & $exec --headless --audio-driver Dummy --path game --script "res://tools/$t.gd" *> "$out/$t.log"
+            Check-Log "$out/$t.log" $LASTEXITCODE
+          }
+          if(!(Select-String "$out/equipment_exit_space_test.log" -Pattern 'EQUIPMENT_EXIT checks=165 failures=0')){throw 'Missing actual station contract'}
+          python -m pip install -r game/online/requirements.txt
+          if($LASTEXITCODE){throw 'Test dependency install failed'}
+          python game/online/run_equipment_exit_lan.py $exec *> "$out/exit-lan.log"
+          Check-Log "$out/exit-lan.log" $LASTEXITCODE
+          $lan=Get-Content "$out/exit-lan.log" -Raw -Encoding utf8
+          if($lan -notmatch 'host rc= 0' -or $lan -notmatch 'guest rc= 0' -or $lan -notmatch 'LAN_HOST .*min_horizontal_gap=' -or $lan -notmatch 'LAN_GUEST observed_station=-1 mounted=0.0'){throw 'Missing real two-client exit proof'}
+          Write-Host $lan
+          $club=Join-Path $out 'club-actual-before-after'
+          python game/tools/club_standards_replay.py --godot $exec --candidate $source --out $club *> "$out/club-replay.log"
+          Check-Log "$out/club-replay.log" $LASTEXITCODE
+          $r=Get-Content "$club/before-after.json" -Raw | ConvertFrom-Json
+          if($r.status -ne 'PASS' -or $r.exact_field_comparisons -ne 148 -or $r.stages -ne 14){throw 'Missing exact progression parity'}
+          Write-Host "Verified $($r.exact_field_comparisons) identical fields in $($r.stages) real snapshots and both legacy saves."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team62-four-native-pose-exits-club
+          path: ${{ runner.temp }}/DvorExitAudit-PoseParity-four/originals/
+          retention-days: 7

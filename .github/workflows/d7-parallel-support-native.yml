@@ -1,5 +1,7 @@
 name: "D7 parallel support vs stable #778 (manual Windows A-B)"
 on:
+  push:
+    branches: ['review/team62-four-safe-qa-52a786a']
   workflow_dispatch:
 permissions:
   contents: read

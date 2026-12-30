@@ -1,0 +1,67 @@
+name: Team62 four exact Windows residents review
+on:
+  push:
+    branches: ['review/team62-four-safe-qa-52a786a']
+permissions:
+  contents: read
+jobs:
+  residents:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: d1eab922c3e449d0e12790ca7376d4a09630d093
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Real 30-person owner/guest routes, checkpoint and fresh server
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PYTHONUTF8='1';$env:PYTHONIOENCODING='utf-8'
+          [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
+          $source=(git rev-parse HEAD).Trim();$tree=(git rev-parse HEAD:game).Trim()
+          if($source -ne 'd1eab922c3e449d0e12790ca7376d4a09630d093' -or $tree -ne '22055eef467cad43f6d4e596d6ebb259c8897162'){throw 'Exact source mismatch'}
+          $qa=Join-Path $env:RUNNER_TEMP 'dvor-npc-qa.team62-four'
+          $out=Join-Path $qa 'originals'
+          $env:APPDATA=Join-Path $qa 'data';$env:LOCALAPPDATA=Join-Path $qa 'cache'
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          Set-Content "$out/source.txt" "$source`n$tree" -Encoding ascii
+          $zip=Join-Path $qa 'godot.zip';$bin=Join-Path $qa 'godot'
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'Missing Windows executable'}
+          function Test-Log([string]$path){
+            if($LASTEXITCODE -ne 0 -or (Select-String $path -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:|^FAIL ')){Get-Content $path -Raw -Encoding utf8;throw "Test failed: $path"}
+          }
+          & $exec --headless --audio-driver Dummy --editor --path game --import *> "$out/import.log"
+          Test-Log "$out/import.log"
+          & $exec --headless --audio-driver Dummy --path game --script res://tools/resident_rounds_contract_test.gd *> "$out/contract.log"
+          Test-Log "$out/contract.log"
+          if(!(Select-String "$out/contract.log" -Pattern 'ROUND_CONTRACT checks=96 failures=0')){throw 'Missing actual contract'}
+          $env:APPDATA=Join-Path $qa 'natural-data';$env:LOCALAPPDATA=Join-Path $qa 'natural-cache'
+          New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          $env:DVOR_ROUNDS_SEED='94771';$env:DVOR_ROUNDS_CHECKPOINT="$out/world.json";$env:DVOR_ROUNDS_TRACE="$out/trace.json"
+          & $exec --headless --audio-driver Dummy --path game --script res://tools/resident_rounds_witness.gd -- --expect-outings *> "$out/natural.log"
+          Test-Log "$out/natural.log"
+          if(!(Select-String "$out/natural.log" -Pattern 'ROUND_OBS ') -or !(Test-Path "$out/world.json")){throw 'Missing actual exported world'}
+          python -m pip install -r game/online/requirements.txt
+          if($LASTEXITCODE){throw 'Test dependency install failed'}
+          python game/tools/rounds/run_lan.py $exec game "$out/world.json" *> "$out/lan.log"
+          Test-Log "$out/lan.log"
+          $lan=Get-Content "$out/lan.log" -Raw -Encoding utf8
+          if($lan -notmatch 'LAN_OWNER ack_seq=\d+ unchanged_local_yaws=30' -or $lan -notmatch 'LAN_END role=host expected=accept checks=31 errors=0' -or $lan -notmatch 'LAN_END role=guest expected=accept checks=693 errors=0' -or $lan -notmatch 'LAN_GUEST delivery slots=30' -or $lan -notmatch 'LAN_HANDOFF new_owner=guest restored=30' -or $lan -notmatch 'SERVER_RESTART accepted= True residents= 30'){throw 'Missing real owner/guest/restart witness'}
+          Write-Host $lan
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team62-four-windows-residents
+          path: ${{ runner.temp }}/dvor-npc-qa.team62-four/originals/
+          retention-days: 7
