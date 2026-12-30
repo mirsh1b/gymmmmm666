@@ -2,6 +2,7 @@ extends RefCounted
 ## Walking, collisions, mounting, dismounting and station occupancy.
 
 const State = preload("res://core/session_state.gd")
+const ExitSpace=preload("res://core/equipment_exit.gd")
 
 static func station_distance(g: State) -> float:
 	if g.mounted and g.station_id >= 0:
@@ -141,6 +142,9 @@ static func mount_here(g: State) -> void:
 	g.mounted = true
 	g.dismounting = false
 	g.dismount_elapsed = 0.0
+	g.dismount_retry_in = 0.0
+	g.dismount_revoked = false
+	g.rest_after_dismount = false
 	g.mount_blend = 0.0
 	g.athlete.equipment_entry_style=g.equipment_entry_variant
 	g.equipment_entry_variant=(g.equipment_entry_variant+1)%4
@@ -185,12 +189,14 @@ static func toggle_mount(g: State) -> void:
 		g.dismount_elapsed=0.0
 		g.dismount_start_blend=clampf(g.mount_blend,0.0,1.0)
 		g.dismount_from=g.athlete.position
-		g.dismount_to=g.floor_position if g.station==1 else State.Stations.center(g.station_id)+Vector3(0,0,1.25)
+		var landing:=ExitSpace.choose(g,g.dismount_from,g.mount_blend<1.)
+		g.dismount_to=landing if landing.is_finite() else g.dismount_from
+		g.dismount_retry_in=0.0 if landing.is_finite() else ExitSpace.RETRY_SECONDS
 		g.dismount_yaw=g.athlete.rotation.y
 		g.walk_pos=g.dismount_to
 		g.net_walk_speed=0.0
 		g.walk_angular_velocity=0.0
-		g.message="Слезаешь со снаряда..."
+		g.message="Слезаешь со снаряда..." if g.dismount_retry_in<=0. else "Выход пока занят. Подожди немного."
 		return
 	if is_instance_valid(g.competition_panel) and not g.modal_ui_open() and g.competition_panel.open_at_counter():return
 	if is_instance_valid(g.campus_shop) and g.campus_shop.enter():return
@@ -235,9 +241,49 @@ static func toggle_mount(g: State) -> void:
 	if g.station == 0:
 		g.message = "Выбери упражнение слева или нажми пробел для виса."
 
+# The server has already refused ownership: a crowd must not pin the local
+# reservation indefinitely. Prefer an ordinary clear route; if enclosed,
+# step down on the current footprint when clear. Only if neither is valid
+# retain the pre-existing forced landing, never an infinite/airborne wait.
+static func release_denied(g:State)->void:
+	if not g.mounted or g.dismount_revoked:return
+	if not g.dismounting:toggle_mount(g)
+	if not g.dismounting:return
+	g.dismount_revoked=true
+	if g.dismount_retry_in>0.:
+		var here:Vector3=g.athlete.position
+		var floor_here:=Vector3(here.x,0.,here.z)
+		g.dismount_to=floor_here if ExitSpace.usable(g,here,floor_here) else (g.floor_position if g.station==1 else State.Stations.center(g.station_id)+ExitSpace.FRONT)
+		g.dismount_retry_in=0.;g.dismount_elapsed=0.
+		g.dismount_from=here;g.dismount_start_blend=g.mount_blend;g.dismount_yaw=g.athlete.rotation.y
+		g.walk_pos=g.dismount_to
+
 static func dismount_step(g: State, dt: float) -> void:
 	# Keep the station reserved and the exercise pose active until the body
 	# has actually released the apparatus. Movement and pose share one short arc.
+	# A person can step into a once-clear landing during the release. Preserve
+	# the current physical position/pose; do not jump to a new trajectory or
+	# finish the set twice. If surrounded, release resumes when space opens.
+	var here:Vector3=g.athlete.position
+	var waiting:=g.dismount_retry_in>0.
+	if waiting:
+		g.dismount_retry_in=maxf(0.,g.dismount_retry_in-clampf(dt,0.,.10))
+		if g.dismount_retry_in>0.:return
+	if not g.dismount_revoked and (waiting or not ExitSpace.people_clear(g,here,g.dismount_to)):
+		var landing:=ExitSpace.choose(g,here)
+		if not landing.is_finite():
+			g.dismount_retry_in=ExitSpace.RETRY_SECONDS
+			g.dismount_to=here
+			g.walk_pos=here
+			g.message="Выход пока занят. Подожди немного."
+			return
+		g.message="Слезаешь со снаряда..."
+		g.dismount_to=landing
+		g.walk_pos=landing
+		g.dismount_from=here
+		g.dismount_yaw=g.athlete.rotation.y
+		g.dismount_start_blend=g.mount_blend
+		g.dismount_elapsed=0.
 	g.dismount_elapsed=minf(State.EQUIPMENT_DISMOUNT_DURATION,g.dismount_elapsed+clampf(dt,0.0,0.10))
 	var progress:=clampf(g.dismount_elapsed/State.EQUIPMENT_DISMOUNT_DURATION,0.0,1.0)
 	var move:=smoothstep(0.24,1.0,progress) if g.exercise==State.Balance.SQUAT else smoothstep(0.0,1.0,progress)
@@ -254,6 +300,7 @@ static func dismount_step(g: State, dt: float) -> void:
 		g.athlete.rotation=Vector3.ZERO
 		g.mounted=false
 		g.dismounting=false
+		g.dismount_revoked=false
 		g.mount_blend=0.0
 		g.dismount_elapsed=0.0
 		g.station=-1
@@ -261,7 +308,9 @@ static func dismount_step(g: State, dt: float) -> void:
 		g.net_walk_speed=0.0
 		g.update_racks()
 		g.courtyard_audio.play_at("landing",g.athlete.position+Vector3(0,0.1,0),-15.0)
-		g.message="Отошёл от снаряда."
+		g.resting=g.rest_after_dismount and g.max_fatigue()>0.
+		g.rest_after_dismount=false
+		g.message="Отдых начат." if g.resting else "Отошёл от снаряда."
 
 static func begin_collision_fall(g: State, direction: Vector3,heavy: bool=false) -> void:
 	if g.collision_fall_time>=0.0 or g.mounted or g.death_time>0.0 or g.slip_time>0.0:

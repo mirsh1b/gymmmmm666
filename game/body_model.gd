@@ -518,8 +518,21 @@ func apply_pose(hip: Vector3, shoulder: Vector3, head: Vector3, knees: Array, an
 		var real_pullup:bool=owner_actor.last_visual_kind==0 or (not owner_actor.switch_source.is_empty() and owner_actor.switch_ex==0)
 		var releasing:bool=owner_actor.motion_mode==owner_actor.MOTION_SLIP and owner_actor.slip_ex==0
 		if real_pullup and (owner_actor.motion_mode>=0 or releasing):d7_grip_mode=0
+	# Rings may reuse a dip controller. Only the true fixed parallel station
+	# gets the D7 support-hand presentation, following its contact envelope.
+	var visual_contact:float=contact
+	if exercise==5 and is_instance_valid(owner_actor) and not gait.has("tool_kind"):
+		var real_dip:bool=owner_actor.last_visual_kind==5 or (not owner_actor.switch_source.is_empty() and owner_actor.switch_ex==5)
+		var releasing_dip:bool=owner_actor.motion_mode==owner_actor.MOTION_SLIP and owner_actor.slip_ex==5
+		var walking_out:bool=owner_actor.motion_mode==-1 and owner_actor.return_mode==5 and not owner_actor.return_source.is_empty()
+		if real_dip and (owner_actor.motion_mode>=0 or releasing_dip or walking_out):
+			d7_grip_mode=5
+			# Direct gait/slip handovers can start while fully or partly loaded.
+			# A completed E dismount ends at zero: do not reclose the hand when
+			# the generic walk controller briefly reuses the previous exercise.
+			if walking_out or releasing_dip:visual_contact*=clampf(owner_actor.last_mount,0.,1.)
 	d7_grip_style=grip
-	d7_grip_contact=contact
+	d7_grip_contact=visual_contact
 	update_growth(g)
 	var job:=PoseSolver.new()
 	job.rest_a=rest_a
