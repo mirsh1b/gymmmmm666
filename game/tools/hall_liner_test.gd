@@ -21,6 +21,6 @@ func go()->void:
 	ck(seen.size()==2,"Exactly east and west impact surfaces")
 	ck(material.get_shader_parameter("pigment")==Pigment and material.get_shader_parameter("surface_map")==Surface,"Existing licensed photo pigment and actual packed surface data")
 	ck(Pigment.get_image().has_mipmaps() and Surface.get_image().has_mipmaps(),"Real mipmapped pigment and normal/roughness")
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29,"No layout, collision or lighting registry changes")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(p),"No layout, collision or lighting registry changes")
 	ck(not p.blocked(Vector3(0,0,-20)) and p.clerestory_keys.size()==2,"Training route and two daylight keys retained")
 	print("LIFTING_LINER checks=",checks," errors=",bad," existing_panels=",seen.size());y.free();await process_frame;quit(1 if bad else 0)

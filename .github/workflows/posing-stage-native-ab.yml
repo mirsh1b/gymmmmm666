@@ -2,7 +2,7 @@ name: Posing stage native originals
 on:
   workflow_dispatch:
   push:
-    branches: ['review/dvor-posing-stage-20261230', 'review/release-gate-c-composed']
+    branches: ['review/dvor-posing-stage-20261230', 'review/release-gate-c-composed', 'review/release-gate-c-pose-witness', 'review/release-gate-c-final']
 permissions:
   contents: read
 jobs:
@@ -62,3 +62,35 @@ jobs:
           name: posing-${{ matrix.side }}-native-originals
           path: ${{ runner.temp }}/pose-originals/
           retention-days: 7
+
+  matched-native-originals:
+    needs: stage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: paired
+      - name: Verify identical actual native dimensions, frame count and source
+        run: |
+          python - <<'PY'
+          import os, pathlib, struct, hashlib, re
+          root = pathlib.Path("paired")
+          dims = {}
+          for side, expected in (("before", 2), ("after", 14)):
+              folder = root / f"posing-{side}-native-originals"
+              expected_sha = "1018b79ed45efdbc8283c6bdd8b8b9293e19761b" if side == "before" else os.environ["GITHUB_SHA"]
+              assert (folder / "source.txt").read_text().strip() == expected_sha
+              log = (folder / "native.log").read_text()
+              assert "D3D12" in log and "Forward+" in log and "POSE_NATIVE_END side=" + side in log and "errors=0" in log
+              frames = sorted(folder.glob("*.png"))
+              assert len(frames) == expected
+              assert len({hashlib.sha256(p.read_bytes()).digest() for p in frames}) == expected
+              actual_sizes = {struct.unpack(">II", p.read_bytes()[16:24]) for p in frames}
+              assert len(actual_sizes) == 1
+              dims[side] = next(iter(actual_sizes))
+              assert dims[side] in [(1280, 720), (1272, 716)]
+              assert f"POSE_NATIVE_VIEWPORT side={side} actual=({dims[side][0]}, {dims[side][1]})" in log
+              assert {p.stem for p in frames} == ({"00_group", "01_player"} if side == "before" else {"00_group", "01_player"} | {f"pose_{i:02}" for i in range(12)})
+              print(side, dims[side], len(frames), expected_sha)
+          assert dims["before"] == dims["after"], dims
+          PY

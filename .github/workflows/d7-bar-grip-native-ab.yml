@@ -1,7 +1,7 @@
 name: D7 fixed pull-up grip native Windows A-B
 on:
   push:
-    branches: ['review/dvor-pullup-grip-anim3', 'review/release-gate-c-composed']
+    branches: ['review/dvor-pullup-grip-anim3', 'review/release-gate-c-composed', 'review/release-gate-c-final']
   workflow_dispatch:
 permissions:
   contents: read

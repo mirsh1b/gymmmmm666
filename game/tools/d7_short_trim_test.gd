@@ -154,7 +154,7 @@ func run()->void:
 		var unique:={};var actors:=[model,npc.actor.anatomical_model,peer.actor.anatomical_model,copy]
 		for x in actors:
 			var cloth:=garment(x);unique[cloth.get_active_material(2).get_instance_id()]=true
-			ck(cloth.mesh==garment(model).mesh and D7.skin(x).mesh==D7.skin(model).mesh,"Shared underlying original garment and skin")
+			ck(cloth.mesh==garment(model).mesh and preload("res://tools/d7_original_face_source_contract.gd").matches(model,x),"Exact shared original garment and D7 source; resident head-only shared palette preserves all old body arrays")
 		ck(unique.size()==4,"Four independent active material instances")
 		copy.set_outfit([6,0,0,0]);peer.set_outfit([0,0,0,0]);palette(model,4);palette(copy,6);palette(peer.actor.anatomical_model,0);palette(npc.actor.anatomical_model,6)
 	geometry(mirror.athlete);mirror.close_studio();ck(appearance_state(g)==baseline,"Mirror/remote/NPC dressing does not affect local body or inventory")

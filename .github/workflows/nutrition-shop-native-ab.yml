@@ -1,7 +1,7 @@
 name: Nutrition catalogue - native Windows A-B
 on:
   push:
-    branches: [review/ui4, 'review/release-gate-c-composed']
+    branches: [review/ui4, 'review/release-gate-c-composed', 'review/release-gate-c-final']
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: app
-          ref: ${{ matrix.side == 'after' && github.sha || (github.ref_name == 'review/release-gate-c-composed' && 'bcd763e11e5de1d1b730fd3ef3ded00c1c4110d7' || '1018b79ed45efdbc8283c6bdd8b8b9293e19761b') }}
+          ref: ${{ matrix.side == 'after' && github.sha || ((github.ref_name == 'review/release-gate-c-composed' || github.ref_name == 'review/release-gate-c-final') && 'bcd763e11e5de1d1b730fd3ef3ded00c1c4110d7' || '1018b79ed45efdbc8283c6bdd8b8b9293e19761b') }}
           persist-credentials: false
       - name: Actual Windows grocery purchase, backpack consumption and nutrition comparison
         shell: pwsh
@@ -39,7 +39,7 @@ jobs:
           $env:LOCALAPPDATA="$env:RUNNER_TEMP/dvor-editorial-food-qa/local"
           New-Item -Type Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
           $source=(git -C $app rev-parse HEAD)
-          $before = if($env:GITHUB_REF_NAME -eq 'review/release-gate-c-composed'){'bcd763e11e5de1d1b730fd3ef3ded00c1c4110d7'}else{'1018b79ed45efdbc8283c6bdd8b8b9293e19761b'}
+          $before = if($env:GITHUB_REF_NAME -in @('review/release-gate-c-composed','review/release-gate-c-final')){'bcd763e11e5de1d1b730fd3ef3ded00c1c4110d7'}else{'1018b79ed45efdbc8283c6bdd8b8b9293e19761b'}
           if($env:SIDE -eq 'before' -and $source -ne $before){throw 'Before base mismatch'}
           if($env:SIDE -eq 'after' -and $source -ne $env:GITHUB_SHA){throw 'After candidate mismatch'}
           Set-Content -Path "$out/source.txt" -Value $source -Encoding ascii

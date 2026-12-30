@@ -1,7 +1,7 @@
 name: Windows native game
 on:
   push:
-    branches: [main, 'review/release-gate-c-composed']
+    branches: [main, 'review/release-gate-c-composed', 'review/release-gate-c-final']
   pull_request:
     paths:
       - 'game/pc_desktop.gd'

@@ -78,7 +78,7 @@ func light_hash(y)->String:
 	return digest(rows)
 
 func layout_checks(p)->void:
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29,"Existing map and real lamp registry counts")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(p),"Existing map and real lamp registry counts")
 	ck(not p.blocked(Vector3(0,0,-5)) and not p.blocked(Vector3(0,0,-20)),"Both existing doors remain open")
 	ck(p.blocked(Vector3(4,0,-5)) and p.blocked(Vector3(4,0,-20)),"Existing facade remains solid")
 	ck(p.camera_distance(Vector3(2,1,-11),Vector3(2,9,-11))<4.6,"Existing camera roof remains")

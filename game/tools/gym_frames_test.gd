@@ -89,7 +89,7 @@ func run()->void:
 		heads+=seen_heads.size();ck(seen_heads.size()==16,"16 actual complete hex bolt heads per cage")
 	ck(heads==48 and holes==144,"Three cages with 48 real hex fasteners and 144 through-bores")
 	for n:MeshInstance3D in mats:ck(n.mesh is BoxMesh and n.mesh.size.is_equal_approx(Vector3(2.55,.025,2.4)) and n.material_override.shader==preload("res://environment/hall_rubber.gdshader"),"Same lifting mat envelope with real rubber texture")
-	ck(y.park.obstacles.size()==117 and y.park.camera_solids.size()==30 and y.park.lamp_positions.size()==29,"Course, camera, light registries untouched")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(y.park),"Course, camera, light registries untouched")
 	# Current #726 contact-bearing fixtures are not replaced with the old shelf or straight bar.
 	var rails:=y.find_children("DumbbellShelf*","MeshInstance3D",true,false);var contacts:=0
 	for rail:MeshInstance3D in rails:

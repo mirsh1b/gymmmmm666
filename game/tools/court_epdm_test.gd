@@ -37,6 +37,6 @@ func go()->void:
 			ck(deck.get_shader_parameter("detail")==[0.,.45,1.,1.][q],"Low/Medium fallback, original higher level settings")
 			ck(int(deck.get_shader_parameter("weather"))==mode,"All seven preexisting weather modes reach the same mat")
 			ck(is_equal_approx(float(deck.get_shader_parameter("wetness")),w.climate.wetness),"Retains gradual atmospheric wetness")
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29,"No geometry or navigation changes")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(p),"No geometry or navigation changes")
 	print("COURT_EPDM checks=",total," errors=",bad," footprint_m=",size," binding_count=",n," samples=",samples," source_srgb_mean=",pigment," roughness_mean=",rough," normal_abs=",slopes)
 	y.free();await process_frame;quit(1 if bad else 0)

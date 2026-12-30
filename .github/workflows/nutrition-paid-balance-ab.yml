@@ -2,7 +2,7 @@ name: Paid nutrition mass and native Windows A-B
 on:
   workflow_dispatch:
   push:
-    branches: ['review/dvor-nutrition-resume-u2', 'review/release-gate-c-composed']
+    branches: ['review/dvor-nutrition-resume-u2', 'review/release-gate-c-composed', 'review/release-gate-c-final']
 permissions:
   contents: read
 jobs:

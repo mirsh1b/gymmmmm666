@@ -2,7 +2,7 @@ name: D7 unique resident face Windows A-B
 on:
   workflow_dispatch:
   push:
-    branches: ['review/visual3-resident-d7-faces', 'review/release-gate-c-composed']
+    branches: ['review/visual3-resident-d7-faces', 'review/release-gate-c-composed', 'review/release-gate-c-final']
 permissions:
   contents: read
 jobs:

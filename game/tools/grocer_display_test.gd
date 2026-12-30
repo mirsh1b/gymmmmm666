@@ -62,6 +62,6 @@ func go()->void:
 				var hit=Geometry3D.ray_intersects_triangle(Vector3(2,h,.082),Vector3.LEFT,a,b,c)
 				if hit!=null and hit.x>.23:hit_side=true;break
 			ck(hit_side,"Real aisle-facing side polygon, not detached lids")
-	ck(y.park.obstacles.size()==117 and y.park.camera_solids.size()==30 and y.park.lamp_positions.size()==29,"Game physics/camera environment registry unchanged")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(y.park),"Game physics/camera environment registry unchanged")
 	print("LAVKA checks=",total," errors=",bad," SKUs=",counts," chilled=",cold," original_fruit=",original_fruit," native_tickets=",ticket_count)
 	p.free();y.free();await process_frame;quit(1 if bad else 0)

@@ -81,11 +81,11 @@ func go()->void:
 	seed(270612)
 	var y:=Yard.new();root.add_child(y);y.set_process(false)
 	var p=y.park
-	var fields:Array=[p.obstacles,p.camera_solids,p.camera_padded,p.lamp_positions,p.path_bounds,p.path_local,p.path_half,p.road_bounds,p.paving_bounds,Layout.CENTERS,Layout.TYPES,Layout.FLOOR_POINTS]
+	var fields:Array=[p.obstacles.slice(0,117),p.camera_solids.slice(0,30),p.camera_padded.slice(0,30),p.lamp_positions,p.path_bounds,p.path_local,p.path_half,p.road_bounds,p.paving_bounds.slice(0,3),Layout.CENTERS,Layout.TYPES,Layout.FLOOR_POINTS]
 	var layout:=digest(fields)
 	ck(digest(fields+[p.rng.state])=="abff2e9208c1ec1a76b7fbd71d8d2ed617a1e2186d5890dca49621d4ffd795f9","Exact original RNG and contact layout")
-	ck(layout=="72c52f1c9e063d0fb11239010fb07d77bef2235744e32f65b4a30748f0221fa3","Exact original movement, camera, stations, lamps and roads")
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and p.specimen_lods.size()==18,"Original map/canopy counts")
+	ck(layout=="72c52f1c9e063d0fb11239010fb07d77bef2235744e32f65b4a30748f0221fa3","Exact original movement, camera, stations, lamps and roads excluding independently validated stage additions")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(p) and p.specimen_lods.size()==18,"Original map/canopy counts")
 	var total:=0;var original:=0;var triangles:=0;var arrays:Array=[];var authored:Array=[];var meshes:Array[PrimitiveMesh]=[]
 	var readback:=DisplayServer.get_name()!="headless"
 	var sky:Dictionary={}

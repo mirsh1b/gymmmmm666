@@ -143,7 +143,7 @@ func boxes(y:Node3D)->void:
 		if center.distance_to(Vector3(13.4,.47,19.))<.00002 and centers[center].is_equal_approx(Vector3(.78,.94,3.1)):checkout=true
 	ck(centers.size()==7 and checkout,"Actual checkout and six fixed shelf boxes")
 	ck(end_triangles==28 and other_triangles==56 and absf(lost_area-1.89348)<.00002,"28 formerly flat-textured triangles, 1.89348 m2, other 56 unchanged")
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and p.retail_spots.size()==2,"Original world collision, camera and lighting registries")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(p) and p.retail_spots.size()==2,"Original world collision, camera and lighting registries")
 	ck(LegacySource.sha256_text()==LegacyHash,"Byte-exact pre-candidate shader fixture")
 	ck(Retail.code.contains("chart=oak_end>.5?metres.xy") and Retail.code.contains("dot(in_view,normalize(BINORMAL))"),"Live shader uses the measured end-face chart and actual TBN remap")
 	ck(normal_samples==224 and max_normal_error<.00002 and wrong_sign_error>.73 and wrong_sign_error<.75,"All 28 actual end triangles/two rotations have correct normal sign; old V1 sign has .74 error")

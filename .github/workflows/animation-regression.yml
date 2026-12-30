@@ -1,7 +1,7 @@
 name: Animation regression
 on:
   push:
-    branches: [main, 'animation/fixed-length-ik-gait', 'review/release-gate-c-composed']
+    branches: [main, 'animation/fixed-length-ik-gait', 'review/release-gate-c-composed', 'review/release-gate-c-final']
     paths:
       - 'game/exercise_motion.gd'
       - 'game/tools/exercise_motion_test.gd'

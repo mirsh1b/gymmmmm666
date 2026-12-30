@@ -76,6 +76,6 @@ func go()->void:
 			var light:SpotLight3D=p.retail_spots[index]
 			ck(light.visible==(level>=2) and light.shadow_enabled==(level>=3 or (level==2 and index==0)),"Quality-specific light and shadow budget")
 			ck(light.spot_range<3.5 and light.spot_angle<=40,"No broad omnidirectional fill")
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29,"Existing collision, camera and environment lamp registry stay exact")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(p),"Existing collision, camera and environment lamp registry stay exact")
 	y.free();await process_frame
 	print("SPORT_SHELF_ART checks=",total," errors=",bad," inventory=",counts," art_triangles=",tris);quit(1 if bad else 0)

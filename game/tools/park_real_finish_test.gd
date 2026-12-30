@@ -49,7 +49,7 @@ func go()->void:
 			rubber+=1
 	ck(brick==1 and oak==1 and rubber==1,"Exactly one shared material family for each unchanged mesh type")
 	ck(collars==30 and groups==10 and station_groups.size()==10,"All 30 real red clamp collars on the same station posts")
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29,"Original obstacles, camera barriers and light count")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(p),"Original obstacles, camera barriers and light count")
 	print("PARK_REAL checks=",checks," errors=",bad," collars=",collars," groups=",groups," brick=",brick," oak=",oak," rubber=",rubber)
 	y.free();await process_frame
 	quit(1 if bad else 0)

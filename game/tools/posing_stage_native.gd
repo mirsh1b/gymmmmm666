@@ -2,6 +2,7 @@ extends SceneTree
 # Same source script for before/after. Actual main scene, saved career,
 # physical scenery and real native Godot screenshots, no mocked models.
 const Slots=preload("res://save_slots.gd")
+const Game=preload("res://game.gd")
 const CENTER=Vector3(-10,0,-28.3)
 var side:=""
 var out:=""
@@ -20,7 +21,13 @@ func snap(y:Node,p:Vector3,aim:Vector3,extent:float,name:String)->void:
 	y.camera.size=extent;y.camera.current=true
 	for i in 5:await process_frame;await RenderingServer.frame_post_draw
 	var im:=root.get_texture().get_image()
-	ck(im!=null and not im.is_empty() and im.get_width()==1280 and im.get_height()==720 and im.save_png(out.path_join(name+".png"))==OK,"Real native viewport "+name)
+	# Windows hosted runner reports a 1272x716 actual client area after
+	# requesting 1280x720. Never resize the original GPU image: validate
+	# actual client equality, and the workflow compares both sides exactly.
+	var actual:=root.size
+	var original_ok:=im!=null and not im.is_empty() and im.get_size()==actual and actual in [Vector2i(1280,720),Vector2i(1272,716)]
+	if not ck(original_ok,"Real native matched-size client "+name):return
+	ck(im.save_png(out.path_join(name+".png"))==OK,"Original unscaled native PNG "+name)
 	print("POSE_FRAME ",side," ",name," size=",im.get_size())
 func go()->void:
 	for arg in OS.get_cmdline_user_args():
@@ -35,15 +42,26 @@ func go()->void:
 	var app=load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	var path:="user://pose-native-%d-%d"%[OS.get_process_id(),Time.get_ticks_usec()]
 	app.store=Slots.new(path,path+"/unused.json")
-	var growth:Array=[];growth.resize(6);growth.fill(1.0)
-	var fixture:Dictionary={"nickname":"Позинг QA","height_cm":190,"growth":growth,"physique":{"fat":12.,"tone":2},"version":11,"yard_population":7,"outfit":[2,4,1,1],"hairstyle":3}
-	ck(app.store.write_slot(0,fixture)==OK,"Native career fixture saved")
-	root.add_child(app);await frames(4);await app.start_slot(0)
+	# Use the production serializer, including required strength/endurance
+	# arrays. The earlier hand-built incomplete document was correctly
+	# rejected by SaveSlots on both before and after Windows.
+	var fixture:=Game.new()
+	fixture.save_store=app.store;fixture.slot_index=0;fixture.nickname="Позинг QA";fixture.height_cm=190
+	fixture.growth.fill(1.0);fixture.physique=Game.Physique.clean({"fat":12.,"tone":2},fixture.growth)
+	fixture.saved_population=7;fixture.hairstyle=3
+	if not ck(fixture.save_game() and app.store.occupied(0),"Native career fixture saved and readable"):
+		fixture.free();quit(1);return
+	fixture.free()
+	root.add_child(app);await frames(4);await app.start_slot(0,"Позинг QA")
 	if not ck(is_instance_valid(app.game) and app.game.session_ready,"Actual menu and saved slot"):quit(1);return
 	var g=app.game;var y=g.yard;var c=g.npc_crowd;var a=g.athlete
 	g.set_process(false);g.set_physics_process(false);y.set_process(false)
-	root.mode=Window.MODE_WINDOWED;root.min_size=Vector2i.ZERO;root.size=Vector2i(1280,720)
-	Engine.max_fps=0
+	root.mode=Window.MODE_WINDOWED;root.min_size=Vector2i.ZERO;root.borderless=true
+	await frames(3);root.size=Vector2i(1280,720);root.position=DisplayServer.screen_get_position(DisplayServer.window_get_current_screen())
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED);Engine.max_fps=0
+	await frames(3)
+	ck(root.size in [Vector2i(1280,720),Vector2i(1272,716)],"Exact supported actual Windows client area")
+	print("POSE_NATIVE_VIEWPORT side=",side," actual=",root.size)
 	y.weather.set_quality(2);y.weather.set_weather(0);y.weather.set_time_mode(2);y.sync_time_visuals();y.park.set_visuals(2,0)
 	ck(c.request_population(7),"Seven real residents")
 	await frames(3)

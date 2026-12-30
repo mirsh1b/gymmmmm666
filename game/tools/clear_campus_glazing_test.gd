@@ -35,6 +35,6 @@ func run()->void:
 					ck(eff< double_layer and eff>=.076 and eff<=.58,"Effective single face less veiling than previously two blended layers")
 				for night in [0.,1.]:
 					p.set_night(night);ck(is_equal_approx(float(mat.get_shader_parameter("night")),night),"Original night control reaches real material")
-	ck(y.park.obstacles.size()==117 and y.park.camera_solids.size()==30 and y.park.lamp_positions.size()==29,"All world registries preserved")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(y.park),"All world registries preserved")
 	print("CLEAR_GLASS checks=",checks," errors=",bad," panes=",members.size()," direct transmission estimate=.924 vs earlier .7225 before band/streak, actual native A/B separate")
 	probe.free();y.free();await process_frame;quit(1 if bad else 0)

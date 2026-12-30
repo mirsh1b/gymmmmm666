@@ -26,6 +26,6 @@ func go()->void:
 		for mode in 7:
 			p.set_visuals(q,mode)
 			for e in lots:ck(e[0].mesh==(e[2] if q>=2 else e[1]),"Exact previous Low/Medium, new High/Ultra")
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29,"No layout, action or visibility boundary edits")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(p),"No layout, action or visibility boundary edits")
 	print("URBAN_FINISH checks=",checks," errors=",bad," city_blocks=",counts.get("apartment_core")," windows=",expected," strips=",counts.get("rendered_wall")," lots=",lots.size())
 	y.free();await process_frame;quit(1 if bad else 0)

@@ -69,7 +69,7 @@ func _run()->void:
  check(m.muscle_activation[11]<flexed,"Actual muscle motor relaxes")
  a.set_height_cm(167);b.set_height_cm(190);a.walk(0.,0.,maxed);b.walk(0.,0.,maxed)
  check(m.density_radius()>other.density_radius() and D7.value(m,"LegsStatureCalibrated")>D7.value(other,"LegsStatureCalibrated"),"Shorter athlete gets explicit lower-body stature correction")
- check(D7.skin(m).mesh==D7.skin(other).mesh and Body.mesh_build_count==0 and m.rig.get_bone_count()==44,"No old build, same immutable source and original mechanics")
+ check(D7.skin(m).mesh==mesh and other.face_identity==29 and D7.skin(other).get_blend_shape_count()==79 and preload("res://tools/d7_original_face_source_contract.gd").matches(m,other) and Body.mesh_build_count==0 and m.rig.get_bone_count()==44,"No old build; same immutable 71 body morphs and actual shared head-only resident palette")
  print("D7 100→130 actual torso ",classic,"→",elite," max displacement mm=",max_delta*1000.," head mm=",head_max*1000.," zero triangles=",zero_tri)
  print("Anatomical body failures: ",failures);a.queue_free();b.queue_free();await process_frame;quit(0 if failures==0 else 1)
 func near(a:float,b:float)->bool:return absf(a-b)<.000001

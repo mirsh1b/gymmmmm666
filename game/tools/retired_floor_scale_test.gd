@@ -41,7 +41,7 @@ func go():
 	for label in y.equipment_labels:
 		if label.text=="ВЕСЫ":sign_count+=1
 	ck(mesh_count==(1 if before else 0) and sign_count==(1 if before else 0),"Physical deck and its floating sign both disappear")
-	ck(y.park.obstacles.size()==117 and y.park.camera_solids.size()==30 and y.park.lamp_positions.size()==29,"Other physics and camera registrations identical")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(y.park),"Other physics and camera registrations identical")
 	# Show the same camera and career at the exact old location.
 	place(OLD);y.camera.position=Vector3(5.5,1.52,5.3);y.camera.look_at(OLD+Vector3.UP*.28);y.camera.current=true
 	ck(g.floor_training_safe(OLD)==not before,"Only obsolete no-floor radius is unblocked")

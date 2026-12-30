@@ -53,7 +53,7 @@ func go()->void:
 	for mate in mates:
 		var upper=mate.get_parent().get_node("RackBell"+str(mate.name).trim_prefix("RackMate"))
 		ck(is_equal_approx(upper.position.y,mate.position.y) and is_equal_approx(upper.position.x,mate.position.x) and is_equal_approx(mate.position.z-upper.position.z,.28) and upper.get_meta("dumbbell_kg")==mate.get_meta("dumbbell_kg"),"A matching pair has distinct places side by side on the same shelf")
-	ck(y.park.obstacles.size()==117 and y.park.camera_solids.size()==30 and y.park.lamp_positions.size()==29,"Collision, camera and environment lamp registry stable")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(y.park),"Collision, camera and environment lamp registry stable")
 	var p=y.park
 	ck(p.clerestory_keys.size()==2,"Exactly two directional local window sources")
 	for level in [0,1,2,3]:

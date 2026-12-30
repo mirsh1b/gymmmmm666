@@ -73,6 +73,6 @@ func go()->void:
 				if n.get_meta("mid_canopy"):ck((n.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)==(q==2),"High does not double-cast expensive alpha geometry")
 			for e in p.specimen_fallback:ck(e[0].visible==(q<2 and (e[1]!=1 or q>0)),"No doubled crowns; complete fallback on Low/Medium")
 			for sh in p.specimen_high_shadows:ck(sh.visible==(q==2),"Opaque mid shadow High only")
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29,"Gameplay geometry registrations unchanged")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(p),"Gameplay geometry registrations unchanged")
 	print("SPECIMEN checks=",total," errors=",bad," source_tris=2062487 actual_tris=",tri," mid_tris=",mid_tri," separate_tree_positions=",p.specimen_lods.size()," fallback_parts=",old," min_middle_crown_m=",safe_height," low_outside=",lower_bad," vertices_checked=",checked_vertices," original_sha=",digest(original)," nav_sha=",digest([p.obstacles,p.camera_solids,p.lamp_positions]))
 	y.free();await process_frame;quit(1 if bad else 0)

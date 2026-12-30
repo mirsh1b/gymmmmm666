@@ -42,7 +42,7 @@ func go()->void:
 			sky[name]=true
 		else:
 			original_batches+=1
-	ck(p.obstacles.size()==117 and p.camera_solids.size()==30 and p.lamp_positions.size()==29 and original_batches==219 and p.specimen_lods.size()==18,"Original movement/camera/lighting bounds and 219 district batches unchanged; exact original canopy retained")
+	ck(preload("res://tools/stage_registry_contract.gd").valid(p) and original_batches==219 and p.specimen_lods.size()==18,"Original movement/camera/lighting bounds and 219 district batches unchanged; exact original canopy retained")
 	ck(hall.size()==9 and sky.size()==12 and p.render_batches.size()==240,"Three approved Hall roof/fixture + six architecture, twelve skyline batches, no other drawable additions")
 	print("LAWN_TEST checks=",checks," errors=",bad," terrain=",terrain)
 	y.free();await process_frame
