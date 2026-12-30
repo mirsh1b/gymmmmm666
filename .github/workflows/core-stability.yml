@@ -1,7 +1,7 @@
 name: Core Stability Audit
 on:
   push:
-    branches: [main, 'review/dvor-global-1028', 'review/release-gate-c-composed', 'review/release-gate-c-final']
+    branches: [main, 'review/dvor-global-1028', 'review/release-gate-c-composed', 'review/release-gate-c-final', 'review/team62-four-safe-core-52a786a']
     paths:
       - 'game/game.gd'
       - 'game/npc_disk_save.gd'
