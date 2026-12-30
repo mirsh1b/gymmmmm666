@@ -2,7 +2,7 @@ name: Posing stage native originals
 on:
   workflow_dispatch:
   push:
-    branches: ['review/dvor-posing-stage-20261230', 'review/release-gate-c-composed']
+    branches: ['review/dvor-posing-stage-20261230', 'review/release-gate-c-composed', 'review/release-gate-c-pose-witness']
 permissions:
   contents: read
 jobs:
