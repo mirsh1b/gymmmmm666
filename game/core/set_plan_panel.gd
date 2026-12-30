@@ -9,7 +9,7 @@ var pace:OptionButton
 var explosive_label:Label
 var explosive_slider:HSlider
 var explosive_note:Label
-var clock_row:HBoxContainer
+var clock_row:VBoxContainer
 var duration:SpinBox
 var automatic:CheckButton
 var latch:Button
@@ -40,7 +40,7 @@ func setup(g:Node, controls:Control) -> void:
 	explosive_slider.focus_exited.connect(func():
 		if not session.active:model.release_input(Input.is_physical_key_pressed(KEY_SPACE)))
 	explosive_note=g.label(options,"0 — спокойнее  ·  50 — обычно  ·  100 — максимум",14)
-	clock_row=HBoxContainer.new()
+	clock_row=VBoxContainer.new()
 	options.add_child(clock_row)
 	g.label(clock_row,"Цель удержания",16)
 	duration=SpinBox.new();duration.min_value=0;duration.max_value=Plan.HOLD_LIMIT;duration.step=1;duration.suffix="с"
