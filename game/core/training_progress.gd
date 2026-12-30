@@ -2,6 +2,7 @@ extends RefCounted
 ## Workout capacity, fatigue, progression, recovery, records and equipment load.
 
 const Dose = preload("res://training_dose.gd")
+const FatBalance=preload("res://core/paid_fat_balance.gd")
 const PaidBodyGrowth=preload("res://core/paid_body_growth.gd")
 const EarnedGripGrowth=preload("res://core/earned_grip_growth.gd")
 const State = preload("res://core/session_state.gd")
@@ -136,9 +137,10 @@ static func credit_work(g: State, cap_per_unit: float) -> void:
 	for i in range(6):
 		nutrition_dose=maxf(nutrition_dose,minf(cap_per_unit,maxf(float(g.pending_work[i]),maxf(float(g.pending_endurance[i]),float(g.pending_growth[i])))))
 	var mods:=g.nutrition.pay_work(nutrition_dose)
-	if float(mods.extra_fat)>0.0:
-		g.physique=State.Physique.clean(g.physique,g.growth)
-		g.physique.fat=minf(28.0,float(g.physique.fat)+float(mods.extra_fat))
+	if bool(mods.composition_paid):
+		# Starter quality is a small positive adipose contribution; settle it
+		# together with the signed food budget, never replace lean mid-set.
+		g.paid_fat_kg+=float(mods.fat_kg)+float(mods.extra_fat)*g.body_mass()*.01
 	# Retain the fully nourished endurance component for durable fat adaptation.
 	# Track it per credited unit, so unpaid repetitions cannot alter an earlier paid set.
 	if bool(mods.composition_paid):
@@ -348,13 +350,14 @@ static func finish_set(g: State) -> void:
 			total += float(work)
 		var prior_growth:=g.growth.duplicate()
 		Dose.adapt(g.strength, g.endurance, g.growth, g.earned_work, g.earned_endurance, g.earned_growth)
-		var paid_dose := 0.0
-		for i in range(6):
-			paid_dose += maxf(float(g.earned_growth[i]),float(g.nourished_endurance[i]))
-		g.physique.fat = State.Composition.adapted_fat(float(g.physique.fat), paid_dose, g.nutrition.kcal/State.SportNutrition.MAX_KCAL)
 		var paid_regions:=State.Physique.region_doses(g.earned_growth,g.earned_visual_grip,g.exercise,g.grip)
 		var body:=PaidBodyGrowth.advance(prior_growth,g.physique,paid_regions,g.exercise)
-		g.growth=body.growth
+		if absf(g.paid_fat_kg)>1.e-10:
+			g.composition_v1=State.CareerComposition.anchor_nutrition(g.composition_v1,g.height_cm,prior_growth,g.physique)
+			var budget:=FatBalance.settle(prior_growth,body.growth,float(g.physique.fat),g.paid_fat_kg)
+			g.growth=budget.growth
+			g.physique.fat=budget.fat
+		else:g.growth=body.growth
 		g.physique.groups=body.groups
 		# Keep the original, unscaled and fully nourished local-dose ledger.
 		# Save and wire already carry the bounded authoritative morphology.
@@ -416,6 +419,7 @@ static func reset_set(g: State) -> void:
 	g.earned_work.fill(0.0)
 	g.earned_endurance.fill(0.0)
 	g.nourished_endurance.fill(0.0)
+	g.paid_fat_kg=0.0
 	g.earned_growth.fill(0.0)
 	g.earned_grip = 0.0
 	g.earned_visual_grip = 0.0
