@@ -1,0 +1,130 @@
+name: Team62 exact native focused muscle dashboard recovery
+on:
+  push:
+    branches: ['review/team62-five-way-qa-muscle-native-recovery']
+permissions:
+  contents: read
+jobs:
+  muscle-ui:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: evidence
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: app
+          ref: ${{ matrix.side == 'after' && 'f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8' || '723dce2b054dd0ed26a598a8bec43e45741e43c3' }}
+          persist-credentials: false
+      - name: Real Windows Forward+ dashboard, original framebuffer, physical input and old saves
+        shell: pwsh
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $source=(git -C app rev-parse HEAD).Trim()
+          $expected=if($env:SIDE -eq 'before'){'723dce2b054dd0ed26a598a8bec43e45741e43c3'}else{'f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8'}
+          if($source -ne $expected -or (git -C evidence rev-parse HEAD:game).Trim() -ne '812f6f1f986783b612af6a7a816ec02e28ef2d09'){throw 'Exact source/witness mismatch'}
+          $qa=Join-Path $env:RUNNER_TEMP "dvor-ui-overview-qa-$env:SIDE"
+          $out=Join-Path $qa 'originals'
+          $env:APPDATA=Join-Path $qa 'data';$env:LOCALAPPDATA=Join-Path $qa 'cache'
+          $env:MUSCLE_OVERVIEW_NATIVE='1';$env:MUSCLE_OVERVIEW_SIDE=$env:SIDE;$env:MUSCLE_OVERVIEW_OUT=$out
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          Set-Content "$out/source.txt" $source -Encoding ascii
+          $zip=Join-Path $qa 'godot.zip';$bin=Join-Path $qa 'godot'
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'Missing Windows executable'}
+          & $exec --headless --audio-driver Dummy --editor --path app/game --import *> "$out/import.log"
+          if($LASTEXITCODE -or (Select-String "$out/import.log" -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:')){throw 'Import failure'}
+          $witness=(Resolve-Path evidence/.github/qa/dashboard_muscle_overview_native_recovery.gd).Path
+          & $exec --path app/game --resolution 960x540 --rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --disable-render-loop --script $witness *> "$out/native.log"
+          $status=$LASTEXITCODE
+          if((Select-String "$out/native.log" -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:|SHADER ERROR') -or !(Test-Path "$out/results.json")){Get-Content "$out/native.log" -Tail 40;throw 'Native proof failed'}
+          if(($env:SIDE -eq 'after' -and $status -ne 0) -or ($env:SIDE -eq 'before' -and $status -notin @(0,1))){Get-Content "$out/native.log" -Tail 40;throw 'Native witness failed'}
+          $r=Get-Content "$out/results.json" -Raw -Encoding utf8 | ConvertFrom-Json
+          if($r.os -ne 'Windows' -or $r.display -eq 'headless' -or $r.renderer -ne 'forward_plus' -or $r.cases.Count -ne 32){throw 'Not a real full native dashboard'}
+          if(!(Select-String "$out/native.log" -Pattern 'D3D12')){throw 'Wrong native backend'}
+          if($env:SIDE -eq 'after' -and $r.failures.Count -ne 0){throw 'Candidate UI failures'}
+          if($env:SIDE -eq 'before'){
+            $allowed=@('1152x648/130/uneven: whole tile visible Ноги','1152x648/130/equal: whole tile visible Ноги','1152x648/130/same-tenths: whole tile visible Ноги','1152x648/130/fresh-career: whole tile visible Ноги')
+            if(@($r.failures | Where-Object {$_ -notin $allowed}).Count -ne 0){throw 'Unexpected baseline failure'}
+          }
+          Write-Host "Original native UI checks $($r.checks) failures $($r.failures.Count), captures $($r.captures.Count)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team62-five-muscle-native-recovery-${{ matrix.side }}
+          path: ${{ runner.temp }}/dvor-ui-overview-qa-${{ matrix.side }}/originals/
+          retention-days: 7
+
+  compare-muscle-ui:
+    needs: muscle-ui
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: team62-five-muscle-native-recovery-*
+          path: paired
+      - name: Exact game-state, saves, native original raster and clipping comparison
+        run: |
+          python game/tools/dashboard_muscle_overview_compare.py paired/team62-five-muscle-native-recovery-before/results.json paired/team62-five-muscle-native-recovery-after/results.json comparison.json
+          python - <<'PY2'
+          import json,hashlib,struct,pathlib
+          p=pathlib.Path('paired');receipt={}
+          for side,source,expected in (('before','723dce2b054dd0ed26a598a8bec43e45741e43c3',10),('after','f20b81e182aac9892da0abc8b2c3a3cb1c37b1c8',20)):
+              d=p/('team62-five-muscle-native-recovery-'+side)
+              assert (d/'source.txt').read_text().strip()==source
+              r=json.loads((d/'results.json').read_text(encoding='utf-8-sig'))
+              assert r['os']=='Windows' and r['display']!='headless' and r['renderer']=='forward_plus'
+              assert len(r['cases'])==32 and len(r['captures'])==expected
+              assert len({c['file'] for c in r['captures']})==expected
+              assert set(x.name for x in d.glob('*.png'))=={c['file'] for c in r['captures']}
+              files={}
+              for c in r['captures']:
+                  raw=(d/c['file']).read_bytes()
+                  assert raw[:8]==b'\x89PNG\r\n\x1a\n'
+                  dims=struct.unpack('>II',raw[16:24])
+                  assert dims==tuple(c['raster']) and min(dims)>0
+                  assert c['source'] in ('game viewport texture (not desktop composite)','actual focused Windows client pixels')
+                  assert dims==tuple(c['os_client'])==tuple(c['root_client'])
+                  assert hashlib.sha256(raw).hexdigest()==c['sha256']
+                  files[c['file']]={'sha256':hashlib.sha256(raw).hexdigest(),'raster':dims,'os_client':c['os_client']}
+              receipt[side]={'source':source,'checks':r['checks'],'failures':r['failures'],'native_pngs':files,'actual_clients':{c['id']:c['actual_client'] for c in r['cases']}}
+              assert len(receipt[side]['actual_clients'])==32
+              for case in r['cases']:
+                  assert case['actual_client']==case['root_client']
+                  assert case['actual_client'][0]==case['size'][0] and abs(case['actual_client'][1]-case['size'][1])<=4
+          assert receipt['before']['actual_clients']==receipt['after']['actual_clients']
+          assert set(receipt['before']['native_pngs'])=={n for n in receipt['after']['native_pngs'] if n.endswith('-default-canvas.png')}
+          for n,c in receipt['before']['native_pngs'].items():
+              assert c['raster']==receipt['after']['native_pngs'][n]['raster'] and c['os_client']==receipt['after']['native_pngs'][n]['os_client']
+          verdict=json.loads(pathlib.Path('comparison.json').read_text())
+          assert verdict['ok'] and verdict['identical_live_states']==32 and verdict['byte_identical_legacy_views']==24 and verdict['live_trace_identical'] and verdict['after_failures']==0
+          pathlib.Path('native-originals-receipt.json').write_text(json.dumps(receipt,indent=2,ensure_ascii=False))
+          print('Exact native state/saves and 10+20 originals verified.')
+          PY2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team62-five-muscle-native-recovery-comparison
+          path: |
+            comparison.json
+            native-originals-receipt.json
+          retention-days: 7
