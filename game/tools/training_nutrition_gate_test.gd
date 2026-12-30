@@ -81,7 +81,7 @@ func _initialize()->void:
 				check(paid_regions.all(func(x):return float(x)==0.0),"unfunded units award no visual region dose")
 				check(final_body==initial_body,"unfunded work leaves every derived body quantity unchanged")
 			else:
-				check(final_body.total_kg>initial_body.total_kg and g.physique.fat!=initial_profile.fat,"normal fully paid work still changes growth and fat")
+				check(float(final_body.total_kg)-float(final_body.fat_kg)>float(initial_body.total_kg)-float(initial_body.fat_kg) and g.physique.fat<initial_profile.fat,"fully paid work grows lean while the low reserve spends fat; scale weight may fall")
 			check(g.strength!=start_strength,"strength training still works without food")
 			check(g.nutrition.kcal<fuel if fuel>0.0 else g.nutrition.kcal==0.0,"only real available food is debited")
 			verify_durable(g,final_body)

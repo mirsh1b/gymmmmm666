@@ -41,7 +41,7 @@ func _initialize()->void:
 		g.finish_set()
 		var result:=C.describe(g.height_cm,g.growth,g.physique)
 		check(g.physique.groups[6]>initial.groups[6] and g.physique.groups[0]==initial.groups[0],"quads gain from real set; chest is unchanged")
-		check(result.total_kg>C.Balance.body_mass(starting) and g.nutrition.kcal<fuel,"career mass and reserve reflect paid movement")
+		check(float(result.total_kg)-float(result.fat_kg)>C.Balance.body_mass(starting)*(1.-float(initial.fat)*.01) and g.nutrition.kcal<fuel,"real paid lean and energy; cut can reduce scale weight")
 		check((g.physique.fat<initial.fat) if fuel<1000. else (g.physique.fat>initial.fat),"reserve changes the sign, not just the label")
 		var earned_groups:Array=g.physique.groups.duplicate()
 		var earned_fat:float=g.physique.fat
@@ -61,6 +61,6 @@ func _initialize()->void:
 		for file in DirAccess.get_files_at(folder): DirAccess.remove_absolute(ProjectSettings.globalize_path(folder.path_join(file)))
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(folder))
 		restored.free();g.free()
-	check(outcomes[0][0]<outcomes[1][0] and outcomes[0][1]>outcomes[1][1] and outcomes[0][2]<outcomes[1][2],"identical completed work can yield distinct, conserved tissue budgets")
+	check(outcomes[0][0]<outcomes[1][0] and outcomes[0][2]<outcomes[1][2],"identical completed work can yield distinct fat storage without requiring lean conversion")
 	print("COMPOSITION CAREER %d checks, %d failures; paid low/high reserve: "%[checks,bad],outcomes)
 	quit(1 if bad else 0)
