@@ -88,7 +88,7 @@ jobs:
               actual_sizes = {struct.unpack(">II", p.read_bytes()[16:24]) for p in frames}
               assert len(actual_sizes) == 1
               dims[side] = next(iter(actual_sizes))
-              assert dims[side] in [(1280, 720), (1272, 716)]
+              assert 1272 <= dims[side][0] <= 1280 and 716 <= dims[side][1] <= 720
               assert f"POSE_NATIVE_VIEWPORT side={side} actual=({dims[side][0]}, {dims[side][1]})" in log
               assert {p.stem for p in frames} == ({"00_group", "01_player"} if side == "before" else {"00_group", "01_player"} | {f"pose_{i:02}" for i in range(12)})
               print(side, dims[side], len(frames), expected_sha)

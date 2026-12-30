@@ -15,17 +15,19 @@ func ck(ok:bool,what:String)->bool:
 	return ok
 func frames(n:int)->void:
 	for i in n:await process_frame
+func supported_client(size:Vector2i)->bool:
+	return size.x>=1272 and size.x<=1280 and size.y>=716 and size.y<=720
 func snap(y:Node,p:Vector3,aim:Vector3,extent:float,name:String)->void:
 	y.camera.position=p;y.camera.look_at(aim)
 	y.camera.projection=Camera3D.PROJECTION_ORTHOGONAL
 	y.camera.size=extent;y.camera.current=true
 	for i in 5:await process_frame;await RenderingServer.frame_post_draw
 	var im:=root.get_texture().get_image()
-	# Windows hosted runner reports a 1272x716 actual client area after
-	# requesting 1280x720. Never resize the original GPU image: validate
-	# actual client equality, and the workflow compares both sides exactly.
+	# Windows hosted runners independently quantize client width and height
+	# (observed 1272x716 and 1280x716 for request 1280x720). Never resize.
+	# Enforce exact actual viewport equality and paired pixel size.
 	var actual:=root.size
-	var original_ok:=im!=null and not im.is_empty() and im.get_size()==actual and actual in [Vector2i(1280,720),Vector2i(1272,716)]
+	var original_ok:=im!=null and not im.is_empty() and im.get_size()==actual and supported_client(actual)
 	if not ck(original_ok,"Real native matched-size client "+name):return
 	ck(im.save_png(out.path_join(name+".png"))==OK,"Original unscaled native PNG "+name)
 	print("POSE_FRAME ",side," ",name," size=",im.get_size())
@@ -60,7 +62,7 @@ func go()->void:
 	await frames(3);root.size=Vector2i(1280,720);root.position=DisplayServer.screen_get_position(DisplayServer.window_get_current_screen())
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED);Engine.max_fps=0
 	await frames(3)
-	ck(root.size in [Vector2i(1280,720),Vector2i(1272,716)],"Exact supported actual Windows client area")
+	ck(supported_client(root.size),"Exact supported actual Windows client area")
 	print("POSE_NATIVE_VIEWPORT side=",side," actual=",root.size)
 	y.weather.set_quality(2);y.weather.set_weather(0);y.weather.set_time_mode(2);y.sync_time_visuals();y.park.set_visuals(2,0)
 	ck(c.request_population(7),"Seven real residents")
