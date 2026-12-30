@@ -1,5 +1,5 @@
 """Run two real, quiet native Godot clients on a loopback-only disposable world."""
-import asyncio, os, subprocess, sys, tempfile
+import asyncio, os, subprocess, sys, tempfile, traceback
 from pathlib import Path
 from aiohttp import web
 from host import World
@@ -20,16 +20,40 @@ async def main():
                      APPDATA=str(d/role/'data'),LOCALAPPDATA=str(d/role/'cache'))
             proc=await asyncio.create_subprocess_exec(godot,'--headless','--audio-driver','Dummy','--max-fps','60','--path',str(GAME),'--script','res://tools/equipment_exit_lan.gd',env=env,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
             try:
-                out,_=await asyncio.wait_for(proc.communicate(),140)
-            except asyncio.TimeoutError:
-                proc.kill(); await proc.wait(); print(role,'timed out'); return 2
-            msg=out.decode(errors='replace'); print(role,'rc=',proc.returncode)
-            for line in msg.splitlines():
-                if 'LAN_' in line or 'ERROR:' in line or 'Error:' in line: print(line)
-            return int(proc.returncode or 0)
+                try:
+                    out,_=await asyncio.wait_for(proc.communicate(),140)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    out,_=await proc.communicate()
+                    print(role,'timed out',flush=True)
+                    print(out.decode('utf-8',errors='replace'),flush=True)
+                    return 2
+                msg=out.decode('utf-8',errors='replace')
+                print(role,'rc=',proc.returncode,flush=True)
+                for line in msg.splitlines():
+                    if 'LAN_' in line or 'ERROR:' in line or 'Error:' in line: print(line,flush=True)
+                return int(proc.returncode or 0)
+            finally:
+                # A console/encoding exception must not leave the peer Godot process
+                # holding files inside the private temporary directory.
+                if proc.returncode is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                    await proc.communicate()
         try:
-            codes=await asyncio.gather(run('host'),run('guest'))
+            # Await both actual clients before deleting their private profiles,
+            # even if one runner raises. An exception is still a failed gate.
+            codes=await asyncio.gather(run('host'),run('guest'),return_exceptions=True)
+            for code in codes:
+                if isinstance(code,BaseException):traceback.print_exception(code)
             return 0 if all(code==0 for code in codes) else 1
         finally: await runner.cleanup()
 
-if __name__=='__main__': sys.exit(asyncio.run(main()))
+if __name__=='__main__':
+    # Windows redirected Python output can otherwise use a legacy codepage.
+    # Preserve the actual UTF-8 Godot transcript (including Russian messages).
+    for stream in (sys.stdout,sys.stderr):
+        if hasattr(stream,'reconfigure'):stream.reconfigure(encoding='utf-8',errors='backslashreplace')
+    sys.exit(asyncio.run(main()))
