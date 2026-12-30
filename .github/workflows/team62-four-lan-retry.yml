@@ -1,0 +1,73 @@
+name: Team62 four Windows LAN and club QA retry
+on:
+  push:
+    branches: ['review/team62-qa4-lan-utf8-20261230']
+permissions:
+  contents: read
+jobs:
+  exits-and-club:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Preserve exact checkout bytes
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: 17e266a6f71e0e46be8d376d8ac37b147502a22a
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run existing actual station and club progression contracts on exact Windows build source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PYTHONUTF8='1'
+          $env:PYTHONIOENCODING='utf-8'
+          [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
+          $source=(git rev-parse HEAD).Trim()
+          $tree=(git rev-parse HEAD:game).Trim()
+          if($source -ne '17e266a6f71e0e46be8d376d8ac37b147502a22a' -or $tree -ne 'cc63e6c8e6a54d436b925b4f5c070327bb8ed63a'){throw 'Exact source mismatch'}
+          $qa=Join-Path $env:RUNNER_TEMP 'DvorExitAudit-team62-4'
+          $out=Join-Path $qa 'originals'
+          $env:APPDATA=Join-Path $qa 'data'
+          $env:LOCALAPPDATA=Join-Path $qa 'cache'
+          New-Item -ItemType Directory -Force $out,$env:APPDATA,$env:LOCALAPPDATA | Out-Null
+          Set-Content "$out/source.txt" "$source`n$tree" -Encoding ascii
+          $zip=Join-Path $qa 'godot.zip';$bin=Join-Path $qa 'godot'
+          curl.exe -fsSL --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip -o $zip
+          if($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '731980F9608D61333E5BAF54A2EF17210ACC7A538446C0CB9969F002ACA1E953'){throw 'Pinned official engine mismatch'}
+          Expand-Archive $zip $bin
+          $exec=(Get-ChildItem $bin -Recurse -Filter '*_console.exe' | Select-Object -First 1).FullName
+          if(!$exec){throw 'Missing Windows executable'}
+          function Test-Log([string]$path){
+            if($LASTEXITCODE -ne 0 -or (Select-String $path -Pattern '^ERROR:|^SCRIPT ERROR:|Parse Error:|^FAIL ')){Get-Content $path -Raw -Encoding utf8;throw "Test failed: $path"}
+          }
+          & $exec --headless --audio-driver Dummy --editor --path game --import *> "$out/import.log"
+          Test-Log "$out/import.log"
+          foreach($t in @('equipment_exit_geometry_test','equipment_exit_space_test','club_standards_test','hall_locker_bank_test')){
+            & $exec --headless --audio-driver Dummy --path game --script "res://tools/$t.gd" *> "$out/$t.log"
+            Test-Log "$out/$t.log"
+          }
+          if(!(Select-String "$out/equipment_exit_space_test.log" -Pattern 'EQUIPMENT_EXIT checks=165 failures=0')){throw 'Missing actual station contract'}
+          python -m pip install -r game/online/requirements.txt
+          if($LASTEXITCODE){throw 'Test dependency install failed'}
+          python game/online/run_equipment_exit_lan.py $exec *> "$out/exit-lan.log"
+          Test-Log "$out/exit-lan.log"
+          $lan=Get-Content "$out/exit-lan.log" -Raw -Encoding utf8
+          if($lan -notmatch 'host rc= 0' -or $lan -notmatch 'guest rc= 0' -or $lan -notmatch 'LAN_HOST .*min_horizontal_gap=' -or $lan -notmatch 'LAN_GUEST observed_station=-1 mounted=0.0'){throw 'Missing real two-client exit proof'}
+          Write-Host $lan
+          $club=Join-Path $out 'club-actual-before-after'
+          python game/tools/club_standards_replay.py --godot $exec --candidate $source --out $club *> "$out/club-replay.log"
+          Test-Log "$out/club-replay.log"
+          $r=Get-Content "$club/before-after.json" -Raw | ConvertFrom-Json
+          if($r.status -ne 'PASS' -or $r.exact_field_comparisons -ne 148 -or $r.stages -ne 14){throw 'Missing exact progression parity'}
+          Write-Host "Verified $($r.exact_field_comparisons) identical fields in $($r.stages) real snapshots and both legacy saves."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team62-four-windows-exits-club
+          path: ${{ runner.temp }}/DvorExitAudit-team62-4/originals/
+          retention-days: 7
